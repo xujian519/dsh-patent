@@ -9,7 +9,7 @@
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { PatentToolError } from '../error.ts'
-import { sanitizeId } from '../figure/dot-builder.ts'
+import { DotBuildError, sanitizeId } from '../figure/dot-builder.ts'
 import type {
   BlockDiagramBlock,
   BlockDiagramConnection,
@@ -437,25 +437,47 @@ export function inferFigureType(input: GeneratePatentFigureInput, contextLabel?:
 }
 
 /**
+ * 清洗组件 id：空 id 在归一阶段报 invalid_tool_input，工具边界不再出现裸 DotBuildError。
+ * @param id - 模型给出的 id。
+ * @param where - 归属描述（实体名，含面板前缀）。
+ * @returns DOT 可用的 id。
+ * @throws PatentToolError('invalid_tool_input') id 清洗后为空时。
+ */
+function sanitizeComponentId(id: string, where: string): string {
+  try {
+    return sanitizeId(id)
+  } catch (error) {
+    /* v8 ignore start -- sanitizeId only throws DotBuildError; keep the rethrow loud for invariant drift */
+    if (error instanceof DotBuildError) {
+      throw new PatentToolError('invalid_tool_input', `${where} id 为空或不合法：${JSON.stringify(id)}`, { tool: 'generate_patent_figure' })
+    }
+    throw error
+    /* v8 ignore stop */
+  }
+}
+
+/**
  * 收集本图组件（清洗后 id + label，构建顺序；template/raw_dot 无结构还原数据）。
  * @param input - 已归一的单图结构化输入。
+ * @param contextLabel - 归属说明（如「面板 B」），用于错误定位。
  * @returns 组件 id 与标签，顺序与图面构建一致。
  */
-export function collectComponents(input: StructuralFigureInput): { id: string; label: string }[] {
+export function collectComponents(input: StructuralFigureInput, contextLabel?: string): { id: string; label: string }[] {
+  const prefix = contextLabel === undefined ? '' : `${contextLabel}：`
   switch (input.figure_type) {
     case 'flowchart':
-      return input.steps.map(step => ({ id: sanitizeId(step.id), label: step.label }))
+      return input.steps.map(step => ({ id: sanitizeComponentId(step.id, `${prefix}步骤`), label: step.label }))
     case 'state_diagram':
       // initial 伪状态（label 为空）只画实心小圆，不参与标号分配。
       return input.states
         .filter(state => state.label.trim() !== '')
-        .map(state => ({ id: sanitizeId(state.id), label: state.label }))
+        .map(state => ({ id: sanitizeComponentId(state.id, `${prefix}状态`), label: state.label }))
     case 'block_diagram':
-      return input.blocks.map(block => ({ id: sanitizeId(block.id), label: block.label }))
+      return input.blocks.map(block => ({ id: sanitizeComponentId(block.id, `${prefix}块`), label: block.label }))
     case 'component_hierarchy': {
       const components: { id: string; label: string }[] = []
       const visit = (node: HierarchyNode): void => {
-        components.push({ id: sanitizeId(node.id), label: node.label })
+        components.push({ id: sanitizeComponentId(node.id, `${prefix}层级节点`), label: node.label })
         for (const child of node.children ?? []) visit(child)
       }
       for (const root of input.tree) visit(root)
@@ -614,7 +636,20 @@ export function readNumerals(raw: unknown, label: string): Record<string, string
         tool: 'generate_patent_figure',
       })
     }
-    numerals[sanitizeId(id)] = String(value)
+    let key: string
+    try {
+      key = sanitizeId(id)
+    } catch (error) {
+      /* v8 ignore start -- sanitizeId only throws DotBuildError; keep the rethrow loud for invariant drift */
+      if (error instanceof DotBuildError) {
+        throw new PatentToolError('invalid_tool_input', `${label} numerals 的键为空或不合法：${JSON.stringify(id)}`, {
+          tool: 'generate_patent_figure',
+        })
+      }
+      throw error
+      /* v8 ignore stop */
+    }
+    numerals[key] = String(value)
   }
   return numerals
 }

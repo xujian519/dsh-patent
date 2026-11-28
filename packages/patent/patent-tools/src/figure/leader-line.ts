@@ -53,10 +53,12 @@ type LeaderLineOptions = {
   pushLimitMm?: number
 }
 
-/** 引线标注结果：新 SVG 文本 + 警告（未命中参考、退化内嵌的节点）。 */
+/** 引线标注结果：新 SVG 文本 + 警告（未命中参考、退化内嵌的节点）+ 已落图的参考数。 */
 type LeaderLineResult = {
   svg: string
   warnings: string[]
+  /** 至少命中一个节点组的参考数（请求数与已落图数可能不同）。 */
+  matchedReferences: number
 }
 
 /** SVG 用户单位下的矩形（min < max）。 */
@@ -996,7 +998,7 @@ export function annotateSvgWithLeaderLines(
   options: LeaderLineOptions = {},
 ): LeaderLineResult {
   const maxBytes = options.maxBytes ?? DEFAULT_SVG_MAX_BYTES
-  if (!assertAnnotationInput(svgText, references, maxBytes)) return { svg: svgText, warnings: [] }
+  if (!assertAnnotationInput(svgText, references, maxBytes)) return { svg: svgText, warnings: [], matchedReferences: 0 }
 
   const source = stripLeaderAnnotations(svgText)
   const scopes = groupScopes(source)
@@ -1099,8 +1101,11 @@ export function annotateSvgWithLeaderLines(
     }
     accept(chosen, item.numeral, item.group.fontSize)
   }
+  let matchedReferences = 0
   references.forEach((ref, index) => {
-    if (!groups.some(group => group.referenceIndex === index)) {
+    if (groups.some(group => group.referenceIndex === index)) {
+      matchedReferences += 1
+    } else {
       warnings.push(`参考 "${ref.label.trim()}" 未命中任何节点`)
     }
   })
@@ -1115,11 +1120,11 @@ export function annotateSvgWithLeaderLines(
     cursor = end
   }
   result += source.slice(cursor)
-  if (fragments.length === 0) return { svg: result, warnings }
+  if (fragments.length === 0) return { svg: result, warnings, matchedReferences }
   const closeIndex = result.toLowerCase().lastIndexOf('</svg>')
   const fragment = `<g id="leader-lines">\n${fragments.join('\n')}\n</g>\n`
   result = result.slice(0, closeIndex) + fragment + result.slice(closeIndex)
   const canvas = parseCanvas(result)
   if (canvas !== undefined) result = expandCanvas(result, canvas, [...placedCorridors, ...placedLabels], pad, warnings)
-  return { svg: result, warnings }
+  return { svg: result, warnings, matchedReferences }
 }

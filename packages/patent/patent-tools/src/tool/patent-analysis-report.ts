@@ -14,6 +14,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { PatentToolError } from '../error.ts'
 import { dataList, recordDisplay, recordNumberOr, recordString, recordText, recordValue, textList } from './internal/json-read.ts'
 import { toJsonValue } from './internal/json-value.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
@@ -98,6 +99,10 @@ async function scoreWithModel(
     if (strength !== undefined) result.technical_strength = strength
     return Object.keys(result).length > 0 ? result : undefined
   } catch {
+    // 调用方取消时不能把降级当成功：已取消的模型调用必须返回 tool_aborted。
+    if (signal?.aborted === true) {
+      throw new PatentToolError('tool_aborted', 'patent_analysis_report aborted', { tool: 'patent_analysis_report' })
+    }
     // Unconfigured LLM route (fail-loud stub) or a failed call: fall back to the
     // deterministic dimensions only — the report stays usable without a model.
     return undefined

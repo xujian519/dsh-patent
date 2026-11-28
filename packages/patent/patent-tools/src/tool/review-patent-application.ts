@@ -205,7 +205,7 @@ export function createReviewPatentApplicationTool(): ToolDefinition {
         enum: ['mechanical', 'electrical', 'chemical', 'software', 'general'],
         description: '技术领域；chemical/software 启用对应领域规则。',
       },
-      drawing_count: { type: 'number', description: '声明的附图数量（可选），与附图说明条目数比对。' },
+      drawing_count: { type: 'integer', description: '声明的附图数量（正整数，可选），与附图说明条目数比对。' },
       abstract_figure_number: { type: 'number', description: '请求书中的摘要附图号（可选）。' },
       figures: {
         ...FIGURE_FORM_EVIDENCE_SCHEMA,
@@ -288,6 +288,13 @@ export function createReviewPatentApplicationTool(): ToolDefinition {
         throw new PatentToolError(
           'invalid_tool_input',
           '至少提供 claims 或 specification；两者都为空时无法评审',
+          { tool: TOOL_NAME },
+        )
+      }
+      if (args.drawing_count !== undefined && (!Number.isInteger(args.drawing_count) || args.drawing_count < 1)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `drawing_count 必须是正整数：${String(args.drawing_count)}`,
           { tool: TOOL_NAME },
         )
       }

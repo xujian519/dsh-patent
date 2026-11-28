@@ -517,10 +517,14 @@ describe('add_patent_figure_references tool', () => {
         references: [{ label: 'Input Sensor', numeral: '20' }, { label: 'Ghost', numeral: '30' }],
       }, 'a1')
       expect(result.isError).toBe(false)
-      const value = (result as never as { value: { path: string; numReferences: number; warnings: string[] } }).value
+      const value = (result as never as {
+        value: { path: string; numReferences: number; annotatedReferences: number; warnings: string[] }
+      }).value
       expect(value.path).toBe('fig_annotated.svg')
       expect(value.numReferences).toBe(2)
+      expect(value.annotatedReferences).toBe(1)
       expect(value.warnings).toEqual(['Ghost'])
+      expect(text(result)).toContain('参考标号：请求 2，已落图 1')
       const out = join(dir, 'fig_annotated.svg')
       expect(readFileSync(out, 'utf8')).toContain('Input Sensor (20)')
     } finally {
@@ -1521,6 +1525,46 @@ describe('generate_patent_figure：面板与非 SVG 全链', () => {
         format: 'png',
       }, exec) as { warnings: string[] }
       expect(value.warnings.join('\n')).toContain('引线标号仅支持 SVG 矢量输出')
+      expect(value.warnings.join('\n')).toContain('面板 A')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('面板全链导出成功时引线随中间 SVG 进入 PNG，不再报「不支持」', async () => {
+    const dir = tempDir()
+    const { render, calls } = sizedRenderer()
+    const { exportFigure } = exportPort({ ok: true })
+    const tool = createGeneratePatentFigureTool({ render, outputDir: dir, cwd: dir, exportFigure })
+    try {
+      const value = await tool.execute({
+        panels: [{ suffix: 'A', figure_type: 'block_diagram', blocks: [{ id: 'x', label: '块' }] }],
+        target_office: 'cnipa',
+        format: 'png',
+      }, exec) as { warnings: string[] }
+      expect(calls[0]?.format).toBe('svg')
+      expect(value.warnings.join('\n')).not.toContain('引线标号仅支持 SVG')
+      expect(value.warnings.join('\n')).not.toContain('引线标号未进入')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('面板全链回退时恢复内嵌标号并说明引线未进入交付物', async () => {
+    const dir = tempDir()
+    const { render, calls } = sizedRenderer()
+    const { exportFigure } = exportPort({ ok: false, code: 'render_failed', error: '导出失败' })
+    const tool = createGeneratePatentFigureTool({ render, outputDir: dir, cwd: dir, exportFigure })
+    try {
+      const value = await tool.execute({
+        panels: [{ suffix: 'A', figure_type: 'block_diagram', blocks: [{ id: 'x', label: '块' }] }],
+        target_office: 'cnipa',
+        format: 'png',
+      }, exec) as { warnings: string[] }
+      // 首张 SVG 关闭内嵌标号；回退直绘重建 DOT，标号回到节点标签。
+      expect(calls[0]?.dot).not.toContain('块 (100)')
+      expect(calls[1]?.dot).toContain('块 (100)')
+      expect(value.warnings.join('\n')).toContain('引线标号未进入 png 交付物（面板 A）')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1616,8 +1660,81 @@ describe('generate_patent_figure：面板与非 SVG 全链', () => {
         format: 'png',
       }, exec) as { path: string; warnings: string[] }
       expect(value.path).toBe('fig1.png')
-      // 中间 SVG 的 DOT 已按引线模式关闭内嵌标号；回退直出仍沿用同一份 DOT。
+      // 中间 SVG 按引线模式关闭内嵌标号；回退直绘无法画引线，必须重建 DOT 恢复内嵌标号。
       expect(calls[0]?.dot).not.toContain('"start" [label="100. 开始"')
+      expect(calls[1]?.dot).toContain('"start" [label="100. 开始"')
+      expect(value.warnings.join('\n')).toContain('引线标号未进入 png 交付物')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('generate_patent_figure input bounds', () => {
+  it('figure_number 非正整数时在归一阶段拒绝，不产出 fig0', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render, calls } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      for (const figure_number of [0, -1]) {
+        const result = await execute(ctx, 'generate_patent_figure', {
+          figure_type: 'flowchart',
+          steps: flowSteps,
+          figure_number,
+          persist_index: false,
+        }, `n-${String(figure_number)}`)
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('figure_number 必须是正整数')
+      }
+      // 小数由 schema 的 integer 拒绝。
+      const decimal = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'flowchart',
+        steps: flowSteps,
+        figure_number: 1.5,
+        persist_index: false,
+      }, 'n-decimal')
+      expect(decimal.isError).toBe(true)
+      expect(calls).toHaveLength(0)
+      expect(existsSync(join(outDir, 'fig0.svg'))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('面板模式的 figure_number 同样拒绝非正整数', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render, calls } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    try {
+      await expect(tool.execute({
+        panels: [{ suffix: 'A', figure_type: 'flowchart', steps: flowSteps }],
+        figure_number: 0,
+      }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('空组件 id 与空 numerals 键映射为 invalid_tool_input，不泄漏 DotBuildError', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render, calls } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    try {
+      const cases: readonly (readonly [string, Record<string, unknown>])[] = [
+        ['块 id 为空', { figure_type: 'block_diagram', blocks: [{ id: '', label: 'A' }], connections: [] }],
+        ['numerals 键为空', { figure_type: 'block_diagram', blocks: [{ id: 'a', label: 'A' }], connections: [], numerals: { '': '100' } }],
+        ['面板块 id 为空', { panels: [{ suffix: 'A', figure_type: 'block_diagram', blocks: [{ id: '', label: 'A' }] }] }],
+      ]
+      for (const [label, args] of cases) {
+        await expect(tool.execute({ ...args, persist_index: false }, exec), label)
+          .rejects.toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+      }
+      expect(calls).toHaveLength(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

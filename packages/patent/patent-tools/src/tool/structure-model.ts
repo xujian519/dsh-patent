@@ -217,8 +217,17 @@ export async function readManifest(manifestPath: string): Promise<StructureManif
     /* v8 ignore next -- readFile and JSON.parse only reject with Error values */
     throw new PatentToolError('tool_execution_failed', `读取 manifest 失败：${error instanceof Error ? error.message : String(error)}`, { tool: 'generate_structure_figure' })
   }
+  if (!Array.isArray(parsed.modelPaths) || !parsed.modelPaths.every(entry => typeof entry === 'string')) {
+    throw new PatentToolError('tool_execution_failed', 'manifest.modelPaths 必须是模型路径字符串数组', { tool: 'generate_structure_figure' })
+  }
   if (!Array.isArray(parsed.views) || parsed.views.length === 0) {
     throw new PatentToolError('tool_execution_failed', 'manifest 未包含任何视图（渲染可能未产生投影几何）', { tool: 'generate_structure_figure' })
+  }
+  const views: unknown[] = parsed.views
+  for (const view of views) {
+    if (!isRecord(view) || typeof view['name'] !== 'string' || typeof view['path'] !== 'string') {
+      throw new PatentToolError('tool_execution_failed', 'manifest 的每个视图都必须是含字符串 name、path 的对象', { tool: 'generate_structure_figure' })
+    }
   }
   for (const view of parsed.views) assertManifestParts(view, parsed.modelPaths)
   for (const view of parsed.views) {
@@ -233,6 +242,11 @@ export async function readManifest(manifestPath: string): Promise<StructureManif
 /** 有限数判断（manifest 是脚本产物，数值合法性只在读回时核对一次）。 */
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
+}
+
+/** JSON 对象判断：视图条目在解析后仍是未知值，先确认形状再读字段。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

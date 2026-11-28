@@ -233,3 +233,25 @@
 | S-PAT-054 | 曲线图最小绘图区校验。 | `figure-plot-diagram.spec.ts`：过窄、过矮、图例吃掉高度三种输入拒绝 |
 | F-PAT-078 | 读取层丢弃非法 claimNo 并记录缺陷。 | `invalidity-json.spec.ts`：非法 novelty/distinguishing/从属/引用条目被丢弃，缺陷路径逐条断言 |
 | F-PAT-079 | `withFileLock` 包裹 upsert 并在锁内重读。 | `index-store.spec.ts`：两个独立 store 并发 upsert 均保留，锁文件清理 |
+
+## B12 patent-tools 工作流与评审
+
+审阅完成于 2026-11-29，用户确认「全部修复」后已落地并补回归。范围 48 个 `src` 文件、14,223 行；16 个漂移文件按当前内容复核，3 个台账未登记的新文件一并审阅。基线 133 个测试文件通过、2 个跳过，2,542 个用例通过、4 个跳过；修复后 2,553 个用例通过。真实 FreeCAD 31 个用例通过。证据、实施与门禁细节见 [02-batches/B12.md](02-batches/B12.md)。
+
+| ID | 级别 | 位置 | 证据与影响 | 最小修复 | 状态 |
+|---|---|---|---|---|---|
+| S-PAT-055 | P3 | `patent-tools/src/tool/figure-panels.ts:316-318`、`tool/generate-patent-figure.ts:264-271`、`:306-327` | 引线告警与交付物相反。面板 PNG 经 Inkscape 全链导出成功时，引线已写进中间 SVG 并进入 PNG，仍报「引线标号仅支持 SVG 矢量输出；本次 png 保持内嵌标号」；单图导出失败回退直绘 PNG 时，交付物没有引线，却不报引线未生效。探针同时看到「引线标注：…」与 false warning 并存。 | 记录本次交付物是否实际带引线：面板逐面板按「已放置/已回退」告警，单图回退后补告警；两条渲染主干收敛为一份共享步骤。 | 已修复 |
+| S-PAT-056 | P3 | `patent-tools/src/tool/generate-patent-figure.ts:194`、`figure-panels.ts:62` | `figure_number` 只在落版阶段校验。探针：无 `target_office` 时 `figure_number: 0` 返回 `figureNumber: 0`、附图说明「图0是…」、文件名 `fig0.svg`；给 `target_office` 时先写出 `fig0.svg` 再报错。`analyze_patent_figure` 与 `generate_structure_figure` 均在工具边界拒绝非正整数。 | 单图与面板在归一阶段校验正整数并抛 `invalid_tool_input`；补零、负数、小数用例。 | 已修复 |
+| S-PAT-057 | P3 | `patent-tools/src/tool/figure-input.ts:447`、`:452`、`:454`、`:458`、`:617`、`tool/generate-patent-figure.ts:218`、`:228`、`tool/figure-output.ts:175` | 空组件 id 或空 `numerals` 键经 `sanitizeId` 抛 `DotBuildError`，调用点在 `buildFigureDot` 的错误映射之外。探针：`steps[0].id: ""` 与 `numerals: {"": "100"}` 都让工具边界收到裸 `DotBuildError`，没有 `PatentToolError` 码。 | 在归一阶段拒绝空 id/键，或把该段 `DotBuildError` 映射为 `invalid_tool_input`；补工具边界用例。 | 已修复 |
+| S-PAT-058 | P3 | `patent-tools/src/tool/review-patent-application.ts:43-47`、`review/figure-findings.ts:133`、`:172-180` | `drawing_count` schema 是 `number`。探针：`2.5` 且只给 1 幅证据时报告写「本案附图共 2.5 幅」；负数被 `Math.max` 吞成 0，既不报参也不提示。 | `execute` 校验正整数，schema 改 `integer`；补小数与负数用例。 | 已修复 |
+| S-PAT-059 | P3 | `patent-tools/src/tool/triz-contradiction-analysis.ts:345` | 未把 `exec.signal` 传给 `extractTrizContradictions`；核心已支持 `options.signal`（`patent-core/src/triz/extract.ts:129`）。探针：调用前已取消，假模型端口收到的信号是 `undefined`，模型调用照常完成。 | 转交 `exec.signal`；返回后若已取消抛 `tool_aborted`。补取消用例。 | 已修复 |
+| S-PAT-060 | P3 | `patent-tools/src/tool/patent-analysis-report.ts:99-102`、`:229` | `scoreWithModel` 把取消也当作补分失败。探针：已取消信号下模型端口抛错，工具仍返回确定性报告并标两维未评分，调用方收到成功结果而不是 `tool_aborted`。 | `catch` 中先判 `signal?.aborted`，已取消时抛 `tool_aborted`；真实失败仍降级。补取消用例。 | 已修复 |
+| S-PAT-061 | P3 | `patent-tools/src/wiring.ts:194-200`、`config.ts:166-172` | `imageModel` 的 provider/model 都是可选字段，`figureRoute` 只在两者同时给出时使用，缺一项即静默回落到主路由；加载期不报错。主 `provider/model` 的半配置已在 F-PAT-099 改为 `setup_required`，此处未同步。 | 加载期检查 `imageModel` 半配置并抛 `setup_required`；补两条装配用例。 | 已修复 |
+| S-PAT-062 | P3 | `patent-tools/src/tool/structure-model.ts:211-230`、`:245-266` | `readManifest` 只校验 `views` 非空。探针：manifest 缺 `modelPaths` 时抛 `TypeError: Cannot read properties of undefined (reading 'length')`；`views: [null]` 同样在判空之前抛裸 `TypeError`。manifest 是 FreeCAD 子进程写出的文件边界。 | 校验 `modelPaths` 为字符串数组、每个视图为带字符串 `name`/`path` 的对象；不合法时抛带字段名的 `tool_execution_failed`。 | 已修复 |
+
+### B12 第一轮遗留
+
+| ID | 级别 | 位置 | 证据与影响 | 最小修复 | 状态 |
+|---|---|---|---|---|---|
+| F-PAT-101 | P3 | `patent-tools/src/tool/add-patent-figure-references.ts:63`、`:119-126`、`:171` | `numReferences` 取请求数，未命中项只进 warnings；render 的「参考标号：2」与「未命中：Ghost」并列，读起来像两个标号都已落图。B1 定为「需确认·模型可见契约」。 | 输出区分请求数与已落图数（新增字段或调整语义），render 同时写出两者；同步工具目录与快照。 | 已修复 |
+| F-PAT-102 | P3 | `patent-tools/src/tool/workbench-link-patent-case.ts:447-452`、`:236`、`:246-257`、`:285-299`、`:325-340` | `stages` 的 items 无枚举约束。探针：`statusCode: "bogus"` 时先发出 7 个字典 POST、根任务 POST 与阶段任务 POST，最后才在工作台 HTTP 400 处失败；`stage: "l9"` 被静默忽略且返回 `ok: true`。远端拒绝前已产生不可回滚写入。 | 第一次 HTTP 调用前校验 `stage`/`statusCode` 枚举并抛 `invalid_tool_input`，schema 同步收紧；补「非法输入不发出请求」用例。 | 已修复 |

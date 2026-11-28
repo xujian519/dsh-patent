@@ -50,7 +50,7 @@ describe('annotateSvg', () => {
   })
 
   it('无参考时原样返回', () => {
-    expect(annotateSvg(SVG, [])).toEqual({ svg: SVG, warnings: [] })
+    expect(annotateSvg(SVG, [])).toEqual({ svg: SVG, warnings: [], matchedReferences: 0 })
   })
 
   it('允许无实体 DOCTYPE（Graphviz 标准输出），拒绝 ENTITY / CDATA / 过大 / 非 SVG', () => {
@@ -352,7 +352,7 @@ describe('annotateSvgWithLeaderLines', () => {
   })
 
   it('无参考时原样返回；SVG 片段注入在根元素闭合前', () => {
-    expect(annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [])).toEqual({ svg: WASM_GRAPH_SVG, warnings: [] })
+    expect(annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [])).toEqual({ svg: WASM_GRAPH_SVG, warnings: [], matchedReferences: 0 })
     const { svg } = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     const leaderGroup = svg.indexOf('<g id="leader-lines">')
     expect(leaderGroup).toBeGreaterThan(-1)

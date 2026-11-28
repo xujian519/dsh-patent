@@ -85,6 +85,11 @@ describe('patent-tools plugin wiring', () => {
     expect(ctx.tools.schemas().map(s => s.name)).toContain('analyze_patent_figure')
   })
 
+  it('rejects a half-configured imageModel at load instead of falling back to the main route', async () => {
+    await expect(mounted({ imageModel: { provider: 'img-p' } })).rejects.toThrow(/imageModel/)
+    await expect(mounted({ imageModel: { model: 'img-m' } })).rejects.toThrow(/imageModel/)
+  })
+
   it('builds the image-capability resolver when the llm declares resolveModelInfo', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)

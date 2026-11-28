@@ -60,10 +60,10 @@ import {
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
 import { assertRendered, sectionSourceError } from './internal/render-outcome.ts'
 import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
-import { assignFigureNumerals, resolveFontPt } from './figure-run.ts'
+import { assignFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
 import type { FigureContext } from './figure-run.ts'
 import { generatePanels } from './figure-panels.ts'
-import { finishDirectRender, finishSvgChain, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
+import { deliverDotFigure, finishDirectRender, finishSvgChain, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
 
 const DESCRIPTION = [
@@ -194,7 +194,7 @@ async function generateSingleFigure(
 ): Promise<GeneratePatentFigureOutput> {
   const { deps, cwd, format } = context
   const outputDir = resolveFigureWriteDir(deps, cwd, input.case_id, 'generate_patent_figure')
-  const figureNumber = input.figure_number ?? 1
+  const figureNumber = resolveFigureNumber(input.figure_number)
   const expanded = await withSectionSource(normalizeSingleFigure(input), {
     deps,
     cwd,
@@ -281,51 +281,74 @@ async function generateSingleFigure(
     ? undefined
     : dotDocumentTitle(normalized.invention_name, toFigureType(normalized.figure_type), normalized.view_name)
   await stampDotDocumentTitle(rendered.path, chain ? 'svg' : format, documentTitle)
-  // 两条通路的收尾参数相同，只有交付路径与是否复核不同。
-  const directRenderArgs = {
-    deps,
-    input: normalized,
-    suffix: '',
-    format,
-    figureType: normalized.figure_type,
-    style: context.style,
-    signal: context.signal,
-    output: result,
-    exportDxf: normalized.export_dxf === true,
-  }
-  if (chain) {
-    const outcome = await finishSvgChain({
+  let leadersDelivered = false
+  if (vector) {
+    if (chain) {
+      await finishSvgChain({
+        deps,
+        svgPath: rendered.path,
+        outcomePath: result.absolutePath,
+        input: normalized,
+        suffix: '',
+        format,
+        figureType: normalized.figure_type,
+        dpi: normalized.dpi ?? deps.dpi,
+        style: context.style,
+        signal: context.signal,
+        output: result,
+        hasDirectRender: false,
+        exportDxf: normalized.export_dxf === true,
+      })
+    } else {
+      await finishDirectRender({
+        deps,
+        outcomePath: rendered.path,
+        input: normalized,
+        suffix: '',
+        format,
+        check: true,
+        figureType: normalized.figure_type,
+        style: context.style,
+        signal: context.signal,
+        output: result,
+        exportDxf: normalized.export_dxf === true,
+      })
+    }
+  } else {
+    // 直绘回退时引线无法随渲染器导出，重建关闭引线的 DOT 以恢复内嵌标号。
+    const delivered = await deliverDotFigure({
       deps,
+      chain,
+      format,
       svgPath: rendered.path,
-      outcomePath: result.absolutePath,
+      leadersActive: leaderLinesActive,
       input: normalized,
       suffix: '',
-      format,
       figureType: normalized.figure_type,
       dpi: normalized.dpi ?? deps.dpi,
       style: context.style,
       signal: context.signal,
       output: result,
-      hasDirectRender: !vector,
       exportDxf: normalized.export_dxf === true,
+      check: format === 'svg',
+      renderDirect: async () => {
+        const direct = await renderSingleFigure(normalized, {
+          context,
+          figureNumber,
+          outputDir,
+          fontName,
+          fontPt: resolveFontPt(deps.figureFontMm),
+          numeralsForBuilder,
+          leaderLinesActive: false,
+        }, format)
+        await stampDotDocumentTitle(direct.path, format, documentTitle)
+        return direct.path
+      },
     })
-    if (outcome === 'fallback') {
-      // 直绘通路：按请求的格式重新渲染一次，交付物与不带 target_office 时逐字节相同。
-      const direct = await renderSingleFigure(normalized, {
-        context,
-        figureNumber,
-        outputDir,
-        fontName,
-        fontPt: resolveFontPt(deps.figureFontMm),
-        numeralsForBuilder,
-        leaderLinesActive: leaderLines && !vector,
-      }, format)
-      await stampDotDocumentTitle(direct.path, format, documentTitle)
-      await finishDirectRender({ ...directRenderArgs, outcomePath: direct.path, check: false })
-    }
-  } else {
-    // SVG 交付物总能复核；png/pdf 直绘没有可量测的图面。
-    await finishDirectRender({ ...directRenderArgs, outcomePath: rendered.path, check: vector || format === 'svg' })
+    leadersDelivered = delivered.leadersDelivered
+  }
+  if (leaderLinesActive && !leadersDelivered) {
+    result.warnings.push(`引线标号未进入 ${format} 交付物：导出失败后直绘产物已恢复内嵌标号`)
   }
   const analysis = indexAnalysis(result, context.style, normalized.figure_family)
   const indexed = (normalized.persist_index ?? true) && deps.upsertIndex !== undefined

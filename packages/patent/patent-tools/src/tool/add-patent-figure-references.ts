@@ -59,8 +59,10 @@ export type AddPatentFigureReferencesOutput = {
   path: string
   /** 标注后的 SVG 绝对路径（输出落在输入文件旁，可能不在工作区内）。 */
   absolutePath: string
-  /** 参考数。 */
+  /** 请求的参考数（含未命中项）。 */
   numReferences: number
+  /** 实际落到图上的参考数（至少命中一个文本元素）。 */
+  annotatedReferences: number
   /** 未命中任何文本元素的参考 label（原文顺序）。 */
   warnings: string[]
 }
@@ -117,13 +119,19 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
         properties: {
           ...SVG_PATH_RESULT_FIELDS,
           numReferences: { type: 'integer', required: true },
+          annotatedReferences: { type: 'integer', required: true },
           warnings: WARNINGS_SCHEMA,
         },
       },
       render: (_args, value) => [
         {
           type: 'text',
-          text: [`已生成标注 SVG：${value.path}`, `绝对路径：${value.absolutePath}`, `参考标号：${value.numReferences}`, ...warningSection(value.warnings, '未命中')].join('\n'),
+          text: [
+            `已生成标注 SVG：${value.path}`,
+            `绝对路径：${value.absolutePath}`,
+            `参考标号：请求 ${value.numReferences}，已落图 ${value.annotatedReferences}`,
+            ...warningSection(value.warnings, '未命中'),
+          ].join('\n'),
         },
       ],
     },
@@ -168,7 +176,13 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
         })),
         warnings,
       })
-      return { path: relative(cwd, outPath), absolutePath: outPath, numReferences: references.length, warnings }
+      return {
+        path: relative(cwd, outPath),
+        absolutePath: outPath,
+        numReferences: references.length,
+        annotatedReferences: result.matchedReferences,
+        warnings,
+      }
     },
   })
 }

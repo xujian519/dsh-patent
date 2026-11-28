@@ -25,6 +25,9 @@ export type WorkbenchStage = 'l1' | 'l2' | 'l3' | 'l4' | 'l5'
 /** Workbench task status codes the bridge projects onto. */
 export type WorkbenchTaskStatusCode = 'todo' | 'doing' | 'done'
 
+/** Status codes accepted in `stages`; mirrors the wire vocabulary. */
+export const WORKBENCH_STATUS_CODES: readonly WorkbenchTaskStatusCode[] = ['todo', 'doing', 'done']
+
 /** All stages in pipeline order. */
 export const WORKBENCH_STAGES: readonly WorkbenchStage[] = ['l1', 'l2', 'l3', 'l4', 'l5']
 
@@ -233,6 +236,7 @@ function resolveLinkRun(args: unknown, exec: Pick<ToolRunContext, 'signal'>, sea
     signal: exec.signal,
     caseDir,
     dryRun: input.dryRun === true,
+    // schema 的 stage/statusCode 枚举在 execute 之前拒绝非法值，故这里不会再发出先行写入。
     explicit: new Map((input.stages ?? []).map(s => [s.stage, s.statusCode])),
     call: seams.call,
     readMatterLog: seams.readMatterLog,
@@ -446,7 +450,14 @@ export function createWorkbenchLinkPatentCaseTool(deps: WorkbenchLinkPatentCaseD
       stages: {
         type: 'array',
         description: '显式阶段状态（可选，优先于 _matter-log 解析）。',
-        items: { type: 'object', additionalProperties: true },
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            stage: { type: 'string', required: true, enum: [...WORKBENCH_STAGES], description: '阶段码（l1–l5）。' },
+            statusCode: { type: 'string', required: true, enum: [...WORKBENCH_STATUS_CODES], description: '该阶段的投影状态。' },
+          },
+        },
       },
       dryRun: { type: 'boolean', description: '只计算投影，不写入（默认 false）。' },
     },

@@ -10,6 +10,7 @@
  * 功能性限定。
  */
 
+import { extractNameNumeralPairs } from '../figure-marks.ts'
 import { findAntecedentGaps } from './antecedent.ts'
 import { parseClaimDocument, type ParsedClaimDocument } from './parse.ts'
 import type { ClaimLintFinding, ClaimLintOptions, ClaimLintReport, ClaimLintRuleId, ParsedClaim } from './types.ts'
@@ -29,6 +30,7 @@ const BASIS: Readonly<Record<ClaimLintRuleId, string>> = {
   'non-technical-feature': '《专利法实施细则》第二十二条第一款；审查指南第二部分第二章 3.2.2',
   'commercial-language': '《专利法实施细则》第二十二条第一款；审查指南第二部分第二章 3.2.2',
   'external-reference': '《专利法实施细则》第二十二条第三款；审查指南第二部分第二章 3.2.2',
+  'mark-parentheses': '《专利法实施细则》第二十二条第四款；审查指南第二部分第二章 2.2.6',
   terminator: '《专利法实施细则》第二十二条第一款；审查指南第二部分第二章 3.3',
   'claim-count': '本案撰写约束（项数上限由撰写指令给定，非法定上限）',
   'non-claim-content': '《专利法实施细则》第二十二条第一款；审查指南第二部分第二章 3.3',
@@ -346,6 +348,20 @@ function lintClaim(
     'error',
     hit => `权利要求引用了说明书或附图（「${hit}」）；权利要求应当自身完整限定保护范围。`,
   ))
+
+  // 整项扫描：前序里的「一种壳体1」也属于标记写法缺陷。`图N`、单位、数量词与
+  // 程序性编号由共享抽取器排除，`external-reference` 不会因此重复报。
+  const bareMarks = extractNameNumeralPairs(claim.text).filter(pair => pair.form === 'bare')
+  if (bareMarks.length > 0) {
+    const marks = bareMarks.map(pair => `${pair.name}${pair.numeral}`).join('、')
+    findings.push(finding(
+      'mark-parentheses',
+      number,
+      'warning',
+      `权利要求中的附图标记应写在括号内：${marks}。把「名称N」改写为「名称（N）」，避免与数量、编号混淆。`,
+      marks,
+    ))
+  }
 
   const periods = claim.text.match(/。/g) ?? []
   if (periods.length === 0) {

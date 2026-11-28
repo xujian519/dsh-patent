@@ -50,7 +50,7 @@ export function hasNumeralPrefix(textBeforeNumeral: string): boolean {
 }
 
 /** 引入部件名的动词与连接词；最后一个片段才是部件名。 */
-const INTRODUCER = /包括|设有|设置于|安装于|连接于|固定于|位于|具有|以及|与|和|及|或|在|其|该|本|所述/
+const INTRODUCER = /包括|设有|设置于|安装于|连接于|固定于|位于|具有|以及|一种|与|和|及|或|在|其|该|本|所述/
 
 /** 名称以编号词收尾时，数字属于编号而非部件标号。 */
 const PROCEDURAL_SUFFIX = /(?:实施例|步骤|权利要求|权项|公式|式|方案)$/

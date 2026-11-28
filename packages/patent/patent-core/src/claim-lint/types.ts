@@ -24,6 +24,7 @@ export type ClaimLintRuleId =
   | 'non-technical-feature'
   | 'commercial-language'
   | 'external-reference'
+  | 'mark-parentheses'
   | 'terminator'
   | 'claim-count'
   | 'non-claim-content'

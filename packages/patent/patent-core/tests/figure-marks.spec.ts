@@ -27,6 +27,10 @@ describe('extractNameNumeralPairs', () => {
       { name: '壳体', numeral: '1', form: 'bare' },
       { name: '底座', numeral: '2', form: 'bare' },
     ])
+    expect(extractNameNumeralPairs('一种壳体1，其特征在于，所述壳体1为方形。')).toEqual([
+      { name: '壳体', numeral: '1', form: 'bare' },
+      { name: '壳体', numeral: '1', form: 'bare' },
+    ])
   })
 
   it('裸形接受汉字、标点、斜线与行尾作为右边界', () => {
@@ -77,6 +81,7 @@ describe('extractNameNumeralPairs', () => {
 
   it('程序性名称与只剩连接词的名称被跳过', () => {
     expect(extractNameNumeralPairs('技术方案1与实施例2。')).toEqual([])
+    expect(extractNameNumeralPairs('实施例（1）与实施例（2）。')).toEqual([])
     expect(extractNameNumeralPairs('与壳1连接。')).toEqual([])
     expect(extractNameNumeralPairs('壳体（）与壳体（1）。')).toEqual([{ name: '壳体', numeral: '1', form: 'bracketed' }])
   })

@@ -371,7 +371,7 @@
 /* Member gradients are fixed dark hues rather than theme tokens, so the
    monogram keeps one text colour that reaches 4.5:1 in both themes. */
 .memberAvatar {
-  color: var(--dsw-static-neutral-bluish-00);
+  color: var(--dsw-alias-label-on-color);
 }
 
 .memberBody {

@@ -30,9 +30,6 @@ export const DEFAULT_CAPTION_FONT_MM = 4
 /** 图号与图形之间的间距默认值（毫米）。 */
 export const DEFAULT_CAPTION_GAP_MM = 3
 
-/** 页码字高默认值（毫米）。 */
-export const DEFAULT_SHEET_FONT_MM = 3
-
 /** 落版支持的旋转角（度）；只取直角，避免斜置后墨迹越出幅面。 */
 export const SUBMISSION_ROTATIONS = [0, 90, 180, 270] as const
 
@@ -68,19 +65,12 @@ type SubmissionPageInput = {
   profile: OfficeProfile
   /** 图号文字（如「图1」）；undefined 表示本幅不标图号（单幅图）。 */
   caption?: string | undefined
-  /**
-   * 附图页页码文字（如「第2页 共3页」「2/3」）。
-   * `undefined` 不画，并警告应当编页码。空字符串不画，也不警告；其他字符串按原样画，包括只含空白的字符串。
-   */
-  sheetNumber?: string | undefined
   /** 图形正文的数字与字母字号（用户单位，如 DOT 的 fontsize=10），用于核算字高。 */
   bodyFontSize?: number | undefined
   /** 图号与图形之间的间距（毫米），默认 {@link DEFAULT_CAPTION_GAP_MM}。 */
   captionGapMm?: number
   /** 图号字高（毫米），默认 {@link DEFAULT_CAPTION_FONT_MM}。 */
   captionFontMm?: number
-  /** 页码字高（毫米），默认 {@link DEFAULT_SHEET_FONT_MM}。 */
-  sheetFontMm?: number
   /**
    * 图形绕绘图区中心顺时针旋转的角度，默认 0（不旋转）。
    *
@@ -125,7 +115,9 @@ export type SubmissionLayout = {
   reducedCharHeightMm?: number
   /** 落版页上的图号；未标注时缺省。 */
   caption?: string
-  /** 落版页上的页码。显式关闭时为空字符串。 */
+  /**
+   * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
+   */
   sheetNumber: string
 }
 
@@ -179,27 +171,22 @@ export function parseDrawingSvg(svgText: string): { geometry: SvgGeometry; warni
 /**
  * 把图形落版到目标法域的固定幅面附图页。
  *
- * 旋转绕可绘图区中心：图形无论转多少度都居中，图号仍落在旋转后图形的正下方，
- * 页码仍在版心底部。
- * @param input - 图形、法域规格、图号与页码。
+ * 旋转绕可绘图区中心：图形无论转多少度都居中，图号仍落在旋转后图形的正下方。
+ * @param input - 图形、法域规格、图号与图号尺寸。
  * @returns 落版页 SVG、物理尺寸与提示。
  * @throws SvgAnnotateError 图形不是可解析的 SVG 时；RangeError 尺寸/字号参数非正时。
  */
 export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageResult {
-  const { profile, caption, sheetNumber, bodyFontSize } = input
+  const { profile, caption, bodyFontSize } = input
   const rotateDeg = input.rotateDeg ?? 0
   const captionFontMm = input.captionFontMm ?? DEFAULT_CAPTION_FONT_MM
   const captionGapMm = input.captionGapMm ?? DEFAULT_CAPTION_GAP_MM
-  const sheetFontMm = input.sheetFontMm ?? DEFAULT_SHEET_FONT_MM
-  for (const value of [captionFontMm, captionGapMm, sheetFontMm]) {
+  for (const value of [captionFontMm, captionGapMm]) {
     if (!Number.isFinite(value) || value <= 0) {
-      throw new RangeError(`图号/页码尺寸必须为正：${String(value)}`)
+      throw new RangeError(`图号尺寸必须为正：${String(value)}`)
     }
   }
   const { geometry, warnings } = parseDrawingSvg(input.drawingSvg)
-  if (sheetNumber === undefined) {
-    warnings.push('附图页未写页码：每一幅附图页都应当编页码，请补写页码后再交付')
-  }
   if (bodyFontSize !== undefined && (!Number.isFinite(bodyFontSize) || bodyFontSize <= 0)) {
     throw new RangeError(`正文字号必须为正：${String(bodyFontSize)}`)
   }
@@ -259,10 +246,6 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     const captionY = profile.margins.topMm + (figureAreaHeightMm - placedHeightMm) / 2 + placedHeightMm + captionGapMm + captionFontMm * 0.8
     lines.push(textElement(centerX, captionY, captionFontMm, caption, 'caption'))
   }
-  if (sheetNumber !== undefined && sheetNumber !== '') {
-    const sheetY = profile.margins.topMm + areaHeightMm - sheetFontMm * 0.3
-    lines.push(textElement(centerX, sheetY, sheetFontMm, sheetNumber, 'sheet-number'))
-  }
   lines.push('</svg>', '')
 
   const metrics: SubmissionPageMetrics = {
@@ -296,13 +279,13 @@ function indent(body: string, spaces: number): string {
 }
 
 /**
- * 落版页上的一行居中文本（图号或页码）。
+ * 落版页上的一行居中文本（图号）。
  * 角色只写在该 `<text>` 上，不从父元素继承。
  * @param centerX - 水平中心（毫米）。
  * @param baselineY - 基线 y（毫米）。
  * @param fontMm - 字号（毫米）。
  * @param text - 文本。
- * @param role - `caption` 为图号，`sheet-number` 为页码。
+ * @param role - `caption` 表示图号。
  * @returns 一行 `<text>`。
  */
 function textElement(
@@ -310,7 +293,7 @@ function textElement(
   baselineY: number,
   fontMm: number,
   text: string,
-  role: 'caption' | 'sheet-number',
+  role: 'caption',
 ): string {
   return `  <text x="${fmtMm(centerX)}" y="${fmtMm(baselineY)}" text-anchor="middle" font-family="sans-serif" font-size="${fmtMm(fontMm)}" data-dsh-role="${role}" fill="#000000" stroke="none">${escapeXmlAttribute(text)}</text>`
 }

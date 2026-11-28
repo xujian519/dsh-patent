@@ -8,7 +8,8 @@ import { join, relative, resolve } from 'node:path'
 import { PatentToolError } from '../error.ts'
 import { figureSentence } from '../figure/figure-description.ts'
 import { DEFAULT_STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
-import { officeProfile, sheetNumberText } from '../figure/office-profile.ts'
+import { officeProfile, figureCaption, captionMatches, resolveOffice } from '../figure/office-profile.ts'
+import type { TargetOffice } from '../figure/office-profile.ts'
 import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
 import { buildSubmissionPage } from '../figure/submission-page.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
@@ -51,6 +52,8 @@ type StructureRun = {
   assembly: boolean
   /** 分解图：逐件投影并沿装配轴排布（仅装配体有效）。 */
   exploded: boolean
+  /** 本次调用解析后的目标法域；undefined 表示不落版。 */
+  targetOffice?: TargetOffice
 }
 
 /**
@@ -65,6 +68,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
   // schema 校验后的模型 JSON 边界：调用方传来的实参在这里窄化为领域类型。
   const input = args as GenerateStructureFigureInput
   const cwd = deps.cwd ?? process.cwd()
+  const targetOffice = resolveOffice(input, { targetOffice: deps.targetOffice })
   const outputDir = resolveFigureWriteDir(deps, cwd, input.case_id, 'generate_structure_figure')
   const views = normalizeViews(input.views, deps.defaultViews ?? DEFAULT_STRUCTURE_VIEWS)
   const scale = input.scale ?? deps.defaultScale ?? DEFAULT_STRUCTURE_SCALE
@@ -134,6 +138,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
     modelPaths,
     assembly,
     exploded,
+    ...(targetOffice === undefined ? {} : { targetOffice }),
   }
 }
 
@@ -291,9 +296,9 @@ export function describeStructureFigures(args: {
 
 /**
  * 落版：给定目标法域时把每个视图 SVG 落到该法域幅面，并按 fit_to_page 决定是否改写画布。
+ * 页码由文档层承载，落版结果中的 `sheetNumber` 固定为空字符串。
  * @param args - the resolved run parameters, the rendered figures, and the warning sink.
  * @returns the layout of the last placed view; undefined without target_office.
- * @throws PatentToolError when the sheet numbering is outside what the office writes.
  */
 export async function applyStructureLayout(args: {
   run: StructureRun
@@ -301,15 +306,36 @@ export async function applyStructureLayout(args: {
   warnings: string[]
 }): Promise<SubmissionLayout | undefined> {
   const { input, cwd } = args.run
-  if (input.target_office === undefined) return undefined
-  const profile = officeProfile(input.target_office)
-  let sheetNumber: string
+  const legacy: {
+    sheet_number?: boolean | undefined
+    sheet_index?: number | undefined
+    sheet_total?: number | undefined
+  } = input
+  if (
+    legacy.sheet_number !== undefined
+    || legacy.sheet_index !== undefined
+    || legacy.sheet_total !== undefined
+  ) {
+    args.warnings.push('弃用：页码已由文档层承载；sheet_number、sheet_index、sheet_total 将在下一版本删除')
+  }
+  const office = args.run.targetOffice
+  if (office === undefined) return undefined
+  const profile = officeProfile(office)
+  const figureNumber = input.figure_number ?? 1
+  const figureCount = input.figure_count ?? 1
+  let caption: string | undefined
   try {
-    sheetNumber = input.sheet_number === false
-      ? ''
-      : sheetNumberText(profile, input.sheet_index ?? 1, input.sheet_total ?? 1)
+    if (input.caption !== undefined && input.caption !== '' && !captionMatches(profile, input.caption, figureNumber, figureCount)) {
+      const expected = figureCaption(profile, figureNumber, figureCount)
+      throw new Error(
+        expected === undefined
+          ? `该法域在附图不足两幅时不编号，不能自定义 caption「${input.caption}」`
+          : `自定义 caption「${input.caption}」不符合该法域写法，应为「${expected}」`,
+      )
+    }
+    const base = input.caption ?? figureCaption(profile, figureNumber, figureCount)
+    caption = base === undefined || base === '' ? undefined : base
   } catch (error) {
-    /* v8 ignore next -- sheetNumberText only throws RangeError */
     throw new PatentToolError('invalid_tool_input', `落版参数非法：${error instanceof Error ? error.message : String(error)}`, { tool: 'generate_structure_figure' })
   }
   let layout: SubmissionLayout | undefined
@@ -318,8 +344,7 @@ export async function applyStructureLayout(args: {
       const page = buildSubmissionPage({
         drawingSvg: await readFile(resolve(cwd, viewPath), 'utf8'),
         profile,
-        caption: input.caption,
-        sheetNumber,
+        ...(caption === undefined ? {} : { caption }),
       })
       args.warnings.push(...page.warnings.map(w => `落版：${w}`))
       if (input.fit_to_page ?? true) await writeFile(resolve(cwd, viewPath), page.svg, 'utf8')
@@ -332,8 +357,8 @@ export async function applyStructureLayout(args: {
         ...(page.metrics.charHeightMm === undefined ? {} : { charHeightMm: page.metrics.charHeightMm }),
         ...(page.metrics.reducedCharHeightMm === undefined ? {} : { reducedCharHeightMm: page.metrics.reducedCharHeightMm }),
         /* v8 ignore stop */
-        ...(input.caption === undefined ? {} : { caption: input.caption }),
-        sheetNumber,
+        ...(caption === undefined ? {} : { caption }),
+        sheetNumber: '',
       }
     }
   }

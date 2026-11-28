@@ -443,6 +443,7 @@ describe('patent-tools plugin wiring', () => {
     expect(gen1.isError).toBe(false)
     const gen2 = await exec(ctx, 'generate_patent_figure', {
       figure_number: 2,
+      figure_count: 2,
       blocks: [{ id: 'controller', label: '控制器' }],
       figure_family: 'acme',
       persist_index: true,

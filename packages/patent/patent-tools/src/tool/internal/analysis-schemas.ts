@@ -29,16 +29,23 @@ export const FINDING_FIELDS = {
   message: { type: 'string', required: true },
 } as const
 
+/** `findingListSchema` 的输出形状：固定数组外壳，条目字段由调用方给。 */
+type FindingListSchema<P extends Record<string, unknown>> = {
+  readonly type: 'array'
+  readonly required: true
+  readonly items: {
+    readonly type: 'object'
+    readonly additionalProperties: false
+    readonly properties: P
+  }
+}
+
 /**
  * 构造 findings 数组的 schema：外层固定（必填数组、条目禁止额外字段），字段由调用方给。
  * @param properties - 该工具发现条目的字段表。
  * @returns 可直接放进输出 schema 的 findings 片段。
  */
-export function findingListSchema<const P extends Record<string, unknown>>(properties: P): {
-  type: 'array'
-  required: true
-  items: { type: 'object'; additionalProperties: false; properties: P }
-} {
+export function findingListSchema<const P extends Record<string, unknown>>(properties: P): FindingListSchema<P> {
   return {
     type: 'array',
     required: true,

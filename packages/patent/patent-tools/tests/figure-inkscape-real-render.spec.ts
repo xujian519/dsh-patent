@@ -137,7 +137,6 @@ describe.skipIf(!hasInkscape)('Inkscape 格式导出（真实子进程）', () =
       drawingSvg: circuitSvgFile().svg,
       profile: officeProfile('cnipa'),
       caption: '图1',
-      sheetNumber: '1',
     })
     const path = join(dir, 'fig1.svg')
     writeFileSync(path, page.svg, 'utf8')

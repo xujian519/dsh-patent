@@ -133,7 +133,6 @@ export function renderGenerateFigureResult(value: GeneratePatentFigureOutput): {
         `- 缩放 ${layout.pageScale}，图形 ${layout.placedWidthMm}×${layout.placedHeightMm} 毫米`,
         ...(layout.charHeightMm === undefined ? [] : [`- 字高 ${layout.charHeightMm} 毫米（缩小至三分之二后 ${layout.reducedCharHeightMm} 毫米）`]),
         ...(layout.caption === undefined ? [] : [`- 图号 ${layout.caption}`]),
-        ...(layout.sheetNumber === '' ? [] : [`- 页码 ${layout.sheetNumber}`]),
       ]),
     '',
     '## 参考标号',

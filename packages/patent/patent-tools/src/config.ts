@@ -11,6 +11,7 @@ import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.t
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS } from './figure/inkscape-renderer.ts'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS } from './figure/freecad-renderer.ts'
 import type { FigureRendererMode } from './figure/render-selector.ts'
+import type { FigureTargetOffice } from './figure/office-profile.ts'
 
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
 export interface Config {
@@ -65,6 +66,11 @@ export interface Config {
   figureRenderer?: FigureRendererMode
   /** 附图分析模式：single=单步（默认，一次模型调用）；two-step=结构抽取+说明生成两次模型调用（成本翻倍，准确率可能更高）。 */
   figureAnalysisMode?: 'single' | 'two-step'
+  /**
+   * 附图落版的部署默认法域；`none` 表示不落版。缺省 `cnipa`。
+   * 单次调用可用 `target_office: 'none'` 退出默认落版。
+   */
+  figureTargetOffice?: FigureTargetOffice
   /** 附图页面尺寸（提交规格）；缺省不输出页面属性。 */
   figurePageSize?: 'a4' | 'letter'
   /** 附图页面方向；缺省 portrait。 */
@@ -187,6 +193,7 @@ export const Config: z<Config> = z.object({
   graphvizRenderTimeoutMs: z.number().step(1).min(1).default(DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS),
   figureRenderer: z.union(['wasm', 'cli']),
   figureAnalysisMode: z.union(['single', 'two-step']),
+  figureTargetOffice: z.union(['cnipa', 'pct', 'uspto', 'none']).default('cnipa'),
   figurePageSize: z.union(['a4', 'letter']),
   figureOrientation: z.union(['portrait', 'landscape']),
   figureDpi: z.number(),

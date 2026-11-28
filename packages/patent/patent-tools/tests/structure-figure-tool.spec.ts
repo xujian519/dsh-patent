@@ -211,6 +211,48 @@ describe('generate_structure_figure gate', () => {
 })
 
 describe('generate_structure_figure 落版', () => {
+  it('未传 target_office 时按部署默认 cnipa 落版，单幅也写图号', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const { render } = okRenderer({ svg: '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10"/></g></svg>' })
+    try {
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: outDir, cwd: dir, targetOffice: 'cnipa' })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
+        model_path: model,
+        views: ['iso'],
+      }, 's-default') as { isError: boolean; value: { layout?: { office: string; caption?: string; sheetNumber: string } } }
+      expect(result.isError).toBe(false)
+      expect(result.value.layout?.office).toBe('cnipa')
+      expect(result.value.layout?.caption).toBe('图1')
+      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(readFileSync(join(outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).toContain('>图1</text>')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('生成结构线稿：target_office none 退出默认落版', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const { render } = okRenderer({ svg: '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10"/></g></svg>' })
+    try {
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: outDir, cwd: dir, targetOffice: 'cnipa' })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
+        model_path: model,
+        views: ['iso'],
+        target_office: 'none',
+      }, 's-none') as { isError: boolean; value: { layout?: unknown } }
+      expect(result.isError).toBe(false)
+      expect(result.value.layout).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('给定 target_office 时把每个视图 SVG 落版为 A4 附图页并返回尺寸', async () => {
     const dir = tempDir()
     const outDir = join(dir, 'figs')
@@ -224,16 +266,19 @@ describe('generate_structure_figure 落版', () => {
         model_path: model,
         views: ['iso'],
         figure_number: 3,
+        figure_count: 3,
         target_office: 'cnipa',
         sheet_index: 1,
         sheet_total: 2,
       }, 's-layout') as { isError: boolean; value: { layout?: { office: string; sheetNumber: string; pageScale: number }; warnings: string[] } }
       expect(result.isError).toBe(false)
       expect(result.value.layout?.office).toBe('cnipa')
-      expect(result.value.layout?.sheetNumber).toBe('第1页 共2页')
+      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(result.value.warnings.join('\n')).toContain('页码已由文档层承载')
       expect(result.value.layout?.pageScale).toBeGreaterThan(0)
       const written = readFileSync(join(outDir, 'fig3', 'fig3_iso.svg'), 'utf8')
       expect(written).toContain('width="210mm" height="297mm"')
+      expect(written).not.toContain('sheet-number')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -604,14 +649,14 @@ describe('generate_structure_figure wording & validation', () => {
         fit_to_page: false,
         persist_index: false,
       }, exec) as { layout?: { sheetNumber: string; caption?: string } }
-      expect(value.layout?.sheetNumber).toBe('第1页')
+      expect(value.layout?.sheetNumber).toBe('')
       expect(value.layout?.caption).toBe('图1')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('sheet_number false 不画页码、不警告，回执页码为空', async () => {
+  it('sheet_number false 只给出弃用 warning，回执页码为空', async () => {
     const dir = tempDir()
     const model = writeModel(dir, 'a.step')
     try {
@@ -629,7 +674,7 @@ describe('generate_structure_figure wording & validation', () => {
       }, 's-no-sheet') as { isError: boolean; value: { layout?: { sheetNumber: string }; warnings: string[] }; content: { type: string; text?: string }[] }
       expect(result.isError).toBe(false)
       expect(result.value.layout?.sheetNumber).toBe('')
-      expect(result.value.warnings.join('\n')).not.toContain('未写页码')
+      expect(result.value.warnings.join('\n')).toContain('页码已由文档层承载')
       expect(text(result)).toContain('## 落版（cnipa）')
       expect(text(result)).not.toContain('- 页码')
       const written = readFileSync(join(dir, 'fig1', 'fig1_iso.svg'), 'utf8')
@@ -640,19 +685,25 @@ describe('generate_structure_figure wording & validation', () => {
     }
   })
 
-  it('页序越界时落版参数报 invalid_tool_input', async () => {
+  it('页序参数越界不再校验，落版仍完成并给出弃用 warning', async () => {
     const dir = tempDir()
     const model = writeModel(dir, 'a.step')
     try {
-      const { render } = okRenderer()
+      const { render } = okRenderer({
+        svg: '<svg width="100mm" height="50mm" viewBox="0 0 100 50" xmlns="http://www.w3.org/2000/svg"><g stroke="#000000" stroke-width="0.35"><path d="M0 0 L10 10"/></g></svg>',
+      })
       const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
-      await expect(tool.execute({
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
         model_path: model,
         views: ['iso'],
         target_office: 'cnipa',
         sheet_index: 3,
         sheet_total: 2,
-      }, exec)).rejects.toThrow('落版参数非法')
+      }, exec) as { isError: boolean; value: { layout?: { sheetNumber: string }; warnings: string[] } }
+      expect(result.isError).toBe(false)
+      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(result.value.warnings.join('\n')).toContain('页码已由文档层承载')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

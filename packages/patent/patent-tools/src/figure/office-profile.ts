@@ -7,7 +7,7 @@
  *
  * 数值出处（逐条已核实）：
  * - 中国：《专利审查指南》第一部分第一章 4.3（附图编号"图1、图2"标注在附图
- *   正下方；两幅以上才编号）、第一部分第二章 7.3、第五部分第一章 4.2/4.3
+ *   正下方；单幅也编号）、第一部分第二章 7.3、第五部分第一章 4.2/4.3
  *   （A4 297×210 毫米；页边距顶 25、左 25、右 15、底 15 毫米）、4.3 与 7.3(5)
  *   （缩小到三分之二仍能分辨细节）。
  * - PCT：Rule 11.5（A4）、11.6(c)（附图可用面不超过 26.2 厘米×17.0 厘米；
@@ -80,6 +80,7 @@ export type OfficeProfile = {
   /** 色彩策略。 */
   readonly color: ColorPolicy
   /** 附图页码写法。 */
+  /** 旧页码写法。页码已移到文档层，本字段仅供旧调用读取。 */
   readonly sheetNumbering: SheetNumbering
   /** 附图缩小到该比例时仍须清晰可辨（三分之二）。 */
   readonly reductionRatio: number
@@ -103,7 +104,7 @@ const PROFILES: Record<TargetOffice, OfficeProfile> = {
     // 指南第五部分第一章 4.3：顶 25、左 25、右 15、底 15 毫米。
     margins: { topMm: 25, leftMm: 25, rightMm: 15, bottomMm: 15 },
     captionStyle: 'figure-number',
-    captionOnlyWhenMultiple: true,
+    captionOnlyWhenMultiple: false,
     color: 'color-if-necessary',
     sheetNumbering: 'figure-pages',
     reductionRatio: 2 / 3,
@@ -146,7 +147,7 @@ export function officeProfile(office: TargetOffice): OfficeProfile {
 }
 
 /**
- * 生成图号文字；本案附图不足两幅且该法域要求"两幅以上才编号"时返回 undefined。
+ * 生成图号文字；该法域要求单幅不编号且本案不足两幅时返回 undefined。
  * @param profile - 目标法域规格。
  * @param figureNumber - 本幅图号（1 起）。
  * @param figureCount - 本案附图总数（≥ figureNumber）。
@@ -182,6 +183,24 @@ export function captionMatches(profile: OfficeProfile, caption: string | undefin
   return caption === expected
 }
 
+/** 单次调用或部署配置接受的目标法域；`none` 表示不做提交落版。 */
+export type FigureTargetOffice = TargetOffice | 'none'
+
+/**
+ * 解析本次调用的目标法域：单次调用优先，其次部署配置的默认法域。
+ * 两者都没有时返回 undefined（库调用不落版）；`none` 同样映射为 undefined。
+ * @param input - 工具输入中的 `target_office`。
+ * @param deployment - 部署配置的默认目标法域（Config.figureTargetOffice）。
+ * @returns 实际落版的法域；未配置或 `none` 时 undefined。
+ */
+export function resolveOffice(
+  input: { target_office?: FigureTargetOffice | undefined },
+  deployment: { targetOffice?: FigureTargetOffice | undefined },
+): TargetOffice | undefined {
+  const choice = input.target_office ?? deployment.targetOffice
+  return choice === undefined || choice === 'none' ? undefined : choice
+}
+
 /**
  * 生成附图页页码文字。
  * @param profile - 目标法域规格。
@@ -189,6 +208,7 @@ export function captionMatches(profile: OfficeProfile, caption: string | undefin
  * @param sheetTotal - 附图页总数（≥ sheetIndex）。
  * @returns 页码文字（中国为「第2页 共5页」，单页时为「第2页」；PCT/USPTO 为「2/5」）。
  * @throws RangeError 序号不是满足 1 ≤ sheetIndex ≤ sheetTotal 的整数时。
+ * 旧页码写法；页码由文档层承载，本函数在下一版本删除。
  */
 export function sheetNumberText(profile: OfficeProfile, sheetIndex: number, sheetTotal: number): string {
   if (!Number.isInteger(sheetIndex) || sheetIndex < 1) {

@@ -3831,7 +3831,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-tools`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-tools/src/config.ts:16`](../packages/patent/patent-tools/src/config.ts)
+- `source`: [`packages/patent/patent-tools/src/config.ts:17`](../packages/patent/patent-tools/src/config.ts)
 
 ```ts config-catalog
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
@@ -3887,6 +3887,11 @@ export interface Config {
   figureRenderer?: FigureRendererMode
   /** 附图分析模式：single=单步（默认，一次模型调用）；two-step=结构抽取+说明生成两次模型调用（成本翻倍，准确率可能更高）。 */
   figureAnalysisMode?: 'single' | 'two-step'
+  /**
+   * 附图落版的部署默认法域；`none` 表示不落版。缺省 `cnipa`。
+   * 单次调用可用 `target_office: 'none'` 退出默认落版。
+   */
+  figureTargetOffice?: FigureTargetOffice
   /** 附图页面尺寸（提交规格）；缺省不输出页面属性。 */
   figurePageSize?: 'a4' | 'letter'
   /** 附图页面方向；缺省 portrait。 */
@@ -3992,8 +3997,14 @@ export interface ImageModelConfig {
 /** 渲染器模式：wasm=内置引擎（默认，SVG 零系统依赖）；cli=系统 dot 子进程。 */
 export type FigureRendererMode = 'wasm' | 'cli'
 
+/** 单次调用或部署配置接受的目标法域；`none` 表示不做提交落版。 */
+export type FigureTargetOffice = TargetOffice | 'none'
+
 /** 结构视图名。 */
 export type StructureViewName = (typeof STRUCTURE_VIEWS)[number]
+
+/** 目标受理局/指定局标识。 */
+export type TargetOffice = (typeof TARGET_OFFICES)[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-tools -->
 

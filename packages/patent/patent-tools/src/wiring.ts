@@ -592,6 +592,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.figureOrientation === undefined ? {} : { orientation: wiring.config.figureOrientation }),
     ...(wiring.config.figureDpi === undefined ? {} : { dpi: wiring.config.figureDpi }),
     ...(wiring.config.figureMargin === undefined ? {} : { marginCm: wiring.config.figureMargin }),
+    targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
@@ -638,6 +639,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
     ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
     ...(structureViews === undefined ? {} : { defaultViews: structureViews }),
+    targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
 }
 

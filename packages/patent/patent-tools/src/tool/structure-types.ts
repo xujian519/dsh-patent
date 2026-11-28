@@ -8,7 +8,7 @@ import type { StructureRenderOutcome, StructureRenderSpec } from '../figure/free
 import type { StructureViewName } from '../figure/freecad-structure-script.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { OutlineTextPort } from '../figure/inkscape-renderer.ts'
-import type { TargetOffice } from '../figure/office-profile.ts'
+import type { FigureTargetOffice } from '../figure/office-profile.ts'
 import type { StructureHiddenLineStyle } from '../figure/structure-svg-postprocess.ts'
 import type { SubmissionLayout } from '../figure/submission-page.ts'
 
@@ -164,14 +164,23 @@ export type GenerateStructureFigureInput = {
   case_id?: string
   /** 图号，默认 1（批量时作为起始图号）。 */
   figure_number?: number
+  /** 本案附图总数（默认 1）：CNIPA 单幅也编号，PCT/USPTO 两幅以上才编号。 */
+  figure_count?: number
   /** 发明名称（附图说明模板句）。 */
   invention_name?: string
   /** 目标法域（cnipa/pct/uspto）：给定时把每个视图 SVG 落版到该法域的固定幅面附图页（A4 + 页边距）并核算尺寸。 */
-  target_office?: TargetOffice
-  /** 附图页序号与总页数（默认 1/1），写入页码。 */
+  target_office?: FigureTargetOffice
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
+   */
   sheet_index?: number
+  /** 已弃用：页码由文档层承载，传值不生效。 */
   sheet_total?: number
-  /** 是否在落版页上编页码，默认 true。false 时不画页码、不警告，也不校验页序；未给 target_office 时无效果，也不报错。 */
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
+   */
   sheet_number?: boolean
   /** 图号文字（如「图1」）；缺省不落图号——一个模型的多个视图最终如何编号由调用方按整案附图顺序决定。 */
   caption?: string
@@ -264,4 +273,6 @@ export type GenerateStructureFigureDeps = {
    * 换成轮廓路径。Config 未开启时缺省，视为不转换。
    */
   outlineText?: OutlineTextPort
+  /** 附图落版的部署默认法域（Config.figureTargetOffice）；单次调用覆盖。 */
+  targetOffice?: FigureTargetOffice
 }

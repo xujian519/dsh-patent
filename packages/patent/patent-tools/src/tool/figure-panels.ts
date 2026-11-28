@@ -188,7 +188,7 @@ async function renderPanel(
   const chain = needsSvgChain({
     figureType: panel.figureType,
     format,
-    targetOffice: run.input.target_office,
+    targetOffice: run.context.targetOffice,
     exportAvailable: deps.exportFigure !== undefined,
   })
   const leaderLinesActive = panel.leaderLines && (format === 'svg' || chain)
@@ -255,6 +255,7 @@ async function renderPanel(
     signal: run.context.signal,
     output,
     exportDxf: run.input.export_dxf === true,
+    ...(run.context.targetOffice === undefined ? {} : { targetOffice: run.context.targetOffice }),
     check: false,
     renderDirect: async () => {
       // 引线只写在中间 SVG 上，直绘重渲染时关闭它并恢复内嵌标号。

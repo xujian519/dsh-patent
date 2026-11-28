@@ -28,6 +28,30 @@ export type FigureMarkListEntry = {
   components: { refNumber: string; name: string }[]
 }
 
+/** `figureMarkListParameter` 的输出形状：附图数组，条目含图号与标号清单。 */
+type FigureMarkListParameter = {
+  readonly type: 'array'
+  readonly required: true
+  readonly items: {
+    readonly type: 'object'
+    readonly additionalProperties: false
+    readonly properties: {
+      readonly figure_number: {
+        readonly type: 'integer'
+        readonly required: true
+        readonly description: string
+      }
+      readonly components: {
+        readonly type: 'array'
+        readonly required: true
+        readonly items: typeof MARK_COMPONENT_SCHEMA
+        readonly description: string
+      }
+    }
+  }
+  readonly description: string
+}
+
 /**
  * 构造 figures 参数 schema。两个工具的措辞不同但结构必须一致，因此结构在此单点
  * 定义，只把描述文案留给调用方。
@@ -35,19 +59,7 @@ export type FigureMarkListEntry = {
  * @param listDescription - `figures` 字段自身的模型可见描述。
  * @returns 可直接放进 `parameters` 的 schema 片段。
  */
-export function figureMarkListParameter(componentsDescription: string, listDescription: string): {
-  type: 'array'
-  required: true
-  items: {
-    type: 'object'
-    additionalProperties: false
-    properties: {
-      figure_number: { type: 'integer'; required: true; description: string }
-      components: { type: 'array'; required: true; items: typeof MARK_COMPONENT_SCHEMA; description: string }
-    }
-  }
-  description: string
-} {
+export function figureMarkListParameter(componentsDescription: string, listDescription: string): FigureMarkListParameter {
   return {
     type: 'array',
     required: true,

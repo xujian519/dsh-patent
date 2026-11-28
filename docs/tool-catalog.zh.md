@@ -4443,7 +4443,7 @@ The media tool selects an image, video, or speech model through the provider sea
 
 输出格式：默认 svg。png/pdf 在需要落版（给了 target_office）时走「先出 SVG → 落版 → 渲染复核 → 文字转路径 → 用本机 Inkscape 导出」的全链，故落版、复核与引线标号对它们同样生效；本机没有 Inkscape 时退回渲染器直接出图，并给出「落版与复核未生效」的警告。直绘图型（电路/曲线/剖视/时序/外观）只有 SVG 一条绘图通路，导出 png/pdf 同样需要 Inkscape。含中文的图导出 pdf 时要先开启文字转路径（Config.figureTextToPath）——Inkscape 对个别未转路径的中文字形会写出缺 xref 的不完整 PDF，工具检出后按导出失败处理，不交出半成品。
 
-落版：给定 target_office（cnipa/pct/uspto）时，按该法域的 A4 幅面与页边距把图形落版为固定幅面附图页——图号按法域写法（图1 / Fig. 1 / FIG. 1）画在图形正下方（附图两幅以上才编号，单幅不编号），页码按法域写法（中国「第2页 共3页」，单页「第2页」；PCT/USPTO「2/3」）画在版心底部；同时返回落版缩放比、落版尺寸与字高（含缩小至三分之二后的字高）并核算合规项。fit_to_page=false 时只核算尺寸、不改写画布。sheet_number 默认 true；false 时不画页码、不警告。未给 target_office 时该开关无效果，也不报错。
+落版：给定 target_office（cnipa/pct/uspto/none）时，按该法域的 A4 幅面与页边距把图形落版为固定幅面附图页——图号按法域写法（图1 / Fig. 1 / FIG. 1）画在图形正下方（中国单幅也编号；PCT/USPTO 两幅以上才编号）；同时返回落版缩放比、落版尺寸与字高（含缩小至三分之二后的字高）并核算合规项。未传 target_office 时取部署默认 figureTargetOffice（缺省 cnipa）；传 none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。fit_to_page=false 时只核算尺寸、不改写画布。
 
 引线标号：框图/层级图 SVG 默认以「数字+引线指向部件」标注（leader_lines 可关闭），流程图默认保留步骤内嵌 NNN. 前缀；png/pdf 走导出全链时引线随中间 SVG 一起进最终产物，否则不支持并返回警告、保持内嵌标号；直绘图型（电路/曲线/剖视/时序/外观）的标号由输入决定，对它们传 leader_lines 会返回「不生效」警告——剖视图用 sections.labels 给出标号落点与引线起点。引线与标号随图面一起落在画布内，并避开图内已绘的边线与箭头；无引线空间时退化为内嵌标号。
 
@@ -5699,28 +5699,29 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
     },
     "target_office": {
       "type": "string",
-      "description": "目标法域：给定时按该法域的 A4 幅面、页边距、图号写法（图1/Fig. 1/FIG. 1）把图形落版为固定幅面附图页，并核算落版字高与色彩合规；png/pdf 需经 Inkscape 全链导出才会落版",
+      "description": "目标法域：给定或取部署默认 figureTargetOffice 时，按该法域的 A4 幅面、页边距、图号写法（图1/Fig. 1/FIG. 1）把图形落版为固定幅面附图页，并核算落版字高与色彩合规；none 退出落版。png/pdf 需经 Inkscape 全链导出才会落版",
       "enum": [
         "cnipa",
         "pct",
-        "uspto"
+        "uspto",
+        "none"
       ]
     },
     "figure_count": {
       "type": "integer",
-      "description": "本案附图总数（默认 1）：两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）"
+      "description": "本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）"
     },
     "sheet_index": {
       "type": "integer",
-      "description": "附图页序号，默认 1"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "sheet_total": {
       "type": "integer",
-      "description": "附图页总数，默认 1（PCT/USPTO 页码写作「序号/总数」）"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "sheet_number": {
       "type": "boolean",
-      "description": "是否编页码，默认 true。false 时不画页码、不警告；未给 target_office 时无效果，也不报错"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "caption": {
       "type": "string",
@@ -5744,7 +5745,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
     },
     "sheet_font_mm": {
       "type": "number",
-      "description": "附图页页码字高（毫米，默认 3），须为正数"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "rotate_deg": {
       "type": "integer",
@@ -5806,7 +5807,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 批量：model_path 传目录时，对目录内每个受支持模型各出一图，图号自 figure_number 起递增；批量模式不支持 callouts（件号 3D 锚点仅对单个模型有效），多个零件要合成一张图时改用 model_paths。
 
-产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 时按该法域的 A4 幅面与页边距落版，并可在图形正下方落图号。sheet_number 默认 true；false 时不画页码、不警告。未给 target_office 时该开关无效果，也不报错。
+产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。
 
 ```json
 {
@@ -5967,24 +5968,29 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "target_office": {
       "type": "string",
-      "description": "目标法域：给定时把每个视图 SVG 落版到该法域的 A4 幅面与页边距，并返回落版尺寸（仅 SVG 产物生效）",
+      "description": "目标法域：给定或取部署默认 figureTargetOffice 时，把每个视图 SVG 落版到该法域的 A4 幅面与页边距，并返回落版尺寸（仅 SVG 产物生效）；none 退出落版",
       "enum": [
         "cnipa",
         "pct",
-        "uspto"
+        "uspto",
+        "none"
       ]
+    },
+    "figure_count": {
+      "type": "integer",
+      "description": "本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才编号"
     },
     "sheet_index": {
       "type": "integer",
-      "description": "附图页序号，默认 1"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "sheet_total": {
       "type": "integer",
-      "description": "附图页总数，默认 1"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "sheet_number": {
       "type": "boolean",
-      "description": "是否编页码，默认 true。false 时不画页码、不警告；未给 target_office 时无效果，也不报错"
+      "description": "已弃用：页码由文档层承载，传值不生效；下一版本删除"
     },
     "caption": {
       "type": "string",

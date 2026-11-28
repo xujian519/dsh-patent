@@ -8,7 +8,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { figureCaption, officeProfile, sheetNumberText, TARGET_OFFICES } from '../src/figure/office-profile.ts'
+import { figureCaption, officeProfile, resolveOffice, sheetNumberText, TARGET_OFFICES } from '../src/figure/office-profile.ts'
 import type { OfficeProfile } from '../src/figure/office-profile.ts'
 import { buildSubmissionPage, parseDrawingSvg } from '../src/figure/submission-page.ts'
 import { measureInkBounds } from '../src/figure/render-check.ts'
@@ -91,8 +91,8 @@ describe('office-profile：目标法域附图规格', () => {
     expect(TARGET_OFFICES).toEqual(['cnipa', 'pct', 'uspto'])
   })
 
-  it('图号：两幅以上才编号；写法按法域', () => {
-    expect(figureCaption(officeProfile('cnipa'), 1, 1)).toBeUndefined()
+  it('图号：CNIPA 单幅也编号，PCT/USPTO 两幅以上才编号；写法按法域', () => {
+    expect(figureCaption(officeProfile('cnipa'), 1, 1)).toBe('图1')
     expect(figureCaption(officeProfile('cnipa'), 2, 3)).toBe('图2')
     expect(figureCaption(officeProfile('pct'), 1, 1)).toBeUndefined()
     expect(figureCaption(officeProfile('pct'), 3, 3)).toBe('Fig. 3')
@@ -161,19 +161,18 @@ describe('submission-page：SVG 长度解析与图形几何', () => {
 })
 
 describe('submission-page：落版', () => {
-  it('中国：A4 幅面、图号在图形正下方、页码在版心底部', () => {
+  it('中国：A4 幅面、图号在图形正下方、图片不画页码', () => {
     const page = buildSubmissionPage({
       drawingSvg: GRAPHVIZ_SVG,
       profile: officeProfile('cnipa'),
       caption: '图1',
-      sheetNumber: '1',
       bodyFontSize: 10,
     })
     expect(page.svg).toContain('width="210mm" height="297mm"')
     expect(page.svg).toContain('viewBox="0 0 210 297"')
     expect(page.svg).toContain('text-anchor="middle"')
     expect(page.svg).toContain('>图1</text>')
-    expect(page.svg).toContain('>1</text>')
+    expect(page.svg).not.toContain('sheet-number')
     // 图号 y 在图形下沿之下
     const captionY = Number(/>图1<\/text>/.exec(page.svg) === null ? 0 : /<text x="[^"]*" y="([^"]*)"[^>]*>图1</.exec(page.svg)?.[1])
     expect(captionY).toBeGreaterThan(page.metrics.placedHeightMm + 25)
@@ -185,9 +184,9 @@ describe('submission-page：落版', () => {
     expect(page.warnings).toEqual([])
   })
 
-  it('无图号/页码时不写入落版文本元素', () => {
+  it('无图号时不写入落版文本元素', () => {
     const page = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa') })
-    // 落版新增的图号/页码文本一律 text-anchor="middle"；源图形内没有这种文本。
+    // 落版新增的图号文本带 text-anchor="middle"；源图形内没有这种文本。
     expect(page.svg).not.toContain('text-anchor="middle"')
     expect(page.metrics.charHeightMm).toBeUndefined()
     expect(page.metrics.reducedCharHeightMm).toBeUndefined()
@@ -195,7 +194,7 @@ describe('submission-page：落版', () => {
 
   it('极小的图形放大被截断并给出提示', () => {
     const tiny = '<svg width="1mm" height="1mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>'
-    const page = buildSubmissionPage({ drawingSvg: tiny, profile: officeProfile('uspto'), caption: 'FIG. 1', sheetNumber: '1/1' })
+    const page = buildSubmissionPage({ drawingSvg: tiny, profile: officeProfile('uspto'), caption: 'FIG. 1' })
     expect(page.metrics.pageScale).toBe(4)
     expect(page.warnings[0]).toContain('放大被限制')
     expect(page.svg).toContain('>FIG. 1</text>')
@@ -206,7 +205,6 @@ describe('submission-page：落版', () => {
     const base = { drawingSvg: tiny, profile: officeProfile('cnipa') }
     expect(() => buildSubmissionPage({ ...base, captionFontMm: 0 })).toThrow(RangeError)
     expect(() => buildSubmissionPage({ ...base, captionGapMm: -1 })).toThrow(RangeError)
-    expect(() => buildSubmissionPage({ ...base, sheetFontMm: Number.NaN })).toThrow(RangeError)
     expect(() => buildSubmissionPage({ ...base, bodyFontSize: 0 })).toThrow(RangeError)
     const crowded: OfficeProfile = { ...officeProfile('cnipa'), margins: { topMm: 200, leftMm: 20, rightMm: 20, bottomMm: 200 } }
     expect(() => buildSubmissionPage({ ...base, profile: crowded })).toThrow(RangeError)
@@ -219,9 +217,9 @@ describe('submission-page：落版', () => {
     expect(page.svg).toContain('\n\n')
   })
 
-  it('图号/页码字号与间距按参数落到落版文本', () => {
+  it('图号字号与间距按参数落到落版文本', () => {
     const tiny = '<svg width="100mm" height="100mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>'
-    const base = { drawingSvg: tiny, profile: officeProfile('cnipa'), caption: '图1', sheetNumber: '1' }
+    const base = { drawingSvg: tiny, profile: officeProfile('cnipa'), caption: '图1' }
     const read = (svg: string, text: string): { font: number; y: number } => {
       const match = new RegExp(`<text x="([^"]*)" y="([^"]*)"[^>]*font-size="([^"]*)"[^>]*>${text}</`).exec(svg)
       return { font: Number(match?.[3]), y: Number(match?.[2]) }
@@ -230,7 +228,6 @@ describe('submission-page：落版', () => {
     // 图号 y = 图形下沿 + 间距 + 字高×0.8；字号与间距也参与上方的图号块高度，
     // 故放大后图形上移、y 的增量小于「间距+字高」的增量。
     expect(read(buildSubmissionPage({ ...base, captionFontMm: 5, captionGapMm: 6 }).svg, '图1')).toEqual({ font: 5, y: 243 })
-    expect(read(buildSubmissionPage({ ...base, sheetFontMm: 6 }).svg, '1').font).toBe(6)
   })
 })
 
@@ -360,54 +357,41 @@ describe('figure-submission：落版应用与布局核算', () => {
 })
 
 describe('figure-submission：图号写法与页码', () => {
+  it('解析目标法域：单次调用优先于部署默认，none 退出', () => {
+    expect(resolveOffice({}, {})).toBeUndefined()
+    expect(resolveOffice({}, { targetOffice: 'cnipa' })).toBe('cnipa')
+    expect(resolveOffice({ target_office: 'pct' }, { targetOffice: 'cnipa' })).toBe('pct')
+    expect(resolveOffice({ target_office: 'none' }, { targetOffice: 'cnipa' })).toBeUndefined()
+  })
+
   it('自定义图号必须匹配目标法域写法', () => {
     expect(resolveSubmission({ target_office: 'cnipa', figure_number: 2, figure_count: 2, caption: '图2' }, '')?.caption).toBe('图2')
     expect(() => resolveSubmission({ target_office: 'cnipa', figure_number: 2, figure_count: 2, caption: 'Fig. 2' }, ''))
       .toThrow('不符合该法域写法')
-    expect(() => resolveSubmission({ target_office: 'cnipa', figure_number: 1, figure_count: 1, caption: '图1' }, ''))
+    expect(resolveSubmission({ target_office: 'cnipa', figure_number: 1, figure_count: 1, caption: '图1' }, '')?.caption).toBe('图1')
+    expect(() => resolveSubmission({ target_office: 'pct', figure_number: 1, figure_count: 1, caption: 'Fig. 1' }, ''))
       .toThrow('不足两幅时不编号')
   })
 
-  it('未写页码时落版给出 warning', () => {
+  it('落版图片不画页码', () => {
     const page = buildSubmissionPage({
       drawingSvg: '<svg width="10mm" height="10mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>',
       profile: officeProfile('cnipa'),
       caption: '图1',
-      sheetNumber: undefined,
-    })
-    expect(page.warnings.join('\n')).toContain('未写页码')
-    expect(page.svg).not.toContain('data-dsh-role="sheet-number"')
-  })
-
-  it('显式空页码不画页码也不警告', () => {
-    const page = buildSubmissionPage({
-      drawingSvg: '<svg width="10mm" height="10mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>',
-      profile: officeProfile('cnipa'),
-      caption: '图1',
-      sheetNumber: '',
     })
     expect(page.warnings.join('\n')).not.toContain('未写页码')
     expect(page.svg).not.toContain('data-dsh-role="sheet-number"')
     expect(page.svg).toContain('data-dsh-role="caption"')
   })
 
-  it('只含空白的页码按原样画，也不警告', () => {
-    const page = buildSubmissionPage({
-      drawingSvg: '<svg width="10mm" height="10mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>',
-      profile: officeProfile('cnipa'),
-      caption: '图1',
-      sheetNumber: '   ',
-    })
-    expect(page.warnings.join('\n')).not.toContain('未写页码')
-    expect(page.svg).toContain('data-dsh-role="sheet-number"')
-  })
-
-  it('sheet_number false 计划值为空字符串，且不校验页序', () => {
-    expect(resolveSubmission({ target_office: 'cnipa' }, '')?.sheetNumber).toBe('第1页')
-    expect(resolveSubmission({ target_office: 'cnipa', sheet_number: true }, '')?.sheetNumber).toBe('第1页')
-    expect(resolveSubmission({ target_office: 'pct', sheet_index: 1, sheet_total: 1 }, '')?.sheetNumber).toBe('1/1')
-    expect(resolveSubmission({ target_office: 'cnipa', sheet_number: false }, '')?.sheetNumber).toBe('')
-    expect(resolveSubmission({ target_office: 'cnipa', sheet_number: false, sheet_index: 0, sheet_total: 1 }, '')?.sheetNumber).toBe('')
+  it('弃用的页序参数不参与解析，也不校验页序', () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    const plan = resolveSubmission({ target_office: 'cnipa', sheet_number: true, sheet_index: 0, sheet_total: 1 }, '')
+    expect(plan).toBeDefined()
+    expect('sheetNumber' in (plan as object)).toBe(false)
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    expect(resolveSubmission({ target_office: 'cnipa', sheet_number: false }, '')).toBeDefined()
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
     expect(resolveSubmission({ sheet_number: false }, '')).toBeUndefined()
   })
 })
@@ -429,14 +413,15 @@ describe('figure-submission：落版参数解析', () => {
     expect(() => resolveSubmission({ target_office: 'cnipa', rotate_deg: 45 }, '')).toThrow('rotate_deg 只支持 0/90/180/270（度）')
   })
 
-  it('字号/间距填默认并校验为正', () => {
+  it('图号字号与间距填默认并校验为正', () => {
     const plain = resolveSubmission({ target_office: 'cnipa' }, '')
-    expect(plain).toMatchObject({ captionFontMm: 4, captionGapMm: 3, sheetFontMm: 3, fitToPage: true })
-    expect(resolveSubmission({ target_office: 'cnipa', caption_font_mm: 5, caption_gap_mm: 2, sheet_font_mm: 4, fit_to_page: false }, ''))
-      .toMatchObject({ captionFontMm: 5, captionGapMm: 2, sheetFontMm: 4, fitToPage: false })
+    expect(plain).toMatchObject({ captionFontMm: 4, captionGapMm: 3, fitToPage: true })
+    expect(resolveSubmission({ target_office: 'cnipa', caption_font_mm: 5, caption_gap_mm: 2, fit_to_page: false }, ''))
+      .toMatchObject({ captionFontMm: 5, captionGapMm: 2, fitToPage: false })
     expect(() => resolveSubmission({ target_office: 'cnipa', caption_font_mm: 0 }, '')).toThrow('caption_font_mm')
     expect(() => resolveSubmission({ target_office: 'cnipa', caption_gap_mm: Number.NaN }, '')).toThrow('caption_gap_mm')
-    expect(() => resolveSubmission({ target_office: 'cnipa', sheet_font_mm: -1 }, '')).toThrow('sheet_font_mm')
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    expect(resolveSubmission({ target_office: 'cnipa', sheet_font_mm: -1 }, '')).toBeDefined()
   })
 })
 
@@ -707,7 +692,38 @@ describe('generate_patent_figure：非 SVG 走 SVG 全链', () => {
 })
 
 describe('generate_patent_figure：落版接线', () => {
-  it('中国 + 多幅附图：图号入图、页码入图、返回落版尺寸', async () => {
+  it('未传 target_office 时按部署默认 cnipa 落版，none 退出', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-submit-'))
+    const outDir = join(dir, 'figs')
+    const tool = createGeneratePatentFigureTool({
+      ...svgRenderer(GRAPHVIZ_SVG),
+      outputDir: outDir,
+      cwd: dir,
+      targetOffice: 'cnipa',
+      pageSize: 'a4',
+    })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'flowchart',
+        steps: flowSteps,
+      }, 's0')
+      const value = result as { value: { layout?: { office: string; caption?: string }; warnings: string[] } }
+      expect(value.value.layout?.office).toBe('cnipa')
+      expect(value.value.layout?.caption).toBe('图1')
+      expect(value.value.warnings.join('\n')).toContain('Graphviz 页属性仅影响源图')
+      const exited = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'flowchart',
+        steps: flowSteps,
+        target_office: 'none',
+      }, 's0b')
+      expect((exited as { value: { layout?: unknown } }).value.layout).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('中国 + 多幅附图：图号入图、图片不画页码、返回落版尺寸', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-submit-'))
     const outDir = join(dir, 'figs')
     const tool = createGeneratePatentFigureTool({ ...svgRenderer(GRAPHVIZ_SVG), outputDir: outDir, cwd: dir })
@@ -729,13 +745,13 @@ describe('generate_patent_figure：落版接线', () => {
       }
       expect(value.value.layout.office).toBe('cnipa')
       expect(value.value.layout.caption).toBe('图1')
-      expect(value.value.layout.sheetNumber).toBe('第1页')
-      expect(value.value.warnings.join('\n')).not.toContain('未写页码')
-      expect(text(result)).toContain('- 页码 第1页')
+      expect(value.value.layout.sheetNumber).toBe('')
+      expect(text(result)).not.toContain('- 页码')
       expect(value.value.layout.charHeightMm).toBeGreaterThan(0)
       const written = readFileSync(join(outDir, 'fig1.svg'), 'utf8')
       expect(written).toContain('width="210mm" height="297mm"')
       expect(written).toContain('>图1</text>')
+      expect(written).not.toContain('sheet-number')
       expect(text(result)).toContain('## 落版（cnipa）')
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -755,9 +771,10 @@ describe('generate_patent_figure：落版接线', () => {
         sheet_index: 1,
         sheet_total: 2,
       }, 's2')
-      const singleValue = single as { value: { layout: { caption?: string; sheetNumber: string } } }
+      const singleValue = single as { value: { layout: { caption?: string; sheetNumber: string }; warnings: string[] } }
       expect(singleValue.value.layout.caption).toBeUndefined()
-      expect(singleValue.value.layout.sheetNumber).toBe('1/2')
+      expect(singleValue.value.layout.sheetNumber).toBe('')
+      expect(singleValue.value.warnings.join('\n')).toContain('页码已由文档层承载')
       const dry = await execute(ctx, 'generate_patent_figure', {
         figure_type: 'flowchart',
         steps: flowSteps,
@@ -810,7 +827,7 @@ describe('generate_patent_figure：落版接线', () => {
     }
   })
 
-  it('落版字号参数直达工具：生效、非法值报 invalid_tool_input', async () => {
+  it('落版图号字号参数直达工具；页码参数弃用并给出 warning', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-submit-'))
     const outDir = join(dir, 'figs')
     const tool = createGeneratePatentFigureTool({ ...svgRenderer(GRAPHVIZ_SVG), outputDir: outDir, cwd: dir })
@@ -826,9 +843,12 @@ describe('generate_patent_figure：落版接线', () => {
         filename: 'sized',
       }, 's8')
       expect(sized.isError).toBe(false)
+      const sizedValue = sized as { value: { warnings: string[] } }
+      expect(sizedValue.value.warnings.join('\n')).toContain('页码已由文档层承载')
       const written = readFileSync(join(outDir, 'sized.svg'), 'utf8')
       expect(written).toMatch(/font-size="5"[^>]*>图1<\/text>/)
-      expect(written).toMatch(/font-size="4"[^>]*>第1页<\/text>/)
+      expect(written).not.toContain('sheet-number')
+      expect(written).not.toContain('第1页')
       const omitted = await execute(ctx, 'generate_patent_figure', {
         figure_type: 'flowchart',
         steps: flowSteps,
@@ -855,7 +875,7 @@ describe('generate_patent_figure：落版接线', () => {
       }, 's8c')
       expect(withoutOffice.isError).toBe(false)
       expect((withoutOffice as { value: { layout?: unknown } }).value.layout).toBeUndefined()
-      for (const [callId, field, value] of [['s9', 'caption_font_mm', 0], ['s10', 'caption_gap_mm', -1], ['s11', 'sheet_font_mm', 0]] as const) {
+      for (const [callId, field, value] of [['s9', 'caption_font_mm', 0], ['s10', 'caption_gap_mm', -1]] as const) {
         const bad = await execute(ctx, 'generate_patent_figure', {
           figure_type: 'flowchart',
           steps: flowSteps,

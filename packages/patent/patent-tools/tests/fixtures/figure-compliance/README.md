@@ -1,5 +1,7 @@
 # Figure compliance fixtures
 
+English | [中文](README.zh.md)
+
 Golden inputs for the figure-annotation work tracked by issue #994. Each group records the expected caption, page-number state, and render findings so a change to one judgement can be reviewed against the same baseline.
 
 The expectations are declarative. Tests that need a rendered page run the figure tools; tests that only need source evidence read the SVG or PNG directly.

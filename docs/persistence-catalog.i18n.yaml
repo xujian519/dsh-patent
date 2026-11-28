@@ -9,8 +9,8 @@
   en: 1387c4505dde2faf
   zh: 48570fa1c13d6910
 /session-persistence-event-catalog/persistence-type-fingerprints:
-  en: b57010a86ef28558
-  zh: fad8ea8026dabaae
+  en: b1c647a9c55a8882
+  zh: 5c26acb02366f90d
 /session-persistence-event-catalog/event-envelope:
   en: f80926d24103564c
   zh: ebabf445dc264ca9
@@ -174,32 +174,32 @@
   en: 7377113bc047a0f5
   zh: 7377113bc047a0f5
 /session-persistence-event-catalog/events/patent-teams/patent-teams-member-added-log-only:
-  en: 439dd8b0382e5386
-  zh: 83035f45fcada321
+  en: 5edf40a8e55ac5bd
+  zh: d0c62cac8af80b61
 /session-persistence-event-catalog/events/patent-teams/patent-teams-member-removed-log-only:
-  en: aa95bc272fb2ef3b
-  zh: c2eb4a0b0a31735c
+  en: 274ece9d834c837d
+  zh: 87b21b6b00ba89d8
 /session-persistence-event-catalog/events/patent-teams/patent-teams-message-sent-log-only:
-  en: aaec19c3893fd351
-  zh: 93027b7b82fdaa4f
+  en: a61dfb3a1af5a682
+  zh: 43ad0167823b96ca
 /session-persistence-event-catalog/events/patent-teams/patent-teams-task-created-log-only:
-  en: faba76349285533d
-  zh: be2fb7d0fcc5a81e
+  en: ef71607ce1b631f6
+  zh: 353aee797e97c4db
 /session-persistence-event-catalog/events/patent-teams/patent-teams-task-gated-log-only:
-  en: e214a9c8e536a8f8
-  zh: 8805a76de8ca2570
+  en: a5e7d38115be8a46
+  zh: 0807dc9fc5156a32
 /session-persistence-event-catalog/events/patent-teams/patent-teams-task-updated-log-only:
-  en: 9633ae8b38738fc6
-  zh: fba09571e0c1be0b
+  en: 79c237586f092be3
+  zh: e50ca524e8325ad4
 /session-persistence-event-catalog/events/patent-teams/patent-teams-task-validated-log-only:
-  en: cc2b746d60b40d2a
-  zh: 9e0c340cfa1ff9c3
+  en: 6a8741cff9589c33
+  zh: 57262510fcc2c4c2
 /session-persistence-event-catalog/events/patent-teams/patent-teams-team-created-log-only:
-  en: 9e7da6c0acdc172f
-  zh: bce28c66c5dce3ff
+  en: e21c72b68074adc9
+  zh: de1bb9efe98d7c6d
 /session-persistence-event-catalog/events/patent-teams/patent-teams-team-deleted-log-only:
-  en: 926101df83410c53
-  zh: aa8c77083a5a465e
+  en: c6a1719516b148a3
+  zh: 5b1e82654cefd30c
 /session-persistence-event-catalog/events/permission:
   en: 19917bc5438e60af
   zh: 19917bc5438e60af
@@ -1536,17 +1536,17 @@
   en: 2d663cb86fc08599
   zh: 0b06578f4435c7ff
 /session-persistence-event-catalog/resolved-persistence-types/patentteamsmessagesentdata:
-  en: ae924237cc1b0c0b
-  zh: fe736781460c313b
+  en: 9804d58d09c360e6
+  zh: bd226971cb7e58a5
 /session-persistence-event-catalog/resolved-persistence-types/patentteamsreportsource:
   en: 487cd3402c0a7f42
   zh: 72a0548ae7f3a0ac
 /session-persistence-event-catalog/resolved-persistence-types/patentteamstaskcreateddata:
-  en: 06a89d69e55d04c5
-  zh: 07e0050b8bd9d5d1
+  en: ac29e72876af0949
+  zh: a09febd227b128f2
 /session-persistence-event-catalog/resolved-persistence-types/patentteamstaskgateddata:
-  en: 55bd1f919111f0f6
-  zh: 6da61bc28b7c6d41
+  en: ca2174cb49f1ec01
+  zh: c1cc134e11b734e8
 /session-persistence-event-catalog/resolved-persistence-types/patentteamstaskupdateddata:
   en: 471d344e2a3dbb0b
   zh: 7a7c9190e256ae10
@@ -1557,8 +1557,8 @@
   en: bea70760e2bca85b
   zh: cea146f79e4cc7ce
 /session-persistence-event-catalog/resolved-persistence-types/patentteamsteamdeleteddata:
-  en: 2cbf55a9b5c75a8c
-  zh: a152d00c2e913bfc
+  en: e50c60a9aee16bca
+  zh: d318e6408bafbdee
 /session-persistence-event-catalog/resolved-persistence-types/patentworkflowrunevent:
   en: 1a08becf6b7b1137
   zh: d4b31280cde2d5ea
@@ -2652,11 +2652,11 @@
   en: 63de2aab317491e4
   zh: de026cab95c416ce
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-teams-task-created:
-  en: e0b8823cce462716
-  zh: 99781e665059b11b
+  en: 98cf8559d93c9686
+  zh: b40f4e25459d9057
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-teams-task-gated:
-  en: ca9c3f01d882b41f
-  zh: d6a304440de421b3
+  en: 181db872c337533d
+  zh: 703526cd72efa6d9
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-teams-task-updated:
   en: a46fbac8ff8aaa1f
   zh: 43b51e8f6f516758

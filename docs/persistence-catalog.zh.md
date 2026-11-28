@@ -57,7 +57,7 @@
 | `event:patent-teams/member-removed` | event | `3b2f4b5d180cf4afa508cbc700d078341e4847611ecc60b80f6a9486a20e000a` | [`{ type: "patent-teams/member-removed" }`](#persistence-type-sha256-3b2f4b5d180cf4afa508cbc700d078341e4847611ecc60b80f6a9486a20e000a) |
 | `event:patent-teams/message-sent` | event | `f7952fb11e7169b6558dd1b2dfb976b9ae100d3b202492c99a12f3f6c863d4d3` | [`{ type: "patent-teams/message-sent" }`](#persistence-type-sha256-f7952fb11e7169b6558dd1b2dfb976b9ae100d3b202492c99a12f3f6c863d4d3) |
 | `event:patent-teams/task-created` | event | `85631eca17553f2b7d209edc198f285f106a01eff88220cdda729513595d5b4c` | [`{ type: "patent-teams/task-created" }`](#persistence-type-sha256-85631eca17553f2b7d209edc198f285f106a01eff88220cdda729513595d5b4c) |
-| `event:patent-teams/task-gated` | event | `02e1998cf81c86b9eb92d048ad9994f2f8bc36bdc26e1e16dc7aa30eccf1ffb7` | [`{ type: "patent-teams/task-gated" }`](#persistence-type-sha256-02e1998cf81c86b9eb92d048ad9994f2f8bc36bdc26e1e16dc7aa30eccf1ffb7) |
+| `event:patent-teams/task-gated` | event | `3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901` | [`{ type: "patent-teams/task-gated" }`](#persistence-type-sha256-3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901) |
 | `event:patent-teams/task-updated` | event | `98d71d18d263fbc1a38e1a314d243e4bcb350b11f419f31c0c42c0a03d1adc09` | [`{ type: "patent-teams/task-updated" }`](#persistence-type-sha256-98d71d18d263fbc1a38e1a314d243e4bcb350b11f419f31c0c42c0a03d1adc09) |
 | `event:patent-teams/task-validated` | event | `3de55eacf0f371e68d78f99aad63fd0a8b72e6f64d1acc1c1392f0e30dd475c8` | [`{ type: "patent-teams/task-validated" }`](#persistence-type-sha256-3de55eacf0f371e68d78f99aad63fd0a8b72e6f64d1acc1c1392f0e30dd475c8) |
 | `event:patent-teams/team-created` | event | `d3403e99eac7930bea2f320fece4f5170255ed812c6bdb5c0b2057e5c8d47010` | [`{ type: "patent-teams/team-created" }`](#persistence-type-sha256-d3403e99eac7930bea2f320fece4f5170255ed812c6bdb5c0b2057e5c8d47010) |
@@ -868,7 +868,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/member-added': PatentTeamsMemberAddedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:116`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:118`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsmember-removed--log-only"></a>
 
@@ -882,7 +882,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/member-removed': PatentTeamsMemberRemovedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:121`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:123`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsmessage-sent--log-only"></a>
 
@@ -896,7 +896,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/message-sent': PatentTeamsMessageSentData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:146`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:148`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-created--log-only"></a>
 
@@ -910,7 +910,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/task-created': PatentTeamsTaskCreatedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:126`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:128`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-gated--log-only"></a>
 
@@ -924,7 +924,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/task-gated': PatentTeamsTaskGatedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:141`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:143`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-updated--log-only"></a>
 
@@ -938,7 +938,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/task-updated': PatentTeamsTaskUpdatedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:131`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:133`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-validated--log-only"></a>
 
@@ -952,7 +952,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/task-validated': PatentTeamsTaskValidatedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:136`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:138`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsteam-created--log-only"></a>
 
@@ -966,7 +966,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/team-created': PatentTeamsTeamCreatedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:111`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:113`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsteam-deleted--log-only"></a>
 
@@ -980,7 +980,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'patent-teams/team-deleted': PatentTeamsTeamDeletedData
 ```
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:151`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:153`](../packages/patent/patent-teams/src/event-types.ts)
 
 ### `permission/*`
 
@@ -5816,7 +5816,7 @@ SHA-256: `b11902b708800a305f14fe4e6795aa73dad26c4d61a4b731080d672086292843`
 
 SHA-256: `edef425b3a57e34b31f8cea3caf75ffc3aefbbe2ff8f7f0e7aaee915c915b354`
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:94`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:96`](../packages/patent/patent-teams/src/event-types.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -5867,7 +5867,7 @@ SHA-256: `4334d0c00d33c57f5100ef171517f2ca9957ec75add48d9dd002186009004db1`
 | `teamId` | 必需 | `string` |
 | `worker` | 可选 | `string` |
 
-<a id="persistence-type-sha256-6fcd395620ad5fc298eed935f822ea9955d278845b2d6bb8ca518161c17ac0fe"></a>
+<a id="persistence-type-sha256-72cd9e87dd75ed665b46a39f5d41bef13088285494d7ae1a610544e79fcfd0b0"></a>
 
 <a id="persistence-type-packagespatentpatent-teamssrcevent-typestspatentteamstaskgateddata"></a>
 
@@ -5875,7 +5875,7 @@ SHA-256: `4334d0c00d33c57f5100ef171517f2ca9957ec75add48d9dd002186009004db1`
 
 ### `PatentTeamsTaskGatedData`
 
-SHA-256: `6fcd395620ad5fc298eed935f822ea9955d278845b2d6bb8ca518161c17ac0fe`
+SHA-256: `72cd9e87dd75ed665b46a39f5d41bef13088285494d7ae1a610544e79fcfd0b0`
 
 来源：[`packages/patent/patent-teams/src/event-types.ts:80`](../packages/patent/patent-teams/src/event-types.ts)
 
@@ -5884,6 +5884,7 @@ SHA-256: `6fcd395620ad5fc298eed935f822ea9955d278845b2d6bb8ca518161c17ac0fe`
 | `failures` | 必需 | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
 | `feedback` | 必需 | `string` |
 | `score` | 必需 | `number` |
+| `status` | 可选 | `string` |
 | `taskId` | 必需 | `string` |
 | `teamId` | 必需 | `string` |
 
@@ -5959,7 +5960,7 @@ SHA-256: `6dc1c81b90554d1efe0d93b26a3f3758f43e11ab89d774952b5dc2f7a242f450`
 
 SHA-256: `b06f51954320d247853fa68296e3cc8cf6edc4e70d6a911f8885f5c67ae64532`
 
-来源：[`packages/patent/patent-teams/src/event-types.ts:89`](../packages/patent/patent-teams/src/event-types.ts)
+来源：[`packages/patent/patent-teams/src/event-types.ts:91`](../packages/patent/patent-teams/src/event-types.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -11197,17 +11198,17 @@ SHA-256: `85631eca17553f2b7d209edc198f285f106a01eff88220cdda729513595d5b4c`
 | `time` | 必需 | `number` |
 | `type` | 必需 | `"patent-teams/task-created"` |
 
-<a id="persistence-type-sha256-02e1998cf81c86b9eb92d048ad9994f2f8bc36bdc26e1e16dc7aa30eccf1ffb7"></a>
+<a id="persistence-type-sha256-3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901"></a>
 
 <a id="persistence-type-eventpatent-teamstask-gated"></a>
 
 ### `{ type: "patent-teams/task-gated" }`
 
-SHA-256: `02e1998cf81c86b9eb92d048ad9994f2f8bc36bdc26e1e16dc7aa30eccf1ffb7`
+SHA-256: `3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901`
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
-| `data` | 必需 | [`PatentTeamsTaskGatedData`](#persistence-type-sha256-6fcd395620ad5fc298eed935f822ea9955d278845b2d6bb8ca518161c17ac0fe) |
+| `data` | 必需 | [`PatentTeamsTaskGatedData`](#persistence-type-sha256-72cd9e87dd75ed665b46a39f5d41bef13088285494d7ae1a610544e79fcfd0b0) |
 | `ignorable` | 可选 | `true` |
 | `seq` | 必需 | `number` |
 | `time` | 必需 | `number` |

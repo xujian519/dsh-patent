@@ -137,6 +137,58 @@ describe('fold reducer', () => {
     expect(projectTeamsCard(state).tasks[0]!.missingHardFields).toBeUndefined()
   })
 
+  it('clears an assignee the transition no longer names', () => {
+    let state = startTeamsState(at(1, 'patent-teams/team-created', { teamId: 't', captainSessionId: 'c', name: 'n' }).event)
+    state = applyTeamsEvent(state, at(2, 'patent-teams/task-created', {
+      teamId: 't', taskId: 't1', subject: 's', dependencies: [], assignee: 'alice',
+    }).event)
+    state = applyTeamsEvent(state, at(3, 'patent-teams/task-updated', { teamId: 't', taskId: 't1', status: 'pending' }).event)
+    expect(projectTeamsCard(state).tasks[0]!.assignee).toBeUndefined()
+  })
+
+  it('reflects a gate bounce and clears the rejection on a passing completion', () => {
+    let state = startTeamsState(at(1, 'patent-teams/team-created', { teamId: 't', captainSessionId: 'c', name: 'n' }).event)
+    state = applyTeamsEvent(state, at(2, 'patent-teams/task-created', {
+      teamId: 't', taskId: 't1', subject: 's', dependencies: [], assignee: 'alice',
+    }).event)
+    state = applyTeamsEvent(state, at(3, 'patent-teams/task-updated', {
+      teamId: 't', taskId: 't1', status: 'claimed', assignee: 'alice',
+    }).event)
+    state = applyTeamsEvent(state, at(4, 'patent-teams/task-gated', {
+      teamId: 't', taskId: 't1', score: 0.2, failures: ['x'], feedback: 'f', status: 'in_progress',
+    }).event)
+    expect(projectTeamsCard(state).tasks[0]).toMatchObject({ status: 'in_progress', gated: true })
+    state = applyTeamsEvent(state, at(5, 'patent-teams/task-updated', {
+      teamId: 't', taskId: 't1', status: 'completed', assignee: 'alice',
+    }).event)
+    expect(projectTeamsCard(state).tasks[0]).toMatchObject({ status: 'completed', gated: false })
+  })
+
+  it('stamps each completion with its session seq and clears it on leaving completed', () => {
+    let state = startTeamsState(at(1, 'patent-teams/team-created', { teamId: 't', captainSessionId: 'c', name: 'n' }).event)
+    state = applyTeamsEvent(state, at(2, 'patent-teams/task-created', { teamId: 't', taskId: 't1', subject: 's', dependencies: [] }).event)
+    state = applyTeamsEvent(state, at(3, 'patent-teams/task-updated', { teamId: 't', taskId: 't1', status: 'in_progress' }).event)
+    expect(projectTeamsCard(state).tasks[0]!.completedSeq).toBeUndefined()
+    state = applyTeamsEvent(state, at(7, 'patent-teams/task-updated', { teamId: 't', taskId: 't1', status: 'completed' }).event)
+    expect(projectTeamsCard(state).tasks[0]!.completedSeq).toBe(7)
+    state = applyTeamsEvent(state, at(9, 'patent-teams/task-updated', { teamId: 't', taskId: 't1', status: 'in_progress' }).event)
+    expect(projectTeamsCard(state).tasks[0]!.completedSeq).toBeUndefined()
+  })
+
+  it('keeps the prior status for a gate record written before the field existed', () => {
+    let state = startTeamsState(at(1, 'patent-teams/team-created', { teamId: 't', captainSessionId: 'c', name: 'n' }).event)
+    state = applyTeamsEvent(state, at(2, 'patent-teams/task-created', {
+      teamId: 't', taskId: 't1', subject: 's', dependencies: [], assignee: 'alice',
+    }).event)
+    state = applyTeamsEvent(state, at(3, 'patent-teams/task-updated', {
+      teamId: 't', taskId: 't1', status: 'claimed', assignee: 'alice',
+    }).event)
+    state = applyTeamsEvent(state, at(4, 'patent-teams/task-gated', {
+      teamId: 't', taskId: 't1', score: 0.2, failures: ['x'], feedback: 'f',
+    }).event)
+    expect(projectTeamsCard(state).tasks[0]).toMatchObject({ status: 'claimed', gated: true })
+  })
+
   it('records updates, verdicts, and gates for unknown tasks without a subject', () => {
     let state = startTeamsState(at(1, 'patent-teams/team-created', { teamId: 't', captainSessionId: 'c', name: 'n' }).event)
     state = applyTeamsEvent(state, at(2, 'patent-teams/task-updated', { teamId: 't', taskId: 't9', status: 'in_progress' }).event)
@@ -195,6 +247,9 @@ describe('chat card Definition', () => {
     })
     expect(cards[0]!.anchorSeq).toBe(2)
     expect(cards[0]!.kind).toBe('patent-teams')
+    // A durable team summary stays outside the process disclosure that
+    // collapses when the Turn completes.
+    expect(cards[0]!.groupTree).toBe('turn')
     expect((cards[1]!.data as ReturnType<typeof projectTeamsCard>).status).toBe('active')
   })
 

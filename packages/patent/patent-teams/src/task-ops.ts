@@ -616,6 +616,7 @@ export async function updateTask(
           await writeTeam(stateRoot, fresh)
           appendTeamEvent(host.ctx, recordSessionOf(host, fresh, agent), 'patent-teams/task-gated', {
             ...taskRef(fresh, task),
+            status: task.status,
             score: gate.score,
             failures: gate.failures,
             feedback: gate.feedback,

@@ -83,6 +83,8 @@ interface PatentTeamsTaskGatedData {
   readonly score: number
   readonly failures: readonly string[]
   readonly feedback: string
+  /** Status left by the bounce; records written before this field omit it. */
+  readonly status?: string
 }
 
 /** Closes one team record: the team was deleted. */

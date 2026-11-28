@@ -35,6 +35,8 @@ interface TeamsTaskState {
   readonly assignee?: string
   /** Latest status reported by a `patent-teams/task-updated`; absent until the first update. */
   readonly status?: string
+  /** Session seq of the completed transition that currently holds; absent otherwise. */
+  readonly completedSeq?: number
   /** Hard-contract fields the completion was reported missing. */
   readonly missingHardFields?: readonly string[]
   /** Whether a composite quality gate rejected the latest completion. */
@@ -117,6 +119,12 @@ export interface PatentTeamsCardTask {
   readonly dependencies: readonly string[]
   readonly assignee?: string
   readonly status?: string
+  /**
+   * Session seq of the completion that currently holds; absent while the task
+   * is not completed. Lets the roster pick the most recently finished task
+   * instead of the last one created.
+   */
+  readonly completedSeq?: number
   readonly missingHardFields?: readonly string[]
   readonly gated: boolean
 }
@@ -194,6 +202,31 @@ function applyValidationVerdict(
 }
 
 /**
+ * Apply one task transition. The event states the post-transition task, so an
+ * absent assignee means the task is now unassigned. A completed transition
+ * supersedes an earlier gate rejection; a repeated rejection arrives as its own
+ * `task-gated` event.
+ * @param task - current task state.
+ * @param data - the transition's status and optional assignee.
+ * @param seq - the transition's session seq, stamped on a completion.
+ * @returns the next task state.
+ */
+function applyTaskUpdate(
+  task: TeamsTaskState,
+  data: { readonly status: string; readonly assignee?: string },
+  seq: number,
+): TeamsTaskState {
+  const { assignee: _previousAssignee, completedSeq: _previousCompleted, ...rest } = task
+  return {
+    ...rest,
+    status: data.status,
+    gated: data.status === 'completed' ? false : task.gated,
+    ...data.status === 'completed' ? { completedSeq: seq } : {},
+    ...data.assignee === undefined ? {} : { assignee: data.assignee },
+  }
+}
+
+/**
  * Apply one post-start team event in log order.
  * @param state - current fold state.
  * @param event - one of the nine team events (non-start kinds fall through unchanged).
@@ -241,11 +274,7 @@ export function applyTeamsEvent(state: TeamsTeamState, event: SessionEventLike):
     return withActivity({
       ...state,
       tasks: state.tasks.map(task => task.taskId === event.data.taskId
-        ? {
-          ...task,
-          status: event.data.status,
-          ...event.data.assignee === undefined ? {} : { assignee: event.data.assignee },
-        }
+        ? applyTaskUpdate(task, event.data, event.seq)
         : task),
     }, {
       kind: 'task-updated',
@@ -276,7 +305,12 @@ export function applyTeamsEvent(state: TeamsTeamState, event: SessionEventLike):
     return withActivity({
       ...state,
       tasks: state.tasks.map(task => task.taskId === event.data.taskId
-        ? { ...task, gated: true }
+        ? {
+          ...task,
+          gated: true,
+          // Records written before the field existed keep the status they had.
+          ...event.data.status === undefined ? {} : { status: event.data.status },
+        }
         : task),
     }, {
       kind: 'task-gated',
@@ -327,6 +361,7 @@ export function projectTeamsCard(state: TeamsTeamState): PatentTeamsCardData {
       dependencies: task.dependencies,
       ...task.assignee === undefined ? {} : { assignee: task.assignee },
       ...task.status === undefined ? {} : { status: task.status },
+      ...task.completedSeq === undefined ? {} : { completedSeq: task.completedSeq },
       ...task.missingHardFields === undefined ? {} : { missingHardFields: task.missingHardFields },
       gated: task.gated,
     })),

@@ -2,7 +2,7 @@
 // given fold order, cycle-safe depths, chain closures, and the hero bindings.
 import { describe, expect, it } from 'vitest'
 import {
-  dagDependencyChain, layoutTeamsDag, memberTaskBinding, taskSegments,
+  captainDispatch, dagDependencyChain, layoutTeamsDag, memberTaskBinding, taskSegments,
 } from '../src/client/teams-dag.ts'
 import type { PatentTeamsCardTask } from '../src/client/teams-model.ts'
 
@@ -54,19 +54,25 @@ describe('layoutTeamsDag', () => {
     expect(byId.get('t4')!.y).toBe(45)
   })
 
-  it('keeps a malformed dependency cycle finite', () => {
+  it('keeps a malformed dependency cycle finite and inside the canvas', () => {
     const layout = layoutTeamsDag([
       task({ taskId: 't1', dependencies: ['t2'] }),
       task({ taskId: 't2', dependencies: ['t1'] }),
     ])
     expect(layout.nodes).toHaveLength(2)
     expect(layout.edges).toHaveLength(2)
+    // The cycle has no depth-0 column; the width still spans both node boxes.
+    expect(layout.width).toBe(3 * (140 + 36) - 36)
+    for (const node of layout.nodes) expect(node.x + 140).toBeLessThanOrEqual(layout.width)
   })
 
-  it('drops edges whose dependency is absent from the task list', () => {
+  it('drops edges whose dependency is absent from the task list and spans the remaining depth', () => {
     const layout = layoutTeamsDag([task({ taskId: 't1', dependencies: ['ghost'] })])
     expect(layout.edges).toEqual([])
     expect(layout.nodes).toHaveLength(1)
+    // The task sits at depth 1 behind the absent dependency; the canvas keeps
+    // its box inside the width.
+    expect(layout.nodes[0]!.x + 140).toBeLessThanOrEqual(layout.width)
   })
 })
 
@@ -108,19 +114,20 @@ describe('dagDependencyChain', () => {
 
 describe('taskSegments', () => {
   it('counts empty lists as all-zero', () => {
-    expect(taskSegments([])).toEqual({ done: 0, running: 0, waiting: 0 })
+    expect(taskSegments([])).toEqual({ done: 0, running: 0, failed: 0, waiting: 0 })
   })
 
-  it('buckets every status into done, running, or waiting', () => {
+  it('buckets every status into done, running, failed, or waiting', () => {
     const segments = taskSegments([
       task({ taskId: 't1', status: 'completed' }),
       task({ taskId: 't2', status: 'claimed' }),
       task({ taskId: 't3', status: 'in_progress' }),
       task({ taskId: 't4', status: 'pending' }),
       task({ taskId: 't5', status: 'failed' }),
-      task({ taskId: 't6' }),
+      task({ taskId: 't6', status: 'cancelled' }),
+      task({ taskId: 't7' }),
     ])
-    expect(segments).toEqual({ done: 1, running: 2, waiting: 3 })
+    expect(segments).toEqual({ done: 1, running: 2, failed: 2, waiting: 2 })
   })
 })
 
@@ -142,5 +149,46 @@ describe('memberTaskBinding', () => {
   it('leaves unbound members without current or last tasks', () => {
     expect(memberTaskBinding(TASKS, 'bob')).toEqual({})
     expect(memberTaskBinding(TASKS, 'carol')).toEqual({})
+  })
+
+  it('picks the most recently completed assignment over the last created one', () => {
+    const completed = [
+      task({ taskId: 't1', assignee: 'alice', status: 'completed', completedSeq: 30 }),
+      task({ taskId: 't2', assignee: 'alice', status: 'completed', completedSeq: 20 }),
+    ]
+    expect(memberTaskBinding(completed, 'alice').last?.taskId).toBe('t1')
+    const reordered = [
+      task({ taskId: 't1', assignee: 'alice', status: 'completed', completedSeq: 20 }),
+      task({ taskId: 't2', assignee: 'alice', status: 'completed', completedSeq: 30 }),
+    ]
+    expect(memberTaskBinding(reordered, 'alice').last?.taskId).toBe('t2')
+  })
+
+  it('falls back to fold order when completions carry no seq', () => {
+    const completed = [
+      task({ taskId: 't1', assignee: 'alice', status: 'completed' }),
+      task({ taskId: 't2', assignee: 'alice', status: 'completed' }),
+    ]
+    expect(memberTaskBinding(completed, 'alice').last?.taskId).toBe('t2')
+  })
+})
+
+describe('captainDispatch', () => {
+  const MEMBERS = [
+    { name: 'alice', removed: false },
+    { name: 'bob', removed: true },
+  ]
+
+  it('counts assigned tasks held by members still on the team', () => {
+    expect(captainDispatch([
+      task({ taskId: 't1', assignee: 'alice' }),
+      task({ taskId: 't2', assignee: 'bob' }),
+      task({ taskId: 't3' }),
+    ], MEMBERS)).toEqual({ tasks: 1, members: 1 })
+  })
+
+  it('reports an empty dispatch for a team without active members', () => {
+    expect(captainDispatch([task({ taskId: 't1', assignee: 'bob' })], [MEMBERS[1]!]))
+      .toEqual({ tasks: 0, members: 0 })
   })
 })

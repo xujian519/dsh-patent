@@ -1,6 +1,4 @@
-- button "search-team 2 members · 1/2 tasks Active" [expanded]:
-  - img
-  - text: search-team 2 members · 1/2 tasks Active
+- button "search-team 2 members · 1/2 tasks Active" [expanded]
 - paragraph: Prior-art search across CNIPR and literature
 - heading "Members" [level=4]
 - text: alice researcher Idle bob drafter Idle

@@ -291,10 +291,12 @@ describe('render_patent_document tool', () => {
     const text = renderDocumentResult({
       htmlPath: '/out/a.html',
       pdfPath: '/out/a.pdf',
+      pageCount: 3,
       warnings: ['section 未命中'],
     })
     expect(text).toContain('HTML written: /out/a.html')
     expect(text).toContain('PDF written: /out/a.pdf')
+    expect(text).toContain('PDF pages: 3')
     expect(text).toContain('Warning: section 未命中')
   })
 

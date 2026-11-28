@@ -228,6 +228,7 @@
     font-size: 8.5pt;
     color: var(--doc-muted);
   }
+  .doc-footer [data-doc-page-total] { margin-left: auto; }
   .signature { margin-top: 6mm; display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
   .signature .sign-block { border-top: 1px solid var(--doc-body); padding-top: 1.5mm; font-family: var(--doc-font-sans); font-size: 10pt; }
   @page { size: A4; margin: var(--doc-page-margin, 16mm 18mm 18mm 18mm); }
@@ -243,6 +244,7 @@
        .doc-closing 的上边距，故只调这两处。 */
     .doc-closing { margin-top: 4mm; }
     .doc-footer { margin: 3mm 0 0; padding-top: 1mm; break-inside: avoid; page-break-inside: avoid; }
+    .doc-footer [data-doc-page-total] { display: none; }
   }
 </style>
 </head>
@@ -345,6 +347,7 @@
     <footer class="doc-footer">
       <span id="footer-case">________</span>
       <span id="footer-date">________</span>
+      <span data-doc-page-total hidden>共 <b data-doc-page-count>__</b> 页</span>
     </footer>
   </div>
 

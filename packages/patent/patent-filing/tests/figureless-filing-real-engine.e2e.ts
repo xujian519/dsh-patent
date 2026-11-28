@@ -32,6 +32,18 @@ const DOCX_TEXT_SCRIPT = [
   'print("\\n".join(paragraph.text for paragraph in document.paragraphs))',
 ].join('\n')
 
+/** 把第一节默认页脚的 PAGE 域改成 NUMPAGES，构造缺页码反例。 */
+const REMOVE_PAGE_FIELD_SCRIPT = [
+  'import sys',
+  'from docx import Document',
+  'from docx.oxml.ns import qn',
+  'document = Document(sys.argv[1])',
+  'for instr in document.sections[0].footer._element.iter(qn("w:instrText")):',
+  '    if "PAGE" in (instr.text or ""):',
+  '        instr.text = (instr.text or "").replace("PAGE", "NUMPAGES")',
+  'document.save(sys.argv[2])',
+].join('\n')
+
 /**
  * 找一个能导入 `python-docx` 的解释器。
  * @returns 可用的解释器路径；本机没有自带依赖的解释器时返回 undefined（整组跳过）。
@@ -183,4 +195,38 @@ describe.skipIf(pythonPath === undefined)('real figureless filing end to end (ne
       { signal: new AbortController().signal } as never,
     )).rejects.toThrow(/abstractFigure/)
   })
+
+  it('rejects a document whose effective default footer has no PAGE field', async () => {
+    const python = pythonPath as string
+    const build = createBuildPatentFilingTool({
+      subprocess: runtime,
+      pythonPath: python,
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      outputRoot: join(work, '出件'),
+      figureScale: 3,
+      timeoutMs: 60_000,
+    })
+    const result = await build.execute(
+      { draft: figurelessDraft(), outputName: '无附图_缺页码' },
+      { signal: new AbortController().signal } as never,
+    ) as FilingBuildResult
+    const broken = join(work, '无附图_缺页码_坏页脚.docx')
+    execFileSync(python, ['-c', REMOVE_PAGE_FIELD_SCRIPT, result.docxPath, broken])
+
+    const verify = createVerifyPatentFilingTool({
+      subprocess: runtime,
+      pythonPath: python,
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      timeoutMs: 60_000,
+    })
+    const checked = await verify.execute(
+      { docx: broken },
+      { signal: new AbortController().signal } as never,
+    ) as FilingVerifyResult
+
+    expect(checked.passed).toBe(false)
+    expect(checked.errors.join(' ')).toContain('缺少 PAGE 域')
+  }, 120_000)
 })

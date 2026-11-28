@@ -38,6 +38,7 @@
     "claim_pattern": "^\\s*[0-9]+\\.\\s*(?:一种|根据权利要求|如权利要求)",
     "numbering_pattern": "^\\[(\\d{4})\\]",
     "continuity": true,
+    "page_numbers": true,
     "forbid_text": [
       "内部复核稿",
       "待补案卷号",

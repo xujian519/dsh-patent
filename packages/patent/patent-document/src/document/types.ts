@@ -65,6 +65,8 @@ export type DocumentRenderResult = {
   htmlPath: string
   /** 生成的 PDF 文件绝对路径（format=html 时不生成）。 */
   pdfPath?: string
+  /** PDF 成功盖章后的页数；PDF 未生成或盖章失败时省略。 */
+  pageCount?: number
   /** PDF 生成失败原因（HTML 已生成时的降级提示）。 */
   pdfError?: string
   /** 非致命告警（未命中的 section id、品牌配置缺失等）。 */

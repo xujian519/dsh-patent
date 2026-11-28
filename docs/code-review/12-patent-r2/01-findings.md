@@ -298,3 +298,50 @@ F-PAT-132② 保留原判：`blocks` 槽位落在 `<ol>/<ul>` 属模板契约，
 - `buildFiling` 复用验收结果的 `templateFingerprint`，不再二次读模板。
 - `http.ts` 的非 2xx 错误构造收敛为 `throwHttpError`。
 - `paper_search` 与 `paper_download` 的未知 db 错误收敛为 `unknownDatabaseError`。
+
+## B14 UI 两包、接线与收口
+
+审阅完成于 2026-11-29。范围 23 个 `src` 文件、3,027 行（`ui-patent-teams` 17 个、`ui-brand-patent` 6 个；计划记 26 个，差额记入批次记录）。两包基线 4 个测试文件、64 个用例；修复后 UI 两包 74 个用例、宿主 `patent-teams` 341 个用例通过。接线门禁在改动前全部为绿；两轮修复覆盖 8 条 S-PAT 缺陷与 7 条第一轮遗留，聊天卡在已完成回合中已可见，真实 Chromium 验证了 DAG 透明度、头像对比度与超长会话回溯成本。证据、实施与门禁细节见 [02-batches/B14.md](02-batches/B14.md)。
+
+| ID | 级别 | 位置 | 证据与影响 | 最小修复 | 状态 |
+|---|---|---|---|---|---|
+| S-PAT-067 | P3 | `ui-patent-teams/src/client/teams-dag.ts:98-102` | 画布宽度按列数计算，默认最浅列为深度 0。探针：单任务依赖缺失 id 时深度 1、画布宽 140、节点右边缘 316；纯环深度 1/2、画布宽 316、最右节点右边缘 492。节点被裁掉。 | 宽度按最大深度计算；补缺失依赖与纯环几何断言。 | 已修复 |
+| S-PAT-068 | P3 | `ui-patent-teams/src/client/teams-model.ts:196-218`、`:263-266` | `task-updated` 缺省 `assignee` 时保留旧负责人。宿主每次迁移都发送迁移后的负责人，缺省表示已无负责人；探针显示释放后仍显示旧成员并继续绑定任务。 | 迁移统一走 `applyTaskUpdate`，先移除旧负责人；补释放用例。 | 已修复 |
+| S-PAT-069 | P3 | `ui-patent-teams/src/client/teams-model.ts:211-215`、`:292-298` | `task-gated` 置位后，通过的 `task-updated completed` 不清除 `gated`；宿主在通过的完成上删除 `gateFeedback`，UI 却长期保留“未过质量门”徽标与红色虚线框。 | `completed` 迁移清除 `gated`；再次打回由随后的 `task-gated` 重新置位；补“打回后通过”用例。 | 已修复 |
+| S-PAT-070 | P3 | `ui-patent-teams/src/client/TeamsDashboard.tsx:180-187` | Hero 的团队名容器是 `<span>`，其中嵌入描述 `<p>`，违反 HTML 内容模型。 | 外层容器改为 `<div>`。 | 已修复 |
+| S-PAT-071 | P3 | `ui-patent-teams/src/client/TeamsView.tsx:37`、`:78-104` | 回溯到 400 页上限后 effect 停止，但 `stillPaging` 不看上限，页面永远显示“正在回溯…”。 | 自动回溯改为 20 页一批，暂停后显示“继续回溯”；失败仍优先空态；补暂停与继续用例。 | 已修复 |
+| S-PAT-072 | P3 | `patent-teams/src/task-ops.ts:617-624`、`event-types.ts:80-88`、`ui-patent-teams/src/client/teams-model.ts:292-302` | 打回时宿主把 `claimed` 改回 `in_progress`，但 `task-gated` 载荷没有 `status`，UI 在返工期间继续显示“已认领”。 | `task-gated` 增加可选 `status` 并由 UI 读取；旧记录缺字段时保留原状态。已登记持久化变更 `2026-11-29-patent-task-gated-status`。 | 已修复 |
+| S-PAT-073 | P4 | `ui-patent-teams/src/client/TeamsDashboard.module.css:532-542`、`teams-dag.ts:12-19` | 注释称 `.dagNode` 固定为该高度，CSS 实际是 `min-height: 76px`；缩放或长徽标时节点可能长高压到下一行。 | CSS 改 `height: 76px` 并 `overflow: hidden`；浏览器探针确认节点 140×76。 | 已修复 |
+| S-PAT-074 | P3 | `ui-chat` 过程分组与 `ui-patent-teams` 聊天节点 | 浏览器探针：团队卡已渲染、内容正确，但位于 `data-turn-process-hidden="true" hidden="until-found"` 的已完成回合过程组内，`isVisible()` 为 false；`patent-teams-panel.e2e.ts` 的 `beforeAll` 因此超时。 | 团队卡是回合级持久摘要：聊天节点设置 `groupTree: 'turn'`，不再进入过程折叠；e2e 三例通过并刷新金标。 | 已修复 |
+
+### B14 第一轮遗留
+
+| ID | 处置 |
+|---|---|
+| F-PAT-152 | 已修复：进度条拆出“失败/已取消”段，四段计数与 DAG 配色一致。 |
+| F-PAT-153 | 已修复：折叠记录完成 `seq`，按最近完成选上一任务。 |
+| F-PAT-154 | 已修复：派发口径改为在队成员与其已分配任务。 |
+| F-PAT-155 | 已修复：补齐 ja/es/fr/de/ru/pt 字典并注册，移除 `locale-dictionary-parity` 豁免；README 删除回退披露。 |
+| F-PAT-156 | 已修复：`ui-brand-patent/locale/en.json` 补英文标题与描述；覆盖 2026-11-28「维持仓库 slug 惯例」的旧口径。 |
+| F-PAT-157 | 已修复：dim 提到 0.55/0.45；头像固定深色渐变配静态白字，真实渲染最小对比度 5.74:1。 |
+| F-PAT-158 | 已修复：自动回溯改为 20 页一批并加“继续回溯”入口；6,000 回合会话实测 587ms 到达暂停态。 |
+
+### B14 实施记录
+
+| ID | 实施要点 | 回归测试 |
+|---|---|---|
+| S-PAT-067 | 画布宽度改为 `(maxDepth + 1) * (node + gap) - gap`。 | `teams-dag.client.spec.ts`：纯环 3 列宽、缺失依赖节点不越界 |
+| S-PAT-068 | `applyTaskUpdate` 先移除旧 `assignee`，事件给出时才写回。 | `teams-fold.client.spec.ts`：释放后 `assignee` 为 `undefined` |
+| S-PAT-069 | `task-updated completed` 清除 `gated`。 | 同文件：打回置位、通过完成清除 |
+| S-PAT-070 | Hero 容器改为 `<div>`。 | 浏览器探针：团队 tab 文本与布局不变 |
+| S-PAT-071 | 自动回溯 20 页一批，暂停后显示状态与“继续回溯”按钮。 | `teams-card.client.spec.tsx`：20 页暂停、点击后再翻 20 页 |
+| S-PAT-072 | `task-gated` 可选 `status`；UI 读取并在缺省时保留原状态。 | `teams-fold.client.spec.ts`：带 status 进入 in_progress，旧记录保持 claimed；宿主 341 用例通过 |
+| S-PAT-073 | `.dagNode` 固定 76px 并裁切。 | 浏览器探针：两个节点 140×76 |
+| S-PAT-074 | 聊天节点增加 `groupTree: 'turn'`。 | `patent-teams-panel.e2e.ts` 3 例通过；卡片可见探针 |
+| F-PAT-152 | `taskSegments` 增加 `failed` 段与图例。 | `teams-dag` 四段计数；`teams-card` 图例数字 |
+| F-PAT-153 | 完成迁移记录 `completedSeq`，按最大 seq 选上一任务。 | `teams-fold` seq 记录；`teams-dag` 乱序完成 |
+| F-PAT-154 | `captainDispatch` 只计在队成员与其任务。 | `teams-dag` 两条派发用例；仪表盘文本 |
+| F-PAT-155 | 补齐六语言字典并注册；移除门禁豁免。 | `locale-dictionary-parity` 2 例通过 |
+| F-PAT-156 | 英文品牌元数据补标题与描述。 | `verify-locale-metadata` 通过 |
+| F-PAT-157 | dim 0.55/0.45；头像 22%/26% 明度配静态白字。 | 浏览器探针：透明度与 5.74:1 最小对比度 |
+| F-PAT-158 | 20 页一批自动回溯 + 显式继续。 | 6,000 回合浏览器实测 587ms；单测覆盖暂停与继续 |

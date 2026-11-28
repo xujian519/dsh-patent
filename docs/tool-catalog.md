@@ -7014,8 +7014,8 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       ]
     },
     "drawing_count": {
-      "type": "number",
-      "description": "声明的附图数量（可选），与附图说明条目数比对。"
+      "type": "integer",
+      "description": "声明的附图数量（正整数，可选），与附图说明条目数比对。"
     },
     "abstract_figure_number": {
       "type": "number",
@@ -7504,7 +7504,33 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       "description": "显式阶段状态（可选，优先于 _matter-log 解析）。",
       "items": {
         "type": "object",
-        "additionalProperties": true
+        "additionalProperties": false,
+        "properties": {
+          "stage": {
+            "type": "string",
+            "description": "阶段码（l1–l5）。",
+            "enum": [
+              "l1",
+              "l2",
+              "l3",
+              "l4",
+              "l5"
+            ]
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "该阶段的投影状态。",
+            "enum": [
+              "todo",
+              "doing",
+              "done"
+            ]
+          }
+        },
+        "required": [
+          "stage",
+          "statusCode"
+        ]
       }
     },
     "dryRun": {

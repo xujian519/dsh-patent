@@ -7307,7 +7307,7 @@ One of:
 
 SHA-256: `89d84109019586a2c7cc4c04dea68041f9bc22c21fce3853e1d7392d3cde938a`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:250`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:256`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7325,7 +7325,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:250`](../packages/p
 
 SHA-256: `7b12218efb2fffd1e3cb5045e8094e94728dab30f36c19fe4cb24c527a5790c4`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:262`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:268`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7344,7 +7344,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:262`](../packages/p
 
 SHA-256: `76245606df2f48cb94a6f3b745d0c764659e515c0be1535994b1b214f06eda59`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:233`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:239`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|

@@ -3174,7 +3174,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async claimTask( agent: Agent, args: ClaimTaskArgs, ): Promise<ClaimTaskResult>',
-        description: 'Claim one ready task for a member (or yourself). A member cannot own a second unfinished task. The returned attempt_id is required for that member\'s updates and becomes stale after retry/reassignment.',
+        description: 'Claim one ready task for a member (or yourself). An unassigned task must name a member; the captain takes one over by reassigning it to `captain` first. A member cannot own a second unfinished task. The returned attempt_id is required for that member\'s updates and becomes stale after retry/reassignment.',
         parameters: [{ name: 'agent', description: 'the calling captain or member.' }, { name: 'args', description: 'task id, optional assignee (captain only).' }],
         returns: 'the claimed task\'s capability.',
       },

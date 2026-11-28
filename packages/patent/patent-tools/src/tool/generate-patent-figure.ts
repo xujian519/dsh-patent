@@ -82,7 +82,7 @@ const DESCRIPTION = [
   '',
   '输出格式：默认 svg。png/pdf 在需要落版（给了 target_office）时走「先出 SVG → 落版 → 渲染复核 → 文字转路径 → 用本机 Inkscape 导出」的全链，故落版、复核与引线标号对它们同样生效；本机没有 Inkscape 时退回渲染器直接出图，并给出「落版与复核未生效」的警告。直绘图型（电路/曲线/剖视/时序/外观）只有 SVG 一条绘图通路，导出 png/pdf 同样需要 Inkscape。含中文的图导出 pdf 时要先开启文字转路径（Config.figureTextToPath）——Inkscape 对个别未转路径的中文字形会写出缺 xref 的不完整 PDF，工具检出后按导出失败处理，不交出半成品。',
   '',
-  '落版：给定 target_office（cnipa/pct/uspto/none）时，按该法域的 A4 幅面与页边距把图形落版为固定幅面附图页——图号按法域写法（图1 / Fig. 1 / FIG. 1）画在图形正下方（中国单幅也编号；PCT/USPTO 两幅以上才编号）；同时返回落版缩放比、落版尺寸与字高（含缩小至三分之二后的字高）并核算合规项。未传 target_office 时取部署默认 figureTargetOffice（缺省 cnipa）；传 none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。fit_to_page=false 时只核算尺寸、不改写画布。',
+  '落版：给定 target_office（cnipa/pct/uspto/none）时，按该法域的 A4 幅面与页边距把图形落版为固定幅面附图页——图号按法域写法（图1 / Fig. 1 / FIG. 1）画在图形正下方（中国单幅也编号；PCT/USPTO 两幅以上才编号）；同时返回落版缩放比、落版尺寸与字高（含缩小至三分之二后的字高）并核算合规项。未传 target_office 时取部署默认 figureTargetOffice（缺省 cnipa）；传 none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 图号证据，文字转路径后仍可供成文门禁核验；fit_to_page=false 只核算尺寸、不改写画布，也就没有这枚证据。',
   '',
   '引线标号：框图/层级图 SVG 默认以「数字+引线指向部件」标注（leader_lines 可关闭），流程图默认保留步骤内嵌 NNN. 前缀；png/pdf 走导出全链时引线随中间 SVG 一起进最终产物，否则不支持并返回警告、保持内嵌标号；直绘图型（电路/曲线/剖视/时序/外观）的标号由输入决定，对它们传 leader_lines 会返回「不生效」警告——剖视图用 sections.labels 给出标号落点与引线起点。引线与标号随图面一起落在画布内，并避开图内已绘的边线与箭头；无引线空间时退化为内嵌标号。',
   '',

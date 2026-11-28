@@ -3486,7 +3486,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-filing`
 
 - `inject`: `tools` · `subprocess`
-- `source`: [`packages/patent/patent-filing/src/index.ts:38`](../packages/patent/patent-filing/src/index.ts)
+- `source`: [`packages/patent/patent-filing/src/index.ts:39`](../packages/patent/patent-filing/src/index.ts)
 
 ```ts config-catalog
 /** 申请文件出件插件的部署配置。 */
@@ -3508,9 +3508,20 @@ export interface Config {
   workbenchCaseRoot?: string
   /** `.svg` 附图栅格化倍率。 */
   figureScale: number
+  /**
+   * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
+   * 默认 `warning`，下一版本改为 `error`。
+   */
+  figureCaptionGate: FigureCaptionGate
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
 }
+
+/**
+ * 附图图号核验档位：`off` 不检查，`warning` 把缺证据的图记入结果提示，
+ * `error` 拒绝成文。
+ */
+export type FigureCaptionGate = 'off' | 'warning' | 'error'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-filing -->
 

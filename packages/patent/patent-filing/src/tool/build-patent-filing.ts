@@ -18,6 +18,7 @@ const DESCRIPTION = [
   '正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。',
   '说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。',
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
+  '成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。',
   '成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。',
 ].join(' ')
 
@@ -50,6 +51,7 @@ const RESULT_SCHEMA = {
     upstreamNumberingSeen: { type: 'number', required: true },
     templateStyle: { ...TEMPLATE_STYLE_SCHEMA, required: true },
     templateFingerprint: { type: 'string', required: true },
+    warnings: { type: 'array', required: true, items: { type: 'string' } },
     verification: { ...VERIFY_RESULT_SCHEMA, required: true },
   },
 } as const
@@ -67,6 +69,7 @@ export function renderBuildResult(value: FilingBuildResult): string {
   const lines = [
     `成品：${value.docxPath}`,
     ...renderVerification(value.verification),
+    ...value.warnings.map(warning => `提示：${warning}`),
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
     `段落编号：${value.numberingTotal} 条（源件已带编号 ${value.upstreamNumberingSeen} 条）`,
@@ -122,6 +125,11 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
         type: 'string',
         description: '可选显式输出目录（按工作目录解析；真实位置落在工作目录之外的路径会被拒绝）',
       },
+      captionInImage: {
+        type: 'array',
+        items: { type: 'boolean' },
+        description: '逐图声明该图已有图号，与 draft.figureFiles 等长；索引为 true 的图跳过图内证据检查。长度不一致会被拒绝。',
+      },
     },
     output: {
       schema: RESULT_SCHEMA,
@@ -136,6 +144,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           outputName: args.outputName,
           ...(args.caseId !== undefined ? { caseId: args.caseId } : {}),
           ...(args.outputDir !== undefined ? { outputDir: args.outputDir } : {}),
+          ...(args.captionInImage !== undefined ? { captionInImage: args.captionInImage } : {}),
         },
         options,
         process.cwd(),

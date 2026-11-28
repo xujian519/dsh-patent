@@ -241,6 +241,35 @@ describe('outlineSvgText', () => {
     expect(call.stdio?.stdin).toBe('ignore')
   })
 
+  it('转换后补回落版写入的图号证据', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const original = sampleSvg().replace('<g ', '<metadata data-dsh-caption="图1"/><g ')
+    const path = figureFile(original)
+    const { runtime } = fakeSubprocess((spec) => {
+      // Inkscape 的 plain-svg 导出会丢掉 metadata。
+      writeFileSync(outputPathOf(spec), OUTLINED, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    expect(await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const written = readFileSync(path, 'utf8')
+    expect(written).toContain('<metadata data-dsh-caption="图1"/>')
+    expect(written.match(/data-dsh-caption/g)).toHaveLength(1)
+  })
+
+  it('产物已保留图号证据时不重复写入', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const original = sampleSvg().replace('<g ', '<metadata data-dsh-caption="图1"/><g ')
+    const path = figureFile(original)
+    const outlined = OUTLINED.replace('<g ', '<metadata data-dsh-caption="图1"/><g ')
+    const { runtime } = fakeSubprocess((spec) => {
+      writeFileSync(outputPathOf(spec), outlined, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    expect(await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const written = readFileSync(path, 'utf8')
+    expect(written.match(/data-dsh-caption/g)).toHaveLength(1)
+  })
+
   it('产物仍含 <text> 时报 render_failed，绝不交出仍有字体依赖的文件', async () => {
     mockFs.existing.add('/opt/homebrew/bin/inkscape')
     const path = figureFile()

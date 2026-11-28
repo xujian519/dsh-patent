@@ -18,6 +18,12 @@ export type SubprocessSpawner = Pick<SubprocessRuntime, 'spawn'>
 export type SpecificationKind = 'h3' | 'h4' | 'p' | 'table'
 
 /**
+ * 附图图号核验档位：`off` 不检查，`warning` 把缺证据的图记入结果提示，
+ * `error` 拒绝成文。
+ */
+export type FigureCaptionGate = 'off' | 'warning' | 'error'
+
+/**
  * 说明书主体的一个节点，与模型传入的 JSON 同形。
  *
  * `h3`/`h4`/`p` 用 `text`，`table` 用 `rows`；两者都可选，是因为模型工具的 JSON 参数没有
@@ -101,6 +107,8 @@ export interface FilingBuildResult {
   templateStyle: TemplateStyle
   /** 本次所用模板的 sha256；与随包模板不一致即说明部署换了模板。 */
   templateFingerprint: string
+  /** 成文过程的提示（附图图号核验等）；空数组表示无提示。 */
+  warnings: string[]
   /**
    * 成品写出后立刻跑的验收结论。
    *

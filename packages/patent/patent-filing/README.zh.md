@@ -44,7 +44,7 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 <a id="verify_patent_filing-tool"></a>
 ## verify_patent_filing 工具
 
-verify_patent_filing 接收一个 `docx` 路径，返回 `passed`、未通过的断言明细与实测摘要。它断言的是读者平时看不见、只有复核时才暴露的体例缺陷——分节数、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号（含表格）、以及是否出现任何非黑色文字（标题落进 Word 内置样式就是这样现形的）——加上内容断言：说明书五部分齐备、说明书名称（spec 声明 `specification_title` 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节都承载了内容、至少 1 项权利要求、段落编号从 1 起连续（按 spec 的节声明生效——没有节声明编号时该断言无主体）、`待补案卷号`／`内部复核稿` 一类内部痕迹已清除。每一节的有效默认页脚还必须含 `PAGE` 域；检查沿链接页脚回溯，并且只在文档启用首页不同或奇偶页不同时检查对应的首页/偶数页页脚。逐节断言抓的是「内容没落进那一节」：分节数、页眉与编号连续性在一份少了一节正文的成品上照样通过。它同时反解模板体例，模板漂移会被判为失败。
+verify_patent_filing 接收一个 `docx` 路径，返回 `passed`、未通过的断言明细与实测摘要。它断言的是读者平时看不见、只有复核时才暴露的体例缺陷——分节数、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号（含表格）、以及是否出现任何非黑色文字（标题落进 Word 内置样式就是这样现形的）——加上内容断言：说明书五部分齐备、说明书名称（spec 声明 `specification_title` 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节都承载了内容、至少 1 项权利要求、段落编号从 1 起连续（按 spec 的节声明生效——没有节声明编号时该断言无主体）、`待补案卷号`／`内部复核稿` 一类内部痕迹已清除。每一节的有效默认页脚还必须含 `PAGE` 域；检查沿链接页脚回溯，并且只在文档启用首页不同或奇偶页不同时检查对应的首页/偶数页页脚。逐节断言抓的是「内容没落进那一节」：分节数、页眉与编号连续性在一份少了一节正文的成品上照样通过。它同时反解模板体例，模板漂移会被判为失败。嵌入图片内部的图号不在 DOCX 读取器可测量的范围内；`build_patent_filing` 在栅格化之前对附图源件做这项检查。
 
 <a id="filing-assets"></a>
 ## 随包资产
@@ -73,9 +73,12 @@ Schemastery 配置，全部字段可选。
 | outputRoot | string | 未设置 | 显式目录。仅当案卷目录无法解析、调用未传 `outputDir`、且调用未点名案号时使用。 |
 | workbenchCaseRoot | string | 未设置 | 工作根目录。一个案卷是 `<根>/<案号>/`。DOCX 写在该目录的 `04-撰写/`。 |
 | figureScale | number | 3 | 栅格化倍率，作用于附图自身的宽高。 |
+| figureCaptionGate | `off` \| `warning` \| `error` | warning | 成文前的附图图号门禁：`warning` 把提示记入结果，`error` 拒绝成文。下一版本缺省改为 `error`。 |
 | timeoutMs | number | 120000 | 单次引擎调用超时；SIGTERM→SIGKILL 宽限（3 秒）与单流输出上限固定不变。 |
 
 引擎需要 `python-docx`，随包运行时载荷已带；解释器探测只判存在性、不预跑导入，因此应把它指向自带该库的解释器——第一次调用若撞上缺库的解释器，报错会点名是哪个解释器，而不是给一句看不出所以然的失败。`.svg` 栅格化需要可探测到的 Chrome，且只有 `figures` 里以 `.svg` 结尾的条目会走这条路。
+
+栅格化之前逐图核验图号：图内要有可见的 `<text data-dsh-role="caption">`，或非空的 `data-dsh-caption` metadata。落版页会写这枚 metadata，文字转路径后证据仍在。`captionInImage` 逐图声明该图已有图号，长度必须与 `figureFiles` 一致。位图无法读取图内文字，缺声明时只给提示、不作拒绝。`verify_patent_filing` 只读 DOCX，看不到嵌入图片里的图号；成文时的这道门禁是唯一的图号检查。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -85,7 +88,7 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1），以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId` 与 `outputDir`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、反解出的体例、各节段落与图片数、段落编号总数与其核对过的源稿编号、附图张数，以及截断的模板指纹。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
+一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1），以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir` 与 `captionInImage`（逐图一个布尔值）。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、反解出的体例、各节段落与图片数、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
 
 #### Token effect
 

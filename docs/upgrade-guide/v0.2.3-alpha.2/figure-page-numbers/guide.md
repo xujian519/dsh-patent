@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "Figure images stop drawing page numbers, page numbers move to DOCX/PDF, CNIPA defaults to A4 with captions, and the sheet_number inputs are deprecated."
+description: "Figure images stop drawing page numbers, page numbers move to DOCX/PDF, CNIPA defaults to A4 with captions, filed figures are gated for captions, and the sheet_number inputs are deprecated."
 ---
 
 # Figure page numbers move to the filing document
@@ -19,10 +19,13 @@ Page numbers now belong to the filing document. `build_patent_filing` writes DOC
 
 Affected: deployments that rely on unconfigured figure output, callers that pass page-number inputs, and snapshots or golden outputs that assert the old image bytes.
 
+`build_patent_filing` now checks every `.svg` figure before rasterization for a visible `<text data-dsh-role="caption">` or a non-empty `data-dsh-caption` metadata; submission pages write that metadata, so it survives text-to-path. Text inside comments or `defs`/`symbol`/`clipPath`/`mask` blocks does not count. The new `figureCaptionGate` setting records a hint by default and rejects the build under `error`; the next release changes the default to `error`. Bitmaps cannot be inspected, so an undeclared bitmap yields a hint. `captionInImage` declares one boolean per figure and must match `figureFiles` in length. `verify_patent_filing` cannot see captions inside the embedded images, so this build-time gate is the only caption check.
+
 ## Migration
 
 1. Remove `sheet_number`, `sheet_index`, `sheet_total`, and `sheet_font_mm` from figure tool calls. Read page numbers from the DOCX/PDF instead of `layout.sheetNumber`.
 2. If a caller needs the old tight canvas, pass `target_office: 'none'` on that call or set `figureTargetOffice: none` in the `@deepseek-ai/dsh-patent-tools` plugin config.
 3. Set `figureTargetOffice` explicitly when a deployment must not use the CNIPA default. Accepted values: `cnipa`, `pct`, `uspto`, `none`.
-4. Re-record expected SVG output where the old page-number element or the missing CNIPA single-figure caption was pinned. Expect a caption line and A4 layout, with no page-number text.
-5. Confirm: generate one CNIPA figure without `target_office`; its SVG contains "图1" and no `sheet-number`. Build a DOCX and a PDF; each page carries a page number, and passing `sheet_number: false` adds no page number to the figure.
+4. Re-record expected SVG output where the old page-number element or the missing CNIPA single-figure caption was pinned. Expect a caption line and A4 layout.
+5. Confirm: a CNIPA figure without `target_office` contains "图1" and no `sheet-number`. Build a DOCX and a PDF; each page carries a page number, and passing `sheet_number: false` adds no page number to the figure.
+6. Add a caption or `data-dsh-caption` to figures that lack one, or declare `captionInImage`. Set `figureCaptionGate: error` once the figure library is clean.

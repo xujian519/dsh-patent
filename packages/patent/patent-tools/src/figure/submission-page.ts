@@ -17,6 +17,7 @@
 
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import { assertSafeSvg, DEFAULT_SVG_MAX_BYTES, SvgAnnotateError } from './svg-annotate.ts'
+import { captionMetadataElement, stripCaptionMetadata } from './svg-caption-metadata.ts'
 import { resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
@@ -187,6 +188,8 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     }
   }
   const { geometry, warnings } = parseDrawingSvg(input.drawingSvg)
+  // 落版可能被重复调用（先落版再复核），图号证据只保留本次写入的一枚。
+  const inner = stripCaptionMetadata(geometry.inner)
   if (bodyFontSize !== undefined && (!Number.isFinite(bodyFontSize) || bodyFontSize <= 0)) {
     throw new RangeError(`正文字号必须为正：${String(bodyFontSize)}`)
   }
@@ -231,13 +234,14 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     `<svg xmlns="http://www.w3.org/2000/svg" width="${fmtMm(profile.paper.widthMm)}mm" height="${fmtMm(profile.paper.heightMm)}mm" viewBox="0 0 ${fmtMm(profile.paper.widthMm)} ${fmtMm(profile.paper.heightMm)}">`,
     '  <!-- 附图落版页：幅面与页边距按目标法域规格 -->',
   ]
+  if (caption !== undefined) lines.push(`  ${captionMetadataElement(caption)}`)
   if (rotateDeg !== 0) {
     lines.push(`  <g transform="translate(${fmtMm(centerX)},${fmtMm(centerY)}) rotate(${String(rotateDeg)}) translate(${fmtMm(-centerX)},${fmtMm(-centerY)})">`)
   }
   lines.push(
     `${pad}<g transform="translate(${fmtMm(placeX)},${fmtMm(placeY)}) scale(${fmtMm(pageScale)})">`,
     `${pad}  <g transform="translate(${fmtMm(-geometry.viewBoxX)},${fmtMm(-geometry.viewBoxY)}) scale(${fmtMm(scaleX)},${fmtMm(scaleY)})">`,
-    indent(geometry.inner.trim(), `${pad}    `.length),
+    indent(inner.trim(), `${pad}    `.length),
     `${pad}  </g>`,
     `${pad}</g>`,
   )

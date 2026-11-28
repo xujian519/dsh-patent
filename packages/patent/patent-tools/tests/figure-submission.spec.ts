@@ -217,8 +217,7 @@ describe('submission-page：落版', () => {
     expect(page.svg).toContain('\n\n')
   })
 
-  it('图号字号与间距按参数落到落版文本', () => {
-    const tiny = '<svg width="100mm" height="100mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>'
+  it('图号字号与间距按参数落到落版文本', () => {    const tiny = '<svg width="100mm" height="100mm" xmlns="http://www.w3.org/2000/svg"><g/></svg>'
     const base = { drawingSvg: tiny, profile: officeProfile('cnipa'), caption: '图1' }
     const read = (svg: string, text: string): { font: number; y: number } => {
       const match = new RegExp(`<text x="([^"]*)" y="([^"]*)"[^>]*font-size="([^"]*)"[^>]*>${text}</`).exec(svg)
@@ -228,6 +227,19 @@ describe('submission-page：落版', () => {
     // 图号 y = 图形下沿 + 间距 + 字高×0.8；字号与间距也参与上方的图号块高度，
     // 故放大后图形上移、y 的增量小于「间距+字高」的增量。
     expect(read(buildSubmissionPage({ ...base, captionFontMm: 5, captionGapMm: 6 }).svg, '图1')).toEqual({ font: 5, y: 243 })
+  })
+  it('在根节点写入图号证据 metadata，重复落版只留一枚', () => {
+    const base = { drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa'), caption: '图1' }
+    const first = buildSubmissionPage(base)
+    expect(first.svg).toContain('<metadata data-dsh-caption="图1"/>')
+    const second = buildSubmissionPage({ ...base, drawingSvg: first.svg })
+    expect(second.svg.match(/data-dsh-caption="图1"/g)).toHaveLength(1)
+  })
+
+  it('无图号时删去已有证据，陈旧 metadata 不能冒充图号', () => {
+    const captioned = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa'), caption: '图1' })
+    const relaid = buildSubmissionPage({ drawingSvg: captioned.svg, profile: officeProfile('cnipa') })
+    expect(relaid.svg).not.toContain('data-dsh-caption')
   })
 })
 

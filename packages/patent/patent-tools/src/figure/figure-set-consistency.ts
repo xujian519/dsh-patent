@@ -9,36 +9,10 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/figure-set-consistency
  */
 
-/**
- * 回看窗口（字符）：须容纳最长前缀（`formula `、`实施例`）。窗口写小了英文
- * 前缀会整类失效，而规则本身看着仍然正确。
- */
-const NUMERAL_PREFIX_WINDOW = 24
+import { hasNumeralPrefix } from '@deepseek-ai/dsh-patent-core'
 
-/**
- * 专用编号词：不作元件名后缀，出现即判为编号（允许句点、空白与一个左括号）。
- * `式` 在此列，但排除 `方式`/`形式`/`样式`/`模式`/`程式` 结尾的名词——「连接方式(20)」
- * 里的 20 是附图标记。
- */
-const STRONG_PREFIX =
-  /(?:(?<![方形样模程])式|公式|步骤|实施例|第|共|约|claims?|steps?|formula|figures?|fig)\.?\s*[（(]?\s*$/iu
-
-/**
- * 单字编号词：同时也是常见元件名结尾（视图/水表/密封条），故只在左侧是边界、
- * 图示引用词或虚词之后才排除；否则「所述密封条（20）」会被误判成编号。
- */
-const SOFT_PREFIX =
-  /(?:^|[，。；：、,.;:!?（）()〔〕【】[\]「」“”"'《》\s如见参附前后上下本该此其与和及或在由对至从把将的])(?:图|表|条|项|章|节|款|例)\s*[（(]?\s*$/u
-
-/**
- * 数字前文是否以编号词收尾（是则这个数字不是附图标记）。
- * @param textBeforeNumeral - 该数字在原文中的前文。
- * @returns 前文命中编号词时为 true。
- */
-export function hasNumeralPrefix(textBeforeNumeral: string): boolean {
-  const window = textBeforeNumeral.slice(-NUMERAL_PREFIX_WINDOW)
-  return STRONG_PREFIX.test(window) || SOFT_PREFIX.test(window)
-}
+// 前缀词表与正文标号抽取共用 `patent-core` 的同一份实现，避免两处编号词分叉。
+export { hasNumeralPrefix }
 
 /** `matchAll` 的匹配对象总带 `index`。 */
 function matchOffset(match: RegExpExecArray): number {

@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { extractNameNumeralPairs, hasNumeralPrefix } from '../src/figure-marks.ts'
+
+describe('hasNumeralPrefix', () => {
+  it('专用编号词与图示引用词都判为编号', () => {
+    expect(hasNumeralPrefix('参见公式')).toBe(true)
+    expect(hasNumeralPrefix('如图')).toBe(true)
+    expect(hasNumeralPrefix('大约')).toBe(true)
+    expect(hasNumeralPrefix('见条')).toBe(true)
+  })
+
+  it('常见元件名结尾不误判', () => {
+    expect(hasNumeralPrefix('所述壳体')).toBe(false)
+    expect(hasNumeralPrefix('所述密封条')).toBe(false)
+    expect(hasNumeralPrefix('连接方式')).toBe(false)
+    expect(hasNumeralPrefix('')).toBe(false)
+  })
+})
+
+describe('extractNameNumeralPairs', () => {
+  it('括号形与裸形都抽取，名称去掉引入词', () => {
+    expect(extractNameNumeralPairs('包括壳体（1）与底座(2)连接。')).toEqual([
+      { name: '壳体', numeral: '1', form: 'bracketed' },
+      { name: '底座', numeral: '2', form: 'bracketed' },
+    ])
+    expect(extractNameNumeralPairs('所述壳体1的顶部与底座2连接。')).toEqual([
+      { name: '壳体', numeral: '1', form: 'bare' },
+      { name: '底座', numeral: '2', form: 'bare' },
+    ])
+  })
+
+  it('裸形接受汉字、标点、斜线与行尾作为右边界', () => {
+    expect(extractNameNumeralPairs('壳体1/壳体2')).toEqual([
+      { name: '壳体', numeral: '1', form: 'bare' },
+      { name: '壳体', numeral: '2', form: 'bare' },
+    ])
+    expect(extractNameNumeralPairs('壳体1，底座2。')).toHaveLength(2)
+    expect(extractNameNumeralPairs('壳体1')).toEqual([{ name: '壳体', numeral: '1', form: 'bare' }])
+  })
+
+  it('数值、单位、小数与范围不当作标号', () => {
+    for (const text of [
+      '压力为5 MPa。',
+      '含量为100%。',
+      '温度为80 ℃。',
+      '转速为3000r/min。',
+      '长度为10mm。',
+      '厚度2.5mm。',
+      '数量1,000件。',
+      '壳体1-2。',
+    ]) {
+      expect(extractNameNumeralPairs(text), text).toEqual([])
+    }
+  })
+
+  it('实施例、图、步骤、权利要求与公式等编号不当作标号', () => {
+    for (const text of [
+      '实施例1提供一种装置。',
+      '如图2所示。',
+      '步骤S1：采集数据。',
+      '权利要求1所述的装置。',
+      '权项2引用权项1。',
+      '参见公式3。',
+      '第2个壳体。',
+      '约5个。',
+    ]) {
+      expect(extractNameNumeralPairs(text), text).toEqual([])
+    }
+  })
+
+  it('数量词与标准件件号不当作标号', () => {
+    expect(extractNameNumeralPairs('两个壳体1')).toEqual([])
+    expect(extractNameNumeralPairs('轴承6205')).toEqual([])
+    // 标准件的普通附图标记仍是标号。
+    expect(extractNameNumeralPairs('轴承1的滚道')).toEqual([{ name: '轴承', numeral: '1', form: 'bare' }])
+  })
+
+  it('程序性名称与只剩连接词的名称被跳过', () => {
+    expect(extractNameNumeralPairs('技术方案1与实施例2。')).toEqual([])
+    expect(extractNameNumeralPairs('与壳1连接。')).toEqual([])
+    expect(extractNameNumeralPairs('壳体（）与壳体（1）。')).toEqual([{ name: '壳体', numeral: '1', form: 'bracketed' }])
+  })
+
+  it('空文本返回空数组', () => {
+    expect(extractNameNumeralPairs('')).toEqual([])
+  })
+})

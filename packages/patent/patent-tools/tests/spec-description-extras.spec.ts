@@ -102,6 +102,16 @@ describe('checkTermConsistency', () => {
     expect(checkTermConsistency('壳体（1）设置于底座（2），壳体（1）与底座（2）连接。')).toEqual([])
     expect(checkTermConsistency('实施例（1）与实施例（2）。')).toEqual([])
   })
+
+  it('裸标号同样参与同物同号与同号异物', () => {
+    expect(checkTermConsistency('壳体1与底座1连接。')[0]?.message).toContain('标记 1 对应多个部件名')
+    expect(checkTermConsistency('壳体1与壳体2连接。')[0]?.message).toContain('部件「壳体」使用了多个附图标记')
+    expect(checkTermConsistency('壳体1与底座2连接，壳体1与底座2固定。')).toEqual([])
+  })
+
+  it('数值、单位与程序性编号不参与一致性比较', () => {
+    expect(checkTermConsistency('压力为5 MPa，含量为100%，实施例1，图2，步骤S1，权利要求1，轴承6205。')).toEqual([])
+  })
 })
 
 describe('checkUtilityModelFigureContent', () => {

@@ -9,6 +9,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/spec-description-extras
  */
 
+import { extractNameNumeralPairs } from '@deepseek-ai/dsh-patent-core'
 import { claimSubjects } from './internal/claim-subjects.ts'
 import { drawingEntries, getDrawingSection } from './spec-figure-marks.ts'
 import { sectionBodies } from './spec-placeholder.ts'
@@ -51,9 +52,6 @@ const IMAGE_SYNTAX = /!\[[^\]]*\]\([^)]*\)|<img\b/i
 
 /** A markdown table row. */
 const TABLE_ROW = /^\s*\|.*\|\s*$/
-
-/** Names that look like `名称（数字）` but are procedural labels, not component marks. */
-const NON_COMPONENT_NAME = /^(?:实施例|步骤|式|图|表|权利要求|方案|公式|第)$/
 
 /**
  * Background citations: a sentence that names a prior-art document must give
@@ -171,34 +169,16 @@ export function checkTextMedia(text: string): SpecViolation[] {
 }
 
 /**
- * Reduce the Chinese text before a parenthesized mark to the component name.
- * Verbs and connectors introduce the mark (`包括壳体（1）`), so the last
- * segment after them is the noun.
- * @param raw - the captured text before the mark.
- * @returns the component name, or an empty string when only a connector remains.
- */
-function componentName(raw: string): string {
-  const segments = raw.split(/包括|设有|设置于|安装于|连接于|固定于|位于|具有|以及|与|和|及|或|在|其|该|本|所述/)
-  /* v8 ignore next -- split always yields at least one element. */
-  return (segments.at(-1) ?? '').trim()
-}
-
-/**
  * A reference mark must name one component and a component name must use one
- * mark. Only `名称（数字）` pairs are compared, so quantities and figure
- * references do not enter the maps.
+ * mark. Both `名称（数字）` and bare `名称数字` pairs are compared through the
+ * shared extractor, which excludes quantities, units, and procedural labels.
  * @param text - the specification text.
  * @returns one warning per mark or name used inconsistently.
  */
 export function checkTermConsistency(text: string): SpecViolation[] {
   const byRef = new Map<string, Set<string>>()
   const byName = new Map<string, Set<string>>()
-  for (const match of text.matchAll(/([\u4e00-\u9fff]{2,12})\s*[（(]\s*(\d{1,4})\s*[）)]/g)) {
-    /* v8 ignore next -- the pattern always captures the name group. */
-    const name = componentName(match[1] ?? '')
-    /* v8 ignore next -- the pattern always captures the reference group. */
-    const ref = match[2] ?? ''
-    if (name.length < 2 || NON_COMPONENT_NAME.test(name)) continue
+  for (const { name, numeral: ref } of extractNameNumeralPairs(text)) {
     const names = byRef.get(ref) ?? new Set<string>()
     names.add(name)
     byRef.set(ref, names)

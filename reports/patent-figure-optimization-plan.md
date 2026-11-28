@@ -1,5 +1,7 @@
 # 专利附图工具优化实现设计
 
+> **已被取代。** 页码与图号的后续方案以《专利附图标注·优化实施方案 v2》及其跟踪 issue #994 为准。本文 PR 3 的「页码默认保持开启」与 `sheet_number` 方向已被替换：页码移到 DOCX/PDF/HTML 文档层，附图图片不承载页码；CNIPA 单幅附图改为编号。本文其余几何与复核结论继续有效。
+
 | 项 | 值 |
 | --- | --- |
 | 作者 | 待填 |
@@ -14,7 +16,7 @@
 | --- | --- |
 | 图号用语豁免（PR 1） | 已实现 |
 | 可选 `view_name`（PR 2） | 已实现 |
-| 显式 `sheet_number: false`（PR 3） | 已实现 |
+| 显式 `sheet_number: false`（PR 3） | 已被取代：页码移到文档层，图片不承载页码 |
 | 标号方案与细节标记（PR 4） | 未实现 |
 | 图号锚到墨迹与三口径（PR 5） | 未实现 |
 | 轮廓叠压与 `embed_scale`（PR 6） | 未实现 |
@@ -534,7 +536,7 @@ pnpm exec vitest run packages/patent/patent-tools/tests/<本 PR 点名的文件>
 
 **图号豁免谓词。** 只豁免同时满足 `data-dsh-role="caption"` 且基线根坐标严格低于「不含图号和页码的墨迹底」的文本。图内「图1」即使带了角色也警告；图形下方的「图1」没有角色也警告。谓词放在 `checkFigureDelivery`，不放进纯字符串的 `figureWordingWarnings`，避免生成通路的输入标签被放宽。页码节点打 `sheet-number` 并整段退出用语输入。`figure-wording` 仍不进生成门禁。
 
-**页码默认保持开启。** 单独附图页要编页码。四件删除页码是因为合并申请文件另有页码，不是因为中国局档案不该编。`sheetNumbering` 保持 `'figure-pages'`。关闭是调用方的 `sheet_number: false`。回执用空字符串而不是省略字段，因为 `LAYOUT_SCHEMA` 和结构图 schema 都把 `sheetNumber` 标成必填字符串；渲染在空字符串时不印页码行。`undefined` 继续警告，用来区别「没传」和「显式关闭」。
+**页码默认保持开启（已被取代）。** 后续方案把页码移到文档层：DOCX/PDF 逐页编号，HTML 作为预览件显示总页数，附图图片不绘制页码。四件删除页码的手工后处理因此收进工具默认行为。`sheet_number` 系列参数先弃用一版再删除；`SubmissionLayout.sheetNumber` 在弃用窗口内返回空串。
 
 **view_name 默认不改变字符串。** 省略时 `vectorTitle` 和 `figureSentence` 仍用 `FIGURE_TYPE_NAMES`，剖视图仍写「剖视图」。传入时只替换视图名，不改 `figure_type`，不改几何通路，不改 Graphviz 节点 `<title>`。
 

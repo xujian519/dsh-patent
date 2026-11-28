@@ -1,7 +1,7 @@
 # patent-figure/submission-spec Specification
 
 ## Purpose
-Defines how patent figure output complies with submission specifications (page size, resolution, margin, orientation) through configuration and per-call override, while keeping the unconfigured behavior identical to the current output.
+Defines how patent figure output complies with submission specifications (page size, resolution, margin, orientation) through configuration and per-call override. These requirements constrain the Graphviz page, dpi, orientation, and margin attributes. The target-office default and document-layer page numbers are separate axes owned by the figure annotation plan.
 
 ## Requirements
 
@@ -38,9 +38,9 @@ THEN the emitted output is rendered at the call-provided resolution.
 WHEN a figure-generation call passes a margin different from the configured value
 THEN the emitted diagram uses the call-provided margin.
 
-### Requirement: Unconfigured behavior is unchanged
+### Requirement: Unconfigured Graphviz layout attributes are unchanged
 
-When no submission-layout parameters are supplied, the figure output SHALL behave exactly as before this change.
+When no page, dpi, orientation, or margin parameters are supplied, the emitted Graphviz diagram SHALL contain no layout attributes and match its pre-existing output. This requirement does not constrain the target-office default or document-layer page numbering.
 
 #### Scenario: No parameters, no layout attributes
 
@@ -48,7 +48,8 @@ WHEN figure generation runs with no page, dpi, orientation, or margin specified
 THEN the emitted diagram contains no new layout attributes
 AND the output matches the pre-existing behavior.
 
-#### Scenario: Defaults preserved for existing consumers
+#### Scenario: Target-office default is a separate axis
 
-WHEN an existing caller invokes figure generation without the new parameters
-THEN the returned path, format, and index entry remain unchanged.
+WHEN figure generation applies its configured target office
+THEN submission layout may add a page, caption, and margins for that office
+AND those attributes are outside this requirement's unconfigured-behavior guarantee.

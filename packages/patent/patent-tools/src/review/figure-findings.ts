@@ -74,6 +74,7 @@ const RENDER_CHECK_RULES: Readonly<Record<string, CheckRule>> = {
   'hatch-orientation-collision': { severity: 'warning', rule: 'figure-render-hatch-collision' },
   'element-overlap': { severity: 'warning', rule: 'figure-render-element-overlap' },
   'figure-hierarchy': { severity: 'warning', rule: 'figure-render-hierarchy' },
+  'leader-crossing': { severity: 'warning', rule: 'figure-render-leader-crossing' },
   'ink-outside-canvas': { severity: 'error', rule: 'figure-render-ink-outside-canvas' },
   'font-below-minimum': { severity: 'warning', rule: 'figure-render-font-below-minimum' },
   'sheet-underfill': { severity: 'info', rule: 'figure-render-sheet-underfill', notAssessed: true },

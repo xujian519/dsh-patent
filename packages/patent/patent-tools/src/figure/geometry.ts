@@ -61,6 +61,47 @@ export function segmentsIntersect(a: GeoSegment, b: GeoSegment): boolean {
 }
 
 /**
+ * 两线段是否真正交叉（引线复核用）。
+ *
+ * 端点相接与 T 形相接不算交叉：前者是两条引线从同一点出发，后者是一条引线止于
+ * 另一条线的中段，都说明不了「两条线互相穿过」。共线重叠算交叉——两条引线压在
+ * 同一段上同样读不出各自指向。端点判定带容差，避免坐标舍入把相接判成交叉。
+ * @param a - 第一条线段。
+ * @param b - 第二条线段。
+ * @param epsilonMm - 端点与直线距离的容差（毫米），默认 0.01。
+ * @returns 严格交叉或共线重叠时为 true。
+ */
+export function segmentsCrossProperly(a: GeoSegment, b: GeoSegment, epsilonMm = 0.01): boolean {
+  const lengthA = Math.hypot(a.x2 - a.x1, a.y2 - a.y1)
+  const lengthB = Math.hypot(b.x2 - b.x1, b.y2 - b.y1)
+  // 零长度线段只是点，不构成交叉。
+  if (lengthA <= epsilonMm || lengthB <= epsilonMm) return false
+  const a1: GeoPoint = [a.x1, a.y1]
+  const a2: GeoPoint = [a.x2, a.y2]
+  const b1: GeoPoint = [b.x1, b.y1]
+  const b2: GeoPoint = [b.x2, b.y2]
+  // 有向面积除以线段长度即端点到另一条直线的带符号垂距。
+  const sideB1 = sideOf(a1, a2, b1) / lengthA
+  const sideB2 = sideOf(a1, a2, b2) / lengthA
+  const sideA1 = sideOf(b1, b2, a1) / lengthB
+  const sideA2 = sideOf(b1, b2, a2) / lengthB
+  if (
+    ((sideB1 > epsilonMm && sideB2 < -epsilonMm) || (sideB1 < -epsilonMm && sideB2 > epsilonMm))
+    && ((sideA1 > epsilonMm && sideA2 < -epsilonMm) || (sideA1 < -epsilonMm && sideA2 > epsilonMm))
+  ) return true
+  const collinear = Math.abs(sideB1) <= epsilonMm && Math.abs(sideB2) <= epsilonMm
+    && Math.abs(sideA1) <= epsilonMm && Math.abs(sideA2) <= epsilonMm
+  if (!collinear) return false
+  // 共线时投影到较长的坐标轴上，重叠长度超过容差才算压在同一段上。
+  const useX = Math.abs(a.x2 - a.x1) >= Math.abs(a.y2 - a.y1)
+  const aMin = useX ? Math.min(a.x1, a.x2) : Math.min(a.y1, a.y2)
+  const aMax = useX ? Math.max(a.x1, a.x2) : Math.max(a.y1, a.y2)
+  const bMin = useX ? Math.min(b.x1, b.x2) : Math.min(b.y1, b.y2)
+  const bMax = useX ? Math.max(b.x1, b.x2) : Math.max(b.y1, b.y2)
+  return Math.min(aMax, bMax) - Math.max(aMin, bMin) > epsilonMm
+}
+
+/**
  * 点到线段的最短距离。
  * @param point - 待测点。
  * @param segment - 线段。

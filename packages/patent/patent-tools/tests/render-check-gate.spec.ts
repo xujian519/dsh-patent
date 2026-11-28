@@ -18,6 +18,8 @@ const CROSSED = `${HEAD}<line x1="60" y1="5" x2="60" y2="35" stroke-width="0.25"
 const NEAR_MISS = `${HEAD}<line x1="40" y1="9" x2="80" y2="9" stroke-width="0.25"/><text x="60" y="22" text-anchor="middle">条件</text>${TAIL}`
 /** 干净图：一条线与一个相距很远的文字。 */
 const CLEAN = `${HEAD}<line x1="10" y1="35" x2="40" y2="35" stroke-width="0.25"/><text x="90" y="12" text-anchor="middle">条件</text>${TAIL}`
+/** 两条交叉的引线：阻断级发现。 */
+const CROSSED_LEADERS = `${HEAD}<line x1="20" y1="10" x2="40" y2="30" stroke-width="0.25" data-dsh-role="leader"/><line x1="20" y1="30" x2="40" y2="10" stroke-width="0.25" data-dsh-role="leader"/>${TAIL}`
 
 async function withSvg(content: string, run: (path: string, warnings: string[]) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-gate-'))
@@ -62,6 +64,21 @@ describe('gateRenderedSvg', () => {
     expect((failure as Error).message).toContain('渲染复核未通过')
     expect((failure as Error).message).toContain('图2 ')
     expect((failure as Error).message).toContain(path)
+  }))
+
+  it('strict 下引线交叉阻断生成', () => withSvg(CROSSED_LEADERS, async (path, warnings) => {
+    await expect(gateRenderedSvg({
+      path,
+      warnings,
+      clearanceMm: 0,
+      failOnFindings: true,
+      tool: 'generate_patent_figure',
+    })).rejects.toThrow(/引线交叉/)
+  }))
+
+  it('非 strict 时引线交叉只进警告', () => withSvg(CROSSED_LEADERS, async (path, warnings) => {
+    await gateRenderedSvg({ path, warnings, clearanceMm: 0, failOnFindings: false, tool: 'generate_patent_figure' })
+    expect(warnings.some(warning => warning.includes('引线交叉'))).toBe(true)
   }))
 
   it('读不到的路径只记警告，不把已完成的生成判成失败', async () => {

@@ -395,7 +395,8 @@ export async function buildFiling(
       numberingTotal: num(report, 'numbering_total', 'build 报告'),
       upstreamNumberingSeen: num(report, 'upstream_numbering_seen', 'build 报告'),
       templateStyle: parseTemplateStyle(report.template_style ?? null),
-      templateFingerprint: await fileFingerprint(options.templatePath),
+      // 验收已经算过同一份模板的指纹，不再读第二遍。
+      templateFingerprint: verification.templateFingerprint,
       verification,
     }
   } finally {

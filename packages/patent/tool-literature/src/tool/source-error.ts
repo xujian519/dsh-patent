@@ -1,11 +1,13 @@
 /**
- * Shared mapping from a connector failure to model-facing, actionable guidance.
- * Both literature tools report source failures this way, so rate limiting reads
- * the same wherever it surfaces.
+ * Shared model-facing failures for the literature tools: a connector failure maps
+ * to actionable guidance, and an unknown database id names the registered ids.
+ * Both tools report these the same way, so the prose and the error codes agree.
  * @module @deepseek-ai/dsh-tool-literature/tool/source-error
  */
 
 import type { Connector } from '../protocol/types.ts'
+import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
+import { LiteratureToolError } from '../error.ts'
 
 /** The connector fields the guidance needs. */
 type SourceIdentity = Pick<Connector, 'id' | 'name'>
@@ -26,4 +28,21 @@ export function describeSourceError(source: SourceIdentity, error: unknown): str
   if (!rateLimited) return `${source.name} returned an error: ${message}`
   const hint = source.id === 'arxiv' ? ' (arXiv allows ~1 request every 3s)' : ''
   return `${source.name} is rate limiting requests. Wait a few seconds, then retry${hint}.`
+}
+
+/**
+ * Build the invalid-input failure for an unknown database id. Both literature tools
+ * report it the same way: name the registered ids and point at `paper_list_sources`.
+ * @param registry - the literature connector registry.
+ * @param db - the requested database id.
+ * @param tool - the tool reporting the failure.
+ * @returns the error to throw.
+ */
+export function unknownDatabaseError(registry: ConnectorRegistry, db: string, tool: string): LiteratureToolError {
+  const available = registry.catalog().map(entry => entry.id).join(', ')
+  return new LiteratureToolError(
+    'invalid_tool_input',
+    `No database "${db}". Available: ${available || '(none registered)'}. Use paper_list_sources.`,
+    { tool },
+  )
 }

@@ -11,15 +11,11 @@
  */
 
 import type { DraftBlock, TemplateDraft } from '@deepseek-ai/dsh-patent-core'
+import { escapeRegExp } from '@deepseek-ai/dsh-value'
 import { DocumentRenderError } from '../errors.ts'
-import { findMatchingCloseTag } from '../htmlScan.ts'
+import { findMatchingCloseTag, indentStartOf } from '../htmlScan.ts'
 import { FORM_TEMPLATE_SCHEMAS, type FormTemplateId } from '../draftSchema/index.ts'
 import { escapeHtmlText } from './escape.ts'
-
-/** data-slot 属性值的正则安全形式（注册表与模板锁定的受限字符集）。 */
-function slotPattern(id: string): string {
-  return id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 /** findSlotElement 的命中信息。 */
 interface SlotElementHit {
@@ -42,7 +38,7 @@ interface SlotElementHit {
  * @returns 命中信息；未命中返回 undefined。
  */
 function findSlotElement(html: string, slotRef: string): SlotElementHit | undefined {
-  const openRe = new RegExp(`<([A-Za-z][A-Za-z0-9]*)((?:(?!data-slot=)[^>])*)data-slot="${slotPattern(slotRef)}"((?:(?!data-slot=)[^>])*)>`, 'i')
+  const openRe = new RegExp(`<([A-Za-z][A-Za-z0-9]*)((?:(?!data-slot=)[^>])*)data-slot="${escapeRegExp(slotRef)}"((?:(?!data-slot=)[^>])*)>`, 'i')
   const match = openRe.exec(html)
   if (match === null) return undefined
   const openTag = match[0]
@@ -81,7 +77,7 @@ function injectTextSlot(html: string, id: string, value: string): string {
 /** 勾选 choice 选项：给 `data-slot=<组>:<选项>` 的 .cb 加 on 类；模板缺选项时报错。 */
 function checkChoiceOption(html: string, groupId: string, optionId: string): string {
   const ref = `${groupId}:${optionId}`
-  const cbRe = new RegExp(`<span class="cb"(?![^>]*\\bon\\b)((?:(?!data-slot=)[^>])*)data-slot="${slotPattern(ref)}"((?:(?!data-slot=)[^>])*)>`)
+  const cbRe = new RegExp(`<span class="cb"(?![^>]*\\bon\\b)((?:(?!data-slot=)[^>])*)data-slot="${escapeRegExp(ref)}"((?:(?!data-slot=)[^>])*)>`)
   if (!cbRe.test(html)) {
     throw new DocumentRenderError(`模板缺少选项复选框 data-slot="${ref}"（注册表与模板资产不一致）`)
   }
@@ -123,10 +119,7 @@ function injectBlocksSlot(html: string, slotId: string, blocks: readonly DraftBl
     const extra = findSlotElement(result, slotId)
     if (extra === undefined) break
     let start = result.indexOf(extra.openTag)
-    let lineStart = start
-    while (lineStart > 0 && (result[lineStart - 1] === ' ' || result[lineStart - 1] === '\t')) {
-      lineStart -= 1
-    }
+    const lineStart = indentStartOf(result, start)
     if (lineStart > 0 && result[lineStart - 1] === '\n') start = lineStart
     result = result.slice(0, start) + result.slice(extra.end)
   }

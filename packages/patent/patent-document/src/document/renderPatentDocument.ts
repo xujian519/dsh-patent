@@ -218,6 +218,8 @@ export async function renderPatentDocument(
 ): Promise<DocumentRenderResult> {
   const warnings: string[] = []
 
+  // 先校验输入名再解析与创建目录：非法输入不得留下空目录。
+  const name = assertSafeName(input.outputName, '输出文件名')
   const outputDir = resolvePatentOutputDir(
     input,
     cwd,
@@ -230,7 +232,6 @@ export async function renderPatentDocument(
   )
   await mkdir(outputDir, { recursive: true })
 
-  const name = assertSafeName(input.outputName, '输出文件名')
   const htmlPath = join(outputDir, `${name}.html`)
   const pdfPath = join(outputDir, `${name}.pdf`)
 

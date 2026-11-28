@@ -13,7 +13,7 @@ import type { ConnectorHit } from '../protocol/types.ts'
 import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
 import { LiteratureToolError } from '../error.ts'
 import { clampLimit } from '../runtime/shared/text.ts'
-import { describeSourceError } from './source-error.ts'
+import { describeSourceError, unknownDatabaseError } from './source-error.ts'
 
 /** Input for the paper_search tool. */
 export type PaperSearchInput = {
@@ -106,14 +106,7 @@ export function createPaperSearchTool(registry: ConnectorRegistry): ToolDefiniti
     },
     execute: async (args, exec) => {
       const connector = registry.get(args.db)
-      if (!connector) {
-        const available = registry.catalog().map(e => e.id).join(', ')
-        throw new LiteratureToolError(
-          'invalid_tool_input',
-          `No database "${args.db}". Available: ${available || '(none registered)'}. Use paper_list_sources.`,
-          { tool: 'paper_search' },
-        )
-      }
+      if (!connector) throw unknownDatabaseError(registry, args.db, 'paper_search')
 
       const query = args.query.trim()
       if (query === '') {

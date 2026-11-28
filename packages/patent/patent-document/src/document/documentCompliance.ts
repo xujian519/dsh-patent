@@ -21,7 +21,7 @@
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 
 import { parseCnNumber } from '@deepseek-ai/dsh-patent-core'
-import { findMatchingCloseTag } from './htmlScan.ts'
+import { findMatchingCloseTag, visibleText } from './htmlScan.ts'
 
 /** 合规问题类别。 */
 export type ComplianceRule =
@@ -91,15 +91,6 @@ const INTERNAL_BODY_MARKERS: readonly { label: string; pattern: RegExp }[] = [
   { label: '成功概率分档', pattern: /成功率|胜诉率|成功概率|胜率/ },
   { label: '内部文件路径', pattern: /source_?path/i },
 ]
-
-/**
- * 剥掉标签，返回元素或片段的可见文本。
- * @param html - 含标签的 HTML 片段。
- * @returns 去除标签并修剪空白后的文本。
- */
-function visibleText(html: string): string {
-  return html.replace(/<[^>]*>/g, '').trim()
-}
 
 /**
  * 检查文书 HTML 的章节编号、内部工作记录与证据编号引用。
@@ -210,8 +201,8 @@ const EVIDENCE_TABLE_BODY_RE = /<tbody[^>]*\sid=["']evidence-table["'][^>]*>/i
 /** 证据编号的形态：前缀（`D`、`附件`…）+ 十进制序号。前缀取自清单编号列，不预设词表。 */
 const EVIDENCE_ID_RE = /^(\D+?)\s*(\d+)$/
 
-/** 未填写的编号列：空单元格，或模板占位的下划线。 */
-const BLANK_ID_RE = /^_*$/
+/** 未填写的单元格：空，或模板占位的连续下划线。 */
+const BLANK_CELL_RE = /^_*$/
 
 /** 编号区间的最大跨度：`D1–D4` 按四条展开，跨度更大的写法按普通文字处理。 */
 const MAX_ID_RANGE_SPAN = 9
@@ -332,7 +323,7 @@ function evidenceIssues(html: string): ComplianceIssue[] {
   const issues: ComplianceIssue[] = []
   const registered = new Map<string, string>()
   firstColumnCells(html.slice(range.start, range.end)).forEach((id, index) => {
-    if (BLANK_ID_RE.test(id)) {
+    if (BLANK_CELL_RE.test(id)) {
       issues.push({
         rule: 'evidence-cross-reference',
         message: `证据清单第 ${index + 1} 行未填编号：正文无法引用该条证据，登记编号后正文与清单共用同一写法`,
@@ -378,8 +369,11 @@ const CLAIM_TEXT_OPEN_RE = /<[a-z][^>]*\sclass=["'][^"']*\bclaim-text\b[^"']*["'
 /** 表 1 首列的权项号写法：`权1`、`权利要求 1`、`1`（匹配前已去掉空白）。 */
 const CLAIM_LABEL_RE = /^(?:权利要求|权项|权)?(\d+)$/
 
-/** 权项全文里的权项号：`权利要求 1：`、`权1`。全局正则只用于 `matchAll`。 */
-const CLAIM_MENTION_RE = /权(?:利要求)?\s*(\d+)/g
+/**
+ * 权项全文块开头的权项号：`权利要求 1：`、`权1`。只认块首，正文里的从属引用
+ * （「根据权利要求 2 所述」）不参与对照。
+ */
+const CLAIM_HEAD_RE = /^[\s\u3000]*(?:权利要求|权项|权)\s*(\d+)/
 
 /**
  * 取表 1 首列的权项号。
@@ -404,8 +398,10 @@ function claimRowNumbers(table: string): number[] {
  *
  * 1. 表 1 登记了修改，章节里却没有全文 → 只做了差异视图，没有生效文本。
  * 2. 全文写的权项在表 1 没有登记 → 生效文本对应的修改项在差异视图里查不到。
+ * 3. 全文块没有以权项号开头 → 无法与表 1 对照，静默通过会让两份文本错位。
  *
- * 反向不报（表 1 有权项而全文没有）：从属权项的修改只出现在对照表里是合规体例，
+ * 权项号只取每个全文块的开头：正文里的「根据权利要求 2 所述」是从属引用，不是本块的
+ * 权项号。反向不报（表 1 有权项而全文没有）：从属权项的修改只出现在对照表里是合规体例，
  * §6 只要求独立权利要求全文呈现。逐字比对也不做：对照表是差异摘要，允许省略中间段落。
  * @param html - 渲染后的文书 HTML。
  * @returns 命中的合规问题；文档没有「本次修改」章节时为空数组。
@@ -429,13 +425,17 @@ function amendmentIssues(html: string): ComplianceIssue[] {
 
   const fullTextNumbers = new Set<number>()
   let hasFullText = false
+  let hasUnnumberedBlock = false
   for (const block of inner.matchAll(CLAIM_TEXT_OPEN_RE)) {
     hasFullText = true
     const blockStart = start + block.index + block[0].length
     const blockEnd = findMatchingCloseTag(html, blockStart) ?? end
-    for (const mention of visibleText(html.slice(blockStart, blockEnd)).matchAll(CLAIM_MENTION_RE)) {
-      fullTextNumbers.add(Number(group(mention, 1)))
+    const head = CLAIM_HEAD_RE.exec(visibleText(html.slice(blockStart, blockEnd)))
+    if (head === null) {
+      hasUnnumberedBlock = true
+      continue
     }
+    fullTextNumbers.add(Number(group(head, 1)))
   }
 
   const issues: ComplianceIssue[] = []
@@ -447,6 +447,12 @@ function amendmentIssues(html: string): ComplianceIssue[] {
       message: `表 1 登记了 ${rowNumbers.length} 项修改，本章没有「修改后的独立权利要求」全文：conventions §6 要求全文呈现，不能只写「参见修改对照表」`,
     })
     return issues
+  }
+  if (hasUnnumberedBlock) {
+    issues.push({
+      rule: 'amendment-cross-reference',
+      message: '修改后全文块没有以权项号开头（如「权利要求 1：」）：无法与表 1 对照，补齐权项号后再出件',
+    })
   }
   for (const number of fullTextNumbers) {
     if (rowNumbers.includes(number)) continue
@@ -468,9 +474,6 @@ const CHECKED_TABLE_BODIES: readonly (readonly [string, string])[] = [
   ['citation-table', '表 3 关键断言溯源'],
 ]
 
-/** 未填写的单元格：空，或模板占位的连续下划线。 */
-const PLACEHOLDER_CELL_RE = /^_*$/
-
 /**
  * 一个数据行是否全部未填写（空或占位下划线）。
  * @param row - 一个 `<tr>` 的内容。
@@ -478,7 +481,7 @@ const PLACEHOLDER_CELL_RE = /^_*$/
  */
 function rowIsBlank(row: string): boolean {
   for (const cell of row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)) {
-    if (!PLACEHOLDER_CELL_RE.test(visibleText(group(cell, 1)).replace(/\s+/g, ''))) return false
+    if (!BLANK_CELL_RE.test(visibleText(group(cell, 1)).replace(/\s+/g, ''))) return false
   }
   return true
 }

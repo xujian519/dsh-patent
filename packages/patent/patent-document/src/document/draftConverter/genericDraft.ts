@@ -9,6 +9,7 @@
  */
 
 import type { TemplateDraft } from '@deepseek-ai/dsh-patent-core'
+import { escapeRegExp } from '@deepseek-ai/dsh-value'
 import { DocumentRenderError } from '../errors.ts'
 import { findMatchingCloseTag } from '../htmlScan.ts'
 import { escapeHtmlText } from './escape.ts'
@@ -18,7 +19,7 @@ import type { GroundsSectionStyle } from '../draftSchema/generic.ts'
 
 /** 生成一个 rows 章节的内容：以占位行为模板逐行克隆，单元格文本转义。 */
 function renderRowsSectionHtml(html: string, slotId: string, rows: readonly (readonly string[])[]): string {
-  const openRe = new RegExp(`<[A-Za-z][A-Za-z0-9]*[^>]*\\bid="${slotId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>`)
+  const openRe = new RegExp(`<[A-Za-z][A-Za-z0-9]*[^>]*\\bid="${escapeRegExp(slotId)}"[^>]*>`)
   const openMatch = openRe.exec(html)
   if (openMatch === null) {
     throw new DocumentRenderError(`模板缺少数据行槽位 id="${slotId}"（注册表与模板资产不一致）`)

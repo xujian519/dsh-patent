@@ -319,6 +319,28 @@ describe('renderPatentDocument', () => {
     }
   })
 
+  it('rejects an illegal output name before creating the output directory', async () => {
+    const dir = makeTempDir()
+    try {
+      const outputDir = join(dir, 'out')
+      await expect(
+        renderPatentDocument(
+          {
+            template: 'patentability-opinion',
+            outputName: '../escape',
+            outputDir,
+            format: 'html',
+          },
+          dir,
+          { subprocess: unusedSubprocess() },
+        ),
+      ).rejects.toThrow(/输出文件名 .* 不可用/)
+      expect(existsSync(outputDir)).toBe(false)
+    } finally {
+      cleanup(dir)
+    }
+  })
+
   it('renders a PDF through the injected subprocess seam', async () => {
     const dir = makeTempDir()
     try {

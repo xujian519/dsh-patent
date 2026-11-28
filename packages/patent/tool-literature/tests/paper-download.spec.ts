@@ -65,11 +65,15 @@ type ExecuteToolDeps = {
 }
 
 async function executeTool(args: unknown, deps: ExecuteToolDeps) {
+  // Cases place their output dir in a temp root; treat that root as the cwd unless the
+  // case injects one, so the confined-path check accepts the temp directory.
+  const outputDir = (args as { outputDir?: string }).outputDir
+  const cwd = deps.cwd ?? outputDir
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  ctx.tools.register(createPaperDownloadTool(deps))
+  ctx.tools.register(createPaperDownloadTool({ ...deps, ...(cwd === undefined ? {} : { cwd }) }))
   return executeToolFixture(ctx, {
     signal: deps.callSignal ?? signal,
     callId: ToolCallId('pd-1'),
@@ -543,6 +547,7 @@ describe('paper_download', () => {
       ctx.tools.register(createPaperDownloadTool({
         registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }),
         fetchImpl: failingFetch(403),
+        cwd: dir,
       }))
       const result = await executeToolFixture(ctx, {
         signal,
@@ -827,7 +832,7 @@ describe('paper_download', () => {
     }
   })
 
-  it('sanitizes slashes in the paper id used as the file name', async () => {
+  it('percent-encodes path separators in the paper id so file names stay distinct', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
       const result = await executeTool(
@@ -837,7 +842,58 @@ describe('paper_download', () => {
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected success')
       const value = result.value as { result: { path?: string } }
-      expect(value.result.path).toBe(join(dir, 'W123_456.pdf'))
+      expect(value.result.path).toBe(join(dir, 'W123%2F456.pdf'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('escapes Windows-reserved device names and trailing dots', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const run = async (id: string): Promise<string | undefined> => {
+        const result = await executeTool(
+          { db: 'fake', id, outputDir: dir },
+          { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: pdfFetch() },
+        )
+        if (result.isError) throw new Error('expected success')
+        return (result.value as { result: { path?: string } }).result.path
+      }
+      expect(await run('CON')).toBe(join(dir, '_CON.pdf'))
+      expect(await run('W123.')).toBe(join(dir, 'W123%2E.pdf'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an output dir outside the working directory', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: '../outside' },
+        { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: pdfFetch(), cwd },
+      )
+      expect(result.isError).toBe(true)
+    } finally {
+      await rm(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('falls back to process.cwd() when no working directory is injected', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const result = await executeTool(
+        { db: 'fake', id: 'W123' },
+        {
+          registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }),
+          fetchImpl: pdfFetch(),
+          resolveOutputDir: () => dir,
+        },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { outputDir: string }
+      expect(value.outputDir).toBe(dir)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

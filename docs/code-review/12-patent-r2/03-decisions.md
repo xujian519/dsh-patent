@@ -34,7 +34,7 @@
 | F-PAT-121 | P2 | 部分实施（B2 已落地 `limit` 部分） | B2：`limit` 改 `HarnessError`（`invalid_limit`）；命中数与 `category` 语义待确认 |
 | F-PAT-122 | P2 | 本轮实施 | B1：`evaluatePatentContent` 下沉 `patent-core` |
 | F-PAT-131 | P2 | 需确认·契约 + 资产 | ①②改期限条目模型；③2027 起日历需国务院公告 |
-| F-PAT-132 | P2 | 部分实施 | B13：①③④；②列表槽位属模板契约，待确认 |
+| F-PAT-132 | P2 | 已实施（B13） | B13 落地 ①③④；②列表槽位属模板契约，仍待确认 |
 | F-PAT-133 | P2 | 需确认·契约 | arXiv 输入分类、PDF 上限、DOI 归一 |
 | F-PAT-134 | P2 | 需确认·契约 + 资产 | ①变更费两档需案头事实；②③改扣留与返回契约 |
 | F-PAT-135 | P2 | 需确认·模型可见契约 | 「未核验」按原因分类；补 31 个容器条目 |
@@ -60,7 +60,7 @@
 | F-PAT-087 | SMILES 列入未评估项 | L0 | B10 |
 | F-PAT-117 | 知识库六处潜伏缺陷 | L1 | B6 |
 | F-PAT-121 | `limit` 非法改抛 `HarnessError` | L0 | B2（已完成） |
-| F-PAT-132 | 渲染的 ①③④ | L1 | B13 |
+| F-PAT-132 | 渲染的 ①③④ | L1 | B13（已完成） |
 | F-PAT-136 | TRIZ 错误类与索引资产文档漂移 | L0/L1 | B2（①③已完成） |
 
 技术前提已核实：`withFileLock` 由 `@deepseek-ai/dsh-atomic-write` 提供；`teams-model` 的折叠事件带 `seq`；`evaluatePatentContent` 在 `patent-tools/src/tool/patent-eval.ts:293`，约 290 行；`numReferences` 取的是请求数；`checkSmilesValidity` 在 RDKit 缺席时恒返回空数组。

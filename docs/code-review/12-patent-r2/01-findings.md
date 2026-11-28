@@ -255,3 +255,46 @@
 |---|---|---|---|---|---|
 | F-PAT-101 | P3 | `patent-tools/src/tool/add-patent-figure-references.ts:63`、`:119-126`、`:171` | `numReferences` 取请求数，未命中项只进 warnings；render 的「参考标号：2」与「未命中：Ghost」并列，读起来像两个标号都已落图。B1 定为「需确认·模型可见契约」。 | 输出区分请求数与已落图数（新增字段或调整语义），render 同时写出两者；同步工具目录与快照。 | 已修复 |
 | F-PAT-102 | P3 | `patent-tools/src/tool/workbench-link-patent-case.ts:447-452`、`:236`、`:246-257`、`:285-299`、`:325-340` | `stages` 的 items 无枚举约束。探针：`statusCode: "bogus"` 时先发出 7 个字典 POST、根任务 POST 与阶段任务 POST，最后才在工作台 HTTP 400 处失败；`stage: "l9"` 被静默忽略且返回 `ok: true`。远端拒绝前已产生不可回滚写入。 | 第一次 HTTP 调用前校验 `stage`/`statusCode` 枚举并抛 `invalid_tool_input`，schema 同步收紧；补「非法输入不发出请求」用例。 | 已修复 |
+
+## B13 交付链
+
+审阅完成于 2026-11-29，用户确认「全部修复」后已落地并补回归。范围 51 个 `src` 文件、7,762 行（`patent-document` 23、`patent-filing` 10、`tool-literature` 18）。基线 47 个测试文件、732 个用例通过；修复后 740 个用例通过。证据、实施与门禁细节见 [02-batches/B13.md](02-batches/B13.md)。
+
+| ID | 级别 | 位置 | 证据与影响 | 最小修复 | 状态 |
+|---|---|---|---|---|---|
+| S-PAT-063 | P3 | `patent-document/src/document/renderPatentDocument.ts:221-235` | 输出目录先创建，之后才校验 `outputName`。探针：`outputName: "../bad"` 报「输出文件名不可用」的同时输出了已创建的 `out/`；非法输入留下空目录，调用方会误判为已有交付位置。 | 先 `assertSafeName`，再解析与创建目录；补「拒绝后目录不存在」用例。 | 已修复 |
+| S-PAT-064 | P3 | `tool-literature/src/tool/paper-download.ts:90-92` | 显式 `outputDir` 直接经 `resolveDatedOutputDir` 返回，未做包含性校验；同域 `patent_pdf_download` 已用 `resolveConfinedPath`。探针：`outputDir: "../outside"` 被接受，模型可把下载写到进程可写的任意位置。 | 显式 `outputDir` 走 `resolveConfinedPath`，越界抛 `invalid_tool_input`；补根外目录拒绝用例。 | 已修复 |
+| S-PAT-065 | P3 | `tool-literature/src/tool/paper-download.ts:440-442` | `safeFileName` 只替换 `\` 与 `/`，保留 `:`、`*`、`?` 等 Windows 非法字符与 `CON`/`NUL` 等设备名；`a/b` 与 `a_b` 映射到同一文件名。跨平台下载可能失败或互相覆盖。 | 对非法字符与 `%` 做单射百分号编码，编码末尾点/空格，设备名加前导下划线；补分隔符、设备名与末尾点用例。 | 已修复 |
+| S-PAT-066 | P3 | `tool-literature/src/protocol/types.ts:58-59` | 注释称 `Connector.fetch`「reserved; not exposed by the first-tier tools」，而 `paper_download` 在 `fetchRecord` 中调用它解析 PDF 链接。扩展点说明与实际消费面相反，新连接器会以为无需实现。 | 注释改为「读取单条记录，`paper_download` 据此解析 PDF 链接」。 | 已修复 |
+
+### B13 第一轮遗留
+
+| ID | 级别 | 位置 | 证据与影响 | 最小修复 | 状态 |
+|---|---|---|---|---|---|
+| F-PAT-132① | P2 | `patent-document/src/document/sectionFold.ts:143-199` | 层级判定用 `visibleText(inner)`，重写却在原始 HTML 上 `exec(inner)`。标题写成 `<h2><span>三、</span>…</h2>` 时映射不建立、序号不重写，折叠后的缺号留在成品里；带换行缩进的标题同样匹配不到。 | 用去标签文本匹配序号，按可见字符区间只替换数码本身，区间内标签与缩进原样保留；补行内标签、换行缩进与多位中文序号用例。 | 已修复 |
+| F-PAT-132③ | P2 | `patent-document/src/document/documentCompliance.ts:413-458` | 权项号从全文块整段收集。全文块没有领起权项号时 `fullTextNumbers` 为空却静默通过；正文写「根据权利要求 2 所述」时又把 2 当成全文块对应的权项，误报「表 1 没有登记 2」。 | 只认每个 `claim-text` 块开头的权项号；没有领起权项号时报一条问题；补从属引用不误报与缺序号用例。 | 已修复 |
+| F-PAT-132④ | P2 | `patent-document/src/document/paragraphNumbering.ts:106-181` | 编号与配对扫描的标签正则不跳过注释、`<script>`、`<style>`。探针：注释与脚本里的 `<p>` 被编号（编号数为 4，实际段落 2），脚本字符串中的 `</p>` 还会截断配对。 | `htmlScan` 提供共享标签 token 正则，注释与 `script`/`style` 整体作为非结构 token 跳过；编号与 `findMatchingCloseTag` 共用；补注释/脚本用例。 | 已修复 |
+
+F-PAT-132② 保留原判：`blocks` 槽位落在 `<ol>/<ul>` 属模板契约，待模板作者确认。F-PAT-133 与 F-PAT-134③④ 维持待确认，不在本批实施。
+
+### B13 实施记录
+
+| ID | 实施要点 | 回归测试 |
+|---|---|---|
+| S-PAT-063 | `renderPatentDocument` 先校验 `outputName`，再解析与创建输出目录。 | `render-patent-document.spec.ts`：非法名字拒绝后输出目录不存在 |
+| S-PAT-064 | `defaultResolveOutputDir` 对显式 `outputDir` 调 `resolveConfinedPath`。 | `paper-download.spec.ts`：`outputDir: "../outside"` 拒绝；既有用例按临时目录注入 cwd |
+| S-PAT-065 | `safeFileName` 单射编码非法字符与 `%`，编码末尾点/空格，设备名加 `_` 前缀。 | 同文件：`W123/456` → `W123%2F456.pdf`；`CON` → `_CON.pdf`；`W123.` → `W123%2E.pdf` |
+| S-PAT-066 | `Connector.fetch` 注释改为实际消费面。 | 无行为测试（文档修正） |
+| F-PAT-132① | `renumberSections` 用去标签文本匹配，`rewriteVisibleRange` 只替换区间内可见字符。 | `section-fold.spec.ts`：行内标签包着序号、换行缩进、多位中文序号 |
+| F-PAT-132③ | `amendmentIssues` 只读 `claim-text` 块首权项号；无可识别开头时报一条。 | `document-compliance.spec.ts`：缺开头报出、从属引用不误报 |
+| F-PAT-132④ | `createTagPattern` 把注释与 `script`/`style` 作为整体 token；编号与配对扫描共用。 | `paragraph-numbering.spec.ts`：注释、样式与脚本里的 `<p>` 不编号，脚本中的 `</p>` 不截断 |
+
+### B13 机械清理
+
+- `documentCompliance` 的 `BLANK_ID_RE` 与 `PLACEHOLDER_CELL_RE` 合并为 `BLANK_CELL_RE`。
+- `templateDraft.slotPattern` 与 `genericDraft` 的内联转义改用 `escapeRegExp`。
+- 两份 `visibleText` 收敛到 `htmlScan.visibleText`。
+- `sectionFold.lineStartOf` 与 `templateDraft` 的缩进回退收敛到 `htmlScan.indentStartOf`。
+- `buildFiling` 复用验收结果的 `templateFingerprint`，不再二次读模板。
+- `http.ts` 的非 2xx 错误构造收敛为 `throwHttpError`。
+- `paper_search` 与 `paper_download` 的未知 db 错误收敛为 `unknownDatabaseError`。

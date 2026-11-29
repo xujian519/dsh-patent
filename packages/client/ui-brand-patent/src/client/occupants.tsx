@@ -41,6 +41,6 @@ export function PatentSidebarName(_props: SidebarBrandNameOwnerProps) {
  * @param props.className - host class preserving the surrounding mark geometry.
  * @returns the DSH Patent mark at that size.
  */
-export function PatentHeroMark({ size, className }: HeroBrandMarkOwnerProps) {
+export function PatentHeroMark({ size, className }: HeroBrandMarkOwnerProps & { className?: string }) {
   return <PatentMark size={size} className={className} stroke={strokeForSize(size)} />
 }

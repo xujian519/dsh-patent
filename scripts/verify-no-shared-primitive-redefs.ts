@@ -18,6 +18,9 @@ const EXEMPT: ReadonlySet<string> = new Set([
   'packages/subprocess/win32-process/src/ffi.ts:errorText',
   'packages/extensions/cordis-client-runner/src/client/evaluator.ts:errorText',
   'packages/ptc-runtime/ptc-runtime-node/src/rpc.ts:messageOf',
+  // Resolves an IM message reference (seq or key) to the stored message; the
+  // shared helper renders a thrown value.
+  'packages/experimental/im/src/tools.ts:messageOf',
 ])
 
 function escape(name: string): string {

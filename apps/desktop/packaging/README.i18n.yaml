@@ -18,8 +18,8 @@
   en: 0b35c7471c09b27a
   zh: cc4a382b99fc3210
 /desktop-packaging/release-versions:
-  en: bdee4adb7916e6cc
-  zh: 2880c3594ebab7ab
+  en: 12dcd94e8d332b08
+  zh: ba304a623902c9be
 /desktop-packaging/configuration-and-local-builds:
   en: c29b216c20f9040d
   zh: b3ae2e0a060e44a8
@@ -45,14 +45,14 @@
   en: b42f103358d0dfd7
   zh: a534164ad9eb00da
 /desktop-packaging/runtime-file-selection-and-installation-checks:
-  en: 0b76458bdb041515
-  zh: d616fd10ba83f729
+  en: c4baa1706e902c2a
+  zh: 654e9bd2bd6a95db
 /desktop-packaging/desktop-runtime-preparation:
   en: 84be38ab3136fff7
   zh: bb4ed12ee0e1dfa0
 /desktop-packaging/installation-and-release-verification:
-  en: eb35eb973b796643
-  zh: c1c52311632b7296
+  en: 641d23eb85707224
+  zh: 361c3732a0421c74
 /desktop-packaging/dev-note:
   en: 691194744993dfaa
   zh: e5798faf99546ff8

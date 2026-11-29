@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   StreamFrameGate, STREAM_FRAME_BUDGET_MS, STREAM_FRAME_DELAY_FACTOR, STREAM_FRAME_MIN_SOURCE_CHARS,
-} from '../src/markdown/stream-frame-gate.ts'
+} from '../src/client/markdown/stream-frame-gate.ts'
 
 /** A source long enough for admission to apply. */
 const SOURCE = STREAM_FRAME_MIN_SOURCE_CHARS * 10

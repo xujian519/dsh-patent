@@ -339,16 +339,6 @@ describe('dsh-subagent-spawn-in-process', () => {
       await run.dispose()
     })
 
-    it('an unknown toolFilter name fails the spawn loudly with no orphaned child', async () => {
-      const { ctx, parent } = await setup([])
-      const before = ctx.agents.list().length
-      await expect(start(ctx, 'spawn', {
-        prompt: [{ type: 'text', text: 'do X' }],
-        parent,
-        toolFilter: { deny: ['no_such_tool'] },
-      })).rejects.toThrow(/unknown global tool "no_such_tool"/)
-      expect(ctx.agents.list().length).toBe(before)
-    })
   })
 
   it('unregisters the provider when its fiber is disposed (HMR safety)', async () => {

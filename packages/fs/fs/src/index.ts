@@ -1,8 +1,9 @@
 /**
  * Filesystem Service Definition for one execution world. Backends own stable target
- * identity, process paths and file URIs, containment, text reads, decoding,
- * binary rejection, and atomic mutations. Read windows and
- * observed-state policy stay in consumer and policy plugins; `editText`
+ * identity, process paths and file URIs, containment, text and byte reads, decoding
+ * and binary rejection where text is required, and atomic mutations — text
+ * writes and verbatim byte writes — over the same locking and version guards. Read
+ * windows and observed-state policy stay in consumer and policy plugins; `editText`
  * remains here so version check, literal match, and rewrite share one critical
  * section.
  * @module @deepseek-ai/dsh-fs
@@ -25,7 +26,7 @@ import type {
   FsTextWriteOutcome,
   FsVersion,
   FsWriteIntent,
-  FsWriteOutcome,
+  FsWriteBytesOutcome,
 } from './types.ts'
 
 export { fsErrorFromErrno } from './errno.ts'
@@ -49,6 +50,7 @@ export type {
   FsTarget,
   FsTextWriteOutcome,
   FsWriteIntent,
+  FsWriteBytesOutcome,
   FsWriteOutcome,
 } from './types.ts'
 
@@ -291,17 +293,13 @@ export abstract class FileSystem extends Service {
   ): Promise<FsTextWriteOutcome>
 
   /**
-   * Atomically create or replace raw bytes with no text decoding or encoding.
-   * This is the mutation twin of {@link readBytes}: a consumer writes binary
-   * content (a rendered document package, an image, an archive) through the
-   * same provider, intent guard, and per-target critical section as
-   * {@link writeText}, instead of escaping to a host path. `expected` guards
-   * intent and staleness exactly as it does for text; omission allows
-   * unconditional overwrite. The outcome's `before` and `after` are `null`,
-   * because bytes have no text projection; `operation` and `version` carry the
-   * same meaning they do for text.
+   * Atomically create or replace one file from exact bytes: no decoding, no
+   * newline normalization, no diff basis. The bytes are stored as given, which
+   * is how a consumer materializes content it already holds — a downloaded
+   * attachment, a rendered document — inside this execution world. Backends
+   * that cannot store arbitrary bytes keep this default rejection.
    * @param target - the resolved target to write.
-   * @param bytes - the full new file content.
+   * @param data - the exact bytes to store.
    * @param expected - the write intent guarding the write; omit for unconditional.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root this write
@@ -309,13 +307,20 @@ export abstract class FileSystem extends Service {
    *   ignores it. Omit to leave the backend its own default.
    * @returns the outcome, including the version the write produced.
    */
-  abstract writeBytes(
+  writeBytes(
     target: FsTarget,
-    bytes: Uint8Array,
+    data: Uint8Array,
     expected?: FsWriteIntent,
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
-  ): Promise<FsWriteOutcome>
+  ): Promise<FsWriteBytesOutcome> {
+    void target
+    void data
+    void expected
+    void signal
+    void sandboxPolicy
+    return Promise.reject(new FsError('This filesystem provider cannot write bytes.', 'FS_IO_ERROR'))
+  }
 
   /**
    * Atomically edit literal text. When supplied, the version guard is checked

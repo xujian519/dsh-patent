@@ -42,7 +42,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
-import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { ToolRegistryUnavailableError, type PostToolDecision, type ToolExecution, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 // Type-only: makes `ctx.get('approval')` resolve to the ApprovalService
 // augmentation. The seam stays optional at runtime.
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
@@ -501,8 +501,16 @@ export function apply(ctx: Context, config: Config): void {
   const gateCheckTypes = resolveGateCheckTypes(config.gateCheckTypes, warnings)
   // 门禁声明与工具入参的核对在加载期完成；工具尚未注册时留给运行期（调用前必有一份
   // 已注册的定义），避免插件加载顺序决定 strict 是否误报。
-  const toolParameters = (tool: string): Record<string, unknown> | undefined =>
-    ctx.tools.get(tool)?.parameters
+  const toolParameters = (tool: string): Record<string, unknown> | undefined => {
+    try {
+      return ctx.tools.get(tool)?.parameters
+    } catch (error) {
+      // 插入补丁行先于 bundle 行加载时组合里还没有根注册表，读取会抛错；按「工具尚未
+      // 注册」处理，运行期的 gateTextIssues 会补核。
+      if (error instanceof ToolRegistryUnavailableError) return undefined
+      throw error
+    }
+  }
   const structuralGate: StructuralGatePlan = resolveStructuralGate(ruleSet, config.structuralGate, toolParameters)
   warnings.push(...structuralGate.warnings)
   const citationGate = config.citationGate

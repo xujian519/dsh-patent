@@ -30,26 +30,35 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const catalog = await collectToolCatalog()
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
-      'add_patent_figure_references', 'analyze_patent_figure', 'apply_patch', 'ask_user_question', 'bash', 'bash', 'build_patent_filing', 'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build',
-      'claim_lint', 'compare_patent_figure_analysis', 'cordis_inspect', 'create_goal', 'document_deliver', 'domain_check',
-      'draft_claims', 'draft_specification', 'edit', 'enter_worktree', 'evaluate_evidence', 'evaluate_legal_evidence', 'exit_plan_mode', 'exit_worktree', 'flexible_plan', 'generate_patent_figure',
-      'generate_structure_figure', 'get_goal', 'glob', 'grep', 'interrupt_agent', 'job_kill', 'job_list', 'job_output',
-      'knowledge_note_save', 'law_search', 'law_verify', 'legal_knowledge_search', 'legal_law_verify', 'list_agents', 'list_doc_templates', 'list_mcp_resource_templates', 'list_mcp_resources',
-      'list_session', 'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'macos_app', 'macos_clipboard_get', 'macos_clipboard_set', 'macos_notify', 'macos_open_path',
-      'macos_open_url', 'macos_speak', 'market_plugin_preview', 'market_plugin_search', 'market_source_list', 'matter_log_append', 'media', 'office_convert',
-      'office_recalculate', 'office_render', 'paper_download', 'paper_list_sources', 'paper_search', 'parse_office_action', 'patent_analysis_report', 'patent_case_search', 'patent_corpus_status',
-      'patent_deadlines', 'patent_eval', 'patent_fees', 'patent_kg_query', 'patent_legal_status', 'patent_metadata', 'patent_pdf_download', 'patent_plan_task',
-      'patent_search', 'patent_teams_add_member', 'patent_teams_archive', 'patent_teams_claim_task', 'patent_teams_create', 'patent_teams_create_task', 'patent_teams_delete', 'patent_teams_reassign_task',
-      'patent_teams_remove_member', 'patent_teams_send_message', 'patent_teams_status', 'patent_teams_update_task', 'patent_teams_wait', 'patent_wiki_search', 'patent_worker_validate', 'patent_workflow',
-      'patent_workflow_run', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh', 'query_writing_patterns', 'ralph',
-      'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure', 'render_doc_template', 'render_patent_document', 'review_patent_application', 'rule_check', 'run_code',
-      'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view', 'search_patent_figure', 'self_evolve_inspect_patterns', 'self_evolve_now', 'send_message',
-      'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_send_message', 'session_trace', 'skill', 'stagehand_act',
-      'stagehand_extract', 'stagehand_navigate', 'stagehand_observe', 'stagehand_screenshot', 'stagehand_tabs', 'str_replace_editor', 'subagent', 'subagent_oar',
-      'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list', 'terminal_open', 'terminal_read',
-      'terminal_send', 'terminal_signal', 'todo_write', 'triz', 'triz_contradiction_analysis', 'update_goal', 'user_terminal_list', 'user_terminal_read',
-      'validate_specification', 'verify_deliverable', 'verify_patent_figure', 'verify_patent_filing', 'video_assemble', 'video_deliver', 'video_project', 'wait_agent',
-      'web_fetch', 'web_search', 'workbench_link_patent_case', 'workflow', 'write',
+      'add_patent_figure_references', 'analyze_patent_figure', 'apply_patch', 'ask_user_question', 'bash', 'bash',
+      'build_patent_filing', 'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis',
+      'cordis_inspect', 'create_goal', 'document_convert', 'document_deliver', 'document_recalculate', 'document_render',
+      'domain_check', 'draft_claims', 'draft_specification', 'edit', 'enter_worktree', 'evaluate_evidence',
+      'evaluate_legal_evidence', 'exit_plan_mode', 'exit_worktree', 'flexible_plan', 'generate_patent_figure', 'generate_structure_figure',
+      'get_goal', 'glob', 'grep', 'im_history', 'im_members', 'im_read',
+      'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file', 'interrupt_agent',
+      'job_kill', 'job_list', 'job_output', 'knowledge_note_save', 'law_search', 'law_verify',
+      'legal_knowledge_search', 'legal_law_verify', 'list_agents', 'list_doc_templates', 'list_mcp_resource_templates', 'list_mcp_resources',
+      'list_session', 'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'macos_app',
+      'macos_clipboard_get', 'macos_clipboard_set', 'macos_notify', 'macos_open_path', 'macos_open_url', 'macos_speak',
+      'market_plugin_preview', 'market_plugin_search', 'market_source_list', 'matter_log_append', 'media', 'paper_download',
+      'paper_list_sources', 'paper_search', 'parse_office_action', 'patent_analysis_report', 'patent_case_search', 'patent_corpus_status',
+      'patent_deadlines', 'patent_eval', 'patent_fees', 'patent_kg_query', 'patent_legal_status', 'patent_metadata',
+      'patent_pdf_download', 'patent_plan_task', 'patent_search', 'patent_teams_add_member', 'patent_teams_archive', 'patent_teams_claim_task',
+      'patent_teams_create', 'patent_teams_create_task', 'patent_teams_delete', 'patent_teams_reassign_task', 'patent_teams_remove_member', 'patent_teams_send_message',
+      'patent_teams_status', 'patent_teams_update_task', 'patent_teams_wait', 'patent_wiki_search', 'patent_worker_validate', 'patent_workflow',
+      'patent_workflow_run', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh',
+      'query_writing_patterns', 'ralph', 'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure',
+      'render_doc_template', 'render_patent_document', 'review_patent_application', 'rule_check', 'run_code', 'schedule_create',
+      'schedule_edit', 'schedule_list', 'schedule_view', 'search_patent_figure', 'self_evolve_inspect_patterns', 'self_evolve_now',
+      'send_message', 'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_send_message',
+      'session_trace', 'skill', 'stagehand_act', 'stagehand_extract', 'stagehand_navigate', 'stagehand_observe',
+      'stagehand_screenshot', 'stagehand_tabs', 'str_replace_editor', 'subagent', 'subagent_oar', 'team_task_create',
+      'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list', 'terminal_open',
+      'terminal_read', 'terminal_send', 'terminal_signal', 'todo_write', 'triz', 'triz_contradiction_analysis',
+      'update_goal', 'user_terminal_list', 'user_terminal_read', 'validate_specification', 'verify_deliverable', 'verify_patent_figure',
+      'verify_patent_filing', 'video_assemble', 'video_deliver', 'video_project', 'wait_agent', 'web_fetch',
+      'web_search', 'workbench_link_patent_case', 'workflow', 'write',
     ])
     // Every tool carries a JSON-Schema `parameters` object (what the model sees).
     for (const entry of catalog) {
@@ -77,8 +86,8 @@ describe('gen-tool-catalog collectToolCatalog', () => {
 
   it('attributes each harvested tool with its registering plugin source', async () => {
     const catalog = await collectToolCatalog()
-    const ptc = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-executor-ptc')
-    expect(ptc?.sources.run_code).toBe('packages/core/tool-executor-ptc/src/ptc.ts')
+    const ptc = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-registry-ptc')
+    expect(ptc?.sources.run_code).toBe('packages/core/tool-registry-ptc/src/ptc.ts')
     const bash = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-bash')
     expect(bash?.sources.bash).toBe('packages/shell/tool-bash/src/index.ts')
     const control = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-subagent-control')

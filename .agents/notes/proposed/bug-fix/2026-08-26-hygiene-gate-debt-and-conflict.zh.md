@@ -29,7 +29,7 @@ Status: proposed
 
 ### 与自由化插件窗口的冲突
 
-两条线共享一窄带文件并在此碰撞:`scripts/gen-cordis-catalog.ts`、`scripts/gen-doc-graphs.ts`、`packages/extensions/tool-cordis/src/api-catalog.ts`(生成产物,此处已改过),以及重生成的 `docs/config-catalog.*`、`docs/capability-seams.*`、`docs/subsystems/*`。生成器带字节级复现门禁(`--check`);自由化工作只要新增任何 `ctx.*` 服务或移动服务所属包名,就必须重跑这两个生成器并重写目录文档,落到与本 self-evolve 改动相同的文件上。运行时业务代码则不相交(`app-boot`、`plugin-market`、`agent-presets`、`self-evolve-benchmark` 不重叠)。
+两条线共享一窄带文件并在此碰撞:`scripts/gen-cordis-catalog.ts`、`scripts/gen-doc-graphs.ts`、`packages/extensions/cordis-host-runner/src/api-catalog.ts`(生成产物,此处已改过),以及重生成的 `docs/config-catalog.*`、`docs/capability-seams.*`、`docs/subsystems/*`。生成器带字节级复现门禁(`--check`);自由化工作只要新增任何 `ctx.*` 服务或移动服务所属包名,就必须重跑这两个生成器并重写目录文档,落到与本 self-evolve 改动相同的文件上。运行时业务代码则不相交(`app-boot`、`plugin-market`、`agent-presets`、`self-evolve-benchmark` 不重叠)。
 
 ## 修复清单
 

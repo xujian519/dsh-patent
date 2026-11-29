@@ -165,6 +165,16 @@ describe('workspace-write containment', () => {
     expect(await readFile(path, 'utf8')).toBe('inside')
   })
 
+  it('a byte write under the workspace lands, and one outside it is denied', async () => {
+    const inside = join(workspace, 'nested', 'ok.bin')
+    const outcome = await fs.writeBytes(await target(inside), new Uint8Array([0x00, 0xff]))
+    expect(outcome).toMatchObject({ operation: 'create' })
+    expect(new Uint8Array(await readFile(inside))).toEqual(new Uint8Array([0x00, 0xff]))
+    const denied = join(outside, 'escape.bin')
+    await expect(fs.writeBytes(await target(denied), new Uint8Array([1]))).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    expect(existsSync(denied)).toBe(false)
+  })
+
   it('a write to the platform temp area lands (parity with the bash runner grant)', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-fssbx-tmp-'))
     try {
@@ -193,8 +203,6 @@ describe('workspace-write containment', () => {
     const bytes = new Uint8Array([0x50, 0x4b, 0x00, 0xff])
     const outcome = await fs.writeBytes(await target(path), bytes)
     expect(outcome.operation).toBe('create')
-    expect(outcome.before).toBeNull()
-    expect(outcome.after).toBeNull()
     expect(new Uint8Array(await readFile(path))).toEqual(bytes)
   })
 

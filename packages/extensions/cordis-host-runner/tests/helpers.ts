@@ -1,5 +1,6 @@
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { Context } from '@deepseek-ai/cordis'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -12,7 +13,6 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import DynamicCordisRunnerService from '../src/index.ts'
 import type { Config } from '../src/index.ts'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 /**
  * Shared spec harness: a real `SystemPrompt` + `ToolRegistry` + timer tree with
@@ -61,7 +61,7 @@ export async function setup(config?: Config): Promise<Harness> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const gateway: Gateway = { events: [] }
   ctx.on('@deepseek-ai/cordis/request-run', (request) => {
     gateway.events.push(['@deepseek-ai/cordis/request-run', request])

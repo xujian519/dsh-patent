@@ -13,7 +13,7 @@ import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-work
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: pulls the slots Context merge (ctx.slots).
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -40,7 +40,7 @@ import { createWorkspaceProbe } from './workspace-probe.ts'
 import { StudioView } from './StudioView.tsx'
 import { en, NS, zh, type DocumentStudioKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Document studio view copy. */
     'documentStudio': DocumentStudioKey

@@ -16,7 +16,7 @@ whenToUse: 用户明确要求 .docx/Word 文件（合同、规范、报告、论
 1. 读 brief；无则先跑 document-brief。确认 Word 特殊要求：页眉页脚、封面、
    目录字段、页码、样式名。
 2. `list_doc_templates` 找到匹配模板与其变量表。没有匹配模板时本管线产不出
-   `.docx`：`render_doc_template` 只渲染已加载的模板资产，`office_convert` 只
+   `.docx`：`render_doc_template` 只渲染已加载的模板资产，`document_convert` 只
    接受 Office 文件、不接受 Markdown。此时告知用户缺模板，交付 Markdown 成品；
    不要手工拼 .docx 字节，也不要把 `.md` 冒充 Word 文件。
 3. 有匹配模板时，撰写变量内容（正文段落、表格以 Markdown 片段传入），调用

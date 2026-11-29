@@ -18,7 +18,8 @@ import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
@@ -103,7 +104,7 @@ async function boot(directory: string): Promise<Context> {
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-fs-local'",
     '  config:',
@@ -130,7 +131,8 @@ async function boot(directory: string): Promise<Context> {
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolExecutor],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-fs-local', LocalFileSystem],
     ['@deepseek-ai/dsh-subprocess-local', LocalSubprocessRuntime],
@@ -148,7 +150,7 @@ describe('video mode through the real Loader', () => {
   it('registers the four tools and executes the project and media flow', async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-video-loader-')))
     const ctx = await boot(root)
-    const names = ctx.tools.schemas().map(schema => schema.name).sort()
+    const names = ctx.tools.getAll().map(schema => schema.name).sort()
     for (const name of ['media', 'video_assemble', 'video_deliver', 'video_project']) {
       expect(names, `registered tool ${name}`).toContain(name)
     }

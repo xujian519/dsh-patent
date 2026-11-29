@@ -7,6 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentRule from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -27,6 +28,7 @@ async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(PatentRule, config)
   return ctx
 }
@@ -66,6 +68,7 @@ describe('patent-rule apply rule loading', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
     await ctx.plugin(PatentRule, { additionalRuleDomains: [domain] })
     const logged = warnSpy.mock.calls.map(([message]) => String(message))
@@ -87,5 +90,38 @@ describe('patent-rule apply rule loading', () => {
     await expect(mount({
       manifestPath: join(tempDir(), 'missing.yaml'),
     })).rejects.toThrow('显式配置的清单必须可读')
+  })
+})
+
+describe('patent-rule apply tool parameter lookup', () => {
+  const STRUCTURAL_GATE = [{
+    tool: 'render_patent_document',
+    whenArgs: { template: 'oa-response' },
+    ruleIds: ['PR-OA-007'],
+    textArgs: ['draft'],
+  }]
+
+  it('resolves a structural gate before the composition mounts a root registry', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    const warnSpy = vi.spyOn(ctx.logger, 'warn')
+    await ctx.plugin(PatentRule, { structuralGate: STRUCTURAL_GATE })
+    const logged = warnSpy.mock.calls.map(([message]) => String(message))
+    warnSpy.mockRestore()
+    expect(ctx.get('patentRuleGate')).toBeDefined()
+    expect(logged.some(message => message.includes('入参 draft 不在'))).toBe(false)
+  })
+
+  it('rethrows a tool lookup failure that is not an unavailable registry', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    vi.spyOn(ctx.tools, 'get').mockImplementation(() => {
+      throw new Error('lookup exploded')
+    })
+    await expect(ctx.plugin(PatentRule, { structuralGate: STRUCTURAL_GATE })).rejects.toThrow('lookup exploded')
   })
 })

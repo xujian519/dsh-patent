@@ -17,7 +17,7 @@ import ToolsService from '@deepseek-ai/dsh-tools'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import VideoMode, {
   MediaRuntime,
   buildFfmpegArgs,

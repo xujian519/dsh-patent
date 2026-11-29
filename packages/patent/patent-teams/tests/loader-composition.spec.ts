@@ -22,12 +22,13 @@ import SessionProjection from '@deepseek-ai/dsh-session-projection'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolSubagentControl from '@deepseek-ai/dsh-tool-subagent-control'
 import * as plugin from '../src/index.ts'
 import { MEMBER_DENIED_TOOLS, memberToolAllowList } from '../src/members.ts'
 import { PATENT_TEAMS_TOOL_NAMES } from '../src/tools.ts'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
 let root: string | undefined
@@ -49,7 +50,7 @@ async function boot(): Promise<Context> {
     "- name: '@deepseek-ai/dsh-working-directory'",
     "- name: '@deepseek-ai/dsh-subagent'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tool-subagent-control'",
     "- name: '@deepseek-ai/dsh-patent-teams'",
@@ -67,7 +68,8 @@ async function boot(): Promise<Context> {
     ['@deepseek-ai/dsh-working-directory', WorkingDirectory],
     ['@deepseek-ai/dsh-subagent', SubagentRuntime],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolExecutor],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tool-subagent-control', ToolSubagentControl],
     ['@deepseek-ai/dsh-patent-teams', plugin],

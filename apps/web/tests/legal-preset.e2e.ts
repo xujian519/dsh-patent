@@ -67,7 +67,7 @@ it('mounts the legal preset with its packaged skill catalog', async () => {
         expect(names.some(name => name.startsWith(prefix))).toBe(true)
       }
 
-      const tools = ctx.tools.schemas(handle.agent).map(tool => tool.name)
+      const tools = ctx.tools.getAll(handle.agent).map(tool => tool.name)
       for (const name of ['bash', 'web_fetch', 'document_deliver', 'list_doc_templates', 'render_doc_template']) {
         expect(tools).toContain(name)
       }

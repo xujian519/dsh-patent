@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
 import { checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
@@ -460,6 +461,7 @@ describe('createValidateSpecificationTool', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createValidateSpecificationTool())
 
     const missing = await executeToolFixture(ctx, {

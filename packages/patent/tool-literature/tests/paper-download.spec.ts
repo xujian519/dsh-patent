@@ -7,6 +7,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { BrowserUseExtractor, type ScriptRun } from '@deepseek-ai/dsh-browser-backend'
 import type { Connector } from '../src/protocol/types.ts'
 import { ConnectorRegistry } from '../src/runtime/connector-registry.ts'
@@ -73,6 +74,7 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createPaperDownloadTool({ ...deps, ...(cwd === undefined ? {} : { cwd }) }))
   return executeToolFixture(ctx, {
     signal: deps.callSignal ?? signal,
@@ -544,6 +546,7 @@ describe('paper_download', () => {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       ctx.tools.register(createPaperDownloadTool({
         registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }),
         fetchImpl: failingFetch(403),

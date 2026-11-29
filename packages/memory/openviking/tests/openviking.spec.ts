@@ -13,7 +13,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 
 import { apply, Config, createPreInitSync, dedupeWarn, errorLabel, inject, name, probeHealth } from '../src/index.ts'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 describe('@deepseek-ai/dsh-openviking plugin surface', () => {
   it('exports the Cordis function-plugin namespace', () => {

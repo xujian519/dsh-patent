@@ -7,6 +7,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, describe, expect, it } from 'vitest'
 import { apply, LegalEvidenceRuleAssetError } from '../src/index.ts'
 import { createEvaluator, evaluateGenericLegality, evaluateGenericRelevance, hasText, levelFor } from '../src/evaluators/base.ts'
@@ -49,6 +50,7 @@ async function hostWith(config?: { rulesDir?: string }): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   apply(ctx, config ?? {})
   return ctx
 }
@@ -656,6 +658,7 @@ describe('plugin entry', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createEvaluateLegalEvidenceTool(new LegalEvidenceEngine()))
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,
@@ -673,6 +676,7 @@ describe('plugin entry', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createEvaluateLegalEvidenceTool(new LegalEvidenceEngine()))
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,

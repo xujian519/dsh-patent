@@ -4,7 +4,7 @@
  * @module @deepseek-ai/dsh-api-remote-access/src/client/state
  */
 
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteAccessFrame, RemoteAccessGrant, RemoteAccessResource } from '../types.ts'
 import { isRecord } from '@deepseek-ai/dsh-value'
 

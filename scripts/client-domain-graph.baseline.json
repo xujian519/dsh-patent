@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "file": "packages/client/ui-primitives/src/client/settings-form/fields.tsx",
+      "imported": "../icons/index.tsx",
+      "count": 1,
+      "reason": "One settings-form field renders the info glyph from the package's icon domain; a contract module for one component would add indirection without a second consumer."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/user-text.tsx",
+      "imported": "./markdown/MarkdownText.module.css",
+      "count": 1,
+      "reason": "Inline user text reuses the markdown domain's typography classes so both render at one line metric; extracting that stylesheet to a top-level module is the recorded extraction target."
+    },
+    {
       "file": "packages/client/ui-sidebar-documentpreview/src/client/image/ImageBody.tsx",
       "imported": "../zoom/store.ts",
       "count": 1,
@@ -101,6 +113,294 @@
       "imported": "../rows/WorkspaceBrowser.module.css",
       "count": 1,
       "reason": "Session actions and workspace rows share menu and dialog styles; move the shared rules to a top-level module when the workspace browser splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/DockSurface.tsx",
+      "imported": "../engine/constraints.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/DockSurface.tsx",
+      "imported": "../engine/geometry.ts",
+      "count": 2,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/DockSurface.tsx",
+      "imported": "../engine/tree.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/FloatLayer.tsx",
+      "imported": "../engine/constraints.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/FloatLayer.tsx",
+      "imported": "../engine/geometry.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/FloatLayer.tsx",
+      "imported": "../engine/spring.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/FloatLayer.tsx",
+      "imported": "../engine/tree.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/PaneTree.tsx",
+      "imported": "../engine/tree.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/TabLayout.tsx",
+      "imported": "../engine/tree.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/TabPanel.tsx",
+      "imported": "../engine/tree.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/measure.ts",
+      "imported": "../engine/geometry.ts",
+      "count": 2,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-dockkit/src/client/components/render.ts",
+      "imported": "../engine/geometry.ts",
+      "count": 1,
+      "reason": "The dock's components consume the engine's layout tree, constraints, geometry, and spring math as one internal API; the package ships no contract layer, so the removal target is an engine/contract.ts export surface when the dock splits."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/BrandWordmark.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/Checkbox.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/CodeFileIcon.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/CodeToolbar.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/CodeToolbar.tsx",
+      "imported": "./markdown/highlight.ts",
+      "count": 1,
+      "reason": "Top-level primitive views reuse the markdown domain's renderer, highlighter, and typography so text renders at one metric; the removal target is a markdown contract surface."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ConnectionIndicator.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/DetailDocument.tsx",
+      "imported": "./markdown/MarkdownText.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views reuse the markdown domain's renderer, highlighter, and typography so text renders at one metric; the removal target is a markdown contract surface."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/DisclosureRow.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/FileTypeIcon.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/FishLogo.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ImageLightbox.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ImagePreview.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/InspectButton.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/JsonTree.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/LinkIcon.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/LinkIcon.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/LinkIcon.tsx",
+      "imported": "./icons/shared-artwork.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/MenuRow.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/Modal.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/PermissionIcon.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/PermissionIcon.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/QuotePreview.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ReadBlock.tsx",
+      "imported": "./markdown/highlight.ts",
+      "count": 1,
+      "reason": "Top-level primitive views reuse the markdown domain's renderer, highlighter, and typography so text renders at one metric; the removal target is a markdown contract surface."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ReadBlock.tsx",
+      "imported": "./markdown/useViewportHighlighting.ts",
+      "count": 1,
+      "reason": "Top-level primitive views reuse the markdown domain's renderer, highlighter, and typography so text renders at one metric; the removal target is a markdown contract surface."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ReferenceIcon.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ReferenceIcon.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ReferenceIcon.tsx",
+      "imported": "./icons/shared-artwork.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/SearchField.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/StateDot.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/SubmenuPanel.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/Toast.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/WebBlock.tsx",
+      "imported": "./markdown/MarkdownText.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views reuse the markdown domain's renderer, highlighter, and typography so text renders at one metric; the removal target is a markdown contract surface."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/ZoomControls.tsx",
+      "imported": "./icons/index.tsx",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/code-highlighting.ts",
+      "imported": "./markdown/highlight.ts",
+      "count": 1,
+      "reason": "Top-level primitive views reuse the markdown domain's renderer, highlighter, and typography so text renders at one metric; the removal target is a markdown contract surface."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/guide-artwork.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
+    },
+    {
+      "file": "packages/client/ui-primitives/src/client/plugin-artwork.tsx",
+      "imported": "./icons/props.ts",
+      "count": 1,
+      "reason": "Top-level primitive views render glyphs from the package's icon domain; a contract module per glyph would only re-export existing components, so the removal target is an icons contract surface shared with the artwork views."
     }
   ]
 }

@@ -13,9 +13,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   MarkdownText, fileSizeText, pathBasename, type MarkdownLabels,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the `file` protocol into ResourceProtocolMap.
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
 import type { CompleteReadText, ReadFileText } from './file-reads.ts'

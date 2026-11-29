@@ -11,7 +11,7 @@ import * as Pkg from '../src/index.ts'
 import { WRITING_PATTERNS_SECTION_NAME } from '../src/prompt.ts'
 import type { QueryWritingPatternsOutput } from '../src/tool/query-writing-patterns.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 let root: string | undefined
 
@@ -61,11 +61,11 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
 
   it('registers the tool and the section, and removes both on dispose', async () => {
     const { ctx, fiber } = await install()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
     expect((await ctx.systemPrompt.assemble()).sections.map(section => section.name))
       .toContain(WRITING_PATTERNS_SECTION_NAME)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'query_writing_patterns')).toBe(false)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'query_writing_patterns')).toBe(false)
     expect((await ctx.systemPrompt.assemble()).sections.map(section => section.name))
       .not.toContain(WRITING_PATTERNS_SECTION_NAME)
   })
@@ -93,7 +93,7 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolExecutor)
     Pkg.apply(ctx, Pkg.Config({}))
-    expect(ctx.tools.schemas().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
     expect((await ctx.systemPrompt.assemble()).sections.map(section => section.name))
       .toContain(WRITING_PATTERNS_SECTION_NAME)
   })
@@ -124,7 +124,7 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
 
   it('keeps the section out of the prompt when it is disabled', async () => {
     const { ctx } = await install({ registerSection: false })
-    expect(ctx.tools.schemas().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'query_writing_patterns')).toBe(true)
     expect((await ctx.systemPrompt.assemble()).sections.map(section => section.name))
       .not.toContain(WRITING_PATTERNS_SECTION_NAME)
   })

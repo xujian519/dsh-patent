@@ -6,6 +6,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -281,6 +282,7 @@ describe('deliverableSessionDirectory', () => {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       ctx.tools.register(createVerifyDeliverableTool(ctx))
       const result = await executeToolFixture(ctx, {
         signal: new AbortController().signal,

@@ -8,6 +8,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { LegalKnowledge } from '../src/index.ts'
 import * as ToolPlugin from '../src/tool.ts'
 import {
@@ -93,6 +94,7 @@ async function host(): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   const service = new LegalKnowledge(ctx, { knowledgeDir: tempDir(), useFts5: false })
   service.addCaseLawRecords([CASE_LAW])
   service.addLegalRegulationRecords([REGULATION, EXPIRED])
@@ -125,7 +127,7 @@ afterEach(async () => {
 describe('legal_knowledge_search tool', () => {
   it('registers through the companion plugin', async () => {
     const ctx = await host()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'legal_knowledge_search')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'legal_knowledge_search')).toBe(true)
   })
 
   it('defaults to regulation scope and renders the summary', async () => {
@@ -215,6 +217,7 @@ describe('legal_knowledge_search tool', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const service = {
       caseLawSearch: () => [],
       legalSearch: (_query: string, options?: { limit?: number }) => {

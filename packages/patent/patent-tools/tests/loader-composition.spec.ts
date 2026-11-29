@@ -18,6 +18,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import PatentData from '@deepseek-ai/dsh-patent-data'
@@ -73,6 +74,7 @@ async function boot(
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-patent-data'",
     "- name: '@deepseek-ai/dsh-patent-tools'",
     '  config:',
@@ -95,6 +97,7 @@ async function boot(
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-patent-data', PatentData],
     ['@deepseek-ai/dsh-patent-tools', PatentTools],
     ...extraModules,
@@ -117,7 +120,7 @@ describe('patent-tools real Loader composition', () => {
     try {
       const ctx = await boot(notes)
       expect(ctx.patentData).toBeInstanceOf(PatentData)
-      const names = ctx.tools.schemas().map(schema => schema.name)
+      const names = ctx.tools.getAll().map(schema => schema.name)
       expect(names).toContain('patent_pdf_download')
       expect(names).toContain('knowledge_note_save')
     } finally {
@@ -216,7 +219,7 @@ describe('patent-tools real Loader composition', () => {
         ['fixture-model', modelFixture],
       ])
       // The model tools the run's consumer needs are part of the same composition.
-      expect(ctx.tools.schemas().map(schema => schema.name)).toContain('job_list')
+      expect(ctx.tools.getAll().map(schema => schema.name)).toContain('job_list')
 
       const result = await executeToolFixture(ctx, {
         signal: new AbortController().signal,

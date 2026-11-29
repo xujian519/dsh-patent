@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { loadPatentComplianceRuleSet, resolveRuleAsset } from '@deepseek-ai/dsh-patent-rule'
 
@@ -11,6 +12,7 @@ async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(PatentRule, config)
   return ctx
 }
@@ -51,6 +53,7 @@ describe('Config validation', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(PatentRule, { gateToolNames: 42 as never })).rejects.toThrow()
   })
 

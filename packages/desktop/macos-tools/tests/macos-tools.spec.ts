@@ -12,6 +12,7 @@ import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import * as macosTools from '../src/index.ts'
 import { createExecFileRunner, type CliRunOptions, type CliRunner } from '../src/runner.ts'
@@ -110,6 +111,7 @@ async function harness(options: HarnessOptions = {}): Promise<Harness> {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   const agent = stubAgent(ctx, `macos-tools-${Math.random()}`)
   ctx.agents.register(agent)
 
@@ -481,6 +483,7 @@ describe('plugin assembly', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(macosTools)
     const names = ['macos_open_path', 'macos_open_url', 'macos_clipboard_get', 'macos_clipboard_set', 'macos_notify', 'macos_speak', 'macos_app']
     for (const name of names) expect(ctx.tools.get(name)?.name, name).toBe(name)
@@ -492,6 +495,7 @@ describe('plugin assembly', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     expect(() => { macosTools.apply(ctx, { commandTimeoutMs: 0 }) }).toThrow('commandTimeoutMs must be a positive integer')
     expect(() => { macosTools.apply(ctx, { clipboardReadMaxChars: -1 }) }).toThrow('clipboardReadMaxChars must be a positive integer')
     expect(() => { macosTools.apply(ctx, { notifyMaxChars: 1.5 }) }).toThrow('notifyMaxChars must be a positive integer')
@@ -503,10 +507,11 @@ describe('plugin assembly', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = await ctx.plugin(macosTools)
-    expect(ctx.tools.schemas().map(item => item.name)).toHaveLength(7)
+    expect(ctx.tools.getAll().map(item => item.name)).toHaveLength(7)
     await fiber.dispose()
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.tools.getAll()).toEqual([])
     expect(ctx.tools.get('macos_open_url')).toBeUndefined()
   })
 })

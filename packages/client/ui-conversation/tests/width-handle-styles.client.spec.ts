@@ -34,4 +34,11 @@ describe('conversation width handle styles', () => {
     expect(rule(conversationCss, '.widthHandle')).toMatch(/z-index:\s*0;/)
     expect(conversationCss).not.toMatch(/\.widthHandle\[[^\]]*\][^{]*\{[^}]*z-index/s)
   })
+
+  it('hides both handles for a composer-overlay View from the body, never the root', () => {
+    // A root-subject :has() restyles the whole transcript whenever the View
+    // tabs move with the conversation width (see the rightbar drag benchmark).
+    expect(conversationCss).toContain('.body:has([data-conversation-composer-overlay]) [data-width-handle] {')
+    expect(conversationCss).not.toMatch(/\.root:has\(\[data-conversation-composer-overlay\]\)/)
+  })
 })

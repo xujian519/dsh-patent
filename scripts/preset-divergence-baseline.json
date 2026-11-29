@@ -104,18 +104,26 @@
       "cordis.patch.yml": "f6aea28255",
       "standard.patch.yml": "0201348a8b"
     },
+    "tool-document": {
+      "cordis.patch.yml": "0e73e5fcf0",
+      "document.patch.yml": "591c1a80a9",
+      "legal.patch.yml": "0c21cf36d9",
+      "patent.patch.yml": "239c169810",
+      "ptc.patch.yml": "0e73e5fcf0",
+      "standard.patch.yml": "0e73e5fcf0"
+    },
     "tool-document-deliver": {
       "document.patch.yml": "7fd8e0ac04",
       "legal.patch.yml": "d2641ea609"
     },
     "tool-fs": {
-      "cordis.patch.yml": "506d7a7c91",
+      "cordis.patch.yml": "eac4eb155e",
       "document.patch.yml": "630bf4b5e9",
       "legal.patch.yml": "630bf4b5e9",
       "minimal.patch.yml": "7d9ea77daa",
       "patent.patch.yml": "630bf4b5e9",
-      "ptc.patch.yml": "506d7a7c91",
-      "standard.patch.yml": "6e0d9b39ae"
+      "ptc.patch.yml": "eac4eb155e",
+      "standard.patch.yml": "eac4eb155e"
     },
     "tool-fs-search": {
       "cordis.patch.yml": "1bddd43402",
@@ -140,14 +148,6 @@
       "patent.patch.yml": "7911e129f9",
       "ptc.patch.yml": "c6b0f62bce",
       "standard.patch.yml": "c6b0f62bce"
-    },
-    "tool-office": {
-      "cordis.patch.yml": "d302d2224e",
-      "document.patch.yml": "7cfcec00f8",
-      "legal.patch.yml": "658ae32b26",
-      "patent.patch.yml": "8d06e9c4d0",
-      "ptc.patch.yml": "d302d2224e",
-      "standard.patch.yml": "d302d2224e"
     },
     "tool-plugin-manager": {
       "cordis.patch.yml": "689227cb3b",
@@ -217,9 +217,9 @@
     },
     "tool-todo": {
       "cordis.patch.yml": "b47093e288",
-      "document.patch.yml": "d19c22aa34",
-      "legal.patch.yml": "d19c22aa34",
-      "patent.patch.yml": "d19c22aa34",
+      "document.patch.yml": "fada3b3226",
+      "legal.patch.yml": "fada3b3226",
+      "patent.patch.yml": "fada3b3226",
       "ptc.patch.yml": "b47093e288",
       "standard.patch.yml": "b47093e288"
     },
@@ -338,11 +338,11 @@
       "time-context",
       "tool-ask-user",
       "tool-bash",
+      "tool-document",
       "tool-fs-search",
       "tool-goal",
       "tool-jobs",
       "tool-literature",
-      "tool-office",
       "tool-pwsh",
       "tool-result-pruner",
       "tool-schedule",

@@ -13,9 +13,10 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Methodology from '@deepseek-ai/dsh-methodology'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 let root: string | undefined
 let context: Context | undefined
@@ -34,7 +35,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-methodology'",
     ...configLines.length > 0 ? ['  config:', ...configLines] : [],
     '',
@@ -49,7 +50,8 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolExecutor],
     ['@deepseek-ai/dsh-methodology', Methodology],
   ])
   ctx.loader.internal = {
@@ -67,7 +69,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
 describe('methodology real Loader composition through cordis.yml', () => {
   it('boots, registers the triz tool and section, and resolves the shipped data', async () => {
     const ctx = await boot([])
-    const names = ctx.tools.schemas().map(schema => schema.name)
+    const names = ctx.tools.getAll().map(schema => schema.name)
     expect(names).toContain('triz')
 
     const assembly = await ctx.systemPrompt.assemble()
@@ -87,7 +89,7 @@ describe('methodology real Loader composition through cordis.yml', () => {
 
   it('registerSection: false drops the section but keeps the tool', async () => {
     const ctx = await boot(['    registerSection: false'])
-    expect(ctx.tools.schemas().some(schema => schema.name === 'triz')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'triz')).toBe(true)
 
     const assembly = await ctx.systemPrompt.assemble()
     expect(assembly.sections.some(section => section.name === 'tool:triz')).toBe(false)

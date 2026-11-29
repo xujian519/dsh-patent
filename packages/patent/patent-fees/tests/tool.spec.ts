@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { DEFAULT_FEE_POLICY } from '../src/compute.ts'
 import type { FeePolicy } from '../src/compute.ts'
 import { loadFeeTable } from '../src/fees.ts'
@@ -65,6 +66,7 @@ async function host(table: FeeTable = shipped, policy: FeePolicy = DEFAULT_FEE_P
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createPatentFeesTool({ table, policy }))
   return ctx
 }

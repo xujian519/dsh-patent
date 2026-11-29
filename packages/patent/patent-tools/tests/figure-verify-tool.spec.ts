@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
@@ -24,6 +25,7 @@ async function ctxWith(cwd: string): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createVerifyPatentFigureTool({ cwd }))
   return ctx
 }
@@ -153,6 +155,7 @@ describe('verify_patent_figure 量测缺省', () => {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       ctx.tools.register(createVerifyPatentFigureTool())
       const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-abs'), name: 'verify_patent_figure', arguments: { svg_path: file } })
       expect(result.isError).toBe(false)
@@ -191,6 +194,7 @@ describe('generate_patent_figure → verify_patent_figure 联合复核', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createGeneratePatentFigureTool({
       render: () => Promise.resolve({ ok: false, code: 'render_failed', error: '矢量图型不应走 Graphviz 渲染' }),
       outputDir: outDir,
@@ -305,6 +309,7 @@ describe('verify_patent_figure 标号净距', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createGeneratePatentFigureTool({
       render: () => Promise.resolve({ ok: false, code: 'render_failed', error: '矢量图型不应走 Graphviz 渲染' }),
       outputDir: outDir,
@@ -422,6 +427,7 @@ describe('verify_patent_figure 字高下限', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createVerifyPatentFigureTool({ cwd: dir, minFontMm: 3 }))
     try {
       writeFileSync(join(dir, 'fig1.svg'), SMALL)

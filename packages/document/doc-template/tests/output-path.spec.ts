@@ -19,6 +19,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import * as DocumentDeliver from '@deepseek-ai/dsh-document-deliver'
 import * as DocTemplate from '../src/index.ts'
@@ -67,6 +68,7 @@ async function mounted(cwd: string): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(LocalFileSystem, { cwd })
   await ctx.plugin(DocTemplate, {})
   await ctx.plugin(DocumentDeliver, {})

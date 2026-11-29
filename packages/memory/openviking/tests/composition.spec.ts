@@ -20,6 +20,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool, type PreToolDecision } from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import * as openviking from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -60,6 +61,7 @@ describe('@deepseek-ai/dsh-openviking real Loader composition', () => {
       "- name: '@deepseek-ai/dsh-session-projection'",
       "- name: '@deepseek-ai/dsh-system-prompt'",
       "- name: '@deepseek-ai/dsh-tools'",
+      "- name: '@deepseek-ai/dsh-tool-registry-native'",
       "- name: '@test/agents'",
       "- name: '@deepseek-ai/dsh-openviking'",
       '  config:',
@@ -84,6 +86,7 @@ describe('@deepseek-ai/dsh-openviking real Loader composition', () => {
       ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
       ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
       ['@deepseek-ai/dsh-tools', ToolRuntime],
+      ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
       ['@test/agents', { name: 'test-agents', apply: (ctx: Context) => ctx.provide('agents', {}) }],
       ['@deepseek-ai/dsh-openviking', openviking],
       ['@deepseek-ai/dsh-mcp-client', mcpClientStub],

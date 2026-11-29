@@ -1,6 +1,7 @@
 /** Real SDK negotiation, subscription, and cancellation through the connection supervisor. */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { z } from 'zod'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -16,14 +17,13 @@ import McpResources from '@deepseek-ai/dsh-mcp-resources'
 import { startConnection, resolveReconnectPolicy } from '../src/connection.ts'
 import { McpStatusCell } from '../src/status.ts'
 import { Config } from '../src/index.ts'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 const { mockTransport } = vi.hoisted(() => ({ mockTransport: vi.fn<() => Transport>() }))
 vi.mock('../src/transport.ts', () => ({ createTransport: mockTransport }))
 
 const config = Config({
   transport: 'stdio', serverName: 'fixture', command: 'fixture', args: [], env: {}, cwd: '',
-  toolCallTimeoutMs: 60_000, failOnStartupError: true, surfaceInstructions: true,
+  toolCallTimeoutMs: 60_000, startupTimeoutMs: 30_000, failOnStartupError: true,
 })
 
 async function connect(server: McpServer, options?: { resources: true }): Promise<Context> {
@@ -31,7 +31,7 @@ async function connect(server: McpServer, options?: { resources: true }): Promis
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const serving = serveStdio(() => server, { transport: serverTransport })
   mockTransport.mockReturnValue(clientTransport)
@@ -77,7 +77,7 @@ describe('modern MCP connections', () => {
       contents: [{ uri: 'memo://readme', text: 'memo' }],
     }))
     const ctx = await connect(server)
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.tools.getAll()).toEqual([])
   })
 
   it('keeps shared resource tools for a configured server without resource capability', async () => {
@@ -86,7 +86,7 @@ describe('modern MCP connections', () => {
       content: [{ type: 'text', text: 'pong' }],
     }))
     const ctx = await connect(server, { resources: true })
-    const names = ctx.tools.schemas().map(tool => tool.name)
+    const names = ctx.tools.getAll().map(tool => tool.name)
     expect(names.toSorted()).toEqual([
       'list_mcp_resource_templates', 'list_mcp_resources', 'mcp__fixture__ping', 'read_mcp_resource',
     ])
@@ -110,7 +110,7 @@ describe('modern MCP connections', () => {
     })
     expect(read.isError).toBe(true)
     if (read.isError) expect(read.error.message).toContain('Method not found')
-    expect(ctx.tools.schemas().map(tool => tool.name)).toEqual(names)
+    expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(names)
     const ping = await executeToolFixture(ctx, {
       name: 'mcp__fixture__ping', arguments: {},
       callId: brandString<ToolCallId>('ping-after-resource-errors'), signal: new AbortController().signal,

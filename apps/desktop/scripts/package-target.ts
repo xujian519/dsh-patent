@@ -482,6 +482,7 @@ export async function packageTarget(
     })
   }
   await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
+  if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
   // The provider decides between the release and development application when it activates, so the helper must be
   // staged before packing decides which files the published package carries.
   await execute(['exec', 'tsx', 'apps/desktop/scripts/prepare-cua-helper.ts', '--arch', target.arch,

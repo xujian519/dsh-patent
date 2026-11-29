@@ -19,7 +19,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ToolPluginMarket from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 vi.mock('node:dns/promises', () => ({
   lookup: async () => [{ address: '93.184.216.34' }],
@@ -107,7 +107,7 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 describe('tool-plugin-market registration', () => {
   it('registers the three read-only tools and a prompt section', async () => {
     const { ctx } = await setup()
-    expect(ctx.tools.schemas().map(schema => schema.name).sort())
+    expect(ctx.tools.getAll().map(schema => schema.name).sort())
       .toEqual(['market_plugin_preview', 'market_plugin_search', 'market_source_list'])
     const assembly = await ctx.systemPrompt.assemble()
     expect(assembly.sections.map(section => section.name)).toContain('tool:plugin-market')
@@ -117,9 +117,9 @@ describe('tool-plugin-market registration', () => {
 
   it('removes tools and the prompt section when the plugin fiber is disposed', async () => {
     const { ctx, fiber } = await setup()
-    expect(ctx.tools.schemas()).toHaveLength(3)
+    expect(ctx.tools.getAll()).toHaveLength(3)
     await fiber.dispose()
-    expect(ctx.tools.schemas()).toHaveLength(0)
+    expect(ctx.tools.getAll()).toHaveLength(0)
     const assembly = await ctx.systemPrompt.assemble()
     expect(assembly.sections.map(section => section.name)).not.toContain('tool:plugin-market')
   })

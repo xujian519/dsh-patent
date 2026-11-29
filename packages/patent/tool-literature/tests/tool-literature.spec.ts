@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as tool from '../src/index.ts'
 import { ConnectorRegistry } from '../src/runtime/connector-registry.ts'
 import { createArxivConnector } from '../src/runtime/connectors/arxiv.ts'
@@ -45,6 +46,7 @@ async function setupPlugin(): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(tool, {})
   return ctx
 }
@@ -64,6 +66,7 @@ async function setupRegistry(registry: ConnectorRegistry): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createPaperSearchTool(registry))
   ctx.tools.register(createPaperListSourcesTool(registry))
   return ctx
@@ -82,7 +85,7 @@ async function withFetch(fetchImpl: typeof fetch, fn: () => Promise<void>): Prom
 describe('dsh-tool-literature (plugin-registered tools)', () => {
   it('registers paper_search and paper_list_sources', async () => {
     const ctx = await setupPlugin()
-    const names = ctx.tools.schemas().map(s => s.name)
+    const names = ctx.tools.getAll().map(s => s.name)
     expect(names).toContain('paper_search')
     expect(names).toContain('paper_list_sources')
   })
@@ -122,12 +125,13 @@ describe('dsh-tool-literature (plugin-registered tools)', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = await ctx.plugin(tool, {})
-    expect(ctx.tools.schemas().some(s => s.name === 'paper_search')).toBe(true)
-    expect(ctx.tools.schemas().some(s => s.name === 'paper_list_sources')).toBe(true)
+    expect(ctx.tools.getAll().some(s => s.name === 'paper_search')).toBe(true)
+    expect(ctx.tools.getAll().some(s => s.name === 'paper_list_sources')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(s => s.name === 'paper_search')).toBe(false)
-    expect(ctx.tools.schemas().some(s => s.name === 'paper_list_sources')).toBe(false)
+    expect(ctx.tools.getAll().some(s => s.name === 'paper_search')).toBe(false)
+    expect(ctx.tools.getAll().some(s => s.name === 'paper_list_sources')).toBe(false)
   })
 })
 

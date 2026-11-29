@@ -209,7 +209,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return dispose()
   }, { global: true })
   ctx.effect(() => dispose, 'mcp-client.connection')
-  registerServerContext(ctx, config.serverName, connection, config.surfaceInstructions)
+  registerServerContext(ctx, config.serverName, connection)
 
   // Block plugin activation on the initial connection + tool discovery so
   // Cordis consumers observe the tools immediately after the fiber activates.

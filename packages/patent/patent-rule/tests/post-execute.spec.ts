@@ -8,6 +8,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -75,6 +76,7 @@ async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(PatentRule, config)
   return ctx
 }
@@ -198,6 +200,7 @@ describe('tools/post-execute output gate', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = await ctx.plugin(PatentRule, { rulesDir: makeRulesFixture() })
     ctx.tools.register(deliveryTool('render_patent_document', '包含 BLOCKWORD 的文档'))
     expect((await executeToolFixture(ctx, exec('render_patent_document'))).isError).toBe(true)
@@ -347,6 +350,7 @@ describe('tools/post-execute output gate', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin({
       name: 'patent-rule-raw-apply',
       inject: ['tools'],

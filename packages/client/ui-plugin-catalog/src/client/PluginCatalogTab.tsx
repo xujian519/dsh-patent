@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import {
   IconSearchOutlineRegular,
   LoadFailure,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   CatalogItem,
   CatalogPage,
@@ -10,7 +10,7 @@ import type {
   InstallPreview,
   PluginMarketSource,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './PluginCatalogTab.module.css'
 
 /** Registration-side Remote face used by the section. */

@@ -4,15 +4,15 @@ import { pathToFileURL } from 'node:url'
 import { FS_ERROR_CODES, FileSystem, FsError } from '@deepseek-ai/dsh-fs'
 import type {
   FsDeleteOutcome, FsDirEntry, FsEditOutcome, FsEditRequest, FsErrorCode, FsInfo, FsMoveOutcome,
-  FsPathInfo, FsTarget, FsTextWriteOutcome, FsVersion, FsWriteIntent, FsWriteOutcome,
+  FsPathInfo, FsTarget, FsTextWriteOutcome, FsVersion, FsWriteIntent, FsWriteBytesOutcome,
 } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-ssh'
 import { RemoteOperationError } from '@deepseek-ai/dsh-ssh/protocol'
 import {
-  deleteResultSchema, editResultSchema, entriesSchema, infoSchema, moveResultSchema,
-  pathInfoSchema, targetSchema, textStreamIdSchema, writeResultSchema,
+  MAX_BYTE_WRITE_BYTES, deleteResultSchema, editResultSchema, entriesSchema, infoSchema, moveResultSchema,
+  pathInfoSchema, targetSchema, textStreamIdSchema, writeBytesResultSchema, writeResultSchema,
 } from '@deepseek-ai/dsh-ssh/schemas'
 import { z } from 'zod'
 
@@ -88,19 +88,14 @@ export class SshFileSystem extends FileSystem {
     return await this.call('fs.write', { target, content, expected, policy }, writeResultSchema, signal) as FsTextWriteOutcome
   }
 
-  override writeBytes(
-    _target: FsTarget, _bytes: Uint8Array, _expected?: FsWriteIntent, _signal?: AbortSignal,
-  ): Promise<FsWriteOutcome> {
-    // TODO(fs-write-bytes): the private helper protocol has no byte-write
-    // operation yet. Adding one needs `fs.writeBytes` in
-    // packages/ssh/ssh/src/helper.ts (base64 or chunked payload), a response
-    // schema in schemas.ts, and an SSH_PROTOCOL_VERSION decision for already
-    // installed helpers. The client-side call is already in place; nothing here
-    // can write bytes until the remote operation exists.
-    return Promise.reject(new FsError(
-      'binary writes are not supported by the SSH filesystem provider yet; write the bytes on the remote host or render a text format',
-      'FS_IO_ERROR',
-    ))
+  override async writeBytes(
+    target: FsTarget, data: Uint8Array, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsWriteBytesOutcome> {
+    // Checked before encoding: an oversized payload would otherwise fail at the transport frame as FS_IO_ERROR.
+    if (data.byteLength > MAX_BYTE_WRITE_BYTES) throw new FsError('SSH byte write exceeds the 8 MiB limit', 'FS_TOO_LARGE')
+    const policy = sandboxPolicy ?? this.ctx.sandboxPolicy.resolve()
+    const content = Buffer.from(data).toString('base64')
+    return await this.call('fs.writeBytes', { target, data: content, expected, policy }, writeBytesResultSchema, signal) as FsWriteBytesOutcome
   }
 
   override async editText(

@@ -4,10 +4,19 @@
   "private": true,
   "type": "module",
   "main": "index.js",
-  "exports": { ".": "./index.js", "./client": "./client.js" },
-  "dependencies": { "@deepseek-ai/schemastery": "*" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
   }
 }

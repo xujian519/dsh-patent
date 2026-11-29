@@ -16,7 +16,7 @@ import type {
   CachedPromptSection,
   PromptCache as PromptCacheIface,
   PromptCacheKey,
-} from '@deepseek-ai/dsh-system-prompt/prompt-cache'
+} from '@deepseek-ai/dsh-system-prompt'
 // Loads the system-prompt event declarations (`system-prompt/change`).
 import type {} from '@deepseek-ai/dsh-system-prompt'
 

@@ -17,6 +17,7 @@ import type {
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 import { DEFAULT_WORKFLOW_LLM_STAGE_BUDGET, DEFAULT_WORKFLOW_STAGE_BUDGET } from '../src/config.ts'
 import type { Config } from '../src/config.ts'
@@ -277,6 +278,7 @@ async function mount(
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   if (options.workspaceRoot !== false) {
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot: options.workspaceRoot ?? workspace() })

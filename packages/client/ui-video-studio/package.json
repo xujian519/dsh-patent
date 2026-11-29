@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-video-studio",
   "description": "Video production studio view: discovers the session's video projects, lists shots, renders, pending tasks, and the CNY ledger, and previews clips and keyframes through the authenticated file route",
-  "version": "0.2.3-alpha.2",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -68,8 +68,8 @@
     "@deepseek-ai/dsh-value": "workspace:*",
     "@deepseek-ai/dsh-video-mode": "workspace:*",
     "@testing-library/react": "^16.1.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",

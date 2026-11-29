@@ -14,7 +14,7 @@ import type {
   ConversationSnapshot, ConversationViewSnapshotMap,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { DOCUMENT_DELIVERABLES_TARGET } from '../src/client/document-deliverables.ts'
@@ -119,8 +119,11 @@ function studioProps(
   const s = session(produced, rejection)
   // The full session-scope standard kit the outlet would bake; members the
   // studio does not read are stubbed inert (the trajectory spec pattern).
+  const globals = { useDocumentPortal: () => () => null } as Partial<GlobalStandardProps> as GlobalStandardProps
   return {
+    ...globals,
     sessionId: SessionId('s1'),
+    inspectRequest: undefined,
     useConversation: s.useConversation,
     useSessions: sessionsOf(preset),
     useSession: bindSnapshotSelector(createSnapshotStore(sessionSnapshot(SessionId('s1')))),
@@ -146,6 +149,21 @@ function studioProps(
 }
 
 afterEach(cleanup)
+
+/**
+ * The section reference control, once the picked document has settled.
+ *
+ * The preview reads its text asynchronously, so a selection change can land
+ * before the picker's options exist; the button stays disabled until the
+ * staged id names a parsed section.
+ * @returns the enabled insert button.
+ */
+async function insertReady(): Promise<HTMLElement> {
+  const button = (): HTMLButtonElement =>
+    screen.getByText(t('studio.section.insert')).closest('button') as HTMLButtonElement
+  await waitFor(() => { expect(button().disabled).toBe(false) })
+  return button()
+}
 
 describe('StudioView', () => {
   it('shows the empty state when the session produced no files', async () => {
@@ -507,8 +525,9 @@ describe('StudioView', () => {
       })} />,
     )
     await screen.findByTitle('report.html')
+    await screen.findByRole('option', { name: 'sec-end · 结论' })
     fireEvent.change(screen.getByLabelText(t('studio.section.pick')), { target: { value: 'sec-end' } })
-    fireEvent.click(screen.getByText(t('studio.section.insert')))
+    fireEvent.click(await insertReady())
     expect(insertDraft).toHaveBeenCalledTimes(1)
     const draft = insertDraft.mock.calls[0]?.[0] ?? ''
     expect(draft).toContain(t('studio.section.reference', { path: 'out/report.html', id: 'sec-end' }))
@@ -865,8 +884,9 @@ describe('StudioView', () => {
       })} />,
     )
     await screen.findByTitle('report.html')
+    await screen.findByRole('option', { name: 'plain' })
     fireEvent.change(screen.getByLabelText(t('studio.section.pick')), { target: { value: 'plain' } })
-    fireEvent.click(screen.getByText(t('studio.section.insert')))
+    fireEvent.click(await insertReady())
     expect(insertDraft).toHaveBeenCalledWith(
       `${t('studio.section.reference', { path: 'out/report.html', id: 'plain' })}\n\n${t('studio.section.instruction')}`,
     )

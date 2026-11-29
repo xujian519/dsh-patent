@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SettingsRow, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SettingsRow, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 afterEach(cleanup)
 

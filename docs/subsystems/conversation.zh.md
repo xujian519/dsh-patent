@@ -25,7 +25,7 @@ Chat 与 Trajectory 可以识别同一个持久 event family，但各自保留�
 
 只要 shell 选中某个 target 的 View，或它的 source 至少有一个订阅者认领，该 target 就保持 active。创建或读取 target source 不执行任何 builder 工作。认领一个 inactive target 会创建它的 builder，并从当前按 target 索引的 Context 调用一次 `replace()`；后续 flush 对每个 active target 调用 `apply()`。选择另一个 View、或释放最后一个订阅，会让该 target 变为 inactive，但不丢弃它的 builder 与 snapshot：下一次认领会重复那一次完整 replace，因此用户离开的 View 在此期间不再产生每帧成本（[决策](../../.agents/notes/implemented/architecture/2026-09-16-conversation-target-claim-lifetime.zh.md)）。
 
-shell 拥有 View 选择，并在 binding 创建、被选为 current 或 View roster 变化时，于渲染前解析已注册的偏好 View 或 Chat fallback。assembler 只接收解析后的 target id，不自行选择 Chat 或其他默认 target。第三方 View 使用相同的选择与认领操作。View Definition 可以提供 `toolCallFocus(callId)`；shell 仅为声明了此能力且可见的目标提供 Inspect，由目标将调用 id 映射为自己的焦点标识。
+shell 拥有 View 选择，并在 binding 创建、被选为 current 或 View roster 变化时，于渲染前解析已注册的偏好 View 或 Chat fallback。assembler 只接收解析后的 target id，不自行选择 Chat 或其他默认 target。第三方 View 使用相同的选择与激活操作。View Definition 可以在 `accepts` 中列出自己接受的焦点类型，例如 `tool-call` 与 `request`。shell 仅为接受该类型且可见的目标提供对应的 Inspect 回调，并向其发送以 `kind` 区分的 `ConversationFocus` 值。插件通过声明合并向 `ConversationFocusMap` 添加类型；由于待处理的请求随 Conversation store 持久化，每个焦点值都保持可 JSON 序列化。还原出的请求若焦点没有 `kind` 标记，则被丢弃。
 
 <a id="group-definitions"></a>
 ## Group Definition

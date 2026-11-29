@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -12,6 +13,7 @@ async function install(overrides: Partial<Pkg.Config> = {}) {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   const fiber = await ctx.plugin(Pkg, {
     failOnUnverified: overrides.failOnUnverified ?? Pkg.DEFAULT_FEE_POLICY.failOnUnverified,
     ...(overrides.feeTablePath === undefined ? {} : { feeTablePath: overrides.feeTablePath }),
@@ -47,9 +49,9 @@ describe('@deepseek-ai/dsh-patent-fees plugin surface', () => {
 
   it('registers patent_fees and unregisters it on dispose (HMR-safety)', async () => {
     const { ctx, fiber } = await install()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_fees')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_fees')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_fees')).toBe(false)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_fees')).toBe(false)
   })
 
   it('defaults the total policy to the shipped one', () => {
@@ -83,6 +85,7 @@ describe('@deepseek-ai/dsh-patent-fees plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, { failOnUnverified: true, feeTablePath: '/nonexistent/fees.yaml' }))
       .rejects.toThrow(/费用索引不可读/)
   })

@@ -9,6 +9,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import * as patentTools from '../src/index.ts'
@@ -116,6 +117,7 @@ describe('build_patent_filing 的成文前预检（真实插件注册路径）',
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot: process.cwd() })
     const fiber = await ctx.plugin(patentTools, {})

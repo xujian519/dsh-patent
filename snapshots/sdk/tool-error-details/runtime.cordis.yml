@@ -1,7 +1,7 @@
-- id: tool-executor-native
+- id: tool-registry-native
   disabled: false
 
-- id: tool-executor-ptc
+- id: tool-registry-ptc
   disabled: true
 
 # The base bundle already mounts `ptc-runtime`; a second row with that id is a

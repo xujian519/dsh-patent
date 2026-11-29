@@ -1,5 +1,5 @@
 /** Localized reporting for a preview read failure. */
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentStudioKey } from './locales.ts'
 
 /** One read failure, kept with the Host code so its message can be localized. */

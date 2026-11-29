@@ -4437,7 +4437,7 @@ The media tool selects an image, video, or speech model through the provider sea
 
 视图名：可选 view_name 只替换 SVG 文档标题和附图说明句里的图型名。省略或空白时字符串不变（剖视图仍是「剖视图」）。传入时不改 figure_type、不改几何，也不改 Graphviz 节点里的标题。panels 模式下所有面板共用该视图名；不同面板的视图名需分次调用。不能含换行，去掉首尾空白后不超过 200 个字符。
 
-多面板：panels 一次生成 FIG.1A/1B 等多张面板（每面板独立文件 figN+后缀，如 A → fig1A.svg），全部面板组件共享一条连续标号系列，附图说明合并输出。
+多面板：panels 一次生成 FIG.1A/1B 等多张面板（每面板独立文件 figN+后缀，如 A → fig1A.svg），全部面板组件共享一条连续标号系列，附图说明合并输出。中国法域（target_office=cnipa）下会提示中国申请建议每幅图使用一个整数图号；本工具不自动拆分面板。
 
 色彩策略：默认 grayscale（黑白线条，符合《专利审查指南》第一部分第一章 4.3「附图一般使用黑色墨水绘制」）；semantic 模式允许按块类型填充颜色，仅当色彩承载技术内容时使用；target_office="pct" 时 semantic 被拒绝（PCT 实施细则 11.13(a) 规定附图不得着色）。
 

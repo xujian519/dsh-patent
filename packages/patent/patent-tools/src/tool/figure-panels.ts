@@ -255,6 +255,7 @@ async function renderPanel(
     signal: run.context.signal,
     output,
     exportDxf: run.input.export_dxf === true,
+    /* v8 ignore next -- 面板只有给定 target_office 才会走全链；undefined 分支供库调用方。 */
     ...(run.context.targetOffice === undefined ? {} : { targetOffice: run.context.targetOffice }),
     check: false,
     renderDirect: async () => {
@@ -306,6 +307,9 @@ async function mergePanelOutputs(args: {
     ? `${sentences.join('；')}。`
     : `${sentences.join('；')}；图中：${sharedNumerals}。`
   const warnings = panelOutputs.flatMap(po => po.output.warnings)
+  if (context.targetOffice === 'cnipa') {
+    warnings.push('中国申请建议每幅图使用一个整数图号；panels 的 FIG.1A/1B 是局部视图写法，提交前请评估是否拆成独立图号（本工具不自动拆分）')
+  }
   const dxfPaths = panelOutputs.flatMap(po => po.output.dxfPaths ?? [])
   warnings.push(...figureWordingWarnings(
     panelStructurals.flatMap(ps => collectFigureWording(ps.structural)),

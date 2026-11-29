@@ -361,7 +361,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 210 |
 | `structure.large-files` | 104 |
 | `structure.patent-large-files` | 10 |
-| `lint.v8-ignore` | 1359 |
+| `lint.v8-ignore` | 1360 |
 | `lint.ts-expect-error` | 201 |
 | `packages.patent-directories` | 16 |
 <!-- tech-debt-counters:end -->
@@ -406,6 +406,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-11-29 图1A 策略**:`figure-panels.ts` 的全链 target_office 展开新增一条 `v8 ignore`——面板只有给定 target_office 才会走全链，undefined 分支只供库调用方；`lint.v8-ignore` 由 1359 升至 **1360**；其余计数不变。
 - **2026-11-29 2/3 缩小线宽代理**:`figure-submission.ts` 与 `structure-render.ts` 的图号解析 catch 各新增一条 `v8 ignore`，豁免只在非 Error 拒绝时走到的文案分支；`lint.v8-ignore` 由 1357 升至 **1359**；其余计数不变。
 - **2026-11-29 实用新型照片门禁**:`draft/validate.ts` 新增可选 `patentType` 的枚举校验（缺省放行、非法值报草案错误），文件由 823 升至 **834** 行并同步重定接受上限；`validateSpecDraft` 仍不足 150 行，`structure.long-functions`、`structure.large-files`、`structure.patent-large-files` 与 `lint.v8-ignore` 均不变。
 - **2026-11-29 正文标号双形态抽取**:`patent-core/figure-marks.ts` 承接原在 `spec-description-extras.ts` 的标号抽取，新增两处 `v8 ignore`（`split` 至少产出一个片段、捕获组由必选分组保证）；原文件删除三处（同名两处理由一并迁走，另删除本地缩名函数的 `split` 守卫）。`lint.v8-ignore` 由 1358 降至 **1357**；其余计数不变。

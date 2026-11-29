@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for patent-figures.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/patent-figures.md
+/patent-figures:
+  en: 96dcd83774d67e32
+  zh: 1adb63d9c76544e2
+/patent-figures/chinese-filing-rules:
+  en: 5aae3daf5cfb6913
+  zh: 34f043009294292a
+/patent-figures/seven-pipeline-layers:
+  en: a072880b316bbe4e
+  zh: 147e433e0e5f52ad
+/patent-figures/page-numbers-belong-to-the-document:
+  en: d3cf5625fcdb3621
+  zh: 84933f9828822197
+/patent-figures/caption-evidence:
+  en: 330321ab808b19e3
+  zh: 3f1d98c8f8dbefa8
+/patent-figures/leader-crossings:
+  en: 1e1eba32c5bdf65b
+  zh: f2cfde5ccebefb5b
+/patent-figures/panels-and-1a:
+  en: 2caf1b0fcf36ed4a
+  zh: f3869a8e18eb74aa
+/patent-figures/not-assessed:
+  en: d498fbb9e00c81e4
+  zh: e04028ba25335100
+/patent-figures/related-pages:
+  en: 3fb90a5e7ccebdf3
+  zh: 8ef73107c477866a

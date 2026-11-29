@@ -108,6 +108,21 @@ function isComponentCandidate(name: string, before: string): boolean {
 }
 
 /**
+ * 从一次匹配里取出名称与数字，并应用名称前缀过滤。
+ * @param match - 括号形或裸形正则的一次匹配。
+ * @param text - 待抽取的全文。
+ * @returns 合格候选；名称前缀排除该数字时为 undefined。
+ */
+function readCandidate(match: RegExpExecArray, text: string): { name: string; numeral: string } | undefined {
+  const name = componentName(group(match, 1))
+  const numeral = group(match, 2)
+  // 编号词判定看数字之前的原文（含名称本身），`如图2` 的 `图` 才能命中。
+  const numeralStart = matchOffset(match) + match[0].indexOf(numeral)
+  if (!isComponentCandidate(name, text.slice(0, numeralStart))) return undefined
+  return { name, numeral }
+}
+
+/**
  * 裸标号右侧边界：数字后只能是汉字、标点、引号、斜线或行尾。
  *
  * 跳过空白后再判，`温度80 ℃`、`含量100 %` 这类带空格的单位同样排除；小数与千分位
@@ -135,21 +150,16 @@ function isBareBoundary(after: string): boolean {
 export function extractNameNumeralPairs(text: string): NameNumeralPair[] {
   const pairs: NameNumeralPair[] = []
   for (const match of text.matchAll(BRACKETED_PAIR)) {
-    const name = componentName(group(match, 1))
-    const numeral = group(match, 2)
-    // 编号词判定看数字之前的原文（含名称本身），`如图2` 的 `图` 才能命中。
-    const numeralStart = matchOffset(match) + match[0].indexOf(numeral)
-    if (!isComponentCandidate(name, text.slice(0, numeralStart))) continue
-    pairs.push({ name, numeral, form: 'bracketed' })
+    const pair = readCandidate(match, text)
+    if (pair === undefined) continue
+    pairs.push({ ...pair, form: 'bracketed' })
   }
   for (const match of text.matchAll(BARE_PAIR)) {
-    const name = componentName(group(match, 1))
-    const numeral = group(match, 2)
-    const numeralStart = matchOffset(match) + match[0].indexOf(numeral)
-    if (!isComponentCandidate(name, text.slice(0, numeralStart))) continue
+    const pair = readCandidate(match, text)
+    if (pair === undefined) continue
     if (!isBareBoundary(text.slice(matchOffset(match) + match[0].length))) continue
-    if (STANDARD_PART_NAME.test(name) && numeral.length >= 4) continue
-    pairs.push({ name, numeral, form: 'bare' })
+    if (STANDARD_PART_NAME.test(pair.name) && pair.numeral.length >= 4) continue
+    pairs.push({ ...pair, form: 'bare' })
   }
   return pairs
 }

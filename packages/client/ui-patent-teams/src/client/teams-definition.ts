@@ -28,6 +28,9 @@ export const patentTeamsCardDefinition: ConversationNodeDefinition<TeamsTeamStat
     target: 'chat',
     anchorSeq: context.anchorSeq,
     location: context.location,
+    // The card is a durable team summary, so it stays at Turn level instead of
+    // joining the process disclosure that collapses once the Turn completes.
+    groupTree: 'turn',
     visibility: 'visible',
     data: projectTeamsCard(context.state),
   }),

@@ -155,6 +155,24 @@ describe('renumberSections', () => {
     const html = '<h2 class="chapter">一、概况</h2>\n  <h2>三、收尾</h2>'
     expect(renumberSections(html)).toBe('<h2 class="chapter">一、概况</h2>\n  <h2>二、收尾</h2>')
   })
+
+  it('多位中文序号只替换数码本身，其余字符不动', () => {
+    const html = '<h2>十一、概况</h2><h2>十二、收尾</h2>'
+    expect(renumberSections(html)).toBe('<h2>一、概况</h2><h2>二、收尾</h2>')
+  })
+
+  it('序号被行内标签包着时只改数字符，标签与缩进原样保留', () => {
+    const html = [
+      '<h2><span class="num">一、</span>总体立场</h2>',
+      '<h2>\n  <span class="num">三</span>、本案事实</h2>',
+      '<h3><span class="num">3</span>.1 事实</h3>',
+    ].join('\n')
+    expect(renumberSections(html)).toBe([
+      '<h2><span class="num">一、</span>总体立场</h2>',
+      '<h2>\n  <span class="num">二</span>、本案事实</h2>',
+      '<h3><span class="num">2</span>.1 事实</h3>',
+    ].join('\n'))
+  })
 })
 
 describe('oa-response 成品折叠与重编号（P0-01）', () => {

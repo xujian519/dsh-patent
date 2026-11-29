@@ -158,6 +158,86 @@ export async function finishSvgChain(args: {
 }
 
 /**
+ * DOT 附图的交付：SVG 全链成功即交付；导出失败时按请求格式重建 DOT 并直绘。
+ *
+ * 引线只在 SVG 后处理里写入，直绘产物带不上它，故回退时由 `renderDirect` 重建
+ * 关闭引线的 DOT（恢复内嵌标号）。单图与面板共用这一顺序，`leadersDelivered`
+ * 让调用方据交付物实况告警，而不是按请求推断。
+ * @param args - the deps, the delivery decision, the rendered SVG, the layout input, and the direct-render rebuild.
+ * @returns 最终交付路径，以及交付物是否带引线标号。
+ */
+export async function deliverDotFigure(args: {
+  deps: GeneratePatentFigureDeps
+  chain: boolean
+  format: DotFormat
+  /** 首次渲染产物（全链时是中间 SVG，否则就是交付图）。 */
+  svgPath: string
+  /** 首张 SVG 上是否已放置引线。 */
+  leadersActive: boolean
+  input: SubmissionPlanInput
+  /** 面板后缀（单图为 `''`）。 */
+  suffix: string
+  figureType: GenerateFigureType
+  dpi: number | undefined
+  style: 'grayscale' | 'semantic'
+  signal: AbortSignal
+  output: GeneratePatentFigureOutput
+  exportDxf: boolean
+  /** 非全链交付时是否对 SVG 做渲染复核。 */
+  check: boolean
+  /** 按请求格式重建 DOT（关闭引线）并直绘；返回交付路径。 */
+  renderDirect: () => Promise<string>
+}): Promise<{ path: string; leadersDelivered: boolean }> {
+  if (args.chain) {
+    const outcome = await finishSvgChain({
+      deps: args.deps,
+      svgPath: args.svgPath,
+      outcomePath: args.output.absolutePath,
+      input: args.input,
+      suffix: args.suffix,
+      format: args.format,
+      figureType: args.figureType,
+      dpi: args.dpi,
+      style: args.style,
+      signal: args.signal,
+      output: args.output,
+      hasDirectRender: true,
+      exportDxf: args.exportDxf,
+    })
+    if (outcome === 'done') return { path: args.svgPath, leadersDelivered: args.leadersActive }
+    const path = await args.renderDirect()
+    await finishDirectRender({
+      deps: args.deps,
+      outcomePath: path,
+      input: args.input,
+      suffix: args.suffix,
+      format: args.format,
+      check: false,
+      figureType: args.figureType,
+      style: args.style,
+      signal: args.signal,
+      output: args.output,
+      exportDxf: args.exportDxf,
+    })
+    return { path, leadersDelivered: false }
+  }
+  await finishDirectRender({
+    deps: args.deps,
+    outcomePath: args.svgPath,
+    input: args.input,
+    suffix: args.suffix,
+    format: args.format,
+    check: args.check,
+    figureType: args.figureType,
+    style: args.style,
+    signal: args.signal,
+    output: args.output,
+    exportDxf: args.exportDxf,
+  })
+  return { path: args.svgPath, leadersDelivered: args.leadersActive }
+}
+
+/**
  * 渲染器直绘路径的收尾：落版、按需复核、文字转路径。全链回退时也走这里——那时
  * 交付物是渲染器的原始产物，这三步应按各自对非 SVG 的既有规则给出警告。
  * @param args - the deps, the delivered path and format, whether to run the render check, the signal, and the warning sink.

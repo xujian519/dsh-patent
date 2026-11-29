@@ -110,6 +110,20 @@ describe('patent_analysis_report', () => {
     expect(value.scores.map(s => s.domain)).toContain('clarity')
   })
 
+  it('returns tool_aborted when the caller cancels, not the deterministic fallback', async () => {
+    const controller = new AbortController()
+    const tool = createPatentAnalysisReportTool({
+      model: {
+        stream: async function* () {
+          controller.abort()
+          throw new Error('cancelled')
+        },
+      },
+    })
+    await expect(tool.execute(ARGS, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+  })
+
   it('ignores model entries that are not score objects or are out of range', async () => {
     for (const payload of [{ novelty: 5 }, { novelty: null }, { novelty: { score: 200 } }]) {
       const tool = createPatentAnalysisReportTool({ model: jsonModel(payload) })

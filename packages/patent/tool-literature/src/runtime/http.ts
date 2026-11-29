@@ -66,6 +66,11 @@ class LiteratureHttpError extends Error {
   }
 }
 
+/** 非 2xx 响应统一抛错；body 截断到 500 字符，错误页正文不淹没诊断。 */
+function throwHttpError(res: LiteratureResponse, url: string): never {
+  throw new LiteratureHttpError(res.status, `HTTP ${res.status} for ${url}: ${res.body.slice(0, 500)}`)
+}
+
 const USER_AGENT = 'dsh-tool-literature/0.1 (+https://github.com/deepseek-ai/deepseek-harness)'
 
 /** 单次文献请求的超时默认值（ms）。 */
@@ -237,9 +242,7 @@ export class LiteratureHttpClient {
    */
   async getText(url: string, opts?: LiteratureFetchOptions): Promise<string> {
     const res = await this.request(url, opts)
-    if (!res.ok) {
-      throw new LiteratureHttpError(res.status, `HTTP ${res.status} for ${url}: ${res.body.slice(0, 500)}`)
-    }
+    if (!res.ok) throwHttpError(res, url)
     return res.body
   }
 
@@ -259,9 +262,7 @@ export class LiteratureHttpClient {
       // whole TTL and keep failing as "Non-JSON response".
       looksValid: body => isJsonBody(body) && (looksValid?.(body) ?? true),
     })
-    if (!res.ok) {
-      throw new LiteratureHttpError(res.status, `HTTP ${res.status} for ${url}: ${res.body.slice(0, 500)}`)
-    }
+    if (!res.ok) throwHttpError(res, url)
     try {
       return JSON.parse(res.body) as T
     } catch (error) {

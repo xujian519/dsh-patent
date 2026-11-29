@@ -341,7 +341,14 @@ export function createTrizContradictionAnalysisTool(deps: TrizContradictionAnaly
       if (model === undefined) {
         throw new PatentToolError('setup_required', '未配置 LLM（模型客户端缺失），无法识别技术矛盾', { tool: 'triz_contradiction_analysis' })
       }
-      const outcome = await extractTrizContradictions(model, sourceText, args.focus === undefined ? {} : { focus: args.focus })
+      const outcome = await extractTrizContradictions(model, sourceText, {
+        ...(args.focus === undefined ? {} : { focus: args.focus }),
+        signal: exec.signal,
+      })
+      // 抽取层把取消折成失败结果；调用方取消时按 tool_aborted 返回，不当作普通失败。
+      if (exec.signal.aborted) {
+        throw new PatentToolError('tool_aborted', 'triz_contradiction_analysis aborted', { tool: 'triz_contradiction_analysis' })
+      }
       if (!outcome.ok) {
         throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'triz_contradiction_analysis' })
       }

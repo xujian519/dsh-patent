@@ -55,7 +55,7 @@ export interface Connector {
   homepage?: string
   /** Search; returns normalized hits. */
   search(query: string, opts?: SearchOptions): Promise<ConnectorHit[]>
-  /** Fetch one record by id (reserved; not exposed by the first-tier tools). */
+  /** Read one source record by id; `paper_download` resolves its PDF link from it. */
   fetch?(id: string, opts?: FetchOptions): Promise<unknown>
 }
 

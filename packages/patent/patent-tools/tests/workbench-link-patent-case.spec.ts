@@ -220,6 +220,18 @@ describe('workbench_link_patent_case', () => {
     expect(value.stages.find(s => s.stage === 'l1')).toMatchObject({ statusCode: 'doing', changed: true })
   })
 
+  it('rejects an unknown stage or statusCode before the first HTTP call', async () => {
+    for (const stages of [
+      [{ stage: 'l9', statusCode: 'todo' }],
+      [{ stage: 'l1', statusCode: 'bogus' }],
+    ]) {
+      const sim = new WorkbenchSim()
+      await expect(makeTool(sim, null).execute({ caseNumber: 'CN1', stages }, exec))
+        .rejects.toThrow(/stages/)
+      expect(sim.calls).toEqual([])
+    }
+  })
+
   it('dryRun computes the projection without a single write call', async () => {
     const sim = new WorkbenchSim()
     const value = await makeTool(sim, LOG_L1_DONE_L2_DOING).execute({ caseNumber: 'CN1', dryRun: true }, exec) as WorkbenchLinkPatentCaseOutput

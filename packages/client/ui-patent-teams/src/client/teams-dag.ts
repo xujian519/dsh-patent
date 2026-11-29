@@ -96,7 +96,10 @@ export function layoutTeamsDag(tasks: readonly PatentTeamsCardTask[]): TeamsDagL
     else column.push(task)
   }
   const rows = Math.max(...[...columns.values()].map(column => column.length))
-  const width = columns.size * (DAG_NODE_WIDTH + DAG_COLUMN_GAP) - DAG_COLUMN_GAP
+  // A malformed chain can start above depth 0, so the canvas spans the deepest
+  // column rather than counting columns from an assumed root.
+  const maxDepth = Math.max(...columns.keys())
+  const width = (maxDepth + 1) * (DAG_NODE_WIDTH + DAG_COLUMN_GAP) - DAG_COLUMN_GAP
   const height = rows * (DAG_NODE_HEIGHT + DAG_ROW_GAP) - DAG_ROW_GAP
   const positions = new Map<string, DagNodePosition>()
   const nodes: DagNodePosition[] = []
@@ -187,23 +190,29 @@ interface TeamsTaskSegments {
   readonly done: number
   /** Tasks claimed or in progress right now. */
   readonly running: number
-  /** Every remaining task: pending, failed, cancelled, or not yet updated. */
+  /** Tasks that reached a terminal error: `failed` or `cancelled`. */
+  readonly failed: number
+  /** Every remaining task: pending or not yet updated. */
   readonly waiting: number
 }
 
 /**
- * Segment the team's tasks for the hero progress bar.
+ * Segment the team's tasks for the hero progress bar. Failed and cancelled
+ * tasks get their own segment: the DAG already colours them as errors, so
+ * counting them as waiting contradicted the graph beside the legend.
  * @param tasks - the team's tasks in fold order.
- * @returns done/running/waiting counts summing to the task count.
+ * @returns done/running/failed/waiting counts summing to the task count.
  */
 export function taskSegments(tasks: readonly PatentTeamsCardTask[]): TeamsTaskSegments {
   let done = 0
   let running = 0
+  let failed = 0
   for (const task of tasks) {
     if (task.status === 'completed') done += 1
     else if (task.status === 'claimed' || task.status === 'in_progress') running += 1
+    else if (task.status === 'failed' || task.status === 'cancelled') failed += 1
   }
-  return { done, running, waiting: tasks.length - done - running }
+  return { done, running, failed, waiting: tasks.length - done - running - failed }
 }
 
 /** The task a member is working on now and the last one it completed. */
@@ -214,8 +223,10 @@ interface MemberTaskBinding {
 
 /**
  * Bind one member to its tasks: the first claimed/in-progress assignment is
- * the current task, the last completed assignment in fold order is the
- * previous one.
+ * the current task, and the completed assignment with the greatest completion
+ * seq is the previous one. Fold order is creation order, so a member that
+ * finished an older task more recently must not report the later-created
+ * task as its last.
  * @param tasks - the team's tasks in fold order.
  * @param memberName - the member's display name (the task assignee key).
  * @returns the current and last completed task, each absent when none.
@@ -232,10 +243,42 @@ export function memberTaskBinding(
       current ??= task
       continue
     }
-    if (task.status === 'completed') last = task
+    if (task.status !== 'completed') continue
+    const taskSeq = task.completedSeq ?? Number.NEGATIVE_INFINITY
+    const lastSeq = last?.completedSeq ?? Number.NEGATIVE_INFINITY
+    // Equal or absent seqs fall back to fold order, the only stable ordering
+    // the projection has for records written before completions carried seqs.
+    if (last === undefined || taskSeq >= lastSeq) last = task
   }
   return {
     ...current === undefined ? {} : { current },
     ...last === undefined ? {} : { last },
+  }
+}
+
+/** Tasks and members behind the captain's dispatch summary. */
+interface CaptainDispatch {
+  /** Tasks assigned to a member who is still on the team. */
+  readonly tasks: number
+  /** Members still on the team. */
+  readonly members: number
+}
+
+/**
+ * Count what the captain actually dispatched. Unassigned tasks and tasks
+ * owned by a member who left are not dispatches to the current roster, so the
+ * hero summary must not claim them.
+ * @param tasks - the team's tasks in fold order.
+ * @param members - the team's members in join order.
+ * @returns dispatched task and active member counts.
+ */
+export function captainDispatch(
+  tasks: readonly PatentTeamsCardTask[],
+  members: readonly { readonly name: string; readonly removed: boolean }[],
+): CaptainDispatch {
+  const active = new Set(members.filter(member => !member.removed).map(member => member.name))
+  return {
+    tasks: tasks.filter(task => task.assignee !== undefined && active.has(task.assignee)).length,
+    members: active.size,
   }
 }

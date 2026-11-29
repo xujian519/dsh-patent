@@ -251,6 +251,25 @@ describe('TeamsView shell', () => {
     expect(screen.getByText(zh['view.empty'])).toBeTruthy()
   })
 
+  it('pages one bounded chunk automatically and continues on request', async () => {
+    const harness: ViewHarness = { loadOlder: vi.fn(async () => {}), hasMore: { current: true } }
+    render(<TeamsView {...viewProps(undefined, listState(), vi.fn(), harness)} />)
+    for (let round = 0; round < 200 && harness.loadOlder.mock.calls.length < 20; round += 1) {
+      await act(async () => { await Promise.resolve() })
+    }
+    await act(async () => { await Promise.resolve() })
+    expect(harness.loadOlder).toHaveBeenCalledTimes(20)
+    expect(screen.getByText(zh['view.paused'].replace('{pages}', '20'))).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: zh['view.continue'] }))
+    for (let round = 0; round < 200 && harness.loadOlder.mock.calls.length < 40; round += 1) {
+      await act(async () => { await Promise.resolve() })
+    }
+    await act(async () => { await Promise.resolve() })
+    expect(harness.loadOlder).toHaveBeenCalledTimes(40)
+    expect(screen.getByText(zh['view.paused'].replace('{pages}', '20'))).toBeTruthy()
+  })
+
   it('stops draining once a team is on the page', async () => {
     const harness: ViewHarness = { loadOlder: vi.fn(async () => {}), hasMore: { current: true } }
     render(<TeamsView {...viewProps({ teams: [TEAM] }, listState(), vi.fn(), harness)} />)
@@ -309,6 +328,24 @@ describe('TeamsDashboard', () => {
     expect(screen.getByRole('button', { name: /打开 alice/ })).toBeTruthy()
     expect(screen.getByText('已离队')).toBeTruthy()
     expect(screen.getByText('队长')).toBeTruthy()
+    // bob left and t2 is unassigned: only alice's t1 counts as dispatched.
+    expect(screen.getByText('已派发 1 项任务给 1 名成员')).toBeTruthy()
+  })
+
+  it('reports failed and cancelled tasks in their own progress segment', () => {
+    render(<TeamsView {...viewProps({
+      teams: [{
+        ...TEAM,
+        tasks: [
+          { ...TEAM.tasks[0]! },
+          { taskId: 't3', subject: '失败件', dependencies: [], status: 'failed', gated: false },
+          { taskId: 't4', subject: '取消件', dependencies: [], status: 'cancelled', gated: false },
+        ],
+      }],
+    })} />)
+    expect(screen.getByText('失败/已取消')).toBeTruthy()
+    const counts = [...document.querySelectorAll('[class*="legendNum"]')].map(node => node.textContent)
+    expect(counts).toEqual(['1', '0', '2', '0'])
   })
 
   it('binds a working member to its current task and an idle one to its last', () => {

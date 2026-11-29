@@ -14,13 +14,19 @@ import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { inspectPdfBody, isHtmlContentType, resolveDatedOutputDir, type PdfBodyFault } from '@deepseek-ai/dsh-patent-core'
+import {
+  inspectPdfBody,
+  isHtmlContentType,
+  resolveConfinedPath,
+  resolveDatedOutputDir,
+  type PdfBodyFault,
+} from '@deepseek-ai/dsh-patent-core'
 import { EgoExtractor, type PageExtractor } from '@deepseek-ai/dsh-browser-backend'
 import type { Connector } from '../protocol/types.ts'
 import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
 import { abortReason } from '../runtime/http.ts'
 import { LiteratureToolError } from '../error.ts'
-import { describeSourceError } from './source-error.ts'
+import { describeSourceError, unknownDatabaseError } from './source-error.ts'
 
 /** Browser UA for sources that reject non-browser clients. */
 const PAPER_DOWNLOAD_USER_AGENT =
@@ -86,9 +92,22 @@ function pdfBodyFaultMessage(fault: PdfBodyFault): string {
     : `response too small (${fault.bytes} bytes), likely an error page`
 }
 
-/** Default output directory resolution: explicit outputDir relative to cwd, else <cwd>/论文原文/YYYY-MM-DD. */
+/**
+ * Default output directory resolution: an explicit outputDir must resolve inside cwd
+ * (the download root), else <cwd>/论文原文/YYYY-MM-DD. The model supplies outputDir;
+ * without the confined-path check it could write anywhere the process can.
+ * @param outputDir - the requested output directory, when given.
+ * @param cwd - the working directory the request is confined to.
+ * @returns the absolute output directory.
+ */
 function defaultResolveOutputDir(outputDir: string | undefined, cwd: string): string {
-  return resolveDatedOutputDir(outputDir, cwd, '论文原文')
+  if (outputDir === undefined) return resolveDatedOutputDir(undefined, cwd, '论文原文')
+  return resolveConfinedPath(
+    outputDir,
+    cwd,
+    '输出目录',
+    message => new LiteratureToolError('invalid_tool_input', message, { tool: 'paper_download' }),
+  )
 }
 
 /** A fetched PDF body with the download duration. */
@@ -379,14 +398,7 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
       // and the fallback fetch; per-request timers cannot outlive the call.
       const signal = AbortSignal.any([exec.signal, AbortSignal.timeout(effectiveTimeout)])
       const connector = deps.registry.get(db)
-      if (connector === undefined) {
-        const available = deps.registry.catalog().map(e => e.id).join(', ')
-        throw new LiteratureToolError(
-          'invalid_tool_input',
-          `No database "${db}". Available: ${available || '(none registered)'}. Use paper_list_sources.`,
-          { tool: 'paper_download' },
-        )
-      }
+      if (connector === undefined) throw unknownDatabaseError(deps.registry, db, 'paper_download')
       const outputDir = resolveDir(args.outputDir, deps.cwd ?? process.cwd())
       await mkdir(outputDir, { recursive: true })
 
@@ -437,9 +449,24 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
   })
 }
 
-/** Strip path separators from a paper id used as a file name. */
+/** Percent-encode one character so the mapping stays injective across platforms. */
+function escapeFileChar(char: string): string {
+  return `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+}
+
+/**
+ * Turn a paper id into a file name that is valid on Windows and macOS and never
+ * collides with another id: illegal characters and `%` are percent-encoded, and a
+ * trailing dot or space is encoded because Windows strips it. Reserved device names
+ * (`CON`, `NUL`, `COM1`…) get a leading underscore.
+ * @param id - the paper id from `paper_search`.
+ * @returns the file name stem (without `.pdf`).
+ */
 function safeFileName(id: string): string {
-  return id.replace(/[\\/]/g, '_')
+  let name = id.replace(/[%\\/:*?"<>|\u0000-\u001f]/g, escapeFileChar)
+  name = name.replace(/[. ]+$/, run => run.replace(/[. ]/g, escapeFileChar))
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)) name = `_${name}`
+  return name
 }
 
 /**

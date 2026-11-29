@@ -15,9 +15,9 @@ import type { DotFigureType, GeneratePatentFigureInput, GeneratePatentFigureOutp
 import { buildOutput, indexAnalysis, registerFigureNumerals, upsertFigureIndex } from './figure-output.ts'
 import { annotateRenderedSvg, buildFigureDot, resolveLeaderOptions } from './figure-render-plan.ts'
 import { assertRendered } from './internal/render-outcome.ts'
-import { finishDirectRender, finishSvgChain, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
+import { deliverDotFigure, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
-import { assignFigureNumerals, resolveFontPt } from './figure-run.ts'
+import { assignFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
 import type { FigureContext } from './figure-run.ts'
 
 /** 面板的结构输入：面板 schema 已把图型限制为 DOT 图型，此处按该约束收窄。 */
@@ -58,9 +58,9 @@ export async function generatePanels(
   /* v8 ignore next -- execute() only dispatches here with panels present; ?? guards standalone library callers */
   const panels = input.panels ?? []
   assertPanelInput(input, panels)
-  const figureNumber = input.figure_number ?? 1
+  const figureNumber = resolveFigureNumber(input.figure_number)
   const panelStructurals = toPanelStructurals(panels, input)
-  const allComponents = panelStructurals.flatMap(ps => collectComponents(ps.structural))
+  const allComponents = panelStructurals.flatMap(ps => collectComponents(ps.structural, `面板 ${ps.suffix}`))
   const fontName = (deps.resolveFont ?? ((): string => 'Helvetica'))(allComponents.map(c => c.label))
   const familySeeds = await resolveFamilySeeds(input.figure_family, allComponents, deps)
   // 显式标号优先级：面板 numerals > 顶层 numerals > 家族种子。
@@ -181,7 +181,7 @@ async function renderPanel(
   run: PanelRun,
 ): Promise<{ suffix: string; output: GeneratePatentFigureOutput }> {
   const { deps, format } = run.context
-  const panelIds = new Set(collectComponents(panel.structural).map(c => c.id))
+  const panelIds = new Set(collectComponents(panel.structural, `面板 ${panel.suffix}`).map(c => c.id))
   const panelAssignments = run.assignments.filter(a => panelIds.has(a.id))
   const numeralsForBuilder = Object.fromEntries(panelAssignments.map(a => [a.id, a.numeral]))
   const numeralBy = new Map(panelAssignments.map(a => [a.id, a.numeral]))
@@ -192,26 +192,28 @@ async function renderPanel(
     exportAvailable: deps.exportFigure !== undefined,
   })
   const leaderLinesActive = panel.leaderLines && (format === 'svg' || chain)
-  let dot: string
-  try {
-    dot = buildFigureDot(panel.structural, {
-      figureNumber: run.figureNumber,
-      numeralsForBuilder,
-      numeralStep: run.input.numeral_step,
-      style: run.context.style,
-      fontName: run.fontName,
-      fontPt: run.fontPt,
-      pageBundle: run.pageBundle,
-      leaderLinesActive,
-    })
-  } catch (error) {
-    /* v8 ignore start -- builders only throw DotBuildError; keep the rethrow loud for invariant drift */
-    if (error instanceof DotBuildError) {
-      throw new PatentToolError('invalid_tool_input', `附图内容校验失败（面板 ${panel.suffix}）：${error.message}`, { tool: 'generate_patent_figure' })
+  const buildDot = (active: boolean): string => {
+    try {
+      return buildFigureDot(panel.structural, {
+        figureNumber: run.figureNumber,
+        numeralsForBuilder,
+        numeralStep: run.input.numeral_step,
+        style: run.context.style,
+        fontName: run.fontName,
+        fontPt: run.fontPt,
+        pageBundle: run.pageBundle,
+        leaderLinesActive: active,
+      })
+    } catch (error) {
+      /* v8 ignore start -- builders only throw DotBuildError; keep the rethrow loud for invariant drift */
+      if (error instanceof DotBuildError) {
+        throw new PatentToolError('invalid_tool_input', `附图内容校验失败（面板 ${panel.suffix}）：${error.message}`, { tool: 'generate_patent_figure' })
+      }
+      throw error
+      /* v8 ignore stop */
     }
-    throw error
-    /* v8 ignore stop */
   }
+  const dot = buildDot(leaderLinesActive)
   const outcome = await deps.render({
     dot,
     filename: `fig${run.figureNumber}${panel.suffix}`,
@@ -239,26 +241,25 @@ async function renderPanel(
   await stampDotDocumentTitle(outcome.path, chain ? 'svg' : format, documentTitle)
   // 全链成功后不再走直绘收尾；失败则按请求的格式重渲染一次，交付物与不带
   // target_office 时逐字节相同（`finishSvgChain` 已把未生效的原因写进警告）。
-  let directPath = outcome.path
-  const chained = chain && await finishSvgChain({
+  const delivered = await deliverDotFigure({
     deps,
+    chain,
+    format,
     svgPath: outcome.path,
-    outcomePath: output.absolutePath,
+    leadersActive: leaderLinesActive,
     input: run.input,
     suffix: panel.suffix,
-    format,
     figureType: panel.figureType,
     dpi: run.input.dpi ?? deps.dpi,
     style: run.context.style,
     signal: run.context.signal,
     output,
-    hasDirectRender: true,
     exportDxf: run.input.export_dxf === true,
-  }) === 'done'
-  if (!chained) {
-    if (chain) {
+    check: false,
+    renderDirect: async () => {
+      // 引线只写在中间 SVG 上，直绘重渲染时关闭它并恢复内嵌标号。
       const direct = await deps.render({
-        dot,
+        dot: buildDot(false),
         filename: `fig${run.figureNumber}${panel.suffix}`,
         format,
         engine: run.context.engine,
@@ -266,22 +267,14 @@ async function renderPanel(
         signal: run.context.signal,
       })
       assertRendered(direct, 'generate_patent_figure')
-      directPath = direct.path
       await stampDotDocumentTitle(direct.path, format, documentTitle)
-    }
-    await finishDirectRender({
-      deps,
-      outcomePath: directPath,
-      input: run.input,
-      suffix: panel.suffix,
-      format,
-      check: false,
-      figureType: panel.figureType,
-      style: run.context.style,
-      signal: run.context.signal,
-      output,
-      exportDxf: run.input.export_dxf === true,
-    })
+      return direct.path
+    },
+  })
+  if (panel.leaderLines && !delivered.leadersDelivered) {
+    output.warnings.push(chain
+      ? `引线标号未进入 ${format} 交付物（面板 ${panel.suffix}）：导出失败后直绘产物已恢复内嵌标号`
+      : `引线标号仅支持 SVG 矢量输出；本次 ${format} 保持内嵌标号（面板 ${panel.suffix}）`)
   }
   return { suffix: panel.suffix, output }
 }
@@ -313,9 +306,6 @@ async function mergePanelOutputs(args: {
     : `${sentences.join('；')}；图中：${sharedNumerals}。`
   const warnings = panelOutputs.flatMap(po => po.output.warnings)
   const dxfPaths = panelOutputs.flatMap(po => po.output.dxfPaths ?? [])
-  if (panelStructurals.some(ps => ps.leaderLines) && format !== 'svg') {
-    warnings.push(`引线标号仅支持 SVG 矢量输出；本次 ${format} 保持内嵌标号`)
-  }
   warnings.push(...figureWordingWarnings(
     panelStructurals.flatMap(ps => collectFigureWording(ps.structural)),
     mergedNumerals.map(entry => entry.numeral),

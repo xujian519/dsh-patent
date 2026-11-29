@@ -33,8 +33,12 @@ interface TeamsViewInjected {
   readonly loadOlder: () => Promise<void>
 }
 
-/** Safety bound on backwards paging while hunting for team start events. */
-const DRAIN_PAGE_LIMIT = 400
+/**
+ * Pages paged automatically per activation. Older history can hold an
+ * unbounded number of windows, so the tab pages a bounded chunk and then hands
+ * control back instead of walking an arbitrarily long session in one effect.
+ */
+const DRAIN_CHUNK_PAGES = 20
 
 /** Stable empty list so the selector never allocates per store tick. */
 const EMPTY_TEAMS: readonly PatentTeamsCardData[] = []
@@ -77,21 +81,43 @@ export function TeamsView({
   // Drain history while no team has started: each loadOlder prepends one
   // window into the fold, so the snapshot re-evaluates between pages.
   const [drainTick, setDrainTick] = useState(0)
+  const [drainPaused, setDrainPaused] = useState(false)
   const drainAttempts = useRef(0)
   useEffect(() => {
-    if (list.length > 0 || !hasMore || historyStatus === 'error'
-      || drainAttempts.current >= DRAIN_PAGE_LIMIT) return
+    if (list.length > 0 || !hasMore || historyStatus === 'error' || drainPaused) return
+    if (drainAttempts.current >= DRAIN_CHUNK_PAGES) {
+      setDrainPaused(true)
+      return
+    }
     drainAttempts.current += 1
     let cancelled = false
     void loadOlder().finally(() => {
       if (!cancelled) setDrainTick(tick => tick + 1)
     })
     return () => { cancelled = true }
-  }, [list.length, hasMore, historyStatus, loadOlder, drainTick])
+  }, [list.length, hasMore, historyStatus, loadOlder, drainTick, drainPaused])
 
   if (list.length === 0) {
     // While older pages are still pending, "no team records" would be a false
-    // claim: the records may simply sit before the loaded window.
+    // claim: the records may simply sit before the loaded window. Pausing
+    // keeps the automatic cost bounded while leaving older pages reachable.
+    if (hasMore && historyStatus !== 'error' && drainPaused) {
+      return (
+        <div className={css.emptyState} data-patent-teams-empty>
+          <p className={css.emptyText}>{t('view.paused', { pages: DRAIN_CHUNK_PAGES })}</p>
+          <button
+            type="button"
+            className={css.continueButton}
+            onClick={() => {
+              drainAttempts.current = 0
+              setDrainPaused(false)
+            }}
+          >
+            {t('view.continue')}
+          </button>
+        </div>
+      )
+    }
     const stillPaging = hasMore && historyStatus !== 'error'
     return (
       <p className={css.emptyState} data-patent-teams-empty>

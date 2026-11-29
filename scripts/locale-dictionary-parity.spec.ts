@@ -43,7 +43,6 @@ function relative(file: string): string {
  */
 const PENDING_LOCALE_PACKAGES: ReadonlySet<string> = new Set([
   'packages/client/ui-document-studio',
-  'packages/client/ui-patent-teams',
   'packages/client/ui-plugin-catalog',
   'packages/client/ui-todo-board',
 ])

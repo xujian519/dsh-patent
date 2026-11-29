@@ -4,6 +4,7 @@ import {
   datedOutputDir,
   MIN_PDF_BYTES,
   PDF_MAGIC,
+  resolveDatedOutputDir,
 } from '../src/pdf-download.ts'
 
 describe('isHtmlContentType', () => {
@@ -38,5 +39,15 @@ describe('datedOutputDir', () => {
 
   it('defaults to the current clock', () => {
     expect(datedOutputDir('/tmp/work', 'papers')).toMatch(/\/tmp\/work\/papers\/\d{4}-\d{2}-\d{2}$/u)
+  })
+})
+
+describe('resolveDatedOutputDir', () => {
+  it('resolves an explicit relative directory against cwd', () => {
+    expect(resolveDatedOutputDir('exports', '/tmp/work', 'patents')).toBe('/tmp/work/exports')
+  })
+
+  it('uses the caller dated folder when no directory is supplied', () => {
+    expect(resolveDatedOutputDir(undefined, '/tmp/work', 'patents')).toMatch(/\/tmp\/work\/patents\/\d{4}-\d{2}-\d{2}$/u)
   })
 })

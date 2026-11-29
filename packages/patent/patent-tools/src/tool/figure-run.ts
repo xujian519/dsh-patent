@@ -35,6 +35,20 @@ export function resolveFontPt(figureFontMm: number | undefined): number | undefi
 }
 
 /**
+ * 校验图号为正整数：图号决定标号系列起点与产物文件名，非法值不能留到落版或文件命名。
+ * @param figureNumber - 工具输入里的 `figure_number`；缺省为 1。
+ * @returns 校验后的图号。
+ * @throws PatentToolError('invalid_tool_input') 不是正整数时。
+ */
+export function resolveFigureNumber(figureNumber: number | undefined): number {
+  const value = figureNumber ?? 1
+  if (!Number.isInteger(value) || value < 1) {
+    throw new PatentToolError('invalid_tool_input', `figure_number 必须是正整数，收到 ${String(value)}`, { tool: 'generate_patent_figure' })
+  }
+  return value
+}
+
+/**
  * 分配标号系列。显式标号重复、系列起止非法都在这里译成 invalid_tool_input：
  * 单图与多面板两条路径共用同一条分配与报错路径。
  * @param args - ids in figure order, the figure number, explicit numerals, and optional start/step/reserved.

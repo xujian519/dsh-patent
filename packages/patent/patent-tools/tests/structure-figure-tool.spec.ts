@@ -778,6 +778,33 @@ describe('generate_structure_figure render outcome mapping', () => {
     }
   })
 
+  it('manifest 缺 modelPaths 或视图条目非法时报 tool_execution_failed，不是裸 TypeError', async () => {
+    const dir = tempDir()
+    const model = writeModel(dir, 'a.step')
+    const view = { name: 'iso', kind: 'view', order: 0, path: 'x.svg', bbox: [0, 0, 1, 1], anchors: [] }
+    const cases: readonly (readonly [string, unknown])[] = [
+      ['缺 modelPaths', { figureNumber: 1, views: [view] }],
+      ['modelPaths 元素不是字符串', { figureNumber: 1, modelPaths: [1], views: [view] }],
+      ['视图为 null', { figureNumber: 1, modelPaths: [model], views: [null] }],
+      ['视图缺 name/path', { figureNumber: 1, modelPaths: [model], views: [{ ...view, name: undefined }] }],
+    ]
+    try {
+      for (const [label, manifest] of cases) {
+        const render = (spec: StructureRenderSpec): Promise<StructureRenderOutcome> => {
+          mkdirSync(spec.outputDir, { recursive: true })
+          const manifestPath = join(spec.outputDir, STRUCTURE_MANIFEST_FILENAME)
+          writeFileSync(manifestPath, JSON.stringify(manifest))
+          return Promise.resolve({ ok: true, manifestPath })
+        }
+        const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
+        await expect(tool.execute({ model_path: model, views: ['iso'] }, exec), label)
+          .rejects.toMatchObject({ code: 'tool_execution_failed' })
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('manifest 的逐零件几何事实非法时报 tool_execution_failed', async () => {
     const dir = tempDir()
     const model = writeModel(dir, 'a.step')

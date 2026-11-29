@@ -18,7 +18,7 @@
 import { formatCnNumber, parseCnNumber } from '@deepseek-ai/dsh-patent-core'
 import { CN_SECTION_NUMERAL } from './documentCompliance.ts'
 import { DocumentRenderError } from './errors.ts'
-import { findMatchingCloseTag } from './htmlScan.ts'
+import { findMatchingCloseTag, indentStartOf, visibleText } from './htmlScan.ts'
 
 /** 折叠标记：`data-omit-if-empty` 的值是被绑定槽位的 id。 */
 const OMIT_BLOCK_RE = /<([A-Za-z][A-Za-z0-9]*)[^>]*\bdata-omit-if-empty=["']([^"']+)["'][^>]*>/g
@@ -29,11 +29,11 @@ const HEADING_RE = /<h([1-6])([^>]*)>([\s\S]*?)<\/h\1>/gi
 /** 块内第一个标题（折叠告警用标题文本报出被删的是哪一节）。 */
 const FIRST_HEADING_RE = /<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i
 
-/** 章节级标题的中文序号（含缩进，供重写时保留原有缩进）。 */
-const SECTION_NUMBER_RE = new RegExp(`^([ \\t]*)(${CN_SECTION_NUMERAL})、`)
+/** 章节级标题的中文序号（缩进可以是换行与任意空白，重写时原样保留）。 */
+const SECTION_NUMBER_RE = new RegExp(`^(\\s*)(${CN_SECTION_NUMERAL})、`)
 
 /** 小节标题的 `<节号>.` 前缀；只取第一段数字，`7.1.2` 这类三级编号改写节号后仍保留其余段。 */
-const SUBSECTION_NUMBER_RE = /^([ \t]*)(\d+)(?=\.\d)/
+const SUBSECTION_NUMBER_RE = /^(\s*)(\d+)(?=\.\d)/
 
 /** 被折叠的一个块。 */
 interface FoldedSection {
@@ -52,24 +52,45 @@ interface SectionFoldResult {
 }
 
 /**
- * 去掉标签取可见文本，空白折叠为单空格。
+ * 只去掉标签，保留空白与换行：重编号要按可见字符的位置定位。
  * @param html - HTML 片段。
- * @returns 可见文本。
+ * @returns 去掉标签后的文本。
  */
-function visibleText(html: string): string {
-  return html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+function visibleWithoutTags(html: string): string {
+  return html.replace(/<[^>]*>/g, '')
 }
 
 /**
- * 块起始行的行首下标：连同整行缩进一起移除，成品里不留空白行。
- * @param html - HTML 文本。
- * @param index - 块的起始下标。
- * @returns 行首下标。
+ * 把可见文本区间 `[start, end)` 替换为 `replacement`，区间内的标签原样保留。
+ *
+ * 标题序号可能被行内标签包着（`<span>一、</span>` 或 `<span>一</span>、`），
+ * 直接按原始下标截断会吞掉中间的标签；这里逐 token 输出，只改写可见字符。
+ * @param inner - 标题元素的 innerHTML。
+ * @param start - 区间起点（可见字符序号）。
+ * @param end - 区间终点（可见字符序号，不含）。
+ * @param replacement - 写入的文本。
+ * @returns 改写后的 innerHTML。
  */
-function lineStartOf(html: string, index: number): number {
-  let start = index
-  while (start > 0 && (html[start - 1] === ' ' || html[start - 1] === '\t')) start -= 1
-  return start
+function rewriteVisibleRange(inner: string, start: number, end: number, replacement: string): string {
+  let out = ''
+  let visible = 0
+  let replaced = false
+  for (const token of inner.matchAll(/<[^>]*>|[^<]/g)) {
+    if (token[0].startsWith('<')) {
+      out += token[0]
+      continue
+    }
+    if (visible >= start && visible < end) {
+      if (!replaced) {
+        out += replacement
+        replaced = true
+      }
+    } else {
+      out += token[0]
+    }
+    visible += 1
+  }
+  return out
 }
 
 /**
@@ -124,7 +145,7 @@ export function foldEmptyOptionalSections(html: string, present: ReadonlySet<str
     const blockEnd = closeStart + closeTag.length
     folded.push({ id, title: blockTitle(result.slice(openEnd, closeStart), id) })
     const lineEnd = result.startsWith('\n', blockEnd) ? blockEnd + 1 : blockEnd
-    const lineStart = lineStartOf(result, match.index)
+    const lineStart = indentStartOf(result, match.index)
     result = result.slice(0, lineStart) + result.slice(lineEnd)
     from = lineStart
   }
@@ -160,7 +181,8 @@ export function renumberSections(html: string): string {
     const start = match.index
     /* v8 ignore next -- 捕获组 3 由 HEADING_RE 保证存在；空值分支只为满足 noUncheckedIndexedAccess。 */
     const inner = match[3] ?? ''
-    const numbered = Number(match[1]) === sectionLevel ? SECTION_NUMBER_RE.exec(inner) : null
+    const text = visibleWithoutTags(inner)
+    const numbered = Number(match[1]) === sectionLevel ? SECTION_NUMBER_RE.exec(text) : null
     let next: string | undefined
     if (numbered !== null) {
       /* v8 ignore next -- 捕获组 2 由 SECTION_NUMBER_RE 保证存在。 */
@@ -171,12 +193,13 @@ export function renumberSections(html: string): string {
         mapping.set(oldValue, expected)
         /* v8 ignore next -- 捕获组 1 由 SECTION_NUMBER_RE 保证存在。 */
         if (oldValue !== expected) {
-          // 「、」由本处补回：numbered[0] 含数码与后缀，整体换掉时后缀必须重新写。
-          next = `${numbered[1] ?? ''}${formatCnNumber(expected)}、${inner.slice(numbered[0].length)}`
+          // 只换数码本身：「、」与行内标签原样保留，序号被标签包着时也不会丢掉标签。
+          const lead = numbered[1] ?? ''
+          next = rewriteVisibleRange(inner, lead.length, lead.length + (numbered[2] ?? '').length, formatCnNumber(expected))
         }
       }
     } else {
-      const sub = SUBSECTION_NUMBER_RE.exec(inner)
+      const sub = SUBSECTION_NUMBER_RE.exec(text)
       if (sub !== null) {
         /* v8 ignore next -- 捕获组 1 由 SUBSECTION_NUMBER_RE 保证存在。 */
         const lead = sub[1] ?? ''
@@ -186,7 +209,7 @@ export function renumberSections(html: string): string {
         const target = mapping.get(oldPrefix)
         if (target !== undefined && target !== oldPrefix) {
           // 只换节号本身：`.1`、`.1.2` 等等级后缀原样留着，节内小节序不因折叠而变。
-          next = `${lead}${target}${inner.slice(lead.length + digits.length)}`
+          next = rewriteVisibleRange(inner, lead.length, lead.length + digits.length, String(target))
         }
       }
     }

@@ -12,7 +12,7 @@
 
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 
-import { findMatchingCloseTag } from './htmlScan.ts'
+import { createTagPattern, findMatchingCloseTag } from './htmlScan.ts'
 
 /** 声明「本节内逐段编号」的属性名；属性值同时给出编号形态。 */
 const PARAGRAPH_NUMBERING_ATTRIBUTE = 'data-paragraph-numbering'
@@ -105,20 +105,22 @@ interface NumberInsertion {
  */
 function numberRegion(region: string, exemplar: NumberExemplar): { html: string; count: number } {
   const insertions: NumberInsertion[] = []
-  const tagRe = /<\/?([A-Za-z][A-Za-z0-9]*)\b[^>]*>/g
+  const tagRe = createTagPattern()
   let excludedDepth = 0
   let count = 0
   let match: RegExpExecArray | null
   while ((match = tagRe.exec(region)) !== null) {
-    // 标签名与配对判定都从 token 文本取，不索引捕获组：正则保证组参与匹配，索引取值只会多出一条不可达的空值回退分支（与 htmlScan.findMatchingCloseTag 同一写法）。
-    const name = match[0].replace(/^<\/?([A-Za-z][A-Za-z0-9]*).*/, '$1').toLowerCase()
-    const isClose = region[match.index + 1] === '/'
-    if (EXCLUDED_CONTAINERS.has(name)) {
+    const name = match.groups?.name
+    // 注释与 script/style 不是结构：其中的 `<p>`、`</li>` 只是文本，不参与编号。
+    if (name === undefined) continue
+    const tagName = name.toLowerCase()
+    const isClose = region.charAt(match.index + 1) === '/'
+    if (EXCLUDED_CONTAINERS.has(tagName)) {
       excludedDepth += isClose ? -1 : 1
       continue
     }
     if (excludedDepth > 0) continue
-    if (isClose || !NUMBERABLE_TAGS.has(name)) continue
+    if (isClose || !NUMBERABLE_TAGS.has(tagName)) continue
     const innerStart = match.index + match[0].length
     /* v8 ignore start -- 区间落在外层已配对的闭合标签之内，同样的配对扫描不会二次失配 */
     const closeStart = findMatchingCloseTag(region, innerStart)

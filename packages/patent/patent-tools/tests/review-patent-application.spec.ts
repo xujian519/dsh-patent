@@ -150,6 +150,16 @@ describe('review_patent_application: 工具边界', () => {
     })).rejects.toThrow(/figure_number 必须是正整数/)
   })
 
+  it('drawing_count 非正整数时拒绝调用，不把它写进报告文案', async () => {
+    for (const drawing_count of [0, -3]) {
+      await expect(run({ claims: CLAIMS, has_drawings: true, drawing_count }))
+        .rejects.toThrow(/drawing_count 必须是正整数/)
+    }
+    // 小数由 schema 的 integer 拒绝。
+    await expect(run({ claims: CLAIMS, has_drawings: true, drawing_count: 2.5 }))
+      .rejects.toThrow(/drawing_count/)
+  })
+
   it('max_claims 透传触发 claim-count', async () => {
     const value = await run({ claims: TWO_CLAIMS, max_claims: 1 })
     expect(value.findings.some(finding => finding.rule === 'claim-count')).toBe(true)

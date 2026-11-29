@@ -3412,24 +3412,24 @@ export type NuoRequestChannel = (typeof NUO_REQUEST_CHANNELS)[number]
 - `source`: [`packages/patent/patent-deadline/src/index.ts:98`](../packages/patent/patent-deadline/src/index.ts)
 
 ```ts config-catalog
-/** Model-facing patent-deadline plugin configuration. */
+/** Model-facing patent-deadline plugin configuration, after schemastery validation. */
 export interface Config {
   /** Directory holding `cn-holidays.yaml`; defaults to the packaged calendar. */
   calendarDir?: string
   /** Warn when an end date falls within this many days (deployment policy, not a legal period). */
-  reminderLeadDays?: number
+  reminderLeadDays: number
   /** Years of future annual fees to report (deployment policy, not a legal period). */
-  annuityHorizonYears?: number
+  annuityHorizonYears: number
   /** IANA zone in which "today" is read; defaults to Asia/Shanghai. */
-  timeZone?: string
+  timeZone: string
   /**
    * Publish the evaluator as the `patentDeadline` Cordis service. Defaults to
    * false so the preset mount stays tool-only; a root-domain mount sets it to
    * true so a sibling plugin can consume the same evaluator.
    */
-  provideService?: boolean
+  provideService: boolean
   /** Register the `patent_deadlines` tool. Defaults to true; a service-only mount sets it to false. */
-  exposeTool?: boolean
+  exposeTool: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-deadline -->
@@ -3675,10 +3675,12 @@ export interface Config {
   deliveryGateDigestMode: 'shadow' | 'enforce'
   /**
    * Citation gate: before a listed delivery tool runs, every citation in its
-   * text arguments must pass the shipped patent index and, for 民法典 and
-   * 民事诉讼法, the legal-law index. A citation that is out of range, absent
-   * from the index, unverified, or narrowed to a missing paragraph or item
-   * denies the call.
+   * text arguments must pass the shipped patent index and, for the four civil
+   * statutes the legal-law extractor recognizes unconditionally (民法典,
+   * 民事诉讼法, 劳动合同法, 公司法), the legal-law index. A civil statute
+   * outside that index is skipped rather than denied. A citation that is out of
+   * range, absent from the index, unverified, or narrowed to a missing
+   * paragraph or item denies the call.
    */
   citationGate: CitationGateEntry[]
   /** When true, review-level violations block without an approval round-trip (unattended fail-closed). */

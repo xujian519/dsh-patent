@@ -13,3 +13,28 @@
   font-size: 13px;
   line-height: 20px;
 }
+
+.emptyText {
+  margin: 0;
+}
+
+.continueButton {
+  margin-top: 10px;
+  padding: 5px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.continueButton:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+@media (hover: hover) {
+  .continueButton:hover {
+    border-color: var(--dsw-alias-state-business-primary);
+  }
+}

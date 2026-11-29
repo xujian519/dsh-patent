@@ -306,8 +306,15 @@ describe('checkDocumentCompliance · 修改对照表与修改后独权全文互�
     expect(checkDocumentCompliance(amendmentDoc(['全文替换'], '权利要求 3：一种装置。'))).toEqual([])
   })
 
-  it('全文没有权项号时不报', () => {
-    expect(checkDocumentCompliance(amendmentDoc(['权1'], '一种装置，其特征在于……'))).toEqual([])
+  it('全文块没有以权项号开头时报出，不再静默通过', () => {
+    const issues = checkDocumentCompliance(amendmentDoc(['权1'], '一种装置，其特征在于……'))
+    expect(issues.map(issue => issue.rule)).toEqual(['amendment-cross-reference'])
+    expect(issues[0]?.message).toContain('没有以权项号开头')
+  })
+
+  it('正文里的从属引用不当作本块的权项号', () => {
+    const html = amendmentDoc(['权1'], '<strong>权利要求 1：</strong>一种装置，根据权利要求 2 所述……。')
+    expect(checkDocumentCompliance(html)).toEqual([])
   })
 
   it('章节里没有表或没有「本次修改」章节时都不报', () => {

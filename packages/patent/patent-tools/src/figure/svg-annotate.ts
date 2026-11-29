@@ -36,11 +36,13 @@ export type SvgAnnotateReference = {
   numeral: string
 }
 
-/** 标注结果：新 SVG 文本 + 未命中警告。 */
+/** 标注结果：新 SVG 文本 + 未命中警告 + 已落图的参考数。 */
 type SvgAnnotateResult = {
   svg: string
   /** 未在任何文本元素中匹配到的参考 label（按传入顺序）。 */
   warnings: string[]
+  /** 至少命中一个文本元素的参考数（请求数与已落图数可能不同）。 */
+  matchedReferences: number
 }
 
 /** 默认 SVG 输入大小上限（字节）。 */
@@ -183,14 +185,14 @@ export function assertAnnotationInput(
  * @param svgText - 原始 SVG 文本（Graphviz 输出或同结构 SVG）。
  * @param references - 参考标号列表。
  * @param maxBytes - 输入大小上限（默认 {@link DEFAULT_SVG_MAX_BYTES}）。
- * @returns 标注后的 SVG 文本与未命中警告。
+ * @returns 标注后的 SVG 文本、未命中警告与已落图的参考数。
  */
 export function annotateSvg(
   svgText: string,
   references: readonly SvgAnnotateReference[],
   maxBytes: number = DEFAULT_SVG_MAX_BYTES,
 ): SvgAnnotateResult {
-  if (!assertAnnotationInput(svgText, references, maxBytes)) return { svg: svgText, warnings: [] }
+  if (!assertAnnotationInput(svgText, references, maxBytes)) return { svg: svgText, warnings: [], matchedReferences: 0 }
 
   const source = stripLeaderAnnotations(svgText)
   const matched = new Set<number>()
@@ -232,7 +234,7 @@ export function annotateSvg(
     .map((ref, index) => ({ ref, index }))
     .filter(({ index }) => !matched.has(index))
     .map(({ ref }) => ref.label)
-  return { svg: result, warnings }
+  return { svg: result, warnings, matchedReferences: matched.size }
 }
 
 /** 移除 XML 标签（用于提取文本内容做匹配比较）。 */

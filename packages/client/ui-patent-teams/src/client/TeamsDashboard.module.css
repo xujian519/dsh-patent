@@ -253,6 +253,10 @@
   animation: sweep 1.8s linear infinite;
 }
 
+.segFailed {
+  background: var(--dsw-alias-state-error-primary);
+}
+
 .segWaiting {
   background: var(--dsw-alias-state-warn-primary);
 }
@@ -286,6 +290,10 @@
 
 .legendRunning {
   background: var(--dsw-alias-state-business-primary);
+}
+
+.legendFailed {
+  background: var(--dsw-alias-state-error-primary);
 }
 
 .legendWaiting {
@@ -358,6 +366,12 @@
   color: var(--dsw-alias-label-primary-inverted);
   font-size: 16px;
   font-weight: 500;
+}
+
+/* Member gradients are fixed dark hues rather than theme tokens, so the
+   monogram keeps one text colour that reaches 4.5:1 in both themes. */
+.memberAvatar {
+  color: var(--dsw-alias-label-on-color);
 }
 
 .memberBody {
@@ -521,8 +535,10 @@
   stroke-width: 2.2;
 }
 
+/* Off-chain edges and nodes must stay legible, not disappear: the dimmed
+   state still carries the dependency graph while the hovered chain stands out. */
 .dagEdgeDim {
-  opacity: 0.22;
+  opacity: 0.45;
 }
 
 /* `box-sizing: border-box` keeps the rendered box equal to the 140 × 76
@@ -537,8 +553,9 @@
   gap: 2px;
   justify-content: center;
   width: 140px;
-  min-height: 76px;
+  height: 76px;
   padding: 6px 9px 6px 11px;
+  overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-2);
@@ -555,7 +572,7 @@
 }
 
 .dagNodeDim {
-  opacity: 0.28;
+  opacity: 0.55;
 }
 
 .dagNodeGated {

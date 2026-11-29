@@ -108,6 +108,23 @@ describe('triz_contradiction_analysis', () => {
     })
   })
 
+  it('转交 exec.signal；调用中取消时返回 tool_aborted 而不是失败结果', async () => {
+    const controller = new AbortController()
+    const seen: (AbortSignal | undefined)[] = []
+    const model: PatentModelPort = {
+      stream: async function* (_request, signal) {
+        seen.push(signal)
+        controller.abort()
+        yield { type: 'delta' as const, text: '{}' }
+        yield { type: 'done' as const }
+      },
+    }
+    const tool = createTrizContradictionAnalysisTool({ model })
+    await expect(tool.execute({ text: SOURCE }, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+    expect(seen[0]).toBe(controller.signal)
+  })
+
   it('物理矛盾的方案方向只计入 candidate_skips，不折出候选', async () => {
     const model = jsonModel(JSON.stringify({
       contradictions: [{

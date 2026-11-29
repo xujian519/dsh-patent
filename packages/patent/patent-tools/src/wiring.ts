@@ -28,6 +28,7 @@ import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, o
 import type { ExportFigurePort, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
 import { PatentToolError } from './error.ts'
+import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { auditFilingDraft, renderFilingFormDenial } from './tool/internal/filing-form-audit.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
 import { createPatentSearchTool } from './tool/patent-search.ts'
@@ -36,7 +37,7 @@ import { createPatentLegalStatusTool } from './tool/patent-legal-status.ts'
 import { createPatentCaseSearchTool } from './tool/patent-case-search.ts'
 import { createLawSearchTool } from './tool/law-search.ts'
 import { createPatentCorpusStatusTool } from './tool/patent-corpus-status.ts'
-import { createPatentWikiSearchTool } from './tool/patent-wiki-search.ts'
+import { createPatentWikiSearchTool, type PatentWikiSearchDeps } from './tool/patent-wiki-search.ts'
 import { createPatentKgQueryTool, type KgAdapter } from './tool/patent-kg-query.ts'
 import { createPatentEvalTool } from './tool/patent-eval.ts'
 import { createPatentAnalysisReportTool } from './tool/patent-analysis-report.ts'
@@ -106,34 +107,6 @@ function resolveRenderBudgets(config: Config): {
   }
 }
 
-/**
- * 从 Config 或部署默认路由解析 provider/model（agent-default-model 宿主服务）。
- * @param ctx - 插件上下文，用来读取宿主默认模型。
- * @param config - 插件配置。
- * @returns 解析出的路由；两者都未配置且宿主没有默认选择时为 undefined。
- * @throws PatentToolError `setup_required` 当 provider 与 model 只配置了一个——
- * 只配一半的意图无法猜，静默改用宿主默认模型会让调用落到错误的模型上。
- */
-function resolveModelRoute(ctx: Context, config: Config): { provider: string; model: string } | undefined {
-  if (config.provider !== undefined && config.model !== undefined) {
-    return { provider: config.provider, model: config.model }
-  }
-  if (config.provider !== undefined || config.model !== undefined) {
-    throw new PatentToolError(
-      'setup_required',
-      `provider 与 model 必须同时配置（当前只配置了 ${config.provider === undefined ? 'model' : 'provider'}）：`
-      + '只配一半会被静默忽略并改用宿主默认模型，可能落到未预期的模型上。',
-      { provider: config.provider, model: config.model },
-    )
-  }
-  const defaults = ctx.get('agentDefaultModel') as { currentSelection: () => { provider: string; model: string } } | undefined
-  const selection = defaults?.currentSelection()
-  if (selection !== undefined && selection.provider !== '' && selection.model !== '') {
-    return { provider: selection.provider, model: selection.model }
-  }
-  return undefined
-}
-
 /** The harness llm streaming service, when mounted. */
 function resolveLlm(ctx: Context): { stream: (o: GenerateOptions) => AsyncIterable<StreamChunk> } | undefined {
   return ctx.get('llm')
@@ -189,15 +162,6 @@ function buildFigureModelPort(ctx: Context, config: Config): PatentModelPort | u
 /** The harness attachment store (ctx 'attachments'), when mounted. */
 function resolveAttachments(ctx: Context): { saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> } | undefined {
   return ctx.get('attachments')
-}
-
-/** Resolve the Config figure-model route for the image gate: imageModel override, else provider/model, else the deployment default. */
-function figureRoute(ctx: Context, config: Config): { provider: string; model: string } | undefined {
-  const imageModel = config.imageModel
-  if (imageModel !== undefined && imageModel.provider !== undefined && imageModel.model !== undefined) {
-    return { provider: imageModel.provider, model: imageModel.model }
-  }
-  return resolveModelRoute(ctx, config)
 }
 
 /**
@@ -409,11 +373,18 @@ function registerKnowledgeTools(wiring: PatentToolWiring): void {
       corpusInfo: () => knowledge.corpusInfo(),
       dbPath: knowledge.paths.queryDbPath,
     }))
-    wiring.ctx.tools.register(createPatentWikiSearchTool({
-      searchIn: (prefix, keyword, limit) => knowledge.wikiCardsIn(prefix, keyword, limit),
-      formatAsContext: (id, maxChars) => knowledge.wikiContext(id, maxChars),
-      wikiDir: knowledge.paths.wikiDir,
-    }))
+    // The wiki corpus is a separate directory from knowledge.db: without it the
+    // loader degrades to empty results, so wire the searcher only when the data
+    // exists and let the tool report setup_required otherwise (same split as KG).
+    const wikiDir = knowledge.paths.wikiDir
+    const wikiDeps: PatentWikiSearchDeps = existsSync(wikiDir)
+      ? {
+        searchIn: (prefix, keyword, limit) => knowledge.wikiCardsIn(prefix, keyword, limit),
+        formatAsContext: (id, maxChars) => knowledge.wikiContext(id, maxChars),
+        wikiDir,
+      }
+      : { wikiDir }
+    wiring.ctx.tools.register(createPatentWikiSearchTool(wikiDeps))
     if (existsSync(knowledge.paths.queryDbPath)) {
       // The service owns the one read-only knowledge-graph handle and closes it when
       // its fiber unloads; the tool queries that handle, so no second store with

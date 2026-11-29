@@ -1,0 +1,16 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:patent-teams/task-gated","kind":"event","event":"patent-teams/task-gated","surface":false,"digest":"3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "3d1ab8c89ef52042": {"kind":"object","properties":[{"name":"data","type":"72cd9e87dd75ed66","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"8d057abde6f21a03","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "72cd9e87dd75ed66": {"kind":"object","properties":[{"name":"failures","type":"93c33d9687613293","optional":false},{"name":"feedback","type":"4cd48f3e5108bd6e","optional":false},{"name":"score","type":"0657d3ca5ac4e7bf","optional":false},{"name":"status","type":"4cd48f3e5108bd6e","optional":true},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "8d057abde6f21a03": {"kind":"literal","value":"patent-teams/task-gated"},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true}
+  }
+}

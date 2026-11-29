@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { avatarGradient } from './teams-avatar.ts'
 import {
-  dagDependencyChain, layoutTeamsDag, memberTaskBinding, taskSegments,
+  captainDispatch, dagDependencyChain, layoutTeamsDag, memberTaskBinding, taskSegments,
 } from './teams-dag.ts'
 import type {
   PatentTeamsCardData, PatentTeamsCardTask, TeamsActivityEntry,
@@ -164,6 +164,7 @@ export function TeamsDashboard({ team, running, openSession, t }: {
   const [pinnedId, setPinnedId] = useState<string | null>(null)
   const layout = useMemo(() => layoutTeamsDag(team.tasks), [team.tasks])
   const segments = useMemo(() => taskSegments(team.tasks), [team.tasks])
+  const dispatch = useMemo(() => captainDispatch(team.tasks, team.members), [team.tasks, team.members])
   // Hovering previews a chain over the pinned one: a pinned node must not
   // shadow every later hover, or the hint's promise stops holding.
   const activeId = hoveredId ?? pinnedId
@@ -177,14 +178,14 @@ export function TeamsDashboard({ team, running, openSession, t }: {
       <div className={css.hero}>
         <div className={css.teamId}>
           <span className={css.glyph} aria-hidden>{monogram(team.name)}</span>
-          <span className={css.teamIdText}>
+          <div className={css.teamIdText}>
             <span className={css.teamName}>{team.name}</span>{' '}
             <span className={cx(css.statusPill, team.status === 'active' ? css.pillLive : '')}>
               <span className={css.pillDot} aria-hidden />
               {t(STATUS_KEYS[team.status])}
             </span>
             {team.description === undefined ? null : <p className={css.description}>{team.description}</p>}
-          </span>
+          </div>
         </div>
         <div className={css.metrics}>
           <span className={css.metric}>
@@ -207,6 +208,7 @@ export function TeamsDashboard({ team, running, openSession, t }: {
         <div className={css.segBar} role="img" aria-label={t('dash.tasksProgress', { done: team.completedTasks, total: team.tasks.length })}>
           {segments.done === 0 ? null : <span className={cx(css.seg, css.segDone)} style={{ flexGrow: segments.done }} />}
           {segments.running === 0 ? null : <span className={cx(css.seg, css.segRunning)} style={{ flexGrow: segments.running }} />}
+          {segments.failed === 0 ? null : <span className={cx(css.seg, css.segFailed)} style={{ flexGrow: segments.failed }} />}
           {segments.waiting === 0 ? null : <span className={cx(css.seg, css.segWaiting)} style={{ flexGrow: segments.waiting }} />}
         </div>
         <div className={css.legend}>
@@ -217,6 +219,10 @@ export function TeamsDashboard({ team, running, openSession, t }: {
           <span className={css.legendItem}>
             <span className={cx(css.legendSwatch, css.legendRunning)} aria-hidden />
             {t('dash.legendRunning')} <span className={css.legendNum}>{segments.running}</span>
+          </span>
+          <span className={css.legendItem}>
+            <span className={cx(css.legendSwatch, css.legendFailed)} aria-hidden />
+            {t('dash.legendFailed')} <span className={css.legendNum}>{segments.failed}</span>
           </span>
           <span className={css.legendItem}>
             <span className={cx(css.legendSwatch, css.legendWaiting)} aria-hidden />
@@ -243,7 +249,7 @@ export function TeamsDashboard({ team, running, openSession, t }: {
               </span>
               <span className={css.memberTask}>
                 <span className={css.taskSubject}>
-                  {t('member.captainSummary', { count: team.tasks.length, members: team.members.length })}
+                  {t('member.captainSummary', { count: dispatch.tasks, members: dispatch.members })}
                 </span>
               </span>
             </span>
@@ -260,7 +266,7 @@ export function TeamsDashboard({ team, running, openSession, t }: {
             const body = (
               <>
                 <span
-                  className={css.avatar}
+                  className={cx(css.avatar, css.memberAvatar)}
                   style={{ background: avatarGradient(member.memberId) }}
                   aria-hidden
                 >

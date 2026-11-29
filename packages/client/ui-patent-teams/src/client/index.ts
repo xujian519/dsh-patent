@@ -24,7 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { TeamsCard } from './TeamsCard.tsx'
 import { TeamsView } from './TeamsView.tsx'
-import { en, NS, zh, type PatentTeamsKey } from './locales.ts'
+import { de, en, es, fr, ja, NS, pt, ru, zh, type PatentTeamsKey } from './locales.ts'
 import { patentTeamsCardDefinition } from './teams-definition.ts'
 import { PATENT_TEAMS_TARGET, patentTeamsViewDefinition, patentTeamsViewSourceDefinition } from './teams-view.ts'
 
@@ -43,7 +43,7 @@ export function apply(ctx: ClientContext): void {
   ctx.uiConversation.events.register(patentTeamsCardDefinition)
   ctx.uiConversation.events.register(patentTeamsViewSourceDefinition)
   ctx.uiConversation.views.register(patentTeamsViewDefinition)
-  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-patent-teams: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-patent-teams: dictionaries')
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
     key: 'patent-teams',

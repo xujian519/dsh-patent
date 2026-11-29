@@ -115,6 +115,23 @@ describe('applyParagraphNumbering', () => {
     const source = wrap('<p>甲</p>', 'data-paragraph-numbering="段落"')
     expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0 })
   })
+
+  it('注释与 script/style 中的段落不参与编号，也不打断配对', () => {
+    const { html, numbered } = applyParagraphNumbering(wrap(
+      '<!-- <p>注释</p> -->'
+      + '<style>p::before { content: "<p>"; }</style>'
+      + '<script>const tpl = "<p>脚本</p>";</script>'
+      + '<p>甲</p>'
+      + '<p>乙<script>const close = "</p>";</script>丙</p>'
+      + '<p>丁</p>',
+    ))
+    expect(numbered).toBe(3)
+    expect(html).toContain('<p>[0001] 甲</p>')
+    expect(html).toContain('<p>[0002] 乙<script>const close = "</p>";</script>丙</p>')
+    expect(html).toContain('<p>[0003] 丁</p>')
+    expect(html).toContain('<!-- <p>注释</p> -->')
+    expect(html).toContain('<script>const tpl = "<p>脚本</p>";</script>')
+  })
 })
 
 describe('renderPatentDocument 段落编号', () => {

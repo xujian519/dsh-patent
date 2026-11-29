@@ -1,4 +1,5 @@
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -21,7 +22,6 @@ import type {
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
@@ -337,7 +337,7 @@ async function setup(
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(TerminalSessionService)
   const stub = stubBackend(initialMode)
@@ -352,8 +352,8 @@ describe('tool-pwsh-persistent', () => {
       backendType: 'stub',
       description: 'deployment-specific persistent shell',
     })
-    const schema = ctx.tools.schemas()[0]
-    expect(ctx.tools.schemas().map(item => item.name)).toEqual(['pwsh'])
+    const schema = ctx.tools.getAll()[0]
+    expect(ctx.tools.getAll().map(item => item.name)).toEqual(['pwsh'])
     expect(schema?.description).toBe('deployment-specific persistent shell')
     expect(schema?.parameters).toMatchObject({
       required: ['command'],
@@ -372,7 +372,7 @@ describe('tool-pwsh-persistent', () => {
     expect(stub.sessions).toHaveLength(2)
 
     await fiber.dispose()
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.tools.getAll()).toEqual([])
     expect(ctx.tools.get('pwsh')).toBeUndefined()
   })
 
@@ -821,7 +821,7 @@ describe('tool-pwsh-persistent', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRegistry)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(TerminalSessionService)
     const spawnStarted = Promise.withResolvers<undefined>()

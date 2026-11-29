@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '../src/index.ts'
 
 /** The schema defaults, so mounts receive a complete validated Config. */
@@ -23,6 +24,7 @@ async function install(overrides: Partial<Pkg.Config> = {}) {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   const fiber = await ctx.plugin(Pkg, config(overrides))
   return { ctx, fiber }
 }
@@ -52,20 +54,20 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('registers patent_deadlines and unregisters it on dispose (HMR-safety)', async () => {
     const { ctx, fiber } = await install()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_deadlines')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_deadlines')).toBe(false)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(false)
   })
 
   it('stays tool-only by default: no patentDeadline service is published', async () => {
     const { ctx } = await install()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_deadlines')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(true)
     expect(ctx.get('patentDeadline')).toBeUndefined()
   })
 
   it('publishes the patentDeadline service without a tool when mounted service-only', async () => {
     const { ctx, fiber } = await install({ provideService: true, exposeTool: false })
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_deadlines')).toBe(false)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(false)
     const service = ctx.get('patentDeadline')
     expect(service).toBeDefined()
     expect(service?.calendarCoverage().years.length).toBeGreaterThan(0)
@@ -85,7 +87,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('publishes the service and the tool when both roles are requested', async () => {
     const { ctx } = await install({ provideService: true })
-    expect(ctx.tools.schemas().some(schema => schema.name === 'patent_deadlines')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(true)
     expect(ctx.get('patentDeadline')).toBeDefined()
   })
 
@@ -94,6 +96,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, config({ provideService: false, exposeTool: false }))).rejects.toThrow(/不能同时为 false/)
   })
 
@@ -102,6 +105,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, config({ reminderLeadDays: -1 }))).rejects.toThrow()
   })
 
@@ -110,6 +114,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, config({ timeZone: 'Not/AZone' }))).rejects.toThrow()
   })
 
@@ -118,6 +123,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, config({ calendarDir: '/nonexistent/calendar-dir' }))).rejects.toThrow(/无法读取工作日历资产/)
   })
 })

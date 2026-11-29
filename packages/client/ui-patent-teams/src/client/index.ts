@@ -10,7 +10,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: pulls the ui-workspace Context merge (ctx.uiWorkspace).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -28,7 +28,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh, type PatentTeamsKey } from './local
 import { patentTeamsCardDefinition } from './teams-definition.ts'
 import { PATENT_TEAMS_TARGET, patentTeamsViewDefinition, patentTeamsViewSourceDefinition } from './teams-view.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Patent-teams card and Teams-view copy. */
     patentTeams: PatentTeamsKey

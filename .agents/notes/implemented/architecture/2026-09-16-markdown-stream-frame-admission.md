@@ -24,7 +24,7 @@ The parser cannot remove this without changing what the user sees. A cut inside 
 
 **Streaming frames pass a measured admission gate, and the message component retries the frames it held back.**
 
-- `packages/client/ui-primitives/src/markdown/stream-frame-gate.ts` owns the policy. A frame is claimed before it runs and measured as it completes; a frame above `STREAM_FRAME_BUDGET_MS` (4 ms — a quarter of a 60 Hz frame) makes the following frames due only after `measured cost × STREAM_FRAME_DELAY_FACTOR` (3).
+- `packages/client/ui-primitives/src/client/markdown/stream-frame-gate.ts` owns the policy. A frame is claimed before it runs and measured as it completes; a frame above `STREAM_FRAME_BUDGET_MS` (4 ms — a quarter of a 60 Hz frame) makes the following frames due only after `measured cost × STREAM_FRAME_DELAY_FACTOR` (3).
 - A source shorter than `STREAM_FRAME_MIN_SOURCE_CHARS` (4096) is admitted whatever it costs. The slowest grammar here measures 0.7 ms/KB, so a reply that short cannot re-parse its way past the budget; holding one back would only let a one-off scheduler pause delay a short reply.
 - A held-back frame returns the previous frame's element array, so React commits nothing and the cached tail elements are reused unchanged.
 - The held-back text is never dropped: `MarkdownText` schedules `setTimeout(retryFrame, delayMs)` after any frame that did not render, and the retry re-renders the current prop. A held-back frame therefore lands on its own, without waiting for another chunk.

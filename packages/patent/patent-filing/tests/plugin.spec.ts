@@ -6,6 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '@deepseek-ai/dsh-patent-filing'
 import { DEFAULT_ENGINE_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-filing'
 import { fakeSubprocess, stdoutHandle } from './helpers.ts'
@@ -87,13 +88,14 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       ctx.provide('subprocess', fakeSubprocess(() => stdoutHandle(BUILD_REPORT)).spawner)
       const fiber = await ctx.plugin(Pkg, { pythonPath: python.path })
-      const names = ctx.tools.schemas().map(schema => schema.name)
+      const names = ctx.tools.getAll().map(schema => schema.name)
       expect(names).toContain('build_patent_filing')
       expect(names).toContain('verify_patent_filing')
       await fiber.dispose()
-      const after = ctx.tools.schemas().map(schema => schema.name)
+      const after = ctx.tools.getAll().map(schema => schema.name)
       expect(after).not.toContain('build_patent_filing')
       expect(after).not.toContain('verify_patent_filing')
     } finally {
@@ -108,6 +110,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       ctx.provide('subprocess', fakeSubprocess(() => stdoutHandle(BUILD_REPORT)).spawner)
       Pkg.apply(ctx, Pkg.Config({
         pythonPath: python.path,
@@ -115,7 +118,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
         outputRoot: 'out/docs',
         workbenchCaseRoot: '/cases',
       }))
-      expect(ctx.tools.schemas().some(schema => schema.name === 'build_patent_filing')).toBe(true)
+      expect(ctx.tools.getAll().some(schema => schema.name === 'build_patent_filing')).toBe(true)
     } finally {
       python.cleanup()
     }
@@ -207,9 +210,10 @@ describe('verify report is a domain result, not an infrastructure failure', () =
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       ctx.provide('subprocess', fakeSubprocess(() => stdoutHandle(VERIFY_REPORT)).spawner)
       Pkg.apply(ctx, Pkg.Config({ pythonPath: python.path }))
-      expect(ctx.tools.schemas().some(schema => schema.name === 'verify_patent_filing')).toBe(true)
+      expect(ctx.tools.getAll().some(schema => schema.name === 'verify_patent_filing')).toBe(true)
     } finally {
       python.cleanup()
     }

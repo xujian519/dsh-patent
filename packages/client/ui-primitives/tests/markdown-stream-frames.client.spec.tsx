@@ -10,8 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
 import { MarkdownText } from './markdown-test-components.tsx'
 import { markdownLabels } from './labels.client.ts'
-import { StreamingRenderer } from '../src/markdown/streaming-renderer.ts'
-import { StreamFrameGate, STREAM_FRAME_MIN_SOURCE_CHARS } from '../src/markdown/stream-frame-gate.ts'
+import { StreamingRenderer } from '../src/client/markdown/streaming-renderer.ts'
+import { StreamFrameGate, STREAM_FRAME_MIN_SOURCE_CHARS } from '../src/client/markdown/stream-frame-gate.ts'
 
 afterEach(cleanup)
 
@@ -60,7 +60,7 @@ describe('coalesced streaming frames', () => {
 
   it('renders a rewritten document instead of holding it back', () => {
     const renderer = new StreamingRenderer(markdownLabels, false, steppingGate())
-    renderer.render(SOURCE)
+    void renderer.render(SOURCE)
     const rewritten = renderer.render('totally different document')
     // A non-append rewrite is not this frame's continuation, so it renders inside the cool-down.
     expect(markup(rewritten)).toBe(freshMarkup('totally different document'))

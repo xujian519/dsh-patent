@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createLegalLawIndex } from '../src/baseline.ts'
 import { createLegalLawVerifyTool, type LegalLawVerifyOutput } from '../src/tool/law-verify.ts'
 import type { LegalCitationPolicySet, LegalLawBaseline, LegalLawIndex, LegalLawName } from '../src/types.ts'
@@ -59,6 +60,7 @@ async function host(
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createLegalLawVerifyTool({ baselines: index, policies }))
   return ctx
 }
@@ -192,7 +194,7 @@ describe('legal_law_verify tool', () => {
 
   it('states the zero-byte rule in the model-facing description', async () => {
     const ctx = await host()
-    const schema = ctx.tools.schemas().find(entry => entry.name === 'legal_law_verify')
+    const schema = ctx.tools.getAll().find(entry => entry.name === 'legal_law_verify')
     expect(schema?.description).toContain('zero-byte call cannot stand in for a completed check')
   }, HOST_TIMEOUT)
 

@@ -7,7 +7,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { globalAtomRegistry, globalStageHandlerRegistry } from '@deepseek-ai/dsh-patent-core'
 import * as Pkg from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 /** The shipped citation policy, which the schema also defaults every field to. */
 const SHIPPED = Pkg.DEFAULT_CITATION_POLICY
@@ -77,9 +77,9 @@ describe('@deepseek-ai/dsh-patent-law plugin surface', () => {
 
   it('registers law_verify and unregisters it on dispose (HMR-safety)', async () => {
     const { ctx, fiber } = await install()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'law_verify')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'law_verify')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'law_verify')).toBe(false)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'law_verify')).toBe(false)
   })
 
   it('registers rule-lock and withdraws it on dispose', async () => {

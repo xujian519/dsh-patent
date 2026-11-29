@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { loadWorkCalendar, WorkCalendar } from '../src/work-calendar.ts'
 import { createPatentDeadlinesTool, type PatentDeadlinesOutput } from '../src/tool/patent-deadlines.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -15,6 +16,7 @@ async function host(): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createPatentDeadlinesTool({
     calendar: loadWorkCalendar(),
     reminderLeadDays: 30,
@@ -293,6 +295,7 @@ describe('patent_deadlines tool', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createPatentDeadlinesTool({
       calendar: loadWorkCalendar(),
       reminderLeadDays: 30,
@@ -336,6 +339,7 @@ describe('patent_deadlines tool', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     class BrokenCalendar extends WorkCalendar {
       override rollForward(): never {
         throw new Error('calendar exploded')

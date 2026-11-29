@@ -5,9 +5,9 @@
  * reads (project files); user actions arrive as injected callbacks.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import { VIDEO_PROJECTS_TARGET } from './video-projects.ts'

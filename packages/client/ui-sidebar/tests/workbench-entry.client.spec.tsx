@@ -5,7 +5,7 @@
  * icon size and label class, and with the scheduled-task trigger hidden.
  */
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -38,7 +38,9 @@ function mountRootedShell({ appRoot = true }: { appRoot?: boolean } = {}) {
   let collapsed = false
   const shell = (): ReactNode => (
     <SidebarRoot
+      {...({ useDocumentPortal: () => () => null } as Partial<GlobalStandardProps> as GlobalStandardProps)}
       drawer={false}
+      animating={false}
       collapsed={collapsed} width={300}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       useShortcuts={selector => selector([])}

@@ -8,6 +8,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { loadLegalLawBaselines } from '@deepseek-ai/dsh-legal-law'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -52,6 +53,7 @@ async function mount(): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(PatentRule, {
     rulesDir: rulesDir(),
     citationGate: [{ tool: 'render_patent_document', textArgs: ['draft'] }],
@@ -171,6 +173,7 @@ describe('交付物引用门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(PatentRule, {
       rulesDir: rulesDir(),
       citationGate: [{ tool: 'render_patent_document', textArgs: ['draftt'] }],
@@ -192,6 +195,7 @@ describe('交付物引用门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(PatentRule, { rulesDir: rulesDir() })
     ctx.tools.register(documentTool())
     const result = await call(ctx, '依照专利法第99条。')
@@ -203,6 +207,7 @@ describe('交付物引用门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(documentTool())
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
     await ctx.plugin(PatentRule, {

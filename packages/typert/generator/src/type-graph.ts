@@ -817,7 +817,11 @@ export class TypeGraph {
    * @returns The aliased symbol, or the input when it is not an alias.
    */
   public resolveSymbol(symbol: ts.Symbol): ts.Symbol {
-    return (symbol.flags & ts.SymbolFlags.Alias) === 0 ? symbol : this.checker.getAliasedSymbol(symbol)
+    // A module augmentation reached through `export *` merges into a clone; the
+    // export table keeps the original, so identity checks compare merged symbols.
+    return this.checker.getMergedSymbol(
+      (symbol.flags & ts.SymbolFlags.Alias) === 0 ? symbol : this.checker.getAliasedSymbol(symbol),
+    )
   }
 
   /**

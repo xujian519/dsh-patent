@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { LoadFailure } from '@deepseek-ai/dsh-client-ui-primitives'
+import { LoadFailure } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 describe('LoadFailure', () => {
   it('renders the message as an alert and the localized retry label', () => {

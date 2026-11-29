@@ -4,9 +4,9 @@
  * member activity arrives as the set of member ids currently running.
  */
 import type { ReactNode } from 'react'
-import { StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
+import { StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PatentTeamsCardData, PatentTeamsCardStatus, PatentTeamsCardTask } from './teams-model.ts'
 import type { PatentTeamsKey } from './locales.ts'
 import css from './TeamsSections.module.css'

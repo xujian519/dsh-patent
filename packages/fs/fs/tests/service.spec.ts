@@ -18,7 +18,6 @@ import type {
   FsTarget,
   FsTextWriteOutcome,
   FsWriteIntent,
-  FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
 
 /** A minimal in-memory fake implementing the provider primitives. */
@@ -83,11 +82,6 @@ class FakeFileSystem extends FileSystem {
     this.files.set(target.targetKey, content)
     return { operation: before !== null ? 'update' : 'create', version: brandString<FsVersion>('v2'), before, after: content }
   }
-  override async writeBytes(target: FsTarget, bytes: Uint8Array, _expected?: FsWriteIntent): Promise<FsWriteOutcome> {
-    const before = this.files.get(target.targetKey) ?? null
-    this.files.set(target.targetKey, new TextDecoder().decode(bytes))
-    return { operation: before !== null ? 'update' : 'create', version: FsVersion('v2'), before: null, after: null }
-  }
   override async editText(target: FsTarget, edit: FsEditRequest): Promise<FsEditOutcome> {
     const content = this.files.get(target.targetKey) ?? ''
     const after = content.split(edit.oldString).join(edit.newString)
@@ -109,18 +103,7 @@ describe('FileSystem provider seam', () => {
     expect(await fs.readText(target)).toBe('hi')
   })
 
-  it('serves the byte write primitive with the same intent and outcome vocabulary', async () => {
-    const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
-    const fs = ctx.fs as FakeFileSystem
-    const target = await fs.resolve('a.bin')
-    const outcome = await fs.writeBytes(target, new TextEncoder().encode('bytes'))
-    expect(outcome.operation).toBe('create')
-    // A byte write has no text projection, so both diff-basis sides are null.
-    expect(outcome.before).toBeNull()
-    expect(outcome.after).toBeNull()
-    expect(fs.files.get(target.targetKey)).toBe('bytes')
-  })
+
 
   it('throws when a second implementation is loaded (duplicate service)', async () => {
     const ctx = new Context()
@@ -174,6 +157,14 @@ describe('FileSystem provider seam', () => {
     const fs = ctx.fs as FakeFileSystem
     await expect(fs.watch(await fs.resolve('a.txt'), () => {}, new AbortController().signal))
       .rejects.toMatchObject({ code: 'FS_IO_ERROR' })
+  })
+
+  it('rejects a byte write when a provider cannot store bytes', async () => {
+    const ctx = new Context()
+    await ctx.plugin(FakeFileSystem)
+    const fs = ctx.fs as FakeFileSystem
+    await expect(fs.writeBytes(await fs.resolve('a.bin'), new Uint8Array([1, 2])))
+      .rejects.toThrow('This filesystem provider cannot write bytes.')
   })
 
   it('listDir returns child entry targets without reading file content', async () => {

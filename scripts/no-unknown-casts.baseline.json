@@ -20,9 +20,6 @@
   "apps/cli/tests/web-auth.e2e.ts": {
     "a2b9a35fdf6552ba148d15436c9b3f98ed5763a2b91a95f579b951fd6613e75c": 1
   },
-  "apps/desktop/scripts/installed-update-qualification.ts": {
-    "5a8270cf9b1e554ae0cff6eaf7086e44c22f61a08e5f91dc7e1397eccaa726a5": 2
-  },
   "apps/desktop/scripts/macos-cache-policy.ts": {
     "00e53c563f3bdaa56ac8a598ca2f46622277dd1f37af9c02a7c92abf475ddc3d": 1
   },
@@ -326,9 +323,6 @@
   },
   "packages/browser/browser-backend/tests/ego-extractor.spec.ts": {
     "4becaa1ec33c39a3589f22cc7b78cd1894334b49299aabcfb4dcdb851dd602b8": 1
-  },
-  "packages/bundle/headless/src/index.ts": {
-    "971ec45a1146ab52f2fb13f75b782d5d35c0fb2ddba1fb9ccab14cc54f7291d5": 1
   },
   "packages/bundle/headless/tests/headless.spec.ts": {
     "e1afcf3bd21c4348c25c31b75c3d96e12710fc3bb3165da6a77a48731cb7e737": 1
@@ -899,10 +893,10 @@
   "packages/core/system-prompt/src/index.ts": {
     "7fe58280287ff63d40e979e72329f975e11015a95e9a8eec207a5a78748d3c89": 1
   },
-  "packages/core/tool-executor-ptc/tests/ptc.spec.ts": {
+  "packages/core/tool-registry-ptc/tests/ptc.spec.ts": {
     "52faf4558fcd91bd27dbdfa7e497843e8eeb75ea5f68ee231335018d5b3f2053": 1
   },
-  "packages/core/tool-executor-ptc/tests/ts-types.spec.ts": {
+  "packages/core/tool-registry-ptc/tests/ts-types.spec.ts": {
     "054c87ca977d98749baf70bb5dcad1bb8d9e725d08a480b7804a181434633873": 1,
     "0d733b2c7c458f6a7c4d287ed741c321842339cbe5908a8720660883423474c0": 1,
     "84a5877f154b369cc0528281904d1dc18e20fd3ad74a26c939301ba0db20ae02": 1,
@@ -912,8 +906,7 @@
     "62870121f1e1644b67c62606e94a375bb40f880cc88edf7cd6baab0249e9da46": 1
   },
   "packages/core/tools/tests/execution-mode.spec.ts": {
-    "33dec0693f265044c830377981b51852b773e1a8a765e0b3398a4542c646537b": 1,
-    "f9c9afc4ff66b96c59303ffa5475e26719ef101dc45504fee4b56145ff4be02c": 1
+    "33dec0693f265044c830377981b51852b773e1a8a765e0b3398a4542c646537b": 1
   },
   "packages/core/tools/tests/gen-tool-catalog.spec.ts": {
     "2b6ade025dd0cee54e990f00c3a4abc489f91455f695b1ae6a8eb62fe50d51b5": 1,
@@ -945,8 +938,7 @@
     "aed777355c58f2dc68b012fcad12ba4f75a6c4299062317058f64f7eab3de412": 1,
     "b67917fbaa47b872a2a45eeb9a7e4a9186b06edaedabab2c33920f1c5acdf6c3": 2,
     "c81c76a591071c793e11fbe74421c4a2d4660510d064e5dec3d996589dd4beeb": 1,
-    "d3478c9f3a88906a17d5daa6d19c3694a33618cfc000c7c0ee8f3e16f2697322": 1,
-    "f9c9afc4ff66b96c59303ffa5475e26719ef101dc45504fee4b56145ff4be02c": 2
+    "d3478c9f3a88906a17d5daa6d19c3694a33618cfc000c7c0ee8f3e16f2697322": 1
   },
   "packages/credentials/credentials-local/tests/drain.spec.ts": {
     "a96f4a3497a1c661f76e47ef5fda3c32d2759a7a5f9c519527fa46801a91bf79": 1
@@ -1187,17 +1179,16 @@
   "packages/extensions/cordis-host-runner/src/guard.ts": {
     "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 1
   },
+  "packages/extensions/cordis-host-runner/src/inspect-providers.ts": {
+    "1b3ab83a5e026a9147a8e49324b677b78af1f2983acde975fe791b29ff755f40": 1,
+    "3706ba0e7ecb37ef9aa4d5e6bb732001b78443acf77f015f97b1b11d3a2cf941": 1
+  },
   "packages/extensions/cordis-host-runner/tests/helpers.ts": {
     "071d912e5507b95946e1bcc86f3bfabb1cd627f749577c84ddab9dd683b4754c": 1,
     "38caffb2ff356f8b89581ba61f2c3462a00f69d28a87563134316982b0170d53": 1
   },
   "packages/extensions/tool-cordis/src/index.ts": {
     "13adc0c508c202091c9929de9cf6c9cd8182d78ff5953a64e6ec61394bbf4552": 1
-  },
-  "packages/extensions/tool-cordis/src/providers.ts": {
-    "1b3ab83a5e026a9147a8e49324b677b78af1f2983acde975fe791b29ff755f40": 1,
-    "3706ba0e7ecb37ef9aa4d5e6bb732001b78443acf77f015f97b1b11d3a2cf941": 1,
-    "67c8811e65c7d4c40d6de95cb9b9576873c717164d609124dcac39e82e95abca": 1
   },
   "packages/extensions/tool-plugin-market/src/index.ts": {
     "3d27d3c2a3fb6985503c8234ef13aa7b32bc13a866fb48dd5fdbae9aa2425473": 1,
@@ -1395,6 +1386,12 @@
   "packages/patent/methodology/tests/loader-composition.spec.ts": {
     "2577e96b1bb379e2262039c566722773b3830ee1af7e028347c4b2c66eed0c08": 1
   },
+  "packages/patent/patent-core/tests/graph/state-merge.spec.ts": {
+    "0385e0b88bf0830cf9811c44c87719f1652e2c5804ddc88e79e071b002a0a260": 1
+  },
+  "packages/patent/patent-core/tests/misc-reasoning-checker.spec.ts": {
+    "05cc92882d8ece88157403637f13e16992c061a7dde90bbae606f6adfdde28a6": 1
+  },
   "packages/patent/patent-data/tests/loader-composition.spec.ts": {
     "59c63f734e8bba862325f776e3fcbebd78a84cfb4161f8df41c216950d9bf351": 1
   },
@@ -1455,12 +1452,21 @@
   "packages/patent/patent-teams/tests/scheduler.spec.ts": {
     "64c0d8d938f83f5b85d418708ea04ee18a24bb27d429568010a97fa385b1071a": 1
   },
+  "packages/patent/patent-teams/tests/service-coverage-members.spec.ts": {
+    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 1
+  },
+  "packages/patent/patent-teams/tests/service-coverage-tasks.spec.ts": {
+    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 3
+  },
   "packages/patent/patent-teams/tests/service.spec.ts": {
     "c21ba70a2d7ba06eadfeeccd28dce450bcc372cf6780820402ed2d184aa682bc": 1
   },
   "packages/patent/patent-teams/tests/state.spec.ts": {
     "940b47a52f0f2168ad2a18127a8bd78aa627ed837a19582ed46123322a78ccdd": 1,
     "d4d724a3ea62861795ea608db9c784635cd11a93fd8bc51324619af45c6f1d9d": 1
+  },
+  "packages/patent/patent-teams/tests/support/service-harness.ts": {
+    "d0f05103307c96a12d8b9b56ea71164bef7eb89263d02260dbdbd4da7ac43e53": 1
   },
   "packages/patent/patent-teams/tests/tools.spec.ts": {
     "2ed6179a261a6cd1d9e84d8e8c5858eef36330853f2af62ea4222e00a9e578a3": 1,
@@ -1969,14 +1975,10 @@
     "ae5776af8c1e9965a4eca94bcbc07b65da8d2e9e24e4570d2141b34d60b4f90f": 1
   },
   "packages/subagent/subagent/tests/service.spec.ts": {
-    "41a1501a36d265ae52c5893b26e9e92eacc1012a379afb2948a31d153bcbac2a": 1,
-    "514d368a1007506da97412cee4b14191025685d1693f2c68442bb466b5054e02": 1
+    "41a1501a36d265ae52c5893b26e9e92eacc1012a379afb2948a31d153bcbac2a": 1
   },
   "packages/subagent/tool-subagent/src/index.ts": {
     "7fe58280287ff63d40e979e72329f975e11015a95e9a8eec207a5a78748d3c89": 1
-  },
-  "packages/subagent/tool-subagent/tests/model-selection.spec.ts": {
-    "9a362ded6cf17e795dc9cb0c88a672eb17c03d90ae87987f53dbb3a3f6bcc467": 1
   },
   "packages/subagent/tool-subagent/tests/tool-subagent.spec.ts": {
     "719322ba287998bcfb906150f393012229c1ec3e4b59bd106469319ba402a09a": 1
@@ -2260,20 +2262,5 @@
   },
   "website/tests/raw-markdown.spec.ts": {
     "016337c62f55ffcdfc006da693aaf9bb20c3bb49260939c0d50191117c48934e": 1
-  },
-  "packages/patent/patent-core/tests/misc-reasoning-checker.spec.ts": {
-    "05cc92882d8ece88157403637f13e16992c061a7dde90bbae606f6adfdde28a6": 1
-  },
-  "packages/patent/patent-core/tests/graph/state-merge.spec.ts": {
-    "0385e0b88bf0830cf9811c44c87719f1652e2c5804ddc88e79e071b002a0a260": 1
-  },
-  "packages/patent/patent-teams/tests/service-coverage-members.spec.ts": {
-    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 1
-  },
-  "packages/patent/patent-teams/tests/service-coverage-tasks.spec.ts": {
-    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 3
-  },
-  "packages/patent/patent-teams/tests/support/service-harness.ts": {
-    "d0f05103307c96a12d8b9b56ea71164bef7eb89263d02260dbdbd4da7ac43e53": 1
   }
 }

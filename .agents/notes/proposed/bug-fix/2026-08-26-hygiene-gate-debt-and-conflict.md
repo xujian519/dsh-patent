@@ -29,7 +29,7 @@ The coverage gate uses `coverage.perFile: true` with `statements/branches/functi
 
 ### Conflict with the liberalization-plugin window
 
-Two lines share a narrow band of files and collide there: `scripts/gen-cordis-catalog.ts`, `scripts/gen-doc-graphs.ts`, `packages/extensions/tool-cordis/src/api-catalog.ts` (a generated artifact, already modified here), and the regenerated `docs/config-catalog.*`, `docs/capability-seams.*`, `docs/subsystems/*`. The generators carry a byte-for-byte reproduction gate (`--check`); whenever the liberalization work adds any `ctx.*` service or moves a service's owning package, it must rerun both generators and rewrite the catalog docs, landing on the same files as this self-evolve change. The runtime code is disjoint (`app-boot`, `plugin-market`, `agent-presets`, `self-evolve-benchmark` do not overlap).
+Two lines share a narrow band of files and collide there: `scripts/gen-cordis-catalog.ts`, `scripts/gen-doc-graphs.ts`, `packages/extensions/cordis-host-runner/src/api-catalog.ts` (a generated artifact, already modified here), and the regenerated `docs/config-catalog.*`, `docs/capability-seams.*`, `docs/subsystems/*`. The generators carry a byte-for-byte reproduction gate (`--check`); whenever the liberalization work adds any `ctx.*` service or moves a service's owning package, it must rerun both generators and rewrite the catalog docs, landing on the same files as this self-evolve change. The runtime code is disjoint (`app-boot`, `plugin-market`, `agent-presets`, `self-evolve-benchmark` do not overlap).
 
 ## Repair backlog
 

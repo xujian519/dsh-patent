@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { loadLawBaselines } from '../src/baseline.ts'
 import { createLawVerifyTool, type LawVerifyOutput } from '../src/tool/law-verify.ts'
 import type { CitationPolicySet, LawBaseline, LawName } from '../src/types.ts'
@@ -75,6 +76,7 @@ async function host(index = shipped, policies = POLICIES): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createLawVerifyTool({ baselines: index, policies }))
   return ctx
 }

@@ -8,6 +8,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as methodology from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -35,6 +36,8 @@ async function setupPlugin(config: Record<string, unknown> = {}): Promise<Contex
   await host.plugin(SessionProjectionRegistry)
   await host.plugin(SystemPrompt)
   await host.plugin(ToolRuntime)
+  await host.plugin(NativeToolRegistry)
+
   await host.plugin(methodology, config)
   return host
 }

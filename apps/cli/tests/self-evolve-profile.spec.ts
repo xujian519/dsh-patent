@@ -22,7 +22,7 @@ import {
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import * as toolSelfEvolve from '@deepseek-ai/dsh-tool-self-evolve'
 
 const TOOL_ROW_ID = 'tool-self-evolve'

@@ -14,7 +14,7 @@ import type {
   ConversationSnapshot, ConversationViewSnapshotMap,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { DOCUMENT_DELIVERABLES_TARGET } from '../src/client/document-deliverables.ts'
@@ -119,8 +119,11 @@ function studioProps(
   const s = session(produced, rejection)
   // The full session-scope standard kit the outlet would bake; members the
   // studio does not read are stubbed inert (the trajectory spec pattern).
+  const globals = { useDocumentPortal: () => () => null } as Partial<GlobalStandardProps> as GlobalStandardProps
   return {
+    ...globals,
     sessionId: SessionId('s1'),
+    inspectRequest: undefined,
     useConversation: s.useConversation,
     useSessions: sessionsOf(preset),
     useSession: bindSnapshotSelector(createSnapshotStore(sessionSnapshot(SessionId('s1')))),

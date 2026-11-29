@@ -14,7 +14,7 @@
  * makes them read as two halves of one object rather than as two brackets.
  */
 
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * Mark geometry, in the 64-unit canvas every size variant shares.

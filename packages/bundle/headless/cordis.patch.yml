@@ -12,6 +12,10 @@
       You are a coding agent powered by the {{model}} model.
       Language policy: Always respond to the user in Simplified Chinese (简体中文) — chat replies, summaries, and explanations. Think and reason in Simplified Chinese as well. Keep code, identifiers, tool names, file paths, API/property names, and quoted UI strings in their original form.
 
+# Session adoption reads the registry's projection. An earlier bundle may supply its default.
+- id: agent-preset-registry
+  disabled: false
+
 - insert:
     - id: headless-startup
       name: '@deepseek-ai/dsh-headless/startup'

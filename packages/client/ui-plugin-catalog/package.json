@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-plugin-catalog",
   "description": "Read-only plugin discovery tab in Web Plugins settings: catalog sources, search, and install preview.",
-  "version": "0.2.3-alpha.2",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -54,8 +54,8 @@
     "@deepseek-ai/dsh-client-ui-renderer": "workspace:*",
     "@testing-library/react": "^16.1.0",
     "@deepseek-ai/cordis": "workspace:~",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",

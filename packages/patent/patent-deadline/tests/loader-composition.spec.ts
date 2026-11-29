@@ -13,6 +13,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentDeadline from '@deepseek-ai/dsh-patent-deadline'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -33,6 +34,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-patent-deadline'",
     ...configLines.length > 0 ? ['  config:', ...configLines] : [],
     '',
@@ -47,6 +49,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-patent-deadline', PatentDeadline],
   ])
   ctx.loader.internal = {
@@ -64,7 +67,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
 describe('patent-deadline real Loader composition through cordis.yml', () => {
   it('boots, registers patent_deadlines, and resolves the packaged calendar', async () => {
     const ctx = await boot([])
-    expect(ctx.tools.schemas().map(schema => schema.name)).toContain('patent_deadlines')
+    expect(ctx.tools.getAll().map(schema => schema.name)).toContain('patent_deadlines')
 
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,

@@ -17,6 +17,7 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -94,6 +95,7 @@ async function mountedAt(cwd: string, config: Partial<plugin.Config> = {}): Prom
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(LocalFileSystem, { cwd })
   await ctx.plugin(plugin, config)
   return ctx
@@ -104,6 +106,7 @@ async function mounted(config: Partial<plugin.Config> = {}): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(LocalFileSystem)
   await ctx.plugin(plugin, config)
   return ctx
@@ -392,6 +395,7 @@ describe('document_deliver plugin configuration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem)
     temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
     const styles = join(temp, 'styles')
@@ -414,6 +418,7 @@ describe('document_deliver plugin configuration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem)
     // doc-template resolves configured style directories; this plugin must load
     // the same directory, so a relative override and its failure name it the
@@ -427,6 +432,7 @@ describe('document_deliver plugin configuration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem)
     await expect(ctx.plugin(plugin, { defaultStyle: 'no-such-style' }))
       .rejects.toThrow(/默认样式 "no-such-style" 未加载/)
@@ -437,6 +443,7 @@ describe('document_deliver plugin configuration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem)
     plugin.apply(ctx, plugin.Config({}))
     temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
@@ -648,6 +655,7 @@ describe('document_deliver deterministic checks', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem)
     await ctx.plugin(plugin, { maxUncompressedBytes: 4096 })
     temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
@@ -675,6 +683,7 @@ describe('document_deliver deterministic checks', () => {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
       await ctx.plugin(LocalFileSystem)
       await expect(ctx.plugin(plugin, config)).rejects.toThrow()
     }

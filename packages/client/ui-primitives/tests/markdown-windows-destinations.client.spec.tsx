@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import type { Link, Paragraph, Root } from 'mdast'
-import { parseGfm, parseGfmWithMath } from '../src/markdown/parse.ts'
+import { parseGfm, parseGfmWithMath } from '../src/client/markdown/parse.ts'
 
 /** The first link of a one-paragraph document. */
 function link(parse: (text: string) => Root, markdown: string): Link {

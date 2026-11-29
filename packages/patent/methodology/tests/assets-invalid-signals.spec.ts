@@ -7,6 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as methodology from '../src/index.ts'
 import { validateTrizAssets } from '../src/data.ts'
 
@@ -33,7 +34,9 @@ describe('TRIZ separation signals that are not text', () => {
     await host.plugin(SessionProjectionRegistry)
     await host.plugin(SystemPrompt)
     await host.plugin(ToolRuntime)
+    await host.plugin(NativeToolRegistry)
+
     await expect(host.plugin(methodology, {})).rejects.toThrow(/separation "space" signal 1 is empty or not a string/)
-    expect(host.tools.schemas().some(schema => schema.name === 'triz')).toBe(false)
+    expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(false)
   })
 })

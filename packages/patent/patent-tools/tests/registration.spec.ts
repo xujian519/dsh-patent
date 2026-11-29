@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { globalAtomRegistry, globalStageHandlerRegistry } from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
 import * as tool from '../src/index.ts'
@@ -124,10 +125,11 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     await ctx.plugin(tool, {})
     // Exact (order-insensitive) match: a missing, extra, or renamed tool fails.
-    expect(ctx.tools.schemas().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
+    expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
   })
 
   it('unregisters every registered tool when its contributing fiber is disposed (HMR-safety)', async () => {
@@ -135,11 +137,12 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     const fiber = await ctx.plugin(tool, {})
-    expect(ctx.tools.schemas().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
+    expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
     await fiber.dispose()
-    expect(ctx.tools.schemas().map(s => s.name)).toEqual([])
+    expect(ctx.tools.getAll().map(s => s.name)).toEqual([])
   })
 
   it('does not register render_patent_document (owned by dsh-patent-document)', async () => {
@@ -147,9 +150,10 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     await ctx.plugin(tool, {})
-    const names = ctx.tools.schemas().map(s => s.name)
+    const names = ctx.tools.getAll().map(s => s.name)
     expect(names).not.toContain('render_patent_document')
   })
 
@@ -158,6 +162,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(tool, { guidelineRevision: '2026 年修订版（2026-01-01 施行）' }))
       .rejects.toThrow(/guidelineRevision/)
   })
@@ -167,6 +172,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(tool, { workflowStageBudget: 20 }))
       .rejects.toThrow(/patent_disclosure_v1 的阶段数 29 超出预算 20/)
   })
@@ -176,6 +182,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(tool, { workflowLlmStageBudget: 8 }))
       .rejects.toThrow(/patent_disclosure_v1 的模型调用阶段数 14 超出预算 8/)
   })
@@ -185,9 +192,10 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     await ctx.plugin(tool, { workflowStageBudget: 29, workflowLlmStageBudget: 14 })
-    expect(ctx.tools.schemas().map(schema => schema.name)).toContain('patent_workflow_run')
+    expect(ctx.tools.getAll().map(schema => schema.name)).toContain('patent_workflow_run')
   })
 
   it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：九个 patent-tools 原子属本包）', async () => {
@@ -195,6 +203,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     await ctx.plugin(tool, {})
     const declared = new Set(
@@ -215,6 +224,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     await ctx.plugin(tool, {})
     // 完整组合后注册表含 patent-core 的 34 个内置 + 本包注册的 slop-gate、draft-specification、spec-check、response-check、eligibility 与 legal-gaps。
@@ -231,6 +241,7 @@ describe('model route fallback (B4)', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-flash' }) })
     let streamed = false
     ctx.provide('llm', {
@@ -265,6 +276,7 @@ describe('model route fallback (B4)', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
     await ctx.plugin(tool, {})
     const def = ctx.tools.get('claim_chart_build')

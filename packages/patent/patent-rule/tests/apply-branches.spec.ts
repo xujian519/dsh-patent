@@ -7,6 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentRule from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -27,6 +28,7 @@ async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(PatentRule, config)
   return ctx
 }
@@ -66,6 +68,7 @@ describe('patent-rule apply rule loading', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
     await ctx.plugin(PatentRule, { additionalRuleDomains: [domain] })
     const logged = warnSpy.mock.calls.map(([message]) => String(message))

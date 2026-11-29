@@ -31,7 +31,7 @@ document 组保存文档智能体 preset 的模型侧域插件与 Host 侧 Offic
 | [`doc-template/`](doc-template/README.zh.md) | 把随包中文文档模板渲染为 Markdown/HTML/DOCX，提供 `list_doc_templates` 与 `render_doc_template`。 | （注册于 `ctx.tools`） |
 | [`doc-style/`](doc-style/README.zh.md) | 文档样式模型：语气/语态/反模式词/免责声明，含提示词、渲染样式与免责声明三个投影。 | — |
 | [office-kit](office-kit/README.zh.md) | 将已授权 Office 字节转换为完整 PDF、PNG 图片、转换后的文件和重算后的工作簿，并提供有界队列和缓存；提供方自行解析 Kit 入口、引擎清单和 ASAR 解包后的引擎路径 | `ctx.officeKit` |
-| [tool-office](tool-office/README.zh.md) | 加载 Office 技能后声明的 `office_render`、`office_convert` 和 `office_recalculate`：在工具结果中把页面渲染为图片、转换文档、重算工作簿 | — |
+| [tool-document](tool-document/README.zh.md) | 加载 Office 技能后声明的 `document_render`、`document_convert` 和 `document_recalculate`：在工具结果中把页面渲染为图片、转换文档、重算工作簿 | — |
 
 -----
 

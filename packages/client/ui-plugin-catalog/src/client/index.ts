@@ -10,7 +10,7 @@ import { en, zh, type PluginCatalogLocaleKey } from './locales.ts'
 export type { PluginCatalogTabInjected, PluginCatalogTabProps } from './PluginCatalogTab.tsx'
 export type { PluginCatalogLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Read-only Host plugin-market discovery copy. */
     'settings.pluginCatalog': PluginCatalogLocaleKey

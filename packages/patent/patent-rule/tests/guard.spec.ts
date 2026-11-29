@@ -7,6 +7,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import {
   EVIDENCE_COMPLIANCE_TOOL,
@@ -102,6 +103,7 @@ describe('EVI-011 evidence-compliance guards', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(evidenceTool())
     for (const guard of createEvidenceComplianceGuards([patentAssetDir()])) {
       ctx.tools.guard(guard)

@@ -3,7 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { projectToolSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as methodology from '../src/index.ts'
 import {
   createTrizTool,
@@ -52,6 +53,8 @@ async function setupPlugin(config: Record<string, unknown> = {}): Promise<Contex
   await host.plugin(SessionProjectionRegistry)
   await host.plugin(SystemPrompt)
   await host.plugin(ToolRuntime)
+  await host.plugin(NativeToolRegistry)
+
   await host.plugin(methodology, config)
   return host
 }
@@ -164,7 +167,7 @@ describe('TRIZ data access', () => {
 describe('dsh-methodology plugin-registered triz tool', () => {
   it('registers the triz tool', async () => {
     const host = await setupPlugin()
-    const names = host.tools.schemas().map(schema => schema.name)
+    const names = host.tools.getAll().map(schema => schema.name)
     expect(names).toContain('triz')
   })
 
@@ -179,7 +182,7 @@ describe('dsh-methodology plugin-registered triz tool', () => {
 
   it('pins the model-facing triz schema', async () => {
     const host = await setupPlugin()
-    const schema = host.tools.schemas().find(entry => entry.name === 'triz')
+    const schema = projectToolSchema(host.tools.getAll().find(entry => entry.name === 'triz')!, true)
     expect(schema).toMatchInlineSnapshot(`
       {
         "description": "- TRIZ inventive problem solving: the 40 inventive principles and the 39x39 Altshuller contradiction matrix
@@ -334,9 +337,11 @@ describe('dsh-methodology plugin-registered triz tool', () => {
     await host.plugin(SessionProjectionRegistry)
     await host.plugin(SystemPrompt)
     await host.plugin(ToolRuntime)
+    await host.plugin(NativeToolRegistry)
+
     const fiber = await host.plugin(methodology, {})
-    expect(host.tools.schemas().some(schema => schema.name === 'triz')).toBe(true)
+    expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(true)
     await fiber.dispose()
-    expect(host.tools.schemas().some(schema => schema.name === 'triz')).toBe(false)
+    expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(false)
   })
 })

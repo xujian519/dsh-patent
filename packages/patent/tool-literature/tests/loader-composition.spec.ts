@@ -13,6 +13,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolLiterature from '@deepseek-ai/dsh-tool-literature'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -37,6 +38,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-tool-literature'",
     ...configLines.length > 0 ? ['  config:', ...configLines] : [],
     '',
@@ -51,6 +53,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-tool-literature', ToolLiterature],
   ])
   ctx.loader.internal = {
@@ -91,7 +94,7 @@ const ATOM_FEED = `<?xml version="1.0" encoding="UTF-8"?>
 describe('tool-literature real Loader composition through cordis.yml', () => {
   it('boots with a config block and executes paper_list_sources', async () => {
     const ctx = await boot(['    crossref: false'])
-    const names = ctx.tools.schemas().map(s => s.name)
+    const names = ctx.tools.getAll().map(s => s.name)
     expect(names).toContain('paper_list_sources')
     expect(names).toContain('paper_search')
 

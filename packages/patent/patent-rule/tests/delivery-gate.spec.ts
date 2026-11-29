@@ -9,6 +9,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, {  defineTool } from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
@@ -820,6 +821,7 @@ describe('tools/guard 交付前置门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(PatentRule, config)
     return ctx
   }
@@ -1093,6 +1095,7 @@ describe('tools/guard 交付前置门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
     await ctx.plugin(PatentRule, {
       deliveryGateDigestMode: 'shadow',
@@ -1187,6 +1190,7 @@ describe('tools/guard 交付前置门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
     await ctx.plugin(PatentRule, { deliveryGate: [{ tool: 'render_patent_document', requires: [] }] })
     ctx.tools.register(documentTool())
@@ -1200,6 +1204,7 @@ describe('tools/guard 交付前置门禁', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = await ctx.plugin(PatentRule, {
       deliveryGate: [{ tool: 'render_patent_document', requires: ['rule_check'] }],
     })

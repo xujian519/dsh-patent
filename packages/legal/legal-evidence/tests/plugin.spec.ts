@@ -6,6 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -28,6 +29,7 @@ async function install(config: Pkg.Config = {}) {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   const fiber = await ctx.plugin(Pkg, config)
   return { ctx, fiber }
 }
@@ -35,9 +37,9 @@ async function install(config: Pkg.Config = {}) {
 describe('@deepseek-ai/dsh-legal-evidence plugin surface', () => {
   it('registers evaluate_legal_evidence and withdraws it on dispose', async () => {
     const { ctx, fiber } = await install()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'evaluate_legal_evidence')).toBe(true)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'evaluate_legal_evidence')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(schema => schema.name === 'evaluate_legal_evidence')).toBe(false)
+    expect(ctx.tools.getAll().some(schema => schema.name === 'evaluate_legal_evidence')).toBe(false)
   })
 
   it('fails loud when the configured rules directory has no rules file', async () => {
@@ -45,6 +47,7 @@ describe('@deepseek-ai/dsh-legal-evidence plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, { rulesDir: '/nonexistent/legal-evidence-rules' }))
       .rejects.toThrow(Pkg.LegalEvidenceRuleAssetError)
   })
@@ -54,6 +57,7 @@ describe('@deepseek-ai/dsh-legal-evidence plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     await expect(ctx.plugin(Pkg, { rulesDir: rulesDir('invalid: yaml: content:') }))
       .rejects.toThrow(Pkg.LegalEvidenceRuleAssetError)
   })

@@ -29,7 +29,7 @@ export const zh = {
 /** The todoBoard dictionary key union. */
 export type TodoBoardKey = keyof typeof zh
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The cross-session board view copy: tabs, columns, cards, and empty state. */
     todoBoard: TodoBoardKey

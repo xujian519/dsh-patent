@@ -1,3 +1,7 @@
+- id: agent-preset-registry
+  config:
+    default: parent
+
 # Replay patch shared by the ordinary headless snapshot composition. The model
 # script comes from the scenario's committed session JSONL.
 
@@ -50,18 +54,12 @@
   disabled: true
 
 - insert:
-    - id: agent-preset-registry
-      name: '@deepseek-ai/dsh-agent-preset-registry'
-      config:
-        default: parent
     - id: preset-parent
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: parent
         plugins:
           - name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              applyPatch: true
           - name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false

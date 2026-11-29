@@ -6,7 +6,7 @@
  */
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { avatarGradient } from './teams-avatar.ts'
 import {
   captainDispatch, dagDependencyChain, layoutTeamsDag, memberTaskBinding, taskSegments,

@@ -34,6 +34,9 @@
     },
     {
       "path": "../docx-kit"
+    },
+    {
+      "path": "../../subprocess/subprocess"
     }
   ]
 }

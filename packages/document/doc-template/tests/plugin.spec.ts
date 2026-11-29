@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import * as Pkg from '../src/index.ts'
 import { STYLED_TEMPLATE_VARIABLES, styledTemplateRoot } from './styled-template.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 let roots: string[] = []
 
@@ -50,7 +50,7 @@ async function install(config: Record<string, unknown> = {}) {
 
 /** The names of the registered tool schemas. */
 function toolNames(ctx: Context): string[] {
-  return ctx.tools.schemas().map(schema => schema.name)
+  return ctx.tools.getAll().map(schema => schema.name)
 }
 
 describe('@deepseek-ai/dsh-doc-template plugin surface', () => {

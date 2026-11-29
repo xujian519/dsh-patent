@@ -55,7 +55,7 @@ export const zh = {
 /** The videoStudio dictionary key union. */
 export type VideoStudioKey = keyof typeof zh
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Production board copy: projects, shots, renders, tasks, and actions. */
     videoStudio: VideoStudioKey

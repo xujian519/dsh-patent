@@ -14,6 +14,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentFiling from '@deepseek-ai/dsh-patent-filing'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
@@ -101,6 +102,7 @@ async function boot(): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-patent-filing'",
     '  config:',
     `    pythonPath: ${interpreter}`,
@@ -126,6 +128,7 @@ async function boot(): Promise<Context> {
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-patent-filing', PatentFiling],
   ])
   ctx.loader.internal = sourceModuleLoader(async (specifier: string) => {
@@ -140,7 +143,7 @@ async function boot(): Promise<Context> {
 describe('patent-filing real Loader composition through cordis.yml', () => {
   it('boots and registers both filing tools', async () => {
     const ctx = await boot()
-    const names = ctx.tools.schemas().map(schema => schema.name)
+    const names = ctx.tools.getAll().map(schema => schema.name)
     expect(names).toContain('build_patent_filing')
     expect(names).toContain('verify_patent_filing')
   }, 30_000)

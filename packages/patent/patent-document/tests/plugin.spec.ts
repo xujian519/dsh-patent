@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '@deepseek-ai/dsh-patent-document'
 import { fakeSubprocess, successHandle } from './helpers.ts'
 
@@ -32,11 +33,12 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('subprocess', fakeSubprocess(() => successHandle()).runtime)
     const fiber = await ctx.plugin(Pkg, {})
-    expect(ctx.tools.schemas().some(s => s.name === 'render_patent_document')).toBe(true)
+    expect(ctx.tools.getAll().some(s => s.name === 'render_patent_document')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(s => s.name === 'render_patent_document')).toBe(false)
+    expect(ctx.tools.getAll().some(s => s.name === 'render_patent_document')).toBe(false)
   })
 
   it('applies an explicit chromePath while outputRoot stays unset', async () => {
@@ -44,8 +46,9 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('subprocess', fakeSubprocess(() => successHandle()).runtime)
     Pkg.apply(ctx, Pkg.Config({ chromePath: '/usr/bin/chrome', outputRoot: 'out/docs', workbenchCaseRoot: '/cases' }))
-    expect(ctx.tools.schemas().some(s => s.name === 'render_patent_document')).toBe(true)
+    expect(ctx.tools.getAll().some(s => s.name === 'render_patent_document')).toBe(true)
   })
 })

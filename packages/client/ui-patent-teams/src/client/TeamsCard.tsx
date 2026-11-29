@@ -6,8 +6,8 @@
  */
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { DisclosureRow, IconUserOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { DisclosureRow, IconUserOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'

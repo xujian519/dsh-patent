@@ -10,7 +10,7 @@ import { fileAddressFor, fileMediaUrl, resolveWorkspacePath } from '@deepseek-ai
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: pulls the slots Context merge (ctx.slots).
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -26,7 +26,7 @@ import { readStudioProject } from './project-reads.ts'
 import { StudioView, type VideoStudioInjected } from './StudioView.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, NS, type VideoStudioKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Video studio board copy. */
     videoStudio: VideoStudioKey

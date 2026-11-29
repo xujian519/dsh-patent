@@ -24,7 +24,7 @@ Status: implemented
 
 **流式帧要经过实测准入闸门，消息组件负责重试被扣留的帧。**
 
-- 策略归属 `packages/client/ui-primitives/src/markdown/stream-frame-gate.ts`。每帧在运行前先认领、在完成时被计时；超过 `STREAM_FRAME_BUDGET_MS`（4 ms，即 60 Hz 帧的四分之一）的帧，会让其后的帧只在 `实测成本 × STREAM_FRAME_DELAY_FACTOR`（3）之后才到期。
+- 策略归属 `packages/client/ui-primitives/src/client/markdown/stream-frame-gate.ts`。每帧在运行前先认领、在完成时被计时；超过 `STREAM_FRAME_BUDGET_MS`（4 ms，即 60 Hz 帧的四分之一）的帧，会让其后的帧只在 `实测成本 × STREAM_FRAME_DELAY_FACTOR`（3）之后才到期。
 - 源文本短于 `STREAM_FRAME_MIN_SOURCE_CHARS`（4096）的帧无论成本多少一律准入。这里最慢的文法实测为 0.7 ms/KB，因此如此短的回复不可能靠重新解析越过预算；把它扣留下来只会让一次性的调度停顿拖慢一条短回复。
 - 被扣留的帧返回上一帧的元素数组，因此 React 不做任何提交，缓存的尾部元素原样复用。
 - 被扣留的文本不会丢失：`MarkdownText` 在任何未渲染的帧之后安排 `setTimeout(retryFrame, delayMs)`，重试会渲染当前 prop。因此被扣留的帧会自行落地，无需等待下一个分片。

@@ -19,7 +19,7 @@ export const en = {
   unsupported: 'The current application base URL cannot serve this video file.',
 } satisfies Record<VideoPreviewKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Video preview selection, accessible name, and status text. */
     sidebarVideo: VideoPreviewKey

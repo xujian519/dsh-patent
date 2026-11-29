@@ -557,7 +557,7 @@
 | `packages/patent/patent-tools/src/tool/patent-flexible-plan.ts` | 原子参数说明补充 `prior-art-filter` |
 | `docs/tool-catalog.md`、`docs/tool-catalog.zh.md` | 再生/同步原子说明与 `priorArt` 字段契约 |
 | `snapshots/session/patent-oa-response/tool-schemas.expected.json` | `DSH_SNAPSHOT=refresh` 重写共享 sidecar |
-| `packages/extensions/tool-cordis/src/api-catalog.ts` | 再生 Cordis API 目录（`StageSearchHit.publicationDate`；同时纳入工作树已有的 `guidelineRevision` 类型变更） |
+| `packages/extensions/cordis-host-runner/src/api-catalog.ts` | 再生 Cordis API 目录（`StageSearchHit.publicationDate`；同时纳入工作树已有的 `guidelineRevision` 类型变更） |
 | `docs/upgrade-guide/v0.2.1-rc.1/patent-workflow-legal-stages/` | 双语升级指南补充披露阶段、`publicationDate`/`a24Exception` 与迁移步骤 |
 
 ### 验证结果

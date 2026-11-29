@@ -5,7 +5,7 @@
  * the file's own bytes never pass through this component.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { fileMediaUrl, pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { DocumentPreviewProps } from '../contract/document.ts'
 import { LoadingIndicator } from '../LoadingIndicator.tsx'
@@ -40,7 +40,7 @@ export function VideoBody(props: VideoBodyProps): ReactNode {
   const request = props.content.kind === 'renderer' ? props.content : undefined
   const version = meta.value?.version
   const absolutePath = meta.value?.absolutePath
-  const reported = useRef<string>()
+  const reported = useRef<string | undefined>(undefined)
   const [failed, setFailed] = useState(false)
   const url = useMemo(() => absolutePath === undefined || version === undefined
     ? undefined

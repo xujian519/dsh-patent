@@ -1,5 +1,5 @@
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { BrowserControllerState } from './controller.ts'
 import type { BrowserTabState } from './BrowserPersistence.ts'

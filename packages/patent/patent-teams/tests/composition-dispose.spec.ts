@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { apply, Config, inject, name, type PatentTeamsService } from '../src/index.ts'
 import { recordRetiredMemberIds } from '../src/state.ts'
 import { PATENT_TEAMS_TOOL_NAMES } from '../src/tools.ts'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 let context: Context | undefined
 const roots: string[] = []
@@ -180,7 +180,9 @@ describe('patent-teams composition', () => {
       'patent_teams_status',
       'patent_teams_delete',
     ]) {
-      expect(tools.get(name), `tool ${name} should be removed after dispose`).toBeUndefined()
+      // Disposing the composition also disposes its registry root, so the
+      // registrations are no longer queryable at all.
+      expect(() => tools.get(name), `tool ${name} should be gone after dispose`).toThrow()
     }
     // The usage section left the assembled prompt.
     const prompt = await systemPrompt.assemble()

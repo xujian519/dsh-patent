@@ -11,7 +11,7 @@
 import { useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { BOARD_COLUMNS, boardCardCount, boardTags, filterBoard, projectBoard } from './board-model.ts'
 import type { TodoBoardKey } from './locales.ts'

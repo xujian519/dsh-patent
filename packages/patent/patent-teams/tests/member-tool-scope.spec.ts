@@ -13,6 +13,7 @@ import type { Scope } from '@deepseek-ai/dsh-scope'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { MEMBER_DENIED_TOOLS, memberToolAllowList, spawnMember } from '../src/members.ts'
 import type { TeamMember, TeamState } from '../src/types.ts'
 
@@ -22,6 +23,7 @@ async function mount(): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   return ctx
 }
 
@@ -155,7 +157,7 @@ describe('member tool allow list across preset, captain, and member scopes', () 
     expect(allow).not.toContain('patent_eval')
 
     member.ctx.tools.restrict({ allow: allow!, deny: [...MEMBER_DENIED_TOOLS] })
-    const names = new Set(member.ctx.tools.schemas(member.key).map(schema => schema.name))
+    const names = new Set(member.ctx.tools.getAll(member.key).map(schema => schema.name))
     expect(names).toContain('read')
     expect(names).toContain('patent_teams_claim_task')
     expect(names).not.toContain('patent_teams_create')
@@ -168,7 +170,7 @@ describe('member tool allow list across preset, captain, and member scopes', () 
     const orphan = await mintScope(root, 'orphan')
 
     expect(() => orphan.ctx.tools.restrict({ allow: allow!, deny: [...MEMBER_DENIED_TOOLS] }))
-      .toThrow(/unknown global tool/)
+      .toThrow(/unknown inherited tool/)
   })
 
   it('keeps the deny-only surface when the composition carries no cnlaw tools', async () => {

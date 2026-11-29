@@ -4,6 +4,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { LegalEvidenceEngine } from '../src/engine.ts'
 import { createEvaluateLegalEvidenceTool, type EvaluateLegalEvidenceOutput } from '../src/tool/evaluate-evidence.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -13,6 +14,7 @@ async function host(engine?: LegalEvidenceEngine): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   ctx.tools.register(createEvaluateLegalEvidenceTool(engine ?? new LegalEvidenceEngine()))
   return ctx
 }
@@ -144,7 +146,7 @@ describe('evaluate_legal_evidence tool', () => {
 
   it('marks the identifying pair required in the parameter schema', async () => {
     const ctx = await host()
-    const schema = ctx.tools.schemas().find(entry => entry.name === 'evaluate_legal_evidence')
+    const schema = ctx.tools.getAll().find(entry => entry.name === 'evaluate_legal_evidence')
     expect(schema?.parameters.required).toEqual(['evidenceId', 'evidenceType'])
   })
 

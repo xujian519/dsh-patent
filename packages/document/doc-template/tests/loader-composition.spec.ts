@@ -7,6 +7,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as DocTemplate from '@deepseek-ai/dsh-doc-template'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -35,6 +36,7 @@ async function boot(configLines: readonly string[] = []): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-fs-local'",
     "- name: '@deepseek-ai/dsh-doc-template'",
     ...configLines.length > 0 ? ['  config:', ...configLines] : [],
@@ -50,6 +52,7 @@ async function boot(configLines: readonly string[] = []): Promise<Context> {
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-fs-local', LocalFileSystem],
     ['@deepseek-ai/dsh-doc-template', DocTemplate],
   ])
@@ -95,7 +98,7 @@ const SIMPLIFIED_DISCLOSURE_VARIABLES = {
 describe('doc-template real Loader composition through cordis.yml', () => {
   it('boots and registers both tools', async () => {
     const ctx = await boot()
-    const names = ctx.tools.schemas().map(schema => schema.name)
+    const names = ctx.tools.getAll().map(schema => schema.name)
     expect(names).toContain('list_doc_templates')
     expect(names).toContain('render_doc_template')
   }, 30_000)

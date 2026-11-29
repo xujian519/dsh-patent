@@ -7,6 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { resolveNodeTypes } from '@deepseek-ai/dsh-patent-knowledge'
@@ -31,6 +32,7 @@ async function mounted(config: Record<string, unknown>): Promise<Context> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   publishWorkspace(ctx)
   await ctx.plugin(tool, config)
   return ctx
@@ -69,6 +71,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('llm', {
       stream: async function* () {
         yield { type: 'finish', reason: { kind: 'stop' } }
@@ -82,7 +85,7 @@ describe('patent-tools plugin wiring', () => {
 
   it('uses the Config imageModel override for the figure route', async () => {
     const ctx = await mounted({ imageModel: { provider: 'img-p', model: 'img-m' } })
-    expect(ctx.tools.schemas().map(s => s.name)).toContain('analyze_patent_figure')
+    expect(ctx.tools.getAll().map(s => s.name)).toContain('analyze_patent_figure')
   })
 
   it('rejects a half-configured imageModel at load instead of falling back to the main route', async () => {
@@ -95,10 +98,11 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('llm', { resolveModelInfo: async () => ({ inputModalities: ['text'] }) })
     publishWorkspace(ctx)
     await ctx.plugin(tool, {})
-    expect(ctx.tools.schemas().map(s => s.name)).toContain('analyze_patent_figure')
+    expect(ctx.tools.getAll().map(s => s.name)).toContain('analyze_patent_figure')
   })
 
   it('resolves declared modalities through the built image-gate resolver', async () => {
@@ -128,6 +132,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const wikiCalls: string[] = []
     const kgCalls: string[] = []
     ctx.provide('patentKnowledge', {
@@ -201,6 +206,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('patentKnowledge', {
       paths: { wikiDir: join(temp, 'wiki'), queryDbPath: join(temp, 'missing.db') },
       caseLawSearch: () => [],
@@ -226,6 +232,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('llm', {
       stream: async function* () {
         yield { type: 'text-delta', text: JSON.stringify({ figure_type: 'structure', overall_description: '结构', components: [{ ref_number: '1', name: '壳体', kind: 'mechanical', description: '外壳' }], connections: [], figure_description: '图1', warnings: [] }) }
@@ -261,6 +268,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     let call = 0
     ctx.provide('llm', {
       stream: async function* () {
@@ -311,7 +319,7 @@ describe('patent-tools plugin wiring', () => {
     // the recognize tool stays registered either way.
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-chem-'))
     const ctx = await mounted({ chemistryIndexFile: join(temp, 'chem-index.json') })
-    expect(ctx.tools.schemas().map(s => s.name)).toContain('recognize_chemical_structure')
+    expect(ctx.tools.getAll().map(s => s.name)).toContain('recognize_chemical_structure')
   })
 
   it('keeps patent_pdf_download registered without a patent-data service', async () => {
@@ -319,7 +327,7 @@ describe('patent-tools plugin wiring', () => {
     // continues on the browser-free scrape channel instead of failing the batch,
     // so registration no longer depends on the service being present at apply.
     const ctx = await mounted({})
-    expect(ctx.tools.schemas().map(s => s.name)).toContain('patent_pdf_download')
+    expect(ctx.tools.getAll().map(s => s.name)).toContain('patent_pdf_download')
   })
 
   it('wires knowledge_note_save to the file writer under Config.noteDir', async () => {
@@ -339,6 +347,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('patentData', {
       // 本部署未启用 CNIPR 段：createCniprChannel() 返回 undefined。
       createCniprChannel: () => undefined,
@@ -374,6 +383,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     ctx.provide('patentData', {
       createCniprChannel: () => undefined,
       // 本部署未启用 PatSnap 段：解析器拿到 undefined 后把首次失败原样保留。

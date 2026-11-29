@@ -7,6 +7,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -50,6 +51,7 @@ describe('registerOpenVikingTools', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
   })
 
   async function mountTools(f: ReturnType<typeof mockClient>, sync = { flush: vi.fn(async () => {}), commit: vi.fn(async () => {}) }) {
@@ -292,6 +294,7 @@ describe('mountOpenVikingMcp', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = mountOpenVikingMcp(ctx, { endpoint: 'http://127.0.0.1:1', apiKey: '', account: '', user: '', agentId: 'dsh', timeoutMs: 1000 })
     await new Promise(resolve => setTimeout(resolve, 50))
     await fiber.dispose()
@@ -302,6 +305,7 @@ describe('mountOpenVikingMcp', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = mountOpenVikingMcp(ctx, { endpoint: 'http://127.0.0.1:1/', apiKey: 'k', account: 'a', user: 'u', agentId: 'dsh', timeoutMs: 1000 })
     await fiber.dispose()
   })
@@ -311,6 +315,7 @@ describe('mountOpenVikingMcp', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = mountOpenVikingMcp(ctx, { endpoint: 'http://127.0.0.1:1', apiKey: 'k', account: 'a', user: 'u', agentId: '', timeoutMs: 1000 })
     await fiber.dispose()
   })
@@ -322,6 +327,7 @@ describe('tool render branches and edge wires', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const f = mockClient()
     f.queue.mockResolvedValueOnce({ name: 'queue', is_healthy: false, has_errors: true, status: '2 errors' })
     const fiber = ctx.plugin({ apply: (c: Context) => {

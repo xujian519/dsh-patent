@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
-import { resolveConfinedPath, resolveDatedOutputDir } from '@deepseek-ai/dsh-patent-core'
+import { datedOutputDir, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import type { NetworkRetryOptions } from '@deepseek-ai/dsh-tool-literature'
 import { PatentToolError } from '../error.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
@@ -237,7 +237,7 @@ export function normalizePatentNumber(value: string): string {
  * 根外绝对路径与根内指向根外的 symlink 都会在这里被拒。
  */
 function defaultResolveOutputDir(outputDir: string | undefined, cwd: string): string {
-  if (outputDir === undefined) return resolveDatedOutputDir(undefined, cwd, '专利原文')
+  if (outputDir === undefined) return datedOutputDir(cwd, '专利原文')
   return resolveConfinedPath(
     outputDir,
     cwd,

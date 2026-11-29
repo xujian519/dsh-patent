@@ -6,7 +6,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { PatentToolError } from '../error.ts'
-import { drawingComplianceWarnings } from '../figure/compliance.ts'
+import { drawingComplianceWarnings, measureMinStrokeWidthMm } from '../figure/compliance.ts'
 import type { DotFormat } from '../figure/dot-builder.ts'
 import { captionMatches, figureCaption, officeProfile } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
@@ -45,6 +45,10 @@ type AppliedSubmission = {
    * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
    */
   sheetNumber: string
+  /** 源 SVG 的最细描边（毫米，落版前量测）；未量测时缺省。 */
+  minStrokeWidthMm?: number
+  /** 本次使用的缩印线宽下限（毫米）；未配置时缺省。 */
+  minStrokeWidthThresholdMm?: number
 }
 
 /** 解析落版参数所需的输入字段（结构化输入在 exactOptionalPropertyTypes 下不能直接当作完整工具输入传入）。 */
@@ -113,7 +117,9 @@ export function resolveSubmission(
     const base = input.caption ?? figureCaption(profile, figureNumber, figureCount)
     caption = base === undefined || base === '' ? undefined : `${base}${suffix}`
   } catch (error) {
-    throw new PatentToolError('invalid_tool_input', `落版参数非法：${error instanceof Error ? error.message : String(error)}`, { tool: 'generate_patent_figure' })
+    /* v8 ignore next -- captionMatches 只抛 Error；非 Error 是防御性文案。 */
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new PatentToolError('invalid_tool_input', `落版参数非法：${reason}`, { tool: 'generate_patent_figure' })
   }
   return {
     profile,
@@ -167,19 +173,25 @@ function positiveMm(value: number | undefined, fallback: number, field: string):
  * @param plan - 落版参数。
  * @param format - 输出格式（仅 svg 支持落版）。
  * @param warnings - 收集提示的警告数组。
- * @returns 落版指标与实际图号/页码；格式不支持落版时 undefined。
+ * @param minStrokeWidthThresholdMm - 缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）；缺省不量测。
+ * @returns 落版指标、实际图号/页码与源图最细描边；格式不支持落版时 undefined。
  */
 export async function applySubmissionPage(
   outcomePath: string,
   plan: SubmissionPlan,
   format: DotFormat,
   warnings: string[],
+  minStrokeWidthThresholdMm?: number,
 ): Promise<AppliedSubmission | undefined> {
   if (format !== 'svg') {
     warnings.push(`落版仅支持 SVG 输出；本次 ${format} 未落版到 ${plan.profile.office} 幅面，图号不可用——本机装好 Inkscape（Config.inkscapeExecutable 或 PATH）后，本工具会先出 SVG 再导出 ${format}；否则请改用 format="svg" 或自行拼版`)
     return undefined
   }
   const rendered = await readFile(outcomePath, 'utf8')
+  // 线宽必须在落版前量测：落版改写坐标与画布，之后再量会把缩放算两遍。
+  const minStrokeWidthMm = minStrokeWidthThresholdMm === undefined
+    ? undefined
+    : measureMinStrokeWidthMm(rendered)
   const page = buildSubmissionPage({
     drawingSvg: rendered,
     profile: plan.profile,
@@ -191,7 +203,13 @@ export async function applySubmissionPage(
   })
   warnings.push(...page.warnings.map(w => `落版：${w}`))
   if (plan.fitToPage) await writeFile(outcomePath, page.svg, 'utf8')
-  return { metrics: page.metrics, caption: plan.caption, sheetNumber: '' }
+  return {
+    metrics: page.metrics,
+    caption: plan.caption,
+    sheetNumber: '',
+    ...(minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm }),
+    ...(minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm }),
+  }
 }
 
 /**
@@ -218,6 +236,8 @@ export function buildLayout(
     hasCaption: applied.caption !== undefined,
     abstractFigure: plan.abstractFigure,
     metrics,
+    ...(applied.minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: applied.minStrokeWidthMm }),
+    ...(applied.minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm: applied.minStrokeWidthThresholdMm }),
   }))
   return {
     office: plan.profile.office,

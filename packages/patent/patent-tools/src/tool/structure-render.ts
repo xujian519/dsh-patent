@@ -11,6 +11,7 @@ import { DEFAULT_STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
 import { officeProfile, figureCaption, captionMatches, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
+import { measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
 import { buildSubmissionPage } from '../figure/submission-page.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
 import type { FigureComponent } from './analyze-patent-figure.ts'
@@ -336,16 +337,26 @@ export async function applyStructureLayout(args: {
     const base = input.caption ?? figureCaption(profile, figureNumber, figureCount)
     caption = base === undefined || base === '' ? undefined : base
   } catch (error) {
-    throw new PatentToolError('invalid_tool_input', `落版参数非法：${error instanceof Error ? error.message : String(error)}`, { tool: 'generate_structure_figure' })
+    /* v8 ignore next -- captionMatches 只抛 Error；非 Error 是防御性文案。 */
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new PatentToolError('invalid_tool_input', `落版参数非法：${reason}`, { tool: 'generate_structure_figure' })
   }
   let layout: SubmissionLayout | undefined
   for (const figure of args.figures) {
     for (const viewPath of figure.paths) {
+      const viewSvg = await readFile(resolve(cwd, viewPath), 'utf8')
+      // 线宽在落版前量测，只乘一次 pageScale（落版后的量测值不再乘）。
+      const thresholdMm = args.run.deps.minStrokeWidthMm
+      const minStrokeWidthMm = thresholdMm === undefined ? undefined : measureMinStrokeWidthMm(viewSvg)
       const page = buildSubmissionPage({
-        drawingSvg: await readFile(resolve(cwd, viewPath), 'utf8'),
+        drawingSvg: viewSvg,
         profile,
         ...(caption === undefined ? {} : { caption }),
       })
+      if (minStrokeWidthMm !== undefined && thresholdMm !== undefined) {
+        const warning = strokeWidthWarning({ minStrokeWidthMm, pageScale: page.metrics.pageScale, thresholdMm })
+        if (warning !== undefined) args.warnings.push(warning)
+      }
       args.warnings.push(...page.warnings.map(w => `落版：${w}`))
       if (input.fit_to_page ?? true) await writeFile(resolve(cwd, viewPath), page.svg, 'utf8')
       layout = {

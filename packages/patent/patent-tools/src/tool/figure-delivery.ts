@@ -432,7 +432,13 @@ async function layoutSubmissionPage(args: {
     args.bodyFontSize,
   )
   if (plan === undefined) return
-  const applied = await applySubmissionPage(args.outcomePath, plan, args.format, args.output.warnings)
+  const applied = await applySubmissionPage(
+    args.outcomePath,
+    plan,
+    args.format,
+    args.output.warnings,
+    args.deps.minStrokeWidthMm,
+  )
   if (applied !== undefined) {
     args.output.layout = buildLayout(plan, applied, args.style, args.input.figure_count ?? 1, args.output.warnings)
   }

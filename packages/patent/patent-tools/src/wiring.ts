@@ -584,6 +584,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.figureRequireCuttingMarks === undefined ? {} : { requireCuttingMarks: wiring.config.figureRequireCuttingMarks }),
     ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
     ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
+    ...(wiring.config.figureMinStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: wiring.config.figureMinStrokeWidthMm }),
     ...(wiring.config.figureFontMm === undefined ? {} : { figureFontMm: wiring.config.figureFontMm }),
     ...(wiring.config.figureLeaderClearanceMm === undefined ? {} : { leaderClearanceMm: wiring.config.figureLeaderClearanceMm }),
     ...(wiring.config.figureLeaderPushStepMm === undefined ? {} : { leaderPushStepMm: wiring.config.figureLeaderPushStepMm }),
@@ -638,6 +639,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.structureFigureScale === undefined ? {} : { defaultScale: wiring.config.structureFigureScale }),
     ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
     ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
+    ...(wiring.config.figureMinStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: wiring.config.figureMinStrokeWidthMm }),
     ...(structureViews === undefined ? {} : { defaultViews: structureViews }),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))

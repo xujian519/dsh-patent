@@ -129,6 +129,11 @@ export type GeneratePatentFigureDeps = {
    */
   minSheetFillRatio?: number
   /**
+   * 缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）：落版前量测源 SVG 的最细
+   * 实线描边，按「最细线宽 × 落版缩放 × 2/3」比较；缺省不判。
+   */
+  minStrokeWidthMm?: number
+  /**
    * 部署的图面文字字号（毫米，Config.figureFontMm）：直绘图型的图面字号与 DOT 的
    * fontsize 由它定，落版核算的字高也用它；模型显式给的字号优先。缺省时不改历史默认。
    */

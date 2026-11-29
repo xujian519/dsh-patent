@@ -14,7 +14,7 @@ import { buildSubmissionPage, parseDrawingSvg } from '../src/figure/submission-p
 import { measureInkBounds } from '../src/figure/render-check.ts'
 import { parseLengthMm } from '../src/figure/svg-viewport.ts'
 import type { SubmissionPageMetrics } from '../src/figure/submission-page.ts'
-import { drawingComplianceWarnings } from '../src/figure/compliance.ts'
+import { drawingComplianceChecks, drawingComplianceWarnings, measureMinStrokeWidthMm } from '../src/figure/compliance.ts'
 import { SvgAnnotateError } from '../src/figure/svg-annotate.ts'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
 import { applySubmissionPage, buildLayout, resolveSubmission } from '../src/tool/figure-submission.ts'
@@ -322,6 +322,38 @@ describe('figure-submission：落版应用与布局核算', () => {
     }
   })
 
+  it('传入缩印线宽下限时在落版前量测并只乘一次 pageScale', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-stroke-'))
+    try {
+      const target = join(dir, 'fig1.svg')
+      const thin = '<svg xmlns="http://www.w3.org/2000/svg" width="150mm" height="200mm" viewBox="0 0 150 200"><g fill="none" stroke="#000000"><line x1="10" y1="10" x2="140" y2="190" stroke-width="0.2"/></g></svg>'
+      writeFileSync(target, thin, 'utf8')
+      const plan = resolveSubmission({ target_office: 'cnipa' }, '')
+      if (plan === undefined) throw new Error('expected a submission plan')
+      const warnings: string[] = []
+      const applied = await applySubmissionPage(target, plan, 'svg', warnings, 0.2)
+      if (applied === undefined) throw new Error('expected an applied submission')
+      expect(applied.minStrokeWidthMm).toBe(0.2)
+      expect(applied.minStrokeWidthThresholdMm).toBe(0.2)
+      const layout = buildLayout(plan, applied, 'grayscale', 1, warnings)
+      // 0.2 × pageScale(≈1.13) × 2/3 ≈ 0.15 毫米，低于 0.2 毫米下限；缩放只乘一次。
+      expect(warnings.join('\n')).toContain('最细线条')
+      expect(layout.pageScale).toBeCloseTo(applied.metrics.pageScale)
+
+      // 只有填充、没有可判定实线时，量测结果缺省，合规核算不报线宽。
+      writeFileSync(target, '<svg xmlns="http://www.w3.org/2000/svg" width="150mm" height="200mm" viewBox="0 0 150 200"><rect x="0" y="0" width="150" height="200" fill="#000000" stroke="none"/></svg>', 'utf8')
+      const noStroke = await applySubmissionPage(target, plan, 'svg', [], 0.2)
+      expect(noStroke?.minStrokeWidthMm).toBeUndefined()
+      expect(noStroke?.minStrokeWidthThresholdMm).toBe(0.2)
+      if (noStroke === undefined) throw new Error('expected an applied submission')
+      const cleanWarnings: string[] = []
+      buildLayout(plan, noStroke, 'grayscale', 1, cleanWarnings)
+      expect(cleanWarnings.join('\n')).not.toContain('最细线条')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('落版布局带字高、缩减字高与图号', () => {
     const plan = resolveSubmission({
       target_office: 'cnipa',
@@ -423,6 +455,11 @@ describe('figure-submission：落版参数解析', () => {
     expect(resolveSubmission({ target_office: 'cnipa' }, '', 4.25)?.bodyFontSize).toBe(4.25)
     expect(resolveSubmission({ target_office: 'cnipa' }, '')?.bodyFontSize).toBe(10)
     expect(() => resolveSubmission({ target_office: 'cnipa', rotate_deg: 45 }, '')).toThrow('rotate_deg 只支持 0/90/180/270（度）')
+  })
+
+  it('自定义图号不符合法域写法时报 invalid_tool_input', () => {
+    expect(() => resolveSubmission({ target_office: 'cnipa', figure_number: 1, figure_count: 2, caption: '图9' }, ''))
+      .toThrow(/落版参数非法/)
   })
 
   it('图号字号与间距填默认并校验为正', () => {
@@ -554,6 +591,51 @@ describe('compliance：合规核算', () => {
       hasCaption: true,
       metrics: metrics({ charHeightMm: 0.5, reducedCharHeightMm: 0.3 }),
     })).toEqual([])
+  })
+
+  it('2/3 缩小后的最细线宽低于部署下限时警告', () => {
+    const check = drawingComplianceChecks({
+      profile: officeProfile('cnipa'),
+      style: 'grayscale',
+      figureCount: 1,
+      hasCaption: true,
+      metrics: metrics({ pageScale: 1 }),
+      minStrokeWidthMm: 0.2,
+      minStrokeWidthThresholdMm: 0.2,
+    }).find(item => item.id === 'stroke-width')
+    expect(check?.severity).toBe('warning')
+    expect(check?.message).toContain('2/3')
+    expect(check?.message).toContain('0.13 毫米')
+  })
+
+  it('线宽达标、未配置下限或落版放大后不警告', () => {
+    const base = {
+      profile: officeProfile('cnipa'),
+      style: 'grayscale' as const,
+      figureCount: 1,
+      hasCaption: true,
+    }
+    const stroke = (input: Parameters<typeof drawingComplianceChecks>[0]) =>
+      drawingComplianceChecks(input).find(item => item.id === 'stroke-width')
+    expect(stroke({ ...base, metrics: metrics(), minStrokeWidthMm: 0.5, minStrokeWidthThresholdMm: 0.2 })).toBeUndefined()
+    expect(stroke({ ...base, metrics: metrics(), minStrokeWidthMm: 0.1 })).toBeUndefined()
+    // 0.2 × 2 × 2/3 ≈ 0.27 毫米：pageScale 只乘一次，放大后达标。
+    expect(stroke({ ...base, metrics: metrics({ pageScale: 2 }), minStrokeWidthMm: 0.2, minStrokeWidthThresholdMm: 0.2 }))
+      .toBeUndefined()
+  })
+
+  it('量测最细实线时排除剖面线与虚线中心线', () => {
+    const svg = (body: string): string => `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><g fill="none" stroke="#000000">${body}</g></svg>`
+    expect(measureMinStrokeWidthMm(svg([
+      '<rect x="1" y="1" width="10" height="10" stroke-width="0.5"/>',
+      '<line x1="1" y1="15" x2="50" y2="15" stroke-width="0.35"/>',
+      '<rect x="20" y="1" width="10" height="10" fill="#000000" stroke="none"/>',
+      '<line x1="1" y1="25" x2="50" y2="25" stroke-width="0"/>',
+      '<line x1="1" y1="20" x2="50" y2="20" stroke-width="0.25" stroke-dasharray="2 1"/>',
+      '<polygon points="1,30 10,30 10,40" stroke-width="0.1" data-dsh-hatch-group="1"/>',
+    ].join('')))).toBe(0.35)
+    expect(measureMinStrokeWidthMm(svg('<line x1="1" y1="20" x2="50" y2="20" stroke-width="0.25" stroke-dasharray="2 1"/>'))).toBeUndefined()
+    expect(measureMinStrokeWidthMm(svg('<line x1="1" y1="20" x2="50" y2="20" stroke-width="0.25"/>'))).toBe(0.25)
   })
 })
 

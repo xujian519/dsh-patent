@@ -269,6 +269,11 @@ export type GenerateStructureFigureDeps = {
    */
   minSheetFillRatio?: number
   /**
+   * 缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）：落版前量测视图 SVG 的最细
+   * 实线描边，按「最细线宽 × 落版缩放 × 2/3」比较；缺省不判。
+   */
+  minStrokeWidthMm?: number
+  /**
    * 可选文字转路径（Config.figureTextToPath 注入的 port）：把每个视图 SVG 的 `<text>`
    * 换成轮廓路径。Config 未开启时缺省，视为不转换。
    */

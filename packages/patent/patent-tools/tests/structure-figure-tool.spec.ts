@@ -283,6 +283,95 @@ describe('generate_structure_figure 落版', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('配置缩印线宽下限时，细线视图在落版前量测并警告', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const thin = '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10" stroke-width="0.1"/></g></svg>'
+    try {
+      const tool = createGenerateStructureFigureTool({
+        render: okRenderer({ svg: thin }).render,
+        enabled: true,
+        outputDir: outDir,
+        cwd: dir,
+        minStrokeWidthMm: 0.2,
+      })
+      const value = await tool.execute({ model_path: model, views: ['iso'], target_office: 'cnipa' }, exec) as { warnings: string[] }
+      expect(value.warnings.join('\n')).toContain('最细线条')
+      expect(value.warnings.join('\n')).toContain('2/3')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('无编号法域的自定义图号报 invalid_tool_input，空图号视为未给', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    try {
+      const sized = '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10" stroke-width="0.5"/></g></svg>'
+      const tool = createGenerateStructureFigureTool({
+        render: okRenderer({ svg: sized }).render,
+        enabled: true,
+        outputDir: outDir,
+        cwd: dir,
+      })
+      await expect(tool.execute({
+        model_path: model,
+        views: ['iso'],
+        target_office: 'uspto',
+        caption: 'FIG. 1',
+      }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      const value = await tool.execute({
+        model_path: model,
+        views: ['iso'],
+        target_office: 'cnipa',
+        caption: '',
+      }, exec) as { layout?: { caption?: string } }
+      expect(value.layout?.caption).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('合法自定义图号写入落版页，粗线不触发线宽警告', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const thick = '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10" stroke-width="0.5"/></g></svg>'
+    try {
+      const tool = createGenerateStructureFigureTool({
+        render: okRenderer({ svg: thick }).render,
+        enabled: true,
+        outputDir: outDir,
+        cwd: dir,
+        minStrokeWidthMm: 0.2,
+      })
+      const value = await tool.execute({ model_path: model, views: ['iso'], target_office: 'cnipa', caption: '图1' }, exec) as { warnings: string[] }
+      expect(value.warnings.join('\n')).not.toContain('最细线条')
+      expect(readFileSync(join(outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).toContain('>图1</text>')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('自定义图号不符合法域写法时报 invalid_tool_input', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    try {
+      const tool = createGenerateStructureFigureTool({ render: okRenderer().render, enabled: true, outputDir: outDir, cwd: dir })
+      await expect(tool.execute({
+        model_path: model,
+        views: ['iso'],
+        target_office: 'cnipa',
+        caption: '图9',
+      }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('generate_structure_figure 文字转路径', () => {

@@ -7,7 +7,7 @@
  */
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { toJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { CatalogEntry } from '../protocol/types.ts'
 import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
 
@@ -41,6 +41,17 @@ function renderSources(args: PaperListSourcesInput, value: PaperListSourcesOutpu
   return [`Available literature sources (${sources.length}):`, '', rows.join('\n')].join('\n')
 }
 
+/** Narrow an open tool result to the source-list payload the renderer reads. */
+function isSourcesOutput(value: unknown): value is PaperListSourcesOutput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  if (!('sources' in value) || !Array.isArray(value.sources)) return false
+  return value.sources.every((source: unknown) =>
+    typeof source === 'object' && source !== null && !Array.isArray(source)
+    && 'id' in source && typeof source.id === 'string'
+    && 'name' in source && typeof source.name === 'string'
+    && 'description' in source && typeof source.description === 'string')
+}
+
 /**
  * Build the `paper_list_sources` tool over a given connector registry.
  * @param registry - the literature connector registry to enumerate.
@@ -65,13 +76,16 @@ export function createPaperListSourcesTool(registry: ConnectorRegistry): ToolDef
           domains: { type: 'array', required: true },
         },
       },
-      render: (args, value) => [{ type: 'text', text: renderSources(args, value as unknown as PaperListSourcesOutput) }],
+      render: (args, value) => {
+        if (!isSourcesOutput(value)) throw new Error('paper_list_sources returned an unexpected result')
+        return [{ type: 'text', text: renderSources(args, value) }]
+      },
     },
     // oxlint-disable-next-line typescript/require-await -- ToolDefinition.execute must return Promise<unknown>
     execute: async (args) => {
       const entries = registry.catalog().filter(e => !args.domain || e.domain === args.domain)
       const domains = [...new Set(entries.map(e => e.domain))]
-      return { sources: entries as unknown as JsonValue[], domains }
+      return { sources: entries.map(entry => toJsonValue(entry)), domains }
     },
   })
 }

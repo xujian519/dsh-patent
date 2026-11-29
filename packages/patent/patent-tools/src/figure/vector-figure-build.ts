@@ -9,6 +9,7 @@
 
 import { VectorFigureError } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
+import { defined } from '@deepseek-ai/dsh-value'
 import { CIRCUIT_SYMBOL_KINDS, buildCircuitDiagram } from './circuit-diagram.ts'
 import type { CircuitSymbolKind } from './circuit-diagram.ts'
 import { buildPlotDiagram } from './plot-diagram.ts'
@@ -292,8 +293,8 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
         spec: buildCircuitDiagram({
           components: circuit.components,
           connections: circuit.connections,
-          ...(circuit.cell_width_mm === undefined ? {} : { cellWidthMm: circuit.cell_width_mm }),
-          ...(circuit.cell_height_mm === undefined ? {} : { cellHeightMm: circuit.cell_height_mm }),
+          ...defined('cellWidthMm', circuit.cell_width_mm),
+          ...defined('cellHeightMm', circuit.cell_height_mm),
         }),
         warnings: [],
       }
@@ -308,14 +309,14 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
           })),
           xLabel: plot.x_label,
           yLabel: plot.y_label,
-          ...(plot.x_unit === undefined ? {} : { xUnit: plot.x_unit }),
-          ...(plot.y_unit === undefined ? {} : { yUnit: plot.y_unit }),
+          ...defined('xUnit', plot.x_unit),
+          ...defined('yUnit', plot.y_unit),
           ...(plot.x_range === undefined ? {} : { xRange: requirePair(plot.x_range, 'x_range') }),
           ...(plot.y_range === undefined ? {} : { yRange: requirePair(plot.y_range, 'y_range') }),
-          ...(plot.tick_count === undefined ? {} : { tickCount: plot.tick_count }),
-          ...(plot.show_grid === undefined ? {} : { showGrid: plot.show_grid }),
-          ...(plot.width_mm === undefined ? {} : { widthMm: plot.width_mm }),
-          ...(plot.height_mm === undefined ? {} : { heightMm: plot.height_mm }),
+          ...defined('tickCount', plot.tick_count),
+          ...defined('showGrid', plot.show_grid),
+          ...defined('widthMm', plot.width_mm),
+          ...defined('heightMm', plot.height_mm),
         }),
         warnings: ['曲线图不得作为实用新型的唯一附图（《专利审查指南》第一部分第二章 7.3(10)：不得仅有表示产品效果、性能的附图）'],
       }
@@ -347,7 +348,7 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
               )
             }
             return {
-              ...(part.label === undefined ? {} : { label: part.label }),
+              ...defined('label', part.label),
               outline: requireRing(part.outline, `零件 #${index + 1} outline`),
               ...(part.holes === undefined ? {} : { holes: part.holes.map(hole => requireRing(hole, `零件 #${index + 1} hole`)) }),
               ...(part.hatch_segments === undefined ? {} : {
@@ -356,16 +357,16 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
                   to: requirePair(segment.to, `零件 #${index + 1} hatch`),
                 })),
               }),
-              ...(part.stroke_width_mm === undefined ? {} : { strokeWidthMm: part.stroke_width_mm }),
+              ...defined('strokeWidthMm', part.stroke_width_mm),
               ...(part.hatch === undefined
                 ? {}
                 : part.hatch === 'none'
                   ? { hatch: 'none' as const }
                   : {
                     hatch: {
-                      ...(part.hatch.angle_deg === undefined ? {} : { angleDeg: part.hatch.angle_deg }),
-                      ...(part.hatch.spacing_mm === undefined ? {} : { spacingMm: part.hatch.spacing_mm }),
-                      ...(part.hatch.direction === undefined ? {} : { direction: part.hatch.direction }),
+                      ...defined('angleDeg', part.hatch.angle_deg),
+                      ...defined('spacingMm', part.hatch.spacing_mm),
+                      ...defined('direction', part.hatch.direction),
                     },
                   }),
             }
@@ -402,9 +403,9 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
             })),
           }),
           ...(labelFontSizeMm === undefined ? {} : { labelFontSizeMm }),
-          ...(sections.stroke_width_mm === undefined ? {} : { strokeWidthMm: sections.stroke_width_mm }),
-          ...(sections.thin_stroke_width_mm === undefined ? {} : { thinStrokeWidthMm: sections.thin_stroke_width_mm }),
-          ...(sections.padding_mm === undefined ? {} : { paddingMm: sections.padding_mm }),
+          ...defined('strokeWidthMm', sections.stroke_width_mm),
+          ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
+          ...defined('paddingMm', sections.padding_mm),
         }),
         warnings: sectionWarnings(sections),
       }
@@ -415,9 +416,9 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
         spec: buildSequenceDiagram({
           participants: sequence.participants,
           messages: sequence.messages,
-          ...(sequence.box_width_mm === undefined ? {} : { boxWidthMm: sequence.box_width_mm }),
-          ...(sequence.message_spacing_mm === undefined ? {} : { messageSpacingMm: sequence.message_spacing_mm }),
-          ...(sequence.padding_mm === undefined ? {} : { paddingMm: sequence.padding_mm }),
+          ...defined('boxWidthMm', sequence.box_width_mm),
+          ...defined('messageSpacingMm', sequence.message_spacing_mm),
+          ...defined('paddingMm', sequence.padding_mm),
         }),
         warnings: [],
       }
@@ -430,7 +431,7 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
           body: view.body,
           widthMm: view.width_mm,
           heightMm: view.height_mm,
-          ...(view.note === undefined ? {} : { note: view.note }),
+          ...defined('note', view.note),
         })),
         ...(appearance.extras === undefined
           ? {}
@@ -442,11 +443,11 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
               heightMm: extra.height_mm,
             })),
           }),
-        ...(appearance.cell_mm === undefined ? {} : { cellMm: appearance.cell_mm }),
-        ...(appearance.caption_gap_mm === undefined ? {} : { captionGapMm: appearance.caption_gap_mm }),
-        ...(appearance.caption_font_mm === undefined ? {} : { captionFontMm: appearance.caption_font_mm }),
-        ...(appearance.padding_mm === undefined ? {} : { paddingMm: appearance.padding_mm }),
-        ...(appearance.first_angle === undefined ? {} : { firstAngle: appearance.first_angle }),
+        ...defined('cellMm', appearance.cell_mm),
+        ...defined('captionGapMm', appearance.caption_gap_mm),
+        ...defined('captionFontMm', appearance.caption_font_mm),
+        ...defined('paddingMm', appearance.padding_mm),
+        ...defined('firstAngle', appearance.first_angle),
       })
       return { spec: sheet.spec, warnings: sheet.warnings }
     }

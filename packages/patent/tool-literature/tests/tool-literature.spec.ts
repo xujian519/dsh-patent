@@ -203,6 +203,29 @@ describe('paper_search over an injected-fetchImpl registry', () => {
     expect(text(result)).toContain('No results')
   })
 
+  it('rejects malformed persisted results at render time', async () => {
+    const registry = new ConnectorRegistry()
+    const search = createPaperSearchTool(registry)
+    const sources = createPaperListSourcesTool(registry)
+    const render = (toolDef: { output: { render: (args: never, value: never) => unknown } }, value: unknown): unknown =>
+      toolDef.output.render({} as never, value as never)
+
+    expect(() => render(search, null)).toThrow('unexpected result')
+    expect(() => render(search, { db: 1 })).toThrow('unexpected result')
+    expect(() => render(search, { db: 'arxiv' })).toThrow('unexpected result')
+    expect(() => render(search, { db: 'arxiv', query: 'q' })).toThrow('unexpected result')
+    expect(() => render(search, { db: 'arxiv', query: 'q', hits: [null] })).toThrow('unexpected result')
+    expect(() => render(search, { db: 'arxiv', query: 'q', hits: [{}] })).toThrow('unexpected result')
+    expect(() => render(search, { db: 'arxiv', query: 'q', hits: [{ id: 'h1' }] })).toThrow('unexpected result')
+
+    expect(() => render(sources, null)).toThrow('unexpected result')
+    expect(() => render(sources, {})).toThrow('unexpected result')
+    expect(() => render(sources, { sources: [null] })).toThrow('unexpected result')
+    expect(() => render(sources, { sources: [{}] })).toThrow('unexpected result')
+    expect(() => render(sources, { sources: [{ id: 'arxiv' }] })).toThrow('unexpected result')
+    expect(() => render(sources, { sources: [{ id: 'arxiv', name: 'arXiv' }] })).toThrow('unexpected result')
+  })
+
   it('renders hits with pdf links', async () => {
     const registry = makeRegistry(async () => new Response(ATOM_FEED, { status: 200 }))
     const ctx = await setupRegistry(registry)

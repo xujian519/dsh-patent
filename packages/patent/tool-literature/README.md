@@ -60,7 +60,7 @@ The connector factories accept a `fetchImpl` override used only by tests; it is 
 
 #### What the model sees
 
-Three registered tool definitions: `paper_list_sources` (optional `domain`), `paper_search` (required `db` and `query`, optional `limit`), and `paper_download` (required `db` and `id`, optional `pdfUrl`/`outputDir`/`timeoutMs`). Each description instructs the model to call `paper_list_sources` first to discover a `db` id, and notes that fielded arXiv queries such as `ti:transformer AND cat:cs.LG` pass through. Connector enablement changes only which `db` ids are valid, never the definitions.
+Three registered tool definitions: `paper_list_sources` (optional `domain`), `paper_search` (required `db` and `query`, optional `limit`), and `paper_download` (required `db` and `id`, optional `pdfUrl`/`outputDir`/`timeoutMs`). Each description instructs the model to call `paper_list_sources` first to discover a `db` id, notes that fielded arXiv queries such as `ti:transformer AND cat:cs.LG` pass through, and that any other arXiv query is sent as one quoted `all:` phrase so punctuation stays literal. Connector enablement changes only which `db` ids are valid, never the definitions.
 
 #### Token effect
 

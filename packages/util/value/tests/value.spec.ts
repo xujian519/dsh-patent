@@ -8,6 +8,7 @@ import {
   assertPositiveInteger,
   assertResolvedConfig,
   deepFreeze,
+  defined,
   hasExactKeys,
   isAbortError,
   isEEXIST,
@@ -345,6 +346,16 @@ describe('errorMessage', () => {
     const writable: { message: unknown } = hostile
     writable.message = { [Symbol.toPrimitive]: () => { throw new Error('message coercion trap') } }
     expect(errorMessage(hostile)).toBe('[unrenderable thrown value]')
+  })
+})
+
+describe('defined', () => {
+  it('sets the key when the value is defined', () => {
+    expect(defined('count', 2)).toEqual({ count: 2 })
+  })
+
+  it('returns an empty patch when the value is undefined', () => {
+    expect(defined('count', undefined)).toEqual({})
   })
 })
 

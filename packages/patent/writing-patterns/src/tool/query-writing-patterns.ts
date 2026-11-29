@@ -113,7 +113,7 @@ export function createQueryWritingPatternsTool(options: QueryWritingPatternsTool
       category: {
         type: 'string',
         enum: PATTERN_CATEGORIES,
-        description: `Pattern category: ${CATEGORY_DESCRIPTION}`,
+        description: `Pattern category: ${CATEGORY_DESCRIPTION}. In search mode it filters the keyword search; in match mode it acts as the case type used for scoring; in category mode it is the category being listed.`,
       },
       query: {
         type: 'string',
@@ -173,7 +173,7 @@ export function renderQueryWritingPatterns(
       + '改用其他关键词或类目，或省略全部参数以列举库中的模式。'
   }
   const lines = [
-    `写作模式库：命中 ${String(value.patterns.length)} / ${String(value.librarySize)} 个模式（${label}）。`,
+    `写作模式库：返回 ${String(value.patterns.length)} 个模式（库中共 ${String(value.librarySize)} 个，${label}）。`,
     '',
     '匹配到的模式：',
     ...value.patterns.map(pattern =>

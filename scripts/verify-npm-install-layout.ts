@@ -26,12 +26,15 @@ const DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependen
  * with this product and not with the package count alone. Measured on an idle
  * M5 Pro with Node 24.17.0 and npm 11.13.0: 320 package(s) x 2836 internal
  * edge(s) = 907,520 unit(s) cost 71.03–97.73 s of npm time; the 315-package,
- * 2782-edge graph took 75.27 s on the same host. The budget adds 25% headroom
- * for ordinary product growth, so a graph that grows here fails with its own
- * measured counts instead of failing on whichever runner happens to be slow.
- * Raising it requires re-measuring the resolution and recording the new counts.
+ * 2782-edge graph took 75.27 s on the same host. Re-measured on an M4 Pro with
+ * Node 24.22.3 and npm 11.19.1: 391 package(s) x 3978 internal edge(s) =
+ * 1,555,398 unit(s) cost 139.91 s of npm time. The budget adds 25%
+ * headroom for ordinary product growth, so a graph that grows here fails with
+ * its own measured counts instead of failing on whichever runner happens to be
+ * slow. Raising it requires re-measuring the resolution and recording the new
+ * counts.
  */
-export const MAX_RESOLUTION_WORK_UNITS = 1_134_400
+export const MAX_RESOLUTION_WORK_UNITS = 1_950_000
 
 /**
  * Measured npm seconds per resolution work unit on the reference host: 180.66 s

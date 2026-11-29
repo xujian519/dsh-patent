@@ -3,7 +3,7 @@
  *
  * 设计引入自 OpenScience connectors/literature/arxiv.ts：
  *   - 限速 1 req/3s（arXiv 官方要求，per-host 由 http 层强制）；
- *   - fielded 查询（ti:/au:/cat:...）透传，否则 `all:` 包裹；
+ *   - fielded 查询（ti:/au:/cat:...）透传，自由文本整体加引号后以 `all:` 包裹；
  *   - 防御式解析：非 Atom body、arXiv 的 200+Error 假条目都按错误处理，
  *     绝不当作命中（源错误 ≠ 无结果）。
  * `fetch` 用 `id_list` 形式精确取记录。
@@ -61,10 +61,15 @@ function isUsableFeed(xml: string): boolean {
   return !/arxiv\.org\/api\/errors/i.test(xml) && !/<title>\s*Error\s*<\/title>/i.test(xml)
 }
 
-/** 裸查询包 `all:`；已 fielded 的查询原样透传。 */
+/**
+ * 裸查询作为 `all:` 短语整体加引号，嵌入的冒号、引号与布尔词按字面处理；
+ * 已 fielded 的查询原样透传。
+ */
 function searchExpr(query: string): string {
   const q = query.trim()
-  return FIELDED.test(q) ? q : `all:${q}`
+  if (FIELDED.test(q)) return q
+  const freeText = q.replace(/\s+/gu, ' ').replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')
+  return `all:"${freeText}"`
 }
 
 function parse(xml: string): Entry[] {

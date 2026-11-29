@@ -1,5 +1,5 @@
 /**
- * Function plugin registering the 39 model-facing patent tools ported from Sati:
+ * Function plugin registering the model-facing patent tools ported from Sati:
  * search, metadata, legal status, case/wiki/kg knowledge queries, claim-chart,
  * office-action parsing, drafting, specification validation, evidence judgment,
  * rule check, claim-set lint, TRIZ contradiction analysis, figure analysis +
@@ -16,10 +16,9 @@ import { Config } from './config.ts'
 import { registerPatentTools } from './wiring.ts'
 
 // ---- public library surface (factories + error + render_patent_document) ----
+// The figure engine lives behind the `./figure` subpath export.
 export { PatentToolError } from './error.ts'
 export type { PatentToolErrorCode } from './error.ts'
-export { checkImageCapability, resolveImageInputModalities } from './figure/image-capability.ts'
-export type { ImageCapabilityDecision, ModelInfoQuery } from './figure/image-capability.ts'
 export { createPatentSearchTool, baseNumber, dedupeByFamily } from './tool/patent-search.ts'
 export type { PatentSearchInput, PatentSearchOutput, PatentSearchHitItem, PatentSearchDeps, CniprSearchLookup } from './tool/patent-search.ts'
 export { createPatentMetadataTool } from './tool/patent-metadata.ts'
@@ -80,23 +79,11 @@ export { createSearchPatentFigureTool, tokenizeFigureText } from './tool/search-
 export type { SearchPatentFigureInput, SearchPatentFigureOutput, SearchPatentFigureDeps } from './tool/search-patent-figure.ts'
 export { createComparePatentFigureAnalysisTool } from './tool/compare-patent-figure-analysis.ts'
 export type { ComparePatentFigureAnalysisInput } from './tool/compare-patent-figure-analysis.ts'
-export { compareFigureAnalysis } from './figure/figure-comparison.ts'
-export type { FigureComparisonFinding, FigureComparisonInput, FigureComparisonReport, FigureMark } from './figure/figure-comparison.ts'
 export { createCheckPatentFigureConsistencyTool } from './tool/check-patent-figure-consistency.ts'
 export type { CheckPatentFigureConsistencyInput } from './tool/check-patent-figure-consistency.ts'
-export { checkFigureSetConsistency, extractClaimNumeralRefs, hasNumeralPrefix } from './figure/figure-set-consistency.ts'
-export type { FigureSetEntry, FigureSetConflict, FigureSetReport } from './figure/figure-set-consistency.ts'
 export type { CheckClaimFigureCoverageInput } from './tool/check-claim-figure-coverage.ts'
-export type {
-  ClaimFeatureBinding,
-  FigureMarkEntry,
-  ClaimFigureCoverageFinding,
-  ClaimFigureCoverageReport,
-} from './figure/claim-figure-coverage.ts'
 export { createGeneratePatentFigureTool } from './tool/generate-patent-figure.ts'
 export { FIGURE_GENERATOR_MODEL_USED } from './tool/figure-input.ts'
-export { expandSectionSource, SectionSourceError, SECTION_SOURCE_SIZE_TOLERANCE } from './figure/section-source.ts'
-export type { SectionSourcePorts, SectionSourceOptions, SectionSourceExpansion, SectionSourceErrorCode } from './figure/section-source.ts'
 export { createGenerateStructureFigureTool, STRUCTURE_FIGURE_MODEL_USED } from './tool/generate-structure-figure.ts'
 export type {
   GenerateStructureFigureInput,
@@ -108,25 +95,6 @@ export type {
   StructureManifestView,
   StructureManifestAnchor,
 } from './tool/generate-structure-figure.ts'
-export { findFreeCadCmd, probeFreeCad, renderStructureViews, freecadInstallMessage, FREECAD_CMD_CANDIDATES } from './figure/freecad-renderer.ts'
-export type {
-  FreeCadProbeResult,
-  FreeCadProbeOptions,
-  FreeCadRenderOptions,
-  StructureRenderOutcome,
-  StructureRenderSpec,
-  StructureRenderErrorCode,
-} from './figure/freecad-renderer.ts'
-export { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_FREECAD_PROBE_TIMEOUT_MS } from './figure/freecad-renderer.ts'
-export {
-  buildStructureScript,
-  STRUCTURE_VIEWS,
-  DEFAULT_STRUCTURE_VIEWS,
-  STRUCTURE_VIEW_DIRECTIONS,
-  structureSvgFilename,
-  STRUCTURE_MANIFEST_FILENAME,
-} from './figure/freecad-structure-script.ts'
-export type { StructureViewName, StructureCallout, StructureScriptParams } from './figure/freecad-structure-script.ts'
 export type {
   GeneratePatentFigureInput,
   GeneratePatentFigureOutput,
@@ -139,28 +107,7 @@ export type {
 export { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 export { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
 export type { VerifyPatentFigureInput, VerifyPatentFigureOutput, VerifyPatentFigureDeps } from './tool/verify-patent-figure.ts'
-export { checkFigureRendering } from './figure/render-check.ts'
-export type { RenderCheckFinding, RenderCheckKind, RenderCheckReport } from './figure/render-check.ts'
 export type { AddPatentFigureReferencesInput, AddPatentFigureReferencesOutput, AddPatentFigureReferencesDeps } from './tool/add-patent-figure-references.ts'
-export { figureIndexStore, FIGURE_INDEX_VERSION, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './figure/index-store.ts'
-export type { FigureIndexEntry, LoadFigureIndexResult } from './figure/index-store.ts'
-export { findDot, probeGraphviz, renderWithGraphviz, sanitizeDotFilename, graphvizInstallMessage, DOT_CANDIDATES } from './figure/graphviz-renderer.ts'
-export { findInkscape, outlineSvgText, exportWithInkscape, inkscapeInstallMessage, INKSCAPE_CANDIDATES, DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS } from './figure/inkscape-renderer.ts'
-export type { ExportFigurePort, InkscapeExportFormat, InkscapeExportSpec, InkscapeOutlineOutcome, InkscapeOutlineSpec } from './figure/inkscape-renderer.ts'
-export { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
-export type { FigureAnalysisEngine, FigureAnalysisRequest } from './figure/analysis-engine.ts'
-export type {
-  GraphvizProbeResult,
-  GraphvizProbeOptions,
-  GraphvizRenderOptions,
-  GraphvizRenderOutcome,
-  GraphvizRenderSpec,
-  GraphvizRenderErrorCode,
-} from './figure/graphviz-renderer.ts'
-export { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_PROBE_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
-export { renderWithVizWasm, vizLoadFailureMessage } from './figure/viz-wasm-renderer.ts'
-export { pickRenderer } from './figure/render-selector.ts'
-export type { FigureRendererMode } from './figure/render-selector.ts'
 export { chemistryIndexStore, CHEMISTRY_INDEX_VERSION, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from './chemistry/index-store.ts'
 export type { ChemistryIndexEntry } from './chemistry/index-store.ts'
 export { createPatentPdfDownloadTool } from './tool/patent-pdf-download.ts'
@@ -291,7 +238,7 @@ export const name = 'patent-tools'
 export const inject = ['tools']
 
 /**
- * Register the 38 patent tools and their workflow atoms.
+ * Register the patent tools and their workflow atoms.
  * @param ctx - registrant context carrying the tool registry and optional services.
  * @param config - validated plugin configuration.
  */

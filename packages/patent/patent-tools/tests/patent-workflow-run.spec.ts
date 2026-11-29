@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -1397,6 +1397,73 @@ describe('patent_workflow_run', () => {
     expect(gaps?.output).toContain('专利法第26条第3款')
   })
 
+  it('accepts structured conflictingApplications, priorArt, evidence and priorInvalidationDecision', async () => {
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
+    const novelty = (await tool.execute(
+      {
+        manifestId: 'patent_novelty_v1',
+        input: '交底书正文',
+        filingDate: '2024-06-01',
+        conflictingApplications: [{
+          applicationNumber: 'CN202310000001',
+          publicationNumber: 'CN123456A',
+          title: '在先申请',
+          filingDate: '2023-01-01',
+          publicationDate: '2024-07-01',
+          sameInvention: true,
+        }],
+        priorArt: [{ title: 'D1', snippet: 'D1 公开温度为 60-90℃。' }],
+      },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(novelty.ok).toBe(true)
+    const noveltyStages = (novelty.stages ?? []) as WorkflowStageResult[]
+    expect(noveltyStages.find(stage => stage.stageId === 'conflicting_application')?.output).toContain('确认 1 件')
+
+    const invalidation = (await tool.execute(
+      {
+        manifestId: 'patent_invalidation_v1',
+        input: '请求人主张权利要求 1 不具备新颖性（专利法第22条第2款）。',
+        evidence: [
+          { id: 'D1', title: '对比文件1', type: '现有技术', publicationDate: '2023-01-01', grounds: ['新颖性'], claimRefs: ['1'] },
+        ],
+        priorInvalidationDecision: { grounds: ['novelty'], evidenceIds: ['D1'] },
+      },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(invalidation.ok).toBe(true)
+    const invalidationStages = (invalidation.stages ?? []) as WorkflowStageResult[]
+    expect(invalidationStages.find(stage => stage.stageId === 'admissibility')?.output).toContain('ADM-RES-JUDICATA')
+  })
+
+  it('rejects malformed structured arguments at the schema boundary', async () => {
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
+    await expect(
+      tool.execute(
+        { manifestId: 'patent_disclosure_v1', input: 'x', figureAnalysis: [{ usable: 'yes', components: [] }] },
+        exec,
+      ),
+    ).rejects.toThrow(ToolArgsError)
+    await expect(
+      tool.execute({ manifestId: 'patent_novelty_v1', input: 'x', priorArt: [1] }, exec),
+    ).rejects.toThrow(ToolArgsError)
+    await expect(
+      tool.execute({ manifestId: 'patent_novelty_v1', input: 'x', conflictingApplications: [1] }, exec),
+    ).rejects.toThrow(ToolArgsError)
+    await expect(
+      tool.execute({ manifestId: 'patent_invalidation_v1', input: 'x', evidence: [1] }, exec),
+    ).rejects.toThrow(ToolArgsError)
+    await expect(
+      tool.execute({ manifestId: 'patent_disclosure_v1', input: 'x', chartTargets: [1] }, exec),
+    ).rejects.toThrow(ToolArgsError)
+    await expect(
+      tool.execute(
+        { manifestId: 'patent_invalidation_v1', input: 'x', priorInvalidationDecision: { grounds: 'novelty' } },
+        exec,
+      ),
+    ).rejects.toThrow(ToolArgsError)
+  })
+
   it('rejects a non-array conflictingApplications at the tool input boundary', async () => {
     const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
     await expect(
@@ -1907,6 +1974,26 @@ describe('specification workflow gates', () => {
       exec,
     )) as PatentWorkflowRunOutput
   }
+
+  it('maps structured and JSON-text figureAnalysis and chartTargets identically', async () => {
+    const figures = [
+      { figureNumber: 1, usable: true, components: [{ refNumber: '1' }] },
+      { usable: true, components: [] },
+    ]
+    const targets = [{ id: 'D1', kind: 'prior-art', title: '对比文件1' }]
+    const view = (value: PatentWorkflowRunOutput): Array<[string, boolean | undefined, string | undefined]> =>
+      (value.stages ?? []).map((stage) => {
+        const record = stage as WorkflowStageResult
+        return [record.stageId, record.degraded, record.output]
+      })
+    const structured = await runDisclosure({ figureAnalysis: figures, chartTargets: targets })
+    const text = await runDisclosure({
+      figureAnalysis: JSON.stringify(figures),
+      chartTargets: JSON.stringify(targets),
+    })
+    expect(structured.ok).toBe(true)
+    expect(view(structured)).toEqual(view(text))
+  })
 
   it('passes a complete invention draft without drawings through spec-check and legal-gaps', async () => {
     const quotedFeature = '包括壳体和设置在壳体内的弹簧'

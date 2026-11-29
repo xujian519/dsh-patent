@@ -28,7 +28,7 @@ import {
 import { buildInventivenessGraph, extractInventivenessResult } from '../../src/graph/domains/inventiveness.ts'
 import { buildNoveltyGraph } from '../../src/graph/domains/novelty.ts'
 import { extractCitationIds, extractDocIds } from '../../src/citation-ids.ts'
-import { extractNumericRanges } from '../../src/novelty/numeric-range.ts'
+import { findNumericRangeExpressions } from '../../src/novelty/numeric-range.ts'
 import { handlerNode, llmNode } from '../../src/graph/domains/shared.ts'
 import type { RuleGateRequest } from '../../src/checker/evaluator.ts'
 
@@ -59,13 +59,13 @@ function ruleGateOf(state: Record<string, unknown>): RuleGateState {
 }
 
 // ---------------------------------------------------------------------------
-// 确定性节点：extractNumericRanges / detectTechnicalDomain
+// 确定性节点：findNumericRangeExpressions / detectTechnicalDomain
 // ---------------------------------------------------------------------------
 
-it('extractNumericRanges: 检测数值范围/端点/带单位表述', () => {
-  const ranges = extractNumericRanges('温度范围为 50-80°C，厚度至少 5mm，速度大于 10m/s，压力 ≤ 2MPa，重量 1.5-2.5kg')
+it('findNumericRangeExpressions: 检测数值范围/端点/带单位表述', () => {
+  const ranges = findNumericRangeExpressions('温度范围为 50-80°C，厚度至少 5mm，速度大于 10m/s，压力 ≤ 2MPa，重量 1.5-2.5kg')
   expect(ranges).toEqual(['50-80', '至少 5', '大于 10', '≤ 2', '1.5-2.5'])
-  expect(extractNumericRanges('无任何数值')).toEqual([])
+  expect(findNumericRangeExpressions('无任何数值')).toEqual([])
 })
 
 it('detectTechnicalDomain: 化学/计算机/机械/通用检测', () => {

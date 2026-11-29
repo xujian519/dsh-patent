@@ -241,3 +241,20 @@ export function toError(value: unknown): Error {
 export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
+
+/**
+ * Build a one-property patch that omits an undefined value.
+ *
+ * Spread it where an optional property would otherwise be written as
+ * `...(value === undefined ? {} : { key: value })`. The value is evaluated
+ * eagerly, so pass an expression that is safe to compute when undefined
+ * (a plain member read); guarded calls keep their explicit ternary.
+ * @param key - property name to set when the value is defined.
+ * @param value - candidate value.
+ * @returns `{ [key]: value }` when defined, otherwise an empty object.
+ */
+export function defined<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+  const patch: Partial<Record<K, V>> = {}
+  if (value !== undefined) patch[key] = value
+  return patch
+}

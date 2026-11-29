@@ -1,5 +1,40 @@
 import { describe, expect, it } from 'vitest'
-import { deepEqualJson, isJsonValue } from '@deepseek-ai/dsh-util-values'
+import { deepEqualJson, isJsonValue, toJsonValue } from '@deepseek-ai/dsh-util-values'
+
+describe('toJsonValue', () => {
+  it('copies scalars, arrays, and records without sharing containers', () => {
+    const input = { name: 'x', count: 2, flags: [true, null, 'y'], nested: { ok: false } }
+    const output = toJsonValue(input)
+    expect(output).toEqual(input)
+    expect(output).not.toBe(input)
+  })
+
+  it('drops absent-ish record keys and turns array holes into null', () => {
+    const input = { keep: 1, missing: undefined, fn: () => 1, sym: Symbol('s') }
+    const output = toJsonValue(input)
+    expect(output).toEqual({ keep: 1 })
+    expect(toJsonValue([undefined, () => 1, Symbol('s')])).toEqual([null, null, null])
+    expect(toJsonValue(undefined)).toBeNull()
+    expect(toJsonValue(() => 1)).toBeNull()
+    expect(toJsonValue(Symbol('s'))).toBeNull()
+  })
+
+  it('maps non-finite numbers to null', () => {
+    expect(toJsonValue([Number.NaN, Infinity, -Infinity])).toEqual([null, null, null])
+  })
+
+  it('throws on bigint and circular structures', () => {
+    expect(() => toJsonValue(1n)).toThrow(TypeError)
+    const circular: { self?: unknown } = {}
+    circular.self = circular
+    expect(() => toJsonValue(circular)).toThrow(TypeError)
+  })
+
+  it('allows the same object on two sibling branches', () => {
+    const shared = { value: 1 }
+    expect(toJsonValue({ left: shared, right: shared })).toEqual({ left: { value: 1 }, right: { value: 1 } })
+  })
+})
 
 describe('deepEqualJson', () => {
   it('reads an own `__proto__` key as a key the other record lacks', () => {

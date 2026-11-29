@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-tool-literature/tool/paper-search
  */
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { toJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ConnectorHit } from '../protocol/types.ts'
 import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
@@ -67,6 +67,18 @@ function renderSearch(value: PaperSearchOutput): string {
   return [`**${db}** — ${hits.length} result(s):`, '', rows.join('\n\n---\n\n')].join('\n')
 }
 
+/** Narrow an open tool result to the search payload the renderer reads. */
+function isSearchOutput(value: unknown): value is PaperSearchOutput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  if (!('db' in value) || typeof value.db !== 'string') return false
+  if (!('query' in value) || typeof value.query !== 'string') return false
+  if (!('hits' in value) || !Array.isArray(value.hits)) return false
+  return value.hits.every((hit: unknown) =>
+    typeof hit === 'object' && hit !== null && !Array.isArray(hit)
+    && 'id' in hit && typeof hit.id === 'string'
+    && 'title' in hit && typeof hit.title === 'string')
+}
+
 /**
  * Build the `paper_search` tool over a given connector registry.
  * @param registry - the literature connector registry to search.
@@ -85,7 +97,7 @@ export function createPaperSearchTool(registry: ConnectorRegistry): ToolDefiniti
       query: {
         type: 'string',
         required: true,
-        description: "Search query in the database's native syntax. Be specific; arXiv supports fielded syntax like `ti:transformer`.",
+        description: 'Search query. A leading arXiv field prefix (`ti:`, `au:`, `abs:`, `cat:`, …) is sent as native fielded syntax; any other query is sent as one quoted `all:` phrase, so punctuation is literal. Other sources take free text.',
       },
       limit: {
         type: 'number',
@@ -102,7 +114,10 @@ export function createPaperSearchTool(registry: ConnectorRegistry): ToolDefiniti
           hits: { type: 'array', required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: renderSearch(value as unknown as PaperSearchOutput) }],
+      render: (_args, value) => {
+        if (!isSearchOutput(value)) throw new Error('paper_search returned an unexpected result')
+        return [{ type: 'text', text: renderSearch(value) }]
+      },
     },
     execute: async (args, exec) => {
       const connector = registry.get(args.db)
@@ -128,10 +143,7 @@ export function createPaperSearchTool(registry: ConnectorRegistry): ToolDefiniti
         })
       }
 
-      // The output schema declares `hits` as an unconstrained array (matching Sati); the
-      // registry validates JSON-safety at the boundary and the connectors produce JSON-safe
-      // `ConnectorHit`s, so this cast records that guarantee.
-      const hitsJson: JsonValue[] = hits as unknown as JsonValue[]
+      const hitsJson = hits.map(hit => toJsonValue(hit))
       return { db: args.db, query, hits: hitsJson }
     },
   })

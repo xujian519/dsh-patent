@@ -80,7 +80,7 @@ describe('query_writing_patterns output.render', () => {
 
   it('renders the selected patterns and the compiled block', () => {
     expect(renderQueryWritingPatterns({ category: 'oa_inventiveness' }, value)).toBe([
-      '写作模式库：命中 1 / 10 个模式（按类目列举）。',
+      '写作模式库：返回 1 个模式（库中共 10 个，按类目列举）。',
       '',
       '匹配到的模式：',
       '- `wp-oa-inventiveness-3step` · OA 答复-创造性 · **创造性三步法 OA 答复框架**',
@@ -109,7 +109,7 @@ describe('query_writing_patterns execution', () => {
     expect(value.patterns).toHaveLength(value.librarySize)
     expect(value.skills).toContain('<skill id="wp-claim-dependent-layering">')
     expect(textOf(result)).toContain(
-      `写作模式库：命中 ${String(value.librarySize)} / ${String(value.librarySize)} 个模式（列举模式库）。`,
+      `写作模式库：返回 ${String(value.librarySize)} 个模式（库中共 ${String(value.librarySize)} 个，列举模式库）。`,
     )
   })
 
@@ -180,7 +180,7 @@ describe('query_writing_patterns execution', () => {
     expect(value.mode).toBe('search')
     expect(value.patterns.map(pattern => pattern.id)).toEqual(['wp-oa-inventiveness-3step'])
     expect(Object.keys(value.patterns[0] ?? {}).sort()).toEqual(['category', 'id', 'name'])
-    expect(textOf(result)).toContain('（按关键词检索）')
+    expect(textOf(result)).toContain('，按关键词检索）')
   })
 
   it('finds patterns from a natural-language Chinese query', async () => {

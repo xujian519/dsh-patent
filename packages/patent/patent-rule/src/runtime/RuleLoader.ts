@@ -11,7 +11,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { asRecord } from '@deepseek-ai/dsh-value'
-import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {
   ConstitutionalRule,
   KeywordBlocklistCheck,
@@ -27,18 +26,6 @@ import { readYamlRecord } from './yaml-asset.ts'
 
 const SEVERITIES: readonly RuleSeverity[] = ['critical', 'major', 'minor']
 const ACTIONS: readonly RuleAction[] = ['block', 'warn', 'review', 'log']
-const CHECK_TYPES: readonly RuleCheckType[] = [
-  'keyword_blocklist',
-  'pattern_analysis',
-  'structural_analysis',
-  'citation_analysis',
-  'synonym_match',
-  'quote_repetition',
-  'empty_section',
-  'sentence_repetition',
-  'notice_ground_coverage',
-  'unraised_statute_citation',
-]
 
 /**
  * 类型守卫：值是否为合法 RuleAction（与 ACTIONS 单一事实源一致）。
@@ -231,208 +218,285 @@ function parseMinConfidence(raw: unknown, ruleId: string, issues: RuleSetValidat
   return valid ? raw : 1
 }
 
-/** 解析单个 check 对象；非法返回 null。 */
+type CheckParseContext = {
+  ruleId: string
+  issues: RuleSetValidationIssue[]
+}
+
+type CheckParser = (record: Record<string, unknown>, context: CheckParseContext) => RuleCheck | null
+
+/** keyword_blocklist：关键词表 + 可选的否定上下文、严重度覆盖与引用豁免。 */
+function parseKeywordBlocklistCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+): RuleCheck | null {
+  const keywords = asStringArray(record.keywords)
+  if (keywords === null || !hasNonEmptyWord(keywords) || !hasUsableKeywordEntry(keywords)) {
+    issues.push({
+      ruleId,
+      message: `rule ${ruleId}: keyword_blocklist 需要至少一个非空关键词（空串、纯空白与只含分隔符的条目不会命中任何文本）`,
+    })
+    return null
+  }
+  // 空表、非法类型与全空串元素同责：三种形态都让词表在消费侧恒不生效（元素被
+  // hasNegationContext 的 word.length > 0 守卫丢弃），静默丢弃会让资产作者以为
+  // 放行词已生效，补丁路径（patent-compliance 的 parseActivationPatch）对同一输入
+  // 已告警，两侧判据保持一致。带首尾空白的元素保留——它按字面参与匹配，会生效。
+  const additionalNegationWords = asStringArray(record.additionalNegationWords)
+  let negationWords: string[] | undefined
+  if (record.additionalNegationWords !== undefined) {
+    if (additionalNegationWords === null || !hasNonEmptyWord(additionalNegationWords)) {
+      issues.push({ ruleId, message: `rule ${ruleId}: additionalNegationWords 必须是非空字符串数组，已忽略` })
+    } else {
+      negationWords = additionalNegationWords
+    }
+  }
+  // 两键正交：词表不开启过滤，缺开关即"声明了却不生效"——必须显式告警
+  // （默认词表是否启用同样只看 negationContext，故这里用 `!== true` 覆盖显式 false）。
+  if (negationWords !== undefined && record.negationContext !== true) {
+    issues.push({
+      ruleId,
+      message: `rule ${ruleId}: 声明了 additionalNegationWords 但未开 negationContext: true，放行词不会生效`,
+    })
+  }
+  if (record.negationContext !== undefined && typeof record.negationContext !== 'boolean') {
+    issues.push({ ruleId, message: `rule ${ruleId}: negationContext 必须是布尔值，已按 false 处理` })
+  }
+  // severityIfFound 非法值忽略（保持 RuleSeverity 不变量），但必须让资产作者看见。
+  const severityIfFound = SEVERITIES.includes(record.severityIfFound as RuleSeverity)
+    ? (record.severityIfFound as RuleSeverity)
+    : undefined
+  if (record.severityIfFound !== undefined && severityIfFound === undefined) {
+    issues.push({
+      ruleId,
+      message: `rule ${ruleId}: severityIfFound 必须是 ${SEVERITIES.join('/')} 之一，已忽略`,
+    })
+  }
+  if (record.quoteImmune !== undefined && typeof record.quoteImmune !== 'boolean') {
+    issues.push({ ruleId, message: `rule ${ruleId}: quoteImmune 必须是布尔值，已忽略` })
+  }
+  return {
+    type: 'keyword_blocklist',
+    keywords,
+    negationContext: record.negationContext === true,
+    ...(negationWords !== undefined ? { additionalNegationWords: negationWords } : {}),
+    ...(severityIfFound !== undefined ? { severityIfFound } : {}),
+    ...(record.quoteImmune === true ? { quoteImmune: true } : {}),
+  }
+}
+
+/** pattern_analysis：非空正则表 + 最少命中数。 */
+function parsePatternAnalysisCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+): RuleCheck | null {
+  const patterns = asStringArray(record.patterns)
+  if (patterns === null || patterns.length === 0) {
+    issues.push({ ruleId, message: `rule ${ruleId}: pattern_analysis 需要非空 patterns` })
+    return null
+  }
+  if (!validateRegexPatterns(patterns, ruleId, issues)) return null
+  const validMinMatches = typeof record.minMatches === 'number' && Number.isInteger(record.minMatches) && record.minMatches >= 1
+  if (record.minMatches !== undefined && !validMinMatches) {
+    issues.push({ ruleId, message: `rule ${ruleId}: minMatches 必须是正整数，已按 1 处理` })
+  }
+  return { type: 'pattern_analysis', patterns, minMatches: validMinMatches ? record.minMatches as number : 1 }
+}
+
+/** structural_analysis：逐元素的正则要求 + 最低置信度。 */
+function parseStructuralAnalysisCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+): RuleCheck | null {
+  if (!Array.isArray(record.requiresAll) || record.requiresAll.length === 0) {
+    issues.push({ ruleId, message: `rule ${ruleId}: structural_analysis 需要非空 requiresAll` })
+    return null
+  }
+  const requiresAll: StructuralElementRaw[] = []
+  for (const item of record.requiresAll) {
+    const el = asRecord(item)
+    const patterns = el !== null ? asStringArray(el.patterns) : null
+    if (el === null || typeof el.element !== 'string' || patterns === null || patterns.length === 0) {
+      issues.push({ ruleId, message: `rule ${ruleId}: requiresAll 元素需要 element + 非空 patterns` })
+      return null
+    }
+    if (!validateRegexPatterns(patterns, ruleId, issues)) return null
+    requiresAll.push({
+      element: el.element,
+      ...(typeof el.description === 'string' ? { description: el.description } : {}),
+      patterns,
+    })
+  }
+  return {
+    type: 'structural_analysis',
+    requiresAll,
+    minConfidence: parseMinConfidence(record.minConfidence, ruleId, issues),
+  }
+}
+
+/** citation_analysis：按法条名登记的引用上限。 */
+function parseCitationAnalysisCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+): RuleCheck | null {
+  const statutes = asRecord(record.statutes)
+  if (statutes === null || Object.keys(statutes).length === 0) {
+    issues.push({ ruleId, message: `rule ${ruleId}: citation_analysis 需要非空 statutes` })
+    return null
+  }
+  const parsed: Record<string, { max?: number }> = {}
+  for (const [name, value] of Object.entries(statutes)) {
+    const def = asRecord(value)
+    if (def === null || (def.max !== undefined && typeof def.max !== 'number')) {
+      issues.push({ ruleId, message: `rule ${ruleId}: 法条 "${name}" 的 max 必须是数字` })
+      return null
+    }
+    // topics（主题相关性）没有执行实现。忽略该字段会让作者以为它在判定，
+    // 故整条规则不加载。
+    if (def.topics !== undefined) {
+      issues.push({
+        ruleId,
+        message: `rule ${ruleId}: 法条 "${name}" 的 topics 不受支持（没有主题相关性判定），删除该字段后该规则才会加载`,
+      })
+      return null
+    }
+    parsed[name] = typeof def.max === 'number' ? { max: def.max } : {}
+  }
+  return { type: 'citation_analysis', statutes: parsed }
+}
+
+/** synonym_match：逐元素的关键词要求 + 最低置信度。 */
+function parseSynonymMatchCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+): RuleCheck | null {
+  if (!Array.isArray(record.requirements) || record.requirements.length === 0) {
+    issues.push({ ruleId, message: `rule ${ruleId}: synonym_match 需要非空 requirements` })
+    return null
+  }
+  const requirements: SynonymRequirementRaw[] = []
+  for (const item of record.requirements) {
+    const el = asRecord(item)
+    const keywords = el !== null ? asStringArray(el.keywords) : null
+    if (el === null || typeof el.element !== 'string' || keywords === null || !hasNonEmptyWord(keywords)) {
+      issues.push({ ruleId, message: `rule ${ruleId}: requirements 元素需要 element + 至少一个非空 keyword` })
+      return null
+    }
+    requirements.push({
+      element: el.element,
+      ...(typeof el.description === 'string' ? { description: el.description } : {}),
+      keywords,
+    })
+  }
+  return {
+    type: 'synonym_match',
+    requirements,
+    minConfidence: parseMinConfidence(record.minConfidence, ruleId, issues),
+  }
+}
+
+/** quote_repetition 与 sentence_repetition 共用的长度/次数下限校验。 */
+function parseRepetitionCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+  type: 'quote_repetition' | 'sentence_repetition',
+  defaults: { minLength: number; minOccurrences: number },
+): RuleCheck | null {
+  const minLength = record.minLength ?? defaults.minLength
+  const minOccurrences = record.minOccurrences ?? defaults.minOccurrences
+  if (typeof minLength !== 'number' || !Number.isInteger(minLength) || minLength < 1) {
+    issues.push({ ruleId, message: `rule ${ruleId}: ${type} 的 minLength 必须是正整数` })
+    return null
+  }
+  if (typeof minOccurrences !== 'number' || !Number.isInteger(minOccurrences) || minOccurrences < 2) {
+    issues.push({ ruleId, message: `rule ${ruleId}: ${type} 的 minOccurrences 必须是不小于 2 的整数` })
+    return null
+  }
+  return type === 'quote_repetition'
+    ? { type: 'quote_repetition', minLength, minOccurrences }
+    : { type: 'sentence_repetition', minLength, minOccurrences }
+}
+
+/** quote_repetition：重复引文的长度与次数下限。 */
+function parseQuoteRepetitionCheck(
+  record: Record<string, unknown>,
+  context: CheckParseContext,
+): RuleCheck | null {
+  return parseRepetitionCheck(record, context, 'quote_repetition', { minLength: 12, minOccurrences: 2 })
+}
+
+/** empty_section：空章节的最低标题层级与占位词表。 */
+function parseEmptySectionCheck(
+  record: Record<string, unknown>,
+  { ruleId, issues }: CheckParseContext,
+): RuleCheck | null {
+  const minLevel = record.minLevel ?? 2
+  if (typeof minLevel !== 'number' || !Number.isInteger(minLevel) || minLevel < 1 || minLevel > 6) {
+    issues.push({ ruleId, message: `rule ${ruleId}: empty_section 的 minLevel 必须是 1-6 的整数` })
+    return null
+  }
+  let placeholders: string[] | undefined
+  if (record.placeholders !== undefined) {
+    const parsed = asStringArray(record.placeholders)
+    if (parsed === null || !hasNonEmptyWord(parsed)) {
+      issues.push({ ruleId, message: `rule ${ruleId}: empty_section 的 placeholders 必须是非空字符串数组` })
+      return null
+    }
+    placeholders = parsed
+  }
+  return { type: 'empty_section', minLevel, ...(placeholders === undefined ? {} : { placeholders }) }
+}
+
+/** sentence_repetition：重复句子的长度与次数下限。 */
+function parseSentenceRepetitionCheck(
+  record: Record<string, unknown>,
+  context: CheckParseContext,
+): RuleCheck | null {
+  return parseRepetitionCheck(record, context, 'sentence_repetition', { minLength: 12, minOccurrences: 3 })
+}
+
+// 双输入检查族：无参数，形状即类型；被判定的输入由 rule_check 的 notice 携带。
+function parseNoticeGroundCoverageCheck(): RuleCheck {
+  return { type: 'notice_ground_coverage' }
+}
+
+function parseUnraisedStatuteCitationCheck(): RuleCheck {
+  return { type: 'unraised_statute_citation' }
+}
+
+/**
+ * 检查类型到解析器的分派表。`RuleCheckType` 是闭合联合，新增类型时缺项会编译失败；
+ * 每个解析器只读自己的字段，诊断消息按类型归属。
+ */
+const CHECK_PARSERS: Record<RuleCheckType, CheckParser> = {
+  keyword_blocklist: parseKeywordBlocklistCheck,
+  pattern_analysis: parsePatternAnalysisCheck,
+  structural_analysis: parseStructuralAnalysisCheck,
+  citation_analysis: parseCitationAnalysisCheck,
+  synonym_match: parseSynonymMatchCheck,
+  quote_repetition: parseQuoteRepetitionCheck,
+  empty_section: parseEmptySectionCheck,
+  sentence_repetition: parseSentenceRepetitionCheck,
+  notice_ground_coverage: parseNoticeGroundCoverageCheck,
+  unraised_statute_citation: parseUnraisedStatuteCitationCheck,
+}
+
+function isCheckType(value: string): value is RuleCheckType {
+  return Object.hasOwn(CHECK_PARSERS, value)
+}
+
+/** 解析单个 check 对象：校验形状与类型后交给对应解析器；非法返回 null。 */
 function parseCheck(raw: unknown, issues: RuleSetValidationIssue[], ruleId: string): RuleCheck | null {
   const record = asRecord(raw)
   if (record === null || typeof record.type !== 'string') {
     issues.push({ ruleId, message: `rule ${ruleId}: check 必须是对象且含 type` })
     return null
   }
-  const type = record.type as RuleCheckType
-  if (!CHECK_TYPES.includes(type)) {
+  if (!isCheckType(record.type)) {
     issues.push({ ruleId, message: `rule ${ruleId}: 未知检查类型 "${record.type}"` })
     return null
   }
-  switch (type) {
-    case 'keyword_blocklist': {
-      const keywords = asStringArray(record.keywords)
-      if (keywords === null || !hasNonEmptyWord(keywords) || !hasUsableKeywordEntry(keywords)) {
-        issues.push({
-          ruleId,
-          message: `rule ${ruleId}: keyword_blocklist 需要至少一个非空关键词（空串、纯空白与只含分隔符的条目不会命中任何文本）`,
-        })
-        return null
-      }
-      // 空表、非法类型与全空串元素同责：三种形态都让词表在消费侧恒不生效（元素被
-      // hasNegationContext 的 word.length > 0 守卫丢弃），静默丢弃会让资产作者以为
-      // 放行词已生效，补丁路径（patent-compliance 的 parseActivationPatch）对同一输入
-      // 已告警，两侧判据保持一致。带首尾空白的元素保留——它按字面参与匹配，会生效。
-      const additionalNegationWords = asStringArray(record.additionalNegationWords)
-      let negationWords: string[] | undefined
-      if (record.additionalNegationWords !== undefined) {
-        if (additionalNegationWords === null || !hasNonEmptyWord(additionalNegationWords)) {
-          issues.push({ ruleId, message: `rule ${ruleId}: additionalNegationWords 必须是非空字符串数组，已忽略` })
-        } else {
-          negationWords = additionalNegationWords
-        }
-      }
-      // 两键正交：词表不开启过滤，缺开关即"声明了却不生效"——必须显式告警
-      // （默认词表是否启用同样只看 negationContext，故这里用 `!== true` 覆盖显式 false）。
-      if (negationWords !== undefined && record.negationContext !== true) {
-        issues.push({
-          ruleId,
-          message: `rule ${ruleId}: 声明了 additionalNegationWords 但未开 negationContext: true，放行词不会生效`,
-        })
-      }
-      if (record.negationContext !== undefined && typeof record.negationContext !== 'boolean') {
-        issues.push({ ruleId, message: `rule ${ruleId}: negationContext 必须是布尔值，已按 false 处理` })
-      }
-      // severityIfFound 非法值忽略（保持 RuleSeverity 不变量），但必须让资产作者看见。
-      const severityIfFound = SEVERITIES.includes(record.severityIfFound as RuleSeverity)
-        ? (record.severityIfFound as RuleSeverity)
-        : undefined
-      if (record.severityIfFound !== undefined && severityIfFound === undefined) {
-        issues.push({
-          ruleId,
-          message: `rule ${ruleId}: severityIfFound 必须是 ${SEVERITIES.join('/')} 之一，已忽略`,
-        })
-      }
-      if (record.quoteImmune !== undefined && typeof record.quoteImmune !== 'boolean') {
-        issues.push({ ruleId, message: `rule ${ruleId}: quoteImmune 必须是布尔值，已忽略` })
-      }
-      return {
-        type,
-        keywords,
-        negationContext: record.negationContext === true,
-        ...(negationWords !== undefined ? { additionalNegationWords: negationWords } : {}),
-        ...(severityIfFound !== undefined ? { severityIfFound } : {}),
-        ...(record.quoteImmune === true ? { quoteImmune: true } : {}),
-      }
-    }
-    case 'pattern_analysis': {
-      const patterns = asStringArray(record.patterns)
-      if (patterns === null || patterns.length === 0) {
-        issues.push({ ruleId, message: `rule ${ruleId}: pattern_analysis 需要非空 patterns` })
-        return null
-      }
-      if (!validateRegexPatterns(patterns, ruleId, issues)) return null
-      const validMinMatches = typeof record.minMatches === 'number' && Number.isInteger(record.minMatches) && record.minMatches >= 1
-      if (record.minMatches !== undefined && !validMinMatches) {
-        issues.push({ ruleId, message: `rule ${ruleId}: minMatches 必须是正整数，已按 1 处理` })
-      }
-      return { type, patterns, minMatches: validMinMatches ? record.minMatches as number : 1 }
-    }
-    case 'structural_analysis': {
-      if (!Array.isArray(record.requiresAll) || record.requiresAll.length === 0) {
-        issues.push({ ruleId, message: `rule ${ruleId}: structural_analysis 需要非空 requiresAll` })
-        return null
-      }
-      const requiresAll: StructuralElementRaw[] = []
-      for (const item of record.requiresAll) {
-        const el = asRecord(item)
-        const patterns = el !== null ? asStringArray(el.patterns) : null
-        if (el === null || typeof el.element !== 'string' || patterns === null || patterns.length === 0) {
-          issues.push({ ruleId, message: `rule ${ruleId}: requiresAll 元素需要 element + 非空 patterns` })
-          return null
-        }
-        if (!validateRegexPatterns(patterns, ruleId, issues)) return null
-        requiresAll.push({
-          element: el.element,
-          ...(typeof el.description === 'string' ? { description: el.description } : {}),
-          patterns,
-        })
-      }
-      return { type, requiresAll, minConfidence: parseMinConfidence(record.minConfidence, ruleId, issues) }
-    }
-    case 'citation_analysis': {
-      const statutes = asRecord(record.statutes)
-      if (statutes === null || Object.keys(statutes).length === 0) {
-        issues.push({ ruleId, message: `rule ${ruleId}: citation_analysis 需要非空 statutes` })
-        return null
-      }
-      const parsed: Record<string, { max?: number }> = {}
-      for (const [name, value] of Object.entries(statutes)) {
-        const def = asRecord(value)
-        if (def === null || (def.max !== undefined && typeof def.max !== 'number')) {
-          issues.push({ ruleId, message: `rule ${ruleId}: 法条 "${name}" 的 max 必须是数字` })
-          return null
-        }
-        // topics（主题相关性）没有执行实现。忽略该字段会让作者以为它在判定，
-        // 故整条规则不加载。
-        if (def.topics !== undefined) {
-          issues.push({
-            ruleId,
-            message: `rule ${ruleId}: 法条 "${name}" 的 topics 不受支持（没有主题相关性判定），删除该字段后该规则才会加载`,
-          })
-          return null
-        }
-        parsed[name] = typeof def.max === 'number' ? { max: def.max } : {}
-      }
-      return { type, statutes: parsed }
-    }
-    case 'synonym_match': {
-      if (!Array.isArray(record.requirements) || record.requirements.length === 0) {
-        issues.push({ ruleId, message: `rule ${ruleId}: synonym_match 需要非空 requirements` })
-        return null
-      }
-      const requirements: SynonymRequirementRaw[] = []
-      for (const item of record.requirements) {
-        const el = asRecord(item)
-        const keywords = el !== null ? asStringArray(el.keywords) : null
-        if (el === null || typeof el.element !== 'string' || keywords === null || !hasNonEmptyWord(keywords)) {
-          issues.push({ ruleId, message: `rule ${ruleId}: requirements 元素需要 element + 至少一个非空 keyword` })
-          return null
-        }
-        requirements.push({
-          element: el.element,
-          ...(typeof el.description === 'string' ? { description: el.description } : {}),
-          keywords,
-        })
-      }
-      return { type, requirements, minConfidence: parseMinConfidence(record.minConfidence, ruleId, issues) }
-    }
-    case 'quote_repetition': {
-      const minLength = record.minLength ?? 12
-      const minOccurrences = record.minOccurrences ?? 2
-      if (typeof minLength !== 'number' || !Number.isInteger(minLength) || minLength < 1) {
-        issues.push({ ruleId, message: `rule ${ruleId}: quote_repetition 的 minLength 必须是正整数` })
-        return null
-      }
-      if (typeof minOccurrences !== 'number' || !Number.isInteger(minOccurrences) || minOccurrences < 2) {
-        issues.push({ ruleId, message: `rule ${ruleId}: quote_repetition 的 minOccurrences 必须是不小于 2 的整数` })
-        return null
-      }
-      return { type, minLength, minOccurrences }
-    }
-    case 'empty_section': {
-      const minLevel = record.minLevel ?? 2
-      if (typeof minLevel !== 'number' || !Number.isInteger(minLevel) || minLevel < 1 || minLevel > 6) {
-        issues.push({ ruleId, message: `rule ${ruleId}: empty_section 的 minLevel 必须是 1-6 的整数` })
-        return null
-      }
-      let placeholders: string[] | undefined
-      if (record.placeholders !== undefined) {
-        const parsed = asStringArray(record.placeholders)
-        if (parsed === null || !hasNonEmptyWord(parsed)) {
-          issues.push({ ruleId, message: `rule ${ruleId}: empty_section 的 placeholders 必须是非空字符串数组` })
-          return null
-        }
-        placeholders = parsed
-      }
-      return { type, minLevel, ...(placeholders === undefined ? {} : { placeholders }) }
-    }
-    case 'sentence_repetition': {
-      const minLength = record.minLength ?? 12
-      const minOccurrences = record.minOccurrences ?? 3
-      if (typeof minLength !== 'number' || !Number.isInteger(minLength) || minLength < 1) {
-        issues.push({ ruleId, message: `rule ${ruleId}: sentence_repetition 的 minLength 必须是正整数` })
-        return null
-      }
-      if (typeof minOccurrences !== 'number' || !Number.isInteger(minOccurrences) || minOccurrences < 2) {
-        issues.push({ ruleId, message: `rule ${ruleId}: sentence_repetition 的 minOccurrences 必须是不小于 2 的整数` })
-        return null
-      }
-      return { type, minLength, minOccurrences }
-    }
-    case 'notice_ground_coverage':
-      // 双输入检查族：无参数，形状即类型；被判定的输入由 rule_check 的 notice 携带。
-      return { type }
-    case 'unraised_statute_citation':
-      return { type }
-    /* v8 ignore next -- closed-union backstop; the compiler rejects a new check type here. */
-    default:
-      return assertNever(type, 'rule check type')
-  }
+  return CHECK_PARSERS[record.type](record, { ruleId, issues })
 }
 
 /**

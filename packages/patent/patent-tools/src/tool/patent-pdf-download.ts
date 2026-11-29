@@ -20,6 +20,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { datedOutputDir, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { normalizePatentNumber } from '@deepseek-ai/dsh-patent-data'
 import type { NetworkRetryOptions } from '@deepseek-ai/dsh-tool-literature'
 import { PatentToolError } from '../error.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
@@ -215,18 +216,6 @@ export type PatentPdfDownloadDeps = {
    * 未注入时行为与之前一致：这些篇以失败结束。
    */
   resolveFallback?: ResolveFallback
-}
-
-/**
- * Normalize a patent number: trim, upper-case, and strip whitespace/separators.
- * @param value - the raw patent number.
- * @returns the normalized number.
- */
-export function normalizePatentNumber(value: string): string {
-  return value
-    .trim()
-    .toUpperCase()
-    .replace(/[\s\-:/]/g, '')
 }
 
 /**

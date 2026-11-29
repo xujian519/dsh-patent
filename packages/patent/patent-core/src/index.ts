@@ -263,8 +263,8 @@ export { locateQuote } from './anchor/index.ts'
 export type { AnchorReason } from './anchor/index.ts'
 
 // Adversary model + review: opposing-examiner evaluation of plans and final drafts.
-// Runtime values re-export only through the barrel so the duplication gate does not
-// see a parallel list against adversary/index.ts.
+// `adversary/index.ts` owns the runtime values; the package root republishes only
+// the one its API needs, so that module stays the single runtime entry.
 export type { AdversaryDispute } from './adversary/index.ts'
 export {
   GROUND_TO_STATUTE,

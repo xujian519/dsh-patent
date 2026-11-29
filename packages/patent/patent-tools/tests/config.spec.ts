@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Config, DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools'
+import { Config } from '@deepseek-ai/dsh-patent-tools'
+import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools/figure'
 
 describe('Config 渲染预算', () => {
   it('缺省取渲染器导出的默认超时', () => {

@@ -329,7 +329,7 @@ export function extractNumericFindings(
  * @param text - 待提取文本。
  * @returns 去重后的片段列表。
  */
-export function extractNumericRanges(text: string): string[] {
+export function findNumericRangeExpressions(text: string): string[] {
   const expressions = extractNumericFindings(text)
     .filter(finding => !finding.isPoint)
     .map(finding => finding.expression.trim())

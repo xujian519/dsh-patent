@@ -17,7 +17,7 @@ export {
   analyzeNumericRanges,
   crossCheckNumericVerdict,
   extractNumericFindings,
-  extractNumericRanges,
+  findNumericRangeExpressions,
   isNumericVerdict,
   readNumericVerdict,
   type NumericLlmAgreement,

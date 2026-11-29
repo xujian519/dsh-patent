@@ -63,7 +63,7 @@ Schemastery 配置，所有字段均可选。
 
 #### 模型看到的内容
 
-三个已注册的工具定义：`paper_list_sources`（可选 `domain`）、`paper_search`（必填 `db` 与 `query`，可选 `limit`）与 `paper_download`（必填 `db` 与 `id`，可选 `pdfUrl`/`outputDir`/`timeoutMs`）。每个描述都指导模型先调用 `paper_list_sources` 发现 `db` id，并说明 arXiv 的字段化查询（如 `ti:transformer AND cat:cs.LG`）会原样透传。连接器的启用状态只改变哪些 `db` id 有效，不改变工具定义。
+三个已注册的工具定义：`paper_list_sources`（可选 `domain`）、`paper_search`（必填 `db` 与 `query`，可选 `limit`）与 `paper_download`（必填 `db` 与 `id`，可选 `pdfUrl`/`outputDir`/`timeoutMs`）。每个描述都指导模型先调用 `paper_list_sources` 发现 `db` id，说明 arXiv 的字段化查询（如 `ti:transformer AND cat:cs.LG`）会原样透传，并说明其余 arXiv 查询会整体加引号后作为一个 `all:` 短语发送，标点按字面处理。连接器的启用状态只改变哪些 `db` id 有效，不改变工具定义。
 
 #### Token 影响
 

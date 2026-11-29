@@ -1464,6 +1464,19 @@ describe('patent_workflow_run', () => {
     ).rejects.toThrow(ToolArgsError)
   })
 
+  it('rejects malformed JSON-text arguments at the tool input boundary', async () => {
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
+    for (const args of [
+      { manifestId: 'patent_novelty_v1', input: 'x', priorArt: '[1]' },
+      { manifestId: 'patent_novelty_v1', input: 'x', conflictingApplications: '[1]' },
+      { manifestId: 'patent_invalidation_v1', input: 'x', evidence: '[1]' },
+      { manifestId: 'patent_disclosure_v1', input: 'x', chartTargets: '[1]' },
+      { manifestId: 'patent_disclosure_v1', input: 'x', figureAnalysis: '[1]' },
+    ]) {
+      await expect(tool.execute(args, exec)).rejects.toThrow(/必须是对象/u)
+    }
+  })
+
   it('rejects a non-array conflictingApplications at the tool input boundary', async () => {
     const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
     await expect(

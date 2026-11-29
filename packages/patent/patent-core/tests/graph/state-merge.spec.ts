@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { registerBuiltinAtoms, type GraphState } from '@deepseek-ai/dsh-patent-core'
-import { cloneState } from '../src/graph/state.ts'
-import { mergeWithSchema } from '../src/graph/merge.ts'
+import { cloneState } from '../../src/graph/state.ts'
+import { mergeWithSchema } from '../../src/graph/merge.ts'
 
 registerBuiltinAtoms()
 

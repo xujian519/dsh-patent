@@ -37,18 +37,20 @@ const DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependen
 export const MAX_RESOLUTION_WORK_UNITS = 1_950_000
 
 /**
- * Measured npm seconds per resolution work unit on the reference host: 180.66 s
- * for 699,148 units. This conservative hang-guard calibration also covers the
- * current 907,520-unit graph measured at 71.03–97.73 s on an M5 Pro.
+ * Conservative hang-guard calibration, in npm seconds per resolution work unit.
+ * Measured on an M5 Pro: 180.66 s for 699,148 units (2.58e-4). The latest
+ * measurement (M4 Pro, 139.91 s for 1,555,398 units, 8.99e-5) is faster per
+ * unit, so this constant keeps about 2.9x headroom over the latest host and the
+ * guard's 4x budget multiplier yields about 11.6x headroom overall.
  */
 const SECONDS_PER_WORK_UNIT = 2.6e-4
 
 /**
  * Wall-clock guard for the npm child process. This is a hang guard, not the
  * gate's growth criterion: {@link MAX_RESOLUTION_WORK_UNITS} decides whether the
- * graph is too large to verify, and a runner up to four times slower than the
- * measured host cannot decide this gate's outcome. Derived from the budget so a
- * raised budget cannot silently shrink the guard's headroom.
+ * graph is too large to verify, and a runner more than ten times slower than the
+ * latest measured host cannot decide this gate's outcome. Derived from the
+ * budget so a raised budget cannot silently shrink the guard's headroom.
  */
 const NPM_HANG_GUARD_MS = Math.round(
   4 * MAX_RESOLUTION_WORK_UNITS * SECONDS_PER_WORK_UNIT * 1000,

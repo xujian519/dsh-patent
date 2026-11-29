@@ -274,11 +274,11 @@ export type WorkflowRunJobRegistry = Pick<JobRegistry, 'start' | 'list'>
 const DESCRIPTION = [
   'Automatically execute a declarative patent workflow (atom stages) or a domain graph.',
   'Manifest path: 8 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report).',
-  'Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array; JSON text is still accepted for recorded calls).',
+  'Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array).',
   'Provide the material as the input argument; pass the claims text separately as claims when it should not be mixed into that material.',
   'For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed.',
-  'Pass conflictingApplications (an array; JSON text is still accepted) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them.',
-  'Pass evidence (an array; JSON text is still accepted) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
+  'Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them.',
+  'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
   'Pass rejectionDecisionDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
   'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
@@ -420,7 +420,7 @@ const ADMISSIBILITY_PARAMETERS = {
   recoveryRequested: { type: 'boolean', description: 'Whether a right-recovery procedure was filed for a late reexamination request.' },
   priorInvalidationDecision: {
     ...PRIOR_INVALIDATION_DECISION_PARAMETER,
-    description: 'The earlier invalidation decision this request may repeat, as `{ grounds: string[], evidenceIds?: string[] }` or its JSON text; ground ids are the grounds stage vocabulary (novelty, inventiveness, disclosure, claim-clarity, amendment, utility-model-subject-matter), and evidenceIds use each evidence entry id (id, evidenceId, publication number, patent number, title, or name, in that order). admissibility blocks a request whose grounds and evidence both match it, and warns when only one side matches.',
+    description: 'The earlier invalidation decision this request may repeat, as `{ grounds: string[], evidenceIds?: string[] }`; ground ids are the grounds stage vocabulary (novelty, inventiveness, disclosure, claim-clarity, amendment, utility-model-subject-matter), and evidenceIds use each evidence entry id (id, evidenceId, publication number, patent number, title, or name, in that order). admissibility blocks a request whose grounds and evidence both match it, and warns when only one side matches.',
   },
   requester: { type: 'string', description: 'Party filing the request. admissibility compares it with patentee on a reexamination manifest and warns when they differ (复审请求应由被驳回申请的申请人提出).' },
   patentee: { type: 'string', description: 'Applicant of the rejected application (复审) or patentee (无效). admissibility compares it with requester.' },
@@ -462,7 +462,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       hasDrawings: { type: 'boolean', description: 'Whether the application has drawings; the specification checker infers it from figure numbers and figure analysis when omitted.' },
       figureAnalysis: {
         ...FIGURE_ANALYSIS_PARAMETER,
-        description: 'Figure-analysis entries `{figureNumber?, usable, components:[{refNumber}]}`, or their JSON text. Enables drawing-mark consistency checks.',
+        description: 'Figure-analysis entries `{figureNumber?, usable, components:[{refNumber}]}`. Enables drawing-mark consistency checks.',
       },
       figureFiles: { type: 'array', items: { type: 'string' }, description: 'Drawing file paths (optional): the figure-analysis stage runs analyze_patent_figure on each; empty means no drawings and the stage skips explicitly.' },
       drawingCount: { type: 'integer', description: 'Declared drawing count; compared with the drawing-description entries.' },
@@ -471,18 +471,18 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       priorityDate: { type: 'string', description: 'Earliest priority date. The earlier of it and filingDate becomes the prior-art cutoff.' },
       chartTargets: {
         ...OBJECT_ARRAY_PARAMETER,
-        description: 'claim-chart target objects (default empty), or their JSON text.',
+        description: 'claim-chart target objects (default empty).',
       },
       maxResults: { type: 'number', description: 'Max prior-art search results (default 5).' },
       priorArt: {
         ...OBJECT_ARRAY_PARAMETER,
-        description: 'Existing prior-art evidence entries as an array or its JSON text. citation-check grounds citations against these; prior-art-filter reads publicationDate (yyyy-MM-dd), a24Exception (A24.1–A24.4), and a24DisclosureSource (applicant|derived-from-applicant|unauthorized-disclosure) when the entries reach its stage, and measures the grace period from the earliest priorityDate.' },
+        description: 'Existing prior-art evidence entries as an array. citation-check grounds citations against these; prior-art-filter reads publicationDate (yyyy-MM-dd), a24Exception (A24.1–A24.4), and a24DisclosureSource (applicant|derived-from-applicant|unauthorized-disclosure) when the entries reach its stage, and measures the grace period from the earliest priorityDate.' },
       conflictingApplications: {
         ...OBJECT_ARRAY_PARAMETER,
-        description: 'Conflicting-application candidates as an array or its JSON text. Each entry carries filingDate and publicationDate (yyyy-MM-dd), optional priorityDate, and sameInvention (boolean, judged by the caller). The conflicting-application stage applies A22.2 second sentence: filed before the target date, published on or after it, same invention.' },
+        description: 'Conflicting-application candidates as an array. Each entry carries filingDate and publicationDate (yyyy-MM-dd), optional priorityDate, and sameInvention (boolean, judged by the caller). The conflicting-application stage applies A22.2 second sentence: filed before the target date, published on or after it, same invention.' },
       evidence: {
         ...OBJECT_ARRAY_PARAMETER,
-        description: 'Evidence entries as an array or its JSON text for the invalidation/reexamination evidence-check stage. Entries may carry title/name, type (现有技术/外文证据/域外证据/证人证言...), sourceUri, submittedAt, publicationDate, translated, notarized, legalized, witness, grounds/claimRefs, contentHash+snippet. Late entries without lateJustification are blocking findings.' },
+        description: 'Evidence entries as an array for the invalidation/reexamination evidence-check stage. Entries may carry title/name, type (现有技术/外文证据/域外证据/证人证言...), sourceUri, submittedAt, publicationDate, translated, notarized, legalized, witness, grounds/claimRefs, contentHash+snippet. Late entries without lateJustification are blocking findings.' },
       evidenceDeadline: { type: 'string', description: 'Evidence submission deadline (parseable date). evidence-check compares each entry submittedAt against it and reports late entries without a justification as blocking.' },
       ...ADMISSIBILITY_PARAMETERS,
       run_in_background: { type: 'boolean', description: 'Manifest path only: register the run as a background job and return its id immediately (collect with job_output, stop with job_kill) instead of holding the turn until every stage finishes. Defaults to false.' },
@@ -866,19 +866,58 @@ function parseJsonArray(raw: string, field: string, label: string): unknown[] {
   return parsed
 }
 
+/**
+ * Require every entry of a list to be a plain object.
+ * The structured schema enforces this for array arguments; the JSON-text
+ * compatibility branch goes through the same check here.
+ * @param entries - parsed list.
+ * @param field - parameter name used in the failure message.
+ * @param label - human-readable entry label.
+ * @returns the entries.
+ */
+function requireObjectEntries(entries: unknown[], field: string, label: string): unknown[] {
+  entries.forEach((entry, index) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new PatentToolError('invalid_tool_input', `${field}[${index}] 必须是对象（${label}）。`, {
+        tool: 'patent_workflow_run',
+      })
+    }
+  })
+  return entries
+}
+
+/** 解析 JSON 文本形式的对象数组，并按结构化 schema 的条目形状校验。 */
+function parseJsonObjectArray(raw: string, field: string, label: string): unknown[] {
+  return requireObjectEntries(parseJsonArray(raw, field, label), field, label)
+}
+
 /** 解析工具输入的 priorArt：结构化数组直接使用，JSON 文本走兼容解析。 */
 function parsePriorArt(raw: JsonValue[] | string): unknown[] {
-  return typeof raw === 'string' ? parseJsonArray(raw, 'priorArt', '现有技术证据条目') : raw
+  return typeof raw === 'string' ? parseJsonObjectArray(raw, 'priorArt', '现有技术证据条目') : raw
 }
 
 /** 解析工具输入的 conflictingApplications：结构化数组直接使用，JSON 文本走兼容解析。 */
 function parseConflictingApplications(raw: JsonValue[] | string): unknown[] {
-  return typeof raw === 'string' ? parseJsonArray(raw, 'conflictingApplications', '抵触申请候选条目') : raw
+  return typeof raw === 'string' ? parseJsonObjectArray(raw, 'conflictingApplications', '抵触申请候选条目') : raw
 }
 
 /** 解析工具输入的 evidence：结构化数组直接使用，JSON 文本走兼容解析。 */
 function parseEvidence(raw: JsonValue[] | string): unknown[] {
-  return typeof raw === 'string' ? parseJsonArray(raw, 'evidence', '无效/复审证据条目') : raw
+  return typeof raw === 'string' ? parseJsonObjectArray(raw, 'evidence', '无效/复审证据条目') : raw
+}
+
+/**
+ * Validate claim-chart targets and return the JSON-text state value the atom reads.
+ * Structured targets are serialized; text targets stay as written after validation.
+ * @param raw - structured targets or their JSON text.
+ * @returns the JSON-text form.
+ */
+function chartTargetsStateValue(raw: JsonValue[] | string): string {
+  const entries = typeof raw === 'string'
+    ? parseJsonArray(raw, 'chartTargets', 'claim-chart 目标对象')
+    : raw
+  requireObjectEntries(entries, 'chartTargets', 'claim-chart 目标对象')
+  return typeof raw === 'string' ? raw : JSON.stringify(entries)
 }
 
 /**
@@ -1026,11 +1065,11 @@ function buildRunContext(input: PatentWorkflowRunInput): WorkflowContext {
   const evidenceDeadline = parseOptionalDate(input.evidenceDeadline, 'evidenceDeadline')
   const rejectionDecisionDate = parseOptionalDate(input.rejectionDecisionDate, 'rejectionDecisionDate')
   const requestDate = parseOptionalDate(input.requestDate, 'requestDate')
-  // The claim-chart atom reads targets from a JSON state key; a structured
-  // argument is serialized here, and JSON text passes through unchanged.
+  // The claim-chart atom reads targets from a JSON state key; both the
+  // structured and text forms are validated before they reach that key.
   const chartTargets = input.chartTargets === undefined
     ? undefined
-    : (typeof input.chartTargets === 'string' ? input.chartTargets : JSON.stringify(input.chartTargets))
+    : chartTargetsStateValue(input.chartTargets)
   return buildWorkflowRunContext({
     ...(input.caseId !== undefined ? { caseId: input.caseId } : {}),
     input: input.input,

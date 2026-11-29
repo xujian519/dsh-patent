@@ -14,6 +14,13 @@ describe('toJsonValue', () => {
     const output = toJsonValue(input)
     expect(output).toEqual({ keep: 1 })
     expect(toJsonValue([undefined, () => 1, Symbol('s')])).toEqual([null, null, null])
+    // A real hole (not an explicit undefined) must also become null and stay JSON-valid.
+    const sparse: Array<number | undefined> = []
+    sparse[1] = 1
+    const withHole = toJsonValue(sparse)
+    expect(withHole).toEqual([null, 1])
+    expect(Array.isArray(withHole) && Object.hasOwn(withHole, 0)).toBe(true)
+    expect(isJsonValue(withHole)).toBe(true)
     expect(toJsonValue(undefined)).toBeNull()
     expect(toJsonValue(() => 1)).toBeNull()
     expect(toJsonValue(Symbol('s'))).toBeNull()

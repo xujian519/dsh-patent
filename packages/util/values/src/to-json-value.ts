@@ -9,9 +9,10 @@ import type { JsonValue } from './index.ts'
  * Convert a value into a detached JSON tree, following `JSON.stringify` where it can.
  *
  * Record keys whose value is `undefined`, a function, or a symbol are dropped; array
- * entries with those values become `null`; non-finite numbers become `null`; `bigint`
- * values and circular structures throw. Class instances are read as their own
- * enumerable string keys.
+ * entries with those values and array holes become `null`; non-finite numbers become
+ * `null`; `bigint` values and circular structures throw. Class instances are read as
+ * their own enumerable string keys. This mirrors `JSON.stringify`; callers that must
+ * reject a value which cannot round-trip losslessly use `snapshotJsonValue` instead.
  * @param value - value to convert.
  * @returns a JSON tree that shares no array or record with the input.
  * @throws TypeError for `bigint` values or circular structures.
@@ -40,7 +41,8 @@ function convertJsonValue(value: unknown, ancestors: Set<object>): JsonValue {
   ancestors.add(value)
   try {
     if (Array.isArray(value)) {
-      return value.map((item) => {
+      // Array.from visits holes as undefined, so every position becomes a JSON value.
+      return Array.from(value, (item) => {
         const kind = typeof item
         return kind === 'undefined' || kind === 'function' || kind === 'symbol'
           ? null

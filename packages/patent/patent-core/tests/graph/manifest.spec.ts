@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { StageHandlerRegistry, manifestToGraph, registerBuiltinAtoms, type StageHandler, type StageProvider, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
-import { runStageHandler } from '../src/graph/adapter.ts'
+import { runStageHandler } from '../../src/graph/adapter.ts'
 
 registerBuiltinAtoms()
 

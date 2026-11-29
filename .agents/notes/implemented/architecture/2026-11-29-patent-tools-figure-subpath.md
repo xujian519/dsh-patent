@@ -34,7 +34,7 @@ A package split stays deferred. The triggers for revisiting it are: a consumer o
 
 Library consumers that imported a figure symbol from the root entry must change the import to `@deepseek-ai/dsh-patent-tools/figure`. The upgrade guide names the moved symbols and the confirmation step. In-repository consumers were limited to two tests, which now import the subpath.
 
-The root entry shrinks by 43 plugin-entry baseline entries and 45 type exports. The baseline file records the remaining 115 names; the gate rejects both a stale listed name and a new root export.
+The root entry shrinks by 43 plugin-entry baseline entries and 45 type exports. The baseline file records the remaining 114 names; the gate rejects both a stale listed name and a new root export. That baseline covers Loader plugin entries; the `./figure` subpath has no per-name baseline, so later changes there are governed by the upgrade guide and the consumers rather than by this gate.
 
 The published package gains one runtime entry, one declaration tree, and a hashed shared chunk. The figure entry is 2.3 kB because its modules live in the shared chunk; the shared chunk is 339 kB and is also loaded by the plugin entry. The package still ships `src`, so a consumer editor can resolve the declarations into the implementation.
 

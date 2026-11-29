@@ -19,9 +19,9 @@ import { TEAM_WAIT_DEFAULT_MS, TEAM_WAIT_MAX_MS, TEAM_WAIT_MIN_MS } from './team
 
 /**
  * Narrow an open tool result to the status payload.
- * The service builds every field; the guard distinguishes the snapshot from an
- * unrelated object that reached the persisted result slot.
- * @param value - persisted tool result.
+ * The service builds every field; the guard distinguishes the snapshot from a
+ * value an around-dispatch wrapper rewrote before the result was rendered.
+ * @param value - candidate tool result.
  * @returns whether the value carries the status fields the renderer reads.
  */
 function isStatusSnapshot(value: unknown): value is PatentTeamsStatus {
@@ -36,14 +36,21 @@ function isStatusSnapshot(value: unknown): value is PatentTeamsStatus {
 
 /**
  * Narrow an open tool result to the archive payload.
- * @param value - persisted tool result.
+ * @param value - candidate tool result.
  * @returns whether the value carries either archive mode the renderer handles.
  */
 function isArchiveSnapshot(value: unknown): value is PatentTeamsArchive {
   if (typeof value !== 'object' || value === null || Array.isArray(value) || !('mode' in value)) return false
   if (value.mode === 'list') return 'teams' in value && Array.isArray(value.teams)
   if (value.mode === 'detail') {
-    return 'team' in value && typeof value.team === 'object' && value.team !== null && !Array.isArray(value.team)
+    if (!('team' in value) || typeof value.team !== 'object' || value.team === null || Array.isArray(value.team)) {
+      return false
+    }
+    const team = value.team
+    return 'team_name' in team && typeof team.team_name === 'string'
+      && 'team_id' in team && typeof team.team_id === 'string'
+      && 'members' in team && Array.isArray(team.members)
+      && 'tasks' in team && Array.isArray(team.tasks)
   }
   return false
 }

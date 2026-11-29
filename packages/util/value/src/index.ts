@@ -249,6 +249,11 @@ export function escapeRegExp(value: string): string {
  * `...(value === undefined ? {} : { key: value })`. The value is evaluated
  * eagerly, so pass an expression that is safe to compute when undefined
  * (a plain member read); guarded calls keep their explicit ternary.
+ *
+ * `key` and `value` are checked against each other but not against the
+ * destination object, so a misspelled key is not a compile error. Keep the key
+ * literal beside the property it targets, and use the explicit ternary when the
+ * destination type is a named interface whose key set must be checked.
  * @param key - property name to set when the value is defined.
  * @param value - candidate value.
  * @returns `{ [key]: value }` when defined, otherwise an empty object.

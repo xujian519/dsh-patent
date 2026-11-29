@@ -2264,7 +2264,7 @@
   "packages/patent/patent-core/tests/misc-reasoning-checker.spec.ts": {
     "05cc92882d8ece88157403637f13e16992c061a7dde90bbae606f6adfdde28a6": 1
   },
-  "packages/patent/patent-core/tests/graph-state-merge.spec.ts": {
+  "packages/patent/patent-core/tests/graph/state-merge.spec.ts": {
     "0385e0b88bf0830cf9811c44c87719f1652e2c5804ddc88e79e071b002a0a260": 1
   },
   "packages/patent/patent-teams/tests/service-coverage-members.spec.ts": {

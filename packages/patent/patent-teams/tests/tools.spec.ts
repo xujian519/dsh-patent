@@ -239,6 +239,7 @@ describe('registerPatentTeamsTools', () => {
     expect(() => render('patent_teams_archive', {})).toThrow('unexpected result')
     expect(() => render('patent_teams_archive', { mode: 'list' })).toThrow('unexpected result')
     expect(() => render('patent_teams_archive', { mode: 'detail', team: null })).toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', { mode: 'detail', team: {} })).toThrow('unexpected result')
     expect(() => render('patent_teams_archive', { mode: 'other' })).toThrow('unexpected result')
 
     service.status.mockResolvedValueOnce(null as never)

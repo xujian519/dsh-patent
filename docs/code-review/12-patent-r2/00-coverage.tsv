@@ -27,15 +27,15 @@ packages/patent/methodology/src/index.ts	54	42f2128313c2da35a67c7512778b4e2ec044
 packages/patent/methodology/src/prompt.ts	12	63401a8e15064616eccbc3693675631a7afac867	63401a8e15064616eccbc3693675631a7afac867	no	methodology	B8	signed	代理评审（结论已复核）
 packages/patent/methodology/src/tool/triz.ts	271	ea5a8ae4422c72a01e9e2fe3d15fbf13a902855f	e6da8fdee81e7b52ec502c2f8484781260238bd1	yes	methodology	B8	signed	第二轮 B2 重审
 packages/patent/methodology/src/types.ts	35	61f74f4b5f35ea91cb5a49c01cf362ee6152bf2d	61f74f4b5f35ea91cb5a49c01cf362ee6152bf2d	no	methodology	B8	signed	代理评审（结论已复核）
-packages/patent/patent-core/src/adversary/assessment.ts	87	e1af63d0a825b1a02cfa31abac333feba520ad35	e1af63d0a825b1a02cfa31abac333feba520ad35	no	patent-core	B3	signed	代理评审（结论已复核）
+packages/patent/patent-core/src/adversary/assessment.ts	87	e1af63d0a825b1a02cfa31abac333feba520ad35	076ebc1a917e8ed45269436e565cdb45b3df4e73	yes	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/dispute.ts	80	2a9196b44292fe51eed963a133de846c303cc2be	2a9196b44292fe51eed963a133de846c303cc2be	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/divergence.ts	80	fe5abedeb01a843120a3bf51d82eb2696a969d49	fe5abedeb01a843120a3bf51d82eb2696a969d49	no	patent-core	B3	signed	代理评审（结论已复核）
-packages/patent/patent-core/src/adversary/index.ts	58	738750d714c3bbaac6befd8e8d9f2c8ffc8c69fb	738750d714c3bbaac6befd8e8d9f2c8ffc8c69fb	no	patent-core	B3	signed	代理评审（结论已复核）
+packages/patent/patent-core/src/adversary/index.ts	58	738750d714c3bbaac6befd8e8d9f2c8ffc8c69fb	84793a9c4401926b6ce304504de9aac41fc5049c	yes	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/isolation-check.ts	68	ad4a1113e0fa2686df847f3581a84af446e53ef2	e673d637aa0cfd8541dc12230a7b1f3560d142de	yes	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/parse.ts	101	14d2b45f612955d71a45eb11511a5cc6c7adcdab	14d2b45f612955d71a45eb11511a5cc6c7adcdab	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/prompt.ts	95	98026a192cbdc55bcf5c86ffa9fd6ce040378fce	98026a192cbdc55bcf5c86ffa9fd6ce040378fce	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/report.ts	122	a5eb5f9084167c1273c7509841f5208fcaf33df8	a5eb5f9084167c1273c7509841f5208fcaf33df8	no	patent-core	B3	signed	代理评审（结论已复核）
-packages/patent/patent-core/src/adversary/review.ts	453	73909b3f274cbf30c719d9d7f7a9b9592a81aa20	73909b3f274cbf30c719d9d7f7a9b9592a81aa20	no	patent-core	B3	signed	代理评审（结论已复核）
+packages/patent/patent-core/src/adversary/review.ts	454	73909b3f274cbf30c719d9d7f7a9b9592a81aa20	040828f26e4882ea8b66661477f8d949dcea56de	yes	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/adversary/types.ts	81	5683e15e4942821df03b8fc5ca3797a404daa7cc	5683e15e4942821df03b8fc5ca3797a404daa7cc	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/analysis-report/build.ts	273	1ad05e89c9f56e48741c621b0bf8f5e74741a0ad	305c9b769d96ac28335cd3561d1e67542966e5c4	yes	patent-core	B3	signed	精读
 packages/patent/patent-core/src/analysis-report/feature-extract.ts	90	76a93fc8b6489b5418763fd8cfea34fb055ff53e	76a93fc8b6489b5418763fd8cfea34fb055ff53e	no	patent-core	B3	signed	代理评审（结论已复核）
@@ -78,7 +78,7 @@ packages/patent/patent-core/src/atoms/handlers/builtin/search.ts	290	eff8c4a3bdf
 packages/patent/patent-core/src/atoms/handlers/builtin/state-json.ts	40	dc6a454b49be1e3a6bcaf6c1806b7bbe59bb5cbb	dc6a454b49be1e3a6bcaf6c1806b7bbe59bb5cbb	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/atoms/handlers/builtin/state-keys.ts	111	f329e03136d31023cb92d913fa4ac4a8b7e6f86c	d405be0dc174203fb464f125f4e7f59277081e02	yes	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/atoms/handlers/builtin/time-baseline.ts	105	0b2d5f288e8a1a150aff80233288a97f38175b34	0b2d5f288e8a1a150aff80233288a97f38175b34	no	patent-core	B3	signed	代理评审（结论已复核）
-packages/patent/patent-core/src/atoms/index.ts	159	6ce92ed31a630136721cf0a1c3614ef2f10532ea	e08726d23707846f175ee07ad860d5fba068588e	yes	patent-core	B3	signed	代理评审（结论已复核）
+packages/patent/patent-core/src/atoms/index.ts	165	6ce92ed31a630136721cf0a1c3614ef2f10532ea	4762ddd0b601fe473295a9258303e312c281209f	yes	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/atoms/tunables.ts	246	b4bb5d37689a4b58c4a0772f62e25f83d1b7603e	b4bb5d37689a4b58c4a0772f62e25f83d1b7603e	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/checker/constants.ts	273	b7bf988bab26bf653ac08e94c4e479d014fa3688	b7bf988bab26bf653ac08e94c4e479d014fa3688	no	patent-core	B2	signed	精读
 packages/patent/patent-core/src/checker/engine.ts	438	4537ecfd2a0208de96a9f4f2a4fead796b897f7d	7c740002211180b28700a510339ae557a87dd23f	yes	patent-core	B2	signed	精读
@@ -144,7 +144,7 @@ packages/patent/patent-core/src/graph/domains/citation-check.ts	183	e048a28db3ba
 packages/patent/patent-core/src/graph/domains/enablement.ts	325	7a35bb1d61e15569e7846c5caa4949c5a83d28b1	7a35bb1d61e15569e7846c5caa4949c5a83d28b1	no	patent-core	B2	signed	精读
 packages/patent/patent-core/src/graph/domains/index.ts	68	8112d2f1a923d514e7c882ae36ad86391e3f7aef	5cea314dc5d9de8fe0602d7868e085cb13e60bf0	yes	patent-core	B2	signed	再导出
 packages/patent/patent-core/src/graph/domains/inventiveness.ts	370	abd539b2a886a99c357fa21467f2fb09920381ff	abd539b2a886a99c357fa21467f2fb09920381ff	no	patent-core	B2	signed	精读（关键段）
-packages/patent/patent-core/src/graph/domains/novelty.ts	260	03e9c3a483dc1bfdb52f68577daefbca334d792d	e171f42fefa0995a719a4e7b8e2bc7a9daeed915	yes	patent-core	B2	signed	精读（关键段）
+packages/patent/patent-core/src/graph/domains/novelty.ts	260	03e9c3a483dc1bfdb52f68577daefbca334d792d	b4e8813b38ecd177acda3dbdd19e2198c5bf154a	yes	patent-core	B2	signed	精读（关键段）
 packages/patent/patent-core/src/graph/domains/shared.ts	332	644b95644b02c795cb848110454c016473236be3	56c6e2dd16d78cd2af0859db2c23e1391a1a44e9	yes	patent-core	B2	signed	精读
 packages/patent/patent-core/src/graph/engine.ts	300	231374c92108e9d6f256a915d364e0e36e525044	231374c92108e9d6f256a915d364e0e36e525044	no	patent-core	B2	signed	精读
 packages/patent/patent-core/src/graph/index.ts	66	9728fedd7b68bc1f668762629c3e1fa8b5ae7a9a	f18ae20b74c1c7c22bd77d871ad73a486fc233ce	yes	patent-core	B2	signed	再导出
@@ -152,7 +152,7 @@ packages/patent/patent-core/src/graph/merge.ts	100	2a22352b46890cffab9acfc08b1f1
 packages/patent/patent-core/src/graph/node-policy.ts	106	a4c45fc1619ee749b235c7fab2e9082f471b8c5e	a4c45fc1619ee749b235c7fab2e9082f471b8c5e	no	patent-core	B2	signed	精读
 packages/patent/patent-core/src/graph/state.ts	24	358f83bf64bc7848c13de4f0306671688e13341d	358f83bf64bc7848c13de4f0306671688e13341d	no	patent-core	B2	signed	精读
 packages/patent/patent-core/src/graph/types.ts	162	d94302e036e6939e3d0d427117d9b00da7da8ec9	d94302e036e6939e3d0d427117d9b00da7da8ec9	no	patent-core	B2	signed	纯类型/常量与守卫
-packages/patent/patent-core/src/index.ts	573	999c1cc2bc349ef4772dd652c792add3ddf3fcd5	d636a4a1914aa0dc84ef52319d8b27b8266f7bf4	yes	patent-core	B3	signed	第二轮 B5 重审
+packages/patent/patent-core/src/index.ts	573	999c1cc2bc349ef4772dd652c792add3ddf3fcd5	ccec4e22d22353e3508164028429056e37682d77	yes	patent-core	B3	signed	第二轮 B5 重审
 packages/patent/patent-core/src/infringement/all-elements.ts	214	a319c3b4b28900cacd82b144ce5bfcef023e632a	a319c3b4b28900cacd82b144ce5bfcef023e632a	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/infringement/conclusion.ts	93	19af5047cf0d630f4a66526dc6e14d8c188cea48	19af5047cf0d630f4a66526dc6e14d8c188cea48	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/infringement/equivalence.ts	170	f14460b6d8a403cabf67d43fea192925581bc9ba	f14460b6d8a403cabf67d43fea192925581bc9ba	no	patent-core	B3	signed	代理评审（结论已复核）
@@ -166,8 +166,8 @@ packages/patent/patent-core/src/model-port.ts	187	cae1e153a22db26fef2ab7972b2f79
 packages/patent/patent-core/src/notice/grounds.ts	429	48e53e3d8ff06f2b6408d7b22e54fe272139a576	48e53e3d8ff06f2b6408d7b22e54fe272139a576	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/notice/index.ts	46	0b9c99af77fe368777b80e3c381545859686ea2d	0b9c99af77fe368777b80e3c381545859686ea2d	no	patent-core	B3	signed	代理评审（结论已复核）
 packages/patent/patent-core/src/notice/office-action.ts	561	5fbea74043c34ae0a4239636d8a5e06590b9be0b	5fbea74043c34ae0a4239636d8a5e06590b9be0b	no	patent-core	B3	signed	代理评审（结论已复核）
-packages/patent/patent-core/src/novelty/index.ts	31	48733124407a1c1aaf636f40d947ca222234824f	3d367f5f8fc79d0892363abd2790e5cb176a0150	yes	patent-core	B2	signed	第二轮 B3 重审
-packages/patent/patent-core/src/novelty/numeric-range.ts	555	efd40c4ba14e7a4e4c112b843aa7a9ae602106f5	592d2f302a7528ce09b20c3ed2734b02353f888f	yes	patent-core	B2	signed	精读
+packages/patent/patent-core/src/novelty/index.ts	31	48733124407a1c1aaf636f40d947ca222234824f	890be49f717531273d6e5c5d9bdf4fc93c87220c	yes	patent-core	B2	signed	第二轮 B3 重审
+packages/patent/patent-core/src/novelty/numeric-range.ts	555	efd40c4ba14e7a4e4c112b843aa7a9ae602106f5	a228784a6473716d2bc271b41a7d4dd0573f4ef3	yes	patent-core	B2	signed	精读
 packages/patent/patent-core/src/novelty/numeric-vocabulary.ts	165	49837d943de5000c8a7b5ac10097890b5b75ef3d	739fc21284d7a23f089d03658d525c02855c97c2	yes	patent-core	B2	signed	第二轮 B3 重审
 packages/patent/patent-core/src/paths.ts	168	858f9da72dd06d9074573965a613460bfd1bf6e8	858f9da72dd06d9074573965a613460bfd1bf6e8	no	patent-core	B2	signed	精读
 packages/patent/patent-core/src/pdf-download.ts	57	5f0c6e5ab4bfbc66da93b09438f843e87f68dbb0	5c62d760eb74a4f5cf43164db7103e67226c42cc	yes	patent-core	B3	signed	代理评审（结论已复核）
@@ -334,7 +334,7 @@ packages/patent/patent-rule/src/runtime/output-gate.ts	113	c70a9bb24a768084191e6
 packages/patent/patent-rule/src/runtime/patent-compliance.ts	523	b83f29e85d39d1d39a1bc677ac6d444f4cd7cbf9	b83f29e85d39d1d39a1bc677ac6d444f4cd7cbf9	no	patent-rule	B7	signed	代理评审（结论已复核）
 packages/patent/patent-rule/src/runtime/rule-pack.ts	265	1f1e0c3a80afd85bddfaeb7f6dba2cdbd5002585	39104d210917060e597041829776eaa4ca8e66ca	yes	patent-rule	B7	signed	第二轮 B8 重审
 packages/patent/patent-rule/src/runtime/RuleEngine.ts	620	0984d97fe431111a07361a7d43ffd731eb91a3c1	12c7e95f28bfd54c30cd3e1b267ca0cbe3e3925d	yes	patent-rule	B7	signed	代理评审（结论已复核）
-packages/patent/patent-rule/src/runtime/RuleLoader.ts	776	6aa69a24420e5a0826db24cff29f8351d4d1db21	6aa69a24420e5a0826db24cff29f8351d4d1db21	no	patent-rule	B7	signed	代理评审（结论已复核）
+packages/patent/patent-rule/src/runtime/RuleLoader.ts	840	6aa69a24420e5a0826db24cff29f8351d4d1db21	860b260f633ad57dd0fb7ce3645dda471d62434a	yes	patent-rule	B7	signed	代理评审（结论已复核）
 packages/patent/patent-rule/src/runtime/structural-gate.ts	363	f4db20d9212a74efd175d4cc672a1f6ad419ca9e	f4db20d9212a74efd175d4cc672a1f6ad419ca9e	no	patent-rule	B7	signed	代理评审（结论已复核）
 packages/patent/patent-rule/src/runtime/synonym-engine.ts	199	5358c43d198b382656b1e95bc32b45615c3a15ad	5358c43d198b382656b1e95bc32b45615c3a15ad	no	patent-rule	B7	signed	代理评审（结论已复核）
 packages/patent/patent-rule/src/runtime/yaml-asset.ts	33	8485a5dda2c099a8c1b4ef468d74c1f6de9c6dba	8485a5dda2c099a8c1b4ef468d74c1f6de9c6dba	no	patent-rule	B7	signed	代理评审（结论已复核）
@@ -355,7 +355,7 @@ packages/patent/patent-teams/src/task-view.ts	33	d4ae6fc69d3f08a705cc0d1d8be039f
 packages/patent/patent-teams/src/team-access.ts	250	fe8ba68a4851cebe09ef38fac35b8bd175ccc1e8	fe8ba68a4851cebe09ef38fac35b8bd175ccc1e8	no	patent-teams	B7	signed	代理评审（结论已复核）
 packages/patent/patent-teams/src/team-activity.ts	110	7b6f0e6db6e4a7d2e3492f2372d204d7d6019634	7b6f0e6db6e4a7d2e3492f2372d204d7d6019634	no	patent-teams	B7	signed	代理评审（结论已复核）
 packages/patent/patent-teams/src/team-lock.ts	213	b40eb0a3776fc46be54aa44cd0fc4a0cc5285d89	b40eb0a3776fc46be54aa44cd0fc4a0cc5285d89	no	patent-teams	B7	signed	代理评审（结论已复核）
-packages/patent/patent-teams/src/tools.ts	553	3d1786824922d4d3040ced159322ebc56535f549	1d139baa20a7b29e3cd53ed35868c663a7ce87c1	yes	patent-teams	B7	signed	代理评审（结论已复核）
+packages/patent/patent-teams/src/tools.ts	602	3d1786824922d4d3040ced159322ebc56535f549	c62253f0c844002f0ac717c148c0faaa01b930df	yes	patent-teams	B7	signed	代理评审（结论已复核）
 packages/patent/patent-teams/src/types.ts	206	bafccb01f574fc3fcb887c74baac851dd7c3ef9a	bafccb01f574fc3fcb887c74baac851dd7c3ef9a	no	patent-teams	B7	signed	代理评审（结论已复核）
 packages/patent/patent-teams/src/value.ts	16	ae4367ef1ef882be391d8ddb0b7d859349daf3d4	ae4367ef1ef882be391d8ddb0b7d859349daf3d4	no	patent-teams	B7	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/atoms/admissibility.ts	619	9a6ca44001511528dd4a2b9a6ac7d46d8fdaf2b7	9a6ca44001511528dd4a2b9a6ac7d46d8fdaf2b7	no	patent-tools	B6	signed	复核（关键段）
@@ -419,11 +419,11 @@ packages/patent/patent-tools/src/figure/subprocess-render.ts	207	c5e19156ff1483f
 packages/patent/patent-tools/src/figure/svg-annotate.ts	243	88594cf74e94c43023c735f6d664cca66f0f267d	97b14154e6fb8ea8a38215ec29ad94812ea0c91e	yes	patent-tools	B6	signed	第二轮 B11 重审
 packages/patent/patent-tools/src/figure/svg-to-dxf.ts	201	8c10bc9416bb5d6c8e808d32534af6dd9fd4c6cf	5cfd399881f550ea28414284d66792687d9c9665	yes	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/figure/svg-viewport.ts	211	d3037c162ccdf89e2ed12d0d3076d371bb515554	d3037c162ccdf89e2ed12d0d3076d371bb515554	no	patent-tools	B6	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/figure/vector-figure-build.ts	468	29ca5ea5b930b4c5db903e3a793834af13c2621b	29ca5ea5b930b4c5db903e3a793834af13c2621b	no	patent-tools	B6	signed	代理评审（结论已复核）
+packages/patent/patent-tools/src/figure/vector-figure-build.ts	469	29ca5ea5b930b4c5db903e3a793834af13c2621b	e91e8cf44b2f44c5a9136f38ae18a91f8f09515a	yes	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/figure/vector-figure.ts	166	a821a5be37ac0496504127eb9b14b5b86b7d3f35	a821a5be37ac0496504127eb9b14b5b86b7d3f35	no	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/figure/viz-wasm-renderer.ts	114	c879505197250f2785aff549292b3629673dabd5	c879505197250f2785aff549292b3629673dabd5	no	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/figure/wording-rules.ts	115	c701de4badf464ca842b8b5351749395b13b8bbc	c701de4badf464ca842b8b5351749395b13b8bbc	no	patent-tools	B6	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/index.ts	300	ce0044670098e658a011ab35eddd65d7b87279c3	2b0e47eda7fcd161f4e3dac76ce557934cb9566b	yes	patent-tools	B6	signed	第二轮 B12 重审
+packages/patent/patent-tools/src/index.ts	247	ce0044670098e658a011ab35eddd65d7b87279c3	d364108f1d32f22e8943b7b98aa7a6944fa88b16	yes	patent-tools	B6	signed	第二轮 B12 重审
 packages/patent/patent-tools/src/internal/evaluated-input.ts	77	f86d999d72c87aa364f76461562f2681076b7c43	f86d999d72c87aa364f76461562f2681076b7c43	no	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/internal/index-store.ts	148	5fd4165594ed354c0722387087410f5fdb438986	50e73f6045c062e582b5c0157e621110c99eb420	yes	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/internal/retry-hints.ts	67	4fc17fab24484307447d5c343e53dc482688e1d0	187c2a1363a47d014c007608671298c5bc24ec6c	yes	patent-tools	B4	signed	代理评审（结论已复核）
@@ -468,7 +468,7 @@ packages/patent/patent-tools/src/tool/internal/figure-schemas.ts	126	b895cebbb12
 packages/patent/patent-tools/src/tool/internal/filing-form-audit.ts	88	5e4dd2ebe0e48576ce16d37abb0d5c33a5aa389f	5e4dd2ebe0e48576ce16d37abb0d5c33a5aa389f	no	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/internal/invalidity-json.ts	223	7474af1e79a79a07df98638f1d14887da5915f7a	85d2fd5201b7f70c24c7eb1505167d600fb9f287	yes	patent-tools	B4	signed	复核（关键段）
 packages/patent/patent-tools/src/tool/internal/json-read.ts	184	a0249d3754b2f20fee51c6c811837462b9e14c4e	a0249d3754b2f20fee51c6c811837462b9e14c4e	no	patent-tools	B4	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/tool/internal/json-value.ts	59	c12c7abfac934a9d4c10f5db1f1ed0bb20474cf1	c12c7abfac934a9d4c10f5db1f1ed0bb20474cf1	no	patent-tools	B4	signed	代理评审（结论已复核）
+packages/patent/patent-tools/src/tool/internal/json-value.ts	61	c12c7abfac934a9d4c10f5db1f1ed0bb20474cf1	d5a2dc3b45d116a385f4c9f4ac16b4c23382e305	yes	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/internal/knowledge.ts	26	63173de8109a1827d3aa1d0416a18146df914b2c	63173de8109a1827d3aa1d0416a18146df914b2c	no	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/internal/model-call-log.ts	31	ce20cc228e0595559524bc840a5d91aad06c41e6	ce20cc228e0595559524bc840a5d91aad06c41e6	no	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/internal/query-limit.ts	10	b5e31595f2f293f765c0087ab9ac4f721aca35a0	b5e31595f2f293f765c0087ab9ac4f721aca35a0	no	patent-tools	B4	signed	代理评审（结论已复核）
@@ -483,25 +483,25 @@ packages/patent/patent-tools/src/tool/knowledge-note-file-writer.ts	45	30027c558
 packages/patent/patent-tools/src/tool/knowledge-note-save.ts	163	0cfdb6434267f6d41acfcb423511c25196e1b505	0cfdb6434267f6d41acfcb423511c25196e1b505	no	patent-tools	B4	signed	复核（关键段）
 packages/patent/patent-tools/src/tool/law-search.ts	262	391419388c3f0b202baf56503ede01f8e835bba3	391419388c3f0b202baf56503ede01f8e835bba3	no	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/matter-log-append.ts	426	6fe814485c18dadd92458b6b763260b109ed6a92	c5128853ff2faa0481165c4e40b74923d4fa29c5	yes	patent-tools	B4	signed	复核（关键段）
-packages/patent/patent-tools/src/tool/parse-office-action.ts	105	2cdd31b11f10f7716f586b37865efb7d5a9abefe	2cdd31b11f10f7716f586b37865efb7d5a9abefe	no	patent-tools	B6	signed	代理评审（结论已复核）
+packages/patent/patent-tools/src/tool/parse-office-action.ts	104	2cdd31b11f10f7716f586b37865efb7d5a9abefe	3716870b7d15a6888f1759525ce9798284a86809	yes	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-analysis-report.ts	259	a022ae9e08a1afdde16ef59b037a1980383fb7c1	f0bd56f9da8fa461bda446445e403a562ec9ad64	yes	patent-tools	B6	signed	复核（关键段）
 packages/patent/patent-tools/src/tool/patent-case-search.ts	229	9dc80fa2c011a8d06a4e53a77b15d85f58eee68f	a7432459190407625420df3c0beddf19314cd2cf	yes	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-corpus-status.ts	78	e94fc38ea014749f4d5f2c1cd57ac0803d55f17b	09a6b61ef8de81d24d5cb6a4260bcea49c53d162	yes	patent-tools	B4	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/tool/patent-eval.ts	83	0532ec19aad5f959ecc24e548ff25eba16ce2ea5	a2729eef45c853487ae4f6941fa73c4080014100	yes	patent-tools	B6	signed	复核（关键段）
+packages/patent/patent-tools/src/tool/patent-eval.ts	93	0532ec19aad5f959ecc24e548ff25eba16ce2ea5	8cdfb41b55c03db298380b24ff86da33c17cc6cd	yes	patent-tools	B6	signed	复核（关键段）
 packages/patent/patent-tools/src/tool/patent-flexible-plan.ts	521	06ce39f83aa936cb76ead37971f6f2479f29d9c3	06ce39f83aa936cb76ead37971f6f2479f29d9c3	no	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-kg-query.ts	268	327dbcc7fed09519c214ed6125dd5fd8f5f04178	a68e60a1a3c3af8b98b6ddd46fda3cfa9f6792a1	yes	patent-tools	B4	signed	第二轮 B9 重审
 packages/patent/patent-tools/src/tool/patent-legal-status.ts	334	e656b111232045748f973744c0c694e54866a4a9	4169ecea617f150b1d5eec248ae4770d3668d369	yes	patent-tools	B4	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/tool/patent-metadata.ts	486	82c2afb8757f64ec94d57276c14b5220c1820abd	3a0b908d0d69b233d4b77b4e8f6fbacf9737344d	yes	patent-tools	B4	signed	第二轮 B9 重审
+packages/patent/patent-tools/src/tool/patent-metadata.ts	467	82c2afb8757f64ec94d57276c14b5220c1820abd	bb72cbef78718c15f05a963bdc7251810cc468b3	yes	patent-tools	B4	signed	第二轮 B9 重审
 packages/patent/patent-tools/src/tool/patent-pdf-download-channel.ts	116	522e0930d2a59b027fb3647464d2d93d9812706b	6d0a927aa0bb47852ba759e08bf68b901406a4c5	yes	patent-tools	B4	signed	第二轮 B9 重审
 packages/patent/patent-tools/src/tool/patent-pdf-download-ego.ts	190	63dcad931713e0a53f1898de1464d8c2ed334d37	5bc1a29f7f268ef901724c35fcb98f04697facf9	yes	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-pdf-download-fallback.ts	52	-	c6821c35f37a654a3584c24b84b48a1331df7210	new	patent-tools	B9	signed	第二轮 B9 重审
 packages/patent/patent-tools/src/tool/patent-pdf-download-transfer.ts	184	-	593f32acfdc93131a798d8911819c86b9fe83abe	new	patent-tools	B9	signed	第二轮 B9 重审
-packages/patent/patent-tools/src/tool/patent-pdf-download.ts	713	0f1846f5d39300a3ae7bfb6cc9e2e2abbaf22433	0ff209bfa3ef4b016bd24d2c3cf9c62079ab057c	yes	patent-tools	B4	signed	第二轮 B9 重审
+packages/patent/patent-tools/src/tool/patent-pdf-download.ts	702	0f1846f5d39300a3ae7bfb6cc9e2e2abbaf22433	4f50f9af70d45f29f582b3726fe196d4bb1eef1e	yes	patent-tools	B4	signed	第二轮 B9 重审
 packages/patent/patent-tools/src/tool/patent-plan-task.ts	337	e4cfb7d5920365bf31c5522041548803da741a6d	e4cfb7d5920365bf31c5522041548803da741a6d	no	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-search.ts	426	96d683506777a152ea27c608ab88563cecfa6997	2086c9d24bb859b60b0207088355b66519fce7e1	yes	patent-tools	B4	signed	第二轮 B9 重审
 packages/patent/patent-tools/src/tool/patent-wiki-search.ts	160	88d5fa268a21f607bc049281978c25452adfe134	3a54fd066d12ce67f5443d378e344bf3cb2b9e6c	yes	patent-tools	B4	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-worker-validate.ts	137	3a97c17c829fb772d7f4e234fac34d81d4c1e69b	3a97c17c829fb772d7f4e234fac34d81d4c1e69b	no	patent-tools	B6	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/tool/patent-workflow-run.ts	1070	16959510d45d22fbc2cb44492db5b71269b2df7b	16959510d45d22fbc2cb44492db5b71269b2df7b	no	patent-tools	B6	signed	代理评审（结论已复核）
+packages/patent/patent-tools/src/tool/patent-workflow-run.ts	1217	16959510d45d22fbc2cb44492db5b71269b2df7b	79c51a18bb85386fa5f4b1d8fa170c37952d3fcb	yes	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/patent-workflow.ts	268	51b28f74ef9b52616ce88e4a8c93bd14ff07db86	fe53484420df4357b537e65283048d50a795d468	yes	patent-tools	B6	signed	第二轮 B12 重审
 packages/patent/patent-tools/src/tool/recognize-chemical-structure.ts	243	fb56e1b31a6943a058f57d6aaf5b68e217c9b19f	fb56e1b31a6943a058f57d6aaf5b68e217c9b19f	no	patent-tools	B4	signed	复核（关键段）
 packages/patent/patent-tools/src/tool/review-patent-application.ts	322	dc91796d339a43d39cfad8fa0de92c4fedb869a1	8a18368baf57edba757ddbe879224c5637056935	yes	patent-tools	B6	signed	第二轮 B12 重审
@@ -529,7 +529,7 @@ packages/patent/patent-tools/src/tool/triz-contradiction-analysis.ts	358	82e5b5f
 packages/patent/patent-tools/src/tool/validate-specification.ts	585	6cd68c40cfafad43f84a449488e34bba2e3d3361	bc5bd24d388d7d136c3932a06831246a517e08b0	yes	patent-tools	B5	signed	第二轮 B10 重审
 packages/patent/patent-tools/src/tool/verify-patent-figure.ts	248	2069de283635a4afe9d00de9ead4abadc7420ad0	2069de283635a4afe9d00de9ead4abadc7420ad0	no	patent-tools	B6	signed	代理评审（结论已复核）
 packages/patent/patent-tools/src/tool/workbench-link-patent-case.ts	520	b7cd25acb3d8c3c59d9fff81343bd63f03bc2ddd	358847f5f2d546b2f6fff19729f0f401f4bbd98c	yes	patent-tools	B6	signed	代理评审（结论已复核）
-packages/patent/patent-tools/src/wiring.ts	764	2243a211c32d9b4758195f3846f11666aa8a95d9	b88dc313a23ec61cd6744b131f8adc5f96dbf97d	yes	patent-tools	B6	signed	第二轮 B12 重审
+packages/patent/patent-tools/src/wiring.ts	766	2243a211c32d9b4758195f3846f11666aa8a95d9	50cc482ee36c342742ab0318c331b1eb3fb69dd3	yes	patent-tools	B6	signed	第二轮 B12 重审
 packages/patent/patent-workflow/src/docket-issue.ts	225	9cc11e40d7d9887e15c51bf0103defa37782b7cd	9cc11e40d7d9887e15c51bf0103defa37782b7cd	no	patent-workflow	B7	signed	代理评审（结论已复核）
 packages/patent/patent-workflow/src/flexible-plan-store.ts	56	534ac05de0b59b967159aab1082ff339abb6f25a	534ac05de0b59b967159aab1082ff339abb6f25a	no	patent-workflow	B7	signed	代理评审（结论已复核）
 packages/patent/patent-workflow/src/flexible-plan.ts	592	68d14ca9dd9993ffc28a8e6a28af685761a577e4	be4d6c626ba42f7563271666689c7928aa652b35	yes	patent-workflow	B7	signed	代理评审（结论已复核）
@@ -552,7 +552,7 @@ packages/patent/tool-literature/src/index.ts	126	ca2419f85f4882d0b7fa0e3f432c368
 packages/patent/tool-literature/src/network-fetch.ts	271	db462dfa5613d22458c5fad1dcc08451f61affbb	db462dfa5613d22458c5fad1dcc08451f61affbb	no	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/protocol/types.ts	69	23834f68406f73bf16846aa740de13d0f2642d99	1c6f8d288a7f7dcc4d1e1530d5dec5cd590c0db1	yes	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/runtime/connector-registry.ts	55	31e375103a21476328aa88c9185303975291fb2b	31e375103a21476328aa88c9185303975291fb2b	no	tool-literature	B8	signed	代理评审（结论已复核）
-packages/patent/tool-literature/src/runtime/connectors/arxiv.ts	150	9194332327d353bc03b6936adf62fff506be6168	ef707839ac0c65f7c97a35b41ee9f11d2d9a4f91	yes	tool-literature	B8	signed	第二轮 B13 重审
+packages/patent/tool-literature/src/runtime/connectors/arxiv.ts	155	9194332327d353bc03b6936adf62fff506be6168	39a9d2531a95b8600498f38ca18a88b01af2703a	yes	tool-literature	B8	signed	第二轮 B13 重审
 packages/patent/tool-literature/src/runtime/connectors/connector-http.ts	49	131d8e6b51d99d2d4af2db545eecf872ce9d9d7f	131d8e6b51d99d2d4af2db545eecf872ce9d9d7f	no	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/runtime/connectors/crossref.ts	93	6a528b41671a68df3f5913467cbbb193ecdaedd3	6a528b41671a68df3f5913467cbbb193ecdaedd3	no	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/runtime/connectors/openalex.ts	109	937798da7476c9154333a083a7c2902f543384c8	937798da7476c9154333a083a7c2902f543384c8	no	tool-literature	B8	signed	代理评审（结论已复核）
@@ -562,13 +562,13 @@ packages/patent/tool-literature/src/runtime/http.ts	364	0e241e6b33448fc2ab4d3011
 packages/patent/tool-literature/src/runtime/shared/text.ts	133	2d14da2012d7080840652c516b48ea122aaf1ec5	2d14da2012d7080840652c516b48ea122aaf1ec5	no	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/runtime/shared/xml.ts	83	d619a6117cbbf1fd61cab797d159c6165214f6a5	d619a6117cbbf1fd61cab797d159c6165214f6a5	no	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/tool/paper-download.ts	481	4130e2dc5e3e5dd17e934a7cce4b32552d6d47b8	0973d864b9d1e5cdfabf38aa139982f4663bb9fd	yes	tool-literature	B8	signed	第二轮 B13 重审
-packages/patent/tool-literature/src/tool/paper-list-sources.ts	77	002d2a1c449668703034c6f409d0af192565d19d	002d2a1c449668703034c6f409d0af192565d19d	no	tool-literature	B8	signed	代理评审（结论已复核）
-packages/patent/tool-literature/src/tool/paper-search.ts	138	efa5705bf2729e902c4fa8ca231bfd0939755af0	4f270498e107c6bdb4722098ac4f5292e3ac997b	yes	tool-literature	B8	signed	代理评审（结论已复核）
+packages/patent/tool-literature/src/tool/paper-list-sources.ts	91	002d2a1c449668703034c6f409d0af192565d19d	f12c23ae5896569003f5966f1fa3b0aeb3db9e5d	yes	tool-literature	B8	signed	代理评审（结论已复核）
+packages/patent/tool-literature/src/tool/paper-search.ts	150	efa5705bf2729e902c4fa8ca231bfd0939755af0	17b4954025539c2d5767b3491891ba823883e51c	yes	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/tool-literature/src/tool/source-error.ts	48	d7336a08c9c2e00137793440a928f73074c7d8d0	a32820bde185c6ed683dc0545183c77fb4b4443c	yes	tool-literature	B8	signed	代理评审（结论已复核）
 packages/patent/writing-patterns/src/asset-location.ts	29	643ec66b1af258aa111d8c6494c29dcfd1b2cbb2	643ec66b1af258aa111d8c6494c29dcfd1b2cbb2	no	writing-patterns	B7	signed	代理评审（结论已复核）
 packages/patent/writing-patterns/src/index.ts	239	21a5d7d107de8f2366fd65d516ee0174af21ef5d	21a5d7d107de8f2366fd65d516ee0174af21ef5d	no	writing-patterns	B7	signed	代理评审（结论已复核）
 packages/patent/writing-patterns/src/pattern-store.ts	567	56b3f990feb727bab78be970e4889f1070707db2	56b3f990feb727bab78be970e4889f1070707db2	no	writing-patterns	B7	signed	代理评审（结论已复核）
 packages/patent/writing-patterns/src/prompt.ts	43	cadc3851d6dcacb66c70c08c3fedf7ae36096c72	cadc3851d6dcacb66c70c08c3fedf7ae36096c72	no	writing-patterns	B7	signed	代理评审（结论已复核）
 packages/patent/writing-patterns/src/skill-compiler.ts	98	f45a33ee15fca6491dd247505dd7dff0ee8fa747	f45a33ee15fca6491dd247505dd7dff0ee8fa747	no	writing-patterns	B7	signed	代理评审（结论已复核）
-packages/patent/writing-patterns/src/tool/query-writing-patterns.ts	255	69c3169418de6285f7143b69ea4fbf5b2d16165a	fdf1cbb778f64e7dde29437ab66fa7a785aae27e	yes	writing-patterns	B7	signed	代理评审（结论已复核）
+packages/patent/writing-patterns/src/tool/query-writing-patterns.ts	255	69c3169418de6285f7143b69ea4fbf5b2d16165a	bcb1b85c144f8bdc5dcd3b7ae32e2249763ecfb2	yes	writing-patterns	B7	signed	代理评审（结论已复核）
 packages/patent/writing-patterns/src/types.ts	134	89c1e144b7c2b9861a0ddc64319f13569dd04a9e	89c1e144b7c2b9861a0ddc64319f13569dd04a9e	no	writing-patterns	B7	signed	代理评审（结论已复核）

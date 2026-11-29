@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { StageHandlerRegistry, manifestToGraph, registerBuiltinAtoms, type GraphCheckpoint, type StageProvider, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
-import { GraphBuilder } from '../src/graph/engine.ts'
-import { GraphEngineError } from '../src/graph/types.ts'
-import { KeywordsHandler } from '../src/atoms/handlers/builtin/search.ts'
+import { GraphBuilder } from '../../src/graph/engine.ts'
+import { GraphEngineError } from '../../src/graph/types.ts'
+import { KeywordsHandler } from '../../src/atoms/handlers/builtin/search.ts'
 
 registerBuiltinAtoms()
 

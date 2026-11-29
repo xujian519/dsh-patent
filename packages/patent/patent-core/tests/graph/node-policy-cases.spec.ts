@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { registerBuiltinAtoms, type GraphState } from '@deepseek-ai/dsh-patent-core'
-import { type GraphNode } from '../src/graph/types.ts'
-import { runNodeWithPolicy } from '../src/graph/node-policy.ts'
+import { type GraphNode } from '../../src/graph/types.ts'
+import { runNodeWithPolicy } from '../../src/graph/node-policy.ts'
 
 registerBuiltinAtoms()
 

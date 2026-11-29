@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import { StageHandlerRegistry, registerBuiltinAtoms, type RuleEvaluator, type StageHandler, type StageProvider } from '@deepseek-ai/dsh-patent-core'
-import { buildEnablementGraph, extractEnablementResult } from '../src/graph/domains/enablement.ts'
-import { buildInventivenessGraph, extractInventivenessResult } from '../src/graph/domains/inventiveness.ts'
-import { buildNoveltyGraph } from '../src/graph/domains/novelty.ts'
-import { findNumericRangeExpressions } from '../src/novelty/numeric-range.ts'
+import { buildEnablementGraph, extractEnablementResult } from '../../src/graph/domains/enablement.ts'
+import { buildInventivenessGraph, extractInventivenessResult } from '../../src/graph/domains/inventiveness.ts'
+import { buildNoveltyGraph } from '../../src/graph/domains/novelty.ts'
+import { findNumericRangeExpressions } from '../../src/novelty/numeric-range.ts'
 
 registerBuiltinAtoms()
 

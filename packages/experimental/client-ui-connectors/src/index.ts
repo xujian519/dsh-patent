@@ -17,6 +17,7 @@ import { Config as ServerRowConfig } from '@deepseek-ai/dsh-mcp-manager/server'
 import type { ChangeResult, PluginEntryId, PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { serverCopy } from './server-copy.ts'
 import { entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
 import type { CustomServersList, CustomServerStatus, CustomServerView, ServerDraft } from './types.ts'
@@ -61,10 +62,6 @@ function record(value: unknown): RowConfig | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as RowConfig : undefined
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function refused(server: string, message: string, cause?: unknown): RemoteError {
   return new RemoteError('connectors/refused', message, { server }, { cause })
 }
@@ -87,7 +84,7 @@ async function stateOf(entry: Row['entry']): Promise<CustomServerStatus> {
     if (entry.disabled) return { state: 'off' }
     await entry.fiber?.await()
   } catch (error) {
-    return { state: 'failed', error: messageOf(error) }
+    return { state: 'failed', error: errorMessage(error) }
   }
   return entry.fiber?.state === FiberState.ACTIVE ? { state: 'on' } : { state: 'failed', error: 'the server row is not running' }
 }
@@ -327,7 +324,7 @@ export class Connectors extends TypertRemoteService {
       try {
         rows = await readRows(scope.configEditor)
       } catch (error) {
-        scope.logger.warn('connectors: server row accounts were not read: %s', messageOf(error))
+        scope.logger.warn('connectors: server row accounts were not read: %s', errorMessage(error))
         continue
       }
       // The scope ended during the read, so its account service takes no registration.
@@ -343,7 +340,7 @@ export class Connectors extends TypertRemoteService {
         try {
           shown.set(name, scope.mcpAccounts.register({ server: name, copy: serverCopy(name) }))
         } catch (error) {
-          scope.logger.warn('connectors: server row "%s" shows no account: %s', name, messageOf(error))
+          scope.logger.warn('connectors: server row "%s" shows no account: %s', name, errorMessage(error))
         }
       }
     }
@@ -355,7 +352,7 @@ async function step<T>(server: string, run: () => T | Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
-    throw refused(server, messageOf(error), error)
+    throw refused(server, errorMessage(error), error)
   }
 }
 
@@ -377,7 +374,7 @@ async function replace(change: Change, row: ServerRow, entry: RowConfig): Promis
       return entry
     })
   } catch (error) {
-    throw seen.stale ? conflict(row.view.name, error) : refused(row.view.name, messageOf(error), error)
+    throw seen.stale ? conflict(row.view.name, error) : refused(row.view.name, errorMessage(error), error)
   }
 }
 

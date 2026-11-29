@@ -44,6 +44,7 @@ import {
 } from '@deepseek-ai/cordis-plugin-im-core'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   ImChatKey, ImMessageKey, splitKey, type ImConfig, type ImMessage, type ImOutgoing, type ImSendOptions,
   type ImSendResult, type ImSessionRecord, type ImSessions,
@@ -213,7 +214,7 @@ export class ImSender {
     try {
       await this.ctx.waterfall('im/before-send', draft, async () => {})
     } catch (error) {
-      this.ctx.logger.warn('IM before-send listener failed for %s; sending as is: %s', chat, messageOf(error))
+      this.ctx.logger.warn('IM before-send listener failed for %s; sending as is: %s', chat, errorMessage(error))
       return { chat, content, options, original: content }
     }
     return draft
@@ -254,7 +255,7 @@ export class ImSender {
       try {
         stream = bot.stream(target, { ...options, idempotencyKey: options.idempotencyKey ?? id })
       } catch (error) {
-        await this.settle(id, pending, { status: 'failed', error: messageOf(error) })
+        await this.settle(id, pending, { status: 'failed', error: errorMessage(error) })
         throw error
       }
       this.openStreams.add(stream)
@@ -298,7 +299,7 @@ export class ImSender {
       },
       (error: unknown) => {
         if (stream.handle !== undefined) this.attribute(stream.handle, session)
-        this.ctx.logger.warn('IM stream to %s failed: %s', chat, messageOf(error))
+        this.ctx.logger.warn('IM stream to %s failed: %s', chat, errorMessage(error))
       },
     ).finally(() => {
       if (rawStream !== undefined) this.openStreams.delete(rawStream)
@@ -469,7 +470,7 @@ export class ImSender {
       } catch (error) {
         // The platform published and answered; only this host's own copy is missing. A local write failure cannot turn
         // a confirmed publication into an uncertain one, and the handle stays known.
-        this.ctx.logger.warn('IM own message %s was not stored: %s', key, messageOf(error))
+        this.ctx.logger.warn('IM own message %s was not stored: %s', key, errorMessage(error))
       }
     }
     return {
@@ -489,11 +490,11 @@ export class ImSender {
     if (error instanceof PartialSendError) {
       return {
         status: 'partial', handle: error.handle, ...error.report === undefined ? {} : { report: error.report },
-        error: messageOf(error.cause),
+        error: errorMessage(error.cause),
       }
     }
     if (streamHandle !== undefined) {
-      return { status: 'partial', handle: streamHandle, error: messageOf(error) }
+      return { status: 'partial', handle: streamHandle, error: errorMessage(error) }
     }
     if (error instanceof StrictRenderError) {
       return { status: 'failed', report: error.report, error: error.message }
@@ -504,7 +505,7 @@ export class ImSender {
     if (error instanceof PlatformError && error.published === 'no') {
       return { status: 'failed', error: `${REFUSED}${error.message}` }
     }
-    return { status: 'uncertain', error: messageOf(error) }
+    return { status: 'uncertain', error: errorMessage(error) }
   }
 
   /** The stored receipt as a send result: a recorded `pending` dispatch reads as `uncertain`. */
@@ -775,11 +776,6 @@ function fingerprint(content: Fragment | undefined, options: ImSendOptions): str
   return createHash('sha256').update(JSON.stringify([
     content ?? null, options.quote ?? null, options.thread ?? null,
   ])).digest('hex')
-}
-
-/** The text of one thrown value, for a receipt a human reads. */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /**

@@ -43,6 +43,9 @@
       "path": "../../util/values"
     },
     {
+      "path": "../../util/value"
+    },
+    {
       "path": "../../util/package-manifest"
     },
     {

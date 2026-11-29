@@ -45,6 +45,9 @@
       "path": "../../util/values"
     },
     {
+      "path": "../../util/value"
+    },
+    {
       "path": "../../compaction/compaction"
     },
     {

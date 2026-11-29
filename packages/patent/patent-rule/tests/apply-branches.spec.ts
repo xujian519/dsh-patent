@@ -92,3 +92,36 @@ describe('patent-rule apply rule loading', () => {
     })).rejects.toThrow('显式配置的清单必须可读')
   })
 })
+
+describe('patent-rule apply tool parameter lookup', () => {
+  const STRUCTURAL_GATE = [{
+    tool: 'render_patent_document',
+    whenArgs: { template: 'oa-response' },
+    ruleIds: ['PR-OA-007'],
+    textArgs: ['draft'],
+  }]
+
+  it('resolves a structural gate before the composition mounts a root registry', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    const warnSpy = vi.spyOn(ctx.logger, 'warn')
+    await ctx.plugin(PatentRule, { structuralGate: STRUCTURAL_GATE })
+    const logged = warnSpy.mock.calls.map(([message]) => String(message))
+    warnSpy.mockRestore()
+    expect(ctx.get('patentRuleGate')).toBeDefined()
+    expect(logged.some(message => message.includes('入参 draft 不在'))).toBe(false)
+  })
+
+  it('rethrows a tool lookup failure that is not an unavailable registry', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    vi.spyOn(ctx.tools, 'get').mockImplementation(() => {
+      throw new Error('lookup exploded')
+    })
+    await expect(ctx.plugin(PatentRule, { structuralGate: STRUCTURAL_GATE })).rejects.toThrow('lookup exploded')
+  })
+})

@@ -167,6 +167,7 @@ describe('Config', () => {
     expect(config.workbenchCaseRoot).toBeUndefined()
     expect(config.figureScale).toBe(3)
     expect(config.timeoutMs).toBe(DEFAULT_ENGINE_TIMEOUT_MS)
+    expect(config.figureCaptionGate).toBe('warning')
     expect(config.pythonPath).toBeUndefined()
     expect(config.templatePath).toBeUndefined()
   })
@@ -181,17 +182,20 @@ describe('Config', () => {
       workbenchCaseRoot: '/cases',
       figureScale: 4,
       timeoutMs: 300_000,
+      figureCaptionGate: 'error',
     })
     expect(config.pythonPath).toBe('/usr/bin/python3')
     expect(config.workbenchCaseRoot).toBe('/cases')
     expect(config.specPath).toBe('/spec.json')
     expect(config.figureScale).toBe(4)
     expect(config.timeoutMs).toBe(300_000)
+    expect(config.figureCaptionGate).toBe('error')
   })
 
   it('rejects a non-positive figureScale and timeoutMs', () => {
     expect(() => Pkg.Config({ figureScale: 0 })).toThrow()
     expect(() => Pkg.Config({ timeoutMs: 0 })).toThrow()
+    expect(() => Pkg.Config({ figureCaptionGate: 'loud' as never })).toThrow()
   })
 })
 

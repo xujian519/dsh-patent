@@ -4,6 +4,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 /**
@@ -16,6 +17,12 @@ export type SubprocessSpawner = Pick<SubprocessRuntime, 'spawn'>
 
 /** 说明书主体节点类别：`h3`/`h4` 是法定部分标题，`p` 是正文段，`table` 是表格。 */
 export type SpecificationKind = 'h3' | 'h4' | 'p' | 'table'
+
+/**
+ * 附图图号核验档位：`off` 不检查，`warning` 把缺证据的图记入结果提示，
+ * `error` 拒绝成文。
+ */
+export type FigureCaptionGate = 'off' | 'warning' | 'error'
 
 /**
  * 说明书主体的一个节点，与模型传入的 JSON 同形。
@@ -51,6 +58,11 @@ export interface FilingContent {
   figures: string[]
   /** 「摘要附图」节所用图号：`figures` 的 0 起下标；缺省 0，即第 1 张。 */
   abstractFigureIndex?: number
+  /**
+   * 专利类型；缺省时不判定实用新型的照片/位图禁令。
+   * 实用新型的附图必须是线稿；发明与未声明类型遇到位图只给提示。
+   */
+  patentType?: PatentType
 }
 
 /** 一节实际承载的内容量，用于核对内容落进了正确的节。 */
@@ -101,6 +113,8 @@ export interface FilingBuildResult {
   templateStyle: TemplateStyle
   /** 本次所用模板的 sha256；与随包模板不一致即说明部署换了模板。 */
   templateFingerprint: string
+  /** 成文过程的提示（附图图号核验等）；空数组表示无提示。 */
+  warnings: string[]
   /**
    * 成品写出后立刻跑的验收结论。
    *

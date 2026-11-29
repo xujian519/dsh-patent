@@ -133,6 +133,7 @@ describe('build_patent_filing tool', () => {
     expect(parameters.properties).toHaveProperty('outputName')
     expect(parameters.properties).toHaveProperty('caseId')
     expect(parameters.properties).toHaveProperty('outputDir')
+    expect(parameters.properties).toHaveProperty('captionInImage')
     expect(typeof tool.output.render).toBe('function')
     expect(typeof tool.execute).toBe('function')
   })
@@ -163,6 +164,37 @@ describe('build_patent_filing tool', () => {
       expect(value.docxPath).toBe(join(work, '案卷_申请文件.docx'))
       expect(value.templateFingerprint).toMatch(/^[0-9a-f]{64}$/)
       expect(argvOf(calls[0]!)).toContain('--out')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('passes captionInImage through and rejects a length mismatch', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-tool-'))
+    const figure = join(work, 'fig1.png')
+    writeFileSync(figure, 'png')
+    try {
+      const tool = createBuildPatentFilingTool({
+        subprocess: filingSpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: work,
+        figureScale: 3,
+        timeoutMs: 1_000,
+      })
+      const value = await tool.execute({
+        draft: { ...draftFixture(figure), patentType: 'invention' },
+        outputName: 'declared',
+        captionInImage: [true],
+      }, { signal: new AbortController().signal } as never) as FilingBuildResult
+      expect(value.warnings).toEqual([`附图包含位图/照片：${figure}；发明申请允许，改为实用新型时必须替换为线稿`])
+
+      await expect(tool.execute({
+        draft: draftFixture(figure),
+        outputName: 'mismatch',
+        captionInImage: [true, false],
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/长度必须一致/)
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -333,6 +365,7 @@ describe('build_patent_filing tool', () => {
         lineSpacings: [1.5],
       },
       templateFingerprint: 'a'.repeat(64),
+      warnings: [],
       verification,
     }
   }
@@ -367,6 +400,14 @@ describe('build_patent_filing tool', () => {
     expect(text).toContain('段落编号：100 条（源件已带编号 0 条）')
     expect(text).toContain('附图：2 张')
     expect(text).toContain(`模板指纹：sha256 ${'a'.repeat(16)}…`)
+  })
+
+  it('renders caption gate warnings as hint lines', () => {
+    const text = renderBuildResult({
+      ...buildResult(verifyResult({})),
+      warnings: ['位图无法核验图号：/out/f1.png'],
+    })
+    expect(text).toContain('提示：位图无法核验图号：/out/f1.png')
   })
 
   it('says a failing acceptance run left the filing on disk', () => {

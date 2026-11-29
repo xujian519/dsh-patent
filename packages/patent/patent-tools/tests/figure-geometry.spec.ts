@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { onSegment, pointSegmentDistance, raySegmentIntersection, segmentsIntersect, sideOf } from '../src/figure/geometry.ts'
+import { onSegment, pointSegmentDistance, raySegmentIntersection, segmentsCrossProperly, segmentsIntersect, sideOf } from '../src/figure/geometry.ts'
 
 describe('figure geometry', () => {
   it('reports which side of a directed line a point falls on', () => {
@@ -23,8 +23,30 @@ describe('figure geometry', () => {
     expect(segmentsIntersect({ x1: 0, y1: 0, x2: 1, y2: 0 }, { x1: 0, y1: 1, x2: 1, y2: 1 })).toBe(false)
   })
 
-  it('measures the shortest distance to a segment, clamping to its endpoints', () => {
-    expect(pointSegmentDistance([2, 3], { x1: 0, y1: 0, x2: 4, y2: 0 })).toBe(3)
+  it('crosses properly only when lines run through each other', () => {
+    const horizontal = { x1: 20, y1: 10, x2: 40, y2: 10 }
+    expect(segmentsCrossProperly({ x1: 20, y1: 10, x2: 40, y2: 30 }, { x1: 20, y1: 30, x2: 40, y2: 10 })).toBe(true)
+    // 共线重叠算交叉；只在端点相接不算。竖直线取 y 轴投影。
+    expect(segmentsCrossProperly(horizontal, { x1: 30, y1: 10, x2: 50, y2: 10 })).toBe(true)
+    expect(segmentsCrossProperly({ x1: 10, y1: 0, x2: 10, y2: 30 }, { x1: 10, y1: 15, x2: 10, y2: 35 })).toBe(true)
+    expect(segmentsCrossProperly({ x1: 10, y1: 0, x2: 10, y2: 30 }, { x1: 10, y1: 30, x2: 10, y2: 35 })).toBe(false)
+    expect(segmentsCrossProperly(horizontal, { x1: 40, y1: 10, x2: 50, y2: 20 })).toBe(false)
+    // T 形相接、平行、分离都不算。
+    expect(segmentsCrossProperly(horizontal, { x1: 30, y1: 10, x2: 30, y2: 25 })).toBe(false)
+    expect(segmentsCrossProperly(horizontal, { x1: 20, y1: 20, x2: 40, y2: 20 })).toBe(false)
+    expect(segmentsCrossProperly(horizontal, { x1: 50, y1: 10, x2: 60, y2: 10 })).toBe(false)
+    // 零长度线段退化为点。
+    expect(segmentsCrossProperly(horizontal, { x1: 30, y1: 10, x2: 30, y2: 10 })).toBe(false)
+  })
+
+  it('treats a crossing within the endpoint tolerance as touching', () => {
+    const horizontal = { x1: 0, y1: 0, x2: 10, y2: 0 }
+    const nearEnd = { x1: 0.005, y1: -1, x2: 0.005, y2: 1 }
+    expect(segmentsCrossProperly(horizontal, nearEnd)).toBe(false)
+    expect(segmentsCrossProperly(horizontal, nearEnd, 0.001)).toBe(true)
+  })
+
+  it('measures the shortest distance to a segment, clamping to its endpoints', () => {    expect(pointSegmentDistance([2, 3], { x1: 0, y1: 0, x2: 4, y2: 0 })).toBe(3)
     expect(pointSegmentDistance([6, 0], { x1: 0, y1: 0, x2: 4, y2: 0 })).toBe(2)
     expect(pointSegmentDistance([2, 0], { x1: 0, y1: 0, x2: 4, y2: 0 })).toBe(0)
     // 零长度线段退化为点。

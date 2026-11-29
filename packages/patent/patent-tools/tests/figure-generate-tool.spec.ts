@@ -1087,6 +1087,32 @@ describe('generate_patent_figure panels', () => {
     }
   })
 
+  it('CNIPA 下提示整数图号，USPTO 不提示', async () => {
+    const dir = tempDir()
+    try {
+      for (const [office, expected] of [['cnipa', true], ['uspto', false]] as const) {
+        const outDir = join(dir, office)
+        // 落版需要可解析的物理尺寸；最小 SVG 只需 width/height 与 viewBox。
+        const render = (spec: GraphvizRenderSpec): Promise<GraphvizRenderOutcome> => {
+          const out = join(spec.outputDir, `${spec.filename}.${spec.format}`)
+          writeFileSync(out, '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><text>ok</text></svg>')
+          return Promise.resolve({ ok: true, path: out })
+        }
+        const tool = createGeneratePatentFigureTool({
+          render,
+          outputDir: outDir,
+          cwd: dir,
+          targetOffice: office,
+        })
+        const value = await tool.execute(twoPanels, exec) as { warnings: string[] }
+        const mentioned = value.warnings.some(warning => warning.includes('整数图号'))
+        expect(mentioned, office).toBe(expected)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('panels 与顶层结构输入/空列表/非法后缀/filename/歧义面板图型均拒绝', async () => {
     const dir = tempDir()
     const tool = createGeneratePatentFigureTool({ render: okRenderer(dir).render, outputDir: dir, cwd: dir })

@@ -4,11 +4,12 @@
  *
  * A sheet caption (`data-dsh-role="caption"`) leaves the wording check only when its
  * baseline sits strictly below the ink of everything that is not a caption or a sheet
- * number. A sheet number (`data-dsh-role="sheet-number"`) always leaves that check.
- * The role is read from the `<text>` element itself. `figureWordingWarnings` stays a
- * string check so input labels without coordinates are not exempted. The role is
- * declared in the SVG, so an SVG handed to `verify_patent_figure` can declare it too;
- * the finding is advisory, so this is not a trust boundary.
+ * number. A legacy sheet number (`data-dsh-role="sheet-number"`) always leaves that
+ * check; current figure output no longer writes one. The role is read from the `<text>`
+ * element itself. `figureWordingWarnings` stays a string check so input labels without
+ * coordinates are not exempted. The role is declared in the SVG, so an SVG handed to
+ * `verify_patent_figure` can declare it too; the finding is advisory, so this is not a
+ * trust boundary.
  *
  * The checks are deterministic and read the SVG source. They cover four items
  * the input-side checks do not see: raster/photo content (`<image>`), a frame
@@ -28,7 +29,7 @@ import { figureWordingWarnings } from './wording-rules.ts'
 /** 落版页图号。只有基线在图形墨迹底边之下时才移出用语检查。 */
 const CAPTION_ROLE = 'caption'
 
-/** 落版页页码。整段移出用语检查，不要求它写成「图N」。 */
+/** 旧落版页页码。整段移出用语检查，不要求它写成「图N」；当前输出不再写该角色。 */
 const SHEET_NUMBER_ROLE = 'sheet-number'
 
 /** One delivery finding; `check` is a stable identifier. */

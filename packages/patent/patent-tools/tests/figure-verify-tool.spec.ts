@@ -82,6 +82,24 @@ describe('verify_patent_figure', () => {
     }
   })
 
+  it('两条引线交叉时在 findings 里报出', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
+    const ctx = await ctxWith(dir)
+    try {
+      writeFileSync(join(dir, 'fig1.svg'), svg([
+        '<line x1="20" y1="10" x2="40" y2="30" stroke-width="0.25" data-dsh-role="leader"/>',
+        '<line x1="20" y1="30" x2="40" y2="10" stroke-width="0.25" data-dsh-role="leader"/>',
+      ].join('\n')))
+      const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-leader'), name: 'verify_patent_figure', arguments: { svg_path: 'fig1.svg' } })
+      expect(result.isError).toBe(false)
+      const value = result as { value: { findings: { check: string }[] } }
+      expect(value.value.findings.map(finding => finding.check)).toEqual(['leader-crossing'])
+      expect(text(result)).toContain('[leader-crossing]')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('delivery_review=true 时加查横向、框线与图面词语', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const ctx = await ctxWith(dir)

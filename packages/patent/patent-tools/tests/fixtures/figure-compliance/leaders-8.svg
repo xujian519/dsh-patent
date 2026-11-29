@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">
+  <g fill="none" stroke="#000000" stroke-width="0.35">
+    <rect x="30" y="40" width="80" height="20"/>
+    <rect x="30" y="70" width="80" height="20"/>
+    <rect x="30" y="100" width="80" height="20"/>
+    <rect x="30" y="130" width="80" height="20"/>
+    <rect x="30" y="160" width="80" height="20"/>
+    <rect x="30" y="190" width="80" height="20"/>
+    <rect x="30" y="220" width="80" height="20"/>
+    <rect x="30" y="250" width="80" height="20"/>
+    <line x1="112" y1="50" x2="146" y2="50" data-dsh-role="leader"/>
+    <line x1="112" y1="80" x2="146" y2="80" data-dsh-role="leader"/>
+    <line x1="112" y1="110" x2="146" y2="110" data-dsh-role="leader"/>
+    <line x1="112" y1="140" x2="146" y2="140" data-dsh-role="leader"/>
+    <line x1="112" y1="170" x2="146" y2="170" data-dsh-role="leader"/>
+    <line x1="112" y1="200" x2="146" y2="200" data-dsh-role="leader"/>
+    <line x1="112" y1="230" x2="146" y2="230" data-dsh-role="leader"/>
+    <line x1="112" y1="260" x2="146" y2="260" data-dsh-role="leader"/>
+  </g>
+  <g fill="#000000" font-family="sans-serif" font-size="3.5">
+    <text x="150" y="51.5">泵体 1</text>
+    <text x="150" y="81.5">阀芯 2</text>
+    <text x="150" y="111.5">弹簧 3</text>
+    <text x="150" y="141.5">端盖 4</text>
+    <text x="150" y="171.5">密封圈 5</text>
+    <text x="150" y="201.5">螺栓 6</text>
+    <text x="150" y="231.5">垫片 7</text>
+    <text x="150" y="261.5">壳体 8</text>
+  </g>
+</svg>

@@ -92,14 +92,14 @@ describe('renderGenerateFigureResult', () => {
         pageScale: 1,
         placedWidthMm: 100,
         placedHeightMm: 50,
-        sheetNumber: '1',
+        sheetNumber: '',
       },
     })[0]!.text
     expect(text).not.toContain('字高')
-    expect(text).toContain('- 页码 1')
+    expect(text).not.toContain('- 页码')
   })
 
-  it('renders layout metrics including character height, caption and sheet number', () => {
+  it('renders layout metrics including character height and caption', () => {
     const text = renderGenerateFigureResult({
       ...base,
       layout: {
@@ -110,16 +110,16 @@ describe('renderGenerateFigureResult', () => {
         charHeightMm: 3.2,
         reducedCharHeightMm: 2.1,
         caption: '图1',
-        sheetNumber: '1',
+        sheetNumber: '',
       },
     })[0]!.text
     expect(text).toContain('## 落版（cnipa）')
     expect(text).toContain('- 字高 3.2 毫米（缩小至三分之二后 2.1 毫米）')
     expect(text).toContain('- 图号 图1')
-    expect(text).toContain('- 页码 1')
+    expect(text).not.toContain('- 页码')
   })
 
-  it('skips the sheet-number line when the layout sheet number is empty', () => {
+  it('never renders a page-number line, even when a legacy layout value is present', () => {
     const text = renderGenerateFigureResult({
       ...base,
       layout: {
@@ -127,7 +127,7 @@ describe('renderGenerateFigureResult', () => {
         pageScale: 1,
         placedWidthMm: 100,
         placedHeightMm: 50,
-        sheetNumber: '',
+        sheetNumber: '1',
       },
     })[0]!.text
     expect(text).toContain('## 落版（cnipa）')

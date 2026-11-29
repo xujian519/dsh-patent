@@ -14,6 +14,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
+import type { FigureCaptionGate } from './types.ts'
 
 // Public library API: the engine runner, the tool factories, and the asset resolvers.
 export * from './filing/assets.ts'
@@ -53,6 +54,11 @@ export interface Config {
   workbenchCaseRoot?: string
   /** `.svg` 附图栅格化倍率。 */
   figureScale: number
+  /**
+   * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
+   * 默认 `warning`，下一版本改为 `error`。
+   */
+  figureCaptionGate: FigureCaptionGate
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
 }
@@ -66,6 +72,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   outputRoot: z.string(),
   workbenchCaseRoot: z.string(),
   figureScale: z.number().step(1).min(1).default(3),
+  figureCaptionGate: z.union(['off', 'warning', 'error']).default('warning'),
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_ENGINE_TIMEOUT_MS),
 })
 
@@ -97,6 +104,7 @@ export function apply(ctx: Context, config: Config): void {
     ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
     figureScale,
     timeoutMs,
+    captionGate: config.figureCaptionGate,
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
   ctx.tools.register(createVerifyPatentFilingTool({

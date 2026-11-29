@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { PDFDocument } from 'pdf-lib'
 import { DEFAULT_OUTPUT_DIR, renderPatentDocument } from '@deepseek-ai/dsh-patent-document'
 import { validateTemplateDraft, type SpecDraft, type TemplateDraft } from '@deepseek-ai/dsh-patent-core'
 import { FORM_TEMPLATE_SCHEMAS } from '../src/document/draftSchema/index.ts'
@@ -81,13 +82,23 @@ function cleanup(dir: string): void {
 }
 
 /** A subprocess runtime that writes the requested PDF path, simulating headless Chrome. */
-function pdfWritingSubprocess() {
+function pdfWritingSubprocess(bytes: Uint8Array = ONE_PAGE_PDF) {
   return fakeSubprocess((spec) => {
     const pdfArg = spec.argv.find(a => a.startsWith('--print-to-pdf='))
-    if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), '%PDF-1.4')
+    if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), bytes)
     return successHandle()
   }).runtime
 }
+
+/** 建一个指定页数的 PDF 字节；供伪 Chrome 写出可被 pdf-lib 重新加载的文件。 */
+async function makePdf(pages: number): Promise<Uint8Array> {
+  const document = await PDFDocument.create()
+  for (let index = 0; index < pages; index += 1) document.addPage([595.28, 841.89])
+  return document.save()
+}
+
+const ONE_PAGE_PDF = await makePdf(1)
+const THREE_PAGE_PDF = await makePdf(3)
 
 describe('renderPatentDocument', () => {
   it('renders HTML with injected content and brand', async () => {
@@ -360,6 +371,9 @@ describe('renderPatentDocument', () => {
       expect(result.pdfPath).toBe(join(dir, 'test-pdf.pdf'))
       expect(existsSync(result.pdfPath as string)).toBe(true)
       expect(existsSync(result.htmlPath)).toBe(true)
+      expect(result.pageCount).toBe(1)
+      const pdf = await PDFDocument.load(readFileSync(result.pdfPath as string))
+      expect(pdf.getPageCount()).toBe(1)
     } finally {
       cleanup(dir)
     }
@@ -892,6 +906,75 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
       const body = html.split('<div class="doc-closing">')[0] ?? ''
       expect(body).not.toContain('________')
       expect(body).not.toContain('<h4')
+      expect(result.warnings.join(' ')).toContain('HTML 总页数未回填')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('does not stamp an internal-record PDF', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'chrome'), '')
+      const result = await renderPatentDocument(
+        {
+          template: 'invalidation-analysis',
+          outputName: 'internal-analysis',
+          outputDir: dir,
+          format: 'pdf',
+          templateDraft: { fields: { 'meta-patent-title': '内部无效分析' }, sections: [] },
+        },
+        dir,
+        { subprocess: pdfWritingSubprocess(THREE_PAGE_PDF), chromePath: join(dir, 'chrome') },
+      )
+      expect(result.pdfPath).toBe(join(dir, 'internal-analysis.pdf'))
+      expect(result.pageCount).toBeUndefined()
+      expect(result.pdfError).toBeUndefined()
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('warns that the HTML total was not backfilled when PDF generation fails', async () => {
+    const dir = makeTempDir()
+    try {
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-pdf-fail',
+          outputDir: dir,
+          format: 'pdf',
+          draft: draft(),
+        },
+        dir,
+        { subprocess: unusedSubprocess(), chromePath: join(dir, 'missing-chrome') },
+      )
+      expect(result.pdfError).toBeDefined()
+      expect(result.warnings.join(' ')).toContain('HTML 总页数未回填：未生成 PDF')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('stamps PDF pages and backfills the HTML total for claims-spec', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'chrome'), '')
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-pdf',
+          outputDir: dir,
+          format: 'pdf',
+          draft: draft(),
+        },
+        dir,
+        { subprocess: pdfWritingSubprocess(THREE_PAGE_PDF), chromePath: join(dir, 'chrome') },
+      )
+      expect(result.pageCount).toBe(3)
+      const html = readFileSync(result.htmlPath, 'utf8')
+      expect(html).toContain('共 <b data-doc-page-count>3</b> 页')
+      expect(html).not.toContain('data-doc-page-total hidden')
     } finally {
       cleanup(dir)
     }

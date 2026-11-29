@@ -3486,7 +3486,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-filing`
 
 - `inject`: `tools` · `subprocess`
-- `source`: [`packages/patent/patent-filing/src/index.ts:38`](../packages/patent/patent-filing/src/index.ts)
+- `source`: [`packages/patent/patent-filing/src/index.ts:39`](../packages/patent/patent-filing/src/index.ts)
 
 ```ts config-catalog
 /** 申请文件出件插件的部署配置。 */
@@ -3508,9 +3508,20 @@ export interface Config {
   workbenchCaseRoot?: string
   /** `.svg` 附图栅格化倍率。 */
   figureScale: number
+  /**
+   * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
+   * 默认 `warning`，下一版本改为 `error`。
+   */
+  figureCaptionGate: FigureCaptionGate
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
 }
+
+/**
+ * 附图图号核验档位：`off` 不检查，`warning` 把缺证据的图记入结果提示，
+ * `error` 拒绝成文。
+ */
+export type FigureCaptionGate = 'off' | 'warning' | 'error'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-filing -->
 
@@ -3831,7 +3842,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-tools`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-tools/src/config.ts:16`](../packages/patent/patent-tools/src/config.ts)
+- `source`: [`packages/patent/patent-tools/src/config.ts:17`](../packages/patent/patent-tools/src/config.ts)
 
 ```ts config-catalog
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
@@ -3887,6 +3898,11 @@ export interface Config {
   figureRenderer?: FigureRendererMode
   /** 附图分析模式：single=单步（默认，一次模型调用）；two-step=结构抽取+说明生成两次模型调用（成本翻倍，准确率可能更高）。 */
   figureAnalysisMode?: 'single' | 'two-step'
+  /**
+   * 附图落版的部署默认法域；`none` 表示不落版。缺省 `cnipa`。
+   * 单次调用可用 `target_office: 'none'` 退出默认落版。
+   */
+  figureTargetOffice?: FigureTargetOffice
   /** 附图页面尺寸（提交规格）；缺省不输出页面属性。 */
   figurePageSize?: 'a4' | 'letter'
   /** 附图页面方向；缺省 portrait。 */
@@ -3927,6 +3943,15 @@ export interface Config {
    * 每次判定都失败，故在加载时由 schema 拒绝。
    */
   figureMinFontMm?: number
+  /**
+   * 缩印线宽内控下限（毫米）；缺省不判。
+   *
+   * 附图生成在落版前量测源 SVG 的最细实线描边（剖面线与虚线中心线按分组/线型
+   * 排除），按「最细线宽 × 落版缩放 × 2/3」比较。`2/3` 来自审查指南第一部分
+   * 第一章 4.3 与 PCT 实施细则 11.13(c) 的缩小复制要求；具体毫米数由本所按缩印
+   * 标准定。必须为正数，非正值在加载时由 schema 拒绝。
+   */
+  figureMinStrokeWidthMm?: number
   /**
    * 版面利用率内控下限（0–1）；缺省 `0` 不判。
    *
@@ -3992,8 +4017,14 @@ export interface ImageModelConfig {
 /** 渲染器模式：wasm=内置引擎（默认，SVG 零系统依赖）；cli=系统 dot 子进程。 */
 export type FigureRendererMode = 'wasm' | 'cli'
 
+/** 单次调用或部署配置接受的目标法域；`none` 表示不做提交落版。 */
+export type FigureTargetOffice = TargetOffice | 'none'
+
 /** 结构视图名。 */
 export type StructureViewName = (typeof STRUCTURE_VIEWS)[number]
+
+/** 目标受理局/指定局标识。 */
+export type TargetOffice = (typeof TARGET_OFFICES)[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-tools -->
 

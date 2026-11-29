@@ -16,7 +16,7 @@ const { insertSvgDocumentTitle: mockInsert } = vi.mocked(
 )
 
 // Import after mock so `figure-delivery.ts` picks up the mocked `insertSvgDocumentTitle`.
-const { attachSiblingDxf, finishDirectRender, finishSvgChain, stampDotDocumentTitle } = await import('../src/tool/figure-delivery.ts')
+const { attachSiblingDxf, deliverDotFigure, finishDirectRender, finishSvgChain, stampDotDocumentTitle } = await import('../src/tool/figure-delivery.ts')
 const { VectorFigureError } = await import('../src/figure/vector-figure.ts')
 
 let dir: string
@@ -348,6 +348,55 @@ describe('DXF sibling', () => {
     })
     expect(output.warnings).not.toContain('没有 SVG，未写 DXF')
     expect(output.dxfPaths).toEqual(['kept.dxf'])
+  })
+
+  it.each([
+    { label: 'resolved office', targetOffice: 'cnipa' as const, layoutWarning: true },
+    { label: 'no office', targetOffice: undefined, layoutWarning: false },
+  ])('forwards $label through the chain fallback and the direct render', async ({ targetOffice, layoutWarning }) => {
+    const stem = targetOffice === undefined ? 'no-office' : 'office'
+    const path = join(dir, `${stem}.svg`)
+    const outcomePath = join(dir, `${stem}.png`)
+    writeFileSync(path, drawn)
+    const output: GeneratePatentFigureOutput = {
+      path: `${stem}.png`,
+      absolutePath: outcomePath,
+      format: 'png',
+      engine: 'dot',
+      figureNumber: 1,
+      figureType: 'flowchart',
+      figureDescription: '',
+      numeralMap: [],
+      components: [],
+      connections: [],
+      warnings: [],
+      indexed: false,
+    }
+    const result = await deliverDotFigure({
+      deps: testDeps({
+        exportFigure: async () => ({ ok: false, code: 'render_failed', error: 'inkscape down' }),
+      }),
+      chain: true,
+      format: 'png',
+      svgPath: path,
+      leadersActive: false,
+      input: {},
+      suffix: '',
+      figureType: 'flowchart',
+      dpi: undefined,
+      style: 'grayscale',
+      signal: new AbortController().signal,
+      output,
+      exportDxf: false,
+      ...(targetOffice === undefined ? {} : { targetOffice }),
+      check: false,
+      renderDirect: async () => {
+        writeFileSync(outcomePath, drawn)
+        return outcomePath
+      },
+    })
+    expect(result).toEqual({ path: outcomePath, leadersDelivered: false })
+    expect(output.warnings.join(' ').includes('落版仅支持 SVG 输出')).toBe(layoutWarning)
   })
 
   it('does not write a DXF file when the SVG contains an image', async () => {

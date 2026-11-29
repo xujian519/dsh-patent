@@ -42,6 +42,7 @@ const RESULT_SCHEMA = {
   properties: {
     htmlPath: { type: 'string', required: true },
     pdfPath: { type: 'string' },
+    pageCount: { type: 'number' },
     pdfError: { type: 'string' },
     warnings: { type: 'array', items: { type: 'string' }, required: true },
   },
@@ -55,6 +56,7 @@ const RESULT_SCHEMA = {
 export function renderDocumentResult(value: DocumentRenderResult): string {
   const lines: string[] = [`HTML written: ${value.htmlPath}`]
   if (value.pdfPath !== undefined) lines.push(`PDF written: ${value.pdfPath}`)
+  if (value.pageCount !== undefined) lines.push(`PDF pages: ${value.pageCount}`)
   if (value.pdfError !== undefined) lines.push(`PDF not written: ${value.pdfError} (the HTML file is still available)`)
   for (const warning of value.warnings) lines.push(`Warning: ${warning}`)
   return lines.join('\n')
@@ -181,11 +183,12 @@ export function createRenderPatentDocumentTool(options: RenderPatentDocumentTool
           signal: exec.signal,
         },
       )
-      const out: { htmlPath: string; pdfPath?: string; pdfError?: string; warnings: string[] } = {
+      const out: { htmlPath: string; pdfPath?: string; pageCount?: number; pdfError?: string; warnings: string[] } = {
         htmlPath: result.htmlPath,
         warnings: result.warnings,
       }
       if (result.pdfPath !== undefined) out.pdfPath = result.pdfPath
+      if (result.pageCount !== undefined) out.pageCount = result.pageCount
       if (result.pdfError !== undefined) out.pdfError = result.pdfError
       return out
     },

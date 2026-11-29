@@ -30,6 +30,7 @@ import { dirname, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { measureInkBounds } from './render-check.ts'
 import type { InkBounds } from './render-check.ts'
+import { findCaptionMetadata, insertCaptionMetadata } from './svg-caption-metadata.ts'
 import {
   describeRenderFailure,
   describeRenderThrow,
@@ -276,7 +277,13 @@ export async function outlineSvgText(
     if (!existsSync(outputPath)) {
       return { ok: false, code: 'render_failed', error: `Inkscape 未生成输出文件：${outputPath}` }
     }
-    const outlined = await readFile(outputPath, 'utf8')
+    let outlined = await readFile(outputPath, 'utf8')
+    // 文字转成路径后，图号只剩轮廓；落版写入的 `data-dsh-caption` 是成文门禁
+    // 唯一还能读到的证据。Inkscape 导出会丢掉它，故从原图取回并补写。
+    const evidence = findCaptionMetadata(original)
+    if (evidence !== undefined && findCaptionMetadata(outlined) === undefined) {
+      outlined = insertCaptionMetadata(outlined, evidence)
+    }
     try {
       assertSafeSvg(outlined, DEFAULT_SVG_MAX_BYTES)
     } catch (error) {

@@ -584,6 +584,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.figureRequireCuttingMarks === undefined ? {} : { requireCuttingMarks: wiring.config.figureRequireCuttingMarks }),
     ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
     ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
+    ...(wiring.config.figureMinStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: wiring.config.figureMinStrokeWidthMm }),
     ...(wiring.config.figureFontMm === undefined ? {} : { figureFontMm: wiring.config.figureFontMm }),
     ...(wiring.config.figureLeaderClearanceMm === undefined ? {} : { leaderClearanceMm: wiring.config.figureLeaderClearanceMm }),
     ...(wiring.config.figureLeaderPushStepMm === undefined ? {} : { leaderPushStepMm: wiring.config.figureLeaderPushStepMm }),
@@ -592,6 +593,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.figureOrientation === undefined ? {} : { orientation: wiring.config.figureOrientation }),
     ...(wiring.config.figureDpi === undefined ? {} : { dpi: wiring.config.figureDpi }),
     ...(wiring.config.figureMargin === undefined ? {} : { marginCm: wiring.config.figureMargin }),
+    targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
@@ -637,7 +639,9 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(wiring.config.structureFigureScale === undefined ? {} : { defaultScale: wiring.config.structureFigureScale }),
     ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
     ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
+    ...(wiring.config.figureMinStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: wiring.config.figureMinStrokeWidthMm }),
     ...(structureViews === undefined ? {} : { defaultViews: structureViews }),
+    targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
 }
 

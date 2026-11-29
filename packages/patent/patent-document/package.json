@@ -34,7 +34,8 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-atomic-write": "workspace:*",
-    "@deepseek-ai/schemastery": "workspace:~"
+    "@deepseek-ai/schemastery": "workspace:~",
+    "pdf-lib": "^1.17.1"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-error": "workspace:*",

@@ -14,6 +14,7 @@ import { DocumentRenderError } from './errors.ts'
 import { findMatchingCloseTag } from './htmlScan.ts'
 import { applyParagraphNumbering } from './paragraphNumbering.ts'
 import { DEFAULT_PDF_TIMEOUT_MS, renderPdf } from './pdfRenderer.ts'
+import { stampPdfPageNumbers } from './pdfPageNumbers.ts'
 import { foldEmptyOptionalSections, renumberSections } from './sectionFold.ts'
 import { isInternalRecordTemplate, readTemplateHtml } from './templateResolver.ts'
 import type { DocumentRenderInput, DocumentRenderResult, DocumentTemplateId, RenderFormat } from './types.ts'
@@ -205,6 +206,30 @@ function foldDraftSections(html: string, input: DocumentRenderInput, warnings: s
 }
 
 /**
+ * 页脚总页数占位是否存在。只看 `<span>` 标签，避免把样式表里的属性选择器当成占位。
+ * @param html - 模板 HTML。
+ * @returns 存在 `data-doc-page-total` 的 span 时为 true。
+ */
+function hasPageTotalPlaceholder(html: string): boolean {
+  return /<span\b[^>]*\bdata-doc-page-total\b/i.test(html)
+}
+
+/**
+ * 把 PDF 页数回填到 HTML 页脚，并去掉占位的 `hidden` 属性。
+ * @param html - 待回填的 HTML。
+ * @param pageCount - PDF 页数。
+ * @returns 回填后的 HTML；没有匹配到的占位保持原样。
+ */
+function backfillPageCount(html: string, pageCount: number): string {
+  const count = /(<b\b[^>]*\bdata-doc-page-count\b[^>]*>)[\s\S]*?(<\/b>)/i
+  let result = html.replace(count, `$1${String(pageCount)}$2`)
+  const total = /<span\b([^>]*\bdata-doc-page-total\b[^>]*)>/i
+  result = result.replace(total, (_match: string, attributes: string) =>
+    `<span${attributes.replace(/\s+hidden(?=\s|$)/i, '')}>`)
+  return result
+}
+
+/**
  * 渲染并落盘专利文书（HTML，可选 PDF）。
  * @param input - 渲染输入。
  * @param cwd - 相对路径基准目录。
@@ -261,6 +286,7 @@ export async function renderPatentDocument(
   const format: RenderFormat = input.format ?? 'both'
   let renderedPdfPath: string | undefined
   let pdfError: string | undefined
+  let pageCount: number | undefined
   if (format === 'pdf' || format === 'both') {
     const pdfResult = await renderPdf(
       options.subprocess,
@@ -274,13 +300,30 @@ export async function renderPatentDocument(
     )
     if (pdfResult.ok) {
       renderedPdfPath = pdfResult.path
+      if (complianceScope === 'external-filing') {
+        const stamped = await stampPdfPageNumbers(pdfResult.path)
+        if (stamped.ok) {
+          pageCount = stamped.pageCount
+          const updated = backfillPageCount(html, stamped.pageCount)
+          if (updated !== html) {
+            html = updated
+            await writeFileAtomic(htmlPath, html, { mode: 0o644 })
+          }
+        } else {
+          warnings.push(`PDF 页码未写入，HTML 总页数未回填：${stamped.error}`)
+        }
+      }
     } else {
       pdfError = pdfResult.error
+      if (hasPageTotalPlaceholder(html)) warnings.push('HTML 总页数未回填：未生成 PDF')
     }
+  } else if (hasPageTotalPlaceholder(html)) {
+    warnings.push('HTML 总页数未回填：未生成 PDF')
   }
 
   const result: DocumentRenderResult = { htmlPath, warnings }
   if (renderedPdfPath !== undefined) result.pdfPath = renderedPdfPath
+  if (pageCount !== undefined) result.pageCount = pageCount
   if (pdfError !== undefined) result.pdfError = pdfError
   return result
 }

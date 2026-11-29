@@ -1,0 +1,56 @@
+{
+  "single-cnipa.svg": {
+    "group": "single-cnipa",
+    "caption": "图1",
+    "pageNumber": null,
+    "findings": []
+  },
+  "three-figures/main-view.svg": {
+    "group": "three-figures",
+    "caption": "图1",
+    "pageNumber": null,
+    "findings": []
+  },
+  "three-figures/section-view.svg": {
+    "group": "three-figures",
+    "caption": "图2",
+    "pageNumber": null,
+    "findings": []
+  },
+  "three-figures/detail-view.svg": {
+    "group": "three-figures",
+    "caption": "图3",
+    "pageNumber": null,
+    "findings": []
+  },
+  "leaders-8.svg": {
+    "group": "leaders",
+    "caption": "图1",
+    "pageNumber": null,
+    "findings": []
+  },
+  "structure-multiview.svg": {
+    "group": "structure-multiview",
+    "caption": "图1",
+    "pageNumber": null,
+    "findings": []
+  },
+  "customer-photo.png": {
+    "group": "customer-bitmap",
+    "caption": null,
+    "pageNumber": null,
+    "findings": ["bitmap-caption-warning"]
+  },
+  "fake-caption.svg": {
+    "group": "caption-evidence",
+    "caption": null,
+    "pageNumber": null,
+    "findings": ["caption-evidence-missing"]
+  },
+  "metadata-caption.svg": {
+    "group": "caption-evidence",
+    "caption": "图1",
+    "pageNumber": null,
+    "findings": []
+  }
+}

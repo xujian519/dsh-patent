@@ -18,4 +18,18 @@ describe('Config 渲染预算', () => {
     expect(() => Config({ graphvizRenderTimeoutMs: 0 })).toThrow()
     expect(() => Config({ freecadRenderTimeoutMs: -1 })).toThrow()
   })
+
+  it('默认按 CNIPA 落版，并接受 none 退出', () => {
+    expect(Config({}).figureTargetOffice).toBe('cnipa')
+    expect(Config({ figureTargetOffice: 'none' }).figureTargetOffice).toBe('none')
+    expect(Config({ figureTargetOffice: 'pct' }).figureTargetOffice).toBe('pct')
+    expect(() => Config({ figureTargetOffice: 'epo' } as never)).toThrow()
+  })
+
+  it('缩印线宽下限缺省不设，显式值必须为正', () => {
+    expect(Config({}).figureMinStrokeWidthMm).toBeUndefined()
+    expect(Config({ figureMinStrokeWidthMm: 0.2 }).figureMinStrokeWidthMm).toBe(0.2)
+    expect(() => Config({ figureMinStrokeWidthMm: 0 })).toThrow()
+    expect(() => Config({ figureMinStrokeWidthMm: -0.1 })).toThrow()
+  })
 })

@@ -829,6 +829,56 @@ describe('checkFigureRendering 标号净距', () => {
   })
 })
 
+describe('checkFigureRendering 引线交叉', () => {
+  /** 一条带引线角色的线段。 */
+  const leader = (x1: number, y1: number, x2: number, y2: number): string =>
+    `<line x1="${String(x1)}" y1="${String(y1)}" x2="${String(x2)}" y2="${String(y2)}" stroke-width="0.25" data-dsh-role="leader"/>`
+
+  const CROSSED_LEADERS = svg([leader(20, 10, 40, 30), leader(20, 30, 40, 10)].join('\n'))
+
+  it('两条交叉引线命中 leader-crossing', () => {
+    const findings = checkFigureRendering(CROSSED_LEADERS).findings
+    const crossed = findings.filter(finding => finding.check === 'leader-crossing')
+    expect(crossed).toHaveLength(1)
+    expect(crossed[0]?.message).toContain('引线交叉')
+  })
+
+  it('共端、T 形与平行都不算交叉', () => {
+    const shared = svg([leader(20, 10, 40, 10), leader(40, 10, 50, 20)].join('\n'))
+    const tee = svg([leader(20, 10, 40, 10), leader(30, 10, 30, 25)].join('\n'))
+    const parallel = svg([leader(20, 10, 40, 10), leader(20, 20, 40, 20)].join('\n'))
+    for (const drawing of [shared, tee, parallel]) {
+      expect(checkFigureRendering(drawing).findings.map(finding => finding.check)).toEqual([])
+    }
+  })
+
+  it('共线重叠算交叉', () => {
+    const overlapping = svg([leader(20, 10, 40, 10), leader(30, 10, 50, 10)].join('\n'))
+    expect(checkFigureRendering(overlapping).findings.map(finding => finding.check)).toEqual(['leader-crossing'])
+  })
+
+  it('无角色的相交线段不报，也不广播 not-measured', () => {
+    const unmarked = CROSSED_LEADERS.replace(/ data-dsh-role="leader"/g, '')
+    expect(checkFigureRendering(unmarked).findings).toEqual([])
+  })
+
+  it('少于两条引线时不报', () => {
+    expect(checkFigureRendering(svg(leader(20, 10, 40, 30))).findings).toEqual([])
+  })
+
+  it('超过 200 条引线时改报 not-measured 并跳过判定', () => {
+    const many = Array.from({ length: 201 }, (_, index) => leader(10, 5 + index * 0.1, 100, 5 + index * 0.1)).join('\n')
+    const findings = checkFigureRendering(svg(many, 'width="120mm" height="40mm" viewBox="0 0 120 40"')).findings
+    expect(findings.map(finding => finding.check)).toEqual(['not-measured'])
+    expect(findings[0]?.message).toContain('复核上限')
+  })
+
+  it('引线交叉属于阻断级发现', () => {
+    const report = checkFigureRendering(CROSSED_LEADERS)
+    expect(blockingFindings(report).map(finding => finding.check)).toEqual(['leader-crossing'])
+  })
+})
+
 describe('checkFigureRendering 图元叠压', () => {
   it('两个闭合轮廓包围盒部分相交时报 element-overlap，并给出相交区尺寸与位置', () => {
     const report = checkFigureRendering(svg([

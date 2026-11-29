@@ -7,6 +7,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { PatentType } from '../claim-draft/index.ts'
 import { asJsonRecord } from '../llm-json.ts'
 import {
   SPEC_PART_HEADINGS,
@@ -35,7 +36,7 @@ export class DraftValidationError extends HarnessError {
 }
 
 /** claims-spec 草案的顶层可用键。 */
-const SPEC_DRAFT_KEYS = ['meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'sections'] as const
+const SPEC_DRAFT_KEYS = ['meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'sections'] as const
 
 /** 模板草案的顶层可用键。 */
 const TEMPLATE_DRAFT_KEYS = ['fields', 'sections'] as const
@@ -377,6 +378,7 @@ export function validateSpecDraft(input: unknown): SpecDraft {
   const abstractFigure = root.abstractFigure === undefined
     ? undefined
     : requireNonEmptyString(root.abstractFigure, 'abstractFigure', violations)
+  const patentType = readPatentType(root.patentType, violations)
   if (abstractFigure !== undefined && figureFiles !== undefined && !inFigureNumberRange(abstractFigure, figureFiles.length)) {
     violations.push(
       `abstractFigure ${JSON.stringify(abstractFigure)} 不是有效附图号（须为 1..${figureFiles.length} 的整数，figureFiles 共 ${figureFiles.length} 项）`,
@@ -399,8 +401,22 @@ export function validateSpecDraft(input: unknown): SpecDraft {
     abstract: abstractParagraphs as string[],
     figureFiles: figureFiles as string[],
     ...(abstractFigure !== undefined ? { abstractFigure } : {}),
+    ...(patentType !== undefined ? { patentType } : {}),
     sections: sections as Record<SpecPartId, DraftBlock[]>,
   }
+}
+
+/**
+ * 读取可选的专利类型；缺省不判定实用新型的照片/位图禁令。
+ * @param value - 草案里的 `patentType` 原值。
+ * @param violations - 违规收集器。
+ * @returns 合法类型；缺省或非法时为 undefined。
+ */
+function readPatentType(value: unknown, violations: string[]): PatentType | undefined {
+  if (value === undefined) return undefined
+  if (value === 'invention' || value === 'utility_model') return value
+  violations.push(`patentType 必须是 invention 或 utility_model：收到 ${JSON.stringify(value)}`)
+  return undefined
 }
 
 /** 附图说明部分的附图条目数：列表块项数之和（每项渲染成一条「图N为……」）。 */

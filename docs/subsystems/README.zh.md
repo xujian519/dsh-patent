@@ -69,6 +69,7 @@
 | [web-client.md](web-client.zh.md) | 浏览器架构：启动、Remote 通信、配对的 Client model、UI 适配器、Conversation 组装、slot 与重连语义 |
 | [desktop.md](desktop.zh.md) | 桌面 OS 集成 seam：原生对话框、通知、菜单、快捷键、托盘与 Electron 主进程桥接 |
 | [patent.md](patent.zh.md) | 专利领域移植：`ctx.patentData`/`ctx.patentKnowledge`/`ctx.patentWorkflow` 服务 seam、ModelPort 约定、面向模型的工具集、规则门禁与文档渲染 |
+| [patent-figures.md](patent-figures.zh.md) | 附图管线：法域落版规则、图号证据、文档层页码、引线交叉复核、panels 与图1A 策略，以及未评估清单 |
 | [legal.md](legal.zh.md) | 法律领域移植：`ctx.legalKnowledge` 查询 seam、引用门禁与证据评分器 |
 | [client-modules.md](client-modules.zh.md) | Web 插件表：`dsh.client` 声明、`WebBootGraph` 协议格式组合、bundle 路由与 index 挂接点 |
 | [slots.md](slots.zh.md) | 类型化 Web UI 组合：声明所有权、cardinality 与 scope、框架与功能注入、props 推导及已交付的层级结构 |

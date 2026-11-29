@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/render-check-findings
  */
 
-import { pointSegmentDistance, segmentsIntersect } from './geometry.ts'
+import { pointSegmentDistance, segmentsCrossProperly, segmentsIntersect } from './geometry.ts'
 import { boundsOfPoints } from './mm-primitives.ts'
 import { inflateQuad, quadCrossedBySegment } from './glyph-box.ts'
 import type { GlyphQuad } from './glyph-box.ts'
@@ -31,6 +31,7 @@ export type RenderCheckKind =
   | 'hatch-orientation-collision'
   | 'element-overlap'
   | 'figure-hierarchy'
+  | 'leader-crossing'
   | 'font-below-minimum'
   | 'ink-outside-canvas'
   | 'sheet-underfill'
@@ -110,6 +111,13 @@ const OVERLAP_MIN_MM = 0.2
  * 1.5 毫米约为 3.5 毫米字号下字身与图线之间可读空白的下限。
  */
 const DEFAULT_TEXT_CLEARANCE_MM = 1.5
+/**
+ * 引线交叉复核的引线数上限：超过它就不再两两判定，改报 `not-measured`。
+ *
+ * 两两比较是 O(n²)；实测图面引线通常少于 50 条，200 条对应 19 900 对，仍在
+ * 毫秒量级，再大说明这张图已不是正常附图，应改为分图而非让复核卡住。
+ */
+const LEADER_CROSSING_LIMIT = 200
 /**
  * 渲染复核的曲线折线化弦高上限（毫米）。
  *
@@ -806,6 +814,44 @@ export function blockingFindings(report: RenderCheckReport): RenderCheckFinding[
   return report.findings.filter(finding => finding.check !== 'not-measured' && finding.advisory !== true)
 }
 
+/** 线段端点的模型可读写法（毫米，两位小数）。 */
+function segmentText(segment: Segment): string {
+  return `(${segment.x1.toFixed(2)}, ${segment.y1.toFixed(2)})→(${segment.x2.toFixed(2)}, ${segment.y2.toFixed(2)})`
+}
+
+/**
+ * 引线交叉：只判带 `data-dsh-role="leader"` 的线段，两条相交即一条发现。
+ *
+ * 少于两条引线时不报——没有可比较的对象，交叉判据空真，不该给每张图加一条噪声。
+ * 不带角色的引线（客户来图、旧图）不参与，也不广播 `not-measured`：角色是生成侧
+ * 的承诺，缺角色只说明这张图不在自动判定范围内。超过 {@link LEADER_CROSSING_LIMIT}
+ * 条时改报 `not-measured` 并跳过，避免大图把复核拖住。
+ * @param drawn - 图元线段及其来源。
+ * @returns 交叉或未量测的发现。
+ */
+function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFinding[] {
+  const leaders = drawn.filter(item => item.leader)
+  if (leaders.length < 2) return []
+  if (leaders.length > LEADER_CROSSING_LIMIT) {
+    return [{
+      check: 'not-measured',
+      message: `引线 ${String(leaders.length)} 条，超过 ${String(LEADER_CROSSING_LIMIT)} 条的复核上限：未做引线交叉判定，请人工复核`,
+    }]
+  }
+  const findings: RenderCheckFinding[] = []
+  for (const [index, a] of leaders.entries()) {
+    for (const [other, b] of leaders.entries()) {
+      if (other <= index) continue
+      if (!segmentsCrossProperly(a.segment, b.segment)) continue
+      findings.push({
+        check: 'leader-crossing',
+        message: `引线交叉：第 ${String(index + 1)} 条 ${segmentText(a.segment)} 与第 ${String(other + 1)} 条 ${segmentText(b.segment)} 互相穿过；引线应各自沿不相交的路径连到标号`,
+      })
+    }
+  }
+  return findings
+}
+
 /**
  * 量测一张已生成的附图并报告渲染层面才可见的问题。
  *
@@ -874,6 +920,7 @@ export function checkFigureRendering(
       message: `以下事实未量测或只作近似：${scan.unmeasured.join('；')}。这些范围内的缺陷不会出现在本报告里，近似项为估计值`,
     })
   }
+  findings.push(...leaderCrossingFindings(drawn))
   const crossed = new Set<number>()
   scan.texts.forEach((text, index) => {
     const quad = textQuad(text)

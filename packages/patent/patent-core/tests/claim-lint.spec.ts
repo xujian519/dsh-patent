@@ -307,6 +307,29 @@ describe('lintClaimText: 结构性规则', () => {
     expect(findingsOf(lintClaimText('1. 一种装置，其特征在于，如图 2 所示，壳体为方形。'), 'external-reference'))
       .toHaveLength(1)
   })
+
+  it('裸附图标记报 mark-parentheses，覆盖前序与特征部分', () => {
+    const report = lintClaimText('1. 一种壳体1，其特征在于，所述壳体1与底座2连接。')
+    const findings = findingsOf(report, 'mark-parentheses')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.severity).toBe('warning')
+    expect(findings[0]?.message).toContain('壳体1')
+    expect(findings[0]?.message).toContain('底座2')
+    expect(findings[0]?.basis).toContain('第二十二条第四款')
+  })
+
+  it('括号形式、数量、单位与图号不报 mark-parentheses', () => {
+    expect(findingsOf(lintClaimText('1. 一种壳体（1），其特征在于，所述壳体（1）与底座（2）连接。'), 'mark-parentheses'))
+      .toEqual([])
+    expect(findingsOf(lintClaimText('1. 一种装置，其特征在于，两个齿轮啮合，压力为5 MPa。'), 'mark-parentheses'))
+      .toEqual([])
+  })
+
+  it('图1 只由 external-reference 报，不重复报 mark-parentheses', () => {
+    const report = lintClaimText('1. 一种装置，其特征在于，如图1所示，壳体为方形。')
+    expect(findingsOf(report, 'mark-parentheses')).toEqual([])
+    expect(findingsOf(report, 'external-reference')).toHaveLength(1)
+  })
 })
 
 describe('lintClaimText: 用语规则', () => {

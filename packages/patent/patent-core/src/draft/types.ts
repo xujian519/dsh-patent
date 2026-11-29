@@ -7,6 +7,8 @@
  * 两通道（claims-spec HTML/PDF 与 build_patent_filing docx）共用同一份草案。
  */
 
+import type { PatentType } from '../claim-draft/index.ts'
+
 /** 草案正文块：段落、列表、命名表格三选一。 */
 export type DraftBlock =
   | {
@@ -104,6 +106,11 @@ export interface SpecDraft {
    * 两条通道都按它标注摘要附图（HTML 通道印「摘要附图：图 N」，docx 通道把它放进「摘要附图」节）。
    */
   abstractFigure?: string
+  /**
+   * 专利类型；缺省时不判定实用新型的照片/位图禁令。
+   * 成文通道据此区分「实用新型不得用照片」与「发明允许位图」。
+   */
+  patentType?: PatentType
   /**
    * 说明书五部分；每部分 ≥1 个非空块，表格块仅允许出现在 embodiment。
    * 附图说明部分的列表项即附图条目（每项渲染成一条「图N为……」），列表项只写图名与描述文字，

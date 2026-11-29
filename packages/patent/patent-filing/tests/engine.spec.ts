@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
@@ -874,6 +874,229 @@ describe('engine bounds', () => {
       }
     } finally {
       rmSync(stub.dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('figure caption gate', () => {
+  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>'
+  const BARE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><rect width="1" height="1"/></svg>'
+  const METADATA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><metadata data-dsh-caption="图1"/></svg>'
+
+  /** 栅格化报告：按 `.svg` 张数给足产物路径。 */
+  function rasterReport(count: number): string {
+    return JSON.stringify({
+      status: 'ok',
+      figures: Array.from({ length: count }, (_, index) => `/work/figures/out${String(index)}.png`),
+    })
+  }
+
+  /** 在临时目录写一张附图，并给出成文输入。 */
+  function scene(body: string, name = 'fig.svg'): { dir: string; figure: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-caption-'))
+    const figure = join(dir, name)
+    writeFileSync(figure, body)
+    return { dir, figure }
+  }
+
+  it('rejects svgs without evidence at the error gate before spawning any engine', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-caption-'))
+    const first = join(dir, 'a.svg')
+    const second = join(dir, 'b.svg')
+    writeFileSync(first, BARE_SVG)
+    writeFileSync(second, BARE_SVG)
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    const input = { content: { ...CONTENT, figures: [first, second] }, outputName: 'x', outputDir: dir }
+    try {
+      await expect(buildFiling(input, { ...buildOptions(spawner), captionGate: 'error' }, dir, new AbortController().signal))
+        .rejects.toThrow(/附图缺少图号证据：.*a\.svg、.*b\.svg/)
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts a visible caption role or metadata at the error gate', async () => {
+    for (const body of [CAPTIONED_SVG, METADATA_SVG]) {
+      const { dir, figure } = scene(body)
+      const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+      try {
+        const result = await buildFiling(
+          { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+          { ...buildOptions(spawner), captionGate: 'error' },
+          dir,
+          new AbortController().signal,
+        )
+        expect(result.warnings).toEqual([])
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('warns by default and still writes the filing', async () => {
+    const { dir, figure } = scene(BARE_SVG)
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('附图缺少图号证据')
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('skips the check when the gate is off', async () => {
+    const { dir, figure } = scene(BARE_SVG)
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+        { ...buildOptions(spawner), captionGate: 'off' },
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('warns for an undeclared bitmap and stays quiet when declared', async () => {
+    const { dir, figure } = scene('png', 'fig.png')
+    try {
+      const undeclared = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+        buildOptions(answering({ 'build.py': buildReport() }).spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(undeclared.warnings).toEqual([
+        `未声明专利类型（draft.patentType），无法判断照片例外：${figure}；实用新型不得使用位图`,
+        `位图无法核验图号：${figure}；如该图已有图号，请用 captionInImage 逐图声明`,
+      ])
+
+      const declared = await buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'invention' }, outputName: 'x', outputDir: dir, captionInImage: [true] },
+        buildOptions(answering({ 'build.py': buildReport() }).spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(declared.warnings).toEqual([`附图包含位图/照片：${figure}；发明申请允许，改为实用新型时必须替换为线稿`])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('treats a declared svg as evidential without reading it', async () => {
+    const { dir, figure } = scene(BARE_SVG)
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir, captionInImage: [true] },
+        { ...buildOptions(spawner), captionGate: 'error' },
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a captionInImage length mismatch before any engine call', async () => {
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    const input = { content: CONTENT, outputName: 'x', outputDir: '/tmp', captionInImage: [true, false] }
+    await expect(buildFiling(input, buildOptions(spawner), '/tmp', new AbortController().signal))
+      .rejects.toThrow(/captionInImage 有 2 项，附图有 1 张/)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('reports an svg source that cannot be read', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-caption-'))
+    const figure = join(dir, 'bad.svg')
+    mkdirSync(figure)
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/读取附图失败：.*bad\.svg/)
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('utility model photo gate', () => {
+  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>'
+
+  /** 一张位图或线稿的临时路径。 */
+  function figureFile(body: string, name: string): { dir: string; figure: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-photo-'))
+    const figure = join(dir, name)
+    writeFileSync(figure, body)
+    return { dir, figure }
+  }
+
+  it('rejects a utility model that has only a bitmap before any engine runs', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'utility_model' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/实用新型附图不得使用照片或位图：.*fig\.png.*7\.3\(1\)/)
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('warns for an invention bitmap and still builds', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner } = answering({ 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'invention' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings.some(warning => warning.includes('发明申请允许'))).toBe(true)
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts a utility model with svg line art', async () => {
+    const { dir, figure } = figureFile(CAPTIONED_SVG, 'fig.svg')
+    const { spawner } = answering({
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: ['/work/figures/out.png'] }),
+      'build.py': buildReport(),
+    })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'utility_model' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

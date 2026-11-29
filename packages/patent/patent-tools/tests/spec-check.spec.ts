@@ -82,6 +82,50 @@ describe('SpecCheckHandler', () => {
     expect(notAssessed.map(item => item.id)).not.toContain('figure-analysis')
   })
 
+  it('spec mode reads the numeral table and reports an unregistered figure mark', async () => {
+    const out = await run({
+      mode: 'spec',
+      text: VALID_SPEC,
+      patent_type: 'invention',
+      figure_analysis: [{ usable: true, components: [{ refNumber: '1' }, { refNumber: '2' }] }],
+      numeral_table: [{ numeral: '1' }],
+    })
+    const violations = out.spec_check_violations as SpecViolation[]
+    const missing = violations.find(v => v.rule === 'figure_numeral_table')
+    expect(missing?.severity).toBe('warning')
+    expect(missing?.message).toContain('2')
+    expect(out.spec_check_warnings).toEqual([])
+  })
+
+  it('spec mode skips the numeral-table check when no table is supplied', async () => {
+    const out = await run({
+      mode: 'spec',
+      text: VALID_SPEC,
+      patent_type: 'invention',
+      figure_analysis: [{ usable: true, components: [{ refNumber: '9' }] }],
+    })
+    const violations = out.spec_check_violations as SpecViolation[]
+    expect(violations.find(v => v.rule === 'figure_numeral_table')).toBeUndefined()
+    expect(out.spec_check_warnings).toEqual([])
+  })
+
+  it('spec mode degrades a malformed numeral table to a warning instead of failing', async () => {
+    for (const table of [['1'], [[]], [{}], [{ numeral: '  ' }]]) {
+      const out = await run({
+        mode: 'spec',
+        text: VALID_SPEC,
+        patent_type: 'invention',
+        figure_analysis: [{ usable: true, components: [{ refNumber: '9' }] }],
+        numeral_table: table,
+      })
+      expect(out.spec_check_passed).toBe(true)
+      expect(out.spec_check_warnings).toHaveLength(1)
+      expect(String((out.spec_check_warnings as string[])[0])).toContain('形状不合法')
+      const violations = out.spec_check_violations as SpecViolation[]
+      expect(violations.find(v => v.rule === 'figure_numeral_table')).toBeUndefined()
+    }
+  })
+
   it('spec mode fails a utility model without drawings', async () => {
     const out = await run({ mode: 'spec', text: VALID_SPEC, patent_type: 'utility_model', has_drawings: false })
     const violations = out.spec_check_violations as SpecViolation[]

@@ -27,7 +27,7 @@ import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../figure/graphv
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
 import type { ExportFigurePort, OutlineTextPort } from '../figure/inkscape-renderer.ts'
-import type { TargetOffice } from '../figure/office-profile.ts'
+import type { FigureTargetOffice } from '../figure/office-profile.ts'
 import type { SectionSourcePorts } from '../figure/section-source.ts'
 import type { SubmissionLayout } from '../figure/submission-page.ts'
 import type {
@@ -129,6 +129,11 @@ export type GeneratePatentFigureDeps = {
    */
   minSheetFillRatio?: number
   /**
+   * 缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）：落版前量测源 SVG 的最细
+   * 实线描边，按「最细线宽 × 落版缩放 × 2/3」比较；缺省不判。
+   */
+  minStrokeWidthMm?: number
+  /**
    * 部署的图面文字字号（毫米，Config.figureFontMm）：直绘图型的图面字号与 DOT 的
    * fontsize 由它定，落版核算的字高也用它；模型显式给的字号优先。缺省时不改历史默认。
    */
@@ -147,6 +152,8 @@ export type GeneratePatentFigureDeps = {
   dpi?: number
   /** 提交规格页边距默认，厘米（Config.figureMargin）。 */
   marginCm?: number
+  /** 附图落版的部署默认法域（Config.figureTargetOffice）；单次调用覆盖。 */
+  targetOffice?: FigureTargetOffice
 }
 
 /** 顶层输入与多面板子图共用的字段：图型选择与结构/矢量输入（各自的 JSON schema 声明同名字段）。 */
@@ -218,16 +225,18 @@ export type GeneratePatentFigureInput = SharedFigureInputFields & {
   /** 引线标号（数字置于部件外侧并以引线相连，仅 SVG 生效）；默认框图/层级图开启、流程图关闭。 */
   leader_lines?: boolean
   /** 目标法域（cnipa/pct/uspto）：给定时按该法域的幅面、页边距、图号写法落版为固定幅面附图页，并核算字高等合规项。 */
-  target_office?: TargetOffice
+  target_office?: FigureTargetOffice
   /** 本案附图总数（≥ figure_number；默认 1）：两幅以上才需逐幅标注图号。 */
   figure_count?: number
-  /** 附图页序号（默认 1）。 */
+  /** 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。 */
   sheet_index?: number
-  /** 附图页总数（默认 1）。 */
+  /** 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。 */
   sheet_total?: number
   /**
-   * 是否在落版页上编页码，默认 true。
-   * false 时不画页码、不警告，也不校验页序；未给 target_office 时无效果，也不报错。
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
    */
   sheet_number?: boolean
   /** 图号文字覆盖（缺省按目标法域生成「图1」/「Fig. 1」/「FIG. 1」；panels 模式自动追加面板后缀）。 */
@@ -240,7 +249,8 @@ export type GeneratePatentFigureInput = SharedFigureInputFields & {
   caption_font_mm?: number
   /** 图号与图形之间的间距（毫米，默认 3）。 */
   caption_gap_mm?: number
-  /** 页码字高（毫米，默认 3）。 */
+  /** 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。 */
   sheet_font_mm?: number
   /** 落版时图形绕绘图区中心顺时针旋转的角度（0/90/180/270，默认 0）；90/270 交换落版后的宽高。 */
   rotate_deg?: number

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { PDFDocument } from 'pdf-lib'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -291,10 +292,12 @@ describe('render_patent_document tool', () => {
     const text = renderDocumentResult({
       htmlPath: '/out/a.html',
       pdfPath: '/out/a.pdf',
+      pageCount: 3,
       warnings: ['section 未命中'],
     })
     expect(text).toContain('HTML written: /out/a.html')
     expect(text).toContain('PDF written: /out/a.pdf')
+    expect(text).toContain('PDF pages: 3')
     expect(text).toContain('Warning: section 未命中')
   })
 
@@ -444,6 +447,40 @@ describe('render_patent_document tool', () => {
       process.chdir(savedCwd)
       rmSync(dir, { recursive: true, force: true })
       rmSync(workRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('returns the page count stamped onto an external-filing PDF', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-tool-'))
+    const savedCwd = process.cwd()
+    try {
+      process.chdir(dir)
+      writeFileSync(join(dir, 'chrome'), '')
+      const document = await PDFDocument.create()
+      document.addPage()
+      document.addPage()
+      const bytes = await document.save()
+      const subprocess = fakeSubprocess((spec) => {
+        const pdfArg = spec.argv.find(a => a.startsWith('--print-to-pdf='))
+        if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), bytes)
+        return successHandle()
+      }).runtime
+      const tool = createRenderPatentDocumentTool({ subprocess, chromePath: join(dir, 'chrome') })
+      const value = (await tool.execute(
+        {
+          template: 'patentability-opinion',
+          outputName: 'pdf-pages',
+          outputDir: dir,
+          format: 'pdf',
+          draft: opinionDraft('页数'),
+        },
+        { signal: new AbortController().signal } as never,
+      )) as { pageCount?: number }
+
+      expect(value.pageCount).toBe(2)
+    } finally {
+      process.chdir(savedCwd)
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 

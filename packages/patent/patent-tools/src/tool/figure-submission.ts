@@ -6,11 +6,12 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { PatentToolError } from '../error.ts'
-import { drawingComplianceWarnings } from '../figure/compliance.ts'
+import { drawingComplianceWarnings, measureMinStrokeWidthMm } from '../figure/compliance.ts'
 import type { DotFormat } from '../figure/dot-builder.ts'
-import { captionMatches, figureCaption, officeProfile, sheetNumberText } from '../figure/office-profile.ts'
+import { resolveFigureCaption } from '../figure/figure-caption.ts'
+import { officeProfile } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
-import { buildSubmissionPage, DEFAULT_CAPTION_FONT_MM, DEFAULT_CAPTION_GAP_MM, DEFAULT_SHEET_FONT_MM, SUBMISSION_ROTATIONS } from '../figure/submission-page.ts'
+import { buildSubmissionPage, DEFAULT_CAPTION_FONT_MM, DEFAULT_CAPTION_GAP_MM, SUBMISSION_ROTATIONS } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
 import type { SubmissionPageMetrics } from '../figure/submission-page.ts'
 import type { GeneratePatentFigureLayout } from './figure-input.ts'
@@ -25,26 +26,30 @@ const FIGURE_BODY_FONT_SIZE = 10
 type SubmissionPlan = {
   profile: OfficeProfile
   caption?: string | undefined
-  sheetNumber: string
   bodyFontSize: number
   fitToPage: boolean
   /** 图号字高（毫米）。 */
   captionFontMm: number
   /** 图号与图形之间的间距（毫米）。 */
   captionGapMm: number
-  /** 页码字高（毫米）。 */
-  sheetFontMm: number
   /** 图形绕绘图区中心顺时针旋转的角度。 */
   rotateDeg: SubmissionRotation
   /** 本幅是否为摘要附图。 */
   abstractFigure: boolean
 }
 
-/** 落版执行结果（指标 + 实际写上图面的图号与页码）。 */
+/** 落版执行结果（指标 + 实际写上图面的图号）。 */
 type AppliedSubmission = {
   metrics: SubmissionPageMetrics
   caption?: string | undefined
+  /**
+   * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
+   */
   sheetNumber: string
+  /** 源 SVG 的最细描边（毫米，落版前量测）；未量测时缺省。 */
+  minStrokeWidthMm?: number
+  /** 本次使用的缩印线宽下限（毫米）；未配置时缺省。 */
+  minStrokeWidthThresholdMm?: number
 }
 
 /** 解析落版参数所需的输入字段（结构化输入在 exactOptionalPropertyTypes 下不能直接当作完整工具输入传入）。 */
@@ -52,27 +57,43 @@ export type SubmissionPlanInput = {
   target_office?: TargetOffice | undefined
   figure_number?: number | undefined
   figure_count?: number | undefined
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
+   */
   sheet_index?: number | undefined
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
+   */
   sheet_total?: number | undefined
-  /** 是否编页码，默认 true。false 时页码计划值为空字符串，不调用页码写法，也不校验页序。 */
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
+   */
   sheet_number?: boolean | undefined
   caption?: string | undefined
   abstract_figure?: boolean | undefined
   fit_to_page?: boolean | undefined
   caption_font_mm?: number | undefined
   caption_gap_mm?: number | undefined
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 下一版本删除。
+   */
   sheet_font_mm?: number | undefined
   rotate_deg?: number | undefined
 }
 
 /**
- * 解析落版参数：图号按目标法域生成（panels 模式追加面板后缀），页码按法域写法生成。
- * `sheet_number: false` 时不调用页码写法，计划值为空字符串。图号/页码字号与间距填默认并校验为正。
+ * 解析落版参数：图号按目标法域生成（panels 模式追加面板后缀）。
+ * 页码由文档层承载，`sheet_number`、`sheet_index`、`sheet_total`、`sheet_font_mm` 保留为
+ * 弃用输入且不参与解析。图号字号与间距填默认并校验为正。
  * @param input - 工具输入（或归一化后的结构化输入）。
  * @param suffix - 面板后缀（单图为空串）。
  * @param bodyFontSize - 图面字号（用户单位：DOT 图为 pt、直绘图型为毫米）；未给时用历史默认 10pt。
  * @returns 落版参数；未指定 target_office 时 undefined。
- * @throws PatentToolError('invalid_tool_input') 图号、附图总数或页序超出法域写法允许范围，或字号/间距非正时。
+ * @throws PatentToolError('invalid_tool_input') 图号、附图总数超出法域写法允许范围，或字号/间距非正时。
  */
 export function resolveSubmission(
   input: SubmissionPlanInput,
@@ -82,36 +103,14 @@ export function resolveSubmission(
   const office = input.target_office
   if (office === undefined) return undefined
   const profile = officeProfile(office)
-  let caption: string | undefined
-  let sheetNumber: string
-  try {
-    const figureNumber = input.figure_number ?? 1
-    const figureCount = input.figure_count ?? 1
-    if (input.caption !== undefined && input.caption !== '' && !captionMatches(profile, input.caption, figureNumber, figureCount)) {
-      const expected = figureCaption(profile, figureNumber, figureCount)
-      throw new Error(
-        expected === undefined
-          ? `该法域在附图不足两幅时不编号，不能自定义 caption「${input.caption}」`
-          : `自定义 caption「${input.caption}」不符合该法域写法，应为「${expected}」`,
-      )
-    }
-    const base = input.caption ?? figureCaption(profile, figureNumber, figureCount)
-    caption = base === undefined || base === '' ? undefined : `${base}${suffix}`
-    sheetNumber = input.sheet_number === false
-      ? ''
-      : sheetNumberText(profile, input.sheet_index ?? 1, input.sheet_total ?? 1)
-  } catch (error) {
-    throw new PatentToolError('invalid_tool_input', `落版参数非法：${error instanceof Error ? error.message : String(error)}`, { tool: 'generate_patent_figure' })
-  }
+  const caption = resolveFigureCaption(input, { profile, suffix, tool: 'generate_patent_figure' })
   return {
     profile,
     caption,
-    sheetNumber,
     bodyFontSize: bodyFontSize ?? FIGURE_BODY_FONT_SIZE,
     fitToPage: input.fit_to_page ?? true,
     captionFontMm: positiveMm(input.caption_font_mm, DEFAULT_CAPTION_FONT_MM, 'caption_font_mm'),
     captionGapMm: positiveMm(input.caption_gap_mm, DEFAULT_CAPTION_GAP_MM, 'caption_gap_mm'),
-    sheetFontMm: positiveMm(input.sheet_font_mm, DEFAULT_SHEET_FONT_MM, 'sheet_font_mm'),
     rotateDeg: readRotation(input.rotate_deg),
     abstractFigure: input.abstract_figure === true,
   }
@@ -157,33 +156,43 @@ function positiveMm(value: number | undefined, fallback: number, field: string):
  * @param plan - 落版参数。
  * @param format - 输出格式（仅 svg 支持落版）。
  * @param warnings - 收集提示的警告数组。
- * @returns 落版指标与实际图号/页码；格式不支持落版时 undefined。
+ * @param minStrokeWidthThresholdMm - 缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）；缺省不量测。
+ * @returns 落版指标、实际图号/页码与源图最细描边；格式不支持落版时 undefined。
  */
 export async function applySubmissionPage(
   outcomePath: string,
   plan: SubmissionPlan,
   format: DotFormat,
   warnings: string[],
+  minStrokeWidthThresholdMm?: number,
 ): Promise<AppliedSubmission | undefined> {
   if (format !== 'svg') {
-    warnings.push(`落版仅支持 SVG 输出；本次 ${format} 未落版到 ${plan.profile.office} 幅面——本机装好 Inkscape（Config.inkscapeExecutable 或 PATH）后，本工具会先出 SVG 再导出 ${format}；否则请改用 format="svg" 或自行拼版`)
+    warnings.push(`落版仅支持 SVG 输出；本次 ${format} 未落版到 ${plan.profile.office} 幅面，图号不可用——本机装好 Inkscape（Config.inkscapeExecutable 或 PATH）后，本工具会先出 SVG 再导出 ${format}；否则请改用 format="svg" 或自行拼版`)
     return undefined
   }
   const rendered = await readFile(outcomePath, 'utf8')
+  // 线宽必须在落版前量测：落版改写坐标与画布，之后再量会把缩放算两遍。
+  const minStrokeWidthMm = minStrokeWidthThresholdMm === undefined
+    ? undefined
+    : measureMinStrokeWidthMm(rendered)
   const page = buildSubmissionPage({
     drawingSvg: rendered,
     profile: plan.profile,
     caption: plan.caption,
-    sheetNumber: plan.sheetNumber,
     bodyFontSize: plan.bodyFontSize,
     captionFontMm: plan.captionFontMm,
     captionGapMm: plan.captionGapMm,
-    sheetFontMm: plan.sheetFontMm,
     rotateDeg: plan.rotateDeg,
   })
   warnings.push(...page.warnings.map(w => `落版：${w}`))
   if (plan.fitToPage) await writeFile(outcomePath, page.svg, 'utf8')
-  return { metrics: page.metrics, caption: plan.caption, sheetNumber: plan.sheetNumber }
+  return {
+    metrics: page.metrics,
+    caption: plan.caption,
+    sheetNumber: '',
+    ...(minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm }),
+    ...(minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm }),
+  }
 }
 
 /**
@@ -210,6 +219,8 @@ export function buildLayout(
     hasCaption: applied.caption !== undefined,
     abstractFigure: plan.abstractFigure,
     metrics,
+    ...(applied.minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: applied.minStrokeWidthMm }),
+    ...(applied.minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm: applied.minStrokeWidthThresholdMm }),
   }))
   return {
     office: plan.profile.office,

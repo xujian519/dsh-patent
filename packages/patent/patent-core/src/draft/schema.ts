@@ -99,6 +99,11 @@ export const SPEC_DRAFT_SCHEMA = {
       type: 'string',
       description: 'Optional decimal figure number. Omit it when figureFiles is empty.',
     },
+    patentType: {
+      type: 'string',
+      enum: ['invention', 'utility_model'],
+      description: 'Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.',
+    },
     sections: {
       type: 'object',
       additionalProperties: false,

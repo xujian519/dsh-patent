@@ -24,6 +24,9 @@ import type { DotFormat } from '../figure/dot-builder.ts'
 import type { GenerateFigureType, GeneratePatentFigureDeps, GeneratePatentFigureOutput } from './figure-input.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 
+/** 落版参数中与法域无关的字段；目标法域单独解析后传入。 */
+type SubmissionPlanFields = Omit<SubmissionPlanInput, 'target_office'>
+
 /**
  * 在 DOT 绘出的 SVG 根元素后写入文档级标题。标题未给出或文件不是 SVG 时不读文件。
  * @param path - 渲染器写出的文件。
@@ -101,7 +104,7 @@ export async function finishSvgChain(args: {
   deps: GeneratePatentFigureDeps
   svgPath: string
   outcomePath: string
-  input: SubmissionPlanInput
+  input: SubmissionPlanFields
   suffix: string
   format: DotFormat
   dpi: number | undefined
@@ -113,15 +116,19 @@ export async function finishSvgChain(args: {
   hasDirectRender: boolean
   /** 为 true 时在文字转路径之前另写一份可编辑 DXF。 */
   exportDxf: boolean
+  /** 本次调用解析后的目标法域；undefined 表示不落版。 */
+  targetOffice?: TargetOffice
 }): Promise<'done' | 'fallback'> {
   const staged: GeneratePatentFigureOutput = { ...args.output, warnings: [] }
   await layoutSubmissionPage({
+    deps: args.deps,
     input: args.input,
     suffix: args.suffix,
     outcomePath: args.svgPath,
     format: 'svg',
     style: args.style,
     output: staged,
+    ...(args.targetOffice === undefined ? {} : { targetOffice: args.targetOffice }),
     ...styleBodyFont(args.deps, args.figureType),
   })
   await checkDeliveredSvg({
@@ -174,7 +181,7 @@ export async function deliverDotFigure(args: {
   svgPath: string
   /** 首张 SVG 上是否已放置引线。 */
   leadersActive: boolean
-  input: SubmissionPlanInput
+  input: SubmissionPlanFields
   /** 面板后缀（单图为 `''`）。 */
   suffix: string
   figureType: GenerateFigureType
@@ -183,6 +190,8 @@ export async function deliverDotFigure(args: {
   signal: AbortSignal
   output: GeneratePatentFigureOutput
   exportDxf: boolean
+  /** 本次调用解析后的目标法域；undefined 表示不落版。 */
+  targetOffice?: TargetOffice
   /** 非全链交付时是否对 SVG 做渲染复核。 */
   check: boolean
   /** 按请求格式重建 DOT（关闭引线）并直绘；返回交付路径。 */
@@ -203,6 +212,7 @@ export async function deliverDotFigure(args: {
       output: args.output,
       hasDirectRender: true,
       exportDxf: args.exportDxf,
+      ...(args.targetOffice === undefined ? {} : { targetOffice: args.targetOffice }),
     })
     if (outcome === 'done') return { path: args.svgPath, leadersDelivered: args.leadersActive }
     const path = await args.renderDirect()
@@ -218,6 +228,7 @@ export async function deliverDotFigure(args: {
       signal: args.signal,
       output: args.output,
       exportDxf: args.exportDxf,
+      ...(args.targetOffice === undefined ? {} : { targetOffice: args.targetOffice }),
     })
     return { path, leadersDelivered: false }
   }
@@ -233,6 +244,7 @@ export async function deliverDotFigure(args: {
     signal: args.signal,
     output: args.output,
     exportDxf: args.exportDxf,
+    ...(args.targetOffice === undefined ? {} : { targetOffice: args.targetOffice }),
   })
   return { path: args.svgPath, leadersDelivered: args.leadersActive }
 }
@@ -245,7 +257,7 @@ export async function deliverDotFigure(args: {
 export async function finishDirectRender(args: {
   deps: GeneratePatentFigureDeps
   outcomePath: string
-  input: SubmissionPlanInput
+  input: SubmissionPlanFields
   suffix: string
   format: DotFormat
   check: boolean
@@ -255,14 +267,18 @@ export async function finishDirectRender(args: {
   figureType: GenerateFigureType
   /** 为 true 时在文字转路径之前另写一份可编辑 DXF。非 SVG 且尚未写出 DXF 时只记警告。 */
   exportDxf: boolean
+  /** 本次调用解析后的目标法域；undefined 表示不落版。 */
+  targetOffice?: TargetOffice
 }): Promise<void> {
   await layoutSubmissionPage({
+    deps: args.deps,
     input: args.input,
     suffix: args.suffix,
     outcomePath: args.outcomePath,
     format: args.format,
     style: args.style,
     output: args.output,
+    ...(args.targetOffice === undefined ? {} : { targetOffice: args.targetOffice }),
     ...styleBodyFont(args.deps, args.figureType),
   })
   if (args.check) {
@@ -376,18 +392,53 @@ function styleBodyFont(deps: GeneratePatentFigureDeps, figureType: GenerateFigur
  * @param args - the input, the panel suffix (`''` for the single path), the rendered path, the format, the style, and the output to extend.
  */
 async function layoutSubmissionPage(args: {
-  input: SubmissionPlanInput
+  deps: GeneratePatentFigureDeps
+  input: SubmissionPlanFields
   suffix: string
   outcomePath: string
   format: DotFormat
   style: 'grayscale' | 'semantic'
   output: GeneratePatentFigureOutput
+  /** 本次调用解析后的目标法域；undefined 表示不落版。 */
+  targetOffice?: TargetOffice
   /** 图面字号（用户单位）：DOT 图为 pt、直绘图型为毫米；未配置时 undefined。 */
   bodyFontSize?: number
 }): Promise<void> {
-  const plan = resolveSubmission(args.input, args.suffix, args.bodyFontSize)
+  const legacy: {
+    sheet_number?: boolean | undefined
+    sheet_index?: number | undefined
+    sheet_total?: number | undefined
+    sheet_font_mm?: number | undefined
+  } = args.input
+  if (
+    legacy.sheet_number !== undefined
+    || legacy.sheet_index !== undefined
+    || legacy.sheet_total !== undefined
+    || legacy.sheet_font_mm !== undefined
+  ) {
+    args.output.warnings.push('弃用：页码已由文档层承载；sheet_number、sheet_index、sheet_total、sheet_font_mm 将在下一版本删除')
+  }
+  if (args.targetOffice !== undefined && (
+    args.deps.pageSize !== undefined
+    || args.deps.orientation !== undefined
+    || args.deps.dpi !== undefined
+    || args.deps.marginCm !== undefined
+  )) {
+    args.output.warnings.push('落版将按法域幅面重排，Graphviz 页属性仅影响源图')
+  }
+  const plan = resolveSubmission(
+    args.targetOffice === undefined ? args.input : { ...args.input, target_office: args.targetOffice },
+    args.suffix,
+    args.bodyFontSize,
+  )
   if (plan === undefined) return
-  const applied = await applySubmissionPage(args.outcomePath, plan, args.format, args.output.warnings)
+  const applied = await applySubmissionPage(
+    args.outcomePath,
+    plan,
+    args.format,
+    args.output.warnings,
+    args.deps.minStrokeWidthMm,
+  )
   if (applied !== undefined) {
     args.output.layout = buildLayout(plan, applied, args.style, args.input.figure_count ?? 1, args.output.warnings)
   }

@@ -11,6 +11,7 @@ import { PatentToolError } from '../error.ts'
 import { DotBuildError, assignNumerals } from '../figure/dot-builder.ts'
 import type { DotEngine, DotFormat, NumeralAssignment } from '../figure/dot-builder.ts'
 import type { GeneratePatentFigureDeps } from './figure-input.ts'
+import type { TargetOffice } from '../figure/office-profile.ts'
 
 /** 一次生成调用的运行参数：输出目录基准、格式、引擎、色彩策略与取消信号。 */
 export type FigureContext = {
@@ -20,6 +21,8 @@ export type FigureContext = {
   engine: DotEngine
   style: 'grayscale' | 'semantic'
   signal: AbortSignal
+  /** 本次调用解析后的目标法域；undefined 表示不落版。 */
+  targetOffice?: TargetOffice
 }
 
 /** 毫米 → pt（1pt = 25.4/72 毫米）：图面字号以毫米表述，DOT 与落版核算用 pt。 */

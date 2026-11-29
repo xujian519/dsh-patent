@@ -27,6 +27,15 @@ export type FigureNumeralItem = {
   label: string
   /** 附图标记号。 */
   numeral: string
+  /**
+   * 该部件出现的图号（1 起）；缺省表示未记录。
+   * 版本仍为 1：新增字段可选，旧文件缺字段时读取不受影响。
+   */
+  figureNumbers?: number[]
+  /** 该部件在说明书中出现的段落编号（如 `[0012]`）；缺省表示未记录。 */
+  specParagraphs?: string[]
+  /** 引用该部件的权利要求项号；缺省表示未记录。 */
+  claimNumbers?: number[]
 }
 
 /** 一个作用域的完整标号表。 */
@@ -53,12 +62,25 @@ export type NumeralMergeResult = {
   conflicts: NumeralMergeConflict[]
 }
 
+/** 可选字段是否全是数字（缺省视为合法）。 */
+function isOptionalNumberList(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every(entry => typeof entry === 'number'))
+}
+
+/** 可选字段是否全是字符串（缺省视为合法）。 */
+function isOptionalStringList(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every(entry => typeof entry === 'string'))
+}
+
 function isNumeralItem(value: unknown): value is FigureNumeralItem {
   if (typeof value !== 'object' || value === null) return false
   const item = value as Partial<FigureNumeralItem>
   return typeof item.componentId === 'string'
     && typeof item.label === 'string'
     && typeof item.numeral === 'string'
+    && isOptionalNumberList(item.figureNumbers)
+    && isOptionalStringList(item.specParagraphs)
+    && isOptionalNumberList(item.claimNumbers)
 }
 
 function isFigureNumeralEntry(value: unknown): value is FigureNumeralEntry {
@@ -122,6 +144,22 @@ export async function mergeNumerals(
   }
 }
 
+/**
+ * 合并可选数组：并集、去重、排序；两侧都缺省时保持缺省。
+ * @param kept - 表内已有的值。
+ * @param incoming - 本次传入的值；缺省时不改动表内值。
+ * @param compare - 排序比较器。
+ * @returns 合并后的数组；两侧都没有时为 undefined。
+ */
+function unionList<T>(
+  kept: readonly T[] | undefined,
+  incoming: readonly T[] | undefined,
+  compare: (a: T, b: T) => number,
+): T[] | undefined {
+  if (incoming === undefined) return kept === undefined ? undefined : [...kept]
+  return [...new Set([...(kept ?? []), ...incoming])].sort(compare)
+}
+
 /** 一次读-合并-写；由 {@link mergeNumerals} 串行调用。 */
 async function mergeOnce(
   filePath: string,
@@ -147,7 +185,19 @@ async function mergeOnce(
     }
     if (existing.numeral !== item.numeral) {
       conflicts.push({ componentId: existing.componentId, kept: existing.numeral, dropped: item.numeral })
+      continue
     }
+    // 标号一致才合并登记位置；冲突时保留旧号与原记录。
+    const figureNumbers = unionList(existing.figureNumbers, item.figureNumbers, (a, b) => a - b)
+    if (figureNumbers !== undefined) existing.figureNumbers = figureNumbers
+    const specParagraphs = unionList(
+      existing.specParagraphs,
+      item.specParagraphs,
+      (a, b) => a.localeCompare(b, 'en', { numeric: true }),
+    )
+    if (specParagraphs !== undefined) existing.specParagraphs = specParagraphs
+    const claimNumbers = unionList(existing.claimNumbers, item.claimNumbers, (a, b) => a - b)
+    if (claimNumbers !== undefined) existing.claimNumbers = claimNumbers
   }
 
   const merged = [...byId.values()].sort((left, right) =>

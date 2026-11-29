@@ -187,6 +187,129 @@ describe('mergeNumerals', () => {
     expect(merged.map(item => item.componentId)).toEqual(['shell', 'cover'])
   })
 
+  it('旧版 v1 文件没有位置字段时照常读取', async () => {
+    await writeFile(file, JSON.stringify({
+      version: FIGURE_NUMERAL_STORE_VERSION,
+      updatedAt: new Date().toISOString(),
+      entries: [{ scope: 'scope-a', numerals: [{ componentId: 'shell', label: '壳体', numeral: '10' }] }],
+    }), 'utf8')
+    await expect(loadNumerals(file, 'scope-a')).resolves.toEqual([
+      { componentId: 'shell', label: '壳体', numeral: '10' },
+    ])
+    expect(FIGURE_NUMERAL_STORE_VERSION).toBe(1)
+  })
+
+  it('位置字段读写后保留', async () => {
+    await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [2],
+      specParagraphs: ['[0012]'],
+      claimNumbers: [1],
+    }])
+    await expect(loadNumerals(file, 'scope-a')).resolves.toEqual([{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [2],
+      specParagraphs: ['[0012]'],
+      claimNumbers: [1],
+    }])
+  })
+
+  it('同号合并位置字段：并集、去重、排序', async () => {
+    await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [2, 1],
+      specParagraphs: ['[0013]'],
+      claimNumbers: [2],
+    }])
+    const { merged } = await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [3, 2],
+      specParagraphs: ['[0011]', '[0013]'],
+      claimNumbers: [1, 2],
+    }])
+    expect(merged).toEqual([{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [1, 2, 3],
+      specParagraphs: ['[0011]', '[0013]'],
+      claimNumbers: [1, 2],
+    }])
+  })
+
+  it('表内条目没有位置字段时补写本次字段', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
+    const { merged } = await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [2],
+      specParagraphs: ['[0010]'],
+      claimNumbers: [3],
+    }])
+    expect(merged[0]).toMatchObject({ figureNumbers: [2], specParagraphs: ['[0010]'], claimNumbers: [3] })
+  })
+
+  it('再次写入不带位置字段时保留表内记录', async () => {
+    await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [1],
+      specParagraphs: ['[0008]'],
+      claimNumbers: [1],
+    }])
+    const { merged } = await mergeNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', numeral: '10' },
+    ])
+    expect(merged[0]).toMatchObject({ figureNumbers: [1], specParagraphs: ['[0008]'], claimNumbers: [1] })
+  })
+
+  it('冲突时保留旧号与旧位置记录', async () => {
+    await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [1],
+      specParagraphs: ['[0008]'],
+      claimNumbers: [1],
+    }])
+    const { merged, conflicts } = await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '30',
+      figureNumbers: [2],
+      specParagraphs: ['[0009]'],
+      claimNumbers: [2],
+    }])
+    expect(conflicts).toEqual([{ componentId: 'shell', kept: '10', dropped: '30' }])
+    expect(merged[0]).toMatchObject({ numeral: '10', figureNumbers: [1], specParagraphs: ['[0008]'], claimNumbers: [1] })
+  })
+
+  it('位置字段形状非法时该条目被忽略', async () => {
+    await writeFile(file, JSON.stringify({
+      version: FIGURE_NUMERAL_STORE_VERSION,
+      updatedAt: new Date().toISOString(),
+      entries: [
+        { scope: 'scope-a', numerals: [{ componentId: 'a', label: '甲', numeral: '1', figureNumbers: 'x' }] },
+        { scope: 'scope-b', numerals: [{ componentId: 'b', label: '乙', numeral: '2', figureNumbers: [1, '2'] }] },
+        { scope: 'scope-c', numerals: [{ componentId: 'c', label: '丙', numeral: '3', specParagraphs: [1] }] },
+        { scope: 'scope-d', numerals: [{ componentId: 'd', label: '丁', numeral: '4', claimNumbers: [null] }] },
+      ],
+    }), 'utf8')
+    for (const scope of ['scope-a', 'scope-b', 'scope-c', 'scope-d']) {
+      await expect(loadNumerals(file, scope)).resolves.toEqual([])
+    }
+  })
+
   it('写入失败时队列仍释放，后续调用不被阻塞', async () => {
     const blocked = join(dir, 'as-directory')
     await mkdir(blocked)

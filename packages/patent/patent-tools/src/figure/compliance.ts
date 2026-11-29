@@ -16,6 +16,8 @@
  */
 
 import type { OfficeProfile } from './office-profile.ts'
+import { RENDER_CURVE_TOLERANCE_MM } from './render-check-findings.ts'
+import { scanSvg } from './render-check-scan.ts'
 import type { SubmissionPageMetrics } from './submission-page.ts'
 
 /** 合规检查项标识：每个标识在评审报告中对应一条稳定 rule。 */
@@ -23,6 +25,7 @@ export const DRAWING_COMPLIANCE_CHECK_IDS = [
   'color-policy',
   'caption-missing',
   'char-height',
+  'stroke-width',
   'abstract-figure-legibility',
 ] as const
 
@@ -60,6 +63,60 @@ export type DrawingComplianceInput = {
   abstractFigure?: boolean
   /** 落版尺寸。 */
   metrics: SubmissionPageMetrics
+  /**
+   * 源 SVG 的最细描边（毫米，落版前量测）；缺省表示未量测。
+   * 核算时乘 `metrics.pageScale` 与 2/3，落版后的量测值不要直接传入。
+   */
+  minStrokeWidthMm?: number
+  /** 部署的缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）；缺省不判。 */
+  minStrokeWidthThresholdMm?: number
+}
+
+/** 缩小到三分之二的复制比例（审查指南第一部分第一章 4.3、PCT 实施细则 11.13(c)）。 */
+export const REDUCED_COPY_SCALE = 2 / 3
+
+/**
+ * 量测源 SVG 的最细描边（毫米，落版前）。
+ *
+ * 剖面线（`data-dsh-hatch-group`）与虚线中心线不是内容轮廓，按分组/线型排除；
+ * 图框线与普通轮廓线无法区分，一并计入，并在提示里说明该口径。
+ * @param svg - 源 SVG 文本。
+ * @returns 最细描边（毫米）；没有可判定的实线描边时 undefined。
+ */
+export function measureMinStrokeWidthMm(svg: string): number | undefined {
+  const scan = scanSvg(svg, { curveToleranceMm: RENDER_CURVE_TOLERANCE_MM })
+  let minimum: number | undefined
+  for (const shape of scan.shapes) {
+    if (!shape.stroked || shape.strokeWidthMm <= 0) continue
+    if (shape.hatchGroup !== undefined || shape.dashPatternMm !== undefined) continue
+    minimum = minimum === undefined ? shape.strokeWidthMm : Math.min(minimum, shape.strokeWidthMm)
+  }
+  return minimum
+}
+
+/**
+ * 2/3 缩小后的最细线条代理线宽（毫米）。
+ * @param minStrokeWidthMm - 源 SVG 的最细描边（毫米）。
+ * @param pageScale - 落版缩放比。
+ * @returns 缩印后的线宽。
+ */
+export function reducedStrokeWidthMm(minStrokeWidthMm: number, pageScale: number): number {
+  return minStrokeWidthMm * pageScale * REDUCED_COPY_SCALE
+}
+
+/**
+ * 线宽低于缩印下限时的提示；未低于下限或参数缺失时 undefined。
+ * @param input - 源图最细线宽、落版缩放比与部署下限（毫米）。
+ * @returns 面向模型与代理师的说明。
+ */
+export function strokeWidthWarning(input: {
+  minStrokeWidthMm: number
+  pageScale: number
+  thresholdMm: number
+}): string | undefined {
+  const reduced = reducedStrokeWidthMm(input.minStrokeWidthMm, input.pageScale)
+  if (reduced >= input.thresholdMm) return undefined
+  return `落版后最细线条约 ${mm(reduced)}（源图 ${mm(input.minStrokeWidthMm)} × 落版缩放 ${String(input.pageScale)} × 2/3），低于部署设定的 ${mm(input.thresholdMm)}：缩小到三分之二复制时线条可能丢失（《专利审查指南》第一部分第一章 4.3；PCT 实施细则 11.13(c)）；量测包含全部实线描边，图框线未单独排除`
 }
 
 /** 毫米数值的可读文本（两位小数，去掉尾随零）。 */
@@ -132,6 +189,13 @@ export function drawingComplianceChecks(input: DrawingComplianceInput): DrawingC
       notAssessed: true,
       message: `摘要附图缩小到 40×60 毫米时图中数字与字母字高约 ${mm(scaled)}：请人工确认各细节仍可分辨（《专利审查指南》第二部分第二章 2.4）；本工具不判定“清晰”`,
     })
+  }
+
+  const minStrokeWidthMm = input.minStrokeWidthMm
+  const thresholdMm = input.minStrokeWidthThresholdMm
+  if (minStrokeWidthMm !== undefined && thresholdMm !== undefined) {
+    const warning = strokeWidthWarning({ minStrokeWidthMm, pageScale: metrics.pageScale, thresholdMm })
+    if (warning !== undefined) checks.push({ id: 'stroke-width', severity: 'warning', message: warning })
   }
 
   return checks

@@ -103,6 +103,27 @@ def section_paragraphs(doc):
     return sections
 
 
+def _effective_footer(section, kind, sections, index):
+    """取一节的有效页脚；链接到上一节时沿链回溯。"""
+    attribute = {
+        "default": "footer",
+        "first_page": "first_page_footer",
+        "even_page": "even_page_footer",
+    }[kind]
+    footer = getattr(section, attribute)
+    if footer.is_linked_to_previous and index > 0:
+        return _effective_footer(sections[index - 1], kind, sections, index - 1)
+    return footer
+
+
+def _footer_has_page(footer):
+    """页脚 XML 是否含独立的 PAGE 域（不把 NUMPAGES 当成 PAGE）。"""
+    return any(
+        re.search(r"\bPAGE\b", instr.text or "")
+        for instr in footer._element.iter(qn("w:instrText"))
+    )
+
+
 def verify(spec: dict, docx_path: Path, template_path: Path | None = None) -> dict:
     """对成品 .docx 跑断言。
 
@@ -173,6 +194,20 @@ def verify(spec: dict, docx_path: Path, template_path: Path | None = None) -> di
         errors.append(f"分节数 {len(d.sections)} ≠ 期望 {len(expected_headers)}（可选节按实际内容取舍）")
     if headers != expected_headers:
         errors.append(f"各节页眉不匹配：{headers} ≠ {expected_headers}")
+
+    # ---- 体例：页脚页码（spec 声明 page_numbers 时）
+    footer_kinds = []
+    if a.get("page_numbers"):
+        odd_even = bool(getattr(d.settings, "odd_and_even_pages_header_footer", False))
+        for i, section in enumerate(d.sections):
+            kinds = [("default", "默认")]
+            if section.different_first_page_header_footer:
+                kinds.append(("first_page", "首页"))
+            if odd_even:
+                kinds.append(("even_page", "偶数页"))
+            for kind, label in kinds:
+                if not _footer_has_page(_effective_footer(section, kind, d.sections, i)):
+                    errors.append(f"第 {i + 1} 节的{label}页脚缺少 PAGE 域")
 
     # ---- 体例：段落格式（含表格单元格）
     n_par = 0

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-29-patent-figure-page-numbers-document-layer.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-29-patent-figure-page-numbers-document-layer.md
+/agent-note-patent-figure-page-numbers-move-to-the-document-layer:
+  en: 054b1cca676459b0
+  zh: 8cd247a1d3c0afdb
+/agent-note-patent-figure-page-numbers-move-to-the-document-layer/problem:
+  en: f4aad4bc8d46019f
+  zh: b51996ff78d86680
+/agent-note-patent-figure-page-numbers-move-to-the-document-layer/decision:
+  en: 884f270593ec6060
+  zh: de99b5faec309548
+/agent-note-patent-figure-page-numbers-move-to-the-document-layer/alternatives-considered:
+  en: 3cd58ac7886f68eb
+  zh: f98eb05d7aae208c
+/agent-note-patent-figure-page-numbers-move-to-the-document-layer/consequences:
+  en: 99222f902305fc12
+  zh: 8e40fb2b3b67e677
+/agent-note-patent-figure-page-numbers-move-to-the-document-layer/testing:
+  en: 0591b7e94ed9ed15
+  zh: c9f272cad50377f7

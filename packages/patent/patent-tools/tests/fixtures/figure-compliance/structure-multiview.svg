@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">
+  <g fill="none" stroke="#000000" stroke-width="0.35">
+    <rect x="30" y="70" width="60" height="70"/>
+    <circle cx="60" cy="105" r="10"/>
+    <rect x="120" y="70" width="60" height="70"/>
+    <path d="M135 85 L165 85 M135 105 L165 105 M135 125 L165 125"/>
+  </g>
+  <g fill="#000000" font-family="sans-serif" font-size="3.5">
+    <text x="42" y="155">主视图</text>
+    <text x="132" y="155">左视图</text>
+  </g>
+</svg>

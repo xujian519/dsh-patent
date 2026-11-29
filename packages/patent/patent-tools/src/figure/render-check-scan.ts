@@ -104,7 +104,7 @@ export type ScannedText = {
   readonly textAnchor: GlyphTextAnchor
   /**
    * 该 `<text>` 自身的 `data-dsh-role`。不从父元素继承，避免一组角色把图内标号一并豁免。
-   * 落版页使用 `caption` 与 `sheet-number`。
+   * 落版页使用 `caption`；旧 SVG 的 `sheet-number` 仍被识别。
    */
   readonly role?: string
   /** 所属语义分组（{@link ScanGroup}）；无分组时为 undefined。 */

@@ -70,7 +70,7 @@ function expectSpecViolation(input: unknown, ...fragments: string[]): void {
 describe('SPEC_DRAFT_SCHEMA', () => {
   it('顶层键与说明书五部分键和校验器一致', () => {
     expect(Object.keys(SPEC_DRAFT_SCHEMA.properties)).toEqual([
-      'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'sections',
+      'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'sections',
     ])
     expect(Object.keys(SPEC_DRAFT_SCHEMA.properties.sections.properties)).toEqual([...SPEC_PART_ORDER])
     expect(SPEC_DRAFT_SCHEMA.additionalProperties).toBe(false)
@@ -132,6 +132,13 @@ describe('validateSpecDraft', () => {
     expect(validated.abstractFigure).toBe('2')
   })
 
+  it('接受缺省或合法的 patentType，拒绝非法值', () => {
+    expect(validateSpecDraft(validSpecDraft()).patentType).toBeUndefined()
+    expect(validateSpecDraft({ ...validSpecDraft(), patentType: 'utility_model' }).patentType).toBe('utility_model')
+    expect(() => validateSpecDraft({ ...validSpecDraft(), patentType: 'design' }))
+      .toThrow(/patentType 必须是 invention 或 utility_model/)
+  })
+
   it('拒绝非对象输入', () => {
     expectSpecViolation(null, '草案必须是对象')
     expectSpecViolation('draft', '草案必须是对象')
@@ -139,7 +146,7 @@ describe('validateSpecDraft', () => {
   })
 
   it('拒绝未知顶层键并列出可用项', () => {
-    expectSpecViolation(withSpecDraft({ extra: 1 }), 'extra', 'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'sections')
+    expectSpecViolation(withSpecDraft({ extra: 1 }), 'extra', 'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'sections')
   })
 
   it('meta 缺失时报缺失并列出可用项', () => {

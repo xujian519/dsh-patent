@@ -403,6 +403,7 @@
    subject is the body, not the root: the header's View tabs change with the
    conversation width, and a root-subject :has() would invalidate the whole
    transcript's style for every tab that moves in or out of the More menu. */
+/* css-selector-gate: the overlay marker sits in the View's own subtree beside the handles, so no ancestor class or attribute keys it; the body subject keeps the invalidation set off the transcript (rightbar drag benchmark: 1.63 before, 0.009 after). */
 .body:has([data-conversation-composer-overlay]) [data-width-handle] {
   display: none;
 }

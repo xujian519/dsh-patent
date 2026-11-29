@@ -93,6 +93,15 @@ describe('menuReduce source-settled', () => {
     expect(s.highlight).toEqual({ source: 'skill', index: 0 })
   })
 
+  it('closes when every group settles empty', () => {
+    let s = open(['command', 'skill'])
+    s = menuReduce(s, { type: 'source-settled', generation: 1, source: 'skill', items: [] })
+    s = menuReduce(s, { type: 'source-settled', generation: 1, source: 'command', items: [] })
+    expect(s.open).toBe(false)
+    expect(s.groups).toEqual([])
+    expect(s.highlight).toBeNull()
+  })
+
   it('keeps an existing valid highlight when a later group settles', () => {
     let s = open(['command', 'skill'])
     s = menuReduce(s, { type: 'source-settled', generation: 1, source: 'command', items: [item('goal'), item('model')] })

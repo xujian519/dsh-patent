@@ -59,6 +59,7 @@ function firstHighlight(groups: MenuState['groups']): MenuState['highlight'] {
     if (g.status === 'pending') return null
     if (g.items.length > 0) return { source: g.source, index: 0 }
   }
+  /* v8 ignore next -- every caller closes an all-empty roster first; the fallback only keeps the return total. */
   return null
 }
 

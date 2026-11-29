@@ -363,9 +363,9 @@ export class SubagentManager {
         mode: 'continuable',
         provider: spec.provider,
         label: spec.label,
-        ...agentOptions.provider !== undefined ? { agentProvider: agentOptions.provider } : {},
-        ...agentOptions.model !== undefined ? { agentModel: agentOptions.model } : {},
-        ...agentOptions.reasoningEffort !== undefined ? { agentReasoningEffort: agentOptions.reasoningEffort } : {},
+        agentProvider: initialModel.provider,
+        agentModel: initialModel.model,
+        ...initialModel.reasoningEffort !== undefined ? { agentReasoningEffort: initialModel.reasoningEffort } : {},
         ...spec.persona !== undefined ? { persona: spec.persona } : {},
         ...spec.toolFilter !== undefined ? { toolFilter: spec.toolFilter } : {},
       })

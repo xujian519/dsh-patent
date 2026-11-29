@@ -17,6 +17,8 @@
  * `patent_type_key`、`has_drawings_key`、`figure_analysis_key`、`drawing_count_key`、
  * `abstract_figure_number_key`、`claim_units_key`、`coverage_entries_key`。工作流里
  * 收口阶段的产出落在 `state[stage.id]`，故 W-04 用 `claims_key: 'draft'` 读取布局后的权利要求。
+ * `numeral_table` 从固定状态键读取；形状不合法时跳过覆盖检查，并把原因写入
+ * `spec_check_warnings`，不让整个说明书检查降级。
  */
 
 import {
@@ -25,6 +27,7 @@ import {
   type StageExecuteInput,
   type StageHandler,
   degraded,
+  getStateArray,
   getStateString,
 } from '@deepseek-ai/dsh-patent-core'
 import {
@@ -37,6 +40,7 @@ import type {
   ClaimUnitInput,
   CoverageEntryInput,
   FigureAnalysisResult,
+  NumeralTableItem,
   SpecFamily,
   ValidateSpecificationInput,
 } from '../tool/spec-types.ts'
@@ -51,7 +55,7 @@ export type SpecCheckMode = 'spec' | 'claims'
 /** spec-check 原子：说明书合规（spec）或权利要求合规（claims）的确定性检查。 */
 export const specCheckAtom: Atom = {
   name: 'spec-check',
-  description: '说明书/权利要求合规检查（A26.3/A26.4/A31）：spec 模式校验说明书规则集并输出形式、权项、附图、禁止性条款分项判定与未评估清单，claims 模式校验权项特征覆盖、单一性与实施例覆盖',
+  description: '说明书/权利要求合规检查（A26.3/A26.4/A31）：spec 模式校验说明书规则集并输出形式、权项、附图、禁止性条款分项判定与未评估清单（读取 numeral_table 核对图面标号登记），claims 模式校验权项特征覆盖、单一性与实施例覆盖',
   category: 'gate',
   inputSchema: [
     'specification',
@@ -66,6 +70,7 @@ export const specCheckAtom: Atom = {
     'patent_type',
     'has_drawings',
     'figure_analysis',
+    'numeral_table',
     'drawing_count',
     'abstract_figure_number',
     'enablement_report',
@@ -85,6 +90,7 @@ export const specCheckAtom: Atom = {
     'spec_figure_check_passed',
     'spec_prohibitions_check_passed',
     'spec_not_assessed',
+    'spec_check_warnings',
   ],
 }
 
@@ -122,6 +128,34 @@ function resolveMode(state: PipelineState): SpecCheckMode | undefined {
 function stateNumber(state: PipelineState, key: string): number | undefined {
   const value = state[key]
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+/** 形状合法的附图标记表项。 */
+function isNumeralTableItem(value: unknown): value is NumeralTableItem {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const numeral = (value as { numeral?: unknown }).numeral
+  return typeof numeral === 'string' && numeral.trim() !== ''
+}
+
+/**
+ * 读取附图标记表；形状不合法时返回提示而不是抛错。
+ *
+ * 标号表由上游阶段写入状态。形状非法只说明本次无法做覆盖检查，不能让整个
+ * 说明书检查降级；调用方从 `spec_check_warnings` 读到该提示。
+ * @param state - 阶段执行态。
+ * @returns 合法表项与提示；状态里没有表时两者都缺省。
+ */
+function readNumeralTable(state: PipelineState): { table?: NumeralTableItem[]; warning?: string } {
+  const raw = getStateArray(state, 'numeral_table')
+  if (raw.length === 0) return {}
+  const table: NumeralTableItem[] = []
+  for (const [index, entry] of raw.entries()) {
+    if (!isNumeralTableItem(entry)) {
+      return { warning: `numeral_table[${index}] 形状不合法（每项须为 { numeral: 非空字符串 }）：本次未做标号表覆盖检查` }
+    }
+    table.push({ numeral: entry.numeral })
+  }
+  return { table }
 }
 
 /** spec-check 执行器：按模式调用既有校验器并输出结构化违规项。 */
@@ -176,6 +210,7 @@ export class SpecCheckHandler implements StageHandler {
     )
     const enablementReport = firstStateString(state, ['enablement_report'])
     const claimBreadthReport = firstStateString(state, ['claim_breadth_report'])
+    const numeral = readNumeralTable(state)
     const validationInput: ValidateSpecificationInput = {
       text,
       ...(claims.trim().length > 0 ? { claims } : {}),
@@ -185,6 +220,7 @@ export class SpecCheckHandler implements StageHandler {
       ...(patentType !== undefined ? { patent_type: patentType } : {}),
       ...(typeof hasDrawings === 'boolean' ? { has_drawings: hasDrawings } : {}),
       ...(figureAnalysis !== undefined ? { figure_analysis: figureAnalysis } : {}),
+      ...(numeral.table === undefined ? {} : { numeral_table: numeral.table }),
       ...(drawingCount !== undefined ? { drawing_count: drawingCount } : {}),
       ...(abstractFigureNumber !== undefined ? { abstract_figure_number: abstractFigureNumber } : {}),
       ...(claimUnits !== undefined ? { claim_units: claimUnits } : {}),
@@ -226,6 +262,7 @@ export class SpecCheckHandler implements StageHandler {
         spec_figure_check_passed: !output.violations.some(v => v.family === 'figures' && v.severity === 'error'),
         spec_prohibitions_check_passed: !output.violations.some(v => v.family === 'prohibitions' && v.severity === 'error'),
         spec_not_assessed: output.not_assessed,
+        spec_check_warnings: numeral.warning === undefined ? [] : [numeral.warning],
       }
     }
 

@@ -1,5 +1,6 @@
 /**
- * Registration of the 38 patent tools on a Cordis context. `apply` in the package
+ * Registration of the patent tools on a Cordis context; `docs/tool-catalog.md`
+ * is the authoritative tool list. `apply` in the package
  * entry delegates here; the exports in this module are the composition surface
  * that tools and tests build on directly.
  * @module @deepseek-ai/dsh-patent-tools/wiring
@@ -18,6 +19,7 @@ import { builtinPatentManifests, SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai
 import { candidateRuleDirs, createCheckerRuleEvaluator } from '@deepseek-ai/dsh-patent-rule'
 import type { GenerateOptions, LlmResolvedModelInfo, ModelModality, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { resolveBrowserBackend } from '@deepseek-ai/dsh-browser-backend'
+import { defined } from '@deepseek-ai/dsh-value'
 import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from './chemistry/index-store.ts'
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './figure/index-store.ts'
 import { DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, loadNumerals, mergeNumerals } from './figure/numeral-store.ts'
@@ -453,7 +455,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     model: wiring.model,
     // 证据源相对路径按部署的工作根解析；缺省时内核回落到进程 cwd，
     // 打包应用里那不是用户的案卷目录。
-    ...(wiring.config.workbenchCaseRoot === undefined ? {} : { cwd: wiring.config.workbenchCaseRoot }),
+    ...defined('cwd', wiring.config.workbenchCaseRoot),
   }))
   wiring.ctx.tools.register(createTrizContradictionAnalysisTool({ model: wiring.model }))
   // ctx.jobs backs `run_in_background`: read lazily, because the job registry
@@ -488,10 +490,10 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
 function registerFigureTools(wiring: PatentToolWiring): void {
   const attachments = wiring.attachments
   wiring.ctx.tools.register(createAnalyzePatentFigureTool({
-    ...(wiring.imageModel === undefined ? {} : { imageModel: wiring.imageModel }),
-    ...(wiring.gateModel === undefined ? {} : { gateModel: wiring.gateModel }),
+    ...defined('imageModel', wiring.imageModel),
+    ...defined('gateModel', wiring.gateModel),
     ...(attachments === undefined ? {} : { saveImage: input => attachments.saveImage(input) }),
-    ...(wiring.resolveImageInputModalitiesFor === undefined ? {} : { resolveImageInputModalities: wiring.resolveImageInputModalitiesFor }),
+    ...defined('resolveImageInputModalities', wiring.resolveImageInputModalitiesFor),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
     // 两步分析引擎在组合点按 Config 选择注入；缺省 single 由工具内部构造默认单步引擎。
     // 引擎按调用接收模型端口，故这里不需要（也不应）在组合点捕获模型。
@@ -529,7 +531,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   const renderBudgets = resolveRenderBudgets(wiring.config)
   const renderDot = pickRenderer(wiring.config.figureRenderer, {
     ...(subprocess === undefined ? {} : { subprocess }),
-    ...(wiring.config.graphvizExecutable === undefined ? {} : { graphvizExecutable: wiring.config.graphvizExecutable }),
+    ...defined('graphvizExecutable', wiring.config.graphvizExecutable),
     graphvizRenderTimeoutMs: renderBudgets.graphvizRenderTimeoutMs,
   })
   // 文字转路径（Config.figureTextToPath）是可选的导出加固：开启时注入端口，关闭时
@@ -539,7 +541,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ? spec => (subprocess === undefined
       ? Promise.resolve({ ok: false as const, code: 'not_installed' as const, error: '文字转路径需要 subprocess 服务（宿主未挂载 @deepseek-ai/dsh-subprocess）。' })
       : outlineSvgText(subprocess, spec, {
-        ...(wiring.config.inkscapeExecutable === undefined ? {} : { executable: wiring.config.inkscapeExecutable }),
+        ...defined('executable', wiring.config.inkscapeExecutable),
         renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
       }))
     : undefined
@@ -549,7 +551,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   const exportFigure: ExportFigurePort | undefined = subprocess !== undefined
     && findInkscape(wiring.config.inkscapeExecutable) !== undefined
     ? spec => exportWithInkscape(subprocess, spec, {
-      ...(wiring.config.inkscapeExecutable === undefined ? {} : { executable: wiring.config.inkscapeExecutable }),
+      ...defined('executable', wiring.config.inkscapeExecutable),
       renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
     })
     : undefined
@@ -560,11 +562,11 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ? undefined
     : {
       sectionGeometry: spec => renderSectionGeometry(subprocess, spec, {
-        ...(wiring.config.freecadExecutable === undefined ? {} : { executable: wiring.config.freecadExecutable }),
+        ...defined('executable', wiring.config.freecadExecutable),
         renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
       }),
       sectionHatch: spec => renderSectionHatch(subprocess, spec, {
-        ...(wiring.config.freecadExecutable === undefined ? {} : { executable: wiring.config.freecadExecutable }),
+        ...defined('executable', wiring.config.freecadExecutable),
         renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
       }),
     }
@@ -573,35 +575,35 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(outlineText === undefined ? {} : { outlineText }),
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...(sectionSource === undefined ? {} : { sectionSource }),
-    ...(wiring.figureOutputDir === undefined ? {} : { outputDir: wiring.figureOutputDir }),
-    ...(wiring.config.workbenchCaseRoot === undefined ? {} : { workRoot: wiring.config.workbenchCaseRoot }),
+    ...defined('outputDir', wiring.figureOutputDir),
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
     loadIndex: async () => (await figureIndexStore.load(wiring.figureIndexFile)).entries,
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
     resolveFont: labels => resolveDotFont(wiring.config, labels),
-    ...(wiring.config.figureRequireCuttingMarks === undefined ? {} : { requireCuttingMarks: wiring.config.figureRequireCuttingMarks }),
-    ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
-    ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
-    ...(wiring.config.figureMinStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: wiring.config.figureMinStrokeWidthMm }),
-    ...(wiring.config.figureFontMm === undefined ? {} : { figureFontMm: wiring.config.figureFontMm }),
-    ...(wiring.config.figureLeaderClearanceMm === undefined ? {} : { leaderClearanceMm: wiring.config.figureLeaderClearanceMm }),
-    ...(wiring.config.figureLeaderPushStepMm === undefined ? {} : { leaderPushStepMm: wiring.config.figureLeaderPushStepMm }),
-    ...(wiring.config.figureLeaderPushLimitMm === undefined ? {} : { leaderPushLimitMm: wiring.config.figureLeaderPushLimitMm }),
-    ...(wiring.config.figurePageSize === undefined ? {} : { pageSize: wiring.config.figurePageSize }),
-    ...(wiring.config.figureOrientation === undefined ? {} : { orientation: wiring.config.figureOrientation }),
-    ...(wiring.config.figureDpi === undefined ? {} : { dpi: wiring.config.figureDpi }),
-    ...(wiring.config.figureMargin === undefined ? {} : { marginCm: wiring.config.figureMargin }),
+    ...defined('requireCuttingMarks', wiring.config.figureRequireCuttingMarks),
+    ...defined('failOnRenderFindings', wiring.config.figureFailOnRenderFindings),
+    ...defined('minSheetFillRatio', wiring.config.figureMinSheetFillRatio),
+    ...defined('minStrokeWidthMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('figureFontMm', wiring.config.figureFontMm),
+    ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
+    ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
+    ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
+    ...defined('pageSize', wiring.config.figurePageSize),
+    ...defined('orientation', wiring.config.figureOrientation),
+    ...defined('dpi', wiring.config.figureDpi),
+    ...defined('marginCm', wiring.config.figureMargin),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
-    ...(wiring.config.figureLeaderClearanceMm === undefined ? {} : { leaderClearanceMm: wiring.config.figureLeaderClearanceMm }),
-    ...(wiring.config.figureLeaderPushStepMm === undefined ? {} : { leaderPushStepMm: wiring.config.figureLeaderPushStepMm }),
-    ...(wiring.config.figureLeaderPushLimitMm === undefined ? {} : { leaderPushLimitMm: wiring.config.figureLeaderPushLimitMm }),
+    ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
+    ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
+    ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
   }))
   // 渲染复核:量测已生成的 SVG 附图(标号是否被线条贯穿、点划线是否被实线覆盖、相邻
   // 零件剖面线是否可区分、内容是否越出画布)。生成后的自动复核在生成工具内部完成,
@@ -625,22 +627,22 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   const structureRender: GenerateStructureFigureDeps['render'] = structureSubprocess === undefined
     ? structureNoSubprocess
     : spec => renderStructureViews(structureSubprocess, spec, {
-      ...(wiring.config.freecadExecutable === undefined ? {} : { executable: wiring.config.freecadExecutable }),
+      ...defined('executable', wiring.config.freecadExecutable),
       renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
     })
   const structureViews = wiring.config.structureFigureViews
   wiring.ctx.tools.register(createGenerateStructureFigureTool({
     render: structureRender,
     ...(outlineText === undefined ? {} : { outlineText }),
-    ...(wiring.config.structureFigureEnabled === undefined ? {} : { enabled: wiring.config.structureFigureEnabled }),
-    ...(wiring.figureOutputDir === undefined ? {} : { outputDir: wiring.figureOutputDir }),
-    ...(wiring.config.workbenchCaseRoot === undefined ? {} : { workRoot: wiring.config.workbenchCaseRoot }),
+    ...defined('enabled', wiring.config.structureFigureEnabled),
+    ...defined('outputDir', wiring.figureOutputDir),
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
-    ...(wiring.config.structureFigureScale === undefined ? {} : { defaultScale: wiring.config.structureFigureScale }),
-    ...(wiring.config.figureFailOnRenderFindings === undefined ? {} : { failOnRenderFindings: wiring.config.figureFailOnRenderFindings }),
-    ...(wiring.config.figureMinSheetFillRatio === undefined ? {} : { minSheetFillRatio: wiring.config.figureMinSheetFillRatio }),
-    ...(wiring.config.figureMinStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: wiring.config.figureMinStrokeWidthMm }),
-    ...(structureViews === undefined ? {} : { defaultViews: structureViews }),
+    ...defined('defaultScale', wiring.config.structureFigureScale),
+    ...defined('failOnRenderFindings', wiring.config.figureFailOnRenderFindings),
+    ...defined('minSheetFillRatio', wiring.config.figureMinSheetFillRatio),
+    ...defined('minStrokeWidthMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('defaultViews', structureViews),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
 }
@@ -705,7 +707,7 @@ function readSpecDraftArgument(args: unknown): SpecDraft | undefined {
 }
 
 /**
- * Register the 38 patent tools.
+ * Register the model-facing patent tools; the exact list is in `docs/tool-catalog.md`.
  * @param ctx - registrant context carrying the tool registry and optional services.
  * @param config - validated {@link Config}.
  */

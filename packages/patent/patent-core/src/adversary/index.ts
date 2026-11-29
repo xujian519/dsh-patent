@@ -3,8 +3,8 @@
  *
  * 五步处理流程：
  * 1. dispute.ts：独立争议定位（确定性）
- * 2. assessment.ts：独立证据评估（简化版，TODO 完整版需模型）
- * 3. （独立规则适用：当前合并到 dispute.ts，TODO 完整版需模型）
+ * 2. assessment.ts：独立证据评估（确定性覆盖率与权项对齐）
+ * 3. （独立规则适用：当前合并到 dispute.ts，确定性判据）
  * 4. divergence.ts：分歧检测（确定性）
  * 5. report.ts：报告生成
  *

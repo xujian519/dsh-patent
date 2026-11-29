@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-29-tool-execute-sync-return.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-11-29-tool-execute-sync-return.md
+/agent-note-let-tool-and-stage-executors-return-a-value-or-a-promise:
+  en: 2b989b797f204ec3
+  zh: 177fb1bb44853ba6
+/agent-note-let-tool-and-stage-executors-return-a-value-or-a-promise/problem:
+  en: 14a7a1cd6448c098
+  zh: 69b8a843e443f26c
+/agent-note-let-tool-and-stage-executors-return-a-value-or-a-promise/proposal:
+  en: 625a5c3522b9a8a1
+  zh: 9755f9c648e08d9e
+/agent-note-let-tool-and-stage-executors-return-a-value-or-a-promise/alternatives-considered:
+  en: 47852a74c6c300dc
+  zh: 2b40309ca61f8183
+/agent-note-let-tool-and-stage-executors-return-a-value-or-a-promise/acceptance-criteria:
+  en: 6286f57bee8cfc77
+  zh: e061c2b0f20590f7
+/agent-note-let-tool-and-stage-executors-return-a-value-or-a-promise/risks:
+  en: c7d8805b1d797acc
+  zh: 31f2fef97581f57d

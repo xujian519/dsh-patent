@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-29-patent-tools-figure-subpath.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-29-patent-tools-figure-subpath.md
+/agent-note-publish-the-patent-figure-engine-behind-a-subpath-export:
+  en: cb8ef046252b67f0
+  zh: cb5e1999e96941e3
+/agent-note-publish-the-patent-figure-engine-behind-a-subpath-export/problem:
+  en: 7b8c9464a7cdd333
+  zh: a45505d8fa3fd909
+/agent-note-publish-the-patent-figure-engine-behind-a-subpath-export/decision:
+  en: 9d521442d351a9ce
+  zh: d8f15e4565b08b88
+/agent-note-publish-the-patent-figure-engine-behind-a-subpath-export/alternatives-considered:
+  en: 3748a75ad4ea718e
+  zh: 49b506a9d97837b7
+/agent-note-publish-the-patent-figure-engine-behind-a-subpath-export/consequences:
+  en: 1c9aa52e211a5ee0
+  zh: 35973f8c41014479

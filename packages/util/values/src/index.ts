@@ -293,3 +293,4 @@ export class WeakMapWithValues<Key extends object, Value> {
 }
 
 export { PartialArguments, type LengthReadOptions } from './partial-json.ts'
+export { toJsonValue } from './to-json-value.ts'

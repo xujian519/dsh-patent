@@ -6,7 +6,8 @@
  * - 目的：评估最终意见陈述书的论证强度、遗漏驳回理由、证据完整性
  * - 信息隔离：不可访问 dispute_framing_report、claim_chart、response_plan、draft 中间版本
  *
- * 当前为确定性骨架（不调用模型），TODO 完整版需模型注入。
+ * 设计边界：这里始终是确定性骨架，不调用模型；关键词扫描与覆盖率判定就是本模块
+ * 的最终判据。模型参与的深度论证属于另一项能力决策，本模块不预留模型分支。
  */
 
 import type { AdversaryDispute } from './types.ts'
@@ -73,7 +74,7 @@ export type AdversaryReviewOfficeAction = {
  * 从对立审查员视角评估最终意见陈述书的论证强度。
  *
  * 确定性骨架：检查 final_draft 是否覆盖通知书中的所有驳回理由。
- * TODO：完整版需模型注入，做深度论证评估。
+ * 设计边界：只做字面覆盖判断，不调用模型；深度论证评估不在本函数职责内。
  *
  * @param input - 换位审查输入（final_draft、reference_documents、claims、office_action）。
  * @returns 换位审查报告。
@@ -120,7 +121,7 @@ export function reviewFinalDraft(input: AdversaryReviewInput): AdversaryReviewRe
  * 检测遗漏的驳回理由：通知书中有但最终产物未回应的驳回类型。
  *
  * 确定性检查：扫描 final_draft 文本是否包含各驳回类型对应的关键词。
- * TODO：完整版需模型做语义匹配，而非关键词扫描。
+ * 设计边界：同义词与语义等价不在本函数的判据内，未命中按字面未回应处理。
  *
  * @param finalDraft - 最终意见陈述书文本。
  * @param officeAction - 通知书结构化字段。
@@ -138,7 +139,7 @@ export function detectMissedRejections(
 
   for (const ground of officeAction.rejectionTypes) {
     // 检查 final_draft 是否回应了该驳回理由
-    // 简化版：检查是否包含相关关键词
+    // 字面判据：检查是否包含相关关键词
     const keywords = getRejectionKeywords(ground)
     const hasResponse = keywords.some(kw => finalDraft.includes(kw))
     if (!hasResponse) {
@@ -153,7 +154,7 @@ export function detectMissedRejections(
  * 检测证据缺口：论证缺少支撑证据。
  *
  * 确定性骨架：检查 final_draft 是否引用了 reference_documents 中的内容。
- * TODO：完整版需模型做深度证据评估。
+ * 设计边界：只检查字面引用，不评估证据的证明力。
  *
  * @param finalDraft - 最终意见陈述书文本。
  * @param referenceDocuments - 对比文件原文或引用信息。
@@ -169,7 +170,7 @@ export function detectEvidenceGaps(
 
   // 检查 1：有对比文件但最终产物未引用
   if (referenceDocuments.trim().length > 0 && finalDraft.trim().length > 0) {
-    // 简化版：检查 final_draft 是否包含对比文件中的关键词
+    // 字面判据：检查 final_draft 是否包含对比文件中的关键词
     const refKeywords = extractReferenceKeywords(referenceDocuments)
     const citedCount = refKeywords.filter(kw => finalDraft.includes(kw)).length
     if (citedCount === 0 && refKeywords.length > 0) {
@@ -194,7 +195,7 @@ export function detectEvidenceGaps(
  * 确定性骨架：检查 finalDraft 是否引用了 claims 中的关键编号（权项号）。
  * 如果权利要求书包含编号权项（“权利要求 1”“权 1”等）但最终产物未提及任何
  * 编号，则报告覆盖缺口。
- * TODO：完整版需模型做语义比对，判断最终产物是否实质回应了每项权利要求。
+ * 设计边界：只检查权项编号是否被引用；是否实质回应每项权利要求由审查员判断。
  *
  * @param finalDraft - 最终意见陈述书文本。
  * @param claims - 权利要求书文本。
@@ -413,8 +414,8 @@ export function buildReviewSummary(
 }
 
 /**
- * 获取驳回类型对应的关键词（用于简化版检测）。
- * TODO：完整版需模型做语义匹配。
+ * 获取驳回类型对应的关键词（字面覆盖判据）。
+ * 设计边界：关键词表是判据本身，不做同义词扩展或语义匹配。
  */
 function getRejectionKeywords(ground: string): string[] {
   const keywordMap: Record<string, string[]> = {
@@ -433,11 +434,11 @@ function getRejectionKeywords(ground: string): string[] {
 }
 
 /**
- * 从对比文件文本提取关键词（简化版）。
- * TODO：完整版需模型做深度抽取。
+ * 从对比文件文本提取关键词（数字与专利号等字面标记）。
+ * 设计边界：不做语义抽取；未命中只表示字面未引用。
  */
 function extractReferenceKeywords(referenceDocuments: string): string[] {
-  // 简化版：提取数字、专利号等
+  // 字面标记：提取数字、专利号等
   const patterns = [
     /CN\d+[A-Z]/g, // 中国专利号
     /\b\d{4,}\b/g, // 4位以上数字

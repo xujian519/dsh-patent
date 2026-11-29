@@ -1,1 +1,2 @@
 7c4c9708b383ea13e0c3899ff7dffc73bc3f080e:scripts/fixtures/semgrep/violations/hardcoded-credential.ts:generic-api-key:4
+a971b280fc88580ff1a13ae653b15524ef443f17:scripts/verify-tech-debt-counters.ts:generic-api-key:205

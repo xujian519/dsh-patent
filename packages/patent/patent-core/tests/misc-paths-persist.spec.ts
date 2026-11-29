@@ -1,0 +1,50 @@
+import { expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { JsonFileStore, atomicWriteJson, caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core'
+
+it('caseWorkflowRunsDir：拼接工作流运行目录', () => {
+  expect(caseWorkflowRunsDir('case-1')).toBe('data/cases/case-1/workflow-runs')
+})
+
+it('atomicWriteJson：写入失败时清理临时文件并重抛', async () => {
+  // 目标路径为目录 → rename 失败 → 清理 + 重抛
+  const dir = mkdtempSync(join(tmpdir(), 'atomic-fail-'))
+  try {
+    await expect(atomicWriteJson(dir, 'x')).rejects.toThrow()
+    const leftovers = readdirSync(tmpdir()).filter(f => f.includes('atomic-fail'))
+    expect(leftovers).toEqual([dir.split('/').pop()])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('JsonFileStore：load 缺失返回 undefined / 目录文件抛错 / listIds 边界', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jfs-'))
+  try {
+    const store = new JsonFileStore<string>(dir, raw => JSON.parse(raw) as string)
+    expect(await store.load('missing')).toBeUndefined()
+    await store.save('a1', 'value')
+    expect(await store.load('a1')).toBe('value')
+    expect(await store.listIds()).toEqual(['a1'])
+    // 目录内放置非 JSON 文件与危险文件名 → 过滤
+    writeFileSync(join(dir, 'readme.txt'), 'x')
+    writeFileSync(join(dir, '..hidden.json'), 'x')
+    expect(await store.listIds()).toEqual(['a1'])
+    // 非 ENOENT 错误重抛：load 指向目录 → EISDIR
+    const dirEntry = join(dir, 'dir-as-file.json')
+    mkdirSync(dirEntry)
+    await expect(store.load('dir-as-file')).rejects.toThrow()
+    // listIds 指向文件 → ENOTDIR
+    const fileAsDir = join(dir, 'a1.json')
+    const badStore = new JsonFileStore<string>(fileAsDir, raw => JSON.parse(raw) as string)
+    await expect(badStore.listIds()).rejects.toThrow()
+    // listIds 目录不存在 → ENOENT → []
+    const missingDir = join(dir, 'not-created')
+    const missingStore = new JsonFileStore<string>(missingDir, raw => raw)
+    expect(await missingStore.listIds()).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

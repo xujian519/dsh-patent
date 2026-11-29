@@ -5,7 +5,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { isDataRecord, recordList, recordText, recordValue, textList } from './internal/json-read.ts'
@@ -39,28 +39,12 @@ export type PatentMetadataInput = {
   returnLegal?: boolean
 }
 
-/** Output of the patent_metadata tool. */
-export type PatentMetadataOutput = {
-  success: boolean
-  patent: string
-  /** Channel this lookup read from; a report cites it as the fact's source. */
-  channel: string
-  url: string
-  /** Structured patent data on success (JSON-string fields parsed); null on failure. */
-  data: JsonValue | null
-  errorCode: string
-  errorMessage: string
-  /** ISO-8601 UTC time the serving channel fetched this record (cache-hit time on a cache hit). */
-  retrievedAt: string
-  /** True when the scrape engine answered from its LRU cache. */
-  cached: boolean
-  /** Every channel this call consulted: who served it, who was skipped, and why. */
-  channelsConsulted: ChannelConsult[]
-  /** 通道级告警（CNIPR 被咨询过但未能服务时点名它）。 */
-  warnings: string[]
-  /** Non-fatal parse warnings (field gaps from page-structure changes). */
-  parseWarnings: Array<{ field: string; message: string }>
-}
+/**
+ * Output of the patent_metadata tool, inferred from
+ * {@link PATENT_METADATA_OUTPUT_SCHEMA}. The schema is the single source: it
+ * marks `data` required because every result writes it (null on failure).
+ */
+export type PatentMetadataOutput = InferValue<typeof PATENT_METADATA_OUTPUT_SCHEMA>
 
 /**
  * 晚绑定的 CNIPR 检索通道。`patent-data` 的插件声明 `inject: ['subprocess']`，在只注入
@@ -290,20 +274,7 @@ const DESCRIPTION = [
  * @param value - metadata lookup result (success flag, patent number, channel and data).
  * @returns model-facing Markdown.
  */
-export function renderMetadata(value: {
-  success: boolean
-  patent: string
-  channel: string
-  url: string
-  data?: unknown
-  errorCode: string
-  errorMessage: string
-  retrievedAt: string
-  cached: boolean
-  channelsConsulted: readonly ChannelConsult[]
-  warnings: readonly string[]
-  parseWarnings: readonly { field: string; message: string }[]
-}): string {
+export function renderMetadata(value: PatentMetadataOutput): string {
   const lines = value.success && isDataRecord(value.data)
     ? metadataBodyLines(value.data, value.channel)
     : [`patent_metadata(${value.patent}) · channel: ${value.channel}: ${value.errorMessage}`]
@@ -354,6 +325,33 @@ const WARNING_SCHEMA = {
   },
 } as const
 
+/** Output schema of `patent_metadata`; the exported output type is inferred from it. */
+const PATENT_METADATA_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    success: { type: 'boolean', required: true },
+    patent: { type: 'string', required: true },
+    /** Channel this lookup read from; a report cites it as the fact's source. */
+    channel: { type: 'string', required: true },
+    url: { type: 'string', required: true },
+    /** Structured patent data on success (JSON-string fields parsed); null on failure, so required. */
+    data: { type: 'json', required: true },
+    errorCode: { type: 'string', required: true },
+    errorMessage: { type: 'string', required: true },
+    /** ISO-8601 UTC time the serving channel fetched this record (cache-hit time on a cache hit). */
+    retrievedAt: { type: 'string', required: true },
+    /** True when the scrape engine answered from its LRU cache. */
+    cached: { type: 'boolean', required: true },
+    /** Every channel this call consulted: who served it, who was skipped, and why. */
+    channelsConsulted: { type: 'array', required: true, items: CHANNEL_CONSULT_SCHEMA },
+    /** 通道级告警（CNIPR 被咨询过但未能服务时点名它）。 */
+    warnings: WARNINGS_SCHEMA,
+    /** Non-fatal parse warnings (field gaps from page-structure changes). */
+    parseWarnings: { type: 'array', required: true, items: WARNING_SCHEMA },
+  },
+} as const
+
 /**
  * Build the `patent_metadata` tool over an injectable nuo scrape function.
  * @param deps - optional scrape-function injection (defaults to the LRU-cached nuo scrape).
@@ -380,24 +378,7 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
       returnLegal: { type: 'boolean', description: 'Include legal status (default true)' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          success: { type: 'boolean', required: true },
-          patent: { type: 'string', required: true },
-          channel: { type: 'string', required: true },
-          url: { type: 'string', required: true },
-          data: { type: 'json' },
-          errorCode: { type: 'string', required: true },
-          errorMessage: { type: 'string', required: true },
-          retrievedAt: { type: 'string', required: true },
-          cached: { type: 'boolean', required: true },
-          channelsConsulted: { type: 'array', required: true, items: CHANNEL_CONSULT_SCHEMA },
-          warnings: WARNINGS_SCHEMA,
-          parseWarnings: { type: 'array', required: true, items: WARNING_SCHEMA },
-        },
-      },
+      schema: PATENT_METADATA_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderMetadata(value) }],
     },
     async execute(args, exec) {

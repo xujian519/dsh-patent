@@ -202,6 +202,16 @@ export const COUNTERS: readonly CounterDefinition[] = [
     measure: context => countMarkerLines(context.root, context.run, ['packages/*/*/src/*.ts'], 'v8 ignore'),
   },
   {
+    key: 'lint.patent-v8-ignore',
+    measures: 'lines carrying a `v8 ignore` directive in packages/patent sources',
+    measure: context => countMarkerLines(context.root, context.run, ['packages/patent/*/src/*.ts'], 'v8 ignore'),
+  },
+  {
+    key: 'lint.patent-require-await',
+    measures: 'lines disabling `typescript/require-await` in packages/patent sources',
+    measure: context => countMarkerLines(context.root, context.run, ['packages/patent/*/src/*.ts'], 'require-await'),
+  },
+  {
     key: 'lint.ts-expect-error',
     measures: 'lines carrying `@ts-expect-error` across tracked TypeScript except this gate',
     measure: context => countMarkerLines(

@@ -6,6 +6,7 @@ import {
   LookupStageHandler,
   StageHandlerRegistry,
   globalAtomRegistry,
+  globalStageHandlerRegistry,
   isApprovalGateHandler,
   isInterruptStageError,
   registerBuiltinAtoms,
@@ -151,6 +152,15 @@ describe('registry', () => {
       expect(LookupStageHandler(name)).toBeDefined()
     }
     expect(globalAtomRegistry.list().length).toBeGreaterThanOrEqual(10)
+  })
+
+  it('registerBuiltinAtoms 重复调用不新增条目', () => {
+    registerBuiltinAtoms()
+    const atomCount = ListAtoms().length
+    const handlerCount = globalStageHandlerRegistry.list().length
+    registerBuiltinAtoms()
+    expect(ListAtoms()).toHaveLength(atomCount)
+    expect(globalStageHandlerRegistry.list()).toHaveLength(handlerCount)
   })
 })
 

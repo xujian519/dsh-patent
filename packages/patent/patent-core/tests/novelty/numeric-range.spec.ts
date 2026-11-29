@@ -3,7 +3,7 @@ import {
   analyzeNumericRanges,
   crossCheckNumericVerdict,
   extractNumericFindings,
-  extractNumericRanges,
+  findNumericRangeExpressions,
   isNumericVerdict,
   readNumericVerdict,
   type NumericRangeAnalysis,
@@ -151,13 +151,13 @@ describe('extractNumericFindings: 带符号数值与后缀单边表述', () => {
   })
 })
 
-describe('extractNumericRanges: 面向模型的片段清单', () => {
+describe('findNumericRangeExpressions: 面向模型的片段清单', () => {
   it('只保留范围与单边表述，去重且按位置排序', () => {
-    expect(extractNumericRanges('温度范围为 50-80°C，厚度至少 5mm，速度大于 10m/s，压力 ≤ 2MPa，重量 1.5-2.5kg'))
+    expect(findNumericRangeExpressions('温度范围为 50-80°C，厚度至少 5mm，速度大于 10m/s，压力 ≤ 2MPa，重量 1.5-2.5kg'))
       .toEqual(['50-80', '至少 5', '大于 10', '≤ 2', '1.5-2.5'])
-    expect(extractNumericRanges('温度为 70℃')).toEqual([])
-    expect(extractNumericRanges('50-80℃ 与 50-80℃')).toEqual(['50-80'])
-    expect(extractNumericRanges('无任何数值')).toEqual([])
+    expect(findNumericRangeExpressions('温度为 70℃')).toEqual([])
+    expect(findNumericRangeExpressions('50-80℃ 与 50-80℃')).toEqual(['50-80'])
+    expect(findNumericRangeExpressions('无任何数值')).toEqual([])
   })
 })
 

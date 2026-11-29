@@ -1,5 +1,5 @@
 ---
-description: "函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 39 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。"
+description: "函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 40 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 39 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。
+函数插件，将 Sati 专利域工具集原生移植到 DeepSeek Harness。它注册 40 个模型可见工具，覆盖检索、元数据、知识查询、权利要求对照表、通知书解析、TRIZ 矛盾分析、撰写、申请文件评审、分析报告、证据判定、规则检查、附图生成、跨图一致性与图文比对、案卷只追加日志以及工作流/计划状态机。每个工具返回可无损 JSON 序列化的规范值，并暴露纯 `output.render` 函数生成模型可见 prose（Sati 没有 render 拆分，这是新的 dsh 契约）。
 
 ## 目录
 
@@ -66,6 +66,10 @@ kind: "package-reference"
 | `matter_log_append` | 工作流 | `<case_dir>/_matter-log.md` 的只追加写入口：每轮一条条目（本地时间 + UTC、动作、产物、本轮取代的路径、审批人、变更说明），写入前先判定取代链——产物须已存在、撰写/修订轮不得复用已登记的产物路径、取代目标必须已在日志中、同一旧版不得被取代两次、条目字段不得含换行或字段分隔符 |
 
 `render_patent_document` 由 `@deepseek-ai/dsh-patent-document` 拥有（其 `apply()` 注册该工具）；本包仅再导出 `createRenderPatentDocumentTool` 与 `renderDocumentResult` 供库消费者使用，不重复注册，因此同时组合两个插件不会产生重名错误。
+
+### 入口
+
+本包发布两个入口。根入口（`@deepseek-ai/dsh-patent-tools`）承载 Cordis 插件、模型可见的工具工厂与工作流原子。`./figure` 子路径承载附图引擎：FreeCAD、Graphviz、Inkscape 与 viz WASM 渲染器，附图索引存储，渲染检查，跨图一致性与覆盖检查，章节源展开，以及两步分析引擎。这些能力从 `@deepseek-ai/dsh-patent-tools/figure` 导入；根入口不再转发它们。
 
 `slop-gate` 是工作流原子，而非模型可见工具：`apply()` 将 `slopGateAtom` 与 `SlopGateHandler` 注册进全局注册表，因为该门依赖本包内联的反套话引擎。它按阶段参数 `text_keys` 指定的状态键做确定性分析（缺省 `['claims_draft']`，答复链路传 `['draft_tightened']`，披露链路传 `['specification']`），写入 `slop_report` 与 `slop_score`；当文本未达通过线时，额外写入仅含证据的 `slop_revision_hint`（命中短语与建议替换、结构性问题行级定位；绝不包含评分数字、总分或通过线）。参数 `char_budget` 声明篇幅预算：传了按预算归一测 concision，不传则按段数，撰写与披露链路走的是后者。声明预算同时把 evidence 与 directness 切到文书口径：通篇零证据锚点的正文不能靠中性基线过线（封顶在基线之下），「段落少于 3 段加分」只在未声明预算时生效，开头仍是「请审查员重新考虑…」式请求句时即便点明争点也不满分。`patent_oa_response_v1` 的 `slop_gate` 阶段门控答复正文，`retry` 命中「需修订」时回退到 `draft`，使重写时注入该提示。`patent_disclosure_v1` 的 `slop_clean` 阶段评 `specification` 且不声明 `retry`：该链的权项由策略表确定性渲染，重跑同一份策略表不会改变文本或分数，未通过只留在 `slop_report` / `slop_score`，不降级运行。`slop_clean` 另传 `embodiment_char_budget`（部署常量 `EMBODIMENT_FEATURE_BLOCK_CHAR_BUDGET`，每块 1500 个可见字符，尚未按交底语料定标）。`feature_ids` 非空的实施例块用 `visibleChars` 按该预算逐块计数。超出时报告标题改为需修订并追加逐块一行；`slop_score` 仍是整篇说明书的分数，仅因篇幅未过时不写 `slop_revision_hint`。绝对化套话仍计入整篇分数。没有带特征编号的块时，报告写明这一点，篇幅预算不因此判未过。库消费者同样获得 `slopGateAtom`、`SlopGateHandler`、`SLOP_GATE_PASS_THRESHOLD` 与提示构造器 `buildSlopRevisionHint`。`tighten` 是同一旋钮的另一半：`apply()` 注册 `tightenAtom` 与 `TightenHandler`，因为它的判定要用同一份 `visibleChars`（现已从 `slop-engine.ts` 导出）。该函数也在包的公开 API 上（`export { visibleChars }`）：`patent-oas` 评测用同一套计数测交付物篇幅，若在那边另写一份，「同一个 4000 字」在两处就会算出不同的数。它只计散文：表格（Markdown 行或 HTML 元素）与修改后权项全文先被剔除再计数，因为这些块是交付载体，不是作者能删的篇幅。它读正文（`text_key`，缺省 `draft`）、答复计划（`plan_key`，缺省 `response-plan`）与 `char_budget`，写 `draft_tightened`、`tighten_report` 与 `tighten_violations`；删减后反而变长、原样返回（声明了预算却一字未删）或仍超预算时降级、不写入，只交正文也收，报告如实写明逐条清单缺失。
 
@@ -130,7 +134,7 @@ Schemastery 配置，所有字段可选。
 
 #### 模型所见
 
-39 个已注册工具定义（见上表），各含描述、参数 schema 与将规范结果渲染为 Markdown prose 的 `output.render`。`review_patent_application` 渲染一份评审报告：结论行、按 `error`/`warning`/`info` 分组的 `F` 编号行、定位、命中原文与建议，以及写明本次读到的各文本字数与指纹的「评估输入」行；`passed` 只表示确定性规则未发现 `error`，`not_assessed` 单列且不抬高判定。`patent_search`、`patent_metadata`、`patent_legal_status` 与 `patent_pdf_download` 报告 `retrievedAt`（服务通道的取数时间，命中缓存时保留原始时间）、可缓存工具报告 `cached`，并报告 `channelsConsulted`——每个通道的结局（`served` / `empty` / `failed` / `skipped`）与原因。`patent_search` 默认返回精简行，调用传 `includeAbstract: true` 才带摘要。`law_search` 与 `patent_case_search` 带 `corpus` 块（上游索引构建时间、schema 版本、规模与本机副本时间），`patent_corpus_status` 不检索内容即可报告同一组新鲜度事实。精确描述与参数见生成的[`patent-tools` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-tools)。`patent_search` 与 `patent_metadata` 在渲染结果与上游失败消息里都点名所读通道（`Google Patents（nuo 引擎）` 或 `CNIPR（中国知识产权网）`），检索报告据此写明事实来自哪个通道，而不必从命中的 URL 反推；`patent_search` 还在引擎失败或零命中时经 CNIPR 再检索一次（带 `assignee:` 这类 Google 字段语法的查询不咨询该通道），并点名本次实际服务的通道；`patent_metadata` 在引擎失败、抛错或查不到某条中国公开(公告)号（如 `CN218483312U`）时经 CNIPR 按号重查一次，该通道只发布标题、申请人、公开日与摘要，其余字段为空，被咨询过但未能服务的通道列入 `warnings`。两者对瞬时上游失败（超时、连接断开）各按带界退避重试两次，退避耗尽仍失败时报告已尝试次数。`patent_pdf_download` 逐篇点名通道（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），并在 `warnings` 里列出「被咨询过但未能服务」的通道，使回退可见、不与被接手的那篇混为一谈；同族替代时 `resolvedNumber` 是文件里实际印的公开号，续传条目的通道取自 MANIFEST 的记录。`patent_legal_status` 逐篇点名通道，并把引擎答不出的中国号经 CNIPR 重查一次；该通道也没有记录时保留引擎给出的原因。`matter_log_append` 在一次消息里列出被拒回合的每一处缺陷，各带稳定规则 id 与修法（该先落盘的产物、撰写轮需要的新路径、日志中查不到的旧版、会拆开条目的换行或字段分隔符），使拒绝说明缺的是留档记录的哪一部分，而不只是「本轮被拒」。
+40 个已注册工具定义（见上表），各含描述、参数 schema 与将规范结果渲染为 Markdown prose 的 `output.render`。`review_patent_application` 渲染一份评审报告：结论行、按 `error`/`warning`/`info` 分组的 `F` 编号行、定位、命中原文与建议，以及写明本次读到的各文本字数与指纹的「评估输入」行；`passed` 只表示确定性规则未发现 `error`，`not_assessed` 单列且不抬高判定。`patent_search`、`patent_metadata`、`patent_legal_status` 与 `patent_pdf_download` 报告 `retrievedAt`（服务通道的取数时间，命中缓存时保留原始时间）、可缓存工具报告 `cached`，并报告 `channelsConsulted`——每个通道的结局（`served` / `empty` / `failed` / `skipped`）与原因。`patent_search` 默认返回精简行，调用传 `includeAbstract: true` 才带摘要。`law_search` 与 `patent_case_search` 带 `corpus` 块（上游索引构建时间、schema 版本、规模与本机副本时间），`patent_corpus_status` 不检索内容即可报告同一组新鲜度事实。精确描述与参数见生成的[`patent-tools` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-tools)。`patent_search` 与 `patent_metadata` 在渲染结果与上游失败消息里都点名所读通道（`Google Patents（nuo 引擎）` 或 `CNIPR（中国知识产权网）`），检索报告据此写明事实来自哪个通道，而不必从命中的 URL 反推；`patent_search` 还在引擎失败或零命中时经 CNIPR 再检索一次（带 `assignee:` 这类 Google 字段语法的查询不咨询该通道），并点名本次实际服务的通道；`patent_metadata` 在引擎失败、抛错或查不到某条中国公开(公告)号（如 `CN218483312U`）时经 CNIPR 按号重查一次，该通道只发布标题、申请人、公开日与摘要，其余字段为空，被咨询过但未能服务的通道列入 `warnings`。两者对瞬时上游失败（超时、连接断开）各按带界退避重试两次，退避耗尽仍失败时报告已尝试次数。`patent_pdf_download` 逐篇点名通道（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），并在 `warnings` 里列出「被咨询过但未能服务」的通道，使回退可见、不与被接手的那篇混为一谈；同族替代时 `resolvedNumber` 是文件里实际印的公开号，续传条目的通道取自 MANIFEST 的记录。`patent_legal_status` 逐篇点名通道，并把引擎答不出的中国号经 CNIPR 重查一次；该通道也没有记录时保留引擎给出的原因。`matter_log_append` 在一次消息里列出被拒回合的每一处缺陷，各带稳定规则 id 与修法（该先落盘的产物、撰写轮需要的新路径、日志中查不到的旧版、会拆开条目的换行或字段分隔符），使拒绝说明缺的是留档记录的哪一部分，而不只是「本轮被拒」。
 
 #### Token 影响
 

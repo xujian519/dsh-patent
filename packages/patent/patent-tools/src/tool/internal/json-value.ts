@@ -30,7 +30,9 @@ function omitUndefined(value: unknown, seen: Set<object>): unknown {
  *
  * `snapshotJsonValue` accepts any candidate and returns its argument type, so
  * the copy is asserted to {@link JsonValue} here: the helper returns that type
- * only after a lossless snapshot exists.
+ * only after a lossless snapshot exists. The shared `dsh-util-values` helper of
+ * the same name mirrors `JSON.stringify` and drops values it cannot represent;
+ * this one rejects them with a tool failure.
  * @param value - plain data the tool is about to return.
  * @returns a detached JSON value.
  * @throws PatentToolError when the value cannot round-trip through JSON.

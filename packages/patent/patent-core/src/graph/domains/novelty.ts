@@ -92,7 +92,7 @@ const numericRangeNode: GraphNode = async ({ state, provider, signal }) => {
     claims: [{ id: 'claim', text: `${features} ${claim} ${rawText}` }],
     priorArt: priorArtInput(getStateArray(state, 'prior_art')),
   })
-  // 门槛取内核的带单位发现，而不是 extractNumericRanges：后者只列区间与单边表述
+  // 门槛取内核的带单位发现，而不是 findNumericRangeExpressions：后者只列区间与单边表述
   // （面向模型的"数值范围"清单），而数值点同样参与判定——权利要求只写单值参数
   // （"输送温度为 70℃"）时，落在对比文件范围内、与对比文件端点相同都要判出来。
   const expressions = analysis.claimRanges

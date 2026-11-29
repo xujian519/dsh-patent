@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.2/arxiv-free-text-quoting/guide.md
+/:
+  en: e6f40d9b51ca3ab8
+  zh: 544de8930e8c2ac0
+/arxiv-free-text-queries-are-quoted:
+  en: d39d96c26b84e9a5
+  zh: 05c1b22c76ccabf3
+/arxiv-free-text-queries-are-quoted/change:
+  en: f552efef4a73ec15
+  zh: 4ab0524a6370598f
+/arxiv-free-text-queries-are-quoted/migration:
+  en: b520d9453622fdb5
+  zh: bf99abf7d8849b57

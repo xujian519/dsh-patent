@@ -1,0 +1,213 @@
+import { expect, it } from 'vitest'
+import { StageCancelledError, registerBuiltinAtoms, type StageProvider } from '@deepseek-ai/dsh-patent-core'
+import { CompareHandler, NoveltyHandler } from '../src/atoms/handlers/builtin/compare.ts'
+import { KeywordsHandler, SearchHandler } from '../src/atoms/handlers/builtin/search.ts'
+
+registerBuiltinAtoms()
+
+it('search：空结果与长查询摘要截断', async () => {
+  const h = new SearchHandler()
+  const empty = await h.execute({ state: { query: 'x' }, provider: { search: async () => [] } })
+  expect(String(empty.search_summary)).toMatch(/未检索到相关文献/)
+
+  const longQuery = '长'.repeat(100)
+  const withDocs = await h.execute({
+    state: { query: longQuery },
+    provider: { search: async () => [{ title: 't', url: 'https://example.com' }] },
+  })
+  expect(String(withDocs.search_summary)).toContain('…')
+  expect(String(withDocs.search_summary)).toMatch(/检索到 1 篇/)
+
+  const emptyLong = await h.execute({ state: { query: longQuery }, provider: { search: async () => [] } })
+  expect(String(emptyLong.search_summary)).toContain('…')
+})
+
+it('search：摘要携带命中详情，并与调用方提供的证据合并去重', async () => {
+  const h = new SearchHandler()
+  const out = await h.execute({
+    state: {
+      query: '阀体',
+      prior_art: [{ title: '调用方证据', url: 'https://example.com/same', publicationDate: '2022-01-01' }],
+    },
+    provider: {
+      search: async () => [
+        { title: '调用方证据', url: 'https://example.com/same' },
+        { title: '检索命中', publicationDate: '2023-01-01', snippet: '摘要片段' },
+      ],
+    },
+  })
+  expect(out.prior_art).toHaveLength(2)
+  expect(out.prior_art).toMatchObject([{ title: '调用方证据' }, { title: '检索命中' }])
+  const summary = String(out.search_summary)
+  expect(summary).toContain('检索到 2 篇相关文献')
+  expect(summary).toContain('连同调用方提供的 1 篇，共 2 篇')
+  expect(summary).toContain('- D1 调用方证据')
+  expect(summary).toContain('- D2 检索命中｜公开日 2023-01-01')
+  expect(summary).toContain('摘要片段')
+})
+
+it('search：非对象条目与缺失元数据仍能渲染并去重', async () => {
+  const h = new SearchHandler()
+  const out = await h.execute({
+    state: {
+      query: '阀体',
+      prior_art: [
+        '调用方纯文本',
+        { publicationDate: '2023-01-01', dLabel: 5 },
+        { title: '格式错误的标号', dLabel: 'X' },
+        { title: '带标号', dLabel: 'D9' },
+        { title: '无元数据' },
+      ],
+    },
+    provider: {
+      search: async () => [
+        { title: '检索命中', snippet: '摘要'.repeat(200) },
+        { title: '' },
+      ],
+    },
+  })
+  const summary = String(out.search_summary)
+  expect(summary).toContain('- D1 调用方纯文本')
+  expect(summary).toContain('- D2 #2')
+  expect(summary).toContain('- D3 格式错误的标号')
+  expect(summary).toContain('- D9 带标号')
+  expect(summary).toContain('- D5 无元数据')
+  expect(summary).toContain('- D6 检索命中')
+  expect(summary).toContain('- D7 #7')
+  expect(summary).toContain('…')
+  expect(out.prior_art).toHaveLength(7)
+})
+
+it('search：检索抛 Error 与非 Error 均降级', async () => {
+  const h = new SearchHandler()
+  const err = await h.execute({ state: { query: 'x' }, provider: { search: async () => { throw new Error('net') } } })
+  expect(String(err._error)).toMatch(/检索失败: net/)
+  const nonErr = await h.execute({ state: { query: 'x' }, provider: { search: async () => { throw 'boom' } } })
+  expect(String(nonErr._error)).toMatch(/检索失败: boom/)
+})
+
+it('search：已取消的信号不发起检索', async () => {
+  const controller = new AbortController()
+  controller.abort()
+  let calls = 0
+  await expect(new SearchHandler().execute({
+    state: { query: 'x' },
+    provider: { search: async () => { calls += 1; return [] } },
+    signal: controller.signal,
+  })).rejects.toMatchObject({ name: 'StageCancelledError', stageId: 'search' })
+  expect(calls).toBe(0)
+})
+
+it('search：执行中取消与 AbortError 均传播为类型化取消，不降级', async () => {
+  const h = new SearchHandler()
+  const controller = new AbortController()
+  const pending = h.execute({
+    state: { query: 'x' },
+    provider: {
+      search: () => new Promise<never>((_resolve, reject) => {
+        controller.signal.addEventListener('abort', () => { reject(new Error('aborted')) }, { once: true })
+      }),
+    },
+    signal: controller.signal,
+  })
+  controller.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'StageCancelledError', stageId: 'search' })
+
+  await expect(h.execute({
+    state: { query: 'x' },
+    provider: { search: async () => { throw new DOMException('aborted', 'AbortError') } },
+  })).rejects.toBeInstanceOf(StageCancelledError)
+  await expect(h.execute({
+    state: { query: 'x' },
+    provider: { search: async () => { throw new StageCancelledError('inner') } },
+  })).rejects.toMatchObject({ name: 'StageCancelledError', stageId: 'inner' })
+})
+
+it('keywords：LLM 失败与 JSON 解析失败降级', async () => {
+  const h = new KeywordsHandler()
+  const failing = await h.execute({
+    state: { extraction_result: 'x' },
+    provider: { callLLM: async () => { throw new Error('timeout') } },
+  })
+  expect(String(failing._error)).toMatch(/LLM 调用失败: timeout/)
+  const throwing = await h.execute({
+    state: { extraction_result: 'x' },
+    provider: { callLLM: async () => { throw 'boom' } },
+  })
+  expect(String(throwing._error)).toMatch(/LLM 调用失败: boom/)
+  const noKeywords = await h.execute({
+    state: { extraction_result: 'x' },
+    provider: { callLLM: async () => JSON.stringify({ other: [] }) },
+  })
+  expect(String(noKeywords._error)).toMatch(/keywords 不是数组/)
+})
+
+it('keywords：经 provider.llm 端口路由（schema/temperature 透传）', async () => {
+  const h = new KeywordsHandler()
+  const port: StageProvider = {
+    llm: {
+      stream: async function* () {
+        yield { type: 'delta', text: '{"keywords": ["关键词1"]}' }
+        yield { type: 'done' }
+      },
+    },
+  }
+  const out = await h.execute({ state: { extraction_result: 'x' }, provider: port })
+  expect(out.keywords).toEqual(['关键词1'])
+})
+
+it('compare：prior_art 缺 title/snippet 的格式化', async () => {
+  const h = new CompareHandler()
+  const out = await h.execute({
+    state: { claim: '特征 F1', prior_art: [{ url: 'https://example.com/d1' }] },
+    provider: {
+      callLLM: async () => JSON.stringify({ claim_chart: [{ feature: 'F1', prior_art_match: '', identical: false }] }),
+    },
+  })
+  expect(Array.isArray(out.claim_chart)).toBe(true)
+})
+
+it('compare：缺 diff_features / 缺 claim_chart / 失败路径', async () => {
+  const h = new CompareHandler()
+  const noDiff = await h.execute({
+    state: { claim: 'F1', prior_art: [] },
+    provider: { callLLM: async () => JSON.stringify({ claim_chart: [{ feature: 'F1' }] }) },
+  })
+  expect(noDiff.diff_features).toEqual([])
+
+  const noChart = await h.execute({
+    state: { claim: 'F1' },
+    provider: { callLLM: async () => '{"foo":1}' },
+  })
+  expect(String(noChart._error)).toMatch(/claim_chart 不是数组/)
+
+  const noProvider = await h.execute({ state: { claim: 'F1' }, provider: {} })
+  expect(String(noProvider._error)).toMatch(/未配置 LLM/)
+
+  const noClaim = await h.execute({ state: {}, provider: { callLLM: async () => '{}' } })
+  expect(String(noClaim._error)).toMatch(/权利要求为空/)
+
+  const failing = await h.execute({ state: { claim: 'F1' }, provider: { callLLM: async () => { throw new Error('x') } } })
+  expect(String(failing._error)).toMatch(/LLM 调用失败/)
+})
+
+it('novelty：无 LLM / 缺 assessments / 缺 conclusion', async () => {
+  const h = new NoveltyHandler()
+  const noProvider = await h.execute({ state: { features: ['F1'] }, provider: {} })
+  expect(String(noProvider._error)).toMatch(/未配置 LLM/)
+
+  const noAssessments = await h.execute({
+    state: { features: ['F1'] },
+    provider: { callLLM: async () => JSON.stringify({ conclusion: 'c' }) },
+  })
+  expect(String(noAssessments._error)).toMatch(/assessments 不是数组/)
+
+  const noConclusion = await h.execute({
+    state: { features: ['F1'] },
+    provider: { callLLM: async () => JSON.stringify({ assessments: [{ feature: 'F1', disclosed: false }] }) },
+  })
+  expect(noConclusion.novelty_conclusion).toBe('')
+
+  const failing = await h.execute({ state: { features: ['F1'] }, provider: { callLLM: async () => { throw new Error('x') } } })
+  expect(String(failing._error)).toMatch(/LLM 调用失败/)
+})

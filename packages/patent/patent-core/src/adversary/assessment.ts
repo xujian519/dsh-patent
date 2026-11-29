@@ -4,20 +4,20 @@
  * 从对立视角评估 response-plan 中每条策略的证据支撑强度。这是五步处理流程的第二步：
  * 独立证据评估。
  *
- * 当前实现为简化版本（确定性骨架）：
+ * 当前实现为确定性骨架：
  * - 检查 response-plan 是否覆盖了通知书的全部驳回理由
  * - 对每条策略检查其 claims 字段是否与 affectedClaims 有交集
  * - 未覆盖的理由或无交集的策略标记为分歧
  *
- * TODO：完整版应调用模型（通过 StageProvider.llm）对每条策略做独立证据评估，
- * 从对立视角判断证据支撑强度、论证逻辑是否充分。当前版本只做覆盖率检查。
+ * 设计边界：只做覆盖率与权项对齐检查，不调用模型。逐条策略的证据强度与论证逻辑
+ * 评估属于另一项能力决策；本模块不读取 `StageProvider.llm`，也不预留模型分支。
  */
 
 import type { AdversaryDispute, AdversaryOfficeAction, AdversaryPlanEntry } from './types.ts'
 import { GROUND_TO_STATUTE } from './types.ts'
 
 /**
- * 从对立视角评估答复计划的证据支撑强度（简化版）。
+ * 从对立视角评估答复计划的证据支撑强度（确定性覆盖判据）。
  *
  * 检查维度：
  * 1. 覆盖率：response-plan 是否覆盖了通知书的全部驳回理由

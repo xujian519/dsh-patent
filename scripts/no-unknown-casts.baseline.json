@@ -1395,12 +1395,6 @@
   "packages/patent/methodology/tests/loader-composition.spec.ts": {
     "2577e96b1bb379e2262039c566722773b3830ee1af7e028347c4b2c66eed0c08": 1
   },
-  "packages/patent/patent-core/tests/graph/graph-coverage.spec.ts": {
-    "0385e0b88bf0830cf9811c44c87719f1652e2c5804ddc88e79e071b002a0a260": 1
-  },
-  "packages/patent/patent-core/tests/misc-coverage.spec.ts": {
-    "05cc92882d8ece88157403637f13e16992c061a7dde90bbae606f6adfdde28a6": 1
-  },
   "packages/patent/patent-data/tests/loader-composition.spec.ts": {
     "59c63f734e8bba862325f776e3fcbebd78a84cfb4161f8df41c216950d9bf351": 1
   },
@@ -1443,11 +1437,6 @@
   "packages/patent/patent-rule/tests/post-execute.spec.ts": {
     "2ecef07ddcf6e7c24d345fbaa58cadc0dbed7711a5e4e288c46b2a8ea997b069": 1
   },
-  "packages/patent/patent-teams/src/tools.ts": {
-    "34a9689e9a38a4aff15b9f62d17e8f0ee46deb3d4f1dde4c2fc919efb86e5997": 1,
-    "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 2,
-    "79ac059a59208f12e73f528595641fac477b4e706ad62d1097fb14174e5543e1": 1
-  },
   "packages/patent/patent-teams/tests/composition-dispose.spec.ts": {
     "63f2d8c98997a53d478af61c8613b1cd7c87f04d49a05fd6e289dd6a8c9f1752": 1
   },
@@ -1465,10 +1454,6 @@
   },
   "packages/patent/patent-teams/tests/scheduler.spec.ts": {
     "64c0d8d938f83f5b85d418708ea04ee18a24bb27d429568010a97fa385b1071a": 1
-  },
-  "packages/patent/patent-teams/tests/service-coverage.spec.ts": {
-    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 4,
-    "d0f05103307c96a12d8b9b56ea71164bef7eb89263d02260dbdbd4da7ac43e53": 1
   },
   "packages/patent/patent-teams/tests/service.spec.ts": {
     "c21ba70a2d7ba06eadfeeccd28dce450bcc372cf6780820402ed2d184aa682bc": 1
@@ -1572,14 +1557,6 @@
     "7fe58280287ff63d40e979e72329f975e11015a95e9a8eec207a5a78748d3c89": 1,
     "8f6902c099cfcd2b73fc590b52ac7fd940ab1557289a1886696500553580304f": 2,
     "a0792e186bd4ba8c33af069089170a23f5869f2c1f929f7d89dc2b8b1e4d50e5": 3
-  },
-  "packages/patent/tool-literature/src/tool/paper-list-sources.ts": {
-    "63d9216a53262d6b994a031b6b7fa421bca5f98bca60391cfc0ba1e096b8653d": 1,
-    "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 1
-  },
-  "packages/patent/tool-literature/src/tool/paper-search.ts": {
-    "2e11a0e11634d12c26752515dab7c7438d9f789ecff401650134b64286ffea61": 1,
-    "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 1
   },
   "packages/patent/tool-literature/tests/loader-composition.spec.ts": {
     "59c63f734e8bba862325f776e3fcbebd78a84cfb4161f8df41c216950d9bf351": 1
@@ -2283,5 +2260,20 @@
   },
   "website/tests/raw-markdown.spec.ts": {
     "016337c62f55ffcdfc006da693aaf9bb20c3bb49260939c0d50191117c48934e": 1
+  },
+  "packages/patent/patent-core/tests/misc-reasoning-checker.spec.ts": {
+    "05cc92882d8ece88157403637f13e16992c061a7dde90bbae606f6adfdde28a6": 1
+  },
+  "packages/patent/patent-core/tests/graph/state-merge.spec.ts": {
+    "0385e0b88bf0830cf9811c44c87719f1652e2c5804ddc88e79e071b002a0a260": 1
+  },
+  "packages/patent/patent-teams/tests/service-coverage-members.spec.ts": {
+    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 1
+  },
+  "packages/patent/patent-teams/tests/service-coverage-tasks.spec.ts": {
+    "c6d66a235c6a6be06af392f9f733ce87375f63944788d341058b3ea9eae11f48": 3
+  },
+  "packages/patent/patent-teams/tests/support/service-harness.ts": {
+    "d0f05103307c96a12d8b9b56ea71164bef7eb89263d02260dbdbd4da7ac43e53": 1
   }
 }

@@ -14,8 +14,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { numberList, recordList, recordString, recordText, recordValue } from './internal/json-read.ts'
 import { toJsonValue } from './internal/json-value.ts'
 import {
@@ -30,13 +29,8 @@ export type ParseOfficeActionInput = {
   text: string
 }
 
-/** Output of the parse_office_action tool. */
-export type ParseOfficeActionOutput = {
-  /** Structured result (ParsedOfficeAction, JSON-safe). */
-  parsed: JsonValue
-  /** Chinese summary of the parsed facts. */
-  summary: string
-}
+/** Output of the parse_office_action tool, inferred from its output schema. */
+export type ParseOfficeActionOutput = InferValue<typeof PARSE_OFFICE_ACTION_OUTPUT_SCHEMA>
 
 const DESCRIPTION = [
   '确定性解析审查意见通知书（不调用模型）：识别驳回类型（专利法 22.2 新颖性、22.3 创造性、26.3 公开不充分、26.4 不清楚或不支持、33 条修改超范围、形式缺陷；',
@@ -60,8 +54,20 @@ function renderCitation(reference: unknown): string {
   return `- ${recordText(reference, 'documentNumber')}（${relevancyText}）→ 同句提到的权项: ${claimText}`
 }
 
+/** Output schema of `parse_office_action`; the exported output type is inferred from it. */
+const PARSE_OFFICE_ACTION_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    /** Structured result (ParsedOfficeAction, JSON-safe). */
+    parsed: { type: 'json', required: true },
+    /** Chinese summary of the parsed facts. */
+    summary: { type: 'string', required: true },
+  },
+} as const
+
 /** Render the canonical parse value into model-facing prose. */
-function renderParseOfficeAction(value: { parsed: unknown; summary: string }): string {
+function renderParseOfficeAction(value: ParseOfficeActionOutput): string {
   const citations = recordList(value.parsed, 'citations')
   const citationLines = citations.length > 0
     ? ['## 引用文献逐条（权项为同句共现，非权威对应）', ...citations.map(renderCitation)]
@@ -85,14 +91,7 @@ export function createParseOfficeActionTool(): ToolDefinition {
       text: { type: 'string', required: true, description: '审查意见通知书正文（含驳回条款与引用文献的原文）。' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          parsed: { type: 'json', required: true },
-          summary: { type: 'string', required: true },
-        },
-      },
+      schema: PARSE_OFFICE_ACTION_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderParseOfficeAction(value) }],
     },
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute

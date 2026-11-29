@@ -2946,7 +2946,7 @@ triz 在无参数时列出 40 条发明原理与 39 个工程参数，并在给�
     },
     "query": {
       "type": "string",
-      "description": "Search query in the database's native syntax. Be specific; arXiv supports fielded syntax like `ti:transformer`."
+      "description": "Search query. A leading arXiv field prefix (`ti:`, `au:`, `abs:`, `cat:`, …) is sent as native fielded syntax; any other query is sent as one quoted `all:` phrase, so punctuation is literal. Other sources take free text."
     },
     "limit": {
       "type": "number",
@@ -6784,7 +6784,7 @@ Usage notes:
 
 ### `patent_workflow_run`
 
-自动执行声明式专利工作流（原子阶段）或领域图。Manifest 路径：8 个内置 manifest——patent_disclosure_v1（PFE 抽取 → 在先技术检索 → 逐特征新颖性 → 权利要求策略 → 确定性权利要求草稿 → 说明书与形式检查 → 换位审查（按缺口回退） → 法条缺口 → 审批门）、patent_novelty_v1、patent_inventiveness_v1（三步法）、patent_patentability_v1、patent_oa_response_v1（通知书解析 → 权利要求对照表 → 答复计划 → 草稿撰写 → 按篇幅预算删减 → 反套话门 → 对立复核 → 答复自检 → 审批）、patent_invalidation_v1（无效理由 → 对照表 → 新颖性与创造性）、patent_reexamination_v1（驳回理由 → 对照表 → 新颖性与创造性）、patent_infringement_v1（对照表 → 全面覆盖/等同核验 → 报告）。图路径（graph=novelty|inventiveness|enablement|citation-check）：一次调用运行完整领域图（LLM 节点 + 专利检索 + 确定性规则门）；citation-check 为确定性纯函数图，校验结论文本（inventiveness_conclusion/novelty_report/text）中的每个 `D<id>`/专利号引用均出现在 priorArt（以 JSON 数组传入）中。以 input 提供材料；当权利要求文本不应混入该材料时，另以 claims 单独传入。为说明书阶段传入 title/abstract/patentType/hasDrawings/figureAnalysis/drawingCount/abstractFigureNumber；实用新型无附图会使形式检查失败，未完成草案（含占位章节）会使 spec-check 失败，未传项出现在 spec_not_assessed。传 conflictingApplications（JSON 数组）运行 A22.2 第二句的抵触申请排查；条目需提供 filingDate/publicationDate 与调用方判定的 sameInvention 布尔值。抵触申请在目标申请日以前提出、在申请日以后公布，现有技术检索按定义找不到它们。传 evidence（JSON 数组）与 evidenceDeadline 运行无效/复审的 evidence-check 阶段；它报告形式缺陷、无正当理由的逾期提交、不早于截止日的公开日，以及未关联理由或权项的证据。manifest 审批门有两种走向：部署打开 approveStageGates 时，前台运行在门前向审批服务取用户决策，放行即继续，拒绝则带结果名暂停（此类调用拒绝 approveStageIds，模型无法自行声明已放行）；未打开时暂停，等待再次调用并以 approveStageIds 续跑；有 caseId 与已保存恢复点时从审批门继续并复用门前产出，否则整次重跑。打开开关时后台运行仍在门前暂停，因为审批服务只在开着的回合内应答；需在前台重跑让门询问。图路径在检查点暂停，再次调用时以 resumeCheckpointId 继续。提供 caseId 时，运行结果、Mermaid 图与图检查点持久化于 `<caseDir>/workflow-runs/`。需要模型端口。manifest 运行会占用当前回合直到跑完或在审批门暂停；需要立即拿到 job id 并继续其它工作（用 job_output 收集；job_kill 在下一个阶段边界停止它）时传 run_in_background: true；图路径仅支持前台执行。
+自动执行声明式专利工作流（原子阶段）或领域图。Manifest 路径：8 个内置 manifest——patent_disclosure_v1（PFE 抽取 → 在先技术检索 → 逐特征新颖性 → 权利要求策略 → 确定性权利要求草稿 → 说明书与形式检查 → 换位审查（按缺口回退） → 法条缺口 → 审批门）、patent_novelty_v1、patent_inventiveness_v1（三步法）、patent_patentability_v1、patent_oa_response_v1（通知书解析 → 权利要求对照表 → 答复计划 → 草稿撰写 → 按篇幅预算删减 → 反套话门 → 对立复核 → 答复自检 → 审批）、patent_invalidation_v1（无效理由 → 对照表 → 新颖性与创造性）、patent_reexamination_v1（驳回理由 → 对照表 → 新颖性与创造性）、patent_infringement_v1（对照表 → 全面覆盖/等同核验 → 报告）。图路径（graph=novelty|inventiveness|enablement|citation-check）：一次调用运行完整领域图（LLM 节点 + 专利检索 + 确定性规则门）；citation-check 为确定性纯函数图，校验结论文本（inventiveness_conclusion/novelty_report/text）中的每个 `D<id>`/专利号引用均出现在 priorArt（以数组传入）中。以 input 提供材料；当权利要求文本不应混入该材料时，另以 claims 单独传入。为说明书阶段传入 title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber；实用新型无附图会使形式检查失败，未完成草案（含占位章节）会使 spec-check 失败，未传项出现在 spec_not_assessed。传 conflictingApplications（数组）运行 A22.2 第二句的抵触申请排查；条目需提供 filingDate/publicationDate 与调用方判定的 sameInvention 布尔值。抵触申请在目标申请日以前提出、在申请日以后公布，现有技术检索按定义找不到它们。传 evidence（数组）与 evidenceDeadline 运行无效/复审的 evidence-check 阶段；它报告形式缺陷、无正当理由的逾期提交、不早于截止日的公开日，以及未关联理由或权项的证据。manifest 审批门有两种走向：部署打开 approveStageGates 时，前台运行在门前向审批服务取用户决策，放行即继续，拒绝则带结果名暂停（此类调用拒绝 approveStageIds，模型无法自行声明已放行）；未打开时暂停，等待再次调用并以 approveStageIds 续跑；有 caseId 与已保存恢复点时从审批门继续并复用门前产出，否则整次重跑。打开开关时后台运行仍在门前暂停，因为审批服务只在开着的回合内应答；需在前台重跑让门询问。图路径在检查点暂停，再次调用时以 resumeCheckpointId 继续。提供 caseId 时，运行结果、Mermaid 图与图检查点持久化于 `<caseDir>/workflow-runs/`。需要模型端口。manifest 运行会占用当前回合直到跑完或在审批门暂停；需要立即拿到 job id 并继续其它工作（用 job_output 收集；job_kill 在下一个阶段边界停止它）时传 run_in_background: true；图路径仅支持前台执行。
 
 ```json
 {
@@ -6856,8 +6856,50 @@ Usage notes:
       "description": "Whether the application has drawings; the specification checker infers it from figure numbers and figure analysis when omitted."
     },
     "figureAnalysis": {
-      "type": "string",
-      "description": "Figure-analysis entries as a JSON array: {figureNumber?, usable, components:[{refNumber}]}. Enables drawing-mark consistency checks."
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "figureNumber": {
+                "type": "integer",
+                "description": "Figure number (positive)."
+              },
+              "usable": {
+                "type": "boolean",
+                "description": "Whether the figure is usable."
+              },
+              "components": {
+                "type": "array",
+                "description": "Reference numbers visible in the figure.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "refNumber": {
+                      "type": "string",
+                      "description": "Reference number as printed in the figure."
+                    }
+                  },
+                  "required": [
+                    "refNumber"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "usable",
+              "components"
+            ]
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Figure-analysis entries `{figureNumber?, usable, components:[{refNumber}]}`. Enables drawing-mark consistency checks."
     },
     "figureFiles": {
       "type": "array",
@@ -6883,24 +6925,68 @@ Usage notes:
       "description": "Earliest priority date. The earlier of it and filingDate becomes the prior-art cutoff."
     },
     "chartTargets": {
-      "type": "string",
-      "description": "claim-chart target objects JSON (default empty)."
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "claim-chart target objects (default empty)."
     },
     "maxResults": {
       "type": "number",
       "description": "Max prior-art search results (default 5)."
     },
     "priorArt": {
-      "type": "string",
-      "description": "Existing prior-art evidence entries as a JSON array. citation-check grounds citations against these; prior-art-filter reads publicationDate (yyyy-MM-dd), a24Exception (A24.1–A24.4), and a24DisclosureSource (applicant|derived-from-applicant|unauthorized-disclosure) when the entries reach its stage, and measures the grace period from the earliest priorityDate."
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Existing prior-art evidence entries as an array. citation-check grounds citations against these; prior-art-filter reads publicationDate (yyyy-MM-dd), a24Exception (A24.1–A24.4), and a24DisclosureSource (applicant|derived-from-applicant|unauthorized-disclosure) when the entries reach its stage, and measures the grace period from the earliest priorityDate."
     },
     "conflictingApplications": {
-      "type": "string",
-      "description": "Conflicting-application candidates as a JSON array. Each entry carries filingDate and publicationDate (yyyy-MM-dd), optional priorityDate, and sameInvention (boolean, judged by the caller). The conflicting-application stage applies A22.2 second sentence: filed before the target date, published on or after it, same invention."
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Conflicting-application candidates as an array. Each entry carries filingDate and publicationDate (yyyy-MM-dd), optional priorityDate, and sameInvention (boolean, judged by the caller). The conflicting-application stage applies A22.2 second sentence: filed before the target date, published on or after it, same invention."
     },
     "evidence": {
-      "type": "string",
-      "description": "Evidence entries as a JSON array for the invalidation/reexamination evidence-check stage. Entries may carry title/name, type (现有技术/外文证据/域外证据/证人证言...), sourceUri, submittedAt, publicationDate, translated, notarized, legalized, witness, grounds/claimRefs, contentHash+snippet. Late entries without lateJustification are blocking findings."
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Evidence entries as an array for the invalidation/reexamination evidence-check stage. Entries may carry title/name, type (现有技术/外文证据/域外证据/证人证言...), sourceUri, submittedAt, publicationDate, translated, notarized, legalized, witness, grounds/claimRefs, contentHash+snippet. Late entries without lateJustification are blocking findings."
     },
     "evidenceDeadline": {
       "type": "string",
@@ -6919,8 +7005,35 @@ Usage notes:
       "description": "Whether a right-recovery procedure was filed for a late reexamination request."
     },
     "priorInvalidationDecision": {
-      "type": "string",
-      "description": "The earlier invalidation decision this request may repeat, as JSON `{ grounds: string[], evidenceIds?: string[] }`; ground ids are the grounds stage vocabulary (novelty, inventiveness, disclosure, claim-clarity, amendment, utility-model-subject-matter), and evidenceIds use each evidence entry id (id, evidenceId, publication number, patent number, title, or name, in that order). admissibility blocks a request whose grounds and evidence both match it, and warns when only one side matches."
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grounds": {
+              "type": "array",
+              "description": "Ground ids from the grounds stage vocabulary (novelty, inventiveness, disclosure, claim-clarity, amendment, utility-model-subject-matter).",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidenceIds": {
+              "type": "array",
+              "description": "Evidence ids the earlier decision relied on.",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "grounds"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "The earlier invalidation decision this request may repeat, as `{ grounds: string[], evidenceIds?: string[] }`; ground ids are the grounds stage vocabulary (novelty, inventiveness, disclosure, claim-clarity, amendment, utility-model-subject-matter), and evidenceIds use each evidence entry id (id, evidenceId, publication number, patent number, title, or name, in that order). admissibility blocks a request whose grounds and evidence both match it, and warns when only one side matches."
     },
     "requester": {
       "type": "string",
@@ -9638,7 +9751,7 @@ Source: [`packages/patent/writing-patterns/src/index.ts`](../packages/patent/wri
   "properties": {
     "category": {
       "type": "string",
-      "description": "Pattern category: oa_inventiveness (OA 答复-创造性), oa_novelty (OA 答复-新颖性), oa_clarity (OA 答复-不清楚), claim_drafting (权利要求撰写), spec_drafting (说明书撰写), disclosure (技术交底书), invalidation (无效请求), ipc_strategy (IPC 策略), embodiment (具体实施方式)",
+      "description": "Pattern category: oa_inventiveness (OA 答复-创造性), oa_novelty (OA 答复-新颖性), oa_clarity (OA 答复-不清楚), claim_drafting (权利要求撰写), spec_drafting (说明书撰写), disclosure (技术交底书), invalidation (无效请求), ipc_strategy (IPC 策略), embodiment (具体实施方式). In search mode it filters the keyword search; in match mode it acts as the case type used for scoring; in category mode it is the category being listed.",
       "enum": [
         "oa_inventiveness",
         "oa_novelty",

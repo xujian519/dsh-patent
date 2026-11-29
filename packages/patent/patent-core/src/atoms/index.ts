@@ -81,7 +81,13 @@ import { globalStageHandlerRegistry } from './handler.ts'
 import * as builtin from './handlers/builtin/index.ts'
 
 /**
- * 将 34 个内置原子（契约 + 运行时）注册进全局注册表。幂等：同名覆盖。
+ * 将 34 个内置原子（契约 + 运行时）注册进全局注册表。幂等：同名覆盖，重复调用
+ * 不新增条目。
+ *
+ * 这是 Cordis「注册即 effect」约定的一处进程级例外：内置原子归 patent-core 所有，
+ * `PatentWorkflow` 构造函数与 `patent-tools` 的插件装配各自调用本函数共享同一份
+ * 全局注册。返回 disposer 会让先卸载的一方删除另一方仍在使用的原子，因此本函数
+ * 不提供撤销路径，注册随进程存续。
  *
  * 随包的 8 个 manifest 引用其中 32 个；`compare` 与 `reasoning` 是通用扩展原子，
  * 供经 `ctx.patentWorkflow.runWorkflow` 传入自定义 manifest 的调用方使用。

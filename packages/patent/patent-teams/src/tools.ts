@@ -10,12 +10,65 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { assertNever, toJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { defaultRoleContracts } from '@deepseek-ai/dsh-patent-workflow'
 import { callingAgent, type PatentTeamsArchive, type PatentTeamsService, type PatentTeamsStatus } from './service.ts'
 import { requireTeamApproval } from './approval.ts'
 import { TEAM_WAIT_DEFAULT_MS, TEAM_WAIT_MAX_MS, TEAM_WAIT_MIN_MS } from './team-activity.ts'
+
+/**
+ * Narrow an open tool result to the status payload.
+ * The service builds every field; the guard distinguishes the snapshot from a
+ * value an around-dispatch wrapper rewrote before the result was rendered.
+ * @param value - candidate tool result.
+ * @returns whether the value carries the status fields the renderer reads.
+ */
+function isStatusSnapshot(value: unknown): value is PatentTeamsStatus {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  if (!('team_name' in value) || typeof value.team_name !== 'string') return false
+  if (!('viewer' in value) || typeof value.viewer !== 'string') return false
+  return 'members' in value && Array.isArray(value.members)
+    && 'tasks' in value && Array.isArray(value.tasks)
+    && 'captain_inbox' in value && Array.isArray(value.captain_inbox)
+    && 'member_inboxes' in value && typeof value.member_inboxes === 'object' && value.member_inboxes !== null
+}
+
+/**
+ * Narrow an open tool result to the archive payload.
+ * @param value - candidate tool result.
+ * @returns whether the value carries either archive mode the renderer handles.
+ */
+function isArchiveSnapshot(value: unknown): value is PatentTeamsArchive {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || !('mode' in value)) return false
+  if (value.mode === 'list') return 'teams' in value && Array.isArray(value.teams)
+  if (value.mode === 'detail') {
+    if (!('team' in value) || typeof value.team !== 'object' || value.team === null || Array.isArray(value.team)) {
+      return false
+    }
+    const team = value.team
+    return 'team_name' in team && typeof team.team_name === 'string'
+      && 'team_id' in team && typeof team.team_id === 'string'
+      && 'members' in team && Array.isArray(team.members)
+      && 'tasks' in team && Array.isArray(team.tasks)
+  }
+  return false
+}
+
+/**
+ * Convert a service result into the JSON object the open output schema declares.
+ * @param value - service result.
+ * @param tool - tool name used in the failure message.
+ * @returns the detached JSON object.
+ * @throws Error when the service returned a non-object.
+ */
+function jsonObject(value: unknown, tool: string): Record<string, JsonValue> {
+  const json = toJsonValue(value)
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    throw new Error(`${tool} produced a non-object result`)
+  }
+  return json
+}
 
 /** Every `patent_teams_*` tool name in registration order. */
 export const PATENT_TEAMS_TOOL_NAMES = [
@@ -483,15 +536,13 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService, 
     parameters: {},
     output: {
       schema: { type: 'object', additionalProperties: true, properties: {} },
-      render: (_args, value) => [{
-        type: 'text',
-        text: renderStatus(value as unknown as PatentTeamsStatus),
-      }],
+      render: (_args, value) => {
+        if (!isStatusSnapshot(value)) throw new Error('patent_teams_status returned an unexpected result')
+        return [{ type: 'text', text: renderStatus(value) }]
+      },
     },
     async execute(_args, exec) {
-      // The schema stays open (additionalProperties) while the service type
-      // keeps every field named; the cast bridges the open-output contract.
-      return (await teams.status(callingAgent(exec), exec.signal)) as unknown as Record<string, JsonValue>
+      return jsonObject(await teams.status(callingAgent(exec), exec.signal), 'patent_teams_status')
     },
   }))
 
@@ -507,15 +558,13 @@ function registerReportAndArchiveTools(ctx: Context, teams: PatentTeamsService, 
         additionalProperties: true,
         properties: {},
       },
-      render: (_args, value) => [{
-        type: 'text',
-        text: renderArchive(value as unknown as PatentTeamsArchive),
-      }],
+      render: (_args, value) => {
+        if (!isArchiveSnapshot(value)) throw new Error('patent_teams_archive returned an unexpected result')
+        return [{ type: 'text', text: renderArchive(value) }]
+      },
     },
     async execute(args, exec) {
-      // Same open-schema bridge as patent_teams_status: the service type keeps
-      // every field named while the catalog schema stays open.
-      return (await teams.archive(callingAgent(exec), args.team_id)) as unknown as Record<string, JsonValue>
+      return jsonObject(await teams.archive(callingAgent(exec), args.team_id), 'patent_teams_archive')
     },
   }))
 

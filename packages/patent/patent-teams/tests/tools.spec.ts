@@ -220,6 +220,34 @@ describe('registerPatentTeamsTools', () => {
       .toBe('Team "Alpha" deleted.')
   })
 
+  it('rejects malformed persisted results and non-object service returns', async () => {
+    const ctx = new Context()
+    const service = makeService()
+    const tools = register(ctx, service)
+    const render = (name: string, value: unknown): string =>
+      tools.get(name)!.output.render({}, value as never).map(block => block.text).join('\n')
+
+    expect(() => render('patent_teams_status', null)).toThrow('unexpected result')
+    expect(() => render('patent_teams_status', {})).toThrow('unexpected result')
+    expect(() => render('patent_teams_status', { team_name: 'Alpha' })).toThrow('unexpected result')
+    expect(() => render('patent_teams_status', { team_name: 'Alpha', viewer: 'captain' })).toThrow('unexpected result')
+    expect(() => render('patent_teams_status', { team_name: 'Alpha', viewer: 'captain', members: [] })).toThrow('unexpected result')
+    expect(() => render('patent_teams_status', { team_name: 'Alpha', viewer: 'captain', members: [], tasks: [] })).toThrow('unexpected result')
+    expect(() => render('patent_teams_status', { team_name: 'Alpha', viewer: 'captain', members: [], tasks: [], captain_inbox: [] }))
+      .toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', [])).toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', {})).toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', { mode: 'list' })).toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', { mode: 'detail', team: null })).toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', { mode: 'detail', team: {} })).toThrow('unexpected result')
+    expect(() => render('patent_teams_archive', { mode: 'other' })).toThrow('unexpected result')
+
+    service.status.mockResolvedValueOnce(null as never)
+    const exec = { agent: makeAgent(), signal: new AbortController().signal } as ToolRunContext
+    await expect(tools.get('patent_teams_status')!.execute({} as never, exec))
+      .rejects.toThrow('patent_teams_status produced a non-object result')
+  })
+
   it('renders the full status snapshot text', async () => {
     const ctx = new Context()
     const tools = register(ctx, makeService())

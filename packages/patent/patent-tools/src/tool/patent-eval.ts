@@ -8,7 +8,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { evaluatePatentContent } from '@deepseek-ai/dsh-patent-core'
 import type { PatentEvalMode } from '@deepseek-ai/dsh-patent-core'
 import { recordEntries, recordFlag, recordNumberOr, recordString } from './internal/json-read.ts'
@@ -29,8 +29,15 @@ export type PatentEvalInput = {
 
 const DESCRIPTION = '评估专利相关产出的质量（报告/检索/流程/引用/综合）。返回结构化评分和通过/失败判定。支持 5 种评估模式（report/retrieval/workflow/citations/comprehensive），在提交人工复核前使用可提前发现质量问题。'
 
+/**
+ * 渲染函数接收的模型可见值，由输出 schema 推导。领域层的 `PatentEvalOutput`
+ * 把 `details` 收窄为评分维度，而 schema 只能把该字段描述为开放 JSON 对象；
+ * schema 仍是工具输出契约的唯一真源。
+ */
+type PatentEvalToolOutput = InferValue<typeof PATENT_EVAL_OUTPUT_SCHEMA>
+
 /** Render the canonical evaluation value into model-facing prose. */
-function renderEval(value: { summary: string; details: unknown }): string {
+function renderEval(value: PatentEvalToolOutput): string {
   const parts = [value.summary]
   for (const [key, dim] of recordEntries(value.details)) {
     const extra = recordString(dim, 'details')
@@ -38,6 +45,20 @@ function renderEval(value: { summary: string; details: unknown }): string {
   }
   return parts.join('\n')
 }
+
+/** Output schema of `patent_eval`; the render value type is inferred from it. */
+const PATENT_EVAL_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    mode: { type: 'string', required: true },
+    score: { type: 'number', required: true },
+    passed: { type: 'boolean', required: true },
+    details: { type: 'json', required: true },
+    summary: { type: 'string', required: true },
+    searchStrategy: { type: 'json' },
+  },
+} as const
 
 /**
  * Build the `patent_eval` tool (pure, no dependencies).
@@ -53,18 +74,7 @@ export function createPatentEvalTool(): ToolDefinition {
       required_citations: { type: 'array', items: { type: 'string' }, description: '要求必须包含的法条引用列表（如 ["第二十二条第二款", "第二十二条第三款"]）' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          mode: { type: 'string', required: true },
-          score: { type: 'number', required: true },
-          passed: { type: 'boolean', required: true },
-          details: { type: 'json', required: true },
-          summary: { type: 'string', required: true },
-          searchStrategy: { type: 'json' },
-        },
-      },
+      schema: PATENT_EVAL_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderEval(value) }],
     },
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute

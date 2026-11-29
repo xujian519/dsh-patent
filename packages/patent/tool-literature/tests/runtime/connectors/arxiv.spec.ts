@@ -67,11 +67,11 @@ describe('arxiv connector', () => {
     expect(first.url).toBe('http://arxiv.org/abs/1706.03762v7')
     expect(first.extra?.pdf).toBe('http://arxiv.org/pdf/1706.03762v7')
     expect(first.summary?.includes('dominant sequence')).toBe(true)
-    expect(url.includes('search_query=all%3Aattention%20is%20all%20you%20need')).toBe(true)
+    expect(url.includes('search_query=all%3A%22attention%20is%20all%20you%20need%22')).toBe(true)
     expect(url.includes('max_results=10')).toBe(true)
   })
 
-  it('wraps bare queries in all: but passes fielded queries through', async () => {
+  it('wraps bare queries in a quoted all: phrase but passes fielded queries through', async () => {
     const urls: string[] = []
     const connector = makeConnector(async (input: RequestInfo | URL) => {
       urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
@@ -83,7 +83,27 @@ describe('arxiv connector', () => {
     expect(urls[0]!.includes('all%3A')).toBe(false)
 
     await connector.search('quantum computing')
-    expect(urls[1]!.includes('search_query=all%3Aquantum%20computing')).toBe(true)
+    expect(urls[1]!.includes('search_query=all%3A%22quantum%20computing%22')).toBe(true)
+  })
+
+  it('keeps free-text punctuation and boolean words literal', async () => {
+    const urls: string[] = []
+    const connector = makeConnector(async (input: RequestInfo | URL) => {
+      urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      return atomResponse(EMPTY_FEED)
+    })
+
+    await connector.search('  graph   neural network: a survey  ')
+    expect(urls[0]!.includes('search_query=all%3A%22graph%20neural%20network%3A%20a%20survey%22')).toBe(true)
+
+    await connector.search('"attention" AND OR')
+    expect(urls[1]!.includes('search_query=all%3A%22%5C%22attention%5C%22%20AND%20OR%22')).toBe(true)
+
+    await connector.search('a\\b')
+    expect(urls[2]!.includes('search_query=all%3A%22a%5C%5Cb%22')).toBe(true)
+
+    await connector.search('ti:transformer')
+    expect(urls[3]!.includes('search_query=ti%3Atransformer')).toBe(true)
   })
 
   it('clamps limit to 50', async () => {

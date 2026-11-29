@@ -87,7 +87,7 @@ Schemastery 配置，所有字段可选。
 | `approveStageGates` | boolean | `false` | 前台 manifest 运行到达 `approval-gate` 时向本部署的 `approval` 服务取一次决策：放行则继续，拒绝、取消、无应答者或 `never` 策略都会带结果名暂停。开启时任何运行方式都拒绝 `approveStageIds`，包括后台运行，模型无法自行声明已放行。后台运行仍在审批门暂停，因为审批服务只在开着的回合内应答；需要决策时改在前台重跑。 |
 | `noteDir` | string | `<workspace>/99-知识库` | `knowledge_note_save` 的知识笔记目录。绝对路径，或相对于 `sandboxPolicy.workspaceRoot`。没有该根时加载失败。 |
 | `figureIndexFile` | string | `<workspace>/.sati/figures-index.json` | 附图索引文件：`analyze_patent_figure` 写入条目、`search_patent_figure` 检索。绝对路径，或相对于工作区根。 |
-| `figureNumeralsFile` | string | `<workspace>/.sati/figure-numerals.json` | 作用域级标号表（权威标记源）：`generate_patent_figure` 读取它续号并写入本图所画标号，`add_patent_figure_references` 读取它补全标号，`validate_specification` 以其条目作为 `numeral_table`。绝对路径，或相对于工作区根。 |
+| `figureNumeralsFile` | string | `<workspace>/.sati/figure-numerals.json` | 作用域级标号表（权威标记源）：`generate_patent_figure` 读取它续号并写入本图所画标号，`add_patent_figure_references` 读取它补全标号，`validate_specification` 以其条目作为 `numeral_table`。条目另带可选的 `figureNumbers`、`specParagraphs` 与 `claimNumbers`；同号合并时取并集、去重并排序，文件版本保持 1，旧表无需迁移即可读取。绝对路径，或相对于工作区根。 |
 | `chemistryIndexFile` | string | `<workspace>/.sati/chemistry-index.json` | `recognize_chemical_structure` 写入的化学索引文件。绝对路径，或相对于工作区根。 |
 | `graphvizExecutable` | string | 自动探测 | `dot` 可执行路径覆盖；探测顺序：覆盖值 → `DSH_GRAPHVIZ_DOT` → 平台候选路径 → `PATH`。 |
 | `graphvizRenderTimeoutMs` | number | `60000` | CLI `dot` 单次渲染的超时；WASM 引擎为同步渲染，不受它约束。 |

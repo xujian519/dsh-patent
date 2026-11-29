@@ -4,6 +4,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 /**
@@ -57,6 +58,11 @@ export interface FilingContent {
   figures: string[]
   /** 「摘要附图」节所用图号：`figures` 的 0 起下标；缺省 0，即第 1 张。 */
   abstractFigureIndex?: number
+  /**
+   * 专利类型；缺省时不判定实用新型的照片/位图禁令。
+   * 实用新型的附图必须是线稿；发明与未声明类型遇到位图只给提示。
+   */
+  patentType?: PatentType
 }
 
 /** 一节实际承载的内容量，用于核对内容落进了正确的节。 */

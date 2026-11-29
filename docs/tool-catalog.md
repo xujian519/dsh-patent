@@ -7671,6 +7671,14 @@ Render a patent-attorney deliverable (patentability opinion, search report, OA r
               "type": "string",
               "description": "Optional decimal figure number. Omit it when figureFiles is empty."
             },
+            "patentType": {
+              "type": "string",
+              "description": "Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.",
+              "enum": [
+                "invention",
+                "utility_model"
+              ]
+            },
             "sections": {
               "type": "object",
               "additionalProperties": false,
@@ -8432,7 +8440,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
 
 ### `build_patent_filing`
 
-把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。
+把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。
 
 ```json
 {
@@ -8499,6 +8507,14 @@ render_patent_document renders patent deliverables (claims/specification/search 
         "abstractFigure": {
           "type": "string",
           "description": "Optional decimal figure number. Omit it when figureFiles is empty."
+        },
+        "patentType": {
+          "type": "string",
+          "description": "Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.",
+          "enum": [
+            "invention",
+            "utility_model"
+          ]
         },
         "sections": {
           "type": "object",

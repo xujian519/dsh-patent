@@ -977,15 +977,18 @@ describe('figure caption gate', () => {
         dir,
         new AbortController().signal,
       )
-      expect(undeclared.warnings).toEqual([`位图无法核验图号：${figure}；如该图已有图号，请用 captionInImage 逐图声明`])
+      expect(undeclared.warnings).toEqual([
+        `未声明专利类型（draft.patentType），无法判断照片例外：${figure}；实用新型不得使用位图`,
+        `位图无法核验图号：${figure}；如该图已有图号，请用 captionInImage 逐图声明`,
+      ])
 
       const declared = await buildFiling(
-        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir, captionInImage: [true] },
+        { content: { ...CONTENT, figures: [figure], patentType: 'invention' }, outputName: 'x', outputDir: dir, captionInImage: [true] },
         buildOptions(answering({ 'build.py': buildReport() }).spawner),
         dir,
         new AbortController().signal,
       )
-      expect(declared.warnings).toEqual([])
+      expect(declared.warnings).toEqual([`附图包含位图/照片：${figure}；发明申请允许，改为实用新型时必须替换为线稿`])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1028,6 +1031,70 @@ describe('figure caption gate', () => {
         new AbortController().signal,
       )).rejects.toThrow(/读取附图失败：.*bad\.svg/)
       expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('utility model photo gate', () => {
+  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>'
+
+  /** 一张位图或线稿的临时路径。 */
+  function figureFile(body: string, name: string): { dir: string; figure: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-photo-'))
+    const figure = join(dir, name)
+    writeFileSync(figure, body)
+    return { dir, figure }
+  }
+
+  it('rejects a utility model that has only a bitmap before any engine runs', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'utility_model' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/实用新型附图不得使用照片或位图：.*fig\.png.*7\.3\(1\)/)
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('warns for an invention bitmap and still builds', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner } = answering({ 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'invention' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings.some(warning => warning.includes('发明申请允许'))).toBe(true)
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts a utility model with svg line art', async () => {
+    const { dir, figure } = figureFile(CAPTIONED_SVG, 'fig.svg')
+    const { spawner } = answering({
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: ['/work/figures/out.png'] }),
+      'build.py': buildReport(),
+    })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'utility_model' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

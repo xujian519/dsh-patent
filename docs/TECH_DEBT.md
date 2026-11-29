@@ -386,7 +386,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-core/src/atoms/handlers/builtin/evidence-check.ts` | 接受 | 864 | 单个 atom handler 的五阶段，最大函数 123 行，超阈值 8%；S-PAT-011 保留原始片段文本用于完整性比对（`firstTextRaw`），文件由 842 推到 864 行 |
 | `packages/patent/patent-tools/src/figure/dot-builder.ts` | 接受 | 873 | 单一 DOT 词汇表：五个 builder 各 <60 行，共享头部/标号/转义契约；2026-11-29 规范化 id 去重把文件从 839 推到 873 |
 | `packages/patent/patent-core/src/ipc/ipc-classifier.ts` | 接受 | 807 | 数据表为主：`IPC_DOMAINS` 409 行 + 明细表 260 行，分类函数 <30 行 |
-| `packages/patent/patent-core/src/draft/validate.ts` | 接受 | 823 | 受控草案校验入口：按部分聚合违规。附图说明列表项禁图号/句末标点把文件从 776 推到 811；非数组且带 item 键时的改写说明再推到 823。新增函数不足 20 行，拆分会把 SpecDraft 窄化与违规聚合拆散 |
+| `packages/patent/patent-core/src/draft/validate.ts` | 接受 | 834 | 受控草案校验入口：按部分聚合违规。附图说明列表项禁图号/句末标点把文件从 776 推到 811；非数组且带 item 键时的改写说明再推到 823；2026-11-29 可选 patentType 的枚举校验推到 834。新增函数不足 20 行，拆分会把 SpecDraft 窄化与违规聚合拆散 |
 | `packages/patent/patent-tools/src/tool/generate-patent-figure.ts` | 拆分 | 800 | 多面板路径与交付链已分拆；入口保留 schema 与单图编排 |
 | `packages/patent/patent-core/src/evidence/engine.ts` | 拆分 | 800 | 三性、类型特定、使用公开、证明标准已分模块；类只保留编排 |
 | `packages/patent/patent-tools/src/tool/generate-structure-figure.ts` | 拆分 | 800 | 类型、模型 I/O、渲染收尾已分模块；入口保留 schema 与工具装配 |
@@ -406,6 +406,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-11-29 实用新型照片门禁**:`draft/validate.ts` 新增可选 `patentType` 的枚举校验（缺省放行、非法值报草案错误），文件由 823 升至 **834** 行并同步重定接受上限；`validateSpecDraft` 仍不足 150 行，`structure.long-functions`、`structure.large-files`、`structure.patent-large-files` 与 `lint.v8-ignore` 均不变。
 - **2026-11-29 正文标号双形态抽取**:`patent-core/figure-marks.ts` 承接原在 `spec-description-extras.ts` 的标号抽取，新增两处 `v8 ignore`（`split` 至少产出一个片段、捕获组由必选分组保证）；原文件删除三处（同名两处理由一并迁走，另删除本地缩名函数的 `split` 守卫）。`lint.v8-ignore` 由 1358 降至 **1357**；其余计数不变。
 - **2026-11-29 引线交叉复核**:`render-check-findings.ts` 新增 `leader-crossing` 判据（带 `data-dsh-role="leader"` 的线段两两比较，超过 200 条改报 `not-measured`），文件由 988 升至 **1008** 行并同步重定接受上限；判定谓词在 `geometry.ts`，`leaderCrossingFindings` 不足 40 行，`structure.long-functions`、`structure.large-files`、`structure.patent-large-files` 与 `lint.v8-ignore` 均不变。
 - **2026-11-29 成文图号门禁**:`patent-filing/filing/svg-caption.ts` 的捕获组取值守卫与 `filing/engine.ts` 的附图读取失败文案兜底各新增一条 `v8 ignore`：前者由调用方正则的必选分组保证，后者只在 `readFile` 以非 Error 拒绝时走到；`lint.v8-ignore` 由 1356 升至 **1358**；其余计数不变。

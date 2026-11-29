@@ -78,7 +78,7 @@ Schemastery 配置，全部字段可选。
 
 引擎需要 `python-docx`，随包运行时载荷已带；解释器探测只判存在性、不预跑导入，因此应把它指向自带该库的解释器——第一次调用若撞上缺库的解释器，报错会点名是哪个解释器，而不是给一句看不出所以然的失败。`.svg` 栅格化需要可探测到的 Chrome，且只有 `figures` 里以 `.svg` 结尾的条目会走这条路。
 
-栅格化之前逐图核验图号：图内要有可见的 `<text data-dsh-role="caption">`，或非空的 `data-dsh-caption` metadata。落版页会写这枚 metadata，文字转路径后证据仍在。`captionInImage` 逐图声明该图已有图号，长度必须与 `figureFiles` 一致。位图无法读取图内文字，缺声明时只给提示、不作拒绝。`verify_patent_filing` 只读 DOCX，看不到嵌入图片里的图号；成文时的这道门禁是唯一的图号检查。
+`draft.patentType`（`invention` 或 `utility_model`）决定照片规则：实用新型只要含位图/照片就在栅格化前拒绝（指南第一部分第二章 7.3(1)），发明或未声明类型只给提示。栅格化之前逐图核验图号：图内要有可见的 `<text data-dsh-role="caption">`，或非空的 `data-dsh-caption` metadata。落版页会写这枚 metadata，文字转路径后证据仍在。`captionInImage` 逐图声明该图已有图号，长度必须与 `figureFiles` 一致。位图无法读取图内文字，缺声明时只给提示、不作拒绝。`verify_patent_filing` 只读 DOCX，看不到嵌入图片里的图号；成文时的这道门禁是唯一的图号检查。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -88,7 +88,7 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1），以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir` 与 `captionInImage`（逐图一个布尔值）。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、反解出的体例、各节段落与图片数、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
+一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir` 与 `captionInImage`（逐图一个布尔值）。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、反解出的体例、各节段落与图片数、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
 
 #### Token effect
 

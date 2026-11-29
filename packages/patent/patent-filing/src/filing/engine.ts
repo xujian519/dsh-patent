@@ -18,6 +18,7 @@ import {
   resolvePatentOutputDir,
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
+import type { PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { PatentFilingError } from '../types.ts'
 import type { FilingBuildResult, FilingContent, FilingVerifyResult, FigureCaptionGate, SectionTally, SubprocessSpawner, TemplateStyle } from '../types.ts'
@@ -383,7 +384,7 @@ export async function buildFiling(
 
   const work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-'))
   try {
-    const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage)
+    const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage, content.patentType)
     const contentPath = join(work, 'content.json')
     await writeFile(contentPath, JSON.stringify({ ...content, figures: prepared.figures }, null, 2), 'utf8')
     const report = obj(await runEngine(options, join(getEngineDir(), 'build.py'), [
@@ -426,8 +427,9 @@ export async function buildFiling(
  * @param options - 引擎依赖与覆盖。
  * @param signal - 调用方取消信号。
  * @param captionInImage - 逐图图号声明；见 {@link BuildFilingInput.captionInImage}。
+ * @param patentType - 专利类型；实用新型遇位图/照片直接拒绝。
  * @returns 入文用的位图路径（顺序与输入一致）与图号核验提示。
- * @throws PatentFilingError 附图缺失、扩展名不支持，或图号门禁在 error 档拒收时。
+ * @throws PatentFilingError 附图缺失、扩展名不支持、实用新型用了位图，或图号门禁在 error 档拒收时。
  */
 async function prepareFigures(
   figures: readonly string[],
@@ -435,6 +437,7 @@ async function prepareFigures(
   options: BuildEngineOptions,
   signal: AbortSignal,
   captionInImage: readonly boolean[] | undefined,
+  patentType: PatentType | undefined,
 ): Promise<{ figures: string[]; warnings: string[] }> {
   const missing = figures.filter(path => !existsSync(path))
   if (missing.length > 0) {
@@ -451,8 +454,10 @@ async function prepareFigures(
       `附图只接受 .svg 源件或 .png/.jpg/.jpeg 位图；无法处理：${unknown.join('、')}`,
     )
   }
+  // 照片门禁早于栅格化：实用新型的附图必须是线稿，位图在入文前就拒绝。
+  const warnings = photoWarnings(rasters, patentType)
   // 单幅、全位图与多幅一视同仁：缺图号在这里暴露，早于一次栅格化与成文。
-  const warnings = await checkFigureCaptions(rasters, captionInImage, options.captionGate ?? 'warning')
+  warnings.push(...await checkFigureCaptions(rasters, captionInImage, options.captionGate ?? 'warning'))
   if (svgs.length === 0) return { figures: rasters, warnings }
 
   const outDir = join(work, 'figures')
@@ -478,6 +483,32 @@ async function prepareFigures(
     return replacement
   })
   return { figures: prepared, warnings }
+}
+
+/**
+ * 实用新型的照片/位图禁令。
+ *
+ * 《专利审查指南》第一部分第二章 7.3(1) 要求实用新型附图表示产品的形状、构造，
+ * 照片与位图表达不了结构特征。发明申请允许位图，未声明类型时只提示、不阻断——
+ * 存量草案不传 `patentType`，不能因此拒收。
+ * @param figures - 已解析的附图路径，按图序。
+ * @param patentType - 专利类型；缺省时无法判断照片例外。
+ * @returns 提示文案。
+ * @throws PatentFilingError 实用新型且存在位图时。
+ */
+function photoWarnings(figures: readonly string[], patentType: PatentType | undefined): string[] {
+  const bitmaps = figures.filter(path => RASTER_EXTENSIONS.has(extname(path).toLowerCase()))
+  if (bitmaps.length === 0) return []
+  if (patentType === 'utility_model') {
+    throw new PatentFilingError(
+      `实用新型附图不得使用照片或位图：${bitmaps.join('、')}；请提交表示产品形状、构造的线稿（《专利审查指南》第一部分第二章 7.3(1)）`,
+      'filing_utility_model_photo',
+    )
+  }
+  if (patentType === 'invention') {
+    return [`附图包含位图/照片：${bitmaps.join('、')}；发明申请允许，改为实用新型时必须替换为线稿`]
+  }
+  return [`未声明专利类型（draft.patentType），无法判断照片例外：${bitmaps.join('、')}；实用新型不得使用位图`]
 }
 
 /** 读取一张 SVG 并判断图号证据；读取失败按成文错误报告。 */

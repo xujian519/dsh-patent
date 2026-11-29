@@ -184,11 +184,11 @@ describe('build_patent_filing tool', () => {
         timeoutMs: 1_000,
       })
       const value = await tool.execute({
-        draft: draftFixture(figure),
+        draft: { ...draftFixture(figure), patentType: 'invention' },
         outputName: 'declared',
         captionInImage: [true],
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
-      expect(value.warnings).toEqual([])
+      expect(value.warnings).toEqual([`附图包含位图/照片：${figure}；发明申请允许，改为实用新型时必须替换为线稿`])
 
       await expect(tool.execute({
         draft: draftFixture(figure),

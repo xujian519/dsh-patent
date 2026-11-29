@@ -41,7 +41,7 @@ verify-npm-install-layout: 391 DSH package(s) per release and 3978 internal edge
 
 B12 已把 `stages` 收紧为 `additionalProperties: false`，`stage` 与 `statusCode` 都带枚举（`workbench-link-patent-case.ts:449-459`）。回归用例 `workbench-link-patent-case.spec.ts:223` 对 `stage: "l9"` 与 `statusCode: "bogus"` 断言拒绝，并断言 `sim.calls` 为空：
 
-```ts
+```ts ignore-check
 await expect(makeTool(sim, null).execute({ caseNumber: 'CN1', stages }, exec))
   .rejects.toThrow(/stages/)
 expect(sim.calls).toEqual([])
@@ -139,11 +139,13 @@ B7 的复评表仍是当前口径，本次复核代码后没有变化。
 `runtime/connectors/arxiv.ts` 只把「以已知字段前缀开头」的查询当作原生语法；其余输入现在整体加引号：
 
 ```ts
-const FIELDED = /^(ti|au|abs|co|jr|cat|rn|id|all):/i
-const q = query.trim()
-if (FIELDED.test(q)) return q
-const freeText = q.replace(/\s+/gu, ' ').replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')
-return `all:"${freeText}"`
+function arxivQuery(query: string): string {
+  const FIELDED = /^(ti|au|abs|co|jr|cat|rn|id|all):/i
+  const q = query.trim()
+  if (FIELDED.test(q)) return q
+  const freeText = q.replace(/\s+/gu, ' ').replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')
+  return `all:"${freeText}"`
+}
 ```
 
 - 原生语法：首个非空 token 命中 `FIELDED`，整串透传；`ti:`、`cat:` 等字段写错时由 arXiv 报错。

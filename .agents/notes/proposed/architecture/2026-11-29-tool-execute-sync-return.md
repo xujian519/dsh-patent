@@ -14,8 +14,10 @@ The contract is wider than the implementations need. Every caller in the pipelin
 
 Declare both contracts as `T | Promise<T>`:
 
-```ts
-execute(args: InferArgs<S>, exec: ToolRunContext): InferValue<NoInfer<O>> | Promise<InferValue<NoInfer<O>>>
+```ts ignore-check
+interface ToolDefinition<S, O> {
+  execute(args: InferArgs<S>, exec: ToolRunContext): InferValue<NoInfer<O>> | Promise<InferValue<NoInfer<O>>>
+}
 ```
 
 `StageHandler.execute` takes the same union. The executor and `defineTool` keep awaiting once, which already normalizes a synchronous throw into a rejected promise at the same point where an async throw is caught today.

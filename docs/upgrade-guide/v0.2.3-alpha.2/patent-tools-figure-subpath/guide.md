@@ -17,9 +17,12 @@ The root entry keeps the Cordis plugin, the model-facing tool factories, and the
 
 1. Change each figure import to the subpath. For example:
 
-   ```ts
+   ```ts ignore-check
    // before
    import { checkFigureRendering, pickRenderer } from '@deepseek-ai/dsh-patent-tools'
+   ```
+
+   ```ts
    // after
    import { checkFigureRendering, pickRenderer } from '@deepseek-ai/dsh-patent-tools/figure'
    ```

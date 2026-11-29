@@ -17,9 +17,12 @@ description: "专利附图引擎从 patent-tools 根入口迁到 @deepseek-ai/ds
 
 1. 把每个附图导入改为子路径。例如：
 
-   ```ts
+   ```ts ignore-check
    // before
    import { checkFigureRendering, pickRenderer } from '@deepseek-ai/dsh-patent-tools'
+   ```
+
+   ```ts
    // after
    import { checkFigureRendering, pickRenderer } from '@deepseek-ai/dsh-patent-tools/figure'
    ```

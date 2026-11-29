@@ -14,8 +14,10 @@
 
 把两个契约声明为 `T | Promise<T>`：
 
-```ts
-execute(args: InferArgs<S>, exec: ToolRunContext): InferValue<NoInfer<O>> | Promise<InferValue<NoInfer<O>>>
+```ts ignore-check
+interface ToolDefinition<S, O> {
+  execute(args: InferArgs<S>, exec: ToolRunContext): InferValue<NoInfer<O>> | Promise<InferValue<NoInfer<O>>>
+}
 ```
 
 `StageHandler.execute` 采用同一联合。执行器与 `defineTool` 继续 `await` 一次；这会把同步抛错规整为 rejected promise，落点与今天的 async 抛错相同。

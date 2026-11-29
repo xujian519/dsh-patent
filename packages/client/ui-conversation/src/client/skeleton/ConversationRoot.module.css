@@ -399,8 +399,11 @@
 }
 
 /* Views that elect a composer overlay (trajectory etc.) own their full-bleed
-   scrollers; the strips would sit over their content and steal clicks. */
-.root:has([data-conversation-composer-overlay]) .widthHandle {
+   scrollers; the strips would sit over their content and steal clicks. The
+   subject is the body, not the root: the header's View tabs change with the
+   conversation width, and a root-subject :has() would invalidate the whole
+   transcript's style for every tab that moves in or out of the More menu. */
+.body:has([data-conversation-composer-overlay]) [data-width-handle] {
   display: none;
 }
 

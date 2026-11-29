@@ -15,10 +15,10 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
+  datedOutputDir,
   inspectPdfBody,
   isHtmlContentType,
   resolveConfinedPath,
-  resolveDatedOutputDir,
   type PdfBodyFault,
 } from '@deepseek-ai/dsh-patent-core'
 import { EgoExtractor, type PageExtractor } from '@deepseek-ai/dsh-browser-backend'
@@ -101,7 +101,7 @@ function pdfBodyFaultMessage(fault: PdfBodyFault): string {
  * @returns the absolute output directory.
  */
 function defaultResolveOutputDir(outputDir: string | undefined, cwd: string): string {
-  if (outputDir === undefined) return resolveDatedOutputDir(undefined, cwd, '论文原文')
+  if (outputDir === undefined) return datedOutputDir(cwd, '论文原文')
   return resolveConfinedPath(
     outputDir,
     cwd,

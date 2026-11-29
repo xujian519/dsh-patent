@@ -441,9 +441,9 @@ export type { SpawnDeadline } from './subprocess-deadline.ts'
 
 // Shared conventions of the two PDF download tools (body verification + dated output dir).
 export {
+  datedOutputDir,
   inspectPdfBody,
   isHtmlContentType,
-  resolveDatedOutputDir,
 } from './pdf-download.ts'
 export type { PdfBodyFault } from './pdf-download.ts'
 

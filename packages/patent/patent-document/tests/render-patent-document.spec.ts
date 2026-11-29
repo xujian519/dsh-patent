@@ -912,6 +912,50 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
     }
   })
 
+  it('does not stamp an internal-record PDF', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'chrome'), '')
+      const result = await renderPatentDocument(
+        {
+          template: 'invalidation-analysis',
+          outputName: 'internal-analysis',
+          outputDir: dir,
+          format: 'pdf',
+          templateDraft: { fields: { 'meta-patent-title': '内部无效分析' }, sections: [] },
+        },
+        dir,
+        { subprocess: pdfWritingSubprocess(THREE_PAGE_PDF), chromePath: join(dir, 'chrome') },
+      )
+      expect(result.pdfPath).toBe(join(dir, 'internal-analysis.pdf'))
+      expect(result.pageCount).toBeUndefined()
+      expect(result.pdfError).toBeUndefined()
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('warns that the HTML total was not backfilled when PDF generation fails', async () => {
+    const dir = makeTempDir()
+    try {
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-pdf-fail',
+          outputDir: dir,
+          format: 'pdf',
+          draft: draft(),
+        },
+        dir,
+        { subprocess: unusedSubprocess(), chromePath: join(dir, 'missing-chrome') },
+      )
+      expect(result.pdfError).toBeDefined()
+      expect(result.warnings.join(' ')).toContain('HTML 总页数未回填：未生成 PDF')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
   it('stamps PDF pages and backfills the HTML total for claims-spec', async () => {
     const dir = makeTempDir()
     try {

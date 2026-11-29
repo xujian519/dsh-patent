@@ -8,7 +8,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { PatentToolError } from '../error.ts'
 import { drawingComplianceWarnings, measureMinStrokeWidthMm } from '../figure/compliance.ts'
 import type { DotFormat } from '../figure/dot-builder.ts'
-import { captionMatches, figureCaption, officeProfile } from '../figure/office-profile.ts'
+import { resolveFigureCaption } from '../figure/figure-caption.ts'
+import { officeProfile } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
 import { buildSubmissionPage, DEFAULT_CAPTION_FONT_MM, DEFAULT_CAPTION_GAP_MM, SUBMISSION_ROTATIONS } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
@@ -102,25 +103,7 @@ export function resolveSubmission(
   const office = input.target_office
   if (office === undefined) return undefined
   const profile = officeProfile(office)
-  let caption: string | undefined
-  try {
-    const figureNumber = input.figure_number ?? 1
-    const figureCount = input.figure_count ?? 1
-    if (input.caption !== undefined && input.caption !== '' && !captionMatches(profile, input.caption, figureNumber, figureCount)) {
-      const expected = figureCaption(profile, figureNumber, figureCount)
-      throw new Error(
-        expected === undefined
-          ? `该法域在附图不足两幅时不编号，不能自定义 caption「${input.caption}」`
-          : `自定义 caption「${input.caption}」不符合该法域写法，应为「${expected}」`,
-      )
-    }
-    const base = input.caption ?? figureCaption(profile, figureNumber, figureCount)
-    caption = base === undefined || base === '' ? undefined : `${base}${suffix}`
-  } catch (error) {
-    /* v8 ignore next -- captionMatches 只抛 Error；非 Error 是防御性文案。 */
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new PatentToolError('invalid_tool_input', `落版参数非法：${reason}`, { tool: 'generate_patent_figure' })
-  }
+  const caption = resolveFigureCaption(input, { profile, suffix, tool: 'generate_patent_figure' })
   return {
     profile,
     caption,

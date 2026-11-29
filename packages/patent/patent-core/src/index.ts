@@ -424,6 +424,7 @@ export {
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
 export { extractNameNumeralPairs, hasNumeralPrefix } from './figure-marks.ts'
+/** @public */
 export type { NameNumeralPair } from './figure-marks.ts'
 
 export {

@@ -7,8 +7,9 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { PatentToolError } from '../error.ts'
 import { figureSentence } from '../figure/figure-description.ts'
+import { resolveFigureCaption } from '../figure/figure-caption.ts'
 import { DEFAULT_STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
-import { officeProfile, figureCaption, captionMatches, resolveOffice } from '../figure/office-profile.ts'
+import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
 import { measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
@@ -322,25 +323,7 @@ export async function applyStructureLayout(args: {
   const office = args.run.targetOffice
   if (office === undefined) return undefined
   const profile = officeProfile(office)
-  const figureNumber = input.figure_number ?? 1
-  const figureCount = input.figure_count ?? 1
-  let caption: string | undefined
-  try {
-    if (input.caption !== undefined && input.caption !== '' && !captionMatches(profile, input.caption, figureNumber, figureCount)) {
-      const expected = figureCaption(profile, figureNumber, figureCount)
-      throw new Error(
-        expected === undefined
-          ? `该法域在附图不足两幅时不编号，不能自定义 caption「${input.caption}」`
-          : `自定义 caption「${input.caption}」不符合该法域写法，应为「${expected}」`,
-      )
-    }
-    const base = input.caption ?? figureCaption(profile, figureNumber, figureCount)
-    caption = base === undefined || base === '' ? undefined : base
-  } catch (error) {
-    /* v8 ignore next -- captionMatches 只抛 Error；非 Error 是防御性文案。 */
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new PatentToolError('invalid_tool_input', `落版参数非法：${reason}`, { tool: 'generate_structure_figure' })
-  }
+  const caption = resolveFigureCaption(input, { profile, tool: 'generate_structure_figure' })
   let layout: SubmissionLayout | undefined
   for (const figure of args.figures) {
     for (const viewPath of figure.paths) {

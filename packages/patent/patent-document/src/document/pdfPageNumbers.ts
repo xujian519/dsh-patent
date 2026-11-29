@@ -61,6 +61,7 @@ export async function stampPdfPageNumbers(
     await writeFileAtomic(pdfPath, stamped, { mode: 0o644 })
     return { ok: true, pageCount: pages.length }
   } catch (error) {
+    /* v8 ignore next -- readFile/PDFDocument 只抛 Error；非 Error 是防御性文案。 */
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }

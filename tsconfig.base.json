@@ -546,6 +546,8 @@
       "@deepseek-ai/dsh-host-synapse": ["./packages/web/synapse/src"],
       "@deepseek-ai/dsh-im-xmanrui-bundle": ["./packages/bundle/im/src"],
       "@deepseek-ai/dsh-legal-knowledge/tool": ["./packages/legal/legal-knowledge/src/tool.ts"],
+      "@deepseek-ai/dsh-patent-tools/figure": ["./packages/patent/patent-tools/src/figure/index.ts"],
+      "@deepseek-ai/dsh-system-prompt/prompt-cache": ["./packages/core/system-prompt/src/prompt-cache.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
       "@deepseek-ai/dsh-acp-app": ["./packages/bundle/acp-app/src"],

@@ -116,7 +116,7 @@ export type GenerateStructureFigureOutput =
 - P0 与 W1–W4 已全部落地；7 处 render 均从对应导出输出类型取参，`ClaimChart` 的完整 schema 位于 `tool/internal/claim-chart-schema.ts`。
 - 实现相对计划有三处必要调整：`toJsonValue` 返回 `T & JsonValue` 以兼容既有 `{ type: 'json' }` 字段；`patent_plan_task` 用 `toOutputTask` 省略显式 `undefined`；ClaimChart 双向锁由 `projectClaimChart` 的两次赋值实现。
 - `drafting-engine.spec.ts` 的三个 claim-chart 成功夹具把协议外的 `kind: 'element'` 改为 `preamble`/`limitation`。旧开放 schema 曾放行该无效值；收紧后的 schema 与协议词表一致。
-- 改动文件覆盖率均为 100%：patent-tools 682 条语句、557 个分支；patent-core 281 条语句、202 个分支；patent-workflow 61 条语句、41 个分支。
+- 改动文件覆盖率均为 100%：patent-tools 683 条语句、557 个分支；patent-core 281 条语句、202 个分支；patent-workflow 60 条语句、41 个分支。
 - 负向类型检查已执行：临时把 `domain_check` 的 `warning_count` 改名为 `warning_count_renamed`，`tsc -b packages/patent/patent-tools` 同时报 render 读旧字段与 execute 缺新字段；还原后编译通过。
 - 收口门禁通过：`lint`、`verify-tool-catalog`、全仓 `typecheck`、`test:snapshot -t patent`（11 项）、`build:artifacts` 与 `build:check`；文档格式、链接、预算与技术债计数门禁通过。
 - `test:docs` 为 28/30 通过；余下 `concrete terms` 与 `preset divergence` 两项来自工作区既有 PatSnap/preset 改动，不在本批范围，未触碰这些文件。

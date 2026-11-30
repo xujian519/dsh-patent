@@ -195,6 +195,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       sheet_number: { type: 'boolean', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
       caption: { type: 'string', description: '图号文字（如「图1」）；缺省不落图号——多视图如何编号由调用方按整案附图顺序决定' },
       fit_to_page: { type: 'boolean', description: '默认 true：落版到目标法域幅面；false 时只核算尺寸' },
+      rotate_deg: { type: 'integer', enum: [0, 90, 180, 270], description: '落版时把每个视图绕绘图区中心顺时针旋转的角度（默认 0）：横长的视图配竖向版心时用 270（= 逆时针 90°，中国要求横放时图顶朝左），落版宽高随之互换；未给 target_office 时不生效' },
       persist_index: { type: 'boolean', description: '默认 true：写入附图索引（供 search_patent_figure 检索）' },
       export_dxf: { type: 'boolean', description: '默认 false。为 true 时在文字转路径之前，为每个视图 SVG 另写一份可编辑 DXF；主交付物与索引路径仍是 SVG' },
       reuse: { type: 'boolean', description: '默认 true。模型字节与投影参数未变、且线稿未被改过时不再调用 FreeCAD。false 时重新投影' },

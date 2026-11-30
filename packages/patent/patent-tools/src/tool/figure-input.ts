@@ -2,7 +2,8 @@
  * `generate_patent_figure` 的输入词汇与归一：工具输入与面板输入的类型、图型推断、
  * 组件与图面词语的还原、显式标号的窄化，以及 `figure_family` 跨图续号的种子解析。
  *
- * 本模块只把模型输入变成构建器可用的结构化输入，不构建 DOT、不落版。
+ * 本模块只把模型输入变成构建器可用的结构化输入，不构建 DOT、不落版；模型 JSON 边界的
+ * 图面词语清洗（剖视零件标签只留标号）也在这里。
  * @module @deepseek-ai/dsh-patent-tools/tool/figure-input
  */
 
@@ -253,7 +254,7 @@ export type GeneratePatentFigureInput = SharedFigureInputFields & {
   /** 已弃用：页码由文档层承载，传值不生效。
    * @deprecated 下一版本删除。 */
   sheet_font_mm?: number
-  /** 落版时图形绕绘图区中心顺时针旋转的角度（0/90/180/270，默认 0）；90/270 交换落版后的宽高。 */
+  /** 落版时图形绕绘图区中心顺时针旋转的角度（0/90/180/270，默认 0）；90/270 交换落版后的宽高，横长图形配竖向版心用 270。 */
   rotate_deg?: number
   /** 剖视图（cross_section）：要求每个轮廓显式给出 hatch（不被剖切的写 `"none"`），缺省即报错。 */
   require_explicit_hatch?: boolean
@@ -771,4 +772,56 @@ export async function resolveFamilySeeds(
     throw new PatentToolError('tool_execution_failed', `读取附图索引失败：${error instanceof Error ? error.message : String(error)}`, { tool: 'generate_patent_figure' })
   }
   return seedAssignment(familyNumeralsByLabel(entries, figureFamily), components, componentNameKey)
+}
+
+/** 剖视图的单个零件条目。 */
+type SectionPart = SectionFigureJson['parts'][number]
+
+/**
+ * 去掉零件条目的图面标签，保留其余字段。
+ * @param part - 剖视图零件条目。
+ * @returns 不含 `label` 的新条目。
+ */
+function withoutPartLabel(part: SectionPart): SectionPart {
+  const copy = { ...part }
+  delete copy.label
+  return copy
+}
+
+/**
+ * 剖视零件标签的图面槽位清洗：表内只留阿拉伯数字标号。
+ *
+ * `parts[].label` 落在零件轮廓之外的图面上，属于图面文字；结构附图除附图标记外
+ * 不得有注释（《专利审查指南》第一部分第一章 4.3；《专利法实施细则》第二十一条）。
+ * 非标号文本从图面数据中剔除并给出提示，部件名仍由调用方写入标号表/组件清单；
+ * 同一零件的多个轮廓用 `labels` 指定唯一落点。后缀标号（`12a`）按同一判据剔除：
+ * 生成侧只认纯数字，检查侧才识别后缀。
+ *
+ * 模型 JSON 边界与 `sections.source` 展开后各调用一次：展开会把原 `parts` 原样带回，
+ * 第二次调用兜住展开后的同一条目。
+ * @param sections - 剖视图输入。
+ * @param warnings - 收集提示的数组。
+ * @returns 标签已清理的输入；无需清理时返回原对象。
+ */
+export function normalizeSectionPartLabels(
+  sections: SectionFigureJson,
+  warnings: string[],
+): SectionFigureJson {
+  const parts = sections.parts.map((part, index) => {
+    const raw = part.label
+    if (raw === undefined) return part
+    const text = raw.trim().normalize('NFKC')
+    if (text === '') return withoutPartLabel(part)
+    if (isNumeralToken(text)) {
+      if (text === raw) return part
+      return { ...part, label: text }
+    }
+    warnings.push(
+      `零件 #${String(index + 1)} 的 label「${raw}」不是附图标记，未落图：结构附图只标阿拉伯数字`
+      + '（《专利审查指南》第一部分第一章 4.3；《专利法实施细则》第二十一条——除必要词语外不得有注释）。'
+      + '部件名请写入组件清单或标号表；同一零件的多个轮廓用 labels 指定唯一落点',
+    )
+    return withoutPartLabel(part)
+  })
+  return parts.every((part, index) => part === sections.parts[index]) ? sections : { ...sections, parts }
 }

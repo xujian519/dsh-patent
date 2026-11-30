@@ -5019,7 +5019,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                 "properties": {
                   "label": {
                     "type": "string",
-                    "description": "零件名（数字落在轮廓包围盒右上角之外，自轮廓重心引细实线相连；同一零件由多个轮廓拼成时不要用本字段，用 labels 指定唯一标号落点）"
+                    "description": "图面标号（阿拉伯数字，如 12）：落在轮廓包围盒右上角之外，自轮廓重心引细实线相连；非标号文本不落图并返回提示——部件名请写入标号表，同一零件的多个轮廓用 labels 指定唯一落点"
                   },
                   "outline": {
                     "type": "array",
@@ -5820,7 +5820,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
           },
           "numerals": {
             "type": "object",
-            "description": "面板显式标号（组件 id → 标号；标号可为字符串或数字，其他类型会被拒绝；优先于顶层 numerals）",
+            "description": "面板显式标号（组件 id → 标号：1–4 位纯数字，或以字母开头的占位标号）。数字后缀写法与其他类型会被拒绝；字母前缀占位标号照常标注。优先于顶层 numerals",
             "additionalProperties": true
           }
         },
@@ -5847,7 +5847,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
     },
     "numerals": {
       "type": "object",
-      "description": "显式标号（组件 id → 标号；标号可为字符串或数字，其他类型会被拒绝；跨图同件同号续接）",
+      "description": "显式标号（组件 id → 标号：字符串或数字）。标号以数字开头时必须是 1–4 位纯数字，1a、10-1 这样的后缀写法会被拒绝；字母前缀的占位标号（如 S101）照常标注，由图面用语检查提示。跨图同件同号续接",
       "additionalProperties": true
     },
     "numeral_start": {
@@ -5975,7 +5975,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
     },
     "rotate_deg": {
       "type": "integer",
-      "description": "落版时把图形绕绘图区中心顺时针旋转的角度（默认 0）：横长的图形配竖向版心时用 90，落版宽高随之互换；图号仍落在图形正下方",
+      "description": "落版时把图形绕绘图区中心顺时针旋转的角度（默认 0）：横长的图形配竖向版心时用 270（= 逆时针 90°，中国要求横放时图顶朝左），落版宽高随之互换；图号仍落在图形正下方",
       "enum": [
         0,
         90,
@@ -6225,6 +6225,16 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     "fit_to_page": {
       "type": "boolean",
       "description": "默认 true：落版到目标法域幅面；false 时只核算尺寸"
+    },
+    "rotate_deg": {
+      "type": "integer",
+      "description": "落版时把每个视图绕绘图区中心顺时针旋转的角度（默认 0）：横长的视图配竖向版心时用 270（= 逆时针 90°，中国要求横放时图顶朝左），落版宽高随之互换；未给 target_office 时不生效",
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ]
     },
     "persist_index": {
       "type": "boolean",
@@ -7783,6 +7793,8 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 delivery_review=true 时加查交付前四项：图面词语（非必需注释、非中文、标号带括号）、`<image>` 位图/照片、覆盖整幅图纸的边框、横向摆放。四项只看 SVG 文本，不判图面内容是否清楚。
 
+交付复核的约束力取决于 target_office 与 patent_type：照片在实用新型下是阻断级（附图应表示形状、构造），发明下只提示；横向提示按目标法域给出法定依据，非中国法域只提示。findings 里 advisory=true 的条目是提示级，其余为阻断级。
+
 analyze_patent_figure 的结果不是 SVG，不能代替本工具。
 
 ```json
@@ -7828,6 +7840,23 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     "delivery_review": {
       "type": "boolean",
       "description": "交付前复核（默认 false）：加查图面词语、位图/照片、整幅框线与横向方向"
+    },
+    "target_office": {
+      "type": "string",
+      "description": "交付复核的目标法域（默认 cnipa）：横向提示按该法域的法定依据给出，非中国法域降为提示级",
+      "enum": [
+        "cnipa",
+        "pct",
+        "uspto"
+      ]
+    },
+    "patent_type": {
+      "type": "string",
+      "description": "交付复核的申请类型（默认 invention）：实用新型下照片发现为阻断级（附图应表示形状、构造），发明下为提示级",
+      "enum": [
+        "invention",
+        "utility_model"
+      ]
     }
   },
   "required": [

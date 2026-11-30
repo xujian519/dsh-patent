@@ -37,6 +37,27 @@ export const SUBMISSION_ROTATIONS = [0, 90, 180, 270] as const
 /** 落版旋转角。 */
 export type SubmissionRotation = (typeof SUBMISSION_ROTATIONS)[number]
 
+/**
+ * 落版旋转角与中国指南的朝向要求不一致时的提示。
+ *
+ * 中国指南只允许横放且要求图顶朝左（《专利审查指南》第一部分第一章 4.3）：顺时针
+ * 90° 把图顶转到右侧，顺时针 180° 令图形倒置，两者都不符合要求。
+ * 提示不改变调用方给的角度：产物仍按请求生成，由调用方决定是否改用 270。
+ * @param profile - 目标法域规格。
+ * @param rotateDeg - 落版旋转角（顺时针，度）。
+ * @returns 一条或两条可操作的提示；法域不约束朝向或角度合规时为空数组。
+ */
+export function submissionRotationWarnings(profile: OfficeProfile, rotateDeg: SubmissionRotation): string[] {
+  if (profile.office !== 'cnipa') return []
+  if (rotateDeg === 90) {
+    return ['顺时针 90° 使图顶朝右；中国要求横放时图顶朝左（《专利审查指南》第一部分第一章 4.3），请改用 rotate_deg=270（= 逆时针 90°）']
+  }
+  if (rotateDeg === 180) {
+    return ['顺时针 180° 使图形倒置；附图不得倒置，请改为 0、90 或 270']
+  }
+  return []
+}
+
 /** 数字与字母高度相对字号的折算比（大写字母高度约为字号的 0.7）。 */
 const CHAR_HEIGHT_RATIO = 0.7
 

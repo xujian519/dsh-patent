@@ -175,17 +175,17 @@ describe('buildVectorFigure 剖视图', () => {
     expect(error.message).toContain('零件 #2 缺少 outline')
   })
 
-  it('同一零件名出现在多个轮廓上时提示改用 labels 指定落点', () => {
+  it('同一标号出现在多个轮廓上时提示改用 labels 指定落点', () => {
     const build = buildVectorFigure('cross_section', {
       sections: {
         parts: [
-          { label: '壳体', outline: SQUARE, hatch: 'none' },
-          { label: '壳体', outline: SQUARE, hatch: 'none' },
-          { label: '盖板', outline: SQUARE, hatch: 'none' },
+          { label: '12', outline: SQUARE, hatch: 'none' },
+          { label: '12', outline: SQUARE, hatch: 'none' },
+          { label: '13', outline: SQUARE, hatch: 'none' },
         ],
       },
     })
-    expect(build.warnings.join('\n')).toContain('零件名「壳体」出现在 2 个轮廓上')
+    expect(build.warnings.join('\n')).toContain('标号「12」出现在 2 个轮廓上')
   })
 })
 

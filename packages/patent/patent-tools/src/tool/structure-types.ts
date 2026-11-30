@@ -186,6 +186,11 @@ export type GenerateStructureFigureInput = {
   caption?: string
   /** 默认 true：落版到目标法域幅面；false 时只核算尺寸、不改写画布。 */
   fit_to_page?: boolean
+  /**
+   * 落版时每个视图绕绘图区中心顺时针旋转的角度（0/90/180/270，默认 0）；90/270
+   * 交换落版后的宽高。横长视图配竖向版心时用 270（中国要求横放时图顶朝左）。
+   */
+  rotate_deg?: number
   /** 默认 true：写入附图索引（供 search_patent_figure 检索）。 */
   persist_index?: boolean
   /** 为 true 时在文字转路径之前，为每个视图 SVG 另写同名 DXF。主路径仍是 SVG。默认 false。 */

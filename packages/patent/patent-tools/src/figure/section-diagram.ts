@@ -50,9 +50,10 @@ type SectionSegment = {
 /** 被剖切的零件：闭合轮廓 + 剖面线；`hatch: 'none'` 表示该轮廓不打剖面线。 */
 type SectionPart = {
   /**
-   * 零件名（写入图面，简短）：数字落在该轮廓包围盒右上角之外，自轮廓重心引一条细实线
+   * 图面标号（阿拉伯数字）：数字落在该轮廓包围盒右上角之外，自轮廓重心引一条细实线
    * 到数字外框 —— 剖面线与沿中线的中心线因此都不穿过数字（《专利审查指南》第一部分
-   * 第一章 4.3）。多轮廓零件用 {@link SectionLabel} 指定唯一标号落点。
+   * 第一章 4.3）。本字段是图面槽位，不是零件名槽位：非标号文本由工具输入边界剔除，
+   * 多轮廓零件用 {@link SectionLabel} 指定唯一标号落点。
    */
   label?: string
   /** 闭合多边形顶点（毫米，至少 3 个，自动闭合）。 */
@@ -838,7 +839,7 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
     }
     const labelText = part.label === undefined ? '' : part.label.trim()
     if (labelText !== '') {
-      // 数字落在轮廓之外、自重心引出：落在轮廓内会被剖面线或轮廓边贯穿。
+      // 标号落在轮廓之外、自重心引出：落在轮廓内会被剖面线或轮廓边贯穿。
       const at = outsideLabelAt(part.outline, fontSizeMm)
       const leader = labelLeader(labelText, polygonCentroid(part.outline), at, fontSizeMm)
       /* v8 ignore next -- outsideLabelAt places the label above the outline, so the centroid is never inside its box. */

@@ -53,3 +53,49 @@ AND the output matches the pre-existing behavior.
 WHEN figure generation applies its configured target office
 THEN submission layout may add a page, caption, and margins for that office
 AND those attributes are outside this requirement's unconfigured-behavior guarantee.
+
+### Requirement: Rotation follows the target office's orientation rule
+
+`rotate_deg` SHALL keep clockwise semantics and rotate the drawing about the printable-area centre, for both `generate_patent_figure` and `generate_structure_figure`. Under CNIPA a clockwise 90° turn leaves the top of the drawing on the right while a landscape drawing requires the top at the left (270°), and a 180° turn leaves it upside down; both SHALL return an actionable warning without altering the requested rotation. PCT and USPTO SHALL return no rotation warning.
+
+#### Scenario: CNIPA with a 90° turn
+
+WHEN a CNIPA call passes `rotate_deg: 90`
+THEN the sheet is rotated 90° clockwise as requested
+AND a warning says the top faces right and asks for 270.
+
+#### Scenario: CNIPA with a 180° turn
+
+WHEN a CNIPA call passes `rotate_deg: 180`
+THEN a warning reports that the drawing is upside down.
+
+#### Scenario: Non-CNIPA offices do not warn
+
+WHEN a PCT or USPTO call passes any supported rotation
+THEN no rotation warning is returned.
+
+#### Scenario: Structure views rotate too
+
+WHEN `generate_structure_figure` passes `rotate_deg`
+THEN every view is placed with that rotation
+AND the placed width and height swap for 90 and 270.
+
+### Requirement: Delivery review states constraints per patent type and office
+
+`verify_patent_figure` SHALL accept `target_office` and `patent_type` for its delivery review, and every finding SHALL carry `advisory: true` when it is advisory. A raster/photo finding is blocking for a utility model, whose drawings must show the claimed shape and structure, and advisory for an invention. A landscape finding cites the Chinese orientation rule and is blocking for CNIPA (the default) and advisory for the other offices.
+
+#### Scenario: Utility-model photo blocks
+
+WHEN a utility model's SVG contains `<image>` and the delivery review runs
+THEN the photo finding carries no `advisory` flag.
+
+#### Scenario: Invention photo is advisory
+
+WHEN an invention's SVG contains `<image>` and the delivery review runs
+THEN the photo finding carries `advisory: true`.
+
+#### Scenario: Landscape for a non-CNIPA office is advisory
+
+WHEN a landscape SVG is reviewed with `target_office: "pct"`
+THEN the orientation finding is advisory
+AND it does not cite the Chinese orientation rule.

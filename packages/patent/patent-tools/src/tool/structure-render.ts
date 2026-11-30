@@ -13,9 +13,11 @@ import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
 import { measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
-import { buildSubmissionPage } from '../figure/submission-page.ts'
+import { buildSubmissionPage, submissionRotationWarnings } from '../figure/submission-page.ts'
+import type { SubmissionRotation } from '../figure/submission-page.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
 import type { FigureComponent } from './analyze-patent-figure.ts'
+import { readRotation } from './figure-submission.ts'
 import { assertRendered } from './internal/render-outcome.ts'
 import { assertViewSvgs, normalizeCallouts, normalizeDetails, normalizeViews, readManifest, resolveStructureModels } from './structure-model.ts'
 import { DEFAULT_STRUCTURE_SCALE } from './structure-types.ts'
@@ -54,6 +56,8 @@ type StructureRun = {
   assembly: boolean
   /** 分解图：逐件投影并沿装配轴排布（仅装配体有效）。 */
   exploded: boolean
+  /** 落版旋转角（顺时针，度）。 */
+  rotateDeg: SubmissionRotation
   /** 本次调用解析后的目标法域；undefined 表示不落版。 */
   targetOffice?: TargetOffice
 }
@@ -140,6 +144,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
     modelPaths,
     assembly,
     exploded,
+    rotateDeg: readRotation(input.rotate_deg, 'generate_structure_figure'),
     ...(targetOffice === undefined ? {} : { targetOffice }),
   }
 }
@@ -335,12 +340,14 @@ export async function applyStructureLayout(args: {
         drawingSvg: viewSvg,
         profile,
         ...(caption === undefined ? {} : { caption }),
+        rotateDeg: args.run.rotateDeg,
       })
       if (minStrokeWidthMm !== undefined && thresholdMm !== undefined) {
         const warning = strokeWidthWarning({ minStrokeWidthMm, pageScale: page.metrics.pageScale, thresholdMm })
         if (warning !== undefined) args.warnings.push(warning)
       }
       args.warnings.push(...page.warnings.map(w => `落版：${w}`))
+      args.warnings.push(...submissionRotationWarnings(profile, args.run.rotateDeg).map(w => `落版：${w}`))
       if (input.fit_to_page ?? true) await writeFile(resolve(cwd, viewPath), page.svg, 'utf8')
       layout = {
         office: profile.office,

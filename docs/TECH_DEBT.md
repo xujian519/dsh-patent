@@ -359,8 +359,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | 计数 | 值 |
 | --- | --- |
 | `structure.long-functions` | 220 |
-| `structure.large-files` | 110 |
-| `structure.patent-large-files` | 11 |
+| `structure.large-files` | 111 |
+| `structure.patent-large-files` | 12 |
 | `lint.v8-ignore` | 1398 |
 | `lint.patent-v8-ignore` | 351 |
 | `lint.patent-require-await` | 58 |
@@ -370,7 +370,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 ### 专利域 >800 行文件裁定（2026-11-01 复测）
 
-`packages/patent` 当前有 11 个 >800 行源文件，全部保留为「接受」；另有 4 个拆分目标已降到 800 行（2026-11-05 D10 把 `statutes.ts` 拆为数据/计算/查询三层，最大文件 737 行）。2026-10-27 的裁定曾把专利域从 10 个降到 7 个，后续答复链与工作流执行入口的增长使它回到 9 个，2026-11-01 附图说明校验把 `validate.ts` 推过 800 行后升至 10 个，2026-11-05 拆分后回落至 9 个，2026-11-08 结构线稿每零件投影占位把 `freecad-structure-script.ts` 从 762 推到 826 后回到 10 个；全仓 >800 行文件相应为 96 个（2026-11-12 上游 rc.2 同步把 6 个包内文件推过 800 行，专利域不变）；2026-11-20 R-F9 把 `freecad-structure-script.ts` 的内嵌 Python 模板外置为 `.py` 资产、TS 文件降到 319 行后专利域回到 9 个，2026-11-22 上游 alpha.1 同步把全仓推到 102 个（专利域仍为 9 个），2026-11-26 附图矢量扫描把 `render-check-scan.ts` 由 798 推到 1034 行后专利域回到 10 个、全仓推到 103 个，2026-11-29 技术债 W3 把 `RuleLoader.ts` 的 `parseCheck` 拆成解析器表后文件由 807 升到 840 行，专利域回到 11 个、全仓 105 个。`packages/legal` 当前无 >800 行文件；`packages/document` 的 `document-deliver/src/checks.ts` 在 2026-11-28 的扫描去二次方改造后由 740 行升到 862 行，裁定见下表。
+`packages/patent` 当前有 12 个 >800 行源文件，全部保留为「接受」；另有 4 个拆分目标已降到 800 行（2026-11-05 D10 把 `statutes.ts` 拆为数据/计算/查询三层，最大文件 737 行）。2026-10-27 的裁定曾把专利域从 10 个降到 7 个，后续答复链与工作流执行入口的增长使它回到 9 个，2026-11-01 附图说明校验把 `validate.ts` 推过 800 行后升至 10 个，2026-11-05 拆分后回落至 9 个，2026-11-08 结构线稿每零件投影占位把 `freecad-structure-script.ts` 从 762 推到 826 后回到 10 个；全仓 >800 行文件相应为 96 个（2026-11-12 上游 rc.2 同步把 6 个包内文件推过 800 行，专利域不变）；2026-11-20 R-F9 把 `freecad-structure-script.ts` 的内嵌 Python 模板外置为 `.py` 资产、TS 文件降到 319 行后专利域回到 9 个，2026-11-22 上游 alpha.1 同步把全仓推到 102 个（专利域仍为 9 个），2026-11-26 附图矢量扫描把 `render-check-scan.ts` 由 798 推到 1034 行后专利域回到 10 个、全仓推到 103 个，2026-11-29 技术债 W3 把 `RuleLoader.ts` 的 `parseCheck` 拆成解析器表后文件由 807 升到 840 行，专利域回到 11 个、全仓 105 个。`packages/legal` 当前无 >800 行文件；`packages/document` 的 `document-deliver/src/checks.ts` 在 2026-11-28 的扫描去二次方改造后由 740 行升到 862 行，裁定见下表。
 
 拆分落点：`generate-patent-figure.ts` 拆出 `figure-panels.ts`（多面板路径）、`figure-delivery.ts`（落版/复核/转路径/导出）与 `figure-run.ts`（共享运行参数与标号）；`evidence/engine.ts` 拆出 `signals.ts`、`judgment.ts`、`public-use.ts`、`conditions.ts` 与 `proof-standard.ts`；`generate-structure-figure.ts` 拆出 `structure-types.ts`、`structure-model.ts` 与 `structure-render.ts`。
 
@@ -381,7 +381,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | --- | --- | ---: | --- |
 | `packages/patent/patent-tools/src/figure/render-check-scan.ts` | 接受 | 1059 | 矢量扫描前端：按文档序把 SVG 源解析成根坐标系下的描边图形与文字，量测判据在 `render-check-findings.ts`。2026-11-26 附图复用键与 DXF 导出把路径/矩阵/文字量测补齐（位图拒绝、剖面来源与复用键）后由 798 推到 1034 行；2026-11-27 渲染复核把曲线按 0.05 毫米弦高折线化、并让路径数值接受十进制指数，同族解析逻辑由 1034 推到 1059 行；全是同族的解析与几何小谓词，无 I/O、无第二消费方 |
 | `packages/patent/patent-tools/src/figure/render-check-findings.ts` | 接受 | 1008 | 纯几何判据：30+ 个小谓词 + 109 行编排，无 I/O，无第二消费方。2026-11-08 版面利用率判据（`sheet-underfill`，内容包围盒占该图画布比）加了 37 行，判据本身只读已量测的墨迹包围盒与画布尺寸；2026-11-29 引线交叉判据（`leader-crossing`）加了 20 行，两两比较已量测的引线段，判定函数在 `geometry.ts` |
-| `packages/patent/patent-tools/src/figure/section-diagram.ts` | 接受 | 918 | 纯几何绘制：146 行主绘制 + 小工具，与 `leader-line` 同类 |
+| `packages/patent/patent-tools/src/figure/section-diagram.ts` | 接受 | 919 | 纯几何绘制：146 行主绘制 + 小工具，与 `leader-line` 同类。2026-11-30 把 `label` 的 JSDoc 改写为标号槽位，文件 918 → 919 行 |
+| `packages/patent/patent-tools/src/tool/figure-input.ts` | 接受 | 827 | 附图工具的输入归一化边界：每类附图各一段清洗规则（标号词法、尺寸、剖视零件、面板与版式），逐条产出面向模型的 warning，无 I/O 之外的职责、无第二个消费方。2026-11-30 剖视标号槽位把零件名与后缀标号的剔除连同提示并进 `normalizeSectionPartLabels`，文件 774 → 827 行、越过 800 |
 | `packages/patent/patent-tools/src/figure/leader-line.ts` | 接受 | 1130 | 纯几何：锚点按真实轮廓求交，净距与外推在放置阶段完成，无状态、无 I/O；2026-11-27 斜边形状改按射线与轮廓边求交取锚点、候选加入毫米净距与逐级外推，文件由 908 推到 1125 行，`annotateSvgWithLeaderLines` 因首轮与斜向两套放置策略超过 150 行，另计 long-function。2026-11-29 B12 让标注结果同时回报已落图参考数（`matchedReferences`），文件增 5 行到 1130。同族的放置度量、最后文本元素重写与放置记账已收敛为共用小函数，重复片段未进重复代码基线 |
 | `packages/patent/patent-tools/src/tool/patent-workflow-run.ts` | 接受 | 1217 | 单一工具入口同时承载 manifest 与领域图两条执行路径，输入 schema、恢复/审批接线与解析器共享同一输出契约；拆分会把 schema 与分派分离而不减少分支。2026-11-04 新增审批门现场决策接线（运行级 handler 注册、`approveStageIds` 拒绝与中断文案）约 85 行；2026-11-18 新增 `ctx.patentWorkflow` 运行入口与「服务记录会话事件」分流约 17 行；2026-11-20 自动续跑新增 `runId`/`resumeNote` 输出字段与恢复说明，`createPatentWorkflowRunTool` 因两个 schema 字段达到 152 行，仅超阈值 2 行；2026-11-29 技术债 W4 把 6 个 JSON 字符串入参改为结构化 schema（保留 JSON 文本兼容分支并把解析器归一）新增约 108 行，同轮评审为文本分支补对象形状校验后到 1217 行 |
 | `packages/patent/patent-workflow/src/workflow/manifests.ts` | 接受 | 983 | 内置 manifest 目录：每个阶段是一行数据（id/策略/描述/参数），答复链 15 阶段把文件从 782 推到 852、投影消耗说明再推 3 行，披露链的充分公开与概括范围阶段再推 12 行、权利要求策略阶段再推 7 行、撰写链换位审查阶段再推 20 行、审批门的 `review_keys` 再推 5 行；2026-11-15 带特征编号的实施例块可见字符预算常量再推 7 行（953 → 960），阶段说明仍各占一行。2026-11-25 披露链的修订对账与质量标量两个阶段连同其 maxRetries 与预算改动再推 19 行（960 → 979），阶段说明仍各占一行。2026-11-27 答复链 `draft` 的修订轮修改认定指导再推 4 行（979 → 983），仍是同一段提示文字。切分只是把数据挪到别处，不降复杂度 |
@@ -409,6 +410,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-11-30 附图旋转与标号槽位**:`figure-input.ts` 的剖视零件清洗新增标号槽位（零件名与后缀标号剔除并提示），文件 774 → **827** 行并新增接受行；`section-diagram.ts` 的 `label` JSDoc 改写为 918 → **919** 行并重定上限；`structure.large-files` 110 → **111**、`structure.patent-large-files` 11 → **12**。`verify-patent-figure.ts` 新增 `target_office`/`patent_type` 入参后 `createVerifyPatentFigureTool` 达到 166 行，把入参 schema 收进模块级 `PARAMETERS` 常量后回落，`structure.long-functions` 保持 **220**；其余计数不变。
 - **2026-11-30 标号词法单源化**:`spec-figure-marks` 的 `extractClaimMarks` 与 `figure-set-consistency` 的两种抽取改调共享的 `numeral-token`，随旧内联扫描与不可达兜底删除三条 `v8 ignore`；`lint.v8-ignore` 由 1401 降至 **1398**，`lint.patent-v8-ignore` 由 354 降至 **351**；其余计数不变。
 - **2026-11-29 rebase 到 origin/master 后的抑制计数对账**:合并 #1026 的图号解析与法域接线后，按当前树实测重签三项抑制计数：`lint.v8-ignore` **1360**、`lint.patent-v8-ignore` **354**、`lint.patent-require-await` **58**；结构三项保持 `structure.long-functions` **209**、`structure.large-files` **105**、`structure.patent-large-files` **11**。
 - **2026-11-29 技术债 W5 出口分离与抑制预算**:`patent-tools` 新增 `./figure` 子路径出口（`lib/figure.js` 与 `lib/shared-*.js`），根入口移除 44 个值导出与 45 个类型导出，`src/index.ts` 由 300 降到 247 行；引擎汇总文件 `src/figure/index.ts` 只做再导出，不改变结构债计数。台账新增两项专利域可机检计数：`lint.patent-v8-ignore` **351**（275 条 `next` + 38 对区间）与 `lint.patent-require-await` **58**，均带理由；`structure.long-functions`、`structure.large-files`、`structure.patent-large-files`、`lint.v8-ignore`、`lint.ts-expect-error` 与包数不变。

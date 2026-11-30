@@ -211,19 +211,27 @@ export function checkTermConsistency(text: string): SpecViolation[] {
 }
 
 /**
+ * 附图名里表示效果、性能或纯关系而不表示产品形状构造的词语。按图名匹配，
+ * 命中其一即认为该幅不是结构图。物理量词只在跟「变化/分布/关系/曲线」时才计入：
+ * 「压力容器结构图」是结构图，不能因为含「压力」而被当成性能图。
+ */
+const NON_STRUCTURAL_FIGURE_NAME = /现有技术|对比文件|性能|效果|特性|曲线|变化图|关系图|(?:温度|湿度|压力|流量|浓度|转速)(?:变化|分布|关系|曲线|图)/
+
+/**
  * A utility model needs drawings that show the claimed structure; prior-art
  * drawings or performance curves alone do not qualify.
  * @param text - the specification text.
  * @param patentType - the application type; other types are not checked.
- * @returns one warning when every drawing entry is a prior-art or curve figure.
+ * @returns one warning when every drawing entry names a prior-art, effect, or curve figure.
  */
 export function checkUtilityModelFigureContent(text: string, patentType: PatentType | undefined): SpecViolation[] {
   if (patentType !== 'utility_model') return []
   const entries = drawingEntries(getDrawingSection(text))
   const names = entries.map(entry => entry.name.trim()).filter(name => name.length > 0)
   if (names.length === 0) return []
-  const nonStructural = names.every(name => /现有技术|对比文件|性能曲线|效果曲线|特性曲线/.test(name))
-  if (!nonStructural) return []
+  // 判据是存在性：只要有一幅图不落在非结构词表内（如「整体结构图」「A-A 剖视图」）就放过；
+  // 全部命中才说明附图没有表示形状构造。
+  if (names.some(name => !NON_STRUCTURAL_FIGURE_NAME.test(name))) return []
   return [{
     rule: 'utility_model_figure_content',
     family: 'figures',

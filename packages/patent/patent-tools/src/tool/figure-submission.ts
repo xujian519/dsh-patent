@@ -11,7 +11,7 @@ import type { DotFormat } from '../figure/dot-builder.ts'
 import { resolveFigureCaption } from '../figure/figure-caption.ts'
 import { officeProfile } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
-import { buildSubmissionPage, DEFAULT_CAPTION_FONT_MM, DEFAULT_CAPTION_GAP_MM, SUBMISSION_ROTATIONS } from '../figure/submission-page.ts'
+import { buildSubmissionPage, DEFAULT_CAPTION_FONT_MM, DEFAULT_CAPTION_GAP_MM, SUBMISSION_ROTATIONS, submissionRotationWarnings } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
 import type { SubmissionPageMetrics } from '../figure/submission-page.ts'
 import type { GeneratePatentFigureLayout } from './figure-input.ts'
@@ -111,22 +111,26 @@ export function resolveSubmission(
     fitToPage: input.fit_to_page ?? true,
     captionFontMm: positiveMm(input.caption_font_mm, DEFAULT_CAPTION_FONT_MM, 'caption_font_mm'),
     captionGapMm: positiveMm(input.caption_gap_mm, DEFAULT_CAPTION_GAP_MM, 'caption_gap_mm'),
-    rotateDeg: readRotation(input.rotate_deg),
+    rotateDeg: readRotation(input.rotate_deg, 'generate_patent_figure'),
     abstractFigure: input.abstract_figure === true,
   }
 }
 
+/** 可要求落版旋转的附图工具名（用于报错定位）。 */
+export type RotationToolName = 'generate_patent_figure' | 'generate_structure_figure'
+
 /**
  * 落版旋转角的边界校验：schema 的 enum 只约束模型 JSON，这里对全部调用方收口。
  * @param value - 模型传入的角度；undefined 表示不旋转。
+ * @param tool - 发起调用的工具名（报错定位）。
  * @returns 闭集内的旋转角。
  * @throws PatentToolError('invalid_tool_input') 角度不在闭集内时。
  */
-function readRotation(value: number | undefined): SubmissionRotation {
+export function readRotation(value: number | undefined, tool: RotationToolName): SubmissionRotation {
   if (value === undefined) return 0
   const match = SUBMISSION_ROTATIONS.find(rotation => rotation === value)
   if (match === undefined) {
-    throw new PatentToolError('invalid_tool_input', `落版参数非法：rotate_deg 只支持 ${SUBMISSION_ROTATIONS.join('/')}（度），收到 ${String(value)}`, { tool: 'generate_patent_figure' })
+    throw new PatentToolError('invalid_tool_input', `落版参数非法：rotate_deg 只支持 ${SUBMISSION_ROTATIONS.join('/')}（度），收到 ${String(value)}`, { tool })
   }
   return match
 }
@@ -185,6 +189,7 @@ export async function applySubmissionPage(
     rotateDeg: plan.rotateDeg,
   })
   warnings.push(...page.warnings.map(w => `落版：${w}`))
+  warnings.push(...submissionRotationWarnings(plan.profile, plan.rotateDeg).map(w => `落版：${w}`))
   if (plan.fitToPage) await writeFile(outcomePath, page.svg, 'utf8')
   return {
     metrics: page.metrics,

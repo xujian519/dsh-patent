@@ -134,7 +134,7 @@ export const SECTION_INPUT_SCHEMA = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          label: { type: 'string', description: '零件名（数字落在轮廓包围盒右上角之外，自轮廓重心引细实线相连；同一零件由多个轮廓拼成时不要用本字段，用 labels 指定唯一标号落点）' },
+          label: { type: 'string', description: '图面标号（阿拉伯数字，如 12）：落在轮廓包围盒右上角之外，自轮廓重心引细实线相连；非标号文本不落图并返回提示——部件名请写入标号表，同一零件的多个轮廓用 labels 指定唯一落点' },
           outline: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: '零件闭合轮廓（[[x,y],…]，至少 3 点）；给了 source 时不要给本字段（轮廓由模型切出）' },
           anchor: { type: 'array', items: { type: 'number' }, description: '落在本零件所属材料区域内的图面坐标点（毫米，已含 scale）：给 source 时必填，用它把本项与模型切出的材料区域对上（区域顺序由 OCCT 决定，不能按序号对）' },
           hatch: {

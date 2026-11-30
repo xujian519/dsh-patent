@@ -16,12 +16,18 @@
  * drawn around the whole sheet, landscape orientation, and non-essential words
  * already measured by {@link figureWordingWarnings}.
  *
+ * 照片在实用新型下阻断（附图应表示形状、构造），发明下只提示；横向提示的法定
+ * 依据按目标法域给出，非中国法域降为提示。
+ *
  * Legal basis: 《专利审查指南》第一部分第一章 4.3 (drawings are vertical,
- * photographs only in special cases, no annotations beyond necessary words).
+ * photographs only in special cases, no annotations beyond necessary words),
+ * 第一部分第二章 7.3 (utility-model drawings show the claimed shape and structure).
  * @module @deepseek-ai/dsh-patent-tools/figure/delivery-review
  */
 
+import type { PatentType } from '@deepseek-ai/dsh-patent-core'
 import { isNumeralToken } from './numeral-token.ts'
+import type { TargetOffice } from './office-profile.ts'
 import { RENDER_CURVE_TOLERANCE_MM, polyBounds } from './render-check-findings.ts'
 import { quadCorners, scanSvg, textQuad } from './render-check-scan.ts'
 import type { Point, Scan, ScannedText } from './render-check-scan.ts'
@@ -39,6 +45,19 @@ type DeliveryFinding = {
   check: string
   /** Model-facing one-sentence conclusion. */
   message: string
+  /**
+   * 提示级：报告但不阻断交付。缺省为阻断级（undefined 即阻断）。
+   * 同一张图在不同法域/申请类型下的约束力不同，级别由调用方口径决定。
+   */
+  advisory?: boolean
+}
+
+/** 交付复核的可选口径。 */
+export type DeliveryReviewOptions = {
+  /** 目标法域：横向提示的法定依据据此选择；缺省按中国口径。 */
+  office?: TargetOffice
+  /** 申请类型：实用新型的照片发现升为阻断级；缺省按发明口径提示。 */
+  patentType?: PatentType
 }
 
 /** A closed shape covering at least this share of both canvas axes is a sheet frame. */
@@ -50,25 +69,35 @@ const LANDSCAPE_RATIO = 1.05
 /**
  * Review a finished SVG drawing at the delivery gate.
  * @param svg - complete SVG text (already validated by the caller's render check).
+ * @param options - 目标法域与申请类型；缺省按中国、发明口径判定。
  * @returns findings in report order; empty when none of the four checks hits.
  */
-export function checkFigureDelivery(svg: string): DeliveryFinding[] {
+export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions = {}): DeliveryFinding[] {
   const findings: DeliveryFinding[] = []
   // 曲线必须展平后量测：弦近似会低估弧的最低点，让压在弧内的图号被错误豁免。
   const scan = scanSvg(svg, { curveToleranceMm: RENDER_CURVE_TOLERANCE_MM })
 
   if (/<image\b/i.test(svg)) {
+    const blocking = options.patentType === 'utility_model'
     findings.push({
       check: 'figure-photo',
-      message: '图面含位图或照片（<image>）：《专利审查指南》第一部分第一章 4.3 只在特殊情况下允许照片，请确认属于允许情形，否则改用线条图',
+      message: blocking
+        ? '图面含位图或照片（<image>）：实用新型的附图应当表示产品的形状、构造，照片不表示形状构造（《专利审查指南》第一部分第二章 7.3），请改用线条图'
+        : '图面含位图或照片（<image>）：《专利审查指南》第一部分第一章 4.3 只在特殊情况下允许照片，请确认属于允许情形，否则改用线条图',
+      ...(blocking ? {} : { advisory: true }),
     })
   }
 
   const { widthMm, heightMm } = scan
   if (widthMm !== undefined && heightMm !== undefined && widthMm > heightMm * LANDSCAPE_RATIO) {
+    const cnipa = options.office === undefined || options.office === 'cnipa'
+    const size = `${String(Math.round(widthMm * 10) / 10)}×${String(Math.round(heightMm * 10) / 10)} 毫米`
     findings.push({
       check: 'figure-orientation',
-      message: `图为横向（${String(Math.round(widthMm * 10) / 10)}×${String(Math.round(heightMm * 10) / 10)} 毫米）：指南第一部分第一章 4.3 要求附图竖向绘制，请旋转为纵向`,
+      message: cnipa
+        ? `图为横向（${size}）：附图应竖向绘制；确需横放时图顶朝左（《专利审查指南》第一部分第一章 4.3）`
+        : `图为横向（${size}）：附图应竖向绘制；确需横放时整案的图顶朝向保持一致`,
+      ...(cnipa ? {} : { advisory: true }),
     })
   }
 

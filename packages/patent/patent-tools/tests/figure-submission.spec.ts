@@ -11,7 +11,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { figureCaption, officeProfile, resolveOffice, sheetNumberText, TARGET_OFFICES } from '../src/figure/office-profile.ts'
 import type { OfficeProfile } from '../src/figure/office-profile.ts'
-import { buildSubmissionPage, parseDrawingSvg } from '../src/figure/submission-page.ts'
+import { buildSubmissionPage, parseDrawingSvg, submissionRotationWarnings } from '../src/figure/submission-page.ts'
 import { measureInkBounds } from '../src/figure/render-check.ts'
 import { parseLengthMm } from '../src/figure/svg-viewport.ts'
 import type { SubmissionPageMetrics } from '../src/figure/submission-page.ts'
@@ -1037,5 +1037,21 @@ describe('generate_patent_figure：落版接线', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('submissionRotationWarnings', () => {
+  it('中国法域：顺时针 90° 提示改用 270（图顶朝左），180° 报倒置', () => {
+    const cnipa = officeProfile('cnipa')
+    expect(submissionRotationWarnings(cnipa, 90)[0]).toContain('图顶朝左')
+    expect(submissionRotationWarnings(cnipa, 90)[0]).toContain('rotate_deg=270')
+    expect(submissionRotationWarnings(cnipa, 180)[0]).toContain('倒置')
+  })
+
+  it('中国法域下 0/270 无提示；pct/uspto 不约束旋转角', () => {
+    expect(submissionRotationWarnings(officeProfile('cnipa'), 0)).toEqual([])
+    expect(submissionRotationWarnings(officeProfile('cnipa'), 270)).toEqual([])
+    expect(submissionRotationWarnings(officeProfile('pct'), 90)).toEqual([])
+    expect(submissionRotationWarnings(officeProfile('uspto'), 180)).toEqual([])
   })
 })

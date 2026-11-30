@@ -14,11 +14,14 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { PatentType } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { checkFigureDelivery } from '../figure/delivery-review.ts'
 import { checkFigureHierarchy } from '../figure/hierarchy-check.ts'
 import type { FigureHierarchyEdge } from '../figure/hierarchy-check.ts'
+import { TARGET_OFFICES } from '../figure/office-profile.ts'
+import type { TargetOffice } from '../figure/office-profile.ts'
 import { checkFigureRendering } from '../figure/render-check.ts'
 import type { RenderCheckReport } from '../figure/render-check.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
@@ -52,6 +55,10 @@ export type VerifyPatentFigureInput = {
   claims?: string
   /** 交付前复核：加查图面词语、位图/照片、整幅框线与横向方向。 */
   delivery_review?: boolean
+  /** 交付复核的目标法域；缺省按中国口径。 */
+  target_office?: TargetOffice
+  /** 交付复核的申请类型：实用新型的照片发现升为阻断级。 */
+  patent_type?: PatentType
 }
 
 /** 输出：量测值 + 发现问题（与 `figure/render-check` 的报告同形）。 */
@@ -73,7 +80,7 @@ export type VerifyPatentFigureOutput = {
   /** 线段取向分布（0–180°，按线段数降序）。 */
   orientationDeg: { orientationDeg: number; count: number }[]
   /** 发现的问题（无问题为空数组）。 */
-  findings: { check: string; message: string }[]
+  findings: { check: string; message: string; advisory?: boolean }[]
 }
 
 const DESCRIPTION = [
@@ -93,8 +100,50 @@ const DESCRIPTION = [
   '',
   'delivery_review=true 时加查交付前四项：图面词语（非必需注释、非中文、标号带括号）、`<image>` 位图/照片、覆盖整幅图纸的边框、横向摆放。四项只看 SVG 文本，不判图面内容是否清楚。',
   '',
+  '交付复核的约束力取决于 target_office 与 patent_type：照片在实用新型下是阻断级（附图应表示形状、构造），发明下只提示；横向提示按目标法域给出法定依据，非中国法域只提示。findings 里 advisory=true 的条目是提示级，其余为阻断级。',
+  '',
   'analyze_patent_figure 的结果不是 SVG，不能代替本工具。',
 ].join('\n')
+
+/** 工具入参：图面量测的旋钮与交付复核的法域口径。 */
+const PARAMETERS = {
+  svg_path: SVG_PATH_PARAM,
+  text_clearance_mm: {
+    type: 'number',
+    description: '标号净距（毫米），默认 1.5，0 表示不判该判据；文字外框外扩这么多后与图元线段相交即报',
+  },
+  min_font_mm: {
+    type: 'number',
+    description: '字高下限（毫米），本部署的内控口径（法条只要求缩小到三分之二仍能分辨）：给出时，字高低于它的文字逐处报出；不给则不判',
+  },
+  hierarchy: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { parent: { type: 'string', required: true }, child: { type: 'string', required: true } },
+    },
+    description: '出图时声明的图内构造层级（父标记 → 直接子标记），与 claims 同时给出时判「图内层级 ↔ 权项构造层级」是否一致',
+  },
+  claims: {
+    type: 'string',
+    description: '权利要求书正文：与 hierarchy 同时给出时，核对其中的归属表述（如「控制单元31的输入端311」）与声明的图内层级是否一致',
+  },
+  delivery_review: {
+    type: 'boolean',
+    description: '交付前复核（默认 false）：加查图面词语、位图/照片、整幅框线与横向方向',
+  },
+  target_office: {
+    type: 'string',
+    enum: [...TARGET_OFFICES],
+    description: '交付复核的目标法域（默认 cnipa）：横向提示按该法域的法定依据给出，非中国法域降为提示级',
+  },
+  patent_type: {
+    type: 'string',
+    enum: ['invention', 'utility_model'] as const,
+    description: '交付复核的申请类型（默认 invention）：实用新型下照片发现为阻断级（附图应表示形状、构造），发明下为提示级',
+  },
+} satisfies ParameterSchemaSpec
 
 /**
  * Build the `verify_patent_figure` tool.
@@ -105,34 +154,7 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
   return defineTool({
     name: 'verify_patent_figure',
     description: DESCRIPTION,
-    parameters: {
-      svg_path: SVG_PATH_PARAM,
-      text_clearance_mm: {
-        type: 'number',
-        description: '标号净距（毫米），默认 1.5，0 表示不判该判据；文字外框外扩这么多后与图元线段相交即报',
-      },
-      min_font_mm: {
-        type: 'number',
-        description: '字高下限（毫米），本部署的内控口径（法条只要求缩小到三分之二仍能分辨）：给出时，字高低于它的文字逐处报出；不给则不判',
-      },
-      hierarchy: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: { parent: { type: 'string', required: true }, child: { type: 'string', required: true } },
-        },
-        description: '出图时声明的图内构造层级（父标记 → 直接子标记），与 claims 同时给出时判「图内层级 ↔ 权项构造层级」是否一致',
-      },
-      claims: {
-        type: 'string',
-        description: '权利要求书正文：与 hierarchy 同时给出时，核对其中的归属表述（如「控制单元31的输入端311」）与声明的图内层级是否一致',
-      },
-      delivery_review: {
-        type: 'boolean',
-        description: '交付前复核（默认 false）：加查图面词语、位图/照片、整幅框线与横向方向',
-      },
-    },
+    parameters: { ...PARAMETERS },
     output: {
       schema: {
         type: 'object',
@@ -188,7 +210,7 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
           '',
           ...(value.findings.length === 0
             ? ['## 发现的问题', '- 未发现问题']
-            : ['## 发现的问题', ...value.findings.map(finding => `- [${finding.check}] ${finding.message}`)]),
+            : ['## 发现的问题', ...value.findings.map(finding => `- [${finding.check}] ${finding.message}${finding.advisory === true ? '（提示级：报告但不阻断交付）' : ''}`)]),
         ]
         return [{ type: 'text', text: lines.join('\n') }]
       },
@@ -232,7 +254,12 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
       const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
         ? checkFigureHierarchy(args.hierarchy, args.claims)
         : []
-      const deliveryFindings = args.delivery_review === true ? checkFigureDelivery(svg) : []
+      const deliveryFindings = args.delivery_review === true
+        ? checkFigureDelivery(svg, {
+          ...(args.target_office === undefined ? {} : { office: args.target_office }),
+          ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
+        })
+        : []
       return {
         path,
         absolutePath: absPath,
@@ -243,7 +270,11 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
         strokeWidthMm: report.strokeWidthMm.map(entry => ({ ...entry })),
         orientationDeg: report.orientationDeg.map(entry => ({ ...entry })),
         findings: [...report.findings, ...hierarchyFindings, ...deliveryFindings]
-          .map(finding => ({ check: finding.check, message: finding.message })),
+          .map(finding => ({
+            check: finding.check,
+            message: finding.message,
+            ...(finding.advisory === true ? { advisory: true } : {}),
+          })),
       }
     },
   })

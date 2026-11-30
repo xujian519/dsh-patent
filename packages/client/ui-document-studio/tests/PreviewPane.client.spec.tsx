@@ -5,7 +5,7 @@
  * last content, and the inline HTML cap avoids building a frame.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ResourceSnapshot, UseResource } from '@deepseek-ai/dsh-client-resources/client'
@@ -152,6 +152,24 @@ describe('PreviewPane', () => {
     rerender(<Harness {...base} resource={live('v1', 20)} />)
     expect(await screen.findByTitle('a.html')).toBeTruthy()
     expect(readFileTextComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a picked section the reloaded document no longer declares', async () => {
+    const readFileTextComplete = vi.fn((_path: string): Promise<CompleteReadText> =>
+      Promise.resolve({ truncated: false, content: '<section data-doc-id="sec-a"><h2>A</h2></section>' }))
+    const insertDraft = vi.fn(() => true)
+    const base = props({ path: 'out/a.html', readFileTextComplete, insertDraft })
+    const { rerender } = render(<Harness {...base} resource={live('v1', 20)} />)
+    await screen.findByRole('option', { name: 'sec-a · A' })
+    fireEvent.change(screen.getByLabelText(t('studio.section.pick')), { target: { value: 'sec-a' } })
+    readFileTextComplete.mockResolvedValue({
+      truncated: false,
+      content: '<section data-doc-id="sec-b"><h2>B</h2></section>',
+    })
+    rerender(<Harness {...base} resource={live('v2', 20)} />)
+    await screen.findByRole('option', { name: 'sec-b · B' })
+    fireEvent.click(screen.getByText(t('studio.section.insert')))
+    expect(insertDraft).not.toHaveBeenCalled()
   })
 
   it('localizes a read failure and offers the sidebar handoff for a binary file', async () => {

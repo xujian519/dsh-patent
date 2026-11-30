@@ -16,7 +16,6 @@ import {
   ISSUE_DISPOSITIONS,
   ISSUE_KINDS,
   loadIssueDispositions,
-  PLAN_TASK_STATES,
   PlanTaskSemanticError,
   PlanTaskStateMachine,
   replanTasks,
@@ -107,6 +106,15 @@ const DOCKET_ISSUE_SCHEMA = {
     anchor: { type: 'string' },
   },
 } as const
+
+/**
+ * Plan task states in the transition table's order.
+ *
+ * The workflow plugin entry exports `TRANSITIONS` but no separate state list,
+ * so the schema enum derives from the table's keys; `Record<PlanTaskState, …>`
+ * makes that key set exactly the state vocabulary.
+ */
+const PLAN_TASK_STATES: readonly PlanTaskState[] = Object.keys(TRANSITIONS) as PlanTaskState[]
 
 /** Output schema of `patent_plan_task`; the exported output type is inferred from it. */
 const PATENT_PLAN_TASK_OUTPUT_SCHEMA = {

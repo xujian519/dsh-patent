@@ -68,8 +68,8 @@ execute 里 `judgment.typeSpecificJudgment as Record<string, unknown>` 改为 `t
 
 输出 schema（`:249`）里 `from`/`state` 是裸 `string`，`tasks` 是无 `items` 的数组，`issues` 是 `{ type: 'object', additionalProperties: true }`。三处都要补：
 
-- 先让 `PlanTaskState` 有运行时词表：在 `packages/patent/patent-workflow/src/plantask.ts` 新增 `export const PLAN_TASK_STATES = [...] as const`，并把 `PlanTaskState` 改为 `(typeof PLAN_TASK_STATES)[number]`（类型等价，`TRANSITIONS` 不变）。
-- `from`/`state` 用 `enum: PLAN_TASK_STATES`；`tasks` items 为 `{ id, description, hash, status: enum ['pending','in_progress','completed'], blockedBy: string[] }`，`additionalProperties: false`。
+- 先让 `PlanTaskState` 的运行时词表落在 `TRANSITIONS`：它已是 `Record<PlanTaskState, …>`，工具侧用 `Object.keys(TRANSITIONS)` 作为 schema 的 enum，不新增插件入口的值导出。
+- `from`/`state` 用该词表；`tasks` items 为 `{ id, description, hash, status: enum ['pending','in_progress','completed'], blockedBy: string[] }`，`additionalProperties: false`。
 - `issues` items 为 `DocketIssue` 的完整 schema：`id`/`summary`/`anchor` 字符串，`kind` 用 `ISSUE_KINDS`，`disposition` 用 `ISSUE_DISPOSITIONS`，`blocking` 用 `ISSUE_BLOCKING_GRADES`，`status` 用 `['open','closed']`，`round_opened` 为 integer。三个词表都已从 `docket-issue.ts` 导出，`status` 是二值字面量联合。
 
 execute 的 `tasks: toJsonArray(result.tasks)`（`:320` 与 `:326`）改为 `result.tasks.map(toOutputTask)`。`PlanTask.blockedBy?: string[] | undefined` 不能直接赋给推导出的 `blockedBy?: string[]`；`toOutputTask` 省略显式 `undefined` 属性，保持旧 `toJsonArray` 的运行时结果。渲染函数（`:135`）读全部字段，参数直接用 `PatentPlanTaskOutput`。
@@ -135,6 +135,7 @@ export type GenerateStructureFigureOutput =
 - 组件的协议外字段白名单改为 `Object.keys(COMPONENT_SCHEMA.properties)`，与输出 schema 同源。
 - `CHART_ELEMENT_FIELDS` / `CHART_ROW_FIELDS` 以 `Record<keyof ClaimElement, true>` / `Record<keyof ChartRow, true>` 放在协议模块，原子的字段白名单由它派生；协议增删字段时这里缺键或多键都会编译失败。
 - claim-chart 提示词补一条「要素与映射行只含列出的字段」，与运行时拒绝未知字段的行为对齐。
+- CI 复审：工作流包的 `src/index.ts` 星号导出 `plantask.ts`，新增的 `PLAN_TASK_STATES` 因此成为插件入口的值导出（违反 `verify-plugin-entry-exports`），同时 `PlanTaskState` 的 `typeof` 写法改变了生成的 Cordis 目录文本。撤回该导出：`PlanTaskState` 恢复显式联集，工具侧改用 `Object.keys(TRANSITIONS)` 作为 schema 枚举，生成目录与插件入口均无需额外登记。
 
 ## 门禁
 

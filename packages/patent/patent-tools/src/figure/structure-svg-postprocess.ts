@@ -1,6 +1,6 @@
 /**
- * 结构线稿的线宽与线型后处理：按调用参数改写 FreeCAD TechDraw 投影片段里的线宽分组，
- * 并可为隐藏线加虚线线型（`stroke-dasharray`）。
+ * 结构线稿的线宽、线型与中心线后处理：按调用参数改写 FreeCAD TechDraw 投影片段里的线宽分组，
+ * 可为隐藏线加虚线线型（`stroke-dasharray`），并按视图 mm 坐标追加细点划线中心线。
  *
  * 为什么要后处理：`TechDraw::DrawViewPart` 没有线宽/线型属性（本机实测 PropertiesList
  * 里含 line/width/style 的只有 `CenterLines`），`viewPartAsSvg` 固定按 FreeCAD 的

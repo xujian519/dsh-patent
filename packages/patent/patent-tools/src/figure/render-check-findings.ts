@@ -6,6 +6,7 @@
  */
 
 import { pointSegmentDistance, segmentsCrossProperly, segmentsIntersect } from './geometry.ts'
+import { angleFromHorizontal, axisDeviationDeg, isNearParallel } from './leader-geometry.ts'
 import { boundsOfPoints } from './mm-primitives.ts'
 import { inflateQuad, quadCrossedBySegment } from './glyph-box.ts'
 import type { GlyphQuad } from './glyph-box.ts'
@@ -32,6 +33,7 @@ export type RenderCheckKind =
   | 'element-overlap'
   | 'figure-hierarchy'
   | 'leader-crossing'
+  | 'leader-angle'
   | 'font-below-minimum'
   | 'ink-outside-canvas'
   | 'sheet-underfill'
@@ -118,6 +120,15 @@ const DEFAULT_TEXT_CLEARANCE_MM = 1.5
  * 毫秒量级，再大说明这张图已不是正常附图，应改为分图而非让复核卡住。
  */
 const LEADER_CROSSING_LIMIT = 200
+/**
+ * 引线与水平/垂直轴的最小偏离角（度）：GB/T 4457.2-2003 §4 要求指引线与相应图线
+ * 所成角度大于 15°，实务中即指向段不得呈纯水平或纯垂直。
+ */
+const LEADER_MIN_AXIS_DEVIATION_DEG = 15
+/** 引线与邻近图线的近平行容差（度）：GB/T 4457.2-2003 §4「不能与相邻图线平行」。 */
+const LEADER_PARALLEL_TOLERANCE_DEG = 3
+/** 近平行判定的邻近距离（毫米）：只比较引线附近可能造成误读的图线。 */
+const LEADER_PARALLEL_PROBE_MM = 3
 /**
  * 渲染复核的曲线折线化弦高上限（毫米）。
  *
@@ -212,12 +223,6 @@ function subpathSegments(subpath: SubPath): Segment[] {
 /** 线段长度。 */
 function length(segment: Segment): number {
   return Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1)
-}
-
-/** 线段取向归一化到 [0, 180)。 */
-function segmentAngleDeg(segment: Segment): number {
-  const degrees = (Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1) * 180) / Math.PI
-  return ((degrees % 180) + 180) % 180
 }
 
 /** 包围盒。 */
@@ -434,7 +439,7 @@ function hatchSignature(
 ): { readonly orientationDeg: number; readonly spacingMm: number | undefined } | undefined {
   const counts = new Map<number, number>()
   for (const segment of segments) {
-    const key = Math.round(segmentAngleDeg(segment) * 10) / 10
+    const key = Math.round(angleFromHorizontal(segment) * 10) / 10
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   let best: number | undefined
@@ -463,7 +468,7 @@ function hatchSpacing(segments: readonly Segment[], orientationDeg: number): num
   const normalX = -Math.sin(radians)
   const normalY = Math.cos(radians)
   const offsets = segments
-    .filter(segment => Math.round(segmentAngleDeg(segment) * 10) / 10 === orientationDeg)
+    .filter(segment => Math.round(angleFromHorizontal(segment) * 10) / 10 === orientationDeg)
     .map(segment => ((segment.x1 + segment.x2) / 2) * normalX + ((segment.y1 + segment.y2) / 2) * normalY)
     .sort((left, right) => left - right)
   const gaps = offsets
@@ -820,6 +825,48 @@ function segmentText(segment: Segment): string {
 }
 
 /**
+ * 引线角度：只判带 `data-dsh-role="leader"` 的线段。
+ *
+ * 两部分判据都来自 GB/T 4457.2-2003 §4：指向段与水平/垂直轴的夹角小于 15° 时，
+ * 它会与所指零件的轮廓线平行或垂直；引线与 3 毫米内另一条图线的方向差小于 3°
+ * 时，缩印后两线会被读成一条。两条都只报提示级——指南 4.3 只明文要求剖面线
+ * 不妨碍标记线，斜向优先来自推荐性国标与代理实务，留人工复核余地。
+ * @param drawn - 图元线段及其来源。
+ * @returns 角度或近平行的提示级发现。
+ */
+function leaderAngleFindings(drawn: readonly DrawnSegment[]): RenderCheckFinding[] {
+  const leaders = drawn.filter(item => item.leader)
+  const context = drawn.filter(item => !item.leader)
+  const findings: RenderCheckFinding[] = []
+  for (const leader of leaders) {
+    const segment = leader.segment
+    const segmentLength = length(segment)
+    if (segmentLength === 0) continue
+    const deviation = axisDeviationDeg(angleFromHorizontal(segment))
+    if (deviation < LEADER_MIN_AXIS_DEVIATION_DEG) {
+      findings.push({
+        check: 'leader-angle',
+        advisory: true,
+        message: `引线接近水平或垂直方向：与最近轴线仅差 ${String(Math.round(deviation * 10) / 10)}°，小于 ${String(LEADER_MIN_AXIS_DEVIATION_DEG)}°；`
+          + '指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）',
+      })
+      continue
+    }
+    const parallel = context.find(item =>
+      segmentDistance(segment, item.segment) <= LEADER_PARALLEL_PROBE_MM
+      && isNearParallel(segment, item.segment, LEADER_PARALLEL_TOLERANCE_DEG))
+    if (parallel === undefined) continue
+    findings.push({
+      check: 'leader-angle',
+      advisory: true,
+      message: `引线与 ${String(LEADER_PARALLEL_PROBE_MM)} 毫米内的图线近平行（方向差小于 ${String(LEADER_PARALLEL_TOLERANCE_DEG)}°）；`
+        + '指引线不得与相邻图线平行，否则缩印后容易被读成同一条线（GB/T 4457.2-2003）',
+    })
+  }
+  return findings
+}
+
+/**
  * 引线交叉：只判带 `data-dsh-role="leader"` 的线段，两条相交即一条发现。
  *
  * 少于两条引线时不报——没有可比较的对象，交叉判据空真，不该给每张图加一条噪声。
@@ -921,6 +968,7 @@ export function checkFigureRendering(
     })
   }
   findings.push(...leaderCrossingFindings(drawn))
+  findings.push(...leaderAngleFindings(drawn))
   const crossed = new Set<number>()
   scan.texts.forEach((text, index) => {
     const quad = textQuad(text)
@@ -967,7 +1015,7 @@ export function checkFigureRendering(
   }
   const orientationCounts = new Map<number, number>()
   for (const item of drawn) {
-    const key = Math.round(segmentAngleDeg(item.segment) * 10) / 10
+    const key = Math.round(angleFromHorizontal(item.segment) * 10) / 10
     orientationCounts.set(key, (orientationCounts.get(key) ?? 0) + 1)
   }
 

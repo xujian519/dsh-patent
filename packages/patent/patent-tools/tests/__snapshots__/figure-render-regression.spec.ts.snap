@@ -193,7 +193,7 @@ exports[`D12 渲染回归快照：矢量直绘图型 > 剖视图：外轮廓、�
 
 exports[`D12 渲染回归快照：矢量直绘图型 > 引线标注：Graphviz 组坐标平移下的中文节点标号与画布扩边 1`] = `
 {
-  "svg": "<svg width="200pt" height="110pt" viewBox="0 -10 200 110" xmlns="http://www.w3.org/2000/svg">
+  "svg": "<svg width="200pt" height="134.6pt" viewBox="0 -34.6 200 134.6" xmlns="http://www.w3.org/2000/svg">
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 66)">
 <g id="node-a" class="node">
 <title>a</title>
@@ -211,13 +211,15 @@ exports[`D12 渲染回归快照：矢量直绘图型 > 引线标注：Graphviz �
 </g>
 </g>
 <g id="leader-lines">
-<line x1="64" y1="38" x2="74" y2="38" stroke="black" stroke-width="1" data-dsh-role="leader"/>
-<text x="77" y="41.5" font-size="10" text-anchor="start" stroke="none" xml:space="preserve">1</text>
-<line x1="64" y1="-2" x2="74" y2="-2" stroke="black" stroke-width="1" data-dsh-role="leader"/>
-<text x="77" y="1.5" font-size="10" text-anchor="start" stroke="none" xml:space="preserve">2</text>
+<line x1="64" y1="22" x2="71.1" y2="14.9" stroke="black" stroke-width="1" data-dsh-role="leader"/>
+<text x="74.1" y="15.4" font-size="10" text-anchor="start" stroke="none" xml:space="preserve">1</text>
+<line x1="64" y1="-18" x2="71.1" y2="-25.1" stroke="black" stroke-width="1" data-dsh-role="leader"/>
+<text x="74.1" y="-24.6" font-size="10" text-anchor="start" stroke="none" xml:space="preserve">2</text>
 </g>
 </svg>",
-  "warnings": [],
+  "warnings": [
+    "引线标号使画布单边扩边约 35%（超 15% 阈值）：同一物理页面下字号会被压细，建议缩小 DOT margin 或节点尺寸后重渲",
+  ],
 }
 `;
 

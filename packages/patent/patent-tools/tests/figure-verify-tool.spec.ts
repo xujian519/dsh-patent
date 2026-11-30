@@ -353,8 +353,9 @@ describe('verify_patent_figure 标号净距', () => {
       expect(generated.isError).toBe(false)
       const verified = await executeToolFixture(ctx, { signal, callId: ToolCallId('vc4'), name: 'verify_patent_figure', arguments: { svg_path: 'figs/fig1.svg' } })
       const body = text(verified)
-      expect(body).toContain('未发现问题')
-      // 引线（data-dsh-role="leader"）止于数字外框：若把它算作图元，这里必报净距。
+      // 水平引线只触发提示级 leader-angle；引线止于数字外框，因此没有 text-clearance。
+      expect(body).toContain('[leader-angle]')
+      expect(body).toContain('提示级：报告但不阻断交付')
       expect(body).not.toContain('text-clearance')
     } finally {
       rmSync(dir, { recursive: true, force: true })

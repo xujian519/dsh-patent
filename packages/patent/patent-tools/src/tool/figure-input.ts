@@ -26,6 +26,7 @@ import type {
 } from '../figure/dot-builder.ts'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../figure/graphviz-renderer.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
+import type { LeaderGeometry } from '../figure/leader-line.ts'
 import { isNumeralToken, normalizeNumeral } from '../figure/numeral-token.ts'
 import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
 import type { ExportFigurePort, OutlineTextPort } from '../figure/inkscape-renderer.ts'
@@ -146,6 +147,8 @@ export type GeneratePatentFigureDeps = {
   leaderPushStepMm?: number
   /** 引线外推距离上限（毫米，Config.figureLeaderPushLimitMm）。 */
   leaderPushLimitMm?: number
+  /** 引线候选尝试顺序（Config.figureLeaderGeometry）；缺省斜向优先。 */
+  leaderGeometry?: LeaderGeometry
   /** 提交规格页面尺寸默认（Config.figurePageSize）。 */
   pageSize?: DotPageSize
   /** 提交规格方向默认（Config.figureOrientation）。 */

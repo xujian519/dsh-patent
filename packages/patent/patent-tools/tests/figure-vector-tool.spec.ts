@@ -361,8 +361,8 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
       const thin = [...svg.matchAll(/<line x1="(-?[\d.]+)" y1="(-?[\d.]+)" x2="(-?[\d.]+)" y2="(-?[\d.]+)" stroke-width="0\.25"\/>/g)]
       expect(thin.length).toBeGreaterThan(4)
       const payload = result.value as { warnings: string[]; absolutePath: string }
-      // 引线标号已由输入给出，引用渲染复核通过：只有「未指定剖面线」类的输入提示都不该出现。
-      expect(payload.warnings).toEqual([])
+      // 引线标号已由输入给出，引用渲染复核通过：只有水平引线的提示级 leader-angle，不该有阻断级发现。
+      expect(payload.warnings.filter(warning => !warning.includes('引线接近水平或垂直方向'))).toEqual([])
       expect(payload.absolutePath.startsWith('/')).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -891,7 +891,8 @@ describe('generate_patent_figure：自动复核的标号净距按图型开启', 
       }, 's12')
       expect(result.isError).toBe(false)
       const payload = result.value as { warnings: string[] }
-      const renderWarnings = payload.warnings.filter(warning => warning.startsWith('渲染复核：'))
+      const renderWarnings = payload.warnings
+        .filter(warning => warning.startsWith('渲染复核：') && !warning.includes('引线接近水平或垂直方向'))
       expect(renderWarnings).toHaveLength(1)
       expect(renderWarnings[0]).toContain('图面文字「1」距最近的图线仅 1 毫米，不足 1.5 毫米净距')
     } finally {

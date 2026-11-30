@@ -20,6 +20,29 @@ AND the component label carries no embedded `(NN)` suffix, so each numeral appea
 WHEN a component hierarchy is generated in SVG format
 THEN its reference numerals are rendered with leader lines pointing to each component.
 
+### Requirement: Diagonal leaders are preferred and angle problems are reported
+
+Leader-line placement SHALL try 45° diagonal anchors before orthogonal anchors at each push step by default, and SHALL fall back to orthogonal anchors only when every diagonal position is occupied. A deployment MAY select `orthogonal-first` to keep the historical order. The render check SHALL report a leader within 15° of horizontal or vertical, or within 3° of another line no more than 3 mm away, as an advisory `leader-angle` finding.
+
+#### Scenario: Unobstructed node gets a diagonal leader
+
+WHEN a block diagram node has free space on a diagonal side
+THEN its numeral is connected by a leader whose direction is at least 15° away from horizontal and vertical
+AND the result carries no orthogonal-fallback warning.
+
+#### Scenario: Orthogonal fallback is reported
+
+WHEN every diagonal position around a node is occupied
+AND an orthogonal position is free
+THEN the numeral uses an orthogonal leader
+AND the result carries one summary warning that the node fell back to an orthogonal leader.
+
+#### Scenario: Near-axis or near-parallel leader is advisory
+
+WHEN a leader runs within 15° of horizontal or vertical, or within 3° of a nearby drawn line
+THEN `verify_patent_figure` reports `leader-angle` with `advisory: true`
+AND the finding does not block delivery.
+
 ### Requirement: Flowchart numerals keep embedded prefixes
 
 Flowchart figures SHALL keep their conventional numeral prefix inside the step label.

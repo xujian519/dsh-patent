@@ -107,15 +107,16 @@ describe('checkFigureRendering 量测', () => {
     const report = checkFigureRendering(svg([
       '<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>',
       // 引线按绘图侧口径标注 data-dsh-role="leader"：它止于数字外框，不参与净距判据。
-      '<line x1="30" y1="20" x2="78.2" y2="9.16" stroke-width="0.25" data-dsh-role="leader"/>',
-      '<text x="80" y="9.2" font-size="3.5" text-anchor="middle" fill="#000000" stroke="none">3</text>',
+      // 斜向约 18.5°，避开引线角度判据的 15° 下限。
+      '<line x1="30" y1="20" x2="78.2" y2="3.84" stroke-width="0.25" data-dsh-role="leader"/>',
+      '<text x="80" y="3.84" font-size="3.5" text-anchor="middle" fill="#000000" stroke="none">3</text>',
     ].join('\n')))
     expect(report.findings).toEqual([])
     // 同一段线不标注引线时按图元处理：距数字外框 0.8 毫米，净距判据报出。
     const unmarked = checkFigureRendering(svg([
       '<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>',
-      '<line x1="30" y1="20" x2="78.2" y2="9.16" stroke-width="0.25"/>',
-      '<text x="80" y="9.2" font-size="3.5" text-anchor="middle" fill="#000000" stroke="none">3</text>',
+      '<line x1="30" y1="20" x2="78.2" y2="3.84" stroke-width="0.25"/>',
+      '<text x="80" y="3.84" font-size="3.5" text-anchor="middle" fill="#000000" stroke="none">3</text>',
     ].join('\n')))
     expect(unmarked.findings.map(finding => finding.check)).toEqual(['text-clearance'])
     expect(unmarked.findings[0]?.message).toContain('仅 0.8 毫米')
@@ -221,8 +222,8 @@ describe('checkFigureRendering 字号与对齐的继承', () => {
   it('<g> 上的 text-anchor 与行内 style 的字号参与换算', () => {
     const grouped = svg([
       '<g text-anchor="middle"><polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>',
-      '<line x1="30" y1="20" x2="78.2" y2="9.16" stroke-width="0.25" data-dsh-role="leader"/>',
-      '<text x="80" y="9.2" font-size="3.5" fill="#000000" stroke="none">3</text></g>',
+      '<line x1="30" y1="20" x2="78.2" y2="3.84" stroke-width="0.25" data-dsh-role="leader"/>',
+      '<text x="80" y="3.84" font-size="3.5" fill="#000000" stroke="none">3</text></g>',
     ].join('\n'))
     expect(checkFigureRendering(grouped).findings).toEqual([])
     // style 的 7 号字：占位框 y∈[4.75,10.84]，y=3 的线在框外 1.75 毫米；若按 16 号初值算框
@@ -771,8 +772,8 @@ describe('checkFigureRendering 标号净距', () => {
       '<line x1="20" y1="20" x2="78.7" y2="20" stroke-width="0.25" data-dsh-role="leader"/>',
       NUMERAL,
     ].join('\n'))
-    // 引线止点距外框 0.1 毫米，若按图元处理必然报净距。
-    expect(checkFigureRendering(stopsAtBox).findings).toEqual([])
+    // 引线止点距外框 0.1 毫米，若按图元处理必然报净距；角度提示由专项用例覆盖。
+    expect(checkFigureRendering(stopsAtBox).findings.filter(finding => finding.check !== 'leader-angle')).toEqual([])
     // 同一条线段不标注引线时按图元处理。
     const unmarked = stopsAtBox.split('\n').map(line => line.replace(' data-dsh-role="leader"', '')).join('\n')
     expect(checkFigureRendering(unmarked).findings.map(finding => finding.check)).toEqual(['text-clearance'])
@@ -781,7 +782,8 @@ describe('checkFigureRendering 标号净距', () => {
       '<line x1="20" y1="18" x2="90" y2="18" stroke-width="0.25" data-dsh-role="leader"/>',
       NUMERAL,
     ].join('\n'))
-    expect(checkFigureRendering(throughOther).findings.map(finding => finding.check)).toEqual(['text-crossed-by-line'])
+    expect(checkFigureRendering(throughOther).findings.map(finding => finding.check))
+      .toEqual(['leader-angle', 'text-crossed-by-line'])
   })
 
   it('白色填充是遮挡面：后画的填充盖住线段时不报，先画的不遮挡', () => {
@@ -844,16 +846,17 @@ describe('checkFigureRendering 引线交叉', () => {
   })
 
   it('共端、T 形与平行都不算交叉', () => {
-    const shared = svg([leader(20, 10, 40, 10), leader(40, 10, 50, 20)].join('\n'))
-    const tee = svg([leader(20, 10, 40, 10), leader(30, 10, 30, 25)].join('\n'))
-    const parallel = svg([leader(20, 10, 40, 10), leader(20, 20, 40, 20)].join('\n'))
+    // 全部取 45°/135°，避免顺带触发引线角度提示。
+    const shared = svg([leader(20, 10, 40, 30), leader(40, 30, 50, 40)].join('\n'))
+    const tee = svg([leader(20, 10, 40, 30), leader(30, 20, 20, 30)].join('\n'))
+    const parallel = svg([leader(20, 10, 40, 30), leader(30, 10, 50, 30)].join('\n'))
     for (const drawing of [shared, tee, parallel]) {
       expect(checkFigureRendering(drawing).findings.map(finding => finding.check)).toEqual([])
     }
   })
 
   it('共线重叠算交叉', () => {
-    const overlapping = svg([leader(20, 10, 40, 10), leader(30, 10, 50, 10)].join('\n'))
+    const overlapping = svg([leader(20, 10, 40, 30), leader(30, 20, 50, 40)].join('\n'))
     expect(checkFigureRendering(overlapping).findings.map(finding => finding.check)).toEqual(['leader-crossing'])
   })
 
@@ -867,7 +870,7 @@ describe('checkFigureRendering 引线交叉', () => {
   })
 
   it('超过 200 条引线时改报 not-measured 并跳过判定', () => {
-    const many = Array.from({ length: 201 }, (_, index) => leader(10, 5 + index * 0.1, 100, 5 + index * 0.1)).join('\n')
+    const many = Array.from({ length: 201 }, (_, index) => leader(10, 5 + index * 0.05, 30, 25 + index * 0.05)).join('\n')
     const findings = checkFigureRendering(svg(many, 'width="120mm" height="40mm" viewBox="0 0 120 40"')).findings
     expect(findings.map(finding => finding.check)).toEqual(['not-measured'])
     expect(findings[0]?.message).toContain('复核上限')
@@ -876,6 +879,47 @@ describe('checkFigureRendering 引线交叉', () => {
   it('引线交叉属于阻断级发现', () => {
     const report = checkFigureRendering(CROSSED_LEADERS)
     expect(blockingFindings(report).map(finding => finding.check)).toEqual(['leader-crossing'])
+  })
+})
+
+describe('checkFigureRendering 引线角度', () => {
+  /** 一条带引线角色的线段。 */
+  const leader = (x1: number, y1: number, x2: number, y2: number): string =>
+    `<line x1="${String(x1)}" y1="${String(y1)}" x2="${String(x2)}" y2="${String(y2)}" stroke-width="0.25" data-dsh-role="leader"/>`
+
+  it('水平引线报提示级 leader-angle，不阻断交付', () => {
+    const report = checkFigureRendering(svg(leader(20, 10, 40, 10)))
+    const findings = report.findings.filter(finding => finding.check === 'leader-angle')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.advisory).toBe(true)
+    expect(findings[0]?.message).toContain('水平或垂直')
+    expect(blockingFindings(report)).toEqual([])
+  })
+
+  it('45° 引线不报角度提示', () => {
+    expect(checkFigureRendering(svg(leader(20, 10, 40, 30))).findings).toEqual([])
+  })
+
+  it('与 3 毫米内的图线近平行时报提示', () => {
+    const drawing = svg([
+      leader(20, 10, 50, 27.32),
+      '<line x1="20" y1="12" x2="50" y2="30.73" stroke-width="0.25"/>',
+    ].join('\n'))
+    const findings = checkFigureRendering(drawing).findings.filter(finding => finding.check === 'leader-angle')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.message).toContain('近平行')
+  })
+
+  it('斜向引线与远处图线不产生提示', () => {
+    const drawing = svg([
+      leader(20, 10, 40, 30),
+      '<line x1="20" y1="35" x2="40" y2="35" stroke-width="0.25"/>',
+    ].join('\n'))
+    expect(checkFigureRendering(drawing).findings).toEqual([])
+  })
+
+  it('零长引线没有方向，不产生角度提示', () => {
+    expect(checkFigureRendering(svg(leader(20, 20, 20, 20))).findings).toEqual([])
   })
 })
 

@@ -7,8 +7,9 @@
  * 截断，退化为内嵌标号告警，不会越界），把参考标号绘制在节点轮廓之外
  * 并用 `<line>` 引线指向节点。锚点取自节点真实轮廓：多边形保留顶点，按
  * 「中心 → 候选方向」的射线与边求交（平行四边形、梯形、菱形的包围盒角点
- * 不在轮廓上，不能直接当起点），椭圆按解析式求交。候选按右/左/上/下尝试，
- * 冲突时先按配置的毫米步长逐级外推，外推仍无空间再换方向、换斜向；候选
+ * 不在轮廓上，不能直接当起点），椭圆按解析式求交。缺省每个外推步长先试
+ * 四个 45° 斜向、再试正交四向（`diagonal-first`，符合 GB/T 4457.2-2003
+ * 指向段斜向的实务）；部署可用 `orthogonal-first` 回退为历史顺序。候选
  * 位置要求与节点轮廓、已放置标号、图内已绘线条（`<g class="edge">` 内的
  * 边路径、箭头与边标签）都不相交，标号文本框还要与其他节点、已放标号保持
  * 配置的净距——与渲染复核同一口径——《专利审查指南》第一部分第一章 4.3
@@ -41,6 +42,15 @@ import { raySegmentIntersection, segmentsIntersect } from './geometry.ts'
 import { resolveSvgViewport } from './svg-viewport.ts'
 import type { SvgAnnotateReference } from './svg-annotate.ts'
 
+/**
+ * 引线候选的尝试顺序。
+ *
+ * `diagonal-first`（缺省）按外推步长先试四个 45° 斜向，再试正交四向；斜向是实务
+ * 指向段的常态，正交只在斜向全被占用时兜底。`orthogonal-first` 保留历史顺序：
+ * 正交四向全部失败后才扫斜向，供部署回退与既有快照。
+ */
+export type LeaderGeometry = 'diagonal-first' | 'orthogonal-first'
+
 /** 引线标号选项。 */
 type LeaderLineOptions = {
   /** 输入大小上限（字节），默认 {@link DEFAULT_SVG_MAX_BYTES}。 */
@@ -51,6 +61,8 @@ type LeaderLineOptions = {
   pushStepMm?: number
   /** 向外推的距离上限（毫米），默认 {@link DEFAULT_LEADER_PUSH_LIMIT_MM}；0 不外推。 */
   pushLimitMm?: number
+  /** 候选尝试顺序（Config.figureLeaderGeometry），缺省 {@link DEFAULT_LEADER_GEOMETRY}。 */
+  geometry?: LeaderGeometry
 }
 
 /** 引线标注结果：新 SVG 文本 + 警告（未命中参考、退化内嵌的节点）+ 已落图的参考数。 */
@@ -144,6 +156,9 @@ export const DEFAULT_LEADER_PUSH_STEP_MM = 2
 
 /** 向外推的距离上限默认值（毫米）：超过即认为该方向无空间，交给下一方向或内嵌。 */
 export const DEFAULT_LEADER_PUSH_LIMIT_MM = 30
+
+/** 引线候选的缺省尝试顺序：斜向优先，正交兜底。 */
+export const DEFAULT_LEADER_GEOMETRY: LeaderGeometry = 'diagonal-first'
 
 /** 画布扩边安全边距基线（用户单位，scale=1），保证标号与引线不贴边。 */
 const CANVAS_PAD = 2
@@ -763,6 +778,29 @@ function diagonalPlacements(input: PlacementInput): AnchorPlacement[] {
   return placements
 }
 
+/**
+ * 按外推步长交错斜向与正交候选：每一步先给四个斜向，再给四个正交。
+ *
+ * 两个生成函数对同一 `pushOffsets` 各产出四个候选，交替拼接后「近处斜向」
+ * 先于「近处正交」，「远处斜向」仍先于「远处正交」，与逐级外推的意图一致。
+ * @param input - 轮廓、标号文本、字号、间隙与外推参数。
+ * @returns 斜向优先、正交兜底的候选序列。
+ */
+function diagonalFirstPlacements(input: PlacementInput): AnchorPlacement[] {
+  const diagonals = diagonalPlacements(input)
+  const orthogonals = candidatePlacements(input)
+  const placements: AnchorPlacement[] = []
+  for (let index = 0; index < Math.max(diagonals.length, orthogonals.length); index += 4) {
+    placements.push(...diagonals.slice(index, index + 4), ...orthogonals.slice(index, index + 4))
+  }
+  return placements
+}
+
+/** 候选是否为正交方向（生成时复制同一坐标，比较等号即可）。 */
+function isOrthogonalPlacement(candidate: AnchorPlacement): boolean {
+  return candidate.line.x1 === candidate.line.x2 || candidate.line.y1 === candidate.line.y2
+}
+
 /** 矩形按净距外扩（margin 为 0 时原样返回，保持既有零重叠判定）。 */
 function inflateRect(rect: Rect, margin: number): Rect {
   if (margin === 0) return rect
@@ -988,7 +1026,7 @@ function expandCanvas(svgText: string, canvas: Canvas, geometry: readonly Rect[]
  * 的内嵌标号一并清理，因此对同一 SVG 反复标注只保留一份标号。
  * @param svgText - Graphviz 渲染的 SVG 文本（WASM 与 CLI 输出同构）。
  * @param references - 参考标号列表（label 匹配组内可见文本）。
- * @param options - 大小上限、标号净距与外推步长/上限。
+ * @param options - 大小上限、标号净距、外推步长/上限与候选顺序（缺省斜向优先）。
  * @returns 标注后的 SVG 文本与警告。
  * @throws SvgAnnotateError 输入不安全/非 SVG/过大或参考字段为空。
  */
@@ -1049,6 +1087,7 @@ export function annotateSvgWithLeaderLines(
     step: (options.pushStepMm ?? DEFAULT_LEADER_PUSH_STEP_MM) * unitsPerMm,
     limit: (options.pushLimitMm ?? DEFAULT_LEADER_PUSH_LIMIT_MM) * unitsPerMm,
   }
+  const geometry = options.geometry ?? DEFAULT_LEADER_GEOMETRY
   const embedded = new Map<number, string>()
   const fragments: string[] = []
   const placedLabels: Rect[] = []
@@ -1059,8 +1098,9 @@ export function annotateSvgWithLeaderLines(
     placedLabels.push(chosen.occupied[1])
     fragments.push(leaderLineFragment(chosen, numeral, fontSize))
   }
-  // 正交四向均无空间的节点暂缓，待首轮放置完成后二次扫描斜向锚点（B4）。
+  // 正交优先后，正交四向均无空间的节点暂缓，待首轮放置完成后二次扫描斜向锚点。
   const pending: { index: number; group: ParsedNodeGroup; outline: Outline; numeral: string }[] = []
+  let orthogonalFallbacks = 0
   for (const [index, group] of groups.entries()) {
     if (group.referenceIndex < 0) continue
     const numeral = (references[group.referenceIndex] as SvgAnnotateReference).numeral.trim()
@@ -1076,30 +1116,48 @@ export function annotateSvgWithLeaderLines(
     }
     const outline = translateOutline(group.outline, group.frame)
     const others = nodeRectsExcept(nodeRects, index)
-    const chosen = candidatePlacements({ outline, numeral, fontSize: group.fontSize, gap, push }).find(candidate =>
+    const input = { outline, numeral, fontSize: group.fontSize, gap, push }
+    if (geometry === 'orthogonal-first') {
+      const chosen = candidatePlacements(input).find(candidate =>
+        isFree(candidate, others, placedLabels, placedCorridors, obstacles, clearance))
+      if (chosen === undefined) {
+        pending.push({ index, group, outline, numeral })
+        continue
+      }
+      accept(chosen, numeral, group.fontSize)
+      continue
+    }
+    const chosen = diagonalFirstPlacements(input).find(candidate =>
       isFree(candidate, others, placedLabels, placedCorridors, obstacles, clearance))
     if (chosen === undefined) {
-      pending.push({ index, group, outline, numeral })
+      embedded.set(index, embedNumeralInGroup(stripEmbeddedNumeralsInGroup(group.raw), numeral))
+      warnings.push(`节点 "${group.title}" 周边无引线空间，标号 ${numeral} 已内嵌`)
       continue
     }
+    if (isOrthogonalPlacement(chosen)) orthogonalFallbacks += 1
     accept(chosen, numeral, group.fontSize)
   }
-  // 二次扫描：正交方向失败的节点改试斜向锚点，仍无空间才退化为内嵌标号。
-  for (const item of pending) {
-    const others = nodeRectsExcept(nodeRects, item.index)
-    const chosen = diagonalPlacements({
-      outline: item.outline,
-      numeral: item.numeral,
-      fontSize: item.group.fontSize,
-      gap,
-      push,
-    }).find(candidate => isFree(candidate, others, placedLabels, placedCorridors, obstacles, clearance))
-    if (chosen === undefined) {
-      embedded.set(item.index, embedNumeralInGroup(stripEmbeddedNumeralsInGroup(item.group.raw), item.numeral))
-      warnings.push(`节点 "${item.group.title}" 周边无引线空间，标号 ${item.numeral} 已内嵌`)
-      continue
+  if (geometry === 'orthogonal-first') {
+    // 二次扫描：正交方向失败的节点改试斜向锚点，仍无空间才退化为内嵌标号。
+    for (const item of pending) {
+      const others = nodeRectsExcept(nodeRects, item.index)
+      const chosen = diagonalPlacements({
+        outline: item.outline,
+        numeral: item.numeral,
+        fontSize: item.group.fontSize,
+        gap,
+        push,
+      }).find(candidate => isFree(candidate, others, placedLabels, placedCorridors, obstacles, clearance))
+      if (chosen === undefined) {
+        embedded.set(item.index, embedNumeralInGroup(stripEmbeddedNumeralsInGroup(item.group.raw), item.numeral))
+        warnings.push(`节点 "${item.group.title}" 周边无引线空间，标号 ${item.numeral} 已内嵌`)
+        continue
+      }
+      accept(chosen, item.numeral, item.group.fontSize)
     }
-    accept(chosen, item.numeral, item.group.fontSize)
+  }
+  if (orthogonalFallbacks > 0) {
+    warnings.push(`引线几何：${String(orthogonalFallbacks)} 个节点的斜向位置均被占用，已回退为正交引线`)
   }
   let matchedReferences = 0
   references.forEach((ref, index) => {

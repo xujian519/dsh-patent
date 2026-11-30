@@ -8,6 +8,7 @@ import z from '@deepseek-ai/schemastery'
 import { SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
 import { STRUCTURE_VIEWS, type StructureViewName } from './figure/freecad-structure-script.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
+import type { LeaderGeometry } from './figure/leader-line.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS } from './figure/inkscape-renderer.ts'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS } from './figure/freecad-renderer.ts'
 import type { FigureRendererMode } from './figure/render-selector.ts'
@@ -172,6 +173,12 @@ export interface Config {
   figureLeaderPushStepMm?: number
   /** 引线向外推的距离上限（毫米）；默认 30，超出即换方向、换斜向或退化为内嵌标号。 */
   figureLeaderPushLimitMm?: number
+  /**
+   * 引线候选尝试顺序：`diagonal-first`（默认）按外推步长先试 45° 斜向、再试正交，
+   * 符合 GB/T 4457.2-2003 指向段斜向的实务；`orthogonal-first` 保留历史顺序，
+   * 正交四向全部失败后才扫斜向。斜向全被占用时仍回退正交并给出汇总提示。
+   */
+  figureLeaderGeometry?: LeaderGeometry
 }
 /** Default cap on stages per built-in workflow manifest. */
 export const DEFAULT_WORKFLOW_STAGE_BUDGET = 29
@@ -229,4 +236,5 @@ export const Config: z<Config> = z.object({
   figureLeaderClearanceMm: z.number().min(0),
   figureLeaderPushStepMm: z.number().min(0),
   figureLeaderPushLimitMm: z.number().min(0),
+  figureLeaderGeometry: z.union(['diagonal-first', 'orthogonal-first']).default('diagonal-first'),
 })

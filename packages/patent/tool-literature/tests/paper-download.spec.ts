@@ -54,6 +54,18 @@ function extractorWith(run: ScriptRun): BrowserUseExtractor {
   return new BrowserUseExtractor({ run })
 }
 
+/**
+ * Run the handler for an already-aborted signal too: fetch and the extractor
+ * reject immediately in that case, while a late listener never fires.
+ */
+function onAbort(signal: AbortSignal | null | undefined, handler: () => void): void {
+  if (signal?.aborted === true) {
+    handler()
+    return
+  }
+  signal?.addEventListener('abort', handler, { once: true })
+}
+
 type ExecuteToolDeps = {
   registry: ConnectorRegistry
   fetchImpl?: typeof fetch
@@ -602,9 +614,10 @@ describe('paper_download', () => {
     try {
       // The mock fetch hangs until the abort signal fires (real fetch aborts on the same signal).
       const hangingFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const signal = init?.signal
         await new Promise<never>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted'))
+          onAbort(signal, () => {
+            reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'))
           })
         })
       }) as unknown as typeof fetch
@@ -633,7 +646,7 @@ describe('paper_download', () => {
         description: 'fake',
         search: async () => [],
         fetch: async (_id, options) => new Promise<never>((_resolve, reject) => {
-          options?.signal?.addEventListener('abort', () => { reject(new Error('aborted by deadline')) })
+          onAbort(options?.signal, () => { reject(new Error('aborted by deadline')) })
         }),
       })
       const result = await executeTool(
@@ -655,7 +668,7 @@ describe('paper_download', () => {
     try {
       const extractor = extractorWith(async (_script, options) => {
         await new Promise<void>((resolve) => {
-          options?.signal?.addEventListener('abort', () => { resolve() })
+          onAbort(options?.signal, () => { resolve() })
         })
         return { exitCode: null, stdout: '', stderr: '', timedOut: true }
       })

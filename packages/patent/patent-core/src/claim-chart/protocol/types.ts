@@ -32,6 +32,20 @@ export interface ClaimElement {
   disputedTerm?: string
 }
 
+/**
+ * 模型输出中要素对象允许的字段。
+ *
+ * `Record<keyof ClaimElement, true>` 同时约束键名与完整性：协议增删字段时这里
+ * 缺键或多键都会编译失败，原子拒绝未知字段的清单不会与协议类型漂移。
+ */
+export const CHART_ELEMENT_FIELDS: Record<keyof ClaimElement, true> = {
+  id: true,
+  claimNo: true,
+  text: true,
+  kind: true,
+  disputedTerm: true,
+}
+
 /** 图表分析模式词表：侵权/无效/OA 答复/复审/可专利性。 */
 export const CHART_MODES = [
   'infringement',
@@ -109,6 +123,22 @@ export interface ChartRow {
   /** HITL 核验标记；重跑时保留已核验行。 */
   verified: boolean
   note?: string
+}
+
+/**
+ * 模型输出中映射行对象允许的字段。
+ *
+ * `Record<keyof ChartRow, true>` 同时约束键名与完整性，见 {@link CHART_ELEMENT_FIELDS}。
+ */
+export const CHART_ROW_FIELDS: Record<keyof ChartRow, true> = {
+  elementId: true,
+  targetId: true,
+  quote: true,
+  pinCite: true,
+  mapping: true,
+  state: true,
+  verified: true,
+  note: true,
 }
 
 /**

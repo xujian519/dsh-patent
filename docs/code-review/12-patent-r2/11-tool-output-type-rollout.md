@@ -116,7 +116,7 @@ export type GenerateStructureFigureOutput =
 - P0 与 W1–W4 已全部落地；7 处 render 均从对应导出输出类型取参，`ClaimChart` 的完整 schema 位于 `tool/internal/claim-chart-schema.ts`。
 - 实现相对计划有三处必要调整：`toJsonValue` 返回 `T & JsonValue` 以兼容既有 `{ type: 'json' }` 字段；`patent_plan_task` 用 `toOutputTask` 省略显式 `undefined`；ClaimChart 双向锁由 `projectClaimChart` 的两次赋值实现。
 - `drafting-engine.spec.ts` 的三个 claim-chart 成功夹具把协议外的 `kind: 'element'` 改为 `preamble`/`limitation`。旧开放 schema 曾放行该无效值；收紧后的 schema 与协议词表一致。
-- 改动文件覆盖率均为 100%：patent-tools 669 条语句、547 个分支；patent-core 279 条语句、202 个分支；patent-workflow 61 条语句、41 个分支。
+- 改动文件覆盖率均为 100%：patent-tools 682 条语句、557 个分支；patent-core 281 条语句、202 个分支；patent-workflow 61 条语句、41 个分支。
 - 负向类型检查已执行：临时把 `domain_check` 的 `warning_count` 改名为 `warning_count_renamed`，`tsc -b packages/patent/patent-tools` 同时报 render 读旧字段与 execute 缺新字段；还原后编译通过。
 - 收口门禁通过：`lint`、`verify-tool-catalog`、全仓 `typecheck`、`test:snapshot -t patent`（11 项）、`build:artifacts` 与 `build:check`；文档格式、链接、预算与技术债计数门禁通过。
 - `test:docs` 为 28/30 通过；余下 `concrete terms` 与 `preset divergence` 两项来自工作区既有 PatSnap/preset 改动，不在本批范围，未触碰这些文件。
@@ -128,6 +128,13 @@ export type GenerateStructureFigureOutput =
 - `search_patent_figure` 在加载边界规范化旧索引：未知 `figureType` 跳过，非法组件与非字符串 warning 丢弃并写入 hint；组件协议外字段逐名记录，非空结果也渲染 hint。
 - 结构图复用收据按完整输出 schema 校验，并补做 `assembly.viewBounds` 值级校验、收据/结果/逐图路径一致性检查；损坏时重新投影。
 - `toJsonValue` JSDoc 明确：值为 `undefined` 的属性会被省略，即使类型把它声明为必填。
+
+## 复审跟进（2026-11-30）
+
+- `search_patent_figure` 的索引丢失说明按受影响附图聚合，最多列出 3 张并汇总其余；`hint` 的 schema 描述覆盖该来源；`indexedCount` 恢复为规范化前的索引条目总数。
+- 组件的协议外字段白名单改为 `Object.keys(COMPONENT_SCHEMA.properties)`，与输出 schema 同源。
+- `CHART_ELEMENT_FIELDS` / `CHART_ROW_FIELDS` 以 `Record<keyof ClaimElement, true>` / `Record<keyof ChartRow, true>` 放在协议模块，原子的字段白名单由它派生；协议增删字段时这里缺键或多键都会编译失败。
+- claim-chart 提示词补一条「要素与映射行只含列出的字段」，与运行时拒绝未知字段的行为对齐。
 
 ## 门禁
 

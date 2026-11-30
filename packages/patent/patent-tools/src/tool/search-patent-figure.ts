@@ -62,7 +62,7 @@ const SEARCH_PATENT_FIGURE_OUTPUT_SCHEMA = {
     method: { type: 'string', required: true, enum: ['keyword'] },
     /** 非致命说明，无则省略。 */
     note: { type: 'string' },
-    /** 引导提示（空索引/无匹配），无则省略。 */
+    /** 非致命提示：空索引、无匹配，或索引规范化时丢弃的旧条目/组件；无则省略。 */
     hint: { type: 'string' },
     results: { type: 'array', required: true, items: RESULT_ITEM_SCHEMA },
   },
@@ -86,26 +86,41 @@ function isFigureComponentKind(value: string): value is FigureComponentKind {
 }
 
 /** Component fields declared by the search output schema. */
-const COMPONENT_FIELDS = new Set(['refNumber', 'name', 'kind', 'description'])
+const COMPONENT_FIELDS = new Set(Object.keys(COMPONENT_SCHEMA.properties))
 
 /**
  * Project one disk component onto the declared output fields.
  * @param value - raw disk component.
- * @param imagePath - figure path used in loss warnings.
- * @param index - component index used in loss warnings.
- * @param warnings - collector for stripped-field warnings.
+ * @param strippedFields - collector for protocol-extra field names.
  * @returns the normalized component, or undefined when required fields are invalid.
  */
-function normalizeComponent(value: unknown, imagePath: string, index: number, warnings: string[]): FigureComponent | undefined {
+function normalizeComponent(value: unknown, strippedFields: Set<string>): FigureComponent | undefined {
   if (!isDataRecord(value)) return undefined
   const { refNumber, name, kind, description } = value
   if (typeof refNumber !== 'string' || typeof name !== 'string' || typeof description !== 'string') return undefined
   if (typeof kind !== 'string' || !isFigureComponentKind(kind)) return undefined
-  const extraFields = Object.keys(value).filter(key => !COMPONENT_FIELDS.has(key))
-  if (extraFields.length > 0) {
-    warnings.push(`剥离附图 ${imagePath} 的 components[${String(index)}] 协议外字段: ${extraFields.join(', ')}`)
+  for (const key of Object.keys(value)) {
+    if (!COMPONENT_FIELDS.has(key)) strippedFields.add(key)
   }
   return { refNumber, name, kind, description }
+}
+
+/** Maximum index entries whose normalization losses are spelled out in the hint. */
+const MAX_INDEX_LOSS_ENTRIES = 3
+
+/**
+ * Join per-entry normalization losses into one bounded hint.
+ *
+ * Normalization covers the whole persisted index, not only the figures this call
+ * returns, so the note count must not grow with the index file.
+ * @param notes - loss notes collected while normalizing the persisted index.
+ * @returns the notes for the model, or undefined when there are none.
+ */
+function renderIndexLossNotes(notes: readonly string[]): string | undefined {
+  if (notes.length === 0) return undefined
+  if (notes.length <= MAX_INDEX_LOSS_ENTRIES) return notes.join('；')
+  const omitted = notes.length - MAX_INDEX_LOSS_ENTRIES
+  return [...notes.slice(0, MAX_INDEX_LOSS_ENTRIES), `另有 ${String(omitted)} 张附图的索引问题未列出`].join('；')
 }
 
 /**
@@ -113,37 +128,43 @@ function normalizeComponent(value: unknown, imagePath: string, index: number, wa
  *
  * Version 1 indexes were validated more loosely than the tool output schema.
  * Unknown figure types are skipped; invalid components and non-string warnings
- * are dropped, and every loss is reported through the existing warning field.
+ * are dropped, and each affected entry contributes one bounded loss note.
  * @param loaded - raw index loader result.
  * @returns entries that satisfy the search output schema.
  */
 function normalizeLoadedIndex(loaded: LoadFigureIndexResult): LoadFigureIndexResult {
-  const warnings = loaded.warning === undefined ? [] : [loaded.warning]
+  const notes = loaded.warning === undefined ? [] : [loaded.warning]
   const entries: FigureIndexEntry[] = []
   for (const entry of loaded.entries) {
     const analysis = entry.analysis
     if (!FIGURE_TYPES.includes(analysis.figureType)) {
-      warnings.push(`忽略附图 ${entry.imagePath}：未知 figureType ${JSON.stringify(analysis.figureType)}`)
+      notes.push(`忽略附图 ${entry.imagePath}：未知 figureType ${JSON.stringify(analysis.figureType)}`)
       continue
     }
-    const rawComponents: readonly unknown[] = analysis.components
+    const strippedFields = new Set<string>()
+    let droppedComponents = 0
     const components: FigureComponent[] = []
-    for (const [index, component] of rawComponents.entries()) {
-      const normalized = normalizeComponent(component, entry.imagePath, index, warnings)
-      if (normalized === undefined) {
-        warnings.push(`忽略附图 ${entry.imagePath} 的 components[${String(index)}]：字段或 kind 不符合协议`)
-      } else {
-        components.push(normalized)
-      }
+    const rawComponents: readonly unknown[] = analysis.components
+    for (const component of rawComponents) {
+      const normalized = normalizeComponent(component, strippedFields)
+      if (normalized === undefined) droppedComponents += 1
+      else components.push(normalized)
     }
     const rawWarnings: readonly unknown[] = analysis.warnings
     const normalizedWarnings = rawWarnings.filter((warning): warning is string => typeof warning === 'string')
-    if (normalizedWarnings.length !== rawWarnings.length) {
-      warnings.push(`忽略附图 ${entry.imagePath} 的非字符串 warning`)
-    }
+    const droppedWarnings = rawWarnings.length - normalizedWarnings.length
+    const losses = [
+      ...(droppedComponents > 0 ? [`忽略 ${String(droppedComponents)} 个非法组件`] : []),
+      ...(strippedFields.size > 0
+        ? [`剥离 ${String(strippedFields.size)} 个协议外字段（${[...strippedFields].slice(0, 3).join('、')}）`]
+        : []),
+      ...(droppedWarnings > 0 ? [`忽略 ${String(droppedWarnings)} 条非字符串 warning`] : []),
+    ]
+    if (losses.length > 0) notes.push(`附图 ${entry.imagePath}：${losses.join('；')}`)
     entries.push({ ...entry, analysis: { ...analysis, components, warnings: normalizedWarnings } })
   }
-  return { entries, ...(warnings.length === 0 ? {} : { warning: warnings.join('；') }) }
+  const warning = renderIndexLossNotes(notes)
+  return { entries, ...(warning === undefined ? {} : { warning }) }
 }
 
 const ASCII_TOKEN_RE = /[a-zA-Z0-9_]+/g
@@ -334,8 +355,11 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
     },
     async execute(args) {
       let loaded: LoadFigureIndexResult
+      let indexedCount: number
       try {
-        loaded = normalizeLoadedIndex(await deps.loadIndex())
+        const raw = await deps.loadIndex()
+        indexedCount = raw.entries.length
+        loaded = normalizeLoadedIndex(raw)
       } catch (error) {
         // 配置类失败（未接线的 fail-loud 桩）保留 setup_required 码，供按码路由的调用方判别。
         if (error instanceof PatentToolError && error.code === 'setup_required') throw error
@@ -366,7 +390,7 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
       let hint: string | undefined
       if (loaded.warning !== undefined) {
         hint = loaded.warning
-      } else if (loaded.entries.length === 0) {
+      } else if (indexedCount === 0) {
         hint = '附图索引为空：尚未分析任何附图，先调用 analyze_patent_figure 写入索引。'
       } else if (results.length === 0 && query.trim() !== '') {
         hint = '未检索到匹配附图，可尝试更换关键词，或先分析更多附图。'
@@ -375,7 +399,7 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
       const output: SearchPatentFigureOutput = {
         query,
         total: results.length,
-        indexedCount: loaded.entries.length,
+        indexedCount,
         method: 'keyword',
         ...(hint === undefined ? {} : { hint }),
         results,

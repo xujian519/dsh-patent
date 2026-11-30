@@ -12,7 +12,9 @@
 import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler, getStateString } from '../../handler.ts'
 import {
+  CHART_ELEMENT_FIELDS,
   CHART_MODES,
+  CHART_ROW_FIELDS,
   DRAFT_NOTICE,
   ELEMENT_KINDS,
   MAPPINGS,
@@ -214,11 +216,11 @@ function derivePriorArtTargets(priorArt: unknown): ChartTarget[] {
   return targets
 }
 
-/** 要素对象允许的协议字段。 */
-const ELEMENT_FIELDS = new Set(['id', 'claimNo', 'text', 'kind', 'disputedTerm'])
+/** 要素对象允许的协议字段（键集合由协议类型约束）。 */
+const ELEMENT_FIELDS = new Set<string>(Object.keys(CHART_ELEMENT_FIELDS))
 
-/** 映射行对象允许的协议字段。 */
-const ROW_FIELDS = new Set(['elementId', 'targetId', 'quote', 'pinCite', 'mapping', 'state', 'verified', 'note'])
+/** 映射行对象允许的协议字段（键集合由协议类型约束）。 */
+const ROW_FIELDS = new Set<string>(Object.keys(CHART_ROW_FIELDS))
 
 /**
  * 字段级形状防御：LLM 输出 malformed（缺字段 / 类型错误 / null 项）时返回
@@ -518,6 +520,7 @@ export class ClaimChartHandler implements StageHandler {
       '- 方法权利要求注意各步骤的逻辑顺序与执行主体；结构权利要求注意部件的连接关系与空间位置',
       '- 要素 text 必须为所属权利要求原文的连续子串（逐字引用，不得改写）',
       '- 每个要素对每个目标产出一行，五个字段齐全：elementId、targetId、quote、pinCite、mapping',
+      '- 只输出 elements 与 rows 两个字段；要素与映射行只含上面列出的字段，不要附加其它字段（额外字段会打回重做）',
       '- quote 为目标对象对应内容的逐字引用（未找到/证据不足时为空串）',
       '- 无目标对象（【目标对象】为空）时只输出 elements，rows 必须为空数组 []',
       '- pinCite 格式 [D1 段[0032] 图3]；标注"未提供源文"的目标没有段落编号可引，针对这类目标的 quote 与 pinCite 一律留空串（不得拿标题或自造段号充数）；mapping 取值：literal（字面对应）/literal-construction-dependent/doe（等同，仅侵权）/anticipation（单篇公开，仅对比文件）/obviousness-combination（组合公开，仅对比文件）/partial/not-found/needs-evidence/construction-dependent',

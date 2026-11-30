@@ -2,7 +2,7 @@
 
 - 日期：2026-11-30
 - 状态：已立项，Phase 0 决策待评审
-- 关联 issue：待建（创建后回填）
+- 关联 issue：[#1048](https://github.com/xujian519/dsh-patent/issues/1048)
 - 范围：`packages/bundle/web-app/skills/patent/` 的技能与质量门禁、`packages/patent/patent-tools/` 的 `patent_workflow_run` 既有入参约定、`packages/patent/patent-workflow/` 的 `priorArt` 与证据账本使用方式
 - 非范围：新增账本来源类型、改写 PFIE 数据模型、把自动化法律判断引入工作流
 

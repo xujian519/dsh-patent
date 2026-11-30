@@ -11,14 +11,18 @@
 
 import { openBlockingIssues, openTerminalIssues, roundCapReached, type DocketIssue } from './docket-issue.ts'
 
+/** 计划状态机词表；合法迁移见 {@link TRANSITIONS}。 */
+export const PLAN_TASK_STATES = [
+  'planning',
+  'awaiting_approval',
+  'executing',
+  'awaiting_feedback',
+  'replanning',
+  'finished',
+] as const
+
 /** 计划状态机的状态；合法迁移见 {@link TRANSITIONS}。 */
-export type PlanTaskState =
-  | 'planning'
-  | 'awaiting_approval'
-  | 'executing'
-  | 'awaiting_feedback'
-  | 'replanning'
-  | 'finished'
+export type PlanTaskState = (typeof PLAN_TASK_STATES)[number]
 
 /** 状态迁移白名单（Mady state_machine.go 的迁移矩阵）。 */
 export const TRANSITIONS: Record<PlanTaskState, PlanTaskState[]> = {

@@ -1762,6 +1762,16 @@ describe('generate_structure_figure 复用', () => {
       const receiptPath = join(dir, 'structure-reuse.json')
       const stored = JSON.parse(readFileSync(receiptPath, 'utf8')) as { key: string; result: Record<string, unknown> }
       const good = stored.result
+      const deepInvalid = JSON.parse(JSON.stringify(good)) as { figures: Array<{ manifest: { views: unknown[] } }> }
+      deepInvalid.figures[0]!.manifest.views = [{}]
+      const invalidBounds = JSON.parse(JSON.stringify(good)) as { assembly: { viewBounds: Record<string, unknown> } }
+      invalidBounds.assembly.viewBounds.iso = 'corrupt'
+      const invalidBoundItem = JSON.parse(JSON.stringify(good)) as { assembly: { viewBounds: Record<string, unknown> } }
+      invalidBoundItem.assembly.viewBounds.iso = ['bad']
+      const invalidBoundNumber = JSON.parse(JSON.stringify(good)) as { assembly: { viewBounds: Record<string, unknown> } }
+      invalidBoundNumber.assembly.viewBounds.iso = [[1, 'bad']]
+      const invalidFigurePaths = JSON.parse(JSON.stringify(good)) as { figures: Array<{ paths: string[] }> }
+      invalidFigurePaths.figures[0]!.paths.push('missing.svg')
       const bump = renderReuseKey({
         tool: 'structure',
         request: { probe: true },
@@ -1780,6 +1790,13 @@ describe('generate_structure_figure 复用', () => {
         JSON.stringify({ key: stored.key, paths: first.paths, result: { ...good, indexed: 'yes' } }),
         JSON.stringify({ key: stored.key, paths: first.paths, result: { ...good, figures: 'no' } }),
         JSON.stringify({ key: stored.key, paths: first.paths, result: { ...good, dxfPaths: [1] } }),
+        JSON.stringify({ key: stored.key, paths: first.paths, result: deepInvalid }),
+        JSON.stringify({ key: stored.key, paths: first.paths, result: invalidBounds }),
+        JSON.stringify({ key: stored.key, paths: first.paths, result: invalidBoundItem }),
+        JSON.stringify({ key: stored.key, paths: first.paths, result: invalidBoundNumber }),
+        JSON.stringify({ key: stored.key, paths: [...first.paths, 'missing.svg'], result: good }),
+        JSON.stringify({ key: stored.key, paths: first.paths, result: { ...good, paths: [...first.paths, 'missing.svg'] } }),
+        JSON.stringify({ key: stored.key, paths: first.paths, result: invalidFigurePaths }),
       ]
       for (const body of bodies) {
         writeFileSync(receiptPath, body)
@@ -1789,6 +1806,25 @@ describe('generate_structure_figure 复用', () => {
       }
       const svg = resolve(dir, first.paths[0] ?? '')
       expect(existsSync(renderKeyPath(svg))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('复用缺省 assembly 的合法收据', async () => {
+    const dir = tempDir()
+    try {
+      const { render, calls } = okRenderer()
+      const tool = toolIn(dir, render)
+      const args = { model_path: writeModel(dir, 'a.step'), views: ['iso'] as const, persist_index: false }
+      await tool.execute(args, exec)
+      const receiptPath = join(dir, 'structure-reuse.json')
+      const stored = JSON.parse(readFileSync(receiptPath, 'utf8')) as { key: string; paths: string[]; result: Record<string, unknown> }
+      delete stored.result.assembly
+      writeFileSync(receiptPath, JSON.stringify(stored))
+      const again = await tool.execute(args, exec) as { assembly?: unknown }
+      expect(calls).toHaveLength(1)
+      expect(again.assembly).toBeUndefined()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

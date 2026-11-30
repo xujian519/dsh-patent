@@ -11,8 +11,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { isDataRecord, recordChild, recordFlag, recordList, recordNumberOr, recordText, recordValue, textList } from './internal/json-read.ts'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
 import {
   createSpan,
@@ -73,25 +72,98 @@ export type EvaluateEvidenceInput = {
   integrityVerified?: boolean
 }
 
+/** Score and level for one evidence attribute. */
+const DIMENSION_JUDGMENT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    score: { type: 'number', required: true },
+    level: { type: 'string', required: true },
+  },
+} as const
+
+/** One issue flagged by the evidence judgment. */
+const JUDGMENT_ISSUE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    type: { type: 'string', required: true },
+    description: { type: 'string', required: true },
+    severity: { type: 'string', required: true },
+  },
+} as const
+
+/** Canonical evidence judgment schema. */
+const JUDGMENT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    spanId: { type: 'string', required: true },
+    overallScore: { type: 'number', required: true },
+    confidence: { type: 'number', required: true },
+    relevance: { ...DIMENSION_JUDGMENT_SCHEMA, required: true },
+    legality: { ...DIMENSION_JUDGMENT_SCHEMA, required: true },
+    authenticity: { ...DIMENSION_JUDGMENT_SCHEMA, required: true },
+    /** Domain-specific checks vary by evidence type and are not one closed object shape. */
+    typeSpecific: { type: 'json' },
+    flaggedIssues: { type: 'array', required: true, items: JUDGMENT_ISSUE_SCHEMA },
+    reasoning: { type: 'string', required: true },
+  },
+} as const
+
+/** Burden-of-proof allocation schema. */
+const BURDEN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    burdenHolder: { type: 'string', required: true },
+    standard: { type: 'string', required: true },
+    hasShifted: { type: 'boolean', required: true },
+    /** Present when the burden shifted; the engine reports why. */
+    shiftReason: { type: 'string' },
+    reasoning: { type: 'string', required: true },
+  },
+} as const
+
+/** One rule whose conditions were all satisfied. */
+const RULE_MATCHED_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ruleId: { type: 'string', required: true },
+    name: { type: 'string', required: true },
+    action: { type: 'string', required: true },
+    severity: { type: 'string', required: true },
+  },
+} as const
+
+/** One rule awaiting external inputs. */
+const RULE_PENDING_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ruleId: { type: 'string', required: true },
+    name: { type: 'string', required: true },
+    pendingInputs: { type: 'array', required: true, items: { type: 'string' } },
+  },
+} as const
+
+/** Output schema of `evaluate_evidence`; the exported output type is inferred from it. */
+const EVALUATE_EVIDENCE_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    judgment: { ...JUDGMENT_SCHEMA, required: true },
+    burden: BURDEN_SCHEMA,
+    /** Actually-applied rules (all conditions satisfied). */
+    rulesMatched: { type: 'array', required: true, items: RULE_MATCHED_SCHEMA },
+    /** Rules awaiting external inputs. */
+    rulesPending: { type: 'array', required: true, items: RULE_PENDING_SCHEMA },
+  },
+} as const
+
 /** Output of the evaluate_evidence tool (judgment, burden, matched/pending rules). */
-export type EvaluateEvidenceOutput = {
-  judgment: {
-    spanId: string
-    overallScore: number
-    confidence: number
-    relevance: { score: number; level: string }
-    legality: { score: number; level: string }
-    authenticity: { score: number; level: string }
-    typeSpecific?: Record<string, unknown>
-    flaggedIssues: Array<{ type: string; description: string; severity: string }>
-    reasoning: string
-  }
-  burden?: { burdenHolder: string; standard: string; hasShifted: boolean; reasoning: string }
-  /** Actually-applied rules (all conditions satisfied). */
-  rulesMatched: Array<{ ruleId: string; name: string; action: string; severity: string }>
-  /** Rules awaiting external inputs. */
-  rulesPending: Array<{ ruleId: string; name: string; pendingInputs: string[] }>
-}
+export type EvaluateEvidenceOutput = InferValue<typeof EVALUATE_EVIDENCE_OUTPUT_SCHEMA>
 
 /** Injected engine + rule-asset dirs (tests override; production wires the core evidence engine). */
 export type EvaluateEvidenceDeps = {
@@ -102,38 +174,33 @@ export type EvaluateEvidenceDeps = {
 const DESCRIPTION = '对专利证据做确定性三性判定（相关性/合法性/真实性）与类型特定检查（电子证据/互联网公开/使用公开四要件/域外证据/公知常识），输出综合评分、举证责任分配与实际适用的证据规则。在 OA 答复、无效宣告论证引用证据前调用，可提前发现证据缺陷。'
 
 /** Render the canonical evidence judgment into model-facing prose. */
-function scoreLine(label: string, value: unknown): string {
-  return `- ${label}: ${recordNumberOr(value, 'score', 0)} (${recordText(value, 'level')})`
+function scoreLine(label: string, value: { score: number; level: string }): string {
+  return `- ${label}: ${value.score} (${value.level})`
 }
 
-function renderEvidence(value: {
-  judgment: unknown
-  burden?: unknown
-  rulesMatched: readonly unknown[]
-  rulesPending: readonly unknown[]
-}): string {
+function renderEvidence(value: EvaluateEvidenceOutput): string {
   const judgment = value.judgment
   const lines = [
-    `evaluate_evidence(${recordText(judgment, 'spanId')}): 综合 ${recordNumberOr(judgment, 'overallScore', 0)} / 置信度 ${recordNumberOr(judgment, 'confidence', 0)}`,
-    scoreLine('相关性', recordChild(judgment, 'relevance')),
-    scoreLine('合法性', recordChild(judgment, 'legality')),
-    scoreLine('真实性', recordChild(judgment, 'authenticity')),
+    `evaluate_evidence(${judgment.spanId}): 综合 ${judgment.overallScore} / 置信度 ${judgment.confidence}`,
+    scoreLine('相关性', judgment.relevance),
+    scoreLine('合法性', judgment.legality),
+    scoreLine('真实性', judgment.authenticity),
     '',
-    recordText(judgment, 'reasoning'),
+    judgment.reasoning,
   ]
   const burden = value.burden
-  if (isDataRecord(burden)) {
-    lines.push('', `举证责任: ${recordText(burden, 'burdenHolder')}（标准 ${recordText(burden, 'standard')}${recordFlag(burden, 'hasShifted') ? '，已转移' : ''}）`, recordText(burden, 'reasoning'))
+  if (burden !== undefined) {
+    lines.push('', `举证责任: ${burden.burdenHolder}（标准 ${burden.standard}${burden.hasShifted ? '，已转移' : ''}）`, burden.reasoning)
   }
   if (value.rulesMatched.length > 0) {
-    lines.push('', '适用规则:', ...value.rulesMatched.map(rule => `- [${recordText(rule, 'action')}] ${recordText(rule, 'ruleId')} ${recordText(rule, 'name')}`))
+    lines.push('', '适用规则:', ...value.rulesMatched.map(rule => `- [${rule.action}] ${rule.ruleId} ${rule.name}`))
   }
   if (value.rulesPending.length > 0) {
-    lines.push('', '待外部输入:', ...value.rulesPending.map(rule => `- ${recordText(rule, 'ruleId')} ${recordText(rule, 'name')}: 需 ${textList(recordValue(rule, 'pendingInputs')).join('、')}`))
+    lines.push('', '待外部输入:', ...value.rulesPending.map(rule => `- ${rule.ruleId} ${rule.name}: 需 ${rule.pendingInputs.join('、')}`))
   }
-  const issues = recordList(judgment, 'flaggedIssues')
+  const issues = judgment.flaggedIssues
   if (issues.length > 0) {
-    lines.push('', '问题:', ...issues.map(issue => `- [${recordText(issue, 'severity')}] ${recordText(issue, 'type')}: ${recordText(issue, 'description')}`))
+    lines.push('', '问题:', ...issues.map(issue => `- [${issue.severity}] ${issue.type}: ${issue.description}`))
   }
   return lines.join('\n')
 }
@@ -179,16 +246,7 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
       integrityVerified: { type: 'boolean', description: '证据完整性已核验（EVI-050 条件）。' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          judgment: { type: 'json', required: true },
-          burden: { type: 'json' },
-          rulesMatched: { type: 'array', required: true },
-          rulesPending: { type: 'array', required: true },
-        },
-      },
+      schema: EVALUATE_EVIDENCE_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderEvidence(value) }],
     },
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute
@@ -234,7 +292,7 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
           legality: { score: judgment.legalityJudgment?.score ?? 0, level: judgment.legalityJudgment?.level ?? 'low' },
           authenticity: { score: judgment.authenticityJudgment?.score ?? 0, level: judgment.authenticityJudgment?.level ?? 'low' },
           ...(judgment.typeSpecificJudgment !== undefined
-            ? { typeSpecific: judgment.typeSpecificJudgment as Record<string, unknown> }
+            ? { typeSpecific: toJsonValue(judgment.typeSpecificJudgment) }
             : {}),
           flaggedIssues: judgment.flaggedIssues,
           reasoning: judgment.reasoning,

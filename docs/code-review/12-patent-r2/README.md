@@ -116,7 +116,7 @@ B0 生成「能力基线快照」，之后每批改动后对比，差异必须�
 
 ## 交付物
 
-`README.md`（本文件）、`00-coverage.tsv`（复用第一轮台账并加漂移列）、`01-findings.md`（S-PAT 编号）、`02-batches/B0–B14.md`、`03-decisions.md`、`04-retro.md`、`05-tech-debt-plan.md`、`06-ipc-asset-evaluation.md`、`07-suppression-budget.md`、`08-xml-parser-evaluation.md`、`09-tool-output-type-proposal.md`、`10-external-evidence.md`。
+`README.md`（本文件）、`00-coverage.tsv`（复用第一轮台账并加漂移列）、`01-findings.md`（S-PAT 编号）、`02-batches/B0–B14.md`、`03-decisions.md`、`04-retro.md`、`05-tech-debt-plan.md`、`06-ipc-asset-evaluation.md`、`07-suppression-budget.md`、`08-xml-parser-evaluation.md`、`09-tool-output-type-proposal.md`、`10-external-evidence.md`、`11-tool-output-type-rollout.md`。
 
 ## 当前状态
 
@@ -144,3 +144,4 @@ B0 生成「能力基线快照」，之后每批改动后对比，差异必须�
 - 技术债 W4 完成（2026-11-29）：TD-PAT-001 把 `patent_workflow_run` 的 6 个 JSON 文档入参改为结构化 schema，并用 `oneOf` 保留 JSON 文本兼容；TD-PAT-013 冻结 adversary 确定性骨架，7 处 TODO 改为设计边界；F-PAT-121 剩余两项模型可见文案收口。工具 schema 侧车随 `test:snapshot` 刷新，会话录制无改动。
 - 技术债 W5 完成（2026-11-29）：TD-PAT-004 新增 `@deepseek-ai/dsh-patent-tools/figure` 子路径并收窄根出口，拆包暂缓（ADR 与升级指南同批）；TD-PAT-010 为专利域 351 行 `v8 ignore` 与 58 行 `require-await` 设不净增预算，并新增两项可机检计数；TD-PAT-012 评估结论为保留手写 SVG/XML 扫描；TD-PAT-002 的「schema 唯一真源 + `InferValue` 推导」已落到 `patent_metadata`、`patent_eval` 与 `parse_office_action`；其余 7 处需要先补字段级 schema。见 [05-tech-debt-plan.md](05-tech-debt-plan.md)。
 - 技术债 W6 完成可测与可契约部分（2026-11-29）：F-PAT-062 按 391 packages × 3978 edges = 1,555,398 单位、npm 139.91 s 的实测把预算上调到 1,950,000，门禁转绿；F-PAT-102 复核 B12 的 schema 前置校验后关闭；F-PAT-104 用 97 篇本地真实专利文书测得放宽窗口不增加构造归属真阳性，维持 8 字窗口；F-PAT-133 把 arXiv 自由文本整体加引号并把字段前缀透传，12 例 connector 用例、191 例包级用例、工具目录同步与升级指南同批。F-PAT-116、118、119、131③、132②、134①、136② 的结论、触发条件与 8 个专项 issue（#1027–#1034）见 [10-external-evidence.md](10-external-evidence.md)。2027 日历与两档变更费因当前环境无外网而未取得官方数据。
+- 2026-11-30：TD-PAT-002 剩余 7 处已按 [11-tool-output-type-rollout.md](11-tool-output-type-rollout.md) 实施完成；`toJsonValue` 泛型化、ClaimChart 完整 schema 与双向锁、`generate_structure_figure` 的 `assembly` 混合方案、`burden.shiftReason` 补齐均已落地。改动文件覆盖率 100%，全仓 typecheck、专利快照与 build:check 通过。

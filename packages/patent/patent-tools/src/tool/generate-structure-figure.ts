@@ -19,10 +19,9 @@
 
 
 import { join, resolve } from 'node:path'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, validateJsonSchemaValue, valueSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
-import { recordList, recordText } from './internal/json-read.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
 import type { FigureAnalysisResult, FigureComponent } from './analyze-patent-figure.ts'
 import { clearanceMmForFigure } from '../figure/render-check.ts'
@@ -31,7 +30,6 @@ import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
 import { STRUCTURE_LINE_WIDTH_SERIES } from '../figure/structure-svg-postprocess.ts'
 import { TARGET_OFFICES } from '../figure/office-profile.ts'
-import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
 import { attachSiblingDxf } from './figure-delivery.ts'
 import {
   STRUCTURE_REUSE_WARNING,
@@ -48,8 +46,8 @@ import {
   writeReuseText,
 } from '../figure/render-reuse.ts'
 import { upsertFigureIndex } from './figure-output.ts'
-import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
-import { STRUCTURE_FIGURE_MODEL_USED } from './structure-types.ts'
+import { warningSection } from './internal/tool-output.ts'
+import { STRUCTURE_FIGURE_MODEL_USED, STRUCTURE_FIGURE_OUTPUT_SCHEMA } from './structure-types.ts'
 export { STRUCTURE_FIGURE_MODEL_USED } from './structure-types.ts'
 export type {
   GenerateStructureFigureDeps,
@@ -61,7 +59,7 @@ export type {
   StructureManifestAnchor,
   StructureManifestView,
 } from './structure-types.ts'
-import type { GenerateStructureFigureDeps, GenerateStructureFigureOutput, StructureFigureView } from './structure-types.ts'
+import type { GenerateStructureFigureDeps, GenerateStructureFigureOutput, StructureFigureView, StructureManifest } from './structure-types.ts'
 import {
   applyStructureLayout,
   applyViewLineStyles,
@@ -73,6 +71,8 @@ import {
   structureComponents,
   structureNumeralMap,
 } from './structure-render.ts'
+
+const STRUCTURE_FIGURE_OUTPUT_JSON_SCHEMA = valueSchemaSpecToJsonSchema(STRUCTURE_FIGURE_OUTPUT_SCHEMA)
 
 const CALLOUT_SCHEMA = {
   type: 'object',
@@ -103,36 +103,6 @@ const DETAIL_SCHEMA = {
     radius_mm: { type: 'number', required: true, description: '窗口半径（模型毫米），必须为正' },
     scale: { type: 'number', description: '放大倍数（正数），缺省 2' },
     reference: { type: 'string', description: '窗口标号（如「Ⅰ」），缺省该细节的序号' },
-  },
-} as const
-
-/**
- * 装配体几何事实的输出 schema。
- *
- * `viewBounds` 是「视图名 → 每零件投影占位」的映射，键随 `views` 变化，故以
- * `additionalProperties: true` 放行而不再逐键约束。
- */
-const ASSEMBLY_SCHEMA = {
-  type: 'object',
-  description: '几何事实：每零件 3D 包围盒与体积、各视图下的投影占位；用于判断零件归属与标号位置，不必再手填 callouts[].point3d。只在本次调用只出一张图时给出（目录批量多图时没有）',
-  additionalProperties: false,
-  properties: {
-    modelPaths: { type: 'array', required: true, items: { type: 'string' } },
-    parts: {
-      type: 'array',
-      required: true,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          index: { type: 'integer', required: true },
-          path: { type: 'string', required: true },
-          bbox3d: { type: 'array', required: true, items: { type: 'number' } },
-          volume: { type: 'number', required: true },
-        },
-      },
-    },
-    viewBounds: { type: 'object', required: true, additionalProperties: true },
   },
 } as const
 
@@ -201,49 +171,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       reuse: { type: 'boolean', description: '默认 true。模型字节与投影参数未变、且线稿未被改过时不再调用 FreeCAD。false 时重新投影' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          paths: { type: 'array', required: true, items: { type: 'string' } },
-          figures: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                figureNumber: { type: 'integer', required: true },
-                modelPaths: { type: 'array', required: true, items: { type: 'string' } },
-                paths: { type: 'array', required: true, items: { type: 'string' } },
-                manifest: { type: 'object', required: true, additionalProperties: true },
-              },
-            },
-          },
-          figureDescription: { type: 'string', required: true },
-          layout: {
-            type: 'object',
-            description: '落版与尺寸核算结果（给定 target_office 时）',
-            additionalProperties: false,
-            properties: {
-              office: { type: 'string', required: true, enum: TARGET_OFFICES },
-              pageScale: { type: 'number', required: true },
-              placedWidthMm: { type: 'number', required: true },
-              placedHeightMm: { type: 'number', required: true },
-              charHeightMm: { type: 'number' },
-              reducedCharHeightMm: { type: 'number' },
-              caption: { type: 'string' },
-              sheetNumber: { type: 'string', required: true, description: '已弃用；页码由文档层承载，固定为空字符串' },
-            },
-          },
-          numeralMap: { type: 'array', required: true, items: NUMERAL_MAP_SCHEMA },
-          components: { type: 'array', required: true, items: COMPONENT_SCHEMA },
-          assembly: ASSEMBLY_SCHEMA,
-          warnings: WARNINGS_SCHEMA,
-          indexed: { type: 'boolean', required: true },
-          dxfPaths: { type: 'array', items: { type: 'string' }, description: 'export_dxf 为 true 时每个视图的 DXF 绝对路径；未请求时省略' },
-        },
-      },
+      schema: STRUCTURE_FIGURE_OUTPUT_SCHEMA,
       render: (_args, value) => renderStructureResult(value),
     },
     async execute(args, exec) {
@@ -450,38 +378,43 @@ function parseStructureReceipt(text: string, key: string): { paths: string[]; re
   const paths = readStringArray(record.paths)
   if (paths === undefined || paths.length === 0) return undefined
   if (!isStructureResult(record.result)) return undefined
-  return { paths, result: record.result }
+  const result = record.result
+  if (!samePathLists(paths, result.paths)) return undefined
+  if (!samePathLists(result.paths, result.figures.flatMap(figure => figure.paths))) return undefined
+  return { paths, result }
+}
+
+/** 两个路径列表是否逐项一致。 */
+function samePathLists(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((path, index) => path === right[index])
+}
+
+/** 一个值是否为数值数组。 */
+function isNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'number')
 }
 
 /**
- * 工具结果的文件边界：必填字段在，DXF 路径若给出则是字符串数组。
+ * `assembly.viewBounds` 的公开类型比开放 JSON schema 更窄，收据边界补做值级校验。
+ * @param value - 已通过输出 schema 的结果。
+ * @returns assembly 缺省或每个视图占位都符合 `(number[] | null)[]`。
+ */
+function hasValidAssemblyViewBounds(value: GenerateStructureFigureOutput): boolean {
+  const viewBounds = value.assembly?.viewBounds
+  if (viewBounds === undefined) return true
+  return Object.values(viewBounds).every(bounds =>
+    Array.isArray(bounds) && bounds.every(bound => bound === null || isNumberArray(bound)))
+}
+
+/**
+ * 工具结果的文件边界：完整匹配输出 schema，深层 manifest、assembly 与路径损坏时回退重投影。
  * @param value - 收据里的 result。
  * @returns 是否可当作结构线稿结果。
  */
 function isStructureResult(value: unknown): value is GenerateStructureFigureOutput {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const paths = readStringArray(descriptorValue(value, 'paths'))
-  const warnings = readStringArray(descriptorValue(value, 'warnings'))
-  if (paths === undefined || warnings === undefined) return false
-  if (typeof descriptorValue(value, 'figureDescription') !== 'string') return false
-  if (typeof descriptorValue(value, 'indexed') !== 'boolean') return false
-  for (const field of ['figures', 'numeralMap', 'components']) {
-    if (!Array.isArray(descriptorValue(value, field))) return false
-  }
-  const dxfPaths = descriptorValue(value, 'dxfPaths')
-  return dxfPaths === undefined || readStringArray(dxfPaths) !== undefined
-}
-
-/**
- * 对象自身字段的值。
- * @param value - 已收窄的对象。
- * @param key - 字段名。
- * @returns 字段值；没有该字段时为 undefined。
- */
-function descriptorValue(value: object, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(value, key)
-  if (descriptor === undefined) return undefined
-  return descriptor.value
+  if (validateJsonSchemaValue(STRUCTURE_FIGURE_OUTPUT_JSON_SCHEMA, value).length > 0) return false
+  const result = value as GenerateStructureFigureOutput
+  return hasValidAssemblyViewBounds(result)
 }
 
 /** 构造索引用 analysis（确定性投影：组件由 callouts 还原，置信度 1）。 */
@@ -509,18 +442,11 @@ function structureAnalysis(
 }
 
 /** 简单文本渲染：标号表 + 附图说明 + 路径。 */
-function manifestViewNames(manifest: unknown): string {
-  return recordList(manifest, 'views').map(view => recordText(view, 'name')).join('/')
+function manifestViewNames(manifest: StructureManifest): string {
+  return manifest.views.map(view => view.name).join('/')
 }
 
-function renderStructureResult(value: {
-  paths: readonly string[]
-  figures: readonly { figureNumber: number; paths: readonly string[]; manifest: unknown }[]
-  figureDescription: string
-  layout?: { office: string; pageScale: number; placedWidthMm: number; placedHeightMm: number; sheetNumber: string }
-  numeralMap: readonly { numeral: string; label: string }[]
-  warnings: readonly string[]
-}): { type: 'text'; text: string }[] {
+function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layout' | 'numeralMap' | 'warnings'>): { type: 'text'; text: string }[] {
   const lines = [
     `已生成结构线稿附图（${value.figures.length} 张图，${value.paths.length} 个视图）：`,
     ...value.figures.map(figure => `- 图${figure.figureNumber}（${manifestViewNames(figure.manifest)}）：${figure.paths.join('、')}`),

@@ -8,15 +8,15 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { recordString, recordText, recordValue, textList } from './internal/json-read.ts'
-import { toJsonArray } from './internal/json-value.ts'
+import { recordString, recordValue, textList } from './internal/json-read.ts'
 import {
   ISSUE_BLOCKING_GRADES,
   ISSUE_DISPOSITIONS,
   ISSUE_KINDS,
   loadIssueDispositions,
+  PLAN_TASK_STATES,
   PlanTaskSemanticError,
   PlanTaskStateMachine,
   replanTasks,
@@ -71,27 +71,71 @@ export type PatentPlanTaskInput = {
   maxRounds?: number
 }
 
+/** One plan task schema. */
+const PLAN_TASK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    id: { type: 'string', required: true },
+    description: { type: 'string', required: true },
+    hash: { type: 'string', required: true },
+    status: { type: 'string', required: true, enum: ['pending', 'in_progress', 'completed'] },
+    blockedBy: { type: 'array', items: { type: 'string' } },
+  },
+} as const
+
+/** One resolved case-docket entry schema. */
+const DOCKET_ISSUE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    /** 案卷内稳定标识。 */
+    id: { type: 'string', required: true },
+    /** 一句话说明缺陷或待决事项。 */
+    summary: { type: 'string', required: true },
+    /** 类别，决定默认处置与默认阻塞档位。 */
+    kind: { type: 'string', required: true, enum: ISSUE_KINDS },
+    /** 怎么收口。 */
+    disposition: { type: 'string', required: true, enum: ISSUE_DISPOSITIONS },
+    /** 对派工与轮次的影响。 */
+    blocking: { type: 'string', required: true, enum: ISSUE_BLOCKING_GRADES },
+    /** 开闭状态。 */
+    status: { type: 'string', required: true, enum: ['open', 'closed'] },
+    /** 开启该条目的规划轮次（1 起）。 */
+    round_opened: { type: 'integer', required: true },
+    /** 可选定位锚（权项号 / 段落号 / 文件路径）。 */
+    anchor: { type: 'string' },
+  },
+} as const
+
+/** Output schema of `patent_plan_task`; the exported output type is inferred from it. */
+const PATENT_PLAN_TASK_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    /** Whether the operation succeeded (false carries an input error). */
+    ok: { type: 'boolean', required: true },
+    /** The operation echoed back. */
+    action: { type: 'string', required: true, enum: ['transition', 'sync', 'replan'] },
+    /** Transition: the state the call started from. */
+    from: { type: 'string', enum: PLAN_TASK_STATES },
+    /** Transition: the resulting state. */
+    state: { type: 'string', enum: PLAN_TASK_STATES },
+    /** sync/replan: the ordered task list. */
+    tasks: { type: 'array', items: PLAN_TASK_SCHEMA },
+    /** replan: task ids preserved from the previous plan (hash-matched completed). */
+    preserved: { type: 'array', items: { type: 'string' } },
+    /** sync/replan: task ids to (re)execute. */
+    toRun: { type: 'array', items: { type: 'string' } },
+    /** transition: the resolved case-docket entries, for the caller to persist. */
+    issues: { type: 'array', items: DOCKET_ISSUE_SCHEMA },
+    /** Fail-closed reason (only when ok is false). */
+    error: { type: 'string' },
+  },
+} as const
+
 /** Tool canonical result: the operation outcome plus derived task state. */
-export type PatentPlanTaskOutput = {
-  /** Whether the operation succeeded (false carries an input error). */
-  ok: boolean
-  /** The operation echoed back. */
-  action: PatentPlanTaskAction
-  /** Transition: the state the call started from. */
-  from?: PlanTaskState
-  /** Transition: the resulting state. */
-  state?: PlanTaskState
-  /** sync/replan: the ordered task list. */
-  tasks?: PlanTask[]
-  /** replan: task ids preserved from the previous plan (hash-matched completed). */
-  preserved?: string[]
-  /** sync/replan: task ids to (re)execute. */
-  toRun?: string[]
-  /** transition: the resolved case-docket entries, for the caller to persist. */
-  issues?: DocketIssue[]
-  /** Fail-closed reason (only when ok is false). */
-  error?: string
-}
+export type PatentPlanTaskOutput = InferValue<typeof PATENT_PLAN_TASK_OUTPUT_SCHEMA>
 
 const DESCRIPTION = [
   'Human-in-the-loop plan state machine for patent tasks. transition: whitelist-checked state changes (planning → awaiting_approval → executing → awaiting_feedback → replanning → finished). sync: turn plan steps into ordered tasks with blockedBy deps. replan: hash-compare completed steps for incremental resume. Fail-closed on illegal transitions and missing semantic preconditions (executing needs tasks and no open blocking docket issue, replanning needs feedback, no open terminal docket issue, and a planning round below maxRounds). Docket entries passed with a transition are resolved against the shipped kind → disposition table, so an omitted disposition/blocking takes the kind default. Stateless: pass the current state and docket on every call.',
@@ -132,32 +176,22 @@ function resolveIssues(drafts: readonly PatentPlanTaskIssue[], round: number | u
  * @param value - the plantask result.
  * @returns the multi-line result summary.
  */
-export function renderPlanTask(value: {
-  ok: boolean
-  action: PatentPlanTaskAction
-  error?: string
-  from?: string
-  state?: string
-  tasks?: readonly unknown[]
-  preserved?: readonly string[]
-  toRun?: readonly string[]
-  issues?: readonly unknown[]
-}): string {
+export function renderPlanTask(value: PatentPlanTaskOutput): string {
   if (!value.ok) return `patent_plan_task: ${value.error ?? '失败'}`
   switch (value.action) {
     case 'transition': {
       const head = `patent_plan_task: ${value.from} → ${value.state} ✅`
       const issues = value.issues ?? []
       if (issues.length === 0) return head
-      const lines = issues.map(issue => `- ${recordText(issue, 'id')} ${recordText(issue, 'kind')}/${recordText(issue, 'blocking')}/${recordText(issue, 'status')}: ${recordText(issue, 'summary')}`)
+      const lines = issues.map(issue => `- ${issue.id} ${issue.kind}/${issue.blocking}/${issue.status}: ${issue.summary}`)
       return `${head}\n案卷条目 ${issues.length} 条\n${lines.join('\n')}`
     }
     case 'sync': {
       const tasks = value.tasks ?? []
       const lines = tasks.map((task) => {
-        const blockedBy = textList(recordValue(task, 'blockedBy'))
+        const blockedBy = task.blockedBy ?? []
         const dependency = blockedBy.length > 0 ? `（依赖 ${blockedBy.join(',')}）` : ''
-        return `- ${recordText(task, 'id')} ${recordText(task, 'status')}${dependency}: ${recordText(task, 'description')}`
+        return `- ${task.id} ${task.status}${dependency}: ${task.description}`
       })
       return `patent_plan_task: 同步 ${tasks.length} 个任务\n${lines.join('\n')}\n待执行: ${(value.toRun ?? []).join(', ')}`
     }
@@ -192,6 +226,19 @@ function readPlanTasks(value: readonly unknown[] | undefined): PlanTask[] {
       ...(blockedBy.length > 0 ? { blockedBy } : {}),
     }
   })
+}
+
+/**
+ * Project a workflow task onto the canonical JSON output.
+ *
+ * Canonical JSON omits an explicitly `undefined` `blockedBy`; the inferred
+ * schema type represents that omission, so remove the property before return.
+ * @param task - workflow task to project.
+ * @returns the task with no undefined-valued fields.
+ */
+function toOutputTask(task: PlanTask): NonNullable<PatentPlanTaskOutput['tasks']>[number] {
+  const { blockedBy, ...rest } = task
+  return blockedBy === undefined ? rest : { ...rest, blockedBy }
 }
 
 /**
@@ -247,21 +294,7 @@ export function createPatentPlanTaskTool(): ToolDefinition {
       maxRounds: { type: 'number', description: 'Allowed planning rounds; with rounds it bounds replanning.' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          ok: { type: 'boolean', required: true },
-          action: { type: 'string', required: true, enum: ['transition', 'sync', 'replan'] },
-          from: { type: 'string' },
-          state: { type: 'string' },
-          tasks: { type: 'array' },
-          preserved: { type: 'array', items: { type: 'string' } },
-          toRun: { type: 'array', items: { type: 'string' } },
-          issues: { type: 'array', items: { type: 'object', additionalProperties: true } },
-          error: { type: 'string' },
-        },
-      },
+      schema: PATENT_PLAN_TASK_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderPlanTask(value) }],
     },
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute
@@ -317,13 +350,13 @@ export function createPatentPlanTaskTool(): ToolDefinition {
           const steps = input.planSteps ?? []
           if (steps.length === 0) throw new PatentToolError('invalid_tool_input', 'sync 需要 planSteps 非空')
           const result = syncPlanToTasks(steps)
-          return { ok: true, action: 'sync' as const, tasks: toJsonArray(result.tasks), preserved: [], toRun: result.toRun }
+          return { ok: true, action: 'sync' as const, tasks: result.tasks.map(toOutputTask), preserved: [], toRun: result.toRun }
         }
         case 'replan': {
           const steps = input.planSteps ?? []
           if (steps.length === 0) throw new PatentToolError('invalid_tool_input', 'replan 需要 planSteps 非空')
           const result = replanTasks(readPlanTasks(input.previousTasks), steps)
-          return { ok: true, action: 'replan' as const, tasks: toJsonArray(result.tasks), preserved: result.preserved, toRun: result.toRun }
+          return { ok: true, action: 'replan' as const, tasks: result.tasks.map(toOutputTask), preserved: result.preserved, toRun: result.toRun }
         }
         /* v8 ignore next 5 -- the action schema enum already rejects unknown actions. */
         default:

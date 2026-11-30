@@ -11,11 +11,14 @@
 
 import { basename } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
-import { namedLabel, recordText, textList } from './internal/json-read.ts'
-import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
-import type { FigureComponent, FigureType } from './analyze-patent-figure.ts'
+import { isDataRecord, namedLabel } from './internal/json-read.ts'
+import { COMPONENT_SCHEMA, FIGURE_COMPONENT_KINDS } from './internal/figure-schemas.ts'
+import type { FigureComponentKind } from './internal/figure-schemas.ts'
+import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
+import { FIGURE_TYPE_NAMES, FIGURE_TYPES } from './analyze-patent-figure.ts'
+import type { FigureComponent } from './analyze-patent-figure.ts'
 import type { FigureIndexEntry, LoadFigureIndexResult } from '../figure/index-store.ts'
 
 /** Input for the search_patent_figure tool. */
@@ -26,41 +29,121 @@ export type SearchPatentFigureInput = {
   limit?: number
 }
 
-/** One analyzed-figure search result. */
-type SearchPatentFigureResultItem = {
-  figureNumber: number
-  figureType: FigureType
-  /** 附图图片路径（工作区相对路径）。 */
-  imagePath: string
-  /** 相关度 0-1（空查询 = 列表模式，usable ? 1 : 0.5）。 */
-  score: number
-  usable: boolean
-  overallDescription: string
-  figureDescription: string
-  components: FigureComponent[]
-  warnings: string[]
-}
+/** One analyzed-figure search result schema. */
+const RESULT_ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    figureNumber: { type: 'integer', required: true },
+    figureType: { type: 'string', required: true, enum: FIGURE_TYPES },
+    /** 附图图片路径（工作区相对路径）。 */
+    imagePath: { type: 'string', required: true },
+    /** 相关度 0-1（空查询 = 列表模式，usable ? 1 : 0.5）。 */
+    score: { type: 'number', required: true },
+    usable: { type: 'boolean', required: true },
+    overallDescription: { type: 'string', required: true },
+    figureDescription: { type: 'string', required: true },
+    components: { type: 'array', required: true, items: COMPONENT_SCHEMA },
+    warnings: WARNINGS_SCHEMA,
+  },
+} as const
+
+/** Output schema of `search_patent_figure`; the exported output type is inferred from it. */
+const SEARCH_PATENT_FIGURE_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    query: { type: 'string', required: true },
+    /** 返回条数。 */
+    total: { type: 'integer', required: true },
+    /** 索引内附图总数。 */
+    indexedCount: { type: 'integer', required: true },
+    /** 检索方式（当前仅 keyword；向量/混合检索未接入）。 */
+    method: { type: 'string', required: true, enum: ['keyword'] },
+    /** 非致命说明，无则省略。 */
+    note: { type: 'string' },
+    /** 引导提示（空索引/无匹配），无则省略。 */
+    hint: { type: 'string' },
+    results: { type: 'array', required: true, items: RESULT_ITEM_SCHEMA },
+  },
+} as const
 
 /** Output of the search_patent_figure tool. */
-export type SearchPatentFigureOutput = {
-  query: string
-  /** 返回条数。 */
-  total: number
-  /** 索引内附图总数。 */
-  indexedCount: number
-  /** 检索方式（当前仅 keyword；向量/混合检索未接入）。 */
-  method: 'keyword'
-  /** 非致命说明，无则省略。 */
-  note?: string
-  /** 引导提示（空索引/无匹配），无则省略。 */
-  hint?: string
-  results: SearchPatentFigureResultItem[]
-}
+export type SearchPatentFigureOutput = InferValue<typeof SEARCH_PATENT_FIGURE_OUTPUT_SCHEMA>
+
+/** One analyzed-figure search result. */
+type SearchPatentFigureResultItem = SearchPatentFigureOutput['results'][number]
 
 /** Injected figure-index loader (tests override; production wires ctx.storage). */
 export type SearchPatentFigureDeps = {
   /** Load the analyzed figure index (empty entries when absent). */
   loadIndex: () => Promise<LoadFigureIndexResult>
+}
+
+/** Whether a disk value is a known figure-component kind. */
+function isFigureComponentKind(value: string): value is FigureComponentKind {
+  return FIGURE_COMPONENT_KINDS.some(kind => kind === value)
+}
+
+/** Component fields declared by the search output schema. */
+const COMPONENT_FIELDS = new Set(['refNumber', 'name', 'kind', 'description'])
+
+/**
+ * Project one disk component onto the declared output fields.
+ * @param value - raw disk component.
+ * @param imagePath - figure path used in loss warnings.
+ * @param index - component index used in loss warnings.
+ * @param warnings - collector for stripped-field warnings.
+ * @returns the normalized component, or undefined when required fields are invalid.
+ */
+function normalizeComponent(value: unknown, imagePath: string, index: number, warnings: string[]): FigureComponent | undefined {
+  if (!isDataRecord(value)) return undefined
+  const { refNumber, name, kind, description } = value
+  if (typeof refNumber !== 'string' || typeof name !== 'string' || typeof description !== 'string') return undefined
+  if (typeof kind !== 'string' || !isFigureComponentKind(kind)) return undefined
+  const extraFields = Object.keys(value).filter(key => !COMPONENT_FIELDS.has(key))
+  if (extraFields.length > 0) {
+    warnings.push(`剥离附图 ${imagePath} 的 components[${String(index)}] 协议外字段: ${extraFields.join(', ')}`)
+  }
+  return { refNumber, name, kind, description }
+}
+
+/**
+ * Normalize persisted index values at the search boundary.
+ *
+ * Version 1 indexes were validated more loosely than the tool output schema.
+ * Unknown figure types are skipped; invalid components and non-string warnings
+ * are dropped, and every loss is reported through the existing warning field.
+ * @param loaded - raw index loader result.
+ * @returns entries that satisfy the search output schema.
+ */
+function normalizeLoadedIndex(loaded: LoadFigureIndexResult): LoadFigureIndexResult {
+  const warnings = loaded.warning === undefined ? [] : [loaded.warning]
+  const entries: FigureIndexEntry[] = []
+  for (const entry of loaded.entries) {
+    const analysis = entry.analysis
+    if (!FIGURE_TYPES.includes(analysis.figureType)) {
+      warnings.push(`忽略附图 ${entry.imagePath}：未知 figureType ${JSON.stringify(analysis.figureType)}`)
+      continue
+    }
+    const rawComponents: readonly unknown[] = analysis.components
+    const components: FigureComponent[] = []
+    for (const [index, component] of rawComponents.entries()) {
+      const normalized = normalizeComponent(component, entry.imagePath, index, warnings)
+      if (normalized === undefined) {
+        warnings.push(`忽略附图 ${entry.imagePath} 的 components[${String(index)}]：字段或 kind 不符合协议`)
+      } else {
+        components.push(normalized)
+      }
+    }
+    const rawWarnings: readonly unknown[] = analysis.warnings
+    const normalizedWarnings = rawWarnings.filter((warning): warning is string => typeof warning === 'string')
+    if (normalizedWarnings.length !== rawWarnings.length) {
+      warnings.push(`忽略附图 ${entry.imagePath} 的非字符串 warning`)
+    }
+    entries.push({ ...entry, analysis: { ...analysis, components, warnings: normalizedWarnings } })
+  }
+  return { entries, ...(warnings.length === 0 ? {} : { warning: warnings.join('；') }) }
 }
 
 const ASCII_TOKEN_RE = /[a-zA-Z0-9_]+/g
@@ -196,20 +279,7 @@ export function retrieveFiguresKeyword(
  * @param value - the figure search output to render.
  * @returns the rendered Markdown.
  */
-export function renderSearchFigure(value: {
-  hint?: string
-  results: readonly {
-    figureNumber: number
-    figureType: string
-    imagePath: string
-    score: number
-    usable: boolean
-    overallDescription: string
-    figureDescription: string
-    components: readonly unknown[]
-    warnings: readonly unknown[]
-  }[]
-}): string {
+export function renderSearchFigure(value: Pick<SearchPatentFigureOutput, 'hint' | 'results'>): string {
   if (value.results.length === 0) {
     return `search_patent_figure: 0 张附图命中。${value.hint ? `\n\n提示：${value.hint}` : ''}`
   }
@@ -222,32 +292,17 @@ export function renderSearchFigure(value: {
       item.figureDescription,
     ]
     if (item.components.length > 0) {
-      lines.push('', '组件：' + item.components.map(component => `${recordText(component, 'refNumber')} ${recordText(component, 'name')}`).join('、'))
+      lines.push('', '组件：' + item.components.map(component => `${component.refNumber} ${component.name}`).join('、'))
     }
-    const warnings = textList(item.warnings)
+    const warnings = item.warnings
     if (warnings.length > 0) {
       lines.push('', '**警告**', ...warnings.map(warning => `- ${warning}`))
     }
     return lines.join('\n')
   })
-  return [`**search_patent_figure** — ${value.results.length} result(s):`, '', rows.join('\n\n---\n\n')].join('\n')
+  const hint = value.hint ? `\n\n提示：${value.hint}` : ''
+  return [`**search_patent_figure** — ${value.results.length} result(s):`, '', rows.join('\n\n---\n\n')].join('\n') + hint
 }
-
-const RESULT_ITEM_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    figureNumber: { type: 'integer', required: true },
-    figureType: { type: 'string', required: true },
-    imagePath: { type: 'string', required: true },
-    score: { type: 'number', required: true },
-    usable: { type: 'boolean', required: true },
-    overallDescription: { type: 'string', required: true },
-    figureDescription: { type: 'string', required: true },
-    components: { type: 'array', required: true },
-    warnings: { type: 'array', required: true },
-  },
-} as const
 
 /**
  * Result cap applied when a call omits its own `limit`.
@@ -274,25 +329,13 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
       limit: { type: 'number', description: `返回条数上限（默认 ${String(DEFAULT_RESULT_LIMIT)}，最大 ${String(MAX_RESULT_LIMIT)}）` },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          query: { type: 'string', required: true },
-          total: { type: 'integer', required: true },
-          indexedCount: { type: 'integer', required: true },
-          method: { type: 'string', required: true, enum: ['keyword'] },
-          note: { type: 'string' },
-          hint: { type: 'string' },
-          results: { type: 'array', required: true, items: RESULT_ITEM_SCHEMA },
-        },
-      },
+      schema: SEARCH_PATENT_FIGURE_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderSearchFigure(value) }],
     },
     async execute(args) {
       let loaded: LoadFigureIndexResult
       try {
-        loaded = await deps.loadIndex()
+        loaded = normalizeLoadedIndex(await deps.loadIndex())
       } catch (error) {
         // 配置类失败（未接线的 fail-loud 桩）保留 setup_required 码，供按码路由的调用方判别。
         if (error instanceof PatentToolError && error.code === 'setup_required') throw error

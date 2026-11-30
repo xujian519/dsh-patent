@@ -427,6 +427,31 @@ describe('search_patent_figure execute', () => {
     expect(text(result)).toContain('组件：1 壳体')
   })
 
+  it('normalizes legacy index entries instead of failing output validation', async () => {
+    const valid = makeEntry({ imagePath: 'legacy.png', overallDescription: '带壳体的 legacy 图' })
+    const component = valid.analysis.components[0] ?? {}
+    Object.assign(component, { legacyExtra: true })
+    Object.assign(valid.analysis, {
+      components: [null, { refNumber: '2' }, { refNumber: '3', name: '旧组件', kind: 'legacy-kind', description: '旧词表' }, component],
+      warnings: ['keep', 7],
+    })
+    const unknownType = makeEntry({ imagePath: 'unknown.png' })
+    Object.assign(unknownType.analysis, { figureType: 'legacy-unknown' })
+    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries: [valid, unknownType] }) })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-legacy')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const output = result.value as SearchPatentFigureOutput
+    expect(output.indexedCount).toBe(1)
+    expect(output.results[0]?.components[0]).toEqual({ refNumber: '1', name: '壳体', kind: 'mechanical', description: '外壳' })
+    expect(output.results[0]?.warnings).toEqual(['keep'])
+    expect(output.hint).toContain('legacy-unknown')
+    expect(output.hint).toContain('legacyExtra')
+    expect(text(result)).toContain('legacy-unknown')
+    expect(text(result)).toContain('legacyExtra')
+  })
+
   it('renders an unusable and component-less hit with the human-review flag', async () => {
     const entries = [
       makeEntry({ imagePath: 'b.png', figureNumber: 1, usable: false, components: [], overallDescription: '电路板' }),

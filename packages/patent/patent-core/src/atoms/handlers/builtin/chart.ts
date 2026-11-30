@@ -12,7 +12,9 @@
 import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler, getStateString } from '../../handler.ts'
 import {
+  CHART_MODES,
   DRAFT_NOTICE,
+  ELEMENT_KINDS,
   MAPPINGS,
   type ChartMode,
   type ChartRow,
@@ -59,27 +61,20 @@ export const claimChartAtom: Atom = {
   usesModel: true,
 }
 
-const CHART_MODES: readonly ChartMode[] = ['infringement', 'invalidity', 'oa-response', 'reexamination', 'patentability']
-
 /** 类型守卫：值是否为已知的图表模式。 */
 function isChartMode(value: string): value is ChartMode {
   return CHART_MODES.some(mode => mode === value)
 }
-const ELEMENT_KINDS: readonly string[] = [
-  'preamble',
-  'transitional',
-  'limitation',
-  'means-plus-function',
-  'markush-member',
-]
 
 const CHART_SCHEMA = {
   type: 'object',
+  additionalProperties: false,
   properties: {
     elements: {
       type: 'array',
       items: {
         type: 'object',
+        additionalProperties: false,
         properties: {
           id: { type: 'string', description: '要素编号，如 1a/1b（数字+小写字母）' },
           claimNo: { type: 'number', description: '权利要求序号' },
@@ -93,6 +88,7 @@ const CHART_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
+        additionalProperties: false,
         properties: {
           elementId: { type: 'string' },
           targetId: { type: 'string' },
@@ -218,6 +214,12 @@ function derivePriorArtTargets(priorArt: unknown): ChartTarget[] {
   return targets
 }
 
+/** 要素对象允许的协议字段。 */
+const ELEMENT_FIELDS = new Set(['id', 'claimNo', 'text', 'kind', 'disputedTerm'])
+
+/** 映射行对象允许的协议字段。 */
+const ROW_FIELDS = new Set(['elementId', 'targetId', 'quote', 'pinCite', 'mapping', 'state', 'verified', 'note'])
+
 /**
  * 字段级形状防御：LLM 输出 malformed（缺字段 / 类型错误 / null 项）时返回
  * 错误清单，让非法输出回到打回重做路径，而不是在校验器内 TypeError 崩溃
@@ -234,7 +236,17 @@ function checkChartShape(elements: unknown[], rows: unknown[]): string[] {
     if (typeof e.id !== 'string') errors.push(`要素[${i}] 缺少 id`)
     if (typeof e.claimNo !== 'number') errors.push(`要素[${i}] 缺少 claimNo`)
     if (typeof e.text !== 'string') errors.push(`要素[${i}] 缺少 text`)
-    if (typeof e.kind !== 'string') errors.push(`要素[${i}] 缺少 kind`)
+    if (typeof e.kind !== 'string') {
+      errors.push(`要素[${i}] 缺少 kind`)
+    } else if (!ELEMENT_KINDS.some(kind => kind === e.kind)) {
+      errors.push(`要素[${i}] 的 kind 非法: ${JSON.stringify(e.kind)}`)
+    }
+    if (e.disputedTerm !== undefined && typeof e.disputedTerm !== 'string') {
+      errors.push(`要素[${i}] 的 disputedTerm 必须是字符串`)
+    }
+    for (const key of Object.keys(e)) {
+      if (!ELEMENT_FIELDS.has(key)) errors.push(`要素[${i}] 含额外字段 ${key}`)
+    }
   })
   rows.forEach((row, i) => {
     if (row === null || typeof row !== 'object' || Array.isArray(row)) {
@@ -246,7 +258,15 @@ function checkChartShape(elements: unknown[], rows: unknown[]): string[] {
     if (typeof r.targetId !== 'string') errors.push(`行[${i}] 缺少 targetId`)
     if (typeof r.quote !== 'string') errors.push(`行[${i}] 缺少 quote`)
     if (typeof r.pinCite !== 'string') errors.push(`行[${i}] 缺少 pinCite`)
-    if (typeof r.mapping !== 'string') errors.push(`行[${i}] 缺少 mapping`)
+    if (typeof r.mapping !== 'string') {
+      errors.push(`行[${i}] 缺少 mapping`)
+    } else if (!MAPPINGS.some(mapping => mapping === r.mapping)) {
+      errors.push(`行[${i}] 的 mapping 非法: ${JSON.stringify(r.mapping)}`)
+    }
+    if (r.note !== undefined && typeof r.note !== 'string') errors.push(`行[${i}] 的 note 必须是字符串`)
+    for (const key of Object.keys(r)) {
+      if (!ROW_FIELDS.has(key)) errors.push(`行[${i}] 含额外字段 ${key}`)
+    }
   })
   return errors
 }

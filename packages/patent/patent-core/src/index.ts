@@ -214,6 +214,12 @@ export type {
   DependentClaimPathIssue,
 } from './claim-chart/index.ts'
 export {
+  CHART_MODES,
+  CLAIM_TYPES,
+  ELEMENT_KINDS,
+  GAP_KINDS,
+  MAPPINGS,
+  TARGET_KINDS,
   deriveClaimRefs,
   renderInvalidityConclusion,
   splitClaimSegments,

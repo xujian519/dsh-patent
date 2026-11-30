@@ -8,9 +8,8 @@
 
 import { existsSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
-import { recordText, recordValue, textList } from './internal/json-read.ts'
 import { toJsonValue } from './internal/json-value.ts'
 import type { CaseLawDocType, CaseLawHit, CaseLawSearchOptions, CorpusInfo } from '@deepseek-ai/dsh-patent-knowledge'
 import type { SearchStrategy } from '@deepseek-ai/dsh-patent-core'
@@ -33,28 +32,67 @@ export type PatentCaseSearchInput = {
   include_content?: boolean
 }
 
+/** One case-law search result schema. */
+const RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    documentId: { type: 'string', required: true },
+    docType: { type: 'string', required: true },
+    title: { type: 'string', required: true },
+    decisionNumber: { type: 'string' },
+    caseNumber: { type: 'string' },
+    court: { type: 'string' },
+    source: { type: 'string' },
+    charCount: { type: 'integer', required: true },
+    snippet: { type: 'string' },
+    ftsRank: { type: 'number' },
+    via: { type: 'string', required: true, enum: ['fts', 'like'] },
+  },
+} as const
+
+/** Normalized retrieval strategy schema. */
+const SEARCH_STRATEGY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    /** 本次检索的查询串。 */
+    query: { type: 'string', required: true },
+    /** IPC 分类号（检索范围），如 ["G06"]。 */
+    ipc: { type: 'array', items: { type: 'string' } },
+    /** 检索关键词。 */
+    keywords: { type: 'array', items: { type: 'string' } },
+    /** 结构化过滤条件。 */
+    filters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        docType: { type: 'string' },
+        court: { type: 'string' },
+      },
+    },
+    /** 命中数。 */
+    hits: { type: 'number' },
+  },
+} as const
+
+/** Output schema of `patent_case_search`; the exported output type is inferred from it. */
+const PATENT_CASE_SEARCH_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    total: { type: 'integer', required: true },
+    results: { type: 'array', required: true, items: RESULT_SCHEMA },
+    dbPath: { type: 'string' },
+    /** 语料新鲜度（上游索引时间、schema 版本、规模与本机副本时间）；知识库未接线时省略。 */
+    corpus: CORPUS_SCHEMA,
+    /** 标准化检索策略记录。 */
+    searchStrategy: { ...SEARCH_STRATEGY_SCHEMA, required: true },
+  },
+} as const
+
 /** Output of the patent_case_search tool. */
-export type PatentCaseSearchOutput = {
-  total: number
-  results: Array<{
-    documentId: string
-    docType: string
-    title: string
-    decisionNumber?: string
-    caseNumber?: string
-    court?: string
-    source?: string
-    charCount: number
-    snippet?: string
-    ftsRank?: number
-    via: 'fts' | 'like'
-  }>
-  dbPath?: string
-  /** 语料新鲜度（上游索引时间、schema 版本、规模与本机副本时间）；知识库未接线时省略。 */
-  corpus?: CorpusInfo
-  /** 标准化检索策略记录。 */
-  searchStrategy: SearchStrategy
-}
+export type PatentCaseSearchOutput = InferValue<typeof PATENT_CASE_SEARCH_OUTPUT_SCHEMA>
 
 /** Injected case-law search (tests override; production wires ctx.patentKnowledge.caseLawSearch). */
 export type PatentCaseSearchDeps = {
@@ -86,27 +124,13 @@ function toResult(hit: CaseLawHit, includeContent: boolean): PatentCaseSearchOut
 const DESCRIPTION = '检索本地专利判例全文（无效复审决定/专利判决，knowledge.db，FTS5 BM25 优先）。用于无效宣告分析、OA 答复时检索相似在先决定的理由论证与证据认定。支持 doc_type（case=无效决定/judgment=判决）与 court（法院）过滤。默认排除 wiki 审查标准卡片（审查标准请用 patent_wiki_search）。输出另带 corpus（上游索引时间、schema 版本、规模与本机副本时间），报告要写明所引判例出自哪一版语料时用它，不要用调用时间代替。'
 
 /** Render the canonical case-search value into model-facing prose. */
-function renderCaseSearch(value: {
-  results: readonly {
-    title: string
-    documentId: string
-    docType: string
-    via: string
-    decisionNumber?: string
-    caseNumber?: string
-    court?: string
-    source?: string
-    snippet?: string
-  }[]
-  searchStrategy: unknown
-  corpus?: CorpusInfo
-}): string {
+function renderCaseSearch(value: Pick<PatentCaseSearchOutput, 'results' | 'searchStrategy' | 'corpus'>): string {
   const header = [
     `**patent_case_search** — ${value.results.length} result(s):`,
     ...(value.corpus === undefined ? [] : [renderCorpusLine(value.corpus)]),
   ]
-  let line = `检索式：${recordText(value.searchStrategy, 'query')}`
-  const ipc = textList(recordValue(value.searchStrategy, 'ipc'))
+  let line = `检索式：${value.searchStrategy.query}`
+  const ipc = value.searchStrategy.ipc ?? []
   /* v8 ignore next -- this tool never writes an IPC field into its search strategy */
   if (ipc.length > 0) line += `（IPC ${ipc.join('、')}）`
   header.push(line)
@@ -126,24 +150,6 @@ function renderCaseSearch(value: {
   return [...header, '', rows.join('\n\n---\n\n')].join('\n')
 }
 
-const RESULT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    documentId: { type: 'string', required: true },
-    docType: { type: 'string', required: true },
-    title: { type: 'string', required: true },
-    decisionNumber: { type: 'string' },
-    caseNumber: { type: 'string' },
-    court: { type: 'string' },
-    source: { type: 'string' },
-    charCount: { type: 'integer', required: true },
-    snippet: { type: 'string' },
-    ftsRank: { type: 'number' },
-    via: { type: 'string', required: true, enum: ['fts', 'like'] },
-  },
-} as const
-
 /**
  * Build the `patent_case_search` tool over an injectable case-law search function.
  * @param deps - the case-law search function plus the resolved knowledge.db path.
@@ -161,17 +167,7 @@ export function createPatentCaseSearchTool(deps: PatentCaseSearchDeps): ToolDefi
       include_content: { type: 'boolean', description: '是否附命中片段（默认 true，截断约 800 字）' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          total: { type: 'integer', required: true },
-          results: { type: 'array', required: true, items: RESULT_SCHEMA },
-          dbPath: { type: 'string' },
-          corpus: CORPUS_SCHEMA,
-          searchStrategy: { type: 'json', required: true },
-        },
-      },
+      schema: PATENT_CASE_SEARCH_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderCaseSearch(value) }],
     },
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute

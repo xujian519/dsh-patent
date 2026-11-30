@@ -7,8 +7,17 @@
 
 import type { ClaimReferenceDefect } from '../../claim-lint/references.ts'
 
-/** 权利要求要素在图表中的角色：前序、过渡、限定、手段加功能或马库什成员。 */
-export type ElementKind = 'preamble' | 'transitional' | 'limitation' | 'means-plus-function' | 'markush-member'
+/** 权利要求要素角色词表：前序、过渡、限定、手段加功能或马库什成员。 */
+export const ELEMENT_KINDS = [
+  'preamble',
+  'transitional',
+  'limitation',
+  'means-plus-function',
+  'markush-member',
+] as const
+
+/** 权利要求要素在图表中的角色。 */
+export type ElementKind = (typeof ELEMENT_KINDS)[number]
 
 /** 单个权利要求要素：从权利要求原文连续子串拆出的最小映射单元。 */
 export interface ClaimElement {
@@ -23,11 +32,37 @@ export interface ClaimElement {
   disputedTerm?: string
 }
 
-/** 图表分析模式：侵权/无效/OA 答复/复审/可专利性。 */
-export type ChartMode = 'infringement' | 'invalidity' | 'oa-response' | 'reexamination' | 'patentability'
+/**
+ * 模型输出中要素对象允许的字段。
+ *
+ * `Record<keyof ClaimElement, true>` 同时约束键名与完整性：协议增删字段时这里
+ * 缺键或多键都会编译失败，原子拒绝未知字段的清单不会与协议类型漂移。
+ */
+export const CHART_ELEMENT_FIELDS: Record<keyof ClaimElement, true> = {
+  id: true,
+  claimNo: true,
+  text: true,
+  kind: true,
+  disputedTerm: true,
+}
 
-/** 映射目标类型：对比文件或涉嫌侵权产品。 */
-export type TargetKind = 'prior-art' | 'accused-product'
+/** 图表分析模式词表：侵权/无效/OA 答复/复审/可专利性。 */
+export const CHART_MODES = [
+  'infringement',
+  'invalidity',
+  'oa-response',
+  'reexamination',
+  'patentability',
+] as const
+
+/** 图表分析模式。 */
+export type ChartMode = (typeof CHART_MODES)[number]
+
+/** 映射目标类型词表：对比文件或涉嫌侵权产品。 */
+export const TARGET_KINDS = ['prior-art', 'accused-product'] as const
+
+/** 映射目标类型。 */
+export type TargetKind = (typeof TARGET_KINDS)[number]
 
 /** 映射目标（对比文件/产品证据）：id、类型与可选源文路径。 */
 export interface ChartTarget {
@@ -39,24 +74,12 @@ export interface ChartTarget {
   title?: string
 }
 
-/** 行级映射结论（mapping 状态机的取值全集）。 */
-export type Mapping =
-  | 'literal'
-  | 'literal-construction-dependent'
-  | 'doe'
-  | 'anticipation'
-  | 'obviousness-combination'
-  | 'partial'
-  | 'not-found'
-  | 'needs-evidence'
-  | 'construction-dependent'
-
 /**
  * 全部映射结论取值（运行时校验与 JSON schema 枚举共用）。
  *
- * 新增映射时与 {@link Mapping} 联合类型一起维护。
+ * 新增映射只改本词表，{@link Mapping} 由它派生。
  */
-export const MAPPINGS: readonly Mapping[] = [
+export const MAPPINGS = [
   'literal',
   'literal-construction-dependent',
   'doe',
@@ -66,7 +89,10 @@ export const MAPPINGS: readonly Mapping[] = [
   'not-found',
   'needs-evidence',
   'construction-dependent',
-]
+] as const
+
+/** 行级映射结论（mapping 状态机的取值全集）。 */
+export type Mapping = (typeof MAPPINGS)[number]
 
 /**
  * 判定映射结论是否为已知取值。
@@ -100,12 +126,31 @@ export interface ChartRow {
 }
 
 /**
+ * 模型输出中映射行对象允许的字段。
+ *
+ * `Record<keyof ChartRow, true>` 同时约束键名与完整性，见 {@link CHART_ELEMENT_FIELDS}。
+ */
+export const CHART_ROW_FIELDS: Record<keyof ChartRow, true> = {
+  elementId: true,
+  targetId: true,
+  quote: true,
+  pinCite: true,
+  mapping: true,
+  state: true,
+  verified: true,
+  note: true,
+}
+
+/**
  * 缺口类别：`Mapping` 中证据薄弱的取值，加上"要素与目标的组合没有映射行"（unevaluated）。
  *
  * `unevaluated` 与 `not-found` 不是同一件事：前者是分析没有触及该组合（图表对该格的结论
  * 无从复核），后者是分析触及了并得出"未找到对应内容"。两者的补救动作也不同。
  */
-export type GapKind = 'unevaluated' | 'not-found' | 'needs-evidence' | 'partial'
+export const GAP_KINDS = ['unevaluated', 'not-found', 'needs-evidence', 'partial'] as const
+
+/** 缺口类别。 */
+export type GapKind = (typeof GAP_KINDS)[number]
 
 /** 缺口条目：证据薄弱或未被评估的要素/目标组合，附原因与建议动作。 */
 export interface GapEntry {
@@ -122,8 +167,11 @@ export interface GapEntry {
 export const DRAFT_NOTICE =
   '本表为分析草稿，供代理人与律师核验使用，不构成正式法律意见或诉讼主张。每一行映射均须对照源文件人工复核。'
 
+/** 权利要求类型词表。 */
+export const CLAIM_TYPES = ['independent', 'dependent'] as const
+
 /** 权利要求类型。 */
-export type ClaimType = 'independent' | 'dependent'
+export type ClaimType = (typeof CLAIM_TYPES)[number]
 
 /**
  * 一条权利要求的类型与引用关系。

@@ -15,10 +15,10 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { readInvalidityConclusion, renderInvalidityReadDefects } from './internal/invalidity-json.ts'
-import { dataList, namedLabel, numberList, recordChild, recordList, recordNumberOr, recordText, recordValue, textList } from './internal/json-read.ts'
+import { dataList, namedLabel, recordChild, recordList, recordNumberOr, recordText, recordValue, textList } from './internal/json-read.ts'
+import { CLAIM_CHART_SCHEMA, projectClaimChart } from './internal/claim-chart-schema.ts'
 import { toJsonValue } from './internal/json-value.ts'
 import {
   ClaimChartHandler,
@@ -73,17 +73,24 @@ export type ClaimChartInput = {
   risk?: ClaimChartRiskInput
 }
 
+/** Output schema of `claim_chart_build`; the exported output type is inferred from it. */
+const CLAIM_CHART_BUILD_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    chart: { ...CLAIM_CHART_SCHEMA, required: true },
+    json_path: { type: 'string' },
+    md_path: { type: 'string' },
+    gap_count: { type: 'integer', required: true },
+    /** Deterministic conclusion (infringement mode only). */
+    infringement_conclusion: { type: 'json' },
+    /** Deterministic conclusion (invalidity / reexamination mode only). */
+    invalidity_conclusion: { type: 'json' },
+  },
+} as const
+
 /** Output of the claim_chart_build tool. */
-export type ClaimChartOutput = {
-  chart: ClaimChart
-  json_path?: string
-  md_path?: string
-  gap_count: number
-  /** Deterministic conclusion (infringement mode only). */
-  infringement_conclusion?: JsonValue
-  /** Deterministic conclusion (invalidity / reexamination mode only). */
-  invalidity_conclusion?: JsonValue
-}
+export type ClaimChartOutput = InferValue<typeof CLAIM_CHART_BUILD_OUTPUT_SCHEMA>
 
 /** Injected model port (the integrator wires a createLlmModelPort over ctx.llm). */
 export type ClaimChartBuildDeps = {
@@ -163,22 +170,16 @@ function renderConclusion(conclusion: unknown): string[] {
 }
 
 /** Render the canonical claim-chart value into model-facing prose. */
-function renderClaimChart(value: {
-  chart: unknown
-  json_path?: string
-  md_path?: string
-  infringement_conclusion?: unknown
-  invalidity_conclusion?: unknown
-}): string {
+function renderClaimChart(value: Pick<ClaimChartOutput, 'chart' | 'json_path' | 'md_path' | 'infringement_conclusion' | 'invalidity_conclusion'>): string {
   const chart = value.chart
-  const claimNos = numberList(recordValue(chart, 'claimNos'))
-  const gaps = recordList(chart, 'gaps')
+  const claimNos = chart.claimNos
+  const gaps = chart.gaps
   const lines = [
-    `claim_chart_build: 模式 ${recordText(chart, 'mode')}，权利要求 ${claimNos.join(', ')}，要素 ${recordList(chart, 'elements').length} 个，映射行 ${recordList(chart, 'rows').length} 行，gap ${gaps.length} 个。`,
+    `claim_chart_build: 模式 ${chart.mode}，权利要求 ${claimNos.join(', ')}，要素 ${chart.elements.length} 个，映射行 ${chart.rows.length} 行，gap ${gaps.length} 个。`,
     '',
   ]
   if (gaps.length > 0) {
-    lines.push('## Gap list', ...gaps.map(gap => `- ${recordText(gap, 'elementId')}→${recordText(gap, 'targetId')}（${recordText(gap, 'kind')}）: ${recordText(gap, 'reason')} → ${recordText(gap, 'suggestion')}`))
+    lines.push('## Gap list', ...gaps.map(gap => `- ${gap.elementId}→${gap.targetId}（${gap.kind}）: ${gap.reason} → ${gap.suggestion}`))
   } else {
     lines.push('## Gap list', '无 gap（全部要素已映射）。')
   }
@@ -187,7 +188,7 @@ function renderClaimChart(value: {
     const invalidity = readInvalidityConclusion(value.invalidity_conclusion)
     lines.push('', ...renderInvalidityConclusion(invalidity.conclusion, {
       claimNos,
-      claims: recordList(chart, 'claims'),
+      claims: chart.claims,
     }).split('\n'), ...renderInvalidityReadDefects(invalidity.defects))
   }
   if (value.json_path !== undefined && value.md_path !== undefined) {
@@ -316,18 +317,7 @@ export function createClaimChartBuildTool(deps: ClaimChartBuildDeps = {}): ToolD
       risk: { type: 'json', description: '侵权模式的评分事实（可选）：{defenses: (high|medium|low)[], remedyExposureRatio: 0–1, estoppelApplied?, dedicationApplied?, equivalents?: 等同三要素认定记录[]}。不提供时不计算风险等级；评分只用这些可复核事实，工具不接受直接给出的分数或等级。' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          chart: { type: 'json', required: true },
-          json_path: { type: 'string' },
-          md_path: { type: 'string' },
-          gap_count: { type: 'integer', required: true },
-          infringement_conclusion: { type: 'json' },
-          invalidity_conclusion: { type: 'json' },
-        },
-      },
+      schema: CLAIM_CHART_BUILD_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderClaimChart(value) }],
     },
     async execute(args, exec) {
@@ -385,7 +375,7 @@ export function createClaimChartBuildTool(deps: ClaimChartBuildDeps = {}): ToolD
         : undefined
       const invalidity = chart.invalidityConclusion
       return {
-        chart: toJsonValue(chart),
+        chart: projectClaimChart(chart),
         ...(paths !== undefined ? { json_path: paths.jsonPath, md_path: paths.mdPath } : {}),
         gap_count: chart.gaps.length,
         ...(conclusion !== undefined ? { infringement_conclusion: toJsonValue(conclusion) } : {}),

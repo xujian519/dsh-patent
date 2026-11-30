@@ -3,14 +3,15 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/structure-types
  */
 
-import type { FigureComponent } from './analyze-patent-figure.ts'
+import type { InferValue } from '@deepseek-ai/dsh-tools'
+import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
+import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
 import type { StructureRenderOutcome, StructureRenderSpec } from '../figure/freecad-renderer.ts'
 import type { StructureViewName } from '../figure/freecad-structure-script.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { OutlineTextPort } from '../figure/inkscape-renderer.ts'
-import type { FigureTargetOffice } from '../figure/office-profile.ts'
+import { TARGET_OFFICES, type FigureTargetOffice } from '../figure/office-profile.ts'
 import type { StructureHiddenLineStyle } from '../figure/structure-svg-postprocess.ts'
-import type { SubmissionLayout } from '../figure/submission-page.ts'
 
 export type { StructureViewName } from '../figure/freecad-structure-script.ts'
 
@@ -90,6 +91,86 @@ export type StructureManifest = {
   generator: string
   views: StructureManifestView[]
 }
+
+/** Manifest 中复用的数值数组。 */
+const MANIFEST_NUMBER_ARRAY_SCHEMA = {
+  type: 'array',
+  items: { type: 'number' },
+} as const
+
+/** Manifest 中复用的字符串数组。 */
+const MANIFEST_STRING_ARRAY_SCHEMA = {
+  type: 'array',
+  items: { type: 'string' },
+} as const
+
+/** One manifest callout anchor schema. */
+const STRUCTURE_MANIFEST_ANCHOR_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    numeral: { type: 'string', required: true },
+    label: { type: 'string', required: true },
+    model: { oneOf: [{ type: 'integer' }, { type: 'null' }], required: true },
+    modelPath: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
+    point3d: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    point2d: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+  },
+} as const
+
+/** One manifest part schema. */
+const STRUCTURE_MANIFEST_PART_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    index: { type: 'integer', required: true },
+    bbox3d: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    volume: { type: 'number', required: true },
+    bounds: {
+      oneOf: [
+        { type: 'array', items: { type: 'number' } },
+        { type: 'null' },
+      ],
+      required: true,
+    },
+  },
+} as const
+
+/** One manifest view schema. */
+const STRUCTURE_MANIFEST_VIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    name: { type: 'string', required: true },
+    kind: { type: 'string', required: true, enum: ['view', 'detail'] },
+    order: { type: 'integer', required: true },
+    path: { type: 'string', required: true },
+    bbox: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    anchors: { type: 'array', required: true, items: STRUCTURE_MANIFEST_ANCHOR_SCHEMA },
+    parts: { type: 'array', items: STRUCTURE_MANIFEST_PART_SCHEMA },
+    warnings: MANIFEST_STRING_ARRAY_SCHEMA,
+    exploded: { type: 'boolean' },
+    base: { type: 'string' },
+    center3d: MANIFEST_NUMBER_ARRAY_SCHEMA,
+    radiusMm: { type: 'number' },
+    scale: { type: 'number' },
+    reference: { type: 'string' },
+  },
+} as const
+
+/** `freecad-structure-script` manifest 输出 schema。 */
+export const STRUCTURE_MANIFEST_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    figureNumber: { type: 'integer', required: true },
+    modelPaths: { ...MANIFEST_STRING_ARRAY_SCHEMA, required: true },
+    scale: { type: 'number', required: true },
+    showHidden: { type: 'boolean', required: true },
+    generator: { type: 'string', required: true },
+    views: { type: 'array', required: true, items: STRUCTURE_MANIFEST_VIEW_SCHEMA },
+  },
+} as const
 
 /** 单张结构附图的渲染结果（目录批量时逐模型一条；装配体一条含多个模型）。 */
 export type StructureFigureView = {
@@ -216,29 +297,98 @@ export type StructureAssembly = {
   viewBounds: Record<string, (number[] | null)[]>
 }
 
-/** 工具输出（与 schema 一致）。 */
-export type GenerateStructureFigureOutput = {
-  /** 全部视图 SVG 路径（工作区相对，跨批量图合并）。 */
-  paths: string[]
-  /** 逐图结果（单模型一条；批量多条）。 */
-  figures: StructureFigureView[]
-  /** 几何事实摘要（单模型或装配体给出；目录批量出多图时不给）。 */
-  assembly?: StructureAssembly
-  /** 附图说明文字（「图N是…的结构示意图」，可直接落说明书）。 */
-  figureDescription: string
-  /** 落版与尺寸核算结果（给定 target_office 时）。 */
-  layout?: SubmissionLayout
-  /** 标号映射表（件号 → 名称 → 图号）。 */
-  numeralMap: { componentId: string; label: string; numeral: string; figure: number }[]
-  /** 组件列表（与 analyze_patent_figure 输出同构）。 */
-  components: FigureComponent[]
-  /** 警告（生成方式说明、非阿拉伯数字标号等）。 */
-  warnings: string[]
-  /** 是否已写入附图索引。 */
-  indexed: boolean
-  /** `export_dxf` 为 true 时的 DXF 绝对路径。未请求时省略。 */
-  dxfPaths?: string[]
-}
+/**
+ * 装配体几何事实的输出 schema。
+ *
+ * `viewBounds` 是「视图名 → 每零件投影占位」的映射，键随 `views` 变化，故以
+ * `additionalProperties: true` 放行而不再逐键约束。
+ */
+const ASSEMBLY_SCHEMA = {
+  type: 'object',
+  description: '几何事实：每零件 3D 包围盒与体积、各视图下的投影占位；用于判断零件归属与标号位置，不必再手填 callouts[].point3d。只在本次调用只出一张图时给出（目录批量多图时没有）',
+  additionalProperties: false,
+  properties: {
+    modelPaths: { type: 'array', required: true, items: { type: 'string' } },
+    parts: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          index: { type: 'integer', required: true },
+          path: { type: 'string', required: true },
+          bbox3d: { type: 'array', required: true, items: { type: 'number' } },
+          volume: { type: 'number', required: true },
+        },
+      },
+    },
+    viewBounds: { type: 'object', required: true, additionalProperties: true },
+  },
+} as const
+
+/** Output schema of `generate_structure_figure`; the exported output type is inferred from it. */
+export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    /** 全部视图 SVG 路径（工作区相对，跨批量图合并）。 */
+    paths: { type: 'array', required: true, items: { type: 'string' } },
+    /** 逐图结果（单模型一条；批量多条）。 */
+    figures: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          figureNumber: { type: 'integer', required: true },
+          modelPaths: { type: 'array', required: true, items: { type: 'string' } },
+          paths: { type: 'array', required: true, items: { type: 'string' } },
+          manifest: { ...STRUCTURE_MANIFEST_SCHEMA, required: true },
+        },
+      },
+    },
+    /** 附图说明文字（「图N是…的结构示意图」，可直接落说明书）。 */
+    figureDescription: { type: 'string', required: true },
+    /** 落版与尺寸核算结果（给定 target_office 时）。 */
+    layout: {
+      type: 'object',
+      description: '落版与尺寸核算结果（给定 target_office 时）',
+      additionalProperties: false,
+      properties: {
+        office: { type: 'string', required: true, enum: TARGET_OFFICES },
+        pageScale: { type: 'number', required: true },
+        placedWidthMm: { type: 'number', required: true },
+        placedHeightMm: { type: 'number', required: true },
+        charHeightMm: { type: 'number' },
+        reducedCharHeightMm: { type: 'number' },
+        caption: { type: 'string' },
+        sheetNumber: { type: 'string', required: true, description: '已弃用；页码由文档层承载，固定为空字符串' },
+      },
+    },
+    /** 标号映射表（件号 → 名称 → 图号）。 */
+    numeralMap: { type: 'array', required: true, items: NUMERAL_MAP_SCHEMA },
+    /** 组件列表（与 analyze_patent_figure 输出同构）。 */
+    components: { type: 'array', required: true, items: COMPONENT_SCHEMA },
+    /** 几何事实摘要（单模型或装配体给出；目录批量出多图时不给）。 */
+    assembly: ASSEMBLY_SCHEMA,
+    /** 警告（生成方式说明、非阿拉伯数字标号等）。 */
+    warnings: WARNINGS_SCHEMA,
+    /** 是否已写入附图索引。 */
+    indexed: { type: 'boolean', required: true },
+    /** `export_dxf` 为 true 时的 DXF 绝对路径。未请求时省略。 */
+    dxfPaths: { type: 'array', items: { type: 'string' }, description: 'export_dxf 为 true 时每个视图的 DXF 绝对路径；未请求时省略' },
+  },
+} as const
+
+/**
+ * 工具输出。`assembly.viewBounds` 的键由运行时视图决定，schema 只声明开放对象；
+ * 公开类型收窄回 {@link StructureAssembly}，其余字段均由 schema 推导。
+ */
+export type GenerateStructureFigureOutput =
+  Omit<InferValue<typeof STRUCTURE_FIGURE_OUTPUT_SCHEMA>, 'assembly'>
+  & { assembly?: StructureAssembly }
 
 /** 依赖注入。render 为 FreeCAD 结构投影；enabled 为 Config.structureFigureEnabled 门禁。 */
 export type GenerateStructureFigureDeps = {

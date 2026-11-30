@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -784,7 +784,7 @@ describe('rule_check default scopes', () => {
 
 describe('claim_chart_build success paths', () => {
   const chartJson = JSON.stringify({
-    elements: [{ id: '1a', claimNo: 1, kind: 'element', text: '一种装置' }, { id: '1b', claimNo: 1, kind: 'element', text: '包括壳体' }],
+    elements: [{ id: '1a', claimNo: 1, kind: 'preamble', text: '一种装置' }, { id: '1b', claimNo: 1, kind: 'limitation', text: '包括壳体' }],
     rows: [{ elementId: '1a', targetId: 'D1', quote: '对比方案', pinCite: '[D1 段[0032]]', mapping: 'not-found' }],
   })
 
@@ -807,6 +807,34 @@ describe('claim_chart_build success paths', () => {
       if (result.isError) throw new Error('expected success')
       expect(text(result)).toContain('- 1a→D1（not-found）')
       expect(text(result)).toContain('落盘')
+    } finally {
+      process.chdir(original)
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects invalid element kinds and extra fields before persisting a chart', async () => {
+    const original = process.cwd()
+    const temp = await mkdtemp(join(tmpdir(), 'dsh-claim-chart-invalid-'))
+    try {
+      process.chdir(temp)
+      const tool = createClaimChartBuildTool({
+        model: jsonModel(JSON.stringify({
+          elements: [{ id: '1a', claimNo: 1, kind: 'element', text: '一种装置', extra: 'not-in-protocol' }],
+          rows: [],
+        })),
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'claim_chart_build', {
+        mode: 'invalidity',
+        claim_text: '1. 一种装置。',
+        targets: [],
+        case_id: 'case-invalid',
+      }, 'cc-invalid-shape')
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/kind/)
+      expect(text(result)).toMatch(/额外字段/)
+      await expect(access(join(temp, 'data/cases/case-invalid'))).rejects.toThrow()
     } finally {
       process.chdir(original)
       await rm(temp, { recursive: true, force: true })
@@ -882,7 +910,7 @@ describe('claim_chart_build success paths', () => {
   it('builds a gap-free chart when no targets are mapped', async () => {
     const tool = createClaimChartBuildTool({
       model: jsonModel(JSON.stringify({
-        elements: [{ id: '1a', claimNo: 1, kind: 'element', text: '一种装置' }],
+        elements: [{ id: '1a', claimNo: 1, kind: 'preamble', text: '一种装置' }],
         rows: [],
       })),
     })
@@ -900,7 +928,7 @@ describe('claim_chart_build success paths', () => {
   it('maps targets without optional title or source path', async () => {
     const tool = createClaimChartBuildTool({
       model: jsonModel(JSON.stringify({
-        elements: [{ id: '1a', claimNo: 1, kind: 'element', text: '一种装置' }],
+        elements: [{ id: '1a', claimNo: 1, kind: 'preamble', text: '一种装置' }],
         rows: [{ elementId: '1a', targetId: 'P', quote: '', pinCite: '', mapping: 'literal' }],
       })),
     })

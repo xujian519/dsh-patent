@@ -10,7 +10,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { aggregateReviewFindings } from '../review/aggregate.ts'
 import type { ReviewFinding } from '../review/types.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
@@ -167,41 +167,64 @@ const CHECKLISTS: Readonly<Record<DomainCheckDomain, readonly ChecklistItem[]>> 
 /** Domains the tool accepts. */
 export const DOMAIN_CHECK_DOMAINS: readonly DomainCheckDomain[] = ['mechanical', 'software', 'chemical']
 
-/** One violation as the tool reports it. */
-export type DomainCheckFinding = {
-  /** Engine that produced the finding. */
-  source: 'claim_lint' | 'specification'
-  /** Stable rule id from that engine. */
-  rule: string
-  severity: 'error' | 'warning'
-  message: string
-  /** Fix suggestion, or the statute and guideline clause the rule enforces. */
-  detail?: string
-}
-
-/** One checklist item's result. */
-export type DomainCheckItemResult = {
-  /** Checklist id, e.g. `MECH-DC-021`. */
-  id: string
-  /** Defect name. */
-  title: string
-  /** `hit` when a mapped rule fired; `pass` when a mapped rule was evaluated clean; `manual` otherwise. */
-  status: 'hit' | 'pass' | 'manual'
-  /** Engine rules that decide this item; empty for a manual item. */
-  rules: string[]
-  /** What the status means for this item, in one phrase. */
-  reason: string
-}
+/** Output schema of `domain_check`; the exported output type is inferred from it. */
+const DOMAIN_CHECK_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    domain: { type: 'string', required: true, enum: [...DOMAIN_CHECK_DOMAINS] },
+    passed: { type: 'boolean', required: true },
+    error_count: { type: 'number', required: true },
+    warning_count: { type: 'number', required: true },
+    items: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          /** Checklist id, e.g. `MECH-DC-021`. */
+          id: { type: 'string', required: true },
+          /** Defect name. */
+          title: { type: 'string', required: true },
+          /** `hit` when a mapped rule fired; `pass` when a mapped rule was evaluated clean; `manual` otherwise. */
+          status: { type: 'string', required: true, enum: ['hit', 'pass', 'manual'] },
+          /** Engine rules that decide this item; empty for a manual item. */
+          rules: { type: 'array', required: true, items: { type: 'string' } },
+          /** What the status means for this item, in one phrase. */
+          reason: { type: 'string', required: true },
+        },
+      },
+    },
+    findings: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          /** Engine that produced the finding. */
+          source: { type: 'string', required: true, enum: ['claim_lint', 'specification'] },
+          /** Stable rule id from that engine. */
+          rule: { type: 'string', required: true },
+          severity: { type: 'string', required: true, enum: ['error', 'warning'] },
+          message: { type: 'string', required: true },
+          /** Fix suggestion, or the statute and guideline clause the rule enforces. */
+          detail: { type: 'string' },
+        },
+      },
+    },
+  },
+} as const
 
 /** Output of the `domain_check` tool. */
-export type DomainCheckOutput = {
-  domain: DomainCheckDomain
-  passed: boolean
-  error_count: number
-  warning_count: number
-  items: DomainCheckItemResult[]
-  findings: DomainCheckFinding[]
-}
+export type DomainCheckOutput = InferValue<typeof DOMAIN_CHECK_OUTPUT_SCHEMA>
+
+/** One violation as the tool reports it. */
+export type DomainCheckFinding = DomainCheckOutput['findings'][number]
+
+/** One checklist item's result. */
+export type DomainCheckItemResult = DomainCheckOutput['items'][number]
 
 /** Rule ids no engine decides, used to explain a manual item. */
 const MANUAL_REASON = '判据不可机械判定（需法律判断或结构化输入）'
@@ -336,17 +359,10 @@ function evaluateItems(
 
 /**
  * Render the checklist result into model-facing prose.
- * @param value - the tool output as the declared schema types it.
+ * @param value - the complete tool output.
  * @returns the rendered Markdown text.
  */
-function renderDomainCheck(value: {
-  domain: string
-  passed: boolean
-  error_count: number
-  warning_count: number
-  items: DomainCheckItemResult[]
-  findings: DomainCheckFinding[]
-}): string {
+function renderDomainCheck(value: DomainCheckOutput): string {
   const automated = value.items.filter(item => item.status !== 'manual')
   const hits = value.items.filter(item => item.status === 'hit')
   const passes = value.items.filter(item => item.status === 'pass')
@@ -396,46 +412,7 @@ export function createDomainCheckTool(): ToolDefinition {
       },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          domain: { type: 'string', required: true },
-          passed: { type: 'boolean', required: true },
-          error_count: { type: 'number', required: true },
-          warning_count: { type: 'number', required: true },
-          items: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                id: { type: 'string', required: true },
-                title: { type: 'string', required: true },
-                status: { type: 'string', required: true, enum: ['hit', 'pass', 'manual'] },
-                rules: { type: 'array', required: true, items: { type: 'string' } },
-                reason: { type: 'string', required: true },
-              },
-            },
-          },
-          findings: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                source: { type: 'string', required: true, enum: ['claim_lint', 'specification'] },
-                rule: { type: 'string', required: true },
-                severity: { type: 'string', required: true, enum: ['error', 'warning'] },
-                message: { type: 'string', required: true },
-                detail: { type: 'string' },
-              },
-            },
-          },
-        },
-      },
+      schema: DOMAIN_CHECK_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderDomainCheck(value) }],
     },
     execute: (args) => {

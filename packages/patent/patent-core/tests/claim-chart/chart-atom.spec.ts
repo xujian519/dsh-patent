@@ -207,6 +207,41 @@ it('字段级 malformed 输出（缺 text/null 项）→ 打回重做而非崩�
   expect(typeof state.claim_chart_doc).toBe('string')
 })
 
+it('协议外字段、kind、mapping 与可选字段类型错误 → 打回重做', async () => {
+  const invalid = goodChart() as { elements: Array<Record<string, unknown>>; rows: Array<Record<string, unknown>> }
+  invalid.elements[0]!.kind = 'element'
+  invalid.elements[0]!.disputedTerm = 1
+  invalid.elements[0]!.extra = true
+  invalid.rows[0]!.mapping = 'unknown-mapping'
+  invalid.rows[0]!.note = 1
+  invalid.rows[0]!.extra = true
+  const prompts: string[] = []
+  let calls = 0
+  const provider: StageProvider = {
+    callLLM: async (prompt: string) => {
+      calls += 1
+      prompts.push(prompt)
+      return calls === 1 ? JSON.stringify(invalid) : JSON.stringify(goodChart())
+    },
+  }
+  const handler = new ClaimChartHandler()
+  const state = await handler.execute({
+    state: {
+      claim: CLAIM,
+      chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', title: '对比文件1' }]),
+      chart_mode: 'invalidity',
+    },
+    provider,
+  })
+  expect(calls).toBe(2)
+  expect(prompts[1]).toMatch(/kind 非法/)
+  expect(prompts[1]).toMatch(/disputedTerm 必须是字符串/)
+  expect(prompts[1]).toMatch(/mapping 非法/)
+  expect(prompts[1]).toMatch(/note 必须是字符串/)
+  expect(prompts[1]).toMatch(/额外字段/)
+  expect(typeof state.claim_chart_doc).toBe('string')
+})
+
 it('pin-cite 段号错误（sourcePath 提供）→ 打回重做 → 第二次好输出成功', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cc-src-'))
   const sourcePath = join(dir, 'd1.txt')

@@ -613,14 +613,13 @@ describe('paper_download', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
       // The mock fetch hangs until the abort signal fires (real fetch aborts on the same signal).
-      const hangingFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const signal = init?.signal
-        await new Promise<never>((_resolve, reject) => {
+      const hangingFetch = (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<never>((_resolve, reject) => {
+          const signal = init?.signal
           onAbort(signal, () => {
             reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'))
           })
         })
-      }) as unknown as typeof fetch
       const result = await executeTool(
         { db: 'fake', id: 'W123', timeoutMs: 20, outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: hangingFetch },

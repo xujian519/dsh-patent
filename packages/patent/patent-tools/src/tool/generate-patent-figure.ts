@@ -570,7 +570,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
         type: 'string',
         description: '视图名（可选）。省略或空白时标题与附图说明仍用图型名（剖视图仍是「剖视图」）；传入时只替换该视图名，不改图型与几何。panels 模式下所有面板共用该视图名。不能含换行，去掉首尾空白后不超过 200 个字符',
       },
-      numerals: { type: 'object', additionalProperties: true, description: '显式标号（组件 id → 标号；标号可为字符串或数字，其他类型会被拒绝；跨图同件同号续接）' },
+      numerals: { type: 'object', additionalProperties: true, description: '显式标号（组件 id → 标号：字符串或数字）。标号以数字开头时必须是 1–4 位纯数字，1a、10-1 这样的后缀写法会被拒绝；字母前缀的占位标号（如 S101）照常标注，由图面用语检查提示。跨图同件同号续接' },
       numeral_start: { type: 'integer', description: '自动标号系列起点覆盖' },
       numeral_step: { type: 'integer', description: '标号步进，默认 2' },
       figure_family: { type: 'string', description: '发明家族标识（跨图续号）：声明后同名组件沿用既有标号、新组件续接空闲号；缺省每图独立编号' },

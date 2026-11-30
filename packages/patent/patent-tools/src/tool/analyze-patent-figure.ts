@@ -29,6 +29,7 @@ import { collectPortText, dataBlock, tryParseJson } from '@deepseek-ai/dsh-paten
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import type { ModelModality } from '@deepseek-ai/dsh-llm'
 import { checkImageCapability } from '../figure/image-capability.ts'
+import { isNumeralToken } from '../figure/numeral-token.ts'
 import type { FigureAnalysisEngine } from '../figure/analysis-engine.ts'
 import { PatentToolError } from '../error.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
@@ -305,7 +306,7 @@ function checkReferenceNumbers(components: FigureComponent[]): string[] {
   const warnings: string[] = []
   const numbers = components
     .map(c => c.refNumber)
-    .filter(n => /^\d+$/.test(n))
+    .filter(isNumeralToken)
     .map(Number)
     .sort((a, b) => a - b)
   if (numbers.length < 2) return warnings

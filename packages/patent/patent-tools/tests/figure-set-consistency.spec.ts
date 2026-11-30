@@ -24,12 +24,24 @@ describe('hasNumeralPrefix', () => {
 
 describe('extractClaimNumeralRefs', () => {
   it('抽取括号形与直连形标记，去重升序', () => {
-    expect(extractClaimNumeralRefs('壳体(10)与盖板（20）连接；转轴30，卡扣(10)')).toEqual([10, 20, 30])
+    expect(extractClaimNumeralRefs('壳体(10)与盖板（20）连接；转轴30，卡扣(10)')).toEqual(['10', '20', '30'])
   })
 
   it('排除编号词后的数字、步骤号与四位年份', () => {
     expect(extractClaimNumeralRefs('如公式(1)所示，步骤(2)，实施例3，申请日(2023)')).toEqual([])
-    expect(extractClaimNumeralRefs('图2中壳体(10)')).toEqual([10])
+    expect(extractClaimNumeralRefs('图2中壳体(10)')).toEqual(['10'])
+  })
+
+  it('保留真实文书里的字母后缀标号', () => {
+    // 抽出来才能报「图中无此号」；直接漏掉会让真实标号静默退出一致性校验。
+    expect(extractClaimNumeralRefs('阀座(1a)与壳体(10)连接')).toEqual(['1a', '10'])
+  })
+
+  it('四位标号参与抽取，只有日期语境的四位数字按年份排除', () => {
+    expect(extractClaimNumeralRefs('支架(1000)与申请日(2023)')).toEqual(['1000'])
+    expect(extractClaimNumeralRefs('支架1000，申请日2023，')).toEqual(['1000'])
+    // 落在年份区间之外的四位数字不受日期语境影响。
+    expect(extractClaimNumeralRefs('申请日(0300)与支架(3000)')).toEqual(['0300', '3000'])
   })
 
   it('空文本与未给出文本都返回空数组', () => {
@@ -38,8 +50,8 @@ describe('extractClaimNumeralRefs', () => {
   })
 
   it('达到上限时停止收集', () => {
-    expect(extractClaimNumeralRefs('壳体(10)盖板(20)转轴(30)', 2)).toEqual([10, 20])
-    expect(extractClaimNumeralRefs('壳体10，盖板20，转轴30，', 2)).toEqual([10, 20])
+    expect(extractClaimNumeralRefs('壳体(10)盖板(20)转轴(30)', 2)).toEqual(['10', '20'])
+    expect(extractClaimNumeralRefs('壳体10，盖板20，转轴30，', 2)).toEqual(['10', '20'])
   })
 })
 
@@ -119,12 +131,19 @@ describe('checkFigureSetConsistency', () => {
     expect(report.numericComponents['10']?.name).toBe('')
   })
 
-  it('忽略非数字标记与超过三位的数字', () => {
+  it('忽略非数字标记与超过四位的数字', () => {
     const report = checkFigureSetConsistency([
-      { figureNumber: 1, components: [{ refNumber: 'R1', name: '电阻' }, { refNumber: '1000', name: '年份' }] },
+      { figureNumber: 1, components: [{ refNumber: 'R1', name: '电阻' }, { refNumber: '10000', name: '件号' }] },
     ])
     expect(report.numericComponents).toEqual({})
     expect(report.consistent).toBe(true)
+  })
+
+  it('接受四位标号与字母后缀标号', () => {
+    const report = checkFigureSetConsistency([
+      { figureNumber: 1, components: [{ refNumber: '1000', name: '机架' }, { refNumber: '1a', name: '阀座' }] },
+    ])
+    expect(Object.keys(report.numericComponents).sort()).toEqual(['1000', '1a'])
   })
 
   it('同一图号出现两次时列出重复图号', () => {
@@ -153,7 +172,7 @@ describe('checkFigureSetConsistency', () => {
       [{ figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] }],
       '壳体(10)与盖板(20)连接，转轴30，',
     )
-    expect(report.missingRefs).toEqual([20, 30])
+    expect(report.missingRefs).toEqual(['20', '30'])
     expect(report.warnings.some(warning => warning.includes('未在附图中识别：20, 30'))).toBe(true)
     expect(report.summary).toContain('2 个引用未在附图中识别')
   })

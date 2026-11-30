@@ -390,6 +390,6 @@ export const PANEL_SCHEMA = {
     tree: { type: 'array', items: TREE_SCHEMA, description: '面板组件层级树' },
     template: { type: 'string', enum: DIAGRAM_TEMPLATE_NAMES, description: '面板内置模板' },
     dot: { type: 'string', description: '面板原始 DOT（须自包含：不接受 image/shapefile/fontpath 等文件引用属性）' },
-    numerals: { type: 'object', additionalProperties: true, description: '面板显式标号（组件 id → 标号；标号可为字符串或数字，其他类型会被拒绝；优先于顶层 numerals）' },
+    numerals: { type: 'object', additionalProperties: true, description: '面板显式标号（组件 id → 标号：1–4 位纯数字，或以字母开头的占位标号）。数字后缀写法与其他类型会被拒绝；字母前缀占位标号照常标注。优先于顶层 numerals' },
   },
 } as const

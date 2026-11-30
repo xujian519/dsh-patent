@@ -2232,7 +2232,7 @@
                 },
                 "numerals": {
                   "type": "object",
-                  "description": "面板显式标号（组件 id → 标号；标号可为字符串或数字，其他类型会被拒绝；优先于顶层 numerals）",
+                  "description": "面板显式标号（组件 id → 标号：1–4 位纯数字，或以字母开头的占位标号）。数字后缀写法与其他类型会被拒绝；字母前缀占位标号照常标注。优先于顶层 numerals",
                   "additionalProperties": true
                 }
               },
@@ -2259,7 +2259,7 @@
           },
           "numerals": {
             "type": "object",
-            "description": "显式标号（组件 id → 标号；标号可为字符串或数字，其他类型会被拒绝；跨图同件同号续接）",
+            "description": "显式标号（组件 id → 标号：字符串或数字）。标号以数字开头时必须是 1–4 位纯数字，1a、10-1 这样的后缀写法会被拒绝；字母前缀的占位标号（如 S101）照常标注，由图面用语检查提示。跨图同件同号续接",
             "additionalProperties": true
           },
           "numeral_start": {

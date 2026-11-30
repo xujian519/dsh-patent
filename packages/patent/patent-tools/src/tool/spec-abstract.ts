@@ -8,6 +8,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/spec-abstract
  */
 
+import { NUMERAL_REF_SOURCE } from '../figure/numeral-token.ts'
 import { knownFigureNumbers } from './spec-figure-marks.ts'
 import { COMMERCIAL_ADVERTISING_TERMS } from './spec-prohibitions.ts'
 import type { SpecViolation, ValidateSpecificationInput } from './spec-types.ts'
@@ -32,7 +33,7 @@ const NON_MARK_NAME = /^(?:图|附图|权利要求|实施例|步骤|表|式)$|(?
  * @returns the offending phrase, or undefined when every mark is parenthesized.
  */
 function unparenthesizedMark(abstract: string): string | undefined {
-  const pattern = /([\u4e00-\u9fff]{2,10})(\d{1,3})(?=[，。；、\s]|$)/g
+  const pattern = new RegExp(`([\\u4e00-\\u9fff]{2,10})(${NUMERAL_REF_SOURCE})(?=[，。；、\\s]|$)`, 'gu')
   for (const match of abstract.matchAll(pattern)) {
     /* v8 ignore next -- the pattern always captures the name group. */
     const name = match[1] ?? ''

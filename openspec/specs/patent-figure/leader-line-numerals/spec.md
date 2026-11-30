@@ -65,3 +65,31 @@ When leader-line numerals are requested but the output format cannot represent t
 WHEN a block diagram is generated in PNG format with leader lines enabled
 THEN a warning is returned noting leader lines apply only to vector output
 AND the PNG artifact is still produced.
+
+### Requirement: Reference numerals share one lexicon
+
+Generation and checking SHALL read reference-numeral tokens from one definition. A numeral that starts with a digit is 1–4 Arabic digits; a single letter suffix exists only for reading real filings, not for authoring.
+
+#### Scenario: Suffixed numeral rejected at generation
+
+WHEN `numerals` carries a value that starts with a digit but is not 1–4 plain digits, such as `1a` or `10-1`
+THEN the tool fails with `invalid_tool_input` and names the offending component
+AND no figure file is written.
+
+#### Scenario: Letter-prefixed numeral still accepted with a warning
+
+WHEN `numerals` carries a letter-prefixed placeholder such as `S101`
+THEN the numeral is drawn as given
+AND the figure-wording check warns that reference numerals must use Arabic digits.
+
+#### Scenario: Real-world suffixed numeral is extracted for cross-figure checks
+
+WHEN the claims or description reference a numeral with a letter suffix, such as `阀座(1a)`
+THEN that token is extracted instead of skipped
+AND a token absent from every figure is reported as missing rather than silently dropped.
+
+#### Scenario: Four-digit numerals participate, date-context years do not
+
+WHEN the referenced numeral has four digits
+THEN it participates in cross-figure comparison
+AND a four-digit number in the 1900–2099 range that follows date wording such as `申请日(2023)` is treated as a year, not as a reference numeral.

@@ -21,6 +21,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/delivery-review
  */
 
+import { isNumeralToken } from './numeral-token.ts'
 import { RENDER_CURVE_TOLERANCE_MM, polyBounds } from './render-check-findings.ts'
 import { quadCorners, scanSvg, textQuad } from './render-check-scan.ts'
 import type { Point, Scan, ScannedText } from './render-check-scan.ts'
@@ -88,7 +89,7 @@ export function checkFigureDelivery(svg: string): DeliveryFinding[] {
   }
 
   const labels = wordingTexts(scan).map(text => text.content)
-  const numerals = labels.filter(label => /^\d{1,4}$/.test(label.trim()))
+  const numerals = labels.filter(label => isNumeralToken(label))
   for (const warning of figureWordingWarnings(labels, numerals)) {
     findings.push({ check: 'figure-wording', message: warning })
   }

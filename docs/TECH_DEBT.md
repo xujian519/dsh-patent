@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 220 |
 | `structure.large-files` | 110 |
 | `structure.patent-large-files` | 11 |
-| `lint.v8-ignore` | 1401 |
-| `lint.patent-v8-ignore` | 354 |
+| `lint.v8-ignore` | 1398 |
+| `lint.patent-v8-ignore` | 351 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 259 |
 | `packages.patent-directories` | 16 |
@@ -409,6 +409,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-11-30 标号词法单源化**:`spec-figure-marks` 的 `extractClaimMarks` 与 `figure-set-consistency` 的两种抽取改调共享的 `numeral-token`，随旧内联扫描与不可达兜底删除三条 `v8 ignore`；`lint.v8-ignore` 由 1401 降至 **1398**，`lint.patent-v8-ignore` 由 354 降至 **351**；其余计数不变。
 - **2026-11-29 rebase 到 origin/master 后的抑制计数对账**:合并 #1026 的图号解析与法域接线后，按当前树实测重签三项抑制计数：`lint.v8-ignore` **1360**、`lint.patent-v8-ignore` **354**、`lint.patent-require-await` **58**；结构三项保持 `structure.long-functions` **209**、`structure.large-files` **105**、`structure.patent-large-files` **11**。
 - **2026-11-29 技术债 W5 出口分离与抑制预算**:`patent-tools` 新增 `./figure` 子路径出口（`lib/figure.js` 与 `lib/shared-*.js`），根入口移除 44 个值导出与 45 个类型导出，`src/index.ts` 由 300 降到 247 行；引擎汇总文件 `src/figure/index.ts` 只做再导出，不改变结构债计数。台账新增两项专利域可机检计数：`lint.patent-v8-ignore` **351**（275 条 `next` + 38 对区间）与 `lint.patent-require-await` **58**，均带理由；`structure.long-functions`、`structure.large-files`、`structure.patent-large-files`、`lint.v8-ignore`、`lint.ts-expect-error` 与包数不变。
 - **2026-11-29 技术债 W3 解析器表**:`RuleLoader.ts` 的 `parseCheck` 拆成 10 个按 `RuleCheckType` 登记的解析器，`parseCheck` 由 202 行/91 个决策点降为 12 行/3 个，最大解析器 58 行/18 点；闭合联合的 `assertNever` 兜底随 switch 删除，其 `v8 ignore` 一并移除。文件由 807 升到 **840** 行并新增接受行；`structure.long-functions` 由 210 降至 **209**，`structure.large-files` 由 104 升至 **105**、`structure.patent-large-files` 由 10 升至 **11**；其余计数以合并后实测为准。

@@ -40,7 +40,7 @@ type ToolValue = {
   numericComponents: { refNumber: string; name: string; figureNumbers: number[] }[]
   conflicts: { ref: string; message: string }[]
   missingFigureNumbers: number[]
-  missingRefs: number[]
+  missingRefs: string[]
   warnings: string[]
   summary: string
   consistent: boolean
@@ -80,7 +80,7 @@ describe('check_patent_figure_consistency', () => {
     expect(value.consistent).toBe(false)
     expect(value.conflicts).toHaveLength(1)
     expect(value.missingFigureNumbers).toEqual([2])
-    expect(value.missingRefs).toEqual([30])
+    expect(value.missingRefs).toEqual(['30'])
     expect(value.numericComponents).toContainEqual({ refNumber: '20', name: '', figureNumbers: [3] })
     const rendered = text(result)
     expect(rendered).toContain('## 跨图冲突')

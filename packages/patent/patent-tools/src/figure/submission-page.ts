@@ -18,7 +18,7 @@
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import { assertSafeSvg, DEFAULT_SVG_MAX_BYTES, SvgAnnotateError } from './svg-annotate.ts'
 import { captionMetadataElement, stripCaptionMetadata } from './svg-caption-metadata.ts'
-import { resolveSvgViewport } from './svg-viewport.ts'
+import { parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
 
@@ -60,6 +60,62 @@ export function submissionRotationWarnings(profile: OfficeProfile, rotateDeg: Su
 
 /** 数字与字母高度相对字号的折算比（大写字母高度约为字号的 0.7）。 */
 const CHAR_HEIGHT_RATIO = 0.7
+
+/**
+ * 不属于图面正文的字号角色：落版图号、旧页码与视图名。
+ *
+ * 图号与页码由落版/文档层按毫米给定，视图名是独立的一行标题；三者都不参与
+ * 「图面数字与字母的最小实测字高」。
+ */
+const NON_BODY_TEXT_ROLES: ReadonlySet<string> = new Set(['caption', 'sheet-number', 'view-name'])
+
+/**
+ * 一个 `<text>` 的字号换算成毫米。
+ *
+ * 无单位与 `px` 都是用户单位（SVG 1.1 起 1 px = 1 用户单位），乘视口换算比；
+ * `mm`/`cm`/`in`/`pt`/`pc` 是绝对长度，由 {@link parseLengthMm} 直接取毫米。
+ * `em`/`%` 等相对单位需要父级字号或视口，`parseLengthMm` 返回 undefined，该元素跳过。
+ * @param raw - `font-size` 属性原文。
+ * @param userUnitToMmY - 用户单位 → 毫米的纵向换算比。
+ * @returns 字号（毫米）；无法解析或非正时 undefined。
+ */
+function fontSizeMm(raw: string, userUnitToMmY: number): number | undefined {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*([a-z%]*)\s*$/i.exec(raw)
+  if (match === null) return undefined
+  const value = Number(match[1])
+  /* v8 ignore next -- the pattern admits only decimal digits; a 400-digit value is the sole non-finite case */
+  if (!Number.isFinite(value)) return undefined
+  if (value <= 0) return undefined
+  /* v8 ignore next -- the unit group always participates, matching the scan-side font-size parser */
+  const unit = (match[2] ?? '').toLowerCase()
+  if (unit === '' || unit === 'px') return value * userUnitToMmY
+  return parseLengthMm(raw)
+}
+
+/**
+ * 量测图形内最小的正文字号（毫米）。
+ *
+ * 只读 `<text>` 元素自身声明的 `font-size`，不解析 `<g>` 上的继承：本包两条绘图
+ * 通路都把字号写在 `<text>` 上。带图号、页码或视图名角色的文字跳过，它们是落版
+ * 层按毫米控制的标题，不是「图面数字与字母」。
+ * @param inner - `<svg>` 根元素内部的内容。
+ * @param userUnitToMmY - 用户单位 → 毫米的纵向换算比。
+ * @returns 最小字号（毫米）；没有可解析的正文字号时 undefined。
+ */
+export function measureMinFontSizeMm(inner: string, userUnitToMmY: number): number | undefined {
+  let minimum: number | undefined
+  for (const tag of inner.matchAll(/<text\b[^>]*>/gi)) {
+    const open = tag[0]
+    const role = /\bdata-dsh-role\s*=\s*"([^"]*)"/i.exec(open)?.[1]
+    if (role !== undefined && NON_BODY_TEXT_ROLES.has(role)) continue
+    const raw = /\bfont-size\s*=\s*"([^"]*)"/i.exec(open)?.[1]
+    if (raw === undefined) continue
+    const size = fontSizeMm(raw, userUnitToMmY)
+    if (size === undefined) continue
+    minimum = minimum === undefined ? size : Math.min(minimum, size)
+  }
+  return minimum
+}
 
 /** 落版页输入的图形尺寸（毫米）与用户单位映射（按 svg-viewport 解析的视口）。 */
 type SvgGeometry = {
@@ -281,12 +337,35 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     placedHeightMm,
     ...(bodyFontSize === undefined
       ? {}
-      : {
-        charHeightMm: bodyFontSize * geometry.userUnitToMmY * CHAR_HEIGHT_RATIO * pageScale,
-        reducedCharHeightMm: bodyFontSize * geometry.userUnitToMmY * CHAR_HEIGHT_RATIO * pageScale * profile.reductionRatio,
-      }),
+      : charMetrics(geometry, inner, bodyFontSize, pageScale, profile.reductionRatio)),
   }
   return { svg: lines.join('\n'), metrics, warnings }
+}
+
+/**
+ * 字高指标：取「声明正文字号」与「图内最小实测字号」的较小值。
+ *
+ * 声明字号是调用方的口径（DOT 图的 fontsize、直绘图型的默认毫米），实测字号反映
+ * 边标签、局部标注等更小的文字；按较小的那个核算，避免把 9pt 的边标签按 10pt 报成达标。
+ * @param geometry - 落版前的视口与换算比。
+ * @param inner - `<svg>` 根元素内部的内容（已去掉重复落版的图号）。
+ * @param bodyFontSize - 调用方声明的正文字号（用户单位）。
+ * @param pageScale - 落版缩放比。
+ * @param reductionRatio - 法域规定的缩小复制比例。
+ * @returns 落版字高与缩印字高（毫米）。
+ */
+function charMetrics(
+  geometry: SvgGeometry,
+  inner: string,
+  bodyFontSize: number,
+  pageScale: number,
+  reductionRatio: number,
+): { charHeightMm: number; reducedCharHeightMm: number } {
+  const declaredMm = bodyFontSize * geometry.userUnitToMmY
+  const measuredMm = measureMinFontSizeMm(inner, geometry.userUnitToMmY)
+  const fontMm = measuredMm === undefined ? declaredMm : Math.min(measuredMm, declaredMm)
+  const charHeightMm = fontMm * CHAR_HEIGHT_RATIO * pageScale
+  return { charHeightMm, reducedCharHeightMm: charHeightMm * reductionRatio }
 }
 
 /**

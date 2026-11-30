@@ -3,7 +3,7 @@
 - 日期：2026-11-30
 - 上位依据：[专利制图模块审查报告](../audits/2026-11-30-patent-figure-review.md)（16 条缺陷 + 引线几何专项 L1–L5）
 - 范围：`packages/patent/patent-tools/src/figure/`、`src/tool/` 附图工具族；联动的 `patent-document` / `patent-filing` 交付面
-- 状态：**执行中**。PR-1 已合并（#1041），PR-2 待合并；2026-11-30 裁决后续附图产物不画页码（见 §5）。
+- 状态：**执行中**。PR-1 已合并（#1041）；PR-2（#1043）、PR-3（#1045）、PR-4 已推送待合入；2026-11-30 裁决后续附图产物不画页码（见 §5）。
 - 原则：规范判据可复算、可复现；部署可变项一律进 `Config`；规格 / 测试 / 升级指南与代码同批落地
 
 ## 0. 事实基线（执行前认这些，实现时不再重新调研）
@@ -304,6 +304,8 @@
 **PR-2 状态：已推送（#1043），待 CI。** 内容为 W1-1、W1-3、W2-1/W2-2/W2-3。
 
 **PR-3 状态：已推送（#1045，栈在 PR-2 上），待 CI。** 内容为 W3-1 斜向优先 + W3-2 引线角度检查；`Config.figureLeaderGeometry` 缺省 `diagonal-first`，斜向全占用时回退正交并汇总提示；`verify_patent_figure` 新增提示级 `leader-angle`。门禁：`tsc -p packages/patent/patent-tools --noEmit`、`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs` 均通过；patent-tools 134 文件 2645 用例通过；`figure-render-regression` 快照重录。
+
+**PR-4 状态：已推送（本窗口）。** 内容为 W4-1 剖面线避让、W4-2 最小实测字高、W4-3 视图名上图；剖视图在引线排布后按 `figureLeaderClearanceMm` 剔除走廊内剖面线段，`verify_patent_figure` 新增提示级 `leader-over-hatch`；落版按「声明字号与图内最小实测字号的较小值」核算，`Config.figureMinCharHeightMm` 为中国档案补字高下限，结构线稿传入件号字号；直绘图型的显式 `view_name` 画在绘图区上方（`data-dsh-role="view-name"`，交付复核按必需词语豁免）。门禁：patent-tools 136 文件 2662 用例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs`、`pnpm run duplication` 通过；改动文件按 per-file 100% 覆盖率复核（`submission-page`、`render-check-findings`、`section-diagram`、`vector-figure`、`vector-figure-build`）。
 
 ## 9. 风险与回滚
 

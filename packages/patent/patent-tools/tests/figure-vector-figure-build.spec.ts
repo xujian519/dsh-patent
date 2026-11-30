@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { VectorFigureError } from '../src/figure/vector-figure.ts'
+import { VectorFigureError, withViewName } from '../src/figure/vector-figure.ts'
 import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
 import type { VectorFigureJsonInput, VectorFigureType } from '../src/figure/vector-figure-build.ts'
 
@@ -238,6 +238,41 @@ describe('buildVectorFigure 外观设计视图', () => {
       },
     })
     expect(build.spec.body).toContain('立体图')
+  })
+})
+
+describe('withViewName 视图名上图', () => {
+  const spec = { widthMm: 10, heightMm: 10, body: '<line x1="0" y1="0" x2="10" y2="10"/>', labels: [] }
+
+  it('视图名居中画在绘图区上方，绘图区整体下移', () => {
+    const named = withViewName(spec, 'A-A')
+    expect(named.widthMm).toBeCloseTo(14.35)
+    expect(named.heightMm).toBeCloseTo(15.25)
+    expect(named.body).toContain('<text x="7.175" y="3.5" font-size="3.5"')
+    expect(named.body).toContain('data-dsh-role="view-name">A-A</text>')
+    expect(named.body).toContain('<g transform="translate(2.175,5.25)">')
+    expect(named.labels).toEqual(spec.labels)
+  })
+
+  it('视图名比图宽时扩宽画布并居中平移绘图区', () => {
+    const named = withViewName(spec, '沿A-A剖视图', 4)
+    expect(named.widthMm).toBeGreaterThan(10)
+    expect(named.body).toMatch(/<g transform="translate\([1-9][\d.]*,6\)">/)
+    expect(named.body).toMatch(/<text x="[\d.]+" y="4"/)
+  })
+
+  it('省略、空白或只给字号不影响原规格', () => {
+    expect(withViewName(spec, undefined)).toBe(spec)
+    expect(withViewName(spec, '   ')).toBe(spec)
+  })
+})
+
+describe('buildVectorFigure 视图名', () => {
+  it('显式视图名进入图形片段，省略时不加图内文字', () => {
+    const named = buildVectorFigure('cross_section', { sections: { parts: [{ outline: SQUARE }] }, view_name: 'A-A' })
+    expect(named.spec.body).toContain('data-dsh-role="view-name">A-A</text>')
+    const plain = buildVectorFigure('cross_section', { sections: { parts: [{ outline: SQUARE }] } })
+    expect(plain.spec.body).not.toContain('view-name')
   })
 })
 

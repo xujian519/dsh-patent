@@ -86,6 +86,15 @@ describe('checkFigureDelivery', () => {
     expect(wording.some(finding => finding.message.includes('注：见正文'))).toBe(false)
   })
 
+  it('视图名角色整段退出用语检查：剖视图名不是非必需注释', () => {
+    const findings = checkFigureDelivery(svg([
+      '<polygon points="20,20 80,20 80,80 20,80" fill="none" stroke="#000"/>',
+      '<text x="50" y="12" data-dsh-role="view-name">注：A-A</text>',
+      '<text x="50" y="50">1</text>',
+    ].join('')))
+    expect(findings.filter(finding => finding.check === 'figure-wording')).toEqual([])
+  })
+
   it('没有其他墨迹时不豁免图号', () => {
     const findings = checkFigureDelivery(svg('<text x="30" y="90" data-dsh-role="caption">图1</text>'))
     expect(findings.find(finding => finding.check === 'figure-wording')?.message).toContain('"图1" 是图号')

@@ -118,6 +118,25 @@ export function pointSegmentDistance(point: GeoPoint, segment: GeoSegment): numb
 }
 
 /**
+ * 两线段的最短距离。
+ *
+ * 相交时为 0；否则取四个端点到对侧线段的最短距离。用于「引线走廊」这类
+ * 按距离剔除图元的情形（剖面线避让、文字净距）。
+ * @param a - 第一条线段。
+ * @param b - 第二条线段。
+ * @returns 最短距离（与坐标同单位）。
+ */
+export function segmentDistance(a: GeoSegment, b: GeoSegment): number {
+  if (segmentsIntersect(a, b)) return 0
+  return Math.min(
+    pointSegmentDistance([a.x1, a.y1], b),
+    pointSegmentDistance([a.x2, a.y2], b),
+    pointSegmentDistance([b.x1, b.y1], a),
+    pointSegmentDistance([b.x2, b.y2], a),
+  )
+}
+
+/**
  * 射线与线段的交点参数。
  *
  * 射线为 `origin + t · direction`（t > 0），线段为 `a + u · (b - a)`（0 ≤ u ≤ 1）。

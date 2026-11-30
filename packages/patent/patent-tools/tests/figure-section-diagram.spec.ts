@@ -466,6 +466,47 @@ describe('buildSectionDiagram 引线标号、中心线、字号与非剖切轮�
     expect(hatch.every(line => line.x1 >= 20 || line.x2 >= 20)).toBe(true)
   })
 
+  it('引线走廊内的剖面线段被剔除：缺口不小于配置净距', () => {
+    const build = (leaderClearanceMm: number) => buildSectionDiagram({
+      parts: [{ outline: SQUARE }],
+      labels: [{ text: '1', at: [16, 5], from: [10, 5] }],
+      leaderClearanceMm,
+      paddingMm: 0,
+    })
+    const lines = (body: string) => lineElements(body).filter(line => line.width === 0.25 && line.role === undefined)
+    const gap = (
+      a: { x1: number; y1: number; x2: number; y2: number },
+      b: { x1: number; y1: number; x2: number; y2: number },
+    ): number => {
+      const pointTo = (x: number, y: number, line: typeof b): number => {
+        const dx = line.x2 - line.x1
+        const dy = line.y2 - line.y1
+        const t = Math.max(0, Math.min(1, ((x - line.x1) * dx + (y - line.y1) * dy) / (dx * dx + dy * dy)))
+        return Math.hypot(x - (line.x1 + dx * t), y - (line.y1 + dy * t))
+      }
+      return Math.min(pointTo(a.x1, a.y1, b), pointTo(a.x2, a.y2, b), pointTo(b.x1, b.y1, a), pointTo(b.x2, b.y2, a))
+    }
+    const without = lines(build(0).body)
+    const cleared = build(1)
+    const leader = lineElements(cleared.body).find(line => line.role === 'leader')
+    expect(leader).toBeDefined()
+    const hatch = lines(cleared.body).filter(line => line.role === undefined)
+    // 净距 0 时确有一条剖面线落在 1 毫米走廊内；净距 1 时它被剔除。
+    expect(without.some(line => gap(leader!, line) < 1)).toBe(true)
+    expect(hatch.length).toBe(without.length - 1)
+    for (const line of hatch) expect(gap(leader!, line)).toBeGreaterThanOrEqual(1)
+  })
+
+  it('引线走廊净距非正时不剔除剖面线', () => {
+    const spec = buildSectionDiagram({
+      parts: [{ outline: SQUARE }],
+      labels: [{ text: '1', at: [16, 5], from: [10, 5] }],
+      leaderClearanceMm: 0,
+      paddingMm: 0,
+    })
+    expect(lineElements(spec.body).filter(line => line.width === 0.25 && line.role === undefined)).toHaveLength(5)
+  })
+
   it('参数非法时抛 invalid_input', () => {
     const bad = (input: object) => errorMessage(() => buildSectionDiagram({ parts: [{ outline: UNIT }], ...input }))
     expect(bad({ labels: [{ text: '  ', at: [20, 5] }] })).toContain('标号 #1 文本不能为空')

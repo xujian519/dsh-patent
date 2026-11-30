@@ -15,6 +15,7 @@ import { DEFAULT_DETAIL_SCALE } from './structure-types.ts'
 import type {
   GenerateStructureFigureInput,
   StructureCalloutInput,
+  StructureCenterlineInput,
   StructureDetailInput,
   StructureManifest,
   StructureManifestView,
@@ -72,6 +73,41 @@ export function normalizeDetails(
       throw new PatentToolError('invalid_tool_input', `details[${index}].scale 必须是正有限数，收到 ${String(detail.scale)}`, { tool: 'generate_structure_figure' })
     }
     return { base, center, radiusMm: detail.radius_mm, scale, reference: detail.reference ?? String(index + 1) }
+  })
+}
+
+/**
+ * 校验并归一视图中心线。schema 只约束 JSON 形状，模型实参在这里复核：
+ * 视图必须是本次渲染的视图、两个端点各是恰好两个有限数、两端不得重合
+ * （重合的中心线没有可画的分段）。
+ * @param centerlines - the model-supplied centerline entries.
+ * @param views - the resolved view list the centerlines must point into.
+ * @returns normalized centerlines in input order.
+ * @throws PatentToolError when a view is not rendered or an endpoint is invalid.
+ */
+export function normalizeCenterlines(
+  centerlines: readonly StructureCenterlineInput[] | undefined,
+  views: readonly StructureViewName[],
+): StructureCenterlineInput[] {
+  return (centerlines ?? []).map((line, index) => {
+    const view = views.find(candidate => candidate === line.view)
+    if (view === undefined) {
+      throw new PatentToolError('invalid_tool_input', `centerlines[${index}].view 必须是本次渲染的视图之一（${views.join('、')}），收到 "${line.view}"`, { tool: 'generate_structure_figure' })
+    }
+    const from = line.from
+    const to = line.to
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- 声明类型是二元组，但模型实参只经 schema 校验为 number[]，长度必须运行时复核
+    if (from.length !== 2 || from.some(n => !Number.isFinite(n))) {
+      throw new PatentToolError('invalid_tool_input', `centerlines[${index}].from 必须是恰好两个有限数 [x,y]`, { tool: 'generate_structure_figure' })
+    }
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- 同上：二元组类型不保证模型实参的长度
+    if (to.length !== 2 || to.some(n => !Number.isFinite(n))) {
+      throw new PatentToolError('invalid_tool_input', `centerlines[${index}].to 必须是恰好两个有限数 [x,y]`, { tool: 'generate_structure_figure' })
+    }
+    if (from[0] === to[0] && from[1] === to[1]) {
+      throw new PatentToolError('invalid_tool_input', `centerlines[${index}] 的起点与终点重合，无法画出中心线`, { tool: 'generate_structure_figure' })
+    }
+    return { view, from, to }
   })
 }
 

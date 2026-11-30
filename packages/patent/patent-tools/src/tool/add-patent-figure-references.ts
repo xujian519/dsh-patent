@@ -40,6 +40,8 @@ export type AddPatentFigureReferencesDeps = {
   leaderPushLimitMm?: number
   /** 引线候选尝试顺序（Config.figureLeaderGeometry）；缺省斜向优先。 */
   leaderGeometry?: LeaderGeometry
+  /** 平台字体解析（含 CJK 时选平台字体），默认 Helvetica；用于引线标号的 `font-family`。 */
+  resolveFont?: (labels: readonly string[]) => string
 }
 
 /** 输入：SVG 路径 + 参考标号表。 */
@@ -151,6 +153,7 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
             ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
             ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
             ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),
+            fontFamily: (deps.resolveFont ?? ((): string => 'Helvetica'))(references.map(reference => reference.label)),
           })
           : annotateSvg(svg, references)
       } catch (error) {

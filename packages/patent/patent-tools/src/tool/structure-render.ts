@@ -11,7 +11,7 @@ import { resolveFigureCaption } from '../figure/figure-caption.ts'
 import { DEFAULT_STRUCTURE_VIEWS, STRUCTURE_NUMERAL_FONT_SIZE } from '../figure/freecad-structure-script.ts'
 import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
-import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
+import { applyStructureCenterlines, applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
 import { measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
 import { buildSubmissionPage, submissionRotationWarnings } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
@@ -19,7 +19,7 @@ import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
 import type { FigureComponent } from './analyze-patent-figure.ts'
 import { readRotation } from './figure-submission.ts'
 import { assertRendered } from './internal/render-outcome.ts'
-import { assertViewSvgs, normalizeCallouts, normalizeDetails, normalizeViews, readManifest, resolveStructureModels } from './structure-model.ts'
+import { assertViewSvgs, normalizeCallouts, normalizeCenterlines, normalizeDetails, normalizeViews, readManifest, resolveStructureModels } from './structure-model.ts'
 import { DEFAULT_STRUCTURE_SCALE } from './structure-types.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
 import type {
@@ -28,6 +28,7 @@ import type {
   GenerateStructureFigureOutput,
   StructureAssembly,
   StructureCalloutInput,
+  StructureCenterlineInput,
   StructureFigureView,
 } from './structure-types.ts'
 import type { StructureDetail, StructureViewName } from '../figure/freecad-structure-script.ts'
@@ -51,6 +52,8 @@ type StructureRun = {
   callouts: StructureCalloutInput[]
   /** 局部放大视图（已归一：base 落在 views 内、半径/倍数为正有限）。 */
   details: StructureDetail[]
+  /** 视图中心线（已归一：视图落在 views 内、两端为有限且不重合）。 */
+  centerlines: StructureCenterlineInput[]
   modelPaths: string[]
   /** 是否装配体（`model_paths`）：所有模型投影成一张图，否则逐模型一图。 */
   assembly: boolean
@@ -85,7 +88,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
   }
   const showHidden = input.show_hidden ?? false
   const lineWidthMm = input.line_width_mm
-  const hiddenLineStyle = input.hidden_line_style ?? 'solid'
+  const hiddenLineStyle = input.hidden_line_style ?? deps.defaultHiddenLineStyle ?? 'solid'
   const baseFigure = input.figure_number ?? 1
   if (!Number.isInteger(baseFigure) || baseFigure < 1) {
     throw new PatentToolError('invalid_tool_input', `figure_number 必须是正整数，收到 ${String(input.figure_number)}`, { tool: 'generate_structure_figure' })
@@ -97,6 +100,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
     ...(callout.model === undefined ? {} : { model: callout.model }),
   }))
   const details = normalizeDetails(input.details, views)
+  const centerlines = normalizeCenterlines(input.centerlines, views)
   const { modelPaths, assembly } = await resolveStructureModels(input, cwd)
   for (const [index, callout] of callouts.entries()) {
     // 装配体的判据是「件号锚点落在所声明的零件上」，归属不明就无从核对；而目录批量
@@ -141,6 +145,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
     baseFigure,
     callouts,
     details,
+    centerlines,
     modelPaths,
     assembly,
     exploded,
@@ -210,6 +215,31 @@ export async function applyViewLineStyles(args: {
       const styled = applyStructureLineStyle(await readFile(path, 'utf8'), { ...(lineWidthMm === undefined ? {} : { lineWidthMm }), hiddenLineStyle })
       args.warnings.push(...styled.warnings.map(w => `线宽/线型：${viewPath} ${w}`))
       await writeFile(path, styled.svg, 'utf8')
+    }
+  }
+}
+
+/**
+ * 中心线后处理：按视图把调用方声明的中心线画成细点划线。
+ *
+ * 放在线宽/线型改写之后：中心线不属于 TechDraw 的可见线/隐藏线分组，若先画会被
+ * `hidden_line_style=dashed` 一并加上虚线属性，掩盖点划线的长短节奏。
+ * 同一条中心线落在同一视图的交付 SVG 里，落版与复核随后照常量测。
+ * @param args - the run parameters and the rendered figures.
+ */
+export async function applyViewCenterlines(args: {
+  run: StructureRun
+  figures: readonly StructureFigureView[]
+}): Promise<void> {
+  const { centerlines, cwd } = args.run
+  if (centerlines.length === 0) return
+  for (const figure of args.figures) {
+    for (const view of figure.manifest.views) {
+      const lines = centerlines.filter(line => line.view === view.name)
+      if (lines.length === 0) continue
+      const path = resolve(cwd, view.path)
+      const applied = applyStructureCenterlines(await readFile(path, 'utf8'), lines)
+      await writeFile(path, applied.svg, 'utf8')
     }
   }
 }

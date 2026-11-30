@@ -43,6 +43,16 @@ WHEN a leader runs within 15° of horizontal or vertical, or within 3° of a nea
 THEN `verify_patent_figure` reports `leader-angle` with `advisory: true`
 AND the finding does not block delivery.
 
+### Requirement: Leader-line numerals declare the drawing font
+
+A leader-line numeral's `<text>` element SHALL declare the deployment's resolved DOT font as `font-family` when the generator resolves one, so the numeral does not fall back to an unrelated reader font. Omitting the font family SHALL preserve the historical output.
+
+#### Scenario: Resolved font reaches the numeral
+
+WHEN a block diagram is generated with a resolved DOT font of `PingFang SC`
+THEN the leader-line numeral's `<text>` carries `font-family="PingFang SC"`
+AND the component labels and geometry are unchanged.
+
 ### Requirement: Leaders leave hatching clear
 
 A cross-section SHALL drop hatch segments within `figureLeaderClearanceMm` (default 0.5 mm) of any leader after all leaders are placed, because section lines SHALL not obstruct the clear recognition of reference lines (Guidelines Part I Chapter 1 §4.3). The render check SHALL report a leader that crosses a hatch line, or runs within 3 mm of and near-parallel to one, as an advisory `leader-over-hatch` finding, using the same hatch recognition as the adjacent-part check.

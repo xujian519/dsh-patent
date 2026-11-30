@@ -1343,6 +1343,104 @@ describe('generate_structure_figure 线宽与线型', () => {
   })
 })
 
+describe('generate_structure_figure 中心线与部署线型', () => {
+  const SHAPED_SVG = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 60 60" width="60mm" height="60mm">',
+    '<g fill="none" stroke="#000000" stroke-width="0.7"><path d=" M -20 12 L 20 12 " /></g>',
+    '<g fill="none" stroke="#000000" stroke-width="0.35"><path d=" M -20 -12 L 20 -12 " /></g>',
+    '</svg>',
+  ].join('')
+
+  async function generate(dir: string, args: Record<string, unknown>, deps: { defaultHiddenLineStyle?: 'solid' | 'dashed' } = {}) {
+    const outDir = join(dir, 'figs')
+    const tool = createGenerateStructureFigureTool({
+      render: okRenderer({ svg: SHAPED_SVG }).render,
+      enabled: true,
+      outputDir: outDir,
+      cwd: dir,
+      ...deps,
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'generate_structure_figure', args, 's-style') as {
+      isError: boolean
+      value: { warnings: string[]; paths: string[] }
+    }
+    return { result, outDir }
+  }
+
+  it('centerlines 只画进指定视图，其余视图逐字节不变', async () => {
+    const dir = tempDir()
+    try {
+      const { result, outDir } = await generate(dir, {
+        model_path: writeModel(dir, 'bracket.step'),
+        views: ['front', 'right'],
+        persist_index: false,
+        centerlines: [{ view: 'front', from: [0, 0], to: [10, 10] }],
+      })
+      expect(result.isError).toBe(false)
+      const front = readFileSync(join(outDir, 'fig1', 'fig1_front.svg'), 'utf8')
+      const right = readFileSync(join(outDir, 'fig1', 'fig1_right.svg'), 'utf8')
+      expect(front).toContain('<g data-dsh-role="centerline" fill="none" stroke="#000000" stroke-width="0.13">')
+      expect(front).toContain('<line x1="0" y1="0" x2="5.657" y2="5.657"/>')
+      expect(right).toBe(SHAPED_SVG)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('centerlines 的视图、端点长度与重合端点都 fail loud', async () => {
+    const dir = tempDir()
+    const model = writeModel(dir, 'bracket.step')
+    const tool = createGenerateStructureFigureTool({ render: okRenderer().render, enabled: true, outputDir: dir, cwd: dir })
+    try {
+      await expect(tool.execute({
+        model_path: model,
+        views: ['iso'],
+        centerlines: [{ view: 'front', from: [0, 0], to: [1, 1] }],
+      }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      const missingY = JSON.parse(JSON.stringify({
+        model_path: model,
+        views: ['iso'],
+        centerlines: [{ view: 'iso', from: [0], to: [1, 1] }],
+      })) as GenerateStructureFigureInput
+      await expect(tool.execute(missingY, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      const missingTo = JSON.parse(JSON.stringify({
+        model_path: model,
+        views: ['iso'],
+        centerlines: [{ view: 'iso', from: [0, 0], to: [1] }],
+      })) as GenerateStructureFigureInput
+      await expect(tool.execute(missingTo, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      const coincident = JSON.parse(JSON.stringify({
+        model_path: model,
+        views: ['iso'],
+        centerlines: [{ view: 'iso', from: [2, 2], to: [2, 2] }],
+      })) as GenerateStructureFigureInput
+      await expect(tool.execute(coincident, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('部署默认 figureHiddenLineStyle 生效，单次调用可覆盖回 solid', async () => {
+    const dir = tempDir()
+    try {
+      const model = writeModel(dir, 'bracket.step')
+      const dashed = await generate(dir, { model_path: model, views: ['iso'], persist_index: false }, { defaultHiddenLineStyle: 'dashed' })
+      const dashedSvg = readFileSync(join(dashed.outDir, 'fig1', 'fig1_iso.svg'), 'utf8')
+      expect(dashedSvg).toContain('stroke-dasharray="4.2 1.05"')
+      const solid = await generate(dir, {
+        model_path: model,
+        views: ['iso'],
+        persist_index: false,
+        hidden_line_style: 'solid',
+      }, { defaultHiddenLineStyle: 'dashed' })
+      expect(readFileSync(join(solid.outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).not.toContain('stroke-dasharray')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('generate_structure_figure 隐藏线描述', () => {
   it('描述里的线型与实测一致：细实线，不是虚线', async () => {
     // FreeCAD 1.1.3 实测：viewPartAsSvg 开隐藏线后输出两组描边（可见 0.7 毫米、隐藏
@@ -1659,6 +1757,21 @@ describe('generate_structure_figure 复用', () => {
       expect(second.paths).toEqual(first.paths)
       expect(second.warnings).toContain(STRUCTURE_REUSE_WARNING)
       expect(first.warnings).not.toContain(STRUCTURE_REUSE_WARNING)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('改中心线或部署隐藏线线型都会重新投影', async () => {
+    const dir = tempDir()
+    try {
+      const { render, calls } = okRenderer()
+      const tool = toolIn(dir, render)
+      const model = writeModel(dir, 'a.step')
+      const args = { model_path: model, views: ['iso'] as const, persist_index: false }
+      await tool.execute({ ...args, centerlines: [{ view: 'iso', from: [0, 0], to: [5, 5] }] }, exec)
+      await tool.execute({ ...args, centerlines: [{ view: 'iso', from: [0, 0], to: [6, 6] }] }, exec)
+      expect(calls).toHaveLength(2)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

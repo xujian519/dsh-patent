@@ -650,6 +650,7 @@ describe('add_patent_figure_references tool', () => {
       leaderClearanceMm: 2,
       leaderPushStepMm: 1,
       leaderPushLimitMm: 10,
+      resolveFont: () => 'Noto Sans CJK SC',
     })
     const ctx = await ctxWith(tool)
     try {
@@ -661,6 +662,7 @@ describe('add_patent_figure_references tool', () => {
       expect(leader.isError).toBe(false)
       const leaderOut = readFileSync(join(dir, 'graph_annotated.svg'), 'utf8')
       expect(leaderOut).toContain('<line ')
+      expect(leaderOut).toContain('font-family="Noto Sans CJK SC"')
       expect(leaderOut).toContain('>20</text>')
       expect(leaderOut).toContain('>Input Sensor<')
       expect(leaderOut).not.toContain('(20)')
@@ -900,6 +902,29 @@ describe('generate_patent_figure leader lines', () => {
       expect(svg).toContain('>A<')
       expect(svg).not.toContain('(100)')
       expect((valueOf(result) as { warnings: string[] }).warnings).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('引线标号声明部署解析出的字体（font-family）', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    try {
+      const { render } = graphSvgRenderer()
+      const tool = createGeneratePatentFigureTool({
+        render,
+        outputDir: outDir,
+        cwd: dir,
+        resolveFont: () => 'PingFang SC',
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_patent_figure', blockInput, 'll-font')
+      expect(result.isError).toBe(false)
+      const svg = readFileSync(join(outDir, 'fig1.svg'), 'utf8')
+      const leaderGroup = svg.slice(svg.indexOf('<g id="leader-lines">'))
+      expect(leaderGroup).toContain('font-family="PingFang SC"')
+      expect(leaderGroup).toContain('>100</text>')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

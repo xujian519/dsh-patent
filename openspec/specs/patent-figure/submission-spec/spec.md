@@ -95,6 +95,21 @@ WHEN `figureMinCharHeightMm` is set and the laid-out char height is below it
 THEN a `char-height` warning cites《专利审查指南》第一部分第一章 4.3 and the configured floor
 AND without the configuration CNIPA still reports no char-height finding.
 
+### Requirement: Structure views accept declared centre lines
+
+`generate_structure_figure` SHALL accept `centerlines`, each entry giving a rendered view name and two millimetre endpoints in that view's own SVG frame (the frame of the manifest `bbox`), and SHALL draw them as thin dash-dot lines over the projection. A view name outside the requested `views`, a non-finite endpoint, an endpoint without exactly two coordinates, or coincident endpoints SHALL be rejected as `invalid_tool_input`. The deployment default for hidden-line style SHALL come from `figureHiddenLineStyle` when the call omits `hidden_line_style`.
+
+#### Scenario: Axis centre line is drawn on one view
+
+WHEN a structure figure is generated for `front` and `right` with a centre line for `front`
+THEN the `front` SVG contains a `data-dsh-role="centerline"` group with dash-dot segments
+AND the `right` SVG is unchanged.
+
+#### Scenario: Invalid centre line is rejected
+
+WHEN a centre line names a view outside `views`, has one coordinate, or repeats its start point as the end point
+THEN the tool rejects the call with `invalid_tool_input`.
+
 ### Requirement: Delivery review states constraints per patent type and office
 
 `verify_patent_figure` SHALL accept `target_office` and `patent_type` for its delivery review, and every finding SHALL carry `advisory: true` when it is advisory. A raster/photo finding is blocking for a utility model, whose drawings must show the claimed shape and structure, and advisory for an invention. A landscape finding cites the Chinese orientation rule and is blocking for CNIPA (the default) and advisory for the other offices.

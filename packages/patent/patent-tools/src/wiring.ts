@@ -27,7 +27,7 @@ import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, outlineSvgText } from './figure/inkscape-renderer.ts'
-import type { ExportFigurePort, OutlineTextPort } from './figure/inkscape-renderer.ts'
+import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
 import { PatentToolError } from './error.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
@@ -244,11 +244,21 @@ function hasCjk(labels: readonly string[]): boolean {
   return labels.some(label => /[\u3400-\u9fff]/.test(label))
 }
 
-/** DOT 字体：Config.dotFont 覆盖；否则 CJK 时按平台候选，非 CJK 默认 Helvetica。 */
-function resolveDotFont(config: Config, labels: readonly string[]): string {
+/**
+ * DOT 字体：Config.dotFont 覆盖；否则 CJK 时按平台候选，非 CJK 默认 Helvetica。
+ * @param config - 插件配置。
+ * @param labels - 图内可见文本。
+ * @param platform - 平台（缺省 `process.platform`；测试可注入）。
+ * @returns DOT 的 fontname。
+ */
+export function resolveDotFont(
+  config: Config,
+  labels: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): string {
   if (config.dotFont !== undefined && config.dotFont !== '') return config.dotFont
   if (!hasCjk(labels)) return 'Helvetica'
-  switch (process.platform) {
+  switch (platform) {
     case 'darwin':
       return 'PingFang SC'
     case 'win32':
@@ -534,22 +544,33 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('graphvizExecutable', wiring.config.graphvizExecutable),
     graphvizRenderTimeoutMs: renderBudgets.graphvizRenderTimeoutMs,
   })
-  // 文字转路径（Config.figureTextToPath）是可选的导出加固：开启时注入端口，关闭时
-  // 完全不接线。缺 subprocess 或 Inkscape 时 fail loud（setup_required），不静默
-  // 交出仍有字体依赖的图。
-  const outlineText: OutlineTextPort | undefined = wiring.config.figureTextToPath === true
-    ? spec => (subprocess === undefined
-      ? Promise.resolve({ ok: false as const, code: 'not_installed' as const, error: '文字转路径需要 subprocess 服务（宿主未挂载 @deepseek-ai/dsh-subprocess）。' })
-      : outlineSvgText(subprocess, spec, {
-        ...defined('executable', wiring.config.inkscapeExecutable),
-        renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
-      }))
-    : undefined
+  // 文字转路径（Config.figureTextToPath）默认开启：SVG 的图面文字转成轮廓后不再依赖
+  // 阅读器字体。缺省值只在本机探测到 Inkscape 时接线——没有 Inkscape 的部署照常出图，
+  // 保留带 font-family 的 `<text>`；显式 true 时仍 fail loud（setup_required），不静默
+  // 交出仍有字体依赖的图；显式 false 则完全不接线。
+  const textToPath = wiring.config.figureTextToPath
+  const inkscapeExecutable = findInkscape(wiring.config.inkscapeExecutable)
+  const missingSubprocess = (): Promise<InkscapeOutlineOutcome> => Promise.resolve({
+    ok: false as const,
+    code: 'not_installed' as const,
+    error: '文字转路径需要 subprocess 服务（宿主未挂载 @deepseek-ai/dsh-subprocess）。',
+  })
+  const outlinePort = (): OutlineTextPort => spec => (subprocess === undefined
+    ? missingSubprocess()
+    : outlineSvgText(subprocess, spec, {
+      ...defined('executable', wiring.config.inkscapeExecutable),
+      renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
+    }))
+  // 显式开启：缺 subprocess/Inkscape 时由端口 fail loud。缺省开启：只在本机有 Inkscape
+  // 且宿主挂了 subprocess 时接线，其余部署照常出图、保留带 font-family 的 `<text>`。
+  const outlineEnabled = textToPath === true
+    || (textToPath === undefined && subprocess !== undefined && inkscapeExecutable !== undefined)
+  const outlineText: OutlineTextPort | undefined = outlineEnabled ? outlinePort() : undefined
   // 格式导出端口：png/pdf 要落版就必须先出 SVG 再导出，故这一段取决于「本机有没有
   // Inkscape」。可用性在装载时解析一次（与 findFreeCadCmd 同序），工具层据此决定是走
   // 全链还是渲染器直接出图；没有端口时工具层给出「落版与复核未生效」的警告，不静默。
   const exportFigure: ExportFigurePort | undefined = subprocess !== undefined
-    && findInkscape(wiring.config.inkscapeExecutable) !== undefined
+    && inkscapeExecutable !== undefined
     ? spec => exportWithInkscape(subprocess, spec, {
       ...defined('executable', wiring.config.inkscapeExecutable),
       renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
@@ -603,6 +624,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
+    resolveFont: labels => resolveDotFont(wiring.config, labels),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
     ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
@@ -646,6 +668,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('minSheetFillRatio', wiring.config.figureMinSheetFillRatio),
     ...defined('minStrokeWidthMm', wiring.config.figureMinStrokeWidthMm),
     ...defined('defaultViews', structureViews),
+    ...defined('defaultHiddenLineStyle', wiring.config.figureHiddenLineStyle),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
 }

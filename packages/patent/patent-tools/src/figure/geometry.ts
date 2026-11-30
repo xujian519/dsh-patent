@@ -136,6 +136,45 @@ export function segmentDistance(a: GeoSegment, b: GeoSegment): number {
   )
 }
 
+/** GB/T 4457.4 细点划线的长划、间隔与点长（毫米）。 */
+const DASH_DOT_PATTERN_MM: readonly number[] = [8, 2, 0.4, 2]
+
+/** 短于该长度的剩余段不画（毫米），避免端点上的浮点噪声成段。 */
+const MIN_DASH_SEGMENT_MM = 1e-9
+
+/**
+ * 细点划线分段：长划—间隔—点—间隔循环，末段按剩余长度截断。
+ *
+ * 剖面图的中心线与结构线稿声明的中心线共用这一条绘制规则：中心线是细点划线，
+ * 用长划/点分段画出来，阅读器是否有 dasharray 支持不影响线型。
+ * @param from - 起点。
+ * @param to - 终点。
+ * @returns 沿线的线段序列（不含间隙）。
+ */
+export function dashDotSegments(from: GeoPoint, to: GeoPoint): GeoSegment[] {
+  const dx = to[0] - from[0]
+  const dy = to[1] - from[1]
+  const total = Math.hypot(dx, dy)
+  /* v8 ignore next -- callers reject coincident endpoints before segmenting; this guards float noise */
+  if (total <= MIN_DASH_SEGMENT_MM) return []
+  const unit: GeoPoint = [dx / total, dy / total]
+  const at = (distance: number): GeoPoint => [from[0] + unit[0] * distance, from[1] + unit[1] * distance]
+  const segments: GeoSegment[] = []
+  let cursor = 0
+  for (let index = 0; cursor < total; index += 1) {
+    const length = DASH_DOT_PATTERN_MM[index % DASH_DOT_PATTERN_MM.length] as number
+    const end = Math.min(cursor + length, total)
+    // 长划与点都画细实线；间隔不画。下标 0、2 是画线位。
+    if (index % 2 === 0 && end - cursor > MIN_DASH_SEGMENT_MM) {
+      const start = at(cursor)
+      const stop = at(end)
+      segments.push({ x1: start[0], y1: start[1], x2: stop[0], y2: stop[1] })
+    }
+    cursor = end
+  }
+  return segments
+}
+
 /**
  * 射线与线段的交点参数。
  *

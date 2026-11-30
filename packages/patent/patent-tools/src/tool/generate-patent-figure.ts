@@ -272,7 +272,7 @@ async function generateSingleFigure(
       rendered.path,
       result.numeralMap,
       result.warnings,
-      resolveLeaderOptions(deps, normalized.figure_type),
+      { ...resolveLeaderOptions(deps, normalized.figure_type), fontFamily: fontName },
     )
   }
   result.warnings.push(...modelWarnings, ...expansionWarnings, ...expanded.warnings)

@@ -52,7 +52,7 @@ import type { SvgAnnotateReference } from './svg-annotate.ts'
 export type LeaderGeometry = 'diagonal-first' | 'orthogonal-first'
 
 /** 引线标号选项。 */
-type LeaderLineOptions = {
+export type LeaderLineOptions = {
   /** 输入大小上限（字节），默认 {@link DEFAULT_SVG_MAX_BYTES}。 */
   maxBytes?: number
   /** 标号与已放标号、图元的净距（毫米），默认 {@link DEFAULT_LEADER_CLEARANCE_MM}；0 关闭。 */
@@ -63,6 +63,11 @@ type LeaderLineOptions = {
   pushLimitMm?: number
   /** 候选尝试顺序（Config.figureLeaderGeometry），缺省 {@link DEFAULT_LEADER_GEOMETRY}。 */
   geometry?: LeaderGeometry
+  /**
+   * 标号 `<text>` 的 `font-family`（部署解析出的 DOT 字体）。省略时不写该属性，
+   * 输出与历史逐字节一致。
+   */
+  fontFamily?: string
 }
 
 /** 引线标注结果：新 SVG 文本 + 警告（未命中参考、退化内嵌的节点）+ 已落图的参考数。 */
@@ -838,12 +843,13 @@ function isFree(
 }
 
 /** 渲染一条引线 + 标号文本的 SVG 片段（标号 font-size 与节点实读一致）。 */
-function leaderLineFragment(placement: AnchorPlacement, numeral: string, fontSize: number): string {
+function leaderLineFragment(placement: AnchorPlacement, numeral: string, fontSize: number, fontFamily?: string): string {
   const line = placement.line
   const text = placement.text
+  const family = fontFamily === undefined ? '' : ` font-family="${escapeXmlText(fontFamily)}"`
   return [
     `<line x1="${fmtCoord(line.x1)}" y1="${fmtCoord(line.y1)}" x2="${fmtCoord(line.x2)}" y2="${fmtCoord(line.y2)}" stroke="black" stroke-width="1" data-dsh-role="leader"/>`,
-    `<text x="${fmtCoord(text.x)}" y="${fmtCoord(text.y)}" font-size="${fmtCoord(fontSize)}" text-anchor="${text.anchor}" stroke="none" xml:space="preserve">${escapeXmlText(numeral)}</text>`,
+    `<text x="${fmtCoord(text.x)}" y="${fmtCoord(text.y)}" font-size="${fmtCoord(fontSize)}"${family} text-anchor="${text.anchor}" stroke="none" xml:space="preserve">${escapeXmlText(numeral)}</text>`,
   ].join('\n')
 }
 
@@ -1096,7 +1102,7 @@ export function annotateSvgWithLeaderLines(
   const accept = (chosen: AnchorPlacement, numeral: string, fontSize: number): void => {
     placedCorridors.push(chosen.occupied[0])
     placedLabels.push(chosen.occupied[1])
-    fragments.push(leaderLineFragment(chosen, numeral, fontSize))
+    fragments.push(leaderLineFragment(chosen, numeral, fontSize, options.fontFamily))
   }
   // 正交优先后，正交四向均无空间的节点暂缓，待首轮放置完成后二次扫描斜向锚点。
   const pending: { index: number; group: ParsedNodeGroup; outline: Outline; numeral: string }[] = []

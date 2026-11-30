@@ -54,6 +54,7 @@ export type {
   GenerateStructureFigureInput,
   GenerateStructureFigureOutput,
   StructureCalloutInput,
+  StructureCenterlineInput,
   StructureFigureView,
   StructureManifest,
   StructureManifestAnchor,
@@ -62,6 +63,7 @@ export type {
 import type { GenerateStructureFigureDeps, GenerateStructureFigureOutput, StructureFigureView, StructureManifest } from './structure-types.ts'
 import {
   applyStructureLayout,
+  applyViewCenterlines,
   applyViewLineStyles,
   describeStructureFigures,
   outlineStructureViews,
@@ -106,6 +108,26 @@ const DETAIL_SCHEMA = {
   },
 } as const
 
+const CENTERLINE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    view: { type: 'string', required: true, enum: STRUCTURE_VIEWS, description: '视图名，必须是本次 views 之一' },
+    from: {
+      type: 'array',
+      required: true,
+      description: '起点 [x,y]（毫米，视图 SVG 自身坐标，与结果里 manifest 的 bbox 同帧）',
+      items: { type: 'number' },
+    },
+    to: {
+      type: 'array',
+      required: true,
+      description: '终点 [x,y]（毫米，与 from 同帧）；与 from 重合会被拒绝',
+      items: { type: 'number' },
+    },
+  },
+} as const
+
 const DESCRIPTION = [
   '从 3D 模型生成专利结构线稿附图：用本机 FreeCAD（TechDraw）把 STEP/IGES/BREP 投影为多视图黑白线稿 SVG（等轴测/三视图等），件号以引线锚定到真实顶点投影。未配置 figureOutputDir 时输出到案卷目录的 04-撰写/；显式 figureOutputDir 按其路径写出。返回标号映射表与「图N是…的结构示意图」附图说明。需要机械结构真实投影（而非示意框图）时使用。',
   '',
@@ -115,7 +137,9 @@ const DESCRIPTION = [
   '',
   '视图：views 缺省 iso/front/top/right，可选 iso/front/rear/top/bottom/left/right；scale 为 TechDraw 投影比例；show_hidden 开启时绘制隐藏线（细实线，FreeCAD 1.1.3 实测隐藏线 0.35 毫米、可见线 0.7 毫米，输出不含 stroke-dasharray，不是虚线）。',
   '',
-  '线宽与线型：line_width_mm 取 GB/T 4457.4 线宽系列之一改写可见线线宽，hidden_line_style="dashed" 把隐藏线画成虚线；缺省两者都不改写，输出与 FreeCAD 原始投影一致。',
+  '线宽与线型：line_width_mm 取 GB/T 4457.4 线宽系列之一改写可见线线宽，hidden_line_style="dashed" 把隐藏线画成虚线；缺省两者都不改写，输出与 FreeCAD 原始投影一致（hidden_line_style 省略时取部署配置 figureHiddenLineStyle，未配置则为 solid）。',
+  '',
+  '中心线：centerlines 传 [{view, from:[x,y], to:[x,y]}]，按视图 SVG 自身坐标（毫米，与结果里 manifest 的 bbox 同帧）画细点划线，如轴类件的轴线；坐标可用首次生成返回的 assembly.viewBounds 与 manifest.bbox 定位。中心线在轮廓之上绘制，并随落版一起缩放。',
   '',
   '件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。',
   '',
@@ -149,7 +173,8 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       scale: { type: 'number', description: 'TechDraw 投影比例（正数）；缺省取部署配置或 1' },
       show_hidden: { type: 'boolean', description: '绘制隐藏线（细实线，实测 0.35 毫米；不是虚线），默认 false' },
       line_width_mm: { type: 'number', enum: STRUCTURE_LINE_WIDTH_SERIES, description: '可见线线宽（毫米），须取 GB/T 4457.4 线宽系列之一；缺省保持 FreeCAD 输出的 0.7 毫米档' },
-      hidden_line_style: { type: 'string', enum: ['solid', 'dashed'], description: '隐藏线线型，默认 solid（FreeCAD 原始细实线）；dashed 时按线宽加 stroke-dasharray 画成虚线' },
+      hidden_line_style: { type: 'string', enum: ['solid', 'dashed'], description: '隐藏线线型，默认取部署配置 figureHiddenLineStyle，未配置时 solid（FreeCAD 原始细实线）；dashed 时按线宽加 stroke-dasharray 画成虚线' },
+      centerlines: { type: 'array', items: CENTERLINE_SCHEMA, description: '视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合' },
       callouts: { type: 'array', items: CALLOUT_SCHEMA, description: '件号锚定 [{numeral, point3d:[x,y,z], label?, model?}]；model 为所属零件下标，装配体下必填；目录批量不支持' },
       details: { type: 'array', items: DETAIL_SCHEMA, description: '局部放大视图 [{base, center:[x,y,z], radius_mm, scale?, reference?}]：把 base 视图上以模型坐标 center 为圆心、radius_mm 为半径的区域放大成独立视图；目录批量不支持' },
       case_id: {
@@ -188,6 +213,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       const warnings: string[] = ['由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿']
       const figures = await renderStructureFigures(run, exec.signal)
       await applyViewLineStyles({ run, figures, warnings })
+      await applyViewCenterlines({ run, figures })
       // 标号放置的降级说明随 manifest 回来：脚本退回首选方向时那句话必须到调用方手上，
       // 否则「图面有标号」与「标号位置合规」会被混为一谈。
       for (const figure of figures) {
@@ -295,6 +321,7 @@ async function structureReuseKey(run: StructureReuseRun): Promise<string> {
       exploded: run.exploded,
       callouts: run.callouts,
       details: run.details,
+      centerlines: run.centerlines,
       baseFigure: run.baseFigure,
       assembly: run.assembly,
       targetOffice: run.targetOffice ?? null,

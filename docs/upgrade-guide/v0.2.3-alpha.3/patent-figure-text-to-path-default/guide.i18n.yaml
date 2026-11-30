@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/patent-figure-text-to-path-default/guide.md
+/:
+  en: abc00b7f31b4f211
+  zh: a32755a4e903e83b
+/figure-text-to-path-is-on-by-default:
+  en: 414bf5c6b550100b
+  zh: 6ee9c8228a4cd8a8
+/figure-text-to-path-is-on-by-default/change:
+  en: cf5d3c9ac31122ff
+  zh: 1b0c568b355c659d
+/figure-text-to-path-is-on-by-default/migration:
+  en: 895d627a125b564a
+  zh: 8c89cddb2610dd59

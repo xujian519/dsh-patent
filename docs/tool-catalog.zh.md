@@ -6027,7 +6027,9 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 视图：views 缺省 iso/front/top/right，可选 iso/front/rear/top/bottom/left/right；scale 为 TechDraw 投影比例；show_hidden 开启时绘制隐藏线（细实线，FreeCAD 1.1.3 实测隐藏线 0.35 毫米、可见线 0.7 毫米，输出不含 stroke-dasharray，不是虚线）。
 
-线宽与线型：line_width_mm 取 GB/T 4457.4 线宽系列之一改写可见线线宽，hidden_line_style="dashed" 把隐藏线画成虚线；缺省两者都不改写，输出与 FreeCAD 原始投影一致。
+线宽与线型：line_width_mm 取 GB/T 4457.4 线宽系列之一改写可见线线宽，hidden_line_style="dashed" 把隐藏线画成虚线；缺省两者都不改写，输出与 FreeCAD 原始投影一致（hidden_line_style 省略时取部署配置 figureHiddenLineStyle，未配置则为 solid）。
+
+中心线：centerlines 传 [{view, from:[x,y], to:[x,y]}]，按视图 SVG 自身坐标（毫米，与结果里 manifest 的 bbox 同帧）画细点划线，如轴类件的轴线；坐标可用首次生成返回的 assembly.viewBounds 与 manifest.bbox 定位。中心线在轮廓之上绘制，并随落版一起缩放。
 
 件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。
 
@@ -6103,11 +6105,53 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "hidden_line_style": {
       "type": "string",
-      "description": "隐藏线线型，默认 solid（FreeCAD 原始细实线）；dashed 时按线宽加 stroke-dasharray 画成虚线",
+      "description": "隐藏线线型，默认取部署配置 figureHiddenLineStyle，未配置时 solid（FreeCAD 原始细实线）；dashed 时按线宽加 stroke-dasharray 画成虚线",
       "enum": [
         "solid",
         "dashed"
       ]
+    },
+    "centerlines": {
+      "type": "array",
+      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "view": {
+            "type": "string",
+            "description": "视图名，必须是本次 views 之一",
+            "enum": [
+              "iso",
+              "front",
+              "rear",
+              "top",
+              "bottom",
+              "left",
+              "right"
+            ]
+          },
+          "from": {
+            "type": "array",
+            "description": "起点 [x,y]（毫米，视图 SVG 自身坐标，与结果里 manifest 的 bbox 同帧）",
+            "items": {
+              "type": "number"
+            }
+          },
+          "to": {
+            "type": "array",
+            "description": "终点 [x,y]（毫米，与 from 同帧）；与 from 重合会被拒绝",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "view",
+          "from",
+          "to"
+        ]
+      }
     },
     "callouts": {
       "type": "array",

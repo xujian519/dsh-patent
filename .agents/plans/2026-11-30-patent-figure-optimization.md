@@ -303,7 +303,7 @@
 
 **PR-2 状态：已推送（#1043），待 CI。** 内容为 W1-1、W1-3、W2-1/W2-2/W2-3。
 
-**PR-3 状态：已实现，待提交。** 内容为 W3-1 斜向优先 + W3-2 引线角度检查；`Config.figureLeaderGeometry` 缺省 `diagonal-first`，斜向全占用时回退正交并汇总提示；`verify_patent_figure` 新增提示级 `leader-angle`。门禁：`tsc -p packages/patent/patent-tools --noEmit`、`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs` 均通过；patent-tools 134 文件 2645 用例通过；`figure-render-regression` 快照重录。
+**PR-3 状态：已推送（#1045，栈在 PR-2 上），待 CI。** 内容为 W3-1 斜向优先 + W3-2 引线角度检查；`Config.figureLeaderGeometry` 缺省 `diagonal-first`，斜向全占用时回退正交并汇总提示；`verify_patent_figure` 新增提示级 `leader-angle`。门禁：`tsc -p packages/patent/patent-tools --noEmit`、`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs` 均通过；patent-tools 134 文件 2645 用例通过；`figure-render-regression` 快照重录。
 
 ## 9. 风险与回滚
 

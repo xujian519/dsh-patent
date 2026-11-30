@@ -18,6 +18,7 @@ import { SvgAnnotateError, annotateSvg } from '../figure/svg-annotate.ts'
 import { annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
+import type { LeaderGeometry } from '../figure/leader-line.ts'
 import { registerFigureNumerals } from './figure-output.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 import type { SvgAnnotateReference } from '../figure/svg-annotate.ts'
@@ -37,6 +38,8 @@ export type AddPatentFigureReferencesDeps = {
   leaderPushStepMm?: number
   /** 引线外推距离上限（毫米，Config.figureLeaderPushLimitMm）。 */
   leaderPushLimitMm?: number
+  /** 引线候选尝试顺序（Config.figureLeaderGeometry）；缺省斜向优先。 */
+  leaderGeometry?: LeaderGeometry
 }
 
 /** 输入：SVG 路径 + 参考标号表。 */
@@ -147,6 +150,7 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
             ...(deps.leaderClearanceMm === undefined ? {} : { clearanceMm: deps.leaderClearanceMm }),
             ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
             ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
+            ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),
           })
           : annotateSvg(svg, references)
       } catch (error) {

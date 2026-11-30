@@ -18,13 +18,19 @@ import {
 } from '../figure/dot-builder.ts'
 import type { HierarchyNode } from '../figure/dot-builder.ts'
 import { DEFAULT_LEADER_CLEARANCE_MM, annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
+import type { LeaderGeometry } from '../figure/leader-line.ts'
 import { clearanceMmForFigure } from '../figure/render-check-findings.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import { RAW_DOT_MAX_BYTES, STRUCTURAL_MAX_ITEMS } from './figure-input.ts'
 import type { DotFigureType, StructuralFigureInput } from './figure-input.ts'
 
-/** 引线放置选项（毫米）：净距、外推步长与上限。 */
-type LeaderOptions = { clearanceMm?: number; pushStepMm?: number; pushLimitMm?: number }
+/** 引线放置选项：净距/外推（毫米）与候选尝试顺序。 */
+type LeaderOptions = {
+  clearanceMm?: number
+  pushStepMm?: number
+  pushLimitMm?: number
+  geometry?: LeaderGeometry
+}
 
 /**
  * 由部署配置与图型解析引线放置选项：净距取部署配置与该图型渲染复核档位的较大值，
@@ -34,13 +40,19 @@ type LeaderOptions = { clearanceMm?: number; pushStepMm?: number; pushLimitMm?: 
  * @returns 传给引线放置的选项。
  */
 export function resolveLeaderOptions(
-  deps: { leaderClearanceMm?: number; leaderPushStepMm?: number; leaderPushLimitMm?: number },
+  deps: {
+    leaderClearanceMm?: number
+    leaderPushStepMm?: number
+    leaderPushLimitMm?: number
+    leaderGeometry?: LeaderGeometry
+  },
   figureType: string,
 ): LeaderOptions {
   return {
     clearanceMm: Math.max(deps.leaderClearanceMm ?? DEFAULT_LEADER_CLEARANCE_MM, clearanceMmForFigure(figureType)),
     ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
     ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
+    ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),
   }
 }
 

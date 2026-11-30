@@ -562,6 +562,31 @@ describe('add_patent_figure_references tool', () => {
     }
   })
 
+  it('部署给定引线候选顺序时按该顺序放置（leader_lines）', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'leader.svg'), [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="500pt" viewBox="0 0 400 500">',
+      '<g class="node"><title>sensor</title><polygon points="150,200 250,200 250,260 150,260"/>',
+      '<text x="160" y="235" font-family="Helvetica" font-size="10">Sensor</text></g>',
+      '</svg>',
+    ].join(''))
+    const tool = createAddPatentFigureReferencesTool({ cwd: dir, leaderGeometry: 'orthogonal-first' })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'add_patent_figure_references', {
+        svg_path: 'leader.svg',
+        references: [{ label: 'Sensor', numeral: '10' }],
+        leader_lines: true,
+      }, 'a-geometry')
+      expect(result.isError).toBe(false)
+      const out = readFileSync(join(dir, 'leader_annotated.svg'), 'utf8')
+      expect(out).toContain('data-dsh-role="leader"')
+      expect(out).toContain('>10</text>')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('全部命中时无警告；未传 cwd 时用 process.cwd 基准', async () => {
     const dir = tempDir()
     const svg = join(dir, 'hit.svg')

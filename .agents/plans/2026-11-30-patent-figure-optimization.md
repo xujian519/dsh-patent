@@ -3,7 +3,7 @@
 - 日期：2026-11-30
 - 上位依据：[专利制图模块审查报告](../audits/2026-11-30-patent-figure-review.md)（16 条缺陷 + 引线几何专项 L1–L5）
 - 范围：`packages/patent/patent-tools/src/figure/`、`src/tool/` 附图工具族；联动的 `patent-document` / `patent-filing` 交付面
-- 状态：**方案待批准，本文件不包含任何源码改动**
+- 状态：**执行中**。PR-1 已合并（#1041），PR-2 待合并；2026-11-30 裁决后续附图产物不画页码（见 §5）。
 - 原则：规范判据可复算、可复现；部署可变项一律进 `Config`；规格 / 测试 / 升级指南与代码同批落地
 
 ## 0. 事实基线（执行前认这些，实现时不再重新调研）
@@ -32,12 +32,12 @@
 - 直绘 SVG（含 `cross_section`）→ `section-diagram.ts` → 同一落版器
 - FreeCAD TechDraw 结构线稿 → `structure-svg-postprocess.ts` → 同一落版器
 - 检查：`render-check-findings.ts`（11 类 finding）→ `render-check-gate.ts`；交付复核 `delivery-review.ts`（4 项）
-- 交付：成文文档 `build_patent_filing` 嵌入附图页（`patent-document` 的 `stampPdfPageNumbers` 盖章）；附图**独立附件**由调用方自行命名交付，无页码承载
+- 交付：成文文档 `build_patent_filing` 嵌入附图页（`patent-document` 的 `stampPdfPageNumbers` 盖章）；附图**独立附件**由调用方自行命名交付，产物不画页码，分页由提交系统或文书页脚承载
 
 ### 0.4 已存在、不要重复实现的护栏
 
 - 实用新型照片：`build_patent_filing` 已有 `filing_utility_model_photo` 拒绝（`docs/upgrade-guide/v0.2.3-alpha.2/utility-model-figure-photos`）；`delivery-review` 的 photo 检查只是补充口径，不是唯一防线。
-- 页码：0.2.3-alpha.2 已把页码移交文档层，`sheet_number` 系列已弃用。**不得**回退成"图面画页码"。
+- 页码：0.2.3-alpha.2 已把页码移交文档层，`sheet_number` 系列已弃用。**不得**回退成"图面画页码"；独立附图附件同样不画页码（2026-11-30 裁决），拼版工具只负责把图形排到同一页。
 - FreeCAD 结构路径件名只进 manifest，是正确实现，可作为 `cross_section` 的对齐样板。
 
 ### 0.5 规格 / 测试 / 门禁挂载点
@@ -56,7 +56,7 @@
 | W2 | 朝向与落版几何：旋转、横放、structure 旋转 | P1-2、P2-7 部分 | B1 | 低 |
 | W3 | 引线几何：斜向优先、角度检查、单次曲折、基准线 | L1–L4 | B2 | 高（快照面大） |
 | W4 | 检查管线：剖面线×引线、字高、视图名、中心线、字体 | P1-3/P2-3/P2-4/P2-5/P2-6 | B2 | 中 |
-| W5 | 交付件附图集：拼版 + 页码 + 摘要附图 | P1-5、P2-1、P2-2 | B3 | 中高（新工具面） |
+| W5 | 交付件附图集：拼版 + 摘要附图（不画页码） | P2-1、P2-2 | B3 | 中高（新工具面） |
 | P3 | 引据与自洽清理 | P3-1、P3-2、P3-3 | 随批 | 低 |
 
 不变项：阶梯剖 / 旋转剖的**几何**支持（P2-4 前半）不在本轮落地，只出设计结论与文档明示（见 §10）。
@@ -243,21 +243,21 @@
 
 ## 5. B3：交付件附图集（P1-5 / P2-1 / P2-2）
 
-### W5-1 附图集拼版与页码 `src/figure/submission-sheet.ts`
+### W5-1 附图集拼版 `src/figure/submission-sheet.ts`
 
-- 纯函数 `buildFigureSheet({ profile, figures, sheetIndex, sheetTotal })`：把 1–2 幅图形按纵向堆叠落到同一 A4 页，图号居各自正下方，页脚写 `第N页 共M页`（pct/uspto 写 `N/M`）。页码写法由新函数 `attachmentPageLabel(profile, index, total)` 产出，**不复用已弃用的 `sheetNumberText`**（该函数随 `sheet_number` 按升级指南删除）。
-- 与 0.2.3-alpha.2「图面不再画页码」的边界：单个附图文件仍然零页码；只有拼版后的**附图附件页**带 `data-dsh-role="sheet-number"` 页脚，两处互不影响，升级指南写明这一区分。
+- 纯函数 `buildFigureSheet({ profile, figures })`：把 1–2 幅图形按纵向堆叠落到同一 A4 页，图号居各自正下方；**不写页脚、不写 `data-dsh-role="sheet-number"`、不调用任何页码函数**。2026-11-30 裁决：生成的 SVG/PNG/PDF 图内不加页码，页码与分页由文档层或提交系统承载。
+- 与 0.2.3-alpha.2「图面不再画页码」的边界：单个附图文件与拼版后的附图附件页都零页码，只有成文文档 `build_patent_filing` 的文书页脚有页码。
 - 单幅过高时按比例缩到可绘图区，低于最小缩放比时警告。
-- 测试：新 `figure-submission-sheet.spec.ts`：一页两图、方向不一致报错、页码文本、溢出缩放下限。
+- 测试：新 `figure-submission-sheet.spec.ts`：一页两图、方向不一致报错、页内无页码文本、溢出缩放下限。
 
 ### W5-2 附图集工具 `src/tool/assemble-patent-figures.ts`
 
 - 输入：已落版的附图文件列表（按图号顺序）、`target_office`、可选 `abstract_figure` 图号、`figures_per_sheet`。
-- 输出：`附图-第N页.svg`（每页一个）、可选合成 PDF（复用 Inkscape 导出端口）、`摘要附图.svg`（40×60mm 版心内的整幅缩略，供请求书）。
-- 页码/拼版策略：默认 1 幅/页（与真实附图页一致），`figures_per_sheet: 2` 时纵向拼两幅。
+- 输出：按顺序命名的分页文件（每页一个）、可选合成 PDF（复用 Inkscape 导出端口）、`摘要附图.svg`（40×60mm 版心内的整幅缩略，供请求书）。文件名可以带顺序号，图内不写页码。
+- 拼版策略：默认 1 幅/页（与真实附图页一致），`figures_per_sheet: 2` 时纵向拼两幅。
 - 摘要附图：按 40×60mm 等比缩放，落版后跑 `compliance` 的可辨量测，低于阈值 warning。
-- 测试：`figure-delivery.spec.ts` 或新 spec：两图一案连续页码、摘要附图尺寸、缺图号时报错。
-- 验收：单条命令产出「带连续页码的附图附件 + 摘要附图」，填补 P1-5 的交付空档；同时覆盖 P2-1、P2-2。
+- 测试：`figure-delivery.spec.ts` 或新 spec：两图一案拼版顺序、摘要附图尺寸、缺图号时报错、产物无页码文本。
+- 验收：单条命令产出「按图号顺序拼版的附图附件 + 摘要附图」，覆盖 P2-1、P2-2；P1-5 不再以图内页码方式实现（见 §10）。
 
 ### W5-3 文档口径
 
@@ -278,7 +278,7 @@
 |---|---|
 | `openspec/specs/patent-figure/leader-line-numerals/spec.md` | 新增：标号词法与跨图口径唯一；引线斜向优先与角度判据；单次曲折；剖视标号槽位 |
 | `openspec/specs/patent-figure/submission-spec/spec.md` | 新增：旋转朝向约束、横放指引、字高最小实测、structure 旋转 |
-| `openspec/specs/patent-figure/multi-panel-continuation/spec.md` | 新增：一页多幅拼版与页码（新能力，或另立 `figure-attachment` 能力） |
+| `openspec/specs/patent-figure/multi-panel-continuation/spec.md` | 新增：一页多幅拼版且图内不画页码（新能力，或另立 `figure-attachment` 能力） |
 | 新能力 `openspec/changes/<date>-patent-figure-conformance/` | proposal + design + tasks：本方案的 breaking 清单与迁移计划 |
 | README / JSDoc | 三个工具描述、`office-profile`、`submission-page`、`leader-line` 模块注释同步 |
 | 升级指南 | `numeral-tokens`、`rotation-orientation`、`text-to-path-default`、`attachment-sheets` 四条（中英） |
@@ -299,7 +299,11 @@
 
 每个 PR 内：先改/加测试描述目标行为 → 实现 → 聚焦测试 → `typecheck` → `build:check`；涉及文档的加 `test:docs`。
 
-**PR-1 状态：已实现，待提交。** 门禁证据：`tsc -p packages/patent/patent-tools --noEmit` 通过；oxlint 16 文件 0 错；13 个聚焦 spec 277 例通过，`numeral-token.ts`/`figure-set-consistency.ts`/`wording-rules.ts` 均为 100% 行/分支/函数覆盖；`test:docs` 28 通过，仅剩 2 项失败来自工作区既有的 PatSnap 迁移改动（`packages/bundle/web-app/*`、`patent-pdf-download.ts`），与 PR-1 无关。
+**PR-1 状态：已合并（#1041）。** 门禁证据：`tsc -p packages/patent/patent-tools --noEmit` 通过；oxlint 16 文件 0 错；13 个聚焦 spec 277 例通过，`numeral-token.ts`/`figure-set-consistency.ts`/`wording-rules.ts` 均为 100% 行/分支/函数覆盖；`test:docs` 28 通过。
+
+**PR-2 状态：已推送（#1043），待 CI。** 内容为 W1-1、W1-3、W2-1/W2-2/W2-3。
+
+**PR-3 状态：已推送（#1045，栈在 PR-2 上），待 CI。** 内容为 W3-1 斜向优先 + W3-2 引线角度检查；`Config.figureLeaderGeometry` 缺省 `diagonal-first`，斜向全占用时回退正交并汇总提示；`verify_patent_figure` 新增提示级 `leader-angle`。门禁：`tsc -p packages/patent/patent-tools --noEmit`、`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs` 均通过；patent-tools 134 文件 2645 用例通过；`figure-render-regression` 快照重录。
 
 ## 9. 风险与回滚
 
@@ -324,3 +328,4 @@
 - 阶梯剖 / 旋转剖的几何切分与符号：需 FreeCAD 多平面切割能力验证，单独立项调研；本轮只在 README 与工具描述写明限制。
 - 摘要把"图面照片"彻底判定：位图语义识别超出确定性检查范围，维持现有 filng 门禁 + 交付提示。
 - 标号成列排布的全自动优化（L4）只做列对齐开关，不做全局最优布局。
+- 附图产物页码（P1-5）：不再在生成的 SVG/PNG/PDF 内加页码。页码与分页留在成文文档的文书页脚或提交系统；`assemble_patent_figures` 只拼版与出摘要附图（2026-11-30 裁决）。

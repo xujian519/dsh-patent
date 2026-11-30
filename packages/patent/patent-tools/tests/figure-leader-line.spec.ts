@@ -2,6 +2,24 @@ import { describe, expect, it } from 'vitest'
 import { annotateSvgWithLeaderLines } from '../src/figure/leader-line.ts'
 import { resolveLeaderOptions } from '../src/tool/figure-render-plan.ts'
 
+type AnnotateOptions = NonNullable<Parameters<typeof annotateSvgWithLeaderLines>[2]>
+
+/**
+ * 既有用例锁定 `orthogonal-first` 的历史放置顺序；斜向优先由文件末尾的
+ * 专项用例覆盖，避免两种顺序的坐标断言互相干扰。
+ * @param svgText - 输入 SVG。
+ * @param references - 参考标号。
+ * @param options - 允许用例覆盖的净距与外推参数。
+ * @returns 标注结果。
+ */
+function annotateLegacy(
+  svgText: string,
+  references: Parameters<typeof annotateSvgWithLeaderLines>[1],
+  options: AnnotateOptions = {},
+) {
+  return annotateSvgWithLeaderLines(svgText, references, { ...options, geometry: 'orthogonal-first' })
+}
+
 /**
  * 引线几何：坐标帧（组平移）、图内线条避让（边路径/箭头/边标签）与画布扩边。
  * fixture 与真实 dot/WASM 输出同构：`<g class="graph" transform=…>` 包裹
@@ -45,7 +63,7 @@ describe('annotateSvgWithLeaderLines 坐标帧', () => {
       node('a', '传感器', '0,-44 0,-12 60,-12 60,-44'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     // 组坐标右边缘 60 经 translate(4 66) 换算为根坐标 64；中线 y=-28 → 38。
     expect(out).toContain('<line x1="64" y1="38" x2="74" y2="38"')
@@ -61,7 +79,7 @@ describe('annotateSvgWithLeaderLines 坐标帧', () => {
       `<g transform="translate(4 6)">\n${node('a', '传感器', '0,-44 0,-12 40,-12 40,-44')}\n</g>`,
       'translate(10 20)',
     )
-    const { svg: out } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     // 组坐标右边缘 40 → 根 54；中线 y=-28 → -28+6+20 = -2；标号框顶到 -8，越出画布上边界。
     expect(out).toContain('<line x1="54" y1="-2" x2="64" y2="-2"')
     expect(out).toContain('viewBox="0 -10 200 110"')
@@ -78,7 +96,7 @@ describe('annotateSvgWithLeaderLines 坐标帧', () => {
     ]
     for (const transform of accepted) {
       const svg = document(ROOT_GRAPHVIZ, node('a', '传感器', '40,-44 40,-12 120,-12 120,-44'), transform)
-      const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+      const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
       // 接受纯平移：不退化为内嵌（画布扩边告警与本用例无关，节点在画布上方属正常扩边）。
       expect(warnings.filter(w => w.includes('已内嵌')), transform).toEqual([])
       expect(out, transform).toContain('<line ')
@@ -86,7 +104,7 @@ describe('annotateSvgWithLeaderLines 坐标帧', () => {
     const degraded = ['scale(2 2)', 'rotate(45)', 'rotate(0 5 5)', 'skewX(10)', 'matrix(2 0 0 2 0 0)', 'matrix(1 0 0 1 0)', 'translate(a b)']
     for (const transform of degraded) {
       const svg = document(ROOT_GRAPHVIZ, node('a', '传感器', '40,-44 40,-12 120,-12 120,-44'), transform)
-      const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+      const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
       expect(warnings, transform).toEqual(['节点 "a" 所在组的坐标含缩放/旋转，标号 100 已内嵌'])
       expect(out, transform).not.toContain('<line ')
       expect(out, transform).toContain('传感器 (100)')
@@ -105,7 +123,7 @@ describe('annotateSvgWithLeaderLines 图内线条避让', () => {
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="44" y1="38" x2="34" y2="38"')
     expect(out).not.toContain('<line x1="124"')
@@ -120,7 +138,7 @@ describe('annotateSvgWithLeaderLines 图内线条避让', () => {
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="44" y1="38" x2="34" y2="38"')
   })
@@ -137,7 +155,7 @@ describe('annotateSvgWithLeaderLines 图内线条避让', () => {
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="84" y1="22" x2="84" y2="12"')
   })
@@ -156,7 +174,7 @@ describe('annotateSvgWithLeaderLines 图内线条避让', () => {
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).not.toContain('<line x1="124"')
   })
@@ -179,7 +197,7 @@ describe('annotateSvgWithLeaderLines 图内线条避让', () => {
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="44" y1="38" x2="34" y2="38"')
   })
@@ -193,7 +211,7 @@ describe('annotateSvgWithLeaderLines 图内线条避让', () => {
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     // 不可换算的边不构成障碍：右向候选仍可用。
     expect(out).toContain('<line x1="124" y1="38" x2="134" y2="38"')
@@ -206,19 +224,19 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
 
   it('根元素仅有 viewBox 时只改写 viewBox，不新增尺寸属性', () => {
     const svg = document('<svg viewBox="0 0 150 60" xmlns="http://www.w3.org/2000/svg">', tightBody, GRAPHVIZ_FRAME)
-    const { svg: out } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(out).toContain('viewBox="0 0 177.5 60"')
     expect(out).toContain('<svg viewBox="0 0 177.5 60" xmlns="http://www.w3.org/2000/svg">')
   })
 
   it('无 viewBox 时按 width/height（含长度单位换算）合成等价视口并改写为 px', () => {
     const svg = document('<svg width="150pt" height="60pt" xmlns="http://www.w3.org/2000/svg">', tightBody, GRAPHVIZ_FRAME)
-    const { svg: out } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     // 150pt=200px、60pt=80px：右向标号框到 177px 未越界，画布保持原样。
     expect(out).toContain('<svg width="150pt" height="60pt"')
     expect(out).not.toContain('viewBox')
     const wider = document('<svg width="150pt" height="60pt" xmlns="http://www.w3.org/2000/svg">', node('a', '传感器', '40,-44 40,-12 190,-12 190,-44'), GRAPHVIZ_FRAME)
-    const { svg: grown } = annotateSvgWithLeaderLines(wider, [{ label: '传感器', numeral: '100' }])
+    const { svg: grown } = annotateLegacy(wider, [{ label: '传感器', numeral: '100' }])
     expect(grown).toContain('viewBox="0 0 227.5 80"')
     expect(grown).toContain('width="227.5px"')
     expect(grown).toContain('height="80px"')
@@ -233,7 +251,7 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
       '<svg viewBox="a b c d" xmlns="http://www.w3.org/2000/svg">',
     ]) {
       const svg = document(root, tightBody, GRAPHVIZ_FRAME)
-      const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+      const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
       expect(warnings, root).toEqual([])
       expect(out, root).toContain('<line ')
       expect(out, root).toContain(root)
@@ -243,7 +261,7 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
   it('有 viewBox 但尺寸单位不可换算时只改写 viewBox', () => {
     const root = '<svg width="100%" height="60pt" viewBox="0 0 150 60" xmlns="http://www.w3.org/2000/svg">'
     const svg = document(root, tightBody, GRAPHVIZ_FRAME)
-    const { svg: out } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(out).toContain('viewBox="0 0 177.5 60"')
     expect(out).toContain('width="100%"')
     expect(out).toContain('height="60pt"')
@@ -251,7 +269,7 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
 
   it('多余的 </g> 不影响放置（解析容错）', () => {
     const svg = `<svg viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg">\n</g>\n<g id="graph0" class="graph" transform="translate(4 66)">\n${tightBody}\n</g>\n</svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="144" y1="38" x2="154" y2="38"')
   })
@@ -275,7 +293,7 @@ describe('annotateSvgWithLeaderLines 字宽与 scale 归一', () => {
       sizedNode('传感器', '0,-44 0,-12 60,-12 60,-44', '20.00'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     // 右边缘根坐标 64，scale=median(20)/10=2 → gap=20，引线到 84；标号 font-size 实读为 20。
     expect(out).toContain('<line x1="64" y1="38" x2="84" y2="38"')
@@ -287,7 +305,7 @@ describe('annotateSvgWithLeaderLines 字宽与 scale 归一', () => {
 <g id="node1" class="node"><title>a</title><polygon fill="none" stroke="black" points="0,0 0,40 60,40 60,0"/><text text-anchor="middle" x="30" y="24" font-size="10.00">甲</text></g>
 <g id="node2" class="node"><title>b</title><polygon fill="none" stroke="black" points="400,0 400,40 460,40 460,0"/><text text-anchor="middle" x="430" y="24" font-size="30.00">乙</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '甲', numeral: '10' }, { label: '乙', numeral: '20' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '甲', numeral: '10' }, { label: '乙', numeral: '20' }])
     expect(warnings).toEqual([])
     // median(10,30)=20 → scale 2 → gap 20：甲右边缘 60 → 80（甲自身 font-size 10 只影响标号框）。
     expect(out).toContain('<line x1="60" y1="20" x2="80" y2="20"')
@@ -299,13 +317,13 @@ describe('annotateSvgWithLeaderLines 字宽与 scale 归一', () => {
       sizedNode('传感器', '0,-44 0,-12 60,-12 60,-44', '0'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="64" y1="38" x2="74" y2="38"')
   })
 
   it('无节点组时 scale 回退 1，仅报未命中', () => {
-    const { svg, warnings } = annotateSvgWithLeaderLines(
+    const { svg, warnings } = annotateLegacy(
       '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"></svg>',
       [{ label: '甲', numeral: '10' }],
     )
@@ -324,7 +342,7 @@ describe('annotateSvgWithLeaderLines 斜向二次扫描', () => {
 <g id="node4" class="node"><title>wall-t</title><polygon fill="none" stroke="black" points="40,10 40,45 80,45 80,10"/><text text-anchor="middle" x="60" y="29" font-size="10.00">顶墙</text></g>
 <g id="node5" class="node"><title>wall-b</title><polygon fill="none" stroke="black" points="40,105 40,140 110,140 110,105"/><text text-anchor="middle" x="75" y="129" font-size="10.00">底墙</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主控板', numeral: '10' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主控板', numeral: '10' }])
     expect(warnings).toEqual([])
     // 右上斜向：自角点 (100,50) 沿 45° 外向 gap*√½≈7.1 → (107.1,42.9)。
     expect(out).toContain('<line x1="100" y1="50" x2="107.1" y2="42.9"')
@@ -359,7 +377,7 @@ describe('annotateSvgWithLeaderLines 线段相交的端点与共线情形', () =
       'M120,-28 L120,-20',
     ]
     for (const pathD of paths) {
-      const { svg: out, warnings } = annotateSvgWithLeaderLines(scenario(pathD), [{ label: '传感器', numeral: '100' }])
+      const { svg: out, warnings } = annotateLegacy(scenario(pathD), [{ label: '传感器', numeral: '100' }])
       expect(warnings, pathD).toEqual([])
       expect(out, pathD).toContain('<line ')
       expect(out, pathD).not.toContain('<line x1="124" y1="38" x2="134" y2="38"')
@@ -378,7 +396,7 @@ describe('annotateSvgWithLeaderLines 线段相交的端点与共线情形', () =
       ].join('\n'),
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line ')
   })
@@ -391,7 +409,7 @@ describe('annotateSvgWithLeaderLines 节点组结构边界', () => {
 <g class="node"><title>b</title><polygon points="a,b c,d"/><text x="100" y="20" font-size="10">乙</text></g>
 <g class="node"><title>c</title><ellipse cx="200" cy="20" rx="10"/><text x="200" y="20" font-size="10">丙</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [
+    const { svg: out, warnings } = annotateLegacy(svg, [
       { label: '甲', numeral: '10' },
       { label: '乙', numeral: '20' },
       { label: '丙', numeral: '30' },
@@ -408,7 +426,7 @@ describe('annotateSvgWithLeaderLines 节点组结构边界', () => {
       '<g class="node"><title>a</title><polygon points="40,-44 40,-12 120,-12 120,-44"/><text x="80" y="-24" font-size="10.00">传感器</text><text x="80" y="-14" font-size="30.00">副标</text></g>',
       GRAPHVIZ_FRAME,
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(warnings).toEqual([])
     // scale 取首个 text 的 10（不是 30）：gap 10，右向引线自根坐标 124 到 134。
     expect(out).toContain('<line x1="124" y1="38" x2="134" y2="38"')
@@ -418,7 +436,7 @@ describe('annotateSvgWithLeaderLines 节点组结构边界', () => {
     const svg = `<svg viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg">
 <g class="node"><polygon points="10,10 10,40 60,40 60,10"/><text x="35" y="30" font-size="10">无标题</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '无标题', numeral: '7' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '无标题', numeral: '7' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line ')
   })
@@ -429,7 +447,7 @@ describe('annotateSvgWithLeaderLines 节点组结构边界', () => {
       '<g class="node"><title>a</title><polygon points="40,-44 40,-12 120,-12 120,-44"/><text x="80" y="-24" font-size="10.00"><tspan>传感器</tspan></text></g>',
       'scale(2 2)',
     )
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '传感器', numeral: '100' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     expect(out).toContain('<tspan>传感器 (100)</tspan>')
     expect(warnings).toEqual(['节点 "a" 所在组的坐标含缩放/旋转，标号 100 已内嵌'])
   })
@@ -442,7 +460,7 @@ ${wall('right', '55,10 55,90 90,90 90,10')}
 ${wall('left', '0,10 0,90 25,90 25,10')}
 ${wall('top', '25,0 25,15 55,15 55,0')}
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '核心', numeral: '10' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '核心', numeral: '10' }])
     expect(warnings).toEqual([])
     expect(out).toContain('viewBox="0 0 100 104"')
   })
@@ -453,7 +471,7 @@ describe('annotateSvgWithLeaderLines 真实轮廓锚点', () => {
     const svg = `<svg width="200mm" height="100mm" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg">
 <g id="node1" class="node"><title>p</title><polygon fill="none" stroke="black" points="56,22 136,22 116,78 36,78"/><text text-anchor="middle" x="86" y="54" font-size="10.00">主板</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral: '10' }])
     expect(warnings).toEqual([])
     // 中线 y=50 处右斜边 x=126（包围盒右侧为 136）；引线从真实边出发，不悬空。
     expect(out).toContain('<line x1="126" y1="50" x2="146" y2="50"')
@@ -468,7 +486,7 @@ describe('annotateSvgWithLeaderLines 真实轮廓锚点', () => {
 <g id="node4" class="node"><title>wall-t</title><polygon fill="none" stroke="black" points="90,20 90,25 120,25 120,20"/><text text-anchor="middle" x="105" y="18" font-size="10.00">顶墙</text></g>
 <g id="node5" class="node"><title>wall-b</title><polygon fill="none" stroke="black" points="90,135 90,140 120,140 120,135"/><text text-anchor="middle" x="105" y="149" font-size="10.00">底墙</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主控板', numeral: '10' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主控板', numeral: '10' }])
     expect(warnings).toEqual([])
     // 右上 45° 与上右边交于 (125,55)，沿 45° 外向 gap*√½≈7.1 → (132.1,47.9)。
     expect(out).toContain('<line x1="125" y1="55" x2="132.1" y2="47.9"')
@@ -479,14 +497,14 @@ describe('annotateSvgWithLeaderLines 真实轮廓锚点', () => {
     const ellipse = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
 <g id="node1" class="node"><title>e</title><ellipse cx="50" cy="50" rx="30" ry="20"/><text text-anchor="middle" x="50" y="54" font-size="10.00">圆盘</text></g>
 </svg>`
-    const annotated = annotateSvgWithLeaderLines(ellipse, [{ label: '圆盘', numeral: '10' }])
+    const annotated = annotateLegacy(ellipse, [{ label: '圆盘', numeral: '10' }])
     expect(annotated.warnings).toEqual([])
     expect(annotated.svg).toContain('<line x1="80" y1="50" x2="90" y2="50"')
 
     const degenerate = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
 <g id="node1" class="node"><title>y</title><ellipse cx="50" cy="50" rx="0" ry="20"/><text x="50" y="54" font-size="10.00">退化</text></g>
 </svg>`
-    const embedded = annotateSvgWithLeaderLines(degenerate, [{ label: '退化', numeral: '10' }])
+    const embedded = annotateLegacy(degenerate, [{ label: '退化', numeral: '10' }])
     expect(embedded.warnings).toHaveLength(1)
     expect(embedded.warnings[0]).toContain('缺少形状轮廓')
   })
@@ -496,7 +514,7 @@ describe('annotateSvgWithLeaderLines 真实轮廓锚点', () => {
     const svg = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
 <g id="node1" class="node"><title>d</title><polygon fill="none" points="0,0 10,10"/><text x="5" y="5" font-size="10.00">退化线</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '退化线', numeral: '10' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '退化线', numeral: '10' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="10" y1="5" x2="20" y2="5"')
   })
@@ -505,7 +523,7 @@ describe('annotateSvgWithLeaderLines 真实轮廓锚点', () => {
     const svg = `<svg width="0pt" height="0pt" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
 <g id="node1" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text x="50" y="54" font-size="10.00">主板</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }])
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral: '10' }])
     expect(warnings).toEqual([])
     expect(out).toContain('<line x1="70" y1="50" x2="80" y2="50"')
   })
@@ -517,12 +535,12 @@ describe('annotateSvgWithLeaderLines 净距与外推', () => {
 <g id="node1" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text x="50" y="54" font-size="10.00">主板</text></g>
 <g id="node2" class="node"><title>b</title><polygon fill="none" stroke="black" points="78,57 78,70 90,70 90,57"/><text x="84" y="68" font-size="10.00">相邻件</text></g>
 </svg>`
-    const zero = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], { clearanceMm: 0 })
+    const zero = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], { clearanceMm: 0 })
     expect(zero.warnings).toEqual([])
     expect(zero.svg).toContain('<line x1="70" y1="50" x2="80" y2="50"')
 
     // 3 毫米净距下右侧标号贴近相邻件（零重叠但净距不足），改走左侧。
-    const spaced = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], { clearanceMm: 3 })
+    const spaced = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], { clearanceMm: 3 })
     expect(spaced.warnings).toEqual([])
     expect(spaced.svg).not.toContain('<line x1="70" y1="50" x2="80" y2="50"')
     expect(spaced.svg).toContain('<line x1="30" y1="50" x2="20" y2="50"')
@@ -536,7 +554,7 @@ describe('annotateSvgWithLeaderLines 净距与外推', () => {
 <g id="node4" class="node"><title>top</title><polygon fill="none" stroke="black" points="40,20 40,35 60,35 60,20"/><text x="50" y="31" font-size="10.00">上挡</text></g>
 <g id="node5" class="node"><title>bottom</title><polygon fill="none" stroke="black" points="40,65 40,85 60,85 60,65"/><text x="50" y="78" font-size="10.00">下挡</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], {
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], {
       clearanceMm: 0.5,
       pushStepMm: 2,
       pushLimitMm: 30,
@@ -556,11 +574,72 @@ describe('annotateSvgWithLeaderLines 净距与外推', () => {
 <g id="node5" class="node"><title>bottom</title><polygon fill="none" stroke="black" points="40,65 40,85 60,85 60,65"/><text x="50" y="78" font-size="10.00">下挡</text></g>
 </svg>`
     for (const options of [{ pushStepMm: 0 }, { pushStepMm: 2, pushLimitMm: 0 }]) {
-      const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], options)
+      const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], options)
       expect(warnings).toEqual([])
       // 不进入外推：四向基准均冲突，改用斜向基准锚点 (70,40) → (77.1,32.9)。
       expect(out).toContain('<line x1="70" y1="40" x2="77.1" y2="32.9"')
     }
+  })
+})
+
+describe('annotateSvgWithLeaderLines 斜向优先', () => {
+  const BODY = node('a', '传感器', '40,-44 40,-12 120,-12 120,-44')
+
+  /** 提取第一条引线的端点。 */
+  function firstLeader(svgText: string): [number, number, number, number] {
+    const match = /<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)"[^>]*data-dsh-role="leader"/.exec(svgText)
+    expect(match).not.toBeNull()
+    return [Number(match?.[1]), Number(match?.[2]), Number(match?.[3]), Number(match?.[4])]
+  }
+
+  it('默认斜向优先：无遮挡节点的引线不与水平或垂直轴重合', () => {
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(
+      document(ROOT_GRAPHVIZ, BODY, GRAPHVIZ_FRAME),
+      [{ label: '传感器', numeral: '100' }],
+    )
+    expect(warnings).toEqual([])
+    const [x1, y1, x2, y2] = firstLeader(out)
+    expect(x1).not.toBe(x2)
+    expect(y1).not.toBe(y2)
+    const degrees = Math.abs((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI)
+    expect(Math.min(degrees, 180 - degrees)).toBeGreaterThanOrEqual(15)
+  })
+
+  it('四个斜向都被图线占用时回退正交并汇总提示', () => {
+    // 四条横线分别横穿右上、左上、右下、左下四条 45° 射线；正交走廊不在这些线上。
+    // 节点组经 translate(4 66) 换算，横线按组坐标写在斜向射线的中点上（根坐标 y=18.5/57.5）。
+    const blockers = [
+      edge('ne', '<path fill="none" stroke="black" d="M114,-47.5L136,-47.5"/>'),
+      edge('nw', '<path fill="none" stroke="black" d="M24,-47.5L48,-47.5"/>'),
+      edge('se', '<path fill="none" stroke="black" d="M114,-8.5L136,-8.5"/>'),
+      edge('sw', '<path fill="none" stroke="black" d="M24,-8.5L48,-8.5"/>'),
+    ].join('\n')
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(
+      document(ROOT_GRAPHVIZ, [BODY, blockers].join('\n'), GRAPHVIZ_FRAME),
+      [{ label: '传感器', numeral: '100' }],
+    )
+    expect(warnings).toEqual(['引线几何：1 个节点的斜向位置均被占用，已回退为正交引线'])
+    const [x1, y1, x2, y2] = firstLeader(out)
+    expect(x1 === x2 || y1 === y2).toBe(true)
+  })
+
+  it('斜向与正交都没有空间时退化为内嵌标号', () => {
+    const crowded = `<svg viewBox="0 0 150 150" xmlns="http://www.w3.org/2000/svg">
+<g id="node1" class="node"><title>core</title><polygon fill="none" stroke="black" points="50,50 50,100 100,100 100,50"/><text text-anchor="middle" x="75" y="79" font-size="10.00">主控板</text></g>
+<g id="node2" class="node"><title>wall-r</title><polygon fill="none" stroke="black" points="95,60 95,90 140,90 140,60"/><text text-anchor="middle" x="117" y="79" font-size="10.00">右墙</text></g>
+<g id="node3" class="node"><title>wall-l</title><polygon fill="none" stroke="black" points="5,60 5,90 45,90 45,60"/><text text-anchor="middle" x="25" y="79" font-size="10.00">左墙</text></g>
+<g id="node4" class="node"><title>wall-t</title><polygon fill="none" stroke="black" points="40,5 40,45 110,45 110,5"/><text text-anchor="middle" x="75" y="29" font-size="10.00">顶墙</text></g>
+<g id="node5" class="node"><title>wall-b</title><polygon fill="none" stroke="black" points="40,105 40,145 110,145 110,105"/><text text-anchor="middle" x="75" y="129" font-size="10.00">底墙</text></g>
+</svg>`
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(crowded, [{ label: '主控板', numeral: '10' }])
+    expect(out).not.toContain('<line ')
+    expect(out).toContain('主控板 (10)')
+    expect(warnings).toEqual(['节点 "core" 周边无引线空间，标号 10 已内嵌'])
+    // 回退到历史正交优先后，斜向二次扫描同样失败，仍走内嵌。
+    const legacy = annotateSvgWithLeaderLines(crowded, [{ label: '主控板', numeral: '10' }], { geometry: 'orthogonal-first' })
+    expect(legacy.svg).not.toContain('<line ')
+    expect(legacy.svg).toContain('主控板 (10)')
+    expect(legacy.warnings).toEqual(['节点 "core" 周边无引线空间，标号 10 已内嵌'])
   })
 })
 
@@ -569,6 +648,8 @@ describe('resolveLeaderOptions', () => {
     expect(resolveLeaderOptions({}, 'flowchart')).toEqual({ clearanceMm: 1.5 })
     expect(resolveLeaderOptions({ leaderClearanceMm: 2, leaderPushStepMm: 3, leaderPushLimitMm: 20 }, 'block_diagram'))
       .toEqual({ clearanceMm: 2, pushStepMm: 3, pushLimitMm: 20 })
+    expect(resolveLeaderOptions({ leaderGeometry: 'orthogonal-first' }, 'block_diagram'))
+      .toEqual({ clearanceMm: 0.5, geometry: 'orthogonal-first' })
   })
 
   it('未知图型回落引线标号档位默认值', () => {

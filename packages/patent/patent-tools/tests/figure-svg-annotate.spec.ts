@@ -5,6 +5,24 @@ import {
 } from '../src/figure/svg-annotate.ts'
 import { annotateSvgWithLeaderLines } from '../src/figure/leader-line.ts'
 
+type AnnotateOptions = NonNullable<Parameters<typeof annotateSvgWithLeaderLines>[2]>
+
+/**
+ * 本文件锁定正交优先的坐标与扩边行为；斜向优先的放置顺序由
+ * `figure-leader-line.spec.ts` 的专项用例覆盖。
+ * @param svgText - 输入 SVG。
+ * @param references - 参考标号。
+ * @param options - 可选的净距与外推参数。
+ * @returns 标注结果。
+ */
+function annotateLegacy(
+  svgText: string,
+  references: Parameters<typeof annotateSvgWithLeaderLines>[1],
+  options: AnnotateOptions = {},
+) {
+  return annotateSvgWithLeaderLines(svgText, references, { ...options, geometry: 'orthogonal-first' })
+}
+
 /** Graphviz 风格的两文本元素 SVG（其一含 tspan 多行）。 */
 const SVG = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
@@ -250,7 +268,7 @@ function numeralsInsideCanvas(svg: string): boolean {
 describe('annotateSvgWithLeaderLines', () => {
   it('WASM 与 CLI 采样结构均在轮廓外侧画引线 + 图外标号，标签保持无标号', () => {
     for (const fixture of [WASM_GRAPH_SVG, CLI_GRAPH_SVG]) {
-      const { svg, warnings } = annotateSvgWithLeaderLines(fixture, [
+      const { svg, warnings } = annotateLegacy(fixture, [
         { label: '温度传感器', numeral: '100' },
         { label: '控制单元', numeral: '200' },
       ])
@@ -265,7 +283,7 @@ describe('annotateSvgWithLeaderLines', () => {
   })
 
   it('引线从轮廓边缘出发、标号位于线端外侧（右向优先）', () => {
-    const { svg } = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
+    const { svg } = annotateLegacy(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     // 节点 bbox [10,10]-[110,50]，右向：线 [110,30]→[120,30]，标号在线端外侧。
     expect(svg).toContain('<line x1="110" y1="30" x2="120" y2="30"')
     expect(svg).toMatch(/<text x="123" y="33\.5" [^>]*>100<\/text>/)
@@ -283,14 +301,14 @@ describe('annotateSvgWithLeaderLines', () => {
 </g>
 </svg>`,
     )
-    const { svg, warnings } = annotateSvgWithLeaderLines(twoControllers, [{ label: '控制单元', numeral: '300' }])
+    const { svg, warnings } = annotateLegacy(twoControllers, [{ label: '控制单元', numeral: '300' }])
     expect(svg.match(/<line /g)?.length).toBe(2)
     expect(svg.match(/>300<\/text>/g)?.length).toBe(2)
     expect(warnings).toEqual([])
   })
 
   it('未命中参考进入 warnings', () => {
-    const { svg, warnings } = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: 'Ghost', numeral: '30' }])
+    const { svg, warnings } = annotateLegacy(WASM_GRAPH_SVG, [{ label: 'Ghost', numeral: '30' }])
     expect(svg).not.toContain('<line ')
     expect(warnings).toEqual(['参考 "Ghost" 未命中任何节点'])
   })
@@ -300,7 +318,7 @@ describe('annotateSvgWithLeaderLines', () => {
       '<ellipse fill="none" stroke="black" cx="60" cy="85" rx="45" ry="18"/>',
       '',
     )
-    const { svg, warnings } = annotateSvgWithLeaderLines(noShape, [{ label: '控制单元', numeral: '30' }])
+    const { svg, warnings } = annotateLegacy(noShape, [{ label: '控制单元', numeral: '30' }])
     expect(svg).toContain('控制单元 (30)')
     expect(svg).not.toContain('<line ')
     expect(warnings).toEqual(['节点 "controller" 缺少形状轮廓，标号 30 已内嵌'])
@@ -334,33 +352,33 @@ describe('annotateSvgWithLeaderLines', () => {
 <text text-anchor="middle" x="75" y="129" font-size="10.00">底墙</text>
 </g>
 </svg>`
-    const { svg, warnings } = annotateSvgWithLeaderLines(crowded, [{ label: '主控板', numeral: '10' }])
+    const { svg, warnings } = annotateLegacy(crowded, [{ label: '主控板', numeral: '10' }])
     expect(svg).not.toContain('<line ')
     expect(svg).toContain('主控板 (10)')
     expect(warnings).toEqual(['节点 "core" 周边无引线空间，标号 10 已内嵌'])
   })
 
   it('复用 svg-annotate 的输入安全校验：ENTITY/CDATA/非 SVG/过大/空字段均拒绝', () => {
-    expect(() => annotateSvgWithLeaderLines('<!ENTITY x "y"><svg></svg>', [{ label: 'a', numeral: '1' }])).toThrow(/不安全/)
-    expect(() => annotateSvgWithLeaderLines('<svg><![CDATA[x]]></svg>', [])).toThrow(/不安全/)
-    expect(() => annotateSvgWithLeaderLines('<html></html>', [])).toThrow(/非 SVG/)
+    expect(() => annotateLegacy('<!ENTITY x "y"><svg></svg>', [{ label: 'a', numeral: '1' }])).toThrow(/不安全/)
+    expect(() => annotateLegacy('<svg><![CDATA[x]]></svg>', [])).toThrow(/不安全/)
+    expect(() => annotateLegacy('<html></html>', [])).toThrow(/非 SVG/)
     expect(() =>
-      annotateSvgWithLeaderLines(`<svg>${'x'.repeat(DEFAULT_SVG_MAX_BYTES + 1)}</svg>`, []),
+      annotateLegacy(`<svg>${'x'.repeat(DEFAULT_SVG_MAX_BYTES + 1)}</svg>`, []),
     ).toThrow(/过大/)
-    expect(() => annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: ' ', numeral: '1' }])).toThrow(/label 不能为空/)
-    expect(() => annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: 'a', numeral: ' ' }])).toThrow(/numeral 不能为空/)
+    expect(() => annotateLegacy(WASM_GRAPH_SVG, [{ label: ' ', numeral: '1' }])).toThrow(/label 不能为空/)
+    expect(() => annotateLegacy(WASM_GRAPH_SVG, [{ label: 'a', numeral: ' ' }])).toThrow(/numeral 不能为空/)
   })
 
   it('无参考时原样返回；SVG 片段注入在根元素闭合前', () => {
-    expect(annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [])).toEqual({ svg: WASM_GRAPH_SVG, warnings: [], matchedReferences: 0 })
-    const { svg } = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
+    expect(annotateLegacy(WASM_GRAPH_SVG, [])).toEqual({ svg: WASM_GRAPH_SVG, warnings: [], matchedReferences: 0 })
+    const { svg } = annotateLegacy(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     const leaderGroup = svg.indexOf('<g id="leader-lines">')
     expect(leaderGroup).toBeGreaterThan(-1)
     expect(svg.indexOf('</svg>')).toBeGreaterThan(leaderGroup)
   })
 
   it('右向标号越出画布时扩展画布：标号与引线完整可见，大幅扩边告警', () => {
-    const { svg, warnings } = annotateSvgWithLeaderLines(TIGHT_RIGHT_SVG, [{ label: '温度传感器', numeral: '100' }])
+    const { svg, warnings } = annotateLegacy(TIGHT_RIGHT_SVG, [{ label: '温度传感器', numeral: '100' }])
     // 单边扩边 18%（>15% 阈值）→ B3 告警（同一物理页面下字号会被压细）。
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('扩边')
@@ -373,7 +391,7 @@ describe('annotateSvgWithLeaderLines', () => {
   })
 
   it('左向标号越出画布左边界时把 viewBox 起点左移，其余内容不动', () => {
-    const { svg, warnings } = annotateSvgWithLeaderLines(TIGHT_LEFT_SVG, [{ label: '靶件', numeral: '100' }])
+    const { svg, warnings } = annotateLegacy(TIGHT_LEFT_SVG, [{ label: '靶件', numeral: '100' }])
     // 单边扩边 20%（>15% 阈值）→ B3 告警。
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('扩边')
@@ -385,7 +403,7 @@ describe('annotateSvgWithLeaderLines', () => {
   })
 
   it('标号未越界时画布与尺寸属性原样保留', () => {
-    const { svg } = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
+    const { svg } = annotateLegacy(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     expect(declaredCanvas(svg)).toEqual({ minX: 0, minY: 0, width: 150, height: 120 })
     expect(svg).toContain('width="150pt"')
     expect(svg).toContain('viewBox="0 0 150 120"')
@@ -399,7 +417,7 @@ describe('annotateSvgWithLeaderLines', () => {
 <text text-anchor="middle" x="60" y="34" font-size="10.00">A</text>
 </g>
 </svg>`
-    const { svg, warnings } = annotateSvgWithLeaderLines(noCanvas, [{ label: 'A', numeral: '10' }])
+    const { svg, warnings } = annotateLegacy(noCanvas, [{ label: 'A', numeral: '10' }])
     expect(warnings).toEqual([])
     expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg">')
     expect(svg).toContain('<line ')
@@ -410,8 +428,8 @@ describe('annotateSvgWithLeaderLines', () => {
       { label: '温度传感器', numeral: '100' },
       { label: '控制单元', numeral: '200' },
     ]
-    const first = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, references)
-    const second = annotateSvgWithLeaderLines(first.svg, references)
+    const first = annotateLegacy(WASM_GRAPH_SVG, references)
+    const second = annotateLegacy(first.svg, references)
     expect(second.svg.match(/<g id="leader-lines">/g)?.length).toBe(1)
     expect(second.svg.match(/<line /g)?.length).toBe(2)
     expect(second.svg.match(/>100<\/text>/g)?.length).toBe(1)
@@ -423,7 +441,7 @@ describe('annotateSvgWithLeaderLines', () => {
   it('内嵌标注的 SVG 改用引线模式：既有内嵌标号被清理，只剩外置标号', () => {
     const embedded = annotateSvg(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     expect(embedded.svg).toContain('温度传感器 (100)')
-    const { svg, warnings } = annotateSvgWithLeaderLines(embedded.svg, [{ label: '温度传感器', numeral: '100' }])
+    const { svg, warnings } = annotateLegacy(embedded.svg, [{ label: '温度传感器', numeral: '100' }])
     expect(svg).not.toContain('(100)')
     expect(svg.match(/<line /g)?.length).toBe(1)
     expect(svg).toContain('>100</text>')
@@ -431,7 +449,7 @@ describe('annotateSvgWithLeaderLines', () => {
   })
 
   it('引线标注的 SVG 改用内嵌模式：引线组被移除，只剩内嵌标号', () => {
-    const leader = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
+    const leader = annotateLegacy(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     const { svg } = annotateSvg(leader.svg, [{ label: '温度传感器', numeral: '100' }])
     expect(svg).not.toContain('leader-lines')
     expect(svg).not.toContain('<line ')

@@ -25,7 +25,7 @@ import { expandSectionSource, SectionSourceError, type SectionSourcePorts } from
 import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
 import type { SectionFigureJson } from '../src/figure/vector-figure-build.ts'
 import { vectorFigureSvg } from '../src/figure/vector-figure.ts'
-import { checkFigureRendering } from '../src/figure/render-check.ts'
+import { blockingFindings, checkFigureRendering } from '../src/figure/render-check.ts'
 
 /**
  * 真实 FreeCAD 端到端 smoke：仅在本机装有 freecadcmd 时运行（无 FreeCAD 环境
@@ -1186,11 +1186,12 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section source (needs `freecadcmd` in
     expect(longestToOutline).toBeLessThan(1e-5)
   }, 180_000)
 
-  it('展开后的输入直接落图：渲染复核没有任何发现', async () => {
+  it('展开后的输入直接落图：渲染复核没有阻断级发现', async () => {
     const expanded = await expandSectionSource(sourceInput(), { ports, cwd: import.meta.dirname, artifactDir: outDir })
     const build = buildVectorFigure('cross_section', { sections: expanded.sections })
     const report = checkFigureRendering(vectorFigureSvg(build.spec, '剖视图'))
-    expect(report.findings).toEqual([])
+    // 剖视标号由调用方给坐标，水平引线只触发提示级 leader-angle。
+    expect(blockingFindings(report)).toEqual([])
   }, 180_000)
 
   it('声明的零件尺寸与模型包围盒不符时当场报错（挡住单位读错）', async () => {

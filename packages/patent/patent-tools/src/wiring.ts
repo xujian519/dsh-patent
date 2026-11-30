@@ -591,6 +591,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
     ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
+    ...defined('leaderGeometry', wiring.config.figureLeaderGeometry),
     ...defined('pageSize', wiring.config.figurePageSize),
     ...defined('orientation', wiring.config.figureOrientation),
     ...defined('dpi', wiring.config.figureDpi),
@@ -604,6 +605,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
     ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
+    ...defined('leaderGeometry', wiring.config.figureLeaderGeometry),
   }))
   // 渲染复核:量测已生成的 SVG 附图(标号是否被线条贯穿、点划线是否被实线覆盖、相邻
   // 零件剖面线是否可区分、内容是否越出画布)。生成后的自动复核在生成工具内部完成,

@@ -305,7 +305,7 @@
 
 **PR-3 状态：已推送（#1045），base 已随 PR-2 合入改为 master，待 CI。** 内容为 W3-1 斜向优先 + W3-2 引线角度检查；`Config.figureLeaderGeometry` 缺省 `diagonal-first`，斜向全占用时回退正交并汇总提示；`verify_patent_figure` 新增提示级 `leader-angle`。门禁：`tsc -p packages/patent/patent-tools --noEmit`、`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs` 均通过；patent-tools 134 文件 2645 用例通过；`figure-render-regression` 快照重录。
 
-**PR-4 状态：已推送（#1047，draft，栈在 PR-3 上）。** 内容为 W4-1 剖面线避让、W4-2 最小实测字高、W4-3 视图名上图；剖视图在引线排布后按 `figureLeaderClearanceMm` 剔除走廊内剖面线段，`verify_patent_figure` 新增提示级 `leader-over-hatch`；落版按「声明字号与图内最小实测字号的较小值」核算，`Config.figureMinCharHeightMm` 为中国档案补字高下限，结构线稿传入件号字号；直绘图型的显式 `view_name` 画在绘图区上方（`data-dsh-role="view-name"`，交付复核按必需词语豁免）。门禁：patent-tools 136 文件 2662 用例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs`、`pnpm run duplication` 通过；改动文件按 per-file 100% 覆盖率复核（`submission-page`、`render-check-findings`、`section-diagram`、`vector-figure`、`vector-figure-build`）。
+**PR-4 状态：已推送（#1047，draft，栈在 PR-3 上）。** 内容为 W4-1 剖面线避让、W4-2 最小实测字高、W4-3 视图名上图；剖视图在引线排布后按 `figureLeaderClearanceMm` 剔除走廊内剖面线段，`verify_patent_figure` 新增提示级 `leader-over-hatch`；落版按「声明字号与图内最小实测字号的较小值」核算，`Config.figureMinCharHeightMm` 为中国档案补字高下限，结构线稿传入件号字号；直绘图型的显式 `view_name` 画在绘图区上方（`data-dsh-role="view-name"`，交付复核按必需词语豁免）。门禁：patent-tools 136 文件 2663 用例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs`、`pnpm run duplication` 通过；改动文件按 per-file 100% 覆盖率复核（`submission-page`、`render-check-findings`、`section-diagram`、`vector-figure`、`vector-figure-build`）。
 
 ## 9. 风险与回滚
 

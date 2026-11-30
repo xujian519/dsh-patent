@@ -121,6 +121,27 @@ describe('verify_patent_figure', () => {
     }
   })
 
+  it('交付复核按专利类型与目标法域分级：实用新型照片阻断、pct 横向降为提示', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
+    const ctx = await ctxWith(dir)
+    try {
+      writeFileSync(join(dir, 'fig1.svg'), svg('<image href="photo.png" width="10" height="10"/>'))
+      const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-adv'), name: 'verify_patent_figure', arguments: {
+        svg_path: 'fig1.svg',
+        delivery_review: true,
+        patent_type: 'utility_model',
+        target_office: 'pct',
+      } })
+      expect(result.isError).toBe(false)
+      const value = result as { value: { findings: { check: string; advisory?: boolean }[] } }
+      expect(value.value.findings.find(finding => finding.check === 'figure-photo')?.advisory).toBeUndefined()
+      expect(value.value.findings.find(finding => finding.check === 'figure-orientation')?.advisory).toBe(true)
+      expect(text(result)).toContain('（提示级：报告但不阻断交付）')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('文件缺失报 file_not_found，不安全 SVG 报 invalid_tool_input', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const ctx = await ctxWith(dir)

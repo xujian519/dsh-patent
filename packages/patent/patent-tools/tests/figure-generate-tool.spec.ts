@@ -788,6 +788,31 @@ describe('generate_patent_figure submission layout', () => {
     }
   })
 
+  it('cnipa 下 rotate_deg=90 给出「图顶朝右、改用 270」警告，产物仍按请求旋转', async () => {
+    const dir = tempDir()
+    try {
+      const sized = (spec: GraphvizRenderSpec) => {
+        const out = join(spec.outputDir, `${spec.filename}.${spec.format}`)
+        writeFileSync(out, '<svg width="200pt" height="120pt" viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10"/></g></svg>')
+        return Promise.resolve({ ok: true as const, path: out })
+      }
+      const tool = createGeneratePatentFigureTool({ render: sized, outputDir: dir, cwd: dir })
+      const value = await tool.execute({
+        figure_type: 'flowchart',
+        steps: flowSteps,
+        target_office: 'cnipa',
+        rotate_deg: 90,
+        persist_index: false,
+      }, exec) as { absolutePath: string; warnings: string[] }
+      expect(value.warnings.join('\n')).toContain('图顶朝右')
+      expect(value.warnings.join('\n')).toContain('rotate_deg=270')
+      // 警告不改变行为：落版仍按调用方给的 90° 旋转。
+      expect(readFileSync(value.absolutePath, 'utf8')).toContain('rotate(90)')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('非法 dpi 在工具层映射 invalid_tool_input', async () => {
     const dir = tempDir()
     try {
@@ -1468,6 +1493,83 @@ describe('generate_patent_figure：部署图面字号（小四／四号）', () 
         sections: { ...sections, label_font_size_mm: 5 },
       }, 'fontsec2')
       expect(readFileSync(join(outDir, 'fig1.svg'), 'utf8')).toContain('font-size="5"')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('generate_patent_figure：剖视零件标签只留标号', () => {
+  /** 一个 40×20 矩形零件；`hatch:'none'` 只画轮廓，避免剖面线提示干扰断言。 */
+  const part = (label: string | undefined, x: number) => ({
+    ...(label === undefined ? {} : { label }),
+    outline: [[x, 0], [x + 40, 0], [x + 40, 20], [x, 20]],
+    hatch: 'none' as const,
+  })
+
+  /** SVG 图面文字节点（`<title>` 不在内）。 */
+  const textNodes = (svg: string): string[] => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(match => match[1] ?? '')
+
+  it('中文 label 不落图，并返回定位到零件的提示', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'cross_section',
+        sections: { parts: [part('壳体', 0)] },
+      }, 'section-label-cjk')
+      expect(result.isError).toBe(false)
+      const svg = readFileSync(join(outDir, 'fig1.svg'), 'utf8')
+      expect(textNodes(svg).some(text => /[\u4e00-\u9fff]/.test(text))).toBe(false)
+      expect((valueOf(result) as { warnings: string[] }).warnings).toContainEqual(
+        expect.stringContaining('零件 #1 的 label「壳体」不是附图标记'),
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('纯数字标号落图，全角先归一，空 label 视同未给', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'cross_section',
+        sections: { parts: [part('12', 0), part('１２', 50), part('', 100), part(undefined, 150)] },
+      }, 'section-label-token')
+      expect(result.isError).toBe(false)
+      const texts = textNodes(readFileSync(join(outDir, 'fig1.svg'), 'utf8'))
+      expect(texts.filter(text => text === '12')).toHaveLength(2)
+      expect((valueOf(result) as { warnings: string[] }).warnings).not.toContainEqual(
+        expect.stringContaining('不是附图标记'),
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('数字后缀标号不落图：生成侧只认纯数字', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'cross_section',
+        sections: { parts: [part('12a', 0)] },
+      }, 'section-label-suffix')
+      expect(result.isError).toBe(false)
+      expect(textNodes(readFileSync(join(outDir, 'fig1.svg'), 'utf8'))).not.toContain('12a')
+      expect((valueOf(result) as { warnings: string[] }).warnings).toContainEqual(
+        expect.stringContaining('零件 #1 的 label「12a」不是附图标记'),
+      )
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

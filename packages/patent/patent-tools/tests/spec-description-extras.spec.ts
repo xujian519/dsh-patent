@@ -126,6 +126,16 @@ describe('checkUtilityModelFigureContent', () => {
     expect(checkUtilityModelFigureContent(text, 'invention')).toEqual([])
     expect(checkUtilityModelFigureContent('## 技术领域\n检测。', 'utility_model')).toEqual([])
   })
+
+  it('效果图之外只要有一幅结构图就不报，含物理量的结构件名不被当成性能图', () => {
+    const mixed = '## 附图说明\n图1为温度变化曲线图。\n图2为压力容器结构图。'
+    expect(checkUtilityModelFigureContent(mixed, 'utility_model')).toEqual([])
+  })
+
+  it('附图名全是效果、性能或关系类时 warning', () => {
+    const effectOnly = '## 附图说明\n图1为温度变化曲线图。\n图2为摩擦系数与转速关系图。\n图3为密封效果对比图。'
+    expect(checkUtilityModelFigureContent(effectOnly, 'utility_model')[0]?.rule).toBe('utility_model_figure_content')
+  })
 })
 
 describe('checkUtilityModelSubjectMatter', () => {

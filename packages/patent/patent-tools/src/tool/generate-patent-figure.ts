@@ -37,7 +37,7 @@ import { SectionSourceError, expandSectionSource } from '../figure/section-sourc
 import type { SectionSourceExpansion } from '../figure/section-source.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { FIGURE_TYPES } from './analyze-patent-figure.ts'
-import { assertViewName, collectComponents, collectFigureWording, dotDocumentTitle, inferFigureType, readNumerals, resolveFamilySeeds, toFigureType, vectorTitle } from './figure-input.ts'
+import { assertViewName, collectComponents, collectFigureWording, dotDocumentTitle, inferFigureType, normalizeSectionPartLabels, readNumerals, resolveFamilySeeds, toFigureType, vectorTitle } from './figure-input.ts'
 import type { DotFigureType, GeneratePatentFigureDeps, GeneratePatentFigureInput, GeneratePatentFigureOutput, NormalizedFigureInput, StructuralFigureInput } from './figure-input.ts'
 import type { SectionFigureJson } from '../figure/vector-figure-build.ts'
 import { buildOutput, indexAnalysis, registerFigureNumerals, renderGenerateFigureResult, upsertFigureIndex } from './figure-output.ts'
@@ -196,14 +196,17 @@ async function generateSingleFigure(
   const { deps, cwd, format } = context
   const outputDir = resolveFigureWriteDir(deps, cwd, input.case_id, 'generate_patent_figure')
   const figureNumber = resolveFigureNumber(input.figure_number)
-  const expanded = await withSectionSource(normalizeSingleFigure(input), {
+  // 零件标签的图面口径在模型 JSON 边界与 source 展开后各清洗一次：展开会把原 parts 带回。
+  const modelWarnings: string[] = []
+  const expanded = await withSectionSource(sanitizeSectionPartLabels(normalizeSingleFigure(input), modelWarnings), {
     deps,
     cwd,
     outputDir,
     figureNumber,
     signal: context.signal,
   })
-  const normalized = expanded.input
+  const expansionWarnings: string[] = []
+  const normalized = sanitizeSectionPartLabels(expanded.input, expansionWarnings)
   const vector = isVectorFigureType(normalized.figure_type)
   // 非 SVG 交付走 SVG 全链：中间产物是 SVG，落版/复核/转路径在其上生效，最后导出。
   const chain = needsSvgChain({
@@ -272,7 +275,7 @@ async function generateSingleFigure(
       resolveLeaderOptions(deps, normalized.figure_type),
     )
   }
-  result.warnings.push(...expanded.warnings)
+  result.warnings.push(...modelWarnings, ...expansionWarnings, ...expanded.warnings)
   result.warnings.push(...rendered.vectorWarnings)
   result.warnings.push(...figureWordingWarnings(
     rendered.vectorLabels ?? collectFigureWording(normalized),
@@ -382,6 +385,18 @@ function normalizeSingleFigure(input: ResolvedFigureInput): NormalizedFigureInpu
     connections: input.connections ?? [],
     tree: input.tree ?? [],
   }
+}
+
+/**
+ * 清洗单图输入里剖视零件的图面标签。
+ * @param input - 已归一的单图输入。
+ * @param warnings - 收集提示的数组。
+ * @returns 剖视标签已清洗的输入；无 `sections` 或无需清洗时原样返回。
+ */
+function sanitizeSectionPartLabels(input: NormalizedFigureInput, warnings: string[]): NormalizedFigureInput {
+  if (input.sections === undefined) return input
+  const sections = normalizeSectionPartLabels(input.sections, warnings)
+  return sections === input.sections ? input : { ...input, sections }
 }
 
 /**
@@ -598,7 +613,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
       caption_font_mm: { type: 'number', description: '图号字高（毫米，默认 4）；目标法域对图面文字有最小字高要求时用它调大，须为正数' },
       caption_gap_mm: { type: 'number', description: '图号与图形之间的间距（毫米，默认 3），须为正数' },
       sheet_font_mm: { type: 'number', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
-      rotate_deg: { type: 'integer', enum: [0, 90, 180, 270], description: '落版时把图形绕绘图区中心顺时针旋转的角度（默认 0）：横长的图形配竖向版心时用 90，落版宽高随之互换；图号仍落在图形正下方' },
+      rotate_deg: { type: 'integer', enum: [0, 90, 180, 270], description: '落版时把图形绕绘图区中心顺时针旋转的角度（默认 0）：横长的图形配竖向版心时用 270（= 逆时针 90°，中国要求横放时图顶朝左），落版宽高随之互换；图号仍落在图形正下方' },
       require_explicit_hatch: { type: 'boolean', description: '剖视图（cross_section）专用，默认 false：true 时每个轮廓都必须显式给出 hatch（不被剖切的写 "none"），否则报错；缺省时未给的轮廓套用默认 45°/3 毫米并返回提示' },
       require_cutting_marks: { type: 'boolean', description: '剖视图（cross_section）专用，默认 false：true 时必须有剖切位置符号（sections.cutting_marks：剖切标记字母 + 剖切位置线 + 投射方向），否则报错；缺省时未给只作提示返回（剖切平面与对称面重合且视图在标准位置时可省略，GB/T 4458.6）' },
       persist_index: { type: 'boolean', description: '默认 true：写入附图索引（供 search_patent_figure 检索）' },

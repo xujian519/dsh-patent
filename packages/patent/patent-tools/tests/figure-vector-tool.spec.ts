@@ -448,7 +448,26 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
     }
   })
 
-  it('同名零件名落在多个轮廓上时提示改用 labels', async () => {
+  it('同一标号落在多个轮廓上时提示改用 labels', async () => {
+    const { dir, run } = await setup()
+    try {
+      const result = await run({
+        figure_type: 'cross_section',
+        sections: {
+          parts: [
+            { label: '12', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' },
+            { label: '12', outline: [[10, 0], [20, 0], [20, 10], [10, 10]], hatch: 'none' },
+          ],
+        },
+      }, 's3')
+      const payload = result.value as { warnings: string[] }
+      expect(payload.warnings.join('\n')).toContain('标号「12」出现在 2 个轮廓上')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('零件名写在 label 上时不落图，提示改用标号', async () => {
     const { dir, run } = await setup()
     try {
       const result = await run({
@@ -456,12 +475,12 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
         sections: {
           parts: [
             { label: '插头柄', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' },
-            { label: '插头柄', outline: [[10, 0], [20, 0], [20, 10], [10, 10]], hatch: 'none' },
           ],
         },
-      }, 's3')
+      }, 's3-name')
       const payload = result.value as { warnings: string[] }
-      expect(payload.warnings.join('\n')).toContain('零件名「插头柄」出现在 2 个轮廓上')
+      expect(payload.warnings.join('\n')).toContain('不是附图标记，未落图')
+      expect(payload.warnings.join('\n')).toContain('labels')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

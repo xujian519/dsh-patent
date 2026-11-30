@@ -222,7 +222,7 @@ function missingHatchIndexes(section: SectionFigureJson): number[] {
 }
 
 /**
- * 剖视图输入的图面检查：把「套用了默认剖面线」与「同一零件名被多个轮廓重复承载」
+ * 剖视图输入的图面检查：把「套用了默认剖面线」与「同一标号被多个轮廓重复承载」
  * 变成模型可见的提示 —— 二者都是图面上看不出来的输入错误。
  *
  * 不检查「多件剖面线取向相同」：镜像成对的上下两半、同一零件的多段轮廓都必须取向
@@ -251,8 +251,8 @@ function sectionWarnings(section: SectionFigureJson): string[] {
   for (const [label, indexes] of byLabel) {
     if (indexes.length < 2) continue
     warnings.push(
-      `零件名「${label}」出现在 ${String(indexes.length)} 个轮廓上（${partNumbers(indexes)}）：`
-      + '本字段按轮廓各画一处标号（数字在轮廓右上角之外）；同一零件的多个轮廓请改用 labels 指定唯一落点',
+      `标号「${label}」出现在 ${String(indexes.length)} 个轮廓上（${partNumbers(indexes)}）：`
+      + '本字段按轮廓各画一处标号（标号在轮廓右上角之外）；同一零件的多个轮廓请改用 labels 指定唯一落点',
     )
   }
   return warnings

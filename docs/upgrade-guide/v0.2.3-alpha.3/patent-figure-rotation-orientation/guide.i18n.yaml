@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/patent-figure-rotation-orientation/guide.md
+/:
+  en: 8248518596f47b99
+  zh: 6954cadd803577bf
+/figure-rotation-warns-when-the-top-faces-the-wrong-way:
+  en: 68b2aa285f1b11a0
+  zh: d47fe997921f522c
+/figure-rotation-warns-when-the-top-faces-the-wrong-way/change:
+  en: b70114f355946c73
+  zh: b024806b73b3de8e
+/figure-rotation-warns-when-the-top-faces-the-wrong-way/migration:
+  en: d18b57c504dfd3b4
+  zh: 845fc6fad395300d

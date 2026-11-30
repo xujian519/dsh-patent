@@ -93,3 +93,24 @@ AND a token absent from every figure is reported as missing rather than silently
 WHEN the referenced numeral has four digits
 THEN it participates in cross-figure comparison
 AND a four-digit number in the 1900–2099 range that follows date wording such as `申请日(2023)` is treated as a year, not as a reference numeral.
+
+### Requirement: Section-diagram part labels are numeral slots
+
+A cross-section part's `label` SHALL carry a reference numeral only. The drawing SHALL NOT render any other text from that field: text that is not a plain numeral, including a part name or a letter-suffixed numeral such as `12a`, is removed from the drawing data and reported in `warnings` with the part position. A part name belongs in the numeral table or component list; a part spanning several outlines places its single numeral through `labels[]`.
+
+#### Scenario: Part name stays off the sheet
+
+WHEN a cross-section passes `label: "壳体"`
+THEN the emitted SVG contains no `壳体` text
+AND the warning names the part and points at the numeral table and `labels[]`.
+
+#### Scenario: Full-width numeral is normalized
+
+WHEN a part passes `label: "１２"`
+THEN the sheet carries `12`.
+
+#### Scenario: Repeated numeral across outlines
+
+WHEN two outlines carry the same numeral
+THEN a warning reports how many outlines share it
+AND suggests `labels[]` for one placement.

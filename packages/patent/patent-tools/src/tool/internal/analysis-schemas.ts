@@ -23,10 +23,12 @@ export const REPORT_TAIL_FIELDS = {
   consistent: { type: 'boolean', required: true },
 } as const
 
-/** 发现条目的通用字段：检查名与说明。 */
+/** 发现条目的通用字段：检查名与说明，可选提示级标记。 */
 export const FINDING_FIELDS = {
   check: { type: 'string', required: true },
   message: { type: 'string', required: true },
+  /** 提示级：报告但不阻断交付；缺省为阻断级。 */
+  advisory: { type: 'boolean' },
 } as const
 
 /** `findingListSchema` 的输出形状：固定数组外壳，条目字段由调用方给。 */

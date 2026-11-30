@@ -286,6 +286,52 @@ describe('generate_structure_figure 落版', () => {
     }
   })
 
+  it('rotate_deg=270 时视图绕绘图区中心逆时针立起，宽高互换', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const { render } = okRenderer({ svg: '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10"/></g></svg>' })
+    try {
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: outDir, cwd: dir, targetOffice: 'cnipa' })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
+        model_path: model,
+        views: ['iso'],
+        target_office: 'cnipa',
+        rotate_deg: 270,
+      }, 's-rotate') as { isError: boolean; value: { layout?: { placedWidthMm: number; placedHeightMm: number }; warnings: string[] } }
+      expect(result.isError).toBe(false)
+      const layout = result.value.layout
+      expect(layout?.placedWidthMm).toBeLessThan(layout?.placedHeightMm ?? 0)
+      expect(result.value.warnings.join('\n')).not.toContain('倒置')
+      expect(readFileSync(join(outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).toContain('rotate(270)')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rotate_deg=90 时给出「图顶朝右、改用 270」的落版警告', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const { render } = okRenderer({ svg: '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10"/></g></svg>' })
+    try {
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: outDir, cwd: dir, targetOffice: 'cnipa' })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
+        model_path: model,
+        views: ['iso'],
+        target_office: 'cnipa',
+        rotate_deg: 90,
+      }, 's-rotate-warn') as { isError: boolean; value: { warnings: string[] } }
+      expect(result.isError).toBe(false)
+      expect(result.value.warnings.join('\n')).toContain('图顶朝右')
+      expect(result.value.warnings.join('\n')).toContain('落版：')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('配置缩印线宽下限时，细线视图在落版前量测并警告', async () => {
     const dir = tempDir()
     const outDir = join(dir, 'figs')

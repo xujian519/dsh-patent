@@ -5,6 +5,7 @@
  */
 
 import { parseCnNumber } from '@deepseek-ai/dsh-patent-core'
+import { NUMERAL_REF_SOURCE, extractBracketedRefs, normalizeNumeral } from '../figure/numeral-token.ts'
 import type { FigureAnalysisResult, NumeralTableItem, SpecViolation } from './spec-types.ts'
 import { sectionBodies } from './spec-placeholder.ts'
 
@@ -166,7 +167,8 @@ export function checkFigureMarkConsistency(
   for (const f of figureAnalysis) {
     if (!f.usable) continue
     for (const c of f.components ?? []) {
-      if (/^\d+$/.test(c.refNumber)) figureMarks.add(c.refNumber)
+      const ref = normalizeNumeral(c.refNumber)
+      if (ref !== undefined) figureMarks.add(ref)
     }
   }
   if (figureMarks.size === 0) return violations
@@ -184,7 +186,7 @@ export function checkFigureMarkConsistency(
   }
 
   const listedMarks = new Set<string>()
-  const markPattern = /(?:^|[；;\n，,：:])\s*(\d+)\s*[-–—]/g
+  const markPattern = new RegExp(`(?:^|[；;\n，,：:])\\s*(${NUMERAL_REF_SOURCE})\\s*[-–—]`, 'gu')
   let match: RegExpExecArray | null
   while ((match = markPattern.exec(drawingSection)) !== null) {
     const mark = match[1]
@@ -275,8 +277,8 @@ export function checkNumeralTableCoverage(
   for (const figure of figureAnalysis) {
     if (!figure.usable) continue
     for (const component of figure.components ?? []) {
-      const ref = component.refNumber.trim()
-      if (/^\d+$/.test(ref)) figureMarks.add(ref)
+      const ref = normalizeNumeral(component.refNumber)
+      if (ref !== undefined) figureMarks.add(ref)
     }
   }
   const missing = [...figureMarks].filter(ref => !registered.has(ref))
@@ -431,7 +433,7 @@ export function knownFigureNumbers(text: string, figureAnalysis?: FigureAnalysis
 /** 标号是否以独立数字 token 出现在给定文本中（避免把 2100 里的 100 当作标号）。 */
 function mentionedAsToken(text: string, numeral: string): boolean {
   if (text === '') return false
-  return new RegExp(`(^|[^\\d])${numeral}([^\\d]|$)`).test(text)
+  return new RegExp(`(^|[^0-9A-Za-z])${numeral}(?![0-9A-Za-z])`).test(text)
 }
 
 /**
@@ -441,15 +443,7 @@ function mentionedAsToken(text: string, numeral: string): boolean {
  */
 export function extractClaimMarks(claims: string | undefined): string[] {
   if (claims === undefined || claims === '') return []
-  const marks: string[] = []
-  const pattern = /[（(]\s*(\d{1,4})\s*[）)]/g
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(claims)) !== null) {
-    const mark = match[1]
-    /* v8 ignore next -- the mark pattern always captures the mark group. */
-    if (mark !== undefined && !marks.includes(mark)) marks.push(mark)
-  }
-  return marks
+  return extractBracketedRefs(claims)
 }
 
 /**

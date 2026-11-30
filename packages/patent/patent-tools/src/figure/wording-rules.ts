@@ -21,6 +21,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/wording-rules
  */
 
+import { NUMERAL_REF_SOURCE, isNumeralToken } from './numeral-token.ts'
+
 /** 非必需注释的特征与命中说明。 */
 const ANNOTATION_PATTERNS: readonly { pattern: RegExp; hint: string }[] = [
   { pattern: /^(?:注|注意|说明|备注|提示)\s*[:：]/, hint: '注释前缀' },
@@ -34,7 +36,7 @@ const ANNOTATION_PATTERNS: readonly { pattern: RegExp; hint: string }[] = [
 const FIGURE_NUMBER_PATTERN = /^(?:图\s*\d+[a-z]?|fig(?:ure)?\.?\s*\d+[a-z]?)$/i
 
 /** 与数字连用的括号、引号（PCT 实施细则 11.13(e)、37 CFR 1.84(p)(1) 禁止）。 */
-const BRACKETED_NUMERAL_PATTERN = /[（(【\[「『"'“”‘’]\s*\d{1,4}\s*[）)】\]」』"“”‘’]/
+const BRACKETED_NUMERAL_PATTERN = new RegExp(`[（(【\\[「『"'“”‘’]\\s*${NUMERAL_REF_SOURCE}\\s*[）)】\\]」』"“”‘’]`)
 
 /** 中文（含全角标点）字符判定。 */
 const CJK_PATTERN = /[\u3000-\u9fff\uff00-\uffef]/
@@ -109,7 +111,7 @@ export function figureWordingWarnings(labels: readonly string[], numerals: reado
   }
   for (const numeral of numerals) {
     const text = String(numeral).trim()
-    if (text !== '' && !/^\d+$/.test(text)) warnings.push(numeralWarning(text))
+    if (text !== '' && !isNumeralToken(text)) warnings.push(numeralWarning(text))
   }
   return [...new Set(warnings)]
 }

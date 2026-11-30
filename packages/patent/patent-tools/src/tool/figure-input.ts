@@ -25,6 +25,7 @@ import type {
 } from '../figure/dot-builder.ts'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../figure/graphviz-renderer.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
+import { isNumeralToken, normalizeNumeral } from '../figure/numeral-token.ts'
 import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
 import type { ExportFigurePort, OutlineTextPort } from '../figure/inkscape-renderer.ts'
 import type { FigureTargetOffice } from '../figure/office-profile.ts'
@@ -187,7 +188,7 @@ type SharedFigureInputFields = {
 export type GeneratePatentFigurePanelInput = SharedFigureInputFields & {
   /** 面板后缀（字母/数字/下划线/连字符，如 A → fig1A.svg）。 */
   suffix: string
-  /** 面板显式标号（组件 id → 标号；优先于顶层 numerals 与家族种子）。 */
+  /** 面板显式标号（组件 id → 标号：1–4 位纯数字或以字母开头的占位标号；优先于顶层 numerals 与家族种子）。 */
   numerals?: { [key: string]: JsonValue }
 }
 
@@ -204,7 +205,7 @@ export type GeneratePatentFigureInput = SharedFigureInputFields & {
    * 非空时只替换视图名。不能含换行，去掉首尾空白后不超过 200 个字符。
    */
   view_name?: string
-  /** 显式标号（组件 id → 标号；跨图同件同号续接）。 */
+  /** 显式标号（组件 id → 标号：1–4 位纯数字或以字母开头的占位标号；跨图同件同号续接）。 */
   numerals?: { [key: string]: JsonValue }
   numeral_start?: number
   numeral_step?: number
@@ -634,9 +635,15 @@ export function dotDocumentTitle(
  * 把模型传入的 numerals 映射窄化为 dot builder 接受的字符串值映射。
  * schema 对值保持开放（模型常传数字），因此非标量值在此按字段名报错，
  * 而不是让 builder 抛出裸 `TypeError`。
+ *
+ * 标号以数字开头时在此处只接受纯数字（全角先归一）：`1a`、`10-1` 这类「数字 + 后缀」
+ * 写法既写不进统一词法，又会被下游当成另一个号（或整个退出一致性校验），在输入处
+ * 报错而不是落图后再以「图中无此号」的远端症状出现。字母前缀的电学/结构占位标号
+ * （`S101`、`U1`）保持原有行为：照常标注，由图面用语检查按「应当使用阿拉伯数字」警告。
  * @param raw - 工具输入里的 numerals 映射。
  * @param label - 归属说明（顶层或面板后缀），用于错误定位。
- * @returns 组件 id → 标号字符串（id 已清洗）。
+ * @returns 组件 id → 标号字符串（id 已清洗，全角数字已归一）。
+ * @throws PatentToolError(`invalid_tool_input`) 值不是标量，或以数字开头但不是 1–4 位纯数字时。
  */
 export function readNumerals(raw: unknown, label: string): Record<string, string> {
   const numerals: Record<string, string> = {}
@@ -645,6 +652,15 @@ export function readNumerals(raw: unknown, label: string): Record<string, string
       throw new PatentToolError('invalid_tool_input', `${label} numerals["${id}"] 必须是标号字符串或数字，收到 ${JSON.stringify(value)}`, {
         tool: 'generate_patent_figure',
       })
+    }
+    const text = String(value).trim().normalize('NFKC')
+    if (/^\d/.test(text) && !isNumeralToken(text)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `${label} numerals["${id}"] 以数字开头时必须是 1–4 位纯数字，收到 ${JSON.stringify(value)}：`
+        + '附图标记只写纯数字，字母后缀、连字符与括号都不进图面；需区分同级部件时请拆成各自独立的标号',
+        { tool: 'generate_patent_figure' },
+      )
     }
     let key: string
     try {
@@ -659,7 +675,7 @@ export function readNumerals(raw: unknown, label: string): Record<string, string
       throw error
       /* v8 ignore stop */
     }
-    numerals[key] = String(value)
+    numerals[key] = normalizeNumeral(text) ?? text
   }
   return numerals
 }

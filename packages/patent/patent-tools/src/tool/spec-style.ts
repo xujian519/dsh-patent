@@ -16,6 +16,7 @@
  */
 
 import { locateMatch } from '@deepseek-ai/dsh-patent-core'
+import { NUMERAL_REF_SOURCE } from '../figure/numeral-token.ts'
 import type { SpecViolation } from './spec-types.ts'
 
 /** The five specification parts whose headings 《专利法实施细则》第二十条 names. */
@@ -51,8 +52,8 @@ const NAME_BOUNDARIES = [
   '的', '与', '和', '及', '或',
 ]
 
-/** Parenthesized figure mark in the specification body: a Chinese name, then a bracketed number in either width. */
-const PARENTHESIZED_MARK = /[\u4e00-\u9fff]{2,20}[（(]\d{1,3}[）)]/g
+/** Parenthesized figure mark in the specification body: a Chinese name, then a bracketed numeral in either width. */
+const PARENTHESIZED_MARK = new RegExp(`[\\u4e00-\\u9fff]{2,20}[（(]${NUMERAL_REF_SOURCE}[）)]`, 'gu')
 
 /** Figure number written with a space after 图. */
 const SPACED_FIGURE_NUMBER = /图[ \t]+[\d一二三四五六七八九十]+/g
@@ -191,7 +192,7 @@ export function checkFigureMarkParentheses(text: string): SpecViolation[] {
   const violations: SpecViolation[] = []
   const seen = new Set<string>()
   for (const raw of text.match(PARENTHESIZED_MARK) ?? []) {
-    const match = /^(.*?)[（(](\d{1,3})[）)]$/.exec(raw)
+    const match = new RegExp(`^(.*?)[（(](${NUMERAL_REF_SOURCE})[）)]$`, 'u').exec(raw)
     /* v8 ignore next -- PARENTHESIZED_MARK guarantees the name and digits groups. */
     if (match === null) continue
     // oxlint-disable-next-line typescript/no-non-null-assertion -- the pattern always captures the name group.

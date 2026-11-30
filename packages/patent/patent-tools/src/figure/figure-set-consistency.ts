@@ -10,6 +10,7 @@
  */
 
 import { hasNumeralPrefix } from '@deepseek-ai/dsh-patent-core'
+import { capturedNumeral, compareNumerals, createBareRefPattern, createBracketedRefPattern, normalizeNumeral } from './numeral-token.ts'
 
 // 前缀词表与正文标号抽取共用 `patent-core` 的同一份实现，避免两处编号词分叉。
 export { hasNumeralPrefix }
@@ -19,36 +20,61 @@ function matchOffset(match: RegExpExecArray): number {
   return match.index
 }
 
+/** 日期语境词：出现在四位数字之前时，这个数字是年份而不是部件标号。 */
+const DATE_CONTEXT = /(?:申请|公开|公告|授权|优先权|专利|受理|提交|年|月|日)\s*$/
+
+/** 回看日期语境词的字符数（「申请日(2023)」里前文到标号不超过 3 个字符）。 */
+const DATE_CONTEXT_WINDOW = 12
+
 /**
- * 抽取权利要求/说明书中的纯数字附图标记（机械/实用新型口径：`壳体(10)`、`盖板20`）。
+ * 四位数字是否其实是年份。
+ *
+ * 标号词法放宽到四位后，`申请日(2023)` 这类写法会被抽成标号 2023，再在「图中无
+ * 此号」处报成假阳性。判据同时要求数值落在 1900–2099 与前文是日期语境，两者都
+ * 满足才当年份；`壳体(2023)` 这种没有日期语境的四位标号照常参与比对。
+ * @param token - 已归一的标号。
+ * @param before - 标号之前的原文。
+ * @returns 命中日期语境且数值落在年份区间时 true。
+ */
+function isYearLikeRef(token: string, before: string): boolean {
+  if (token.length !== 4) return false
+  const value = Number(token)
+  if (value < 1900 || value > 2099) return false
+  return DATE_CONTEXT.test(before.slice(-DATE_CONTEXT_WINDOW))
+}
+
+/**
+ * 抽取权利要求/说明书中的附图标记（机械/实用新型口径：`壳体(10)`、`盖板20`、`阀座(1a)`）。
+ *
+ * 标号词法来自 `numeral-token`：检查侧接受字母后缀，使真实文本中的 `1a` 能被
+ * 抽取出来参与比对，而不是静默退出校验。
  * @param text - 权利要求书或说明书正文。
  * @param limit - 最多收集的标记数。
- * @returns 去重升序的标记数字。
+ * @returns 去重并按标号数值升序排列的标记。
  */
-export function extractClaimNumeralRefs(text: string | undefined, limit = 40): number[] {
+export function extractClaimNumeralRefs(text: string | undefined, limit = 40): string[] {
   if (text === undefined || text === '') return []
-  const found = new Set<number>()
-  // ① 括号形：`(10)` / `（10）`；`(?<!\d)`/`(?!\d)` 防四位年份被截出三位数字。
-  for (const match of text.matchAll(/(?<!\d)[（(]\s*(\d{1,3})\s*[)）](?!\d)/gu)) {
-    const digits = match[1]
-    /* v8 ignore next -- the pattern's only group always participates in a match */
-    if (digits === undefined) continue
-    if (hasNumeralPrefix(text.slice(0, matchOffset(match)))) continue
-    found.add(Number(digits))
-    if (found.size >= limit) return [...found].sort((a, b) => a - b)
+  const found = new Set<string>()
+  // ① 括号形：`(10)` / `（10）`；边界由共享词法提供，防四位年份被截出三位数字。
+  for (const match of text.matchAll(createBracketedRefPattern())) {
+    const token = capturedNumeral(match)
+    const before = text.slice(0, matchOffset(match))
+    if (hasNumeralPrefix(before) || isYearLikeRef(token, before)) continue
+    found.add(token)
+    if (found.size >= limit) return [...found].sort(compareNumerals)
   }
-  // ② 直连形：≥2 个汉字直接跟数字，其后是列举分隔符或行尾；只认枚举式裸标记，
+  // ② 直连形：≥2 个汉字直接跟标号，其后是列举分隔符或行尾；只认枚举式裸标记，
   //    避免把数量词/数值范围判成附图标记。
-  for (const match of text.matchAll(/[一-鿿]{2,}\s*(\d{1,3})(?=\s*(?:[，,；;、。：:]|$))/gmu)) {
-    const digits = match[1]
-    /* v8 ignore next -- the pattern's only group always participates in a match */
-    if (digits === undefined) continue
-    const digitsStart = matchOffset(match) + match[0].length - digits.length
-    if (hasNumeralPrefix(text.slice(0, digitsStart))) continue
-    found.add(Number(digits))
+  for (const match of text.matchAll(createBareRefPattern())) {
+    const raw = match.slice(1).join('')
+    const token = capturedNumeral(match)
+    const tokenStart = matchOffset(match) + match[0].length - raw.length
+    const before = text.slice(0, tokenStart)
+    if (hasNumeralPrefix(before) || isYearLikeRef(token, before)) continue
+    found.add(token)
     if (found.size >= limit) break
   }
-  return [...found].sort((a, b) => a - b)
+  return [...found].sort(compareNumerals)
 }
 
 /** 一张附图参与跨图校验所需的最小事实。 */
@@ -85,8 +111,8 @@ export type FigureSetReport = {
   missingFigureNumbers: number[]
   /** 在输入中重复出现的图号（同一图号标了两张图）。 */
   duplicateFigureNumbers: number[]
-  /** 权利要求/说明书引用、但任何图中都未识别的数字标记。 */
-  missingRefs: number[]
+  /** 权利要求/说明书引用、但任何图中都未识别的标号。 */
+  missingRefs: string[]
   /** 人类可读警告。 */
   warnings: string[]
   /** 文本摘要。 */
@@ -125,8 +151,8 @@ export function checkFigureSetConsistency(
 
   for (const figure of sorted) {
     for (const component of figure.components) {
-      const ref = component.refNumber.trim()
-      if (!/^\d{1,3}$/u.test(ref)) continue
+      const ref = normalizeNumeral(component.refNumber)
+      if (ref === undefined) continue
       const name = component.name.trim()
       const existing = numericComponents[ref]
       const figureNumbersForRef = [...new Set([...(existing?.figureNumbers ?? []), figure.figureNumber])].sort((a, b) => a - b)
@@ -176,7 +202,7 @@ export function checkFigureSetConsistency(
 
   const numericRefs = new Set(Object.keys(numericComponents))
   const extracted = claimContext === undefined ? [] : extractClaimNumeralRefs(claimContext)
-  const missingRefs = numericRefs.size === 0 ? [] : extracted.filter(ref => !numericRefs.has(String(ref)))
+  const missingRefs = numericRefs.size === 0 ? [] : extracted.filter(ref => !numericRefs.has(ref))
   if (missingRefs.length > 0) {
     warnings.push(`权利要求/说明书中引用但未在附图中识别：${missingRefs.join(', ')}`)
   }

@@ -12,6 +12,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { checkFigureSetConsistency } from '../figure/figure-set-consistency.ts'
 import type { FigureSetEntry, FigureSetReport } from '../figure/figure-set-consistency.ts'
+import { compareNumerals } from '../figure/numeral-token.ts'
 import { REPORT_TAIL_FIELDS } from './internal/analysis-schemas.ts'
 import { figureMarkListParameter, requireFigureList, toFigureMarkEntries } from './internal/figure-mark-list.ts'
 import { reportSection, textReport } from './internal/tool-output.ts'
@@ -101,7 +102,7 @@ export function createCheckPatentFigureConsistencyTool(): ToolDefinition {
             },
           },
           missingFigureNumbers: { type: 'array', required: true, items: { type: 'integer' } },
-          missingRefs: { type: 'array', required: true, items: { type: 'integer' } },
+          missingRefs: { type: 'array', required: true, items: { type: 'string' } },
           warnings: { type: 'array', required: true, items: { type: 'string' } },
           ...REPORT_TAIL_FIELDS,
         },
@@ -110,7 +111,7 @@ export function createCheckPatentFigureConsistencyTool(): ToolDefinition {
         const lines = [`跨图一致性检查：${String(value.figureCount)} 张附图`, '', value.summary]
         const conflictLines = value.conflicts.map(conflict => `- ${conflict.message}`)
         const missingNumberLines = value.missingFigureNumbers.map(number => `- 缺图号 ${String(number)}`)
-        const missingRefLines = value.missingRefs.map(ref => `- 标记 ${String(ref)} 在权利要求/说明书中出现，但任何附图都未识别`)
+        const missingRefLines = value.missingRefs.map(ref => `- 标记 ${ref} 在权利要求/说明书中出现，但任何附图都未识别`)
         const sections = [
           ...reportSection('跨图冲突', conflictLines),
           ...reportSection('缺失图号', missingNumberLines),
@@ -135,14 +136,14 @@ function toOutput(report: FigureSetReport): {
   numericComponents: { refNumber: string; name: string; figureNumbers: number[] }[]
   conflicts: FigureSetReport['conflicts']
   missingFigureNumbers: number[]
-  missingRefs: number[]
+  missingRefs: string[]
   warnings: string[]
   summary: string
   consistent: boolean
 } {
   const numericComponents = Object.entries(report.numericComponents)
     .map(([refNumber, value]) => ({ refNumber, name: value.name, figureNumbers: [...value.figureNumbers] }))
-    .sort((left, right) => Number(left.refNumber) - Number(right.refNumber))
+    .sort((left, right) => compareNumerals(left.refNumber, right.refNumber))
   return {
     figureCount: report.figureCount,
     numericComponents,

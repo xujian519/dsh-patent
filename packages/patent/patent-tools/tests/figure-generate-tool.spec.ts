@@ -209,6 +209,34 @@ describe('generate_patent_figure tool', () => {
     }
   })
 
+  it('数字开头的后缀标号报 invalid_tool_input，全角数字归一为半角', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const tool = createGeneratePatentFigureTool({ render: okRenderer(outDir).render, outputDir: outDir, cwd: dir })
+    try {
+      for (const raw of ['10a', '10-1', '1000a']) {
+        await expect(tool.execute({
+          figure_type: 'block_diagram',
+          blocks: [{ id: 'cpu', label: '处理' }],
+          numerals: { cpu: raw },
+          persist_index: false,
+        }, exec)).rejects.toMatchObject({
+          name: 'PatentToolError',
+          code: 'invalid_tool_input',
+        })
+      }
+      // 全角数字归一后与半角是同一个标号，不因写法差异被拒。
+      await expect(tool.execute({
+        figure_type: 'block_diagram',
+        blocks: [{ id: 'cpu', label: '处理' }],
+        numerals: { cpu: '１０' },
+        persist_index: false,
+      }, exec)).resolves.toMatchObject({ numeralMap: [expect.objectContaining({ numeral: '10' })] })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('渲染失败映射：not_installed→setup_required / 其它→tool_execution_failed / abort→tool_aborted', async () => {
     const dir = tempDir()
     const notInstalled = createGeneratePatentFigureTool({

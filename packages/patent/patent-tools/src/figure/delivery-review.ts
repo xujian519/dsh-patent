@@ -5,7 +5,9 @@
  * A sheet caption (`data-dsh-role="caption"`) leaves the wording check only when its
  * baseline sits strictly below the ink of everything that is not a caption or a sheet
  * number. A legacy sheet number (`data-dsh-role="sheet-number"`) always leaves that
- * check; current figure output no longer writes one. The role is read from the `<text>`
+ * check; current figure output no longer writes one. A view name
+ * (`data-dsh-role="view-name"`, e.g. `A-A`) always leaves that check as a necessary
+ * word. The role is read from the `<text>`
  * element itself. `figureWordingWarnings` stays a string check so input labels without
  * coordinates are not exempted. The role is declared in the SVG, so an SVG handed to
  * `verify_patent_figure` can declare it too; the finding is advisory, so this is not a
@@ -38,6 +40,12 @@ const CAPTION_ROLE = 'caption'
 
 /** 旧落版页页码。整段移出用语检查，不要求它写成「图N」；当前输出不再写该角色。 */
 const SHEET_NUMBER_ROLE = 'sheet-number'
+
+/**
+ * 视图名（如 `A-A`）。剖视图的必需词语（《专利审查指南》第一部分第一章 4.3
+ * 允许附图中的必需词语），整段移出用语检查。
+ */
+const VIEW_NAME_ROLE = 'view-name'
 
 /** One delivery finding; `check` is a stable identifier. */
 type DeliveryFinding = {
@@ -138,7 +146,7 @@ export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions 
 function wordingTexts(scan: Scan): ScannedText[] {
   const inkBottom = inkBottomExcludingChrome(scan)
   return scan.texts.filter((text) => {
-    if (text.role === SHEET_NUMBER_ROLE) return false
+    if (text.role === SHEET_NUMBER_ROLE || text.role === VIEW_NAME_ROLE) return false
     return !(text.role === CAPTION_ROLE && inkBottom !== undefined && text.baseline[1] > inkBottom)
   })
 }
@@ -152,7 +160,7 @@ function inkBottomExcludingChrome(scan: Scan): number | undefined {
   const points: Point[] = [
     ...scan.shapes.flatMap(shape => shape.subpaths.flatMap(subpath => subpath.points)),
     ...scan.texts
-      .filter(text => text.role !== CAPTION_ROLE && text.role !== SHEET_NUMBER_ROLE)
+      .filter(text => text.role !== CAPTION_ROLE && text.role !== SHEET_NUMBER_ROLE && text.role !== VIEW_NAME_ROLE)
       .flatMap(text => [...quadCorners(textQuad(text))]),
   ]
   return points.length === 0 ? undefined : polyBounds(points).maxY

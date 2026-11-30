@@ -169,7 +169,7 @@ export const STRUCTURE_TEMPLATE_FILENAME = '.freecad-structure-template.svg'
 export const STRUCTURE_TRANSIENT_DIRNAME = '.freecad-transient'
 
 /** 件号字高（用户单位/毫米；与片段几何同帧，随 scale 一并缩放到画布尺寸）。 */
-const STRUCTURE_NUMERAL_FONT_SIZE = 6
+export const STRUCTURE_NUMERAL_FONT_SIZE = 6
 
 /** 引线长度（件号相对锚点的外向偏移，用户单位/毫米）。 */
 const STRUCTURE_LEADER_OFFSET = 10

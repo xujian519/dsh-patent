@@ -430,6 +430,7 @@ async function layoutSubmissionPage(args: {
     args.targetOffice === undefined ? args.input : { ...args.input, target_office: args.targetOffice },
     args.suffix,
     args.bodyFontSize,
+    args.deps.minCharHeightMm,
   )
   if (plan === undefined) return
   const applied = await applySubmissionPage(

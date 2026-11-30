@@ -74,7 +74,7 @@ const DESCRIPTION = [
   '',
   '图型推断：figure_type 缺省时从唯一结构输入推断（steps→流程图、states→状态图、blocks→框图、tree→层级图、dot→原始 DOT、template→模板）；同时提供多个结构输入或全空时须显式指定 figure_type。',
   '',
-  '视图名：可选 view_name 只替换 SVG 文档标题和附图说明句里的图型名。省略或空白时字符串不变（剖视图仍是「剖视图」）。传入时不改 figure_type、不改几何，也不改 Graphviz 节点里的标题。panels 模式下所有面板共用该视图名；不同面板的视图名需分次调用。不能含换行，去掉首尾空白后不超过 200 个字符。',
+  '视图名：可选 view_name 替换 SVG 文档标题和附图说明句里的图型名；直绘图型（剖视图等）显式给出时还在绘图区上方居中画一行视图名（如 A-A），带 data-dsh-role="view-name"，交付复核按必需词语豁免。省略或空白时不加图内文字（剖视图仍是「剖视图」）。传入时不改 figure_type、不改几何，也不改 Graphviz 节点里的标题。panels 模式下所有面板共用该视图名；不同面板的视图名需分次调用。不能含换行，去掉首尾空白后不超过 200 个字符。',
   '',
   '多面板：panels 一次生成 FIG.1A/1B 等多张面板（每面板独立文件 figN+后缀，如 A → fig1A.svg），全部面板组件共享一条连续标号系列，附图说明合并输出。中国法域（target_office=cnipa）下会提示中国申请建议每幅图使用一个整数图号；本工具不自动拆分面板。',
   '',
@@ -474,6 +474,7 @@ async function renderSingleFigure(
         ...normalized,
         ...(requiresCuttingMarks === undefined ? {} : { require_cutting_marks: requiresCuttingMarks }),
         ...(deps.figureFontMm === undefined ? {} : { defaultFontMm: deps.figureFontMm }),
+        ...(deps.leaderClearanceMm === undefined ? {} : { leaderClearanceMm: deps.leaderClearanceMm }),
       })
     } catch (error) {
       /* v8 ignore start -- buildVectorFigure only throws VectorFigureError; keep the rethrow loud for invariant drift */
@@ -583,7 +584,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
       invention_name: { type: 'string', description: '发明名称（附图说明模板句）' },
       view_name: {
         type: 'string',
-        description: '视图名（可选）。省略或空白时标题与附图说明仍用图型名（剖视图仍是「剖视图」）；传入时只替换该视图名，不改图型与几何。panels 模式下所有面板共用该视图名。不能含换行，去掉首尾空白后不超过 200 个字符',
+        description: '视图名（可选）。省略或空白时标题与附图说明仍用图型名（剖视图仍是「剖视图」）；传入时替换该视图名，并在直绘图型（剖视图等）的绘图区上方居中画出（data-dsh-role="view-name"，交付复核按必需词语豁免），不改图型与几何。panels 模式下所有面板共用该视图名。不能含换行，去掉首尾空白后不超过 200 个字符',
       },
       numerals: { type: 'object', additionalProperties: true, description: '显式标号（组件 id → 标号：字符串或数字）。标号以数字开头时必须是 1–4 位纯数字，1a、10-1 这样的后缀写法会被拒绝；字母前缀的占位标号（如 S101）照常标注，由图面用语检查提示。跨图同件同号续接' },
       numeral_start: { type: 'integer', description: '自动标号系列起点覆盖' },

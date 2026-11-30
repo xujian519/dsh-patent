@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/vector-figure-build
  */
 
-import { VectorFigureError } from './vector-figure.ts'
+import { VectorFigureError, withViewName } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 import { defined } from '@deepseek-ai/dsh-value'
 import { CIRCUIT_SYMBOL_KINDS, buildCircuitDiagram } from './circuit-diagram.ts'
@@ -189,6 +189,16 @@ export type VectorFigureJsonInput = {
    * 缺省时用它（小四 = 4.23 毫米）。模型显式给的字号优先。
    */
   defaultFontMm?: number
+  /**
+   * 引线走廊净距（毫米，Config.figureLeaderClearanceMm）：剖视图在引线排布后剔除
+   * 距引线小于该值的剖面线段。缺省取 0.5。
+   */
+  leaderClearanceMm?: number
+  /**
+   * 视图名（可选）：显式给出时在绘图区上方居中画一行视图名（如 `A-A`），
+   * 角色 `data-dsh-role="view-name"`。省略或空白时不加任何图内文字。
+   */
+  view_name?: string
 }
 
 /** 矢量图构建结果：规格 + 随结果返回的检查提示。 */
@@ -279,13 +289,25 @@ function requireRing(points: readonly (readonly number[])[], label: string): (re
 }
 
 /**
- * 按图型把工具 JSON 输入构造成矢量图规格。
+ * 按图型把工具 JSON 输入构造成矢量图规格，并在显式给出视图名时把它画到绘图区上方。
  * @param figureType - 决定读取哪个输入字段、交给哪个图型构造器的图型。
  * @param input - 工具接受的矢量图 JSON 输入，字段用下划线命名。
  * @returns 交给 SVG 封装的图形规格，以及该图型自身的法律与几何检查提示。
  * @throws VectorFigureError 该图型对应的输入缺失，或坐标、轮廓等字段校验不通过时（`invalid_input`）。
  */
 export function buildVectorFigure(figureType: VectorFigureType, input: VectorFigureJsonInput): VectorFigureBuild {
+  const build = buildVectorSpec(figureType, input)
+  return { ...build, spec: withViewName(build.spec, input.view_name, input.defaultFontMm) }
+}
+
+/**
+ * 按图型构造图形规格（不含视图名上图）。
+ * @param figureType - 矢量图型名。
+ * @param input - 工具输入的图型字段。
+ * @returns 图形规格与提示。
+ * @throws VectorFigureError 对应字段缺失或图型模块校验失败时。
+ */
+function buildVectorSpec(figureType: VectorFigureType, input: VectorFigureJsonInput): VectorFigureBuild {
   switch (figureType) {
     case 'circuit': {
       const circuit = required(input.circuit, figureType, 'circuit')
@@ -402,10 +424,11 @@ export function buildVectorFigure(figureType: VectorFigureType, input: VectorFig
               teeth: line.teeth,
             })),
           }),
-          ...(labelFontSizeMm === undefined ? {} : { labelFontSizeMm }),
+          ...defined('labelFontSizeMm', labelFontSizeMm),
           ...defined('strokeWidthMm', sections.stroke_width_mm),
           ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
           ...defined('paddingMm', sections.padding_mm),
+          ...defined('leaderClearanceMm', input.leaderClearanceMm),
         }),
         warnings: sectionWarnings(sections),
       }

@@ -70,6 +70,13 @@ export type DrawingComplianceInput = {
   minStrokeWidthMm?: number
   /** 部署的缩印线宽下限（毫米，Config.figureMinStrokeWidthMm）；缺省不判。 */
   minStrokeWidthThresholdMm?: number
+  /**
+   * 部署的图面字高内控下限（毫米，Config.figureMinCharHeightMm）；缺省只按法域档案判定。
+   *
+   * 中国档案没有法定毫米数（只有缩小到三分之二仍可辨的要求），需要本所口径时由它补判；
+   * 与法域档案同时存在时取较大值。
+   */
+  minCharHeightThresholdMm?: number
 }
 
 /** 缩小到三分之二的复制比例（审查指南第一部分第一章 4.3、PCT 实施细则 11.13(c)）。 */
@@ -168,12 +175,22 @@ export function drawingComplianceChecks(input: DrawingComplianceInput): DrawingC
     })
   }
 
-  const minCharHeightMm = profile.minCharHeightMm
+  const statutoryMinMm = profile.minCharHeightMm
+  const configuredMinMm = input.minCharHeightThresholdMm
+  const minCharHeightMm = statutoryMinMm === undefined
+    ? configuredMinMm
+    : configuredMinMm === undefined ? statutoryMinMm : Math.max(statutoryMinMm, configuredMinMm)
   if (minCharHeightMm !== undefined && metrics.charHeightMm !== undefined && metrics.charHeightMm < minCharHeightMm) {
+    const fromDeployment = configuredMinMm !== undefined && (statutoryMinMm === undefined || configuredMinMm >= statutoryMinMm)
+    const deploymentBasis = profile.office === 'cnipa'
+      ? '《专利审查指南》第一部分第一章 4.3 要求缩小到三分之二仍清晰可辨'
+      : '该法域法定字高下限已满足，本条为本所内控口径'
     checks.push({
       id: 'char-height',
       severity: 'warning',
-      message: `落版后图中数字与字母字高约 ${mm(metrics.charHeightMm)}，低于该法域要求的 ${mm(minCharHeightMm)}（${profile.office === 'pct' ? 'PCT 实施细则 11.13(h)' : '37 CFR 1.84(p)(3)'}）：请减少图面元件或缩小图幅后重排`,
+      message: fromDeployment
+        ? `落版后图中数字与字母字高约 ${mm(metrics.charHeightMm)}，低于部署设定的 ${mm(minCharHeightMm)}（${deploymentBasis}）：请减少图面元件或调大字号后重排`
+        : `落版后图中数字与字母字高约 ${mm(metrics.charHeightMm)}，低于该法域要求的 ${mm(minCharHeightMm)}（${profile.office === 'pct' ? 'PCT 实施细则 11.13(h)' : '37 CFR 1.84(p)(3)'}）：请减少图面元件或缩小图幅后重排`,
     })
   }
 

@@ -43,6 +43,37 @@ WHEN a leader runs within 15° of horizontal or vertical, or within 3° of a nea
 THEN `verify_patent_figure` reports `leader-angle` with `advisory: true`
 AND the finding does not block delivery.
 
+### Requirement: Leaders leave hatching clear
+
+A cross-section SHALL drop hatch segments within `figureLeaderClearanceMm` (default 0.5 mm) of any leader after all leaders are placed, because section lines SHALL not obstruct the clear recognition of reference lines (Guidelines Part I Chapter 1 §4.3). The render check SHALL report a leader that crosses a hatch line, or runs within 3 mm of and near-parallel to one, as an advisory `leader-over-hatch` finding, using the same hatch recognition as the adjacent-part check.
+
+#### Scenario: Generation clears the leader corridor
+
+WHEN a cross-section has a part label whose leader crosses the 45° hatching
+THEN every drawn hatch segment stays at least the configured clearance away from that leader
+AND setting the clearance to 0 keeps the historical hatching.
+
+#### Scenario: Review reports a leader over hatching
+
+WHEN an SVG has a leader crossing a recognised hatch line, or near-parallel to one within 3 mm
+THEN `verify_patent_figure` reports `leader-over-hatch` with `advisory: true`
+AND the finding does not block delivery.
+
+### Requirement: Cross-section view names are drawn above the view
+
+When a direct-draw figure is given an explicit `view_name`, the figure SHALL draw it centred above the drawing area as `<text data-dsh-role="view-name">`, and the canvas SHALL widen when the text is wider than the drawing. Omitting or blanking `view_name` SHALL add no in-figure text. Delivery review SHALL treat that role as a necessary word and keep it out of the wording check.
+
+#### Scenario: View name appears above the drawing
+
+WHEN a cross-section is generated with `view_name` set to `A-A`
+THEN the SVG contains `data-dsh-role="view-name"` with the text `A-A` above the drawing area
+AND the drawing is translated below the view name without changing its geometry.
+
+#### Scenario: View name is not an annotation
+
+WHEN the delivery review sees a `data-dsh-role="view-name"` text element
+THEN it raises no `figure-wording` finding for that text.
+
 ### Requirement: Flowchart numerals keep embedded prefixes
 
 Flowchart figures SHALL keep their conventional numeral prefix inside the step label.

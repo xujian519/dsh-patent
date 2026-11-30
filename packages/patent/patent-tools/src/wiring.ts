@@ -587,6 +587,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('failOnRenderFindings', wiring.config.figureFailOnRenderFindings),
     ...defined('minSheetFillRatio', wiring.config.figureMinSheetFillRatio),
     ...defined('minStrokeWidthMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
     ...defined('figureFontMm', wiring.config.figureFontMm),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),

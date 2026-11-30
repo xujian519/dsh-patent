@@ -1004,10 +1004,6 @@ describe('generate_patent_figure：view_name', () => {
     }
   }
 
-  function withoutTitle(svg: string): string {
-    return svg.replace(/\n  <title>[\s\S]*?<\/title>/, '')
-  }
-
   async function setup(render: (spec: GraphvizRenderSpec) => Promise<GraphvizRenderOutcome>) {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-view-'))
     const outDir = join(dir, 'figs')
@@ -1047,7 +1043,7 @@ describe('generate_patent_figure：view_name', () => {
     }
   })
 
-  it('传入视图名时只替换标题和附图说明，其余 SVG 字节不变', async () => {
+  it('传入视图名时标题、附图说明与图面视图名一并更新', async () => {
     const { dir, outDir, indexed, run } = await setup(trackingRenderer().render)
     try {
       const named = await run({ ...section, filename: 'named', view_name: '  主视半剖视图  ' }, 'vn-named')
@@ -1058,7 +1054,13 @@ describe('generate_patent_figure：view_name', () => {
       const plainSvg = readFileSync(join(outDir, 'plain.svg'), 'utf8')
       expect(namedSvg).toContain('<title>汇聚箱的主视半剖视图</title>')
       expect(namedSvg).not.toContain('<title>汇聚箱的剖视图</title>')
-      expect(withoutTitle(namedSvg)).toBe(withoutTitle(plainSvg))
+      // 视图名画在绘图区上方，角色供交付复核按必需词语豁免。
+      expect(namedSvg).toContain('data-dsh-role="view-name">主视半剖视图</text>')
+      expect(namedSvg).toContain('<g transform="translate(0,5.25)">')
+      expect(namedSvg).toContain('height="33.25mm"')
+      expect(plainSvg).toContain('height="28mm"')
+      expect(plainSvg).not.toContain('view-name')
+      expect(namedSvg).toContain('<polygon points="4,4 44,4 44,24 4,24" stroke-width="0.5" data-dsh-hatch-group="0"/>')
       const value = (named as { value: { figureDescription: string; figureType: string } }).value
       expect(value.figureType).toBe('cross_section')
       expect(value.figureDescription).toContain('图1是本发明实施例提供的汇聚箱的主视半剖视图')

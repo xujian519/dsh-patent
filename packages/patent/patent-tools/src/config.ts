@@ -113,6 +113,15 @@ export interface Config {
    */
   figureMinFontMm?: number
   /**
+   * 落版后图面字高的内控下限（毫米）；缺省不判。
+   *
+   * 与 `figureMinFontMm` 的区别：后者在渲染复核里按 SVG 字高判定，前者在落版后按
+   * 「源图最小实测字号 × 落版缩放」核算，并随合规警告返回。中国档案没有法定毫米数
+   * （指南只要求缩小到三分之二仍可辨），需要本所口径时用它补判；PCT/美国的 3.2 毫米
+   * 法定值与它同时存在时取较大值。必须为正数，非正值在加载时由 schema 拒绝。
+   */
+  figureMinCharHeightMm?: number
+  /**
    * 缩印线宽内控下限（毫米）；缺省不判。
    *
    * 附图生成在落版前量测源 SVG 的最细实线描边（剖面线与虚线中心线按分组/线型
@@ -220,6 +229,7 @@ export const Config: z<Config> = z.object({
   figureFailOnRenderFindings: z.boolean(),
   figureFontMm: z.number().min(Number.MIN_VALUE),
   figureMinFontMm: z.number().min(Number.MIN_VALUE),
+  figureMinCharHeightMm: z.number().min(Number.MIN_VALUE),
   figureMinStrokeWidthMm: z.number().min(Number.MIN_VALUE),
   figureMinSheetFillRatio: z.number().min(0).max(1),
   inkscapeExecutable: z.string(),

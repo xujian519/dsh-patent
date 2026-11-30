@@ -25,7 +25,9 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/section-diagram
  */
 
+import { segmentDistance } from './geometry.ts'
 import { glyphBox, leaderEnd } from './glyph-box.ts'
+import { DEFAULT_LEADER_CLEARANCE_MM } from './leader-line.ts'
 import { boundsOfPoints, formatMm as fmt, type MmPoint } from './mm-primitives.ts'
 import { escapeXmlAttribute, VectorFigureError, type VectorFigureSpec } from './vector-figure.ts'
 
@@ -165,6 +167,13 @@ type SectionDiagramInput = {
   thinStrokeWidthMm?: number
   /** 画布留白（毫米），默认 4。 */
   paddingMm?: number
+  /**
+   * 引线走廊净距（毫米），默认 `0.5`（与引线标号放置净距同一部署口径）。
+   *
+   * 全部引线排布完成后，距任一条引线小于该值的剖面线段被剔除：剖面线不得妨碍
+   * 附图标记线的清楚识别（《专利审查指南》第一部分第一章 4.3）。`0` 关闭剔除。
+   */
+  leaderClearanceMm?: number
 }
 
 /** 二维点（毫米）。 */
@@ -752,6 +761,29 @@ function textElement(item: DiagramText, offset: Point): string {
 }
 
 /**
+ * 剔除落在引线走廊内的剖面线段。
+ *
+ * 逐段判定距离：引线与剖面线相交时距离为 0；不相交时取两端点到另一线段的最短距离。
+ * 被剔除的是整条剖面线段，缺口由相邻剖面线承担——按走廊裁剪线段端点会在引线两侧
+ * 留下长度不等的残段，读图时反而更像画错的剖面线。
+ * @param hatches - 全部剖面线段。
+ * @param leaders - 全部引线线段。
+ * @param clearanceMm - 引线走廊半径（毫米）；不大于 0 时原样返回。
+ * @returns 与全部引线距离不小于 `clearanceMm` 的剖面线段。
+ */
+function clearHatchCorridor(
+  hatches: readonly SectionSegment[],
+  leaders: readonly SectionSegment[],
+  clearanceMm: number,
+): SectionSegment[] {
+  if (!(clearanceMm > 0) || leaders.length === 0) return [...hatches]
+  return hatches.filter(hatch => leaders.every(leader => segmentDistance(
+    { x1: hatch.from[0], y1: hatch.from[1], x2: hatch.to[0], y2: hatch.to[1] },
+    { x1: leader.from[0], y1: leader.from[1], x2: leader.to[0], y2: leader.to[1] },
+  ) >= clearanceMm))
+}
+
+/**
  * 构建剖面图：外轮廓与零件轮廓用粗实线、剖面线用细实线裁剪到零件内部、中心线与
  * 引线用细实线、剖切位置符号用粗实线箭头加字母。
  *
@@ -761,6 +793,9 @@ function textElement(item: DiagramText, offset: Point): string {
  *
  * 带孔零件（例如从 CAD 模型切出的剖面）用 `part.holes` 给孔环、`part.hatchSegments`
  * 给按区域裁好的剖面线段：孔环当轮廓画出，剖面线直接落图。
+ *
+ * 引线排布完成后剔除引线走廊内的剖面线段（{@link SectionDiagramInput.leaderClearanceMm}），
+ * 图面上引线与之字形剖面线不会叠在一起。
  *
  * 画布为轮廓、零件、中心线、引线、标号、剖切符号与留白的包围盒；输出坐标已整体
  * 平移，恒为非负。
@@ -896,12 +931,15 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
 
   const bounds = boundsOfPoints(extents)
   const offset: Point = [paddingMm - bounds.minX, paddingMm - bounds.minY]
+  // 引线排布完成后才剔除走廊内的剖面线：引线落点依赖标号位置，剖面线必须在它们
+  // 之间留出空白，否则缩印后引线与剖面线混成一片。
+  const drawnHatches = clearHatchCorridor(hatches, leaders, input.leaderClearanceMm ?? DEFAULT_LEADER_CLEARANCE_MM)
   // 文字在全部线条之后绘制：剖面线不得妨碍附图标记线和主线条的识别。
   // 引线带 `data-dsh-role="leader"`：复核的「标号净距」判据只针对非引线图元，
   // 引线自己止于文字外框（见 glyph-box 的 leaderEnd），不该被判成贴线。
   const body = [
     ...polygons.map(draw => polygonElement(draw.points, offset, draw.strokeMm, draw.hatchGroup)),
-    ...hatches.map(segment => segmentElement(segment, offset, thinMm)),
+    ...drawnHatches.map(segment => segmentElement(segment, offset, thinMm)),
     ...centerlines.map(segment => segmentElement(segment, offset, thinMm)),
     ...breakLines.map(points => polylineElement(points, offset, thinMm)),
     ...leaders.map(segment => segmentElement(segment, offset, thinMm, 'leader')),

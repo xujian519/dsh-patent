@@ -137,6 +137,11 @@ export type GeneratePatentFigureDeps = {
    */
   minStrokeWidthMm?: number
   /**
+   * 图面字高内控下限（毫米，Config.figureMinCharHeightMm）：落版后按实测最小字号核算，
+   * 低于它报一条合规警告；中国档案没有法定毫米数，需要本所口径时由它补判。缺省不判。
+   */
+  minCharHeightMm?: number
+  /**
    * 部署的图面文字字号（毫米，Config.figureFontMm）：直绘图型的图面字号与 DOT 的
    * fontsize 由它定，落版核算的字高也用它；模型显式给的字号优先。缺省时不改历史默认。
    */

@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/render-check-findings
  */
 
-import { pointSegmentDistance, segmentsCrossProperly, segmentsIntersect } from './geometry.ts'
+import { segmentDistance, segmentsCrossProperly } from './geometry.ts'
 import { angleFromHorizontal, axisDeviationDeg, isNearParallel } from './leader-geometry.ts'
 import { boundsOfPoints } from './mm-primitives.ts'
 import { inflateQuad, quadCrossedBySegment } from './glyph-box.ts'
@@ -34,6 +34,7 @@ export type RenderCheckKind =
   | 'figure-hierarchy'
   | 'leader-crossing'
   | 'leader-angle'
+  | 'leader-over-hatch'
   | 'font-below-minimum'
   | 'ink-outside-canvas'
   | 'sheet-underfill'
@@ -309,17 +310,6 @@ function visiblePieces(drawn: DrawnSegment, occluders: readonly Occluder[]): rea
     pieces.push({ x1: start[0], y1: start[1], x2: end[0], y2: end[1] })
   }
   return pieces
-}
-
-/** 两线段的最短距离（毫米）：相交为 0，否则取四个端点到对侧线段的最短距离。 */
-function segmentDistance(a: Segment, b: Segment): number {
-  if (segmentsIntersect(a, b)) return 0
-  return Math.min(
-    pointSegmentDistance([a.x1, a.y1], b),
-    pointSegmentDistance([a.x2, a.y2], b),
-    pointSegmentDistance([b.x1, b.y1], a),
-    pointSegmentDistance([b.x2, b.y2], a),
-  )
 }
 
 /** 文字与其线段是否属于同一语义分组（同一 `<g class="node|edge">`）。 */
@@ -604,6 +594,48 @@ function coveredCenterlines(pieces: readonly Segment[]): RenderCheckFinding[] {
 }
 
 /**
+ * 按「线段中点落在哪个多边形内」把开放线段归到轮廓。
+ *
+ * 同一线段可同时落在多个轮廓内（型腔套零件时内层轮廓的边也落在外层轮廓内），
+ * 故每个轮廓各自保留一份，不做互斥分配。
+ * @param outlines - 闭合轮廓。
+ * @param segments - 开放子路径线段（剖面线、引线、中心线；轮廓边不入内）。
+ * @returns 与 `outlines` 一一对应的线段分组。
+ */
+function segmentsByOutline(outlines: readonly Poly[], segments: readonly Segment[]): Segment[][] {
+  const byPoly: Segment[][] = outlines.map(() => [])
+  for (const segment of segments) {
+    const midpoint: Point = [(segment.x1 + segment.x2) / 2, (segment.y1 + segment.y2) / 2]
+    outlines.forEach((poly, index) => {
+      if (insidePolygon(midpoint, poly)) (byPoly[index] as Segment[]).push(segment)
+    })
+  }
+  return byPoly
+}
+
+/**
+ * 识别图面上的剖面线段：零件内取向达到 {@link HATCH_MIN_LINES} 条的那一族平行线。
+ *
+ * 与 {@link hatchCollisions} 共用同一识别口径（{@link segmentsByOutline} +
+ * {@link hatchSignature}），避免「相邻零件剖面线可区分」与「引线是否压在剖面线上」
+ * 两套判据对同一张图给出不同的剖面线集合。
+ * @param outlines - 闭合轮廓。
+ * @param segments - 开放子路径线段（不含引线：引线不是剖面线，也不该投进取向众数）。
+ * @returns 剖面线段集合（按对象身份比较）。
+ */
+function hatchSegments(outlines: readonly Poly[], segments: readonly Segment[]): ReadonlySet<Segment> {
+  const lines = new Set<Segment>()
+  for (const bucket of segmentsByOutline(outlines, segments)) {
+    const signature = hatchSignature(bucket)
+    if (signature === undefined) continue
+    for (const segment of bucket) {
+      if (Math.round(angleFromHorizontal(segment) * 10) / 10 === signature.orientationDeg) lines.add(segment)
+    }
+  }
+  return lines
+}
+
+/**
  * 相邻零件剖面线难以区分：按「线段中点落在哪个多边形内」把剖面线归到零件，再对
  * 相邻（间隙 ≤ {@link ADJACENT_GAP_MM}）且非镜像对的多边形比较取向差与间距。只有两侧
  * 都真的带剖面线（{@link hatchSignature} 判定）时才比较，且**方向与间距都分不清**才报：
@@ -621,16 +653,7 @@ function hatchCollisions(
   segments: readonly Segment[],
   groups: readonly (number | undefined)[],
 ): RenderCheckFinding[] {
-  const byPoly = new Map<number, Segment[]>()
-  segments.forEach((segment) => {
-    const midpoint: Point = [(segment.x1 + segment.x2) / 2, (segment.y1 + segment.y2) / 2]
-    outlines.forEach((poly, index) => {
-      if (!insidePolygon(midpoint, poly)) return
-      const bucket = byPoly.get(index)
-      if (bucket === undefined) byPoly.set(index, [segment])
-      else bucket.push(segment)
-    })
-  })
+  const byPoly = segmentsByOutline(outlines, segments)
   const findings: RenderCheckFinding[] = []
   const spacingText = (mm: number | undefined): string =>
     mm === undefined ? '间距未测出' : `间距 ${String(Math.round(mm * 10) / 10)} 毫米`
@@ -648,8 +671,8 @@ function hatchCollisions(
       )
       if (gap > ADJACENT_GAP_MM) continue
       if (isMirrorPair(a, b)) continue
-      const hatchA = hatchSignature(byPoly.get(left) ?? [])
-      const hatchB = hatchSignature(byPoly.get(right) ?? [])
+      const hatchA = hatchSignature(byPoly[left] as Segment[])
+      const hatchB = hatchSignature(byPoly[right] as Segment[])
       if (hatchA === undefined || hatchB === undefined) continue
       const difference = Math.abs(hatchA.orientationDeg - hatchB.orientationDeg)
       const visual = Math.min(difference, 180 - difference)
@@ -829,12 +852,18 @@ function segmentText(segment: Segment): string {
  *
  * 两部分判据都来自 GB/T 4457.2-2003 §4：指向段与水平/垂直轴的夹角小于 15° 时，
  * 它会与所指零件的轮廓线平行或垂直；引线与 3 毫米内另一条图线的方向差小于 3°
- * 时，缩印后两线会被读成一条。两条都只报提示级——指南 4.3 只明文要求剖面线
- * 不妨碍标记线，斜向优先来自推荐性国标与代理实务，留人工复核余地。
+ * 时，缩印后两线会被读成一条。近平行的邻线若是剖面线，改报 `leader-over-hatch`
+ * 并引《专利审查指南》第一部分第一章 4.3（剖面线不得妨碍附图标记线的识别）与
+ * GB/T 4458.2-2003 §4.4（通过剖面线区域时不应与剖面线平行）——同一几何不再
+ * 同时报两条。全部只报提示级，留人工复核余地。
  * @param drawn - 图元线段及其来源。
- * @returns 角度或近平行的提示级发现。
+ * @param hatchLines - 识别出的剖面线段（{@link hatchSegments}）。
+ * @returns 角度、近平行或压剖面线的提示级发现。
  */
-function leaderAngleFindings(drawn: readonly DrawnSegment[]): RenderCheckFinding[] {
+function leaderAngleFindings(
+  drawn: readonly DrawnSegment[],
+  hatchLines: ReadonlySet<Segment>,
+): RenderCheckFinding[] {
   const leaders = drawn.filter(item => item.leader)
   const context = drawn.filter(item => !item.leader)
   const findings: RenderCheckFinding[] = []
@@ -856,11 +885,53 @@ function leaderAngleFindings(drawn: readonly DrawnSegment[]): RenderCheckFinding
       segmentDistance(segment, item.segment) <= LEADER_PARALLEL_PROBE_MM
       && isNearParallel(segment, item.segment, LEADER_PARALLEL_TOLERANCE_DEG))
     if (parallel === undefined) continue
+    if (hatchLines.has(parallel.segment)) {
+      const gap = Math.round(segmentDistance(segment, parallel.segment) * 10) / 10
+      findings.push({
+        check: 'leader-over-hatch',
+        advisory: true,
+        message: `引线与 ${String(gap)} 毫米内的剖面线近平行（方向差小于 ${String(LEADER_PARALLEL_TOLERANCE_DEG)}°）：`
+          + '剖面线不得妨碍附图标记线的清楚识别（《专利审查指南》第一部分第一章 4.3），指引线通过剖面线区域时也不应与剖面线平行（GB/T 4458.2-2003）；请在引线两侧留出空白',
+      })
+      continue
+    }
     findings.push({
       check: 'leader-angle',
       advisory: true,
       message: `引线与 ${String(LEADER_PARALLEL_PROBE_MM)} 毫米内的图线近平行（方向差小于 ${String(LEADER_PARALLEL_TOLERANCE_DEG)}°）；`
         + '指引线不得与相邻图线平行，否则缩印后容易被读成同一条线（GB/T 4457.2-2003）',
+    })
+  }
+  return findings
+}
+
+/**
+ * 引线穿过剖面线：只判带引线角色的线段与识别出的剖面线段。
+ *
+ * 《专利审查指南》第一部分第一章 4.3 要求剖面线不得妨碍附图标记线的清楚识别；
+ * 引线横穿剖面线时两者叠在同一个像素行上，缩印后引线读不出来。生成侧已在引线
+ * 走廊内剔除剖面线段（`section-diagram` 的 `leaderClearanceMm`），本判据兜住外部
+ * SVG 与未避让的旧产物。只报提示级：是否必须留白由代理师按图面判断。
+ * @param drawn - 图元线段及其来源。
+ * @param hatchLines - 识别出的剖面线段（{@link hatchSegments}）。
+ * @returns 提示级发现列表。
+ */
+function leaderOverHatchFindings(
+  drawn: readonly DrawnSegment[],
+  hatchLines: ReadonlySet<Segment>,
+): RenderCheckFinding[] {
+  if (hatchLines.size === 0) return []
+  const hatch = [...hatchLines]
+  const findings: RenderCheckFinding[] = []
+  for (const leader of drawn) {
+    if (!leader.leader) continue
+    const crossed = hatch.filter(line => segmentsCrossProperly(leader.segment, line)).length
+    if (crossed === 0) continue
+    findings.push({
+      check: 'leader-over-hatch',
+      advisory: true,
+      message: `引线 ${segmentText(leader.segment)} 穿过 ${String(crossed)} 条剖面线：`
+        + '剖面线不得妨碍附图标记线的清楚识别（《专利审查指南》第一部分第一章 4.3），请在引线两侧留出空白或调整引线走向',
     })
   }
   return findings
@@ -932,6 +1003,8 @@ export function checkFigureRendering(
   const outlineGroups: (number | undefined)[] = []
   const outlineStroked: boolean[] = []
   const openSegments: Segment[] = []
+  // 剖面线识别不把引线投进取向众数：引线方向由标号位置决定，与剖面线无关。
+  const openNonLeader: Segment[] = []
   const drawn: DrawnSegment[] = []
   const occluders: Occluder[] = []
   // 点划线判定用的片段：虚线元素按虚线段展开，其余按整段——`stroke-dasharray` 画出的
@@ -952,7 +1025,10 @@ export function checkFigureRendering(
         outlines.push(subpath.points)
         outlineGroups.push(shape.hatchGroup)
         outlineStroked.push(shape.stroked)
-      } else openSegments.push(...segments)
+      } else {
+        openSegments.push(...segments)
+        if (shape.role !== LEADER_ROLE) openNonLeader.push(...segments)
+      }
       for (const segment of segments) {
         if (shape.dashPatternMm === undefined) pieces.push(segment)
         else pieces.push(...dashSegments(segment, shape.dashPatternMm))
@@ -967,8 +1043,10 @@ export function checkFigureRendering(
       message: `以下事实未量测或只作近似：${scan.unmeasured.join('；')}。这些范围内的缺陷不会出现在本报告里，近似项为估计值`,
     })
   }
+  const hatchLines = hatchSegments(outlines, openNonLeader)
   findings.push(...leaderCrossingFindings(drawn))
-  findings.push(...leaderAngleFindings(drawn))
+  findings.push(...leaderAngleFindings(drawn, hatchLines))
+  findings.push(...leaderOverHatchFindings(drawn, hatchLines))
   const crossed = new Set<number>()
   scan.texts.forEach((text, index) => {
     const quad = textQuad(text)

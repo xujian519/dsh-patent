@@ -80,6 +80,21 @@ WHEN `generate_structure_figure` passes `rotate_deg`
 THEN every view is placed with that rotation
 AND the placed width and height swap for 90 and 270.
 
+### Requirement: Laid-out character height uses the smallest measured font
+
+The submission layout SHALL measure the smallest `font-size` declared by a `<text>` element in the drawing (excluding the caption, legacy page-number, and view-name roles), convert it to millimetres through the viewport, and use the smaller of that value and the declared body font size when reporting `charHeightMm` and `reducedCharHeightMm`. Units without a resolvable absolute length (`em`, `%`, `ex`, `ch`, `rem`) SHALL be skipped. Without any measurable text the declared body font size SHALL be used. When `figureMinCharHeightMm` is configured, the compliance check SHALL apply it to CNIPA as well and use the larger of it and the office's statutory minimum.
+
+#### Scenario: A 9 pt edge label is measured at 9 pt
+
+WHEN a Graphviz drawing declares a 10 pt body font and contains a 9 pt edge label
+THEN the laid-out `charHeightMm` is computed from 9 pt, not 10 pt.
+
+#### Scenario: CNIPA internal char-height floor
+
+WHEN `figureMinCharHeightMm` is set and the laid-out char height is below it
+THEN a `char-height` warning cites《专利审查指南》第一部分第一章 4.3 and the configured floor
+AND without the configuration CNIPA still reports no char-height finding.
+
 ### Requirement: Delivery review states constraints per patent type and office
 
 `verify_patent_figure` SHALL accept `target_office` and `patent_type` for its delivery review, and every finding SHALL carry `advisory: true` when it is advisory. A raster/photo finding is blocking for a utility model, whose drawings must show the claimed shape and structure, and advisory for an invention. A landscape finding cites the Chinese orientation rule and is blocking for CNIPA (the default) and advisory for the other offices.

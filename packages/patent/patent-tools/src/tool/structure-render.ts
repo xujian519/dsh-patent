@@ -8,7 +8,7 @@ import { join, relative, resolve } from 'node:path'
 import { PatentToolError } from '../error.ts'
 import { figureSentence } from '../figure/figure-description.ts'
 import { resolveFigureCaption } from '../figure/figure-caption.ts'
-import { DEFAULT_STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
+import { DEFAULT_STRUCTURE_VIEWS, STRUCTURE_NUMERAL_FONT_SIZE } from '../figure/freecad-structure-script.ts'
 import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
@@ -340,6 +340,7 @@ export async function applyStructureLayout(args: {
         drawingSvg: viewSvg,
         profile,
         ...(caption === undefined ? {} : { caption }),
+        bodyFontSize: STRUCTURE_NUMERAL_FONT_SIZE,
         rotateDeg: args.run.rotateDeg,
       })
       if (minStrokeWidthMm !== undefined && thresholdMm !== undefined) {
@@ -354,7 +355,7 @@ export async function applyStructureLayout(args: {
         pageScale: page.metrics.pageScale,
         placedWidthMm: page.metrics.placedWidthMm,
         placedHeightMm: page.metrics.placedHeightMm,
-        /* v8 ignore start -- this layout never passes a body font size, so both character heights are absent */
+        /* v8 ignore start -- 件号字号恒被传入，两个字高字段恒存在；保留可选字段守卫是类型要求 */
         ...(page.metrics.charHeightMm === undefined ? {} : { charHeightMm: page.metrics.charHeightMm }),
         ...(page.metrics.reducedCharHeightMm === undefined ? {} : { reducedCharHeightMm: page.metrics.reducedCharHeightMm }),
         /* v8 ignore stop */

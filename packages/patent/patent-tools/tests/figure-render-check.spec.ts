@@ -923,6 +923,59 @@ describe('checkFigureRendering 引线角度', () => {
   })
 })
 
+describe('checkFigureRendering 引线与剖面线', () => {
+  /** 一条带引线角色的线段。 */
+  const leader = (x1: number, y1: number, x2: number, y2: number): string =>
+    `<line x1="${String(x1)}" y1="${String(y1)}" x2="${String(x2)}" y2="${String(y2)}" stroke-width="0.25" data-dsh-role="leader"/>`
+
+  /** 40×40 零件内的四条 45° 剖面线（y = x + 2/8/14/20），足够触发剖面线识别；另有一条水平中心线。 */
+  const HATCHED_SQUARE = [
+    '<polygon points="10,10 50,10 50,50 10,50" stroke-width="0.5"/>',
+    '<line x1="12" y1="14" x2="46" y2="48" stroke-width="0.25"/>',
+    '<line x1="12" y1="20" x2="40" y2="48" stroke-width="0.25"/>',
+    '<line x1="12" y1="26" x2="34" y2="48" stroke-width="0.25"/>',
+    '<line x1="12" y1="32" x2="28" y2="48" stroke-width="0.25"/>',
+    '<line x1="12" y1="30" x2="48" y2="30" stroke-width="0.25"/>',
+  ].join('\n')
+
+  it('引线穿过剖面线时报提示级 leader-over-hatch，不阻断交付', () => {
+    const report = checkFigureRendering(svg(`${HATCHED_SQUARE}\n${leader(50, 10, 20, 40)}`, 'width="120mm" height="60mm" viewBox="0 0 120 60"'))
+    const findings = report.findings.filter(finding => finding.check === 'leader-over-hatch')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.advisory).toBe(true)
+    expect(findings[0]?.message).toContain('穿过 3 条剖面线')
+    expect(findings.some(finding => finding.check === 'leader-angle')).toBe(false)
+    expect(blockingFindings(report)).toEqual([])
+  })
+
+  it('引线与剖面线近平行并贴近时报 leader-over-hatch，不重复报 leader-angle', () => {
+    const report = checkFigureRendering(svg(`${HATCHED_SQUARE}\n${leader(10, 16, 44, 50)}`, 'width="120mm" height="60mm" viewBox="0 0 120 60"'))
+    const findings = report.findings.filter(finding => finding.check === 'leader-over-hatch')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.message).toContain('近平行')
+    expect(findings[0]?.message).toContain('剖面线')
+    expect(report.findings.some(finding => finding.check === 'leader-angle')).toBe(false)
+  })
+
+  it('不足三条同向线段时不按剖面线识别', () => {
+    const report = checkFigureRendering(svg([
+      '<polygon points="10,10 50,10 50,50 10,50" stroke-width="0.5"/>',
+      '<line x1="12" y1="14" x2="46" y2="48" stroke-width="0.25"/>',
+      '<line x1="12" y1="20" x2="40" y2="48" stroke-width="0.25"/>',
+      leader(50, 10, 20, 40),
+    ].join('\n'), 'width="120mm" height="60mm" viewBox="0 0 120 60"'))
+    expect(report.findings.map(finding => finding.check)).not.toContain('leader-over-hatch')
+  })
+
+  it('没有剖面线时普通邻线仍报 leader-angle', () => {
+    const report = checkFigureRendering(svg([
+      leader(20, 10, 50, 27.32),
+      '<line x1="20" y1="12" x2="50" y2="30.73" stroke-width="0.25"/>',
+    ].join('\n')))
+    expect(report.findings.map(finding => finding.check)).toEqual(['leader-angle'])
+  })
+})
+
 describe('checkFigureRendering 图元叠压', () => {
   it('两个闭合轮廓包围盒部分相交时报 element-overlap，并给出相交区尺寸与位置', () => {
     const report = checkFigureRendering(svg([

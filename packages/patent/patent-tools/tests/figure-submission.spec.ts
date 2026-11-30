@@ -11,7 +11,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { figureCaption, officeProfile, resolveOffice, sheetNumberText, TARGET_OFFICES } from '../src/figure/office-profile.ts'
 import type { OfficeProfile } from '../src/figure/office-profile.ts'
-import { buildSubmissionPage, parseDrawingSvg, submissionRotationWarnings } from '../src/figure/submission-page.ts'
+import { buildSubmissionPage, measureMinFontSizeMm, parseDrawingSvg, submissionRotationWarnings } from '../src/figure/submission-page.ts'
 import { measureInkBounds } from '../src/figure/render-check.ts'
 import { parseLengthMm } from '../src/figure/svg-viewport.ts'
 import type { SubmissionPageMetrics } from '../src/figure/submission-page.ts'
@@ -192,6 +192,57 @@ describe('submission-page：落版', () => {
     expect(page.svg).not.toContain('text-anchor="middle"')
     expect(page.metrics.charHeightMm).toBeUndefined()
     expect(page.metrics.reducedCharHeightMm).toBeUndefined()
+  })
+
+  it('字高按图内最小实测字号核算：9pt 边标签不被 10pt 正文高估', () => {
+    const drawing = [
+      '<svg width="400pt" height="500pt" viewBox="0 0 400 500" xmlns="http://www.w3.org/2000/svg">',
+      '<text font-size="10">甲</text>',
+      '<text font-size="9">乙</text>',
+      '</svg>',
+    ].join('\n')
+    const page = buildSubmissionPage({ drawingSvg: drawing, profile: officeProfile('cnipa'), bodyFontSize: 10 })
+    expect(page.metrics.charHeightMm).toBeCloseTo(
+      9 * (page.metrics.drawingHeightMm / 500) * 0.7 * page.metrics.pageScale,
+    )
+  })
+
+  it('图号与视图名角色不参与最小字号；绝对长度单位直接换算', () => {
+    expect(measureMinFontSizeMm('<text font-size="9">1</text>', 1)).toBe(9)
+    expect(measureMinFontSizeMm('<text font-size="9px">1</text>', 0.5)).toBe(4.5)
+    expect(measureMinFontSizeMm('<text font-size="3.5mm">A</text>', 1)).toBeCloseTo(3.5)
+    expect(measureMinFontSizeMm('<text font-size="9" data-dsh-role="leader">1</text>', 1)).toBe(9)
+    expect(measureMinFontSizeMm([
+      '<text font-size="2" data-dsh-role="view-name">A-A</text>',
+      '<text font-size="2" data-dsh-role="caption">图1</text>',
+      '<text font-size="9">1</text>',
+    ].join(''), 1)).toBe(9)
+    // 相对单位与关键字无法在源文件上解析，跳过；没有其余文字时 undefined。
+    expect(measureMinFontSizeMm('<text font-size="50%">1</text>', 1)).toBeUndefined()
+    expect(measureMinFontSizeMm('<text font-size="medium">1</text>', 1)).toBeUndefined()
+    expect(measureMinFontSizeMm('<text>1</text>', 1)).toBeUndefined()
+    expect(measureMinFontSizeMm('<text font-size="0">1</text>', 1)).toBeUndefined()
+    expect(measureMinFontSizeMm('<g/>', 1)).toBeUndefined()
+  })
+
+  it('实测字号大于声明字号时按声明字号核算', () => {
+    const drawing = [
+      '<svg width="400pt" height="500pt" viewBox="0 0 400 500" xmlns="http://www.w3.org/2000/svg">',
+      '<text font-size="12">甲</text>',
+      '</svg>',
+    ].join('\n')
+    const page = buildSubmissionPage({ drawingSvg: drawing, profile: officeProfile('cnipa'), bodyFontSize: 10 })
+    expect(page.metrics.charHeightMm).toBeCloseTo(
+      10 * (page.metrics.drawingHeightMm / 500) * 0.7 * page.metrics.pageScale,
+    )
+  })
+
+  it('图形内没有可解析字号时沿用声明正文字号', () => {
+    const drawing = '<svg width="400pt" height="500pt" viewBox="0 0 400 500" xmlns="http://www.w3.org/2000/svg"><g/></svg>'
+    const page = buildSubmissionPage({ drawingSvg: drawing, profile: officeProfile('cnipa'), bodyFontSize: 10 })
+    expect(page.metrics.charHeightMm).toBeCloseTo(
+      10 * (page.metrics.drawingHeightMm / 500) * 0.7 * page.metrics.pageScale,
+    )
   })
 
   it('极小的图形放大被截断并给出提示', () => {
@@ -381,6 +432,25 @@ describe('figure-submission：落版应用与布局核算', () => {
     expect(layout.reducedCharHeightMm).toBe(2.1)
     expect(layout.caption).toBe('图2')
     expect(warnings).toEqual([])
+  })
+
+  it('部署字高下限进入落版合规核算', () => {
+    const plan = resolveSubmission({ target_office: 'cnipa' }, '', 10, 3)
+    if (plan === undefined) throw new Error('expected a submission plan')
+    expect(plan.minCharHeightMm).toBe(3)
+    const warnings: string[] = []
+    buildLayout(plan, {
+      metrics: {
+        pageScale: 1,
+        placedWidthMm: 100,
+        placedHeightMm: 50,
+        drawingWidthMm: 100,
+        drawingHeightMm: 50,
+        charHeightMm: 2.5,
+      },
+      sheetNumber: '',
+    }, 'grayscale', 1, warnings)
+    expect(warnings.join('\n')).toContain('部署设定的 3 毫米')
   })
 
   it('落版布局在缺字号量测时省略字高字段', () => {
@@ -593,6 +663,48 @@ describe('compliance：合规核算', () => {
       hasCaption: true,
       metrics: metrics({ charHeightMm: 0.5, reducedCharHeightMm: 0.3 }),
     })).toEqual([])
+  })
+
+  it('部署字高下限：中国档案按内控毫米数判定，法域下限更高时取较大值', () => {
+    const cnipa = drawingComplianceChecks({
+      profile: officeProfile('cnipa'),
+      style: 'grayscale',
+      figureCount: 1,
+      hasCaption: true,
+      metrics: metrics({ charHeightMm: 2.5 }),
+      minCharHeightThresholdMm: 3,
+    }).find(check => check.id === 'char-height')
+    expect(cnipa?.severity).toBe('warning')
+    expect(cnipa?.message).toContain('部署设定的 3 毫米')
+    // 中国未配置下限时仍不判（法域只要求缩小到三分之二仍可辨）。
+    expect(drawingComplianceChecks({
+      profile: officeProfile('cnipa'),
+      style: 'grayscale',
+      figureCount: 1,
+      hasCaption: true,
+      metrics: metrics({ charHeightMm: 2.5 }),
+    }).some(check => check.id === 'char-height')).toBe(false)
+    // PCT 的法定 3.2 毫米高于部署的 2 毫米：仍按法定值判定。
+    const pct = drawingComplianceChecks({
+      profile: officeProfile('pct'),
+      style: 'grayscale',
+      figureCount: 1,
+      hasCaption: true,
+      metrics: metrics({ charHeightMm: 3 }),
+      minCharHeightThresholdMm: 2,
+    }).find(check => check.id === 'char-height')
+    expect(pct?.message).toContain('3.2 毫米')
+    expect(pct?.message).toContain('11.13(h)')
+    // 部署下限高于法定值时按部署口径。
+    const strict = drawingComplianceChecks({
+      profile: officeProfile('pct'),
+      style: 'grayscale',
+      figureCount: 1,
+      hasCaption: true,
+      metrics: metrics({ charHeightMm: 3.5 }),
+      minCharHeightThresholdMm: 4,
+    }).find(check => check.id === 'char-height')
+    expect(strict?.message).toContain('部署设定的 4 毫米')
   })
 
   it('2/3 缩小后的最细线宽低于部署下限时警告', () => {

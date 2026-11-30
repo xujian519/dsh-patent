@@ -224,11 +224,13 @@ describe('generate_structure_figure 落版', () => {
       const result = await execute(ctx, 'generate_structure_figure', {
         model_path: model,
         views: ['iso'],
-      }, 's-default') as { isError: boolean; value: { layout?: { office: string; caption?: string; sheetNumber: string } } }
+      }, 's-default') as { isError: boolean; value: { layout?: { office: string; caption?: string; sheetNumber: string; charHeightMm?: number } } }
       expect(result.isError).toBe(false)
       expect(result.value.layout?.office).toBe('cnipa')
       expect(result.value.layout?.caption).toBe('图1')
       expect(result.value.layout?.sheetNumber).toBe('')
+      // 件号字号（6）进入落版核算：结构线稿同样给出字高指标。
+      expect(result.value.layout?.charHeightMm).toBeGreaterThan(0)
       expect(readFileSync(join(outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).toContain('>图1</text>')
     } finally {
       rmSync(dir, { recursive: true, force: true })

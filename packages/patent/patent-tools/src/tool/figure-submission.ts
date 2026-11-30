@@ -36,6 +36,8 @@ type SubmissionPlan = {
   rotateDeg: SubmissionRotation
   /** 本幅是否为摘要附图。 */
   abstractFigure: boolean
+  /** 部署的图面字高内控下限（毫米，Config.figureMinCharHeightMm）；缺省只按法域档案判定。 */
+  minCharHeightMm?: number
 }
 
 /** 落版执行结果（指标 + 实际写上图面的图号）。 */
@@ -92,6 +94,7 @@ export type SubmissionPlanInput = {
  * @param input - 工具输入（或归一化后的结构化输入）。
  * @param suffix - 面板后缀（单图为空串）。
  * @param bodyFontSize - 图面字号（用户单位：DOT 图为 pt、直绘图型为毫米）；未给时用历史默认 10pt。
+ * @param minCharHeightMm - 部署的图面字高内控下限（毫米，Config.figureMinCharHeightMm）；缺省只按法域档案判定。
  * @returns 落版参数；未指定 target_office 时 undefined。
  * @throws PatentToolError('invalid_tool_input') 图号、附图总数超出法域写法允许范围，或字号/间距非正时。
  */
@@ -99,6 +102,7 @@ export function resolveSubmission(
   input: SubmissionPlanInput,
   suffix: string,
   bodyFontSize?: number,
+  minCharHeightMm?: number,
 ): SubmissionPlan | undefined {
   const office = input.target_office
   if (office === undefined) return undefined
@@ -113,6 +117,7 @@ export function resolveSubmission(
     captionGapMm: positiveMm(input.caption_gap_mm, DEFAULT_CAPTION_GAP_MM, 'caption_gap_mm'),
     rotateDeg: readRotation(input.rotate_deg, 'generate_patent_figure'),
     abstractFigure: input.abstract_figure === true,
+    ...(minCharHeightMm === undefined ? {} : { minCharHeightMm }),
   }
 }
 
@@ -226,6 +231,7 @@ export function buildLayout(
     metrics,
     ...(applied.minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm: applied.minStrokeWidthMm }),
     ...(applied.minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm: applied.minStrokeWidthThresholdMm }),
+    ...(plan.minCharHeightMm === undefined ? {} : { minCharHeightThresholdMm: plan.minCharHeightMm }),
   }))
   return {
     office: plan.profile.office,

@@ -182,11 +182,14 @@ export function drawingComplianceChecks(input: DrawingComplianceInput): DrawingC
     : configuredMinMm === undefined ? statutoryMinMm : Math.max(statutoryMinMm, configuredMinMm)
   if (minCharHeightMm !== undefined && metrics.charHeightMm !== undefined && metrics.charHeightMm < minCharHeightMm) {
     const fromDeployment = configuredMinMm !== undefined && (statutoryMinMm === undefined || configuredMinMm >= statutoryMinMm)
+    const deploymentBasis = profile.office === 'cnipa'
+      ? '《专利审查指南》第一部分第一章 4.3 要求缩小到三分之二仍清晰可辨'
+      : '该法域法定字高下限已满足，本条为本所内控口径'
     checks.push({
       id: 'char-height',
       severity: 'warning',
       message: fromDeployment
-        ? `落版后图中数字与字母字高约 ${mm(metrics.charHeightMm)}，低于部署设定的 ${mm(minCharHeightMm)}：缩小到三分之二复制时更难分辨（《专利审查指南》第一部分第一章 4.3 要求缩小后仍清晰可辨），请减少图面元件或调大字号后重排`
+        ? `落版后图中数字与字母字高约 ${mm(metrics.charHeightMm)}，低于部署设定的 ${mm(minCharHeightMm)}（${deploymentBasis}）：请减少图面元件或调大字号后重排`
         : `落版后图中数字与字母字高约 ${mm(metrics.charHeightMm)}，低于该法域要求的 ${mm(minCharHeightMm)}（${profile.office === 'pct' ? 'PCT 实施细则 11.13(h)' : '37 CFR 1.84(p)(3)'}）：请减少图面元件或缩小图幅后重排`,
     })
   }

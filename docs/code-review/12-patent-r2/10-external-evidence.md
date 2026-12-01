@@ -12,7 +12,7 @@
 | F-PAT-116 | 专项 issue | 四处缺口均可定位到当前代码；缺多页/登录失效真机用例 | 通道维护专项 |
 | F-PAT-118 | 维持；两项待协议扩展 | B7 复评表；`WorkflowRunRecovery` 与 `StageExecutor` 跨包 | 工作流恢复专项 |
 | F-PAT-119 | 已关闭：claim 即迁移，成员校验强制 | 旧记录经 `claim_task` 补能力并持久化；`ATTEMPT_REQUIRED`/`STALE_ATTEMPT` 用例 | [issue #1029](https://github.com/xujian519/dsh-patent/issues/1029) |
-| F-PAT-131③ | 阻塞外部数据 | 日历覆盖 2025/2026；缺 2027 国务院公告 | 公告发布后补年份 |
+| F-PAT-131③ | 已关闭：2027 年安排随包 | 国办发明电〔2026〕10号；日历覆盖 2025–2027；2027 届满日不再带 caveat | [issue #1030](https://github.com/xujian519/dsh-patent/issues/1030) |
 | F-PAT-132② | 维持；现行模板无影响 | 现行模板的 blocks 槽包在 `<p>`/`<div>`；无 `<ol>/<ul>` | 模板契约专项 |
 | F-PAT-133 | 已落地：自由文本整体加引号 | 12 例 arXiv 用例；`arxiv.ts` 与 `paper-search.ts` 覆盖率 100%；11 个专利快照通过 | 升级指南与工具目录同批 |
 | F-PAT-134① | 阻塞产品口径 | 资产只有 200 元一档；两档需要「变更类型」入参 | 费用模型专项 |
@@ -113,12 +113,11 @@ B7 的复评表仍是当前口径，本次复核代码后没有变化。
 
 ## F-PAT-131③：2027 起的法定节假日
 
-`assets/work-calendar/cn-holidays.yaml` 当前只有 2025 与 2026 两年，每年都带国务院文号。未覆盖年份的行为是保留原始届满日并给 `calendar-uncovered-year:<year>` caveat（`deadline-entries.ts:658-668`），不静默当作工作日。
+`assets/work-calendar/cn-holidays.yaml` 此前只有 2025 与 2026 两年，每年都带国务院文号。未覆盖年份的行为是保留原始届满日并给 `calendar-uncovered-year:<year>` caveat（`deadline-entries.ts:658-668`），不静默当作工作日。
 
-- 缺的证据：国务院办公厅关于 2027 年部分节假日安排的通知（文号、放假日期、调休上班日期）。
-- 本次环境无法访问外网：`curl https://www.gov.cn/` 返回 `000`，没有取得公告。
-- 验收：在 `years` 追加 `year: 2027` 与 `source` 文号；用 2027 年届满日的期限查询不再出现 `calendar-uncovered-year:2027`；`patent-deadline` 日历用例通过。
-- 触发：公告通常在前一年 11–12 月发布；发布后按年度数据更新处理，不改代码。
+- 已取得公告并于 2026-12-01 随包：[国务院办公厅关于2027年部分节假日安排的通知（国办发明电〔2026〕10号）](https://www.gov.cn/zhengce/content/202611/content_7085101.htm)。2027 年放假 29 天（元旦 3、春节 9、清明 3、劳动节 5、端午 1、中秋 1、国庆 7），调休上班 6 天（1-31、2-14、5-8、9-26、10-9）。
+- 验收：`years` 已追加 `year: 2027` 与文号；2027 年届满日的期限查询不再出现 `calendar-uncovered-year:2027`；`patent-deadline` 用例通过。
+- 后续年度仍按同一流程，在公告发布后追加年份项，不改代码；见 [issue #1030](https://github.com/xujian519/dsh-patent/issues/1030)。
 
 ## F-PAT-132②：blocks 槽位落在列表容器
 

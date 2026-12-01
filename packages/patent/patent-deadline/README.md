@@ -48,7 +48,7 @@ All of these are keyless pure functions except the calendar loaders.
 <a id="work-calendar-asset"></a>
 ## Work calendar asset
 
-`assets/work-calendar/cn-holidays.yaml` transcribes the State Council's holiday arrangements, recording both the days off and the weekend days moved to working days. Each year cites the notice it came from. The shipped file covers 2025 (国办发明电〔2024〕12号) and 2026 (国办发明电〔2025〕7号); a new year is appended once its arrangement is published.
+`assets/work-calendar/cn-holidays.yaml` transcribes the State Council's holiday arrangements, recording both the days off and the weekend days moved to working days. Each year cites the notice it came from. The shipped file covers 2025 (国办发明电〔2024〕12号), 2026 (国办发明电〔2025〕7号), and 2027 (国办发明电〔2026〕10号); a new year is appended once its arrangement is published.
 
 A date whose year has no loaded arrangement is not assumed to be a working day: the entry keeps its un-rolled end date and carries a `calendarCaveat` naming the uncovered year, so a report never presents a rest-day roll-forward that was never verified. The un-rolled criterion consults no calendar at all.
 
@@ -107,7 +107,7 @@ Append-only; newly visible result prose follows the reusable request prefix and 
 
 ## Known Limitations and Deferred Work
 
-- **The holiday calendar ships 2025-2026 only** — an end date beyond those years is reported un-rolled with a `calendarCaveat`. Extend the shipped asset (or point `calendarDir` at your own) before relying on a far-future end date that lands on a weekend. The un-rolled criterion (`restDayRule: 'omit'`) is unaffected.
+- **The holiday calendar ships 2025-2027 only** — an end date beyond those years is reported un-rolled with a `calendarCaveat`. Extend the shipped asset (or point `calendarDir` at your own) before relying on a far-future end date that lands on a weekend. The un-rolled criterion (`restDayRule: 'omit'`) is unaffected.
 - **The un-rolled criterion is for recording the period, not for acting** — it reports each period's own end date for records whose subject is the period itself; answering, paying, and filing deadlines still carry the statutory roll-forward.
 - **The granted patent year is derived from the grant publication date** — the entry for each annual fee assumes the standard case where the granted year is the patent year containing that date, so fees for a case granted before its first annuity year are not modelled.
 - **Paid annual fees need `paidThroughYear`** — without it, every fee inside the report horizon is reported, including historical fees that the case file may already record as paid; the input omits all years up to and including the one given.

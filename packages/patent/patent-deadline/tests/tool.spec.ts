@@ -60,6 +60,21 @@ describe('patent_deadlines tool', () => {
     expect(text).toContain('grant-notice（授权通知的送达记录）')
   })
 
+  it('resolves a 2027 end date against the shipped calendar without an uncovered-year caveat', async () => {
+    const ctx = await host()
+    const result = await execute(ctx, {
+      patentType: 'invention',
+      filingDate: '2024-01-10',
+      claimsPriority: false,
+    })
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as PatentDeadlinesOutput
+    const exam = value.computed.find(entry => entry.id === 'substantive-exam-request')
+    // 2027-01-10 is a Sunday; the 2027 arrangement rolls it to Monday 2027-01-11.
+    expect(exam).toMatchObject({ rawDueDate: '2027-01-10', dueDate: '2027-01-11', rolledForward: true })
+    expect(exam?.calendarCaveat).toBeUndefined()
+  })
+
   it('counts the substantive-examination request from the priority date when priority is claimed', async () => {
     const ctx = await host()
     const result = await execute(ctx, {

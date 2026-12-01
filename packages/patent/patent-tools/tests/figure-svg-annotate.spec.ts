@@ -282,6 +282,21 @@ describe('annotateSvgWithLeaderLines', () => {
     }
   })
 
+  it('fontFamily 写入标号文本；省略时保持不带 font-family', () => {
+    const withFamily = annotateSvgWithLeaderLines(
+      WASM_GRAPH_SVG,
+      [{ label: '温度传感器', numeral: '100' }],
+      { fontFamily: 'PingFang SC' },
+    )
+    expect(withFamily.svg).toContain('font-family="PingFang SC"')
+    const familyLeaderGroup = withFamily.svg.slice(withFamily.svg.indexOf('<g id="leader-lines">'))
+    expect(familyLeaderGroup).not.toContain('font-family="Helvetica"')
+    const withoutFamily = annotateSvgWithLeaderLines(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
+    const leaderGroup = withoutFamily.svg.slice(withoutFamily.svg.indexOf('<g id="leader-lines">'))
+    expect(leaderGroup).toContain('>100</text>')
+    expect(leaderGroup).not.toContain('font-family')
+  })
+
   it('引线从轮廓边缘出发、标号位于线端外侧（右向优先）', () => {
     const { svg } = annotateLegacy(WASM_GRAPH_SVG, [{ label: '温度传感器', numeral: '100' }])
     // 节点 bbox [10,10]-[110,50]，右向：线 [110,30]→[120,30]，标号在线端外侧。

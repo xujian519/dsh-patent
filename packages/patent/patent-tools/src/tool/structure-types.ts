@@ -213,6 +213,19 @@ export type StructureDetailInput = {
   reference?: string
 }
 
+/**
+ * 结构视图中心线输入（与 schema 一致）：按视图 SVG 自身坐标（毫米）给出，
+ * 与 manifest 的 `bbox` 同帧，故与投影比例、视图朝向无关。
+ */
+export type StructureCenterlineInput = {
+  /** 视图名，必须是本次 `views` 之一。 */
+  view: StructureViewName
+  /** 起点 `[x, y]`（毫米）。 */
+  from: [number, number]
+  /** 终点 `[x, y]`（毫米）。 */
+  to: [number, number]
+}
+
 /** 工具输入（与 schema 一致）。 */
 export type GenerateStructureFigureInput = {
   /** 模型文件路径，或其目录（批量：目录内每个受支持模型生成一图，图号自 base 递增）；与 `model_paths` 二选一。 */
@@ -241,6 +254,11 @@ export type GenerateStructureFigureInput = {
   callouts?: StructureCalloutInput[]
   /** 局部放大视图（可为空）：把某个基视图上的一块圆形窗口放大成一张独立视图。 */
   details?: StructureDetailInput[]
+  /**
+   * 视图中心线（可为空）：按视图 mm 坐标画细点划线（如轴类件的轴线）。
+   * 坐标与视图 SVG 自身同帧，即 manifest `bbox` 的帧；`view` 必须是本次 `views` 之一。
+   */
+  centerlines?: StructureCenterlineInput[]
   /** 案号。未设置 `outputDir` 时与 `workRoot` 一起选定案卷目录。 */
   case_id?: string
   /** 图号，默认 1（批量时作为起始图号）。 */
@@ -411,6 +429,8 @@ export type GenerateStructureFigureDeps = {
   defaultScale?: number
   /** 视图默认（Config.structureFigureViews）。 */
   defaultViews?: readonly StructureViewName[]
+  /** 隐藏线线型默认（Config.figureHiddenLineStyle）；单次调用的 `hidden_line_style` 优先。 */
+  defaultHiddenLineStyle?: StructureHiddenLineStyle
   /**
    * 渲染复核门禁（Config.figureFailOnRenderFindings）：为 true 时任一视图的复核
    * 发现除 `not-measured` 外的问题即判本次生成失败，已写入的视图保留供修正；

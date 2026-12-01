@@ -23,13 +23,14 @@ import { DEFAULT_WORKFLOW_LLM_STAGE_BUDGET, DEFAULT_WORKFLOW_STAGE_BUDGET } from
 import type { Config } from '../src/config.ts'
 import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from '../src/chemistry/index-store.ts'
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from '../src/figure/index-store.ts'
-import { registerPatentTools } from '../src/wiring.ts'
+import { registerPatentTools, resolveDotFont } from '../src/wiring.ts'
 import type { PatentWorkflowRunDeps } from '../src/tool/patent-workflow-run.ts'
 // Type-only: makes ctx.provide('approval', …) resolve.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { normalizeFigureAnalysis } from '../src/tool/analyze-patent-figure.ts'
 import type { GeneratePatentFigureDeps } from '../src/tool/figure-input.ts'
 import type { GenerateStructureFigureDeps } from '../src/tool/generate-structure-figure.ts'
+import type { AddPatentFigureReferencesDeps } from '../src/tool/add-patent-figure-references.ts'
 import type { ChemistryIndexEntry } from '../src/chemistry/index-store.ts'
 import type { RecognizeChemicalStructureDeps } from '../src/tool/recognize-chemical-structure.ts'
 import type { LawSearchDeps } from '../src/tool/law-search.ts'
@@ -54,6 +55,7 @@ const mock = vi.hoisted(() => ({
   corpusStatus: [] as PatentCorpusStatusDeps[],
   wiki: [] as PatentWikiSearchDeps[],
   figures: [] as GeneratePatentFigureDeps[],
+  addReferences: [] as AddPatentFigureReferencesDeps[],
   structures: [] as GenerateStructureFigureDeps[],
   workflowRun: [] as PatentWorkflowRunDeps[],
   noteDirs: [] as string[],
@@ -144,6 +146,17 @@ vi.mock('../src/tool/generate-structure-figure.ts', async (importOriginal) => {
     createGenerateStructureFigureTool: (deps: GenerateStructureFigureDeps) => {
       mock.structures.push(deps)
       return actual.createGenerateStructureFigureTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/add-patent-figure-references.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/add-patent-figure-references.ts')>()
+  return {
+    ...actual,
+    createAddPatentFigureReferencesTool: (deps: AddPatentFigureReferencesDeps = {}) => {
+      mock.addReferences.push(deps)
+      return actual.createAddPatentFigureReferencesTool(deps)
     },
   }
 })
@@ -404,6 +417,17 @@ describe('registerPatentTools 缺省配置', () => {
     expect(outcome).toMatchObject({ ok: false, code: 'not_installed' })
   })
 
+  it('figureTextToPath 缺省：本机有 Inkscape 时接线，显式 false 或缺 Inkscape 时不接线', async () => {
+    await mount({ inkscapeExecutable: fakeExecutable('inkscape') }, { subprocess: true })
+    expect(mock.figures.at(-1)?.outlineText).toBeDefined()
+
+    await mount({ inkscapeExecutable: join(workspace(), 'no-such-inkscape') }, { subprocess: true })
+    expect(mock.figures.at(-1)?.outlineText).toBeUndefined()
+
+    await mount({ figureTextToPath: false, inkscapeExecutable: fakeExecutable('inkscape') }, { subprocess: true })
+    expect(mock.figures.at(-1)?.outlineText).toBeUndefined()
+  })
+
   it('dotFont 为空串时按 CJK/平台选择字体（darwin）', async () => {
     await mount({ dotFont: '' })
     onPlatform('darwin', () => {
@@ -421,6 +445,26 @@ describe('registerPatentTools 缺省配置', () => {
     onPlatform('linux', () => {
       expect(resolveFont(['壳体'])).toBe('Noto Sans CJK SC')
     })
+    const addResolveFont = mock.addReferences.at(-1)?.resolveFont
+    if (addResolveFont === undefined) throw new Error('缺少标注工具的字体解析端口')
+    expect(['PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC']).toContain(addResolveFont(['壳体']))
+  })
+})
+
+describe('resolveDotFont', () => {
+  it('Config.dotFont 显式给出时优先于平台候选', () => {
+    expect(resolveDotFont({ dotFont: 'Custom Font' }, ['壳体'])).toBe('Custom Font')
+    expect(resolveDotFont({ dotFont: '' }, ['壳体'], 'darwin')).toBe('PingFang SC')
+  })
+
+  it('非 CJK 文本用 Helvetica', () => {
+    expect(resolveDotFont({}, ['Housing'], 'linux')).toBe('Helvetica')
+  })
+
+  it('平台候选：darwin / win32 / 其他平台', () => {
+    expect(resolveDotFont({}, ['壳体'], 'darwin')).toBe('PingFang SC')
+    expect(resolveDotFont({}, ['壳体'], 'win32')).toBe('Microsoft YaHei')
+    expect(resolveDotFont({}, ['壳体'], 'linux')).toBe('Noto Sans CJK SC')
   })
 })
 
@@ -453,6 +497,7 @@ describe('registerPatentTools 显式部署配置', () => {
       structureFigureEnabled: true,
       structureFigureScale: 2,
       structureFigureViews: ['iso'],
+      figureHiddenLineStyle: 'dashed',
       workbenchBaseUrl: 'http://127.0.0.1:9',
       workbenchCaseRoot: './cases',
       dotFont: 'Custom Font',
@@ -490,6 +535,7 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(mock.structures.at(-1)?.failOnRenderFindings).toBe(true)
     expect(mock.structures.at(-1)?.minSheetFillRatio).toBe(0.3)
     expect(mock.structures.at(-1)?.minStrokeWidthMm).toBe(0.2)
+    expect(mock.structures.at(-1)?.defaultHiddenLineStyle).toBe('dashed')
     expect(mock.structures.at(-1)?.targetOffice).toBe('pct')
 
     const source = join(workspace(), 'fig.svg')

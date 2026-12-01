@@ -24,12 +24,13 @@ import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import { RAW_DOT_MAX_BYTES, STRUCTURAL_MAX_ITEMS } from './figure-input.ts'
 import type { DotFigureType, StructuralFigureInput } from './figure-input.ts'
 
-/** 引线放置选项：净距/外推（毫米）与候选尝试顺序。 */
+/** 引线放置选项：净距/外推（毫米）、候选尝试顺序与标号字体。 */
 type LeaderOptions = {
   clearanceMm?: number
   pushStepMm?: number
   pushLimitMm?: number
   geometry?: LeaderGeometry
+  fontFamily?: string
 }
 
 /**

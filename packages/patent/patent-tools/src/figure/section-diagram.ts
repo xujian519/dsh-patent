@@ -25,7 +25,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/section-diagram
  */
 
-import { segmentDistance } from './geometry.ts'
+import { dashDotSegments as dashDotGeometry, segmentDistance } from './geometry.ts'
 import { glyphBox, leaderEnd } from './glyph-box.ts'
 import { DEFAULT_LEADER_CLEARANCE_MM } from './leader-line.ts'
 import { boundsOfPoints, formatMm as fmt, type MmPoint } from './mm-primitives.ts'
@@ -254,10 +254,6 @@ const LABEL_OUTSIDE_GAP_FACTOR = 2
  * 其他字号按比例缩放，故默认字号下的图面坐标不随本参数引入而变化。
  */
 const TEXT_BASELINE_DROP_MM = 1.2
-/** 细点划线的长划、间隔与点长（毫米）；中心线的线型固定，随图形一起缩放。 */
-const DASH_DOT_DASH_MM = 8
-const DASH_DOT_GAP_MM = 2
-const DASH_DOT_DOT_MM = 0.4
 /** 退化线段阈值（毫米）：两交点距离不超过它时不画。 */
 const MIN_SEGMENT_MM = 1e-9
 
@@ -629,32 +625,16 @@ function labelLeader(content: string, from: Point, at: Point, fontSizeMm: number
 }
 
 /**
- * 细点划线分段：长划—间隔—点—间隔循环，末段按剩余长度截断。
+ * 细点划线分段：复用几何原语的同一条长划—间隔—点规则。
  * @param from - 中心线起点。
  * @param to - 中心线终点。
  * @returns 沿线的线段序列（不含间隙）。
  */
 function dashDotSegments(from: Point, to: Point): SectionSegment[] {
-  const dx = to[0] - from[0]
-  const dy = to[1] - from[1]
-  const total = Math.hypot(dx, dy)
-  /* v8 ignore next -- assertCenterline 已拒绝两端点完全重合；这里挡住「仅相差浮点噪声」的端点，避免单位向量发散 */
-  if (total <= MIN_SEGMENT_MM) return []
-  const unit: Point = [dx / total, dy / total]
-  const at = (distance: number): Point => [from[0] + unit[0] * distance, from[1] + unit[1] * distance]
-  const pattern: readonly number[] = [
-    DASH_DOT_DASH_MM, DASH_DOT_GAP_MM, DASH_DOT_DOT_MM, DASH_DOT_GAP_MM,
-  ]
-  const segments: SectionSegment[] = []
-  let cursor = 0
-  for (let index = 0; cursor < total; index += 1) {
-    const length = pattern[index % pattern.length] as number
-    const end = Math.min(cursor + length, total)
-    // 长划与点都画细实线；间隔不画。下标 0、2 是画线位。
-    if (index % 2 === 0 && end - cursor > MIN_SEGMENT_MM) segments.push({ from: at(cursor), to: at(end) })
-    cursor = end
-  }
-  return segments
+  return dashDotGeometry(from, to).map(segment => ({
+    from: [segment.x1, segment.y1],
+    to: [segment.x2, segment.y2],
+  }))
 }
 
 /**

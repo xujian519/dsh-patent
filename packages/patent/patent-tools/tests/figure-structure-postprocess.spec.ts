@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyStructureLineStyle, STRUCTURE_LINE_WIDTH_SERIES } from '../src/figure/structure-svg-postprocess.ts'
+import { applyStructureCenterlines, applyStructureLineStyle, STRUCTURE_LINE_WIDTH_SERIES } from '../src/figure/structure-svg-postprocess.ts'
 import { measureInkBounds } from '../src/figure/render-check.ts'
 import { SvgAnnotateError } from '../src/figure/svg-annotate.ts'
 
@@ -115,5 +115,36 @@ describe('applyStructureLineStyle', () => {
 
   it('线宽系列与 FreeCAD LineGroup.csv 的档位一致', () => {
     expect([...STRUCTURE_LINE_WIDTH_SERIES]).toEqual([0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2])
+  })
+})
+
+describe('applyStructureCenterlines', () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 60 60" width="60mm" height="60mm"><g stroke="#000000" stroke-width="0.7"><path d="M-20 0 L20 0"/></g></svg>'
+
+  it('没有中心线时原样返回', () => {
+    expect(applyStructureCenterlines(SVG, [])).toEqual({ svg: SVG, warnings: [] })
+  })
+
+  it('按长划—间隔—点规则画出细点划线，追加在几何之后', () => {
+    const { svg, warnings } = applyStructureCenterlines(SVG, [{ from: [0, 0], to: [30, 0] }])
+    expect(warnings).toEqual([])
+    expect(svg).toContain('<g data-dsh-role="centerline" fill="none" stroke="#000000" stroke-width="0.13">')
+    // 30 毫米：长划 8、间隔 2、点 0.4、间隔 2、长划 8、间隔 2、点 0.4、间隔 2、余下 5.2 的长划。
+    const lines = [...svg.matchAll(/<line x1="([^"]*)" y1="([^"]*)" x2="([^"]*)" y2="([^"]*)"\/>/g)]
+    expect(lines.map(match => Number(match[1]))).toEqual([0, 10, 12.4, 22.4, 24.8])
+    expect(lines.map(match => Number(match[3]))).toEqual([8, 10.4, 20.4, 22.8, 30])
+    expect(svg.indexOf('<g data-dsh-role="centerline"')).toBeGreaterThan(svg.indexOf('<path'))
+    expect(svg.endsWith('</svg>')).toBe(true)
+  })
+
+  it('斜向中心线沿单位向量分段', () => {
+    const { svg } = applyStructureCenterlines(SVG, [{ from: [0, 0], to: [6, 8] }])
+    expect(svg).toContain('x2="4.8" y2="6.4"')
+    expect(svg).not.toContain('NaN')
+  })
+
+  it('输入不安全结构时抛 SvgAnnotateError', () => {
+    expect(() => applyStructureCenterlines('<svg xmlns="http://www.w3.org/2000/svg"><!ENTITY x "y"></svg>', [{ from: [0, 0], to: [1, 1] }]))
+      .toThrow(SvgAnnotateError)
   })
 })

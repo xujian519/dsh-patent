@@ -335,13 +335,14 @@
                   # 逐处复核（落版缩放后仍低于下限的图会被报出，须减字或分图）。
                   figureFontMm: 4.25
                   figureMinFontMm: 4.23
-                  # Not set: figureTextToPath turns every figure's text into outlines, which
-                  # removes the reader's font dependency but also makes an Inkscape-less host
-                  # fail loud with setup_required. It is also a precondition for exporting
-                  # PDFs of figures that carry Chinese text: Inkscape 1.4.4 truncates such a
-                  # PDF while subsetting the font, and exportWithInkscape rejects the
-                  # incomplete product rather than delivering it. Set it to true on a host
-                  # with Inkscape when filing-ready PDFs of Chinese figures are needed.
+                  # Left unset: figure text-to-path is on by default and wires only
+                  # when this host also has Inkscape, so hosts without it keep
+                  # font-declared <text> and still generate. Set true to require
+                  # outlining (fails loud without Inkscape), false to always keep
+                  # text. Outlining is also a precondition for exporting PDFs of
+                  # figures that carry Chinese text: Inkscape 1.4.4 truncates such
+                  # a PDF while subsetting the font, and exportWithInkscape rejects
+                  # the incomplete product rather than delivering it.
 
               - id: patent-teams
                 name: '@deepseek-ai/dsh-patent-teams'

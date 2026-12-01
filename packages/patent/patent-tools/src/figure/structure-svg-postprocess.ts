@@ -1,6 +1,6 @@
 /**
- * 结构线稿的线宽与线型后处理：按调用参数改写 FreeCAD TechDraw 投影片段里的线宽分组，
- * 并可为隐藏线加虚线线型（`stroke-dasharray`）。
+ * 结构线稿的线宽、线型与中心线后处理：按调用参数改写 FreeCAD TechDraw 投影片段里的线宽分组，
+ * 可为隐藏线加虚线线型（`stroke-dasharray`），并按视图 mm 坐标追加细点划线中心线。
  *
  * 为什么要后处理：`TechDraw::DrawViewPart` 没有线宽/线型属性（本机实测 PropertiesList
  * 里含 line/width/style 的只有 `CenterLines`），`viewPartAsSvg` 固定按 FreeCAD 的
@@ -15,6 +15,7 @@
  */
 
 import { formatMm as fmt } from './mm-primitives.ts'
+import { dashDotSegments } from './geometry.ts'
 import { assertSafeSvg, DEFAULT_SVG_MAX_BYTES } from './svg-annotate.ts'
 import { measureInkBounds } from './render-check.ts'
 
@@ -26,6 +27,18 @@ export const STRUCTURE_LINE_WIDTH_SERIES = [0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1,
 
 /** 隐藏线线型。 */
 export type StructureHiddenLineStyle = 'solid' | 'dashed'
+
+/**
+ * 结构视图中心线（毫米）：坐标与视图 SVG 自身同帧（即 manifest `bbox` 的帧），
+ * 端点由调用方按视图几何给出。
+ */
+export type StructureCenterline = {
+  from: readonly [number, number]
+  to: readonly [number, number]
+}
+
+/** 中心线线宽（毫米）：GB/T 4457.4 细线档，低于 FreeCAD 的可见线输出。 */
+const CENTERLINE_WIDTH_MM = 0.13
 
 /** 结构线稿线宽/线型参数（已由调用方校验，缺省表示不改写）。 */
 type StructureLineStyleInput = {
@@ -121,4 +134,32 @@ export function applyStructureLineStyle(svg: string, style: StructureLineStyleIn
     warnings.push(`改写后墨迹范围从 (${fmt(before.minX)}, ${fmt(before.minY)})-(${fmt(before.maxX)}, ${fmt(before.maxY)}) 变成 (${fmt(after.minX)}, ${fmt(after.minY)})-(${fmt(after.maxX)}, ${fmt(after.maxY)})；线宽/线型不该改变几何`)
   }
   return { svg: rewritten, warnings }
+}
+
+/**
+ * 在结构视图 SVG 里画中心线（细点划线）。
+ *
+ * 中心线由长划/点分段直接画出，不依赖阅读器对 `stroke-dasharray` 的支持；线段追加
+ * 在几何之后，因此压在轮廓线之上可见。视图仍保持纯黑白细线，符合《专利审查指南》
+ * 第一部分第一章 4.3 对线条的要求。
+ * @param svg - 单个视图的 SVG 文本。
+ * @param centerlines - 该视图的中心线（毫米，与视图 SVG 同帧）。
+ * @returns 追加中心线后的 SVG；没有中心线时原样返回。
+ * @throws SvgAnnotateError 输入或产物未通过 {@link assertSafeSvg} 时。
+ */
+export function applyStructureCenterlines(
+  svg: string,
+  centerlines: readonly StructureCenterline[],
+): StructureLineStyleResult {
+  assertSafeSvg(svg, DEFAULT_SVG_MAX_BYTES)
+  if (centerlines.length === 0) return { svg, warnings: [] }
+  const segments = centerlines.flatMap(line => dashDotSegments(line.from, line.to))
+  const body = segments
+    .map(segment => `<line x1="${fmt(segment.x1)}" y1="${fmt(segment.y1)}" x2="${fmt(segment.x2)}" y2="${fmt(segment.y2)}"/>`)
+    .join('')
+  const block = `<g data-dsh-role="centerline" fill="none" stroke="#000000" stroke-width="${fmt(CENTERLINE_WIDTH_MM)}">${body}</g>`
+  const closeIndex = svg.toLowerCase().lastIndexOf('</svg>')
+  const rewritten = svg.slice(0, closeIndex) + block + svg.slice(closeIndex)
+  assertSafeSvg(rewritten, DEFAULT_SVG_MAX_BYTES)
+  return { svg: rewritten, warnings: [] }
 }

@@ -235,7 +235,10 @@ async function renderPanel(
     ...(run.input.view_name === undefined ? {} : { viewName: run.input.view_name }),
   })
   if (leaderLinesActive) {
-    await annotateRenderedSvg(outcome.path, output.numeralMap, output.warnings, resolveLeaderOptions(deps, panel.figureType))
+    await annotateRenderedSvg(outcome.path, output.numeralMap, output.warnings, {
+      ...resolveLeaderOptions(deps, panel.figureType),
+      fontFamily: run.fontName,
+    })
   }
   const documentTitle = dotDocumentTitle(run.input.invention_name, toFigureType(panel.figureType), run.input.view_name)
   await stampDotDocumentTitle(outcome.path, chain ? 'svg' : format, documentTitle)

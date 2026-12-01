@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-01-patent-teams-attempt-enforcement.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-01-patent-teams-attempt-enforcement.md
+/agent-note-patent-team-member-updates-require-the-current-attempt-capability:
+  en: c45f22ab952324fb
+  zh: 5f3ed0c17bfe83da
+/agent-note-patent-team-member-updates-require-the-current-attempt-capability/problem:
+  en: 973ace802827643b
+  zh: 932f9bda48e11c6f
+/agent-note-patent-team-member-updates-require-the-current-attempt-capability/decision:
+  en: 5b2ae5ccf2d15f25
+  zh: 2ad714fe18a88dab
+/agent-note-patent-team-member-updates-require-the-current-attempt-capability/alternatives-considered:
+  en: ba82fa2451622d5e
+  zh: 7ac9ee8d05af94e3
+/agent-note-patent-team-member-updates-require-the-current-attempt-capability/consequences:
+  en: 875f133ee687ee6c
+  zh: 1d027e3138f5a7f2
+/agent-note-patent-team-member-updates-require-the-current-attempt-capability/testing:
+  en: e2d021004d6e3310
+  zh: 043de9dcfcd832dd

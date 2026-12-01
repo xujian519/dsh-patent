@@ -23,6 +23,7 @@ export const TERMINAL_TASK_STATUSES: readonly TaskStatus[] = ['completed', 'fail
 /** Stable failure codes for model-visible PatentTeams operations. */
 type PatentTeamsErrorCode =
   | 'STALE_ATTEMPT'
+  | 'ATTEMPT_REQUIRED'
   | 'ALREADY_CLAIMED'
   | 'OWNERSHIP_MISMATCH'
   | 'TASK_TERMINAL'

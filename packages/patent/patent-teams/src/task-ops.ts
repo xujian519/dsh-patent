@@ -24,6 +24,7 @@ import { kickAfterPersist, type TeamScheduler } from './scheduler.ts'
 import {
   beginTaskAttempt,
   CAPTAIN_KEY,
+  ensureTaskAttempt,
   invalidateTaskAttempt,
   readTeam,
   transitionError,
@@ -462,7 +463,8 @@ export async function reassignTask(
 /**
  * Claim one ready task for a member (or yourself). A member cannot own a
  * second unfinished task. The returned attempt_id is required for that
- * member's updates and becomes stale after retry/reassignment.
+ * member's updates and becomes stale after retry/reassignment; a task whose
+ * record was written before attempt ids existed receives its capability here.
  * @param host - the owning service's task-operation dependencies.
  * @param agent - the calling captain or member.
  * @param args - task id, optional assignee (captain only).
@@ -504,15 +506,23 @@ export async function claimTask(
         // v8 ignore next -- a claimed task always has an assignee
         throw new PatentTeamsError('ALREADY_CLAIMED', `task ${task.id} is already claimed by "${task.assignee ?? 'nobody'}"`)
       }
-      // v8 ignore start -- a claimed task always carries attempt/attemptId; fallbacks are unreachable
+      // A record written before attempt ids existed holds an open attempt with
+      // no capability. Issue one here — the owner's only recovery path — and
+      // persist it so the next claim returns the same id.
+      const backfilled = task.attemptId === undefined
+      const attemptId = ensureTaskAttempt(task)
+      if (backfilled) {
+        task.updatedAt = Date.now()
+        await writeTeam(stateRoot, fresh)
+        host.activity.notify(fresh.id)
+      }
       return {
         task_id: task.id,
         status: task.status,
         assignee,
         attempt: task.attempt ?? 0,
-        ...task.attemptId === undefined ? {} : { attempt_id: task.attemptId },
+        attempt_id: attemptId,
       }
-      // v8 ignore stop
     }
     const pending = unsatisfiedDependencies(fresh.tasks, task.dependencies)
     if (pending.length > 0) {
@@ -544,9 +554,9 @@ export async function claimTask(
 }
 
 /**
- * Update a task status/output. Members must supply the current attempt_id
- * returned by claim_task; stale attempts are rejected after takeover or
- * reassignment. Terminal results are immutable.
+ * Update a task status/output. Member callers must supply the current
+ * attempt_id returned by claim_task; a missing capability and a stale one are
+ * both refused. Terminal results are immutable.
  * @param host - the owning service's task-operation dependencies.
  * @param agent - the calling captain or member.
  * @param args - task id, status, output, attempt_id.
@@ -572,14 +582,13 @@ export async function updateTask(
       && task.assignee !== CAPTAIN_KEY) {
       throw new PatentTeamsError('OWNERSHIP_MISMATCH', `task ${task.id} is owned by member "${task.assignee}"; call patent_teams_reassign_task with assignee="captain" before takeover`)
     }
-    if (identity.kind === 'member') {
-      if (task.assignee !== identity.name) {
-        throw new PatentTeamsError('OWNERSHIP_MISMATCH', `task ${task.id} is assigned to "${task.assignee ?? 'nobody'}", not you`)
-      }
-      if (task.attemptId !== undefined && args.attempt_id !== task.attemptId) {
-        throw new PatentTeamsError('STALE_ATTEMPT', `stale attempt for task ${task.id}: expected the current attempt_id; stop work and request fresh assignment`)
-      }
+    if (identity.kind === 'member' && task.assignee !== identity.name) {
+      throw new PatentTeamsError('OWNERSHIP_MISMATCH', `task ${task.id} is assigned to "${task.assignee ?? 'nobody'}", not you`)
     }
+    // A terminal task never changes: its idempotent replay returns the record
+    // without a capability, so a result written before attempt ids existed
+    // stays readable. Claims cannot open a terminal task, so no capability
+    // could be issued for it.
     if (TERMINAL_TASK_STATUSES.includes(task.status)) {
       const sameStatus = args.status === undefined || args.status === task.status
       const sameOutput = args.output === undefined || args.output === task.output
@@ -587,6 +596,17 @@ export async function updateTask(
         throw new PatentTeamsError('TASK_TERMINAL', `terminal task ${task.id} is immutable; use patent_teams_reassign_task to retry failed/cancelled work`)
       }
       return taskView(task)
+    }
+    if (identity.kind === 'member') {
+      if (task.attemptId === undefined) {
+        throw new PatentTeamsError('ATTEMPT_REQUIRED', `task ${task.id} has no open attempt capability — call patent_teams_claim_task to receive the current attempt_id before updating`)
+      }
+      if (args.attempt_id === undefined) {
+        throw new PatentTeamsError('ATTEMPT_REQUIRED', `member updates require the current attempt_id for task ${task.id} — call patent_teams_claim_task to receive it`)
+      }
+      if (args.attempt_id !== task.attemptId) {
+        throw new PatentTeamsError('STALE_ATTEMPT', `stale attempt for task ${task.id}: expected the current attempt_id; stop work and request fresh assignment`)
+      }
     }
     if (args.status !== undefined) {
       // For a contract-backed task, do not admit `completed` until the

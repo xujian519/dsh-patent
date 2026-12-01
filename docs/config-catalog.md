@@ -4309,7 +4309,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-tools`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-tools/src/config.ts:18`](../packages/patent/patent-tools/src/config.ts)
+- `source`: [`packages/patent/patent-tools/src/config.ts:19`](../packages/patent/patent-tools/src/config.ts)
 
 ```ts config-catalog
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
@@ -4383,7 +4383,12 @@ export interface Config {
    * 缺省时不回落 `patent/figures`：附图写入已解析案卷目录的 `04-撰写/`，无法解析且没有覆盖时当次生成失败。
    */
   figureOutputDir?: string
-  /** 附图导出时把图面文字转成轮廓路径；默认 false。开启后 SVG 不再依赖阅读器字体（需要 Inkscape，两个附图生成工具、仅 SVG 生效）。 */
+  /**
+   * 附图导出时把图面文字转成轮廓路径；缺省开启（`true`）。开启后 SVG 不再依赖
+   * 阅读器字体（需要 Inkscape，两个附图生成工具、仅 SVG 生效）。本机探测不到
+   * Inkscape 时缺省值跳过该步骤、照常出图；显式设为 `true` 时缺 Inkscape 仍
+   * fail loud，显式设为 `false` 则保留 `<text>`。
+   */
   figureTextToPath?: boolean
   /**
    * 剖视图是否必须给出剖切位置符号（`sections.cutting_marks`）；默认 false。
@@ -4472,6 +4477,11 @@ export interface Config {
   /** 结构线稿缺省视图集；缺省 iso/front/top/right。元素受限为受支持视图名（非法值在加载时被 schema 拒绝）。 */
   structureFigureViews?: StructureViewName[]
   /**
+   * 结构线稿隐藏线线型的部署默认（generate_structure_figure）：`dashed` 把隐藏线画成
+   * 虚线，`solid` 保持 FreeCAD 原始细实线。单次调用的 `hidden_line_style` 优先。
+   */
+  figureHiddenLineStyle?: StructureHiddenLineStyle
+  /**
    * 引线标号与已放标号、图元之间的净距（毫米）；默认 0.5，与渲染复核对引线
    * 标号图型使用的下限一致。设 0 关闭净距外扩（只判零重叠）。
    */
@@ -4504,6 +4514,9 @@ export type FigureTargetOffice = TargetOffice | 'none'
 
 /** 结构视图名。 */
 export type StructureViewName = (typeof STRUCTURE_VIEWS)[number]
+
+/** 隐藏线线型。 */
+export type StructureHiddenLineStyle = 'solid' | 'dashed'
 
 /**
  * 引线候选的尝试顺序。

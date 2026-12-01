@@ -71,3 +71,31 @@ Reading an index that predates a family marker SHALL NOT cause generation to fai
 WHEN figure generation loads an index whose entries carry no family marker
 THEN those entries are treated as belonging to no family
 AND generation proceeds without error.
+
+### Requirement: Attachment sheets stack figures without in-figure page numbers
+
+Assembling submission attachments SHALL place one or two figures per sheet in figure-number order, with each caption under its own figure, and SHALL NOT draw page numbers, sheet-number roles, or pagination inside the produced SVG or PDF. Pagination stays with the filing document footer or the submission system.
+
+#### Scenario: Two figures share one sheet
+
+WHEN the assembly call sets `figures_per_sheet: 2` for two figures
+THEN both figures appear on one A4 sheet in figure-number order
+AND each figure's caption sits directly under that figure
+AND the sheet contains no page number or `data-dsh-role="sheet-number"` element.
+
+#### Scenario: An input figure already carries a caption
+
+WHEN an input figure already carries caption evidence or a visible caption text
+THEN assembly keeps that caption and does not add a second one.
+
+#### Scenario: Mixed orientations are rejected
+
+WHEN one sheet would combine a portrait figure with a landscape figure
+THEN assembly fails with an invalid-input error
+AND no sheet is written.
+
+#### Scenario: Abstract figure thumbnail
+
+WHEN the assembly call names an abstract figure
+THEN a separate thumbnail is written inside a 40×60 mm box
+AND the thumbnail carries no caption and no page number.

@@ -159,6 +159,8 @@ describe('PreviewPane', () => {
       Promise.resolve({ truncated: false, content: '<section data-doc-id="sec-a"><h2>A</h2></section>' }))
     const insertDraft = vi.fn(() => true)
     const base = props({ path: 'out/a.html', readFileTextComplete, insertDraft })
+    const insertButton = (): HTMLButtonElement =>
+      screen.getByText(t('studio.section.insert')).closest('button') as HTMLButtonElement
     const { rerender } = render(<Harness {...base} resource={live('v1', 20)} />)
     await screen.findByRole('option', { name: 'sec-a · A' })
     fireEvent.change(screen.getByLabelText(t('studio.section.pick')), { target: { value: 'sec-a' } })
@@ -168,7 +170,8 @@ describe('PreviewPane', () => {
     })
     rerender(<Harness {...base} resource={live('v2', 20)} />)
     await screen.findByRole('option', { name: 'sec-b · B' })
-    fireEvent.click(screen.getByText(t('studio.section.insert')))
+    expect(insertButton().disabled).toBe(true)
+    fireEvent.click(insertButton())
     expect(insertDraft).not.toHaveBeenCalled()
   })
 

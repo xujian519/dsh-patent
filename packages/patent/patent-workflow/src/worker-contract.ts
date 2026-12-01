@@ -529,12 +529,13 @@ function deliverableWorkers(): WorkerContract[] {
       name: 'patent-illustrator',
       tier: 'work',
       description:
-        '制图员（流程中立）：附图的唯一权威产出与核验——按案情出图（结构示意图/流程图/框图/层级图/状态图/电路图/曲线图/剖视图/时序图/外观设计视图排布，三维模型走结构线稿），维护附图标记表（细则第二十一条第二款图文双向一致的唯一标记源），标号回填，图文双向一致性核验，形式要件核验（图号位于附图正下方、除必需词语外无注释、色彩与落版尺寸）',
+        '制图员（流程中立）：附图的唯一权威产出与核验——按案情出图（结构示意图/流程图/框图/层级图/状态图/电路图/曲线图/剖视图/时序图/外观设计视图排布，三维模型走结构线稿），维护附图标记表（细则第二十一条第二款图文双向一致的唯一标记源），标号回填，图文双向一致性核验，形式要件核验（图号位于附图正下方、除必需词语外无注释、色彩与落版尺寸），附图集拼版与摘要附图（图内不画页码）',
       allowedTools: [
         'read',
         'write',
         'generate_patent_figure',
         'generate_structure_figure',
+        'assemble_patent_figures',
         'add_patent_figure_references',
         'analyze_patent_figure',
         'search_patent_figure',

@@ -3,7 +3,7 @@
 - 日期：2026-11-30
 - 上位依据：[专利制图模块审查报告](../audits/2026-11-30-patent-figure-review.md)（16 条缺陷 + 引线几何专项 L1–L5）
 - 范围：`packages/patent/patent-tools/src/figure/`、`src/tool/` 附图工具族；联动的 `patent-document` / `patent-filing` 交付面
-- 状态：**执行中**。PR-1 已合并（#1041）；PR-2 已合并（#1043）；PR-3 已合并（#1045）；PR-4 已合并（#1047 → #1050 回补 master）；PR-5 已推送（#1051，base 已改为 master）；2026-11-30 裁决后续附图产物不画页码（见 §5）。
+- 状态：**执行中**。PR-1 已合并（#1041）；PR-2 已合并（#1043）；PR-3 已合并（#1045）；PR-4 已合并（#1047 → #1050 回补 master）；PR-5 已合并（#1051）；PR-6 已推送（#1052）；2026-11-30 裁决后续附图产物不画页码（见 §5）。
 - 原则：规范判据可复算、可复现；部署可变项一律进 `Config`；规格 / 测试 / 升级指南与代码同批落地
 
 ## 0. 事实基线（执行前认这些，实现时不再重新调研）
@@ -307,7 +307,9 @@
 
 **PR-4 状态：已合并（#1047，合入 PR-3 分支；#1050 已回补 master）。** 内容为 W4-1 剖面线避让、W4-2 最小实测字高、W4-3 视图名上图；剖视图在引线排布后按 `figureLeaderClearanceMm` 剔除走廊内剖面线段，`verify_patent_figure` 新增提示级 `leader-over-hatch`；落版按「声明字号与图内最小实测字号的较小值」核算，`Config.figureMinCharHeightMm` 为中国档案补字高下限，结构线稿传入件号字号；直绘图型的显式 `view_name` 画在绘图区上方（`data-dsh-role="view-name"`，交付复核按必需词语豁免）。门禁：patent-tools 136 文件 2663 用例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs`、`pnpm run duplication` 通过；改动文件按 per-file 100% 覆盖率复核（`submission-page`、`render-check-findings`、`section-diagram`、`vector-figure`、`vector-figure-build`）。
 
-**PR-5 状态：已推送（#1051，base 已改为 master）。** `generate_structure_figure` 新增 `centerlines`（视图 mm 坐标、细点划线）与部署默认 `Config.figureHiddenLineStyle`；直绘/引线标号的 `<text>` 声明 `font-family`；`Config.figureTextToPath` 缺省改为开启（缺 Inkscape 或 subprocess 时跳过、显式 `true` 仍 fail loud），并新增升级指南 `patent-figure-text-to-path-default`。门禁：patent-tools 全量、`typecheck`、`lint`、`build`、`test:docs`、`duplication` 与改动文件覆盖率见推送前的本地证据。
+**PR-5 状态：已合并（#1051）。** `generate_structure_figure` 新增 `centerlines`（视图 mm 坐标、细点划线）与部署默认 `Config.figureHiddenLineStyle`；直绘/引线标号的 `<text>` 声明 `font-family`；`Config.figureTextToPath` 缺省改为开启（缺 Inkscape 或 subprocess 时跳过、显式 `true` 仍 fail loud），并新增升级指南 `patent-figure-text-to-path-default`。门禁：patent-tools 全量、`typecheck`、`lint`、`build`、`test:docs`、`duplication` 与改动文件覆盖率见推送前的本地证据。
+
+**PR-6 状态：已推送（#1052）。** 内容为 W5-1 附图集拼版、W5-2 `assemble_patent_figures` 工具与 W5-3 文档口径：默认一页一幅、`figures_per_sheet: 2` 纵向拼两幅，图号按法域落在各自图形正下方，所有产物不画页码；已带图号的输入不重复标注；竖向与横向混拼拒绝；`abstract_figure` 另出 40×60 毫米摘要附图并可按 `body_font_size` 核算缩略字高；`export_pdf` 经 Inkscape 端口逐页导出。制图员 worker 工具清单加入新工具，新增升级指南 `patent-figure-attachment-sheets`。门禁：patent-tools 与 patent-workflow 165 文件 3053 例通过；`typecheck`、`lint`、`build`、`doc-sync`、`duplication` 通过；新文件与改动文件按 per-file 100% 覆盖率复核。
 
 ## 9. 风险与回滚
 

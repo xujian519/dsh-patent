@@ -359,10 +359,10 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | 计数 | 值 |
 | --- | --- |
 | `structure.long-functions` | 220 |
-| `structure.large-files` | 111 |
-| `structure.patent-large-files` | 12 |
-| `lint.v8-ignore` | 1400 |
-| `lint.patent-v8-ignore` | 353 |
+| `structure.large-files` | 112 |
+| `structure.patent-large-files` | 13 |
+| `lint.v8-ignore` | 1402 |
+| `lint.patent-v8-ignore` | 355 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 259 |
 | `packages.patent-directories` | 16 |
@@ -385,6 +385,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-tools/src/tool/figure-input.ts` | 接受 | 835 | 附图工具的输入归一化边界：每类附图各一段清洗规则（标号词法、尺寸、剖视零件、面板与版式），逐条产出面向模型的 warning，无 I/O 之外的职责、无第二个消费方。2026-11-30 剖视标号槽位把零件名与后缀标号的剔除连同提示并进 `normalizeSectionPartLabels`，文件 774 → 827 行、越过 800；同日引线候选顺序配置把 `leaderGeometry` 依赖与 JSDoc 加进工具依赖类型，文件到 830 行；同日落版字高下限的 `minCharHeightMm` 依赖加 5 行到 835 行 |
 | `packages/patent/patent-tools/src/figure/leader-line.ts` | 接受 | 1194 | 纯几何：锚点按真实轮廓求交，净距与外推在放置阶段完成，无状态、无 I/O；2026-11-27 斜边形状改按射线与轮廓边求交取锚点、候选加入毫米净距与逐级外推，文件由 908 推到 1125 行，`annotateSvgWithLeaderLines` 因首轮与斜向两套放置策略超过 150 行，另计 long-function。2026-11-29 B12 让标注结果同时回报已落图参考数（`matchedReferences`），文件增 5 行到 1130。2026-11-30 斜向优先把斜向与正交候选按外推步长交错，并在正交兜底时汇总提示，文件到 1188 行、`annotateSvgWithLeaderLines` 到 156 行；同日 PR-5 让引线标号的 `<text>` 声明 `font-family`，文件到 1194 行。同族的放置度量、最后文本元素重写与放置记账已收敛为共用小函数，重复片段未进重复代码基线 |
 | `packages/patent/patent-tools/src/tool/patent-workflow-run.ts` | 接受 | 1217 | 单一工具入口同时承载 manifest 与领域图两条执行路径，输入 schema、恢复/审批接线与解析器共享同一输出契约；拆分会把 schema 与分派分离而不减少分支。2026-11-04 新增审批门现场决策接线（运行级 handler 注册、`approveStageIds` 拒绝与中断文案）约 85 行；2026-11-18 新增 `ctx.patentWorkflow` 运行入口与「服务记录会话事件」分流约 17 行；2026-11-20 自动续跑新增 `runId`/`resumeNote` 输出字段与恢复说明，`createPatentWorkflowRunTool` 因两个 schema 字段达到 152 行，仅超阈值 2 行；2026-11-29 技术债 W4 把 6 个 JSON 字符串入参改为结构化 schema（保留 JSON 文本兼容分支并把解析器归一）新增约 108 行，同轮评审为文本分支补对象形状校验后到 1217 行 |
+| `packages/patent/patent-tools/src/wiring.ts` | 接受 | 818 | 工具注册组合根：模型路由、下载运行器、图像门禁、atoms 与四个分组注册函数已各自成段，余下是同一次 `Config` 解析后的逐工具接线；每个工具一条独立注册，拆组只会把共享的 `Config` 与 deps 组装转到另一个文件，调用面不变。2026-12-01 附图集拼版新增 `assemble_patent_figures` 的导入与注册后由 796 升到 818 行 |
 | `packages/patent/patent-workflow/src/workflow/manifests.ts` | 接受 | 983 | 内置 manifest 目录：每个阶段是一行数据（id/策略/描述/参数），答复链 15 阶段把文件从 782 推到 852、投影消耗说明再推 3 行，披露链的充分公开与概括范围阶段再推 12 行、权利要求策略阶段再推 7 行、撰写链换位审查阶段再推 20 行、审批门的 `review_keys` 再推 5 行；2026-11-15 带特征编号的实施例块可见字符预算常量再推 7 行（953 → 960），阶段说明仍各占一行。2026-11-25 披露链的修订对账与质量标量两个阶段连同其 maxRetries 与预算改动再推 19 行（960 → 979），阶段说明仍各占一行。2026-11-27 答复链 `draft` 的修订轮修改认定指导再推 4 行（979 → 983），仍是同一段提示文字。切分只是把数据挪到别处，不降复杂度 |
 | `packages/patent/patent-core/src/atoms/handlers/builtin/evidence-check.ts` | 接受 | 864 | 单个 atom handler 的五阶段，最大函数 123 行，超阈值 8%；S-PAT-011 保留原始片段文本用于完整性比对（`firstTextRaw`），文件由 842 推到 864 行 |
 | `packages/patent/patent-tools/src/figure/dot-builder.ts` | 接受 | 873 | 单一 DOT 词汇表：五个 builder 各 <60 行，共享头部/标号/转义契约；2026-11-29 规范化 id 去重把文件从 839 推到 873 |
@@ -410,6 +411,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-12-01 附图集拼版与摘要附图**:`figure/submission-sheet.ts` 与 `tool/assemble-patent-figures.ts` 新增拼版与摘要附图；`assemble-patent-figures.ts` 为两处不可达分支补带理由的 `v8 ignore`——`export_pdf` 的端口缺失已在执行前报 `setup_required`，摘要图号的越界值由 `readAbstractIndex` 按 `figure_paths` 长度排除；`wiring.ts` 新增该工具的导入与注册，文件 796 → **818** 行并新增接受行；`lint.v8-ignore` 由 1400 升至 **1402**、`lint.patent-v8-ignore` 由 353 升至 **355**、`structure.large-files` 111 → **112**、`structure.patent-large-files` 12 → **13**；其余计数不变。
 - **2026-11-30 附图旋转与标号槽位**:`figure-input.ts` 的剖视零件清洗新增标号槽位（零件名与后缀标号剔除并提示），文件 774 → **827** 行并新增接受行；`section-diagram.ts` 的 `label` JSDoc 改写为 918 → **919** 行并重定上限；`structure.large-files` 110 → **111**、`structure.patent-large-files` 11 → **12**。`verify-patent-figure.ts` 新增 `target_office`/`patent_type` 入参后 `createVerifyPatentFigureTool` 达到 166 行，把入参 schema 收进模块级 `PARAMETERS` 常量后回落，`structure.long-functions` 保持 **220**；其余计数不变。
 - **2026-11-30 标号词法单源化**:`spec-figure-marks` 的 `extractClaimMarks` 与 `figure-set-consistency` 的两种抽取改调共享的 `numeral-token`，随旧内联扫描与不可达兜底删除三条 `v8 ignore`；`lint.v8-ignore` 由 1401 降至 **1398**，`lint.patent-v8-ignore` 由 354 降至 **351**；其余计数不变。
 - **2026-11-30 引线斜向优先与角度复核**:`leader-line.ts` 新增按外推步长交错斜向/正交候选的 `diagonalFirstPlacements` 与正交兜底汇总提示，文件 1130 → **1188** 行、`annotateSvgWithLeaderLines` 到 156 行，`structure.long-functions` 由 220 升至 **221**；`render-check-findings.ts` 新增提示级 `leader-angle` 判据（15° 轴线偏离、3 毫米/3° 近平行），文件 1008 → **1056** 行并重定接受上限；`figure-input.ts` 的引线依赖新增 `leaderGeometry`，文件 827 → **830** 行并重定接受上限；两条文件均在既有 >800 行裁定内，`structure.large-files` 与 `structure.patent-large-files` 不变。`lint.v8-ignore`、`lint.patent-v8-ignore` 与 `lint.ts-expect-error` 不变。

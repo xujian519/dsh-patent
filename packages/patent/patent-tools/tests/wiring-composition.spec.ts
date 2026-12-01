@@ -31,6 +31,7 @@ import { normalizeFigureAnalysis } from '../src/tool/analyze-patent-figure.ts'
 import type { GeneratePatentFigureDeps } from '../src/tool/figure-input.ts'
 import type { GenerateStructureFigureDeps } from '../src/tool/generate-structure-figure.ts'
 import type { AddPatentFigureReferencesDeps } from '../src/tool/add-patent-figure-references.ts'
+import type { AssemblePatentFiguresDeps } from '../src/tool/assemble-patent-figures.ts'
 import type { ChemistryIndexEntry } from '../src/chemistry/index-store.ts'
 import type { RecognizeChemicalStructureDeps } from '../src/tool/recognize-chemical-structure.ts'
 import type { LawSearchDeps } from '../src/tool/law-search.ts'
@@ -57,6 +58,7 @@ const mock = vi.hoisted(() => ({
   figures: [] as GeneratePatentFigureDeps[],
   addReferences: [] as AddPatentFigureReferencesDeps[],
   structures: [] as GenerateStructureFigureDeps[],
+  assembly: [] as AssemblePatentFiguresDeps[],
   workflowRun: [] as PatentWorkflowRunDeps[],
   noteDirs: [] as string[],
   chemistry: [] as RecognizeChemicalStructureDeps[],
@@ -157,6 +159,17 @@ vi.mock('../src/tool/add-patent-figure-references.ts', async (importOriginal) =>
     createAddPatentFigureReferencesTool: (deps: AddPatentFigureReferencesDeps = {}) => {
       mock.addReferences.push(deps)
       return actual.createAddPatentFigureReferencesTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/assemble-patent-figures.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/assemble-patent-figures.ts')>()
+  return {
+    ...actual,
+    createAssemblePatentFiguresTool: (deps: AssemblePatentFiguresDeps = {}) => {
+      mock.assembly.push(deps)
+      return actual.createAssemblePatentFiguresTool(deps)
     },
   }
 })
@@ -358,6 +371,11 @@ describe('registerPatentTools 缺省配置', () => {
 
     const structure = mock.structures.at(-1)
     expect(structure).toBeDefined()
+    const assembly = mock.assembly.at(-1)
+    expect(assembly?.defaultOffice).toBe('cnipa')
+    expect(assembly?.exportFigure).toBeUndefined()
+    expect(assembly?.defaultOutputDir).toBeUndefined()
+    expect(assembly?.minCharHeightMm).toBeUndefined()
     const stray = structure?.render
     if (stray === undefined) throw new Error('缺少结构投影渲染端口')
     const outcome = await stray({
@@ -372,12 +390,16 @@ describe('registerPatentTools 缺省配置', () => {
     expect(outcome).toMatchObject({ ok: false, code: 'not_installed' })
   })
 
-  it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {
-    const ctx = await mount({})
+  it('部署配置 none 时拼版仍落在 cnipa（拼版没有「不落版」形态）', async () => {
+    await mount({ figureTargetOffice: 'none' })
+    expect(mock.assembly.at(-1)?.defaultOffice).toBe('cnipa')
+  })
+
+  it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {    const ctx = await mount({})
     // 与服务接线无关的分支（知识库缺席、渲染端口缺省）都必须仍注册同名工具：
     // 计数写进模块 JSDoc 与目录，任何一侧少一个都要在这里变红。
     const expected = [
-      'add_patent_figure_references', 'analyze_patent_figure', 'check_patent_figure_consistency',
+      'add_patent_figure_references', 'analyze_patent_figure', 'assemble_patent_figures', 'check_patent_figure_consistency',
       'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis', 'domain_check',
       'draft_claims', 'draft_specification', 'evaluate_evidence', 'flexible_plan',
       'generate_patent_figure', 'generate_structure_figure', 'knowledge_note_save', 'law_search',
@@ -389,7 +411,7 @@ describe('registerPatentTools 缺省配置', () => {
       'search_patent_figure', 'triz_contradiction_analysis', 'validate_specification',
       'verify_patent_figure', 'workbench_link_patent_case',
     ]
-    expect(expected).toHaveLength(39)
+    expect(expected).toHaveLength(40)
     const missing = expected.filter(name => ctx.tools.get(name) === undefined)
     expect(missing).toEqual([])
     expect(ctx.tools.get('render_patent_document')).toBeUndefined()
@@ -537,6 +559,10 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(mock.structures.at(-1)?.minStrokeWidthMm).toBe(0.2)
     expect(mock.structures.at(-1)?.defaultHiddenLineStyle).toBe('dashed')
     expect(mock.structures.at(-1)?.targetOffice).toBe('pct')
+    const assembly = mock.assembly.at(-1)
+    expect(assembly?.defaultOffice).toBe('pct')
+    expect(assembly?.exportFigure).toBeDefined()
+    expect(assembly?.defaultOutputDir).toBe(join(workspace(), 'figures'))
 
     const source = join(workspace(), 'fig.svg')
     writeFileSync(source, '<svg xmlns="http://www.w3.org/2000/svg"><text>图</text></svg>')

@@ -326,11 +326,22 @@ function SectionPicker({ path, sections, insertDraft, t }: {
   const [inserted, setInserted] = useState(false)
 
   // A new file starts its picker empty; a reload of the same file keeps the
-  // selection, because the rendered sections are the same document.
+  // selection, because the rendered sections are the same document. A kept id
+  // the reloaded document no longer declares leaves the insert action undefined,
+  // so the button is disabled instead of silently doing nothing.
   useEffect(() => {
     setSectionId('')
     setInserted(false)
   }, [path])
+
+  const section = sections.find(entry => entry.id === sectionId)
+  const insert = section === undefined
+    ? undefined
+    : (): void => {
+      const reference = t('studio.section.reference', { path, id: section.id })
+      const heading = section.heading === '' ? '' : `（${section.heading}）`
+      setInserted(insertDraft(`${reference}${heading}\n\n${t('studio.section.instruction')}`))
+    }
 
   return (
     <div className={css.sections}>
@@ -351,14 +362,8 @@ function SectionPicker({ path, sections, insertDraft, t }: {
       <button
         type="button"
         className={css.action}
-        disabled={sectionId === ''}
-        onClick={() => {
-          const section = sections.find(entry => entry.id === sectionId)
-          if (section === undefined) return
-          const reference = t('studio.section.reference', { path, id: section.id })
-          const heading = section.heading === '' ? '' : `（${section.heading}）`
-          setInserted(insertDraft(`${reference}${heading}\n\n${t('studio.section.instruction')}`))
-        }}
+        disabled={insert === undefined}
+        onClick={insert}
       >
         {t('studio.section.insert')}
       </button>

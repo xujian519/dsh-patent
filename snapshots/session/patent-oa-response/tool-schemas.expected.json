@@ -108,6 +108,66 @@
       }
     },
     {
+      "name": "assemble_patent_figures",
+      "description": "把按图号顺序给出的图形 SVG 拼成可直接提交的附图附件：默认一页一幅，`figures_per_sheet: 2` 时纵向拼两幅；每幅图号按其目标法域写法（图1 / Fig. 1 / FIG. 1）落在图形正下方，中国单幅也编号，PCT/USPTO 单幅不编号。\n\n页码不入图：拼版页不写页码、不写 `data-dsh-role=\"sheet-number\"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。\n\n输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: \"none\"`、直绘图型，或 `generate_structure_figure` 的视图片段）。已自带图号（图号证据或 `data-dsh-role=\"caption\"` 文本）的输入不再重复标注；已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。\n\n同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。\n\n`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。\n\n`export_pdf: true` 时用本机 Inkscape 把每页再导出同名 PDF（一页一个文件，按文件名顺序即提交顺序）；未安装 Inkscape 或宿主未挂载 subprocess 时报 setup_required，不产出半成品。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "figure_paths": {
+            "type": "array",
+            "description": "按图号顺序排列的图形 SVG 路径（工作区相对或绝对）；这些图形应尚未落版",
+            "items": {
+              "type": "string"
+            }
+          },
+          "output_dir": {
+            "type": "string",
+            "description": "输出目录（工作区相对或绝对）；缺省取部署默认 figureOutputDir，再缺省为工作目录"
+          },
+          "target_office": {
+            "type": "string",
+            "description": "目标法域（默认取部署 figureTargetOffice，再缺省 cnipa）：决定幅面、页边距与图号写法",
+            "enum": [
+              "cnipa",
+              "pct",
+              "uspto"
+            ]
+          },
+          "figures_per_sheet": {
+            "type": "integer",
+            "description": "每页拼几幅，默认 1；2 时纵向拼两幅（方向必须一致）",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "abstract_figure": {
+            "type": "integer",
+            "description": "摘要附图用的图号（1 起的图序）：给出时另写 40×60 毫米的 abstract-figure.svg"
+          },
+          "caption_font_mm": {
+            "type": "number",
+            "description": "图号字高（毫米，默认 4），须为正数"
+          },
+          "caption_gap_mm": {
+            "type": "number",
+            "description": "图号与图形之间的间距（毫米，默认 3），须为正数"
+          },
+          "body_font_size": {
+            "type": "number",
+            "description": "图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高与摘要附图可辨量"
+          },
+          "export_pdf": {
+            "type": "boolean",
+            "description": "默认 false：为 true 时用本机 Inkscape 把每页导出同名 PDF；需要 Inkscape 与 subprocess"
+          }
+        },
+        "required": [
+          "figure_paths"
+        ]
+      }
+    },
+    {
       "name": "bash",
       "description": "Execute a bash command (`bash -c`) and return its stdout/stderr. Each call runs in a fresh shell; pass `workdir` instead of using `cd`. Managed `$DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. An unset variable expands to an empty string, so guard variables in such paths with `${VAR:?}`. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.",
       "parameters": {

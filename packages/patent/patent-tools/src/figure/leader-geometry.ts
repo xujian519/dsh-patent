@@ -9,7 +9,11 @@
 
 import type { GeoSegment } from './geometry.ts'
 
-/** 线段取向归一化到 `[0, 180)`（度）；零长线段按 0 处理。 */
+/**
+ * 线段方向的归一化角度。
+ * @param segment - 待量测的线段。
+ * @returns 线段取向（度，`[0, 180)`）；零长线段按 0 处理。
+ */
 export function angleFromHorizontal(segment: GeoSegment): number {
   const degrees = (Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1) * 180) / Math.PI
   return ((degrees % 180) + 180) % 180

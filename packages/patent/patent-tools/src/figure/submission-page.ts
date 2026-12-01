@@ -22,8 +22,8 @@ import { parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
 
-/** 落版放大的上限，避免极小的图形被放大到失真的尺寸。 */
-const MAX_PAGE_SCALE = 4
+/** 落版放大的上限，避免极小的图形被放大到失真的尺寸。单幅落版与拼版共用。 */
+export const MAX_PAGE_SCALE = 4
 
 /** 图号字高默认值（毫米）。 */
 export const DEFAULT_CAPTION_FONT_MM = 4
@@ -115,6 +115,80 @@ export function measureMinFontSizeMm(inner: string, userUnitToMmY: number): numb
     minimum = minimum === undefined ? size : Math.min(minimum, size)
   }
   return minimum
+}
+
+/**
+ * 可绘图区尺寸（毫米）：幅面减去四边页边距。单幅落版与拼版共用。
+ * @param profile - 目标法域规格。
+ * @returns 可绘图区的宽与高（毫米）。
+ * @throws RangeError 页边距之和超过纸张尺寸时。
+ */
+export function drawingAreaMm(profile: OfficeProfile): { widthMm: number; heightMm: number } {
+  const widthMm = profile.paper.widthMm - profile.margins.leftMm - profile.margins.rightMm
+  const heightMm = profile.paper.heightMm - profile.margins.topMm - profile.margins.bottomMm
+  if (widthMm <= 0 || heightMm <= 0) {
+    throw new RangeError('页边距之和超过了纸张尺寸')
+  }
+  return { widthMm, heightMm }
+}
+
+/** 图号字高与图形间距（毫米）。 */
+export type CaptionSizes = {
+  /** 图号字高（毫米）。 */
+  captionFontMm: number
+  /** 图号与图形之间的间距（毫米）。 */
+  captionGapMm: number
+}
+
+/**
+ * 解析图号字高与间距，缺省时取本模块的默认值。单幅落版与拼版共用。
+ * @param input - 调用方给的可选毫米值。
+ * @returns 生效的图号字高与间距（毫米）。
+ * @throws RangeError 任一值不是正的有限数时。
+ */
+export function resolveCaptionSizes(input: { captionFontMm?: number | undefined; captionGapMm?: number | undefined }): CaptionSizes {
+  const captionFontMm = input.captionFontMm ?? DEFAULT_CAPTION_FONT_MM
+  const captionGapMm = input.captionGapMm ?? DEFAULT_CAPTION_GAP_MM
+  for (const value of [captionFontMm, captionGapMm]) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new RangeError(`图号尺寸必须为正：${String(value)}`)
+    }
+  }
+  return { captionFontMm, captionGapMm }
+}
+
+/** 图形落版后的缩放尺寸与旋转占位尺寸（毫米）。 */
+export type PlacedFigureSize = {
+  /** 缩放后的图形宽。 */
+  scaledWidthMm: number
+  /** 缩放后的图形高。 */
+  scaledHeightMm: number
+  /** 旋转 90/270 度后占位的宽。 */
+  placedWidthMm: number
+  /** 旋转 90/270 度后占位的高。 */
+  placedHeightMm: number
+}
+
+/**
+ * 按缩放比与旋转角换算图形的落版尺寸。单幅落版与拼版共用。
+ * @param size - 图形原始宽高（毫米）。
+ * @param pageScale - 落版缩放比。
+ * @param quarterTurn - 是否旋转 90 或 270 度。
+ * @returns 缩放后的宽高与旋转后的占位宽高（毫米）。
+ */
+export function scaleFigureSize(
+  size: { widthMm: number; heightMm: number },
+  pageScale: number,
+  quarterTurn: boolean,
+): PlacedFigureSize {
+  const scaledWidthMm = size.widthMm * pageScale
+  const scaledHeightMm = size.heightMm * pageScale
+  return {
+    scaledWidthMm,
+    scaledHeightMm,
+    placedWidthMm: quarterTurn ? scaledHeightMm : scaledWidthMm,
+    placedHeightMm: quarterTurn ? scaledWidthMm : scaledHeightMm,
+  }
 }
 
 /** 落版页输入的图形尺寸（毫米）与用户单位映射（按 svg-viewport 解析的视口）。 */
@@ -257,13 +331,7 @@ export function parseDrawingSvg(svgText: string): { geometry: SvgGeometry; warni
 export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageResult {
   const { profile, caption, bodyFontSize } = input
   const rotateDeg = input.rotateDeg ?? 0
-  const captionFontMm = input.captionFontMm ?? DEFAULT_CAPTION_FONT_MM
-  const captionGapMm = input.captionGapMm ?? DEFAULT_CAPTION_GAP_MM
-  for (const value of [captionFontMm, captionGapMm]) {
-    if (!Number.isFinite(value) || value <= 0) {
-      throw new RangeError(`图号尺寸必须为正：${String(value)}`)
-    }
-  }
+  const { captionFontMm, captionGapMm } = resolveCaptionSizes(input)
   const { geometry, warnings } = parseDrawingSvg(input.drawingSvg)
   // 落版可能被重复调用（先落版再复核），图号证据只保留本次写入的一枚。
   const inner = stripCaptionMetadata(geometry.inner)
@@ -271,11 +339,7 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     throw new RangeError(`正文字号必须为正：${String(bodyFontSize)}`)
   }
 
-  const areaWidthMm = profile.paper.widthMm - profile.margins.leftMm - profile.margins.rightMm
-  const areaHeightMm = profile.paper.heightMm - profile.margins.topMm - profile.margins.bottomMm
-  if (areaWidthMm <= 0 || areaHeightMm <= 0) {
-    throw new RangeError('页边距之和超过了纸张尺寸')
-  }
+  const { widthMm: areaWidthMm, heightMm: areaHeightMm } = drawingAreaMm(profile)
   const captionBlockMm = caption === undefined ? 0 : captionGapMm + captionFontMm
   const figureAreaHeightMm = areaHeightMm - captionBlockMm
 
@@ -291,11 +355,7 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   if (rawScale > MAX_PAGE_SCALE) {
     warnings.push(`图形相对幅面过小，落版放大被限制在 ${MAX_PAGE_SCALE} 倍；请核对图面细节是否仍可辨`)
   }
-  const scaledWidthMm = geometry.widthMm * pageScale
-  const scaledHeightMm = geometry.heightMm * pageScale
-  const placedWidthMm = quarterTurn ? scaledHeightMm : scaledWidthMm
-  const placedHeightMm = quarterTurn ? scaledWidthMm : scaledHeightMm
-
+  const { scaledWidthMm, scaledHeightMm, placedWidthMm, placedHeightMm } = scaleFigureSize(geometry, pageScale, quarterTurn)
   const placeX = profile.margins.leftMm + (areaWidthMm - scaledWidthMm) / 2
   const placeY = profile.margins.topMm + (figureAreaHeightMm - scaledHeightMm) / 2
   const centerX = profile.margins.leftMm + areaWidthMm / 2
@@ -318,14 +378,14 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   lines.push(
     `${pad}<g transform="translate(${fmtMm(placeX)},${fmtMm(placeY)}) scale(${fmtMm(pageScale)})">`,
     `${pad}  <g transform="translate(${fmtMm(-geometry.viewBoxX)},${fmtMm(-geometry.viewBoxY)}) scale(${fmtMm(scaleX)},${fmtMm(scaleY)})">`,
-    indent(inner.trim(), `${pad}    `.length),
+    indentSvgFragment(inner.trim(), `${pad}    `.length),
     `${pad}  </g>`,
     `${pad}</g>`,
   )
   if (rotateDeg !== 0) lines.push('  </g>')
   if (caption !== undefined) {
     const captionY = profile.margins.topMm + (figureAreaHeightMm - placedHeightMm) / 2 + placedHeightMm + captionGapMm + captionFontMm * 0.8
-    lines.push(textElement(centerX, captionY, captionFontMm, caption, 'caption'))
+    lines.push(captionTextElement(centerX, captionY, captionFontMm, caption))
   }
   lines.push('</svg>', '')
 
@@ -337,9 +397,29 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     placedHeightMm,
     ...(bodyFontSize === undefined
       ? {}
-      : charMetrics(geometry, inner, bodyFontSize, pageScale, profile.reductionRatio)),
+      : measureCharHeightMm({
+        bodyFontSize,
+        userUnitToMmY: geometry.userUnitToMmY,
+        inner,
+        pageScale,
+        reductionRatio: profile.reductionRatio,
+      })),
   }
   return { svg: lines.join('\n'), metrics, warnings }
+}
+
+/** 字高核算的输入。 */
+export type CharHeightInput = {
+  /** 调用方声明的正文字号（用户单位）。 */
+  bodyFontSize: number
+  /** 用户单位 → 毫米的纵向换算比。 */
+  userUnitToMmY: number
+  /** `<svg>` 根元素内部的内容（已去掉重复落版的图号）。 */
+  inner: string
+  /** 落版缩放比。 */
+  pageScale: number
+  /** 法域规定的缩小复制比例。 */
+  reductionRatio: number
 }
 
 /**
@@ -347,34 +427,25 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
  *
  * 声明字号是调用方的口径（DOT 图的 fontsize、直绘图型的默认毫米），实测字号反映
  * 边标签、局部标注等更小的文字；按较小的那个核算，避免把 9pt 的边标签按 10pt 报成达标。
- * @param geometry - 落版前的视口与换算比。
- * @param inner - `<svg>` 根元素内部的内容（已去掉重复落版的图号）。
- * @param bodyFontSize - 调用方声明的正文字号（用户单位）。
- * @param pageScale - 落版缩放比。
- * @param reductionRatio - 法域规定的缩小复制比例。
+ * 单幅落版与拼版页共用这一折算，落版页与摘要附图的字高因此同一口径。
+ * @param input - 声明字号、换算比、图内内容与缩放比。
  * @returns 落版字高与缩印字高（毫米）。
  */
-function charMetrics(
-  geometry: SvgGeometry,
-  inner: string,
-  bodyFontSize: number,
-  pageScale: number,
-  reductionRatio: number,
-): { charHeightMm: number; reducedCharHeightMm: number } {
-  const declaredMm = bodyFontSize * geometry.userUnitToMmY
-  const measuredMm = measureMinFontSizeMm(inner, geometry.userUnitToMmY)
+export function measureCharHeightMm(input: CharHeightInput): { charHeightMm: number; reducedCharHeightMm: number } {
+  const declaredMm = input.bodyFontSize * input.userUnitToMmY
+  const measuredMm = measureMinFontSizeMm(input.inner, input.userUnitToMmY)
   const fontMm = measuredMm === undefined ? declaredMm : Math.min(measuredMm, declaredMm)
-  const charHeightMm = fontMm * CHAR_HEIGHT_RATIO * pageScale
-  return { charHeightMm, reducedCharHeightMm: charHeightMm * reductionRatio }
+  const charHeightMm = fontMm * CHAR_HEIGHT_RATIO * input.pageScale
+  return { charHeightMm, reducedCharHeightMm: charHeightMm * input.reductionRatio }
 }
 
 /**
- * 片段缩进（每行前加固定个空格；空行保持空）。
+ * 片段缩进（每行前加固定个空格；空行保持空）。单幅落版页与拼版页共用。
  * @param body - 待缩进的片段。
  * @param spaces - 缩进空格数。
  * @returns 逐行缩进后的片段。
  */
-function indent(body: string, spaces: number): string {
+export function indentSvgFragment(body: string, spaces: number): string {
   const prefix = ' '.repeat(spaces)
   return body
     .split('\n')
@@ -383,21 +454,20 @@ function indent(body: string, spaces: number): string {
 }
 
 /**
- * 落版页上的一行居中文本（图号）。
- * 角色只写在该 `<text>` 上，不从父元素继承。
+ * 落版页上的一行居中图号文本。
+ *
+ * 角色只写在该 `<text>` 上，不从父元素继承；单幅落版页与拼版页共用这一写法。
  * @param centerX - 水平中心（毫米）。
  * @param baselineY - 基线 y（毫米）。
  * @param fontMm - 字号（毫米）。
- * @param text - 文本。
- * @param role - `caption` 表示图号。
+ * @param text - 图号文字。
  * @returns 一行 `<text>`。
  */
-function textElement(
+export function captionTextElement(
   centerX: number,
   baselineY: number,
   fontMm: number,
   text: string,
-  role: 'caption',
 ): string {
-  return `  <text x="${fmtMm(centerX)}" y="${fmtMm(baselineY)}" text-anchor="middle" font-family="sans-serif" font-size="${fmtMm(fontMm)}" data-dsh-role="${role}" fill="#000000" stroke="none">${escapeXmlAttribute(text)}</text>`
+  return `  <text x="${fmtMm(centerX)}" y="${fmtMm(baselineY)}" text-anchor="middle" font-family="sans-serif" font-size="${fmtMm(fontMm)}" data-dsh-role="caption" fill="#000000" stroke="none">${escapeXmlAttribute(text)}</text>`
 }

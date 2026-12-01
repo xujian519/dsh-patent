@@ -155,7 +155,7 @@ describe('statutory deadline set', () => {
   })
 
   it('does not consult the holiday arrangement under the un-rolled criterion', () => {
-    // The packaged calendar covers 2025-2026, so 2043 would carry a caveat under
+    // The packaged calendar covers 2025-2027, so 2043 would carry a caveat under
     // the default criterion; omitting roll-forward needs no calendar at all.
     const query: DeadlineQuery = {
       kind: 'invention',
@@ -720,7 +720,7 @@ describe('statutory deadline set', () => {
       claimsPriority: false,
       today: date('2026-09-20'),
     }
-    // The packaged calendar covers 2025-2026, so the 2043 term date is unverified.
+    // The packaged calendar covers 2025-2027, so the 2043 term date is unverified.
     const calendar = loadWorkCalendar()
     const term = find(query, 'patent-term', { calendar, reminderLeadDays: 30 })
     expect(term).toMatchObject({ dueDate: '2043-10-01', calendarCaveat: 'calendar-uncovered-year:2043' })

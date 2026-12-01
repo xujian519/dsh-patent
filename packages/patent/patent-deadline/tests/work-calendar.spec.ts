@@ -66,15 +66,31 @@ describe('work calendar', () => {
     expect(() => calendar.rollForward(date('2026-12-31'))).toThrow(WorkCalendarCoverageError)
   })
 
-  it('ships the packaged calendar for 2025 and 2026', () => {
+  it('ships the packaged calendar for 2025 through 2027', () => {
     const calendar = loadWorkCalendar()
-    expect(calendar.coveredYears).toEqual([2025, 2026])
+    expect(calendar.coveredYears).toEqual([2025, 2026, 2027])
     // 2026 国庆节: 10月1日至7日放假, 10月10日(周六)上班.
     expect(calendar.isRestDay(date('2026-10-07'))).toBe(true)
     expect(calendar.isRestDay(date('2026-10-10'))).toBe(false)
     expect(calendar.rollForward(date('2026-10-01'))).toEqual({ date: date('2026-10-08'), rolled: true })
     // 2026 春节调休: 2月28日(周六)上班.
     expect(calendar.isRestDay(date('2026-02-28'))).toBe(false)
+  })
+
+  it('ships the 2027 arrangement with its holidays and moved workdays', () => {
+    const calendar = loadWorkCalendar()
+    // 2027 春节: 2月5日至13日放假, 1月31日与2月14日(周日)上班.
+    expect(calendar.isRestDay(date('2027-02-05'))).toBe(true)
+    expect(calendar.isRestDay(date('2027-02-13'))).toBe(true)
+    expect(calendar.isRestDay(date('2027-01-31'))).toBe(false)
+    expect(calendar.rollForward(date('2027-02-13'))).toEqual({ date: date('2027-02-14'), rolled: true })
+    // 2027 国庆节: 10月1日至7日放假, 9月26日与10月9日(周六)上班.
+    expect(calendar.rollForward(date('2027-10-01'))).toEqual({ date: date('2027-10-08'), rolled: true })
+    expect(calendar.isRestDay(date('2027-09-26'))).toBe(false)
+    expect(calendar.isRestDay(date('2027-10-09'))).toBe(false)
+    // 2027 端午与中秋各放假一天.
+    expect(calendar.isRestDay(date('2027-06-09'))).toBe(true)
+    expect(calendar.isRestDay(date('2027-09-15'))).toBe(true)
   })
 
   it('rejects a malformed calendar asset', () => {

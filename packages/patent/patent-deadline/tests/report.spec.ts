@@ -89,7 +89,7 @@ describe('deadline report rendering', () => {
 
   it('names the year whose holiday arrangement is missing rather than the caveat token', () => {
     const text = render(grantedCase)
-    expect(text).toContain('⚠️ 下列届满日未应用顺延规则（本地节假日安排未覆盖 2023、2024、2027、2043 年）：')
+    expect(text).toContain('⚠️ 下列届满日未应用顺延规则（本地节假日安排未覆盖 2023、2024、2043 年）：')
     expect(text).toContain('2043-10-01（专利权期限届满（20年，自申请日起算））。')
     expect(text).not.toContain('calendar-uncovered-year')
     expect(row(text, '专利权期限届满')).toBe(
@@ -118,11 +118,11 @@ describe('deadline report rendering', () => {
     // rolls under the same criterion and names an uncovered year.
     expect(text).toContain(
       '- 缴纳第4年度年费（授予专利权当年以后的年费应在上一年度期满前缴纳）：2026-10-08 起算，'
-      + '最迟 2027-04-08（窗口终点所在 2027 年节假日安排未覆盖，未应用顺延）。',
+      + '最迟 2027-04-08。',
     )
     expect(text).toContain(
-      '- 缴纳第5年度年费（授予专利权当年以后的年费应在上一年度期满前缴纳）：2027-10-01 起算，'
-      + '最迟 2028-04-01（窗口终点所在 2028 年节假日安排未覆盖，未应用顺延）。',
+      '- 缴纳第5年度年费（授予专利权当年以后的年费应在上一年度期满前缴纳）：2027-10-08 起算，'
+      + '最迟 2028-04-08（窗口终点所在 2028 年节假日安排未覆盖，未应用顺延）。',
     )
   })
 

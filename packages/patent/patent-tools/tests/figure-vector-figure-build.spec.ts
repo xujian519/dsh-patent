@@ -292,7 +292,7 @@ describe('buildVectorFigure 输入校验', () => {
     }
   })
 
-  it('未知图型走到闭合联合兜底', () => {
+  it('未知图型名按 invalid_input 拒绝', () => {
     const unknownType: VectorFigureType = 'unknown_type' as VectorFigureType
     const error = captureError(() => buildVectorFigure(unknownType, {}))
     expect(error.message).toContain('未知矢量图型')

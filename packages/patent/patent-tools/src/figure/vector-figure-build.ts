@@ -488,11 +488,14 @@ function buildAppearanceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
   return { spec: sheet.spec, warnings: sheet.warnings }
 }
 
+/** 图型构造器签名：把工具 JSON 输入映射为图形规格与提示。 */
+type VectorSpecBuilder = (input: VectorFigureJsonInput) => VectorFigureBuild
+
 /**
  * 图型到规格构造器的分派表。`VectorFigureType` 是闭合联合，新增图型时缺项会编译失败；
  * 各构造器只读自己的输入字段，诊断消息按图型归属。
  */
-const VECTOR_SPEC_BUILDERS: Record<VectorFigureType, (input: VectorFigureJsonInput) => VectorFigureBuild> = {
+const VECTOR_SPEC_BUILDERS: Record<VectorFigureType, VectorSpecBuilder> = {
   circuit: buildCircuitSpec,
   plot: buildPlotSpec,
   cross_section: buildSectionSpec,
@@ -508,8 +511,8 @@ const VECTOR_SPEC_BUILDERS: Record<VectorFigureType, (input: VectorFigureJsonInp
  * @throws VectorFigureError 该图型对应的输入缺失，或坐标、轮廓等字段校验不通过时（`invalid_input`）。
  */
 export function buildVectorFigure(figureType: VectorFigureType, input: VectorFigureJsonInput): VectorFigureBuild {
-  // 调用方可能从未收窄的 JSON 传入图型名；闭合联合兜底在这里报 invalid_input，而不是
-  // 落进查表得到 undefined。
+  // 未识别的图型名按 invalid_input 拒绝：tool 层已用 isVectorFigureType 收窄，
+  // 此守卫服务直接调用方。
   if (!isVectorFigureType(figureType)) {
     throw new VectorFigureError('invalid_input', `未知矢量图型：${String(figureType)}`)
   }

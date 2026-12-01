@@ -289,6 +289,221 @@ function requireRing(points: readonly (readonly number[])[], label: string): (re
 }
 
 /**
+ * 电路图：元件与连线输入 → 图形规格。
+ * @param input - 工具输入的图型字段。
+ * @returns 图形规格与提示。
+ * @throws VectorFigureError 缺少 `circuit` 输入或电路图校验失败时。
+ */
+function buildCircuitSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+  const circuit = required(input.circuit, 'circuit', 'circuit')
+  return {
+    spec: buildCircuitDiagram({
+      components: circuit.components,
+      connections: circuit.connections,
+      ...defined('cellWidthMm', circuit.cell_width_mm),
+      ...defined('cellHeightMm', circuit.cell_height_mm),
+    }),
+    warnings: [],
+  }
+}
+
+/**
+ * 曲线图：数据系列与坐标轴输入 → 图形规格。
+ * @param input - 工具输入的图型字段。
+ * @returns 图形规格与提示。
+ * @throws VectorFigureError 缺少 `plot` 输入或数据点不是两个有限数时。
+ */
+function buildPlotSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+  const plot = required(input.plot, 'plot', 'plot')
+  return {
+    spec: buildPlotDiagram({
+      series: plot.series.map(series => ({
+        ...series,
+        points: series.points.map(point => requirePair(point, '数据点')),
+      })),
+      xLabel: plot.x_label,
+      yLabel: plot.y_label,
+      ...defined('xUnit', plot.x_unit),
+      ...defined('yUnit', plot.y_unit),
+      ...(plot.x_range === undefined ? {} : { xRange: requirePair(plot.x_range, 'x_range') }),
+      ...(plot.y_range === undefined ? {} : { yRange: requirePair(plot.y_range, 'y_range') }),
+      ...defined('tickCount', plot.tick_count),
+      ...defined('showGrid', plot.show_grid),
+      ...defined('widthMm', plot.width_mm),
+      ...defined('heightMm', plot.height_mm),
+    }),
+    warnings: ['曲线图不得作为实用新型的唯一附图（《专利审查指南》第一部分第二章 7.3(10)：不得仅有表示产品效果、性能的附图）'],
+  }
+}
+
+/**
+ * 剖视图：零件轮廓、剖面线与标号输入 → 图形规格。
+ * @param input - 工具输入的图型字段。
+ * @returns 图形规格与提示。
+ * @throws VectorFigureError 缺少 `sections` 输入、零件轮廓缺失，或显式剖面线、剖切符号开关不满足时。
+ */
+function buildSectionSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+  const sections = required(input.sections, 'cross_section', 'sections')
+  const labelFontSizeMm = sections.label_font_size_mm ?? input.defaultFontMm
+  const unhatched = missingHatchIndexes(sections)
+  if (input.require_explicit_hatch === true && unhatched.length > 0) {
+    throw new VectorFigureError(
+      'invalid_input',
+      `require_explicit_hatch 开启时每个轮廓都要显式给出 hatch（不被剖切的写 "none"）：零件 ${partNumbers(unhatched)} 未给`,
+    )
+  }
+  if (input.require_cutting_marks === true && (sections.cutting_marks ?? []).length === 0) {
+    throw new VectorFigureError(
+      'invalid_input',
+      'require_cutting_marks 开启时必须给出剖切位置符号（sections.cutting_marks：剖切标记字母 + 剖切位置线 + 投射方向）；'
+      + '剖切平面与对称面重合且视图在标准位置时可省略，此时请不要开启该开关',
+    )
+  }
+  return {
+    spec: buildSectionDiagram({
+      parts: sections.parts.map((part, index) => {
+        if (part.outline === undefined) {
+          throw new VectorFigureError(
+            'invalid_input',
+            `零件 #${index + 1} 缺少 outline：轮廓要么直接给出，要么由 sections.source 从模型切出`,
+          )
+        }
+        return {
+          ...defined('label', part.label),
+          outline: requireRing(part.outline, `零件 #${index + 1} outline`),
+          ...(part.holes === undefined ? {} : { holes: part.holes.map(hole => requireRing(hole, `零件 #${index + 1} hole`)) }),
+          ...(part.hatch_segments === undefined ? {} : {
+            hatchSegments: part.hatch_segments.map(segment => ({
+              from: requirePair(segment.from, `零件 #${index + 1} hatch`),
+              to: requirePair(segment.to, `零件 #${index + 1} hatch`),
+            })),
+          }),
+          ...defined('strokeWidthMm', part.stroke_width_mm),
+          ...(part.hatch === undefined
+            ? {}
+            : part.hatch === 'none'
+              ? { hatch: 'none' as const }
+              : {
+                hatch: {
+                  ...defined('angleDeg', part.hatch.angle_deg),
+                  ...defined('spacingMm', part.hatch.spacing_mm),
+                  ...defined('direction', part.hatch.direction),
+                },
+              }),
+        }
+      }),
+      ...(sections.outline === undefined ? {} : { outline: requireRing(sections.outline, 'outline') }),
+      ...(sections.labels === undefined ? {} : {
+        labels: sections.labels.map(label => ({
+          text: label.text,
+          at: requirePair(label.at, 'label.at'),
+          ...(label.from === undefined ? {} : { from: requirePair(label.from, 'label.from') }),
+        })),
+      }),
+      ...(sections.centerlines === undefined ? {} : {
+        centerlines: sections.centerlines.map(line => ({
+          from: requirePair(line.from, 'centerline'),
+          to: requirePair(line.to, 'centerline'),
+        })),
+      }),
+      ...(sections.cutting_marks === undefined ? {} : {
+        cuttingMarks: sections.cutting_marks.map(mark => ({
+          id: mark.id,
+          from: requirePair(mark.from, 'cutting_mark'),
+          to: requirePair(mark.to, 'cutting_mark'),
+          arrow: mark.arrow,
+        })),
+      }),
+      ...(sections.break_lines === undefined ? {} : {
+        breakLines: sections.break_lines.map(line => ({
+          from: requirePair(line.from, 'break_line'),
+          to: requirePair(line.to, 'break_line'),
+          style: line.style,
+          amplitudeMm: line.amplitude_mm,
+          teeth: line.teeth,
+        })),
+      }),
+      ...defined('labelFontSizeMm', labelFontSizeMm),
+      ...defined('strokeWidthMm', sections.stroke_width_mm),
+      ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
+      ...defined('paddingMm', sections.padding_mm),
+      ...defined('leaderClearanceMm', input.leaderClearanceMm),
+    }),
+    warnings: sectionWarnings(sections),
+  }
+}
+
+/**
+ * 时序图：参与者与消息输入 → 图形规格。
+ * @param input - 工具输入的图型字段。
+ * @returns 图形规格与提示。
+ * @throws VectorFigureError 缺少 `sequence` 输入或时序图校验失败时。
+ */
+function buildSequenceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+  const sequence = required(input.sequence, 'sequence_diagram', 'sequence')
+  return {
+    spec: buildSequenceDiagram({
+      participants: sequence.participants,
+      messages: sequence.messages,
+      ...defined('boxWidthMm', sequence.box_width_mm),
+      ...defined('messageSpacingMm', sequence.message_spacing_mm),
+      ...defined('paddingMm', sequence.padding_mm),
+    }),
+    warnings: [],
+  }
+}
+
+/**
+ * 外观设计视图：视图与附加视图排布输入 → 图形规格。
+ * @param input - 工具输入的图型字段。
+ * @returns 图形规格与提示。
+ * @throws VectorFigureError 缺少 `appearance_views` 输入或视图排布校验失败时。
+ */
+function buildAppearanceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+  const appearance = required(input.appearance_views, 'appearance_view', 'appearance_views')
+  const sheet = buildAppearanceViewSheet({
+    views: appearance.views.map(view => ({
+      name: view.name,
+      body: view.body,
+      widthMm: view.width_mm,
+      heightMm: view.height_mm,
+      ...defined('note', view.note),
+    })),
+    ...(appearance.extras === undefined
+      ? {}
+      : {
+        extras: appearance.extras.map(extra => ({
+          name: extra.name,
+          body: extra.body,
+          widthMm: extra.width_mm,
+          heightMm: extra.height_mm,
+        })),
+      }),
+    ...defined('cellMm', appearance.cell_mm),
+    ...defined('captionGapMm', appearance.caption_gap_mm),
+    ...defined('captionFontMm', appearance.caption_font_mm),
+    ...defined('paddingMm', appearance.padding_mm),
+    ...defined('firstAngle', appearance.first_angle),
+  })
+  return { spec: sheet.spec, warnings: sheet.warnings }
+}
+
+/** 图型构造器签名：把工具 JSON 输入映射为图形规格与提示。 */
+type VectorSpecBuilder = (input: VectorFigureJsonInput) => VectorFigureBuild
+
+/**
+ * 图型到规格构造器的分派表。`VectorFigureType` 是闭合联合，新增图型时缺项会编译失败；
+ * 各构造器只读自己的输入字段，诊断消息按图型归属。
+ */
+const VECTOR_SPEC_BUILDERS: Record<VectorFigureType, VectorSpecBuilder> = {
+  circuit: buildCircuitSpec,
+  plot: buildPlotSpec,
+  cross_section: buildSectionSpec,
+  sequence_diagram: buildSequenceSpec,
+  appearance_view: buildAppearanceSpec,
+}
+
+/**
  * 按图型把工具 JSON 输入构造成矢量图规格，并在显式给出视图名时把它画到绘图区上方。
  * @param figureType - 决定读取哪个输入字段、交给哪个图型构造器的图型。
  * @param input - 工具接受的矢量图 JSON 输入，字段用下划线命名。
@@ -296,193 +511,13 @@ function requireRing(points: readonly (readonly number[])[], label: string): (re
  * @throws VectorFigureError 该图型对应的输入缺失，或坐标、轮廓等字段校验不通过时（`invalid_input`）。
  */
 export function buildVectorFigure(figureType: VectorFigureType, input: VectorFigureJsonInput): VectorFigureBuild {
-  const build = buildVectorSpec(figureType, input)
-  return { ...build, spec: withViewName(build.spec, input.view_name, input.defaultFontMm) }
-}
-
-/**
- * 按图型构造图形规格（不含视图名上图）。
- * @param figureType - 矢量图型名。
- * @param input - 工具输入的图型字段。
- * @returns 图形规格与提示。
- * @throws VectorFigureError 对应字段缺失或图型模块校验失败时。
- */
-function buildVectorSpec(figureType: VectorFigureType, input: VectorFigureJsonInput): VectorFigureBuild {
-  switch (figureType) {
-    case 'circuit': {
-      const circuit = required(input.circuit, figureType, 'circuit')
-      return {
-        spec: buildCircuitDiagram({
-          components: circuit.components,
-          connections: circuit.connections,
-          ...defined('cellWidthMm', circuit.cell_width_mm),
-          ...defined('cellHeightMm', circuit.cell_height_mm),
-        }),
-        warnings: [],
-      }
-    }
-    case 'plot': {
-      const plot = required(input.plot, figureType, 'plot')
-      return {
-        spec: buildPlotDiagram({
-          series: plot.series.map(series => ({
-            ...series,
-            points: series.points.map(point => requirePair(point, '数据点')),
-          })),
-          xLabel: plot.x_label,
-          yLabel: plot.y_label,
-          ...defined('xUnit', plot.x_unit),
-          ...defined('yUnit', plot.y_unit),
-          ...(plot.x_range === undefined ? {} : { xRange: requirePair(plot.x_range, 'x_range') }),
-          ...(plot.y_range === undefined ? {} : { yRange: requirePair(plot.y_range, 'y_range') }),
-          ...defined('tickCount', plot.tick_count),
-          ...defined('showGrid', plot.show_grid),
-          ...defined('widthMm', plot.width_mm),
-          ...defined('heightMm', plot.height_mm),
-        }),
-        warnings: ['曲线图不得作为实用新型的唯一附图（《专利审查指南》第一部分第二章 7.3(10)：不得仅有表示产品效果、性能的附图）'],
-      }
-    }
-    case 'cross_section': {
-      const sections = required(input.sections, figureType, 'sections')
-      const labelFontSizeMm = sections.label_font_size_mm ?? input.defaultFontMm
-      const unhatched = missingHatchIndexes(sections)
-      if (input.require_explicit_hatch === true && unhatched.length > 0) {
-        throw new VectorFigureError(
-          'invalid_input',
-          `require_explicit_hatch 开启时每个轮廓都要显式给出 hatch（不被剖切的写 "none"）：零件 ${partNumbers(unhatched)} 未给`,
-        )
-      }
-      if (input.require_cutting_marks === true && (sections.cutting_marks ?? []).length === 0) {
-        throw new VectorFigureError(
-          'invalid_input',
-          'require_cutting_marks 开启时必须给出剖切位置符号（sections.cutting_marks：剖切标记字母 + 剖切位置线 + 投射方向）；'
-          + '剖切平面与对称面重合且视图在标准位置时可省略，此时请不要开启该开关',
-        )
-      }
-      return {
-        spec: buildSectionDiagram({
-          parts: sections.parts.map((part, index) => {
-            if (part.outline === undefined) {
-              throw new VectorFigureError(
-                'invalid_input',
-                `零件 #${index + 1} 缺少 outline：轮廓要么直接给出，要么由 sections.source 从模型切出`,
-              )
-            }
-            return {
-              ...defined('label', part.label),
-              outline: requireRing(part.outline, `零件 #${index + 1} outline`),
-              ...(part.holes === undefined ? {} : { holes: part.holes.map(hole => requireRing(hole, `零件 #${index + 1} hole`)) }),
-              ...(part.hatch_segments === undefined ? {} : {
-                hatchSegments: part.hatch_segments.map(segment => ({
-                  from: requirePair(segment.from, `零件 #${index + 1} hatch`),
-                  to: requirePair(segment.to, `零件 #${index + 1} hatch`),
-                })),
-              }),
-              ...defined('strokeWidthMm', part.stroke_width_mm),
-              ...(part.hatch === undefined
-                ? {}
-                : part.hatch === 'none'
-                  ? { hatch: 'none' as const }
-                  : {
-                    hatch: {
-                      ...defined('angleDeg', part.hatch.angle_deg),
-                      ...defined('spacingMm', part.hatch.spacing_mm),
-                      ...defined('direction', part.hatch.direction),
-                    },
-                  }),
-            }
-          }),
-          ...(sections.outline === undefined ? {} : { outline: requireRing(sections.outline, 'outline') }),
-          ...(sections.labels === undefined ? {} : {
-            labels: sections.labels.map(label => ({
-              text: label.text,
-              at: requirePair(label.at, 'label.at'),
-              ...(label.from === undefined ? {} : { from: requirePair(label.from, 'label.from') }),
-            })),
-          }),
-          ...(sections.centerlines === undefined ? {} : {
-            centerlines: sections.centerlines.map(line => ({
-              from: requirePair(line.from, 'centerline'),
-              to: requirePair(line.to, 'centerline'),
-            })),
-          }),
-          ...(sections.cutting_marks === undefined ? {} : {
-            cuttingMarks: sections.cutting_marks.map(mark => ({
-              id: mark.id,
-              from: requirePair(mark.from, 'cutting_mark'),
-              to: requirePair(mark.to, 'cutting_mark'),
-              arrow: mark.arrow,
-            })),
-          }),
-          ...(sections.break_lines === undefined ? {} : {
-            breakLines: sections.break_lines.map(line => ({
-              from: requirePair(line.from, 'break_line'),
-              to: requirePair(line.to, 'break_line'),
-              style: line.style,
-              amplitudeMm: line.amplitude_mm,
-              teeth: line.teeth,
-            })),
-          }),
-          ...defined('labelFontSizeMm', labelFontSizeMm),
-          ...defined('strokeWidthMm', sections.stroke_width_mm),
-          ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
-          ...defined('paddingMm', sections.padding_mm),
-          ...defined('leaderClearanceMm', input.leaderClearanceMm),
-        }),
-        warnings: sectionWarnings(sections),
-      }
-    }
-    case 'sequence_diagram': {
-      const sequence = required(input.sequence, figureType, 'sequence')
-      return {
-        spec: buildSequenceDiagram({
-          participants: sequence.participants,
-          messages: sequence.messages,
-          ...defined('boxWidthMm', sequence.box_width_mm),
-          ...defined('messageSpacingMm', sequence.message_spacing_mm),
-          ...defined('paddingMm', sequence.padding_mm),
-        }),
-        warnings: [],
-      }
-    }
-    case 'appearance_view': {
-      const appearance = required(input.appearance_views, figureType, 'appearance_views')
-      const sheet = buildAppearanceViewSheet({
-        views: appearance.views.map(view => ({
-          name: view.name,
-          body: view.body,
-          widthMm: view.width_mm,
-          heightMm: view.height_mm,
-          ...defined('note', view.note),
-        })),
-        ...(appearance.extras === undefined
-          ? {}
-          : {
-            extras: appearance.extras.map(extra => ({
-              name: extra.name,
-              body: extra.body,
-              widthMm: extra.width_mm,
-              heightMm: extra.height_mm,
-            })),
-          }),
-        ...defined('cellMm', appearance.cell_mm),
-        ...defined('captionGapMm', appearance.caption_gap_mm),
-        ...defined('captionFontMm', appearance.caption_font_mm),
-        ...defined('paddingMm', appearance.padding_mm),
-        ...defined('firstAngle', appearance.first_angle),
-      })
-      return { spec: sheet.spec, warnings: sheet.warnings }
-    }
-    /* v8 ignore next -- closed-union backstop; the compiler rejects a new vector figure type here. */
-    default:
-      return assertNeverVector(figureType)
+  // 未识别的图型名按 invalid_input 拒绝：tool 层已用 isVectorFigureType 收窄，
+  // 此守卫服务直接调用方。
+  if (!isVectorFigureType(figureType)) {
+    throw new VectorFigureError('invalid_input', `未知矢量图型：${String(figureType)}`)
   }
-}
-
-/** 闭合联合兜底（新增矢量图型时编译器在此报错）。 */
-function assertNeverVector(value: never): never {
-  throw new VectorFigureError('invalid_input', `未知矢量图型：${String(value)}`)
+  const build = VECTOR_SPEC_BUILDERS[figureType](input)
+  return { ...build, spec: withViewName(build.spec, input.view_name, input.defaultFontMm) }
 }
 
 /** 外观设计视图名的运行时白名单（供工具枚举复用）。 */

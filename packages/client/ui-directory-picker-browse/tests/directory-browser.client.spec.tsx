@@ -932,7 +932,9 @@ describe('DirectoryBrowser', () => {
     // has no focus trap.
     rowButton(screen.getByRole('listitem')).focus()
     await waitFor(() => { expect(within(columns()[0]!).getByText('harness')).toBeTruthy() })
-    expect(document.activeElement).toBe(screen.getByLabelText('browser.editPath'))
+    // The landing re-parks focus from a post-commit effect, so the row text
+    // can appear before the re-park runs.
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByLabelText('browser.editPath')) })
   })
 
   it('keeps the panes and stays silent when a draft-following scan fails', async () => {

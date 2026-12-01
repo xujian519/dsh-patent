@@ -11,7 +11,7 @@
 | F-PAT-104 | 维持 8 字窗口 | 97 篇本地真实专利文书、155,226 字符；放宽窗口未增加构造归属真阳性 | 标注语料专项 |
 | F-PAT-116 | 专项 issue | 四处缺口均可定位到当前代码；缺多页/登录失效真机用例 | 通道维护专项 |
 | F-PAT-118 | 维持；两项待协议扩展 | B7 复评表；`WorkflowRunRecovery` 与 `StageExecutor` 跨包 | 工作流恢复专项 |
-| F-PAT-119 | 维持 | B7 已修四项；`attemptId` 强制会拒绝旧记录 | 团队记录迁移专项 |
+| F-PAT-119 | 已关闭：claim 即迁移，成员校验强制 | 旧记录经 `claim_task` 补能力并持久化；`ATTEMPT_REQUIRED`/`STALE_ATTEMPT` 用例 | [issue #1029](https://github.com/xujian519/dsh-patent/issues/1029) |
 | F-PAT-131③ | 阻塞外部数据 | 日历覆盖 2025/2026；缺 2027 国务院公告 | 公告发布后补年份 |
 | F-PAT-132② | 维持；现行模板无影响 | 现行模板的 blocks 槽包在 `<p>`/`<div>`；无 `<ol>/<ul>` | 模板契约专项 |
 | F-PAT-133 | 已落地：自由文本整体加引号 | 12 例 arXiv 用例；`arxiv.ts` 与 `paper-search.ts` 覆盖率 100%；11 个专利快照通过 | 升级指南与工具目录同批 |
@@ -105,7 +105,7 @@ B7 的复评表仍是当前口径，本次复核代码后没有变化。
 | 118 并行组一个阶段中断不停其它 | 保留：审批门已排除在并行窗口外，内置原子没有其它 `InterruptStageError` 生产者 | 出现同组其它中断生产者时 |
 | 118 `role-contracts.verify()` 生产路径不调用 | 保留：内置 worker 目录是静态数据，注册完备性由 `verify-patent-team-roster` 与单测校验 | 目录改为运行期可配时 |
 | 118 构造器全局注册不受 ctx 生命周期 | 保留：`registerBuiltinAtoms()` 注册的是进程级内置契约，`patent-tools` 也独立调用 | 内置原子改为按插件挂载时 |
-| 119 `attemptId` 缺失时跳过能力校验 | 保留：旧团队记录本就没有 `attemptId`；强制校验会让旧记录无法继续 | 团队记录迁移完成、旧记录不再需要写入时 |
+| 119 `attemptId` 缺失时跳过能力校验 | 已修（[#1029](https://github.com/xujian519/dsh-patent/issues/1029)）：`claim_task` 为旧任务补能力并持久化，成员更新强制携带当前能力 | — |
 | 119 门禁判据通过后不清除 | 已修（B7，S-PAT-027） | — |
 | 119 `claim_task` 文案、改派守卫、回滚、孤儿 retire | 已修（B7，S-PAT-028…030） | — |
 

@@ -737,7 +737,7 @@ describe('updateTask', () => {
     })
   })
 
-  it('records no field a loaded team record left out', async () => {
+  it('migrates a record written before attempt ids on the next claim', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     const alice = fakeAgent('member-1', h.workspace, { status: 'running' })
@@ -745,7 +745,10 @@ describe('updateTask', () => {
     const team = await createTeam(h, captain)
     await addMember(h, captain, 'alice')
     const stateRoot = join(h.workspace, h.stateDir)
-    /** Drop the attempt identity a record written before those fields existed would not carry. */
+    /**
+     * Drop the attempt identity a record written before those fields existed
+     * would not carry.
+     */
     const stripAttempt = async (taskId: string): Promise<void> => {
       const state = (await readTeam(stateRoot, team.team_id))!
       const task = state.tasks.find(candidate => candidate.id === taskId)!
@@ -758,22 +761,126 @@ describe('updateTask', () => {
         && (event.data as { taskId: string }).taskId === taskId)
       .at(-1)?.data
 
-    // A record written before `attempt`/`attemptId` existed loads without them.
+    // A record written before `attempt`/`attemptId` existed loads without them,
+    // but a member write is now refused until the capability is issued.
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
     await stripAttempt('t1')
-    await h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress' })
+    const legacy = h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress' })
+    await expect(legacy).rejects.toMatchObject({ code: 'ATTEMPT_REQUIRED' })
+    await expect(legacy).rejects.toThrow('patent_teams_claim_task')
+
+    // claim_task backfills the capability, persists it, and is idempotent, so
+    // the migration costs one claim and can be retried.
+    const migrated = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    expect(migrated.attempt_id).toBeTruthy()
+    expect(migrated.status).toBe('claimed')
+    expect((await readTeam(stateRoot, team.team_id))!.tasks[0]!.attemptId).toBe(migrated.attempt_id)
+    const again = await h.ctx.patentTeams.claimTask(alice, { task_id: 't1' })
+    expect(again.attempt_id).toBe(migrated.attempt_id)
+
+    // The migrated capability is the one the member must present.
+    await h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress', attempt_id: migrated.attempt_id! })
     expect(lastFor(alice.session, 't1')).toEqual({
       teamId: team.team_id, taskId: 't1', status: 'in_progress', assignee: 'alice',
+      attemptId: migrated.attempt_id,
     })
 
-    // The same for a task that holds no assignee at all: cancelling an unassigned
-    // task records the status and the creation-time attempt counter, no more.
+    // A task that never opened an attempt still records no attempt fields:
+    // cancelling an unassigned task records the status and the creation-time
+    // attempt counter, no more.
     await h.ctx.patentTeams.createTask(captain, { subject: 'orphan' })
     await h.ctx.patentTeams.updateTask(captain, { task_id: 't2', status: 'cancelled' })
     expect(lastFor(captain.session, 't2')).toEqual({
       teamId: team.team_id, taskId: 't2', status: 'cancelled', attempt: 0,
     })
+  })
+
+  it('refuses a member update that omits the current attempt_id', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    const update = h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress' })
+    await expect(update).rejects.toMatchObject({ code: 'ATTEMPT_REQUIRED' })
+    await expect(update).rejects.toThrow('patent_teams_claim_task')
+  })
+
+  it('refuses a member status write that would open an attempt without a capability', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    // The tool schema does not expose `claimed`; the service is still the
+    // enforcement point for a direct caller.
+    await expect(h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'claimed' }))
+      .rejects.toMatchObject({ code: 'ATTEMPT_REQUIRED' })
+  })
+
+  it('revokes a migrated capability on reassignment', async () => {
+    const h = await makeService({ maxMembers: 2 })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await addMember(h, captain, 'bob')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    h.agents.set('member-2', fakeAgent('member-2', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const stateRoot = join(h.workspace, h.stateDir)
+    const state = (await readTeam(stateRoot, 'alpha'))!
+    delete state.tasks[0]!.attempt
+    delete state.tasks[0]!.attemptId
+    await writeTeam(stateRoot, state)
+    const migrated = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+
+    // Reassignment moves ownership: the old member cannot write at all.
+    await h.ctx.patentTeams.reassignTask(captain, { task_id: 't1', assignee: 'bob' }, new AbortController().signal)
+    await expect(h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1', status: 'failed', attempt_id: migrated.attempt_id!,
+    })).rejects.toMatchObject({ code: 'OWNERSHIP_MISMATCH' })
+
+    // Reassigning back keeps the old generation stale: only the fresh claim wins.
+    await h.ctx.patentTeams.reassignTask(captain, { task_id: 't1', assignee: 'alice' }, new AbortController().signal)
+    const next = await h.ctx.patentTeams.claimTask(alice, { task_id: 't1' })
+    expect(next.attempt_id).not.toBe(migrated.attempt_id)
+    await expect(h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1', status: 'failed', attempt_id: migrated.attempt_id!,
+    })).rejects.toMatchObject({ code: 'STALE_ATTEMPT' })
+  })
+
+  it('keeps a legacy terminal result idempotent for its member', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    await h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress', attempt_id: claimed.attempt_id! })
+    await h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1', status: 'completed', output: 'done', attempt_id: claimed.attempt_id!,
+    })
+    // A terminal record written before attempt ids existed carries none; the
+    // replay stays a read and must not demand a capability claim cannot issue.
+    const stateRoot = join(h.workspace, h.stateDir)
+    const state = (await readTeam(stateRoot, 'alpha'))!
+    delete state.tasks[0]!.attempt
+    delete state.tasks[0]!.attemptId
+    await writeTeam(stateRoot, state)
+    await expect(h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'completed', output: 'done' }))
+      .resolves.toMatchObject({ status: 'completed', output: 'done' })
+    await expect(h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'failed' }))
+      .rejects.toMatchObject({ code: 'TASK_TERMINAL' })
   })
 
   it('rejects stale attempts, foreign ownership, and invalid transitions', async () => {
@@ -864,8 +971,9 @@ describe('updateTask', () => {
     await h.ctx.patentTeams.createTask(captain, { subject: 'blocked', dependencies: ['t1'], assignee: 'alice' })
     await expect(h.ctx.patentTeams.claimTask(captain, { task_id: 't2', assignee: 'alice' }))
       .rejects.toMatchObject({ code: 'DEPENDENCIES_OPEN' })
+    // A member cannot write the pending task without first opening its attempt.
     await expect(h.ctx.patentTeams.updateTask(alice, { task_id: 't2', status: 'in_progress' }))
-      .rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
+      .rejects.toMatchObject({ code: 'ATTEMPT_REQUIRED' })
 
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't3', assignee: 'alice' })

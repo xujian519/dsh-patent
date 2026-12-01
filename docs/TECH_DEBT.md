@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 219 |
 | `structure.large-files` | 112 |
 | `structure.patent-large-files` | 13 |
-| `lint.v8-ignore` | 1401 |
-| `lint.patent-v8-ignore` | 354 |
+| `lint.v8-ignore` | 1399 |
+| `lint.patent-v8-ignore` | 352 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 259 |
 | `packages.patent-directories` | 16 |
@@ -411,6 +411,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-12-01 patent-teams attempt 强制**:`task-ops.ts` 的 `claimTask` 幂等分支不再假设「已认领任务必有 attemptId」，改为给旧记录补发能力并持久化，原先包住该返回值的 `v8 ignore start/stop` 两行随假设一并删除；`lint.v8-ignore` 由 1402 降至 **1400**、`lint.patent-v8-ignore` 由 355 降至 **353**；其余计数不变。
 - **2026-12-01 附图集拼版与摘要附图**:`figure/submission-sheet.ts` 与 `tool/assemble-patent-figures.ts` 新增拼版与摘要附图；`assemble-patent-figures.ts` 为两处不可达分支补带理由的 `v8 ignore`——`export_pdf` 的端口缺失已在执行前报 `setup_required`，摘要图号的越界值由 `readAbstractIndex` 按 `figure_paths` 长度排除；`wiring.ts` 新增该工具的导入与注册，文件 796 → **818** 行并新增接受行；`lint.v8-ignore` 由 1400 升至 **1402**、`lint.patent-v8-ignore` 由 353 升至 **355**、`structure.large-files` 111 → **112**、`structure.patent-large-files` 12 → **13**；其余计数不变。
 - **2026-11-30 附图旋转与标号槽位**:`figure-input.ts` 的剖视零件清洗新增标号槽位（零件名与后缀标号剔除并提示），文件 774 → **827** 行并新增接受行；`section-diagram.ts` 的 `label` JSDoc 改写为 918 → **919** 行并重定上限；`structure.large-files` 110 → **111**、`structure.patent-large-files` 11 → **12**。`verify-patent-figure.ts` 新增 `target_office`/`patent_type` 入参后 `createVerifyPatentFigureTool` 达到 166 行，把入参 schema 收进模块级 `PARAMETERS` 常量后回落，`structure.long-functions` 保持 **220**；其余计数不变。
 - **2026-11-30 标号词法单源化**:`spec-figure-marks` 的 `extractClaimMarks` 与 `figure-set-consistency` 的两种抽取改调共享的 `numeral-token`，随旧内联扫描与不可达兜底删除三条 `v8 ignore`；`lint.v8-ignore` 由 1401 降至 **1398**，`lint.patent-v8-ignore` 由 354 降至 **351**；其余计数不变。

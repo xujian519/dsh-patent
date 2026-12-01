@@ -10565,7 +10565,7 @@ Update a task status/output. Members must supply the current attempt_id returned
     },
     "attempt_id": {
       "type": "string",
-      "description": "Current execution capability returned by claim_task (required for members when present on the task)."
+      "description": "Current execution capability returned by claim_task (required for member callers)."
     }
   },
   "required": [

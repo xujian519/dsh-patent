@@ -436,7 +436,7 @@ function registerTaskAttemptTools(ctx: Context, teams: PatentTeamsService): void
         description: 'New status. Legal moves: pending→claimed, claimed→in_progress, in_progress→completed. A claimed task must enter in_progress before it can be completed; terminal statuses (completed/failed/cancelled) have no way out.',
       },
       output: { type: 'string', description: 'Result summary; set when completing or failing.' },
-      attempt_id: { type: 'string', description: 'Current execution capability returned by claim_task (required for members when present on the task).' },
+      attempt_id: { type: 'string', description: 'Current execution capability returned by claim_task (required for member callers).' },
     },
     output: {
       schema: {

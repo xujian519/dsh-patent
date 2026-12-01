@@ -103,6 +103,19 @@ export function beginTaskAttempt(task: TeamTask, assignee: string): string {
 }
 
 /**
+ * Issue the capability for an attempt that a record opened before attempt ids
+ * existed. Only the missing id is written: the task keeps its status, owner,
+ * result, and generation counter, so the open attempt continues under a
+ * capability its owner can present.
+ * @param task - the task whose current attempt has no capability id.
+ * @returns the attempt's capability id, existing or freshly issued.
+ */
+export function ensureTaskAttempt(task: TeamTask): string {
+  if (task.attemptId === undefined) task.attemptId = randomUUID()
+  return task.attemptId
+}
+
+/**
  * Revoke the current worker immediately. Clearing its capability makes old
  * updates stale; a separate handoff generation serializes async quiescence.
  * @param task - the task whose generation to revoke.

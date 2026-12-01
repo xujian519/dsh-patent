@@ -22,6 +22,7 @@ import {
   beginTaskAttempt,
   CAPTAIN_KEY,
   createTeamDir,
+  ensureTaskAttempt,
   findTeamByCaptain,
   findTeamByParticipant,
   invalidateTaskAttempt,
@@ -219,6 +220,18 @@ describe('task attempt generation', () => {
     beginTaskAttempt(task, 'bob')
     expect(task.attempt).toBe(1)
     expect(task.attemptId).toBeDefined()
+  })
+
+  it('ensureTaskAttempt backfills only the missing capability', () => {
+    const task = makeTask({ status: 'in_progress', assignee: 'alice', output: 'wip', attempt: 2 })
+    const attemptId = ensureTaskAttempt(task)
+    expect(attemptId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(task.attemptId).toBe(attemptId)
+    expect(task.status).toBe('in_progress')
+    expect(task.assignee).toBe('alice')
+    expect(task.output).toBe('wip')
+    expect(task.attempt).toBe(2)
+    expect(ensureTaskAttempt(task)).toBe(attemptId)
   })
 
   it('invalidateTaskAttempt revokes the capability and starts a handoff generation', () => {

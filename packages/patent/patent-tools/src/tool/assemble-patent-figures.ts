@@ -170,6 +170,12 @@ const PARAMETERS = {
   },
 } satisfies ParameterSchemaSpec
 
+/** 拼接产物与摘要附图共用的路径字段（相对路径与绝对路径成对出现）。 */
+const FILE_PATH_PROPERTIES = {
+  path: { type: 'string', required: true },
+  absolutePath: { type: 'string', required: true },
+} as const
+
 /**
  * Build the `assemble_patent_figures` tool.
  * @param deps - deployment defaults and the optional Inkscape export port.
@@ -192,8 +198,7 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
               type: 'object',
               additionalProperties: false,
               properties: {
-                path: { type: 'string', required: true },
-                absolutePath: { type: 'string', required: true },
+                ...FILE_PATH_PROPERTIES,
                 figureNumbers: {
                   type: 'array',
                   required: true,
@@ -213,8 +218,7 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
             type: 'object',
             additionalProperties: false,
             properties: {
-              path: { type: 'string', required: true },
-              absolutePath: { type: 'string', required: true },
+              ...FILE_PATH_PROPERTIES,
               pageScale: { type: 'number', required: true },
               charHeightMm: { type: 'number' },
             },

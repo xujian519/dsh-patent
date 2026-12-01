@@ -132,6 +132,65 @@ export function drawingAreaMm(profile: OfficeProfile): { widthMm: number; height
   return { widthMm, heightMm }
 }
 
+/** 图号字高与图形间距（毫米）。 */
+export type CaptionSizes = {
+  /** 图号字高（毫米）。 */
+  captionFontMm: number
+  /** 图号与图形之间的间距（毫米）。 */
+  captionGapMm: number
+}
+
+/**
+ * 解析图号字高与间距，缺省时取本模块的默认值。单幅落版与拼版共用。
+ * @param input - 调用方给的可选毫米值。
+ * @returns 生效的图号字高与间距（毫米）。
+ * @throws RangeError 任一值不是正的有限数时。
+ */
+export function resolveCaptionSizes(input: { captionFontMm?: number | undefined; captionGapMm?: number | undefined }): CaptionSizes {
+  const captionFontMm = input.captionFontMm ?? DEFAULT_CAPTION_FONT_MM
+  const captionGapMm = input.captionGapMm ?? DEFAULT_CAPTION_GAP_MM
+  for (const value of [captionFontMm, captionGapMm]) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new RangeError(`图号尺寸必须为正：${String(value)}`)
+    }
+  }
+  return { captionFontMm, captionGapMm }
+}
+
+/** 图形落版后的缩放尺寸与旋转占位尺寸（毫米）。 */
+export type PlacedFigureSize = {
+  /** 缩放后的图形宽。 */
+  scaledWidthMm: number
+  /** 缩放后的图形高。 */
+  scaledHeightMm: number
+  /** 旋转 90/270 度后占位的宽。 */
+  placedWidthMm: number
+  /** 旋转 90/270 度后占位的高。 */
+  placedHeightMm: number
+}
+
+/**
+ * 按缩放比与旋转角换算图形的落版尺寸。单幅落版与拼版共用。
+ * @param size - 图形原始宽高（毫米）。
+ * @param pageScale - 落版缩放比。
+ * @param quarterTurn - 是否旋转 90 或 270 度。
+ * @returns 缩放后的宽高与旋转后的占位宽高（毫米）。
+ */
+export function scaleFigureSize(
+  size: { widthMm: number; heightMm: number },
+  pageScale: number,
+  quarterTurn: boolean,
+): PlacedFigureSize {
+  const scaledWidthMm = size.widthMm * pageScale
+  const scaledHeightMm = size.heightMm * pageScale
+  return {
+    scaledWidthMm,
+    scaledHeightMm,
+    placedWidthMm: quarterTurn ? scaledHeightMm : scaledWidthMm,
+    placedHeightMm: quarterTurn ? scaledWidthMm : scaledHeightMm,
+  }
+}
+
 /** 落版页输入的图形尺寸（毫米）与用户单位映射（按 svg-viewport 解析的视口）。 */
 type SvgGeometry = {
   /** 图形所占视口宽（毫米）：根元素未声明时按 viewBox 的 96 dpi 用户单位换算。 */
@@ -272,13 +331,7 @@ export function parseDrawingSvg(svgText: string): { geometry: SvgGeometry; warni
 export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageResult {
   const { profile, caption, bodyFontSize } = input
   const rotateDeg = input.rotateDeg ?? 0
-  const captionFontMm = input.captionFontMm ?? DEFAULT_CAPTION_FONT_MM
-  const captionGapMm = input.captionGapMm ?? DEFAULT_CAPTION_GAP_MM
-  for (const value of [captionFontMm, captionGapMm]) {
-    if (!Number.isFinite(value) || value <= 0) {
-      throw new RangeError(`图号尺寸必须为正：${String(value)}`)
-    }
-  }
+  const { captionFontMm, captionGapMm } = resolveCaptionSizes(input)
   const { geometry, warnings } = parseDrawingSvg(input.drawingSvg)
   // 落版可能被重复调用（先落版再复核），图号证据只保留本次写入的一枚。
   const inner = stripCaptionMetadata(geometry.inner)
@@ -302,11 +355,7 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   if (rawScale > MAX_PAGE_SCALE) {
     warnings.push(`图形相对幅面过小，落版放大被限制在 ${MAX_PAGE_SCALE} 倍；请核对图面细节是否仍可辨`)
   }
-  const scaledWidthMm = geometry.widthMm * pageScale
-  const scaledHeightMm = geometry.heightMm * pageScale
-  const placedWidthMm = quarterTurn ? scaledHeightMm : scaledWidthMm
-  const placedHeightMm = quarterTurn ? scaledWidthMm : scaledHeightMm
-
+  const { scaledWidthMm, scaledHeightMm, placedWidthMm, placedHeightMm } = scaleFigureSize(geometry, pageScale, quarterTurn)
   const placeX = profile.margins.leftMm + (areaWidthMm - scaledWidthMm) / 2
   const placeY = profile.margins.topMm + (figureAreaHeightMm - scaledHeightMm) / 2
   const centerX = profile.margins.leftMm + areaWidthMm / 2

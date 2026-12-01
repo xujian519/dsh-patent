@@ -16,13 +16,13 @@ import { formatMm as fmtMm } from './mm-primitives.ts'
 import type { OfficeProfile } from './office-profile.ts'
 import {
   captionTextElement,
-  DEFAULT_CAPTION_FONT_MM,
-  DEFAULT_CAPTION_GAP_MM,
   drawingAreaMm,
   indentSvgFragment,
   MAX_PAGE_SCALE,
   measureCharHeightMm,
   parseDrawingSvg,
+  resolveCaptionSizes,
+  scaleFigureSize,
 } from './submission-page.ts'
 import type { SubmissionRotation } from './submission-page.ts'
 import { captionMetadataElement, stripCaptionMetadata } from './svg-caption-metadata.ts'
@@ -144,13 +144,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
   if (figures.length < 1 || figures.length > MAX_FIGURES_PER_SHEET) {
     throw new RangeError(`一页可拼 1–${MAX_FIGURES_PER_SHEET} 幅图形：收到 ${figures.length} 幅`)
   }
-  const captionFontMm = input.captionFontMm ?? DEFAULT_CAPTION_FONT_MM
-  const captionGapMm = input.captionGapMm ?? DEFAULT_CAPTION_GAP_MM
-  for (const value of [captionFontMm, captionGapMm]) {
-    if (!Number.isFinite(value) || value <= 0) {
-      throw new RangeError(`图号尺寸必须为正：${String(value)}`)
-    }
-  }
+  const { captionFontMm, captionGapMm } = resolveCaptionSizes(input)
 
   const { widthMm: areaWidthMm, heightMm: areaHeightMm } = drawingAreaMm(profile)
 
@@ -202,10 +196,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
 
     const rotateDeg = figure.input.rotateDeg ?? 0
     const quarterTurn = rotateDeg === 90 || rotateDeg === 270
-    const scaledWidthMm = figure.widthMm * pageScale
-    const scaledHeightMm = figure.heightMm * pageScale
-    const placedWidthMm = quarterTurn ? scaledHeightMm : scaledWidthMm
-    const placedHeightMm = quarterTurn ? scaledWidthMm : scaledHeightMm
+    const { scaledWidthMm, scaledHeightMm, placedWidthMm, placedHeightMm } = scaleFigureSize(figure, pageScale, quarterTurn)
     const placeX = profile.margins.leftMm + (areaWidthMm - scaledWidthMm) / 2
     const placeY = cursorY + (slotHeightMm - scaledHeightMm) / 2
     const centerY = cursorY + slotHeightMm / 2

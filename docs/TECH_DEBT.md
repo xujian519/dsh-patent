@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 220 |
 | `structure.large-files` | 111 |
 | `structure.patent-large-files` | 12 |
-| `lint.v8-ignore` | 1400 |
-| `lint.patent-v8-ignore` | 353 |
+| `lint.v8-ignore` | 1402 |
+| `lint.patent-v8-ignore` | 355 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 259 |
 | `packages.patent-directories` | 16 |
@@ -410,6 +410,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-12-01 附图集拼版与摘要附图**:`figure/submission-sheet.ts` 与 `tool/assemble-patent-figures.ts` 新增拼版与摘要附图；`assemble-patent-figures.ts` 为两处不可达分支补带理由的 `v8 ignore`——`export_pdf` 的端口缺失已在执行前报 `setup_required`，摘要图号的越界值由 `readAbstractIndex` 按 `figure_paths` 长度排除——`lint.v8-ignore` 由 1400 升至 **1402**、`lint.patent-v8-ignore` 由 353 升至 **355**；其余计数不变。
 - **2026-11-30 附图旋转与标号槽位**:`figure-input.ts` 的剖视零件清洗新增标号槽位（零件名与后缀标号剔除并提示），文件 774 → **827** 行并新增接受行；`section-diagram.ts` 的 `label` JSDoc 改写为 918 → **919** 行并重定上限；`structure.large-files` 110 → **111**、`structure.patent-large-files` 11 → **12**。`verify-patent-figure.ts` 新增 `target_office`/`patent_type` 入参后 `createVerifyPatentFigureTool` 达到 166 行，把入参 schema 收进模块级 `PARAMETERS` 常量后回落，`structure.long-functions` 保持 **220**；其余计数不变。
 - **2026-11-30 标号词法单源化**:`spec-figure-marks` 的 `extractClaimMarks` 与 `figure-set-consistency` 的两种抽取改调共享的 `numeral-token`，随旧内联扫描与不可达兜底删除三条 `v8 ignore`；`lint.v8-ignore` 由 1401 降至 **1398**，`lint.patent-v8-ignore` 由 354 降至 **351**；其余计数不变。
 - **2026-11-30 引线斜向优先与角度复核**:`leader-line.ts` 新增按外推步长交错斜向/正交候选的 `diagonalFirstPlacements` 与正交兜底汇总提示，文件 1130 → **1188** 行、`annotateSvgWithLeaderLines` 到 156 行，`structure.long-functions` 由 220 升至 **221**；`render-check-findings.ts` 新增提示级 `leader-angle` 判据（15° 轴线偏离、3 毫米/3° 近平行），文件 1008 → **1056** 行并重定接受上限；`figure-input.ts` 的引线依赖新增 `leaderGeometry`，文件 827 → **830** 行并重定接受上限；两条文件均在既有 >800 行裁定内，`structure.large-files` 与 `structure.patent-large-files` 不变。`lint.v8-ignore`、`lint.patent-v8-ignore` 与 `lint.ts-expect-error` 不变。

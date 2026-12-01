@@ -55,7 +55,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-literature` | `paper_download`, `paper_list_sources`, `paper_search` | `ctx.tools` | `tool/call`, `tool/result` | - | paper_list_sources and paper_search are stateless queries over four keyless public sources (arXiv, OpenAlex, Semantic Scholar, Crossref); connector enablement is config and only narrows which `db` ids are valid. |
 | `@deepseek-ai/dsh-document-deliver` | `document_deliver` | `ctx.tools`, `ctx.fs` | `tool/call`, `tool/result` | - | document_deliver records the delivered files (path + format), the P0/P1 quality-gate state, and the brief reference in the session log; it fails loud on a missing file and writes no file itself. It also reads each delivered file and reports its own deterministic findings (residual placeholders, undeclared anchors, empty sections, style forbidden words, declared length budget) on the tool result, and refuses the registration on a blocking finding. The delivery studio folds the logged call and that result metadata into its deliverable list, gate badges, and machine-check badge. |
 | `@deepseek-ai/dsh-video-mode` | `media`, `video_assemble`, `video_deliver`, `video_project` | `ctx.tools`, `ctx.fs`, `ctx.subprocess` | `tool/call`, `tool/result` | - | The media tool selects an image, video, or speech model through the provider seam and writes the artifact through ctx.fs; video_project owns the durable project document; video_assemble renders an EDL through ffmpeg; video_deliver checks the declared files and refuses incomplete or over-budget work. The synthetic provider makes the whole flow runnable without credentials; the local ComfyUI provider adds Wan 2.2 video and Z-Image images, and the cloud MiniMax-H3 and SiliconFlow Wan2.2 providers add per-second and per-video generation. |
-| `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`, `analyze_patent_figure`, `check_claim_figure_coverage`, `check_patent_figure_consistency`, `claim_chart_build`, `claim_lint`, `compare_patent_figure_analysis`, `domain_check`, `draft_claims`, `draft_specification`, `evaluate_evidence`, `flexible_plan`, `generate_patent_figure`, `generate_structure_figure`, `knowledge_note_save`, `law_search`, `matter_log_append`, `parse_office_action`, `patent_analysis_report`, `patent_case_search`, `patent_corpus_status`, `patent_eval`, `patent_kg_query`, `patent_legal_status`, `patent_metadata`, `patent_pdf_download`, `patent_plan_task`, `patent_search`, `patent_wiki_search`, `patent_worker_validate`, `patent_workflow`, `patent_workflow_run`, `recognize_chemical_structure`, `review_patent_application`, `rule_check`, `search_patent_figure`, `triz_contradiction_analysis`, `validate_specification`, `verify_patent_figure`, `workbench_link_patent_case` | `ctx.tools` | `tool/call`, `tool/result` | - | The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowledge queries, claim-chart, office-action parsing, drafting, application review, specification validation, evidence judgment, rule check, figure analysis, PDF download, chemical recognition, knowledge notes, and the workflow/plan state machines. render_patent_document is owned by @deepseek-ai/dsh-patent-document. |
+| `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`, `analyze_patent_figure`, `assemble_patent_figures`, `check_claim_figure_coverage`, `check_patent_figure_consistency`, `claim_chart_build`, `claim_lint`, `compare_patent_figure_analysis`, `domain_check`, `draft_claims`, `draft_specification`, `evaluate_evidence`, `flexible_plan`, `generate_patent_figure`, `generate_structure_figure`, `knowledge_note_save`, `law_search`, `matter_log_append`, `parse_office_action`, `patent_analysis_report`, `patent_case_search`, `patent_corpus_status`, `patent_eval`, `patent_kg_query`, `patent_legal_status`, `patent_metadata`, `patent_pdf_download`, `patent_plan_task`, `patent_search`, `patent_wiki_search`, `patent_worker_validate`, `patent_workflow`, `patent_workflow_run`, `recognize_chemical_structure`, `review_patent_application`, `rule_check`, `search_patent_figure`, `triz_contradiction_analysis`, `validate_specification`, `verify_patent_figure`, `workbench_link_patent_case` | `ctx.tools` | `tool/call`, `tool/result` | - | The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowledge queries, claim-chart, office-action parsing, drafting, application review, specification validation, evidence judgment, rule check, figure analysis, PDF download, chemical recognition, knowledge notes, and the workflow/plan state machines. render_patent_document is owned by @deepseek-ai/dsh-patent-document. |
 | `@deepseek-ai/dsh-patent-document` | `render_patent_document`, `verify_deliverable` | `ctx.tools`, `ctx.subprocess`, `ctx.workingDirectory (Agent executions)` | `tool/call`, `tool/result` | - | render_patent_document renders patent deliverables (claims/specification/search report/OA response/invalidation opinion) from packaged HTML templates, with optional headless-Chrome PDF via ctx.subprocess. |
 | `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`, `verify_patent_filing` | `ctx.tools`, `ctx.subprocess` | `tool/call`, `tool/result` | - | build_patent_filing assembles one CNIPA application document (abstract, abstract drawing, claims, specification, drawings) into a DOCX whose formatting is reverse-derived from the template shipped in the package, with paragraph numbering following the spec's per-section declaration; verify_patent_filing asserts the finished file against that template — section count and headers, spacing, indent, size, non-black text, the five specification parts, the specification title, claim count, numbering continuity where a section declares it, and surviving internal marks. |
 | `@deepseek-ai/dsh-patent-deadline` | `patent_deadlines` | `ctx.tools` | `tool/call`, `tool/result` | - | patent_deadlines reports the statutory and designated deadlines of one Chinese patent case, applying the period and delivery rules of 专利法实施细则 and rolling an end date off a holiday to the next working day; notice-driven periods come back as pending entries naming the missing delivery record. |
@@ -3716,6 +3716,81 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
   },
   "required": [
     "image_path"
+  ]
+}
+```
+
+Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-tools/src/index.ts)
+
+### `assemble_patent_figures`
+
+把按图号顺序给出的图形 SVG 拼成可直接提交的附图附件：默认一页一幅，`figures_per_sheet: 2` 时纵向拼两幅；每幅图号按其目标法域写法（图1 / Fig. 1 / FIG. 1）落在图形正下方，中国单幅也编号，PCT/USPTO 单幅不编号。
+
+页码不入图：拼版页不写页码、不写 `data-dsh-role="sheet-number"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。
+
+输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。已自带图号（图号证据或 `data-dsh-role="caption"` 文本）的输入不再重复标注；已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。
+
+同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。
+
+`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。
+
+`export_pdf: true` 时用本机 Inkscape 把每页再导出同名 PDF（一页一个文件，按文件名顺序即提交顺序）；未安装 Inkscape 或宿主未挂载 subprocess 时报 setup_required，不产出半成品。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "figure_paths": {
+      "type": "array",
+      "description": "按图号顺序排列的图形 SVG 路径（工作区相对或绝对）；这些图形应尚未落版",
+      "items": {
+        "type": "string"
+      }
+    },
+    "output_dir": {
+      "type": "string",
+      "description": "输出目录（工作区相对或绝对）；缺省取部署默认 figureOutputDir，再缺省为工作目录"
+    },
+    "target_office": {
+      "type": "string",
+      "description": "目标法域（默认取部署 figureTargetOffice，再缺省 cnipa）：决定幅面、页边距与图号写法",
+      "enum": [
+        "cnipa",
+        "pct",
+        "uspto"
+      ]
+    },
+    "figures_per_sheet": {
+      "type": "integer",
+      "description": "每页拼几幅，默认 1；2 时纵向拼两幅（方向必须一致）",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "abstract_figure": {
+      "type": "integer",
+      "description": "摘要附图用的图号（1 起的图序）：给出时另写 40×60 毫米的 abstract-figure.svg"
+    },
+    "caption_font_mm": {
+      "type": "number",
+      "description": "图号字高（毫米，默认 4），须为正数"
+    },
+    "caption_gap_mm": {
+      "type": "number",
+      "description": "图号与图形之间的间距（毫米，默认 3），须为正数"
+    },
+    "body_font_size": {
+      "type": "number",
+      "description": "图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高与摘要附图可辨量"
+    },
+    "export_pdf": {
+      "type": "boolean",
+      "description": "默认 false：为 true 时用本机 Inkscape 把每页导出同名 PDF；需要 Inkscape 与 subprocess"
+    }
+  },
+  "required": [
+    "figure_paths"
   ]
 }
 ```

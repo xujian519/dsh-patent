@@ -59,7 +59,7 @@
 | `@deepseek-ai/dsh-tool-literature` | `paper_download`、`paper_list_sources`、`paper_search` | `ctx.tools` | `tool/call`、`tool/result` | - | paper_list_sources 与 paper_search 是对四个免 key 公开源（arXiv、OpenAlex、Semantic Scholar、Crossref）的无状态查询；连接器开关属于配置，只会收窄可用的 `db` id。 |
 | `@deepseek-ai/dsh-document-deliver` | `document_deliver` | `ctx.tools`、`ctx.fs` | `tool/call`、`tool/result` | - | document_deliver 把交付文件（path + format）、P0/P1 质量门状态与 brief 引用记录进会话日志；文件缺失即报错，工具本身不写任何文件。它还会读取每个交付文件并在工具结果里给出自己的确定性核验结论（残余占位符、未声明锚点、空章节、风格禁用词、声明字数预算），阻断级问题直接拒绝登记。交付工作室把该调用与结果元数据折叠进交付物清单、质量门徽标与机器核验徽标。 |
 | `@deepseek-ai/dsh-video-mode` | `media`, `video_assemble`, `video_deliver`, `video_project` | `ctx.tools`、`ctx.fs`、`ctx.subprocess` | `tool/call`、`tool/result` | - | 视频模式：media 选择图像/视频/语音模型并通过 ctx.fs 写入产物；video_project 拥有持久项目文档；video_assemble 通过 ffmpeg 渲染 EDL；video_deliver 检查声明文件并拒绝不完整或超预算的交付。随包提供确定性合成 provider、本地 ComfyUI provider（Wan 2.2 视频、Z-Image 图像），以及云端 MiniMax-H3（按秒计费）与 SiliconFlow Wan2.2（按条计费）视频 provider。 |
-| `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`、`analyze_patent_figure`、`check_claim_figure_coverage`、`check_patent_figure_consistency`、`claim_chart_build`、`claim_lint`、`compare_patent_figure_analysis`、`domain_check`、`draft_claims`、`draft_specification`、`evaluate_evidence`、`flexible_plan`、`generate_patent_figure`、`generate_structure_figure`、`knowledge_note_save`、`matter_log_append`、`parse_office_action`、`patent_analysis_report`、`patent_case_search`、`patent_corpus_status`、`patent_eval`、`patent_kg_query`、`patent_legal_status`、`patent_metadata`、`patent_pdf_download`、`patent_plan_task`、`law_search`、`patent_search`、`patent_wiki_search`、`patent_worker_validate`、`patent_workflow`、`patent_workflow_run`、`recognize_chemical_structure`、`review_patent_application`、`rule_check`、`search_patent_figure`、`triz_contradiction_analysis`、`validate_specification`、`verify_patent_figure`、`workbench_link_patent_case` | `ctx.tools` | `tool/call`、`tool/result` | - | Sati 专利领域工具集：检索/元数据/法律状态/规范原文（法规与审查指南全文）/判例/wiki/知识图谱查询，权利要求对照表、通知书解析、撰写、申请文件评审、分析报告、说明书校验、证据判定、规则检查、附图分析、PDF 下载、化学结构识别、知识笔记，以及工作流/计划状态机。render_patent_document 由 @deepseek-ai/dsh-patent-document 提供。 |
+| `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`、`analyze_patent_figure`、`assemble_patent_figures`、`check_claim_figure_coverage`、`check_patent_figure_consistency`、`claim_chart_build`、`claim_lint`、`compare_patent_figure_analysis`、`domain_check`、`draft_claims`、`draft_specification`、`evaluate_evidence`、`flexible_plan`、`generate_patent_figure`、`generate_structure_figure`、`knowledge_note_save`、`matter_log_append`、`parse_office_action`、`patent_analysis_report`、`patent_case_search`、`patent_corpus_status`、`patent_eval`、`patent_kg_query`、`patent_legal_status`、`patent_metadata`、`patent_pdf_download`、`patent_plan_task`、`law_search`、`patent_search`、`patent_wiki_search`、`patent_worker_validate`、`patent_workflow`、`patent_workflow_run`、`recognize_chemical_structure`、`review_patent_application`、`rule_check`、`search_patent_figure`、`triz_contradiction_analysis`、`validate_specification`、`verify_patent_figure`、`workbench_link_patent_case` | `ctx.tools` | `tool/call`、`tool/result` | - | Sati 专利领域工具集：检索/元数据/法律状态/规范原文（法规与审查指南全文）/判例/wiki/知识图谱查询，权利要求对照表、通知书解析、撰写、申请文件评审、分析报告、说明书校验、证据判定、规则检查、附图分析、PDF 下载、化学结构识别、知识笔记，以及工作流/计划状态机。render_patent_document 由 @deepseek-ai/dsh-patent-document 提供。 |
 | `@deepseek-ai/dsh-patent-document` | `render_patent_document`、`verify_deliverable` | `ctx.tools`、`ctx.subprocess`、`ctx.workingDirectory (Agent executions)` | `tool/call`、`tool/result` | - | render_patent_document 从内置 HTML 模板渲染专利交付物（权利要求书/说明书/检索报告/OA 答复/无效意见），可选通过 ctx.subprocess 调用无头 Chrome 生成 PDF。 |
 | `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`、`verify_patent_filing` | `ctx.tools`、`ctx.subprocess` | `tool/call`、`tool/result` | - | build_patent_filing 把一件 CNIPA 申请文件（说明书摘要、摘要附图、权利要求书、说明书、说明书附图）按随包模板的体例成文为一件 DOCX，段落编号按 spec 的节声明执行；verify_patent_filing 就同一模板对成品跑体例与内容断言（分节数与各节页眉、行距、首行缩进、字号、非黑色文字、说明书五部分、说明书名称、权项数、按节声明生效的编号连续性、残留内部痕迹）。 |
 | `@deepseek-ai/dsh-patent-deadline` | `patent_deadlines` | `ctx.tools` | `tool/call`、`tool/result` | - | patent_deadlines 报告一件中国专利案件的法定与指定期限，适用专利法实施细则的期限与送达规则，并把落在节假日的届满日顺延至其后第一个工作日；由通知起算的期限以待补项返回，并点名所缺的送达记录。 |
@@ -3731,6 +3731,81 @@ The media tool selects an image, video, or speech model through the provider sea
 来源：[`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-tools/src/index.ts)
 
 来源：[`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-tools/src/index.ts)
+
+### `assemble_patent_figures`
+
+把按图号顺序给出的图形 SVG 拼成可直接提交的附图附件：默认一页一幅，`figures_per_sheet: 2` 时纵向拼两幅；每幅图号按其目标法域写法（图1 / Fig. 1 / FIG. 1）落在图形正下方，中国单幅也编号，PCT/USPTO 单幅不编号。
+
+页码不入图：拼版页不写页码、不写 `data-dsh-role="sheet-number"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。
+
+输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。已自带图号（图号证据或 `data-dsh-role="caption"` 文本）的输入不再重复标注；已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。
+
+同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。
+
+`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。
+
+`export_pdf: true` 时用本机 Inkscape 把每页再导出同名 PDF（一页一个文件，按文件名顺序即提交顺序）；未安装 Inkscape 或宿主未挂载 subprocess 时报 setup_required，不产出半成品。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "figure_paths": {
+      "type": "array",
+      "description": "按图号顺序排列的图形 SVG 路径（工作区相对或绝对）；这些图形应尚未落版",
+      "items": {
+        "type": "string"
+      }
+    },
+    "output_dir": {
+      "type": "string",
+      "description": "输出目录（工作区相对或绝对）；缺省取部署默认 figureOutputDir，再缺省为工作目录"
+    },
+    "target_office": {
+      "type": "string",
+      "description": "目标法域（默认取部署 figureTargetOffice，再缺省 cnipa）：决定幅面、页边距与图号写法",
+      "enum": [
+        "cnipa",
+        "pct",
+        "uspto"
+      ]
+    },
+    "figures_per_sheet": {
+      "type": "integer",
+      "description": "每页拼几幅，默认 1；2 时纵向拼两幅（方向必须一致）",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "abstract_figure": {
+      "type": "integer",
+      "description": "摘要附图用的图号（1 起的图序）：给出时另写 40×60 毫米的 abstract-figure.svg"
+    },
+    "caption_font_mm": {
+      "type": "number",
+      "description": "图号字高（毫米，默认 4），须为正数"
+    },
+    "caption_gap_mm": {
+      "type": "number",
+      "description": "图号与图形之间的间距（毫米，默认 3），须为正数"
+    },
+    "body_font_size": {
+      "type": "number",
+      "description": "图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高与摘要附图可辨量"
+    },
+    "export_pdf": {
+      "type": "boolean",
+      "description": "默认 false：为 true 时用本机 Inkscape 把每页导出同名 PDF；需要 Inkscape 与 subprocess"
+    }
+  },
+  "required": [
+    "figure_paths"
+  ]
+}
+```
+
+Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-tools/src/index.ts)
 
 ### `check_claim_figure_coverage`
 

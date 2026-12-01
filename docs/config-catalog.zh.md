@@ -4311,7 +4311,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-tools`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-tools/src/config.ts:17`](../packages/patent/patent-tools/src/config.ts)
+- `source`: [`packages/patent/patent-tools/src/config.ts:18`](../packages/patent/patent-tools/src/config.ts)
 
 ```ts config-catalog
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
@@ -4413,6 +4413,15 @@ export interface Config {
    */
   figureMinFontMm?: number
   /**
+   * 落版后图面字高的内控下限（毫米）；缺省不判。
+   *
+   * 与 `figureMinFontMm` 的区别：后者在渲染复核里按 SVG 字高判定，前者在落版后按
+   * 「源图最小实测字号 × 落版缩放」核算，并随合规警告返回。中国档案没有法定毫米数
+   * （指南只要求缩小到三分之二仍可辨），需要本所口径时用它补判；PCT/美国的 3.2 毫米
+   * 法定值与它同时存在时取较大值。必须为正数，非正值在加载时由 schema 拒绝。
+   */
+  figureMinCharHeightMm?: number
+  /**
    * 缩印线宽内控下限（毫米）；缺省不判。
    *
    * 附图生成在落版前量测源 SVG 的最细实线描边（剖面线与虚线中心线按分组/线型
@@ -4473,6 +4482,12 @@ export interface Config {
   figureLeaderPushStepMm?: number
   /** 引线向外推的距离上限（毫米）；默认 30，超出即换方向、换斜向或退化为内嵌标号。 */
   figureLeaderPushLimitMm?: number
+  /**
+   * 引线候选尝试顺序：`diagonal-first`（默认）按外推步长先试 45° 斜向、再试正交，
+   * 符合 GB/T 4457.2-2003 指向段斜向的实务；`orthogonal-first` 保留历史顺序，
+   * 正交四向全部失败后才扫斜向。斜向全被占用时仍回退正交并给出汇总提示。
+   */
+  figureLeaderGeometry?: LeaderGeometry
 }
 
 /** Figure/image model route used by the figure-analysis tool. */
@@ -4491,6 +4506,15 @@ export type FigureTargetOffice = TargetOffice | 'none'
 
 /** 结构视图名。 */
 export type StructureViewName = (typeof STRUCTURE_VIEWS)[number]
+
+/**
+ * 引线候选的尝试顺序。
+ *
+ * `diagonal-first`（缺省）按外推步长先试四个 45° 斜向，再试正交四向；斜向是实务
+ * 指向段的常态，正交只在斜向全被占用时兜底。`orthogonal-first` 保留历史顺序：
+ * 正交四向全部失败后才扫斜向，供部署回退与既有快照。
+ */
+export type LeaderGeometry = 'diagonal-first' | 'orthogonal-first'
 
 /** 目标受理局/指定局标识。 */
 export type TargetOffice = (typeof TARGET_OFFICES)[number]

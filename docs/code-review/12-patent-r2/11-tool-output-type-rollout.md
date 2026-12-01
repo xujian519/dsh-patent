@@ -92,7 +92,7 @@ schema 与领域类型之间用 `projectClaimChart` 的一对赋值覆盖两个�
 
 `assembly`（`ASSEMBLY_SCHEMA`，`:115`）无法完全表达：`viewBounds` 是「视图名 → 每零件投影占位」，键随 `views` 变化，而 DSL 的 `additionalProperties` 只支持 boolean。已确认采用混合方案：保留现有 schema 精度（`viewBounds: { type: 'object', additionalProperties: true }`，推导为 `Record<string, JsonValue>`），导出类型对该字段做一次文档化收窄：
 
-```ts
+```ts ignore-check
 export type GenerateStructureFigureOutput =
   Omit<InferValue<typeof STRUCTURE_FIGURE_OUTPUT_SCHEMA>, 'assembly'>
   & { assembly?: StructureAssembly }

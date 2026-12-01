@@ -106,7 +106,6 @@ export type {
 } from './tool/figure-input.ts'
 export { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 export { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
-export { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
 export type {
   AssemblePatentFiguresInput,
   AssemblePatentFiguresOutput,

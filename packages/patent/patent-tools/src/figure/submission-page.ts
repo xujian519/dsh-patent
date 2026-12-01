@@ -22,8 +22,8 @@ import { parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
 
-/** 落版放大的上限，避免极小的图形被放大到失真的尺寸。 */
-const MAX_PAGE_SCALE = 4
+/** 落版放大的上限，避免极小的图形被放大到失真的尺寸。单幅落版与拼版共用。 */
+export const MAX_PAGE_SCALE = 4
 
 /** 图号字高默认值（毫米）。 */
 export const DEFAULT_CAPTION_FONT_MM = 4
@@ -115,6 +115,21 @@ export function measureMinFontSizeMm(inner: string, userUnitToMmY: number): numb
     minimum = minimum === undefined ? size : Math.min(minimum, size)
   }
   return minimum
+}
+
+/**
+ * 可绘图区尺寸（毫米）：幅面减去四边页边距。单幅落版与拼版共用。
+ * @param profile - 目标法域规格。
+ * @returns 可绘图区的宽与高（毫米）。
+ * @throws RangeError 页边距之和超过纸张尺寸时。
+ */
+export function drawingAreaMm(profile: OfficeProfile): { widthMm: number; heightMm: number } {
+  const widthMm = profile.paper.widthMm - profile.margins.leftMm - profile.margins.rightMm
+  const heightMm = profile.paper.heightMm - profile.margins.topMm - profile.margins.bottomMm
+  if (widthMm <= 0 || heightMm <= 0) {
+    throw new RangeError('页边距之和超过了纸张尺寸')
+  }
+  return { widthMm, heightMm }
 }
 
 /** 落版页输入的图形尺寸（毫米）与用户单位映射（按 svg-viewport 解析的视口）。 */
@@ -271,11 +286,7 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     throw new RangeError(`正文字号必须为正：${String(bodyFontSize)}`)
   }
 
-  const areaWidthMm = profile.paper.widthMm - profile.margins.leftMm - profile.margins.rightMm
-  const areaHeightMm = profile.paper.heightMm - profile.margins.topMm - profile.margins.bottomMm
-  if (areaWidthMm <= 0 || areaHeightMm <= 0) {
-    throw new RangeError('页边距之和超过了纸张尺寸')
-  }
+  const { widthMm: areaWidthMm, heightMm: areaHeightMm } = drawingAreaMm(profile)
   const captionBlockMm = caption === undefined ? 0 : captionGapMm + captionFontMm
   const figureAreaHeightMm = areaHeightMm - captionBlockMm
 
@@ -318,14 +329,14 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   lines.push(
     `${pad}<g transform="translate(${fmtMm(placeX)},${fmtMm(placeY)}) scale(${fmtMm(pageScale)})">`,
     `${pad}  <g transform="translate(${fmtMm(-geometry.viewBoxX)},${fmtMm(-geometry.viewBoxY)}) scale(${fmtMm(scaleX)},${fmtMm(scaleY)})">`,
-    indent(inner.trim(), `${pad}    `.length),
+    indentSvgFragment(inner.trim(), `${pad}    `.length),
     `${pad}  </g>`,
     `${pad}</g>`,
   )
   if (rotateDeg !== 0) lines.push('  </g>')
   if (caption !== undefined) {
     const captionY = profile.margins.topMm + (figureAreaHeightMm - placedHeightMm) / 2 + placedHeightMm + captionGapMm + captionFontMm * 0.8
-    lines.push(textElement(centerX, captionY, captionFontMm, caption, 'caption'))
+    lines.push(captionTextElement(centerX, captionY, captionFontMm, caption))
   }
   lines.push('</svg>', '')
 
@@ -337,9 +348,29 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
     placedHeightMm,
     ...(bodyFontSize === undefined
       ? {}
-      : charMetrics(geometry, inner, bodyFontSize, pageScale, profile.reductionRatio)),
+      : measureCharHeightMm({
+        bodyFontSize,
+        userUnitToMmY: geometry.userUnitToMmY,
+        inner,
+        pageScale,
+        reductionRatio: profile.reductionRatio,
+      })),
   }
   return { svg: lines.join('\n'), metrics, warnings }
+}
+
+/** 字高核算的输入。 */
+export type CharHeightInput = {
+  /** 调用方声明的正文字号（用户单位）。 */
+  bodyFontSize: number
+  /** 用户单位 → 毫米的纵向换算比。 */
+  userUnitToMmY: number
+  /** `<svg>` 根元素内部的内容（已去掉重复落版的图号）。 */
+  inner: string
+  /** 落版缩放比。 */
+  pageScale: number
+  /** 法域规定的缩小复制比例。 */
+  reductionRatio: number
 }
 
 /**
@@ -347,34 +378,25 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
  *
  * 声明字号是调用方的口径（DOT 图的 fontsize、直绘图型的默认毫米），实测字号反映
  * 边标签、局部标注等更小的文字；按较小的那个核算，避免把 9pt 的边标签按 10pt 报成达标。
- * @param geometry - 落版前的视口与换算比。
- * @param inner - `<svg>` 根元素内部的内容（已去掉重复落版的图号）。
- * @param bodyFontSize - 调用方声明的正文字号（用户单位）。
- * @param pageScale - 落版缩放比。
- * @param reductionRatio - 法域规定的缩小复制比例。
+ * 单幅落版与拼版页共用这一折算，落版页与摘要附图的字高因此同一口径。
+ * @param input - 声明字号、换算比、图内内容与缩放比。
  * @returns 落版字高与缩印字高（毫米）。
  */
-function charMetrics(
-  geometry: SvgGeometry,
-  inner: string,
-  bodyFontSize: number,
-  pageScale: number,
-  reductionRatio: number,
-): { charHeightMm: number; reducedCharHeightMm: number } {
-  const declaredMm = bodyFontSize * geometry.userUnitToMmY
-  const measuredMm = measureMinFontSizeMm(inner, geometry.userUnitToMmY)
+export function measureCharHeightMm(input: CharHeightInput): { charHeightMm: number; reducedCharHeightMm: number } {
+  const declaredMm = input.bodyFontSize * input.userUnitToMmY
+  const measuredMm = measureMinFontSizeMm(input.inner, input.userUnitToMmY)
   const fontMm = measuredMm === undefined ? declaredMm : Math.min(measuredMm, declaredMm)
-  const charHeightMm = fontMm * CHAR_HEIGHT_RATIO * pageScale
-  return { charHeightMm, reducedCharHeightMm: charHeightMm * reductionRatio }
+  const charHeightMm = fontMm * CHAR_HEIGHT_RATIO * input.pageScale
+  return { charHeightMm, reducedCharHeightMm: charHeightMm * input.reductionRatio }
 }
 
 /**
- * 片段缩进（每行前加固定个空格；空行保持空）。
+ * 片段缩进（每行前加固定个空格；空行保持空）。单幅落版页与拼版页共用。
  * @param body - 待缩进的片段。
  * @param spaces - 缩进空格数。
  * @returns 逐行缩进后的片段。
  */
-function indent(body: string, spaces: number): string {
+export function indentSvgFragment(body: string, spaces: number): string {
   const prefix = ' '.repeat(spaces)
   return body
     .split('\n')
@@ -383,21 +405,20 @@ function indent(body: string, spaces: number): string {
 }
 
 /**
- * 落版页上的一行居中文本（图号）。
- * 角色只写在该 `<text>` 上，不从父元素继承。
+ * 落版页上的一行居中图号文本。
+ *
+ * 角色只写在该 `<text>` 上，不从父元素继承；单幅落版页与拼版页共用这一写法。
  * @param centerX - 水平中心（毫米）。
  * @param baselineY - 基线 y（毫米）。
  * @param fontMm - 字号（毫米）。
- * @param text - 文本。
- * @param role - `caption` 表示图号。
+ * @param text - 图号文字。
  * @returns 一行 `<text>`。
  */
-function textElement(
+export function captionTextElement(
   centerX: number,
   baselineY: number,
   fontMm: number,
   text: string,
-  role: 'caption',
 ): string {
-  return `  <text x="${fmtMm(centerX)}" y="${fmtMm(baselineY)}" text-anchor="middle" font-family="sans-serif" font-size="${fmtMm(fontMm)}" data-dsh-role="${role}" fill="#000000" stroke="none">${escapeXmlAttribute(text)}</text>`
+  return `  <text x="${fmtMm(centerX)}" y="${fmtMm(baselineY)}" text-anchor="middle" font-family="sans-serif" font-size="${fmtMm(fontMm)}" data-dsh-role="caption" fill="#000000" stroke="none">${escapeXmlAttribute(text)}</text>`
 }

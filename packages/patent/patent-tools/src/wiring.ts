@@ -61,11 +61,13 @@ import { createCheckClaimFigureCoverageTool } from './tool/check-claim-figure-co
 import { createComparePatentFigureAnalysisTool } from './tool/compare-patent-figure-analysis.ts'
 import { createGeneratePatentFigureTool } from './tool/generate-patent-figure.ts'
 import { createGenerateStructureFigureTool } from './tool/generate-structure-figure.ts'
+import type { FigureTargetOffice, TargetOffice } from './figure/office-profile.ts'
 import type { GenerateStructureFigureDeps } from './tool/generate-structure-figure.ts'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, renderSectionGeometry, renderSectionHatch, renderStructureViews } from './figure/freecad-renderer.ts'
 import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
+import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
 import { createMatterLogAppendTool } from './tool/matter-log-append.ts'
 import { createPatentPdfDownloadTool, type RunEgo } from './tool/patent-pdf-download.ts'
 import { createDownloadChannelRunner } from './tool/patent-pdf-download-channel.ts'
@@ -107,6 +109,18 @@ function resolveRenderBudgets(config: Config): {
     freecadRenderTimeoutMs: config.freecadRenderTimeoutMs ?? DEFAULT_FREECAD_RENDER_TIMEOUT_MS,
     inkscapeRenderTimeoutMs: config.inkscapeRenderTimeoutMs ?? DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS,
   }
+}
+
+/**
+ * 拼版工具的部署默认法域。
+ *
+ * 拼版一定落在某个法域的幅面上，部署配置的 `none`（退出落版）在这里没有意义，
+ * 按 cnipa 处理；未配置时同样取 cnipa。
+ * @param office - 部署配置的目标法域。
+ * @returns 拼版使用的目标法域。
+ */
+function resolveSheetOffice(office: FigureTargetOffice | undefined): TargetOffice {
+  return office === undefined || office === 'none' ? 'cnipa' : office
 }
 
 /** The harness llm streaming service, when mounted. */
@@ -636,6 +650,14 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createVerifyPatentFigureTool(
     wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm },
   ))
+  // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
+  // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
+  wiring.ctx.tools.register(createAssemblePatentFiguresTool({
+    defaultOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
+    ...(exportFigure === undefined ? {} : { exportFigure }),
+    ...defined('defaultOutputDir', wiring.figureOutputDir),
+    ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
+  }))
 
   // Structure line-art figure: an independent tool parallel to generate_patent_figure,
   // projecting STEP/IGES/BREP models through the host FreeCAD (TechDraw) via

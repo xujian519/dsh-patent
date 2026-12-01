@@ -1,0 +1,446 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import type { InkscapeExportSpec } from '../src/figure/inkscape-renderer.ts'
+import { createAssemblePatentFiguresTool } from '../src/tool/assemble-patent-figures.ts'
+import type { AssemblePatentFiguresDeps, AssemblePatentFiguresOutput } from '../src/tool/assemble-patent-figures.ts'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+
+const signal = new AbortController().signal
+
+/** 工具执行结果里的可见文本。 */
+function text(result: { content: { type: string; text?: string }[] }): string {
+  return result.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+}
+
+/** 建一个只挂了拼版工具的运行时。 */
+async function ctxWith(cwd: string, deps: AssemblePatentFiguresDeps = {}): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
+  ctx.tools.register(createAssemblePatentFiguresTool({ cwd, ...deps }))
+  return ctx
+}
+
+/** 一张竖向图形。 */
+function portrait(number = 1): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150">
+  <text x="10" y="20" font-size="3.5">${String(number)}</text>
+</svg>`
+}
+
+describe('assemble_patent_figures', () => {
+  it('默认一页一幅：按图号顺序出页，图号在页内，图内不画页码', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      writeFileSync(join(cwd, 'fig2.svg'), portrait(2))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af1'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg', 'fig2.svg'], output_dir: 'out' },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages).toHaveLength(2)
+      expect(value.pages.map(page => page.captions)).toEqual([['图1'], ['图2']])
+      expect(value.pages.map(page => page.figureNumbers)).toEqual([[1], [2]])
+      expect(value.pages[0]?.path).toBe(join('out', 'figure-sheet-1.svg'))
+      const first = readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')
+      const second = readFileSync(join(cwd, 'out', 'figure-sheet-2.svg'), 'utf8')
+      expect(first).toContain('>图1</text>')
+      expect(second).toContain('>图2</text>')
+      expect(first).not.toContain('sheet-number')
+      expect(second).not.toContain('sheet-number')
+      expect(text(result)).toContain('图内不画页码')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('figures_per_sheet=2 时纵向拼两幅到同一页', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      writeFileSync(join(cwd, 'fig2.svg'), portrait(2))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af2'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg', 'fig2.svg'], output_dir: 'out', figures_per_sheet: 2, caption_font_mm: 5, caption_gap_mm: 2 },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages).toHaveLength(1)
+      expect(value.pages[0]?.figureNumbers).toEqual([1, 2])
+      expect(value.pages[0]?.captions).toEqual(['图1', '图2'])
+      const sheet = readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')
+      expect(sheet).toContain('>图1</text>')
+      expect(sheet).toContain('>图2</text>')
+      expect(sheet).toContain('font-size="5"')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('PCT 单幅按该法域写法不标图号', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af3'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', target_office: 'pct' },
+      })
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages[0]?.captions).toEqual([])
+      expect(readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')).not.toContain('data-dsh-role="caption"')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('输入已自带图号时不重复标注', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const captioned = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150">
+  <metadata data-dsh-caption="图7"/>
+  <text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图7</text>
+</svg>`
+      writeFileSync(join(cwd, 'fig1.svg'), captioned)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af4'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out' },
+      })
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages[0]?.captions).toEqual([])
+      const sheet = readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')
+      expect(sheet.match(/图7/g)).toHaveLength(1)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('摘要附图：40×60 版心，按字号核算缩略后字高', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd, { minCharHeightMm: 2 })
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af5'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', abstract_figure: 1, body_font_size: 3.5 },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.abstractFigure?.pageScale).toBeCloseTo(0.4, 6)
+      expect(value.abstractFigure?.charHeightMm).toBeCloseTo(0.98, 6)
+      const abstractPath = join(cwd, 'out', 'abstract-figure.svg')
+      expect(existsSync(abstractPath)).toBe(true)
+      const abstract = readFileSync(abstractPath, 'utf8')
+      expect(abstract).toContain('width="40mm" height="60mm"')
+      expect(abstract).not.toContain('sheet-number')
+      expect(value.warnings.join('\n')).toContain('摘要附图：')
+      expect(text(result)).toContain('摘要附图：')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('摘要附图号越界时报 invalid_tool_input', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      for (const abstractFigure of [0, 2]) {
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(`af-bad-${String(abstractFigure)}`),
+          name: 'assemble_patent_figures',
+          arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', abstract_figure: abstractFigure },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('abstract_figure 必须是 1–1 的图序')
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('导出 PDF：逐页交给导出端口，结果带回 PDF 路径', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const seen: InkscapeExportSpec[] = []
+    const ctx = await ctxWith(cwd, {
+      exportFigure: (spec) => {
+        seen.push(spec)
+        writeFileSync(spec.outcomePath, '%PDF-1.4')
+        return Promise.resolve({ ok: true })
+      },
+    })
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      writeFileSync(join(cwd, 'fig2.svg'), portrait(2))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af6'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg', 'fig2.svg'], output_dir: 'out', export_pdf: true },
+      })
+      expect(result.isError).toBe(false)
+      expect(seen.map(spec => spec.format)).toEqual(['pdf', 'pdf'])
+      expect(seen.map(spec => spec.outcomePath)).toEqual([
+        join(cwd, 'out', 'figure-sheet-1.pdf'),
+        join(cwd, 'out', 'figure-sheet-2.pdf'),
+      ])
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages[0]?.pdfPath).toContain('figure-sheet-1.pdf')
+      expect(existsSync(join(cwd, 'out', 'figure-sheet-2.pdf'))).toBe(true)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('未接线导出端口时 export_pdf 报 setup_required', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af7'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', export_pdf: true },
+      })
+      expect(result.isError).toBe(true)
+      if (!result.isError) throw new Error('expected setup failure')
+      expect(result.error.info?.code).toBe('setup_required')
+      expect(text(result)).toContain('导出 PDF 需要本机 Inkscape')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('导出失败时报 tool_execution_failed 并点名页序', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd, {
+      exportFigure: () => Promise.resolve({ ok: false, code: 'render_failed', error: 'Inkscape 退出码 1' }),
+    })
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af8'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', export_pdf: true },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('导出第 1 页 PDF 失败')
+      expect(text(result)).toContain('Inkscape 退出码 1')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('文件缺失或不是 SVG 时点名具体输入', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const missing = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af9'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['nope.svg'], output_dir: 'out' },
+      })
+      expect(missing.isError).toBe(true)
+      expect(text(missing)).toContain('SVG 文件不存在')
+
+      writeFileSync(join(cwd, 'bad.svg'), 'not svg')
+      const bad = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af10'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['bad.svg'], output_dir: 'out' },
+      })
+      expect(bad.isError).toBe(true)
+      expect(text(bad)).toContain('附图不是可落版的 SVG：bad.svg')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('未给 output_dir 时写到部署默认目录；部署默认也缺省时写到工作目录', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const withDefault = await ctxWith(cwd, { defaultOutputDir: join(cwd, 'default-out') })
+      const first = await executeToolFixture(withDefault, {
+        signal,
+        callId: ToolCallId('af-default-dir'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'] },
+      })
+      expect(first.isError).toBe(false)
+      expect(existsSync(join(cwd, 'default-out', 'figure-sheet-1.svg'))).toBe(true)
+
+      const plain = await ctxWith(cwd)
+      const second = await executeToolFixture(plain, {
+        signal,
+        callId: ToolCallId('af-cwd'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'] },
+      })
+      expect(second.isError).toBe(false)
+      expect(existsSync(join(cwd, 'figure-sheet-1.svg'))).toBe(true)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('未注入 cwd 时以进程工作目录为基准（绝对输入与输出不受影响）', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const tool = createAssemblePatentFiguresTool({})
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const ctx = new Context()
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(SystemPrompt)
+      await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
+      ctx.tools.register(tool)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-no-cwd'),
+        name: 'assemble_patent_figures',
+        arguments: {
+          figure_paths: [join(cwd, 'fig1.svg')],
+          output_dir: join(cwd, 'out'),
+        },
+      })
+      expect(result.isError).toBe(false)
+      expect(existsSync(join(cwd, 'out', 'figure-sheet-1.svg'))).toBe(true)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('单幅缩得过小时把拼版提示带回结果', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'tiny.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><g/></svg>')
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-tiny'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['tiny.svg'], output_dir: 'out' },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.warnings.join('\n')).toContain('放大被限制在 4 倍')
+      expect(text(result)).toContain('## 提示')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('未给字号时摘要附图只缩放，已带图号的源另给提示', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const captioned = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><metadata data-dsh-caption="图1"/><text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图1</text></svg>'
+      writeFileSync(join(cwd, 'fig1.svg'), captioned)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-abstract-no-font'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', abstract_figure: 1 },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.abstractFigure?.charHeightMm).toBeUndefined()
+      expect(value.warnings.join('\n')).toContain('已带图号或已落版')
+      expect(text(result)).toContain('摘要附图：out/abstract-figure.svg')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('导出失败且 Inkscape 缺失时报 setup_required', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd, {
+      exportFigure: () => Promise.resolve({ ok: false, code: 'not_installed', error: 'Inkscape 未安装' }),
+    })
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-pdf-missing'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', export_pdf: true },
+      })
+      expect(result.isError).toBe(true)
+      if (!result.isError) throw new Error('expected setup failure')
+      expect(result.error.info?.code).toBe('setup_required')
+      expect(text(result)).toContain('Inkscape 未安装')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('方向不一致或每页页数非法时拒绝拼版', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const landscape = '<svg xmlns="http://www.w3.org/2000/svg" width="150mm" height="100mm" viewBox="0 0 150 100"><g/></svg>'
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      writeFileSync(join(cwd, 'fig2.svg'), landscape)
+      const mismatch = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af11'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg', 'fig2.svg'], output_dir: 'out', figures_per_sheet: 2 },
+      })
+      expect(mismatch.isError).toBe(true)
+      expect(text(mismatch)).toContain('方向不一致')
+
+      const badCount = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af12'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', figures_per_sheet: 3 },
+      })
+      expect(badCount.isError).toBe(true)
+      expect(text(badCount)).toContain('"figures_per_sheet" must be one of [1,2]')
+
+      const empty = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af13'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: [], output_dir: 'out' },
+      })
+      expect(empty.isError).toBe(true)
+      expect(text(empty)).toContain('figure_paths 不能为空')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+})

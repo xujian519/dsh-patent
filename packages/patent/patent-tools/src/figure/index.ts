@@ -51,6 +51,21 @@ export { findInkscape, outlineSvgText, exportWithInkscape, inkscapeInstallMessag
 export type { ExportFigurePort, InkscapeExportFormat, InkscapeExportSpec, InkscapeOutlineOutcome, InkscapeOutlineSpec } from './inkscape-renderer.ts'
 export { createTwoStepAnalysisEngine } from './analysis-engine.ts'
 export type { FigureAnalysisEngine, FigureAnalysisRequest } from './analysis-engine.ts'
+export {
+  buildAbstractFigure,
+  buildFigureSheet,
+  ABSTRACT_FIGURE_WIDTH_MM,
+  ABSTRACT_FIGURE_HEIGHT_MM,
+  MAX_FIGURES_PER_SHEET,
+} from './submission-sheet.ts'
+export type {
+  AbstractFigureInput,
+  AbstractFigureResult,
+  FigureSheetInput,
+  FigureSheetResult,
+  SheetFigureInput,
+  SheetFigureMetrics,
+} from './submission-sheet.ts'
 export type {
   GraphvizProbeResult,
   GraphvizProbeOptions,

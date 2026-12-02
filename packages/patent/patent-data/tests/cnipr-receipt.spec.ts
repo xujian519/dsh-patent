@@ -119,9 +119,28 @@ describe('readCniprPdfLinksPayload', () => {
     })
     expect(read.items).toEqual([
       { number: 'CN122072823A', urls: ['http://pic.cnipr.com/pdfcn/a/PDF_PID/x.PDF'], unexamined: true, authorized: false },
+      // 字符串失败是数据条件（该号查不到），不带分类。
       { number: 'CN100000000A', urls: [], unexamined: false, authorized: false, error: '检索不到该号' },
     ])
     expect(read.failure).toBeUndefined()
+  })
+
+  it('carries the class a script-reported per-number failure arrived with', () => {
+    const read = readCniprPdfLinksPayload({
+      items: [
+        { number: 'CN122072823A', error: { code: 'login_required', message: '会话已失效' } },
+        { number: 'CN100000000A', error: { code: 'something_new', message: '页面没按预期跳转' } },
+        { number: 'CN100000001A', error: 42 },
+      ],
+    })
+    // 逐号失败带分类，通道才会把登录态失效提升为通道级失败。
+    expect(read.items).toEqual([
+      { number: 'CN122072823A', urls: [], unexamined: false, authorized: false, error: '会话已失效', code: 'login_required' },
+      // 未知分类折叠成 page_state：只可能是脚本与包版本不一致的运行。
+      { number: 'CN100000000A', urls: [], unexamined: false, authorized: false, error: '页面没按预期跳转', code: 'page_state' },
+      // 既不是对象也不是字符串的失败按原文报出，不静默丢弃。
+      { number: 'CN100000001A', urls: [], unexamined: false, authorized: false, error: '42' },
+    ])
   })
 
   it('treats a malformed receipt as a channel failure and keeps a script-level failure', () => {
@@ -230,6 +249,59 @@ describe('readCniprLegalPayload', () => {
     })
     expect(readCniprLegalPayload({ items: [], error: { code: 'page_state', message: '等检索结果页失败' } }).failure)
       .toEqual({ code: 'page_state', message: '等检索结果页失败' })
+  })
+
+  it('refuses to return part of a result page that lists more records than it parsed', () => {
+    const read = readCniprLegalPayload({
+      items: [{
+        number: '2023113560975',
+        appNumber: '202311356097.5',
+        // 站点每页只发 10 条记录：页面说 12 条而正文只解析出 1 条，说明还有记录在后续页
+        // 或页面结构变了，返回这 1 条会让调用方把它当作全部记录。
+        text: '共 12 条记录 申请号：202311356097.5 法律状态公告日：2023.12.29 法律状态：公开 法律状态信息：公开',
+      }],
+    })
+    expect(read.items).toEqual([{
+      number: '2023113560975',
+      appNumber: '202311356097.5',
+      total: 12,
+      records: [],
+      error: '法律状态结果页共 12 条记录，本次解析出 1 条：页面结构或分页可能已变化，不返回部分记录',
+    }])
+  })
+
+  it('carries the resolved publication number into an incomplete page result', () => {
+    const read = readCniprLegalPayload({
+      items: [{
+        number: 'CN113833595A',
+        appNumber: '202111260184.1',
+        resolvedFrom: 'CN113833595A',
+        text: '共 12 条记录 申请号：202111260184.1 法律状态公告日：2023.12.29 法律状态：公开 法律状态信息：公开',
+      }],
+    })
+    expect(read.items).toEqual([{
+      number: 'CN113833595A',
+      appNumber: '202111260184.1',
+      total: 12,
+      records: [],
+      resolvedFrom: 'CN113833595A',
+      error: '法律状态结果页共 12 条记录，本次解析出 1 条：页面结构或分页可能已变化，不返回部分记录',
+    }])
+  })
+
+  it('keeps the record count failure apart from a script-reported login failure', () => {
+    const read = readCniprLegalPayload({
+      items: [{ number: 'CN113833595A', resolvedFrom: 'CN113833595A', error: { code: 'login_required' } }],
+    })
+    expect(read.items).toEqual([{
+      number: 'CN113833595A',
+      appNumber: '',
+      resolvedFrom: 'CN113833595A',
+      total: null,
+      records: [],
+      error: '',
+      code: 'login_required',
+    }])
   })
 })
 
@@ -342,7 +414,37 @@ describe('readCniprSearchPayload', () => {
   it('reports a null total when the page stops publishing it', () => {
     expect(readCniprSearchPayload({ items: [] }).total).toBeNull()
     expect(readCniprSearchPayload({ header: '', items: [] }).total).toBeNull()
-    expect(readCniprSearchPayload({ header: '全部0件专利', items: [] })).toEqual({ total: 0, hits: [], dropped: 0 })
+    expect(readCniprSearchPayload({ header: '全部0件专利', items: [] })).toEqual({ total: 0, hits: [], dropped: 0, pages: null })
+  })
+
+  it('reads the page receipt the script reports', () => {
+    const read = readCniprSearchPayload({
+      header: '全部655件专利',
+      items: [],
+      pages: { requested: 3, read: 2, stoppedBecause: 'navigation-failed', stoppedDetail: '等第 3 页失败' },
+    })
+    expect(read.pages).toEqual({ requested: 3, read: 2, stoppedBecause: 'navigation-failed', stoppedDetail: '等第 3 页失败' })
+    expect(readCniprSearchPayload({ items: [], pages: { requested: 1, read: 1, stoppedBecause: 'completed' } }).pages)
+      .toEqual({ requested: 1, read: 1, stoppedBecause: 'completed' })
+  })
+
+  it('rejects a page receipt that cannot be trusted', () => {
+    const malformed = [
+      undefined,
+      null,
+      'pages',
+      {},
+      { requested: '3', read: 1, stoppedBecause: 'completed' },
+      // 非整数页数不是脚本能产出的值。
+      { requested: 3, read: 1.5, stoppedBecause: 'completed' },
+      // 没请求任何页、或读完的页数超过计划，都是畸形收据。
+      { requested: 0, read: 0, stoppedBecause: 'completed' },
+      { requested: 3, read: -1, stoppedBecause: 'completed' },
+      { requested: 1, read: 2, stoppedBecause: 'completed' },
+      // 未知停止原因：不能当作读全了。
+      { requested: 3, read: 1, stoppedBecause: 'aborted' },
+    ]
+    for (const pages of malformed) expect(readCniprSearchPayload({ items: [], pages }).pages).toBeNull()
   })
 
   it('treats a malformed receipt as a channel failure and carries a script-level failure', () => {
@@ -350,15 +452,17 @@ describe('readCniprSearchPayload', () => {
       total: null,
       hits: [],
       dropped: 0,
+      pages: null,
       failure: { code: 'page_state', message: 'CNIPR 脚本收据不是对象' },
     })
     expect(readCniprSearchPayload({ items: 'nope' })).toEqual({
       total: null,
       hits: [],
       dropped: 0,
+      pages: null,
       failure: { code: 'page_state', message: 'CNIPR 脚本收据缺少 items 数组' },
     })
     expect(readCniprSearchPayload({ header: '全部2件专利', items: [], error: { code: 'login_required', message: '未检测到登录态' } }))
-      .toEqual({ total: 2, hits: [], dropped: 0, failure: { code: 'login_required', message: '未检测到登录态' } })
+      .toEqual({ total: 2, hits: [], dropped: 0, pages: null, failure: { code: 'login_required', message: '未检测到登录态' } })
   })
 })

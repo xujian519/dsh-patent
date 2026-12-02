@@ -157,7 +157,7 @@ describe('page callbacks', () => {
 
   it('submits the home search form with only the page globals', () => {
     const clicks: string[] = []
-    const submit = pageCallback(legalScript, 'submitHomeSearch', 'const hasAppNumberLabel', {
+    const submit = pageCallback(legalScript, 'submitHomeSearch', 'const readRowAppNumber', {
       document: {
         querySelector: () => ({
           closest: () => ({ querySelector: () => ({ click: () => clicks.push('submit') }) }),
@@ -168,16 +168,79 @@ describe('page callbacks', () => {
     expect(clicks).toEqual(['submit'])
   })
 
-  it('detects the application-number label with only the page globals', () => {
-    const found = pageCallback(legalScript, 'hasAppNumberLabel', 'const resolveAppNumber', {
-      document: { body: { innerText: '申请号：202311356097.5' } },
+  it('binds the requested publication number to its own result row', () => {
+    const row = (pnm: string | null, text: string) => ({
+      getAttribute: () => pnm,
+      innerText: text,
+      querySelector: (selector: string) => (selector === 'input[name="recordno"]' ? { getAttribute: (name: string) => (name === 'pnm' ? pnm : null) } : null),
     })
-    expect(found()).toBe(true)
+    const rows = [
+      row('CN113650574A', '申请号： CN202110846790.5 公开(公告)号： CN113650574A'),
+      row('CN113833595A', '申请号： CN202111260184.1 公开(公告)号： CN113833595A'),
+    ]
+    const bind = pageCallback(legalScript, 'readRowAppNumber', 'const resolveAppNumber', {
+      document: { querySelectorAll: () => rows },
+    })
+    const args = { appPattern: '申请号[：:]\\s*((?:CN)?\\d{12}\\.[0-9A-Z])', pubPattern: '公开\\(公告\\)号[：:]\\s*(\\S+)' }
 
-    const absent = pageCallback(legalScript, 'hasAppNumberLabel', 'const resolveAppNumber', {
-      document: { body: { innerText: '共 2 条' } },
+    // 同一页有两行时，必须读请求那一行的申请号，不能取整页第一处匹配。
+    expect(bind({ ...args, pubNumber: 'CN113833595A' })).toEqual({ rows: 2, matched: true, appNumber: 'CN202111260184.1' })
+    expect(bind({ ...args, pubNumber: 'CN113650574A' })).toEqual({ rows: 2, matched: true, appNumber: 'CN202110846790.5' })
+    // 没有该号的行：不拿别的行顶替。
+    expect(bind({ ...args, pubNumber: 'CN113650574B' })).toEqual({ rows: 2, matched: false, appNumber: null })
+  })
+
+  it('falls back to the labelled publication number when the row carries no pnm', () => {
+    const bind = pageCallback(legalScript, 'readRowAppNumber', 'const resolveAppNumber', {
+      document: {
+        querySelectorAll: () => [
+          { querySelector: () => null, innerText: '申请号： CN202110846790.5 公开(公告)号： CN113650574A' },
+          { querySelector: () => null, innerText: '申请号： CN202111260184.1 公开(公告)号： CN113833595A' },
+        ],
+      },
     })
-    expect(absent()).toBe(false)
+    const args = { appPattern: '申请号[：:]\\s*((?:CN)?\\d{12}\\.[0-9A-Z])', pubPattern: '公开\\(公告\\)号[：:]\\s*(\\S+)' }
+
+    expect(bind({ ...args, pubNumber: 'cn113833595a' })).toEqual({ rows: 2, matched: true, appNumber: 'CN202111260184.1' })
+  })
+
+  it('reports a matched row that publishes no application number', () => {
+    const bind = pageCallback(legalScript, 'readRowAppNumber', 'const resolveAppNumber', {
+      document: {
+        querySelectorAll: () => [{
+          querySelector: () => ({ getAttribute: () => 'CN113650574A' }),
+          innerText: '公开(公告)号： CN113650574A',
+        }],
+      },
+    })
+    const args = { appPattern: '申请号[：:]\\s*((?:CN)?\\d{12}\\.[0-9A-Z])', pubPattern: '公开\\(公告\\)号[：:]\\s*(\\S+)' }
+
+    expect(bind({ ...args, pubNumber: 'CN113650574A' })).toEqual({ rows: 1, matched: true, appNumber: null })
+  })
+
+  it('waits for rendered rows but not on a genuine zero-hit page', () => {
+    const ready = (document: unknown): boolean => pageCallback(searchScript, 'rowsReady', 'const readPage', { document })() === true
+    // 分类导航未出来：结果页还没就绪。
+    expect(ready({ querySelector: () => null, querySelectorAll: () => [] })).toBe(false)
+    // 零命中页不渲染记录行，但分类导航发布「全部0件」。
+    expect(ready({
+      querySelector: () => ({ innerText: '全部0件专利 ' }),
+      querySelectorAll: () => [],
+    })).toBe(true)
+    // 有命中但行还没渲染：继续等，不把「还没出来」当成零记录。
+    expect(ready({
+      querySelector: () => ({ innerText: '全部655件专利 ' }),
+      querySelectorAll: () => [],
+    })).toBe(false)
+    expect(ready({
+      querySelector: () => ({ innerText: '全部655件专利 ' }),
+      querySelectorAll: () => [{}],
+    })).toBe(true)
+    expect(ready({
+      querySelector: () => ({ innerText: '全部 0 件专利 ' }),
+      querySelectorAll: () => [],
+    })).toBe(true)
+    expect(ready({ querySelector: () => ({ innerText: undefined }), querySelectorAll: () => [] })).toBe(false)
   })
 
   it('detects the legal-status heading with only the page globals', () => {
@@ -274,8 +337,8 @@ describe('buildCniprPdfLinksScript', () => {
 
   it('keeps one bad number from ending the batch and never finishes the shared task space', () => {
     const script = buildCniprPdfLinksScript(['CN122072823A'])
-    // 逐号 try/catch：单号失败记进条目，同批其余号继续。
-    expect(script).toContain('items.push({ number, error: failureOf(error, \'page_state\').message })')
+    // 逐号 try/catch：单号失败记进条目并带上分类，同批其余号继续。
+    expect(script).toContain('items.push({ number, error: failureOf(error, \'page_state\') })')
     // 不 finish：按名复用的任务空间要保留下一次调用的登录态与标签页。
     expect(script).not.toContain('task.finish')
   })
@@ -296,9 +359,10 @@ describe('buildCniprLegalScript', () => {
   it('resolves a publication number to its application number before querying', () => {
     const script = buildCniprLegalScript([{ number: 'CN122072823A', pubNumber: 'CN122072823A' }])
     // 号码形态与包内同源：正则 source 注入，不在脚本里另写一份。
-    expect(script).toContain('new RegExp("申请号')
-    expect(script).toContain('resolveAppNumber')
-    expect(script).toContain('未检索到申请号')
+    expect(script).toContain('const APP_NUMBER = "申请号')
+    expect(script).toContain('const PUB_NUMBER = "公开')
+    expect(script).toContain('readRowAppNumber')
+    expect(script).toContain('的结果行未发布申请号')
   })
 
   it('waits for the result heading rather than the record count', () => {
@@ -343,8 +407,17 @@ describe('buildCniprSearchScript', () => {
     expect(script).toContain('#pagination_top a')
     expect(script).toContain('#startPage')
     expect(script).toContain('if (!moved) return false')
-    expect(script).toContain('if (index > 1 && !(await turnToPage(page, index))) break')
-    expect(script).toContain('if (read.items.length === 0) break')
+    expect(script).toContain("stoppedBecause = 'no-next-page'")
+    expect(script).toContain("stoppedBecause = 'empty-page'")
+  })
+
+  it('reports why it stopped reading pages instead of stopping silently', () => {
+    const script = buildCniprSearchScript('石墨烯电池', 3)
+    expect(script).toContain("stoppedBecause = 'navigation-failed'")
+    expect(script).toContain('const pageReport = { requested: pages, read: readPages, stoppedBecause, stoppedDetail }')
+    expect(script).toContain('pages: pageReport')
+    // 没有离开第 1 页时 completed 就是真读完，不编造停止原因。
+    expect(script).toContain("let stoppedBecause = 'completed'")
   })
 
   it('never finishes the shared task space', () => {

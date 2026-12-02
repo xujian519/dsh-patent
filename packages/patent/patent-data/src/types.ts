@@ -101,6 +101,8 @@ export interface CniprPdfLinkItem {
   authorized: boolean
   /** 该号单条失败的原因（不中断同批其余号）。 */
   error?: string
+  /** 该号单条失败的分类；数据条件失败（查无该号、解析不出申请号）没有分类。 */
+  code?: CniprScriptFailureCode
 }
 
 /** CNIPR 法律状态结果页里的一条记录。 */
@@ -120,9 +122,12 @@ export interface CniprLegalStatusItem {
   resolvedFrom?: string
   /** 页面上的「共 N 条记录」；零命中的结果页不输出该标记，此时为 null。 */
   total: number | null
+  /** 解析出的记录；页面发布的记录多于本次解析出的条数时不返回部分记录（为空数组）。 */
   records: CniprLegalRecord[]
   /** 该号单条失败的原因（不中断同批其余号）。 */
   error?: string
+  /** 该号单条失败的分类；数据条件失败没有分类。 */
+  code?: CniprScriptFailureCode
 }
 
 /** 一次法律状态查询的目标：申请号或公开(公告)号，由调用方按号形态给出。 */
@@ -162,6 +167,24 @@ export interface CniprSearchRequest {
   limit: number
   /** 要读取的结果页数（1..3）。 */
   pages: number
+}
+
+/** 检索脚本停止读页的原因。 */
+export const CNIPR_SEARCH_STOP_REASONS = ['completed', 'no-next-page', 'empty-page', 'navigation-failed'] as const
+
+/** One search stop reason: see {@link CNIPR_SEARCH_STOP_REASONS}. */
+export type CniprSearchStopReason = (typeof CNIPR_SEARCH_STOP_REASONS)[number]
+
+/** 检索脚本实际读取的页数与停止原因，通道据此判断命中是否被截断。 */
+export interface CniprSearchPages {
+  /** 计划读取的页数（由 `planCniprSearchRequest` 给出）。 */
+  requested: number
+  /** 实际读完的页数；失败或空页不计入。 */
+  read: number
+  /** 停止原因；`completed` 表示计划内的页都读完了。 */
+  stoppedBecause: CniprSearchStopReason
+  /** `navigation-failed` 时的原样失败原因。 */
+  stoppedDetail?: string
 }
 
 /** 一次 CNIPR 检索调用的可选项。 */

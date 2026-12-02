@@ -31,7 +31,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 
 | 角色 | role id | 立场 | 职责 | 适用场景 | 职责契约（worker / 输出必含字段） |
 |---|---|---|---|---|---|
-| 案件管理员 | `case-manager` | 流程中立 | 立案登记与案卷目录、交底书接收、反馈申请人补充资料循环、期限/节点监控（答复期限、复审 3 个月、年费）、补充合格判定收口 | 立案 | `case-manager`（案卷目录/期限节点/补充清单） |
+| 案件管理员 | `case-manager` | 流程中立 | 立案登记与案卷目录、交底书接收、反馈申请人补充资料循环、期限/节点监控（答复期限、复审请求期限、年费，一律由 `patent_deadlines` 计算）、补充合格判定收口 | 立案 | `case-manager`（案卷目录/期限节点/补充清单） |
 | 检索员 | `researcher` | 中立 | 证据/现有技术检索与核实：先产出命名族清单与正交维度计划，再核公开内容、参数数值、来源可得性；覆盖度评估；可专利性初判 | 全部 | `patent-search-commander`（检索式/对比文件/公开日/命名族清单/正交维度） |
 | 撰写员 | `drafter` | 代理人 | 案件理解（PFIE）、文书起草（申请文件/答复稿/补正书/复审请求书/请求书/诉状）、逐特征比对；撰写与答复场景中复核 manifest 产出的策略表与确定性权利要求草稿，指出越界或漏特征，不重写 | 全部 | `patent-technical-analyzer`（技术问题/发明认知/技术特征/技术效果）＋ `patent-oa-writer`（意见陈述/修改对照） |
 | 技术专家 | `technical-expert` | 我方立场 | 技术真实性核验：交底书可实施性、实施例与效果数据、参数合理性；识别夸大/虚构技术陈述 | 立案、撰写、答复、复审、无效、诉讼 | `patent-technical-analyzer`（技术问题/发明认知/技术特征/技术效果） |
@@ -211,7 +211,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 
 `patent_workflow_run` 只有「整 manifest」与「graph」两条路径，`approveStageIds` 只在关闭 `approveStageGates` 的部署用于跳过已批准的审批门（本部署开启时传入会被拒绝），没有「只跑某几个阶段」的入口；`flexible_plan` 的 `run` 只执行调用方自定义的 stage，不是内置 manifest 切片。因此：
 
-- **执行权单向**：captain 用 `patent_workflow_run` 跑完整 manifest 到审批门，前台运行在门前取用户决策（放行继续，拒绝暂停；后台运行仍暂停，需带 `approveStageIds` 重跑），成员只读该次运行的阶段产出。成员不得声明「已执行 `claim_strategy`」「已跑 `tighten`」——它没有这个入口，声称执行只会掩盖手写产物。
+- **执行权单向**：captain 用 `patent_workflow_run` 跑完整 manifest 到审批门，前台运行在门前取用户决策（放行继续，拒绝暂停）；后台运行同样停在审批门，须改前台重跑让门询问（本部署开启 `approveStageGates`，任何运行方式传 `approveStageIds` 都会被拒绝），成员只读该次运行的阶段产出。成员不得声明「已执行 `claim_strategy`」「已跑 `tighten`」——它没有这个入口，声称执行只会掩盖手写产物。
 - **成员动作用词**：复核、互证、验收、解释、判定返工类别。不写「代写」「补写」「重排」说明书或权利要求。
 - **返工只能重跑**：需要改写说明书、权利要求或答复正文时，由 captain 重跑 manifest，重跑时由用户在审批门再次放行。成员手写的替换稿不进交付链，因为它绕过了 `claim_strategy`/`draft_claims` 的确定性渲染与 `spec_check`/`enablement_report` 的判定。
 - **派工「禁止」段的固定末句**：任务派工文本须附「不自行执行或重跑 manifest 阶段；发现缺口即上报类别，不重试、不代写」。
@@ -246,10 +246,10 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 - 恢复点：captain 在案卷目录维护 `progress.md`，只记「目标、当前阻塞原因、下一步」三项，每轮 `patent_teams_wait` 醒来或重新接管时更新；任务状态与成员名单以 `patent_teams_status` 为准，不复制进台账，台账也不进交付物。
 - 立场配对：复审/无效 = 请求方（申请人代理/无效请求人）× 防御方（专利权人）+ 合议组（裁判）；诉讼 = 专利权人（原告）× 被告代理人（抗辩）+ 裁判（裁决）+ 调查官（技术查明）。每个立场一个成员，不合并；对抗意见冲突由 captain 收口并说明取舍理由。
 - 角色边界：技术专家不评法律论证，代理人/请求人/被告不代写对方文书，裁判不参与任一方策略起草，案件管理员不评技术内容；文档专员**不改实体结论**（权利要求布局、无效理由组合、诉请金额等仍归对应角色与 HITL），只做文本组织、矫正与美化；制图员是图面与标号的唯一权威源，**不改实体结论**（权利要求布局、保护范围、修改方案仍归对应角色与 HITL），也不评新颖性/创造性。
-- 期限与流程：答复期限、复审 3 个月与恢复窗口、补正期限、送达推定日（+15 日）由案件管理员或 captain 核验，禁止心算。
+- 期限与流程：答复期限、复审请求期限与恢复窗口、补正期限、送达推定日（+15 日）由 `patent_deadlines` 计算，案件管理员或 captain 核验结果，禁止心算。
 - HITL 确认点不可跳过：组队方案、权利要求布局、修改方案、无效理由组合、诉请金额、答复策略按「人工确认点」一节先确认再动手，成员阶段产出在进下一阶段前汇总给用户过目；文档专员交付放行与收口放行合并为一次 ask_user_question，不重复打扰。
 - 质量门禁：契约化任务（创建时指定 worker）完成后须过组合质量门禁（worker 契约字段 + 内容充分性 + patent-rule 规则；`patent_eval` 综合评分仅作反馈提示），未过按 `gate_feedback` 修订后重新提交；反复未过由 captain 用 `patent_teams_reassign_task` 处理。文档专员任务（`patent-document-renderer`）同样按契约验收：交付场景/矫正清单/渲染产物缺一即打回。制图员任务（`patent-illustrator`）按契约验收：附图文件/附图标记表/图文一致性/形式要件核验缺一即打回。
 - 撰写与答复的实体判定以 manifest 记录为准：`spec_check`、`enablement_report`（A26.3）、`claim_breadth`（A26.4）、`draft_review`（按类别回退）、`revision_ledger`（逐条销账）、`draft_quality`（质量标量）、`response_check`、`amendment_basis`（A33）的通过状态进交付依据；`slop_clean`（披露链，warn 级）只报告不阻断，带特征编号的实施例块超篇幅同样只报告；交底原文未定位的 33 条替代只警告、不回退、不补写。`slop_gate`（答复链）未过会回退 `draft` 重写。
-- 文档交付：正式文档按专利文书输出规范（`patent-document-polish` 技能）走场景→模板映射，渲染 html/pdf（或 docx，officecli 可用时），产物登记 `_matter-log.md`；附图以制图员产出的附图附件页随附（`figure-deliverable.md` 列明各图路径与图号），交付说明里写明附图是渲染文档之外的独立附件——`render_patent_document` 的模板只承载附图说明文字，不嵌入图片。
+- 文档交付：正式文档按专利文书输出规范（`patent-document-polish` 技能）走场景→模板映射，渲染 html/pdf（或 docx，officecli 可用时），产物登记 `_matter-log.md`；附图以制图员产出的附图附件页随附（拼版用 `assemble_patent_figures`，含摘要附图时传 abstract_figure 参数；`figure-deliverable.md` 列明各图路径与图号），交付说明里写明附图是渲染文档之外的独立附件——`render_patent_document` 的模板只承载附图说明文字，不嵌入图片。
 - 收口必经：每个场景的最终收口任务必须包含 `patent_workflow_run`（按场景 manifest：立案=patent_patentability_v1、撰写=patent_disclosure_v1 并跑到 `review_gate` 放行、答复=patent_oa_response_v1 并跑到 `approval` 放行、复审=patent_reexamination_v1、无效=patent_invalidation_v1、诉讼=patent_infringement_v1）；交付依据是 stage 记录，不是口头结论；补正类无内置 manifest 入口，以替换页逐项核验记录替代。
 - 收口：全部任务完成后 `patent_teams_delete` 归档团队；归档保留完整成员与任务历史，可随时复查。

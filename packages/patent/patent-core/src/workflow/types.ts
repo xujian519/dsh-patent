@@ -169,12 +169,20 @@ export type WorkflowContext = {
 }
 
 /**
- * 阶段执行器：消费阶段、运行上下文与已累积的执行态，产出阶段输出。
+ * 阶段执行器：消费阶段、运行上下文、已累积的执行态与调用方取消信号，产出阶段输出。
  *
  * `state` 是共享执行态：每个已执行阶段都以自身 id 为键存放其输出（`state[stageId]`，
  * 与图适配器同一约定），故执行器可按 `stage.consumes` 取用上游产出。
+ *
+ * `signal` 是本次运行的调用方取消信号：执行器收到已中止的信号后应尽快返回，并抛出
+ * 原始错误或 `StageCancelledError`；执行器不传播信号时，取消仍在阶段边界生效。
  */
-export type StageExecutor = (stage: WorkflowStage, ctx: WorkflowContext, state: PipelineState) => Promise<string>
+export type StageExecutor = (
+  stage: WorkflowStage,
+  ctx: WorkflowContext,
+  state: PipelineState,
+  signal?: AbortSignal,
+) => Promise<string>
 
 /** 工作流运行选项：处理器/原子注册表、提供方、审批授权、持久化与运行 id。 */
 export type WorkflowRunOptions = {
@@ -260,6 +268,20 @@ export type WorkflowInterrupt = {
 }
 
 /**
+ * 首次运行收到的材料摘要。续跑时执行态里的材料键会被本次上下文覆盖，此处保留
+ * 首次材料的指纹，使恢复态能区分本次材料与初始材料。
+ *
+ * 只存摘要（sha256 前 16 位），不复制材料全文；全文仍在首次运行的执行态与原
+ * runId 记录里，读取方不应把摘要当作文本使用。
+ */
+export type WorkflowMaterialSummary = {
+  /** `input`（初始材料）的摘要；首次运行未提供时缺席。 */
+  input?: string
+  /** `claims`（权利要求书）的摘要；首次运行未提供时缺席。 */
+  claims?: string
+}
+
+/**
  * 中断时的恢复点：续跑所需的执行态快照。
  *
  * 阶段结果前缀、回退留痕与截断标记已在 {@link WorkflowRunResult} 上，这里只补
@@ -274,6 +296,11 @@ export type WorkflowRunRecovery = {
   rewindCounts: Record<string, number>
   /** 等待回退目标重新产出后补 `after` 的留痕记录。 */
   pendingRevisions: RevisionRecord[]
+  /**
+   * 首次运行收到的材料摘要；续跑沿用该记录而不是本次上下文。旧记录没有此字段，
+   * 续跑时从恢复态的执行态回退提取。
+   */
+  materials?: WorkflowMaterialSummary
 }
 
 /** 一次工作流运行结果：完成状态、各阶段结果、降级步骤、摘要与可选中断/告警。 */

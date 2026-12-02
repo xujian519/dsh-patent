@@ -235,6 +235,28 @@ it('manifestToGraph: executor 收到累积执行态（consumes 声明的上游�
   expect(seen[1]).toMatchObject({ input: '输入', s1: 's1 产出' })
 })
 
+it('manifestToGraph: executor 收到运行取消信号', async () => {
+  const controller = new AbortController()
+  const manifest: WorkflowManifest = {
+    id: 'executor_signal',
+    name: '执行器信号',
+    caseType: 'test',
+    stages: [{ id: 's1', strategy: 'chain', description: '一' }],
+  }
+  const received: (AbortSignal | undefined)[] = []
+  const graph = manifestToGraph(manifest, {
+    executor: async (_stage, _ctx, _state, signal) => {
+      received.push(signal)
+      return '产出'
+    },
+  })
+  await graph.run({}, { signal: controller.signal })
+  // 节点收到的是引擎按超时与调用方取消派生的信号：非空且尚未中止。
+  expect(received).toHaveLength(1)
+  expect(received[0]).toBeInstanceOf(AbortSignal)
+  expect(received[0]?.aborted).toBe(false)
+})
+
 it('manifestToGraph: 门粒度放行记录命中后审批门阶段放行（不中断）', async () => {
   const manifest: WorkflowManifest = {
     id: 'gate_approved',

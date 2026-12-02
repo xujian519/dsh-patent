@@ -13072,7 +13072,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StageExecutor',
-    declaration: 'export type StageExecutor = (stage: WorkflowStage, ctx: WorkflowContext, state: PipelineState) => Promise<string>;',
+    declaration: 'export type StageExecutor = (stage: WorkflowStage, ctx: WorkflowContext, state: PipelineState, signal?: AbortSignal) => Promise<string>;',
   },
   {
     name: 'StageHandler',
@@ -14235,6 +14235,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkflowManifest = {\n    id: string;\n    name: string;\n    caseType: string;\n    guidelineRevision?: string;\n    stages: WorkflowStage[];\n    validation?: {\n        requireAllSteps?: boolean;\n        maxRetries?: number;\n    };\n};',
   },
   {
+    name: 'WorkflowMaterialSummary',
+    declaration: 'export type WorkflowMaterialSummary = {\n    input?: string;\n    claims?: string;\n};',
+  },
+  {
     name: 'WorkflowMeta',
     declaration: 'export interface WorkflowMeta {\n    name: string;\n    description: string;\n    whenToUse?: string;\n    phases?: WorkflowPhase[];\n}',
   },
@@ -14268,7 +14272,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunRecovery',
-    declaration: 'export type WorkflowRunRecovery = {\n    nextStageIndex: number;\n    state: PipelineState;\n    rewindCounts: Record<string, number>;\n    pendingRevisions: RevisionRecord[];\n};',
+    declaration: 'export type WorkflowRunRecovery = {\n    nextStageIndex: number;\n    state: PipelineState;\n    rewindCounts: Record<string, number>;\n    pendingRevisions: RevisionRecord[];\n    materials?: WorkflowMaterialSummary;\n};',
   },
   {
     name: 'WorkflowRunResult',

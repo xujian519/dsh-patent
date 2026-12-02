@@ -28,6 +28,7 @@ import type {
   WorkflowEvidenceLedger,
   WorkflowEvidenceReceipt,
   WorkflowInterrupt,
+  WorkflowMaterialSummary,
   WorkflowRunRecovery,
   WorkflowRunResult,
   WorkflowRunStore,
@@ -178,7 +179,26 @@ function parseRecovery(value: unknown, invalid: Invalid): WorkflowRunRecovery {
   }
   const pending = validateRevisionLog(value['pendingRevisions'])
   if (!pending.ok) throw invalid(`recovery.pendingRevisions: ${pending.reason}`)
-  return { nextStageIndex, state, rewindCounts, pendingRevisions: pending.value }
+  // 材料摘要只在恢复协议扩展后写入；旧记录缺席即为未记录，读取不补写、不改旧文件。
+  const rawMaterials = value['materials']
+  let materials: WorkflowMaterialSummary | undefined
+  if (rawMaterials !== undefined) {
+    if (!isJsonRecord(rawMaterials)) throw invalid('recovery.materials must be a JSON object')
+    const summary: WorkflowMaterialSummary = {}
+    for (const key of ['input', 'claims'] as const) {
+      const digest = readOptionalNonEmptyString(rawMaterials, key)
+      if (digest === null) throw invalid(`recovery.materials.${key} must be a non-empty string`)
+      if (digest !== undefined) summary[key] = digest
+    }
+    if (Object.keys(summary).length > 0) materials = summary
+  }
+  return {
+    nextStageIndex,
+    state,
+    rewindCounts,
+    pendingRevisions: pending.value,
+    ...(materials !== undefined ? { materials } : {}),
+  }
 }
 
 /**

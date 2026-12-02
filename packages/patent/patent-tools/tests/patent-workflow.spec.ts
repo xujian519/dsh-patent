@@ -12,8 +12,10 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
   globalAtomRegistry,
   globalStageHandlerRegistry,
+  makePlanId,
   registerBuiltinAtoms,
   validateWorkflowManifest,
+  type PlanSelection,
   type WorkflowRunResult,
 } from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
@@ -291,6 +293,7 @@ describe('workflow-helpers', () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
     const target = {
       runsDir: temp,
+      outputsDir: join(temp, 'outputs'),
       runId: 'case__patent_novelty_v1',
     }
     const manifest = builtinPatentManifests.find(m => m.id === 'patent_novelty_v1')
@@ -311,8 +314,42 @@ describe('workflow-helpers', () => {
     const filePath = join(temp, 'blocker')
     const { writeFile: wf } = await import('node:fs/promises')
     await wf(filePath, 'x')
-    const failed = await writeRunArtifacts({ runsDir: filePath, runId: 'x' }, manifest, result)
+    const failed = await writeRunArtifacts({ runsDir: filePath, outputsDir: join(temp, 'outputs'), runId: 'x' }, manifest, result)
     expect(failed).toContain('持久化失败:')
+  })
+
+  it('writes the compiled plan selection into the case outputs directory', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const manifest = builtinPatentManifests.find(m => m.id === 'patent_novelty_v1')
+    if (manifest === undefined) throw new Error('manifest missing')
+    const result: WorkflowRunResult = {
+      manifestId: 'patent_novelty_v1',
+      caseType: 'novelty_search',
+      summary: 's',
+      completed: true,
+      stages: [],
+      degradedSteps: [],
+    }
+    const plan: PlanSelection = {
+      planId: makePlanId('patent_novelty_v1', 'abcdef1234567890'),
+      baseManifestId: 'patent_novelty_v1',
+      mode: 'shadow',
+      applied: false,
+      executed: ['extract'],
+      skipped: [],
+      grounds: [],
+      fallback: 'none',
+      signalSource: 'input',
+      signalDigest: 'abcdef1234567890',
+    }
+    const target = { runsDir: join(temp, 'workflow-runs'), outputsDir: join(temp, 'outputs'), runId: 'case__patent_novelty_v1' }
+
+    const note = await writeRunArtifacts(target, manifest, result, plan)
+
+    expect(note).toContain('plan-selection.json')
+    const written = JSON.parse(await readFile(join(temp, 'outputs', 'plan-selection.json'), 'utf8')) as Record<string, unknown>
+    expect(written['planId']).toBe(plan.planId)
+    expect(written['mode']).toBe('shadow')
   })
 
   it('formats stage flags and previews', () => {

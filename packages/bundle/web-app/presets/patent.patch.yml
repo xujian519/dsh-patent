@@ -300,6 +300,10 @@
 
               - id: patent-workflow
                 name: '@deepseek-ai/dsh-patent-workflow'
+                config:
+                  # 灰度：无效/复审运行只记录确定性计划选择，不改变执行阶段；
+                  # 指标达标后改 enforce，回滚只需改回 shadow 或 off。
+                  planCompilation: shadow
 
               - id: patent-tools
                 name: '@deepseek-ai/dsh-patent-tools'

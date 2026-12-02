@@ -4539,7 +4539,7 @@ export type TargetOffice = (typeof TARGET_OFFICES)[number]
 
 ## `@deepseek-ai/dsh-patent-workflow`
 
-- `source`: [`packages/patent/patent-workflow/src/index.ts:49`](../packages/patent/patent-workflow/src/index.ts)
+- `source`: [`packages/patent/patent-workflow/src/index.ts:50`](../packages/patent/patent-workflow/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */

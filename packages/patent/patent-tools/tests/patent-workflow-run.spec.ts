@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -2420,6 +2420,34 @@ describe('patent_workflow_run — plan compilation', () => {
     const report = isDataRecord(gapEvent?.data) ? recordText(gapEvent.data, 'report') : ''
     expect(report).toContain('[计划跳过]')
     expect(report).toContain('专利法第22条第3款')
+  })
+
+  it('caseId 运行时把计划写入 outputs/plan-selection.json', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: fakeSearch,
+      cwd: temp,
+      workflow: () => planWorkflow('enforce'),
+    })
+
+    const value = await tool.execute(
+      {
+        manifestId: 'patent_invalidation_v1',
+        input: '请求人主张权利要求1不具备新颖性（专利法第22条第2款），提交对比文件D1。',
+        caseId: 'case-plan-file',
+        planMode: 'auto',
+      },
+      toolExec(true),
+    ) as PatentWorkflowRunOutput
+
+    expect(value.ok).toBe(true)
+    expect(value.planId).toBeDefined()
+    const written = JSON.parse(
+      await readFile(join(temp, 'data/cases/case-plan-file/outputs/plan-selection.json'), 'utf8'),
+    ) as Record<string, unknown>
+    expect(written['planId']).toBe(value.planId)
+    expect(written['applied']).toBe(true)
   })
 
   it('plan-aware runId 带计划摘要后缀', () => {

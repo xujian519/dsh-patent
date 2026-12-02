@@ -19,7 +19,6 @@ import type {
   TrizParameterGap,
   TrizParameterRef,
   TrizPhysicalContradiction,
-  TrizPhysicalDirection,
   TrizPrincipleRef,
   TrizSeparationRef,
   TrizSeparationView,
@@ -70,20 +69,6 @@ export function separationView(separation: TrizSeparationRef): TrizSeparationVie
 /** 读取随包分离原理全集。 */
 function allSeparations(): TrizSeparationRef[] {
   return loadSeparations().map(separationView)
-}
-
-/** 读取一条方案方向文本：字符串或对象的 `text` 字段。 */
-function readDirectionText(entry: unknown): string | undefined {
-  if (typeof entry === 'string') return readJsonString(entry)
-  const record = asJsonRecord(entry)
-  return record === undefined ? undefined : readJsonString(record.text)
-}
-
-/** 读取方向上的分离原理 id，兼容 `separation_id` 与 `separationId`。 */
-function readDirectionSeparationId(entry: unknown): string | undefined {
-  const record = asJsonRecord(entry)
-  if (record === undefined) return undefined
-  return readJsonString(record.separation_id) ?? readJsonString(record.separationId)
 }
 
 /**
@@ -152,7 +137,7 @@ function readGapKinds(value: unknown): TrizGapKind[] {
 }
 
 /**
- * 把模型抽取结果组装成已核验的矛盾分析。
+ * 把模型抽取结果组装成已核验的矛盾分析；方案方向留空，由 `applyTrizDirections` 附加。
  * @param extraction - 模型输出的原始结果（字段逐项校验）。
  * @param sourceText - 交底书原文，用于证据定位核验。
  * @returns 矛盾、参数缺口、未采纳项与丢弃计数的完整产物。
@@ -165,7 +150,6 @@ export function buildTrizAnalysis(
   const physicalContradictions: TrizPhysicalContradiction[] = []
   const unmapped: TrizUnmappedItem[] = []
   const separations = allSeparations()
-  const separationIds = new Set(separations.map(separation => separation.id))
   const droppedForEvidence = { count: 0 }
 
   for (const [index, raw] of asJsonArray(extraction.contradictions).entries()) {
@@ -196,7 +180,7 @@ export function buildTrizAnalysis(
       principles: matrix.principles,
       separations: matrix.separations,
       matrixStatus: matrix.status,
-      solutionDirections: readJsonStringArray(record.solution_directions),
+      solutionDirections: [],
     })
   }
 
@@ -227,14 +211,6 @@ export function buildTrizAnalysis(
     }
     const evidence = readGroundedEvidence(record, statement, sourceText, unmapped, droppedForEvidence)
     if (evidence === undefined) continue
-    const solutionDirections: TrizPhysicalDirection[] = []
-    for (const entry of asJsonArray(record.solution_directions)) {
-      const text = readDirectionText(entry)
-      if (text === undefined) continue
-      const rawId = readDirectionSeparationId(entry)
-      const separationId = rawId !== undefined && separationIds.has(rawId) ? rawId : undefined
-      solutionDirections.push(separationId === undefined ? { text } : { text, separationId })
-    }
     physicalContradictions.push({
       id: `P${physicalContradictions.length + 1}`,
       parameter: parameterRef(parameter),
@@ -242,7 +218,7 @@ export function buildTrizAnalysis(
       statement,
       evidence,
       separations: [...separations],
-      solutionDirections,
+      solutionDirections: [],
     })
   }
 

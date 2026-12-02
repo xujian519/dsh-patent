@@ -73,7 +73,7 @@ it('抽取: 提示包含 39 参数清单与交底书原文', async () => {
   expect(request.temperature).toBe(0.2)
 })
 
-it('抽取: 提示包含物理矛盾契约与 5 条分离原理', async () => {
+it('抽取: 提示包含物理矛盾契约且不生成方向', async () => {
   const port = fakePort('{"contradictions":[]}')
   await extractTrizContradictions(port, '交底书正文内容')
 
@@ -82,33 +82,25 @@ it('抽取: 提示包含物理矛盾契约与 5 条分离原理', async () => {
   expect(content).toContain('physical_contradictions')
   expect(content).toContain('demand_a')
   expect(content).toContain('demand_b')
-  for (const id of ['space', 'time', 'condition', 'direction', 'system-level']) {
-    expect(content).toContain(id)
-  }
+  expect(content).not.toContain('solution_directions')
 })
 
-it('抽取: schema 固定 physical_contradictions 的分离 id 枚举', async () => {
+it('抽取: schema 只做识别，不含方向字段', async () => {
   const port = fakePort('{"contradictions":[]}')
   await extractTrizContradictions(port, '交底书正文内容')
 
   const schema = port.requests[0]!.schema as {
     properties: {
+      contradictions: { items: { properties: Record<string, unknown> } }
       physical_contradictions: {
-        items: {
-          required: string[]
-          properties: {
-            solution_directions: {
-              items: { properties: { separation_id: { enum: string[] } } }
-            }
-          }
-        }
+        items: { required: string[]; properties: Record<string, unknown> }
       }
     }
   }
-  const physical = schema.properties.physical_contradictions.items
-  expect(physical.required).toEqual(['parameter', 'demand_a', 'demand_b', 'evidence'])
-  expect(physical.properties.solution_directions.items.properties.separation_id.enum)
-    .toEqual(['space', 'time', 'condition', 'direction', 'system-level'])
+  expect(schema.properties.contradictions.items.properties.solution_directions).toBeUndefined()
+  expect(schema.properties.physical_contradictions.items.required)
+    .toEqual(['parameter', 'demand_a', 'demand_b', 'evidence'])
+  expect(schema.properties.physical_contradictions.items.properties.solution_directions).toBeUndefined()
 })
 
 it('抽取: 合法物理矛盾 JSON → 原样带回', async () => {
@@ -118,7 +110,6 @@ it('抽取: 合法物理矛盾 JSON → 原样带回', async () => {
     demand_b: '焊接温度要低以避免热损伤',
     statement: '焊接温度既高又低',
     evidence: '焊接温度既要足够高以保证熔深，又要足够低以避免热损伤',
-    solution_directions: [{ text: '预热后快速升温', separation_id: 'time' }],
   }
   const port = fakePort(JSON.stringify({ physical_contradictions: [physical] }))
   const outcome = await extractTrizContradictions(port, '交底书原文')

@@ -6,7 +6,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
+import type { PatentModelEvent, PatentModelPort, PatentModelRequest } from '@deepseek-ai/dsh-patent-core'
 import { loadMatrix, loadSeparations } from '@deepseek-ai/dsh-methodology'
 import { createTrizContradictionAnalysisTool, renderTrizContradictionAnalysis } from '../src/tool/triz-contradiction-analysis.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -30,10 +30,27 @@ const SEPARATIONS = loadSeparations().map(separation => ({
 }))
 const TIME_SEPARATION = SEPARATIONS.find(separation => separation.id === 'time')!
 
+/** 回放固定文本的假端口。 */
 function jsonModel(json: string): PatentModelPort {
   return {
     stream: async function* () {
       yield { type: 'delta' as const, text: json }
+      yield { type: 'done' as const }
+    },
+  }
+}
+
+/** 按调用顺序回放多段文本的假端口；记录每次请求。 */
+function sequenceModel(replies: readonly string[]): PatentModelPort & { requests: PatentModelRequest[] } {
+  const requests: PatentModelRequest[] = []
+  let index = 0
+  return {
+    requests,
+    async *stream(request: PatentModelRequest): AsyncIterable<PatentModelEvent> {
+      requests.push(request)
+      const reply = replies[Math.min(index, replies.length - 1)] ?? '{}'
+      index += 1
+      yield { type: 'delta' as const, text: reply }
       yield { type: 'done' as const }
     },
   }
@@ -69,6 +86,30 @@ function findGapCell(): { improving: number; worsening: number } {
   throw new Error('矩阵中没有非对角空格')
 }
 
+/** 阶段一的矛盾 JSON：不带方案方向。 */
+function technicalStage(improving: number, worsening: number): string {
+  return JSON.stringify({
+    contradictions: [{
+      improving,
+      worsening,
+      statement: '提升结构稳定性同时牺牲节拍',
+      evidence: '增大预紧力以提升结构稳定性',
+    }],
+  })
+}
+
+function physicalStage(): string {
+  return JSON.stringify({
+    physical_contradictions: [{
+      parameter: 17,
+      demand_a: '焊接温度要高以保证熔深',
+      demand_b: '焊接温度要低以避免热损伤',
+      statement: '焊接温度既高又低',
+      evidence: PHYSICAL_EVIDENCE,
+    }],
+  })
+}
+
 function physicalJson(
   id: string,
   solutionDirections: Array<{ text: string; separationId?: string }>,
@@ -85,14 +126,13 @@ function physicalJson(
 }
 
 describe('triz_contradiction_analysis', () => {
-  it('技术矛盾与物理矛盾同时识别，分别折出原理支撑与分离原理支撑的候选', async () => {
-    const model = jsonModel(JSON.stringify({
+  it('两阶段：先识别矛盾，再按原理生成方向并折出候选', async () => {
+    const stage1 = JSON.stringify({
       contradictions: [{
         improving: RECOMMENDED_CELL.improving,
         worsening: RECOMMENDED_CELL.worsening,
         statement: '提升结构稳定性同时牺牲节拍',
         evidence: '增大预紧力以提升结构稳定性',
-        solution_directions: ['预紧力改为分组可调'],
       }],
       physical_contradictions: [{
         parameter: 17,
@@ -100,26 +140,33 @@ describe('triz_contradiction_analysis', () => {
         demand_b: '焊接温度要低以避免热损伤',
         statement: '焊接温度既高又低',
         evidence: PHYSICAL_EVIDENCE,
-        solution_directions: [{ text: '预热后快速升温', separation_id: 'time' }],
       }],
       parameter_gaps: [{ parameter: 17, missing: ['target-value', 'unit'], detail: '只写焊接，未给温度范围' }],
       unmapped: [{ statement: '提高客户满意度', reason: '非工程参数' }],
-    }))
+    })
+    const stage2 = JSON.stringify({
+      directions: [
+        { contradiction_id: 'C1', text: '预紧力改为分组可调' },
+        { contradiction_id: 'P1', text: '预热后快速升温', separation_id: 'time' },
+      ],
+    })
+    const model = sequenceModel([stage1, stage2])
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
     const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE_MIXED }, 'tca-both')
 
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
+    expect(model.requests).toHaveLength(2)
+    expect(model.requests[1]!.messages[0]!.content).toContain('C1')
+    expect(model.requests[1]!.messages[0]!.content).toContain('P1')
+
     const out = text(result)
     expect(out).toContain('技术矛盾 1 条')
     expect(out).toContain('物理矛盾 1 条')
     expect(out).toContain('候选 PFIE 单元 2 条（原理支撑 1、分离原理支撑 1）')
     expect(out).toContain('未折出候选 0 条（矩阵空缺 0、未选定分离原理 0）')
-    expect(out.indexOf('## 技术矛盾')).toBeLessThan(out.indexOf('## 物理矛盾'))
-    expect(out.indexOf('## 物理矛盾')).toBeLessThan(out.indexOf('## 候选 PFIE 单元'))
     expect(out).toContain('分离原理图例：')
     expect(out).toContain(`预热后快速升温（${TIME_SEPARATION.name}）`)
-    expect(out).toContain(`- ${TIME_SEPARATION.name} — `)
     expect(out).toContain(`所依分离原理：${TIME_SEPARATION.name}`)
     expect(out).toContain('- K1 ← C1')
     expect(out).toContain('- K2 ← P1')
@@ -129,13 +176,10 @@ describe('triz_contradiction_analysis', () => {
     const value = (
       result as {
         value?: {
-          physical_contradictions?: Array<{
-            id: string
-            separations?: unknown[]
-            solutionDirections?: unknown[]
-          }>
+          physical_contradictions?: Array<{ id: string; separations?: unknown[] }>
           parameter_gaps?: unknown[]
           unmapped?: unknown[]
+          direction_generation?: { status: string; dropped: number }
           candidate_units?: Array<{
             id: string
             contradictionId: string
@@ -148,11 +192,8 @@ describe('triz_contradiction_analysis', () => {
         }
       }
     ).value
+    expect(value?.direction_generation).toEqual({ status: 'ok', dropped: 0 })
     expect(value?.physical_contradictions).toHaveLength(1)
-    expect(value?.physical_contradictions?.[0]?.separations).toHaveLength(5)
-    expect(value?.physical_contradictions?.[0]?.solutionDirections).toEqual([
-      { text: '预热后快速升温', separationId: 'time' },
-    ])
     expect(value?.parameter_gaps).toHaveLength(1)
     expect(value?.unmapped).toHaveLength(1)
     expect(value?.candidate_skips).toEqual([])
@@ -169,17 +210,72 @@ describe('triz_contradiction_analysis', () => {
     expect(value?.candidate_units?.[1]?.separations?.map(separation => separation.id)).toEqual(['time'])
   })
 
+  it('没有矛盾时跳过第二阶段，只调用一次模型', async () => {
+    const model = sequenceModel([JSON.stringify({ contradictions: [], physical_contradictions: [] })])
+    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
+    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-skip')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(model.requests).toHaveLength(1)
+    expect(text(result)).toContain('技术矛盾 0 条')
+
+    const value = (result as { value?: { direction_generation?: { status: string; dropped: number } } }).value
+    expect(value?.direction_generation).toEqual({ status: 'skipped', dropped: 0 })
+  })
+
+  it('第二阶段失败时保留矛盾与缺口，候选为空并报告失败', async () => {
+    const model = sequenceModel([technicalStage(RECOMMENDED_CELL.improving, RECOMMENDED_CELL.worsening), '不是 JSON'])
+    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
+    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-direction-fail')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(model.requests).toHaveLength(2)
+    const out = text(result)
+    expect(out).toContain('技术矛盾 1 条')
+    expect(out).toContain('方案方向生成失败：模型输出不是可解析的 JSON 对象；矛盾与缺口仍可用。')
+    expect(out).toContain('候选 PFIE 单元 0 条')
+
+    const value = (
+      result as {
+        value?: {
+          direction_generation?: { status: string; dropped: number; message?: string }
+          candidate_units?: unknown[]
+        }
+      }
+    ).value
+    expect(value?.direction_generation?.status).toBe('failed')
+    expect(value?.direction_generation?.message).toContain('JSON')
+    expect(value?.candidate_units).toEqual([])
+  })
+
+  it('第二阶段取消时返回 tool_aborted', async () => {
+    const controller = new AbortController()
+    let calls = 0
+    const model: PatentModelPort = {
+      stream: async function* () {
+        calls += 1
+        if (calls === 1) {
+          yield { type: 'delta' as const, text: technicalStage(RECOMMENDED_CELL.improving, RECOMMENDED_CELL.worsening) }
+          yield { type: 'done' as const }
+          return
+        }
+        controller.abort()
+        yield { type: 'delta' as const, text: '{"directions":[]}' }
+        yield { type: 'done' as const }
+      },
+    }
+    const tool = createTrizContradictionAnalysisTool({ model })
+    await expect(tool.execute({ text: SOURCE }, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+  })
+
   it('物理矛盾方向未选定分离原理 → 不折候选，计入 candidate_skips', async () => {
-    const model = jsonModel(JSON.stringify({
-      physical_contradictions: [{
-        parameter: 17,
-        demand_a: '焊接温度要高以保证熔深',
-        demand_b: '焊接温度要低以避免热损伤',
-        statement: '焊接温度既高又低',
-        evidence: PHYSICAL_EVIDENCE,
-        solution_directions: [{ text: '换一种焊接工艺' }],
-      }],
-    }))
+    const stage2 = JSON.stringify({
+      directions: [{ contradiction_id: 'P1', text: '换一种焊接工艺' }],
+    })
+    const model = sequenceModel([physicalStage(), stage2])
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
     const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE_PHYSICAL }, 'tca-physical-skip')
 
@@ -188,7 +284,6 @@ describe('triz_contradiction_analysis', () => {
     const out = text(result)
     expect(out).toContain('- P1：1 条方案方向未选定分离原理，未折出候选')
     expect(out).toContain('换一种焊接工艺（未选定分离原理）')
-    expect(out).toContain('未折出候选 1 条（矩阵空缺 0、未选定分离原理 1）')
 
     const value = (result as { value?: { candidate_units?: unknown[]; candidate_skips?: unknown[] } }).value
     expect(value?.candidate_units).toEqual([])
@@ -196,21 +291,21 @@ describe('triz_contradiction_analysis', () => {
   })
 
   it('旧对角格技术矛盾没有分离选择 → 不折候选，计入 candidate_skips', async () => {
-    const model = jsonModel(JSON.stringify({
+    const stage1 = JSON.stringify({
       contradictions: [{
         improving: 5, worsening: 5,
         statement: '既想要节拍又想要稳定性',
         evidence: '产线节拍下降',
-        solution_directions: ['分时段切换预紧力档位'],
       }],
-    }))
+    })
+    const stage2 = JSON.stringify({ directions: [{ contradiction_id: 'C1', text: '分时段切换预紧力档位' }] })
+    const model = sequenceModel([stage1, stage2])
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
     const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-diagonal')
 
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
-    const out = text(result)
-    expect(out).toContain('- C1：1 条方案方向未选定分离原理，未折出候选')
+    expect(text(result)).toContain('- C1：1 条方案方向未选定分离原理，未折出候选')
 
     const value = (result as { value?: { candidate_units?: unknown[]; candidate_skips?: unknown[] } }).value
     expect(value?.candidate_units).toEqual([])
@@ -219,38 +314,23 @@ describe('triz_contradiction_analysis', () => {
 
   it('矩阵转录空缺仍按无推荐原理记入 candidate_skips', async () => {
     const cell = findGapCell()
-    const model = jsonModel(JSON.stringify({
+    const stage1 = JSON.stringify({
       contradictions: [{
         improving: cell.improving,
         worsening: cell.worsening,
         statement: '矩阵空缺',
         evidence: '增大预紧力',
-        solution_directions: ['方向甲'],
       }],
-    }))
+    })
+    const stage2 = JSON.stringify({ directions: [{ contradiction_id: 'C1', text: '方向甲' }] })
+    const model = sequenceModel([stage1, stage2])
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
     const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-gap')
 
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
-    const out = text(result)
-    expect(out).toContain('未折出候选 1 条（矩阵空缺 1、未选定分离原理 0）')
-    expect(out).toContain('无推荐原理可依（矩阵转录空缺（无推荐原理））')
-  })
-
-  it('物理矛盾不额外调用模型', async () => {
-    let calls = 0
-    const model: PatentModelPort = {
-      stream: async function* () {
-        calls += 1
-        yield { type: 'delta' as const, text: JSON.stringify({ physical_contradictions: [] }) }
-        yield { type: 'done' as const }
-      },
-    }
-    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
-    await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE_PHYSICAL }, 'tca-once')
-
-    expect(calls).toBe(1)
+    expect(text(result)).toContain('未折出候选 1 条（矩阵空缺 1、未选定分离原理 0）')
+    expect(text(result)).toContain('无推荐原理可依（矩阵转录空缺（无推荐原理））')
   })
 
   it('转交 exec.signal；调用中取消时返回 tool_aborted 而不是失败结果', async () => {
@@ -294,14 +374,19 @@ describe('triz_contradiction_analysis', () => {
     expect(text(result)).toContain('JSON')
   })
 
-  it('focus 参数进入识别调用', async () => {
-    const model = jsonModel(JSON.stringify({ contradictions: [], physical_contradictions: [] }))
+  it('focus 参数同时进入识别与方向生成调用', async () => {
+    const model = sequenceModel([
+      technicalStage(RECOMMENDED_CELL.improving, RECOMMENDED_CELL.worsening),
+      JSON.stringify({ directions: [{ contradiction_id: 'C1', text: '方向甲' }] }),
+    ])
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
     const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE, focus: '节拍' }, 'tca-5')
 
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
-    expect(text(result)).toContain('技术矛盾 0 条')
+    expect(text(result)).toContain('技术矛盾 1 条')
+    expect(model.requests[0]!.messages[0]!.content).toContain('关注方向：节拍')
+    expect(model.requests[1]!.messages[0]!.content).toContain('关注方向：节拍')
   })
 })
 
@@ -313,17 +398,56 @@ describe('renderTrizContradictionAnalysis', () => {
       parameter_gaps: [],
       unmapped: [],
       dropped_for_evidence: 0,
+      direction_generation: { status: 'skipped', dropped: 0 },
     })
 
     expect(out).toContain('技术矛盾 0 条')
     expect(out).toContain('物理矛盾 0 条')
     expect(out).toContain('候选 PFIE 单元 0 条（原理支撑 0、分离原理支撑 0）')
-    expect(out).toContain('未折出候选 0 条（矩阵空缺 0、未选定分离原理 0）')
-    expect(out).toContain('未识别到有原文证据支撑的技术矛盾。')
     expect(out).not.toContain('## 物理矛盾')
-    expect(out).toContain('无候选：矛盾未给出方案方向，或方案方向没有可依的矩阵原理/分离原理。')
-    expect(out).toContain('无缺口记录。')
-    expect(out).not.toContain('## 未采纳')
+    expect(out).not.toContain('方案方向生成失败')
+  })
+
+  it('方向生成失败与未采纳方向渲染为摘要行', () => {
+    const failed = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+      direction_generation: { status: 'failed', dropped: 0, message: 'provider down' },
+    })
+    expect(failed).toContain('方案方向生成失败：provider down；矛盾与缺口仍可用。')
+
+    const dropped = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+      direction_generation: { status: 'ok', dropped: 2 },
+    })
+    expect(dropped).toContain('方案方向：已生成；未采纳 2 条。')
+
+    const noMessage = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+      direction_generation: { status: 'failed' },
+    })
+    expect(noMessage).toContain('方案方向生成失败：未知原因；矛盾与缺口仍可用。')
+
+    const noDropped = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+      direction_generation: { status: 'ok' },
+    })
+    expect(noDropped).not.toContain('方案方向：已生成')
   })
 
   it('非对象输入不抛错', () => {

@@ -39,7 +39,6 @@ it('落格: 编号合法且证据可定位 → 采用并补全参数名与原理
       worsening: cell.worsening,
       statement: '提升稳定性同时牺牲节拍',
       evidence: '增大预紧力以提升结构稳定性',
-      solution_directions: ['把预紧力改为可调分组'],
     }],
   }, SOURCE)
 
@@ -53,7 +52,7 @@ it('落格: 编号合法且证据可定位 → 采用并补全参数名与原理
   expect(contradiction.principles.length).toBeGreaterThan(0)
   expect(contradiction.principles.every(principle => principle.name.length > 0)).toBe(true)
   expect(contradiction.separations).toEqual([])
-  expect(contradiction.solutionDirections).toEqual(['把预紧力改为可调分组'])
+  expect(contradiction.solutionDirections).toEqual([])
 })
 
 it('证据核验: 片段不在原文 → 丢弃并计数，且不占用编号', () => {
@@ -238,10 +237,6 @@ it('物理矛盾: 合法参数、两个相反要求与可定位证据 → 采用
       demand_b: '焊接温度要低以避免热损伤',
       statement: '焊接温度既高又低',
       evidence: PHYSICAL_EVIDENCE,
-      solution_directions: [
-        { text: '预热后快速升温', separation_id: 'time' },
-        { text: '局部加热', separation_id: 'space' },
-      ],
     }],
   }, SOURCE_PHYSICAL)
 
@@ -256,10 +251,7 @@ it('物理矛盾: 合法参数、两个相反要求与可定位证据 → 采用
   expect(physical.separations.map(separation => separation.id)).toEqual([
     'space', 'time', 'condition', 'direction', 'system-level',
   ])
-  expect(physical.solutionDirections).toEqual([
-    { text: '预热后快速升温', separationId: 'time' },
-    { text: '局部加热', separationId: 'space' },
-  ])
+  expect(physical.solutionDirections).toEqual([])
 })
 
 it('物理矛盾: 两个要求相同 → 进 unmapped', () => {
@@ -353,34 +345,26 @@ it('证据计数: 技术矛盾与物理矛盾共同累计', () => {
   expect(analysis.droppedForEvidence).toBe(2)
 })
 
-it('物理矛盾: 方向形状容错，非法分离 id 归一为未选定', () => {
+it('阶段一只识别矛盾：模型附带的方向不进入分析', () => {
   const analysis = buildTrizAnalysis({
+    contradictions: [{
+      improving: 17,
+      worsening: 1,
+      statement: '技术矛盾',
+      evidence: '焊接温度既要足够高以保证熔深',
+      solution_directions: ['旧方向'],
+    }],
     physical_contradictions: [{
       parameter: 17,
       demand_a: '焊接温度要高',
       demand_b: '焊接温度要低',
       evidence: PHYSICAL_EVIDENCE,
-      solution_directions: [
-        '裸字符串方向',
-        { text: '合法方向', separation_id: 'time' },
-        { text: '   ', separation_id: 'time' },
-        null,
-        { text: '大小写', separation_id: 'TIME' },
-        { text: '非法id', separation_id: 'bogus', separation_name: '伪造' },
-        { text: '驼峰', separationId: 'space' },
-      ],
+      solution_directions: [{ text: '旧物理方向', separation_id: 'time' }],
     }],
   }, SOURCE_PHYSICAL)
 
-  const physical = analysis.physicalContradictions[0]!
-  expect(physical.solutionDirections).toEqual([
-    { text: '裸字符串方向' },
-    { text: '合法方向', separationId: 'time' },
-    { text: '大小写' },
-    { text: '非法id' },
-    { text: '驼峰', separationId: 'space' },
-  ])
-  expect(physical.separations.every(separation => separation.name !== '伪造')).toBe(true)
+  expect(analysis.contradictions[0]!.solutionDirections).toEqual([])
+  expect(analysis.physicalContradictions[0]!.solutionDirections).toEqual([])
 })
 
 it('物理矛盾: 顶层字段非数组 → 空产物', () => {

@@ -76,7 +76,9 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 <a id="triz-contradiction-analysis-inventor-side"></a>
 ## TRIZ 矛盾分析（发明人侧）
 
-`extractTrizContradictions(port, text, { focus })` 用一次模型调用识别技术矛盾（改善某工程参数的同时牺牲另一工程参数）、物理矛盾（同一参数被要求两个相反方向）与交底书点名却未量化的工程参数（缺现状值／目标值／单位／测量口径）。`buildTrizAnalysis(extraction, sourceText)` 确定性组装结果：只接受 1-39 的整数参数编号，逐对落格到 `@deepseek-ai/dsh-methodology` 随包的 39x39 矛盾矩阵（对角格携带分离原理，空格是转录缺口），参数、原理与分离原理名称一律取随包资产而非模型输出，并**丢弃证据无法在交底书原文中逐字定位的矛盾**、计入丢弃数。物理矛盾携带两个相反要求与 5 条随包分离原理；方向选定的分离 id 只有在指向这 5 条时才被接受。
+`extractTrizContradictions(port, text, { focus })` 是阶段一，用一次模型调用识别技术矛盾（改善某工程参数的同时牺牲另一工程参数）、物理矛盾（同一参数被要求两个相反方向）与交底书点名却未量化的工程参数（缺现状值／目标值／单位／测量口径）。`buildTrizAnalysis(extraction, sourceText)` 确定性组装结果：只接受 1-39 的整数参数编号，逐对落格到 `@deepseek-ai/dsh-methodology` 随包的 39x39 矛盾矩阵（对角格携带分离原理，空格是转录缺口），参数、原理与分离原理名称一律取随包资产而非模型输出，并**丢弃证据无法在交底书原文中逐字定位的矛盾**、计入丢弃数。物理矛盾携带两个相反要求与 5 条随包分离原理。
+
+`extractTrizDirections(port, analysis, sourceText, { focus })` 只在组装后仍有矛盾时发起第二次模型调用。它接收已核验矛盾及其推荐原理或分离原理，为每条矛盾返回 1-3 条方向；`applyTrizDirections(analysis, extraction)` 确定性附加。技术方向按文本附加；物理方向的分离 id 只有指向该矛盾的 5 条之一时才接受。未知矛盾 id、畸形条目与重复文本被丢弃并计数。第二次调用失败时矛盾与缺口保持不变、方向为空，工具报告失败而不是让整个分析失败。
 
 `buildTrizCandidateUnits(contradictions, physicalContradictions)` 把每条有可用支撑的非空白方案方向折成一个 `TrizCandidateUnit`，编号 `K1..Kn` 跨矛盾连续，`status` 恒为 `pending-inventor-confirmation`。原理支撑的技术矛盾至少需要一条矩阵原理；物理矛盾需要该方向选定合法分离原理。它的 `problem` 与 `contradictionEvidence` 是已核验的矛盾表述与原文片段；`insight`、`feature`、`effect` 由原理或分离原理与参数名称推导而来，**没有交底书锚点**。候选以 `principles` 与 `separations` 两个并列字段保存支撑，恰好一个非空。没有可用支撑的方向只留下 `skipped` 记录：矩阵空格，或未选定合法分离原理的物理方向。候选是发明人确认材料：不会写进 `pfe_triples`，发明人确认后的方向经由消费方已有的已确认特征输入进入撰写。
 

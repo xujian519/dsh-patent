@@ -34,7 +34,7 @@ const plan = compilePlan(manifest, signal, { novelty: { analyzedBy: 'novelty' } 
 })
 
 it('appendPlanCompiledEvent 无 agent 时静默返回', () => {
-  expect(() => appendPlanCompiledEvent(undefined, plan.selection)).not.toThrow()
+  expect(() => { appendPlanCompiledEvent(undefined, plan.selection) }).not.toThrow()
 })
 
 it('appendPlanCompiledEvent 以 ignorable 事件写入会话', () => {

@@ -2333,7 +2333,7 @@ describe('patent_workflow_run — plan compilation', () => {
   function runStageOutput(events: Array<{ type: string; data: unknown }>, stageId: string): string {
     const stages = runEventData(events)['stages']
     if (!Array.isArray(stages)) return ''
-    const stage = stages.find(item => isDataRecord(item) && recordText(item, 'stageId') === stageId)
+    const stage: unknown = stages.find(item => isDataRecord(item) && recordText(item, 'stageId') === stageId)
     return isDataRecord(stage) ? recordText(stage, 'output') : ''
   }
 

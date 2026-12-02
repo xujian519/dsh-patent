@@ -69,7 +69,6 @@ export {
   CNIPR_NUMBER_KINDS,
   CNIPR_PDF_URL_PATTERN,
   CNIPR_RESULT_APP_NUMBER_PATTERN,
-  CNIPR_RESULT_PUB_NUMBER_PATTERN,
   CNIPR_SEARCH_MAX_HITS,
   CNIPR_SEARCH_PAGE_SIZE,
   alignCniprResults,
@@ -88,7 +87,7 @@ export {
   readCniprScriptFailure,
 } from './cnipr-receipt.ts'
 export type { CniprNumberKind } from './cnipr-receipt.ts'
-export { CNIPR_FAILURE_CODES, CNIPR_SEARCH_STOP_REASONS, NUO_REQUEST_CHANNELS } from './types.ts'
+export { CNIPR_FAILURE_CODES, NUO_REQUEST_CHANNELS } from './types.ts'
 // Persistence/path helpers live in dsh-patent-core (single home); re-exported
 // here so the data seam keeps its historical public surface.
 export { JsonFileStore, SAFE_ID_PATTERN, assertSafeId, atomicWriteJson } from '@deepseek-ai/dsh-patent-core'

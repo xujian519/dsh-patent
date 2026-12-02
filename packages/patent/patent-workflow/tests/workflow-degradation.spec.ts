@@ -216,6 +216,30 @@ describe('调用方取消', () => {
     expect(calls).toBe(1)
   })
 
+  it('runStageOnce：进入阶段前信号已中止，直接取消且不调用 executor', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    let calls = 0
+    const state: Record<string, unknown> = {}
+    await expect(runStageOnce(
+      { id: 's1', strategy: 'chain', description: '取消测试' },
+      state,
+      {
+        handlers: new StageHandlerRegistry(),
+        atoms: new AtomRegistry(),
+        maxRetries: 2,
+        ctx: {},
+        signal: controller.signal,
+        executor: async () => {
+          calls += 1
+          return '不应执行'
+        },
+      },
+    )).rejects.toMatchObject({ name: 'StageCancelledError', stageId: 's1' })
+
+    expect(calls).toBe(0)
+  })
+
   it('runWorkflow：executor 收到信号，阶段内取消不重试也不执行后续阶段', async () => {
     const controller = new AbortController()
     const called: string[] = []
@@ -241,7 +265,8 @@ describe('调用方取消', () => {
     })).rejects.toMatchObject({ name: 'StageCancelledError' })
 
     expect(called).toEqual(['first'])
-    expect(received).toEqual([controller.signal])
+    expect(received).toHaveLength(1)
+    expect(received[0]).toBe(controller.signal)
   })
 
   it('runWorkflow：并行组内取消中止整次运行且不进入后续阶段', async () => {

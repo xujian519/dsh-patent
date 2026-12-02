@@ -253,6 +253,9 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
         ['recovery.rewindCounts 非对象', 'rewindCounts', { recovery: { ...recovery, rewindCounts: [] } }],
         ['recovery.rewindCounts 计数为负', 'rewindCounts', { recovery: { ...recovery, rewindCounts: { s1: -1 } } }],
         ['recovery.pendingRevisions 非数组', 'pendingRevisions', { recovery: { ...recovery, pendingRevisions: 'log' } }],
+        ['recovery.materials 非对象', 'materials', { recovery: { ...recovery, materials: 'sha256:aa' } }],
+        ['recovery.materials.input 为空串', 'materials.input', { recovery: { ...recovery, materials: { input: '' } } }],
+        ['recovery.materials.claims 非字符串', 'materials.claims', { recovery: { ...recovery, materials: { claims: 1 } } }],
       ]
       for (const [index, [label, field, patch]] of cases.entries()) {
         const runId = `bad-${index}`
@@ -284,6 +287,15 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
       })
       await writeRun(dir, 'empty-output', emptyOutput)
       expect((await store.loadRun('empty-output'))?.stages[0]?.output).toBe('')
+
+      // 空摘要对象不是记录事实：解析后按缺席处理。
+      const emptyMaterials = runRecord({
+        completed: false,
+        interrupted: { stageId: 'approval', message: '审批暂停', data: {} },
+        recovery: { ...recovery, materials: {} },
+      })
+      await writeRun(dir, 'empty-materials', emptyMaterials)
+      expect((await store.loadRun('empty-materials'))?.recovery?.materials).toBeUndefined()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -308,7 +320,8 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
         evidenceLedger: { receipts: [fullReceipt, receipt], digest: 'sha256:abc', incomplete: true },
         revisions: [revision],
         revisionsTruncated: true,
-        recovery,
+        // 材料摘要可只含部分键：首次运行没有权利要求的记录只有 input。
+        recovery: { ...recovery, materials: { input: 'sha256:aa' } },
       })
       await writeRun(dir, 'full', full)
       expect(await store.loadRun('full')).toEqual(full)

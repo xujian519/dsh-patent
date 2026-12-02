@@ -449,6 +449,11 @@ export type GenerateStructureFigureDeps = {
    */
   minStrokeWidthMm?: number
   /**
+   * 落版字高下限（毫米，Config.figureMinCharHeightMm）：按落版页量测到的最小字高
+   * 比较，低于下限即警告；中国档案只有配置才判，PCT/美国与法定 3.2 毫米取较大值。
+   */
+  minCharHeightMm?: number
+  /**
    * 可选文字转路径（Config.figureTextToPath 注入的 port）：把每个视图 SVG 的 `<text>`
    * 换成轮廓路径。Config 未开启时缺省，视为不转换。
    */

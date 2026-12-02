@@ -3,7 +3,7 @@
 - 日期：2026-11-30
 - 上位依据：[专利制图模块审查报告](../audits/2026-11-30-patent-figure-review.md)（16 条缺陷 + 引线几何专项 L1–L5）
 - 范围：`packages/patent/patent-tools/src/figure/`、`src/tool/` 附图工具族；联动的 `patent-document` / `patent-filing` 交付面
-- 状态：**执行中**。PR-1 已合并（#1041）；PR-2 已合并（#1043）；PR-3 已合并（#1045）；PR-4 已合并（#1047 → #1050 回补 master）；PR-5 已合并（#1051）；PR-6 已推送（#1052）；2026-11-30 裁决后续附图产物不画页码（见 §5）。
+- 状态：**执行中**。PR-1 已合并（#1041）；PR-2 已合并（#1043）；PR-3 已合并（#1045）；PR-4 已合并（#1047 → #1050 回补 master，收尾见下）；PR-5 已合并（#1051）；PR-6 已合并（#1052）；2026-11-30 裁决后续附图产物不画页码（见 §5），2026-12-02 裁决字高下限仅随部署配置生效（见 §9）。
 - 原则：规范判据可复算、可复现；部署可变项一律进 `Config`；规格 / 测试 / 升级指南与代码同批落地
 
 ## 0. 事实基线（执行前认这些，实现时不再重新调研）
@@ -307,9 +307,11 @@
 
 **PR-4 状态：已合并（#1047，合入 PR-3 分支；#1050 已回补 master）。** 内容为 W4-1 剖面线避让、W4-2 最小实测字高、W4-3 视图名上图；剖视图在引线排布后按 `figureLeaderClearanceMm` 剔除走廊内剖面线段，`verify_patent_figure` 新增提示级 `leader-over-hatch`；落版按「声明字号与图内最小实测字号的较小值」核算，`Config.figureMinCharHeightMm` 为中国档案补字高下限，结构线稿传入件号字号；直绘图型的显式 `view_name` 画在绘图区上方（`data-dsh-role="view-name"`，交付复核按必需词语豁免）。门禁：patent-tools 136 文件 2663 用例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`pnpm run test:docs`、`pnpm run duplication` 通过；改动文件按 per-file 100% 覆盖率复核（`submission-page`、`render-check-findings`、`section-diagram`、`vector-figure`、`vector-figure-build`）。
 
+**PR-4 收尾（2026-12-02，对应 issue #1046 剩余项）。** 结构线稿此前只判 `strokeWidthWarning`，`Config.figureMinCharHeightMm` 在 `generate_structure_figure` 路径上不生效；现把字高判定抽成 `charHeightWarning`，`generate_patent_figure`、`assemble_patent_figures` 与结构线稿共用同一口径（`wiring.ts` 注入 `minCharHeightMm`，`structure-render.ts` 落版后判定）。同时在 `verify_patent_figure` 的 `leader-over-hatch` 描述、两份 README 与 `submission-spec`／`leader-line-numerals` 规格里写明：剖面线妨碍非引线主线条不进自动判定，由交付前人工复核承担。新增升级指南 `patent-figure-view-name-drawn`（显式 `view_name` 上图改变 SVG 尺寸与图元位置）。门禁：3 个聚焦 spec 263 例通过；`pnpm run typecheck`、`oxlint` 通过；改动文件 per-file 100% 行/分支/函数覆盖。
+
 **PR-5 状态：已合并（#1051）。** `generate_structure_figure` 新增 `centerlines`（视图 mm 坐标、细点划线）与部署默认 `Config.figureHiddenLineStyle`；直绘/引线标号的 `<text>` 声明 `font-family`；`Config.figureTextToPath` 缺省改为开启（缺 Inkscape 或 subprocess 时跳过、显式 `true` 仍 fail loud），并新增升级指南 `patent-figure-text-to-path-default`。门禁：patent-tools 全量、`typecheck`、`lint`、`build`、`test:docs`、`duplication` 与改动文件覆盖率见推送前的本地证据。
 
-**PR-6 状态：已推送（#1052）。** 内容为 W5-1 附图集拼版、W5-2 `assemble_patent_figures` 工具与 W5-3 文档口径：默认一页一幅、`figures_per_sheet: 2` 纵向拼两幅，图号按法域落在各自图形正下方，所有产物不画页码；已带图号的输入不重复标注；竖向与横向混拼拒绝；`abstract_figure` 另出 40×60 毫米摘要附图并可按 `body_font_size` 核算缩略字高；`export_pdf` 经 Inkscape 端口逐页导出。制图员 worker 工具清单加入新工具，新增升级指南 `patent-figure-attachment-sheets`。门禁：patent-tools 与 patent-workflow 165 文件 3053 例通过；`typecheck`、`lint`、`build`、`doc-sync`、`duplication` 通过；新文件与改动文件按 per-file 100% 覆盖率复核。
+**PR-6 状态：已合并（#1052，2026-12-01）。** 内容为 W5-1 附图集拼版、W5-2 `assemble_patent_figures` 工具与 W5-3 文档口径：默认一页一幅、`figures_per_sheet: 2` 纵向拼两幅，图号按法域落在各自图形正下方，所有产物不画页码；已带图号的输入不重复标注；竖向与横向混拼拒绝；`abstract_figure` 另出 40×60 毫米摘要附图并可按 `body_font_size` 核算缩略字高；`export_pdf` 经 Inkscape 端口逐页导出。制图员 worker 工具清单加入新工具，新增升级指南 `patent-figure-attachment-sheets`。门禁：patent-tools 与 patent-workflow 165 文件 3053 例通过；`typecheck`、`lint`、`build`、`doc-sync`、`duplication` 通过；新文件与改动文件按 per-file 100% 覆盖率复核。
 
 ## 9. 风险与回滚
 
@@ -318,7 +320,7 @@
 | 斜向优先生成大量重叠或越界 | DOT 图整体 | 保留 `figureLeaderGeometry: 'orthogonal-first'` 一键回退；斜向候选失败仍回退正交并告警 |
 | 标号词法改宽后误把年份/公式当标号 | 权项、说明书抽取 | 负控制用例固定「2023」「(1)」「图2」不产出；`hasNumeralPrefix` 继续拦截 |
 | 剖视 `label` 语义变更让既有调用丢标注 | 模型/既有快照 | 提示文案给出改法（用 `labels[]`）；升级指南列迁移步骤 |
-| 字高改按实测后大量图报小字 | cnipa 阈值 | 阈值默认不设，只有部署显式配置才判定 |
+| 字高改按实测后大量图报小字 | cnipa 阈值 | 阈值默认不设，只有部署显式配置才判定；`patent.patch.yml` 因此不配 `figureMinCharHeightMm`，本所口径要生效须在该 patch 里显式给毫米数 |
 | 附图集工具与成文文档重复承载附图 | 交付面 | 文档明确：CNIPA 电子申请用附件；成文文档路径保持不变 |
 
 ## 10. 已裁决事项与明确不做
@@ -327,7 +329,9 @@
 
 1. 后缀标号：生成侧直接拒绝（`1a` 报 `invalid_tool_input`），检查侧抽取保持宽松并以「图中无此号」报出（见 B0-1、W1-2）。拒绝条件限于数字开头；`S101`、`U1` 这类字母前缀占位标号照常标注并由用语检查提示。
 2. 引线斜向优先：全法域默认开启，部署可用 `figureLeaderGeometry` 回退（见 W3-1）。
-3. 附图集拼版：默认一页一幅，`figures_per_sheet: 2` 显式开启纵向拼两幅（见 W5-1）。
+3. 附图集拼版：默认一页一幅，`figures_per_sheet: 2` 显式开启纵向拼两幅（见 W5-1 ）。
+4. 字高下限默认不设：`Config.figureMinCharHeightMm` 缺省不入判定，随部署 patch 显式配置生效；结构线稿与直绘图型同一口径（见 §9）。
+5. 剖面线妨碍主线条：只对引线做自动判据（`leader-over-hatch`）与走廊剔除，其余主线条由交付前人工复核，自动检查不报（见 W4-1）。
 
 **本轮明确不做**
 

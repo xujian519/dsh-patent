@@ -95,6 +95,12 @@ WHEN `figureMinCharHeightMm` is set and the laid-out char height is below it
 THEN a `char-height` warning cites《专利审查指南》第一部分第一章 4.3 and the configured floor
 AND without the configuration CNIPA still reports no char-height finding.
 
+#### Scenario: Structure line art uses the same floor
+
+WHEN `generate_structure_figure` lays out a view with `figureMinCharHeightMm` configured
+THEN the laid-out view's char height is checked against the same floor
+AND a below-floor view returns the same `char-height` warning.
+
 ### Requirement: Structure views accept declared centre lines
 
 `generate_structure_figure` SHALL accept `centerlines`, each entry giving a rendered view name and two millimetre endpoints in that view's own SVG frame (the frame of the manifest `bbox`), and SHALL draw them as thin dash-dot lines over the projection. A view name outside the requested `views`, a non-finite endpoint, an endpoint without exactly two coordinates, or coincident endpoints SHALL be rejected as `invalid_tool_input`. The deployment default for hidden-line style SHALL come from `figureHiddenLineStyle` when the call omits `hidden_line_style`.

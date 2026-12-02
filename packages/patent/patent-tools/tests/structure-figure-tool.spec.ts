@@ -355,6 +355,46 @@ describe('generate_structure_figure 落版', () => {
     }
   })
 
+  it('配置落版字高下限时，小字视图在落版后警告', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const small = '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10" stroke-width="0.5"/></g><text x="20" y="20" font-size="1">A</text></svg>'
+    try {
+      const tool = createGenerateStructureFigureTool({
+        render: okRenderer({ svg: small }).render,
+        enabled: true,
+        outputDir: outDir,
+        cwd: dir,
+        minCharHeightMm: 3,
+      })
+      const value = await tool.execute({ model_path: model, views: ['iso'], target_office: 'cnipa' }, exec) as { warnings: string[] }
+      expect(value.warnings.join('\n')).toContain('低于部署设定的 3 毫米')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('同一视图的下限低于实测字高时不报警告', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const small = '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10" stroke-width="0.5"/></g><text x="20" y="20" font-size="1">A</text></svg>'
+    try {
+      const tool = createGenerateStructureFigureTool({
+        render: okRenderer({ svg: small }).render,
+        enabled: true,
+        outputDir: outDir,
+        cwd: dir,
+        minCharHeightMm: 0.01,
+      })
+      const value = await tool.execute({ model_path: model, views: ['iso'], target_office: 'cnipa' }, exec) as { warnings: string[] }
+      expect(value.warnings.join('\n')).not.toContain('字高')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('无编号法域的自定义图号报 invalid_tool_input，空图号视为未给', async () => {
     const dir = tempDir()
     const outDir = join(dir, 'figs')

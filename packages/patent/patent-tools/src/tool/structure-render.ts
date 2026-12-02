@@ -12,7 +12,7 @@ import { DEFAULT_STRUCTURE_VIEWS, STRUCTURE_NUMERAL_FONT_SIZE } from '../figure/
 import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { applyStructureCenterlines, applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
-import { measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
+import { charHeightWarning, measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
 import { buildSubmissionPage, submissionRotationWarnings } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
@@ -377,6 +377,12 @@ export async function applyStructureLayout(args: {
         const warning = strokeWidthWarning({ minStrokeWidthMm, pageScale: page.metrics.pageScale, thresholdMm })
         if (warning !== undefined) args.warnings.push(warning)
       }
+      const charWarning = charHeightWarning({
+        profile,
+        charHeightMm: page.metrics.charHeightMm,
+        thresholdMm: args.run.deps.minCharHeightMm,
+      })
+      if (charWarning !== undefined) args.warnings.push(charWarning)
       args.warnings.push(...page.warnings.map(w => `落版：${w}`))
       args.warnings.push(...submissionRotationWarnings(profile, args.run.rotateDeg).map(w => `落版：${w}`))
       if (input.fit_to_page ?? true) await writeFile(resolve(cwd, viewPath), page.svg, 'utf8')

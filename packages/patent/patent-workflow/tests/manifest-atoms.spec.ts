@@ -104,7 +104,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
       patent_disclosure_v1: 29,
       patent_inventiveness_v1: 16,
       patent_patentability_v1: 16,
-      patent_oa_response_v1: 15,
+      patent_oa_response_v1: 16,
       patent_invalidation_v1: 14,
       patent_reexamination_v1: 14,
       patent_infringement_v1: 8,

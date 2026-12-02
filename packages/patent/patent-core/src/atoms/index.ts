@@ -89,7 +89,7 @@ import * as builtin from './handlers/builtin/index.ts'
  * 全局注册。返回 disposer 会让先卸载的一方删除另一方仍在使用的原子，因此本函数
  * 不提供撤销路径，注册随进程存续。
  *
- * 随包的 8 个 manifest 引用其中 32 个；`compare` 与 `reasoning` 是通用扩展原子，
+ * 随包的 8 个 manifest 引用其中 33 个；`compare` 与 `reasoning` 是通用扩展原子，
  * 供经 `ctx.patentWorkflow.runWorkflow` 传入自定义 manifest 的调用方使用。
  */
 export function registerBuiltinAtoms(): void {

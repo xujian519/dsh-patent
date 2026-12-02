@@ -31,6 +31,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-atomic-write": "workspace:*",
+    "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-knowledge-core": "workspace:*",
     "@deepseek-ai/dsh-law-core": "workspace:*",
     "@deepseek-ai/dsh-methodology": "workspace:*",

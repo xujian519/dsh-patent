@@ -37,6 +37,7 @@ kind: "package-reference"
 - [Graph 引擎](#graph-engine)
 - [规则协议 + IPC](#rule-protocol--ipc)
 - [受控草案模型](#draft-model-controlled-drafts)
+- [计划编译](#workflow-plan-compilation)
 - [Model Experience](#model-experience)
 - [已知局限与延期工作](#known-limitations-and-deferred-work)
 
@@ -152,6 +153,11 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 `figure-marks` 模块持有正文附图标号的共享抽取：`hasNumeralPrefix` 判定编号词前缀，`extractNameNumeralPairs` 同时识别括号形（`壳体（1）`）与裸形（`壳体1`），并排除单位、小数、程序性编号、数量词与标准件件号；`@deepseek-ai/dsh-patent-tools` 的跨图一致性与术语/标号一致检查共用它。
 
 `draft` 模块定义了受控草案契约，取代专利交付工具中由模型产出的 HTML：`SpecDraft` 用于 claims-spec 申请文件（著录项 `meta`（含抬头编号行与页脚印出的案卷号）、不带项号的 `claims`、多段 `abstract`、`figureFiles`、摘要附图号 `abstractFigure`（1 起，缺省 1）、可选 `patentType`（`invention` 或 `utility_model`，成文通道据此拒绝实用新型的位图附图），以及按 `SPEC_PART_HEADINGS` 五部分 keyed 的 `sections`（附图说明部分恰每幅附图一条列表项，条数等于 `figureFiles` 项数，且每项只写图名与描述文字，不含图号前缀与句末标点））；`TemplateDraft` 用于其余文书模板：`fields` 承载 `text` 文本槽（填入 `.fill` 值位）与 `choice` 选项槽（选中项的选项 id，多选组为 id 数组），`sections` 承载 `blocks` 正文块（paragraph/list，每段或每项一行）或 `rows` 数据行（等宽字符串数组，供表单数据行克隆）。块仅有 `paragraph`/`list`/`table` 三种；表题与权项编号由下游转换器生成，因此合法草案不会携带标题或任意表格标记。两通道共享的词汇——`SPEC_PART_ORDER` 与生成「图N为……；/。」附图说明的 `numberedFigureDescriptions`——也在这里持有，HTML 与 DOCX 转换器不可能分叉。`validateSpecDraft`/`validateTemplateDraft` 把无类型的工具 JSON 窄化为上述类型，并把全部违规聚合进一次抛出的 `DraftValidationError`，消息中对每个未知键列出可用项。`SPEC_DRAFT_SCHEMA` 与 `TEMPLATE_DRAFT_SCHEMA` 是封闭的参数 schema；`claims`、`abstract`、`figureFiles` 和说明书各部分都是 JSON 数组。支撑 `TemplateDraft` 校验的槽位注册表随 `dsh-patent-document` 分发。`assembleDisclosureSpecDraft` 读取 `patent_disclosure_v1` 的成功终态，返回已通过 `validateSpecDraft` 的 `SpecDraft`。它把 `caseId`、`draft_title`、`applicant`、`inventor`、`agent`、`date` 写入 `meta`（`title` 不代替 `draft_title`），把带项号的 `claims_draft` 拆成不带项号的权利要求，按空行拆分 `abstract`，复制 `figure_files`（空数组表示无附图，键本身必须在），并按 `SPEC_PART_HEADINGS` 读取 `specification` 的 `##` 部分。`**警告**` 行之后的文字不进入草案。缺键或空白键抛出 `DisclosureAssemblyError` 并点名该键。该函数不补缺字段，也不把草案写到任何位置。
+
+<a id="workflow-plan-compilation"></a>
+## 计划编译
+
+`compilePlan(base, signal, coverage, options)` 把基础 `WorkflowManifest` 与确定性理由信号编译成一份更小、但仍包含全部必经阶段的 manifest。`WorkflowStage.selection` 声明计划可以删减的阶段：`analysis` 阶段在任一 `requiresGrounds` 被主张时执行，`dependent` 阶段在任一 `requiresStages` 执行时执行，未标注的阶段一律视为 mandatory。`coverage` 把每个理由 id 映射为 `{ analyzedBy }` 或 `{ handledBy: 'draft' | 'deterministic' }`；信号为空或全部为否定表述时回退为执行全部分析阶段，理由不在表中时同样回退，而不是被静默丢弃。编译器把 `consumes`、`approval-gate.review_keys` 与 `citation-check.ref_text_keys` 过滤为已执行阶段，校验基础与编译后的 manifest，并返回 `PlanSelection`；同一信号与阶段集得到稳定的 `planId`。它不调用模型、不写文件，也不修改基础 manifest。
 
 <a id="model-experience"></a>
 ## Model Experience

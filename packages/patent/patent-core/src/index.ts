@@ -583,6 +583,29 @@ export { compileSignal, digestText, parseRetrySignals, signalMatches } from './w
 export { clearStageOutputs } from './workflow/stage-outputs.ts'
 export { WorkflowError, isWorkflowStrategy } from './workflow/types.ts'
 export { validateRevisionLog } from './workflow/revision-log.ts'
+/** @public */
+export { compilePlan } from './workflow/plan-compiler.ts'
+/** @public */
+export { digestPlan, digestSignal, makePlanId } from './workflow/plan-digest.ts'
+/** @public */
+export { PlanCompilationError } from './workflow/plan-types.ts'
+/** @public */
+export type {
+  CompiledPlan,
+  CompilePlanOptions,
+  GroundCoverage,
+  PatentPlanId,
+  PlanFallback,
+  PlanGroundDisposition,
+  PlanGroundRecord,
+  PlanSelection,
+  PlanSignal,
+  PlanSignalEntry,
+  PlanSkipReason,
+  PlanSkippedStage,
+} from './workflow/plan-types.ts'
+/** @public */
+export type { StageSelection } from './workflow/types.ts'
 export type {
   RetrySignal,
   RevisionRecord,

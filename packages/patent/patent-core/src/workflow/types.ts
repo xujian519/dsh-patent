@@ -9,9 +9,19 @@
 import type { AtomRegistry, PipelineState, StageHandlerRegistry } from '../atoms/index.ts'
 import type { WorkflowEvidenceLedger } from '../evidence/index.ts'
 import type { StageProvider } from '../types.ts'
+import type { PatentPlanId, PlanSelection } from './plan-types.ts'
 
 /** 阶段执行策略：chain / react / sub_agent。 */
 export type WorkflowStrategy = 'chain' | 'react' | 'sub_agent'
+
+/**
+ * 计划编译标注。缺省视为 mandatory：任何未被显式标注的阶段都不会被计划删除。
+ * `analysis` 阶段按主张的法定理由选择；`dependent` 阶段在列出的任一阶段被执行时执行。
+ */
+export type StageSelection =
+  | { kind: 'mandatory' }
+  | { kind: 'analysis'; requiresGrounds: readonly string[] }
+  | { kind: 'dependent'; requiresStages: readonly string[] }
 
 /**
  * 阶段执行策略全集。表驱动判定与联合类型保持同步：新增策略却漏写此表会编译失败。
@@ -65,6 +75,11 @@ export type WorkflowStage = {
    * （提供 `projections` 时）与运行时渲染两处都 fail-loud。不带 `#` 即取全文。
    */
   consumes?: readonly string[]
+  /**
+   * 可选：计划编译标注。缺省视为 mandatory；只有显式标注为 `analysis` 的阶段
+   * 才参与按案由裁剪，`dependent` 阶段在列出的任一阶段被执行时执行。
+   */
+  selection?: StageSelection
   /**
    * 可选：一致性重试循环（对齐 Mady disclosure 管线的 check_consistency 条件回退边）。
    * 本阶段输出匹配 whenOutputMatches（信号：需要重做）或返回结构化 RetrySignal
@@ -165,6 +180,8 @@ export type WorkflowContext = {
   caseId?: string
   /** 用户输入/初始事实 */
   input?: string
+  /** 计划选择记录；未启用计划编译时缺席。 */
+  plan_selection?: PlanSelection
   [key: string]: unknown
 }
 
@@ -306,6 +323,8 @@ export type WorkflowRunRecovery = {
 /** 一次工作流运行结果：完成状态、各阶段结果、降级步骤、摘要与可选中断/告警。 */
 export type WorkflowRunResult = {
   manifestId: string
+  /** 本次运行使用的计划标识；未启用计划编译时缺席。 */
+  planId?: PatentPlanId
   caseType: string
   completed: boolean
   stages: WorkflowStageResult[]

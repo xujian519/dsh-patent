@@ -12,6 +12,7 @@ flowchart TD
   adversary-review["换位重跑：从对立审查员视角评估最终意见陈述书的论证强度（确定性，不调用模型）"]
   response_check["答复合规检查（PR-OA-007/008/009：26.3 判准落位、驳回理由覆盖、未提条款引用）"]
   amendment_basis["修改依据检查（A33：修改后权利要求的新增技术特征须记载于原说明书或原权利要求书）"]
+  claim_lint["修改后权利要求形式审查（确定性）：编号连续、引用方向、多项从属引用基础；未修改权项的答复标注检查对象来源"]
   legal_gaps["法条缺口汇总：答复规范检查与修改依据检查对应法条的通过/未通过/未评估状态"]
   approval["人工确认答复书"]
   dispute-framing --> parse
@@ -26,6 +27,7 @@ flowchart TD
   slop_gate --> adversary-review
   adversary-review --> response_check
   response_check --> amendment_basis
-  amendment_basis --> legal_gaps
+  amendment_basis --> claim_lint
+  claim_lint --> legal_gaps
   legal_gaps --> approval
   slop_gate -.-> draft

@@ -13,6 +13,7 @@ const PACKAGE_ATOMS = [
   'draft-specification',
   'spec-check',
   'response-check',
+  'response-ledger',
   'eligibility',
   'legal-gaps',
 ]

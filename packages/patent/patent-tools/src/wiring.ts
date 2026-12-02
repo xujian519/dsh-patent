@@ -87,6 +87,7 @@ import { draftSpecificationAtom, DraftSpecificationHandler } from './atoms/draft
 import { figureAnalysisAtom, FigureAnalysisHandler } from './atoms/figure-analysis.ts'
 import { specCheckAtom, SpecCheckHandler } from './atoms/spec-check.ts'
 import { responseCheckAtom, ResponseCheckHandler } from './atoms/response-check.ts'
+import { responseLedgerAtom, ResponseLedgerHandler } from './atoms/response-ledger.ts'
 import { eligibilityAtom, EligibilityHandler } from './atoms/eligibility.ts'
 import { legalGapsAtom, LegalGapsHandler } from './atoms/legal-gaps.ts'
 import { admissibilityAtom, AdmissibilityHandler } from './atoms/admissibility.ts'
@@ -781,6 +782,7 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     { atom: figureAnalysisAtom, handler: new FigureAnalysisHandler() },
     { atom: specCheckAtom, handler: new SpecCheckHandler() },
     { atom: responseCheckAtom, handler: new ResponseCheckHandler() },
+    { atom: responseLedgerAtom, handler: new ResponseLedgerHandler() },
     { atom: eligibilityAtom, handler: new EligibilityHandler() },
     { atom: legalGapsAtom, handler: new LegalGapsHandler() },
     { atom: admissibilityAtom, handler: new AdmissibilityHandler() },

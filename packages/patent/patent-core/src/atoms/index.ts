@@ -127,6 +127,7 @@ export function registerBuiltinAtoms(): void {
   globalAtomRegistry.register(builtin.draftReviewAtom)
   globalAtomRegistry.register(builtin.revisionLedgerAtom)
   globalAtomRegistry.register(builtin.draftQualityLedgerAtom)
+  globalAtomRegistry.register(builtin.claimLintAtom)
 
   globalStageHandlerRegistry.register(new builtin.SearchHandler())
   globalStageHandlerRegistry.register(new builtin.ExtractHandler())
@@ -162,4 +163,5 @@ export function registerBuiltinAtoms(): void {
   globalStageHandlerRegistry.register(new builtin.DraftReviewHandler())
   globalStageHandlerRegistry.register(new builtin.RevisionLedgerHandler())
   globalStageHandlerRegistry.register(new builtin.DraftQualityLedgerHandler())
+  globalStageHandlerRegistry.register(new builtin.ClaimLintHandler())
 }

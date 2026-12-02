@@ -74,6 +74,7 @@ const REGISTERED_ATOMS = [
   'citation-check',
   'claim-breadth',
   'claim-chart',
+  'claim-lint',
   'claim-strategy',
   'compare',
   'conflicting-application',

@@ -232,6 +232,8 @@ export type WorkflowRunOptions = {
   persist?: WorkflowRunStore
   /** 持久化键（runId），用于区分同一 manifest 的多次执行；缺省 manifestId。 */
   runId?: string
+  /** 本次运行使用的计划标识；计划编译启用时由调用方传入并写入运行结果。 */
+  planId?: PatentPlanId
   /** 并行窗口上限（连续、同 atom、无 retry 的阶段并行数）；缺省 4。 */
   maxParallelStages?: number
   /**

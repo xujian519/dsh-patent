@@ -157,7 +157,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 <a id="workflow-plan-compilation"></a>
 ## 计划编译
 
-`compilePlan(base, signal, coverage, options)` 把基础 `WorkflowManifest` 与确定性理由信号编译成一份更小、但仍包含全部必经阶段的 manifest。`WorkflowStage.selection` 声明计划可以删减的阶段：`analysis` 阶段在任一 `requiresGrounds` 被主张时执行，`dependent` 阶段在任一 `requiresStages` 执行时执行，未标注的阶段一律视为 mandatory。`coverage` 把每个理由 id 映射为 `{ analyzedBy }` 或 `{ handledBy: 'draft' | 'deterministic' }`；信号为空或全部为否定表述时回退为执行全部分析阶段，理由不在表中时同样回退，而不是被静默丢弃。编译器把 `consumes`、`approval-gate.review_keys` 与 `citation-check.ref_text_keys` 过滤为已执行阶段，校验基础与编译后的 manifest，并返回 `PlanSelection`；同一信号与阶段集得到稳定的 `planId`。它不调用模型、不写文件，也不修改基础 manifest。
+`compilePlan(base, signal, coverage, options)` 把基础 `WorkflowManifest` 与确定性理由信号编译成一份更小、但仍包含全部必经阶段的 manifest。`WorkflowStage.selection` 声明计划可以删减的阶段：`analysis` 阶段在任一 `requiresGrounds` 被主张时执行，`dependent` 阶段在任一 `requiresStages` 执行时执行，未标注的阶段一律视为 mandatory。`coverage` 把每个理由 id 映射为 `{ analyzedBy }` 或 `{ handledBy: 'draft' | 'deterministic' }`；信号为空或全部为否定表述时回退为执行全部分析阶段，理由不在表中时同样回退，而不是被静默丢弃。编译器把 `consumes`、`approval-gate.review_keys` 与 `citation-check.ref_text_keys` 过滤为已执行阶段，校验基础与编译后的 manifest，并返回 `PlanSelection`；同一信号与阶段集得到稳定的 `planId`。`coverageForProgram` 提供每个内置程序的逐理由覆盖表，`resolvePlanProgram`/`derivePlanSignal` 从 `grounds` 原子读取的同一份正文推导程序类型与信号。它不调用模型、不写文件，也不修改基础 manifest。
 
 <a id="model-experience"></a>
 ## Model Experience

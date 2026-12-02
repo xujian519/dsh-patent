@@ -4537,7 +4537,7 @@ export type TargetOffice = (typeof TARGET_OFFICES)[number]
 
 ## `@deepseek-ai/dsh-patent-workflow`
 
-- `source`: [`packages/patent/patent-workflow/src/index.ts:47`](../packages/patent/patent-workflow/src/index.ts)
+- `source`: [`packages/patent/patent-workflow/src/index.ts:49`](../packages/patent/patent-workflow/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -4548,6 +4548,11 @@ export interface Config {
    * 都不允许。
    */
   maxRounds?: number
+  /**
+   * 计划编译模式：off 关闭；shadow 只记录不改变执行；enforce 执行编译结果。
+   * 缺省 off；部署可在预设里逐级开启。
+   */
+  planCompilation?: 'off' | 'shadow' | 'enforce'
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-workflow -->

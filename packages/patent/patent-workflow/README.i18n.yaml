@@ -12,8 +12,8 @@
   en: 642140cd5c5d7cc3
   zh: f24c7bbd3ba55761
 /deepseek-ai-dsh-patent-workflow/table-of-contents:
-  en: f07f90ed00e76f5c
-  zh: c28faf93dbce08cc
+  en: 609416b96bb5024f
+  zh: aeb733c6a176fbf2
 /deepseek-ai-dsh-patent-workflow/service:
   en: 5e65227760af00fb
   zh: a16fb7181edda1c9
@@ -36,14 +36,17 @@
   en: 7229f5a3c71f85b6
   zh: 443203dcdf140442
 /deepseek-ai-dsh-patent-workflow/configuration:
-  en: 0402a5d6e7eed364
-  zh: 22736f5123468690
+  en: 032337afcf9f980b
+  zh: 712b8a28dc945ad6
+/deepseek-ai-dsh-patent-workflow/plan-compilation:
+  en: c7c9cb95d30cc80b
+  zh: 34eae1a1820c51b8
 /deepseek-ai-dsh-patent-workflow/model-experience:
-  en: 0ba25b5139e30c05
-  zh: 0ba25b5139e30c05
+  en: b1a29b8ff84b169b
+  zh: 26bd883701ac2ce1
 /deepseek-ai-dsh-patent-workflow/model-experience/kv-cache-effect:
-  en: f5e39b2fe9f05b72
-  zh: 6f74c1f7b6319753
+  en: 5e36cb6f22845d1d
+  zh: 716f137005d9d04a
 /deepseek-ai-dsh-patent-workflow/known-limitations-and-deferred-work:
   en: 2f1e2aa56b1e716f
   zh: 19438f8bd5d28926

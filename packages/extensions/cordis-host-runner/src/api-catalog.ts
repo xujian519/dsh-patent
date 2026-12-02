@@ -3538,6 +3538,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the run result (also persisted via options.persist when given).',
       },
       {
+        signature: 'appendPlanCompiledEvent( agent: PatentAgent | undefined, selection: PlanSelection, runId?: string, ): void',
+        description: 'Append one compiled plan to the calling agent\'s session as an ignorable record.',
+        parameters: [{ name: 'agent', description: 'session-owning agent; when absent nothing is logged.' }, { name: 'selection', description: 'the compiled plan selection.' }, { name: 'runId', description: 'caller-supplied run identity, when any.' }],
+      },
+      {
         signature: 'async runPlantask( agent: PatentAgent, caseId: string, planSteps: string[], options?: PlantaskRunOptions, ): Promise<PlantaskRunResult>',
         description: 'Drive a plantask plan through planning → awaiting_approval → executing. The awaiting_approval gate resolves through ctx.get(\'approval\'); without an approval service the plan fails closed (replanning with a feedback) rather than auto-approving. Set options.autoApprove to false to leave the plan pending for an out-of-band approve/reject.',
         parameters: [{ name: 'agent', description: 'the agent whose session records the patent/plantask events.' }, { name: 'caseId', description: 'case identity keying the tracked pending plantask.' }, { name: 'planSteps', description: 'the ordered plan steps to sync into tasks (non-empty).' }, { name: 'options', description: 'autoApprove and approvalReason.' }],
@@ -14316,7 +14321,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunOptions',
-    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
+    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
   },
   {
     name: 'WorkflowRunRecovery',

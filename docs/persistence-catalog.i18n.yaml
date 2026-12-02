@@ -9,8 +9,8 @@
   en: 1387c4505dde2faf
   zh: 48570fa1c13d6910
 /session-persistence-event-catalog/persistence-type-fingerprints:
-  en: 1d3bffd243f188ac
-  zh: 8c2fd548281e3393
+  en: 7e2d4a12a2393c69
+  zh: 5130323831735c1a
 /session-persistence-event-catalog/event-envelope:
   en: 06295081308718f6
   zh: fe03d5861148691b
@@ -156,20 +156,23 @@
   en: d845f7ccdcf75e7b
   zh: d845f7ccdcf75e7b
 /session-persistence-event-catalog/events/patent/patent-evidence-ledger-log-only:
-  en: 724f65d8ff28a727
-  zh: 0d161344bc767be8
+  en: 1161a185919dd5ca
+  zh: 3676f918dcb65bfc
 /session-persistence-event-catalog/events/patent/patent-legal-gaps-log-only:
-  en: e74f906fb56b16e9
-  zh: 99041f3089e58dd4
+  en: 1d0062a269949176
+  zh: faec5e19c11be9e3
 /session-persistence-event-catalog/events/patent/patent-model-call-log-only:
-  en: 1a7af37067802320
-  zh: c91b479b99e13a99
+  en: 0c63f2fdeb4207ea
+  zh: 8d1b95d1dc440bca
+/session-persistence-event-catalog/events/patent/patent-plan-compiled-log-only:
+  en: 406e1495b533fd9c
+  zh: 9c3bb5fc251ee2cd
 /session-persistence-event-catalog/events/patent/patent-plantask-log-only:
-  en: 7bffe2ab0f26a189
-  zh: 8d06daec8abe673d
+  en: 5f11a05bdcd91a41
+  zh: 314ea5a756130ca4
 /session-persistence-event-catalog/events/patent/patent-workflow-run-log-only:
-  en: 790b29f18f85ffca
-  zh: 6a0ef00b87a88ebc
+  en: 226a6a0a3e6ea074
+  zh: 21c25b73e4c9fdbb
 /session-persistence-event-catalog/events/patent-teams:
   en: 7377113bc047a0f5
   zh: 7377113bc047a0f5
@@ -444,14 +447,20 @@
   en: 6f593346aae4b2dc
   zh: 6f593346aae4b2dc
 /session-persistence-event-catalog/resolved-persistence-types/agent-request-error:
-  en: 81666a449ca0246d
-  zh: 81666a449ca0246d
+  en: 73a1322acd4e5cee
+  zh: 73a1322acd4e5cee
+/session-persistence-event-catalog/resolved-persistence-types/all-unknown-ground:
+  en: 6cc06ca850b671c7
+  zh: 6cc06ca850b671c7
 /session-persistence-event-catalog/resolved-persistence-types/allowed-once:
   en: 6c3effe2abc1aa53
   zh: 6c3effe2abc1aa53
 /session-persistence-event-catalog/resolved-persistence-types/always:
-  en: 4cdaf9853769f3da
-  zh: 4cdaf9853769f3da
+  en: bdb473d32bb38e9a
+  zh: bdb473d32bb38e9a
+/session-persistence-event-catalog/resolved-persistence-types/analyzed:
+  en: 2dbaa4afaf2a6ce7
+  zh: 2dbaa4afaf2a6ce7
 /session-persistence-event-catalog/resolved-persistence-types/answered:
   en: 9b5e8719c6d3d7ff
   zh: 9b5e8719c6d3d7ff
@@ -627,8 +636,14 @@
   en: 96f8cc5bfe68cf1e
   zh: 96f8cc5bfe68cf1e
 /session-persistence-event-catalog/resolved-persistence-types/edit:
-  en: a08ecadc79d2d6d6
-  zh: a08ecadc79d2d6d6
+  en: 4040d4df0690fc7d
+  zh: 4040d4df0690fc7d
+/session-persistence-event-catalog/resolved-persistence-types/empty-signal:
+  en: b842ee56b75952e1
+  zh: b842ee56b75952e1
+/session-persistence-event-catalog/resolved-persistence-types/enforce:
+  en: 34b553a886d1ef6e
+  zh: 34b553a886d1ef6e
 /session-persistence-event-catalog/resolved-persistence-types/error:
   en: 0a0098cf30464dcf
   zh: 0a0098cf30464dcf
@@ -684,8 +699,20 @@
   en: cd3559a4804fcba8
   zh: cd3559a4804fcba8
 /session-persistence-event-catalog/resolved-persistence-types/goal-change:
-  en: e5e7c4f446a163b5
-  zh: e5e7c4f446a163b5
+  en: 9c089d401ea1ad03
+  zh: 9c089d401ea1ad03
+/session-persistence-event-catalog/resolved-persistence-types/ground-not-asserted:
+  en: 5c8121edf154b5ed
+  zh: 5c8121edf154b5ed
+/session-persistence-event-catalog/resolved-persistence-types/grounds-text:
+  en: 799061afb57a84a6
+  zh: 799061afb57a84a6
+/session-persistence-event-catalog/resolved-persistence-types/handled-by-deterministic:
+  en: bae23ff68dde35ee
+  zh: bae23ff68dde35ee
+/session-persistence-event-catalog/resolved-persistence-types/handled-by-draft:
+  en: 9b2e1d9c007263be
+  zh: 9b2e1d9c007263be
 /session-persistence-event-catalog/resolved-persistence-types/held-in:
   en: d366686c05b46f57
   zh: d366686c05b46f57
@@ -744,8 +771,11 @@
   en: 61de2b0c9de8c15b
   zh: 61de2b0c9de8c15b
 /session-persistence-event-catalog/resolved-persistence-types/initial:
-  en: 7bd0aa240f51541f
-  zh: 7bd0aa240f51541f
+  en: 4b8bf53da1dd7ce4
+  zh: 4b8bf53da1dd7ce4
+/session-persistence-event-catalog/resolved-persistence-types/input:
+  en: e3a3918b055345ab
+  zh: e3a3918b055345ab
 /session-persistence-event-catalog/resolved-persistence-types/instruction-following:
   en: b434faee183024c4
   zh: b434faee183024c4
@@ -807,11 +837,23 @@
   en: 94be52959bb8480d
   zh: 94be52959bb8480d
 /session-persistence-event-catalog/resolved-persistence-types/next-turn:
-  en: 3f8e2f458d4229de
-  zh: 3f8e2f458d4229de
+  en: 489315c644f3f836
+  zh: 489315c644f3f836
+/session-persistence-event-catalog/resolved-persistence-types/no-executed-dependency:
+  en: 97e563b2481202b5
+  zh: 97e563b2481202b5
+/session-persistence-event-catalog/resolved-persistence-types/none:
+  en: 31ed78a112a008ae
+  zh: 31ed78a112a008ae
 /session-persistence-event-catalog/resolved-persistence-types/normal:
-  en: 005dea2ea78fc1d6
-  zh: 005dea2ea78fc1d6
+  en: 8f43e99c9bc1c703
+  zh: 8f43e99c9bc1c703
+/session-persistence-event-catalog/resolved-persistence-types/not-analyzed:
+  en: afa136d2fc22c139
+  zh: afa136d2fc22c139
+/session-persistence-event-catalog/resolved-persistence-types/not-applicable:
+  en: 9684782c5f9a1f1f
+  zh: 9684782c5f9a1f1f
 /session-persistence-event-catalog/resolved-persistence-types/notice:
   en: 00df59bcc5c6edbb
   zh: 00df59bcc5c6edbb
@@ -867,8 +909,11 @@
   en: 563eba08b270aa98
   zh: 563eba08b270aa98
 /session-persistence-event-catalog/resolved-persistence-types/patent-model-call:
-  en: cfac66e6515aacf7
-  zh: cfac66e6515aacf7
+  en: f227963e8de03eaf
+  zh: f227963e8de03eaf
+/session-persistence-event-catalog/resolved-persistence-types/patent-plan-compiled:
+  en: 158b5dec3caebbbf
+  zh: 158b5dec3caebbbf
 /session-persistence-event-catalog/resolved-persistence-types/patent-plantask:
   en: 4057a29f873f902c
   zh: 4057a29f873f902c
@@ -1053,8 +1098,11 @@
   en: 1e5fb67af2382e55
   zh: 1e5fb67af2382e55
 /session-persistence-event-catalog/resolved-persistence-types/set:
-  en: 8e70b63b25a29f58
-  zh: 8e70b63b25a29f58
+  en: c8ec88a92b727738
+  zh: c8ec88a92b727738
+/session-persistence-event-catalog/resolved-persistence-types/shadow:
+  en: 76305d57d54938c4
+  zh: 76305d57d54938c4
 /session-persistence-event-catalog/resolved-persistence-types/share-viewer:
   en: 5064cd9174ff4a96
   zh: 5064cd9174ff4a96
@@ -1239,8 +1287,11 @@
   en: 21f8a990394a8c39
   zh: 21f8a990394a8c39
 /session-persistence-event-catalog/resolved-persistence-types/user-command:
-  en: 93b7319e537fc1dc
-  zh: 93b7319e537fc1dc
+  en: f0ceb27636c869f1
+  zh: f0ceb27636c869f1
+/session-persistence-event-catalog/resolved-persistence-types/user-excluded:
+  en: 7169387b2679bb92
+  zh: 7169387b2679bb92
 /session-persistence-event-catalog/resolved-persistence-types/user-question-reply:
   en: ce169abc5bc0ad1f
   zh: ce169abc5bc0ad1f
@@ -1527,20 +1578,23 @@
   en: 5ce873ea9f5a2c67
   zh: 48ca6a7fcac53304
 /session-persistence-event-catalog/resolved-persistence-types/patentevidenceledgerevent:
-  en: e16c9b16ccb7d329
-  zh: 1d5d7c7776ec36c6
+  en: c4ccdc4aa68ce170
+  zh: c60bf78ae1a24cf1
 /session-persistence-event-catalog/resolved-persistence-types/patentlegalgapsevent:
-  en: 1fca5ded5679bf48
-  zh: f5a6b2cae4b27d01
+  en: 86abc9d3e0106662
+  zh: 24248701fc8762b6
 /session-persistence-event-catalog/resolved-persistence-types/patentmodelcallevent:
-  en: d32c202b04c5cb5d
-  zh: 2c75621b0332db3d
+  en: 5b6f2f7fdf79fa9b
+  zh: 1afa20ac66fa1b0b
 /session-persistence-event-catalog/resolved-persistence-types/patentmodelusage:
-  en: d10296b1bcd5503e
-  zh: c6332d8a8efd209f
+  en: 2a2b906994822d2d
+  zh: 24cdced676de8805
+/session-persistence-event-catalog/resolved-persistence-types/patentplancompiledevent:
+  en: 531d8aca1f22bc82
+  zh: ee461c9e68dd1ca2
 /session-persistence-event-catalog/resolved-persistence-types/patentplantaskevent:
-  en: 26f2bc49b5514333
-  zh: bf2eae84aaf290bb
+  en: d5ed9e45b8492184
+  zh: 946842043f361567
 /session-persistence-event-catalog/resolved-persistence-types/patentteamsmemberaddeddata:
   en: 5bbb219dddce7887
   zh: 3c5dc898ba29b9ec
@@ -1572,11 +1626,32 @@
   en: 26d77feafbe1e7b8
   zh: 4f62be5984da2620
 /session-persistence-event-catalog/resolved-persistence-types/patentworkflowrunevent:
-  en: ca9047f50047d1bb
-  zh: 564b664569214189
+  en: c9c77e6f74d57960
+  zh: edb6f228fed0c583
 /session-persistence-event-catalog/resolved-persistence-types/pipelinestate:
-  en: 335a92c246de421d
-  zh: 747c6c4e4c76ce4d
+  en: 6059f5fea12dbfaf
+  zh: 9c15167064ee856a
+/session-persistence-event-catalog/resolved-persistence-types/planfallback:
+  en: 6a8bcb80ee9279ca
+  zh: 687a8da7fe3fbf53
+/session-persistence-event-catalog/resolved-persistence-types/plangrounddisposition:
+  en: dc3c5cf557f52c66
+  zh: de3d11c3fe378267
+/session-persistence-event-catalog/resolved-persistence-types/plangroundrecord:
+  en: 1c162cf151983c39
+  zh: c4bb55174d188dfc
+/session-persistence-event-catalog/resolved-persistence-types/plangroundrecord~2:
+  en: ca053ac851065769
+  zh: d3ecdd142c03065a
+/session-persistence-event-catalog/resolved-persistence-types/planskipreason:
+  en: e77bba63f5dcb814
+  zh: 9907b23ded9c5573
+/session-persistence-event-catalog/resolved-persistence-types/planskippedstage:
+  en: 9bb1edf0eb921273
+  zh: a3d95bc124ddfce4
+/session-persistence-event-catalog/resolved-persistence-types/planskippedstage~2:
+  en: 90f663215b3e7761
+  zh: 54bb37e1d5c61717
 /session-persistence-event-catalog/resolved-persistence-types/plantask:
   en: 1cd7d6b1c8894c47
   zh: 060cea33a0aca9d6
@@ -1797,17 +1872,17 @@
   en: 9efb34ef00eb4ca0
   zh: 28764e552ab8771e
 /session-persistence-event-catalog/resolved-persistence-types/workflowinterrupt:
-  en: 4a8660cc4de8618e
-  zh: 76903a1485ebad64
+  en: 98c4f2b7cc2d1e45
+  zh: 3779f6e0b11db0fe
 /session-persistence-event-catalog/resolved-persistence-types/workflowmaterialsummary:
-  en: bb3ed8897ad1f6d4
-  zh: 5f7cd0ea16a90c17
+  en: 09afe6151db7397d
+  zh: b0d0ed3e16fe9f88
 /session-persistence-event-catalog/resolved-persistence-types/workflowrunrecovery:
-  en: be31cb855d2a03cb
-  zh: c62b60f1cfac22de
+  en: 8de57bae9dcaba4f
+  zh: 70541f27a5fc1185
 /session-persistence-event-catalog/resolved-persistence-types/workflowstageresult:
-  en: f58cc4a6aba71e1d
-  zh: e4f2702b6706cac2
+  en: f15d20bb2f27d45e
+  zh: 59ed159bf8416fa6
 /session-persistence-event-catalog/resolved-persistence-types/workflowstageresult~2:
   en: 9a0bbdc586b3ba3b
   zh: 2af20ed5e3d4da7f
@@ -1854,27 +1929,33 @@
   en: 399ef28f15cf04c1
   zh: b5a628ec61a2184a
 /session-persistence-event-catalog/resolved-persistence-types/tuple-1-positions~3:
-  en: d4d63e6e0832fd5b
-  zh: 3af90f9fc14f48da
+  en: aeb8336ebc943378
+  zh: be3607da1042ee99
 /session-persistence-event-catalog/resolved-persistence-types/union-2-variants:
+  en: 75b6a9e91ba54fad
+  zh: 0ec1309f0ea5cc98
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~2:
   en: aaf854ce6d812a9e
   zh: 9d2da7d5d1a36bd0
-/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~2:
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~3:
   en: 87b1b6c5c766e621
   zh: c595e75a5612c410
-/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~3:
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~4:
   en: 4a1acf31ea15d403
   zh: d1ebe94ffd308763
-/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~4:
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~5:
   en: 4318d8c6211d4e95
   zh: d08f3f8c11c32506
-/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~5:
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~6:
   en: 7addfb4f66cd0134
   zh: 1f5a25350eb29fca
-/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~6:
-  en: b38bf1de669330ff
-  zh: 6b3ab76ffb885c52
 /session-persistence-event-catalog/resolved-persistence-types/union-2-variants~7:
+  en: a7d0b4b1ee802601
+  zh: c23b816feafadb03
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~8:
+  en: 2be66008d754938a
+  zh: 2421af11bcb63cc6
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~9:
   en: be795309426f9e0a
   zh: dffa25c95775302e
 /session-persistence-event-catalog/resolved-persistence-types/union-3-variants:
@@ -2745,8 +2826,11 @@
   en: a59740595059df31
   zh: 194caf17818de70e
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-model-call:
-  en: 71c25a65bc8e531d
-  zh: f0a9311d9e5b2de9
+  en: dfc7655a64a2e3a1
+  zh: 3c1d77e7a20026ad
+/session-persistence-event-catalog/resolved-persistence-types/type-patent-plan-compiled:
+  en: 8ed6fc9b39cfd442
+  zh: 9f831fb07a979c76
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-plantask:
   en: c0c4a0e0fcaa949e
   zh: 444146c3dfcdaa7f

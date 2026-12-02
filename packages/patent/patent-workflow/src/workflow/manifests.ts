@@ -786,6 +786,7 @@ function buildContestedManifest(options: ContestedManifestOptions): WorkflowMani
       {
         id: 'novelty',
         strategy: 'chain',
+        selection: { kind: 'analysis', requiresGrounds: ['novelty'] },
         description: '新颖性单独对比（单篇全覆盖）',
         consumes: ['dispute-framing-refine', 'grounds', 'claim-chart'],
         guidance: [
@@ -799,6 +800,7 @@ function buildContestedManifest(options: ContestedManifestOptions): WorkflowMani
       {
         id: 'inventiveness',
         strategy: 'chain',
+        selection: { kind: 'analysis', requiresGrounds: ['inventiveness'] },
         description: '三步法创造性分析',
         consumes: ['dispute-framing-refine', 'grounds', 'claim-chart'],
         guidance: [
@@ -821,6 +823,7 @@ function buildContestedManifest(options: ContestedManifestOptions): WorkflowMani
         strategy: 'chain',
         description: '引用真实性校验（确定性）：新颖性/创造性结论引用的 D 标号与专利号须在证据清单中接地',
         atom: 'citation-check',
+        selection: { kind: 'dependent', requiresStages: ['novelty', 'inventiveness'] },
         params: { ref_text_keys: ['novelty', 'inventiveness'] },
       },
       {

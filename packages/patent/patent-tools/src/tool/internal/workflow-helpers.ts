@@ -31,6 +31,7 @@ import {
   parseConsumeRef,
   type AtomRegistry,
   type PatentModelPort,
+  type PatentPlanId,
   type PipelineState,
   type StageExecutor,
   type StageHandlerRegistry,
@@ -130,17 +131,20 @@ interface WorkflowRunPersistTarget {
  * @param caseId - optional case identity keying the run.
  * @param manifestId - the manifest id used in the run key.
  * @param cwd - the working directory.
+ * @param planId - compiled-plan identity; its digest suffix distinguishes plan variants.
  * @returns the target, or undefined when caseId is absent.
  */
 export function resolveRunPersistTarget(
   caseId: string | undefined,
   manifestId: string,
   cwd: string,
+  planId?: PatentPlanId,
 ): WorkflowRunPersistTarget | undefined {
   if (caseId === undefined) return undefined
+  const base = `${caseKeyOf(caseId)}__${manifestId}`
   return {
     runsDir: resolveWorkflowRunsDir(caseId, cwd),
-    runId: `${caseKeyOf(caseId)}__${manifestId}`,
+    runId: planId === undefined ? base : `${base}__${planId.slice(-12)}`,
   }
 }
 
@@ -203,6 +207,8 @@ interface RunWorkflowWithPersistOptions {
   run?: ManifestRunner
   /** Calling agent, forwarded to a service executor that records the run. */
   agent?: PatentAgent
+  /** Plan identity; when set, the run key includes a short plan suffix. */
+  planId?: PatentPlanId
 }
 
 /** Automatic resume source for a persisted workflow run. */
@@ -251,7 +257,7 @@ export async function runWorkflowWithPersist(
   executor: StageExecutor,
   opts: RunWorkflowWithPersistOptions,
 ): Promise<PersistedWorkflowRun> {
-  const baseTarget = resolveRunPersistTarget(opts.caseId, manifest.id, opts.cwd)
+  const baseTarget = resolveRunPersistTarget(opts.caseId, manifest.id, opts.cwd, opts.planId)
   const store = baseTarget === undefined ? undefined : new JsonFileWorkflowRunStore(baseTarget.runsDir)
   let persistTarget = baseTarget
   let resumeFrom: WorkflowRunResult | undefined
@@ -277,6 +283,7 @@ export async function runWorkflowWithPersist(
     ...(opts.approvalGrants !== undefined && opts.approvalGrants.length > 0
       ? { approvalGrants: opts.approvalGrants }
       : {}),
+    ...(opts.planId !== undefined ? { planId: opts.planId } : {}),
     ...(resumeFrom !== undefined ? { resumeFrom } : {}),
   }
   const result = opts.run === undefined
@@ -297,6 +304,8 @@ interface RenderWorkflowResultTextOptions {
   persistNote: string
   /** Resume or full-rerun explanation after approveStageIds was supplied. */
   resumeNote?: string
+  /** One-line compiled-plan summary, when a plan was compiled. */
+  planNote?: string
   /** Deterministic rule-gate section (kept empty in this port). */
   checkSection: string
   /** Optional approval-gate interrupt note. */
@@ -315,6 +324,7 @@ export function renderWorkflowResultText(opts: RenderWorkflowResultTextOptions):
   const checkLines = opts.checkSection !== '' ? [opts.checkSection] : []
   return [
     `${opts.toolName}(${opts.result.manifestId}): ${opts.result.summary}`,
+    ...(opts.planNote !== undefined ? [opts.planNote] : []),
     ...opts.stageLines,
     ...(opts.interruptNote !== undefined ? [opts.interruptNote] : []),
     ...(opts.resumeNote !== undefined ? [opts.resumeNote] : []),
@@ -391,6 +401,8 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions {
   requester?: string
   /** Applicant of the rejected application or patentee (mapped to patentee). */
   patentee?: string
+  /** Text used to identify asserted grounds (mapped to grounds_text; the grounds atom prefers it over `input`). */
+  groundsText?: string
 }
 
 /**
@@ -414,6 +426,7 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
   return {
     ...(opts.caseId !== undefined ? { caseId: opts.caseId } : {}),
     input: opts.input,
+    ...(opts.groundsText !== undefined ? { grounds_text: opts.groundsText } : {}),
     text: opts.input,
     source_text: opts.input,
     extraction_input: opts.input,

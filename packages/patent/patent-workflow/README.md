@@ -17,6 +17,7 @@ Service Definition for the patent execution pipeline (`ctx.patentWorkflow`): the
 - [Case-docket issues](#case-docket-issues)
 - [Approval wiring](#approval-wiring)
 - [Configuration](#configuration)
+- [Plan compilation](#plan-compilation)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 
@@ -69,6 +70,7 @@ Sati's `approval_pending` event plus `approvalDecide` command maps to the `appro
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `maxRounds` | `3` | Planning rounds one case may spend on replanning. At the cap, rejection feedback can no longer drive `replanning`: the plan goes to `finished` and the result carries `roundCapExhausted: true`. `0` allows no replanning at all. |
+| `planCompilation` | `'off'` | `off` runs the base manifest; `shadow` compiles and records a plan without applying it; `enforce` runs the compiled manifest. |
 
 Rounds count per `caseId`, and the registration clears once a plan reaches `finished`, so a case can be planned again from scratch. The counter lives in the service and is not persisted, so a process restart starts the count over.
 
@@ -77,13 +79,19 @@ Rounds count per `caseId`, and the registration clears once a plan reaches `fini
 | `runPlantask` | `autoApprove` | `true` | When false, leave the plan pending for out-of-band `approve`/`reject`. |
 | `runPlantask` | `approvalReason` | (none) | Human-readable reason given to the approval answerer. |
 
+## Plan compilation
+
+`Config.planCompilation` selects whether a manifest run may compile a deterministic plan before executing. The invalidation and reexamination manifests annotate `novelty` and `inventiveness` as `analysis` stages and `citation-check` as a `dependent` stage; every unannotated stage is mandatory and cannot be removed. `@deepseek-ai/dsh-patent-core`'s `coverageForProgram` maps each statutory ground to an analysis stage or to `draft`/deterministic handling, so a ground without a dedicated stage never triggers a full fallback.
+
+A run compiles from the text the `grounds` atom reads (`grounds_text`, else `input`), so the compiler and the stage agree. An empty signal, an all-negated signal, or an unregistered ground falls back to running every analysis stage; a compilation error also falls back to the base manifest. `shadow` records the selection without applying it; `enforce` runs the compiled manifest. The selection is appended before the run as the ignorable `patent/plan-compiled` event, the run result carries `planId`, and `legal-gaps` reports a skipped ground as `not-selected` instead of `not-assessed`.
+
 ## Model Experience
 
-None, as the pipeline executes work for the tool layer; tool schemas, results, and approval prompts are owned by dsh-patent-tools and the interaction seam.
+None, as the pipeline executes work for the tool layer; tool schemas, results, and approval prompts are owned by dsh-patent-tools and the interaction seam. A manifest run renders one plan line when a plan was compiled, and an enforced plan removes the skipped analysis stages from the draft's upstream context.
 
 #### KV Cache effect
 
-Independent; the pipeline registers no prompt, tool schema, or result of its own.
+Independent for the service; an enforced plan changes the draft prompt's upstream context, so its prefix differs from a full-manifest run, and the plan note adds one line.
 
 ## Known Limitations and Deferred Work
 

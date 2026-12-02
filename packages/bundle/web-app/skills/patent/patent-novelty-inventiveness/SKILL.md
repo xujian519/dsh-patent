@@ -35,7 +35,7 @@ description: 专利新颖性（单独对比）与创造性（三步法）分析�
 
 ## 收口校验
 
-分析完成后调用 patent_workflow（manifestId 为 patent_novelty_v1 或 patent_inventiveness_v1）按阶段收口；确定性规则门（rule_check，scope: 'patent-analysis'）通过方可交付。
+分析完成后调用 patent_workflow_run（manifestId 为 patent_novelty_v1 或 patent_inventiveness_v1）按阶段收口；`patent_workflow` 是 recap 模式，只校验并汇总宿主提供的阶段文本，不执行阶段，交付前置门禁不认它的记录。确定性规则门（rule_check，scope: 'patent-analysis'）通过方可交付。
 
 ## 关键原则
 

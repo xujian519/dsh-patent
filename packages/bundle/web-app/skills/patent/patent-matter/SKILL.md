@@ -26,7 +26,7 @@ description: 专利案件管理：可配置工作根目录下的案卷文件夹�
 | 撰写 | 要素拆分、权利要求布局（HITL）、说明书五部分、validate_specification | `03-分析/`、`04-撰写/` |
 | 收口 | `patent_workflow_run`（按案型 manifest）留下 stage 记录 | 工作流 run 记录 |
 | 闸门 | `rule_check`（patent-compliance-review）+ 法条/日期/数字核验（patent-fact-check） | 门禁结论 |
-| 交付 | patent-quality-gate 通过、`render_patent_document` 渲染、`matter_log_append` 登记（含取代链）、工作台桥接 | `05-交付/` 或对应目录产物 |
+| 交付 | patent-quality-gate 通过、`render_patent_document` 渲染、`matter_log_append` 登记（含取代链）、工作台桥接 | 按 patent-workspace-layout 的场景目录：撰写 `04-撰写/`、答复 `05-答复/`、检索 `01-检索/`、分析件 `03-分析/` |
 
 案型差异：答复案把"撰写"换成 OA 解析 + 逐权项修改对照（`patent_oa_response_v1`）；检索/无效/复审/侵权案把"撰写"换成对应技能的分析流程与要素级比对，收口用该案型 manifest；补正案无 manifest 入口，以替换页逐项核验清单替代收口行。无效案代表专利权人（被请求人）时，"撰写"换成答辩流程（见 patent-invalidation-defense），收口仍用 `patent_invalidation_v1`。
 

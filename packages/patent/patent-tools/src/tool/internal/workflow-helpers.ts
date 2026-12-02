@@ -24,6 +24,7 @@ import { recordFlag, recordString, recordText } from './json-read.ts'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
+  caseOutputsDir,
   caseWorkflowRunsDir,
   collectPortText,
   dataBlock,
@@ -33,6 +34,7 @@ import {
   type PatentModelPort,
   type PatentPlanId,
   type PipelineState,
+  type PlanSelection,
   type StageExecutor,
   type StageHandlerRegistry,
   type StageProvider,
@@ -111,6 +113,19 @@ export function resolveWorkflowRunsDir(caseId: string, cwd: string): string {
   return join(cwd, caseWorkflowRunsDir(caseId))
 }
 
+/**
+ * Resolve the case `outputs` directory with the same path conventions as
+ * {@link resolveWorkflowRunsDir}.
+ * @param caseId - the case identity (path form or plain id).
+ * @param cwd - the working directory the relative paths resolve against.
+ * @returns the absolute case outputs directory.
+ */
+function resolveCaseOutputsDir(caseId: string, cwd: string): string {
+  if (isAbsolute(caseId)) return join(caseId, 'outputs')
+  if (caseId.includes('/') || caseId.includes('\\')) return join(cwd, caseId, 'outputs')
+  return join(cwd, caseOutputsDir(caseId))
+}
+
 function caseKeyOf(caseId: string): string {
   if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) {
     return basename(caseId)
@@ -122,6 +137,8 @@ function caseKeyOf(caseId: string): string {
 interface WorkflowRunPersistTarget {
   /** Directory the run JSON and Mermaid diagram land in. */
   runsDir: string
+  /** Case outputs directory receiving the plan selection. */
+  outputsDir: string
   /** Filesystem-safe run key (<caseKey>__<manifestId>). */
   runId: string
 }
@@ -144,27 +161,35 @@ export function resolveRunPersistTarget(
   const base = `${caseKeyOf(caseId)}__${manifestId}`
   return {
     runsDir: resolveWorkflowRunsDir(caseId, cwd),
+    outputsDir: resolveCaseOutputsDir(caseId, cwd),
     runId: planId === undefined ? base : `${base}__${planId.slice(-12)}`,
   }
 }
 
 /**
- * Write the Mermaid plan diagram after a run and return the persistence note.
- * The run JSON is saved inside runWorkflow via the persist option; this only
- * supplements the .mmd and surfaces any persist warning from the result.
+ * Write the Mermaid plan diagram and the compiled plan selection after a run,
+ * and return the persistence note. The run JSON is saved inside runWorkflow via
+ * the persist option; the selection lands in the case `outputs` directory so the
+ * shadow report can aggregate it without reading session logs.
  * @param target - the resolved persistence destination.
  * @param manifest - the manifest whose diagram is rendered.
  * @param result - the run result carrying any persist warning.
+ * @param plan - the compiled plan selection, when the run compiled one.
  * @returns the model-facing persistence note (never throws).
  */
 export async function writeRunArtifacts(
   target: WorkflowRunPersistTarget,
   manifest: WorkflowManifest,
   result: WorkflowRunResult,
+  plan?: PlanSelection,
 ): Promise<string> {
   try {
     await writeFileAtomic(join(target.runsDir, `${target.runId}.mmd`), workflowManifestToMermaid(manifest), { mode: 0o644 })
-    const note = `持久化: ${join(target.runsDir, `${target.runId}.json`)} + ${join(target.runsDir, `${target.runId}.mmd`)}`
+    const planPath = join(target.outputsDir, 'plan-selection.json')
+    if (plan !== undefined) {
+      await writeFileAtomic(planPath, `${JSON.stringify(plan, null, 2)}\n`, { mode: 0o644 })
+    }
+    const note = `持久化: ${join(target.runsDir, `${target.runId}.json`)} + ${join(target.runsDir, `${target.runId}.mmd`)}${plan === undefined ? '' : ` + ${planPath}`}`
     /* v8 ignore next -- the built-in run stores surface no persist warning in this build. */
     return result.persistWarning ? `${note}\n${result.persistWarning}` : note
   } catch (err) {

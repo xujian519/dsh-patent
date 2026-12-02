@@ -689,6 +689,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('failOnRenderFindings', wiring.config.figureFailOnRenderFindings),
     ...defined('minSheetFillRatio', wiring.config.figureMinSheetFillRatio),
     ...defined('minStrokeWidthMm', wiring.config.figureMinStrokeWidthMm),
+    ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
     ...defined('defaultViews', structureViews),
     ...defined('defaultHiddenLineStyle', wiring.config.figureHiddenLineStyle),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',

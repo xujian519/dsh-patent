@@ -55,7 +55,7 @@ AND the component labels and geometry are unchanged.
 
 ### Requirement: Leaders leave hatching clear
 
-A cross-section SHALL drop hatch segments within `figureLeaderClearanceMm` (default 0.5 mm) of any leader after all leaders are placed, because section lines SHALL not obstruct the clear recognition of reference lines (Guidelines Part I Chapter 1 §4.3). The render check SHALL report a leader that crosses a hatch line, or runs within 3 mm of and near-parallel to one, as an advisory `leader-over-hatch` finding, using the same hatch recognition as the adjacent-part check.
+A cross-section SHALL drop hatch segments within `figureLeaderClearanceMm` (default 0.5 mm) of any leader after all leaders are placed, because section lines SHALL not obstruct the clear recognition of reference lines (Guidelines Part I Chapter 1 §4.3). The render check SHALL report a leader that crosses a hatch line, or runs within 3 mm of and near-parallel to one, as an advisory `leader-over-hatch` finding, using the same hatch recognition as the adjacent-part check. Hatching that obstructs a main outline other than a leader SHALL stay a manual delivery-review item; the automatic check does not report it.
 
 #### Scenario: Generation clears the leader corridor
 

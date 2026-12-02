@@ -6,7 +6,7 @@
 
 本页记录五个服务接缝（`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkflow`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——15 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
 
-无效宣告与复审运行同一套对抗骨架——`dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval`——两条链都以一份请求书正文结束，且正文之前已核对受理条件（请求期限、理由援引、一事不再理、主体资格）。
+无效宣告与复审运行同一套对抗骨架——`dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval`——两条链都以一份请求书正文结束，且正文之前已核对受理条件（请求期限、理由援引、一事不再理、主体资格）。两条骨架在运行前编译确定性计划：`novelty` 与 `inventiveness` 是按主张理由选择的分析阶段，`citation-check` 依赖它们，`Config.planCompilation`（缺省 `off`）选择 off/shadow/enforce。选择以可忽略的 `patent/plan-compiled` 事件记录，`legal_gaps` 把被跳过的理由标为 `not-selected`。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -364,6 +364,14 @@ PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), whic
  * @returns the run result (also persisted via options.persist when given).
  */
 async runWorkflow( manifest: WorkflowManifest, wctx: WorkflowContext, executor?: StageExecutor, options?: WorkflowRunOptions, agent?: PatentAgent, ): Promise<WorkflowRunResult>
+
+/**
+ * Append one compiled plan to the calling agent's session as an ignorable record.
+ * @param agent - session-owning agent; when absent nothing is logged.
+ * @param selection - the compiled plan selection.
+ * @param runId - caller-supplied run identity, when any.
+ */
+appendPlanCompiledEvent( agent: PatentAgent | undefined, selection: PlanSelection, runId?: string, ): void
 
 /**
  * Drive a plantask plan through planning → awaiting_approval → executing.

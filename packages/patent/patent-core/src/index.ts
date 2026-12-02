@@ -529,14 +529,26 @@ export {
 
 // Deterministic parsers for procedure documents (office action, invalidation /
 // reexamination / design grounds).
+/** @public */
 export type {
+  DesignInvalidationGround,
+  GroundFinding,
+  InvalidationGround,
   NoticeRejectionGround,
   ParsedOfficeAction,
+  PatentSubject,
+  ReexaminationGround,
+  SharedGround,
 } from './notice/index.ts'
+/** @public */
 export {
   REJECTION_ORDER,
   REJECTION_SHORT_LABELS,
+  detectPatentSubject,
   formatOfficeActionSummary,
+  identifyDesignGrounds,
+  identifyInvalidationGrounds,
+  identifyReexaminationGrounds,
   parseOfficeAction,
 } from './notice/index.ts'
 
@@ -584,6 +596,13 @@ export { clearStageOutputs } from './workflow/stage-outputs.ts'
 export { WorkflowError, isWorkflowStrategy } from './workflow/types.ts'
 export { validateRevisionLog } from './workflow/revision-log.ts'
 /** @public */
+export {
+  coverageForProgram,
+  DESIGN_COVERAGE,
+  INVALIDATION_COVERAGE,
+  REEXAMINATION_COVERAGE,
+} from './workflow/plan-coverage.ts'
+/** @public */
 export { compilePlan } from './workflow/plan-compiler.ts'
 /** @public */
 export { digestPlan, digestSignal, makePlanId } from './workflow/plan-digest.ts'
@@ -604,6 +623,10 @@ export type {
   PlanSkipReason,
   PlanSkippedStage,
 } from './workflow/plan-types.ts'
+/** @public */
+export { derivePlanSignal, resolvePlanProgram } from './workflow/plan-signal.ts'
+/** @public */
+export type { PlanProgram } from './workflow/plan-coverage.ts'
 /** @public */
 export type { StageSelection } from './workflow/types.ts'
 export type {

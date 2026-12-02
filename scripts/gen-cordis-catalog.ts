@@ -1406,6 +1406,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   WorkflowManifest: 'patent workflow manifest is owned by packages/patent/patent-core/src/workflow/types.ts',
   WorkflowRunOptions: 'patent workflow run options are owned by packages/patent/patent-core/src/workflow/types.ts',
   WorkflowRunResult: 'patent workflow run result is owned by packages/patent/patent-core/src/workflow/types.ts',
+  PlanSelection: 'patent plan selection is owned by packages/patent/patent-core/src/workflow/plan-types.ts',
   CaseLawHit: 'service-local case-law search result is owned by packages/patent/patent-knowledge/src/case-law/types.ts',
   CaseLawSearchOptions: 'service-local case-law search options are owned by packages/patent/patent-knowledge/src/case-law/types.ts',
   KnowledgeLawSearchOptions: 'service-local legal search options are owned by packages/patent/patent-knowledge/src/legal/knowledge-law-search.ts',

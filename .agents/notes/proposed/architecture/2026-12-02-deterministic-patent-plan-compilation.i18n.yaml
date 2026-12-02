@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-02-deterministic-patent-plan-compilation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-12-02-deterministic-patent-plan-compilation.md
+/agent-note-deterministic-plan-compilation-for-patent-workflow-manifests:
+  en: 44780fed4ea893dc
+  zh: da75b366a7bf7aa9
+/agent-note-deterministic-plan-compilation-for-patent-workflow-manifests/problem:
+  en: 5bdb9e9ac74c642b
+  zh: 0ffdf3578a5db447
+/agent-note-deterministic-plan-compilation-for-patent-workflow-manifests/proposal:
+  en: d2cccaa975110903
+  zh: be3fd6bbdc57ac3e
+/agent-note-deterministic-plan-compilation-for-patent-workflow-manifests/acceptance-criteria:
+  en: 19f47cef5a20f1f5
+  zh: fbf468167f4206b4
+/agent-note-deterministic-plan-compilation-for-patent-workflow-manifests/risks:
+  en: 091a91749ffe5d28
+  zh: 19a5cf6dbfc6cf80
+/agent-note-deterministic-plan-compilation-for-patent-workflow-manifests/alternatives-considered:
+  en: 92fe196bba0069e5
+  zh: 883d4e5c2b4202ec

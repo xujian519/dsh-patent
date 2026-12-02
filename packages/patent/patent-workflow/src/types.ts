@@ -6,7 +6,12 @@
  */
 
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { PatentModelUsage, WorkflowEvidenceLedger, WorkflowRunResult } from '@deepseek-ai/dsh-patent-core'
+import type {
+  PatentModelUsage,
+  PlanSelection,
+  WorkflowEvidenceLedger,
+  WorkflowRunResult,
+} from '@deepseek-ai/dsh-patent-core'
 import type { PlanTask, PlanTaskState } from './plantask.ts'
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -27,6 +32,14 @@ declare module '@deepseek-ai/dsh-session/types' {
      * @param event - the workflow run result appended to the session log.
      */
     'patent/workflow-run': PatentWorkflowRunEvent
+    /**
+     * A deterministic plan was compiled for a workflow run. Records which
+     * analysis stages the run selected and why the others were skipped, so the
+     * model-visible decision is auditable before the run finishes. Ignorable —
+     * readers that do not understand the plan still reconstruct the run.
+     * @param event - the compiled plan selection appended to the session log.
+     */
+    'patent/plan-compiled': PatentPlanCompiledEvent
     /**
      * The legal-gaps stage finished. Carries the model-visible provision-level
      * report (passed / failed / not assessed with reviewable evidence), so a
@@ -130,6 +143,12 @@ export interface PatentPlantaskEvent {
 
 /** Durable workflow-run result appended to the session log (runId distinguishes repeated runs). */
 export interface PatentWorkflowRunEvent extends WorkflowRunResult {
+  runId?: string
+}
+
+/** Durable compiled-plan record appended before the run starts. */
+export interface PatentPlanCompiledEvent extends PlanSelection {
+  /** Run identity when the caller supplied one. */
   runId?: string
 }
 

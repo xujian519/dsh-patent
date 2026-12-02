@@ -17,6 +17,7 @@ kind: "package-reference"
 - [案卷问题条目](#case-docket-issues)
 - [审批接线](#approval-wiring)
 - [配置](#configuration)
+- [计划编译](#plan-compilation)
 - [Model Experience](#model-experience)
 - [已知局限与延期工作](#known-limitations-and-deferred-work)
 
@@ -73,6 +74,7 @@ Sati 的 `approval_pending` 事件加 `approvalDecide` 命令映射为 `approval
 | 字段 | 默认 | 含义 |
 | --- | --- | --- |
 | `maxRounds` | `3` | 一个案卷可用于重规划的规划轮次。达上限后，拒绝反馈不再能驱动 `replanning`：计划转至 `finished`，结果带 `roundCapExhausted: true`。`0` 表示一次重规划都不允许。 |
+| `planCompilation` | `'off'` | `off` 执行基础 manifest；`shadow` 编译并记录计划但不生效；`enforce` 执行编译后的 manifest。 |
 
 轮次按 `caseId` 累计，计划收到 `finished` 时该登记清零，故同一案卷可从头再规划一轮。计数器在服务里，不入库，进程重启即重新计数。
 
@@ -81,14 +83,21 @@ Sati 的 `approval_pending` 事件加 `approvalDecide` 命令映射为 `approval
 | `runPlantask` | `autoApprove` | `true` | 为 false 时让计划挂起，等待带外 `approve`/`reject`。 |
 | `runPlantask` | `approvalReason` | （无） | 传给审批答案者的人类可读理由。 |
 
+<a id="plan-compilation"></a>
+## 计划编译
+
+`Config.planCompilation` 决定 manifest 运行是否在执行前编译确定性计划。无效与复审 manifest 把 `novelty` 与 `inventiveness` 标为 `analysis` 阶段、`citation-check` 标为 `dependent` 阶段；未标注的阶段一律必经、不可裁剪。`@deepseek-ai/dsh-patent-core` 的 `coverageForProgram` 把每个法定理由映射到专属分析阶段或 `draft`/确定性检查，因此没有专属阶段的理由不会触发全量回退。
+
+运行从 `grounds` 原子读取的同一份正文（`grounds_text`，否则 `input`）推导信号，编译器与阶段判断不会分叉。空信号、全部否定或未登记理由回退为执行全部分析阶段；编译失败也回退到基础 manifest。`shadow` 只记录选择不生效；`enforce` 执行编译结果。选择在运行前以可忽略的 `patent/plan-compiled` 事件追加，运行结果携带 `planId`，`legal-gaps` 把被跳过的理由标为 `not-selected` 而不是 `not-assessed`。
+
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as the pipeline executes work for the tool layer; tool schemas, results, and approval prompts are owned by dsh-patent-tools and the interaction seam.
+None, as the pipeline executes work for the tool layer; tool schemas, results, and approval prompts are owned by dsh-patent-tools and the interaction seam. 编译了计划时，manifest 运行多渲染一行计划摘要；`enforce` 会从撰写阶段的上游上下文中移除被跳过的分析阶段。
 
 #### KV Cache effect
 
-Independent; the pipeline registers no prompt, tool schema, or result of its own.
+Independent; the pipeline registers no prompt, tool schema, or result of its own. `enforce` 会改变撰写提示词的上游上下文，因而其前缀与全量 manifest 运行不同；计划摘要另占一行。
 
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知局限与延期工作

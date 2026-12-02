@@ -88,7 +88,7 @@ export const groundsAtom: Atom = {
   name: 'grounds',
   description: '程序法定理由识别：按 ground_program 选定理由表并标注否定表述（纯函数，不调用模型）',
   category: 'compare',
-  inputSchema: ['input', 'ground_program'],
+  inputSchema: ['input', 'grounds_text', 'ground_program'],
   outputSchema: ['grounds', 'grounds_summary', 'patent_subject'],
 }
 
@@ -137,7 +137,7 @@ export class GroundsHandler implements StageHandler {
       const shown = program.trim().length > 0 ? program : '(缺失)'
       return degraded('grounds', `ground_program 非法: ${shown}（须为 ${GROUND_PROGRAMS.join(' / ')}）`)
     }
-    const text = getStateString(state, 'input')
+    const text = getStateString(state, 'grounds_text') || getStateString(state, 'input')
     if (text.trim().length === 0) {
       return degraded('grounds', '程序文书正文为空（state.input 未提供）')
     }

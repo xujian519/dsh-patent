@@ -6,7 +6,7 @@ The patent subsystem is the native port of the Sati patent domain ([plan](../../
 
 This page documents the five service seams (`ctx.patentData`, `ctx.patentKnowledge`, `ctx.patentTeams`, `ctx.patentWorkflow`, `ctx.writingPatterns`) and the pure-library ModelPort contract (`@deepseek-ai/dsh-patent-core`). The model-facing tools, rule gates, and document renderer live in the consumer packages (`dsh-patent-tools`, `dsh-patent-rule`, `dsh-patent-document`, `dsh-patent-filing`, `dsh-patent-deadline`, `dsh-patent-fees`, `dsh-patent-law`, `dsh-tool-literature`, `dsh-methodology`). Patent deliverables have one production channel: `dsh-patent-document` renders them from a controlled draft, and the patent preset mounts no variable-substitution template package beside it. The office-action response runs as the `patent_oa_response_v1` workflow manifest — 15 stages, five of them model-backed: `dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → legal_gaps → approval` — and the delivery gate requires that run's record before an OA-response render is accepted. The authority index is the fixed side for citations. Coverage, currency, rule citations, procedure alignment, and the thirty evaluation tasks are re-run by `scripts/verify-patent-law-coverage.ts`, `scripts/verify-patent-law-freshness.ts`, `scripts/verify-patent-rule-citations.ts`, `scripts/verify-patent-rule-alignment.ts`, and `scripts/verify-patent-authority-eval.ts`. One statutory change follows the [amendment runbook](../cookbook/patent-authority-amendment.md). The Phase 0 comparison is `reports/patent-authority-closeout.md`.
 
-The invalidation and reexamination manifests run one contested skeleton — `dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval` — so each ends in a drafted request text whose admissibility conditions (period, ground citation, res judicata, party standing) were checked before drafting.
+The invalidation and reexamination manifests run one contested skeleton — `dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval` — so each ends in a drafted request text whose admissibility conditions (period, ground citation, res judicata, party standing) were checked before drafting. Both skeletons compile a deterministic plan before the run: `novelty` and `inventiveness` are analysis stages selected by the asserted grounds, `citation-check` depends on them, and `Config.planCompilation` (`off` by default) selects off/shadow/enforce. The selection is recorded as an ignorable `patent/plan-compiled` event, and `legal_gaps` marks a skipped ground `not-selected`.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -364,6 +364,14 @@ PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), whic
  * @returns the run result (also persisted via options.persist when given).
  */
 async runWorkflow( manifest: WorkflowManifest, wctx: WorkflowContext, executor?: StageExecutor, options?: WorkflowRunOptions, agent?: PatentAgent, ): Promise<WorkflowRunResult>
+
+/**
+ * Append one compiled plan to the calling agent's session as an ignorable record.
+ * @param agent - session-owning agent; when absent nothing is logged.
+ * @param selection - the compiled plan selection.
+ * @param runId - caller-supplied run identity, when any.
+ */
+appendPlanCompiledEvent( agent: PatentAgent | undefined, selection: PlanSelection, runId?: string, ): void
 
 /**
  * Drive a plantask plan through planning → awaiting_approval → executing.

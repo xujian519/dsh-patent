@@ -14,6 +14,7 @@ import {
   degraded,
   type Atom,
   type PipelineState,
+  type PlanSelection,
   type RetrySignal,
   type StageExecuteInput,
   type StageHandler,
@@ -34,8 +35,8 @@ export const LEGAL_GAP_PROFILES = [
 /** 法条缺口清单类型。 */
 export type LegalGapProfile = (typeof LEGAL_GAP_PROFILES)[number]
 
-/** 单条法条检查的状态：通过、未通过、未评估、本程序不适用。 */
-export type LegalGapStatus = 'passed' | 'failed' | 'not-assessed' | 'not-applicable'
+/** 单条法条检查的状态：通过、未通过、未评估、本程序不适用、计划跳过。 */
+export type LegalGapStatus = 'passed' | 'failed' | 'not-assessed' | 'not-applicable' | 'not-selected'
 
 /** 缺口严重度：阻断只用于确定性检查已明示失败的项，未评估项一律提示。 */
 export type LegalGapSeverity = 'block' | 'warn'
@@ -67,6 +68,8 @@ export type LegalGapCheckpoint = {
   severity: LegalGapSeverity
   /** 任一键有值即视为该检查已运行。 */
   assessKeys: readonly string[]
+  /** 该检查对应的法定理由 id；计划跳过它时记为 not-selected。 */
+  groundId?: string
   /** 该键为 `false` 时判定检查失败。 */
   failureKey?: string
   /** 该键为非空数组时判定存在待核项。 */
@@ -345,6 +348,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       label: '新颖性无效理由',
       severity: 'warn',
       assessKeys: ['novelty'],
+      groundId: 'novelty',
     },
     {
       id: 'inventiveness',
@@ -352,6 +356,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       label: '创造性无效理由',
       severity: 'warn',
       assessKeys: ['inventiveness'],
+      groundId: 'inventiveness',
     },
   ],
   reexamination: [
@@ -363,6 +368,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       label: '新颖性复审理由',
       severity: 'warn',
       assessKeys: ['novelty'],
+      groundId: 'novelty',
     },
     {
       id: 'inventiveness',
@@ -370,6 +376,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       label: '创造性复审理由',
       severity: 'warn',
       assessKeys: ['inventiveness'],
+      groundId: 'inventiveness',
     },
   ],
   infringement: [
@@ -408,11 +415,18 @@ const STATUS_LABELS: Record<LegalGapStatus, string> = {
   failed: '未通过',
   'not-assessed': '未评估',
   'not-applicable': '不适用',
+  'not-selected': '计划跳过',
+}
+
+/** 计划跳过的理由 id（来自 state.plan_selection；写入方是本工具的计划编译路径）。 */
+function skippedGrounds(state: PipelineState): ReadonlySet<string> {
+  const selection = state['plan_selection'] as PlanSelection | undefined
+  return new Set(selection?.skipped.flatMap(item => item.groundIds) ?? [])
 }
 
 /** 原子输入键：`profile` 加各检查声明的评估、失败、待核与适用范围键，去重并保持声明顺序。 */
 function deriveInputKeys(): string[] {
-  const keys = ['profile']
+  const keys = ['profile', 'plan_selection']
   for (const checks of Object.values(LEGAL_GAP_CHECKS)) {
     for (const check of checks) {
       keys.push(
@@ -516,6 +530,9 @@ function evaluateCheckpoint(
   if (checkpoint.notApplicable?.(state) === true) {
     return { ...base, status: 'not-applicable', evidence: '本程序未触发该法条' }
   }
+  if (checkpoint.groundId !== undefined && skippedGrounds(state).has(checkpoint.groundId)) {
+    return { ...base, status: 'not-selected', evidence: '本次运行未主张该理由，计划未执行对应分析' }
+  }
   // 「报告说未执行」先于失败判定：没有判定对象的检查不能算实体失败，否则缺输入会被
   // 读成检出违规。两条既有检查（证据、受理）的 notAssessed 也依赖这一顺序。
   if (checkpoint.notAssessed?.(state) === true) {
@@ -571,10 +588,12 @@ function renderReport(profile: LegalGapProfile, items: readonly LegalGapItem[]):
   const failed = items.filter(item => item.status === 'failed')
   const blocking = failed.filter(item => item.severity === 'block').length
   const unassessed = items.filter(item => item.status === 'not-assessed').length
+  const notSelected = items.filter(item => item.status === 'not-selected').length
   const applicable = items.filter(item => item.status !== 'not-applicable').length
+  const skippedSegment = notSelected > 0 ? `，${notSelected} 项计划跳过` : ''
   const header = blocking === 0
-    ? `法条缺口汇总（${PROFILE_LABELS[profile]}）：无阻断项（${failed.length} 项未通过，${unassessed} 项未评估，共 ${applicable} 项）`
-    : `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blocking} 项阻断，${unassessed} 项未评估，共 ${applicable} 项）`
+    ? `法条缺口汇总（${PROFILE_LABELS[profile]}）：无阻断项（${failed.length} 项未通过，${unassessed} 项未评估${skippedSegment}，共 ${applicable} 项）`
+    : `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blocking} 项阻断，${unassessed} 项未评估${skippedSegment}，共 ${applicable} 项）`
   return [
     header,
     ...items.map(item => `- [${STATUS_LABELS[item.status]}] ${item.provision} — ${item.label}\n  依据：${item.evidence}`),

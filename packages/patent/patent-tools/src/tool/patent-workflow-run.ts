@@ -46,13 +46,21 @@ import {
   type StageProvider,
   type WorkflowContext,
   type WorkflowManifest,
+  compilePlan,
+  coverageForProgram,
+  derivePlanSignal,
+  resolvePlanProgram,
+  type CompiledPlan,
+  type PlanSelection,
 } from '@deepseek-ai/dsh-patent-core'
 import {
   appendWorkflowRunEvents,
   builtinPatentManifests,
+  type PatentAgent,
 } from '@deepseek-ai/dsh-patent-workflow'
 import { PatentToolError } from '../error.ts'
 import { LiveApprovalGateHandler, type ApprovalFace } from './internal/approval-gate.ts'
+import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
 import {
   buildWorkflowProvider,
@@ -158,6 +166,13 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   /** Applicant of the rejected application (reexamination) or patentee (invalidation). */
   patentee?: string
   /**
+   * Plan mode: `full` runs the base manifest; `auto` compiles a plan when the
+   * deployment enables plan compilation. Defaults to the deployment's setting.
+   */
+  planMode?: 'full' | 'auto'
+  /** Text used to identify asserted grounds; defaults to `input`. */
+  groundsText?: string
+  /**
    * The earlier invalidation decision this request may repeat, as JSON:
    * `{ grounds: string[], evidenceIds?: string[] }`. admissibility blocks a
    * request whose grounds and evidence both match it. Accepts the object
@@ -220,6 +235,12 @@ export type PatentWorkflowRunOutput = {
   background?: boolean
   /** The background job id to collect with `job_output` (`background` only). */
   jobId?: string
+  /** Compiled plan selection (auto mode), including would-be skips in shadow mode. */
+  plan?: JsonValue
+  /** Stable plan id when a plan was compiled. */
+  planId?: string
+  /** One-line plan summary rendered next to the run summary. */
+  planNote?: string
 }
 
 /** Tool dependencies: model port + search (inherited) plus cwd and handlers. */
@@ -261,7 +282,20 @@ export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
    * composition without the plugin) falls back to the library executor and the
    * tool records them itself.
    */
-  workflow?: () => { runWorkflow: ManifestRunner } | undefined
+  workflow?: () => PlanWorkflowSeam | undefined
+}
+
+/** The workflow-service face this tool consumes. */
+type PlanWorkflowSeam = {
+  runWorkflow: ManifestRunner
+  /** Records the compiled plan on the calling agent's session. */
+  appendPlanCompiledEvent(
+    agent: PatentAgent | undefined,
+    selection: PlanSelection,
+    runId?: string,
+  ): void
+  /** Present on the real service; a seam without it keeps plan compilation off. */
+  config?: { planCompilation: 'off' | 'shadow' | 'enforce' }
 }
 
 /**
@@ -339,6 +373,7 @@ export function renderWorkflowRun(value: PatentWorkflowRunOutput): string {
       completed: value.completed,
     },
     stageLines: renderWorkflowStageLines({ stages: listOrEmpty(value.stages) }),
+    ...(value.planNote !== undefined ? { planNote: value.planNote } : {}),
     persistNote: value.persistNote ?? '',
     checkSection: '',
     ...(value.interruptNote !== undefined ? { interruptNote: value.interruptNote } : {}),
@@ -485,6 +520,8 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         description: 'Evidence entries as an array for the invalidation/reexamination evidence-check stage. Entries may carry title/name, type (现有技术/外文证据/域外证据/证人证言...), sourceUri, submittedAt, publicationDate, translated, notarized, legalized, witness, grounds/claimRefs, contentHash+snippet. Late entries without lateJustification are blocking findings.' },
       evidenceDeadline: { type: 'string', description: 'Evidence submission deadline (parseable date). evidence-check compares each entry submittedAt against it and reports late entries without a justification as blocking.' },
       ...ADMISSIBILITY_PARAMETERS,
+      planMode: { type: 'string', enum: ['full', 'auto'], description: 'Manifest path only: full runs the base manifest; auto compiles a plan when the deployment enables plan compilation. Defaults to the deployment setting.' },
+      groundsText: { type: 'string', description: 'Text used to identify asserted grounds for plan compilation; defaults to input. Pass the program document that cites the grounds when input is a response or another party document.' },
       run_in_background: { type: 'boolean', description: 'Manifest path only: register the run as a background job and return its id immediately (collect with job_output, stop with job_kill) instead of holding the turn until every stage finishes. Defaults to false.' },
     },
     output: {
@@ -515,6 +552,9 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
           available: { type: 'array', items: { type: 'string' } },
           background: { type: 'boolean' },
           jobId: { type: 'string' },
+          plan: { type: 'json' },
+          planId: { type: 'string' },
+          planNote: { type: 'string' },
         },
       },
       render: (_args, value) => [{ type: 'text', text: renderWorkflowRun(value) }],
@@ -702,6 +742,48 @@ function runHandlerRegistry(run: ManifestRunInput, signal: AbortSignal): StageHa
 }
 
 /**
+ * Compile a deterministic plan when the deployment enables it.
+ * @param run - the run inputs.
+ * @param workflow - the patent workflow service, when mounted.
+ * @returns the compiled plan, or undefined when compilation is off or fails open.
+ */
+function compileRunPlan(
+  run: ManifestRunInput,
+  workflow: PlanWorkflowSeam | undefined,
+): CompiledPlan | undefined {
+  if (workflow === undefined) return undefined
+  const configured = workflow.config?.planCompilation ?? 'off'
+  const mode = run.input.planMode ?? (configured === 'off' ? 'full' : 'auto')
+  if (mode !== 'auto' || configured === 'off') return undefined
+  const program = resolvePlanProgram(run.manifest)
+  if (program === undefined) return undefined
+  const signal = derivePlanSignal(
+    program,
+    run.input.groundsText ?? run.input.input,
+    run.input.groundsText !== undefined ? 'grounds_text' : 'input',
+  )
+  try {
+    return compilePlan(run.manifest, signal, coverageForProgram(program), {
+      mode: configured,
+      atomNames: new Set(globalAtomRegistry.list().map(atom => atom.name)),
+      projections: CONSUME_PROJECTION_KEYS,
+    })
+  } catch {
+    /* v8 ignore next -- built-in manifests compile; this is the fail-open safety net. */
+    return undefined
+  }
+}
+
+/** Render the compiled plan as one model-facing line. */
+function renderPlanNote(plan: CompiledPlan): string {
+  const selection = plan.selection
+  const skipped = selection.skipped.length === 0
+    ? '无跳过阶段'
+    : `跳过 ${String(selection.skipped.length)} 个（${selection.skipped.map(item => `${item.stageId}: ${item.detail}`).join('；')}）`
+  return `计划${selection.applied ? '' : '（影子，未生效）'}: 执行 ${String(selection.executed.length)} 个阶段；${skipped}`
+}
+
+/**
  * Execute one manifest run and map its result into the tool's canonical value.
  * Foreground calls pass the tool-call signal; a background job passes its own,
  * because the run outlives the call that started it.
@@ -718,7 +800,13 @@ async function runManifest(
   const { manifest, provider, ctx: workflowCtx, input, cwd } = run
   const executor = createChainStageExecutor(provider, 'patent_workflow_run')
   const workflow = run.deps.workflow?.()
-  const { result, persistTarget, resume } = await runWorkflowWithPersist(manifest, workflowCtx, executor, {
+  const plan = compileRunPlan(run, workflow)
+  if (plan !== undefined) {
+    workflow?.appendPlanCompiledEvent(run.agent, plan.selection, input.caseId)
+    if (plan.selection.applied) workflowCtx.plan_selection = plan.selection
+  }
+  const effectiveManifest = plan?.selection.applied === true ? plan.manifest : manifest
+  const { result, persistTarget, resume } = await runWorkflowWithPersist(effectiveManifest, workflowCtx, executor, {
     handlers: runHandlerRegistry(run, signal),
     atoms: globalAtomRegistry,
     provider,
@@ -729,6 +817,7 @@ async function runManifest(
     ...(input.approveStageIds !== undefined && input.approveStageIds.length > 0
       ? { approvalGrants: input.approveStageIds }
       : {}),
+    ...(plan?.selection.applied === true ? { planId: plan.selection.planId } : {}),
     ...(workflow !== undefined
       ? {
         run: (m, c, e, o, agent) => workflow.runWorkflow(m, c, e, o, agent),
@@ -738,7 +827,7 @@ async function runManifest(
   })
 
   const persistNote = persistTarget
-    ? await writeRunArtifacts(persistTarget, manifest, result)
+    ? await writeRunArtifacts(persistTarget, effectiveManifest, result)
     : '持久化: 未启用（未提供 caseId）'
   const resumeNote = input.approveStageIds === undefined || input.approveStageIds.length === 0
     ? undefined
@@ -771,6 +860,13 @@ async function runManifest(
     ...(interruptNote !== undefined ? { interruptNote } : {}),
     /* v8 ignore next -- the built-in run stores surface no persist warning in this build. */
     ...(result.persistWarning !== undefined ? { persistWarning: result.persistWarning } : {}),
+    ...(plan !== undefined
+      ? {
+        plan: toJsonValue(plan.selection),
+        planId: plan.selection.planId,
+        planNote: renderPlanNote(plan),
+      }
+      : {}),
   }
 }
 
@@ -1073,6 +1169,7 @@ function buildRunContext(input: PatentWorkflowRunInput): WorkflowContext {
   return buildWorkflowRunContext({
     ...(input.caseId !== undefined ? { caseId: input.caseId } : {}),
     input: input.input,
+    ...(input.groundsText !== undefined ? { groundsText: input.groundsText } : {}),
     ...(input.claims !== undefined ? { claims: input.claims } : {}),
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.abstract !== undefined ? { abstract: input.abstract } : {}),

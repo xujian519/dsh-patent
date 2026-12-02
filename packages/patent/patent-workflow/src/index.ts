@@ -2,14 +2,16 @@
  * Service Definition for the patent execution pipeline (ctx.patentWorkflow):
  * the workflow executor, the flexible-plan layer, and the plantask HITL state
  * machine. plantask awaiting_approval resolves through ctx.get('approval')
- * (optional composition); workflow-run and plantask state are appended to the
- * calling agent's session as patent/* events when a session is available.
+ * (optional composition); plan-compiled, workflow-run, and plantask state are
+ * appended to the calling agent's session as patent/* events when a session is
+ * available.
  * @module @deepseek-ai/dsh-patent-workflow
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {
+  PlanSelection,
   StageExecutor,
   WorkflowContext,
   WorkflowManifest,
@@ -20,6 +22,7 @@ import { registerBuiltinAtoms } from '@deepseek-ai/dsh-patent-core'
 import { runWorkflow as runWorkflowPipeline } from './workflow.ts'
 import { PlanTaskSemanticError, PlanTaskStateMachine, syncPlanToTasks, type PlanTask, type PlanTaskState } from './plantask.ts'
 import { roundCapReached } from './docket-issue.ts'
+import { appendPlanCompiledEvent as appendPlanEvent } from './plan/event.ts'
 import type {
   PatentAgent,
   PatentApprovalOutcome,
@@ -51,14 +54,23 @@ export interface Config {
    * 都不允许。
    */
   maxRounds?: number
+  /**
+   * 计划编译模式：off 关闭；shadow 只记录不改变执行；enforce 执行编译结果。
+   * 缺省 off；部署可在预设里逐级开启。
+   */
+  planCompilation?: 'off' | 'shadow' | 'enforce'
 }
 
 /** 插件配置的解析结果：每个字段都已定值。 */
-export type ResolvedConfig = { maxRounds: number }
+export type ResolvedConfig = {
+  maxRounds: number
+  planCompilation: 'off' | 'shadow' | 'enforce'
+}
 
 /** 校验插件配置：字段级类型与取值下界，缺省值不在这里落定。 */
 export const Config: z<Config> = z.object({
   maxRounds: z.natural(),
+  planCompilation: z.union(['off', 'shadow', 'enforce']),
 })
 
 /**
@@ -67,7 +79,10 @@ export const Config: z<Config> = z.object({
  * @returns 每个字段都已定值的配置。
  */
 export function resolveWorkflowConfig(config: Config = {}): ResolvedConfig {
-  return { maxRounds: config.maxRounds ?? 3 }
+  return {
+    maxRounds: config.maxRounds ?? 3,
+    planCompilation: config.planCompilation ?? 'off',
+  }
 }
 
 /** A plantask parked at its awaiting_approval gate, awaiting the approve/reject decision. */
@@ -177,6 +192,20 @@ export class PatentWorkflow extends Service {
     const result = await runWorkflowPipeline(manifest, wctx, executor, options)
     appendWorkflowRunEvents(agent, result, options?.runId)
     return result
+  }
+
+  /**
+   * Append one compiled plan to the calling agent's session as an ignorable record.
+   * @param agent - session-owning agent; when absent nothing is logged.
+   * @param selection - the compiled plan selection.
+   * @param runId - caller-supplied run identity, when any.
+   */
+  appendPlanCompiledEvent(
+    agent: PatentAgent | undefined,
+    selection: PlanSelection,
+    runId?: string,
+  ): void {
+    appendPlanEvent(agent, selection, runId)
   }
 
   /**

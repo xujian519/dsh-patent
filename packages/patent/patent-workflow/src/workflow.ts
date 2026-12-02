@@ -672,6 +672,7 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
   })
   const result: WorkflowRunResult = {
     manifestId: run.manifest.id,
+    ...(run.options.planId !== undefined ? { planId: run.options.planId } : {}),
     caseType: run.manifest.caseType,
     completed,
     stages: run.results,

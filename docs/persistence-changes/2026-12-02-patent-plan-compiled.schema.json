@@ -1,0 +1,42 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:patent/plan-compiled","kind":"event","event":"patent/plan-compiled","surface":false,"digest":"5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8"}
+  ],
+  "types": [],
+  "nodes": {
+    "0172709524b0a58e": {"kind":"union","types":["f1184920e1199c2c","fb45597620408f60"]},
+    "0508943b55d92caa": {"kind":"literal","value":"input"},
+    "05a2796621b1ee6c": {"kind":"literal","value":"unknown"},
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "0febdd3202a33799": {"kind":"union","types":["05a2796621b1ee6c","7c087eaca3f7208a","91be780293139805","de3c5ac77085a063","e484f66682cf20d6"]},
+    "21db1270d21d2a29": {"kind":"union","types":["3c5e01ba926f43cc","c401cc34f0b21c09","da2d19e1ee4eb30c"]},
+    "24b0a70f90a28d4e": {"kind":"object","properties":[{"name":"disposition","type":"0febdd3202a33799","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"label","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "2f9bb1eca305c8e5": {"kind":"object","properties":[{"name":"detail","type":"4cd48f3e5108bd6e","optional":false},{"name":"groundIds","type":"93c33d9687613293","optional":false},{"name":"reasonCode","type":"b3a6aa5026e93c5e","optional":false},{"name":"stageId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "30d29cb617cf585f": {"kind":"array","element":"2f9bb1eca305c8e5"},
+    "3c5e01ba926f43cc": {"kind":"literal","value":"empty-signal"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "51f8c51e27db2c01": {"kind":"literal","value":"user-excluded"},
+    "5a1423df01edd3a1": {"kind":"object","properties":[{"name":"data","type":"9943c21208eb2754","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"9b78513844169346","optional":false}],"indices":[]},
+    "7381eb5e19c14f9b": {"kind":"literal","value":"no-executed-dependency"},
+    "748832381b2edbb4": {"kind":"array","element":"24b0a70f90a28d4e"},
+    "7c087eaca3f7208a": {"kind":"literal","value":"not-analyzed"},
+    "91be780293139805": {"kind":"literal","value":"analyzed"},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "9943c21208eb2754": {"kind":"object","properties":[{"name":"applied","type":"aa93010d0e521ad7","optional":false},{"name":"baseManifestId","type":"4cd48f3e5108bd6e","optional":false},{"name":"executed","type":"93c33d9687613293","optional":false},{"name":"fallback","type":"21db1270d21d2a29","optional":false},{"name":"grounds","type":"748832381b2edbb4","optional":false},{"name":"mode","type":"0172709524b0a58e","optional":false},{"name":"planId","type":"4cd48f3e5108bd6e","optional":false},{"name":"runId","type":"4cd48f3e5108bd6e","optional":true},{"name":"signalDigest","type":"4cd48f3e5108bd6e","optional":false},{"name":"signalSource","type":"bdb562f537c3d2f7","optional":false},{"name":"skipped","type":"30d29cb617cf585f","optional":false}],"indices":[]},
+    "9b78513844169346": {"kind":"literal","value":"patent/plan-compiled"},
+    "a6384259ba2f6c50": {"kind":"literal","value":"not-applicable"},
+    "aa93010d0e521ad7": {"kind":"primitive","type":"boolean"},
+    "b3a6aa5026e93c5e": {"kind":"union","types":["51f8c51e27db2c01","7381eb5e19c14f9b","a6384259ba2f6c50","dd2f339212b7d293"]},
+    "bdb562f537c3d2f7": {"kind":"union","types":["0508943b55d92caa","ea2a683f253a48a5"]},
+    "c401cc34f0b21c09": {"kind":"literal","value":"all-unknown-ground"},
+    "da2d19e1ee4eb30c": {"kind":"literal","value":"none"},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "dd2f339212b7d293": {"kind":"literal","value":"ground-not-asserted"},
+    "de3c5ac77085a063": {"kind":"literal","value":"handled-by-deterministic"},
+    "e484f66682cf20d6": {"kind":"literal","value":"handled-by-draft"},
+    "ea2a683f253a48a5": {"kind":"literal","value":"grounds_text"},
+    "f1184920e1199c2c": {"kind":"literal","value":"enforce"},
+    "fb45597620408f60": {"kind":"literal","value":"shadow"}
+  }
+}

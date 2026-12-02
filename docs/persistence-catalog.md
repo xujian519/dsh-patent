@@ -63,6 +63,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:patent/evidence-ledger` | event | `21a8536f828f11e9faf08635fe52956af4ee6017ef8983cbd91defb41bac4288` | [`{ type: "patent/evidence-ledger" }`](#persistence-type-sha256-21a8536f828f11e9faf08635fe52956af4ee6017ef8983cbd91defb41bac4288) |
 | `event:patent/legal-gaps` | event | `790077a8f3ba90b34c4283a4b38b878b4e10af2cd53120f8f5da747c108932a9` | [`{ type: "patent/legal-gaps" }`](#persistence-type-sha256-790077a8f3ba90b34c4283a4b38b878b4e10af2cd53120f8f5da747c108932a9) |
 | `event:patent/model-call` | event | `c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec` | [`{ type: "patent/model-call" }`](#persistence-type-sha256-c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec) |
+| `event:patent/plan-compiled` | event | `5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8` | [`{ type: "patent/plan-compiled" }`](#persistence-type-sha256-5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8) |
 | `event:patent/plantask` | event | `21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5` | [`{ type: "patent/plantask" }`](#persistence-type-sha256-21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5) |
 | `event:patent/workflow-run` | event | `1d8c8e7d4432423cf163e707bea6466a4e3d68d7e3e2685ca99ece7b930a35a3` | [`{ type: "patent/workflow-run" }`](#persistence-type-sha256-1d8c8e7d4432423cf163e707bea6466a4e3d68d7e3e2685ca99ece7b930a35a3) |
 | `event:permission/preset` | event | `5c45bf4c544a7211dcd8ba6ba7e5f1bc39b49e7a9df9d5cbdc8e87c22771b37b` | [`{ type: "permission/preset" }`](#persistence-type-sha256-5c45bf4c544a7211dcd8ba6ba7e5f1bc39b49e7a9df9d5cbdc8e87c22771b37b) |
@@ -780,7 +781,7 @@ Source: [`packages/core/agent/src/types.ts:121`](../packages/core/agent/src/type
 'patent/evidence-ledger': PatentEvidenceLedgerEvent
 ```
 
-Source: [`packages/patent/patent-workflow/src/types.ts:44`](../packages/patent/patent-workflow/src/types.ts)
+Source: [`packages/patent/patent-workflow/src/types.ts:57`](../packages/patent/patent-workflow/src/types.ts)
 
 <a id="patentlegal-gaps--log-only"></a>
 
@@ -796,7 +797,7 @@ Source: [`packages/patent/patent-workflow/src/types.ts:44`](../packages/patent/p
 'patent/legal-gaps': PatentLegalGapsEvent
 ```
 
-Source: [`packages/patent/patent-workflow/src/types.ts:36`](../packages/patent/patent-workflow/src/types.ts)
+Source: [`packages/patent/patent-workflow/src/types.ts:49`](../packages/patent/patent-workflow/src/types.ts)
 
 <a id="patentmodel-call--log-only"></a>
 
@@ -816,7 +817,24 @@ Source: [`packages/patent/patent-workflow/src/types.ts:36`](../packages/patent/p
 'patent/model-call': PatentModelCallEvent
 ```
 
-Source: [`packages/patent/patent-workflow/src/types.ts:55`](../packages/patent/patent-workflow/src/types.ts)
+Source: [`packages/patent/patent-workflow/src/types.ts:68`](../packages/patent/patent-workflow/src/types.ts)
+
+<a id="patentplan-compiled--log-only"></a>
+
+#### `patent/plan-compiled` — log-only
+
+```ts persistence-catalog
+/**
+ * A deterministic plan was compiled for a workflow run. Records which
+ * analysis stages the run selected and why the others were skipped, so the
+ * model-visible decision is auditable before the run finishes. Ignorable —
+ * readers that do not understand the plan still reconstruct the run.
+ * @param event - the compiled plan selection appended to the session log.
+ */
+'patent/plan-compiled': PatentPlanCompiledEvent
+```
+
+Source: [`packages/patent/patent-workflow/src/types.ts:42`](../packages/patent/patent-workflow/src/types.ts)
 
 <a id="patentplantask--log-only"></a>
 
@@ -834,7 +852,7 @@ Source: [`packages/patent/patent-workflow/src/types.ts:55`](../packages/patent/p
 'patent/plantask': PatentPlantaskEvent
 ```
 
-Source: [`packages/patent/patent-workflow/src/types.ts:22`](../packages/patent/patent-workflow/src/types.ts)
+Source: [`packages/patent/patent-workflow/src/types.ts:27`](../packages/patent/patent-workflow/src/types.ts)
 
 <a id="patentworkflow-run--log-only"></a>
 
@@ -850,7 +868,7 @@ Source: [`packages/patent/patent-workflow/src/types.ts:22`](../packages/patent/p
 'patent/workflow-run': PatentWorkflowRunEvent
 ```
 
-Source: [`packages/patent/patent-workflow/src/types.ts:29`](../packages/patent/patent-workflow/src/types.ts)
+Source: [`packages/patent/patent-workflow/src/types.ts:34`](../packages/patent/patent-workflow/src/types.ts)
 
 ### `patent-teams/*`
 
@@ -1923,6 +1941,14 @@ SHA-256: `7a03c31dc423777ea36b9490ed81834aafe6a4744f956286c4283fb43a0848ef`
 
 `"agent/request-error"`
 
+<a id="persistence-type-sha256-c401cc34f0b21c09b8d04bfa80ec412f821ea3dd74d90dc2a29a2ddb68c92add"></a>
+
+### `"all-unknown-ground"`
+
+SHA-256: `c401cc34f0b21c09b8d04bfa80ec412f821ea3dd74d90dc2a29a2ddb68c92add`
+
+`"all-unknown-ground"`
+
 <a id="persistence-type-sha256-811229eedcec57979dbadca7dbea832a59f8580cff30cb217fca5e2da16314bd"></a>
 
 ### `"allowed-once"`
@@ -1938,6 +1964,14 @@ SHA-256: `811229eedcec57979dbadca7dbea832a59f8580cff30cb217fca5e2da16314bd`
 SHA-256: `142c37d302aa22a0a57915b5255939d3ca91c1811ca13fddcf84cf76ea00758a`
 
 `"always"`
+
+<a id="persistence-type-sha256-91be78029313980509d9600b21f85e6cbe06b85d2ee4f9678ebcda7a1b49555b"></a>
+
+### `"analyzed"`
+
+SHA-256: `91be78029313980509d9600b21f85e6cbe06b85d2ee4f9678ebcda7a1b49555b`
+
+`"analyzed"`
 
 <a id="persistence-type-sha256-85d6d96ff884297410ec0026bdacba835f10e56cbcc5a3b9d670739f4aa0494b"></a>
 
@@ -2411,6 +2445,22 @@ SHA-256: `ad22a5ca5bbaab2e1440779cd3648e85ddfc6f73b5207394eda699555cf31430`
 
 `"edit"`
 
+<a id="persistence-type-sha256-3c5e01ba926f43cc5acdfcc6b8b68ce33835b6a8c176d378d3f2f26529596e9e"></a>
+
+### `"empty-signal"`
+
+SHA-256: `3c5e01ba926f43cc5acdfcc6b8b68ce33835b6a8c176d378d3f2f26529596e9e`
+
+`"empty-signal"`
+
+<a id="persistence-type-sha256-f1184920e1199c2c5e29777f9385a67b368a65e9858cfd1e5ba4b854873e449f"></a>
+
+### `"enforce"`
+
+SHA-256: `f1184920e1199c2c5e29777f9385a67b368a65e9858cfd1e5ba4b854873e449f`
+
+`"enforce"`
+
 <a id="persistence-type-sha256-a2be0f0cb59f0d4a06557d45847d1938aced238baa77a6da416e590b8b958553"></a>
 
 ### `"error"`
@@ -2562,6 +2612,38 @@ SHA-256: `b815d7b91cdd9fc6ccc7dcba05cfc5ce1d55fab5fc0c0801803cd3630cedb602`
 SHA-256: `237c004c73b6b288246816e0d7fde16e09c63a47aa3b1227383d7afe58666163`
 
 `"goal/change"`
+
+<a id="persistence-type-sha256-dd2f339212b7d29369cabb66c9564109e13fb0517250f191aa6c2192dc685313"></a>
+
+### `"ground-not-asserted"`
+
+SHA-256: `dd2f339212b7d29369cabb66c9564109e13fb0517250f191aa6c2192dc685313`
+
+`"ground-not-asserted"`
+
+<a id="persistence-type-sha256-ea2a683f253a48a55af589f00823ae485b737f6af856a7e7901a38b7ec5b003e"></a>
+
+### `"grounds_text"`
+
+SHA-256: `ea2a683f253a48a55af589f00823ae485b737f6af856a7e7901a38b7ec5b003e`
+
+`"grounds_text"`
+
+<a id="persistence-type-sha256-de3c5ac77085a063d73e7905e05369ced4586dc2a2a75f36c259153fec7e5ecf"></a>
+
+### `"handled-by-deterministic"`
+
+SHA-256: `de3c5ac77085a063d73e7905e05369ced4586dc2a2a75f36c259153fec7e5ecf`
+
+`"handled-by-deterministic"`
+
+<a id="persistence-type-sha256-e484f66682cf20d61a7f7bd9cec79bfdcf83cad194b4cf0ab15d816a93911d2d"></a>
+
+### `"handled-by-draft"`
+
+SHA-256: `e484f66682cf20d61a7f7bd9cec79bfdcf83cad194b4cf0ab15d816a93911d2d`
+
+`"handled-by-draft"`
 
 <a id="persistence-type-sha256-a4f217750475091f24d6e80a755aac697e2dd55ef807503fed4efa405141019f"></a>
 
@@ -2728,6 +2810,14 @@ SHA-256: `94c56aeb1564ad735eb773d88636b40761d063efa1610f1308004d32923f5378`
 SHA-256: `e7ce49f12953583fad217bf80fb9f1463acff2c3e9471a823782661675fb124c`
 
 `"initial"`
+
+<a id="persistence-type-sha256-0508943b55d92caab6481407d00c453300c967089380af5afe2c4c103f2a809f"></a>
+
+### `"input"`
+
+SHA-256: `0508943b55d92caab6481407d00c453300c967089380af5afe2c4c103f2a809f`
+
+`"input"`
 
 <a id="persistence-type-sha256-e4cac694f8b6e1d52e48c699464f1c4c26111ef87e558f7931040d00fdc8d486"></a>
 
@@ -2897,6 +2987,22 @@ SHA-256: `62ecb62dc0fe1b5e70217f8a80c39256a40ee3a1917be14e5ca899d20c35f7fd`
 
 `"next-turn"`
 
+<a id="persistence-type-sha256-7381eb5e19c14f9b6078579a3d6f14f6d0f3cd2acb3d6f01041453dfbd95d4fe"></a>
+
+### `"no-executed-dependency"`
+
+SHA-256: `7381eb5e19c14f9b6078579a3d6f14f6d0f3cd2acb3d6f01041453dfbd95d4fe`
+
+`"no-executed-dependency"`
+
+<a id="persistence-type-sha256-da2d19e1ee4eb30c3f92cef1f96cb9e6cb4a227ad80ad0e8ee7795c4ada3de92"></a>
+
+### `"none"`
+
+SHA-256: `da2d19e1ee4eb30c3f92cef1f96cb9e6cb4a227ad80ad0e8ee7795c4ada3de92`
+
+`"none"`
+
 <a id="persistence-type-sha256-3bc287e765d58dc3a22672a0495a6cfd561220dd38fbaecef80aa95b96caed79"></a>
 
 ### `"normal"`
@@ -2904,6 +3010,22 @@ SHA-256: `62ecb62dc0fe1b5e70217f8a80c39256a40ee3a1917be14e5ca899d20c35f7fd`
 SHA-256: `3bc287e765d58dc3a22672a0495a6cfd561220dd38fbaecef80aa95b96caed79`
 
 `"normal"`
+
+<a id="persistence-type-sha256-7c087eaca3f7208a707c38b2e375ac9ca2d86316c8412474c25a55bdd5c357f9"></a>
+
+### `"not-analyzed"`
+
+SHA-256: `7c087eaca3f7208a707c38b2e375ac9ca2d86316c8412474c25a55bdd5c357f9`
+
+`"not-analyzed"`
+
+<a id="persistence-type-sha256-a6384259ba2f6c5060d2f75e2870c281295a97fc395a9ea88f440601dd500d3e"></a>
+
+### `"not-applicable"`
+
+SHA-256: `a6384259ba2f6c5060d2f75e2870c281295a97fc395a9ea88f440601dd500d3e`
+
+`"not-applicable"`
 
 <a id="persistence-type-sha256-e8de0f457fed5b9ff94dc4950b59ef75fd8ba8af665cc7899485924a62653367"></a>
 
@@ -3056,6 +3178,14 @@ SHA-256: `88a27f208151dba59f1c9b211bc5ff2a742ce71ff80f7ec586975b452cd5e8d6`
 SHA-256: `ae8f246e9a4be18f63f00ef7be9704017a65e2dd9e1f3f61955ad912b5ffb936`
 
 `"patent/model-call"`
+
+<a id="persistence-type-sha256-9b78513844169346ce169c724261a3f532005ae9906cbca8acc15d2d89f1c28f"></a>
+
+### `"patent/plan-compiled"`
+
+SHA-256: `9b78513844169346ce169c724261a3f532005ae9906cbca8acc15d2d89f1c28f`
+
+`"patent/plan-compiled"`
 
 <a id="persistence-type-sha256-27c8fa27539201d15c709277dc89f8222a391ffea22a4c87d19e015347857305"></a>
 
@@ -3553,6 +3683,14 @@ SHA-256: `b765ee31033cea463863faf3fc6a0a1b85c47c6a2f13fe1ce833abe56105114b`
 
 `"set"`
 
+<a id="persistence-type-sha256-fb45597620408f604984270e3bd23449997fc91a1c45bd4466f3bda1e0de069a"></a>
+
+### `"shadow"`
+
+SHA-256: `fb45597620408f604984270e3bd23449997fc91a1c45bd4466f3bda1e0de069a`
+
+`"shadow"`
+
 <a id="persistence-type-sha256-6ba7edb6447b6a3e7947dddf5e4116c1526000c4e62882a6d65edc67ba797c2c"></a>
 
 ### `"share-viewer"`
@@ -4048,6 +4186,14 @@ SHA-256: `f68c335306535a001127dae6685ece493a0ee7f4e2a851197b6054d8a9ff7394`
 SHA-256: `aed6b240d36f9983865ad8043cee90edd51e0268ff81374695421308dbb9d439`
 
 `"user-command"`
+
+<a id="persistence-type-sha256-51f8c51e27db2c0179af23f5e9a3bc1c67260d65cefe7ef5e8affaef1771f2d9"></a>
+
+### `"user-excluded"`
+
+SHA-256: `51f8c51e27db2c0179af23f5e9a3bc1c67260d65cefe7ef5e8affaef1771f2d9`
+
+`"user-excluded"`
 
 <a id="persistence-type-sha256-9645cf93769a6dfb227bd400bd6cb9fa7bab9140f4a851e4ae92514ade6e3114"></a>
 
@@ -5728,7 +5874,7 @@ One of:
 
 SHA-256: `20780c30db8f475b23bcf264dd72bf91d0098b013895de5090b79af17eb7c24e`
 
-Sources: [`packages/patent/patent-workflow/src/types.ts:137`](../packages/patent/patent-workflow/src/types.ts)
+Sources: [`packages/patent/patent-workflow/src/types.ts:156`](../packages/patent/patent-workflow/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5746,7 +5892,7 @@ Sources: [`packages/patent/patent-workflow/src/types.ts:137`](../packages/patent
 
 SHA-256: `01895603a724536b7865a243c9b50c127d022e8e7d24b5d2603cea1bf2ffb9f7`
 
-Sources: [`packages/patent/patent-workflow/src/types.ts:147`](../packages/patent/patent-workflow/src/types.ts)
+Sources: [`packages/patent/patent-workflow/src/types.ts:166`](../packages/patent/patent-workflow/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5764,7 +5910,7 @@ Sources: [`packages/patent/patent-workflow/src/types.ts:147`](../packages/patent
 
 SHA-256: `1d29b69d7ba9c85c58528c8a4732280cd5b41e404bc03bac3f69115e1dcefb31`
 
-Sources: [`packages/patent/patent-workflow/src/types.ts:64`](../packages/patent/patent-workflow/src/types.ts)
+Sources: [`packages/patent/patent-workflow/src/types.ts:77`](../packages/patent/patent-workflow/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5796,6 +5942,32 @@ Sources: [`packages/patent/patent-core/src/types.ts:45`](../packages/patent/pate
 | `inputTokens` | optional | `number` |
 | `outputTokens` | optional | `number` |
 
+<a id="persistence-type-sha256-9943c21208eb27547b175fb1f0675ac2b8b96ae46602f30158438f332f2079ad"></a>
+
+<a id="persistence-type-packagespatentpatent-workflowsrctypestspatentplancompiledevent"></a>
+
+<a id="persistence-type-patentplancompiledevent"></a>
+
+### `PatentPlanCompiledEvent`
+
+SHA-256: `9943c21208eb27547b175fb1f0675ac2b8b96ae46602f30158438f332f2079ad`
+
+Sources: [`packages/patent/patent-workflow/src/types.ts:150`](../packages/patent/patent-workflow/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `applied` | required | `boolean` |
+| `baseManifestId` | required | `string` |
+| `executed` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `fallback` | required | [`PlanFallback`](#persistence-type-sha256-21db1270d21d2a29144c2da2de94be15b6a70ea929584ab08c738c34d9a214c8) |
+| `grounds` | required | [`PlanGroundRecord[]`](#persistence-type-sha256-748832381b2edbb429362b9f90b184c57413e08c10b4065519dc1a97bffe9fe7) |
+| `mode` | required | [`union (2 variants)`](#persistence-type-sha256-0172709524b0a58e45d336b038dede9b10173d745b528e7105336d9ab6bd627c) |
+| `planId` | required | `string` |
+| `runId` | optional | `string` |
+| `signalDigest` | required | `string` |
+| `signalSource` | required | [`union (2 variants)`](#persistence-type-sha256-bdb562f537c3d2f7c20a5905f9730376bd1c4e595d849d3a278068846f90ce94) |
+| `skipped` | required | [`PlanSkippedStage[]`](#persistence-type-sha256-30d29cb617cf585f461458fb9c8528cc78f781614a2129e42e5cbb81709b89f4) |
+
 <a id="persistence-type-sha256-26647df86465d4f99aef29c880bafd648dc17c4fd73f048144e32ba70f21463d"></a>
 
 <a id="persistence-type-packagespatentpatent-workflowsrctypestspatentplantaskevent"></a>
@@ -5806,7 +5978,7 @@ Sources: [`packages/patent/patent-core/src/types.ts:45`](../packages/patent/pate
 
 SHA-256: `26647df86465d4f99aef29c880bafd648dc17c4fd73f048144e32ba70f21463d`
 
-Sources: [`packages/patent/patent-workflow/src/types.ts:123`](../packages/patent/patent-workflow/src/types.ts)
+Sources: [`packages/patent/patent-workflow/src/types.ts:136`](../packages/patent/patent-workflow/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6021,7 +6193,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:91`](../packages/pate
 
 SHA-256: `529e6ce9202b0ebb3ae368d1ea603b0ef7d2a40a470f85c0553f17a880188088`
 
-Sources: [`packages/patent/patent-workflow/src/types.ts:132`](../packages/patent/patent-workflow/src/types.ts)
+Sources: [`packages/patent/patent-workflow/src/types.ts:145`](../packages/patent/patent-workflow/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6055,6 +6227,116 @@ Sources: [`packages/patent/patent-core/src/atoms/handler.ts:18`](../packages/pat
 | Property | Presence | Type |
 |---|---|---|
 | [`string`] | index signature | `unknown` (opaque) |
+
+<a id="persistence-type-sha256-21db1270d21d2a29144c2da2de94be15b6a70ea929584ab08c738c34d9a214c8"></a>
+
+<a id="persistence-type-packagespatentpatent-coresrcworkflowplan-typestsplanfallback"></a>
+
+<a id="persistence-type-planfallback"></a>
+
+### `PlanFallback`
+
+SHA-256: `21db1270d21d2a29144c2da2de94be15b6a70ea929584ab08c738c34d9a214c8`
+
+Sources: [`packages/patent/patent-core/src/workflow/plan-types.ts:85`](../packages/patent/patent-core/src/workflow/plan-types.ts)
+
+One of:
+
+- `"all-unknown-ground"`
+- `"empty-signal"`
+- `"none"`
+
+<a id="persistence-type-sha256-0febdd3202a337993ed0be83caf13b5bf4fef52c7443c47fb6d268d3b62ffa4c"></a>
+
+<a id="persistence-type-packagespatentpatent-coresrcworkflowplan-typestsplangrounddisposition"></a>
+
+<a id="persistence-type-plangrounddisposition"></a>
+
+### `PlanGroundDisposition`
+
+SHA-256: `0febdd3202a337993ed0be83caf13b5bf4fef52c7443c47fb6d268d3b62ffa4c`
+
+Sources: [`packages/patent/patent-core/src/workflow/plan-types.ts:67`](../packages/patent/patent-core/src/workflow/plan-types.ts)
+
+One of:
+
+- `"analyzed"`
+- `"handled-by-deterministic"`
+- `"handled-by-draft"`
+- `"not-analyzed"`
+- `"unknown"`
+
+<a id="persistence-type-sha256-24b0a70f90a28d4e6643abef3da17370c013c7ecb698b5c69d22574aaf630a54"></a>
+
+<a id="persistence-type-packagespatentpatent-coresrcworkflowplan-typestsplangroundrecord"></a>
+
+<a id="persistence-type-plangroundrecord"></a>
+
+### `PlanGroundRecord`
+
+SHA-256: `24b0a70f90a28d4e6643abef3da17370c013c7ecb698b5c69d22574aaf630a54`
+
+Sources: [`packages/patent/patent-core/src/workflow/plan-types.ts:75`](../packages/patent/patent-core/src/workflow/plan-types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `disposition` | required | [`PlanGroundDisposition`](#persistence-type-sha256-0febdd3202a337993ed0be83caf13b5bf4fef52c7443c47fb6d268d3b62ffa4c) |
+| `id` | required | `string` |
+| `label` | required | `string` |
+
+<a id="persistence-type-sha256-748832381b2edbb429362b9f90b184c57413e08c10b4065519dc1a97bffe9fe7"></a>
+
+### `PlanGroundRecord[]`
+
+SHA-256: `748832381b2edbb429362b9f90b184c57413e08c10b4065519dc1a97bffe9fe7`
+
+Array of [`PlanGroundRecord`](#persistence-type-sha256-24b0a70f90a28d4e6643abef3da17370c013c7ecb698b5c69d22574aaf630a54).
+
+<a id="persistence-type-sha256-b3a6aa5026e93c5ee5ccaac86af5cc8f2a15013c5354684c2dcb80f322a317a1"></a>
+
+<a id="persistence-type-packagespatentpatent-coresrcworkflowplan-typestsplanskipreason"></a>
+
+<a id="persistence-type-planskipreason"></a>
+
+### `PlanSkipReason`
+
+SHA-256: `b3a6aa5026e93c5ee5ccaac86af5cc8f2a15013c5354684c2dcb80f322a317a1`
+
+Sources: [`packages/patent/patent-core/src/workflow/plan-types.ts:48`](../packages/patent/patent-core/src/workflow/plan-types.ts)
+
+One of:
+
+- `"ground-not-asserted"`
+- `"no-executed-dependency"`
+- `"not-applicable"`
+- `"user-excluded"`
+
+<a id="persistence-type-sha256-2f9bb1eca305c8e5ea7a562e7c07732f03508a319d08b763edde06de1fff11c1"></a>
+
+<a id="persistence-type-packagespatentpatent-coresrcworkflowplan-typestsplanskippedstage"></a>
+
+<a id="persistence-type-planskippedstage"></a>
+
+### `PlanSkippedStage`
+
+SHA-256: `2f9bb1eca305c8e5ea7a562e7c07732f03508a319d08b763edde06de1fff11c1`
+
+Sources: [`packages/patent/patent-core/src/workflow/plan-types.ts:55`](../packages/patent/patent-core/src/workflow/plan-types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `detail` | required | `string` |
+| `groundIds` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `reasonCode` | required | [`PlanSkipReason`](#persistence-type-sha256-b3a6aa5026e93c5ee5ccaac86af5cc8f2a15013c5354684c2dcb80f322a317a1) |
+| `stageId` | required | `string` |
+
+<a id="persistence-type-sha256-30d29cb617cf585f461458fb9c8528cc78f781614a2129e42e5cbb81709b89f4"></a>
+
+### `PlanSkippedStage[]`
+
+SHA-256: `30d29cb617cf585f461458fb9c8528cc78f781614a2129e42e5cbb81709b89f4`
+
+Array of [`PlanSkippedStage`](#persistence-type-sha256-2f9bb1eca305c8e5ea7a562e7c07732f03508a319d08b763edde06de1fff11c1).
 
 <a id="persistence-type-sha256-f59c1e33324953110f56de223edff931ff9e653776014a2eeb31755c7b54d1a6"></a>
 
@@ -7375,7 +7657,7 @@ One of:
 
 SHA-256: `89d84109019586a2c7cc4c04dea68041f9bc22c21fce3853e1d7392d3cde938a`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:281`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:283`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7393,7 +7675,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:281`](../packages/p
 
 SHA-256: `1a986cca03a2af8f9330dfbc48659c26012a560a1ed40f80e4ad4671db97027b`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:294`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:296`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7410,7 +7692,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:294`](../packages/p
 
 SHA-256: `d241ece19d940531ed4491e7a373244e615e355ad8b0f415c8cf38073eeb81e4`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:307`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:309`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7430,7 +7712,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:307`](../packages/p
 
 SHA-256: `76245606df2f48cb94a6f3b745d0c764659e515c0be1535994b1b214f06eda59`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:264`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:266`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7733,6 +8015,17 @@ SHA-256: `b993441f8ce7d27b80e619e113e232ae8e62d3d5a8340f6bfe12d8c4c018e62f`
 |---|---|---|
 | 0 | required | [`{ role: "user" }`](#persistence-type-sha256-9a2a9029f8d7ede05336980d8342737557f487b913bfd28853d0ab5214600ab5) |
 
+<a id="persistence-type-sha256-0172709524b0a58e45d336b038dede9b10173d745b528e7105336d9ab6bd627c"></a>
+
+### `union (2 variants)`
+
+SHA-256: `0172709524b0a58e45d336b038dede9b10173d745b528e7105336d9ab6bd627c`
+
+One of:
+
+- `"enforce"`
+- `"shadow"`
+
 <a id="persistence-type-sha256-1ab2ef1296f157ba96998f179bb5daa9d21a82480da2901127aeab2730797c92"></a>
 
 ### `union (2 variants)`
@@ -7798,6 +8091,17 @@ One of:
 
 - `"held-in"`
 - `"held-out"`
+
+<a id="persistence-type-sha256-bdb562f537c3d2f7c20a5905f9730376bd1c4e595d849d3a278068846f90ce94"></a>
+
+### `union (2 variants)`
+
+SHA-256: `bdb562f537c3d2f7c20a5905f9730376bd1c4e595d849d3a278068846f90ce94`
+
+One of:
+
+- `"grounds_text"`
+- `"input"`
 
 <a id="persistence-type-sha256-dd422dc9388c75dcb96a0bb4c840b9567190d2d21a4257c9c353ed1316d5edac"></a>
 
@@ -11600,6 +11904,22 @@ SHA-256: `c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec`
 | `seq` | required | `number` |
 | `time` | required | `number` |
 | `type` | required | `"patent/model-call"` |
+
+<a id="persistence-type-sha256-5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8"></a>
+
+<a id="persistence-type-eventpatentplan-compiled"></a>
+
+### `{ type: "patent/plan-compiled" }`
+
+SHA-256: `5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`PatentPlanCompiledEvent`](#persistence-type-sha256-9943c21208eb27547b175fb1f0675ac2b8b96ae46602f30158438f332f2079ad) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"patent/plan-compiled"` |
 
 <a id="persistence-type-sha256-21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5"></a>
 

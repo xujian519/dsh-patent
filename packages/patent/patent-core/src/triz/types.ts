@@ -33,6 +33,18 @@ export type TrizPrincipleRef = {
   readonly name: string
 }
 
+/** 一条分离原理引用：内容全部取自随包资产，不取模型输出。 */
+export type TrizSeparationRef = {
+  /** 稳定标识，如 `time`。 */
+  readonly id: string
+  /** 分离原理名称。 */
+  readonly name: string
+  /** 如何应用该分离。 */
+  readonly description: string
+  /** 适用信号的原文描述。 */
+  readonly signals: readonly string[]
+}
+
 /** 一条已核验的技术矛盾：证据片段必须能在交底书原文中定位。 */
 export type TrizContradiction = {
   /** 稳定标识，形如 `C1`。 */
@@ -47,9 +59,43 @@ export type TrizContradiction = {
   readonly evidence: string
   /** 矩阵推荐原理；`physical` 与 `gap` 状态为空数组。 */
   readonly principles: readonly TrizPrincipleRef[]
+  /** 分离原理；仅对角格（`physical`）非空，其余状态为空数组。 */
+  readonly separations: readonly TrizSeparationRef[]
   readonly matrixStatus: TrizMatrixStatus
   /** 借推荐原理给出的候选方案方向（模型输出，逐条非空）。 */
   readonly solutionDirections: readonly string[]
+}
+
+/** 物理矛盾的一条方案方向：模型在固定分离原理集合中选择一条。 */
+export type TrizPhysicalDirection = {
+  /** 方案方向文本。 */
+  readonly text: string
+  /** 合法分离原理 id；缺失或非法时为 undefined，该方向不折候选。 */
+  readonly separationId?: string
+}
+
+/**
+ * 一条已核验的物理矛盾：同一工程参数被同时要求两个相反方向。
+ *
+ * 与 `TrizContradiction` 的区别是只有一个参数和两个相反要求，而不是改善/恶化
+ * 参数对。分离原理由随包资产补全；方向上的 `separationId` 由模型从固定集合中
+ * 选择，代码只校验合法性。
+ */
+export type TrizPhysicalContradiction = {
+  /** 稳定标识，形如 `P1`。 */
+  readonly id: string
+  /** 被同时要求两个相反方向的工程参数。 */
+  readonly parameter: TrizParameterRef
+  /** 两个相反要求，按模型输出顺序。 */
+  readonly demands: readonly [string, string]
+  /** 矛盾表述。 */
+  readonly statement: string
+  /** 交底书原文片段（已核验可定位）。 */
+  readonly evidence: string
+  /** 随包分离原理全集，供方向选择与渲染。 */
+  readonly separations: readonly TrizSeparationRef[]
+  /** 方案方向；`separationId` 为 undefined 的方向不折候选。 */
+  readonly solutionDirections: readonly TrizPhysicalDirection[]
 }
 
 /** 交底书中缺失的参数维度。 */
@@ -85,6 +131,8 @@ export type TrizUnmappedItem = {
 /** 一次交底书 TRIZ 矛盾分析的完整产物。 */
 export type TrizContradictionAnalysis = {
   readonly contradictions: readonly TrizContradiction[]
+  /** 物理矛盾：同一参数的两个相反要求。 */
+  readonly physicalContradictions: readonly TrizPhysicalContradiction[]
   /** 按参数编号合并的完备性缺口。 */
   readonly parameterGaps: readonly TrizParameterGap[]
   readonly unmapped: readonly TrizUnmappedItem[]
@@ -112,8 +160,10 @@ export type TrizCandidateUnit = {
   readonly feature: string
   /** 候选的效果：化解矛盾后期望的参数方向。 */
   readonly effect: string
-  /** 来源矛盾格子的推荐原理全集。 */
+  /** 矩阵原理支撑；分离原理支撑时为空数组。 */
   readonly principles: readonly TrizPrincipleRef[]
+  /** 分离原理支撑；矩阵原理支撑时为空数组。两条支撑恰好一条非空。 */
+  readonly separations: readonly TrizSeparationRef[]
   /** 来源矛盾的原文证据；它支撑矛盾，不支撑候选的特征与效果。 */
   readonly contradictionEvidence: string
   /** 确认状态：本模块产出的候选一律待发明人确认。 */
@@ -126,11 +176,15 @@ export const TRIZ_CANDIDATE_STATUS = 'pending-inventor-confirmation' as const
 /** 候选单元待发明人确认的单一取值。 */
 export type TrizCandidateStatus = typeof TRIZ_CANDIDATE_STATUS
 
-/** 有方案方向但无推荐原理可依的矛盾：不生成候选，只报告。 */
+/**
+ * 有方案方向但没有可用支撑的矛盾：不生成候选，只报告。
+ *
+ * `gap` 表示矩阵转录空缺；`physical` 表示物理矛盾方向未选定合法分离原理。
+ */
 export type TrizCandidateSkip = {
   readonly contradictionId: string
   readonly matrixStatus: TrizMatrixStatus
-  /** 该矛盾的非空白方案方向数，即本可折出的候选数。 */
+  /** 未折出候选的方向数。 */
   readonly directionCount: number
 }
 
@@ -146,6 +200,8 @@ export type TrizCandidateBuild = {
 export type TrizExtractionInput = {
   /** 矛盾候选数组。 */
   readonly contradictions?: unknown
+  /** 物理矛盾候选数组。 */
+  readonly physical_contradictions?: unknown
   /** 参数完备性缺口候选数组。 */
   readonly parameter_gaps?: unknown
   /** 模型自报的未映射表述数组。 */

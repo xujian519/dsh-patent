@@ -7,15 +7,28 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
+import { loadMatrix, loadSeparations } from '@deepseek-ai/dsh-methodology'
 import { createTrizContradictionAnalysisTool, renderTrizContradictionAnalysis } from '../src/tool/triz-contradiction-analysis.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 const signal = new AbortController().signal
 
 const SOURCE = '本方案增大预紧力以提升结构稳定性，但预紧力增大后装配耗时明显增加，产线节拍下降。'
+const SOURCE_PHYSICAL = '本方案中，焊接温度既要足够高以保证熔深，又要足够低以避免热损伤。'
+const SOURCE_MIXED = `${SOURCE}${SOURCE_PHYSICAL}`
+const PHYSICAL_EVIDENCE = '焊接温度既要足够高以保证熔深，又要足够低以避免热损伤'
 
 /** 随包矩阵中 improving=3、worsening=1 有推荐原理（8/15/29/34）；此处只用它的存在性。 */
 const RECOMMENDED_CELL = { improving: 3, worsening: 1 }
+
+/** 分离原理的名称与说明取自随包资产，避免在测试里硬编码英文文案。 */
+const SEPARATIONS = loadSeparations().map(separation => ({
+  id: separation.id,
+  name: separation.name,
+  description: separation.description,
+  signals: [...separation.signals],
+}))
+const TIME_SEPARATION = SEPARATIONS.find(separation => separation.id === 'time')!
 
 function jsonModel(json: string): PatentModelPort {
   return {
@@ -44,70 +57,200 @@ function text(result: { content: { type: string; text?: string }[] }): string {
   return result.content.filter(b => b.type === 'text').map(b => b.text ?? '').join('')
 }
 
+/** 找一个非对角且矩阵为空缺的格。 */
+function findGapCell(): { improving: number; worsening: number } {
+  const matrix = loadMatrix()
+  for (let worsening = 1; worsening <= 39; worsening += 1) {
+    for (let improving = 1; improving <= 39; improving += 1) {
+      if (improving === worsening) continue
+      if ((matrix[worsening - 1]?.[improving - 1] ?? []).length === 0) return { improving, worsening }
+    }
+  }
+  throw new Error('矩阵中没有非对角空格')
+}
+
+function physicalJson(
+  id: string,
+  solutionDirections: Array<{ text: string; separationId?: string }>,
+) {
+  return {
+    id,
+    parameter: { number: 17, name: '温度' },
+    demands: ['焊接温度要高以保证熔深', '焊接温度要低以避免热损伤'],
+    statement: `${id} 的物理矛盾`,
+    evidence: PHYSICAL_EVIDENCE,
+    separations: SEPARATIONS,
+    solutionDirections,
+  }
+}
+
 describe('triz_contradiction_analysis', () => {
-  it('识别矛盾、核验证据并把方案方向与补强清单渲染到模型可见文本', async () => {
-    const cell = RECOMMENDED_CELL
+  it('技术矛盾与物理矛盾同时识别，分别折出原理支撑与分离原理支撑的候选', async () => {
     const model = jsonModel(JSON.stringify({
-      contradictions: [
-        {
-          improving: cell.improving,
-          worsening: cell.worsening,
-          statement: '提升结构稳定性同时牺牲节拍',
-          evidence: '增大预紧力以提升结构稳定性',
-          solution_directions: ['预紧力改为分组可调'],
-        },
-        {
-          improving: cell.improving,
-          worsening: cell.worsening,
-          statement: '原文没有依据的矛盾',
-          evidence: '这句话不在交底书里',
-        },
-      ],
-      parameter_gaps: [{ parameter: 17, missing: ['target-value', 'unit'], detail: '只写加热，未给温度范围' }],
+      contradictions: [{
+        improving: RECOMMENDED_CELL.improving,
+        worsening: RECOMMENDED_CELL.worsening,
+        statement: '提升结构稳定性同时牺牲节拍',
+        evidence: '增大预紧力以提升结构稳定性',
+        solution_directions: ['预紧力改为分组可调'],
+      }],
+      physical_contradictions: [{
+        parameter: 17,
+        demand_a: '焊接温度要高以保证熔深',
+        demand_b: '焊接温度要低以避免热损伤',
+        statement: '焊接温度既高又低',
+        evidence: PHYSICAL_EVIDENCE,
+        solution_directions: [{ text: '预热后快速升温', separation_id: 'time' }],
+      }],
+      parameter_gaps: [{ parameter: 17, missing: ['target-value', 'unit'], detail: '只写焊接，未给温度范围' }],
       unmapped: [{ statement: '提高客户满意度', reason: '非工程参数' }],
     }))
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
-    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-1')
+    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE_MIXED }, 'tca-both')
 
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
     const out = text(result)
-    expect(out).toContain('矛盾 1 条')
-    expect(out).toContain('其中证据未定位丢弃 1 条')
-    expect(out).toContain('## 技术矛盾')
-    expect(out).toContain('改善「')
-    expect(out).toContain('增大预紧力以提升结构稳定性')
-    expect(out).toContain('推荐原理：')
-    expect(out).toContain('预紧力改为分组可调')
-    expect(out).toContain('## 参数完备性缺口（交底书补强清单）')
-    expect(out).toContain('温度（17）：缺目标值、缺单位 —— 只写加热，未给温度范围')
-    expect(out).toContain('## 未采纳')
-    expect(out).toContain('提高客户满意度 —— 非工程参数')
-    expect(out).toContain('候选 PFIE 单元 1 条')
-    expect(out).toContain('## 候选 PFIE 单元（待发明人确认，未进四元组表）')
+    expect(out).toContain('技术矛盾 1 条')
+    expect(out).toContain('物理矛盾 1 条')
+    expect(out).toContain('候选 PFIE 单元 2 条（原理支撑 1、分离原理支撑 1）')
+    expect(out).toContain('未折出候选 0 条（矩阵空缺 0、未选定分离原理 0）')
+    expect(out.indexOf('## 技术矛盾')).toBeLessThan(out.indexOf('## 物理矛盾'))
+    expect(out.indexOf('## 物理矛盾')).toBeLessThan(out.indexOf('## 候选 PFIE 单元'))
+    expect(out).toContain('分离原理图例：')
+    expect(out).toContain(`预热后快速升温（${TIME_SEPARATION.name}）`)
+    expect(out).toContain(`- ${TIME_SEPARATION.name} — `)
+    expect(out).toContain(`所依分离原理：${TIME_SEPARATION.name}`)
     expect(out).toContain('- K1 ← C1')
-    expect(out).toContain('特征（无原文锚点）：预紧力改为分组可调')
+    expect(out).toContain('- K2 ← P1')
+    expect(out).toContain('温度（17）：缺目标值、缺单位 —— 只写焊接，未给温度范围')
+    expect(out).toContain('提高客户满意度 —— 非工程参数')
 
     const value = (
       result as {
         value?: {
-          dropped_for_evidence?: number
-          contradictions?: unknown[]
-          candidate_units?: Array<{ id: string; feature: string; status: string; contradictionId: string }>
+          physical_contradictions?: Array<{
+            id: string
+            separations?: unknown[]
+            solutionDirections?: unknown[]
+          }>
+          parameter_gaps?: unknown[]
+          unmapped?: unknown[]
+          candidate_units?: Array<{
+            id: string
+            contradictionId: string
+            principles?: unknown[]
+            separations?: Array<{ id: string }>
+            feature: string
+            status: string
+          }>
           candidate_skips?: unknown[]
         }
       }
     ).value
-    expect(value?.dropped_for_evidence).toBe(1)
-    expect(value?.contradictions).toHaveLength(1)
+    expect(value?.physical_contradictions).toHaveLength(1)
+    expect(value?.physical_contradictions?.[0]?.separations).toHaveLength(5)
+    expect(value?.physical_contradictions?.[0]?.solutionDirections).toEqual([
+      { text: '预热后快速升温', separationId: 'time' },
+    ])
+    expect(value?.parameter_gaps).toHaveLength(1)
+    expect(value?.unmapped).toHaveLength(1)
     expect(value?.candidate_skips).toEqual([])
-    expect(value?.candidate_units).toHaveLength(1)
+    expect(value?.candidate_units).toHaveLength(2)
     expect(value?.candidate_units?.[0]).toMatchObject({
       id: 'K1',
       contradictionId: 'C1',
       feature: '预紧力改为分组可调',
       status: 'pending-inventor-confirmation',
     })
+    expect(value?.candidate_units?.[0]?.principles?.length).toBeGreaterThan(0)
+    expect(value?.candidate_units?.[0]?.separations).toEqual([])
+    expect(value?.candidate_units?.[1]?.principles).toEqual([])
+    expect(value?.candidate_units?.[1]?.separations?.map(separation => separation.id)).toEqual(['time'])
+  })
+
+  it('物理矛盾方向未选定分离原理 → 不折候选，计入 candidate_skips', async () => {
+    const model = jsonModel(JSON.stringify({
+      physical_contradictions: [{
+        parameter: 17,
+        demand_a: '焊接温度要高以保证熔深',
+        demand_b: '焊接温度要低以避免热损伤',
+        statement: '焊接温度既高又低',
+        evidence: PHYSICAL_EVIDENCE,
+        solution_directions: [{ text: '换一种焊接工艺' }],
+      }],
+    }))
+    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
+    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE_PHYSICAL }, 'tca-physical-skip')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const out = text(result)
+    expect(out).toContain('- P1：1 条方案方向未选定分离原理，未折出候选')
+    expect(out).toContain('换一种焊接工艺（未选定分离原理）')
+    expect(out).toContain('未折出候选 1 条（矩阵空缺 0、未选定分离原理 1）')
+
+    const value = (result as { value?: { candidate_units?: unknown[]; candidate_skips?: unknown[] } }).value
+    expect(value?.candidate_units).toEqual([])
+    expect(value?.candidate_skips).toEqual([{ contradictionId: 'P1', matrixStatus: 'physical', directionCount: 1 }])
+  })
+
+  it('旧对角格技术矛盾没有分离选择 → 不折候选，计入 candidate_skips', async () => {
+    const model = jsonModel(JSON.stringify({
+      contradictions: [{
+        improving: 5, worsening: 5,
+        statement: '既想要节拍又想要稳定性',
+        evidence: '产线节拍下降',
+        solution_directions: ['分时段切换预紧力档位'],
+      }],
+    }))
+    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
+    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-diagonal')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const out = text(result)
+    expect(out).toContain('- C1：1 条方案方向未选定分离原理，未折出候选')
+
+    const value = (result as { value?: { candidate_units?: unknown[]; candidate_skips?: unknown[] } }).value
+    expect(value?.candidate_units).toEqual([])
+    expect(value?.candidate_skips).toEqual([{ contradictionId: 'C1', matrixStatus: 'physical', directionCount: 1 }])
+  })
+
+  it('矩阵转录空缺仍按无推荐原理记入 candidate_skips', async () => {
+    const cell = findGapCell()
+    const model = jsonModel(JSON.stringify({
+      contradictions: [{
+        improving: cell.improving,
+        worsening: cell.worsening,
+        statement: '矩阵空缺',
+        evidence: '增大预紧力',
+        solution_directions: ['方向甲'],
+      }],
+    }))
+    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
+    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-gap')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const out = text(result)
+    expect(out).toContain('未折出候选 1 条（矩阵空缺 1、未选定分离原理 0）')
+    expect(out).toContain('无推荐原理可依（矩阵转录空缺（无推荐原理））')
+  })
+
+  it('物理矛盾不额外调用模型', async () => {
+    let calls = 0
+    const model: PatentModelPort = {
+      stream: async function* () {
+        calls += 1
+        yield { type: 'delta' as const, text: JSON.stringify({ physical_contradictions: [] }) }
+        yield { type: 'done' as const }
+      },
+    }
+    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
+    await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE_PHYSICAL }, 'tca-once')
+
+    expect(calls).toBe(1)
   })
 
   it('转交 exec.signal；调用中取消时返回 tool_aborted 而不是失败结果', async () => {
@@ -125,27 +268,6 @@ describe('triz_contradiction_analysis', () => {
     await expect(tool.execute({ text: SOURCE }, { signal: controller.signal } as never))
       .rejects.toMatchObject({ code: 'tool_aborted' })
     expect(seen[0]).toBe(controller.signal)
-  })
-
-  it('物理矛盾的方案方向只计入 candidate_skips，不折出候选', async () => {
-    const model = jsonModel(JSON.stringify({
-      contradictions: [{
-        improving: 5, worsening: 5,
-        statement: '既想要节拍又想要稳定性',
-        evidence: '产线节拍下降',
-        solution_directions: ['分时段切换预紧力档位'],
-      }],
-    }))
-    const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
-    const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE }, 'tca-physical')
-
-    expect(result.isError).toBe(false)
-    if (result.isError) throw new Error('expected success')
-    expect(text(result)).toContain('- C1：1 条方案方向无推荐原理可依（物理矛盾（对角格，经典矩阵无条目）），未折出候选')
-
-    const value = (result as { value?: { candidate_units?: unknown[]; candidate_skips?: unknown[] } }).value
-    expect(value?.candidate_units).toEqual([])
-    expect(value?.candidate_skips).toHaveLength(1)
   })
 
   it('text 为空 → 输入错误，不调用模型', async () => {
@@ -173,13 +295,13 @@ describe('triz_contradiction_analysis', () => {
   })
 
   it('focus 参数进入识别调用', async () => {
-    const model = jsonModel(JSON.stringify({ contradictions: [], parameter_gaps: [], unmapped: [] }))
+    const model = jsonModel(JSON.stringify({ contradictions: [], physical_contradictions: [] }))
     const ctx = await ctxWith(createTrizContradictionAnalysisTool({ model }))
     const result = await execute(ctx, 'triz_contradiction_analysis', { text: SOURCE, focus: '节拍' }, 'tca-5')
 
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
-    expect(text(result)).toContain('矛盾 0 条')
+    expect(text(result)).toContain('技术矛盾 0 条')
   })
 })
 
@@ -187,15 +309,19 @@ describe('renderTrizContradictionAnalysis', () => {
   it('空产物渲染出明确的零结果说明', () => {
     const out = renderTrizContradictionAnalysis({
       contradictions: [],
+      physical_contradictions: [],
       parameter_gaps: [],
       unmapped: [],
       dropped_for_evidence: 0,
     })
 
-    expect(out).toContain('矛盾 0 条')
-    expect(out).toContain('候选 PFIE 单元 0 条')
+    expect(out).toContain('技术矛盾 0 条')
+    expect(out).toContain('物理矛盾 0 条')
+    expect(out).toContain('候选 PFIE 单元 0 条（原理支撑 0、分离原理支撑 0）')
+    expect(out).toContain('未折出候选 0 条（矩阵空缺 0、未选定分离原理 0）')
     expect(out).toContain('未识别到有原文证据支撑的技术矛盾。')
-    expect(out).toContain('无候选：矛盾未给出方案方向，或所落矩阵格无推荐原理。')
+    expect(out).not.toContain('## 物理矛盾')
+    expect(out).toContain('无候选：矛盾未给出方案方向，或方案方向没有可依的矩阵原理/分离原理。')
     expect(out).toContain('无缺口记录。')
     expect(out).not.toContain('## 未采纳')
   })
@@ -204,48 +330,190 @@ describe('renderTrizContradictionAnalysis', () => {
     expect(renderTrizContradictionAnalysis(undefined)).toBe('triz_contradiction_analysis: 无结果')
   })
 
-  it('矩阵空缺与物理矛盾不给推荐原理', () => {
+  it('矩阵空缺与旧对角格不给推荐原理', () => {
     const out = renderTrizContradictionAnalysis({
       contradictions: [
-        { id: 'C1', improving: { number: 1, name: '运动物体重量' }, worsening: { number: 1, name: '运动物体重量' }, statement: 's', evidence: 'e', principles: [], matrixStatus: 'physical', solutionDirections: [] },
-        { id: 'C2', improving: { number: 2, name: '静止物体重量' }, worsening: { number: 3, name: '运动物体长度' }, statement: 's', evidence: 'e', principles: [], matrixStatus: 'gap', solutionDirections: [] },
+        { id: 'C1', improving: { number: 1, name: '运动物体重量' }, worsening: { number: 1, name: '运动物体重量' }, statement: 's', evidence: 'e', principles: [], separations: [TIME_SEPARATION], matrixStatus: 'physical', solutionDirections: [] },
+        { id: 'C2', improving: { number: 2, name: '静止物体重量' }, worsening: { number: 3, name: '运动物体长度' }, statement: 's', evidence: 'e', principles: [], separations: [], matrixStatus: 'gap', solutionDirections: [] },
+      ],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+    })
+
+    expect(out).toContain('对角格（经典矩阵无条目）')
+    expect(out).toContain(`分离原理：${TIME_SEPARATION.name}`)
+    expect(out).toContain('矩阵转录空缺（无推荐原理）')
+    expect(out.match(/推荐原理：无（矩阵无条目或转录空缺）/g)).toHaveLength(2)
+  })
+
+  it('物理段图例只渲染一次，方向标注选中的分离原理', () => {
+    const out = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [
+        physicalJson('P1', [
+          { text: '预热后快速升温', separationId: 'time' },
+          { text: '换一种焊接工艺' },
+        ]),
+        physicalJson('P2', [{ text: '局部加热', separationId: 'space' }]),
       ],
       parameter_gaps: [],
       unmapped: [],
       dropped_for_evidence: 0,
     })
 
-    expect(out).toContain('物理矛盾（对角格，经典矩阵无条目）')
-    expect(out).toContain('矩阵转录空缺（无推荐原理）')
-    expect(out.match(/推荐原理：无（矩阵无条目或转录空缺）/g)).toHaveLength(2)
+    expect(out.match(/分离原理图例：/g)).toHaveLength(1)
+    expect(out.match(new RegExp(TIME_SEPARATION.description, 'g'))).toHaveLength(1)
+    expect(out).toContain(`预热后快速升温（${TIME_SEPARATION.name}）`)
+    expect(out).toContain('换一种焊接工艺（未选定分离原理）')
+    expect(out).toContain('- P1 参数「温度（17）」')
+    expect(out).toContain('- P2 参数「温度（17）」')
+    expect(out.indexOf('## 物理矛盾')).toBeLessThan(out.indexOf('## 候选 PFIE 单元'))
   })
 
-  it('候选段给出待确认候选与未折出候选的矛盾', () => {
+  it('候选段按支撑类型渲染，兼容旧值没有 separations', () => {
     const out = renderTrizContradictionAnalysis({
       contradictions: [],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+      candidate_units: [
+        {
+          id: 'K1', contradictionId: 'C1', problem: 'p', insight: 'i', feature: 'f', effect: 'e',
+          principles: [{ number: 15, name: '动态性' }], separations: [],
+          contradictionEvidence: 'ev', status: 'pending-inventor-confirmation',
+        },
+        {
+          id: 'K2', contradictionId: 'P1', problem: 'p', insight: 'i', feature: 'f', effect: 'e',
+          principles: [], separations: [TIME_SEPARATION],
+          contradictionEvidence: 'ev', status: 'pending-inventor-confirmation',
+        },
+        {
+          id: 'K3', contradictionId: 'P2', problem: 'p', insight: 'i', feature: 'f', effect: 'e',
+          principles: [], separations: [],
+          contradictionEvidence: 'ev', status: 'pending-inventor-confirmation',
+        },
+        {
+          id: 'K4', contradictionId: 'P3', problem: 'p', insight: 'i', feature: 'f', effect: 'e',
+          principles: [{ number: 1, name: '分割' }], separations: [TIME_SEPARATION],
+          contradictionEvidence: 'ev', status: 'pending-inventor-confirmation',
+        },
+      ],
+    })
+
+    expect(out).toContain('所依原理：15 动态性')
+    expect(out).toContain(`所依分离原理：${TIME_SEPARATION.name}`)
+    const k3 = out.slice(out.indexOf('- K3'), out.indexOf('- K4'))
+    expect(k3).not.toContain('所依')
+    expect(out.match(/所依原理：/g)).toHaveLength(2)
+    expect(out.match(/所依分离原理：/g)).toHaveLength(2)
+  })
+
+  it('旧候选值没有 separations 时只渲染原理行', () => {
+    const out = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [],
       parameter_gaps: [],
       unmapped: [],
       dropped_for_evidence: 0,
       candidate_units: [{
-        id: 'K1',
-        contradictionId: 'C2',
-        problem: '提升稳定性同时牺牲节拍',
-        insight: '借助15 动态性化解「运动物体长度」与「运动物体重量」的取舍',
-        feature: '把预紧力改为可调分组',
-        effect: '改善运动物体长度，且不以牺牲运动物体重量为代价',
+        id: 'K1', contradictionId: 'C1', problem: 'p', insight: 'i', feature: 'f', effect: 'e',
         principles: [{ number: 15, name: '动态性' }],
-        contradictionEvidence: '预紧力增大后装配耗时明显增加',
-        status: 'pending-inventor-confirmation',
+        contradictionEvidence: 'ev', status: 'pending-inventor-confirmation',
       }],
-      candidate_skips: [{ contradictionId: 'C1', matrixStatus: 'physical', directionCount: 2 }],
     })
 
-    expect(out).toContain('- K1 ← C2')
-    expect(out).toContain('发明认知（原理推导，非发明人陈述）：借助15 动态性')
-    expect(out).toContain('特征（无原文锚点）：把预紧力改为可调分组')
     expect(out).toContain('所依原理：15 动态性')
-    expect(out).toContain('- C1：2 条方案方向无推荐原理可依（物理矛盾（对角格，经典矩阵无条目）），未折出候选')
-    expect(out.indexOf('## 候选 PFIE 单元')).toBeLessThan(out.indexOf('## 参数完备性缺口'))
+    expect(out).not.toContain('所依分离原理')
+  })
+
+  it('摘要按支撑类型与 skip 来源计数', () => {
+    const out = renderTrizContradictionAnalysis({
+      contradictions: [
+        { id: 'C1', improving: { number: 1, name: '运动物体重量' }, worsening: { number: 2, name: '静止物体重量' }, statement: 's', evidence: 'e', principles: [], separations: [], matrixStatus: 'gap', solutionDirections: [] },
+      ],
+      physical_contradictions: [],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+      candidate_units: [
+        { id: 'K1', contradictionId: 'C2', problem: 'p', insight: 'i', feature: 'f', effect: 'e', principles: [{ number: 15, name: '动态性' }], separations: [], contradictionEvidence: 'ev', status: 'pending-inventor-confirmation' },
+        { id: 'K2', contradictionId: 'P1', problem: 'p', insight: 'i', feature: 'f', effect: 'e', principles: [], separations: [TIME_SEPARATION], contradictionEvidence: 'ev', status: 'pending-inventor-confirmation' },
+      ],
+      candidate_skips: [
+        { contradictionId: 'C1', matrixStatus: 'gap', directionCount: 1 },
+        { contradictionId: 'P2', matrixStatus: 'physical', directionCount: 1 },
+      ],
+    })
+
+    expect(out).toContain('候选 PFIE 单元 2 条（原理支撑 1、分离原理支撑 1）')
+    expect(out).toContain('未折出候选 2 条（矩阵空缺 1、未选定分离原理 1）')
+    expect(out).toContain('- P2：1 条方案方向未选定分离原理，未折出候选')
+  })
+
+  it('物理段对缺失文案的分离原理与方向防御性渲染', () => {
+    const out = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [{
+        id: 'P1',
+        parameter: { number: 17, name: '温度' },
+        demands: [],
+        statement: 's',
+        evidence: 'e',
+        separations: [
+          null,
+          { id: '', name: '' },
+          { id: 'x' },
+          { id: 'y', name: 'Y', description: 'D', signals: ['s', ''] },
+        ],
+        solutionDirections: [
+          { text: '用 x', separationId: 'x' },
+          { text: '用 y', separationId: 'y' },
+          { text: '', separationId: 'y' },
+          '',
+          null,
+        ],
+      }],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+    })
+
+    expect(out).toContain('两个相反要求未给出')
+    expect(out).toContain('- x')
+    expect(out).toContain('- Y — D Signals: s')
+    expect(out).toContain('用 x（x）')
+    expect(out).toContain('用 y（Y）')
+    expect(out).not.toContain('未折出候选的方向：')
+  })
+
+  it('物理段对畸形条目防御性渲染，不抛错', () => {
+    const out = renderTrizContradictionAnalysis({
+      contradictions: [],
+      physical_contradictions: [
+        null,
+        {
+          id: 5,
+          parameter: null,
+          demands: ['只有一个要求'],
+          statement: 7,
+          evidence: 8,
+          separations: null,
+          solutionDirections: ['裸方向', null, { text: '' }, { text: '有id但不在表', separationId: 'missing' }],
+        },
+      ],
+      parameter_gaps: [],
+      unmapped: [],
+      dropped_for_evidence: 0,
+    })
+
+    expect(out).toContain('参数「未命名参数」')
+    expect(out).toContain('要求「只有一个要求」')
+    expect(out).toContain('未折出候选的方向：')
+    expect(out).toContain('裸方向（未选定分离原理）')
+    expect(out).toContain('有id但不在表（未选定分离原理）')
   })
 
   it('renders malformed entries defensively without throwing', () => {
@@ -263,8 +531,9 @@ describe('renderTrizContradictionAnalysis', () => {
           solutionDirections: ['候选方向', ''],
         },
       ],
+      physical_contradictions: null,
       parameter_gaps: [null, { parameter: 7, missing: ['unknown-kind', ''], detail: '' }],
-      unmapped: [null, { statement: '', reason: 'r' }],
+      unmapped: [null, { statement: '', reason: 'r' }, { statement: '模型自报', reason: '非工程参数' }],
       dropped_for_evidence: 'not-a-number',
       candidate_units: [
         null,
@@ -276,6 +545,7 @@ describe('renderTrizContradictionAnalysis', () => {
           feature: 12,
           effect: 13,
           principles: [null, { number: 3 }, { name: '局部质量' }],
+          separations: [null, { id: 'time' }],
           contradictionEvidence: 14,
           status: 'confirmed',
         },
@@ -289,8 +559,10 @@ describe('renderTrizContradictionAnalysis', () => {
     expect(out).toContain('- 未命名参数：unknown-kind')
     expect(out).toContain('证据未定位丢弃 0 条')
     expect(out).toContain('## 未采纳')
+    expect(out).toContain('模型自报 —— 非工程参数')
     expect(out).toContain('- K2 ← ')
     expect(out).toContain('  - 所依原理：3；局部质量')
+    expect(out).toContain('  - 所依分离原理：time')
     expect(out).toContain('- C7：0 条方案方向无推荐原理可依（unknown-status），未折出候选')
   })
 })

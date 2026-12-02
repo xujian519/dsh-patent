@@ -14,7 +14,7 @@ Status: implemented
 
 `packages/patent/patent-core/src/triz/candidates.ts` 里的 `buildTrizCandidateUnits(contradictions)` 把落格有推荐原理的矛盾的每条非空白方案方向转成一个 `TrizCandidateUnit`：`problem` 沿用已核验的矛盾表述，`insight` 点名原理并对照改善／恶化参数名称，`effect` 写明该候选要化解的参数取舍，`feature` 是方向文本，`principles` 与 `contradictionEvidence` 携带该格的完整推荐与已核验原文片段，`id` 跨矛盾连续编号为 `K1..Kn`，`status` 取唯一值 `TRIZ_CANDIDATE_STATUS`（`pending-inventor-confirmation`）。
 
-有方向但无原理可依的矛盾只贡献一条 `TrizCandidateSkip`（`contradictionId`、`matrixStatus`、`directionCount`），不产出候选：候选的发明认知必须由点名的原理支撑，否则候选只是换了名字的模型猜测。对角格（物理矛盾）与空格（矩阵转录空缺）都不带原理，因此都落在这里。
+有方向但没有可用支撑的矛盾只贡献一条 `TrizCandidateSkip`（`contradictionId`、`matrixStatus`、`directionCount`），不产出候选：候选的发明认知必须由点名的原理支撑，否则候选只是换了名字的模型猜测。矩阵空格与未选定合法分离原理的物理矛盾方向都落在这里；物理矛盾的分离原理支撑候选由 `TrizPhysicalDirection.separationId` 折出（[物理矛盾闭环](2026-12-02-triz-physical-contradiction-loop.zh.md)）。
 
 改动只落在工具表面。`triz_contradiction_analysis` 在 canonical 值与输出 schema 中加入 `candidate_units` 和 `candidate_skips`，模型可见文本在矛盾段之后加 `## 候选 PFIE 单元（待发明人确认，未进四元组表）`。不新增原子、阶段、预算或模型调用，因此 `patent_flexible_plan` 的原子清单与 `patent_disclosure_v1` 的阶段数不变。
 
@@ -40,7 +40,7 @@ Status: implemented
 
 ## 测试
 
-`packages/patent/patent-core/tests/triz/candidates.spec.ts` 覆盖一条方向一个候选及其全部派生字段、跨矛盾连续的 `K` 编号、两项负控制（对角格与空格带方向只出 skip 不出候选、无原理且无方向的矛盾两者都不出）、空白方向剔除、原理名缺失时退化为纯编号，以及空输入。
+`packages/patent/patent-core/tests/triz/candidates.spec.ts` 覆盖一条方向一个候选及其全部派生字段、跨矛盾连续的 `K` 编号、空格带方向只出 skip 不出候选、物理矛盾只为选定合法分离原理的方向折候选且其余方向进 skip、空白方向剔除、原理名缺失时退化为纯编号，以及空输入。
 
 `packages/patent/patent-tools/tests/triz-contradiction-analysis.spec.ts` 从头到尾覆盖工具路径：矩阵有推荐原理的矛盾对应的 canonical `candidate_units` 条目与候选段渲染，对角格矛盾对应的 skip 行与空 `candidate_units`，空产物的零候选措辞，以及 null 条目、缺 id、非数字方向计数、未知矩阵状态这几处防御分支。
 

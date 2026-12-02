@@ -3060,6 +3060,7 @@ todo_write is session-owned state; UIs render the latest todo/write event as a c
 - TRIZ inventive problem solving: the 40 inventive principles and the 39x39 Altshuller contradiction matrix
 - Call with no arguments to list all 39 engineering parameters and 40 principles
 - Call with an improving and a worsening parameter number (1-39) to read that matrix cell and its recommended principles
+- A diagonal cell (improving equals worsening) returns the five separation principles instead of matrix principles
 - Use for technical contradictions, trade-offs, and patent design-around
 - This tool only reads the matrix for explicit parameter numbers; extracting parameters or contradictions from a document is outside its scope
 
@@ -7665,7 +7666,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `triz_contradiction_analysis`
 
-交底书侧的技术矛盾分析与参数完备性检查（发明人侧用途）。从技术交底书识别「改善某工程参数的同时牺牲另一工程参数」的技术矛盾，落格到 TRIZ 39x39 经典矛盾矩阵取推荐发明原理，并列出交底书提到但未给出取值的工程参数（缺现状值／目标值／单位／测量口径）。三处用途：① 方案生成——按推荐原理给出可替代的手段方向；② 交底书补强——把缺口清单交发明人补充；③ 候选 PFIE 单元——把矛盾与其推荐原理折成 candidate_units，一条方案方向一个候选，status 恒为 pending-inventor-confirmation，无推荐原理可依的矛盾记入 candidate_skips。识别由模型完成，编号合法性（1-39）、矩阵落格与证据定位由程序判定：evidence 必须在交底书原文中逐字定位，否则该条矛盾被丢弃并计入 dropped_for_evidence。candidate_units 的 feature 与 insight 是手段假设、没有原文锚点，只用于与发明人确认；未确认前不得写入 pfe_triples、权利要求策略或说明书正文。本工具不产出审查语义的技术问题表述，也不构成法律结论；创造性三步法第二步的「实际解决的技术问题」必须相对区别特征确定且不含解决手段，不得由本工具的产物代填。
+交底书侧的技术矛盾与物理矛盾分析、参数完备性检查（发明人侧用途）。从交底书识别「改善某工程参数的同时牺牲另一工程参数」的技术矛盾，落格到 TRIZ 39x39 经典矛盾矩阵取推荐发明原理；同时识别「同一参数既要 A 又要 B」的物理矛盾，并从 5 条分离原理中取适配方向。并列出交底书提到但未给出取值的工程参数（缺现状值／目标值／单位／测量口径）。三处用途：① 方案生成——按推荐原理或分离原理给出可替代的手段方向；② 交底书补强——把缺口清单交发明人补充；③ 候选 PFIE 单元——把有支撑的矛盾与方向折成 candidate_units，一条方向一个候选，status 恒为 pending-inventor-confirmation。物理矛盾方向只有选定合法分离原理才折候选；未选定分离原理的方向保留在结果中并计入 candidate_skips，无推荐原理的矩阵转录空缺同样计入 candidate_skips。识别由模型完成，编号合法性（1-39）、矩阵落格、分离原理 id 合法性与证据定位由程序判定：evidence 必须在交底书原文中逐字定位，否则该条矛盾被丢弃并计入 dropped_for_evidence。candidate_units 的 feature 与 insight 是手段假设、没有原文锚点，只用于与发明人确认；未确认前不得写入 pfe_triples、权利要求策略或说明书正文。本工具不产出审查语义的技术问题表述，也不构成法律结论；创造性三步法第二步的「实际解决的技术问题」必须相对区别特征确定且不含解决手段，不得由本工具的产物代填。
 
 ```json
 {

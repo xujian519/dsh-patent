@@ -28,7 +28,7 @@ const indexOf = (manifestId: string, stageId: string): number =>
   manifestOf(manifestId).stages.findIndex(s => s.id === stageId)
 
 describe('内置 manifest 的跨包原子归属', () => {
-  it('声明的原子与核心注册表的差集恰好是 patent-tools 提供的九个（本文件不导入 patent-tools，避免依赖倒置）', () => {
+  it('声明的原子与核心注册表的差集恰好是 patent-tools 提供的十个（本文件不导入 patent-tools，避免依赖倒置）', () => {
     registerBuiltinAtoms()
     const declared = new Set(
       builtinPatentManifests.flatMap(manifest =>
@@ -44,6 +44,7 @@ describe('内置 manifest 的跨包原子归属', () => {
       'figure-analysis',
       'legal-gaps',
       'response-check',
+      'response-ledger',
       'slop-gate',
       'spec-check',
       'tighten',
@@ -104,7 +105,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
       patent_disclosure_v1: 29,
       patent_inventiveness_v1: 16,
       patent_patentability_v1: 16,
-      patent_oa_response_v1: 16,
+      patent_oa_response_v1: 17,
       patent_invalidation_v1: 14,
       patent_reexamination_v1: 14,
       patent_infringement_v1: 8,
@@ -118,7 +119,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
   it('默认预算（29/14）下全部内置 manifest 通过，模型阶段数不因确定性定位增加', () => {
     registerBuiltinAtoms()
     // patent-tools 的确定性原子在预算统计里只需契约（usesModel 标记），此处注册同名 stub。
-    for (const name of ['admissibility', 'draft-specification', 'eligibility', 'figure-analysis', 'legal-gaps', 'response-check', 'slop-gate', 'spec-check']) {
+    for (const name of ['admissibility', 'draft-specification', 'eligibility', 'figure-analysis', 'legal-gaps', 'response-check', 'response-ledger', 'slop-gate', 'spec-check']) {
       globalAtomRegistry.register({ name, category: 'gate', description: 'test stub', inputSchema: [], outputSchema: [] })
     }
     // tighten 是模型阶段：stub 必须带 usesModel，否则预算统计会漏计它的模型调用。

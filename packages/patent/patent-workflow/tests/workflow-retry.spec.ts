@@ -955,6 +955,7 @@ describe('patentOaResponseManifest 的反套话回路', () => {
       // 删减阶段的产出键：门的 text_keys 与新正文键在 manifest 里成对出现，缺一个就接线断。
       ['tighten', ['draft_tightened', 'tighten_report', 'tighten_violations']],
       ['response-check', ['response_check_report']],
+      ['response-ledger', ['response_ledger_report']],
       ['legal-gaps', ['legal_gaps_report']],
     ] as const) {
       globalAtomRegistry.register({

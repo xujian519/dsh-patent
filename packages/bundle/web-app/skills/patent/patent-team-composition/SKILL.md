@@ -104,10 +104,10 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 | t2 | 法条与审查标准核验：核对 `claim-chart` 要素对照的引用与结论 | 团队 | 对立审查员 | t1 |
 | t3 | 修改方案与争辩策略（HITL 确认）：确认 `response-plan` 的策略表是否符合本案判断 | 团队 | 申请人代理 | t2 |
 | t3a | 附图修改执行与标号一致性核验：按已确认的修改方案改图（附图修改同样受 A33 约束）、自绘/外部 SVG 用 `add_patent_figure_references` 回填标号、`figure-deliverable.md` 落盘 | 团队 | 制图员 | t3 |
-| t4 | 答复链执行：`dispute-framing` → `parse` → `dispute-framing-refine` → `claim-chart` → `response-plan` → `adversary-model` → `generate_keywords` → `draft` → `tighten` → `slop_gate` → `adversary-review` → `response_check` → `amendment_basis` → `claim_lint` → `legal_gaps`，停在 `approval` | manifest | captain | t3, t3a |
+| t4 | 答复链执行：`dispute-framing` → `parse` → `dispute-framing-refine` → `claim-chart` → `response-plan` → `adversary-model` → `generate_keywords` → `draft` → `tighten` → `slop_gate` → `adversary-review` → `response_check` → `amendment_basis` → `claim_lint` → `response_ledger` → `legal_gaps`，停在 `approval` | manifest | captain | t3, t3a |
 | t5 | 计划与对立模型解释：说明 `response-plan` 的逐项策略与 `adversary-model` 列出的薄弱点在定稿中如何回应；未回应的薄弱点列为返工依据 | 团队 | 对立审查员 | t4 |
 | t6 | 技术真实性核验：事实、数据、实施例（与 t5 并行，输入不同） | 团队 | 技术专家 | t4 |
-| t7 | 交付稿验收：篇幅预算（正文 ≤ 4000 字可见字符，去空白、不含表格与权利要求全文）、通知书未提出的争点未设节、`response_check`、`claim_lint` 与 `amendment_basis` 均通过、`slop_gate` 未回退 | 团队 | 撰写员 | t5, t6 |
+| t7 | 交付稿验收：篇幅预算（正文 ≤ 4000 字可见字符，去空白、不含表格与权利要求全文）、通知书未提出的争点未设节、`response_check`、`claim_lint` 与 `amendment_basis` 均通过，且 `response_ledger` 无残余阻断项、`slop_gate` 未回退 | 团队 | 撰写员 | t5, t6 |
 | t8 | 答复期限核验 + 过 `approval`（HITL 放行） | manifest | captain | t7 |
 | t9 | 正式文档输出：意见陈述书（oa-response 渲染），矫正 + 美化 | 团队 | 文档专员 | t8 |
 | t10 | 交付收口：产物登记 + HITL 放行 | 团队 | captain | t9 |
@@ -249,7 +249,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 - 期限与流程：答复期限、复审请求期限与恢复窗口、补正期限、送达推定日（+15 日）由 `patent_deadlines` 计算，案件管理员或 captain 核验结果，禁止心算。
 - HITL 确认点不可跳过：组队方案、权利要求布局、修改方案、无效理由组合、诉请金额、答复策略按「人工确认点」一节先确认再动手，成员阶段产出在进下一阶段前汇总给用户过目；文档专员交付放行与收口放行合并为一次 ask_user_question，不重复打扰。
 - 质量门禁：契约化任务（创建时指定 worker）完成后须过组合质量门禁（worker 契约字段 + 内容充分性 + patent-rule 规则；`patent_eval` 综合评分仅作反馈提示），未过按 `gate_feedback` 修订后重新提交；反复未过由 captain 用 `patent_teams_reassign_task` 处理。文档专员任务（`patent-document-renderer`）同样按契约验收：交付场景/矫正清单/渲染产物缺一即打回。制图员任务（`patent-illustrator`）按契约验收：附图文件/附图标记表/图文一致性/形式要件核验缺一即打回。
-- 撰写与答复的实体判定以 manifest 记录为准：`spec_check`、`enablement_report`（A26.3）、`claim_breadth`（A26.4）、`draft_review`（按类别回退）、`revision_ledger`（逐条销账）、`draft_quality`（质量标量）、`response_check`、`claim_lint`、`amendment_basis`（A33）的通过状态进交付依据；`slop_clean`（披露链，warn 级）只报告不阻断，带特征编号的实施例块超篇幅同样只报告；交底原文未定位的 33 条替代只警告、不回退、不补写。`slop_gate`（答复链）未过会回退 `draft` 重写。
+- 撰写与答复的实体判定以 manifest 记录为准：`spec_check`、`enablement_report`（A26.3）、`claim_breadth`（A26.4）、`draft_review`（按类别回退）、`revision_ledger`（逐条销账）、`draft_quality`（质量标量）、`response_check`、`claim_lint`、`response_ledger`（残余阻断项）、`amendment_basis`（A33）的通过状态进交付依据；`slop_clean`（披露链，warn 级）只报告不阻断，带特征编号的实施例块超篇幅同样只报告；交底原文未定位的 33 条替代只警告、不回退、不补写。`slop_gate`（答复链）未过会回退 `draft` 重写。
 - 文档交付：正式文档按专利文书输出规范（`patent-document-polish` 技能）走场景→模板映射，渲染 html/pdf（或 docx，officecli 可用时），产物登记 `_matter-log.md`；附图以制图员产出的附图附件页随附（拼版用 `assemble_patent_figures`，含摘要附图时传 abstract_figure 参数；`figure-deliverable.md` 列明各图路径与图号），交付说明里写明附图是渲染文档之外的独立附件——`render_patent_document` 的模板只承载附图说明文字，不嵌入图片。
 - 收口必经：每个场景的最终收口任务必须包含 `patent_workflow_run`（按场景 manifest：立案=patent_patentability_v1、撰写=patent_disclosure_v1 并跑到 `review_gate` 放行、答复=patent_oa_response_v1 并跑到 `approval` 放行、复审=patent_reexamination_v1、无效=patent_invalidation_v1、诉讼=patent_infringement_v1）；交付依据是 stage 记录，不是口头结论；补正类无内置 manifest 入口，以替换页逐项核验记录替代。
 - 收口：全部任务完成后 `patent_teams_delete` 归档团队；归档保留完整成员与任务历史，可随时复查。

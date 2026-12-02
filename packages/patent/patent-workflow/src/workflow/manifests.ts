@@ -701,6 +701,12 @@ export const patentOaResponseManifest: WorkflowManifest = {
       atom: 'claim-lint',
     },
     {
+      id: 'response_ledger',
+      strategy: 'chain',
+      description: '答复合规账本（确定性）：多源 finding 折叠成销账矩阵，block 级仍存在条数作为交付前检查',
+      atom: 'response-ledger',
+    },
+    {
       id: 'legal_gaps',
       strategy: 'chain',
       description: '法条缺口汇总：答复规范检查与修改依据检查对应法条的通过/未通过/未评估状态',

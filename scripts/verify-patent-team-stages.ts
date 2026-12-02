@@ -70,6 +70,7 @@ export const SCENARIO_CONTRACTS: readonly ScenarioStageContract[] = [
       'response_check',
       'amendment_basis',
       'claim_lint',
+      'response_ledger',
       'approval',
     ],
   },

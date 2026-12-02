@@ -157,6 +157,16 @@ it('validateWorkflowManifest：计划选择标注', () => {
       { ...validStage('s2'), selection: { kind: 'dependent', requiresStages: ['s1'] } },
     ))
   }).not.toThrow()
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'mandatory' } },
+    ))
+  }).not.toThrow()
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'bogus' as never } },
+    ))
+  }).toThrow(/unreachable variant/)
 
   expect(() => {
     validateWorkflowManifest(manifest(

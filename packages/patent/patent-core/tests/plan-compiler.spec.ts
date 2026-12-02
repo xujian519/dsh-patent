@@ -33,6 +33,7 @@ const base = (overrides: Partial<WorkflowManifest> = {}): WorkflowManifest => ({
     {
       ...stage('draft'),
       consumes: ['parse', 'novelty', 'inventiveness'],
+      params: { note: 'draft' },
     },
   ],
   ...overrides,
@@ -42,6 +43,7 @@ const coverage: Record<string, GroundCoverage> = {
   novelty: { analyzedBy: 'novelty' },
   inventiveness: { analyzedBy: 'inventiveness' },
   'claim-clarity': { handledBy: 'draft' },
+  disclosure: { handledBy: 'deterministic' },
 }
 
 const signal = (...ids: string[]): PlanSignal => ({
@@ -262,4 +264,103 @@ it('执行 citation-check 但引用键被裁剪为空时编译失败', () => {
 
   expect(() => compilePlan(manifest, signal('novelty'), coverage, options()))
     .toThrow(/ref_text_keys 在计划编译后为空/)
+})
+
+it('重复理由只保留首条', () => {
+  const plan = compilePlan(base(), signal('novelty', 'novelty'), coverage, options())
+
+  expect(plan.selection.grounds).toEqual([
+    { id: 'novelty', label: 'novelty', disposition: 'analyzed' },
+  ])
+})
+
+it('由确定性检查覆盖的理由记为 handled-by-deterministic', () => {
+  const plan = compilePlan(base(), signal('disclosure'), coverage, options())
+
+  expect(plan.selection.grounds).toEqual([
+    { id: 'disclosure', label: 'disclosure', disposition: 'handled-by-deterministic' },
+  ])
+})
+
+it('覆盖表指向未执行的分析阶段时记为 not-analyzed', () => {
+  const plan = compilePlan(
+    base(),
+    signal('claim-clarity'),
+    { ...coverage, 'claim-clarity': { analyzedBy: 'novelty' } },
+    options(),
+  )
+
+  expect(plan.selection.grounds).toEqual([
+    { id: 'claim-clarity', label: 'claim-clarity', disposition: 'not-analyzed' },
+  ])
+})
+
+it('approval-gate 未声明 review_keys 时参数原样保留', () => {
+  const manifest = base({
+    stages: [
+      stage('parse'),
+      stage('novelty', { kind: 'analysis', requiresGrounds: ['novelty'] }),
+      { ...stage('approval'), atom: 'approval-gate', params: { review_context: '确认' } },
+    ],
+  })
+
+  const plan = compilePlan(manifest, signal('novelty'), coverage, options())
+
+  expect(plan.manifest.stages.find(item => item.id === 'approval')?.params).toEqual({
+    review_context: '确认',
+  })
+})
+
+it('approval-gate 的 review_keys 不是字符串数组时编译失败', () => {
+  const manifest = base({
+    stages: [
+      stage('parse'),
+      { ...stage('approval'), atom: 'approval-gate', params: { review_keys: 'novelty' } },
+    ],
+  })
+
+  expect(() => compilePlan(manifest, signal('novelty'), coverage, options()))
+    .toThrow(/review_keys 必须是字符串数组/)
+})
+
+it('approval-gate 的 review_keys 含非字符串时编译失败', () => {
+  const manifest = base({
+    stages: [
+      stage('parse'),
+      { ...stage('approval'), atom: 'approval-gate', params: { review_keys: ['novelty', 1] } },
+    ],
+  })
+
+  expect(() => compilePlan(manifest, signal('novelty'), coverage, options()))
+    .toThrow(/review_keys 必须是字符串数组/)
+})
+
+it('citation-check 未声明 ref_text_keys 时参数原样保留', () => {
+  const manifest = base({
+    stages: [
+      stage('parse'),
+      stage('novelty', { kind: 'analysis', requiresGrounds: ['novelty'] }),
+      {
+        ...stage('citation-check', { kind: 'dependent', requiresStages: ['novelty'] }),
+        atom: 'citation-check',
+        params: {},
+      },
+      stage('draft'),
+    ],
+  })
+
+  const plan = compilePlan(manifest, signal('novelty'), coverage, options())
+
+  expect(plan.manifest.stages.find(item => item.id === 'citation-check')?.params).toEqual({})
+})
+
+it('所有分析阶段被跳过且无必经阶段时编译失败', () => {
+  const manifest = base({
+    stages: [
+      stage('novelty', { kind: 'analysis', requiresGrounds: ['novelty'] }),
+    ],
+  })
+
+  expect(() => compilePlan(manifest, signal('claim-clarity'), coverage, options()))
+    .toThrow(/计划编译结果未通过 manifest 校验/)
 })

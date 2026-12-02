@@ -44,8 +44,14 @@ export function compilePlan(
 ): CompiledPlan {
   validateBase(base, options)
   const mandatory = base.stages.filter(stage => stage.selection?.kind !== 'analysis' && stage.selection?.kind !== 'dependent')
-  const analysis = base.stages.filter(stage => stage.selection?.kind === 'analysis')
-  const dependent = base.stages.filter(stage => stage.selection?.kind === 'dependent')
+  const analysis = base.stages.flatMap(stage =>
+    stage.selection?.kind === 'analysis'
+      ? [{ stage, requiresGrounds: stage.selection.requiresGrounds }]
+      : [])
+  const dependent = base.stages.flatMap(stage =>
+    stage.selection?.kind === 'dependent'
+      ? [{ stage, requiresStages: stage.selection.requiresStages }]
+      : [])
 
   const entries = uniqueGrounds(signal)
   const asserted = new Set(entries.filter(entry => !entry.negated).map(entry => entry.id))
@@ -57,15 +63,14 @@ export function compilePlan(
       : 'none'
 
   const executed = new Set<string>(mandatory.map(stage => stage.id))
-  for (const stage of analysis) {
-    if (fallback !== 'none' || isAnalysisSelected(stage, asserted)) executed.add(stage.id)
+  for (const { stage, requiresGrounds } of analysis) {
+    if (fallback !== 'none' || requiresGrounds.some(ground => asserted.has(ground))) executed.add(stage.id)
   }
-  for (const stage of dependent) {
-    if (stage.selection?.kind !== 'dependent') continue
-    if (stage.selection.requiresStages.some(id => executed.has(id))) executed.add(stage.id)
+  for (const { stage, requiresStages } of dependent) {
+    if (requiresStages.some(id => executed.has(id))) executed.add(stage.id)
   }
 
-  const skipped = buildSkipped(base.stages, executed)
+  const skipped = buildSkipped(base.stages, analysis, dependent, executed)
   const allStageIds = new Set(base.stages.map(stage => stage.id))
   const stages = base.stages
     .filter(stage => executed.has(stage.id))
@@ -82,9 +87,7 @@ export function compilePlan(
       projections: options.projections,
     })
   } catch (error) {
-    throw new PlanCompilationError(
-      `计划编译结果未通过 manifest 校验: ${error instanceof Error ? error.message : String(error)}`,
-    )
+    throw new PlanCompilationError(`计划编译结果未通过 manifest 校验: ${String(error)}`)
   }
 
   const signalDigest = digestSignal(signal)
@@ -118,9 +121,7 @@ function validateBase(base: WorkflowManifest, options: CompilePlanOptions): void
       projections: options.projections,
     })
   } catch (error) {
-    throw new PlanCompilationError(
-      `基础 manifest 未通过校验: ${error instanceof Error ? error.message : String(error)}`,
-    )
+    throw new PlanCompilationError(`基础 manifest 未通过校验: ${String(error)}`)
   }
 }
 
@@ -136,35 +137,36 @@ function uniqueGrounds(signal: PlanSignal): readonly PlanSignal['grounds'][numbe
   return entries
 }
 
-/** 判断一个 analysis 阶段是否被任一已主张理由触发。 */
-function isAnalysisSelected(stage: WorkflowStage, asserted: ReadonlySet<string>): boolean {
-  if (stage.selection?.kind !== 'analysis') return false
-  return stage.selection.requiresGrounds.some(ground => asserted.has(ground))
-}
-
 /** 按 manifest 顺序生成跳过记录，只包含 analysis 与 dependent 两类。 */
-function buildSkipped(stages: readonly WorkflowStage[], executed: ReadonlySet<string>): PlanSkippedStage[] {
-  const skipped: PlanSkippedStage[] = []
-  for (const stage of stages) {
+function buildSkipped(
+  stages: readonly WorkflowStage[],
+  analysis: readonly { stage: WorkflowStage; requiresGrounds: readonly string[] }[],
+  dependent: readonly { stage: WorkflowStage; requiresStages: readonly string[] }[],
+  executed: ReadonlySet<string>,
+): PlanSkippedStage[] {
+  const byId = new Map<string, PlanSkippedStage>()
+  for (const { stage, requiresGrounds } of analysis) {
     if (executed.has(stage.id)) continue
-    const selection = stage.selection
-    if (selection?.kind === 'analysis') {
-      skipped.push({
-        stageId: stage.id,
-        reasonCode: 'ground-not-asserted',
-        groundIds: [...selection.requiresGrounds],
-        detail: `未主张：${selection.requiresGrounds.join(' / ')}`,
-      })
-    } else if (selection?.kind === 'dependent') {
-      skipped.push({
-        stageId: stage.id,
-        reasonCode: 'no-executed-dependency',
-        groundIds: [],
-        detail: `依赖阶段均未执行：${selection.requiresStages.join(' / ')}`,
-      })
-    }
+    byId.set(stage.id, {
+      stageId: stage.id,
+      reasonCode: 'ground-not-asserted',
+      groundIds: [...requiresGrounds],
+      detail: `未主张：${requiresGrounds.join(' / ')}`,
+    })
   }
-  return skipped
+  for (const { stage, requiresStages } of dependent) {
+    if (executed.has(stage.id)) continue
+    byId.set(stage.id, {
+      stageId: stage.id,
+      reasonCode: 'no-executed-dependency',
+      groundIds: [],
+      detail: `依赖阶段均未执行：${requiresStages.join(' / ')}`,
+    })
+  }
+  return stages.flatMap((stage) => {
+    const item = byId.get(stage.id)
+    return item === undefined ? [] : [item]
+  })
 }
 
 /**
@@ -189,14 +191,13 @@ function rewriteStage(
     next.consumes = consumes
   }
   if (stage.selection?.kind === 'dependent') {
-    const requiresStages = stage.selection.requiresStages.filter(id => executed.has(id))
-    if (requiresStages.length === 0) {
-      throw new PlanCompilationError(`阶段 ${stage.id} 的 selection.requiresStages 在计划编译后为空`)
+    next.selection = {
+      kind: 'dependent',
+      requiresStages: stage.selection.requiresStages.filter(id => executed.has(id)),
     }
-    next.selection = { kind: 'dependent', requiresStages }
   }
   if (stage.params !== undefined) {
-    next.params = rewriteParams(stage, executed, allStageIds)
+    next.params = rewriteParams(stage, stage.params, executed, allStageIds)
   }
   return next
 }
@@ -204,6 +205,7 @@ function rewriteStage(
 /**
  * 重写阶段参数中引用其他阶段产出的键。
  * @param stage - 基础阶段。
+ * @param params - 该阶段的参数。
  * @param executed - 已执行阶段集合。
  * @param allStageIds - 基础 manifest 的全部阶段 id；不在其中的键是自定义键，原样保留。
  * @returns 过滤后的参数；未涉及依赖键时原样返回。
@@ -211,10 +213,10 @@ function rewriteStage(
  */
 function rewriteParams(
   stage: WorkflowStage,
+  params: Record<string, unknown>,
   executed: ReadonlySet<string>,
   allStageIds: ReadonlySet<string>,
 ): Record<string, unknown> {
-  const params = stage.params ?? {}
   switch (stage.atom) {
     case 'approval-gate': {
       const keys = readStringArray(params, 'review_keys', stage.id)

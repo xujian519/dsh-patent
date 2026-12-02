@@ -11031,6 +11031,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PatentModelUsage = {\n    inputTokens?: number;\n    outputTokens?: number;\n};',
   },
   {
+    name: 'PatentPlanId',
+    declaration: 'export type PatentPlanId = Branded<\'PatentPlanId\'>;',
+  },
+  {
     name: 'PatentTeamsArchive',
     declaration: 'export type PatentTeamsArchive = {\n    mode: \'list\';\n    teams: PatentTeamsArchiveSummary[];\n} | {\n    mode: \'detail\';\n    team: PatentTeamsArchiveDetail;\n};',
   },
@@ -11177,6 +11181,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PipelineState',
     declaration: 'export type PipelineState = Record<string, unknown>;',
+  },
+  {
+    name: 'PlanFallback',
+    declaration: 'export type PlanFallback = \'none\' | \'all-unknown-ground\' | \'empty-signal\';',
+  },
+  {
+    name: 'PlanGroundDisposition',
+    declaration: 'export type PlanGroundDisposition = \'analyzed\' | \'not-analyzed\' | \'handled-by-draft\' | \'handled-by-deterministic\' | \'unknown\';',
+  },
+  {
+    name: 'PlanGroundRecord',
+    declaration: 'export type PlanGroundRecord = {\n    id: string;\n    label: string;\n    disposition: PlanGroundDisposition;\n};',
+  },
+  {
+    name: 'PlanSelection',
+    declaration: 'export type PlanSelection = {\n    planId: PatentPlanId;\n    baseManifestId: string;\n    mode: \'shadow\' | \'enforce\';\n    applied: boolean;\n    executed: readonly string[];\n    skipped: readonly PlanSkippedStage[];\n    grounds: readonly PlanGroundRecord[];\n    fallback: PlanFallback;\n    signalSource: PlanSignal[\'source\'];\n    signalDigest: string;\n};',
+  },
+  {
+    name: 'PlanSignal',
+    declaration: 'export type PlanSignal = {\n    source: \'grounds_text\' | \'input\';\n    grounds: readonly PlanSignalEntry[];\n};',
+  },
+  {
+    name: 'PlanSignalEntry',
+    declaration: 'export type PlanSignalEntry = {\n    id: string;\n    label: string;\n    article: string;\n    negated: boolean;\n    matched: string;\n};',
+  },
+  {
+    name: 'PlanSkippedStage',
+    declaration: 'export type PlanSkippedStage = {\n    stageId: string;\n    reasonCode: PlanSkipReason;\n    groundIds: readonly string[];\n    detail: string;\n};',
+  },
+  {
+    name: 'PlanSkipReason',
+    declaration: 'export type PlanSkipReason = \'ground-not-asserted\' | \'no-executed-dependency\' | \'not-applicable\' | \'user-excluded\';',
   },
   {
     name: 'PlanTask',
@@ -13099,6 +13135,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface StageSearchHit {\n    title: string;\n    snippet?: string;\n    url?: string;\n    publicationDate?: string;\n}',
   },
   {
+    name: 'StageSelection',
+    declaration: 'export type StageSelection = {\n    kind: \'mandatory\';\n} | {\n    kind: \'analysis\';\n    requiresGrounds: readonly string[];\n} | {\n    kind: \'dependent\';\n    requiresStages: readonly string[];\n};',
+  },
+  {
     name: 'StopShareRequest',
     declaration: 'export interface StopShareRequest {\n    readonly shareId: string;\n}',
   },
@@ -14216,7 +14256,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowContext',
-    declaration: 'export type WorkflowContext = {\n    caseId?: string;\n    input?: string;\n    [key: string]: unknown;\n};',
+    declaration: 'export type WorkflowContext = {\n    caseId?: string;\n    input?: string;\n    plan_selection?: PlanSelection;\n    [key: string]: unknown;\n};',
   },
   {
     name: 'WorkflowErrorCode',
@@ -14284,7 +14324,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunResult',
-    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
+    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
   },
   {
     name: 'WorkflowRunStore',
@@ -14292,7 +14332,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowStage',
-    declaration: 'export type WorkflowStage = {\n    id: string;\n    strategy: WorkflowStrategy;\n    description: string;\n    atom?: string;\n    params?: Record<string, unknown>;\n    guidance?: string;\n    consumes?: readonly string[];\n    retry?: {\n        whenOutputMatches?: string;\n        whenRevisionRequested?: boolean;\n        rewindTo?: string;\n        routes?: Readonly<Record<string, string>>;\n        maxRetries?: number;\n    };\n};',
+    declaration: 'export type WorkflowStage = {\n    id: string;\n    strategy: WorkflowStrategy;\n    description: string;\n    atom?: string;\n    params?: Record<string, unknown>;\n    guidance?: string;\n    consumes?: readonly string[];\n    selection?: StageSelection;\n    retry?: {\n        whenOutputMatches?: string;\n        whenRevisionRequested?: boolean;\n        rewindTo?: string;\n        routes?: Readonly<Record<string, string>>;\n        maxRetries?: number;\n    };\n};',
   },
   {
     name: 'WorkflowStageResult',

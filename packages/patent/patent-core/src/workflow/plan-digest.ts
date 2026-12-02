@@ -1,0 +1,67 @@
+/**
+ * 计划编译的摘要与标识：信号摘要只覆盖理由 id，选择摘要覆盖执行/跳过集。
+ *
+ * 摘要不包含时间、模型输出或命中片段，因此同一输入与同一覆盖表在重放、
+ * 录制会话与不同进程间得到相同 planId。
+ *
+ * @module @deepseek-ai/dsh-patent-core/workflow/plan-digest
+ */
+
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { digestText } from './signal.ts'
+import type {
+  PatentPlanId,
+  PlanFallback,
+  PlanSignal,
+  PlanSkippedStage,
+} from './plan-types.ts'
+
+/**
+ * 计算信号摘要：只覆盖排序后的非否定理由 id。
+ * @param signal - 案由信号。
+ * @returns 16 位十六进制摘要。
+ */
+export function digestSignal(signal: PlanSignal): string {
+  const ids = [...new Set(signal.grounds.filter(ground => !ground.negated).map(ground => ground.id))]
+    .sort()
+  return digestText(ids.join('\n'))
+}
+
+/**
+ * 计算计划摘要：基础 id、回退策略、信号摘要、执行集与跳过集/原因。
+ * @param input - 摘要输入。
+ * @param input.baseManifestId - 基础 manifest id。
+ * @param input.executed - 执行阶段 id，按 manifest 顺序。
+ * @param input.skipped - 跳过阶段及原因，按 manifest 顺序。
+ * @param input.fallback - 回退策略。
+ * @param input.signalDigest - 信号摘要。
+ * @returns 16 位十六进制摘要。
+ */
+export function digestPlan(input: {
+  baseManifestId: string
+  executed: readonly string[]
+  skipped: readonly PlanSkippedStage[]
+  fallback: PlanFallback
+  signalDigest: string
+}): string {
+  const skipped = input.skipped
+    .map(item => `${item.stageId}:${item.reasonCode}:${item.groundIds.join('|')}`)
+    .join(',')
+  return digestText([
+    input.baseManifestId,
+    input.fallback,
+    input.signalDigest,
+    input.executed.join(','),
+    skipped,
+  ].join('\n'))
+}
+
+/**
+ * 生成稳定计划标识。
+ * @param baseManifestId - 基础 manifest id。
+ * @param digest - 计划摘要。
+ * @returns `<baseManifestId>@<摘要前 12 位>`。
+ */
+export function makePlanId(baseManifestId: string, digest: string): PatentPlanId {
+  return brandString<PatentPlanId>(`${baseManifestId}@${digest.slice(0, 12)}`)
+}

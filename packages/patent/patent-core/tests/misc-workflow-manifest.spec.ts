@@ -140,3 +140,54 @@ it('signalMatches：否定语境/句界/零宽匹配与 compileSignal', () => {
   expect(compiled.flags).toBe('gi')
   expect(signalMatches('需要回退', compiled)).toBe(true)
 })
+
+it('validateWorkflowManifest：计划选择标注', () => {
+  const manifest = (...stages: WorkflowManifest['stages']): WorkflowManifest =>
+    ({ id: 'm', name: 'n', caseType: 'test', stages })
+
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      validStage('s1'),
+      { ...validStage('s2'), selection: { kind: 'analysis', requiresGrounds: ['novelty'] } },
+    ))
+  }).not.toThrow()
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      validStage('s1'),
+      { ...validStage('s2'), selection: { kind: 'dependent', requiresStages: ['s1'] } },
+    ))
+  }).not.toThrow()
+
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'analysis', requiresGrounds: [] } },
+    ))
+  }).toThrow(/requiresGrounds 不能为空数组/)
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'analysis', requiresGrounds: ['novelty', 'novelty'] } },
+    ))
+  }).toThrow(/含重复项/)
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'analysis', requiresGrounds: [' '] } },
+    ))
+  }).toThrow(/含空字符串/)
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'dependent', requiresStages: ['s1'] } },
+    ))
+  }).toThrow(/不能指向自身/)
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      { ...validStage('s1'), selection: { kind: 'dependent', requiresStages: ['ghost'] } },
+    ))
+  }).toThrow(/不存在或非前序/)
+  expect(() => {
+    validateWorkflowManifest(manifest(
+      validStage('s1'),
+      { ...validStage('s2'), selection: { kind: 'dependent', requiresStages: ['s1'] } },
+      { ...validStage('s3'), selection: { kind: 'dependent', requiresStages: ['s2'] } },
+    ))
+  }).toThrow(/不能依赖另一个 dependent/)
+})

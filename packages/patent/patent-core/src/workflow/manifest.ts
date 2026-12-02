@@ -5,7 +5,8 @@
  * runWorkflow 执行器之前独立消费：非法 manifest 即抛 WorkflowError（fail-fast）。
  */
 
-import { WorkflowError, type WorkflowManifest, type WorkflowStage } from './types.ts'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { WorkflowError, type StageSelection, type WorkflowManifest, type WorkflowStage } from './types.ts'
 import { parseConsumeRef } from './consume-ref.ts'
 
 /**
@@ -32,6 +33,8 @@ export function validateWorkflowManifest(
   }
   const ids = new Set<string>()
   const indexById = new Map(manifest.stages.map((stage, index) => [stage.id, index]))
+  /** 已扫描阶段的选择类别；dependent 只允许依赖更早的 mandatory/analysis 阶段。 */
+  const selectionKinds = new Map<string, StageSelection['kind']>()
   /** 已扫描到的审批门下标；随主循环累积，避免对稀疏数组再做一次投影。 */
   const gateIndices: number[] = []
   let stageIndex = -1
@@ -56,6 +59,8 @@ export function validateWorkflowManifest(
     if (stage.guidance !== undefined && !stage.guidance.trim()) {
       throw new WorkflowError(`阶段 ${stage.id} 的 guidance 不能为空字符串`)
     }
+    validateStageSelection(stage, ids, selectionKinds)
+    if (stage.selection !== undefined) selectionKinds.set(stage.id, stage.selection.kind)
     if (stage.consumes !== undefined) {
       if (stage.consumes.length === 0) {
         throw new WorkflowError(`阶段 ${stage.id} 的 consumes 不能为空数组`)
@@ -209,5 +214,62 @@ function validateGuidelineRevision(manifest: WorkflowManifest, expected: string 
   }
   if (declared !== expected) {
     throw new WorkflowError(`manifest ${manifest.id} 的 guidelineRevision（${declared}）与当前指南版本（${expected}）不一致`)
+  }
+}
+
+/**
+ * 校验阶段选择标注：analysis 的理由列表非空且无重复；dependent 只能依赖更早的
+ * mandatory/analysis 阶段，且不允许链式依赖。
+ * @param stage - 待校验的阶段。
+ * @param priorIds - 已扫描到的前序阶段 id。
+ * @param priorKinds - 前序阶段的选择类别。
+ * @throws {WorkflowError} 当标注不满足上述约束时。
+ */
+function validateStageSelection(
+  stage: WorkflowStage,
+  priorIds: ReadonlySet<string>,
+  priorKinds: ReadonlyMap<string, StageSelection['kind']>,
+): void {
+  const selection = stage.selection
+  if (selection === undefined) return
+  switch (selection.kind) {
+    case 'mandatory':
+      return
+    case 'analysis':
+      assertNonEmptyUniqueStrings(selection.requiresGrounds, `阶段 ${stage.id} 的 selection.requiresGrounds`)
+      return
+    case 'dependent':
+      assertNonEmptyUniqueStrings(selection.requiresStages, `阶段 ${stage.id} 的 selection.requiresStages`)
+      for (const target of selection.requiresStages) {
+        if (target === stage.id) {
+          throw new WorkflowError(`阶段 ${stage.id} 的 selection.requiresStages 不能指向自身`)
+        }
+        if (!priorIds.has(target)) {
+          throw new WorkflowError(`阶段 ${stage.id} 的 selection.requiresStages 指向不存在或非前序的阶段: ${target}`)
+        }
+        if (priorKinds.get(target) === 'dependent') {
+          throw new WorkflowError(`阶段 ${stage.id} 的 selection.requiresStages 不能依赖另一个 dependent 阶段: ${target}`)
+        }
+      }
+      return
+    default:
+      assertNever(selection, `阶段 ${stage.id} 的 selection.kind`)
+  }
+}
+
+/** 校验字符串数组非空、无空项、无重复。 */
+function assertNonEmptyUniqueStrings(values: readonly string[], label: string): void {
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new WorkflowError(`${label} 不能为空数组`)
+  }
+  const seen = new Set<string>()
+  for (const value of values) {
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw new WorkflowError(`${label} 含空字符串`)
+    }
+    if (seen.has(value)) {
+      throw new WorkflowError(`${label} 含重复项: ${value}`)
+    }
+    seen.add(value)
   }
 }

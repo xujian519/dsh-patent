@@ -231,6 +231,22 @@ const AMENDMENT_BASIS_CHECK: LegalGapCheckpoint = {
   scopeKey: 'amendment_basis_scope',
 }
 
+/**
+ * 权利要求书形式审查。
+ *
+ * severity 记 warn：形式缺陷是「该改稿」，首期先报告不拦交付，带一个答复周期的存量
+ * 回归后再评估是否升 block。反哺目标关掉——形式缺陷靠重写权项解决，不是补提事实。
+ */
+const CLAIM_LINT_CHECK: LegalGapCheckpoint = {
+  id: 'claim-lint',
+  provision: '专利法实施细则第二十二条第二款（编号）、第二十三条第三款（从属限定）、《专利审查指南》第二部分第二章 3.3.2（多项从属择一引用与引用基础）',
+  label: '权利要求书形式审查（编号连续、引用方向、多项从属引用基础）',
+  severity: 'warn',
+  assessKeys: ['claim_lint_report'],
+  failureKey: 'claim_lint_passed',
+  revisionTarget: false,
+}
+
 /** 各案件类型的法条检查清单；顺序即报告顺序。 */
 export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoint[]> = {
   novelty: [
@@ -326,6 +342,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       revisionTarget: false,
     },
     AMENDMENT_BASIS_CHECK,
+    CLAIM_LINT_CHECK,
     {
       // 换位审查：确定性骨架可假阳性，故 severity 记 warn——不翻转 legal_gaps_passed，
       // 但失败会出现在汇总里，避免「gate 从不拒绝」的空跑。反哺目标关掉：关键词缺口

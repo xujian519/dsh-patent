@@ -8243,12 +8243,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CniprEgoSession {\n    checkAvailability: () => {\n        ok: boolean;\n        reason?: string;\n    };\n    runScript: (script: string, options: {\n        cwd: string;\n        timeoutMs?: number;\n        signal?: AbortSignal;\n    }) => Promise<{\n        output: string;\n        stderr?: string;\n        exitCode: number | null;\n        timedOut: boolean;\n    }>;\n    extractTaggedJson: (output: string, tag: string) => unknown;\n}',
   },
   {
+    name: 'CniprFailureCode',
+    declaration: 'export type CniprFailureCode = (typeof CNIPR_FAILURE_CODES)[number];',
+  },
+  {
     name: 'CniprLegalRecord',
     declaration: 'export interface CniprLegalRecord {\n    app_number: string;\n    announce_date: string;\n    status: string;\n    status_info: string;\n}',
   },
   {
     name: 'CniprLegalStatusItem',
-    declaration: 'export interface CniprLegalStatusItem {\n    number: string;\n    appNumber: string;\n    resolvedFrom?: string;\n    total: number | null;\n    records: CniprLegalRecord[];\n    error?: string;\n}',
+    declaration: 'export interface CniprLegalStatusItem {\n    number: string;\n    appNumber: string;\n    resolvedFrom?: string;\n    total: number | null;\n    records: CniprLegalRecord[];\n    error?: string;\n    code?: CniprScriptFailureCode;\n}',
   },
   {
     name: 'CniprPageBudgets',
@@ -8256,7 +8260,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CniprPdfLinkItem',
-    declaration: 'export interface CniprPdfLinkItem {\n    number: string;\n    urls: string[];\n    unexamined: boolean;\n    authorized: boolean;\n    error?: string;\n}',
+    declaration: 'export interface CniprPdfLinkItem {\n    number: string;\n    urls: string[];\n    unexamined: boolean;\n    authorized: boolean;\n    error?: string;\n    code?: CniprScriptFailureCode;\n}',
+  },
+  {
+    name: 'CniprScriptFailureCode',
+    declaration: 'export type CniprScriptFailureCode = Extract<CniprFailureCode, \'login_required\' | \'page_state\'>;',
   },
   {
     name: 'CniprSearchHit',

@@ -4,8 +4,9 @@
  * 通道只做三件事——可用性检查、脚本运行、收据映射；页面交互在 `cnipr-script.ts` 生成的
  * 脚本里，解析在 `cnipr-receipt.ts` 的纯函数里。号码级失败（某个号检索不到、解析不出
  * 申请号）按条目回报，不中断同批其余号；通道级失败（ego 不可用、启动失败、超时、
- * 脚本没回执、登录态失效、页面结构变化）抛 {@link CniprChannelError}，由调用方决定是否
- * 按号回退到别的通道。调用方取消不是通道失败，统一抛 `AbortError`。
+ * 脚本没回执、登录态失效、页面结构变化、检索没读完请求的页）抛 {@link CniprChannelError}，
+ * 由调用方决定是否按号回退到别的通道。条目级的登录态失效不是号码级结果，通道会把它提升
+ * 为通道级失败。调用方取消不是通道失败，统一抛 `AbortError`。
  * @module @deepseek-ai/dsh-patent-data/cnipr-channel
  */
 
@@ -72,6 +73,20 @@ export class CniprChannelError extends Error {
 }
 
 /**
+ * 把条目级的登录态失效提升为通道级失败。登录态不是某一个号的问题：留在条目里，调用方会
+ * 把它读成「这个号查不到」，而实际要做的是去 ego lite 重新登录。
+ * @param items - 脚本回报的条目（已按包内规则映射）。
+ * @throws {CniprChannelError} 任一条目的分类为 `login_required` 时，详情点名该号。
+ */
+function throwOnLoginRequired(items: readonly (CniprPdfLinkItem | CniprLegalStatusItem)[]): void {
+  for (const item of items) {
+    if (item.code !== 'login_required') continue
+    const reason = item.error === undefined || item.error === '' ? '登录态失效' : item.error
+    throw new CniprChannelError('login_required', `号 ${item.number}：${reason}`)
+  }
+}
+
+/**
  * CNIPR 通道：按名复用同一个 ego 任务空间，因此登录态由 ego lite 提供、本通道不做登录。
  */
 export class CniprChannel {
@@ -104,6 +119,7 @@ export class CniprChannel {
     const payload = await this.run(buildCniprPdfLinksScript(requested, this.pageBudgets), CNIPR_PDF_TAG, options)
     const read = readCniprPdfLinksPayload(payload)
     if (read.failure !== undefined) throw new CniprChannelError(read.failure.code, read.failure.message)
+    throwOnLoginRequired(read.items)
     return alignCniprResults(numbers, [...read.items, ...unsupported], cniprPdfMissing)
   }
 
@@ -120,6 +136,7 @@ export class CniprChannel {
     const payload = await this.run(buildCniprLegalScript(queries, this.pageBudgets), CNIPR_LEGAL_TAG, options)
     const read = readCniprLegalPayload(payload)
     if (read.failure !== undefined) throw new CniprChannelError(read.failure.code, read.failure.message)
+    throwOnLoginRequired(read.items)
     return alignCniprResults(numbers, [...read.items, ...unsupported], cniprLegalMissing)
   }
 
@@ -145,6 +162,21 @@ export class CniprChannel {
     }
     if (read.total === null) {
       throw new CniprChannelError('page_state', 'CNIPR 检索结果页未给出「全部 N 件专利」总数：页面结构可能已变化')
+    }
+    // 读页回执缺失或畸形时不知道停在哪一页；不拿命中数猜完整性，按通道级失败报出。
+    if (read.pages === null) {
+      throw new CniprChannelError('page_state', 'CNIPR 检索收据缺少读页回执：页面结构与脚本版本不一致')
+    }
+    // 站点命中总数可能小于请求条数（只有这一两页），故以两者较小值为准，不把「站点就这么多」
+    // 误报成截断；真的少读了一页时报出读到哪、停在哪里。
+    const expected = Math.min(request.limit, read.total)
+    if (read.hits.length < expected) {
+      const detail = read.pages.stoppedDetail === undefined ? '' : `（${read.pages.stoppedDetail}）`
+      throw new CniprChannelError(
+        'page_state',
+        `CNIPR 检索结果不完整：读到 ${read.hits.length} 条，请求 ${expected} 条（页面总数 ${read.total}）；`
+        + `读了 ${read.pages.read}/${read.pages.requested} 页，停止于 ${read.pages.stoppedBecause}${detail}`,
+      )
     }
     return { total: read.total, hits: read.hits.slice(0, request.limit) }
   }

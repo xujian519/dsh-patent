@@ -24,8 +24,8 @@
   en: ffc91f8448dd0f8f
   zh: fa07b0055127c1f0
 /deepseek-ai-dsh-patent-data/service/createcniprchannel-options:
-  en: d7aa9b67174d8ddc
-  zh: 5db146797a53aea4
+  en: db98a86c6b57604c
+  zh: 0d4c1122c8ad1e8f
 /deepseek-ai-dsh-patent-data/service/createpatsnapchannel-options:
   en: 5cc2dfa75444cd57
   zh: 3356373658f8636b
@@ -39,8 +39,8 @@
   en: aea4bc8ad7771295
   zh: 55a9c3df422c90db
 /deepseek-ai-dsh-patent-data/known-limitations-and-deferred-work:
-  en: 3ecfac4428b262c0
-  zh: c782e5784de0d844
+  en: 050dc949bc343e46
+  zh: 33be5d281a5c7a06
 /deepseek-ai-dsh-patent-data/known-limitations-and-deferred-work/dev-note:
   en: 92716222a20aade0
   zh: 312f7a63f4de2b91

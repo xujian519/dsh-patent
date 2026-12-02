@@ -7,12 +7,13 @@
  *
  * 两个脚本都按名复用同一个任务空间（不 finish）：下一次调用沿用它的登录态与标签页，
  * 这也是本通道只复用 ego lite 登录态、不自己处理登录的原因。页内只取原文，判定与解析
- * 回到 `cnipr-receipt.ts` 的纯函数，除了页面自身状态的两处判断：登录态与结果页渲染。
+ * 回到 `cnipr-receipt.ts` 的纯函数，除了页面自身的判断：登录态、结果页就绪，以及把
+ * 公开(公告)号定位到它自己的结果行。
  * `page.evaluate` 的回调在页面上下文执行，只读 args 与字面量，不引用脚本体顶层常量。
  * @module @deepseek-ai/dsh-patent-data/cnipr-script
  */
 
-import { CNIPR_BASE_URL, CNIPR_LOGIN_HINT_PATTERN, CNIPR_PDF_URL_PATTERN, CNIPR_RESULT_APP_NUMBER_PATTERN } from './cnipr-receipt.ts'
+import { CNIPR_BASE_URL, CNIPR_LOGIN_HINT_PATTERN, CNIPR_PDF_URL_PATTERN, CNIPR_RESULT_APP_NUMBER_PATTERN, CNIPR_RESULT_PUB_NUMBER_PATTERN } from './cnipr-receipt.ts'
 import type { CniprLegalQuery, CniprPageBudgets } from './types.ts'
 
 /** 直链脚本的回传标签；`EgoBrowserSession.extractTaggedJson` 按 `EGO_<tag>:` 解析。 */
@@ -45,20 +46,22 @@ export const DEFAULT_CNIPR_PAGE_BUDGETS: CniprPageBudgets = {
 /**
  * 脚本回传一行载荷：`console.log` 的输出在 ego 里走 stderr，会话把两路合并后再解析。
  * @param tag - 回传标签。
- * @param extra - `items` 与 `error` 之外还要回传的字段名（检索脚本用它回传结果页总数）。
+ * @param extras - `items` 与 `error` 之外还要回传的字段源码（检索脚本用它回传分类导航文本
+ * 与读页回执）。
  * @returns 该脚本末尾的载荷输出语句。
  */
-function emit(tag: string, extra = ''): string {
-  const fields = ['items', ...(extra === '' ? [] : [extra]), 'error: failure']
+function emit(tag: string, extras: readonly string[] = []): string {
+  const fields = ['items', ...extras, 'error: failure']
   return `console.log(${JSON.stringify(`EGO_${tag}:`)} + JSON.stringify({ ${fields.join(', ')} }))`
 }
 
 /**
- * 两个脚本共用的前缀：登录态等待、页面状态等待与失败分类。
+ * 两个脚本共用的前缀：登录态等待、页面状态等待、结果页就绪与失败分类。
  *
  * `waitForLoggedIn` 只认页头的「欢迎您」——CNIPR 的页头晚于搜索框出现，以搜索框存在判定
  * 未登录会在正常页面上误判；失败时按 {@link CNIPR_LOGIN_HINT_PATTERN} 区分「会话失效」
- * 与「页面没按预期跳转」，前者的处置是去 ego lite 重新登录。
+ * 与「页面没按预期跳转」，前者的处置是去 ego lite 重新登录。`rowsReady` 区分「结果页还没
+ * 渲染」与「真的零命中」：零命中页不渲染记录行，但分类导航仍发布「全部0件」。
  * @param budgets - 页面等待预算，逐项内嵌进脚本体。
  * @returns 脚本体前缀。
  */
@@ -102,6 +105,12 @@ const waitForLoggedIn = async (page) => {
 const openHome = async (page) => {
   await waitForState(page, () => page.goto(BASE + '/', { timeout: NAVIGATION_TIMEOUT_MS, waitUntil: 'domcontentloaded' }), 'CNIPR 首页')
   await waitForLoggedIn(page)
+}
+const rowsReady = () => {
+  const header = document.querySelector('#slideselect')
+  if (!header) return false
+  if (document.querySelectorAll('div.g_item').length > 0) return true
+  return /全部\\s*0\\s*件/.test(header.innerText || '')
 }`
 }
 
@@ -162,7 +171,7 @@ try {
       const found = await page.evaluate(extractLinks, { cursor: 0, pattern: ${JSON.stringify(CNIPR_PDF_URL_PATTERN)}, detailTimeoutMs: ${budgets.detailTimeoutMs} })
       items.push({ number, ...found })
     } catch (error) {
-      items.push({ number, error: failureOf(error, 'page_state').message })
+      items.push({ number, error: failureOf(error, 'page_state') })
     }
   }
 } catch (error) {
@@ -174,7 +183,11 @@ ${emit(CNIPR_PDF_TAG)}
 
 /**
  * 生成法律状态查询脚本：申请号直接查；公开(公告)号先经检索结果页解析出申请号。
- * `app_number` 的解析用包内的 {@link CNIPR_RESULT_APP_NUMBER_PATTERN}，两处号码形态同源。
+ *
+ * 解析只在请求的公开号自己那一行里取申请号（结果行以行内 `pnm` 属性发布公开号，缺失时
+ * 回退到行内「公开(公告)号：」标签）：同一页有多行时，整页取第一处匹配会把别的记录的
+ * 申请号绑给当前公开号。号码形态用包内的 {@link CNIPR_RESULT_APP_NUMBER_PATTERN} 与
+ * {@link CNIPR_RESULT_PUB_NUMBER_PATTERN}，两处同源。
  * @param entries - 每个号的查询目标。
  * @param budgets - 页面等待预算；默认取 {@link DEFAULT_CNIPR_PAGE_BUDGETS}。
  * @returns 交给 `ego-browser nodejs` 的脚本体。
@@ -185,19 +198,36 @@ export function buildCniprLegalScript(
 ): string {
   return `${sharedPreamble(budgets)}
 const entries = ${JSON.stringify(entries)}
-const APP_NUMBER = new RegExp(${JSON.stringify(CNIPR_RESULT_APP_NUMBER_PATTERN.source)}, 'i')
+const APP_NUMBER = ${JSON.stringify(CNIPR_RESULT_APP_NUMBER_PATTERN.source)}
+const PUB_NUMBER = ${JSON.stringify(CNIPR_RESULT_PUB_NUMBER_PATTERN.source)}
 const submitHomeSearch = () => {
   const input = document.querySelector('input[name="q"]')
   input.closest('form').querySelector('button').click()
 }
-const hasAppNumberLabel = () => !!document.body && /申请号[：:]/.test(document.body.innerText)
+const readRowAppNumber = (args) => {
+  const publicationLabel = new RegExp(args.pubPattern, 'i')
+  const applicationLabel = new RegExp(args.appPattern, 'i')
+  const rows = Array.from(document.querySelectorAll('div.g_item'))
+  const wanted = String(args.pubNumber).trim().toUpperCase()
+  const publicationOf = (row) => {
+    const box = row.querySelector('input[name="recordno"]')
+    const fromBox = box ? box.getAttribute('pnm') : null
+    if (fromBox && fromBox.trim() !== '') return fromBox.trim().toUpperCase()
+    const labelled = publicationLabel.exec(row.innerText || '')
+    return labelled ? labelled[1].trim().toUpperCase() : ''
+  }
+  const row = rows.find(candidate => publicationOf(candidate) === wanted)
+  if (!row) return { rows: rows.length, matched: false, appNumber: null }
+  const match = applicationLabel.exec(row.innerText || '')
+  return { rows: rows.length, matched: true, appNumber: match ? match[1].toUpperCase() : null }
+}
 const resolveAppNumber = async (page, pubNumber) => {
   await waitForState(page, () => page.goto(BASE + '/', { timeout: NAVIGATION_TIMEOUT_MS, waitUntil: 'domcontentloaded' }), 'CNIPR 首页')
   await page.fill('input[name="q"]', pubNumber, { clearFirst: true })
   await page.evaluate(submitHomeSearch)
   await waitForState(page, () => page.waitForURL(/doOverviewSearch4Index/, { timeout: RESULT_TIMEOUT_MS }), '检索结果页')
-  await waitForState(page, () => page.waitForFunction(hasAppNumberLabel, undefined, { timeout: RENDER_TIMEOUT_MS }), '结果页渲染')
-  return (await pageText(page)).replace(/\\s+/g, ' ').match(APP_NUMBER)
+  await waitForState(page, () => page.waitForFunction(rowsReady, undefined, { timeout: RENDER_TIMEOUT_MS }), '结果页渲染')
+  return await page.evaluate(readRowAppNumber, { pubNumber, appPattern: APP_NUMBER, pubPattern: PUB_NUMBER })
 }
 const hasLegalHeading = () => !!document.body && document.body.innerText.indexOf('法律状态检索结果') >= 0
 const queryLegal = async (page, appNumber) => {
@@ -223,14 +253,17 @@ try {
         continue
       }
       const resolved = await resolveAppNumber(page, entry.pubNumber)
-      if (!resolved) {
-        items.push({ number: entry.number, resolvedFrom: entry.pubNumber, error: '公开(公告)号 ' + entry.pubNumber + ' 未检索到申请号，无法查询法律状态' })
+      if (!resolved.matched) {
+        items.push({ number: entry.number, resolvedFrom: entry.pubNumber, error: '检索结果页没有公开(公告)号 ' + entry.pubNumber + ' 的结果行（共 ' + resolved.rows + ' 行）' })
         continue
       }
-      const appNumber = resolved[1].toUpperCase()
-      items.push({ number: entry.number, appNumber, resolvedFrom: entry.pubNumber, text: await queryLegal(page, appNumber) })
+      if (resolved.appNumber === null) {
+        items.push({ number: entry.number, resolvedFrom: entry.pubNumber, error: '公开(公告)号 ' + entry.pubNumber + ' 的结果行未发布申请号' })
+        continue
+      }
+      items.push({ number: entry.number, appNumber: resolved.appNumber, resolvedFrom: entry.pubNumber, text: await queryLegal(page, resolved.appNumber) })
     } catch (error) {
-      items.push({ number: entry.number, error: failureOf(error, 'page_state').message })
+      items.push({ number: entry.number, error: failureOf(error, 'page_state') })
     }
   }
 } catch (error) {
@@ -247,6 +280,9 @@ ${emit(CNIPR_LEGAL_TAG)}
  * 本部署账号下页面的固定值——页面可选的 20/30 条受站点等级校验（实测被拒回 10 条），
  * 所以「取更多」只能靠站点自身的分页（提交检索表单的 `start` 字段，L1 可用）。页数由
  * 包内的 `planCniprSearchRequest` 决定，脚本只按给定页数读取，不自行判断要几页。
+ *
+ * 脚本回传读页回执（计划页数、实际读完的页数、停止原因）：调用方要能区分「站点就只有这几页」
+ * 与「翻页失败但被当成读完了」。
  * @param query - 检索词（调用方已确认不含 Google 专有的字段语法）。
  * @param pages - 要读取的结果页数。
  * @param budgets - 页面等待预算；默认取 {@link DEFAULT_CNIPR_PAGE_BUDGETS}。
@@ -293,11 +329,13 @@ const turnToPage = async (page, target) => {
   const moved = await page.evaluate(clickPagination, target)
   if (!moved) return false
   await waitForState(page, () => page.waitForFunction(pageMarkerIs, target, { timeout: RESULT_TIMEOUT_MS }), '第 ' + target + ' 页')
-  await waitForState(page, () => page.waitForSelector('div.g_item', { timeout: RENDER_TIMEOUT_MS }), '第 ' + target + ' 页记录')
   return true
 }
 const items = []
 let header = null
+let readPages = 0
+let stoppedBecause = 'completed'
+let stoppedDetail
 let failure
 try {
   const task = await taskSpace(${JSON.stringify(CNIPR_TASK_SPACE)})
@@ -308,15 +346,34 @@ try {
   await waitForState(page, () => page.waitForURL(/doOverviewSearch4Index/, { timeout: NAVIGATION_TIMEOUT_MS }), '检索结果页')
   await waitForState(page, () => page.waitForSelector('#detailSearch', { timeout: RESULT_TIMEOUT_MS }), '结果页详情表单')
   for (let index = 1; index <= pages; index += 1) {
-    if (index > 1 && !(await turnToPage(page, index))) break
+    if (index > 1) {
+      let moved = false
+      try {
+        moved = await turnToPage(page, index)
+      } catch (error) {
+        stoppedBecause = 'navigation-failed'
+        stoppedDetail = failureOf(error, 'page_state').message
+        break
+      }
+      if (!moved) {
+        stoppedBecause = 'no-next-page'
+        break
+      }
+    }
+    await waitForState(page, () => page.waitForFunction(rowsReady, undefined, { timeout: RENDER_TIMEOUT_MS }), '第 ' + index + ' 页结果行')
     const read = await page.evaluate(readPage, { offset: items.length })
     if (header === null) header = read.header
-    if (read.items.length === 0) break
+    if (read.items.length === 0) {
+      stoppedBecause = 'empty-page'
+      break
+    }
     items.push(...read.items)
+    readPages = index
   }
 } catch (error) {
   failure = failureOf(error, 'page_state')
 }
-${emit(CNIPR_SEARCH_TAG, 'header')}
+const pageReport = { requested: pages, read: readPages, stoppedBecause, stoppedDetail }
+${emit(CNIPR_SEARCH_TAG, ['header', 'pages: pageReport'])}
 `
 }

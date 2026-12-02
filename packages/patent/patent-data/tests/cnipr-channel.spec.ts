@@ -80,6 +80,38 @@ describe('CniprChannel.pdfLinks', () => {
       detail: '未检测到 CNIPR 登录态',
     })
   })
+
+  it('promotes an item-level login failure to the channel failure and names the number', async () => {
+    const { session } = fakeSession(tagged('CNIPR_PDFLINKS', {
+      items: [
+        { number: 'CN122072823A', matches: [], error: { code: 'login_required', message: '会话已失效' } },
+      ],
+    }))
+
+    await expect(new CniprChannel({ session }).pdfLinks(['CN122072823A'])).rejects.toMatchObject({
+      code: 'login_required',
+      detail: '号 CN122072823A：会话已失效',
+    })
+
+    const silent = fakeSession(tagged('CNIPR_PDFLINKS', {
+      items: [{ number: 'CN122072823A', matches: [], error: { code: 'login_required' } }],
+    }))
+
+    await expect(new CniprChannel({ session: silent.session }).pdfLinks(['CN122072823A'])).rejects.toMatchObject({
+      code: 'login_required',
+      detail: '号 CN122072823A：登录态失效',
+    })
+  })
+
+  it('keeps a data-condition failure at the item level', async () => {
+    const { session } = fakeSession(tagged('CNIPR_PDFLINKS', {
+      items: [{ number: 'CN122072823A', matches: [], error: '检索结果页没有该号的结果行' }],
+    }))
+
+    expect(await new CniprChannel({ session }).pdfLinks(['CN122072823A'])).toEqual([
+      { number: 'CN122072823A', urls: [], unexamined: false, authorized: false, error: '检索结果页没有该号的结果行' },
+    ])
+  })
 })
 
 describe('CniprChannel.legalStatus', () => {
@@ -128,6 +160,17 @@ describe('CniprChannel.legalStatus', () => {
     await expect(channel.legalStatus(['CN122072823A'])).rejects.toMatchObject({
       code: 'page_state',
       detail: '等法律状态结果渲染失败',
+    })
+  })
+
+  it('promotes an item-level login failure so the caller re-authenticates instead of retrying the number', async () => {
+    const { session } = fakeSession(tagged('CNIPR_LEGAL', {
+      items: [{ number: 'CN122072823A', appNumber: '202210123456.7', error: { code: 'login_required', message: '请重新登录' } }],
+    }))
+
+    await expect(new CniprChannel({ session }).legalStatus(['CN122072823A'])).rejects.toMatchObject({
+      code: 'login_required',
+      detail: '号 CN122072823A：请重新登录',
     })
   })
 })
@@ -420,12 +463,14 @@ describe('CniprChannel shared-task-space serialization', () => {
 describe('CniprChannel.search', () => {
   const rowText = '申请号： CN201922356571.X 公开(公告)号： CN211350734U 公开(公告)日： 2020.08.25 '
     + '申请(专利权)人： 上海碳源汇谷新材料科技有限公司 分类号： H01M2/10(2006.01) 摘要：本实用新型属于石墨烯电池技术领域。 机器翻译'
+  // 站点只有两件命中：条数按「请求」与「页面总数」的较小值收敛，不把「站点就这么多」误报成截断。
   const searchPayload = {
-    header: '全部655件专利',
+    header: '全部2件专利',
     items: [
       { cursor: 0, number: 'CN211350734U', title: '一种稳定性高的石墨烯电池', text: rowText },
       { cursor: 1, number: 'CN110611065A', title: '一种电动自行车高体积能量的易更换石墨烯电池', text: rowText },
     ],
+    pages: { requested: 1, read: 1, stoppedBecause: 'completed' },
   }
 
   it('reads the result page rows and the page total in one run', async () => {
@@ -434,7 +479,7 @@ describe('CniprChannel.search', () => {
 
     const result = await channel.search('石墨烯电池')
 
-    expect(result.total).toBe(655)
+    expect(result.total).toBe(2)
     expect(result.hits).toEqual([
       {
         patent: 'CN211350734U',
@@ -465,9 +510,54 @@ describe('CniprChannel.search', () => {
 
     expect(result.hits).toHaveLength(1)
     expect(runs[0]?.script).toContain('const pages = 1')
+  })
 
-    await channel.search('石墨烯电池', { limit: 25 })
-    expect(runs[1]?.script).toContain('const pages = 3')
+  it('accepts a short page when the site total is smaller than the requested limit', async () => {
+    const { session, runs } = fakeSession(tagged('CNIPR_SEARCH', {
+      ...searchPayload,
+      // 请求 25 条（3 页），但站点只有 2 条：脚本读一页就停在 no-next-page。
+      pages: { requested: 3, read: 1, stoppedBecause: 'no-next-page' },
+    }))
+
+    const result = await new CniprChannel({ session }).search('石墨烯电池', { limit: 25 })
+
+    expect(result.hits).toHaveLength(2)
+    expect(runs[0]?.script).toContain('const pages = 3')
+  })
+
+  it('fails loud when the receipt does not say which pages the script read', async () => {
+    const { session } = fakeSession(tagged('CNIPR_SEARCH', { header: '全部2件专利', items: searchPayload.items }))
+
+    await expect(new CniprChannel({ session }).search('石墨烯电池')).rejects.toMatchObject({
+      code: 'page_state',
+      detail: 'CNIPR 检索收据缺少读页回执：页面结构与脚本版本不一致',
+    })
+  })
+
+  it('fails loud when the pages read hold fewer hits than requested', async () => {
+    const { session } = fakeSession(tagged('CNIPR_SEARCH', {
+      header: '全部655件专利',
+      items: searchPayload.items,
+      pages: { requested: 3, read: 2, stoppedBecause: 'navigation-failed', stoppedDetail: '翻到第 3 页超时' },
+    }))
+
+    await expect(new CniprChannel({ session }).search('石墨烯电池', { limit: 30 })).rejects.toMatchObject({
+      code: 'page_state',
+      detail: 'CNIPR 检索结果不完整：读到 2 条，请求 30 条（页面总数 655）；读了 2/3 页，停止于 navigation-failed（翻到第 3 页超时）',
+    })
+  })
+
+  it('reports the stop reason without a detail when the page rendered no rows', async () => {
+    const { session } = fakeSession(tagged('CNIPR_SEARCH', {
+      header: '全部655件专利',
+      items: [],
+      pages: { requested: 1, read: 0, stoppedBecause: 'empty-page' },
+    }))
+
+    await expect(new CniprChannel({ session }).search('石墨烯电池')).rejects.toMatchObject({
+      code: 'page_state',
+      detail: 'CNIPR 检索结果不完整：读到 0 条，请求 10 条（页面总数 655）；读了 0/1 页，停止于 empty-page',
+    })
   })
 
   it('fails loud when a result row loses its publication number', async () => {

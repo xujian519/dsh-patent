@@ -9,6 +9,7 @@
  */
 
 import { asRecord } from '@deepseek-ai/dsh-value'
+import { CNIPR_SEARCH_STOP_REASONS } from './types.ts'
 import type {
   CniprLegalQuery,
   CniprLegalRecord,
@@ -17,7 +18,9 @@ import type {
   CniprScriptFailure,
   CniprScriptFailureCode,
   CniprSearchHit,
+  CniprSearchPages,
   CniprSearchRequest,
+  CniprSearchStopReason,
 } from './types.ts'
 
 /** 详情页 HTML 里的全文 PDF 直链模式；页内抽取与包内归一化共用这一处定义。 */
@@ -63,10 +66,16 @@ export const CNIPR_SEARCH_PAGE_SIZE = 10
 export const CNIPR_SEARCH_MAX_HITS = 30
 
 /**
- * 检索结果页里第一条记录的申请号（用于公开(公告)号 → 申请号）。脚本以它的 `source`
- * 在页内解析申请号，包内解析同一个模式，避免两处各写一份号码形态。
+ * 检索结果页里一条记录的申请号。脚本用它把请求的公开(公告)号绑定到结果行，再读该行的
+ * 申请号；包内解析同一个模式，避免两处各写一份号码形态。
  */
 export const CNIPR_RESULT_APP_NUMBER_PATTERN = /申请号[：:]\s*((?:CN)?\d{12}\.[0-9A-Z])/iu
+
+/**
+ * 检索结果行里带标签的公开(公告)号。脚本先按行的 `pnm` 属性定位请求行，属性缺失时回退
+ * 到这个标签，只认该行自己的号，不拿整页第一处匹配顶替。
+ */
+export const CNIPR_RESULT_PUB_NUMBER_PATTERN = /公开\(公告\)号[：:]\s*(\S+)/u
 
 /** 公开(公告)号形态。 */
 const PUB_NUMBER_PATTERN = /^(?:CN|ZL)\d{7,}[A-Z]$/u
@@ -286,10 +295,34 @@ export function readCniprScriptFailure(value: unknown): CniprScriptFailure | und
   if (record == null) {
     return { code: 'page_state', message: typeof value === 'string' ? value : '脚本回传的 error 不是对象' }
   }
+  return classifyCniprFailure(record)
+}
+
+/** 按对象的 `code`/`message` 归类；未识别的分类折叠成 `page_state`。 */
+function classifyCniprFailure(record: Record<string, unknown>): CniprScriptFailure {
   const message = asString(record.message) ?? ''
-  const code = asString(record.code)
-  const known: CniprScriptFailureCode = code === 'login_required' ? 'login_required' : 'page_state'
+  const known: CniprScriptFailureCode = asString(record.code) === 'login_required' ? 'login_required' : 'page_state'
   return { code: known, message }
+}
+
+/**
+ * 读一条条目级失败。脚本对逐号失败回传对象（带分类），对数据条件失败（查无该号、解析
+ * 不出申请号）回传原因字符串；字符串不带分类，避免把「这个号没有」报成页面结构问题。
+ * @param value - 脚本回传的条目 `error` 字段。
+ * @returns 原因与可选分类，或 undefined（该条目没有失败）。
+ */
+function readItemFailure(value: unknown): { message: string; code?: CniprScriptFailureCode } | undefined {
+  if (value === null || value === undefined) return undefined
+  if (typeof value === 'string') return { message: value }
+  const record = asRecord(value)
+  if (record == null) return { message: JSON.stringify(value) }
+  const { code, message } = classifyCniprFailure(record)
+  return { message, code }
+}
+
+/** 把条目级失败展开成条目字段；`code` 只在脚本给了分类时出现。 */
+function itemFailureFields(failure: { message: string; code?: CniprScriptFailureCode }): { error: string; code?: CniprScriptFailureCode } {
+  return { error: failure.message, ...(failure.code === undefined ? {} : { code: failure.code }) }
 }
 
 /**
@@ -341,13 +374,13 @@ function readPdfLinkItem(record: PdfLinksPayloadItem & Record<string, unknown>):
   const number = asString(record.number)
   if (number === undefined) return undefined
   const matches = Array.isArray(record.matches) ? record.matches.filter((m): m is string => typeof m === 'string') : []
-  const error = asString(record.error)
+  const failure = readItemFailure(record.error)
   return {
     number,
     urls: normalizeCniprPdfUrls(matches),
     unexamined: record.isUnexamined === true,
     authorized: record.isAuthorized === true,
-    ...(error === undefined ? {} : { error }),
+    ...(failure === undefined ? {} : itemFailureFields(failure)),
   }
 }
 
@@ -357,16 +390,36 @@ function readLegalItem(record: LegalPayloadItem & Record<string, unknown>): Cnip
   if (number === undefined) return undefined
   const appNumber = asString(record.appNumber) ?? ''
   const resolvedFrom = asString(record.resolvedFrom)
-  const error = asString(record.error) ?? (appNumber === '' ? `号 ${number} 未解析出申请号，无法查询法律状态` : undefined)
-  if (error !== undefined) {
-    return { number, appNumber, total: null, records: [], error, ...(resolvedFrom === undefined ? {} : { resolvedFrom }) }
+  const failure = readItemFailure(record.error)
+    ?? (appNumber === '' ? { message: `号 ${number} 未解析出申请号，无法查询法律状态` } : undefined)
+  if (failure !== undefined) {
+    return {
+      number,
+      appNumber,
+      total: null,
+      records: [],
+      ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
+      ...itemFailureFields(failure),
+    }
   }
-  const parsed = parseCniprLegalRecords(asString(record.text) ?? '')
+  const { total, records } = parseCniprLegalRecords(asString(record.text) ?? '')
+  // 页面发布的记录数多于本次解析出的条数：结果页每页只发 10 条，超出部分在后续页，
+  // 页面结构变化也会造成同样现象。返回部分记录会让调用方把残缺当全部，故不返回记录。
+  if (total !== null && total > records.length) {
+    return {
+      number,
+      appNumber,
+      total,
+      records: [],
+      ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
+      error: `法律状态结果页共 ${total} 条记录，本次解析出 ${records.length} 条：页面结构或分页可能已变化，不返回部分记录`,
+    }
+  }
   return {
     number,
     appNumber,
-    total: parsed.total,
-    records: parsed.records,
+    total,
+    records,
     ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
   }
 }
@@ -414,18 +467,40 @@ function readSearchItem(record: SearchPayloadItem & Record<string, unknown>): Cn
 }
 
 /**
- * 校验并映射脚本回传的检索载荷：脚本回传结果行原文与分类导航文本，字段在这里解析。
+ * 校验脚本回传的读页回执。缺失或畸形的回执返回 null：调用方据此把「不知道读到哪一页」
+ * 报成通道级失败，而不是假装读全了。
+ * @param value - 脚本回传的 `pages` 字段。
+ * @returns 校验后的页数与停止原因，或 null。
+ */
+function readSearchPages(value: unknown): CniprSearchPages | null {
+  const record = asRecord(value)
+  if (record == null) return null
+  const requested = record.requested
+  const read = record.read
+  if (typeof requested !== 'number' || typeof read !== 'number') return null
+  if (!Number.isInteger(requested) || !Number.isInteger(read)) return null
+  if (requested < 1 || read < 0 || read > requested) return null
+  const reported = asString(record.stoppedBecause)
+  const stoppedBecause: CniprSearchStopReason | undefined = CNIPR_SEARCH_STOP_REASONS.find(reason => reason === reported)
+  if (stoppedBecause === undefined) return null
+  const stoppedDetail = asString(record.stoppedDetail)
+  return { requested, read, stoppedBecause, ...(stoppedDetail === undefined ? {} : { stoppedDetail }) }
+}
+
+/**
+ * 校验并映射脚本回传的检索载荷：脚本回传结果行原文、分类导航文本与读页回执，字段在这里解析。
  *
  * 检索结果不按请求号对齐，被丢弃的行不会像 PDF/法律状态那样变成号码级失败，因此
- * 这里单独回报丢弃数；通道据此把「行结构变化」报成通道级失败，而不是把残缺结果
- * 当作完整命中集返回。
+ * 这里单独回报丢弃数与读页回执；通道据此把「行结构变化」与「没读完请求的页」报成
+ * 通道级失败，而不是把残缺结果当作完整命中集返回。
  * @param payload - 脚本回传的载荷（未校验）。
- * @returns 总数（分类导航缺失该标记时为 null）、命中、被丢弃的行数，以及脚本级失败。
+ * @returns 总数（分类导航缺失该标记时为 null）、命中、被丢弃的行数、读页回执（缺失或畸形时为 null），以及脚本级失败。
  */
 export function readCniprSearchPayload(payload: unknown): {
   total: number | null
   hits: CniprSearchHit[]
   dropped: number
+  pages: CniprSearchPages | null
   failure?: CniprScriptFailure
 } {
   const read = readCniprPayload(payload, readSearchItem)
@@ -436,6 +511,7 @@ export function readCniprSearchPayload(payload: unknown): {
     total,
     hits: read.items,
     dropped: read.dropped,
+    pages: readSearchPages(root?.pages),
     ...(read.failure === undefined ? {} : { failure: read.failure }),
   }
 }

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-02-triz-two-stage-directions.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-02-triz-two-stage-directions.md
+/agent-note-triz-directions-are-generated-after-the-matrix-lookup:
+  en: b53fe31e8341f0d6
+  zh: e726a9ec62e465c0
+/agent-note-triz-directions-are-generated-after-the-matrix-lookup/problem:
+  en: 3b94de06fb5f883c
+  zh: 585ec7b34b95871d
+/agent-note-triz-directions-are-generated-after-the-matrix-lookup/decision:
+  en: 08c40f98b2a8327d
+  zh: 85f862f674023635
+/agent-note-triz-directions-are-generated-after-the-matrix-lookup/alternatives-considered:
+  en: 64eb3179347bf55d
+  zh: 0fed31e6a368bca8
+/agent-note-triz-directions-are-generated-after-the-matrix-lookup/consequences:
+  en: 9e8e2789099c6468
+  zh: 007e83261531ba2f
+/agent-note-triz-directions-are-generated-after-the-matrix-lookup/testing:
+  en: 8edf8372a7cc0115
+  zh: 3897ef112f598273

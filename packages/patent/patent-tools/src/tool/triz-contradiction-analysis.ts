@@ -14,11 +14,13 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
+  applyTrizDirections,
   asJsonArray,
   asJsonRecord,
   buildTrizAnalysis,
   buildTrizCandidateUnits,
   extractTrizContradictions,
+  extractTrizDirections,
   readJsonNumber,
   readJsonString,
   separationView,
@@ -109,6 +111,13 @@ type TrizCandidateSkipJson = {
   directionCount: number
 }
 
+/** 方向生成状态：ok 已生成，skipped 无矛盾，failed 第二次调用失败。 */
+type TrizDirectionStatus = {
+  status: 'ok' | 'skipped' | 'failed'
+  dropped: number
+  message?: string
+}
+
 /** Output of the triz_contradiction_analysis tool. */
 type TrizContradictionAnalysisOutput = {
   contradictions: TrizContradictionJson[]
@@ -116,6 +125,7 @@ type TrizContradictionAnalysisOutput = {
   parameter_gaps: TrizParameterGapJson[]
   unmapped: TrizUnmappedJson[]
   dropped_for_evidence: number
+  direction_generation: TrizDirectionStatus
   candidate_units: TrizCandidateUnitJson[]
   candidate_skips: TrizCandidateSkipJson[]
 }
@@ -123,9 +133,9 @@ type TrizContradictionAnalysisOutput = {
 const DESCRIPTION = [
   '交底书侧的技术矛盾与物理矛盾分析、参数完备性检查（发明人侧用途）。',
   '从交底书识别「改善某工程参数的同时牺牲另一工程参数」的技术矛盾，落格到 TRIZ 39x39 经典矛盾矩阵取推荐发明原理；',
-  '同时识别「同一参数既要 A 又要 B」的物理矛盾，并从 5 条分离原理中取适配方向。',
+  '同时识别「同一参数既要 A 又要 B」的物理矛盾。',
   '并列出交底书提到但未给出取值的工程参数（缺现状值／目标值／单位／测量口径）。',
-  '三处用途：① 方案生成——按推荐原理或分离原理给出可替代的手段方向；② 交底书补强——把缺口清单交发明人补充；③ 候选 PFIE 单元——把有支撑的矛盾与方向折成 candidate_units，一条方向一个候选，status 恒为 pending-inventor-confirmation。',
+  '三处用途：① 方案生成——第二次模型调用在矩阵落格后按推荐原理或分离原理生成可替代的手段方向；生成失败时矛盾与缺口仍返回，候选为空；② 交底书补强——把缺口清单交发明人补充；③ 候选 PFIE 单元——把有支撑的矛盾与方向折成 candidate_units，一条方向一个候选，status 恒为 pending-inventor-confirmation。',
   '物理矛盾方向只有选定合法分离原理才折候选；未选定分离原理的方向保留在结果中并计入 candidate_skips，无推荐原理的矩阵转录空缺同样计入 candidate_skips。',
   '识别由模型完成，编号合法性（1-39）、矩阵落格、分离原理 id 合法性与证据定位由程序判定：evidence 必须在交底书原文中逐字定位，否则该条矛盾被丢弃并计入 dropped_for_evidence。',
   'candidate_units 的 feature 与 insight 是手段假设、没有原文锚点，只用于与发明人确认；未确认前不得写入 pfe_triples、权利要求策略或说明书正文。',
@@ -389,11 +399,25 @@ export function renderTrizContradictionAnalysis(value: unknown): string {
     return skip !== undefined && text(skip.matrixStatus) === 'physical'
   }).length
 
+  const directionGeneration = asJsonRecord(record.direction_generation)
+  const directionStatus = directionGeneration === undefined ? '' : text(directionGeneration.status)
+  const directionDropped = directionGeneration === undefined
+    ? 0
+    : (readJsonNumber(directionGeneration.dropped) ?? 0)
+  const directionLines: string[] = []
+  if (directionStatus === 'failed') {
+    const message = text(directionGeneration?.message)
+    directionLines.push(`方案方向生成失败：${message.length > 0 ? message : '未知原因'}；矛盾与缺口仍可用。`)
+  } else if (directionStatus === 'ok' && directionDropped > 0) {
+    directionLines.push(`方案方向：已生成；未采纳 ${directionDropped} 条。`)
+  }
+
   const lines = [
     `triz_contradiction_analysis: 技术矛盾 ${contradictions.length} 条（有推荐原理 ${withPrinciples}、对角格 ${diagonalCells}、矩阵空缺 ${gapCells}），`
     + `物理矛盾 ${physicalContradictions.length} 条，参数缺口 ${gaps.length} 项，未采纳 ${unmapped.length} 条（其中证据未定位丢弃 ${dropped} 条）。`,
     `候选 PFIE 单元 ${candidates.length} 条（原理支撑 ${principleBacked}、分离原理支撑 ${separationBacked}）；`
     + `未折出候选 ${candidateSkips.length} 条（矩阵空缺 ${gapSkips}、未选定分离原理 ${separationSkips}）。`,
+    ...directionLines,
     '',
     '## 技术矛盾（发明人侧：方案方向与交底书补强，不作三步法第二步的问题表述）',
   ]
@@ -422,7 +446,10 @@ export function renderTrizContradictionAnalysis(value: unknown): string {
 }
 
 /** 组装工具输出：把内核的只读结构摊成可变 JSON 值。 */
-function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysisOutput {
+function toOutput(
+  analysis: TrizContradictionAnalysis,
+  directionGeneration: TrizDirectionStatus,
+): TrizContradictionAnalysisOutput {
   const candidates = buildTrizCandidateUnits(analysis.contradictions, analysis.physicalContradictions)
   return {
     contradictions: analysis.contradictions.map(contradiction => ({
@@ -456,6 +483,7 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
     })),
     unmapped: analysis.unmapped.map(item => ({ statement: item.statement, reason: item.reason })),
     dropped_for_evidence: analysis.droppedForEvidence,
+    direction_generation: directionGeneration,
     candidate_units: candidates.units.map(unit => ({
       id: unit.id,
       contradictionId: unit.contradictionId,
@@ -474,6 +502,28 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
       directionCount: skip.directionCount,
     })),
   }
+}
+
+/**
+ * 运行一个 TRIZ 阶段调用；取消时统一折成 tool_aborted，避免调用方把取消当普通失败。
+ * @param run - 阶段调用，接收 focus 与取消信号。
+ * @param args - 工具输入，提供可选的 focus。
+ * @param signal - 调用方取消信号。
+ * @returns 阶段调用的结果。
+ */
+async function runTrizStage<T>(
+  run: (options: { focus?: string; signal: AbortSignal }) => Promise<T>,
+  args: TrizContradictionAnalysisInput,
+  signal: AbortSignal,
+): Promise<T> {
+  const outcome = await run({
+    ...(args.focus === undefined ? {} : { focus: args.focus }),
+    signal,
+  })
+  if (signal.aborted) {
+    throw new PatentToolError('tool_aborted', 'triz_contradiction_analysis aborted', { tool: 'triz_contradiction_analysis' })
+  }
+  return outcome
 }
 
 /**
@@ -499,6 +549,16 @@ export function createTrizContradictionAnalysisTool(deps: TrizContradictionAnaly
           parameter_gaps: { type: 'array', required: true, items: { type: 'json' } },
           unmapped: { type: 'array', required: true, items: { type: 'json' } },
           dropped_for_evidence: { type: 'integer', required: true },
+          direction_generation: {
+            type: 'object',
+            additionalProperties: false,
+            required: true,
+            properties: {
+              status: { type: 'string', required: true },
+              dropped: { type: 'integer', required: true },
+              message: { type: 'string' },
+            },
+          },
           candidate_units: { type: 'array', required: true, items: { type: 'json' } },
           candidate_skips: { type: 'array', required: true, items: { type: 'json' } },
         },
@@ -514,18 +574,33 @@ export function createTrizContradictionAnalysisTool(deps: TrizContradictionAnaly
       if (model === undefined) {
         throw new PatentToolError('setup_required', '未配置 LLM（模型客户端缺失），无法识别技术矛盾', { tool: 'triz_contradiction_analysis' })
       }
-      const outcome = await extractTrizContradictions(model, sourceText, {
-        ...(args.focus === undefined ? {} : { focus: args.focus }),
-        signal: exec.signal,
-      })
-      // 抽取层把取消折成失败结果；调用方取消时按 tool_aborted 返回，不当作普通失败。
-      if (exec.signal.aborted) {
-        throw new PatentToolError('tool_aborted', 'triz_contradiction_analysis aborted', { tool: 'triz_contradiction_analysis' })
-      }
+      const outcome = await runTrizStage(
+        options => extractTrizContradictions(model, sourceText, options),
+        args,
+        exec.signal,
+      )
       if (!outcome.ok) {
         throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'triz_contradiction_analysis' })
       }
-      return toOutput(buildTrizAnalysis(outcome.extraction, sourceText))
+      const analysis = buildTrizAnalysis(outcome.extraction, sourceText)
+      const hasContradictions = analysis.contradictions.length > 0 || analysis.physicalContradictions.length > 0
+      let directionGeneration: TrizDirectionStatus = { status: 'skipped', dropped: 0 }
+      let enriched = analysis
+      if (hasContradictions) {
+        const directionOutcome = await runTrizStage(
+          options => extractTrizDirections(model, analysis, sourceText, options),
+          args,
+          exec.signal,
+        )
+        if (!directionOutcome.ok) {
+          directionGeneration = { status: 'failed', dropped: 0, message: directionOutcome.message }
+        } else {
+          const applied = applyTrizDirections(analysis, directionOutcome.extraction)
+          enriched = applied.analysis
+          directionGeneration = { status: 'ok', dropped: applied.dropped }
+        }
+      }
+      return toOutput(enriched, directionGeneration)
     },
   })
 }

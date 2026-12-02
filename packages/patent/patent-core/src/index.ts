@@ -382,6 +382,12 @@ export type {
   TrizCandidateUnit,
   TrizContradictionAnalysis,
   /** @public */
+  TrizDirectionApplication,
+  /** @public */
+  TrizDirectionExtraction,
+  /** @public */
+  TrizDirectionOutcome,
+  /** @public */
   TrizPhysicalContradiction,
   /** @public */
   TrizPhysicalDirection,
@@ -391,9 +397,11 @@ export type {
   TrizSeparationView,
 } from './triz/index.ts'
 export {
+  applyTrizDirections,
   buildTrizAnalysis,
   buildTrizCandidateUnits,
   extractTrizContradictions,
+  extractTrizDirections,
   /** @public */
   separationView,
   /** @public */

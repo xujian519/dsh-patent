@@ -10,9 +10,9 @@ TRIZ 链路只识别技术矛盾：改善一个参数的同时恶化另一个参
 
 ## 决策
 
-抽取调用现在也识别 `physical_contradictions`：一个 1-39 的参数、两个相反的 `demand_a`/`demand_b`、一段逐字 `evidence`，以及从 5 个随包分离原理 id 中选择的方向。`buildTrizAnalysis` 用与技术矛盾相同的规则校验参数、两个要求与证据，参数名与分离原理名全部取自随包资产，并且只接受落在 5 个 id 内的 `separation_id`。模型在固定集合中选择，不能发明原理。
+抽取调用现在也识别 `physical_contradictions`：一个 1-39 的参数、两个相反的 `demand_a`/`demand_b` 与一段逐字 `evidence`。`buildTrizAnalysis` 用与技术矛盾相同的规则校验参数、两个要求与证据，参数名与分离原理名全部取自随包资产。方向与分离 id 的选择由后续的第二次调用完成（[两阶段生成](2026-12-02-triz-two-stage-directions.zh.md)）。
 
-`TrizContradictionAnalysis` 增加 `physicalContradictions`；技术对角格保留 `matrixStatus: 'physical'`，并附带 5 条分离原理供展示。`buildTrizCandidateUnits(contradictions, physicalContradictions)` 只为选定了合法分离原理的物理方向折候选；候选的 `principles` 与 `separations` 是并列字段，恰好一个非空。没有合法选择的方向仍保留在 `physicalContradictions.solutionDirections` 中，并贡献一条 `TrizCandidateSkip`（`matrixStatus: 'physical'`，每条未支撑方向一条）。不新增第二次模型调用：分离原理集合在抽取前已固定，同一次调用即可要求模型选择。
+`TrizContradictionAnalysis` 增加 `physicalContradictions`；技术对角格保留 `matrixStatus: 'physical'`，并附带 5 条分离原理供展示。`buildTrizCandidateUnits(contradictions, physicalContradictions)` 只为选定了合法分离原理的物理方向折候选；候选的 `principles` 与 `separations` 是并列字段，恰好一个非空。没有合法选择的方向仍保留在 `physicalContradictions.solutionDirections` 中，并贡献一条 `TrizCandidateSkip`（`matrixStatus: 'physical'`，每条未支撑方向一条）。抽取调用本身仍是一次；方向生成后来拆成矩阵落格后的第二次调用（[两阶段生成](2026-12-02-triz-two-stage-directions.zh.md)）。
 
 工具输出增加 `physical_contradictions` 与 `candidate_units[].separations`，物理段只渲染一次分离原理图例，摘要分别统计原理支撑、分离原理支撑与未折出候选方向。法定边界不变：物理矛盾与技术矛盾一样，绝不成为三步法第二步的问题表述。
 
@@ -30,10 +30,10 @@ TRIZ 链路只识别技术矛盾：改善一个参数的同时恶化另一个参
 
 ## 影响
 
-抽取提示增加物理矛盾契约与 5 个分离 id，每次调用约 300-400 token。物理段每个结果只打印一次分离原理图例，而不是每条矛盾打印一次。未选定合法分离原理的方向不产候选并计入 `candidate_skips`；摘要现在把矩阵空缺与未选定分离原理分开计数。
+抽取提示增加物理矛盾契约；5 个分离 id 与方向生成后来移到第二次调用（[两阶段生成](2026-12-02-triz-two-stage-directions.zh.md)）。物理段每个结果只打印一次分离原理图例，而不是每条矛盾打印一次。未选定合法分离原理的方向不产候选并计入 `candidate_skips`；摘要现在把矩阵空缺与未选定分离原理分开计数。
 
 `candidate_units[].principles` 与 `[].separations` 是并列数组，因此没有 `separations` 的旧候选值渲染结果与之前完全一致。公开的 `TrizCandidateUnit` 与 `TrizContradictionAnalysis` 增加必填字段，仓库内所有消费者同批更新。不改变 Session 事件、工作流阶段或阶段预算。
 
 ## 测试
 
-`packages/patent/patent-core/tests/triz/extract.spec.ts` 固定提示契约与分离 id 枚举。`analysis.spec.ts` 覆盖合法物理矛盾、要求相同或缺失、参数非法、证据丢弃、方向形状容错、非数组输入、对角格技术路径与未采纳顺序。`candidates.spec.ts` 覆盖原理支撑与分离原理支撑候选、部分选定后候选与 skip 并存、旧对角格、名称回退、“恰好一类支撑”不变式与确定性。`packages/patent/patent-tools/tests/triz-contradiction-analysis.spec.ts` 覆盖端到端结果、物理与对角格 skip 路径、矩阵空缺路径、单次模型调用、单次图例、候选支撑渲染、缺少 `separations` 的旧值与畸形条目渲染。
+`packages/patent/patent-core/tests/triz/extract.spec.ts` 固定只做识别的提示与 schema。`analysis.spec.ts` 覆盖合法物理矛盾、要求相同或缺失、参数非法、证据丢弃、非数组输入、对角格技术路径与未采纳顺序；方向单独附加。`candidates.spec.ts` 覆盖原理支撑与分离原理支撑候选、部分选定后候选与 skip 并存、旧对角格、名称回退、“恰好一类支撑”不变式与确定性。`packages/patent/patent-tools/tests/triz-contradiction-analysis.spec.ts` 覆盖两阶段工具路径（[两阶段生成](2026-12-02-triz-two-stage-directions.zh.md)）、物理与对角格 skip 路径、矩阵空缺路径、单次图例、候选支撑渲染、缺少 `separations` 的旧值与畸形条目渲染。

@@ -215,3 +215,21 @@ export type TrizExtractionInput = {
   /** 模型自报的未映射表述数组。 */
   readonly unmapped?: unknown
 }
+
+/** 阶段二方向抽取的原始结果：字段在应用时逐项校验，故此处保持未知。 */
+export type TrizDirectionExtraction = {
+  /** 模型给出的方向数组。 */
+  readonly directions?: unknown
+}
+
+/** 方向生成结果：成功携带待校验的原始结果，失败携带原因。 */
+export type TrizDirectionOutcome =
+  | { readonly ok: true; readonly extraction: TrizDirectionExtraction }
+  | { readonly ok: false; readonly message: string }
+
+/** 方向应用结果：附加方向后的分析与未采纳的方向数。 */
+export type TrizDirectionApplication = {
+  readonly analysis: TrizContradictionAnalysis
+  /** 未采纳的方向数：条目畸形、缺 id/text、id 未知或重复。 */
+  readonly dropped: number
+}

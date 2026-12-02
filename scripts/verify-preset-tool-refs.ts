@@ -78,6 +78,7 @@ const EXEMPT_REFERENCES: ReadonlyMap<string, string> = new Map([
   ['candidate_skips', 'triz_contradiction_analysis result key'],
   ['candidate_units', 'triz_contradiction_analysis result key'],
   ['case_type', 'cnlaw REST query parameter'],
+  ['direction_generation', 'triz_contradiction_analysis result field'],
   ['physical_contradictions', 'triz_contradiction_analysis result key'],
   ['separationId', 'triz_contradiction_analysis result field'],
   ['char_budget', 'document deliverable metadata field'],

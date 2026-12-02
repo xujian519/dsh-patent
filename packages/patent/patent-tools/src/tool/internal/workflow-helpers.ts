@@ -526,7 +526,7 @@ export function createChainStageExecutor(
   toolLabel: string,
 ): StageExecutor {
   const call = provider.callLLM
-  return async (stage, ctx, state) => {
+  return async (stage, ctx, state, signal) => {
     /* v8 ignore next 2 -- buildWorkflowProvider always wires callLLM. */
     if (!call) {
       throw new PatentToolError('setup_required', `${toolLabel}: 模型端口不可用，无法执行收口阶段。`, {})
@@ -551,7 +551,8 @@ export function createChainStageExecutor(
         ? [REVISION_HINT_HEADER, dataBlock(capPromptBlock(revisionHint, REVISION_HINT_LIMIT))]
         : []),
     ].join('\n')
-    return await call(prompt, { temperature: 0.3 })
+    // 取消信号透传到模型调用：阶段内的取消不必等调用返回才生效。
+    return await call(prompt, { temperature: 0.3 }, signal)
   }
 }
 

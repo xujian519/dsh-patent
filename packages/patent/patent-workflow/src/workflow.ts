@@ -28,6 +28,7 @@ import {
   type WorkflowContext,
   type WorkflowInterrupt,
   type WorkflowManifest,
+  type WorkflowMaterialSummary,
   type WorkflowRunOptions,
   type WorkflowRunResult,
   type WorkflowStage,
@@ -45,6 +46,7 @@ export type {
   WorkflowContext,
   WorkflowInterrupt,
   WorkflowManifest,
+  WorkflowMaterialSummary,
   WorkflowRunOptions,
   WorkflowRunRecovery,
   WorkflowRunResult,
@@ -95,10 +97,14 @@ export async function runWorkflow(
   const handlers = options.handlers ?? globalStageHandlerRegistry
   assertKnownAtoms(manifest, atoms, handlers, options.atomStagesMayUseExecutor === true)
   const resumed = options.resumeFrom === undefined ? undefined : restoreRun(manifest, options.resumeFrom)
+  // 初始材料摘要只在首次运行时采集；续跑沿用恢复点里的记录，旧记录从恢复态回退提取。
+  const materials = resumed === undefined
+    ? materialSummary(ctx)
+    : resumed.materials ?? materialSummary(resumed.state)
   const run: StageRun = {
     manifest,
     options,
-    state: resumed === undefined ? { ...ctx } : { ...resumed.state, ...ctx },
+    state: resumed === undefined ? { ...ctx } : mergeResumeState(resumed, ctx),
     stageOptions: {
       handlers,
       atoms,
@@ -120,6 +126,7 @@ export async function runWorkflow(
     pendingRevisions: resumed?.pendingRevisions ?? [],
     revisionsTruncated: resumed?.revisionsTruncated ?? false,
     resumeIndex: 0,
+    materials,
     now: options.now,
   }
   const interrupted = await runStages(run, resumed?.nextStageIndex ?? 0)
@@ -144,6 +151,7 @@ function restoreRun(manifest: WorkflowManifest, resume: WorkflowRunResult): {
   pendingRevisions: RevisionRecord[]
   revisionsTruncated: boolean
   rewindCounts: Map<string, number>
+  materials: WorkflowMaterialSummary | undefined
 } {
   const recovery = resume.recovery
   if (recovery === undefined) {
@@ -178,7 +186,47 @@ function restoreRun(manifest: WorkflowManifest, resume: WorkflowRunResult): {
     pendingRevisions: [...recovery.pendingRevisions],
     revisionsTruncated: resume.revisionsTruncated ?? false,
     rewindCounts: new Map(Object.entries(recovery.rewindCounts)),
+    materials: recovery.materials,
   }
+}
+
+/** 恢复点材料摘要覆盖的状态键；与证据账本的 MATERIAL / CLAIMS 条目同源。 */
+const MATERIAL_KEYS = ['input', 'claims'] as const
+
+/**
+ * 采集首次运行的材料摘要（sha256 前 16 位）；没有非空材料时返回 undefined。
+ * @param state - 首次运行的上下文或恢复态执行态。
+ * @returns 每类材料的摘要；全部缺席时为 undefined。
+ */
+function materialSummary(state: WorkflowContext | PipelineState): WorkflowMaterialSummary | undefined {
+  const summary: WorkflowMaterialSummary = {}
+  for (const key of MATERIAL_KEYS) {
+    const value = state[key]
+    if (typeof value === 'string' && value.trim().length > 0) summary[key] = digestText(value)
+  }
+  return Object.keys(summary).length > 0 ? summary : undefined
+}
+
+/**
+ * 合并续跑执行态：恢复态为基底，本次上下文覆盖同名键，已执行阶段的产出键除外。
+ *
+ * 阶段 id 与材料键同名（如 `input`）时，直接展开会让本次材料替换上游阶段产出，
+ * 下游 `consumes` 与回退比对都会读到错误的上游事实。
+ * @param resumed - 恢复点带来的执行态与阶段结果前缀。
+ * @param ctx - 本次续跑的调用上下文。
+ * @returns 合并后的执行态。
+ */
+function mergeResumeState(
+  resumed: { state: PipelineState; stages: WorkflowStageResult[] },
+  ctx: WorkflowContext,
+): PipelineState {
+  const stageIds = new Set(resumed.stages.map(stage => stage.stageId))
+  const merged: PipelineState = { ...resumed.state }
+  for (const [key, value] of Object.entries(ctx)) {
+    if (stageIds.has(key)) continue
+    merged[key] = value
+  }
+  return merged
 }
 
 /** atom 契约注册表（执行配置的 atoms 字段，缺省取全局注册表）。 */
@@ -209,6 +257,8 @@ type StageRun = {
   revisionsTruncated: boolean
   /** 中断发生的阶段下标（0 基）；恢复点的游标，未中断时无意义。 */
   resumeIndex: number
+  /** 首次运行的材料摘要；续跑沿用，不随本次材料改写。 */
+  materials: WorkflowMaterialSummary | undefined
   /** 可注入时钟；缺省时 RevisionRecord 不写 `at`。 */
   now: (() => string) | undefined
 }
@@ -639,6 +689,7 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
           state: run.state,
           rewindCounts: Object.fromEntries(run.rewindCounts),
           pendingRevisions: run.pendingRevisions,
+          ...(run.materials !== undefined ? { materials: run.materials } : {}),
         },
       }
       : {}),

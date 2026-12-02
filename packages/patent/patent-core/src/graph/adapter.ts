@@ -177,7 +177,7 @@ function makeStageNode(
     } else if (deps.executor !== undefined) {
       // 图路径的执行态同时充当 executor 的运行上下文（图以 ctx 为初始状态），
       // 故第二、三参数同为 execState，与 runWorkflow 的 (stage, ctx, state) 语义一致。
-      output = await deps.executor(stage, execState, execState)
+      output = await deps.executor(stage, execState, execState, signal)
     }
     delta[stage.id] = output
     if (output.trim().length === 0 && handler === undefined && deps.executor === undefined) {

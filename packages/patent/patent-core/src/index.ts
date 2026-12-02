@@ -572,6 +572,7 @@ export type {
   WorkflowContext,
   WorkflowInterrupt,
   WorkflowManifest,
+  WorkflowMaterialSummary,
   WorkflowRunOptions,
   WorkflowRunRecovery,
   WorkflowRunResult,

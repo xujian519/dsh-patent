@@ -215,4 +215,98 @@ describe('调用方取消', () => {
 
     expect(calls).toBe(1)
   })
+
+  it('runStageOnce：进入阶段前信号已中止，直接取消且不调用 executor', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    let calls = 0
+    const state: Record<string, unknown> = {}
+    await expect(runStageOnce(
+      { id: 's1', strategy: 'chain', description: '取消测试' },
+      state,
+      {
+        handlers: new StageHandlerRegistry(),
+        atoms: new AtomRegistry(),
+        maxRetries: 2,
+        ctx: {},
+        signal: controller.signal,
+        executor: async () => {
+          calls += 1
+          return '不应执行'
+        },
+      },
+    )).rejects.toMatchObject({ name: 'StageCancelledError', stageId: 's1' })
+
+    expect(calls).toBe(0)
+  })
+
+  it('runWorkflow：executor 收到信号，阶段内取消不重试也不执行后续阶段', async () => {
+    const controller = new AbortController()
+    const called: string[] = []
+    const received: (AbortSignal | undefined)[] = []
+    const manifest = {
+      id: 'cancel-executor',
+      name: '取消测试',
+      caseType: 'test',
+      stages: [
+        { id: 'first', strategy: 'chain' as const, description: 'first' },
+        { id: 'second', strategy: 'chain' as const, description: 'second' },
+      ],
+    }
+    await expect(runWorkflow(manifest, { input: 'x' }, async (s, _ctx, _state, signal) => {
+      called.push(s.id)
+      received.push(signal)
+      controller.abort()
+      // 模型层以 AbortError 结束：执行器必须把它识别为取消，而不是可重试失败。
+      throw new DOMException('aborted', 'AbortError')
+    }, {
+      atoms: new AtomRegistry(),
+      signal: controller.signal,
+    })).rejects.toMatchObject({ name: 'StageCancelledError' })
+
+    expect(called).toEqual(['first'])
+    expect(received).toHaveLength(1)
+    expect(received[0]).toBe(controller.signal)
+  })
+
+  it('runWorkflow：并行组内取消中止整次运行且不进入后续阶段', async () => {
+    const controller = new AbortController()
+    const started: string[] = []
+    const handlers = new StageHandlerRegistry()
+    handlers.register({
+      name: 'extract',
+      category: 'extract',
+      execute: async ({ state }) => {
+        const tag = String(state['tag'])
+        started.push(tag)
+        if (tag === 'a') {
+          controller.abort()
+          throw new StageCancelledError('extract')
+        }
+        return { out: `ok-${tag}` }
+      },
+    })
+    const atoms = new AtomRegistry()
+    atoms.register({ name: 'extract', description: 'extract', category: 'extract', inputSchema: [], outputSchema: ['out'] })
+    atoms.register({ name: 'merge', description: 'merge', category: 'extract', inputSchema: [], outputSchema: ['out'] })
+    const manifest = {
+      id: 'cancel-parallel',
+      name: '取消测试',
+      caseType: 'test',
+      stages: [
+        { id: 'a', strategy: 'chain' as const, description: 'a', atom: 'extract', params: { tag: 'a' } },
+        { id: 'b', strategy: 'chain' as const, description: 'b', atom: 'extract', params: { tag: 'b' } },
+        { id: 'c', strategy: 'chain' as const, description: 'c', atom: 'merge' },
+      ],
+    }
+    await expect(runWorkflow(manifest, {}, undefined, {
+      handlers,
+      atoms,
+      signal: controller.signal,
+      maxParallelStages: 2,
+    })).rejects.toMatchObject({ name: 'StageCancelledError' })
+
+    expect(started).toContain('a')
+    expect(started).not.toContain('c')
+  })
 })

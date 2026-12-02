@@ -15,6 +15,7 @@ import {
   AtomRegistry,
   InterruptStageError,
   StageHandlerRegistry,
+  digestText,
   type PipelineState,
   type StageHandler,
 } from '@deepseek-ai/dsh-patent-core'
@@ -217,6 +218,107 @@ describe('workflow run recovery — paused run and rerun', () => {
     expect(result.degradedSteps).toEqual([])
     expect(result.completed).toBe(false)
     expect(result.interrupted?.stageId).toBe('gate')
+  })
+
+  it('resumes without overwriting a stage output named like a material key', async () => {
+    const dir = await temporaryDirectory()
+    const store = new JsonFileWorkflowRunStore(dir)
+    const runId = 'case-6__material_v1'
+    const workflow = manifest('material_v1', [
+      stage('input'),
+      stage('gate', { atom: 'approval-gate', params: { review_context: '确认草稿' } }),
+      stage('deliver'),
+    ])
+    let deliverInput: unknown
+    const executor = async (s: WorkflowStage, _ctx: unknown, state: PipelineState): Promise<string> => {
+      if (s.id === 'deliver') deliverInput = state['input']
+      return `[${s.id}] 完成`
+    }
+    const options = {
+      handlers: gateHandlers(),
+      atoms: atomRegistry(['approval-gate']),
+      persist: store,
+      runId,
+    }
+
+    const paused = await runWorkflow(workflow, { input: '交底书' }, executor, options)
+    // 阶段 id 与材料键同名：阶段产出落在 state.input，恢复态记的是产出而不是材料。
+    expect(paused.recovery?.state['input']).toBe('[input] 完成')
+
+    const resumed = await runWorkflow(workflow, { input: '新材料' }, executor, {
+      ...options,
+      runId: `${runId}__resume-1`,
+      approvalGrants: ['gate'],
+      resumeFrom: paused,
+    })
+    expect(resumed.completed).toBe(true)
+    // 本次材料不覆盖已执行阶段的产出。
+    expect(deliverInput).toBe('[input] 完成')
+  })
+
+  it('keeps the initial material digest while the resumed run uses its own material', async () => {
+    const workflow = manifest('material_v2', [
+      stage('draft'),
+      stage('gate_a', { atom: 'approval-gate', params: { review_context: 'a' } }),
+      stage('gate_b', { atom: 'approval-gate', params: { review_context: 'b' } }),
+    ])
+    const options = { handlers: gateHandlers(), atoms: atomRegistry(['approval-gate']) }
+
+    const first = await runWorkflow(workflow, { input: '初始材料', claims: '初始权项' }, okExecutor, options)
+    expect(first.interrupted?.stageId).toBe('gate_a')
+    expect(first.recovery?.materials).toEqual({
+      input: digestText('初始材料'),
+      claims: digestText('初始权项'),
+    })
+    expect(first.recovery?.state['input']).toBe('初始材料')
+
+    const resumed = await runWorkflow(workflow, { input: '本次材料' }, okExecutor, {
+      ...options,
+      approvalGrants: ['gate_a'],
+      resumeFrom: first,
+    })
+    expect(resumed.interrupted?.stageId).toBe('gate_b')
+    // 本次上下文覆盖执行态里的材料键，恢复态仍保留首次材料指纹。
+    expect(resumed.recovery?.state['input']).toBe('本次材料')
+    expect(resumed.recovery?.materials).toEqual({
+      input: digestText('初始材料'),
+      claims: digestText('初始权项'),
+    })
+  })
+
+  it('reads an older record without material digests and derives them from its recovery state', async () => {
+    const dir = await temporaryDirectory()
+    const store = new JsonFileWorkflowRunStore(dir)
+    const runId = 'case-7__material_v3'
+    const workflow = manifest('material_v3', [
+      stage('draft'),
+      stage('gate_a', { atom: 'approval-gate', params: { review_context: 'a' } }),
+      stage('gate_b', { atom: 'approval-gate', params: { review_context: 'b' } }),
+    ])
+    const options = {
+      handlers: gateHandlers(),
+      atoms: atomRegistry(['approval-gate']),
+      persist: store,
+      runId,
+    }
+
+    const paused = await runWorkflow(workflow, { input: '初始材料' }, okExecutor, options)
+    // 模拟扩展前写下的记录：恢复点没有 materials 字段。
+    const legacyRecovery = { ...paused.recovery! }
+    delete legacyRecovery.materials
+    await store.saveRun({ ...paused, recovery: legacyRecovery }, runId)
+
+    const loaded = await store.loadRun(runId)
+    expect(loaded?.recovery?.materials).toBeUndefined()
+
+    const resumed = await runWorkflow(workflow, { input: '本次材料' }, okExecutor, {
+      ...options,
+      approvalGrants: ['gate_a'],
+      resumeFrom: loaded!,
+    })
+    expect(resumed.interrupted?.stageId).toBe('gate_b')
+    // 旧记录没有摘要：从恢复态的执行态回退提取首次材料指纹，并写入新记录。
+    expect(resumed.recovery?.materials?.input).toBe(digestText('初始材料'))
   })
 
   it('a persist failure on the paused run still recovers on a later run with a working store', async () => {

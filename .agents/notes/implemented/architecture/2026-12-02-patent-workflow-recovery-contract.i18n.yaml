@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-02-patent-workflow-recovery-contract.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-02-patent-workflow-recovery-contract.md
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation:
+  en: 3de7071e64b8a632
+  zh: 81173d1ef0d3c07d
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation/problem:
+  en: b5a3d1c6f98b254c
+  zh: 9fdbd4d4aa7929ec
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation/decision:
+  en: b7c468c4a3cd1805
+  zh: c53ba6ac5ba6dd66
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation/alternatives-considered:
+  en: a573c0bc60d47012
+  zh: 4bd3e4b9b9f7cd5e
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation/consequences:
+  en: 0b9752479647464c
+  zh: bb339be14ce12b1f
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation/testing:
+  en: 948a4929aa19a2c3
+  zh: 599933ada05f620b
+/agent-note-extend-the-workflow-recovery-contract-with-material-digests-and-executor-cancellation/related:
+  en: 70d6f70b83610152
+  zh: 9fa66aa8e2cfaf32

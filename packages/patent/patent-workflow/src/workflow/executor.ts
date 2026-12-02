@@ -19,6 +19,7 @@ import {
   DEGRADED_ERROR_KEY,
   DEGRADED_RETRYABLE_KEY,
   REVISION_SIGNALS_KEY,
+  StageCancelledError,
   isApprovalGateHandler,
   isInterruptStageError,
   isStageCancelledError,
@@ -54,6 +55,11 @@ export type RunStageOnceOptions = {
   isolateMainKey?: boolean
 }
 
+/** 读取取消信号当前状态；独立函数避免 `catch` 继承尝试前的窄化结果。 */
+function isSignalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true
+}
+
 /**
  * 执行单个 stage（含重试循环与 degraded 输出构造），不处理信号回退。
  * 供 runWorkflow 串行路径与并行组共用；state 为调用方持有的共享对象（原地合并）。
@@ -80,6 +86,8 @@ export async function runStageOnce(
   let revisionSignals: RetrySignal[] = []
 
   for (let attempt = 0; attempt <= options.maxRetries; attempt += 1) {
+    // 取消是调用方决定，重试只会把取消拖长：每次尝试前与失败后都先看信号。
+    if (isSignalAborted(options.signal)) throw new StageCancelledError(stage.id)
     try {
       if (handler) {
         // 已人工批准的审批门：把放行标记注入 handler 执行态，由 ApprovalGateHandler
@@ -147,7 +155,7 @@ export async function runStageOnce(
           return { output, retries: attempt, revisionSignals }
         }
       } else if (options.executor) {
-        output = await options.executor(stage, options.ctx, state)
+        output = await options.executor(stage, options.ctx, state, options.signal)
         // 阶段输出一律落到 state[stage.id]（与图适配器同一约定）：后续阶段的 executor
         // 按 stage.consumes 从这里取上游产出。
         state[stage.id] = output
@@ -156,8 +164,10 @@ export async function runStageOnce(
       // 保留前一次可重试失败的真实原因；空输出本身不是更有价值的诊断。
       lastError ??= new Error('阶段执行未产生输出')
     } catch (err) {
-      // 调用方取消：立即中止，不重试也不产出降级结果。
+      // 调用方取消：立即中止，不重试也不产出降级结果。executor 可能以任意错误
+      // （如 AbortError）结束，信号已中止时统一转成取消，避免被当作可重试失败。
       if (isStageCancelledError(err)) throw err
+      if (isSignalAborted(options.signal)) throw new StageCancelledError(stage.id)
       if (isInterruptStageError(err)) {
         return { output: '', retries, interrupted: { stageId: stage.id, message: err.message, data: err.data } }
       }

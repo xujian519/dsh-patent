@@ -827,7 +827,7 @@ async function runManifest(
   })
 
   const persistNote = persistTarget
-    ? await writeRunArtifacts(persistTarget, effectiveManifest, result)
+    ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection)
     : '持久化: 未启用（未提供 caseId）'
   const resumeNote = input.approveStageIds === undefined || input.approveStageIds.length === 0
     ? undefined

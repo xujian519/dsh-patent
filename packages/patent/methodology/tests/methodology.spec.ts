@@ -188,6 +188,7 @@ describe('dsh-methodology plugin-registered triz tool', () => {
         "description": "- TRIZ inventive problem solving: the 40 inventive principles and the 39x39 Altshuller contradiction matrix
       - Call with no arguments to list all 39 engineering parameters and 40 principles
       - Call with an improving and a worsening parameter number (1-39) to read that matrix cell and its recommended principles
+      - A diagonal cell (improving equals worsening) returns the five separation principles instead of matrix principles
       - Use for technical contradictions, trade-offs, and patent design-around
       - This tool only reads the matrix for explicit parameter numbers; extracting parameters or contradictions from a document is outside its scope",
         "name": "triz",
@@ -267,11 +268,18 @@ describe('dsh-methodology plugin-registered triz tool', () => {
     const value = result.value as {
       mode: string
       recommended: unknown[]
-      separations: { name: string; description: string; signals: string[] }[]
+      separations: { id: string; name: string; description: string; signals: string[] }[]
     }
     expect(value.mode).toBe('lookup')
     expect(value.recommended).toEqual([])
     expect(value.separations).toHaveLength(5)
+    expect(value.separations.map(separation => separation.id)).toEqual([
+      'space',
+      'time',
+      'condition',
+      'direction',
+      'system-level',
+    ])
     expect(value.separations.map(separation => separation.name)).toEqual([
       'Separation in space',
       'Separation in time',

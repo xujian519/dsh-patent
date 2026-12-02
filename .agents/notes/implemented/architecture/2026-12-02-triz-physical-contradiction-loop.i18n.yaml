@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-02-triz-physical-contradiction-loop.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-02-triz-physical-contradiction-loop.md
+/agent-note-physical-contradictions-resolve-through-separation-principles:
+  en: 2db26882d46943a9
+  zh: 50667156d3460af3
+/agent-note-physical-contradictions-resolve-through-separation-principles/problem:
+  en: f20fc94bb82ca330
+  zh: 7ecc55e45ec4c9c6
+/agent-note-physical-contradictions-resolve-through-separation-principles/decision:
+  en: 6638c590cd06e28f
+  zh: 5eb2ca1615282ba4
+/agent-note-physical-contradictions-resolve-through-separation-principles/alternatives-considered:
+  en: ad80b8b2fb779378
+  zh: e39fb64d533d3d4b
+/agent-note-physical-contradictions-resolve-through-separation-principles/consequences:
+  en: c332c79f74b027b4
+  zh: 599e3687addf5031
+/agent-note-physical-contradictions-resolve-through-separation-principles/testing:
+  en: 724c0482e0fc32e5
+  zh: 59dcf703f0837df7

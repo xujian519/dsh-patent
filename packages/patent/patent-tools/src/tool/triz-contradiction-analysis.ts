@@ -21,8 +21,10 @@ import {
   extractTrizContradictions,
   readJsonNumber,
   readJsonString,
+  separationView,
   type PatentModelPort,
   type TrizContradictionAnalysis,
+  type TrizSeparationView,
 } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
@@ -48,6 +50,7 @@ type TrizContradictionJson = {
   statement: string
   evidence: string
   principles: Array<{ number: number; name: string }>
+  separations: TrizSeparationJson[]
   matrixStatus: string
   solutionDirections: string[]
 }
@@ -65,6 +68,26 @@ type TrizUnmappedJson = {
   reason: string
 }
 
+/** 一条分离原理的工具输出形状。 */
+type TrizSeparationJson = TrizSeparationView
+
+/** 物理矛盾的一条方案方向。 */
+type TrizPhysicalDirectionJson = {
+  text: string
+  separationId?: string
+}
+
+/** 一条物理矛盾的工具输出形状。 */
+type TrizPhysicalContradictionJson = {
+  id: string
+  parameter: { number: number; name: string }
+  demands: [string, string]
+  statement: string
+  evidence: string
+  separations: TrizSeparationJson[]
+  solutionDirections: TrizPhysicalDirectionJson[]
+}
+
 /** 一条候选 PFIE 单元的工具输出形状（字段与内核类型同构）。 */
 type TrizCandidateUnitJson = {
   id: string
@@ -74,6 +97,7 @@ type TrizCandidateUnitJson = {
   feature: string
   effect: string
   principles: Array<{ number: number; name: string }>
+  separations: TrizSeparationJson[]
   contradictionEvidence: string
   status: string
 }
@@ -88,6 +112,7 @@ type TrizCandidateSkipJson = {
 /** Output of the triz_contradiction_analysis tool. */
 type TrizContradictionAnalysisOutput = {
   contradictions: TrizContradictionJson[]
+  physical_contradictions: TrizPhysicalContradictionJson[]
   parameter_gaps: TrizParameterGapJson[]
   unmapped: TrizUnmappedJson[]
   dropped_for_evidence: number
@@ -96,11 +121,13 @@ type TrizContradictionAnalysisOutput = {
 }
 
 const DESCRIPTION = [
-  '交底书侧的技术矛盾分析与参数完备性检查（发明人侧用途）。',
-  '从技术交底书识别「改善某工程参数的同时牺牲另一工程参数」的技术矛盾，落格到 TRIZ 39x39 经典矛盾矩阵取推荐发明原理，',
+  '交底书侧的技术矛盾与物理矛盾分析、参数完备性检查（发明人侧用途）。',
+  '从交底书识别「改善某工程参数的同时牺牲另一工程参数」的技术矛盾，落格到 TRIZ 39x39 经典矛盾矩阵取推荐发明原理；',
+  '同时识别「同一参数既要 A 又要 B」的物理矛盾，并从 5 条分离原理中取适配方向。',
   '并列出交底书提到但未给出取值的工程参数（缺现状值／目标值／单位／测量口径）。',
-  '三处用途：① 方案生成——按推荐原理给出可替代的手段方向；② 交底书补强——把缺口清单交发明人补充；③ 候选 PFIE 单元——把矛盾与其推荐原理折成 candidate_units，一条方案方向一个候选，status 恒为 pending-inventor-confirmation，无推荐原理可依的矛盾记入 candidate_skips。',
-  '识别由模型完成，编号合法性（1-39）、矩阵落格与证据定位由程序判定：evidence 必须在交底书原文中逐字定位，否则该条矛盾被丢弃并计入 dropped_for_evidence。',
+  '三处用途：① 方案生成——按推荐原理或分离原理给出可替代的手段方向；② 交底书补强——把缺口清单交发明人补充；③ 候选 PFIE 单元——把有支撑的矛盾与方向折成 candidate_units，一条方向一个候选，status 恒为 pending-inventor-confirmation。',
+  '物理矛盾方向只有选定合法分离原理才折候选；未选定分离原理的方向保留在结果中并计入 candidate_skips，无推荐原理的矩阵转录空缺同样计入 candidate_skips。',
+  '识别由模型完成，编号合法性（1-39）、矩阵落格、分离原理 id 合法性与证据定位由程序判定：evidence 必须在交底书原文中逐字定位，否则该条矛盾被丢弃并计入 dropped_for_evidence。',
   'candidate_units 的 feature 与 insight 是手段假设、没有原文锚点，只用于与发明人确认；未确认前不得写入 pfe_triples、权利要求策略或说明书正文。',
   '本工具不产出审查语义的技术问题表述，也不构成法律结论；',
   '创造性三步法第二步的「实际解决的技术问题」必须相对区别特征确定且不含解决手段，不得由本工具的产物代填。',
@@ -109,7 +136,7 @@ const DESCRIPTION = [
 /** 矩阵状态的模型可读标签。 */
 const MATRIX_STATUS_LABELS: Record<string, string> = {
   recommended: '矩阵有推荐原理',
-  physical: '物理矛盾（对角格，经典矩阵无条目）',
+  physical: '对角格（经典矩阵无条目）',
   gap: '矩阵转录空缺（无推荐原理）',
 }
 
@@ -149,6 +176,106 @@ function principleList(value: unknown): string[] {
     .filter(entry => entry.length > 0)
 }
 
+/** 读取分离原理引用的行内列表（名称优先，缺失时用 id）。 */
+function separationList(value: unknown): string[] {
+  return asJsonArray(value)
+    .map((entry) => {
+      const separation = asJsonRecord(entry)
+      if (separation === undefined) return ''
+      const name = text(separation.name)
+      return name.length > 0 ? name : text(separation.id)
+    })
+    .filter(entry => entry.length > 0)
+}
+
+/** 分离原理 id → 名称的映射，供物理矛盾方向标注。 */
+function separationNameMap(value: unknown): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const entry of asJsonArray(value)) {
+    const separation = asJsonRecord(entry)
+    if (separation === undefined) continue
+    const id = text(separation.id)
+    if (id.length === 0) continue
+    const name = text(separation.name)
+    map.set(id, name.length > 0 ? name : id)
+  }
+  return map
+}
+
+/** 分离原理图例：每条原理只渲染一次，供物理段共用。 */
+function renderSeparationLegend(value: unknown): string[] {
+  const lines: string[] = []
+  for (const entry of asJsonArray(value)) {
+    const separation = asJsonRecord(entry)
+    if (separation === undefined) continue
+    const name = text(separation.name)
+    const id = text(separation.id)
+    if (name.length === 0 && id.length === 0) continue
+    const description = text(separation.description)
+    const signals = asJsonArray(separation.signals).map(text).filter(signal => signal.length > 0)
+    const label = name.length > 0 ? name : id
+    const detail = description.length > 0 ? ` — ${description}` : ''
+    const signalText = signals.length > 0 ? ` Signals: ${signals.join('; ')}` : ''
+    lines.push(`- ${label}${detail}${signalText}`)
+  }
+  return lines
+}
+
+/** 渲染一条物理矛盾：方向标注选定的分离原理，未选定的单独列出。 */
+function renderPhysicalContradiction(value: unknown, index: number): string[] {
+  const record = asJsonRecord(value)
+  if (record === undefined) return []
+  const demands = asJsonArray(record.demands).map(text).filter(demand => demand.length > 0)
+  const demandText = demands.length === 2
+    ? `既要求「${demands[0]}」，又要求「${demands[1]}」`
+    : demands.length > 0
+      ? `要求「${demands.join('」「')}」`
+      : '两个相反要求未给出'
+  const lines = [
+    `- ${text(record.id) || `P${index + 1}`} 参数「${renderParameterRef(record.parameter)}」：${demandText}`,
+    `  - 矛盾：${text(record.statement)}`,
+    `  - 证据：${text(record.evidence)}`,
+  ]
+  const names = separationNameMap(record.separations)
+  const supported: string[] = []
+  const unsupported: string[] = []
+  for (const entry of asJsonArray(record.solutionDirections)) {
+    if (typeof entry === 'string') {
+      const directionText = text(entry)
+      if (directionText.length > 0) unsupported.push(directionText)
+      continue
+    }
+    const direction = asJsonRecord(entry)
+    if (direction === undefined) continue
+    const directionText = text(direction.text)
+    if (directionText.length === 0) continue
+    const separationId = text(direction.separationId)
+    const name = separationId.length > 0 ? names.get(separationId) : undefined
+    if (name === undefined) unsupported.push(directionText)
+    else supported.push(`${directionText}（${name}）`)
+  }
+  if (supported.length > 0) {
+    lines.push('  - 候选方案方向：', ...supported.map(direction => `    - ${direction}`))
+  }
+  if (unsupported.length > 0) {
+    lines.push('  - 未折出候选的方向：', ...unsupported.map(direction => `    - ${direction}（未选定分离原理）`))
+  }
+  return lines
+}
+
+/** 渲染物理矛盾段；图例只出现一次，无物理矛盾时整段省略。 */
+function renderPhysicalSection(values: readonly unknown[]): string[] {
+  if (values.length === 0) return []
+  const lines = ['', '## 物理矛盾（分离原理）', '']
+  const legendEntry = values
+    .map(value => asJsonRecord(value))
+    .find(record => record !== undefined && asJsonArray(record.separations).length > 0)
+  const legend = legendEntry === undefined ? [] : renderSeparationLegend(legendEntry.separations)
+  if (legend.length > 0) lines.push('分离原理图例：', ...legend, '')
+  for (const [index, value] of values.entries()) lines.push(...renderPhysicalContradiction(value, index))
+  return lines
+}
+
 /** 渲染一条矛盾。 */
 function renderContradiction(value: unknown, index: number): string[] {
   const record = asJsonRecord(value)
@@ -161,6 +288,8 @@ function renderContradiction(value: unknown, index: number): string[] {
   ]
   const principles = principleList(record.principles)
   lines.push(principles.length > 0 ? `  - 推荐原理：${principles.join('；')}` : '  - 推荐原理：无（矩阵无条目或转录空缺）')
+  const separations = separationList(record.separations)
+  if (separations.length > 0) lines.push(`  - 分离原理：${separations.join('；')}`)
   const directions = asJsonArray(record.solutionDirections).map(text).filter(entry => entry.length > 0)
   if (directions.length > 0) {
     lines.push('  - 候选方案方向：', ...directions.map(direction => `    - ${direction}`))
@@ -173,13 +302,17 @@ function renderCandidate(value: unknown, index: number): string[] {
   const record = asJsonRecord(value)
   if (record === undefined) return []
   const principles = principleList(record.principles)
+  const separations = separationList(record.separations)
+  const support: string[] = []
+  if (principles.length > 0) support.push(`  - 所依原理：${principles.join('；')}`)
+  if (separations.length > 0) support.push(`  - 所依分离原理：${separations.join('；')}`)
   return [
     `- ${text(record.id) || `K${index + 1}`} ← ${text(record.contradictionId)}`,
     `  - 问题：${text(record.problem)}`,
     `  - 发明认知（原理推导，非发明人陈述）：${text(record.insight)}`,
     `  - 特征（无原文锚点）：${text(record.feature)}`,
     `  - 期望效果：${text(record.effect)}`,
-    `  - 所依原理：${principles.join('；')}`,
+    ...support,
     `  - 来源矛盾证据（只支撑矛盾，不支撑本候选的特征与认知）：${text(record.contradictionEvidence)}`,
   ]
 }
@@ -190,7 +323,11 @@ function renderCandidateSkip(value: unknown): string {
   if (record === undefined) return ''
   const status = text(record.matrixStatus)
   const count = readJsonNumber(record.directionCount) ?? 0
-  return `- ${text(record.contradictionId)}：${count} 条方案方向无推荐原理可依（${MATRIX_STATUS_LABELS[status] ?? status}），未折出候选`
+  const id = text(record.contradictionId)
+  if (status === 'physical') {
+    return `- ${id}：${count} 条方案方向未选定分离原理，未折出候选`
+  }
+  return `- ${id}：${count} 条方案方向无推荐原理可依（${MATRIX_STATUS_LABELS[status] ?? status}），未折出候选`
 }
 
 /** 渲染一条参数缺口。 */
@@ -222,6 +359,7 @@ export function renderTrizContradictionAnalysis(value: unknown): string {
   const record = asJsonRecord(value)
   if (record === undefined) return 'triz_contradiction_analysis: 无结果'
   const contradictions = asJsonArray(record.contradictions)
+  const physicalContradictions = asJsonArray(record.physical_contradictions)
   const gaps = asJsonArray(record.parameter_gaps)
   const unmapped = asJsonArray(record.unmapped)
   const candidates = asJsonArray(record.candidate_units)
@@ -232,12 +370,30 @@ export function renderTrizContradictionAnalysis(value: unknown): string {
     return item === undefined ? '' : text(item.matrixStatus)
   })
   const withPrinciples = statusCounts.filter(status => status === 'recommended').length
-  const physical = statusCounts.filter(status => status === 'physical').length
+  const diagonalCells = statusCounts.filter(status => status === 'physical').length
   const gapCells = statusCounts.filter(status => status === 'gap').length
+  const principleBacked = candidates.filter((entry) => {
+    const candidate = asJsonRecord(entry)
+    return candidate !== undefined && asJsonArray(candidate.principles).length > 0
+  }).length
+  const separationBacked = candidates.filter((entry) => {
+    const candidate = asJsonRecord(entry)
+    return candidate !== undefined && asJsonArray(candidate.separations).length > 0
+  }).length
+  const gapSkips = candidateSkips.filter((entry) => {
+    const skip = asJsonRecord(entry)
+    return skip !== undefined && text(skip.matrixStatus) === 'gap'
+  }).length
+  const separationSkips = candidateSkips.filter((entry) => {
+    const skip = asJsonRecord(entry)
+    return skip !== undefined && text(skip.matrixStatus) === 'physical'
+  }).length
 
   const lines = [
-    `triz_contradiction_analysis: 矛盾 ${contradictions.length} 条（有推荐原理 ${withPrinciples}、物理矛盾 ${physical}、矩阵空缺 ${gapCells}），`
-    + `参数缺口 ${gaps.length} 项，未采纳 ${unmapped.length} 条（其中证据未定位丢弃 ${dropped} 条），候选 PFIE 单元 ${candidates.length} 条。`,
+    `triz_contradiction_analysis: 技术矛盾 ${contradictions.length} 条（有推荐原理 ${withPrinciples}、对角格 ${diagonalCells}、矩阵空缺 ${gapCells}），`
+    + `物理矛盾 ${physicalContradictions.length} 条，参数缺口 ${gaps.length} 项，未采纳 ${unmapped.length} 条（其中证据未定位丢弃 ${dropped} 条）。`,
+    `候选 PFIE 单元 ${candidates.length} 条（原理支撑 ${principleBacked}、分离原理支撑 ${separationBacked}）；`
+    + `未折出候选 ${candidateSkips.length} 条（矩阵空缺 ${gapSkips}、未选定分离原理 ${separationSkips}）。`,
     '',
     '## 技术矛盾（发明人侧：方案方向与交底书补强，不作三步法第二步的问题表述）',
   ]
@@ -246,9 +402,10 @@ export function renderTrizContradictionAnalysis(value: unknown): string {
   } else {
     for (const [index, entry] of contradictions.entries()) lines.push(...renderContradiction(entry, index))
   }
+  lines.push(...renderPhysicalSection(physicalContradictions))
   lines.push('', '## 候选 PFIE 单元（待发明人确认，未进四元组表）')
   if (candidates.length === 0 && candidateSkips.length === 0) {
-    lines.push('无候选：矛盾未给出方案方向，或所落矩阵格无推荐原理。')
+    lines.push('无候选：矛盾未给出方案方向，或方案方向没有可依的矩阵原理/分离原理。')
   } else {
     lines.push(`候选 ${candidates.length} 条，status 均为 pending-inventor-confirmation；发明人确认前不得写入 pfe_triples、权利要求策略或说明书正文。`)
     for (const [index, entry] of candidates.entries()) lines.push(...renderCandidate(entry, index))
@@ -266,7 +423,7 @@ export function renderTrizContradictionAnalysis(value: unknown): string {
 
 /** 组装工具输出：把内核的只读结构摊成可变 JSON 值。 */
 function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysisOutput {
-  const candidates = buildTrizCandidateUnits(analysis.contradictions)
+  const candidates = buildTrizCandidateUnits(analysis.contradictions, analysis.physicalContradictions)
   return {
     contradictions: analysis.contradictions.map(contradiction => ({
       id: contradiction.id,
@@ -275,8 +432,22 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
       statement: contradiction.statement,
       evidence: contradiction.evidence,
       principles: contradiction.principles.map(principle => ({ number: principle.number, name: principle.name })),
+      separations: contradiction.separations.map(separationView),
       matrixStatus: contradiction.matrixStatus,
       solutionDirections: [...contradiction.solutionDirections],
+    })),
+    physical_contradictions: analysis.physicalContradictions.map(physical => ({
+      id: physical.id,
+      parameter: { number: physical.parameter.number, name: physical.parameter.name },
+      demands: [physical.demands[0], physical.demands[1]],
+      statement: physical.statement,
+      evidence: physical.evidence,
+      separations: physical.separations.map(separationView),
+      solutionDirections: physical.solutionDirections.map(direction => (
+        direction.separationId === undefined
+          ? { text: direction.text }
+          : { text: direction.text, separationId: direction.separationId }
+      )),
     })),
     parameter_gaps: analysis.parameterGaps.map(gap => ({
       parameter: { number: gap.parameter.number, name: gap.parameter.name },
@@ -293,6 +464,7 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
       feature: unit.feature,
       effect: unit.effect,
       principles: unit.principles.map(principle => ({ number: principle.number, name: principle.name })),
+      separations: unit.separations.map(separationView),
       contradictionEvidence: unit.contradictionEvidence,
       status: unit.status,
     })),
@@ -323,6 +495,7 @@ export function createTrizContradictionAnalysisTool(deps: TrizContradictionAnaly
         additionalProperties: false,
         properties: {
           contradictions: { type: 'array', required: true, items: { type: 'json' } },
+          physical_contradictions: { type: 'array', required: true, items: { type: 'json' } },
           parameter_gaps: { type: 'array', required: true, items: { type: 'json' } },
           unmapped: { type: 'array', required: true, items: { type: 'json' } },
           dropped_for_evidence: { type: 'integer', required: true },

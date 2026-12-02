@@ -13,7 +13,9 @@ import type {
   TrizCandidateSkip,
   TrizCandidateUnit,
   TrizContradiction,
+  TrizPhysicalContradiction,
   TrizPrincipleRef,
+  TrizSeparationRef,
 } from './types.ts'
 import { TRIZ_CANDIDATE_STATUS } from './types.ts'
 
@@ -22,16 +24,24 @@ function principleLabel(principle: TrizPrincipleRef): string {
   return principle.name.trim().length === 0 ? String(principle.number) : `${principle.number} ${principle.name}`
 }
 
+/** 分离原理的行内引用；名称缺失时只给 id。 */
+function separationLabel(separation: TrizSeparationRef): string {
+  return separation.name.trim().length === 0 ? separation.id : separation.name
+}
+
 /**
- * 把矛盾的推荐原理与方案方向折成候选单元。
+ * 把矛盾的推荐支撑与方案方向折成候选单元。
  *
- * 一条方向一个单元；没有推荐原理可依的矛盾（对角格的物理矛盾、矩阵转录空缺）不生成
- * 候选，因为候选的发明认知必须由原理支撑，否则只是把模型的手段猜测换了个名字。
- * @param contradictions - 已核验的矛盾列表（`buildTrizAnalysis` 的产物）。
- * @returns 候选单元与因缺原理而未折出候选的矛盾计数。
+ * 技术矛盾只有矩阵推荐原理可依；物理矛盾只有方向选定合法分离原理才可依。无支撑的
+ * 方向不折候选，只计入 skipped：候选的发明认知必须由具名原理支撑，否则只是把模型
+ * 的手段猜测换了个名字。
+ * @param contradictions - 已核验的技术矛盾列表。
+ * @param physicalContradictions - 已核验的物理矛盾列表。
+ * @returns 候选单元与未折出候选的方向计数。
  */
 export function buildTrizCandidateUnits(
   contradictions: readonly TrizContradiction[],
+  physicalContradictions: readonly TrizPhysicalContradiction[] = [],
 ): TrizCandidateBuild {
   const units: TrizCandidateUnit[] = []
   const skipped: TrizCandidateSkip[] = []
@@ -59,8 +69,44 @@ export function buildTrizCandidateUnits(
         feature: direction,
         effect,
         principles: contradiction.principles,
+        separations: [],
         contradictionEvidence: contradiction.evidence,
         status: TRIZ_CANDIDATE_STATUS,
+      })
+    }
+  }
+  for (const physical of physicalContradictions) {
+    let unsupported = 0
+    for (const direction of physical.solutionDirections) {
+      const text = direction.text.trim()
+      if (text.length === 0) continue
+      const separation = direction.separationId === undefined
+        ? undefined
+        : physical.separations.find(entry => entry.id === direction.separationId)
+      if (separation === undefined) {
+        unsupported += 1
+        continue
+      }
+      const [demandA, demandB] = physical.demands
+      const label = separationLabel(separation)
+      units.push({
+        id: `K${units.length + 1}`,
+        contradictionId: physical.id,
+        problem: physical.statement,
+        insight: `借助「${label}」化解「${physical.parameter.name}」的「${demandA}」与「${demandB}」冲突`,
+        feature: text,
+        effect: `按「${label}」分别满足「${demandA}」与「${demandB}」，不取固定折中`,
+        principles: [],
+        separations: [separation],
+        contradictionEvidence: physical.evidence,
+        status: TRIZ_CANDIDATE_STATUS,
+      })
+    }
+    if (unsupported > 0) {
+      skipped.push({
+        contradictionId: physical.id,
+        matrixStatus: 'physical',
+        directionCount: unsupported,
       })
     }
   }

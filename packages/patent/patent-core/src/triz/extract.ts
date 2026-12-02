@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-patent-core/triz/extract
  */
 
-import { ENGINEERING_PARAMS } from '@deepseek-ai/dsh-methodology'
+import { ENGINEERING_PARAMS, loadSeparations } from '@deepseek-ai/dsh-methodology'
 import { tryParseJson } from '../llm-json.ts'
 import { collectPortText } from '../model-port.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
@@ -49,6 +49,36 @@ export const TRIZ_EXTRACTION_SCHEMA = {
         required: ['improving', 'worsening', 'statement', 'evidence'],
       },
     },
+    physical_contradictions: {
+      type: 'array',
+      description: '同一工程参数被同时要求两个相反方向的物理矛盾，逐条给出原文证据',
+      items: {
+        type: 'object',
+        properties: {
+          parameter: { type: 'integer', description: '工程参数编号，1-39' },
+          demand_a: { type: 'string', description: '第一个要求，例如「焊接温度要高以保证熔深」' },
+          demand_b: { type: 'string', description: '与之相反的第二个要求，例如「焊接温度要低以避免热损伤」' },
+          statement: { type: 'string', description: '矛盾表述' },
+          evidence: { type: 'string', description: '交底书原文片段，必须逐字摘抄' },
+          solution_directions: {
+            type: 'array',
+            description: '候选方案方向，每条带一个分离原理 id',
+            items: {
+              type: 'object',
+              properties: {
+                text: { type: 'string' },
+                separation_id: {
+                  type: 'string',
+                  enum: ['space', 'time', 'condition', 'direction', 'system-level'],
+                },
+              },
+              required: ['text'],
+            },
+          },
+        },
+        required: ['parameter', 'demand_a', 'demand_b', 'evidence'],
+      },
+    },
     parameter_gaps: {
       type: 'array',
       description: '交底书提到但未给出取值的工程参数',
@@ -84,6 +114,13 @@ export const TRIZ_EXTRACTION_SCHEMA = {
 /** 39 个经典工程参数的紧凑清单（编号 + 名称），供模型选号。 */
 const PARAMETER_LIST = ENGINEERING_PARAMS.map(param => `${param.no} ${param.label}`).join('；')
 
+/** 5 条分离原理的紧凑清单（id + 名称 + 说明），供物理矛盾方向选配。 */
+function separationList(): string {
+  return loadSeparations()
+    .map(separation => `${separation.id} ${separation.name}：${separation.description}`)
+    .join('；')
+}
+
 /**
  * 构建抽取提示：只做识别，不做法律判断。
  * @param text - 交底书原文。
@@ -92,11 +129,14 @@ const PARAMETER_LIST = ENGINEERING_PARAMS.map(param => `${param.no} ${param.labe
  */
 function buildExtractionPrompt(text: string, focus: string | undefined): string {
   return [
-    '你是专利技术交底书分析师。请从下面的交底书中识别**技术矛盾**（改善某一工程参数的同时牺牲了另一工程参数），并指出参数完备性缺口。',
+    '你是专利技术交底书分析师。请从下面的交底书中识别**技术矛盾**（改善某一工程参数的同时牺牲了另一工程参数）与**物理矛盾**（同一个工程参数被同时要求两个相反方向），并指出参数完备性缺口。',
     '要求：',
     '- 只识别交底书里真实写到的取舍关系，不得臆断；交底书没说的一律不写。',
     '- evidence 必须是交底书原文的连续片段，逐字摘抄，供程序核验；核验不通过的矛盾会被丢弃。',
     '- improving 与 worsening 只能取下列 39 个经典工程参数的编号；无法映射的表述放进 unmapped，不要硬凑编号。',
+    '- 物理矛盾放进 physical_contradictions：同一个参数在同一部件、同一时刻既要 A 又要 B。不要把两个相反要求硬拆成一条技术矛盾，也不要把本质是技术矛盾的取舍放进物理矛盾。',
+    '- demand_a 与 demand_b 必须是两个相反的要求，不能相同；evidence 必须能支撑这两个要求。',
+    '- 物理矛盾的每条 solution_directions 选择一个最贴合的分离原理，separation_id 只能取下列 5 个 id；没有贴合的分离原理时省略 separation_id，该方向不会折成候选。',
     '- parameter_gaps 只列交底书**提到但没给取值**的参数（缺现状值 / 缺目标值 / 缺单位 / 缺测量口径）。',
     '- solution_directions 写候选方案方向（可替换的手段），不写结论，不写法条依据。',
     ...(focus === undefined ? [] : [`关注方向：${focus}`]),
@@ -104,10 +144,13 @@ function buildExtractionPrompt(text: string, focus: string | undefined): string 
     '【39 个经典工程参数】',
     PARAMETER_LIST,
     '',
+    '【5 条分离原理】',
+    separationList(),
+    '',
     '【技术交底书】',
     dataBlock(text),
     '',
-    '请严格输出 JSON：{ contradictions: [{ improving, worsening, statement, evidence, solution_directions }], parameter_gaps: [{ parameter, missing, detail }], unmapped: [{ statement, reason }] }。',
+    '请严格输出 JSON：{ contradictions: [{ improving, worsening, statement, evidence, solution_directions }], physical_contradictions: [{ parameter, demand_a, demand_b, statement, evidence, solution_directions: [{ text, separation_id }] }], parameter_gaps: [{ parameter, missing, detail }], unmapped: [{ statement, reason }] }。',
   ].join('\n')
 }
 

@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-patent-core/triz/analysis
  */
 
-import { lookupMatrixCell, paramLabel, principleById } from '@deepseek-ai/dsh-methodology'
+import { loadSeparations, lookupMatrixCell, paramLabel, principleById } from '@deepseek-ai/dsh-methodology'
 import { verifyQuoteInSource } from '../claim-chart/runtime/pin-cite-validator.ts'
 import { asJsonArray, asJsonRecord, readJsonString, readJsonStringArray } from '../llm-json.ts'
 import type {
@@ -18,7 +18,11 @@ import type {
   TrizGapKind,
   TrizParameterGap,
   TrizParameterRef,
+  TrizPhysicalContradiction,
+  TrizPhysicalDirection,
   TrizPrincipleRef,
+  TrizSeparationRef,
+  TrizSeparationView,
   TrizUnmappedItem,
 } from './types.ts'
 
@@ -50,22 +54,60 @@ function parameterRef(no: number): TrizParameterRef {
 }
 
 /**
- * 落格到经典矛盾矩阵：对角格是物理矛盾，空值是转录缺口，二者都不给原理。
+ * 把一条分离原理复制成独立的输出值，`signals` 数组与被复制对象解耦。
+ * @param separation - 分离原理引用。
+ * @returns 浅拷贝的分离原理引用。
+ */
+export function separationView(separation: TrizSeparationRef): TrizSeparationView {
+  return {
+    id: separation.id,
+    name: separation.name,
+    description: separation.description,
+    signals: [...separation.signals],
+  }
+}
+
+/** 读取随包分离原理全集。 */
+function allSeparations(): TrizSeparationRef[] {
+  return loadSeparations().map(separationView)
+}
+
+/** 读取一条方案方向文本：字符串或对象的 `text` 字段。 */
+function readDirectionText(entry: unknown): string | undefined {
+  if (typeof entry === 'string') return readJsonString(entry)
+  const record = asJsonRecord(entry)
+  return record === undefined ? undefined : readJsonString(record.text)
+}
+
+/** 读取方向上的分离原理 id，兼容 `separation_id` 与 `separationId`。 */
+function readDirectionSeparationId(entry: unknown): string | undefined {
+  const record = asJsonRecord(entry)
+  if (record === undefined) return undefined
+  return readJsonString(record.separation_id) ?? readJsonString(record.separationId)
+}
+
+/**
+ * 落格到经典矛盾矩阵：对角格携带分离原理，空值是转录缺口，二者都不给矩阵原理。
  * @param improving - 改善参数编号。
  * @param worsening - 恶化参数编号。
- * @returns 落格状态与推荐原理（名称取自随包原理表）。
+ * @param separations - 随包分离原理全集，仅对角格使用。
+ * @returns 落格状态、推荐原理与分离原理（名称均取自随包资产）。
  */
 function resolveMatrix(
   improving: number,
   worsening: number,
-): { status: 'recommended' | 'physical' | 'gap'; principles: TrizPrincipleRef[] } {
-  if (improving === worsening) return { status: 'physical', principles: [] }
+  separations: readonly TrizSeparationRef[],
+): { status: 'recommended' | 'physical' | 'gap'; principles: TrizPrincipleRef[]; separations: TrizSeparationRef[] } {
+  if (improving === worsening) {
+    return { status: 'physical', principles: [], separations: [...separations] }
+  }
   const ids = lookupMatrixCell(improving, worsening)
-  if (ids.length === 0) return { status: 'gap', principles: [] }
+  if (ids.length === 0) return { status: 'gap', principles: [], separations: [] }
   return {
     status: 'recommended',
     /* v8 ignore next -- the matrix only uses declared principle ids. */
     principles: ids.map(no => ({ number: no, name: principleById(no)?.name ?? '' })),
+    separations: [],
   }
 }
 
@@ -78,6 +120,29 @@ function resolveMatrix(
 function evidenceGrounded(evidence: string, sourceText: string): boolean {
   if (evidence.trim().length === 0) return false
   return verifyQuoteInSource(evidence, sourceText).ok
+}
+
+/**
+ * 读取并核验矛盾证据；失败时把未采纳项写入 `unmapped` 并返回 undefined。
+ * @param record - 模型的矛盾条目。
+ * @param statement - 已解析的矛盾表述，供未采纳项使用。
+ * @param sourceText - 交底书原文。
+ * @param unmapped - 当前未采纳列表。
+ * @param dropped - 证据丢弃计数；核验失败时递增。
+ * @returns 可定位的原文片段，或 undefined。
+ */
+function readGroundedEvidence(
+  record: Record<string, unknown>,
+  statement: string,
+  sourceText: string,
+  unmapped: TrizUnmappedItem[],
+  dropped: { count: number },
+): string | undefined {
+  const evidence = readJsonString(record.evidence) ?? ''
+  if (evidenceGrounded(evidence, sourceText)) return evidence
+  unmapped.push({ statement, reason: '证据片段无法在交底书原文中定位，按无依据矛盾丢弃' })
+  dropped.count += 1
+  return undefined
 }
 
 /** 读取缺口维度并去重（保持 TRIZ_GAP_KINDS 的顺序）。 */
@@ -97,8 +162,11 @@ export function buildTrizAnalysis(
   sourceText: string,
 ): TrizContradictionAnalysis {
   const contradictions: TrizContradiction[] = []
+  const physicalContradictions: TrizPhysicalContradiction[] = []
   const unmapped: TrizUnmappedItem[] = []
-  let droppedForEvidence = 0
+  const separations = allSeparations()
+  const separationIds = new Set(separations.map(separation => separation.id))
+  const droppedForEvidence = { count: 0 }
 
   for (const [index, raw] of asJsonArray(extraction.contradictions).entries()) {
     const record = asJsonRecord(raw)
@@ -116,13 +184,9 @@ export function buildTrizAnalysis(
       })
       continue
     }
-    const evidence = readJsonString(record.evidence) ?? ''
-    if (!evidenceGrounded(evidence, sourceText)) {
-      droppedForEvidence += 1
-      unmapped.push({ statement, reason: '证据片段无法在交底书原文中定位，按无依据矛盾丢弃' })
-      continue
-    }
-    const matrix = resolveMatrix(improving, worsening)
+    const evidence = readGroundedEvidence(record, statement, sourceText, unmapped, droppedForEvidence)
+    if (evidence === undefined) continue
+    const matrix = resolveMatrix(improving, worsening, separations)
     contradictions.push({
       id: `C${contradictions.length + 1}`,
       improving: parameterRef(improving),
@@ -130,8 +194,55 @@ export function buildTrizAnalysis(
       statement,
       evidence,
       principles: matrix.principles,
+      separations: matrix.separations,
       matrixStatus: matrix.status,
       solutionDirections: readJsonStringArray(record.solution_directions),
+    })
+  }
+
+  for (const [index, raw] of asJsonArray(extraction.physical_contradictions).entries()) {
+    const record = asJsonRecord(raw)
+    if (record === undefined) {
+      unmapped.push({ statement: `第 ${index + 1} 条物理矛盾`, reason: '条目不是对象' })
+      continue
+    }
+    const statement = readJsonString(record.statement) ?? `第 ${index + 1} 条物理矛盾`
+    const parameter = readParameterNumber(record.parameter)
+    if (parameter === undefined) {
+      unmapped.push({
+        statement,
+        reason: `参数不是 ${TRIZ_PARAMETER_MIN}-${TRIZ_PARAMETER_MAX} 的整数编号，无法识别物理矛盾`,
+      })
+      continue
+    }
+    const demandA = readJsonString(record.demand_a)
+    const demandB = readJsonString(record.demand_b)
+    if (demandA === undefined || demandB === undefined) {
+      unmapped.push({ statement, reason: '两个相反要求缺失或为空，无法识别物理矛盾' })
+      continue
+    }
+    if (demandA === demandB) {
+      unmapped.push({ statement, reason: '两个要求必须相反，不能相同' })
+      continue
+    }
+    const evidence = readGroundedEvidence(record, statement, sourceText, unmapped, droppedForEvidence)
+    if (evidence === undefined) continue
+    const solutionDirections: TrizPhysicalDirection[] = []
+    for (const entry of asJsonArray(record.solution_directions)) {
+      const text = readDirectionText(entry)
+      if (text === undefined) continue
+      const rawId = readDirectionSeparationId(entry)
+      const separationId = rawId !== undefined && separationIds.has(rawId) ? rawId : undefined
+      solutionDirections.push(separationId === undefined ? { text } : { text, separationId })
+    }
+    physicalContradictions.push({
+      id: `P${physicalContradictions.length + 1}`,
+      parameter: parameterRef(parameter),
+      demands: [demandA, demandB],
+      statement,
+      evidence,
+      separations: [...separations],
+      solutionDirections,
     })
   }
 
@@ -177,5 +288,11 @@ export function buildTrizAnalysis(
     })
   }
 
-  return { contradictions, parameterGaps, unmapped, droppedForEvidence }
+  return {
+    contradictions,
+    physicalContradictions,
+    parameterGaps,
+    unmapped,
+    droppedForEvidence: droppedForEvidence.count,
+  }
 }

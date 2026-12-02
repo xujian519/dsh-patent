@@ -34,6 +34,7 @@ export type TrizPrincipleView = {
 
 /** One separation principle as returned to the model. */
 export type TrizSeparationView = {
+  id: string
   name: string
   description: string
   signals: string[]
@@ -85,6 +86,7 @@ const SEPARATION_VIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    id: { type: 'string', required: true },
     name: { type: 'string', required: true },
     description: { type: 'string', required: true },
     signals: { type: 'array', required: true, items: { type: 'string' } },
@@ -121,6 +123,7 @@ const DESCRIPTION = [
   '- TRIZ inventive problem solving: the 40 inventive principles and the 39x39 Altshuller contradiction matrix',
   '- Call with no arguments to list all 39 engineering parameters and 40 principles',
   '- Call with an improving and a worsening parameter number (1-39) to read that matrix cell and its recommended principles',
+  '- A diagonal cell (improving equals worsening) returns the five separation principles instead of matrix principles',
   '- Use for technical contradictions, trade-offs, and patent design-around',
   '- This tool only reads the matrix for explicit parameter numbers; extracting parameters or contradictions from a document is outside its scope',
 ].join('\n')
@@ -135,6 +138,7 @@ function principleView(principle: TrizPrinciple): TrizPrincipleView {
 
 function separationView(separation: TrizSeparation): TrizSeparationView {
   return {
+    id: separation.id,
     name: separation.name,
     description: separation.description,
     signals: separation.signals,

@@ -21,8 +21,10 @@ import {
   extractTrizContradictions,
   readJsonNumber,
   readJsonString,
+  separationView,
   type PatentModelPort,
   type TrizContradictionAnalysis,
+  type TrizSeparationView,
 } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
@@ -67,12 +69,7 @@ type TrizUnmappedJson = {
 }
 
 /** 一条分离原理的工具输出形状。 */
-type TrizSeparationJson = {
-  id: string
-  name: string
-  description: string
-  signals: string[]
-}
+type TrizSeparationJson = TrizSeparationView
 
 /** 物理矛盾的一条方案方向。 */
 type TrizPhysicalDirectionJson = {
@@ -435,12 +432,7 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
       statement: contradiction.statement,
       evidence: contradiction.evidence,
       principles: contradiction.principles.map(principle => ({ number: principle.number, name: principle.name })),
-      separations: contradiction.separations.map(separation => ({
-        id: separation.id,
-        name: separation.name,
-        description: separation.description,
-        signals: [...separation.signals],
-      })),
+      separations: contradiction.separations.map(separationView),
       matrixStatus: contradiction.matrixStatus,
       solutionDirections: [...contradiction.solutionDirections],
     })),
@@ -450,12 +442,7 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
       demands: [physical.demands[0], physical.demands[1]],
       statement: physical.statement,
       evidence: physical.evidence,
-      separations: physical.separations.map(separation => ({
-        id: separation.id,
-        name: separation.name,
-        description: separation.description,
-        signals: [...separation.signals],
-      })),
+      separations: physical.separations.map(separationView),
       solutionDirections: physical.solutionDirections.map(direction => (
         direction.separationId === undefined
           ? { text: direction.text }
@@ -477,12 +464,7 @@ function toOutput(analysis: TrizContradictionAnalysis): TrizContradictionAnalysi
       feature: unit.feature,
       effect: unit.effect,
       principles: unit.principles.map(principle => ({ number: principle.number, name: principle.name })),
-      separations: unit.separations.map(separation => ({
-        id: separation.id,
-        name: separation.name,
-        description: separation.description,
-        signals: [...separation.signals],
-      })),
+      separations: unit.separations.map(separationView),
       contradictionEvidence: unit.contradictionEvidence,
       status: unit.status,
     })),

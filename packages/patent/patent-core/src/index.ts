@@ -381,11 +381,21 @@ export type {
   /** @public */
   TrizCandidateUnit,
   TrizContradictionAnalysis,
+  /** @public */
+  TrizPhysicalContradiction,
+  /** @public */
+  TrizPhysicalDirection,
+  /** @public */
+  TrizSeparationRef,
+  /** @public */
+  TrizSeparationView,
 } from './triz/index.ts'
 export {
   buildTrizAnalysis,
   buildTrizCandidateUnits,
   extractTrizContradictions,
+  /** @public */
+  separationView,
   /** @public */
   TRIZ_CANDIDATE_STATUS,
 } from './triz/index.ts'

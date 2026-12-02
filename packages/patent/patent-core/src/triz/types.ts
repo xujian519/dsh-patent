@@ -45,6 +45,14 @@ export type TrizSeparationRef = {
   readonly signals: readonly string[]
 }
 
+/** 分离原理的可序列化输出形态：`signals` 是可变的独立数组。 */
+export type TrizSeparationView = {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+  readonly signals: string[]
+}
+
 /** 一条已核验的技术矛盾：证据片段必须能在交底书原文中定位。 */
 export type TrizContradiction = {
   /** 稳定标识，形如 `C1`。 */

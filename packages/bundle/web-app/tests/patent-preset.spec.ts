@@ -601,6 +601,33 @@ describe('patent preset composition', () => {
       .toEqual(['127.0.0.1:8100'])
     expect(cnlawEndpointLiterals('cnlaw 服务（:8001 图谱 + Neo4j 7687）')).toEqual([':8001', '7687'])
   })
+
+  it('declares the three OA patterns for the draft stage, all present in the shipped corpus', async () => {
+    // `stagePatterns` is keyed by stage id alone, so this declaration reaches every
+    // manifest carrying a `draft` stage: patentability (claim layout), OA response,
+    // invalidation, and reexamination request bodies. The plugin resolves the ids at
+    // load and fails the deployment on an unknown one, so the ids must exist in the
+    // corpus this workspace ships.
+    const row = (await patentRows()).find(entry => entry.id === 'writing-patterns')
+    const stagePatterns = (row?.config as { stagePatterns?: Record<string, string[]> } | undefined)?.stagePatterns
+    expect(stagePatterns?.draft).toEqual([
+      'wp-oa-novelty-separate',
+      'wp-oa-inventiveness-3step',
+      'wp-oa-clarity-support',
+    ])
+    const declared = stagePatterns?.draft ?? []
+    // The loader accepts 3 to 5 unique ids per stage; mirror that rule here.
+    expect(declared.length).toBeGreaterThanOrEqual(3)
+    expect(declared.length).toBeLessThanOrEqual(5)
+    expect(new Set(declared).size).toBe(declared.length)
+    const corpus = new Set(globSync('packages/patent/writing-patterns/assets/patterns/*.yaml', { cwd: REPO_ROOT })
+      .map((relative) => {
+        const pattern = yaml.load(readFileSync(join(REPO_ROOT, relative), 'utf8')) as { id?: unknown }
+        return pattern.id
+      })
+      .filter((id): id is string => typeof id === 'string'))
+    expect(declared.filter(id => !corpus.has(id))).toEqual([])
+  })
 })
 
 /** The `patent` preset's own persona prefix, or `''` when the row carries none. */

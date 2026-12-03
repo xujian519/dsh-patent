@@ -598,6 +598,10 @@
                       - wp-oa-inventiveness-3step
                       - wp-oa-novelty-separate
                       - wp-oa-clarity-support
+                    draft:
+                      - wp-oa-novelty-separate
+                      - wp-oa-inventiveness-3step
+                      - wp-oa-clarity-support
 
           # ── patent rule / document / literature / methodology ───────────────────────
 

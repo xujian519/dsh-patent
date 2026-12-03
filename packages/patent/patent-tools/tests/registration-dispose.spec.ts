@@ -11,6 +11,7 @@ import * as tool from '../src/index.ts'
 const PACKAGE_ATOMS = [
   'slop-gate',
   'draft-specification',
+  'figure-consistency',
   'spec-check',
   'response-check',
   'response-ledger',
@@ -27,7 +28,7 @@ describe('patent-tools atom effects', () => {
     await ctx.plugin(NativeToolRegistry)
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot: process.cwd() })
-    const fiber = await ctx.plugin(tool, {})
+    const fiber = await ctx.plugin(tool, { workflowStageBudget: 32 })
     try {
       for (const name of PACKAGE_ATOMS) {
         expect(globalAtomRegistry.lookup(name)).toBeDefined()

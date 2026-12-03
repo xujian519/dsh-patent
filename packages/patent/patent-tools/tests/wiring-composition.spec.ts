@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
+import { globalStageHandlerRegistry } from '@deepseek-ai/dsh-patent-core'
 import SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import type {
   SubprocessHandle,
@@ -19,7 +20,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
-import { DEFAULT_WORKFLOW_LLM_STAGE_BUDGET, DEFAULT_WORKFLOW_STAGE_BUDGET } from '../src/config.ts'
+import { DEFAULT_WORKFLOW_LLM_STAGE_BUDGET } from '../src/config.ts'
 import type { Config } from '../src/config.ts'
 import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from '../src/chemistry/index-store.ts'
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from '../src/figure/index-store.ts'
@@ -298,6 +299,8 @@ async function mount(
     patentData?: boolean
     /** `false` leaves the workspace service unpublished. */
     workspaceRoot?: string | false
+    /** Leaves `workflowStageBudget` unset to exercise the repository default sentinel. */
+    omitStageBudget?: boolean
   } = {},
 ): Promise<Context> {
   const ctx = new Context()
@@ -327,7 +330,10 @@ async function mount(
       createCniprChannel: () => ({ search: async () => ({ total: 0, hits: [] }) }),
     })
   }
-  await ctx.plugin({ name: 'patent-tools-wiring-test', inject: ['tools'], apply: (child) => { registerPatentTools(child, config) } })
+  const pluginConfig: Config = options.omitStageBudget === true
+    ? config
+    : Object.assign({ workflowStageBudget: 32 }, config)
+  await ctx.plugin({ name: 'patent-tools-wiring-test', inject: ['tools'], apply: (child) => { registerPatentTools(child, pluginConfig) } })
   cleanups.push(() => { void ctx.fiber.dispose() })
   return ctx
 }
@@ -495,7 +501,7 @@ describe('registerPatentTools 显式部署配置', () => {
   function explicitConfig(): Config {
     return {
       guidelineRevision: SHIPPED_GUIDELINE_REVISION,
-      workflowStageBudget: DEFAULT_WORKFLOW_STAGE_BUDGET,
+      workflowStageBudget: 32,
       workflowLlmStageBudget: DEFAULT_WORKFLOW_LLM_STAGE_BUDGET,
       approveStageGates: true,
       graphvizRenderTimeoutMs: 12_345,
@@ -830,5 +836,37 @@ describe('输出路径锚定部署工作区根', () => {
 
   it('相对路径在没有工作区根时加载失败', async () => {
     await expect(mount({ figureIndexFile: 'figures.json' }, { workspaceRoot: false })).rejects.toThrow(/figureIndexFile/)
+  })
+
+  it('未配置 workflowStageBudget 时回落到仓库默认哨兵 29，拒绝 30 阶段披露链', async () => {
+    await expect(mount({}, { omitStageBudget: true }))
+      .rejects.toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 29/)
+  })
+
+  it('figure-consistency handler 读取配置的标号表，并由开关切换到未评估', async () => {
+    const numeralsPath = join(workspace(), 'figure-numerals.json')
+    writeFileSync(numeralsPath, JSON.stringify({
+      version: 1,
+      entries: [{
+        scope: 'case-1',
+        numerals: [{ componentId: 'housing', label: '壳体', numeral: '10' }],
+      }],
+    }))
+    await mount({ figureNumeralsFile: numeralsPath })
+    const enabled = globalStageHandlerRegistry.lookup('figure-consistency')
+    if (enabled === undefined) throw new Error('figure-consistency handler 未注册')
+    const assessed = await enabled.execute({
+      state: { caseId: 'case-1', specification: '## 具体实施方式\n所述壳体10固定。', has_drawings: true },
+    })
+    expect(assessed['figure_consistency_scope']).toBe('case-1')
+    expect(assessed['figure_consistency_passed']).toBe(true)
+
+    await mount({ figureNumeralsFile: numeralsPath, figureConsistencyEnabled: false })
+    const disabled = globalStageHandlerRegistry.lookup('figure-consistency')
+    if (disabled === undefined) throw new Error('figure-consistency handler 未注册')
+    const unassessed = await disabled.execute({
+      state: { caseId: 'case-1', specification: '## 具体实施方式\n所述壳体10固定。', drawing_count: 1 },
+    })
+    expect(unassessed['figure_consistency_scope']).toBe('unassessed')
   })
 })

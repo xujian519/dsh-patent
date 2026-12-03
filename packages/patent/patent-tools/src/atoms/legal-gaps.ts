@@ -135,6 +135,33 @@ const SEARCH_COVERAGE_CHECK: LegalGapCheckpoint = {
   failureEvidenceKeys: ['search_coverage_missing'],
 }
 
+/**
+ * 附图标记双向一致性：figure-consistency 原子读取标号表后的判定。未达门槛只告警；
+ * `revisionTarget` 保持默认 true，未评估（找不到作用域或标号表）时回退补做说明书。
+ */
+const FIGURE_CONSISTENCY_CHECK: LegalGapCheckpoint = {
+  id: 'figure-consistency',
+  provision: '专利法实施细则第二十一条第二款（说明书与附图的附图标记双向一致）、第一款（图号顺序编号）',
+  label: '附图标记与说明书正文的双向一致',
+  severity: 'warn',
+  assessKeys: ['figure_consistency_report'],
+  failureKey: 'figure_consistency_passed',
+  // 开关关闭、无附图或找不到作用域时原子写 not-applicable/unassessed：前者是部署选择，
+  // 后者是需要补做的缺口，分别映射为不适用与未评估。
+  notApplicable: state => state['figure_consistency_scope'] === 'not-applicable',
+  notAssessed: state => state['figure_consistency_scope'] === 'unassessed',
+  scopeKey: 'figure_consistency_scope',
+  failureEvidence: (state) => {
+    const findings = Array.isArray(state['figure_consistency_findings'])
+      ? state['figure_consistency_findings']
+      : []
+    return findings.length > 0
+      ? `state.figure_consistency_passed = false；${findings.length} 项发现`
+      : 'state.figure_consistency_passed = false'
+  },
+  failureEvidenceKeys: ['figure_consistency_findings'],
+}
+
 /** 可专利客体检查：披露与可专利性共用。 */
 const ELIGIBILITY_CHECK: LegalGapCheckpoint = {
   id: 'eligibility',
@@ -319,6 +346,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     TIME_BASELINE_CHECK,
     GRACE_PERIOD_CHECK,
     SEARCH_COVERAGE_CHECK,
+    FIGURE_CONSISTENCY_CHECK,
     {
       id: 'novelty',
       provision: '专利法第22条第2款',
@@ -362,6 +390,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     TIME_BASELINE_CHECK,
     GRACE_PERIOD_CHECK,
     SEARCH_COVERAGE_CHECK,
+    FIGURE_CONSISTENCY_CHECK,
     SPEC_FORM_CHECK,
     CLAIM_SUPPORT_CHECK,
     CLAIM_SUPPORT_BREADTH_CHECK,

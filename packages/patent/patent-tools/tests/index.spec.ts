@@ -34,7 +34,7 @@ async function mounted(config: Record<string, unknown>): Promise<Context> {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   publishWorkspace(ctx)
-  await ctx.plugin(tool, config)
+  await ctx.plugin(tool, { workflowStageBudget: 32, ...config })
   return ctx
 }
 
@@ -78,7 +78,7 @@ describe('patent-tools plugin wiring', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { provider: 'p', model: 'm', maxTokens: 128 })
+    await ctx.plugin(tool, { workflowStageBudget: 32, provider: 'p', model: 'm', maxTokens: 128 })
     const result = await exec(ctx, 'claim_chart_build', { mode: 'invalidity', claim_text: 'c', targets: [] }, 'w-2')
     expect(result.isError).toBe(true)
   })
@@ -101,7 +101,7 @@ describe('patent-tools plugin wiring', () => {
     await ctx.plugin(NativeToolRegistry)
     ctx.provide('llm', { resolveModelInfo: async () => ({ inputModalities: ['text'] }) })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, { workflowStageBudget: 32 })
     expect(ctx.tools.getAll().map(s => s.name)).toContain('analyze_patent_figure')
   })
 
@@ -169,7 +169,7 @@ describe('patent-tools plugin wiring', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, { workflowStageBudget: 32 })
 
     const caseResult = await exec(ctx, 'patent_case_search', { query: '创造性' }, 'w-3')
     expect(caseResult.isError).toBe(false)
@@ -212,7 +212,7 @@ describe('patent-tools plugin wiring', () => {
       caseLawSearch: () => [],
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, { workflowStageBudget: 32 })
     const result = await exec(ctx, 'patent_kg_query', { query: 'x' }, 'w-5')
     expect(result.isError).toBe(true)
   })
@@ -249,7 +249,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { figureIndexFile: indexFile, provider: 'p', model: 'm' })
+    await ctx.plugin(tool, { workflowStageBudget: 32, figureIndexFile: indexFile, provider: 'p', model: 'm' })
     const imagePath = join(temp, 'fig1.png')
     await writeFile(imagePath, 'fake-image')
     const analyzeResult = await exec(ctx, 'analyze_patent_figure', { image_path: imagePath, figure_number: 1 }, 'w-6a')
@@ -300,6 +300,7 @@ describe('patent-tools plugin wiring', () => {
     })
     publishWorkspace(ctx)
     await ctx.plugin(tool, {
+      workflowStageBudget: 32,
       figureAnalysisMode: 'two-step',
       figureIndexFile: join(temp, 'figures-index.json'),
       provider: 'p',
@@ -367,7 +368,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, { workflowStageBudget: 32 })
     // 本用例只验证接线：输出目录受限于进程工作目录，传 '.' 解析后就是它本身，
     // mkdir 无副作用；ego 假实现回报 ok，工具不会落盘到仓库里。
     const result = await exec(ctx, 'patent_pdf_download', { patents: ['US1A'], outputDir: '.' }, 'w-10')
@@ -407,7 +408,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, { workflowStageBudget: 32 })
     // 传 '.' 让输出目录解析为进程工作目录本身；本用例的条目最终失败，不会落盘。
     const result = await exec(ctx, 'patent_pdf_download', { patents: ['US1A'], outputDir: '.' }, 'w-10b')
     expect(result.isError).toBe(false)

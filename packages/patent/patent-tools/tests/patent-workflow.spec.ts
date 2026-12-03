@@ -24,6 +24,7 @@ import { slopGateAtom, SlopGateHandler } from '../src/atoms/slop-gate.ts'
 import { tightenAtom, TightenHandler } from '../src/atoms/tighten.ts'
 import { draftSpecificationAtom, DraftSpecificationHandler } from '../src/atoms/draft-specification.ts'
 import { figureAnalysisAtom, FigureAnalysisHandler } from '../src/atoms/figure-analysis.ts'
+import { figureConsistencyAtom } from '../src/atoms/figure-consistency.ts'
 import { specCheckAtom, SpecCheckHandler } from '../src/atoms/spec-check.ts'
 import { responseCheckAtom, ResponseCheckHandler } from '../src/atoms/response-check.ts'
 import { responseLedgerAtom, ResponseLedgerHandler } from '../src/atoms/response-ledger.ts'
@@ -56,6 +57,19 @@ globalAtomRegistry.register(draftSpecificationAtom)
 globalStageHandlerRegistry.register(new DraftSpecificationHandler())
 globalAtomRegistry.register(figureAnalysisAtom)
 globalStageHandlerRegistry.register(new FigureAnalysisHandler())
+globalAtomRegistry.register(figureConsistencyAtom)
+globalStageHandlerRegistry.register({
+  name: 'figure-consistency',
+  category: 'gate',
+  async execute() {
+    return {
+      figure_consistency_report: '附图标记一致性检查：本用例不适用。',
+      figure_consistency_passed: true,
+      figure_consistency_findings: [],
+      figure_consistency_scope: 'not-applicable',
+    }
+  },
+})
 globalAtomRegistry.register(specCheckAtom)
 globalStageHandlerRegistry.register(new SpecCheckHandler())
 globalAtomRegistry.register(responseCheckAtom)

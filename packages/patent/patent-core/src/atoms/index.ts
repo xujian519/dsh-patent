@@ -18,8 +18,9 @@
  *   draft-review 为撰写链审查员回合（按类别回退到说明书、权利要求或策略阶段）。
  *   revision-ledger 为修订逐条对账（销账/仍存在/新增，不调用模型）。
  *   draft-quality-ledger 为稿件质量账本（五门判定矩阵与标量，不调用模型）。
- *   @deepseek-ai/dsh-patent-tools 另以插件 effect 注册 9 个包内原子：
- *   slop-gate、tighten、draft-specification、figure-analysis、spec-check、response-check、eligibility、legal-gaps、admissibility。
+ *   @deepseek-ai/dsh-patent-tools 另以插件 effect 注册 10 个包内原子：
+ *   slop-gate、tighten、draft-specification、figure-analysis、figure-consistency、
+ *   spec-check、response-check、eligibility、legal-gaps、admissibility。
  *   @deepseek-ai/dsh-patent-law 以插件 effect 注册 rule-lock 原子。
  *
  * 使用：调用 registerBuiltinAtoms() 将内置原子注册进全局注册表；

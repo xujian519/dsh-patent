@@ -295,6 +295,12 @@ export const patentDisclosureManifest: WorkflowManifest = {
       params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
     },
     {
+      id: 'figure_consistency',
+      strategy: 'chain',
+      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
+      atom: 'figure-consistency',
+    },
+    {
       id: 'enablement_report',
       strategy: 'chain',
       description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
@@ -357,7 +363,7 @@ export const patentDisclosureManifest: WorkflowManifest = {
       retry: {
         whenRevisionRequested: true,
         rewindTo: 'extract_problem',
-        routes: { 'search-coverage': 'search' },
+        routes: { 'search-coverage': 'search', 'figure-consistency': 'draft_specification' },
         maxRetries: 1,
       },
     },
@@ -522,6 +528,12 @@ export const patentPatentabilityManifest: WorkflowManifest = {
       description: '说明书与权利要求合规检查（A26.3/A26.4）：五部分章节、充分公开与布局后的权项特征支持',
       atom: 'spec-check',
       params: { mode: 'spec', text_key: 'specification', claims_key: 'draft' },
+    },
+    {
+      id: 'figure_consistency',
+      strategy: 'chain',
+      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
+      atom: 'figure-consistency',
     },
     {
       id: 'legal_gaps',

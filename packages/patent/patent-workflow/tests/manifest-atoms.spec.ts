@@ -28,7 +28,7 @@ const indexOf = (manifestId: string, stageId: string): number =>
   manifestOf(manifestId).stages.findIndex(s => s.id === stageId)
 
 describe('内置 manifest 的跨包原子归属', () => {
-  it('声明的原子与核心注册表的差集恰好是 patent-tools 提供的十个（本文件不导入 patent-tools，避免依赖倒置）', () => {
+  it('声明的原子与核心注册表的差集恰好是 patent-tools 提供的十一个（本文件不导入 patent-tools，避免依赖倒置）', () => {
     registerBuiltinAtoms()
     const declared = new Set(
       builtinPatentManifests.flatMap(manifest =>
@@ -42,6 +42,7 @@ describe('内置 manifest 的跨包原子归属', () => {
       'draft-specification',
       'eligibility',
       'figure-analysis',
+      'figure-consistency',
       'legal-gaps',
       'response-check',
       'response-ledger',
@@ -87,7 +88,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     const disclosure = manifestOf('patent_disclosure_v1').stages.map(stage => stage.id)
     expect(disclosure).not.toContain('dispute-framing')
     expect(disclosure).not.toContain('dispute-framing-refine')
-    expect(disclosure).toHaveLength(29)
+    expect(disclosure).toHaveLength(30)
   })
 
   it('修正阶段排在已锁定的时间基准或程序理由之后，且阶段数在默认预算内', () => {
@@ -102,9 +103,9 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     }
     const expectedCounts: Record<string, number> = {
       patent_novelty_v1: 14,
-      patent_disclosure_v1: 29,
+      patent_disclosure_v1: 30,
       patent_inventiveness_v1: 16,
-      patent_patentability_v1: 16,
+      patent_patentability_v1: 17,
       patent_oa_response_v1: 17,
       patent_invalidation_v1: 14,
       patent_reexamination_v1: 14,
@@ -112,14 +113,16 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     }
     for (const manifest of builtinPatentManifests) {
       expect(manifest.stages.length, manifest.id).toBe(expectedCounts[manifest.id])
-      expect(manifest.stages.length, manifest.id).toBeLessThanOrEqual(29)
+      // 仓库默认预算 29 是成本哨兵；专利 preset 为图检预留 3 个阶段（32），
+      // 这里按 29 + 3 校验，不把哨兵本身放宽到 32。
+      expect(manifest.stages.length, manifest.id).toBeLessThanOrEqual(29 + 3)
     }
   })
 
-  it('默认预算（29/14）下全部内置 manifest 通过，模型阶段数不因确定性定位增加', () => {
+  it('预设预留预算（32/14）下全部内置 manifest 通过，模型阶段数不因确定性定位增加', () => {
     registerBuiltinAtoms()
     // patent-tools 的确定性原子在预算统计里只需契约（usesModel 标记），此处注册同名 stub。
-    for (const name of ['admissibility', 'draft-specification', 'eligibility', 'figure-analysis', 'legal-gaps', 'response-check', 'response-ledger', 'slop-gate', 'spec-check']) {
+    for (const name of ['admissibility', 'draft-specification', 'eligibility', 'figure-analysis', 'figure-consistency', 'legal-gaps', 'response-check', 'response-ledger', 'slop-gate', 'spec-check']) {
       globalAtomRegistry.register({ name, category: 'gate', description: 'test stub', inputSchema: [], outputSchema: [] })
     }
     // tighten 是模型阶段：stub 必须带 usesModel，否则预算统计会漏计它的模型调用。
@@ -145,9 +148,56 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
       expect(countWorkflowLlmStages(manifest, globalAtomRegistry), manifest.id)
         .toBe(expectedLlmStages[manifest.id])
       expect(() => {
-        validateWorkflowBudget(manifest, { maxStages: 29, maxLlmStages: 14 }, globalAtomRegistry)
+        // 32 = 仓库默认哨兵 29 + preset 为图检预留的 3 个阶段。
+        validateWorkflowBudget(manifest, { maxStages: 32, maxLlmStages: 14 }, globalAtomRegistry)
       }, manifest.id).not.toThrow()
     }
+  })
+
+  it('默认预算 29 仍拒绝 30 阶段的披露链：哨兵未被放宽', () => {
+    registerBuiltinAtoms()
+    globalAtomRegistry.register({ name: 'figure-consistency', category: 'gate', description: 'test stub', inputSchema: [], outputSchema: [] })
+    expect(() => {
+      validateWorkflowBudget(manifestOf('patent_disclosure_v1'), { maxStages: 29, maxLlmStages: 14 }, globalAtomRegistry)
+    }).toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 29/)
+  })
+
+  it('披露链阶段序固定为 30 个阶段，图检位于 spec_check 与 enablement_report 之间', () => {
+    const ids = manifestOf('patent_disclosure_v1').stages.map(stage => stage.id)
+    expect(ids).toEqual([
+      'preprocess',
+      'eligibility',
+      'extract_problem',
+      'extract_features',
+      'extract_effects',
+      'merge',
+      'groundedness',
+      'consistency',
+      'generate_keywords',
+      'time_baseline',
+      'search',
+      'prior_art_filter',
+      'novelty',
+      'citation_check',
+      'report',
+      'claim_strategy',
+      'draft_claims',
+      'figure_analysis',
+      'figure_analysis_parse',
+      'draft_specification',
+      'spec_check',
+      'figure_consistency',
+      'enablement_report',
+      'claim_breadth',
+      'slop_clean',
+      'draft_review',
+      'revision_ledger',
+      'legal_gaps',
+      'draft_quality',
+      'review_gate',
+    ])
+    expect(ids.indexOf('spec_check')).toBeLessThan(ids.indexOf('figure_consistency'))
+    expect(ids.indexOf('figure_consistency')).toBeLessThan(ids.indexOf('enablement_report'))
   })
 
   it('披露链在 slop_clean 与 legal_gaps 之间插入换位审查，并按类别路由回退', () => {
@@ -171,12 +221,12 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     })
   })
 
-  it('披露链 legal_gaps 把检索覆盖度缺口路由回 search，其余缺口仍回提取链', () => {
+  it('披露链 legal_gaps 把检索覆盖度缺口路由回 search，图检缺口路由回说明书，其余缺口仍回提取链', () => {
     const stage = stageOf('patent_disclosure_v1', 'legal_gaps')
     expect(stage?.retry).toEqual({
       whenRevisionRequested: true,
       rewindTo: 'extract_problem',
-      routes: { 'search-coverage': 'search' },
+      routes: { 'search-coverage': 'search', 'figure-consistency': 'draft_specification' },
       maxRetries: 1,
     })
   })

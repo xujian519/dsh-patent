@@ -79,6 +79,8 @@ async function boot(
     "- name: '@deepseek-ai/dsh-patent-tools'",
     '  config:',
     '    noteDir: ' + JSON.stringify(noteDir),
+    // The disclosure chain has 30 stages; the repository default budget 29 rejects it.
+    '    workflowStageBudget: 32',
     ...extraConfig,
     ...extraPlugins,
     '',

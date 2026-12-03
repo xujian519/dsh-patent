@@ -22,7 +22,7 @@ import { resolveBrowserBackend } from '@deepseek-ai/dsh-browser-backend'
 import { defined } from '@deepseek-ai/dsh-value'
 import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from './chemistry/index-store.ts'
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './figure/index-store.ts'
-import { DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, loadNumerals, mergeNumerals } from './figure/numeral-store.ts'
+import { DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralStore, loadNumerals, mergeNumerals } from './figure/numeral-store.ts'
 import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
@@ -86,6 +86,7 @@ import { slopGateAtom, SlopGateHandler } from './atoms/slop-gate.ts'
 import { tightenAtom, TightenHandler } from './atoms/tighten.ts'
 import { draftSpecificationAtom, DraftSpecificationHandler } from './atoms/draft-specification.ts'
 import { figureAnalysisAtom, FigureAnalysisHandler } from './atoms/figure-analysis.ts'
+import { figureConsistencyAtom, FigureConsistencyHandler } from './atoms/figure-consistency.ts'
 import { specCheckAtom, SpecCheckHandler } from './atoms/spec-check.ts'
 import { responseCheckAtom, ResponseCheckHandler } from './atoms/response-check.ts'
 import { responseLedgerAtom, ResponseLedgerHandler } from './atoms/response-ledger.ts'
@@ -786,6 +787,11 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   // 内置原子（契约 + 运行时）注册进全局注册表；幂等。不注册则 atom-bearing
   // manifest 在 runWorkflow 的 fail-fast 处抛错，工作流工具全部不可用。
   registerBuiltinAtoms()
+  // 标号表路径在原子注册前解析：figure-consistency 直接读这份作用域级权威源，
+  // 不在状态里另存一份标号表。
+  const workspaceRoot = outputPathsNeedWorkspace(config) ? deploymentWorkspaceRoot(ctx) : undefined
+  const figureIndexFile = resolveOutputPath(config.figureIndexFile, DEFAULT_FIGURE_INDEX_RELATIVE_PATH, workspaceRoot, 'figureIndexFile')
+  const figureNumeralsFile = resolveOutputPath(config.figureNumeralsFile, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, workspaceRoot, 'figureNumeralsFile')
   // slop-gate 依赖本包的 slop 引擎，tighten 依赖同一引擎的可见字符口径与
   // patent-core 的 LLM 骨架，spec-check 依赖本包的说明书校验器，
   // response-check 与 eligibility 复用 patent-rule 的规则资产，legal-gaps 汇总这些检查，
@@ -795,6 +801,13 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     { atom: tightenAtom, handler: new TightenHandler() },
     { atom: draftSpecificationAtom, handler: new DraftSpecificationHandler() },
     { atom: figureAnalysisAtom, handler: new FigureAnalysisHandler() },
+    {
+      atom: figureConsistencyAtom,
+      handler: new FigureConsistencyHandler({
+        enabled: config.figureConsistencyEnabled ?? true,
+        loadTables: () => figureNumeralStore.load(figureNumeralsFile),
+      }),
+    },
     { atom: specCheckAtom, handler: new SpecCheckHandler() },
     { atom: responseCheckAtom, handler: new ResponseCheckHandler() },
     { atom: responseLedgerAtom, handler: new ResponseLedgerHandler() },
@@ -811,7 +824,6 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   for (const manifest of builtinPatentManifests) {
     validateWorkflowBudget(manifest, budget, globalAtomRegistry)
   }
-  const workspaceRoot = outputPathsNeedWorkspace(config) ? deploymentWorkspaceRoot(ctx) : undefined
   const wiring: PatentToolWiring = {
     ctx,
     config,
@@ -820,8 +832,8 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     imageModel: buildFigureModelPort(ctx, config),
     attachments: resolveAttachments(ctx),
     resolveImageInputModalitiesFor: buildImageGateResolver(ctx),
-    figureIndexFile: resolveOutputPath(config.figureIndexFile, DEFAULT_FIGURE_INDEX_RELATIVE_PATH, workspaceRoot, 'figureIndexFile'),
-    figureNumeralsFile: resolveOutputPath(config.figureNumeralsFile, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, workspaceRoot, 'figureNumeralsFile'),
+    figureIndexFile,
+    figureNumeralsFile,
     chemistryIndexFile: resolveOutputPath(config.chemistryIndexFile, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH, workspaceRoot, 'chemistryIndexFile'),
     figureOutputDir: config.figureOutputDir === undefined
       ? undefined

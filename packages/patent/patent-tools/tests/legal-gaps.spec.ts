@@ -460,6 +460,7 @@ describe('legal-gaps 原子', () => {
     expect(out['legal_gaps_passed']).toBe(true)
     expect(out['legal_gaps_unassessed']).toEqual([
       'search-coverage',
+      'figure-consistency',
       'claim-support-breadth',
       'draft-review',
       'amendment-reserve',
@@ -678,6 +679,89 @@ describe('legal-gaps 原子', () => {
     expect(signals.map(signal => signal.gapId)).toContain('search-coverage')
   })
 
+  it('披露清单：图检通过时通过，未通过时只告警并附发现数', async () => {
+    const passed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：通过',
+        figure_consistency_passed: true,
+      },
+    })
+    const passedItems = passed['legal_gaps_items'] as LegalGapItem[]
+    expect(passedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'passed',
+      severity: 'warn',
+      provision: '专利法实施细则第二十一条第二款（说明书与附图的附图标记双向一致）、第一款（图号顺序编号）',
+    })
+
+    const failed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：未通过',
+        figure_consistency_passed: false,
+        figure_consistency_findings: [{ rule: 'numeral-unregistered' }],
+      },
+    })
+    expect(failed['legal_gaps_passed']).toBe(true)
+    const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'failed',
+      severity: 'warn',
+      evidence: 'state.figure_consistency_passed = false；1 项发现',
+    })
+
+    const failedWithoutFindings = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：未通过',
+        figure_consistency_passed: false,
+        figure_consistency_findings: 'not-an-array',
+      },
+    })
+    const withoutFindingsItems = failedWithoutFindings['legal_gaps_items'] as LegalGapItem[]
+    expect(withoutFindingsItems.find(item => item.id === 'figure-consistency')?.evidence).toBe(
+      'state.figure_consistency_passed = false',
+    )
+  })
+
+  it('披露清单：图检无附图记不适用，开关关闭或找不到作用域记未评估', async () => {
+    const notApplicable = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', figure_consistency_scope: 'not-applicable' },
+    })
+    const applicableItems = notApplicable['legal_gaps_items'] as LegalGapItem[]
+    expect(applicableItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-applicable',
+    })
+
+    const unassessed = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', figure_consistency_scope: 'unassessed' },
+    })
+    const unassessedItems = unassessed['legal_gaps_items'] as LegalGapItem[]
+    expect(unassessedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'warn',
+    })
+    const signals = unassessed['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).toContain('figure-consistency')
+  })
+
+  it('披露清单：图检缺少布尔判定时记未评估，不静默判通过', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：报告存在',
+      },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    const item = items.find(candidate => candidate.id === 'figure-consistency')
+    expect(item).toMatchObject({ status: 'not-assessed' })
+    expect(item?.evidence).toContain('缺少 state.figure_consistency_passed 的布尔判定')
+  })
+
   it('创造性清单：技术问题校验失败形成阻断项，结论阶段产出覆盖 A22.3', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
@@ -737,6 +821,7 @@ describe('legal-gaps 原子', () => {
       'time-baseline',
       'grace-period',
       'search-coverage',
+      'figure-consistency',
       'claim-support-breadth',
     ])
     const items = out['legal_gaps_items'] as LegalGapItem[]
@@ -780,6 +865,7 @@ describe('legal-gaps 原子', () => {
       { checkId: 'time-baseline', provision: '专利法第22条第5款', label: '现有技术时间基准' },
       { checkId: 'grace-period', provision: '专利法第24条', label: '宽限期公开' },
       { checkId: 'search-coverage', provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）', label: '现有技术检索覆盖度（关键词族、来源多样性、时间跨度、申请人）' },
+      { checkId: 'figure-consistency', provision: '专利法实施细则第二十一条第二款（说明书与附图的附图标记双向一致）、第一款（图号顺序编号）', label: '附图标记与说明书正文的双向一致' },
       { checkId: 'spec-form', provision: '专利法实施细则第20条、第21条；审查指南第二部分第二章2.2.2–2.2.7', label: '说明书形式要求' },
       { checkId: 'claim-support', provision: '专利法第26条第4款、第31条第1款', label: '权利要求特征覆盖与单一性' },
       { checkId: 'enablement', provision: '专利法第26条第3款', label: '充分公开' },
@@ -790,6 +876,7 @@ describe('legal-gaps 原子', () => {
       'time-baseline',
       'grace-period',
       'search-coverage',
+      'figure-consistency',
       'spec-form',
       'claim-support',
       'enablement',

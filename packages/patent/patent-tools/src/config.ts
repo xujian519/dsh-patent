@@ -71,6 +71,11 @@ export interface Config {
    * `DEFAULT_WORKFLOW_LLM_STAGE_BUDGET`.
    */
   workflowLlmStageBudget?: number
+  /**
+   * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`
+   * 阶段仍运行，但只写未评估报告，`legal_gaps` 记 `not-assessed` 而不是通过。
+   */
+  figureConsistencyEnabled?: boolean
   /** 附图索引文件。绝对路径原样使用；相对路径以及缺省的 `.sati/figures-index.json` 相对于 `sandboxPolicy.workspaceRoot`。没有工作区根时插件加载失败。 */
   figureIndexFile?: string
   /** 附图标记表文件（作用域级权威标号源）。绝对路径原样使用；相对路径以及缺省的 `.sati/figure-numerals.json` 相对于 `sandboxPolicy.workspaceRoot`。 */
@@ -241,6 +246,7 @@ export const Config: z<Config> = z.object({
   guidelineRevision: z.string().default(SHIPPED_GUIDELINE_REVISION),
   workflowStageBudget: z.number().step(1).min(1).default(DEFAULT_WORKFLOW_STAGE_BUDGET),
   workflowLlmStageBudget: z.number().step(1).min(1).default(DEFAULT_WORKFLOW_LLM_STAGE_BUDGET),
+  figureConsistencyEnabled: z.boolean().default(true),
   noteDir: z.string(),
   figureIndexFile: z.string(),
   figureNumeralsFile: z.string(),

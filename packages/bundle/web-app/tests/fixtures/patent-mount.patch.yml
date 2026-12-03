@@ -36,6 +36,9 @@
 
         - id: patent-tools
           name: '@deepseek-ai/dsh-patent-tools'
+          config:
+            # 披露链含 figure_consistency 后为 30 阶段；仓库默认预算 29 会拒绝加载。
+            workflowStageBudget: 32
 
         # Negative control: the spec drops this row to prove the probe reports
         # a missing provider instead of passing vacuously.

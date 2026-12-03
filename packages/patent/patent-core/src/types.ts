@@ -84,6 +84,8 @@ export interface StageSearchHit {
   url?: string
   /** Publication date the prior-art filter reads, when the source returns one. */
   publicationDate?: string
+  /** Applicant as the source reports it; the search-coverage assignee dimension reads it. */
+  assignee?: string
 }
 
 /**

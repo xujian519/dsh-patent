@@ -65,6 +65,7 @@ import { loggedToolModel } from './internal/model-call-log.ts'
 import {
   buildWorkflowProvider,
   buildWorkflowRunContext,
+  type SearchCoverageOptions,
   type SpecificationRunOptions,
   createChainStageExecutor,
   type ManifestRunner,
@@ -261,6 +262,8 @@ export type PatentWorkflowRunOutput = {
 
 /** Tool dependencies: model port + search (inherited) plus cwd and handlers. */
 export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
+  /** Deployment search-coverage knobs injected as workflow state keys. */
+  searchCoverage?: SearchCoverageOptions
   /** Working directory (default process.cwd()). */
   cwd?: string
   /** Stage-handler registry (default: the global registry). */
@@ -710,7 +713,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         manifest,
         deps,
         provider,
-        ctx: buildRunContext(input, resolvedArtifacts),
+        ctx: buildRunContext(input, resolvedArtifacts, deps.searchCoverage),
         input,
         cwd,
         callId: exec.callId,
@@ -1279,6 +1282,7 @@ function positiveInteger(value: number, field: string): number {
 function buildRunContext(
   input: PatentWorkflowRunInput,
   artifacts?: ResolvedWorkflowArtifacts,
+  searchCoverage?: SearchCoverageOptions,
 ): WorkflowContext {
   const filingDate = parseOptionalDate(input.filingDate, 'filingDate')
   const priorityDate = parseOptionalDate(input.priorityDate, 'priorityDate')
@@ -1309,6 +1313,15 @@ function buildRunContext(
     ...(filingDate !== undefined ? { filingDate } : {}),
     ...(priorityDate !== undefined ? { priorityDate } : {}),
     ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
+    ...(searchCoverage?.maxSearchRounds !== undefined
+      ? { maxSearchRounds: searchCoverage.maxSearchRounds }
+      : {}),
+    ...(searchCoverage?.coverageThreshold !== undefined
+      ? { coverageThreshold: searchCoverage.coverageThreshold }
+      : {}),
+    ...(searchCoverage?.maxResultsPerRound !== undefined
+      ? { maxResultsPerRound: searchCoverage.maxResultsPerRound }
+      : {}),
     ...(chartTargets !== undefined ? { chartTargets } : {}),
     ...(input.priorArt !== undefined ? { priorArt: parsePriorArt(input.priorArt) } : {}),
     ...(input.conflictingApplications !== undefined
@@ -1362,7 +1375,7 @@ async function executeGraphRun(
     )
   }
 
-  const workflowCtx = buildRunContext(input)
+  const workflowCtx = buildRunContext(input, undefined, deps.searchCoverage)
 
   const graph = def.build({
     handlers: deps.handlers ?? globalStageHandlerRegistry,

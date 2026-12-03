@@ -4334,6 +4334,23 @@ export interface Config {
   /** Max output tokens for the LLM-consuming tools. */
   maxTokens?: number
   /**
+   * Maximum search rounds inside the `search` atom (including the first). `1`
+   * keeps the single-call behavior. The atom stops early as soon as the
+   * coverage threshold is met, so this is a hard cap rather than a fixed count.
+   */
+  maxSearchRounds?: number
+  /**
+   * Search-coverage threshold: how many of the four dimensions
+   * (keyword-family / source-diversity / time-spread / assignee) must be
+   * satisfied. `0` disables coverage assessment and multi-round search.
+   */
+  coverageThreshold?: number
+  /**
+   * Hit cap for each search round. Unset keeps the run's `max_results`
+   * (the tool's `maxResults`, default 5) as the per-round cap.
+   */
+  maxResultsPerRound?: number
+  /**
    * 《专利审查指南》version the built-in manifests must target. Defaults to the
    * revision shipped with this repository; a deployment running a different
    * patent-law asset sets this to that asset's `revision`, and a manifest still

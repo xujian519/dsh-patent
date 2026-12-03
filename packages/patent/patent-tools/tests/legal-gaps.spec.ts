@@ -458,7 +458,12 @@ describe('legal-gaps 原子', () => {
       },
     })
     expect(out['legal_gaps_passed']).toBe(true)
-    expect(out['legal_gaps_unassessed']).toEqual(['claim-support-breadth', 'draft-review', 'amendment-reserve'])
+    expect(out['legal_gaps_unassessed']).toEqual([
+      'search-coverage',
+      'claim-support-breadth',
+      'draft-review',
+      'amendment-reserve',
+    ])
     const items = out['legal_gaps_items'] as LegalGapItem[]
     expect(items.find(item => item.id === 'grace-period')?.status).toBe('passed')
     expect(items.find(item => item.id === 'spec-form')?.status).toBe('passed')
@@ -600,6 +605,79 @@ describe('legal-gaps 原子', () => {
     expect(missing['legal_gaps_unassessed']).toContain('amendment-reserve')
   })
 
+  it('披露清单：检索覆盖度达标时通过，未达标时只告警并附缺失维度', async () => {
+    const passed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        search_coverage_assessed: true,
+        search_coverage_report: '检索覆盖度：3/4 维达标',
+        search_coverage_passed: true,
+      },
+    })
+    const passedItems = passed['legal_gaps_items'] as LegalGapItem[]
+    expect(passedItems.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'passed',
+      severity: 'warn',
+      provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）',
+    })
+
+    const failed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        search_coverage_assessed: true,
+        search_coverage_report: '检索覆盖度：1/4 维达标',
+        search_coverage_passed: false,
+        search_coverage_missing: ['time-spread', 'assignee'],
+      },
+    })
+    // warn 级失败只在报告里出现，不翻转 legal_gaps_passed。
+    expect(failed['legal_gaps_passed']).toBe(true)
+    const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'failed',
+      severity: 'warn',
+      evidence: 'state.search_coverage_passed = false；缺失维度：time-spread、assignee',
+    })
+
+    const withoutMissing = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        search_coverage_assessed: true,
+        search_coverage_report: '检索覆盖度：0/0 维达标',
+        search_coverage_passed: false,
+      },
+    })
+    const withoutMissingItems = withoutMissing['legal_gaps_items'] as LegalGapItem[]
+    expect(withoutMissingItems.find(item => item.id === 'search-coverage')?.evidence).toBe(
+      'state.search_coverage_passed = false',
+    )
+  })
+
+  it('披露清单：覆盖度门槛未配置时记不适用，不产生补检信号', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', search_coverage_assessed: false },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'not-applicable',
+      evidence: '本程序未触发该法条',
+    })
+    expect(out['legal_gaps_unassessed']).not.toContain('search-coverage')
+    const signals = out['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).not.toContain('search-coverage')
+  })
+
+  it('披露清单：检索未产出覆盖度报告时记未评估，交给 retry.routes 补检', async () => {
+    const out = await new LegalGapsHandler().execute({ state: { profile: 'disclosure' } })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'warn',
+    })
+    const signals = out['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).toContain('search-coverage')
+  })
+
   it('创造性清单：技术问题校验失败形成阻断项，结论阶段产出覆盖 A22.3', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
@@ -655,7 +733,12 @@ describe('legal-gaps 原子', () => {
       },
     })
     expect(out['legal_gaps_passed']).toBe(true)
-    expect(out['legal_gaps_unassessed']).toEqual(['time-baseline', 'grace-period', 'claim-support-breadth'])
+    expect(out['legal_gaps_unassessed']).toEqual([
+      'time-baseline',
+      'grace-period',
+      'search-coverage',
+      'claim-support-breadth',
+    ])
     const items = out['legal_gaps_items'] as LegalGapItem[]
     expect(items.find(item => item.id === 'eligibility')?.status).toBe('passed')
     expect(items.find(item => item.id === 'claim-support')?.status).toBe('passed')
@@ -696,6 +779,7 @@ describe('legal-gaps 原子', () => {
       { checkId: 'eligibility', provision: '专利法第2条第2款、第5条、第25条', label: '可专利客体' },
       { checkId: 'time-baseline', provision: '专利法第22条第5款', label: '现有技术时间基准' },
       { checkId: 'grace-period', provision: '专利法第24条', label: '宽限期公开' },
+      { checkId: 'search-coverage', provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）', label: '现有技术检索覆盖度（关键词族、来源多样性、时间跨度、申请人）' },
       { checkId: 'spec-form', provision: '专利法实施细则第20条、第21条；审查指南第二部分第二章2.2.2–2.2.7', label: '说明书形式要求' },
       { checkId: 'claim-support', provision: '专利法第26条第4款、第31条第1款', label: '权利要求特征覆盖与单一性' },
       { checkId: 'enablement', provision: '专利法第26条第3款', label: '充分公开' },
@@ -705,6 +789,7 @@ describe('legal-gaps 原子', () => {
       'eligibility',
       'time-baseline',
       'grace-period',
+      'search-coverage',
       'spec-form',
       'claim-support',
       'enablement',

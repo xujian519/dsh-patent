@@ -313,6 +313,12 @@
                   # 后台运行同样拒绝 approveStageIds，并在审批门暂停（审批服务只回答
                   # 开着的回合，而 job 会活过启动它的回合）；需要决策时改在前台重跑。
                   approveStageGates: true
+                  # 检索多轮与覆盖度：首轮不达标才换查询重跑，3 轮是硬上限；
+                  # 四维（关键词族/来源多样性/时间跨度/申请人）至少覆盖 2 维。
+                  # 未达标只告警，不阻断交付；把 coverageThreshold 设为 0 即回到单轮。
+                  maxSearchRounds: 3
+                  coverageThreshold: 2
+                  maxResultsPerRound: 5
                   # analyze_patent_figure sends the drawing to this route, so the route's
                   # catalog entry MUST declare image input: the gate reads declared
                   # modalities only, and a model the catalog does not carry (or carries

@@ -496,9 +496,17 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   // plugin, so load time is too early to read it.
   const searchProvider = (): StageProvider['search'] | undefined =>
     wiring.ctx.get('patentData')?.createSearchProvider().search
+  const searchCoverage = {
+    ...(wiring.config.maxSearchRounds !== undefined ? { maxSearchRounds: wiring.config.maxSearchRounds } : {}),
+    ...(wiring.config.coverageThreshold !== undefined ? { coverageThreshold: wiring.config.coverageThreshold } : {}),
+    ...(wiring.config.maxResultsPerRound !== undefined
+      ? { maxResultsPerRound: wiring.config.maxResultsPerRound }
+      : {}),
+  }
   wiring.ctx.tools.register(createPatentWorkflowRunTool({
     model: wiring.model,
     searchProvider,
+    searchCoverage,
     jobs: () => wiring.ctx.get('jobs'),
     approval: () => wiring.ctx.get('approval'),
     approveStageGates: wiring.config.approveStageGates === true,
@@ -506,7 +514,12 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     writingSkillsForStage,
     workflow: () => wiring.ctx.get('patentWorkflow'),
   }))
-  wiring.ctx.tools.register(createFlexiblePlanTool({ model: wiring.model, searchProvider, writingSkillsForStage }))
+  wiring.ctx.tools.register(createFlexiblePlanTool({
+    model: wiring.model,
+    searchProvider,
+    searchCoverage,
+    writingSkillsForStage,
+  }))
 }
 
 /**

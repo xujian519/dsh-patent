@@ -72,6 +72,10 @@ export type LegalGapCheckpoint = {
   groundId?: string
   /** 该键为 `false` 时判定检查失败。 */
   failureKey?: string
+  /** 失败时的证据文本覆盖；用于把缺失维度等结构化事实写进报告。 */
+  failureEvidence?: (state: PipelineState) => string
+  /** `failureEvidence` 读取的额外状态键；声明后由 atom 输入键派生收录。 */
+  failureEvidenceKeys?: readonly string[]
   /** 该键为非空数组时判定存在待核项。 */
   pendingKey?: string
   /** 返回 true 时检查虽产出报告但没有实际执行（如缺证据清单），记为未评估而非通过。 */
@@ -103,6 +107,32 @@ const GRACE_PERIOD_CHECK: LegalGapCheckpoint = {
   label: '宽限期公开',
   severity: 'warn',
   assessKeys: ['prior_art_filter_report'],
+}
+
+/**
+ * 检索覆盖度：search 原子按四维判定的结果。未达门槛只告警，不阻断交付；
+ * `revisionTarget` 保持默认 true，覆盖度未评估（检索未产出报告）时回退补检。
+ * 覆盖度是检索质量指标，不单独构成法条依据。
+ */
+const SEARCH_COVERAGE_CHECK: LegalGapCheckpoint = {
+  id: 'search-coverage',
+  provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）',
+  label: '现有技术检索覆盖度（关键词族、来源多样性、时间跨度、申请人）',
+  severity: 'warn',
+  assessKeys: ['search_coverage_report'],
+  failureKey: 'search_coverage_passed',
+  // search 在门槛未配置时写 assessed=false：这是部署选择，不是缺口，记为不适用。
+  notApplicable: state => state['search_coverage_assessed'] === false,
+  scopeKey: 'search_coverage_assessed',
+  failureEvidence: (state) => {
+    const missing = Array.isArray(state['search_coverage_missing'])
+      ? state['search_coverage_missing'].filter((item): item is string => typeof item === 'string')
+      : []
+    return missing.length > 0
+      ? `state.search_coverage_passed = false；缺失维度：${missing.join('、')}`
+      : 'state.search_coverage_passed = false'
+  },
+  failureEvidenceKeys: ['search_coverage_missing'],
 }
 
 /** 可专利客体检查：披露与可专利性共用。 */
@@ -288,6 +318,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     ELIGIBILITY_CHECK,
     TIME_BASELINE_CHECK,
     GRACE_PERIOD_CHECK,
+    SEARCH_COVERAGE_CHECK,
     {
       id: 'novelty',
       provision: '专利法第22条第2款',
@@ -330,6 +361,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     ELIGIBILITY_CHECK,
     TIME_BASELINE_CHECK,
     GRACE_PERIOD_CHECK,
+    SEARCH_COVERAGE_CHECK,
     SPEC_FORM_CHECK,
     CLAIM_SUPPORT_CHECK,
     CLAIM_SUPPORT_BREADTH_CHECK,
@@ -468,6 +500,7 @@ function deriveInputKeys(): string[] {
         ...(check.failureKey === undefined ? [] : [check.failureKey]),
         ...(check.pendingKey === undefined ? [] : [check.pendingKey]),
         ...(check.scopeKey === undefined ? [] : [check.scopeKey]),
+        ...(check.failureEvidenceKeys ?? []),
       )
     }
   }
@@ -579,7 +612,11 @@ function evaluateCheckpoint(
     }
   }
   if (checkpoint.failureKey !== undefined && state[checkpoint.failureKey] === false) {
-    return { ...base, status: 'failed', evidence: `state.${checkpoint.failureKey} = false` }
+    return {
+      ...base,
+      status: 'failed',
+      evidence: checkpoint.failureEvidence?.(state) ?? `state.${checkpoint.failureKey} = false`,
+    }
   }
   if (checkpoint.pendingKey !== undefined) {
     const pending = pendingCount(state[checkpoint.pendingKey])

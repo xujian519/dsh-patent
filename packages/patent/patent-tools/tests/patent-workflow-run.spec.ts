@@ -2139,6 +2139,37 @@ describe('specification inputs', () => {
     })
   })
 
+  it('maps search-coverage knobs into the workflow state and keeps the single-round default', () => {
+    const configured = buildWorkflowRunContext({
+      input: '技术交底书',
+      maxSearchRounds: 3,
+      coverageThreshold: 2,
+      maxResultsPerRound: 4,
+    })
+    expect(configured).toMatchObject({
+      search_max_rounds: '3',
+      coverage_threshold: '2',
+      max_results_per_round: '4',
+    })
+
+    const fallback = buildWorkflowRunContext({ input: '技术交底书' })
+    expect(fallback).toMatchObject({ search_max_rounds: '1', coverage_threshold: '0' })
+    expect(fallback).not.toHaveProperty('max_results_per_round')
+  })
+
+  it('passes the deployment search-coverage knobs through the tool run', async () => {
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: async () => [],
+      searchCoverage: { maxSearchRounds: 3, coverageThreshold: 2, maxResultsPerRound: 4 },
+    })
+    const value = (await tool.execute(
+      { manifestId: 'patent_novelty_v1', input: '交底书正文', claims: '1. 一种装置，其特征在于，包括壳体。' },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
+  })
+
   it('rejects malformed figure-analysis entries at the tool input boundary', async () => {
     const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: fakeSearch })
     const cases: Array<[string, string]> = [

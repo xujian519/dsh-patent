@@ -450,8 +450,21 @@ export interface SpecificationRunOptions {
   abstractFigureNumber?: number
 }
 
+/**
+ * Deployment search-coverage knobs (from the plugin Config). The core atoms
+ * have no Config channel, so the workflow context carries them as state keys.
+ */
+export interface SearchCoverageOptions {
+  /** Max search rounds inside the `search` atom; `1` keeps single-call behavior. */
+  maxSearchRounds?: number
+  /** Satisfied-dimension threshold; `0` disables coverage assessment. */
+  coverageThreshold?: number
+  /** Per-round hit cap; unset keeps the run's `max_results`. */
+  maxResultsPerRound?: number
+}
+
 /** Options mapping a tool's input into the workflow context the atoms read. */
-interface BuildWorkflowRunContextOptions extends SpecificationRunOptions {
+interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, SearchCoverageOptions {
   /** Case identity (may contain a {caseId} placeholder). */
   caseId?: string
   /** Initial material consumed by the extract atoms. */
@@ -513,7 +526,9 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions {
  * Supplied dates map to the `filing_date`/`priority_date` state keys the
  * time-baseline atom reads; supplied prior art, conflicting applications, and
  * evidence map to the `prior_art`, `conflicting_applications`, and `evidence`
- * keys their stages read.
+ * keys their stages read. The search-coverage knobs map to
+ * `search_max_rounds`, `coverage_threshold`, and `max_results_per_round`;
+ * their defaults (1 / 0 / unset) keep the single-round behavior.
  * Shared by patent_workflow_run (manifest + graph) and flexible_plan (run).
  * @param opts - the mapping options.
  * @returns the workflow context.
@@ -544,6 +559,9 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
     ...(opts.priorityDate !== undefined ? { priority_date: opts.priorityDate } : {}),
     chart_targets: opts.chartTargets ?? '',
     max_results: String(opts.maxResults ?? 5),
+    search_max_rounds: String(opts.maxSearchRounds ?? 1),
+    coverage_threshold: String(opts.coverageThreshold ?? 0),
+    ...(opts.maxResultsPerRound !== undefined ? { max_results_per_round: String(opts.maxResultsPerRound) } : {}),
     ...(opts.priorArt !== undefined ? { prior_art: opts.priorArt } : {}),
     ...(opts.conflictingApplications !== undefined
       ? { conflicting_applications: opts.conflictingApplications }

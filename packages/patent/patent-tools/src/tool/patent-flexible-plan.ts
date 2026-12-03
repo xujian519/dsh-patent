@@ -45,6 +45,7 @@ import {
   resolveWorkflowRunsDir,
   runWorkflowWithPersist,
   writeRunArtifacts,
+  type SearchCoverageOptions,
   type WorkflowProviderDeps,
 } from './internal/workflow-helpers.ts'
 
@@ -131,6 +132,8 @@ export type FlexiblePlanOutput = {
 
 /** Tool dependencies: model port + search (inherited) plus handlers/store/cwd/clock. */
 export interface FlexiblePlanToolDeps extends WorkflowProviderDeps {
+  /** Deployment search-coverage knobs injected as workflow state keys. */
+  searchCoverage?: SearchCoverageOptions
   /** Stage-handler registry (default: the global registry). */
   handlers?: StageHandlerRegistry
   /** Plan store (default: JsonFileFlexiblePlanStore under `<caseDir>/workflow-runs/flexible-plans/`). */
@@ -474,6 +477,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
               caseId: input.caseId,
               input: sourceText,
               ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
+              ...(deps.searchCoverage ?? {}),
             })
             const executor = createChainStageExecutor(provider, 'flexible_plan')
             const { result, persistTarget } = await runWorkflowWithPersist(manifest, workflowCtx, executor, {

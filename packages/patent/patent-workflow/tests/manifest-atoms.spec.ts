@@ -171,6 +171,16 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     })
   })
 
+  it('披露链 legal_gaps 把检索覆盖度缺口路由回 search，其余缺口仍回提取链', () => {
+    const stage = stageOf('patent_disclosure_v1', 'legal_gaps')
+    expect(stage?.retry).toEqual({
+      whenRevisionRequested: true,
+      rewindTo: 'extract_problem',
+      routes: { 'search-coverage': 'search' },
+      maxRetries: 1,
+    })
+  })
+
   it('披露链质量账本接在 legal_gaps 之后、审批门之前，不调用模型不回退', () => {
     const stage = stageOf('patent_disclosure_v1', 'draft_quality')
     expect(stage?.atom).toBe('draft-quality-ledger')

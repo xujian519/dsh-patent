@@ -353,7 +353,13 @@ export const patentDisclosureManifest: WorkflowManifest = {
       atom: 'legal-gaps',
       params: { profile: 'disclosure' },
       // 未评估项反哺采集：回退到提取链重新抽取，最多一轮（legal_gaps 共执行两次）。
-      retry: { whenRevisionRequested: true, rewindTo: 'extract_problem', maxRetries: 1 },
+      // 检索覆盖度未评估是检索阶段的缺口，单独路由回 search 补检；其余缺口仍走提取链。
+      retry: {
+        whenRevisionRequested: true,
+        rewindTo: 'extract_problem',
+        routes: { 'search-coverage': 'search' },
+        maxRetries: 1,
+      },
     },
     {
       // 质量账本在 legal_gaps 之后、审批门之前：把五门已写出的判定折叠成矩阵与

@@ -15,6 +15,12 @@ import {
 } from '../../handler.ts'
 import { dataBlock } from '../../../prompt-hygiene.ts'
 import { parseJsonStringArray } from '../../../llm-json.ts'
+import {
+  assessCoverage,
+  formatSearchCoverage,
+  type SearchCoverageReport,
+  type SearchCoverageRound,
+} from '../../../search/coverage.ts'
 import type { StageSearchHit } from '../../../types.ts'
 import { callLlm, degraded, isSignalAborted, parseLlmJson, requireLlm, resolveInputText } from './llm.ts'
 import { readAtomTunables } from '../../tunables.ts'
@@ -30,19 +36,100 @@ const SEARCH_SNIPPET_LIMIT = 300
 /** 检索条数缺省值：`max_results` 缺失或非法时使用。 */
 const DEFAULT_MAX_RESULTS = 5
 
+/** 检索轮次缺省值：1 表示单次检索，行为与引入多轮前一致。 */
+const DEFAULT_SEARCH_ROUNDS = 1
+
+/** 覆盖度门槛缺省值：0 表示不判定，行为与引入覆盖度前一致。 */
+const DEFAULT_COVERAGE_THRESHOLD = 0
+
+/** 末尾残留的布尔运算符，去掉基础查询末词后可能出现。 */
+const TRAILING_OPERATOR = /[\s(（]*(?:AND|OR|NOT|and|or|not)[\s)）]*$/
+
 /**
- * 解析检索条数上限：接受数字或数字字符串并向下取整；非有限正数回退缺省值。
- * @param value - `state.max_results` 的原始值（模型/工具 JSON 边界，需运行时收窄）。
- * @returns 正整数条数上限。
+ * 解析整数型 state 值：接受数字或数字字符串并向下取整；小于下限或非有限数回退缺省值。
+ * @param value - 模型/工具 JSON 边界上的原始值。
+ * @param fallback - 非法或缺失时的回退值。
+ * @param min - 允许的最小值（含）。
+ * @returns 收窄后的整数。
  */
-function resolveMaxResults(value: unknown): number {
+function resolveInteger(value: unknown, fallback: number, min: number): number {
   const parsed = typeof value === 'number'
     ? value
     : typeof value === 'string' && value.trim().length > 0
       ? Number(value)
       : Number.NaN
   const floored = Math.floor(parsed)
-  return Number.isFinite(floored) && floored > 0 ? floored : DEFAULT_MAX_RESULTS
+  return Number.isFinite(floored) && floored >= min ? floored : fallback
+}
+
+/**
+ * 解析检索条数上限：非有限正数回退缺省值。
+ * @param value - `state.max_results` 的原始值（模型/工具 JSON 边界，需运行时收窄）。
+ * @returns 正整数条数上限。
+ */
+function resolveMaxResults(value: unknown): number {
+  return resolveInteger(value, DEFAULT_MAX_RESULTS, 1)
+}
+
+/** 读取检索词数组；字符串形态兼容旧调用方，按空白与中英文逗号/顿号切分。 */
+function readKeywords(state: PipelineState): string[] {
+  if (Array.isArray(state['keywords'])) {
+    return getStateArray(state, 'keywords')
+      .flatMap(item => (typeof item === 'string' && item.trim().length > 0 ? [item.trim()] : []))
+  }
+  const raw = state['keywords']
+  return typeof raw === 'string'
+    ? raw.split(/[\s,，、;；]+/).map(item => item.trim()).filter(Boolean)
+    : []
+}
+
+/**
+ * 生成后续轮次的查询候选：先用 `keywords` 中的同义/上下位词，再逐步去掉基础查询
+ * 末尾的词或子句（上位化）。分类号维度不可得，故不生成分类邻近查询。
+ * @param base - 首轮查询串。
+ * @param keywords - `keywords` 原子产出的检索词。
+ * @returns 去重后的候选查询，按尝试顺序排列。
+ */
+function queryVariants(base: string, keywords: readonly string[]): string[] {
+  const baseKey = base.trim().toLowerCase()
+  const seen = new Set<string>()
+  const variants: string[] = []
+  const push = (candidate: string): void => {
+    const cleaned = candidate.replace(TRAILING_OPERATOR, '').trim()
+    const key = cleaned.toLowerCase()
+    if (cleaned.length === 0 || key === baseKey || seen.has(key)) return
+    seen.add(key)
+    variants.push(cleaned)
+  }
+  for (const keyword of keywords) push(keyword)
+  const tokens = base.trim().split(/\s+/).filter(Boolean)
+  for (let end = tokens.length - 1; end >= 1; end -= 1) push(tokens.slice(0, end).join(' '))
+  for (const separator of ['；', ';', '，', ',', '、']) {
+    const clauses = base.split(separator)
+    for (let end = clauses.length - 1; end >= 1; end -= 1) push(clauses.slice(0, end).join(separator))
+  }
+  return variants
+}
+
+/**
+ * 追加命中去重集合，返回新增条数。无 URL/标题的条目没有稳定去重键，按独立条目保留。
+ * @param seen - 已见条目键。
+ * @param target - 累计命中数组。
+ * @param hits - 本轮命中。
+ * @returns 实际追加的条数。
+ */
+function appendHits(seen: Set<string>, target: StageSearchHit[], hits: readonly StageSearchHit[]): number {
+  let added = 0
+  for (const hit of hits) {
+    const key = docKey(hit)
+    if (key !== undefined) {
+      if (seen.has(key)) continue
+      seen.add(key)
+    }
+    target.push(hit)
+    added += 1
+  }
+  return added
 }
 
 /**
@@ -107,11 +194,19 @@ function mergePriorArt(existing: unknown, hits: StageSearchHit[]): unknown[] {
 /** search 原子：检索现有技术文献。 */
 export const searchAtom: Atom = {
   name: 'search',
-  description: '按查询条件检索现有技术文献，产出文档列表与摘要',
+  description: '按查询条件检索现有技术文献，产出文档列表与摘要；配置覆盖度门槛时可在原子内换查询重跑并报告四维覆盖度',
   category: 'search',
-  inputSchema: ['query', 'keywords', 'max_results'],
+  inputSchema: ['query', 'keywords', 'max_results', 'search_max_rounds', 'coverage_threshold', 'max_results_per_round'],
   // 主输出键（outputSchema[0]）为可读文本 search_summary；prior_art 供后续阶段消费。
-  outputSchema: ['search_summary', 'prior_art'],
+  outputSchema: [
+    'search_summary',
+    'prior_art',
+    'search_coverage_report',
+    'search_coverage_passed',
+    'search_coverage_assessed',
+    'search_coverage_missing',
+    'search_rounds',
+  ],
 }
 
 /** search 执行器：检索现有技术并产出文档列表与摘要。 */
@@ -142,27 +237,92 @@ export class SearchHandler implements StageHandler {
     if (query.trim().length === 0) {
       return degraded('search', '查询条件为空')
     }
-    try {
-      const maxResults = resolveMaxResults(state['max_results'])
-      const hits = await provider.search(query, { maxResults })
-      const existing = Array.isArray(state['prior_art']) ? state['prior_art'] : []
-      const docs = mergePriorArt(state['prior_art'], hits)
-      const supplied = existing.length > 0 ? `；连同调用方提供的 ${existing.length} 篇，共 ${docs.length} 篇` : ''
-      const header =
-        hits.length > 0
-          ? `检索到 ${hits.length} 篇相关文献（查询: ${query.slice(0, 80)}${query.length > 80 ? '…' : ''}）${supplied}`
-          : `未检索到相关文献（查询: ${query.slice(0, 80)}${query.length > 80 ? '…' : ''}）${supplied}`
-      const summary = [header, ...docs.flatMap((doc, index) => renderHit(doc, index))].join('\n')
-      return { prior_art: docs, search_summary: summary }
-    } catch (err) {
-      // 取消以类型化错误穿透执行器与图引擎：不重试、不降级。
-      if (isStageCancelledError(err)) throw err
-      if (isSignalAborted(signal) || isAbortError(err)) throw new StageCancelledError('search')
-      return degraded(
-        'search',
-        `检索失败: ${err instanceof Error ? err.message : String(err)}`,
-        { retryable: true },
-      )
+
+    const roundLimit = resolveInteger(state['search_max_rounds'], DEFAULT_SEARCH_ROUNDS, 1)
+    const threshold = resolveInteger(state['coverage_threshold'], DEFAULT_COVERAGE_THRESHOLD, 0)
+    const perRound = state['max_results_per_round']
+    const maxResults = perRound === undefined
+      ? resolveMaxResults(state['max_results'])
+      : resolveMaxResults(perRound)
+    const coverageEnabled = threshold > 0
+    const multiRound = coverageEnabled && roundLimit > 1
+    const variants = multiRound ? queryVariants(query, readKeywords(state)) : []
+    const rounds: SearchCoverageRound[] = []
+    const seen = new Set<string>()
+    const allHits: StageSearchHit[] = []
+    let totalHits = 0
+    let coverage: SearchCoverageReport | undefined
+    let failure: string | undefined
+    let currentQuery = query
+    const limit = multiRound ? roundLimit : 1
+
+    for (let round = 1; round <= limit; round += 1) {
+      if (isSignalAborted(signal)) throw new StageCancelledError('search')
+      if (round > 1) {
+        const next = variants.shift()
+        if (next === undefined) break
+        currentQuery = next
+      }
+      try {
+        const hits = await provider.search(currentQuery, { maxResults })
+        totalHits += hits.length
+        const newHits = appendHits(seen, allHits, hits)
+        coverage = assessCoverage(allHits, query)
+        rounds.push({ round, query: currentQuery, hits: hits.length, newHits, ...coverage })
+        if (coverage.satisfied.length >= threshold) break
+      } catch (err) {
+        // 取消以类型化错误穿透执行器与图引擎：不重试、不降级。
+        if (isStageCancelledError(err)) throw err
+        if (isSignalAborted(signal) || isAbortError(err)) throw new StageCancelledError('search')
+        const message = err instanceof Error ? err.message : String(err)
+        // 首轮失败沿用单轮检索的降级契约；后续轮失败保留已有命中，不让整段检索降级。
+        if (round === 1) {
+          return degraded('search', `检索失败: ${message}`, { retryable: true })
+        }
+        failure = message
+        coverage = assessCoverage(allHits, query)
+        rounds.push({
+          round,
+          query: currentQuery,
+          hits: 0,
+          newHits: 0,
+          ...coverage,
+          error: message,
+        })
+        break
+      }
+    }
+
+    const existing = Array.isArray(state['prior_art']) ? state['prior_art'] : []
+    const docs = mergePriorArt(state['prior_art'], allHits)
+    const supplied = existing.length > 0 ? `；连同调用方提供的 ${existing.length} 篇，共 ${docs.length} 篇` : ''
+    const header =
+      totalHits > 0
+        ? `检索到 ${totalHits} 篇相关文献（查询: ${query.slice(0, 80)}${query.length > 80 ? '…' : ''}）${supplied}`
+        : `未检索到相关文献（查询: ${query.slice(0, 80)}${query.length > 80 ? '…' : ''}）${supplied}`
+    /* v8 ignore next -- 首轮成功即赋值、首轮失败已降级、取消已抛出，循环后不可能仍为 undefined。 */
+    const finalCoverage = coverage ?? assessCoverage(allHits, query)
+    const passed = threshold <= 0 || finalCoverage.satisfied.length >= threshold
+    const sections = [header]
+    if (coverageEnabled) {
+      sections.push(formatSearchCoverage(finalCoverage, { threshold, rounds }))
+      if (failure !== undefined) {
+        sections.push(`第 ${rounds.length} 轮检索失败，保留已有 ${allHits.length} 篇命中。`)
+      }
+    }
+    sections.push(...docs.flatMap((doc, index) => renderHit(doc, index)))
+    return {
+      prior_art: docs,
+      search_summary: sections.join('\n'),
+      search_coverage_report: formatSearchCoverage(finalCoverage, {
+        threshold,
+        rounds,
+        assessed: coverageEnabled,
+      }),
+      search_coverage_passed: passed,
+      search_coverage_assessed: coverageEnabled,
+      search_coverage_missing: finalCoverage.missing,
+      search_rounds: rounds,
     }
   }
 }

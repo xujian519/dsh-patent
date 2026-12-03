@@ -13137,7 +13137,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StageSearchHit',
-    declaration: 'export interface StageSearchHit {\n    title: string;\n    snippet?: string;\n    url?: string;\n    publicationDate?: string;\n}',
+    declaration: 'export interface StageSearchHit {\n    title: string;\n    snippet?: string;\n    url?: string;\n    publicationDate?: string;\n    assignee?: string;\n}',
   },
   {
     name: 'StageSelection',

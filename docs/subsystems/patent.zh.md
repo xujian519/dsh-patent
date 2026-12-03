@@ -8,6 +8,8 @@
 
 无效宣告与复审运行同一套对抗骨架——`dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval`——两条链都以一份请求书正文结束，且正文之前已核对受理条件（请求期限、理由援引、一事不再理、主体资格）。两条骨架在运行前编译确定性计划：`novelty` 与 `inventiveness` 是按主张理由选择的分析阶段，`citation-check` 依赖它们，`Config.planCompilation`（缺省 `off`）选择 off/shadow/enforce。选择以可忽略的 `patent/plan-compiled` 事件记录，并写到 `data/cases/<caseId>/outputs/plan-selection.json`；随包专利 preset 运行 `shadow`，`patent-plan-shadow-report` 汇总的回退率与将跳过率作为切 `enforce` 的依据。`legal_gaps` 把被跳过的理由标为 `not-selected`。
 
+`search` 原子可在单个阶段内跑多轮。`maxSearchRounds` 是硬上限，`coverageThreshold` 是必须满足的维度数，四维为关键词族、来源多样性、时间跨度与申请人；原子换用其他检索词或上位查询，直到达标或到达上限，并把每轮查询与得分写进 `search_summary`。命中普遍缺少某字段的维度记未评估，不进入得分分母。`disclosure` 与 `patentability` 的 `legal_gaps` 清单把未达标报告为 warn 级 `search-coverage` 检查项并点名缺失维度，不阻断交付；披露链把覆盖度报告缺失的信号路由回 `search`。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>

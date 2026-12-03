@@ -198,7 +198,13 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 29, workflowLlmStageBudget: 14 })
+    await ctx.plugin(tool, {
+      workflowStageBudget: 29,
+      workflowLlmStageBudget: 14,
+      maxSearchRounds: 3,
+      coverageThreshold: 2,
+      maxResultsPerRound: 5,
+    })
     expect(ctx.tools.getAll().map(schema => schema.name)).toContain('patent_workflow_run')
   })
 

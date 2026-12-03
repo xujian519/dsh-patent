@@ -87,9 +87,13 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-/** 把未知值读成字符串数组，供 locator 拼接。 */
+/** 把未知值读成字符串数组，供 locator 拼接；权项号在源数据里是数字，一并转成文本。 */
 function textList(value: unknown): string[] {
-  return Array.isArray(value) ? value.flatMap(entry => (typeof entry === 'string' ? [entry] : [])) : []
+  return Array.isArray(value)
+    ? value.flatMap(entry => (
+      typeof entry === 'string' ? [entry] : typeof entry === 'number' ? [String(entry)] : []
+    ))
+    : []
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   type StageExecuteInput,
   type StageHandler,
 } from '@deepseek-ai/dsh-patent-core'
+import { asRecord } from '@deepseek-ai/dsh-value'
 
 /** 账本收录的检查源。 */
 export type ResponseLedgerSource = 'response-check' | 'adversary-review' | 'amendment-basis' | 'claim-lint'
@@ -91,13 +92,6 @@ function textList(value: unknown): string[] {
   return Array.isArray(value) ? value.flatMap(entry => (typeof entry === 'string' ? [entry] : [])) : []
 }
 
-/** 把一层对象值窄化；非对象返回 undefined。 */
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
-
 /**
  * 把一个违规数组映射为 finding。
  *
@@ -113,7 +107,7 @@ function violationFindings(
   const findings: ResponseLedgerFinding[] = []
   for (const entry of entries ?? []) {
     const record = asRecord(entry)
-    if (record === undefined) continue
+    if (record === null) continue
     const ruleId = text(field(record, 'ruleId'))
     if (ruleId === undefined) continue
     const legalBasis = text(field(record, 'legalBasis'))
@@ -159,7 +153,7 @@ function fromAdversaryReview(state: PipelineState): ResponseLedgerFinding[] {
   const findings: ResponseLedgerFinding[] = []
   for (const entry of readArray(state, 'adversary_review_disputes') ?? []) {
     const record = asRecord(entry)
-    if (record === undefined) continue
+    if (record === null) continue
     const relation = text(field(record, 'relation'))
     if (relation === undefined || relation === 'agreement') continue
     const statute = text(field(record, 'statute'))
@@ -186,7 +180,7 @@ function fromAdversaryReview(state: PipelineState): ResponseLedgerFinding[] {
 function fromAmendmentBasis(state: PipelineState): ResponseLedgerFinding[] {
   return (readArray(state, 'amendment_basis_violations') ?? []).flatMap((entry) => {
     const record = asRecord(entry)
-    if (record === undefined) return []
+    if (record === null) return []
     const claimNo = text(field(record, 'claimNo'))
     return [{
       findingId: `amend:${claimNo ?? 'document'}`,
@@ -209,7 +203,7 @@ function fromAmendmentBasis(state: PipelineState): ResponseLedgerFinding[] {
 function fromClaimLint(state: PipelineState): ResponseLedgerFinding[] {
   return (readArray(state, 'claim_lint_findings') ?? []).flatMap((entry) => {
     const record = asRecord(entry)
-    if (record === undefined) return []
+    if (record === null) return []
     const rule = text(field(record, 'rule'))
     if (rule === undefined) return []
     const claim = field(record, 'claim')

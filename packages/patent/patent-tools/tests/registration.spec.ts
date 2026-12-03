@@ -103,6 +103,7 @@ const REGISTERED_ATOMS = [
   'problem-check',
   'reasoning',
   'response-check',
+  'response-ledger',
   'response-plan',
   'revision-ledger',
   'search',

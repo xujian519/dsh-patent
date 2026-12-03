@@ -1,0 +1,324 @@
+/**
+ * 答复域原子：response-ledger（答复合规账本）。
+ *
+ * 把答复链上四个确定性检查的 finding 折叠成一本可销账的矩阵：答复规范检查（合规与
+ * 表达质量两个通道）、换位审查、修改依据检查、权项形式检查。此前每个检查各写各的
+ * 报告键，交付前没人能回答「这一轮还剩几条硬性缺陷没销」。
+ *
+ * 四个源都已是结构化数组，本模块只做字段映射与稳定 id 生成，**不做文本解析**——靠正则
+ * 读中文报告会在规则改名或措辞调整时静默少算。读不到数组时该源记为「未提供结构化
+ * 结果」并出现在 `sourcesMissing`，不当作「无问题」。
+ *
+ * 跨轮销账需要上一轮制品，制品存储由块 D 提供；`__artifacts.previous_ledger` 缺失时按
+ * 单轮处理，本模块不依赖块 D。
+ */
+
+import {
+  degraded,
+  type Atom,
+  type PipelineState,
+  type StageExecuteInput,
+  type StageHandler,
+} from '@deepseek-ai/dsh-patent-core'
+import { asRecord } from '@deepseek-ai/dsh-value'
+
+/** 账本收录的检查源。 */
+export type ResponseLedgerSource = 'response-check' | 'adversary-review' | 'amendment-basis' | 'claim-lint'
+
+/** 一条来自某个检查源的 finding，已归一为账本条目。 */
+export type ResponseLedgerFinding = {
+  /** 稳定标识：跨轮折叠按它对齐，不随措辞变化。 */
+  findingId: string
+  /** 产生该 finding 的检查源。 */
+  source: ResponseLedgerSource
+  /** 法条或规范依据。 */
+  provision?: string
+  /** 定位（权项号、行号或法条编号）。 */
+  locator?: string
+  /** 面向代理师的可读说明。 */
+  detail: string
+  /** 是否阻断交付。 */
+  severity: 'block' | 'warn'
+}
+
+/** 一条账本条目的跨轮状态。 */
+export type ResponseLedgerEntry = ResponseLedgerFinding & {
+  /** 首次出现的轮次。 */
+  firstRound: number
+  /** 最近一次出现的轮次。 */
+  lastSeenRound: number
+  /** 上一轮出现过且本轮仍在。 */
+  persisting: boolean
+}
+
+/** 账本汇总。 */
+export type ResponseLedgerSummary = {
+  /** 参与折叠的答复轮次：有上一轮制品时大于 1，否则为 1。 */
+  roundCount: number
+  /** 本轮全部条目。 */
+  entries: ResponseLedgerEntry[]
+  /** 上一轮有、本轮没有的条数（`roundCount > 1` 时有意义）。 */
+  resolved: number
+  /** 上一轮有、本轮仍有的条数。 */
+  persisting: number
+  /** 本轮新增的条数。 */
+  introduced: number
+  /** 仍未销账的 block 级条数。 */
+  blockingOpen: number
+  /** `blockingOpen === 0`。 */
+  passed: boolean
+  /** 未提供结构化结果、因而未参与折叠的源。 */
+  sourcesMissing: ResponseLedgerSource[]
+}
+
+/** 读取一个状态键的数组值；不是数组（含缺失）时返回 undefined。 */
+function readArray(state: PipelineState, key: string): unknown[] | undefined {
+  const value = state[key]
+  return Array.isArray(value) ? value : undefined
+}
+
+/** 读取值为对象时的字段。 */
+function field(record: Record<string, unknown>, key: string): unknown {
+  return record[key]
+}
+
+/** 把未知值读成字符串；非字符串或空串时返回 undefined。 */
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined
+}
+
+/** 把未知值读成字符串数组，供 locator 拼接；权项号在源数据里是数字，一并转成文本。 */
+function textList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.flatMap(entry => (
+      typeof entry === 'string' ? [entry] : typeof entry === 'number' ? [String(entry)] : []
+    ))
+    : []
+}
+
+/**
+ * 把一个违规数组映射为 finding。
+ *
+ * 合规与表达质量两个通道的条目字段相同，只有定级不同，故由调用方给出 severity。
+ * @param entries - 违规数组；缺失时返回空数组。
+ * @param severity - 该通道的定级。
+ * @returns 归一后的 finding。
+ */
+function violationFindings(
+  entries: readonly unknown[] | undefined,
+  severity: ResponseLedgerFinding['severity'],
+): ResponseLedgerFinding[] {
+  const findings: ResponseLedgerFinding[] = []
+  for (const entry of entries ?? []) {
+    const record = asRecord(entry)
+    if (record === null) continue
+    const ruleId = text(field(record, 'ruleId'))
+    if (ruleId === undefined) continue
+    const legalBasis = text(field(record, 'legalBasis'))
+    findings.push({
+      findingId: `oa:${ruleId}`,
+      source: 'response-check',
+      ...(legalBasis === undefined ? {} : { provision: legalBasis }),
+      detail: text(field(record, 'message')) ?? `${ruleId} 违规`,
+      severity,
+    })
+  }
+  return findings
+}
+
+/**
+ * 读取答复规范检查的两类违规。
+ *
+ * 合规通道的违规阻断交付，表达质量通道只提示——`response-check` 已按通道分开写出两个
+ * 键，本模块据此定级，不重新判定通道归属。
+ * @param state - 阶段执行态。
+ * @returns 两类 finding，以及合规通道是否提供了结构化结果。
+ */
+function fromResponseCheck(state: PipelineState): {
+  findings: ResponseLedgerFinding[]
+  complianceProvided: boolean
+} {
+  const compliance = readArray(state, 'response_check_violations')
+  const findings = [
+    ...violationFindings(compliance, 'block'),
+    ...violationFindings(readArray(state, 'response_concision_violations'), 'warn'),
+  ]
+  return { findings, complianceProvided: compliance !== undefined }
+}
+
+/**
+ * 读取换位审查的争议点。
+ *
+ * 只收分歧与基线遗漏两类：`agreement` 表示对立审查员认可该争点的处理，不是缺陷。
+ * @param state - 阶段执行态。
+ * @returns 归一后的 finding。
+ */
+function fromAdversaryReview(state: PipelineState): ResponseLedgerFinding[] {
+  const findings: ResponseLedgerFinding[] = []
+  for (const entry of readArray(state, 'adversary_review_disputes') ?? []) {
+    const record = asRecord(entry)
+    if (record === null) continue
+    const relation = text(field(record, 'relation'))
+    if (relation === undefined || relation === 'agreement') continue
+    const statute = text(field(record, 'statute'))
+    const claims = textList(field(record, 'claims'))
+    const point = text(field(record, 'point')) ?? '对立审查员提出未处理的争点'
+    const locator = claims.length === 0 ? undefined : `权利要求 ${claims.join('、')}`
+    findings.push({
+      findingId: `adv:${statute ?? 'unknown'}@${claims.join(',') || 'document'}`,
+      source: 'adversary-review',
+      ...(statute === undefined ? {} : { provision: statute }),
+      ...(locator === undefined ? {} : { locator }),
+      detail: point,
+      severity: 'warn',
+    })
+  }
+  return findings
+}
+
+/**
+ * 读取修改依据检查的违规。
+ * @param state - 阶段执行态。
+ * @returns 归一后的 finding。
+ */
+function fromAmendmentBasis(state: PipelineState): ResponseLedgerFinding[] {
+  return (readArray(state, 'amendment_basis_violations') ?? []).flatMap((entry) => {
+    const record = asRecord(entry)
+    if (record === null) return []
+    const claimNo = text(field(record, 'claimNo'))
+    return [{
+      findingId: `amend:${claimNo ?? 'document'}`,
+      source: 'amendment-basis' as const,
+      provision: '专利法第33条',
+      ...(claimNo === undefined ? {} : { locator: `权利要求 ${claimNo}` }),
+      detail: text(field(record, 'detail')) ?? '修改后权项的新增特征未记载于原申请文件',
+      severity: 'block' as const,
+    }]
+  })
+}
+
+/**
+ * 读取权项形式检查的发现。
+ *
+ * 首期 severity 记 warn，与 `legal_gaps` 的该项口径一致。
+ * @param state - 阶段执行态。
+ * @returns 归一后的 finding。
+ */
+function fromClaimLint(state: PipelineState): ResponseLedgerFinding[] {
+  return (readArray(state, 'claim_lint_findings') ?? []).flatMap((entry) => {
+    const record = asRecord(entry)
+    if (record === null) return []
+    const rule = text(field(record, 'rule'))
+    if (rule === undefined) return []
+    const claim = field(record, 'claim')
+    const claimText = typeof claim === 'number' ? String(claim) : undefined
+    const severity = text(field(record, 'severity'))
+    const basis = text(field(record, 'basis'))
+    return [{
+      findingId: `lint:${rule}@${claimText ?? 'document'}`,
+      source: 'claim-lint' as const,
+      ...(basis === undefined ? {} : { provision: basis }),
+      ...(claimText === undefined ? {} : { locator: `权利要求 ${claimText}` }),
+      detail: text(field(record, 'message')) ?? `${rule} 形式缺陷`,
+      severity: severity === 'error' ? 'block' as const : 'warn' as const,
+    }]
+  })
+}
+
+/**
+ * 把四个源折叠成一份账本。
+ * @param state - 阶段执行态。
+ * @returns 汇总；跨轮字段在单轮时为 1/0。
+ */
+export function foldResponseLedger(state: PipelineState): ResponseLedgerSummary {
+  const sourcesMissing: ResponseLedgerSource[] = []
+  const responseCheck = fromResponseCheck(state)
+  if (!responseCheck.complianceProvided) sourcesMissing.push('response-check')
+  for (const [source, key] of [
+    ['adversary-review', 'adversary_review_disputes'],
+    ['amendment-basis', 'amendment_basis_violations'],
+    ['claim-lint', 'claim_lint_findings'],
+  ] as const) {
+    if (readArray(state, key) === undefined) sourcesMissing.push(source)
+  }
+
+  const findings = [
+    ...responseCheck.findings,
+    ...fromAdversaryReview(state),
+    ...fromAmendmentBasis(state),
+    ...fromClaimLint(state),
+  ]
+  const entries: ResponseLedgerEntry[] = findings.map(finding => ({
+    ...finding,
+    firstRound: 1,
+    lastSeenRound: 1,
+    persisting: false,
+  }))
+  const blockingOpen = entries.filter(entry => entry.severity === 'block').length
+  return {
+    roundCount: 1,
+    entries,
+    resolved: 0,
+    persisting: 0,
+    introduced: entries.length,
+    blockingOpen,
+    passed: blockingOpen === 0,
+    sourcesMissing,
+  }
+}
+
+/** 把账本渲染成可读报告。 */
+function renderLedger(summary: ResponseLedgerSummary): string {
+  const lines = [
+    summary.passed
+      ? `答复账本：无阻断项（共 ${summary.entries.length} 条，其中 warning ${summary.entries.length - summary.blockingOpen} 条）`
+      : `答复账本：${summary.blockingOpen} 条阻断项未销账（共 ${summary.entries.length} 条）`,
+  ]
+  for (const entry of summary.entries) {
+    const where = entry.locator === undefined ? '' : `${entry.locator}｜`
+    lines.push(`- [${entry.severity}] ${entry.source}｜${where}${entry.findingId}：${entry.detail}`)
+  }
+  if (summary.sourcesMissing.length > 0) {
+    lines.push(`- 未提供结构化结果、未参与折叠：${summary.sourcesMissing.join('、')}`)
+  }
+  return lines.join('\n')
+}
+
+/** response-ledger 原子：多源 finding 的销账矩阵（确定性，不调用模型）。 */
+export const responseLedgerAtom: Atom = {
+  name: 'response-ledger',
+  description: '答复合规账本（确定性）：把答复规范检查、换位审查、修改依据检查与权项形式检查的 finding 按稳定 id 折叠成销账矩阵，给出仍未销账的 block 级条数',
+  category: 'gate',
+  inputSchema: [
+    'response_check_violations',
+    'response_concision_violations',
+    'adversary_review_disputes',
+    'amendment_basis_violations',
+    'claim_lint_findings',
+  ],
+  outputSchema: ['response_ledger_report', 'response_ledger_passed', 'response_ledger_matrix'],
+}
+
+/** response-ledger 阶段处理器：折叠四个检查源的 finding。 */
+export class ResponseLedgerHandler implements StageHandler {
+  readonly name = 'response-ledger'
+  readonly category = 'gate' as const
+
+  /**
+   * 折叠四个检查源的 finding。
+   * @param input - 阶段执行输入；`state` 携带四个源的输出键。
+   * @returns `response_ledger_report`（主输出）、`response_ledger_passed` 与账本矩阵。
+   */
+  // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
+  async execute(input: StageExecuteInput): Promise<PipelineState> {
+    const summary = foldResponseLedger(input.state)
+    if (summary.sourcesMissing.length === 4) {
+      return degraded('response-ledger', '四个检查源都没有结构化结果；账本无从折叠，本轮不产出判定')
+    }
+    return {
+      response_ledger_report: renderLedger(summary),
+      response_ledger_passed: summary.passed,
+      response_ledger_matrix: summary,
+    }
+  }
+}

@@ -247,6 +247,22 @@ const CLAIM_LINT_CHECK: LegalGapCheckpoint = {
   revisionTarget: false,
 }
 
+/**
+ * 答复合规账本。
+ *
+ * severity 记 warn：账本把各检查的 finding 汇总成销账矩阵，首期只报告残余阻断项，
+ * 不翻转 `legal_gaps_passed`。反哺目标关掉——残余项要靠改稿消化，不是补提事实。
+ */
+const RESPONSE_LEDGER_CHECK: LegalGapCheckpoint = {
+  id: 'response-ledger',
+  provision: '答复撰写规范：多源检查的销账与残余阻断项',
+  label: '答复账本：block 级 finding 是否仍有未销账项',
+  severity: 'warn',
+  assessKeys: ['response_ledger_report'],
+  failureKey: 'response_ledger_passed',
+  revisionTarget: false,
+}
+
 /** 各案件类型的法条检查清单；顺序即报告顺序。 */
 export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoint[]> = {
   novelty: [
@@ -343,6 +359,7 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     },
     AMENDMENT_BASIS_CHECK,
     CLAIM_LINT_CHECK,
+    RESPONSE_LEDGER_CHECK,
     {
       // 换位审查：确定性骨架可假阳性，故 severity 记 warn——不翻转 legal_gaps_passed，
       // 但失败会出现在汇总里，避免「gate 从不拒绝」的空跑。反哺目标关掉：关键词缺口

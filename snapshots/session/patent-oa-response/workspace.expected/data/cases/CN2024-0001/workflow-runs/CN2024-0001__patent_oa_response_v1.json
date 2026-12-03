@@ -122,6 +122,14 @@
       "atom": "claim-lint"
     },
     {
+      "stageId": "response_ledger",
+      "strategy": "chain",
+      "output": "",
+      "degraded": true,
+      "retries": 3,
+      "atom": "response-ledger"
+    },
+    {
       "stageId": "legal_gaps",
       "strategy": "chain",
       "output": "法条缺口汇总结论：22条3款的技术启示论证与26条4款的清楚性修改均已落实，未发现遗漏的驳回理由或其他需要答复的法条缺口。",
@@ -146,7 +154,8 @@
     "tighten",
     "slop_gate",
     "adversary-review",
-    "claim_lint"
+    "claim_lint",
+    "response_ledger"
   ],
-  "summary": "工作流 patent_oa_response_v1（审查意见答复）: 8/16 阶段完成，降级阶段: dispute-framing、dispute-framing-refine、adversary-model、generate_keywords、tighten、slop_gate、adversary-review、claim_lint"
+  "summary": "工作流 patent_oa_response_v1（审查意见答复）: 8/17 阶段完成，降级阶段: dispute-framing、dispute-framing-refine、adversary-model、generate_keywords、tighten、slop_gate、adversary-review、claim_lint、response_ledger"
 }

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/patent-oa-response-ledger/guide.md
+/:
+  en: e9afb5de1bfecf5c
+  zh: ca666b2cc3442c10
+/office-action-responses-gain-a-compliance-ledger:
+  en: e84118e501f1d314
+  zh: eee5f8032c8ebcfb
+/office-action-responses-gain-a-compliance-ledger/change:
+  en: 55bc95fec05189ee
+  zh: e85550ed460508ae
+/office-action-responses-gain-a-compliance-ledger/migration:
+  en: 7a9d953e74f1f152
+  zh: 62cbadd7d3c2cb3a

@@ -41,6 +41,7 @@ import { draftSpecificationAtom, DraftSpecificationHandler } from '../src/atoms/
 import { figureAnalysisAtom, FigureAnalysisHandler } from '../src/atoms/figure-analysis.ts'
 import { specCheckAtom, SpecCheckHandler } from '../src/atoms/spec-check.ts'
 import { responseCheckAtom, ResponseCheckHandler } from '../src/atoms/response-check.ts'
+import { responseLedgerAtom, ResponseLedgerHandler } from '../src/atoms/response-ledger.ts'
 import { eligibilityAtom, EligibilityHandler } from '../src/atoms/eligibility.ts'
 import { legalGapsAtom, LegalGapsHandler } from '../src/atoms/legal-gaps.ts'
 import { admissibilityAtom, AdmissibilityHandler } from '../src/atoms/admissibility.ts'
@@ -61,6 +62,8 @@ globalAtomRegistry.register(specCheckAtom)
 globalStageHandlerRegistry.register(new SpecCheckHandler())
 globalAtomRegistry.register(responseCheckAtom)
 globalStageHandlerRegistry.register(new ResponseCheckHandler())
+globalAtomRegistry.register(responseLedgerAtom)
+globalStageHandlerRegistry.register(new ResponseLedgerHandler())
 globalAtomRegistry.register(eligibilityAtom)
 globalStageHandlerRegistry.register(new EligibilityHandler())
 globalAtomRegistry.register(legalGapsAtom)

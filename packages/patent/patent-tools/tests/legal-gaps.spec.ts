@@ -83,6 +83,8 @@ describe('legal-gaps 原子', () => {
         amendment_basis_scope: '原始权利要求书、原说明书',
         claim_lint_report: '检查对象：本次修改后的权利要求\n结论：通过',
         claim_lint_passed: true,
+        response_ledger_report: '答复账本：无阻断项（共 0 条）',
+        response_ledger_passed: true,
         adversary_review_report: '论证强度：充分；整体置信度：80.0%',
         adversary_review_passed: true,
       },
@@ -204,6 +206,8 @@ describe('legal-gaps 原子', () => {
         amendment_basis_passed: true,
         claim_lint_report: '检查对象：本次修改后的权利要求\n结论：通过',
         claim_lint_passed: true,
+        response_ledger_report: '答复账本：无阻断项（共 0 条）',
+        response_ledger_passed: true,
         adversary_review_report: '论证强度：充分',
         adversary_review_passed: true,
       },
@@ -262,10 +266,11 @@ describe('legal-gaps 原子', () => {
       'response-concision',
       'amendment-basis',
       'claim-lint',
+      'response-ledger',
       'adversary-review',
     ])
     const report = String(out['legal_gaps_report'])
-    expect(report).toContain('5 项未评估')
+    expect(report).toContain('6 项未评估')
     expect(report).toContain('专利法第26条第3款')
     expect(report).toContain('专利法第33条')
     expect(report).toContain('换位审查')

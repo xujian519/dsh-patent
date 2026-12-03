@@ -19,7 +19,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/workflow-helpers
  */
 
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { recordFlag, recordString, recordText } from './json-read.ts'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
@@ -47,6 +47,7 @@ import {
   type WorkflowStageResult,
 } from '@deepseek-ai/dsh-patent-core'
 import { JsonFileWorkflowRunStore, runWorkflow, workflowManifestToMermaid } from '@deepseek-ai/dsh-patent-workflow'
+import { backfillArtifacts, createArtifactCollector } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { PatentAgent } from '@deepseek-ai/dsh-patent-workflow'
 import { createNuoSearchProvider } from '@deepseek-ai/dsh-patent-data'
 import { PatentToolError } from '../../error.ts'
@@ -140,8 +141,18 @@ interface WorkflowRunPersistTarget {
   runsDir: string
   /** Case outputs directory receiving the plan selection. */
   outputsDir: string
+  /** Case root: parent of `workflow-runs/`, holding the case-level `artifacts/` store. */
+  caseDir: string
   /** Filesystem-safe run key (<caseKey>__<manifestId>). */
   runId: string
+}
+
+/** Artifact collection bound to one resolved case target. */
+interface WorkflowRunArtifacts {
+  /** Case persistence target the collector writes under. */
+  target: WorkflowRunPersistTarget
+  /** Collector whose callback receives every completed stage. */
+  collector: ReturnType<typeof createArtifactCollector>
 }
 
 /**
@@ -160,9 +171,11 @@ export function resolveRunPersistTarget(
 ): WorkflowRunPersistTarget | undefined {
   if (caseId === undefined) return undefined
   const base = `${caseKeyOf(caseId)}__${manifestId}`
+  const runsDir = resolveWorkflowRunsDir(caseId, cwd)
   return {
-    runsDir: resolveWorkflowRunsDir(caseId, cwd),
+    runsDir,
     outputsDir: resolveCaseOutputsDir(caseId, cwd),
+    caseDir: dirname(runsDir),
     runId: planId === undefined ? base : `${base}__${planId.slice(-12)}`,
   }
 }
@@ -296,6 +309,16 @@ export async function runWorkflowWithPersist(
       persistTarget = { ...baseTarget, runId: await allocateResumeRunId(store, baseTarget.runId) }
     }
   }
+  const artifactState = persistTarget === undefined
+    ? undefined
+    : {
+      target: persistTarget,
+      collector: createArtifactCollector({
+        caseDir: persistTarget.caseDir,
+        manifestId: manifest.id,
+        runId: persistTarget.runId,
+      }),
+    }
   const options: WorkflowRunOptions = {
     handlers: opts.handlers,
     atoms: opts.atoms,
@@ -303,6 +326,7 @@ export async function runWorkflowWithPersist(
     /* v8 ignore next -- every caller passes an AbortSignal through. */
     ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}),
+    ...(artifactState !== undefined ? { onStageOutput: artifactState.collector.onStageOutput } : {}),
     ...(persistTarget !== undefined && store !== undefined
       ? { persist: store, runId: persistTarget.runId }
       : {}),
@@ -315,7 +339,38 @@ export async function runWorkflowWithPersist(
   const result = opts.run === undefined
     ? await runWorkflow(manifest, ctx, executor, options)
     : await opts.run(manifest, ctx, executor, options, opts.agent)
+  const warnings = await flushRunArtifacts(artifactState, manifest.id, resumeFrom, resume)
+  if (warnings.length > 0) {
+    result.warnings = [...(result.warnings ?? []), ...warnings]
+  }
   return { result, persistTarget, ...(resume !== undefined ? { resume } : {}) }
+}
+
+/**
+ * Flush queued artifact writes and backfill stages skipped by a resumed run.
+ * @param artifacts - collector bound to the resolved case target; undefined without a case id.
+ * @param manifestId - manifest id written into backfilled artifact metadata.
+ * @param resumeFrom - previous interrupted run when this run resumed.
+ * @param resume - resume source identity when this run resumed.
+ * @returns non-fatal warnings; empty when every write succeeded or no collector exists.
+ */
+async function flushRunArtifacts(
+  artifacts: WorkflowRunArtifacts | undefined,
+  manifestId: string,
+  resumeFrom: WorkflowRunResult | undefined,
+  resume: WorkflowRunResume | undefined,
+): Promise<string[]> {
+  if (artifacts === undefined) return []
+  const warnings = await artifacts.collector.flush()
+  if (resumeFrom !== undefined && resume !== undefined) {
+    warnings.push(...await backfillArtifacts({
+      caseDir: artifacts.target.caseDir,
+      manifestId,
+      sourceRunId: resume.fromRunId,
+      resumeFrom,
+    }))
+  }
+  return warnings
 }
 
 /** Options for assembling the tail text of a workflow-run result. */

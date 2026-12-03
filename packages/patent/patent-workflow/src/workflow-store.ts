@@ -238,6 +238,8 @@ export function parseWorkflowRunResult(raw: string, file: string): WorkflowRunRe
 
   const persistWarning = readOptionalNonEmptyString(record, 'persistWarning')
   if (persistWarning === null) throw invalid('persistWarning must be a non-empty string')
+  const warnings = optionalStringArray(record, 'warnings')
+  if (warnings === null) throw invalid('warnings must be an array of non-empty strings')
 
   const rawLedger = record['evidenceLedger']
   const evidenceLedger = rawLedger === undefined ? undefined : parseEvidenceLedger(rawLedger, invalid)
@@ -264,6 +266,7 @@ export function parseWorkflowRunResult(raw: string, file: string): WorkflowRunRe
     ...(interrupted !== undefined ? { interrupted } : {}),
     ...(recovery !== undefined ? { recovery } : {}),
     ...(persistWarning !== undefined ? { persistWarning } : {}),
+    ...(warnings !== undefined ? { warnings } : {}),
     ...(evidenceLedger !== undefined ? { evidenceLedger } : {}),
     ...(revisions !== undefined ? { revisions } : {}),
     ...(revisionsTruncated !== undefined ? { revisionsTruncated } : {}),

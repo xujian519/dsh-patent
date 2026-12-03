@@ -14,6 +14,7 @@ kind: "package-reference"
 ## 目录
 
 - [服务](#service)
+- [制品](#artifacts)
 - [案卷问题条目](#case-docket-issues)
 - [审批接线](#approval-wiring)
 - [配置](#configuration)
@@ -51,6 +52,13 @@ kind: "package-reference"
 ### loggedPatentModel(port, agent, context)
 
 包装专利模型端口，使其服务的每次调用向 `agent.session` 追加一条 `patent/model-call` 事件，记录调用点、manifest、provider 路由、token 用量与可见输出文本。agent loop 自己的调用记为 `request/*` 与 `assistant/*`；专利工具在函数体内发起的模型调用两者皆无，请求因此对会话日志不可见，keyless 回放也无法重建调用次序。请求侧无需自己的记录即可重建：工具调用的入参已入日志，manifest 与该轮各阶段产出共同构成提示词。流中途失败，或消费方提前停止时，仍追加已经产出的文本，并设置 `truncated: true`。流正常结束则不带 `truncated`。keyless 回放把截断记录当作抛错，接在这段文本之后，因此这段前缀不会被当成正常结束回放。无 agent 时（直接库调用、单测）原样返回端口。
+
+<a id="artifacts"></a>
+## 制品
+
+带 `caseId` 的 manifest 运行会把具名中间产物收集到 `<caseDir>/artifacts/`（与 `workflow-runs/` 平级）：`<名称>@<12 位 sha256>.md` 存正文，`index.json` 存元数据。制品按案件聚合，因为后续运行只拿得到 `name@digest`，不知道产出 run id；run id 又是案件与 manifest 的确定值。输入白名单六类：`claims_draft`、`spec_draft`、`claim_strategy`、`feature_table`、`search_summary`、`response_plan`；store 另接受 `oa_previous_claims` 与 `oa_previous_claim_strategy`，供答复链写回。`spec_draft` 读取 state 键 `specification`。写入是原子的，同内容幂等，空值不落盘。
+
+`runWorkflow` 新增只读回调 `options.onStageOutput(stageId, state)`，在阶段输出合并进共享 state 后调用。回调抛错写入结果的 `warnings`，不改变阶段成败或完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。没有 `caseId` 的运行不写制品。
 
 <a id="case-docket-issues"></a>
 ## 案卷问题条目

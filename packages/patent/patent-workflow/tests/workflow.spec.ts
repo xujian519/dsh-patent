@@ -664,3 +664,71 @@ describe('runWorkflow — 阶段输入范围留痕', () => {
     expect(result.stages[0]?.inputScope).toBeUndefined()
   })
 })
+
+describe('runWorkflow — onStageOutput', () => {
+  it('calls the read-only callback after the stage output is merged into state', async () => {
+    const seen: Array<{ stageId: string; state: Readonly<PipelineState> }> = []
+    const result = await runWorkflow(
+      manifest('on-stage-output', [stage('a')]),
+      { input: 'x' },
+      async () => 'A',
+      {
+        onStageOutput: (stageId, state) => {
+          seen.push({ stageId, state })
+        },
+      },
+    )
+    expect(result.completed).toBe(true)
+    expect(result.warnings).toBeUndefined()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.stageId).toBe('a')
+    expect(seen[0]!.state['a']).toBe('A')
+  })
+
+  it('records a thrown callback error as a warning and keeps the stage completed', async () => {
+    const failure = await runWorkflow(
+      manifest('on-stage-output-error', [stage('a')]),
+      { input: 'x' },
+      async () => 'A',
+      { onStageOutput: () => { throw new Error('boom') } },
+    )
+    expect(failure.completed).toBe(true)
+    expect(failure.warnings).toEqual(['阶段 a 的制品导出失败: boom'])
+
+    const nonError = await runWorkflow(
+      manifest('on-stage-output-non-error', [stage('a')]),
+      { input: 'x' },
+      async () => 'A',
+      { onStageOutput: () => { throw 'plain' } },
+    )
+    expect(nonError.warnings).toEqual(['阶段 a 的制品导出失败: plain'])
+  })
+
+  it('calls the callback for each stage in a parallel window', async () => {
+    const handlers = new StageHandlerRegistry()
+    handlers.register({
+      name: 'extract',
+      category: 'extract',
+      execute: async () => ({ out: 'ok' }),
+    })
+    const seen: string[] = []
+    const result = await runWorkflow(
+      manifest('parallel-on-stage-output', [
+        stage('a', { atom: 'extract' }),
+        stage('b', { atom: 'extract' }),
+      ]),
+      { input: 'x' },
+      okExecutor,
+      {
+        atoms: atomRegistry(['extract']),
+        handlers,
+        maxParallelStages: 2,
+        onStageOutput: (stageId) => {
+          seen.push(stageId)
+        },
+      },
+    )
+    expect(result.completed).toBe(true)
+    expect(seen.sort()).toEqual(['a', 'b'])
+  })
+})

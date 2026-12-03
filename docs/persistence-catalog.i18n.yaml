@@ -9,8 +9,8 @@
   en: 1387c4505dde2faf
   zh: 48570fa1c13d6910
 /session-persistence-event-catalog/persistence-type-fingerprints:
-  en: 7e2d4a12a2393c69
-  zh: 5130323831735c1a
+  en: 6f301bf9281daa69
+  zh: f5d7069fe3cda201
 /session-persistence-event-catalog/event-envelope:
   en: 06295081308718f6
   zh: fe03d5861148691b
@@ -1623,11 +1623,11 @@
   en: bea70760e2bca85b
   zh: cea146f79e4cc7ce
 /session-persistence-event-catalog/resolved-persistence-types/patentteamsteamdeleteddata:
-  en: 26d77feafbe1e7b8
-  zh: 4f62be5984da2620
+  en: 0bb3e454ab6e3d99
+  zh: 123c00731a971179
 /session-persistence-event-catalog/resolved-persistence-types/patentworkflowrunevent:
-  en: c9c77e6f74d57960
-  zh: edb6f228fed0c583
+  en: b585aadd0bff3b53
+  zh: a6cf70b40a70dfe9
 /session-persistence-event-catalog/resolved-persistence-types/pipelinestate:
   en: 6059f5fea12dbfaf
   zh: 9c15167064ee856a
@@ -1872,17 +1872,17 @@
   en: 9efb34ef00eb4ca0
   zh: 28764e552ab8771e
 /session-persistence-event-catalog/resolved-persistence-types/workflowinterrupt:
-  en: 98c4f2b7cc2d1e45
-  zh: 3779f6e0b11db0fe
+  en: 5d7d2c550aad4e19
+  zh: 9988723788976f14
 /session-persistence-event-catalog/resolved-persistence-types/workflowmaterialsummary:
-  en: 09afe6151db7397d
-  zh: b0d0ed3e16fe9f88
+  en: 7dbf12969ae0e8ce
+  zh: f46765ffd1886f16
 /session-persistence-event-catalog/resolved-persistence-types/workflowrunrecovery:
-  en: 8de57bae9dcaba4f
-  zh: 70541f27a5fc1185
+  en: 63c80696c5f56a58
+  zh: 9bcb58ae58fc933f
 /session-persistence-event-catalog/resolved-persistence-types/workflowstageresult:
-  en: f15d20bb2f27d45e
-  zh: 59ed159bf8416fa6
+  en: 17d941a99f3ebb29
+  zh: 72f77532ad11ebbf
 /session-persistence-event-catalog/resolved-persistence-types/workflowstageresult~2:
   en: 9a0bbdc586b3ba3b
   zh: 2af20ed5e3d4da7f
@@ -2832,11 +2832,11 @@
   en: 8ed6fc9b39cfd442
   zh: 9f831fb07a979c76
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-plantask:
-  en: c0c4a0e0fcaa949e
-  zh: 444146c3dfcdaa7f
+  en: 17488e936833a951
+  zh: 98c4861f593d2f91
 /session-persistence-event-catalog/resolved-persistence-types/type-patent-workflow-run:
-  en: be643e6cf3e8646d
-  zh: 24d3e735f76a724c
+  en: a56fad094d49eba9
+  zh: ce0c798eb8f803e9
 /session-persistence-event-catalog/resolved-persistence-types/type-permission-preset:
   en: 965e836b012404b3
   zh: 0ab923cc8a41e7f2

@@ -297,6 +297,7 @@ describe('workflow-helpers', () => {
     const target = {
       runsDir: temp,
       outputsDir: join(temp, 'outputs'),
+      caseDir: temp,
       runId: 'case__patent_novelty_v1',
     }
     const manifest = builtinPatentManifests.find(m => m.id === 'patent_novelty_v1')
@@ -317,7 +318,7 @@ describe('workflow-helpers', () => {
     const filePath = join(temp, 'blocker')
     const { writeFile: wf } = await import('node:fs/promises')
     await wf(filePath, 'x')
-    const failed = await writeRunArtifacts({ runsDir: filePath, outputsDir: join(temp, 'outputs'), runId: 'x' }, manifest, result)
+    const failed = await writeRunArtifacts({ runsDir: filePath, outputsDir: join(temp, 'outputs'), caseDir: temp, runId: 'x' }, manifest, result)
     expect(failed).toContain('持久化失败:')
   })
 
@@ -345,7 +346,7 @@ describe('workflow-helpers', () => {
       signalSource: 'input',
       signalDigest: 'abcdef1234567890',
     }
-    const target = { runsDir: join(temp, 'workflow-runs'), outputsDir: join(temp, 'outputs'), runId: 'case__patent_novelty_v1' }
+    const target = { runsDir: join(temp, 'workflow-runs'), outputsDir: join(temp, 'outputs'), caseDir: temp, runId: 'case__patent_novelty_v1' }
 
     const note = await writeRunArtifacts(target, manifest, result, plan)
 

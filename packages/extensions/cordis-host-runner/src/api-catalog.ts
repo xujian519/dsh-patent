@@ -14321,7 +14321,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunOptions',
-    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
+    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
   },
   {
     name: 'WorkflowRunRecovery',
@@ -14329,7 +14329,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunResult',
-    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
+    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    warnings?: string[];\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
   },
   {
     name: 'WorkflowRunStore',

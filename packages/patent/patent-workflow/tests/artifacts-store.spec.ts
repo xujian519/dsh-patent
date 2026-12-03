@@ -1,0 +1,237 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  ARTIFACT_NAMES,
+  ArtifactError,
+  artifactDigest,
+  artifactRef,
+  getArtifact,
+  listArtifacts,
+  parseArtifactRef,
+  putArtifact,
+  type ArtifactMeta,
+  type ArtifactName,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import * as artifactBarrel from '../src/artifacts/index.ts'
+
+let caseDir: string | undefined
+
+afterEach(async () => {
+  if (caseDir !== undefined) {
+    await rm(caseDir, { recursive: true, force: true })
+    caseDir = undefined
+  }
+})
+
+async function makeCase(): Promise<string> {
+  caseDir = await mkdtemp(join(tmpdir(), 'dsh-artifacts-'))
+  return caseDir
+}
+
+function write(name: ArtifactName = 'claims_draft', text = '权利要求 1'): Parameters<typeof putArtifact>[1] {
+  return {
+    name,
+    text,
+    stageId: 'draft_claims',
+    manifestId: 'patent_disclosure_v1',
+    runId: 'case__patent_disclosure_v1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }
+}
+
+async function writeIndex(dir: string, value: unknown): Promise<void> {
+  const artifacts = join(dir, 'artifacts')
+  await mkdir(artifacts, { recursive: true })
+  await writeFile(join(artifacts, 'index.json'), JSON.stringify(value))
+}
+
+describe('artifact subpath barrel', () => {
+  it('re-exports the store and collector API', () => {
+    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(1)
+    expect(artifactBarrel.putArtifact).toBeTypeOf('function')
+    expect(artifactBarrel.getArtifact).toBeTypeOf('function')
+    expect(artifactBarrel.createArtifactCollector).toBeTypeOf('function')
+    expect(artifactBarrel.backfillArtifacts).toBeTypeOf('function')
+  })
+})
+
+describe('artifact refs', () => {
+  it('derives a 12-hex digest and parses the ref back', () => {
+    const digest = artifactDigest('权利要求 1')
+    expect(digest).toMatch(/^[0-9a-f]{12}$/)
+    expect(artifactRef('claims_draft', '权利要求 1')).toBe(`claims_draft@${digest}`)
+    expect(parseArtifactRef(`claims_draft@${digest}`)).toEqual({ name: 'claims_draft', digest })
+    expect(ARTIFACT_NAMES).toContain('claim_strategy')
+  })
+
+  it('rejects malformed refs and names outside the whitelist', () => {
+    expect(() => parseArtifactRef('claims_draft')).toThrow(ArtifactError)
+    expect(() => parseArtifactRef('claims_draft@ABCDEF123456')).toThrow(ArtifactError)
+    expect(() => parseArtifactRef('nope@abcdef123456')).toThrow(/不在白名单/)
+    try {
+      parseArtifactRef('nope@abcdef123456')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'invalid-name' })
+    }
+    try {
+      parseArtifactRef('claims_draft')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'invalid-ref' })
+    }
+  })
+})
+
+describe('artifact store', () => {
+  it('writes content and index, then reads it back by ref', async () => {
+    const dir = await makeCase()
+    const meta = await putArtifact(dir, write())
+    expect(meta).toMatchObject({
+      name: 'claims_draft',
+      ref: `claims_draft@${artifactDigest('权利要求 1')}`,
+      digest: artifactDigest('权利要求 1'),
+      bytes: new TextEncoder().encode('权利要求 1').length,
+      stageId: 'draft_claims',
+      manifestId: 'patent_disclosure_v1',
+      runId: 'case__patent_disclosure_v1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    expect(await readFile(join(dir, 'artifacts', `${meta.ref}.md`), 'utf8')).toBe('权利要求 1')
+    const index = JSON.parse(await readFile(join(dir, 'artifacts', 'index.json'), 'utf8')) as {
+      version: number
+      caseId: string
+      artifacts: ArtifactMeta[]
+    }
+    expect(index.version).toBe(1)
+    expect(index.caseId).toBe(dir.split('/').pop())
+    expect(index.artifacts).toEqual([meta])
+
+    await expect(getArtifact(dir, meta.ref)).resolves.toEqual({ text: '权利要求 1', meta })
+    await expect(listArtifacts(dir)).resolves.toEqual([meta])
+  })
+
+  it('is idempotent for the same content and appends a new digest for different content', async () => {
+    const dir = await makeCase()
+    const first = await putArtifact(dir, write())
+    const again = await putArtifact(dir, { ...write(), createdAt: '2026-02-02T00:00:00.000Z' })
+    expect(again).toEqual(first)
+    expect(await listArtifacts(dir)).toHaveLength(1)
+
+    const second = await putArtifact(dir, write('claims_draft', '权利要求 2'))
+    expect(second.digest).not.toBe(first.digest)
+    expect(await listArtifacts(dir)).toHaveLength(2)
+  })
+
+  it('rejects an empty body and a name outside the whitelist', async () => {
+    const dir = await makeCase()
+    await expect(putArtifact(dir, write('claims_draft', '  '))).rejects.toMatchObject({ code: 'empty-artifact' })
+    await expect(putArtifact(dir, write('nope' as ArtifactName))).rejects.toMatchObject({ code: 'invalid-name' })
+    await expect(listArtifacts(dir)).resolves.toEqual([])
+  })
+
+  it('reports a missing artifact and a content digest mismatch', async () => {
+    const dir = await makeCase()
+    await expect(getArtifact(dir, 'claims_draft@abcdef123456')).rejects.toMatchObject({ code: 'missing-artifact' })
+
+    const meta = await putArtifact(dir, write())
+    await writeFile(join(dir, 'artifacts', `${meta.ref}.md`), '被篡改的内容')
+    await expect(getArtifact(dir, meta.ref)).rejects.toMatchObject({ code: 'digest-mismatch' })
+  })
+
+  it('reads content by ref without an index and returns no meta', async () => {
+    const dir = await makeCase()
+    const meta = await putArtifact(dir, write())
+    const indexPath = join(dir, 'artifacts', 'index.json')
+    await rm(indexPath)
+    await expect(getArtifact(dir, meta.ref)).resolves.toEqual({ text: '权利要求 1' })
+    await expect(listArtifacts(dir)).resolves.toEqual([])
+  })
+
+  it('treats a corrupt index as empty for list and get', async () => {
+    const dir = await makeCase()
+    const meta = await putArtifact(dir, write())
+    await writeFile(join(dir, 'artifacts', 'index.json'), '{"version": 1,')
+    await expect(listArtifacts(dir)).resolves.toEqual([])
+    await expect(getArtifact(dir, meta.ref)).resolves.toEqual({ text: '权利要求 1' })
+  })
+
+  it('rejects an index path that is a directory', async () => {
+    const dir = await makeCase()
+    await mkdir(join(dir, 'artifacts', 'index.json'), { recursive: true })
+    await expect(listArtifacts(dir)).rejects.toMatchObject({ code: 'index-unreadable' })
+  })
+
+  it('detects a same-digest file whose content differs', async () => {
+    const dir = await makeCase()
+    const request = write()
+    const digest = artifactDigest(request.text)
+    await mkdir(join(dir, 'artifacts'), { recursive: true })
+    await writeFile(join(dir, 'artifacts', `claims_draft@${digest}.md`), '不同内容')
+    await expect(putArtifact(dir, request)).rejects.toMatchObject({ code: 'digest-mismatch' })
+  })
+
+  it('propagates a content-path filesystem error', async () => {
+    const dir = await makeCase()
+    const request = write()
+    const digest = artifactDigest(request.text)
+    await mkdir(join(dir, 'artifacts', `claims_draft@${digest}.md`), { recursive: true })
+    await expect(putArtifact(dir, request)).rejects.toBeInstanceOf(Error)
+    await expect(getArtifact(dir, `claims_draft@${digest}`)).rejects.toBeInstanceOf(Error)
+  })
+
+  it('serializes concurrent writes and recovers after a failed one', async () => {
+    const dir = await makeCase()
+    const [claims, spec] = await Promise.all([
+      putArtifact(dir, write('claims_draft', '权项')),
+      putArtifact(dir, write('spec_draft', '说明书')),
+    ])
+    expect((await listArtifacts(dir)).map(meta => meta.name).sort()).toEqual(['claims_draft', 'spec_draft'])
+    expect(claims.ref).not.toBe(spec.ref)
+
+    const failingCase = await mkdtemp(join(tmpdir(), 'dsh-artifacts-lock-'))
+    try {
+      await writeFile(join(failingCase, 'artifacts'), 'blocker')
+      const failures = await Promise.allSettled([putArtifact(failingCase, write()), putArtifact(failingCase, write('spec_draft', '说明书'))])
+      expect(failures.every(result => result.status === 'rejected')).toBe(true)
+      await rm(join(failingCase, 'artifacts'))
+      await expect(putArtifact(failingCase, write())).resolves.toMatchObject({ name: 'claims_draft' })
+    } finally {
+      await rm(failingCase, { recursive: true, force: true })
+    }
+  })
+
+  it('falls back to an empty index for malformed index shapes', async () => {
+    const dir = await makeCase()
+    const valid = await putArtifact(dir, write())
+    const variants: unknown[] = [
+      null,
+      [],
+      {},
+      { version: 2, caseId: 'x', artifacts: [] },
+      { version: 1, caseId: 1, artifacts: [] },
+      { version: 1, caseId: 'x', artifacts: {} },
+      { version: 1, caseId: 'x', artifacts: [null] },
+      { version: 1, caseId: 'x', artifacts: [{}] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, name: 'nope' }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, ref: 1 }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, digest: 1 }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, bytes: '1' }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, stageId: 1 }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, manifestId: 1 }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, runId: 1 }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, createdAt: 1 }] },
+      { version: 1, caseId: 'x', artifacts: [{ ...valid, recoveredFromRun: 1 }] },
+    ]
+    for (const variant of variants) {
+      await writeIndex(dir, variant)
+      await expect(listArtifacts(dir)).resolves.toEqual([])
+    }
+    await writeIndex(dir, {
+      version: 1,
+      caseId: 'x',
+      artifacts: [{ ...valid, recoveredFromRun: 'source-run' }],
+    })
+    await expect(listArtifacts(dir)).resolves.toMatchObject([{ recoveredFromRun: 'source-run' }])
+  })
+})

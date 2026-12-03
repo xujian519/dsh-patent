@@ -14,6 +14,7 @@ Service Definition for the patent execution pipeline (`ctx.patentWorkflow`): the
 ## Table of Contents
 
 - [Service](#service)
+- [Artifacts](#artifacts)
 - [Case-docket issues](#case-docket-issues)
 - [Approval wiring](#approval-wiring)
 - [Configuration](#configuration)
@@ -50,6 +51,13 @@ Decision entries for a plantask parked at awaiting_approval: `approve` resumes t
 ### loggedPatentModel(port, agent, context)
 
 Wraps a patent model port so every call it serves appends one `patent/model-call` event to `agent.session`, recording the call site, the manifest, the provider route, the token usage, and the visible output text. The agent loop logs its own calls as `request/*` + `assistant/*`; a model call a patent tool makes inside its body has neither, which leaves the request invisible to the log and the keyless replay unable to rebuild the call order. The request side stays reconstructable without a record of its own: the tool call's arguments are logged, and the manifest plus the run's stage outputs make up the prompt. A stream that fails mid-flight, or a consumer that stops early, still appends the text yielded so far and sets `truncated: true`. A stream that runs to completion omits `truncated`. Keyless replay serves a truncated record as a thrown call after that text, so the prefix is not replayed as a normal stop. Without an agent (direct library use, unit tests) the port is returned unchanged.
+
+<a id="artifacts"></a>
+## Artifacts
+
+A manifest run with a `caseId` collects named intermediate products under `<caseDir>/artifacts/`, a sibling of `workflow-runs/`: `<name>@<12-hex sha256>.md` holds the text and `index.json` holds the metadata. The store is case-level because a later run references a previous product as `name@digest` without knowing the producing run id, and the run id is deterministic per case and manifest. The six input names are `claims_draft`, `spec_draft`, `claim_strategy`, `feature_table`, `search_summary`, and `response_plan`; the store also accepts `oa_previous_claims` and `oa_previous_claim_strategy` for the response chain's write-back. `spec_draft` reads the `specification` state key. Writes are atomic, identical content is idempotent, and an empty stage value produces no file.
+
+`runWorkflow` accepts the read-only `options.onStageOutput(stageId, state)` callback after a stage output merges into shared state. A callback error is captured in the result's `warnings` and does not change stage success or completion. On a resume, stages skipped before the recovery point are backfilled from the recorded `stages[].output` and marked `recoveredFromRun`; structured keys that cannot be reconstructed from the main output remain partial. A run without a `caseId` writes no artifacts.
 
 ## Case-docket issues
 

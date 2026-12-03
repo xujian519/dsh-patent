@@ -328,6 +328,7 @@ export async function runWorkflowWithPersist(
         caseDir: persistTarget.caseDir,
         manifestId: manifest.id,
         runId: persistTarget.runId,
+        caseType: manifest.caseType,
       }),
     }
   const options: WorkflowRunOptions = {
@@ -350,7 +351,7 @@ export async function runWorkflowWithPersist(
   const result = opts.run === undefined
     ? await runWorkflow(manifest, ctx, executor, options)
     : await opts.run(manifest, ctx, executor, options, opts.agent)
-  const warnings = await flushRunArtifacts(artifactState, manifest.id, resumeFrom, resume)
+  const warnings = await flushRunArtifacts(artifactState, manifest.id, resumeFrom, resume, result.completed)
   if (warnings.length > 0) {
     result.warnings = [...(result.warnings ?? []), ...warnings]
   }
@@ -363,6 +364,7 @@ export async function runWorkflowWithPersist(
  * @param manifestId - manifest id written into backfilled artifact metadata.
  * @param resumeFrom - previous interrupted run when this run resumed.
  * @param resume - resume source identity when this run resumed.
+ * @param completed - whether the run finished its stages (false skips response closeout).
  * @returns non-fatal warnings; empty when every write succeeded or no collector exists.
  */
 async function flushRunArtifacts(
@@ -370,9 +372,10 @@ async function flushRunArtifacts(
   manifestId: string,
   resumeFrom: WorkflowRunResult | undefined,
   resume: WorkflowRunResume | undefined,
+  completed: boolean,
 ): Promise<string[]> {
   if (artifacts === undefined) return []
-  const warnings = await artifacts.collector.flush()
+  const warnings = await artifacts.collector.flush({ completed })
   if (resumeFrom !== undefined && resume !== undefined) {
     warnings.push(...await backfillArtifacts({
       caseDir: artifacts.target.caseDir,

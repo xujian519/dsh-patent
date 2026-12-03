@@ -39,6 +39,7 @@ import {
   formatResponsePlan,
   type ResponsePlanNotice,
 } from '../../../response/plan.ts'
+import { formatClaimDiffReport } from '../../../claim-diff/index.ts'
 import { isJsonRecord } from '../../../llm-json.ts'
 import { degraded } from './llm.ts'
 
@@ -169,10 +170,16 @@ export class GroundsHandler implements StageHandler {
 /** response-plan 原子：答复计划骨架（策略/必答段落/逐权项修改对照/缺口）。 */
 export const responsePlanAtom: Atom = {
   name: 'response-plan',
-  description: '答复计划骨架：策略摘要、逐理由必答段落、逐权项修改对照与缺口（纯函数，不调用模型）',
+  description: '答复计划骨架：策略摘要、逐理由必答段落、逐权项修改对照、上一轮修改事实与缺口（纯函数，不调用模型）',
   category: 'compare',
-  inputSchema: ['office_action', 'claims'],
-  outputSchema: ['response_plan', 'response_plan_summary'],
+  inputSchema: ['office_action', 'claims', 'previous_claims'],
+  outputSchema: [
+    'response_plan',
+    'response_plan_summary',
+    'response_diff_report',
+    'claims_changed',
+    'artifacts_missing',
+  ],
 }
 
 /** 类型守卫：值是否为已知的驳回理由（程序类型以外的状态由 `other` 表达）。 */
@@ -238,7 +245,9 @@ export class ResponsePlanHandler implements StageHandler {
   /**
    * 由 `office_action` 拼装答复计划；解析产出缺失或不可读时降级。
    * @param input - 阶段执行输入（state 携带解析产出与权利要求书）。
-   * @returns `response_plan`（输入层文本）与 `response_plan_summary`（策略摘要）两键。
+   * @returns `response_plan`（输入层文本）、`response_plan_summary`（策略摘要），
+   *   有上一轮权项时另带 `response_diff_report` 与 `claims_changed`；缺上一轮时带
+   *   `artifacts_missing`。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
@@ -258,12 +267,23 @@ export class ResponsePlanHandler implements StageHandler {
     }
     const read = readResponsePlanNotice(parsed)
     if (!read.ok) return degraded('response-plan', read.reason)
+    const claims = getStateString(state, 'claims')
+    const previousClaims = getStateString(state, 'previous_claims')
     const plan = buildResponsePlan(read.notice, {
-      independentClaims: detectIndependentClaims(getStateString(state, 'claims')),
+      independentClaims: detectIndependentClaims(claims.trim().length > 0 ? claims : previousClaims),
+      ...(claims.trim().length > 0 ? { currentClaims: claims } : {}),
+      ...(previousClaims.trim().length > 0 ? { previousClaims } : {}),
     })
     return {
       response_plan: formatResponsePlan(plan),
       response_plan_summary: plan.strategySummary,
+      ...(plan.claimDiff !== undefined
+        ? {
+          response_diff_report: formatClaimDiffReport(plan.claimDiff),
+          claims_changed: plan.claimsChanged === true,
+        }
+        : {}),
+      ...(plan.artifactsMissing.length > 0 ? { artifacts_missing: plan.artifactsMissing } : {}),
     }
   }
 }

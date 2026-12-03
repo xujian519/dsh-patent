@@ -14,7 +14,7 @@ function publishWorkspace(ctx: Context): void {
   ctx.provide(key, { workspaceRoot: process.cwd() })
 }
 
-/** The 40 tools registered by patent-tools (render_patent_document is owned by dsh-patent-document). */
+/** The 41 tools registered by patent-tools (render_patent_document is owned by dsh-patent-document). */
 const EXPECTED_TOOLS = [
   'patent_search',
   'patent_metadata',
@@ -57,6 +57,7 @@ const EXPECTED_TOOLS = [
   'knowledge_note_save',
   'workbench_link_patent_case',
   'matter_log_append',
+  'response_diff',
 ]
 
 /**
@@ -123,7 +124,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     expect(typeof tool.apply).toBe('function')
   })
 
-  it('registers all 40 tools via ctx.plugin (direct mount)', async () => {
+  it('registers all 41 tools via ctx.plugin (direct mount)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

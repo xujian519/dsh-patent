@@ -9,8 +9,8 @@
   en: e5554ba3906eb18a
   zh: 82f2293612b9000b
 /tool-schema-catalog/tool-package-map:
-  en: b48d30a1680a87ab
-  zh: 2945579643669307
+  en: 142aa54061d24065
+  zh: 5df6debaf50b3358
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -513,11 +513,14 @@
   en: 090a7029d4e4149f
   zh: f7fc78950adc0915
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/patent-workflow-run:
-  en: b9b93d5c21bc60a1
-  zh: ae5902151cef7cb3
+  en: 80440a63392bdd51
+  zh: f8b633dd75c6e81a
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/recognize-chemical-structure:
   en: d23cf293a4051b66
   zh: 1d8fbb3adc4c7be1
+/tool-schema-catalog/deepseek-ai-dsh-patent-tools/response-diff:
+  en: af013be736254265
+  zh: af013be736254265
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/review-patent-application:
   en: 9bba9bdaf08173ca
   zh: cc073a9d0d76d4e9

@@ -25,16 +25,21 @@ export type WorkflowArtifactInput = {
   ref: string
 }
 
-/** 制品名 → 注入工作流上下文的 state 键。 */
-const ARTIFACT_STATE_KEYS: Readonly<Record<ArtifactName, string>> = {
-  claims_draft: 'claims',
-  oa_previous_claims: 'claims',
-  spec_draft: 'previous_specification',
-  claim_strategy: 'previous_claim_strategy',
-  oa_previous_claim_strategy: 'previous_claim_strategy',
-  feature_table: 'previous_feature_table',
-  search_summary: 'previous_search_summary',
-  response_plan: 'previous_response_plan',
+/**
+ * 制品名 → 注入工作流上下文的 state 键。
+ *
+ * `oa_previous_claims` 同时供给 `previous_claims` 与 `claims`：`previous_claims`
+ * 供 response-plan 比对，`claims` 只是调用方没有显式传入本轮权项时的回退。
+ */
+const ARTIFACT_STATE_KEYS: Readonly<Record<ArtifactName, readonly string[]>> = {
+  claims_draft: ['claims'],
+  oa_previous_claims: ['previous_claims', 'claims'],
+  spec_draft: ['previous_specification'],
+  claim_strategy: ['previous_claim_strategy'],
+  oa_previous_claim_strategy: ['previous_claim_strategy'],
+  feature_table: ['previous_feature_table'],
+  search_summary: ['previous_search_summary'],
+  response_plan: ['previous_response_plan'],
 }
 
 /** 制品名 → 产出阶段；索引不可读、元数据缺席时用于回执兜底。 */
@@ -116,24 +121,28 @@ export async function resolveWorkflowArtifactInputs(
     if (parsed.name !== name) {
       throw invalid(`artifacts[${index}] 的 name "${name}" 与 ref "${ref}" 的制品名 "${parsed.name}" 不一致。`)
     }
-    const stateKey = ARTIFACT_STATE_KEYS[parsed.name]
-    const owner = stateOwners.get(stateKey)
-    if (owner !== undefined) {
-      throw invalid(`artifacts[${index}] 的 "${parsed.name}" 与 "${owner}" 都映射到 state 键 "${stateKey}"；同一 run 内只能提供其中一个。`)
+    const stateKeys = ARTIFACT_STATE_KEYS[parsed.name]
+    for (const stateKey of stateKeys) {
+      const owner = stateOwners.get(stateKey)
+      if (owner !== undefined) {
+        throw invalid(`artifacts[${index}] 的 "${parsed.name}" 与 "${owner}" 都映射到 state 键 "${stateKey}"；同一 run 内只能提供其中一个。`)
+      }
+      stateOwners.set(stateKey, parsed.name)
     }
-    stateOwners.set(stateKey, parsed.name)
     const loaded = await loadReference(caseDir, ref, index, parsed.name)
     resolved.push({
       name: parsed.name,
       digest: parsed.digest,
       stageId: loaded.meta?.stageId ?? ARTIFACT_PRODUCER_STAGES[parsed.name],
     })
-    // 调用方显式的本轮 claims 是权威输入；制品只作为回执出现，不覆盖它。
-    if (stateKey === 'claims' && options.claimsProvided) {
-      overridden.push({ name: parsed.name, digest: parsed.digest })
-      continue
+    let injected = false
+    for (const stateKey of stateKeys) {
+      // 调用方显式的本轮 claims 是权威输入；`previous_claims` 不受影响。
+      if (stateKey === 'claims' && options.claimsProvided) continue
+      state[stateKey] = loaded.text
+      injected = true
     }
-    state[stateKey] = loaded.text
+    if (!injected) overridden.push({ name: parsed.name, digest: parsed.digest })
   }
   return { state, resolved, overridden }
 }

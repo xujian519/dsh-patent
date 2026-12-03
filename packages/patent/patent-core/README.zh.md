@@ -130,7 +130,9 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 <a id="response-preparation"></a>
 ## 答复准备
 
-`buildResponsePlan(notice, { independentClaims })` 把通知书解析结果拼成答复骨架：每条驳回理由一段，带答复策略（争辩、修改或组合）与该段必须逐项回应的段落；修改类理由按（理由 × 通知书提到的权项）逐权项出一行修改对照，每行带修改动作（按独立/从属权利要求取值）与法条依据。`REJECTION_STRATEGY`、`REJECTION_AMENDMENT_ACTIONS`、`REJECTION_SECTIONS`、`REJECTION_BASIS` 是按驳回类型穷尽的闭集表，`summarizeStrategies` 渲染 `创造性→争辩、不清楚→修改` 摘要行。通知书无法确定的事报缺口而不假设：未识别到驳回条款、修改类理由未抽出任何权项编号、修改类驳回未点到任何独立权利要求。与上游的差异：修改对照表逐权项出行（上游只按受影响权项中最靠前的编号判动作，从属权利要求的动作从不生效），修改对象不可知时报缺口而不兜底权利要求 1。
+`diffClaims(previous, next)` 不调用模型比对两版权项：两侧都经 `parseClaimDocument` 切分，先按规范化正文、再按权项号配对，把每项归入 `added`、`removed`、`amended`、`renumbered` 或 `unchanged`。比对前权项引用中的编号替换为占位符，因此纯编号重排不会被重复计为删除加新增。`basisHint` 只在新增片段确实出现在上一轮权项里时给出 `claims`，其余保持 `unresolved`；它是 A33 检查的候选位置，不是结论。`formatClaimDiffReport` 把同一份报告渲染给模型，长权项正文截断为预览。
+
+`buildResponsePlan(notice, { independentClaims, currentClaims?, previousClaims? })` 把通知书解析结果拼成答复骨架：每条驳回理由一段，带答复策略（争辩、修改或组合）与该段必须逐项回应的段落；修改类理由按（理由 × 通知书提到的权项）逐权项出一行修改对照，每行带修改动作（按独立/从属权利要求取值）与法条依据。`currentClaims` 与 `previousClaims` 都能解析时，计划带 `claimDiff` 与 `claimsChanged`；两轮文本一致时清空通知书驱动的修改动作并声明本次未修改。没有可用的上一轮时报告 `artifactsMissing: ['oa_previous_claims']`（本轮文本缺失时为 `['claims']`），不编造上一轮内容；非空但解析不出权项时分别报 `previous-claims-unparseable` 或 `current-claims-unparseable` 缺口。`REJECTION_STRATEGY`、`REJECTION_AMENDMENT_ACTIONS`、`REJECTION_SECTIONS`、`REJECTION_BASIS` 是按驳回类型穷尽的闭集表，`summarizeStrategies` 渲染 `创造性→争辩、不清楚→修改` 摘要行。通知书无法确定的事报缺口而不假设：未识别到驳回条款、修改类理由未抽出任何权项编号、修改类驳回未点到任何独立权利要求。与上游的差异：修改对照表逐权项出行（上游只按受影响权项中最靠前的编号判动作，从属权利要求的动作从不生效），修改对象不可知时报缺口而不兜底权利要求 1。
 
 <a id="infringement-kernel"></a>
 ## 侵权确定性内核

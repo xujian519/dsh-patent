@@ -11,11 +11,11 @@ description: "带 caseId 的工作流运行会把具名中间产物写入 <caseD
 
 带 `caseId` 的 manifest 运行现在把具名中间产物收集到 `<caseDir>/artifacts/`（与 `workflow-runs/` 平级）。每份产物存为 `<名称>@<12 位 sha256>.md`，`index.json` 保存元数据。制品按案件聚合，后续运行只拿得到 `name@digest`，不知道产出 run id。输入白名单六类：`claims_draft`、`spec_draft`、`claim_strategy`、`feature_table`、`search_summary`、`response_plan`；store 另接受 `oa_previous_claims` 与 `oa_previous_claim_strategy`，供答复链写回。空值不落盘。
 
-`WorkflowRunOptions.onStageOutput` 是新增的只读回调，在阶段输出合并进共享 state 后调用。回调抛错写入 `WorkflowRunResult.warnings`，不改变阶段成败或运行完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。
+`WorkflowRunOptions.onStageOutput` 是只读回调，在阶段输出合并进共享 state 后调用。回调抛错写入 `WorkflowRunResult.warnings`，不改变阶段成败或运行完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。
 
-`patent_workflow_run` 接受 `artifacts: [{ name, ref }]`，`ref` 形如 `<名称>@<12 位 digest>`。该入参要求 `caseId`，拒绝重复名字与两个名字映射到同一 state 键，并与 `approveStageIds` 互斥——续跑补采与显式注入会争同一批 state 键。引用缺失或 digest 不符时调用直接失败，不回退到最新版本。graph 路径没有 manifest 阶段，传入该字段即被拒绝。
+`patent_workflow_run` 接受 `artifacts: [{ name, ref }]`，`ref` 形如 `<名称>@<12 位 digest>`。该入参要求 `caseId`，拒绝重复名字与两个名字映射到同一 state 键，并与 `approveStageIds` 互斥——补采与注入会争同一批 state 键。引用缺失或 digest 不符时调用直接失败，不回退到最新版本。graph 路径没有 manifest 阶段，传入该字段即被拒绝。
 
-`claims_draft` 与 `oa_previous_claims` 注入 `claims`；调用方显式 `claims` 优先，被跳过的制品出现在 `artifactsOverridden`。`spec_draft` 注入 `previous_specification`，`claim_strategy` 与 `oa_previous_claim_strategy` 注入 `previous_claim_strategy`，`feature_table` 注入 `previous_feature_table`，`search_summary` 注入 `previous_search_summary`，`response_plan` 注入 `previous_response_plan`。结果的 `artifactsResolved` 回执每个已解析的名字、digest 与产出阶段。
+`claims_draft` 注入 `claims`；`oa_previous_claims` 注入 `previous_claims`，调用方没有显式传 `claims` 时同时注入 `claims`。显式 `claims` 在 `claims` 键上优先，被完全跳过的 `claims_draft` 出现在 `artifactsOverridden`。`spec_draft` 注入 `previous_specification`，`claim_strategy` 与 `oa_previous_claim_strategy` 注入 `previous_claim_strategy`，`feature_table` 注入 `previous_feature_table`，`search_summary` 注入 `previous_search_summary`，`response_plan` 注入 `previous_response_plan`。结果的 `artifactsResolved` 回执每个已解析的名字、digest 与产出阶段。
 
 ## 迁移
 

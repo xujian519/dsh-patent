@@ -99,6 +99,120 @@ describe('createArtifactCollector', () => {
     expect(await collector.flush()).toEqual([])
   })
 
+  it('writes oa_previous_claims from claims_draft at an OA response closeout', async () => {
+    const caseDir = await makeCase()
+    const collector = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', {
+      claims_draft: '权利要求 1（本轮修改后）',
+      claim_strategy_report: '本轮策略报告',
+    })
+    expect(await collector.flush()).toEqual([])
+    const metas = await listArtifacts(caseDir)
+    expect(metas.map(meta => meta.name).sort()).toEqual(['oa_previous_claim_strategy', 'oa_previous_claims'])
+    const claims = metas.find(meta => meta.name === 'oa_previous_claims')
+    if (claims === undefined) throw new Error('oa_previous_claims artifact missing')
+    await expect(getArtifact(caseDir, claims.ref)).resolves.toMatchObject({ text: '权利要求 1（本轮修改后）' })
+    expect(claims.stageId).toBe('response-closeout')
+  })
+
+  it('falls back to claims and a structured strategy at closeout', async () => {
+    const caseDir = await makeCase()
+    const collector = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', {
+      claims: '权利要求 1（在案）',
+      claim_strategy: { nodes: [] },
+    })
+    expect(await collector.flush()).toEqual([])
+    const metas = await listArtifacts(caseDir)
+    const claims = metas.find(meta => meta.name === 'oa_previous_claims')
+    if (claims === undefined) throw new Error('oa_previous_claims artifact missing')
+    await expect(getArtifact(caseDir, claims.ref)).resolves.toMatchObject({ text: '权利要求 1（在案）' })
+    const strategy = metas.find(meta => meta.name === 'oa_previous_claim_strategy')
+    if (strategy === undefined) throw new Error('oa_previous_claim_strategy artifact missing')
+    await expect(getArtifact(caseDir, strategy.ref)).resolves.toMatchObject({
+      text: JSON.stringify({ nodes: [] }, null, 2),
+    })
+  })
+
+  it('falls back to an injected previous strategy at closeout', async () => {
+    const caseDir = await makeCase()
+    const collector = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', {
+      claims: '权利要求 1',
+      previous_claim_strategy: '上一轮策略',
+    })
+    expect(await collector.flush()).toEqual([])
+    const strategy = (await listArtifacts(caseDir)).find(meta => meta.name === 'oa_previous_claim_strategy')
+    if (strategy === undefined) throw new Error('oa_previous_claim_strategy artifact missing')
+    await expect(getArtifact(caseDir, strategy.ref)).resolves.toMatchObject({ text: '上一轮策略' })
+  })
+
+  it('writes nothing at closeout when neither claims nor strategy is present', async () => {
+    const caseDir = await makeCase()
+    const collector = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', { unrelated: 'ignored' })
+    expect(await collector.flush()).toEqual([])
+    expect(await listArtifacts(caseDir)).toEqual([])
+  })
+
+  it('skips closeout when the run did not complete and for other case types', async () => {
+    const caseDir = await makeCase()
+    const collector = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', { claims: '权利要求 1' })
+    expect(await collector.flush({ completed: false })).toEqual([])
+    expect(await listArtifacts(caseDir)).toEqual([])
+
+    const disclosure = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_disclosure_v1',
+      runId: 'run-2',
+      caseType: 'disclosure',
+    })
+    disclosure.onStageOutput('approval', { claims: '权利要求 1' })
+    expect(await disclosure.flush()).toEqual([])
+    expect(await listArtifacts(caseDir)).toEqual([])
+  })
+
+  it('reports a closeout write failure without throwing', async () => {
+    const caseDir = await makeCase()
+    await writeFile(join(caseDir, 'artifacts'), 'blocker')
+    const collector = createArtifactCollector({
+      caseDir,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', { claims: '权利要求 1', claim_strategy_report: '策略' })
+    const warnings = await collector.flush()
+    expect(warnings).toHaveLength(2)
+    expect(warnings.every(warning => warning.includes('答复链收口写入'))).toBe(true)
+  })
+
   it('turns a write failure into a warning and keeps the run path alive', async () => {
     const caseDir = await makeCase()
     await writeFile(join(caseDir, 'artifacts'), 'blocker')

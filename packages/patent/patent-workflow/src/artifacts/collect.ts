@@ -42,6 +42,12 @@ export type CollectedArtifact = {
   text: string
 }
 
+/** 收口写入使用的阶段 id；不是 manifest 里的真实阶段。 */
+const RESPONSE_CLOSEOUT_STAGE = 'response-closeout'
+
+/** 需要写回上一轮权项的案由。 */
+const RESPONSE_CASE_TYPE = 'oa_response'
+
 /** 只读导出回调与其异步写入队列。 */
 export type ArtifactCollector = {
   /**
@@ -51,10 +57,11 @@ export type ArtifactCollector = {
    */
   onStageOutput: (stageId: string, state: Readonly<PipelineState>) => void
   /**
-   * 等待全部排队写入结束。
+   * 等待全部排队写入结束；答复链完成时另写回 `oa_previous_*`。
+   * @param options - `completed` 为 false（审批门暂停等）时跳过收口写回。
    * @returns 写入失败告警；全部成功时为空数组。
    */
-  flush: () => Promise<string[]>
+  flush: (options?: { completed?: boolean }) => Promise<string[]>
 }
 
 /** 采集器绑定的一次 run 身份。 */
@@ -65,6 +72,8 @@ export type ArtifactCollectorOptions = {
   manifestId: string
   /** run id，写入制品元数据。 */
   runId: string
+  /** manifest 案由；`oa_response` 在完成时写回上一轮权项与策略。 */
+  caseType?: string
 }
 
 /**
@@ -94,9 +103,11 @@ export function collectStageArtifacts(
  */
 export function createArtifactCollector(options: ArtifactCollectorOptions): ArtifactCollector {
   let queue: Promise<void> = Promise.resolve()
+  let lastState: Readonly<PipelineState> | undefined
   const warnings: string[] = []
   return {
     onStageOutput(stageId, state) {
+      lastState = state
       for (const artifact of collectStageArtifacts(stageId, state)) {
         queue = queue.then(async () => {
           try {
@@ -113,11 +124,60 @@ export function createArtifactCollector(options: ArtifactCollectorOptions): Arti
         })
       }
     },
-    async flush() {
+    async flush(flushOptions) {
       await queue
+      if (options.caseType === RESPONSE_CASE_TYPE && flushOptions?.completed !== false && lastState !== undefined) {
+        warnings.push(...await writeResponseCloseout(options, lastState))
+      }
       return warnings
     },
   }
+}
+
+/**
+ * 答复链收口：把本轮的权项与策略写成下一轮可引用的 `oa_previous_*` 制品。
+ *
+ * 有 `claims_draft`（撰写链产出）时以它为准；答复链没有独立权项阶段时，
+ * `claims` 就是本轮在案权项。策略按可读报告、结构化表、已注入的上一轮策略
+ * 依次回退。空值不落盘。
+ * @param options - 案件目录与 run 身份。
+ * @param state - 最后一个阶段的合并执行态。
+ * @returns 写入失败告警；全部成功时为空数组。
+ */
+async function writeResponseCloseout(
+  options: ArtifactCollectorOptions,
+  state: Readonly<PipelineState>,
+): Promise<string[]> {
+  const warnings: string[] = []
+  const claims = firstStateText(state, ['claims_draft', 'claims'])
+  if (claims !== undefined) {
+    try {
+      await putArtifact(options.caseDir, {
+        name: 'oa_previous_claims',
+        text: claims,
+        stageId: RESPONSE_CLOSEOUT_STAGE,
+        manifestId: options.manifestId,
+        runId: options.runId,
+      })
+    } catch (error) {
+      warnings.push(`答复链收口写入 oa_previous_claims 失败: ${errorMessage(error)}`)
+    }
+  }
+  const strategy = firstStateText(state, ['claim_strategy', 'claim_strategy_report', 'previous_claim_strategy'])
+  if (strategy !== undefined) {
+    try {
+      await putArtifact(options.caseDir, {
+        name: 'oa_previous_claim_strategy',
+        text: strategy,
+        stageId: RESPONSE_CLOSEOUT_STAGE,
+        manifestId: options.manifestId,
+        runId: options.runId,
+      })
+    } catch (error) {
+      warnings.push(`答复链收口写入 oa_previous_claim_strategy 失败: ${errorMessage(error)}`)
+    }
+  }
+  return warnings
 }
 
 /** 续跑补采参数。 */

@@ -21,6 +21,7 @@
 
 import { REJECTION_SHORT_LABELS, type NoticeRejectionGround, type ParsedOfficeAction } from '../notice/index.ts'
 import type { ClaimKind } from '../claim-coverage/index.ts'
+import { diffClaims, formatClaimDiffReport, type ClaimDiffReport } from '../claim-diff/index.ts'
 import {
   AMENDMENT_ACTION_LABELS,
   REJECTION_AMENDMENT_ACTIONS,
@@ -53,6 +54,14 @@ export type ResponsePlanOptions = {
    * `independent-claim-absent` 缺口。
    */
   independentClaims: readonly number[]
+  /** 本轮权利要求书全文；与 `previousClaims` 同时给出时生成逐项修改事实。 */
+  currentClaims?: string
+  /**
+   * 上一轮权利要求书全文（来自 `oa_previous_claims` 制品）。
+   *
+   * 缺失时不编造上一轮内容：计划输出 `artifactsMissing` 并明示修改事实未核对。
+   */
+  previousClaims?: string
 }
 
 /** 单条驳回理由的答复段落骨架。 */
@@ -78,6 +87,8 @@ export type ResponsePlanGapKind =
   | 'no-ground-detected'
   | 'amendment-ground-without-claims'
   | 'independent-claim-absent'
+  | 'previous-claims-unparseable'
+  | 'current-claims-unparseable'
 
 /** 一处无法从通知书确定下来的缺口。 */
 export type ResponsePlanGap = {
@@ -99,6 +110,12 @@ export type ResponsePlan = {
   claimsToAmend: number[]
   /** 通知书提到的权利要求编号（原样取自解析结果）。 */
   claimsMentioned: number[]
+  /** 本轮与上一轮权项的逐项比对；缺少任一文本或无法解析时缺席。 */
+  claimDiff?: ClaimDiffReport
+  /** 本轮权项相对上一轮是否变化；没有可比对的上一轮时缺席。 */
+  claimsChanged?: boolean
+  /** 修改事实核对所缺的制品或输入；空数组表示无需补充。 */
+  artifactsMissing: string[]
   /** 缺口列表。 */
   gaps: ResponsePlanGap[]
 }
@@ -125,6 +142,40 @@ export function buildResponsePlan(notice: ResponsePlanNotice, options: ResponseP
       ground: null,
       detail: `通知书未识别到具体驳回条款（rejectionType=${notice.rejectionType}），答复依据须人工判读`,
     })
+  }
+
+  const previousClaims = options.previousClaims ?? ''
+  const currentClaims = options.currentClaims ?? ''
+  const hasPrevious = previousClaims.trim().length > 0
+  const hasCurrent = currentClaims.trim().length > 0
+  const artifactsMissing: string[] = []
+  let claimDiff: ClaimDiffReport | undefined
+  if (hasPrevious && hasCurrent) {
+    const diff = diffClaims(previousClaims, currentClaims)
+    if (diff.previousParsed && diff.nextParsed) {
+      claimDiff = diff
+    } else {
+      if (!diff.previousParsed) {
+        artifactsMissing.push('oa_previous_claims')
+        gaps.push({
+          kind: 'previous-claims-unparseable',
+          ground: null,
+          detail: '上一轮权项无法解析出权利要求（每项须以行首编号开头），修改事实未核对',
+        })
+      }
+      if (!diff.nextParsed) {
+        artifactsMissing.push('claims')
+        gaps.push({
+          kind: 'current-claims-unparseable',
+          ground: null,
+          detail: '本轮权项无法解析出权利要求（每项须以行首编号开头），修改事实未核对',
+        })
+      }
+    }
+  } else if (!hasPrevious) {
+    artifactsMissing.push('oa_previous_claims')
+  } else {
+    artifactsMissing.push('claims')
   }
 
   const amendmentRows: ClaimAmendmentRow[] = []
@@ -159,12 +210,17 @@ export function buildResponsePlan(notice: ResponsePlanNotice, options: ResponseP
     })
   }
 
+  // 上一轮已核实"本轮未修改"时，通知书的修改建议不能写成已经发生的动作。
+  if (claimDiff !== undefined && !claimDiff.changed) amendmentRows.length = 0
+
   return {
     strategySummary: summarizeStrategies(types),
     sections,
     amendmentRows,
     claimsToAmend: [...new Set(amendmentRows.map(row => row.claim))].sort((left, right) => left - right),
     claimsMentioned: notice.affectedClaims,
+    ...(claimDiff !== undefined ? { claimDiff, claimsChanged: claimDiff.changed } : {}),
+    artifactsMissing,
     gaps,
   }
 }
@@ -237,7 +293,9 @@ export function formatResponsePlan(plan: ResponsePlan): string {
     }
   }
   lines.push('', '修改对照（逐权项）：')
-  if (plan.amendmentRows.length === 0) {
+  if (plan.claimsChanged === false) {
+    lines.push('- 上一轮与本轮权项一致，本次未修改权利要求。')
+  } else if (plan.amendmentRows.length === 0) {
     lines.push('- （无修改类理由命中；或修改对象未从通知书确定，见缺口）')
   } else {
     for (const row of plan.amendmentRows) {
@@ -245,6 +303,17 @@ export function formatResponsePlan(plan: ResponsePlan): string {
       lines.push(`- 权利要求${row.claim}（${kind}）：${AMENDMENT_ACTION_LABELS[row.action]}（依据：${row.basis}）`)
     }
     lines.push(`拟修改权项：${plan.claimsToAmend.join('、')}`)
+  }
+  lines.push('', '修改事实（相对上一轮权项）：')
+  if (plan.claimDiff !== undefined) {
+    lines.push(formatClaimDiffReport(plan.claimDiff))
+  } else {
+    if (plan.artifactsMissing.includes('oa_previous_claims')) {
+      lines.push('- 缺少上一轮交付物（oa_previous_claims），修改事实未核对；不得声称上一轮的具体修改内容。')
+    }
+    if (plan.artifactsMissing.includes('claims')) {
+      lines.push('- 本轮权项文本缺失或无法解析，无法比对修改事实。')
+    }
   }
   if (plan.gaps.length > 0) {
     lines.push('', '缺口（须人工确认）：')

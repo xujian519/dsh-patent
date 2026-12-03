@@ -45,26 +45,26 @@ async function seedArtifact(
   return meta.ref
 }
 
-const ARTIFACT_STATE_KEYS: readonly (readonly [ArtifactName, string])[] = [
-  ['claims_draft', 'claims'],
-  ['oa_previous_claims', 'claims'],
-  ['spec_draft', 'previous_specification'],
-  ['claim_strategy', 'previous_claim_strategy'],
-  ['oa_previous_claim_strategy', 'previous_claim_strategy'],
-  ['feature_table', 'previous_feature_table'],
-  ['search_summary', 'previous_search_summary'],
-  ['response_plan', 'previous_response_plan'],
+const ARTIFACT_STATE_KEYS: readonly (readonly [ArtifactName, readonly string[]])[] = [
+  ['claims_draft', ['claims']],
+  ['oa_previous_claims', ['previous_claims', 'claims']],
+  ['spec_draft', ['previous_specification']],
+  ['claim_strategy', ['previous_claim_strategy']],
+  ['oa_previous_claim_strategy', ['previous_claim_strategy']],
+  ['feature_table', ['previous_feature_table']],
+  ['search_summary', ['previous_search_summary']],
+  ['response_plan', ['previous_response_plan']],
 ]
 
 describe('resolveWorkflowArtifactInputs', () => {
-  it.each(ARTIFACT_STATE_KEYS)('maps %s to %s', async (name, stateKey) => {
+  it.each(ARTIFACT_STATE_KEYS)('maps %s to %j', async (name, stateKeys) => {
     const dir = await makeCase()
     const text = `${name} 的内容`
     const ref = await seedArtifact(dir, name, text)
 
     const resolved = await resolveWorkflowArtifactInputs(dir, [{ name, ref }], { claimsProvided: false })
 
-    expect(resolved.state).toEqual({ [stateKey]: text })
+    expect(resolved.state).toEqual(Object.fromEntries(stateKeys.map(key => [key, text])))
     expect(resolved.resolved).toEqual([{ name, digest: ref.slice(name.length + 1), stageId: 'draft_claims' }])
     expect(resolved.overridden).toEqual([])
   })
@@ -75,7 +75,19 @@ describe('resolveWorkflowArtifactInputs', () => {
       .resolves.toEqual({ state: {}, resolved: [], overridden: [] })
   })
 
-  it('lets explicit claims win and reports the skipped artifact', async () => {
+  it('lets explicit claims win for claims_draft and reports the skipped artifact', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'claims_draft', '本轮权项')
+
+    const resolved = await resolveWorkflowArtifactInputs(dir, [{ name: 'claims_draft', ref }], {
+      claimsProvided: true,
+    })
+
+    expect(resolved.state).toEqual({})
+    expect(resolved.overridden).toEqual([{ name: 'claims_draft', digest: ref.split('@')[1] }])
+  })
+
+  it('keeps previous_claims while explicit claims wins', async () => {
     const dir = await makeCase()
     const ref = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
 
@@ -83,8 +95,8 @@ describe('resolveWorkflowArtifactInputs', () => {
       claimsProvided: true,
     })
 
-    expect(resolved.state).toEqual({})
-    expect(resolved.overridden).toEqual([{ name: 'oa_previous_claims', digest: ref.split('@')[1] }])
+    expect(resolved.state).toEqual({ previous_claims: '上一轮权项' })
+    expect(resolved.overridden).toEqual([])
   })
 
   it('falls back to the known producer stage when the index is absent', async () => {
@@ -273,7 +285,29 @@ describe('patent_workflow_run artifacts input', () => {
     expect(renderWorkflowRun(value)).toContain('制品: 已解析')
   })
 
-  it('keeps explicit claims, reports the override, and injects nothing', async () => {
+  it('keeps explicit claims, reports the skipped claims_draft, and injects nothing', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'claims_draft', '本轮权项')
+    const seam = capturingWorkflow()
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      workflow: seam.workflow,
+    })
+
+    const value = (await tool.execute({
+      manifestId: 'patent_disclosure_v1',
+      caseId: dir,
+      input: 'material',
+      claims: '本轮权项',
+      artifacts: [{ name: 'claims_draft', ref }],
+    }, toolExec())) as PatentWorkflowRunOutput
+
+    expect(seam.ctx()?.['claims']).toBe('本轮权项')
+    expect(value.artifactsOverridden).toEqual([{ name: 'claims_draft', digest: ref.split('@')[1] }])
+    expect(renderWorkflowRun(value)).toContain('显式 claims 优先')
+  })
+
+  it('keeps previous_claims while explicit claims wins', async () => {
     const dir = await makeCase()
     const ref = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
     const seam = capturingWorkflow()
@@ -291,8 +325,8 @@ describe('patent_workflow_run artifacts input', () => {
     }, toolExec())) as PatentWorkflowRunOutput
 
     expect(seam.ctx()?.['claims']).toBe('本轮权项')
-    expect(value.artifactsOverridden).toEqual([{ name: 'oa_previous_claims', digest: ref.split('@')[1] }])
-    expect(renderWorkflowRun(value)).toContain('显式 claims 优先')
+    expect(seam.ctx()?.['previous_claims']).toBe('上一轮权项')
+    expect(value.artifactsOverridden).toBeUndefined()
   })
 
   it('injects the artifact when claims is whitespace only', async () => {
@@ -313,6 +347,7 @@ describe('patent_workflow_run artifacts input', () => {
     }, toolExec())
 
     expect(seam.ctx()?.['claims']).toBe('上一轮权项')
+    expect(seam.ctx()?.['previous_claims']).toBe('上一轮权项')
   })
 
   it('accepts an empty artifacts list without a case id', async () => {

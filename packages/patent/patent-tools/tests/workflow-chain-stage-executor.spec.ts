@@ -11,13 +11,16 @@ const stage = (overrides: Partial<WorkflowStage> = {}): WorkflowStage => ({
 
 const ctx = (input: string): WorkflowContext => ({ input })
 
-function captureProvider(): { provider: StageProvider; prompts: string[] } {
+function captureProvider(
+  writingSkillsForStage?: StageProvider['writingSkillsForStage'],
+): { provider: StageProvider; prompts: string[] } {
   const prompts: string[] = []
   const provider: StageProvider = {
     callLLM: async (prompt) => {
       prompts.push(prompt)
       return 'ok'
     },
+    ...(writingSkillsForStage === undefined ? {} : { writingSkillsForStage }),
   }
   return { provider, prompts }
 }
@@ -160,5 +163,37 @@ describe('createChainStageExecutor', () => {
       slop_revision_hint: '  ',
     })
     expect(prompts[0]).not.toContain('上一轮评审意见')
+  })
+
+  it('提供写作模式时在提示词末尾追加【本阶段写作模式】段', async () => {
+    const { provider, prompts } = captureProvider(stageId =>
+      stageId === 'draft' ? '  使用开放式过渡，不写「进一步地」。  ' : undefined)
+    await createChainStageExecutor(provider, 'patent_workflow_run')(stage(), ctx('通知书正文'), {})
+    const prompt = prompts[0] ?? ''
+    expect(prompt).toContain('\n\n【本阶段写作模式】\n使用开放式过渡，不写「进一步地」。')
+    expect(prompt.endsWith('使用开放式过渡，不写「进一步地」。')).toBe(true)
+  })
+
+  it('未提供、阶段未声明或写作模式为空白时提示词逐字节不变', async () => {
+    const baseline = captureProvider()
+    const undeclared = captureProvider(() => undefined)
+    const blank = captureProvider(() => '   ')
+    for (const capture of [baseline, undeclared, blank]) {
+      await createChainStageExecutor(capture.provider, 'patent_workflow_run')(
+        stage(),
+        ctx('通知书正文'),
+        {},
+      )
+    }
+    expect(undeclared.prompts[0]).toBe(baseline.prompts[0])
+    expect(blank.prompts[0]).toBe(baseline.prompts[0])
+    expect(baseline.prompts[0]).not.toContain('【本阶段写作模式】')
+  })
+
+  it('写作模式按阶段 id 注入，未配置的 stage 不追加', async () => {
+    const { provider, prompts } = captureProvider(stageId =>
+      stageId === 'claim-chart' ? '只属于 claim-chart 的模式' : undefined)
+    await createChainStageExecutor(provider, 'patent_workflow_run')(stage(), ctx('通知书正文'), {})
+    expect(prompts[0]).not.toContain('【本阶段写作模式】')
   })
 })

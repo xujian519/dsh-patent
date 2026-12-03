@@ -571,6 +571,77 @@ function records(log: string): JsonObject[] {
     .map(line => JSON.parse(line) as JsonObject)
 }
 
+/** Read one record's `data` payload as an object. */
+function recordData(record: JsonObject): JsonObject | undefined {
+  const data = record.data
+  return typeof data === 'object' && data !== null && !Array.isArray(data) ? data as JsonObject : undefined
+}
+
+/** Read the `kind` of the `source` that a spliced entry or a surface event carries. */
+function sourceKind(container: JsonObject): string | undefined {
+  const source = container.source
+  if (typeof source !== 'object' || source === null || Array.isArray(source)) return undefined
+  const kind = (source as JsonObject).kind
+  return typeof kind === 'string' ? kind : undefined
+}
+
+/** Canonicalize one settlement message by its source kind and its text blocks. */
+function settlementText(entry: JsonObject): string {
+  const content = Array.isArray(entry.content) ? entry.content : []
+  const text = content.flatMap((block) => {
+    if (typeof block !== 'object' || block === null || Array.isArray(block)) return []
+    const value = (block as JsonObject).text
+    return typeof value === 'string' ? [value] : []
+  })
+  return `${sourceKind(entry) ?? ''}|${text.join('\u0000')}`
+}
+
+/**
+ * Split one persisted Session log into position-bearing records and settlement notices.
+ *
+ * A team member's settlement reaches its parent as `steer` (next-step) while the parent turn
+ * runs and as `queue` (next-turn) once it idles, so one notice moves with scheduling alone.
+ * Comparing that notice by content keeps it covered without letting the queue choice decide
+ * whether the scenario passes.
+ * @param log - one persisted Session log, parsed by value.
+ * @returns the records whose position is meaningful, and one canonical text per notice.
+ */
+function splitSettlementNotices(log: readonly JsonObject[]): {
+  records: JsonObject[]
+  notices: string[]
+} {
+  const kept: JsonObject[] = []
+  const notices: string[] = []
+  let pending: string[] | undefined
+  for (const record of log) {
+    const data = recordData(record)
+    const inserted = record.type === 'agent/inbox/spliced' && Array.isArray(data?.inserted)
+      ? data.inserted
+      : undefined
+    if (inserted === undefined) {
+      if (data !== undefined && sourceKind(data) === 'subagent-settled') continue
+      kept.push(record)
+      continue
+    }
+    const settlements = inserted.flatMap((entry) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return []
+      return sourceKind(entry as JsonObject) === 'subagent-settled' ? [settlementText(entry as JsonObject)] : []
+    })
+    if (settlements.length > 0) {
+      pending = [...pending ?? [], ...settlements]
+      continue
+    }
+    if (pending !== undefined && inserted.length === 0) {
+      notices.push(...pending)
+      pending = undefined
+      continue
+    }
+    kept.push(record)
+  }
+  if (pending !== undefined) notices.push(...pending)
+  return { records: kept, notices }
+}
+
 function notificationComparisonRecords(log: string, sourceLogs: readonly string[]): JsonObject[] {
   const versions = sourceLogs.map((source, index) => sessionHeaderVersion(source, `notification Session ${index}`))
   expect(new Set(versions).size, 'wire golden Session roles share one native writer generation').toBe(1)
@@ -1771,7 +1842,18 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
       const expectedContext = contextOfContents(expectedContents)
       const actualSnapshots = normalizeSessionSnapshots(ordered.map(log => log.content), actualContext, { nativeWriterOutput: true })
       const expectedSnapshots = normalizeSessionSnapshots(expectedContents, expectedContext, { nativeWriterOutput: true })
-      expect(actualSnapshots.map(records), `${scenario.name}: sessions`).toEqual(expectedSnapshots.map(records))
+      if (scenario.name === 'team-default-enabled') {
+        // The team member settles either before the parent turn ends or after it idles, and that
+        // choice alone moves its notice between next-step and next-turn input.
+        const actualParts = actualSnapshots.map(records).map(splitSettlementNotices)
+        const expectedParts = expectedSnapshots.map(records).map(splitSettlementNotices)
+        expect(actualParts.map(part => part.records), `${scenario.name}: sessions`)
+          .toEqual(expectedParts.map(part => part.records))
+        expect(actualParts.map(part => part.notices.sort()), `${scenario.name}: settlement notices`)
+          .toEqual(expectedParts.map(part => part.notices.sort()))
+      } else {
+        expect(actualSnapshots.map(records), `${scenario.name}: sessions`).toEqual(expectedSnapshots.map(records))
+      }
       await verifyHeaders(scenario, ordered, actualContext, assertions.dshSdkChild?.agentConfig)
 
       // Genuine SDK protocol cases retain their secondary wire projections.

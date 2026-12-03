@@ -30,6 +30,7 @@ import {
   dataBlock,
   getStateString,
   parseConsumeRef,
+  withStageWritingSkills,
   type AtomRegistry,
   type PatentModelPort,
   type PatentPlanId,
@@ -573,7 +574,7 @@ export function createChainStageExecutor(
     const material = ctx.input ?? ''
     const claims = getStateString(state, 'claims')
     const revisionHint = getStateString(state, 'slop_revision_hint')
-    const prompt = [
+    const prompt = withStageWritingSkills([
       '你是资深专利代理师。请完成当前工作流阶段，输出阶段成果文本：',
       stage.description,
       // 阶段法律指引（法条操作框架/输出要求）紧跟阶段描述，先于材料注入。
@@ -588,7 +589,7 @@ export function createChainStageExecutor(
       ...(revisionHint.trim().length > 0
         ? [REVISION_HINT_HEADER, dataBlock(capPromptBlock(revisionHint, REVISION_HINT_LIMIT))]
         : []),
-    ].join('\n')
+    ].join('\n'), provider, stage.id)
     // 取消信号透传到模型调用：阶段内的取消不必等调用返回才生效。
     return await call(prompt, { temperature: 0.3 }, signal)
   }

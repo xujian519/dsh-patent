@@ -62,8 +62,8 @@ export type {
   TemplateSectionSlot,
 } from './draft/index.ts'
 
-// Prompt-injection isolation for untrusted text spliced into LLM prompts.
-export { dataBlock } from './prompt-hygiene.ts'
+// Prompt-injection isolation and per-stage writing-mode injection for LLM prompts.
+export { dataBlock, withStageWritingSkills } from './prompt-hygiene.ts'
 
 // Constitutional rule engine protocol types + text utilities.
 export type {

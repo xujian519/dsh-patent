@@ -64,8 +64,8 @@ const EXPECTED_TOOLS = [
 ]
 
 /**
- * Atoms a complete composition registers: patent-core's 34 built-ins plus
- * the ten package atoms this package registers (`slop-gate`, `tighten`,
+ * Atoms a complete composition registers: patent-core's 35 built-ins plus
+ * the eleven package atoms this package registers (`slop-gate`, `tighten`,
  * `draft-specification`, `figure-analysis`, `figure-consistency`, `spec-check`,
  * `response-check`, `response-ledger`, `eligibility`, `legal-gaps`,
  * `admissibility`), not `registerBuiltinAtoms`.
@@ -228,7 +228,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     expect(ctx.tools.getAll().map(schema => schema.name)).toContain('patent_workflow_run')
   })
 
-  it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：十个 patent-tools 原子属本包）', async () => {
+  it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：十一个 patent-tools 原子属本包）', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

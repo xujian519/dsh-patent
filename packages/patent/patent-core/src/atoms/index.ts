@@ -3,14 +3,14 @@
  *
  * - atom.ts：Atom 声明式契约 + 注册表（纯声明，不参与执行）
  * - handler.ts：StageHandler 运行时 + PipelineState + 错误模型 + 注册表
- * - handlers/builtin/：34 个内置原子，按职责分域：
+ * - handlers/builtin/：35 个内置原子，按职责分域：
  *   search/keywords/extract/merge/compare/novelty/reasoning/groundedness/
  *   draft-claims/approval-gate/claim-chart 为模型或检索阶段；
  *   claim-strategy 为成文前的权利要求策略阶段（特征归属、锚点与从权树）；
  *   oa-parse/grounds/response-plan/coverage/pfe-consistency/citation-check/
  *   time-baseline/dispute-framing/dispute-framing-refine/prior-art-filter/
  *   conflicting-application/numeric-range/problem-check/amendment-basis/
- *   evidence-check 为不调用模型的确定性检查。
+ *   claim-lint/evidence-check 为不调用模型的确定性检查。
  *   adversary-model 为第一个 usesModel: true 的内置原子（对立审查员模型）。
  *   adversary-review 为换位重跑原子（评估最终意见陈述书）。
  *   enablement-report 为充分公开判定原子（独权特征逐条锚点复核）。
@@ -18,9 +18,9 @@
  *   draft-review 为撰写链审查员回合（按类别回退到说明书、权利要求或策略阶段）。
  *   revision-ledger 为修订逐条对账（销账/仍存在/新增，不调用模型）。
  *   draft-quality-ledger 为稿件质量账本（五门判定矩阵与标量，不调用模型）。
- *   @deepseek-ai/dsh-patent-tools 另以插件 effect 注册 10 个包内原子：
+ *   @deepseek-ai/dsh-patent-tools 另以插件 effect 注册 11 个包内原子：
  *   slop-gate、tighten、draft-specification、figure-analysis、figure-consistency、
- *   spec-check、response-check、eligibility、legal-gaps、admissibility。
+ *   spec-check、response-check、response-ledger、eligibility、legal-gaps、admissibility。
  *   @deepseek-ai/dsh-patent-law 以插件 effect 注册 rule-lock 原子。
  *
  * 使用：调用 registerBuiltinAtoms() 将内置原子注册进全局注册表；
@@ -82,7 +82,7 @@ import { globalStageHandlerRegistry } from './handler.ts'
 import * as builtin from './handlers/builtin/index.ts'
 
 /**
- * 将 34 个内置原子（契约 + 运行时）注册进全局注册表。幂等：同名覆盖，重复调用
+ * 将 35 个内置原子（契约 + 运行时）注册进全局注册表。幂等：同名覆盖，重复调用
  * 不新增条目。
  *
  * 这是 Cordis「注册即 effect」约定的一处进程级例外：内置原子归 patent-core 所有，

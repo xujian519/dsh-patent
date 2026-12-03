@@ -4370,7 +4370,7 @@ export interface Config {
   workflowLlmStageBudget?: number
   /**
    * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`
-   * 阶段仍运行，但只写未评估报告，`legal_gaps` 记 `not-assessed` 而不是通过。
+   * 阶段仍运行，但只写不适用报告，`legal_gaps` 记 `not-applicable` 而不是通过。
    */
   figureConsistencyEnabled?: boolean
   /** 附图索引文件。绝对路径原样使用；相对路径以及缺省的 `.sati/figures-index.json` 相对于 `sandboxPolicy.workspaceRoot`。没有工作区根时插件加载失败。 */

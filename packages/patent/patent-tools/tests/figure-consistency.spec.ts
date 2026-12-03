@@ -162,7 +162,7 @@ describe('figure-consistency atom', () => {
       ].join('\n'),
     })
     const finding = findingByRule(findings, 'figure-number-duplicate')
-    expect(finding?.message).toContain('图号重复：图1')
+    expect(finding?.message).toContain('附图编号重复：图1')
   })
 
   it('图号未按顺序排列时报错', async () => {
@@ -262,9 +262,18 @@ describe('figure-consistency atom', () => {
     expect(out['figure_consistency_passed']).toBe(true)
   })
 
-  it('只有一条标号表时直接采用它的作用域', async () => {
+  it('没有案件标识且只有一条标号表时直接采用它的作用域', async () => {
     const out = await handler().execute({ state: { specification: SPEC, drawing_count: 2 } })
     expect(out['figure_consistency_scope']).toBe('case-1')
+  })
+
+  it('只有一条标号表但案件标识不匹配时不跨案评估', async () => {
+    const out = await handler().execute({
+      state: { caseId: 'case-2', specification: SPEC, drawing_count: 2 },
+    })
+    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_passed']).toBe(false)
+    expect(String(out['figure_consistency_report'])).toContain('可用作用域：case-1')
   })
 
   it('标题可匹配作用域，重复候选去重', async () => {
@@ -343,13 +352,31 @@ describe('figure-consistency atom', () => {
     expect(String(out['figure_consistency_report'])).toContain('未注入附图标记表读取器')
   })
 
-  it('开关关闭时记未评估，不判通过', async () => {
+  it('开关关闭时记不适用，不判通过', async () => {
     const out = await handler(TABLE, false).execute({
       state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 },
     })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not-applicable')
     expect(out['figure_consistency_passed']).toBe(false)
     expect(String(out['figure_consistency_report'])).toContain('figureConsistencyEnabled=false')
+  })
+
+  it('带字母后缀的图号记未评估', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: [
+          '## 附图说明',
+          '图1A为整体结构示意图；',
+          '## 具体实施方式',
+          '如图1A所示，所述壳体10固定。',
+        ].join('\n'),
+        drawing_count: 1,
+      },
+    })
+    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_passed']).toBe(false)
+    expect(String(out['figure_consistency_report'])).toContain('带字母后缀的图号')
   })
 
   it('无附图时记不适用', async () => {

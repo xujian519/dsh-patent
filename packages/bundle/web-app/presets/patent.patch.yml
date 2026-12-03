@@ -322,7 +322,7 @@
                   # 撰写链新增 figure_consistency 后为 30 阶段；仓库默认预算仍是 29
                   # （成本哨兵），专利部署显式放宽到 32，留 2 个阶段的余量。
                   workflowStageBudget: 32
-                  # 附图标记双向一致性检查：关闭后阶段仍运行，只写未评估报告。
+                  # 附图标记双向一致性检查：关闭后阶段仍运行，只写不适用报告。
                   figureConsistencyEnabled: true
                   # analyze_patent_figure sends the drawing to this route, so the route's
                   # catalog entry MUST declare image input: the gate reads declared

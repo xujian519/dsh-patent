@@ -727,7 +727,7 @@ describe('legal-gaps 原子', () => {
     )
   })
 
-  it('披露清单：图检无附图记不适用，开关关闭或找不到作用域记未评估', async () => {
+  it('披露清单：图检无附图或开关关闭记不适用，找不到作用域记未评估且不回退', async () => {
     const notApplicable = await new LegalGapsHandler().execute({
       state: { profile: 'disclosure', figure_consistency_scope: 'not-applicable' },
     })
@@ -745,7 +745,7 @@ describe('legal-gaps 原子', () => {
       severity: 'warn',
     })
     const signals = unassessed['_revision_signals'] as Array<{ gapId: string }>
-    expect(signals.map(signal => signal.gapId)).toContain('figure-consistency')
+    expect(signals.map(signal => signal.gapId)).not.toContain('figure-consistency')
   })
 
   it('披露清单：图检缺少布尔判定时记未评估，不静默判通过', async () => {
@@ -865,7 +865,6 @@ describe('legal-gaps 原子', () => {
       { checkId: 'time-baseline', provision: '专利法第22条第5款', label: '现有技术时间基准' },
       { checkId: 'grace-period', provision: '专利法第24条', label: '宽限期公开' },
       { checkId: 'search-coverage', provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）', label: '现有技术检索覆盖度（关键词族、来源多样性、时间跨度、申请人）' },
-      { checkId: 'figure-consistency', provision: '专利法实施细则第二十一条第二款（说明书与附图的附图标记双向一致）、第一款（图号顺序编号）', label: '附图标记与说明书正文的双向一致' },
       { checkId: 'spec-form', provision: '专利法实施细则第20条、第21条；审查指南第二部分第二章2.2.2–2.2.7', label: '说明书形式要求' },
       { checkId: 'claim-support', provision: '专利法第26条第4款、第31条第1款', label: '权利要求特征覆盖与单一性' },
       { checkId: 'enablement', provision: '专利法第26条第3款', label: '充分公开' },
@@ -876,7 +875,6 @@ describe('legal-gaps 原子', () => {
       'time-baseline',
       'grace-period',
       'search-coverage',
-      'figure-consistency',
       'spec-form',
       'claim-support',
       'enablement',

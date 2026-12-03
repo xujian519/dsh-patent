@@ -843,7 +843,7 @@ describe('输出路径锚定部署工作区根', () => {
       .rejects.toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 29/)
   })
 
-  it('figure-consistency handler 读取配置的标号表，并由开关切换到未评估', async () => {
+  it('figure-consistency handler 读取配置的标号表，并由开关切换到不适用', async () => {
     const numeralsPath = join(workspace(), 'figure-numerals.json')
     writeFileSync(numeralsPath, JSON.stringify({
       version: 1,
@@ -864,9 +864,9 @@ describe('输出路径锚定部署工作区根', () => {
     await mount({ figureNumeralsFile: numeralsPath, figureConsistencyEnabled: false })
     const disabled = globalStageHandlerRegistry.lookup('figure-consistency')
     if (disabled === undefined) throw new Error('figure-consistency handler 未注册')
-    const unassessed = await disabled.execute({
+    const notApplicable = await disabled.execute({
       state: { caseId: 'case-1', specification: '## 具体实施方式\n所述壳体10固定。', drawing_count: 1 },
     })
-    expect(unassessed['figure_consistency_scope']).toBe('unassessed')
+    expect(notApplicable['figure_consistency_scope']).toBe('not-applicable')
   })
 })

@@ -363,7 +363,7 @@ export const patentDisclosureManifest: WorkflowManifest = {
       retry: {
         whenRevisionRequested: true,
         rewindTo: 'extract_problem',
-        routes: { 'search-coverage': 'search', 'figure-consistency': 'draft_specification' },
+        routes: { 'search-coverage': 'search' },
         maxRetries: 1,
       },
     },

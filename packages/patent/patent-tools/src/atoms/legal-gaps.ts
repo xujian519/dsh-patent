@@ -137,7 +137,8 @@ const SEARCH_COVERAGE_CHECK: LegalGapCheckpoint = {
 
 /**
  * 附图标记双向一致性：figure-consistency 原子读取标号表后的判定。未达门槛只告警；
- * `revisionTarget` 保持默认 true，未评估（找不到作用域或标号表）时回退补做说明书。
+ * 未评估（找不到作用域、标号表为空或标号不可用）供人工复核，不触发回退：回退只重跑
+ * 说明书，不会生成标号表。开关关闭与无附图由原子记为不适用。
  */
 const FIGURE_CONSISTENCY_CHECK: LegalGapCheckpoint = {
   id: 'figure-consistency',
@@ -146,11 +147,12 @@ const FIGURE_CONSISTENCY_CHECK: LegalGapCheckpoint = {
   severity: 'warn',
   assessKeys: ['figure_consistency_report'],
   failureKey: 'figure_consistency_passed',
-  // 开关关闭、无附图或找不到作用域时原子写 not-applicable/unassessed：前者是部署选择，
-  // 后者是需要补做的缺口，分别映射为不适用与未评估。
+  // 开关关闭与无附图是部署或案件事实，原子写 not-applicable；找不到作用域或标号表不可用
+  // 是待人工复核的缺口，原子写 unassessed。两者都不回退。
   notApplicable: state => state['figure_consistency_scope'] === 'not-applicable',
   notAssessed: state => state['figure_consistency_scope'] === 'unassessed',
   scopeKey: 'figure_consistency_scope',
+  revisionTarget: false,
   failureEvidence: (state) => {
     const findings = Array.isArray(state['figure_consistency_findings'])
       ? state['figure_consistency_findings']

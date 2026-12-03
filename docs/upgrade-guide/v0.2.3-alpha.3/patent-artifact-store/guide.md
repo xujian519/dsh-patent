@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "Workflow runs with a case id now write named intermediate products under <caseDir>/artifacts/ and expose a read-only onStageOutput callback; resume backfills skipped stages."
+description: "Workflow runs with a case id now write named intermediate products under <caseDir>/artifacts/, expose a read-only onStageOutput callback, and accept name@digest artifacts through patent_workflow_run; resume backfills skipped stages."
 ---
 
 # Case-level workflow artifacts
@@ -13,6 +13,10 @@ A manifest run with a `caseId` now collects named intermediate products under `<
 
 `WorkflowRunOptions.onStageOutput` is a new read-only callback invoked after a stage output merges into shared state. A callback error is captured in `WorkflowRunResult.warnings` and does not change stage success or run completion. On a resume, stages skipped before the recovery point are backfilled from the recorded `stages[].output` and marked `recoveredFromRun`; structured keys that cannot be reconstructed from the main output remain partial.
 
+`patent_workflow_run` accepts `artifacts: [{ name, ref }]`, where `ref` is `<name>@<12-hex digest>`. It requires `caseId`, rejects duplicate names and two names mapping to the same state key, and refuses to run together with `approveStageIds` because resume backfill and explicit injection would contend for the same state keys. A missing ref or a digest mismatch fails the call; there is no fallback to the newest version. Graph runs reject the field because they have no manifest stages.
+
+`claims_draft` and `oa_previous_claims` inject `claims`; an explicit `claims` argument wins and the skipped artifact appears in `artifactsOverridden`. `spec_draft` injects `previous_specification`, `claim_strategy` and `oa_previous_claim_strategy` inject `previous_claim_strategy`, `feature_table` injects `previous_feature_table`, `search_summary` injects `previous_search_summary`, and `response_plan` injects `previous_response_plan`. The result's `artifactsResolved` reports each resolved name, digest, and producing stage.
+
 ## Migration
 
 1. Existing cases create `artifacts/` on the next run with a `caseId`; no configuration change is needed. Runs without a `caseId` write nothing.
@@ -20,5 +24,6 @@ A manifest run with a `caseId` now collects named intermediate products under `<
 3. Deleting `artifacts/` is safe and the next run recreates it. An explicit `name@digest` reference fails loudly when the file is missing; there is no fallback to the newest version.
 4. Library callers that provide `onStageOutput` should treat the state argument as read-only. Callback errors appear in `result.warnings`; they do not fail the run.
 5. A resumed run writes the skipped stages' primary artifacts and marks them with `recoveredFromRun`; the secondary structured product of a stage may be absent or partial.
+6. Callers that pass `artifacts` must also pass `caseId` and must omit `approveStageIds`; the run fails before any stage executes otherwise.
 
-Confirm: a manifest run with a `caseId` leaves `<caseDir>/artifacts/index.json` and the expected `<name>@<digest>.md` files; the same run without a `caseId` leaves no `artifacts/` directory.
+Confirm: a manifest run with a `caseId` leaves `<caseDir>/artifacts/index.json` and the expected `<name>@<digest>.md` files; the same run without a `caseId` leaves no `artifacts/` directory. A run with `artifacts` and an explicit `claims` reports the resolved entry in `artifactsResolved` and the skipped one in `artifactsOverridden`.

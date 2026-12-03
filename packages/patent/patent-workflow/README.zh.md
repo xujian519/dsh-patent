@@ -60,6 +60,8 @@ kind: "package-reference"
 
 `runWorkflow` 新增只读回调 `options.onStageOutput(stageId, state)`，在阶段输出合并进共享 state 后调用。回调抛错写入结果的 `warnings`，不改变阶段成败或完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。没有 `caseId` 的运行不写制品。
 
+`patent_workflow_run` 通过 `artifacts: [{ name, ref }]` 暴露读取路径。该入参要求 `caseId`，拒绝重复名字与两个名字映射到同一 state 键，并与 `approveStageIds` 互斥——续跑补采与显式注入会争同一批 state 键。`claims_draft`/`oa_previous_claims` 注入 `claims`（调用方显式 `claims` 优先），`spec_draft` 注入 `previous_specification`，`claim_strategy`/`oa_previous_claim_strategy` 注入 `previous_claim_strategy`，`feature_table` 注入 `previous_feature_table`，`search_summary` 注入 `previous_search_summary`，`response_plan` 注入 `previous_response_plan`。结果回执 `artifactsResolved`；显式 claims 取胜时另有 `artifactsOverridden`。
+
 <a id="case-docket-issues"></a>
 ## 案卷问题条目
 

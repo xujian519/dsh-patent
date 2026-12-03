@@ -116,6 +116,17 @@ export function resolveWorkflowRunsDir(caseId: string, cwd: string): string {
 }
 
 /**
+ * Resolve the case root holding `workflow-runs/`, `outputs/`, and `artifacts/`
+ * with the same path conventions as {@link resolveWorkflowRunsDir}.
+ * @param caseId - the case identity (path form or plain id).
+ * @param cwd - the working directory the relative paths resolve against.
+ * @returns the absolute case root.
+ */
+export function resolveCaseDir(caseId: string, cwd: string): string {
+  return dirname(resolveWorkflowRunsDir(caseId, cwd))
+}
+
+/**
  * Resolve the case `outputs` directory with the same path conventions as
  * {@link resolveWorkflowRunsDir}.
  * @param caseId - the case identity (path form or plain id).
@@ -175,7 +186,7 @@ export function resolveRunPersistTarget(
   return {
     runsDir,
     outputsDir: resolveCaseOutputsDir(caseId, cwd),
-    caseDir: dirname(runsDir),
+    caseDir: resolveCaseDir(caseId, cwd),
     runId: planId === undefined ? base : `${base}__${planId.slice(-12)}`,
   }
 }
@@ -385,6 +396,8 @@ interface RenderWorkflowResultTextOptions {
   persistNote: string
   /** Resume or full-rerun explanation after approveStageIds was supplied. */
   resumeNote?: string
+  /** Artifact resolution receipt, when the call supplied artifacts. */
+  artifactNote?: string
   /** One-line compiled-plan summary, when a plan was compiled. */
   planNote?: string
   /** Deterministic rule-gate section (kept empty in this port). */
@@ -406,6 +419,7 @@ export function renderWorkflowResultText(opts: RenderWorkflowResultTextOptions):
   return [
     `${opts.toolName}(${opts.result.manifestId}): ${opts.result.summary}`,
     ...(opts.planNote !== undefined ? [opts.planNote] : []),
+    ...(opts.artifactNote !== undefined ? [opts.artifactNote] : []),
     ...opts.stageLines,
     ...(opts.interruptNote !== undefined ? [opts.interruptNote] : []),
     ...(opts.resumeNote !== undefined ? [opts.resumeNote] : []),

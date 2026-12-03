@@ -59,7 +59,7 @@ kind: "package-reference"
 | `recognize_chemical_structure` | 分析 | 可选（rdkit 未随包）；索引写入已接线（Config.chemistryIndexFile） |
 | `flexible_plan` | 工作流 | `@deepseek-ai/dsh-patent-workflow` flexible-plan |
 | `patent_workflow` | 工作流 | `@deepseek-ai/dsh-patent-workflow` 收口 |
-| `patent_workflow_run` | 工作流 | `@deepseek-ai/dsh-patent-workflow` + ModelPort；`approveStageIds` 对同一案卷与 manifest 的中断记录按持久化恢复点续跑，使用新的 runId 并保留原中断记录；没有可用恢复点时从第一阶段整次重跑，结果会说明实际走了哪条路径 |
+| `patent_workflow_run` | 工作流 | `@deepseek-ai/dsh-patent-workflow` + ModelPort；`approveStageIds` 对同一案卷与 manifest 的中断记录按持久化恢复点续跑，使用新的 runId 并保留原中断记录；没有可用恢复点时从第一阶段整次重跑，结果会说明实际走了哪条路径；`artifacts` 按 `name@digest` 注入已存储的上一轮产物 |
 | `patent_plan_task` | 工作流 | `@deepseek-ai/dsh-patent-workflow` plantask 状态机；`transition` 接受案卷条目（`issues` + 规划轮次 `round`），用随包处置表补全默认值、回显解析后的条目并交给阻塞/终态/轮次上限守卫 |
 | `patent_worker_validate` | 质量 | `@deepseek-ai/dsh-patent-workflow` worker 契约 |
 | `knowledge_note_save` | 知识 | Config.noteDir 下的文件写入器（默认 `<workspace>/99-知识库`） |
@@ -193,6 +193,7 @@ Schemastery 配置，所有字段可选。
 - **说明书体例校验依赖 markdown 文本能表达的形态** — 必要章节按专利类型与有无附图计算：无附图发明只需四部分，实用新型必须有附图说明，写了附图说明却无图号报 error。标题集合校验放行必要部分标题与 `render_patent_document` 写出的 `说明书` 外层标题，其余标题一律报出，因此模板外层标题不同的部署会看到该标题被报出；括号标记校验读 `名称（数字）` 与 `名称(数字)`，并跳过以列举后缀结尾的名称（`实施例（1）`、`图（2）`），因此恰好在标记某构件的列举式引用不会被报出。段落编号是 warning 而非 error：法条与《专利审查指南》均未要求或禁止段落编号，是否使用取决于提交体例。
 
 - **`patent_workflow_run` 的后台运行** — `run_in_background: true` 把 manifest 运行注册进 `ctx.jobs`（`@deepseek-ai/dsh-jobs` 加 `@deepseek-ai/dsh-tool-jobs`）并立即返回 job id；结算后的 job 携带与前台调用完全相同的那段渲染文本，经 `job_output` 收集。本会话未启用后台任务时该开关 fail loud（`setup_required`），不会静默阻塞当前回合；graph 路径上传入该开关按 `invalid_tool_input` 拒绝。带 caseId 的运行按「案卷 + manifest」写定一份产物路径，因此同一对已有一个在跑的后台运行时，第二次按 `file_conflict` 拒绝，而不是让两者互相覆盖对方的记录；不带 caseId 的运行不写产物，不受此约束。每推进一个阶段就更新 job 的进度行（`3/10 extraction`），运行期间由 `job_list` 显示。job 持有自己的中止信号，因为这次运行比启动它的调用活得久：`job_kill` 或 owner teardown 才是取消它的方式，而中止在阶段边界生效（进行中的模型调用不会被中断）。
+- **`patent_workflow_run` 的制品入参** — `artifacts: [{ name, ref }]` 注入 `<caseDir>/artifacts/` 中上一轮的具名产物，`ref` 形如 `<名称>@<12 位 digest>`。该入参要求 `caseId`，拒绝重复名字与两个名字映射到同一 state 键，引用缺失或 digest 不符时直接失败，不回退到最新版本；与 `approveStageIds` 同用会被拒绝，因为续跑补采与显式注入会争同一批 state 键；graph 路径没有 manifest 阶段，同样拒绝。`claims_draft`/`oa_previous_claims` 映射到 `claims`（显式 `claims` 优先并出现在 `artifactsOverridden`），`spec_draft` 映射到 `previous_specification`，`claim_strategy`/`oa_previous_claim_strategy` 映射到 `previous_claim_strategy`，`feature_table` 映射到 `previous_feature_table`，`search_summary` 映射到 `previous_search_summary`，`response_plan` 映射到 `previous_response_plan`；`artifactsResolved` 回执每个已解析的名字、digest 与产出阶段。
 
 ### 开发备注
 

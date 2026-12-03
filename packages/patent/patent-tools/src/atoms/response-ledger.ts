@@ -99,6 +99,36 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
+ * 把一个违规数组映射为 finding。
+ *
+ * 合规与表达质量两个通道的条目字段相同，只有定级不同，故由调用方给出 severity。
+ * @param entries - 违规数组；缺失时返回空数组。
+ * @param severity - 该通道的定级。
+ * @returns 归一后的 finding。
+ */
+function violationFindings(
+  entries: readonly unknown[] | undefined,
+  severity: ResponseLedgerFinding['severity'],
+): ResponseLedgerFinding[] {
+  const findings: ResponseLedgerFinding[] = []
+  for (const entry of entries ?? []) {
+    const record = asRecord(entry)
+    if (record === undefined) continue
+    const ruleId = text(field(record, 'ruleId'))
+    if (ruleId === undefined) continue
+    const legalBasis = text(field(record, 'legalBasis'))
+    findings.push({
+      findingId: `oa:${ruleId}`,
+      source: 'response-check',
+      ...(legalBasis === undefined ? {} : { provision: legalBasis }),
+      detail: text(field(record, 'message')) ?? `${ruleId} 违规`,
+      severity,
+    })
+  }
+  return findings
+}
+
+/**
  * 读取答复规范检查的两类违规。
  *
  * 合规通道的违规阻断交付，表达质量通道只提示——`response-check` 已按通道分开写出两个
@@ -110,36 +140,11 @@ function fromResponseCheck(state: PipelineState): {
   findings: ResponseLedgerFinding[]
   complianceProvided: boolean
 } {
-  const findings: ResponseLedgerFinding[] = []
   const compliance = readArray(state, 'response_check_violations')
-  for (const entry of compliance ?? []) {
-    const record = asRecord(entry)
-    if (record === undefined) continue
-    const ruleId = text(field(record, 'ruleId'))
-    if (ruleId === undefined) continue
-    const legalBasis = text(field(record, 'legalBasis'))
-    findings.push({
-      findingId: `oa:${ruleId}`,
-      source: 'response-check',
-      ...(legalBasis === undefined ? {} : { provision: legalBasis }),
-      detail: text(field(record, 'message')) ?? `${ruleId} 违规`,
-      severity: 'block',
-    })
-  }
-  for (const entry of readArray(state, 'response_concision_violations') ?? []) {
-    const record = asRecord(entry)
-    if (record === undefined) continue
-    const ruleId = text(field(record, 'ruleId'))
-    if (ruleId === undefined) continue
-    const legalBasis = text(field(record, 'legalBasis'))
-    findings.push({
-      findingId: `oa:${ruleId}`,
-      source: 'response-check',
-      ...(legalBasis === undefined ? {} : { provision: legalBasis }),
-      detail: text(field(record, 'message')) ?? `${ruleId} 违规`,
-      severity: 'warn',
-    })
-  }
+  const findings = [
+    ...violationFindings(compliance, 'block'),
+    ...violationFindings(readArray(state, 'response_concision_violations'), 'warn'),
+  ]
   return { findings, complianceProvided: compliance !== undefined }
 }
 

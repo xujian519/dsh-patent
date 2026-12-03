@@ -695,6 +695,12 @@ export const patentOaResponseManifest: WorkflowManifest = {
       atom: 'amendment-basis',
     },
     {
+      id: 'claim_lint',
+      strategy: 'chain',
+      description: '修改后权利要求形式审查（确定性）：编号连续、引用方向、多项从属引用基础；未修改权项的答复标注检查对象来源',
+      atom: 'claim-lint',
+    },
+    {
       id: 'legal_gaps',
       strategy: 'chain',
       description: '法条缺口汇总：答复规范检查与修改依据检查对应法条的通过/未通过/未评估状态',

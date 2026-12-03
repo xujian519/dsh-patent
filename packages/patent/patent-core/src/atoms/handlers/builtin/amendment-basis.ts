@@ -170,7 +170,7 @@ function readAmendedText(state: PipelineState, keys: readonly string[]): Amended
  * @param text - 答复正文或修改稿。
  * @returns 权利要求段正文；没有该标题时返回 undefined。
  */
-function extractClaimsSection(text: string): string | undefined {
+export function extractClaimsSection(text: string): string | undefined {
   const lines = text.split(/\r?\n/u)
   let start = -1
   let inline = ''

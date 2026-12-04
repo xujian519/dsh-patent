@@ -76,6 +76,16 @@ describe('draft schema conformance（注册表 ↔ 模板机械提取一致性�
         }
       })
 
+      it('blocks 槽的行包装不是列表容器（注入会逐块克隆包装）', () => {
+        const html = readTemplateHtml(template)
+        for (const [id, slot] of Object.entries(schema.sections ?? {})) {
+          if (slot.kind !== undefined && slot.kind !== 'blocks') continue
+          const open = new RegExp(`<([A-Za-z][A-Za-z0-9]*)[^>]*data-slot="${id}"[^>]*>`).exec(html)
+          expect(open, `blocks 槽位 ${id} 的模板元素`).not.toBeNull()
+          expect(['ol', 'ul'], `blocks 槽位 ${id} 的行包装`).not.toContain(open?.[1]?.toLowerCase())
+        }
+      })
+
       it('staticElements 的 marker 都在模板中存在', () => {
         const html = readTemplateHtml(template)
         for (const element of schema.staticElements) {

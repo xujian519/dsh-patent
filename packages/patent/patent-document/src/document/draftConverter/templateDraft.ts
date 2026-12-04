@@ -5,8 +5,9 @@
  * text 槽填充 `.fill` 文本（同一 id 多处出现则全部填充同一值，如页脚页码）；
  * choice 槽按 `data-slot="<组>:<选项>"` 给命中的 `.cb` 加 `on` 类渲染勾选；
  * blocks 槽以首个命中元素为行包装（取其内部唯一 `.fill` 为文本载体），每个
- * 正文块克隆一行，其余同名空占位元素移除；rows 槽以 `<tr data-slot>` 为行模板，
- * 按草案行数克隆并按列序填充单元格。纯展示元素无 data-slot，天然不被触碰。
+ * 正文块克隆一行，其余同名空占位元素移除；列表容器（`<ol>`/`<ul>`）不能当行包装，
+ * 模板加载时即拒绝（克隆容器会让每个块都嵌一层列表）；rows 槽以 `<tr data-slot>`
+ * 为行模板，按草案行数克隆并按列序填充单元格。纯展示元素无 data-slot，天然不被触碰。
  * @module @deepseek-ai/dsh-patent-document/document/draftConverter/templateDraft
  */
 
@@ -60,6 +61,27 @@ function findSlotElement(html: string, slotRef: string): SlotElementHit | undefi
 /** 去掉开标签上的 data-slot 属性（克隆行不再携带槽位标记）。 */
 function stripSlotAttr(openTag: string): string {
   return openTag.replace(/\s*data-slot="[^"]*"/, '')
+}
+
+/** 不能充当 blocks 行包装的元素：克隆容器会让每个块各自嵌一层列表。 */
+const LIST_CONTAINER_TAGS: ReadonlySet<string> = new Set(['ol', 'ul'])
+
+/**
+ * 校验 blocks 槽的行包装元素。注入按首个命中元素克隆行包装，列表容器会被逐块克隆成
+ * 独立的 `<ol>`/`<ul>`，段落文本直接落在容器里、列表项又没有 `<li>`，都是非法嵌套。
+ * 模板作者应把 data-slot 放到容器内的 `<li>` 上，或改用 `<p>`/`<div>`。
+ * @param html - 模板 HTML。
+ * @param slotId - 注册表声明的 blocks 槽位 id。
+ * @throws DocumentRenderError 行包装元素是 `<ol>`/`<ul>` 时。
+ */
+function assertBlocksSlotWrapper(html: string, slotId: string): void {
+  const hit = findSlotElement(html, slotId)
+  if (hit === undefined || !LIST_CONTAINER_TAGS.has(hit.name.toLowerCase())) return
+  throw new DocumentRenderError(
+    `模板槽位 data-slot="${slotId}" 的行包装元素是 <${hit.name}>：blocks 槽不支持列表容器`
+    + '（每个块都会克隆整个容器，产生非法嵌套）；请把 data-slot 放到容器内的 <li> 上，'
+    + '或改用 <p>/<div> 作为行包装',
+  )
 }
 
 /** 填充 text 槽：所有 `data-slot=id` 的元素内容设置为转义后的值（填充时即剥离槽位标记）。 */
@@ -168,6 +190,10 @@ function injectRowsSlot(html: string, slotId: string, rows: readonly (readonly s
  */
 export function injectTemplateDraft(html: string, template: FormTemplateId, draft: TemplateDraft): string {
   const schema = FORM_TEMPLATE_SCHEMAS[template]
+  // 模板加载期先校验 blocks 槽的行包装，任何注入动作之前失败。
+  for (const [id, slot] of Object.entries(schema.sections)) {
+    if (slot.kind === undefined || slot.kind === 'blocks') assertBlocksSlotWrapper(html, id)
+  }
   let result = html
   for (const [id, value] of Object.entries(draft.fields ?? {})) {
     const slot = schema.fields?.[id]

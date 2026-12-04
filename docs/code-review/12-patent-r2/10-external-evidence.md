@@ -1,6 +1,6 @@
 # 外部证据与专项处置（W6）
 
-执行日期：2026-11-29。对应 [05-tech-debt-plan.md](05-tech-debt-plan.md) 的 W6 波次：F-PAT-062、102、104、116，以及延后的 F-PAT-118、119、131③、132②、133、134①、136②。本波的目标是补证据、定口径、立专项；F-PAT-062 与 F-PAT-133 具备可复现测量或明确契约并已落地，其余项在取得外部输入或契约确认前不改代码。
+执行日期：2026-11-29。对应 [05-tech-debt-plan.md](05-tech-debt-plan.md) 的 W6 波次：F-PAT-062、102、104、116，以及延后的 F-PAT-118、119、131③、132②、133、134①、136②。本波的目标是补证据、定口径、立专项；F-PAT-062、F-PAT-133 与后续批次确认口径后的 F-PAT-132② 已落地，其余项在取得外部输入或契约确认前不改代码。
 
 ## 结论
 
@@ -13,7 +13,7 @@
 | F-PAT-118 | 维持；两项待协议扩展 | B7 复评表；`WorkflowRunRecovery` 与 `StageExecutor` 跨包 | 工作流恢复专项 |
 | F-PAT-119 | 已关闭：claim 即迁移，成员校验强制 | 旧记录经 `claim_task` 补能力并持久化；`ATTEMPT_REQUIRED`/`STALE_ATTEMPT` 用例 | [issue #1029](https://github.com/xujian519/dsh-patent/issues/1029) |
 | F-PAT-131③ | 已关闭：2027 年安排随包 | 国办发明电〔2026〕10号；日历覆盖 2025–2027；2027 届满日不再带 caveat | [issue #1030](https://github.com/xujian519/dsh-patent/issues/1030) |
-| F-PAT-132② | 维持；现行模板无影响 | 现行模板的 blocks 槽包在 `<p>`/`<div>`；无 `<ol>/<ul>` | 模板契约专项 |
+| F-PAT-132② | 已落地：加载期拒绝列表容器 | `injectTemplateDraft` 在注入前按注册表校验行包装；现行模板的 blocks 槽包在 `<p>`/`<div>` | 无 |
 | F-PAT-133 | 已落地：自由文本整体加引号 | 12 例 arXiv 用例；`arxiv.ts` 与 `paper-search.ts` 覆盖率 100%；11 个专利快照通过 | 升级指南与工具目录同批 |
 | F-PAT-134① | 阻塞产品口径 | 资产只有 200 元一档；两档需要「变更类型」入参 | 费用模型专项 |
 | F-PAT-136② | 证据已补，校验另立 | 现有条目均满足 `verifiedOn` → `sourceDoc`；年费金额在 `tiers` 中 | 来源配对校验专项 |
@@ -119,11 +119,13 @@ B7 的复评表仍是当前口径，本次复核代码后没有变化。
 - 验收：`years` 已追加 `year: 2027` 与文号；2027 年届满日的期限查询不再出现 `calendar-uncovered-year:2027`；`patent-deadline` 用例通过。
 - 后续年度仍按同一流程，在公告发布后追加年份项，不改代码；见 [issue #1030](https://github.com/xujian519/dsh-patent/issues/1030)。
 
-## F-PAT-132②：blocks 槽位落在列表容器
+## F-PAT-132②：blocks 槽位落在列表容器（已落地）
 
-`templateDraft.ts:106-126` 把 blocks 槽的首个命中元素当作行包装，逐块克隆；`list` 块的每一项都会生成一个同样的包装元素。若包装是 `<li>`，段落块会变成 `<li><span class="fill">…</span></li>`，列表块会变成 `<li><span class="fill">项</span></li>` 的平铺结果；若包装是 `<ol>/<ul>`，则每个块都克隆一个列表容器，产生非法嵌套。
+`templateDraft.ts` 把 blocks 槽的首个命中元素当作行包装，逐块克隆；`list` 块的每一项都会生成一个同样的包装元素。若包装是 `<ol>/<ul>`，每个块都会克隆一个列表容器：段落文本直接落在容器里、列表项又没有 `<li>`，产生非法嵌套。若包装是 `<li>`，段落与列表项都渲染成平铺的 `<li>`，是合法 DOM。
 
-现行模板资产中，按注册表的 blocks 槽位名检索到的包装只有 `<p>` 与 `<div>`：
+模板作者确认采用「加载期拒绝」：`injectTemplateDraft` 在填充任何内容之前，按注册表逐个检查 blocks 槽的行包装；命中 `<ol>/<ul>` 即抛 `DocumentRenderError`，消息说明原因并给出可操作替代（把 `data-slot` 放到容器内的 `<li>` 上，或改用 `<p>/<div>`）。校验在注入前完成，缺省的 blocks 槽同样受检。未采用「容器只渲染一次、只插入列表项」的渲染分支：当前没有模板需要列表容器，该分支还需定义段落块进入列表容器的语义，留待出现真实需求时再定。
+
+现行模板资产的 blocks 槽包装只有 `<p>` 与 `<div>`，不受影响：
 
 | 模板 | 槽位 | 包装 |
 |---|---|---|
@@ -131,7 +133,7 @@ B7 的复评表仍是当前口径，本次复核代码后没有变化。
 | `right-evaluation-report` | `opinionContinued` | `p` |
 | `search-report-form` | `searchField`、`databases` | `div` |
 
-因此当前没有实际影响，风险在模板契约。建议在模板注册表加载期拒绝 `<ol>/<ul>` 上的 blocks 槽，或为列表容器定义「不克隆容器、只插入列表项」的渲染分支；两者都需要模板作者确认，属于专项。
+`draft-schema-conformance.spec.ts` 新增一致性用例锁定「blocks 槽行包装不是列表容器」，`template-draft-converter.spec.ts` 覆盖 `<ol>`/`<ul>` 拒绝与「未参与本次草案的槽位同样受检」。
 
 ## F-PAT-133：arXiv 查询分类（已落地）
 

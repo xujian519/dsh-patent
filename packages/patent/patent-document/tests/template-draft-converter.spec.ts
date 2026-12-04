@@ -98,6 +98,38 @@ describe('injectTemplateDraft', () => {
   })
 })
 
+describe('injectTemplateDraft blocks 槽行包装契约', () => {
+  it('行包装为列表容器时在注入前报错，并给出可操作的包装选择', () => {
+    for (const tag of ['ul', 'ol'] as const) {
+      const html = readTemplateHtml('right-evaluation-report').replace(
+        '<div class="part-value" data-slot="searchField"><span class="fill w-full"></span></div>',
+        `<${tag} data-slot="searchField"><li><span class="fill w-full"></span></li></${tag}>`,
+      )
+      expect(() => injectTemplateDraft(html, 'right-evaluation-report', exampleDraft('right-evaluation-report')))
+        .toThrow(new RegExp(`行包装元素是 <${tag}>：blocks 槽不支持列表容器`))
+    }
+  })
+
+  it('未参与本次草案的 blocks 槽同样在加载期校验', () => {
+    const html = readTemplateHtml('right-evaluation-report').replace(
+      '<p class="indent" data-slot="opinionContinued"><span class="fill w-full"></span></p>',
+      '<ul data-slot="opinionContinued"><li><span class="fill w-full"></span></li></ul>',
+    )
+    const draft: TemplateDraft = { sections: [{ id: 'searchField', blocks: [{ kind: 'paragraph', text: '只填检索领域。' }] }] }
+    expect(() => injectTemplateDraft(html, 'right-evaluation-report', draft))
+      .toThrow(/data-slot="opinionContinued" 的行包装元素是 <ul>/)
+  })
+
+  it('data-slot 放在列表容器内的 <li> 上时按行克隆，容器只保留一份', () => {
+    const html = '<ul><li data-slot="searchField"><span class="fill w-full"></span></li></ul>'
+    const draft: TemplateDraft = {
+      sections: [{ id: 'searchField', blocks: [{ kind: 'list', items: ['甲', '乙'], ordered: false }] }],
+    }
+    expect(injectTemplateDraft(html, 'right-evaluation-report', draft))
+      .toBe('<ul><li><span class="fill w-full">甲</span></li><li><span class="fill w-full">乙</span></li></ul>')
+  })
+})
+
 describe('injectTemplateDraft 模板资产损坏路径（fail-loud 或安全跳过）', () => {
   it('缺失 blocks 章节槽位时报错', () => {
     const html = readTemplateHtml('right-evaluation-report').replace('data-slot="searchField"', 'data-slot="broken"')

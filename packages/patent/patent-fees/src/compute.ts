@@ -140,8 +140,7 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
   if (query.triggers.includes('record-change')
     && query.changeType !== undefined
     && recordChangeItems.length > 0
-    && !recordChangeItems.some(item => item.changeType === query.changeType)
-    && !pending.some(entry => entry.id === RECORD_CHANGE_PENDING_ID)) {
+    && !recordChangeItems.some(item => item.changeType === query.changeType)) {
     pending.push(notIndexedChangeType(query.changeType))
   }
   // 已点名但索引没有任何条目的阶段是未知，不是零：保留在 total 里并扣留合计。

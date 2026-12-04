@@ -743,4 +743,32 @@ describe('record-change bands', () => {
     expect(report.lines).toEqual([])
     expect(report.pending).toEqual([])
   })
+
+  it('prices a band the item scopes to this patent type', () => {
+    const scoped = item({ ...party, patentTypes: ['invention'] })
+    const report = computeFees(table([scoped]), query({ ...recordChange, changeType: 'party' }), POLICY)
+    expect(report.lines.map(line => line.id)).toEqual(['record-change-fee-party'])
+    expect(report.pending).toEqual([])
+  })
+
+  it('does not price a band scoped to another patent type', () => {
+    const scoped = item({ ...party, patentTypes: ['invention'] })
+    const report = computeFees(
+      table([scoped]),
+      query({ triggers: ['record-change'], patentType: 'utility-model', changeType: 'party' }),
+      POLICY,
+    )
+    expect(report.lines).toEqual([])
+    expect(report.pending).toEqual([])
+    expect(report.notes).toEqual(['已按专利类型过滤：著录项目变更费（发明人、申请人、专利权人的变更） 不适用本次类型，未列入本报告。'])
+    expect(report.total).toEqual({ amount: '0.00', complete: true, unverifiedIds: [] })
+  })
+
+  it('leaves an unindexed stage to the uncovered-trigger report when no record-change item exists', () => {
+    const report = computeFees(table([transcribed]), query({ triggers: ['record-change'], changeType: 'party' }), POLICY)
+    expect(report.lines).toEqual([])
+    expect(report.pending).toEqual([])
+    expect(report.notes).toEqual(['索引未收录以下收费阶段：record-change；本次合计不予给出。'])
+    expect(report.total).toEqual({ amount: null, complete: false, unverifiedIds: [], uncoveredTriggers: ['record-change'] })
+  })
 })

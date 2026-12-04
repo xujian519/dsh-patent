@@ -35,6 +35,8 @@ patent_fees 为一件案件计价：输入专利类型与本案所处的环节�
 
 每个费种声明它在哪个环节产生（`trigger`）以及数量按什么基准计（`basis`）：`per-case` 每件、`per-claim-beyond` 与 `per-page-beyond` 超过该费种 `freeUnits` 免费基数的每项／每页、`per-priority` 每项优先权要求、`per-annuity-year` 每个专利年度、`per-month` 每请求月数。调用方点名本案所处的环节；未被点名的环节下的费种一律不计价，因此报告覆盖范围恰好等于传入的环节。
 
+著录项目变更按变更类型分档，由案件点名档位。`changeType: party` 计发明人、申请人或专利权人变更，200 元；`changeType: agency` 计专利代理机构或代理人委托关系变更，0 元——该档自 2018-08-01 起停征。每个 `record-change` 条目都声明自己所计的档位；点名了环节却不给档位时，该费用列在 `pending`，而不是按当事人档计 200 元。
+
 ```yaml
 - id: claims-surcharge
   name: 权利要求附加费
@@ -100,7 +102,7 @@ Schemastery 配置；两个字段都有默认值。
 
 #### 模型看到什么
 
-注册一个名为 `patent_fees` 的工具，`patentType` 与 `triggers` 必填，`claims`、`specificationPages`、`priorityClaims`、`annuityYears`、`extensionMonths`、`lateMonths`、`reduction` 可选。结果是逐行计价结果——id、名称、基准、数量及其计数依据、单价、小计、应付、状态、减缴、法条依据、已记录来源与说明——加上待补输入项、减缴结论、合计与报告说明，渲染为 Markdown 表格，其后依次是合计、减缴、待补输入与说明。工具描述写明：金额只来自已转录的数据；任一适用行未核验或任一适用项仍待补输入时不给合计；未被点名的环节不计价。
+注册一个名为 `patent_fees` 的工具，`patentType` 与 `triggers` 必填，`claims`、`specificationPages`、`priorityClaims`、`annuityYears`、`extensionMonths`、`lateMonths`、`changeType`、`reduction` 可选。结果是逐行计价结果——id、名称、基准、数量及其计数依据、单价、小计、应付、状态、减缴、法条依据、已记录来源与说明——加上待补输入项、减缴结论、合计与报告说明，渲染为 Markdown 表格，其后依次是合计、减缴、待补输入与说明。工具描述写明：金额只来自已转录的数据；任一适用行未核验或任一适用项仍待补输入时不给合计；未被点名的环节不计价。
 
 #### Token 影响
 

@@ -18,7 +18,7 @@ import { DEFAULT_FEE_POLICY } from './compute.ts'
 // and the tool factory.
 export { feeTablePath, FEE_FILE_NAME } from './asset-location.ts'
 export { DEFAULT_FEE_POLICY, computeFees, type ComputeOptions, type FeePolicy } from './compute.ts'
-export { FEE_BASES, FEE_TRIGGERS, FeeTableError, loadFeeTable, parseFeeTable, PATENT_TYPES, REDUCTION_KINDS } from './fees.ts'
+export { FEE_BASES, FEE_TRIGGERS, FeeTableError, loadFeeTable, parseFeeTable, PATENT_TYPES, RECORD_CHANGE_TYPES, REDUCTION_KINDS } from './fees.ts'
 export { applyPercent, formatFen, parseYuan, sumFen } from './money.ts'
 export {
   createPatentFeesTool,
@@ -44,6 +44,7 @@ export type {
   LatePaymentRule,
   PatentType,
   PendingFee,
+  RecordChangeType,
   ReductionKind,
   ReductionOutcome,
   ReductionRequest,

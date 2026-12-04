@@ -14,6 +14,7 @@ function item(entry: Pick<FeeItem, 'id' | 'name' | 'trigger' | 'basis'> & Partia
     reducible: null,
     tiers: [],
     legalBasis: null,
+    note: null,
     sourceDoc: null,
     effectiveFrom: null,
     verifiedOn: null,
@@ -666,5 +667,80 @@ describe('pricing a case', () => {
     })
     expect(report.total.amount).toBeNull()
     expect(report.total.unverifiedIds).toEqual(['specification-surcharge'])
+  })
+})
+
+describe('record-change bands', () => {
+  const party = item({
+    id: 'record-change-fee-party',
+    name: '著录项目变更费（发明人、申请人、专利权人的变更）',
+    trigger: 'record-change',
+    changeType: 'party',
+    basis: 'per-case',
+    amount: '200',
+    sourceDoc: '国家知识产权局《专利和集成电路布图设计缴费服务指南》附件2 著录事项变更费',
+    verifiedOn: '2026-12-04',
+  })
+  const agency = item({
+    id: 'record-change-fee-agency',
+    name: '著录项目变更费（专利代理机构、代理人委托关系的变更）',
+    trigger: 'record-change',
+    changeType: 'agency',
+    basis: 'per-case',
+    amount: '0',
+    note: '自 2018-08-01 起停征，无需缴纳。',
+    sourceDoc: '国家知识产权局公告第272号《关于停征和调整部分专利收费的公告》',
+    effectiveFrom: '2018-08-01',
+    verifiedOn: '2026-12-04',
+  })
+  const recordChange = { triggers: ['record-change'] as FeeQuery['triggers'] }
+
+  it('prices the party band at 200', () => {
+    const report = computeFees(table([party, agency]), query({ ...recordChange, changeType: 'party' }), POLICY)
+    expect(report.lines.map(line => [line.id, line.subtotal, line.status])).toEqual([
+      ['record-change-fee-party', '200.00', 'verified'],
+    ])
+    expect(report.total).toEqual({ amount: '200.00', complete: true, unverifiedIds: [] })
+  })
+
+  it('prices the suspended agency band at zero instead of the party amount', () => {
+    const report = computeFees(table([party, agency]), query({ ...recordChange, changeType: 'agency' }), POLICY)
+    expect(report.lines.map(line => [line.id, line.subtotal, line.status])).toEqual([
+      ['record-change-fee-agency', '0.00', 'verified'],
+    ])
+    expect(report.lines[0]?.notes).toEqual(['自 2018-08-01 起停征，无需缴纳。'])
+    // A suspended fee is a settled zero, not an unknown amount.
+    expect(report.total).toEqual({ amount: '0.00', complete: true, unverifiedIds: [] })
+  })
+
+  it('asks for the change type rather than pricing one band', () => {
+    const report = computeFees(table([party, agency]), query(recordChange), POLICY)
+    expect(report.lines).toEqual([])
+    expect(report.pending).toEqual([{
+      id: 'record-change-fee',
+      name: '著录项目变更费',
+      requiredInput: 'changeType',
+      reason: '当事人（发明人、申请人、专利权人）变更收 200 元；专利代理机构、代理人委托关系变更自 2018-08-01 起停征（0 元）。'
+        + '两档金额不同，本工具不猜档，请给出 changeType（party / agency）。',
+    }])
+    expect(report.total).toEqual({ amount: null, complete: false, unverifiedIds: ['record-change-fee'] })
+  })
+
+  it('reports a band the index does not carry instead of pricing the other one', () => {
+    const report = computeFees(table([party]), query({ ...recordChange, changeType: 'agency' }), POLICY)
+    expect(report.lines).toEqual([])
+    expect(report.pending).toEqual([{
+      id: 'record-change-fee',
+      name: '著录项目变更费',
+      requiredInput: 'changeType',
+      reason: '费用索引未收录变更类型 agency 的档位：本工具不按其他档位计价。',
+    }])
+    expect(report.total.amount).toBeNull()
+  })
+
+  it('ignores the change type when the case does not name the step', () => {
+    const report = computeFees(table([party, agency]), query({ triggers: ['filing'], changeType: 'party' }), POLICY)
+    expect(report.lines).toEqual([])
+    expect(report.pending).toEqual([])
   })
 })

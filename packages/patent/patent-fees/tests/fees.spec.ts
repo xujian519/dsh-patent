@@ -121,6 +121,8 @@ describe('fee index parsing', () => {
     expect(parsed.items[0]?.freeUnits).toBeUndefined()
     expect(parsed.items[0]?.reductionMaxYears).toBeUndefined()
     expect(parsed.items[0]?.latePayment).toBeUndefined()
+    expect(parsed.items[0]?.changeType).toBeUndefined()
+    expect(parsed.items[0]?.note).toBeNull()
   })
 
   it.each([
@@ -154,6 +156,9 @@ describe('fee index parsing', () => {
     ['a beyond basis without freeUnits', doc([...ITEM, 'basis: per-claim-beyond']), /basis 为 per-claim-beyond 时必须给出 freeUnits/],
     ['freeUnits on a per-case basis', doc([...ITEM, 'basis: per-case', 'freeUnits: 10']), /basis 为 per-case 时不得给出 freeUnits/],
     ['a non-integer freeUnits', doc([...ITEM, 'basis: per-page-beyond', 'freeUnits: 三十']), /字段 freeUnits 必须是正整数/],
+    ['a record-change item without a change type', doc(['id: record-change-fee', 'name: 著录项目变更费', 'trigger: record-change', 'basis: per-case']), /trigger 为 record-change 时必须给出 changeType（party \/ agency）/],
+    ['a change type on another trigger', doc([...ITEM, 'basis: per-case', 'changeType: party']), /trigger 为 filing 时不得给出 changeType/],
+    ['an unknown change type', doc(['id: record-change-fee', 'name: 著录项目变更费', 'trigger: record-change', 'changeType: agent', 'basis: per-case']), /record-change-fee.changeType 必须是 party \/ agency 之一/],
     ['reductionMaxYears outside a year basis', doc([...ITEM, 'basis: per-case', 'reductionMaxYears: 6']), /basis 为 per-case 时不得给出 reductionMaxYears/],
     ['tiers that are not a list', doc([...ITEM, 'basis: per-annuity-year', 'tiers: 一档']), /application-fee.tiers 必须是数组/],
     ['tiers on a non-year basis', doc([...ITEM, 'basis: per-case', 'tiers:', '  - fromYear: 1', '    toYear: 3', '    amount: 900']), /basis 为 per-case 时不得给出 tiers/],
@@ -186,6 +191,41 @@ items:
     expect(() => parse(source)).toThrow(/费用条目 id 重复：application-fee/)
   })
 
+  it('rejects two record-change items claiming the same band', () => {
+    const source = `document: 收费标准
+currency: CNY
+items:
+  - id: record-change-fee-party
+    name: 著录项目变更费（当事人）
+    trigger: record-change
+    changeType: party
+    basis: per-case
+  - id: record-change-fee-again
+    name: 著录项目变更费（当事人）
+    trigger: record-change
+    changeType: party
+    basis: per-case
+`
+    expect(() => parse(source)).toThrow(/record-change 条目重复声明了变更类型 party/)
+  })
+
+  it('reads the record-change band and the note an item carries', () => {
+    const parsed = parse(doc([
+      'id: record-change-fee-agency',
+      'name: 著录项目变更费（专利代理机构、代理人委托关系的变更）',
+      'trigger: record-change',
+      'changeType: agency',
+      'basis: per-case',
+      'amount: 0',
+      'note: 自 2018-08-01 起停征，无需缴纳。',
+    ]))
+    expect(parsed.items[0]).toMatchObject({
+      changeType: 'agency',
+      amount: '0',
+      note: '自 2018-08-01 起停征，无需缴纳。',
+    })
+  })
+
   it('reads a YAML number as a yuan amount', () => {
     const parsed = parse(doc([...ITEM, 'basis: per-case', 'amount: 900']))
     expect(parsed.items[0]?.amount).toBe('900')
@@ -199,7 +239,7 @@ items:
     const shipped = loadFeeTable()
     expect(shipped.document).toBe('专利和集成电路布图设计缴费服务指南（附件2 收费标准）')
     expect(shipped.currency).toBe('CNY')
-    expect(shipped.items).toHaveLength(19)
+    expect(shipped.items).toHaveLength(20)
     expect(shipped.revision).not.toBeNull()
     expect(shipped.sourceDoc).not.toBeNull()
     expect(shipped.verifiedOn).not.toBeNull()
@@ -247,6 +287,20 @@ items:
       { fromYear: 16, toYear: 20, amount: '8000' },
     ])
     expect(annual?.reductionMaxYears).toBe(10)
+  })
+
+  it('carries both record-change bands, with the agent band suspended at zero', () => {
+    const shipped = loadFeeTable()
+    const bands = shipped.items.filter(entry => entry.trigger === 'record-change')
+    expect(bands.map(entry => [entry.changeType, entry.amount, entry.basis])).toEqual([
+      ['party', '200', 'per-case'],
+      ['agency', '0', 'per-case'],
+    ])
+    expect(bands[0]?.name).toBe('著录项目变更费（发明人、申请人、专利权人的变更）')
+    expect(bands[1]?.name).toBe('著录项目变更费（专利代理机构、代理人委托关系的变更）')
+    expect(bands[0]?.note).toBeNull()
+    expect(bands[1]?.note).toContain('停征')
+    expect(bands[1]?.effectiveFrom).toBe('2018-08-01')
   })
 
   it('carries the reduction ratios and keeps them gated on a filed record', () => {

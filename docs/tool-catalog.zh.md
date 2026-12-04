@@ -9759,15 +9759,16 @@ patent_deadlines 报告一件中国专利案件的法定与指定期限，适用
 
 - 按本次部署随包的费用索引为一件中国专利案件计价：案件应缴的费种、每项的数量、是否适用费用减缴、每个年度的年费档位，以及年费超期时的滞纳金。
 - 传入索引据此计数的案件事实（claims / specificationPages / priorityClaims / extensionMonths / annuityYears / lateMonths）。被计价的费种需要而本次调用未给的事实会以待补项返回并点名该输入，而不是被猜。
+- 著录项目变更按变更类型分档计价：changeType 为 "party" 是发明人、申请人或专利权人的变更（200 元），"agency" 是专利代理机构或代理人委托关系的变更（自 2018-08-01 起停征，0 元）。点名 record-change 却不给 changeType 时列在 pending：两档既不相加，也不猜其中一档。
 - 在 triggers 里列全本案的环节。未点名的环节完全不计价，因此漏掉授权或某个程序环节会被读成"无费用"——这份清单是报告的覆盖范围，不是提示。
-- 金额只来自已转录的数据。每行带 status：verified（金额与其核验日期都已记录）、unverified（金额已记录，核验日期没有）、unrecorded（尚无金额）。随包索引的 19 个费种中 17 个已转录并核验；说明书附加费与延长期限费因分档计价无法落到单一单价而保持 unrecorded，这两行没有数字并会挡住合计。
+- 金额只来自已转录的数据。每行带 status：verified（金额与其核验日期都已记录）、unverified（金额已记录，核验日期没有）、unrecorded（尚无金额）。随包索引的 20 个费种中 18 个已转录并核验；说明书附加费与延长期限费因分档计价无法落到单一单价而保持 unrecorded，这两行没有数字并会挡住合计。
 - 任一适用行未核验，或任一适用费种仍需 pending 列表中的案件事实时，不给合计，并列出挡住合计的 id。索引未收录的收费阶段会列在 total.uncoveredTriggers 并同样扣留合计。不要自己补一个缺失的金额或未收录的阶段，也不要引用本工具拒绝给出的合计：未转录的金额是未知，不是免费。
 - annuityYears 是要计价的专利年度，来自 patent_deadlines（日期归它）；lateMonths 是已开始的超期月数，同样来自该工具。相邻年费的应缴日相隔 12 个月，一个 lateMonths 只描述一个年度：多个超期年度请分次调用，一次给出多个年度又带 lateMonths 时，本工具把滞纳金列为待补项。
 - 这是基于索引的算术，不是报价：索引含费种的结构与已转录金额，并记录核验日期。给客户开票前请对照公告确认每一项金额。
 
 使用说明：
   - 只读且离线；不发起网络请求。
-  - lines 为空表示所给 triggers 与专利类型在索引中没有匹配项。
+  - lines 为空表示所给 triggers 与专利类型在索引中没有匹配项，或匹配到的费种仍在等待 pending 中列出的案件事实。
 
 ```json
 {
@@ -9828,6 +9829,14 @@ patent_deadlines 报告一件中国专利案件的法定与指定期限，适用
     "lateMonths": {
       "type": "number",
       "description": "Started months of delay on one annual-fee year; price each delayed year in its own call"
+    },
+    "changeType": {
+      "type": "string",
+      "description": "Record-change band: party = inventor/applicant/patentee change (200 CNY), agency = patent agency or agent appointment change (suspended since 2018-08-01, 0 CNY); give it whenever triggers includes record-change",
+      "enum": [
+        "party",
+        "agency"
+      ]
     },
     "reduction": {
       "type": "object",

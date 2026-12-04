@@ -21,7 +21,7 @@ lines[].notes                []                 -> repeats the index item's note
 pending[].requiredInput      (other facts)      -> "changeType" when the band is missing
 ```
 
-`changeType: "party"` prices a change of the inventor, applicant, or patentee; `"agency"` prices a change of the patent agency or the agent appointment at 0 CNY, and its line carries the suspension statement in `notes`. Naming `record-change` without `changeType` returns no record-change line: the report lists `record-change-fee` under `pending` with `requiredInput: "changeType"` and withholds the total. The two bands are never added together and neither is guessed. `RecordChangeType` and `RECORD_CHANGE_TYPES` are exported from `@deepseek-ai/dsh-patent-fees`.
+`changeType: "party"` prices a change of the inventor, applicant, or patentee; `"agency"` prices a change of the patent agency or the agent appointment at 0 CNY, and its line carries the suspension statement in `notes`. Naming `record-change` without `changeType` returns no record-change line: the report lists `record-change-fee` under `pending` with `requiredInput: "changeType"` and withholds the total. The two bands are never added together and neither is guessed. `RecordChangeType` is exported from `@deepseek-ai/dsh-patent-fees`.
 
 The index now carries 20 items, of which 18 have transcribed verified amounts.
 

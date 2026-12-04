@@ -21,7 +21,7 @@ lines[].notes                []                 -> repeats the index item's note
 pending[].requiredInput      (other facts)      -> "changeType" when the band is missing
 ```
 
-`changeType: "party"` 计价发明人、申请人、专利权人的变更；`"agency"` 计价专利代理机构、代理人委托关系的变更，金额 0 元，条目在 `notes` 中带停征说明。只点名 `record-change` 而未给 `changeType` 时，报告不列著录项目变更费：`pending` 下列出 `record-change-fee` 且 `requiredInput` 为 `"changeType"`，合计被扣留。两档不会相加，也不猜档。`@deepseek-ai/dsh-patent-fees` 导出 `RecordChangeType` 与 `RECORD_CHANGE_TYPES`。
+`changeType: "party"` 计价发明人、申请人、专利权人的变更；`"agency"` 计价专利代理机构、代理人委托关系的变更，金额 0 元，条目在 `notes` 中带停征说明。只点名 `record-change` 而未给 `changeType` 时，报告不列著录项目变更费：`pending` 下列出 `record-change-fee` 且 `requiredInput` 为 `"changeType"`，合计被扣留。两档不会相加，也不猜档。`@deepseek-ai/dsh-patent-fees` 导出 `RecordChangeType`。
 
 费用索引现有 20 条，其中 18 条带已转录并核验的金额。
 

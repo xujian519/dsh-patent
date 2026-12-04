@@ -3931,7 +3931,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-fees`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-fees/src/index.ts:60`](../packages/patent/patent-fees/src/index.ts)
+- `source`: [`packages/patent/patent-fees/src/index.ts:61`](../packages/patent/patent-fees/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing patent-fees plugin configuration. */

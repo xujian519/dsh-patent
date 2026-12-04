@@ -14,6 +14,17 @@ import type { RecordedSource } from '@deepseek-ai/dsh-patent-index-asset'
 /** Patent types a fee item can apply to. */
 export type PatentType = 'invention' | 'utility-model' | 'design'
 
+/**
+ * Bands of a record change (著录项目变更). The two bands are priced differently,
+ * so a `record-change` item states which one it prices and the query states which
+ * one the case is.
+ */
+export type RecordChangeType =
+  /** A change of inventor, applicant, or patentee. */
+  | 'party'
+  /** A change of the patent agency or agent appointment, suspended since 2018-08-01. */
+  | 'agency'
+
 /** The step at which a fee is owed. */
 export type FeeTrigger =
   /** Filing an application: application fee, printing, surcharges, priority claims. */
@@ -102,6 +113,11 @@ export type FeeItem = {
   trigger: FeeTrigger
   /** Patent types it applies to; null means every type. */
   patentTypes: PatentType[] | null
+  /**
+   * For a `record-change` item, the band it prices; required there and absent on
+   * every other trigger, because the bands carry different amounts.
+   */
+  changeType?: RecordChangeType
   /** How its quantity is counted. */
   basis: FeeBasis
   /** Free units a `beyond` basis subtracts; required for those bases. */
@@ -118,6 +134,12 @@ export type FeeItem = {
   latePayment?: LatePaymentRule
   /** The item's statutory basis, or null while unrecorded. */
   legalBasis: string | null
+  /**
+   * A statement about the item the report repeats on its line, or null. A fee
+   * whose collection is suspended states that here, so a zero amount is not read
+   * as an amount nobody transcribed.
+   */
+  note: string | null
 } & FeeValueSource
 
 /** One fee-reduction programme. */
@@ -170,6 +192,12 @@ export type FeeQuery = {
   annuityYears?: number[]
   /** Months of extension requested, for the extension fee. */
   extensionMonths?: number
+  /**
+   * Which band of a record change the case is, for `record-change` items. Omitted
+   * while unknown: the bands differ, so the tool asks for it instead of pricing
+   * one of them.
+   */
+  changeType?: RecordChangeType
   /**
    * Started months of delay on an annual fee, for the surcharge. One delay
    * describes one year: pricing several years takes one call per year, because

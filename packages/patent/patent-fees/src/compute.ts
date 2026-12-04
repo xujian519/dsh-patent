@@ -20,6 +20,7 @@ import type {
   FeeTable,
   FeeTotal,
   PendingFee,
+  RecordChangeType,
   ReductionOutcome,
   ReductionRequest,
   ReductionRule,
@@ -90,6 +91,14 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
       excludedByType.push(item.name)
       continue
     }
+    if (item.changeType !== undefined) {
+      if (query.changeType === undefined) {
+        // The bands carry different amounts, so an unnamed band is unknown, not 200.
+        if (!pending.some(entry => entry.id === RECORD_CHANGE_PENDING_ID)) pending.push(missingChangeType())
+        continue
+      }
+      if (item.changeType !== query.changeType) continue
+    }
     if (item.basis === 'per-annuity-year') {
       const years = annuityYearsOf(query)
       // Twelve months separate two annual fees, so one delay describes one year.
@@ -124,6 +133,15 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
 
   if (excludedByType.length > 0) {
     notes.push(`${TYPE_FILTER_NOTE_PREFIX}：${excludedByType.join('、')} 不适用本次类型，未列入本报告。`)
+  }
+  // A band the query named but this index has no item for is unknown, not zero.
+  const recordChangeItems = table.items.filter(item => item.trigger === 'record-change'
+    && (item.patentTypes === null || item.patentTypes.includes(query.patentType)))
+  if (query.triggers.includes('record-change')
+    && query.changeType !== undefined
+    && recordChangeItems.length > 0
+    && !recordChangeItems.some(item => item.changeType === query.changeType)) {
+    pending.push(notIndexedChangeType(query.changeType))
   }
   // 已点名但索引没有任何条目的阶段是未知，不是零：保留在 total 里并扣留合计。
   // 被类型排除的条目不算「未收录」——该阶段对本类型本来就不收费，是确定的零。
@@ -184,6 +202,30 @@ function missingInput(item: FeeItem, requiredInput: string, reason: string): Pen
   return { id: item.id, name: item.name, requiredInput, reason }
 }
 
+/** Id the report uses when the record-change band itself is what is missing. */
+const RECORD_CHANGE_PENDING_ID = 'record-change-fee'
+
+/** The pending entry for a record change whose band the query did not name. */
+function missingChangeType(): PendingFee {
+  return {
+    id: RECORD_CHANGE_PENDING_ID,
+    name: '著录项目变更费',
+    requiredInput: 'changeType',
+    reason: '当事人（发明人、申请人、专利权人）变更收 200 元；专利代理机构、代理人委托关系变更自 2018-08-01 起停征（0 元）。'
+      + '两档金额不同，本工具不猜档，请给出 changeType（party / agency）。',
+  }
+}
+
+/** The pending entry for a band the index carries no item for. */
+function notIndexedChangeType(changeType: RecordChangeType): PendingFee {
+  return {
+    id: RECORD_CHANGE_PENDING_ID,
+    name: '著录项目变更费',
+    requiredInput: 'changeType',
+    reason: `费用索引未收录变更类型 ${changeType} 的档位：本工具不按其他档位计价。`,
+  }
+}
+
 /** Price one item, from the quantity already counted for it. */
 function pricedLine(
   item: FeeItem,
@@ -196,6 +238,7 @@ function pricedLine(
   year?: number,
 ): ComputedLine {
   const notes: string[] = []
+  if (item.note !== null) notes.push(item.note)
   const unitFen = amountFen(amount)
   const subtotalFen = unitFen === null ? null : unitFen * quantity
   const reduced = applyReduction({

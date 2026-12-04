@@ -35,6 +35,7 @@ import type {
   LatePaymentRule,
   PatentType,
   FeeValueSource,
+  RecordChangeType,
   ReductionKind,
   ReductionRule,
 } from './types.ts'
@@ -78,6 +79,9 @@ export const FEE_BASES: readonly FeeBasis[] = [
 
 /** Patent types an item may apply to. */
 export const PATENT_TYPES: readonly PatentType[] = ['invention', 'utility-model', 'design']
+
+/** Bands of a record change; a `record-change` item prices exactly one. */
+export const RECORD_CHANGE_TYPES: readonly RecordChangeType[] = ['party', 'agency']
 
 /** Reduction programmes the index may carry. */
 export const REDUCTION_KINDS: readonly ReductionKind[] = ['individual', 'enterprise']
@@ -188,11 +192,18 @@ function readItems(value: unknown, fail: AssetFail): FeeItem[] {
     throw fail('字段 items 必须是非空数组')
   }
   const seen = new Set<string>()
+  const seenChangeTypes = new Set<RecordChangeType>()
   return value.map((raw) => {
     const mapping = readMapping(raw, 'items 的每一项', fail)
     const id = readString(mapping, 'id', fail)
     if (seen.has(id)) throw fail(`费用条目 id 重复：${id}`)
     seen.add(id)
+    const trigger = readEnum(mapping['trigger'], FEE_TRIGGERS, `${id}.trigger`, fail)
+    const changeType = readChangeType(mapping['changeType'], id, trigger, fail)
+    if (changeType !== null) {
+      if (seenChangeTypes.has(changeType)) throw fail(`record-change 条目重复声明了变更类型 ${changeType}`)
+      seenChangeTypes.add(changeType)
+    }
     const basis = readEnum(mapping['basis'], FEE_BASES, `${id}.basis`, fail)
     const freeUnits = readOptionalCount(mapping, 'freeUnits', fail)
     if (BEYOND_BASES.includes(basis) && freeUnits === null) {
@@ -204,7 +215,8 @@ function readItems(value: unknown, fail: AssetFail): FeeItem[] {
     return {
       id,
       name: readString(mapping, 'name', fail),
-      trigger: readEnum(mapping['trigger'], FEE_TRIGGERS, `${id}.trigger`, fail),
+      trigger,
+      ...(changeType === null ? {} : { changeType }),
       patentTypes: readPatentTypes(mapping['patentTypes'], fail),
       basis,
       ...(freeUnits === null ? {} : { freeUnits }),
@@ -214,9 +226,29 @@ function readItems(value: unknown, fail: AssetFail): FeeItem[] {
       tiers: readTiers(mapping['tiers'], id, basis, fail),
       ...readLatePayment(mapping['latePayment'], id, basis, fail),
       legalBasis: readOptionalString(mapping, 'legalBasis', fail),
+      note: readOptionalString(mapping, 'note', fail),
       ...readValueSource(mapping, fail),
     }
   })
+}
+
+/** Read the record-change band an item prices; only a `record-change` item states one. */
+function readChangeType(
+  value: unknown,
+  id: string,
+  trigger: FeeTrigger,
+  fail: AssetFail,
+): RecordChangeType | null {
+  if (trigger !== 'record-change') {
+    if (value !== undefined && value !== null) {
+      throw fail(`${id} 的 trigger 为 ${trigger} 时不得给出 changeType`)
+    }
+    return null
+  }
+  if (value === undefined || value === null) {
+    throw fail(`${id} 的 trigger 为 record-change 时必须给出 changeType（${RECORD_CHANGE_TYPES.join(' / ')}）`)
+  }
+  return readEnum(value, RECORD_CHANGE_TYPES, `${id}.changeType`, fail)
 }
 
 /** Read the reduction year cap, which only a year-indexed item may carry. */

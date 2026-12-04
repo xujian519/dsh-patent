@@ -15,6 +15,9 @@
 # 语义（转录时按此读，不要另作解释）：
 # - trigger      该费种在哪个环节产生，由查询的 triggers 选中。
 # - patentTypes  适用对象；null 表示未限定（价格与规则对三种专利类型相同）。
+# - changeType   仅 record-change 条目使用：party 为当事人（发明人、申请人、专利权人）变更，
+#                agency 为专利代理机构、代理人委托关系变更。每个 record-change 条目恰一档；
+#                查询未给 changeType 时工具报待补输入，不猜档、不同时计两档。
 # - basis        计数基准：per-case 每件；per-claim-beyond 超过 freeUnits 项的每项；
 #                per-page-beyond 超过 freeUnits 页的每页；per-priority 每项优先权要求；
 #                per-annuity-year 每个专利年度；per-month 每请求月数。
@@ -25,10 +28,16 @@
 # - tiers        年费分档（fromYear / toYear / amount）。
 # - latePayment  滞纳金规则：monthlyPercent 为每超过缴费时间 1 个月加收当年全额年费的百分比，
 #                maxMonths 为可补缴的月数上限。
+# - note         随条目展示的一句话，报告在「说明」里重复；停征的档位用它写明停征依据。
 #
 # 费用相同但按专利类型分档的费种拆成两个条目（application-fee / reexamination-fee /
 # invalidation-fee 各有一条 -utility-design 兄弟条目），年费按三种类型各一条：
 # 条目只承载一个金额，拆条目而不是让金额随类型漂移。
+#
+# 著录项目变更费按变更类型拆成两条：当事人（发明人、申请人、专利权人）变更 200 元；
+# 专利代理机构、代理人委托关系变更自 2018-08-01 起停征（财税〔2018〕37号第三项、
+# 国家知识产权局公告第272号第一项），记 0 元。0 元不是"未转录"：该档确实不收，
+# 条目带停征依据与核验日期，代理机构单变更因此能如实报 0，而不是按 200 元收。
 #
 # 已知的表达之外的情况（记录在此，不在条目里编造）：
 # - 减缴覆盖的是"自授予专利权当年起十年"的年费，而不是"第 10 年度以前"：减缴起点
@@ -347,9 +356,10 @@ items:
     effectiveFrom: null
     verifiedOn: null
 
-  - id: record-change-fee
-    name: 著录项目变更费
+  - id: record-change-fee-party
+    name: 著录项目变更费（发明人、申请人、专利权人的变更）
     trigger: record-change
+    changeType: party
     patentTypes: null
     basis: per-case
     amount: '200'
@@ -357,7 +367,25 @@ items:
     legalBasis: 专利法实施细则第110条第1款第（五）项、第116条第3款
     sourceDoc: 国家知识产权局《专利和集成电路布图设计缴费服务指南》附件2 著录事项变更费
     effectiveFrom: null
-    verifiedOn: 2026-09-26
+    verifiedOn: 2026-12-04
+
+  # 代理机构、代理人委托关系变更一档自 2018-08-01 起停征（财税〔2018〕37号第三项、
+  # 国家知识产权局公告第272号第一项），现行《专利收费、集成电路布图设计收费标准》
+  # 只剩当事人变更 200 元一行。仍以 0 元条目承载：代理机构单变更应如实报 0，
+  # 而不是按当事人档收 200 元。
+  - id: record-change-fee-agency
+    name: 著录项目变更费（专利代理机构、代理人委托关系的变更）
+    trigger: record-change
+    changeType: agency
+    patentTypes: null
+    basis: per-case
+    amount: '0'
+    reducible: false
+    legalBasis: 专利法实施细则第110条第1款第（五）项、第116条第3款
+    note: 自 2018-08-01 起停征（财税〔2018〕37号第三项、国家知识产权局公告第272号第一项），无需缴纳。
+    sourceDoc: 国家知识产权局公告第272号《关于停征和调整部分专利收费的公告》
+    effectiveFrom: 2018-08-01
+    verifiedOn: 2026-12-04
 
   - id: pct-grace-fee
     name: 宽限费

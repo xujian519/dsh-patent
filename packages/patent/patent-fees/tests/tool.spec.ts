@@ -41,6 +41,7 @@ function tableOf(
       reducible: null,
       tiers: [],
       legalBasis: '专利法实施细则第110条',
+      note: null,
       sourceDoc: '公告第 1 号',
       effectiveFrom: '2026-01-01',
       verifiedOn: '2026-01-01',
@@ -336,6 +337,35 @@ describe('patent_fees tool', () => {
     })
     expect(rendered(reduced)).toContain('**费用减缴**：已按减缴 85% 计算适用费种。')
     expect(rendered(reduced)).toContain('**合计（全部已核验）**：135.00 CNY')
+  })
+
+  it('prices a record change by its band', async () => {
+    const party = await execute(await host(), {
+      patentType: 'invention',
+      triggers: ['record-change'],
+      changeType: 'party',
+    })
+    expect(rendered(party)).toContain('| 著录项目变更费（发明人、申请人、专利权人的变更） | 每件 | 1 | 200 | 200.00 | 200.00 | 已核验 |')
+    expect(rendered(party)).toContain('**合计（全部已核验）**：200.00 CNY')
+
+    const agency = await execute(await host(), {
+      patentType: 'invention',
+      triggers: ['record-change'],
+      changeType: 'agency',
+    })
+    const text = rendered(agency)
+    expect(text).toContain('| 著录项目变更费（专利代理机构、代理人委托关系的变更） | 每件 | 1 | 0 | 0.00 | 0.00 | 已核验 |')
+    expect(text).toContain('**合计（全部已核验）**：0.00 CNY')
+    expect(text).toContain('著录项目变更费（专利代理机构、代理人委托关系的变更）：自 2018-08-01 起停征')
+  })
+
+  it('asks for the record-change band instead of guessing it', async () => {
+    const result = await execute(await host(), { patentType: 'invention', triggers: ['record-change'] })
+    const text = rendered(result)
+    expect(text).toContain('本次没有可计价的费用条目：有待补输入的费用项')
+    expect(text).toContain('- 著录项目变更费（record-change-fee）：需要 changeType——')
+    expect(text).toContain('本次未给出合计')
+    expect(text).not.toContain('合计（全部已核验）')
   })
 
   it('reports a call that names no step as an input error', async () => {

@@ -257,7 +257,7 @@ computations:
     legalBasisIncludes: 第110条第1款第（四）项
   - id: fee-record-change
     provision: { law: 专利法实施细则, article: 110, paragraph: 1, item: 5, quote: 著录事项变更费 }
-    indexIds: [record-change-fee]
+    indexIds: [record-change-fee-party, record-change-fee-agency]
     legalBasisIncludes: 第110条第1款第（五）项
   - id: fee-evaluation-report
     provision: { law: 专利法实施细则, article: 110, paragraph: 1, item: 5, quote: 专利权评价报告请求费 }

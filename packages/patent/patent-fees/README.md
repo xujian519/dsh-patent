@@ -35,6 +35,8 @@ The tool exists because the patent discipline required fee amounts to be compute
 
 Each item declares the step it is owed at (`trigger`) and how its quantity is counted (`basis`): `per-case`, `per-claim-beyond` and `per-page-beyond` (subtracting the item's `freeUnits`), `per-priority`, `per-annuity-year`, `per-month`. The caller names the case's steps; an item whose step is not named is not priced at all, so the report's coverage is exactly the steps passed in.
 
+A record change is priced by band, and the case names the band. `changeType: party` prices a change of the inventor, applicant, or patentee at 200 CNY; `changeType: agency` prices a change of the patent agency or the agent appointment at 0 CNY, because that band has been suspended since 2018-08-01. Every `record-change` item states the band it prices, and a call that names the step without the band comes back under `pending` instead of being charged the party band.
+
 ```yaml
 - id: claims-surcharge
   name: 权利要求附加费
@@ -100,7 +102,7 @@ Schemastery configuration; both fields have a default.
 
 #### What the model sees
 
-One registered tool named `patent_fees` with `patentType` and `triggers` required, and `claims`, `specificationPages`, `priorityClaims`, `annuityYears`, `extensionMonths`, `lateMonths`, and `reduction` optional. The result is the priced lines — id, name, basis, quantity with the basis it was counted from, unit amount, subtotal, payable, status, reduction, legal basis, recorded source, and notes — plus the pending items, the reduction outcome, the total, and the report notes, rendered as a Markdown table followed by the total, the reduction, the pending inputs, and the notes. The tool description states that money is reported only from transcribed amounts, that the total is withheld while any applicable line is not verified or an applicable item is pending, and that an omitted step is not priced.
+One registered tool named `patent_fees` with `patentType` and `triggers` required, and `claims`, `specificationPages`, `priorityClaims`, `annuityYears`, `extensionMonths`, `lateMonths`, `changeType`, and `reduction` optional. The result is the priced lines — id, name, basis, quantity with the basis it was counted from, unit amount, subtotal, payable, status, reduction, legal basis, recorded source, and notes — plus the pending items, the reduction outcome, the total, and the report notes, rendered as a Markdown table followed by the total, the reduction, the pending inputs, and the notes. The tool description states that money is reported only from transcribed amounts, that the total is withheld while any applicable line is not verified or an applicable item is pending, and that an omitted step is not priced.
 
 #### Token effect
 

@@ -9749,15 +9749,16 @@ patent_deadlines reports the statutory and designated deadlines of one Chinese p
 
 - Prices the official fees of one Chinese patent case against the fee index shipped with this deployment: the items the case owes, how many units of each, whether a fee reduction applies, the annual-fee tier of each year, and the surcharge on a late annual fee.
 - Report the case facts the index counts with (claims / specificationPages / priorityClaims / extensionMonths / annuityYears / lateMonths). A fact the priced items need but the call omits comes back under pending, naming the input, rather than being guessed.
+- A record change is priced by band: changeType "party" is a change of the inventor, applicant, or patentee (200 CNY); "agency" is a change of the patent agency or the agent appointment (suspended since 2018-08-01, so 0 CNY). Naming record-change without changeType comes back under pending: the two bands are never added together and neither is guessed.
 - Announce every step of the case in triggers. A step you do not name is not priced at all, so a grant or a procedure left out reads as "no fee" — this list is the report's coverage, not a hint.
-- Money is reported only from transcribed amounts. Each line carries status: verified (amount and its verification date are recorded), unverified (amount recorded, verification date is not), or unrecorded (no amount yet). With the shipped index 17 of 19 items carry transcribed, verified amounts; specification-surcharge and extension-fee stay unrecorded because their tiered pricing does not fit one unit amount, so those two lines carry no figures and withhold the total.
+- Money is reported only from transcribed amounts. Each line carries status: verified (amount and its verification date are recorded), unverified (amount recorded, verification date is not), or unrecorded (no amount yet). With the shipped index 18 of 20 items carry transcribed, verified amounts; specification-surcharge and extension-fee stay unrecorded because their tiered pricing does not fit one unit amount, so those two lines carry no figures and withhold the total.
 - The total is withheld while any applicable line is not verified or any applicable item still needs a case fact from the pending list, and the ids that withhold it are listed. A trigger the index carries no item for is reported under total.uncoveredTriggers and also withholds the total. Never fill in a missing amount, a missing case fact, or an unindexed stage yourself, and never quote a total this tool refused: an amount that is not transcribed is unknown, not free.
 - annuityYears is the list of patent years to price; it comes from patent_deadlines, which owns the dates. lateMonths is the number of started months of delay, likewise from that tool. Two annual fees fall due twelve months apart, so one lateMonths describes one year: price several delayed years in separate calls, and this tool reports the surcharge as pending when a call names more than one year with lateMonths.
 - This is arithmetic over an index, not a fee quote: the index carries a fee item's structure and transcribed amount with its verification date. Confirm any amount against the official announcement before invoicing a client.
 
 Usage notes:
   - Read-only, offline, and makes no network request.
-  - An empty lines array means no indexed item matched the named triggers and patent type.
+  - An empty lines array means no indexed item matched the named triggers and patent type, or the matching items still need a case fact listed under pending.
 
 ```json
 {
@@ -9818,6 +9819,14 @@ Usage notes:
     "lateMonths": {
       "type": "number",
       "description": "Started months of delay on one annual-fee year; price each delayed year in its own call"
+    },
+    "changeType": {
+      "type": "string",
+      "description": "Record-change band: party = inventor/applicant/patentee change (200 CNY), agency = patent agency or agent appointment change (suspended since 2018-08-01, 0 CNY); give it whenever triggers includes record-change",
+      "enum": [
+        "party",
+        "agency"
+      ]
     },
     "reduction": {
       "type": "object",

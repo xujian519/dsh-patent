@@ -44,6 +44,7 @@ export type {
   LatePaymentRule,
   PatentType,
   PendingFee,
+  RecordChangeType,
   ReductionKind,
   ReductionOutcome,
   ReductionRequest,

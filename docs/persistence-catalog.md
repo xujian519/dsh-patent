@@ -65,7 +65,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:patent/model-call` | event | `c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec` | [`{ type: "patent/model-call" }`](#persistence-type-sha256-c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec) |
 | `event:patent/plan-compiled` | event | `5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8` | [`{ type: "patent/plan-compiled" }`](#persistence-type-sha256-5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8) |
 | `event:patent/plantask` | event | `21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5` | [`{ type: "patent/plantask" }`](#persistence-type-sha256-21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5) |
-| `event:patent/workflow-run` | event | `1d8c8e7d4432423cf163e707bea6466a4e3d68d7e3e2685ca99ece7b930a35a3` | [`{ type: "patent/workflow-run" }`](#persistence-type-sha256-1d8c8e7d4432423cf163e707bea6466a4e3d68d7e3e2685ca99ece7b930a35a3) |
+| `event:patent/workflow-run` | event | `9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71` | [`{ type: "patent/workflow-run" }`](#persistence-type-sha256-9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71) |
 | `event:permission/preset` | event | `5c45bf4c544a7211dcd8ba6ba7e5f1bc39b49e7a9df9d5cbdc8e87c22771b37b` | [`{ type: "permission/preset" }`](#persistence-type-sha256-5c45bf4c544a7211dcd8ba6ba7e5f1bc39b49e7a9df9d5cbdc8e87c22771b37b) |
 | `event:plan/mode` | event | `a7cf43ce7c2a4c038feed1885cd7a00d5c6ee2d90a7e0d56b46f78a3e1ca327f` | [`{ type: "plan/mode" }`](#persistence-type-sha256-a7cf43ce7c2a4c038feed1885cd7a00d5c6ee2d90a7e0d56b46f78a3e1ca327f) |
 | `event:request/context` | event | `37cbc9cf06d494cfe5c67f078af1605eacb8e4c2c853e9e26455b73de0ee7ccf` | [`{ type: "request/context" }`](#persistence-type-sha256-37cbc9cf06d494cfe5c67f078af1605eacb8e4c2c853e9e26455b73de0ee7ccf) |
@@ -6183,7 +6183,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:91`](../packages/pate
 |---|---|---|
 | `teamId` | required | `string` |
 
-<a id="persistence-type-sha256-529e6ce9202b0ebb3ae368d1ea603b0ef7d2a40a470f85c0553f17a880188088"></a>
+<a id="persistence-type-sha256-09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf"></a>
 
 <a id="persistence-type-packagespatentpatent-workflowsrctypestspatentworkflowrunevent"></a>
 
@@ -6191,7 +6191,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:91`](../packages/pate
 
 ### `PatentWorkflowRunEvent`
 
-SHA-256: `529e6ce9202b0ebb3ae368d1ea603b0ef7d2a40a470f85c0553f17a880188088`
+SHA-256: `09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf`
 
 Sources: [`packages/patent/patent-workflow/src/types.ts:145`](../packages/patent/patent-workflow/src/types.ts)
 
@@ -6211,6 +6211,7 @@ Sources: [`packages/patent/patent-workflow/src/types.ts:145`](../packages/patent
 | `runId` | optional | `string` |
 | `stages` | required | [`WorkflowStageResult[]`](#persistence-type-sha256-b6cf6cfb4621f8a1bf9a1408d0e5976bebfb350d21a24fa0e1975387a146f89f) |
 | `summary` | required | `string` |
+| `warnings` | optional | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
 
 <a id="persistence-type-sha256-0aa62ab51b36c0e64b134bd03ba8725d758744180a1a447da49beaad194f219f"></a>
 
@@ -7657,7 +7658,7 @@ One of:
 
 SHA-256: `89d84109019586a2c7cc4c04dea68041f9bc22c21fce3853e1d7392d3cde938a`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:283`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:289`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7675,7 +7676,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:283`](../packages/p
 
 SHA-256: `1a986cca03a2af8f9330dfbc48659c26012a560a1ed40f80e4ad4671db97027b`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:296`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:302`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7692,7 +7693,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:296`](../packages/p
 
 SHA-256: `d241ece19d940531ed4491e7a373244e615e355ad8b0f415c8cf38073eeb81e4`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:309`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:315`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7712,7 +7713,7 @@ Sources: [`packages/patent/patent-core/src/workflow/types.ts:309`](../packages/p
 
 SHA-256: `76245606df2f48cb94a6f3b745d0c764659e515c0be1535994b1b214f06eda59`
 
-Sources: [`packages/patent/patent-core/src/workflow/types.ts:266`](../packages/patent/patent-core/src/workflow/types.ts)
+Sources: [`packages/patent/patent-core/src/workflow/types.ts:272`](../packages/patent/patent-core/src/workflow/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -11937,17 +11938,17 @@ SHA-256: `21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5`
 | `time` | required | `number` |
 | `type` | required | `"patent/plantask"` |
 
-<a id="persistence-type-sha256-1d8c8e7d4432423cf163e707bea6466a4e3d68d7e3e2685ca99ece7b930a35a3"></a>
+<a id="persistence-type-sha256-9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71"></a>
 
 <a id="persistence-type-eventpatentworkflow-run"></a>
 
 ### `{ type: "patent/workflow-run" }`
 
-SHA-256: `1d8c8e7d4432423cf163e707bea6466a4e3d68d7e3e2685ca99ece7b930a35a3`
+SHA-256: `9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`PatentWorkflowRunEvent`](#persistence-type-sha256-529e6ce9202b0ebb3ae368d1ea603b0ef7d2a40a470f85c0553f17a880188088) |
+| `data` | required | [`PatentWorkflowRunEvent`](#persistence-type-sha256-09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |

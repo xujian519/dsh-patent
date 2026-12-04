@@ -72,6 +72,10 @@ export type LegalGapCheckpoint = {
   groundId?: string
   /** 该键为 `false` 时判定检查失败。 */
   failureKey?: string
+  /** 失败时的证据文本覆盖；用于把缺失维度等结构化事实写进报告。 */
+  failureEvidence?: (state: PipelineState) => string
+  /** `failureEvidence` 读取的额外状态键；声明后由 atom 输入键派生收录。 */
+  failureEvidenceKeys?: readonly string[]
   /** 该键为非空数组时判定存在待核项。 */
   pendingKey?: string
   /** 返回 true 时检查虽产出报告但没有实际执行（如缺证据清单），记为未评估而非通过。 */
@@ -103,6 +107,61 @@ const GRACE_PERIOD_CHECK: LegalGapCheckpoint = {
   label: '宽限期公开',
   severity: 'warn',
   assessKeys: ['prior_art_filter_report'],
+}
+
+/**
+ * 检索覆盖度：search 原子按四维判定的结果。未达门槛只告警，不阻断交付；
+ * `revisionTarget` 保持默认 true，覆盖度未评估（检索未产出报告）时回退补检。
+ * 覆盖度是检索质量指标，不单独构成法条依据。
+ */
+const SEARCH_COVERAGE_CHECK: LegalGapCheckpoint = {
+  id: 'search-coverage',
+  provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）',
+  label: '现有技术检索覆盖度（关键词族、来源多样性、时间跨度、申请人）',
+  severity: 'warn',
+  assessKeys: ['search_coverage_report'],
+  failureKey: 'search_coverage_passed',
+  // search 在门槛未配置时写 assessed=false：这是部署选择，不是缺口，记为不适用。
+  notApplicable: state => state['search_coverage_assessed'] === false,
+  scopeKey: 'search_coverage_assessed',
+  failureEvidence: (state) => {
+    const missing = Array.isArray(state['search_coverage_missing'])
+      ? state['search_coverage_missing'].filter((item): item is string => typeof item === 'string')
+      : []
+    return missing.length > 0
+      ? `state.search_coverage_passed = false；缺失维度：${missing.join('、')}`
+      : 'state.search_coverage_passed = false'
+  },
+  failureEvidenceKeys: ['search_coverage_missing'],
+}
+
+/**
+ * 附图标记双向一致性：figure-consistency 原子读取标号表后的判定。未达门槛只告警；
+ * 未评估（找不到作用域、标号表为空或标号不可用）供人工复核，不触发回退：回退只重跑
+ * 说明书，不会生成标号表。开关关闭与无附图由原子记为不适用。
+ */
+const FIGURE_CONSISTENCY_CHECK: LegalGapCheckpoint = {
+  id: 'figure-consistency',
+  provision: '专利法实施细则第二十一条第二款（说明书与附图的附图标记双向一致）、第一款（图号顺序编号）',
+  label: '附图标记与说明书正文的双向一致',
+  severity: 'warn',
+  assessKeys: ['figure_consistency_report'],
+  failureKey: 'figure_consistency_passed',
+  // 开关关闭与无附图是部署或案件事实，原子写 not-applicable；找不到作用域或标号表不可用
+  // 是待人工复核的缺口，原子写 unassessed。两者都不回退。
+  notApplicable: state => state['figure_consistency_scope'] === 'not-applicable',
+  notAssessed: state => state['figure_consistency_scope'] === 'unassessed',
+  scopeKey: 'figure_consistency_scope',
+  revisionTarget: false,
+  failureEvidence: (state) => {
+    const findings = Array.isArray(state['figure_consistency_findings'])
+      ? state['figure_consistency_findings']
+      : []
+    return findings.length > 0
+      ? `state.figure_consistency_passed = false；${findings.length} 项发现`
+      : 'state.figure_consistency_passed = false'
+  },
+  failureEvidenceKeys: ['figure_consistency_findings'],
 }
 
 /** 可专利客体检查：披露与可专利性共用。 */
@@ -288,6 +347,8 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     ELIGIBILITY_CHECK,
     TIME_BASELINE_CHECK,
     GRACE_PERIOD_CHECK,
+    SEARCH_COVERAGE_CHECK,
+    FIGURE_CONSISTENCY_CHECK,
     {
       id: 'novelty',
       provision: '专利法第22条第2款',
@@ -330,6 +391,8 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
     ELIGIBILITY_CHECK,
     TIME_BASELINE_CHECK,
     GRACE_PERIOD_CHECK,
+    SEARCH_COVERAGE_CHECK,
+    FIGURE_CONSISTENCY_CHECK,
     SPEC_FORM_CHECK,
     CLAIM_SUPPORT_CHECK,
     CLAIM_SUPPORT_BREADTH_CHECK,
@@ -468,6 +531,7 @@ function deriveInputKeys(): string[] {
         ...(check.failureKey === undefined ? [] : [check.failureKey]),
         ...(check.pendingKey === undefined ? [] : [check.pendingKey]),
         ...(check.scopeKey === undefined ? [] : [check.scopeKey]),
+        ...(check.failureEvidenceKeys ?? []),
       )
     }
   }
@@ -579,7 +643,11 @@ function evaluateCheckpoint(
     }
   }
   if (checkpoint.failureKey !== undefined && state[checkpoint.failureKey] === false) {
-    return { ...base, status: 'failed', evidence: `state.${checkpoint.failureKey} = false` }
+    return {
+      ...base,
+      status: 'failed',
+      evidence: checkpoint.failureEvidence?.(state) ?? `state.${checkpoint.failureKey} = false`,
+    }
   }
   if (checkpoint.pendingKey !== undefined) {
     const pending = pendingCount(state[checkpoint.pendingKey])

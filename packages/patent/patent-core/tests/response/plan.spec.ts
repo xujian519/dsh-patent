@@ -121,6 +121,86 @@ describe('buildResponsePlan', () => {
   })
 })
 
+describe('buildResponsePlan 上一轮权项', () => {
+  const PREVIOUS = [
+    '1. 一种装置，包括壳体。',
+    '2. 根据权利要求1所述的装置，其特征在于，还包括弹簧。',
+  ].join('\n')
+
+  it('两轮一致时清空修改动作并标注未修改', () => {
+    const plan = buildResponsePlan(parseOfficeAction(MIXED), {
+      independentClaims: [1],
+      previousClaims: PREVIOUS,
+      currentClaims: PREVIOUS,
+    })
+    expect(plan.claimsChanged).toBe(false)
+    expect(plan.claimDiff?.changed).toBe(false)
+    expect(plan.amendmentRows).toEqual([])
+    expect(plan.artifactsMissing).toEqual([])
+    expect(formatResponsePlan(plan)).toContain('上一轮与本轮权项一致，本次未修改权利要求。')
+  })
+
+  it('有变化时在计划里给出真实的修改前后文本', () => {
+    const current = PREVIOUS.replace('还包括弹簧', '还包括螺旋弹簧')
+    const plan = buildResponsePlan(parseOfficeAction(MIXED), {
+      independentClaims: [1],
+      previousClaims: PREVIOUS,
+      currentClaims: current,
+    })
+    expect(plan.claimsChanged).toBe(true)
+    expect(plan.claimDiff?.amended).toBe(1)
+    expect(plan.artifactsMissing).toEqual([])
+    const text = formatResponsePlan(plan)
+    expect(text).toContain('权利要求 2：修改')
+    expect(text).toContain('还包括弹簧')
+    expect(text).toContain('还包括螺旋弹簧')
+  })
+
+  it('缺上一轮权项时输出 artifacts_missing 且不编造修改事实', () => {
+    const plan = buildResponsePlan(parseOfficeAction(MIXED), {
+      independentClaims: [1],
+      currentClaims: PREVIOUS,
+    })
+    expect(plan.claimDiff).toBeUndefined()
+    expect(plan.artifactsMissing).toEqual(['oa_previous_claims'])
+    const text = formatResponsePlan(plan)
+    expect(text).toContain('缺少上一轮交付物（oa_previous_claims），修改事实未核对')
+    expect(text).not.toContain('上一轮与本轮权项一致')
+  })
+
+  it('上一轮无法解析时按缺失处理并报缺口', () => {
+    const plan = buildResponsePlan(parseOfficeAction(MIXED), {
+      independentClaims: [1],
+      previousClaims: '上一轮没有行首编号',
+      currentClaims: PREVIOUS,
+    })
+    expect(plan.claimDiff).toBeUndefined()
+    expect(plan.artifactsMissing).toEqual(['oa_previous_claims'])
+    expect(plan.gaps.map(gap => gap.kind)).toContain('previous-claims-unparseable')
+  })
+
+  it('缺本轮权项时输出 claims 缺失', () => {
+    const plan = buildResponsePlan(parseOfficeAction(MIXED), {
+      independentClaims: [1],
+      previousClaims: PREVIOUS,
+    })
+    expect(plan.claimDiff).toBeUndefined()
+    expect(plan.artifactsMissing).toEqual(['claims'])
+    expect(formatResponsePlan(plan)).toContain('本轮权项文本缺失或无法解析')
+  })
+
+  it('本轮无法解析时按缺失处理并报缺口', () => {
+    const plan = buildResponsePlan(parseOfficeAction(MIXED), {
+      independentClaims: [1],
+      previousClaims: PREVIOUS,
+      currentClaims: '本轮没有行首编号',
+    })
+    expect(plan.claimDiff).toBeUndefined()
+    expect(plan.artifactsMissing).toEqual(['claims'])
+    expect(plan.gaps.map(gap => gap.kind)).toContain('current-claims-unparseable')
+  })
+})
+
 describe('detectIndependentClaims', () => {
   it('按行首编号切分，含引用措辞的条按从属处理', () => {
     const text = [

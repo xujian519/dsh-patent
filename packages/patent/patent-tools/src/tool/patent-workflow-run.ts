@@ -65,16 +65,23 @@ import { loggedToolModel } from './internal/model-call-log.ts'
 import {
   buildWorkflowProvider,
   buildWorkflowRunContext,
+  type SearchCoverageOptions,
   type SpecificationRunOptions,
   createChainStageExecutor,
   type ManifestRunner,
   renderWorkflowResultText,
   renderWorkflowStageLines,
+  resolveCaseDir,
   resolveRunPersistTarget,
   runWorkflowWithPersist,
   writeRunArtifacts,
   type WorkflowProviderDeps,
 } from './internal/workflow-helpers.ts'
+import {
+  resolveWorkflowArtifactInputs,
+  type ResolvedWorkflowArtifacts,
+  type WorkflowArtifactInput,
+} from './internal/workflow-artifacts.ts'
 
 /** The domain graphs the graph path can run. */
 export type PatentWorkflowRunGraph = 'novelty' | 'inventiveness' | 'enablement' | 'citation-check'
@@ -112,6 +119,12 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   approveCheckpointId?: string
   /** Manifest-mode approved gates; a persisted interruption resumes from its recovery point. */
   approveStageIds?: string[]
+  /**
+   * Previous-round named artifacts to inject, each `{ name, ref }` with
+   * `ref = <name>@<12-hex digest>`. Requires `caseId`, rejects duplicate names,
+   * and cannot be combined with `approveStageIds`.
+   */
+  artifacts?: WorkflowArtifactInput[]
   /** Optional case id enabling run/checkpoint persistence. */
   caseId?: string
   /** Initial material consumed by the extract atoms. */
@@ -213,6 +226,10 @@ export type PatentWorkflowRunOutput = {
   runId?: string
   /** Whether approveStageIds continued a recovery point or reran the whole manifest. */
   resumeNote?: string
+  /** Resolved previous-round artifacts, one receipt per supplied entry. */
+  artifactsResolved?: { name: string; digest: string; stageId: string }[]
+  /** Artifacts not injected because the caller supplied explicit claims. */
+  artifactsOverridden?: { name: string; digest: string }[]
   /** Persistence failure warning, when present. */
   persistWarning?: string
   /** Evidence sources the run consumed (manifest mode), one receipt per source. */
@@ -245,6 +262,8 @@ export type PatentWorkflowRunOutput = {
 
 /** Tool dependencies: model port + search (inherited) plus cwd and handlers. */
 export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
+  /** Deployment search-coverage knobs injected as workflow state keys. */
+  searchCoverage?: SearchCoverageOptions
   /** Working directory (default process.cwd()). */
   cwd?: string
   /** Stage-handler registry (default: the global registry). */
@@ -315,6 +334,7 @@ const DESCRIPTION = [
   'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
   'Pass rejectionDecisionDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
   'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
+  'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected together with approveStageIds because resume backfill and explicit injection would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
 /** Rule-gate status from the structured `rule_gate` state entry. */
@@ -373,6 +393,14 @@ export function renderWorkflowRun(value: PatentWorkflowRunOutput): string {
       completed: value.completed,
     },
     stageLines: renderWorkflowStageLines({ stages: listOrEmpty(value.stages) }),
+    ...(value.artifactsResolved !== undefined
+      ? {
+        artifactNote: artifactReceiptNote({
+          resolved: value.artifactsResolved,
+          overridden: value.artifactsOverridden ?? [],
+        }),
+      }
+      : {}),
     ...(value.planNote !== undefined ? { planNote: value.planNote } : {}),
     persistNote: value.persistNote ?? '',
     checkSection: '',
@@ -487,6 +515,26 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         items: { type: 'string' },
         description: "Manifest stage ids of already-approved approval gates (e.g. ['review_gate']). With caseId and a saved interruption, resumes at the gate and reuses earlier outputs; otherwise reruns the whole manifest. Refused when this deployment's approveStageGates is on, because the gate asks the approval service instead.",
       },
+      artifacts: {
+        type: 'array',
+        description: 'Previous-round named artifacts to inject, each `{ name, ref }`. `ref` is `<name>@<12-hex sha256 digest>` from `<caseDir>/artifacts/`. Requires caseId; duplicate names and two names mapping to the same state key are rejected; a missing ref or a digest mismatch fails the call instead of falling back to the newest version; refused together with approveStageIds because resume backfill would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` and, without an explicit `claims` argument, also `claims`. Manifest path only.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            name: {
+              type: 'string',
+              required: true,
+              description: 'Artifact name: claims_draft, spec_draft, claim_strategy, feature_table, search_summary, response_plan, oa_previous_claims, or oa_previous_claim_strategy.',
+            },
+            ref: {
+              type: 'string',
+              required: true,
+              description: '`<name>@<12-hex digest>` reference to a stored artifact.',
+            },
+          },
+        },
+      },
       caseId: { type: 'string', description: 'Optional case id enabling run/checkpoint persistence.' },
       input: { type: 'string', required: true, description: 'Initial material consumed by the extract atoms.' },
       claims: { type: 'string', description: 'Claims text, when supplied separately from `input` (e.g. the office action as input plus the claims under review); element-level atoms then read the claims instead of the initial material.' },
@@ -541,6 +589,29 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
           persistNote: { type: 'string' },
           runId: { type: 'string' },
           resumeNote: { type: 'string' },
+          artifactsResolved: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                name: { type: 'string', required: true },
+                digest: { type: 'string', required: true },
+                stageId: { type: 'string', required: true },
+              },
+            },
+          },
+          artifactsOverridden: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                name: { type: 'string', required: true },
+                digest: { type: 'string', required: true },
+              },
+            },
+          },
           persistWarning: { type: 'string' },
           evidenceLedger: { type: 'json' },
           interruptNote: { type: 'string' },
@@ -562,6 +633,13 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
     async execute(args, exec) {
       const input = args
       if (input.graph !== undefined) {
+        if (input.artifacts !== undefined && input.artifacts.length > 0) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: artifacts 仅支持 manifest 路径；graph 路径没有 manifest 阶段与制品 state 键。去掉 artifacts 或改用 manifest 路径。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
         if (input.run_in_background === true) {
           throw new PatentToolError(
             'invalid_tool_input',
@@ -608,16 +686,38 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         )
       }
       const provider = buildManifestProvider(deps, exec, manifestId, input.caseId)
+      const artifactInputs = input.artifacts ?? []
+      let resolvedArtifacts: ResolvedWorkflowArtifacts | undefined
+      if (artifactInputs.length > 0) {
+        if (input.caseId === undefined) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: artifacts 需要 caseId 才能定位案件级制品目录 <caseDir>/artifacts/；补上 caseId 或去掉 artifacts。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+        if (input.approveStageIds !== undefined && input.approveStageIds.length > 0) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: artifacts 与 approveStageIds 不能同时使用；续跑会从已保存的中断记录补采阶段产出，显式注入会与补采争同一批 state 键。去掉其中一项后重试。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+        resolvedArtifacts = await resolveWorkflowArtifactInputs(resolveCaseDir(input.caseId, cwd), artifactInputs, {
+          claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
+        })
+      }
       // Input parsing happens here, not inside the run: malformed arguments must
       // fail the call, never register a job that then reports its own failure.
       const runInput: ManifestRunInput = {
         manifest,
         deps,
         provider,
-        ctx: buildRunContext(input),
+        ctx: buildRunContext(input, resolvedArtifacts, deps.searchCoverage),
         input,
         cwd,
         callId: exec.callId,
+        ...(resolvedArtifacts !== undefined ? { artifacts: resolvedArtifacts } : {}),
         ...(exec.agent !== undefined ? { agent: exec.agent } : {}),
       }
       if (input.run_in_background !== true) {
@@ -648,6 +748,8 @@ interface ManifestRunInput {
   ctx: WorkflowContext
   /** The tool call arguments. */
   input: PatentWorkflowRunInput
+  /** Resolved previous-round artifacts injected into the run context, when supplied. */
+  artifacts?: ResolvedWorkflowArtifacts
   /** Working directory the run paths resolve against. */
   cwd: string
   /** The calling tool call, so a gate approval attaches to the same call. */
@@ -774,6 +876,22 @@ function compileRunPlan(
   }
 }
 
+/** Artifact receipts rendered into one model-facing line. */
+type ArtifactReceipts = {
+  /** Resolved references, in input order. */
+  resolved: readonly { name: string; digest: string; stageId: string }[]
+  /** Artifacts skipped because explicit claims won. */
+  overridden: readonly { name: string; digest: string }[]
+}
+
+/** Render the artifact resolution receipt as one model-facing line. */
+function artifactReceiptNote(receipts: ArtifactReceipts): string {
+  const resolved = receipts.resolved.map(item => `${item.name}@${item.digest}（${item.stageId}）`).join('、')
+  if (receipts.overridden.length === 0) return `制品: 已解析 ${resolved}`
+  const overridden = receipts.overridden.map(item => `${item.name}@${item.digest}`).join('、')
+  return `制品: 已解析 ${resolved}；显式 claims 优先，未注入 ${overridden}`
+}
+
 /** Render the compiled plan as one model-facing line. */
 function renderPlanNote(plan: CompiledPlan): string {
   const selection = plan.selection
@@ -855,6 +973,12 @@ async function runManifest(
     persistNote,
     ...(persistTarget !== undefined ? { runId: persistTarget.runId } : {}),
     ...(resumeNote !== undefined ? { resumeNote } : {}),
+    ...(run.artifacts !== undefined
+      ? {
+        artifactsResolved: run.artifacts.resolved,
+        ...(run.artifacts.overridden.length > 0 ? { artifactsOverridden: run.artifacts.overridden } : {}),
+      }
+      : {}),
     /* v8 ignore next -- the run always records its non-empty input as a MATERIAL receipt */
     ...(result.evidenceLedger !== undefined ? { evidenceLedger: result.evidenceLedger } : {}),
     ...(interruptNote !== undefined ? { interruptNote } : {}),
@@ -1155,7 +1279,11 @@ function positiveInteger(value: number, field: string): number {
 }
 
 /** 装配工作流上下文（manifest 与 graph 两条路径共用同一输入映射）。 */
-function buildRunContext(input: PatentWorkflowRunInput): WorkflowContext {
+function buildRunContext(
+  input: PatentWorkflowRunInput,
+  artifacts?: ResolvedWorkflowArtifacts,
+  searchCoverage?: SearchCoverageOptions,
+): WorkflowContext {
   const filingDate = parseOptionalDate(input.filingDate, 'filingDate')
   const priorityDate = parseOptionalDate(input.priorityDate, 'priorityDate')
   const evidenceDeadline = parseOptionalDate(input.evidenceDeadline, 'evidenceDeadline')
@@ -1166,7 +1294,7 @@ function buildRunContext(input: PatentWorkflowRunInput): WorkflowContext {
   const chartTargets = input.chartTargets === undefined
     ? undefined
     : chartTargetsStateValue(input.chartTargets)
-  return buildWorkflowRunContext({
+  const ctx = buildWorkflowRunContext({
     ...(input.caseId !== undefined ? { caseId: input.caseId } : {}),
     input: input.input,
     ...(input.groundsText !== undefined ? { groundsText: input.groundsText } : {}),
@@ -1185,6 +1313,15 @@ function buildRunContext(input: PatentWorkflowRunInput): WorkflowContext {
     ...(filingDate !== undefined ? { filingDate } : {}),
     ...(priorityDate !== undefined ? { priorityDate } : {}),
     ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
+    ...(searchCoverage?.maxSearchRounds !== undefined
+      ? { maxSearchRounds: searchCoverage.maxSearchRounds }
+      : {}),
+    ...(searchCoverage?.coverageThreshold !== undefined
+      ? { coverageThreshold: searchCoverage.coverageThreshold }
+      : {}),
+    ...(searchCoverage?.maxResultsPerRound !== undefined
+      ? { maxResultsPerRound: searchCoverage.maxResultsPerRound }
+      : {}),
     ...(chartTargets !== undefined ? { chartTargets } : {}),
     ...(input.priorArt !== undefined ? { priorArt: parsePriorArt(input.priorArt) } : {}),
     ...(input.conflictingApplications !== undefined
@@ -1203,6 +1340,8 @@ function buildRunContext(input: PatentWorkflowRunInput): WorkflowContext {
     ...(input.requester !== undefined ? { requester: input.requester } : {}),
     ...(input.patentee !== undefined ? { patentee: input.patentee } : {}),
   })
+  if (artifacts === undefined || Object.keys(artifacts.state).length === 0) return ctx
+  return { ...ctx, ...artifacts.state }
 }
 
 /** Load the checkpoint a resume spec names, routing grant specs through grant approval. */
@@ -1236,7 +1375,7 @@ async function executeGraphRun(
     )
   }
 
-  const workflowCtx = buildRunContext(input)
+  const workflowCtx = buildRunContext(input, undefined, deps.searchCoverage)
 
   const graph = def.build({
     handlers: deps.handlers ?? globalStageHandlerRegistry,

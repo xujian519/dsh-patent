@@ -313,6 +313,17 @@
                   # 后台运行同样拒绝 approveStageIds，并在审批门暂停（审批服务只回答
                   # 开着的回合，而 job 会活过启动它的回合）；需要决策时改在前台重跑。
                   approveStageGates: true
+                  # 检索多轮与覆盖度：首轮不达标才换查询重跑，3 轮是硬上限；
+                  # 四维（关键词族/来源多样性/时间跨度/申请人）至少覆盖 2 维。
+                  # 未达标只告警，不阻断交付；把 coverageThreshold 设为 0 即回到单轮。
+                  maxSearchRounds: 3
+                  coverageThreshold: 2
+                  maxResultsPerRound: 5
+                  # 撰写链新增 figure_consistency 后为 30 阶段；仓库默认预算仍是 29
+                  # （成本哨兵），专利部署显式放宽到 32，留 2 个阶段的余量。
+                  workflowStageBudget: 32
+                  # 附图标记双向一致性检查：关闭后阶段仍运行，只写不适用报告。
+                  figureConsistencyEnabled: true
                   # analyze_patent_figure sends the drawing to this route, so the route's
                   # catalog entry MUST declare image input: the gate reads declared
                   # modalities only, and a model the catalog does not carry (or carries

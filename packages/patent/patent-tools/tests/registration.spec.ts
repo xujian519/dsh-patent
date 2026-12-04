@@ -14,7 +14,10 @@ function publishWorkspace(ctx: Context): void {
   ctx.provide(key, { workspaceRoot: process.cwd() })
 }
 
-/** The 40 tools registered by patent-tools (render_patent_document is owned by dsh-patent-document). */
+/** 专利部署显式放宽到 32：披露链 30 阶段，默认哨兵 29 会拒绝加载。 */
+const PLUGIN_CONFIG = { workflowStageBudget: 32 } as const
+
+/** The 41 tools registered by patent-tools (render_patent_document is owned by dsh-patent-document). */
 const EXPECTED_TOOLS = [
   'patent_search',
   'patent_metadata',
@@ -57,13 +60,15 @@ const EXPECTED_TOOLS = [
   'knowledge_note_save',
   'workbench_link_patent_case',
   'matter_log_append',
+  'response_diff',
 ]
 
 /**
- * Atoms a complete composition registers: patent-core's 34 built-ins plus
- * the nine package atoms this package registers (`slop-gate`, `tighten`,
- * `draft-specification`, `figure-analysis`, `spec-check`, `response-check`,
- * `eligibility`, `legal-gaps`, `admissibility`), not `registerBuiltinAtoms`.
+ * Atoms a complete composition registers: patent-core's 35 built-ins plus
+ * the eleven package atoms this package registers (`slop-gate`, `tighten`,
+ * `draft-specification`, `figure-analysis`, `figure-consistency`, `spec-check`,
+ * `response-check`, `response-ledger`, `eligibility`, `legal-gaps`,
+ * `admissibility`), not `registerBuiltinAtoms`.
  */
 const REGISTERED_ATOMS = [
   'admissibility',
@@ -90,6 +95,7 @@ const REGISTERED_ATOMS = [
   'evidence-check',
   'extract',
   'figure-analysis',
+  'figure-consistency',
   'groundedness',
   'grounds',
   'keywords',
@@ -123,14 +129,14 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     expect(typeof tool.apply).toBe('function')
   })
 
-  it('registers all 40 tools via ctx.plugin (direct mount)', async () => {
+  it('registers all 41 tools via ctx.plugin (direct mount)', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, PLUGIN_CONFIG)
     // Exact (order-insensitive) match: a missing, extra, or renamed tool fails.
     expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
   })
@@ -142,7 +148,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    const fiber = await ctx.plugin(tool, {})
+    const fiber = await ctx.plugin(tool, PLUGIN_CONFIG)
     expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
     await fiber.dispose()
     expect(ctx.tools.getAll().map(s => s.name)).toEqual([])
@@ -155,7 +161,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, PLUGIN_CONFIG)
     const names = ctx.tools.getAll().map(s => s.name)
     expect(names).not.toContain('render_patent_document')
   })
@@ -166,8 +172,10 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(tool, { guidelineRevision: '2026 年修订版（2026-01-01 施行）' }))
-      .rejects.toThrow(/guidelineRevision/)
+    await expect(ctx.plugin(tool, {
+      ...PLUGIN_CONFIG,
+      guidelineRevision: '2026 年修订版（2026-01-01 施行）',
+    })).rejects.toThrow(/guidelineRevision/)
   })
 
   it('fails plugin load when a manifest exceeds the configured stage budget', async () => {
@@ -176,8 +184,20 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
+    publishWorkspace(ctx)
     await expect(ctx.plugin(tool, { workflowStageBudget: 20 }))
-      .rejects.toThrow(/patent_disclosure_v1 的阶段数 29 超出预算 20/)
+      .rejects.toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 20/)
+  })
+
+  it('未配置 workflowStageBudget 时默认哨兵 29 拒绝 30 阶段披露链', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    publishWorkspace(ctx)
+    await expect(ctx.plugin(tool, {}))
+      .rejects.toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 29/)
   })
 
   it('fails plugin load when a manifest exceeds the configured model-calling stage budget', async () => {
@@ -186,7 +206,8 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(tool, { workflowLlmStageBudget: 8 }))
+    publishWorkspace(ctx)
+    await expect(ctx.plugin(tool, { ...PLUGIN_CONFIG, workflowLlmStageBudget: 8 }))
       .rejects.toThrow(/patent_disclosure_v1 的模型调用阶段数 14 超出预算 8/)
   })
 
@@ -197,18 +218,24 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 29, workflowLlmStageBudget: 14 })
+    await ctx.plugin(tool, {
+      workflowStageBudget: 32,
+      workflowLlmStageBudget: 14,
+      maxSearchRounds: 3,
+      coverageThreshold: 2,
+      maxResultsPerRound: 5,
+    })
     expect(ctx.tools.getAll().map(schema => schema.name)).toContain('patent_workflow_run')
   })
 
-  it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：九个 patent-tools 原子属本包）', async () => {
+  it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：十一个 patent-tools 原子属本包）', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, PLUGIN_CONFIG)
     const declared = new Set(
       builtinPatentManifests.flatMap(manifest =>
         manifest.stages.flatMap(stage => (stage.atom === undefined ? [] : [stage.atom])),
@@ -229,7 +256,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, PLUGIN_CONFIG)
     // 完整组合后注册表含 patent-core 的 34 个内置 + 本包注册的 slop-gate、draft-specification、spec-check、response-check、eligibility 与 legal-gaps。
     expect(globalAtomRegistry.list().map(atom => atom.name).sort()).toEqual(REGISTERED_ATOMS)
     for (const atom of globalAtomRegistry.list()) {
@@ -254,7 +281,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, PLUGIN_CONFIG)
     // claim_chart_build needs a model port: with the default route fallback it
     // must reach the llm stream instead of throwing setup_required.
     const def = ctx.tools.get('claim_chart_build')
@@ -281,7 +308,7 @@ describe('model route fallback (B4)', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {})
+    await ctx.plugin(tool, PLUGIN_CONFIG)
     const def = ctx.tools.get('claim_chart_build')
     expect(def).toBeDefined()
     await expect(def!.execute({ claim_text: '1. 一种装置', targets: [], mode: 'patentability' }, {} as never))

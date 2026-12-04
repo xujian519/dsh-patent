@@ -28,6 +28,7 @@ export function createNuoSearchProvider(options?: CreateNuoSearchProviderOptions
         snippet: h.abstract,
         url: h.url,
         ...(h.publication_date ? { publicationDate: h.publication_date } : {}),
+        ...(h.assignee ? { assignee: h.assignee } : {}),
       }))
     },
   }

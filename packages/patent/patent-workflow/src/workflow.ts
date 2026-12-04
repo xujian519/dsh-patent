@@ -125,6 +125,7 @@ export async function runWorkflow(
     revisions: resumed?.revisions ?? [],
     pendingRevisions: resumed?.pendingRevisions ?? [],
     revisionsTruncated: resumed?.revisionsTruncated ?? false,
+    warnings: [],
     resumeIndex: 0,
     materials,
     now: options.now,
@@ -255,6 +256,8 @@ type StageRun = {
   pendingRevisions: RevisionRecord[]
   /** 留痕达到上限后置 true，后续回退仍执行但不记录。 */
   revisionsTruncated: boolean
+  /** 制品导出等非致命失败；随结果返回，不改变阶段成败。 */
+  warnings: string[]
   /** 中断发生的阶段下标（0 基）；恢复点的游标，未中断时无意义。 */
   resumeIndex: number
   /** 首次运行的材料摘要；续跑沿用，不随本次材料改写。 */
@@ -366,6 +369,23 @@ function stageResult(
 }
 
 /**
+ * 把已记录的阶段产出交给只读导出回调。回调抛错只记告警：制品导出失败不应
+ * 把已完成的分析阶段改判为失败。
+ * @param run - 执行态。
+ * @param stage - 刚记录结果的阶段。
+ */
+function emitStageOutput(run: StageRun, stage: WorkflowStage): void {
+  const callback = run.options.onStageOutput
+  if (callback === undefined) return
+  try {
+    callback(stage.id, run.state)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    run.warnings.push(`阶段 ${stage.id} 的制品导出失败: ${detail}`)
+  }
+}
+
+/**
  * 把一次阶段产出记入结果列表：空输出与降级标记都算 degraded。
  * @param run - 执行态。
  * @param stage - 产出所属阶段。
@@ -390,6 +410,7 @@ function pushStageResult(
       ?? (outcome.output.trim().length === 0 || outcome.output.startsWith('[WORKFLOW_DEGRADED]')),
     retries: outcome.retries,
   }))
+  emitStageOutput(run, stage)
 }
 
 /**
@@ -532,6 +553,7 @@ async function runSingleStage(run: StageRun, index: number): Promise<StageStep> 
             degraded: true,
             retries,
           }))
+          emitStageOutput(run, stage)
         } else {
           pushStageResult(run, stage, {
             output: `[WORKFLOW_REVISION_EXHAUSTED] ${stage.id}: ${output}`,
@@ -678,6 +700,7 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
     stages: run.results,
     degradedSteps,
     summary,
+    ...(run.warnings.length > 0 ? { warnings: run.warnings } : {}),
     // 没有证据来源时不写空台账：缺席表示"未记录"，空台账会被读成"已确认没有证据"。
     ...(evidenceLedger.receipts.length > 0 ? { evidenceLedger } : {}),
     ...(run.revisions.length > 0 ? { revisions: run.revisions } : {}),

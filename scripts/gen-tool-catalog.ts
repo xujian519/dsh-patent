@@ -862,7 +862,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // Output paths need a published workspace root and do not fall back to the process directory.
       const key: string = 'sandboxPolicy'
       ctx.provide(key, { workspaceRoot: process.cwd() })
-      await ctx.plugin(PatentTools, {})
+      await ctx.plugin(PatentTools, { workflowStageBudget: 32 })
     },
     note:
       'The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowledge queries, claim-chart, office-action parsing, drafting, application review, specification validation, evidence judgment, rule check, figure analysis, PDF download, chemical recognition, knowledge notes, and the workflow/plan state machines. render_patent_document is owned by @deepseek-ai/dsh-patent-document.',

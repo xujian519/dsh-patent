@@ -313,8 +313,10 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // import.meta.url.
   '@deepseek-ai/dsh-patent-fees': ['assets'],
   // The case-issue disposition table (issue-dispositions.json) ships as a
-  // package-root asset resolved via import.meta.url.
-  '@deepseek-ai/dsh-patent-workflow': ['assets'],
+  // package-root asset resolved via import.meta.url; the case-level artifact
+  // store ships as its own subpath beside the plugin entry, with shared
+  // modules in a hashed chunk.
+  '@deepseek-ai/dsh-patent-workflow': ['assets', 'lib/artifacts.js', 'lib/shared-*.js'],
   // The document template corpus (17 template files) ships as package-root
   // assets resolved via import.meta.url.
   '@deepseek-ai/dsh-doc-template': ['assets'],

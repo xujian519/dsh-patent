@@ -215,6 +215,7 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
         ['interrupted 缺 message', 'message', { interrupted: { stageId: 'approval', data: {} } }],
         ['interrupted.data 非对象', 'data', { interrupted: { stageId: 'approval', message: 'm', data: [] } }],
         ['persistWarning 非字符串', 'persistWarning', { persistWarning: 1 }],
+        ['warnings 含非字符串', 'warnings', { warnings: [1] }],
         ['evidenceLedger 非对象', 'evidenceLedger', { evidenceLedger: 'ledger' }],
         ['evidenceLedger.receipts 非数组', 'receipts', { evidenceLedger: { receipts: {}, digest: 'sha256:abc' } }],
         ['receipt 非对象', 'receipts', { evidenceLedger: { receipts: ['r1'], digest: 'sha256:abc' } }],
@@ -317,6 +318,7 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
       const full = runRecord({
         stages: [{ ...stage, atom: 'extract', inputScope: ['claims'] }],
         persistWarning: '持久化告警',
+        warnings: ['制品告警'],
         evidenceLedger: { receipts: [fullReceipt, receipt], digest: 'sha256:abc', incomplete: true },
         revisions: [revision],
         revisionsTruncated: true,

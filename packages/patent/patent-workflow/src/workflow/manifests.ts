@@ -295,6 +295,12 @@ export const patentDisclosureManifest: WorkflowManifest = {
       params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
     },
     {
+      id: 'figure_consistency',
+      strategy: 'chain',
+      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
+      atom: 'figure-consistency',
+    },
+    {
       id: 'enablement_report',
       strategy: 'chain',
       description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
@@ -353,7 +359,13 @@ export const patentDisclosureManifest: WorkflowManifest = {
       atom: 'legal-gaps',
       params: { profile: 'disclosure' },
       // 未评估项反哺采集：回退到提取链重新抽取，最多一轮（legal_gaps 共执行两次）。
-      retry: { whenRevisionRequested: true, rewindTo: 'extract_problem', maxRetries: 1 },
+      // 检索覆盖度未评估是检索阶段的缺口，单独路由回 search 补检；其余缺口仍走提取链。
+      retry: {
+        whenRevisionRequested: true,
+        rewindTo: 'extract_problem',
+        routes: { 'search-coverage': 'search' },
+        maxRetries: 1,
+      },
     },
     {
       // 质量账本在 legal_gaps 之后、审批门之前：把五门已写出的判定折叠成矩阵与
@@ -518,6 +530,12 @@ export const patentPatentabilityManifest: WorkflowManifest = {
       params: { mode: 'spec', text_key: 'specification', claims_key: 'draft' },
     },
     {
+      id: 'figure_consistency',
+      strategy: 'chain',
+      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
+      atom: 'figure-consistency',
+    },
+    {
       id: 'legal_gaps',
       strategy: 'chain',
       description: '法条缺口汇总：客体、时间基准、宽限期与权利要求支持对应法条的通过/未通过/未评估状态',
@@ -626,9 +644,9 @@ export const patentOaResponseManifest: WorkflowManifest = {
         '',
         '答复方向四选一并说明理由：①纯争辩（不修改）——事实认定有误/结合无技术启示/区别特征认定错误；②修改+争辩——将从属特征并入独权即可克服；③混合策略——重写权利要求（增补区别特征/重新划界）并争辩剩余争议；④放弃答复——缺陷无法克服（如公开不充分涉及全部实施例），须明示当事人。',
         '层级说明：上游 response-plan 产出的策略表是逐项理由的机器默认——争辩／修改／未识别条款时的争辩+修改；四选一是本案层面的方向判断，两者不一致时以本案判断为准，并在意见陈述中说明理由。',
-        '修订轮的权威输入：上一轮权项只能来自调用方传入的 artifacts 制品引用（形如 previous_claims@digest）；有该引用才引用，没有则明说「本轮无上一轮权项制品，按首次答复处理」，禁止猜测上一轮的内容。',
-        '- 有 previous_claims@digest：按 response-plan 的 diff 结果陈述修改事实，逐处列出修改前文本、修改后文本与原说明书或原权利要求书的记载依据，并给出修改后（或删除无依据修改后恢复的）权利要求 1 全文；说明不了依据的修改处应当删除。',
-        '- 无 previous_claims@digest：按「本次未修改权利要求」陈述并给出权利要求 1 全文，正文末尾单列一行「缺少上一轮交付物，修改事实未核对」；不得写「删除前次答复中的进一步限定（如有）」这类附条件表述，不得据 claims 参数的行首编号推断修改，不虚构上一轮权利要求的内容。',
+        '修订轮的权威输入：上一轮权项只能来自调用方传入的 artifacts 制品引用（形如 oa_previous_claims@digest）；有该引用才引用，没有则明说「本轮无上一轮权项制品，按首次答复处理」，禁止猜测上一轮的内容。',
+        '- 有 oa_previous_claims@digest：按 response-plan 的 diff 结果陈述修改事实，逐处列出修改前文本、修改后文本与原说明书或原权利要求书的记载依据，并给出修改后（或删除无依据修改后恢复的）权利要求 1 全文；说明不了依据的修改处应当删除。',
+        '- 无 oa_previous_claims@digest：按「本次未修改权利要求」陈述并给出权利要求 1 全文，正文末尾单列一行「缺少上一轮交付物，修改事实未核对」；不得写「删除前次答复中的进一步限定（如有）」这类附条件表述，不得据 claims 参数的行首编号推断修改，不虚构上一轮权利要求的内容。',
         '- 不得用「如审查员认为……」把修改与不修改两种情形写进同一份答复；确实无法从材料判断时，按未修改陈述并请审查员指明具体修改处，不虚构修改内容。',
         '三步法争辩：第一步锁定最接近现有技术；第二步逐条列出区别特征，按其客观作用确定实际解决的技术问题（不得包含区别特征自身的指引）；第三步反驳结合启示与公知常识认定，强调预料不到的技术效果。',
         '检索策略：把 generate_keywords 阶段产出的关键词落到「证据与引用」一节，写成可执行的检索方案——逐组列出关键词（含上位、下位与同义词）、拟用的 IPC/CPC 分类号、拟检索的数据库，并说明每组检索要核验什么（区别特征是否属公知常识、对比文件之间是否存在结合启示）。本节只陈述检索方案，不冒充已完成的检索：未实际检索到的文献不得写成对比文件，不得编造文献号与公开日。',

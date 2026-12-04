@@ -458,7 +458,13 @@ describe('legal-gaps 原子', () => {
       },
     })
     expect(out['legal_gaps_passed']).toBe(true)
-    expect(out['legal_gaps_unassessed']).toEqual(['claim-support-breadth', 'draft-review', 'amendment-reserve'])
+    expect(out['legal_gaps_unassessed']).toEqual([
+      'search-coverage',
+      'figure-consistency',
+      'claim-support-breadth',
+      'draft-review',
+      'amendment-reserve',
+    ])
     const items = out['legal_gaps_items'] as LegalGapItem[]
     expect(items.find(item => item.id === 'grace-period')?.status).toBe('passed')
     expect(items.find(item => item.id === 'spec-form')?.status).toBe('passed')
@@ -600,6 +606,162 @@ describe('legal-gaps 原子', () => {
     expect(missing['legal_gaps_unassessed']).toContain('amendment-reserve')
   })
 
+  it('披露清单：检索覆盖度达标时通过，未达标时只告警并附缺失维度', async () => {
+    const passed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        search_coverage_assessed: true,
+        search_coverage_report: '检索覆盖度：3/4 维达标',
+        search_coverage_passed: true,
+      },
+    })
+    const passedItems = passed['legal_gaps_items'] as LegalGapItem[]
+    expect(passedItems.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'passed',
+      severity: 'warn',
+      provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）',
+    })
+
+    const failed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        search_coverage_assessed: true,
+        search_coverage_report: '检索覆盖度：1/4 维达标',
+        search_coverage_passed: false,
+        search_coverage_missing: ['time-spread', 'assignee'],
+      },
+    })
+    // warn 级失败只在报告里出现，不翻转 legal_gaps_passed。
+    expect(failed['legal_gaps_passed']).toBe(true)
+    const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'failed',
+      severity: 'warn',
+      evidence: 'state.search_coverage_passed = false；缺失维度：time-spread、assignee',
+    })
+
+    const withoutMissing = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        search_coverage_assessed: true,
+        search_coverage_report: '检索覆盖度：0/0 维达标',
+        search_coverage_passed: false,
+      },
+    })
+    const withoutMissingItems = withoutMissing['legal_gaps_items'] as LegalGapItem[]
+    expect(withoutMissingItems.find(item => item.id === 'search-coverage')?.evidence).toBe(
+      'state.search_coverage_passed = false',
+    )
+  })
+
+  it('披露清单：覆盖度门槛未配置时记不适用，不产生补检信号', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', search_coverage_assessed: false },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'not-applicable',
+      evidence: '本程序未触发该法条',
+    })
+    expect(out['legal_gaps_unassessed']).not.toContain('search-coverage')
+    const signals = out['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).not.toContain('search-coverage')
+  })
+
+  it('披露清单：检索未产出覆盖度报告时记未评估，交给 retry.routes 补检', async () => {
+    const out = await new LegalGapsHandler().execute({ state: { profile: 'disclosure' } })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'search-coverage')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'warn',
+    })
+    const signals = out['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).toContain('search-coverage')
+  })
+
+  it('披露清单：图检通过时通过，未通过时只告警并附发现数', async () => {
+    const passed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：通过',
+        figure_consistency_passed: true,
+      },
+    })
+    const passedItems = passed['legal_gaps_items'] as LegalGapItem[]
+    expect(passedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'passed',
+      severity: 'warn',
+      provision: '专利法实施细则第二十一条第二款（说明书与附图的附图标记双向一致）、第一款（图号顺序编号）',
+    })
+
+    const failed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：未通过',
+        figure_consistency_passed: false,
+        figure_consistency_findings: [{ rule: 'numeral-unregistered' }],
+      },
+    })
+    expect(failed['legal_gaps_passed']).toBe(true)
+    const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'failed',
+      severity: 'warn',
+      evidence: 'state.figure_consistency_passed = false；1 项发现',
+    })
+
+    const failedWithoutFindings = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：未通过',
+        figure_consistency_passed: false,
+        figure_consistency_findings: 'not-an-array',
+      },
+    })
+    const withoutFindingsItems = failedWithoutFindings['legal_gaps_items'] as LegalGapItem[]
+    expect(withoutFindingsItems.find(item => item.id === 'figure-consistency')?.evidence).toBe(
+      'state.figure_consistency_passed = false',
+    )
+  })
+
+  it('披露清单：图检无附图或开关关闭记不适用，找不到作用域记未评估且不回退', async () => {
+    const notApplicable = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', figure_consistency_scope: 'not-applicable' },
+    })
+    const applicableItems = notApplicable['legal_gaps_items'] as LegalGapItem[]
+    expect(applicableItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-applicable',
+    })
+
+    const unassessed = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', figure_consistency_scope: 'unassessed' },
+    })
+    const unassessedItems = unassessed['legal_gaps_items'] as LegalGapItem[]
+    expect(unassessedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'warn',
+    })
+    const signals = unassessed['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).not.toContain('figure-consistency')
+  })
+
+  it('披露清单：图检缺少布尔判定时记未评估，不静默判通过', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：报告存在',
+      },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    const item = items.find(candidate => candidate.id === 'figure-consistency')
+    expect(item).toMatchObject({ status: 'not-assessed' })
+    expect(item?.evidence).toContain('缺少 state.figure_consistency_passed 的布尔判定')
+  })
+
   it('创造性清单：技术问题校验失败形成阻断项，结论阶段产出覆盖 A22.3', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
@@ -655,7 +817,13 @@ describe('legal-gaps 原子', () => {
       },
     })
     expect(out['legal_gaps_passed']).toBe(true)
-    expect(out['legal_gaps_unassessed']).toEqual(['time-baseline', 'grace-period', 'claim-support-breadth'])
+    expect(out['legal_gaps_unassessed']).toEqual([
+      'time-baseline',
+      'grace-period',
+      'search-coverage',
+      'figure-consistency',
+      'claim-support-breadth',
+    ])
     const items = out['legal_gaps_items'] as LegalGapItem[]
     expect(items.find(item => item.id === 'eligibility')?.status).toBe('passed')
     expect(items.find(item => item.id === 'claim-support')?.status).toBe('passed')
@@ -696,6 +864,7 @@ describe('legal-gaps 原子', () => {
       { checkId: 'eligibility', provision: '专利法第2条第2款、第5条、第25条', label: '可专利客体' },
       { checkId: 'time-baseline', provision: '专利法第22条第5款', label: '现有技术时间基准' },
       { checkId: 'grace-period', provision: '专利法第24条', label: '宽限期公开' },
+      { checkId: 'search-coverage', provision: '检索充分性（现有技术检索的覆盖质量，不单独构成法条依据）', label: '现有技术检索覆盖度（关键词族、来源多样性、时间跨度、申请人）' },
       { checkId: 'spec-form', provision: '专利法实施细则第20条、第21条；审查指南第二部分第二章2.2.2–2.2.7', label: '说明书形式要求' },
       { checkId: 'claim-support', provision: '专利法第26条第4款、第31条第1款', label: '权利要求特征覆盖与单一性' },
       { checkId: 'enablement', provision: '专利法第26条第3款', label: '充分公开' },
@@ -705,6 +874,7 @@ describe('legal-gaps 原子', () => {
       'eligibility',
       'time-baseline',
       'grace-period',
+      'search-coverage',
       'spec-form',
       'claim-support',
       'enablement',

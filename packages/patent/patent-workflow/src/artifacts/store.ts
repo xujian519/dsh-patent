@@ -1,0 +1,363 @@
+/**
+ * 案件级制品存储：把 workflow run 的关键中间件写成可按 `name@digest` 引用的只读制品。
+ *
+ * 目录布局（与 `workflow-runs/` 平级）：
+ *
+ * ```
+ * <caseDir>/artifacts/<name>@<digest>.md   内容；同 digest 同文件，写后只读
+ * <caseDir>/artifacts/index.json           { version, caseId, artifacts: ArtifactMeta[] }
+ * ```
+ *
+ * 跨 manifest 引用只拿得到 `caseId` 与 `name@digest`，所以制品按案件聚合，不按 run
+ * 分目录；`digest` 是内容 sha256 的前 12 位小写十六进制，文件名与 ref 同源。
+ * `getArtifact` 按 ref 直接读文件，索引损坏时仍能按已知 ref 取回内容。
+ * @module @deepseek-ai/dsh-patent-workflow/artifacts/store
+ */
+
+import { createHash } from 'node:crypto'
+import { mkdir, readFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+
+/** 允许写入与引用的具名制品。 */
+export type ArtifactName =
+  | 'claims_draft'
+  | 'spec_draft'
+  | 'claim_strategy'
+  | 'feature_table'
+  | 'search_summary'
+  | 'response_plan'
+  | 'oa_previous_claims'
+  | 'oa_previous_claim_strategy'
+
+/** 全部具名制品；白名单外的名字在写入与解析时拒绝。 */
+export const ARTIFACT_NAMES: readonly ArtifactName[] = [
+  'claims_draft',
+  'spec_draft',
+  'claim_strategy',
+  'feature_table',
+  'search_summary',
+  'response_plan',
+  'oa_previous_claims',
+  'oa_previous_claim_strategy',
+]
+
+const ARTIFACT_NAME_SET: ReadonlySet<string> = new Set(ARTIFACT_NAMES)
+
+/** 制品 ref 的语法：`<name>@<12 位小写十六进制 sha256 前缀>`。 */
+const REF_PATTERN = /^([a-z][a-z0-9_]*)@([0-9a-f]{12})$/
+
+/** 制品的可持久化元数据。 */
+export type ArtifactMeta = {
+  /** 具名制品名。 */
+  name: ArtifactName
+  /** 跨 run 引用使用的 `<name>@<digest>`。 */
+  ref: string
+  /** 内容 sha256 的前 12 位小写十六进制。 */
+  digest: string
+  /** UTF-8 字节数。 */
+  bytes: number
+  /** 产出该制品的阶段 id。 */
+  stageId: string
+  /** 产出该制品的 manifest id。 */
+  manifestId: string
+  /** 产出该制品的 run id；续跑补采时是源 run id。 */
+  runId: string
+  /** 写入时间（ISO 8601）。 */
+  createdAt: string
+  /** 续跑补采用途：标明该制品由已持久化的阶段输出回填，结构化键不完整。 */
+  recoveredFromRun?: string
+}
+
+/** 一次写入请求；`text` 为空时不落盘。 */
+export type ArtifactWrite = {
+  /** 具名制品名；必须在 {@link ARTIFACT_NAMES} 中。 */
+  name: ArtifactName
+  /** 制品正文。 */
+  text: string
+  /** 产出该制品的阶段 id。 */
+  stageId: string
+  /** 产出该制品的 manifest id。 */
+  manifestId: string
+  /** 产出该制品的 run id。 */
+  runId: string
+  /** 可注入的写入时间；缺省取当前时间。 */
+  createdAt?: string
+  /** 续跑补采的源 run id。 */
+  recoveredFromRun?: string
+}
+
+/** 读取结果：正文与可选的索引元数据；索引缺失或损坏时 `meta` 缺席。 */
+export type LoadedArtifact = {
+  /** 制品正文。 */
+  text: string
+  /** 索引中的元数据；索引不可读时缺席。 */
+  meta?: ArtifactMeta
+}
+
+/** 制品错误的稳定分类。 */
+export type ArtifactErrorCode =
+  | 'invalid-name'
+  | 'invalid-ref'
+  | 'empty-artifact'
+  | 'missing-artifact'
+  | 'digest-mismatch'
+  | 'index-unreadable'
+
+/** 制品读写失败；消息面向调用方，说明具体制品与原因。 */
+export class ArtifactError extends Error {
+  /** 稳定错误分类。 */
+  readonly code: ArtifactErrorCode
+
+  /**
+   * @param code - 稳定错误分类。
+   * @param message - 面向调用方的具体原因。
+   */
+  constructor(code: ArtifactErrorCode, message: string) {
+    super(message)
+    this.name = 'ArtifactError'
+    this.code = code
+  }
+}
+
+/** 索引文件形状；`version` 留作后续格式演进。 */
+type ArtifactIndex = {
+  version: 1
+  caseId: string
+  artifacts: ArtifactMeta[]
+}
+
+/** 每个案件一条索引写队列，串行化 read-modify-write。 */
+const indexLocks = new Map<string, Promise<unknown>>()
+
+/**
+ * 计算制品 digest：内容 sha256 的前 12 位小写十六进制。
+ * @param text - 制品正文。
+ * @returns 12 位十六进制摘要。
+ */
+export function artifactDigest(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12)
+}
+
+/**
+ * 由制品名与正文构造 ref。
+ * @param name - 具名制品名。
+ * @param text - 制品正文。
+ * @returns `<name>@<digest>`。
+ */
+export function artifactRef(name: ArtifactName, text: string): string {
+  return `${name}@${artifactDigest(text)}`
+}
+
+/**
+ * 解析并校验制品 ref。
+ * @param ref - `<name>@<12 位十六进制>`。
+ * @returns 制品名与 digest。
+ * @throws ArtifactError ref 语法错误或名字不在白名单。
+ */
+export function parseArtifactRef(ref: string): { name: ArtifactName; digest: string } {
+  const match = REF_PATTERN.exec(ref)
+  if (match === null) {
+    throw new ArtifactError('invalid-ref', `制品引用 "${ref}" 格式无效；应为 <name>@<12 位十六进制 digest>`)
+  }
+  const name = match[1] as string
+  if (!ARTIFACT_NAME_SET.has(name)) {
+    throw new ArtifactError('invalid-name', `制品名 "${name}" 不在白名单：${ARTIFACT_NAMES.join('、')}`)
+  }
+  return { name: name as ArtifactName, digest: match[2] as string }
+}
+
+/**
+ * 写入一份制品；同内容重复写入是幂等的。
+ * @param caseDir - 案件根目录（绝对路径）。
+ * @param write - 制品名、正文与来源元数据。
+ * @returns 写入后的元数据。
+ * @throws ArtifactError 名字不在白名单、正文为空，或同 digest 文件内容不一致。
+ */
+export async function putArtifact(caseDir: string, write: ArtifactWrite): Promise<ArtifactMeta> {
+  if (!ARTIFACT_NAME_SET.has(write.name)) {
+    throw new ArtifactError('invalid-name', `制品名 "${write.name}" 不在白名单：${ARTIFACT_NAMES.join('、')}`)
+  }
+  if (write.text.trim().length === 0) {
+    throw new ArtifactError('empty-artifact', `制品 "${write.name}" 正文为空，未写入`)
+  }
+  const digest = artifactDigest(write.text)
+  const ref = artifactRef(write.name, write.text)
+  return withIndexLock(caseDir, async () => {
+    const dir = artifactDir(caseDir)
+    await mkdir(dir, { recursive: true })
+    const path = join(dir, `${write.name}@${digest}.md`)
+    await ensureContent(path, ref, write.text)
+    const index = await readIndex(caseDir)
+    const existing = index.artifacts.find(artifact => artifact.ref === ref)
+    if (existing !== undefined) return existing
+    const meta: ArtifactMeta = {
+      name: write.name,
+      ref,
+      digest,
+      bytes: new TextEncoder().encode(write.text).length,
+      stageId: write.stageId,
+      manifestId: write.manifestId,
+      runId: write.runId,
+      createdAt: write.createdAt ?? new Date().toISOString(),
+      ...(write.recoveredFromRun !== undefined ? { recoveredFromRun: write.recoveredFromRun } : {}),
+    }
+    index.artifacts.push(meta)
+    await writeIndex(caseDir, index)
+    return meta
+  })
+}
+
+/**
+ * 按 ref 读取制品正文。
+ * @param caseDir - 案件根目录（绝对路径）。
+ * @param ref - `<name>@<12 位十六进制>`。
+ * @returns 正文与索引中的元数据（索引不可读时 `meta` 缺席）。
+ * @throws ArtifactError ref 无效、文件不存在，或文件内容与 ref 的 digest 不符。
+ */
+export async function getArtifact(caseDir: string, ref: string): Promise<LoadedArtifact> {
+  const { name, digest } = parseArtifactRef(ref)
+  const path = join(artifactDir(caseDir), `${name}@${digest}.md`)
+  let text: string
+  try {
+    text = await readFile(path, 'utf8')
+  } catch (error) {
+    if (isErrno(error, 'ENOENT')) {
+      throw new ArtifactError('missing-artifact', `制品 ${ref} 不存在于 ${artifactDir(caseDir)}`)
+    }
+    throw error
+  }
+  if (artifactDigest(text) !== digest) {
+    throw new ArtifactError('digest-mismatch', `制品 ${ref} 的内容 digest 与引用不符`)
+  }
+  const index = await readIndex(caseDir)
+  const meta = index.artifacts.find(artifact => artifact.ref === ref)
+  return { text, ...(meta !== undefined ? { meta } : {}) }
+}
+
+/**
+ * 列出案件索引中的制品；索引缺失或损坏时返回空数组。
+ * @param caseDir - 案件根目录（绝对路径）。
+ * @returns 元数据列表。
+ */
+export async function listArtifacts(caseDir: string): Promise<ArtifactMeta[]> {
+  return (await readIndex(caseDir)).artifacts
+}
+
+/** 制品目录。 */
+function artifactDir(caseDir: string): string {
+  return join(caseDir, 'artifacts')
+}
+
+/** 索引文件路径。 */
+function indexFile(caseDir: string): string {
+  return join(artifactDir(caseDir), 'index.json')
+}
+
+/** 空索引；`caseId` 取案件目录名，避免调用方再传一次。 */
+function emptyIndex(caseDir: string): ArtifactIndex {
+  return { version: 1, caseId: basename(caseDir), artifacts: [] }
+}
+
+/**
+ * 读取索引；文件缺失、JSON 损坏或形状不符时返回空索引。
+ * 读文件本身失败（权限等）向上抛出，交由采集器记为告警。
+ * @param caseDir - 案件根目录。
+ * @returns 索引。
+ */
+async function readIndex(caseDir: string): Promise<ArtifactIndex> {
+  let text: string
+  try {
+    text = await readFile(indexFile(caseDir), 'utf8')
+  } catch (error) {
+    if (isErrno(error, 'ENOENT')) return emptyIndex(caseDir)
+    throw new ArtifactError('index-unreadable', `制品索引 ${indexFile(caseDir)} 不可读: ${errorMessage(error)}`)
+  }
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (!isArtifactIndex(parsed)) return emptyIndex(caseDir)
+    return parsed
+  } catch {
+    return emptyIndex(caseDir)
+  }
+}
+
+/** 写入索引；调用方已持有案件锁。 */
+async function writeIndex(caseDir: string, index: ArtifactIndex): Promise<void> {
+  await writeFileAtomic(indexFile(caseDir), `${JSON.stringify(index, null, 2)}\n`, { mode: 0o644 })
+}
+
+/**
+ * 确保内容文件存在且与请求文本一致。
+ * @param path - 内容文件路径。
+ * @param ref - 面向错误的制品引用。
+ * @param text - 期望正文。
+ * @throws ArtifactError 同 digest 文件内容不一致。
+ */
+async function ensureContent(path: string, ref: string, text: string): Promise<void> {
+  try {
+    const existing = await readFile(path, 'utf8')
+    if (existing === text) return
+    throw new ArtifactError('digest-mismatch', `制品 ${ref} 的文件已存在且内容不同（digest 冲突或文件损坏）`)
+  } catch (error) {
+    if (error instanceof ArtifactError) throw error
+    if (!isErrno(error, 'ENOENT')) throw error
+  }
+  await writeFileAtomic(path, text, { mode: 0o644 })
+}
+
+/**
+ * 串行化同一案件的索引 read-modify-write；不同案件互不阻塞。
+ * @param caseDir - 案件根目录。
+ * @param task - 持有锁执行的写入。
+ * @returns 写入结果。
+ */
+function withIndexLock<T>(caseDir: string, task: () => Promise<T>): Promise<T> {
+  const previous = indexLocks.get(caseDir) ?? Promise.resolve()
+  const next = previous.catch(() => undefined).then(task)
+  indexLocks.set(caseDir, next)
+  return next.finally(() => {
+    if (indexLocks.get(caseDir) === next) indexLocks.delete(caseDir)
+  })
+}
+
+/**
+ * 校验索引形状；`caseId` 允许与目录名不同（案件可搬迁），只要求是字符串。
+ * @param value - 解析后的 JSON。
+ * @returns 是否符合索引形状。
+ */
+function isArtifactIndex(value: unknown): value is ArtifactIndex {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  if (record['version'] !== 1 || typeof record['caseId'] !== 'string' || !Array.isArray(record['artifacts'])) {
+    return false
+  }
+  return record['artifacts'].every(isArtifactMeta)
+}
+
+/** 校验一条元数据；损坏的索引整体按空索引处理。 */
+function isArtifactMeta(value: unknown): value is ArtifactMeta {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  return typeof record['name'] === 'string'
+    && ARTIFACT_NAME_SET.has(record['name'])
+    && typeof record['ref'] === 'string'
+    && typeof record['digest'] === 'string'
+    && typeof record['bytes'] === 'number'
+    && typeof record['stageId'] === 'string'
+    && typeof record['manifestId'] === 'string'
+    && typeof record['runId'] === 'string'
+    && typeof record['createdAt'] === 'string'
+    && (record['recoveredFromRun'] === undefined || typeof record['recoveredFromRun'] === 'string')
+}
+
+/** 判断文件系统错误码。 */
+function isErrno(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code
+}
+
+/** 错误消息。 */
+function errorMessage(error: unknown): string {
+  /* v8 ignore next -- filesystem read errors are Error values; the String fallback guards a contract violation. */
+  return error instanceof Error ? error.message : String(error)
+}

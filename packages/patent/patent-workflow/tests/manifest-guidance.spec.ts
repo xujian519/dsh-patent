@@ -50,7 +50,7 @@ describe('内置 manifest 的阶段法律指引（guidance）', () => {
   it('OA 答复：修订轮只认 artifacts 制品引用，缺件时显式降级且不得猜测上一轮内容', () => {
     const draft = stageOf('patent_oa_response_v1', 'draft') ?? ''
     // 上一轮权项的唯一来源是调用方传入的具名制品引用；没有引用时按首次答复处理。
-    expect(draft).toContain('previous_claims@digest')
+    expect(draft).toContain('oa_previous_claims@digest')
     expect(draft).toContain('本轮无上一轮权项制品，按首次答复处理')
     // 缺件时按未修改陈述，并单列未核对声明；不得编造或据行首编号推断。
     expect(draft).toContain('缺少上一轮交付物，修改事实未核对')

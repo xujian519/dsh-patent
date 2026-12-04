@@ -46,6 +46,7 @@ export const SCENARIO_CONTRACTS: readonly ScenarioStageContract[] = [
       'figure_analysis',
       'draft_specification',
       'spec_check',
+      'figure_consistency',
       'enablement_report',
       'claim_breadth',
       'draft_review',

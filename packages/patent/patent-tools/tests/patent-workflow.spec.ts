@@ -24,6 +24,7 @@ import { slopGateAtom, SlopGateHandler } from '../src/atoms/slop-gate.ts'
 import { tightenAtom, TightenHandler } from '../src/atoms/tighten.ts'
 import { draftSpecificationAtom, DraftSpecificationHandler } from '../src/atoms/draft-specification.ts'
 import { figureAnalysisAtom, FigureAnalysisHandler } from '../src/atoms/figure-analysis.ts'
+import { figureConsistencyAtom } from '../src/atoms/figure-consistency.ts'
 import { specCheckAtom, SpecCheckHandler } from '../src/atoms/spec-check.ts'
 import { responseCheckAtom, ResponseCheckHandler } from '../src/atoms/response-check.ts'
 import { responseLedgerAtom, ResponseLedgerHandler } from '../src/atoms/response-ledger.ts'
@@ -56,6 +57,19 @@ globalAtomRegistry.register(draftSpecificationAtom)
 globalStageHandlerRegistry.register(new DraftSpecificationHandler())
 globalAtomRegistry.register(figureAnalysisAtom)
 globalStageHandlerRegistry.register(new FigureAnalysisHandler())
+globalAtomRegistry.register(figureConsistencyAtom)
+globalStageHandlerRegistry.register({
+  name: 'figure-consistency',
+  category: 'gate',
+  async execute() {
+    return {
+      figure_consistency_report: '附图标记一致性检查：本用例不适用。',
+      figure_consistency_passed: true,
+      figure_consistency_findings: [],
+      figure_consistency_scope: 'not-applicable',
+    }
+  },
+})
 globalAtomRegistry.register(specCheckAtom)
 globalStageHandlerRegistry.register(new SpecCheckHandler())
 globalAtomRegistry.register(responseCheckAtom)
@@ -297,6 +311,7 @@ describe('workflow-helpers', () => {
     const target = {
       runsDir: temp,
       outputsDir: join(temp, 'outputs'),
+      caseDir: temp,
       runId: 'case__patent_novelty_v1',
     }
     const manifest = builtinPatentManifests.find(m => m.id === 'patent_novelty_v1')
@@ -317,7 +332,7 @@ describe('workflow-helpers', () => {
     const filePath = join(temp, 'blocker')
     const { writeFile: wf } = await import('node:fs/promises')
     await wf(filePath, 'x')
-    const failed = await writeRunArtifacts({ runsDir: filePath, outputsDir: join(temp, 'outputs'), runId: 'x' }, manifest, result)
+    const failed = await writeRunArtifacts({ runsDir: filePath, outputsDir: join(temp, 'outputs'), caseDir: temp, runId: 'x' }, manifest, result)
     expect(failed).toContain('持久化失败:')
   })
 
@@ -345,7 +360,7 @@ describe('workflow-helpers', () => {
       signalSource: 'input',
       signalDigest: 'abcdef1234567890',
     }
-    const target = { runsDir: join(temp, 'workflow-runs'), outputsDir: join(temp, 'outputs'), runId: 'case__patent_novelty_v1' }
+    const target = { runsDir: join(temp, 'workflow-runs'), outputsDir: join(temp, 'outputs'), caseDir: temp, runId: 'case__patent_novelty_v1' }
 
     const note = await writeRunArtifacts(target, manifest, result, plan)
 

@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-03-patent-workflow-artifact-warnings.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-03-patent-workflow-artifact-warnings.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-03-patent-workflow-artifact-warnings:
+  en: 2666270b6ce54a99
+  zh: 5a34e7bf0fddc424
+/2026-12-03-patent-workflow-artifact-warnings/summary:
+  en: cec1edfed664a3c8
+  zh: 7687688f6c29c6c4
+/2026-12-03-patent-workflow-artifact-warnings/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-03-patent-workflow-artifact-warnings/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-03-patent-workflow-artifact-warnings/compatibility:
+  en: e765d7790637fba1
+  zh: 34d99ee85f54ec3c
+/2026-12-03-patent-workflow-artifact-warnings/verification:
+  en: 3113598a9285893f
+  zh: 20ce2cf53e9e542b
+/2026-12-03-patent-workflow-artifact-warnings/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

@@ -12,14 +12,14 @@
   en: 642140cd5c5d7cc3
   zh: f24c7bbd3ba55761
 /deepseek-ai-dsh-patent-workflow/table-of-contents:
-  en: 609416b96bb5024f
-  zh: aeb733c6a176fbf2
+  en: 3b362772151cc7e3
+  zh: c3782581ee2ff595
 /deepseek-ai-dsh-patent-workflow/service:
   en: 5e65227760af00fb
   zh: a16fb7181edda1c9
 /deepseek-ai-dsh-patent-workflow/service/runworkflow-manifest-ctx-executor-options-agent:
-  en: a0c442a616590a63
-  zh: 1df94c4282737fbf
+  en: cf894ff70c9e0a09
+  zh: e2dad2de9727ffd6
 /deepseek-ai-dsh-patent-workflow/service/runplantask-agent-caseid-plansteps-options:
   en: e0d65265e6b5a595
   zh: 2cdb558419a2dca6
@@ -27,8 +27,11 @@
   en: e9a489c94af71736
   zh: 54d477f5593547ce
 /deepseek-ai-dsh-patent-workflow/service/loggedpatentmodel-port-agent-context:
-  en: 68a9cf1f9b37758b
-  zh: 93933ab8d28ae4c8
+  en: f67264da14c39caa
+  zh: af02d3d837a80c1b
+/deepseek-ai-dsh-patent-workflow/artifacts:
+  en: bacd2331485413fb
+  zh: 5967503591acf7f6
 /deepseek-ai-dsh-patent-workflow/case-docket-issues:
   en: c17e2c2294269b90
   zh: 75425f3e2fd24a31

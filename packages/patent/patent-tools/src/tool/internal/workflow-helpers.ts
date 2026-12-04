@@ -19,7 +19,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/workflow-helpers
  */
 
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { recordFlag, recordString, recordText } from './json-read.ts'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
@@ -47,6 +47,7 @@ import {
   type WorkflowStageResult,
 } from '@deepseek-ai/dsh-patent-core'
 import { JsonFileWorkflowRunStore, runWorkflow, workflowManifestToMermaid } from '@deepseek-ai/dsh-patent-workflow'
+import { backfillArtifacts, createArtifactCollector } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { PatentAgent } from '@deepseek-ai/dsh-patent-workflow'
 import { createNuoSearchProvider } from '@deepseek-ai/dsh-patent-data'
 import { PatentToolError } from '../../error.ts'
@@ -115,6 +116,17 @@ export function resolveWorkflowRunsDir(caseId: string, cwd: string): string {
 }
 
 /**
+ * Resolve the case root holding `workflow-runs/`, `outputs/`, and `artifacts/`
+ * with the same path conventions as {@link resolveWorkflowRunsDir}.
+ * @param caseId - the case identity (path form or plain id).
+ * @param cwd - the working directory the relative paths resolve against.
+ * @returns the absolute case root.
+ */
+export function resolveCaseDir(caseId: string, cwd: string): string {
+  return dirname(resolveWorkflowRunsDir(caseId, cwd))
+}
+
+/**
  * Resolve the case `outputs` directory with the same path conventions as
  * {@link resolveWorkflowRunsDir}.
  * @param caseId - the case identity (path form or plain id).
@@ -140,8 +152,18 @@ interface WorkflowRunPersistTarget {
   runsDir: string
   /** Case outputs directory receiving the plan selection. */
   outputsDir: string
+  /** Case root: parent of `workflow-runs/`, holding the case-level `artifacts/` store. */
+  caseDir: string
   /** Filesystem-safe run key (<caseKey>__<manifestId>). */
   runId: string
+}
+
+/** Artifact collection bound to one resolved case target. */
+interface WorkflowRunArtifacts {
+  /** Case persistence target the collector writes under. */
+  target: WorkflowRunPersistTarget
+  /** Collector whose callback receives every completed stage. */
+  collector: ReturnType<typeof createArtifactCollector>
 }
 
 /**
@@ -160,9 +182,11 @@ export function resolveRunPersistTarget(
 ): WorkflowRunPersistTarget | undefined {
   if (caseId === undefined) return undefined
   const base = `${caseKeyOf(caseId)}__${manifestId}`
+  const runsDir = resolveWorkflowRunsDir(caseId, cwd)
   return {
-    runsDir: resolveWorkflowRunsDir(caseId, cwd),
+    runsDir,
     outputsDir: resolveCaseOutputsDir(caseId, cwd),
+    caseDir: resolveCaseDir(caseId, cwd),
     runId: planId === undefined ? base : `${base}__${planId.slice(-12)}`,
   }
 }
@@ -296,6 +320,17 @@ export async function runWorkflowWithPersist(
       persistTarget = { ...baseTarget, runId: await allocateResumeRunId(store, baseTarget.runId) }
     }
   }
+  const artifactState = persistTarget === undefined
+    ? undefined
+    : {
+      target: persistTarget,
+      collector: createArtifactCollector({
+        caseDir: persistTarget.caseDir,
+        manifestId: manifest.id,
+        runId: persistTarget.runId,
+        caseType: manifest.caseType,
+      }),
+    }
   const options: WorkflowRunOptions = {
     handlers: opts.handlers,
     atoms: opts.atoms,
@@ -303,6 +338,7 @@ export async function runWorkflowWithPersist(
     /* v8 ignore next -- every caller passes an AbortSignal through. */
     ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}),
+    ...(artifactState !== undefined ? { onStageOutput: artifactState.collector.onStageOutput } : {}),
     ...(persistTarget !== undefined && store !== undefined
       ? { persist: store, runId: persistTarget.runId }
       : {}),
@@ -315,7 +351,40 @@ export async function runWorkflowWithPersist(
   const result = opts.run === undefined
     ? await runWorkflow(manifest, ctx, executor, options)
     : await opts.run(manifest, ctx, executor, options, opts.agent)
+  const warnings = await flushRunArtifacts(artifactState, manifest.id, resumeFrom, resume, result.completed)
+  if (warnings.length > 0) {
+    result.warnings = [...(result.warnings ?? []), ...warnings]
+  }
   return { result, persistTarget, ...(resume !== undefined ? { resume } : {}) }
+}
+
+/**
+ * Flush queued artifact writes and backfill stages skipped by a resumed run.
+ * @param artifacts - collector bound to the resolved case target; undefined without a case id.
+ * @param manifestId - manifest id written into backfilled artifact metadata.
+ * @param resumeFrom - previous interrupted run when this run resumed.
+ * @param resume - resume source identity when this run resumed.
+ * @param completed - whether the run finished its stages (false skips response closeout).
+ * @returns non-fatal warnings; empty when every write succeeded or no collector exists.
+ */
+async function flushRunArtifacts(
+  artifacts: WorkflowRunArtifacts | undefined,
+  manifestId: string,
+  resumeFrom: WorkflowRunResult | undefined,
+  resume: WorkflowRunResume | undefined,
+  completed: boolean,
+): Promise<string[]> {
+  if (artifacts === undefined) return []
+  const warnings = await artifacts.collector.flush({ completed })
+  if (resumeFrom !== undefined && resume !== undefined) {
+    warnings.push(...await backfillArtifacts({
+      caseDir: artifacts.target.caseDir,
+      manifestId,
+      sourceRunId: resume.fromRunId,
+      resumeFrom,
+    }))
+  }
+  return warnings
 }
 
 /** Options for assembling the tail text of a workflow-run result. */
@@ -330,6 +399,8 @@ interface RenderWorkflowResultTextOptions {
   persistNote: string
   /** Resume or full-rerun explanation after approveStageIds was supplied. */
   resumeNote?: string
+  /** Artifact resolution receipt, when the call supplied artifacts. */
+  artifactNote?: string
   /** One-line compiled-plan summary, when a plan was compiled. */
   planNote?: string
   /** Deterministic rule-gate section (kept empty in this port). */
@@ -351,6 +422,7 @@ export function renderWorkflowResultText(opts: RenderWorkflowResultTextOptions):
   return [
     `${opts.toolName}(${opts.result.manifestId}): ${opts.result.summary}`,
     ...(opts.planNote !== undefined ? [opts.planNote] : []),
+    ...(opts.artifactNote !== undefined ? [opts.artifactNote] : []),
     ...opts.stageLines,
     ...(opts.interruptNote !== undefined ? [opts.interruptNote] : []),
     ...(opts.resumeNote !== undefined ? [opts.resumeNote] : []),
@@ -378,8 +450,21 @@ export interface SpecificationRunOptions {
   abstractFigureNumber?: number
 }
 
+/**
+ * Deployment search-coverage knobs (from the plugin Config). The core atoms
+ * have no Config channel, so the workflow context carries them as state keys.
+ */
+export interface SearchCoverageOptions {
+  /** Max search rounds inside the `search` atom; `1` keeps single-call behavior. */
+  maxSearchRounds?: number
+  /** Satisfied-dimension threshold; `0` disables coverage assessment. */
+  coverageThreshold?: number
+  /** Per-round hit cap; unset keeps the run's `max_results`. */
+  maxResultsPerRound?: number
+}
+
 /** Options mapping a tool's input into the workflow context the atoms read. */
-interface BuildWorkflowRunContextOptions extends SpecificationRunOptions {
+interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, SearchCoverageOptions {
   /** Case identity (may contain a {caseId} placeholder). */
   caseId?: string
   /** Initial material consumed by the extract atoms. */
@@ -441,7 +526,9 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions {
  * Supplied dates map to the `filing_date`/`priority_date` state keys the
  * time-baseline atom reads; supplied prior art, conflicting applications, and
  * evidence map to the `prior_art`, `conflicting_applications`, and `evidence`
- * keys their stages read.
+ * keys their stages read. The search-coverage knobs map to
+ * `search_max_rounds`, `coverage_threshold`, and `max_results_per_round`;
+ * their defaults (1 / 0 / unset) keep the single-round behavior.
  * Shared by patent_workflow_run (manifest + graph) and flexible_plan (run).
  * @param opts - the mapping options.
  * @returns the workflow context.
@@ -472,6 +559,9 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
     ...(opts.priorityDate !== undefined ? { priority_date: opts.priorityDate } : {}),
     chart_targets: opts.chartTargets ?? '',
     max_results: String(opts.maxResults ?? 5),
+    search_max_rounds: String(opts.maxSearchRounds ?? 1),
+    coverage_threshold: String(opts.coverageThreshold ?? 0),
+    ...(opts.maxResultsPerRound !== undefined ? { max_results_per_round: String(opts.maxResultsPerRound) } : {}),
     ...(opts.priorArt !== undefined ? { prior_art: opts.priorArt } : {}),
     ...(opts.conflictingApplications !== undefined
       ? { conflicting_applications: opts.conflictingApplications }

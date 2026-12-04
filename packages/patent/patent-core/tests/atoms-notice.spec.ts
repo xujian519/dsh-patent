@@ -165,4 +165,47 @@ describe('response-plan 原子', () => {
     expect(String(out._error)).toContain('[response-plan]')
     expect(String(out._error)).toContain('缺少解析结果')
   })
+
+  it('有上一轮权项时输出逐项比对与 claims_changed', async () => {
+    const parsed = await run('oa-parse', {
+      input: '权利要求1和权利要求2的保护范围不清楚，不符合专利法第26条第4款的规定。',
+    })
+    const previous = '1. 一种装置，包括壳体。\n2. 根据权利要求1所述的装置，其特征在于还包括滤芯。'
+    const current = '1. 一种装置，包括壳体。\n2. 根据权利要求1所述的装置，其特征在于还包括活性炭滤芯。'
+    const out = await run('response-plan', {
+      office_action: parsed.office_action,
+      claims: current,
+      previous_claims: previous,
+    })
+    expect(out.claims_changed).toBe(true)
+    expect(String(out.response_diff_report)).toContain('权利要求 2：修改')
+    expect(String(out.response_plan)).toContain('还包括活性炭滤芯')
+    expect(out.artifacts_missing).toBeUndefined()
+  })
+
+  it('缺上一轮权项时输出 artifacts_missing', async () => {
+    const parsed = await run('oa-parse', {
+      input: '权利要求1和权利要求2的保护范围不清楚，不符合专利法第26条第4款的规定。',
+    })
+    const out = await run('response-plan', {
+      office_action: parsed.office_action,
+      claims: '1. 一种装置，包括壳体。',
+    })
+    expect(out.claims_changed).toBeUndefined()
+    expect(out.artifacts_missing).toEqual(['oa_previous_claims'])
+    expect(String(out.response_plan)).toContain('缺少上一轮交付物')
+  })
+
+  it('只有上一轮权项时用它检测独立权项，并报告本轮缺失', async () => {
+    const parsed = await run('oa-parse', {
+      input: '权利要求1和权利要求2的保护范围不清楚，不符合专利法第26条第4款的规定。',
+    })
+    const out = await run('response-plan', {
+      office_action: parsed.office_action,
+      previous_claims: '1. 一种装置，包括壳体。\n2. 根据权利要求1所述的装置，其特征在于还包括滤芯。',
+    })
+    expect(out.claims_changed).toBeUndefined()
+    expect(out.artifacts_missing).toEqual(['claims'])
+    expect(String(out.response_plan)).toContain('- 权利要求1（独立）：澄清限定')
+  })
 })

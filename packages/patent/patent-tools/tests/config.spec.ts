@@ -2,6 +2,31 @@ import { describe, expect, it } from 'vitest'
 import { Config } from '@deepseek-ai/dsh-patent-tools'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools/figure'
 
+describe('Config 检索覆盖度', () => {
+  it('缺省关闭：单轮、不判定覆盖度、不覆盖单轮条数', () => {
+    const config = Config({})
+    expect(config.maxSearchRounds).toBe(1)
+    expect(config.coverageThreshold).toBe(0)
+    expect(config.maxResultsPerRound).toBeUndefined()
+  })
+
+  it('接受部署给出的轮次、门槛与单轮条数', () => {
+    const config = Config({ maxSearchRounds: 3, coverageThreshold: 2, maxResultsPerRound: 8 })
+    expect(config.maxSearchRounds).toBe(3)
+    expect(config.coverageThreshold).toBe(2)
+    expect(config.maxResultsPerRound).toBe(8)
+  })
+
+  it('拒绝越界的轮次、门槛与条数', () => {
+    expect(() => Config({ maxSearchRounds: 0 })).toThrow()
+    expect(() => Config({ maxSearchRounds: 11 })).toThrow()
+    expect(() => Config({ coverageThreshold: -1 })).toThrow()
+    expect(() => Config({ coverageThreshold: 5 })).toThrow()
+    expect(() => Config({ maxResultsPerRound: 0 })).toThrow()
+    expect(() => Config({ maxResultsPerRound: 51 })).toThrow()
+  })
+})
+
 describe('Config 渲染预算', () => {
   it('缺省取渲染器导出的默认超时', () => {
     const config = Config({})

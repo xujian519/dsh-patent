@@ -242,6 +242,12 @@ export type WorkflowRunOptions = {
    * 也不捕获异常，回调抛错即中止运行。
    */
   onStage?: (stageId: string, index: number, total: number) => void
+  /**
+   * 每阶段主输出合并进共享 state 后的只读回调：阶段 id 与当前执行态。
+   * 用于把具名状态键导出为案件制品。回调抛出的错误被捕获并写入
+   * {@link WorkflowRunResult.warnings}，不改变阶段成败或运行结果。
+   */
+  onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void
   /** 调用方取消信号：阶段边界检查；阶段内取消以 StageCancelledError 拒绝整次运行。 */
   signal?: AbortSignal
   /**
@@ -337,6 +343,11 @@ export type WorkflowRunResult = {
   interrupted?: WorkflowInterrupt
   /** 可选：结果持久化失败时的告警（执行本身不受影响） */
   persistWarning?: string
+  /**
+   * 非致命告警：制品采集、回调或补采失败等。执行本身不受影响；无告警时缺席。
+   * 与 `persistWarning` 分开：持久化告警只描述 run 记录写入，本字段描述阶段产出导出。
+   */
+  warnings?: string[]
   /**
    * Evidence sources the run consumed, one receipt per source with a stable
    * citation id. Lets a persisted run or session log rebuild the documents

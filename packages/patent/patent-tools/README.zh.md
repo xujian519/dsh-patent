@@ -42,6 +42,7 @@ kind: "package-reference"
 | `evaluate_evidence` | 证据 | `@deepseek-ai/dsh-patent-core` 证据引擎 |
 | `rule_check` | 质量 | `@deepseek-ai/dsh-patent-rule` 规则引擎；`scope` 决定规则集，`patent-mechanical` / `patent-chemical` / `patent-software` / `patent-medical` 在专利全量之上加该域规则包（机械：结构等效性论证完整性；化学：马库什创造性论证与生物材料保藏完整性；软件/AI：客体答辩三要素论证完整性；医疗器械：用途特征对产品本身的贡献） |
 | `claim_lint` | 质量 | 确定性 `@deepseek-ai/dsh-patent-core` 权利要求书形式自检（编号、引用方向、多项从属形式、引用基础、主题名称、两段式、附图标记括号、用语、标点、正文之外的内容）；结构性规则精确判定，用语类规则是词表启发式 |
+| `response_diff` | 分析 | 确定性 `@deepseek-ai/dsh-patent-core` 权项比对：从案件制品库读取两份精确版本（`name@digest`），报告新增、删除、修改、编号调整与未改；纯编号重排不计为删除加新增，全程不调用模型 |
 | `review_patent_application` | 质量 | 把 `claim_lint`（权项形式）与 `validate_specification`（说明书与权项检查）汇总成一份 findings：报告内唯一的 `F` 编号、定位（权项/附图/章节/全篇）、命中原文、法条依据，以及 `error`/`warning`/`info` 分组。支持只给权项、只给说明书或两者都给；缺一半时以未评估说明声明该部分未评审，不读成通过。可选 `figures` 形式证据（色彩策略、图号、落版字高、摘要附图缩放，以及 `verify_patent_figure`/交付复核的 findings）按图号给出附图形式 findings；声明有附图却没给证据时只声明未评审，不读成通过。`passed` 只表示已运行的确定性规则未发现 error；`not_assessed` 单列，结果末尾记录输入字数与指纹。 |
 | `domain_check` | 质量 | 跑 `claim_lint` 与 `validate_specification`，把两者的结论按某一领域的撰写缺陷清单归并：每项给出 `pass`、`hit`（附规则与说明）或 `manual`（写明为何仍需人工）。现有三份清单：机械域 30 项、软件/AI 域 28 项（按 `tech_domain: software` 运行，客体规则才会生效）、化学域 33 项（按 `tech_domain: chemical` 运行，化学权项形式与公开规则才会生效）。缺少必需输入（`claims`、`abstract`、`figure_analysis`）或规则只覆盖该缺陷的一部分时均为 `manual`——没读到的输入、只覆盖一部分的规则都不算通过。两引擎的汇总与 `review_patent_application` 共用 `review/aggregate`。 |
 | `analyze_patent_figure` | 分析 | 经 `FigureAnalysisEngine` 走视觉 ModelPort（Config.figureAnalysisMode：`single`=一次调用，默认；`two-step`=结构抽取+说明生成两次调用）；按附图模型做图片输入门禁 |
@@ -59,7 +60,7 @@ kind: "package-reference"
 | `recognize_chemical_structure` | 分析 | 可选（rdkit 未随包）；索引写入已接线（Config.chemistryIndexFile） |
 | `flexible_plan` | 工作流 | `@deepseek-ai/dsh-patent-workflow` flexible-plan |
 | `patent_workflow` | 工作流 | `@deepseek-ai/dsh-patent-workflow` 收口 |
-| `patent_workflow_run` | 工作流 | `@deepseek-ai/dsh-patent-workflow` + ModelPort；`approveStageIds` 对同一案卷与 manifest 的中断记录按持久化恢复点续跑，使用新的 runId 并保留原中断记录；没有可用恢复点时从第一阶段整次重跑，结果会说明实际走了哪条路径 |
+| `patent_workflow_run` | 工作流 | `@deepseek-ai/dsh-patent-workflow` + ModelPort；`approveStageIds` 对同一案卷与 manifest 的中断记录按持久化恢复点续跑，使用新的 runId 并保留原中断记录；没有可用恢复点时从第一阶段整次重跑，结果会说明实际走了哪条路径；`artifacts` 按 `name@digest` 注入已存储的上一轮产物 |
 | `patent_plan_task` | 工作流 | `@deepseek-ai/dsh-patent-workflow` plantask 状态机；`transition` 接受案卷条目（`issues` + 规划轮次 `round`），用随包处置表补全默认值、回显解析后的条目并交给阻塞/终态/轮次上限守卫 |
 | `patent_worker_validate` | 质量 | `@deepseek-ai/dsh-patent-workflow` worker 契约 |
 | `knowledge_note_save` | 知识 | Config.noteDir 下的文件写入器（默认 `<workspace>/99-知识库`） |
@@ -87,8 +88,12 @@ Schemastery 配置，所有字段可选。
 | `model` | string | 未设置 → 部署默认路由 | LLM 消费工具的模型 id；与 `provider` 一起按上述规则解析。 |
 | `imageModel` | object | — | 专用附图/图片模型路由（`{ provider, model }`），其声明的输入模态用于门禁 `analyze_patent_figure`；未设置时回退到 `provider`/`model`。 |
 | `maxTokens` | number | — | LLM 消费工具的输出 token 上限（可选）；省略时用 provider 默认值。 |
-| `workflowStageBudget` | number | `29` | 单个内置工作流 manifest 允许声明的最大阶段数；超过即插件加载失败。 |
+| `workflowStageBudget` | number | `29` | 单个内置工作流 manifest 允许声明的最大阶段数；超过即插件加载失败。披露链现有 30 个阶段，运行该链的部署把它设为 `32`；随包专利 preset 已配置。 |
 | `workflowLlmStageBudget` | number | `14` | 单个内置工作流 manifest 允许声明的最大模型调用阶段数：未声明 atom 的阶段与契约标记 `usesModel` 的原子计入；超过即插件加载失败。 |
+| `figureConsistencyEnabled` | boolean | `true` | 是否在披露链与可专利性链运行确定性的 `figure-consistency` 阶段。设为 `false` 时阶段仍运行，但只写不适用报告，`legal-gaps` 记为 `not-applicable` 而不是通过。 |
+| `maxSearchRounds` | number（1–10） | `1` | `search` 原子内部的轮次硬上限（含首轮）。达到覆盖度门槛即提前停止，因此它是上限而非常规轮数；`1` 保持单次检索行为。 |
+| `coverageThreshold` | number（0–4） | `0` | `search` 停止前必须满足的覆盖维度数（关键词族 / 来源多样性 / 时间跨度 / 申请人）。`0` 同时关闭覆盖度判定与多轮检索。未达标只作为 `legal-gaps` 的 warn 项报告，不阻断交付。 |
+| `maxResultsPerRound` | number（1–50） | 未设置 → `max_results` | 每轮检索的命中条数上限；未设置时每轮沿用本次运行的 `maxResults`（默认 5）。 |
 | `approveStageGates` | boolean | `false` | 前台 manifest 运行到达 `approval-gate` 时向本部署的 `approval` 服务取一次决策：放行则继续，拒绝、取消、无应答者或 `never` 策略都会带结果名暂停。开启时任何运行方式都拒绝 `approveStageIds`，包括后台运行，模型无法自行声明已放行。后台运行仍在审批门暂停，因为审批服务只在开着的回合内应答；需要决策时改在前台重跑。 |
 | `noteDir` | string | `<workspace>/99-知识库` | `knowledge_note_save` 的知识笔记目录。绝对路径，或相对于 `sandboxPolicy.workspaceRoot`。没有该根时加载失败。 |
 | `figureIndexFile` | string | `<workspace>/.sati/figures-index.json` | 附图索引文件：`analyze_patent_figure` 写入条目、`search_patent_figure` 检索。绝对路径，或相对于工作区根。 |
@@ -189,10 +194,14 @@ Schemastery 配置，所有字段可选。
 
 - **说明书检查区分形式缺陷与实体结论** — `validate_specification` 用 `not_assessed` 列出确定性规则不能判断的事项（附图清晰度与比例、照片适用性、缺附图分析、缺摘要附图号、RDKit 不可用时的结构式合法性），`passed` 只表示已运行的规则未发现 error。`spec-check` 写出分项判定（`spec_form_check_passed`、`spec_claims_check_passed`、`spec_figure_check_passed`、`spec_prohibitions_check_passed`）与 `spec_not_assessed`；`legal-gaps` 把形式与权项判定映射到对应法条，充分公开与概括范围只有在报告与其判定（`enablement_passed`、`claim_breadth_passed`）同时存在时才可能通过，只有报告不算通过。概括范围保持 warn 级：A26.4 判定未通过会出现在汇总里，但不阻断交付。因此占位草案、引用权利要求、商业宣传语、实用新型无附图、实用新型含方法主题或组合物主题、图号断号都会阻断默认工作流，而不是放行。报告写明「未提取到实际解决的技术问题」时，A22.3 检查记为未评估：原子在该情形写 `problem_check_passed: false`，缺技术问题既不算通过，也不算检出违规。
 - **`adversary-review` 是确定性启发式门，不是模型审查** — 读取 `draft_tightened`/`draft`、`claims`、`office_action` 与 `reference_documents`（该键为空时回落到 `oa-parse` 的 citations）。证据缺口按缺口种类与通知书驳回类型归因法条，不再一律写成 A22.3；关键词未命中使用更低的启发式置信度。产出 `adversary_review_passed`（仅论证强度为 `insufficient` 时为 false），`oa-response` 的 `legal-gaps` 清单把它记为 severity `warn`，运行仍可交付，但汇总里看得见该缺口。
+- **检索覆盖度是 warn 级质量信号** — `search` 原子对去重后的命中报告四个确定性维度：关键词族（至少两个查询词出现在标题或摘要中）、来源多样性（至少两个专利局或主机）、时间跨度（至少两个公开年份）与申请人（至少两个申请人）。命中普遍缺少某字段时该维度记 `notAssessed` 并退出得分分母，因此不返回 `assignee` 的 provider 不会拉低得分。配置 `maxSearchRounds > 1` 且 `coverageThreshold` 非零时，原子会换用下一个检索词或上位查询，直到达标或到达硬上限，并把每轮查询与得分写进 `search_summary`。`disclosure` 与 `patentability` 的 `legal-gaps` 清单带 `search-coverage` 检查项，severity 为 `warn`：未达门槛只点名缺失维度，不翻转 `legal_gaps_passed`；报告缺失时发出 `search-coverage` 回退信号，披露链把该信号路由到 `search` 而不是 `extract_problem`。`coverageThreshold: 0` 时写入 `search_coverage_assessed: false`，检查项记为 `not-applicable` 而非缺口。
+- **图检读标号表，不再存第二份** — `figure-consistency` 原子在披露链与可专利性链的 `spec_check` 之后运行，读取 `Config.figureNumeralsFile`。正文标号未在表中登记为错误；表中的标号未在正文出现为提示。正文引用的图号必须落在附图说明条目内，图号须连续、按顺序，并在给出 `drawing_count` 时与声明数量一致。标号抽取复用 `extractNameNumeralPairs`，`壳体（10）` 与 `壳体10` 都识别，`图1` 不会被当成部件标号。无附图或 `figureConsistencyEnabled: false` 记 `not-applicable`；找不到作用域、空表或图号带字母后缀（`图1A`）记 `not-assessed`，留待人工复核，不触发回退。
 - **后续检查覆盖形式规则看不到的交付物缺口** —— 摘要附图从请求书字段（`abstract_figure_number`）读取，绝不从摘要正文里推断；`draft_specification` 直接生成不超过 300 字、含关键词行的确定性摘要，默认工作流无需另调摘要阶段即可交给 `spec-check`。`draft_specification` 按实施例标题切分具体实施方式，并在保留块中标注命中的特征编号（`F1`、`F2`…）与附图标记。摘录未命中原文、给出特征表却一条都未命中、或给出附图标记表却一个都未命中的块整块丢弃；两项都未命中时记为未命中特征。首个实施例标题前的总述段不要求这些引用。给出权利要求书时，交底原文已按「结构等同」「步骤替换」「数值上下界」写明的替代以原文切片抄入具体实施方式中的实施例索引；定位不到的只警告、不补写。未给权利要求书时不做这项检查。背景技术引证（国别、公开号、公开日）、有益效果与现有技术对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）、实用新型附图内容均以 warning 报出。`verify_patent_figure` 传 `delivery_review=true` 时，另查位图/照片（`<image>`）、整幅框线、横向摆放与非必需图面词语；发现按 `patent_type` 与 `target_office` 分级：照片在实用新型下阻断（第一部分第二章 7.3）、发明下只提示，横向在 `cnipa`（缺省）下阻断并引中国指南的朝向要求、`pct`/`uspto` 下只提示；提示级条目带 `advisory: true`。
 - **说明书体例校验依赖 markdown 文本能表达的形态** — 必要章节按专利类型与有无附图计算：无附图发明只需四部分，实用新型必须有附图说明，写了附图说明却无图号报 error。标题集合校验放行必要部分标题与 `render_patent_document` 写出的 `说明书` 外层标题，其余标题一律报出，因此模板外层标题不同的部署会看到该标题被报出；括号标记校验读 `名称（数字）` 与 `名称(数字)`，并跳过以列举后缀结尾的名称（`实施例（1）`、`图（2）`），因此恰好在标记某构件的列举式引用不会被报出。段落编号是 warning 而非 error：法条与《专利审查指南》均未要求或禁止段落编号，是否使用取决于提交体例。
 
 - **`patent_workflow_run` 的后台运行** — `run_in_background: true` 把 manifest 运行注册进 `ctx.jobs`（`@deepseek-ai/dsh-jobs` 加 `@deepseek-ai/dsh-tool-jobs`）并立即返回 job id；结算后的 job 携带与前台调用完全相同的那段渲染文本，经 `job_output` 收集。本会话未启用后台任务时该开关 fail loud（`setup_required`），不会静默阻塞当前回合；graph 路径上传入该开关按 `invalid_tool_input` 拒绝。带 caseId 的运行按「案卷 + manifest」写定一份产物路径，因此同一对已有一个在跑的后台运行时，第二次按 `file_conflict` 拒绝，而不是让两者互相覆盖对方的记录；不带 caseId 的运行不写产物，不受此约束。每推进一个阶段就更新 job 的进度行（`3/10 extraction`），运行期间由 `job_list` 显示。job 持有自己的中止信号，因为这次运行比启动它的调用活得久：`job_kill` 或 owner teardown 才是取消它的方式，而中止在阶段边界生效（进行中的模型调用不会被中断）。
+- **`patent_workflow_run` 的制品入参** — `artifacts: [{ name, ref }]` 注入 `<caseDir>/artifacts/` 中上一轮的具名产物，`ref` 形如 `<名称>@<12 位 digest>`。该入参要求 `caseId`，拒绝重复名字与两个名字映射到同一 state 键，引用缺失或 digest 不符时直接失败，不回退到最新版本；与 `approveStageIds` 同用会被拒绝，因为续跑补采与显式注入会争同一批 state 键；graph 路径没有 manifest 阶段，同样拒绝。`claims_draft` 映射到 `claims`；`oa_previous_claims` 提供 `previous_claims`，调用方没有显式传 `claims` 时同时提供 `claims`。显式 `claims` 在 `claims` 键上优先，被完全跳过的 `claims_draft` 出现在 `artifactsOverridden`。`spec_draft` 映射到 `previous_specification`，`claim_strategy`/`oa_previous_claim_strategy` 映射到 `previous_claim_strategy`，`feature_table` 映射到 `previous_feature_table`，`search_summary` 映射到 `previous_search_summary`，`response_plan` 映射到 `previous_response_plan`；`artifactsResolved` 回执每个已解析的名字、digest 与产出阶段。
+- **`response_diff` 读取精确制品版本** — `previous` 与 `current` 都是 `name@digest` 引用，经案件 `artifacts/` 目录解析。文件缺失或 digest 不符直接失败，不回退到最新版本。报告先按规范化正文、再按权项号对齐，纯编号重排归入 `renumbered`，不会同时计入 `removed` 与 `added`。`basisHint` 只是 A33 检查的候选位置，工具不作法律结论。
 
 ### 开发备注
 

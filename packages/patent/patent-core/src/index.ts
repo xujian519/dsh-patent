@@ -263,6 +263,31 @@ export {
   parseClaimDocument,
 } from './claim-lint/index.ts'
 
+// Claim-set diff across response rounds: added / removed / amended / renumbered / unchanged.
+export {
+  diffClaims,
+  formatClaimDiffReport,
+} from './claim-diff/index.ts'
+export type { ClaimDiffReport } from './claim-diff/index.ts'
+
+// Search coverage: four deterministic dimensions over one or more search rounds.
+export {
+  /** @public */
+  SEARCH_DIMENSIONS,
+  /** @public */
+  assessCoverage,
+  /** @public */
+  formatSearchCoverage,
+} from './search/coverage.ts'
+export type {
+  /** @public */
+  SearchCoverageReport,
+  /** @public */
+  SearchCoverageRound,
+  /** @public */
+  SearchDimension,
+} from './search/coverage.ts'
+
 // Quote anchoring: model-authored specification excerpts must occur in the
 // source; the result carries the hit interval in original-text coordinates.
 export { locateQuote } from './anchor/index.ts'

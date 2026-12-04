@@ -3524,7 +3524,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'patentWorkflow',
     summary: 'PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), which runs workflow manifests, drives the plantask HITL state machine, and holds the case-docket issue schema whose blocking and terminal grades the state machine\'s transition guards enforce.',
-    description: 'PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), which runs workflow manifests, drives the plantask HITL state machine, and holds the case-docket issue schema whose blocking and terminal grades the state machine\'s transition guards enforce. `Config.maxRounds` bounds the replanning rounds one case may spend. Approval is an optional seam read via ctx.get(\'approval\'); storage-backed file products are caller-provided stores (see the package README). The constructor registers patent-core\'s built-in atoms only: the nine atoms that `@deepseek-ai/dsh-patent-tools` registers (`admissibility`, `draft-specification`, `eligibility`, `figure-analysis`, `legal-gaps`, `response-check`, `slop-gate`, `spec-check`, `tighten`) are absent unless that plugin is mounted or the caller injects their contracts and handlers through the run options, and a manifest declaring one of them fails the unknown-atom check before any stage executes.',
+    description: 'PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), which runs workflow manifests, drives the plantask HITL state machine, and holds the case-docket issue schema whose blocking and terminal grades the state machine\'s transition guards enforce. `Config.maxRounds` bounds the replanning rounds one case may spend. Approval is an optional seam read via ctx.get(\'approval\'); storage-backed file products are caller-provided stores (see the package README). The constructor registers patent-core\'s built-in atoms only: the eleven atoms that `@deepseek-ai/dsh-patent-tools` registers (`admissibility`, `draft-specification`, `eligibility`, `figure-analysis`, `figure-consistency`, `legal-gaps`, `response-check`, `response-ledger`, `slop-gate`, `spec-check`, `tighten`) are absent unless that plugin is mounted or the caller injects their contracts and handlers through the run options, and a manifest declaring one of them fails the unknown-atom check before any stage executes.',
     methods: [
       {
         signature: 'readonly config: ResolvedConfig',
@@ -13137,7 +13137,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StageSearchHit',
-    declaration: 'export interface StageSearchHit {\n    title: string;\n    snippet?: string;\n    url?: string;\n    publicationDate?: string;\n}',
+    declaration: 'export interface StageSearchHit {\n    title: string;\n    snippet?: string;\n    url?: string;\n    publicationDate?: string;\n    assignee?: string;\n}',
   },
   {
     name: 'StageSelection',
@@ -14321,7 +14321,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunOptions',
-    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
+    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
   },
   {
     name: 'WorkflowRunRecovery',
@@ -14329,7 +14329,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunResult',
-    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
+    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    warnings?: string[];\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
   },
   {
     name: 'WorkflowRunStore',

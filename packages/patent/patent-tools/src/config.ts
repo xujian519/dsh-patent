@@ -35,6 +35,23 @@ export interface Config {
   /** Max output tokens for the LLM-consuming tools. */
   maxTokens?: number
   /**
+   * Maximum search rounds inside the `search` atom (including the first). `1`
+   * keeps the single-call behavior. The atom stops early as soon as the
+   * coverage threshold is met, so this is a hard cap rather than a fixed count.
+   */
+  maxSearchRounds?: number
+  /**
+   * Search-coverage threshold: how many of the four dimensions
+   * (keyword-family / source-diversity / time-spread / assignee) must be
+   * satisfied. `0` disables coverage assessment and multi-round search.
+   */
+  coverageThreshold?: number
+  /**
+   * Hit cap for each search round. Unset keeps the run's `max_results`
+   * (the tool's `maxResults`, default 5) as the per-round cap.
+   */
+  maxResultsPerRound?: number
+  /**
    * 《专利审查指南》version the built-in manifests must target. Defaults to the
    * revision shipped with this repository; a deployment running a different
    * patent-law asset sets this to that asset's `revision`, and a manifest still
@@ -54,6 +71,11 @@ export interface Config {
    * `DEFAULT_WORKFLOW_LLM_STAGE_BUDGET`.
    */
   workflowLlmStageBudget?: number
+  /**
+   * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`
+   * 阶段仍运行，但只写不适用报告，`legal_gaps` 记 `not-applicable` 而不是通过。
+   */
+  figureConsistencyEnabled?: boolean
   /** 附图索引文件。绝对路径原样使用；相对路径以及缺省的 `.sati/figures-index.json` 相对于 `sandboxPolicy.workspaceRoot`。没有工作区根时插件加载失败。 */
   figureIndexFile?: string
   /** 附图标记表文件（作用域级权威标号源）。绝对路径原样使用；相对路径以及缺省的 `.sati/figure-numerals.json` 相对于 `sandboxPolicy.workspaceRoot`。 */
@@ -218,9 +240,13 @@ export const Config: z<Config> = z.object({
   model: z.string(),
   imageModel: z.object({ provider: z.string(), model: z.string() }),
   maxTokens: z.number(),
+  maxSearchRounds: z.number().step(1).min(1).max(10).default(1),
+  coverageThreshold: z.number().step(1).min(0).max(4).default(0),
+  maxResultsPerRound: z.number().step(1).min(1).max(50),
   guidelineRevision: z.string().default(SHIPPED_GUIDELINE_REVISION),
   workflowStageBudget: z.number().step(1).min(1).default(DEFAULT_WORKFLOW_STAGE_BUDGET),
   workflowLlmStageBudget: z.number().step(1).min(1).default(DEFAULT_WORKFLOW_LLM_STAGE_BUDGET),
+  figureConsistencyEnabled: z.boolean().default(true),
   noteDir: z.string(),
   figureIndexFile: z.string(),
   figureNumeralsFile: z.string(),

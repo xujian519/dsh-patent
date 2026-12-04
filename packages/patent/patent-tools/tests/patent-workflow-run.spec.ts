@@ -39,6 +39,7 @@ import { slopGateAtom, SlopGateHandler } from '../src/atoms/slop-gate.ts'
 import { tightenAtom, TightenHandler } from '../src/atoms/tighten.ts'
 import { draftSpecificationAtom, DraftSpecificationHandler } from '../src/atoms/draft-specification.ts'
 import { figureAnalysisAtom, FigureAnalysisHandler } from '../src/atoms/figure-analysis.ts'
+import { figureConsistencyAtom } from '../src/atoms/figure-consistency.ts'
 import { specCheckAtom, SpecCheckHandler } from '../src/atoms/spec-check.ts'
 import { responseCheckAtom, ResponseCheckHandler } from '../src/atoms/response-check.ts'
 import { responseLedgerAtom, ResponseLedgerHandler } from '../src/atoms/response-ledger.ts'
@@ -58,6 +59,19 @@ globalAtomRegistry.register(draftSpecificationAtom)
 globalStageHandlerRegistry.register(new DraftSpecificationHandler())
 globalAtomRegistry.register(figureAnalysisAtom)
 globalStageHandlerRegistry.register(new FigureAnalysisHandler())
+globalAtomRegistry.register(figureConsistencyAtom)
+globalStageHandlerRegistry.register({
+  name: 'figure-consistency',
+  category: 'gate',
+  async execute() {
+    return {
+      figure_consistency_report: '附图标记一致性检查：本用例不适用。',
+      figure_consistency_passed: true,
+      figure_consistency_findings: [],
+      figure_consistency_scope: 'not-applicable',
+    }
+  },
+})
 globalAtomRegistry.register(specCheckAtom)
 globalStageHandlerRegistry.register(new SpecCheckHandler())
 globalAtomRegistry.register(responseCheckAtom)
@@ -2137,6 +2151,37 @@ describe('specification inputs', () => {
       drawing_count: 1,
       abstract_figure_number: 1,
     })
+  })
+
+  it('maps search-coverage knobs into the workflow state and keeps the single-round default', () => {
+    const configured = buildWorkflowRunContext({
+      input: '技术交底书',
+      maxSearchRounds: 3,
+      coverageThreshold: 2,
+      maxResultsPerRound: 4,
+    })
+    expect(configured).toMatchObject({
+      search_max_rounds: '3',
+      coverage_threshold: '2',
+      max_results_per_round: '4',
+    })
+
+    const fallback = buildWorkflowRunContext({ input: '技术交底书' })
+    expect(fallback).toMatchObject({ search_max_rounds: '1', coverage_threshold: '0' })
+    expect(fallback).not.toHaveProperty('max_results_per_round')
+  })
+
+  it('passes the deployment search-coverage knobs through the tool run', async () => {
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: async () => [],
+      searchCoverage: { maxSearchRounds: 3, coverageThreshold: 2, maxResultsPerRound: 4 },
+    })
+    const value = (await tool.execute(
+      { manifestId: 'patent_novelty_v1', input: '交底书正文', claims: '1. 一种装置，其特征在于，包括壳体。' },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
   })
 
   it('rejects malformed figure-analysis entries at the tool input boundary', async () => {

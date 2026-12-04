@@ -120,7 +120,7 @@ describe('build_patent_filing 的成文前预检（真实插件注册路径）',
     await ctx.plugin(NativeToolRegistry)
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot: process.cwd() })
-    const fiber = await ctx.plugin(patentTools, {})
+    const fiber = await ctx.plugin(patentTools, { workflowStageBudget: 32 })
     ctx.tools.register(filingTool)
     return { ctx, dispose: () => fiber.dispose() }
   }

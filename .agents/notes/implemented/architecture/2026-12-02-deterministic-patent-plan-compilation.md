@@ -16,7 +16,7 @@ A deterministic plan compiler selects which analysis stages a manifest run execu
 
 `compilePlan` in `@deepseek-ai/dsh-patent-core` validates the base manifest, resolves the asserted grounds against a per-ground coverage table, rewrites `consumes`, `approval-gate.review_keys`, and `citation-check.ref_text_keys` to the executed stages, and validates the result. `coverageForProgram` maps each statutory ground to an analysis stage or `draft`/deterministic handling, and `derivePlanSignal` reads the same `grounds_text`/`input` text as the `grounds` atom. A ground absent from the table, an empty signal, or an all-negated signal falls back to running every analysis stage; a compilation error fails open to the base manifest.
 
-`Config.planCompilation` defaults to `off`, and the shipped patent preset runs `shadow`. A run appends the selection as an ignorable `patent/plan-compiled` event and writes it to `data/cases/<caseId>/outputs/plan-selection.json`; the result carries `planId`, and `legal-gaps` marks a skipped ground `not-selected`. `enforce` runs the compiled manifest. `patent-plan-shadow-report` aggregates the fallback and would-skip rates that gate the switch to `enforce`.
+`Config.planCompilation` defaults to `off`; the shipped patent preset runs `enforce`. A run appends the selection as an ignorable `patent/plan-compiled` event and writes it to `data/cases/<caseId>/outputs/plan-selection.json`; the result carries `planId`, and `legal-gaps` marks a skipped ground `not-selected`. `enforce` runs the compiled manifest. `patent-plan-shadow-report` aggregates the fallback and would-skip rates of recorded selections.
 
 ## Alternatives considered
 
@@ -30,7 +30,7 @@ A deterministic plan compiler selects which analysis stages a manifest run execu
 
 The compiler runs only when a run asks for a plan and the service is present; `off` keeps the full manifest and writes no artifact. An enforced plan changes the draft prompt's upstream context, so its cache prefix differs from a full-manifest run.
 
-Keyword-based ground identification can under-select a newly phrased ground. The fallback direction is therefore to run more, not less, which is why the shipped rollout starts at `shadow` and the report's fallback rate gates enforcement. A case whose grounds are all `unknown` is visible in the report instead of being silently trimmed.
+Keyword-based ground identification can miss a newly phrased ground; the fallback direction is therefore to run more, not less. This deployment has a single operator and no audience for a gray release, so the shipped preset enforces directly and the report measures coverage gaps instead of gating a switch. A case whose grounds are all `unknown` is visible in the report instead of being silently trimmed.
 
 The delivery gate still matches a run by `manifestId` and `ok: true`, so it cannot yet require that a specific analysis ran; a `requiredStages` evidence condition is deferred.
 

@@ -1,12 +1,13 @@
 /**
- * Summarize the shadow plan selections that `patent_workflow_run` writes to
+ * Summarize the plan selections that `patent_workflow_run` writes to
  * `data/cases/<caseId>/outputs/plan-selection.json`.
  *
- * The report is the gate between `shadow` and `enforce`: fallback rate, how often
- * a run would drop an analysis stage, cases left without any analyzed ground,
- * and the disposition distribution. A fallback rate at or above 10%, or a case
- * whose grounds are all `unknown`, means the coverage table still misses real
- * grounds and enforcement would under-select.
+ * The shipped patent preset runs `enforce`, so the report audits recorded
+ * selections: fallback rate, how often a run dropped an analysis stage, cases
+ * left without any analyzed ground, and the disposition distribution. A fallback
+ * means the coverage table missed an asserted ground and the run executed every
+ * analysis stage, so a high fallback rate costs extra model calls rather than
+ * under-selecting.
  *
  * Usage: `pnpm run patent-plan-shadow-report [case-root] [--json]`
  * (`case-root` defaults to `data/cases`).
@@ -202,7 +203,7 @@ function main(root: string, asJson: boolean): void {
     console.log(render(summary, root))
   }
   if (summary.plans === 0) {
-    console.log(`${REPORT}: 没有计划记录；先以 planCompilation=shadow 运行一份无效或复审案卷。`)
+    console.log(`${REPORT}: 没有计划记录；先运行一份带 caseId 的无效或复审案卷。`)
   }
   if (invalid > 0) process.exitCode = 1
 }

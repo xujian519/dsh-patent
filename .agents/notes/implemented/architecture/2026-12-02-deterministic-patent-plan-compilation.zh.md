@@ -16,7 +16,7 @@ Status: implemented
 
 `@deepseek-ai/dsh-patent-core` 的 `compilePlan` 先校验基础 manifest，再按逐理由覆盖表解析已主张理由，把 `consumes`、`approval-gate.review_keys` 与 `citation-check.ref_text_keys` 过滤为已执行阶段，并校验编译结果。`coverageForProgram` 把每个法定理由映射到专属分析阶段或 `draft`/确定性检查；`derivePlanSignal` 与 `grounds` 原子读同一份 `grounds_text`/`input` 正文。理由不在表中、信号为空或全部为否定表述时回退为执行全部分析阶段；编译失败回退到基础 manifest。
 
-`Config.planCompilation` 缺省 `off`，随包专利 preset 运行 `shadow`。运行会把选择以可忽略的 `patent/plan-compiled` 事件追加，并写到 `data/cases/<caseId>/outputs/plan-selection.json`；结果携带 `planId`，`legal-gaps` 把被跳过的理由标为 `not-selected`。`enforce` 执行编译结果。`patent-plan-shadow-report` 汇总回退率与将跳过率，作为切 `enforce` 的依据。
+`Config.planCompilation` 缺省 `off`，随包专利 preset 运行 `enforce`。运行会把选择以可忽略的 `patent/plan-compiled` 事件追加，并写到 `data/cases/<caseId>/outputs/plan-selection.json`；结果携带 `planId`，`legal-gaps` 把被跳过的理由标为 `not-selected`。`enforce` 执行编译结果。`patent-plan-shadow-report` 汇总回退率与将跳过率，用于回看选择记录。
 
 ## 考虑过的替代方案
 
@@ -30,7 +30,7 @@ Status: implemented
 
 只有运行请求编译且服务存在时才编译；`off` 保留完整 manifest，也不写计划产物。启用的计划会改变撰写提示词的上游上下文，其缓存前缀与全量 manifest 运行不同。
 
-关键词识别可能漏掉新表述的理由，因此回退方向是多跑而非少跑；这也是发货灰度从 `shadow` 开始、由报告的回退率把关 `enforce` 的原因。理由全部为 `unknown` 的案卷会出现在报告里，而不是被静默裁剪。
+关键词识别可能漏掉新表述的理由，因此回退方向是多跑而非少跑。本部署只有单一操作者、没有灰度对象，所以随包 preset 直接执行编译结果；报告保留为度量覆盖缺口的诊断工具。理由全部为 `unknown` 的案卷会出现在报告里，而不是被静默裁剪。
 
 交付门仍按 `manifestId` 与 `ok: true` 匹配，无法要求「本次确实分析了某理由」；`requiredStages` 证据条件延期。
 

@@ -104,7 +104,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     const expectedCounts: Record<string, number> = {
       patent_novelty_v1: 14,
       patent_disclosure_v1: 30,
-      patent_inventiveness_v1: 16,
+      patent_inventiveness_v1: 17,
       patent_patentability_v1: 17,
       patent_oa_response_v1: 17,
       patent_invalidation_v1: 14,
@@ -137,7 +137,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     const expectedLlmStages: Record<string, number> = {
       patent_novelty_v1: 4,
       patent_disclosure_v1: 14,
-      patent_inventiveness_v1: 7,
+      patent_inventiveness_v1: 8,
       patent_patentability_v1: 5,
       patent_oa_response_v1: 5,
       patent_invalidation_v1: 5,
@@ -448,6 +448,17 @@ describe('内置 manifest 的确定性原子接线', () => {
     expect(stageOf('patent_inventiveness_v1', 'closest')?.consumes).toEqual([
       'dispute-framing-refine', 'parse', 'time_baseline', 'search', 'prior_art_filter',
     ])
+    // 可达性：claim-chart 在 closest 之后、diff 之前，目标取 prior_art_filter 的命中。
+    expect(stageOf('patent_inventiveness_v1', 'claim-chart')?.atom).toBe('claim-chart')
+    expect(indexOf('patent_inventiveness_v1', 'prior_art_filter')).toBeLessThan(
+      indexOf('patent_inventiveness_v1', 'claim-chart'),
+    )
+    expect(indexOf('patent_inventiveness_v1', 'closest')).toBeLessThan(
+      indexOf('patent_inventiveness_v1', 'claim-chart'),
+    )
+    expect(indexOf('patent_inventiveness_v1', 'claim-chart')).toBeLessThan(
+      indexOf('patent_inventiveness_v1', 'diff'),
+    )
     expect(stageOf('patent_inventiveness_v1', 'conclude')?.consumes).toContain('prior_art_filter')
     expect(indexOf('patent_inventiveness_v1', 'conclude')).toBeLessThan(
       indexOf('patent_inventiveness_v1', 'citation_check'),
@@ -650,7 +661,7 @@ describe('内置 manifest 的收口阶段依赖声明', () => {
     expect(stageOf('patent_inventiveness_v1', 'closest')?.consumes).toEqual([
       'dispute-framing-refine', 'parse', 'time_baseline', 'search', 'prior_art_filter',
     ])
-    expect(stageOf('patent_inventiveness_v1', 'diff')?.consumes).toEqual(['closest'])
+    expect(stageOf('patent_inventiveness_v1', 'diff')?.consumes).toEqual(['closest', 'claim-chart#rows'])
     expect(stageOf('patent_inventiveness_v1', 'hint')?.consumes).toEqual(['diff', 'problem_check'])
     expect(stageOf('patent_inventiveness_v1', 'conclude')?.consumes).toEqual([
       'dispute-framing-refine',

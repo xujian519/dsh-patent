@@ -925,11 +925,16 @@ describe('patent_workflow_run', () => {
       stream: async function* (request) {
         const prompt = request.messages.map(m => m.content).join('\n')
         prompts.push(prompt)
-        const text = prompt.includes('检索关键词')
-          ? '{"keywords":["壳体","限位凸台"]}'
-          : prompt.includes('生成创造性结论')
-            ? '对比文件 D1 给出了技术启示，不具备创造性。'
-            : '产出：区别特征为限位凸台。'
+        const text = prompt.includes('专利权利要求分析专家')
+          ? JSON.stringify({
+            elements: [{ id: '1a', claimNo: 1, text: '一种装置', kind: 'preamble' }],
+            rows: [],
+          })
+          : prompt.includes('检索关键词')
+            ? '{"keywords":["壳体","限位凸台"]}'
+            : prompt.includes('生成创造性结论')
+              ? '对比文件 D1 给出了技术启示，不具备创造性。'
+              : '产出：区别特征为限位凸台。'
         yield { type: 'delta', text }
         yield { type: 'done' }
       },
@@ -969,13 +974,18 @@ describe('patent_workflow_run', () => {
       const model: PatentModelPort = {
         stream: async function* (request) {
           const prompt = request.messages.map(m => m.content).join('\n')
-          const output = prompt.includes('实质对比确定区别技术特征')
+          const output = prompt.includes('专利权利要求分析专家')
             ? JSON.stringify({
-              distinguishing_features: ['设置限位凸台'],
-              actual_technical_problem: problem,
-              effect_of_diff: '可靠定位',
+              elements: [{ id: '1a', claimNo: 1, text: '一种装置', kind: 'preamble' }],
+              rows: [],
             })
-            : '产出'
+            : prompt.includes('实质对比确定区别技术特征')
+              ? JSON.stringify({
+                distinguishing_features: ['设置限位凸台'],
+                actual_technical_problem: problem,
+                effect_of_diff: '可靠定位',
+              })
+              : '产出'
           yield { type: 'delta', text: output }
           yield { type: 'done' }
         },

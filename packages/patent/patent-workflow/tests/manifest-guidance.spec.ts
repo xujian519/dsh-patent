@@ -69,6 +69,8 @@ describe('内置 manifest 的阶段法律指引（guidance）', () => {
     expect(closest).toContain('简单变体')
     const diff = stageOf('patent_inventiveness_v1', 'diff')
     expect(diff).toContain('区别于说明书记载的发明目的')
+    expect(diff).toContain('claim-chart')
+    expect(diff).toContain('not-found 或 partial')
     const hint = stageOf('patent_inventiveness_v1', 'hint')
     expect(hint).toContain('简单重组')
     expect(hint).toContain('相反教导')

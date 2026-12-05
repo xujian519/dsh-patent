@@ -428,12 +428,21 @@ export const patentInventivenessManifest: WorkflowManifest = {
         '边界条件：现有技术证据缺失时，基于技术领域与权利要求主题推断合理的最接近现有技术作为对比基准，并明示其公开了哪些特征；不得仅凭方案复杂或参数特殊直接断定具备创造性——已知手段的简单变体且无预料不到效果时，倾向不具备创造性。',
     },
     {
+      id: 'claim-chart',
+      strategy: 'chain',
+      description: '权利要求要素级映射到检索得到的对比文件（mode=patentability；目标自动取过滤后的检索命中）',
+      atom: 'claim-chart',
+      params: { chart_mode: 'patentability' },
+    },
+    {
       id: 'diff',
       strategy: 'chain',
       description: '三步法 Step2：实质对比确定区别技术特征，客观确定实际解决的技术问题（不得包含解决手段）',
-      consumes: ['closest'],
-      guidance:
+      consumes: ['closest', 'claim-chart#rows'],
+      guidance: [
         '实际解决的技术问题基于区别特征的客观作用重新确定，区别于说明书记载的发明目的；技术问题不得是区别特征本身，也不得包含对该特征的指引。',
+        '区别特征以 claim-chart 的要素映射结论行为起点：在最接近现有技术（closest 阶段点名的那一篇）上 mapping 为 not-found 或 partial 的要素是区别特征的候选；对照表判为 literal 或 anticipation 的要素不得再写成区别特征。needs-evidence 行先补证据，不得据缺口直接认定区别特征。',
+      ].join('\n'),
     },
     {
       id: 'problem_check',

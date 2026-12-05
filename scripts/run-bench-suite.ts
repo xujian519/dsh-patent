@@ -11,6 +11,9 @@ import { runPnpmCommand } from './compile-referenced-projects.ts'
 export const SERIAL_BENCH_FILES = [
   'benchmarks/long-session-browser/long-session.bench.ts',
   'benchmarks/rightbar-drag-browser/rightbar-drag.bench.ts',
+  // Paced stream through a real browser page: a CPU sibling starved the frame
+  // clock and crashed the page with a React update-depth error in both attempts.
+  'benchmarks/markdown-stream-reply/markdown-stream-reply.bench.ts',
   'benchmarks/user-text/user-text.bench.client.ts',
   'benchmarks/conversation-fold/conversation-fold.bench.client.ts',
   'benchmarks/active-stream-reconnect/reconnect.bench.client.ts',

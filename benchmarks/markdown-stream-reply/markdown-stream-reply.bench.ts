@@ -72,7 +72,7 @@ it('reports the main-thread cost of a long single-block stream and its completen
       replayContextWindow: 10_000_000,
     })
     try {
-      await seedSession(scaffold, streamingHistory(), SESSION_ID)
+      await seedSession(scaffold, await streamingHistory(), SESSION_ID)
       const browser = await chromium.launch({ headless: true })
       try {
         const page = await newEnglishPage(browser)

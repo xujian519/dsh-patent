@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionEventInput, SessionEventType, SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import type { SessionEventInput, SessionEventType, SessionHeader, SessionLogOffset, SessionMessageProjection, SessionEvent } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellExecutor, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import {
   BasicSelfEvolveEngine,
@@ -18,6 +20,29 @@ import { EvolveProposalId, FailurePatternId } from '@deepseek-ai/dsh-self-evolve
 import type { EvolveLevel, EvolveProposal, FailurePattern, SelfEvolveAgentContext } from '@deepseek-ai/dsh-self-evolve'
 import type { Agent, RequestErrorAction } from '@deepseek-ai/dsh-agent'
 import type { ProposalValidationOutcome, ReplayEvidence, ValidationScores } from '@deepseek-ai/dsh-self-evolve/types'
+
+/** Build an unpublished Session for synchronous unit fixtures. */
+function createTestSession(
+  id: SessionId,
+  seed?: readonly SessionEvent[],
+  header?: SessionHeader,
+  inheritedEventCount?: SessionLogOffset,
+  projections?: readonly SessionMessageProjection[],
+): Session {
+  const resolved = header ?? buildSessionHeader(id)
+  const log = checkSessionLog(id, resolved, seed, inheritedEventCount, 'snapshot')
+  const session = Session.fromData(new ArraySessionData(log), {
+    mode: 'create',
+    ...projections === undefined ? {} : { projections },
+  })
+  // Match Session.create: an explicit seed closes with the ordinary end-seed
+  // marker; an omitted seed appends no boundary.
+  if (seed !== undefined && session.snapshotEvents().at(-1)?.type !== 'session/end-seed') {
+    session.append('session/end-seed', {})
+  }
+  return session
+}
+
 
 // Every engine mount reads `$DSH_HOME` for durable state — committed L2
 // sections included — so each case gets its own home instead of the developer's
@@ -38,7 +63,7 @@ afterEach(async () => {
 })
 
 function sessionFactory(): Session {
-  return Session.create(SessionId(`test-${Math.random().toString(36).slice(2, 10)}`))
+  return createTestSession(SessionId(`test-${Math.random().toString(36).slice(2, 10)}`))
 }
 
 /**
@@ -724,7 +749,7 @@ describe('agent/request-error producer (G1)', () => {
 
 describe('Phase 1 replay, judge, and long-horizon guards', () => {
   function childSession(): Session {
-    const child = Session.create(SessionId('child-replay'), [])
+    const child = createTestSession(SessionId('child-replay'), [])
     const callSeq = child.append('tool/call', { turn: 1, step: 1, callId: 'rc1' as never, name: 'bash', arguments: '{}' }).seq
     child.append('tool/result', {
       turn: 1,
@@ -736,7 +761,7 @@ describe('Phase 1 replay, judge, and long-horizon guards', () => {
 
   /** A fork child that completes and calls one tool, so a replay counts it as exercised. */
   function replayChild(id: string): Session {
-    const child = Session.create(SessionId(id), [])
+    const child = createTestSession(SessionId(id), [])
     child.append('tool/call', { turn: 1, step: 1, callId: `${id}-call` as never, name: 'bash', arguments: '{}' })
     return child
   }
@@ -788,7 +813,7 @@ describe('Phase 1 replay, judge, and long-horizon guards', () => {
     provideServices(ctx, session, { session })
     // A replay passes when the child completes, calls a tool (so it actually
     // re-attempted the surface), and re-triggers no failure pattern.
-    const cleanChild = Session.create(SessionId('child-clean'), [])
+    const cleanChild = createTestSession(SessionId('child-clean'), [])
     cleanChild.append('tool/call', { turn: 1, step: 1, callId: 'ok1' as never, name: 'bash', arguments: '{}' })
     forkSubagents(ctx, cleanChild)
     ctx.provide('sessionQuery', {
@@ -1769,7 +1794,7 @@ describe('constructor lifecycle listeners', () => {
 
   it('skips subagent and forked sessions', async () => {
     const ctx = new Context()
-    const child = Session.create(SessionId('subagent-child'), [], {
+    const child = createTestSession(SessionId('subagent-child'), [], {
       version: SESSION_FORMAT_VERSION,
       id: SessionId('subagent-child'),
       createdAt: Date.now(),
@@ -2117,7 +2142,7 @@ describe('replay and held-out edge surfaces', () => {
     provideServices(ctx, session, { session })
     // The child reports completion without exercising anything: an empty
     // replay is not evidence of a fix.
-    failingFork(ctx, 'completed', Session.create(SessionId('child-idle'), []))
+    failingFork(ctx, 'completed', createTestSession(SessionId('child-idle'), []))
     const engine = new ProbeEngine(ctx, baseConfig())
     const replay = await engine.replay(agentFor(session), proposal(), 'case', new AbortController().signal)
     expect(replay).toEqual({ exitCode: 1, retriggeredPatternIds: [] })
@@ -2128,7 +2153,7 @@ describe('replay and held-out edge surfaces', () => {
     const session = sessionFactory()
     provideServices(ctx, session, { session })
     // No seed argument: Session.create appends no end-seed boundary.
-    const child = Session.create(SessionId('child-no-seed'))
+    const child = createTestSession(SessionId('child-no-seed'))
     const callSeq = child.append('tool/call', { turn: 1, step: 1, callId: 'rc1' as never, name: 'bash', arguments: '{}' }).seq
     child.append('tool/result', {
       turn: 1, step: 1,
@@ -2405,7 +2430,7 @@ describe('applyCommit across candidate kinds', () => {
 
   it('L1 candidates honor a session cwd and a whenToUse value in the frontmatter', async () => {
     const ctx = new Context()
-    const session = Session.create(SessionId('cwd-session'), [], { version: SESSION_FORMAT_VERSION, id: SessionId('cwd-session'), createdAt: Date.now(), cwd: '/proj', isSeeded: false })
+    const session = createTestSession(SessionId('cwd-session'), [], { version: SESSION_FORMAT_VERSION, id: SessionId('cwd-session'), createdAt: Date.now(), cwd: '/proj', isSeeded: false })
     const writes: { content: string }[] = []
     ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
@@ -2556,7 +2581,7 @@ describe('step-reflection gate surfaces (P3.1)', () => {
     const { ctx, session } = reflectSetup()
     const engine = new ProbeEngine(ctx, baseConfig())
     fakeLlm(ctx, '{}')
-    await engine.reflect({ session, options: {} } as Agent, 1, 1, new AbortController().signal)
+    await engine.reflect(reflectAgent(session), 1, 1, new AbortController().signal)
     expect(session.snapshotEvents().filter(e => e.type === 'self-evolve/reflection')).toHaveLength(0)
   })
 
@@ -2984,7 +3009,7 @@ describe('workspace verifier (P1.9b)', () => {
   function sessionAt(dir: string): Session {
     const id = SessionId(`ws-${Math.random().toString(36).slice(2, 10)}`)
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: Date.now(), cwd: dir, isSeeded: false }
-    return Session.create(id, undefined, header)
+    return createTestSession(id, undefined, header)
   }
 
   /** A context with the services the real workspace verifier needs. */
@@ -3104,7 +3129,7 @@ describe('workspace verifier (P1.9b)', () => {
 
 /** Two identical shell failures: one eligible `subprocess-exit` pattern at the default threshold. */
 function sessionWithBoom(id?: string): Session {
-  const session = Session.create(SessionId(id ?? `test-${Math.random().toString(36).slice(2, 10)}`))
+  const session = createTestSession(SessionId(id ?? `test-${Math.random().toString(36).slice(2, 10)}`))
   appendShellResult(session, 'c1', '[stderr]\nboom\n[exit code: 1]')
   appendShellResult(session, 'c2', '[stderr]\nboom\n[exit code: 1]')
   return session
@@ -3200,7 +3225,7 @@ describe('pressure trigger producer (P0-3)', () => {
   })
 
   it('ignores compaction for a subagent session', async () => {
-    const child = Session.create(SessionId('pressure-subagent'), [], {
+    const child = createTestSession(SessionId('pressure-subagent'), [], {
       version: SESSION_FORMAT_VERSION,
       id: SessionId('pressure-subagent'),
       createdAt: Date.now(),
@@ -3905,7 +3930,7 @@ describe('champion rollback and validation retry (P0-3/P0-4)', () => {
     vi.stubEnv('DSH_HOME', dir)
     try {
       const ctx = new Context()
-      const session = Session.create(SessionId(`two-${Math.random().toString(36).slice(2, 10)}`))
+      const session = createTestSession(SessionId(`two-${Math.random().toString(36).slice(2, 10)}`))
       appendShellResult(session, 'c1', '[stderr]\nboom\n[exit code: 1]')
       appendShellResult(session, 'c2', '[stderr]\nboom\n[exit code: 1]')
       appendShellResult(session, 'c3', '[stderr]\nkaboom\n[exit code: 2]')
@@ -4025,9 +4050,9 @@ describe('workspace verifier degradation and engine edges (P0-2/P0-4/P1.9b)', ()
 
   function wsSession(cwd?: string): Session {
     const id = SessionId(`wsx-${Math.random().toString(36).slice(2, 10)}`)
-    if (cwd === undefined) return Session.create(id)
+    if (cwd === undefined) return createTestSession(id)
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: Date.now(), cwd, isSeeded: false }
-    return Session.create(id, undefined, header)
+    return createTestSession(id, undefined, header)
   }
 
   function wsEnv(session: Session | undefined, route: (command: string) => ScriptedShellOutcome): Context {
@@ -4354,7 +4379,7 @@ describe('workspace verifier degradation and engine edges (P0-2/P0-4/P1.9b)', ()
       const ctx = new Context()
       const id = SessionId(`cwd-${Math.random().toString(36).slice(2, 10)}`)
       const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: Date.now(), cwd, isSeeded: false }
-      const session = Session.create(id, undefined, header)
+      const session = createTestSession(id, undefined, header)
       appendShellResult(session, 'c1', '[stderr]\nboom\n[exit code: 1]')
       appendShellResult(session, 'c2', '[stderr]\nboom\n[exit code: 1]')
       provideSkillCatalog(ctx, session, { skills: [], complete: true })

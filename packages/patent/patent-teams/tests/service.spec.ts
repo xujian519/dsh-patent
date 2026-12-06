@@ -2,8 +2,10 @@
 // stubbed ctx.agents / ctx.llm / ctx.subagents. Covers every service method,
 // authorization branch, and scheduler-triggered side effect.
 import { Context } from '@deepseek-ai/cordis'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,7 +37,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 function fakeAgent(id: string, cwd: string, overrides: Partial<Agent> = {}): Agent {
-  const session = Session.create(SessionId(id), [], {
+  const session = createDetachedSession(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -1474,7 +1476,7 @@ describe('authorization and edge branches', () => {
     // workspace from process.cwd(), where no team exists.
     const noCwd = {
       ...cwdless,
-      session: Session.create(cwdless.id, [], {
+      session: createDetachedSession(cwdless.id, [], {
         version: SESSION_FORMAT_VERSION,
         id: cwdless.id,
         createdAt: Date.now(),

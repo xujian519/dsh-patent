@@ -8,7 +8,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
-import type { FileSystem, FsVersion } from '@deepseek-ai/dsh-fs'
+import type { FsVersion } from '@deepseek-ai/dsh-fs'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import type { ResolvedConfig } from './config.ts'
 import { instructionContentSha1, trimmedInstructionDigest } from './digest.ts'
@@ -20,6 +20,7 @@ import {
   readScopeInstruction,
   relativeDisplay,
   scopeInstructionFile,
+  type InstructionFileSystem,
   type LoadedInstructionFile,
 } from './files.ts'
 import {
@@ -30,6 +31,7 @@ import {
   isUserGlobalDirectory,
   renderInstructionChanges,
   USER_GLOBAL_DIRECTORIES,
+  USER_GLOBAL_DIRECTORY,
   USER_GLOBAL_FILE,
   type ChangeRenderItem,
   type AgentInstructionChange,
@@ -242,16 +244,18 @@ function relativeScope(projectRoot: string, dir: string): string {
  * @param resolved - normalized plugin configuration.
  * @param versionCache - per-session scope metadata used to skip unchanged reads.
  * @param fileSystem - provider used for current file probes.
- * @param options - authoritative claimed context, pending scope hints, touched paths, and baseline participation.
+ * @param options - authoritative claimed context, pending scope hints, touched paths, baseline participation, and the
+ *   provider of project scopes, `cwd`, and `projectRoot`, which defaults to `fileSystem`.
  * @returns rendered context plus deferred cache updates, or undefined when unchanged/unavailable.
  */
 export async function reconcileInstructionContext(
   agent: Agent,
   resolved: ResolvedConfig,
   versionCache: InstructionVersionCache,
-  fileSystem: FileSystem,
+  fileSystem: InstructionFileSystem,
   options: {
     cwd: string
+    projectFileSystem?: InstructionFileSystem
     authorityMessages: readonly UserMessage[]
     scopeMessages: readonly UserMessage[]
     touchedPaths: readonly string[]
@@ -264,10 +268,11 @@ export async function reconcileInstructionContext(
   const session = agent.session
   const effective = visibleInstructionChanges(agent, options.authorityMessages)
   const cwd = options.cwd
+  const projectFileSystem = options.projectFileSystem ?? fileSystem
   // TODO(frozen-project-root): retain the baseline root for the loop instance;
   // recomputing it after marker edits reinterprets the existing relative scope keys.
   const projectRoot = options.projectRoot
-    ?? await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, options.signal)
+    ?? await findProjectRoot(cwd, resolved.projectRootMarkers, projectFileSystem, options.signal)
   const scopes = new Set<string>()
   const baselineScopes = new Set<string>()
   const addDirScopes = (target: Set<string>, directory: string): void => {
@@ -334,6 +339,7 @@ export async function reconcileInstructionContext(
     else groupScopes.push(scope)
   }
   for (const [group, groupScopes] of scopesByGroup) {
+    const groupFileSystem = group === USER_GLOBAL_DIRECTORY ? fileSystem : projectFileSystem
     const probedScopes: string[] = []
     for (const scope of groupScopes) {
       if (options.excludedBaselineScopes !== undefined
@@ -367,7 +373,7 @@ export async function reconcileInstructionContext(
     }
     for (const scope of probedScopes) {
       const previous = effective.get(scope)
-      const probe = await probeScopeInstruction(scope, projectRoot, resolved, fileSystem, options.signal)
+      const probe = await probeScopeInstruction(scope, projectRoot, resolved, groupFileSystem, options.signal)
       if (probe.kind === 'unavailable') {
         rollbackGroup()
         break
@@ -401,7 +407,7 @@ export async function reconcileInstructionContext(
           && hasKeptTrimmed(group, cached.trimmedDigest)) continue
       }
 
-      const file = await readScopeInstruction(probedFile, resolved.maxSourceBytes, fileSystem, options.signal)
+      const file = await readScopeInstruction(probedFile, resolved.maxSourceBytes, groupFileSystem, options.signal)
       if (file === undefined) {
         rollbackGroup()
         break

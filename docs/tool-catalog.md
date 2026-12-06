@@ -35,9 +35,10 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`, `ctx.fs` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
 | `@deepseek-ai/dsh-tool-fs` | `apply_patch`, `edit`, `read`, `read_image`, `write` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.systemPrompt`, `ctx.attachments (image-tool registration)`, `ctx.llm + an image-capable route (image-tool execution)` | `tool/call`, `fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`, `fs/observed after read presence/absence or successful file operation`, `durable attachment (read_image)`, `tool/result` | - | The read-before-write/edit policy is added by `@deepseek-ai/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets. |
 | `@deepseek-ai/dsh-tool-fs-search` | `glob`, `grep` | `ctx.workingDirectory`, `ctx.tools`, `ctx.subprocess`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments. |
+| `@deepseek-ai/dsh-tool-environment` | `change_host` | `ctx.tools`, `ctx.environments`, `ctx.sessionProjections`, `ctx.systemPrompt`, `ctx.workingDirectory`, `a calling Agent` | `tool/call`, `workspace-root/change`, `tool/result` | - | Opt-in, and `change_host` exists only with `allowHostSwitch: true`; the catalog sets it. The plugin selects the environment registry of its scope, which offers whichever root the scope selects. The description lists the local host and every registered environment; the catalog has none registered. Without the flag, only a Host plugin selects a host through `ctx.toolEnvironments`. The `parameter` and `prefix` styles register no `change_host` and instead add a host parameter or prefixed copies to the tools that support environments. |
 | `@deepseek-ai/dsh-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal` | `ctx.workingDirectory`, `ctx.tools`, `ctx.terminals`, `ctx.systemPrompt`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema. |
 | `@deepseek-ai/dsh-terminal-panel` | `user_terminal_list`, `user_terminal_read` | `ctx.tools`, `ctx.systemPrompt`, `ctx.terminals`, `ctx.terminalController`, `ctx.sandboxPolicy`, `a calling Agent` | `tool/call`, `tool/result` | - | The package also serves the six `terminal_*` tools from Web sidebar terminals. `user_terminal_list` and `user_terminal_read` only read terminals the user controls; `readUserTerminals: false` removes both. |
-| `@deepseek-ai/dsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
+| `@deepseek-ai/dsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `ctx.sessionProjections`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
 | `@deepseek-ai/dsh-tool-schedule` | `schedule_create`, `schedule_edit`, `schedule_list`, `schedule_view` | `ctx.tools`, `ctx.schedule`, `ctx.systemPrompt` | `tool/call`, `Schedule storage domain create, update, or delete`, `tool/result` | - | A preset or Agent scope mounts this package and decides which agents receive its tools. Management reads and writes Host tasks by id across Sessions. Tasks store an RFC 5545 recurrence and an existing, first-created-and-reused, or per-run-new Session target. Delegated subagents cannot call these tools. |
 | `@deepseek-ai/dsh-tool-lsp` | `lsp` | `ctx.workingDirectory`, `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@deepseek-ai/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
 | `@deepseek-ai/dsh-tool-ralph` | `ralph` | `ctx.tools`, `ctx.workflowEngine`, `ctx.subagents`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents every fresh round)` | `tool/call`, `tool/result`, `workflow and child session events during execution` | - | A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap. |
@@ -1664,6 +1665,37 @@ Search file contents with a ripgrep regular expression. Returns matching lines w
 Source: [`packages/fs/tool-fs-search/src/index.ts`](../packages/fs/tool-fs-search/src/index.ts)
 
 glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.
+
+<a id="deepseek-aidsh-tool-environment"></a>
+
+## `@deepseek-ai/dsh-tool-environment`
+
+### `change_host`
+
+Select the host that your following tool calls run on; tool names and parameters stay the same. Tools that do not support the selected host fail; select the local host to use them again. Called from a run_code program, the selection applies from the next run_code call, and the program keeps running on its current host. Available hosts: "local" (Local machine).
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "description": "Host to run the following tool calls on."
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory on the host that relative paths resolve against; relative to the host's last directory. Defaults to the last directory used on that host, else the host's default directory. Not accepted for the local host."
+    }
+  },
+  "required": [
+    "host"
+  ]
+}
+```
+
+Source: [`packages/experimental/tool-environment/src/change-host.ts`](../packages/experimental/tool-environment/src/change-host.ts)
+
+Opt-in, and `change_host` exists only with `allowHostSwitch: true`; the catalog sets it. The plugin selects the environment registry of its scope, which offers whichever root the scope selects. The description lists the local host and every registered environment; the catalog has none registered. Without the flag, only a Host plugin selects a host through `ctx.toolEnvironments`. The `parameter` and `prefix` styles register no `change_host` and instead add a host parameter or prefixed copies to the tools that support environments.
 
 <a id="deepseek-aidsh-tool-terminal"></a>
 
@@ -7569,7 +7601,7 @@ scope 决定绑定什么：
 - figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。
 - evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。
 
-非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，并重算记录与文件摘要；多图文件用 figure_number 选图。规划、语义与证据审批都不接受 acceptance_out，其引用应与对应对象一起保存。验收文件路径位于工作区。
+非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。
 
 签发方由部署配置决定，模型不能指定；手写 JSON 或普通文件写入不构成审批证据。审批被拒、取消或没有可用的审批服务时，本工具失败，不产生 receipt。
 
@@ -7733,6 +7765,10 @@ scope 决定绑定什么：
     "acceptance_out": {
       "type": "string",
       "description": "验收文件路径；给出时把 receiptRef 写回选定图记录"
+    },
+    "acceptance_ref": {
+      "type": "string",
+      "description": "验收文件的内容寻址引用 figure_acceptance@<64 位摘要>；与 acceptance_out 二选一"
     },
     "figure_number": {
       "type": "integer",
@@ -8314,7 +8350,7 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     },
     "acceptance_out": {
       "type": "string",
-      "description": "验收文件输出路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时写出；v1 只记录本次渲染复核；v2 另从 artifact 重算标注、分析、可复现与证据检查"
+      "description": "可选的验收文件副本路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时额外写盘；验收记录总会写入案卷的内容寻址存储并返回 figure_acceptance@ 引用"
     },
     "artifact_ref": {
       "type": "string",
@@ -9848,7 +9884,7 @@ Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent
 
 ### `verify_patent_filing`
 
-对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。部署的 figureEvidenceGate 为 error 时核验不一致直接拒绝。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
+对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。部署的 figureEvidenceGate 为 error 时，必须同时给出 build_patent_filing 返回的 figure_delivery_ref；核验不一致或缺少该引用直接拒绝。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
 
 ```json
 {
@@ -9861,6 +9897,10 @@ Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent
     "acceptance_ref": {
       "type": "string",
       "description": "附图验收文件引用 `figure_acceptance@<64 位摘要>`；给出时复核最终交付路径，必须与 case_id 同时给出"
+    },
+    "figure_delivery_ref": {
+      "type": "string",
+      "description": "`build_patent_filing` 返回的交付引用 `drawing_artifact@<64 位摘要>`；正式门禁（figureEvidenceGate: error）下必须给出，用于锚定成文时的 DOCX/记录/PDF 组合"
     },
     "case_id": {
       "type": "string",

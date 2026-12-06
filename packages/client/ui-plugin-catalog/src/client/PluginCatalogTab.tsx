@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   IconSearchOutlineRegular,
   LoadFailure,
@@ -78,11 +78,11 @@ export function PluginCatalogTab({ t, listSources, search, preview }: PluginCata
     return () => { current = false }
   }, [listSources, request])
 
-  const retry = (): void => {
+  const retry = useCallback((): void => {
     setState({ status: 'loading' })
     setPage(undefined)
     setRequest(value => value + 1)
-  }
+  }, [])
 
   const source = state.status === 'ready'
     ? state.sources.find(candidate => candidate.id === activeSourceId)

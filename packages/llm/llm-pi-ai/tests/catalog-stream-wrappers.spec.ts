@@ -131,7 +131,7 @@ describe('OpenCode session header', () => {
     const server = await mockServer([{ events: textEvents }])
     const { headers } = await sendRequest(server, {
       opencode: { apiKeyEnv: 'PI_TEST_KEY', baseURL: server.url, api: 'openai-completions' },
-    }, { provider: 'opencode', model: 'deepseek-v4-flash', sessionId: SESSION_A })
+    }, { provider: 'opencode', model: 'deepseek-v4.1-flash', sessionId: SESSION_A })
 
     expect(headers[SESSION_HEADER]).toBe('session-a')
   })

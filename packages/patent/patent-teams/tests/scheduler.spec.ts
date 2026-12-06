@@ -2,13 +2,14 @@
 // task dispatch with rollback) and the member status observer. Real team state
 // files under temp directories; ctx.agents / ctx.subagents are stubs.
 import { Context } from '@deepseek-ai/cordis'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { existsSync } from 'node:fs'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import { installTeamScheduler, kickAfterPersist } from '../src/scheduler.ts'
 import { TeamActivity } from '../src/team-activity.ts'
 import {
@@ -38,7 +39,7 @@ async function tmpWorkspace(): Promise<string> {
 function fakeAgent(id: string, cwd: string, status: 'idle' | 'running' = 'idle'): Agent {
   return {
     id: SessionId(id),
-    session: Session.create(SessionId(id), [], {
+    session: createDetachedSession(SessionId(id), [], {
       version: SESSION_FORMAT_VERSION,
       id: SessionId(id),
       createdAt: Date.now(),
@@ -49,7 +50,7 @@ function fakeAgent(id: string, cwd: string, status: 'idle' | 'running' = 'idle')
     status,
     whenIdle: () => Promise.resolve(),
     steer: () => {},
-  } as unknown as Agent
+  } as never
 }
 
 function makeTask(overrides: Partial<TeamTask> = {}): TeamTask {
@@ -554,7 +555,7 @@ describe('member status observer', () => {
     }))
     const cwdless = {
       ...fakeAgent('member-1', cwd),
-      session: Session.create(SessionId('member-1'), [], {
+      session: createDetachedSession(SessionId('member-1'), [], {
         version: SESSION_FORMAT_VERSION,
         id: SessionId('member-1'),
         createdAt: Date.now(),

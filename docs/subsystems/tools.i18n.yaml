@@ -4,7 +4,7 @@
 #   pnpm run verify-translation-pairing --write docs/subsystems/tools.md
 /tools:
   en: e3ecdbc9d7078226
-  zh: a1de497e5c95fce0
+  zh: 82d609bfd382311e
 /tools/tooldefinition-a-registered-tool:
   en: 4ea6eb5310806437
   zh: f9fabcc0b8043b36
@@ -18,11 +18,11 @@
   en: 3f911694f86be41e
   zh: df46f9643f8b3c3b
 /tools/execution-extensible-waterfalls-plus-monotonic-policy:
-  en: a6de8b2315976070
-  zh: f0926a4fef97cdbd
+  en: 7bde402e6d121a76
+  zh: 0a841ed5be320512
 /tools/the-enforced-raw-json-schema-subset:
   en: 28e354bfa2f9cebb
   zh: be1f75abccf8afdf
 /tools/tool-presentation-ui-vocabulary:
   en: 078fac733842b847
-  zh: 28a41c47478e6a7d
+  zh: e8bc6e56ad1932fe

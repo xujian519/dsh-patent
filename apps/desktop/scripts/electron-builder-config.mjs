@@ -117,7 +117,10 @@ export function createElectronBuilderConfig(
     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
     // The filing engine, its template, and its spec are read by a Python child process
     // through the real filesystem, where an archive path does not exist.
-    '**/node_modules/@deepseek-ai/dsh-patent-filing/assets/**']
+    '**/node_modules/@deepseek-ai/dsh-patent-filing/assets/**',
+    // Windows starts the Computer Use helper from its publish directory, where the executable reads the
+    // configuration files beside it from disk. ASAR entries are invisible to that process.
+    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*']
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({
         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,

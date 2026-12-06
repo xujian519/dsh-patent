@@ -4,7 +4,7 @@
  * arrive through the conversation snapshot (discovery) and the injected Host
  * reads (project files); user actions arrive as injected callbacks.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -130,14 +130,26 @@ export function StudioView({
     ?? data?.media.find(entry => entry.kind === 'video')
     ?? data?.media[0], [data, pickedMedia])
 
-  const report = (error: unknown): void => {
+  const report = useCallback((error: unknown): void => {
     setActionFailure(error instanceof Error ? error.message : String(error))
-  }
-  const run = (action: () => Promise<void>): void => {
+  }, [])
+  const run = useCallback((action: () => Promise<void>): void => {
     setActionFailure(undefined)
     action().catch(report)
-  }
-  const refresh = (): void => { setNonce(value => value + 1) }
+  }, [report])
+  const refresh = useCallback((): void => { setNonce(value => value + 1) }, [])
+  const mediaPath = media?.path
+  const openInSidebarClick = useCallback((): void => {
+    if (mediaPath === undefined) return
+    setActionFailure(undefined)
+    if (!openInSidebar(mediaPath)) setActionFailure(t('studio.action.unavailable'))
+  }, [mediaPath, openInSidebar, t])
+  const openFileClick = useCallback((): void => {
+    if (mediaPath !== undefined) run(() => openFile(mediaPath))
+  }, [mediaPath, openFile, run])
+  const revealClick = useCallback((): void => {
+    if (mediaPath !== undefined) run(() => showInFolder(mediaPath))
+  }, [mediaPath, run, showInFolder])
 
   if (projects.length === 0) {
     return <section className={css.studio} aria-label={t('studio.aria')} data-video-studio-empty>
@@ -268,12 +280,9 @@ export function StudioView({
           : <PreviewMedia media={media} mediaUrl={mediaUrl} t={t} />}
         {media !== undefined && <p className={css.path}>{media.path}</p>}
         {media?.absolutePath !== undefined && <div className={css.previewActions}>
-          {canOpenInSidebar && <Button size="sm" onClick={() => {
-            setActionFailure(undefined)
-            if (!openInSidebar(media.path)) setActionFailure(t('studio.action.unavailable'))
-          }}>{t('studio.action.openSidebar')}</Button>}
-          <Button size="sm" onClick={() => { run(() => openFile(media.path)) }}>{t('studio.action.openFile')}</Button>
-          {isLoopback && <Button size="sm" onClick={() => { run(() => showInFolder(media.path)) }}>
+          {canOpenInSidebar && <Button size="sm" onClick={openInSidebarClick}>{t('studio.action.openSidebar')}</Button>}
+          <Button size="sm" onClick={openFileClick}>{t('studio.action.openFile')}</Button>
+          {isLoopback && <Button size="sm" onClick={revealClick}>
             {t('studio.action.reveal')}
           </Button>}
         </div>}

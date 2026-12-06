@@ -23,8 +23,8 @@ it('indexes Node, Turn, Step, and their Data identities, including hidden and re
   const views = { get: () => chat, grouped: () => undefined } as ConversationSnapshot['views']
   const snapshot = createSnapshotStore<ConversationSnapshot>({ views, activeTargets: new Set(['chat']) })
   const binding: ConversationBinding = {
-    snapshot, openTurn: createSnapshotStore<number | undefined>(turn.turn), select: vi.fn(),
-    target: (() => ({ getSnapshot: () => chat, subscribe: (listener: () => void) => snapshot.subscribe(listener) })) as ConversationBinding['target'],
+    snapshot, openTurn: createSnapshotStore<number | undefined>(turn.turn),
+    activate: vi.fn(), target: () => { throw new Error('unused') }, setInheritedHistoryFolded: vi.fn(),
   }
   const model = new ChatNodeModel(binding)
   const objects = model.objects('object-session' as SessionId)
@@ -75,8 +75,8 @@ it('navigates Group snapshots, Group Data, and named member parts through their 
   nodeKey => chat.nodes.get(nodeKey))
   const views = { get: () => chat, grouped: () => groups } as ConversationSnapshot['views']
   const snapshot = createSnapshotStore<ConversationSnapshot>({ views, activeTargets: new Set(['chat']) })
-  const model = new ChatNodeModel({ snapshot, openTurn: createSnapshotStore<number | undefined>(1), select: vi.fn(),
-    target: (() => ({ getSnapshot: () => chat, subscribe: (listener: () => void) => snapshot.subscribe(listener) })) as ConversationBinding['target'] })
+  const model = new ChatNodeModel({ snapshot, openTurn: createSnapshotStore<number | undefined>(1),
+    activate: vi.fn(), target: () => { throw new Error('unused') }, setInheritedHistoryFolded: vi.fn() })
   const objects = model.objects('group-object-session' as SessionId)
   const groupReference = objects.reference(group)!
   const dataReference = objects.reference(group.data)!
@@ -135,8 +135,8 @@ it('retains Location references without rows and rejects stale unindexed values 
   let chat: ChatSnapshot | undefined = builder.replace({ nodes: [], timeline })
   const views = { get: () => chat, grouped: () => undefined } as ConversationSnapshot['views']
   const snapshot = createSnapshotStore<ConversationSnapshot>({ views, activeTargets: new Set(['chat']) })
-  const model = new ChatNodeModel({ snapshot, openTurn: createSnapshotStore<number | undefined>(1), select: vi.fn(),
-    target: (() => ({ getSnapshot: () => chat, subscribe: (listener: () => void) => snapshot.subscribe(listener) })) as ConversationBinding['target'] })
+  const model = new ChatNodeModel({ snapshot, openTurn: createSnapshotStore<number | undefined>(1),
+    activate: vi.fn(), target: () => { throw new Error('unused') }, setInheritedHistoryFolded: vi.fn() })
   const objects = model.objects('inactive-object-session' as SessionId)
   const location = objects.reference(first.location.turn)!
   expect(location.target).toEqual({ turn: 1 })

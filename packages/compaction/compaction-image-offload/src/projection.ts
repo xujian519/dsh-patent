@@ -2,7 +2,7 @@
 
 import type { Message } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
+import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/types'
 import { offloadMessageImages } from './project-message.ts'
 import { isRecord } from '@deepseek-ai/dsh-value'
 

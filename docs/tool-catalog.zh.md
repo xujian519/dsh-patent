@@ -39,6 +39,7 @@
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
 | `@deepseek-ai/dsh-tool-fs` | `apply_patch`、`edit`、`read`、`read_image`、`write` | `ctx.workingDirectory`、`ctx.tools`、`ctx.fs`、`ctx.systemPrompt`、`ctx.attachments (image-tool registration)`、`ctx.llm + an image-capable route (image-tool execution)` | `tool/call`、`fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`、`fs/observed after read presence/absence or successful file operation`、`durable attachment (read_image)`、`tool/result` | - | 先读后写／编辑策略由 `@deepseek-ai/dsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`apply_patch` 仅在 `applyPatch: true` 时注册；目录为了记录其 schema 而开启该开关。`dsh-base` 与 Web 的 `standard` preset 开启它；Web 的 `ptc`、`cordis` preset 以及 PTC overlay 显式写出 `applyPatch: false`。 |
 | `@deepseek-ai/dsh-tool-fs-search` | `glob`、`grep` | `ctx.workingDirectory`、`ctx.tools`、`ctx.subprocess`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。 |
+| `@deepseek-ai/dsh-tool-environment` | `change_host` | `ctx.tools`、`ctx.environments`、`ctx.sessionProjections`、`ctx.systemPrompt`、`ctx.workingDirectory`、`a calling Agent` | `tool/call`、`workspace-root/change`、`tool/result` | - | 可选启用；仅当 `allowHostSwitch: true` 时存在 `change_host`，目录会设置它。插件选择其作用域的环境注册表，提供该作用域选中的根。描述列出本机 Host 与所有已注册环境；目录中没有注册任何环境。未开启该开关时，只有 Host 插件可以通过 `ctx.toolEnvironments` 选择主机。`parameter` 与 `prefix` 风格不注册 `change_host`，而是为支持环境的工具添加主机参数或带前缀的副本。 |
 | `@deepseek-ai/dsh-tool-terminal` | `terminal_close`、`terminal_list`、`terminal_open`、`terminal_read`、`terminal_send`、`terminal_signal` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`ctx.systemPrompt`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | 这 6 个终端工具需要选择启用，用于补充一次性 bash／文件系统工具。`terminal_send(run_in_background: true)` 会注册到 `ctx.jobs`；schema 不包含 TUI、具名按键序列、BEL、调整尺寸、自动启动和跨 agent 共享。 |
 | `@deepseek-ai/dsh-terminal-panel` | `user_terminal_list`、`user_terminal_read` | `ctx.tools`、`ctx.systemPrompt`、`ctx.terminals`、`ctx.terminalController`、`ctx.sandboxPolicy`、`a calling Agent` | `tool/call`、`tool/result` | - | 本包还用 Web 侧栏终端承载 6 个 `terminal_*` 工具。`user_terminal_list` 和 `user_terminal_read` 只读取用户控制的终端；`readUserTerminals: false` 会移除这两个工具。 |
 | `@deepseek-ai/dsh-tool-goal` | `create_goal`、`get_goal`、`update_goal` | `ctx.tools`、`ctx.agents`、`ctx.goals`、`ctx.systemPrompt`、`a calling Agent in an authorized open turn` | `tool/call`、`goal/change for mutations`、`tool/result` | - | create、edit、pause 和 resume 要求直接来自人类的根权限；complete 和 blocked 也接受确切的当前 Goal Round。blocked 的默认下限是 3 个获准的 Round。 |
@@ -1670,6 +1671,37 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 来源：[`packages/fs/tool-fs-search/src/index.ts`](../packages/fs/tool-fs-search/src/index.ts)
 
 glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。
+
+<a id="deepseek-aidsh-tool-environment"></a>
+
+## `@deepseek-ai/dsh-tool-environment`
+
+### `change_host`
+
+选择后续工具调用运行所在的主机；工具名称与参数保持不变。不支持所选主机的工具会失败；重新选择本机即可再次使用它们。在 run_code 程序内调用时，该选择从下一次 run_code 调用起生效，当前程序仍在其原主机上继续运行。可用主机："local"（本机）。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "description": "Host to run the following tool calls on."
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory on the host that relative paths resolve against; relative to the host's last directory. Defaults to the last directory used on that host, else the host's default directory. Not accepted for the local host."
+    }
+  },
+  "required": [
+    "host"
+  ]
+}
+```
+
+Source: [`packages/experimental/tool-environment/src/change-host.ts`](../packages/experimental/tool-environment/src/change-host.ts)
+
+可选启用；仅当 `allowHostSwitch: true` 时存在 `change_host`，目录会设置它。插件选择其作用域的环境注册表，提供该作用域选中的根。描述列出本机 Host 与所有已注册环境；目录中没有注册任何环境。未开启该开关时，只有 Host 插件可以通过 `ctx.toolEnvironments` 选择主机。`parameter` 与 `prefix` 风格不注册 `change_host`，而是为支持环境的工具添加主机参数或带前缀的副本。
 
 <a id="deepseek-aidsh-tool-terminal"></a>
 
@@ -7742,6 +7774,10 @@ scope 决定绑定什么：
       "type": "string",
       "description": "验收文件路径；给出时把 receiptRef 写回选定图记录"
     },
+    "acceptance_ref": {
+      "type": "string",
+      "description": "验收文件的内容寻址引用 figure_acceptance@<64 位摘要>；与 acceptance_out 二选一"
+    },
     "figure_number": {
       "type": "integer",
       "description": "验收文件含多图记录时的目标图号"
@@ -8322,7 +8358,7 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     },
     "acceptance_out": {
       "type": "string",
-      "description": "验收文件输出路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时写出；v1 只记录本次渲染复核；v2 另从 artifact 重算标注、分析、可复现与证据检查"
+      "description": "可选的验收文件副本路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时额外写盘；验收记录总会写入案卷的内容寻址存储并返回 figure_acceptance@ 引用"
     },
     "artifact_ref": {
       "type": "string",
@@ -9871,6 +9907,10 @@ Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent
     "acceptance_ref": {
       "type": "string",
       "description": "附图验收文件引用 `figure_acceptance@<64 位摘要>`；给出时复核最终交付路径，必须与 case_id 同时给出"
+    },
+    "figure_delivery_ref": {
+      "type": "string",
+      "description": "`build_patent_filing` 返回的交付引用 `drawing_artifact@<64 位摘要>`；正式门禁（figureEvidenceGate: error）下必须给出，用于锚定成文时的 DOCX/记录/PDF 组合"
     },
     "case_id": {
       "type": "string",

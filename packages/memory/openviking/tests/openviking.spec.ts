@@ -7,6 +7,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -65,7 +68,7 @@ describe('@deepseek-ai/dsh-openviking plugin surface', () => {
     await new Promise(resolve => setTimeout(resolve, 100))
     // The mounted projection registry folds committed events through the Session
     // interface, so the stand-in carries the header, inherited count, and history read.
-    const session = { id: 's1', header: {}, inheritedEventCount: 0, snapshotEvents: () => [] }
+    const session = createDetachedSession(brandString<SessionId>('s1'))
     const agent = { session } as never
     ;(ctx.emit as never as (event: string, ...args: unknown[]) => unknown)('agent/created', { agent, source: 'startup' })
     await new Promise(resolve => setTimeout(resolve, 100))

@@ -2,12 +2,16 @@
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { AssistantStreamAccumulator } from '@deepseek-ai/dsh-llm/assistant-stream'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { BLOCK_CHUNKS, CHUNK_TEXT, DONE, FIRST, SESSION_ID, TITLE } from './markdown-stream.constants.ts'
 
 /** One closed turn, so the Web surface opens onto a Session with a composer. */
-export function streamingHistory(): string {
-  const session = Session.create(SessionId(SESSION_ID))
+export async function streamingHistory(): Promise<string> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId(SESSION_ID) })
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   const user = session.append('user/message', createUserMessage({
@@ -34,6 +38,7 @@ export function streamingHistory(): string {
   }, { surfaceOp: 'append' })
   session.append('step/end', { turn: 1, step: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await ctx.fiber.dispose()
   return [
     JSON.stringify({ type: 'session', version: SESSION_FORMAT_VERSION, id: '{{sessionId}}', createdAt: 1700000000000, cwd: '{{cwd}}', isSeeded: false, delegationDepth: 0 }),
     ...session.snapshotEvents().map(event => JSON.stringify(event)),

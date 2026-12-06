@@ -1,15 +1,22 @@
 {
   "name": "@deepseek-ai/dsh-desktop-host",
   "description": "Private Node-mode host process for the Electron desktop application",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "private": true,
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./types": {
+      "types": "./lib/types/types.d.ts"
+    }
+  },
   "files": [
     "lib/index.js",
     "lib/cli.js",
-    "config/desktop.cordis.patch.yml"
+    "config/desktop.cordis.patch.yml",
+    "cordis.patch.yml"
   ],
   "dependencies": {
     "koffi": "3.1.1",
@@ -28,7 +35,8 @@
     "@deepseek-ai/dsh-desktop-shell": "workspace:*",
     "@deepseek-ai/dsh-macos-tools": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
-    "@deepseek-ai/dsh-shared-texture": "workspace:*"
+    "@deepseek-ai/dsh-shared-texture": "workspace:*",
+    "@deepseek-ai/dsh-remote-config": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",
@@ -39,17 +47,18 @@
     "@deepseek-ai/dsh-fs": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-persistence": "workspace:*",
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
-    "@deepseek-ai/dsh-api-workspace-files": "workspace:*"
+    "@deepseek-ai/dsh-api-workspace-files": "workspace:*",
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
   },
-  "exports": {
-    ".": "./lib/index.js",
-    "./types": {
-      "types": "./lib/types/types.d.ts"
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
     }
   }
 }

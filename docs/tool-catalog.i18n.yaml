@@ -9,8 +9,8 @@
   en: e5554ba3906eb18a
   zh: 82f2293612b9000b
 /tool-schema-catalog/tool-package-map:
-  en: 1486a7640b734beb
-  zh: 736a9690868e28eb
+  en: badf1ac30c6f379c
+  zh: 7c05da7ce3a981d4
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -198,8 +198,14 @@
   en: 3ba734ba7852cdd5
   zh: c6ce31ff2c195520
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs-search/grep:
-  en: 6e1f7da62cc9a35b
-  zh: ee7f3081887f8067
+  en: 9a28bc9ef4e9dff9
+  zh: b2de843325a6d284
+/tool-schema-catalog/deepseek-ai-dsh-tool-environment:
+  en: 10cf9c335bd582d6
+  zh: 10cf9c335bd582d6
+/tool-schema-catalog/deepseek-ai-dsh-tool-environment/change-host:
+  en: 3b7cafcb7ce7af83
+  zh: e5092a2a691b9a23
 /tool-schema-catalog/deepseek-ai-dsh-tool-terminal:
   en: 77501c1b592b6a88
   zh: 77501c1b592b6a88
@@ -522,7 +528,7 @@
   en: d23cf293a4051b66
   zh: 1d8fbb3adc4c7be1
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/record-figure-review:
-  en: 7a17e6d0c8a9794a
+  en: 3e4bfa3f8b65749b
   zh: 7a17e6d0c8a9794a
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/response-diff:
   en: af013be736254265
@@ -564,7 +570,7 @@
   en: ba7cfeca5f12fc91
   zh: ba7cfeca5f12fc91
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/verify-patent-filing:
-  en: af5694d2d829ae42
+  en: 9e8b2f6135ec2069
   zh: af5694d2d829ae42
 /tool-schema-catalog/deepseek-ai-dsh-patent-deadline:
   en: ba0d1ad10812e2db

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createSteeringSignal, emitAgentEvent, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 type Message = ReturnType<typeof createUserMessage>
 
@@ -24,7 +25,7 @@ function agent(rawId: string): { agent: Agent; nextStep: Message[] } {
   const value: Agent = {
     id,
     options: {},
-    session: Session.create(id),
+    session: createDetachedSession(id),
     model: {
       current: () => undefined,
       select: () => { throw new Error('this test Agent does not support model selection') },

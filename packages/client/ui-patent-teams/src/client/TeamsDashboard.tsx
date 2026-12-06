@@ -4,7 +4,7 @@
  * the capped activity feed. Pure presentation of one {@link PatentTeamsCardData};
  * live member activity arrives as the set of member ids currently running.
  */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { avatarGradient } from './teams-avatar.ts'
@@ -162,6 +162,9 @@ export function TeamsDashboard({ team, running, openSession, t }: {
 }): ReactNode {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [pinnedId, setPinnedId] = useState<string | null>(null)
+  const pinTask = useCallback((taskId: string): void => {
+    setPinnedId(current => current === taskId ? null : taskId)
+  }, [])
   const layout = useMemo(() => layoutTeamsDag(team.tasks), [team.tasks])
   const segments = useMemo(() => taskSegments(team.tasks), [team.tasks])
   const dispatch = useMemo(() => captainDispatch(team.tasks, team.members), [team.tasks, team.members])
@@ -350,7 +353,7 @@ export function TeamsDashboard({ team, running, openSession, t }: {
                   hot={chain !== undefined && chain.all.has(node.task.taskId)}
                   pinned={pinnedId === node.task.taskId}
                   onHover={setHoveredId}
-                  onPin={(taskId) => { setPinnedId(current => current === taskId ? null : taskId) }}
+                  onPin={pinTask}
                   t={t}
                 />
               ))}

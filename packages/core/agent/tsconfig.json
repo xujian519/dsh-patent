@@ -36,6 +36,12 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
+      "path": "../session-data"
+    },
+    {
       "path": "../../session/session-projection"
     },
     {

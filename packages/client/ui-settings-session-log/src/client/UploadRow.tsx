@@ -1,4 +1,5 @@
 /** General settings row and persistent shell notice for API log uploads. */
+import { useCallback } from 'react'
 import { SettingsRow, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -25,12 +26,13 @@ type Face = InjectFace<UploadInjected> & PropsLocale<'settings.sessionLog'>
 export function UploadRow({ useUpload, useMutation, setEnabled, t }: PropsRuntime<'settings.general.group.data.item'> & Face) {
   const upload = useUpload(value => value)
   const busy = useMutation(value => value.busy)
+  const onToggle = useCallback((enabled: boolean) => { void setEnabled(enabled) }, [setEnabled])
   return <SettingsRow
     title={t('title')}
     description={t('description')}
     control={<Switch checked={upload.value?.enabled === true} label={t('title')}
       disabled={busy || upload.status !== 'ready' || !upload.writable}
-      onChange={(enabled) => { void setEnabled(enabled) }} />}
+      onChange={onToggle} />}
   />
 }
 

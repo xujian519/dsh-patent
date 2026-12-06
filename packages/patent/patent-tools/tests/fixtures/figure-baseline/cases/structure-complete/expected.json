@@ -1,0 +1,342 @@
+{
+  "ok": true,
+  "value": {
+    "paths": [
+      "out/fig1/fig1_front.svg",
+      "out/fig1/fig1_iso.svg"
+    ],
+    "figures": [
+      {
+        "figureNumber": 1,
+        "modelPaths": [
+          "<fixtures>/structure-bracket.step",
+          "<fixtures>/structure-pin.step"
+        ],
+        "paths": [
+          "out/fig1/fig1_front.svg",
+          "out/fig1/fig1_iso.svg"
+        ],
+        "manifest": {
+          "figureNumber": 1,
+          "modelPaths": [
+            "<fixtures>/structure-bracket.step",
+            "<fixtures>/structure-pin.step"
+          ],
+          "scale": 1,
+          "showHidden": true,
+          "generator": "freecad-structure",
+          "views": [
+            {
+              "name": "front",
+              "kind": "view",
+              "order": 0,
+              "path": "<tmp>/out/fig1/fig1_front.svg",
+              "bbox": [
+                -32.5,
+                -38.4,
+                67.5762,
+                64.4
+              ],
+              "anchors": [
+                {
+                  "numeral": "100",
+                  "label": "立柱",
+                  "model": 0,
+                  "modelPath": "<fixtures>/structure-bracket.step",
+                  "point3d": [
+                    0,
+                    0,
+                    24
+                  ],
+                  "point2d": [
+                    -6.5,
+                    -4
+                  ],
+                  "view": "front",
+                  "visibility": "not_assessed"
+                },
+                {
+                  "numeral": "200",
+                  "label": "圆柱销",
+                  "model": 1,
+                  "modelPath": "<fixtures>/structure-pin.step",
+                  "point3d": [
+                    30,
+                    0,
+                    40
+                  ],
+                  "point2d": [
+                    23.5,
+                    -20
+                  ],
+                  "view": "front",
+                  "visibility": "not_assessed"
+                }
+              ],
+              "parts": [
+                {
+                  "index": 0,
+                  "bbox3d": [
+                    -20,
+                    -12,
+                    0,
+                    40,
+                    24,
+                    24
+                  ],
+                  "volume": 9489.5574,
+                  "bounds": [
+                    -26.5,
+                    -4,
+                    40,
+                    24
+                  ]
+                },
+                {
+                  "index": 1,
+                  "bbox3d": [
+                    27,
+                    -3,
+                    0,
+                    6,
+                    6,
+                    40
+                  ],
+                  "volume": 1130.9734,
+                  "bounds": [
+                    20.5154,
+                    -20,
+                    5.9846,
+                    40
+                  ]
+                }
+              ],
+              "warnings": [
+                "件号 100、200 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点"
+              ],
+              "exploded": false
+            },
+            {
+              "name": "iso",
+              "kind": "view",
+              "order": 1,
+              "path": "<tmp>/out/fig1/fig1_iso.svg",
+              "bbox": [
+                -30.6334,
+                -34.9896,
+                69.1216,
+                63.2526
+              ],
+              "anchors": [
+                {
+                  "numeral": "100",
+                  "label": "立柱",
+                  "model": 0,
+                  "modelPath": "<fixtures>/structure-bracket.step",
+                  "point3d": [
+                    0,
+                    0,
+                    24
+                  ],
+                  "point2d": [
+                    3.1274,
+                    -18.0421
+                  ],
+                  "view": "iso",
+                  "visibility": "not_assessed"
+                },
+                {
+                  "numeral": "200",
+                  "label": "圆柱销",
+                  "model": 1,
+                  "modelPath": "<fixtures>/structure-pin.step",
+                  "point3d": [
+                    30,
+                    0,
+                    40
+                  ],
+                  "point2d": [
+                    21.9069,
+                    -8.1426
+                  ],
+                  "view": "iso",
+                  "visibility": "not_assessed"
+                }
+              ],
+              "parts": [
+                {
+                  "index": 0,
+                  "bbox3d": [
+                    -20,
+                    -12,
+                    0,
+                    40,
+                    24,
+                    24
+                  ],
+                  "volume": 9489.5574,
+                  "bounds": [
+                    -24.6334,
+                    -22.263,
+                    39.1918,
+                    35.3336
+                  ]
+                },
+                {
+                  "index": 1,
+                  "bbox3d": [
+                    27,
+                    -3,
+                    0,
+                    6,
+                    6,
+                    40
+                  ],
+                  "volume": 1130.9734,
+                  "bounds": [
+                    2.8384,
+                    -10.253,
+                    21.7951,
+                    32.516
+                  ]
+                }
+              ],
+              "warnings": [
+                "件号 100、200 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点"
+              ],
+              "exploded": false
+            }
+          ]
+        }
+      }
+    ],
+    "assembly": {
+      "modelPaths": [
+        "<fixtures>/structure-bracket.step",
+        "<fixtures>/structure-pin.step"
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "path": "<fixtures>/structure-bracket.step",
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574
+        },
+        {
+          "index": 1,
+          "path": "<fixtures>/structure-pin.step",
+          "bbox3d": [
+            27,
+            -3,
+            0,
+            6,
+            6,
+            40
+          ],
+          "volume": 1130.9734
+        }
+      ],
+      "viewBounds": {
+        "front": [
+          [
+            -26.5,
+            -4,
+            40,
+            24
+          ],
+          [
+            20.5154,
+            -20,
+            5.9846,
+            40
+          ]
+        ],
+        "iso": [
+          [
+            -24.6334,
+            -22.263,
+            39.1918,
+            35.3336
+          ],
+          [
+            2.8384,
+            -10.253,
+            21.7951,
+            32.516
+          ]
+        ]
+      }
+    },
+    "figureDescription": "图1是本发明实施例提供的结构示意图；图中：100-立柱，200-圆柱销。",
+    "numeralMap": [
+      {
+        "componentId": "100",
+        "label": "立柱",
+        "numeral": "100",
+        "figure": 1
+      },
+      {
+        "componentId": "200",
+        "label": "圆柱销",
+        "numeral": "200",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "立柱",
+        "kind": "mechanical",
+        "description": "立柱"
+      },
+      {
+        "refNumber": "200",
+        "name": "圆柱销",
+        "kind": "mechanical",
+        "description": "圆柱销"
+      }
+    ],
+    "warnings": [
+      "由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿",
+      "图1 front：件号 100、200 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点",
+      "图1 iso：件号 100、200 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点",
+      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 0°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）",
+      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 0°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）",
+      "渲染复核：图面文字「100」距最近的图线仅 1.2 毫米，不足 1.5 毫米净距：标号与元件名周围要留出可读的空白，不与零件轮廓、剖面线或中心线贴靠",
+      "渲染复核：图面 y=50.4 处的点划线被同位置的实线覆盖（该行有一段 40 毫米的连续墨迹、间隔不可见）：该行另有压在同一位置的实线边（例如上下两半剖的公共边），请改为一条闭合轮廓并只画中心线",
+      "渲染复核：引线与 3 毫米内的图线近平行（方向差小于 3°）；指引线不得与相邻图线平行，否则缩印后容易被读成同一条线（GB/T 4457.2-2003）"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1/fig1_front.svg",
+        "checkedSvgSha256": "e6e88fad0dc060083aa8da036b77efddb0f8e5a5e73e21d1a79257c6da3cc208"
+      },
+      {
+        "path": "<tmp>/out/fig1/fig1_iso.svg",
+        "checkedSvgSha256": "453a14a2674c1553af92a6a837814442935e1d89b8abe8784da96cd02118d254"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1/fig1_front.svg",
+      "sha256": "e6e88fad0dc060083aa8da036b77efddb0f8e5a5e73e21d1a79257c6da3cc208"
+    },
+    {
+      "path": "fig1/fig1_iso.svg",
+      "sha256": "453a14a2674c1553af92a6a837814442935e1d89b8abe8784da96cd02118d254"
+    },
+    {
+      "path": "fig1/manifest.json",
+      "sha256": "163e4b4f24ffe276d31820600d6f937b9125449e5c9c3db01b3d8a61773da7a7"
+    }
+  ]
+}

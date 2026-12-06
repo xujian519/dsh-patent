@@ -2,8 +2,10 @@
  * 撰写域原子：figure-analysis（附图分析结果收口）。
  *
  * `analyze_patent_figure` 由 sub_agent 阶段逐图调用，阶段输出是文本。本原子把该文本
- * 解析成 `validate_specification` 接受的 `figure_analysis` 数组；无附图、视觉能力
- * 不可用或未产出结果时写 `figure_analysis_skipped` 说明原因，而不是静默放行。
+ * 按 {@link FIGURE_ANALYSIS_JSON_SCHEMA} 校验并解析成 `validate_specification` 接受的
+ * `figure_analysis` 数组；schema 不匹配时降级，工作流按默认 `requireAllSteps` 判未完成，
+ * 不会带着未校验的分析结果继续。无附图、视觉能力不可用或未产出结果时写
+ * `figure_analysis_skipped` 说明原因，而不是静默放行。
  *
  * 输入键可由阶段参数覆盖：`source_key`（默认 `figure_analysis`）指向 sub_agent
  * 阶段落在 `state[stage.id]` 的原始文本；`figure_files` 为空时直接跳过。
@@ -18,12 +20,14 @@ import {
   type StageExecuteInput,
   type StageHandler,
 } from '@deepseek-ai/dsh-patent-core'
+import { assertJsonMatchesSchema } from '../figure/pdir/schema.ts'
+import type { FigureTypePayloadSchema } from '../figure/pdir.ts'
 import type { FigureAnalysisResult } from '../tool/spec-types.ts'
 
 /** figure-analysis 原子：把 sub_agent 的附图分析文本收口为结构化数组。 */
 export const figureAnalysisAtom: Atom = {
   name: 'figure-analysis',
-  description: '附图分析结果收口（确定性）：把 analyze_patent_figure 的文本输出解析为 figure_analysis 数组；无附图/视觉能力不可用时写 figure_analysis_skipped',
+  description: '附图分析结果收口（确定性）：按 JSON Schema 校验 analyze_patent_figure 的文本输出并写入 figure_analysis；schema 不匹配时降级，无附图/视觉能力不可用时写 figure_analysis_skipped',
   category: 'extract',
   inputSchema: ['figure_files', 'figure_analysis', 'source_key'],
   outputSchema: ['figure_analysis', 'figure_analysis_skipped', 'figure_analysis_report'],
@@ -32,27 +36,34 @@ export const figureAnalysisAtom: Atom = {
 /** 原始文本可能带的跳过标记；sub_agent 无图或无视觉能力时按约定输出它。 */
 const SKIP_MARKER = /^\s*\[SKIP\]\s*(.*)$/s
 
-/** 解析失败的原因：返回 undefined 表示形状合法。 */
-function invalidReason(entry: unknown, index: number): string | undefined {
-  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-    return `figure_analysis[${index}] 必须是对象`
-  }
-  const record = entry as Record<string, unknown>
-  if (typeof record.usable !== 'boolean') return `figure_analysis[${index}].usable 必须是布尔值`
-  if (record.figureNumber !== undefined
-    && (typeof record.figureNumber !== 'number' || !Number.isInteger(record.figureNumber) || record.figureNumber < 1)) {
-    return `figure_analysis[${index}].figureNumber 必须是正整数`
-  }
-  if (!Array.isArray(record.components)) return `figure_analysis[${index}].components 必须是数组`
-  for (const [componentIndex, component] of record.components.entries()) {
-    if (component === null || typeof component !== 'object' || Array.isArray(component)) {
-      return `figure_analysis[${index}].components[${componentIndex}] 必须是对象`
-    }
-    if (typeof (component as Record<string, unknown>).refNumber !== 'string') {
-      return `figure_analysis[${index}].components[${componentIndex}].refNumber 必须是字符串`
-    }
-  }
-  return undefined
+/**
+ * 工作流附图分析 JSON 的 schema。
+ *
+ * 只接受阶段指导声明的字段：未登记的字段、空标号与非法类型都按输出漂移拒绝；
+ * 图号可选，给出时必须是正整数。
+ */
+export const FIGURE_ANALYSIS_JSON_SCHEMA: FigureTypePayloadSchema = {
+  type: 'array',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['usable', 'components'],
+    properties: {
+      figureNumber: { type: 'integer', minimum: 1 },
+      usable: { type: 'boolean' },
+      components: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['refNumber'],
+          properties: {
+            refNumber: { type: 'string', minLength: 1 },
+          },
+        },
+      },
+    },
+  },
 }
 
 /**
@@ -70,10 +81,11 @@ function parseAnalysis(raw: unknown): { entries: FigureAnalysisResult[] } | { er
       return { error: '附图分析输出不是合法 JSON' }
     }
   }
-  if (!Array.isArray(value)) return { error: '附图分析输出必须是数组' }
-  for (const [index, entry] of value.entries()) {
-    const reason = invalidReason(entry, index)
-    if (reason !== undefined) return { error: reason }
+  try {
+    assertJsonMatchesSchema(FIGURE_ANALYSIS_JSON_SCHEMA, value, 'figure_analysis')
+  } catch (error) {
+    /* v8 ignore next -- the validator only throws PdirPayloadSchemaError */
+    return { error: error instanceof Error ? error.message : String(error) }
   }
   return { entries: value as FigureAnalysisResult[] }
 }

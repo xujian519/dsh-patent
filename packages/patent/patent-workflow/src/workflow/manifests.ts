@@ -87,7 +87,7 @@ const FIGURE_ANALYSIS_STAGES: readonly WorkflowStage[] = [
   {
     id: 'figure_analysis_parse',
     strategy: 'chain',
-    description: '附图分析结果收口（确定性）：解析上一步的 JSON，写入 figure_analysis；无附图/未产出/视觉不可用时写 figure_analysis_skipped',
+    description: '附图分析结果收口（确定性）：按 JSON Schema 校验上一步的数组输出并写入 figure_analysis；schema 不匹配即降级，工作流按默认 requireAllSteps 判未完成；无附图/未产出/视觉不可用时写 figure_analysis_skipped',
     atom: 'figure-analysis',
     params: { source_key: 'figure_analysis' },
   },

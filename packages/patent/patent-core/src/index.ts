@@ -47,14 +47,19 @@ export {
   formatTableCaption,
   numberedFigureDescriptions,
   assembleDisclosureSpecDraft,
+  specPartOfHeading,
   validateSpecDraft,
   validateTemplateDraft,
 } from './draft/index.ts'
 export { DisclosureAssemblyError, DraftValidationError } from './draft/index.ts'
+export { sectionBodies } from './draft/index.ts'
+/** @public */
+export type { SpecSectionBody } from './draft/index.ts'
 export type {
   DraftBlock,
   DraftGroundItem,
   SpecDraft,
+  SpecPartId,
   TemplateDraft,
   TemplateDraftSchema,
   TemplateDraftSection,
@@ -472,14 +477,15 @@ export {
 
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
-export { extractNameNumeralPairs, hasNumeralPrefix } from './figure-marks.ts'
+export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix } from './figure-marks.ts'
 /** @public */
-export type { NameNumeralPair } from './figure-marks.ts'
+export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
 
 export {
   CASE_OUTPUTS_REL,
   CASE_ROOT_REL,
   CASE_WORKFLOW_RUNS_REL,
+  MATTER_LOG_FILENAME,
   caseOutputsDir,
   caseWorkflowRunsDir,
   resolveConfinedPath,
@@ -670,3 +676,149 @@ export type {
   WorkflowStageResult,
   WorkflowStrategy,
 } from './workflow/types.ts'
+
+// PDIR-S／PDIR-G 纯类型：案件级语义、全毫米几何与图型载荷扩展点。无运行时行为。
+/** @public */
+export type {
+  AnchorId,
+  Annotation,
+  AnnotationGroupId,
+  AnnotationId,
+  AnnotationTarget,
+  AppearanceRef,
+  ApplicationType,
+  CaseId,
+  Component,
+  ComponentId,
+  Constraint,
+  DrawingTypeId,
+  DrawingView,
+  EvidenceBase,
+  EvidenceRef,
+  FigureId,
+  FigureTypePayload,
+  FigureTypePayloadFor,
+  FigureTypePayloadMap,
+  Geometry,
+  GeometryAnchor,
+  GeometryOwner,
+  PdirDocument,
+  PdirFigure,
+  PdirGeometry,
+  PdirIssue,
+  PdirSemantic,
+  Point,
+  Relation,
+  RelationId,
+  RelationKind,
+  RendererAdapterId,
+  Shape,
+  SourceContentRef,
+  ViewId,
+} from './figure/pdir.ts'
+
+// 标注桥的受限补丁与说明书联动建议；只描述操作，不包含正文改写。
+/** @public */
+export type {
+  AnnotationMoveTarget,
+  AnnotationPatch,
+  AnnotationPatchOp,
+  AnnotationSpace,
+  SpecLinkFinding,
+  UnresolvedAnnotation,
+} from './figure/annotation-patch.ts'
+
+// 附图证据链的 canonical JSON 与内容摘要；读取方必须能从内容重算同一摘要。
+/** @public */
+export { artifactRef, canonicalJson, CanonicalJsonError, contentDigest, figureAcceptanceRef, receiptRef, recordDigest, sha256Hex } from './figure/digest.ts'
+/** @public */
+export type { CanonicalJsonOptions } from './figure/digest.ts'
+
+// 版本化附图 artifact：v2 PDIR 通路与 T1b–M3 的 v1 legacy 通路。
+/** @public */
+export { assertDrawingArtifact, assertLegacyArtifact, environmentDigest, FigureArtifactError, fontDigestState, isDrawingArtifactV2, isLegacyDrawingArtifact, LegacyArtifactError, parseDrawingArtifactJson, parseLegacyArtifactJson, readDrawingArtifactVersion, recomputeDrawingArtifactDigest, recomputeLegacyArtifactDigest } from './figure/artifact.ts'
+export type {
+  DrawingArtifact,
+  DrawingArtifactChain,
+  DrawingArtifactDigests,
+  DrawingArtifactEngine,
+  DrawingArtifactVersion,
+  DrawingStyleRef,
+  DrawingTypeRef,
+  FontDigestState,
+  LegacyDrawingArtifact,
+  LegacyDrawingArtifactDigests,
+  VersionedDrawingArtifact,
+} from './figure/artifact.ts'
+
+// 验收文件的纯类型与版本读取；记录不是权威，成文前必须重算。
+/** @public */
+export { assertFigureAcceptanceChain, assertFigureAcceptanceFile, evidenceDigest, FigureAcceptanceError, FigureAcceptanceRecordError, parseFigureAcceptanceJson, readFigureAcceptanceVersion } from './figure/acceptance.ts'
+export type {
+  AnnotationCheckEntry,
+  AnnotationCheckReport,
+  CaseAcceptanceRecord,
+  CaseCheckName,
+  EvidenceAssessment,
+  EvidenceCheckReport,
+  EvidenceObject,
+  EvidenceObjectAssessment,
+  FigureAcceptanceFile,
+  FigureAcceptanceRecord,
+  FigureAcceptanceVersion,
+  FigureCheckName,
+  FigureChecks,
+} from './figure/acceptance.ts'
+
+// 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
+/** @public */
+export { approvalCaseId, ApprovalReceiptError, assertApprovalReceipt, assertApprovalReceiptEnvelope, parseApprovalReceiptEnvelopeJson, readApprovalReceiptVersion } from './figure/approval.ts'
+export type {
+  ApprovalDecision,
+  ApprovalExpectation,
+  ApprovalReceipt,
+  ApprovalReceiptBase,
+  ApprovalReceiptEnvelope,
+  ApprovalReceiptVersion,
+  ApprovalScope,
+} from './figure/approval.ts'
+
+// 成文复核的三项能力 seam 与错误分类。
+export { FigureCapabilityError } from './figure/verification.ts'
+/** @public */
+export type {
+  AcceptanceArtifactReader,
+  AcceptanceArtifactRequest,
+  AcceptanceArtifactResult,
+  ApprovalReceiptVerifier,
+  ApprovalVerificationRequest,
+  ApprovalVerificationResult,
+  FigureCapabilityErrorCode,
+  FigureCapabilityProviders,
+  FigureDeliveryRecord,
+  FigureDeliveryRecordRequest,
+  FigureDeliveryRecorder,
+  FigureVerification,
+  FigureVerificationIssue,
+  FigureVerificationRequest,
+  FigureVerificationResult,
+} from './figure/verification.ts'
+
+// 期望图面清单：PDIR-S 的检查视图，不维护第二份语义事实源。
+/** @public */
+export type {
+  FigureExpectationComponent,
+  FigureExpectationManifest,
+  FigureExpectationRelation,
+} from './figure/expectation.ts'
+
+// 附图检查的四态、三档与聚合函数；工作流、成文与评审共用同一状态口径。
+export { aggregateFigureStatus } from './figure/status.ts'
+export type {
+  FigureAssessmentIssue,
+  FigureCheckOutcome,
+  FigureCheckReport,
+  FigureCheckStatus,
+  FigureFinding,
+  FigureSeverity,
+} from './figure/status.ts'

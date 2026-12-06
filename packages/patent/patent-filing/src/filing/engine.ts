@@ -18,11 +18,32 @@ import {
   resolvePatentOutputDir,
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
-import type { PatentType } from '@deepseek-ai/dsh-patent-core'
+import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCapabilityProviders, PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { PatentFilingError } from '../types.ts'
-import type { FilingBuildResult, FilingContent, FilingVerifyResult, FigureCaptionGate, SectionTally, SubprocessSpawner, TemplateStyle } from '../types.ts'
+import type {
+  FilingBuildResult,
+  FilingContent,
+  FilingVerifyResult,
+  FigureCaptionGate,
+  FigureEvidenceGate,
+  SectionTally,
+  SubprocessSpawner,
+  TemplateStyle,
+} from '../types.ts'
 import { getEngineDir } from './assets.ts'
+import {
+  buildFigureDeliveryManifest,
+  figureDeliveryManifestPath,
+  serializeFigureDeliveryManifest,
+  writeFigureDeliveryManifest,
+} from './delivery-manifest.ts'
+import { verifyFigureDelivery } from './delivery-verification.ts'
+import { resolveCaseDir } from './case-dir.ts'
+import { readDocxDelivery } from './docx-media.ts'
+import type { DocxDelivery } from './docx-media.ts'
+import { resolveFigureEvidence } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
 import { svgHasCaptionEvidence } from './svg-caption.ts'
 import { validateContent } from './content.ts'
@@ -78,6 +99,13 @@ export interface BuildEngineOptions extends EngineInvocation {
   captionGate?: FigureCaptionGate
   /** Chrome 可执行文件覆盖（`.svg` 附图栅格化用）。 */
   chromePath?: string
+  /**
+   * 按需读取成文复核能力；每次调用都重新查服务，避免在 apply 阶段解析尚未激活的提供方。
+   * 缺省表示部署未发布 `patentFigureCapabilities`。
+   */
+  figureCapabilities?: () => FigureCapabilityProviders | undefined
+  /** 附图证据门禁档位；缺省 `warning`。 */
+  figureEvidenceGate?: FigureEvidenceGate
 }
 
 /** 验收需要的引擎设置。 */
@@ -86,6 +114,15 @@ export interface VerifyEngineOptions extends EngineInvocation {
   specPath: string
   /** 模板路径（体例漂移核对的基准）。 */
   templatePath: string
+  /** `workbenchCaseRoot`；最终交付核验解析案卷目录用。 */
+  workRoot?: string
+  /**
+   * 按需读取成文复核能力；与成文同一查取方式。
+   * 缺省表示部署未发布 `patentFigureCapabilities`。
+   */
+  figureCapabilities?: () => FigureCapabilityProviders | undefined
+  /** 附图证据门禁档位；缺省 `warning`。 */
+  figureEvidenceGate?: FigureEvidenceGate
 }
 
 /** 一次成文请求。 */
@@ -105,12 +142,24 @@ export interface BuildFilingInput {
    * 位图无法核验，缺声明时只给提示；`.svg` 缺证据时按 `captionGate` 提示或拒绝。
    */
   captionInImage?: readonly boolean[]
+  /** `figure_acceptance@<64 位摘要>`；给出时由能力提供方重算附图证据。 */
+  acceptanceRef?: string
+  /** 验收文件含多图记录时选定图号；单图可省略。 */
+  figureNumber?: number
+  /** 同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录。 */
+  deliveryPdf?: string
 }
 
 /** 一次验收请求。 */
 export interface VerifyFilingInput {
   /** 待验收的 .docx 路径。 */
   docxPath: string
+  /** `figure_acceptance@<64 位摘要>`；给出时复核最终交付路径。 */
+  acceptanceRef?: string
+  /** 验收文件含多图记录时选定图号。 */
+  figureNumber?: number
+  /** 案号；与 `workRoot` 一起定位案卷目录。 */
+  caseId?: string
 }
 
 /**
@@ -161,6 +210,25 @@ export function resolveOutputDir(
  */
 export async function fileFingerprint(path: string): Promise<string> {
   return createHash('sha256').update(await readFile(path)).digest('hex')
+}
+
+/**
+ * 读取可选交付文件的摘要；文件不可读时给出领域错误。
+ * @param path - 交付文件路径。
+ * @param label - 错误消息中的文件类别。
+ * @returns 完整 sha256。
+ * @throws PatentFilingError 文件不存在或不可读时。
+ */
+async function optionalFileFingerprint(path: string, label: string): Promise<string> {
+  try {
+    return await fileFingerprint(path)
+  } catch (error) {
+    throw new PatentFilingError(
+      `${label}不可读：${path}：${error instanceof Error ? error.message : /* v8 ignore next -- readFile 只以 Error 拒绝 */ String(error)}`,
+      'invalid_tool_input',
+      { cause: error },
+    )
+  }
 }
 
 /**
@@ -381,6 +449,12 @@ export async function buildFiling(
   })
   await mkdir(outputDir, { recursive: true })
   const docxPath = join(outputDir, `${input.outputName}.docx`)
+  const pdfSha256 = input.deliveryPdf === undefined
+    ? undefined
+    : await optionalFileFingerprint(input.deliveryPdf, '同时交付的 PDF')
+  const evidence = await resolveFigureEvidence(input, options, cwd, signal)
+  let figureDeliveryRef: string | undefined
+  let figureDeliveryManifestSha256: string | undefined
 
   const work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-'))
   try {
@@ -393,6 +467,77 @@ export async function buildFiling(
       '--template', options.templatePath,
       '--out', docxPath,
     ], signal), 'build 报告')
+    // 给出验收引用时，写盘后重新打开实际 DOCX：引擎报告的是“打算写什么”，这里核对
+    // “盘上实际有什么”，并把结果固化成交付记录供最终核验重读。
+    const delivery = input.acceptanceRef === undefined
+      ? undefined
+      : await readBackDelivery(docxPath, prepared.figures)
+    if (delivery !== undefined && evidence.binding !== undefined) {
+      const preparedFigure = prepared.figures[evidence.binding.figureIndex]
+      /* v8 ignore if -- 绑定存在即草案同一下标有附图，prepareFigures 按同一顺序出件；类型系统看不出这条不变量。 */
+      if (preparedFigure === undefined) {
+        throw new PatentFilingError(
+          `成品已写出（${docxPath}），但找不到图 ${String(evidence.binding.artifact.figureNumber)} 的入文位图`,
+          'filing_figure_binding_failed',
+        )
+      }
+      const manifestPath = figureDeliveryManifestPath(docxPath)
+      const manifest = buildFigureDeliveryManifest({
+        acceptanceRef: evidence.binding.acceptanceRef,
+        artifactRef: evidence.binding.artifactRef,
+        artifactDigest: evidence.binding.artifact.digests.artifactDigest,
+        caseId: evidence.binding.artifact.caseId,
+        figureNumber: evidence.binding.artifact.figureNumber,
+        sourceFigureSha256: evidence.binding.sourceSha256,
+        sourceFigureKind: evidence.binding.sourceKind,
+        preparedRasterSha256: await fileFingerprint(preparedFigure),
+        delivery,
+        ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
+      })
+      const manifestText = serializeFigureDeliveryManifest(manifest)
+      try {
+        await writeFigureDeliveryManifest(manifestPath, manifest)
+      } catch (error) {
+        throw new PatentFilingError(
+          `成品已写出（${docxPath}），但交付记录无法写入 ${manifestPath}：${error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)}`,
+          'filing_delivery_manifest_write_failed',
+          { cause: error },
+        )
+      }
+      const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd)
+      /* v8 ignore next -- 验收引用可读时案卷目录已经解析成功；这里只防两个入口分叉。 */
+      if (caseDir === undefined) {
+        throw new PatentFilingError('无法解析案卷目录，不能写入内容寻址交付引用', 'filing_delivery_manifest_write_failed')
+      }
+      const deliveries = options.figureCapabilities?.()?.deliveries
+      if (deliveries === undefined) {
+        if ((options.figureEvidenceGate ?? 'warning') === 'error') {
+          throw new PatentFilingError(
+            '正式成文需要交付记录器来输出内容寻址交付引用；部署未接线 patentFigureCapabilities.deliveries。',
+            'setup_required',
+          )
+        }
+      } else {
+        try {
+          const recorded = await deliveries.record({
+            caseDir,
+            artifact: evidence.binding.artifact,
+            docxSha256: delivery.docxSha256,
+            manifestText,
+            ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
+          })
+          figureDeliveryRef = recorded.artifactRef
+          figureDeliveryManifestSha256 = recorded.manifestSha256
+        } catch (error) {
+          throw new PatentFilingError(
+            /* v8 ignore next -- 交付记录器只以 Error 拒绝。 */
+            `成品已写出（${docxPath}），但内容寻址交付引用无法写入：${error instanceof Error ? error.message : String(error)}`,
+            error instanceof FigureCapabilityError ? error.code : 'filing_delivery_manifest_write_failed',
+            { cause: error },
+          )
+        }
+      }
+    }
     // 成品写好后立刻验收：分节是否承载内容、页眉、编号连续性、图序这些静默缺陷
     // 只有引擎读得出，等模型记得再调 verify_patent_filing 就会漏出。
     let verification: FilingVerifyResult
@@ -412,12 +557,51 @@ export async function buildFiling(
       templateStyle: parseTemplateStyle(report.template_style ?? null),
       // 验收已经算过同一份模板的指纹，不再读第二遍。
       templateFingerprint: verification.templateFingerprint,
-      warnings: prepared.warnings,
+      warnings: [...prepared.warnings, ...evidence.warnings],
+      ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),
+      ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),
+      ...(figureDeliveryManifestSha256 === undefined ? {} : { figureDeliveryManifestSha256 }),
+      ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
       verification,
     }
   } finally {
     await rm(work, { recursive: true, force: true })
   }
+}
+
+/**
+ * 写盘后读回 DOCX，核对每一项准备入文的位图确实嵌在文件里。
+ *
+ * 位图按 SHA-256 集合比对：内容相同的图可能被 DOCX 库去重，模板自带媒体也可能
+ * 留下额外条目，因此只要求每张准备图都能在媒体中找到，不要求媒体数相等。
+ * @param docxPath - 成品路径。
+ * @param prepared - 准备入文的位图路径，按图序。
+ * @returns 读回的文件摘要与媒体。
+ * @throws PatentFilingError DOCX 不可读，或媒体缺少任一准备图时。
+ */
+async function readBackDelivery(docxPath: string, prepared: readonly string[]): Promise<DocxDelivery> {
+  let delivery: DocxDelivery
+  try {
+    delivery = await readDocxDelivery(docxPath)
+  } catch (error) {
+    throw new PatentFilingError(
+      `成品已写出（${docxPath}），但无法重新读取 DOCX 核对内嵌媒体：${error instanceof Error ? error.message : /* v8 ignore next -- readDocxDelivery 只抛 Error */ String(error)}`,
+      'filing_docx_readback_failed',
+      { cause: error },
+    )
+  }
+  const embedded = new Set(delivery.media.map(entry => entry.sha256))
+  const missing: string[] = []
+  for (const path of prepared) {
+    if (!embedded.has(await fileFingerprint(path))) missing.push(path)
+  }
+  if (missing.length > 0) {
+    throw new PatentFilingError(
+      `成品已写出（${docxPath}），但 DOCX 内嵌媒体与准备入文的附图不一致：${missing.join('、')}`,
+      'filing_docx_media_mismatch',
+    )
+  }
+  return delivery
 }
 
 /**
@@ -589,11 +773,24 @@ export async function verifyFiling(
   if (!Array.isArray(errors) || errors.some(entry => typeof entry !== 'string')) {
     throw new PatentFilingError('verify 报告的 errors 不是字符串数组')
   }
+  const figureDelivery = input.acceptanceRef === undefined
+    ? undefined
+    : await verifyFigureDelivery({
+      docxPath: input.docxPath,
+      acceptanceRef: input.acceptanceRef,
+      ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+      ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
+      cwd: process.cwd(),
+      ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
+      gate: options.figureEvidenceGate ?? 'warning',
+      ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
+    }, signal)
   return {
     passed: report.passed === true,
     errors: errors as string[],
     docxPath: input.docxPath,
     templateFingerprint: await fileFingerprint(options.templatePath),
     info: parseVerifyInfo(report.info ?? null),
+    ...(figureDelivery === undefined ? {} : { figureDelivery }),
   }
 }

@@ -17,6 +17,9 @@
 
 import { VectorFigureError, escapeXmlAttribute, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
+import { renderVectorLayout } from './vector-layout.ts'
+import type { LayoutAnchor, LayoutOwnerKey, VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import type { ComponentId, FigureId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 生命线上的参与者（模块/角色）。 */
 type SequenceParticipant = {
@@ -209,45 +212,136 @@ function columnOf(columns: ReadonlyMap<string, Column>, id: string): Column {
   return columns.get(id.trim()) as Column
 }
 
-/** 生命线片段：自参与者盒底边向下延伸的细实线。 */
-function lifelineFragment(x: number, topY: number, bottomY: number): string {
-  return `<line x1="${fmt(x)}" y1="${fmt(topY)}" x2="${fmt(x)}" y2="${fmt(bottomY)}" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"/>`
+/** 生命线图元：自参与者盒底边向下延伸的细实线。 */
+function lifelineFragment(x: number, topY: number, bottomY: number, owner?: LayoutOwnerKey): VectorPrimitive {
+  return {
+    kind: 'line',
+    x1: x,
+    y1: topY,
+    x2: x,
+    y2: bottomY,
+    extra: `stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"`,
+    ...(owner === undefined ? {} : { owner }),
+    role: 'edge',
+  }
 }
 
-/** 参与者盒片段：实线矩形与盒内居中的名字。 */
-function participantFragment(x: number, boxWidthMm: number, topY: number, label: string): string[] {
+/** 参与者盒图元：实线矩形与盒内居中的名字。 */
+function participantFragment(
+  x: number,
+  boxWidthMm: number,
+  topY: number,
+  label: string,
+  owner?: LayoutOwnerKey,
+): VectorPrimitive[] {
   const textY = topY + BOX_HEIGHT_MM / 2 + TEXT_MID_RATIO * TEXT_FONT_SIZE_MM
+  const owned = owner === undefined ? {} : { owner }
   return [
-    `<rect x="${fmt(x - boxWidthMm / 2)}" y="${fmt(topY)}" width="${fmt(boxWidthMm)}" height="${fmt(BOX_HEIGHT_MM)}" fill="none" stroke="#000000" stroke-width="${fmt(MAIN_STROKE_MM)}"/>`,
-    `<text x="${fmt(x)}" y="${fmt(textY)}" text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(TEXT_FONT_SIZE_MM)}">${escapeText(label)}</text>`,
+    {
+      kind: 'rect',
+      x: x - boxWidthMm / 2,
+      y: topY,
+      width: boxWidthMm,
+      height: BOX_HEIGHT_MM,
+      extra: `fill="none" stroke="#000000" stroke-width="${fmt(MAIN_STROKE_MM)}"`,
+      ...owned,
+      role: 'symbol',
+    },
+    {
+      kind: 'text',
+      x,
+      y: textY,
+      text: label,
+      markup: escapeText(label),
+      extra: `text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(TEXT_FONT_SIZE_MM)}"`,
+      ...owned,
+      role: 'numeral',
+    },
   ]
 }
 
-/** 激活条片段：目标生命线上覆盖该消息行上下各半格的细长矩形。 */
-function activationBarFragment(x: number, y: number, messageSpacingMm: number): string {
-  return `<rect x="${fmt(x - ACTIVATION_BAR_WIDTH_MM / 2)}" y="${fmt(y - messageSpacingMm / 2)}" width="${fmt(ACTIVATION_BAR_WIDTH_MM)}" height="${fmt(messageSpacingMm)}" fill="none" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"/>`
+/** 激活条图元：目标生命线上覆盖该消息行上下各半格的细长矩形。 */
+function activationBarFragment(
+  x: number,
+  y: number,
+  messageSpacingMm: number,
+  owner?: LayoutOwnerKey,
+): VectorPrimitive {
+  return {
+    kind: 'rect',
+    x: x - ACTIVATION_BAR_WIDTH_MM / 2,
+    y: y - messageSpacingMm / 2,
+    width: ACTIVATION_BAR_WIDTH_MM,
+    height: messageSpacingMm,
+    extra: `fill="none" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"`,
+    ...(owner === undefined ? {} : { owner }),
+    role: 'decoration',
+  }
 }
 
-/** 一条消息的片段：箭线（箭尾止于箭头底边）、箭头与箭线上方居中的消息名。 */
-function messageFragment(x1: number, x2: number, y: number, kind: MessageKind, label: string): string[] {
+/** 一条消息的图元：箭线（箭尾止于箭头底边）、箭头与箭线上方居中的消息名。 */
+function messageFragment(
+  x1: number,
+  x2: number,
+  y: number,
+  kind: MessageKind,
+  label: string,
+  owner?: LayoutOwnerKey,
+): VectorPrimitive[] {
   const style = ARROW_STYLES[kind]
   const baseX = x2 - (x2 > x1 ? 1 : -1) * ARROW_HEAD_LENGTH_MM
   const dash = style.dashed ? ` stroke-dasharray="${RETURN_DASH_PATTERN}"` : ''
+  const owned = owner === undefined ? {} : { owner }
   return [
-    `<line x1="${fmt(x1)}" y1="${fmt(y)}" x2="${fmt(baseX)}" y2="${fmt(y)}" stroke="#000000" stroke-width="${fmt(MAIN_STROKE_MM)}"${dash}/>`,
-    `<polygon points="${fmt(x2)},${fmt(y)} ${fmt(baseX)},${fmt(y - ARROW_HEAD_HALF_WIDTH_MM)} ${fmt(baseX)},${fmt(y + ARROW_HEAD_HALF_WIDTH_MM)}" fill="${style.filled ? '#000000' : 'none'}" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"/>`,
-    `<text x="${fmt((x1 + x2) / 2)}" y="${fmt(y - MESSAGE_LABEL_GAP_MM)}" text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(TEXT_FONT_SIZE_MM)}">${escapeText(label)}</text>`,
+    {
+      kind: 'line',
+      x1,
+      y1: y,
+      x2: baseX,
+      y2: y,
+      extra: `stroke="#000000" stroke-width="${fmt(MAIN_STROKE_MM)}"${dash}`,
+      ...owned,
+      role: 'edge',
+    },
+    {
+      kind: 'polygon',
+      points: [
+        { x: x2, y },
+        { x: baseX, y: y - ARROW_HEAD_HALF_WIDTH_MM },
+        { x: baseX, y: y + ARROW_HEAD_HALF_WIDTH_MM },
+      ],
+      extra: `fill="${style.filled ? '#000000' : 'none'}" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"`,
+      ...owned,
+      role: 'symbol',
+    },
+    {
+      kind: 'text',
+      x: (x1 + x2) / 2,
+      y: y - MESSAGE_LABEL_GAP_MM,
+      text: label,
+      markup: escapeText(label),
+      extra: `text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(TEXT_FONT_SIZE_MM)}"`,
+      ...owned,
+      role: 'numeral',
+    },
   ]
 }
 
 /**
- * 由参与者与消息构造时序图规格。
+ * 由参与者与消息构造时序图布局。
+ *
+ * 给出 `associations` 时按输入顺序标注参与者与消息的归属，并记录参与者盒中心
+ * 作为该视图下的部件锚点；旧 SVG 通路不填。
  * @param input - 参与者、消息与画布选项。
- * @returns 毫米画布尺寸、SVG 片段与图面词语。
+ * @param associations - 可选的 PDIR 关联表。
+ * @returns 毫米画布、图元、图面词语与（给出关联表时的）锚点。
  * @throws VectorFigureError('empty_input') 参与者列表为空时。
  * @throws VectorFigureError('invalid_input') 参与者/消息字段非法、id 重复、消息端点未声明、自环、类型非法、数量超上限或尺寸选项非正时。
  */
-export function buildSequenceDiagram(input: SequenceDiagramInput): VectorFigureSpec {
+export function layoutSequenceDiagram(
+  input: SequenceDiagramInput,
+  associations?: SequenceLayoutAssociations,
+): VectorLayout {
   const ids = collectParticipantIds(input.participants)
   const boxWidthMm = positiveOption(input.boxWidthMm, DEFAULT_BOX_WIDTH_MM, 'boxWidthMm')
   const messageSpacingMm = positiveOption(input.messageSpacingMm, DEFAULT_MESSAGE_SPACING_MM, 'messageSpacingMm')
@@ -261,6 +355,10 @@ export function buildSequenceDiagram(input: SequenceDiagramInput): VectorFigureS
     columns.set(participant.id.trim(), column)
     columnList.push(column)
   })
+  const componentOwner = (index: number): LayoutOwnerKey | undefined =>
+    associations === undefined ? undefined : { kind: 'component', index }
+  const relationOwner = (index: number): LayoutOwnerKey | undefined =>
+    associations === undefined ? undefined : { kind: 'relation', index }
 
   const boxTop = paddingMm
   const boxBottom = boxTop + BOX_HEIGHT_MM
@@ -268,16 +366,26 @@ export function buildSequenceDiagram(input: SequenceDiagramInput): VectorFigureS
   const lifelineBottom = boxBottom
     + Math.max(input.messages.length, 1) * messageSpacingMm
     + messageSpacingMm / 2
-  const fragments: string[] = [
-    ...columnList.map(column => lifelineFragment(column.x, boxBottom, lifelineBottom)),
-    ...columnList.flatMap(column => participantFragment(column.x, boxWidthMm, boxTop, column.label)),
+  const primitives: VectorPrimitive[] = [
+    ...columnList.map((column, index) => lifelineFragment(column.x, boxBottom, lifelineBottom, componentOwner(index))),
+    ...columnList.flatMap((column, index) => participantFragment(column.x, boxWidthMm, boxTop, column.label, componentOwner(index))),
   ]
   for (const [position, message] of input.messages.entries()) {
     const y = boxBottom + (position + 1) * messageSpacingMm
     const target = columnOf(columns, message.to)
-    // 激活条先入片段表：箭线随后覆盖在其上，避免条边压住箭头。
-    if (message.activate === true) fragments.push(activationBarFragment(target.x, y, messageSpacingMm))
-    fragments.push(...messageFragment(columnOf(columns, message.from).x, target.x, y, message.kind ?? 'sync', message.label.trim()))
+    const targetIndex = input.participants.findIndex(participant => participant.id.trim() === message.to.trim())
+    // 激活条先入图元表：箭线随后覆盖在其上，避免条边压住箭头。
+    if (message.activate === true) {
+      primitives.push(activationBarFragment(target.x, y, messageSpacingMm, componentOwner(targetIndex)))
+    }
+    primitives.push(...messageFragment(
+      columnOf(columns, message.from).x,
+      target.x,
+      y,
+      message.kind ?? 'sync',
+      message.label.trim(),
+      relationOwner(position),
+    ))
   }
 
   const widthMm = 2 * paddingMm
@@ -288,5 +396,32 @@ export function buildSequenceDiagram(input: SequenceDiagramInput): VectorFigureS
     ...columnList.map(column => column.label),
     ...input.messages.map(message => message.label.trim()),
   ]
-  return { widthMm, heightMm, body: fragments.join('\n'), labels }
+  const anchors: LayoutAnchor[] = associations === undefined
+    ? []
+    : columnList.map((column, index) => ({ owner: { kind: 'component', index }, x: column.x, y: boxTop + BOX_HEIGHT_MM / 2 }))
+  return {
+    widthMm,
+    heightMm,
+    primitives,
+    labels,
+    ...(associations === undefined ? {} : { anchors }),
+  }
+}
+
+/**
+ * 构建时序图矢量片段：布局后用共用序列化器生成旧 SVG 规格。
+ * @param input - 参与者、消息与画布选项。
+ * @returns 毫米画布尺寸、SVG 片段与图面词语。
+ * @throws VectorFigureError 布局校验不通过时。
+ */
+export function buildSequenceDiagram(input: SequenceDiagramInput): VectorFigureSpec {
+  return renderVectorLayout(layoutSequenceDiagram(input))
+}
+
+/** Solver 提供方需要的 PDIR 关联表。 */
+export type SequenceLayoutAssociations = {
+  readonly viewId: ViewId
+  readonly figureId: FigureId
+  readonly componentIds: readonly ComponentId[]
+  readonly relationIds: readonly RelationId[]
 }

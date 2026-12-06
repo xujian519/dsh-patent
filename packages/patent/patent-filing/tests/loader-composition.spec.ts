@@ -1,16 +1,29 @@
 // Proves the plugin is a real, Loader-composed config: booting a cordis.yml
 // registers both filing tools, and a dispatch through the tool runtime reaches
 // the packaged engine assets and comes back as model-facing prose.
-import { writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import type { Context as CordisContext } from '@deepseek-ai/cordis'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type {
+  CaseId,
+  FigureAcceptanceFile,
+  FigureAcceptanceRecord,
+  FigureCapabilityProviders,
+  FigureCheckReport,
+  FigureChecks,
+  FigureId,
+  LegacyDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -75,6 +88,144 @@ const VERIFY_REPORT = JSON.stringify({
   },
 })
 
+/** One check report with a fixed status. */
+function checkReport(status: FigureCheckReport['status'], summary: string): FigureCheckReport {
+  return { status, findings: [], assessmentIssues: [], summary }
+}
+
+/** Minimal five-check set the fixture provider returns. */
+function figureChecks(consistent: boolean): FigureChecks {
+  return {
+    renderCheck: consistent
+      ? checkReport('passed', '未发现图面缺陷。')
+      : {
+        status: 'failed',
+        findings: [{ check: 'fixture-mismatch', severity: 'blocking', message: '测试替身：重算不一致' }],
+        assessmentIssues: [],
+        summary: '复核发现不一致。',
+      },
+    annotationCheck: checkReport('passed', '测试替身：标注检查通过。'),
+    analysisComparison: checkReport('passed', '测试替身：分析比对通过。'),
+    reproducibilityCheck: checkReport('passed', '测试替身：可复现性通过。'),
+    evidenceCheck: { ...checkReport('passed', '测试替身：证据检查通过。'), objects: [] },
+  }
+}
+
+/** The digest form repeated 64 times. */
+const hex = (value: string): string => value.repeat(64)
+
+/** 测试附图的内容与摘要；成文读回按同一份字节核对内嵌媒体。 */
+const FIGURE_BYTES = 'png'
+const FIGURE_SHA256 = createHash('sha256').update(FIGURE_BYTES).digest('hex')
+
+/**
+ * Build a Loader module that publishes the three capability providers.
+ *
+ * The fixture keeps the consumer honest: `patent-filing` must call the published
+ * services rather than inspect acceptance JSON itself. `consistent` selects the
+ * verification outcome so one boot can replace another provider.
+ * @param consistent - whether the verification provider reports matching checks.
+ * @returns a Cordis plugin module with `name` and `apply`.
+ */
+function capabilityModule(consistent: boolean): { name: string; apply(ctx: CordisContext): void } {
+  const artifact: LegacyDrawingArtifact = {
+    version: 1,
+    caseId: 'case-1' as CaseId,
+    figureId: 'fig-1' as FigureId,
+    figureNumber: 1,
+    inputContent: { ref: 'figure-input.json', sha256: hex('a'), mediaType: 'application/json' },
+    supportingEvidence: [],
+    typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: hex('b') },
+    styleRef: { id: 'cnipa', version: 1, digest: hex('c'), chain: [], overrides: [] },
+    engine: {
+      renderer: 'svg-emitter',
+      version: '1',
+      environment: { fontFiles: [], platform: 'darwin' },
+    },
+    digests: {
+      legacySemanticDigest: hex('d'),
+      figureSourceDigest: hex('e'),
+      configDigest: hex('f'),
+      environmentDigest: hex('0'),
+      artifactDigest: hex('1'),
+      ruleVersion: '1',
+    },
+    chain: { checkedSvgSha256: hex('2'), deliveredSvgSha256: hex('2'), rasterSha256: FIGURE_SHA256 },
+  }
+  const checks = figureChecks(consistent)
+  const record: FigureAcceptanceRecord = {
+    version: 1,
+    scope: 'figure',
+    recordDigest: hex('3'),
+    generatedBy: { tool: 'fixture', version: '1' },
+    artifactRef: `drawing_artifact@${hex('4')}`,
+    artifactDigest: artifact.digests.artifactDigest,
+    checks,
+    manualReview: { status: 'approved', approvalReceiptRef: `figure_review@${hex('5')}` },
+  }
+  const acceptance: FigureAcceptanceFile = {
+    version: 1,
+    recordDigest: hex('6'),
+    generatedBy: { tool: 'fixture', version: '1' },
+    figures: [record],
+    case: {
+      version: 1,
+      scope: 'case',
+      caseId: artifact.caseId,
+      figures: [{
+        figureNumber: 1,
+        artifactDigest: artifact.digests.artifactDigest,
+        recordDigest: record.recordDigest,
+      }],
+      checks: {
+        setConsistency: checkReport('not_assessed', '测试替身不核对图集。'),
+        claimReferenceCheck: checkReport('not_assessed', '测试替身不核对权项引用。'),
+        claimRelationCheck: checkReport('not_assessed', '测试替身不核对权项关系。'),
+      },
+      summary: '测试替身的验收文件。',
+    },
+  }
+  const providers: FigureCapabilityProviders = {
+    artifacts: {
+      read(request) {
+        return Promise.resolve({
+          acceptanceRef: request.acceptanceRef,
+          acceptance,
+          record,
+          artifactRef: record.artifactRef,
+          artifact,
+        })
+      },
+    },
+    verification: {
+      verify() {
+        return Promise.resolve({
+          checks,
+          consistent,
+          issues: consistent
+            ? []
+            : [{ code: 'content-mismatch' as const, check: 'renderCheck', message: '测试替身：重算不一致' }],
+        })
+      },
+    },
+    approvals: {
+      verify() {
+        return Promise.resolve({
+          receiptRef: `figure_review@${hex('5')}`,
+          issuer: 'fixture',
+          decision: 'approved' as const,
+        })
+      },
+    },
+  }
+  return {
+    name: 'figure-capability-fixture',
+    apply(ctx: CordisContext): void {
+      ctx.provide('patentFigureCapabilities', providers)
+    },
+  }
+}
+
 let root: string | undefined
 let context: Context | undefined
 let outDir: string | undefined
@@ -89,8 +240,15 @@ afterEach(async () => {
   outDir = undefined
 })
 
+/** Boot options for the Loader composition: provider mode and evidence gate. */
+type BootOptions = {
+  /** `none` mounts no provider row, so the consumer must report a missing capability. */
+  readonly capabilities?: 'consistent' | 'inconsistent' | 'none'
+  readonly evidenceGate?: 'off' | 'warning' | 'error'
+}
+
 /** Boot a cordis.yml carrying the plugin and a stub interpreter, and return the context. */
-async function boot(): Promise<Context> {
+async function boot(options: BootOptions = {}): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-loader-'))
   outDir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-out-'))
   const interpreter = join(root, 'python3')
@@ -98,17 +256,25 @@ async function boot(): Promise<Context> {
   await writeFile(interpreter, '#!/bin/sh\nexit 0\n')
   await writeFile(figure, 'png')
   const configPath = join(root, 'cordis.yml')
-  await writeFile(configPath, [
+  const rows = [
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
     "- name: '@deepseek-ai/dsh-tool-registry-native'",
+  ]
+  if (options.capabilities !== undefined && options.capabilities !== 'none') {
+    rows.push("- name: 'figure-capability-fixture'")
+  }
+  rows.push(
     "- name: '@deepseek-ai/dsh-patent-filing'",
     '  config:',
     `    pythonPath: ${interpreter}`,
     `    outputRoot: ${outDir}`,
+    `    workbenchCaseRoot: ${root}`,
+    ...(options.evidenceGate === undefined ? [] : [`    figureEvidenceGate: ${options.evidenceGate}`]),
     '',
-  ].join('\n'))
+  )
+  await writeFile(configPath, rows.join('\n'))
 
   const ctx = new Context()
   context = ctx
@@ -118,7 +284,18 @@ async function boot(): Promise<Context> {
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
     // 成文成功后立刻验收：验收读的是 build.py 按 --out 写出的文件。
     const out = argv[argv.indexOf('--out') + 1]
-    if (out !== undefined) writeFileSync(out, 'docx')
+    const contentPath = argv[argv.indexOf('--content') + 1]
+    if (out !== undefined && contentPath !== undefined) {
+      // 读回核对按 DOCX 媒体字节比对：替身必须写出携带同一份附图的真实 ZIP。
+      const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+      content.figures.forEach((figure, index) => {
+        entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+      })
+      writeFileSync(out, zipSync(entries))
+    } else if (out !== undefined) {
+      writeFileSync(out, 'docx')
+    }
     return stdoutHandle(BUILD_REPORT)
   }).spawner)
   ctx.baseUrl = pathToFileURL(root).href + '/'
@@ -131,6 +308,9 @@ async function boot(): Promise<Context> {
     ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-patent-filing', PatentFiling],
   ])
+  if (options.capabilities !== undefined && options.capabilities !== 'none') {
+    modules.set('figure-capability-fixture', capabilityModule(options.capabilities === 'consistent'))
+  }
   ctx.loader.internal = sourceModuleLoader(async (specifier: string) => {
     if (!modules.has(specifier)) throw new Error('unexpected Loader import: ' + specifier)
     return modules.get(specifier)
@@ -182,6 +362,84 @@ describe('patent-filing real Loader composition through cordis.yml', () => {
     expect(text).toContain('段落编号：3 条')
     // 成文后自动验收：结论随成品一起回到模型面前，不依赖模型再调一次 verify。
     expect(text).toContain('验收：✅ 断言全部通过（分节 5 · 权项 1 · 附图 2）')
+  }, 30_000)
+})
+
+/** Minimal valid draft for the capability-composition cases. */
+function evidenceDraft(figure: string) {
+  return {
+    meta: { caseNumber: 'CN2026-0002', title: '一种装置', applicant: '示例申请人', inventor: '示例发明人', agent: '示例代理', date: '2026-12-05' },
+    claims: ['一种装置，其特征在于，包括本体。'],
+    abstract: ['摘要正文。'],
+    figureFiles: [figure],
+    sections: {
+      technicalField: [{ kind: 'paragraph', text: '本发明属于机械领域。' }],
+      background: [{ kind: 'paragraph', text: '现有技术存在不足。' }],
+      summary: [{ kind: 'paragraph', text: '本发明提供一种装置。' }],
+      drawingDescriptions: [{ kind: 'list', items: ['整体结构示意图'] }],
+      embodiment: [{ kind: 'paragraph', text: '下面结合附图说明。' }],
+    },
+  }
+}
+
+describe('patent-filing figure capability composition', () => {
+  /** Build one draft with an acceptance ref through the real Loader. */
+  async function buildWithEvidence(options: BootOptions) {
+    const ctx = await boot(options)
+    const result = await executeToolFixture(ctx, {
+      signal: new AbortController().signal,
+      callId: ToolCallId('patent-filing-evidence'),
+      name: 'build_patent_filing',
+      arguments: {
+        draft: evidenceDraft(join(outDir ?? '', 'fig1.png')),
+        outputName: '证据成文',
+        caseId: 'case-1',
+        acceptance_ref: `figure_acceptance@${hex('7')}`,
+        figure_number: 1,
+      },
+    })
+    return { result, ctx }
+  }
+
+  it('consumes the published providers and reports the recomputed evidence', async () => {
+    const { result } = await buildWithEvidence({ capabilities: 'consistent', evidenceGate: 'warning' })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as {
+      figureEvidence: {
+        status: string
+        consistent: boolean
+        manualReview: string
+        artifactRef: string
+      }
+    }
+    expect(value.figureEvidence.status).toBe('passed')
+    expect(value.figureEvidence.consistent).toBe(true)
+    expect(value.figureEvidence.manualReview).toBe('approved')
+    expect(value.figureEvidence.artifactRef).toBe(`drawing_artifact@${hex('4')}`)
+    const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(text).toContain(`附图证据：figure_acceptance@${hex('7')} → 图 1`)
+    expect(text).toContain('复核：一致 · 检查状态 passed')
+  }, 30_000)
+
+  it('changes the build result when the verification provider is replaced', async () => {
+    const { result } = await buildWithEvidence({ capabilities: 'inconsistent', evidenceGate: 'warning' })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as { figureEvidence: { status: string; consistent: boolean } }
+    expect(value.figureEvidence.status).toBe('failed')
+    expect(value.figureEvidence.consistent).toBe(false)
+    const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(text).toContain('复核：不一致 · 检查状态 failed')
+  }, 30_000)
+
+  it('reports setup_required in the error gate when no provider is composed', async () => {
+    const { result } = await buildWithEvidence({ capabilities: 'none', evidenceGate: 'error' })
+    expect(result.isError).toBe(true)
+    if (!result.isError) throw new Error('expected failure')
+    expect(result.error?.info).toMatchObject({ code: 'setup_required' })
+    const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(text).toContain('patentFigureCapabilities')
   }, 30_000)
 })
 

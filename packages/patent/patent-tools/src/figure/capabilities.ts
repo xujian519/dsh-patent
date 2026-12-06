@@ -1,0 +1,114 @@
+/**
+ * 三项成文复核能力的组合：本包提供检查，`patent-workflow` 提供只读制品读取，
+ * 审批校验复用同一只读存储。
+ *
+ * 组合对象由宿主在成文插件可见的服务领域内发布为 `patentFigureCapabilities`。
+ * 本模块不读 Config、不注册工具，供 `wiring.ts` 与真实 Loader 组合测试共用。
+ * @module @deepseek-ai/dsh-patent-tools/figure/capabilities
+ */
+
+import { artifactRef, canonicalJson, FigureCapabilityError, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureCapabilityProviders,
+  FigureDeliveryRecord,
+  FigureDeliveryRecordRequest,
+  FigureDeliveryRecorder,
+} from '@deepseek-ai/dsh-patent-core'
+import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { appendArtifactChain } from './artifact.ts'
+import { createFigureVerification } from './verification.ts'
+
+/** 组合三项能力的部署配置。 */
+export type FigureCapabilityProviderOptions = {
+  /** 可信审批签发方；不在其中的 receipt 一律拒绝。 */
+  readonly trustedIssuers: readonly string[]
+  /** 部署内控的字高下限（毫米）；复核必须与验收写盘使用同一判据。 */
+  readonly minFontMm?: number
+}
+
+/**
+ * 追加交付链并返回新 artifact；已有链字段必须与本次摘要一致。
+ * @param request - 交付记录请求。
+ * @returns 新 artifact、引用与交付记录摘要。
+ * @throws FigureCapabilityError 已有交付链字段与本次摘要不一致时。
+ */
+function deliveredArtifact(request: FigureDeliveryRecordRequest): {
+  readonly artifact: FigureDeliveryRecordRequest['artifact']
+  readonly record: FigureDeliveryRecord
+} {
+  const requested = {
+    docxSha256: request.docxSha256,
+    deliveryManifestSha256: sha256Hex(request.manifestText),
+    ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
+  } as const
+  const additions: { docxSha256?: string; deliveryManifestSha256?: string; pdfSha256?: string } = {}
+  for (const [field, value] of Object.entries(requested)) {
+    const key = field as keyof typeof additions
+    const existing = request.artifact.chain[field as keyof typeof request.artifact.chain]
+    if (existing === undefined) {
+      additions[key] = value
+      continue
+    }
+    if (existing !== value) {
+      throw new FigureCapabilityError(
+        'content-mismatch',
+        `artifact 的交付链 ${field} 已是 ${existing}，与本次 ${value} 不一致；同一 artifact 不能绑定两次不同交付`,
+      )
+    }
+  }
+  const artifact = Object.keys(additions).length === 0
+    ? request.artifact
+    : appendArtifactChain(request.artifact, additions)
+  return {
+    artifact,
+    record: {
+      artifactRef: artifactRef(artifact),
+      artifactDigest: artifact.digests.artifactDigest,
+      manifestSha256: requested.deliveryManifestSha256,
+      ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
+    },
+  }
+}
+
+/**
+ * 交付记录器：把 DOCX、交付记录与可选 PDF 摘要追加到 artifact 交付链。
+ * @returns 可发布为 `FigureCapabilityProviders.deliveries` 的记录器。
+ */
+export function createFigureDeliveryRecorder(): FigureDeliveryRecorder {
+  return {
+    preview(request: FigureDeliveryRecordRequest): FigureDeliveryRecord {
+      return deliveredArtifact(request).record
+    },
+    async record(request: FigureDeliveryRecordRequest): Promise<FigureDeliveryRecord> {
+      const { artifact, record } = deliveredArtifact(request)
+      try {
+        await putContentAddressed(request.caseDir, 'drawing_artifact', canonicalJson(artifact))
+      } catch (error) {
+        throw new FigureCapabilityError(
+          'artifact-unreadable',
+          /* v8 ignore next -- 制品存储只以 Error 拒绝。 */
+          `交付引用写入失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+      return record
+    },
+  }
+}
+
+/**
+ * 组合能力提供方。
+ * @param options - 可信审批签发方与部署内控判据。
+ * @returns 可直接发布为 `patentFigureCapabilities` 的服务值。
+ */
+export function createFigureCapabilityProviders(
+  options: FigureCapabilityProviderOptions,
+): FigureCapabilityProviders {
+  return {
+    verification: createFigureVerification(
+      options.minFontMm === undefined ? {} : { minFontMm: options.minFontMm },
+    ),
+    artifacts: createAcceptanceArtifactReader(),
+    approvals: createApprovalReceiptVerifier({ trustedIssuers: options.trustedIssuers }),
+    deliveries: createFigureDeliveryRecorder(),
+  }
+}

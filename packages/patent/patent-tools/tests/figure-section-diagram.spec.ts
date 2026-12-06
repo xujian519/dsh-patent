@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSectionDiagram, type CuttingMark, type SectionBreakLine } from '../src/figure/section-diagram.ts'
+import { buildSectionDiagram, layoutSectionDiagram, type CuttingMark, type SectionBreakLine } from '../src/figure/section-diagram.ts'
 import { VectorFigureError } from '../src/figure/vector-figure.ts'
 
 /** 10×10 正方形零件：剖面线的数量、方向与顶点对齐判定的基准。 */
@@ -538,6 +538,70 @@ describe('buildSectionDiagram 引线标号、中心线、字号与非剖切轮�
   })
 })
 
+describe('buildSectionDiagram 引线起点的材料区域归属', () => {
+  /** 20×20 零件，孔环为 4×4 方孔（hatch:none 时只需要轮廓）。 */
+  const PLATE: readonly (readonly [number, number])[] = [[0, 0], [20, 0], [20, 20], [0, 20]]
+  const HOLE: readonly (readonly [number, number])[] = [[8, 4], [12, 4], [12, 8], [8, 8]]
+
+  it('起点不在任何零件内报 invalid_input', () => {
+    const message = errorMessage(() => buildSectionDiagram({
+      parts: [{ outline: SQUARE, hatch: 'none' }],
+      labels: [{ text: '1', at: [20, 5], from: [20, 5] }],
+    }))
+    expect(message).toContain('标号 #1 (20, 5)不在任何零件材料区域内')
+  })
+
+  it('起点落在孔内报 invalid_input', () => {
+    const message = errorMessage(() => buildSectionDiagram({
+      parts: [{ outline: PLATE, holes: [HOLE], hatch: 'none' }],
+      labels: [{ text: '1', at: [16, 6], from: [10, 6] }],
+    }))
+    expect(message).toContain('标号 #1 (10, 6)落在零件 #1 的孔内')
+  })
+
+  it('起点落在封闭空腔内报 invalid_input：空腔与孔同按无材料处理', () => {
+    // 30×20 底板内挖 12×8 的封闭空腔；孔环完全在轮廓内，不是开口槽。
+    const cavity: readonly (readonly [number, number])[] = [[9, 6], [21, 6], [21, 14], [9, 14]]
+    const message = errorMessage(() => buildSectionDiagram({
+      parts: [{ outline: [[0, 0], [30, 0], [30, 20], [0, 20]], holes: [cavity], hatch: 'none' }],
+      labels: [{ text: '1', at: [26, 10], from: [15, 10] }],
+    }))
+    expect(message).toContain('标号 #1 (15, 10)落在零件 #1 的孔内')
+    expect(message).toContain('孔里没有材料')
+  })
+
+  it('起点同时落在两个零件内报 invalid_input', () => {
+    const message = errorMessage(() => buildSectionDiagram({
+      parts: [{ outline: SQUARE, hatch: 'none' }, { outline: SQUARE, hatch: 'none' }],
+      labels: [{ text: '1', at: [20, 5], from: [5, 5] }],
+    }))
+    expect(message).toContain('标号 #1 (5, 5)同时落在零件 #1、#2 的材料区域内')
+  })
+
+  it('起点落在孔边上算材料：引线照常画出', () => {
+    const spec = buildSectionDiagram({
+      parts: [{ outline: PLATE, holes: [HOLE], hatch: 'none' }],
+      labels: [{ text: '1', at: [16, 6], from: [8, 6] }],
+      paddingMm: 0,
+    })
+    const leader = lineElements(spec.body).find(line => line.role === 'leader')
+    expect(leader).toMatchObject({ x1: 8, y1: 6 })
+  })
+
+  it('起点唯一属于其中一个零件时画出该零件的引线', () => {
+    const spec = buildSectionDiagram({
+      parts: [
+        { outline: SQUARE, hatch: 'none' },
+        { outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: 'none' },
+      ],
+      labels: [{ text: '1', at: [14, 5], from: [6, 5] }],
+      paddingMm: 0,
+    })
+    const leader = lineElements(spec.body).find(line => line.role === 'leader')
+    expect(leader).toMatchObject({ x1: 6, y1: 5 })
+  })
+})
+
 describe('buildSectionDiagram 剖面线分组标记', () => {
   /** 直接从图元文本取全部分组号（按出现顺序）。 */
   const groups = (body: string): string[] =>
@@ -737,5 +801,78 @@ describe('buildSectionDiagram 线宽（T-07）', () => {
       paddingMm: 0,
     })
     expect(polygonWidths(spec.body)).toEqual([1.4, 1.4])
+  })
+})
+
+describe('buildSectionDiagram 端子', () => {
+  /** body 中的端子图元（圆点或箭头）。 */
+  function terminalElements(body: string): string[] {
+    return [...body.matchAll(/<(?:circle|polygon)[^>]*data-dsh-role="terminal"[^>]*\/>/g)].map(match => match[0])
+  }
+
+  it('机械剖视材料内默认画圆点', () => {
+    const spec = buildSectionDiagram({ parts: [{ outline: [[0, 0], [40, 0], [40, 25], [0, 25]], label: '1' }] })
+    const terminals = terminalElements(spec.body)
+    expect(terminals).toHaveLength(1)
+    expect(terminals[0]).toContain('<circle')
+    expect(terminals[0]).toContain('r="0.5"')
+  })
+
+  it('薄壁零件改用箭头', () => {
+    const spec = buildSectionDiagram({ parts: [{ outline: [[0, 0], [40, 0], [40, 2], [0, 2]], label: '2' }] })
+    const terminals = terminalElements(spec.body)
+    expect(terminals).toHaveLength(1)
+    expect(terminals[0]).toContain('<polygon')
+  })
+
+  it('没有引线的标号不画端子', () => {
+    const spec = buildSectionDiagram({
+      parts: [{ outline: SQUARE }],
+      labels: [{ text: '3', at: [20, 20] }],
+    })
+    expect(terminalElements(spec.body)).toEqual([])
+  })
+
+  it('引线起点与标号中心重合时不画端子', () => {
+    const spec = buildSectionDiagram({
+      parts: [{ outline: SQUARE }],
+      labels: [{ text: '5', at: [5, 5], from: [5, 5] }],
+    })
+    expect(terminalElements(spec.body)).toEqual([])
+  })
+
+  it('规则为 none 时即使有引线也不画端子', () => {
+    const spec = buildSectionDiagram({
+      parts: [{ outline: SQUARE, label: '1' }],
+      terminal: {
+        rule: { default: 'none' },
+        fallback: 'none',
+        metrics: { dotDiameterMm: 1, arrowLengthMm: 3, arrowWidthMm: 1 },
+      },
+    })
+    expect(terminalElements(spec.body)).toEqual([])
+  })
+
+  it('端子尺寸可由调用方覆盖', () => {
+    const spec = buildSectionDiagram({
+      parts: [{ outline: [[0, 0], [40, 0], [40, 25], [0, 25]], label: '1' }],
+      terminal: {
+        rule: { default: 'dot' },
+        fallback: 'none',
+        metrics: { dotDiameterMm: 2, arrowLengthMm: 3, arrowWidthMm: 1 },
+      },
+    })
+    expect(terminalElements(spec.body)[0]).toContain('r="1"')
+  })
+
+  it('端子压到其它零件轮廓时进入布局失败项', () => {
+    const layout = layoutSectionDiagram({
+      parts: [
+        { outline: [[0, 0], [40, 0], [40, 10], [0, 10]], hatch: 'none' },
+        { outline: [[20.3, 0], [30, 0], [30, 10], [20.3, 10]], hatch: 'none' },
+      ],
+      labels: [{ text: '4', at: [35, 5], from: [19.9, 5] }],
+    })
+    expect(layout.terminalFindings?.map(finding => finding.code)).toEqual(['terminal-over-outline'])
   })
 })

@@ -5,6 +5,13 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/render-check-findings
  */
 
+import { aggregateFigureStatus } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureAssessmentIssue,
+  FigureCheckOutcome,
+  FigureCheckReport,
+  FigureFinding,
+} from '@deepseek-ai/dsh-patent-core'
 import { segmentDistance, segmentsCrossProperly } from './geometry.ts'
 import { angleFromHorizontal, axisDeviationDeg, isNearParallel } from './leader-geometry.ts'
 import { boundsOfPoints } from './mm-primitives.ts'
@@ -15,6 +22,7 @@ import {
   LEADER_ROLE,
   quadCorners,
   scanSvg,
+  TERMINAL_ROLE,
   textQuad,
 } from './render-check-scan.ts'
 import type { BoundsBox, DrawnSegment, Occluder, Point, Poly, Scan, ScannedText, Segment, SubPath } from './render-check-scan.ts'
@@ -35,6 +43,7 @@ export type RenderCheckKind =
   | 'leader-crossing'
   | 'leader-angle'
   | 'leader-over-hatch'
+  | 'label-gap'
   | 'font-below-minimum'
   | 'ink-outside-canvas'
   | 'sheet-underfill'
@@ -50,6 +59,19 @@ export type InkBounds = {
   readonly maxX: number
   /** 最大 Y。 */
   readonly maxY: number
+}
+
+/**
+ * 一条引线的源图净距量测：非部件端到同组标号文字框边的最短距离（毫米）。
+ *
+ * 引线与标号按 `data-annotation-id` 配对；同一组里的文字都参与取最近。没有该属性
+ * 的外部 SVG 不猜测配对，量测为空。
+ */
+export type LabelGapMeasurement = {
+  /** 关联到的标号文字内容。 */
+  readonly text: string
+  /** 引线端到该文字占位框边的最短距离（毫米，源图口径）。 */
+  readonly gapMm: number
 }
 
 /** 一条复核发现。 */
@@ -82,6 +104,8 @@ export type RenderCheckReport = {
   readonly orientationDeg: readonly { readonly orientationDeg: number; readonly count: number }[]
   /** 最小字高（毫米，根坐标系下文字占位框的高；无文字时 undefined）。 */
   readonly minFontMm?: number
+  /** 每条引线到最近标号文字框边的源图净距（毫米）；无引线时为空数组。 */
+  readonly labelGaps: readonly LabelGapMeasurement[]
   /** 发现的问题（无问题为空数组）。 */
   readonly findings: readonly RenderCheckFinding[]
 }
@@ -114,6 +138,12 @@ const OVERLAP_MIN_MM = 0.2
  * 1.5 毫米约为 3.5 毫米字号下字身与图线之间可读空白的下限。
  */
 const DEFAULT_TEXT_CLEARANCE_MM = 1.5
+/**
+ * 源图标号净距的默认容差（毫米）：配置 1.0 毫米时允许 0.8–1.2 毫米。
+ *
+ * 容差覆盖 SVG 三位小数取整与字形宽度估算的少量偏差，不用于放宽排版目标。
+ */
+export const DEFAULT_LABEL_GAP_TOLERANCE_MM = 0.2
 /**
  * 引线交叉复核的引线数上限：超过它就不再两两判定，改报 `not-measured`。
  *
@@ -171,6 +201,31 @@ export const RENDER_CLEARANCE_MM: Readonly<Record<string, number>> = {
  */
 export function clearanceMmForFigure(figureType: string): number {
   return RENDER_CLEARANCE_MM[figureType] ?? 0
+}
+
+/** 规范图型 id 到净距下限的映射；与 {@link RENDER_CLEARANCE_MM} 同一口径。 */
+const DRAWING_TYPE_CLEARANCE_MM: Readonly<Record<string, number>> = {
+  'mechanical.section': 1.5,
+  'mechanical.structure': 1.5,
+  'software.flow': 1.5,
+  'software.state': 1.5,
+  'system.block': 0.5,
+  'system.hierarchy': 0.5,
+  'dot.raw': 0.5,
+  'template.generic': 0.5,
+  'electrical.circuit': 0.7,
+  'electrical.plot': 0.9,
+  'software.sequence': 0.7,
+  'appearance.view': 0,
+}
+
+/**
+ * 规范图型 id 对应的净距下限；未知图型返回 0。
+ * @param typeId - 注册表规范图型 id。
+ * @returns 净距（毫米），0 表示不判净距。
+ */
+export function clearanceMmForDrawingType(typeId: string): number {
+  return DRAWING_TYPE_CLEARANCE_MM[typeId] ?? 0
 }
 /** 判定线段同一位置时的坐标容差（毫米，遮挡切分用）。 */
 const SPLIT_TOLERANCE = 1e-9
@@ -327,6 +382,98 @@ function quadSegmentDistance(quad: GlyphQuad, segment: Segment): number {
     best = Math.min(best, segmentDistance({ x1: from[0], y1: from[1], x2: to[0], y2: to[1] }, segment))
   }
   return best
+}
+
+/** 点是否落在仿射矩形内（含边界）。 */
+function quadContains(quad: GlyphQuad, point: Point): boolean {
+  const { origin, edgeWidth: width, edgeHeight: height } = quad
+  const determinant = width[0] * height[1] - width[1] * height[0]
+  if (determinant === 0) return false
+  const dx = point[0] - origin[0]
+  const dy = point[1] - origin[1]
+  const alpha = (dx * height[1] - dy * height[0]) / determinant
+  const beta = (width[0] * dy - width[1] * dx) / determinant
+  return alpha >= 0 && alpha <= 1 && beta >= 0 && beta <= 1
+}
+
+/** 点到仿射矩形边的最短距离（毫米）；点在框内时为 0。 */
+function pointQuadDistance(quad: GlyphQuad, point: Point): number {
+  if (quadContains(quad, point)) return 0
+  const corners = quadCorners(quad)
+  let best = Number.POSITIVE_INFINITY
+  for (let index = 0; index < corners.length; index += 1) {
+    const from = corners[index] as Point
+    const to = corners[(index + 1) % corners.length] as Point
+    const degenerate = { x1: point[0], y1: point[1], x2: point[0], y2: point[1] }
+    best = Math.min(best, segmentDistance(degenerate, { x1: from[0], y1: from[1], x2: to[0], y2: to[1] }))
+  }
+  return best
+}
+
+/**
+ * 量测每条引线非部件端到同组标号文字框边的源图净距。
+ *
+ * 引线两端里靠近文字的一端就是非部件端：另一端落在零件轮廓上，按放置几何离标号
+ * 更远。引线与标号按 `data-annotation-id` 配对，同组文字都参与取最近；没有该属性
+ * 的外部 SVG 不猜测配对。
+ * @param texts - 图面上的文字。
+ * @param drawn - 图元线段及其来源。
+ * @returns 每条可关联引线一条量测；没有同组文字时为空数组。
+ */
+function labelGapMeasurements(
+  texts: readonly ScannedText[],
+  drawn: readonly DrawnSegment[],
+): LabelGapMeasurement[] {
+  const textsByAnnotation = new Map<string, [ScannedText, ...ScannedText[]]>()
+  for (const text of texts) {
+    if (text.annotationId === undefined) continue
+    const bucket = textsByAnnotation.get(text.annotationId)
+    if (bucket === undefined) textsByAnnotation.set(text.annotationId, [text])
+    else bucket.push(text)
+  }
+  const measurements: LabelGapMeasurement[] = []
+  for (const item of drawn) {
+    if (!item.leader || item.annotationId === undefined) continue
+    const group = textsByAnnotation.get(item.annotationId)
+    if (group === undefined) continue
+    const { x1, y1, x2, y2 } = item.segment
+    const measure = (text: ScannedText): LabelGapMeasurement => {
+      const quad = textQuad(text)
+      return {
+        text: text.content,
+        gapMm: Math.min(pointQuadDistance(quad, [x1, y1]), pointQuadDistance(quad, [x2, y2])),
+      }
+    }
+    const [first, ...rest] = group
+    let nearest = measure(first)
+    for (const text of rest) {
+      const candidate = measure(text)
+      if (candidate.gapMm < nearest.gapMm) nearest = candidate
+    }
+    measurements.push(nearest)
+  }
+  return measurements
+}
+
+/**
+ * 源图标号净距超出容差的发现。
+ * @param measurements - 各引线的源图净距。
+ * @param labelGapMm - 配置的源图净距（毫米）。
+ * @param toleranceMm - 容差（毫米）。
+ * @returns 超出容差的发现，一项对应一条引线。
+ */
+function labelGapFindings(
+  measurements: readonly LabelGapMeasurement[],
+  labelGapMm: number,
+  toleranceMm: number,
+): RenderCheckFinding[] {
+  return measurements
+    .filter(measurement => Math.abs(measurement.gapMm - labelGapMm) > toleranceMm)
+    .map(measurement => ({
+      check: 'label-gap',
+      message: `标号「${measurement.text}」的引线非部件端距文字框边 ${String(Math.round(measurement.gapMm * 100) / 100)} 毫米，`
+        + `超出源图净距 ${String(labelGapMm)} ± ${String(toleranceMm)} 毫米的容差：调整标号位置或引线长度`,
+    }))
 }
 
 /**
@@ -842,6 +989,50 @@ export function blockingFindings(report: RenderCheckReport): RenderCheckFinding[
   return report.findings.filter(finding => finding.check !== 'not-measured' && finding.advisory !== true)
 }
 
+/**
+ * 把渲染复核报告投影为四态报告：`blocking` 判 `failed`，`advisory` 不改变状态，
+ * `not-measured` 记入评估缺口并判 `not_assessed`。
+ *
+ * `not-measured` 只声明哪些事实没有量测，不是图面缺陷，因此不进入 `findings`，
+ * 也不按 `blocking` 阻断生成；但它同样不能当作通过——报告里没有 `not-measured`
+ * 时，「未发现缺陷」才等于逐类量测过。`manual` 由 `aggregateFigureStatus` 统一
+ * 映射为 `not_assessed`，本函数不产生该档发现。
+ * @param report - 渲染复核报告。
+ * @returns 四态报告；状态是门禁唯一读取的结论。
+ */
+export function renderCheckReport(report: RenderCheckReport): FigureCheckReport {
+  const findings: FigureFinding[] = []
+  const assessmentIssues: FigureAssessmentIssue[] = []
+  for (const finding of report.findings) {
+    if (finding.check === 'not-measured') {
+      assessmentIssues.push({ code: 'not-measured', check: finding.check, message: finding.message })
+      continue
+    }
+    findings.push({
+      check: finding.check,
+      severity: finding.advisory === true ? 'advisory' : 'blocking',
+      message: finding.message,
+    })
+  }
+  const outcomes: FigureCheckOutcome[] = [{
+    check: 'render-check',
+    status: assessmentIssues.length === 0 ? 'passed' : 'not_assessed',
+  }]
+  const status = aggregateFigureStatus(outcomes, findings)
+  const blocking = findings.filter(finding => finding.severity === 'blocking').length
+  const advisory = findings.length - blocking
+  const notes: string[] = []
+  if (blocking > 0) notes.push(`发现 ${String(blocking)} 个阻断级图面问题`)
+  if (assessmentIssues.length > 0) notes.push(`${String(assessmentIssues.length)} 项事实未量测或只作近似`)
+  if (advisory > 0) notes.push(`${String(advisory)} 条提示级发现`)
+  return {
+    status,
+    findings,
+    assessmentIssues,
+    summary: notes.length === 0 ? '未发现图面缺陷。' : `${notes.join('；')}。`,
+  }
+}
+
 /** 线段端点的模型可读写法（毫米，两位小数）。 */
 function segmentText(segment: Segment): string {
   return `(${segment.x1.toFixed(2)}, ${segment.y1.toFixed(2)})→(${segment.x2.toFixed(2)}, ${segment.y2.toFixed(2)})`
@@ -984,7 +1175,9 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
  * @param svg - 完整 SVG 文本。
  * @param options - 安全校验上限（字节）；`textClearanceMm` 为标号净距（毫米，默认
  * {@link DEFAULT_TEXT_CLEARANCE_MM}，`0` 关闭该判据）；`minSheetFillRatio` 为版面
- * 利用率下限（0–1，省略或 `0` 关闭该判据，命中只报提示级发现）。
+ * 利用率下限（0–1，省略或 `0` 关闭该判据，命中只报提示级发现）；`labelGapMm` 为
+ * 引线端到标号文字框边的源图净距（毫米），给出后按 `labelGapToleranceMm`
+ * （缺省 {@link DEFAULT_LABEL_GAP_TOLERANCE_MM}）判定并报告 `label-gap`。
  * @returns 量测值与发现的问题。
  * @throws SvgAnnotateError 输入未通过 {@link assertSafeSvg} 时。
  */
@@ -995,6 +1188,8 @@ export function checkFigureRendering(
     textClearanceMm?: number
     minFontMm?: number
     minSheetFillRatio?: number
+    labelGapMm?: number
+    labelGapToleranceMm?: number
   } = {},
 ): RenderCheckReport {
   assertSafeSvg(svg, options.maxBytes ?? DEFAULT_SVG_MAX_BYTES)
@@ -1011,14 +1206,19 @@ export function checkFigureRendering(
   // 中心线不展开就只是一条长线段，点划签名与「被实线覆盖」都看不出来。
   const pieces: Segment[] = []
   for (const shape of scan.shapes) {
+    const terminal = shape.role === TERMINAL_ROLE
     for (const subpath of shape.subpaths) {
       const segments = subpathSegments(subpath)
       drawn.push(...segments.map(segment => ({
         segment,
         order: shape.order,
         leader: shape.role === LEADER_ROLE,
+        terminal,
+        ...(shape.annotationId === undefined ? {} : { annotationId: shape.annotationId }),
         ...(shape.group === undefined ? {} : { group: shape.group }),
       })))
+      // 端子是实心符号，不算图线：不参与遮挡、轮廓叠压与剖面线分组判定。
+      if (terminal) continue
       // 不透明填充的闭合轮廓遮挡更早绘制的图元；开放子路径的填充按闭合处理，故不列入。
       if (shape.occludes && subpath.closed) occluders.push({ points: subpath.points, order: shape.order })
       if (subpath.closed) {
@@ -1036,6 +1236,9 @@ export function checkFigureRendering(
     }
   }
 
+  // 端子是实心圆点或箭头：它的折线轮廓不是图线，不能参与引线角度、净距与贯穿判定。
+  const lineDrawn = drawn.filter(item => !item.terminal)
+  const labelGaps = labelGapMeasurements(scan.texts, lineDrawn)
   const findings: RenderCheckFinding[] = []
   if (scan.unmeasured.length > 0) {
     findings.push({
@@ -1044,15 +1247,23 @@ export function checkFigureRendering(
     })
   }
   const hatchLines = hatchSegments(outlines, openNonLeader)
-  findings.push(...leaderCrossingFindings(drawn))
-  findings.push(...leaderAngleFindings(drawn, hatchLines))
-  findings.push(...leaderOverHatchFindings(drawn, hatchLines))
+  findings.push(...leaderCrossingFindings(lineDrawn))
+  findings.push(...leaderAngleFindings(lineDrawn, hatchLines))
+  findings.push(...leaderOverHatchFindings(lineDrawn, hatchLines))
+  const labelGapMm = options.labelGapMm
+  if (labelGapMm !== undefined && Number.isFinite(labelGapMm) && labelGapMm >= 0) {
+    const tolerance = options.labelGapToleranceMm
+    const toleranceMm = tolerance !== undefined && Number.isFinite(tolerance) && tolerance >= 0
+      ? tolerance
+      : DEFAULT_LABEL_GAP_TOLERANCE_MM
+    findings.push(...labelGapFindings(labelGaps, labelGapMm, toleranceMm))
+  }
   const crossed = new Set<number>()
   scan.texts.forEach((text, index) => {
     const quad = textQuad(text)
     // 边标签与它自己的边同组：Graphviz 把边标签放在边旁，二者共用一段文字框，
     // 这不是「标签压到别的线」的缺陷。跨组仍判——那才是真正的压线。
-    const hit = drawn.some(item => !(sameGroup(text, item) && item.group?.kind === 'edge')
+    const hit = lineDrawn.some(item => !(sameGroup(text, item) && item.group?.kind === 'edge')
       && visiblePieces(item, occluders)
         .some(piece => quadCrossedBySegment(quad, [piece.x1, piece.y1], [piece.x2, piece.y2])))
     if (!hit) return
@@ -1064,7 +1275,7 @@ export function checkFigureRendering(
   })
   findings.push(...textClearanceFindings(
     scan.texts,
-    drawn,
+    lineDrawn,
     occluders,
     options.textClearanceMm ?? DEFAULT_TEXT_CLEARANCE_MM,
     crossed,
@@ -1092,7 +1303,7 @@ export function checkFigureRendering(
     strokeCounts.set(width, (strokeCounts.get(width) ?? 0) + 1)
   }
   const orientationCounts = new Map<number, number>()
-  for (const item of drawn) {
+  for (const item of lineDrawn) {
     const key = Math.round(angleFromHorizontal(item.segment) * 10) / 10
     orientationCounts.set(key, (orientationCounts.get(key) ?? 0) + 1)
   }
@@ -1123,6 +1334,7 @@ export function checkFigureRendering(
     ...(scan.heightMm === undefined ? {} : { heightMm: scan.heightMm }),
     textCount: scan.texts.length,
     ...(fontHeightsMm.length === 0 ? {} : { minFontMm: Math.min(...fontHeightsMm) }),
+    labelGaps,
     strokeWidthMm: [...strokeCounts]
       .map(([stroke, count]) => ({ widthMm: stroke, count }))
       .sort((left, right) => left.widthMm - right.widthMm),

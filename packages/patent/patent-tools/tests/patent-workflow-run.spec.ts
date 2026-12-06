@@ -68,7 +68,7 @@ globalStageHandlerRegistry.register({
       figure_consistency_report: '附图标记一致性检查：本用例不适用。',
       figure_consistency_passed: true,
       figure_consistency_findings: [],
-      figure_consistency_scope: 'not-applicable',
+      figure_consistency_scope: 'not_applicable',
     }
   },
 })
@@ -243,6 +243,30 @@ describe('patent_workflow_run', () => {
       expect(stages.find(stage => stage.stageId === stageId)?.degraded, stageId).toBe(false)
     }
     expect(stages.find(stage => stage.stageId === 'extract_problem')?.output).toContain('problem_insight')
+  })
+
+  it('附图分析 JSON 不符合 schema 时阶段降级，工作流不判完成', async () => {
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: fakeSearch,
+      approveStageGates: true,
+      approval: () => ({ policyOf: () => 'ask', request: async () => 'allowed-once' }),
+    })
+    const value = (await tool.execute(
+      {
+        manifestId: 'patent_disclosure_v1',
+        input: 'technical disclosure',
+        figureFiles: ['fig1.svg'],
+      },
+      toolExec(true),
+    )) as PatentWorkflowRunOutput
+    expect(value.interruptNote).toBeUndefined()
+    const stages = (value.stages ?? []) as WorkflowStageResult[]
+    const parse = stages.find(stage => stage.stageId === 'figure_analysis_parse')
+    expect(parse?.degraded).toBe(true)
+    expect(parse?.output).toContain('figure_analysis 不符合 schema')
+    expect(value.degradedSteps).toContain('figure_analysis_parse')
+    expect(value.completed).toBe(false)
   })
 
   it('runs the manifest through ctx.patentWorkflow and leaves event appending to it', async () => {

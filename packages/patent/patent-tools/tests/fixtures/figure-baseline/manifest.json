@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "recordedAt": "2026-12-05",
+  "tolerances": {
+    "equivalent": {
+      "vectorMm": 1e-9,
+      "dotPt": 0.01,
+      "structureAnchorMm": 0.5,
+      "sectionSourceMm": 0
+    },
+    "terminal": {
+      "dotDiameterMm": 1,
+      "arrowLengthMm": 3,
+      "arrowWidthMm": 1,
+      "thinWallMaxMm": 3
+    },
+    "gap": {
+      "leaderLabelToleranceMm": 0.2,
+      "clearanceMm": {
+        "cross_section": 1.5,
+        "structure": 1.5,
+        "flowchart": 1.5,
+        "state_diagram": 1.5,
+        "block_diagram": 0.5,
+        "component_hierarchy": 0.5,
+        "raw_dot": 0.5,
+        "template": 0.5,
+        "circuit": 0.7,
+        "plot": 0.9,
+        "sequence_diagram": 0.7,
+        "appearance_view": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "vector-circuit-minimal",
+      "entry": "vector",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "vector-cross-section-complete",
+      "entry": "vector",
+      "coverage": "complete",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "vector-plot-boundary",
+      "entry": "vector",
+      "coverage": "boundary",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "vector-sequence-invalid",
+      "entry": "vector",
+      "coverage": "invalid",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-flowchart-minimal",
+      "entry": "dot",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-block-complete",
+      "entry": "dot",
+      "coverage": "complete",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-hierarchy-boundary",
+      "entry": "dot",
+      "coverage": "boundary",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-raw-invalid",
+      "entry": "dot",
+      "coverage": "invalid",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-panels",
+      "entry": "dot",
+      "coverage": "complete",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-family-continuation",
+      "entry": "dot",
+      "coverage": "complete",
+      "tool": "generate_patent_figure",
+      "seededNumerals": [
+        { "componentId": "housing", "label": "壳体", "numeral": "100", "figureNumbers": [1] }
+      ]
+    },
+    {
+      "id": "dot-landing-cnipa",
+      "entry": "dot",
+      "coverage": "boundary",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-cli-engine",
+      "entry": "dot",
+      "coverage": "boundary",
+      "tool": "generate_patent_figure",
+      "renderer": "graphviz-cli",
+      "requires": "graphviz-cli"
+    },
+    {
+      "id": "dot-text-to-path",
+      "entry": "dot",
+      "coverage": "complete",
+      "tool": "generate_patent_figure",
+      "outlineText": true,
+      "requires": "inkscape"
+    },
+    {
+      "id": "structure-minimal",
+      "entry": "structure",
+      "coverage": "minimal",
+      "tool": "generate_structure_figure",
+      "recorded": "recorded/structure-minimal"
+    },
+    {
+      "id": "structure-complete",
+      "entry": "structure",
+      "coverage": "complete",
+      "tool": "generate_structure_figure",
+      "recorded": "recorded/structure-complete"
+    },
+    {
+      "id": "structure-boundary",
+      "entry": "structure",
+      "coverage": "boundary",
+      "tool": "generate_structure_figure",
+      "recorded": "recorded/structure-boundary"
+    },
+    {
+      "id": "structure-invalid",
+      "entry": "structure",
+      "coverage": "invalid",
+      "tool": "generate_structure_figure",
+      "recorded": "recorded/structure-invalid"
+    },
+    {
+      "id": "section-minimal",
+      "entry": "section-source",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure",
+      "sectionSource": true,
+      "recorded": "recorded/section-minimal"
+    },
+    {
+      "id": "section-complete",
+      "entry": "section-source",
+      "coverage": "complete",
+      "tool": "generate_patent_figure",
+      "sectionSource": true,
+      "recorded": "recorded/section-complete"
+    },
+    {
+      "id": "section-boundary",
+      "entry": "section-source",
+      "coverage": "boundary",
+      "tool": "generate_patent_figure",
+      "sectionSource": true,
+      "recorded": "recorded/section-boundary"
+    },
+    {
+      "id": "section-invalid",
+      "entry": "section-source",
+      "coverage": "invalid",
+      "tool": "generate_patent_figure",
+      "sectionSource": true,
+      "recorded": "recorded/section-invalid"
+    }
+  ]
+}

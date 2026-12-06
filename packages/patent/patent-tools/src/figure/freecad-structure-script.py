@@ -41,6 +41,11 @@ TEMPLATE_FILENAME = PARAMS["templateFilename"]
 TRANSIENT_DIRNAME = PARAMS["transientDirname"]
 NUMERAL_FONT_SIZE = float(PARAMS["numeralFontSize"])
 LEADER_OFFSET = float(PARAMS["leaderOffset"])
+TERMINAL = PARAMS["terminal"]
+TERMINAL_STYLE = TERMINAL["style"]
+TERMINAL_DOT_RADIUS = float(TERMINAL["dotDiameterMm"]) / 2.0
+TERMINAL_ARROW_LENGTH = float(TERMINAL["arrowLengthMm"])
+TERMINAL_ARROW_WIDTH = float(TERMINAL["arrowWidthMm"])
 # 标号候选：绕首选方向每 30° 试一圈（12 个方向），每个方向再按三档距离外推。
 CALLOUT_DIRECTION_STEPS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]
 CALLOUT_DISTANCE_SCALES = [1.0, 1.6, 2.4]
@@ -316,7 +321,38 @@ def choose_callout_position(anchor_x, anchor_y, numeral, preferred_x, preferred_
     return None
 
 
-def callout_fragments(project_point, canvas_extent, part_rects):
+def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y):
+    """
+    引线端子：按图型规则画实心圆点或箭头（GB/T 4458.2-2003 §4.4）。
+
+    圆点以锚点为圆心；箭头的箭尖也在锚点，箭尾沿引线方向外移一个箭头长度。
+    结构线稿没有材料区域，端子样式由调用方按图型的 default 规则给出；`none`
+    时不画。样式值不在三者之内即报错，避免静默丢端子。
+    """
+    if TERMINAL_STYLE == "none":
+        return []
+    if TERMINAL_STYLE == "dot":
+        return [
+            '<circle cx="%s" cy="%s" r="%s" fill="#000000" stroke="none" data-dsh-role="terminal"/>'
+            % (fmt(anchor_x), fmt(anchor_y), fmt(TERMINAL_DOT_RADIUS))
+        ]
+    if TERMINAL_STYLE == "arrow":
+        base_x = anchor_x + unit_x * TERMINAL_ARROW_LENGTH
+        base_y = anchor_y + unit_y * TERMINAL_ARROW_LENGTH
+        perp_x, perp_y = -unit_y, unit_x
+        half = TERMINAL_ARROW_WIDTH / 2.0
+        return [
+            '<polygon points="%s,%s %s,%s %s,%s" fill="#000000" stroke="none" data-dsh-role="terminal"/>'
+            % (
+                fmt(anchor_x), fmt(anchor_y),
+                fmt(base_x + perp_x * half), fmt(base_y + perp_y * half),
+                fmt(base_x - perp_x * half), fmt(base_y - perp_y * half),
+            )
+        ]
+    raise RuntimeError("未知端子样式：%s" % TERMINAL_STYLE)
+
+
+def callout_fragments(project_point, canvas_extent, part_rects, view_name):
     """
     把件号投影到画布并为每个标号选位置、画引线与数字（y-down 画布帧）。
 
@@ -334,6 +370,9 @@ def callout_fragments(project_point, canvas_extent, part_rects):
 
     包围盒一律用 (min_x, max_x, min_y, max_y)（与 projected_bounds 同序）；
     part_rects 里的矩形用 (min_x, min_y, max_x, max_y)（与 rects_overlap 同序）。
+
+    每个锚点带视图名与可见性。脚本没有逐视图消隐（HLR）结论，故先记
+    not_assessed；渲染器（TS 侧）注入证据后回写同一字段，绝不把未核对写成可见。
 
     返回 (svg_片段列表, 锚点信息列表, 扩展包围盒, 警告列表)，包围盒同序。
     """
@@ -381,6 +420,7 @@ def callout_fragments(project_point, canvas_extent, part_rects):
             'stroke-width="%s" fill="none" data-dsh-role="leader"/>'
             % (fmt(anchor_x), fmt(anchor_y), fmt(end_x), fmt(end_y), fmt(STROKE_WIDTH))
         )
+        fragments.extend(terminal_fragment(anchor_x, anchor_y, dir_x, dir_y))
         fragments.append(number_text(text_x, text_y, callout["numeral"]))
         # 按数字真实占位框外扩画布，多位标号不会被右缘裁掉。
         min_x = min(min_x, box_x - half_w)
@@ -395,6 +435,8 @@ def callout_fragments(project_point, canvas_extent, part_rects):
                 "modelPath": None if owner is None else MODEL_PATHS[owner],
                 "point3d": [px, py, pz],
                 "point2d": [round(anchor_x, 4), round(anchor_y, 4)],
+                "view": view_name,
+                "visibility": "not_assessed",
             }
         )
     return fragments, anchors, (min_x, max_x, min_y, max_y), warnings
@@ -724,7 +766,7 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
         return projected.x - c_x + dx, -(projected.y - c_y) + dy
 
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
-        project_point, (min_x, max_x, min_y, max_y), rects
+        project_point, (min_x, max_x, min_y, max_y), rects, view_name
     )
     min_x = min(min_x, extent[0] - CANVAS_PADDING)
     max_x = max(max_x, extent[1] + CANVAS_PADDING)
@@ -769,7 +811,7 @@ def build_view_svg(view, shapes, view_name):
 
     canvas_extent = (bbox[0] - c_x, bbox[1] - c_x, -(bbox[3] - c_y), -(bbox[2] - c_y))
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
-        project_point, canvas_extent, part_rects_in_canvas(part_bounds, center)
+        project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name
     )
     marker_svg, marker_extent = detail_marking_fragments(view, center, view_name)
     if marker_extent is not None:

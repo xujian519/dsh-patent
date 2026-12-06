@@ -8,17 +8,19 @@
  */
 
 /** Version of the artifact subpath API; bump when its exported names or semantics change. */
-export const ARTIFACT_API_VERSION = 1
+export const ARTIFACT_API_VERSION = 3
 
 export {
   ARTIFACT_NAMES,
   ArtifactError,
   artifactDigest,
+  artifactDigestFull,
   artifactRef,
   getArtifact,
   listArtifacts,
   parseArtifactRef,
   putArtifact,
+  putContentAddressed,
 } from './store.ts'
 export type {
   ArtifactErrorCode,
@@ -32,6 +34,14 @@ export {
   collectStageArtifacts,
   createArtifactCollector,
 } from './collect.ts'
+export { createAcceptanceArtifactReader } from './acceptance-reader.ts'
+export {
+  createApprovalReceiptVerifier,
+  putApprovalReceipt,
+  readApprovalReceipt,
+  verifyApprovalReceipt,
+} from './review.ts'
+export type { ApprovalReceiptVerifierOptions, StoredApprovalVerification } from './review.ts'
 export type {
   ArtifactCollector,
   ArtifactCollectorOptions,

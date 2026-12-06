@@ -112,3 +112,25 @@ export function createVizWasmRenderer(deps: VizWasmRendererDeps = {}): (spec: Gr
  * @returns 与 CLI 渲染器同契约的渲染结果。
  */
 export const renderWithVizWasm: (spec: GraphvizRenderSpec) => Promise<GraphvizRenderOutcome> = createVizWasmRenderer()
+
+/** Graphviz `json` 布局渲染函数。 */
+export type VizLayoutRenderer = (dot: string, engine: string) => Promise<string>
+
+/**
+ * 构造 Graphviz `json` 布局渲染函数；供 PDIR-G 求解使用。
+ *
+ * 输出是 Graphviz 的绘制指令 JSON，不写盘；调用方按同一 DOT 与引擎解析布局。
+ * @param deps - 可选加载器覆盖（测试注入）。
+ * @returns 把 DOT 渲染为 json 文本的函数。
+ * @throws Error 内置引擎加载或渲染失败时（调用方按图型映射为求解失败）。
+ */
+export function createVizLayoutRenderer(deps: VizWasmRendererDeps = {}): VizLayoutRenderer {
+  const loadViz = deps.loadViz ?? loadVizInstance
+  return async (dot, engine) => {
+    const viz = await loadViz()
+    return viz.renderString(dot, { format: 'json', engine })
+  }
+}
+
+/** 默认 Graphviz `json` 布局渲染函数。 */
+export const renderVizLayout: VizLayoutRenderer = createVizLayoutRenderer()

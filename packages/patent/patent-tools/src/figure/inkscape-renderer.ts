@@ -17,6 +17,11 @@
  * 的要么是原图、要么是完整的转换产物。期限、取消与失败归类与 graphviz-renderer 共用
  * subprocess-render。
  *
+ * 关联标识另有第二路径：`<text>` 变成 `<path>` 后元素属性会丢失，转换前从元素属性与
+ * 既有根 `<metadata>` 读出的身份在丢失时回写到根 `<metadata>` 映射表（见
+ * `svg-identity-metadata.ts`）。转换产物新增或改写身份，或两路字段不一致，都按
+ * 转换失败处理，不交出一张无法回溯的图。
+ *
  * 导出始终按**页面**范围（`--export-area-page`）：落版后的附图页就是幅面本身，
  * 按图形范围裁切会丢掉页边距。
  * @module @deepseek-ai/dsh-patent-tools/figure/inkscape-renderer
@@ -31,6 +36,11 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { measureInkBounds } from './render-check.ts'
 import type { InkBounds } from './render-check.ts'
 import { findCaptionMetadata, insertCaptionMetadata } from './svg-caption-metadata.ts'
+import {
+  insertSvgIdentityMetadata,
+  readSvgIdentities,
+  sameSvgIdentity,
+} from './svg-identity-metadata.ts'
 import {
   describeRenderFailure,
   describeRenderThrow,
@@ -233,6 +243,10 @@ function inkscapeExitFailure(args: {
  * 纯 SVG 导出去掉 Inkscape 专有属性，文字转路径去掉字体依赖；画布尺寸、坐标与
  * 线宽原样保留（本机 Inkscape 1.4.4 实测：66×40mm 画布与 `stroke-width="0.25"`
  * 的输出与输入逐值一致）。
+ *
+ * 文字元素被替换后，原先写在 `<text>` 上的 `data-dsh-*` 会消失；丢失的身份按转换前
+ * 的元素属性与既有映射表写入根 `<metadata>`，使标号、引线与部件仍可关联。源图两路
+ * 不一致、产物改写或新增身份时报 `render_failed`，原文件保持不变。
  * @param subprocess - 注入的 subprocess 服务（本模块只用 spawn）。
  * @param spec - 待转换的 SVG 路径与取消信号。
  * @param options - Inkscape 路径覆盖与转换超时。
@@ -254,6 +268,8 @@ export async function outlineSvgText(
   let workDir: string | undefined
   let deadline: SpawnDeadline | undefined
   try {
+    // 源图自身两路关联标识就不一致时，转换只会把矛盾带到交付物，故在启动子进程前拒绝。
+    const sourceIdentities = readSvgIdentities(original)
     // 期限自子进程启动前开始计，不含建临时目录的时间（与 freecad-renderer 同序）：
     // 预算极小时报的应是「渲染超时」，而不是建目录失败式的「调用失败」。
     workDir = await mkdtemp(join(tmpdir(), 'dsh-outline-'))
@@ -284,6 +300,25 @@ export async function outlineSvgText(
     if (evidence !== undefined && findCaptionMetadata(outlined) === undefined) {
       outlined = insertCaptionMetadata(outlined, evidence)
     }
+    // 文字转路径会把承载标号的 <text> 换成 <path>，其关联属性随之丢失；组件组与
+    // 引线等既有元素通常保留。只要有一条身份丢失，就按转换前的完整集合重写根
+    // <metadata> 映射表，让标号、引线与部件的关联仍可回读。产物新增或改写身份，
+    // 或同一实体在两路里字段不同，都说明转换不可信，拒绝写回。
+    const preserved = readSvgIdentities(outlined)
+    const conflict = preserved.find(identity => sourceIdentities.some(
+      source => source.id === identity.id && !sameSvgIdentity(source, identity),
+    ))
+    if (conflict !== undefined) {
+      return { ok: false, code: 'render_failed', error: `Inkscape 转换产物的关联标识 ${conflict.id} 与原文不一致` }
+    }
+    const unexpected = preserved.find(identity => !sourceIdentities.some(source => source.id === identity.id))
+    if (unexpected !== undefined) {
+      return { ok: false, code: 'render_failed', error: `Inkscape 转换产物出现原图没有的关联标识 ${unexpected.id}` }
+    }
+    const lost = sourceIdentities.filter(
+      source => !preserved.some(identity => sameSvgIdentity(source, identity)),
+    )
+    if (lost.length > 0) outlined = insertSvgIdentityMetadata(outlined, sourceIdentities)
     try {
       assertSafeSvg(outlined, DEFAULT_SVG_MAX_BYTES)
     } catch (error) {

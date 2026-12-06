@@ -374,6 +374,9 @@ describe('registerPatentTools 缺省配置', () => {
     expect(figure?.exportFigure).toBeUndefined()
     expect(figure?.sectionSource).toBeUndefined()
     expect(figure?.resolveFont?.(['R1'])).toBe('Helvetica')
+    expect(figure?.leaderLabelGapMm).toBeUndefined()
+    expect(figure?.leaderLabelGapToleranceMm).toBeUndefined()
+    expect(mock.addReferences.at(-1)?.leaderLabelGapMm).toBeUndefined()
 
     const structure = mock.structures.at(-1)
     expect(structure).toBeDefined()
@@ -514,6 +517,8 @@ describe('registerPatentTools 显式部署配置', () => {
       figureRequireCuttingMarks: true,
       figureFailOnRenderFindings: true,
       figureFontMm: 4.23,
+      figureLeaderLabelGapMm: 1,
+      figureLeaderLabelGapToleranceMm: 0.1,
       figurePageSize: 'a4',
       figureOrientation: 'landscape',
       figureDpi: 300,
@@ -559,6 +564,9 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(figure.failOnRenderFindings).toBe(true)
     expect(figure.minSheetFillRatio).toBe(0.3)
     expect(figure.minStrokeWidthMm).toBe(0.2)
+    expect(figure.leaderLabelGapMm).toBe(1)
+    expect(figure.leaderLabelGapToleranceMm).toBe(0.1)
+    expect(mock.addReferences.at(-1)?.leaderLabelGapMm).toBe(1)
     expect(figure.targetOffice).toBe('pct')
     expect(mock.structures.at(-1)?.failOnRenderFindings).toBe(true)
     expect(mock.structures.at(-1)?.minSheetFillRatio).toBe(0.3)
@@ -789,6 +797,18 @@ describe('输出路径锚定部署工作区根', () => {
     expect(mock.figures.at(-1)?.outputDir).toBe(resolve(root, 'out'))
   })
 
+  it('原子标号分配端口写到配置的标号表文件', async () => {
+    const numerals = join(workspace(), 'figure-numerals.json')
+    await mount({ figureNumeralsFile: numerals })
+    const allocate = mock.figures.at(-1)?.allocateNumerals
+    if (allocate === undefined) throw new Error('缺少原子标号分配端口')
+
+    const first = await allocate('case-1', [{ componentId: 'shell', label: '壳体' }], {})
+    expect(first.assignments).toEqual([{ id: 'shell', numeral: '100' }])
+    const second = await allocate('case-1', [{ componentId: 'shell', label: '壳体' }], {})
+    expect(second.assignments).toEqual([{ id: 'shell', numeral: '100' }])
+  })
+
   it('五个路径都是绝对路径时不读取工作区服务', async () => {
     const root = workspace()
     await mount({
@@ -867,6 +887,6 @@ describe('输出路径锚定部署工作区根', () => {
     const notApplicable = await disabled.execute({
       state: { caseId: 'case-1', specification: '## 具体实施方式\n所述壳体10固定。', drawing_count: 1 },
     })
-    expect(notApplicable['figure_consistency_scope']).toBe('not-applicable')
+    expect(notApplicable['figure_consistency_scope']).toBe('not_applicable')
   })
 })

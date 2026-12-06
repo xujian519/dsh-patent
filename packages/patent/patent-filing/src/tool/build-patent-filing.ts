@@ -6,7 +6,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { SPEC_DRAFT_SCHEMA, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
-import type { FilingBuildResult, FilingVerifyResult } from '../types.ts'
+import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
 import type { BuildEngineOptions } from '../filing/engine.ts'
 import { contentFromDraft } from '../filing/fromDraft.ts'
@@ -21,6 +21,7 @@ const DESCRIPTION = [
   '成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。',
   'draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。',
   '成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。',
+  '给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。部署的 figureEvidenceGate 为 error 时，缺少提供方或不一致直接拒绝成文；为 warning 时只记提示。',
 ].join(' ')
 
 /** 模板反解体例的 JSON schema。 */
@@ -40,6 +41,34 @@ const TEMPLATE_STYLE_SCHEMA = {
   },
 } as const
 
+/** 成文前附图证据复核的摘要 schema。 */
+const FIGURE_EVIDENCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    acceptanceRef: { type: 'string', required: true },
+    figureNumber: { type: 'integer', required: true },
+    artifactRef: { type: 'string', required: true },
+    consistent: { type: 'boolean', required: true },
+    status: { type: 'string', required: true, enum: ['passed', 'failed', 'not_assessed', 'not_applicable'] },
+    manualReview: { type: 'string', required: true, enum: ['pending', 'approved', 'rejected'] },
+    approvalReceiptRef: { type: 'string' },
+    issues: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          code: { type: 'string', required: true },
+          check: { type: 'string', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+    },
+  },
+} as const
+
 /** 输出 canonical 值的 JSON schema。 */
 const RESULT_SCHEMA = {
   type: 'object',
@@ -53,6 +82,10 @@ const RESULT_SCHEMA = {
     templateStyle: { ...TEMPLATE_STYLE_SCHEMA, required: true },
     templateFingerprint: { type: 'string', required: true },
     warnings: { type: 'array', required: true, items: { type: 'string' } },
+    figureEvidence: FIGURE_EVIDENCE_SCHEMA,
+    figureDeliveryRef: { type: 'string' },
+    figureDeliveryManifestSha256: { type: 'string' },
+    pdfSha256: { type: 'string' },
     verification: { ...VERIFY_RESULT_SCHEMA, required: true },
   },
 } as const
@@ -70,6 +103,10 @@ export function renderBuildResult(value: FilingBuildResult): string {
   const lines = [
     `成品：${value.docxPath}`,
     ...renderVerification(value.verification),
+    ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
+    ...(value.figureDeliveryRef === undefined
+      ? []
+      : [`附图交付引用：${value.figureDeliveryRef}${value.pdfSha256 === undefined ? '' : `（PDF ${value.pdfSha256.slice(0, 16)}…）`}`]),
     ...value.warnings.map(warning => `提示：${warning}`),
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
@@ -88,6 +125,21 @@ export function renderBuildResult(value: FilingBuildResult): string {
  * @param verification - 成文后立刻跑出的验收结论。
  * @returns 一行结论，或结论加逐条未通过断言。
  */
+/**
+ * 把附图证据复核摘要渲染为模型可读行。
+ * @param evidence - 按验收引用重算的摘要。
+ * @returns 复核结论与逐条差异。
+ */
+function renderFigureEvidence(evidence: FigureEvidenceSummary): string[] {
+  const headline = `附图证据：${evidence.acceptanceRef} → 图 ${String(evidence.figureNumber)}（${evidence.artifactRef}）`
+  const status = `复核：${evidence.consistent ? '一致' : '不一致'} · 检查状态 ${evidence.status} · 人工复核 ${evidence.manualReview}`
+  return [
+    headline,
+    status,
+    ...evidence.issues.map(issue => `  - [${issue.code}] ${issue.check}：${issue.message}`),
+  ]
+}
+
 function renderVerification(verification: FilingVerifyResult): string[] {
   const { info } = verification
   if (verification.passed) {
@@ -131,6 +183,18 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
         items: { type: 'boolean' },
         description: '逐图声明该图已有图号，与 draft.figureFiles 等长；索引为 true 的图跳过图内证据检查。长度不一致会被拒绝。',
       },
+      acceptance_ref: {
+        type: 'string',
+        description: '附图验收文件引用 `figure_acceptance@<64 位摘要>`；给出时按它重读 artifact 并重算附图证据，门禁档位由部署的 figureEvidenceGate 决定',
+      },
+      figure_number: {
+        type: 'integer',
+        description: '验收文件含多图记录时选定图号；单图可省略',
+      },
+      delivery_pdf: {
+        type: 'string',
+        description: '同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录，未给出时不登记 PDF',
+      },
     },
     output: {
       schema: RESULT_SCHEMA,
@@ -146,6 +210,9 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           ...(args.caseId !== undefined ? { caseId: args.caseId } : {}),
           ...(args.outputDir !== undefined ? { outputDir: args.outputDir } : {}),
           ...(args.captionInImage !== undefined ? { captionInImage: args.captionInImage } : {}),
+          ...(args.acceptance_ref !== undefined ? { acceptanceRef: args.acceptance_ref } : {}),
+          ...(args.figure_number !== undefined ? { figureNumber: args.figure_number } : {}),
+          ...(args.delivery_pdf !== undefined ? { deliveryPdf: args.delivery_pdf } : {}),
         },
         options,
         process.cwd(),

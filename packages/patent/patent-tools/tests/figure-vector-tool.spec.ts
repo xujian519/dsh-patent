@@ -190,6 +190,28 @@ describe('generate_patent_figure：矢量图型（直接绘制 SVG）', () => {
     }
   })
 
+  it('剖视图显式引线起点不在材料上时报 invalid_tool_input', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-vec-'))
+    const outDir = join(dir, 'figs')
+    const tracker = trackingRenderer()
+    const tool = createGeneratePatentFigureTool({ render: tracker.render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'cross_section',
+        sections: {
+          parts: [{ outline: [[0, 0], [40, 0], [40, 20], [0, 20]], hatch: 'none' }],
+          labels: [{ text: '1', at: [50, 10], from: [50, 10] }],
+        },
+      }, 'lead-outside')
+      expect(result.isError).toBe(true)
+      expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+      expect(text(result)).toContain('不在任何零件材料区域内')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('曲线图带实用新型「不得仅有性能图」提示；剖视图含剖面线', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-vec-'))
     const outDir = join(dir, 'figs')

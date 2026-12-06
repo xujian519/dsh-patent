@@ -1,0 +1,19 @@
+{
+  "model_path": "<fixtures>/structure-bracket.step",
+  "views": [
+    "front"
+  ],
+  "callouts": [
+    {
+      "numeral": "100",
+      "point3d": [
+        0,
+        0,
+        24
+      ],
+      "model": 5
+    }
+  ],
+  "persist_index": false,
+  "reuse": false
+}

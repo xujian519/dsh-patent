@@ -17,6 +17,7 @@ describe('compareFigureAnalysis', () => {
       expected: side('flowchart', [['10', '壳体'], ['20', '盖板']]),
       actual: side('flowchart', [['20', '盖板'], ['10', '壳体']]),
     })
+    expect(report.status).toBe('passed')
     expect(report.consistent).toBe(true)
     expect(report.findings).toEqual([])
     expect(report.expectedCount).toBe(2)
@@ -102,5 +103,25 @@ describe('compareFigureAnalysis', () => {
       actual: side(undefined, [['10', '壳体']]),
     })
     expect(report.findings).toEqual([])
+  })
+
+  it('两侧都没有标号时未评估，不得当作通过', () => {
+    const report = compareFigureAnalysis({
+      expected: side(undefined, []),
+      actual: side(undefined, []),
+    })
+    expect(report.status).toBe('not_assessed')
+    expect(report.consistent).toBe(false)
+    expect(report.summary).toContain('未评估')
+  })
+
+  it('明确缺标与未量测的图型信息并存时仍判失败', () => {
+    const report = compareFigureAnalysis({
+      expected: side('flowchart', [['10', '壳体']]),
+      actual: side(undefined, []),
+    })
+    expect(report.status).toBe('failed')
+    expect(report.consistent).toBe(false)
+    expect(report.findings[0]?.check).toBe('missing-mark')
   })
 })

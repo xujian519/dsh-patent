@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/patent.md
 /patent:
-  en: b336484478cf9c12
-  zh: a9f91f14d8882162
+  en: afb6816220035ec5
+  zh: 4b65efa0a23537a0
 /patent/the-modelport-contract:
   en: 38320e59303e342b
   zh: b6af9ebec6f7f1e3

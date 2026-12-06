@@ -1,0 +1,463 @@
+import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
+import {
+  FigureCapabilityError,
+  type AcceptanceArtifactResult,
+  type FigureAcceptanceRecord,
+  type FigureCapabilityProviders,
+  type FigureCheckReport,
+  type FigureChecks,
+  type FigureVerificationResult,
+  type LegacyDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  buildFigureDeliveryManifest,
+  figureDeliveryManifestPath,
+  writeFigureDeliveryManifest,
+} from '../src/filing/delivery-manifest.ts'
+import type { FigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
+import { verifyFigureDelivery } from '../src/filing/delivery-verification.ts'
+import type { FigureDeliveryVerificationInput } from '../src/filing/delivery-verification.ts'
+
+const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
+const artifactRef = `drawing_artifact@${sha('artifact')}`
+const signal = new AbortController().signal
+
+function report(status: FigureCheckReport['status']): FigureCheckReport {
+  return { status, findings: [], assessmentIssues: [], summary: status }
+}
+
+function checks(status: FigureCheckReport['status'] = 'passed'): FigureChecks {
+  return {
+    renderCheck: report(status),
+    annotationCheck: report(status),
+    analysisComparison: report(status),
+    reproducibilityCheck: report(status),
+    evidenceCheck: { ...report(status), objects: [] },
+  }
+}
+
+function artifact(overrides: Partial<LegacyDrawingArtifact> = {}): LegacyDrawingArtifact {
+  return {
+    version: 1,
+    caseId: 'case-1' as never,
+    figureId: 'fig-1' as never,
+    figureNumber: 1,
+    inputContent: { ref: 'input.json', sha256: sha('input'), mediaType: 'application/json' },
+    supportingEvidence: [],
+    typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: sha('type') },
+    styleRef: { id: 'cnipa', version: 1, digest: sha('style'), chain: [], overrides: [] },
+    engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+    digests: {
+      legacySemanticDigest: sha('semantic'),
+      figureSourceDigest: sha('source'),
+      configDigest: sha('config'),
+      environmentDigest: sha('env'),
+      artifactDigest: sha('artifact-digest'),
+      ruleVersion: '1',
+    },
+    chain: {
+      checkedSvgSha256: sha('svg'),
+      deliveredSvgSha256: sha('svg'),
+      rasterSha256: sha('raster'),
+    },
+    ...overrides,
+  }
+}
+
+function record(overrides: Partial<FigureAcceptanceRecord> = {}): FigureAcceptanceRecord {
+  return {
+    version: 1,
+    scope: 'figure',
+    recordDigest: sha('record'),
+    generatedBy: { tool: 'fixture', version: '1' },
+    artifactRef,
+    artifactDigest: artifact().digests.artifactDigest,
+    checks: checks(),
+    manualReview: { status: 'pending' },
+    ...overrides,
+  }
+}
+
+function readResult(drawing = artifact()): AcceptanceArtifactResult {
+  const value = record({ artifactDigest: drawing.digests.artifactDigest })
+  return {
+    acceptanceRef,
+    acceptance: {} as never,
+    record: value,
+    artifactRef,
+    artifact: drawing,
+  }
+}
+
+function providers(overrides: {
+  read?: FigureCapabilityProviders['artifacts']['read']
+  verify?: FigureCapabilityProviders['verification']['verify']
+} = {}): FigureCapabilityProviders {
+  return {
+    artifacts: { read: overrides.read ?? (() => Promise.resolve(readResult())) },
+    verification: {
+      verify: overrides.verify ?? (() => Promise.resolve({
+        checks: checks(),
+        consistent: true,
+        issues: [],
+      } satisfies FigureVerificationResult)),
+    },
+    approvals: {
+      verify: () => Promise.resolve({ receiptRef: `figure_review@${sha('receipt')}`, issuer: 'host', decision: 'approved' as const }),
+    },
+  }
+}
+
+/** A temp directory with a DOCX whose media is `raster` and a matching delivery manifest. */
+function fixture(manifestOverrides: Partial<FigureDeliveryManifest> = {}): {
+  readonly work: string
+  readonly docxPath: string
+  readonly manifest: FigureDeliveryManifest
+} {
+  const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-verify-'))
+  const docxPath = join(work, 'a.docx')
+  const delivery = {
+    docxSha256: '',
+    media: [{ name: 'word/media/image1.png', sha256: sha('raster') }],
+  }
+  writeFileSync(docxPath, zipSync({
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'word/media/image1.png': strToU8('raster'),
+  }))
+  delivery.docxSha256 = createHash('sha256')
+    .update(readFileSync(docxPath))
+    .digest('hex')
+  const manifest = {
+    ...buildFigureDeliveryManifest({
+      acceptanceRef,
+      artifactRef,
+      artifactDigest: artifact().digests.artifactDigest,
+      caseId: 'case-1',
+      figureNumber: 1,
+      sourceFigureSha256: sha('svg'),
+      sourceFigureKind: 'svg',
+      preparedRasterSha256: sha('raster'),
+      delivery,
+    }),
+    ...manifestOverrides,
+  }
+  return { work, docxPath, manifest }
+}
+
+/** Write the fixture's manifest and return the verification input. */
+async function setup(overrides: {
+  manifest?: Partial<FigureDeliveryManifest>
+  input?: Partial<FigureDeliveryVerificationInput>
+} = {}): Promise<{ work: string; docxPath: string; input: FigureDeliveryVerificationInput }> {
+  const value = fixture(overrides.manifest)
+  await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), value.manifest)
+  return {
+    work: value.work,
+    docxPath: value.docxPath,
+    input: {
+      docxPath: value.docxPath,
+      acceptanceRef,
+      caseId: '/abs/case-1',
+      cwd: '/tmp',
+      gate: 'warning',
+      figureCapabilities: () => providers(),
+      ...overrides.input,
+    },
+  }
+}
+
+describe('verifyFigureDelivery', () => {
+  it('verifies a matching acceptance, artifact, manifest, and DOCX', async () => {
+    const value = await setup()
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('verified')
+      expect(result.artifactRef).toBe(artifactRef)
+      expect(result.docxSha256).toMatch(/^[0-9a-f]{64}$/)
+      expect(result.mediaCount).toBe(1)
+      expect(result.issues).toEqual([])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports replaced DOCX media and rejects under the error gate', async () => {
+    const value = await setup()
+    try {
+      writeFileSync(value.docxPath, zipSync({
+        '[Content_Types].xml': strToU8('<Types/>'),
+        'word/media/image1.png': strToU8('replaced'),
+      }))
+      const warning = await verifyFigureDelivery(value.input, signal)
+      expect(warning.status).toBe('mismatch')
+      expect(warning.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch' }))
+      await expect(verifyFigureDelivery({ ...value.input, gate: 'error' }, signal))
+        .rejects.toMatchObject({ code: 'content-mismatch' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports an artifact chain that already records a different DOCX digest', async () => {
+    const conflict = artifact({
+      chain: {
+        checkedSvgSha256: sha('svg'),
+        deliveredSvgSha256: sha('svg'),
+        rasterSha256: sha('raster'),
+        docxSha256: sha('other-docx'),
+      },
+    })
+    const value = await setup({
+      input: {
+        figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(conflict)) }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues.some(issue =>
+        issue.code === 'content-mismatch' && issue.message.includes('交付链 docxSha256'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a PDF recorded in the manifest but absent on disk', async () => {
+    const value = await setup({ manifest: { pdfSha256: sha('pdf') } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'filing_pdf_unreadable' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a PDF whose bytes differ from the manifest', async () => {
+    const value = await setup({ manifest: { pdfSha256: sha('expected-pdf') } })
+    try {
+      writeFileSync(join(value.work, 'a.pdf'), 'replaced')
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues.some(issue =>
+        issue.code === 'content-mismatch' && issue.message.includes('PDF'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('derives the manifest and PDF names from a DOCX path without the .docx suffix', async () => {
+    const value = await setup({ manifest: { pdfSha256: sha('pdf-bytes') } })
+    try {
+      const stemless = join(value.work, 'a')
+      writeFileSync(stemless, readFileSync(value.docxPath))
+      writeFileSync(join(value.work, 'a.pdf'), 'pdf-bytes')
+      const manifest = JSON.parse(readFileSync(figureDeliveryManifestPath(value.docxPath), 'utf8')) as FigureDeliveryManifest
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(stemless), manifest)
+      const result = await verifyFigureDelivery({ ...value.input, docxPath: stemless, figureNumber: 1 }, signal)
+      expect(result.status).toBe('verified')
+      expect(result.pdfSha256).toBe(sha('pdf-bytes'))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a replaced whole DOCX', async () => {
+    const value = await setup()
+    try {
+      writeFileSync(value.docxPath, zipSync({
+        '[Content_Types].xml': strToU8('<Types/>'),
+        'word/document.xml': strToU8('<w:document>replaced</w:document>'),
+        'word/media/image1.png': strToU8('raster'),
+      }))
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues.some(issue => issue.message.includes('DOCX 的 sha256'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports missing and unreadable manifests', async () => {
+    const missing = await setup()
+    try {
+      rmSync(figureDeliveryManifestPath(missing.docxPath), { force: true })
+      const result = await verifyFigureDelivery(missing.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'filing_delivery_manifest_unreadable' }))
+    } finally {
+      rmSync(missing.work, { recursive: true, force: true })
+    }
+    const invalid = await setup()
+    try {
+      writeFileSync(figureDeliveryManifestPath(invalid.docxPath), '{')
+      const result = await verifyFigureDelivery(invalid.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'filing_delivery_manifest_invalid' }))
+    } finally {
+      rmSync(invalid.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports an unreadable DOCX', async () => {
+    const value = await setup()
+    try {
+      writeFileSync(value.docxPath, 'not a zip')
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'filing_docx_unreadable' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports case, figure, reference, and digest mismatches', async () => {
+    const cases: [string, Partial<FigureDeliveryManifest>][] = [
+      ['case-mismatch', { caseId: 'other' }],
+      ['reference-mismatch', { figureNumber: 2 }],
+      ['reference-mismatch', { artifactRef: `drawing_artifact@${sha('other')}` }],
+      ['digest-mismatch', { artifactDigest: sha('other') }],
+      ['content-mismatch', { sourceFigureSha256: sha('other') }],
+      ['content-mismatch', { media: [] }],
+      ['content-mismatch', { preparedRasterSha256: sha('other') }],
+    ]
+    for (const [code, manifest] of cases) {
+      const value = await setup({ manifest })
+      try {
+        const result = await verifyFigureDelivery(value.input, signal)
+        expect(result.status).toBe('mismatch')
+        expect(result.issues).toContainEqual(expect.objectContaining({ code }))
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('treats a raster artifact without a recorded raster digest as not assessed', async () => {
+    const raster = artifact({ chain: { checkedSvgSha256: sha('svg'), deliveredSvgSha256: sha('svg') } })
+    const value = await setup({
+      manifest: { sourceFigureKind: 'raster' },
+      input: { figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(raster)) }) },
+    })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('not_assessed')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('checks a raster source digest against the artifact', async () => {
+    const value = await setup({ manifest: { sourceFigureKind: 'raster', sourceFigureSha256: sha('raster') } })
+    try {
+      await expect(verifyFigureDelivery(value.input, signal)).resolves.toMatchObject({ status: 'verified' })
+      const wrong = await setup({ manifest: { sourceFigureKind: 'raster', sourceFigureSha256: sha('other') } })
+      try {
+        const result = await verifyFigureDelivery(wrong.input, signal)
+        expect(result.status).toBe('mismatch')
+        expect(result.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch' }))
+      } finally {
+        rmSync(wrong.work, { recursive: true, force: true })
+      }
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports missing providers and rejects under the error gate', async () => {
+    const value = await setup({ input: { figureCapabilities: undefined } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'setup_required' }))
+      await expect(verifyFigureDelivery({ ...value.input, gate: 'error' }, signal))
+        .rejects.toMatchObject({ code: 'setup_required' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports an unresolved case directory', async () => {
+    const value = await setup({ input: { caseId: undefined, cwd: '/tmp' } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'invalid-input' }))
+      await expect(verifyFigureDelivery({ ...value.input, gate: 'error' }, signal))
+        .rejects.toMatchObject({ code: 'invalid-input' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('maps reader and verification failures', async () => {
+    const capability = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          read: () => Promise.reject(new FigureCapabilityError('artifact-unreadable', 'gone')),
+        }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(capability.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'artifact-unreadable' }))
+    } finally {
+      rmSync(capability.work, { recursive: true, force: true })
+    }
+    const generic = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- exercises the non-Error reader branch
+          read: () => Promise.reject('reader-boom'),
+        }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(generic.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'artifact-unreadable', message: 'reader-boom' }))
+    } finally {
+      rmSync(generic.work, { recursive: true, force: true })
+    }
+    const failed = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          verify: () => Promise.reject(new Error('verify-boom')),
+        }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(failed.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'figure_verification_failed', message: 'verify-boom' }))
+    } finally {
+      rmSync(failed.work, { recursive: true, force: true })
+    }
+    const inconsistent = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          verify: () => Promise.resolve({ checks: checks(), consistent: false, issues: [] }),
+        }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(inconsistent.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch' }))
+    } finally {
+      rmSync(inconsistent.work, { recursive: true, force: true })
+    }
+  })
+
+  it('does nothing under the off gate', async () => {
+    const value = await setup({ input: { gate: 'off' } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('not_assessed')
+      expect(result.issues).toEqual([{ code: 'not-assessed', message: '附图证据门禁已关闭，未核验交付记录' }])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+})

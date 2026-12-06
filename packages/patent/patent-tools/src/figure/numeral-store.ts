@@ -6,12 +6,16 @@
  * 为键、每个作用域一条，记的是「这个案件里某个部件用哪个标号」。生成、回填与校验
  * 三方因此可以读同一份表，「附图标记表是唯一标记源」在存储上成立。
  *
- * 同作用域的写入按文件路径串行（与前一个任务排队），失败不阻塞后续任务；跨进程
- * 并发不在本模块保证范围内——`createIndexStore` 的缓存与队列都是进程级的。
+ * 分配与合并都在 `<file>.lock` 文件锁内重新读盘后提交：两个进程并行登记不同部件
+ * 时，后来者看到先提交的标号并跳过，不会各自从同一号段起号。锁不可得时分配失败，
+ * 生成侧停止出图，不退化为进程内队列或直接覆盖。
  * @module @deepseek-ai/dsh-patent-tools/figure/numeral-store
  */
 
+import { contentDigest } from '@deepseek-ai/dsh-patent-core'
 import { createIndexStore } from '../internal/index-store.ts'
+import { assignNumerals } from './dot-builder.ts'
+import type { NumeralAssignment } from './dot-builder.ts'
 
 /** 标号表文件版本（结构不兼容时升版，旧文件按空表处理）。 */
 export const FIGURE_NUMERAL_STORE_VERSION = 1 as const
@@ -62,6 +66,77 @@ export type NumeralMergeResult = {
   conflicts: NumeralMergeConflict[]
 }
 
+/** 一次原子标号分配的请求：本图组件及其可选显式标号。 */
+export type NumeralAllocationRequest = {
+  /** 组件 id（图内唯一）。 */
+  readonly componentId: string
+  /** 图面名称；表内没有组件 id 时按唯一同名条目对齐。 */
+  readonly label: string
+  /** 调用方显式要求的标号；非空且未被其他组件占用时提交。 */
+  readonly explicit?: string
+}
+
+/** 原子标号分配的选项。 */
+export type NumeralAllocationOptions = {
+  /** 图号（1 起），决定自动分配系列的起点。 */
+  readonly figureNumber?: number
+  /** 系列起点覆盖。 */
+  readonly numeralStart?: number
+  /** 同图步进。 */
+  readonly numeralStep?: number
+  /**
+   * 表内没有记录时的候选标号（例如识图索引的跨图续号）；被占用时改派空闲号，
+   * 不作为必须满足的约束。
+   */
+  readonly preferred?: Readonly<Record<string, string>>
+  /** 不分配给本图组件的既有占用号（例如索引里其他部件的号）。 */
+  readonly reserved?: readonly string[]
+}
+
+/** 一次已提交的原子标号分配。 */
+export type NumeralAllocation = {
+  /** 本图组件在提交后的标号（按请求顺序）。 */
+  readonly assignments: readonly NumeralAssignment[]
+  /** 提交后的作用域标号全表（按标号排序）。 */
+  readonly entries: readonly FigureNumeralItem[]
+  /** 已提交分配的内容摘要（`scope` + 按 `componentId` 排序的 `numeral`）。 */
+  readonly digest: string
+}
+
+/** 标号分配的失败类别。 */
+export type NumeralAllocationErrorCode = 'numeral_conflict'
+
+/** 标号分配失败：显式标号为空、重复，或与其他部件已提交的号冲突。 */
+export class NumeralAllocationError extends Error {
+  /** 失败类别。 */
+  readonly code: NumeralAllocationErrorCode
+
+  /**
+   * @param code - 失败类别。
+   * @param message - 面向调用方的具体原因。
+   */
+  constructor(code: NumeralAllocationErrorCode, message: string) {
+    super(message)
+    this.name = 'NumeralAllocationError'
+    this.code = code
+  }
+}
+
+/**
+ * 计算已提交标号分配的内容摘要：只取 `scope` 与按 `componentId` 排序的
+ * `componentId`／`numeral`，不含图号、时间或输出路径，供 artifact 的
+ * `figureSourceDigest` 复用。
+ * @param scope - 标号作用域。
+ * @param entries - 该作用域提交后的标号全表。
+ * @returns 64 位小写十六进制摘要。
+ */
+export function numeralAllocationDigest(scope: string, entries: readonly FigureNumeralItem[]): string {
+  const numerals = entries
+    .map(item => ({ componentId: item.componentId, numeral: item.numeral }))
+    .sort((left, right) => left.componentId.localeCompare(right.componentId, 'en'))
+  return contentDigest({ scope, numerals })
+}
+
 /** 可选字段是否全是数字（缺省视为合法）。 */
 function isOptionalNumberList(value: unknown): boolean {
   return value === undefined || (Array.isArray(value) && value.every(entry => typeof entry === 'number'))
@@ -100,9 +175,6 @@ export const figureNumeralStore = createIndexStore<FigureNumeralEntry>({
   kindLabel: '附图标号表',
 })
 
-/** 同文件合并写的串行队列（与 `createIndexStore.upsert` 同构，按文件路径排队）。 */
-const mergeQueues = new Map<string, Promise<unknown>>()
-
 /**
  * 读一个作用域的标号表。
  * @param filePath - 标号表文件绝对路径。
@@ -131,16 +203,49 @@ export async function mergeNumerals(
   scope: string,
   incoming: readonly FigureNumeralItem[],
 ): Promise<NumeralMergeResult> {
-  const previous = mergeQueues.get(filePath) ?? Promise.resolve()
-  const run = previous.then(() => mergeOnce(filePath, scope, incoming))
-  // 队列吞掉失败，避免一条失败阻塞后续写入；调用方 await run 感知自身失败。
-  const tail = run.catch(() => {})
-  mergeQueues.set(filePath, tail)
-  try {
-    return await run
-  } finally {
-    // 队尾仍指向本次链时清理该路径队列；失败路径同样清理。
-    if (mergeQueues.get(filePath) === tail) mergeQueues.delete(filePath)
+  let result: NumeralMergeResult = { merged: [], conflicts: [] }
+  await figureNumeralStore.update(filePath, (entries) => {
+    const current = entries.find(candidate => candidate.scope === scope)?.numerals ?? []
+    result = mergeScope(current, incoming)
+    return [...entries.filter(candidate => candidate.scope !== scope), { scope, numerals: result.merged }]
+  })
+  return result
+}
+
+/**
+ * 原子分配一个作用域的标号并提交：锁内读取最新表，沿用已提交的部件标号，
+ * 再为其余部件取空闲号。
+ *
+ * 表内已有的部件标号优先，除非调用方给出显式标号；显式标号与其他部件已提交的
+ * 号冲突、为空或重复时失败。分配在渲染之前提交，生成侧必须使用返回的
+ * `assignments` 出图，不能用更早读到的种子。
+ * @param filePath - 标号表文件绝对路径。
+ * @param scope - 作用域（`figure_family`）。
+ * @param requests - 本图组件；顺序决定自动分配顺序。
+ * @param options - 图号、系列参数、候选标号与额外占用号。
+ * @returns 已提交的本图分配、作用域全表与分配摘要。
+ * @throws NumeralAllocationError 显式标号为空、重复或与其他部件冲突时。
+ * @throws DotBuildError 系列起点或步进非法时。
+ */
+export async function allocateNumerals(
+  filePath: string,
+  scope: string,
+  requests: readonly NumeralAllocationRequest[],
+  options: NumeralAllocationOptions = {},
+): Promise<NumeralAllocation> {
+  let assignments: NumeralAssignment[] = []
+  let committed: FigureNumeralItem[] = []
+  await figureNumeralStore.update(filePath, (entries) => {
+    const current = entries.find(candidate => candidate.scope === scope)?.numerals ?? []
+    const allocated = allocateScope(current, requests, options)
+    assignments = allocated.assignments
+    committed = allocated.entries
+    return [...entries.filter(candidate => candidate.scope !== scope), { scope, numerals: committed }]
+  })
+  return {
+    assignments,
+    entries: committed,
+    digest: numeralAllocationDigest(scope, committed),
   }
 }
 
@@ -160,14 +265,11 @@ function unionList<T>(
   return [...new Set([...(kept ?? []), ...incoming])].sort(compare)
 }
 
-/** 一次读-合并-写；由 {@link mergeNumerals} 串行调用。 */
-async function mergeOnce(
-  filePath: string,
-  scope: string,
+/** 合并一个作用域的标号：保留已提交的号，记录本次被丢弃的不同值。 */
+function mergeScope(
+  current: readonly FigureNumeralItem[],
   incoming: readonly FigureNumeralItem[],
-): Promise<NumeralMergeResult> {
-  const { entries } = await figureNumeralStore.load(filePath)
-  const current = entries.find(candidate => candidate.scope === scope)?.numerals ?? []
+): NumeralMergeResult {
   const byId = new Map<string, FigureNumeralItem>()
   for (const item of current) byId.set(item.componentId, { ...item })
 
@@ -200,11 +302,119 @@ async function mergeOnce(
     if (claimNumbers !== undefined) existing.claimNumbers = claimNumbers
   }
 
-  const merged = [...byId.values()].sort((left, right) =>
-    left.numeral.localeCompare(right.numeral, 'en', { numeric: true }),
-  )
-  const next = entries.filter(candidate => candidate.scope !== scope)
-  next.push({ scope, numerals: merged })
-  await figureNumeralStore.save(filePath, next)
-  return { merged, conflicts }
+  return { merged: sortNumerals([...byId.values()]), conflicts }
+}
+
+/** 按标号（数字口径）排序，保持表与摘要输入稳定。 */
+function sortNumerals(items: FigureNumeralItem[]): FigureNumeralItem[] {
+  return items.sort((left, right) => left.numeral.localeCompare(right.numeral, 'en', { numeric: true }))
+}
+
+/** 一次分配的计划：本图组件与其已确定或待自动分配的标号。 */
+type AllocationPlan = {
+  numerals: Map<string, string>
+  existing: Map<string, FigureNumeralItem>
+}
+
+/**
+ * 在锁内条目上分配标号：已提交的部件沿用旧号，显式标号优先，其余取空闲号。
+ * @param current - 该作用域在锁内的最新标号。
+ * @param requests - 本图组件。
+ * @param options - 图号、系列参数、候选标号与额外占用号。
+ * @returns 本图分配与提交后的作用域全表。
+ */
+function allocateScope(
+  current: readonly FigureNumeralItem[],
+  requests: readonly NumeralAllocationRequest[],
+  options: NumeralAllocationOptions,
+): { assignments: NumeralAssignment[]; entries: FigureNumeralItem[] } {
+  const entries = current.map(item => ({ ...item }))
+  const requestIds = new Set<string>()
+  for (const request of requests) {
+    if (requestIds.has(request.componentId)) {
+      throw new NumeralAllocationError('numeral_conflict', `组件 id 重复：${request.componentId}`)
+    }
+    requestIds.add(request.componentId)
+  }
+  const byId = new Map<string, FigureNumeralItem>()
+  const byLabel = new Map<string, FigureNumeralItem | undefined>()
+  for (const item of entries) {
+    byId.set(item.componentId, item)
+    const label = item.label.trim()
+    if (label === '') continue
+    // 同名条目不止一条时不能用标签对齐，否则两个部件会认领同一个号。
+    byLabel.set(label, byLabel.has(label) ? undefined : item)
+  }
+  const used = new Map<string, string>()
+  for (const item of entries) {
+    if (!used.has(item.numeral)) used.set(item.numeral, item.componentId)
+  }
+
+  const plan: AllocationPlan = { numerals: new Map(), existing: new Map() }
+  const claimed = new Set<FigureNumeralItem>()
+  for (const request of requests) {
+    const matched = byId.get(request.componentId)
+      ?? (request.label.trim() === '' ? undefined : byLabel.get(request.label.trim()))
+    // 一条旧记录只能被一个组件认领；否则 id 命中与标签命中会给两个部件同一个号。
+    const existing = matched !== undefined && claimed.has(matched) ? undefined : matched
+    if (existing !== undefined) {
+      claimed.add(existing)
+      plan.existing.set(request.componentId, existing)
+    }
+    const explicit = request.explicit?.trim()
+    if (request.explicit !== undefined && explicit === '') {
+      throw new NumeralAllocationError('numeral_conflict', `显式标号不能为空：${request.componentId}`)
+    }
+    if (explicit !== undefined) {
+      const owner = used.get(explicit)
+      if (owner !== undefined && owner !== request.componentId && owner !== existing?.componentId) {
+        throw new NumeralAllocationError(
+          'numeral_conflict',
+          `标号 ${explicit} 已由部件 ${owner} 占用，不能分配给 ${request.componentId}`,
+        )
+      }
+      plan.numerals.set(request.componentId, explicit)
+      used.set(explicit, request.componentId)
+      continue
+    }
+    if (existing !== undefined) {
+      plan.numerals.set(request.componentId, existing.numeral)
+      used.set(existing.numeral, request.componentId)
+      continue
+    }
+    const preferred = options.preferred?.[request.componentId]?.trim()
+    if (preferred !== undefined && preferred !== '' && !used.has(preferred)) {
+      plan.numerals.set(request.componentId, preferred)
+      used.set(preferred, request.componentId)
+    }
+  }
+
+  const remaining = requests
+    .map(request => request.componentId)
+    .filter(id => !plan.numerals.has(id))
+  if (remaining.length > 0) {
+    const assignments = assignNumerals(remaining, {
+      ...options.figureNumber === undefined ? {} : { figureNumber: options.figureNumber },
+      ...options.numeralStart === undefined ? {} : { start: options.numeralStart },
+      ...options.numeralStep === undefined ? {} : { step: options.numeralStep },
+      explicit: Object.fromEntries(plan.numerals),
+      reserved: [...used.keys(), ...(options.reserved ?? [])],
+    })
+    for (const assignment of assignments) plan.numerals.set(assignment.id, assignment.numeral)
+  }
+
+  for (const request of requests) {
+    const numeral = plan.numerals.get(request.componentId) as string
+    const existing = plan.existing.get(request.componentId)
+    if (existing === undefined) {
+      entries.push({ componentId: request.componentId, label: request.label, numeral })
+    } else {
+      existing.numeral = numeral
+    }
+  }
+
+  return {
+    assignments: requests.map(request => ({ id: request.componentId, numeral: plan.numerals.get(request.componentId) as string })),
+    entries: sortNumerals(entries),
+  }
 }

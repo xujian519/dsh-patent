@@ -7,7 +7,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { PatentToolError } from '../error.ts'
-import { SUPPORTED_MODEL_EXTENSIONS } from '../figure/freecad-renderer.ts'
+import { SUPPORTED_MODEL_EXTENSIONS, type StructureAnchorVisibility } from '../figure/freecad-renderer.ts'
 import { STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
 import { rasterFigureExtension, rasterFigureMessage } from '../figure/raster-input.ts'
 import { DEFAULT_SVG_MAX_BYTES, assertSafeSvg } from '../figure/svg-annotate.ts'
@@ -266,6 +266,7 @@ export async function readManifest(manifestPath: string): Promise<StructureManif
     }
   }
   for (const view of parsed.views) assertManifestParts(view, parsed.modelPaths)
+  for (const view of parsed.views) assertManifestAnchorVisibility(view)
   for (const view of parsed.views) {
     if (view.warnings === undefined) continue
     if (!Array.isArray(view.warnings) || !view.warnings.every(note => typeof note === 'string')) {
@@ -313,6 +314,24 @@ function assertManifestParts(view: StructureManifestView, modelPaths: readonly s
     if (part.bounds !== null && (!Array.isArray(part.bounds) || part.bounds.length !== 4 || !part.bounds.every(isFiniteNumber))) {
       throw new PatentToolError('tool_execution_failed', `${where} 的零件 ${String(part.index)} bounds 必须是 null 或四个有限数`, { tool: 'generate_structure_figure' })
     }
+  }
+}
+
+/** manifest 锚点允许的逐视图可见性取值。 */
+const ANCHOR_VISIBILITIES: readonly StructureAnchorVisibility[] = ['visible', 'occluded', 'not_assessed']
+
+/**
+ * 核对 manifest 锚点的可见性取值。
+ *
+ * 该字段由渲染器回写、被下游当作「是否已核对」的证据；非法值既不是可见也不是未评估，
+ * 故在读回这个文件边界 fail-loud。旧版 manifest 没有该字段，缺失即跳过。
+ * @param view - 待核对视图。
+ */
+function assertManifestAnchorVisibility(view: StructureManifestView): void {
+  for (const anchor of view.anchors) {
+    const visibility = anchor.visibility
+    if (visibility === undefined || ANCHOR_VISIBILITIES.includes(visibility)) continue
+    throw new PatentToolError('tool_execution_failed', `manifest 视图 ${view.name} 的锚点 ${anchor.numeral} visibility 非法：${visibility}`, { tool: 'generate_structure_figure' })
   }
 }
 

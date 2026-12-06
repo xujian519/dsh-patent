@@ -13,6 +13,7 @@ import {
   REVISION_SIGNALS_KEY,
   degraded,
   type Atom,
+  type FigureCheckStatus,
   type PipelineState,
   type PlanSelection,
   type RetrySignal,
@@ -76,6 +77,11 @@ export type LegalGapCheckpoint = {
   failureEvidence?: (state: PipelineState) => string
   /** `failureEvidence` 读取的额外状态键；声明后由 atom 输入键派生收录。 */
   failureEvidenceKeys?: readonly string[]
+  /**
+   * 四态状态键：值为 `FigureCheckStatus` 时直接决定本检查状态。
+   * 过渡期优先于旧的失败布尔与 notAssessed 推断；旧键仍保留，便于旧产物回读。
+   */
+  statusKey?: string
   /** 该键为非空数组时判定存在待核项。 */
   pendingKey?: string
   /** 返回 true 时检查虽产出报告但没有实际执行（如缺证据清单），记为未评估而非通过。 */
@@ -136,6 +142,18 @@ const SEARCH_COVERAGE_CHECK: LegalGapCheckpoint = {
 }
 
 /**
+ * 附图检查作用域的两个状态值；前一个拼写由当前原子写入，后一个供过渡期的旧运行记录回读。
+ */
+const FIGURE_SCOPE_NOT_ASSESSED = ['not_assessed', 'unassessed'] as const
+const FIGURE_SCOPE_NOT_APPLICABLE = ['not_applicable', 'not-applicable'] as const
+
+/** 附图检查作用域是否为给定状态值之一。 */
+function figureScopeIs(state: PipelineState, values: readonly string[]): boolean {
+  const scope = state['figure_consistency_scope']
+  return typeof scope === 'string' && values.includes(scope)
+}
+
+/**
  * 附图标记双向一致性：figure-consistency 原子读取标号表后的判定。未达门槛只告警；
  * 未评估（找不到作用域、标号表为空或标号不可用）供人工复核，不触发回退：回退只重跑
  * 说明书，不会生成标号表。开关关闭与无附图由原子记为不适用。
@@ -146,11 +164,12 @@ const FIGURE_CONSISTENCY_CHECK: LegalGapCheckpoint = {
   label: '附图标记与说明书正文的双向一致',
   severity: 'warn',
   assessKeys: ['figure_consistency_report'],
+  statusKey: 'figure_consistency_status',
   failureKey: 'figure_consistency_passed',
-  // 开关关闭与无附图是部署或案件事实，原子写 not-applicable；找不到作用域或标号表不可用
-  // 是待人工复核的缺口，原子写 unassessed。两者都不回退。
-  notApplicable: state => state['figure_consistency_scope'] === 'not-applicable',
-  notAssessed: state => state['figure_consistency_scope'] === 'unassessed',
+  // 开关关闭与无附图是部署或案件事实，原子写 not_applicable；找不到作用域或标号表不可用
+  // 是待人工复核的缺口，原子写 not_assessed。两者的旧拼写供旧运行记录回读一个发布周期。
+  notApplicable: state => figureScopeIs(state, FIGURE_SCOPE_NOT_APPLICABLE),
+  notAssessed: state => figureScopeIs(state, FIGURE_SCOPE_NOT_ASSESSED),
   scopeKey: 'figure_consistency_scope',
   revisionTarget: false,
   failureEvidence: (state) => {
@@ -515,6 +534,40 @@ const STATUS_LABELS: Record<LegalGapStatus, string> = {
   'not-selected': '计划跳过',
 }
 
+/** 四态状态键到法条缺口状态的映射；命名差异只在这里存在。 */
+const FIGURE_STATUS_TO_LEGAL_GAP: Record<FigureCheckStatus, LegalGapStatus> = {
+  passed: 'passed',
+  failed: 'failed',
+  not_assessed: 'not-assessed',
+  not_applicable: 'not-applicable',
+}
+
+/** 读取四态状态键；值不属于四态时返回 undefined，交给旧键回退。 */
+function readFigureStatus(value: unknown): FigureCheckStatus | undefined {
+  return value === 'passed' || value === 'failed' || value === 'not_assessed' || value === 'not_applicable'
+    ? value
+    : undefined
+}
+
+/**
+ * 四态状态键的证据文本。
+ * @param state - 共享执行态。
+ * @param statusKey - 状态键名。
+ * @param status - 四态状态。
+ * @param failureEvidence - 检查声明的失败证据；失败时优先使用。
+ * @returns 可复核的证据文本。
+ */
+function figureStatusEvidence(
+  state: PipelineState,
+  statusKey: string,
+  status: FigureCheckStatus,
+  failureEvidence: ((state: PipelineState) => string) | undefined,
+): string {
+  if (status !== 'failed') return `state.${statusKey} = ${status}`
+  /* v8 ignore next -- 当前声明 statusKey 的检查都提供 failureEvidence，缺省文案是类型兜底 */
+  return failureEvidence?.(state) ?? `state.${statusKey} = failed`
+}
+
 /** 计划跳过的理由 id（来自 state.plan_selection；写入方是本工具的计划编译路径）。 */
 function skippedGrounds(state: PipelineState): ReadonlySet<string> {
   const selection = state['plan_selection'] as PlanSelection | undefined
@@ -529,6 +582,7 @@ function deriveInputKeys(): string[] {
       keys.push(
         ...check.assessKeys,
         ...(check.failureKey === undefined ? [] : [check.failureKey]),
+        ...(check.statusKey === undefined ? [] : [check.statusKey]),
         ...(check.pendingKey === undefined ? [] : [check.pendingKey]),
         ...(check.scopeKey === undefined ? [] : [check.scopeKey]),
         ...(check.failureEvidenceKeys ?? []),
@@ -630,6 +684,16 @@ function evaluateCheckpoint(
   }
   if (checkpoint.groundId !== undefined && skippedGrounds(state).has(checkpoint.groundId)) {
     return { ...base, status: 'not-selected', evidence: '本次运行未主张该理由，计划未执行对应分析' }
+  }
+  if (checkpoint.statusKey !== undefined) {
+    const status = readFigureStatus(state[checkpoint.statusKey])
+    if (status !== undefined) {
+      return {
+        ...base,
+        status: FIGURE_STATUS_TO_LEGAL_GAP[status],
+        evidence: figureStatusEvidence(state, checkpoint.statusKey, status, checkpoint.failureEvidence),
+      }
+    }
   }
   // 「报告说未执行」先于失败判定：没有判定对象的检查不能算实体失败，否则缺输入会被
   // 读成检出违规。两条既有检查（证据、受理）的 notAssessed 也依赖这一顺序。

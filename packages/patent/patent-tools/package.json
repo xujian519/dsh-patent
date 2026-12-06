@@ -41,11 +41,13 @@
     "@deepseek-ai/nuo-patent": "workspace:~",
     "@deepseek-ai/schemastery": "workspace:~",
     "@deepseek-ai/dsh-atomic-write": "workspace:*",
+    "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-browser-backend": "workspace:*",
     "@deepseek-ai/dsh-tool-literature": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/dsh-value": "workspace:*",
-    "@viz-js/viz": "^3.29.0"
+    "@viz-js/viz": "^3.29.0",
+    "yaml": "^2.9.0"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-error": "workspace:*",
@@ -89,6 +91,7 @@
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-user-approval": "workspace:*",
-    "@deepseek-ai/dsh-agent": "workspace:*"
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "fflate": "^0.8.2"
   }
 }

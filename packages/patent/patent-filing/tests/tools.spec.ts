@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -20,6 +22,19 @@ import {
 import type { FilingBuildResult, FilingVerifyResult } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import { validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureAcceptanceRecord,
+  FigureCapabilityProviders,
+  FigureCheckReport,
+  FigureChecks,
+  FigureVerificationResult,
+  LegacyDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  buildFigureDeliveryManifest,
+  figureDeliveryManifestPath,
+  writeFigureDeliveryManifest,
+} from '../src/filing/delivery-manifest.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 
 /** A build report as `build.py` prints it. */
@@ -432,6 +447,9 @@ describe('verify_patent_filing tool', () => {
     expect(tool.description).toContain('静默缺陷')
     const parameters = tool.parameters as { properties?: Record<string, unknown> }
     expect(parameters.properties).toHaveProperty('docx')
+    expect(parameters.properties).toHaveProperty('acceptance_ref')
+    expect(parameters.properties).toHaveProperty('case_id')
+    expect(parameters.properties).toHaveProperty('figure_number')
     expect(typeof tool.execute).toBe('function')
   })
 
@@ -504,5 +522,194 @@ describe('verify_patent_filing tool', () => {
     const failing = renderVerifyResult({ ...base, passed: false, errors: ['分节数 4 ≠ 期望 5'] })
     expect(failing).toContain('❌ 1 项未通过：/out/a.docx')
     expect(failing).toContain('  - 分节数 4 ≠ 期望 5')
+  })
+
+  const sha = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
+
+  function checkReport(status: FigureCheckReport['status']): FigureCheckReport {
+    return { status, findings: [], assessmentIssues: [], summary: status }
+  }
+
+  function figureChecks(): FigureChecks {
+    return {
+      renderCheck: checkReport('passed'),
+      annotationCheck: checkReport('passed'),
+      analysisComparison: checkReport('passed'),
+      reproducibilityCheck: checkReport('passed'),
+      evidenceCheck: { ...checkReport('passed'), objects: [] },
+    }
+  }
+
+  function figureArtifact(): LegacyDrawingArtifact {
+    return {
+      version: 1,
+      caseId: 'case-1' as never,
+      figureId: 'fig-1' as never,
+      figureNumber: 1,
+      inputContent: { ref: 'input.json', sha256: sha('input'), mediaType: 'application/json' },
+      supportingEvidence: [],
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: sha('type') },
+      styleRef: { id: 'cnipa', version: 1, digest: sha('style'), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      digests: {
+        legacySemanticDigest: sha('semantic'),
+        figureSourceDigest: sha('source'),
+        configDigest: sha('config'),
+        environmentDigest: sha('env'),
+        artifactDigest: sha('artifact-digest'),
+        ruleVersion: '1',
+      },
+      chain: { checkedSvgSha256: sha('svg'), deliveredSvgSha256: sha('svg') },
+    }
+  }
+
+  function figureProviders(drawing: LegacyDrawingArtifact): FigureCapabilityProviders {
+    const artifactRef = `drawing_artifact@${sha('artifact')}`
+    const receiptRef = `figure_review@${sha('receipt')}`
+    const record: FigureAcceptanceRecord = {
+      version: 1,
+      scope: 'figure',
+      recordDigest: sha('record'),
+      generatedBy: { tool: 'fixture', version: '1' },
+      artifactRef,
+      artifactDigest: drawing.digests.artifactDigest,
+      checks: figureChecks(),
+      manualReview: { status: 'approved', approvalReceiptRef: receiptRef },
+    }
+    return {
+      artifacts: {
+        read: request => Promise.resolve({
+          acceptanceRef: request.acceptanceRef,
+          acceptance: {} as never,
+          record,
+          artifactRef,
+          artifact: drawing,
+        }),
+      },
+      verification: {
+        verify: () => Promise.resolve({
+          checks: figureChecks(),
+          consistent: true,
+          issues: [],
+        } satisfies FigureVerificationResult),
+      },
+      approvals: {
+        verify: () => Promise.resolve({ receiptRef, issuer: 'host', decision: 'approved' as const }),
+      },
+    }
+  }
+
+  it('verifies the final delivery path and rejects replaced media', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-verifydelivery-'))
+    const docx = join(work, 'a.docx')
+    const drawing = figureArtifact()
+    const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
+    const media = { name: 'word/media/image1.png', sha256: sha('raster') }
+    try {
+      writeFileSync(docx, zipSync({
+        '[Content_Types].xml': strToU8('<Types/>'),
+        'word/media/image1.png': strToU8('raster'),
+      }))
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(docx), buildFigureDeliveryManifest({
+        acceptanceRef,
+        artifactRef: `drawing_artifact@${sha('artifact')}`,
+        artifactDigest: drawing.digests.artifactDigest,
+        caseId: 'case-1',
+        figureNumber: 1,
+        sourceFigureSha256: sha('svg'),
+        sourceFigureKind: 'svg',
+        preparedRasterSha256: sha('raster'),
+        delivery: { docxSha256: sha(readFileSync(docx)), media: [media] },
+      }))
+      const tool = createVerifyPatentFilingTool({
+        subprocess: fakeSubprocess(() => stdoutHandle(VERIFY_OK_REPORT)).spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        workRoot: work,
+        figureEvidenceGate: 'error',
+        figureCapabilities: () => figureProviders(drawing),
+        timeoutMs: 1_000,
+      })
+      const value = await tool.execute({
+        docx,
+        acceptance_ref: acceptanceRef,
+        case_id: 'case-1',
+        figure_number: 1,
+      }, { signal: new AbortController().signal } as never) as FilingVerifyResult
+      expect(value.figureDelivery?.status).toBe('verified')
+      expect(renderVerifyResult(value)).toContain('附图交付：✅')
+
+      writeFileSync(docx, zipSync({
+        '[Content_Types].xml': strToU8('<Types/>'),
+        'word/media/image1.png': strToU8('replaced'),
+      }))
+      await expect(tool.execute({
+        docx,
+        acceptance_ref: acceptanceRef,
+        case_id: 'case-1',
+      }, { signal: new AbortController().signal } as never)).rejects.toMatchObject({ code: 'content-mismatch' })
+
+      await expect(tool.execute({
+        docx,
+        acceptance_ref: acceptanceRef,
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/case_id/)
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('renders figure delivery conclusions', () => {
+    const base: FilingVerifyResult = {
+      passed: true,
+      errors: [],
+      docxPath: '/out/a.docx',
+      templateFingerprint: 'b'.repeat(64),
+      info: {
+        sections: 5,
+        headers: ['说明书摘要'],
+        paragraphs: 10,
+        claims: 2,
+        numbering: '1..7',
+        tables: 0,
+        figures: 1,
+        layout: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+      },
+    }
+    const verified = renderVerifyResult({
+      ...base,
+      figureDelivery: {
+        status: 'verified',
+        acceptanceRef: `figure_acceptance@${'a'.repeat(64)}`,
+        artifactRef: `drawing_artifact@${'b'.repeat(64)}`,
+        docxSha256: 'c'.repeat(64),
+        mediaCount: 1,
+        issues: [],
+      },
+    })
+    expect(verified).toContain('附图交付：✅')
+    expect(verified).toContain(`DOCX sha256 ${'c'.repeat(16)}…`)
+    expect(verified).toContain('媒体 1 项')
+
+    const mismatch = renderVerifyResult({
+      ...base,
+      figureDelivery: {
+        status: 'mismatch',
+        acceptanceRef: `figure_acceptance@${'a'.repeat(64)}`,
+        issues: [{ code: 'content-mismatch', message: '媒体被替换' }],
+      },
+    })
+    expect(mismatch).toContain('附图交付：❌')
+    expect(mismatch).toContain('  - [content-mismatch] 媒体被替换')
+
+    const unassessed = renderVerifyResult({
+      ...base,
+      figureDelivery: {
+        status: 'not_assessed',
+        acceptanceRef: `figure_acceptance@${'a'.repeat(64)}`,
+        issues: [{ code: 'not-assessed', message: '门禁关闭' }],
+      },
+    })
+    expect(unassessed).toContain('附图交付：⚠️')
   })
 })

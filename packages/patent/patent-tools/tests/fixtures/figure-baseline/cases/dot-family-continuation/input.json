@@ -1,0 +1,24 @@
+{
+  "figure_type": "block_diagram",
+  "figure_number": 2,
+  "figure_family": "acme",
+  "blocks": [
+    {
+      "id": "housing",
+      "label": "壳体",
+      "type": "process"
+    },
+    {
+      "id": "cover",
+      "label": "端盖",
+      "type": "process"
+    }
+  ],
+  "connections": [
+    {
+      "from": "housing",
+      "to": "cover"
+    }
+  ],
+  "persist_index": false
+}

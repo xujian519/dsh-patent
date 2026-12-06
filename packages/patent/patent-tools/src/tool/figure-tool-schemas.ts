@@ -166,7 +166,7 @@ export const SECTION_INPUT_SCHEMA = {
         properties: {
           text: { type: 'string', required: true, description: '标号文本（阿拉伯数字）' },
           at: { ...POINT_SCHEMA, description: '数字视觉中心落点（毫米），应在零件轮廓之外' },
-          from: { ...POINT_SCHEMA, description: '引线起点：零件上的指称点（毫米）；给出时自该点画细实线到数字外框，数字不被线条贯穿' },
+          from: { ...POINT_SCHEMA, description: '引线起点：零件上的指称点（毫米），须唯一落在某个零件的材料上（轮廓边与孔边算材料；孔内、所有零件之外或两个零件内报 invalid_tool_input）；给出时自该点画细实线到数字外框，数字不被线条贯穿' },
         },
       },
       description: '引线标号：数字置于零件轮廓之外并以引线相连（一个零件由多个轮廓拼成时用本字段，避免每个轮廓各画一处标号）',

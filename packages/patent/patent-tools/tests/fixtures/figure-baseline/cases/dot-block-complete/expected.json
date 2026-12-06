@@ -1,0 +1,103 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig3.svg",
+    "absolutePath": "<tmp>/out/fig3.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 3,
+    "figureType": "block_diagram",
+    "figureDescription": "图3是本发明实施例提供的一种温度控制装置的系统组成；图中：100-温度传感器，102-控制单元，104-参数存储器，106-显示装置。",
+    "numeralMap": [
+      {
+        "componentId": "sensor",
+        "label": "温度传感器",
+        "numeral": "100",
+        "figure": 3
+      },
+      {
+        "componentId": "ctrl",
+        "label": "控制单元",
+        "numeral": "102",
+        "figure": 3
+      },
+      {
+        "componentId": "store",
+        "label": "参数存储器",
+        "numeral": "104",
+        "figure": 3
+      },
+      {
+        "componentId": "out",
+        "label": "显示装置",
+        "numeral": "106",
+        "figure": 3
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "温度传感器",
+        "kind": "unknown",
+        "description": "温度传感器"
+      },
+      {
+        "refNumber": "102",
+        "name": "控制单元",
+        "kind": "unknown",
+        "description": "控制单元"
+      },
+      {
+        "refNumber": "104",
+        "name": "参数存储器",
+        "kind": "unknown",
+        "description": "参数存储器"
+      },
+      {
+        "refNumber": "106",
+        "name": "显示装置",
+        "kind": "unknown",
+        "description": "显示装置"
+      }
+    ],
+    "connections": [
+      {
+        "source": "100",
+        "target": "102",
+        "kind": "data_flow",
+        "description": "温度信号"
+      },
+      {
+        "source": "102",
+        "target": "106",
+        "kind": "data_flow",
+        "description": "显示信号"
+      },
+      {
+        "source": "104",
+        "target": "102",
+        "kind": "data_flow",
+        "description": "阈值"
+      }
+    ],
+    "warnings": [
+      "引线标注：节点 \"store\" 缺少形状轮廓，标号 104 已内嵌",
+      "渲染复核：图面文字「参数存储器 (104)」被线条贯穿：引线或轮廓线穿过了文字外框；文字应落在零件轮廓或元件符号之外，引线应止于文字外框之外",
+      "渲染复核：图面文字「100」被线条贯穿：引线或轮廓线穿过了文字外框；文字应落在零件轮廓或元件符号之外，引线应止于文字外框之外",
+      "渲染复核：图面文字「106」距最近的图线仅 0.1 毫米，不足 0.5 毫米净距：标号与元件名周围要留出可读的空白，不与零件轮廓、剖面线或中心线贴靠"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig3.svg",
+        "checkedSvgSha256": "75e028d46f38a2e59852de80761c222d93b1fca3cb0abf70ac215f80fa2a555d"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig3.svg",
+      "sha256": "75e028d46f38a2e59852de80761c222d93b1fca3cb0abf70ac215f80fa2a555d"
+    }
+  ]
+}

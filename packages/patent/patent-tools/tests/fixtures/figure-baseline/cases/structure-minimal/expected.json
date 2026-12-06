@@ -1,0 +1,118 @@
+{
+  "ok": true,
+  "value": {
+    "paths": [
+      "out/fig1/fig1_front.svg"
+    ],
+    "figures": [
+      {
+        "figureNumber": 1,
+        "modelPaths": [
+          "<fixtures>/structure-bracket.step"
+        ],
+        "paths": [
+          "out/fig1/fig1_front.svg"
+        ],
+        "manifest": {
+          "figureNumber": 1,
+          "modelPaths": [
+            "<fixtures>/structure-bracket.step"
+          ],
+          "scale": 1,
+          "showHidden": false,
+          "generator": "freecad-structure",
+          "views": [
+            {
+              "name": "front",
+              "kind": "view",
+              "order": 0,
+              "path": "<tmp>/out/fig1/fig1_front.svg",
+              "bbox": [
+                -26,
+                -18,
+                52,
+                36
+              ],
+              "anchors": [],
+              "parts": [
+                {
+                  "index": 0,
+                  "bbox3d": [
+                    -20,
+                    -12,
+                    0,
+                    40,
+                    24,
+                    24
+                  ],
+                  "volume": 9489.5574,
+                  "bounds": [
+                    -20,
+                    -12,
+                    40,
+                    24
+                  ]
+                }
+              ],
+              "warnings": [],
+              "exploded": false
+            }
+          ]
+        }
+      }
+    ],
+    "assembly": {
+      "modelPaths": [
+        "<fixtures>/structure-bracket.step"
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "path": "<fixtures>/structure-bracket.step",
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574
+        }
+      ],
+      "viewBounds": {
+        "front": [
+          [
+            -20,
+            -12,
+            40,
+            24
+          ]
+        ]
+      }
+    },
+    "figureDescription": "图1是本发明实施例提供的结构示意图。",
+    "numeralMap": [],
+    "components": [],
+    "warnings": [
+      "由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1/fig1_front.svg",
+        "checkedSvgSha256": "4778adab6ee4fe5313c7151700ca99382e201f99f5b69f3f12bbab45b53f9e3b"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1/fig1_front.svg",
+      "sha256": "4778adab6ee4fe5313c7151700ca99382e201f99f5b69f3f12bbab45b53f9e3b"
+    },
+    {
+      "path": "fig1/manifest.json",
+      "sha256": "a9917a652a1a6e627d0417b2ededb51c4b5fde60c6760b0dc8ba8566f9425dd3"
+    }
+  ]
+}

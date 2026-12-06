@@ -47,6 +47,15 @@ const PART_BY_HEADING = new Map<string, SpecPartId>(
 )
 
 /**
+ * 把说明书章节标题解析为五部分 id。
+ * @param title - 章节标题（不含 Markdown 标记）。
+ * @returns 已登记的五部分 id；未知标题为 undefined。
+ */
+export function specPartOfHeading(title: string): SpecPartId | undefined {
+  return PART_BY_HEADING.get(title)
+}
+
+/**
  * 把披露工作流成功终态装配成通过 {@link validateSpecDraft} 的 {@link SpecDraft}。
  *
  * 终态键：`caseId`、`draft_title`、`applicant`、`inventor`、`agent`、`date`、
@@ -272,7 +281,7 @@ function readSections(
     }
     const title = headingTitle(trimmed)
     if (title !== undefined) {
-      const partId = PART_BY_HEADING.get(title)
+      const partId = specPartOfHeading(title)
       if (partId === undefined) {
         gaps.push(`specification 未知章节「${title}」`)
         bucket = undefined

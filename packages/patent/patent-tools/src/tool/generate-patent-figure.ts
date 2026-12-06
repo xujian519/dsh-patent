@@ -21,7 +21,8 @@
  */
 
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
+import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, validateArgs } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
@@ -59,8 +60,8 @@ import {
 } from './figure-tool-schemas.ts'
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
 import { assertRendered, sectionSourceError } from './internal/render-outcome.ts'
-import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
-import { assignFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
+import { CHECKED_SVGS_SCHEMA, WARNINGS_SCHEMA } from './internal/tool-output.ts'
+import { allocateFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
 import type { FigureContext } from './figure-run.ts'
 import { generatePanels } from './figure-panels.ts'
 import { deliverDotFigure, finishDirectRender, finishSvgChain, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
@@ -224,14 +225,13 @@ async function generateSingleFigure(
 
   // 跨图续号种子 + 一次分配、双处使用：分配结果同时作为 builder 的显式标号（图面一致）与输出标号表。
   const familySeeds = await resolveFamilySeeds(normalized.figure_family, components, deps)
-  const explicit = {
-    ...familySeeds.explicit,
-    ...readNumerals(normalized.numerals, '顶层'),
-  }
-  const assignments = assignFigureNumerals({
-    ids: components.map(c => c.id),
+  const assignments = await allocateFigureNumerals({
+    deps,
+    scope: normalized.figure_family,
+    components,
     figureNumber,
-    explicit,
+    explicit: readNumerals(normalized.numerals, '顶层'),
+    preferred: familySeeds.explicit,
     numeralStart: normalized.numeral_start,
     numeralStep: normalized.numeral_step,
     reserved: familySeeds.reserved,
@@ -241,6 +241,10 @@ async function generateSingleFigure(
 
   /* v8 ignore next -- apply() always injects outputDir; the cwd-relative default stays for standalone library callers */
   await mkdir(outputDir, { recursive: true })
+  // 正式 artifact 构建读取同一份规范化输入；写盘后把相对/绝对路径与摘要返回给模型。
+  const figureInputText = canonicalJson({ figure_number: figureNumber, ...normalized })
+  const figureInputAbsolutePath = join(outputDir, `${normalized.filename ?? `fig${String(figureNumber)}`}.figure-input.json`)
+  await writeFile(figureInputAbsolutePath, figureInputText, 'utf8')
   const rendered = await renderSingleFigure(normalized, {
     context,
     figureNumber,
@@ -275,6 +279,9 @@ async function generateSingleFigure(
       { ...resolveLeaderOptions(deps, normalized.figure_type), fontFamily: fontName },
     )
   }
+  result.figureInputPath = relative(cwd, figureInputAbsolutePath)
+  result.figureInputAbsolutePath = figureInputAbsolutePath
+  result.figureInputSha256 = sha256Hex(figureInputText)
   result.warnings.push(...modelWarnings, ...expansionWarnings, ...expanded.warnings)
   result.warnings.push(...rendered.vectorWarnings)
   result.warnings.push(...figureWordingWarnings(
@@ -651,7 +658,11 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
           },
           warnings: WARNINGS_SCHEMA,
           indexed: { type: 'boolean', required: true },
+          checkedSvgs: CHECKED_SVGS_SCHEMA,
           dxfPaths: { type: 'array', items: { type: 'string' }, description: 'export_dxf 为 true 时的 DXF 绝对路径；未请求时省略' },
+          figureInputPath: { type: 'string', description: '规范化输入的 JSON 路径（工作区相对）；正式 artifact 构建读取它' },
+          figureInputAbsolutePath: { type: 'string', description: '规范化输入的 JSON 绝对路径' },
+          figureInputSha256: { type: 'string', description: '规范化输入 JSON 的完整 SHA-256' },
           layout: { ...LAYOUT_SCHEMA, description: '落版与合规核算结果（给定 target_office 时）' },
           panels: {
             type: 'array',

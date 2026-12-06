@@ -1,0 +1,321 @@
+/**
+ * `FigureVerification` 的提供方：从可重读输入与 artifact 重算检查。
+ *
+ * 验收记录不是权威。v1 legacy 重读规范化旧输入，重算渲染检查与
+ * `legacySemanticDigest`；v2 PDIR 重算三份语义摘要、渲染检查（取
+ * `supportingEvidence` 中与交付链哈希一致的 SVG）、标注几何（读
+ * `geometryContent` 的 PDIR-G）、分析比对与逐对象证据来源完整性。输入不足的
+ * 检查写 `not_assessed`，记录若声称已通过即判定不一致。成文消费方据此拒绝换图、
+ * 改字节或手写状态。
+ * @module @deepseek-ai/dsh-patent-tools/figure/verification
+ */
+
+import { readFile } from 'node:fs/promises'
+import {
+  canonicalJson,
+  contentDigest,
+  FigureCapabilityError,
+  resolveConfinedPath,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
+import type {
+  DrawingArtifact,
+  FigureChecks,
+  FigureCheckName,
+  FigureVerification,
+  FigureVerificationIssue,
+  FigureVerificationRequest,
+  FigureVerificationResult,
+  LegacyDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
+import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { buildLegacyFigureChecks } from './acceptance.ts'
+import { buildPdirFigureChecks } from './pdir-checks.ts'
+import { checkFigureRendering } from './render-check.ts'
+
+/** 内容寻址存储中的 artifact 引用；其余引用按案卷内文件读取。 */
+const STORE_REF_PATTERN = /^drawing_artifact@[0-9a-f]{64}$/
+
+/** 五项检查的固定顺序；比对与展示共用。 */
+const CHECK_NAMES: readonly FigureCheckName[] = [
+  'renderCheck',
+  'annotationCheck',
+  'analysisComparison',
+  'reproducibilityCheck',
+  'evidenceCheck',
+]
+
+/** legacy 旧输入的可重读字段；未知字段不参与重算。 */
+type LegacyFigureInput = {
+  /** 生成时参与渲染检查的最终 SVG；缺省表示该图没有可重算的渲染输入。 */
+  readonly svg?: string
+  /** 已提交标号分配；与 `legacySemanticDigest` 的计算输入一致。 */
+  readonly numerals?: readonly { readonly componentId: string; readonly numeral: string }[]
+  /** 生成时使用的标号净距（毫米）。 */
+  readonly textClearanceMm?: number
+  /** 生成时使用的字高下限（毫米）。 */
+  readonly minFontMm?: number
+}
+
+/** 复核提供方的部署配置；只影响渲染复核判据。 */
+export type FigureVerificationOptions = {
+  /** 部署内控的字高下限（毫米，Config.figureMinFontMm）；缺省不判该判据。 */
+  readonly minFontMm?: number
+}
+
+/**
+ * 创建 v1/v2 的成文复核提供方。
+ *
+ * 提供方不持有案件状态；每次调用按 `caseDir` 与 artifact 引用读取并重算。
+ * @param options - 部署内控判据；必须与验收写盘使用的值一致。
+ * @returns 可供 `patent-filing` 注入的 `FigureVerification`。
+ */
+export function createFigureVerification(options: FigureVerificationOptions = {}): FigureVerification {
+  return {
+    async verify(request: FigureVerificationRequest): Promise<FigureVerificationResult> {
+      const checks = request.artifact.version === 1
+        ? await verifyLegacy(request.caseDir, request.artifact)
+        : await verifyPdir(request.caseDir, request.artifact, options)
+      return compareChecks(request.record.checks, checks)
+    },
+  }
+}
+
+/**
+ * 重算 legacy v1 的五项检查。
+ * @param caseDir - 案件根目录。
+ * @param artifact - legacy artifact。
+ * @returns 五项检查；只有渲染检查可重算。
+ */
+async function verifyLegacy(caseDir: string, artifact: LegacyDrawingArtifact): Promise<FigureChecks> {
+  const input = await readLegacyInput(caseDir, artifact)
+  assertSemanticDigest(artifact, input)
+  return buildLegacyFigureChecks(recomputeRenderCheck(artifact, input), artifact)
+}
+
+/**
+ * 重算 v2 PDIR 的检查。
+ *
+ * 语义摘要由 {@link assertDrawingArtifactV2} 按 PDIR 重算；渲染检查取
+ * `supportingEvidence` 中与交付链哈希一致的 SVG；标注几何与分析比对读
+ * `geometryContent` 的 PDIR-G；证据检查重读逐条来源并核对对象结构。
+ * @param caseDir - 案件根目录。
+ * @param artifact - v2 artifact。
+ * @param options - 部署内控判据。
+ * @returns 五项检查。
+ * @throws FigureCapabilityError artifact 摘要、来源引用、PDIR-G 或语义确认不成立。
+ */
+async function verifyPdir(
+  caseDir: string,
+  artifact: DrawingArtifact,
+  options: FigureVerificationOptions,
+): Promise<FigureChecks> {
+  return buildPdirFigureChecks({
+    caseDir,
+    artifact,
+    ...(options.minFontMm === undefined ? {} : { renderOptions: { minFontMm: options.minFontMm } }),
+  })
+}
+
+/**
+ * 读取并解析 artifact 的规范化旧输入。
+ * @param caseDir - 案件根目录。
+ * @param artifact - legacy artifact。
+ * @returns 已校验的旧输入。
+ * @throws FigureCapabilityError 引用不可读、字节摘要不符或 JSON 形状不合法。
+ */
+async function readLegacyInput(caseDir: string, artifact: LegacyDrawingArtifact): Promise<LegacyFigureInput> {
+  const text = await readInputText(caseDir, artifact.inputContent.ref)
+  const actual = sha256Hex(text)
+  if (actual !== artifact.inputContent.sha256) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `inputContent 的内容摘要 ${actual} 与 artifact 声明 ${artifact.inputContent.sha256} 不符`,
+    )
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new FigureCapabilityError('content-mismatch', 'legacy inputContent 不是合法 JSON')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new FigureCapabilityError('content-mismatch', 'legacy inputContent 必须是 JSON 对象')
+  }
+  return parseLegacyFigureInput(parsed as Record<string, unknown>)
+}
+
+/**
+ * 按引用读取旧输入正文。
+ * @param caseDir - 案件根目录。
+ * @param ref - 内容寻址引用或案卷内相对路径。
+ * @returns 正文。
+ * @throws FigureCapabilityError 读取失败或引用不可用。
+ */
+async function readInputText(caseDir: string, ref: string): Promise<string> {
+  if (STORE_REF_PATTERN.test(ref)) {
+    try {
+      return (await getArtifact(caseDir, ref)).text
+    } catch (error) {
+      const code = error instanceof ArtifactError && error.code === 'digest-mismatch'
+        ? 'content-mismatch'
+        : 'artifact-unreadable'
+      throw new FigureCapabilityError(code, `inputContent ${ref} 不可读：${String(error)}`)
+    }
+  }
+  try {
+    return await readFile(
+      resolveConfinedPath(ref, caseDir, 'inputContent', message => new FigureCapabilityError('content-mismatch', message)),
+      'utf8',
+    )
+  } catch (error) {
+    if (error instanceof FigureCapabilityError) throw error
+    throw new FigureCapabilityError(
+      'artifact-unreadable',
+      `inputContent 文件不可读：${ref}：${String(error)}`,
+    )
+  }
+}
+
+/**
+ * 校验旧输入的字段类型；未知字段忽略。
+ * @param record - 已解析的 JSON 对象。
+ * @returns 参与重算的字段。
+ * @throws FigureCapabilityError 字段类型不合法。
+ */
+function parseLegacyFigureInput(record: Record<string, unknown>): LegacyFigureInput {
+  const svg = record['svg']
+  if (svg !== undefined && typeof svg !== 'string') {
+    throw new FigureCapabilityError('content-mismatch', 'legacy inputContent.svg 必须是字符串')
+  }
+  const textClearanceMm = optionalPositiveNumber(record['textClearanceMm'], 'textClearanceMm')
+  const minFontMm = optionalPositiveNumber(record['minFontMm'], 'minFontMm')
+  const numerals = parseNumerals(record['numerals'])
+  return {
+    ...(svg === undefined ? {} : { svg }),
+    ...(numerals === undefined ? {} : { numerals }),
+    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
+    ...(minFontMm === undefined ? {} : { minFontMm }),
+  }
+}
+
+/**
+ * 校验可选的数值字段。
+ * @param value - 候选值。
+ * @param field - 字段名。
+ * @returns 数值或 undefined。
+ * @throws FigureCapabilityError 值不是正数。
+ */
+function optionalPositiveNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new FigureCapabilityError('content-mismatch', `legacy inputContent.${field} 必须是正数`)
+  }
+  return value
+}
+
+/**
+ * 校验标号分配。
+ * @param value - 候选值。
+ * @returns 标号分配或 undefined。
+ * @throws FigureCapabilityError 数组或字段类型不合法。
+ */
+function parseNumerals(value: unknown): readonly { readonly componentId: string; readonly numeral: string }[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) {
+    throw new FigureCapabilityError('content-mismatch', 'legacy inputContent.numerals 必须是数组')
+  }
+  return value.map((entry, index) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new FigureCapabilityError('content-mismatch', `legacy inputContent.numerals[${String(index)}] 必须是对象`)
+    }
+    const item = entry as Record<string, unknown>
+    const componentId = item['componentId']
+    const numeral = item['numeral']
+    if (typeof componentId !== 'string' || componentId.length === 0 || typeof numeral !== 'string' || numeral.length === 0) {
+      throw new FigureCapabilityError(
+        'content-mismatch',
+        `legacy inputContent.numerals[${String(index)}] 必须同时含 componentId 与 numeral`,
+      )
+    }
+    return { componentId, numeral }
+  })
+}
+
+/**
+ * 重算 `legacySemanticDigest`，确认标号分配与输入摘要同 artifact 声明一致。
+ * @param artifact - legacy artifact。
+ * @param input - 已解析旧输入。
+ * @throws FigureCapabilityError 摘要不符。
+ */
+function assertSemanticDigest(artifact: LegacyDrawingArtifact, input: LegacyFigureInput): void {
+  const numerals = [...(input.numerals ?? [])]
+    .map(item => ({ componentId: item.componentId, numeral: item.numeral }))
+    .sort((left, right) => left.componentId < right.componentId ? -1 : left.componentId > right.componentId ? 1 : 0)
+  const actual = contentDigest({
+    inputSha256: artifact.inputContent.sha256,
+    numerals,
+  })
+  if (actual !== artifact.digests.legacySemanticDigest) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `legacySemanticDigest ${actual} 与 artifact 声明 ${artifact.digests.legacySemanticDigest} 不符`,
+    )
+  }
+}
+
+/**
+ * 从旧输入中的 SVG 重算渲染检查。
+ * @param artifact - legacy artifact。
+ * @param input - 已解析旧输入。
+ * @returns 渲染报告；没有 SVG 时为 undefined。
+ * @throws FigureCapabilityError SVG 字节与 artifact 链不一致。
+ */
+function recomputeRenderCheck(
+  artifact: LegacyDrawingArtifact,
+  input: LegacyFigureInput,
+): ReturnType<typeof checkFigureRendering> | undefined {
+  if (input.svg === undefined) return undefined
+  const svgSha256 = sha256Hex(input.svg)
+  if (svgSha256 !== artifact.chain.checkedSvgSha256 && svgSha256 !== artifact.chain.deliveredSvgSha256) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `inputContent 的 SVG 哈希 ${svgSha256} 与 artifact 的 checked/delivered 哈希都不一致`,
+    )
+  }
+  return checkFigureRendering(input.svg, {
+    ...(input.textClearanceMm === undefined ? {} : { textClearanceMm: input.textClearanceMm }),
+    ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
+  })
+}
+
+/**
+ * 逐项比对重算结果与验收记录。
+ * @param recorded - 验收记录中的检查。
+ * @param recomputed - 本次重算的检查。
+ * @returns 重算结果、一致性结论与差异/未评估事项。
+ */
+function compareChecks(recorded: FigureChecks, recomputed: FigureChecks): FigureVerificationResult {
+  const issues: FigureVerificationIssue[] = []
+  for (const name of CHECK_NAMES) {
+    if (canonicalJson(recorded[name]) !== canonicalJson(recomputed[name])) {
+      issues.push({
+        code: 'content-mismatch',
+        check: name,
+        message: `验收记录的 ${name} 与按 artifact 重算的结果不一致`,
+      })
+    }
+    if (recomputed[name].status === 'not_assessed') {
+      issues.push({
+        code: 'not-assessed',
+        check: name,
+        message: recomputed[name].summary,
+      })
+    }
+  }
+  return {
+    checks: recomputed,
+    consistent: issues.every(issue => issue.code !== 'content-mismatch'),
+    issues,
+  }
+}

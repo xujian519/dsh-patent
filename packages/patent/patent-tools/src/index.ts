@@ -107,6 +107,11 @@ export type {
 export { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 export { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
 export type {
+  RecordFigureReviewDeps,
+  RecordFigureReviewInput,
+  RecordFigureReviewOutput,
+} from './tool/record-figure-review.ts'
+export type {
   AssemblePatentFiguresInput,
   AssemblePatentFiguresOutput,
   AssemblePatentFiguresDeps,
@@ -114,6 +119,11 @@ export type {
   AssemblePatentFiguresAbstract,
 } from './tool/assemble-patent-figures.ts'
 export type { VerifyPatentFigureInput, VerifyPatentFigureOutput, VerifyPatentFigureDeps } from './tool/verify-patent-figure.ts'
+export type {
+  BuildPdirFigureArtifactDeps,
+  BuildPdirFigureArtifactToolInput,
+  BuildPdirFigureArtifactToolOutput,
+} from './tool/build-pdir-figure-artifact.ts'
 export type { AddPatentFigureReferencesInput, AddPatentFigureReferencesOutput, AddPatentFigureReferencesDeps } from './tool/add-patent-figure-references.ts'
 export { chemistryIndexStore, CHEMISTRY_INDEX_VERSION, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from './chemistry/index-store.ts'
 export type { ChemistryIndexEntry } from './chemistry/index-store.ts'

@@ -31,7 +31,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
       'add_patent_figure_references', 'analyze_patent_figure', 'apply_patch', 'ask_user_question', 'assemble_patent_figures', 'bash', 'bash',
-      'build_patent_filing', 'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis',
+      'build_patent_filing', 'build_pdir_figure_artifact', 'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis',
       'cordis_inspect', 'create_goal', 'document_convert', 'document_deliver', 'document_recalculate', 'document_render',
       'domain_check', 'draft_claims', 'draft_specification', 'edit', 'enter_worktree', 'evaluate_evidence',
       'evaluate_legal_evidence', 'exit_plan_mode', 'exit_worktree', 'flexible_plan', 'generate_patent_figure', 'generate_structure_figure',
@@ -48,7 +48,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'patent_teams_create', 'patent_teams_create_task', 'patent_teams_delete', 'patent_teams_reassign_task', 'patent_teams_remove_member', 'patent_teams_send_message',
       'patent_teams_status', 'patent_teams_update_task', 'patent_teams_wait', 'patent_wiki_search', 'patent_worker_validate', 'patent_workflow',
       'patent_workflow_run', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh',
-      'query_writing_patterns', 'ralph', 'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure',
+      'query_writing_patterns', 'ralph', 'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure', 'record_figure_review',
       'render_doc_template', 'render_patent_document', 'response_diff', 'review_patent_application', 'rule_check', 'run_code', 'schedule_create',
       'schedule_edit', 'schedule_list', 'schedule_view', 'search_patent_figure', 'self_evolve_inspect_patterns', 'self_evolve_now',
       'send_message', 'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_send_message',

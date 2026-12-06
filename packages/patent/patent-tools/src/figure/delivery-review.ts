@@ -18,8 +18,9 @@
  * drawn around the whole sheet, landscape orientation, and non-essential words
  * already measured by {@link figureWordingWarnings}.
  *
- * 照片在实用新型下阻断（附图应表示形状、构造），发明下只提示；横向提示的法定
- * 依据按目标法域给出，非中国法域降为提示。
+ * 照片在实用新型下阻断（附图应表示形状、构造），发明下只提示；级别由
+ * `drawingRuleSet` 的 `figure-photo` 结论给出。横向提示的法定依据按目标法域
+ * 给出，非中国法域降为提示。
  *
  * Legal basis: 《专利审查指南》第一部分第一章 4.3 (drawings are vertical,
  * photographs only in special cases, no annotations beyond necessary words),
@@ -31,6 +32,7 @@ import type { PatentType } from '@deepseek-ai/dsh-patent-core'
 import { isNumeralToken } from './numeral-token.ts'
 import type { TargetOffice } from './office-profile.ts'
 import { RENDER_CURVE_TOLERANCE_MM, polyBounds } from './render-check-findings.ts'
+import { figureRuleVerdict } from './registry.ts'
 import { quadCorners, scanSvg, textQuad } from './render-check-scan.ts'
 import type { Point, Scan, ScannedText } from './render-check-scan.ts'
 import { figureWordingWarnings } from './wording-rules.ts'
@@ -86,7 +88,7 @@ export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions 
   const scan = scanSvg(svg, { curveToleranceMm: RENDER_CURVE_TOLERANCE_MM })
 
   if (/<image\b/i.test(svg)) {
-    const blocking = options.patentType === 'utility_model'
+    const blocking = figureRuleVerdict(options.patentType ?? 'invention', 'figure-photo') === 'blocking'
     findings.push({
       check: 'figure-photo',
       message: blocking

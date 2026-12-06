@@ -21,7 +21,7 @@
 1. **输入** —— 结构化块、矢量几何或原始 DOT；`panels` 生成共享标号系列的多张面板。
 2. **渲染** —— Graphviz 走内置 WASM 引擎或 `dot` 子进程；矢量图型直接构建 SVG 片段。
 3. **落版** —— `buildSubmissionPage` 把图形放到法域幅面、绘制图号，并返回 `pageScale`、占位尺寸与字高。
-4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉与可选的线宽代理。
+4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉与可选的线宽代理。两个生成工具把每张复核过的落版 SVG 以 `{ path, checkedSvgSha256 }` 记进 `checkedSvgs`，哈希取落版之后、文字转路径之前；复核被跳过或未执行时不写条目，`checkedSvgs` 缺失或为空都不等于通过。
 5. **文字转路径** —— 开启 `figureTextToPath` 时由 Inkscape 把 `<text>` 换成轮廓，图号 metadata 随图保留。
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
 7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX；页码由文档层提供。
@@ -34,18 +34,116 @@
 
 可见图号是图形下方的 `<text data-dsh-role="caption">`。落版页另写 `<metadata data-dsh-caption="图N"/>`；Inkscape 丢掉它时 `outlineSvgText` 会从原图补回，因此文字转路径后成文门禁仍能核验。`build_patent_filing` 对每张 `.svg` 检查两种形态；`captionInImage` 逐图声明图号已存在。位图无法读取，只给提示。`verify_patent_filing` 看不到嵌入图片里的图号。
 
+## 附图体例
+
+附图体例是数据，不是每次渲染的参数。解析分四层：内置法域基线（`cnipa-base`、`pct-base`、`uspto-base`）、图型默认（例如机械剖视 0.5 毫米轮廓线与 3.5 毫米字号、电路 0.35 毫米）、可选的所级文件、可选的案级文件。`resolveDrawingStyle` 合并四层，返回生效的 `DrawingStyle`、继承 `chain`、canonical SHA-256 `digest` 与案级 `overrides`。
+
+所级文件位于 `<figureStyleDir>/<office>.yml`；`Config.figureStyleDir` 缺省为工作区根下的 `data/figure-styles`。`extends` 选择同法域内另一个已知的 `{id, version}`。案级文件位于案卷目录的 `figure/style.yml`，只能设置 `lineWidthsMm`、`fonts`、`hatch`、五个引线放置字段与 `sheet.marginsMm`；`floors`、`terminal`、引线策略、纸面净距下限与引线必需项只能所级设置。案级页边距与字高只能收紧，不能放宽所级值。
+
+`styleRef` 把解析后的 `id`、`version`、`digest`、`chain` 与 `overrides` 带入 `drawing_artifact`；体例取值变化会改变摘要并使旧 artifact 失效。未知字段、未知或循环 `extends`、跨法域父体例、白名单外的案级覆盖与低于所级下限的取值都以 `StyleError` 失败。
+
 ## 引线交叉
 
 标了 `data-dsh-role="leader"` 的线段两两比较：真正穿过或共线重叠报 `leader-crossing`，端点相接与 T 形相接不报，少于两条不报；超过 200 条降级为 `not-measured`。未标该角色的客户来图不在自动判定范围，须人工复核。生成产物带该角色，黄金样例断言零交叉。
+
+## 标号净距
+
+`figureLeaderLabelGapMm` 设定引线非部件端到标号文字框边的源图净距（毫米）。缺省不设置：放置沿用历史字号比例，复核只量测不判定。显式设置后，放置把文字框边放到该净距，复核对超出 `figureLeaderLabelGapToleranceMm`（缺省 0.2 毫米）的引线报 `label-gap`；复核按 `data-annotation-id` 配对引线与标号，没有该属性的 SVG 不量测。`figureLeaderClearanceMm` 是另一个判据：它让引线与标号避开其他图元。拼版对两图一页与摘要附图都按 `sourceMm × pageScale` 报告纸面值。所级体例设置 `leader.paperGapMinMm` 后，主附图纸面值低于下限报 `blocking`、标注检查记 `failed`；摘要附图把同一差距报为 `advisory`，不阻断。每个版式另返回自己的 `layoutArtifact` 哈希，同一图同时用于拼版页与摘要附图时就是两份独立产物。
+
+## 关联标识
+
+生成的引线标注把身份写在既有图元上：命中的 Graphviz 节点组写 `data-dsh-entity="<节点 id>"`；标号与引线共享同一个 `data-annotation-id`，并各自把对象 id 写进 `data-dsh-annotation`。`data-dsh-annotation` 只为 annotation owner 生成，且恒等于 `data-dsh-entity`。直绘图型的稳定 id 随后续身份工作落地。
+
+文字转路径会把标号的 `<text>` 换成 `<path>`，元素属性随之丢失。`outlineSvgText` 在转换前读取元素属性与既有根 `<metadata>` 映射表；转换后有身份缺失时，按完整集合重写为 `<metadata data-dsh-identity="map" …/>` 行。`readSvgIdentities` 合并两路，同一实体的字段不一致即判定失败，不择一放行。
 
 ## panels 与图1A
 
 `target_office: 'cnipa'` 下，`panels` 输出会警告：中国申请建议每幅图使用一个整数图号，而 `FIG.1A/1B` 是美国式的局部视图写法。工具不会自动把面板拆成独立整数图号。需要 `图1A` 写法的调用方目前保留面板后缀，按客户约定排版；自动转换留作后续可选项。USPTO 输出保留面板后缀且不警告。
 
+## 四态检查状态
+
+`compare_patent_figure_analysis` 与 `check_patent_figure_consistency` 在旧的 `consistent` 布尔之外返回 `status`。`passed` 表示每个检查都执行且没有阻断缺陷；`failed` 表示至少有一项阻断缺陷；`not_assessed` 表示输入不足以支持该检查（两侧都没有标号，或没有提供 `claim_context`）；`not_applicable` 表示该检查不适用。`consistent` 等于 `status === 'passed'`，保留一个发布周期。明确缺陷与未量测并存时总为 `failed`；空的发现数组本身不构成通过。`figure-consistency` 原子写出 `figure_consistency_status`，`legal-gaps` 优先读它，其次才回退旧布尔。工具边界仍以 `invalid_tool_input` 拒绝空 `figures` 或空 `bindings`。
+
+渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
+
+## 附图证据
+
+附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 通过 `acceptance_out`、`artifact_ref` 与 `case_id` 写出它；`record_figure_review` 再写入宿主审批回执。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
+
+验收文件与 artifact 都带版本。`drawing_artifact` v1 是 legacy 形态：按案件绑定，带可重读的 `inputContent` 与 `legacySemanticDigest`，不含 PDIR；v2 增加 PDIR-S/G 与案件摘要。`figure-acceptance.json` v1 为每张图保存一条记录、五项四态检查与 `manualReview`。`recordDigest` 不覆盖自身，文件摘要还覆盖 `parentRecordDigest`；读取方拒绝未知版本、短摘要与摘要不符。`generatedBy` 与 `approvalSource` 只作展示。
+
+验收链只追加。`appendArtifactChain` 在 artifact 副本上追加交付阶段哈希；`artifactDigest` 不变，新的 `artifactRef` 随内容变化。新的验收版本指向新 artifact，并在文件与改写过的图记录上写入 `parentRecordDigest`。`assertFigureAcceptanceChain` 每次校验相邻两版，多级链由调用方逐对推进；原样带入的记录保留更早的父记录。旧 artifact 与旧验收字节都不会被改写。
+
+`record_figure_review` 是模型面唯一能签发审批凭证的入口。它向宿主 `approval` 服务提问，只有 `allowed-once` 才签发。`figure-plan` 直接接收 canonical `FigurePlan`：工具校验表达目的、依据与排除理由，并自行计算 `plan_digest`；规划审批只绑定规划，不等于语义获批。只有 `figure-delivery` 接受 `acceptance_out`。其余 scope 的绑定：`figure-semantic` 用 `semantic_digest`，`figure-delivery` 用 `artifact_digest` 加 `semantic_digest` 与 `delivered_svg_sha256`，`evidence-confirmation` 用 `evidence_digest`。签发方取 `Config.figureApprovalIssuer`；未配置签发方或未挂载审批服务时报 `setup_required`。
+
+该服务组合三个提供方：`dsh-patent-tools` 的 `FigureVerification`，以及 `dsh-patent-workflow` 的 `AcceptanceArtifactReader` 与 `ApprovalReceiptVerifier`。`Config.provideFigureCapabilities`（默认 `false`）发布它；随包的 `patent` preset 把 `patent-tools` 与 `patent-filing` 放在同一个 isolate 领域内，消费方才解析得到提供方。成文结果在 `figureEvidence` 里报告重算状态与差异。
+
+带 `acceptance_ref` 时，成文还会按验收图号对草案附图取哈希：SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`。`figureEvidenceGate: error`（默认 `warning`）下，未评估的检查、待定或被拒的人工复核、重算差异、任一文件哈希不符、审批凭证未通过校验或提供方缺失都会以 `figure_evidence_rejected` 拒绝成文。
+
+DOCX 写盘后，成文会重新打开它，把每一项 `word/media` 与准备入文的位图比对，并在 DOCX 旁写出 `<文件名>.figure-delivery.json`。`verify_patent_filing` 接受 `acceptance_ref`、`case_id` 与可选的 `figure_number`，重读 artifact 与检查，再把交付记录、整份 DOCX 摘要和每一项内嵌媒体与盘上文件对照；`figureDelivery` 报告 `verified`、`mismatch` 或 `not_assessed`。
+
+本期没有工具写出 artifact。证据通路只在已含 v1 artifact 的案卷目录生效；生成侧写出随附图身份工作落地。
+
+## PDIR 影子阶段
+
+附图包把受控输入编译成案件级 PDIR-S（`compilePdir`），投影回旧工具输入（`projectPdirInput`），并列出图面必须呈现的内容（`projectExpectation`）。`buildDrawingArtifactV2` 把该 PDIR 与解析后的体例、引擎、配置、规则版本和交付链一起记录。三份摘要都由 PDIR 内容派生，因此重复编译稳定，索引时间戳、图 id 与输出路径不进入摘要。
+
+PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApprovedDrawingArtifactV2` 在写入该字段前按 `caseSemanticDigest` 校验 `figure-semantic` receipt，两个构造器都拒绝过期或格式错误的确认。`assertSemanticApproved` 是渲染前的检查，交付仍需自己的 receipt。正式成文门禁只接受 v2，拒绝 legacy v1；v2 必须带 `geometryContent` 或 `supportingEvidence`。验收读取器按版本分派两种制品，`createFigureVerification` 重算 v2 的案件摘要、与交付链哈希一致的 SVG 渲染检查、PDIR-G 的标注几何与分析比对，以及逐对象证据来源完整性。标注检查核对标号文字、声明锚点与引线端点归属；分析比对把 PDIR-S 的期望标号与图面文字对照。没有 `geometryContent` 时两项仍记 `not_assessed`。`build_pdir_figure_artifact` 现在提供正式 v2 路径：`prepare` 编译 PDIR-S 并挂回说明书证据，`build` 校验 `figure-semantic` receipt、求解 PDIR-G、只从 PDIR-G 序列化 SVG，并写出内容寻址制品。`figure-acceptance.json` 保持版本 1。见[正式交付升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-formal-delivery/guide.zh.md)。
+
+`enforceFigureEvidence` 决定哪些 PDIR 对象可以进入渲染器。`Config.figurePlanning` 为 `legacy`（缺省）时，缺证据、来源完整性失败与语义未批都保持 `advisory`，全部对象照常渲染；为 `ir` 时，同样的缺口升为 `blocking`，受影响对象进入 `blocked`，`renderable` 只保留通过的对象。缺少 `semanticConfirmation` 或逐对象证据报告的 PDIR 不出图。本函数不自行读取审批信封：本地确认由 `findSemanticApprovalProblem` 检查，证据报告来自 `buildEvidenceCheck`。
+
+`drawingRuleSet` 把发明与实用新型的差异收在图型注册表里。照片（`figure-photo`）在发明下为 `advisory`、在实用新型下为 `blocking`；仅曲线图（`figure-plot-only`）在发明下为 `allowed`、在实用新型下为 `blocking`；形状构造附图缺口（`figure-shape-structure`）分别为 `advisory` 与 `blocking`。交付复核经 `figureRuleVerdict` 读取 `figure-photo`。注册表版本为 2，该版本进入 `typeRef`，规则集之前的 v2 制品不再共享同一图型摘要。`PatentType` 仍只有 `invention | utility_model`；外观设计另行立项。
+
+## 布局求解与 PDIR-G
+
+`solveFigure(pdir, figureId, provider)` 是 PDIR-G 的唯一构造入口。图型提供方给出毫米候选布局：画布尺寸、带五类 owner 之一的 `Geometry` 图元，以及逐视图 `GeometryAnchor`。求解器先要求 PDIR 具备语义确认，再运行提供方，随后拒绝非正画布、空图元集合、重复的图元 id 或锚点三元组、非有限坐标、未在本图登记的 owner id、缺少视图的视图内图元、携带视图的图级图元，以及与标注的视图或目标图不一致的标注图元。结果是渲染器的唯一输入：它携带结构化形状与体例引用，渲染器只做序列化。核心模块不做任何图型专属的布局决策。`scripts/verify-patent-figure-renderers.ts` 对适配器执行这条边界：渲染器导入布局或求解模块、声明页边距/字号/页面/缩放常量、对图元位置字段做算术，或就地写出数值坐标对，门禁即失败；把已求解坐标读进 `fmt()` 或模板仍合法。
+
+五类直绘图型已实现该合同：`electrical.circuit`、`mechanical.plot`、`mechanical.section`、`software.sequence` 与 `appearance.view`，由 `layoutProviderFor(typeId)` 取用。电路符号与走线归部件和关系；剖视轮廓与剖面线归部件，图级标号归标注；时序参与者与消息映射到部件和关系；曲线图的轴、刻度与数据归图级；外观设计单元格与视图名归各自视图，视图片段仍是不可透明的 `sourceContent`，PDIR-G 只记录其落版外框。每个提供方与旧 SVG 构造器消费同一份毫米布局，迁移后的图型只有一处坐标实现。等价用例按零容差把旧 SVG 的每个图元与 PDIR-G 图元集合逐项比对。
+
+四类 Graphviz 节点连线图型（`software.flow`、`software.state`、`system.block`、`system.hierarchy`）把坐标留给 Graphviz。每个布局来源从 PDIR-S 重建同一份 DOT，`solveGraphvizFigure(pdir, figureId, options, render)` 再把它交给注入的 `json` 渲染器。返回的绘制指令直接成为 PDIR-G：节点多边形、椭圆、圆角框与圆柱的贝塞尔曲线、箭头与文字基线都从点换算为毫米并翻转 y 轴；节点归部件图元、边归关系图元，节点中心登记为逐视图锚点。初态圆点与箭头只记录轮廓几何；PDIR-G 不承载填充属性，填充仍由渲染器决定。模板与原始 DOT 没有组件语义，保持不透明通路。九类图型现在都可由 `build_pdir_figure_artifact` 经 Solver 求出 PDIR-G 并只从 PDIR-G 序列化正式 SVG；面板、原始 DOT 与内置模板仍走预览通路。
+
+LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮廓锚点、按配置顺序生成斜向与正交候选、逐级外推、碰撞判定与首个可用位置选择；目标携带调用方给出的 `groupId`，求解器拒绝空或重复的组 id，放置结果让标号与引线共用该 id。`figure/leader-line` 现在是适配器：解析节点组与边占用、调用 `solveLeaderPlacements` 并序列化结果，不再保留第二套候选顺序或锚点实现。求解使用调用方的长度单位——PDIR-G 用毫米，旧 SVG 适配器用用户单位。
+
+## 标注桥
+
+`bridgeAnnotationHints` 把外部标注器的像素提示转换为绑定制品的 `AnnotationPatch`。`createCoordinateSpace` 先换算 surface 像素到 SVG 用户单位，再换算到毫米，缩放、平移与 90 度旋转都可逆。补丁携带精确的 `artifactRef` 与 `artifactDigest`、必填的 `unresolved` 数组，并且只允许四类操作：`move-annotation`、`relabel`、`remove-numeral` 与 `set-view-name`。移动不改变目标部件与视图；来自其他视图、其他部件或被遮挡的锚点会被拒绝。新增附图、增删零件与改变归属不进入补丁，仍回到规划与语义审批。
+
+`solveAnnotationPatch` 原样保留全部非标注图元，只平移或删除补丁涉及的标注组，并把结果交给 `assertFigureLayout` 重新校验。`renderAnnotatedFigure` 序列化新的 PDIR-G、清除旧语义确认；窄模式只接受 `relabel` 与 `set-view-name`，返回 `deliveryReceiptEligible: false`，明确不承诺几何稳定。`buildPatchedDrawingArtifact` 产生新 `artifactRef` 与新的 checked／delivered SVG 哈希；`buildApprovedPatchedArtifact` 重新取得语义审批。旧交付审批因 artifactDigest、caseSemanticDigest 与 SVG 哈希同时变化而失效。
+
+`findSpecLinkFindings` 把图面标号与部件名同说明书段落对照，报告缺标号、多标号、名称不一致与图号引用缺失，并给出 `章节#段落` 定位。它只返回发现，不改写说明书正文。
+
+## 正式交付
+
+`generate_patent_figure` 把规范化输入写在预览 SVG 旁并返回 `figureInputPath`。`build_pdir_figure_artifact` 读取该文件，分两阶段执行。`prepare` 编译 PDIR-S，从说明书抽取部件与关系，按标号和关系端点挂回 `EvidenceRef`，再把证据传播到视图与标注，返回 `semanticDigest` 与仍缺证据的对象。`record_figure_review` 用该摘要签发 `figure-semantic` receipt 后，`build` 重新编译同一份 PDIR-S，要求证据完整、校验 receipt、经已登记提供方或注入的 Graphviz JSON 渲染器求 PDIR-G，并只从 PDIR-G 序列化交付 SVG。输入、PDIR-G 与 SVG 落在 `figure-sources/`，新制品写入案卷的 `artifacts/`。
+
+可复现性检查只在制品带 `geometryContent` 且 `Config.figureFontFiles` 记录每个实际字体文件时通过。它不重跑 Graphviz 布局，而是确认几何与环境都已内容寻址、足以重放；缺任一项时保持 `not_assessed`，正式成文门禁拒绝该制品。面板、原始 DOT 与内置模板尚无正式构建器，仍走预览通路。
+
+`build_patent_filing` 通过 `patentFigureCapabilities.deliveries` 把 DOCX 摘要、交付记录摘要与可选 PDF 摘要追加到 artifact 交付链，写入新的 `drawing_artifact` 并报告 `figureDeliveryRef`。`verify_patent_filing` 重算同一引用，并按同目录 PDF 核对交付记录。`error` 门禁下缺少记录器是 setup 失败，不静默跳过。
+
+## 逐视图锚点可见性
+
+结构线稿的 manifest 锚点带 `view`、三维来源点、投影二维点与 `visibility`。FreeCAD 渲染器可注入 HLR 证据端口；未注入时每个锚点保持 `not_assessed`，该视图另记一条警告。证据端口判为 `occluded` 的锚点保留引线，并在该视图的警告里点名，因此第二视图里被挡住的点不会被报告为可见。同一个 3D 点可以在一个视图可见、在另一个视图被挡住。
+
+`figure/solver/anchors` 持有锚点身份与选择规则。id 由视图、部件与候选序号组成，同一部件在两个视图得到不同 id，各自保存自己的可见性。`buildViewAnchors` 保留全部候选，并把缺失的观测记成 `not_assessed`。`selectVisibleAnchor` 只在该视图与部件的候选里取第一个可见锚点，没有可见候选就返回 `not_assessed`，不复用遮挡点。`figure/solver/providers/freecad` 把 manifest 的视图名与零件下标映射为 PDIR 标识，缺少所需映射即 fail loud，且不会从另一个视图读取可见性。
+
+## 引线端子
+
+`figure/solver/terminal` 持有端子选型。涂黑材料用图型的 `blackened` 规则，局部材料厚度不超过 `thinWallMaxMm` 用 `thinWall`，其余用 `default`；图型没有声明规则时用 `DrawingStyle.terminal.fallback`。薄壁阈值冻结为 3.0 毫米。厚度取锚点到最近材料边界的距离；边界点沿内法向量向对侧投射。圆点必须落在材料上且不在空腔内；箭头尖必须落在材料上、箭尾必须离开材料；两者都要避开其它零件轮廓与标号文字框。直绘 SVG 通路（`figure/section-diagram`）画实心圆或三角形并写 `data-dsh-role="terminal"`，FreeCAD 结构脚本按毫米画同一种端子。四类 Graphviz 图型的规则都是 `none`，将来需要端子的 Graphviz 图型必须改绑 SVG 发射器。渲染复核把端子当作符号，不参与线条判据。
+
+## 数值容差（P0-6）
+
+`tests/fixtures/figure-baseline/manifest.json` 登记 M3 的比较容差，`figure-tolerances.spec.ts` 把它们与代码常量逐项核对；改动任一值就是改动验收口径，需要评审。五类直绘图型按 1e-9 毫米比较画布与图元，即同一布局函数的浮点舍入上限。四类 Graphviz 图型在换算后按 0.01 点（0.0035 毫米）比较点坐标。结构线稿的件号锚点必须落在零件 0.5 毫米内，剖切来源回放按 0 毫米比较录制几何。端子为直径 1.0 毫米的圆点、长 3.0 宽 1.0 毫米的箭头与 3.0 毫米薄壁阈值。引线标号容差为 0.2 毫米；按图型的净距下限为：剖视、结构线与内嵌标号 Graphviz 1.5 毫米，引线标号 Graphviz 与原始 DOT 0.5 毫米，电路与时序 0.7 毫米，曲线 0.9 毫米，外观设计不判。
+
 ## 未评估项
 
+- 逐视图锚点可见性：没有 HLR 证据时每个锚点保持 `not_assessed`，并由该视图告警。
+- 客户来图中的端子几何：只有生成的 SVG 写 `data-dsh-role="terminal"`；未标记的圆点与箭头按普通墨迹量测。
+- 涂黑剖面填充：剖视输入目前没有填充状态字段，生成剖面按 `blackened: false` 处理；求解器的 `blackened` 规则有直接单测，待填充输入接入。
+- 正式通路中的面板与 escape hatch：`build_pdir_figure_artifact` 从一份规范化输入构建一张图；面板需逐面板构建，原始 DOT 与内置模板没有 PDIR 求解器，仍走预览通路。
+- 正式通路中的字体摘要：没有 `Config.figureFontFiles` 时，可复现性检查保持 `not_assessed`，正式门禁拒绝该制品。
 - 评审路径的线宽：评审只消费证据、没有源 SVG，2/3 线宽代理在那里保持未评估。
 - 嵌入 DOCX 图片内部的图号：验收器读 DOCX，不读图片字节。
+- 未标 `data-annotation-id` 的客户 SVG：复核不猜测引线与标号的配对，这些引线保持未量测。
 - 未标 `data-dsh-role` 的客户 SVG：交叉、净距与角色只在生成产物上可量测。
 - 图纸在技术上是否清楚：规则量测几何与排版，内容由审查员判断。
 
@@ -53,5 +151,10 @@
 
 - [专利子系统](patent.zh.md) —— 服务、工具与工作流 manifest。
 - [dsh-patent-tools README](../../packages/patent/patent-tools/README.zh.md) —— 配置、附图工具与复核输出。
+- [正式交付升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-formal-delivery/guide.zh.md) —— PDIR v2 构建器、语义审批、字体摘要与交付引用。
 - [附图页码升级指南](../upgrade-guide/v0.2.3-alpha.2/figure-page-numbers/guide.zh.md) —— 页码、图号与成文门禁的迁移。
 - [实用新型照片门禁](../upgrade-guide/v0.2.3-alpha.2/utility-model-figure-photos/guide.zh.md) —— 位图拒绝与 `patentType`。
+- [附图体例升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-drawing-style/guide.zh.md) —— 所级与案级体例文件、白名单覆盖与回滚。
+- [影子制品升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-shadow-artifact/guide.zh.md) —— PDIR v2 记录只用于复核，不进入交付。
+- [附图证据升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-evidence/guide.zh.md) —— 验收引用、审批回执与正式 v2 门禁。
+- [标注桥升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-annotation-bridge/guide.zh.md) —— 坐标换算、受限补丁与重新审批。

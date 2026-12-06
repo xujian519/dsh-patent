@@ -1,0 +1,31 @@
+{
+  "figure_type": "flowchart",
+  "invention_name": "一种自动加热装置",
+  "figure_count": 2,
+  "target_office": "cnipa",
+  "fit_to_page": true,
+  "steps": [
+    {
+      "id": "s1",
+      "label": "开始",
+      "shape": "ellipse",
+      "next": [
+        "s2"
+      ]
+    },
+    {
+      "id": "s2",
+      "label": "加热",
+      "next": [
+        "s3"
+      ]
+    },
+    {
+      "id": "s3",
+      "label": "结束",
+      "shape": "ellipse",
+      "next": []
+    }
+  ],
+  "persist_index": false
+}

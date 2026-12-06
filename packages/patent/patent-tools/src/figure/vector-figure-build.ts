@@ -7,14 +7,16 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/vector-figure-build
  */
 
-import { VectorFigureError, withViewName } from './vector-figure.ts'
+import { VectorFigureError } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 import { defined } from '@deepseek-ai/dsh-value'
 import { CIRCUIT_SYMBOL_KINDS, buildCircuitDiagram } from './circuit-diagram.ts'
 import type { CircuitSymbolKind } from './circuit-diagram.ts'
 import { buildPlotDiagram } from './plot-diagram.ts'
-import { buildSectionDiagram } from './section-diagram.ts'
+import { layoutSectionDiagram } from './section-diagram.ts'
 import { buildSequenceDiagram } from './sequence-diagram.ts'
+import { renderVectorLayout } from './vector-layout.ts'
+import { withViewName } from './vector-view-name.ts'
 import { APPEARANCE_VIEW_NAMES, buildAppearanceViewSheet } from './appearance-view-sheet.ts'
 import type { AppearanceViewName } from './appearance-view-sheet.ts'
 
@@ -359,77 +361,81 @@ function buildSectionSpec(input: VectorFigureJsonInput): VectorFigureBuild {
       + '剖切平面与对称面重合且视图在标准位置时可省略，此时请不要开启该开关',
     )
   }
-  return {
-    spec: buildSectionDiagram({
-      parts: sections.parts.map((part, index) => {
-        if (part.outline === undefined) {
-          throw new VectorFigureError(
-            'invalid_input',
-            `零件 #${index + 1} 缺少 outline：轮廓要么直接给出，要么由 sections.source 从模型切出`,
-          )
-        }
-        return {
-          ...defined('label', part.label),
-          outline: requireRing(part.outline, `零件 #${index + 1} outline`),
-          ...(part.holes === undefined ? {} : { holes: part.holes.map(hole => requireRing(hole, `零件 #${index + 1} hole`)) }),
-          ...(part.hatch_segments === undefined ? {} : {
-            hatchSegments: part.hatch_segments.map(segment => ({
-              from: requirePair(segment.from, `零件 #${index + 1} hatch`),
-              to: requirePair(segment.to, `零件 #${index + 1} hatch`),
-            })),
-          }),
-          ...defined('strokeWidthMm', part.stroke_width_mm),
-          ...(part.hatch === undefined
-            ? {}
-            : part.hatch === 'none'
-              ? { hatch: 'none' as const }
-              : {
-                hatch: {
-                  ...defined('angleDeg', part.hatch.angle_deg),
-                  ...defined('spacingMm', part.hatch.spacing_mm),
-                  ...defined('direction', part.hatch.direction),
-                },
-              }),
-        }
-      }),
-      ...(sections.outline === undefined ? {} : { outline: requireRing(sections.outline, 'outline') }),
-      ...(sections.labels === undefined ? {} : {
-        labels: sections.labels.map(label => ({
-          text: label.text,
-          at: requirePair(label.at, 'label.at'),
-          ...(label.from === undefined ? {} : { from: requirePair(label.from, 'label.from') }),
-        })),
-      }),
-      ...(sections.centerlines === undefined ? {} : {
-        centerlines: sections.centerlines.map(line => ({
-          from: requirePair(line.from, 'centerline'),
-          to: requirePair(line.to, 'centerline'),
-        })),
-      }),
-      ...(sections.cutting_marks === undefined ? {} : {
-        cuttingMarks: sections.cutting_marks.map(mark => ({
-          id: mark.id,
-          from: requirePair(mark.from, 'cutting_mark'),
-          to: requirePair(mark.to, 'cutting_mark'),
-          arrow: mark.arrow,
-        })),
-      }),
-      ...(sections.break_lines === undefined ? {} : {
-        breakLines: sections.break_lines.map(line => ({
-          from: requirePair(line.from, 'break_line'),
-          to: requirePair(line.to, 'break_line'),
-          style: line.style,
-          amplitudeMm: line.amplitude_mm,
-          teeth: line.teeth,
-        })),
-      }),
-      ...defined('labelFontSizeMm', labelFontSizeMm),
-      ...defined('strokeWidthMm', sections.stroke_width_mm),
-      ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
-      ...defined('paddingMm', sections.padding_mm),
-      ...defined('leaderClearanceMm', input.leaderClearanceMm),
+  const layout = layoutSectionDiagram({
+    parts: sections.parts.map((part, index) => {
+      if (part.outline === undefined) {
+        throw new VectorFigureError(
+          'invalid_input',
+          `零件 #${index + 1} 缺少 outline：轮廓要么直接给出，要么由 sections.source 从模型切出`,
+        )
+      }
+      return {
+        ...defined('label', part.label),
+        outline: requireRing(part.outline, `零件 #${index + 1} outline`),
+        ...(part.holes === undefined ? {} : { holes: part.holes.map(hole => requireRing(hole, `零件 #${index + 1} hole`)) }),
+        ...(part.hatch_segments === undefined ? {} : {
+          hatchSegments: part.hatch_segments.map(segment => ({
+            from: requirePair(segment.from, `零件 #${index + 1} hatch`),
+            to: requirePair(segment.to, `零件 #${index + 1} hatch`),
+          })),
+        }),
+        ...defined('strokeWidthMm', part.stroke_width_mm),
+        ...(part.hatch === undefined
+          ? {}
+          : part.hatch === 'none'
+            ? { hatch: 'none' as const }
+            : {
+              hatch: {
+                ...defined('angleDeg', part.hatch.angle_deg),
+                ...defined('spacingMm', part.hatch.spacing_mm),
+                ...defined('direction', part.hatch.direction),
+              },
+            }),
+      }
     }),
-    warnings: sectionWarnings(sections),
+    ...(sections.outline === undefined ? {} : { outline: requireRing(sections.outline, 'outline') }),
+    ...(sections.labels === undefined ? {} : {
+      labels: sections.labels.map(label => ({
+        text: label.text,
+        at: requirePair(label.at, 'label.at'),
+        ...(label.from === undefined ? {} : { from: requirePair(label.from, 'label.from') }),
+      })),
+    }),
+    ...(sections.centerlines === undefined ? {} : {
+      centerlines: sections.centerlines.map(line => ({
+        from: requirePair(line.from, 'centerline'),
+        to: requirePair(line.to, 'centerline'),
+      })),
+    }),
+    ...(sections.cutting_marks === undefined ? {} : {
+      cuttingMarks: sections.cutting_marks.map(mark => ({
+        id: mark.id,
+        from: requirePair(mark.from, 'cutting_mark'),
+        to: requirePair(mark.to, 'cutting_mark'),
+        arrow: mark.arrow,
+      })),
+    }),
+    ...(sections.break_lines === undefined ? {} : {
+      breakLines: sections.break_lines.map(line => ({
+        from: requirePair(line.from, 'break_line'),
+        to: requirePair(line.to, 'break_line'),
+        style: line.style,
+        amplitudeMm: line.amplitude_mm,
+        teeth: line.teeth,
+      })),
+    }),
+    ...defined('labelFontSizeMm', labelFontSizeMm),
+    ...defined('strokeWidthMm', sections.stroke_width_mm),
+    ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
+    ...defined('paddingMm', sections.padding_mm),
+    ...defined('leaderClearanceMm', input.leaderClearanceMm),
+  })
+  return {
+    spec: renderVectorLayout(layout),
+    warnings: [
+      ...sectionWarnings(sections),
+      ...(layout.terminalFindings ?? []).map(finding => `端子检查失败：${finding.message}`),
+    ],
   }
 }
 

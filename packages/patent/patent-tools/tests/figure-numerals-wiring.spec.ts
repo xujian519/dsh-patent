@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -10,7 +15,16 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../src/figure/graphviz-renderer.ts'
-import type { FigureNumeralItem } from '../src/figure/numeral-store.ts'
+import { DotBuildError } from '../src/figure/dot-builder.ts'
+import {
+  allocateNumerals,
+  loadNumerals,
+  mergeNumerals,
+  NumeralAllocationError,
+  numeralAllocationDigest,
+} from '../src/figure/numeral-store.ts'
+import type { FigureNumeralItem, NumeralAllocationOptions, NumeralAllocationRequest } from '../src/figure/numeral-store.ts'
+import { allocateFigureNumerals } from '../src/tool/figure-run.ts'
 import { resolveFamilySeeds } from '../src/tool/figure-input.ts'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
 import { createAddPatentFigureReferencesTool } from '../src/tool/add-patent-figure-references.ts'
@@ -18,6 +32,107 @@ import { validateSpecification } from '../src/tool/validate-specification.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 const signal = new AbortController().signal
+
+const NUMERAL_SOURCE = pathToFileURL(fileURLToPath(new URL('../src/figure/numeral-store.ts', import.meta.url))).href
+const REPOSITORY = fileURLToPath(new URL('../../../../', import.meta.url))
+const TSCONFIG = join(REPOSITORY, 'tsconfig.base.json')
+
+/**
+ * 子进程只做一件事：报告就绪、等一行 stdin、原子分配自己那个部件并输出结果。
+ * 两个进程同时就绪后再放行，才能保证它们的分配窗口重叠。
+ */
+const ALLOCATOR_SOURCE = `
+import { allocateNumerals } from ${JSON.stringify(NUMERAL_SOURCE)}
+
+const [file, scope, componentId, label] = process.argv.slice(2)
+process.stdout.write('ready\\n')
+await new Promise(resolve => { process.stdin.once('data', resolve) })
+const result = await allocateNumerals(file, scope, [{ componentId, label }])
+process.stdout.write(JSON.stringify({ assignments: result.assignments, digest: result.digest }) + '\\n')
+`
+
+const children: ChildProcessWithoutNullStreams[] = []
+const scriptDirectories: string[] = []
+let allocatorScript: Promise<string> | undefined
+
+/** 写入一次子进程脚本（真实模块文件，避免内联 -e 与运行时路径差异）。 */
+async function allocatorSource(): Promise<string> {
+  allocatorScript ??= (async (): Promise<string> => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-numeral-allocator-'))
+    scriptDirectories.push(directory)
+    const path = join(directory, 'allocator.mts')
+    await writeFile(path, ALLOCATOR_SOURCE)
+    return path
+  })()
+  return await allocatorScript
+}
+
+type Allocator = {
+  /** 子进程输出的一行；进程先退出时报错并带上 stderr。 */
+  nextLine: () => Promise<string>
+  /** 放行分配。 */
+  go: () => void
+  exited: Promise<number | null>
+}
+
+/** 启动一个等待放行的分配子进程。 */
+async function startAllocator(
+  file: string,
+  scope: string,
+  componentId: string,
+  label: string,
+): Promise<Allocator> {
+  const child = spawn(
+    process.execPath,
+    ['--import', import.meta.resolve('tsx/esm'), await allocatorSource(), file, scope, componentId, label],
+    {
+      cwd: REPOSITORY,
+      env: { ...process.env, TSX_TSCONFIG_PATH: TSCONFIG },
+    },
+  )
+  children.push(child)
+  let stderr = ''
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (chunk: string) => { stderr += chunk })
+  const queued: string[] = []
+  const waiting: { resolve: (line: string) => void; reject: (error: Error) => void }[] = []
+  let exitCode: number | null | undefined
+  const failure = (): Error => new Error(`allocator ${componentId} exited with ${String(exitCode)}: ${stderr}`)
+  const exited = new Promise<number | null>((resolve) => {
+    child.once('exit', (code) => {
+      exitCode = code
+      for (const waiter of waiting.splice(0)) waiter.reject(failure())
+      resolve(code)
+    })
+  })
+  createInterface({ input: child.stdout }).on('line', (line: string) => {
+    const waiter = waiting.shift()
+    if (waiter === undefined) queued.push(line)
+    else waiter.resolve(line)
+  })
+  return {
+    nextLine: () => {
+      const line = queued.shift()
+      if (line !== undefined) return Promise.resolve(line)
+      if (exitCode !== undefined) return Promise.reject(failure())
+      return new Promise<string>((resolve, reject) => { waiting.push({ resolve, reject }) })
+    },
+    go: () => { child.stdin.end('go\n') },
+    exited,
+  }
+}
+
+afterEach(() => {
+  for (const child of children.splice(0)) child.kill()
+})
+
+afterAll(async () => {
+  for (const directory of scriptDirectories.splice(0)) await rm(directory, { recursive: true, force: true })
+})
+
+function resultText(result: { content: { type: string; text?: string }[] }): string {
+  return result.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+}
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
@@ -310,6 +425,188 @@ describe('generate_patent_figure 写入标号表', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('原子标号分配', () => {
+  const scope = 'CN2024-0001'
+
+  it('两个真实进程并行分配不同部件不撞号', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-numeral-2proc-'))
+    try {
+      const file = join(dir, 'figure-numerals.json')
+      const [shell, cover] = await Promise.all([
+        startAllocator(file, scope, 'shell', '壳体'),
+        startAllocator(file, scope, 'cover', '盖板'),
+      ])
+      expect(await shell.nextLine()).toBe('ready')
+      expect(await cover.nextLine()).toBe('ready')
+      shell.go()
+      cover.go()
+
+      const shellResult = JSON.parse(await shell.nextLine()) as {
+        assignments: { id: string; numeral: string }[]
+        digest: string
+      }
+      const coverResult = JSON.parse(await cover.nextLine()) as {
+        assignments: { id: string; numeral: string }[]
+        digest: string
+      }
+      expect(await shell.exited).toBe(0)
+      expect(await cover.exited).toBe(0)
+
+      const stored = await loadNumerals(file, scope)
+      expect(stored.map(item => item.componentId).sort()).toEqual(['cover', 'shell'])
+      expect(new Set(stored.map(item => item.numeral)).size).toBe(2)
+      for (const result of [shellResult, coverResult]) {
+        const assignment = result.assignments[0] as { id: string; numeral: string }
+        expect(stored.some(item => item.componentId === assignment.id && item.numeral === assignment.numeral)).toBe(true)
+      }
+      expect([shellResult.digest, coverResult.digest]).toContain(numeralAllocationDigest(scope, stored))
+    } finally {
+      children.splice(0).forEach(child => child.kill())
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 20_000)
+
+  it('图面使用锁内提交的标号而不是更早读到的旧种子', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-num-wiring-'))
+    try {
+      const file = join(dir, 'figure-numerals.json')
+      await mergeNumerals(file, scope, [{ componentId: 'shell', label: '壳体', numeral: '20' }])
+      const ctx = await ctxWith(createGeneratePatentFigureTool({
+        render: okRenderer(dir),
+        outputDir: dir,
+        cwd: dir,
+        // 渲染前读到的种子是旧号 10；锁内分配必须覆盖它。
+        loadNumerals: () => Promise.resolve([{ componentId: 'shell', label: '壳体', numeral: '10' }]),
+        upsertNumerals: async (target, items) => (await mergeNumerals(file, target, items)).conflicts,
+        allocateNumerals: (target, requests, options) => allocateNumerals(file, target, requests, options),
+      }))
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'block_diagram',
+        blocks: [{ id: 'shell', label: '壳体' }],
+        figure_family: scope,
+        filename: 'fig1',
+      }, 'gen-stale-seed')
+
+      const value = (result as { value: { numeralMap: { componentId: string; numeral: string }[] } }).value
+      expect(value.numeralMap).toEqual([expect.objectContaining({ componentId: 'shell', numeral: '20' })])
+      await expect(loadNumerals(file, scope)).resolves.toEqual([
+        { componentId: 'shell', label: '壳体', numeral: '20' },
+      ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('标号表加锁失败时停止生成', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-num-wiring-'))
+    const file = join(dir, 'figure-numerals.json')
+    const lock = `${file}.lock`
+    try {
+      writeFileSync(lock, `${process.pid}\n`)
+      const ctx = await ctxWith(createGeneratePatentFigureTool({
+        render: okRenderer(dir),
+        outputDir: dir,
+        cwd: dir,
+        loadNumerals: () => Promise.resolve([]),
+        allocateNumerals: (scopeName, requests, options) => allocateNumerals(file, scopeName, requests, options),
+      }))
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'block_diagram',
+        blocks,
+        figure_family: scope,
+        filename: 'fig1',
+      }, 'gen-lock-fail')
+
+      expect((result as { isError: boolean }).isError).toBe(true)
+      expect(resultText(result as { content: { type: string; text?: string }[] })).toContain('本次未生成附图')
+      expect(existsSync(join(dir, 'fig1.svg'))).toBe(false)
+    } finally {
+      rmSync(lock, { force: true })
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 20_000)
+})
+
+describe('allocateFigureNumerals 端口参数', () => {
+  const components = [{ id: 'shell', label: '壳体' }]
+
+  it('把显式标号、系列参数与占用号交给原子端口', async () => {
+    let captured: {
+      scope: string
+      requests: readonly NumeralAllocationRequest[]
+      options: NumeralAllocationOptions
+    } | undefined
+    const assignments = await allocateFigureNumerals({
+      deps: {
+        render: () => Promise.reject(new Error('unused')),
+        allocateNumerals: (scope, requests, options) => {
+          captured = { scope, requests, options }
+          return Promise.resolve({
+            assignments: [{ id: 'shell', numeral: '30' }],
+            entries: [],
+            digest: 'digest',
+          })
+        },
+      },
+      scope: 'CN2024-0001',
+      components,
+      figureNumber: 2,
+      explicit: { shell: '30' },
+      preferred: { other: '50' },
+      numeralStart: 50,
+      numeralStep: 5,
+      reserved: ['50'],
+    })
+
+    expect(assignments).toEqual([{ id: 'shell', numeral: '30' }])
+    expect(captured).toEqual({
+      scope: 'CN2024-0001',
+      requests: [{ componentId: 'shell', label: '壳体', explicit: '30' }],
+      options: {
+        figureNumber: 2,
+        numeralStart: 50,
+        numeralStep: 5,
+        preferred: { other: '50' },
+        reserved: ['50'],
+      },
+    })
+  })
+
+  it('标号冲突与非法系列转为 invalid_tool_input', async () => {
+    for (const error of [
+      new NumeralAllocationError('numeral_conflict', '标号冲突'),
+      new DotBuildError('invalid_label', '系列非法'),
+    ]) {
+      await expect(allocateFigureNumerals({
+        deps: {
+          render: () => Promise.reject(new Error('unused')),
+          allocateNumerals: () => Promise.reject(error),
+        },
+        scope: 'CN2024-0001',
+        components,
+        figureNumber: 1,
+        explicit: {},
+        preferred: {},
+      })).rejects.toMatchObject({ code: 'invalid_tool_input' })
+    }
+  })
+
+  it('加锁失败转为 tool_execution_failed 并保留原因', async () => {
+    await expect(allocateFigureNumerals({
+      deps: {
+        render: () => Promise.reject(new Error('unused')),
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- 刻意模拟非 Error 抛出，覆盖错误消息的 String(error) 分支
+        allocateNumerals: () => Promise.reject('坏掉了'),
+      },
+      scope: 'CN2024-0001',
+      components,
+      figureNumber: 1,
+      explicit: {},
+      preferred: {},
+    })).rejects.toThrow(/坏掉了；本次未生成附图/u)
   })
 })
 

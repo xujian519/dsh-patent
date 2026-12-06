@@ -1,0 +1,192 @@
+{
+  "figureNumber": 1,
+  "modelPaths": [
+    "<fixtures>/structure-bracket.step",
+    "<fixtures>/structure-pin.step"
+  ],
+  "scale": 1,
+  "showHidden": true,
+  "generator": "freecad-structure",
+  "views": [
+    {
+      "name": "front",
+      "kind": "view",
+      "order": 0,
+      "path": "fig1_front.svg",
+      "bbox": [
+        -32.5,
+        -38.4,
+        67.5762,
+        64.4
+      ],
+      "anchors": [
+        {
+          "numeral": "100",
+          "label": "立柱",
+          "model": 0,
+          "modelPath": null,
+          "point3d": [
+            0,
+            0,
+            24
+          ],
+          "point2d": [
+            -6.5,
+            -4
+          ],
+          "view": "front",
+          "visibility": "not_assessed"
+        },
+        {
+          "numeral": "200",
+          "label": "圆柱销",
+          "model": 1,
+          "modelPath": null,
+          "point3d": [
+            30,
+            0,
+            40
+          ],
+          "point2d": [
+            23.5,
+            -20
+          ],
+          "view": "front",
+          "visibility": "not_assessed"
+        }
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574,
+          "bounds": [
+            -26.5,
+            -4,
+            40,
+            24
+          ]
+        },
+        {
+          "index": 1,
+          "bbox3d": [
+            27,
+            -3,
+            0,
+            6,
+            6,
+            40
+          ],
+          "volume": 1130.9734,
+          "bounds": [
+            20.5154,
+            -20,
+            5.9846,
+            40
+          ]
+        }
+      ],
+      "warnings": [
+        "件号 100、200 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点"
+      ],
+      "exploded": false
+    },
+    {
+      "name": "iso",
+      "kind": "view",
+      "order": 1,
+      "path": "fig1_iso.svg",
+      "bbox": [
+        -30.6334,
+        -34.9896,
+        69.1216,
+        63.2526
+      ],
+      "anchors": [
+        {
+          "numeral": "100",
+          "label": "立柱",
+          "model": 0,
+          "modelPath": null,
+          "point3d": [
+            0,
+            0,
+            24
+          ],
+          "point2d": [
+            3.1274,
+            -18.0421
+          ],
+          "view": "iso",
+          "visibility": "not_assessed"
+        },
+        {
+          "numeral": "200",
+          "label": "圆柱销",
+          "model": 1,
+          "modelPath": null,
+          "point3d": [
+            30,
+            0,
+            40
+          ],
+          "point2d": [
+            21.9069,
+            -8.1426
+          ],
+          "view": "iso",
+          "visibility": "not_assessed"
+        }
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574,
+          "bounds": [
+            -24.6334,
+            -22.263,
+            39.1918,
+            35.3336
+          ]
+        },
+        {
+          "index": 1,
+          "bbox3d": [
+            27,
+            -3,
+            0,
+            6,
+            6,
+            40
+          ],
+          "volume": 1130.9734,
+          "bounds": [
+            2.8384,
+            -10.253,
+            21.7951,
+            32.516
+          ]
+        }
+      ],
+      "warnings": [
+        "件号 100、200 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点"
+      ],
+      "exploded": false
+    }
+  ]
+}

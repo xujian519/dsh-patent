@@ -448,7 +448,7 @@ describe('gate graph validation', () => {
       'dsh-package-licenses', 'node-next-types', 'client-package-consumer-types',
       'optional-dependency-imports', 'client-packages', 'installer-locales', 'locale-metadata', 'client-ui-i18n', 'client-route-resolution', 'no-bare-dispatcher',
       'suppression-reasons', 'plugin-record-callers', 'no-unknown-casts', 'empty-catch', 'css-selectors', 'theme-attributes', 'cordis-root',
-      'no-top-level-await', 'plugin-entry-exports', 'patent-core-exports', 'plan-compiler',
+      'no-top-level-await', 'plugin-entry-exports', 'patent-core-exports', 'patent-figure-renderers', 'plan-compiler',
       'cordis-config', 'runtime-closure',
     ])
   })

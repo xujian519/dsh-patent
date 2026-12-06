@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { VectorFigureError, withViewName } from '../src/figure/vector-figure.ts'
+import { VectorFigureError } from '../src/figure/vector-figure.ts'
+import { withViewName } from '../src/figure/vector-view-name.ts'
 import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
 import type { VectorFigureJsonInput, VectorFigureType } from '../src/figure/vector-figure-build.ts'
 
@@ -115,10 +116,10 @@ describe('buildVectorFigure 剖视图', () => {
             hatch: { angle_deg: 30, spacing_mm: 2, direction: 'backward' },
             stroke_width_mm: 0.6,
           },
-          { outline: SQUARE, hatch: 'none' },
-          { outline: SQUARE, hatch: {} },
+          { outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: 'none' },
+          { outline: [[40, 0], [50, 0], [50, 10], [40, 10]], hatch: {} },
         ],
-        labels: [{ text: '1', at: [5, 5], from: [0, 0] }],
+        labels: [{ text: '1', at: [5, 5], from: [1, 1] }],
         centerlines: [{ from: [0, 0], to: [10, 10] }],
         cutting_marks: [{ id: 'A', from: [0, 0], to: [10, 10], arrow: 'right' }],
         label_font_size_mm: 3.5,
@@ -259,6 +260,13 @@ describe('withViewName 视图名上图', () => {
     expect(named.widthMm).toBeGreaterThan(10)
     expect(named.body).toMatch(/<g transform="translate\([1-9][\d.]*,6\)">/)
     expect(named.body).toMatch(/<text x="[\d.]+" y="4"/)
+  })
+
+  it('画布比视图名宽时保持画布宽度，绘图区不平移', () => {
+    const named = withViewName({ ...spec, widthMm: 40 }, 'A-A')
+    expect(named.widthMm).toBe(40)
+    expect(named.body).toContain('<text x="20" y="3.5"')
+    expect(named.body).toContain('<g transform="translate(0,5.25)">')
   })
 
   it('省略、空白或只给字号不影响原规格', () => {

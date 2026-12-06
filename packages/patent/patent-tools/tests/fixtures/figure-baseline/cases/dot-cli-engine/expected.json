@@ -1,0 +1,84 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "block_diagram",
+    "figureDescription": "图1是本发明实施例提供的方框图；图中：100-输入，102-处理，104-输出。",
+    "numeralMap": [
+      {
+        "componentId": "a",
+        "label": "输入",
+        "numeral": "100",
+        "figure": 1
+      },
+      {
+        "componentId": "b",
+        "label": "处理",
+        "numeral": "102",
+        "figure": 1
+      },
+      {
+        "componentId": "c",
+        "label": "输出",
+        "numeral": "104",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "输入",
+        "kind": "unknown",
+        "description": "输入"
+      },
+      {
+        "refNumber": "102",
+        "name": "处理",
+        "kind": "unknown",
+        "description": "处理"
+      },
+      {
+        "refNumber": "104",
+        "name": "输出",
+        "kind": "unknown",
+        "description": "输出"
+      }
+    ],
+    "connections": [
+      {
+        "source": "100",
+        "target": "102",
+        "kind": "data_flow",
+        "description": "数据"
+      },
+      {
+        "source": "102",
+        "target": "104",
+        "kind": "data_flow",
+        "description": "结果"
+      }
+    ],
+    "warnings": [
+      "引线标注：引线标号使画布单边扩边约 29%（超 15% 阈值）：同一物理页面下字号会被压细，建议缩小 DOT margin 或节点尺寸后重渲",
+      "渲染复核：图面文字「100」被线条贯穿：引线或轮廓线穿过了文字外框；文字应落在零件轮廓或元件符号之外，引线应止于文字外框之外",
+      "渲染复核：图面文字「104」被线条贯穿：引线或轮廓线穿过了文字外框；文字应落在零件轮廓或元件符号之外，引线应止于文字外框之外"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "9e43c7d522a23326934bf24ba3e4908edbdb6665aa69281e1b524b40799990b0"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "9e43c7d522a23326934bf24ba3e4908edbdb6665aa69281e1b524b40799990b0"
+    }
+  ]
+}

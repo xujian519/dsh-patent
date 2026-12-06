@@ -25,6 +25,7 @@
 
 import { stat } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import {
   SECTION_REUSE_WARNING,
   hashModelFile,
@@ -42,7 +43,8 @@ import { rasterFigureExtension, rasterFigureMessage } from './raster-input.ts'
 import { SUPPORTED_MODEL_EXTENSIONS, type SectionGeometryOutcome, type SectionGeometrySpec, type SectionHatchOutcome, type SectionHatchSpec } from './freecad-renderer.ts'
 import { fmtNumber } from './freecad-artifact-numbers.ts'
 import { HatchGeometryError, resolveHatchPattern, type HatchDirection, type HatchRegion } from './freecad-hatch-geometry.ts'
-import { SectionGeometryError, pointInPolygon, type SectionGeometry, type SectionPlane, type SectionRing, type Vec3 } from './freecad-section-geometry.ts'
+import { SectionGeometryError, type SectionGeometry, type SectionPlane, type SectionRing, type Vec3 } from './freecad-section-geometry.ts'
+import { matchRegions } from './material-region.ts'
 import { DEFAULT_HATCH_ANGLE_DEG, DEFAULT_HATCH_SPACING_MM } from './section-diagram.ts'
 import type { SectionFigureJson, SectionSourceJson } from './vector-figure-build.ts'
 
@@ -158,7 +160,7 @@ export async function expandSectionSource(
   })
   verifyDeclaredSize(geometry, source.part_size_mm, modelPath)
   const regions = locateRegions(geometry, scale)
-  const matched = matchRegions(regions, anchors)
+  const matched = matchSourceRegions(regions, anchors)
   const hatchByPart = await hatchRegions(options, matched, sections)
   const parts = sections.parts.map((part, index) => {
     const region = matched[index] as LocatedRegion
@@ -479,55 +481,43 @@ function scalePolygon(
  * @throws SectionSourceError('invalid_input') 锚点不在任何区域、落在两个区域、有区域没被认领、
  * 或零件数与区域数不等时。
  */
-function matchRegions(regions: readonly LocatedRegion[], anchors: readonly (readonly [number, number])[]): LocatedRegion[] {
-  if (regions.length !== anchors.length) {
-    throw new SectionSourceError(
-      'invalid_input',
-      `sections.source 切出 ${String(regions.length)} 个材料区域，而 parts 有 ${String(anchors.length)} 个：`
-      + '每个材料区域要有一个 parts 项（给 label 与 hatch）；切出的区域如下：'
-      + regions.map(region => `#${String(region.index)} 净面积 ${fmtNumber(region.netAreaMm2)} 毫米²`).join('、'),
-    )
-  }
-  const claimed = new Map<number, number>()
-  const matched = anchors.map((anchor, partIndex) => {
-    const found = regions.filter(region => insideRegion(anchor, region))
-    if (found.length === 0) {
+function matchSourceRegions(regions: readonly LocatedRegion[], anchors: readonly (readonly [number, number])[]): LocatedRegion[] {
+  const result = matchRegions(regions, anchors)
+  if (result.ok) return [...result.matches]
+  const failure = result.failure
+  switch (failure.kind) {
+    case 'count':
       throw new SectionSourceError(
         'invalid_input',
-        `零件 #${String(partIndex + 1)} 的 anchor (${fmtNumber(anchor[0])}, ${fmtNumber(anchor[1])}) 不在任何材料区域内：`
+        `sections.source 切出 ${String(failure.regionCount)} 个材料区域，而 parts 有 ${String(failure.anchorCount)} 个：`
+        + '每个材料区域要有一个 parts 项（给 label 与 hatch）；切出的区域如下：'
+        + regions.map(region => `#${String(region.index)} 净面积 ${fmtNumber(region.netAreaMm2)} 毫米²`).join('、'),
+      )
+    case 'outside':
+      throw new SectionSourceError(
+        'invalid_input',
+        `零件 #${String(failure.anchorIndex + 1)} 的 anchor (${fmtNumber(failure.anchor[0])}, ${fmtNumber(failure.anchor[1])}) 不在任何材料区域内：`
         + 'anchor 用图面毫米坐标（已含 scale），要落在该零件所属材料区域的材料上（孔内不算）',
       )
-    }
-    if (found.length > 1) {
+    case 'ambiguous': {
+      const indexes = failure.regionPositions.map(position => `#${String((regions[position] as LocatedRegion).index)}`).join('、')
       throw new SectionSourceError(
         'invalid_input',
-        `零件 #${String(partIndex + 1)} 的 anchor 同时落在区域 ${found.map(region => `#${String(region.index)}`).join('、')} 内：请给一个只落在本零件区域内的点`,
+        `零件 #${String(failure.anchorIndex + 1)} 的 anchor 同时落在区域 ${indexes} 内：请给一个只落在本零件区域内的点`,
       )
     }
-    const region = found[0] as LocatedRegion
-    const other = claimed.get(region.index)
-    if (other !== undefined) {
+    case 'claimed': {
+      const regionIndex = (regions[failure.regionPosition] as LocatedRegion).index
       throw new SectionSourceError(
         'invalid_input',
-        `零件 #${String(other + 1)} 与零件 #${String(partIndex + 1)} 的 anchor 落在同一个材料区域 #${String(region.index)} 上：`
+        `零件 #${String(failure.firstAnchorIndex + 1)} 与零件 #${String(failure.anchorIndex + 1)} 的 anchor 落在同一个材料区域 #${String(regionIndex)} 上：`
         + '每个材料区域只能由一个 parts 项认领（同一零件的多段轮廓由同一次剖切出一个区域）',
       )
     }
-    claimed.set(region.index, partIndex)
-    return region
-  })
-  return matched
-}
-
-/**
- * 点是否落在材料区域内（在轮廓内且不在任何孔内）。
- * @param anchor - 图面毫米坐标点。
- * @param region - 材料区域。
- * @returns 落在材料上时为 true。
- */
-function insideRegion(anchor: readonly [number, number], region: LocatedRegion): boolean {
-  if (!pointInPolygon(anchor, region.outline)) return false
-  return !region.holes.some(hole => pointInPolygon(anchor, hole))
+    /* v8 ignore next -- closed-union backstop; a new failure kind must be translated here. */
+    default:
+      return assertNever(failure, 'region match failure')
+  }
 }
 
 /**

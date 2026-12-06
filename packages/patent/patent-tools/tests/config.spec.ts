@@ -58,4 +58,42 @@ describe('Config 渲染预算', () => {
     expect(() => Config({ figureMinStrokeWidthMm: 0 })).toThrow()
     expect(() => Config({ figureMinStrokeWidthMm: -0.1 })).toThrow()
   })
+
+  it('字体文件列表缺省为空，显式值按原样保存', () => {
+    expect(Config({}).figureFontFiles).toEqual([])
+    expect(Config({ figureFontFiles: ['/fonts/a.ttf'] }).figureFontFiles).toEqual(['/fonts/a.ttf'])
+  })
+})
+
+describe('Config 附图规划通路', () => {
+  it('缺省 legacy，显式 ir 可切换', () => {
+    expect(Config({}).figurePlanning).toBe('legacy')
+    expect(Config({ figurePlanning: 'ir' }).figurePlanning).toBe('ir')
+    expect(Config({ figurePlanning: 'legacy' }).figurePlanning).toBe('legacy')
+  })
+
+  it('拒绝未知通路', () => {
+    expect(() => Config({ figurePlanning: 'pdir' } as never)).toThrow()
+  })
+})
+
+describe('Config 引线标号净距', () => {
+  it('缺省不设置：放置与复核都不判定', () => {
+    const config = Config({})
+    expect(config.figureLeaderLabelGapMm).toBeUndefined()
+    expect(config.figureLeaderLabelGapToleranceMm).toBeUndefined()
+  })
+
+  it('接受显式净距与容差，0 是合法的精确值', () => {
+    const config = Config({ figureLeaderLabelGapMm: 1, figureLeaderLabelGapToleranceMm: 0.1 })
+    expect(config.figureLeaderLabelGapMm).toBe(1)
+    expect(config.figureLeaderLabelGapToleranceMm).toBe(0.1)
+    expect(Config({ figureLeaderLabelGapMm: 0 }).figureLeaderLabelGapMm).toBe(0)
+    expect(Config({ figureLeaderLabelGapToleranceMm: 0 }).figureLeaderLabelGapToleranceMm).toBe(0)
+  })
+
+  it('拒绝负的净距与容差', () => {
+    expect(() => Config({ figureLeaderLabelGapMm: -0.1 })).toThrow()
+    expect(() => Config({ figureLeaderLabelGapToleranceMm: -0.1 })).toThrow()
+  })
 })

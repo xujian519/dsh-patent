@@ -25,7 +25,7 @@ import { PatentToolError } from '../error.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
 import type { FigureAnalysisResult, FigureComponent } from './analyze-patent-figure.ts'
 import { clearanceMmForFigure } from '../figure/render-check.ts'
-import { gateRenderedSvg } from '../figure/render-check-gate.ts'
+import { gateRenderedSvg, recordCheckedSvg } from '../figure/render-check-gate.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
 import { STRUCTURE_LINE_WIDTH_SERIES } from '../figure/structure-svg-postprocess.ts'
@@ -237,10 +237,12 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       ))
       const layout = await applyStructureLayout({ run, figures, warnings })
       // 复核放在落版之后、文字转路径之前：落版改写坐标与画布，转路径后图面已无 `<text>`。
+      const checked = { checkedSvgs: [] as { path: string; checkedSvgSha256: string }[] }
       for (const figure of figures) {
         for (const viewPath of figure.paths) {
-          await gateRenderedSvg({
-            path: resolve(run.cwd, viewPath),
+          const checkedPath = resolve(run.cwd, viewPath)
+          const gate = await gateRenderedSvg({
+            path: checkedPath,
             warnings,
             clearanceMm: clearanceMmForFigure('structure'),
             failOnFindings: deps.failOnRenderFindings === true,
@@ -248,6 +250,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
             tool: 'generate_structure_figure',
             label: `图${figure.figureNumber} `,
           })
+          recordCheckedSvg(checked, checkedPath, gate)
         }
       }
       const dxfOutput: { warnings: string[]; dxfPaths?: string[] } = { warnings }
@@ -286,6 +289,8 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         components,
         warnings,
         indexed,
+        // 空数组表示没有视图完成复核；调用方不得把缺记录当作通过。
+        checkedSvgs: checked.checkedSvgs,
         ...(dxfOutput.dxfPaths === undefined ? {} : { dxfPaths: dxfOutput.dxfPaths }),
       }
       exec.signal.throwIfAborted()

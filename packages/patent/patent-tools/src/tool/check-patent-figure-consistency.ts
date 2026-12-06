@@ -28,7 +28,7 @@ export type CheckPatentFigureConsistencyInput = {
   claim_context?: string | undefined
 }
 
-const DESCRIPTION = '校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。一致时返回 consistent=true 与空警告，否则逐条给出可修正的警告。'
+const DESCRIPTION = '校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。consistent 保留一个发布周期，等于 status === "passed"。'
 
 /** 输出条目共用的图号字段。 */
 const FIGURE_NUMBER_FIELD = { type: 'integer', required: true } as const
@@ -112,11 +112,18 @@ export function createCheckPatentFigureConsistencyTool(): ToolDefinition {
         const conflictLines = value.conflicts.map(conflict => `- ${conflict.message}`)
         const missingNumberLines = value.missingFigureNumbers.map(number => `- 缺图号 ${String(number)}`)
         const missingRefLines = value.missingRefs.map(ref => `- 标记 ${ref} 在权利要求/说明书中出现，但任何附图都未识别`)
+        const conclusion = value.status === 'passed'
+          ? ['- 跨图一致性检查通过']
+          : value.status === 'not_assessed'
+            ? ['- 未评估：权利要求/说明书对齐没有可判定输入，本结论不等于通过']
+            : value.status === 'not_applicable'
+              ? ['- 不适用：没有可比对的附图']
+              : []
         const sections = [
           ...reportSection('跨图冲突', conflictLines),
           ...reportSection('缺失图号', missingNumberLines),
           ...reportSection('未识别标记', missingRefLines),
-          ...reportSection('结论', value.consistent ? ['- 跨图一致性检查通过'] : []),
+          ...reportSection('结论', conclusion),
         ]
         return textReport(lines, sections)
       },
@@ -138,6 +145,7 @@ function toOutput(report: FigureSetReport): {
   missingFigureNumbers: number[]
   missingRefs: string[]
   warnings: string[]
+  status: FigureSetReport['status']
   summary: string
   consistent: boolean
 } {
@@ -151,6 +159,7 @@ function toOutput(report: FigureSetReport): {
     missingFigureNumbers: [...report.missingFigureNumbers],
     missingRefs: [...report.missingRefs],
     warnings: [...report.warnings],
+    status: report.status,
     summary: report.summary,
     consistent: report.consistent,
   }

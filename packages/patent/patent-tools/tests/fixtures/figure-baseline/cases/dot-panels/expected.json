@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1A.svg",
+    "absolutePath": "<tmp>/out/fig1A.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "flowchart",
+    "figureDescription": "图1A是本发明实施例提供的流程图；图1B是本发明实施例提供的流程图；图中：100-采集，102-判断，104-输出，106-结束。",
+    "numeralMap": [
+      {
+        "componentId": "a1",
+        "label": "采集",
+        "numeral": "100",
+        "figure": 1
+      },
+      {
+        "componentId": "a2",
+        "label": "判断",
+        "numeral": "102",
+        "figure": 1
+      },
+      {
+        "componentId": "b1",
+        "label": "输出",
+        "numeral": "104",
+        "figure": 1
+      },
+      {
+        "componentId": "b2",
+        "label": "结束",
+        "numeral": "106",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "采集",
+        "kind": "unknown",
+        "description": "采集"
+      },
+      {
+        "refNumber": "102",
+        "name": "判断",
+        "kind": "unknown",
+        "description": "判断"
+      },
+      {
+        "refNumber": "104",
+        "name": "输出",
+        "kind": "unknown",
+        "description": "输出"
+      },
+      {
+        "refNumber": "106",
+        "name": "结束",
+        "kind": "unknown",
+        "description": "结束"
+      }
+    ],
+    "connections": [],
+    "warnings": [],
+    "indexed": false,
+    "panels": [
+      {
+        "suffix": "A",
+        "path": "out/fig1A.svg",
+        "absolutePath": "<tmp>/out/fig1A.svg",
+        "figureType": "flowchart"
+      },
+      {
+        "suffix": "B",
+        "path": "out/fig1B.svg",
+        "absolutePath": "<tmp>/out/fig1B.svg",
+        "figureType": "flowchart"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1A.svg",
+      "sha256": "958a5b8d57478ce56c12036cb72a07af0e6c47b181424c67d573fec01c2089ce"
+    },
+    {
+      "path": "fig1B.svg",
+      "sha256": "5f4794b0397a9c5bdf7750765606c63f27c1b315bc4ffe6cda29a68a28f4311b"
+    }
+  ]
+}

@@ -4,7 +4,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { PatentType } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCheckStatus, PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 /**
@@ -23,6 +23,32 @@ export type SpecificationKind = 'h3' | 'h4' | 'p' | 'table'
  * `error` 拒绝成文。
  */
 export type FigureCaptionGate = 'off' | 'warning' | 'error'
+
+/**
+ * 附图证据门禁档位：`off` 不读取验收记录；`warning` 把复核结论记入结果提示；
+ * `error` 在缺少能力提供方、证据不一致或审批不成立时拒绝成文。
+ */
+export type FigureEvidenceGate = 'off' | 'warning' | 'error'
+
+/** 成文前按验收引用重算附图证据的摘要。 */
+export interface FigureEvidenceSummary {
+  /** 调用方给出的 `figure_acceptance@<64 位摘要>`。 */
+  acceptanceRef: string
+  /** 被选定的图号。 */
+  figureNumber: number
+  /** 记录指向的 `drawing_artifact@<64 位摘要>`。 */
+  artifactRef: string
+  /** 重算结果与验收记录逐项一致时为 true。 */
+  consistent: boolean
+  /** 五项检查聚合后的四态。 */
+  status: FigureCheckStatus
+  /** 验收记录中的人工复核状态。 */
+  manualReview: 'pending' | 'approved' | 'rejected'
+  /** 人工复核通过时的 `figure_review@<64 位摘要>`。 */
+  approvalReceiptRef?: string
+  /** 重算发现的差异与未评估事项。 */
+  issues: { code: string; check: string; message: string }[]
+}
 
 /**
  * 说明书主体的一个节点，与模型传入的 JSON 同形。
@@ -115,6 +141,14 @@ export interface FilingBuildResult {
   templateFingerprint: string
   /** 成文过程的提示（附图图号核验等）；空数组表示无提示。 */
   warnings: string[]
+  /** 给出 `acceptance_ref` 且门禁未关闭时的附图证据复核摘要。 */
+  figureEvidence?: FigureEvidenceSummary
+  /** 追加交付链后的内容寻址交付引用 `drawing_artifact@<64 位摘要>`；未接线时缺省。 */
+  figureDeliveryRef?: string
+  /** 交付记录正文的完整 sha256；与 `figureDeliveryRef` 同时给出。 */
+  figureDeliveryManifestSha256?: string
+  /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
+  pdfSha256?: string
   /**
    * 成品写出后立刻跑的验收结论。
    *
@@ -135,6 +169,43 @@ export interface FilingVerifyResult {
   templateFingerprint: string
   /** 引擎实测摘要（分节、页眉、段落数、权项数、编号区间、表格数、图片数、各节归属）。 */
   info: FilingVerifyInfo
+  /** 给出 `acceptance_ref` 时的最终交付核验；门禁关闭或未给引用时缺省。 */
+  figureDelivery?: FigureDeliveryVerification
+}
+
+/** 最终交付核验的一条问题。 */
+export interface FigureDeliveryIssue {
+  /** 稳定问题码。 */
+  code: string
+  /** 面向模型的具体原因。 */
+  message: string
+}
+
+/**
+ * 最终交付核验结论。
+ *
+ * `verified` 表示验收记录、artifact、交付记录与实际 DOCX 逐级一致；`mismatch` 表示
+ * 至少一条绑定不成立；`not_assessed` 表示门禁关闭或证据不足以形成结论。
+ */
+export interface FigureDeliveryVerification {
+  /** 三态结论。 */
+  status: 'verified' | 'mismatch' | 'not_assessed'
+  /** 本次核验使用的验收引用。 */
+  acceptanceRef: string
+  /** 验收记录指向的 artifact 引用；读取成功时给出。 */
+  artifactRef?: string
+  /** 实际 DOCX 的完整 sha256；读回成功时给出。 */
+  docxSha256?: string
+  /** 实际 DOCX 的内嵌媒体数；读回成功时给出。 */
+  mediaCount?: number
+  /** 追加交付链后的内容寻址交付引用；交付记录可读时给出。 */
+  deliveryArtifactRef?: string
+  /** 交付记录正文的完整 sha256；交付记录可读时给出。 */
+  deliveryManifestSha256?: string
+  /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
+  pdfSha256?: string
+  /** 发现的问题；`verified` 时为空数组。 */
+  issues: FigureDeliveryIssue[]
 }
 
 /** 引擎实测摘要。 */

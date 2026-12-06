@@ -1,0 +1,113 @@
+{
+  "figure_type": "cross_section",
+  "view_name": "A-A",
+  "sections": {
+    "parts": [
+      {
+        "outline": [
+          [
+            0,
+            0
+          ],
+          [
+            40,
+            0
+          ],
+          [
+            40,
+            20
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "hatch": {
+          "angle_deg": 45,
+          "spacing_mm": 3
+        },
+        "stroke_width_mm": 0.5
+      },
+      {
+        "outline": [
+          [
+            44,
+            0
+          ],
+          [
+            84,
+            0
+          ],
+          [
+            84,
+            20
+          ],
+          [
+            44,
+            20
+          ]
+        ],
+        "hatch": {
+          "angle_deg": 45,
+          "spacing_mm": 3,
+          "direction": "backward"
+        },
+        "stroke_width_mm": 0.5
+      }
+    ],
+    "labels": [
+      {
+        "text": "1",
+        "at": [
+          20,
+          -6
+        ],
+        "from": [
+          20,
+          0
+        ]
+      },
+      {
+        "text": "2",
+        "at": [
+          64,
+          -6
+        ],
+        "from": [
+          64,
+          0
+        ]
+      }
+    ],
+    "centerlines": [
+      {
+        "from": [
+          -2,
+          10
+        ],
+        "to": [
+          86,
+          10
+        ]
+      }
+    ],
+    "cutting_marks": [
+      {
+        "id": "A",
+        "from": [
+          0,
+          -4
+        ],
+        "to": [
+          84,
+          -4
+        ],
+        "arrow": "up"
+      }
+    ],
+    "label_font_size_mm": 3.5,
+    "stroke_width_mm": 0.5,
+    "thin_stroke_width_mm": 0.25
+  },
+  "persist_index": false
+}

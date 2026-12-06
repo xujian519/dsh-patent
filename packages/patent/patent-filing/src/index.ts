@@ -14,7 +14,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
-import type { FigureCaptionGate } from './types.ts'
+import type { FigureCaptionGate, FigureEvidenceGate } from './types.ts'
 
 // Public library API: the engine runner, the tool factories, and the asset resolvers.
 export * from './filing/assets.ts'
@@ -59,6 +59,11 @@ export interface Config {
    * 默认 `warning`，下一版本改为 `error`。
    */
   figureCaptionGate: FigureCaptionGate
+  /**
+   * 附图证据门禁档位：给出 `acceptance_ref` 时，`off` 不重算、`warning` 记入结果、
+   * `error` 在缺少能力提供方或复核不一致时拒绝成文。默认 `warning`，正式档应设为 `error`。
+   */
+  figureEvidenceGate: FigureEvidenceGate
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
 }
@@ -73,6 +78,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   workbenchCaseRoot: z.string(),
   figureScale: z.number().step(1).min(1).default(3),
   figureCaptionGate: z.union(['off', 'warning', 'error']).default('warning'),
+  figureEvidenceGate: z.union(['off', 'warning', 'error']).default('warning'),
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_ENGINE_TIMEOUT_MS),
 })
 
@@ -95,6 +101,8 @@ export function apply(ctx: Context, config: Config): void {
   const outputRoot = config.outputRoot
   const figureScale = config.figureScale
   const timeoutMs = config.timeoutMs
+  // 两个工具共用同一查取函数：提供方行可能在本插件 apply 之后才激活。
+  const figureCapabilities = () => ctx.get('patentFigureCapabilities')
   ctx.tools.register(createBuildPatentFilingTool({
     subprocess: ctx.subprocess,
     ...(pythonPath !== undefined ? { pythonPath } : {}),
@@ -105,6 +113,8 @@ export function apply(ctx: Context, config: Config): void {
     figureScale,
     timeoutMs,
     captionGate: config.figureCaptionGate,
+    figureEvidenceGate: config.figureEvidenceGate,
+    figureCapabilities,
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
   ctx.tools.register(createVerifyPatentFilingTool({
@@ -112,6 +122,9 @@ export function apply(ctx: Context, config: Config): void {
     ...(pythonPath !== undefined ? { pythonPath } : {}),
     specPath,
     templatePath,
+    ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
     timeoutMs,
+    figureEvidenceGate: config.figureEvidenceGate,
+    figureCapabilities,
   }))
 }

@@ -6,8 +6,9 @@
  * @module @deepseek-ai/dsh-patent-tools/wiring
  */
 
-import { existsSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, extname, isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 // Declaration merge only: makes ctx.get('approval') resolve to the approval service.
 import type {} from '@deepseek-ai/dsh-user-approval'
@@ -22,7 +23,7 @@ import { resolveBrowserBackend } from '@deepseek-ai/dsh-browser-backend'
 import { defined } from '@deepseek-ai/dsh-value'
 import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from './chemistry/index-store.ts'
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './figure/index-store.ts'
-import { DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralStore, loadNumerals, mergeNumerals } from './figure/numeral-store.ts'
+import { allocateNumerals, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralStore, loadNumerals, mergeNumerals } from './figure/numeral-store.ts'
 import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
@@ -68,7 +69,11 @@ import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, renderSectionGeometry, renderSection
 import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
+import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
+import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
+import { createBuildPdirFigureArtifactTool } from './tool/build-pdir-figure-artifact.ts'
+import { renderVizLayout } from './figure/viz-wasm-renderer.ts'
 import { createMatterLogAppendTool } from './tool/matter-log-append.ts'
 import { createPatentPdfDownloadTool, type RunEgo } from './tool/patent-pdf-download.ts'
 import { createDownloadChannelRunner } from './tool/patent-pdf-download-channel.ts'
@@ -124,6 +129,33 @@ function resolveRenderBudgets(config: Config): {
  */
 function resolveSheetOffice(office: FigureTargetOffice | undefined): TargetOffice {
   return office === undefined || office === 'none' ? 'cnipa' : office
+}
+
+/**
+ * 读取部署配置的字体文件并计算摘要；文件不可读时在插件加载期失败。
+ * @param paths - `Config.figureFontFiles`。
+ * @returns 字体族与完整 sha256 列表。
+ * @throws PatentToolError 任一文件不可读时。
+ */
+function resolveFigureFontFiles(
+  paths: readonly string[] | undefined,
+): readonly { readonly family: string; readonly sha256: string }[] {
+  if (paths === undefined) return []
+  return paths.map((path) => {
+    let bytes: Buffer
+    try {
+      bytes = readFileSync(path)
+    } catch (error) {
+      throw new PatentToolError(
+        'setup_required',
+        `字体文件不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    return {
+      family: basename(path, extname(path)),
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    }
+  })
 }
 
 /** The harness llm streaming service, when mounted. */
@@ -249,6 +281,9 @@ function resolveOutputPath(
   return resolve(root, configured ?? relative)
 }
 
+export { DEFAULT_FIGURE_STYLE_DIR, loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveFigureStyleDir } from './figure/style-io.ts'
+export type { ConfiguredFigureStyleRequest, FigureStyleLoadOptions } from './figure/style-io.ts'
+
 /** True when any of the five output paths still needs the deployment workspace root. */
 function outputPathsNeedWorkspace(config: Config): boolean {
   const pending = [config.noteDir, config.figureIndexFile, config.figureNumeralsFile, config.chemistryIndexFile]
@@ -359,6 +394,8 @@ interface PatentToolWiring {
   figureOutputDir: string | undefined
   noteDir: string
   knowledge: PatentKnowledge | undefined
+  /** 部署工作区根；解析相对体例目录。 */
+  workspaceRoot: string | undefined
 }
 
 /**
@@ -634,6 +671,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
+    allocateNumerals: (scope, requests, options) =>
+      allocateNumerals(wiring.figureNumeralsFile, scope, requests, options),
     resolveFont: labels => resolveDotFont(wiring.config, labels),
     ...defined('requireCuttingMarks', wiring.config.figureRequireCuttingMarks),
     ...defined('failOnRenderFindings', wiring.config.figureFailOnRenderFindings),
@@ -642,6 +681,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
     ...defined('figureFontMm', wiring.config.figureFontMm),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
+    ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
+    ...defined('leaderLabelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
     ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
     ...defined('leaderGeometry', wiring.config.figureLeaderGeometry),
@@ -657,6 +698,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
     resolveFont: labels => resolveDotFont(wiring.config, labels),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
+    ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
     ...defined('leaderPushLimitMm', wiring.config.figureLeaderPushLimitMm),
     ...defined('leaderGeometry', wiring.config.figureLeaderGeometry),
@@ -664,9 +706,27 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 渲染复核:量测已生成的 SVG 附图(标号是否被线条贯穿、点划线是否被实线覆盖、相邻
   // 零件剖面线是否可区分、内容是否越出画布)。生成后的自动复核在生成工具内部完成,
   // 本工具供已交付/外部生成的 SVG 做交付前自检。
-  wiring.ctx.tools.register(createVerifyPatentFigureTool(
-    wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm },
-  ))
+  wiring.ctx.tools.register(createVerifyPatentFigureTool({
+    ...(wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm }),
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+  }))
+  // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
+  // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。
+  wiring.ctx.tools.register(createBuildPdirFigureArtifactTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    ...defined('outputDir', wiring.figureOutputDir),
+    ...defined('workspaceRoot', wiring.workspaceRoot),
+    targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
+    config: wiring.config,
+    fontFiles: resolveFigureFontFiles(wiring.config.figureFontFiles),
+    approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+    renderLayout: renderVizLayout,
+  }))
+  // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
+  wiring.ctx.tools.register(createRecordFigureReviewTool({
+    ...defined('issuer', wiring.config.figureApprovalIssuer),
+    approval: () => wiring.ctx.get('approval'),
+  }))
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({
@@ -840,9 +900,18 @@ export function registerPatentTools(ctx: Context, config: Config): void {
       : resolveOutputPath(config.figureOutputDir, config.figureOutputDir, workspaceRoot, 'figureOutputDir'),
     noteDir: resolveOutputPath(config.noteDir, '99-知识库', workspaceRoot, 'noteDir'),
     knowledge: ctx.get('patentKnowledge'),
+    workspaceRoot,
   }
   registerKnowledgeTools(wiring)
   registerWorkflowTools(wiring)
   registerFigureTools(wiring)
   registerFilingTools(wiring)
+  // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
+  // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
+  if (config.provideFigureCapabilities) {
+    ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders({
+      trustedIssuers: config.figureApprovalIssuer === undefined ? [] : [config.figureApprovalIssuer],
+      ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
+    }))
+  }
 }

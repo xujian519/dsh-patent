@@ -9,11 +9,17 @@
  * 拼版沿用单幅落版的换算口径：根元素视口、`viewBox` 与 `preserveAspectRatio`
  * 先解析成用户单位 → 毫米的映射（`parseDrawingSvg`），图形按可绘图区等比缩放后
  * 居中，字高按「声明字号与图内最小实测字号的较小值」核算（`measureCharHeightMm`）。
+ * 调用方给出源图标号净距量测时，结果按每幅或缩略图的 `pageScale` 报告纸面净距；
+ * 所级设置 `paperGapMinMm` 后，主附图纸面值低于下限记 `blocking`，摘要附图记
+ * `advisory`。每个版式同时返回落版 SVG 的完整哈希，同一图用于多个版式时各自
+ * 持有独立产物身份。
  * @module @deepseek-ai/dsh-patent-tools/figure/submission-sheet
  */
 
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import type { OfficeProfile } from './office-profile.ts'
+import type { LabelGapMeasurement } from './render-check.ts'
 import {
   captionTextElement,
   drawingAreaMm,
@@ -47,6 +53,11 @@ export type SheetFigureInput = {
   caption?: string | undefined
   /** 图形正文的数字与字母字号（用户单位），只用于核算落版字高。 */
   bodyFontSize?: number | undefined
+  /**
+   * 源图口径的标号净距量测（`checkFigureRendering` 的 `labelGaps`，毫米）。
+   * 给出后按本幅 `pageScale` 换算纸面值并写进结果的 `paperLabelGaps`；缺省不报告。
+   */
+  labelGaps?: readonly LabelGapMeasurement[] | undefined
   /** 图形绕自身拼版格中心顺时针旋转的角度，默认 0。 */
   rotateDeg?: SubmissionRotation
 }
@@ -61,6 +72,11 @@ export type FigureSheetInput = {
   captionFontMm?: number | undefined
   /** 图号与图形之间的间距（毫米），默认 {@link DEFAULT_CAPTION_GAP_MM}。 */
   captionGapMm?: number | undefined
+  /**
+   * 主附图纸面净距下限（毫米，`DrawingStyle.leader.paperGapMinMm`）。
+   * 缺省只报告 `paperLabelGaps`，不判定。
+   */
+  paperGapMinMm?: number | undefined
 }
 
 /** 一幅图形在拼版页上的落版尺寸。 */
@@ -77,13 +93,135 @@ export type SheetFigureMetrics = {
   charHeightMm?: number
 }
 
+/** 一条标号净距的纸面值；`paperMm = sourceMm × pageScale`。 */
+export type PaperLabelGap = {
+  /** 标号文字（与源图量测配对）。 */
+  readonly text: string
+  /** 源图口径的引线端净距（毫米）。 */
+  readonly sourceMm: number
+  /** 源图到纸面的落版缩放比。 */
+  readonly pageScale: number
+  /** 纸面净距（毫米）。 */
+  readonly paperMm: number
+}
+
+/**
+ * 把源图净距量测按落版比例换算成纸面值。
+ * @param labelGaps - 源图口径的净距量测（`checkFigureRendering` 的 `labelGaps`）。
+ * @param pageScale - 源图到纸面的缩放比。
+ * @returns 逐条换算后的纸面值，顺序与输入一致。
+ */
+export function paperLabelGapMeasurements(
+  labelGaps: readonly LabelGapMeasurement[],
+  pageScale: number,
+): PaperLabelGap[] {
+  return labelGaps.map(gap => ({
+    text: gap.text,
+    sourceMm: gap.gapMm,
+    pageScale,
+    paperMm: gap.gapMm * pageScale,
+  }))
+}
+
+/** 拼版页上一条标号净距的纸面值。 */
+export type SheetPaperLabelGap = PaperLabelGap & {
+  /** 本幅在拼版页上的序号（1 起）。 */
+  readonly figure: number
+}
+
+/** 纸面净距判定使用的版式；主附图与摘要附图的下限档位不同。 */
+export type FigureLayoutKind = 'main-sheet' | 'abstract-figure'
+
+/** 一个版式落版产物的内容身份；同一源图用于两个版式时哈希不同。 */
+export type LayoutArtifact = {
+  readonly layout: FigureLayoutKind
+  /** 落版 SVG（含图号、页边距与缩放后的坐标）的完整 SHA-256。 */
+  readonly sha256: string
+}
+
+/** 一条纸面净距发现；`severity` 由版式决定。 */
+export type PaperGapFinding = {
+  readonly check: 'paper-label-gap'
+  readonly severity: 'blocking' | 'advisory'
+  readonly message: string
+  /** 触发该发现的纸面量测。 */
+  readonly gap: PaperLabelGap
+}
+
+/** 一次纸面净距判定；`paperGapMinMm` 未设置时调用方不产生该对象。 */
+export type PaperGapCheck = {
+  readonly layout: FigureLayoutKind
+  /**
+   * 主附图存在阻断发现时为 `failed`；摘要附图的 `advisory` 不改变状态。
+   * 没有任何纸面量测时为 `not_assessed`。
+   */
+  readonly status: 'passed' | 'failed' | 'not_assessed'
+  /** 本次判定使用的下限（毫米）。 */
+  readonly minMm: number
+  readonly findings: readonly PaperGapFinding[]
+  /** 本版式的最小纸面净距；没有量测时缺省。 */
+  readonly smallestMm?: number
+}
+
+/**
+ * 判定纸面净距是否达到所级下限。
+ *
+ * 主附图低于下限记 `blocking` 并返回 `failed`；摘要附图等其它版式记 `advisory`，
+ * 状态保持 `passed`。没有任何量测时返回 `not_assessed`。`minMm` 未设置或不为正时
+ * 只报告量测，不产生判定。
+ * @param gaps - 某版式按 `pageScale` 换算后的纸面净距。
+ * @param layout - 版式；决定发现的严重度。
+ * @param minMm - 纸面净距下限（毫米）；缺省不判定。
+ * @returns 判定结果；未设置下限时 undefined。
+ */
+export function judgePaperLabelGaps(
+  gaps: readonly PaperLabelGap[],
+  layout: FigureLayoutKind,
+  minMm?: number,
+): PaperGapCheck | undefined {
+  if (minMm === undefined || !Number.isFinite(minMm) || minMm <= 0) return undefined
+  if (gaps.length === 0) return { layout, status: 'not_assessed', minMm, findings: [] }
+  const severity = layout === 'main-sheet' ? 'blocking' as const : 'advisory' as const
+  const findings: PaperGapFinding[] = gaps
+    .filter(gap => gap.paperMm < minMm)
+    .map(gap => ({
+      check: 'paper-label-gap',
+      severity,
+      message: `标号 ${gap.text} 的纸面净距 ${fmtMm(gap.paperMm)} 小于下限 ${fmtMm(minMm)}（源图 ${fmtMm(gap.sourceMm)} × 落版缩放 ${String(gap.pageScale)}）`,
+      gap,
+    }))
+  return {
+    layout,
+    status: findings.some(finding => finding.severity === 'blocking') ? 'failed' : 'passed',
+    minMm,
+    findings,
+    smallestMm: Math.min(...gaps.map(gap => gap.paperMm)),
+  }
+}
+
+/**
+ * 构造一个版式的落版产物身份。
+ * @param layout - 版式。
+ * @param svg - 该版式生成的完整 SVG 文本。
+ * @returns 版式与 SVG 的完整 SHA-256。
+ */
+export function layoutArtifact(layout: FigureLayoutKind, svg: string): LayoutArtifact {
+  return { layout, sha256: sha256Hex(svg) }
+}
+
 /** 拼版页结果。 */
 export type FigureSheetResult = {
   /** 拼版后的附图页 SVG。 */
   svg: string
   /** 每幅图形的落版尺寸，顺序与输入一致。 */
   metrics: SheetFigureMetrics[]
-  /** 拼版提示（放大截断、缩得过小等）。 */
+  /** 按 `pageScale` 换算的标号净距纸面值；输入未给源图量测时为空数组。 */
+  paperLabelGaps: SheetPaperLabelGap[]
+  /** 主附图纸面净距判定；未设置 `paperGapMinMm` 时缺省。 */
+  paperGapCheck?: PaperGapCheck
+  /** 本拼版页落版 SVG 的内容身份。 */
+  layoutArtifact: LayoutArtifact
+  /** 拼版提示（放大截断、缩得过小、纸面净距不足等）。 */
   warnings: string[]
 }
 
@@ -99,7 +237,13 @@ export type AbstractFigureResult = {
   placedHeightMm: number
   /** 缩略后正文数字/字母的字高（毫米）；未提供 bodyFontSize 时缺省。 */
   charHeightMm?: number
-  /** 缩略提示（字高低于部署下限等）。 */
+  /** 按 `pageScale` 换算的标号净距纸面值；输入未给源图量测时为空数组。 */
+  paperLabelGaps: PaperLabelGap[]
+  /** 摘要附图纸面净距判定；未设置 `paperGapMinMm` 时缺省。 */
+  paperGapCheck?: PaperGapCheck
+  /** 本摘要附图落版 SVG 的内容身份。 */
+  layoutArtifact: LayoutArtifact
+  /** 缩略提示（字高低于部署下限、纸面净距不足等）。 */
   warnings: string[]
 }
 
@@ -109,8 +253,18 @@ export type AbstractFigureInput = {
   drawingSvg: string
   /** 图形正文的数字与字母字号（用户单位），只用于核算缩略后的字高。 */
   bodyFontSize?: number | undefined
+  /**
+   * 源图口径的标号净距量测（`checkFigureRendering` 的 `labelGaps`，毫米）。
+   * 给出后按缩略比换算纸面值并写进结果的 `paperLabelGaps`；缺省不报告。
+   */
+  labelGaps?: readonly LabelGapMeasurement[] | undefined
   /** 部署的图面字高内控下限（毫米，Config.figureMinCharHeightMm）；缺省只量测不判定。 */
   minCharHeightMm?: number | undefined
+  /**
+   * 摘要附图纸面净距下限（毫米，`DrawingStyle.leader.paperGapMinMm`）。
+   * 低于下限只报 `advisory`；缺省只报告量测。
+   */
+  paperGapMinMm?: number | undefined
 }
 
 /** 一幅图形解析后的落版信息。 */
@@ -134,7 +288,7 @@ type ResolvedSheetFigure = {
  * 图形方向不一致时拒绝拼版：一页里同时有竖向与横向图形，缩放后两幅的图面字号
  * 会差出一个档位，读起来像两套图。调用方应按方向分页，或先把图形旋转到同一方向。
  * @param input - 目标法域、1–2 幅图形与图号尺寸。
- * @returns 拼版页 SVG、每幅的落版尺寸与提示。
+ * @returns 拼版页 SVG、每幅的落版尺寸、纸面标号净距与提示。
  * @throws RangeError 图形数量不是 1–2、图号尺寸非正、可绘图区容不下、方向不一致，
  *   或图形视口尺寸非正时。
  * @throws SvgAnnotateError 任一图形不是可解析的 SVG 时。
@@ -169,6 +323,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
   }
 
   const metrics: SheetFigureMetrics[] = []
+  const paperLabelGaps: SheetPaperLabelGap[] = []
   const centerX = profile.margins.leftMm + areaWidthMm / 2
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
@@ -221,6 +376,10 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
     }
     cursorY += slotHeightMm + (caption === undefined ? 0 : captionGapMm + captionFontMm)
 
+    paperLabelGaps.push(
+      ...paperLabelGapMeasurements(figure.input.labelGaps ?? [], pageScale)
+        .map(gap => ({ figure: index + 1, ...gap })),
+    )
     metrics.push({
       pageScale,
       placedWidthMm,
@@ -240,7 +399,19 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
     })
   })
   lines.push('</svg>', '')
-  return { svg: lines.join('\n'), metrics, warnings }
+  const svg = lines.join('\n')
+  const paperGapCheck = judgePaperLabelGaps(paperLabelGaps, 'main-sheet', input.paperGapMinMm)
+  if (paperGapCheck !== undefined) {
+    warnings.push(...paperGapCheck.findings.map(finding => finding.message))
+  }
+  return {
+    svg,
+    metrics,
+    paperLabelGaps,
+    ...(paperGapCheck === undefined ? {} : { paperGapCheck }),
+    layoutArtifact: layoutArtifact('main-sheet', svg),
+    warnings,
+  }
 }
 
 /**
@@ -248,7 +419,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
  *
  * 摘要附图不带图号，也不画页码；版心就是请求书上的那一格，调用方原样嵌入即可。
  * @param input - 图形与用于核算字高的字号。
- * @returns 缩略图 SVG、缩放比、占位尺寸、字高与提示。
+ * @returns 缩略图 SVG、缩放比、占位尺寸、纸面标号净距、字高与提示。
  * @throws SvgAnnotateError 图形不是可解析的 SVG 时。
  */
 export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureResult {
@@ -293,11 +464,20 @@ export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureR
       `摘要附图缩小到 40×60 毫米后图中数字与字母字高约 ${fmtMm(charHeightMm)}，低于部署设定的 ${fmtMm(input.minCharHeightMm)} 毫米：请改用更简明的附图（《专利审查指南》第二部分第二章 2.4）`,
     )
   }
+  const svg = lines.join('\n')
+  const paperLabelGaps = paperLabelGapMeasurements(input.labelGaps ?? [], pageScale)
+  const paperGapCheck = judgePaperLabelGaps(paperLabelGaps, 'abstract-figure', input.paperGapMinMm)
+  if (paperGapCheck !== undefined) {
+    warnings.push(...paperGapCheck.findings.map(finding => finding.message))
+  }
   return {
-    svg: lines.join('\n'),
+    svg,
     pageScale,
     placedWidthMm: scaledWidthMm,
     placedHeightMm: scaledHeightMm,
+    paperLabelGaps,
+    ...(paperGapCheck === undefined ? {} : { paperGapCheck }),
+    layoutArtifact: layoutArtifact('abstract-figure', svg),
     ...(charHeightMm === undefined ? {} : { charHeightMm }),
     warnings,
   }

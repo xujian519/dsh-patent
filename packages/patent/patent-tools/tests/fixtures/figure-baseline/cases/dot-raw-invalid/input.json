@@ -1,0 +1,5 @@
+{
+  "figure_type": "raw_dot",
+  "dot": "digraph { a [ image=\"/etc/passwd\" ] }",
+  "persist_index": false
+}

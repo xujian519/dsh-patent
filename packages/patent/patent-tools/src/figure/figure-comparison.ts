@@ -8,6 +8,9 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/figure-comparison
  */
 
+import { aggregateFigureStatus } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCheckOutcome, FigureCheckStatus, FigureFinding } from '@deepseek-ai/dsh-patent-core'
+
 /** 参与比对的一个标号。 */
 export type FigureMark = {
   /** 附图标记号（与图面一致）；空串不参与比对。 */
@@ -50,9 +53,11 @@ export type FigureComparisonReport = {
   actualCount: number
   /** 逐条发现，按图型、缺标、多标、名称的顺序排列。 */
   findings: FigureComparisonFinding[]
+  /** 四态结论；门禁读本字段，`consistent` 只保留一个发布周期。 */
+  status: FigureCheckStatus
   /** 文本摘要。 */
   summary: string
-  /** 无任何发现。 */
+  /** 旧布尔结论：`status === 'passed'`；空输入时为 false。 */
   consistent: boolean
 }
 
@@ -127,6 +132,19 @@ export function compareFigureAnalysis(input: FigureComparisonInput): FigureCompa
     })
   }
 
+  // 两侧都没有标号时没有可比对象：不是通过，而是未评估。只要一侧有标号，
+  // 另一侧的缺失/多余就是可判定的明确缺陷。
+  const bothEmpty = expected.size === 0 && actual.size === 0
+  const outcomes: FigureCheckOutcome[] = [
+    { check: 'mark-comparison', status: bothEmpty ? 'not_assessed' : 'passed' },
+  ]
+  const blockingFindings: FigureFinding[] = findings.map(finding => ({
+    check: finding.check,
+    severity: 'blocking',
+    message: finding.message,
+  }))
+  const status = aggregateFigureStatus(outcomes, blockingFindings)
+
   const missing = findings.filter(finding => finding.check === 'missing-mark').length
   const unexpected = findings.filter(finding => finding.check === 'unexpected-mark').length
   const renamed = findings.filter(finding => finding.check === 'name-mismatch').length
@@ -137,14 +155,16 @@ export function compareFigureAnalysis(input: FigureComparisonInput): FigureCompa
     unexpected,
     renamed,
     typeMismatch: findings.length > missing + unexpected + renamed,
+    status,
   })
 
   return {
     expectedCount: expected.size,
     actualCount: actual.size,
     findings,
+    status,
     summary,
-    consistent: findings.length === 0,
+    consistent: status === 'passed',
   }
 }
 
@@ -156,12 +176,14 @@ function buildSummary(stats: {
   unexpected: number
   renamed: number
   typeMismatch: boolean
+  status: FigureCheckStatus
 }): string {
   const parts = [`期望 ${String(stats.expectedCount)} 个标号，识图 ${String(stats.actualCount)} 个。`]
   if (stats.typeMismatch) parts.push('图型不符。')
   if (stats.missing > 0) parts.push(`缺标 ${String(stats.missing)} 个。`)
   if (stats.unexpected > 0) parts.push(`多标 ${String(stats.unexpected)} 个。`)
   if (stats.renamed > 0) parts.push(`名称不符 ${String(stats.renamed)} 个。`)
-  if (!stats.typeMismatch && stats.missing + stats.unexpected + stats.renamed === 0) parts.push('图文比对通过。')
+  if (stats.status === 'not_assessed') parts.push('未评估：两侧都没有可比对的标号。')
+  else if (stats.status === 'passed') parts.push('图文比对通过。')
   return parts.join('')
 }

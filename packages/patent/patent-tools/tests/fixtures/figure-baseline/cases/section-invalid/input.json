@@ -1,0 +1,35 @@
+{
+  "figure_type": "cross_section",
+  "sections": {
+    "source": {
+      "model_path": "<fixtures>/section-holes-plate.step",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          4
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "reference": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    "parts": [
+      {
+        "label": "1",
+        "anchor": [
+          100,
+          100
+        ]
+      }
+    ]
+  },
+  "persist_index": false
+}

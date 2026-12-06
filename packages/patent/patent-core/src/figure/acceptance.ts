@@ -1,0 +1,304 @@
+/**
+ * 附图验收文件的纯类型。
+ *
+ * `figure-acceptance.json` 按图记录检查结果、artifact 引用与人工复核状态，并汇总
+ * 案件级检查。验收记录不是权威：成文前必须按 `artifactRef` 重读 artifact、重算
+ * 检查与哈希。`recordDigest` 对排除自身字段的 canonical JSON 计算。
+ * @module @deepseek-ai/dsh-patent-core/figure/acceptance
+ */
+
+import type {
+  AnnotationId,
+  CaseId,
+  ComponentId,
+  EvidenceRef,
+  RelationId,
+  ViewId,
+} from './pdir.ts'
+import type { FigureCheckReport, FigureCheckStatus } from './status.ts'
+import { contentDigest, recordDigest } from './digest.ts'
+
+/** 单图检查名；全部结果都进入验收记录。 */
+export type FigureCheckName =
+  | 'renderCheck'
+  | 'annotationCheck'
+  | 'analysisComparison'
+  | 'reproducibilityCheck'
+  | 'evidenceCheck'
+
+/** 案件级检查名。 */
+export type CaseCheckName = 'setConsistency' | 'claimReferenceCheck' | 'claimRelationCheck'
+
+/** 一条证据的确定性来源检查与人工语义确认结果。 */
+export type EvidenceAssessment = {
+  /** 对排除 `confirmationReceiptRef` 的 canonical EvidenceRef 计算的完整 SHA-256。 */
+  readonly evidenceDigest: string
+  /** 来源内容可读、摘要一致、quote 逐字存在且定位可解析。 */
+  readonly sourceIntegrity: 'passed' | 'failed' | 'not_assessed'
+  /** 审批通道对“原文是否支持该对象”的结论。 */
+  readonly semanticSupport: 'approved' | 'rejected' | 'pending' | 'not_assessed'
+  /** 覆盖同一 `caseId + evidenceDigest` 的 `evidence-confirmation` receipt。 */
+  readonly approvalReceiptRef?: string
+}
+
+/** 证据检查针对的对象；逐对象保存，不能只留聚合状态。 */
+export type EvidenceObject =
+  | { readonly kind: 'component'; readonly id: ComponentId }
+  | { readonly kind: 'relation'; readonly id: RelationId }
+  | { readonly kind: 'annotation'; readonly id: AnnotationId }
+  | { readonly kind: 'view'; readonly id: ViewId }
+
+/** 一个对象的逐条证据评估。 */
+export type EvidenceObjectAssessment = {
+  readonly object: EvidenceObject
+  readonly assessments: readonly EvidenceAssessment[]
+}
+
+/**
+ * 计算一条证据的 `evidenceDigest`。
+ *
+ * 摘要排除 `confirmationReceiptRef`，避免确认回执与证据摘要互相引用；
+ * `evidence-confirmation` receipt 绑定同一 `caseId + evidenceDigest`。
+ * @param evidence - 待摘要的逐对象证据。
+ * @returns 64 位十六进制摘要。
+ * @throws CanonicalJsonError 证据含 JSON 不可表示的值。
+ */
+export function evidenceDigest(evidence: EvidenceRef): string {
+  return contentDigest(evidence, { exclude: ['confirmationReceiptRef'] })
+}
+
+/** 证据检查报告：聚合报告加逐对象明细。 */
+export type EvidenceCheckReport = FigureCheckReport & {
+  readonly objects: readonly EvidenceObjectAssessment[]
+}
+
+/** 逐条标注的几何检查结果；字段与总方案 §8.4 的验收记录对齐。 */
+export type AnnotationCheckEntry = {
+  /** 标号、引线与辅助文字共享的组 id。 */
+  readonly groupId: string
+  readonly annotationId: AnnotationId
+  /** 图面标号；没有标号的文字注解省略。 */
+  readonly numeral?: string
+  readonly viewId?: ViewId
+  readonly componentId?: ComponentId
+  readonly anchorId?: string
+  /** 引线端点是否落在声明目标部件上；无部件目标时为 `not_applicable`。 */
+  readonly targetOwnership: 'passed' | 'failed' | 'not_assessed' | 'not_applicable'
+  /** 目标锚点的逐视图可见性；没有锚点证据时为 `not_assessed`。 */
+  readonly targetVisibility: 'visible' | 'occluded' | 'not_assessed' | 'not_applicable'
+  /** 源图毫米下的引线到标号文字框净距；当前几何不含字号，未量测时省略。 */
+  readonly measuredSourceGapMm?: number
+  readonly pageScale?: number
+  readonly measuredPaperGapMm?: number
+  readonly anchorSource?: 'explicit' | 'auto'
+  readonly status: FigureCheckStatus
+}
+
+/** 标注检查报告：聚合报告加逐条标注明细，便于成文前定位。 */
+export type AnnotationCheckReport = FigureCheckReport & {
+  readonly annotations?: readonly AnnotationCheckEntry[]
+}
+
+/** 单图全部检查；未执行的检查写 `not_assessed`，不得省略。 */
+export type FigureChecks = {
+  readonly renderCheck: FigureCheckReport
+  readonly annotationCheck: AnnotationCheckReport
+  readonly analysisComparison: FigureCheckReport
+  readonly reproducibilityCheck: FigureCheckReport
+  readonly evidenceCheck: EvidenceCheckReport
+}
+
+/** 一张附图的验收记录。 */
+export type FigureAcceptanceRecord = {
+  readonly version: 1
+  readonly scope: 'figure'
+  /** 对排除本字段后的 canonical JSON 计算的完整 SHA-256。 */
+  readonly recordDigest: string
+  /** 同一图的前一版本记录摘要；首次记录省略。 */
+  readonly parentRecordDigest?: string
+  /** 产出该文件的工具；只用于展示，不构成真实性证明。 */
+  readonly generatedBy: { readonly tool: string; readonly version: string }
+  /** `drawing_artifact@<完整 64 位 sha256>`，唯一指向 artifact。 */
+  readonly artifactRef: string
+  readonly artifactDigest: string
+  readonly checks: FigureChecks
+  readonly manualReview: {
+    readonly status: 'pending' | 'approved' | 'rejected'
+    readonly approvalReceiptRef?: string
+    readonly note?: string
+  }
+}
+
+/** 案件级汇总记录。 */
+export type CaseAcceptanceRecord = {
+  readonly version: 1
+  readonly scope: 'case'
+  readonly caseId: CaseId
+  readonly figures: readonly {
+    readonly figureNumber: number
+    readonly artifactDigest: string
+    readonly recordDigest: string
+  }[]
+  readonly checks: Readonly<Record<CaseCheckName, FigureCheckReport>>
+  readonly summary: string
+}
+
+/** `figure-acceptance.json` 的根对象。 */
+export type FigureAcceptanceFile = {
+  readonly version: 1
+  /** 对排除本字段、包含 `parentRecordDigest` 的 canonical JSON 计算的完整 SHA-256。 */
+  readonly recordDigest: string
+  readonly parentRecordDigest?: string
+  readonly generatedBy: { readonly tool: string; readonly version: string }
+  readonly figures: readonly FigureAcceptanceRecord[]
+  readonly case: CaseAcceptanceRecord
+}
+
+/** 已发布的验收文件版本。 */
+export type FigureAcceptanceVersion = FigureAcceptanceFile['version']
+
+/** 验收文件版本或形状不可用。 */
+export class FigureAcceptanceError extends Error {
+  /** 稳定错误分类。 */
+  readonly code: 'unknown-version'
+
+  /**
+   * @param message - 面向调用方的具体原因。
+   */
+  constructor(message: string) {
+    super(message)
+    this.name = 'FigureAcceptanceError'
+    this.code = 'unknown-version'
+  }
+}
+
+/**
+ * 读取验收文件版本号；未知版本直接拒绝。
+ * @param value - 已解析的 JSON 对象。
+ * @returns 已发布的版本号。
+ * @throws FigureAcceptanceError 版本缺失或未发布。
+ */
+export function readFigureAcceptanceVersion(value: { readonly version?: unknown }): FigureAcceptanceVersion {
+  if (value.version === 1) return 1
+  throw new FigureAcceptanceError(
+    `不支持的附图验收文件版本 ${String(value.version)}；只接受 1`,
+  )
+}
+
+/** 验收文件内容或摘要不一致。 */
+export class FigureAcceptanceRecordError extends Error {
+  /** 稳定错误分类。 */
+  readonly code: 'shape-invalid' | 'digest-mismatch' | 'unknown-version' | 'chain-mismatch'
+
+  /**
+   * @param code - 稳定错误分类。
+   * @param message - 面向调用方的具体原因。
+   */
+  constructor(code: FigureAcceptanceRecordError['code'], message: string) {
+    super(message)
+    this.name = 'FigureAcceptanceRecordError'
+    this.code = code
+  }
+}
+
+/**
+ * 校验验收文件的版本、摘要与 artifact 引用格式。
+ * @param file - 已解析的验收文件。
+ * @throws FigureAcceptanceRecordError 版本未发布、摘要不符或引用不是完整 64 位摘要。
+ */
+export function assertFigureAcceptanceFile(file: FigureAcceptanceFile): void {
+  readFigureAcceptanceVersion(file)
+  if (recordDigest(file) !== file.recordDigest) {
+    throw new FigureAcceptanceRecordError('digest-mismatch', 'figure-acceptance.json 的 recordDigest 与内容不符')
+  }
+  for (const record of file.figures) {
+    if (!/^drawing_artifact@[0-9a-f]{64}$/.test(record.artifactRef)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `验收记录的 artifactRef 必须是完整 64 位摘要：${record.artifactRef}`,
+      )
+    }
+    if (recordDigest(record) !== record.recordDigest) {
+      throw new FigureAcceptanceRecordError(
+        'digest-mismatch',
+        `验收记录 ${record.artifactRef} 的 recordDigest 与内容不符`,
+      )
+    }
+  }
+}
+
+/**
+ * 校验相邻两版验收文件的追加关系。
+ *
+ * 子文件的 `parentRecordDigest` 必须等于父文件摘要；每条带 `parentRecordDigest`
+ * 的图记录必须在父文件里找到同图号、同摘要的前一记录。新文件指向新 artifact，
+ * 父文件与父记录保持不变。只校验相邻两版；多级链由调用方逐对调用。
+ * @param parent - 上一版验收文件。
+ * @param child - 指向它的下一版验收文件。
+ * @throws FigureAcceptanceRecordError 任一文件的摘要或引用无效，或父子关系不成立。
+ */
+export function assertFigureAcceptanceChain(parent: FigureAcceptanceFile, child: FigureAcceptanceFile): void {
+  assertFigureAcceptanceFile(parent)
+  assertFigureAcceptanceFile(child)
+  if (child.parentRecordDigest !== parent.recordDigest) {
+    throw new FigureAcceptanceRecordError(
+      'chain-mismatch',
+      `验收文件的 parentRecordDigest ${String(child.parentRecordDigest)} 与上一版 ${parent.recordDigest} 不符`,
+    )
+  }
+  if (parent.case.caseId !== child.case.caseId) {
+    throw new FigureAcceptanceRecordError(
+      'chain-mismatch',
+      `验收文件追加到另一案件：${parent.case.caseId} → ${child.case.caseId}`,
+    )
+  }
+  const parentRecords = new Set(parent.figures.map(record => record.recordDigest))
+  const previousFigures = new Map(
+    parent.case.figures.map(entry => [entry.recordDigest, entry.figureNumber]),
+  )
+  const childFigures = new Map(
+    child.case.figures.map(entry => [entry.recordDigest, entry.figureNumber]),
+  )
+  for (const record of child.figures) {
+    // 原样带入的记录仍指向前几版的记录，只有本版改写的记录才需要指向直接父记录。
+    if (parentRecords.has(record.recordDigest)) continue
+    if (record.parentRecordDigest === undefined) continue
+    const previousFigure = previousFigures.get(record.parentRecordDigest)
+    const figureNumber = childFigures.get(record.recordDigest)
+    if (previousFigure === undefined || previousFigure !== figureNumber) {
+      throw new FigureAcceptanceRecordError(
+        'chain-mismatch',
+        `记录 ${record.recordDigest} 的 parentRecordDigest ${record.parentRecordDigest} 未指向上一版的同一图号`,
+      )
+    }
+  }
+}
+
+/**
+ * 解析并校验验收文件 JSON。
+ * @param text - `figure-acceptance.json` 正文。
+ * @returns 已校验的验收文件。
+ * @throws FigureAcceptanceRecordError JSON 非法、版本未发布或摘要不符。
+ */
+export function parseFigureAcceptanceJson(text: string): FigureAcceptanceFile {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 不是合法 JSON')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 必须是 JSON 对象')
+  }
+  try {
+    readFigureAcceptanceVersion(parsed)
+  } catch (error) {
+    if (error instanceof FigureAcceptanceError) {
+      throw new FigureAcceptanceRecordError('unknown-version', error.message)
+    }
+    throw error
+  }
+  const file = parsed as FigureAcceptanceFile
+  assertFigureAcceptanceFile(file)
+  return file
+}

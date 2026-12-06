@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  createVizLayoutRenderer,
   createVizWasmRenderer,
   renderWithVizWasm,
   vizLoadFailureMessage,
@@ -183,5 +184,19 @@ describe('renderWithVizWasm', () => {
     const render = createVizWasmRenderer({ loadViz: () => Promise.resolve(stubViz(() => '<svg/>')) })
     const outcome = await render(spec({ outputDir: dir }))
     expect(outcome).toEqual({ ok: false, code: 'render_failed', error: 'Graphviz WASM 渲染输出写盘失败：plain-write-boom' })
+  })
+})
+
+describe('createVizLayoutRenderer', () => {
+  it('renders the DOT as Graphviz json with the requested engine', async () => {
+    const calls: { dot: string; format: string; engine: string }[] = []
+    const render = createVizLayoutRenderer({
+      loadViz: () => Promise.resolve(stubViz((dot, options) => {
+        calls.push({ dot, format: options.format, engine: options.engine })
+        return '{"bb":"0,0,10,10","objects":[]}'
+      })),
+    })
+    await expect(render('digraph {}', 'neato')).resolves.toBe('{"bb":"0,0,10,10","objects":[]}')
+    expect(calls).toEqual([{ dot: 'digraph {}', format: 'json', engine: 'neato' }])
   })
 })

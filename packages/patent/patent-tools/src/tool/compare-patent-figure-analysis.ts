@@ -42,7 +42,7 @@ const SIDE_SCHEMA = {
   },
 } as const
 
-const DESCRIPTION = '比对出图期望与识图结果：expected 给出生成附图时声明的图型与标号清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标（期望有、识图无）、多标（识图有、期望无）、名称不符（两侧名称都非空且不同）与图型不符。纯确定性比对，不调用模型；连接关系暂不比对。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具；无发现时 consistent=true。'
+const DESCRIPTION = '比对出图期望与识图结果：expected 给出生成附图时声明的图型与标号清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标（期望有、识图无）、多标（识图有、期望无）、名称不符（两侧名称都非空且不同）与图型不符。纯确定性比对，不调用模型；连接关系暂不比对。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有缺标/多标/名称或图型不符为 failed；两侧都没有标号时为 not_assessed，不得当作通过。consistent 保留一个发布周期，等于 status === "passed"。'
 
 /**
  * Build the `compare_patent_figure_analysis` tool.
@@ -86,10 +86,12 @@ export function createComparePatentFigureAnalysisTool(): ToolDefinition {
       render: (_args, value) => {
         const lines = ['图文比对：期望 vs 识图', '', value.summary]
         const findings = value.findings.map(finding => `- [${finding.check}] ${finding.message}`)
-        return [{
-          type: 'text',
-          text: [...lines, ...(findings.length === 0 ? ['', '## 结论', '- 图文比对通过'] : ['', '## 发现的问题', ...findings])].join('\n'),
-        }]
+        const conclusion = value.status === 'passed'
+          ? ['', '## 结论', '- 图文比对通过']
+          : value.status === 'not_assessed'
+            ? ['', '## 结论', '- 未评估：两侧都没有可比对的标号，本结论不等于通过']
+            : ['', '## 发现的问题', ...findings]
+        return [{ type: 'text', text: [...lines, ...conclusion].join('\n') }]
       },
     },
     execute(args) {
@@ -118,6 +120,7 @@ function toOutput(report: FigureComparisonReport): {
   expectedCount: number
   actualCount: number
   findings: FigureComparisonReport['findings']
+  status: FigureComparisonReport['status']
   summary: string
   consistent: boolean
 } {
@@ -125,6 +128,7 @@ function toOutput(report: FigureComparisonReport): {
     expectedCount: report.expectedCount,
     actualCount: report.actualCount,
     findings: report.findings.map(finding => ({ ...finding })),
+    status: report.status,
     summary: report.summary,
     consistent: report.consistent,
   }

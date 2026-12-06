@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   ARTIFACT_NAMES,
   ArtifactError,
   artifactDigest,
+  artifactDigestFull,
   artifactRef,
   getArtifact,
   listArtifacts,
@@ -49,11 +50,14 @@ async function writeIndex(dir: string, value: unknown): Promise<void> {
 
 describe('artifact subpath barrel', () => {
   it('re-exports the store and collector API', () => {
-    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(1)
+    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(3)
     expect(artifactBarrel.putArtifact).toBeTypeOf('function')
+    expect(artifactBarrel.putContentAddressed).toBeTypeOf('function')
     expect(artifactBarrel.getArtifact).toBeTypeOf('function')
     expect(artifactBarrel.createArtifactCollector).toBeTypeOf('function')
     expect(artifactBarrel.backfillArtifacts).toBeTypeOf('function')
+    expect(artifactBarrel.createAcceptanceArtifactReader).toBeTypeOf('function')
+    expect(artifactBarrel.createApprovalReceiptVerifier).toBeTypeOf('function')
   })
 })
 
@@ -80,6 +84,48 @@ describe('artifact refs', () => {
     } catch (error) {
       expect(error).toMatchObject({ code: 'invalid-ref' })
     }
+  })
+})
+
+describe('figure evidence artifacts', () => {
+  it('writes JSON artifacts with a full 64-hex ref', async () => {
+    const dir = await makeCase()
+    const text = JSON.stringify({ version: 1, digests: {}, chain: {} })
+    const meta = await putArtifact(dir, write('drawing_artifact', text))
+    expect(meta.digest).toBe(artifactDigestFull(text))
+    expect(meta.ref).toBe(`drawing_artifact@${artifactDigestFull(text)}`)
+    expect(meta.ref).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+    expect(await readFile(join(dir, 'artifacts', `${meta.ref}.json`), 'utf8')).toBe(text)
+    expect((await stat(join(dir, 'artifacts', `${meta.ref}.json`))).mode & 0o777).toBe(0o444)
+    await expect(getArtifact(dir, meta.ref)).resolves.toEqual({ text, meta })
+  })
+
+  it('stores acceptance JSON beside the artifact and reads both', async () => {
+    const dir = await makeCase()
+    const artifactText = JSON.stringify({ version: 1 })
+    const acceptanceText = JSON.stringify({ version: 1, artifactRef: 'drawing_artifact@x' })
+    const artifact = await putArtifact(dir, write('drawing_artifact', artifactText))
+    const acceptance = await putArtifact(dir, write('figure_acceptance', acceptanceText))
+    expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
+    await expect(getArtifact(dir, artifact.ref)).resolves.toMatchObject({ text: artifactText })
+    await expect(getArtifact(dir, acceptance.ref)).resolves.toMatchObject({ text: acceptanceText })
+    expect((await listArtifacts(dir)).map(meta => meta.name).sort())
+      .toEqual(['drawing_artifact', 'figure_acceptance'])
+  })
+
+  it('rejects short refs for figure artifacts and long refs for legacy artifacts', () => {
+    expect(() => parseArtifactRef(`drawing_artifact@${'a'.repeat(12)}`)).toThrow(/64 位/)
+    expect(() => parseArtifactRef(`figure_acceptance@${'a'.repeat(12)}`)).toThrow(/64 位/)
+    expect(() => parseArtifactRef(`claims_draft@${'a'.repeat(64)}`)).toThrow(/12 位/)
+  })
+
+  it('does not read a figure artifact through a short ref even when the file exists', async () => {
+    const dir = await makeCase()
+    const text = '{}'
+    const short = artifactDigest(text)
+    await mkdir(join(dir, 'artifacts'), { recursive: true })
+    await writeFile(join(dir, 'artifacts', `drawing_artifact@${short}.json`), text)
+    await expect(getArtifact(dir, `drawing_artifact@${short}`)).rejects.toMatchObject({ code: 'invalid-ref' })
   })
 })
 
@@ -135,7 +181,9 @@ describe('artifact store', () => {
     await expect(getArtifact(dir, 'claims_draft@abcdef123456')).rejects.toMatchObject({ code: 'missing-artifact' })
 
     const meta = await putArtifact(dir, write())
-    await writeFile(join(dir, 'artifacts', `${meta.ref}.md`), '被篡改的内容')
+    const contentPath = join(dir, 'artifacts', `${meta.ref}.md`)
+    await chmod(contentPath, 0o644)
+    await writeFile(contentPath, '被篡改的内容')
     await expect(getArtifact(dir, meta.ref)).rejects.toMatchObject({ code: 'digest-mismatch' })
   })
 

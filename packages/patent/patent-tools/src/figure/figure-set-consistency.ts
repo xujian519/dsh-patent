@@ -9,7 +9,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/figure-set-consistency
  */
 
-import { hasNumeralPrefix } from '@deepseek-ai/dsh-patent-core'
+import { aggregateFigureStatus, hasNumeralPrefix } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCheckOutcome, FigureCheckStatus, FigureFinding } from '@deepseek-ai/dsh-patent-core'
 import { capturedNumeral, compareNumerals, createBareRefPattern, createBracketedRefPattern, normalizeNumeral } from './numeral-token.ts'
 
 // 前缀词表与正文标号抽取共用 `patent-core` 的同一份实现，避免两处编号词分叉。
@@ -115,9 +116,11 @@ export type FigureSetReport = {
   missingRefs: string[]
   /** 人类可读警告。 */
   warnings: string[]
+  /** 四态结论；任一检查未执行时为 `not_assessed`，门禁读本字段。 */
+  status: FigureCheckStatus
   /** 文本摘要。 */
   summary: string
-  /** 无冲突、无缺号、无缺标。 */
+  /** 旧布尔结论：`status === 'passed'`；保留一个发布周期。 */
   consistent: boolean
 }
 
@@ -201,16 +204,35 @@ export function checkFigureSetConsistency(
   warnings.push(...conflicts.map(conflict => conflict.message))
 
   const numericRefs = new Set(Object.keys(numericComponents))
-  const extracted = claimContext === undefined ? [] : extractClaimNumeralRefs(claimContext)
+  const claimChecked = claimContext !== undefined && claimContext.trim() !== ''
+  const extracted = claimChecked ? extractClaimNumeralRefs(claimContext) : []
   const missingRefs = numericRefs.size === 0 ? [] : extracted.filter(ref => !numericRefs.has(ref))
   if (missingRefs.length > 0) {
     warnings.push(`权利要求/说明书中引用但未在附图中识别：${missingRefs.join(', ')}`)
   }
 
-  const consistent = conflicts.length === 0
-    && missingFigureNumbers.length === 0
-    && duplicateFigureNumbers.length === 0
-    && missingRefs.length === 0
+  // 权利要求对齐只有在正文确实给出引用且图面确实有数字标号时才可判定：
+  // 没有正文是未评估；图面只有 R1 这类非数字标号时该维度不适用，不报假缺陷。
+  const claimAlignment: FigureCheckStatus = sorted.length === 0
+    ? 'not_applicable'
+    : !claimChecked
+      ? 'not_assessed'
+      : numericRefs.size === 0
+        ? (extracted.length > 0 ? 'not_assessed' : 'not_applicable')
+        : 'passed'
+
+  const outcomes: FigureCheckOutcome[] = [
+    { check: 'numeric-consistency', status: sorted.length === 0 ? 'not_applicable' : 'passed' },
+    { check: 'figure-numbering', status: sorted.length === 0 ? 'not_applicable' : 'passed' },
+    { check: 'claim-alignment', status: claimAlignment },
+  ]
+  const blockingFindings: FigureFinding[] = [
+    ...conflicts.map(conflict => ({ check: 'name-conflict', severity: 'blocking' as const, message: conflict.message })),
+    ...missingFigureNumbers.map(number => ({ check: 'figure-number-gap', severity: 'blocking' as const, message: `缺失图号 ${String(number)}` })),
+    ...duplicateFigureNumbers.map(number => ({ check: 'figure-number-duplicate', severity: 'blocking' as const, message: `重复图号 ${String(number)}` })),
+    ...missingRefs.map(ref => ({ check: 'claim-mark-missing', severity: 'blocking' as const, message: `标记 ${ref} 在权利要求/说明书中出现，但任何附图都未识别` })),
+  ]
+  const status = aggregateFigureStatus(outcomes, blockingFindings)
   const summary = buildSummary({
     figureCount: sorted.length,
     componentCount: numericRefs.size,
@@ -218,6 +240,8 @@ export function checkFigureSetConsistency(
     missingFigureCount: missingFigureNumbers.length,
     duplicateFigureCount: duplicateFigureNumbers.length,
     missingRefCount: missingRefs.length,
+    status,
+    claimAlignment,
   })
 
   return {
@@ -228,8 +252,9 @@ export function checkFigureSetConsistency(
     duplicateFigureNumbers,
     missingRefs,
     warnings,
+    status,
     summary,
-    consistent,
+    consistent: status === 'passed',
   }
 }
 
@@ -241,14 +266,16 @@ function buildSummary(stats: {
   missingFigureCount: number
   duplicateFigureCount: number
   missingRefCount: number
+  status: FigureCheckStatus
+  claimAlignment: FigureCheckStatus
 }): string {
   const parts = [`附图 ${String(stats.figureCount)} 张，合并识别 ${String(stats.componentCount)} 个数字标记。`]
   if (stats.conflictCount > 0) parts.push(`跨图标记冲突 ${String(stats.conflictCount)} 处。`)
   if (stats.missingFigureCount > 0) parts.push(`缺失图号 ${String(stats.missingFigureCount)} 个。`)
   if (stats.duplicateFigureCount > 0) parts.push(`重复图号 ${String(stats.duplicateFigureCount)} 个。`)
   if (stats.missingRefCount > 0) parts.push(`权利要求/说明书中有 ${String(stats.missingRefCount)} 个引用未在附图中识别。`)
-  if (stats.conflictCount + stats.missingFigureCount + stats.duplicateFigureCount + stats.missingRefCount === 0) {
-    parts.push('跨图一致性检查通过。')
-  }
+  if (stats.claimAlignment === 'not_assessed') parts.push('权利要求/说明书对齐未评估（未提供正文，或图面无数字标号可比）。')
+  if (stats.claimAlignment === 'not_applicable') parts.push('数字标号对齐不适用（无数字标号）。')
+  if (stats.status === 'passed') parts.push('跨图一致性检查通过。')
   return parts.join('')
 }

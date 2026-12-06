@@ -8060,10 +8060,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaseAggregate {\n    caseId: CaseId;\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    runs: CaseRunRecord[];\n}',
   },
   {
-    name: 'CaseId',
-    declaration: 'export type CaseId = Branded<\'CaseId\'>;',
-  },
-  {
     name: 'CaseRunRecord',
     declaration: 'export interface CaseRunRecord {\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    sessionId?: string;\n    note?: string;\n}',
   },

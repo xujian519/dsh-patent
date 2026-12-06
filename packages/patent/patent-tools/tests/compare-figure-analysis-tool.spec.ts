@@ -39,6 +39,7 @@ type ToolValue = {
   expectedCount: number
   actualCount: number
   findings: { check: string; ref: string; message: string }[]
+  status: 'passed' | 'failed' | 'not_assessed' | 'not_applicable'
   summary: string
   consistent: boolean
 }
@@ -51,6 +52,7 @@ describe('compare_patent_figure_analysis', () => {
       analysis: { figure_type: 'flowchart', components: [{ ref_number: '10', name: '壳体' }] },
     }, 'm1')
     const value = valueOf(result)
+    expect(value.status).toBe('passed')
     expect(value.consistent).toBe(true)
     expect(value.expectedCount).toBe(1)
     const rendered = text(result)
@@ -65,6 +67,7 @@ describe('compare_patent_figure_analysis', () => {
       analysis: { components: [{ ref_number: '20' }, { ref_number: '10', name: '底座' }] },
     }, 'm2')
     const value = valueOf(result)
+    expect(value.status).toBe('failed')
     expect(value.consistent).toBe(false)
     expect(value.findings.map(finding => finding.check)).toEqual(['name-mismatch', 'unexpected-mark'])
     const rendered = text(result)
@@ -82,5 +85,20 @@ describe('compare_patent_figure_analysis', () => {
     const value = valueOf(result)
     expect(value.findings[0]?.check).toBe('figure-type-mismatch')
     expect(value.summary).toContain('图型不符')
+  })
+
+  it('两侧都空时返回未评估，不渲染通过结论', async () => {
+    const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
+    const result = await execute(ctx, 'compare_patent_figure_analysis', {
+      expected: { components: [] },
+      analysis: { components: [] },
+    }, 'm4')
+    const value = valueOf(result)
+    expect(value.status).toBe('not_assessed')
+    expect(value.consistent).toBe(false)
+    expect(value.findings).toEqual([])
+    const rendered = text(result)
+    expect(rendered).toContain('未评估')
+    expect(rendered).not.toContain('图文比对通过')
   })
 })

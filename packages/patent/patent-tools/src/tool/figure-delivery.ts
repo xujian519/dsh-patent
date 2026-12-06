@@ -13,7 +13,8 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { PatentToolError } from '../error.ts'
 import { SvgDxfError, svgToDxf } from '../figure/svg-to-dxf.ts'
 import { clearanceMmForFigure } from '../figure/render-check.ts'
-import { gateRenderedSvg } from '../figure/render-check-gate.ts'
+import { gateRenderedSvg, recordCheckedSvg } from '../figure/render-check-gate.ts'
+import type { CheckedSvgRecord } from '../figure/render-check-gate.ts'
 import { VectorFigureError, insertSvgDocumentTitle } from '../figure/vector-figure.ts'
 import { isVectorFigureType } from '../figure/vector-figure-build.ts'
 import { assertRendered } from './internal/render-outcome.ts'
@@ -70,31 +71,38 @@ export function needsSvgChain(args: {
 
 /**
  * 复核一张已交付的 SVG：净距按图型分档，strict 按部署开关，面板编号进报告前缀。
- * @param args - the deps carrying the strict switch, the delivered path, the warning sink, the figure type, and the panel suffix.
+ * 完成复核时把落版 SVG 哈希记进 `output.checkedSvgs`；未完成复核只留警告。
+ * @param args - the deps carrying the strict switch, the delivered path, the output receiving warnings and hash
+ * records, the figure type, and the panel suffix.
  */
 async function checkDeliveredSvg(args: {
   deps: GeneratePatentFigureDeps
   path: string
-  warnings: string[]
+  output: { warnings: string[]; checkedSvgs?: CheckedSvgRecord[] }
   figureType: GenerateFigureType
   suffix: string
 }): Promise<void> {
-  await gateRenderedSvg({
+  const result = await gateRenderedSvg({
     path: args.path,
-    warnings: args.warnings,
+    warnings: args.output.warnings,
     clearanceMm: clearanceMmForFigure(args.figureType),
     failOnFindings: args.deps.failOnRenderFindings === true,
+    ...(args.deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: args.deps.leaderLabelGapMm }),
+    ...(args.deps.leaderLabelGapToleranceMm === undefined
+      ? {}
+      : { labelGapToleranceMm: args.deps.leaderLabelGapToleranceMm }),
     ...(args.deps.minSheetFillRatio === undefined ? {} : { minSheetFillRatio: args.deps.minSheetFillRatio }),
     tool: 'generate_patent_figure',
     ...(args.suffix === '' ? {} : { label: `面板 ${args.suffix} ` }),
   })
+  recordCheckedSvg(args.output, args.path, result)
 }
 
 /**
  * SVG 全链的收尾：在中间 SVG 上落版、复核、转路径，再导出请求的格式。
  *
- * 三步的警告先攒在暂存输出里，导出成功才并入：导出失败时它们描述的交付物并不存在，
- * 逐条抛出去会误导用户。
+ * 三步的警告与复核哈希先攒在暂存输出里，导出成功才并入：导出失败时它们描述的
+ * 交付物并不存在，逐条抛出去会误导用户。
  * @param args - the deps, the intermediate SVG and final paths, the layout input, the format, dpi, signal, and the output to extend.
  * @returns 'done' 表示导出成功；'fallback' 表示导出失败但调用方还有直绘通路可退回。
  * 回退时删掉本轮写出的 DXF，直绘的 png/pdf 不再带着另一张图的 DXF。
@@ -119,7 +127,11 @@ export async function finishSvgChain(args: {
   /** 本次调用解析后的目标法域；undefined 表示不落版。 */
   targetOffice?: TargetOffice
 }): Promise<'done' | 'fallback'> {
-  const staged: GeneratePatentFigureOutput = { ...args.output, warnings: [] }
+  const staged: GeneratePatentFigureOutput & { checkedSvgs: CheckedSvgRecord[] } = {
+    ...args.output,
+    warnings: [],
+    checkedSvgs: [],
+  }
   await layoutSubmissionPage({
     deps: args.deps,
     input: args.input,
@@ -134,7 +146,7 @@ export async function finishSvgChain(args: {
   await checkDeliveredSvg({
     deps: args.deps,
     path: args.svgPath,
-    warnings: staged.warnings,
+    output: staged,
     figureType: args.figureType,
     suffix: args.suffix,
   })
@@ -151,6 +163,8 @@ export async function finishSvgChain(args: {
   })
   if (exported !== undefined && exported.ok) {
     args.output.warnings.push(...staged.warnings)
+    // 与警告同步并入：空数组表示本次没有完成复核的图，调用方不得当作已通过。
+    args.output.checkedSvgs = staged.checkedSvgs
     if (staged.layout !== undefined) args.output.layout = staged.layout
     return 'done'
   }
@@ -252,6 +266,7 @@ export async function deliverDotFigure(args: {
 /**
  * 渲染器直绘路径的收尾：落版、按需复核、文字转路径。全链回退时也走这里——那时
  * 交付物是渲染器的原始产物，这三步应按各自对非 SVG 的既有规则给出警告。
+ * 复核成功时把落版 SVG 哈希写入 `output.checkedSvgs`。
  * @param args - the deps, the delivered path and format, whether to run the render check, the signal, and the warning sink.
  */
 export async function finishDirectRender(args: {
@@ -285,7 +300,7 @@ export async function finishDirectRender(args: {
     await checkDeliveredSvg({
       deps: args.deps,
       path: args.outcomePath,
-      warnings: args.output.warnings,
+      output: args.output,
       figureType: args.figureType,
       suffix: args.suffix,
     })

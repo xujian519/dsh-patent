@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/patent-figure-annotation-bridge/guide.md
+/:
+  en: febf0f944847773f
+  zh: 3f4b7e4d600d7d9d
+/figure-annotation-bridge:
+  en: 6b154e6e3e0d0bd5
+  zh: 976e396deccae51b
+/figure-annotation-bridge/change:
+  en: 0001a7fa745c1d87
+  zh: 37454a2e10385b92
+/figure-annotation-bridge/migration:
+  en: d0652bc7c08ecb0a
+  zh: d5d2b936322dfaf4

@@ -66,12 +66,14 @@ describe('figure-consistency atom', () => {
       'figure_consistency_passed',
       'figure_consistency_findings',
       'figure_consistency_scope',
+      'figure_consistency_status',
     ])
   })
 
   it('正文标号与标号表双向一致时通过', async () => {
     const out = await handler().execute({ state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 } })
     expect(out['figure_consistency_passed']).toBe(true)
+    expect(out['figure_consistency_status']).toBe('passed')
     expect(out['figure_consistency_scope']).toBe('case-1')
     expect(out['figure_consistency_findings']).toEqual([])
     const report = String(out['figure_consistency_report'])
@@ -90,6 +92,14 @@ describe('figure-consistency atom', () => {
     expect(finding?.message).toContain('正文标号 40 未在附图标记表（作用域 case-1）中登记')
   })
 
+  it('存在错误级发现时状态为失败，旧布尔保持一致', async () => {
+    const out = await handler().execute({
+      state: { caseId: 'case-1', specification: `${SPEC}\n所述支架40固定于底座20。`, drawing_count: 2 },
+    })
+    expect(out['figure_consistency_status']).toBe('failed')
+    expect(out['figure_consistency_passed']).toBe(false)
+  })
+
   it('标号表条目未在正文出现时只提示，不翻转通过', async () => {
     const out = await handler([
       {
@@ -103,6 +113,7 @@ describe('figure-consistency atom', () => {
       },
     ]).execute({ state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 } })
     expect(out['figure_consistency_passed']).toBe(true)
+    expect(out['figure_consistency_status']).toBe('passed')
     const finding = findingByRule(out['figure_consistency_findings'] as FigureConsistencyFinding[], 'numeral-unmentioned')
     expect(finding).toMatchObject({ severity: 'warning' })
     expect(finding?.message).toContain('标号 40 未在说明书正文出现')
@@ -271,8 +282,9 @@ describe('figure-consistency atom', () => {
     const out = await handler().execute({
       state: { caseId: 'case-2', specification: SPEC, drawing_count: 2 },
     })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(out['figure_consistency_passed']).toBe(false)
+    expect(out['figure_consistency_status']).toBe('not_assessed')
     expect(String(out['figure_consistency_report'])).toContain('可用作用域：case-1')
   })
 
@@ -288,14 +300,14 @@ describe('figure-consistency atom', () => {
       { scope: 'case-a', numerals: [{ componentId: 'a', label: '壳体', numeral: '10' }] },
       { scope: 'case-b', numerals: [{ componentId: 'b', label: '底座', numeral: '20' }] },
     ]).execute({ state: { caseId: 'case-c', specification: SPEC } })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(out['figure_consistency_passed']).toBe(false)
     expect(String(out['figure_consistency_report'])).toContain('可用作用域：case-a、case-b')
   })
 
   it('标号表为空时记未评估', async () => {
     const out = await handler([]).execute({ state: { caseId: 'case-1', specification: SPEC } })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(String(out['figure_consistency_report'])).toContain('附图标记表为空或不存在')
   })
 
@@ -304,7 +316,7 @@ describe('figure-consistency atom', () => {
       loadTables: async () => ({ entries: [], warning: '索引文件损坏，已按空索引处理' }),
     })
     const out = await withWarning.execute({ state: { caseId: 'case-1', specification: SPEC } })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(String(out['figure_consistency_report'])).toContain('标号表提示：索引文件损坏')
   })
 
@@ -312,7 +324,7 @@ describe('figure-consistency atom', () => {
     const out = await handler([
       { scope: 'case-1', numerals: [{ componentId: 'a', label: '结构图', numeral: 'U1' }] },
     ]).execute({ state: { caseId: 'case-1', specification: SPEC } })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(String(out['figure_consistency_report'])).toContain('没有可用标号')
   })
 
@@ -348,7 +360,7 @@ describe('figure-consistency atom', () => {
     const out = await new FigureConsistencyHandler().execute({
       state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 },
     })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(String(out['figure_consistency_report'])).toContain('未注入附图标记表读取器')
   })
 
@@ -356,8 +368,9 @@ describe('figure-consistency atom', () => {
     const out = await handler(TABLE, false).execute({
       state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 },
     })
-    expect(out['figure_consistency_scope']).toBe('not-applicable')
+    expect(out['figure_consistency_scope']).toBe('not_applicable')
     expect(out['figure_consistency_passed']).toBe(false)
+    expect(out['figure_consistency_status']).toBe('not_applicable')
     expect(String(out['figure_consistency_report'])).toContain('figureConsistencyEnabled=false')
   })
 
@@ -374,14 +387,14 @@ describe('figure-consistency atom', () => {
         drawing_count: 1,
       },
     })
-    expect(out['figure_consistency_scope']).toBe('unassessed')
+    expect(out['figure_consistency_scope']).toBe('not_assessed')
     expect(out['figure_consistency_passed']).toBe(false)
     expect(String(out['figure_consistency_report'])).toContain('带字母后缀的图号')
   })
 
   it('无附图时记不适用', async () => {
     const out = await handler().execute({ state: { caseId: 'case-1', specification: '## 技术领域\n本发明涉及一种方法。' } })
-    expect(out['figure_consistency_scope']).toBe('not-applicable')
+    expect(out['figure_consistency_scope']).toBe('not_applicable')
     expect(out['figure_consistency_passed']).toBe(false)
     expect(String(out['figure_consistency_report'])).toContain('不适用')
   })

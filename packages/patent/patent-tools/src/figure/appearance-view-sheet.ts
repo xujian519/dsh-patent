@@ -30,6 +30,9 @@ import { rasterFigureMessage } from './raster-input.ts'
 import { escapeXmlText } from './svg-annotate.ts'
 import { VectorFigureError, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
+import { renderVectorLayout } from './vector-layout.ts'
+import type { VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import type { ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 可提交的六个基本视图名。 */
 export const APPEARANCE_VIEW_NAMES = ['主视图', '后视图', '左视图', '右视图', '俯视图', '仰视图'] as const
@@ -76,6 +79,21 @@ export type AppearanceSheetResult = {
   warnings: string[]
   /** 每个落版单元格的缩放比（名称 → scale；统一比例下各值一致）。 */
   scales: Record<string, number>
+}
+
+/** 布局结果：毫米布局与随结果返回的检查信息。 */
+export type AppearanceLayoutResult = {
+  /** 毫米布局；旧 SVG 通路经 `renderVectorLayout` 序列化。 */
+  layout: VectorLayout
+  /** 检查提示。 */
+  warnings: string[]
+  /** 每个落版单元格的缩放比。 */
+  scales: Record<string, number>
+}
+
+/** Solver 提供方需要的 PDIR 关联表；`viewIds` 与基本视图、附加视图的顺序一致。 */
+export type AppearanceLayoutAssociations = {
+  readonly viewIds: readonly ViewId[]
 }
 
 /** 默认单元格边长（毫米）。 */
@@ -276,13 +294,19 @@ function assertCellGeometry(name: string, body: string, widthMm: number, heightM
  * 字框底边（图名因此落在相应视图正下方）。
  *
  * 文字元素与 extras 名称同样以 `fill="#000000" stroke="none"` 落图，名称计入
- * `spec.labels` 供图面用语检查；`note` 只进 warnings、不进图面。
+ * 布局的 `labels` 供图面用语检查；`note` 只进 warnings、不进图面。给出
+ * `associations` 时每个落版单元格与视图名登记为对应视图的归属，供 Solver
+ * 产出 PDIR-G。
  * @param input - 视图片段、extras 与版面参数。
- * @returns 版面规格、检查提示与逐单元格缩放比。
+ * @param associations - 可选的 PDIR 关联表（视图 id，按基本视图后附加视图排序）。
+ * @returns 毫米布局、检查提示与逐单元格缩放比。
  * @throws VectorFigureError('empty_input') views 为空时。
  * @throws VectorFigureError('invalid_input') 视图名非法或重复、片段为空、尺寸非正/非有限、版面参数非正时。
  */
-export function buildAppearanceViewSheet(input: AppearanceSheetInput): AppearanceSheetResult {
+export function layoutAppearanceViewSheet(
+  input: AppearanceSheetInput,
+  associations?: AppearanceLayoutAssociations,
+): AppearanceLayoutResult {
   if (input.views.length === 0) {
     throw new VectorFigureError('empty_input', '外观设计图片排版至少需要一个视图')
   }
@@ -333,20 +357,39 @@ export function buildAppearanceViewSheet(input: AppearanceSheetInput): Appearanc
   const widthMm = paddingMm * 2 + (maxCol - minCol + 1) * cellMm
   const heightMm = paddingMm * 2 + (maxRow - minRow + 1) * unitHeightMm
 
-  const drawn: string[] = []
+  const primitives: VectorPrimitive[] = []
   const scales: Record<string, number> = {}
-  for (const cell of cells) {
+  for (const [index, cell] of cells.entries()) {
     scales[cell.name] = scale
     const cellLeft = paddingMm + (cell.col - minCol) * cellMm
     const cellTop = paddingMm + (cell.row - minRow) * unitHeightMm
     const drawnWidthMm = cell.widthMm * scale
     const drawnHeightMm = cell.heightMm * scale
-    drawn.push(
-      `<g transform="translate(${fmt(cellLeft + (cellMm - drawnWidthMm) / 2)} ${fmt(cellTop + cellMm - drawnHeightMm)}) scale(${fmt(scale)})">`,
-      `  ${cell.body.trim()}`,
-      '</g>',
-      `<text x="${fmt(cellLeft + cellMm / 2)}" y="${fmt(cellTop + cellMm + captionGapMm + captionFontMm)}" font-size="${fmt(captionFontMm)}" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none">${escapeXmlText(cell.name)}</text>`,
-    )
+    const frameX = cellLeft + (cellMm - drawnWidthMm) / 2
+    const frameY = cellTop + cellMm - drawnHeightMm
+    const owner = associations === undefined ? {} : { owner: { kind: 'view' as const, index } }
+    primitives.push({
+      kind: 'raw',
+      svg: [
+        `<g transform="translate(${fmt(frameX)} ${fmt(frameY)}) scale(${fmt(scale)})">`,
+        `  ${cell.body.trim()}`,
+        '</g>',
+      ].join('\n'),
+      frame: { x: frameX, y: frameY, widthMm: drawnWidthMm, heightMm: drawnHeightMm },
+      ...owner,
+      role: 'decoration',
+      stylePointer: '/lineWidthsMm/outline',
+    })
+    primitives.push({
+      kind: 'text',
+      x: cellLeft + cellMm / 2,
+      y: cellTop + cellMm + captionGapMm + captionFontMm,
+      text: cell.name,
+      markup: escapeXmlText(cell.name),
+      extra: `font-size="${fmt(captionFontMm)}" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none"`,
+      ...owner,
+      role: 'view-name',
+    })
   }
 
   const warnings: string[] = []
@@ -368,8 +411,19 @@ export function buildAppearanceViewSheet(input: AppearanceSheetInput): Appearanc
   }
 
   return {
-    spec: { widthMm, heightMm, body: drawn.join('\n'), labels: cells.map(cell => cell.name) },
+    layout: { widthMm, heightMm, primitives, labels: cells.map(cell => cell.name) },
     warnings,
     scales,
   }
+}
+
+/**
+ * 构建外观设计图片版面：布局后用共用序列化器生成旧 SVG 规格。
+ * @param input - 视图片段、extras 与版面参数。
+ * @returns 版面规格、检查提示与逐单元格缩放比。
+ * @throws VectorFigureError 布局校验不通过时。
+ */
+export function buildAppearanceViewSheet(input: AppearanceSheetInput): AppearanceSheetResult {
+  const { layout, warnings, scales } = layoutAppearanceViewSheet(input)
+  return { spec: renderVectorLayout(layout), warnings, scales }
 }

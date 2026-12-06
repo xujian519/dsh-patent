@@ -1,0 +1,77 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "flowchart",
+    "figureDescription": "图1是本发明实施例提供的一种自动加热装置的流程图；图中：100-开始，102-加热，104-结束。",
+    "numeralMap": [
+      {
+        "componentId": "s1",
+        "label": "开始",
+        "numeral": "100",
+        "figure": 1
+      },
+      {
+        "componentId": "s2",
+        "label": "加热",
+        "numeral": "102",
+        "figure": 1
+      },
+      {
+        "componentId": "s3",
+        "label": "结束",
+        "numeral": "104",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "开始",
+        "kind": "unknown",
+        "description": "开始"
+      },
+      {
+        "refNumber": "102",
+        "name": "加热",
+        "kind": "unknown",
+        "description": "加热"
+      },
+      {
+        "refNumber": "104",
+        "name": "结束",
+        "kind": "unknown",
+        "description": "结束"
+      }
+    ],
+    "connections": [],
+    "warnings": [],
+    "indexed": false,
+    "layout": {
+      "office": "cnipa",
+      "pageScale": 3.7694756240576313,
+      "placedWidthMm": 98.40425531914892,
+      "placedHeightMm": 250,
+      "charHeightMm": 9.30851063829787,
+      "reducedCharHeightMm": 6.205673758865246,
+      "caption": "图1",
+      "sheetNumber": ""
+    },
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "5e1696fcd52bc9716cd1f174d87def96819bbb4371e461f18108b2a49c0ad6d9"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "5e1696fcd52bc9716cd1f174d87def96819bbb4371e461f18108b2a49c0ad6d9"
+    }
+  ]
+}

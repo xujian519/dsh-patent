@@ -1,0 +1,188 @@
+{
+  "ok": true,
+  "value": {
+    "paths": [
+      "out/fig1/fig1_front.svg",
+      "out/fig1/fig1_detail1.svg"
+    ],
+    "figures": [
+      {
+        "figureNumber": 1,
+        "modelPaths": [
+          "<fixtures>/structure-bracket.step"
+        ],
+        "paths": [
+          "out/fig1/fig1_front.svg",
+          "out/fig1/fig1_detail1.svg"
+        ],
+        "manifest": {
+          "figureNumber": 1,
+          "modelPaths": [
+            "<fixtures>/structure-bracket.step"
+          ],
+          "scale": 1,
+          "showHidden": false,
+          "generator": "freecad-structure",
+          "views": [
+            {
+              "name": "front",
+              "kind": "view",
+              "order": 0,
+              "path": "<tmp>/out/fig1/fig1_front.svg",
+              "bbox": [
+                -26,
+                -30.4,
+                52,
+                48.4
+              ],
+              "anchors": [
+                {
+                  "numeral": "100",
+                  "label": "立柱",
+                  "model": 0,
+                  "modelPath": "<fixtures>/structure-bracket.step",
+                  "point3d": [
+                    0,
+                    0,
+                    24
+                  ],
+                  "point2d": [
+                    0,
+                    -12
+                  ],
+                  "view": "front",
+                  "visibility": "not_assessed"
+                }
+              ],
+              "parts": [
+                {
+                  "index": 0,
+                  "bbox3d": [
+                    -20,
+                    -12,
+                    0,
+                    40,
+                    24,
+                    24
+                  ],
+                  "volume": 9489.5574,
+                  "bounds": [
+                    -20,
+                    -12,
+                    40,
+                    24
+                  ]
+                }
+              ],
+              "warnings": [
+                "件号 100 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点"
+              ],
+              "exploded": false
+            },
+            {
+              "name": "detail1",
+              "kind": "detail",
+              "order": 1,
+              "path": "<tmp>/out/fig1/fig1_detail1.svg",
+              "bbox": [
+                -23.3137,
+                -23.3137,
+                46.6274,
+                46.6274
+              ],
+              "anchors": [],
+              "parts": [],
+              "warnings": [],
+              "base": "front",
+              "center3d": [
+                0,
+                0,
+                24
+              ],
+              "radiusMm": 5,
+              "scale": 2,
+              "reference": "I"
+            }
+          ]
+        }
+      }
+    ],
+    "assembly": {
+      "modelPaths": [
+        "<fixtures>/structure-bracket.step"
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "path": "<fixtures>/structure-bracket.step",
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574
+        }
+      ],
+      "viewBounds": {
+        "front": [
+          [
+            -20,
+            -12,
+            40,
+            24
+          ]
+        ]
+      }
+    },
+    "figureDescription": "图1是本发明实施例提供的结构示意图；图中：100-立柱。",
+    "numeralMap": [
+      {
+        "componentId": "100",
+        "label": "立柱",
+        "numeral": "100",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "立柱",
+        "kind": "mechanical",
+        "description": "立柱"
+      }
+    ],
+    "warnings": [
+      "由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿",
+      "图1 front：件号 100 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点",
+      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 0°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1/fig1_front.svg",
+        "checkedSvgSha256": "9f7de5e6d1d53d0387fef881bf25906fe47591ca63709c90396e36265d1b96ba"
+      },
+      {
+        "path": "<tmp>/out/fig1/fig1_detail1.svg",
+        "checkedSvgSha256": "b54e4ffd18b95af9a5bb95467ef36e4fb4e7f64edd1ee4e5e509c208ee8234a5"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1/fig1_detail1.svg",
+      "sha256": "b54e4ffd18b95af9a5bb95467ef36e4fb4e7f64edd1ee4e5e509c208ee8234a5"
+    },
+    {
+      "path": "fig1/fig1_front.svg",
+      "sha256": "9f7de5e6d1d53d0387fef881bf25906fe47591ca63709c90396e36265d1b96ba"
+    },
+    {
+      "path": "fig1/manifest.json",
+      "sha256": "cd61c4102be74b280eb3f6abefafede83d3209fa68364dcca9a13cb2bbb1b119"
+    }
+  ]
+}

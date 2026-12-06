@@ -11,6 +11,7 @@ import {
   inkscapeInstallMessage,
   outlineSvgText,
 } from '../src/figure/inkscape-renderer.ts'
+import { readSvgIdentities } from '../src/figure/svg-identity-metadata.ts'
 import type { SubprocessSpawner } from '../src/figure/subprocess-render.ts'
 
 /** 用例显式声明的转换预算（毫秒）；生产由宿主 Config.inkscapeRenderTimeoutMs 解析后注入。 */
@@ -114,6 +115,30 @@ const OUTLINED = [
   '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
   '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20">',
   '  <g fill="none" stroke="#000000" stroke-width="0.35"><line x1="1" y1="1" x2="5" y2="5" stroke-width="0.25"/><path d="M 1 2 h 3 v 3 z"/></g>',
+  '</svg>',
+  '',
+].join('\n')
+
+/** 带部件与标注身份的源图：部件组、引线、标号各写关联属性。 */
+const IDENTIFIED = [
+  '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20">',
+  '  <g class="node" data-dsh-entity="a" data-dsh-view="v1">',
+  '    <line x1="1" y1="1" x2="5" y2="5" stroke-width="0.25" data-dsh-entity="annotation-a-100-leader" data-dsh-annotation="annotation-a-100-leader" data-annotation-id="annotation-a-100"/>',
+  '    <text x="6" y="6" font-size="3" data-dsh-entity="annotation-a-100-numeral" data-dsh-annotation="annotation-a-100-numeral" data-annotation-id="annotation-a-100">100</text>',
+  '  </g>',
+  '</svg>',
+  '',
+].join('\n')
+
+/** Inkscape 产物：文字成为路径，`<text>` 上的标号属性随元素一起消失。 */
+const IDENTIFIED_OUTLINED = [
+  '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20">',
+  '  <g class="node" data-dsh-entity="a" data-dsh-view="v1">',
+  '    <line x1="1" y1="1" x2="5" y2="5" stroke-width="0.25" data-dsh-entity="annotation-a-100-leader" data-dsh-annotation="annotation-a-100-leader" data-annotation-id="annotation-a-100"/>',
+  '    <path d="M 1 2 h 3 v 3 z" aria-label="100"/>',
+  '  </g>',
   '</svg>',
   '',
 ].join('\n')
@@ -268,6 +293,106 @@ describe('outlineSvgText', () => {
     expect(await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
     const written = readFileSync(path, 'utf8')
     expect(written.match(/data-dsh-caption/g)).toHaveLength(1)
+  })
+
+  it('文字转路径丢失标号属性时写根映射表，标号与引线仍可关联', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const path = figureFile(IDENTIFIED)
+    const { runtime } = fakeSubprocess((spec) => {
+      writeFileSync(outputPathOf(spec), IDENTIFIED_OUTLINED, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    expect(await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const written = readFileSync(path, 'utf8')
+    // 组件与引线的元素属性由 Inkscape 保留；标号随 <text> 变 <path> 丢失，由映射表补回。
+    expect(written).toContain('data-dsh-entity="a" data-dsh-view="v1"')
+    expect(written).toContain('<metadata data-dsh-identity="map" data-dsh-entity="annotation-a-100-numeral" data-dsh-annotation="annotation-a-100-numeral" data-annotation-id="annotation-a-100"/>')
+    expect(readSvgIdentities(written)).toEqual([
+      { kind: 'component', id: 'a', viewId: 'v1' },
+      { kind: 'annotation', id: 'annotation-a-100-leader', groupId: 'annotation-a-100' },
+      { kind: 'annotation', id: 'annotation-a-100-numeral', groupId: 'annotation-a-100' },
+    ])
+  })
+
+  it('关联属性都保留时不写映射表', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const path = figureFile(IDENTIFIED_OUTLINED)
+    const { runtime } = fakeSubprocess((spec) => {
+      writeFileSync(outputPathOf(spec), IDENTIFIED_OUTLINED, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    expect(await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const written = readFileSync(path, 'utf8')
+    expect(written).toBe(IDENTIFIED_OUTLINED)
+    expect(written).not.toContain('data-dsh-identity')
+  })
+
+  it('源图元素属性与映射表冲突时拒绝转换，不启动子进程', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const conflicting = IDENTIFIED.replace(
+      '<g class="node"',
+      '<metadata data-dsh-identity="map" data-dsh-entity="a" data-dsh-view="v2"/>\n  <g class="node"',
+    )
+    const path = figureFile(conflicting)
+    const { runtime, calls } = fakeSubprocess(() => handleWith({ exitCode: 0, signal: null }))
+    const outcome = await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    expect(outcome.ok ? '' : outcome.error).toContain('映射表不一致')
+    expect(calls).toHaveLength(0)
+    expect(readFileSync(path, 'utf8')).toBe(conflicting)
+  })
+
+  it('转换产物改写关联标识时拒绝写回', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const path = figureFile(IDENTIFIED)
+    const before = readFileSync(path, 'utf8')
+    const { runtime } = fakeSubprocess((spec) => {
+      writeFileSync(outputPathOf(spec), IDENTIFIED_OUTLINED.replace('data-dsh-view="v1"', 'data-dsh-view="v9"'), 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    const outcome = await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    expect(outcome.ok ? '' : outcome.error).toContain('关联标识 a 与原文不一致')
+    expect(readFileSync(path, 'utf8')).toBe(before)
+  })
+
+  it('转换产物出现原图没有的关联标识时拒绝写回', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const path = figureFile(IDENTIFIED)
+    const before = readFileSync(path, 'utf8')
+    const { runtime } = fakeSubprocess((spec) => {
+      const extra = IDENTIFIED_OUTLINED.replace(
+        '    <path',
+        '    <line x1="9" y1="9" x2="10" y2="10" data-dsh-entity="ghost"/>\n    <path',
+      )
+      writeFileSync(outputPathOf(spec), extra, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    const outcome = await outlineSvgText(runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+    expect(outcome).toMatchObject({ ok: false, code: 'render_failed' })
+    expect(outcome.ok ? '' : outcome.error).toContain('原图没有的关联标识 ghost')
+    expect(readFileSync(path, 'utf8')).toBe(before)
+  })
+
+  it('再次转换保留映射表时不重复写入', async () => {
+    mockFs.existing.add('/opt/homebrew/bin/inkscape')
+    const path = figureFile(IDENTIFIED)
+    const firstRuntime = fakeSubprocess((spec) => {
+      writeFileSync(outputPathOf(spec), IDENTIFIED_OUTLINED, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    expect(await outlineSvgText(firstRuntime.runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const first = readFileSync(path, 'utf8')
+    expect(first.match(/data-dsh-identity=/g)).toHaveLength(3)
+    // 第二次转换：Inkscape 保留组件、引线与映射表，标号仍是路径。
+    const secondRuntime = fakeSubprocess((spec) => {
+      writeFileSync(outputPathOf(spec), first, 'utf8')
+      return handleWith({ exitCode: 0, signal: null })
+    })
+    expect(await outlineSvgText(secondRuntime.runtime, { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const second = readFileSync(path, 'utf8')
+    expect(second).toBe(first)
+    expect(second.match(/data-dsh-identity=/g)).toHaveLength(3)
   })
 
   it('产物仍含 <text> 时报 render_failed，绝不交出仍有字体依赖的文件', async () => {

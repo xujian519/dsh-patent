@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "cross_section",
+    "figureDescription": "图1是本发明实施例提供的剖视图。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [
+      "剖切几何：模型 section-holes-plate.step 在剖切面上切出 1 个材料区域 —— #1 净面积 410.730092 毫米²（图面范围 x -15–15、y -7.5–7.5）。标号落点须落在对应材料区域内，标号位置与引线起点取自上述图面坐标。",
+      "渲染复核：引线与 3 毫米内的图线近平行（方向差小于 3°）；指引线不得与相邻图线平行，否则缩印后容易被读成同一条线（GB/T 4457.2-2003）"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "a2864978c9ca26a6ead67cccda61553430ac31bc1ab75095f1e99456e97ba64e"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "a2864978c9ca26a6ead67cccda61553430ac31bc1ab75095f1e99456e97ba64e"
+    }
+  ]
+}

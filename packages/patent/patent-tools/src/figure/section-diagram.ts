@@ -25,11 +25,25 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/section-diagram
  */
 
-import { dashDotSegments as dashDotGeometry, segmentDistance } from './geometry.ts'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
+import type { DrawingStyle, TerminalRule, TerminalStyle } from './drawing-style.ts'
+import { MECHANICAL_TERMINAL_RULE } from './drawing-type.ts'
+import { dashDotSegments as dashDotGeometry, ringSegments, segmentDistance } from './geometry.ts'
 import { glyphBox, leaderEnd } from './glyph-box.ts'
 import { DEFAULT_LEADER_CLEARANCE_MM } from './leader-line.ts'
+import { locateMaterialRegion } from './material-region.ts'
 import { boundsOfPoints, formatMm as fmt, type MmPoint } from './mm-primitives.ts'
+import { solveTerminal } from './solver/terminal.ts'
+import type {
+  TerminalFinding,
+  TerminalGeometry,
+  TerminalSegment,
+} from './solver/terminal.ts'
 import { escapeXmlAttribute, VectorFigureError, type VectorFigureSpec } from './vector-figure.ts'
+import { renderVectorLayout } from './vector-layout.ts'
+import type { LayoutAnchor, LayoutOwnerKey, VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import type { AnnotationId, ComponentId, FigureId, ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 剖面线参数：45° 细实线；相邻零件方向相反或间距不等以区分（GB/T 4457.5 实践）。 */
 type HatchSpec = {
@@ -47,6 +61,8 @@ type SectionSegment = {
   readonly from: readonly [number, number]
   /** 终点。 */
   readonly to: readonly [number, number]
+  /** 图元归属；旧 SVG 通路不填。 */
+  readonly owner?: LayoutOwnerKey
 }
 
 /** 被剖切的零件：闭合轮廓 + 剖面线；`hatch: 'none'` 表示该轮廓不打剖面线。 */
@@ -97,7 +113,12 @@ type SectionLabel = {
   text: string
   /** 数字视觉中心落点（毫米）。 */
   at: readonly [number, number]
-  /** 引线起点：零件上的指称点（毫米）；给出时自该点画一条细实线到数字外框边。 */
+  /**
+   * 引线起点：零件上的指称点（毫米）；给出时自该点画一条细实线到数字外框边。
+   *
+   * 起点必须唯一属于一个零件的材料区域：轮廓边与孔边算材料边界，孔内、全部区域之外
+   * 或同时落在多个零件内报 `invalid_input`。
+   */
   from?: readonly [number, number]
 }
 
@@ -146,7 +167,7 @@ export type CuttingMark = {
 }
 
 /** 剖视图输入。 */
-type SectionDiagramInput = {
+export type SectionDiagramInput = {
   /** 外轮廓（毫米，自动闭合）；缺省或空数组表示只画零件。 */
   outline?: readonly (readonly [number, number])[]
   /** 被剖切零件（至少一个）。 */
@@ -174,6 +195,22 @@ type SectionDiagramInput = {
    * 附图标记线的清楚识别（《专利审查指南》第一部分第一章 4.3）。`0` 关闭剔除。
    */
   leaderClearanceMm?: number
+  /** 端子规则与尺寸；缺省用 `mechanical.section` 的图型默认层。 */
+  terminal?: SectionTerminalOptions
+}
+
+/** 剖视图的端子选型输入：图型规则、体例兜底与尺寸（毫米）。 */
+export type SectionTerminalOptions = {
+  readonly rule: TerminalRule
+  readonly fallback: TerminalStyle
+  readonly metrics: DrawingStyle['terminal']['metrics']
+}
+
+/** 机械剖视的端子缺省：圆点，薄壁与涂黑件箭头，薄壁阈值 3.0 毫米。 */
+const DEFAULT_SECTION_TERMINAL: SectionTerminalOptions = {
+  rule: MECHANICAL_TERMINAL_RULE,
+  fallback: 'none',
+  metrics: DEFAULT_TERMINAL_METRICS,
 }
 
 /** 二维点（毫米）。 */
@@ -211,10 +248,19 @@ type PolygonDraw = {
   readonly strokeMm: number
   /** 同一材料的轮廓分组号；undefined 时该轮廓自成一组。 */
   readonly hatchGroup: number | undefined
+  /** 图元归属；旧 SVG 通路不填。 */
+  readonly owner?: LayoutOwnerKey
 }
 
 /** 待绘制文字（基线锚点、对齐方式与字号）。 */
-type DiagramText = { readonly text: string; readonly at: Point; readonly anchor: TextAnchor; readonly fontSizeMm: number }
+type DiagramText = {
+  readonly text: string
+  readonly at: Point
+  readonly anchor: TextAnchor
+  readonly fontSizeMm: number
+  /** 图元归属；旧 SVG 通路不填。 */
+  readonly owner?: LayoutOwnerKey
+}
 
 /** 包围盒（原始坐标，毫米）。 */
 
@@ -625,6 +671,200 @@ function labelLeader(content: string, from: Point, at: Point, fontSizeMm: number
 }
 
 /**
+ * 解析显式引线起点唯一属于的零件。
+ *
+ * 引线起点常落在轮廓边上（零件表面），故轮廓边与孔边算材料；孔内、全部区域之外或
+ * 同时落在多个零件内都无法确定标号指向哪个零件。
+ * @param from - 引线起点（图面毫米坐标）。
+ * @param parts - 被剖切零件（与输入同序）。
+ * @param subject - 报错用主体名。
+ * @returns 该起点所属零件在 `parts` 中的下标。
+ * @throws VectorFigureError('invalid_input') 起点不在材料上或归属不唯一时。
+ */
+function leaderOriginPart(from: Point, parts: readonly SectionPart[], subject: string): number {
+  const location = locateMaterialRegion(from, parts.map(part => ({ outline: part.outline, holes: part.holes ?? [] })))
+  const point = `(${fmt(from[0])}, ${fmt(from[1])})`
+  const partNumbers = (indexes: readonly number[]): string => indexes.map(index => `#${String(index + 1)}`).join('、')
+  switch (location.kind) {
+    case 'material':
+      return location.index
+    case 'ambiguous':
+      throw new VectorFigureError(
+        'invalid_input',
+        `${subject}${point}同时落在零件 ${partNumbers(location.indexes)} 的材料区域内：`
+        + '引线要起自唯一一个零件的材料上；相邻零件共边或轮廓重叠时请换一个点',
+      )
+    case 'hole':
+      throw new VectorFigureError(
+        'invalid_input',
+        `${subject}${point}落在零件 ${partNumbers(location.indexes)} 的孔内：`
+        + '引线要起自材料上，孔里没有材料；请把起点移到孔环之外',
+      )
+    case 'outside':
+      throw new VectorFigureError(
+        'invalid_input',
+        `${subject}${point}不在任何零件材料区域内：引线要起自该零件被剖切到的材料上（图面毫米坐标）`,
+      )
+    /* v8 ignore next -- closed-union backstop; the compiler rejects a new location kind. */
+    default:
+      return assertNever(location, 'material region location')
+  }
+}
+
+/** 已求解的端子几何（圆点或箭头）；`none` 不进入绘制队列。 */
+type DrawnTerminal = Exclude<TerminalGeometry, { readonly kind: 'none' }>
+
+/** 待写入布局的端子几何与其归属。 */
+type TerminalDraw = {
+  readonly geometry: DrawnTerminal
+  readonly owner: LayoutOwnerKey | undefined
+}
+
+/** 一条端子求解结果：可绘制几何与失败项。 */
+type TerminalSolve = {
+  readonly draw: TerminalDraw | undefined
+  readonly findings: readonly TerminalFinding[]
+}
+
+/**
+ * 取一个零件外轮廓与孔环的边界线段。
+ * @param part - 被剖切零件。
+ * @returns 边界线段（图面毫米）。
+ */
+function partBoundarySegments(part: SectionPart): TerminalSegment[] {
+  return [
+    ...ringSegments(part.outline),
+    ...(part.holes ?? []).flatMap(ringSegments),
+  ]
+}
+
+/**
+ * 取除指定零件外的全部边界线段。
+ * @param parts - 全部被剖切零件。
+ * @param index - 端子所属零件的下标。
+ * @returns 其它零件的轮廓与孔边。
+ */
+function otherPartSegments(parts: readonly SectionPart[], index: number): TerminalSegment[] {
+  return parts.flatMap((part, position) => position === index ? [] : partBoundarySegments(part))
+}
+
+/**
+ * 求解一条标号引线的端子。
+ *
+ * 材料区域取标号所属零件的外轮廓与孔环；涂黑状态由剖面填充输入给出，当前剖视
+ * 输入没有涂黑字段，故恒为 false。方向取引线起点指向标号中心；起点与标号中心
+ * 重合时没有可用的端子方向，返回 undefined。
+ * @param args - 标号、所属零件、其它零件边界、字号与端子选项。
+ * @returns 端子几何与失败项；无方向时没有可绘制几何。
+ */
+function sectionTerminal(args: {
+  readonly text: string
+  readonly from: Point
+  readonly at: Point
+  readonly part: SectionPart
+  readonly obstacles: readonly TerminalSegment[]
+  readonly fontSizeMm: number
+  readonly options: SectionTerminalOptions
+  readonly owner: LayoutOwnerKey | undefined
+}): TerminalSolve {
+  const dx = args.at[0] - args.from[0]
+  const dy = args.at[1] - args.from[1]
+  const length = Math.hypot(dx, dy)
+  /* v8 ignore next -- labelLeader returns undefined when the start and the text box coincide. */
+  if (length === 0) return { draw: undefined, findings: [] }
+  const baseline: Point = [args.at[0], args.at[1] + baselineDrop(args.fontSizeMm)]
+  const box = glyphBox(args.text, baseline, args.fontSizeMm, 'middle')
+  const result = solveTerminal({
+    rule: args.options.rule,
+    fallback: args.options.fallback,
+    metrics: args.options.metrics,
+    anchor: { xMm: args.from[0], yMm: args.from[1] },
+    material: { outline: args.part.outline, holes: args.part.holes ?? [], blackened: false },
+    direction: { x: dx / length, y: dy / length },
+    labelRects: [{ minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY }],
+    obstacles: args.obstacles,
+  })
+  const findings = result.findings.map(finding => ({
+    ...finding,
+    message: `标号 ${args.text}：${finding.message}`,
+  }))
+  if (result.geometry.kind === 'none') return { draw: undefined, findings }
+  return { draw: { geometry: result.geometry, owner: args.owner }, findings }
+}
+
+/**
+ * 端子几何的包围盒角点。
+ * @param geometry - 圆点或箭头。
+ * @returns 用于画布扩张的角点。
+ */
+function terminalExtent(geometry: DrawnTerminal): Point[] {
+  if (geometry.kind === 'dot') {
+    const { xMm, yMm } = geometry.center
+    const radius = geometry.radiusMm
+    return [[xMm - radius, yMm - radius], [xMm + radius, yMm + radius]]
+  }
+  return [
+    [geometry.tip.xMm, geometry.tip.yMm],
+    [geometry.baseLeft.xMm, geometry.baseLeft.yMm],
+    [geometry.baseRight.xMm, geometry.baseRight.yMm],
+  ]
+}
+
+/**
+ * 把端子求解结果并入绘制队列与失败项。
+ * @param solve - 端子求解结果。
+ * @param draws - 已收集的端子几何。
+ * @param findings - 已收集的失败项。
+ * @param extents - 画布包围盒点集。
+ */
+function addTerminalSolve(
+  solve: TerminalSolve,
+  draws: TerminalDraw[],
+  findings: TerminalFinding[],
+  extents: Point[],
+): void {
+  if (solve.draw !== undefined) {
+    draws.push(solve.draw)
+    extents.push(...terminalExtent(solve.draw.geometry))
+  }
+  findings.push(...solve.findings)
+}
+
+/**
+ * 端子图元：实心圆点或实心三角形，带 `data-dsh-role="terminal"`。
+ * @param draw - 端子几何与归属。
+ * @param offset - 画布平移量。
+ * @returns 毫米圆或毫米多边形图元。
+ */
+function terminalElement(draw: TerminalDraw, offset: Point): VectorPrimitive {
+  const extra = 'fill="#000000" stroke="none" data-dsh-role="terminal"'
+  const meta = {
+    ...(draw.owner === undefined ? {} : { owner: draw.owner }),
+    role: 'symbol' as const,
+  }
+  const geometry = draw.geometry
+  if (geometry.kind === 'dot') {
+    return {
+      kind: 'circle',
+      cx: geometry.center.xMm + offset[0],
+      cy: geometry.center.yMm + offset[1],
+      r: geometry.radiusMm,
+      extra,
+      ...meta,
+    }
+  }
+  return {
+    kind: 'polygon',
+    points: [geometry.tip, geometry.baseLeft, geometry.baseRight].map(point => ({
+      x: point.xMm + offset[0],
+      y: point.yMm + offset[1],
+    })),
+    extra,
+    ...meta,
+  }
+}
+
+/**
  * 细点划线分段：复用几何原语的同一条长划—间隔—点规则。
  * @param from - 中心线起点。
  * @param to - 中心线终点。
@@ -674,70 +914,90 @@ function cuttingMarkGeometry(mark: CuttingMark): CuttingMarkGeometry {
 
 
 /**
- * SVG 坐标点文本（平移后）。
- * @param point - 原始坐标点。
+ * 多边形图元（粗实线）。
+ * @param draw - 多边形顶点、线宽、剖面线分组与归属。
  * @param offset - 画布平移量。
- * @returns `x,y` 文本。
+ * @returns 毫米多边形图元。
  */
-function coordPair(point: Point, offset: Point): string {
-  return `${fmt(point[0] + offset[0])},${fmt(point[1] + offset[1])}`
+function polygonElement(draw: PolygonDraw, offset: Point): VectorPrimitive {
+  const group = draw.hatchGroup === undefined ? '' : ` data-dsh-hatch-group="${String(draw.hatchGroup)}"`
+  return {
+    kind: 'polygon',
+    points: draw.points.map(point => ({ x: point[0] + offset[0], y: point[1] + offset[1] })),
+    extra: `stroke-width="${fmt(draw.strokeMm)}"${group}`,
+    ...(draw.owner === undefined ? {} : { owner: draw.owner }),
+    role: 'outline',
+  }
 }
 
 /**
- * 多边形元素（粗实线）。
- * @param points - 多边形顶点。
- * @param offset - 画布平移量。
- * @param strokeMm - 线宽（毫米）。
- * @param hatchGroup - 同一材料的轮廓分组号；undefined 时不写分组标记。
- * @returns `<polygon>` 元素文本。
- */
-function polygonElement(points: readonly Point[], offset: Point, strokeMm: number, hatchGroup?: number): string {
-  const list = points.map(point => coordPair(point, offset)).join(' ')
-  const group = hatchGroup === undefined ? '' : ` data-dsh-hatch-group="${String(hatchGroup)}"`
-  return `<polygon points="${list}" stroke-width="${fmt(strokeMm)}"${group}/>`
-}
-
-/**
- * 折线元素（粗实线，箭头用）。
+ * 折线图元（粗实线，箭头用）。
  * @param points - 折线顶点。
  * @param offset - 画布平移量。
  * @param strokeMm - 线宽（毫米）。
- * @returns `<polyline>` 元素文本。
+ * @param owner - 图元归属。
+ * @returns 毫米折线图元。
  */
-function polylineElement(points: readonly Point[], offset: Point, strokeMm: number): string {
-  const list = points.map(point => coordPair(point, offset)).join(' ')
-  return `<polyline points="${list}" stroke-width="${fmt(strokeMm)}"/>`
+function polylineElement(
+  points: readonly Point[],
+  offset: Point,
+  strokeMm: number,
+  owner?: LayoutOwnerKey,
+): VectorPrimitive {
+  return {
+    kind: 'polyline',
+    points: points.map(point => ({ x: point[0] + offset[0], y: point[1] + offset[1] })),
+    extra: `stroke-width="${fmt(strokeMm)}"`,
+    ...(owner === undefined ? {} : { owner }),
+    role: 'decoration',
+  }
 }
 
 /**
- * 线段元素。
- * @param segment - 线段。
+ * 线段图元。
+ * @param segment - 线段（含可选归属）。
  * @param offset - 画布平移量。
  * @param strokeMm - 线宽（毫米）。
- * @param role - 该线段的图面角色（绘图侧显式标记，供复核区分引线与图元）；undefined 时不写标记。
- * @returns `<line>` 元素文本。
+ * @param role - 图形角色；缺省 `decoration`。
+ * @returns 毫米线段图元。
  */
-function segmentElement(segment: SectionSegment, offset: Point, strokeMm: number, role?: 'leader'): string {
-  const x1 = fmt(segment.from[0] + offset[0])
-  const y1 = fmt(segment.from[1] + offset[1])
-  const x2 = fmt(segment.to[0] + offset[0])
-  const y2 = fmt(segment.to[1] + offset[1])
-  const mark = role === undefined ? '' : ` data-dsh-role="${role}"`
-  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${fmt(strokeMm)}"${mark}/>`
+function segmentElement(
+  segment: SectionSegment,
+  offset: Point,
+  strokeMm: number,
+  role: NonNullable<VectorPrimitive['role']> = 'decoration',
+): VectorPrimitive {
+  const mark = role === 'leader' ? ' data-dsh-role="leader"' : ''
+  return {
+    kind: 'line',
+    x1: segment.from[0] + offset[0],
+    y1: segment.from[1] + offset[1],
+    x2: segment.to[0] + offset[0],
+    y2: segment.to[1] + offset[1],
+    extra: `stroke-width="${fmt(strokeMm)}"${mark}`,
+    ...(segment.owner === undefined ? {} : { owner: segment.owner }),
+    role,
+  }
 }
 
 /**
- * 文本元素（自带 fill/stroke，避免继承外壳的 `fill="none"`）。
- * @param item - 文字、锚点与对齐方式。
+ * 文本图元（自带 fill/stroke，避免继承外壳的 `fill="none"`）。
+ * @param item - 文字、锚点、对齐方式、字号与归属。
  * @param offset - 画布平移量。
- * @returns `<text>` 元素文本。
+ * @returns 毫米文本图元。
  */
-function textElement(item: DiagramText, offset: Point): string {
-  const x = fmt(item.at[0] + offset[0])
+function textElement(item: DiagramText, offset: Point): VectorPrimitive {
   const drop = baselineDrop(item.fontSizeMm)
-  const y = fmt(item.at[1] + offset[1] + drop)
-  const size = fmt(item.fontSizeMm)
-  return `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${item.anchor}" fill="#000000" stroke="none">${escapeXmlAttribute(item.text)}</text>`
+  return {
+    kind: 'text',
+    x: item.at[0] + offset[0],
+    y: item.at[1] + offset[1] + drop,
+    text: item.text,
+    markup: escapeXmlAttribute(item.text),
+    extra: `font-size="${fmt(item.fontSizeMm)}" text-anchor="${item.anchor}" fill="#000000" stroke="none"`,
+    ...(item.owner === undefined ? {} : { owner: item.owner }),
+    role: 'numeral',
+  }
 }
 
 /**
@@ -780,13 +1040,18 @@ function clearHatchCorridor(
  * 画布为轮廓、零件、中心线、引线、标号、剖切符号与留白的包围盒；输出坐标已整体
  * 平移，恒为非负。
  * @param input - 剖视图输入（外轮廓、被剖切零件、引线标号、中心线、剖切位置符号、字号、粗/细线宽、画布留白）。
- * @returns 毫米画布规格与黑色描边片段。
+ * @param associations - 可选的 PDIR 关联表（视图、零件与标注 id）。
+ * @returns 毫米画布、图元、图面词语与（给出关联表时的）零件锚点。
  * @throws VectorFigureError('empty_input') `parts` 为空时。
  * @throws VectorFigureError('invalid_input') 顶点不足、坐标非有限数、剖面线参数、
- * 标号文本为空、中心线两端点重合、字号非正、线宽低于 {@link MIN_STROKE_MM}、画布留白非法、
- * 带孔零件未给 `hatchSegments`、或给了 `hatchSegments` 却没给 `hatch` 时。
+ * 标号文本为空、显式引线起点不在材料上或归属不唯一、中心线两端点重合、字号非正、
+ * 线宽低于 {@link MIN_STROKE_MM}、画布留白非法、带孔零件未给 `hatchSegments`、
+ * 或给了 `hatchSegments` 却没给 `hatch` 时。
  */
-export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpec {
+export function layoutSectionDiagram(
+  input: SectionDiagramInput,
+  associations?: SectionLayoutAssociations,
+): VectorLayout {
   const paddingMm = input.paddingMm ?? DEFAULT_PADDING_MM
   if (!Number.isFinite(paddingMm) || paddingMm < 0) {
     throw new VectorFigureError('invalid_input', `画布留白必须是非负有限数：${String(paddingMm)}`)
@@ -805,6 +1070,15 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
   const texts: DiagramText[] = []
   const labels: string[] = []
   const extents: Point[] = []
+  const anchors: LayoutAnchor[] = []
+  const terminalDraws: TerminalDraw[] = []
+  const terminalFindings: TerminalFinding[] = []
+  const terminalOptions = input.terminal ?? DEFAULT_SECTION_TERMINAL
+  const figureOwner = associations === undefined ? {} : { owner: { kind: 'figure' as const } }
+  const componentOwner = (index: number): { readonly owner?: LayoutOwnerKey } =>
+    associations === undefined ? {} : { owner: { kind: 'component', index } }
+  const annotationOwner = (index: number): { readonly owner?: LayoutOwnerKey } =>
+    associations === undefined ? {} : { owner: { kind: 'annotation', index } }
   const fontSizeMm = resolveLabelFontSize(input.labelFontSizeMm)
   const thickMm = resolveStrokeWidth(input.strokeWidthMm, THICK_STROKE_MM, '轮廓线宽')
   const thinMm = resolveStrokeWidth(input.thinStrokeWidthMm, THIN_STROKE_MM, '细实线线宽')
@@ -825,7 +1099,7 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
   const outline = input.outline !== undefined && input.outline.length > 0 ? input.outline : undefined
   if (outline !== undefined) {
     assertPolygon(outline, '外轮廓')
-    polygons.push({ points: outline, strokeMm: thickMm, hatchGroup: undefined })
+    polygons.push({ points: outline, strokeMm: thickMm, hatchGroup: undefined, ...figureOwner })
     extents.push(...outline)
   }
 
@@ -838,11 +1112,12 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
     const provided = readProvidedHatchSegments(part, subject)
     const strokeMm = resolveStrokeWidth(part.strokeWidthMm, thickMm, `${subject}线宽`)
     const hatchGroup = hatchGroupOf(part.hatch)
-    polygons.push({ points: part.outline, strokeMm, hatchGroup })
+    const owner = componentOwner(index)
+    polygons.push({ points: part.outline, strokeMm, hatchGroup, ...owner })
     // 孔环与轮廓同一线宽、同一剖面线分组：它们是同一个零件的边界，不是另一个件。
-    for (const hole of holes) polygons.push({ points: hole, strokeMm, hatchGroup })
+    for (const hole of holes) polygons.push({ points: hole, strokeMm, hatchGroup, ...owner })
     extents.push(...part.outline, ...holes.flat())
-    if (provided !== undefined) hatches.push(...provided)
+    if (provided !== undefined) hatches.push(...provided.map(segment => ({ ...segment, ...owner })))
     else if (hatch !== undefined) {
       if (holes.length > 0) {
         throw new VectorFigureError(
@@ -850,16 +1125,38 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
           `${subject}给了孔就必须给出 hatchSegments：本模块的剖面线裁剪按单个多边形求交，会把孔里也打上剖面线`,
         )
       }
-      hatches.push(...clipHatchSegments(part.outline, hatch))
+      hatches.push(...clipHatchSegments(part.outline, hatch).map(segment => ({ ...segment, ...owner })))
+    }
+    if (associations !== undefined) {
+      const center = polygonCentroid(part.outline)
+      anchors.push({ owner: { kind: 'component', index }, x: center[0], y: center[1] })
     }
     const labelText = part.label === undefined ? '' : part.label.trim()
     if (labelText !== '') {
       // 标号落在轮廓之外、自重心引出：落在轮廓内会被剖面线或轮廓边贯穿。
       const at = outsideLabelAt(part.outline, fontSizeMm)
-      const leader = labelLeader(labelText, polygonCentroid(part.outline), at, fontSizeMm)
+      const from = polygonCentroid(part.outline)
+      const leader = labelLeader(labelText, from, at, fontSizeMm)
       /* v8 ignore next -- outsideLabelAt places the label above the outline, so the centroid is never inside its box. */
-      if (leader !== undefined) leaders.push(leader)
-      texts.push({ text: labelText, at, anchor: 'middle', fontSizeMm })
+      if (leader !== undefined) {
+        leaders.push({ ...leader, ...owner })
+        addTerminalSolve(
+          sectionTerminal({
+            text: labelText,
+            from,
+            at,
+            part,
+            obstacles: otherPartSegments(input.parts, index),
+            fontSizeMm,
+            options: terminalOptions,
+            owner: owner.owner,
+          }),
+          terminalDraws,
+          terminalFindings,
+          extents,
+        )
+      }
+      texts.push({ text: labelText, at, anchor: 'middle', fontSizeMm, ...owner })
       extents.push(...textExtent(labelText, at, 'middle', fontSizeMm))
       labels.push(labelText)
     }
@@ -868,7 +1165,7 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
   for (const centerline of input.centerlines ?? []) {
     assertCenterline(centerline)
     const segments = dashDotSegments(centerline.from, centerline.to)
-    centerlines.push(...segments)
+    centerlines.push(...segments.map(segment => ({ ...segment, ...figureOwner })))
     extents.push(centerline.from, centerline.to)
   }
 
@@ -883,27 +1180,49 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
     assertFinitePoint(label.at, `${subject}落点`)
     const text = label.text.trim()
     if (text === '') throw new VectorFigureError('invalid_input', `${subject}文本不能为空`)
+    const owner = annotationOwner(index)
     if (label.from !== undefined) {
       assertFinitePoint(label.from, `${subject}引线起点`)
+      const partIndex = leaderOriginPart(label.from, input.parts, subject)
       const leader = labelLeader(text, label.from, label.at, fontSizeMm)
       if (leader !== undefined) {
-        leaders.push(leader)
+        leaders.push({ ...leader, ...owner })
         extents.push(label.from, leader.to)
+        const part = input.parts[partIndex]
+        /* v8 ignore next -- leaderOriginPart returns an index of the same input array */
+        if (part !== undefined) {
+          addTerminalSolve(
+            sectionTerminal({
+              text,
+              from: label.from,
+              at: label.at,
+              part,
+              obstacles: otherPartSegments(input.parts, partIndex),
+              fontSizeMm,
+              options: terminalOptions,
+              owner: owner.owner,
+            }),
+            terminalDraws,
+            terminalFindings,
+            extents,
+          )
+        }
       }
     }
-    texts.push({ text, at: label.at, anchor: 'middle', fontSizeMm })
+    texts.push({ text, at: label.at, anchor: 'middle', fontSizeMm, ...owner })
     extents.push(...textExtent(text, label.at, 'middle', fontSizeMm))
     labels.push(text)
   }
 
-  for (const mark of input.cuttingMarks ?? []) {
+  for (const [index, mark] of (input.cuttingMarks ?? []).entries()) {
     assertCuttingMark(mark)
     const geometry = cuttingMarkGeometry(mark)
-    positionLines.push(geometry.positionLine)
+    positionLines.push({ ...geometry.positionLine, ...figureOwner })
     arrowHeads.push(...geometry.arrowHeads)
     extents.push(geometry.positionLine.from, geometry.positionLine.to, ...geometry.arrowHeads.flat())
+    const owner = annotationOwner((input.labels ?? []).length + index)
     for (const at of geometry.labelAnchors) {
-      texts.push({ text: mark.id.trim(), at, anchor: geometry.labelAnchor, fontSizeMm })
+      texts.push({ text: mark.id.trim(), at, anchor: geometry.labelAnchor, fontSizeMm, ...owner })
       extents.push(...textExtent(mark.id.trim(), at, geometry.labelAnchor, fontSizeMm))
     }
     labels.push(mark.id.trim())
@@ -917,21 +1236,42 @@ export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpe
   // 文字在全部线条之后绘制：剖面线不得妨碍附图标记线和主线条的识别。
   // 引线带 `data-dsh-role="leader"`：复核的「标号净距」判据只针对非引线图元，
   // 引线自己止于文字外框（见 glyph-box 的 leaderEnd），不该被判成贴线。
-  const body = [
-    ...polygons.map(draw => polygonElement(draw.points, offset, draw.strokeMm, draw.hatchGroup)),
-    ...drawnHatches.map(segment => segmentElement(segment, offset, thinMm)),
-    ...centerlines.map(segment => segmentElement(segment, offset, thinMm)),
-    ...breakLines.map(points => polylineElement(points, offset, thinMm)),
+  const primitives: VectorPrimitive[] = [
+    ...polygons.map(draw => polygonElement(draw, offset)),
+    ...drawnHatches.map(segment => segmentElement(segment, offset, thinMm, 'hatch')),
+    ...centerlines.map(segment => segmentElement(segment, offset, thinMm, 'centerline')),
+    ...breakLines.map(points => polylineElement(points, offset, thinMm, figureOwner.owner)),
     ...leaders.map(segment => segmentElement(segment, offset, thinMm, 'leader')),
+    ...terminalDraws.map(draw => terminalElement(draw, offset)),
     ...positionLines.map(segment => segmentElement(segment, offset, thickMm)),
-    ...arrowHeads.map(points => polylineElement(points, offset, thickMm)),
+    ...arrowHeads.map(points => polylineElement(points, offset, thickMm, figureOwner.owner)),
     ...texts.map(item => textElement(item, offset)),
-  ].join('\n')
+  ]
 
   return {
     widthMm: bounds.maxX - bounds.minX + paddingMm * 2,
     heightMm: bounds.maxY - bounds.minY + paddingMm * 2,
-    body,
+    primitives,
     labels,
+    ...(associations === undefined ? {} : { anchors }),
+    ...(terminalFindings.length === 0 ? {} : { terminalFindings }),
   }
+}
+
+/**
+ * 构建剖视图矢量片段：布局后用共用序列化器生成旧 SVG 规格。
+ * @param input - 剖视图输入。
+ * @returns 毫米画布尺寸、黑色 SVG 片段与图面词语。
+ * @throws VectorFigureError 布局校验不通过时。
+ */
+export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpec {
+  return renderVectorLayout(layoutSectionDiagram(input))
+}
+
+/** Solver 提供方需要的 PDIR 关联表；`annotationIds` 依次为 labels、cuttingMarks。 */
+export type SectionLayoutAssociations = {
+  readonly viewId: ViewId
+  readonly figureId: FigureId
+  readonly componentIds: readonly ComponentId[]
+  readonly annotationIds: readonly AnnotationId[]
 }

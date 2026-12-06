@@ -33,6 +33,10 @@
  *   （权利要求说「31 的输入端 311」，而声明的层级把 311 挂在 3 之下）。类别标识为
  *   `figure-hierarchy`，判据见 `hierarchy-check.ts`；只在调用方给出声明层级与权利要求
  *   正文时产出，本模块自身不解析权利要求。
+ * - **标号净距偏离配置**：调用方给出源图净距 `labelGapMm` 时，量测每条带
+ *   `data-dsh-role="leader"` 的引线非部件端到最近标号文字框边的最短距离（毫米），
+ *   超出 `labelGapMm ± labelGapToleranceMm` 报 `label-gap`。未给出净距时只把量测值
+ *   放进报告的 `labelGaps`，不判定；纸面值换算见落版与验收记录。
  * - **内容越出画布**：线段、轮廓或标号落在根元素声明的画布之外，越界部分不会被
  *   渲染出来（后处理放大字号或落版改写画布时最易发生）。
  * - **字高低于下限**：某处图面文字的字高小于调用方给出的内控下限（`minFontMm` 选项），
@@ -66,10 +70,13 @@ export {
   measureInkBounds,
   clearanceMmForFigure,
   blockingFindings,
+  renderCheckReport,
   RENDER_CLEARANCE_MM,
+  DEFAULT_LABEL_GAP_TOLERANCE_MM,
 } from './render-check-findings.ts'
 export type {
   InkBounds,
+  LabelGapMeasurement,
   RenderCheckFinding,
   RenderCheckKind,
   RenderCheckReport,

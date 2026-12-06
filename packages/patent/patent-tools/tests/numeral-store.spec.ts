@@ -1,13 +1,16 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  allocateNumerals,
   DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH,
   FIGURE_NUMERAL_STORE_VERSION,
   figureNumeralStore,
   loadNumerals,
   mergeNumerals,
+  NumeralAllocationError,
+  numeralAllocationDigest,
 } from '../src/figure/numeral-store.ts'
 
 let dir: string
@@ -333,4 +336,216 @@ describe('mergeNumerals', () => {
     expect(raw.entries.map(entry => entry.scope)).toEqual(['alpha', 'zeta'])
     expect(raw.entries[1]?.numerals).toHaveLength(1)
   })
+})
+
+describe('allocateNumerals', () => {
+  it('新组件从系列起点分配、提交并返回稳定摘要', async () => {
+    const first = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+      { componentId: 'cover', label: '盖板' },
+    ])
+
+    expect(first.assignments).toEqual([
+      { id: 'shell', numeral: '100' },
+      { id: 'cover', numeral: '102' },
+    ])
+    expect(first.entries).toEqual([
+      { componentId: 'shell', label: '壳体', numeral: '100' },
+      { componentId: 'cover', label: '盖板', numeral: '102' },
+    ])
+    expect(first.digest).toMatch(/^[0-9a-f]{64}$/u)
+    expect(first.digest).toBe(numeralAllocationDigest('scope-a', first.entries))
+    await expect(loadNumerals(file, 'scope-a')).resolves.toEqual(first.entries)
+
+    const second = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+      { componentId: 'cover', label: '盖板' },
+    ])
+    expect(second.assignments).toEqual(first.assignments)
+    expect(second.digest).toBe(first.digest)
+    expect(numeralAllocationDigest('scope-b', first.entries)).not.toBe(first.digest)
+  })
+
+  it('沿用表内已有标号，新部件取空闲号', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+      { componentId: 'cover', label: '盖板' },
+    ])
+
+    expect(result.assignments).toEqual([
+      { id: 'shell', numeral: '10' },
+      { id: 'cover', numeral: '100' },
+    ])
+  })
+
+  it('组件 id 不同但标签唯一时按标签沿用旧号', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'label-1', label: '壳体' },
+    ])
+
+    expect(result.assignments).toEqual([{ id: 'label-1', numeral: '10' }])
+    expect(result.entries).toEqual([{ componentId: 'shell', label: '壳体', numeral: '10' }])
+  })
+
+  it('同一条旧记录只被一个组件认领', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '外壳' },
+      { componentId: 'cover', label: '壳体' },
+    ])
+
+    expect(result.assignments).toEqual([
+      { id: 'shell', numeral: '10' },
+      { id: 'cover', numeral: '100' },
+    ])
+    expect(result.entries).toEqual([
+      { componentId: 'shell', label: '壳体', numeral: '10' },
+      { componentId: 'cover', label: '壳体', numeral: '100' },
+    ])
+  })
+
+  it('同名条目不止一条时不按标签对齐', async () => {
+    // 直接落盘以绕过合并的标签对齐，构造一条同名但不唯一的旧表。
+    await figureNumeralStore.save(file, [{
+      scope: 'scope-a',
+      numerals: [
+        { componentId: 'a', label: '壳体', numeral: '10' },
+        { componentId: 'b', label: '壳体', numeral: '20' },
+      ],
+    }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'c', label: '壳体' },
+    ])
+
+    expect(result.assignments).toEqual([{ id: 'c', numeral: '100' }])
+    expect(result.entries.map(item => item.componentId)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('显式标号提交到表内并保留其它位置字段', async () => {
+    await mergeNumerals(file, 'scope-a', [{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '10',
+      figureNumbers: [1],
+    }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', explicit: '30' },
+    ])
+
+    expect(result.assignments).toEqual([{ id: 'shell', numeral: '30' }])
+    expect(result.entries).toEqual([{
+      componentId: 'shell',
+      label: '壳体',
+      numeral: '30',
+      figureNumbers: [1],
+    }])
+  })
+
+  it('显式标号与已有号相同时不报冲突', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', explicit: ' 10 ' },
+    ])
+
+    expect(result.assignments).toEqual([{ id: 'shell', numeral: '10' }])
+  })
+
+  it('显式标号被其它部件占用时失败', async () => {
+    await mergeNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', numeral: '10' },
+      { componentId: 'cover', label: '盖板', numeral: '20' },
+    ])
+    await expect(allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', explicit: '20' },
+    ])).rejects.toBeInstanceOf(NumeralAllocationError)
+  })
+
+  it('显式标号为空时失败', async () => {
+    await expect(allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', explicit: '  ' },
+    ])).rejects.toMatchObject({ code: 'numeral_conflict' })
+  })
+
+  it('组件 id 重复时失败且不写入', async () => {
+    await expect(allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+      { componentId: 'shell', label: '盖板' },
+    ])).rejects.toMatchObject({ code: 'numeral_conflict' })
+    await expect(loadNumerals(file, 'scope-a')).resolves.toEqual([])
+  })
+
+  it('候选标号空闲时采用，被占用或为空时改派', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'spring', label: '弹簧', numeral: '50' }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+      { componentId: 'cover', label: '盖板' },
+      { componentId: 'bolt', label: '螺栓' },
+    ], {
+      preferred: { shell: '60', cover: '50', bolt: ' ' },
+    })
+
+    expect(result.assignments).toEqual([
+      { id: 'shell', numeral: '60' },
+      { id: 'cover', numeral: '100' },
+      { id: 'bolt', numeral: '102' },
+    ])
+  })
+
+  it('跳过空标签与重复占用号，显式步进生效', async () => {
+    await figureNumeralStore.save(file, [{
+      scope: 'scope-a',
+      numerals: [
+        { componentId: 'a', label: '', numeral: '10' },
+        { componentId: 'b', label: '乙', numeral: '10' },
+      ],
+    }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'c', label: '' },
+      { componentId: 'd', label: '丁' },
+    ], { numeralStep: 5 })
+
+    expect(result.assignments).toEqual([
+      { id: 'c', numeral: '100' },
+      { id: 'd', numeral: '105' },
+    ])
+  })
+
+  it('额外占用号不进入自动分配', async () => {
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+    ], { reserved: ['100'] })
+
+    expect(result.assignments).toEqual([{ id: 'shell', numeral: '102' }])
+  })
+
+  it('系列起点非法时抛出 DotBuildError 且不写入', async () => {
+    await expect(allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+    ], { numeralStart: 0 })).rejects.toThrow(/标号起点/u)
+    await expect(loadNumerals(file, 'scope-a')).resolves.toEqual([])
+  })
+
+  it('损坏的标号表先备份再分配', async () => {
+    await writeFile(file, '{ not json', 'utf8')
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+    ])
+
+    expect(result.assignments).toEqual([{ id: 'shell', numeral: '100' }])
+    const backups = (await readdir(dir)).filter(name => name.includes('.corrupt-'))
+    expect(backups).toHaveLength(1)
+  })
+
+  it('锁被存活进程占用时分配失败', async () => {
+    await writeFile(`${file}.lock`, `${process.pid}\n`, 'utf8')
+    try {
+      await expect(allocateNumerals(file, 'scope-a', [
+        { componentId: 'shell', label: '壳体' },
+      ])).rejects.toMatchObject({ code: 'FILE_LOCK_TIMEOUT' })
+    } finally {
+      await rm(`${file}.lock`, { force: true })
+    }
+  }, 15_000)
 })

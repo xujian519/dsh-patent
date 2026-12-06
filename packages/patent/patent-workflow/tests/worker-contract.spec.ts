@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { caseOutputsDir } from '@deepseek-ai/dsh-patent-core'
 import {
   WorkerRegistry,
   WorkerRegistryError,
@@ -135,6 +136,25 @@ describe('validateWorkerOutput', () => {
     expect(result.missingHardFields).toEqual([])
   })
 
+  it('a JSON attachment\'s keys are not searched in the human-readable output', () => {
+    const def = worker('w1', {
+      outputs: [
+        output({ requiredFields: ['附图文件'] }),
+        {
+          path: '/out/figure-acceptance.json',
+          format: 'json',
+          contractLevel: 'hard',
+          requiredFields: ['recordDigest', 'artifactRef'],
+        },
+      ],
+    })
+    const result = validateWorkerOutput(def, '附图文件：a.svg')
+    expect(result.valid).toBe(true)
+    expect(result.degraded).toBe(false)
+    expect(result.missingHardFields).toEqual([])
+    expect(result.missingSoftFields).toEqual([])
+  })
+
   it('an output without requiredFields contributes no hard field checks', () => {
     const def = worker('w1', { outputs: [{ path: '/x.md', contractLevel: 'hard' }] })
     const result = validateWorkerOutput(def, '任意内容')
@@ -226,5 +246,19 @@ describe('defaultPatentWorkers', () => {
     expect(illustrator.triggersHITL).toBe(true)
     expect(illustrator.allowedTools).toContain('add_patent_figure_references')
     expect(illustrator.outputs?.[0]?.requiredFields).toEqual(['附图文件', '附图标记表', '图文一致性', '形式要件核验'])
+    const acceptance = illustrator.outputs?.[1]
+    expect(acceptance).toMatchObject({
+      format: 'json',
+      contractLevel: 'hard',
+      requiredFields: ['recordDigest', 'artifactRef', 'figures', 'case'],
+    })
+    expect(acceptance?.path).toBe(`${caseOutputsDir('{caseId}')}/figure-acceptance.json`)
+    expect(acceptance?.path.replace(/figure-acceptance\.json$/, 'figure-deliverable.md')).toBe(illustrator.outputs?.[0]?.path)
+  })
+
+  it('the built-in catalog passes registry completeness validation', () => {
+    const registry = new WorkerRegistry()
+    for (const def of defaultPatentWorkers()) registry.register(def)
+    expect(registry.verify()).toEqual([])
   })
 })

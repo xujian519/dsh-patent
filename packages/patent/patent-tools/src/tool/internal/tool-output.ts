@@ -10,6 +10,20 @@ export const WARNINGS_SCHEMA = {
   items: { type: 'string' },
 } as const
 
+/** JSON schema for the SVG files a render review completed before text outlining. */
+export const CHECKED_SVGS_SCHEMA = {
+  type: 'array',
+  description: '完成渲染复核的落版 SVG 及完整 SHA-256（文字转路径之前）；未完成复核的图或视图不出现。缺记录不等于通过，warnings 会说明复核被跳过或未执行',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      path: { type: 'string', required: true, description: '门禁读取的 SVG 路径（绝对路径）' },
+      checkedSvgSha256: { type: 'string', required: true, description: '该文件在复核时的完整 SHA-256' },
+    },
+  },
+} as const
+
 /**
  * Render one `## heading` section; produces no lines when the list is empty.
  * @param title - section heading.

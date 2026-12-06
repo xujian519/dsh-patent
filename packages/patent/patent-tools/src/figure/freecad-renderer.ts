@@ -315,6 +315,32 @@ export type StructureRenderOutcome =
   | { ok: true; manifestPath: string }
   | { ok: false; code: StructureRenderErrorCode; error: string }
 
+/** 逐视图可见性：`visible` 可见；`occluded` 在该视图被其他零件挡住；`not_assessed` 没有证据。 */
+export type StructureAnchorVisibility = 'visible' | 'occluded' | 'not_assessed'
+
+/** 一次逐视图可见性询问（渲染器把 manifest 锚点交给注入的 HLR 端口）。 */
+export type StructureVisibilityQuery = {
+  /** manifest 视图名（`iso`、`front` 等，取自结构视图集合）。 */
+  readonly view: string
+  /** 锚点所属零件在 `modelPaths` 中的下标；未声明归属时为 null。 */
+  readonly model: number | null
+  /** 锚点的模型 3D 坐标（毫米）。 */
+  readonly point3d: readonly number[]
+  /** 本次渲染的全部模型文件，顺序与 `callouts[].model` 一致。 */
+  readonly modelPaths: readonly string[]
+}
+
+/**
+ * 逐视图可见性证据端口。
+ *
+ * 缺省不注入：每个锚点记 `not_assessed`，并在所属视图记一条警告，调用方不会把
+ * 「没查过」读成「已通过」。注入后同一个 3D 锚点可以在一个视图可见、在另一个
+ * 视图被其他零件挡住。
+ */
+export type StructureVisibilityProbe = (
+  query: StructureVisibilityQuery,
+) => StructureAnchorVisibility | Promise<StructureAnchorVisibility>
+
 /**
  * 结构线稿渲染请求：{@link StructureScriptParams} 的全部字段加上调用方取消信号。
  *
@@ -324,13 +350,88 @@ export type StructureRenderOutcome =
 export type StructureRenderSpec = StructureScriptParams & {
   /** 调用方取消信号。 */
   signal?: AbortSignal
+  /** 逐视图可见性证据；缺省时锚点记 `not_assessed`。 */
+  visibilityProbe?: StructureVisibilityProbe
+}
+
+/** manifest 中由渲染器回写可见性的锚点字段（其余字段原样保留）。 */
+type VisibilityManifestAnchor = {
+  numeral: string
+  model: number | null
+  point3d: number[]
+  view?: string
+  visibility?: StructureAnchorVisibility
+}
+
+/** manifest 中被回写可见性的视图条目（局部放大视图没有锚点）。 */
+type VisibilityManifestView = {
+  name: string
+  kind?: string
+  anchors?: VisibilityManifestAnchor[]
+  warnings?: string[]
+}
+
+/** 渲染器读取并回写的 manifest 最小结构；其余字段原样保留。 */
+type VisibilityManifest = {
+  views?: VisibilityManifestView[]
+}
+
+/** 把一条警告追加到 manifest 视图。 */
+function appendViewWarning(view: VisibilityManifestView, message: string): void {
+  view.warnings = [...(view.warnings ?? []), message]
+}
+
+/**
+ * 把逐视图可见性写回 manifest。
+ *
+ * 每个锚点记录视图名与 `visible | occluded | not_assessed`；未注入证据端口时一律
+ * `not_assessed`。被遮挡的锚点与未评估的标号各在所属视图留一条警告，避免「没查过」
+ * 或「被挡住」被读成通过。
+ * @param manifestPath - 脚本写出的 manifest 绝对路径。
+ * @param modelPaths - 本次渲染的模型文件（与锚点 `model` 同序）。
+ * @param probe - 逐视图可见性证据端口；缺省时全部记 `not_assessed`。
+ */
+async function annotateStructureVisibility(
+  manifestPath: string,
+  modelPaths: readonly string[],
+  probe: StructureVisibilityProbe | undefined,
+): Promise<void> {
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as VisibilityManifest
+  for (const view of manifest.views ?? []) {
+    if (view.kind === 'detail') continue
+    const anchors = view.anchors ?? []
+    if (anchors.length === 0) continue
+    const unassessed: string[] = []
+    for (const anchor of anchors) {
+      const visibility = probe === undefined
+        ? 'not_assessed'
+        : await probe({ view: view.name, model: anchor.model, point3d: anchor.point3d, modelPaths })
+      anchor.view = view.name
+      anchor.visibility = visibility
+      if (visibility === 'occluded') {
+        appendViewWarning(
+          view,
+          `件号 ${anchor.numeral} 在视图 ${view.name} 的锚点被其他零件遮挡（occluded）：请换一个在该视图可见的锚点`,
+        )
+      }
+      if (visibility === 'not_assessed') unassessed.push(anchor.numeral)
+    }
+    if (unassessed.length > 0) {
+      appendViewWarning(
+        view,
+        `件号 ${unassessed.join('、')} 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点`,
+      )
+    }
+  }
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 }
 
 /**
  * 用 FreeCAD headless 把一个或多个模型投影为多视图结构线稿 SVG + manifest.json。
  *
  * 流程：解析可执行文件 → 构建脚本 → {@link runFreeCadScript} 执行（退出码 + manifest
- * 存在判定成功）。stderr 的 cfg/transcoder 告警非致命（实测），不参与判定。
+ * 存在判定成功）→ 按 {@link StructureVisibilityProbe} 回写每个锚点的逐视图可见性。
+ * stderr 的 cfg/transcoder 告警非致命（实测），不参与判定。
  * @param subprocess - 注入的 subprocess 服务。
  * @param spec - 渲染请求。
  * @param options - freecadcmd 路径覆盖与渲染超时。
@@ -358,7 +459,13 @@ export async function renderStructureViews(
     ...(spec.signal === undefined ? {} : { signal: spec.signal }),
   }, script, options)
   if (!result.ok) return result
-  return { ok: true, manifestPath: join(spec.outputDir, STRUCTURE_MANIFEST_FILENAME) }
+  const manifestPath = join(spec.outputDir, STRUCTURE_MANIFEST_FILENAME)
+  try {
+    await annotateStructureVisibility(manifestPath, spec.modelPaths, spec.visibilityProbe)
+  } catch (error) {
+    return { ok: false, code: 'render_failed', error: `写入逐视图可见性失败：${errorMessage(error)}` }
+  }
+  return { ok: true, manifestPath }
 }
 
 /** 剖切几何请求。 */

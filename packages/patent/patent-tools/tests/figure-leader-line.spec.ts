@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { annotateSvgWithLeaderLines } from '../src/figure/leader-line.ts'
+import { checkFigureRendering } from '../src/figure/render-check.ts'
 import { resolveLeaderOptions } from '../src/tool/figure-render-plan.ts'
 
 type AnnotateOptions = NonNullable<Parameters<typeof annotateSvgWithLeaderLines>[2]>
@@ -71,6 +72,10 @@ describe('annotateSvgWithLeaderLines 坐标帧', () => {
     // 引线标 role，复核的净距判定据此跳过引线本身。
     expect(out).toContain('data-dsh-role="leader"')
     expect(out).toContain('stroke="none"')
+    // 部件身份写在既有节点组上，标号与引线共享组 id。
+    expect(out).toContain('<g id="node-a" class="node" data-dsh-entity="a">')
+    expect(out).toContain('data-dsh-entity="annotation-a-100-leader" data-dsh-annotation="annotation-a-100-leader" data-annotation-id="annotation-a-100"')
+    expect(out).toContain('data-dsh-entity="annotation-a-100-numeral" data-dsh-annotation="annotation-a-100-numeral" data-annotation-id="annotation-a-100"')
   })
 
   it('多层组平移累加，且左上越界时画布外移', () => {
@@ -509,14 +514,31 @@ describe('annotateSvgWithLeaderLines 真实轮廓锚点', () => {
     expect(embedded.warnings[0]).toContain('缺少形状轮廓')
   })
 
-  it('射线与轮廓边无交点时回退包围盒边中点', () => {
-    // 两个点构成退化线段，中心到右侧的射线与其共线，无法求交。
-    const svg = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-<g id="node1" class="node"><title>d</title><polygon fill="none" points="0,0 10,10"/><text x="5" y="5" font-size="10.00">退化线</text></g>
+  it.each(['diagonal-first', 'orthogonal-first'] as const)(
+    '轮廓求交失败时不回退包围盒（%s）：标号记入 not_assessed 并内嵌',
+    (geometry) => {
+      // 交叉四边形：包围盒中心 (6,5) 出发的八个候选方向都不与任何轮廓边相交，
+      // 且四个包围盒角点都不是顶点（角点捷径不生效）。
+      const svg = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<g id="node1" class="node"><title>d</title><polygon fill="none" points="0,6 12,4 10,2 2,8"/><text x="6" y="5" font-size="10.00">退化线</text></g>
 </svg>`
-    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '退化线', numeral: '10' }])
-    expect(warnings).toEqual([])
-    expect(out).toContain('<line x1="10" y1="5" x2="20" y2="5"')
+      const result = annotateSvgWithLeaderLines(svg, [{ label: '退化线', numeral: '10' }], { geometry })
+      expect(result.notAssessed).toEqual([{ node: 'd', numeral: '10', reason: '轮廓求交失败' }])
+      expect(result.warnings).toHaveLength(1)
+      expect(result.warnings[0]).toContain('标号 10 未评估（not_assessed）')
+      expect(result.svg).not.toContain('<g id="leader-lines">')
+      expect(result.svg).toContain('退化线 (10)')
+    },
+  )
+
+  it('部分候选方向求交失败时仍用可命中的轮廓边放置引线', () => {
+    // L 形凹轮廓：包围盒中心在缺口里，向右/向下的射线不穿过任何轮廓边。
+    const svg = `<svg width="200mm" height="200mm" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+<g id="node1" class="node"><title>L</title><polygon fill="none" points="0,0 100,0 100,20 20,20 20,100 0,100"/><text x="50" y="50" font-size="10.00">L件</text></g>
+</svg>`
+    const result = annotateLegacy(svg, [{ label: 'L件', numeral: '10' }])
+    expect(result.notAssessed).toEqual([])
+    expect(result.svg).toContain('<g id="leader-lines">')
   })
 
   it('根元素声明零尺寸时无法换算毫米，净距与外推关闭但标注照常', () => {
@@ -643,9 +665,126 @@ describe('annotateSvgWithLeaderLines 斜向优先', () => {
   })
 })
 
+describe('annotateSvgWithLeaderLines 源图毫米标号净距', () => {
+  const MM_ROOT = '<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">'
+  const node = [
+    '<g id="node1" class="node">',
+    '<title>a</title>',
+    '<polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/>',
+    '<text text-anchor="middle" x="50" y="52" font-size="4.00">主板</text>',
+    '</g>',
+  ].join('\n')
+
+  it.each(['1', '10', '100'])('标号 %s 的引线端到文字框边落在 1.0 ± 0.2 毫米', (numeral) => {
+    const svg = `${MM_ROOT}\n${node}\n</svg>`
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral }], { labelGapMm: 1 })
+    expect(warnings).toEqual([])
+    const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.labelGaps).toHaveLength(1)
+    expect(report.labelGaps[0]?.text).toBe(numeral)
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+
+  it('斜向标号也按配置净距放置，文字框以引线端为中心', () => {
+    const svg = `<svg width="300mm" height="200mm" viewBox="0 0 300 200" xmlns="http://www.w3.org/2000/svg">
+<g id="node1" class="node"><title>core</title><polygon fill="none" stroke="black" points="100,30 150,80 100,130 50,80"/><text text-anchor="middle" x="100" y="84" font-size="10.00">主控板</text></g>
+<g id="node2" class="node"><title>wall-r</title><polygon fill="none" stroke="black" points="155,70 155,90 190,90 190,70"/><text text-anchor="middle" x="172" y="84" font-size="10.00">右墙</text></g>
+<g id="node3" class="node"><title>wall-l</title><polygon fill="none" stroke="black" points="20,70 20,90 32,90 32,70"/><text text-anchor="middle" x="26" y="84" font-size="10.00">左墙</text></g>
+<g id="node4" class="node"><title>wall-t</title><polygon fill="none" stroke="black" points="90,20 90,25 120,25 120,20"/><text text-anchor="middle" x="105" y="18" font-size="10.00">顶墙</text></g>
+<g id="node5" class="node"><title>wall-b</title><polygon fill="none" stroke="black" points="90,135 90,140 120,140 120,135"/><text text-anchor="middle" x="105" y="149" font-size="10.00">底墙</text></g>
+</svg>`
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主控板', numeral: '10' }], { labelGapMm: 1 })
+    expect(warnings).toEqual([])
+    expect(out).not.toContain('主控板 (10)')
+    const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+
+  it('画布尺寸不可知或净距非法时退回字号比例', () => {
+    const svg = `<svg width="0pt" height="0pt" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<g id="node1" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text x="50" y="54" font-size="10.00">主板</text></g>
+</svg>`
+    for (const labelGapMm of [1, -1, Number.NaN]) {
+      const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], { labelGapMm })
+      expect(warnings, String(labelGapMm)).toEqual([])
+      expect(out, String(labelGapMm)).toContain('<text x="83" y="53.5"')
+    }
+  })
+
+  it('宿主配置经 resolveLeaderOptions 进入放置，量测仍为配置净距', () => {
+    const svg = `${MM_ROOT}\n${node}\n</svg>`
+    const options = resolveLeaderOptions({ leaderLabelGapMm: 1 }, 'block_diagram')
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], options)
+    expect(warnings).toEqual([])
+    const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+
+  it('下向标号的文字框按净距外移，引线端到框边仍为配置值', () => {
+    const walls = [
+      '<g class="node"><title>right</title><polygon points="55,10 55,90 90,90 90,10"/><text x="72" y="50" font-size="4">右墙</text></g>',
+      '<g class="node"><title>left</title><polygon points="0,10 0,90 25,90 25,10"/><text x="12" y="50" font-size="4">左墙</text></g>',
+      '<g class="node"><title>top</title><polygon points="25,0 25,15 55,15 55,0"/><text x="40" y="8" font-size="4">顶墙</text></g>',
+    ].join('\n')
+    const core = '<g class="node"><title>a</title><polygon points="30,20 30,80 50,80 50,20"/><text x="40" y="46" font-size="4">核心</text></g>'
+    const svg = `${MM_ROOT}\n${core}\n${walls}\n</svg>`
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '核心', numeral: '10' }], { labelGapMm: 1 })
+    expect(warnings).toEqual([])
+    expect(out).toContain('<line x1="40" y1="80" x2="40" y2="85"')
+    const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.labelGaps[0]?.text).toBe('10')
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+})
+
+describe('annotateSvgWithLeaderLines 关联标识', () => {
+  it('两个节点使用同一标号时各自成组，组内引线与标号共享 annotation-id', () => {
+    const svg = document(
+      ROOT_GRAPHVIZ,
+      [
+        node('a', '壳体', '0,-44 0,-12 40,-12 40,-44'),
+        node('b', '壳体', '100,-44 100,-12 140,-12 140,-44'),
+      ].join('\n'),
+      GRAPHVIZ_FRAME,
+    )
+    const { svg: out, warnings } = annotateLegacy(svg, [{ label: '壳体', numeral: '100' }])
+    expect(warnings).toEqual([])
+    const groups = [...out.matchAll(/data-annotation-id="([^"]+)"/g)].map(match => match[1])
+    expect([...new Set(groups)].sort()).toEqual(['annotation-a-100', 'annotation-b-100'])
+    expect(groups).toHaveLength(4)
+    expect(out).toContain('data-dsh-entity="annotation-a-100-leader" data-dsh-annotation="annotation-a-100-leader" data-annotation-id="annotation-a-100"')
+    expect(out).toContain('data-dsh-entity="annotation-b-100-numeral" data-dsh-annotation="annotation-b-100-numeral" data-annotation-id="annotation-b-100"')
+  })
+
+  it('重复标注同一 SVG 不重复写部件身份，也不累积引线组', () => {
+    const svg = document(ROOT_GRAPHVIZ, node('a', '传感器', '0,-44 0,-12 60,-12 60,-44'), GRAPHVIZ_FRAME)
+    const first = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }]).svg
+    const second = annotateLegacy(first, [{ label: '传感器', numeral: '100' }]).svg
+    expect(first.match(/data-dsh-entity="a"/g)).toHaveLength(1)
+    expect(second.match(/data-dsh-entity="a"/g)).toHaveLength(1)
+    expect(second.match(/id="leader-lines"/g)).toHaveLength(1)
+    expect(second.match(/data-annotation-id="annotation-a-100"/g)).toHaveLength(2)
+  })
+
+  it('标号中的引号按属性转义，组 id 仍逐字一致', () => {
+    const svg = document(ROOT_GRAPHVIZ, node('ab', '壳体', '0,-44 0,-12 60,-12 60,-44'), GRAPHVIZ_FRAME)
+    const { svg: out } = annotateLegacy(svg, [{ label: '壳体', numeral: '1"2' }])
+    expect(out).toContain('data-dsh-entity="ab"')
+    const groupId = 'annotation-ab-1&quot;2'
+    expect(out).toContain(`data-dsh-entity="${groupId}-leader" data-dsh-annotation="${groupId}-leader" data-annotation-id="${groupId}"`)
+    expect(out).toContain(`data-dsh-entity="${groupId}-numeral" data-dsh-annotation="${groupId}-numeral" data-annotation-id="${groupId}"`)
+  })
+})
+
 describe('resolveLeaderOptions', () => {
-  it('净距取部署配置与图型复核档位的较大值，外推参数按配置透传', () => {
+  it('部署配置的标号净距按字段透传，未配置时不出现', () => {
     expect(resolveLeaderOptions({}, 'flowchart')).toEqual({ clearanceMm: 1.5 })
+    expect(resolveLeaderOptions({ leaderLabelGapMm: 1 }, 'flowchart'))
+      .toEqual({ clearanceMm: 1.5, labelGapMm: 1 })
     expect(resolveLeaderOptions({ leaderClearanceMm: 2, leaderPushStepMm: 3, leaderPushLimitMm: 20 }, 'block_diagram'))
       .toEqual({ clearanceMm: 2, pushStepMm: 3, pushLimitMm: 20 })
     expect(resolveLeaderOptions({ leaderGeometry: 'orthogonal-first' }, 'block_diagram'))

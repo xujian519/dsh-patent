@@ -15,8 +15,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/vector-figure
  */
 
-import { textWidthMm } from './glyph-box.ts'
 import { formatMm } from './mm-primitives.ts'
+import { escapeXmlAttribute } from './svg-identity.ts'
 
 /** 矢量图构建错误码。 */
 export type VectorFigureErrorCode = 'empty_input' | 'invalid_input' | 'too_large'
@@ -69,40 +69,6 @@ export function fmt(value: number): string {
   return formatMm(value)
 }
 
-/** 视图名上图时的默认字号（毫米），与剖视图标号默认字号一致。 */
-const DEFAULT_VIEW_NAME_FONT_MM = 3.5
-
-/** 视图名文字与下方绘图区之间的间距（相对字号）。 */
-const VIEW_NAME_GAP_RATIO = 0.5
-
-/**
- * 在绘图区上方居中加一行视图名（如 `A-A`）。
- *
- * 视图名是剖视图的必需词语（《专利审查指南》第一部分第一章 4.3 允许附图中的必需
- * 词语），角色写在 `<text>` 自身的 `data-dsh-role="view-name"` 上，交付复核据此把
- * 它排除在「非必需注释」判据之外。文字比图宽时画布横向扩宽、绘图区随之居中平移，
- * 保证文字落在画布内。
- * @param spec - 图形规格（毫米画布）。
- * @param viewName - 视图名；缺失或空白时不加任何内容。
- * @param fontMm - 字号（毫米）；缺省取 3.5。
- * @returns 加上视图名后的规格；未给视图名时原样返回。
- */
-export function withViewName(spec: VectorFigureSpec, viewName: string | undefined, fontMm?: number): VectorFigureSpec {
-  const text = viewName?.trim() ?? ''
-  if (text === '') return spec
-  const size = fontMm ?? DEFAULT_VIEW_NAME_FONT_MM
-  const headerMm = size * (1 + VIEW_NAME_GAP_RATIO)
-  const width = Math.max(spec.widthMm, textWidthMm(text, size) + size * 2)
-  const shiftX = (width - spec.widthMm) / 2
-  const body = [
-    `<text x="${fmt(width / 2)}" y="${fmt(size)}" font-size="${fmt(size)}" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none" data-dsh-role="view-name">${escapeXmlAttribute(text)}</text>`,
-    `<g transform="translate(${fmt(shiftX)},${fmt(headerMm)})">`,
-    `  ${spec.body.trim()}`,
-    '</g>',
-  ].join('\n')
-  return { widthMm: width, heightMm: spec.heightMm + headerMm, body, labels: spec.labels }
-}
-
 /**
  * 校验规格：尺寸为正有限数、片段非空且不超限、词语逐条为字符串。
  * @param spec - 待校验规格。
@@ -126,14 +92,8 @@ export function assertVectorFigureSpec(spec: VectorFigureSpec): void {
   }
 }
 
-/**
- * SVG 属性值转义。
- * @param value - 属性原文。
- * @returns 可安全嵌入双引号属性的文本。
- */
-export function escapeXmlAttribute(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
+export { escapeXmlAttribute, svgIdentityAttributes, withSvgIdentity, SvgIdentityError } from './svg-identity.ts'
+export type { SvgIdentityRecord, SvgIdentityErrorCode } from './svg-identity.ts'
 
 /**
  * 在根 `<svg>` 开标签后插入一行文档级 `<title>`。

@@ -27,6 +27,8 @@ import type { DotFigureType, StructuralFigureInput } from './figure-input.ts'
 /** 引线放置选项：净距/外推（毫米）、候选尝试顺序与标号字体。 */
 type LeaderOptions = {
   clearanceMm?: number
+  /** 引线非部件端到标号文字框边的源图净距（毫米）；缺省沿用字号比例。 */
+  labelGapMm?: number
   pushStepMm?: number
   pushLimitMm?: number
   geometry?: LeaderGeometry
@@ -35,7 +37,8 @@ type LeaderOptions = {
 
 /**
  * 由部署配置与图型解析引线放置选项：净距取部署配置与该图型渲染复核档位的较大值，
- * 避免放置期按 0.5 毫米而复核期按 1.5 毫米判负；外推参数直接透传部署值。
+ * 避免放置期按 0.5 毫米而复核期按 1.5 毫米判负；标号净距与外推参数直接透传部署值，
+ * 未配置标号净距时不传该字段，既有输出逐字节不变。
  * @param deps - 附图工具依赖（含 Config 注入的引线参数）。
  * @param figureType - 图型名（决定渲染复核的净距档位）。
  * @returns 传给引线放置的选项。
@@ -43,6 +46,7 @@ type LeaderOptions = {
 export function resolveLeaderOptions(
   deps: {
     leaderClearanceMm?: number
+    leaderLabelGapMm?: number
     leaderPushStepMm?: number
     leaderPushLimitMm?: number
     leaderGeometry?: LeaderGeometry
@@ -51,6 +55,7 @@ export function resolveLeaderOptions(
 ): LeaderOptions {
   return {
     clearanceMm: Math.max(deps.leaderClearanceMm ?? DEFAULT_LEADER_CLEARANCE_MM, clearanceMmForFigure(figureType)),
+    ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
     ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
     ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
     ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),

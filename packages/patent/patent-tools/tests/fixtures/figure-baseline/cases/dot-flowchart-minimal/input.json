@@ -1,0 +1,20 @@
+{
+  "figure_type": "flowchart",
+  "steps": [
+    {
+      "id": "start",
+      "label": "开始",
+      "shape": "ellipse",
+      "next": [
+        "end"
+      ]
+    },
+    {
+      "id": "end",
+      "label": "结束",
+      "shape": "ellipse",
+      "next": []
+    }
+  ],
+  "persist_index": false
+}

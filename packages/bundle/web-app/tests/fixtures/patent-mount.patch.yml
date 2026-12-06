@@ -39,6 +39,8 @@
           config:
             # 披露链含 figure_consistency 后为 30 阶段；仓库默认预算 29 会拒绝加载。
             workflowStageBudget: 32
+            # 成文插件在同一领域内读取这三个能力；探针据它验证发布成功。
+            provideFigureCapabilities: true
 
         # Negative control: the spec drops this row to prove the probe reports
         # a missing provider instead of passing vacuously.
@@ -52,15 +54,15 @@
         - id: writing-patterns
           name: '@deepseek-ai/dsh-writing-patterns'
 
+        - id: patent-filing
+          name: '@deepseek-ai/dsh-patent-filing'
+
         - id: patent-mount-probe
           name: './patent-mount-probe.ts'
 
     # Tool-only rows provide no service, so they need no realm.
     - id: patent-document
       name: '@deepseek-ai/dsh-patent-document'
-
-    - id: patent-filing
-      name: '@deepseek-ai/dsh-patent-filing'
 
     - id: patent-deadline
       name: '@deepseek-ai/dsh-patent-deadline'

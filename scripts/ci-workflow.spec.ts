@@ -573,6 +573,22 @@ describe('CI workflow', () => {
     },
   )
 
+  it('keeps temporary files of every fork Node lane under runner cleanup', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
+    const step = {
+      name: 'Use runner-owned temporary storage',
+      run: 'echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"\n',
+    }
+    // The sandbox fixtures name `os.tmpdir()` and `/tmp` as two writable roots.
+    // A hosted Linux image leaves TMPDIR unset, so both resolve to `/tmp` and a
+    // case that expects the workspace's parent to refuse a write sees it allowed.
+    for (const job of ['node-checks', 'node-cad-render', 'node-built-suites', 'node-snapshots', 'node-web-snapshots', 'node-hygiene', 'node-coverage', 'benchmarks']) {
+      const steps = workflowJob(workflow, job).steps
+      if (!Array.isArray(steps)) throw new TypeError(`${job} must define steps`)
+      expect(steps[0]).toEqual(step)
+    }
+  })
+
   it('isolates the python SDK exe pnpm setup destination per job', () => {
     const workflow = loadWorkflow('.github/workflows/build-exe-for-python-sdk.yml')
     if (!isRecord(workflow) || !isRecord(workflow.jobs)) throw new TypeError('build-exe-for-python-sdk.yml must define jobs')

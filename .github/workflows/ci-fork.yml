@@ -22,6 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     name: node 24 / lint + typecheck + test + docs
     steps:
+      - name: Use runner-owned temporary storage
+        # The sandbox fixtures name `os.tmpdir()` and `/tmp` as two writable
+        # roots. Unset on a hosted Linux image both resolve to `/tmp`, so a case
+        # that expects the workspace's parent to refuse a write sees it allowed.
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -186,6 +193,10 @@ jobs:
     name: node 24 / CAD real render
     timeout-minutes: 30
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -233,6 +244,10 @@ jobs:
     name: node 24 / built artifacts
     timeout-minutes: 45
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -283,6 +298,10 @@ jobs:
     name: node 24 / snapshots
     timeout-minutes: 45
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -338,6 +357,10 @@ jobs:
     name: node 24 / web snapshots
     timeout-minutes: 30
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -383,6 +406,10 @@ jobs:
     name: node 24 / hygiene
     timeout-minutes: 45
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -440,6 +467,10 @@ jobs:
       # out its multi-minute remainder.
       DSH_GATE_FAIL_FAST: '1'
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -541,6 +572,10 @@ jobs:
     name: node 24 / benchmarks
     timeout-minutes: 20
     steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false

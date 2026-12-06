@@ -138,18 +138,6 @@ export function StudioView({
     action().catch(report)
   }, [report])
   const refresh = useCallback((): void => { setNonce(value => value + 1) }, [])
-  const mediaPath = media?.path
-  const openInSidebarClick = useCallback((): void => {
-    if (mediaPath === undefined) return
-    setActionFailure(undefined)
-    if (!openInSidebar(mediaPath)) setActionFailure(t('studio.action.unavailable'))
-  }, [mediaPath, openInSidebar, t])
-  const openFileClick = useCallback((): void => {
-    if (mediaPath !== undefined) run(() => openFile(mediaPath))
-  }, [mediaPath, openFile, run])
-  const revealClick = useCallback((): void => {
-    if (mediaPath !== undefined) run(() => showInFolder(mediaPath))
-  }, [mediaPath, run, showInFolder])
 
   if (projects.length === 0) {
     return <section className={css.studio} aria-label={t('studio.aria')} data-video-studio-empty>
@@ -280,11 +268,9 @@ export function StudioView({
           : <PreviewMedia media={media} mediaUrl={mediaUrl} t={t} />}
         {media !== undefined && <p className={css.path}>{media.path}</p>}
         {media?.absolutePath !== undefined && <div className={css.previewActions}>
-          {canOpenInSidebar && <Button size="sm" onClick={openInSidebarClick}>{t('studio.action.openSidebar')}</Button>}
-          <Button size="sm" onClick={openFileClick}>{t('studio.action.openFile')}</Button>
-          {isLoopback && <Button size="sm" onClick={revealClick}>
-            {t('studio.action.reveal')}
-          </Button>}
+          <PreviewActions media={media} canOpenInSidebar={canOpenInSidebar} isLoopback={isLoopback}
+            openInSidebar={openInSidebar} openFile={openFile} showInFolder={showInFolder} run={run}
+            onFailure={setActionFailure} t={t} />
         </div>}
         {actionFailure !== undefined && <p className={css.status} role="alert">
           {t('studio.action.failed', { message: actionFailure })}
@@ -309,4 +295,29 @@ function PreviewMedia({ media, mediaUrl, t }: {
     : <div className={css.frame} data-video-studio-video>
       <video className={css.video} src={url} controls playsInline preload="metadata" aria-label={name} />
     </div>
+}
+
+/** The preview's action row, which only a media entry with a stat result renders. */
+function PreviewActions({ media, canOpenInSidebar, isLoopback, openInSidebar, openFile, showInFolder, run, onFailure, t }: {
+  readonly media: StudioMedia
+  readonly canOpenInSidebar: boolean
+  readonly isLoopback: boolean
+  readonly openInSidebar: VideoStudioInjected['openInSidebar']
+  readonly openFile: VideoStudioInjected['openFile']
+  readonly showInFolder: VideoStudioInjected['showInFolder']
+  readonly run: (action: () => Promise<void>) => void
+  readonly onFailure: (message: string | undefined) => void
+  readonly t: VideoStudioProps['t']
+}): ReactNode {
+  const openInSidebarClick = useCallback((): void => {
+    onFailure(undefined)
+    if (!openInSidebar(media.path)) onFailure(t('studio.action.unavailable'))
+  }, [media.path, onFailure, openInSidebar, t])
+  const openFileClick = useCallback((): void => { run(() => openFile(media.path)) }, [media.path, openFile, run])
+  const revealClick = useCallback((): void => { run(() => showInFolder(media.path)) }, [media.path, run, showInFolder])
+  return <>
+    {canOpenInSidebar && <Button size="sm" onClick={openInSidebarClick}>{t('studio.action.openSidebar')}</Button>}
+    <Button size="sm" onClick={openFileClick}>{t('studio.action.openFile')}</Button>
+    {isLoopback && <Button size="sm" onClick={revealClick}>{t('studio.action.reveal')}</Button>}
+  </>
 }

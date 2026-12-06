@@ -14,6 +14,7 @@ import { EnvironmentFiles } from '@deepseek-ai/dsh-fs-env'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ToolEnvironmentService } from '@deepseek-ai/dsh-tool-environment'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import type {
   EnvironmentDirectory, EnvironmentHost, EnvironmentListing, EnvironmentSelection, EnvironmentState,
 } from './types.ts'
@@ -31,10 +32,6 @@ declare module '@deepseek-ai/cordis' {
 const SELECTION_REFUSALS: ReadonlySet<string> = new Set([
   'TOOL_ENVIRONMENT_SELECTION_INVALID', 'HOST_SWITCH_AFTER_WORKTREE', 'ENVIRONMENT_ALIAS_CONFLICT',
 ])
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /**
  * The ancestors of one path, from its root to the path itself, in the syntax the path shows.
@@ -83,9 +80,9 @@ function parentPath(path: string): string | null {
 function readFailure(host: string, path: string, error: unknown): RemoteError {
   const code = error instanceof HarnessError ? error.code : undefined
   if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_DIRECTORY') {
-    return new RemoteError('environmentOption/not-a-directory', messageOf(error), { path, parent: parentPath(path) }, { cause: error })
+    return new RemoteError('environmentOption/not-a-directory', errorMessage(error), { path, parent: parentPath(path) }, { cause: error })
   }
-  return new RemoteError('environmentOption/unavailable', messageOf(error), { host }, { cause: error })
+  return new RemoteError('environmentOption/unavailable', errorMessage(error), { host }, { cause: error })
 }
 
 /**
@@ -98,8 +95,8 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
 function selectionFailure(host: string | null, error: unknown): RemoteError {
   const refusal = error instanceof HarnessError && SELECTION_REFUSALS.has(error.code)
   return refusal
-    ? new RemoteError('environmentOption/refused', messageOf(error), { host }, { cause: error })
-    : new RemoteError('environmentOption/unavailable', messageOf(error), { host }, { cause: error })
+    ? new RemoteError('environmentOption/refused', errorMessage(error), { host }, { cause: error })
+    : new RemoteError('environmentOption/unavailable', errorMessage(error), { host }, { cause: error })
 }
 
 /**

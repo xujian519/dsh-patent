@@ -27,6 +27,7 @@ import type {} from '@deepseek-ai/dsh-credentials'
 import type { ImSourceInput } from '@deepseek-ai/dsh-im'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { ImConnectorError } from './error.ts'
 import { botCredentialKey, botSourceId } from './keys.ts'
 import { connectorDomain, type ConnectorDomain } from './state.ts'
@@ -115,7 +116,7 @@ export class ImConnector extends Service {
         this.provideSource(entry)
       } catch (error) {
         // A record the IM host refuses admits no chat; the other bots still start.
-        this.home.logger.error('im-connector: the admission rule of bot %s was refused: %s', id, messageOf(error))
+        this.home.logger.error('im-connector: the admission rule of bot %s was refused: %s', id, errorMessage(error))
       }
     }
     yield async () => {
@@ -288,7 +289,7 @@ export class ImConnector extends Service {
           interaction.notify(notice)
         } catch (error) {
           // A surface that cannot render a notice (its connection closed) loses the notice, never the run.
-          logger.warn('im-connector: the interaction surface failed to render a notice: %s', messageOf(error))
+          logger.warn('im-connector: the interaction surface failed to render a notice: %s', errorMessage(error))
         }
       },
       prompt: prompt => interaction.prompt(prompt),
@@ -417,7 +418,7 @@ export class ImConnector extends Service {
       try {
         listener()
       } catch (error) {
-        this.home.logger.warn('im-connector: an observer failed: %s', messageOf(error))
+        this.home.logger.warn('im-connector: an observer failed: %s', errorMessage(error))
       }
     }
   }
@@ -459,7 +460,7 @@ export class ImConnector extends Service {
     try {
       this.home.im.sources.check(sourceOf(id, satoriId, access))
     } catch (error) {
-      throw new ImConnectorError('configuration', `Invalid access for IM connector bot ${id}: ${messageOf(error)}`, { cause: error })
+      throw new ImConnectorError('configuration', `Invalid access for IM connector bot ${id}: ${errorMessage(error)}`, { cause: error })
     }
   }
 
@@ -490,7 +491,7 @@ export class ImConnector extends Service {
       const secret = await this.readSecret(bot.id)
       config = registration.platform.adapterConfig(bot, resolveOptions(registration.platform, bot.options), secret)
     } catch (error) {
-      entry.state = { kind: 'failed', error: messageOf(error) }
+      entry.state = { kind: 'failed', error: errorMessage(error) }
       return
     }
     entry.state = { kind: 'starting' }
@@ -501,7 +502,7 @@ export class ImConnector extends Service {
       await fiber.await()
       entry.state = { kind: 'running', status: undefined }
     } catch (error) {
-      entry.state = { kind: 'failed', error: messageOf(error) }
+      entry.state = { kind: 'failed', error: errorMessage(error) }
     }
   }
 
@@ -543,12 +544,8 @@ function resolveOptions<O>(platform: ImConnectorPlatform<O>, options: Record<str
   try {
     return platform.options(options)
   } catch (error) {
-    throw new ImConnectorError('configuration', `Invalid options for IM connector platform ${platform.id}: ${messageOf(error)}`, { cause: error })
+    throw new ImConnectorError('configuration', `Invalid options for IM connector platform ${platform.id}: ${errorMessage(error)}`, { cause: error })
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 export default ImConnector

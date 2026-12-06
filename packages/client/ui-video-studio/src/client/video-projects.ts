@@ -5,7 +5,7 @@
  * bump the same revision, because a settled generation changes the ledger and
  * the task journal beside the project without touching its document.
  */
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import type {
   ConversationNodeDefinition, ConversationTimelineSnapshot, ConversationViewBuilder,

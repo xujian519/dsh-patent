@@ -4,6 +4,7 @@
 // ctx.subagents / ctx.llm / ctx.agents are stubbed with minimal fakes; the
 // durable team files live under real temp directories.
 import { Context } from '@deepseek-ai/cordis'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { roleContract } from '@deepseek-ai/dsh-patent-workflow'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import type { SubagentProvider } from '@deepseek-ai/dsh-subagent'
 import {
@@ -40,7 +42,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 function fakeSession(id: string, cwd: string): Session {
-  return Session.create(SessionId(id), [], {
+  return createDetachedSession(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -649,7 +651,7 @@ describe('installRetiredMemberGuard', () => {
     const parent = makeCaptain('parent-1')
     const cwdless = {
       ...parent,
-      session: Session.create(parent.id, [], {
+      session: createDetachedSession(parent.id, [], {
         version: SESSION_FORMAT_VERSION,
         id: parent.id,
         createdAt: Date.now(),

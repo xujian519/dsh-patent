@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionHeader, SessionLogOffset, SessionMessageProjection } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   FAILURE_PATTERNS_PROJECTION_KEY,
   extractText,
@@ -14,8 +17,25 @@ import {
 import type { FailurePatternsState } from '../src/failure-projection.ts'
 import type { FailurePattern } from '../src/types.ts'
 
+/** Build an unpublished Session for synchronous unit fixtures. */
+function createTestSession(
+  id: SessionId,
+  seed: readonly SessionEvent[] = [],
+  header?: SessionHeader,
+  inheritedEventCount?: SessionLogOffset,
+  projections?: readonly SessionMessageProjection[],
+): Session {
+  const resolved = header ?? buildSessionHeader(id)
+  const log = checkSessionLog(id, resolved, seed, inheritedEventCount, 'snapshot')
+  return Session.fromData(new ArraySessionData(log), {
+    mode: 'create',
+    ...projections === undefined ? {} : { projections },
+  })
+}
+
+
 function sessionFactory(): Session {
-  return Session.create(SessionId(`test-${Math.random().toString(36).slice(2, 10)}`))
+  return createTestSession(SessionId(`test-${Math.random().toString(36).slice(2, 10)}`))
 }
 
 const VERIFIER_TIERS = ['tool-runtime', 'subprocess-exit', 'llm-provider', 'agent-loop'] as const

@@ -120,8 +120,10 @@ export function agentEvents(ctx: Context, agent: Agent, carrier: Scoped<Agent> =
     ({ ...payload, agent } as PayloadOf<K>)
   return {
     emit(name, payload) {
-      // Agent notifications are non-vetoing: every listener runs and each
-      // failure is contained to one log line.
+      // `emit()` runs every listener but throws an AggregateError for any that
+      // fails, and logs rejected listener promises. Agent notifications are
+      // non-vetoing, so resolve the same filtered callback set ourselves and
+      // contain both failure modes independently.
       const args: unknown[] = [carrier, name, fused(payload)]
       emitContained(ctx, `agent event "${name}"`, args, errorMessage)
     },

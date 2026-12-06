@@ -39,6 +39,7 @@ export const DESKTOP_IPC = {
   printToPdf: 'dsh-desktop:print-to-pdf',
   updatesChannelGet: 'dsh-desktop:updates-channel-get',
   updatesChannelSet: 'dsh-desktop:updates-channel-set',
+  updatesChannelUnlock: 'dsh-desktop:updates-channel-unlock',
   updatesChannelChanged: 'dsh-desktop:updates-channel-changed',
   updatesStatus: 'dsh-desktop:updates-status',
   updatesOpen: 'dsh-desktop:updates-open',

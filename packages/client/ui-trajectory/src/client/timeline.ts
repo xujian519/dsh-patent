@@ -15,7 +15,7 @@ export interface TrajectoryTimeRange {
 }
 
 /** One ledger record projected into the active timeline domain. */
-interface TrajectoryTimelineSpan extends TrajectoryTimeRange {
+export interface TrajectoryTimelineSpan extends TrajectoryTimeRange {
   index: number
   isError: boolean
   kind: TrajectoryCellKind

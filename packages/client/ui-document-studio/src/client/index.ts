@@ -98,7 +98,7 @@ async function openPath(
   path: string,
   action?: 'reveal',
 ): Promise<void> {
-  const result = await ctx.remote.session.openWorkspacePath({
+  const result = await ctx.remote.desktopFiles.open({
     path: resolve(path),
     ...action === undefined ? {} : { action },
   })

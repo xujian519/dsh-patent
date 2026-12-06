@@ -4,6 +4,7 @@
 // an absent, unknown, or malformed form — a resumed or foreign log must render
 // even when this UI version has never seen its producer.
 
+import { useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { asRecord } from '@deepseek-ai/dsh-value'
@@ -109,6 +110,7 @@ function SourceFields({ source, formRendered, t }: {
  * @returns One generic JSON block per unknown entry.
  */
 function UnknownBlocks({ blocks, t }: { blocks: readonly unknown[]; t: Translate }): ReactNode {
+  const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   return (
     <>
       {blocks.map((block, index) => (
@@ -116,7 +118,7 @@ function UnknownBlocks({ blocks, t }: { blocks: readonly unknown[]; t: Translate
           key={index}
           label={t('message.unknownBlock')}
           payload={block}
-          truncatedLabel={total => t('json.truncated', { total })}
+          truncatedLabel={truncatedLabel}
         />
       ))}
     </>
@@ -134,6 +136,7 @@ function ModelFacingContent({ content, t }: {
   content: ContextMessageNode['content']
   t: Translate
 }): ReactNode {
+  const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   return (
     <>
       {contentRuns(content).map((run, index) => ('text' in run
@@ -145,7 +148,7 @@ function ModelFacingContent({ content, t }: {
             key={index}
             label={t('message.unknownBlock')}
             payload={run.block}
-            truncatedLabel={total => t('json.truncated', { total })}
+            truncatedLabel={truncatedLabel}
           />
         )))}
     </>

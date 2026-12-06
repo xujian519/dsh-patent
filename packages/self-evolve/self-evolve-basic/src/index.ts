@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { readJsonlRows, readJsonlRowsCached, readLatestJsonRow, appendJsonlCapped } from './jsonl.ts'
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -2651,14 +2652,14 @@ export class BasicSelfEvolveEngine extends SelfEvolveEngine {
           ended = true
         } catch (appendError: unknown) {
           this.ctx.logger('self-evolve').debug(
-            `self-evolve/end append failed: ${appendError instanceof Error ? appendError.message : String(appendError)}`,
+            `self-evolve/end append failed: ${errorMessage(appendError)}`,
           )
         }
         try {
           this.ctx.emit('self-evolve-loop/end', { runId, error: diagnostic })
         } catch (emitError: unknown) {
           this.ctx.logger('self-evolve').debug(
-            `self-evolve-loop/end emit failed: ${emitError instanceof Error ? emitError.message : String(emitError)}`,
+            `self-evolve-loop/end emit failed: ${errorMessage(emitError)}`,
           )
         }
       }

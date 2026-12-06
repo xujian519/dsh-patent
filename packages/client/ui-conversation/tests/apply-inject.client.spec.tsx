@@ -445,7 +445,7 @@ describe('Conversation inject API', () => {
   it('activates a target before committing an explicit View selection', async () => {
     const b = await bench()
     const binding = b.runtime.ctx.uiConversation.binding(ROOT)
-    const activate = vi.spyOn(binding, 'select')
+    const activate = vi.spyOn(binding, 'activate')
     const removeChat = b.slots.register(
       { name: 'conversation.view', id: 'chat', order: 0 },
       (() => null) as never,
@@ -494,7 +494,7 @@ describe('Conversation inject API', () => {
   it('activates the target when a peer switches the View programmatically', async () => {
     const b = await bench()
     const binding = b.runtime.ctx.uiConversation.binding(ROOT)
-    const activate = vi.spyOn(binding, 'select')
+    const activate = vi.spyOn(binding, 'activate')
     const removeChat = b.slots.register(
       { name: 'conversation.view', id: 'chat', order: 0 },
       (() => null) as never,
@@ -521,7 +521,7 @@ describe('Conversation inject API', () => {
   it('restores the selected View when a cached Session becomes Provider-bound', async () => {
     const b = await bench()
     const binding = b.runtime.ctx.uiConversation.binding(ROOT)
-    const activate = vi.spyOn(binding, 'select')
+    const activate = vi.spyOn(binding, 'activate')
     const removeChat = b.slots.register(
       { name: 'conversation.view', id: 'chat', order: 0 },
       (() => null) as never,

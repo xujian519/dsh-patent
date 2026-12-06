@@ -3,7 +3,9 @@
 // authoritative source, so builds that predate the patent-teams/* vocabulary
 // may drop the records instead of refusing the log.
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { describe, expect, it, vi } from 'vitest'
 import { appendTeamEvent, captainSessionOf } from '../src/events.ts'
 import { PatentTeamsTeamId } from '../src/ids.ts'
@@ -19,7 +21,7 @@ function makeContext(): Context {
 describe('appendTeamEvent', () => {
   it('appends the event as an ignorable informational record', () => {
     const ctx = makeContext()
-    const session = Session.create(SessionId('captain-1'))
+    const session = createDetachedSession(SessionId('captain-1'))
     appendTeamEvent(ctx, session, TEAM_CREATED, data)
     const event = session.snapshotEvents().find(candidate => candidate.type === TEAM_CREATED)
     expect(event).toBeDefined()
@@ -40,18 +42,18 @@ describe('appendTeamEvent', () => {
 describe('captainSessionOf', () => {
   it('uses the live captain session when the captain agent is online', () => {
     const ctx = makeContext()
-    const captainSession = Session.create(SessionId('captain-1'))
+    const captainSession = createDetachedSession(SessionId('captain-1'))
     ctx.provide('agents', {
       get: (id: string) => (id === 'captain-1' ? { id, session: captainSession } : undefined),
     })
-    const fallback = Session.create(SessionId('caller'))
+    const fallback = createDetachedSession(SessionId('caller'))
     expect(captainSessionOf(ctx, SessionId('captain-1'), fallback)).toBe(captainSession)
   })
 
   it('falls back to the calling session when the captain is offline', () => {
     const ctx = makeContext()
     ctx.provide('agents', { get: () => undefined })
-    const fallback = Session.create(SessionId('caller'))
+    const fallback = createDetachedSession(SessionId('caller'))
     expect(captainSessionOf(ctx, SessionId('captain-1'), fallback)).toBe(fallback)
   })
 })

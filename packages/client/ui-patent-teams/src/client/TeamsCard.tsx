@@ -4,7 +4,7 @@
  * rows (a running member opens its subagent session) and the task rows —
  * the same two row lists the Teams tab renders.
  */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { DisclosureRow, IconUserOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -59,6 +59,7 @@ export function runningMemberIds(
 export function TeamsCard({ node, sessionId, useSessions, openSession, t }: TeamsCardProps): ReactNode {
   const team = node.data
   const [open, setOpen] = useState(team.status === 'active')
+  const toggleOpen = useCallback((): void => { setOpen(current => !current) }, [])
   const running = useSessions(
     sessions => runningMemberIds(sessions, team, sessionId),
     shallowEqual,
@@ -82,7 +83,7 @@ export function TeamsCard({ node, sessionId, useSessions, openSession, t }: Team
         icon={<IconUserOutlineRegular />}
         title={team.name}
         open={open}
-        onToggle={() => { setOpen(current => !current) }}
+        onToggle={toggleOpen}
         expandOnRowClick
         previewChevron={false}
         keepContentWhenOpen

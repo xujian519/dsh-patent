@@ -902,6 +902,7 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(join(root, 'patent-legal'), 'category-skill', 'Category skill')
     emitObserved(join(root, 'patent-legal/category-skill/SKILL.md'), { name: 'write' })
     emitObserved(join(root, 'patent-legal/category-skill/references/deep/notes.md'), { name: 'write' })
+    emitObserved(path, { name: 'write', environment: 'build-host' })
     ctx.emit(
       'fs/observed',
       { targetKey: path as never, displayPath: path },

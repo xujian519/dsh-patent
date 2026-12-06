@@ -42,7 +42,15 @@ interface DiscoveredInstructionFile extends InstructionFile {
   target?: FsTarget
   size?: number
   version?: FsVersion
+  /** Provider that probed the candidate and reads it; undefined reads the host filesystem directly. */
+  fileSystem?: InstructionFileSystem
 }
+
+/**
+ * Provider operations that instruction discovery reads through: `ctx.fs` for the host's files, or the files of the
+ * checkout the Session's tool calls target.
+ */
+export type InstructionFileSystem = Pick<FileSystem, 'resolve' | 'stat' | 'streamText'>
 
 /** Provider metadata for a probed scope candidate before its content is read. */
 interface ProbedInstructionFile extends InstructionFile {
@@ -168,7 +176,7 @@ async function nodeStatFile(path: string, signal?: AbortSignal): Promise<StatFil
 
 async function fsStatFile(
   path: string,
-  fileSystem: FileSystem,
+  fileSystem: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<StatFileProbe> {
   // resolve() follows a final-component symlink to its target's stable identity;
@@ -192,13 +200,13 @@ async function fsStatFile(
 
 async function statFile(
   path: string,
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<StatFileProbe> {
   return fileSystem === undefined ? nodeStatFile(path, signal) : fsStatFile(path, fileSystem, signal)
 }
 
-async function existsAsMarker(path: string, fileSystem?: FileSystem, signal?: AbortSignal): Promise<boolean> {
+async function existsAsMarker(path: string, fileSystem?: InstructionFileSystem, signal?: AbortSignal): Promise<boolean> {
   if (fileSystem !== undefined) {
     try {
       const target = await fileSystem.resolve(path, signalOptions(signal))
@@ -233,7 +241,7 @@ async function existsAsMarker(path: string, fileSystem?: FileSystem, signal?: Ab
 export async function findProjectRoot(
   cwd: string,
   markers: readonly string[],
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<string> {
   let current = resolve(cwd)
@@ -297,7 +305,7 @@ async function allExistingInstructionFiles(
   dir: string,
   root: string,
   instructionFileCandidates: readonly string[],
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<DiscoveredInstructionFile[]> {
   const found: DiscoveredInstructionFile[] = []
@@ -306,7 +314,12 @@ async function allExistingInstructionFiles(
     const probe = await statFile(path, fileSystem, signal)
     switch (probe.kind) {
       case 'present':
-        found.push({ absolutePath: path, displayPath: relativeDisplay(root, path), ...probe.info })
+        found.push({
+          absolutePath: path,
+          displayPath: relativeDisplay(root, path),
+          ...probe.info,
+          ...fileSystem === undefined ? {} : { fileSystem },
+        })
         continue
       // A missing candidate is skipped; a transient provider failure skips only
       // that candidate so the remaining independent candidates still load.
@@ -323,7 +336,8 @@ async function allExistingInstructionFiles(
 
 async function discoverInstructionFiles(
   options: DiscoverOptions,
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
+  projectFileSystem = fileSystem,
 ): Promise<DiscoveredInstructionFile[]> {
   const config = resolveDiscoveryConfig(options)
   const files: DiscoveredInstructionFile[] = []
@@ -343,6 +357,7 @@ async function discoverInstructionFiles(
           absolutePath,
           displayPath: `${root.display}/${USER_GLOBAL_FILE}`,
           ...probe.info,
+          ...fileSystem === undefined ? {} : { fileSystem },
         })
         continue
       case 'absent':
@@ -356,10 +371,10 @@ async function discoverInstructionFiles(
 
   const cwd = resolve(options.cwd)
   const projectRoot = options.projectRoot
-    ?? await findProjectRoot(cwd, config.projectRootMarkers, fileSystem, options.signal)
+    ?? await findProjectRoot(cwd, config.projectRootMarkers, projectFileSystem, options.signal)
   for (const dir of ancestorChain(projectRoot, cwd)) {
     for (const candidates of [config.instructionFileCandidates, config.localInstructionFileCandidates]) {
-      for (const file of await allExistingInstructionFiles(dir, projectRoot, candidates, fileSystem, options.signal)) {
+      for (const file of await allExistingInstructionFiles(dir, projectRoot, candidates, projectFileSystem, options.signal)) {
         addFile(file)
       }
     }
@@ -388,7 +403,7 @@ async function* nodeTextChunks(path: string, signal?: AbortSignal): AsyncIterabl
 async function readBounded(
   file: { absolutePath: string; target?: FsTarget; size?: number },
   maxSourceBytes: number,
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   // TODO(total-instruction-read-bound): the reconciliation batch still reads each
@@ -424,14 +439,14 @@ async function readBounded(
  * discovery order for content deduplication and rendering.
  * @param discovered - candidates in broad-to-specific discovery order.
  * @param config - resolved per-file and aggregate source caps.
- * @param fileSystem - optional provider used instead of host filesystem reads.
+ * @param fileSystem - fallback provider for a candidate that names none.
  * @param signal - cancellation for host and provider reads.
  * @returns successfully read files in discovery order.
  */
 async function readDiscoveredInstructionFiles(
   discovered: readonly DiscoveredInstructionFile[],
   config: ResolvedConfig,
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<LoadedInstructionFile[]> {
   const loaded: LoadedInstructionFile[] = []
@@ -440,7 +455,7 @@ async function readDiscoveredInstructionFiles(
     if (remaining <= 0) break
     // A candidate that cannot fit the remaining aggregate budget is skipped, not
     // truncated, exactly as a candidate over the per-file cap is.
-    const content = await readBounded(file, Math.min(config.maxSourceBytes, remaining), fileSystem, signal)
+    const content = await readBounded(file, Math.min(config.maxSourceBytes, remaining), file.fileSystem ?? fileSystem, signal)
     if (content === undefined) continue
     remaining -= Buffer.byteLength(content, 'utf8')
     loaded.push({
@@ -492,7 +507,7 @@ function dedupInstructionFilesByCandidateGroup(files: LoadedInstructionFile[]): 
  */
 export async function loadBaselineInstructions(
   options: LoadOptions,
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
 ): Promise<RenderedAgentInstructions | undefined> {
   return (await loadBaselineInstructionSet(options, fileSystem))?.rendered
 }
@@ -501,17 +516,19 @@ export async function loadBaselineInstructions(
  * Load a baseline together with the files retained after rendering.
  * @param options - discovery, source-size, byte-budget, and cancellation configuration.
  * @param fileSystem - optional provider used instead of host filesystem reads.
+ * @param projectFileSystem - provider of the project chain, `cwd`, and `projectRoot`; defaults to `fileSystem`.
  * @returns rendered context and retained files, an explicit empty replacement set, or undefined when empty or disabled.
  */
 export async function loadBaselineInstructionSet(
   options: LoadOptions,
-  fileSystem?: FileSystem,
+  fileSystem?: InstructionFileSystem,
+  projectFileSystem = fileSystem,
 ): Promise<RenderedInstructionSet | undefined> {
   const config = resolveConfig(options)
   if (config.maxBytes <= 0 || !Number.isFinite(config.maxBytes)) return undefined
   if (config.maxSourceBytes <= 0 || !Number.isFinite(config.maxSourceBytes)) return undefined
   if (config.maxTotalSourceBytes <= 0 || !Number.isFinite(config.maxTotalSourceBytes)) return undefined
-  const discovered = await discoverInstructionFiles(options, fileSystem)
+  const discovered = await discoverInstructionFiles(options, fileSystem, projectFileSystem)
   const loaded = await readDiscoveredInstructionFiles(discovered, config, fileSystem, options.signal)
   const kept = dedupInstructionFilesByCandidateGroup(loaded)
   if (kept.length === 0) {
@@ -578,7 +595,7 @@ export async function probeScopeInstruction(
   scope: string,
   projectRoot: string,
   resolved: ResolvedConfig,
-  fileSystem: FileSystem,
+  fileSystem: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<ScopeInstructionProbe> {
   const candidate = scopeInstructionFile(scope, projectRoot, resolved)
@@ -615,7 +632,7 @@ export async function probeScopeInstruction(
 export async function readScopeInstruction(
   file: ProbedInstructionFile,
   maxSourceBytes: number,
-  fileSystem: FileSystem,
+  fileSystem: InstructionFileSystem,
   signal?: AbortSignal,
 ): Promise<LoadedInstructionFile | undefined> {
   const content = await readBounded(file, maxSourceBytes, fileSystem, signal)

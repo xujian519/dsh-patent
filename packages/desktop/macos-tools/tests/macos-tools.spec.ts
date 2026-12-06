@@ -8,7 +8,9 @@ import type { Agent, AgentCancelCause, InboxTarget } from '@deepseek-ai/dsh-agen
 import { unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -64,8 +66,8 @@ function rejectingRunner(): { run: CliRunner; calls: RecordedCall[] } {
   return { run, calls }
 }
 
-function stubAgent(ctx: Context, id: string): Agent {
-  const session = ctx.sessions.create(SessionId(id))
+function stubAgent(_ctx: Context, id: string): Agent {
+  const session = createDetachedSession(SessionId(id))
   return {
     id: session.id,
     options: {},

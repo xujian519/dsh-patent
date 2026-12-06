@@ -11,7 +11,9 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import PatentWorkflow from '@deepseek-ai/dsh-patent-workflow'
@@ -84,7 +86,7 @@ describe('patent-workflow real Loader composition through cordis.yml', () => {
     }
     const provider: StageProvider = { callLLM: async () => JSON.stringify({ features: ['特征A'] }) }
 
-    const session = ctx.sessions.create()
+    const session = createDetachedSession(SessionId('loader-composition'))
     session.append('turn/start', { turn: 1 })
     const agent = { session }
 

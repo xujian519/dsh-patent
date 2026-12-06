@@ -265,7 +265,7 @@ describe('Conversation registries', () => {
     } satisfies ConversationViewDefinition<ConversationViewNode, readonly string[]>)
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('recovery-probe')
+    conversation.activate('recovery-probe')
     const probe = conversation.target('recovery-probe')
     const published: (readonly string[] | undefined)[] = []
     const unsubscribe = conversation.snapshot.subscribe(() => { published.push(probe.getSnapshot()) })
@@ -308,7 +308,7 @@ describe('Conversation registries', () => {
     views.register(viewDefinition('chat'))
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('chat')
+    conversation.activate('chat')
     const listener = vi.fn()
     const unsubscribe = conversation.snapshot.subscribe(listener)
     onTestFinished(unsubscribe)
@@ -365,7 +365,7 @@ describe('Conversation registries', () => {
     views.register(viewDefinition('chat'))
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('chat')
+    conversation.activate('chat')
     const listener = vi.fn()
     const unsubscribe = conversation.snapshot.subscribe(listener)
     const source = binding.eventSource as MutableSessionEventSource
@@ -482,7 +482,7 @@ describe('Conversation registries', () => {
     views.register(chatView)
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('chat')
+    conversation.activate('chat')
     const source = binding.eventSource as MutableSessionEventSource
     source.append({ type: 'event', event: { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } } })
     const listener = vi.fn()
@@ -519,7 +519,7 @@ describe('Conversation registries', () => {
     const source = binding.eventSource as MutableSessionEventSource
     source.append({ type: 'event', event: { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } } })
     const conversation = uiConversation.binding(binding)
-    conversation.select('chat')
+    conversation.activate('chat')
     events.register(eventDefinition('message'))
     views.register(viewDefinition('chat'))
     await Promise.resolve()
@@ -552,7 +552,7 @@ describe('Conversation registries', () => {
     views.register(viewDefinition('chat'))
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('chat')
+    conversation.activate('chat')
     const listener = vi.fn()
     const unsubscribe = conversation.snapshot.subscribe(listener)
     ;(binding.eventSource as MutableSessionEventSource).append({ type: 'transient', event: {
@@ -635,7 +635,7 @@ describe('Conversation registries', () => {
     views.register(viewDefinition('chat'))
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('chat')
+    conversation.activate('chat')
     retained.set(false)
     const listener = vi.fn()
     conversation.snapshot.subscribe(listener)
@@ -683,7 +683,7 @@ describe('Conversation registries', () => {
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
     retained.set(false)
-    conversation.select('chat')
+    conversation.activate('chat')
     failing = true
     ;(binding.eventSource as MutableSessionEventSource).replace([{ type: 'event', event: {
       type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 },
@@ -732,7 +732,7 @@ describe('Conversation registries', () => {
     views.register(idsView)
     await Promise.resolve()
     const conversation = uiConversation.binding(binding)
-    conversation.select('recovery-probe')
+    conversation.activate('recovery-probe')
     const source = binding.eventSource as MutableSessionEventSource
     const start = (turn: number): void => {
       source.append({ type: 'event', event: { type: 'turn/start', seq: SessionSeq(turn), time: turn, data: { turn } } })
@@ -787,13 +787,94 @@ describe('Conversation registries', () => {
       b.views.register(idsView)
       await Promise.resolve()
       const conversation = b.uiConversation.binding(b.binding)
-      conversation.select('recovery-probe')
+      conversation.activate('recovery-probe')
       if (!followAll) b.retained.set(false)
       for (const event of events) (b.binding.eventSource as MutableSessionEventSource).append({ type: 'event', event })
       b.retained.set(true)
       return conversation.snapshot.getSnapshot().views.get('recovery-probe')
     }
     expect(await run(false)).toEqual(await run(true))
+  })
+
+  describe('inherited history fold', () => {
+    const seqProbe: ConversationNodeDefinition<null> = {
+      kind: 'seq-probe',
+      target: 'recovery-probe',
+      match: event => event.type === 'turn/start' || event.type === 'session/end-seed' ? { id: String(event.seq), role: 'start' } : null,
+      start: () => null,
+      update: () => null,
+      buildViewNode: context => ({ key: context.key, kind: 'seq-probe', id: context.id, target: 'recovery-probe', data: null }),
+    }
+    const seqView: ConversationViewDefinition<ConversationViewNode, readonly string[]> = {
+      target: 'recovery-probe',
+      create: () => {
+        let ids: string[] = []
+        const sorted = (next: string[]) => (ids = next.sort((a, b) => Number(a) - Number(b)))
+        return {
+          empty: [],
+          replace: ({ nodes }) => sorted(nodes.map(node => node.id)),
+          apply: ({ upserts }) => sorted([...ids, ...upserts.map(node => node.id)]),
+        }
+      },
+    }
+    /** A `turn/start` row, or the inherited marker. */
+    const row = (seq: number, marker = false) => ({
+      type: 'event' as const,
+      event: (marker
+        ? { type: 'session/end-seed', seq: SessionSeq(seq), time: seq, data: { inherited: true } }
+        : { type: 'turn/start', seq: SessionSeq(seq), time: seq, data: { turn: seq } }) as SessionEvent,
+    })
+
+    async function bootFold() {
+      const b = await bootRegistries()
+      b.events.register(seqProbe)
+      b.views.register(seqView)
+      await Promise.resolve()
+      const conversation = b.uiConversation.binding(b.binding)
+      conversation.activate('recovery-probe')
+      const source = b.binding.eventSource as MutableSessionEventSource
+      const ids = () => conversation.snapshot.getSnapshot().views.get('recovery-probe')
+      const folded = () => conversation.snapshot.getSnapshot().inheritedHistoryFolded
+      return { ...b, conversation, source, ids, folded }
+    }
+
+    it('withholds the rows before a loaded marker until unfolded, also when set while not following', async () => {
+      const { conversation, source, ids, folded, retained } = await bootFold()
+      source.replace([row(1), row(2, true), row(3)], false)
+      expect(ids()).toEqual(['1', '2', '3'])
+      expect(folded()).toBe(false)
+
+      conversation.setInheritedHistoryFolded(true)
+      expect(ids()).toEqual(['2', '3'])
+      expect(folded()).toBe(true)
+      source.append(row(4))
+      expect(ids()).toEqual(['2', '3', '4'])
+      conversation.setInheritedHistoryFolded(false)
+      expect(ids()).toEqual(['1', '2', '3', '4'])
+      expect(folded()).toBe(false)
+
+      retained.set(false)
+      conversation.setInheritedHistoryFolded(true)
+      expect(ids()).toEqual([])
+      retained.set(true)
+      expect(ids()).toEqual(['2', '3', '4'])
+    })
+
+    it('cuts only the window loaded when the fold is set', async () => {
+      const { conversation, source, ids, folded } = await bootFold()
+      conversation.setInheritedHistoryFolded(true)
+      source.replace([row(5)], true)
+      expect(ids()).toEqual(['5'])
+      // Without a loaded marker nothing is withheld, so the Chat keeps offering the child's own older pages.
+      expect(folded()).toBe(false)
+
+      source.prepend([row(3), row(4, true)], true)
+      expect(ids()).toEqual(['3', '4', '5'])
+      conversation.setInheritedHistoryFolded(false)
+      conversation.setInheritedHistoryFolded(true)
+      expect(ids()).toEqual(['4', '5'])
+      expect(folded()).toBe(true)
+    })
   })
 
   it('rejects duplicate Event Definitions and disposes an ordinary registration once', async () => {
@@ -925,7 +1006,7 @@ describe('Conversation registries', () => {
     expect(createChat).not.toHaveBeenCalled()
     expect(createTrajectory).not.toHaveBeenCalled()
 
-    conversation.select('chat')
+    conversation.activate('chat')
     expect(createChat).toHaveBeenCalledOnce()
 
     const unsubscribeChat = chatSource.subscribe(vi.fn())

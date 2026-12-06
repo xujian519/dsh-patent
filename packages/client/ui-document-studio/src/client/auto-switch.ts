@@ -9,7 +9,7 @@
  * successful `document_deliver` registration, or a successful file mutation
  * that produced a deliverable-shaped draft.
  */
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import type { SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import { DOCUMENT_DELIVER_TOOL, mutationPath } from './document-deliverables.ts'
 import { isDeliverablePath } from './paths.ts'

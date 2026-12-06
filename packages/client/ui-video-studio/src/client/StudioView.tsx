@@ -4,7 +4,7 @@
  * arrive through the conversation snapshot (discovery) and the injected Host
  * reads (project files); user actions arrive as injected callbacks.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -130,14 +130,14 @@ export function StudioView({
     ?? data?.media.find(entry => entry.kind === 'video')
     ?? data?.media[0], [data, pickedMedia])
 
-  const report = (error: unknown): void => {
+  const report = useCallback((error: unknown): void => {
     setActionFailure(error instanceof Error ? error.message : String(error))
-  }
-  const run = (action: () => Promise<void>): void => {
+  }, [])
+  const run = useCallback((action: () => Promise<void>): void => {
     setActionFailure(undefined)
     action().catch(report)
-  }
-  const refresh = (): void => { setNonce(value => value + 1) }
+  }, [report])
+  const refresh = useCallback((): void => { setNonce(value => value + 1) }, [])
 
   if (projects.length === 0) {
     return <section className={css.studio} aria-label={t('studio.aria')} data-video-studio-empty>
@@ -268,14 +268,9 @@ export function StudioView({
           : <PreviewMedia media={media} mediaUrl={mediaUrl} t={t} />}
         {media !== undefined && <p className={css.path}>{media.path}</p>}
         {media?.absolutePath !== undefined && <div className={css.previewActions}>
-          {canOpenInSidebar && <Button size="sm" onClick={() => {
-            setActionFailure(undefined)
-            if (!openInSidebar(media.path)) setActionFailure(t('studio.action.unavailable'))
-          }}>{t('studio.action.openSidebar')}</Button>}
-          <Button size="sm" onClick={() => { run(() => openFile(media.path)) }}>{t('studio.action.openFile')}</Button>
-          {isLoopback && <Button size="sm" onClick={() => { run(() => showInFolder(media.path)) }}>
-            {t('studio.action.reveal')}
-          </Button>}
+          <PreviewActions media={media} canOpenInSidebar={canOpenInSidebar} isLoopback={isLoopback}
+            openInSidebar={openInSidebar} openFile={openFile} showInFolder={showInFolder} run={run}
+            onFailure={setActionFailure} t={t} />
         </div>}
         {actionFailure !== undefined && <p className={css.status} role="alert">
           {t('studio.action.failed', { message: actionFailure })}
@@ -300,4 +295,29 @@ function PreviewMedia({ media, mediaUrl, t }: {
     : <div className={css.frame} data-video-studio-video>
       <video className={css.video} src={url} controls playsInline preload="metadata" aria-label={name} />
     </div>
+}
+
+/** The preview's action row, which only a media entry with a stat result renders. */
+function PreviewActions({ media, canOpenInSidebar, isLoopback, openInSidebar, openFile, showInFolder, run, onFailure, t }: {
+  readonly media: StudioMedia
+  readonly canOpenInSidebar: boolean
+  readonly isLoopback: boolean
+  readonly openInSidebar: VideoStudioInjected['openInSidebar']
+  readonly openFile: VideoStudioInjected['openFile']
+  readonly showInFolder: VideoStudioInjected['showInFolder']
+  readonly run: (action: () => Promise<void>) => void
+  readonly onFailure: (message: string | undefined) => void
+  readonly t: VideoStudioProps['t']
+}): ReactNode {
+  const openInSidebarClick = useCallback((): void => {
+    onFailure(undefined)
+    if (!openInSidebar(media.path)) onFailure(t('studio.action.unavailable'))
+  }, [media.path, onFailure, openInSidebar, t])
+  const openFileClick = useCallback((): void => { run(() => openFile(media.path)) }, [media.path, openFile, run])
+  const revealClick = useCallback((): void => { run(() => showInFolder(media.path)) }, [media.path, run, showInFolder])
+  return <>
+    {canOpenInSidebar && <Button size="sm" onClick={openInSidebarClick}>{t('studio.action.openSidebar')}</Button>}
+    <Button size="sm" onClick={openFileClick}>{t('studio.action.openFile')}</Button>
+    {isLoopback && <Button size="sm" onClick={revealClick}>{t('studio.action.reveal')}</Button>}
+  </>
 }

@@ -294,7 +294,8 @@ async function bench(snapshot = historySnapshot(NODES)) {
   const binding: ConversationBinding = {
     snapshot: conversationStore,
     openTurn: createSnapshotStore<number | undefined>(undefined),
-    select: () => {},
+    activate: () => {},
+    setInheritedHistoryFolded: () => {},
     target: (target) => {
       const source = targetSources[target]
       if (source === undefined) throw new Error(`trajectory bench has no source for target "${target}"`)

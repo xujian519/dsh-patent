@@ -10,7 +10,7 @@
  * composed in; the view target folds every turn in the window into one
  * first-seen ordered list.
  */
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type {

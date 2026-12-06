@@ -1,6 +1,6 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import { provideWorkingDirectoryFixture, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, provideWorkingDirectoryFixture, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -116,7 +116,7 @@ describe('hooks-codex bridge', () => {
     const capture = script(dir, 'resume.sh', `#!/usr/bin/env bash\necho "resumed context"\ntouch "${marker}"\n`)
     writeHooks(dir, { SessionStart: [{ matcher: 'resume', hooks: [{ type: 'command', command: capture }] }] })
     const ctx = await harness(dir, new MockAdapter([]))
-    const session = ctx.sessions.create(brandString<SessionId>('registry-resume'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('registry-resume') })
     const inject = vi.fn()
     const agent = { id: session.id, session, ctx, inject } as unknown as Agent
 

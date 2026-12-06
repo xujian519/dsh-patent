@@ -15,6 +15,9 @@ import { pathToFileURL } from 'node:url'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -122,7 +125,7 @@ describe('@deepseek-ai/dsh-openviking real Loader composition', () => {
 
     // The mounted projection registry folds committed events through the Session
     // interface, so the stand-in carries the header, inherited count, and history read.
-    const session = { id: 'comp-s1', header: {}, inheritedEventCount: 0, snapshotEvents: () => [] }
+    const session = createDetachedSession(brandString<SessionId>('comp-s1'))
     const agent = { id: 'comp-agent-1', session } as never
     const signal = new AbortController().signal
 

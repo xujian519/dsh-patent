@@ -145,9 +145,13 @@ async function mount(options: MountOptions = {}) {
   if (options.sidebar !== undefined) ctx.provide('sidebarRight', options.sidebar as never)
   ctx.provide('connection', { isLoopback: options.isLoopback ?? true } as never)
   const remoteSession = { openWorkspacePath: options.openWorkspacePath ?? (() => Promise.resolve({ ok: true })) }
+  const remoteDesktopFiles = { open: options.openWorkspacePath ?? (() => Promise.resolve({ ok: true })) }
   const remoteWorkspaceFiles = {}
-  ctx.provide('remote', { $on: () => () => {}, session: remoteSession, workspaceFiles: remoteWorkspaceFiles } as never)
+  ctx.provide('remote', {
+    $on: () => () => {}, session: remoteSession, desktopFiles: remoteDesktopFiles, workspaceFiles: remoteWorkspaceFiles,
+  } as never)
   ctx.provide('remote.session', remoteSession as never)
+  ctx.provide('remote.desktopFiles', remoteDesktopFiles as never)
   ctx.provide('remote.workspaceFiles', remoteWorkspaceFiles as never)
   ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
   const locale = await import('@deepseek-ai/dsh-client-locale/client')

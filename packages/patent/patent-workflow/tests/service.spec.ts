@@ -4,9 +4,10 @@
 // -> resume flow and the patent/* session events on the real session log.
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import {
@@ -31,8 +32,8 @@ globalAtomRegistry.register({
   outputSchema: ['legal_gaps_report'],
 })
 
-function makeAgent(id: string): { session: Session } {
-  const session = Session.create(SessionId(id))
+function makeAgent(id: string): { session: ReturnType<typeof createDetachedSession> } {
+  const session = createDetachedSession(SessionId(id))
   session.append('turn/start', { turn: 1 })
   return { session }
 }

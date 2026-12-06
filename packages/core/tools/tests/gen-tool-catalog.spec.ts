@@ -31,7 +31,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
       'add_patent_figure_references', 'analyze_patent_figure', 'apply_patch', 'ask_user_question', 'assemble_patent_figures', 'bash', 'bash',
-      'build_patent_filing', 'build_pdir_figure_artifact', 'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis',
+      'build_patent_filing', 'build_pdir_figure_artifact', 'change_host', 'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis',
       'cordis_inspect', 'create_goal', 'document_convert', 'document_deliver', 'document_recalculate', 'document_render',
       'domain_check', 'draft_claims', 'draft_specification', 'edit', 'enter_worktree', 'evaluate_evidence',
       'evaluate_legal_evidence', 'exit_plan_mode', 'exit_worktree', 'flexible_plan', 'generate_patent_figure', 'generate_structure_figure',

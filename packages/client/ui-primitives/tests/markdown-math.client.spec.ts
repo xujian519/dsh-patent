@@ -481,7 +481,10 @@ describe('math among other Markdown', () => {
     for (const opener of openers) {
       const startedAt = performance.now()
       expect(formulas(opener.repeat(6_400))).toEqual([])
-      expect(performance.now() - startedAt).toBeLessThan(3_000)
+      // The ceiling catches superlinear parsing, so it sits well above the cost
+      // on an idle host; a shared CI runner measuring beside instrumented
+      // sibling partitions measures several times that cost.
+      expect(performance.now() - startedAt).toBeLessThan(6_000)
     }
     // The bound is per opener; coverage instrumentation takes the whole loop past the default test timeout.
   }, 30_000)

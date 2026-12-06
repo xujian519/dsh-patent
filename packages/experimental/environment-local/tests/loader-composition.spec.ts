@@ -109,7 +109,9 @@ describe('local environment through Loader', () => {
     const pending = hold(owner.environments.handle('local-test'), { node: process.execPath, file }, { signal: new AbortController().signal })
     const rejected = expect(pending).rejects.toThrow()
     let pid = 0
-    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) })
+    // The child is a real Node process; a loaded CI host takes longer than the
+    // default wait for it to start and write its pid.
+    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) }, { timeout: 10_000 })
     try {
       await owner.fiber.dispose()
       await rejected

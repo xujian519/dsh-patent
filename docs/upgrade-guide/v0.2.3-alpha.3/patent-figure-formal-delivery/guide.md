@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: Formal figure delivery now requires a PDIR v2 artifact, a figure-semantic receipt, recorded font files, and a delivery recorder.
+description: Formal figure delivery now requires a PDIR v2 artifact, signed semantic and delivery receipts, an acceptance store ref, recorded font files, and a delivery recorder.
 ---
 
 # Formal figure delivery
@@ -9,22 +9,26 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-`generate_patent_figure` now writes the normalized input next to its preview SVG and returns `figureInputPath`, `figureInputAbsolutePath`, and `figureInputSha256`. The preview SVG is not the formal delivery file.
+`generate_patent_figure` writes the normalized input next to its preview SVG and returns `figureInputPath`, `figureInputAbsolutePath`, and `figureInputSha256`. The preview SVG is not the delivery file.
 
-`build_pdir_figure_artifact` is a new model-facing tool. `action: "prepare"` compiles PDIR-S, attaches specification evidence by numeral and relation endpoint, and returns `semanticDigest` plus every object still missing evidence. `action: "build"` verifies a `figure-semantic` receipt for that digest, solves PDIR-G, serializes a delivered SVG only from PDIR-G, and writes the new `drawing_artifact` to the case store.
+`build_pdir_figure_artifact` is new. `prepare` compiles PDIR-S, attaches specification evidence by numeral and relation endpoint, and returns `semanticDigest` plus missing objects. `build` verifies a `figure-semantic` receipt, solves PDIR-G, serializes only from PDIR-G, and stores the new `drawing_artifact`.
 
-The reproducibility check now passes only when the artifact has `geometryContent` and `Config.figureFontFiles` records every deployed font file. Without either, it stays `not_assessed` and the formal filing gate rejects the artifact. `Config.figureFontFiles` is an optional array of font-file paths; an unreadable path fails plugin load.
+`verify_patent_figure` now always writes acceptance to the case store and returns `acceptance.ref` (`figure_acceptance@<64 hex>`); `acceptance_out` is an optional copy. `record_figure_review` accepts `acceptance_out` or `acceptance_ref` for `figure-delivery`, stores the backfilled version, and returns its new ref.
 
-`build_patent_filing` accepts `delivery_pdf` and reports `figureDeliveryRef` and `figureDeliveryManifestSha256` after appending the DOCX, delivery-manifest, and optional PDF hashes to the artifact chain. `verify_patent_filing` reports `deliveryArtifactRef`, `deliveryManifestSha256`, and the PDF hash, and rejects a sibling PDF whose bytes differ. The `error` gate now requires `patentFigureCapabilities.deliveries`; a missing recorder is `setup_required`.
+Approval receipts can be signed. With `Config.figureApprovalKey`, receipts carry an HMAC-SHA256 signature and the verifier rejects missing or wrong signatures. The key must stay in model-unreadable configuration; `Config.figureApprovalIssuer` remains the display and allowlist identity. The formal gate also verifies the artifact's `semanticConfirmation` receipt.
 
-Raw DOT, the built-in template, and panels stay on the preview path. Build panels one at a time.
+The reproducibility check passes only with `geometryContent` and `Config.figureFontFiles` recording every deployed font file. Otherwise it stays `not_assessed` and the formal gate rejects it. `figureFontFiles` is optional; an unreadable path fails plugin load.
+
+`build_patent_filing` accepts `delivery_pdf` and reports `figureDeliveryRef` and `figureDeliveryManifestSha256` after appending DOCX, manifest, and optional PDF hashes to the artifact chain. A delivered PDF must be the sibling `<outputName>.pdf`. `verify_patent_filing` requires `figure_delivery_ref` under the `error` gate and rejects a ref that the current DOCX, manifest, and PDF do not reproduce. The `error` gate also requires `patentFigureCapabilities.deliveries`.
+
+`Config.figurePlanning` and `enforceFigureEvidence` are removed; the PDIR path is the only formal path. Raw DOT, the built-in template, and panels stay on the preview path.
 
 ## Migration
 
-1. Add the deployed font files to `cordis.yml` under `figureFontFiles`.
-2. Keep `generate_patent_figure` for preview, and pass its `figureInputPath` to `build_pdir_figure_artifact` with `action: "prepare"`, the specification path, and `application_type: "utility_model"` when the case is a utility model.
-3. Approve the returned `semanticDigest` through `record_figure_review` with `scope: "figure-semantic"`, then call `build_pdir_figure_artifact` with `action: "build"` and `semantic_receipt_ref`.
-4. Review the returned `svgPath`, approve it through `record_figure_review` with `scope: "figure-delivery"`, and write acceptance with `verify_patent_figure`.
-5. Pass the acceptance reference and, when delivered, `delivery_pdf` to `build_patent_filing`. Confirm the result has `figureDeliveryRef`, and that `verify_patent_filing` reports `figureDelivery.status: "verified"`.
+1. Set `figureApprovalIssuer` and a model-unreadable `figureApprovalKey`, add font files to `figureFontFiles`, and set `figureEvidenceGate: error`.
+2. Pass `figureInputPath` to `build_pdir_figure_artifact` with `action: "prepare"`, the specification path, and `application_type: "utility_model"` for utility models.
+3. Approve `semanticDigest` with `record_figure_review` (`figure-semantic`), then call `build` with `semantic_receipt_ref`.
+4. Review `svgPath`, write acceptance with `verify_patent_figure` using `artifact_ref` and `case_id`, then approve delivery with `record_figure_review` (`figure-delivery`, artifact and semantic digests, delivered SVG hash, and `acceptance_ref`). Keep the returned ref.
+5. Pass the final acceptance ref and optional `delivery_pdf` to `build_patent_filing`; keep `figureDeliveryRef`. Run `verify_patent_filing` with `acceptance_ref`, `case_id`, and `figure_delivery_ref`; expect `figureDelivery.status: "verified"`.
 
-`pnpm run verify-config-catalog` and a replay of a formal figure case confirm the migration.
+`pnpm run verify-config-catalog` and a replay confirm the migration.

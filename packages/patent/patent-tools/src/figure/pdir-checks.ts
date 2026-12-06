@@ -16,6 +16,7 @@ import {
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  ApprovalReceiptVerifier,
   DrawingArtifact,
   FigureChecks,
   SourceContentRef,
@@ -51,6 +52,11 @@ export type PdirFigureChecksInput = {
     readonly minFontMm?: number
     readonly textClearanceMm?: number
   }
+  /**
+   * 审批校验能力；给出且 artifact 带 `semanticConfirmation` 时校验 receipt。
+   * 缺省时证据检查保持 `not_assessed`，正式门禁据此拒绝。
+   */
+  readonly approvals?: ApprovalReceiptVerifier
 }
 
 /**
@@ -63,7 +69,7 @@ export async function buildPdirFigureChecks(input: PdirFigureChecksInput): Promi
   const artifact = requirePdirArtifact(input.artifact)
   const sources = await readPdirSources(input.caseDir, artifact)
   const read: SourceContentReader = source => sources.get(source.ref)
-  const confirmation = artifact.pdir.document.semanticConfirmation
+  const confirmation = await verifiedSemanticConfirmation(input)
   const evidenceCheck = await buildEvidenceCheck({
     pdir: artifact.pdir,
     read,
@@ -97,6 +103,33 @@ export async function buildPdirFigureChecks(input: PdirFigureChecksInput): Promi
     reproducibilityCheck: pdirReproducibilityCheck(artifact),
     evidenceCheck,
   }
+}
+
+/**
+ * 校验 artifact 的语义确认 receipt。
+ *
+ * 只有审批提供方确认 receipt 的签发方、案件与 `caseSemanticDigest` 后，逐条证据
+ * 才能记为 `approved`；没有提供方时保持 `not_assessed`，不把 artifact 里的
+ * `approvalReceiptRef` 当成已校验结论。
+ * @param input - 案件、artifact 与可选审批提供方。
+ * @returns 已校验的确认；artifact 没有确认或没有提供方时 undefined。
+ * @throws FigureCapabilityError receipt 不可读、签发方不受信或摘要不符时。
+ */
+async function verifiedSemanticConfirmation(
+  input: PdirFigureChecksInput,
+): Promise<{ readonly approvalReceiptRef: string } | undefined> {
+  const confirmation = input.artifact.pdir.document.semanticConfirmation
+  if (confirmation === undefined || input.approvals === undefined) return undefined
+  await input.approvals.verify({
+    caseDir: input.caseDir,
+    receiptRef: confirmation.approvalReceiptRef,
+    caseId: input.artifact.caseId,
+    expected: {
+      scope: 'figure-semantic',
+      semanticDigest: input.artifact.digests.caseSemanticDigest,
+    },
+  })
+  return { approvalReceiptRef: confirmation.approvalReceiptRef }
 }
 
 /**
@@ -242,6 +275,13 @@ function readPdirGeometry(
   if (artifact.geometryContent === undefined) return undefined
   const text = sources.get(artifact.geometryContent.ref)
   if (text === undefined) return undefined
+  const actual = sha256Hex(text)
+  if (actual !== artifact.geometryContent.sha256) {
+    throw new FigureCapabilityError(
+      'content-mismatch',
+      `PDIR-G 的内容摘要 ${actual} 与声明 ${artifact.geometryContent.sha256} 不符`,
+    )
+  }
   try {
     const geometry = parsePdirGeometryJson(text)
     assertGeometryMatchesPdir(geometry, artifact.pdir, artifact.figureId)

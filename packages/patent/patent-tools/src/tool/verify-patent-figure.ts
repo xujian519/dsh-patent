@@ -16,6 +16,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {
+  ApprovalReceiptVerifier,
   DrawingArtifact,
   FigureChecks,
   PatentType,
@@ -23,15 +24,19 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import {
   artifactRef,
+  canonicalJson,
   FigureCapabilityError,
   FigureArtifactError,
+  figureAcceptanceRef,
   parseDrawingArtifactJson,
   readDrawingArtifactVersion,
+  resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
-import { relative, resolve } from 'node:path'
-import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { resolve } from 'node:path'
+import { ArtifactError, getArtifact, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
+import { resolveAcceptancePath } from './internal/acceptance-path.ts'
 import { buildFigureAcceptanceFile, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
 import {
   LegacyArtifactError,
@@ -62,6 +67,11 @@ export type VerifyPatentFigureDeps = {
   minFontMm?: number
   /** 验收文件 `generatedBy.version`；缺省为写出契约版本 `1`。 */
   toolVersion?: string
+  /**
+   * 审批校验能力；v2 验收写盘时用它校验 artifact 的 `semanticConfirmation`。
+   * 缺省时证据检查保持 `not_assessed`，正式门禁据此拒绝。
+   */
+  approvals?: () => ApprovalReceiptVerifier | undefined
 }
 
 /** 输入：待复核的 SVG 路径与标号净距。 */
@@ -86,8 +96,8 @@ export type VerifyPatentFigureInput = {
   /** 交付复核的申请类型：实用新型的照片发现升为阻断级。 */
   patent_type?: PatentType
   /**
-   * 验收文件输出路径；与 `artifact_ref`、`case_id` 同时给出时写 `figure-acceptance.json`。
-   * 未给出时只做量测，不落验收记录。
+   * 可选的验收文件副本路径；与 `artifact_ref`、`case_id` 同时给出时才额外写盘。
+   * 验收记录总会写入案卷的内容寻址存储并返回 `figure_acceptance@<64 位摘要>`。
    */
   acceptance_out?: string
   /** 已写入内容寻址存储的 `drawing_artifact@<64 位摘要>`；验收写盘时必填。 */
@@ -98,8 +108,10 @@ export type VerifyPatentFigureInput = {
 
 /** 验收文件写出回执。 */
 export type FigureAcceptanceReceipt = {
-  /** 工作区相对或绝对输出路径。 */
-  path: string
+  /** 内容寻址存储中的 `figure_acceptance@<64 位摘要>`；正式成文使用它。 */
+  ref: string
+  /** 工作区相对或绝对输出路径；只写存储时省略。 */
+  path?: string
   /** 验收文件的完整 `recordDigest`。 */
   recordDigest: string
   /** 验收记录指向的完整 artifact 引用。 */
@@ -196,7 +208,7 @@ const PARAMETERS = {
   },
   acceptance_out: {
     type: 'string',
-    description: '验收文件输出路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时写出；v1 只记录本次渲染复核；v2 另从 artifact 重算标注、分析、可复现与证据检查',
+    description: '可选的验收文件副本路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时额外写盘；验收记录总会写入案卷的内容寻址存储并返回 figure_acceptance@ 引用',
   },
   artifact_ref: {
     type: 'string',
@@ -259,7 +271,8 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
             type: 'object',
             additionalProperties: false,
             properties: {
-              path: { type: 'string', required: true },
+              ref: { type: 'string', required: true },
+              path: { type: 'string' },
               recordDigest: { type: 'string', required: true },
               artifactRef: { type: 'string', required: true },
             },
@@ -288,7 +301,8 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
             : [
               '',
               '## 验收文件',
-              `- 路径：${value.acceptance.path}`,
+              `- 引用：${value.acceptance.ref}`,
+              ...(value.acceptance.path === undefined ? [] : [`- 副本：${value.acceptance.path}`]),
               `- artifact：${value.acceptance.artifactRef}`,
               `- recordDigest：${value.acceptance.recordDigest}`,
               '- 标注与语义检查为未评估：本记录只支撑草稿证据链。',
@@ -315,10 +329,10 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
   const artifactRefArg = args.artifact_ref
   const caseId = args.case_id
   if (acceptanceOut !== undefined || artifactRefArg !== undefined || caseId !== undefined) {
-    if (acceptanceOut === undefined || artifactRefArg === undefined || caseId === undefined) {
+    if (artifactRefArg === undefined || caseId === undefined) {
       throw new PatentToolError(
         'invalid_tool_input',
-        'acceptance_out、artifact_ref 与 case_id 必须同时给出；缺一项就无法把验收记录绑定到唯一 artifact。',
+        'artifact_ref 与 case_id 必须同时给出；缺一项就无法把验收记录绑定到唯一 artifact。acceptance_out 只是可选的写盘副本。',
         { tool: 'verify_patent_figure' },
       )
     }
@@ -366,18 +380,19 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
       ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
     })
     : []
-  const acceptance = acceptanceOut !== undefined && artifactRefArg !== undefined && caseId !== undefined
+  const acceptance = artifactRefArg !== undefined && caseId !== undefined
     ? await writeAcceptanceRecord({
       cwd,
       ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
       caseId,
       artifactRef: artifactRefArg,
-      acceptanceOut,
+      ...(acceptanceOut === undefined ? {} : { acceptanceOut }),
       svg,
       report,
       toolVersion: deps.toolVersion ?? '1',
       ...(minFontMm === undefined ? {} : { minFontMm }),
       ...(clearanceMm === undefined ? {} : { textClearanceMm: clearanceMm }),
+      ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
     })
     : undefined
   return {
@@ -406,7 +421,8 @@ type WriteAcceptanceInput = {
   readonly workRoot?: string
   readonly caseId: string
   readonly artifactRef: string
-  readonly acceptanceOut: string
+  /** 可选的验收文件副本；未给出时只写内容寻址存储。 */
+  readonly acceptanceOut?: string
   readonly svg: string
   readonly report: RenderCheckReport
   readonly toolVersion: string
@@ -414,6 +430,8 @@ type WriteAcceptanceInput = {
   readonly minFontMm?: number
   /** 与渲染复核相同的标号净距；v2 重算必须使用同一判据。 */
   readonly textClearanceMm?: number
+  /** 审批校验能力；给出时校验 v2 的语义确认。 */
+  readonly approvals?: () => ApprovalReceiptVerifier | undefined
 }
 
 /**
@@ -425,7 +443,14 @@ type WriteAcceptanceInput = {
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
   const caseDir = input.workRoot === undefined
     ? resolveCaseDir(input.caseId, input.cwd)
-    : resolve(input.cwd, input.workRoot, input.caseId)
+    : ((): string => {
+      const workRoot = resolve(input.cwd, input.workRoot)
+      return resolveConfinedPath(resolve(workRoot, input.caseId), workRoot, '案卷目录', message => new PatentToolError(
+        'invalid_tool_input',
+        message,
+        { tool: 'verify_patent_figure' },
+      ))
+    })()
   let text: string
   try {
     text = (await getArtifact(caseDir, input.artifactRef)).text
@@ -472,12 +497,34 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
       generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
     })
-  const target = resolve(input.cwd, input.acceptanceOut)
-  await writeFigureAcceptanceFile(target, file)
-  const displayedPath = relative(input.cwd, target)
+  const ref = figureAcceptanceRef(file)
+  let stored
+  try {
+    stored = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(file))
+  } catch (error) {
+    /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
+    throw new PatentToolError(
+      'tool_execution_failed',
+      /* v8 ignore next -- 制品存储只以 Error 拒绝。 */
+      `验收记录写入内容寻址存储失败：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
+  /* v8 ignore next -- figureAcceptanceRef 与内容寻址存储使用同一 canonical JSON 摘要。 */
+  if (stored.ref !== ref) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `验收记录引用不一致：${ref} / ${stored.ref}`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
+  const target = input.acceptanceOut === undefined
+    ? undefined
+    : resolveAcceptancePath(input.acceptanceOut, input.cwd, caseDir, 'verify_patent_figure')
+  if (target !== undefined) await writeFigureAcceptanceFile(target, file)
   return {
-    /* v8 ignore next -- 成功写盘时 target 必须是文件，relative 不会为空。 */
-    path: displayedPath.length === 0 ? target : displayedPath,
+    ref,
+    ...(target === undefined ? {} : { path: target }),
     recordDigest: file.recordDigest,
     artifactRef: input.artifactRef,
   }
@@ -536,11 +583,13 @@ async function buildAcceptancePdirChecks(
   artifact: DrawingArtifact,
   input: WriteAcceptanceInput,
 ): Promise<FigureChecks> {
+  const approvals = input.approvals?.()
   try {
     return await buildPdirFigureChecks({
       caseDir,
       artifact,
       svgText: input.svg,
+      ...(approvals === undefined ? {} : { approvals }),
       renderOptions: {
         ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
         ...(input.textClearanceMm === undefined ? {} : { textClearanceMm: input.textClearanceMm }),

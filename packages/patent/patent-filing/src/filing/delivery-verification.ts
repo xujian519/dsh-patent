@@ -37,6 +37,8 @@ export type FigureDeliveryVerificationInput = {
   readonly docxPath: string
   /** `figure_acceptance@<64 位摘要>`；只接受内容寻址存储中的验收文件。 */
   readonly acceptanceRef: string
+  /** `build_patent_filing` 返回的交付引用；给出时必须与当前文件组合重算的引用一致。 */
+  readonly expectedDeliveryRef?: string | undefined
   /** 案号；与工作根一起定位案卷目录。 */
   readonly caseId?: string | undefined
   /** 验收文件含多图记录时选定图号。 */
@@ -112,6 +114,8 @@ export async function verifyFigureDelivery(
             docxSha256: manifest.docxSha256,
             manifestText: text,
             ...(manifest.pdfSha256 === undefined ? {} : { pdfSha256: manifest.pdfSha256 }),
+            ...(input.expectedDeliveryRef === undefined ? {} : { expectedDeliveryRef: input.expectedDeliveryRef }),
+            requireExpectedRef: input.gate === 'error',
           }, issues)
           if (recorded !== undefined) {
             deliveryArtifactRef = recorded.artifactRef
@@ -201,6 +205,9 @@ function previewDelivery(
     readonly docxSha256: string
     readonly manifestText: string
     readonly pdfSha256?: string
+    readonly expectedDeliveryRef?: string
+    /** 正式门禁下必须给出 build 返回的交付引用。 */
+    readonly requireExpectedRef: boolean
   },
   issues: FigureDeliveryIssue[],
 ): {
@@ -225,8 +232,23 @@ function previewDelivery(
       return undefined
     }
   }
+  const computed = artifactRef({ ...request.artifact, chain: { ...chain, ...additions } })
+  if (request.expectedDeliveryRef === undefined) {
+    if (request.requireExpectedRef) {
+      issues.push({
+        code: 'reference-missing',
+        message: '正式核验必须给出 build_patent_filing 返回的 figure_delivery_ref；否则无法区分成文时的交付链与事后重写的 DOCX/记录/PDF 组合',
+      })
+    }
+  } else if (computed !== request.expectedDeliveryRef) {
+    issues.push({
+      code: 'reference-mismatch',
+      message: `当前 DOCX、交付记录与 PDF 组合重算的交付引用 ${computed} 与成文返回的 ${request.expectedDeliveryRef} 不一致`,
+    })
+    return undefined
+  }
   return {
-    artifactRef: artifactRef({ ...request.artifact, chain: { ...chain, ...additions } }),
+    artifactRef: computed,
     manifestSha256,
     ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
   }

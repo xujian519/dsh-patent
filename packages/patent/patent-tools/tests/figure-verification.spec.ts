@@ -17,7 +17,7 @@ import type {
   PdirSemantic,
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
-import { putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { putContentAddressed, putApprovalReceipt, createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import {
   buildDrawingArtifactV2,
   buildLegacyDrawingArtifact,
@@ -36,6 +36,14 @@ import { createFigureCapabilityProviders } from '../src/figure/capabilities.ts'
 /** `FigureVerification` 按 artifact 重算 legacy v1 检查，并拒绝手写状态。 */
 
 const hex = (value: string): string => value.repeat(64)
+
+/** 测试用复核提供方：信任 `host` 签发的语义 receipt。 */
+function verification(options: { minFontMm?: number } = {}) {
+  return createFigureVerification({
+    ...options,
+    approvals: createApprovalReceiptVerifier({ trustedIssuers: ['host'] }),
+  })
+}
 
 function svg(body: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -121,6 +129,8 @@ type PdirSeedOptions = {
   readonly svgRef?: 'store' | 'file' | 'missing' | 'missing-file' | 'escape'
   /** Omit `geometryContent` from the artifact. */
   readonly withGeometry?: boolean
+  /** Write this text as a file-backed PDIR-G while declaring the canonical hash. */
+  readonly geometryFileText?: string
   /** Use a chain hash that does not match the SVG bytes. */
   readonly wrongSvgHash?: boolean
   /** Record one actual font file, making the environment reproducible. */
@@ -166,11 +176,20 @@ async function seedPdir(caseDir: string, options: PdirSeedOptions = {}) {
     }],
     anchors: [],
   })
-  const geometryContent: SourceContentRef = {
-    ref: (await putContentAddressed(caseDir, 'drawing_artifact', geometryText)).ref,
-    sha256: sha256Hex(geometryText),
-    mediaType: 'application/json',
-  }
+  const geometryContent: SourceContentRef = options.geometryFileText === undefined
+    ? {
+      ref: (await putContentAddressed(caseDir, 'drawing_artifact', geometryText)).ref,
+      sha256: sha256Hex(geometryText),
+      mediaType: 'application/json',
+    }
+    : (() => {
+      writeFileSync(join(caseDir, 'geometry.json'), options.geometryFileText)
+      return {
+        ref: 'geometry.json',
+        sha256: sha256Hex(geometryText),
+        mediaType: 'application/json',
+      } as const
+    })()
   const specText = '# 说明书\n\n壳体1与底座2固定连接。\n'
   const specSha = sha256Hex(specText)
   const specSource: SourceContentRef = {
@@ -221,14 +240,27 @@ async function seedPdir(caseDir: string, options: PdirSeedOptions = {}) {
       issues: [],
     }],
   }
+  const semanticDigest = caseSemanticDigest(basePdir)
+  const confirmationRef = options.confirmed === true
+    ? (await putApprovalReceipt(caseDir, {
+      version: 1,
+      caseId: caseDir as CaseId,
+      scope: 'figure-semantic',
+      decision: 'approved',
+      reviewer: 'tester',
+      reviewedAt: '2026-12-06T00:00:00.000Z',
+      issuer: 'host',
+      semanticDigest,
+    })).receiptRef
+    : undefined
   const pdir: PdirSemantic = options.confirmed === true
     ? {
       document: {
         ...basePdir.document,
         semanticConfirmation: {
           status: 'approved',
-          semanticDigest: caseSemanticDigest(basePdir),
-          approvalReceiptRef: `figure_review@${hex('a')}`,
+          semanticDigest,
+          approvalReceiptRef: confirmationRef as string,
         },
       },
       figures: basePdir.figures,
@@ -260,7 +292,7 @@ async function seedPdir(caseDir: string, options: PdirSeedOptions = {}) {
       ? {
         assessSemantics: () => Promise.resolve({
           semanticSupport: 'approved' as const,
-          approvalReceiptRef: `figure_review@${hex('a')}`,
+          approvalReceiptRef: confirmationRef as string,
         }),
       }
       : {}),
@@ -340,7 +372,7 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seed(caseDir)
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('passed')
       expect(result.issues.map(issue => issue.code)).toEqual([
@@ -365,7 +397,7 @@ describe('legacy figure verification', () => {
       })
       // generatedBy 只作展示：即使写着官方复核工具，检查仍按 artifact 重算。
       const forged = { ...record, generatedBy: { tool: 'verify_patent_figure', version: '9.9.9-forged' } }
-      const result = await createFigureVerification().verify({ caseDir, artifact, record: forged })
+      const result = await verification().verify({ caseDir, artifact, record: forged })
       expect(result.consistent).toBe(false)
       expect(result.issues).toContainEqual(expect.objectContaining({
         code: 'content-mismatch',
@@ -381,7 +413,7 @@ describe('legacy figure verification', () => {
     try {
       const { artifact, record } = await seed(caseDir)
       writeFileSync(join(caseDir, 'figure-input.json'), '{"svg":"changed"}')
-      await expect(createFigureVerification().verify({ caseDir, artifact, record }))
+      await expect(verification().verify({ caseDir, artifact, record }))
         .rejects.toMatchObject({ code: 'content-mismatch' })
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
@@ -397,7 +429,7 @@ describe('legacy figure verification', () => {
         numerals: [{ componentId: 'a', numeral: '1' }],
         writtenInput: { svg: svgText, numerals: [] },
       })
-      await expect(createFigureVerification().verify({ caseDir, artifact, record }))
+      await expect(verification().verify({ caseDir, artifact, record }))
         .rejects.toMatchObject({ code: 'content-mismatch' })
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
@@ -411,7 +443,7 @@ describe('legacy figure verification', () => {
         writtenInput: { numerals: [] },
         checks: artifact => buildLegacyFigureChecks(undefined, artifact),
       })
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('not_assessed')
       expect(result.issues.map(issue => issue.check)).toContain('renderCheck')
@@ -424,11 +456,34 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seedPdir(caseDir, { confirmed: true })
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('passed')
       expect(result.checks.evidenceCheck.status).toBe('passed')
       expect(result.checks.evidenceCheck.objects).toHaveLength(2)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves evidence not_assessed when no approval verifier is configured', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const { artifact, record } = await seedPdir(caseDir, { confirmed: true })
+      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      expect(result.checks.evidenceCheck.status).toBe('not_assessed')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a v2 artifact whose semantic receipt is not trusted', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const { artifact, record } = await seedPdir(caseDir, { confirmed: true })
+      await expect(createFigureVerification({
+        approvals: createApprovalReceiptVerifier({ trustedIssuers: ['other-host'] }),
+      }).verify({ caseDir, artifact, record })).rejects.toMatchObject({ code: 'receipt-untrusted-issuer' })
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
@@ -449,7 +504,7 @@ describe('legacy figure verification', () => {
         },
       }
       await expectCode(
-        createFigureVerification().verify({ caseDir, artifact: stale, record }),
+        verification().verify({ caseDir, artifact: stale, record }),
         'content-mismatch',
       )
     } finally {
@@ -461,7 +516,7 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seedPdir(caseDir, { withSvg: false })
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('not_assessed')
       expect(result.checks.evidenceCheck.status).toBe('not_assessed')
@@ -475,7 +530,7 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seedPdir(caseDir, { svgRef: 'file', fonts: true })
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('passed')
     } finally {
@@ -487,7 +542,7 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seedPdir(caseDir, { wrongSvgHash: true })
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('not_assessed')
     } finally {
@@ -499,7 +554,7 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seedPdir(caseDir, { svgRef: 'missing' })
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.checks.renderCheck.status).toBe('not_assessed')
     } finally {
@@ -512,7 +567,7 @@ describe('legacy figure verification', () => {
     try {
       const { artifact, record } = await seedPdir(caseDir, { withGeometry: false })
       expect(artifact.geometryContent).toBeUndefined()
-      const result = await createFigureVerification().verify({ caseDir, artifact, record })
+      const result = await verification().verify({ caseDir, artifact, record })
       expect(result.consistent).toBe(true)
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
@@ -524,7 +579,7 @@ describe('legacy figure verification', () => {
       const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
       try {
         const { artifact, record } = await seedPdir(caseDir, { svgRef })
-        const result = await createFigureVerification().verify({ caseDir, artifact, record })
+        const result = await verification().verify({ caseDir, artifact, record })
         expect(result.consistent).toBe(true)
         expect(result.checks.renderCheck.status).toBe('not_assessed')
       } finally {
@@ -537,7 +592,7 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       await expectCode(
-        createFigureVerification().verify({
+        verification().verify({
           caseDir,
           artifact: { version: 2 } as never,
           record: {} as never,
@@ -554,13 +609,13 @@ describe('legacy figure verification', () => {
     try {
       const emptyChecks = () => buildLegacyFigureChecks(undefined)
       const invalid = await seed(caseDir, { inputText: '{', checks: emptyChecks })
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: invalid.artifact,
         record: invalid.record,
       }), 'content-mismatch')
       const array = await seed(caseDir, { inputText: '[]', checks: emptyChecks })
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: array.artifact,
         record: array.record,
@@ -569,7 +624,7 @@ describe('legacy figure verification', () => {
         writtenInput: { svg: 1, numerals: [] },
         checks: emptyChecks,
       })
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: nonString.artifact,
         record: nonString.record,
@@ -583,14 +638,14 @@ describe('legacy figure verification', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seed(caseDir, { storeInput: true })
-      const ok = await createFigureVerification().verify({ caseDir, artifact, record })
+      const ok = await verification().verify({ caseDir, artifact, record })
       expect(ok.consistent).toBe(true)
       const storedPath = join(caseDir, 'artifacts', `${artifact.inputContent.ref}.json`)
       chmodSync(storedPath, 0o644)
       writeFileSync(storedPath, '{"tampered":true}')
-      await expectCode(createFigureVerification().verify({ caseDir, artifact, record }), 'content-mismatch')
+      await expectCode(verification().verify({ caseDir, artifact, record }), 'content-mismatch')
       unlinkSync(storedPath)
-      await expectCode(createFigureVerification().verify({ caseDir, artifact, record }), 'artifact-unreadable')
+      await expectCode(verification().verify({ caseDir, artifact, record }), 'artifact-unreadable')
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
@@ -615,12 +670,12 @@ describe('legacy figure verification', () => {
       })
       const outside = artifactWithInput('../outside.json')
       const missing = artifactWithInput('missing.json')
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: outside,
         record: {} as never,
       }), 'content-mismatch')
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: missing,
         record: {} as never,
@@ -643,7 +698,7 @@ describe('legacy figure verification', () => {
         { numerals: [], minFontMm: 'x' },
       ]) {
         const seeded = await seed(caseDir, { writtenInput, checks: emptyChecks })
-        await expectCode(createFigureVerification().verify({
+        await expectCode(verification().verify({
           caseDir,
           artifact: seeded.artifact,
           record: seeded.record,
@@ -653,7 +708,7 @@ describe('legacy figure verification', () => {
         inputText: '{"numerals":[],"minFontMm":1e999}',
         checks: emptyChecks,
       })
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: infinite.artifact,
         record: infinite.record,
@@ -678,7 +733,7 @@ describe('legacy figure verification', () => {
         writtenInput: { svg: svgText, numerals, textClearanceMm: 1.5, minFontMm: 4 },
         renderOptions: { textClearanceMm: 1.5, minFontMm: 4 },
       })
-      const result = await createFigureVerification().verify({
+      const result = await verification().verify({
         caseDir,
         artifact: withOptions.artifact,
         record: withOptions.record,
@@ -695,7 +750,7 @@ describe('legacy figure verification', () => {
         writtenInput: { svg: svgText, numerals: duplicateNumerals },
         renderOptions: {},
       })
-      const same = await createFigureVerification().verify({
+      const same = await verification().verify({
         caseDir,
         artifact: duplicates.artifact,
         record: duplicates.record,
@@ -706,7 +761,7 @@ describe('legacy figure verification', () => {
         writtenInput: {},
         checks: artifact => buildLegacyFigureChecks(undefined, artifact),
       })
-      const other = await createFigureVerification().verify({
+      const other = await verification().verify({
         caseDir,
         artifact: noNumerals.artifact,
         record: noNumerals.record,
@@ -724,7 +779,7 @@ describe('legacy figure verification', () => {
         chainText: svg('<text x="1" y="1">other</text>'),
         checks: () => buildLegacyFigureChecks(undefined),
       })
-      await expectCode(createFigureVerification().verify({
+      await expectCode(verification().verify({
         caseDir,
         artifact: seeded.artifact,
         record: seeded.record,
@@ -739,7 +794,12 @@ describe('figure capability providers', () => {
   it('exposes the four providers', () => {
     const providers = createFigureCapabilityProviders({ trustedIssuers: ['host'] })
     const withFont = createFigureCapabilityProviders({ trustedIssuers: ['host'], minFontMm: 10 })
+    const withSignature = createFigureCapabilityProviders({
+      trustedIssuers: ['host'],
+      signatureKey: 'deployment-secret',
+    })
     expect(withFont.verification).toBeDefined()
+    expect(withSignature.approvals).toBeDefined()
     expect(Object.keys(providers).sort()).toEqual(['approvals', 'artifacts', 'deliveries', 'verification'])
     expect(Object.keys(providers.approvals)).toEqual(['verify'])
     expect(Object.keys(providers.artifacts)).toEqual(['read'])
@@ -805,6 +865,19 @@ describe('v2 PDIR check builder', () => {
     }
   })
 
+  it('rejects a file-backed PDIR-G whose bytes do not match the declared hash', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const { artifact, record } = await seedPdir(caseDir, {
+        geometryFileText: JSON.stringify({ figureId: 'fig-1', widthMm: 1, heightMm: 1, elements: [], anchors: [] }),
+      })
+      await expect(verification().verify({ caseDir, artifact, record }))
+        .rejects.toMatchObject({ code: 'content-mismatch' })
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('maps malformed PDIR-G to a capability error', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-pdir-checks-'))
     try {
@@ -825,7 +898,7 @@ describe('v2 PDIR check builder', () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {
       const { artifact, record } = await seedPdir(caseDir, { confirmed: true })
-      const result = await createFigureVerification({ minFontMm: 10 }).verify({ caseDir, artifact, record })
+      const result = await verification({ minFontMm: 10 }).verify({ caseDir, artifact, record })
       expect(result.checks.renderCheck.status).toBe('failed')
       expect(result.checks.renderCheck.findings.map(finding => finding.check)).toContain('font-below-minimum')
     } finally {

@@ -22,6 +22,8 @@ import { createFigureVerification } from './verification.ts'
 export type FigureCapabilityProviderOptions = {
   /** 可信审批签发方；不在其中的 receipt 一律拒绝。 */
   readonly trustedIssuers: readonly string[]
+  /** 部署签名密钥；给出时审批信封必须带有效 HMAC 签名。 */
+  readonly signatureKey?: string
   /** 部署内控的字高下限（毫米）；复核必须与验收写盘使用同一判据。 */
   readonly minFontMm?: number
 }
@@ -103,12 +105,17 @@ export function createFigureDeliveryRecorder(): FigureDeliveryRecorder {
 export function createFigureCapabilityProviders(
   options: FigureCapabilityProviderOptions,
 ): FigureCapabilityProviders {
+  const approvals = createApprovalReceiptVerifier({
+    trustedIssuers: options.trustedIssuers,
+    ...(options.signatureKey === undefined ? {} : { signatureKey: options.signatureKey }),
+  })
   return {
-    verification: createFigureVerification(
-      options.minFontMm === undefined ? {} : { minFontMm: options.minFontMm },
-    ),
+    verification: createFigureVerification({
+      ...(options.minFontMm === undefined ? {} : { minFontMm: options.minFontMm }),
+      approvals,
+    }),
     artifacts: createAcceptanceArtifactReader(),
-    approvals: createApprovalReceiptVerifier({ trustedIssuers: options.trustedIssuers }),
+    approvals,
     deliveries: createFigureDeliveryRecorder(),
   }
 }

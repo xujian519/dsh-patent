@@ -24,7 +24,6 @@ import {
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { extractFigureSemantics } from '../src/figure/semantics/extract.ts'
 import { buildEvidenceCheck } from '../src/figure/evidence/check.ts'
-import { enforceFigureEvidence } from '../src/figure/evidence/enforce.ts'
 import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
 import {
   approveSemanticPdir,
@@ -140,15 +139,6 @@ describe('真实原文与语义审批', () => {
         sourceIntegrity: 'passed',
         semanticSupport: 'not_assessed',
       })
-
-      const enforcement = enforceFigureEvidence({
-        planning: 'ir',
-        pdir: mutated,
-        evidenceCheck: report,
-      })
-      expect(enforcement.status).toBe('failed')
-      expect(enforcement.renderable).toEqual([])
-      expect(enforcement.blocked).toHaveLength(report.objects.length)
     })
   })
 })

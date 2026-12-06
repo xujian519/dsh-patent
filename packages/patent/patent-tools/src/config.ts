@@ -14,7 +14,6 @@ import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS } from './figure/inkscape-renderer.t
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS } from './figure/freecad-renderer.ts'
 import type { FigureRendererMode } from './figure/render-selector.ts'
 import type { FigureTargetOffice } from './figure/office-profile.ts'
-import type { FigurePlanningMode } from './figure/evidence/enforce.ts'
 
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
 export interface Config {
@@ -87,12 +86,6 @@ export interface Config {
    * `sandboxPolicy.workspaceRoot`。缺省目录不存在时只用内置基线；显式配置的目录不可读时体例解析失败。
    */
   figureStyleDir?: string
-  /**
-   * 附图通路：`legacy` 保持调用方直接给 `figure_type` 的旧 JSON 通路；`ir` 选择
-   * PDIR 通路，出图前按逐对象证据强制，缺证据、来源失败或语义未批的对象不渲染。
-   * 缺省 `legacy`；M4 删除旧通路后本开关随之删除。
-   */
-  figurePlanning?: FigurePlanningMode
   /** 化学结构索引文件。绝对路径原样使用；相对路径以及缺省的 `.sati/chemistry-index.json` 相对于 `sandboxPolicy.workspaceRoot`。没有工作区根时插件加载失败。 */
   chemistryIndexFile?: string
   /** Graphviz dot 可执行路径覆盖；默认自动探测（候选路径 + PATH）。 */
@@ -207,6 +200,12 @@ export interface Config {
    */
   figureApprovalIssuer?: string
   /**
+   * 附图审批 receipt 的部署签名密钥。给出时 `record_figure_review` 用 HMAC-SHA256
+   * 签名 receipt，校验方拒绝缺失或签名不符的信封。密钥必须放在模型不可读的部署
+   * 配置里（环境变量或工作区外的配置），不能写进案卷或工作区文件。
+   */
+  figureApprovalKey?: string
+  /**
    * 在插件的服务领域内发布 `patentFigureCapabilities`，供同一领域内的
    * `patent-filing` 在成文前重算附图证据。未发布时成文按 `figureEvidenceGate`
    * 报 `setup_required` 或提示。默认不发布，与只注册工具的部署保持兼容。
@@ -291,7 +290,6 @@ export const Config: z<Config> = z.object({
   figureIndexFile: z.string(),
   figureNumeralsFile: z.string(),
   figureStyleDir: z.string(),
-  figurePlanning: z.union(['legacy', 'ir']).default('legacy'),
   chemistryIndexFile: z.string(),
   graphvizExecutable: z.string(),
   graphvizRenderTimeoutMs: z.number().step(1).min(1).default(DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS),
@@ -316,6 +314,7 @@ export const Config: z<Config> = z.object({
   inkscapeRenderTimeoutMs: z.number().step(1).min(1).default(DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS),
   approveStageGates: z.boolean(),
   figureApprovalIssuer: z.string(),
+  figureApprovalKey: z.string(),
   provideFigureCapabilities: z.boolean().default(false),
   workbenchBaseUrl: z.string(),
   workbenchCaseRoot: z.string(),

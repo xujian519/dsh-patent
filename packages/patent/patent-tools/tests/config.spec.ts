@@ -65,18 +65,6 @@ describe('Config 渲染预算', () => {
   })
 })
 
-describe('Config 附图规划通路', () => {
-  it('缺省 legacy，显式 ir 可切换', () => {
-    expect(Config({}).figurePlanning).toBe('legacy')
-    expect(Config({ figurePlanning: 'ir' }).figurePlanning).toBe('ir')
-    expect(Config({ figurePlanning: 'legacy' }).figurePlanning).toBe('legacy')
-  })
-
-  it('拒绝未知通路', () => {
-    expect(() => Config({ figurePlanning: 'pdir' } as never)).toThrow()
-  })
-})
-
 describe('Config 引线标号净距', () => {
   it('缺省不设置：放置与复核都不判定', () => {
     const config = Config({})

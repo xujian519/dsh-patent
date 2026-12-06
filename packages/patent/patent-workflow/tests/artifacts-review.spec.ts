@@ -70,6 +70,36 @@ describe('approval receipt storage', () => {
 })
 
 describe('approval receipt verifier', () => {
+  it('rejects a signed receipt when the verifier key differs', async () => {
+    await withCase(async (caseDir) => {
+      const envelope = await putApprovalReceipt(caseDir, receipt(), 'signing-key')
+      const verifier = createApprovalReceiptVerifier({
+        trustedIssuers: TRUSTED,
+        signatureKey: 'other-key',
+      })
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: envelope.receiptRef,
+        caseId,
+        expected: { scope: 'figure-semantic', semanticDigest: digest('a') },
+      })).rejects.toMatchObject({ code: 'receipt-untrusted-issuer' })
+    })
+  })
+
+  it('maps a direct signature mismatch to an untrusted receipt', async () => {
+    await withCase(async (caseDir) => {
+      const envelope = await putApprovalReceipt(caseDir, receipt(), 'signing-key')
+      expect(() => verifyApprovalReceipt(
+        { trustedIssuers: TRUSTED, signatureKey: 'other-key' },
+        {
+          caseId,
+          envelope,
+          expected: { scope: 'figure-semantic', semanticDigest: digest('a') },
+        },
+      )).toThrow(/签名/)
+    })
+  })
+
   it('reads the stored receipt and accepts a matching approved receipt', async () => {
     await withCase(async (caseDir) => {
       const envelope = await putApprovalReceipt(caseDir, receipt())

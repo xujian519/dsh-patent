@@ -242,8 +242,10 @@ async function generateSingleFigure(
   /* v8 ignore next -- apply() always injects outputDir; the cwd-relative default stays for standalone library callers */
   await mkdir(outputDir, { recursive: true })
   // 正式 artifact 构建读取同一份规范化输入；写盘后把相对/绝对路径与摘要返回给模型。
+  // 文件名与渲染产物同口径净化，避免模型给的 `../` 或路径分隔符把写入带出输出目录。
   const figureInputText = canonicalJson({ figure_number: figureNumber, ...normalized })
-  const figureInputAbsolutePath = join(outputDir, `${normalized.filename ?? `fig${String(figureNumber)}`}.figure-input.json`)
+  const figureInputStem = sanitizeDotFilename(normalized.filename ?? `fig${String(figureNumber)}`)
+  const figureInputAbsolutePath = join(outputDir, `${figureInputStem}.figure-input.json`)
   await writeFile(figureInputAbsolutePath, figureInputText, 'utf8')
   const rendered = await renderSingleFigure(normalized, {
     context,

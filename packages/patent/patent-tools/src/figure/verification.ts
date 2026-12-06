@@ -19,6 +19,7 @@ import {
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  ApprovalReceiptVerifier,
   DrawingArtifact,
   FigureChecks,
   FigureCheckName,
@@ -61,6 +62,11 @@ type LegacyFigureInput = {
 export type FigureVerificationOptions = {
   /** 部署内控的字高下限（毫米，Config.figureMinFontMm）；缺省不判该判据。 */
   readonly minFontMm?: number
+  /**
+   * 审批校验能力；给出时 v2 证据检查会校验 `semanticConfirmation` 的 receipt。
+   * 缺省时证据检查保持 `not_assessed`，正式门禁据此拒绝。
+   */
+  readonly approvals?: ApprovalReceiptVerifier
 }
 
 /**
@@ -114,6 +120,7 @@ async function verifyPdir(
     caseDir,
     artifact,
     ...(options.minFontMm === undefined ? {} : { renderOptions: { minFontMm: options.minFontMm } }),
+    ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
   })
 }
 

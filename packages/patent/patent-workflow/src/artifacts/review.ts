@@ -14,6 +14,7 @@ import {
   assertApprovalReceiptEnvelope,
   canonicalJson,
   receiptRef,
+  signApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalExpectation,
@@ -23,6 +24,7 @@ import type {
   ApprovalVerificationRequest,
   ApprovalVerificationResult,
   CaseId,
+  SignedApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact, parseArtifactRef, putContentAddressed } from './store.ts'
 
@@ -30,12 +32,20 @@ import { ArtifactError, getArtifact, parseArtifactRef, putContentAddressed } fro
 export type ApprovalReceiptVerifierOptions = {
   /** 可信签发方标识；不在其中的 receipt 一律拒绝。 */
   readonly trustedIssuers: readonly string[]
+  /**
+   * 部署签名密钥；给出时 receipt 必须带有效 HMAC 签名。
+   *
+   * 签发方字符串会写进 receipt，模型也能读到；只有部署密钥不在工作区时，签名才能
+   * 阻止模型手写 `figure_review@<摘要>` 冒充审批。
+   */
+  readonly signatureKey?: string
 }
 
 /**
  * 写入一份审批 receipt，并返回以其内容摘要为 ref 的信封。
  * @param caseDir - 案件根目录（绝对路径）。
  * @param receipt - 宿主审批服务放行后构造的 canonical receipt。
+ * @param signatureKey - 部署签名密钥；给出时把签名一并写入存储。
  * @returns 可按 `figure_review@<64 位摘要>` 读取的信封。
  * @throws ApprovalReceiptError 内容不合法。
  * @throws ArtifactError 制品写入失败。
@@ -43,10 +53,14 @@ export type ApprovalReceiptVerifierOptions = {
 export async function putApprovalReceipt(
   caseDir: string,
   receipt: ApprovalReceipt,
+  signatureKey?: string,
 ): Promise<ApprovalReceiptEnvelope> {
-  assertApprovalReceipt(receipt)
-  const stored = await putContentAddressed(caseDir, 'figure_review', canonicalJson(receipt))
-  const expected = receiptRef(receipt)
+  const storedReceipt: SignedApprovalReceipt = signatureKey === undefined
+    ? receipt
+    : signApprovalReceipt(receipt, signatureKey)
+  assertApprovalReceipt(storedReceipt)
+  const stored = await putContentAddressed(caseDir, 'figure_review', canonicalJson(storedReceipt))
+  const expected = receiptRef(storedReceipt)
   /* v8 ignore if -- canonicalJson and receiptRef hash the same payload; the branch guards a storage regression */
   if (stored.ref !== expected) {
     throw new ApprovalReceiptError(
@@ -54,18 +68,23 @@ export async function putApprovalReceipt(
       `审批 receipt 存储引用 ${stored.ref} 与内容摘要 ${expected} 不一致`,
     )
   }
-  return { version: 1, receiptRef: expected, receipt }
+  return { version: 1, receiptRef: expected, receipt: storedReceipt }
 }
 
 /**
  * 读取并校验一份审批信封。
  * @param caseDir - 案件根目录（绝对路径）。
  * @param ref - `figure_review@<64 位摘要>`。
+ * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
  * @returns 已校验的信封。
  * @throws ArtifactError 引用无效、文件缺失或字节被改动。
- * @throws ApprovalReceiptError 内容不是合法 receipt，或与引用不符。
+ * @throws ApprovalReceiptError 内容不是合法 receipt、与引用不符或签名无效。
  */
-export async function readApprovalReceipt(caseDir: string, ref: string): Promise<ApprovalReceiptEnvelope> {
+export async function readApprovalReceipt(
+  caseDir: string,
+  ref: string,
+  signatureKey?: string,
+): Promise<ApprovalReceiptEnvelope> {
   const parsed = parseArtifactRef(ref)
   if (parsed.name !== 'figure_review') {
     throw new ArtifactError('invalid-name', `审批信封引用必须以 figure_review 开头：${ref}`)
@@ -80,8 +99,12 @@ export async function readApprovalReceipt(caseDir: string, ref: string): Promise
   if (typeof receipt !== 'object' || receipt === null || Array.isArray(receipt)) {
     throw new ApprovalReceiptError('shape-invalid', `审批信封 ${ref} 必须是 JSON 对象`)
   }
-  const envelope: ApprovalReceiptEnvelope = { version: 1, receiptRef: ref, receipt: receipt as ApprovalReceipt }
-  assertApprovalReceiptEnvelope(envelope)
+  const envelope: ApprovalReceiptEnvelope = {
+    version: 1,
+    receiptRef: ref,
+    receipt: receipt as SignedApprovalReceipt,
+  }
+  assertApprovalReceiptEnvelope(envelope, signatureKey)
   return envelope
 }
 
@@ -100,7 +123,7 @@ export function createApprovalReceiptVerifier(
     async verify(request: ApprovalVerificationRequest): Promise<ApprovalVerificationResult> {
       let envelope: ApprovalReceiptEnvelope
       try {
-        envelope = await readApprovalReceipt(request.caseDir, request.receiptRef)
+        envelope = await readApprovalReceipt(request.caseDir, request.receiptRef, options.signatureKey)
       } catch (error) {
         throw receiptReadFailure(request.receiptRef, error)
       }
@@ -139,7 +162,7 @@ export function verifyApprovalReceipt(
 ): ApprovalVerificationResult {
   const envelope = request.envelope
   try {
-    assertApprovalReceiptEnvelope(envelope)
+    assertApprovalReceiptEnvelope(envelope, options.signatureKey)
   } catch (error) {
     throw receiptFailure(error)
   }
@@ -179,7 +202,8 @@ export function verifyApprovalReceipt(
  */
 function receiptReadFailure(ref: string, error: unknown): FigureCapabilityError {
   if (error instanceof ApprovalReceiptError) {
-    return new FigureCapabilityError('invalid-input', `审批信封 ${ref} 不可用：${error.message}`)
+    const code = error.code === 'signature-invalid' ? 'receipt-untrusted-issuer' : 'invalid-input'
+    return new FigureCapabilityError(code, `审批信封 ${ref} 不可用：${error.message}`)
   }
   /* v8 ignore else -- readApprovalReceipt only throws ApprovalReceiptError or ArtifactError */
   if (error instanceof ArtifactError) {
@@ -222,7 +246,9 @@ function digestsMatch(receipt: ApprovalReceipt, expected: ApprovalExpectation): 
 function receiptFailure(error: unknown): FigureCapabilityError {
   /* v8 ignore else -- assertApprovalReceiptEnvelope only throws ApprovalReceiptError */
   if (error instanceof ApprovalReceiptError) {
-    const code = error.code === 'receipt-ref-mismatch' ? 'receipt-ref-mismatch' : 'invalid-input'
+    const code = error.code === 'receipt-ref-mismatch'
+      ? 'receipt-ref-mismatch'
+      : error.code === 'signature-invalid' ? 'receipt-untrusted-issuer' : 'invalid-input'
     return new FigureCapabilityError(code, error.message)
   }
   /* v8 ignore next -- unreachable by the assert's contract */

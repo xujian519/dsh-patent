@@ -9,12 +9,11 @@
  */
 
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
-import { approvalCaseId, parseFigureAcceptanceJson } from '@deepseek-ai/dsh-patent-core'
+import { approvalCaseId, canonicalJson, figureAcceptanceRef, parseFigureAcceptanceJson } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceipt, ApprovalScope } from '@deepseek-ai/dsh-patent-core'
-import { putApprovalReceipt } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { getArtifact, putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
@@ -22,6 +21,7 @@ import { applyApprovalReceipt, writeFigureAcceptanceFile } from '../figure/accep
 import { figurePlanDigest, readFigurePlanDraft } from '../figure/plan.ts'
 import type { FigurePlanDraft } from '../figure/plan.ts'
 import type { ApprovalFace } from './internal/approval-gate.ts'
+import { resolveAcceptancePath } from './internal/acceptance-path.ts'
 import { resolveCaseDir } from './internal/workflow-helpers.ts'
 
 /** 依赖注入；签发方与审批服务由宿主组合点提供。 */
@@ -32,6 +32,11 @@ export type RecordFigureReviewDeps = {
    * 本部署的签发方标识；未配置时工具报 `setup_required`。模型输入不能覆盖它。
    */
   issuer?: string
+  /**
+   * 本部署的审批签名密钥；给出时 receipt 带 HMAC-SHA256 签名，校验方拒绝未签名信封。
+   * 密钥必须来自模型不可读的部署配置。
+   */
+  approvalKey?: string
   /** 惰性解析审批服务；未挂载时同样报 `setup_required`。 */
   approval?: () => ApprovalFace | undefined
   /** 可注入的审批时间，测试用；缺省取当前时间。 */
@@ -62,6 +67,8 @@ export type RecordFigureReviewInput = {
   evidence_digest?: string
   /** 验收文件路径；给出时把 receiptRef 写回该文件的选定图记录。 */
   acceptance_out?: string
+  /** 验收文件的内容寻址引用 `figure_acceptance@<64 位摘要>`；与 acceptance_out 二选一。 */
+  acceptance_ref?: string
   /** 验收文件含多图记录时用于选定图号。 */
   figure_number?: number
 }
@@ -78,7 +85,10 @@ export type RecordFigureReviewOutput = {
   reviewer: string
   reviewed_at: string
   acceptance?: {
-    path: string
+    /** 回填后的新 `figure_acceptance@<64 位摘要>`；正式成文使用它。 */
+    ref: string
+    /** 写盘副本的工作区相对或绝对路径；只写存储时省略。 */
+    path?: string
     recordDigest: string
     approvalReceiptRef: string
   }
@@ -186,7 +196,7 @@ const DESCRIPTION = [
   '- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。',
   '- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。',
   '',
-  '非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，并重算记录与文件摘要；多图文件用 figure_number 选图。规划、语义与证据审批都不接受 acceptance_out，其引用应与对应对象一起保存。验收文件路径位于工作区。',
+  '非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。',
   '',
   '签发方由部署配置决定，模型不能指定；手写 JSON 或普通文件写入不构成审批证据。审批被拒、取消或没有可用的审批服务时，本工具失败，不产生 receipt。',
 ].join('\n')
@@ -208,6 +218,7 @@ const PARAMETERS = {
   delivered_svg_sha256: { type: 'string', description: 'scope=figure-delivery 时必填：实际呈现给审批人的 SVG 完整哈希' },
   evidence_digest: { type: 'string', description: 'scope=evidence-confirmation 时必填：canonical EvidenceRef 的完整摘要' },
   acceptance_out: { type: 'string', description: '验收文件路径；给出时把 receiptRef 写回选定图记录' },
+  acceptance_ref: { type: 'string', description: '验收文件的内容寻址引用 figure_acceptance@<64 位摘要>；与 acceptance_out 二选一' },
   figure_number: { type: 'integer', description: '验收文件含多图记录时的目标图号' },
 } satisfies ParameterSchemaSpec
 
@@ -241,7 +252,8 @@ export function createRecordFigureReviewTool(deps: RecordFigureReviewDeps = {}):
             type: 'object',
             additionalProperties: false,
             properties: {
-              path: { type: 'string', required: true },
+              ref: { type: 'string', required: true },
+              path: { type: 'string' },
               recordDigest: { type: 'string', required: true },
               approvalReceiptRef: { type: 'string', required: true },
             },
@@ -257,7 +269,7 @@ export function createRecordFigureReviewTool(deps: RecordFigureReviewDeps = {}):
           ...(value.plan_digest === undefined ? [] : [`- 规划摘要：${value.plan_digest}`]),
           ...(value.acceptance === undefined
             ? []
-            : [`- 验收文件：${value.acceptance.path}（recordDigest ${value.acceptance.recordDigest}）`]),
+            : [`- 验收文件：${value.acceptance.ref}${value.acceptance.path === undefined ? '' : `（副本 ${value.acceptance.path}）`}（recordDigest ${value.acceptance.recordDigest}）`]),
         ].join('\n'),
       }],
     },
@@ -279,6 +291,8 @@ type PreparedReview =
     readonly deliveredSvgSha256: string
     /** 仅交付审批可回填单图验收记录。 */
     readonly acceptanceOut?: string
+    /** 内容寻址的验收文件引用；与 acceptanceOut 二选一。 */
+    readonly acceptanceRef?: string
   }
 
 /**
@@ -343,9 +357,10 @@ async function recordFigureReview(
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
   const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer
   const receipt = buildReceipt(args, prepared, issuer, reviewer, reviewedAt)
-  const envelope = await putApprovalReceipt(caseDir, receipt)
-  const acceptance = prepared.scope === 'figure-delivery' && prepared.acceptanceOut !== undefined
-    ? await updateAcceptance(args, prepared.acceptanceOut, cwd, envelope.receiptRef, prepared.artifactDigest)
+  const envelope = await putApprovalReceipt(caseDir, receipt, deps.approvalKey)
+  const acceptance = prepared.scope === 'figure-delivery'
+    && (prepared.acceptanceOut !== undefined || prepared.acceptanceRef !== undefined)
+    ? await updateAcceptance(args, prepared, cwd, caseDir, envelope.receiptRef, prepared.artifactDigest)
     : undefined
   return {
     case_id: args.case_id,
@@ -372,10 +387,17 @@ async function recordFigureReview(
 function prepareReview(args: RecordFigureReviewInput): PreparedReview {
   validateScopeDigests(args)
   if (args.scope === 'figure-plan') return preparePlan(args)
-  if (args.scope !== 'figure-delivery' && args.acceptance_out !== undefined) {
+  if (args.acceptance_out !== undefined && args.acceptance_ref !== undefined) {
     throw new PatentToolError(
       'invalid_tool_input',
-      `scope=${args.scope} 不接受 acceptance_out：只有 figure-delivery receipt 可以回填单图验收记录。`,
+      'acceptance_out 与 acceptance_ref 只能给出一个：前者写盘副本，后者读内容寻址存储。',
+      { tool: 'record_figure_review' },
+    )
+  }
+  if (args.scope !== 'figure-delivery' && (args.acceptance_out !== undefined || args.acceptance_ref !== undefined)) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `scope=${args.scope} 不接受 acceptance_out/acceptance_ref：只有 figure-delivery receipt 可以回填单图验收记录。`,
       { tool: 'record_figure_review' },
     )
   }
@@ -391,6 +413,7 @@ function prepareReview(args: RecordFigureReviewInput): PreparedReview {
         semanticDigest: requiredDigest(args, 'semantic_digest'),
         deliveredSvgSha256: requiredDigest(args, 'delivered_svg_sha256'),
         ...(args.acceptance_out === undefined ? {} : { acceptanceOut: args.acceptance_out }),
+        ...(args.acceptance_ref === undefined ? {} : { acceptanceRef: args.acceptance_ref }),
       }
   }
 }
@@ -402,10 +425,10 @@ function prepareReview(args: RecordFigureReviewInput): PreparedReview {
  * @throws PatentToolError 缺少规划、规划不合法、案件不一致或回填了验收记录。
  */
 function preparePlan(args: RecordFigureReviewInput): PreparedReview {
-  if (args.acceptance_out !== undefined) {
+  if (args.acceptance_out !== undefined || args.acceptance_ref !== undefined) {
     throw new PatentToolError(
       'invalid_tool_input',
-      '规划审批不接受 acceptance_out：figure-plan receipt 只绑定 FigurePlan，不等于单图语义或交付获批；请把引用与规划一起保存。',
+      '规划审批不接受 acceptance_out/acceptance_ref：figure-plan receipt 只绑定 FigurePlan，不等于单图语义或交付获批；请把引用与规划一起保存。',
       { tool: 'record_figure_review' },
     )
   }
@@ -598,32 +621,49 @@ function refusal(outcome: ApprovalOutcome, policy: 'ask' | 'never'): PatentToolE
 }
 
 /**
- * 把 receiptRef 写回验收文件，并重算记录与文件摘要。
+ * 把 receiptRef 写回验收文件，重算记录与文件摘要，并写入内容寻址存储。
  * @param args - 工具入参。
- * @param acceptanceOut - 已确认给出的验收文件路径。
+ * @param prepared - 已确认的交付审批请求，提供 acceptanceOut 或 acceptanceRef。
  * @param cwd - 路径基准。
+ * @param caseDir - 案卷目录；内容寻址存储的根。
  * @param receiptRef - 已写入存储的引用。
  * @param expectedArtifactDigest - 交付 receipt 绑定的 artifact 摘要。
- * @returns 验收文件回执。
+ * @returns 新验收文件引用与可选副本路径。
  * @throws PatentToolError 验收文件不可读、目标记录不符，或写盘失败。
  */
 async function updateAcceptance(
   args: RecordFigureReviewInput,
-  acceptanceOut: string,
+  prepared: Extract<PreparedReview, { scope: 'figure-delivery' }>,
   cwd: string,
+  caseDir: string,
   receiptRef: string,
   expectedArtifactDigest: string,
 ): Promise<NonNullable<RecordFigureReviewOutput['acceptance']>> {
-  const path = resolve(cwd, acceptanceOut)
   let text: string
-  try {
-    text = await readFile(path, 'utf8')
-  } catch (error) {
-    throw new PatentToolError(
-      'file_not_found',
-      `读取验收文件 ${path} 失败：${errorMessage(error)}`,
-      { tool: 'record_figure_review' },
-    )
+  let path: string | undefined
+  if (prepared.acceptanceRef !== undefined) {
+    try {
+      text = (await getArtifact(caseDir, prepared.acceptanceRef)).text
+    } catch (error) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `读取验收文件 ${prepared.acceptanceRef} 失败：${errorMessage(error)}`,
+        { tool: 'record_figure_review' },
+      )
+    }
+  } else {
+    /* v8 ignore next -- prepareReview 要求 delivery 请求至少给出 acceptanceOut 或 acceptanceRef。 */
+    if (prepared.acceptanceOut === undefined) throw new Error('unreachable')
+    path = resolveAcceptancePath(prepared.acceptanceOut, cwd, caseDir, 'record_figure_review')
+    try {
+      text = await readFile(path, 'utf8')
+    } catch (error) {
+      throw new PatentToolError(
+        'file_not_found',
+        `读取验收文件 ${path} 失败：${errorMessage(error)}`,
+        { tool: 'record_figure_review' },
+      )
+    }
   }
   let updated
   try {
@@ -636,12 +676,40 @@ async function updateAcceptance(
       expectedArtifactDigest,
     })
   } catch (error) {
+    /* v8 ignore next -- prepareReview 保证 path 与 acceptanceRef 至少一项 */
+    const where = path ?? prepared.acceptanceRef ?? ''
     throw new PatentToolError(
       'invalid_tool_input',
-      `验收文件 ${path} 无法写入审批引用：${errorMessage(error)}`,
+      `验收文件 ${where} 无法写入审批引用：${errorMessage(error)}`,
       { tool: 'record_figure_review' },
     )
   }
-  await writeFigureAcceptanceFile(path, updated)
-  return { path, recordDigest: updated.recordDigest, approvalReceiptRef: receiptRef }
+  const ref = figureAcceptanceRef(updated)
+  let stored
+  try {
+    stored = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(updated))
+  } catch (error) {
+    /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
+    throw new PatentToolError(
+      'tool_execution_failed',
+      /* v8 ignore next -- 制品存储只以 Error 拒绝。 */
+      `验收文件写入内容寻址存储失败：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'record_figure_review' },
+    )
+  }
+  /* v8 ignore next -- figureAcceptanceRef 与内容寻址存储使用同一 canonical JSON 摘要。 */
+  if (stored.ref !== ref) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `验收文件引用不一致：${ref} / ${stored.ref}`,
+      { tool: 'record_figure_review' },
+    )
+  }
+  if (path !== undefined) await writeFigureAcceptanceFile(path, updated)
+  return {
+    ref,
+    ...(path === undefined ? {} : { path }),
+    recordDigest: updated.recordDigest,
+    approvalReceiptRef: receiptRef,
+  }
 }

@@ -772,7 +772,7 @@ export type {
 
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
 /** @public */
-export { approvalCaseId, ApprovalReceiptError, assertApprovalReceipt, assertApprovalReceiptEnvelope, parseApprovalReceiptEnvelopeJson, readApprovalReceiptVersion } from './figure/approval.ts'
+export { approvalCaseId, approvalReceiptSignature, ApprovalReceiptError, assertApprovalReceipt, assertApprovalReceiptEnvelope, parseApprovalReceiptEnvelopeJson, readApprovalReceiptVersion, signApprovalReceipt, verifyApprovalReceiptSignature } from './figure/approval.ts'
 export type {
   ApprovalDecision,
   ApprovalExpectation,
@@ -781,6 +781,7 @@ export type {
   ApprovalReceiptEnvelope,
   ApprovalReceiptVersion,
   ApprovalScope,
+  SignedApprovalReceipt,
 } from './figure/approval.ts'
 
 // 成文复核的三项能力 seam 与错误分类。

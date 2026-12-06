@@ -136,14 +136,6 @@ export type {
   EvidenceSemanticAssessment,
   EvidenceSemanticAssessor,
 } from './evidence/check.ts'
-export { enforceFigureEvidence, figureInputPathway } from './evidence/enforce.ts'
-export type {
-  FigureEvidenceEnforceInput,
-  FigureEvidenceEnforcement,
-  FigureEvidenceObject,
-  FigureInputPathway,
-  FigurePlanningMode,
-} from './evidence/enforce.ts'
 export {
   createFigurePlan,
   FigurePlanError,

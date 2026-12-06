@@ -207,6 +207,7 @@ export class FigureAcceptanceRecordError extends Error {
  * @throws FigureAcceptanceRecordError 版本未发布、摘要不符或引用不是完整 64 位摘要。
  */
 export function assertFigureAcceptanceFile(file: FigureAcceptanceFile): void {
+  assertFigureAcceptanceShape(file)
   readFigureAcceptanceVersion(file)
   if (recordDigest(file) !== file.recordDigest) {
     throw new FigureAcceptanceRecordError('digest-mismatch', 'figure-acceptance.json 的 recordDigest 与内容不符')
@@ -224,6 +225,65 @@ export function assertFigureAcceptanceFile(file: FigureAcceptanceFile): void {
         `验收记录 ${record.artifactRef} 的 recordDigest 与内容不符`,
       )
     }
+  }
+}
+
+/**
+ * 校验验收文件的容器字段，避免缺字段时把形状错误变成 TypeError。
+ * @param value - 已解析的 JSON 对象。
+ * @throws FigureAcceptanceRecordError 顶层、图记录或案件汇总不是对象或数组。
+ */
+function assertFigureAcceptanceShape(value: unknown): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 必须是 JSON 对象')
+  }
+  const record = value as Record<string, unknown>
+  const figures = record['figures']
+  if (!Array.isArray(figures)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 的 figures 必须是数组')
+  }
+  for (const [index, entry] of figures.entries()) {
+    assertFigureRecordShape(entry, `figures[${String(index)}]`)
+  }
+  const acceptanceCase = record['case']
+  if (typeof acceptanceCase !== 'object' || acceptanceCase === null || Array.isArray(acceptanceCase)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 的 case 必须是对象')
+  }
+  const caseRecord = acceptanceCase as Record<string, unknown>
+  const caseFigures = caseRecord['figures']
+  if (!Array.isArray(caseFigures)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 的 case.figures 必须是数组')
+  }
+  for (const [index, entry] of caseFigures.entries()) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new FigureAcceptanceRecordError('shape-invalid', `case.figures[${String(index)}] 必须是对象`)
+    }
+    const summary = entry as Record<string, unknown>
+    if (typeof summary['figureNumber'] !== 'number' || typeof summary['recordDigest'] !== 'string') {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `case.figures[${String(index)}] 必须含 figureNumber 与 recordDigest`,
+      )
+    }
+  }
+}
+
+/**
+ * 校验一条图记录的必需字段。
+ * @param entry - 候选项。
+ * @param where - 面向消息的位置。
+ * @throws FigureAcceptanceRecordError 不是对象或缺少 artifactRef/recordDigest。
+ */
+function assertFigureRecordShape(entry: unknown, where: string): void {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where} 必须是对象`)
+  }
+  const record = entry as Record<string, unknown>
+  if (typeof record['artifactRef'] !== 'string' || typeof record['recordDigest'] !== 'string') {
+    throw new FigureAcceptanceRecordError(
+      'shape-invalid',
+      `${where} 必须含 artifactRef 与 recordDigest`,
+    )
   }
 }
 
@@ -293,10 +353,9 @@ export function parseFigureAcceptanceJson(text: string): FigureAcceptanceFile {
   try {
     readFigureAcceptanceVersion(parsed)
   } catch (error) {
-    if (error instanceof FigureAcceptanceError) {
-      throw new FigureAcceptanceRecordError('unknown-version', error.message)
-    }
-    throw error
+    /* v8 ignore if -- readFigureAcceptanceVersion 只抛 FigureAcceptanceError；其余是运行时缺陷 */
+    if (!(error instanceof FigureAcceptanceError)) throw error
+    throw new FigureAcceptanceRecordError('unknown-version', error.message)
   }
   const file = parsed as FigureAcceptanceFile
   assertFigureAcceptanceFile(file)

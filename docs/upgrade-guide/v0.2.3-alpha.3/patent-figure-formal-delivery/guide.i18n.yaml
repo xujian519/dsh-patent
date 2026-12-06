@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/patent-figure-formal-delivery/guide.md
 /:
-  en: dce36ded8686a5a0
-  zh: 6614d4798b540b5e
+  en: 95254bd3f2d5c21f
+  zh: 8c4424903c538e6a
 /formal-figure-delivery:
   en: c38230645e2d5f94
   zh: c4c0f4aaaa33e97d
 /formal-figure-delivery/change:
-  en: 5270b4f525598f27
-  zh: d70d4a2789953084
+  en: 5c244a4e89426efc
+  zh: c5abf1247c6f4848
 /formal-figure-delivery/migration:
-  en: 41de55f5d0d379ee
-  zh: c6649178264ead69
+  en: eb32abbab6b862c4
+  zh: e33e99a8db94f49d

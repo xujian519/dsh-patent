@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import {
   FigureCapabilityError,
+  artifactRef as drawingArtifactRef,
+  sha256Hex,
   type AcceptanceArtifactResult,
   type FigureAcceptanceRecord,
   type FigureCapabilityProviders,
@@ -17,6 +19,7 @@ import {
 import {
   buildFigureDeliveryManifest,
   figureDeliveryManifestPath,
+  serializeFigureDeliveryManifest,
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import type { FigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
@@ -157,6 +160,16 @@ async function setup(overrides: {
 } = {}): Promise<{ work: string; docxPath: string; input: FigureDeliveryVerificationInput }> {
   const value = fixture(overrides.manifest)
   await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), value.manifest)
+  const drawing = artifact()
+  const expectedDeliveryRef = drawingArtifactRef({
+    ...drawing,
+    chain: {
+      ...drawing.chain,
+      docxSha256: value.manifest.docxSha256,
+      deliveryManifestSha256: sha256Hex(serializeFigureDeliveryManifest(value.manifest)),
+      ...(value.manifest.pdfSha256 === undefined ? {} : { pdfSha256: value.manifest.pdfSha256 }),
+    },
+  })
   return {
     work: value.work,
     docxPath: value.docxPath,
@@ -166,6 +179,7 @@ async function setup(overrides: {
       caseId: '/abs/case-1',
       cwd: '/tmp',
       gate: 'warning',
+      expectedDeliveryRef,
       figureCapabilities: () => providers(),
       ...overrides.input,
     },
@@ -182,6 +196,25 @@ describe('verifyFigureDelivery', () => {
       expect(result.docxSha256).toMatch(/^[0-9a-f]{64}$/)
       expect(result.mediaCount).toBe(1)
       expect(result.issues).toEqual([])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a delivery ref that does not match the built chain', async () => {
+    const value = await setup()
+    try {
+      const result = await verifyFigureDelivery({
+        ...value.input,
+        expectedDeliveryRef: `drawing_artifact@${sha('other')}`,
+      }, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'reference-mismatch' }))
+      await expect(verifyFigureDelivery({
+        ...value.input,
+        gate: 'error',
+        expectedDeliveryRef: undefined,
+      }, signal)).rejects.toMatchObject({ code: 'reference-missing' })
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
@@ -341,7 +374,10 @@ describe('verifyFigureDelivery', () => {
     const raster = artifact({ chain: { checkedSvgSha256: sha('svg'), deliveredSvgSha256: sha('svg') } })
     const value = await setup({
       manifest: { sourceFigureKind: 'raster' },
-      input: { figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(raster)) }) },
+      input: {
+        figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(raster)) }),
+        expectedDeliveryRef: undefined,
+      },
     })
     try {
       const result = await verifyFigureDelivery(value.input, signal)

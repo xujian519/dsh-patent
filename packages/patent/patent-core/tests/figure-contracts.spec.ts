@@ -11,7 +11,10 @@ import type {
   VersionedDrawingArtifact,
 } from '../src/figure/artifact.ts'
 import {
+  assertFigureAcceptanceChain,
+  assertFigureAcceptanceFile,
   FigureAcceptanceError,
+  parseFigureAcceptanceJson,
   readFigureAcceptanceVersion,
 } from '../src/figure/acceptance.ts'
 import type {
@@ -19,6 +22,7 @@ import type {
   FigureAcceptanceRecord,
   FigureChecks,
 } from '../src/figure/acceptance.ts'
+import { recordDigest } from '../src/figure/digest.ts'
 import { FigureCapabilityError } from '../src/figure/verification.ts'
 import type {
   AcceptanceArtifactReader,
@@ -27,6 +31,27 @@ import type {
 import type { CaseId, FigureId, PdirSemantic } from '../src/figure/pdir.ts'
 
 /** 版本分派与三项能力 seam 的类型级可用性。 */
+
+describe('figure acceptance shape', () => {
+  const versioned = (value: Record<string, unknown>): string => JSON.stringify({ version: 1, ...value })
+
+  it('rejects missing or non-array containers without throwing TypeError', () => {
+    expect(() => parseFigureAcceptanceJson(versioned({}))).toThrow(/figures 必须是数组/)
+    expect(() => parseFigureAcceptanceJson(versioned({ figures: {} }))).toThrow(/figures 必须是数组/)
+    expect(() => parseFigureAcceptanceJson(versioned({ figures: [] }))).toThrow(/case 必须是对象/)
+    expect(() => parseFigureAcceptanceJson(versioned({ figures: [], case: {} })))
+      .toThrow(/case.figures 必须是数组/)
+  })
+
+  it('rejects non-object figure records and missing identity fields', () => {
+    expect(() => parseFigureAcceptanceJson(versioned({ figures: [1], case: { figures: [] } })))
+      .toThrow(/figures\[0\] 必须是对象/)
+    expect(() => parseFigureAcceptanceJson(versioned({ figures: [{}], case: { figures: [] } })))
+      .toThrow(/artifactRef 与 recordDigest/)
+    expect(() => parseFigureAcceptanceJson(versioned({ figures: [], case: { figures: [{}] } })))
+      .toThrow(/figureNumber 与 recordDigest/)
+  })
+})
 
 const sourceRef = { ref: 'artifact://x', sha256: 'a'.repeat(64), mediaType: 'application/json' } as const
 
@@ -186,5 +211,80 @@ describe('capability seam', () => {
   it('exposes a stable error code for setup_required', () => {
     const error = new FigureCapabilityError('provider-unavailable', '缺少 FigureVerification')
     expect(error.code).toBe('provider-unavailable')
+  })
+})
+
+describe('figure acceptance validation', () => {
+  const recordBase = {
+    version: 1 as const,
+    scope: 'figure' as const,
+    generatedBy: { tool: 'fixture', version: '1' },
+    artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+    artifactDigest: 'b'.repeat(64),
+    checks,
+    manualReview: { status: 'pending' as const },
+  }
+
+  function acceptanceFixture(): FigureAcceptanceFile {
+    const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+    const caseBase = {
+      version: 1 as const,
+      scope: 'case' as const,
+      caseId: 'case-1' as CaseId,
+      figures: [{ figureNumber: 1, artifactDigest: record.artifactDigest, recordDigest: record.recordDigest }],
+      checks: {
+        setConsistency: valueUnassessed,
+        claimReferenceCheck: valueUnassessed,
+        claimRelationCheck: valueUnassessed,
+      },
+      summary: '验收汇总',
+    }
+    const fileBase = {
+      version: 1 as const,
+      generatedBy: record.generatedBy,
+      figures: [record],
+      case: caseBase,
+    }
+    return { ...fileBase, recordDigest: recordDigest(fileBase) }
+  }
+
+  it('accepts a complete file and rejects a mismatched figure digest', () => {
+    const file = acceptanceFixture()
+    expect(() => { assertFigureAcceptanceFile(file) }).not.toThrow()
+    const badRecord = { ...file.figures[0]!, recordDigest: '0'.repeat(64) }
+    const badBase = { ...file, figures: [badRecord] }
+    expect(() => { assertFigureAcceptanceFile({ ...badBase, recordDigest: recordDigest(badBase) }) })
+      .toThrow(/recordDigest 与内容不符/)
+  })
+
+  it('rejects non-object containers at the exported assert', () => {
+    expect(() => { assertFigureAcceptanceFile(null as never) }).toThrow(/必须是 JSON 对象/)
+    expect(() => parseFigureAcceptanceJson('[]')).toThrow(/必须是 JSON 对象/)
+    expect(() => parseFigureAcceptanceJson(JSON.stringify({ version: 1, figures: [], case: { figures: [1] } })))
+      .toThrow(/case.figures\[0\] 必须是对象/)
+  })
+
+  it('walks an appended record with and without a parent pointer', () => {
+    const parent = acceptanceFixture()
+    const parentRecord = parent.figures[0]!
+    const extraBase = {
+      ...recordBase,
+      artifactDigest: 'c'.repeat(64),
+    }
+    const extra: FigureAcceptanceRecord = { ...extraBase, recordDigest: recordDigest(extraBase) }
+    const childBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      figures: [parentRecord, extra],
+      case: {
+        ...parent.case,
+        figures: [
+          ...parent.case.figures,
+          { figureNumber: 2, artifactDigest: extra.artifactDigest, recordDigest: extra.recordDigest },
+        ],
+      },
+    }
+    const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
+    expect(() => { assertFigureAcceptanceChain(parent, child) }).not.toThrow()
   })
 })

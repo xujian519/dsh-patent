@@ -4322,7 +4322,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-patent-tools`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-tools/src/config.ts:20`](../packages/patent/patent-tools/src/config.ts)
+- `source`: [`packages/patent/patent-tools/src/config.ts:19`](../packages/patent/patent-tools/src/config.ts)
 
 ```ts config-catalog
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
@@ -4396,12 +4396,6 @@ export interface Config {
    * `sandboxPolicy.workspaceRoot`。缺省目录不存在时只用内置基线；显式配置的目录不可读时体例解析失败。
    */
   figureStyleDir?: string
-  /**
-   * 附图通路：`legacy` 保持调用方直接给 `figure_type` 的旧 JSON 通路；`ir` 选择
-   * PDIR 通路，出图前按逐对象证据强制，缺证据、来源失败或语义未批的对象不渲染。
-   * 缺省 `legacy`；M4 删除旧通路后本开关随之删除。
-   */
-  figurePlanning?: FigurePlanningMode
   /** 化学结构索引文件。绝对路径原样使用；相对路径以及缺省的 `.sati/chemistry-index.json` 相对于 `sandboxPolicy.workspaceRoot`。没有工作区根时插件加载失败。 */
   chemistryIndexFile?: string
   /** Graphviz dot 可执行路径覆盖；默认自动探测（候选路径 + PATH）。 */
@@ -4516,6 +4510,12 @@ export interface Config {
    */
   figureApprovalIssuer?: string
   /**
+   * 附图审批 receipt 的部署签名密钥。给出时 `record_figure_review` 用 HMAC-SHA256
+   * 签名 receipt，校验方拒绝缺失或签名不符的信封。密钥必须放在模型不可读的部署
+   * 配置里（环境变量或工作区外的配置），不能写进案卷或工作区文件。
+   */
+  figureApprovalKey?: string
+  /**
    * 在插件的服务领域内发布 `patentFigureCapabilities`，供同一领域内的
    * `patent-filing` 在成文前重算附图证据。未发布时成文按 `figureEvidenceGate`
    * 报 `setup_required` 或提示。默认不发布，与只注册工具的部署保持兼容。
@@ -4579,9 +4579,6 @@ export interface ImageModelConfig {
   /** LLM model id for figure/image analysis. */
   model?: string
 }
-
-/** 部署的附图规划通路开关；`ir` 走 PDIR 通路。 */
-export type FigurePlanningMode = 'legacy' | 'ir'
 
 /** 渲染器模式：wasm=内置引擎（默认，SVG 零系统依赖）；cli=系统 dot 子进程。 */
 export type FigureRendererMode = 'wasm' | 'cli'

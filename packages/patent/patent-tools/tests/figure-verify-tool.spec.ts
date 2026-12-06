@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
-import type { CaseId, FigureId, PdirSemantic, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
-import { putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import type { ApprovalReceiptVerifier, CaseId, FigureId, PdirSemantic, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
+import { getArtifact, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -30,7 +30,11 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 }
 
 /** 建一个只挂了本工具的运行时。 */
-async function ctxWith(cwd: string, workRoot: string | null = cwd): Promise<Context> {
+async function ctxWith(
+  cwd: string,
+  workRoot: string | null = cwd,
+  approvals?: () => ApprovalReceiptVerifier | undefined,
+): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -39,6 +43,7 @@ async function ctxWith(cwd: string, workRoot: string | null = cwd): Promise<Cont
   ctx.tools.register(createVerifyPatentFigureTool({
     cwd,
     ...(workRoot === null ? {} : { workRoot }),
+    ...(approvals === undefined ? {} : { approvals }),
   }))
   return ctx
 }
@@ -621,7 +626,66 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_assessed')
       expect(record.manualReview.status).toBe('pending')
-      expect((result as { value: { acceptance: { artifactRef: string } } }).value.acceptance.artifactRef).toBe(meta.ref)
+      const acceptance = (result as { value: { acceptance: { ref: string; path?: string; artifactRef: string } } }).value.acceptance
+      expect(acceptance.artifactRef).toBe(meta.ref)
+      expect(acceptance.path).toBe(join(root, 'figure-acceptance.json'))
+      expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
+      const stored = await getArtifact(caseDir, acceptance.ref)
+      expect(parseFigureAcceptanceJson(stored.text).recordDigest).toBe(file.recordDigest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('只写内容寻址存储、不写副本时仍返回验收引用', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-store-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-store'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: 'case',
+        },
+      })
+      expect(result.isError).toBe(false)
+      const acceptance = (result as { value: { acceptance: { ref: string; path?: string } } }).value.acceptance
+      expect(acceptance.path).toBeUndefined()
+      expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
+      const stored = await getArtifact(caseDir, acceptance.ref)
+      expect(parseFigureAcceptanceJson(stored.text).figures[0]?.artifactRef).toBe(meta.ref)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a case directory outside the work root', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-escape-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-escape'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: '../escape',
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('越出工作目录')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -631,7 +695,13 @@ describe('verify_patent_figure acceptance_out', () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-v2-'))
     const caseDir = join(root, 'case')
     mkdirSync(caseDir)
-    const ctx = await ctxWith(root)
+    const ctx = await ctxWith(root, root, () => ({
+      verify: request => Promise.resolve({
+        receiptRef: request.receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      }),
+    }))
     try {
       const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
       writeFileSync(join(root, 'fig1.svg'), svgText)
@@ -712,7 +782,7 @@ describe('verify_patent_figure acceptance_out', () => {
           svg_path: 'fig1.svg',
           acceptance_out: 'figure-acceptance.json',
           artifact_ref: meta.ref,
-          case_id: caseDir,
+          case_id: 'case',
           min_font_mm: 1,
           text_clearance_mm: 0.5,
         },

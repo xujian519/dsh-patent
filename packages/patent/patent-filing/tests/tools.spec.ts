@@ -21,7 +21,7 @@ import {
 } from '@deepseek-ai/dsh-patent-filing'
 import type { FilingBuildResult, FilingVerifyResult } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
-import { validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { artifactRef, sha256Hex, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type {
   FigureAcceptanceRecord,
   FigureCapabilityProviders,
@@ -33,6 +33,7 @@ import type {
 import {
   buildFigureDeliveryManifest,
   figureDeliveryManifestPath,
+  serializeFigureDeliveryManifest,
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
@@ -610,7 +611,7 @@ describe('verify_patent_filing tool', () => {
         '[Content_Types].xml': strToU8('<Types/>'),
         'word/media/image1.png': strToU8('raster'),
       }))
-      await writeFigureDeliveryManifest(figureDeliveryManifestPath(docx), buildFigureDeliveryManifest({
+      const manifest = buildFigureDeliveryManifest({
         acceptanceRef,
         artifactRef: `drawing_artifact@${sha('artifact')}`,
         artifactDigest: drawing.digests.artifactDigest,
@@ -620,7 +621,16 @@ describe('verify_patent_filing tool', () => {
         sourceFigureKind: 'svg',
         preparedRasterSha256: sha('raster'),
         delivery: { docxSha256: sha(readFileSync(docx)), media: [media] },
-      }))
+      })
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(docx), manifest)
+      const deliveryRef = artifactRef({
+        ...drawing,
+        chain: {
+          ...drawing.chain,
+          docxSha256: manifest.docxSha256,
+          deliveryManifestSha256: sha256Hex(serializeFigureDeliveryManifest(manifest)),
+        },
+      })
       const tool = createVerifyPatentFilingTool({
         subprocess: fakeSubprocess(() => stdoutHandle(VERIFY_OK_REPORT)).spawner,
         pythonPath: '/usr/bin/python3',
@@ -634,6 +644,7 @@ describe('verify_patent_filing tool', () => {
       const value = await tool.execute({
         docx,
         acceptance_ref: acceptanceRef,
+        figure_delivery_ref: deliveryRef,
         case_id: 'case-1',
         figure_number: 1,
       }, { signal: new AbortController().signal } as never) as FilingVerifyResult
@@ -647,6 +658,7 @@ describe('verify_patent_filing tool', () => {
       await expect(tool.execute({
         docx,
         acceptance_ref: acceptanceRef,
+        figure_delivery_ref: deliveryRef,
         case_id: 'case-1',
       }, { signal: new AbortController().signal } as never)).rejects.toMatchObject({ code: 'content-mismatch' })
 
@@ -684,11 +696,13 @@ describe('verify_patent_filing tool', () => {
         artifactRef: `drawing_artifact@${'b'.repeat(64)}`,
         docxSha256: 'c'.repeat(64),
         mediaCount: 1,
+        pdfSha256: 'd'.repeat(64),
         issues: [],
       },
     })
     expect(verified).toContain('附图交付：✅')
     expect(verified).toContain(`DOCX sha256 ${'c'.repeat(16)}…`)
+    expect(verified).toContain(`PDF sha256 ${'d'.repeat(16)}…`)
     expect(verified).toContain('媒体 1 项')
 
     const mismatch = renderVerifyResult({

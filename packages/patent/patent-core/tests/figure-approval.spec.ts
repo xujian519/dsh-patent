@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   approvalCaseId,
+  approvalReceiptSignature,
   ApprovalReceiptError,
+  assertApprovalReceipt,
   assertApprovalReceiptEnvelope,
   parseApprovalReceiptEnvelopeJson,
   readApprovalReceiptVersion,
+  signApprovalReceipt,
+  verifyApprovalReceiptSignature,
 } from '../src/figure/approval.ts'
 import { receiptRef } from '../src/figure/digest.ts'
 import type { ApprovalReceipt, ApprovalReceiptEnvelope } from '../src/figure/approval.ts'
@@ -88,5 +92,43 @@ describe('approval receipts', () => {
   it('rejects non-object JSON instead of guessing', () => {
     expect(() => parseApprovalReceiptEnvelopeJson('[]')).toThrow(/JSON 对象/)
     expect(() => parseApprovalReceiptEnvelopeJson('not json')).toThrow(/合法 JSON/)
+  })
+
+  it('rejects non-object receipts, bad scopes and decisions, and malformed signatures', () => {
+    expect(() => { assertApprovalReceipt(null as never) }).toThrow(/JSON 对象/)
+    expect(() => { assertApprovalReceiptEnvelope(null as never) }).toThrow(/JSON 对象/)
+    const envelope = envelopeOf(receipt())
+    const parse = (patch: Record<string, unknown>) =>
+      parseApprovalReceiptEnvelopeJson(JSON.stringify({ ...envelope, receipt: { ...envelope.receipt, ...patch } }))
+    expect(() => parse({ scope: 'unknown' })).toThrow(/scope/)
+    expect(() => parse({ decision: 'maybe' })).toThrow(/decision/)
+    expect(() => parse({ signature: 'short' })).toThrow(/signature/)
+  })
+
+  it('rejects a receipt whose version is not 1', () => {
+    const envelope = envelopeOf(receipt())
+    expect(() => parseApprovalReceiptEnvelopeJson(JSON.stringify({
+      ...envelope,
+      receipt: { ...envelope.receipt, version: 2 },
+    }))).toThrow(/只接受 1/)
+  })
+
+  it('verifies HMAC signatures when a deployment key is configured', () => {
+    const key = 'deployment-secret'
+    const signed = signApprovalReceipt(receipt(), key)
+    expect(signed.signature).toBe(approvalReceiptSignature(receipt(), key))
+    expect(verifyApprovalReceiptSignature(signed, key)).toBe(true)
+    const envelope = { version: 1 as const, receiptRef: receiptRef(signed), receipt: signed }
+    expect(() => { assertApprovalReceiptEnvelope(envelope, key) }).not.toThrow()
+    expect(() => { assertApprovalReceiptEnvelope(envelope) }).not.toThrow()
+    const unsigned = receipt()
+    expect(() => {
+      assertApprovalReceiptEnvelope({ version: 1, receiptRef: receiptRef(unsigned), receipt: unsigned }, key)
+    }).toThrow(/签名/)
+    const tampered = { ...signed, signature: '0'.repeat(64) }
+    expect(() => {
+      assertApprovalReceiptEnvelope({ version: 1, receiptRef: receiptRef(tampered), receipt: tampered }, key)
+    }).toThrow(/签名/)
+    expect(verifyApprovalReceiptSignature(signed, 'other-key')).toBe(false)
   })
 })

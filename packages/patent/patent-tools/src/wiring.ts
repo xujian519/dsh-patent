@@ -709,6 +709,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createVerifyPatentFigureTool({
     ...(wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm }),
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
   }))
   // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
   // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。
@@ -725,6 +726,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
     ...defined('issuer', wiring.config.figureApprovalIssuer),
+    ...defined('approvalKey', wiring.config.figureApprovalKey),
     approval: () => wiring.ctx.get('approval'),
   }))
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
@@ -911,6 +913,7 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   if (config.provideFigureCapabilities) {
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders({
       trustedIssuers: config.figureApprovalIssuer === undefined ? [] : [config.figureApprovalIssuer],
+      ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
       ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
     }))
   }

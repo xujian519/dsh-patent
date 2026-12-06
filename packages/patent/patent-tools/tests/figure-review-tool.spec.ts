@@ -13,7 +13,12 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { CaseId, ComponentId, FigureId } from '@deepseek-ai/dsh-patent-core'
-import { readApprovalReceipt } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { canonicalJson } from '@deepseek-ai/dsh-patent-core'
+import {
+  getArtifact,
+  putContentAddressed,
+  readApprovalReceipt,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureAcceptanceFile, parseFigureAcceptanceJson } from '../src/figure/acceptance.ts'
 import { buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import { figurePlanDigest } from '../src/figure/plan.ts'
@@ -542,8 +547,87 @@ describe('record_figure_review', () => {
     }
   })
 
-  it('signs semantic and evidence receipts with the bound digests', async () => {
-    const semanticDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+  it('signs receipts with the deployment key and rejects unsigned envelopes', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+    const ctx = await ctxWith({
+      cwd: caseDir,
+      issuer: 'dsh-host',
+      approvalKey: 'deployment-secret',
+      approval: () => approvalOf('allowed-once'),
+    })
+    try {
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf30'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'figure-semantic', semantic_digest: hex('a') },
+      })
+      expect(result.isError).toBe(false)
+      const ref = storedReceiptRef(caseDir)
+      const signed = await readApprovalReceipt(caseDir, ref, 'deployment-secret')
+      expect(signed.receipt.signature).toMatch(/^[0-9a-f]{64}$/)
+      await expect(readApprovalReceipt(caseDir, ref, 'other-secret')).rejects.toThrow(/签名/)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('refreshes an acceptance record by content-addressed ref and returns the new ref', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+    const ctx = await ctxWith({ cwd: caseDir, issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })
+    try {
+      const seeded = acceptanceFixture(caseDir)
+      const file = parseFigureAcceptanceJson(readFileSync(seeded.path, 'utf8'))
+      const stored = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(file))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf31'),
+        name: 'record_figure_review',
+        agent,
+        arguments: {
+          case_id: caseDir,
+          scope: 'figure-delivery',
+          artifact_digest: seeded.artifactDigest,
+          semantic_digest: hex('b'),
+          delivered_svg_sha256: hex('c'),
+          acceptance_ref: stored.ref,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const acceptance = (result as {
+        value: { acceptance: { ref: string; path?: string; approvalReceiptRef: string } }
+      }).value.acceptance
+      expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
+      expect(acceptance.ref).not.toBe(stored.ref)
+      expect(acceptance.path).toBeUndefined()
+      const updated = parseFigureAcceptanceJson((await getArtifact(caseDir, acceptance.ref)).text)
+      expect(updated.figures[0]?.manualReview).toMatchObject({
+        status: 'approved',
+        approvalReceiptRef: acceptance.approvalReceiptRef,
+      })
+      const both = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf32'),
+        name: 'record_figure_review',
+        agent,
+        arguments: {
+          case_id: caseDir,
+          scope: 'figure-delivery',
+          artifact_digest: seeded.artifactDigest,
+          semantic_digest: hex('b'),
+          delivered_svg_sha256: hex('c'),
+          acceptance_out: seeded.path,
+          acceptance_ref: stored.ref,
+        },
+      })
+      expect(text(both)).toContain('只能给出一个')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('signs semantic and evidence receipts with the bound digests', async () => {    const semanticDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const evidenceDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = await ctxWith({ issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })
     try {
@@ -640,6 +724,15 @@ describe('record_figure_review', () => {
       acceptance_out: 'figure-acceptance.json',
     }
     try {
+      const escaped = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf25'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { ...args, acceptance_out: '../escape.json' },
+      })
+      expect(text(escaped)).toContain('越出工作目录')
+
       const missing = await executeToolFixture(ctx, {
         signal,
         callId: ToolCallId('rf26'),
@@ -658,6 +751,22 @@ describe('record_figure_review', () => {
         arguments: args,
       })
       expect(text(invalid)).toContain('无法写入审批引用')
+
+      const missingRef = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf28'),
+        name: 'record_figure_review',
+        agent,
+        arguments: {
+          case_id: caseDir,
+          scope: 'figure-delivery',
+          artifact_digest: hex('a'),
+          semantic_digest: hex('b'),
+          delivered_svg_sha256: hex('c'),
+          acceptance_ref: `figure_acceptance@${hex('0')}`,
+        },
+      })
+      expect(text(missingRef)).toContain('读取验收文件')
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

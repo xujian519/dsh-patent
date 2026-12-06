@@ -156,6 +156,8 @@ export interface VerifyFilingInput {
   docxPath: string
   /** `figure_acceptance@<64 位摘要>`；给出时复核最终交付路径。 */
   acceptanceRef?: string
+  /** `build_patent_filing` 返回的交付引用；正式门禁下必须给出。 */
+  figureDeliveryRef?: string
   /** 验收文件含多图记录时选定图号。 */
   figureNumber?: number
   /** 案号；与 `workRoot` 一起定位案卷目录。 */
@@ -449,6 +451,15 @@ export async function buildFiling(
   })
   await mkdir(outputDir, { recursive: true })
   const docxPath = join(outputDir, `${input.outputName}.docx`)
+  if (input.deliveryPdf !== undefined) {
+    const expectedPdf = join(outputDir, `${input.outputName}.pdf`)
+    if (resolve(input.deliveryPdf) !== resolve(expectedPdf)) {
+      throw new PatentFilingError(
+        `同时交付的 PDF 必须与成品同目录同主干：期望 ${expectedPdf}，收到 ${input.deliveryPdf}；verify_patent_filing 只按同目录 PDF 复核`,
+        'invalid_tool_input',
+      )
+    }
+  }
   const pdfSha256 = input.deliveryPdf === undefined
     ? undefined
     : await optionalFileFingerprint(input.deliveryPdf, '同时交付的 PDF')
@@ -778,6 +789,7 @@ export async function verifyFiling(
     : await verifyFigureDelivery({
       docxPath: input.docxPath,
       acceptanceRef: input.acceptanceRef,
+      ...(input.figureDeliveryRef === undefined ? {} : { expectedDeliveryRef: input.figureDeliveryRef }),
       ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
       ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
       cwd: process.cwd(),

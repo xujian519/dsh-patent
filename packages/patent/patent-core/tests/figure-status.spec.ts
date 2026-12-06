@@ -26,6 +26,16 @@ describe('aggregateFigureStatus', () => {
     expect(aggregateFigureStatus([passed], [finding('advisory')])).toBe('passed')
   })
 
+  it('任一检查失败时总状态为失败，优先于人工复核', () => {
+    expect(aggregateFigureStatus([
+      passed,
+      { check: 'claim-alignment', status: 'failed' },
+    ])).toBe('failed')
+    expect(aggregateFigureStatus([
+      { check: 'claim-alignment', status: 'failed' },
+    ], [finding('manual')])).toBe('failed')
+  })
+
   it('任一检查未评估时总状态为未评估', () => {
     expect(aggregateFigureStatus([
       passed,

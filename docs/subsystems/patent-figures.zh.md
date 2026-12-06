@@ -68,29 +68,27 @@
 
 ## 附图证据
 
-附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 通过 `acceptance_out`、`artifact_ref` 与 `case_id` 写出它；`record_figure_review` 再写入宿主审批回执。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
+附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 把它写入案卷的内容寻址存储并返回 `acceptance.ref`（`figure_acceptance@…`）；`acceptance_out` 只写可选的人工可读副本。`record_figure_review` 再写入宿主审批回执，接受 `acceptance_out` 或 `acceptance_ref`，并返回新的存储引用。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查、校验语义确认回执并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
 
 验收文件与 artifact 都带版本。`drawing_artifact` v1 是 legacy 形态：按案件绑定，带可重读的 `inputContent` 与 `legacySemanticDigest`，不含 PDIR；v2 增加 PDIR-S/G 与案件摘要。`figure-acceptance.json` v1 为每张图保存一条记录、五项四态检查与 `manualReview`。`recordDigest` 不覆盖自身，文件摘要还覆盖 `parentRecordDigest`；读取方拒绝未知版本、短摘要与摘要不符。`generatedBy` 与 `approvalSource` 只作展示。
 
 验收链只追加。`appendArtifactChain` 在 artifact 副本上追加交付阶段哈希；`artifactDigest` 不变，新的 `artifactRef` 随内容变化。新的验收版本指向新 artifact，并在文件与改写过的图记录上写入 `parentRecordDigest`。`assertFigureAcceptanceChain` 每次校验相邻两版，多级链由调用方逐对推进；原样带入的记录保留更早的父记录。旧 artifact 与旧验收字节都不会被改写。
 
-`record_figure_review` 是模型面唯一能签发审批凭证的入口。它向宿主 `approval` 服务提问，只有 `allowed-once` 才签发。`figure-plan` 直接接收 canonical `FigurePlan`：工具校验表达目的、依据与排除理由，并自行计算 `plan_digest`；规划审批只绑定规划，不等于语义获批。只有 `figure-delivery` 接受 `acceptance_out`。其余 scope 的绑定：`figure-semantic` 用 `semantic_digest`，`figure-delivery` 用 `artifact_digest` 加 `semantic_digest` 与 `delivered_svg_sha256`，`evidence-confirmation` 用 `evidence_digest`。签发方取 `Config.figureApprovalIssuer`；未配置签发方或未挂载审批服务时报 `setup_required`。
+`record_figure_review` 是模型面唯一能签发审批凭证的入口。它向宿主 `approval` 服务提问，只有 `allowed-once` 才签发。`figure-plan` 直接接收 canonical `FigurePlan`：工具校验表达目的、依据与排除理由，并自行计算 `plan_digest`；规划审批只绑定规划，不等于语义获批。只有 `figure-delivery` 接受 `acceptance_out` 或 `acceptance_ref`。其余 scope 的绑定：`figure-semantic` 用 `semantic_digest`，`figure-delivery` 用 `artifact_digest` 加 `semantic_digest` 与 `delivered_svg_sha256`，`evidence-confirmation` 用 `evidence_digest`。签发方取 `Config.figureApprovalIssuer`；未配置签发方或未挂载审批服务时报 `setup_required`。配置 `Config.figureApprovalKey` 后，工具用 HMAC-SHA256 给 canonical receipt 签名，校验方拒绝缺失或签名不符的信封；密钥必须放在模型不可读的配置里。
 
-该服务组合三个提供方：`dsh-patent-tools` 的 `FigureVerification`，以及 `dsh-patent-workflow` 的 `AcceptanceArtifactReader` 与 `ApprovalReceiptVerifier`。`Config.provideFigureCapabilities`（默认 `false`）发布它；随包的 `patent` preset 把 `patent-tools` 与 `patent-filing` 放在同一个 isolate 领域内，消费方才解析得到提供方。成文结果在 `figureEvidence` 里报告重算状态与差异。
+该服务组合四个提供方：`dsh-patent-tools` 的 `FigureVerification`，以及 `dsh-patent-workflow` 的 `AcceptanceArtifactReader`、`ApprovalReceiptVerifier` 与交付记录器。`FigureVerification` 在把证据记为 `approved` 前，按 `caseSemanticDigest` 校验 artifact 的 `semanticConfirmation` receipt；没有审批提供方时证据检查保持 `not_assessed`。`Config.provideFigureCapabilities`（默认 `false`）发布它；随包的 `patent` preset 把 `patent-tools` 与 `patent-filing` 放在同一个 isolate 领域内，消费方才解析得到提供方。成文结果在 `figureEvidence` 里报告重算状态与差异。
 
 带 `acceptance_ref` 时，成文还会按验收图号对草案附图取哈希：SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`。`figureEvidenceGate: error`（默认 `warning`）下，未评估的检查、待定或被拒的人工复核、重算差异、任一文件哈希不符、审批凭证未通过校验或提供方缺失都会以 `figure_evidence_rejected` 拒绝成文。
 
-DOCX 写盘后，成文会重新打开它，把每一项 `word/media` 与准备入文的位图比对，并在 DOCX 旁写出 `<文件名>.figure-delivery.json`。`verify_patent_filing` 接受 `acceptance_ref`、`case_id` 与可选的 `figure_number`，重读 artifact 与检查，再把交付记录、整份 DOCX 摘要和每一项内嵌媒体与盘上文件对照；`figureDelivery` 报告 `verified`、`mismatch` 或 `not_assessed`。
+DOCX 写盘后，成文会重新打开它，把每一项 `word/media` 与准备入文的位图比对，并在 DOCX 旁写出 `<文件名>.figure-delivery.json`。交付 PDF 必须是同目录同主干的 `<outputName>.pdf`；成文拒绝其他路径，因为核验只读该位置。`verify_patent_filing` 接受 `acceptance_ref`、`case_id`、可选 `figure_number` 与 `figure_delivery_ref`，重读 artifact 与检查，再把交付记录、整份 DOCX 摘要和每一项内嵌媒体与盘上文件对照。`error` 门禁要求给出 `figure_delivery_ref`，并拒绝当前 DOCX、交付记录与 PDF 组合无法重算的引用，因此整体替换无法通过；`figureDelivery` 报告 `verified`、`mismatch` 或 `not_assessed`。
 
-本期没有工具写出 artifact。证据通路只在已含 v1 artifact 的案卷目录生效；生成侧写出随附图身份工作落地。
+PDIR 通路是唯一正式通路。原 `Config.figurePlanning` 开关与 `enforceFigureEvidence` 辅助模块已删除；预览渲染保持原有行为，正式生成始终要求逐对象证据与语义回执。
 
 ## PDIR 影子阶段
 
 附图包把受控输入编译成案件级 PDIR-S（`compilePdir`），投影回旧工具输入（`projectPdirInput`），并列出图面必须呈现的内容（`projectExpectation`）。`buildDrawingArtifactV2` 把该 PDIR 与解析后的体例、引擎、配置、规则版本和交付链一起记录。三份摘要都由 PDIR 内容派生，因此重复编译稳定，索引时间戳、图 id 与输出路径不进入摘要。
 
 PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApprovedDrawingArtifactV2` 在写入该字段前按 `caseSemanticDigest` 校验 `figure-semantic` receipt，两个构造器都拒绝过期或格式错误的确认。`assertSemanticApproved` 是渲染前的检查，交付仍需自己的 receipt。正式成文门禁只接受 v2，拒绝 legacy v1；v2 必须带 `geometryContent` 或 `supportingEvidence`。验收读取器按版本分派两种制品，`createFigureVerification` 重算 v2 的案件摘要、与交付链哈希一致的 SVG 渲染检查、PDIR-G 的标注几何与分析比对，以及逐对象证据来源完整性。标注检查核对标号文字、声明锚点与引线端点归属；分析比对把 PDIR-S 的期望标号与图面文字对照。没有 `geometryContent` 时两项仍记 `not_assessed`。`build_pdir_figure_artifact` 现在提供正式 v2 路径：`prepare` 编译 PDIR-S 并挂回说明书证据，`build` 校验 `figure-semantic` receipt、求解 PDIR-G、只从 PDIR-G 序列化 SVG，并写出内容寻址制品。`figure-acceptance.json` 保持版本 1。见[正式交付升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-formal-delivery/guide.zh.md)。
-
-`enforceFigureEvidence` 决定哪些 PDIR 对象可以进入渲染器。`Config.figurePlanning` 为 `legacy`（缺省）时，缺证据、来源完整性失败与语义未批都保持 `advisory`，全部对象照常渲染；为 `ir` 时，同样的缺口升为 `blocking`，受影响对象进入 `blocked`，`renderable` 只保留通过的对象。缺少 `semanticConfirmation` 或逐对象证据报告的 PDIR 不出图。本函数不自行读取审批信封：本地确认由 `findSemanticApprovalProblem` 检查，证据报告来自 `buildEvidenceCheck`。
 
 `drawingRuleSet` 把发明与实用新型的差异收在图型注册表里。照片（`figure-photo`）在发明下为 `advisory`、在实用新型下为 `blocking`；仅曲线图（`figure-plot-only`）在发明下为 `allowed`、在实用新型下为 `blocking`；形状构造附图缺口（`figure-shape-structure`）分别为 `advisory` 与 `blocking`。交付复核经 `figureRuleVerdict` 读取 `figure-photo`。注册表版本为 2，该版本进入 `typeRef`，规则集之前的 v2 制品不再共享同一图型摘要。`PatentType` 仍只有 `invention | utility_model`；外观设计另行立项。
 

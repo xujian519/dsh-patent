@@ -55,10 +55,11 @@ export type FigureCheckReport = {
 /**
  * 按四态与三档聚合总体状态。
  *
- * 规则：任一 `blocking` 发现为 `failed`；无阻断但存在 `manual` 发现、或任一检查
- * 未评估时为 `not_assessed`；全部检查不适用时为 `not_applicable`；其余为
- * `passed`。`advisory` 不改变状态。调用方必须为每个已执行的检查提供 outcome；
- * 没有 outcome 也没有发现时按未评估处理，不能用空发现冒充通过。
+ * 规则：任一 `blocking` 发现或任一检查结果为 `failed` 时为 `failed`；无失败但
+ * 存在 `manual` 发现、或任一检查未评估时为 `not_assessed`；全部检查不适用时为
+ * `not_applicable`；其余为 `passed`。`advisory` 不改变状态。调用方必须为每个
+ * 已执行的检查提供 outcome；没有 outcome 也没有发现时按未评估处理，不能用空发现
+ * 冒充通过。
  * @param outcomes - 各检查的完成状态；未执行的检查应显式写 `not_assessed`。
  * @param findings - 已产生的发现；严重度决定覆盖关系。
  * @returns 聚合后的总体状态。
@@ -68,6 +69,7 @@ export function aggregateFigureStatus(
   findings: readonly FigureFinding[] = [],
 ): FigureCheckStatus {
   if (findings.some(finding => finding.severity === 'blocking')) return 'failed'
+  if (outcomes.some(outcome => outcome.status === 'failed')) return 'failed'
   if (findings.some(finding => finding.severity === 'manual')) return 'not_assessed'
   if (outcomes.length === 0) return 'not_assessed'
   if (outcomes.some(outcome => outcome.status === 'not_assessed')) return 'not_assessed'

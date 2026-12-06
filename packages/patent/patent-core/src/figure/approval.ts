@@ -7,8 +7,9 @@
  * @module @deepseek-ai/dsh-patent-core/figure/approval
  */
 
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { receiptRef } from './digest.ts'
+import { canonicalJson, receiptRef } from './digest.ts'
 import type { CaseId } from './pdir.ts'
 
 /** 四类审批范围：规划、语义、交付与单条证据确认。 */
@@ -47,7 +48,15 @@ export type ApprovalReceipt = ApprovalReceiptBase & (
 export type ApprovalReceiptEnvelope = {
   readonly version: 1
   readonly receiptRef: string
-  readonly receipt: ApprovalReceipt
+  readonly receipt: SignedApprovalReceipt
+}
+
+/**
+ * 已签发的审批 receipt；`signature` 是部署密钥对排除自身的 canonical receipt 计算的
+ * HMAC-SHA256。签发方字符串只是展示与可信名单校验，签名才是防伪依据。
+ */
+export type SignedApprovalReceipt = ApprovalReceipt & {
+  readonly signature?: string
 }
 
 /** 已发布的审批信封版本。 */
@@ -77,7 +86,7 @@ const APPROVAL_SCOPES: ReadonlySet<string> = new Set<ApprovalScope>([
 /** 审批信封版本或内容不可用。 */
 export class ApprovalReceiptError extends Error {
   /** 稳定错误分类。 */
-  readonly code: 'shape-invalid' | 'version-unsupported' | 'receipt-ref-mismatch'
+  readonly code: 'shape-invalid' | 'version-unsupported' | 'receipt-ref-mismatch' | 'signature-invalid'
 
   /**
    * @param code - 稳定错误分类。
@@ -123,6 +132,12 @@ function validateApprovalReceipt(value: unknown): void {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 必须是 JSON 对象')
   }
   const record = value as Record<string, unknown>
+  if (record['version'] !== 1) {
+    throw new ApprovalReceiptError(
+      'version-unsupported',
+      `不支持的审批 receipt 版本 ${String(record['version'])}；只接受 1`,
+    )
+  }
   const caseId = record['caseId']
   if (typeof caseId !== 'string' || caseId.length === 0) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 缺少 caseId')
@@ -161,23 +176,64 @@ function validateApprovalReceipt(value: unknown): void {
       assertDigest(record['evidenceDigest'], 'evidenceDigest')
       break
   }
+  const signature = record['signature']
+  if (signature !== undefined && (typeof signature !== 'string' || !SHA256_PATTERN.test(signature))) {
+    throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 signature 必须是完整 64 位摘要')
+  }
 }
 
 /**
- * 校验审批信封：版本、引用语法，以及 receiptRef 与实际内容一致。
- * @param envelope - 已解析的信封。
- * @throws ApprovalReceiptError 版本未发布、引用格式错误或 receiptRef 不符。
+ * 计算审批 receipt 的部署签名。
+ * @param receipt - 待签发的 receipt；`signature` 字段不参与计算。
+ * @param key - 部署配置的签名密钥。
+ * @returns HMAC-SHA256 的 64 位小写十六进制。
  */
-export function assertApprovalReceiptEnvelope(envelope: ApprovalReceiptEnvelope): void {
-  validateApprovalReceiptEnvelope(envelope)
+export function approvalReceiptSignature(receipt: ApprovalReceipt, key: string): string {
+  return createHmac('sha256', key)
+    .update(canonicalJson(receipt, { exclude: ['signature'] }))
+    .digest('hex')
+}
+
+/**
+ * 给审批 receipt 附上部署签名。
+ * @param receipt - 宿主审批服务放行后构造的 receipt。
+ * @param key - 部署配置的签名密钥。
+ * @returns 带 `signature` 的 receipt。
+ */
+export function signApprovalReceipt(receipt: ApprovalReceipt, key: string): SignedApprovalReceipt {
+  return { ...receipt, signature: approvalReceiptSignature(receipt, key) }
+}
+
+/**
+ * 校验审批 receipt 的部署签名。
+ * @param receipt - 已解析的 receipt。
+ * @param key - 部署配置的签名密钥。
+ * @returns 签名存在且与内容一致时为 true。
+ */
+export function verifyApprovalReceiptSignature(receipt: SignedApprovalReceipt, key: string): boolean {
+  if (receipt.signature === undefined) return false
+  const actual = Buffer.from(approvalReceiptSignature(receipt, key), 'utf8')
+  const declared = Buffer.from(receipt.signature, 'utf8')
+  return actual.length === declared.length && timingSafeEqual(actual, declared)
+}
+
+/**
+ * 校验审批信封：版本、引用语法、receiptRef 与实际内容一致，以及可选的部署签名。
+ * @param envelope - 已解析的信封。
+ * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
+ * @throws ApprovalReceiptError 版本未发布、引用格式错误、receiptRef 不符或签名无效。
+ */
+export function assertApprovalReceiptEnvelope(envelope: ApprovalReceiptEnvelope, signatureKey?: string): void {
+  validateApprovalReceiptEnvelope(envelope, signatureKey)
 }
 
 /**
  * 校验未经类型系统证明的信封内容。
  * @param value - 来自 JSON.parse 或调用方的候选值。
- * @throws ApprovalReceiptError 版本未发布、引用格式错误或 receiptRef 不符。
+ * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
+ * @throws ApprovalReceiptError 版本未发布、引用格式错误、receiptRef 不符或签名无效。
  */
-function validateApprovalReceiptEnvelope(value: unknown): void {
+function validateApprovalReceiptEnvelope(value: unknown, signatureKey?: string): void {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new ApprovalReceiptError('shape-invalid', '审批信封必须是 JSON 对象')
   }
@@ -192,20 +248,24 @@ function validateApprovalReceiptEnvelope(value: unknown): void {
   }
   const receiptValue = record['receipt']
   validateApprovalReceipt(receiptValue)
-  const receipt = receiptValue as ApprovalReceipt
+  const receipt = receiptValue as SignedApprovalReceipt
   const actual = receiptRef(receipt)
   if (actual !== ref) {
     throw new ApprovalReceiptError('receipt-ref-mismatch', `审批信封的 receiptRef ${ref} 与内容 ${actual} 不符`)
+  }
+  if (signatureKey !== undefined && !verifyApprovalReceiptSignature(receipt, signatureKey)) {
+    throw new ApprovalReceiptError('signature-invalid', `审批信封 ${ref} 的部署签名缺失或无效`)
   }
 }
 
 /**
  * 解析并校验审批信封 JSON。
  * @param text - 信封正文。
+ * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
  * @returns 已校验的信封。
- * @throws ApprovalReceiptError JSON 非法、版本未发布或内容不符。
+ * @throws ApprovalReceiptError JSON 非法、版本未发布、内容不符或签名无效。
  */
-export function parseApprovalReceiptEnvelopeJson(text: string): ApprovalReceiptEnvelope {
+export function parseApprovalReceiptEnvelopeJson(text: string, signatureKey?: string): ApprovalReceiptEnvelope {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
@@ -216,7 +276,7 @@ export function parseApprovalReceiptEnvelopeJson(text: string): ApprovalReceiptE
     throw new ApprovalReceiptError('shape-invalid', '审批信封必须是 JSON 对象')
   }
   const envelope = parsed as ApprovalReceiptEnvelope
-  assertApprovalReceiptEnvelope(envelope)
+  assertApprovalReceiptEnvelope(envelope, signatureKey)
   return envelope
 }
 

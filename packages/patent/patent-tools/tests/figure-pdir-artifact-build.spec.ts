@@ -136,6 +136,7 @@ describe('PDIR artifact build', () => {
         caseDir,
         artifact: built.artifact,
         svgText: built.svgText,
+        approvals,
         renderOptions: { minFontMm: 0.1 },
       })
       expect(checks.renderCheck.status).toBe('passed')

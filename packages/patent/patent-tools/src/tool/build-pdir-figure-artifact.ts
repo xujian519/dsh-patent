@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { assertDeliverableName, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceiptVerifier, CaseId } from '@deepseek-ai/dsh-patent-core'
 import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
@@ -163,7 +164,14 @@ const PARAMETERS = {
  */
 function resolveCase(caseId: string, workRoot: string | undefined, cwd: string): string {
   const root = workRoot?.trim()
-  if (root !== undefined && root !== '') return resolve(resolve(cwd, root), caseId)
+  if (root !== undefined && root !== '') {
+    assertDeliverableName(caseId, '案卷号', message => new PatentToolError(
+      'invalid_tool_input',
+      message,
+      { tool: 'build_pdir_figure_artifact' },
+    ))
+    return resolve(resolve(cwd, root), caseId)
+  }
   if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) return resolve(cwd, caseId)
   if (caseId === basename(cwd) && existsSync(join(cwd, MATTER_LOG_FILENAME))) return cwd
   throw new PatentToolError(
@@ -190,15 +198,20 @@ function dotEngineFromInput(input: Readonly<Record<string, unknown>>): DotEngine
     : 'dot'
 }
 
-/** 读取说明书；给出路径时必须可读。 */
+/** 读取说明书；给出路径时必须可读且留在工作区或工作根内。 */
 async function readSpecification(
   path: string | undefined,
   cwd: string,
 ): Promise<{ readonly text: string; readonly sourceRef: string } | undefined> {
   if (path === undefined) return undefined
+  const confined = resolveConfinedPath(path, cwd, '说明书路径', message => new PatentToolError(
+    'invalid_tool_input',
+    message,
+    { tool: 'build_pdir_figure_artifact' },
+  ))
   let text: string
   try {
-    text = await readFile(resolve(cwd, path), 'utf8')
+    text = await readFile(confined, 'utf8')
   } catch (error) {
     throw new PatentToolError(
       'file_not_found',
@@ -208,6 +221,31 @@ async function readSpecification(
     )
   }
   return { text, sourceRef: specificationSourceRef(text) }
+}
+
+/**
+ * 校验交付 SVG 文件名主干不含路径分隔符或控制字符。
+ * @param value - 模型给出的文件名主干。
+ * @returns 同一个字符串。
+ * @throws PatentToolError 空值、含分隔符、`..`、控制字符或首尾空白。
+ */
+function assertSafeFigureStem(value: string): string {
+  if (
+    value.length === 0
+    || value.trim() !== value
+    || value === '.'
+    || value === '..'
+    || value.includes('/')
+    || value.includes('\\')
+    || /[\u0000-\u001f]/u.test(value)
+  ) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `filename 必须是不含路径分隔符、控制字符与首尾空白的文件名主干：${JSON.stringify(value)}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  return value
 }
 
 /**
@@ -261,6 +299,13 @@ export function createBuildPdirFigureArtifactTool(
       const typeId = resolveFigureInputType(figureInput)
       const figureNumber = figureNumberFromInput(figureInput)
       const specification = await readSpecification(args.specification, cwd)
+      const caseStyleFile = args.case_style_file === undefined
+        ? undefined
+        : resolveConfinedPath(args.case_style_file, deps.workspaceRoot ?? cwd, '案级体例文件路径', message => new PatentToolError(
+          'invalid_tool_input',
+          message,
+          { tool: 'build_pdir_figure_artifact' },
+        ))
       const prepared = preparePdirFigure({
         caseId: args.case_id as CaseId,
         figureNumber,
@@ -306,11 +351,16 @@ export function createBuildPdirFigureArtifactTool(
           workspaceRoot: deps.workspaceRoot,
           office,
           typeId,
-          ...(args.case_style_file === undefined ? {} : { caseStyleFile: args.case_style_file }),
+          ...(caseStyleFile === undefined ? {} : { caseStyleFile }),
         })
       const outputDir = args.output_dir === undefined
         ? resolveFigureWriteDir(deps, cwd, args.case_id, 'build_pdir_figure_artifact')
-        : resolve(cwd, args.output_dir)
+        : resolveConfinedPath(args.output_dir, cwd, '输出目录', message => new PatentToolError(
+          'invalid_tool_input',
+          message,
+          { tool: 'build_pdir_figure_artifact' },
+        ))
+      const filename = assertSafeFigureStem(args.filename ?? `fig${String(figureNumber)}`)
       exec.signal.throwIfAborted()
       const built = await buildPdirFigureArtifact({
         caseId: args.case_id as CaseId,
@@ -320,7 +370,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         caseDir,
         outputDir,
-        filename: args.filename ?? `fig${String(figureNumber)}`,
+        filename,
         style,
         fontName: style.style.fonts.family,
         ...(resolveFontPt(deps.config?.figureFontMm) === undefined

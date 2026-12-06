@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
-import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
+import { FigureCapabilityError, artifactRef as computeArtifactRef, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type {
   AcceptanceArtifactResult,
   DrawingArtifact,
@@ -12,6 +12,7 @@ import type {
   FigureCapabilityProviders,
   FigureCheckReport,
   FigureChecks,
+  FigureDeliveryRecordRequest,
   FigureVerificationResult,
   PdirSemantic,
 } from '@deepseek-ai/dsh-patent-core'
@@ -118,6 +119,20 @@ function readResult(drawing: DrawingArtifact): AcceptanceArtifactResult {
 }
 
 function providers(drawing: DrawingArtifact): FigureCapabilityProviders {
+  const delivered = (request: FigureDeliveryRecordRequest) => {
+    const chain = {
+      ...drawing.chain,
+      docxSha256: request.docxSha256,
+      deliveryManifestSha256: sha256Hex(request.manifestText),
+      ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
+    }
+    return {
+      artifactRef: computeArtifactRef({ ...drawing, chain }),
+      artifactDigest: drawing.digests.artifactDigest,
+      manifestSha256: sha256Hex(request.manifestText),
+      ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
+    }
+  }
   return {
     artifacts: { read: () => Promise.resolve(readResult(drawing)) },
     verification: {
@@ -131,18 +146,8 @@ function providers(drawing: DrawingArtifact): FigureCapabilityProviders {
       verify: () => Promise.resolve({ receiptRef, issuer: 'host', decision: 'approved' as const }),
     },
     deliveries: {
-      preview: request => ({
-        artifactRef: `drawing_artifact@${sha(request.manifestText)}`,
-        artifactDigest: drawing.digests.artifactDigest,
-        manifestSha256: sha(request.manifestText),
-        ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
-      }),
-      record: request => Promise.resolve({
-        artifactRef: `drawing_artifact@${sha(request.manifestText)}`,
-        artifactDigest: drawing.digests.artifactDigest,
-        manifestSha256: sha(request.manifestText),
-        ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
-      }),
+      preview: delivered,
+      record: request => Promise.resolve(delivered(request)),
     },
   }
 }
@@ -304,6 +309,7 @@ describe('build delivery read-back', () => {
         acceptanceRef,
         caseId: 'case-1',
         figureNumber: 1,
+        ...(result.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: result.figureDeliveryRef }),
       }, value.options, SIGNAL)
       expect(verified.figureDelivery?.status).toBe('verified')
       expect(verified.figureDelivery?.pdfSha256).toBe(sha('%PDF-1.4 delivery'))
@@ -326,6 +332,7 @@ describe('build delivery read-back', () => {
         acceptanceRef,
         caseId: 'case-1',
         figureNumber: 1,
+        ...(result.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: result.figureDeliveryRef }),
       }, value.options, SIGNAL)).rejects.toMatchObject({ code: 'content-mismatch' })
     } finally {
       rmSync(value.work, { recursive: true, force: true })
@@ -509,6 +516,7 @@ describe('verify final delivery path', () => {
         acceptanceRef,
         caseId: 'case-1',
         figureNumber: 1,
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
       }, options, SIGNAL)
       expect(verified.passed).toBe(true)
       expect(verified.figureDelivery).toMatchObject({ status: 'verified', artifactRef, mediaCount: 1 })
@@ -521,6 +529,7 @@ describe('verify final delivery path', () => {
         docxPath: built.docxPath,
         acceptanceRef,
         caseId: 'case-1',
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
       }, options, SIGNAL)).rejects.toMatchObject({ code: 'content-mismatch' })
 
       const unattached = await verifyFiling({ docxPath: built.docxPath, acceptanceRef }, {

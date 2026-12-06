@@ -276,9 +276,9 @@ describe('build_pdir_figure_artifact tool', () => {
           { id: 'b', label: '结束', next: [] },
         ],
       }))
-      const specPath = join(root, 'spec.md')
+      const specPath = join(caseDir, 'spec.md')
       writeFileSync(specPath, FLOW_SPEC)
-      const stylePath = join(root, 'case-style.yml')
+      const stylePath = join(caseDir, 'case-style.yml')
       writeFileSync(stylePath, '{}\n')
       const tool = createBuildPdirFigureArtifactTool({
         cwd: caseDir,
@@ -346,6 +346,40 @@ describe('build_pdir_figure_artifact tool', () => {
         case_id: 'case-1',
         figure_input: inputPath,
       }, { signal: new AbortController().signal } as never)).rejects.toThrow(/semantic_receipt_ref/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects output and source paths that leave the workspace', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const inputPath = join(root, 'figure.input.json')
+      writeFileSync(inputPath, JSON.stringify(FIGURE_INPUT))
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        approvals: () => approvals,
+      })
+      const base = {
+        action: 'build' as const,
+        case_id: 'case-1',
+        figure_input: inputPath,
+        semantic_receipt_ref: RECEIPT_REF,
+      }
+      const exec = { signal: new AbortController().signal } as never
+      await expect(tool.execute({ ...base, output_dir: '../escape' }, exec))
+        .rejects.toThrow(/越出工作目录/u)
+      await expect(tool.execute({ ...base, specification: '../escape.md' }, exec))
+        .rejects.toThrow(/越出工作目录/u)
+      await expect(tool.execute({ ...base, case_style_file: '../escape.yml' }, exec))
+        .rejects.toThrow(/越出工作目录/u)
+      await expect(tool.execute({ ...base, filename: '../escape' }, exec))
+        .rejects.toThrow(/filename/u)
+      await expect(tool.execute({ ...base, case_id: '../escape' }, exec))
+        .rejects.toThrow(/案卷号/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

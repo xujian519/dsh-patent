@@ -22,6 +22,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import {
   MemorySessionDataService,
+  createDetachedSession,
   createLiveSession,
   createUnpublishedSession,
   mountAgentLoopTestDependencies,
@@ -802,6 +803,17 @@ describe('createLiveSession', () => {
 
     const live = await createLiveSession(ctx, { id: id('live-after-veto') })
     expect(ctx.sessions.list()).toEqual([live])
+  })
+})
+
+describe('createDetachedSession', () => {
+  it('applies the supplied message projections to the seed it is given', () => {
+    const session = createDetachedSession(id('detached-projection'), [
+      { type: 'user/message', seq: SessionSeq(0), time: 1, data: prompt('original text'), surfaceOp: 'append' },
+      { type: 'testkit/message-edit', seq: SessionSeq(1), time: 2, data: { seq: SessionSeq(0), text: 'projected text' } },
+    ], undefined, undefined, [editProjection])
+
+    expect(session.deriveMessages()[0]?.content).toEqual([{ type: 'text', text: 'projected text' }])
   })
 })
 

@@ -154,7 +154,10 @@ function registerDaemon(ctx: Context, id: ToolEnvironmentId = buildHost, display
 
 type Registry = 'in process' | 'through a daemon' | 'none'
 
-async function setup(registry: Registry, options: { maxOutputBytes?: number; sandbox?: boolean; jobs?: boolean } = {}): Promise<Context> {
+async function setup(
+  registry: Registry,
+  options: { maxOutputBytes?: number; sandbox?: boolean; jobs?: boolean; killTimeoutMs?: number } = {},
+): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(SessionProjectionRegistry)
@@ -164,7 +167,7 @@ async function setup(registry: Registry, options: { maxOutputBytes?: number; san
   if (options.jobs === true) {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(LocalJobRegistry, { pumpPollMs: 25 })
-    await ctx.plugin(ToolJobs)
+    await ctx.plugin(ToolJobs, options.killTimeoutMs === undefined ? {} : { killTimeoutMs: options.killTimeoutMs })
   }
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(BashEnvPlugin)
@@ -479,6 +482,19 @@ describe('environment background bash', () => {
     // The environment's kill semantics now confirm the stop before the tool returns, so the
     // dropped connection no longer leaves the outcome unknown for this call.
     expect(await settledOutput(ctx, jobId)).toBe('(no new output)\n[status: killed, stopped in environment "build-host"]')
+  })
+
+  it('reports an unknown outcome when a kill bound expires and the connection then ends', async () => {
+    // The stop outlives the caller's kill bound, so the connection drops while it is still unconfirmed.
+    ctx = await setup('through a daemon', { jobs: true, killTimeoutMs: 100 })
+    const jobId = await startInEnvironment(ctx, "trap '' TERM; echo $$ > pids; sleep 30")
+    await processIds(path.join(dir, 'pids'))
+    expect(text(await callJobs(ctx, 'job_kill', { job_id: jobId }))).toContain('[status: stopping')
+    cuts.get(buildHost)!()
+    expect(await settledOutput(ctx, jobId)).toMatch(new RegExp(
+      '^\\(no new output\\)\\n\\[status: failed, the connection to environment "build-host" ended before it confirmed that the command stopped, '
+      + 'so whether the command still runs there is unknown: .*the network to the daemon went down\\]$',
+    ))
   })
 
   it('reports an unknown outcome when the connection ends while the command runs', async () => {

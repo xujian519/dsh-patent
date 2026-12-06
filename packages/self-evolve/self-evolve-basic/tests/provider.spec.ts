@@ -1286,8 +1286,7 @@ describe('Phase 3/4 (reflection, LLM proposer, freeze, budget, global KB)', () =
     expect(session.snapshotEvents().filter(e => e.type === 'self-evolve/reflection')).toHaveLength(0)
   })
 
-  it('the reflection throttle limits reflections to one per turn (P3.1)', async () => {
-    const ctx = new Context()
+  it('the reflection throttle limits reflections to one per turn (P3.1)', async () => {    const ctx = new Context()
     const session = sessionFactory()
     appendShellResult(session, 'c1', '[stderr]\nboom\n[exit code: 1]')
     appendShellResult(session, 'c2', '[stderr]\nboom\n[exit code: 1]')
@@ -1298,6 +1297,20 @@ describe('Phase 3/4 (reflection, LLM proposer, freeze, budget, global KB)', () =
     await engine.reflect(reflectAgent(session), 1, 1, new AbortController().signal)
     await engine.reflect(reflectAgent(session), 1, 2, new AbortController().signal)
     expect(session.snapshotEvents().filter(e => e.type === 'self-evolve/reflection')).toHaveLength(1)
+  })
+
+  it('skips reflection for an agent that names no provider or no model (P3.1)', async () => {
+    const { ctx, session } = reflectSetup()
+    const engine = new ProbeEngine(ctx, baseConfig())
+    fakeLlm(ctx, JSON.stringify({ confidence: 0.9, patternId: 'L1-skill:unused', suggestion: 'x' }))
+    const agent = reflectAgent(session)
+    // Each call leaves one half of the target unset, which the reflection step requires in full.
+    delete agent.options.provider
+    await engine.reflect(agent, 1, 1, new AbortController().signal)
+    agent.options.provider = 'deepseek'
+    delete agent.options.model
+    await engine.reflect(agent, 1, 2, new AbortController().signal)
+    expect(session.snapshotEvents().filter(e => e.type === 'self-evolve/reflection')).toHaveLength(0)
   })
 
   it('the LLM proposer parses generated proposals with the CSR context (P3.2)', async () => {

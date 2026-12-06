@@ -9,6 +9,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { asRecord } from '@deepseek-ai/dsh-value'
 import { PatentFilingError } from '../types.ts'
 import type { DocxDelivery } from './docx-media.ts'
 
@@ -158,7 +159,7 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
   } catch (error) {
     throw invalid(where, '不是合法 JSON', error)
   }
-  const record = asRecord(parsed, where)
+  const record = requireRecord(parsed, where)
   if (record['version'] !== FIGURE_DELIVERY_VERSION) {
     throw invalid(where, `version 必须是 ${String(FIGURE_DELIVERY_VERSION)}`)
   }
@@ -168,7 +169,7 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
   }
   const media = record['media']
   if (!Array.isArray(media)) throw invalid(where, 'media 必须是数组')
-  const generatedBy = asRecord(record['generatedBy'], `${where} generatedBy`)
+  const generatedBy = requireRecord(record['generatedBy'], `${where} generatedBy`)
   return {
     version: FIGURE_DELIVERY_VERSION,
     caseId: requireString(record, 'caseId', where),
@@ -182,7 +183,7 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
     docxSha256: requireSha(record, 'docxSha256', where),
     ...(record['pdfSha256'] === undefined ? {} : { pdfSha256: requireSha(record, 'pdfSha256', where) }),
     media: media.map((entry, index) => {
-      const item = asRecord(entry, `${where} media[${String(index)}]`)
+      const item = requireRecord(entry, `${where} media[${String(index)}]`)
       return {
         name: requireString(item, 'name', `${where} media[${String(index)}]`),
         sha256: requireSha(item, 'sha256', `${where} media[${String(index)}]`),
@@ -196,11 +197,12 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
 }
 
 /** 断言值是 JSON 对象。 */
-function asRecord(value: unknown, where: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+function requireRecord(value: unknown, where: string): Record<string, unknown> {
+  const record = asRecord(value)
+  if (record === null) {
     throw invalid(where, '必须是 JSON 对象')
   }
-  return value as Record<string, unknown>
+  return record
 }
 
 /** 取必填字符串。 */

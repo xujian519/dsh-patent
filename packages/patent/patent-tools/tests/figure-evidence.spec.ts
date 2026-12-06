@@ -107,6 +107,7 @@ describe('真实原文与语义审批', () => {
         approvals: verifier,
       })
       expect(assertSemanticApproved(approved).status).toBe('approved')
+      expect(findSemanticApprovalProblem(approved)).toBeUndefined()
 
       // 同一段真实原文改挂到壳体1与电机3上：quote 与段落都真实，关系不成立。
       const wrongRelation: Relation = {

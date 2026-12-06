@@ -42,6 +42,9 @@ describe('canonicalJson', () => {
     const cyclic: Record<string, unknown> = { a: 1 }
     cyclic['self'] = cyclic
     expect(() => canonicalJson(cyclic)).toThrow('循环引用')
+    const cyclicArray: unknown[] = []
+    cyclicArray.push(cyclicArray)
+    expect(() => canonicalJson(cyclicArray)).toThrow('循环引用')
   })
 
   it('只排除顶层指定字段', () => {

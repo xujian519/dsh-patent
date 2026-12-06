@@ -104,6 +104,23 @@ describe('check_patent_figure_consistency', () => {
     expect(rendered).not.toContain('跨图一致性检查通过')
   })
 
+  it('没有可比对的标号时结论为不适用', () => {
+    const tool = createCheckPatentFigureConsistencyTool()
+    const blocks = tool.output.render?.({}, {
+      figureCount: 0,
+      numericComponents: [],
+      conflicts: [],
+      missingFigureNumbers: [],
+      missingRefs: [],
+      warnings: [],
+      status: 'not_applicable',
+      summary: '没有可比对的附图。',
+      consistent: false,
+    })
+    const rendered = blocks?.filter(block => block.type === 'text').map(block => block.text ?? '').join('') ?? ''
+    expect(rendered).toContain('不适用：没有可比对的附图')
+  })
+
   it('figures 为空时报 invalid_tool_input', async () => {
     const ctx = await ctxWith(createCheckPatentFigureConsistencyTool())
     const result = await execute(ctx, 'check_patent_figure_consistency', { figures: [] }, 'c3')

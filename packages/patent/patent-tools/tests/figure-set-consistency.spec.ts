@@ -208,6 +208,15 @@ describe('checkFigureSetConsistency', () => {
     expect(report.status).toBe('passed')
   })
 
+  it('图面只有非数字标号、正文引用数字标号时对齐未评估', () => {
+    const report = checkFigureSetConsistency(
+      [{ figureNumber: 1, components: [{ refNumber: 'R1', name: '电阻' }] }],
+      '壳体(10)与电阻R1连接',
+    )
+    expect(report.status).toBe('not_assessed')
+    expect(report.consistent).toBe(false)
+  })
+
   it('明确缺陷与未量测并存时总状态为失败', () => {
     const report = checkFigureSetConsistency([
       { figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] },

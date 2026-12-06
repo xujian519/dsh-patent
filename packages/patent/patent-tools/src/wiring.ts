@@ -148,7 +148,7 @@ function resolveFigureFontFiles(
     } catch (error) {
       throw new PatentToolError(
         'setup_required',
-        `字体文件不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
+        `字体文件不可读：${path}：${error instanceof Error ? error.message : /* v8 ignore next -- readFileSync 只以 Error 抛出 */ String(error)}`,
       )
     }
     return {

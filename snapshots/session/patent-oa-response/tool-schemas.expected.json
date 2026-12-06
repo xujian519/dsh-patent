@@ -4060,7 +4060,7 @@
     },
     {
       "name": "record_figure_review",
-      "description": "为一张附图或一份附图规划记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。\n\nscope 决定绑定什么：\n- figure-plan：直接给出 plan（canonical FigurePlan 内容），工具校验后计算 plan_digest 并绑定审批。规划审批只确认图号、图型与表达目的，不等于语义或交付获批；规划项的空目的、空理由与排除项的空理由都会被拒绝。\n- figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。\n- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。\n- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。\n\n非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，并重算记录与文件摘要；多图文件用 figure_number 选图。规划、语义与证据审批都不接受 acceptance_out，其引用应与对应对象一起保存。验收文件路径位于工作区。\n\n签发方由部署配置决定，模型不能指定；手写 JSON 或普通文件写入不构成审批证据。审批被拒、取消或没有可用的审批服务时，本工具失败，不产生 receipt。",
+      "description": "为一张附图或一份附图规划记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。\n\nscope 决定绑定什么：\n- figure-plan：直接给出 plan（canonical FigurePlan 内容），工具校验后计算 plan_digest 并绑定审批。规划审批只确认图号、图型与表达目的，不等于语义或交付获批；规划项的空目的、空理由与排除项的空理由都会被拒绝。\n- figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。\n- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。\n- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。\n\n非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。\n\n签发方由部署配置决定，模型不能指定；手写 JSON 或普通文件写入不构成审批证据。审批被拒、取消或没有可用的审批服务时，本工具失败，不产生 receipt。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4220,6 +4220,10 @@
           "acceptance_out": {
             "type": "string",
             "description": "验收文件路径；给出时把 receiptRef 写回选定图记录"
+          },
+          "acceptance_ref": {
+            "type": "string",
+            "description": "验收文件的内容寻址引用 figure_acceptance@<64 位摘要>；与 acceptance_out 二选一"
           },
           "figure_number": {
             "type": "integer",
@@ -5747,7 +5751,7 @@
           },
           "acceptance_out": {
             "type": "string",
-            "description": "验收文件输出路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时写出；v1 只记录本次渲染复核；v2 另从 artifact 重算标注、分析、可复现与证据检查"
+            "description": "可选的验收文件副本路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时额外写盘；验收记录总会写入案卷的内容寻址存储并返回 figure_acceptance@ 引用"
           },
           "artifact_ref": {
             "type": "string",

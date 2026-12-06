@@ -12,6 +12,7 @@ import {
   listArtifacts,
   parseArtifactRef,
   putArtifact,
+  putContentAddressed,
   type ArtifactMeta,
   type ArtifactName,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
@@ -174,6 +175,20 @@ describe('artifact store', () => {
     await expect(putArtifact(dir, write('claims_draft', '  '))).rejects.toMatchObject({ code: 'empty-artifact' })
     await expect(putArtifact(dir, write('nope' as ArtifactName))).rejects.toMatchObject({ code: 'invalid-name' })
     await expect(listArtifacts(dir)).resolves.toEqual([])
+  })
+
+  it('putContentAddressed rejects the same invalid inputs', async () => {
+    const dir = await makeCase()
+    await expect(putContentAddressed(dir, 'claims_draft', '  ')).rejects.toMatchObject({ code: 'empty-artifact' })
+    await expect(putContentAddressed(dir, 'nope' as ArtifactName, '正文')).rejects.toMatchObject({ code: 'invalid-name' })
+    await expect(listArtifacts(dir)).resolves.toEqual([])
+  })
+
+  it('putContentAddressed keeps the 12-hex digest for legacy artifacts', async () => {
+    const dir = await makeCase()
+    const stored = await putContentAddressed(dir, 'claims_draft', '权利要求 1')
+    expect(stored.digest).toMatch(/^[0-9a-f]{12}$/)
+    expect(stored.ref).toBe(`claims_draft@${stored.digest}`)
   })
 
   it('reports a missing artifact and a content digest mismatch', async () => {

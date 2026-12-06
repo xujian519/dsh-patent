@@ -144,6 +144,22 @@ describe('resolveWorkflowArtifactInputs', () => {
     })).rejects.toThrow('不在白名单')
   })
 
+  it('rejects a figure evidence artifact name as a workflow input', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'figure_acceptance', '{}')
+    await expect(resolveWorkflowArtifactInputs(dir, [{ name: 'figure_acceptance', ref }], {
+      claimsProvided: false,
+    })).rejects.toThrow('只能由成文复核读取')
+  })
+
+  it('rejects a ref that resolves to a figure evidence artifact', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'figure_review', '{}')
+    await expect(resolveWorkflowArtifactInputs(dir, [{ name: 'claims_draft', ref }], {
+      claimsProvided: false,
+    })).rejects.toThrow('不能作为工作流输入')
+  })
+
   it('rejects a malformed ref', async () => {
     const dir = await makeCase()
     await expect(resolveWorkflowArtifactInputs(dir, [{ name: 'claims_draft', ref: 'not-a-ref' }], {

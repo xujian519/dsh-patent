@@ -453,12 +453,10 @@ export function layoutPlotDiagram(
     let cursor = plotLeft
     for (const entry of row) {
       const centerY = baseline - FONT_MM * BASELINE_MID_RATIO
-      if (entry.marker === 'none') {
-        primitives.push(svgLine(cursor, centerY, cursor + LEGEND_SWATCH_MM, centerY, SERIES_STROKE_MM, meta('data')))
-      } else {
-        const mark = markerFragment(entry.marker, cursor + LEGEND_SWATCH_MM / 2, centerY, meta('data'))
-        if (mark !== undefined) primitives.push(mark)
-      }
+      const mark = markerFragment(entry.marker, cursor + LEGEND_SWATCH_MM / 2, centerY, meta('data'))
+      primitives.push(mark ?? svgLine(
+        cursor, centerY, cursor + LEGEND_SWATCH_MM, centerY, SERIES_STROKE_MM, meta('data'),
+      ))
       primitives.push(svgText(cursor + LEGEND_SWATCH_MM, baseline, entry.name, 'start', false, meta('numeral')))
       cursor += LEGEND_SWATCH_MM + textWidthMm(entry.name, FONT_MM) + LEGEND_GAP_MM
     }

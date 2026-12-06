@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -26,6 +27,9 @@ import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from '../s
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from '../src/figure/index-store.ts'
 import { registerPatentTools, resolveDotFont } from '../src/wiring.ts'
 import type { PatentWorkflowRunDeps } from '../src/tool/patent-workflow-run.ts'
+import type { VerifyPatentFigureDeps } from '../src/tool/verify-patent-figure.ts'
+import type { BuildPdirFigureArtifactDeps } from '../src/tool/build-pdir-figure-artifact.ts'
+import type { RecordFigureReviewDeps } from '../src/tool/record-figure-review.ts'
 // Type-only: makes ctx.provide('approval', …) resolve.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { normalizeFigureAnalysis } from '../src/tool/analyze-patent-figure.ts'
@@ -61,6 +65,9 @@ const mock = vi.hoisted(() => ({
   structures: [] as GenerateStructureFigureDeps[],
   assembly: [] as AssemblePatentFiguresDeps[],
   workflowRun: [] as PatentWorkflowRunDeps[],
+  verifyFigure: [] as VerifyPatentFigureDeps[],
+  buildArtifact: [] as BuildPdirFigureArtifactDeps[],
+  recordReview: [] as RecordFigureReviewDeps[],
   noteDirs: [] as string[],
   chemistry: [] as RecognizeChemicalStructureDeps[],
 }))
@@ -204,6 +211,39 @@ vi.mock('../src/tool/patent-workflow-run.ts', async (importOriginal) => {
     createPatentWorkflowRunTool: (deps: PatentWorkflowRunDeps = {}) => {
       mock.workflowRun.push(deps)
       return actual.createPatentWorkflowRunTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/verify-patent-figure.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/verify-patent-figure.ts')>()
+  return {
+    ...actual,
+    createVerifyPatentFigureTool: (deps: VerifyPatentFigureDeps = {}) => {
+      mock.verifyFigure.push(deps)
+      return actual.createVerifyPatentFigureTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/build-pdir-figure-artifact.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/build-pdir-figure-artifact.ts')>()
+  return {
+    ...actual,
+    createBuildPdirFigureArtifactTool: (deps: BuildPdirFigureArtifactDeps = {}) => {
+      mock.buildArtifact.push(deps)
+      return actual.createBuildPdirFigureArtifactTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/record-figure-review.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/record-figure-review.ts')>()
+  return {
+    ...actual,
+    createRecordFigureReviewTool: (deps: RecordFigureReviewDeps = {}) => {
+      mock.recordReview.push(deps)
+      return actual.createRecordFigureReviewTool(deps)
     },
   }
 })
@@ -888,5 +928,51 @@ describe('输出路径锚定部署工作区根', () => {
       state: { caseId: 'case-1', specification: '## 具体实施方式\n所述壳体10固定。', drawing_count: 1 },
     })
     expect(notApplicable['figure_consistency_scope']).toBe('not_applicable')
+  })
+})
+
+describe('figure capability wiring', () => {
+  it('reads configured font files at load and fails setup when one is missing', async () => {
+    const fontPath = join(workspace(), '宋体.ttf')
+    writeFileSync(fontPath, 'font-bytes')
+    await mount({ figureFontFiles: [fontPath] })
+    const deps = mock.buildArtifact.at(-1)
+    if (deps === undefined) throw new Error('build_pdir_figure_artifact 未注册')
+    expect(deps.fontFiles).toEqual([
+      { family: '宋体', sha256: createHash('sha256').update('font-bytes').digest('hex') },
+    ])
+
+    await expect(mount({ figureFontFiles: [join(workspace(), 'missing.ttf')] }))
+      .rejects.toThrow(/字体文件不可读/)
+  })
+
+  it('resolves the capability and approval services lazily for the figure tools', async () => {
+    const ctx = await mount({})
+    const capabilitiesKey: string = 'patentFigureCapabilities'
+    const verifier = { verify: async () => ({ ok: true }) }
+    ctx.provide(capabilitiesKey, { approvals: verifier })
+    const approvalKey: string = 'approval'
+    const approval = { request: async () => ({}) }
+    ctx.provide(approvalKey, approval)
+
+    expect(mock.verifyFigure.at(-1)?.approvals?.()).toBe(verifier)
+    expect(mock.buildArtifact.at(-1)?.approvals?.()).toBe(verifier)
+    expect(mock.recordReview.at(-1)?.approval?.()).toBe(approval)
+  })
+
+  it('publishes the capability providers only when enabled, with configured issuer and key', async () => {
+    const enabled = await mount({
+      provideFigureCapabilities: true,
+      figureApprovalIssuer: 'dsh-patent',
+      figureApprovalKey: 'secret',
+      figureMinFontMm: 2,
+    })
+    expect(enabled.get('patentFigureCapabilities')).toBeDefined()
+
+    const defaults = await mount({ provideFigureCapabilities: true })
+    expect(defaults.get('patentFigureCapabilities')).toBeDefined()
+
+    const disabled = await mount({})
+    expect(disabled.get('patentFigureCapabilities')).toBeUndefined()
   })
 })

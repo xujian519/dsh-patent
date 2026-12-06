@@ -186,6 +186,39 @@ describe('build_patent_filing tool', () => {
     }
   })
 
+  it('binds a sibling PDF into the delivery chain and rejects an unreadable one', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-tool-'))
+    const figure = join(work, 'fig1.png')
+    writeFileSync(figure, 'png')
+    try {
+      const tool = createBuildPatentFilingTool({
+        subprocess: filingSpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: work,
+        figureScale: 3,
+        timeoutMs: 1_000,
+      })
+      const pdfPath = join(work, 'with-pdf.pdf')
+      writeFileSync(pdfPath, 'pdf')
+      const value = await tool.execute({
+        draft: draftFixture(figure),
+        outputName: 'with-pdf',
+        delivery_pdf: pdfPath,
+      }, { signal: new AbortController().signal } as never) as FilingBuildResult
+      expect(value.pdfSha256).toBe(createHash('sha256').update('pdf').digest('hex'))
+
+      await expect(tool.execute({
+        draft: draftFixture(figure),
+        outputName: 'missing-pdf',
+        delivery_pdf: join(work, 'missing-pdf.pdf'),
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/同时交付的 PDF不可读/)
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
   it('passes captionInImage through and rejects a length mismatch', async () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-filing-tool-'))
     const figure = join(work, 'fig1.png')
@@ -432,6 +465,16 @@ describe('build_patent_filing tool', () => {
     const text = renderBuildResult(buildResult(verifyResult({ passed: false, errors: ['分节数 4 ≠ 期望 5'] })))
     expect(text).toContain('验收：❌ 1 项未通过——成品已写出，修正草案后重新成文：')
     expect(text).toContain('  - 分节数 4 ≠ 期望 5')
+  })
+
+  it('renders the figure delivery reference with an optional PDF digest', () => {
+    const base = buildResult(verifyResult({}))
+    const deliveryRef = `drawing_artifact@${'b'.repeat(64)}`
+    const withPdf = renderBuildResult({ ...base, figureDeliveryRef: deliveryRef, pdfSha256: 'c'.repeat(64) })
+    expect(withPdf).toContain(`附图交付引用：${deliveryRef}（PDF cccccccccccccccc…）`)
+    const withoutPdf = renderBuildResult({ ...base, figureDeliveryRef: deliveryRef })
+    expect(withoutPdf).toContain(`附图交付引用：${deliveryRef}\n`)
+    expect(withoutPdf).not.toContain('（PDF')
   })
 })
 

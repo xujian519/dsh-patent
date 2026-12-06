@@ -1,0 +1,78 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig2.svg",
+    "absolutePath": "<tmp>/out/fig2.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 2,
+    "figureType": "block_diagram",
+    "figureDescription": "图2是本发明实施例提供的方框图；图中：100-壳体，200-端盖。",
+    "numeralMap": [
+      {
+        "componentId": "housing",
+        "label": "壳体",
+        "numeral": "100",
+        "figure": 2
+      },
+      {
+        "componentId": "cover",
+        "label": "端盖",
+        "numeral": "200",
+        "figure": 2
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "壳体",
+        "kind": "unknown",
+        "description": "壳体"
+      },
+      {
+        "refNumber": "200",
+        "name": "端盖",
+        "kind": "unknown",
+        "description": "端盖"
+      }
+    ],
+    "connections": [
+      {
+        "source": "100",
+        "target": "200",
+        "kind": "data_flow",
+        "description": ""
+      }
+    ],
+    "warnings": [
+      "引线标注：引线标号使画布单边扩边约 29%（超 15% 阈值）：同一物理页面下字号会被压细，建议缩小 DOT margin 或节点尺寸后重渲"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig2.svg",
+        "checkedSvgSha256": "b073510c004d85aa468a2fa7dad5b35b8583d0287a6adcf2fea3f43f918c4e45"
+      }
+    ]
+  },
+  "aux": {
+    "writtenNumerals": [
+      {
+        "componentId": "housing",
+        "label": "壳体",
+        "numeral": "100"
+      },
+      {
+        "componentId": "cover",
+        "label": "端盖",
+        "numeral": "200"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig2.svg",
+      "sha256": "b073510c004d85aa468a2fa7dad5b35b8583d0287a6adcf2fea3f43f918c4e45"
+    }
+  ]
+}

@@ -1,0 +1,801 @@
+import { describe, expect, it } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type {
+  Annotation,
+  AnnotationGroupId,
+  AnnotationId,
+  CaseId,
+  ComponentId,
+  FigureId,
+  PdirFigure,
+  PdirSemantic,
+  RelationId,
+  Shape,
+  ViewId,
+} from '@deepseek-ai/dsh-patent-core'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { SemanticApprovalError } from '../src/figure/semantics/approval.ts'
+import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
+import { compilePdir } from '../src/figure/pdir/compile.ts'
+import type { SectionPayload } from '../src/figure/pdir/payload-electrical-mechanical.ts'
+import { FigureSolverError } from '../src/figure/solver/contracts.ts'
+import { primaryViewId, toFigureLayout } from '../src/figure/solver/providers/common.ts'
+import type { LayoutRefs } from '../src/figure/solver/providers/common.ts'
+import { renderVectorLayout } from '../src/figure/vector-layout.ts'
+import type { VectorLayout, VectorPrimitive } from '../src/figure/vector-layout.ts'
+import { buildCircuitDiagram } from '../src/figure/circuit-diagram.ts'
+import type { CircuitDiagramInput } from '../src/figure/circuit-diagram.ts'
+import { buildPlotDiagram } from '../src/figure/plot-diagram.ts'
+import type { PlotDiagramInput } from '../src/figure/plot-diagram.ts'
+import { buildSectionDiagram } from '../src/figure/section-diagram.ts'
+import type { SectionDiagramInput } from '../src/figure/section-diagram.ts'
+import { buildSequenceDiagram } from '../src/figure/sequence-diagram.ts'
+import type { SequenceDiagramInput } from '../src/figure/sequence-diagram.ts'
+import { buildAppearanceViewSheet } from '../src/figure/appearance-view-sheet.ts'
+import type { AppearanceSheetInput } from '../src/figure/appearance-view-sheet.ts'
+import { solveFigure } from '../src/figure/solver/solve.ts'
+import { loadManifest } from './figure-baseline-harness.ts'
+
+/** P0-6 登记的直绘图型等价容差（毫米）。 */
+const VECTOR_TOLERANCE_MM = loadManifest().tolerances.equivalent.vectorMm
+import {
+  APPEARANCE_LAYOUT_PROVIDER,
+  CIRCUIT_LAYOUT_PROVIDER,
+  layoutProviderFor,
+  PLOT_LAYOUT_PROVIDER,
+  SECTION_LAYOUT_PROVIDER,
+  SEQUENCE_LAYOUT_PROVIDER,
+  VECTOR_LAYOUT_PROVIDERS,
+} from '../src/figure/solver/providers/index.ts'
+
+/** M3-2：五类直绘图型由 Solver 产出 PDIR-G，与旧 SVG 通路的图元一一对应。 */
+
+const CASE_ID = brandString<CaseId>('case-solver-providers')
+const FIGURE_ID = brandString<FigureId>('figure:1')
+const PRIMARY_VIEW = brandString<ViewId>('view:figure:1')
+
+/** 电路图旧输入：两端口元件跨两行与灯泡相连，含纵向符号。 */
+function circuitDiagram(): CircuitDiagramInput {
+  return {
+    components: [
+      { id: 'r1', kind: 'resistor', label: 'R1', col: 0, row: 0 },
+      { id: 'b1', kind: 'battery', label: 'B1', col: 0, row: 2 },
+      { id: 'l1', kind: 'lamp', label: 'L1', col: 2, row: 1 },
+    ],
+    connections: [
+      { from: 'r1', to: 'b1' },
+      { from: 'r1', to: 'l1', label: 'I1' },
+    ],
+  }
+}
+
+/** 电路图工具 JSON。 */
+function circuitJson(): JsonValue {
+  const diagram = circuitDiagram()
+  return {
+    figure_type: 'circuit',
+    circuit: {
+      components: diagram.components.map(component => ({
+        id: component.id,
+        kind: component.kind,
+        col: component.col,
+        row: component.row,
+        ...(component.label === undefined ? {} : { label: component.label }),
+      })),
+      connections: diagram.connections.map(connection => ({
+        from: connection.from,
+        to: connection.to,
+        ...(connection.label === undefined ? {} : { label: connection.label }),
+      })),
+    },
+  }
+}
+
+/** 纵向电感旧输入：三行单列，电感符号必须旋转。 */
+function inductorDiagram(): CircuitDiagramInput {
+  return {
+    components: [
+      { id: 'r1', kind: 'resistor', col: 0, row: 0 },
+      { id: 'l1', kind: 'inductor', col: 0, row: 1 },
+      { id: 'r2', kind: 'resistor', col: 0, row: 2 },
+    ],
+    connections: [
+      { from: 'r1', to: 'l1' },
+      { from: 'l1', to: 'r2' },
+    ],
+  }
+}
+
+/** 纵向电感工具 JSON。 */
+function inductorJson(): JsonValue {
+  const diagram = inductorDiagram()
+  return {
+    figure_type: 'circuit',
+    circuit: {
+      components: diagram.components.map(component => ({
+        id: component.id,
+        kind: component.kind,
+        col: component.col,
+        row: component.row,
+      })),
+      connections: diagram.connections.map(connection => ({ from: connection.from, to: connection.to })),
+    },
+  }
+}
+
+/** 曲线图旧输入。 */
+function plotDiagram(): PlotDiagramInput {
+  return {
+    series: [
+      { name: '升温', points: [[0, 20], [10, 40], [20, 60]] },
+      { points: [[0, 10], [20, 30]] },
+    ],
+    xLabel: '时间',
+    yLabel: '温度',
+    xUnit: 'min',
+    yUnit: '℃',
+    showGrid: true,
+  }
+}
+
+/** 曲线图工具 JSON。 */
+function plotJson(): JsonValue {
+  const diagram = plotDiagram()
+  return {
+    figure_type: 'plot',
+    plot: {
+      series: diagram.series.map(series => ({
+        ...(series.name === undefined ? {} : { name: series.name }),
+        points: series.points.map(point => [point[0], point[1]]),
+        marker: series.marker ?? 'circle',
+      })),
+      x_label: diagram.xLabel,
+      y_label: diagram.yLabel,
+      ...(diagram.xUnit === undefined ? {} : { x_unit: diagram.xUnit }),
+      ...(diagram.yUnit === undefined ? {} : { y_unit: diagram.yUnit }),
+      show_grid: true,
+    },
+  }
+}
+
+/** 剖视图旧输入：两块材料、一个图级标号、中心线与剖切符号。 */
+function sectionDiagram(): SectionDiagramInput {
+  const outline = (left: number, right: number): readonly (readonly [number, number])[] => [
+    [left, 0],
+    [right, 0],
+    [right, 10],
+    [left, 10],
+  ]
+  return {
+    parts: [
+      { label: '1', outline: outline(0, 20), hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+      { label: '2', outline: outline(20, 30), hatch: { angleDeg: 30, spacingMm: 3, direction: 'backward' } },
+    ],
+    labels: [{ text: '3', at: [5, -6], from: [5, 0] }],
+    centerlines: [{ from: [-2, 5], to: [32, 5] }],
+    cuttingMarks: [{ id: 'A', from: [0, -12], to: [0, -8], arrow: 'right' }],
+  }
+}
+
+/** 剖视图工具 JSON。 */
+function sectionJson(): JsonValue {
+  const diagram = sectionDiagram()
+  return {
+    figure_type: 'cross_section',
+    sections: {
+      parts: diagram.parts.map((part) => {
+        const hatch = part.hatch === undefined || part.hatch === 'none'
+          ? 'none'
+          : {
+            angle_deg: part.hatch.angleDeg ?? 45,
+            spacing_mm: part.hatch.spacingMm ?? 3,
+            direction: part.hatch.direction ?? 'forward',
+          }
+        return {
+          ...(part.label === undefined ? {} : { label: part.label }),
+          outline: part.outline.map(point => [point[0], point[1]]),
+          hatch,
+        }
+      }),
+      labels: (diagram.labels ?? []).map(label => ({
+        text: label.text,
+        at: [label.at[0], label.at[1]],
+        ...(label.from === undefined ? {} : { from: [label.from[0], label.from[1]] }),
+      })),
+      centerlines: (diagram.centerlines ?? []).map(line => ({
+        from: [line.from[0], line.from[1]],
+        to: [line.to[0], line.to[1]],
+      })),
+      cutting_marks: (diagram.cuttingMarks ?? []).map(mark => ({
+        id: mark.id,
+        from: [mark.from[0], mark.from[1]],
+        to: [mark.to[0], mark.to[1]],
+        arrow: mark.arrow,
+      })),
+    },
+  }
+}
+
+/** 时序图旧输入。 */
+function sequenceDiagram(): SequenceDiagramInput {
+  return {
+    participants: [
+      { id: 'a', label: '模块A' },
+      { id: 'b', label: '模块B' },
+    ],
+    messages: [
+      { from: 'a', to: 'b', label: '请求', kind: 'sync' },
+      { from: 'b', to: 'a', label: '返回', kind: 'return' },
+    ],
+  }
+}
+
+/** 时序图工具 JSON。 */
+function sequenceJson(): JsonValue {
+  const diagram = sequenceDiagram()
+  return {
+    figure_type: 'sequence_diagram',
+    sequence: {
+      participants: diagram.participants.map(participant => ({ ...participant })),
+      messages: diagram.messages.map(message => ({
+        from: message.from,
+        to: message.to,
+        label: message.label,
+        kind: message.kind ?? 'sync',
+        activate: message.activate ?? false,
+      })),
+    },
+  }
+}
+
+/** 外观视图旧输入。 */
+function appearanceSheet(): AppearanceSheetInput {
+  return {
+    views: [
+      { name: '主视图', body: '<rect x="0" y="0" width="10" height="10"/>', widthMm: 10, heightMm: 10 },
+      { name: '后视图', body: '<rect x="0" y="0" width="8" height="6"/>', widthMm: 8, heightMm: 6 },
+    ],
+  }
+}
+
+/** 外观视图工具 JSON。 */
+function appearanceJson(): JsonValue {
+  const sheet = appearanceSheet()
+  return {
+    figure_type: 'appearance_view',
+    appearance_views: {
+      views: sheet.views.map(view => ({
+        name: view.name,
+        body: view.body,
+        width_mm: view.widthMm,
+        height_mm: view.heightMm,
+      })),
+    },
+  }
+}
+
+/** 编译单图，不写语义确认。 */
+function compiledFigure(typeId: string, input: JsonValue): PdirSemantic {
+  return compilePdir({
+    caseId: CASE_ID,
+    applicationType: 'invention',
+    figures: [{ figureId: FIGURE_ID, figureNumber: 1, typeId, input }],
+  })
+}
+
+/** 写入与当前 PDIR 绑定的语义确认。 */
+function approve(pdir: PdirSemantic): PdirSemantic {
+  return {
+    ...pdir,
+    document: {
+      ...pdir.document,
+      semanticConfirmation: {
+        status: 'approved',
+        semanticDigest: caseSemanticDigest(pdir),
+        approvalReceiptRef: `figure_review@${'a'.repeat(64)}`,
+      },
+    },
+  }
+}
+
+/** 把单图输入编译为已审批的 PDIR-S。 */
+function approvedPdir(typeId: string, input: JsonValue): PdirSemantic {
+  return approve(compiledFigure(typeId, input))
+}
+
+/** 旧 SVG 片段中各标签的数量。 */
+function tagCounts(body: string): Record<'line' | 'rect' | 'circle' | 'polygon' | 'polyline' | 'path' | 'text', number> {
+  const count = (name: string): number => (body.match(new RegExp(`<${name}\\b`, 'g')) ?? []).length
+  return {
+    line: count('line'),
+    rect: count('rect'),
+    circle: count('circle'),
+    polygon: count('polygon'),
+    polyline: count('polyline'),
+    path: count('path'),
+    text: count('text'),
+  }
+}
+
+/**
+ * 旧 SVG 与 Solver 图元逐一对应：线段、圆、路径与文字计数相同，矩形/多边形/
+ * 折线统一落为折线。渲染组内的子图元仍计入标签数。
+ */
+function expectSamePrimitives(label: string, legazyBody: string, elements: readonly { shape: Shape }[]): void {
+  const tags = tagCounts(legazyBody)
+  const shapes = elements.map(element => element.shape.kind)
+  const count = (kind: Shape['kind']): number => shapes.filter(shape => shape === kind).length
+  expect(tags.line, `${label} 线段`).toBe(count('line'))
+  expect(tags.circle, `${label} 圆`).toBe(count('circle'))
+  expect(tags.path, `${label} 路径`).toBe(count('path'))
+  expect(tags.text, `${label} 文字`).toBe(count('text'))
+  expect(tags.rect + tags.polygon + tags.polyline, `${label} 折线`).toBe(count('polyline'))
+}
+
+describe('M3-2 直绘图型 Solver 提供方', () => {
+  it('电路图：PDIR-G 与旧 SVG 图元一一对应，符号归部件、走线归关系', () => {
+    const pdir = approvedPdir('electrical.circuit', circuitJson())
+    const legacy = buildCircuitDiagram(circuitDiagram())
+    const geometry = solveFigure(pdir, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
+    expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expectSamePrimitives('circuit', legacy.body, geometry.elements)
+    const figure = pdir.figures[0]
+    expect(figure).toBeDefined()
+    const componentElements = geometry.elements.filter(element => element.owner.kind === 'component')
+    expect(componentElements.length).toBeGreaterThan(0)
+    for (const element of componentElements) {
+      expect(element.viewId).toBe(PRIMARY_VIEW)
+      expect(figure?.components).toContain(element.owner.kind === 'component' ? element.owner.id : undefined)
+    }
+    const relationElements = geometry.elements.filter(element => element.owner.kind === 'relation')
+    expect(relationElements.length).toBeGreaterThan(0)
+    for (const element of relationElements) expect(element.viewId).toBe(PRIMARY_VIEW)
+    expect(geometry.anchors).toHaveLength(circuitDiagram().components.length)
+    expect(geometry.anchors.every(anchor => anchor.visibility === 'visible' && anchor.source === 'auto')).toBe(true)
+  })
+
+  it('电路图：纵向电感把旋转组路径展开为旋转后的绝对圆弧', () => {
+    const pdir = approvedPdir('electrical.circuit', inductorJson())
+    const geometry = solveFigure(pdir, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
+    const paths = geometry.elements.flatMap(element => (element.shape.kind === 'path' ? [element.shape.d] : []))
+    expect(paths).toHaveLength(1)
+    expect(paths[0]).toMatch(/^M -?[\d.]+ -?[\d.]+ a /)
+    expect(paths[0]).toContain(' 0 2.25')
+    expect(paths[0]).not.toContain('2.25 0 a')
+  })
+
+  it('曲线图：轴线、刻度、数据与图例登记为图级图元', () => {
+    const pdir = approvedPdir('mechanical.plot', plotJson())
+    const legacy = buildPlotDiagram(plotDiagram())
+    const geometry = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
+    expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expectSamePrimitives('plot', legacy.body, geometry.elements)
+    expect(geometry.elements.every(element => element.owner.kind === 'figure')).toBe(true)
+    expect(geometry.elements.every(element => element.viewId === undefined)).toBe(true)
+    expect(geometry.elements.some(element => element.role === 'axis')).toBe(true)
+    expect(geometry.elements.some(element => element.role === 'data')).toBe(true)
+    expect(geometry.anchors).toHaveLength(0)
+  })
+
+  it('剖视图：轮廓与剖面线归零件，图级标号归标注且不带视图', () => {
+    const pdir = approvedPdir('mechanical.section', sectionJson())
+    const legacy = buildSectionDiagram(sectionDiagram())
+    const geometry = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expectSamePrimitives('section', legacy.body, geometry.elements)
+    const componentElements = geometry.elements.filter(element => element.owner.kind === 'component')
+    expect(componentElements.some(element => element.role === 'outline')).toBe(true)
+    expect(componentElements.some(element => element.role === 'hatch')).toBe(true)
+    const annotationElements = geometry.elements.filter(element => element.owner.kind === 'annotation')
+    expect(annotationElements.some(element => element.role === 'numeral')).toBe(true)
+    expect(annotationElements.every(element => element.viewId === undefined)).toBe(true)
+    expect(geometry.anchors).toHaveLength(sectionDiagram().parts.length)
+  })
+
+  it('时序图：参与者归部件、消息归关系，锚点在参与者盒中心', () => {
+    const pdir = approvedPdir('software.sequence', sequenceJson())
+    const legacy = buildSequenceDiagram(sequenceDiagram())
+    const geometry = solveFigure(pdir, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)
+    expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expectSamePrimitives('sequence', legacy.body, geometry.elements)
+    expect(geometry.elements.some(element => element.owner.kind === 'component' && element.role === 'symbol')).toBe(true)
+    expect(geometry.elements.some(element => element.owner.kind === 'relation' && element.role === 'edge')).toBe(true)
+    expect(geometry.anchors).toHaveLength(2)
+    expect(geometry.anchors.every(anchor => anchor.point.yMm === 5 + 8 / 2)).toBe(true)
+  })
+
+  it('外观视图：每个视图登记落版外框与视图名，归属到该视图', () => {
+    const pdir = approvedPdir('appearance.view', appearanceJson())
+    const legacy = buildAppearanceViewSheet(appearanceSheet())
+    const geometry = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
+    expect(Math.abs(geometry.widthMm - legacy.spec.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    expect(Math.abs(geometry.heightMm - legacy.spec.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
+    const frames = geometry.elements.filter(element => element.role === 'decoration')
+    const captions = geometry.elements.filter(element => element.role === 'view-name')
+    expect(frames).toHaveLength(2)
+    expect(captions).toHaveLength(2)
+    expect(geometry.elements).toHaveLength(4)
+    for (const element of [...frames, ...captions]) {
+      expect(element.owner.kind).toBe('view')
+      if (element.owner.kind === 'view') expect(element.viewId).toBe(element.owner.id)
+    }
+    const firstFrame = frames[0]
+    expect(firstFrame?.shape.kind).toBe('polyline')
+    if (firstFrame?.shape.kind === 'polyline') {
+      expect(firstFrame.shape.closed).toBe(true)
+      expect(firstFrame.shape.points).toHaveLength(4)
+    }
+    expect(geometry.anchors).toHaveLength(0)
+  })
+
+  it('未审批 PDIR 不产出任何直绘图型几何', () => {
+    const compiled = compilePdir({
+      caseId: CASE_ID,
+      applicationType: 'invention',
+      figures: [{ figureId: FIGURE_ID, figureNumber: 1, typeId: 'mechanical.plot', input: plotJson() }],
+    })
+    expect(() => solveFigure(compiled, FIGURE_ID, PLOT_LAYOUT_PROVIDER)).toThrow(SemanticApprovalError)
+  })
+
+  it('提供方注册表覆盖五类直绘图型并按规范 id 查找', () => {
+    expect(VECTOR_LAYOUT_PROVIDERS.map(provider => provider.typeId)).toEqual([
+      'electrical.circuit',
+      'mechanical.plot',
+      'mechanical.section',
+      'software.sequence',
+      'appearance.view',
+    ])
+    expect(layoutProviderFor('mechanical.plot')).toBe(PLOT_LAYOUT_PROVIDER)
+    expect(layoutProviderFor('process.flowchart')).toBeUndefined()
+  })
+})
+
+/** common 映射与提供方错误分支的夹具。 */
+const COMPONENT_A = brandString<ComponentId>('component:a')
+const RELATION_A = brandString<RelationId>('relation:a')
+const ANNOTATION_VIEW_ID = brandString<AnnotationId>('annotation:view')
+const ANNOTATION_FIGURE_ID = brandString<AnnotationId>('annotation:figure')
+const ANNOTATION_GROUP = brandString<AnnotationGroupId>('annotation-group:1')
+
+const ANNOTATION_VIEW: Annotation = {
+  id: ANNOTATION_VIEW_ID,
+  groupId: ANNOTATION_GROUP,
+  kind: 'numeral',
+  target: { kind: 'view', viewId: PRIMARY_VIEW },
+  text: '1',
+  evidence: [],
+}
+
+const ANNOTATION_FIGURE: Annotation = {
+  id: ANNOTATION_FIGURE_ID,
+  groupId: ANNOTATION_GROUP,
+  kind: 'numeral',
+  target: { kind: 'figure', figureId: FIGURE_ID },
+  text: '2',
+  evidence: [],
+}
+
+function mapFigure(annotations: readonly Annotation[] = [ANNOTATION_VIEW, ANNOTATION_FIGURE]): PdirFigure {
+  return {
+    id: FIGURE_ID,
+    number: 1,
+    typeId: 'mechanical.plot',
+    views: [{ id: PRIMARY_VIEW, kind: 'primary', projection: 'first-angle', evidence: [] }],
+    components: [COMPONENT_A],
+    relations: [RELATION_A],
+    payload: { version: 1, plot: { series: [], xLabel: 'x', yLabel: 'y' } },
+    annotations,
+    constraints: [],
+    issues: [],
+  }
+}
+
+function refsOf(figure: PdirFigure = mapFigure()): LayoutRefs {
+  return {
+    figure,
+    viewId: PRIMARY_VIEW,
+    componentIds: [COMPONENT_A],
+    relationIds: [RELATION_A],
+    annotationIds: [ANNOTATION_VIEW_ID, ANNOTATION_FIGURE_ID],
+  }
+}
+
+function layoutOf(primitives: readonly VectorPrimitive[], anchors?: VectorLayout['anchors']): VectorLayout {
+  return { widthMm: 10, heightMm: 10, primitives, labels: [], ...(anchors === undefined ? {} : { anchors }) }
+}
+
+describe('矢量布局映射与提供方错误分支', () => {
+  it('文本图元缺省转义且按形状映射到 PDIR-G', () => {
+    const spec = renderVectorLayout({
+      widthMm: 10,
+      heightMm: 10,
+      labels: ['a&b'],
+      primitives: [{ kind: 'text', x: 1, y: 2, text: 'a&b', extra: '' }],
+    })
+    expect(spec.body).toBe('<text x="1" y="2">a&amp;b</text>')
+  })
+
+  it('五类 owner、旋转组与不透明外框都转换为 PDIR-G', () => {
+    const primitives: VectorPrimitive[] = [
+      { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1 },
+      { kind: 'rect', x: 0, y: 0, width: 2, height: 1, owner: { kind: 'component', index: 0 }, role: 'symbol' },
+      {
+        kind: 'group',
+        rotateDeg: 90,
+        cx: 1,
+        cy: 1,
+        children: [
+          { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 0 },
+          { kind: 'rect', x: 0, y: 0, width: 1, height: 1 },
+          { kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] },
+          { kind: 'polyline', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
+          { kind: 'circle', cx: 0, cy: 0, r: 1 },
+          { kind: 'text', x: 0, y: 0, text: 'x', extra: '' },
+          { kind: 'path', d: 'M 0 0 a 1 1 0 0 1 2 0' },
+        ],
+      },
+      { kind: 'raw', svg: '<g/>' },
+      { kind: 'raw', svg: '<g/>', frame: { x: 0, y: 0, widthMm: 1, heightMm: 1 }, owner: { kind: 'view', index: 0 }, role: 'decoration' },
+      { kind: 'text', x: 0, y: 0, text: 'v', extra: '', owner: { kind: 'annotation', index: 0 } },
+      { kind: 'text', x: 0, y: 0, text: 'f', extra: '', owner: { kind: 'annotation', index: 1 } },
+      { kind: 'text', x: 0, y: 0, text: 'c', extra: '', stylePointer: '/custom' },
+      { kind: 'path', d: 'M 0 0 a 1 1 0 0 1 2 0' },
+    ]
+    const refs = refsOf()
+    expect(refs.figure.annotations.map(annotation => annotation.id)).toContain(ANNOTATION_VIEW_ID)
+    const layout = toFigureLayout(layoutOf(primitives, [{ owner: { kind: 'component', index: 0 }, x: 3, y: 4 }]), refs)
+    expect(layout.elements).toHaveLength(14)
+    const byId = new Map(layout.elements.map(element => [element.id, element]))
+    expect(byId.get('figure:decoration:1')?.appearance.stylePointer).toBe('/lineWidthsMm/thin')
+    const viewText = layout.elements.find(element => element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === 'v')
+    expect(viewText?.viewId).toBe(PRIMARY_VIEW)
+    const figureText = layout.elements.find(element => element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === 'f')
+    expect(figureText?.viewId).toBeUndefined()
+    expect(layout.elements.find(element => element.shape.kind === 'text' && element.appearance.stylePointer === '/custom')).toBeDefined()
+    expect(layout.elements.some(element => element.owner.kind === 'view' && element.shape.kind === 'polyline')).toBe(true)
+    expect(layout.anchors).toHaveLength(1)
+    expect(layout.anchors[0]?.point).toEqual({ xMm: 3, yMm: 4 })
+  })
+
+  it('布局引用的 owner 或锚点索引越界时 fail loud', () => {
+    const cases: readonly VectorPrimitive[] = [
+      { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1, owner: { kind: 'view', index: 9 } },
+      { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1, owner: { kind: 'component', index: 9 } },
+      { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1, owner: { kind: 'relation', index: 9 } },
+      { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1, owner: { kind: 'annotation', index: 9 } },
+    ]
+    for (const primitive of cases) {
+      expect(() => toFigureLayout(layoutOf([primitive]), refsOf())).toThrow(FigureSolverError)
+    }
+    expect(() => toFigureLayout(
+      layoutOf([{ kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1, owner: { kind: 'annotation', index: 0 } }]),
+      refsOf(mapFigure([])),
+    )).toThrow(FigureSolverError)
+    expect(() => toFigureLayout(
+      layoutOf([{ kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1 }], [{ owner: { kind: 'relation', index: 0 }, x: 0, y: 0 }]),
+      refsOf(),
+    )).toThrow(FigureSolverError)
+    expect(() => toFigureLayout(
+      layoutOf([{ kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1 }], [{ owner: { kind: 'component', index: 9 }, x: 0, y: 0 }]),
+      refsOf(),
+    )).toThrow(FigureSolverError)
+  })
+
+  it('旋转组里的非圆弧路径、没有视图的图都 fail loud', () => {
+    expect(() => toFigureLayout(
+      layoutOf([{ kind: 'group', rotateDeg: 90, cx: 0, cy: 0, children: [{ kind: 'path', d: 'M 0 0 L 1 1' }] }]),
+      refsOf(),
+    )).toThrow(FigureSolverError)
+    expect(() => primaryViewId({ ...mapFigure(), views: [] })).toThrow(FigureSolverError)
+  })
+
+  it('电路图缺少案件关系时 fail loud；可选单元格尺寸与空名称可省略', () => {
+    const broken = compiledFigure('electrical.circuit', circuitJson())
+    expect(() => solveFigure(
+      approve({ ...broken, document: { ...broken.document, relations: [] } }),
+      FIGURE_ID,
+      CIRCUIT_LAYOUT_PROVIDER,
+    )).toThrow(FigureSolverError)
+    const minimal = approvedPdir('electrical.circuit', {
+      figure_type: 'circuit',
+      circuit: {
+        components: [{ id: 'r', kind: 'resistor', col: 0, row: 0 }],
+        connections: [],
+        cell_width_mm: 20,
+        cell_height_mm: 10,
+      },
+    })
+    const geometry = solveFigure(minimal, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
+    expect(geometry.widthMm).toBe(32)
+    expect(geometry.heightMm).toBe(22)
+  })
+
+  it('曲线图省略单位、范围、刻度与网格时仍可求解，marker=none 不画标记', () => {
+    const pdir = approvedPdir('mechanical.plot', {
+      figure_type: 'plot',
+      plot: {
+        series: [{ points: [[0, 1], [1, 2]], marker: 'none' }],
+        x_label: 'x',
+        y_label: 'y',
+        x_range: [0, 2],
+        y_range: [0, 3],
+        tick_count: 3,
+      },
+    })
+    const geometry = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
+    expect(geometry.elements.length).toBeGreaterThan(0)
+    expect(geometry.elements.every(element => element.shape.kind !== 'circle')).toBe(true)
+  })
+
+  it('剖视图覆盖孔、剖面线段、非剖切轮廓、断裂线与无引线标号', () => {
+    const input: JsonValue = {
+      figure_type: 'cross_section',
+      sections: {
+        outline: [[-1, -1], [31, -1], [31, 11], [-1, 11]],
+        parts: [
+          {
+            label: '',
+            outline: [[0, 0], [20, 0], [20, 10], [0, 10]],
+            holes: [[[2, 2], [4, 2], [4, 4], [2, 4]]],
+            hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' },
+            hatch_segments: [{ from: [0, 0], to: [1, 1] }],
+            stroke_width_mm: 0.6,
+          },
+          { label: '2', outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: 'none' },
+        ],
+        labels: [{ text: '3', at: [5, -6] }],
+        break_lines: [
+          { from: [0, 0], to: [0, 10], style: 'zigzag', amplitude_mm: 1, teeth: 3 },
+          { from: [1, 0], to: [1, 10] },
+        ],
+        label_font_size_mm: 4,
+      },
+    }
+    const pdir = approvedPdir('mechanical.section', input)
+    const geometry = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    expect(geometry.elements.some(element => element.role === 'hatch')).toBe(true)
+    expect(geometry.elements.some(element => element.role === 'outline')).toBe(true)
+    expect(geometry.elements.some(element => element.role === 'leader')).toBe(true)
+  })
+
+  it('剖视零件缺轮廓时 fail loud', () => {
+    const compiled = compiledFigure('mechanical.section', sectionJson())
+    const figure = compiled.figures[0]
+    if (figure === undefined) throw new Error('缺少剖视图')
+    const payload = figure.payload as SectionPayload
+    const first = payload.cross_section.parts[0]
+    if (first === undefined) throw new Error('缺少零件')
+    const { outline: _outline, ...withoutOutline } = first
+    const broken: PdirSemantic = {
+      ...compiled,
+      figures: [{
+        ...figure,
+        payload: {
+          version: 1,
+          cross_section: { ...payload.cross_section, parts: [withoutOutline, ...payload.cross_section.parts.slice(1)] },
+        },
+      }],
+    }
+    expect(() => solveFigure(approve(broken), FIGURE_ID, SECTION_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+  })
+
+  it('时序图覆盖可选尺寸，缺参与者、缺消息载荷或缺消息文字时 fail loud', () => {
+    const sized = approvedPdir('software.sequence', {
+      figure_type: 'sequence_diagram',
+      sequence: {
+        participants: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+        messages: [{ from: 'a', to: 'b', label: '请求' }],
+        box_width_mm: 20,
+        message_spacing_mm: 8,
+      },
+    })
+    expect(solveFigure(sized, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER).elements.length).toBeGreaterThan(0)
+
+    const base = compiledFigure('software.sequence', sequenceJson())
+    const withoutComponents: PdirSemantic = { ...base, document: { ...base.document, components: [] } }
+    expect(() => solveFigure(approve(withoutComponents), FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+
+    const figure = base.figures[0]
+    if (figure === undefined) throw new Error('缺少时序图')
+    const missingMessage: PdirSemantic = {
+      ...base,
+      figures: [{ ...figure, relations: [...figure.relations, brandString<RelationId>('relation:missing')] }],
+    }
+    expect(() => solveFigure(approve(missingMessage), FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+
+    const withoutLabel: PdirSemantic = {
+      ...base,
+      document: {
+        ...base.document,
+        relations: base.document.relations.map((relation) => {
+          const { label: _label, ...withoutLabel } = relation
+          return withoutLabel
+        }),
+      },
+    }
+    expect(() => solveFigure(approve(withoutLabel), FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+  })
+
+  it('外观设计覆盖附加视图与视图名字号', () => {
+    const pdir = approvedPdir('appearance.view', {
+      figure_type: 'appearance_view',
+      appearance_views: {
+        views: [
+          { name: '主视图', body: '<rect x="0" y="0" width="10" height="10"/>', width_mm: 10, height_mm: 10 },
+          { name: '后视图', body: '<rect x="0" y="0" width="8" height="6"/>', width_mm: 8, height_mm: 6 },
+        ],
+        extras: [{ name: '立体图', body: '<circle cx="1" cy="1" r="1"/>', width_mm: 5, height_mm: 5 }],
+        caption_font_mm: 4,
+      },
+    })
+    const geometry = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
+    expect(geometry.elements).toHaveLength(6)
+    expect(geometry.elements.every(element => element.owner.kind === 'view')).toBe(true)
+  })
+
+  it('外观设计视图数、来源、名称或摘要不符时 fail loud', () => {
+    const base = compiledFigure('appearance.view', appearanceJson())
+    const figure = base.figures[0]
+    if (figure === undefined) throw new Error('缺少外观视图')
+    const mismatch: PdirSemantic = { ...base, figures: [{ ...figure, views: figure.views.slice(0, 1) }] }
+    expect(() => solveFigure(approve(mismatch), FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+
+    const first = figure.views[0]
+    if (first === undefined) throw new Error('缺少视图')
+    const { sourceContent: _sourceContent, ...withoutSource } = first
+    const noSource: PdirSemantic = { ...base, figures: [{ ...figure, views: [withoutSource, ...figure.views.slice(1)] }] }
+    expect(() => solveFigure(approve(noSource), FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+
+    const badName: PdirSemantic = {
+      ...base,
+      figures: [{ ...figure, views: [{ ...first, name: '侧视图' }, ...figure.views.slice(1)] }],
+    }
+    expect(() => solveFigure(approve(badName), FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+
+    const { name: _name, ...unnamedView } = first
+    const unnamed: PdirSemantic = {
+      ...base,
+      figures: [{ ...figure, views: [unnamedView, ...figure.views.slice(1)] }],
+    }
+    expect(() => solveFigure(approve(unnamed), FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+
+    const badDigest: PdirSemantic = {
+      ...base,
+      figures: [{
+        ...figure,
+        views: [{
+          ...first,
+          ...(first.sourceContent === undefined
+            ? {}
+            : { sourceContent: { ...first.sourceContent, sha256: '0'.repeat(64) } }),
+        }, ...figure.views.slice(1)],
+      }],
+    }
+    expect(() => solveFigure(approve(badDigest), FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)).toThrow()
+
+    const withExtras = compiledFigure('appearance.view', {
+      figure_type: 'appearance_view',
+      appearance_views: {
+        views: [
+          { name: '主视图', body: '<rect x="0" y="0" width="10" height="10"/>', width_mm: 10, height_mm: 10 },
+          { name: '后视图', body: '<rect x="0" y="0" width="8" height="6"/>', width_mm: 8, height_mm: 6 },
+        ],
+        extras: [{ name: '立体图', body: '<circle cx="1" cy="1" r="1"/>', width_mm: 5, height_mm: 5 }],
+        caption_font_mm: 4,
+      },
+    })
+    const extrasFigure = withExtras.figures[0]
+    const extraView = extrasFigure?.views[2]
+    if (extrasFigure === undefined || extraView === undefined) throw new Error('缺少附加视图')
+    const { name: _extraName, ...unnamedExtra } = extraView
+    const unnamedExtraPdir: PdirSemantic = {
+      ...withExtras,
+      figures: [{ ...extrasFigure, views: [...extrasFigure.views.slice(0, 2), unnamedExtra] }],
+    }
+    expect(() => solveFigure(approve(unnamedExtraPdir), FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)).toThrow(FigureSolverError)
+  })
+})

@@ -1,0 +1,13 @@
+{
+  "description": "录制的 FreeCAD HLR 结果：同一个 3D 锚点在 iso 视图可见，在 front 视图被另一个零件挡住。用于证明逐视图可见性没有把第二视图的遮挡读成通过。",
+  "views": {
+    "iso": [
+      { "point3d": [0, 0, 8], "visibility": "visible" },
+      { "point3d": [0, 0, 24], "visibility": "visible" }
+    ],
+    "front": [
+      { "point3d": [0, 0, 8], "visibility": "occluded" },
+      { "point3d": [0, 0, 24], "visibility": "visible" }
+    ]
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "figureNumber": 1,
+  "modelPaths": [
+    "<fixtures>/structure-bracket.step"
+  ],
+  "scale": 1,
+  "showHidden": false,
+  "generator": "freecad-structure",
+  "views": [
+    {
+      "name": "front",
+      "kind": "view",
+      "order": 0,
+      "path": "<tmp>/out/fig1/fig1_front.svg",
+      "bbox": [
+        -26,
+        -30.4,
+        52,
+        48.4
+      ],
+      "anchors": [
+        {
+          "numeral": "100",
+          "label": "立柱",
+          "model": 0,
+          "modelPath": "<fixtures>/structure-bracket.step",
+          "point3d": [
+            0,
+            0,
+            24
+          ],
+          "point2d": [
+            0,
+            -12
+          ],
+          "view": "front",
+          "visibility": "not_assessed"
+        }
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574,
+          "bounds": [
+            -20,
+            -12,
+            40,
+            24
+          ]
+        }
+      ],
+      "warnings": [
+        "件号 100 的逐视图可见性未评估（not_assessed）：没有可用的消隐（HLR）证据，锚点可能被遮挡；请人工复核或换点"
+      ],
+      "exploded": false
+    },
+    {
+      "name": "detail1",
+      "kind": "detail",
+      "order": 1,
+      "path": "<tmp>/out/fig1/fig1_detail1.svg",
+      "bbox": [
+        -23.3137,
+        -23.3137,
+        46.6274,
+        46.6274
+      ],
+      "anchors": [],
+      "parts": [],
+      "warnings": [],
+      "base": "front",
+      "center3d": [
+        0,
+        0,
+        24
+      ],
+      "radiusMm": 5,
+      "scale": 2,
+      "reference": "I"
+    }
+  ]
+}

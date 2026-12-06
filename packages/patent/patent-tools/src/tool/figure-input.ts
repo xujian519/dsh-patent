@@ -27,8 +27,15 @@ import type {
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../figure/graphviz-renderer.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
+import type { CheckedSvgRecord } from '../figure/render-check-gate.ts'
 import { isNumeralToken, normalizeNumeral } from '../figure/numeral-token.ts'
-import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
+import type {
+  FigureNumeralItem,
+  NumeralAllocation,
+  NumeralAllocationOptions,
+  NumeralAllocationRequest,
+  NumeralMergeConflict,
+} from '../figure/numeral-store.ts'
 import type { ExportFigurePort, OutlineTextPort } from '../figure/inkscape-renderer.ts'
 import type { FigureTargetOffice } from '../figure/office-profile.ts'
 import type { SectionSourcePorts } from '../figure/section-source.ts'
@@ -110,6 +117,16 @@ export type GeneratePatentFigureDeps = {
   loadNumerals?: (scope: string) => Promise<FigureNumeralItem[]>
   /** 可选合并写入作用域标号表；返回保留旧号而丢弃的新值。 */
   upsertNumerals?: (scope: string, items: readonly FigureNumeralItem[]) => Promise<NumeralMergeConflict[]>
+  /**
+   * 可选原子标号分配（跨进程文件锁）。提供时生成侧在渲染前提交分配并使用返回值
+   * 出图；加锁或分配失败即停止生成。缺省时沿用 `loadNumerals` / `upsertNumerals`
+   * 的进程内通路。
+   */
+  allocateNumerals?: (
+    scope: string,
+    requests: readonly NumeralAllocationRequest[],
+    options: NumeralAllocationOptions,
+  ) => Promise<NumeralAllocation>
   /** 工作目录（相对路径基准），默认 process.cwd()。 */
   cwd?: string
   /** 平台字体解析（含 CJK 时选平台字体），默认 Helvetica。 */
@@ -148,6 +165,13 @@ export type GeneratePatentFigureDeps = {
   figureFontMm?: number
   /** 引线标号净距（毫米，Config.figureLeaderClearanceMm）：放置期与渲染复核同一口径。 */
   leaderClearanceMm?: number
+  /**
+   * 引线非部件端到标号文字框边的源图净距（毫米，Config.figureLeaderLabelGapMm）：
+   * 放置期按它定位标号；缺省时沿用字号比例，复核只量测不判定。
+   */
+  leaderLabelGapMm?: number
+  /** 源图标号净距容差（毫米，Config.figureLeaderLabelGapToleranceMm）；缺省 0.2。 */
+  leaderLabelGapToleranceMm?: number
   /** 引线放置冲突时的外推步长（毫米，Config.figureLeaderPushStepMm）。 */
   leaderPushStepMm?: number
   /** 引线外推距离上限（毫米，Config.figureLeaderPushLimitMm）。 */
@@ -307,12 +331,23 @@ export type GeneratePatentFigureOutput = {
   warnings: string[]
   /** 是否已写入附图索引。 */
   indexed: boolean
+  /**
+   * 完成渲染复核的落版 SVG 哈希（文字转路径之前）。未完成复核的图不出现在这里；
+   * 缺少记录不等于通过，warnings 会说明复核被跳过或未执行。
+   */
+  checkedSvgs?: CheckedSvgRecord[]
   /** 落版与合规核算结果（给定 target_office 时）。 */
   layout?: GeneratePatentFigureLayout
   /** 多面板摘要（panels 模式；单图省略）。 */
   panels?: GeneratePatentFigurePanelOutput[]
   /** `export_dxf` 为 true 时的 DXF 绝对路径。未请求时省略。 */
   dxfPaths?: string[]
+  /** 规范化输入的 JSON 路径（工作区相对）；供正式 artifact 构建读取。 */
+  figureInputPath?: string
+  /** 规范化输入的 JSON 绝对路径。 */
+  figureInputAbsolutePath?: string
+  /** 规范化输入 JSON 的完整 SHA-256。 */
+  figureInputSha256?: string
 }
 
 /** 多面板结果的单面板摘要。 */

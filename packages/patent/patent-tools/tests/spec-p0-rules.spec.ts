@@ -149,8 +149,8 @@ describe('section bodies and placeholders', () => {
   it('ignores non-headings, unknown headings and keeps the last section body', () => {
     const text = ['# 说明书', '## 技术领域', '内容。', '## 自定义', '无关。', '## 具体实施方式', '实施例1。'].join('\n')
     expect(sectionBodies(text)).toEqual([
-      { name: '技术领域', line: 2, body: '内容。' },
-      { name: '具体实施方式', line: 6, body: '实施例1。' },
+      { name: '技术领域', partId: 'technicalField', line: 2, body: '内容。' },
+      { name: '具体实施方式', partId: 'embodiment', line: 6, body: '实施例1。' },
     ])
     expect(sectionBodies('没有标题')).toEqual([])
   })

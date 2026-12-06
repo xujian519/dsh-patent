@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -10,6 +11,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../src/figure/graphviz-renderer.ts'
+import { checkFigureRendering } from '../src/figure/render-check.ts'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
 import { createAddPatentFigureReferencesTool } from '../src/tool/add-patent-figure-references.ts'
 import { createSearchPatentFigureTool } from '../src/tool/search-patent-figure.ts'
@@ -46,6 +48,9 @@ function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'dsh-figgen-'))
 }
 
+/** 成功渲染写出的 SVG 正文；工具在落版后、转路径前按这份字节记复核哈希。 */
+const OK_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><text>ok</text></svg>'
+
 /** fake renderer: writes an SVG at outputDir/"<filename>.svg" and returns its absolute path。 */
 function okRenderer(_dir: string): { render: (spec: GraphvizRenderSpec) => Promise<GraphvizRenderOutcome>; calls: GraphvizRenderSpec[] } {
   const calls: GraphvizRenderSpec[] = []
@@ -54,7 +59,7 @@ function okRenderer(_dir: string): { render: (spec: GraphvizRenderSpec) => Promi
     render: (spec) => {
       calls.push(spec)
       const out = join(spec.outputDir, `${spec.filename}.${spec.format}`)
-      writeFileSync(out, '<svg xmlns="http://www.w3.org/2000/svg"><text>ok</text></svg>')
+      writeFileSync(out, OK_SVG)
       return Promise.resolve({ ok: true, path: out })
     },
   }
@@ -93,9 +98,18 @@ describe('generate_patent_figure tool', () => {
       expect(result.isError).toBe(false)
       const value = result as {
         content: { type: string; text?: string }[]
-        value: { path: string; numeralMap: { numeral: string }[]; figureDescription: string; components: unknown[]; indexed: boolean }
+        value: {
+          path: string
+          numeralMap: { numeral: string }[]
+          figureDescription: string
+          components: unknown[]
+          indexed: boolean
+          checkedSvgs?: { path: string; checkedSvgSha256: string }[]
+        }
       }
       expect(value.value.path).toBe('figs/fig1.svg')
+      const checked = value.value.checkedSvgs
+      expect(checked).toEqual([{ path: join(outDir, 'fig1.svg'), checkedSvgSha256: sha256Hex(OK_SVG) }])
       expect(value.value.numeralMap.map(m => m.numeral)).toEqual(['100', '102', '104'])
       expect(value.value.figureDescription).toContain('图1是本发明实施例提供的一种自动加热装置的流程图；图中：100-开始，102-处理，104-结束')
       expect(value.value.indexed).toBe(true)
@@ -582,6 +596,33 @@ describe('add_patent_figure_references tool', () => {
       const out = readFileSync(join(dir, 'leader_annotated.svg'), 'utf8')
       expect(out).toContain('data-dsh-role="leader"')
       expect(out).toContain('>10</text>')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('部署的源图标号净距进入 leader_lines 放置', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'gap.svg'), [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="500pt" viewBox="0 0 400 500">',
+      '<g class="node"><title>sensor</title><polygon points="150,200 250,200 250,260 150,260"/>',
+      '<text x="160" y="235" font-family="Helvetica" font-size="10">Sensor</text></g>',
+      '</svg>',
+    ].join(''))
+    const tool = createAddPatentFigureReferencesTool({ cwd: dir, leaderLabelGapMm: 1 })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'add_patent_figure_references', {
+        svg_path: 'gap.svg',
+        references: [{ label: 'Sensor', numeral: '10' }],
+        leader_lines: true,
+      }, 'a-label-gap')
+      expect(result.isError).toBe(false)
+      const out = readFileSync(join(dir, 'gap_annotated.svg'), 'utf8')
+      const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+      expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+      // pt→毫米换算的舍入使实测略小于配置值，仍在复核容差内。
+      expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 1)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1412,11 +1453,19 @@ describe('generate_patent_figure 文字转路径', () => {
     })
     try {
       const result = await tool.execute({ figure_type: 'flowchart', steps: flowSteps, target_office: 'cnipa' }, exec)
-      const value = result as { path: string; absolutePath: string; warnings: string[] }
+      const value = result as {
+        path: string
+        absolutePath: string
+        warnings: string[]
+        checkedSvgs?: { path: string; checkedSvgSha256: string }[]
+      }
       // 转换看到的是已落版的页面（A4 幅面），说明这一步排在落版之后。
       expect(seen).toHaveLength(1)
       expect(seen[0]?.path).toBe(value.absolutePath)
       expect(seen[0]?.content).toContain('width="210mm" height="297mm"')
+      // 复核在转路径之前完成：记录的哈希是转换前那张仍有 <text> 的 SVG。
+      expect(seen[0]?.content).toContain('<text')
+      expect(value.checkedSvgs?.[0]?.checkedSvgSha256).toBe(sha256Hex(seen[0]?.content ?? ''))
       expect(readFileSync(value.absolutePath, 'utf8')).toContain('<path d="M0 0h1v1z"/>')
       expect(value.warnings.join('\n')).not.toContain('文字转路径')
     } finally {
@@ -2078,6 +2127,46 @@ describe('渲染复核门禁（strict）', () => {
       expect(result.isError).toBe(false)
       const warnings = (valueOf(result) as { warnings: string[] }).warnings
       expect(warnings.some(warning => warning.includes('渲染复核未执行'))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('generate_patent_figure 标号净距门禁', () => {
+  /** 已含 1 毫米源图净距引线的静态渲染产物。 */
+  const gapped = (spec: GraphvizRenderSpec): Promise<GraphvizRenderOutcome> => {
+    const out = join(spec.outputDir, `${spec.filename}.${spec.format}`)
+    writeFileSync(out, '<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="80mm" viewBox="0 0 120 80">'
+      + '<g fill="none" stroke="#000000"><line x1="50" y1="40" x2="50" y2="60" stroke-width="0.25" data-dsh-role="leader" data-annotation-id="g1"/></g>'
+      + '<text data-annotation-id="g1" x="50" y="64" font-size="4">1</text></svg>')
+    return Promise.resolve({ ok: true, path: out })
+  }
+
+  it('配置的净距与容差进入渲染复核：同图 1 毫米通过，2 毫米判负', async () => {
+    const dir = tempDir()
+    const generate = (leaderLabelGapMm: number) => createGeneratePatentFigureTool({
+      render: gapped,
+      leaderLabelGapMm,
+      leaderLabelGapToleranceMm: 0.05,
+      failOnRenderFindings: true,
+      outputDir: dir,
+      cwd: dir,
+    })
+    try {
+      const passed = await generate(1).execute({
+        figure_type: 'flowchart',
+        steps: flowSteps,
+        persist_index: false,
+      }, exec) as { warnings: string[]; checkedSvgs: unknown[] }
+      expect(passed.warnings.some(warning => warning.includes('超出源图净距'))).toBe(false)
+      expect(passed.checkedSvgs).toHaveLength(1)
+
+      await expect(generate(2).execute({
+        figure_type: 'flowchart',
+        steps: flowSteps,
+        persist_index: false,
+      }, exec)).rejects.toMatchObject({ code: 'tool_execution_failed' })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

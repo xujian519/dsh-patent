@@ -1,13 +1,34 @@
 import { describe, expect, it } from 'vitest'
+import { annotateSvgWithLeaderLines } from '../src/figure/leader-line.ts'
 import { officeProfile } from '../src/figure/office-profile.ts'
+import { checkFigureRendering } from '../src/figure/render-check.ts'
+import type { RenderCheckReport } from '../src/figure/render-check.ts'
 import {
   ABSTRACT_FIGURE_HEIGHT_MM,
   ABSTRACT_FIGURE_WIDTH_MM,
   buildAbstractFigure,
   buildFigureSheet,
+  judgePaperLabelGaps,
 } from '../src/figure/submission-sheet.ts'
 
 const CNIPA = officeProfile('cnipa')
+
+/**
+ * 一张 120×80 毫米、按源图净距 1 毫米放置引线标号的图；同时返回复核量测。
+ * @param label - 图内组件名。
+ * @param numeral - 标号。
+ * @returns 标注后的 SVG 与源图净距量测。
+ */
+function measuredFigure(
+  label: string,
+  numeral: string,
+): { svg: string; gaps: RenderCheckReport['labelGaps'] } {
+  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="80mm" viewBox="0 0 120 80">
+  <g id="node-a" class="node"><title>a</title><polygon fill="none" stroke="black" points="40,30 40,50 80,50 80,30"/><text text-anchor="middle" x="60" y="44" font-size="4">${label}</text></g>
+</svg>`
+  const svg = annotateSvgWithLeaderLines(source, [{ label, numeral }], { labelGapMm: 1 }).svg
+  return { svg, gaps: checkFigureRendering(svg, { labelGapMm: 1, labelGapToleranceMm: 0.2 }).labelGaps }
+}
 
 /** 最小图形：声明尺寸与 viewBox 一致，图内一枚 3.5 号正文。 */
 function figure(widthMm: number, heightMm: number, body = '<text x="10" y="20" font-size="3.5">1</text>'): string {
@@ -50,6 +71,41 @@ describe('submission-sheet：附图集拼版', () => {
     const placedHeights = sheet.metrics.map(metric => metric.placedHeightMm)
     expect(placedHeights[0]).toBeCloseTo(placedHeights[1]!, 6)
     expect(placedHeights[0]!).toBeLessThanOrEqual(122)
+  })
+
+  it('两幅：分别报告源图值、pageScale 与纸面净距', () => {
+    const sheet = buildFigureSheet({
+      profile: CNIPA,
+      figures: [
+        {
+          drawingSvg: figure(100, 150),
+          caption: '图1',
+          labelGaps: [{ text: '1', gapMm: 1 }, { text: '2', gapMm: 0.5 }],
+        },
+        {
+          drawingSvg: figure(100, 150),
+          caption: '图2',
+          labelGaps: [{ text: '10', gapMm: 2 }],
+        },
+      ],
+    })
+    expect(sheet.paperLabelGaps.map(gap => gap.figure)).toEqual([1, 1, 2])
+    expect(sheet.paperLabelGaps.map(gap => gap.text)).toEqual(['1', '2', '10'])
+    for (const gap of sheet.paperLabelGaps) {
+      const metric = sheet.metrics[gap.figure - 1]
+      expect(metric).toBeDefined()
+      expect(gap.pageScale).toBe(metric!.pageScale)
+      expect(gap.paperMm).toBeCloseTo(gap.sourceMm * gap.pageScale, 9)
+    }
+    expect(sheet.paperLabelGaps[0]?.sourceMm).toBe(1)
+    expect(sheet.paperLabelGaps[1]?.sourceMm).toBe(0.5)
+    expect(sheet.paperLabelGaps[2]?.sourceMm).toBe(2)
+  })
+
+  it('未给源图净距量测时报告为空数组', () => {
+    const sheet = buildFigureSheet({ profile: CNIPA, figures: [{ drawingSvg: figure(100, 150), caption: '图1' }] })
+    expect(sheet.paperLabelGaps).toEqual([])
+    expect(buildAbstractFigure({ drawingSvg: figure(100, 150) }).paperLabelGaps).toEqual([])
   })
 
   it('方向不一致时拒绝拼版', () => {
@@ -169,6 +225,17 @@ describe('submission-sheet：摘要附图', () => {
     expect(abstract.placedHeightMm).toBeCloseTo(15, 6)
   })
 
+  it('报告源图净距、缩略比与纸面净距', () => {
+    const abstract = buildAbstractFigure({
+      drawingSvg: figure(100, 150),
+      labelGaps: [{ text: '1', gapMm: 1 }, { text: '10', gapMm: 2 }],
+    })
+    expect(abstract.paperLabelGaps).toEqual([
+      { text: '1', sourceMm: 1, pageScale: abstract.pageScale, paperMm: abstract.pageScale },
+      { text: '10', sourceMm: 2, pageScale: abstract.pageScale, paperMm: abstract.pageScale * 2 },
+    ])
+  })
+
   it('字高低于部署下限时提示改用更简明的附图', () => {
     const abstract = buildAbstractFigure({ drawingSvg: figure(100, 150), bodyFontSize: 3.5, minCharHeightMm: 2 })
     expect(abstract.warnings.join('\n')).toContain('低于部署设定的 2 毫米')
@@ -189,5 +256,116 @@ describe('submission-sheet：摘要附图', () => {
 
   it('零尺寸图形报视口尺寸不可用', () => {
     expect(() => buildAbstractFigure({ drawingSvg: figure(0, 0) })).toThrow(/视口尺寸不可用/)
+  })
+})
+
+describe('配置净距的实测链路', () => {
+  it('两图一页逐幅使用自己的落版比例换算实测源图净距', () => {
+    const first = measuredFigure('主板', '1')
+    const second = measuredFigure('底板', '10')
+    expect(first.gaps[0]?.gapMm).toBeCloseTo(1, 6)
+    expect(second.gaps[0]?.gapMm).toBeCloseTo(1, 6)
+    const sheet = buildFigureSheet({
+      profile: CNIPA,
+      figures: [
+        { drawingSvg: first.svg, caption: '图1', labelGaps: first.gaps },
+        { drawingSvg: second.svg, caption: '图2', labelGaps: second.gaps },
+      ],
+    })
+    expect(sheet.paperLabelGaps.map(gap => gap.figure)).toEqual([1, 2])
+    for (const gap of sheet.paperLabelGaps) {
+      expect(gap.sourceMm).toBeCloseTo(1, 6)
+      expect(gap.pageScale).toBe(sheet.metrics[gap.figure - 1]!.pageScale)
+      expect(gap.paperMm).toBeCloseTo(gap.sourceMm * gap.pageScale, 9)
+    }
+  })
+
+  it('摘要附图按缩略比换算实测源图净距', () => {
+    const { svg, gaps } = measuredFigure('主板', '1')
+    const abstract = buildAbstractFigure({ drawingSvg: svg, labelGaps: gaps })
+    expect(abstract.pageScale).toBeCloseTo(ABSTRACT_FIGURE_WIDTH_MM / 120, 6)
+    expect(abstract.paperLabelGaps).toEqual([
+      { text: '1', sourceMm: 1, pageScale: abstract.pageScale, paperMm: abstract.pageScale },
+    ])
+  })
+})
+
+describe('纸面净距下限', () => {
+  it('主附图低于下限记为 failed 并给出阻断发现', () => {
+    const base = buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+    })
+    const paperMm = base.paperLabelGaps[0]!.paperMm
+    const sheet = buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+      paperGapMinMm: paperMm + 0.1,
+    })
+    expect(sheet.paperGapCheck).toMatchObject({
+      layout: 'main-sheet',
+      status: 'failed',
+      minMm: paperMm + 0.1,
+      smallestMm: paperMm,
+    })
+    expect(sheet.paperGapCheck?.findings).toHaveLength(1)
+    expect(sheet.paperGapCheck?.findings[0]?.severity).toBe('blocking')
+    expect(sheet.paperGapCheck?.findings[0]?.message).toContain('标号 1')
+    expect(sheet.warnings.join('\n')).toContain('小于下限')
+  })
+
+  it('主附图达到下限时通过', () => {
+    const base = buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+    })
+    const sheet = buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+      paperGapMinMm: base.paperLabelGaps[0]!.paperMm,
+    })
+    expect(sheet.paperGapCheck?.status).toBe('passed')
+    expect(sheet.paperGapCheck?.findings).toEqual([])
+  })
+
+  it('摘要附图低于下限只报 advisory，状态保持 passed', () => {
+    const base = buildAbstractFigure({
+      drawingSvg: figure(100, 150),
+      labelGaps: [{ text: '1', gapMm: 1 }],
+    })
+    const paperMm = base.paperLabelGaps[0]!.paperMm
+    const abstract = buildAbstractFigure({
+      drawingSvg: figure(100, 150),
+      labelGaps: [{ text: '1', gapMm: 1 }],
+      paperGapMinMm: paperMm + 0.1,
+    })
+    expect(abstract.paperGapCheck).toMatchObject({ layout: 'abstract-figure', status: 'passed' })
+    expect(abstract.paperGapCheck?.findings[0]?.severity).toBe('advisory')
+    expect(abstract.warnings.join('\n')).toContain('小于下限')
+  })
+
+  it('未设置下限时只报告纸面值，不产生判定', () => {
+    const sheet = buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 0.1 }] }],
+    })
+    expect(sheet.paperGapCheck).toBeUndefined()
+    expect(sheet.paperLabelGaps).toHaveLength(1)
+    expect(buildAbstractFigure({ drawingSvg: figure(100, 150), labelGaps: [{ text: '1', gapMm: 0.1 }] }).paperGapCheck)
+      .toBeUndefined()
+    expect(judgePaperLabelGaps([], 'main-sheet')).toBeUndefined()
+    expect(judgePaperLabelGaps([], 'main-sheet', 0)).toBeUndefined()
+    expect(judgePaperLabelGaps([], 'main-sheet', 0.8)).toMatchObject({ status: 'not_assessed', findings: [] })
+  })
+
+  it('同一图用于两个版式时各自持有独立产物哈希', () => {
+    const svg = figure(100, 150)
+    const sheet = buildFigureSheet({ profile: CNIPA, figures: [{ drawingSvg: svg, caption: '图1' }] })
+    const abstract = buildAbstractFigure({ drawingSvg: svg })
+    expect(sheet.layoutArtifact.layout).toBe('main-sheet')
+    expect(abstract.layoutArtifact.layout).toBe('abstract-figure')
+    expect(sheet.layoutArtifact.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(abstract.layoutArtifact.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(sheet.layoutArtifact.sha256).not.toBe(abstract.layoutArtifact.sha256)
   })
 })

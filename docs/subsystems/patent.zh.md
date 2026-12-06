@@ -10,7 +10,7 @@
 
 `search` 原子可在单个阶段内跑多轮。`maxSearchRounds` 是硬上限，`coverageThreshold` 是必须满足的维度数，四维为关键词族、来源多样性、时间跨度与申请人；原子换用其他检索词或上位查询，直到达标或到达上限，并把每轮查询与得分写进 `search_summary`。命中普遍缺少某字段的维度记未评估，不进入得分分母。`disclosure` 与 `patentability` 的 `legal_gaps` 清单把未达标报告为 warn 级 `search-coverage` 检查项并点名缺失维度，不阻断交付；披露链把覆盖度报告缺失的信号路由回 `search`。
 
-`patent_disclosure_v1` 与 `patent_patentability_v1` 在 `spec_check` 之后运行确定性的 `figure_consistency` 阶段。它读取部署配置的附图标记表（`Config.figureNumeralsFile`，缺省 `.sati/figure-numerals.json`），与说明书正文双向比对：正文标号未在表中登记为错误，表中的标号未在正文出现为提示；正文引用的图号必须落在附图说明范围内，附图说明的图号必须连续且按顺序。无附图或关闭开关（`figureConsistencyEnabled: false`）记 `not-applicable`；找不到作用域、标号表为空或图号带字母后缀（`图1A`）记 `not-assessed`，留待人工复核，不触发回退。披露链现有 30 个阶段。仓库默认 `workflowStageBudget` 仍为 29（成本哨兵），运行该链的部署把它提高到 32（随包 preset 已配置）。
+`patent_disclosure_v1` 与 `patent_patentability_v1` 在 `spec_check` 之后运行确定性的 `figure_consistency` 阶段。它读取部署配置的附图标记表（`Config.figureNumeralsFile`，缺省 `.sati/figure-numerals.json`），与说明书正文双向比对：正文标号未在表中登记为错误，表中的标号未在正文出现为提示；正文引用的图号必须落在附图说明范围内，附图说明的图号必须连续且按顺序。无附图或关闭开关（`figureConsistencyEnabled: false`）记 `not-applicable`；找不到作用域、标号表为空或图号带字母后缀（`图1A`）记 `not-assessed`，留待人工复核，不触发回退。原子写 `figure_consistency_scope: not_assessed`／`not_applicable`；`legal-gaps` 在一个发布周期内继续读取旧拼写 `unassessed`／`not-applicable`。披露链现有 30 个阶段。仓库默认 `workflowStageBudget` 仍为 29（成本哨兵），运行该链的部署把它提高到 32（随包 preset 已配置）。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

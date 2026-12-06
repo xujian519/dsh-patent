@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type { ApprovalReceiptVerifier, CaseId, FigureId, PdirSemantic, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
+import { getArtifact, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -10,6 +13,13 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
 import { createVerifyPatentFigureTool } from '../src/tool/verify-patent-figure.ts'
+import {
+  buildDrawingArtifactV2,
+  buildLegacyDrawingArtifact,
+  serializeDrawingArtifactV2,
+  serializeLegacyArtifact,
+} from '../src/figure/artifact.ts'
+import { parseFigureAcceptanceJson } from '../src/figure/acceptance.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 const signal = new AbortController().signal
@@ -20,13 +30,21 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 }
 
 /** 建一个只挂了本工具的运行时。 */
-async function ctxWith(cwd: string): Promise<Context> {
+async function ctxWith(
+  cwd: string,
+  workRoot: string | null = cwd,
+  approvals?: () => ApprovalReceiptVerifier | undefined,
+): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  ctx.tools.register(createVerifyPatentFigureTool({ cwd }))
+  ctx.tools.register(createVerifyPatentFigureTool({
+    cwd,
+    ...(workRoot === null ? {} : { workRoot }),
+    ...(approvals === undefined ? {} : { approvals }),
+  }))
   return ctx
 }
 
@@ -474,4 +492,516 @@ describe('verify_patent_figure 字高下限', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+})
+
+
+
+/** 建一份带 PDIR-G 的 v2 artifact，返回制品引用。 */
+async function seedV2Artifact(
+  caseDir: string,
+  caseRoot: string,
+  svgText: string,
+  geometryText: string,
+): Promise<string> {
+  writeFileSync(join(caseRoot, 'fig1.svg'), svgText)
+  const svgRef: SourceContentRef = {
+    ref: (await putArtifact(caseDir, {
+      name: 'drawing_artifact',
+      text: svgText,
+      stageId: 'generate_patent_figure',
+      manifestId: 'patent_figure',
+      runId: 'v2-svg',
+    })).ref,
+    sha256: sha256Hex(svgText),
+    mediaType: 'image/svg+xml',
+  }
+  const geometryRef: SourceContentRef = {
+    ref: (await putArtifact(caseDir, {
+      name: 'drawing_artifact',
+      text: geometryText,
+      stageId: 'generate_patent_figure',
+      manifestId: 'patent_figure',
+      runId: 'v2-geometry',
+    })).ref,
+    sha256: sha256Hex(geometryText),
+    mediaType: 'application/json',
+  }
+  const pdirValue: PdirSemantic = {
+    document: {
+      version: 1,
+      caseId: caseDir as CaseId,
+      applicationType: 'invention',
+      components: [],
+      relations: [],
+      sources: [],
+    },
+    figures: [{
+      id: 'fig-1' as FigureId,
+      number: 1,
+      typeId: 'dot.raw',
+      views: [],
+      components: [],
+      relations: [],
+      payload: { version: 1, dot: 'digraph {}' },
+      annotations: [],
+      constraints: [],
+      issues: [],
+    }],
+  }
+  const artifact = buildDrawingArtifactV2({
+    pdir: pdirValue,
+    figureId: 'fig-1' as FigureId,
+    styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+    engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+    configDigest: 'e'.repeat(64),
+    ruleVersion: '1',
+    chain: { checkedSvgSha256: sha256Hex(svgText), deliveredSvgSha256: sha256Hex(svgText) },
+    geometryContent: geometryRef,
+    supportingEvidence: [svgRef],
+  })
+  return (await putArtifact(caseDir, {
+    name: 'drawing_artifact',
+    text: serializeDrawingArtifactV2(artifact).text,
+    stageId: 'generate_patent_figure',
+    manifestId: 'patent_figure',
+    runId: 'v2-artifact',
+  })).ref
+}
+
+describe('verify_patent_figure acceptance_out', () => {
+  /** 把一张 SVG 与一份 legacy artifact 放进案件制品库。 */
+  async function seed(caseDir: string, root: string, svgText: string) {
+    writeFileSync(join(root, 'fig1.svg'), svgText)
+    const digest = sha256Hex(svgText)
+    const artifact = buildLegacyDrawingArtifact({
+      caseId: caseDir as CaseId,
+      figureId: 'fig-1' as FigureId,
+      figureNumber: 1,
+      inputContent: { ref: 'artifact://figure-input/1', sha256: digest, mediaType: 'application/json' },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      figureSourceDigest: digest,
+      configDigest: 'e'.repeat(64),
+      ruleVersion: '1',
+      checkedSvgSha256: digest,
+      deliveredSvgSha256: digest,
+    })
+    const meta = await putArtifact(caseDir, {
+      name: 'drawing_artifact',
+      text: serializeLegacyArtifact(artifact).text,
+      stageId: 'generate_patent_figure',
+      manifestId: 'patent_figure',
+      runId: 'figure-run',
+    })
+    expect(meta.ref).toBe(serializeLegacyArtifact(artifact).ref)
+    return { artifact, meta }
+  }
+
+  it('写出与 artifact 绑定的验收文件，其余检查为 not_assessed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(false)
+      expect(text(result)).toContain('验收文件')
+      expect(text(result)).toContain('草稿证据链')
+      const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      const record = file.figures[0]!
+      expect(record.artifactRef).toBe(meta.ref)
+      expect(record.checks.renderCheck.status).toBe('passed')
+      expect(record.checks.annotationCheck.status).toBe('not_assessed')
+      expect(record.manualReview.status).toBe('pending')
+      const acceptance = (result as { value: { acceptance: { ref: string; path?: string; artifactRef: string } } }).value.acceptance
+      expect(acceptance.artifactRef).toBe(meta.ref)
+      expect(acceptance.path).toBe(join(root, 'figure-acceptance.json'))
+      expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
+      const stored = await getArtifact(caseDir, acceptance.ref)
+      expect(parseFigureAcceptanceJson(stored.text).recordDigest).toBe(file.recordDigest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('只写内容寻址存储、不写副本时仍返回验收引用', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-store-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-store'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: 'case',
+        },
+      })
+      expect(result.isError).toBe(false)
+      const acceptance = (result as { value: { acceptance: { ref: string; path?: string } } }).value.acceptance
+      expect(acceptance.path).toBeUndefined()
+      expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
+      const stored = await getArtifact(caseDir, acceptance.ref)
+      expect(parseFigureAcceptanceJson(stored.text).figures[0]?.artifactRef).toBe(meta.ref)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a case directory outside the work root', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-escape-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-escape'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: '../escape',
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('越出工作目录')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('v2 artifact 按 PDIR-G 重算标注与分析检查后写盘', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-v2-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, root, () => ({
+      verify: request => Promise.resolve({
+        receiptRef: request.receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      }),
+    }))
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      writeFileSync(join(root, 'fig1.svg'), svgText)
+      const svgRef: SourceContentRef = {
+        ref: (await putArtifact(caseDir, {
+          name: 'drawing_artifact',
+          text: svgText,
+          stageId: 'generate_patent_figure',
+          manifestId: 'patent_figure',
+          runId: 'v2-svg',
+        })).ref,
+        sha256: sha256Hex(svgText),
+        mediaType: 'image/svg+xml',
+      }
+      const geometryText = JSON.stringify({
+        figureId: 'fig-1',
+        widthMm: 120,
+        heightMm: 40,
+        elements: [],
+        anchors: [],
+      })
+      const geometryRef: SourceContentRef = {
+        ref: (await putArtifact(caseDir, {
+          name: 'drawing_artifact',
+          text: geometryText,
+          stageId: 'generate_patent_figure',
+          manifestId: 'patent_figure',
+          runId: 'v2-geometry',
+        })).ref,
+        sha256: sha256Hex(geometryText),
+        mediaType: 'application/json',
+      }
+      const pdirValue: PdirSemantic = {
+        document: {
+          version: 1,
+          caseId: caseDir as CaseId,
+          applicationType: 'invention',
+          components: [],
+          relations: [],
+          sources: [],
+        },
+        figures: [{
+          id: 'fig-1' as FigureId,
+          number: 1,
+          typeId: 'dot.raw',
+          views: [],
+          components: [],
+          relations: [],
+          payload: { version: 1, dot: 'digraph {}' },
+          annotations: [],
+          constraints: [],
+          issues: [],
+        }],
+      }
+      const artifact = buildDrawingArtifactV2({
+        pdir: pdirValue,
+        figureId: 'fig-1' as FigureId,
+        styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+        engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+        configDigest: 'e'.repeat(64),
+        ruleVersion: '1',
+        chain: { checkedSvgSha256: sha256Hex(svgText), deliveredSvgSha256: sha256Hex(svgText) },
+        geometryContent: geometryRef,
+        supportingEvidence: [svgRef],
+      })
+      const meta = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: serializeDrawingArtifactV2(artifact).text,
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'v2-artifact',
+      })
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-v2'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: 'case',
+          min_font_mm: 1,
+          text_clearance_mm: 0.5,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      const record = file.figures[0]!
+      expect(record.artifactRef).toBe(meta.ref)
+      expect(record.checks.renderCheck.status).toBe('passed')
+      expect(record.checks.annotationCheck.status).toBe('not_applicable')
+      expect(record.checks.analysisComparison.status).toBe('not_assessed')
+      expect(record.checks.evidenceCheck.status).toBe('not_applicable')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('三项参数缺一即拒绝', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-'))
+    const ctx = await ctxWith(root)
+    try {
+      writeFileSync(join(root, 'fig1.svg'), svg(''))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-missing'),
+        name: 'verify_patent_figure',
+        arguments: { svg_path: 'fig1.svg', acceptance_out: 'figure-acceptance.json' },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('必须同时给出')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('SVG 字节与 artifact 链不一致时拒绝写盘', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const { meta } = await seed(caseDir, root, svg(''))
+      writeFileSync(join(root, 'fig1.svg'), svg('<line x1="1" y1="1" x2="5" y2="5"/>'))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-svg'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('都不一致')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('短摘要 ref 与伪装成 v2 的 legacy artifact 都被拒', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('')
+      const { artifact, meta } = await seed(caseDir, root, svgText)
+      const short = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-short'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: `drawing_artifact@${'a'.repeat(12)}`,
+          case_id: caseDir,
+        },
+      })
+      expect(short.isError).toBe(true)
+      expect(text(short)).toContain('64 位')
+
+      const v2 = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: JSON.stringify({ ...artifact, version: 2 }),
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'figure-run-2',
+      })
+      expect(v2.ref).not.toBe(meta.ref)
+      const unknown = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-v2'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: v2.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(unknown.isError).toBe(true)
+      expect(text(unknown)).toContain('pdir 必须是 JSON 对象')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+  it('rejects a missing artifact and malformed artifact JSON', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-bad-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('')
+      writeFileSync(join(root, 'fig1.svg'), svgText)
+      const missing = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-missing-artifact'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: `drawing_artifact@${'a'.repeat(64)}`,
+          case_id: caseDir,
+        },
+      })
+      expect(missing.isError).toBe(true)
+      expect(text(missing)).toContain('不存在')
+
+      for (const [body, message] of [
+        ['{', '不是合法 JSON'],
+        ['[]', '必须是 JSON 对象'],
+        ['{"version":1}', '不可用于验收'],
+      ] as const) {
+        const meta = await putArtifact(caseDir, {
+          name: 'drawing_artifact',
+          text: body,
+          stageId: 'generate_patent_figure',
+          manifestId: 'patent_figure',
+          runId: `run-bad-${body.length}`,
+        })
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(`vf-accept-bad-${body.length}`),
+          name: 'verify_patent_figure',
+          arguments: {
+            svg_path: 'fig1.svg',
+            acceptance_out: 'figure-acceptance.json',
+            artifact_ref: meta.ref,
+            case_id: caseDir,
+          },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain(message)
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a stored artifact alias whose canonical ref differs', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-alias-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('')
+      writeFileSync(join(root, 'fig1.svg'), svgText)
+      const { artifact } = await seed(caseDir, root, svgText)
+      const meta = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: JSON.stringify({ ...artifact, artifactRef: `drawing_artifact@${'f'.repeat(64)}` }),
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'alias',
+      })
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-alias'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('完整摘要与内容不符')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an unparsable PDIR-G when writing v2 acceptance', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-v2-bad-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('')
+      const artifactRefValue = await seedV2Artifact(caseDir, root, svgText, 'not json')
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-v2-bad'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: artifactRefValue,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('无法重算验收检查')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
 })

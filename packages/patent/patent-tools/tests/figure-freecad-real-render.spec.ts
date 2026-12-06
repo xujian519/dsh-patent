@@ -449,7 +449,8 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
       if (view === undefined) return
       // 没有降级说明：两个标号都找到了既不压别的零件、也不压已放标号的位置。
       // 这条同时防住「候选生成退化成只剩首选方向」——那样第二个标号必然冲突。
-      expect(view.warnings).toEqual([])
+      // 逐视图可见性在未注入 HLR 证据时另记 not_assessed，不属于标号放置降级。
+      expect((view.warnings ?? []).filter(note => note.includes('找不到不压盖标号的位置'))).toEqual([])
       // 标号与图线之间仍有可读净距：自动布局没有把它们贴到零件轮廓上，引线也没有
       // 穿过自己的标号（后者是 text-crossed-by-line，与净距不是同一条判据）。
       const report = checkFigureRendering(readFileSync(view.path, 'utf8'), { textClearanceMm: 1.5 })

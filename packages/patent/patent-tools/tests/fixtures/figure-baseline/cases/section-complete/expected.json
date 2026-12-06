@@ -1,0 +1,35 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "cross_section",
+    "figureDescription": "图1是本发明实施例提供的A-A。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [
+      "剖切几何：模型 section-holes-plate.step 在剖切面上切出 1 个材料区域 —— #1 净面积 1642.920368 毫米²（图面范围 x -30–30、y -15–15）。标号落点须落在对应材料区域内，标号位置与引线起点取自上述图面坐标。",
+      "端子检查失败：标号 2：端子落在空腔或孔内：请把引线端点移到材料上",
+      "渲染复核：引线与 3 毫米内的图线近平行（方向差小于 3°）；指引线不得与相邻图线平行，否则缩印后容易被读成同一条线（GB/T 4457.2-2003）",
+      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 0°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）",
+      "渲染复核：引线接近水平或垂直方向：与最近轴线仅差 0°，小于 15°；指向段应与所指图线成一定角度，避免与轮廓线平行或垂直（GB/T 4457.2-2003）"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "45efb7058484d1c0d39b0fa42b0f7e467b1cc948f375675f6de5aa89c56e8412"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "45efb7058484d1c0d39b0fa42b0f7e467b1cc948f375675f6de5aa89c56e8412"
+    }
+  ]
+}

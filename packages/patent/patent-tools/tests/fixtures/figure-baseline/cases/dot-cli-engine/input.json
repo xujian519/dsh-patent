@@ -1,0 +1,33 @@
+{
+  "figure_type": "block_diagram",
+  "blocks": [
+    {
+      "id": "a",
+      "label": "输入",
+      "type": "input"
+    },
+    {
+      "id": "b",
+      "label": "处理",
+      "type": "process"
+    },
+    {
+      "id": "c",
+      "label": "输出",
+      "type": "output"
+    }
+  ],
+  "connections": [
+    {
+      "from": "a",
+      "to": "b",
+      "label": "数据"
+    },
+    {
+      "from": "b",
+      "to": "c",
+      "label": "结果"
+    }
+  ],
+  "persist_index": false
+}

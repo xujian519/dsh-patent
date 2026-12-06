@@ -17,6 +17,34 @@ export const SECTION_TALLY_SCHEMA = {
   },
 } as const
 
+/** 最终交付核验（`FigureDeliveryVerification`）的 JSON schema。 */
+export const FIGURE_DELIVERY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    status: { type: 'string', required: true, enum: ['verified', 'mismatch', 'not_assessed'] },
+    acceptanceRef: { type: 'string', required: true },
+    artifactRef: { type: 'string' },
+    docxSha256: { type: 'string' },
+    mediaCount: { type: 'number' },
+    deliveryArtifactRef: { type: 'string' },
+    deliveryManifestSha256: { type: 'string' },
+    pdfSha256: { type: 'string' },
+    issues: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          code: { type: 'string', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+    },
+  },
+} as const
+
 /** 验收结论（`FilingVerifyResult`）的 JSON schema；独立验收与成文后自动验收共用。 */
 export const VERIFY_RESULT_SCHEMA = {
   type: 'object',
@@ -26,6 +54,7 @@ export const VERIFY_RESULT_SCHEMA = {
     errors: { type: 'array', required: true, items: { type: 'string' } },
     docxPath: { type: 'string', required: true },
     templateFingerprint: { type: 'string', required: true },
+    figureDelivery: FIGURE_DELIVERY_SCHEMA,
     info: {
       type: 'object',
       additionalProperties: false,

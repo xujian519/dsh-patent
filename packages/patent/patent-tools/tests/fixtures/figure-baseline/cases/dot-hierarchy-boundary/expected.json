@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig12.svg",
+    "absolutePath": "<tmp>/out/fig12.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 12,
+    "figureType": "structure",
+    "figureDescription": "图12是本发明实施例提供的结构示意图；图中：900-一种用于高温高湿环境下长期连续运行的工业级温度控制与数据采集一体化装置，902-采集单元，904-温度传感器，906-热电偶，908-控制单元。",
+    "numeralMap": [
+      {
+        "componentId": "root",
+        "label": "一种用于高温高湿环境下长期连续运行的工业级温度控制与数据采集一体化装置",
+        "numeral": "900",
+        "figure": 12
+      },
+      {
+        "componentId": "a",
+        "label": "采集单元",
+        "numeral": "902",
+        "figure": 12
+      },
+      {
+        "componentId": "a1",
+        "label": "温度传感器",
+        "numeral": "904",
+        "figure": 12
+      },
+      {
+        "componentId": "a11",
+        "label": "热电偶",
+        "numeral": "906",
+        "figure": 12
+      },
+      {
+        "componentId": "b",
+        "label": "控制单元",
+        "numeral": "908",
+        "figure": 12
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "900",
+        "name": "一种用于高温高湿环境下长期连续运行的工业级温度控制与数据采集一体化装置",
+        "kind": "unknown",
+        "description": "一种用于高温高湿环境下长期连续运行的工业级温度控制与数据采集一体化装置"
+      },
+      {
+        "refNumber": "902",
+        "name": "采集单元",
+        "kind": "unknown",
+        "description": "采集单元"
+      },
+      {
+        "refNumber": "904",
+        "name": "温度传感器",
+        "kind": "unknown",
+        "description": "温度传感器"
+      },
+      {
+        "refNumber": "906",
+        "name": "热电偶",
+        "kind": "unknown",
+        "description": "热电偶"
+      },
+      {
+        "refNumber": "908",
+        "name": "控制单元",
+        "kind": "unknown",
+        "description": "控制单元"
+      }
+    ],
+    "connections": [],
+    "warnings": [
+      "渲染复核：图面文字「900」距最近的图线仅 0.5 毫米，不足 0.5 毫米净距：标号与元件名周围要留出可读的空白，不与零件轮廓、剖面线或中心线贴靠"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig12.svg",
+        "checkedSvgSha256": "88130ba87c31d82654a882d1d1ff177497107ab9daba26832bc7f2f4f6ada210"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig12.svg",
+      "sha256": "88130ba87c31d82654a882d1d1ff177497107ab9daba26832bc7f2f4f6ada210"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "figure_type": "circuit",
+  "circuit": {
+    "components": [
+      {
+        "id": "v1",
+        "kind": "voltage_source",
+        "label": "电源",
+        "col": 0,
+        "row": 0
+      },
+      {
+        "id": "r1",
+        "kind": "resistor",
+        "label": "电阻",
+        "col": 1,
+        "row": 0
+      },
+      {
+        "id": "l1",
+        "kind": "lamp",
+        "label": "灯泡",
+        "col": 2,
+        "row": 0
+      }
+    ],
+    "connections": [
+      {
+        "from": "v1",
+        "to": "r1"
+      },
+      {
+        "from": "r1",
+        "to": "l1"
+      }
+    ]
+  },
+  "persist_index": false
+}

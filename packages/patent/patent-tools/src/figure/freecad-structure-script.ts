@@ -34,6 +34,8 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
+import { MECHANICAL_TERMINAL_RULE } from './drawing-type.ts'
 
 /** 支持的标准投影视图（顺序无关；每个视图映射一组 TechDraw Direction/XDirection）。 */
 export const STRUCTURE_VIEWS = ['iso', 'front', 'rear', 'top', 'bottom', 'left', 'right'] as const
@@ -227,6 +229,12 @@ type ScriptPayload = {
   canvasPadding: number
   strokeWidth: number
   edgeSamples: number
+  terminal: {
+    style: 'none' | 'dot' | 'arrow'
+    dotDiameterMm: number
+    arrowLengthMm: number
+    arrowWidthMm: number
+  }
 }
 
 /**
@@ -310,6 +318,11 @@ export function buildStructureScript(params: StructureScriptParams): string {
     canvasPadding: STRUCTURE_CANVAS_PADDING,
     strokeWidth: STRUCTURE_STROKE_WIDTH,
     edgeSamples: STRUCTURE_EDGE_SAMPLES,
+    terminal: {
+      // 结构线稿是三维投影，没有材料区域；只有图型的 default 规则适用。
+      style: MECHANICAL_TERMINAL_RULE.default,
+      ...DEFAULT_TERMINAL_METRICS,
+    },
   }
   // 双重序列化：内层是脚本要 json.loads 的对象文本，外层把它转成一个 Python
   // 双引号字符串字面量（JSON 与 Python 的 \" \\ \n \uXXXX 转义规则一致）。

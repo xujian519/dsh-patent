@@ -34,6 +34,8 @@ export type AddPatentFigureReferencesDeps = {
   upsertNumerals?: (scope: string, items: readonly FigureNumeralItem[]) => Promise<NumeralMergeConflict[]>
   /** 引线标号净距（毫米，Config.figureLeaderClearanceMm）。 */
   leaderClearanceMm?: number
+  /** 引线非部件端到标号文字框边的源图净距（毫米，Config.figureLeaderLabelGapMm）；缺省沿用字号比例。 */
+  leaderLabelGapMm?: number
   /** 引线放置冲突时的外推步长（毫米，Config.figureLeaderPushStepMm）。 */
   leaderPushStepMm?: number
   /** 引线外推距离上限（毫米，Config.figureLeaderPushLimitMm）。 */
@@ -150,6 +152,7 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
         result = args.leader_lines === true
           ? annotateSvgWithLeaderLines(svg, references, {
             ...(deps.leaderClearanceMm === undefined ? {} : { clearanceMm: deps.leaderClearanceMm }),
+            ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
             ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
             ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
             ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),

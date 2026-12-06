@@ -1,0 +1,392 @@
+/**
+ * `figure-acceptance.json` 的构造与写出。
+ *
+ * 类型、版本分派与读取校验在 `@deepseek-ai/dsh-patent-core`；本模块只负责把一次
+ * 渲染复核写成验收文件。T1b 只记录旧通路已有的渲染检查；标注、比对、可复现性与
+ * 证据检查在 T2/M4 前保持 `not_assessed`，因此该文件只能支撑草稿证据链。
+ * @module @deepseek-ai/dsh-patent-tools/figure/acceptance
+ */
+
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import {
+  aggregateFigureStatus,
+  artifactRef,
+  assertFigureAcceptanceChain,
+  FigureAcceptanceRecordError,
+  recordDigest,
+} from '@deepseek-ai/dsh-patent-core'
+import type {
+  CaseCheckName,
+  DrawingArtifact,
+  FigureAcceptanceFile,
+  FigureAcceptanceRecord,
+  FigureCheckReport,
+  FigureChecks,
+  FigureFinding,
+  LegacyDrawingArtifact,
+  VersionedDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
+import { renderCheckReport } from './render-check.ts'
+import type { RenderCheckReport } from './render-check.ts'
+import type { PaperGapCheck } from './submission-sheet.ts'
+import { fontDigestState } from './artifact.ts'
+
+export {
+  assertFigureAcceptanceChain,
+  assertFigureAcceptanceFile,
+  evidenceDigest,
+  FigureAcceptanceRecordError,
+  parseFigureAcceptanceJson,
+} from '@deepseek-ai/dsh-patent-core'
+
+/** 验收文件写出的公共字段。 */
+type FigureAcceptanceBuildBase = {
+  /** 产出工具；只作展示。 */
+  readonly generatedBy: { readonly tool: string; readonly version: string }
+  /**
+   * 同一图的上一版验收文件；给出时新文件与图记录都指向它。
+   *
+   * 父文件必须含同一 caseId 与图号。旧对象不被修改；新文件的
+   * `parentRecordDigest` 指向父文件摘要，图记录的 `parentRecordDigest` 指向父记录摘要。
+   */
+  readonly parent?: FigureAcceptanceFile
+}
+
+/** 验收文件写出输入；v1 按渲染报告构造，v2 直接传入同一份重算结果。 */
+export type FigureAcceptanceBuildInput = FigureAcceptanceBuildBase & (
+  | {
+    /** 已写入内容寻址存储的 legacy artifact。 */
+    readonly artifact: LegacyDrawingArtifact
+    /** 本次 SVG 渲染复核报告。 */
+    readonly renderReport: RenderCheckReport
+    /** 本次写盘的纸面净距判定；缺省时标注检查保持 `not_assessed`。 */
+    readonly paperGapCheck?: PaperGapCheck
+    readonly checks?: never
+  }
+  | {
+    /** 已写入内容寻址存储的 PDIR v2 artifact。 */
+    readonly artifact: DrawingArtifact
+    /** 按 artifact 重算的五项检查；必须来自同一判据。 */
+    readonly checks: FigureChecks
+    readonly renderReport?: never
+    readonly paperGapCheck?: never
+  }
+)
+
+/**
+ * 构造验收文件。
+ * @param input - artifact、渲染报告与产出工具。
+ * @returns 带完整 `recordDigest` 的验收文件。
+ */
+export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): FigureAcceptanceFile {
+  if (input.parent !== undefined && input.parent.case.caseId !== input.artifact.caseId) {
+    throw new FigureAcceptanceRecordError(
+      'chain-mismatch',
+      `上一版验收文件属于案件 ${input.parent.case.caseId}，不能追加图 ${String(input.artifact.figureNumber)}（${input.artifact.caseId}）`,
+    )
+  }
+  const checks = input.checks === undefined
+    ? buildLegacyFigureChecks(input.renderReport, input.artifact, input.paperGapCheck)
+    : input.checks
+  const nextArtifactRef = artifactRef(input.artifact)
+  const parentRecord = input.parent === undefined
+    ? undefined
+    : parentFigureRecord(input.parent, input.artifact.figureNumber)
+  const recordBase = {
+    version: 1 as const,
+    scope: 'figure' as const,
+    ...(parentRecord === undefined ? {} : { parentRecordDigest: parentRecord.recordDigest }),
+    generatedBy: input.generatedBy,
+    artifactRef: nextArtifactRef,
+    artifactDigest: input.artifact.digests.artifactDigest,
+    checks,
+    manualReview: { status: 'pending' as const },
+  }
+  const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const caseRecord = {
+    version: 1 as const,
+    scope: 'case' as const,
+    caseId: input.artifact.caseId,
+    figures: [{
+      figureNumber: input.artifact.figureNumber,
+      artifactDigest: input.artifact.digests.artifactDigest,
+      recordDigest: record.recordDigest,
+    }],
+    checks: {
+      setConsistency: notAssessedCheckReport('set-consistency', '验收写盘阶段不重新核对整案图集。'),
+      claimReferenceCheck: notAssessedCheckReport('claim-reference-check', '验收写盘阶段不重新核对权项引用。'),
+      claimRelationCheck: notAssessedCheckReport('claim-relation-check', '验收写盘阶段不重新核对权项关系。'),
+    } satisfies Readonly<Record<CaseCheckName, FigureCheckReport>>,
+    summary: input.artifact.version === 2
+      ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。`
+      : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。`,
+  }
+  const fileBase = {
+    version: 1 as const,
+    ...(input.parent === undefined ? {} : { parentRecordDigest: input.parent.recordDigest }),
+    generatedBy: input.generatedBy,
+    figures: [record],
+    case: caseRecord,
+  }
+  const file: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  if (input.parent !== undefined) assertFigureAcceptanceChain(input.parent, file)
+  return file
+}
+
+/**
+ * 在上一版验收文件之后追加一版交付链记录。
+ *
+ * 新记录沿用上一版的检查与人工复核结论，只替换 `artifactRef`、`artifactDigest`
+ * 并写入两级 `parentRecordDigest`；其他图的记录原样保留。调用方负责把返回的文件
+ * 写到新路径，旧文件不改。
+ * @param input - 上一版文件、追加了交付链哈希的新 artifact 与产出工具。
+ * @returns 带完整摘要的新验收文件。
+ * @throws FigureAcceptanceRecordError 图号对不上、父文件缺该图记录或追加关系不成立时。
+ */
+export function appendFigureAcceptanceVersion(input: {
+  readonly parent: FigureAcceptanceFile
+  readonly artifact: VersionedDrawingArtifact
+  readonly generatedBy: { readonly tool: string; readonly version: string }
+}): FigureAcceptanceFile {
+  const parentRecord = parentFigureRecord(input.parent, input.artifact.figureNumber)
+  const nextRef = artifactRef(input.artifact)
+  const recordBase = {
+    ...parentRecord,
+    artifactRef: nextRef,
+    artifactDigest: input.artifact.digests.artifactDigest,
+    parentRecordDigest: parentRecord.recordDigest,
+  }
+  const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const figures = input.parent.figures.map(candidate =>
+    candidate.recordDigest === parentRecord.recordDigest ? record : candidate)
+  const caseFigures = input.parent.case.figures.map(entry =>
+    entry.recordDigest === parentRecord.recordDigest ? { ...entry, recordDigest: record.recordDigest } : entry)
+  const nextCase = { ...input.parent.case, figures: caseFigures }
+  const fileBase = {
+    version: 1 as const,
+    parentRecordDigest: input.parent.recordDigest,
+    generatedBy: input.generatedBy,
+    figures,
+    case: nextCase,
+  }
+  const file: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  assertFigureAcceptanceChain(input.parent, file)
+  return file
+}
+
+/**
+ * 在上一版验收文件中定位同一图号的记录。
+ * @param parent - 上一版验收文件。
+ * @param figureNumber - 要追加的图号。
+ * @returns 该图号的图记录。
+ * @throws FigureAcceptanceRecordError 父文件没有该图号，或图号表指向不存在的记录。
+ */
+function parentFigureRecord(parent: FigureAcceptanceFile, figureNumber: number): FigureAcceptanceRecord {
+  const digest = parent.case.figures.find(entry => entry.figureNumber === figureNumber)?.recordDigest
+  const record = parent.figures.find(candidate => candidate.recordDigest === digest)
+  if (record === undefined) {
+    throw new FigureAcceptanceRecordError(
+      'chain-mismatch',
+      `上一版验收文件没有图 ${String(figureNumber)} 的记录，不能追加该图的新版本`,
+    )
+  }
+  return record
+}
+
+/** 把审批信封引用写回验收记录所需的输入。 */
+export type FigureApprovalApplication = {
+  /** 已通过 `parseFigureAcceptanceJson` 的验收文件。 */
+  readonly file: FigureAcceptanceFile
+  /** 多图文件用于定位记录；单图文件可省略。 */
+  readonly figureNumber?: number
+  /** `figure_review@<64 位摘要>`。 */
+  readonly approvalReceiptRef: string
+  /** 交付审批绑定的 artifactDigest；给出时与选定记录比对。 */
+  readonly expectedArtifactDigest?: string
+  /** 可选的复核备注。 */
+  readonly note?: string
+}
+
+/**
+ * 把审批信封引用写入选定图的 `manualReview`，并重算记录与文件摘要。
+ *
+ * 验收记录仍不是权威：receiptRef 只证明审批通道签发了绑定该图 artifact 的结论，
+ * 成文前仍须重算检查与文件哈希。
+ * @param input - 验收文件、图号、receiptRef 与备注。
+ * @returns 新的验收文件；`figures` 中选定记录与 `case.figures` 的摘要同步更新。
+ * @throws FigureAcceptanceRecordError 找不到唯一目标记录，或记录摘要已损坏。
+ */
+export function applyApprovalReceipt(input: FigureApprovalApplication): FigureAcceptanceFile {
+  const target = selectRecord(input.file, input.figureNumber)
+  if (input.expectedArtifactDigest !== undefined && target.record.artifactDigest !== input.expectedArtifactDigest) {
+    throw new FigureAcceptanceRecordError(
+      'digest-mismatch',
+      `验收记录的 artifactDigest ${target.record.artifactDigest} 与审批绑定的 ${input.expectedArtifactDigest} 不符`,
+    )
+  }
+  const nextReview = {
+    status: 'approved' as const,
+    approvalReceiptRef: input.approvalReceiptRef,
+    ...(input.note === undefined ? {} : { note: input.note }),
+  }
+  const recordBase = {
+    ...target.record,
+    manualReview: nextReview,
+    parentRecordDigest: target.record.recordDigest,
+  }
+  const nextRecord: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const figures = input.file.figures.map(record => record === target.record ? nextRecord : record)
+  const caseFigures = input.file.case.figures.map((entry, index) =>
+    index === target.index && entry.recordDigest === target.record.recordDigest
+      ? { ...entry, recordDigest: nextRecord.recordDigest }
+      : entry)
+  /* v8 ignore next 3 -- selectRecord 选中的 case 条目与 figures 记录同摘要，替换后必然相等。 */
+  if (caseFigures[target.index]?.recordDigest !== nextRecord.recordDigest) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `验收文件缺少 ${input.approvalReceiptRef} 对应的案件图号记录`)
+  }
+  const nextCase = { ...input.file.case, figures: caseFigures }
+  const fileBase = {
+    ...input.file,
+    parentRecordDigest: input.file.recordDigest,
+    figures,
+    case: nextCase,
+  }
+  const next: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  assertFigureAcceptanceChain(input.file, next)
+  return next
+}
+
+/** 选定的验收记录及其在案件图号表中的位置。 */
+type SelectedRecord = {
+  readonly record: FigureAcceptanceRecord
+  readonly index: number
+}
+
+/**
+ * 按图号或单图文件选定唯一记录。
+ * @param file - 验收文件。
+ * @param figureNumber - 可选图号。
+ * @returns 记录与其在 `case.figures` 中的位置。
+ * @throws FigureAcceptanceRecordError 文件含多图但未给图号，或图号找不到记录。
+ */
+function selectRecord(file: FigureAcceptanceFile, figureNumber: number | undefined): SelectedRecord {
+  if (file.figures.length === 1 && figureNumber === undefined) {
+    const record = file.figures[0]
+    /* v8 ignore next 3 -- figures.length === 1 时首项必然存在。 */
+    if (record === undefined) {
+      throw new FigureAcceptanceRecordError('shape-invalid', '验收文件没有图记录')
+    }
+    const index = file.case.figures.findIndex(entry => entry.recordDigest === record.recordDigest)
+    if (index < 0) {
+      throw new FigureAcceptanceRecordError('shape-invalid', '验收文件的图记录未登记到案件图号表')
+    }
+    return { record, index }
+  }
+  if (figureNumber === undefined) {
+    throw new FigureAcceptanceRecordError('shape-invalid', '验收文件含多图记录，必须给出 figure_number')
+  }
+  const index = file.case.figures.findIndex(entry => entry.figureNumber === figureNumber)
+  if (index < 0) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `验收文件没有图 ${String(figureNumber)} 的记录`)
+  }
+  const recordDigestOfFigure = file.case.figures[index]?.recordDigest
+  const record = file.figures.find(candidate => candidate.recordDigest === recordDigestOfFigure)
+  if (record === undefined) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `验收文件没有图 ${String(figureNumber)} 的记录`)
+  }
+  return { record, index }
+}
+
+/**
+ * 写出验收文件；同一路径覆盖写，调用方负责版本链的 parent 选择。
+ * @param path - 输出路径。
+ * @param file - 已构造的验收文件。
+ */
+export async function writeFigureAcceptanceFile(path: string, file: FigureAcceptanceFile): Promise<void> {
+  await writeFileAtomic(path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o644 })
+}
+
+/**
+ * 构造 legacy v1 的五项检查；只有渲染复核可重算，其余四项保持 `not_assessed`。
+ *
+ * 验收写盘与成文重算共用同一构造，避免两条路径对同一份渲染报告给出不同摘要。
+ * @param report - 本次渲染复核报告；缺省表示无可重算的渲染输入。
+ * @param artifact - 产出该图的 legacy artifact；给出时按环境字体摘要区分可复现性原因。
+ * @param paperGapCheck - 本次写盘的纸面净距判定；缺省时标注检查保持 `not_assessed`。
+ * @returns 五项检查，未执行项写 `not_assessed` 并给出原因。
+ */
+export function buildLegacyFigureChecks(
+  report: RenderCheckReport | undefined,
+  artifact?: LegacyDrawingArtifact,
+  paperGapCheck?: PaperGapCheck,
+): FigureChecks {
+  return {
+    renderCheck: report === undefined
+      ? notAssessedCheckReport('render-check', 'legacy inputContent 未包含可复核的 SVG。')
+      : renderCheckReport(report),
+    annotationCheck: paperGapCheck === undefined
+      ? notAssessedCheckReport('annotation-check', '本次写盘未提供纸面净距量测。')
+      : paperGapCheckReport(paperGapCheck),
+    analysisComparison: notAssessedCheckReport('analysis-comparison', '验收写盘阶段不重新比对分析结果。'),
+    reproducibilityCheck: reproducibilityCheckReport(artifact),
+    evidenceCheck: { ...notAssessedCheckReport('evidence-check', '旧通路没有可重算的逐对象证据。'), objects: [] },
+  }
+}
+
+/**
+ * 可复现性检查在未重跑渲染时保持 `not_assessed`；字体摘要决定原因。
+ * @param artifact - legacy artifact；缺省表示调用方未提供环境事实。
+ * @returns `not_assessed` 报告。
+ */
+function reproducibilityCheckReport(artifact: LegacyDrawingArtifact | undefined): FigureCheckReport {
+  if (artifact === undefined) {
+    return notAssessedCheckReport('reproducibility-check', '验收写盘阶段不重跑渲染。')
+  }
+  return fontDigestState(artifact.engine) === 'missing'
+    ? notAssessedCheckReport('reproducibility-check', '环境未记录实际字体文件摘要，不能承诺字节级可复现。')
+    : notAssessedCheckReport('reproducibility-check', '验收写盘阶段不重跑渲染；环境摘要已记录实际字体文件。')
+}
+
+/**
+ * 把纸面净距判定转换为标注检查报告。
+ *
+ * 本次只量测纸面净距，标注几何、关联与锚点仍未评估，因此完成状态保持
+ * `not_assessed`；主附图的阻断发现把报告提升为 `failed`，摘要附图的 `advisory`
+ * 不改变状态。
+ * @param check - 一个版式的纸面净距判定。
+ * @returns 标注检查报告。
+ */
+function paperGapCheckReport(check: PaperGapCheck): FigureCheckReport {
+  const findings: FigureFinding[] = check.findings.map(finding => ({
+    check: finding.check,
+    severity: finding.severity,
+    message: finding.message,
+  }))
+  const layout = check.layout === 'main-sheet' ? '主附图' : '摘要附图'
+  const status = aggregateFigureStatus([{ check: 'annotation-check', status: 'not_assessed' }], findings)
+  const blocking = findings.filter(finding => finding.severity === 'blocking').length
+  const advisory = findings.length - blocking
+  const summary = check.status === 'not_assessed'
+    ? `${layout}版式没有可判定的纸面净距量测；标注几何、关联与锚点尚未评估。`
+    : blocking > 0
+      ? `${layout}版式有 ${String(blocking)} 条纸面净距低于下限；标注几何、关联与锚点尚未评估。`
+      : advisory > 0
+        ? `${layout}版式有 ${String(advisory)} 条纸面净距提示；标注几何、关联与锚点尚未评估。`
+        : `${layout}版式纸面净距达到下限 ${String(check.minMm)} 毫米；标注几何、关联与锚点尚未评估。`
+  return { status, findings, assessmentIssues: [], summary }
+}
+
+/**
+ * 构造未评估报告；验收写盘与 v2 重检共用同一形状。
+ * @param check - 检查标识。
+ * @param reason - 未评估原因。
+ * @returns `not_assessed` 报告。
+ */
+export function notAssessedCheckReport(check: string, reason: string): FigureCheckReport {
+  return {
+    status: 'not_assessed',
+    findings: [],
+    assessmentIssues: [{ code: 'not-assessed', check, message: reason }],
+    summary: reason,
+  }
+}

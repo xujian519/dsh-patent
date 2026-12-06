@@ -201,7 +201,9 @@ export function roleWorkers(role: string): WorkerContract[] {
 }
 
 /**
- * Join all required deliverable fields across the workers a role resolves to.
+ * Join the required fields of the human-readable outputs across the workers a role resolves to.
+ * JSON attachments are read by typed parsers, so their root keys are not content fields a
+ * member writes into the deliverable text.
  * @param role - SKILL.md role id.
  * @returns the '、'-joined required-field list, or '' when the role is unregistered
  *   or a worker declares no required fields.
@@ -213,7 +215,8 @@ export function workerDeliverables(role: string): string {
   // the role-contracts spec.
   /* v8 ignore next -- shipped workers always declare outputs.requiredFields */
   return roleWorkers(role)
-    .flatMap(worker => (worker.outputs ?? []).flatMap(output => output.requiredFields ?? []))
+    .flatMap(worker => (worker.outputs ?? []).flatMap(output =>
+      output.format === 'json' ? [] : output.requiredFields ?? []))
     .join('、')
 }
 

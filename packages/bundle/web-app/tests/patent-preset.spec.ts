@@ -286,6 +286,20 @@ describe('patent preset composition', () => {
     expect([...new Set(unresolved)]).toEqual([])
   })
 
+  it('publishes figure capabilities in the realm the filing consumer shares', async () => {
+    const rows = await patentRows() as Array<PresetRow & { config?: { provideFigureCapabilities?: unknown } }>
+    const provider = rows.find(row => row.id === 'patent-tools')
+    const consumer = rows.find(row => row.id === 'patent-filing')
+
+    expect(consumer?.name).toBe('@deepseek-ai/dsh-patent-filing')
+    expect(consumer?.disabled).toBeUndefined()
+    // The capability service is entry-local: a filing at the root would resolve
+    // nothing and report setup_required for every evidence-bearing build.
+    expect(consumer?.parent).toBe(provider?.parent)
+    expect(consumer?.parent).toBe('patent')
+    expect(provider?.config?.provideFigureCapabilities).toBe(true)
+  })
+
   it('keeps the patent-data provider and its consumer enabled in one realm', async () => {
     const rows = await patentRows() as Array<PresetRow & { config?: { nuoRequestChannel?: unknown; cniprEnabled?: unknown } }>
     const provider = rows.find(row => row.id === 'patent-data')

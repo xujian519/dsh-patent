@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blockingFindings, checkFigureRendering, clearanceMmForFigure } from '../src/figure/render-check.ts'
+import { clearanceMmForDrawingType } from '../src/figure/render-check-findings.ts'
 import { scanSvg } from '../src/figure/render-check-scan.ts'
 import { buildSectionDiagram } from '../src/figure/section-diagram.ts'
 import { SvgAnnotateError } from '../src/figure/svg-annotate.ts'
@@ -1325,6 +1326,140 @@ describe('节点/边语义分组', () => {
   })
 })
 
+describe('checkFigureRendering 源图标号净距', () => {
+  const fontSize = 4
+  const cases: readonly {
+    name: string
+    line: { x1: number; y1: number; x2: number; y2: number }
+    text: { x: number; y: number; anchor: 'start' | 'middle' | 'end' }
+  }[] = [
+    { name: '右', line: { x1: 50, y1: 20, x2: 60, y2: 20 }, text: { x: 61, y: 20, anchor: 'start' } },
+    { name: '左', line: { x1: 70, y1: 20, x2: 60, y2: 20 }, text: { x: 59, y: 20, anchor: 'end' } },
+    { name: '上', line: { x1: 60, y1: 30, x2: 60, y2: 20 }, text: { x: 60, y: 18.52, anchor: 'middle' } },
+    { name: '下', line: { x1: 60, y1: 10, x2: 60, y2: 20 }, text: { x: 60, y: 24, anchor: 'middle' } },
+    { name: '右上', line: { x1: 50, y1: 10, x2: 60, y2: 20 }, text: { x: 61, y: 20, anchor: 'start' } },
+    { name: '左上', line: { x1: 70, y1: 10, x2: 60, y2: 20 }, text: { x: 59, y: 20, anchor: 'end' } },
+    { name: '右下', line: { x1: 50, y1: 30, x2: 60, y2: 20 }, text: { x: 61, y: 20, anchor: 'start' } },
+    { name: '左下', line: { x1: 70, y1: 30, x2: 60, y2: 20 }, text: { x: 59, y: 20, anchor: 'end' } },
+  ]
+
+  it.each(cases)('$name：非部件端到文字框边按源图毫米量测', ({ line, text }) => {
+    const markup = [
+      `<line x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>`,
+      `<text data-annotation-id="g1" x="${text.x}" y="${text.y}" font-size="${fontSize}" text-anchor="${text.anchor}">1</text>`,
+    ].join('\n')
+    const report = checkFigureRendering(svg(markup), { labelGapMm: 1 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.labelGaps).toHaveLength(1)
+    expect(report.labelGaps[0]?.text).toBe('1')
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+
+  it('净距超出容差时报 label-gap，并给出实测值与配置值', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="63" y="20" font-size="4">1</text>',
+    ].join('\n')
+    const report = checkFigureRendering(svg(markup), { labelGapMm: 1 })
+    const gapFinding = report.findings.find(finding => finding.check === 'label-gap')
+    expect(gapFinding?.message).toContain('3 毫米')
+    expect(gapFinding?.message).toContain('1 ± 0.2 毫米')
+  })
+
+  it('容差可放宽；未配置净距时只量测不判定', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="63" y="20" font-size="4">1</text>',
+    ].join('\n')
+    expect(checkFigureRendering(svg(markup), { labelGapMm: 1, labelGapToleranceMm: 2 })
+      .findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    const unconfigured = checkFigureRendering(svg(markup))
+    expect(unconfigured.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(unconfigured.labelGaps[0]?.gapMm).toBeCloseTo(3, 6)
+  })
+
+  it('按标注组配对：更近但无组的文字不会抢走标号', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="61" y="20" font-size="4">1</text>',
+      '<text x="59" y="20" font-size="4">邻近</text>',
+    ].join('\n')
+    const report = checkFigureRendering(svg(markup), { labelGapMm: 1 })
+    expect(report.labelGaps).toHaveLength(1)
+    expect(report.labelGaps[0]?.text).toBe('1')
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+
+  it('同组多个文字取最近；不同组不配对', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="70" y="20" font-size="4">远</text>',
+      '<text data-annotation-id="g1" x="61" y="20" font-size="4">1</text>',
+      '<text data-annotation-id="g1" x="66" y="20" font-size="4">次近</text>',
+      '<text data-annotation-id="g2" x="60.2" y="20" font-size="4">他组</text>',
+    ].join('\n')
+    const report = checkFigureRendering(svg(markup), { labelGapMm: 1 })
+    expect(report.labelGaps).toHaveLength(1)
+    expect(report.labelGaps[0]?.text).toBe('1')
+  })
+
+  it('引线端点落在同组标号框内时净距为 0', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="60" y="20" font-size="4">1</text>',
+    ].join('\n')
+    const report = checkFigureRendering(svg(markup), { labelGapMm: 1 })
+    expect(report.labelGaps[0]?.gapMm).toBe(0)
+  })
+
+  it('没有 data-annotation-id 时不猜测配对', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" stroke-width="0.25"/>',
+      '<text x="61" y="20" font-size="4">1</text>',
+    ].join('\n')
+    expect(checkFigureRendering(svg(markup), { labelGapMm: 1 }).labelGaps).toEqual([])
+  })
+
+  it('引线有标注组但无同组文字时不量测', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g9" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="61" y="20" font-size="4">1</text>',
+    ].join('\n')
+    expect(checkFigureRendering(svg(markup), { labelGapMm: 1 }).labelGaps).toEqual([])
+  })
+
+  it('没有引线时净距量测为空，不产生发现', () => {
+    const report = checkFigureRendering(svg('<text data-annotation-id="g1" x="10" y="20" font-size="4">1</text>'))
+    expect(report.labelGaps).toEqual([])
+    expect(report.findings).toEqual([])
+  })
+
+  it('零缩放的退化文字框不除零：净距按有限值报告', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="61" y="20" font-size="4" transform="scale(0)">1</text>',
+    ].join('\n')
+    const report = checkFigureRendering(svg(markup), { labelGapMm: 1 })
+    expect(Number.isFinite(report.labelGaps[0]?.gapMm)).toBe(true)
+    expect(report.findings.some(finding => finding.check === 'label-gap')).toBe(true)
+  })
+
+  it('非法净距不判定，非法容差退回默认值', () => {
+    const markup = [
+      '<line x1="50" y1="20" x2="60" y2="20" data-dsh-role="leader" data-annotation-id="g1" stroke-width="0.25"/>',
+      '<text data-annotation-id="g1" x="63" y="20" font-size="4">1</text>',
+    ].join('\n')
+    for (const labelGapMm of [-1, Number.NaN]) {
+      expect(checkFigureRendering(svg(markup), { labelGapMm })
+        .findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    }
+    for (const labelGapToleranceMm of [-1, Number.NaN]) {
+      expect(checkFigureRendering(svg(markup), { labelGapMm: 1, labelGapToleranceMm })
+        .findings.some(finding => finding.check === 'label-gap')).toBe(true)
+    }
+  })
+})
+
 describe('checkFigureRendering 版面利用率', () => {
   it('内容只占画布一角时报 sheet-underfill，且不进阻断集', () => {
     const sparse = svg('<rect x="50" y="15" width="10" height="10" stroke-width="0.25"/>')
@@ -1358,5 +1493,14 @@ describe('checkFigureRendering 版面利用率', () => {
     const sparse = svg('<rect x="50" y="15" width="10" height="10" stroke-width="0.25"/>')
     expect(checkFigureRendering(sparse).findings).toEqual([])
     expect(checkFigureRendering(sparse, { minSheetFillRatio: 0 }).findings).toEqual([])
+  })
+})
+
+describe('规范图型净距', () => {
+  it('按规范 id 给出与生成侧相同的净距，未知图型不判', () => {
+    expect(clearanceMmForDrawingType('mechanical.section')).toBe(1.5)
+    expect(clearanceMmForDrawingType('electrical.circuit')).toBe(0.7)
+    expect(clearanceMmForDrawingType('appearance.view')).toBe(0)
+    expect(clearanceMmForDrawingType('unknown.type')).toBe(0)
   })
 })

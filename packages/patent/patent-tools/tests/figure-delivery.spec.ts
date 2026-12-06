@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { GeneratePatentFigureDeps, GeneratePatentFigureOutput } from '../src/tool/figure-input.ts'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -164,6 +165,41 @@ describe('DXF sibling', () => {
     expect(outcome).toBe('done')
     expect(readFileSync(path, 'utf8')).not.toContain('<text')
     expect(readFileSync(output.dxfPaths?.[0] ?? '', 'utf8')).toContain('壳体')
+    // 哈希取落版后、转路径前的字节；随后同一路径已被转成轮廓。
+    expect(output.checkedSvgs).toEqual([{ path, checkedSvgSha256: sha256Hex(drawn) }])
+  })
+
+  it('records the checked hash of a direct SVG delivery', async () => {
+    const path = join(dir, 'direct-checked.svg')
+    writeFileSync(path, drawn)
+    const output: GeneratePatentFigureOutput = {
+      path,
+      absolutePath: path,
+      format: 'svg',
+      engine: 'dot',
+      figureNumber: 1,
+      figureType: 'flowchart',
+      figureDescription: '',
+      numeralMap: [],
+      components: [],
+      connections: [],
+      warnings: [],
+      indexed: false,
+    }
+    await finishDirectRender({
+      deps: testDeps(),
+      outcomePath: path,
+      input: {},
+      suffix: '',
+      format: 'svg',
+      check: true,
+      style: 'grayscale',
+      signal: new AbortController().signal,
+      output,
+      figureType: 'flowchart',
+      exportDxf: false,
+    })
+    expect(output.checkedSvgs).toEqual([{ path, checkedSvgSha256: sha256Hex(drawn) }])
   })
 
   it('warns and writes nothing when the delivered file is not SVG', async () => {
@@ -272,6 +308,8 @@ describe('DXF sibling', () => {
     expect(outcome).toBe('fallback')
     expect(existsSync(join(dir, 'fallback.dxf'))).toBe(false)
     expect(output.dxfPaths).toBeUndefined()
+    // 导出失败时中间 SVG 不是交付物：复核哈希与暂存警告一起丢弃。
+    expect(output.checkedSvgs).toBeUndefined()
     expect(output.warnings).toEqual([
       '先前',
       '未能导出 png：inkscape down；落版、渲染复核与文字转路径未生效（它们只作用于 SVG），改由渲染器直接出图',

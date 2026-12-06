@@ -466,6 +466,7 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('no-top-level-await', 'verify-no-top-level-await', { label: 'no module-scope await' }),
     pnpmScript('plugin-entry-exports', 'verify-plugin-entry-exports', { label: 'plugin entry exports' }),
     pnpmScript('patent-core-exports', 'verify-patent-core-exports', { label: 'patent-core exports' }),
+    pnpmScript('patent-figure-renderers', 'verify-patent-figure-renderers', { label: 'patent figure renderers' }),
     pnpmScript('plan-compiler', 'verify-plan-compiler', { label: 'plan compiler' }),
   ]
 }

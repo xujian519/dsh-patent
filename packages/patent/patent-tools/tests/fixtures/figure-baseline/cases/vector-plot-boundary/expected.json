@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "plot",
+    "figureDescription": "图1是本发明实施例提供的曲线图。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [
+      "曲线图不得作为实用新型的唯一附图（《专利审查指南》第一部分第二章 7.3(10)：不得仅有表示产品效果、性能的附图）"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "87dcbd988abf6d49cd207ab845dae2b7d313a9713d6a1d1f59c29272a7ee7650"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "87dcbd988abf6d49cd207ab845dae2b7d313a9713d6a1d1f59c29272a7ee7650"
+    }
+  ]
+}

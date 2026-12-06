@@ -34,6 +34,7 @@ const SEAM_SERVICES = [
   'patentTeams',
   'patentRuleGate',
   'writingPatterns',
+  'patentFigureCapabilities',
 ] as const
 
 /** One representative tool per package the patent preset mounts. */
@@ -107,6 +108,7 @@ describe('patent rows mount over the shipped headless profile', () => {
       patentWorkflow: true,
       patentRuleGate: true,
       writingPatterns: true,
+      patentFigureCapabilities: true,
     })
     expect(observation.awaiting).toEqual(['patentTeams'])
     expect(observation.tools).not.toContain('patent_teams_create')

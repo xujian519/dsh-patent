@@ -1,0 +1,49 @@
+{
+  "model_paths": [
+    "<fixtures>/structure-bracket.step",
+    "<fixtures>/structure-pin.step"
+  ],
+  "views": [
+    "front",
+    "iso"
+  ],
+  "show_hidden": true,
+  "line_width_mm": 0.5,
+  "centerlines": [
+    {
+      "view": "front",
+      "from": [
+        -10,
+        -10
+      ],
+      "to": [
+        10,
+        10
+      ]
+    }
+  ],
+  "callouts": [
+    {
+      "numeral": "100",
+      "point3d": [
+        0,
+        0,
+        24
+      ],
+      "label": "立柱",
+      "model": 0
+    },
+    {
+      "numeral": "200",
+      "point3d": [
+        30,
+        0,
+        40
+      ],
+      "label": "圆柱销",
+      "model": 1
+    }
+  ],
+  "persist_index": false,
+  "reuse": false
+}

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/patent-figure-shadow-artifact/guide.md
+/:
+  en: b094e2060458c242
+  zh: dae0b9d9eaab0638
+/pdir-v2-artifacts-stay-in-the-shadow-stage:
+  en: fd5c3c2310abd4ef
+  zh: 2e532964d1b40fc6
+/pdir-v2-artifacts-stay-in-the-shadow-stage/change:
+  en: 8298c4746b7f800b
+  zh: 19cf42637c3244a8
+/pdir-v2-artifacts-stay-in-the-shadow-stage/migration:
+  en: b0e112fcea170138
+  zh: a2b00a3441efcca4

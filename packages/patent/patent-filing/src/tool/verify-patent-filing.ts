@@ -5,7 +5,8 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { FilingVerifyResult } from '../types.ts'
+import { PatentFilingError } from '../types.ts'
+import type { FigureDeliveryVerification, FilingVerifyResult } from '../types.ts'
 import { verifyFiling } from '../filing/engine.ts'
 import type { VerifyEngineOptions } from '../filing/engine.ts'
 import { VERIFY_RESULT_SCHEMA } from './schemas.ts'
@@ -13,6 +14,7 @@ import { VERIFY_RESULT_SCHEMA } from './schemas.ts'
 const DESCRIPTION = [
   '对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。',
   '同时核对成品体例与模板反解体例是否一致——模板漂移会报错。',
+  '给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。部署的 figureEvidenceGate 为 error 时，必须同时给出 build_patent_filing 返回的 figure_delivery_ref；核验不一致或缺少该引用直接拒绝。',
   '这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。',
 ].join(' ')
 
@@ -36,7 +38,31 @@ export function renderVerifyResult(value: FilingVerifyResult): string {
     `各节归属：${info.layout.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
     `模板指纹：sha256 ${value.templateFingerprint.slice(0, 16)}…`,
   )
+  if (value.figureDelivery !== undefined) lines.push(...renderFigureDelivery(value.figureDelivery))
   return lines.join('\n')
+}
+
+/**
+ * 把最终交付核验渲染为模型可读行。
+ * @param delivery - 三态结论与逐条问题。
+ * @returns 结论行与问题明细。
+ */
+function renderFigureDelivery(delivery: FigureDeliveryVerification): string[] {
+  const headline = delivery.status === 'verified'
+    ? '附图交付：✅ 验收引用、artifact、交付记录与实际 DOCX 一致'
+    : delivery.status === 'mismatch'
+      ? '附图交付：❌ 核验不一致'
+      : '附图交付：⚠️ 未评估'
+  const details: string[] = []
+  if (delivery.artifactRef !== undefined) details.push(delivery.artifactRef)
+  if (delivery.deliveryArtifactRef !== undefined) details.push(`交付 ${delivery.deliveryArtifactRef}`)
+  if (delivery.pdfSha256 !== undefined) details.push(`PDF sha256 ${delivery.pdfSha256.slice(0, 16)}…`)
+  if (delivery.docxSha256 !== undefined) details.push(`DOCX sha256 ${delivery.docxSha256.slice(0, 16)}…`)
+  if (delivery.mediaCount !== undefined) details.push(`媒体 ${String(delivery.mediaCount)} 项`)
+  return [
+    details.length === 0 ? headline : `${headline}（${details.join(' · ')}）`,
+    ...delivery.issues.map(issue => `  - [${issue.code}] ${issue.message}`),
+  ]
 }
 
 /** 工具工厂依赖：与验收引擎的调用参数同形。 */
@@ -57,13 +83,41 @@ export function createVerifyPatentFilingTool(options: VerifyPatentFilingToolOpti
         required: true,
         description: '待验收的申请文件 .docx 路径',
       },
+      acceptance_ref: {
+        type: 'string',
+        description: '附图验收文件引用 `figure_acceptance@<64 位摘要>`；给出时复核最终交付路径，必须与 case_id 同时给出',
+      },
+      figure_delivery_ref: {
+        type: 'string',
+        description: '`build_patent_filing` 返回的交付引用 `drawing_artifact@<64 位摘要>`；正式门禁（figureEvidenceGate: error）下必须给出，用于锚定成文时的 DOCX/记录/PDF 组合',
+      },
+      case_id: {
+        type: 'string',
+        description: '案号；与插件配置 workbenchCaseRoot 一起定位案卷目录。给出 acceptance_ref 时必填',
+      },
+      figure_number: {
+        type: 'integer',
+        description: '验收文件含多图记录时选定图号；单图可省略',
+      },
     },
     output: {
       schema: RESULT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderVerifyResult(value) }],
     },
     async execute(args, exec) {
-      return verifyFiling({ docxPath: args.docx }, options, exec.signal)
+      if (args.acceptance_ref !== undefined && args.case_id === undefined) {
+        throw new PatentFilingError(
+          '给出 acceptance_ref 时必须同时给出 case_id，否则无法定位验收文件所在的案卷目录',
+          'invalid_tool_input',
+        )
+      }
+      return verifyFiling({
+        docxPath: args.docx,
+        ...(args.acceptance_ref === undefined ? {} : { acceptanceRef: args.acceptance_ref }),
+        ...(args.figure_delivery_ref === undefined ? {} : { figureDeliveryRef: args.figure_delivery_ref }),
+        ...(args.case_id === undefined ? {} : { caseId: args.case_id }),
+        ...(args.figure_number === undefined ? {} : { figureNumber: args.figure_number }),
+      }, options, exec.signal)
     },
   })
 }

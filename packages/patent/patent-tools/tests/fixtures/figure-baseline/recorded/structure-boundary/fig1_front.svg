@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -30.4 52 48.4" width="52mm" height="48.4mm"><g fill="none" stroke="#000000" stroke-opacity="1" stroke-width="0.7" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
+<path id= "1" d=" M -20 12 L -20 4 " />
+<path id= "2" d=" M -20 12 L 20 12 " />
+<path id= "3" d=" M -20 4 L 20 4 " />
+<path id= "4" d=" M 20 12 L 20 4 " />
+<path d="M-6, -12 L-5.84957, -12  L-5.40581, -12  L-4.69099, -12  L-3.74094, -12  L-2.6033, -12  L-1.33513, -12  L-1.11022e-15, -12  L1.33513, -12  L2.6033, -12  L3.74094, -12  L4.69099, -12  L5.40581, -12  L5.84957, -12  L6, -12 " /><path id= "6" d=" M 6 4 L 6 -12 " />
+<path id= "1" d=" M -6 4 L -6 -12 " />
+</g>
+<line x1="0" y1="-12" x2="0" y2="-19.18" stroke="#000000" stroke-width="0.5" fill="none" data-dsh-role="leader"/><circle cx="0" cy="-12" r="0.5" fill="#000000" stroke="none" data-dsh-role="terminal"/><text x="0" y="-19.9" font-size="6" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none">100</text><circle cx="0" cy="-12" r="5" stroke="#000000" stroke-width="0.5" fill="none"/><text x="7.778" y="-17.678" font-size="6" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none">I</text></svg>

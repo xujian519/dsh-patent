@@ -15,27 +15,63 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { PatentType } from '@deepseek-ai/dsh-patent-core'
+import type {
+  ApprovalReceiptVerifier,
+  DrawingArtifact,
+  FigureChecks,
+  PatentType,
+  VersionedDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  artifactRef,
+  canonicalJson,
+  FigureCapabilityError,
+  FigureArtifactError,
+  figureAcceptanceRef,
+  parseDrawingArtifactJson,
+  readDrawingArtifactVersion,
+  resolveConfinedPath,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
+import { resolve } from 'node:path'
+import { ArtifactError, getArtifact, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
+import { resolveAcceptancePath } from './internal/acceptance-path.ts'
+import { buildFigureAcceptanceFile, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
+import {
+  LegacyArtifactError,
+  parseLegacyArtifactJson,
+} from '../figure/artifact.ts'
 import { checkFigureDelivery } from '../figure/delivery-review.ts'
 import { checkFigureHierarchy } from '../figure/hierarchy-check.ts'
 import type { FigureHierarchyEdge } from '../figure/hierarchy-check.ts'
 import { TARGET_OFFICES } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
+import { buildPdirFigureChecks } from '../figure/pdir-checks.ts'
 import { checkFigureRendering } from '../figure/render-check.ts'
 import type { RenderCheckReport } from '../figure/render-check.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import { FINDING_FIELDS } from './internal/analysis-schemas.ts'
+import { resolveCaseDir } from './internal/workflow-helpers.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 
 /** 依赖注入。cwd 为路径基准，默认 process.cwd()。 */
 export type VerifyPatentFigureDeps = {
   cwd?: string
+  /** `workbenchCaseRoot`；与 `case_id` 一起定位案卷的 `artifacts/`。 */
+  workRoot?: string
   /**
    * 部署内控的字高下限（毫米，Config.figureMinFontMm）；模型未传 `min_font_mm` 时按它判定。
    * 缺省不判该判据。
    */
   minFontMm?: number
+  /** 验收文件 `generatedBy.version`；缺省为写出契约版本 `1`。 */
+  toolVersion?: string
+  /**
+   * 审批校验能力；v2 验收写盘时用它校验 artifact 的 `semanticConfirmation`。
+   * 缺省时证据检查保持 `not_assessed`，正式门禁据此拒绝。
+   */
+  approvals?: () => ApprovalReceiptVerifier | undefined
 }
 
 /** 输入：待复核的 SVG 路径与标号净距。 */
@@ -59,6 +95,27 @@ export type VerifyPatentFigureInput = {
   target_office?: TargetOffice
   /** 交付复核的申请类型：实用新型的照片发现升为阻断级。 */
   patent_type?: PatentType
+  /**
+   * 可选的验收文件副本路径；与 `artifact_ref`、`case_id` 同时给出时才额外写盘。
+   * 验收记录总会写入案卷的内容寻址存储并返回 `figure_acceptance@<64 位摘要>`。
+   */
+  acceptance_out?: string
+  /** 已写入内容寻址存储的 `drawing_artifact@<64 位摘要>`；验收写盘时必填。 */
+  artifact_ref?: string
+  /** 案件 id，用于定位 `<caseDir>/artifacts/`；验收写盘时必填。 */
+  case_id?: string
+}
+
+/** 验收文件写出回执。 */
+export type FigureAcceptanceReceipt = {
+  /** 内容寻址存储中的 `figure_acceptance@<64 位摘要>`；正式成文使用它。 */
+  ref: string
+  /** 工作区相对或绝对输出路径；只写存储时省略。 */
+  path?: string
+  /** 验收文件的完整 `recordDigest`。 */
+  recordDigest: string
+  /** 验收记录指向的完整 artifact 引用。 */
+  artifactRef: string
 }
 
 /** 输出：量测值 + 发现问题（与 `figure/render-check` 的报告同形）。 */
@@ -81,6 +138,8 @@ export type VerifyPatentFigureOutput = {
   orientationDeg: { orientationDeg: number; count: number }[]
   /** 发现的问题（无问题为空数组）。 */
   findings: { check: string; message: string; advisory?: boolean }[]
+  /** 写出验收文件时的回执；未写时不出现。 */
+  acceptance?: FigureAcceptanceReceipt
 }
 
 const DESCRIPTION = [
@@ -147,6 +206,18 @@ const PARAMETERS = {
     enum: ['invention', 'utility_model'] as const,
     description: '交付复核的申请类型（默认 invention）：实用新型下照片发现为阻断级（附图应表示形状、构造），发明下为提示级',
   },
+  acceptance_out: {
+    type: 'string',
+    description: '可选的验收文件副本路径（通常为案卷输出目录的 figure-acceptance.json）：与 artifact_ref、case_id 同时给出时额外写盘；验收记录总会写入案卷的内容寻址存储并返回 figure_acceptance@ 引用',
+  },
+  artifact_ref: {
+    type: 'string',
+    description: '已写入内容寻址存储的 drawing_artifact@<64 位摘要>；验收写盘时必填，工具会重算 artifactRef 与 SVG 哈希',
+  },
+  case_id: {
+    type: 'string',
+    description: '案件 id，用于定位 <caseDir>/artifacts/；验收写盘时必填',
+  },
 } satisfies ParameterSchemaSpec
 
 /**
@@ -196,6 +267,16 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
               properties: FINDING_FIELDS,
             },
           },
+          acceptance: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              ref: { type: 'string', required: true },
+              path: { type: 'string' },
+              recordDigest: { type: 'string', required: true },
+              artifactRef: { type: 'string', required: true },
+            },
+          },
         },
       },
       render: (_args, value) => {
@@ -215,71 +296,315 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
           ...(value.findings.length === 0
             ? ['## 发现的问题', '- 未发现问题']
             : ['## 发现的问题', ...value.findings.map(finding => `- [${finding.check}] ${finding.message}${finding.advisory === true ? '（提示级：报告但不阻断交付）' : ''}`)]),
+          ...(value.acceptance === undefined
+            ? []
+            : [
+              '',
+              '## 验收文件',
+              `- 引用：${value.acceptance.ref}`,
+              ...(value.acceptance.path === undefined ? [] : [`- 副本：${value.acceptance.path}`]),
+              `- artifact：${value.acceptance.artifactRef}`,
+              `- recordDigest：${value.acceptance.recordDigest}`,
+              '- 标注与语义检查为未评估：本记录只支撑草稿证据链。',
+            ]),
         ]
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
     async execute(args) {
-      const cwd = deps.cwd ?? process.cwd()
-      const clearanceMm = args.text_clearance_mm
-      // 模型未给下限时取部署内控值（Config.figureMinFontMm）：本所的字高下限只需配一次。
-      const minFontMm = args.min_font_mm ?? deps.minFontMm
-      if (minFontMm !== undefined && minFontMm <= 0) {
-        throw new PatentToolError(
-          'invalid_tool_input',
-          `min_font_mm 必须是正数（毫米）：${String(minFontMm)}`,
-          { tool: 'verify_patent_figure' },
-        )
-      }
-      if (clearanceMm !== undefined && clearanceMm < 0) {
-        throw new PatentToolError(
-          'invalid_tool_input',
-          `text_clearance_mm 必须是非负数（毫米），0 表示不判该判据：${String(clearanceMm)}`,
-          { tool: 'verify_patent_figure' },
-        )
-      }
-      const { absolutePath: absPath, path, svg } = await readSvgInput(args.svg_path, cwd, 'verify_patent_figure')
-      let report: RenderCheckReport
-      try {
-        report = checkFigureRendering(svg, {
-          ...(clearanceMm === undefined ? {} : { textClearanceMm: clearanceMm }),
-          ...(minFontMm === undefined ? {} : { minFontMm }),
-        })
-      } catch (error) {
-        /* v8 ignore next -- checkFigureRendering only throws SvgAnnotateError; the else arm is invariant drift */
-        if (error instanceof SvgAnnotateError) {
-          throw new PatentToolError('invalid_tool_input', `SVG 复核被拒：${error.message}`, { tool: 'verify_patent_figure' })
-        }
-        /* v8 ignore next -- checkFigureRendering 只抛 SvgAnnotateError；其余异常原样上抛 */
-        throw error
-      }
-      // 构造层级判据要两侧同时给出：只有层级没有权利要求正文、或只有正文没有层级，
-      // 都判不出「声明与表述是否一致」。
-      const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
-        ? checkFigureHierarchy(args.hierarchy, args.claims)
-        : []
-      const deliveryFindings = args.delivery_review === true
-        ? checkFigureDelivery(svg, {
-          ...(args.target_office === undefined ? {} : { office: args.target_office }),
-          ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
-        })
-        : []
-      return {
-        path,
-        absolutePath: absPath,
-        ...(report.widthMm === undefined ? {} : { widthMm: report.widthMm }),
-        ...(report.heightMm === undefined ? {} : { heightMm: report.heightMm }),
-        textCount: report.textCount,
-        ...(report.minFontMm === undefined ? {} : { minFontMm: report.minFontMm }),
-        strokeWidthMm: report.strokeWidthMm.map(entry => ({ ...entry })),
-        orientationDeg: report.orientationDeg.map(entry => ({ ...entry })),
-        findings: [...report.findings, ...hierarchyFindings, ...deliveryFindings]
-          .map(finding => ({
-            check: finding.check,
-            message: finding.message,
-            ...(finding.advisory === true ? { advisory: true } : {}),
-          })),
-      }
+      return verifyFigure(args, deps)
     },
   })
+}
+
+/**
+ * 执行一次图面量测，并在给出验收三项参数时写出验收文件。
+ * @param args - 工具入参。
+ * @param deps - 路径基准、字高下限与验收文件版本。
+ * @returns 量测值与可选验收回执。
+ */
+async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFigureDeps): Promise<VerifyPatentFigureOutput> {
+  const cwd = deps.cwd ?? process.cwd()
+  const acceptanceOut = args.acceptance_out
+  const artifactRefArg = args.artifact_ref
+  const caseId = args.case_id
+  if (acceptanceOut !== undefined || artifactRefArg !== undefined || caseId !== undefined) {
+    if (artifactRefArg === undefined || caseId === undefined) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        'artifact_ref 与 case_id 必须同时给出；缺一项就无法把验收记录绑定到唯一 artifact。acceptance_out 只是可选的写盘副本。',
+        { tool: 'verify_patent_figure' },
+      )
+    }
+  }
+  const clearanceMm = args.text_clearance_mm
+  // 模型未给下限时取部署内控值（Config.figureMinFontMm）：本所的字高下限只需配一次。
+  const minFontMm = args.min_font_mm ?? deps.minFontMm
+  if (minFontMm !== undefined && minFontMm <= 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `min_font_mm 必须是正数（毫米）：${String(minFontMm)}`,
+      { tool: 'verify_patent_figure' },
+    )
+  }
+  if (clearanceMm !== undefined && clearanceMm < 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `text_clearance_mm 必须是非负数（毫米），0 表示不判该判据：${String(clearanceMm)}`,
+      { tool: 'verify_patent_figure' },
+    )
+  }
+  const { absolutePath: absPath, path, svg } = await readSvgInput(args.svg_path, cwd, 'verify_patent_figure')
+  let report: RenderCheckReport
+  try {
+    report = checkFigureRendering(svg, {
+      ...(clearanceMm === undefined ? {} : { textClearanceMm: clearanceMm }),
+      ...(minFontMm === undefined ? {} : { minFontMm }),
+    })
+  } catch (error) {
+    /* v8 ignore next -- checkFigureRendering only throws SvgAnnotateError; the else arm is invariant drift */
+    if (error instanceof SvgAnnotateError) {
+      throw new PatentToolError('invalid_tool_input', `SVG 复核被拒：${error.message}`, { tool: 'verify_patent_figure' })
+    }
+    /* v8 ignore next -- checkFigureRendering 只抛 SvgAnnotateError；其余异常原样上抛 */
+    throw error
+  }
+  // 构造层级判据要两侧同时给出：只有层级没有权利要求正文、或只有正文没有层级，
+  // 都判不出「声明与表述是否一致」。
+  const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
+    ? checkFigureHierarchy(args.hierarchy, args.claims)
+    : []
+  const deliveryFindings = args.delivery_review === true
+    ? checkFigureDelivery(svg, {
+      ...(args.target_office === undefined ? {} : { office: args.target_office }),
+      ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
+    })
+    : []
+  const acceptance = artifactRefArg !== undefined && caseId !== undefined
+    ? await writeAcceptanceRecord({
+      cwd,
+      ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
+      caseId,
+      artifactRef: artifactRefArg,
+      ...(acceptanceOut === undefined ? {} : { acceptanceOut }),
+      svg,
+      report,
+      toolVersion: deps.toolVersion ?? '1',
+      ...(minFontMm === undefined ? {} : { minFontMm }),
+      ...(clearanceMm === undefined ? {} : { textClearanceMm: clearanceMm }),
+      ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
+    })
+    : undefined
+  return {
+    path,
+    absolutePath: absPath,
+    ...(report.widthMm === undefined ? {} : { widthMm: report.widthMm }),
+    ...(report.heightMm === undefined ? {} : { heightMm: report.heightMm }),
+    textCount: report.textCount,
+    ...(report.minFontMm === undefined ? {} : { minFontMm: report.minFontMm }),
+    strokeWidthMm: report.strokeWidthMm.map(entry => ({ ...entry })),
+    orientationDeg: report.orientationDeg.map(entry => ({ ...entry })),
+    findings: [...report.findings, ...hierarchyFindings, ...deliveryFindings]
+      .map(finding => ({
+        check: finding.check,
+        message: finding.message,
+        ...(finding.advisory === true ? { advisory: true } : {}),
+      })),
+    ...(acceptance === undefined ? {} : { acceptance }),
+  }
+}
+
+/** 验收写盘所需的本次复核结果。 */
+type WriteAcceptanceInput = {
+  readonly cwd: string
+  /** `workbenchCaseRoot`；给出时案卷目录为 `<workRoot>/<caseId>`。 */
+  readonly workRoot?: string
+  readonly caseId: string
+  readonly artifactRef: string
+  /** 可选的验收文件副本；未给出时只写内容寻址存储。 */
+  readonly acceptanceOut?: string
+  readonly svg: string
+  readonly report: RenderCheckReport
+  readonly toolVersion: string
+  /** 与渲染复核相同的字高下限；v2 重算必须使用同一判据。 */
+  readonly minFontMm?: number
+  /** 与渲染复核相同的标号净距；v2 重算必须使用同一判据。 */
+  readonly textClearanceMm?: number
+  /** 审批校验能力；给出时校验 v2 的语义确认。 */
+  readonly approvals?: () => ApprovalReceiptVerifier | undefined
+}
+
+/**
+ * 读取并校验 v1/v2 artifact，然后写出由同一组判据重算的验收文件。
+ * @param input - 案件、artifact 引用、SVG 与复核结果。
+ * @returns 验收文件回执。
+ * @throws PatentToolError artifact 缺失、摘要不符、SVG 与 artifact 链不一致，或版本未发布。
+ */
+async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
+  const caseDir = input.workRoot === undefined
+    ? resolveCaseDir(input.caseId, input.cwd)
+    : ((): string => {
+      const workRoot = resolve(input.cwd, input.workRoot)
+      return resolveConfinedPath(resolve(workRoot, input.caseId), workRoot, '案卷目录', message => new PatentToolError(
+        'invalid_tool_input',
+        message,
+        { tool: 'verify_patent_figure' },
+      ))
+    })()
+  let text: string
+  try {
+    text = (await getArtifact(caseDir, input.artifactRef)).text
+  } catch (error) {
+    /* v8 ignore next 6 -- getArtifact 只抛 ArtifactError；else 分支是运行时缺陷。 */
+    if (error instanceof ArtifactError) {
+      const code = error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input'
+      throw new PatentToolError(
+        code,
+        `验收写盘读取 artifact ${input.artifactRef} 失败：${error.message}`,
+        { tool: 'verify_patent_figure', artifact: input.artifactRef },
+      )
+    }
+    /* v8 ignore next -- getArtifact 只抛 ArtifactError；其余异常是运行时缺陷。 */
+    throw error
+  }
+  const artifact = parseAcceptanceArtifact(text, input.artifactRef)
+  if (artifactRef(artifact) !== input.artifactRef) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `artifact ${input.artifactRef} 的完整摘要与内容不符；拒绝写出验收记录。`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
+  const svgSha256 = sha256Hex(input.svg)
+  if (
+    artifact.chain.checkedSvgSha256 !== svgSha256
+    && artifact.chain.deliveredSvgSha256 !== svgSha256
+  ) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `被复核的 SVG 哈希 ${svgSha256} 与 artifact 记录的 checked/delivered SVG 都不一致；验收记录必须绑定同一份字节。`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
+  const file = artifact.version === 1
+    ? buildFigureAcceptanceFile({
+      artifact,
+      renderReport: input.report,
+      generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
+    })
+    : buildFigureAcceptanceFile({
+      artifact,
+      checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
+      generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
+    })
+  const ref = figureAcceptanceRef(file)
+  let stored
+  try {
+    stored = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(file))
+  } catch (error) {
+    /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
+    throw new PatentToolError(
+      'tool_execution_failed',
+      /* v8 ignore next -- 制品存储只以 Error 拒绝。 */
+      `验收记录写入内容寻址存储失败：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
+  /* v8 ignore next -- figureAcceptanceRef 与内容寻址存储使用同一 canonical JSON 摘要。 */
+  if (stored.ref !== ref) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `验收记录引用不一致：${ref} / ${stored.ref}`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
+  const target = input.acceptanceOut === undefined
+    ? undefined
+    : resolveAcceptancePath(input.acceptanceOut, input.cwd, caseDir, 'verify_patent_figure')
+  if (target !== undefined) await writeFigureAcceptanceFile(target, file)
+  return {
+    ref,
+    ...(target === undefined ? {} : { path: target }),
+    recordDigest: file.recordDigest,
+    artifactRef: input.artifactRef,
+  }
+}
+
+/**
+ * 按版本解析验收写盘读取到的 artifact。
+ * @param text - artifact 正文。
+ * @param ref - 面向消息的 artifact 引用。
+ * @returns 已校验的版本化 artifact。
+ * @throws PatentToolError JSON、形状或版本不可用。
+ */
+function parseAcceptanceArtifact(text: string, ref: string): VersionedDrawingArtifact {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new PatentToolError('invalid_tool_input', `artifact ${ref} 不是合法 JSON`, {
+      tool: 'verify_patent_figure',
+      artifact: ref,
+    })
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new PatentToolError('invalid_tool_input', `artifact ${ref} 必须是 JSON 对象`, {
+      tool: 'verify_patent_figure',
+      artifact: ref,
+    })
+  }
+  try {
+    const version = readDrawingArtifactVersion(parsed)
+    return version === 2 ? parseDrawingArtifactJson(text) : parseLegacyArtifactJson(text)
+  } catch (error) {
+    /* v8 ignore next 8 -- 两个解析器只抛各自的 artifact 错误；else 分支是运行时缺陷。 */
+    if (error instanceof FigureArtifactError || error instanceof LegacyArtifactError) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `artifact ${ref} 不可用于验收：${error.message}`,
+        { tool: 'verify_patent_figure', artifact: ref },
+      )
+    }
+    /* v8 ignore next -- 两个解析器只抛各自的 artifact 错误；其余异常是运行时缺陷。 */
+    throw error
+  }
+}
+
+/**
+ * 为 v2 artifact 重算五项检查；渲染判据与本次量测保持一致。
+ * @param caseDir - 案件根目录。
+ * @param artifact - v2 artifact。
+ * @param input - 验收写盘输入。
+ * @returns 五项检查。
+ * @throws PatentToolError 来源、PDIR-G 或摘要不成立。
+ */
+async function buildAcceptancePdirChecks(
+  caseDir: string,
+  artifact: DrawingArtifact,
+  input: WriteAcceptanceInput,
+): Promise<FigureChecks> {
+  const approvals = input.approvals?.()
+  try {
+    return await buildPdirFigureChecks({
+      caseDir,
+      artifact,
+      svgText: input.svg,
+      ...(approvals === undefined ? {} : { approvals }),
+      renderOptions: {
+        ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
+        ...(input.textClearanceMm === undefined ? {} : { textClearanceMm: input.textClearanceMm }),
+      },
+    })
+  } catch (error) {
+    /* v8 ignore next 7 -- buildPdirFigureChecks 只抛 FigureCapabilityError；else 分支是运行时缺陷。 */
+    if (error instanceof FigureCapabilityError) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `artifact ${input.artifactRef} 无法重算验收检查：${error.message}`,
+        { tool: 'verify_patent_figure', artifact: input.artifactRef },
+      )
+    }
+    /* v8 ignore next -- buildPdirFigureChecks 只抛 FigureCapabilityError；其余异常是运行时缺陷。 */
+    throw error
+  }
 }

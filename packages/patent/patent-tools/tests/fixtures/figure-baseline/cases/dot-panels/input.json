@@ -1,0 +1,44 @@
+{
+  "figure_number": 1,
+  "panels": [
+    {
+      "suffix": "A",
+      "figure_type": "flowchart",
+      "steps": [
+        {
+          "id": "a1",
+          "label": "采集",
+          "next": [
+            "a2"
+          ]
+        },
+        {
+          "id": "a2",
+          "label": "判断",
+          "shape": "diamond",
+          "next": []
+        }
+      ]
+    },
+    {
+      "suffix": "B",
+      "figure_type": "flowchart",
+      "steps": [
+        {
+          "id": "b1",
+          "label": "输出",
+          "next": [
+            "b2"
+          ]
+        },
+        {
+          "id": "b2",
+          "label": "结束",
+          "shape": "ellipse",
+          "next": []
+        }
+      ]
+    }
+  ],
+  "persist_index": false
+}

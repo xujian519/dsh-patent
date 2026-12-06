@@ -19,6 +19,22 @@ export type GeoSegment = {
 }
 
 /**
+ * 闭合多边形的边界线段。
+ * @param ring - 隐式闭合的顶点序列。
+ * @returns 逐边线段；空数组返回空。
+ */
+export function ringSegments(ring: readonly GeoPoint[]): GeoSegment[] {
+  const segments: GeoSegment[] = []
+  for (let index = 0; index < ring.length; index += 1) {
+    // 索引由同一数组长度取模得到，顶点必然存在；闭包按段配对。
+    const from = ring[index] as GeoPoint
+    const to = ring[(index + 1) % ring.length] as GeoPoint
+    segments.push({ x1: from[0], y1: from[1], x2: to[0], y2: to[1] })
+  }
+  return segments
+}
+
+/**
  * 点在有向直线 `from→to` 的哪一侧（叉积符号）。
  * @param from - 直线起点。
  * @param to - 直线终点。

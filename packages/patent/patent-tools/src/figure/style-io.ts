@@ -1,0 +1,157 @@
+/**
+ * 体例文件的读取与配置注入。
+ *
+ * `style.ts` 只做纯解析与合并；本模块负责目录遍历、YAML 解析、`<office>.yml`
+ * 选择与案级文件读取，并把失败统一成带文件名的 `StyleError`。拆成独立模块是
+ * 为了让 `wiring.ts` 保持组合根规模，同时让体例 IO 可以在临时目录里直接测试。
+ * @module @deepseek-ai/dsh-patent-tools/figure/style-io
+ */
+
+import { readFile, readdir } from 'node:fs/promises'
+import { basename, isAbsolute, join, resolve } from 'node:path'
+import { parse as parseYaml } from 'yaml'
+import { errorMessage } from '@deepseek-ai/dsh-value'
+import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
+import { PatentToolError } from '../error.ts'
+import { resolveDrawingStyle, StyleError } from './style.ts'
+import type { StyleLayer } from './style.ts'
+import type { ResolvedStyle } from './drawing-style.ts'
+import type { TargetOffice } from './office-profile.ts'
+import type { Config } from '../config.ts'
+
+/** 所级体例目录的默认相对路径（相对工作区根）。 */
+export const DEFAULT_FIGURE_STYLE_DIR = 'data/figure-styles'
+
+/**
+ * 解析所级体例目录。
+ * @param config - 插件配置。
+ * @param workspaceRoot - 部署发布的工作区根；缺省时只有显式绝对路径可用。
+ * @returns 绝对目录；缺省目录且没有工作区根时 undefined。
+ * @throws PatentToolError `setup_required` 当显式相对路径没有工作区根时。
+ */
+export function resolveFigureStyleDir(config: Config, workspaceRoot: string | undefined): string | undefined {
+  if (config.figureStyleDir === undefined) {
+    return workspaceRoot === undefined ? undefined : resolve(workspaceRoot, DEFAULT_FIGURE_STYLE_DIR)
+  }
+  if (isAbsolute(config.figureStyleDir)) return config.figureStyleDir
+  if (workspaceRoot === undefined) {
+    throw new PatentToolError(
+      'setup_required',
+      '未配置 figureStyleDir 的绝对路径，且部署没有工作区根（sandboxPolicy.workspaceRoot）。不会写入进程目录。',
+      { path: 'figureStyleDir' },
+    )
+  }
+  return resolve(workspaceRoot, config.figureStyleDir)
+}
+
+/** 所级体例目录加载选项。 */
+export type FigureStyleLoadOptions = {
+  /** 显式配置的目录不可读时失败；缺省目录不存在时返回空列表。 */
+  readonly required?: boolean
+}
+
+/**
+ * 读取目录内所有 YAML 体例文件。
+ * @param dir - 所级体例目录。
+ * @param options - 目录缺失时的行为。
+ * @returns 文件路径与解析后的原始值；按文件名排序。
+ * @throws StyleError 目录不可读或 YAML 解析失败时。
+ */
+export async function loadFigureStyleLayers(
+  dir: string,
+  options: FigureStyleLoadOptions = {},
+): Promise<readonly StyleLayer[]> {
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch (error) {
+    if (options.required !== true && (error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw new StyleError('style_invalid_document', dir, undefined, `体例目录不可读：${errorMessage(error)}`)
+  }
+  const files = entries
+    .filter(entry => entry.isFile() && /\.ya?ml$/i.test(entry.name))
+    .map(entry => join(dir, entry.name))
+    .sort()
+  return Promise.all(files.map(file => readStyleLayerFile(file)))
+}
+
+/**
+ * 解析一份体例文件为待合并的层。
+ * @param file - 体例文件绝对路径。
+ * @returns 文件路径与 YAML 原始值。
+ * @throws StyleError 文件不可读或 YAML 解析失败时。
+ */
+async function readStyleLayerFile(file: string): Promise<StyleLayer> {
+  let text: string
+  try {
+    text = await readFile(file, 'utf8')
+  } catch (error) {
+    throw new StyleError('style_invalid_document', file, undefined, `体例文件不可读：${errorMessage(error)}`)
+  }
+  let value: unknown
+  try {
+    value = parseYaml(text)
+  } catch (error) {
+    throw new StyleError('style_invalid_document', file, undefined, `YAML 解析失败：${errorMessage(error)}`)
+  }
+  return { file, value }
+}
+
+/**
+ * 从目录中选出目标法域的所级基准（`<office>.yml` 或 `<office>.yaml`）。
+ * @param layers - 目录内全部体例文件。
+ * @param office - 目标法域。
+ * @returns 所级基准；目录没有该法域文件时 undefined。
+ * @throws StyleError 同一法域有两个文件时。
+ */
+function selectOfficeLayer(layers: readonly StyleLayer[], office: TargetOffice): StyleLayer | undefined {
+  const candidates = layers.filter((layer) => {
+    const name = basename(layer.file).toLowerCase()
+    return name === `${office}.yml` || name === `${office}.yaml`
+  })
+  if (candidates.length > 1) {
+    throw new StyleError(
+      'style_duplicate_identity',
+      (candidates[1] as StyleLayer).file,
+      'office',
+      `同一法域只能有一个所级体例文件：${candidates.map(layer => layer.file).join('、')}`,
+    )
+  }
+  return candidates[0]
+}
+
+/** 按部署配置解析一幅图的体例。 */
+export type ConfiguredFigureStyleRequest = {
+  readonly config: Config
+  /** 部署发布的工作区根；用于解析相对体例目录。 */
+  readonly workspaceRoot: string | undefined
+  readonly office: TargetOffice
+  readonly typeId: DrawingTypeId
+  /** 案级体例文件；缺省不用案级覆盖。 */
+  readonly caseStyleFile?: string
+}
+
+/**
+ * 读取所级与案级体例文件并解析成一幅图的有效体例。
+ * @param request - 配置、工作区根、法域、图型与可选的案级文件。
+ * @returns 合并后的体例、继承链、摘要与案级覆盖项。
+ * @throws StyleError 体例未知字段、非法取值、跨法域／循环继承或低于法域下限时。
+ * @throws PatentToolError `setup_required` 当相对体例目录没有工作区根时。
+ */
+export async function resolveConfiguredFigureStyle(request: ConfiguredFigureStyleRequest): Promise<ResolvedStyle> {
+  const dir = resolveFigureStyleDir(request.config, request.workspaceRoot)
+  const layers = dir === undefined
+    ? []
+    : await loadFigureStyleLayers(dir, { required: request.config.figureStyleDir !== undefined })
+  const officeLayer = selectOfficeLayer(layers, request.office)
+  const caseLayer = request.caseStyleFile === undefined
+    ? undefined
+    : await readStyleLayerFile(request.caseStyleFile)
+  return resolveDrawingStyle({
+    office: request.office,
+    typeId: request.typeId,
+    ...(officeLayer === undefined ? {} : { officeLayer }),
+    ...(caseLayer === undefined ? {} : { caseLayer }),
+    catalog: layers,
+  })
+}

@@ -312,6 +312,14 @@
                   # 后台运行同样拒绝 approveStageIds，并在审批门暂停（审批服务只回答
                   # 开着的回合，而 job 会活过启动它的回合）；需要决策时改在前台重跑。
                   approveStageGates: true
+                  # 成文复核能力：本行在专利服务领域内发布 patentFigureCapabilities，
+                  # 同一领域的 patent-filing 才能按 acceptance_ref 重读 artifact、重算检查
+                  # 并校验交付审批。缺少该服务时成文只能按 figureEvidenceGate 拒绝或提示。
+                  provideFigureCapabilities: true
+                  # 审批 receipt 的签发方身份；与 provideFigureCapabilities 配套。
+                  # 正式交付还应从模型不可读的部署环境注入 figureApprovalKey，
+                  # 让校验方拒绝手写或篡改的 figure_review 信封。
+                  figureApprovalIssuer: dsh-patent
                   # 检索多轮与覆盖度：首轮不达标才换查询重跑，3 轮是硬上限；
                   # 四维（关键词族/来源多样性/时间跨度/申请人）至少覆盖 2 维。
                   # 未达标只告警，不阻断交付；把 coverageThreshold 设为 0 即回到单轮。
@@ -613,6 +621,15 @@
                       - wp-oa-inventiveness-3step
                       - wp-oa-clarity-support
 
+              # Registers build_patent_filing and verify_patent_filing: the only row that
+              # writes DOCX natively (five statutory sections, template-derived formatting,
+              # figures one per page); officecli remains the route for edits a human began.
+              # It shares this realm because patent-tools publishes patentFigureCapabilities
+              # here; at the root it cannot see the providers and a formal filing reports
+              # setup_required instead of recomputing figure evidence.
+              - id: patent-filing
+                name: '@deepseek-ai/dsh-patent-filing'
+
           # ── patent rule / document / literature / methodology ───────────────────────
 
           # Function plugins: they register tools and guards into host registries and
@@ -631,16 +648,6 @@
           # (only the declared service is isolated).
           - id: patent-document
             name: '@deepseek-ai/dsh-patent-document'
-
-          # Registers build_patent_filing and verify_patent_filing: the submission-format
-          # DOCX path (five statutory sections, template-derived formatting, paragraph
-          # numbering per the shipped spec's declaration, figures embedded one per page).
-          # It is the only row that writes DOCX natively; officecli remains the route for
-          # editing a document a human already worked in. Formatting lives in the
-          # package's template, so a deployment that must match a firm's own template
-          # sets templatePath (and reviews specPath with it).
-          - id: patent-filing
-            name: '@deepseek-ai/dsh-patent-filing'
 
           - id: patent-deadline
             name: '@deepseek-ai/dsh-patent-deadline'

@@ -1,0 +1,977 @@
+import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import {
+  FigureCapabilityError,
+  type AcceptanceArtifactResult,
+  type FigureAcceptanceRecord,
+  type FigureCapabilityProviders,
+  type FigureCheckReport,
+  type FigureChecks,
+  type FigureVerificationResult,
+  type LegacyDrawingArtifact,
+  type VersionedDrawingArtifact,
+} from '@deepseek-ai/dsh-patent-core'
+import { resolveFigureEvidence } from '../src/filing/figure-evidence.ts'
+import type { BuildEngineOptions, BuildFilingInput } from '../src/filing/engine.ts'
+
+/** 成文证据复核的门禁档位、能力缺口、审批分支与案卷目录解析。 */
+
+const caseId = 'case-1' as never
+const acceptanceRef = `figure_acceptance@${'a'.repeat(64)}`
+const receiptRef = `figure_review@${'b'.repeat(64)}`
+const signal = new AbortController().signal
+
+function report(status: FigureCheckReport['status']): FigureCheckReport {
+  return { status, findings: [], assessmentIssues: [], summary: status }
+}
+
+function checks(status: FigureCheckReport['status'] = 'passed'): FigureChecks {
+  return {
+    renderCheck: report(status),
+    annotationCheck: report(status),
+    analysisComparison: report(status),
+    reproducibilityCheck: report(status),
+    evidenceCheck: { ...report(status), objects: [] },
+  }
+}
+
+function artifact(version: 1 | 2 = 1): LegacyDrawingArtifact {
+  return {
+    version,
+    caseId,
+    figureId: 'fig-1' as never,
+    figureNumber: 1,
+    inputContent: { ref: 'input.json', sha256: 'c'.repeat(64), mediaType: 'application/json' },
+    supportingEvidence: [],
+    typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'd'.repeat(64) },
+    styleRef: { id: 'cnipa', version: 1, digest: 'e'.repeat(64), chain: [], overrides: [] },
+    engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+    digests: {
+      legacySemanticDigest: 'f'.repeat(64),
+      figureSourceDigest: '0'.repeat(64),
+      configDigest: '1'.repeat(64),
+      environmentDigest: '2'.repeat(64),
+      artifactDigest: '3'.repeat(64),
+      ruleVersion: '1',
+    },
+    chain: { checkedSvgSha256: '4'.repeat(64), deliveredSvgSha256: '5'.repeat(64) },
+  } as LegacyDrawingArtifact
+}
+
+function record(manualReview: FigureAcceptanceRecord['manualReview']): FigureAcceptanceRecord {
+  return {
+    version: 1,
+    scope: 'figure',
+    recordDigest: '6'.repeat(64),
+    generatedBy: { tool: 'fixture', version: '1' },
+    artifactRef: `drawing_artifact@${'7'.repeat(64)}`,
+    artifactDigest: '3'.repeat(64),
+    checks: checks(),
+    manualReview,
+  }
+}
+
+function readResult(
+  value: FigureAcceptanceRecord = record({ status: 'pending' }),
+  drawing: VersionedDrawingArtifact = artifact(),
+): AcceptanceArtifactResult {
+  return {
+    acceptanceRef,
+    acceptance: {} as never,
+    record: value,
+    artifactRef: value.artifactRef,
+    artifact: drawing,
+  }
+}
+
+function providers(overrides: {
+  read?: FigureCapabilityProviders['artifacts']['read']
+  verify?: FigureCapabilityProviders['verification']['verify']
+  approvals?: FigureCapabilityProviders['approvals']['verify']
+} = {}): FigureCapabilityProviders {
+  return {
+    artifacts: { read: overrides.read ?? (() => Promise.resolve(readResult())) },
+    verification: {
+      verify: overrides.verify ?? (() => Promise.resolve({
+        checks: checks(),
+        consistent: true,
+        issues: [],
+      } satisfies FigureVerificationResult)),
+    },
+    approvals: {
+      verify: overrides.approvals ?? (() => Promise.resolve({
+        receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      })),
+    },
+  }
+}
+
+function options(overrides: Partial<BuildEngineOptions> = {}): BuildEngineOptions {
+  return {
+    subprocess: {} as never,
+    specPath: 'spec.json',
+    templatePath: 'template.docx',
+    figureScale: 1,
+    timeoutMs: 1,
+    ...overrides,
+  }
+}
+
+function input(overrides: Partial<BuildFilingInput> = {}): BuildFilingInput {
+  return {
+    content: { abstract: [], claims: [], specification: [], figures: [] },
+    outputName: 'x',
+    acceptanceRef,
+    caseId: 'case-1',
+    ...overrides,
+  }
+}
+
+/** An input with no acceptance ref. */
+function bareInput(): BuildFilingInput {
+  return { content: { abstract: [], claims: [], specification: [], figures: [] }, outputName: 'x' }
+}
+
+/** An input with an acceptance ref but no case id. */
+function inputWithoutCase(): BuildFilingInput {
+  const value = input()
+  delete value.caseId
+  return value
+}
+
+/**
+ * A v2 artifact whose delivered SVG is a real temporary file, so the formal gate
+ * can bind the draft figure without a fabricated hash.
+ */
+function formalV2(): {
+  dir: string
+  svgPath: string
+  v2: VersionedDrawingArtifact
+} {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-figure-v2-'))
+  const svgText = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+  const svgPath = join(dir, 'figure.svg')
+  writeFileSync(svgPath, svgText)
+  const svgSha = createHash('sha256').update(svgText).digest('hex')
+  const v2 = {
+    ...artifact(),
+    version: 2,
+    supportingEvidence: [{
+      ref: 'figure-input.json',
+      sha256: 'c'.repeat(64),
+      mediaType: 'application/json',
+    }],
+    digests: { ...artifact().digests, caseSemanticDigest: '8'.repeat(64) },
+    chain: { checkedSvgSha256: svgSha, deliveredSvgSha256: svgSha },
+  } as never
+  return { dir, svgPath, v2 }
+}
+
+async function expectCode(run: Promise<unknown>, code: string): Promise<void> {
+  let failure: unknown
+  try {
+    await run
+  } catch (error) {
+    failure = error
+  }
+  expect(failure).toMatchObject({ code })
+}
+
+describe('resolveFigureEvidence gate', () => {
+  it('does nothing when the gate is off or no acceptance ref is supplied', async () => {
+    await expect(resolveFigureEvidence(
+      input(),
+      options({ figureEvidenceGate: 'off' }),
+      '/tmp/case-1',
+      signal,
+    )).resolves.toEqual({ warnings: [] })
+    await expect(resolveFigureEvidence(
+      bareInput(),
+      options({ figureEvidenceGate: 'warning' }),
+      '/tmp/case-1',
+      signal,
+    )).resolves.toEqual({ warnings: [] })
+    await expect(resolveFigureEvidence(
+      bareInput(),
+      options(),
+      '/tmp/case-1',
+      signal,
+    )).resolves.toEqual({ warnings: [] })
+  })
+
+  it('defaults to warning and forwards an explicit figure number', async () => {
+    const result = await resolveFigureEvidence(
+      input({ figureNumber: 2 }),
+      options({
+        workRoot: '/tmp',
+        figureCapabilities: () => providers(),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(result.summary?.figureNumber).toBe(1)
+  })
+
+  it('reports an unresolved case directory and rejects it under error', async () => {
+    const unresolved = await resolveFigureEvidence(
+      inputWithoutCase(),
+      options({ figureEvidenceGate: 'warning' }),
+      '/tmp/elsewhere',
+      signal,
+    )
+    expect(unresolved.warnings[0]).toContain('acceptance_ref')
+    await expectCode(resolveFigureEvidence(
+      inputWithoutCase(),
+      options({ figureEvidenceGate: 'error' }),
+      '/tmp/elsewhere',
+      signal,
+    ), 'invalid_tool_input')
+  })
+
+  it('reports a missing provider and rejects it under error', async () => {
+    const missing = await resolveFigureEvidence(
+      input(),
+      options({ figureEvidenceGate: 'warning', workRoot: '/tmp' }),
+      '/tmp/work',
+      signal,
+    )
+    expect(missing.warnings[0]).toContain('patentFigureCapabilities')
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({ figureEvidenceGate: 'error', workRoot: '/tmp' }),
+      '/tmp/work',
+      signal,
+    ), 'setup_required')
+  })
+
+  it('maps reader failures and preserves a capability code under error', async () => {
+    const failed = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({ read: () => Promise.reject(new Error('boom')) }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(failed.warnings[0]).toContain('boom')
+    const nonErrorReason = { toString: () => 'reader-string' }
+    const nonError = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- exercises the non-Error failure branch
+        figureCapabilities: () => providers({ read: () => Promise.reject(nonErrorReason) }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(nonError.warnings[0]).toContain('reader-string')
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'error',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.reject(new FigureCapabilityError('artifact-unreadable', 'gone')),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    ), 'artifact-unreadable')
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'error',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({ read: () => Promise.reject(new Error('plain')) }),
+      }),
+      '/tmp/work',
+      signal,
+    ), 'figure_evidence_rejected')
+  })
+
+  it('maps verification failures under warning', async () => {
+    const failed = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({ verify: () => Promise.reject(new Error('verify-boom')) }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(failed.warnings[0]).toContain('verify-boom')
+  })
+})
+
+describe('resolveFigureEvidence review and approval', () => {
+  it('reports pending, approved-without-receipt, rejected, and failed approval branches', async () => {
+    const pending = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(record({ status: 'pending' }))) }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(pending.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
+    // 待复核本身只记 not_assessed；草案缺少对应附图是另一条提示，不在这里断言。
+    expect(pending.warnings.some(warning => warning.includes('人工复核'))).toBe(false)
+
+    const noReceipt = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(record({ status: 'approved' }))) }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(noReceipt.summary?.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch' }))
+
+    const rejected = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({ read: () => Promise.resolve(readResult(record({ status: 'rejected' }))) }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(rejected.summary?.issues).toContainEqual(expect.objectContaining({ code: 'approval-rejected' }))
+  })
+
+  it('turns approval failures into issues and rejects blocking issues under error', async () => {
+    const receipt = { status: 'approved' as const, approvalReceiptRef: receiptRef }
+    const capabilityFailure = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record(receipt))),
+          approvals: () => Promise.reject(new FigureCapabilityError('digest-mismatch', 'stale')),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(capabilityFailure.summary?.issues).toContainEqual(expect.objectContaining({ code: 'digest-mismatch' }))
+    expect(capabilityFailure.summary?.approvalReceiptRef).toBe(receiptRef)
+
+    const genericFailure = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record(receipt))),
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- exercises the non-Error failure branch
+          approvals: () => Promise.reject({ reason: 'not-an-error' }),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(genericFailure.summary?.issues).toContainEqual(expect.objectContaining({ code: 'approval-rejected' }))
+
+    const errorFailure = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record(receipt))),
+          approvals: () => Promise.reject(new Error('approval-boom')),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(errorFailure.summary?.issues).toContainEqual(expect.objectContaining({ message: 'approval-boom' }))
+
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'error',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record(receipt))),
+          approvals: () => Promise.reject(new FigureCapabilityError('digest-mismatch', 'stale')),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    ), 'figure_evidence_rejected')
+  })
+
+  it('rejects a result that is inconsistent while all issues are empty', async () => {
+    const { dir, svgPath, v2 } = formalV2()
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+            verify: () => Promise.resolve({ checks: checks(), consistent: false, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('lists blocking issues when the result is inconsistent', async () => {
+    const { dir, svgPath, v2 } = formalV2()
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+            verify: () => Promise.resolve({
+              checks: checks(),
+              consistent: false,
+              issues: [{ code: 'content-mismatch', check: 'renderCheck', message: '重算差异' }],
+            }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a legacy v1 artifact under the formal gate', async () => {
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'error',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers(),
+      }),
+      '/tmp/work',
+      signal,
+    ), 'figure_evidence_rejected')
+  })
+
+  it('rejects a v2 artifact without geometryContent or supportingEvidence under the formal gate', async () => {
+    const v2 = {
+      ...artifact(),
+      version: 2,
+      supportingEvidence: [],
+      digests: { ...artifact().digests, caseSemanticDigest: '8'.repeat(64) },
+    } as never
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'error',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    ), 'figure_evidence_rejected')
+  })
+
+  it('accepts a v2 artifact with re-readable evidence under the formal gate', async () => {
+    const { dir, svgPath, v2 } = formalV2()
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.summary?.status).toBe('passed')
+      expect(result.binding?.artifactRef).toBe(`drawing_artifact@${'7'.repeat(64)}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('binds a v2 artifact to its case semantic digest', async () => {
+    let expected: unknown
+    const v2 = {
+      ...artifact(),
+      version: 2,
+      digests: { ...artifact().digests, caseSemanticDigest: '8'.repeat(64) },
+    } as never
+    const result = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+          approvals: (request) => {
+            expected = request.expected
+            return Promise.resolve({ receiptRef, issuer: 'host', decision: 'approved' as const })
+          },
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(result.summary?.status).toBe('passed')
+    expect(expected).toMatchObject({
+      scope: 'figure-delivery',
+      artifactDigest: '3'.repeat(64),
+      semanticDigest: '8'.repeat(64),
+      deliveredSvgSha256: '5'.repeat(64),
+    })
+  })
+})
+
+describe('resolveFigureEvidence case directory', () => {
+  it('resolves workRoot, absolute, nested, cwd, and unresolved paths', async () => {
+    const seen: string[] = []
+    const capture = () => providers({
+      read: (request) => {
+        seen.push(request.caseDir)
+        return Promise.resolve(readResult())
+      },
+    })
+    const run = async (value: BuildFilingInput, engine: BuildEngineOptions, cwd: string) => {
+      await resolveFigureEvidence(value, engine, cwd, signal)
+    }
+
+    await run(input(), options({ figureEvidenceGate: 'warning', workRoot: 'cases', figureCapabilities: () => capture() }), '/tmp/work')
+    expect(seen.at(-1)).toBe('/tmp/work/cases/case-1')
+
+    await run(input({ caseId: '/abs/case-1' }), options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }), '/tmp/work')
+    expect(seen.at(-1)).toBe('/abs/case-1')
+
+    await run(input({ caseId: 'nested/case-1' }), options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }), '/tmp/work')
+    expect(seen.at(-1)).toBe('/tmp/work/nested/case-1')
+
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-case-'))
+    try {
+      writeFileSync(join(caseDir, '_matter-log.md'), '# log\n')
+      await run(
+        input({ caseId: basename(caseDir) }),
+        options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }),
+        caseDir,
+      )
+      expect(seen.at(-1)).toBe(caseDir)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+
+    await run(input(), options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }), '/tmp/work')
+    expect((await resolveFigureEvidence(
+      input(),
+      options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }),
+      '/tmp/work',
+      signal,
+    )).warnings[0]).toContain('acceptance_ref')
+  })
+})
+
+describe('resolveFigureEvidence source binding', () => {
+  const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+
+  /** 一份带草案附图的内容模型。 */
+  function contentWith(figure: string) {
+    return { abstract: [], claims: [], specification: [], figures: [figure] }
+  }
+
+  /** 把 artifact 的链路换成指定摘要。 */
+  function withChain(chain: LegacyDrawingArtifact['chain']): LegacyDrawingArtifact {
+    return { ...artifact(), chain }
+  }
+
+  it('binds an SVG draft figure to the artifact delivered digest', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const digest = sha('<svg/>')
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              record({ status: 'approved', approvalReceiptRef: receiptRef }),
+              withChain({ checkedSvgSha256: sha('checked'), deliveredSvgSha256: digest }),
+            )),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.binding).toMatchObject({
+        acceptanceRef,
+        artifactRef: `drawing_artifact@${'7'.repeat(64)}`,
+        recordDigest: '6'.repeat(64),
+        figureIndex: 0,
+        sourcePath: svg,
+        sourceSha256: digest,
+        sourceKind: 'svg',
+      })
+      expect(result.warnings).toEqual([])
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a draft SVG whose bytes differ from the artifact', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    try {
+      const drawing = withChain({ checkedSvgSha256: sha('other'), deliveredSvgSha256: sha('other') })
+      const warn = await resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'pending' }), drawing)),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(warn.binding).toBeUndefined()
+      expect(warn.warnings).toContainEqual(expect.stringContaining('不一致'))
+      // checked 摘要覆盖的是复核字节，交付只认 delivered；两者不同时不能拿 checked 放行。
+      const checkedOnly = await resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              record({ status: 'pending' }),
+              withChain({ checkedSvgSha256: sha('<svg/>'), deliveredSvgSha256: sha('other') }),
+            )),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(checkedOnly.binding).toBeUndefined()
+      expect(checkedOnly.warnings).toContainEqual(expect.stringContaining('不一致'))
+      await expectCode(resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), drawing)),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('binds a raster draft figure when the artifact records rasterSha256', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const png = join(work, 'fig1.png')
+    writeFileSync(png, 'png')
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: contentWith(png) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              record({ status: 'approved', approvalReceiptRef: receiptRef }),
+              withChain({ checkedSvgSha256: sha('svg'), deliveredSvgSha256: sha('svg'), rasterSha256: sha('png') }),
+            )),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.binding).toMatchObject({ sourceKind: 'raster', sourceSha256: sha('png') })
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('records a raster without a recorded digest as not assessed', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const png = join(work, 'fig1.png')
+    writeFileSync(png, 'png')
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: contentWith(png) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              record({ status: 'approved', approvalReceiptRef: receiptRef }),
+              withChain({ checkedSvgSha256: sha('svg'), deliveredSvgSha256: sha('svg') }),
+            )),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.binding).toBeUndefined()
+      expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'figure-source' }))
+      expect(result.warnings).toEqual([])
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a missing or unreadable draft figure', async () => {
+    const missing = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers(),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(missing.summary?.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch', check: 'figure-source' }))
+
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    try {
+      const unreadable = await resolveFigureEvidence(
+        input({ content: contentWith(join(work, 'absent.svg')) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers(),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(unreadable.summary?.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch', check: 'figure-source' }))
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects pending review and unassessed checks under the error gate', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = withChain({ checkedSvgSha256: sha('<svg/>'), deliveredSvgSha256: sha('<svg/>') })
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'pending' }), drawing)),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+
+      const manual = {
+        ...checks(),
+        renderCheck: {
+          status: 'not_assessed' as const,
+          findings: [{ check: 'manual', severity: 'manual' as const, message: '需人工判断' }],
+          assessmentIssues: [],
+          summary: '需人工判断',
+        },
+      }
+      await expectCode(resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), drawing)),
+            verify: () => Promise.resolve({ checks: manual, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+
+  it('ignores a handwritten approvalSource string', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = withChain({ checkedSvgSha256: sha('<svg/>'), deliveredSvgSha256: sha('<svg/>') })
+    // 手写字符串不是审批证据：复核状态只认 manualReview 与宿主 receipt。
+    const handwritten: FigureAcceptanceRecord & { readonly approvalSource: string } = {
+      ...record({ status: 'pending' }),
+      approvalSource: 'user',
+    }
+    try {
+      const warned = await resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(handwritten, drawing)),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(warned.summary?.manualReview).toBe('pending')
+      expect(warned.summary?.approvalReceiptRef).toBeUndefined()
+      expect(warned.summary?.issues).toContainEqual(expect.objectContaining({
+        code: 'not-assessed',
+        check: 'manual-review',
+      }))
+      await expectCode(resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(handwritten, drawing)),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('adds an aggregate not-assessed issue when only a manual finding blocks', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = withChain({ checkedSvgSha256: sha('<svg/>'), deliveredSvgSha256: sha('<svg/>') })
+    const manual = {
+      ...checks(),
+      renderCheck: {
+        status: 'not_assessed' as const,
+        findings: [{ check: 'manual', severity: 'manual' as const, message: '需人工判断' }],
+        assessmentIssues: [],
+        summary: '需人工判断',
+      },
+    }
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), drawing)),
+            verify: () => Promise.resolve({ checks: manual, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.summary?.status).toBe('not_assessed')
+      expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'aggregate' }))
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an inconsistent result with no computed issues under the error gate', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = withChain({ checkedSvgSha256: sha('<svg/>'), deliveredSvgSha256: sha('<svg/>') })
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), drawing)),
+            verify: () => Promise.resolve({ checks: checks(), consistent: false, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+
+  it('keeps a not-assessed aggregate alongside another blocking issue', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = withChain({ checkedSvgSha256: sha('<svg/>'), deliveredSvgSha256: sha('<svg/>') })
+    const manual = {
+      ...checks(),
+      renderCheck: {
+        status: 'not_assessed' as const,
+        findings: [{ check: 'manual', severity: 'manual' as const, message: '需人工判断' }],
+        assessmentIssues: [],
+        summary: '需人工判断',
+      },
+    }
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: contentWith(svg) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'rejected' }), drawing)),
+            verify: () => Promise.resolve({ checks: manual, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'approval-rejected' }))
+      expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'aggregate' }))
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})

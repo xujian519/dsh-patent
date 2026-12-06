@@ -9,13 +9,14 @@
  * ```
  *
  * 跨 manifest 引用只拿得到 `caseId` 与 `name@digest`，所以制品按案件聚合，不按 run
- * 分目录；`digest` 是内容 sha256 的前 12 位小写十六进制，文件名与 ref 同源。
+ * 分目录。旧制品保留 12 位摘要与 `.md` 正文；附图证据使用完整 64 位摘要，正文
+ * 类型由制品名决定（`drawing_artifact` 与 `figure_acceptance` 为 `.json`）。
  * `getArtifact` 按 ref 直接读文件，索引损坏时仍能按已知 ref 取回内容。
  * @module @deepseek-ai/dsh-patent-workflow/artifacts/store
  */
 
 import { createHash } from 'node:crypto'
-import { mkdir, readFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
@@ -29,23 +30,40 @@ export type ArtifactName =
   | 'response_plan'
   | 'oa_previous_claims'
   | 'oa_previous_claim_strategy'
+  | 'drawing_artifact'
+  | 'figure_acceptance'
+  | 'figure_review'
+
+/** 每个制品名的正文扩展名与摘要长度。 */
+type ArtifactNameSpec = {
+  /** 正文文件扩展名。 */
+  readonly extension: 'md' | 'json'
+  /** ref 使用的 sha256 十六进制长度。 */
+  readonly digestLength: 12 | 64
+}
+
+/** 12 位摘要保留给旧制品；附图证据必须使用完整 64 位摘要。 */
+const ARTIFACT_SPECS: Readonly<Record<ArtifactName, ArtifactNameSpec>> = {
+  claims_draft: { extension: 'md', digestLength: 12 },
+  spec_draft: { extension: 'md', digestLength: 12 },
+  claim_strategy: { extension: 'md', digestLength: 12 },
+  feature_table: { extension: 'md', digestLength: 12 },
+  search_summary: { extension: 'md', digestLength: 12 },
+  response_plan: { extension: 'md', digestLength: 12 },
+  oa_previous_claims: { extension: 'md', digestLength: 12 },
+  oa_previous_claim_strategy: { extension: 'md', digestLength: 12 },
+  drawing_artifact: { extension: 'json', digestLength: 64 },
+  figure_acceptance: { extension: 'json', digestLength: 64 },
+  figure_review: { extension: 'json', digestLength: 64 },
+}
 
 /** 全部具名制品；白名单外的名字在写入与解析时拒绝。 */
-export const ARTIFACT_NAMES: readonly ArtifactName[] = [
-  'claims_draft',
-  'spec_draft',
-  'claim_strategy',
-  'feature_table',
-  'search_summary',
-  'response_plan',
-  'oa_previous_claims',
-  'oa_previous_claim_strategy',
-]
+export const ARTIFACT_NAMES: readonly ArtifactName[] = Object.keys(ARTIFACT_SPECS) as ArtifactName[]
 
 const ARTIFACT_NAME_SET: ReadonlySet<string> = new Set(ARTIFACT_NAMES)
 
-/** 制品 ref 的语法：`<name>@<12 位小写十六进制 sha256 前缀>`。 */
-const REF_PATTERN = /^([a-z][a-z0-9_]*)@([0-9a-f]{12})$/
+/** 制品 ref 的语法：`<name>@<12 或 64 位小写十六进制 sha256>`。 */
+const REF_PATTERN = /^([a-z][a-z0-9_]*)@([0-9a-f]{64}|[0-9a-f]{12})$/
 
 /** 制品的可持久化元数据。 */
 export type ArtifactMeta = {
@@ -53,7 +71,7 @@ export type ArtifactMeta = {
   name: ArtifactName
   /** 跨 run 引用使用的 `<name>@<digest>`。 */
   ref: string
-  /** 内容 sha256 的前 12 位小写十六进制。 */
+  /** 内容 sha256 摘要：旧制品 12 位，附图证据 64 位。 */
   digest: string
   /** UTF-8 字节数。 */
   bytes: number
@@ -131,40 +149,59 @@ type ArtifactIndex = {
 const indexLocks = new Map<string, Promise<unknown>>()
 
 /**
- * 计算制品 digest：内容 sha256 的前 12 位小写十六进制。
+ * 计算旧制品 digest：内容 sha256 的前 12 位小写十六进制。
  * @param text - 制品正文。
  * @returns 12 位十六进制摘要。
  */
 export function artifactDigest(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12)
+  return contentSha256(text).slice(0, 12)
 }
 
 /**
- * 由制品名与正文构造 ref。
+ * 计算制品完整 digest：内容 sha256 的 64 位小写十六进制。
+ * @param text - 制品正文。
+ * @returns 64 位十六进制摘要。
+ */
+export function artifactDigestFull(text: string): string {
+  return contentSha256(text)
+}
+
+/**
+ * 由制品名与正文构造 ref；摘要长度由制品名决定。
  * @param name - 具名制品名。
  * @param text - 制品正文。
  * @returns `<name>@<digest>`。
  */
 export function artifactRef(name: ArtifactName, text: string): string {
-  return `${name}@${artifactDigest(text)}`
+  const spec = ARTIFACT_SPECS[name]
+  const digest = spec.digestLength === 64 ? artifactDigestFull(text) : artifactDigest(text)
+  return `${name}@${digest}`
 }
 
 /**
  * 解析并校验制品 ref。
- * @param ref - `<name>@<12 位十六进制>`。
+ * @param ref - `<name>@<12 或 64 位十六进制>`。
  * @returns 制品名与 digest。
- * @throws ArtifactError ref 语法错误或名字不在白名单。
+ * @throws ArtifactError ref 语法错误、名字不在白名单，或摘要长度与制品类型不符。
  */
 export function parseArtifactRef(ref: string): { name: ArtifactName; digest: string } {
   const match = REF_PATTERN.exec(ref)
   if (match === null) {
-    throw new ArtifactError('invalid-ref', `制品引用 "${ref}" 格式无效；应为 <name>@<12 位十六进制 digest>`)
+    throw new ArtifactError('invalid-ref', `制品引用 "${ref}" 格式无效；应为 <name>@<12 或 64 位十六进制 digest>`)
   }
   const name = match[1] as string
   if (!ARTIFACT_NAME_SET.has(name)) {
     throw new ArtifactError('invalid-name', `制品名 "${name}" 不在白名单：${ARTIFACT_NAMES.join('、')}`)
   }
-  return { name: name as ArtifactName, digest: match[2] as string }
+  const digest = match[2] as string
+  const spec = ARTIFACT_SPECS[name as ArtifactName]
+  if (digest.length !== spec.digestLength) {
+    throw new ArtifactError(
+      'invalid-ref',
+      `制品 ${name} 的引用必须使用 ${spec.digestLength} 位十六进制 digest，收到 ${digest.length} 位`,
+    )
+  }
+  return { name: name as ArtifactName, digest }
 }
 
 /**
@@ -181,12 +218,13 @@ export async function putArtifact(caseDir: string, write: ArtifactWrite): Promis
   if (write.text.trim().length === 0) {
     throw new ArtifactError('empty-artifact', `制品 "${write.name}" 正文为空，未写入`)
   }
-  const digest = artifactDigest(write.text)
+  const spec = ARTIFACT_SPECS[write.name]
+  const digest = spec.digestLength === 64 ? artifactDigestFull(write.text) : artifactDigest(write.text)
   const ref = artifactRef(write.name, write.text)
   return withIndexLock(caseDir, async () => {
     const dir = artifactDir(caseDir)
     await mkdir(dir, { recursive: true })
-    const path = join(dir, `${write.name}@${digest}.md`)
+    const path = artifactPath(caseDir, write.name, digest)
     await ensureContent(path, ref, write.text)
     const index = await readIndex(caseDir)
     const existing = index.artifacts.find(artifact => artifact.ref === ref)
@@ -209,6 +247,36 @@ export async function putArtifact(caseDir: string, write: ArtifactWrite): Promis
 }
 
 /**
+ * 按内容寻址写入一份证据制品，不登记 run/stage 索引。
+ *
+ * 审批信封由工具在宿主审批后直接签发，没有工作流阶段来源；它只需按 ref 可读，
+ * 因此不伪造 `stageId`／`manifestId`／`runId`。读取仍走 {@link getArtifact}。
+ * @param caseDir - 案件根目录（绝对路径）。
+ * @param name - 白名单内的制品名。
+ * @param text - 制品正文。
+ * @returns 内容引用与完整摘要。
+ * @throws ArtifactError 名字不在白名单、正文为空，或同 digest 文件内容不一致。
+ */
+export async function putContentAddressed(
+  caseDir: string,
+  name: ArtifactName,
+  text: string,
+): Promise<{ ref: string; digest: string }> {
+  if (!ARTIFACT_NAME_SET.has(name)) {
+    throw new ArtifactError('invalid-name', `制品名 "${name}" 不在白名单：${ARTIFACT_NAMES.join('、')}`)
+  }
+  if (text.trim().length === 0) {
+    throw new ArtifactError('empty-artifact', `制品 "${name}" 正文为空，未写入`)
+  }
+  const spec = ARTIFACT_SPECS[name]
+  const digest = spec.digestLength === 64 ? artifactDigestFull(text) : artifactDigest(text)
+  const ref = `${name}@${digest}`
+  await mkdir(artifactDir(caseDir), { recursive: true })
+  await ensureContent(artifactPath(caseDir, name, digest), ref, text)
+  return { ref, digest }
+}
+
+/**
  * 按 ref 读取制品正文。
  * @param caseDir - 案件根目录（绝对路径）。
  * @param ref - `<name>@<12 位十六进制>`。
@@ -217,7 +285,7 @@ export async function putArtifact(caseDir: string, write: ArtifactWrite): Promis
  */
 export async function getArtifact(caseDir: string, ref: string): Promise<LoadedArtifact> {
   const { name, digest } = parseArtifactRef(ref)
-  const path = join(artifactDir(caseDir), `${name}@${digest}.md`)
+  const path = artifactPath(caseDir, name, digest)
   let text: string
   try {
     text = await readFile(path, 'utf8')
@@ -227,7 +295,8 @@ export async function getArtifact(caseDir: string, ref: string): Promise<LoadedA
     }
     throw error
   }
-  if (artifactDigest(text) !== digest) {
+  const actual = ARTIFACT_SPECS[name].digestLength === 64 ? artifactDigestFull(text) : artifactDigest(text)
+  if (actual !== digest) {
     throw new ArtifactError('digest-mismatch', `制品 ${ref} 的内容 digest 与引用不符`)
   }
   const index = await readIndex(caseDir)
@@ -247,6 +316,26 @@ export async function listArtifacts(caseDir: string): Promise<ArtifactMeta[]> {
 /** 制品目录。 */
 function artifactDir(caseDir: string): string {
   return join(caseDir, 'artifacts')
+}
+
+/**
+ * 制品正文路径：扩展名与摘要长度都由制品名决定。
+ * @param caseDir - 案件根目录。
+ * @param name - 具名制品名。
+ * @param digest - 该制品类型的摘要。
+ * @returns 正文文件绝对路径。
+ */
+function artifactPath(caseDir: string, name: ArtifactName, digest: string): string {
+  return join(artifactDir(caseDir), `${name}@${digest}.${ARTIFACT_SPECS[name].extension}`)
+}
+
+/**
+ * 计算文本的完整 sha256。
+ * @param text - 制品正文。
+ * @returns 64 位小写十六进制摘要。
+ */
+function contentSha256(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
 /** 索引文件路径。 */
@@ -304,6 +393,8 @@ async function ensureContent(path: string, ref: string, text: string): Promise<v
     if (!isErrno(error, 'ENOENT')) throw error
   }
   await writeFileAtomic(path, text, { mode: 0o644 })
+  // Atomic write reopens the temp file for fsync, so read-only is applied after the rename.
+  await chmod(path, 0o444)
 }
 
 /**

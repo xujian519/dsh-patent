@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-tools/README.md
 /:
-  en: 25d27b03935b8a64
-  zh: f448e88ae7e0606c
+  en: 0a5366852ce7271e
+  zh: b747fab85de20371
 /deepseek-ai-dsh-patent-tools:
   en: 43a4793a611b4e2d
   zh: 64313908162d86ab
 /deepseek-ai-dsh-patent-tools/summary:
-  en: 8b4c4c02cd9ef940
-  zh: cef642721dd44213
+  en: ae22287b8e384f07
+  zh: 2d135aa445b3c198
 /deepseek-ai-dsh-patent-tools/table-of-contents:
   en: d5e558a2a1eb4650
   zh: 3cd31d97eb0a44a5
 /deepseek-ai-dsh-patent-tools/tools:
-  en: 8c6d933c2024800d
-  zh: 9f9f09b226024cb6
+  en: 6d12f9fc8406fb73
+  zh: df16e9004bed3a3e
 /deepseek-ai-dsh-patent-tools/tools/entry-points:
-  en: 9fd566b6506e72b7
-  zh: 1d239ab07639366c
+  en: 3d15f07013dbd875
+  zh: 5a22fc688162b999
 /deepseek-ai-dsh-patent-tools/configuration:
-  en: 20321bdd4b1b919e
-  zh: 75f8863f4b100442
+  en: 43cefe93d59bcfa3
+  zh: e8d4264b609c802c
 /deepseek-ai-dsh-patent-tools/model-experience:
   en: 215e7ba838619b7b
   zh: 215e7ba838619b7b
@@ -30,8 +30,8 @@
   en: 3039bc5e7a796b21
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-patent-tools/model-experience/tool-schemas/what-the-model-sees:
-  en: f8588d1ba0fd3fe3
-  zh: afcfe831d8c1ce92
+  en: 1dec43d8ebfcec2a
+  zh: 6ef03a084a26ede3
 /deepseek-ai-dsh-patent-tools/model-experience/tool-schemas/token-effect:
   en: 498e4b52fc562c0b
   zh: 96419d05aef9b5a7
@@ -39,8 +39,8 @@
   en: f0199d6e3cacfdeb
   zh: 67712ee4125fa6e5
 /deepseek-ai-dsh-patent-tools/known-limitations-and-deferred-work:
-  en: 5964fef8e828c29d
-  zh: 6f4705870e3251a8
+  en: 65a942cd155c27bf
+  zh: df21fc82b4ccece2
 /deepseek-ai-dsh-patent-tools/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 5f1e563c667fbdb1

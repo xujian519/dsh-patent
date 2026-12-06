@@ -66,7 +66,7 @@ globalStageHandlerRegistry.register({
       figure_consistency_report: '附图标记一致性检查：本用例不适用。',
       figure_consistency_passed: true,
       figure_consistency_findings: [],
-      figure_consistency_scope: 'not-applicable',
+      figure_consistency_scope: 'not_applicable',
     }
   },
 })

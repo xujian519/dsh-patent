@@ -3,6 +3,7 @@ import { utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -65,6 +66,8 @@ type RenderOpts = {
   partsOverride?: unknown
   /** 视图级 warnings 的覆盖值：脚本的标号降级说明，或畸形类型。 */
   viewWarnings?: unknown
+  /** 锚点逐视图可见性的覆盖值：合法的三态，或读回时应拒绝的非法值。 */
+  anchorVisibility?: unknown
 }
 
 type MockRenderer = { render: (spec: StructureRenderSpec) => Promise<StructureRenderOutcome>; calls: StructureRenderSpec[] }
@@ -107,6 +110,7 @@ function okRenderer(opts: RenderOpts = {}): MockRenderer {
             modelPath: c.model === undefined ? null : (spec.modelPaths[c.model] ?? null),
             point3d: c.point3d === undefined ? [] : [...c.point3d],
             point2d: [0, 0],
+            ...(opts.anchorVisibility === undefined ? {} : { visibility: opts.anchorVisibility }),
           })),
           // undefined 在 JSON.stringify 时被丢弃，正好模拟没有该字段的旧版 manifest。
           parts,
@@ -184,6 +188,29 @@ describe('generate_structure_figure gate', () => {
       const off = createGenerateStructureFigureTool({ render: counting, outputDir: dir, cwd: dir })
       await expect(off.execute({ model_path: 'photo.jpg' }, exec)).rejects.toMatchObject({ code: 'setup_required' })
       expect(calls).toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('记录每个视图完成复核的落版 SVG 哈希', async () => {
+    const dir = tempDir()
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="150pt" viewBox="0 0 200 150"><line x1="0" y1="0" x2="10" y2="0" stroke="#000" fill="none"/></svg>'
+    const { render } = okRenderer({ svg })
+    try {
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
+      const value = await tool.execute({
+        model_path: writeModel(dir, 'a.step'),
+        views: ['iso', 'front'],
+        target_office: 'none',
+        persist_index: false,
+      }, exec) as { paths: string[]; checkedSvgs?: { path: string; checkedSvgSha256: string }[] }
+      expect(value.checkedSvgs).toHaveLength(value.paths.length)
+      value.checkedSvgs?.forEach((record, index) => {
+        expect(record.path).toBe(resolve(dir, value.paths[index] ?? ''))
+        expect(record.checkedSvgSha256).toBe(sha256Hex(svg))
+        expect(sha256Hex(readFileSync(record.path, 'utf8'))).toBe(record.checkedSvgSha256)
+      })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1093,6 +1120,19 @@ describe('generate_structure_figure render outcome mapping', () => {
       const { render } = okRenderer({ viewWarnings: 'not-an-array' })
       const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
       await expect(tool.execute({ model_path: model, views: ['iso'] }, exec))
+        .rejects.toMatchObject({ code: 'tool_execution_failed' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('manifest 锚点的可见性不是三态之一时报 tool_execution_failed', async () => {
+    const dir = tempDir()
+    const model = writeModel(dir, 'a.step')
+    try {
+      const { render } = okRenderer({ anchorVisibility: 'maybe' })
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
+      await expect(tool.execute({ model_path: model, views: ['iso'], callouts: [{ numeral: '1', point3d: [0, 0, 0] }] }, exec))
         .rejects.toMatchObject({ code: 'tool_execution_failed' })
     } finally {
       rmSync(dir, { recursive: true, force: true })

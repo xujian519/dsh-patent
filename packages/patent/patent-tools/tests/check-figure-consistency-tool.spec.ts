@@ -42,6 +42,7 @@ type ToolValue = {
   missingFigureNumbers: number[]
   missingRefs: string[]
   warnings: string[]
+  status: 'passed' | 'failed' | 'not_assessed' | 'not_applicable'
   summary: string
   consistent: boolean
 }
@@ -57,6 +58,7 @@ describe('check_patent_figure_consistency', () => {
       claim_context: '壳体(10)与盖板(20)连接',
     }, 'c1')
     const value = valueOf(result)
+    expect(value.status).toBe('passed')
     expect(value.consistent).toBe(true)
     expect(value.numericComponents).toEqual([
       { refNumber: '10', name: '壳体', figureNumbers: [1, 2] },
@@ -77,6 +79,7 @@ describe('check_patent_figure_consistency', () => {
       claim_context: '壳体(10)与转轴(30)连接',
     }, 'c2')
     const value = valueOf(result)
+    expect(value.status).toBe('failed')
     expect(value.consistent).toBe(false)
     expect(value.conflicts).toHaveLength(1)
     expect(value.missingFigureNumbers).toEqual([2])
@@ -86,6 +89,36 @@ describe('check_patent_figure_consistency', () => {
     expect(rendered).toContain('## 跨图冲突')
     expect(rendered).toContain('## 缺失图号')
     expect(rendered).toContain('## 未识别标记')
+  })
+
+  it('未给 claim_context 时返回未评估，不显示通过', async () => {
+    const ctx = await ctxWith(createCheckPatentFigureConsistencyTool())
+    const result = await execute(ctx, 'check_patent_figure_consistency', {
+      figures: [{ figure_number: 1, components: [{ ref_number: '10', name: '壳体' }] }],
+    }, 'c2b')
+    const value = valueOf(result)
+    expect(value.status).toBe('not_assessed')
+    expect(value.consistent).toBe(false)
+    const rendered = text(result)
+    expect(rendered).toContain('未评估')
+    expect(rendered).not.toContain('跨图一致性检查通过')
+  })
+
+  it('没有可比对的标号时结论为不适用', () => {
+    const tool = createCheckPatentFigureConsistencyTool()
+    const blocks = tool.output.render?.({}, {
+      figureCount: 0,
+      numericComponents: [],
+      conflicts: [],
+      missingFigureNumbers: [],
+      missingRefs: [],
+      warnings: [],
+      status: 'not_applicable',
+      summary: '没有可比对的附图。',
+      consistent: false,
+    })
+    const rendered = blocks?.filter(block => block.type === 'text').map(block => block.text ?? '').join('') ?? ''
+    expect(rendered).toContain('不适用：没有可比对的附图')
   })
 
   it('figures 为空时报 invalid_tool_input', async () => {

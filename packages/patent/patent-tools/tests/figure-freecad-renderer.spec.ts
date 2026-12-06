@@ -15,6 +15,7 @@ import {
   renderStructureViews,
   type SectionHatchSpec,
   type StructureRenderSpec,
+  type StructureVisibilityProbe,
 } from '../src/figure/freecad-renderer.ts'
 import { HATCH_GEOMETRY_FILENAME } from '../src/figure/freecad-hatch-script.ts'
 import { SECTION_GEOMETRY_FILENAME } from '../src/figure/freecad-section-script.ts'
@@ -507,6 +508,180 @@ describe('renderStructureViews', () => {
         { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS },
       )
       expect(result).toMatchObject({ ok: false, code: 'aborted' })
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true })
+    }
+  })
+})
+
+/** 录制的 HLR 结果：视图名 → 该视图下每个 3D 锚点的可见性。 */
+type RecordedHlr = {
+  views: Record<string, { point3d: number[]; visibility: 'visible' | 'occluded' | 'not_assessed' }[]>
+}
+
+/** 回写后的 manifest 锚点（只声明本用例断言的字段）。 */
+type WrittenAnchor = { numeral: string; point3d: number[]; point2d: number[]; view?: string; visibility?: string }
+
+/** 回写后的 manifest 视图（只声明本用例断言的字段）。 */
+type WrittenView = { name: string; anchors: WrittenAnchor[]; warnings?: string[] }
+
+/**
+ * 录制 HLR 的假端口：按视图名与 3D 点查表，查不到即 `not_assessed`。
+ * 表来自签入 fixture，模拟一次真实 HLR（同一锚点在两个视图结论相反）。
+ */
+function recordedHlrProbe(): StructureVisibilityProbe {
+  const recorded = JSON.parse(
+    readFileSync(new URL('./fixtures/structure-hlr/two-view-occlusion.json', import.meta.url), 'utf8'),
+  ) as RecordedHlr
+  return (query) => {
+    const entries = recorded.views[query.view] ?? []
+    const hit = entries.find(entry => entry.point3d.length === query.point3d.length
+      && entry.point3d.every((value, index) => Math.abs(value - (query.point3d[index] ?? Number.NaN)) < 1e-9))
+    return hit?.visibility ?? 'not_assessed'
+  }
+}
+
+/** 假 FreeCAD 产物：按给定视图/锚点写出结构 manifest（其余字段取固定值）。 */
+function writeStructureManifest(
+  outputDir: string,
+  views: readonly { name: string; kind?: string; anchors?: readonly unknown[]; warnings?: readonly string[] }[],
+): void {
+  writeFileSync(join(outputDir, STRUCTURE_MANIFEST_FILENAME), JSON.stringify({
+    figureNumber: 1,
+    modelPaths: ['/abs/model.step'],
+    scale: 1,
+    showHidden: false,
+    generator: 'freecad-structure',
+    views: views.map((view, order) => ({
+      kind: 'view',
+      order,
+      path: join(outputDir, `fig1_${view.name}.svg`),
+      bbox: [0, 0, 10, 10],
+      ...view,
+    })),
+  }))
+}
+
+describe('renderStructureViews 逐视图可见性', () => {
+  /** 与 fixture 对应的锚点：立柱底面在 front 视图被底板挡住。 */
+  const ANCHOR = {
+    numeral: '100',
+    label: '立柱',
+    model: 0,
+    modelPath: '/abs/model.step',
+    point3d: [0, 0, 8],
+    point2d: [0, 0],
+  }
+
+  it('第二个视图被遮挡时回写 occluded 并告警，不静默通过', async () => {
+    const { exe } = fakeFreecad()
+    const outputDir = tempDir()
+    try {
+      const { runtime } = fakeSubprocess((spawnSpec) => {
+        writeStructureManifest(spawnSpec.cwd, [
+          { name: 'iso', anchors: [ANCHOR] },
+          { name: 'front', anchors: [{ ...ANCHOR, point2d: [5, 5] }], warnings: ['已有的视图警告'] },
+          // 普通视图可以没有锚点；放大视图没有锚点且不属于结构视图集合。
+          { name: 'top', anchors: [] },
+          { name: 'rear' },
+          { name: 'detail1', kind: 'detail', anchors: [] },
+        ])
+        return handleWith({ exitCode: 0, signal: null })
+      })
+      const result = await renderStructureViews(
+        runtime,
+        spec({ outputDir, views: ['iso', 'front'], callouts: [{ numeral: '100', point3d: [0, 0, 8], label: '立柱', model: 0 }], visibilityProbe: recordedHlrProbe() }),
+        { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS },
+      )
+      expect(result.ok).toBe(true)
+
+      const manifest = JSON.parse(readFileSync(join(outputDir, STRUCTURE_MANIFEST_FILENAME), 'utf8')) as {
+        views: WrittenView[]
+      }
+      const iso = manifest.views.find(view => view.name === 'iso')!
+      const front = manifest.views.find(view => view.name === 'front')!
+      // 同一个 3D 锚点、各自的二维投影：两个视图的结论互不继承。
+      expect(iso.anchors[0]).toMatchObject({ view: 'iso', visibility: 'visible', point3d: [0, 0, 8], point2d: [0, 0] })
+      expect(front.anchors[0]).toMatchObject({ view: 'front', visibility: 'occluded', point3d: [0, 0, 8], point2d: [5, 5] })
+      expect(front.warnings?.[0]).toBe('已有的视图警告')
+      expect(front.warnings?.some(note => note.includes('遮挡'))).toBe(true)
+      expect(iso.warnings ?? []).toEqual([])
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true })
+    }
+  })
+
+  it('没有 HLR 证据时每个锚点记 not_assessed 并告警，不把未核对读成通过', async () => {
+    const { exe } = fakeFreecad()
+    const outputDir = tempDir()
+    try {
+      const { runtime } = fakeSubprocess((spawnSpec) => {
+        writeStructureManifest(spawnSpec.cwd, [{ name: 'iso', anchors: [ANCHOR] }])
+        return handleWith({ exitCode: 0, signal: null })
+      })
+      const result = await renderStructureViews(
+        runtime,
+        spec({ outputDir, views: ['iso'], callouts: [{ numeral: '100', point3d: [0, 0, 8], label: '立柱', model: 0 }] }),
+        { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS },
+      )
+      expect(result.ok).toBe(true)
+
+      const manifest = JSON.parse(readFileSync(join(outputDir, STRUCTURE_MANIFEST_FILENAME), 'utf8')) as {
+        views: { anchors: { view?: string; visibility?: string }[]; warnings?: string[] }[]
+      }
+      expect(manifest.views[0]?.anchors[0]).toMatchObject({ view: 'iso', visibility: 'not_assessed' })
+      expect(manifest.views[0]?.warnings?.some(note => note.includes('未评估'))).toBe(true)
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true })
+    }
+  })
+
+  it('manifest 没有视图时原样写回，不凭缺少锚点报错', async () => {
+    const { exe } = fakeFreecad()
+    const outputDir = tempDir()
+    try {
+      const { runtime } = fakeSubprocess((spawnSpec) => {
+        writeFileSync(join(spawnSpec.cwd, STRUCTURE_MANIFEST_FILENAME), '{"modelPaths":["/abs/model.step"]}')
+        return handleWith({ exitCode: 0, signal: null })
+      })
+      const result = await renderStructureViews(runtime, spec({ outputDir }), { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      expect(result.ok).toBe(true)
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true })
+    }
+  })
+
+  it('manifest 不是合法 JSON 时可见性回写失败归入 render_failed', async () => {
+    const { exe } = fakeFreecad()
+    const outputDir = tempDir()
+    try {
+      const { runtime } = fakeSubprocess((spawnSpec) => {
+        writeFileSync(join(spawnSpec.cwd, STRUCTURE_MANIFEST_FILENAME), 'not json')
+        return handleWith({ exitCode: 0, signal: null })
+      })
+      const result = await renderStructureViews(runtime, spec({ outputDir }), { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      expect(result).toMatchObject({ ok: false, code: 'render_failed' })
+      expect((result as { error: string }).error).toContain('写入逐视图可见性失败')
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true })
+    }
+  })
+
+  it('可见性证据端口抛错时归入 render_failed 并回传原因', async () => {
+    const { exe } = fakeFreecad()
+    const outputDir = tempDir()
+    try {
+      const { runtime } = fakeSubprocess((spawnSpec) => {
+        writeStructureManifest(spawnSpec.cwd, [{ name: 'iso', anchors: [ANCHOR] }])
+        return handleWith({ exitCode: 0, signal: null })
+      })
+      const result = await renderStructureViews(
+        runtime,
+        spec({ outputDir, visibilityProbe: () => { throw new Error('HLR 无法判定') } }),
+        { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS },
+      )
+      expect(result).toMatchObject({ ok: false, code: 'render_failed' })
+      expect((result as { error: string }).error).toContain('HLR 无法判定')
     } finally {
       rmSync(outputDir, { recursive: true, force: true })
     }

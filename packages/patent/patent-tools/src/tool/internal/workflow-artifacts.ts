@@ -25,13 +25,16 @@ export type WorkflowArtifactInput = {
   ref: string
 }
 
+/** 工作流 state 制品名；附图证据与审批信封不是工作流输入。 */
+type WorkflowArtifactName = Exclude<ArtifactName, 'drawing_artifact' | 'figure_acceptance' | 'figure_review'>
+
 /**
  * 制品名 → 注入工作流上下文的 state 键。
  *
  * `oa_previous_claims` 同时供给 `previous_claims` 与 `claims`：`previous_claims`
  * 供 response-plan 比对，`claims` 只是调用方没有显式传入本轮权项时的回退。
  */
-const ARTIFACT_STATE_KEYS: Readonly<Record<ArtifactName, readonly string[]>> = {
+const ARTIFACT_STATE_KEYS: Readonly<Record<WorkflowArtifactName, readonly string[]>> = {
   claims_draft: ['claims'],
   oa_previous_claims: ['previous_claims', 'claims'],
   spec_draft: ['previous_specification'],
@@ -43,7 +46,7 @@ const ARTIFACT_STATE_KEYS: Readonly<Record<ArtifactName, readonly string[]>> = {
 }
 
 /** 制品名 → 产出阶段；索引不可读、元数据缺席时用于回执兜底。 */
-const ARTIFACT_PRODUCER_STAGES: Readonly<Record<ArtifactName, string>> = {
+const ARTIFACT_PRODUCER_STAGES: Readonly<Record<WorkflowArtifactName, string>> = {
   claims_draft: 'draft_claims',
   oa_previous_claims: 'draft_claims',
   spec_draft: 'draft_specification',
@@ -56,10 +59,15 @@ const ARTIFACT_PRODUCER_STAGES: Readonly<Record<ArtifactName, string>> = {
 
 const ARTIFACT_NAME_SET: ReadonlySet<string> = new Set(ARTIFACT_NAMES)
 
+/** 附图证据与审批信封只供成文复核，不能注入工作流 state。 */
+function isWorkflowArtifactName(name: string): name is WorkflowArtifactName {
+  return name !== 'drawing_artifact' && name !== 'figure_acceptance' && name !== 'figure_review'
+}
+
 /** 已解析制品：名字、内容 digest 与产出阶段。 */
 export type ResolvedArtifactReceipt = {
   /** 制品名。 */
-  name: ArtifactName
+  name: WorkflowArtifactName
   /** 内容 digest。 */
   digest: string
   /** 产出该制品的阶段 id。 */
@@ -69,7 +77,7 @@ export type ResolvedArtifactReceipt = {
 /** 因调用方显式入参优先而未注入的制品。 */
 export type OverriddenArtifactReceipt = {
   /** 制品名。 */
-  name: ArtifactName
+  name: WorkflowArtifactName
   /** 内容 digest。 */
   digest: string
 }
@@ -110,7 +118,7 @@ export async function resolveWorkflowArtifactInputs(
   const resolved: ResolvedArtifactReceipt[] = []
   const overridden: OverriddenArtifactReceipt[] = []
   const seenNames = new Set<string>()
-  const stateOwners = new Map<string, ArtifactName>()
+  const stateOwners = new Map<string, WorkflowArtifactName>()
   for (let index = 0; index < artifacts.length; index += 1) {
     const { name, ref } = readArtifactInput(artifacts[index], index)
     if (seenNames.has(name)) {
@@ -148,7 +156,7 @@ export async function resolveWorkflowArtifactInputs(
 }
 
 /** 校验一条制品入参的形状。 */
-function readArtifactInput(value: unknown, index: number): { name: string; ref: string } {
+function readArtifactInput(value: unknown, index: number): { name: WorkflowArtifactName; ref: string } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw invalid(`artifacts[${index}] 必须是 { name, ref } 对象。`)
   }
@@ -164,16 +172,24 @@ function readArtifactInput(value: unknown, index: number): { name: string; ref: 
   if (!ARTIFACT_NAME_SET.has(name)) {
     throw invalid(`artifacts[${index}].name "${name}" 不在白名单：${ARTIFACT_NAMES.join('、')}。`)
   }
+  if (!isWorkflowArtifactName(name)) {
+    throw invalid(`artifacts[${index}].name "${name}" 是附图证据制品，只能由成文复核读取，不能作为工作流输入。`)
+  }
   return { name, ref }
 }
 
 /** 解析 ref，并把存储层的格式错误转换成工具错误。 */
-function parseReference(ref: string, index: number, name: string): { name: ArtifactName; digest: string } {
+function parseReference(ref: string, index: number, name: string): { name: WorkflowArtifactName; digest: string } {
+  let parsed: { name: ArtifactName; digest: string }
   try {
-    return parseArtifactRef(ref)
+    parsed = parseArtifactRef(ref)
   } catch (error) {
     throw artifactFailure(error, index, name, ref)
   }
+  if (!isWorkflowArtifactName(parsed.name)) {
+    throw invalid(`artifacts[${index}].ref "${ref}" 是附图证据制品，不能作为工作流输入。`)
+  }
+  return { name: parsed.name, digest: parsed.digest }
 }
 
 /** 按 ref 读取正文，并把存储层错误转换成工具错误。 */

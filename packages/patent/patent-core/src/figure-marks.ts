@@ -18,6 +18,11 @@ export type NameNumeralPair = {
   readonly form: 'bracketed' | 'bare'
 }
 
+/** 「名称 + 数字」对及其在原文中的起始偏移（0 起）。 */
+export type NameNumeralPairMatch = NameNumeralPair & {
+  readonly offset: number
+}
+
 /**
  * 回看窗口（字符）：须容纳最长前缀（`formula `、`实施例`）。窗口写小了英文
  * 前缀会整类失效，而规则本身看着仍然正确。
@@ -148,18 +153,40 @@ function isBareBoundary(after: string): boolean {
  * @returns 按出现顺序排列的名称/标号对（可能为空）。
  */
 export function extractNameNumeralPairs(text: string): NameNumeralPair[] {
-  const pairs: NameNumeralPair[] = []
+  return collectPairMatches(text).map(({ pair }) => pair)
+}
+
+/**
+ * 抽取「名称 + 数字」对，并返回每一对在原文中的起始偏移。
+ *
+ * 结果按原文位置排序；正文语义抽取需要用它恢复同一句里部件出现的先后。
+ * @param text - 说明书或权利要求正文。
+ * @returns 按偏移升序排列的名称/标号对与偏移（可能为空）。
+ */
+export function extractNameNumeralPairMatches(text: string): NameNumeralPairMatch[] {
+  return collectPairMatches(text)
+    .map(({ pair, offset }) => ({ ...pair, offset }))
+    .sort((left, right) => left.offset - right.offset)
+}
+
+/**
+ * 收集两种写法的匹配；保持旧 API 的括号形在前、裸形在后顺序。
+ * @param text - 待抽取的全文。
+ * @returns 名称/标号对与匹配偏移。
+ */
+function collectPairMatches(text: string): { pair: NameNumeralPair; offset: number }[] {
+  const matches: { pair: NameNumeralPair; offset: number }[] = []
   for (const match of text.matchAll(BRACKETED_PAIR)) {
     const pair = readCandidate(match, text)
     if (pair === undefined) continue
-    pairs.push({ ...pair, form: 'bracketed' })
+    matches.push({ pair: { ...pair, form: 'bracketed' }, offset: matchOffset(match) })
   }
   for (const match of text.matchAll(BARE_PAIR)) {
     const pair = readCandidate(match, text)
     if (pair === undefined) continue
     if (!isBareBoundary(text.slice(matchOffset(match) + match[0].length))) continue
     if (STANDARD_PART_NAME.test(pair.name) && pair.numeral.length >= 4) continue
-    pairs.push({ ...pair, form: 'bare' })
+    matches.push({ pair: { ...pair, form: 'bare' }, offset: matchOffset(match) })
   }
-  return pairs
+  return matches
 }

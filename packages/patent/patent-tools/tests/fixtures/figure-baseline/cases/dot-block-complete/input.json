@@ -1,0 +1,53 @@
+{
+  "figure_type": "block_diagram",
+  "figure_number": 3,
+  "invention_name": "一种温度控制装置",
+  "view_name": "系统组成",
+  "blocks": [
+    {
+      "id": "sensor",
+      "label": "温度传感器",
+      "type": "input"
+    },
+    {
+      "id": "ctrl",
+      "label": "控制单元",
+      "type": "process"
+    },
+    {
+      "id": "store",
+      "label": "参数存储器",
+      "type": "storage"
+    },
+    {
+      "id": "out",
+      "label": "显示装置",
+      "type": "output"
+    }
+  ],
+  "connections": [
+    {
+      "from": "sensor",
+      "to": "ctrl",
+      "label": "温度信号"
+    },
+    {
+      "from": "ctrl",
+      "to": "out",
+      "label": "显示信号"
+    },
+    {
+      "from": "store",
+      "to": "ctrl",
+      "label": "阈值"
+    }
+  ],
+  "numerals": {
+    "sensor": "100",
+    "ctrl": "102",
+    "store": "104",
+    "out": "106"
+  },
+  "leader_lines": true,
+  "persist_index": false
+}

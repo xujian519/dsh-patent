@@ -21,8 +21,13 @@ const HATCH_GROUP_ATTRIBUTE = 'data-dsh-hatch-group'
  * 可读性；「净距」判据必须排除它，否则工具自己画的每条引线都会被报成贴线。
  */
 const ROLE_ATTRIBUTE = 'data-dsh-role'
+/** 标号与引线共享的标注组属性名（见 `leader-line.ts` 的 `leaderLineFragment`）。 */
+const ANNOTATION_ID_ATTRIBUTE = 'data-annotation-id'
 /** 引线的角色取值。 */
 export const LEADER_ROLE = 'leader'
+
+/** 端子（圆点或箭头）的角色取值；端子不是图线，不参与引线角度与文字贯穿判定。 */
+export const TERMINAL_ROLE = 'terminal'
 const DEFAULT_STROKE_WIDTH = 1
 /**
  * SVG 未声明 `font-size` 时的初值（用户单位，即 CSS 的 `medium` = 16 px）。
@@ -75,6 +80,8 @@ type Shape = {
   readonly hatchGroup?: number
   /** `data-dsh-role`：绘图侧标注的线段角色；{@link LEADER_ROLE} 表示引线。 */
   readonly role?: string
+  /** `data-annotation-id`：标号、引线与辅助文字共享的标注组；未标注时 undefined。 */
+  readonly annotationId?: string
   /** 该元素的不透明填充是否遮挡其下已绘制的图元（白填充）。 */
   readonly occludes: boolean
   /**
@@ -107,6 +114,8 @@ export type ScannedText = {
    * 落版页使用 `caption`；旧 SVG 的 `sheet-number` 仍被识别。
    */
   readonly role?: string
+  /** `data-annotation-id`：与引线共享的标注组；未标注时 undefined。 */
+  readonly annotationId?: string
   /** 所属语义分组（{@link ScanGroup}）；无分组时为 undefined。 */
   readonly group?: ScanGroup
 }
@@ -118,6 +127,10 @@ export type DrawnSegment = {
   readonly order: number
   /** 所属图形被标注为引线（{@link ROLE_ATTRIBUTE}）。 */
   readonly leader: boolean
+  /** 所属图形被标注为端子（{@link TERMINAL_ROLE}）；端子是实心符号，不算图线。 */
+  readonly terminal: boolean
+  /** `data-annotation-id`：与标号共享的标注组；未标注时 undefined。 */
+  readonly annotationId?: string
   /** 所属语义分组（{@link ScanGroup}）；无分组时为 undefined。 */
   readonly group?: ScanGroup
 }
@@ -878,6 +891,7 @@ function groupKindOf(className: string | undefined): 'node' | 'edge' | undefined
 function textEntry(content: string, tag: string, frame: Frame): ScannedText {
   const anchor: Point = [num(tag, 'x') ?? 0, num(tag, 'y') ?? 0]
   const role = attr(tag, ROLE_ATTRIBUTE)
+  const annotationId = attr(tag, ANNOTATION_ID_ATTRIBUTE)
   return {
     content,
     box: glyphBox(content, anchor, frame.fontSizeUser, frame.textAnchor),
@@ -885,6 +899,7 @@ function textEntry(content: string, tag: string, frame: Frame): ScannedText {
     baseline: mapPoint(frame.matrix, anchor),
     textAnchor: frame.textAnchor,
     ...(role === undefined ? {} : { role }),
+    ...(annotationId === undefined ? {} : { annotationId }),
     ...(frame.group === undefined ? {} : { group: frame.group }),
   }
 }
@@ -1030,6 +1045,7 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
     const dashPattern = dashPatternUser(styled(tag, 'stroke-dasharray'))
     const hatchGroup = hatchGroupValue(attr(tag, HATCH_GROUP_ATTRIBUTE))
     const role = attr(tag, ROLE_ATTRIBUTE)
+    const annotationId = attr(tag, ANNOTATION_ID_ATTRIBUTE)
     shapes.push({
       subpaths: geometry.subpaths.map(subpath => ({
         points: subpath.points.map(point => mapPoint(frame.matrix, point)),
@@ -1041,6 +1057,7 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
       ...(dashPattern === undefined ? {} : { dashPatternMm: dashPattern.map(value => value * scale) }),
       ...(hatchGroup === undefined ? {} : { hatchGroup }),
       ...(role === undefined ? {} : { role }),
+      ...(annotationId === undefined ? {} : { annotationId }),
       occludes: frame.occludes,
       order: orderCount,
       ...(frame.group === undefined ? {} : { group: frame.group }),

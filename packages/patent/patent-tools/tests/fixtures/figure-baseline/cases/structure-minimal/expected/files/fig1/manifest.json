@@ -1,0 +1,46 @@
+{
+  "figureNumber": 1,
+  "modelPaths": [
+    "<fixtures>/structure-bracket.step"
+  ],
+  "scale": 1,
+  "showHidden": false,
+  "generator": "freecad-structure",
+  "views": [
+    {
+      "name": "front",
+      "kind": "view",
+      "order": 0,
+      "path": "<tmp>/out/fig1/fig1_front.svg",
+      "bbox": [
+        -26,
+        -18,
+        52,
+        36
+      ],
+      "anchors": [],
+      "parts": [
+        {
+          "index": 0,
+          "bbox3d": [
+            -20,
+            -12,
+            0,
+            40,
+            24,
+            24
+          ],
+          "volume": 9489.5574,
+          "bounds": [
+            -20,
+            -12,
+            40,
+            24
+          ]
+        }
+      ],
+      "warnings": [],
+      "exploded": false
+    }
+  ]
+}

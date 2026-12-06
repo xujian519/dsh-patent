@@ -3982,6 +3982,11 @@ export interface Config {
    * 默认 `warning`，下一版本改为 `error`。
    */
   figureCaptionGate: FigureCaptionGate
+  /**
+   * 附图证据门禁档位：给出 `acceptance_ref` 时，`off` 不重算、`warning` 记入结果、
+   * `error` 在缺少能力提供方或复核不一致时拒绝成文。默认 `warning`，正式档应设为 `error`。
+   */
+  figureEvidenceGate: FigureEvidenceGate
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
 }
@@ -3991,6 +3996,12 @@ export interface Config {
  * `error` 拒绝成文。
  */
 export type FigureCaptionGate = 'off' | 'warning' | 'error'
+
+/**
+ * 附图证据门禁档位：`off` 不读取验收记录；`warning` 把复核结论记入结果提示；
+ * `error` 在缺少能力提供方、证据不一致或审批不成立时拒绝成文。
+ */
+export type FigureEvidenceGate = 'off' | 'warning' | 'error'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-filing -->
 
@@ -4379,6 +4390,12 @@ export interface Config {
   figureIndexFile?: string
   /** 附图标记表文件（作用域级权威标号源）。绝对路径原样使用；相对路径以及缺省的 `.sati/figure-numerals.json` 相对于 `sandboxPolicy.workspaceRoot`。 */
   figureNumeralsFile?: string
+  /**
+   * 所级体例目录：`<office>.yml` 是所级基准，其余 YAML 是可被 `extends` 引用的体例。
+   * 绝对路径原样使用；相对路径以及缺省的 `data/figure-styles` 相对于
+   * `sandboxPolicy.workspaceRoot`。缺省目录不存在时只用内置基线；显式配置的目录不可读时体例解析失败。
+   */
+  figureStyleDir?: string
   /** 化学结构索引文件。绝对路径原样使用；相对路径以及缺省的 `.sati/chemistry-index.json` 相对于 `sandboxPolicy.workspaceRoot`。没有工作区根时插件加载失败。 */
   chemistryIndexFile?: string
   /** Graphviz dot 可执行路径覆盖；默认自动探测（候选路径 + PATH）。 */
@@ -4468,6 +4485,13 @@ export interface Config {
    * schema 拒绝。
    */
   figureMinSheetFillRatio?: number
+  /**
+   * 实际字体文件路径；正式 PDIR v2 artifact 的可复现性依赖逐文件摘要。
+   *
+   * 只记录部署实际使用的字体文件，不接受 family 名称代替文件。任一文件不可读时
+   * 插件加载失败；缺省时 artifact 的可复现性检查保持 `not_assessed`，正式门禁拒绝。
+   */
+  figureFontFiles?: string[]
   /** Inkscape 可执行路径覆盖；默认自动探测（候选路径 + PATH）。仅 figureTextToPath 使用（两个附图生成工具共用同一端口）。 */
   inkscapeExecutable?: string
   /** Inkscape 单次文字转路径超时（毫秒）；默认 30000。仅 figureTextToPath 使用。 */
@@ -4479,6 +4503,24 @@ export interface Config {
    * 开启时任何运行方式都拒绝 `approveStageIds`，后台运行不能靠自报列表绕过审批门。
    */
   approveStageGates?: boolean
+  /**
+   * 附图审批 receipt 的签发方标识。`record_figure_review` 用它写入 `issuer`，
+   * 审批校验只接受部署配置的可信签发方；未配置时该工具报 `setup_required`，
+   * 模型输入不能覆盖。它是部署身份，不是密钥。
+   */
+  figureApprovalIssuer?: string
+  /**
+   * 附图审批 receipt 的部署签名密钥。给出时 `record_figure_review` 用 HMAC-SHA256
+   * 签名 receipt，校验方拒绝缺失或签名不符的信封。密钥必须放在模型不可读的部署
+   * 配置里（环境变量或工作区外的配置），不能写进案卷或工作区文件。
+   */
+  figureApprovalKey?: string
+  /**
+   * 在插件的服务领域内发布 `patentFigureCapabilities`，供同一领域内的
+   * `patent-filing` 在成文前重算附图证据。未发布时成文按 `figureEvidenceGate`
+   * 报 `setup_required` 或提示。默认不发布，与只注册工具的部署保持兼容。
+   */
+  provideFigureCapabilities?: boolean
   /** 个人工作台 API 基址覆盖；缺省在 web 组合内自动取本进程 webServer 端口。 */
   workbenchBaseUrl?: string
   /**
@@ -4510,6 +4552,14 @@ export interface Config {
    * 标号图型使用的下限一致。设 0 关闭净距外扩（只判零重叠）。
    */
   figureLeaderClearanceMm?: number
+  /**
+   * 引线非部件端到标号文字框边的源图净距（毫米）；缺省不设置时不判定。显式设置后
+   * 放置期按它定位标号，渲染复核按它 ± 容差判定。与 `figureLeaderClearanceMm`
+   * （引线避让图元的净距）是两个独立判据。
+   */
+  figureLeaderLabelGapMm?: number
+  /** 源图标号净距容差（毫米）；缺省 0.2，仅在设置 `figureLeaderLabelGapMm` 后参与判定。 */
+  figureLeaderLabelGapToleranceMm?: number
   /** 引线放置冲突时每次向外推的步长（毫米）；默认 2。必须为非负数。 */
   figureLeaderPushStepMm?: number
   /** 引线向外推的距离上限（毫米）；默认 30，超出即换方向、换斜向或退化为内嵌标号。 */

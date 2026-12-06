@@ -203,6 +203,27 @@ describe('buildStructureScript', () => {
     expect(payload.callouts).toEqual([{ numeral: '103', point3d: null, label: '底板', model: 0 }])
   })
 
+  it('manifest 锚点记录视图名与缺省可见性，等待渲染器回写 HLR 证据', () => {
+    const script = buildStructureScript(params())
+    // 脚本没有逐视图消隐结论：先记 not_assessed，绝不把未核对写成可见。
+    expect(script).toContain('def callout_fragments(project_point, canvas_extent, part_rects, view_name):')
+    expect(script).toContain('"view": view_name,')
+    expect(script).toContain('"visibility": "not_assessed",')
+  })
+
+  it('结构线稿按 mechanical.structure 默认规则画圆点端子', () => {
+    const script = buildStructureScript(params({ callouts: [{ numeral: '100', point3d: [0, 0, 8] }] }))
+    expect(extractPayload(script).terminal).toEqual({
+      style: 'dot',
+      dotDiameterMm: 1,
+      arrowLengthMm: 3,
+      arrowWidthMm: 1,
+    })
+    expect(script).toContain('TERMINAL_STYLE = TERMINAL["style"]')
+    expect(script).toContain('data-dsh-role="terminal"')
+    expect(script).toContain('terminal_fragment(anchor_x, anchor_y, dir_x, dir_y)')
+  })
+
   it('局部放大：payload 带窗口、文件名按序号，脚本用实测属性接线', () => {
     const script = buildStructureScript(params({
       views: ['front'],

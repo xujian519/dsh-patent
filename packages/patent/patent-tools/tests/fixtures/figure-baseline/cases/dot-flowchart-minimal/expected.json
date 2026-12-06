@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "flowchart",
+    "figureDescription": "图1是本发明实施例提供的流程图；图中：100-开始，102-结束。",
+    "numeralMap": [
+      {
+        "componentId": "start",
+        "label": "开始",
+        "numeral": "100",
+        "figure": 1
+      },
+      {
+        "componentId": "end",
+        "label": "结束",
+        "numeral": "102",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "开始",
+        "kind": "unknown",
+        "description": "开始"
+      },
+      {
+        "refNumber": "102",
+        "name": "结束",
+        "kind": "unknown",
+        "description": "结束"
+      }
+    ],
+    "connections": [],
+    "warnings": [],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "cf49cf53b2b4a66d5453fa909ba44726877fb8c04350d7baedb98bafcfd049d4"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "cf49cf53b2b4a66d5453fa909ba44726877fb8c04350d7baedb98bafcfd049d4"
+    }
+  ]
+}

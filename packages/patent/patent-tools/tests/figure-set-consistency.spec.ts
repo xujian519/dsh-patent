@@ -60,11 +60,12 @@ describe('checkFigureSetConsistency', () => {
     const report = checkFigureSetConsistency([
       { figureNumber: 2, components: [{ refNumber: '10', name: '壳体' }] },
       { figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] },
-    ])
+    ], '壳体(10)')
     expect(report.figureCount).toBe(2)
     expect(report.numericComponents).toEqual({ 10: { name: '壳体', figureNumbers: [1, 2] } })
     expect(report.conflicts).toEqual([])
     expect(report.warnings).toEqual([])
+    expect(report.status).toBe('passed')
     expect(report.consistent).toBe(true)
     expect(report.summary).toContain('跨图一致性检查通过')
   })
@@ -114,11 +115,12 @@ describe('checkFigureSetConsistency', () => {
     expect(report.numericComponents['10']?.name).toBe('壳体')
   })
 
-  it('没有附图时不判图号连续性', () => {
+  it('没有附图时不判图号连续性，状态为不适用', () => {
     const report = checkFigureSetConsistency([])
     expect(report.figureCount).toBe(0)
     expect(report.missingFigureNumbers).toEqual([])
-    expect(report.consistent).toBe(true)
+    expect(report.status).toBe('not_applicable')
+    expect(report.consistent).toBe(false)
     expect(report.summary).toContain('附图 0 张')
   })
 
@@ -131,12 +133,14 @@ describe('checkFigureSetConsistency', () => {
     expect(report.numericComponents['10']?.name).toBe('')
   })
 
-  it('忽略非数字标记与超过四位的数字', () => {
+  it('忽略非数字标记与超过四位的数字，正文也无数字引用时标号对齐不适用', () => {
     const report = checkFigureSetConsistency([
       { figureNumber: 1, components: [{ refNumber: 'R1', name: '电阻' }, { refNumber: '10000', name: '件号' }] },
-    ])
+    ], '电阻R1与R2串联')
     expect(report.numericComponents).toEqual({})
+    expect(report.status).toBe('passed')
     expect(report.consistent).toBe(true)
+    expect(report.summary).toContain('数字标号对齐不适用')
   })
 
   it('接受四位标号与字母后缀标号', () => {
@@ -164,6 +168,7 @@ describe('checkFigureSetConsistency', () => {
     ])
     expect(report.missingFigureNumbers).toEqual([2])
     expect(report.warnings[0]).toContain('缺失图号：2')
+    expect(report.status).toBe('failed')
     expect(report.consistent).toBe(false)
   })
 
@@ -183,11 +188,41 @@ describe('checkFigureSetConsistency', () => {
       '电阻R1的阻值为10(欧姆)',
     )
     expect(report.missingRefs).toEqual([])
+    expect(report.status).toBe('passed')
     expect(report.consistent).toBe(true)
   })
 
-  it('未给权利要求文本时不做对齐', () => {
+  it('未给权利要求文本时对齐未评估，不得显示通过', () => {
     const report = checkFigureSetConsistency([{ figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] }])
     expect(report.missingRefs).toEqual([])
+    expect(report.status).toBe('not_assessed')
+    expect(report.consistent).toBe(false)
+    expect(report.summary).toContain('权利要求/说明书对齐未评估')
+  })
+
+  it('正文没有数字标号引用时对齐无缺项', () => {
+    const report = checkFigureSetConsistency(
+      [{ figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] }],
+      '电阻R1与R2串联',
+    )
+    expect(report.status).toBe('passed')
+  })
+
+  it('图面只有非数字标号、正文引用数字标号时对齐未评估', () => {
+    const report = checkFigureSetConsistency(
+      [{ figureNumber: 1, components: [{ refNumber: 'R1', name: '电阻' }] }],
+      '壳体(10)与电阻R1连接',
+    )
+    expect(report.status).toBe('not_assessed')
+    expect(report.consistent).toBe(false)
+  })
+
+  it('明确缺陷与未量测并存时总状态为失败', () => {
+    const report = checkFigureSetConsistency([
+      { figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] },
+      { figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }] },
+    ])
+    expect(report.status).toBe('failed')
+    expect(report.duplicateFigureNumbers).toEqual([1])
   })
 })

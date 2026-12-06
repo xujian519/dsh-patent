@@ -1,0 +1,9 @@
+{
+  "ok": false,
+  "error": {
+    "name": "PatentToolError",
+    "code": "invalid_tool_input",
+    "message": "sequence_diagram 输入校验失败：第 1 条消息的终点不是已声明的参与者：missing"
+  },
+  "files": []
+}

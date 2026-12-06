@@ -1,0 +1,408 @@
+/**
+ * 生成侧的 PDIR 制品构建：规范化输入 → PDIR-S → 说明书证据 → 语义审批 → PDIR-G → SVG → v2 artifact。
+ *
+ * 正式交付只接受这条通路：输入先编译成案件级语义，证据从说明书逐对象挂回，语义审批
+ * 覆盖完整 PDIR-S，几何由 Solver 写出，SVG 只从 PDIR-G 序列化。任何一步失败都不产生
+ * 部分制品，也不把旧 SVG 当作几何来源。
+ * @module @deepseek-ai/dsh-patent-tools/figure/pdir/artifact-build
+ */
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
+import {
+  artifactRef,
+  canonicalJson,
+  contentDigest,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
+import type {
+  ApprovalReceiptVerifier,
+  CaseId,
+  DrawingArtifact,
+  DrawingArtifactEngine,
+  DrawingStyleRef,
+  FigureId,
+  PdirGeometry,
+  PdirSemantic,
+  PdirIssue,
+  RendererAdapterId,
+  SourceContentRef,
+} from '@deepseek-ai/dsh-patent-core'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import type { ResolvedStyle } from '../drawing-style.ts'
+import { buildApprovedDrawingArtifactV2 } from '../artifact.ts'
+import type { DrawingArtifactV2BuildInput } from '../artifact.ts'
+import { approveSemanticPdir } from '../semantics/approval.ts'
+import { caseSemanticDigest } from './expectation.ts'
+import { compilePdir } from './compile.ts'
+import { attachSpecificationEvidence } from './evidence-supply.ts'
+import type { MissingEvidenceObject } from './evidence-supply.ts'
+import { renderPdirGeometry } from '../annotation/render.ts'
+import { requirePdirPlugin } from './compile.ts'
+import { solveFigure } from '../solver/solve.ts'
+import { solveGraphvizFigure } from '../solver/graphviz.ts'
+import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
+import { layoutProviderFor } from '../solver/providers/index.ts'
+import { PatentToolError } from '../../error.ts'
+
+/** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
+export const PDIR_ARTIFACT_ENGINE_VERSION = '1'
+
+/** 准备阶段的输入。 */
+export type PreparePdirFigureInput = {
+  readonly caseId: CaseId
+  readonly figureNumber: number
+  /** `generate_patent_figure` 写出的规范化输入；必须含 `figure_type`。 */
+  readonly figureInput: Readonly<Record<string, JsonValue>>
+  readonly typeId: string
+  /** 申请类型；缺省 `invention`。 */
+  readonly applicationType?: 'invention' | 'utility_model'
+  /** 说明书全文与稳定来源引用；缺省时所有对象都没有证据。 */
+  readonly specification?: {
+    readonly text: string
+    readonly sourceRef: string
+  }
+}
+
+/** 准备阶段的结果；不写盘、不审批。 */
+export type PreparedPdirFigure = {
+  readonly pdir: PdirSemantic
+  readonly figureId: FigureId
+  readonly typeId: string
+  readonly semanticDigest: string
+  readonly missing: readonly MissingEvidenceObject[]
+  readonly issues: readonly PdirIssue[]
+}
+
+/**
+ * 编译 PDIR-S 并挂回说明书证据。
+ * @param input - 案件、图号、规范化输入与可选说明书。
+ * @returns PDIR-S、图 id、语义摘要与证据缺口。
+ * @throws PatentToolError 输入没有可用图型、图型未登记编译插件或编译失败时。
+ */
+export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFigure {
+  if (typeof input.figureInput.figure_type !== 'string' || input.figureInput.figure_type === '') {
+    throw new PatentToolError('invalid_tool_input', 'figure_input 缺少 figure_type；请先由 generate_patent_figure 写出规范化输入', { tool: 'build_pdir_figure_artifact' })
+  }
+  const figureId = `fig-${String(input.figureNumber)}` as FigureId
+  let pdir: PdirSemantic
+  try {
+    pdir = compilePdir({
+      caseId: input.caseId,
+      applicationType: input.applicationType ?? 'invention',
+      figures: [{
+        figureId,
+        figureNumber: input.figureNumber,
+        typeId: input.typeId,
+        input: input.figureInput,
+      }],
+    })
+  } catch (error) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      /* v8 ignore next -- 编译插件只抛 Error；非 Error 是运行时缺陷。 */
+      `PDIR 编译失败：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  const supplied = input.specification === undefined
+    ? { pdir, missing: allObjectsMissing(pdir), issues: [] as readonly PdirIssue[] }
+    : attachSpecificationEvidence(pdir, {
+      specification: input.specification.text,
+      sourceRef: input.specification.sourceRef,
+    })
+  return {
+    pdir: supplied.pdir,
+    figureId,
+    typeId: input.typeId,
+    semanticDigest: caseSemanticDigest(supplied.pdir),
+    missing: supplied.missing,
+    issues: supplied.issues,
+  }
+}
+
+/** 没有说明书时，把所有待检查对象列入缺口。 */
+function allObjectsMissing(pdir: PdirSemantic): MissingEvidenceObject[] {
+  return [
+    ...pdir.document.components.map(component => ({
+      kind: 'component' as const,
+      id: String(component.id),
+      label: `部件 ${String(component.id)}`,
+    })),
+    ...pdir.document.relations.map(relation => ({
+      kind: 'relation' as const,
+      id: String(relation.id),
+      label: `关系 ${String(relation.id)}`,
+    })),
+    ...pdir.figures.flatMap(figure => [
+      ...figure.views.map(view => ({
+        kind: 'view' as const,
+        id: String(view.id),
+        label: `图 ${String(figure.number)} 视图 ${String(view.id)}`,
+      })),
+      ...figure.annotations.map(annotation => ({
+        kind: 'annotation' as const,
+        id: String(annotation.id),
+        label: `图 ${String(figure.number)} 标注 ${String(annotation.id)}`,
+      })),
+    ]),
+  ]
+}
+
+/** 构建阶段的输入。 */
+export type BuildPdirFigureArtifactInput = PreparePdirFigureInput & {
+  readonly caseDir: string
+  readonly outputDir: string
+  readonly filename: string
+  readonly style: ResolvedStyle
+  readonly fontName: string
+  readonly fontPt?: number
+  /** DOT 布局引擎（Graphviz 图型使用）。 */
+  readonly dotEngine: string
+  readonly fontFiles: readonly { readonly family: string; readonly sha256: string }[]
+  readonly receiptRef: string
+  readonly approvals: ApprovalReceiptVerifier
+  /** 把 DOT 渲染为 Graphviz `json` 布局文本；仅 Graphviz 图型需要。 */
+  readonly renderLayout?: (dot: string, engine: string) => Promise<string>
+}
+
+/** 构建结果；artifact 已写入案卷的内容寻址存储。 */
+export type BuiltPdirFigureArtifact = {
+  readonly artifact: DrawingArtifact
+  readonly artifactRef: string
+  readonly figureId: FigureId
+  readonly figureNumber: number
+  readonly semanticDigest: string
+  readonly svgText: string
+  readonly svgSha256: string
+  readonly svgPath: string
+  readonly inputPath: string
+  readonly geometryPath: string
+  readonly geometrySha256: string
+}
+
+/**
+ * 从规范化输入构建可正式交付的 v2 artifact。
+ *
+ * 语义 receipt 必须覆盖包含证据的 PDIR-S；几何由 Solver 重算，SVG 只由 PDIR-G
+ * 序列化。输入、PDIR-G 与 SVG 都写入案卷的 `figure-sources/`，作为可重读证据。
+ * @param input - 编译、审批、求解与写出所需参数。
+ * @returns 新 artifact、引用与交付证据路径。
+ * @throws PatentToolError 图型没有 PDIR 求解器、布局渲染失败或证据缺失时。
+ * @throws FigureCapabilityError 语义审批未通过时。
+ */
+export async function buildPdirFigureArtifact(
+  input: BuildPdirFigureArtifactInput,
+): Promise<BuiltPdirFigureArtifact> {
+  const prepared = preparePdirFigure(input)
+  if (prepared.missing.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `正式构建要求每个对象都有说明书证据；仍缺 ${String(prepared.missing.length)} 项：${prepared.missing
+        .slice(0, 8)
+        .map(item => item.label)
+        .join('、')}${prepared.missing.length > 8 ? '…' : ''}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  const approvals = { caseDir: input.caseDir, receiptRef: input.receiptRef, approvals: input.approvals }
+  const approvedPdir = await approveSemanticPdir(prepared.pdir, approvals)
+  const figure = requireFigure(approvedPdir, prepared.figureId)
+  const provider = layoutProviderFor(input.typeId)
+  let geometry: PdirGeometry
+  if (provider !== undefined) {
+    geometry = solveFigure(approvedPdir, prepared.figureId, provider)
+  } else {
+    const source = graphvizLayoutSourceFor(input.typeId)
+    if (source === undefined) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `图型 ${input.typeId} 没有 PDIR 求解器；原始 DOT 与内置模板不支持正式 artifact`,
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
+    const renderLayout = input.renderLayout
+    if (renderLayout === undefined) {
+      throw new PatentToolError(
+        'setup_required',
+        'Graphviz 图型需要宿主注入 json 布局渲染器；当前部署未接线',
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
+    geometry = await solveGraphvizFigure(
+      approvedPdir,
+      prepared.figureId,
+      { fontName: input.fontName, ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }) },
+      dot => renderLayout(dot, input.dotEngine),
+    )
+  }
+
+  const svgText = renderPdirGeometry(geometry, figure, input.style.style)
+  const svgSha256 = sha256Hex(svgText)
+  const geometryText = canonicalJson(geometry)
+  const geometrySha256 = sha256Hex(geometryText)
+  const sourceDir = join(input.caseDir, 'figure-sources')
+  await mkdir(sourceDir, { recursive: true })
+  const inputPath = join(sourceDir, `fig${String(input.figureNumber)}.input.json`)
+  const inputText = canonicalJson({ figure_number: input.figureNumber, ...input.figureInput })
+  const inputSha256 = sha256Hex(inputText)
+  const geometryPath = join(sourceDir, `fig${String(input.figureNumber)}.geometry.json`)
+  const svgSourcePath = join(sourceDir, `fig${String(input.figureNumber)}.svg`)
+  await Promise.all([
+    writeFile(inputPath, inputText, 'utf8'),
+    writeFile(geometryPath, geometryText, 'utf8'),
+    writeFile(svgSourcePath, svgText, 'utf8'),
+  ])
+  /* v8 ignore else -- 正式构建要求每个对象都有证据；缺说明书时已在写入前拒绝。 */
+  if (input.specification !== undefined) {
+    const specPath = join(input.caseDir, input.specification.sourceRef)
+    await mkdir(dirname(specPath), { recursive: true })
+    await writeFile(specPath, input.specification.text, 'utf8')
+  }
+  await mkdir(input.outputDir, { recursive: true })
+  const svgPath = join(input.outputDir, `${input.filename}.pdir.svg`)
+  await writeFile(svgPath, svgText, 'utf8')
+
+  const engine: DrawingArtifactEngine = {
+    renderer: engineRenderer(input.typeId),
+    ...(provider === undefined ? { flavor: 'wasm' as const } : {}),
+    version: PDIR_ARTIFACT_ENGINE_VERSION,
+    environment: {
+      fontFiles: [...input.fontFiles],
+      platform: process.platform,
+    },
+  }
+  const styleRef: DrawingStyleRef = {
+    id: input.style.style.id,
+    version: input.style.style.version,
+    digest: input.style.digest,
+    chain: input.style.chain,
+    overrides: input.style.overrides,
+  }
+  const supportingEvidence: SourceContentRef[] = [
+    { ref: relative(input.caseDir, inputPath), sha256: inputSha256, mediaType: 'application/json' },
+    { ref: relative(input.caseDir, svgSourcePath), sha256: svgSha256, mediaType: 'image/svg+xml' },
+  ]
+  const buildInput: DrawingArtifactV2BuildInput = {
+    pdir: approvedPdir,
+    figureId: prepared.figureId,
+    styleRef,
+    engine,
+    configDigest: contentDigest({
+      typeId: input.typeId,
+      styleDigest: input.style.digest,
+      fontName: input.fontName,
+      ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
+      dotEngine: input.dotEngine,
+    }),
+    ruleVersion: PDIR_ARTIFACT_ENGINE_VERSION,
+    chain: { checkedSvgSha256: svgSha256, deliveredSvgSha256: svgSha256 },
+    supportingEvidence,
+    geometryContent: {
+      ref: relative(input.caseDir, geometryPath),
+      sha256: geometrySha256,
+      mediaType: 'application/json',
+    },
+  }
+  const artifact = await buildApprovedDrawingArtifactV2(buildInput, approvals)
+  const ref = artifactRef(artifact)
+  const stored = await putContentAddressed(input.caseDir, 'drawing_artifact', canonicalJson(artifact))
+  /* v8 ignore next -- 内容寻址存储与 artifactRef 使用同一 canonical JSON 摘要。 */
+  if (stored.ref !== ref) {
+    throw new PatentToolError('tool_execution_failed', `artifact 引用不一致：${ref} / ${stored.ref}`, { tool: 'build_pdir_figure_artifact' })
+  }
+  return {
+    artifact,
+    artifactRef: ref,
+    figureId: prepared.figureId,
+    figureNumber: input.figureNumber,
+    semanticDigest: prepared.semanticDigest,
+    svgText,
+    svgSha256,
+    svgPath,
+    inputPath,
+    geometryPath,
+    geometrySha256,
+  }
+}
+
+/** 按图型选择 artifact 的渲染器标识。 */
+function engineRenderer(typeId: string): RendererAdapterId {
+  return graphvizLayoutSourceFor(typeId) === undefined ? 'svg-emitter' : 'graphviz'
+}
+
+/** 取图；编译结果已保证存在。 */
+function requireFigure(pdir: PdirSemantic, figureId: FigureId): PdirSemantic['figures'][number] {
+  const figure = pdir.figures.find(candidate => candidate.id === figureId)
+  /* v8 ignore next -- compilePdir 只产出一张刚命名的图；缺失属于运行时缺陷。 */
+  if (figure === undefined) throw new PatentToolError('invalid_tool_input', `PDIR 中没有图 ${String(figureId)}`, { tool: 'build_pdir_figure_artifact' })
+  return figure
+}
+
+/**
+ * 读取规范化输入文件并校验 JSON 对象。
+ * @param path - 输入文件路径。
+ * @returns JSON 对象。
+ * @throws PatentToolError 文件不可读或不是 JSON 对象时。
+ */
+export async function readFigureInputJson(path: string): Promise<Readonly<Record<string, JsonValue>>> {
+  let text: string
+  try {
+    text = await readFile(path, 'utf8')
+  } catch (error) {
+    throw new PatentToolError(
+      'file_not_found',
+      /* v8 ignore next -- readFile 只以 Error 拒绝。 */
+      `figure_input 不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      /* v8 ignore next -- JSON.parse 只抛 SyntaxError。 */
+      `figure_input 不是合法 JSON：${path}：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new PatentToolError('invalid_tool_input', `figure_input 必须是 JSON 对象：${path}`, { tool: 'build_pdir_figure_artifact' })
+  }
+  return parsed as Readonly<Record<string, JsonValue>>
+}
+
+/**
+ * 解析并校验输入里的图型；返回注册表规范 id。
+ * @param figureInput - 规范化输入。
+ * @returns 规范图型 id。
+ * @throws PatentToolError 图型缺失或未登记时。
+ */
+export function resolveFigureInputType(figureInput: Readonly<Record<string, JsonValue>>): string {
+  const declared = figureInput.figure_type
+  if (typeof declared !== 'string' || declared === '') {
+    throw new PatentToolError('invalid_tool_input', 'figure_input 缺少 figure_type', { tool: 'build_pdir_figure_artifact' })
+  }
+  try {
+    return requirePdirPlugin(declared).typeId
+  } catch (error) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      /* v8 ignore next -- 注册表只抛 PdirCompileError。 */
+      `figure_input 的图型没有 PDIR 编译插件：${declared}：${error instanceof Error ? error.message : String(error)}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+}
+
+/**
+ * 计算说明书的稳定来源引用；prepare 与 build 必须得到同一字符串。
+ * @param specification - 说明书全文。
+ * @returns 相对案卷目录的来源引用。
+ */
+export function specificationSourceRef(specification: string): string {
+  return `figure-sources/specification.${sha256Hex(specification)}.md`
+}

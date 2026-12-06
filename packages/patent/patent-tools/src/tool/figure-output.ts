@@ -137,6 +137,9 @@ export function renderGenerateFigureResult(value: GeneratePatentFigureOutput): {
     '',
     '## 参考标号',
     ...value.numeralMap.map(m => `- ${m.numeral} ${m.label}`),
+    ...(value.figureInputPath === undefined
+      ? []
+      : ['', `正式 artifact 输入：${value.figureInputPath}（交给 build_pdir_figure_artifact）`]),
     ...warningSection(value.warnings),
   ]
   return [{ type: 'text', text: lines.join('\n') }]

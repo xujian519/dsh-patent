@@ -21,6 +21,9 @@ import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO, boxCrossedBySegment, glyphBox 
 import type { GlyphBox, GlyphTextAnchor } from './glyph-box.ts'
 import { VectorFigureError, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
+import { renderVectorLayout } from './vector-layout.ts'
+import type { LayoutAnchor, LayoutPoint, VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import type { ComponentId, FigureId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 电路符号种类白名单。 */
 export const CIRCUIT_SYMBOL_KINDS = [
@@ -145,6 +148,8 @@ type SymbolExtent = { readonly halfX: number; readonly halfY: number }
 
 /** 已放置元件：输入元件、几何、端口与图面文字。 */
 type PlacedComponent = {
+  /** 输入顺序，用于布局归属。 */
+  index: number
   /** 对应的输入元件。 */
   component: CircuitComponent
   /** 画布几何。 */
@@ -166,48 +171,54 @@ function escapeText(text: string): string {
 }
 
 /** 输出一条线段（继承外壳的黑色描边；线条不设 fill）。 */
-function line(x1: number, y1: number, x2: number, y2: number): string {
-  return `<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}"/>`
+function line(x1: number, y1: number, x2: number, y2: number): VectorPrimitive {
+  return { kind: 'line', x1, y1, x2, y2 }
 }
 
 /** 输出一个矩形。 */
-function rect(x: number, y: number, width: number, height: number): string {
-  return `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(width)}" height="${fmt(height)}"/>`
+function rect(x: number, y: number, width: number, height: number): VectorPrimitive {
+  return { kind: 'rect', x, y, width, height }
 }
 
 /** 输出一条走线：一次成段（避免分段落笔的接头缺口），线宽取细实线。 */
-function polyline(points: readonly Point[]): string {
-  const coordinates = points.map(point => `${fmt(point.x)},${fmt(point.y)}`).join(' ')
-  return `<polyline points="${coordinates}" stroke-width="${WIRE_STROKE_WIDTH_MM}"/>`
+function polyline(points: readonly Point[]): VectorPrimitive {
+  return { kind: 'polyline', points, extra: `stroke-width="${WIRE_STROKE_WIDTH_MM}"` }
 }
 
 /**
  * 输出图面文字；文本必须自带黑色填充并取消描边，否则继承外壳的
  * `fill="none"` 而在图面上不可见。
  */
-function textElement(x: number, y: number, content: string, anchor: GlyphTextAnchor): string {
-  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${LABEL_FONT_SIZE_MM}" text-anchor="${anchor}" fill="#000000" stroke="none">${escapeText(content)}</text>`
+function textElement(x: number, y: number, content: string, anchor: GlyphTextAnchor): VectorPrimitive {
+  return {
+    kind: 'text',
+    x,
+    y,
+    text: content,
+    markup: escapeText(content),
+    extra: `font-size="${LABEL_FONT_SIZE_MM}" text-anchor="${anchor}" fill="#000000" stroke="none"`,
+  }
 }
 
 /** 实心箭头（NPN 发射极）：从 from 指向 tip，size 为箭头长度。 */
-function arrowHead(fromX: number, fromY: number, tipX: number, tipY: number, size: number): string {
+function arrowHead(fromX: number, fromY: number, tipX: number, tipY: number, size: number): VectorPrimitive {
   const length = Math.hypot(tipX - fromX, tipY - fromY)
   const ux = (tipX - fromX) / length
   const uy = (tipY - fromY) / length
   const baseX = tipX - ux * size
   const baseY = tipY - uy * size
   const halfWidth = size * 0.4
-  const points = [
-    `${fmt(tipX)},${fmt(tipY)}`,
-    `${fmt(baseX - uy * halfWidth)},${fmt(baseY + ux * halfWidth)}`,
-    `${fmt(baseX + uy * halfWidth)},${fmt(baseY - ux * halfWidth)}`,
-  ].join(' ')
-  return `<polygon points="${points}" fill="#000000" stroke="none"/>`
+  const points: LayoutPoint[] = [
+    { x: tipX, y: tipY },
+    { x: baseX - uy * halfWidth, y: baseY + ux * halfWidth },
+    { x: baseX + uy * halfWidth, y: baseY - ux * halfWidth },
+  ]
+  return { kind: 'polygon', points, extra: 'fill="#000000" stroke="none"' }
 }
 
 /** 两端口符号的引出线：左右端口连到符号本体（随组旋转为纵向）。 */
-function leads(cx: number, cy: number, hw: number, bodyHalfWidth: number): string {
-  return line(cx - hw, cy, cx - bodyHalfWidth, cy) + line(cx + bodyHalfWidth, cy, cx + hw, cy)
+function leads(cx: number, cy: number, hw: number, bodyHalfWidth: number): readonly VectorPrimitive[] {
+  return [line(cx - hw, cy, cx - bodyHalfWidth, cy), line(cx + bodyHalfWidth, cy, cx + hw, cy)]
 }
 
 /**
@@ -215,83 +226,110 @@ function leads(cx: number, cy: number, hw: number, bodyHalfWidth: number): strin
  * @param orientation - 符号轴向。
  * @param cx - 中心 x（毫米）。
  * @param cy - 中心 y（毫米）。
- * @param elements - 横向画法的元素片段。
- * @returns 纵向时为旋转组，横向时为原片段。
+ * @param children - 横向画法的图元。
+ * @returns 纵向时为旋转组，横向时为原图元。
  */
-function oriented(orientation: SymbolOrientation, cx: number, cy: number, elements: string): string {
-  return orientation === 'vertical' ? `<g transform="rotate(90 ${fmt(cx)} ${fmt(cy)})">${elements}</g>` : elements
+function oriented(
+  orientation: SymbolOrientation,
+  cx: number,
+  cy: number,
+  children: readonly VectorPrimitive[],
+): readonly VectorPrimitive[] {
+  return orientation === 'vertical'
+    ? [{ kind: 'group', rotateDeg: 90, cx, cy, children }]
+    : [...children]
 }
 
 /** 电阻：矩形，长边随接线轴向。 */
-function drawResistor({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
+function drawResistor({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const thickness = hh * 0.6
-  return oriented(orientation, cx, cy, rect(cx - hw, cy - thickness / 2, hw * 2, thickness))
+  return oriented(orientation, cx, cy, [rect(cx - hw, cy - thickness / 2, hw * 2, thickness)])
 }
 
 /** 电容：两条平行短线（垂直于接线轴向），两端带引出线。 */
-function drawCapacitor({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
+function drawCapacitor({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const plate = hh * 0.9
   const gap = hw * 0.25
-  const plates = line(cx - gap, cy - plate, cx - gap, cy + plate) + line(cx + gap, cy - plate, cx + gap, cy + plate)
-  return oriented(orientation, cx, cy, leads(cx, cy, hw, gap) + plates)
+  return oriented(orientation, cx, cy, [
+    ...leads(cx, cy, hw, gap),
+    line(cx - gap, cy - plate, cx - gap, cy + plate),
+    line(cx + gap, cy - plate, cx + gap, cy + plate),
+  ])
 }
 
 /** 电感：沿接线轴向的连续半圆弧（四段弧占满符号宽）。 */
-function drawInductor({ cx, cy, hw, orientation }: ComponentGeometry): string {
+function drawInductor({ cx, cy, hw, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const radius = hw / 4
   const bump = ` a ${fmt(radius)} ${fmt(radius)} 0 0 1 ${fmt(radius * 2)} 0`
-  return oriented(orientation, cx, cy, `<path d="M ${fmt(cx - hw)} ${fmt(cy)}${bump.repeat(4)}"/>`)
+  return oriented(orientation, cx, cy, [{ kind: 'path', d: `M ${fmt(cx - hw)} ${fmt(cy)}${bump.repeat(4)}` }])
 }
 
 /** 二极管：三角加阴极竖线（三角占满符号宽，不再画引出线）。 */
-function drawDiode({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
-  const triangle = `<polygon points="${fmt(cx - hw)},${fmt(cy - hh)} ${fmt(cx - hw)},${fmt(cy + hh)} ${fmt(cx + hw)},${fmt(cy)}"/>`
-  const cathode = line(cx + hw, cy - hh, cx + hw, cy + hh)
-  return oriented(orientation, cx, cy, triangle + cathode)
+function drawDiode({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
+  return oriented(orientation, cx, cy, [
+    {
+      kind: 'polygon',
+      points: [
+        { x: cx - hw, y: cy - hh },
+        { x: cx - hw, y: cy + hh },
+        { x: cx + hw, y: cy },
+      ],
+    },
+    line(cx + hw, cy - hh, cx + hw, cy + hh),
+  ])
 }
 
 /** 电池：两组长短线对（双电芯），带引出线。 */
-function drawBattery({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
+function drawBattery({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const offsets = [-hw * 0.65, -hw * 0.25, hw * 0.25, hw * 0.65]
-  const plates = offsets
-    .map((offset, index) => {
-      const half = index % 2 === 0 ? hh : hh * 0.55
-      return line(cx + offset, cy - half, cx + offset, cy + half)
-    })
-    .join('')
-  return oriented(orientation, cx, cy, leads(cx, cy, hw, hw * 0.65) + plates)
+  const plates = offsets.map((offset, index) => {
+    const half = index % 2 === 0 ? hh : hh * 0.55
+    return line(cx + offset, cy - half, cx + offset, cy + half)
+  })
+  return oriented(orientation, cx, cy, [...leads(cx, cy, hw, hw * 0.65), ...plates])
 }
 
 /** 电压源：一组长短线对（单电芯），带引出线。 */
-function drawVoltageSource({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
+function drawVoltageSource({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const offset = hw * 0.2
-  const plates = line(cx - offset, cy - hh, cx - offset, cy + hh) + line(cx + offset, cy - hh * 0.55, cx + offset, cy + hh * 0.55)
-  return oriented(orientation, cx, cy, leads(cx, cy, hw, offset) + plates)
+  return oriented(orientation, cx, cy, [
+    ...leads(cx, cy, hw, offset),
+    line(cx - offset, cy - hh, cx - offset, cy + hh),
+    line(cx + offset, cy - hh * 0.55, cx + offset, cy + hh * 0.55),
+  ])
 }
 
 /** 接地：上端口引下线接三级递减横线（端口恒在上边，故不随轴向旋转）。 */
-function drawGround({ cx, cy, hw, hh }: ComponentGeometry): string {
+function drawGround({ cx, cy, hw, hh }: ComponentGeometry): readonly VectorPrimitive[] {
   const step = hh * 0.35
-  return line(cx, cy - hh, cx, cy)
-    + line(cx - hw, cy, cx + hw, cy)
-    + line(cx - hw * 0.6, cy + step, cx + hw * 0.6, cy + step)
-    + line(cx - hw * 0.25, cy + step * 2, cx + hw * 0.25, cy + step * 2)
+  return [
+    line(cx, cy - hh, cx, cy),
+    line(cx - hw, cy, cx + hw, cy),
+    line(cx - hw * 0.6, cy + step, cx + hw * 0.6, cy + step),
+    line(cx - hw * 0.25, cy + step * 2, cx + hw * 0.25, cy + step * 2),
+  ]
 }
 
 /** 开关：斜线刀闸断开一个触点连线。 */
-function drawSwitch({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
+function drawSwitch({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const contact = hw * 0.4
-  const blade = line(cx - contact, cy, cx + contact, cy - hh * 0.9)
-  return oriented(orientation, cx, cy, line(cx - hw, cy, cx - contact, cy) + blade + line(cx + contact, cy, cx + hw, cy))
+  return oriented(orientation, cx, cy, [
+    line(cx - hw, cy, cx - contact, cy),
+    line(cx - contact, cy, cx + contact, cy - hh * 0.9),
+    line(cx + contact, cy, cx + hw, cy),
+  ])
 }
 
 /** 灯泡：圆内叉，带引出线。 */
-function drawLamp({ cx, cy, hw, hh, orientation }: ComponentGeometry): string {
+function drawLamp({ cx, cy, hw, hh, orientation }: ComponentGeometry): readonly VectorPrimitive[] {
   const radius = Math.min(hw, hh) * 0.9
   const arm = radius * Math.SQRT1_2
-  const circle = `<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(radius)}"/>`
-  const cross = line(cx - arm, cy - arm, cx + arm, cy + arm) + line(cx - arm, cy + arm, cx + arm, cy - arm)
-  return oriented(orientation, cx, cy, leads(cx, cy, hw, radius) + circle + cross)
+  return oriented(orientation, cx, cy, [
+    ...leads(cx, cy, hw, radius),
+    { kind: 'circle', cx, cy, r: radius },
+    line(cx - arm, cy - arm, cx + arm, cy + arm),
+    line(cx - arm, cy + arm, cx + arm, cy - arm),
+  ])
 }
 
 /** NPN 晶体管几何：基极竖线、集电极与发射极引出线的横向位置（画法与端口共用）。 */
@@ -301,23 +339,25 @@ function npnGeometry({ cx, hw, hh }: ComponentGeometry): { radius: number; baseX
 }
 
 /** NPN 晶体管：圆 + 基极竖线 + 两条斜线 + 发射极实心箭头；端口固定为基极、集电极、发射极，故不随轴向旋转。 */
-function drawNpnTransistor(geometry: ComponentGeometry): string {
+function drawNpnTransistor(geometry: ComponentGeometry): readonly VectorPrimitive[] {
   const { cx, cy, hw, hh } = geometry
   const { radius, baseX, leadX } = npnGeometry(geometry)
   const collectorY = cy - radius * 0.75
   const emitterY = cy + radius * 0.75
   return [
-    `<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(radius)}"/>`,
+    { kind: 'circle', cx, cy, r: radius },
     line(cx - hw, cy, baseX, cy),
     line(baseX, cy - radius * 0.6, baseX, cy + radius * 0.6),
-    line(baseX, cy - radius * 0.35, leadX, collectorY) + line(leadX, collectorY, leadX, cy - hh),
-    line(baseX, cy + radius * 0.35, leadX, emitterY) + line(leadX, emitterY, leadX, cy + hh),
+    line(baseX, cy - radius * 0.35, leadX, collectorY),
+    line(leadX, collectorY, leadX, cy - hh),
+    line(baseX, cy + radius * 0.35, leadX, emitterY),
+    line(leadX, emitterY, leadX, cy + hh),
     arrowHead(baseX, cy + radius * 0.35, leadX, emitterY, radius * 0.5),
-  ].join('')
+  ]
 }
 
 /** 每种符号的绘制函数。 */
-const SYMBOL_DRAWERS: Record<CircuitSymbolKind, (geometry: ComponentGeometry) => string> = {
+const SYMBOL_DRAWERS: Record<CircuitSymbolKind, (geometry: ComponentGeometry) => readonly VectorPrimitive[]> = {
   resistor: drawResistor,
   capacitor: drawCapacitor,
   inductor: drawInductor,
@@ -607,20 +647,25 @@ function countEndpoint(endpoints: Map<string, EndpointCount>, point: Point): voi
 }
 
 /** T 形结点连接点：实心圆（≥3 条连线共用一点时图面必须有结点）。 */
-function junctionDot(point: Point): string {
-  return `<circle cx="${fmt(point.x)}" cy="${fmt(point.y)}" r="${JUNCTION_RADIUS_MM}" fill="#000000" stroke="none"/>`
+function junctionDot(point: Point): VectorPrimitive {
+  return { kind: 'circle', cx: point.x, cy: point.y, r: JUNCTION_RADIUS_MM, extra: 'fill="#000000" stroke="none"' }
 }
 
 /**
- * 构建电路图矢量片段：校验输入、按网格放置元件、正交连线并收集图面词语。
+ * 电路图布局：校验输入、按网格放置元件、正交连线并收集图面词语。
  *
- * 画布尺寸由最大行列推出（每边留 6mm 空白），所有坐标经
- * fmt 格式化后写入片段；元件符号压在连线上层，T 形结点最后落笔。
+ * 画布尺寸由最大行列推出（每边留 6mm 空白）；元件符号压在连线上层，T 形结点
+ * 最后落笔。给出 `associations` 时同时标注图元归属与部件锚点，供 Solver 生成
+ * PDIR-G；旧 SVG 通路不填，只消费几何。
  * @param input - 元件、连线与单元格尺寸。
- * @returns 毫米画布尺寸、黑色 SVG 片段与图面词语（连线说明在前、元件名在后，按绘制顺序）。
+ * @param associations - 可选的 PDIR 关联表（视图、部件与关系 id）。
+ * @returns 毫米画布、图元、图面词语与（给出关联表时的）部件锚点。
  * @throws VectorFigureError 元件为空（'empty_input'）或校验不通过（'invalid_input'）时。
  */
-export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpec {
+export function layoutCircuitDiagram(
+  input: CircuitDiagramInput,
+  associations?: CircuitLayoutAssociations,
+): VectorLayout {
   const { components, connections } = input
   if (components.length === 0) {
     throw new VectorFigureError('empty_input', '电路图至少需要一个元件')
@@ -670,7 +715,7 @@ export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpe
   const hw = (cellWidthMm * SYMBOL_WIDTH_RATIO) / 2
   const hh = (cellHeightMm * SYMBOL_HEIGHT_RATIO) / 2
   const placed = new Map<string, PlacedComponent>()
-  for (const component of components) {
+  for (const [index, component] of components.entries()) {
     const span = spans.get(component.id)
     const orientation: SymbolOrientation = span !== undefined && span.rows > span.cols ? 'vertical' : 'horizontal'
     const geometry: ComponentGeometry = {
@@ -681,6 +726,7 @@ export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpe
       orientation,
     }
     placed.set(component.id, {
+      index,
       component,
       geometry,
       extent: symbolExtent(component.kind, orientation, hw, hh),
@@ -693,13 +739,18 @@ export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpe
     widthMm: (maxCol + 1) * cellWidthMm + CANVAS_MARGIN_MM * 2,
     heightMm: (maxRow + 1) * cellHeightMm + CANVAS_MARGIN_MM * 2,
   }
-  const body: string[] = []
+  const primitives: VectorPrimitive[] = []
   const labels: string[] = []
+  const anchors: LayoutAnchor[] = []
   const endpoints = new Map<string, EndpointCount>()
   const wires: WireSegment[] = []
   const textBoxes: GlyphBox[] = []
-  const routes: { readonly label: string | undefined; readonly lines: readonly WireLine[] }[] = []
-  for (const connection of connections) {
+  const routes: {
+    readonly index: number
+    readonly label: string | undefined
+    readonly lines: readonly WireLine[]
+  }[] = []
+  for (const [index, connection] of connections.entries()) {
     const from = requirePlaced(placed, connection.from)
     const to = requirePlaced(placed, connection.to)
     const start = pickPin(from.pins, to.geometry.cx, to.geometry.cy)
@@ -708,9 +759,13 @@ export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpe
     const lines = wireLines(points)
     countEndpoint(endpoints, start)
     countEndpoint(endpoints, end)
-    body.push(polyline(points))
+    primitives.push({
+      ...polyline(points),
+      ...(associations === undefined ? {} : { owner: { kind: 'relation' as const, index } }),
+      role: 'edge',
+    })
     wires.push(...lines.map(wireSegment))
-    routes.push({ label: connection.label, lines })
+    routes.push({ index, label: connection.label, lines })
   }
 
   const obstacles = {
@@ -722,28 +777,72 @@ export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpe
   for (const route of routes) {
     if (route.label === undefined || route.label === '') continue
     const slot = placeLabel(route.label, connectionSlots(route.lines, LABEL_FONT_SIZE_MM), obstacles, canvas)
-    body.push(textElement(slot.at.x, slot.at.y, route.label, slot.anchor))
+    primitives.push({
+      ...textElement(slot.at.x, slot.at.y, route.label, slot.anchor),
+      ...(associations === undefined ? {} : { owner: { kind: 'relation' as const, index: route.index } }),
+      role: 'numeral',
+    })
     textBoxes.push(glyphBox(route.label, [slot.at.x, slot.at.y], LABEL_FONT_SIZE_MM, slot.anchor))
     labels.push(route.label)
   }
 
-  for (const { component, geometry, extent, label } of placed.values()) {
-    body.push(SYMBOL_DRAWERS[component.kind](geometry))
+  for (const { index, component, geometry, extent, label } of placed.values()) {
+    const owner = associations === undefined
+      ? {}
+      : { owner: { kind: 'component' as const, index } }
+    primitives.push({
+      kind: 'inline',
+      children: SYMBOL_DRAWERS[component.kind](geometry),
+      ...owner,
+      role: 'symbol',
+    })
     if (label !== undefined && label !== '') {
       const slot = placeLabel(label, componentSlots(geometry, extent, LABEL_FONT_SIZE_MM), obstacles, canvas)
-      body.push(textElement(slot.at.x, slot.at.y, label, slot.anchor))
+      primitives.push({
+        ...textElement(slot.at.x, slot.at.y, label, slot.anchor),
+        ...owner,
+        role: 'numeral',
+      })
       textBoxes.push(glyphBox(label, [slot.at.x, slot.at.y], LABEL_FONT_SIZE_MM, slot.anchor))
       labels.push(label)
+    }
+    if (associations !== undefined) {
+      anchors.push({ owner: { kind: 'component', index }, x: geometry.cx, y: geometry.cy })
     }
   }
 
   for (const { point, count } of endpoints.values()) {
-    if (count >= 2) body.push(junctionDot(point))
+    if (count >= 2) {
+      primitives.push({
+        ...junctionDot(point),
+        ...(associations === undefined ? {} : { owner: { kind: 'figure' as const } }),
+        role: 'decoration',
+      })
+    }
   }
 
   return {
     ...canvas,
-    body: body.join('\n'),
+    primitives,
     labels,
+    ...(associations === undefined ? {} : { anchors }),
   }
+}
+
+/**
+ * 构建电路图矢量片段：布局后用共用序列化器生成旧 SVG 规格。
+ * @param input - 元件、连线与单元格尺寸。
+ * @returns 毫米画布尺寸、黑色 SVG 片段与图面词语。
+ * @throws VectorFigureError 布局校验不通过时。
+ */
+export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpec {
+  return renderVectorLayout(layoutCircuitDiagram(input))
+}
+
+/** Solver 提供方需要的 PDIR 关联表。 */
+export type CircuitLayoutAssociations = {
+  readonly viewId: ViewId
+  readonly figureId: FigureId
+  readonly componentIds: readonly ComponentId[]
+  readonly relationIds: readonly RelationId[]
 }

@@ -22,6 +22,9 @@ import { textWidthMm } from './glyph-box.ts'
 import { escapeXmlText } from './svg-annotate.ts'
 import { VectorFigureError, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
+import { renderVectorLayout } from './vector-layout.ts'
+import type { LayoutOwnerKey, VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import type { FigureId, ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 一条数据序列。 */
 type PlotSeries = {
@@ -198,8 +201,23 @@ function axisTitle(label: string, unit: string | undefined): string {
 }
 
 /** 绘制一条黑色线段。 */
-function svgLine(x1: number, y1: number, x2: number, y2: number, strokeWidthMm: number): string {
-  return `<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="#000000" stroke-width="${fmt(strokeWidthMm)}"/>`
+function svgLine(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  strokeWidthMm: number,
+  meta: PlotElementMeta,
+): VectorPrimitive {
+  return {
+    kind: 'line',
+    x1,
+    y1,
+    x2,
+    y2,
+    extra: `stroke="#000000" stroke-width="${fmt(strokeWidthMm)}"`,
+    ...meta,
+  }
 }
 
 /**
@@ -209,11 +227,33 @@ function svgLine(x1: number, y1: number, x2: number, y2: number, strokeWidthMm: 
  * @param content - 文本原文（按 XML 文本转义）。
  * @param anchor - 文本锚点。
  * @param rotated - 是否旋转 90°。
- * @returns `<text>` 片段（自带 fill/stroke，避免继承外壳的 `fill="none"`）。
+ * @param meta - 图元角色与归属。
+ * @returns 文本图元（自带 fill/stroke，避免继承外壳的 `fill="none"`）。
  */
-function svgText(x: number, y: number, content: string, anchor: TextAnchor, rotated: boolean): string {
+function svgText(
+  x: number,
+  y: number,
+  content: string,
+  anchor: TextAnchor,
+  rotated: boolean,
+  meta: PlotElementMeta,
+): VectorPrimitive {
   const transform = rotated ? ` transform="rotate(-90 ${fmt(x)} ${fmt(y)})"` : ''
-  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${fmt(FONT_MM)}" text-anchor="${anchor}"${transform} fill="#000000" stroke="none">${escapeXmlText(content)}</text>`
+  return {
+    kind: 'text',
+    x,
+    y,
+    text: content,
+    markup: escapeXmlText(content),
+    extra: `font-size="${fmt(FONT_MM)}" text-anchor="${anchor}"${transform} fill="#000000" stroke="none"`,
+    ...meta,
+  }
+}
+
+/** 曲线图图元的统一角色与归属标记。 */
+type PlotElementMeta = {
+  readonly owner?: LayoutOwnerKey
+  readonly role: NonNullable<VectorPrimitive['role']>
 }
 
 /**
@@ -221,24 +261,39 @@ function svgText(x: number, y: number, content: string, anchor: TextAnchor, rota
  * @param marker - 标记形状。
  * @param cx - 中心横坐标（毫米）。
  * @param cy - 中心纵坐标（毫米）。
- * @returns SVG 片段；'none' 返回空串。
+ * @param meta - 图元角色与归属。
+ * @returns 标记图元；'none' 返回 undefined。
  */
-function markerFragment(marker: PlotMarker, cx: number, cy: number): string {
+function markerFragment(
+  marker: PlotMarker,
+  cx: number,
+  cy: number,
+  meta: PlotElementMeta,
+): VectorPrimitive | undefined {
   const stroke = `fill="none" stroke="#000000" stroke-width="${fmt(SERIES_STROKE_MM)}"`
   switch (marker) {
     case 'none':
-      return ''
+      return undefined
     case 'circle':
-      return `<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(MARKER_RADIUS_MM)}" ${stroke}/>`
+      return { kind: 'circle', cx, cy, r: MARKER_RADIUS_MM, extra: stroke, ...meta }
     case 'square': {
       const half = MARKER_RADIUS_MM
-      return `<rect x="${fmt(cx - half)}" y="${fmt(cy - half)}" width="${fmt(half * 2)}" height="${fmt(half * 2)}" ${stroke}/>`
+      return { kind: 'rect', x: cx - half, y: cy - half, width: half * 2, height: half * 2, extra: stroke, ...meta }
     }
     case 'triangle': {
-      const apex = fmt(cy - MARKER_RADIUS_MM * TRIANGLE_APEX_RATIO)
-      const baseY = fmt(cy + MARKER_RADIUS_MM * TRIANGLE_BASE_RATIO)
+      const apex = cy - MARKER_RADIUS_MM * TRIANGLE_APEX_RATIO
+      const baseY = cy + MARKER_RADIUS_MM * TRIANGLE_BASE_RATIO
       const baseX = MARKER_RADIUS_MM * TRIANGLE_HALF_WIDTH_RATIO
-      return `<polygon points="${fmt(cx)},${apex} ${fmt(cx - baseX)},${baseY} ${fmt(cx + baseX)},${baseY}" ${stroke}/>`
+      return {
+        kind: 'polygon',
+        points: [
+          { x: cx, y: apex },
+          { x: cx - baseX, y: baseY },
+          { x: cx + baseX, y: baseY },
+        ],
+        extra: stroke,
+        ...meta,
+      }
     }
     /* v8 ignore next -- closed-union backstop; the compiler rejects a new marker shape. */
     default:
@@ -271,19 +326,24 @@ function legendRows(entries: readonly LegendEntry[], availableMm: number): Legen
 }
 
 /**
- * 构建专利附图曲线图：纵轴在左、横轴在下的坐标轴，折线加标记的数据序列，可选
- * 网格线与图例。全部图元为黑色线条；数据序列只用标记形状区分，不使用颜色；不
- * 写比例说明、不画尺寸线。
+ * 曲线图布局：纵轴在左、横轴在下的坐标轴，折线加标记的数据序列，可选网格线与
+ * 图例。全部图元为黑色线条；数据序列只用标记形状区分，不使用颜色；不写比例
+ * 说明、不画尺寸线。给出 `associations` 时把图元登记为图级归属，供 Solver
+ * 产出 PDIR-G。
  * @param input - 曲线图输入：数据序列、轴标目与单位、可选的坐标范围、刻度数量、
  * 网格、画布尺寸。
- * @returns 图形规格：画布尺寸（毫米）、SVG 片段与图面词语（轴标目含单位、刻度
- * 数值、序列名，去重后按出现顺序）。
+ * @param associations - 可选的 PDIR 关联表。
+ * @returns 毫米画布、图元与图面词语（轴标目含单位、刻度数值、序列名，去重后
+ * 按出现顺序）。
  * @throws VectorFigureError('empty_input') 未给出任何数据序列时。
  * @throws VectorFigureError('invalid_input') 序列无数据点、坐标非有限数、轴范围
  * 非递增或含非有限数、刻度数量越界、画布尺寸非正，或画布扣除边距、轴带与图例后
  * 没有可用绘图区时。
  */
-export function buildPlotDiagram(input: PlotDiagramInput): VectorFigureSpec {
+export function layoutPlotDiagram(
+  input: PlotDiagramInput,
+  associations?: PlotLayoutAssociations,
+): VectorLayout {
   if (input.series.length === 0) {
     throw new VectorFigureError('empty_input', '曲线图至少需要一条数据序列')
   }
@@ -338,43 +398,52 @@ export function buildPlotDiagram(input: PlotDiagramInput): VectorFigureSpec {
   }
   const mapX = (value: number): number => plotLeft + ((value - xRange[0]) / (xRange[1] - xRange[0])) * plotWidth
   const mapY = (value: number): number => plotBottom - ((value - yRange[0]) / (yRange[1] - yRange[0])) * plotHeight
+  const meta = (role: NonNullable<VectorPrimitive['role']>): PlotElementMeta =>
+    associations === undefined ? { role } : { role, owner: { kind: 'figure' } }
 
-  const parts: string[] = []
+  const primitives: VectorPrimitive[] = []
   if (input.showGrid === true) {
-    for (const value of xTicks) parts.push(svgLine(mapX(value), plotTop, mapX(value), plotBottom, GRID_STROKE_MM))
-    for (const value of yTicks) parts.push(svgLine(plotLeft, mapY(value), plotRight, mapY(value), GRID_STROKE_MM))
+    for (const value of xTicks) primitives.push(svgLine(mapX(value), plotTop, mapX(value), plotBottom, GRID_STROKE_MM, meta('decoration')))
+    for (const value of yTicks) primitives.push(svgLine(plotLeft, mapY(value), plotRight, mapY(value), GRID_STROKE_MM, meta('decoration')))
   }
   // 轴线：纵轴在左、横轴在下，轴端画开口箭头。
-  parts.push(svgLine(plotLeft, plotTop, plotLeft, plotBottom, AXIS_STROKE_MM))
-  parts.push(svgLine(plotLeft, plotBottom, plotRight, plotBottom, AXIS_STROKE_MM))
-  parts.push(svgLine(plotLeft, plotTop, plotLeft - ARROW_HALF_WIDTH_MM, plotTop + ARROW_LENGTH_MM, AXIS_STROKE_MM))
-  parts.push(svgLine(plotLeft, plotTop, plotLeft + ARROW_HALF_WIDTH_MM, plotTop + ARROW_LENGTH_MM, AXIS_STROKE_MM))
-  parts.push(svgLine(plotRight, plotBottom, plotRight - ARROW_LENGTH_MM, plotBottom - ARROW_HALF_WIDTH_MM, AXIS_STROKE_MM))
-  parts.push(svgLine(plotRight, plotBottom, plotRight - ARROW_LENGTH_MM, plotBottom + ARROW_HALF_WIDTH_MM, AXIS_STROKE_MM))
+  primitives.push(svgLine(plotLeft, plotTop, plotLeft, plotBottom, AXIS_STROKE_MM, meta('axis')))
+  primitives.push(svgLine(plotLeft, plotBottom, plotRight, plotBottom, AXIS_STROKE_MM, meta('axis')))
+  primitives.push(svgLine(plotLeft, plotTop, plotLeft - ARROW_HALF_WIDTH_MM, plotTop + ARROW_LENGTH_MM, AXIS_STROKE_MM, meta('axis')))
+  primitives.push(svgLine(plotLeft, plotTop, plotLeft + ARROW_HALF_WIDTH_MM, plotTop + ARROW_LENGTH_MM, AXIS_STROKE_MM, meta('axis')))
+  primitives.push(svgLine(plotRight, plotBottom, plotRight - ARROW_LENGTH_MM, plotBottom - ARROW_HALF_WIDTH_MM, AXIS_STROKE_MM, meta('axis')))
+  primitives.push(svgLine(plotRight, plotBottom, plotRight - ARROW_LENGTH_MM, plotBottom + ARROW_HALF_WIDTH_MM, AXIS_STROKE_MM, meta('axis')))
 
   // 刻度短线朝外，刻度数值写在轴外侧。
   const tickLabelBaseline = plotBottom + TICK_MM + TICK_LABEL_GAP_MM + FONT_MM
   for (const value of xTicks) {
     const x = mapX(value)
-    parts.push(svgLine(x, plotBottom, x, plotBottom + TICK_MM, TICK_STROKE_MM))
-    parts.push(svgText(x, tickLabelBaseline, fmt(value), 'middle', false))
+    primitives.push(svgLine(x, plotBottom, x, plotBottom + TICK_MM, TICK_STROKE_MM, meta('axis')))
+    primitives.push(svgText(x, tickLabelBaseline, fmt(value), 'middle', false, meta('numeral')))
   }
   for (const value of yTicks) {
     const y = mapY(value)
-    parts.push(svgLine(plotLeft, y, plotLeft - TICK_MM, y, TICK_STROKE_MM))
-    parts.push(svgText(plotLeft - TICK_MM - TICK_LABEL_GAP_MM, y + FONT_MM * BASELINE_MID_RATIO, fmt(value), 'end', false))
+    primitives.push(svgLine(plotLeft, y, plotLeft - TICK_MM, y, TICK_STROKE_MM, meta('axis')))
+    primitives.push(svgText(plotLeft - TICK_MM - TICK_LABEL_GAP_MM, y + FONT_MM * BASELINE_MID_RATIO, fmt(value), 'end', false, meta('numeral')))
   }
 
   // 轴标目写在轴中部：横轴在刻度数值下方，纵轴旋转 90° 自下而上。
-  parts.push(svgText((plotLeft + plotRight) / 2, tickLabelBaseline + FONT_MM + 2, axisTitle(input.xLabel, input.xUnit), 'middle', false))
+  primitives.push(svgText((plotLeft + plotRight) / 2, tickLabelBaseline + FONT_MM + 2, axisTitle(input.xLabel, input.xUnit), 'middle', false, meta('caption')))
   const yTitleX = plotLeft - TICK_MM - TICK_LABEL_GAP_MM - FONT_MM - 2
-  parts.push(svgText(yTitleX, plotTop + plotHeight / 2, axisTitle(input.yLabel, input.yUnit), 'middle', true))
+  primitives.push(svgText(yTitleX, plotTop + plotHeight / 2, axisTitle(input.yLabel, input.yUnit), 'middle', true, meta('caption')))
 
   for (const series of input.series) {
     const marker = series.marker ?? DEFAULT_MARKER
-    const points = series.points.map(point => `${fmt(mapX(point[0]))},${fmt(mapY(point[1]))}`).join(' ')
-    parts.push(`<polyline points="${points}" fill="none" stroke="#000000" stroke-width="${fmt(SERIES_STROKE_MM)}"/>`)
-    for (const point of series.points) parts.push(markerFragment(marker, mapX(point[0]), mapY(point[1])))
+    primitives.push({
+      kind: 'polyline',
+      points: series.points.map(point => ({ x: mapX(point[0]), y: mapY(point[1]) })),
+      extra: `fill="none" stroke="#000000" stroke-width="${fmt(SERIES_STROKE_MM)}"`,
+      ...meta('data'),
+    })
+    for (const point of series.points) {
+      const mark = markerFragment(marker, mapX(point[0]), mapY(point[1]), meta('data'))
+      if (mark !== undefined) primitives.push(mark)
+    }
   }
 
   // 图例列在横轴标目下方：只连线的序列用短线段作标记示例。
@@ -384,10 +453,11 @@ export function buildPlotDiagram(input: PlotDiagramInput): VectorFigureSpec {
     let cursor = plotLeft
     for (const entry of row) {
       const centerY = baseline - FONT_MM * BASELINE_MID_RATIO
-      parts.push(entry.marker === 'none'
-        ? svgLine(cursor, centerY, cursor + LEGEND_SWATCH_MM, centerY, SERIES_STROKE_MM)
-        : markerFragment(entry.marker, cursor + LEGEND_SWATCH_MM / 2, centerY))
-      parts.push(svgText(cursor + LEGEND_SWATCH_MM, baseline, entry.name, 'start', false))
+      const mark = markerFragment(entry.marker, cursor + LEGEND_SWATCH_MM / 2, centerY, meta('data'))
+      primitives.push(mark ?? svgLine(
+        cursor, centerY, cursor + LEGEND_SWATCH_MM, centerY, SERIES_STROKE_MM, meta('data'),
+      ))
+      primitives.push(svgText(cursor + LEGEND_SWATCH_MM, baseline, entry.name, 'start', false, meta('numeral')))
       cursor += LEGEND_SWATCH_MM + textWidthMm(entry.name, FONT_MM) + LEGEND_GAP_MM
     }
   }
@@ -402,7 +472,23 @@ export function buildPlotDiagram(input: PlotDiagramInput): VectorFigureSpec {
   return {
     widthMm,
     heightMm,
-    body: parts.filter(part => part !== '').join('\n'),
+    primitives,
     labels: [...new Set(labels)],
   }
+}
+
+/**
+ * 构建曲线图矢量片段：布局后用共用序列化器生成旧 SVG 规格。
+ * @param input - 曲线图输入。
+ * @returns 图形规格：画布尺寸（毫米）、SVG 片段与图面词语。
+ * @throws VectorFigureError 布局校验不通过时。
+ */
+export function buildPlotDiagram(input: PlotDiagramInput): VectorFigureSpec {
+  return renderVectorLayout(layoutPlotDiagram(input))
+}
+
+/** Solver 提供方需要的 PDIR 关联表。 */
+export type PlotLayoutAssociations = {
+  readonly viewId: ViewId
+  readonly figureId: FigureId
 }

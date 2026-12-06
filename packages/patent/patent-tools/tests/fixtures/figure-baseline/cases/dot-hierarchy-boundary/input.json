@@ -1,0 +1,36 @@
+{
+  "figure_type": "component_hierarchy",
+  "figure_number": 12,
+  "numeral_start": 900,
+  "tree": [
+    {
+      "id": "root",
+      "label": "一种用于高温高湿环境下长期连续运行的工业级温度控制与数据采集一体化装置",
+      "children": [
+        {
+          "id": "a",
+          "label": "采集单元",
+          "children": [
+            {
+              "id": "a1",
+              "label": "温度传感器",
+              "children": [
+                {
+                  "id": "a11",
+                  "label": "热电偶",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "label": "控制单元",
+          "children": []
+        }
+      ]
+    }
+  ],
+  "persist_index": false
+}

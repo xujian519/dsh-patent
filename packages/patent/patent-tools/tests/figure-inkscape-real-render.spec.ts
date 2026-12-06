@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { buildCircuitDiagram } from '../src/figure/circuit-diagram.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, outlineSvgText } from '../src/figure/inkscape-renderer.ts'
+import { readSvgIdentities } from '../src/figure/svg-identity-metadata.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
 import { officeProfile } from '../src/figure/office-profile.ts'
 import { buildSubmissionPage } from '../src/figure/submission-page.ts'
@@ -116,6 +117,33 @@ describe.skipIf(!hasInkscape)('Inkscape 文字转路径（真实子进程）', (
     const after = checkFigureRendering(outlined)
     expect(after.textCount).toBe(0)
     expect(after.findings.filter(finding => finding.check !== 'not-measured')).toEqual([])
+  })
+
+  it('文字转路径后标号与引线的关联仍可回读', async () => {
+    // 组件组与引线保留元素属性；标号随 <text> 变 <path> 丢失，由根映射表补回。
+    const svg = [
+      '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20">',
+      '  <g class="node" data-dsh-entity="a" data-dsh-view="v1">',
+      '    <line x1="1" y1="1" x2="5" y2="5" stroke-width="0.25" data-dsh-entity="annotation-a-100-leader" data-dsh-annotation="annotation-a-100-leader" data-annotation-id="annotation-a-100"/>',
+      '    <text x="6" y="6" font-size="3" data-dsh-entity="annotation-a-100-numeral" data-dsh-annotation="annotation-a-100-numeral" data-annotation-id="annotation-a-100">100</text>',
+      '  </g>',
+      '</svg>',
+      '',
+    ].join('\n')
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-inkscape-identity-'))
+    dirs.push(dir)
+    const path = join(dir, 'fig-id.svg')
+    writeFileSync(path, svg, 'utf8')
+
+    expect(await outlineSvgText(realSubprocess(), { path }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })).toEqual({ ok: true })
+    const outlined = readFileSync(path, 'utf8')
+    expect(outlined).not.toMatch(/<text[\s>]/)
+    expect(readSvgIdentities(outlined)).toEqual([
+      { kind: 'component', id: 'a', viewId: 'v1' },
+      { kind: 'annotation', id: 'annotation-a-100-leader', groupId: 'annotation-a-100' },
+      { kind: 'annotation', id: 'annotation-a-100-numeral', groupId: 'annotation-a-100' },
+    ])
   })
 
   it('输入路径不存在时报 render_failed：不生成文件，也不动其他图形', async () => {

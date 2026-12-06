@@ -2,12 +2,12 @@
  * 通用单文件索引存储（figure / chemistry 共用）。
  *
  * 一个索引是一个 JSON 文件：`{ version, updatedAt, entries }`。写入走原子写
- * （同目录临时文件 + rename），同一文件路径的并发 upsert 先按进程内队列排序，
- * 再在 `<file>.lock` 文件锁下重新读盘并合并，避免多个进程各自"读-改-写"时后者
+ * （同目录临时文件 + rename），同一文件路径的并发写入先按进程内队列排序，
+ * 再在 `<file>.lock` 文件锁下重新读盘并改写，避免多个进程各自"读-改-写"时后者
  * 覆盖前者；命中损坏/版本不兼容/含无效条目的旧索引时先备份原文件再合并，避免
  * 静默丢弃原有有效条目。解析结果按文件路径进程内缓存：load 命中缓存不读盘、
- * save/upsert 同步更新，避免 search_patent_figure 每次调用全量重读重解析；外部
- * 文件改动只在 upsert 的锁内被感知（load 仍走缓存）。参考 Sati 的 figure /
+ * save/upsert/update 同步更新，避免 search_patent_figure 每次调用全量重读重解析；
+ * 外部文件改动只在锁内读写时被感知（load 仍走缓存）。参考 Sati 的 figure /
  * chemistry index-store。
  * @module @deepseek-ai/dsh-patent-tools/internal/index-store
  */
@@ -32,6 +32,15 @@ type IndexStore<TEntry> = {
   save(filePath: string, entries: TEntry[]): Promise<void>
   /** 按 entryKey 合并进索引：同 key 覆盖、新 key 追加，compare 排序后写回。 */
   upsert(filePath: string, entry: TEntry): Promise<void>
+  /**
+   * 在跨进程文件锁内读取最新条目、交给 `mutate` 改写并提交。
+   *
+   * 锁内重新读盘，`mutate` 看到的是其他进程刚提交的状态；抛错时不写入。
+   * @param filePath - 索引文件绝对路径。
+   * @param mutate - 接收锁内条目，返回下一份完整条目（按 compare 排序后写回）。
+   * @returns 提交后的条目（已按 compare 排序）。
+   */
+  update(filePath: string, mutate: (entries: readonly TEntry[]) => TEntry[] | Promise<TEntry[]>): Promise<TEntry[]>
 }
 
 /** 索引存储工厂参数。 */
@@ -54,8 +63,8 @@ type IndexStoreOptions<TEntry> = {
  * @returns load/save/upsert 三接口。
  */
 export function createIndexStore<TEntry>(options: IndexStoreOptions<TEntry>): IndexStore<TEntry> {
-  /** 进程内写队列：同一文件路径的 upsert 串行执行（防读-改-写竞态）。 */
-  const upsertQueues = new Map<string, Promise<unknown>>()
+  /** 进程内写队列：同一文件路径的 upsert/update 串行执行（防读-改-写竞态）。 */
+  const writeQueues = new Map<string, Promise<unknown>>()
   /** 进程内解析缓存：load 命中不读盘；save 与锁内 readIndex 同步更新。 */
   const cache = new Map<string, IndexStoreLoadResult<TEntry>>()
 
@@ -105,33 +114,47 @@ export function createIndexStore<TEntry>(options: IndexStoreOptions<TEntry>): In
     cache.set(filePath, { entries: [...entries] })
   }
 
-  async function upsert(filePath: string, entry: TEntry): Promise<void> {
-    const previous = upsertQueues.get(filePath) ?? Promise.resolve()
-    const run = previous.then(async () => {
+  /** 同一文件路径的写入排队执行；失败不阻塞后续写入。 */
+  async function enqueue<T>(filePath: string, operation: () => Promise<T>): Promise<T> {
+    const previous = writeQueues.get(filePath) ?? Promise.resolve()
+    const run = previous.then(operation)
+    // 队列吞掉失败，避免一条失败阻塞后续写入；调用方 await run 感知自身失败。
+    const tail = run.catch(() => {})
+    writeQueues.set(filePath, tail)
+    try {
+      return await run
+    } finally {
+      // 队尾仍指向本次链时清理该路径队列（并发下后续链已接管 Map 项，不得误删）；失败路径同样清理。
+      if (writeQueues.get(filePath) === tail) writeQueues.delete(filePath)
+    }
+  }
+
+  async function update(
+    filePath: string,
+    mutate: (entries: readonly TEntry[]) => TEntry[] | Promise<TEntry[]>,
+  ): Promise<TEntry[]> {
+    return await enqueue(filePath, async () => {
       // 锁文件写在索引同目录；目录不存在时先建，否则 withFileLock 的独占创建会 ENOENT。
       await mkdir(dirname(filePath), { recursive: true })
-      await withFileLock(filePath, async () => {
+      return await withFileLock(filePath, async () => {
         // 锁内重新读盘：进程内缓存可能落后于其他进程上次写入。
         const { entries, warning } = await readIndex(filePath)
         // 命中损坏/版本不兼容/含无效条目的旧索引时，先保留原始文件备份，
         // 避免用仅含新条目的内容静默覆盖掉原有的有效条目。
         if (warning !== undefined) await backupCorruptIndex(filePath)
-        const key = options.entryKey(entry)
-        const next = entries.filter(existing => options.entryKey(existing) !== key)
-        next.push(entry)
+        const next = [...await mutate(entries)]
         next.sort(options.compare)
         await save(filePath, next)
+        return next
       })
     })
-    // 队列吞掉失败，避免一条失败阻塞后续写入；调用方 await run 感知自身失败。
-    const tail = run.catch(() => {})
-    upsertQueues.set(filePath, tail)
-    try {
-      await run
-    } finally {
-      // 队尾仍指向本次链时清理该路径队列（并发下后续链已接管 Map 项，不得误删）；失败路径同样清理。
-      if (upsertQueues.get(filePath) === tail) upsertQueues.delete(filePath)
-    }
+  }
+
+  async function upsert(filePath: string, entry: TEntry): Promise<void> {
+    await update(filePath, (entries) => {
+      const key = options.entryKey(entry)
+      return [...entries.filter(existing => options.entryKey(existing) !== key), entry]
+    })
   }
 
   /** 原始索引文件备份（`.corrupt-<时间戳>` 后缀）；备份失败不阻断写入。 */
@@ -144,5 +167,5 @@ export function createIndexStore<TEntry>(options: IndexStoreOptions<TEntry>): In
     }
   }
 
-  return { load, save, upsert }
+  return { load, save, upsert, update }
 }

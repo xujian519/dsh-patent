@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ComponentId, FigureId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core'
 import { VectorFigureError } from '../src/figure/vector-figure.ts'
 import type { VectorFigureErrorCode } from '../src/figure/vector-figure.ts'
-import { buildSequenceDiagram } from '../src/figure/sequence-diagram.ts'
+import { buildSequenceDiagram, layoutSequenceDiagram } from '../src/figure/sequence-diagram.ts'
 import type { SequenceDiagramInput, SequenceMessage } from '../src/figure/sequence-diagram.ts'
 
 /**
@@ -123,6 +125,23 @@ describe('buildSequenceDiagram 图面结构', () => {
     })
     expect(countOf(plain.body, '<rect ')).toBe(2)
     expect(plain.body).not.toContain('height="10"')
+  })
+
+  it('给出关联表时激活条带上关系归属', () => {
+    const layout = layoutSequenceDiagram({
+      participants: [{ id: 'a', label: '客户端' }, { id: 'b', label: '服务端' }],
+      messages: [{ from: 'a', to: 'b', label: '请求', activate: true }],
+    }, {
+      viewId: brandString<ViewId>('view:1'),
+      figureId: brandString<FigureId>('figure:1'),
+      componentIds: [brandString<ComponentId>('component:1'), brandString<ComponentId>('component:2')],
+      relationIds: [brandString<RelationId>('relation:1')],
+    })
+    expect(layout.primitives).toContainEqual(expect.objectContaining({
+      kind: 'rect',
+      height: 10,
+      owner: { kind: 'component', index: 1 },
+    }))
   })
 
   it('消息名写在箭线上方并居中于两端生命线，左右两向都按中点定位', () => {

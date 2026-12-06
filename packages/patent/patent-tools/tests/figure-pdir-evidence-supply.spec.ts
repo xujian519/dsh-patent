@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest'
+import type {
+  Annotation,
+  AnnotationGroupId,
+  AnnotationId,
+  Component,
+  ComponentId,
+  DrawingView,
+  EvidenceRef,
+  FigureId,
+  PdirSemantic,
+  Relation,
+  RelationId,
+  ViewId,
+} from '@deepseek-ai/dsh-patent-core'
+import { attachSpecificationEvidence } from '../src/figure/pdir/evidence-supply.ts'
+
+/** 说明书证据供给：按标号匹配、关系方向、视图与标注回退。 */
+
+const SPEC = [
+  '## 具体实施方式',
+  '',
+  '壳体1与底座2固定连接。',
+].join('\n')
+
+const evidence = (quote: string): EvidenceRef => ({
+  source: 'specification',
+  quote,
+  paragraph: '具体实施方式#1',
+  documentDigest: 'a'.repeat(64),
+  sourceContent: { ref: 'case:specification', sha256: 'a'.repeat(64), mediaType: 'text/plain' },
+})
+
+function component(id: string, numeral?: string, refs: readonly EvidenceRef[] = []): Component {
+  return {
+    id: id as ComponentId,
+    name: id,
+    kind: 'structure',
+    evidence: refs,
+    ...(numeral === undefined ? {} : { numeral }),
+  }
+}
+
+function relation(
+  id: string,
+  source: string,
+  target: string,
+  kind: Relation['kind'],
+  direction: Relation['direction'] = 'directed',
+  refs: readonly EvidenceRef[] = [],
+): Relation {
+  return {
+    id: id as RelationId,
+    source: source as ComponentId,
+    target: target as ComponentId,
+    kind,
+    direction,
+    evidence: refs,
+  }
+}
+
+function view(id: string, refs: readonly EvidenceRef[] = []): DrawingView {
+  return {
+    id: id as ViewId,
+    kind: 'primary',
+    name: id,
+    projection: 'first-angle',
+    evidence: refs,
+  }
+}
+
+function annotation(id: string, target: Annotation['target'], refs: readonly EvidenceRef[] = []): Annotation {
+  return {
+    id: id as AnnotationId,
+    groupId: id as AnnotationGroupId,
+    kind: 'numeral',
+    target,
+    text: '1',
+    evidence: refs,
+  }
+}
+
+function pdir(input: {
+  readonly components?: readonly Component[]
+  readonly relations?: readonly Relation[]
+  readonly views?: readonly DrawingView[]
+  readonly annotations?: readonly Annotation[]
+  readonly figureComponents?: readonly string[]
+}): PdirSemantic {
+  const components = input.components ?? [component('a', '1'), component('b', '2')]
+  return {
+    document: {
+      version: 1,
+      caseId: 'case-1' as never,
+      applicationType: 'invention',
+      components,
+      relations: input.relations ?? [],
+      sources: [],
+    },
+    figures: [{
+      id: 'fig-1' as FigureId,
+      number: 1,
+      typeId: 'mechanical.section',
+      views: input.views ?? [view('view:fig-1')],
+      components: (input.figureComponents ?? components.map(item => String(item.id))) as ComponentId[],
+      relations: [],
+      payload: { version: 1, cross_section: {} } as never,
+      annotations: input.annotations ?? [],
+      constraints: [],
+      issues: [],
+    }],
+  }
+}
+
+describe('attachSpecificationEvidence', () => {
+  it('attaches component evidence by numeral and matches undirected relation endpoints', () => {
+    const result = attachSpecificationEvidence(pdir({
+      relations: [relation('rel:1', 'a', 'b', 'connects', 'undirected')],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.missing).toEqual([])
+    expect(result.pdir.document.components.map(item => item.evidence.length)).toEqual([1, 1])
+    expect(result.pdir.document.relations[0]?.evidence.length).toBe(1)
+    expect(result.pdir.figures[0]?.views[0]?.evidence.length).toBe(1)
+  })
+
+  it('matches a directed relation only in the same direction', () => {
+    const result = attachSpecificationEvidence(pdir({
+      relations: [relation('rel:1', 'b', 'a', 'connects', 'directed')],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.missing.some(item => item.kind === 'relation')).toBe(true)
+  })
+
+  it('reports components without a numeral and relations whose endpoints lack one', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a'), component('b', '2')],
+      relations: [relation('rel:1', 'a', 'b', 'connects')],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.missing.map(item => item.kind).sort()).toEqual(['component', 'relation'])
+  })
+
+  it('uses view and annotation fallbacks for non-component targets', () => {
+    const viewEvidence = evidence('壳体1与底座2固定连接。')
+    const result = attachSpecificationEvidence(pdir({
+      views: [view('view:fig-1', [viewEvidence])],
+      annotations: [
+        annotation('ann:component', { kind: 'component', viewId: 'view:fig-1' as ViewId, componentId: 'a' as ComponentId }),
+        annotation('ann:view', { kind: 'view', viewId: 'view:fig-1' as ViewId }),
+        annotation('ann:figure', { kind: 'figure', figureId: 'fig-1' as FigureId }),
+      ],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.missing).toEqual([])
+    expect(result.pdir.figures[0]?.annotations.map(item => item.evidence.length)).toEqual([1, 1, 1])
+  })
+
+  it('keeps an existing view evidence when no component evidence is available', () => {
+    const viewEvidence = evidence('壳体1')
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a'), component('b')],
+      views: [view('view:fig-1', [viewEvidence])],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.pdir.figures[0]?.views[0]?.evidence).toEqual([viewEvidence])
+    expect(result.missing.length).toBeGreaterThan(0)
+  })
+
+  it('reports extraction issues and leaves every object missing without a specification structure', () => {
+    const result = attachSpecificationEvidence(pdir({}), {
+      specification: '没有章节的普通文本。',
+      sourceRef: 'case:specification',
+    })
+    expect(result.issues.length).toBeGreaterThan(0)
+    expect(result.missing.some(item => item.kind === 'component')).toBe(true)
+    expect(result.missing.some(item => item.kind === 'view')).toBe(true)
+  })
+
+  it('does not match an undirected relation to unrelated endpoints', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1'), component('b', '2'), component('c', '3')],
+      relations: [relation('rel:1', 'a', 'c', 'connects', 'undirected')],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.missing.some(item => item.kind === 'relation')).toBe(true)
+  })
+
+  it('does not reverse-match when only one endpoint coincides', () => {
+    const spec = ['## 具体实施方式', '', '底座2与盖板3固定连接。'].join('\n')
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1'), component('b', '2'), component('c', '3')],
+      relations: [relation('rel:1', 'a', 'b', 'connects', 'undirected')],
+    }), { specification: spec, sourceRef: 'case:specification' })
+    expect(result.missing.some(item => item.kind === 'relation')).toBe(true)
+  })
+
+  it('rejects a relation whose kind differs from the extracted relation', () => {
+    const result = attachSpecificationEvidence(pdir({
+      relations: [relation('rel:1', 'a', 'b', 'contains')],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.missing.some(item => item.kind === 'relation')).toBe(true)
+  })
+
+  it('falls back for an annotation targeting a view without evidence', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1')],
+      views: [view('view:fig-1')],
+      annotations: [annotation('ann:view', { kind: 'view', viewId: 'view:fig-1' as ViewId })],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
+  })
+
+  it('falls back when an annotation names a view that is not registered', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1')],
+      annotations: [annotation('ann:view', { kind: 'view', viewId: 'view:missing' as ViewId })],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
+  })
+
+  it('reports an annotation without any available evidence', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a')],
+      annotations: [annotation('ann:component', { kind: 'component', viewId: 'view:fig-1' as ViewId, componentId: 'a' as ComponentId })],
+    }), {
+      specification: '没有章节的普通文本。',
+      sourceRef: 'case:specification',
+    })
+    expect(result.missing.some(item => item.kind === 'annotation')).toBe(true)
+  })
+})

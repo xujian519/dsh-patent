@@ -17,7 +17,7 @@ import { annotateRenderedSvg, buildFigureDot, resolveLeaderOptions } from './fig
 import { assertRendered } from './internal/render-outcome.ts'
 import { deliverDotFigure, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
-import { assignFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
+import { allocateFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
 import type { FigureContext } from './figure-run.ts'
 
 /** 面板的结构输入：面板 schema 已把图型限制为 DOT 图型，此处按该约束收窄。 */
@@ -71,14 +71,16 @@ export async function generatePanels(
     }
   }
   const explicit: Record<string, string> = {
-    ...familySeeds.explicit,
     ...readNumerals(input.numerals, '顶层'),
     ...panelNumerals,
   }
-  const assignments = assignFigureNumerals({
-    ids: allComponents.map(c => c.id),
+  const assignments = await allocateFigureNumerals({
+    deps,
+    scope: input.figure_family,
+    components: allComponents,
     figureNumber,
     explicit,
+    preferred: familySeeds.explicit,
     numeralStart: input.numeral_start,
     numeralStep: input.numeral_step,
     reserved: familySeeds.reserved,
@@ -314,6 +316,7 @@ async function mergePanelOutputs(args: {
     warnings.push('中国申请建议每幅图使用一个整数图号；panels 的 FIG.1A/1B 是局部视图写法，提交前请评估是否拆成独立图号（本工具不自动拆分）')
   }
   const dxfPaths = panelOutputs.flatMap(po => po.output.dxfPaths ?? [])
+  const checkedSvgs = panelOutputs.flatMap(po => po.output.checkedSvgs ?? [])
   warnings.push(...figureWordingWarnings(
     panelStructurals.flatMap(ps => collectFigureWording(ps.structural)),
     mergedNumerals.map(entry => entry.numeral),
@@ -349,6 +352,7 @@ async function mergePanelOutputs(args: {
     connections: panelOutputs.flatMap(po => po.output.connections),
     warnings,
     indexed,
+    ...(checkedSvgs.length === 0 ? {} : { checkedSvgs }),
     ...(dxfPaths.length === 0 ? {} : { dxfPaths }),
     panels: panelOutputs.map(po => ({
       suffix: po.suffix,

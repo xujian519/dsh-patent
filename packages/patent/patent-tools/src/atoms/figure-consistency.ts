@@ -69,7 +69,10 @@ export type FigureConsistencyFinding = {
   message: string
 }
 
-/** 检查状态：`unassessed`、`not-applicable`，或实际评估所用的标号作用域。 */
+/**
+ * 检查状态：`not_assessed`、`not_applicable`，或实际评估所用的标号作用域。
+ * 旧值 `unassessed`／`not-applicable` 由 `legal-gaps` 继续读取一个发布周期。
+ */
 export type FigureConsistencyScope = string
 
 /** figure-consistency 原子：附图标记与说明书正文的双向一致性。 */
@@ -93,6 +96,7 @@ export const figureConsistencyAtom: Atom = {
     'figure_consistency_passed',
     'figure_consistency_findings',
     'figure_consistency_scope',
+    'figure_consistency_status',
   ],
 }
 
@@ -106,7 +110,8 @@ function unassessedReport(reason: string, warning?: string): PipelineState {
     ].join('\n'),
     figure_consistency_passed: false,
     figure_consistency_findings: [],
-    figure_consistency_scope: 'unassessed',
+    figure_consistency_scope: 'not_assessed',
+    figure_consistency_status: 'not_assessed',
   }
 }
 
@@ -121,7 +126,8 @@ function notApplicableReport(reason?: string): PipelineState {
     ].join('\n'),
     figure_consistency_passed: false,
     figure_consistency_findings: [],
-    figure_consistency_scope: 'not-applicable',
+    figure_consistency_scope: 'not_applicable',
+    figure_consistency_status: 'not_applicable',
   }
 }
 
@@ -350,7 +356,8 @@ export class FigureConsistencyHandler implements StageHandler {
 
     const numeralsResult = numeralFindings(text, scope, tableNumerals)
     const findings = [...numeralsResult.findings, ...figureNumberFindings(state, text)]
-    const passed = !findings.some(finding => finding.severity === 'error')
+    const failed = findings.some(finding => finding.severity === 'error')
+    const status = failed ? 'failed' as const : 'passed' as const
     return {
       figure_consistency_report: renderReport(
         scope,
@@ -359,9 +366,10 @@ export class FigureConsistencyHandler implements StageHandler {
         findings,
         loaded.warning,
       ),
-      figure_consistency_passed: passed,
+      figure_consistency_passed: status === 'passed',
       figure_consistency_findings: findings,
       figure_consistency_scope: scope,
+      figure_consistency_status: status,
     }
   }
 }

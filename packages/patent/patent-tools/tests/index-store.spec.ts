@@ -366,6 +366,76 @@ describe('figureIndexStore.upsert', () => {
   })
 })
 
+describe('figureIndexStore.update', () => {
+  it('读盘看到其它进程刚写入的条目并提交返回值', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      await figureIndexStore.load(file)
+      await writeFile(file, JSON.stringify({
+        version: FIGURE_INDEX_VERSION,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        entries: [figureEntry({ imagePath: 'external.png' })],
+      }))
+
+      const committed = await figureIndexStore.update(file, entries => [
+        ...entries,
+        figureEntry({ imagePath: 'added.png' }),
+      ])
+
+      expect(committed.map(entry => entry.imagePath)).toEqual(['added.png', 'external.png'])
+      const { entries } = await figureIndexStore.load(file)
+      expect(entries.map(entry => entry.imagePath)).toEqual(['added.png', 'external.png'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('异步改写并按 compare 排序提交', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      const committed = await figureIndexStore.update(file, async () => [
+        figureEntry({ imagePath: 'z.png' }),
+        figureEntry({ imagePath: 'a.png' }),
+      ])
+
+      expect(committed.map(entry => entry.imagePath)).toEqual(['a.png', 'z.png'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('改写抛错时不写入并释放队列', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      await expect(figureIndexStore.update(file, () => {
+        throw new Error('坏掉了')
+      })).rejects.toThrow('坏掉了')
+      await expect(figureIndexStore.load(file)).resolves.toEqual({ entries: [] })
+      await expect(figureIndexStore.update(file, () => [figureEntry({ imagePath: 'ok.png' })]))
+        .resolves.toHaveLength(1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('损坏的索引先备份再改写', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      await writeFile(file, '{ broken', 'utf8')
+      await figureIndexStore.update(file, () => [figureEntry({ imagePath: 'a.png' })])
+
+      const names = await readdir(dir)
+      expect(names.some(name => name.includes('.corrupt-'))).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('chemistryIndexStore', () => {
   function chemistryEntry(sourceKey: string): ChemistryIndexEntry {
     return {

@@ -48,12 +48,14 @@ describe('FigureAnalysisHandler', () => {
     const badJson = await run({ figure_files: ['fig1.svg'], figure_analysis: '{' })
     expect(String(badJson._error)).toContain('不是合法 JSON')
     const badEntry = await run({ figure_files: ['fig1.svg'], figure_analysis: JSON.stringify([{ usable: true }]) })
-    expect(String(badEntry._error)).toContain('components 必须是数组')
+    expect(String(badEntry._error)).toContain('components')
+    expect(String(badEntry._error)).toContain('缺少必填字段')
     const badNumber = await run({
       figure_files: ['fig1.svg'],
       figure_analysis: JSON.stringify([{ figureNumber: 0, usable: true, components: [] }]),
     })
-    expect(String(badNumber._error)).toContain('figureNumber 必须是正整数')
+    expect(String(badNumber._error)).toContain('figureNumber')
+    expect(String(badNumber._error)).toContain('不得小于 1')
     const badShape = await run({ figure_files: ['fig1.svg'], figure_analysis: '42' })
     expect(String(badShape._error)).toContain('必须是数组')
   })
@@ -61,13 +63,27 @@ describe('FigureAnalysisHandler', () => {
   it('拒绝非对象条目、非布尔 usable 与非法组件', async () => {
     const cases: [unknown, string][] = [
       [[null], '必须是对象'],
-      [[{ usable: 'yes', components: [] }], 'usable 必须是布尔值'],
-      [[{ usable: true, components: [null] }], 'components[0] 必须是对象'],
-      [[{ usable: true, components: [{ refNumber: 1 }] }], 'refNumber 必须是字符串'],
+      [[{ usable: 'yes', components: [] }], 'usable'],
+      [[{ usable: true, components: [null] }], 'components[0]'],
+      [[{ usable: true, components: [{ refNumber: 1 }] }], 'refNumber'],
     ]
     for (const [entry, message] of cases) {
       const out = await run({ figure_files: ['fig1.svg'], figure_analysis: JSON.stringify(entry) })
       expect(String(out._error)).toContain(message)
+      expect(String(out._error)).toContain('不符合 schema')
+    }
+  })
+
+  it('未登记字段与空标号按 schema 漂移拒绝', async () => {
+    const cases: [unknown, string][] = [
+      [[{ usable: true, components: [], reason: '额外说明' }], 'reason'],
+      [[{ usable: true, components: [{ refNumber: '10', name: '壳体' }] }], 'name'],
+      [[{ usable: true, components: [{ refNumber: '' }] }], '至少需要 1 个字符'],
+    ]
+    for (const [entry, message] of cases) {
+      const out = await run({ figure_files: ['fig1.svg'], figure_analysis: JSON.stringify(entry) })
+      expect(String(out._error)).toContain(message)
+      expect(String(out._error)).toContain('不符合 schema')
     }
   })
 })

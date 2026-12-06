@@ -1,0 +1,80 @@
+{
+  "figure_type": "cross_section",
+  "view_name": "A-A",
+  "sections": {
+    "source": {
+      "model_path": "<fixtures>/section-holes-plate.step",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          4
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "reference": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    "parts": [
+      {
+        "label": "1",
+        "anchor": [
+          0,
+          0
+        ],
+        "hatch": {
+          "angle_deg": 45,
+          "spacing_mm": 3
+        }
+      }
+    ],
+    "labels": [
+      {
+        "text": "2",
+        "at": [
+          -20,
+          22
+        ],
+        "from": [
+          -20,
+          0
+        ]
+      },
+      {
+        "text": "3",
+        "at": [
+          20,
+          22
+        ],
+        "from": [
+          20,
+          0
+        ]
+      }
+    ],
+    "centerlines": [
+      {
+        "from": [
+          -32,
+          0
+        ],
+        "to": [
+          32,
+          0
+        ]
+      }
+    ],
+    "cutting_marks": [],
+    "label_font_size_mm": 3.5,
+    "stroke_width_mm": 0.5,
+    "thin_stroke_width_mm": 0.25
+  },
+  "persist_index": false
+}

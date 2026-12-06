@@ -1,0 +1,568 @@
+import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
+import { FigureCapabilityError, artifactRef as computeArtifactRef, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type {
+  AcceptanceArtifactResult,
+  DrawingArtifact,
+  FigureAcceptanceRecord,
+  FigureCapabilityProviders,
+  FigureCheckReport,
+  FigureChecks,
+  FigureDeliveryRecordRequest,
+  FigureVerificationResult,
+  PdirSemantic,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  buildFiling,
+  defaultSpecPath,
+  defaultTemplatePath,
+  verifyFiling,
+} from '@deepseek-ai/dsh-patent-filing'
+import type { BuildEngineOptions, BuildFilingInput, FilingContent } from '@deepseek-ai/dsh-patent-filing'
+import {
+  figureDeliveryManifestPath,
+  readFigureDeliveryManifest,
+} from '../src/filing/delivery-manifest.ts'
+import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+
+const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
+const artifactRef = `drawing_artifact@${sha('artifact')}`
+const receiptRef = `figure_review@${sha('receipt')}`
+const SIGNAL = new AbortController().signal
+
+function report(status: FigureCheckReport['status']): FigureCheckReport {
+  return { status, findings: [], assessmentIssues: [], summary: status }
+}
+
+function checks(): FigureChecks {
+  return {
+    renderCheck: report('passed'),
+    annotationCheck: report('passed'),
+    analysisComparison: report('passed'),
+    reproducibilityCheck: report('passed'),
+    evidenceCheck: { ...report('passed'), objects: [] },
+  }
+}
+
+function artifact(svgSha256: string): DrawingArtifact {
+  const pdir: PdirSemantic = {
+    document: {
+      version: 1,
+      caseId: 'case-1' as never,
+      applicationType: 'invention',
+      components: [],
+      relations: [],
+      sources: [],
+    },
+    figures: [{
+      id: 'fig-1' as never,
+      number: 1,
+      typeId: 'dot.raw',
+      views: [],
+      components: [],
+      relations: [],
+      payload: { version: 1, dot: 'digraph {}' },
+      annotations: [],
+      constraints: [],
+      issues: [],
+    }],
+  }
+  return {
+    version: 2,
+    caseId: 'case-1' as never,
+    figureId: 'fig-1' as never,
+    figureNumber: 1,
+    pdir,
+    supportingEvidence: [{ ref: 'figure.svg', sha256: svgSha256, mediaType: 'image/svg+xml' }],
+    typeRef: { id: 'dot.raw', version: 1, registryVersion: 1, digest: sha('type') },
+    styleRef: { id: 'cnipa', version: 1, digest: sha('style'), chain: [], overrides: [] },
+    engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+    digests: {
+      caseSourceDigest: sha('case-source'),
+      caseSemanticDigest: sha('case-semantic'),
+      figureSourceDigest: sha('source'),
+      configDigest: sha('config'),
+      environmentDigest: sha('env'),
+      artifactDigest: sha('artifact-digest'),
+      ruleVersion: '1',
+    },
+    chain: { checkedSvgSha256: svgSha256, deliveredSvgSha256: svgSha256 },
+  }
+}
+
+function record(drawing: DrawingArtifact): FigureAcceptanceRecord {
+  return {
+    version: 1,
+    scope: 'figure',
+    recordDigest: sha('record'),
+    generatedBy: { tool: 'fixture', version: '1' },
+    artifactRef,
+    artifactDigest: drawing.digests.artifactDigest,
+    checks: checks(),
+    manualReview: { status: 'approved', approvalReceiptRef: receiptRef },
+  }
+}
+
+function readResult(drawing: DrawingArtifact): AcceptanceArtifactResult {
+  return {
+    acceptanceRef,
+    acceptance: {} as never,
+    record: record(drawing),
+    artifactRef,
+    artifact: drawing,
+  }
+}
+
+function providers(drawing: DrawingArtifact): FigureCapabilityProviders {
+  const delivered = (request: FigureDeliveryRecordRequest) => {
+    const chain = {
+      ...drawing.chain,
+      docxSha256: request.docxSha256,
+      deliveryManifestSha256: sha256Hex(request.manifestText),
+      ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
+    }
+    return {
+      artifactRef: computeArtifactRef({ ...drawing, chain }),
+      artifactDigest: drawing.digests.artifactDigest,
+      manifestSha256: sha256Hex(request.manifestText),
+      ...(request.pdfSha256 === undefined ? {} : { pdfSha256: request.pdfSha256 }),
+    }
+  }
+  return {
+    artifacts: { read: () => Promise.resolve(readResult(drawing)) },
+    verification: {
+      verify: () => Promise.resolve({
+        checks: checks(),
+        consistent: true,
+        issues: [],
+      } satisfies FigureVerificationResult),
+    },
+    approvals: {
+      verify: () => Promise.resolve({ receiptRef, issuer: 'host', decision: 'approved' as const }),
+    },
+    deliveries: {
+      preview: delivered,
+      record: request => Promise.resolve(delivered(request)),
+    },
+  }
+}
+
+const BUILD_REPORT = JSON.stringify({
+  status: 'ok',
+  out: '/out/a.docx',
+  sections: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+  numbering_total: 7,
+  upstream_numbering_seen: 0,
+  template_style: {
+    section_count: 5,
+    eastAsia: '宋体',
+    ascii: 'Times New Roman',
+    cs: 'Times New Roman',
+    size_pt: 12,
+    line_spacing: 1.5,
+    first_line_indent: 0,
+    sizes_pt: [12],
+    line_spacings: [1.5],
+  },
+})
+
+const VERIFY_REPORT = JSON.stringify({
+  passed: true,
+  errors: [],
+  info: {
+    sections: 5,
+    headers: ['说明书摘要'],
+    paragraphs: 10,
+    claims: 2,
+    numbering: '1..7',
+    tables: 0,
+    figures: 1,
+    layout: { abstract: { paragraphs: 1, figures: 0 } },
+    template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
+  },
+})
+
+/** 成文与验收替身：渲染写出位图，成文按内容写出携带媒体的 ZIP。 */
+function deliverySpawner(mode: 'match' | 'mismatch' | 'text' = 'match') {
+  return fakeSubprocess((spec) => {
+    const argv = argvOf(spec)
+    const script = argv[1] ?? ''
+    if (script.endsWith('render_figures.py')) {
+      const outDir = argv[argv.indexOf('--out-dir') + 1] ?? ''
+      mkdirSync(outDir, { recursive: true })
+      const raster = join(outDir, 'raster.png')
+      writeFileSync(raster, 'raster')
+      return stdoutHandle(JSON.stringify({ status: 'ok', figures: [raster] }))
+    }
+    if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
+    if (script.endsWith('build.py')) {
+      const out = argv[argv.indexOf('--out') + 1] ?? ''
+      const contentPath = argv[argv.indexOf('--content') + 1] ?? ''
+      if (mode === 'text') {
+        writeFileSync(out, 'docx')
+        return stdoutHandle(BUILD_REPORT)
+      }
+      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+      if (mode === 'mismatch') {
+        entries['word/media/image1.png'] = strToU8('other')
+      } else {
+        const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+        content.figures.forEach((figure, index) => {
+          entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+        })
+      }
+      writeFileSync(out, zipSync(entries))
+      return stdoutHandle(BUILD_REPORT)
+    }
+    throw new Error(`unexpected engine script: ${script}`)
+  })
+}
+
+describe('build delivery read-back', () => {
+  /** 一次带验收引用的成文设置。 */
+  function setup(mode: 'match' | 'mismatch' | 'text' = 'match'): {
+    readonly work: string
+    readonly root: string
+    readonly outDir: string
+    readonly svg: string
+    readonly options: BuildEngineOptions
+    readonly input: BuildFilingInput
+  } {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-build-'))
+    const root = join(work, 'cases')
+    const outDir = join(work, 'out')
+    mkdirSync(root, { recursive: true })
+    mkdirSync(outDir, { recursive: true })
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = artifact(sha('<svg/>'))
+    const options: BuildEngineOptions = {
+      subprocess: deliverySpawner(mode).spawner,
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      outputRoot: outDir,
+      workRoot: root,
+      figureScale: 1,
+      timeoutMs: 1_000,
+      figureEvidenceGate: 'error',
+      figureCapabilities: () => providers(drawing),
+    }
+    const input = {
+      content: {
+        abstract: ['摘要正文。'],
+        claims: ['1. 一种装置，其特征在于，包括本体。'],
+        specification: [{ kind: 'p' as const, text: '本发明属于机械领域。' }],
+        figures: [svg],
+      },
+      outputName: '案卷_申请文件',
+      caseId: 'case-1',
+      outputDir: outDir,
+      acceptanceRef,
+      figureNumber: 1,
+    }
+    return { work, root, outDir, svg, options, input }
+  }
+
+  it('writes a delivery manifest from the actual DOCX and media', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      expect(result.figureEvidence?.status).toBe('passed')
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
+      expect(manifest).toMatchObject({
+        caseId: 'case-1',
+        figureNumber: 1,
+        acceptanceRef,
+        artifactRef,
+        artifactDigest: sha('artifact-digest'),
+        sourceFigureSha256: sha('<svg/>'),
+        sourceFigureKind: 'svg',
+        preparedRasterSha256: sha('raster'),
+      })
+      expect(manifest.docxSha256).toMatch(/^[0-9a-f]{64}$/)
+      expect(manifest.media).toEqual([{ name: 'word/media/image1.png', sha256: sha('raster') }])
+      expect(result.figureDeliveryRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+      expect(result.figureDeliveryManifestSha256).toMatch(/^[0-9a-f]{64}$/)
+      expect(result.pdfSha256).toBeUndefined()
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('records a delivered PDF in the manifest, artifact chain and final verification', async () => {
+    const value = setup()
+    try {
+      const pdfPath = join(value.outDir, '案卷_申请文件.pdf')
+      writeFileSync(pdfPath, '%PDF-1.4 delivery')
+      const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
+      expect(result.pdfSha256).toBe(sha('%PDF-1.4 delivery'))
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
+      expect(manifest.pdfSha256).toBe(sha('%PDF-1.4 delivery'))
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureNumber: 1,
+        ...(result.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: result.figureDeliveryRef }),
+      }, value.options, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('verified')
+      expect(verified.figureDelivery?.pdfSha256).toBe(sha('%PDF-1.4 delivery'))
+      expect(verified.figureDelivery?.deliveryArtifactRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+      expect(verified.figureDelivery?.deliveryManifestSha256).toMatch(/^[0-9a-f]{64}$/)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a PDF whose bytes no longer match the manifest', async () => {
+    const value = setup()
+    try {
+      const pdfPath = join(value.outDir, '案卷_申请文件.pdf')
+      writeFileSync(pdfPath, '%PDF-1.4 delivery')
+      const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
+      writeFileSync(result.docxPath.replace(/\.docx$/u, '.pdf'), '%PDF-1.4 replaced')
+      await expect(verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureNumber: 1,
+        ...(result.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: result.figureDeliveryRef }),
+      }, value.options, SIGNAL)).rejects.toMatchObject({ code: 'content-mismatch' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an unreadable delivery PDF before writing', async () => {
+    const value = setup()
+    try {
+      await expect(buildFiling({
+        ...value.input,
+        deliveryPdf: join(value.work, 'missing.pdf'),
+      }, value.options, value.work, SIGNAL)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      expect(existsSync(join(value.outDir, '案卷_申请文件.docx'))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('requires a delivery recorder under the formal gate', async () => {
+    const value = setup()
+    try {
+      const { deliveries: _deliveries, ...withoutRecorder } = providers(artifact(sha('<svg/>')))
+      await expect(buildFiling(value.input, {
+        ...value.options,
+        figureCapabilities: () => withoutRecorder,
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'setup_required' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('skips the delivery recorder under the warning gate', async () => {
+    const value = setup()
+    try {
+      const { deliveries: _deliveries, ...withoutRecorder } = providers(artifact(sha('<svg/>')))
+      const { figureEvidenceGate: _gate, ...defaultGate } = value.options
+      const result = await buildFiling(value.input, {
+        ...defaultGate,
+        figureCapabilities: () => withoutRecorder,
+      }, value.work, SIGNAL)
+      expect(result.figureDeliveryRef).toBeUndefined()
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a generic delivery recorder failure', async () => {
+    const value = setup()
+    try {
+      const drawing = artifact(sha('<svg/>'))
+      const base = providers(drawing)
+      const recorder = base.deliveries
+      if (recorder === undefined) throw new Error('fixture must provide a recorder')
+      await expect(buildFiling(value.input, {
+        ...value.options,
+        figureCapabilities: () => ({
+          ...base,
+          deliveries: {
+            preview: request => recorder.preview(request),
+            record: () => Promise.reject(new Error('store down')),
+          },
+        }),
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'filing_delivery_manifest_write_failed' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a delivery recorder failure with the capability code', async () => {
+    const value = setup()
+    try {
+      const drawing = artifact(sha('<svg/>'))
+      const base = providers(drawing)
+      const recorder = base.deliveries
+      if (recorder === undefined) throw new Error('fixture must provide a recorder')
+      await expect(buildFiling(value.input, {
+        ...value.options,
+        figureCapabilities: () => ({
+          ...base,
+          deliveries: {
+            preview: request => recorder.preview(request),
+            record: () => Promise.reject(new FigureCapabilityError('artifact-unreadable', 'store down')),
+          },
+        }),
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'artifact-unreadable' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reads back the DOCX without a manifest when evidence has no binding', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => ({
+          ...providers(artifact(sha('<svg/>'))),
+          artifacts: { read: () => Promise.reject(new Error('unreadable')) },
+        }),
+      }, value.work, SIGNAL)
+      expect(result.figureEvidence).toBeUndefined()
+      expect(existsSync(figureDeliveryManifestPath(result.docxPath))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a DOCX whose embedded media differs from the prepared figures', async () => {
+    const value = setup('mismatch')
+    try {
+      await expect(buildFiling(value.input, value.options, value.work, SIGNAL))
+        .rejects.toMatchObject({ code: 'filing_docx_media_mismatch' })
+      expect(existsSync(join(value.outDir, '案卷_申请文件.docx'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a DOCX that is not a ZIP container', async () => {
+    const value = setup('text')
+    try {
+      await expect(buildFiling(value.input, value.options, value.work, SIGNAL))
+        .rejects.toMatchObject({ code: 'filing_docx_readback_failed' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a delivery manifest that cannot be written', async () => {
+    const value = setup()
+    try {
+      mkdirSync(figureDeliveryManifestPath(join(value.outDir, '案卷_申请文件.docx')), { recursive: true })
+      await expect(buildFiling(value.input, value.options, value.work, SIGNAL))
+        .rejects.toMatchObject({ code: 'filing_delivery_manifest_write_failed' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('verify final delivery path', () => {
+  it('verifies the built DOCX and rejects replaced media under the error gate', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-verify-'))
+    const root = join(work, 'cases')
+    const outDir = join(work, 'out')
+    mkdirSync(root, { recursive: true })
+    mkdirSync(outDir, { recursive: true })
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = artifact(sha('<svg/>'))
+    const options: BuildEngineOptions = {
+      subprocess: deliverySpawner().spawner,
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      outputRoot: outDir,
+      workRoot: root,
+      figureScale: 1,
+      timeoutMs: 1_000,
+      figureEvidenceGate: 'error',
+      figureCapabilities: () => providers(drawing),
+    }
+    try {
+      const content: FilingContent = {
+        abstract: ['摘要正文。'],
+        claims: ['1. 一种装置，其特征在于，包括本体。'],
+        specification: [{ kind: 'p', text: '本发明属于机械领域。' }],
+        figures: [svg],
+      }
+      const built = await buildFiling({
+        content,
+        outputName: '案卷_申请文件',
+        caseId: 'case-1',
+        acceptanceRef,
+        figureNumber: 1,
+      }, options, work, SIGNAL)
+      const verified = await verifyFiling({
+        docxPath: built.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureNumber: 1,
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
+      }, options, SIGNAL)
+      expect(verified.passed).toBe(true)
+      expect(verified.figureDelivery).toMatchObject({ status: 'verified', artifactRef, mediaCount: 1 })
+
+      writeFileSync(built.docxPath, zipSync({
+        '[Content_Types].xml': strToU8('<Types/>'),
+        'word/media/image1.png': strToU8('replaced'),
+      }))
+      await expect(verifyFiling({
+        docxPath: built.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
+      }, options, SIGNAL)).rejects.toMatchObject({ code: 'content-mismatch' })
+
+      const unattached = await verifyFiling({ docxPath: built.docxPath, acceptanceRef }, {
+        subprocess: deliverySpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        timeoutMs: 1_000,
+      }, SIGNAL)
+      expect(unattached.figureDelivery).toMatchObject({
+        status: 'mismatch',
+        issues: [expect.objectContaining({ code: 'invalid-input' })],
+      })
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves the result unchanged without an acceptance ref', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-verify-'))
+    const docx = join(work, 'a.docx')
+    writeFileSync(docx, 'docx')
+    try {
+      const result = await verifyFiling({ docxPath: docx }, {
+        subprocess: deliverySpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        timeoutMs: 1_000,
+      }, SIGNAL)
+      expect(result.figureDelivery).toBeUndefined()
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})

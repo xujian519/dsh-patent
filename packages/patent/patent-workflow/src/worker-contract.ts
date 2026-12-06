@@ -34,9 +34,9 @@ export type WorkerInputContract = {
 export type WorkerOutputContract = {
   /** 期望输出路径（可含 {caseId} 占位） */
   path: string
-  /** 输出格式："markdown" | "json" */
+  /** 输出格式："markdown" | "json"；JSON 附件由专用读取器校验，不参与输出文本的字段子串校验 */
   format?: 'markdown' | 'json'
-  /** 输出中必须出现的字段（contentSchema 的硬性版本） */
+  /** 输出中必须出现的字段（contentSchema 的硬性版本）；JSON 附件列出其根对象键 */
   requiredFields?: string[]
   /** 契约严格度 */
   contractLevel?: ContractLevel
@@ -187,7 +187,9 @@ export class WorkerRegistry {
 
 /**
  * 校验 worker 输出：按契约检查 requiredFields 是否以子串形式出现在输出文本中。
- * 硬性缺失 → 降级标记（degraded），不抛错不中断。
+ * JSON 附件（`format: 'json'`）由写出工具与专用读取器保证结构，子串检查无法
+ * 验证其嵌套字段，因此只校验人类可读输出。硬性缺失 → 降级标记（degraded），
+ * 不抛错不中断。
  * @param worker - worker 契约。
  * @param outputText - 输出文本。
  * @param outputPath - 可选输出路径（用于降级原因描述）。
@@ -202,6 +204,7 @@ export function validateWorkerOutput(
   const missingSoft: string[] = []
 
   for (const out of worker.outputs ?? []) {
+    if (out.format === 'json') continue
     const fields = out.requiredFields ?? []
     if (out.contractLevel === 'soft') {
       missingSoft.push(...fields.filter(f => !outputText.includes(f)))
@@ -535,12 +538,15 @@ function deliverableWorkers(): WorkerContract[] {
         'write',
         'generate_patent_figure',
         'generate_structure_figure',
+        'build_pdir_figure_artifact',
         'assemble_patent_figures',
         'add_patent_figure_references',
         'analyze_patent_figure',
         'search_patent_figure',
         'check_claim_figure_coverage',
         'validate_specification',
+        'verify_patent_figure',
+        'record_figure_review',
       ],
       outputs: [
         {
@@ -548,6 +554,14 @@ function deliverableWorkers(): WorkerContract[] {
           format: 'markdown',
           contractLevel: 'hard',
           requiredFields: ['附图文件', '附图标记表', '图文一致性', '形式要件核验'],
+        },
+        {
+          // 同一目录的机器可读附件：由 verify_patent_figure / record_figure_review 写出，
+          // 成文工具按 artifactRef 重读校验，不以 markdown 字段自证。
+          path: `${caseOutputsDir('{caseId}')}/figure-acceptance.json`,
+          format: 'json',
+          contractLevel: 'hard',
+          requiredFields: ['recordDigest', 'artifactRef', 'figures', 'case'],
         },
       ],
       forbiddenActions: ['不改实体结论（权利要求布局/保护范围/修改方案）', '不评新颖性/创造性', '不代任一立场起草策略内容'],

@@ -727,7 +727,76 @@ describe('legal-gaps 原子', () => {
     )
   })
 
+  it('披露清单：四态 status 优先于旧布尔，未评估不得因旧布尔为真而通过', async () => {
+    const notAssessed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：未评估',
+        figure_consistency_status: 'not_assessed',
+        figure_consistency_passed: true,
+      },
+    })
+    const items = notAssessed['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-assessed',
+      evidence: 'state.figure_consistency_status = not_assessed',
+    })
+
+    const passed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：通过',
+        figure_consistency_status: 'passed',
+        figure_consistency_passed: false,
+      },
+    })
+    const passedItems = passed['legal_gaps_items'] as LegalGapItem[]
+    expect(passedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'passed',
+      evidence: 'state.figure_consistency_status = passed',
+    })
+
+    const failed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_scope: 'case-1',
+        figure_consistency_report: '附图标记一致性检查：未通过',
+        figure_consistency_status: 'failed',
+        figure_consistency_passed: true,
+        figure_consistency_findings: [{ rule: 'numeral-unregistered' }],
+      },
+    })
+    const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'failed',
+      evidence: 'state.figure_consistency_passed = false；1 项发现',
+    })
+  })
+
   it('披露清单：图检无附图或开关关闭记不适用，找不到作用域记未评估且不回退', async () => {
+    const notApplicable = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', figure_consistency_scope: 'not_applicable' },
+    })
+    const applicableItems = notApplicable['legal_gaps_items'] as LegalGapItem[]
+    expect(applicableItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-applicable',
+    })
+
+    const unassessed = await new LegalGapsHandler().execute({
+      state: { profile: 'disclosure', figure_consistency_scope: 'not_assessed' },
+    })
+    const unassessedItems = unassessed['legal_gaps_items'] as LegalGapItem[]
+    expect(unassessedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'warn',
+    })
+    const signals = unassessed['_revision_signals'] as Array<{ gapId: string }>
+    expect(signals.map(signal => signal.gapId)).not.toContain('figure-consistency')
+  })
+
+  it('披露清单：过渡期继续回读旧作用域拼写', async () => {
     const notApplicable = await new LegalGapsHandler().execute({
       state: { profile: 'disclosure', figure_consistency_scope: 'not-applicable' },
     })
@@ -744,8 +813,6 @@ describe('legal-gaps 原子', () => {
       status: 'not-assessed',
       severity: 'warn',
     })
-    const signals = unassessed['_revision_signals'] as Array<{ gapId: string }>
-    expect(signals.map(signal => signal.gapId)).not.toContain('figure-consistency')
   })
 
   it('披露清单：图检缺少布尔判定时记未评估，不静默判通过', async () => {

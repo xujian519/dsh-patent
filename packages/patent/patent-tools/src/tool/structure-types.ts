@@ -5,8 +5,8 @@
 
 import type { InferValue } from '@deepseek-ai/dsh-tools'
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
-import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
-import type { StructureRenderOutcome, StructureRenderSpec } from '../figure/freecad-renderer.ts'
+import { CHECKED_SVGS_SCHEMA, WARNINGS_SCHEMA } from './internal/tool-output.ts'
+import type { StructureAnchorVisibility, StructureRenderOutcome, StructureRenderSpec } from '../figure/freecad-renderer.ts'
 import type { StructureViewName } from '../figure/freecad-structure-script.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { OutlineTextPort } from '../figure/inkscape-renderer.ts'
@@ -34,6 +34,10 @@ export type StructureManifestAnchor = {
   modelPath: string | null
   point3d: number[]
   point2d: number[]
+  /** 该锚点所属视图名；旧版 manifest 无此字段。 */
+  view?: string
+  /** 该视图下的可见性（渲染器回写）；旧版 manifest 无此字段。 */
+  visibility?: StructureAnchorVisibility
 }
 
 /**
@@ -115,6 +119,12 @@ const STRUCTURE_MANIFEST_ANCHOR_SCHEMA = {
     modelPath: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
     point3d: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
     point2d: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    view: { type: 'string', description: '该锚点所属视图名；旧版 manifest 省略' },
+    visibility: {
+      type: 'string',
+      enum: ['visible', 'occluded', 'not_assessed'],
+      description: '该视图下的可见性：visible 可见；occluded 被其他零件遮挡；not_assessed 没有消隐（HLR）证据，不得当作已通过',
+    },
   },
 } as const
 
@@ -395,6 +405,8 @@ export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
     warnings: WARNINGS_SCHEMA,
     /** 是否已写入附图索引。 */
     indexed: { type: 'boolean', required: true },
+    /** 完成复核的落版 SVG 与完整哈希（文字转路径之前）；未完成复核的视图不出现。 */
+    checkedSvgs: CHECKED_SVGS_SCHEMA,
     /** `export_dxf` 为 true 时的 DXF 绝对路径。未请求时省略。 */
     dxfPaths: { type: 'array', items: { type: 'string' }, description: 'export_dxf 为 true 时每个视图的 DXF 绝对路径；未请求时省略' },
   },

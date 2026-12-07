@@ -66,7 +66,9 @@ function isSignalAborted(signal: AbortSignal | undefined): boolean {
  * @returns 文本输出。
  */
 function outputText(value: unknown): string {
-  return typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value, null, 2)
+  if (typeof value === 'string') return value
+  if (value === undefined) return ''
+  return JSON.stringify(value, null, 2)
 }
 
 /**
@@ -74,7 +76,7 @@ function outputText(value: unknown): string {
  * 供 runWorkflow 串行路径与并行组共用；state 为调用方持有的共享对象（原地合并）。
  *
  * 主循环与重试、降级、审批门标记剥离和结构化信号共享模块头声明的副作用时序，
- * 保持为单一函数；可独立测试的只有 {@link outputText} 这类纯字符串构造。
+ * 保持为单一函数；可独立抽出的只有 {@link outputText} 这类纯字符串构造。
  * @param stage - 待执行阶段。
  * @param state - 调用方持有的共享执行态（原地合并）。
  * @param options - 执行配置（handlers/atoms/provider/executor/maxRetries 等）。

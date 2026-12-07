@@ -21,7 +21,7 @@ import {
   styled,
 } from './render-check-element.ts'
 import type { Frame, Matrix, Point, Poly, ScanGroup, Segment, SubPath } from './render-check-element.ts'
-export type { Point, Poly, ScanGroup, Segment, SubPath } from './render-check-element.ts'
+export type { Point, Poly, Segment, SubPath } from './render-check-element.ts'
 export { CIRCLE_GON_SEGMENTS } from './render-check-element.ts'
 
 /**

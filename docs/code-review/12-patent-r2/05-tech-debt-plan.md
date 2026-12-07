@@ -124,7 +124,7 @@ W6 门禁：`pnpm exec vitest run scripts/verify-npm-install-layout.spec.ts` 16 
 
 | 函数 | 结论 | 顺序与行为证据 |
 |---|---|---|
-| `lintClaim` | 已拆分：编号、引用、权项形式、用语、附图标记、终止符、引用基础 7 个规则族函数；`lintClaim` 只做顺序组合 | `claim-lint.spec.ts` 新增「发现产出顺序」用例，锁定同一项内 13 条发现的原始产出顺序；原有用例（`summary()` 排序）不变 |
+| `lintClaim` | 已拆分：编号、引用、权项形式、用语、附图标记、终止符、引用基础 7 个规则族函数；`lintClaim` 只做顺序组合 | `claim-lint.spec.ts` 新增「发现产出顺序」用例，锁定文档内 20 条发现的原始产出顺序，覆盖 numbering、reference、form、wording、step-order、mark、terminator 与 antecedent 各族；原有用例（`summary()` 排序）不变 |
 | `validateWorkflowManifest` | 已拆分：manifest 头部、阶段基础、selection、consumes、atom、retry 六个校验域；主循环保持原有调用顺序 | `misc-workflow-manifest.spec.ts` 新增「先命中的校验决定诊断」用例，锁定 id 先于 name、guidelineRevision 先于阶段数组、重复 id 先于未知策略、consumes 先于 retry、正则先于回退目标 |
 | `scanSvg` | 已拆分：属性/样式、变换与帧、几何提取等纯函数移到兄弟模块 `render-check-element.ts`；`render-check-scan.ts` 只保留文档序遍历、文字收集与未量测记账 | `figure-render-check.spec.ts` 136 例原样通过；公开类型与 `CIRCLE_GON_SEGMENTS` 由原模块再导出，消费方不变 |
 | `runStageOnce` | 冻结主循环：重试、降级、审批门标记剥离与结构化信号共享模块头声明的副作用时序，拆散会把契约分散到多个文件；只抽出重复的输出文本构造 `outputText`。触发条件：新增第二种执行路径、或模块头的副作用时序契约发生变化时重新评估 | `executor.spec.ts` 与 `workflow-degradation.spec.ts` 26 例原样通过 |

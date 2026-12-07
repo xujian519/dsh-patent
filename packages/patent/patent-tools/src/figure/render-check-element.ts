@@ -176,6 +176,14 @@ function regionPaint(raw: string): boolean {
   return true
 }
 
+/**
+ * `fill` 取值是否是遮挡面：不透明且为白的填充。
+ *
+ * 只认白：附图是单色线图，白填充是唯一的「遮住下面已画的东西」用法；彩色填充在
+ * 本包的两条绘制通路里都不出现，把它也算作遮挡面会在别的用途上误删真缺陷。
+ * @param raw - `fill` 属性原文（行内 `style` 优先，调用方已取值）。
+ * @returns 遮挡时 true；`none`/`transparent`、彩色、渐变引用与未声明时为 false。
+ */
 function occludingFill(raw: string | undefined): boolean {
   /* v8 ignore next -- childFrame calls this only when a fill value is declared. */
   if (raw === undefined) return false

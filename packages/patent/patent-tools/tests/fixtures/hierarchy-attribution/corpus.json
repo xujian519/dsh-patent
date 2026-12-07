@@ -667,7 +667,7 @@
     {
       "id": "NEG-C-03",
       "kind": "negative-claim-reference",
-      "text": "3. 根据权利要求1或2所述的装置3，其特征在于，所述机架4的侧壁41上设有导轨。",
+      "text": "3. 根据权利要求1或2所述的装置3，其特征在于，所述机架4与导轨5相互平行。",
       "edges": [
         {
           "parent": "5",
@@ -727,7 +727,7 @@
     {
       "id": "NEG-C-05",
       "kind": "negative-claim-reference",
-      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述控制单元3包括权利要求4所述的芯片5。",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述控制单元3与权利要求4所述的芯片5电连接。",
       "edges": [
         {
           "parent": "6",
@@ -999,15 +999,15 @@
     {
       "id": "NEG-F-07",
       "kind": "negative-figure-or-procedural",
-      "text": "如图2所示，所述机架1上的导轨3与滑座4配合。",
+      "text": "如图2所示，所述机架1的宽度大于导轨3的间距。",
       "edges": [
         {
-          "parent": "1",
-          "child": "3"
+          "parent": "9",
+          "child": "1"
         },
         {
-          "parent": "3",
-          "child": "4"
+          "parent": "9",
+          "child": "3"
         }
       ],
       "attributions": []

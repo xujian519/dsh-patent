@@ -61,8 +61,20 @@ function isSignalAborted(signal: AbortSignal | undefined): boolean {
 }
 
 /**
+ * 阶段输出值的文本化：字符串原样，缺省为空串，其余按两空格缩进序列化。
+ * @param value - 主输出键或兜底键上的值。
+ * @returns 文本输出。
+ */
+function outputText(value: unknown): string {
+  return typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value, null, 2)
+}
+
+/**
  * 执行单个 stage（含重试循环与 degraded 输出构造），不处理信号回退。
  * 供 runWorkflow 串行路径与并行组共用；state 为调用方持有的共享对象（原地合并）。
+ *
+ * 主循环与重试、降级、审批门标记剥离和结构化信号共享模块头声明的副作用时序，
+ * 保持为单一函数；可独立测试的只有 {@link outputText} 这类纯字符串构造。
  * @param stage - 待执行阶段。
  * @param state - 调用方持有的共享执行态（原地合并）。
  * @param options - 执行配置（handlers/atoms/provider/executor/maxRetries 等）。
@@ -138,10 +150,9 @@ export async function runStageOnce(
           state[stage.id] = output
           return { output, retries: attempt }
         }
-        output = typeof raw === 'string' ? raw : raw === undefined ? '' : JSON.stringify(raw, null, 2)
+        output = outputText(raw)
         if (output.trim().length === 0) {
-          const fallback = state[stage.id]
-          output = typeof fallback === 'string' ? fallback : fallback === undefined ? '' : JSON.stringify(fallback, null, 2)
+          output = outputText(state[stage.id])
         }
         // 审批门放行后无实质输出：占位避免被标记 degraded（语义 = 已人工批准）。
         // 预批准与 handler 内现场放行共享这一占位。

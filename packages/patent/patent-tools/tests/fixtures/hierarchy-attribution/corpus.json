@@ -1,0 +1,1268 @@
+{
+  "version": 1,
+  "frozenAt": "2026-12-07",
+  "annotation": "README.md",
+  "sentenceSource": "constructed mechanical claim sentences, 2026-12-07; no client case text",
+  "cases": [
+    {
+      "id": "POS-S-01",
+      "kind": "positive-short",
+      "text": "所述恒电位控制单元31的输入端311与电源连接。",
+      "edges": [
+        {
+          "parent": "3",
+          "child": "31"
+        },
+        {
+          "parent": "31",
+          "child": "311"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "31",
+          "child": "311"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-02",
+      "kind": "positive-short",
+      "text": "所述机架1的导轨11上滑动安装有滑座。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-03",
+      "kind": "positive-short",
+      "text": "所述驱动电机2的输出轴21上安装有齿轮。",
+      "edges": [
+        {
+          "parent": "2",
+          "child": "21"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "2",
+          "child": "21"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-04",
+      "kind": "positive-short",
+      "text": "所述壳体1的内腔11中设有转子。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-05",
+      "kind": "positive-short",
+      "text": "所述支撑架1的横梁11上固定有气缸。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-06",
+      "kind": "positive-short",
+      "text": "所述底座1的安装面11上设有定位销。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-07",
+      "kind": "positive-short",
+      "text": "所述箱体1的侧壁11上开设有散热孔。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-08",
+      "kind": "positive-short",
+      "text": "所述上模板1的导套11内滑动配合有导柱。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-09",
+      "kind": "positive-short",
+      "text": "所述阀体1的进油口11与泵连通。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-10",
+      "kind": "positive-short",
+      "text": "所述主梁1的腹板11的两侧分别设有加劲肋。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-11",
+      "kind": "positive-short",
+      "text": "所述机座1的轴承座11内安装有主轴。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-12",
+      "kind": "positive-short",
+      "text": "所述立柱1的滑槽11内设有滑块。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-13",
+      "kind": "positive-short",
+      "text": "所述料斗1的下料口11处设有闸板。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-14",
+      "kind": "positive-short",
+      "text": "所述底座1的立柱11的顶端设有横梁。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-15",
+      "kind": "positive-short",
+      "text": "所述壳体1的法兰11上通过螺栓连接有端盖。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-16",
+      "kind": "positive-short",
+      "text": "所述机架1的支腿11的下端设有地脚。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-17",
+      "kind": "positive-short",
+      "text": "所述转子1的磁钢槽11内嵌设有磁钢。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-S-18",
+      "kind": "positive-short",
+      "text": "所述刀架1的刀槽11内夹持有车刀。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-01",
+      "kind": "positive-long",
+      "text": "所述机架1的沿水平方向平行延伸的导轨2上滑动安装有滑块。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-02",
+      "kind": "positive-long",
+      "text": "所述驱动电机2的沿轴向水平方向伸出的输出轴21上安装有夹具。",
+      "edges": [
+        {
+          "parent": "2",
+          "child": "21"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "2",
+          "child": "21"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-03",
+      "kind": "positive-long",
+      "text": "所述底座1的位于底板四个角部区域的安装孔11内分别穿设有螺栓。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-04",
+      "kind": "positive-long",
+      "text": "所述支架1的用于支撑所述输送带的托辊2的两端分别设有轴承座。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-05",
+      "kind": "positive-long",
+      "text": "所述机架1的沿纵向等间隔布置排列的多个支撑座11上分别安装有传动轴。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-06",
+      "kind": "positive-long",
+      "text": "所述壳体1的用于容纳所述转子组件的内腔11中设有转子。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-07",
+      "kind": "positive-long",
+      "text": "所述箱体1的与所述盖板密封配合的开口11的边缘设有密封槽。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-08",
+      "kind": "positive-long",
+      "text": "所述底座1的沿周向均匀等间隔分布的多个螺纹孔11中分别旋入有调节螺钉。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-09",
+      "kind": "positive-long",
+      "text": "所述上模座1的用于安装所述凸模组件的安装槽11的底面设有垫板。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-10",
+      "kind": "positive-long",
+      "text": "所述机头1的朝向所述缝纫工作台的端部11上安装有针杆。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-11",
+      "kind": "positive-long",
+      "text": "所述输送架1的由所述电机驱动旋转的主动辊2的两端分别支撑在轴承座中。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-12",
+      "kind": "positive-long",
+      "text": "所述主轴1的靠近所述操作者一侧的端部11上固定有卡盘。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-13",
+      "kind": "positive-long",
+      "text": "所述车架1的位于所述前轮正上方的挡泥板2通过支架与车架连接。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-14",
+      "kind": "positive-long",
+      "text": "所述泵体1的与所述控制口相连通的吸入腔11内设有叶轮。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-15",
+      "kind": "positive-long",
+      "text": "所述机架1的沿输送方向平行延伸的导轨2上设有可往复移动的滑座。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-16",
+      "kind": "positive-long",
+      "text": "所述底座1的背离所述操作台一侧的侧板11上固定有配电箱。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-17",
+      "kind": "positive-long",
+      "text": "所述箱体1的沿长度方向均匀布置的多个加强筋11与底板连接。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "11"
+        }
+      ]
+    },
+    {
+      "id": "POS-L-18",
+      "kind": "positive-long",
+      "text": "所述立柱1的沿所述水平方向布置的顶部横梁2上安装有导轨。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ]
+    },
+    {
+      "id": "NEG-C-01",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述导轨3的横截面为矩形。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-02",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述机架3与导轨4相互平行。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-03",
+      "kind": "negative-claim-reference",
+      "text": "3. 根据权利要求1或2所述的装置3，其特征在于，所述机架4与导轨5相互平行。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-04",
+      "kind": "negative-claim-reference",
+      "text": "5. 根据权利要求1至4中任一项所述的装置5，其特征在于，所述机架6的宽度大于导轨7的宽度。",
+      "edges": [
+        {
+          "parent": "8",
+          "child": "1"
+        },
+        {
+          "parent": "8",
+          "child": "2"
+        },
+        {
+          "parent": "8",
+          "child": "3"
+        },
+        {
+          "parent": "8",
+          "child": "4"
+        },
+        {
+          "parent": "8",
+          "child": "5"
+        },
+        {
+          "parent": "8",
+          "child": "6"
+        },
+        {
+          "parent": "8",
+          "child": "7"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-05",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述控制单元3与权利要求4所述的芯片5电连接。",
+      "edges": [
+        {
+          "parent": "6",
+          "child": "1"
+        },
+        {
+          "parent": "6",
+          "child": "2"
+        },
+        {
+          "parent": "6",
+          "child": "3"
+        },
+        {
+          "parent": "6",
+          "child": "4"
+        },
+        {
+          "parent": "6",
+          "child": "5"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-06",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述机架3的长度为权利要求4所述装置的两倍。",
+      "edges": [
+        {
+          "parent": "6",
+          "child": "1"
+        },
+        {
+          "parent": "6",
+          "child": "2"
+        },
+        {
+          "parent": "6",
+          "child": "3"
+        },
+        {
+          "parent": "6",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-07",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述机架3的沿竖直方向的尺寸与权利要求4所述导轨的尺寸相同。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-08",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述传感器3采集的数据用于执行权利要求4所述的方法。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-09",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述机架3的安装高度按权利要求4所述装置的要求确定。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-10",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述控制单元3根据权利要求4所述的方法工作。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-11",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述机架3的轴线与权利要求4所述导轨的轴线平行。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-C-12",
+      "kind": "negative-claim-reference",
+      "text": "2. 根据权利要求1所述的装置2，其特征在于，所述机架3的材质与导轨4的材质相同。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "1"
+        },
+        {
+          "parent": "5",
+          "child": "2"
+        },
+        {
+          "parent": "5",
+          "child": "3"
+        },
+        {
+          "parent": "5",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-01",
+      "kind": "negative-figure-or-procedural",
+      "text": "如图1所示的机架2上安装有驱动电机3。",
+      "edges": [
+        {
+          "parent": "2",
+          "child": "3"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-02",
+      "kind": "negative-figure-or-procedural",
+      "text": "图2为图1所示装置的A向视图。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-03",
+      "kind": "negative-figure-or-procedural",
+      "text": "结合图3和图4可以看出，机架与导轨相互平行。",
+      "edges": [
+        {
+          "parent": "3",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-04",
+      "kind": "negative-figure-or-procedural",
+      "text": "参见说明书第2页第3段，机架与导轨相互平行。",
+      "edges": [
+        {
+          "parent": "2",
+          "child": "3"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-05",
+      "kind": "negative-figure-or-procedural",
+      "text": "如图5所示，机架与导轨相互平行。",
+      "edges": [
+        {
+          "parent": "5",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-06",
+      "kind": "negative-figure-or-procedural",
+      "text": "图1中示出了机架2、导轨3和滑座4的连接关系。",
+      "edges": [
+        {
+          "parent": "2",
+          "child": "3"
+        },
+        {
+          "parent": "3",
+          "child": "4"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-07",
+      "kind": "negative-figure-or-procedural",
+      "text": "如图2所示，所述机架1的宽度大于导轨3的间距。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "3"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-08",
+      "kind": "negative-figure-or-procedural",
+      "text": "附图3中的箭头表示物料2的输送方向。",
+      "edges": [
+        {
+          "parent": "3",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-09",
+      "kind": "negative-figure-or-procedural",
+      "text": "如图4所示，所述电机1的输出轴朝向所述减速器2。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-10",
+      "kind": "negative-figure-or-procedural",
+      "text": "图7为控制流程图，步骤S1中判断传感器2的数值是否超过阈值3。",
+      "edges": [
+        {
+          "parent": "2",
+          "child": "3"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-11",
+      "kind": "negative-figure-or-procedural",
+      "text": "参见图8，所述机架1的宽度大于导轨2的间距。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-F-12",
+      "kind": "negative-figure-or-procedural",
+      "text": "如图9所示，机架1与导轨2之间的间距为10毫米。",
+      "edges": [
+        {
+          "parent": "1",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-01",
+      "kind": "negative-non-ownership",
+      "text": "所述与机架1的顶面平行的导轨2设置在机架上方。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-02",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的左侧与导轨2的右侧贴合。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-03",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的厚度小于导轨2的宽度。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-04",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的长度等于导轨2的长度的两倍。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-05",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的顶面与导轨2的底面之间留有间隙。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-06",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的材质与导轨2的材质相同。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-07",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的延伸方向与导轨2的延伸方向垂直。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-08",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的轴线与导轨2的轴线共线。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-09",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的安装位置高于导轨2的安装位置。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-10",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的沿竖直方向延伸的侧壁与导轨2的沿水平方向延伸的底壁相互垂直。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-11",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的用于安装导轨的安装面与导轨2的用于安装滑座的安装面相互平行。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    },
+    {
+      "id": "NEG-S-12",
+      "kind": "negative-non-ownership",
+      "text": "所述机架1的设置在左侧的立柱与导轨2的设置在右侧的立柱之间连接有横梁。",
+      "edges": [
+        {
+          "parent": "9",
+          "child": "1"
+        },
+        {
+          "parent": "9",
+          "child": "2"
+        }
+      ],
+      "attributions": []
+    }
+  ]
+}

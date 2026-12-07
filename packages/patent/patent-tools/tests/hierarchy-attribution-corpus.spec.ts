@@ -34,7 +34,7 @@ type Corpus = {
   readonly version: number
   readonly frozenAt: string
   readonly annotation: string
-  readonly provenance: string
+  readonly sentenceSource: string
   readonly cases: readonly CorpusCase[]
 }
 
@@ -106,6 +106,8 @@ describe('归属匹配窗口标注语料', () => {
     expect(CORPUS.version).toBe(1)
     expect(CORPUS.frozenAt).toBe('2026-12-07')
     expect(CORPUS.annotation).toBe('README.md')
+    expect(CORPUS.sentenceSource).toContain('constructed')
+    expect(CORPUS.sentenceSource).toContain('no client case text')
     expect(CORPUS.cases).toHaveLength(72)
     expect(new Set(CORPUS.cases.map(testCase => testCase.id)).size).toBe(CORPUS.cases.length)
     for (const [kind, count] of Object.entries(EXPECTED_SIZE)) {

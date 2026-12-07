@@ -2,7 +2,7 @@
   "version": 1,
   "frozenAt": "2026-12-07",
   "annotation": "README.md",
-  "provenance": "constructed mechanical claim sentences, 2026-12-07; no client case text",
+  "sentenceSource": "constructed mechanical claim sentences, 2026-12-07; no client case text",
   "cases": [
     {
       "id": "POS-S-01",

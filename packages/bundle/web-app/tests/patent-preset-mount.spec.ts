@@ -1,6 +1,6 @@
 /**
  * Mounts the sixteen patent rows the `patent` preset declares and asserts what
- * the composition published: the six seam services resolve from inside the
+ * the composition published: the seven seam services resolve from inside the
  * isolate realm, and each package's tools reached the host registry.
  *
  * `patent-preset.spec.ts` reads the preset declaration statically — it proves

@@ -298,6 +298,9 @@ describe('patent preset composition', () => {
     expect(consumer?.parent).toBe(provider?.parent)
     expect(consumer?.parent).toBe('patent')
     expect(provider?.config?.provideFigureCapabilities).toBe(true)
+    // The registry refuses a preset whose row publishes outside the realm: the
+    // service must be declared isolated as well as published.
+    expect(patentRealmKeys(rows)).toContain('patentFigureCapabilities')
   })
 
   it('keeps the patent-data provider and its consumer enabled in one realm', async () => {

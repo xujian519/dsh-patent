@@ -272,6 +272,7 @@
               patentTeams: true
               patentRuleGate: true
               writingPatterns: true
+              patentFigureCapabilities: true
             config:
               - id: patent-data
                 name: '@deepseek-ai/dsh-patent-data'

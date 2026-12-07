@@ -65,6 +65,8 @@ Recorded before the measurement on 2026-12-07:
 
 ## Results
 
+The matcher is the production `attributionCandidates`, run with the sentence's declared nodes and the tested window. A returned pair is a true positive when it appears in `attributions`, otherwise a false positive. A listed pair the matcher does not return is a false negative. Precision and recall are micro-averaged over all cases.
+
 | Window | True positives | False positives | False negatives | Precision | Recall |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 8 | 18 | 34 | 18 | 34.6% | 50.0% |

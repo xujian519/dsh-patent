@@ -195,7 +195,7 @@ function readSections(value: unknown, fail: AssetFail): SectionEntry[] {
     if (seen.has(path)) throw fail(`section path 重复：${path}`)
     seen.add(path)
     const text = readOptionalString(entry, 'text', fail)
-    const source = readRecordedSource(entry, fail)
+    const source = readRecordedSource(entry, fail, path)
     checkRecordedSource(text, source, fail, path)
     return {
       path,

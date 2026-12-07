@@ -114,7 +114,7 @@ export function readArticleEntries(value: unknown, fail: AssetFail): IndexedArti
     if (seen.has(article)) throw fail(`article 重复：${article}`)
     seen.add(article)
     const text = readOptionalString(entry, 'text', fail)
-    const source = readRecordedSource(entry, fail)
+    const source = readRecordedSource(entry, fail, `第${article}条`)
     checkRecordedSource(text, source, fail, `第${article}条`)
     return {
       article,

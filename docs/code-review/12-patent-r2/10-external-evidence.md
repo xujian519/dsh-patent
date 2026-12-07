@@ -16,7 +16,7 @@
 | F-PAT-132② | 已落地：加载期拒绝列表容器 | `injectTemplateDraft` 在注入前按注册表校验行包装；现行模板的 blocks 槽包在 `<p>`/`<div>` | 无 |
 | F-PAT-133 | 已落地：自由文本整体加引号 | 12 例 arXiv 用例；`arxiv.ts` 与 `paper-search.ts` 覆盖率 100%；11 个专利快照通过 | 升级指南与工具目录同批 |
 | F-PAT-134① | 阻塞产品口径 | 资产只有 200 元一档；两档需要「变更类型」入参 | 费用模型专项 |
-| F-PAT-136② | 证据已补，校验另立 | 现有条目均满足 `verifiedOn` → `sourceDoc`；年费金额在 `tiers` 中 | 来源配对校验专项 |
+| F-PAT-136② | 已关闭：加载期要求来源配对 | `readRecordedSource` 在 `verifiedOn` 非空时要求 `sourceDoc`；拒绝用例与年费通过用例 | [issue #1033](https://github.com/xujian519/dsh-patent/issues/1033) |
 
 ## F-PAT-062：门禁解析工作量预算
 
@@ -166,7 +166,7 @@ function arxivQuery(query: string): string {
 
 `source.ts:27-33` 分别读取 `sourceDoc` 与 `verifiedOn`，不检查两者是否配对。对全部专利域 YAML 资产做解析扫描：条目级「`verifiedOn` 非空但 `sourceDoc` 为空」为 0；三个命中的 `authority-*.yaml` 是文件级 `verifiedOn` 元数据，不经过 `readRecordedSource`。
 
-需要避开一个相邻陷阱：年费条目的金额在 `tiers` 里，`amount` 为 `null` 但 `verifiedOn` 有值（`annual-fee`、`annual-fee-utility-model`、`annual-fee-design`）。因此校验只能是 `verifiedOn` → `sourceDoc`，不能写成 `verifiedOn` → `amount`，否则会误杀三条合法年费。建议在 `readRecordedSource` 增加前者并补一条拒绝用例；这是加载期校验收紧，需要一次升级说明，另立专项。
+需要避开一个相邻陷阱：年费条目的金额在 `tiers` 里，`amount` 为 `null` 但 `verifiedOn` 有值（`annual-fee`、`annual-fee-utility-model`、`annual-fee-design`）。因此校验只能是 `verifiedOn` → `sourceDoc`，不能写成 `verifiedOn` → `amount`，否则会误杀三条合法年费。已在 `readRecordedSource` 增加前者并补一条拒绝用例与一条年费通过用例（[#1033](https://github.com/xujian519/dsh-patent/issues/1033)）；加载期校验收紧的升级说明见 [patent-index-source-pairing](../../upgrade-guide/v0.2.3-alpha.4/patent-index-source-pairing/guide.md)。
 
 ## 专项 issue
 
@@ -238,5 +238,5 @@ function arxivQuery(query: string): string {
 1. **F-PAT-104 的漏报率仍未测**：本地语料不含带标号的长修饰语归属；8 字窗口是否漏掉真实句子，需要标注语料才能回答。
 2. **F-PAT-116 没有真机证据**：四处缺口的契约提案是代码推导，多页与登录失效的实际页面状态未验证。
 3. **2027 日历与两档变更费依赖外部数据**：公告与官方收费标准未取得，不能凭现有资料写入资产。
-4. **F-PAT-136② 的校验会收紧自定义资产**：现有随包资产合规，但部署方自备资产若缺少 `sourceDoc` 会在加载期失败，需要升级说明。
+4. **F-PAT-136② 的校验会收紧自定义资产**：现有随包资产合规；部署方自备资产若缺少 `sourceDoc` 会在加载期失败，升级指南已给出补齐或清空 `verifiedOn` 的迁移步骤。
 5. **arXiv 自由文本的布尔词改为字面处理**：`attention AND transformer` 现在是短语，不再按布尔查询；需要布尔组合时必须以字段前缀开头（如 `ti:transformer AND cat:cs.LG`），升级指南已写明。

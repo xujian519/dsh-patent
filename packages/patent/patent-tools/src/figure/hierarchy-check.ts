@@ -23,8 +23,54 @@ export type FigureHierarchyEdge = {
   readonly child: string
 }
 
-/** 权利要求里的结构归属表述：父标记 + 至多 8 个非数字非标点字符 + 「的」+ 至多 8 个字符 + 子标记。 */
-const ATTRIBUTION_PATTERN = /(\d+)[^\d，。；：、（）()]{0,8}?的[^\d，。；：、（）()]{0,8}?(\d+)/g
+/**
+ * 归属匹配的默认窗口：`的` 两侧各允许的非数字、非句读字符数。
+ *
+ * 取值由 `tests/fixtures/hierarchy-attribution` 的标注语料测量：放宽到 40 字能找回全部
+ * 18 条长修饰语归属，但新增 3 条编号误读，超过该语料 README 预注册的误报上限，
+ * 因此维持 8 字。改动前先重跑该语料的报表。
+ */
+export const ATTRIBUTION_WINDOW = 8
+
+/** 权利要求里的结构归属候选：父标记 → 子标记。 */
+export type AttributionPair = {
+  /** 父部件标记（如 "31"）。 */
+  readonly parent: string
+  /** 子部件标记（如 "311"）。 */
+  readonly child: string
+}
+
+/**
+ * 构造归属匹配正则。
+ * @param window - `的` 两侧各允许的非数字、非句读字符数。
+ * @returns 带全局标志的正则。
+ */
+function attributionPattern(window: number): RegExp {
+  const separator = '[^\\d，。；：、（）()]'
+  return new RegExp(`(\\d+)${separator}{0,${window}}?的${separator}{0,${window}}?(\\d+)`, 'g')
+}
+
+/**
+ * 抽出权利要求里的结构归属候选：父标记与子标记都是声明节点，且不是同一个标记。
+ * @param claims - 权利要求书正文（标记按说明书写法紧跟名称，如「恒电位控制单元31的输入端311」）。
+ * @param nodes - 声明里出现过的全部标记。
+ * @param window - `的` 两侧各允许的非数字、非句读字符数。
+ * @returns 按出现顺序排列的候选；同一对可能重复出现。
+ */
+export function attributionCandidates(
+  claims: string,
+  nodes: ReadonlySet<string>,
+  window = ATTRIBUTION_WINDOW,
+): AttributionPair[] {
+  const candidates: AttributionPair[] = []
+  for (const match of claims.matchAll(attributionPattern(window))) {
+    const [, parent = '', child = ''] = match
+    if (parent === child) continue
+    if (!nodes.has(parent) || !nodes.has(child)) continue
+    candidates.push({ parent, child })
+  }
+  return candidates
+}
 
 /** 声明层级的索引。 */
 type Hierarchy = {
@@ -91,10 +137,7 @@ export function checkFigureHierarchy(
   const hierarchy = indexHierarchy(edges)
   const findings: RenderCheckFinding[] = hierarchy.warnings.map(message => ({ check: 'figure-hierarchy', message }))
   const reported = new Set<string>()
-  for (const match of claims.matchAll(ATTRIBUTION_PATTERN)) {
-    const [, parent = '', child = ''] = match
-    if (parent === child) continue
-    if (!hierarchy.nodes.has(parent) || !hierarchy.nodes.has(child)) continue
+  for (const { parent, child } of attributionCandidates(claims, hierarchy.nodes)) {
     if (reported.has(`${parent}>${child}`)) continue
     reported.add(`${parent}>${child}`)
     if (hierarchy.ancestorsOf.get(child)?.has(parent) === true) continue

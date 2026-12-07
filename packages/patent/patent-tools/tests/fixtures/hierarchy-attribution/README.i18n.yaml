@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-tools/tests/fixtures/hierarchy-attribution/README.md
+/attribution-window-annotation-corpus:
+  en: ce31a7bd0d2502f1
+  zh: cfaa9600c43b3203
+/attribution-window-annotation-corpus/corpus:
+  en: eae003ef5fe1f3e0
+  zh: cae4bff24b750d46
+/attribution-window-annotation-corpus/annotation-rules:
+  en: 6cf2503c2019b66a
+  zh: ce0c2f1506a2a6d7
+/attribution-window-annotation-corpus/pre-registered-decision-rule:
+  en: f4301dde5c79abb5
+  zh: 043584550e915551
+/attribution-window-annotation-corpus/results:
+  en: bc7c95d0c2c79ad4
+  zh: 93a5c21589cbfd6c
+/attribution-window-annotation-corpus/decision:
+  en: 2f6626381c949cc6
+  zh: a8919e37890da262

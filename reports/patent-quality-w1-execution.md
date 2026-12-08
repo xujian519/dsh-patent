@@ -56,3 +56,23 @@ W1-25 交持久化门禁 owner，不随本域 PR。
   错误报出；区间引用缺陷进入 `ClaimRefIssue`；续跑材料与恢复点不一致时拒绝；回退清理恢复
   调用方同名输入；无减缴金额不再报 `applied`；类型过滤造成的零不再当确定零；`paper_download`
   只取 http/https、拒绝私网与逐跳复核重定向；`dsh-util-values` 移入运行时依赖。
+
+## 收口计数
+
+| 状态 | 项 |
+|---|---|
+| 已修复 | W1-01～W1-18、W1-20、W1-22～W1-24、W1-26，共 23 项 |
+| 待产品裁决 | W1-19（recap 审批门；裁决前不恢复生产配置下不可达的恢复协议）、W1-21（团队状态目录是否必须移出 workspace；当前只能靠成员自律） |
+| 域外交接 | W1-25（持久化记录同 `previous` 分叉，交合并 owner） |
+
+三个提交的主题：
+
+- `fix(patent): repair the Wave 1 legal rules and their bases`（PR A）
+- `fix(patent): close the Wave 1 gate and recovery holes`（PR B）
+- `fix(patent): close the Wave 1 data, resume and download gaps`（PR C）
+
+验证口径：`packages/patent` 全量 9,469 用例通过；专利域逐文件覆盖率 100%；
+typecheck / lint / duplication / test:docs / `verify-patent-rule-citations` /
+`verify-repository-references` / `verify-tech-debt-counters` /
+`verify-no-unknown-casts` / `verify-no-nested-ternary` /
+`verify-translation-pairing` / `hygiene` 通过。

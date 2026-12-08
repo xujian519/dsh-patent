@@ -244,8 +244,8 @@ async function loadPlan(store: FlexiblePlanStore, caseId: string): Promise<Flexi
 }
 
 /** Default plan store: `<caseDir>/workflow-runs/flexible-plans/`. */
-function defaultPlanStore(caseId: string, cwd: string): FlexiblePlanStore {
-  const runsDir = resolveWorkflowRunsDir(caseId, cwd)
+function defaultPlanStore(caseId: string, cwd: string, workRoot?: string): FlexiblePlanStore {
+  const runsDir = resolveWorkflowRunsDir(caseId, cwd, workRoot)
   return new JsonFileFlexiblePlanStore(join(runsDir, 'flexible-plans'))
 }
 
@@ -431,7 +431,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
       if (input.caseId.trim() === '') {
         throw new PatentToolError('invalid_tool_input', 'flexible_plan: caseId 不能为空（计划按 caseId 持久化，跨调用状态）')
       }
-      const store = deps.store ?? defaultPlanStore(input.caseId, cwd)
+      const store = deps.store ?? defaultPlanStore(input.caseId, cwd, deps.workRoot)
       try {
         const mutation = MUTATIONS[input.action as keyof typeof MUTATIONS]
         if (mutation !== undefined) {

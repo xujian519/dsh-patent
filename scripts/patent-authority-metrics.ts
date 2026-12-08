@@ -688,6 +688,21 @@ export function renderMarkdown(metrics: AuthorityMetrics): string {
 }
 
 /**
+ * One line naming the hash verification outcome.
+ * @param checks - one entry per recorded carrier; empty without `--verify-hashes`.
+ * @returns the summary the run prints after the coverage counts.
+ */
+export function summarizeHashes(checks: readonly CarrierCheck[]): string {
+  const failure = checks.some(check => check.status === 'mismatch' || check.status === 'missing')
+  const unavailable = checks.filter(check => check.status === 'unavailable').length
+  return checks.length === 0
+    ? '哈希未校验（加 --verify-hashes）'
+    : failure
+      ? '哈希存在不一致或缺失'
+      : unavailable > 0 ? `哈希未校验：${String(unavailable)} 个载体不可用` : '哈希全部一致'
+}
+
+/**
  * Run the measurement and write or compare the two output files.
  * @param options - parsed command-line options.
  * @param root - repository root.
@@ -726,15 +741,9 @@ export function run(options: MetricsOptions, root: string): number {
   mkdirSync(outDir, { recursive: true })
   writeFileSync(jsonPath, json)
   writeFileSync(markdownPath, markdown)
-  const unavailable = hashChecks.filter(check => check.status === 'unavailable').length
-  const hashSummary = hashChecks.length === 0
-    ? '哈希未校验（加 --verify-hashes）'
-    : hashFailure
-      ? '哈希存在不一致或缺失'
-      : unavailable > 0 ? `哈希未校验：${String(unavailable)} 个载体不可用` : '哈希全部一致'
   console.log(
     `patent-authority-metrics: ${metrics.coverage.length} 行覆盖矩阵，${metrics.unresolved.length} 处无法判定的引用，`
-    + `${metrics.unstructured.length} 处无条号 legalBasis；${hashSummary}；写入 ${relative(root, jsonPath)} 与 ${relative(root, markdownPath)}`,
+    + `${metrics.unstructured.length} 处无条号 legalBasis；${summarizeHashes(hashChecks)}；写入 ${relative(root, jsonPath)} 与 ${relative(root, markdownPath)}`,
   )
   return hashFailure ? 1 : 0
 }

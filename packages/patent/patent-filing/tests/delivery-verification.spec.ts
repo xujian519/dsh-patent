@@ -284,7 +284,7 @@ describe('verifyFigureDelivery', () => {
     try {
       const result = await verifyFigureDelivery(missing.input, signal)
       expect(result.status).toBe('mismatch')
-      expect(result.issues).toContainEqual(expect.objectContaining({ message: expect.stringContaining('没有 approvalReceiptRef') }))
+      expect(result.issues.some(issue => issue.message.includes('没有 approvalReceiptRef'))).toBe(true)
     } finally {
       rmSync(missing.work, { recursive: true, force: true })
     }

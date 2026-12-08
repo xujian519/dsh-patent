@@ -403,9 +403,8 @@ function resultText(result: Readonly<ToolExecutionResult>): string {
 function gateText(exec: ToolExecution, result: Readonly<ToolExecutionResult>): string {
   const text = resultText(result)
   // Tool arguments arrive as a JSON object; `draft` carries the body a rendering
-  // tool was asked to produce. Object() keeps the read total for a missing bag.
-  const args: object = Object(exec.arguments)
-  const draft = 'draft' in args ? args.draft : undefined
+  // tool was asked to produce. Reflect.get keeps the read total for a missing bag.
+  const draft: unknown = Reflect.get(Object(exec.arguments) as object, 'draft')
   return draft === undefined ? text : `${text}\n${JSON.stringify(draft)}`
 }
 

@@ -65,7 +65,7 @@
   - `cnipa-query`（CNIPA 法律状态 / 事务查询，Playwright）
   - `patent-download`、`patent-comparison`、`court-trip`
   - `_shared/patent-law-baseline-2024.md`（法条基线，2024 年现行法）与 `_shared/modern-cases/`
-- **`document-processing/`**（docx / pdf / office 输出：`document-processor`、`pdf`、`libreoffice` 等）与 **`officecli`**（Office 文档创建 / 修改）——权利要求书、说明书、答复意见的成品格式
+- **`document-processing/`**（docx / pdf / office 输出：`document-processor`、`pdf`、`libreoffice` 等）与 **`officecli`**（Office 文档创建 / 修改）——素材读取与人工改稿的 tracked-changes 修订；权利要求书、说明书、答复意见的正式交付件由 `render_patent_document` / `build_patent_filing` 生成（§4、§5）
 - **`ego-browser` / `browserclaw`**（浏览器自动化，登录态复用）——CNIPA、Google Patents 交互式查询的兜底与增强
 - 其他（feishu-integration 等）按需选用
 

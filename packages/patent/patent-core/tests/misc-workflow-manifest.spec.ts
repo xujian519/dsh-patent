@@ -74,6 +74,48 @@ it('validateWorkflowManifest：各非法分支抛 WorkflowError', () => {
   expect(() => { validateWorkflowManifest(base()) }).not.toThrow()
 })
 
+it('validateWorkflowManifest：先命中的校验决定诊断', () => {
+  const base = (): WorkflowManifest => ({ id: 'm', name: 'n', caseType: 'test', stages: [validStage('s1')] })
+  const messageOf = (manifest: WorkflowManifest): string => {
+    try {
+      validateWorkflowManifest(manifest)
+    } catch (error) {
+      return (error as Error).message
+    }
+    throw new Error('expected WorkflowError')
+  }
+
+  // manifest 头部按声明顺序：id 先于 name，guidelineRevision 先于阶段数组。
+  expect(messageOf({ ...base(), id: ' ', name: '' })).toMatch(/manifest\.id/)
+  expect(messageOf({ ...base(), id: ' ', name: '' })).not.toMatch(/manifest\.name/)
+  expect(messageOf({ ...base(), guidelineRevision: ' ', stages: [] })).toMatch(/guidelineRevision 不能为空字符串/)
+  expect(messageOf({ ...base(), guidelineRevision: ' ', stages: [] })).not.toMatch(/至少包含一个阶段/)
+  // 阶段基础校验先于策略：第二个阶段重复 id 时先报重复，而不是先报未知策略。
+  const duplicate = messageOf({
+    ...base(),
+    stages: [validStage('s1'), { id: 's1', strategy: 'bogus' as never, description: 'd' }],
+  })
+  expect(duplicate).toMatch(/重复的阶段/)
+  expect(duplicate).not.toMatch(/未知策略/)
+  // 同一阶段内 consumes 先于 retry。
+  const consumesFirst = messageOf({
+    ...base(),
+    stages: [
+      validStage('s1'),
+      { id: 's2', strategy: 'chain', description: 'd', consumes: ['ghost'], retry: {} },
+    ],
+  })
+  expect(consumesFirst).toMatch(/不存在或非前序/)
+  expect(consumesFirst).not.toMatch(/必须声明 whenOutputMatches/)
+  // retry 内部先校验正则，再校验回退目标。
+  const regexFirst = messageOf({
+    ...base(),
+    stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: '[', rewindTo: 'ghost' } }],
+  })
+  expect(regexFirst).toMatch(/非法正则/)
+  expect(regexFirst).not.toMatch(/不存在的阶段/)
+})
+
 it('validateWorkflowManifest：consumes 的投影语法与投影名册', () => {
   const manifest = (...consumes: string[]): WorkflowManifest => ({
     id: 'm',

@@ -332,6 +332,40 @@ describe('lintClaimText: 结构性规则', () => {
   })
 })
 
+describe('lintClaimText: 发现产出顺序', () => {
+  it('同一项内按规则族顺序产出', () => {
+    const report = lintClaimText([
+      '1. 一种装置1，用于夹持壳体，所述壳体由冲压制成并设有商标，所述结构为最佳方案，如图1所示，所述气隙沿径向变化',
+      '2. 根据权利要求 1 和 9 所述的定子，还包括永磁体。',
+      '7. 根据权利要求 9 所述的定子，还包括永磁体。',
+      '4. 一种制造方法，其特征在于，包括步骤：冲压，所述方法具有商标。',
+    ].join('\n'))
+    // summary() 主动排序规避了顺序断言；报告按产出顺序呈现，拆分规则族时不能改动它。
+    expect(report.findings.map(entry => [entry.claim, entry.rule])).toEqual([
+      [1, 'two-part-form'],
+      [1, 'functional-limitation'],
+      [1, 'process-feature'],
+      [1, 'non-technical-feature'],
+      [1, 'commercial-language'],
+      [1, 'external-reference'],
+      [1, 'mark-parentheses'],
+      [1, 'terminator'],
+      [1, 'antecedent-basis'],
+      [2, 'reference-direction'],
+      [2, 'multiple-dependent'],
+      [2, 'subject-consistency'],
+      [2, 'dependent-limitation'],
+      [7, 'numbering'],
+      [7, 'reference-direction'],
+      [7, 'dependent-limitation'],
+      [4, 'process-feature'],
+      [4, 'step-order'],
+      [4, 'non-technical-feature'],
+      [4, 'antecedent-basis'],
+    ])
+  })
+})
+
 describe('lintClaimText: 用语规则', () => {
   it('功能性限定逐类命中', () => {
     expect(findingsOf(lintClaimText('1. 一种装置，其特征在于，所述盖件用于封闭所述壳体。'), 'functional-limitation'))

@@ -145,33 +145,38 @@ function scanPattern(
 }
 
 /**
- * 单项权利要求的全部规则。
+ * 编号规则：权利要求自 1 起连续编号。
  * @param claim - 解析后的权利要求。
  * @param index - 在原文中的序号（0 起）。
- * @param byNumber - 权项号到权利要求的索引。
+ * @param head - 原文开头（证据片段）。
  * @returns 发现列表。
  */
-function lintClaim(
+function lintNumbering(claim: ParsedClaim, index: number, head: string): ClaimLintFinding[] {
+  if (claim.number === index + 1) return []
+  return [finding(
+    'numbering',
+    claim.number,
+    'error',
+    `第 ${index + 1} 项权利要求的编号为 ${claim.number}；权利要求应当自 1 起用阿拉伯数字连续编号。`,
+    head,
+  )]
+}
+
+/**
+ * 引用规则：引用方向、引用区间缺陷与多项从属限制。
+ * @param claim - 解析后的权利要求。
+ * @param number - 权项号。
+ * @param byNumber - 权项号到权利要求的索引。
+ * @param clause - 引用部分原文（无引用部分时为空串）。
+ * @returns 发现列表。
+ */
+function lintReferences(
   claim: ParsedClaim,
-  index: number,
+  number: number,
   byNumber: ReadonlyMap<number, ParsedClaim>,
+  clause: string,
 ): ClaimLintFinding[] {
   const findings: ClaimLintFinding[] = []
-  const number = claim.number
-  const head = claim.text.slice(0, 20)
-
-  if (number !== index + 1) {
-    findings.push(finding(
-      'numbering',
-      number,
-      'error',
-      `第 ${index + 1} 项权利要求的编号为 ${number}；权利要求应当自 1 起用阿拉伯数字连续编号。`,
-      head,
-    ))
-  }
-
-  const characteristic = characteristicPart(claim.text)
-  const clause = claim.referenceClause ?? ''
 
   for (const reference of claim.references) {
     if (!byNumber.has(reference)) {
@@ -232,6 +237,26 @@ function lintClaim(
     }
   }
 
+  return findings
+}
+
+/**
+ * 权项形式规则：从属项的主题一致性与限定部分，或独权的两部分式。
+ * @param claim - 解析后的权利要求。
+ * @param number - 权项号。
+ * @param byNumber - 权项号到权利要求的索引。
+ * @param head - 原文开头（证据片段）。
+ * @param clause - 引用部分原文（无引用部分时为空串）。
+ * @returns 发现列表。
+ */
+function lintClaimForm(
+  claim: ParsedClaim,
+  number: number,
+  byNumber: ReadonlyMap<number, ParsedClaim>,
+  head: string,
+  clause: string,
+): ClaimLintFinding[] {
+  const findings: ClaimLintFinding[] = []
   if (!claim.independent) {
     for (const reference of claim.references) {
       const target = byNumber.get(reference)
@@ -292,7 +317,18 @@ function lintClaim(
       ))
     }
   }
+  return findings
+}
 
+/**
+ * 用语规则：功能性、工艺、步骤顺序、非技术效果、商业宣传与外部引用。
+ * @param claim - 解析后的权利要求。
+ * @param number - 权项号。
+ * @param characteristic - 特征部分文本。
+ * @returns 发现列表。
+ */
+function lintWording(claim: ParsedClaim, number: number, characteristic: string): ClaimLintFinding[] {
+  const findings: ClaimLintFinding[] = []
   for (const { pattern, label } of FUNCTIONAL_PATTERNS) {
     findings.push(...scanPattern(
       number,
@@ -348,41 +384,97 @@ function lintClaim(
     'error',
     hit => `权利要求引用了说明书或附图（「${hit}」）；权利要求应当自身完整限定保护范围。`,
   ))
+  return findings
+}
 
-  // 整项扫描：前序里的「一种壳体1」也属于标记写法缺陷。`图N`、单位、数量词与
-  // 程序性编号由共享抽取器排除，`external-reference` 不会因此重复报。
+/**
+ * 附图标记括号规则：整项扫描，前序里的「一种壳体1」同样计入。
+ * @param claim - 解析后的权利要求。
+ * @param number - 权项号。
+ * @returns 发现列表。
+ */
+function lintFigureMarks(claim: ParsedClaim, number: number): ClaimLintFinding[] {
+  // `图N`、单位、数量词与程序性编号由共享抽取器排除，`external-reference` 不会因此重复报。
   const bareMarks = extractNameNumeralPairs(claim.text).filter(pair => pair.form === 'bare')
-  if (bareMarks.length > 0) {
-    const marks = bareMarks.map(pair => `${pair.name}${pair.numeral}`).join('、')
-    findings.push(finding(
-      'mark-parentheses',
-      number,
-      'warning',
-      `权利要求中的附图标记应写在括号内：${marks}。把「名称N」改写为「名称（N）」，避免与数量、编号混淆。`,
-      marks,
-    ))
-  }
+  if (bareMarks.length === 0) return []
+  const marks = bareMarks.map(pair => `${pair.name}${pair.numeral}`).join('、')
+  return [finding(
+    'mark-parentheses',
+    number,
+    'warning',
+    `权利要求中的附图标记应写在括号内：${marks}。把「名称N」改写为「名称（N）」，避免与数量、编号混淆。`,
+    marks,
+  )]
+}
 
+/**
+ * 终止符规则：每项权利要求仅在结尾处使用一个句号。
+ * @param claim - 解析后的权利要求。
+ * @param number - 权项号。
+ * @returns 发现列表。
+ */
+function lintTerminator(claim: ParsedClaim, number: number): ClaimLintFinding[] {
   const periods = claim.text.match(/。/g) ?? []
   if (periods.length === 0) {
-    findings.push(finding('terminator', number, 'error', '本项没有以句号结尾。', claim.text.slice(-20)))
-  } else if (periods.length > 1) {
-    findings.push(finding(
+    return [finding('terminator', number, 'error', '本项没有以句号结尾。', claim.text.slice(-20))]
+  }
+  if (periods.length > 1) {
+    return [finding(
       'terminator',
       number,
       'error',
       `本项出现了 ${periods.length} 个句号；每项权利要求仅允许在结尾处使用一个句号，分行分小段处只用分号或逗号。`,
       claim.text.slice(-20),
-    ))
-  } else if (!claim.text.endsWith('。')) {
-    findings.push(finding('terminator', number, 'error', '句号出现在项内而非结尾处。', claim.text.slice(-20)))
+    )]
   }
-
-  for (const gap of findAntecedentGaps(claim.text, priorTextOf(claim, byNumber))) {
-    findings.push(finding('antecedent-basis', number, gap.severity, gap.message, gap.evidence))
+  if (!claim.text.endsWith('。')) {
+    return [finding('terminator', number, 'error', '句号出现在项内而非结尾处。', claim.text.slice(-20))]
   }
+  return []
+}
 
-  return findings
+/**
+ * 引用基础规则：把引用链上的全文作为在先引入。
+ * @param claim - 解析后的权利要求。
+ * @param number - 权项号。
+ * @param byNumber - 权项号到权利要求的索引。
+ * @returns 发现列表。
+ */
+function lintAntecedentBasis(
+  claim: ParsedClaim,
+  number: number,
+  byNumber: ReadonlyMap<number, ParsedClaim>,
+): ClaimLintFinding[] {
+  return findAntecedentGaps(claim.text, priorTextOf(claim, byNumber))
+    .map(gap => finding('antecedent-basis', number, gap.severity, gap.message, gap.evidence))
+}
+
+/**
+ * 单项权利要求的全部规则。
+ *
+ * 各规则族的调用顺序就是报告里发现的出现顺序，拆分时不得改变。
+ * @param claim - 解析后的权利要求。
+ * @param index - 在原文中的序号（0 起）。
+ * @param byNumber - 权项号到权利要求的索引。
+ * @returns 发现列表。
+ */
+function lintClaim(
+  claim: ParsedClaim,
+  index: number,
+  byNumber: ReadonlyMap<number, ParsedClaim>,
+): ClaimLintFinding[] {
+  const number = claim.number
+  const head = claim.text.slice(0, 20)
+  const clause = claim.referenceClause ?? ''
+  return [
+    ...lintNumbering(claim, index, head),
+    ...lintReferences(claim, number, byNumber, clause),
+    ...lintClaimForm(claim, number, byNumber, head, clause),
+    ...lintWording(claim, number, characteristicPart(claim.text)),
+    ...lintFigureMarks(claim, number),
+    ...lintTerminator(claim, number),
+    ...lintAntecedentBasis(claim, number, byNumber),
+  ]
 }
 
 /**

@@ -45,7 +45,7 @@ issue #1009–#1024 的标题使用 `TD-patent-r2-001…016`，正文的「扫�
 | TD-PAT-008 | `ego-session.ts:286-291` 对 `patent-pdf-download.ts:224-229`；`citator.ts:355` 对 `verify.ts:363`；两处搜索辅助 | 已落地（2026-11-29）：`normalizePatentNumber` 只保留 `patent-data` 实现，`patent-tools` 改为导入并从基线删除该 pair；`staleSectionFor` 已在 B8 收敛到 `guideline-view.ts`，两个 FTS 子类已共用 `knowledge-fts.ts` 基类 | W2 | 70 个相关用例通过；重复基线由 93 对降为 92 对 |
 | TD-PAT-009 | `wiring.ts` 39 处、`vector-figure-build.ts` 36 处等 | 已落地（2026-11-29）：新增 `defined(key, value)`（`dsh-value`，2 个用例），替换 `wiring.ts` 33 处、`vector-figure-build.ts` 25 处；9 处需要惰性求值的调用保留原三元 | W2 | `patent-tools` 2,553 个用例通过；新增函数无 `as` |
 | TD-PAT-010 | 专利域 `v8 ignore` 实测 351（issue 记 348；W3 随 `parseCheck` 的 `assertNever` 兜底删除 1 处）；`require-await` 58 | 已设预算（2026-11-29）：351 与 58 全部带理由，按不净增管理；新增 `lint.patent-v8-ignore` 与 `lint.patent-require-await` 两项计数；同步 `execute` 另立提案，见 [07-suppression-budget.md](07-suppression-budget.md) | W5 | 计数按 tracked 文件复算并与台账精确比对；`execute` 提案跨包，单独评审 |
-| TD-PAT-011 | `RuleLoader.ts:235` `parseCheck` 202 行/91 点；另 5 个 | 已落地（2026-11-29）：`parseCheck` 降为 12 行/3 点，10 个检查类型各一个命名解析器，分派表按 `RuleCheckType` 闭合；其余 5 个函数留待后续 | W3 | 拆分不改判定；69 个 loader 用例原样通过，`RuleLoader.ts` 覆盖率 100% |
+| TD-PAT-011 | `RuleLoader.ts:235` `parseCheck` 202 行/91 点；另 5 个 | 已落地（2026-11-29）：`parseCheck` 降为 12 行/3 点，10 个检查类型各一个命名解析器，分派表按 `RuleCheckType` 闭合；2026-12-07 残余收口：`lintClaim` 按规则族拆分并锁产出顺序，`validateWorkflowManifest` 按校验域拆分并锁先命中诊断，`scanSvg` 纯函数层拆到 `render-check-element.ts`，`runStageOnce` 只抽输出文本构造并冻结主循环（见下方「TD-PAT-011 残余」） | W3 | 拆分不改判定；69 个 loader 用例原样通过，`RuleLoader.ts` 覆盖率 100%；残余拆分前后相关 spec 原样通过，新增两条顺序用例 |
 | TD-PAT-012 | `render-check-scan.ts` 1,059 行等，合计 4,496 行（issue 记 4,652；本次复测 4,499） | 已评估（2026-11-29）：保留手写扫描；解析器只能替换 100–300 行分词，且严格模式会把「未量测」变成整次失败，见 [08-xml-parser-evaluation.md](08-xml-parser-evaluation.md) | W5 | 更正计划原假设：当前发现不按源行号定位，真实成本是容错与几何语义；评估前不替换 |
 | TD-PAT-013 | `adversary/review.ts` 6 处、`assessment.ts:12` 1 处 | 已落地（2026-11-29）：采用路径 3（冻结）。7 处 TODO 与 2 处模块自述改为设计边界，`patent-core` 两份 README 的已知限制记录确定性骨架；字段名、置信度数值与输出未改 | W4 | 无模型可见变更，无快照差异；接模型或改名另立口径 |
 | TD-PAT-014 | `patent-teams/src/tools.ts:488,494,512,518`；`paper-search.ts:105,141`；`paper-list-sources.ts:68,74` | 已落地（2026-11-29）：新增 `toJsonValue`（`util-values`，100% 覆盖），执行侧改为显式 JSON 转换，渲染侧改为形状守卫；8 处 `as unknown as` 全部移除 | W1 | `verify-no-unknown-casts` 基线由 1,385 降至 1,377；teams 与 literature 532 个用例通过，三个改动文件覆盖率 100% |
@@ -119,6 +119,17 @@ W5 门禁：`pnpm run constraints`、`verify-plugin-entry-exports`（1,300 条�
 W6 已完成可测与可契约部分：F-PAT-062（`MAX_RESOLUTION_WORK_UNITS` 由 1,134,400 上调到 1,950,000；注释记录 391 packages × 3978 edges = 1,555,398 单位、npm 139.91 s 的实测；spec 新增实测行并把预算边界用例改为 390×5000）、F-PAT-102（复核 B12 的 schema 枚举与零 HTTP 调用用例后关闭）、F-PAT-104（97 篇、155,226 字符的本地真实专利文书；1,048 个含数字句；宽窗口 59 个唯一候选，26 句窄窗口未覆盖，24 句是权项/审查意见/对比文件编号、2 句是行政行、构造归属真阳性 0；维持 8 字窗口）、F-PAT-133（arXiv 自由文本折叠空白、转义反斜杠与双引号后作为 `all:"…"` 短语发送，字段前缀仍透传；12 例 connector 用例与 191 例包级用例通过，两个改动文件覆盖率 100%；工具目录、中文副本、`paper_search.query` 描述与升级指南同批）。其余 F-PAT-116、118、119、131③、132②、134①、136② 逐条记录证据状态、兼容窗口、触发条件与 8 个专项 issue（#1027–#1034），见 [10-external-evidence.md](10-external-evidence.md)；其中 2027 日历与两档变更费因当前环境无外网而未取得官方数据。
 
 W6 门禁：`pnpm exec vitest run scripts/verify-npm-install-layout.spec.ts` 16 例通过；`pnpm exec tsx scripts/verify-npm-install-layout.ts` 退出码 0，1,555,398 / 1,950,000 单位，npm 139.91 s；`tool-literature` 13 个测试文件、191 例通过且 `arxiv.ts`/`paper-search.ts` 覆盖率 100%；`verify-tool-catalog`、11 个专利快照、`typecheck` 5 项、`lint` 0 警告 0 错误、`test:docs` 30 门与 `build:check` 2 项通过。
+
+## TD-PAT-011 残余（2026-12-07 收口）
+
+| 函数 | 结论 | 顺序与行为证据 |
+|---|---|---|
+| `lintClaim` | 已拆分：编号、引用、权项形式、用语、附图标记、终止符、引用基础 7 个规则族函数；`lintClaim` 只做顺序组合 | `claim-lint.spec.ts` 新增「发现产出顺序」用例，锁定文档内 20 条发现的原始产出顺序，覆盖 numbering、reference、form、wording、step-order、mark、terminator 与 antecedent 各族；原有用例（`summary()` 排序）不变 |
+| `validateWorkflowManifest` | 已拆分：manifest 头部、阶段基础、selection、consumes、atom、retry 六个校验域；主循环保持原有调用顺序 | `misc-workflow-manifest.spec.ts` 新增「先命中的校验决定诊断」用例，锁定 id 先于 name、guidelineRevision 先于阶段数组、重复 id 先于未知策略、consumes 先于 retry、正则先于回退目标 |
+| `scanSvg` | 已拆分：属性/样式、变换与帧、几何提取等纯函数移到兄弟模块 `render-check-element.ts`；`render-check-scan.ts` 只保留文档序遍历、文字收集与未量测记账 | `figure-render-check.spec.ts` 136 例原样通过；公开类型与 `CIRCLE_GON_SEGMENTS` 由原模块再导出，消费方不变 |
+| `runStageOnce` | 冻结主循环：重试、降级、审批门标记剥离与结构化信号共享模块头声明的副作用时序，拆散会把契约分散到多个文件；只抽出重复的输出文本构造 `outputText`。触发条件：新增第二种执行路径、或模块头的副作用时序契约发生变化时重新评估 | `executor.spec.ts` 与 `workflow-degradation.spec.ts` 26 例原样通过 |
+
+门禁：相关 spec 通过（`claim-lint` 48 例、`misc-workflow-manifest` 6 例、`figure-render-check` 136 例、`executor` + `workflow-degradation` 26 例）；结构计数 `structure.long-functions` 227 → 226、`structure.large-files` 122 → 121、`structure.patent-large-files` 19 → 18；`render-check-scan.ts` 由「接受」改为「拆分」。
 
 ## 跟踪
 

@@ -1,0 +1,786 @@
+{
+  "waves": {
+    "1": [
+      {
+        "item": "W1-01",
+        "ids": [
+          "W2-S3-008"
+        ],
+        "effort": "S",
+        "theme": "摘要附图号与 patentType 因 camelCase/snake_case 不一致而丢失"
+      },
+      {
+        "item": "W1-02",
+        "ids": [
+          "W3R1-S4-003"
+        ],
+        "effort": "S",
+        "theme": "PatSnap data 缺失时整批报「未返回该号」"
+      },
+      {
+        "item": "W1-03",
+        "ids": [
+          "W3R1-S4-004"
+        ],
+        "effort": "S",
+        "theme": "CNIPR 页面文本缺失时产出零记录成功条目"
+      },
+      {
+        "item": "W1-04",
+        "ids": [
+          "W4R1-S1-02"
+        ],
+        "effort": "S",
+        "theme": "ClaimRefIssue 缺 reference-range，区间引用缺陷被丢弃"
+      },
+      {
+        "item": "W1-05",
+        "ids": [
+          "W4R1-S2-02"
+        ],
+        "effort": "S",
+        "theme": "4 条规则无 legalBasis，门禁静默放行"
+      },
+      {
+        "item": "W1-06",
+        "ids": [
+          "W4R1-S2-04"
+        ],
+        "effort": "S",
+        "theme": "CON-COMP-0104 语义反转且恒真，正常路径永不生效"
+      },
+      {
+        "item": "W1-07",
+        "ids": [
+          "W4R1-S2-06"
+        ],
+        "effort": "S",
+        "theme": "46 组同义词与 synonym_match 规则零相交，资产无效"
+      },
+      {
+        "item": "W1-08",
+        "ids": [
+          "W4R1-S3-01"
+        ],
+        "effort": "M",
+        "theme": "legal_gaps_passed 对 block 级未评估 fail-open"
+      },
+      {
+        "item": "W1-09",
+        "ids": [
+          "W4R1-S3-10"
+        ],
+        "effort": "S",
+        "theme": "证据审查误引指南 4.3.2（应为 4.3.1）；claim-lint 漏引细则第二十五条"
+      },
+      {
+        "item": "W1-10",
+        "ids": [
+          "W4R2-S2-02"
+        ],
+        "effort": "S",
+        "theme": "写盘侧与复核侧判据不同源（textClearanceMm）"
+      },
+      {
+        "item": "W1-11",
+        "ids": [
+          "W4R2-S3-02"
+        ],
+        "effort": "M",
+        "theme": "needs-review 只写 warn，聚合门禁判为通过"
+      },
+      {
+        "item": "W1-12",
+        "ids": [
+          "W5-S2-03"
+        ],
+        "effort": "S",
+        "theme": "隐式锚点被遮挡仍判 passed"
+      },
+      {
+        "item": "W1-13",
+        "ids": [
+          "W5-S6-01"
+        ],
+        "effort": "S",
+        "theme": "「制备/制造/合成+治疗方法」被误判为疾病治疗方法"
+      },
+      {
+        "item": "W1-14",
+        "ids": [
+          "W5-S6-04",
+          "W5-U6-01"
+        ],
+        "effort": "M",
+        "theme": "A26.4 覆盖永不触发（特征只抽「所述X」）"
+      },
+      {
+        "item": "W1-15",
+        "ids": [
+          "W5-S7-03"
+        ],
+        "effort": "M",
+        "theme": "A33 报告者不进判定通道，缺段即「不适用→通过」"
+      },
+      {
+        "item": "W1-16",
+        "ids": [
+          "W6-S4-05"
+        ],
+        "effort": "S",
+        "theme": "续跑用新 input 配旧上游产出，账本与摘要矛盾且不报错"
+      },
+      {
+        "item": "W1-17",
+        "ids": [
+          "W2-S1-002"
+        ],
+        "effort": "M",
+        "theme": "prior_art 回退清理后永久丢失"
+      },
+      {
+        "item": "W1-18",
+        "ids": [
+          "W2-S2-001",
+          "W5-S4-02",
+          "W6-S4-02"
+        ],
+        "effort": "M",
+        "theme": "检查点/恢复不校验 graphId 且按 graph-step 命名，跨图恢复可注入状态"
+      },
+      {
+        "item": "W1-19",
+        "ids": [
+          "W5-S4-04",
+          "W6-S12-04",
+          "W6-S4-06"
+        ],
+        "effort": "S/M",
+        "theme": "recap 把审批门当普通阶段；出厂配置下恢复协议是死代码"
+      },
+      {
+        "item": "W1-20",
+        "ids": [
+          "W6-S5-01"
+        ],
+        "effort": "M",
+        "theme": "配了 figureApprovalIssuer 而无密钥时 receipt 不验签"
+      },
+      {
+        "item": "W1-21",
+        "ids": [
+          "W6-S7-01 / W6-S8-01"
+        ],
+        "effort": "M",
+        "theme": "成员持 write/bash 可改 team.json 绕过能力与质量门禁"
+      },
+      {
+        "item": "W1-22",
+        "ids": [
+          "CAL-S4-002"
+        ],
+        "effort": "S",
+        "theme": "无金额时仍报 applied: true、「已按减缴计算」"
+      },
+      {
+        "item": "W1-23",
+        "ids": [
+          "CAL-S5-001"
+        ],
+        "effort": "S",
+        "theme": "运行时 import 的 dsh-util-values 只在 devDependencies"
+      },
+      {
+        "item": "W1-24",
+        "ids": [
+          "CAL-S5-003"
+        ],
+        "effort": "M",
+        "theme": "模型提供 URL 不限 scheme/host，不阻断私网"
+      },
+      {
+        "item": "W1-25",
+        "ids": [
+          "W6-S11-01"
+        ],
+        "effort": "S",
+        "theme": "两条持久化记录声明同一 previous，verify-persistence-changes 红"
+      },
+      {
+        "item": "W1-26",
+        "ids": [
+          "CAL-S4-006"
+        ],
+        "effort": "M",
+        "theme": "类型过滤排除的费用被当成确定零，complete: true 给出误导合计"
+      }
+    ],
+    "2": [
+      {
+        "item": "W2-01",
+        "ids": [
+          "W5-S4-03",
+          "W6-S4-03",
+          "W6-S5-02",
+          "W5-U5-02"
+        ],
+        "effort": "M",
+        "theme": "取消以抛错结束，丢运行记录与恢复点"
+      },
+      {
+        "item": "W2-02",
+        "ids": [
+          "W5-S1-02"
+        ],
+        "effort": "S",
+        "theme": "PDIR reader 宽、payload schema 严，投影拒绝自己的输出"
+      },
+      {
+        "item": "W2-03",
+        "ids": [
+          "W5-S1-03"
+        ],
+        "effort": "S",
+        "theme": "第三角请求只记 advisory，PDIR 按第一角输出（镜向错误）"
+      },
+      {
+        "item": "W2-04",
+        "ids": [
+          "W5-S2-02"
+        ],
+        "effort": "M",
+        "theme": "terminalFindings 在 PDIR 映射时整体丢弃"
+      },
+      {
+        "item": "W2-05",
+        "ids": [
+          "W5-S2-04"
+        ],
+        "effort": "M",
+        "theme": "positionHintMm 指代不一致，带引线标注整组偏移"
+      },
+      {
+        "item": "W2-06",
+        "ids": [
+          "W5-S2-05"
+        ],
+        "effort": "S",
+        "theme": "一次补丁改两个视图追加同 id 标注"
+      },
+      {
+        "item": "W2-07",
+        "ids": [
+          "W5-S2-06",
+          "W5-U2-03"
+        ],
+        "effort": "S",
+        "theme": "贝塞尔补尾输出 4 参数 C，该边从量测中消失"
+      },
+      {
+        "item": "W2-08",
+        "ids": [
+          "W5-S2-07",
+          "W5-U2-02"
+        ],
+        "effort": "L",
+        "theme": "非剖视 view_name 标注无图元，带图名图必然验收失败"
+      },
+      {
+        "item": "W2-09",
+        "ids": [
+          "W5-S3-01"
+        ],
+        "effort": "S",
+        "theme": "spacingMm 无下界，可产生 1e8 次循环"
+      },
+      {
+        "item": "W2-10",
+        "ids": [
+          "W5-S5-02",
+          "W5-U4-02"
+        ],
+        "effort": "S",
+        "theme": "面板合并标号表不去重，共享组件重复列举"
+      },
+      {
+        "item": "W2-11",
+        "ids": [
+          "W5-S5-03",
+          "W5-U4-03"
+        ],
+        "effort": "S",
+        "theme": "复用键漏 rotate_deg/figure_count，FIG.1 缺图号"
+      },
+      {
+        "item": "W2-12",
+        "ids": [
+          "W4R1-S4-01",
+          "W4R2-S4-02",
+          "W4R2-S4-03"
+        ],
+        "effort": "M",
+        "theme": "标号唯一性：显式/preferred 不查 reserved，跨 componentId 不查重"
+      },
+      {
+        "item": "W2-13",
+        "ids": [
+          "W4R1-S4-03",
+          "W4R2-S4-04"
+        ],
+        "effort": "S",
+        "theme": "「根据权利要求1所述的装置10」被读成层级声明，误报正确写法"
+      },
+      {
+        "item": "W2-14",
+        "ids": [
+          "W4R1-S4-02"
+        ],
+        "effort": "S",
+        "theme": "附图说明硬编码「本发明实施例提供的」，与实用新型术语矛盾"
+      },
+      {
+        "item": "W2-15",
+        "ids": [
+          "W4R2-S1-02"
+        ],
+        "effort": "M",
+        "theme": "PDF body 读取无期限"
+      },
+      {
+        "item": "W2-16",
+        "ids": [
+          "W4R2-S1-04"
+        ],
+        "effort": "S",
+        "theme": "固定等 20 ms 断言服务已激活（flaky 待核）"
+      },
+      {
+        "item": "W2-17",
+        "ids": [
+          "W5-S6-02"
+        ],
+        "effort": "S",
+        "theme": "并列图号「图1、图2」导致名称缺失与连锁报错"
+      },
+      {
+        "item": "W2-18",
+        "ids": [
+          "W5-S6-03"
+        ],
+        "effort": "M",
+        "theme": "端点检查覆盖背景技术引用且固定标注「具体实施方式」"
+      },
+      {
+        "item": "W2-19",
+        "ids": [
+          "W5-S6-05",
+          "W5-S6-07",
+          "W5-U6-02"
+        ],
+        "effort": "S",
+        "theme": "草稿/校验往返失败：Markdown 标题与裸标号"
+      },
+      {
+        "item": "W2-20",
+        "ids": [
+          "W5-S6-06"
+        ],
+        "effort": "M",
+        "theme": "悬空标号只看识图结果，不读权威标号表"
+      },
+      {
+        "item": "W2-21",
+        "ids": [
+          "W5-S7-01",
+          "W5-U7-02"
+        ],
+        "effort": "S",
+        "theme": "空白/— 产物路径通过校验，条目解析器看不见"
+      },
+      {
+        "item": "W2-22",
+        "ids": [
+          "W5-S7-02"
+        ],
+        "effort": "S",
+        "theme": "取消未映射 tool_aborted；legal-status 写成逐篇 UNKNOWN"
+      },
+      {
+        "item": "W2-23",
+        "ids": [
+          "W3R1-S3-001"
+        ],
+        "effort": "M",
+        "theme": "固定页表单不折叠空续页，交付件恒多一页空白"
+      },
+      {
+        "item": "W2-24",
+        "ids": [
+          "W3R1-S3-002"
+        ],
+        "effort": "S",
+        "theme": "表单自带空白页码与渲染器盖章的 N/M 并存"
+      },
+      {
+        "item": "W2-25",
+        "ids": [
+          "W3R1-S4-005"
+        ],
+        "effort": "M",
+        "theme": "in-flight 合并共享第一个调用方的取消与期限"
+      },
+      {
+        "item": "W2-26",
+        "ids": [
+          "W3R1-S4-006"
+        ],
+        "effort": "S",
+        "theme": "引擎失败消息内联最多 4 MB stdout/stderr"
+      },
+      {
+        "item": "W2-27",
+        "ids": [
+          "W4R1-S2-03"
+        ],
+        "effort": "M",
+        "theme": "163 条规则无有效期字段，无法判定是否现行"
+      },
+      {
+        "item": "W2-28",
+        "ids": [
+          "W4R1-S2-05"
+        ],
+        "effort": "S",
+        "theme": "rule_check 丢弃全部加载警告"
+      },
+      {
+        "item": "W2-29",
+        "ids": [
+          "W4R1-S2-07"
+        ],
+        "effort": "M",
+        "theme": "domains/legal 5 条无 scope 永不可达；电气/化学规则量失衡"
+      },
+      {
+        "item": "W2-30",
+        "ids": [
+          "W4R1-S2-08"
+        ],
+        "effort": "M",
+        "theme": "60 条单元素 structural 规则误报 critical"
+      },
+      {
+        "item": "W2-31",
+        "ids": [
+          "W6-S1-01"
+        ],
+        "effort": "S",
+        "theme": "回归比较不校验 runsPerCase，噪声容限静默退化"
+      },
+      {
+        "item": "W2-32",
+        "ids": [
+          "W6-S1-02"
+        ],
+        "effort": "XS",
+        "theme": "复用 --work-dir 时 round 1 不清空，读上次证据仍成功"
+      },
+      {
+        "item": "W2-33",
+        "ids": [
+          "W6-S11-04"
+        ],
+        "effort": "S/M",
+        "theme": "落盘事件 status 是裸 string，增删状态不改 digest"
+      },
+      {
+        "item": "W2-34",
+        "ids": [
+          "W7-02"
+        ],
+        "effort": "M",
+        "theme": "外观设计 PDIR 的 raw 图元只映射外框；P0 以拒绝交付关闭，映射能力缺口未修"
+      }
+    ],
+    "3": [
+      {
+        "item": "W3-01",
+        "ids": [
+          "W2R2-S1-012"
+        ],
+        "effort": "M",
+        "theme": "合并/保留用例只断言 toBeDefined"
+      },
+      {
+        "item": "W3-02",
+        "ids": [
+          "W2R2-S3-001"
+        ],
+        "effort": "S",
+        "theme": "adversary handler 全流程只断言类型"
+      },
+      {
+        "item": "W3-03",
+        "ids": [
+          "W2R2-S3-002"
+        ],
+        "effort": "S",
+        "theme": "恒真断言：检查的字符串在 src 中不存在"
+      },
+      {
+        "item": "W3-04",
+        "ids": [
+          "W2R2-S4-001"
+        ],
+        "effort": "S",
+        "theme": "全图用例只断言最终报告，未验证各节点执行"
+      },
+      {
+        "item": "W3-05",
+        "ids": [
+          "W2R2-S5-001"
+        ],
+        "effort": "S",
+        "theme": "toContain('') 恒真"
+      },
+      {
+        "item": "W3-06",
+        "ids": [
+          "W2R2-S5-002"
+        ],
+        "effort": "S",
+        "theme": "缺 feature 的低分项被过滤，反馈误报「全部充分」"
+      },
+      {
+        "item": "W3-07",
+        "ids": [
+          "W2R2-S5-004"
+        ],
+        "effort": "M",
+        "theme": "空关键词死循环、缺 requiredElements 静默通过未守护"
+      },
+      {
+        "item": "W3-08",
+        "ids": [
+          "W3R2-S1-01"
+        ],
+        "effort": "S",
+        "theme": "畸形法律标题被写成精确期望"
+      },
+      {
+        "item": "W3-09",
+        "ids": [
+          "W3R2-S2-01"
+        ],
+        "effort": "M",
+        "theme": "本包唯一真组合测试不在任何活跃 CI 车道"
+      },
+      {
+        "item": "W3-10",
+        "ids": [
+          "W3R2-S4-01"
+        ],
+        "effort": "S",
+        "theme": "LIKE/prefix 排除法条行的断言指向从未插入的 d5"
+      },
+      {
+        "item": "W3-11",
+        "ids": [
+          "W5-U1-01"
+        ],
+        "effort": "S",
+        "theme": "负向表第三列期望文本被当 expect 提示，29 行只断言错误类"
+      },
+      {
+        "item": "W3-12",
+        "ids": [
+          "W5-U1-02"
+        ],
+        "effort": "S",
+        "theme": "证据回退被断言成 missing=[]"
+      },
+      {
+        "item": "W3-13",
+        "ids": [
+          "W5-U2-01"
+        ],
+        "effort": "M",
+        "theme": "剖视端子失败在 solver/PDIR 层零断言"
+      },
+      {
+        "item": "W3-14",
+        "ids": [
+          "W5-U2-04"
+        ],
+        "effort": "M",
+        "theme": "move 夹具手搓 component-target，核心路径不可达"
+      },
+      {
+        "item": "W3-15",
+        "ids": [
+          "W5-U3-01"
+        ],
+        "effort": "M",
+        "theme": "not_assessed 返回 checkedSvgSha256、strict 不阻断被钉成期望"
+      },
+      {
+        "item": "W3-16",
+        "ids": [
+          "W5-U3-02"
+        ],
+        "effort": "S",
+        "theme": "重复落版只断 metadata 一枚"
+      },
+      {
+        "item": "W3-17",
+        "ids": [
+          "W5-U3-03"
+        ],
+        "effort": "S",
+        "theme": "paperGapMinMm 无生产调用方，却被测成已生效"
+      },
+      {
+        "item": "W3-18",
+        "ids": [
+          "W5-U4-04"
+        ],
+        "effort": "S",
+        "theme": "全链成功/回退的 checkedSvgs 语义无断言"
+      },
+      {
+        "item": "W3-19",
+        "ids": [
+          "W5-U5-01"
+        ],
+        "effort": "S",
+        "theme": "跨图恢复零用例"
+      },
+      {
+        "item": "W3-20",
+        "ids": [
+          "W5-U7-01"
+        ],
+        "effort": "S",
+        "theme": "patents: [] 参数校验冒充 PDF 通道已接线"
+      },
+      {
+        "item": "W3-21",
+        "ids": [
+          "W6-S12-02"
+        ],
+        "effort": "M",
+        "theme": "「暂停记录不被 recap 覆盖」在语料里零落点"
+      },
+      {
+        "item": "W3-22",
+        "ids": [
+          "W6-S12-03"
+        ],
+        "effort": "M",
+        "theme": "审批门只钉「开关关闭」一侧，出厂配置零覆盖"
+      }
+    ]
+  },
+  "registerIds": [
+    "CAL-S4-002",
+    "CAL-S4-006",
+    "CAL-S5-001",
+    "CAL-S5-003",
+    "W2-S1-002",
+    "W2-S2-001",
+    "W2-S3-008",
+    "W2R2-S1-012",
+    "W2R2-S3-001",
+    "W2R2-S3-002",
+    "W2R2-S4-001",
+    "W2R2-S5-001",
+    "W2R2-S5-002",
+    "W2R2-S5-004",
+    "W3R1-S3-001",
+    "W3R1-S3-002",
+    "W3R1-S4-003",
+    "W3R1-S4-004",
+    "W3R1-S4-005",
+    "W3R1-S4-006",
+    "W3R2-S1-01",
+    "W3R2-S2-01",
+    "W3R2-S4-01",
+    "W4R1-S1-02",
+    "W4R1-S2-02",
+    "W4R1-S2-03",
+    "W4R1-S2-04",
+    "W4R1-S2-05",
+    "W4R1-S2-06",
+    "W4R1-S2-07",
+    "W4R1-S2-08",
+    "W4R1-S3-01",
+    "W4R1-S3-10",
+    "W4R1-S4-01",
+    "W4R1-S4-02",
+    "W4R1-S4-03",
+    "W4R2-S1-02",
+    "W4R2-S1-04",
+    "W4R2-S2-02",
+    "W4R2-S3-02",
+    "W4R2-S4-02",
+    "W4R2-S4-03",
+    "W4R2-S4-04",
+    "W5-S1-02",
+    "W5-S1-03",
+    "W5-S2-02",
+    "W5-S2-03",
+    "W5-S2-04",
+    "W5-S2-05",
+    "W5-S2-06",
+    "W5-S2-07",
+    "W5-S3-01",
+    "W5-S4-02",
+    "W5-S4-03",
+    "W5-S4-04",
+    "W5-S5-02",
+    "W5-S5-03",
+    "W5-S7-01",
+    "W5-S7-02",
+    "W5-S7-03",
+    "W5-S6-01",
+    "W5-S6-02",
+    "W5-S6-03",
+    "W5-S6-04",
+    "W5-S6-05",
+    "W5-S6-06",
+    "W5-S6-07",
+    "W5-U1-01",
+    "W5-U1-02",
+    "W5-U2-01",
+    "W5-U2-02",
+    "W5-U2-03",
+    "W5-U2-04",
+    "W5-U3-01",
+    "W5-U3-02",
+    "W5-U3-03",
+    "W5-U4-02",
+    "W5-U4-03",
+    "W5-U4-04",
+    "W5-U5-01",
+    "W5-U5-02",
+    "W5-U6-01",
+    "W5-U6-02",
+    "W5-U7-01",
+    "W5-U7-02",
+    "W6-S1-01",
+    "W6-S1-02",
+    "W6-S4-02",
+    "W6-S4-03",
+    "W6-S4-05",
+    "W6-S4-06",
+    "W6-S5-01",
+    "W6-S5-02",
+    "W6-S7-01 / W6-S8-01",
+    "W6-S11-01",
+    "W6-S11-04",
+    "W6-S12-02",
+    "W6-S12-03",
+    "W6-S12-04",
+    "W7-02"
+  ]
+}

@@ -168,6 +168,40 @@
 | W3R2-S2-01 | patent-rule/tests/warn-context.e2e.ts:30-82 | 门禁失效 | 本包唯一真组合测试不在任何活跃 CI 车道执行 | P1 | M | open |
 | W3R2-S4-01 | patent-knowledge/tests/case-law-search.spec.ts:143,149 | 恒真断言 | LIKE/prefix 的「排除法条行」只断言从未插入的 `d5`，真正该排除的 `d6` 无断言 | P1 | S | open |
 
+## W4 批次（patent-tools 前半，第一轮 src 深审）
+
+完整索引见 `reports/patent-quality-w4-tools.md`（源码轮 P2 36 条、P3 74 条；测试轮另见该文件第 6 节）。本节登记 P0/P1。
+
+| ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| W4R1-S1-01 | patent-tools/src/tool/internal/workflow-helpers.ts:112-140；wiring.ts:491,546,556,727 | 路径穿越 | 模型入参 `caseId` 未受限地进入文件路径；工作流/审批/response_diff 均可写到案卷根外，`response_diff` 可读任意 `artifacts/` | P0 | M | **fixed** |
+| W4R1-S2-01 | patent-rule/assets/rules/patent/current-law.yaml:46；mady-gap-rules.yaml:386 | 法律结论错误 | 等同认定依据写成「法释〔2009〕20 号第 17 条（2016 修正）」；现行依据是（2020 年第三次修正）第 13 条，第 17 条是诉讼时效 | P0 | S | **fixed** |
+| W4R1-S3-02 | patent-tools/src/atoms/response-check.ts:394 | 门禁失效 | 通知书解析成功但零驳回理由时 PR-OA-008/009 静默通过，报告同时写「无从对照」（上调自 P1） | P0 | S | **fixed** |
+| W4R1-S1-02 | patent-tools/src/tool/internal/invalidity-json.ts:123-159 | 法律结论完整性 | `ClaimRefIssue` 五元闭集缺 `reference-range`，区间引用缺陷被丢弃，报告可写「未检出」 | P1 | S | open |
+| W4R1-S2-02 | patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:7-34,35-49；nuo-patent-law.yaml:43-58,297-316 | 来源缺失 | 4 条规则无 `legalBasis`，`suggestBasisKind(undefined)` 返回 `practice-note`，门禁静默放行 | P1 | S | open |
+| W4R1-S2-03 | patent-rule/assets/rules/**/*.yaml（163 条） | 可追溯性 | 全部规则无有效期字段；2026 版指南已改 6 节，无法机器判定是否现行 | P1 | M | open |
+| W4R1-S2-04 | nuo-compliance-enforceable.yaml:35-49；activation-overrides.yaml:321-325 | 死规则 | `CON-COMP-0104` 语义反转 + 恒真前提，正常路径永不生效；补丁缺失时恢复 block 会误拦 | P1 | S | open |
+| W4R1-S2-05 | patent-tools/src/tool/rule-check.ts:217-226,348-350 | 静默降级 | `rule_check` 丢弃 full/电气/域包的全部加载警告 | P1 | S | open |
+| W4R1-S2-06 | patent-rule/assets/rules/patent/synonyms.yaml:1-4；patent-core/src/rule/synonym-engine.ts:69-85 | 资产零生效 | 46 组同义词与唯一 `synonym_match` 规则关键词无一相交；文件头声明与实现相反 | P1 | S | open |
+| W4R1-S2-07 | patent-tools/src/tool/rule-check.ts:101-106；patent-rule/src/rule-pack.ts:53-59 | 可达性 | `domains/legal` 5 条无 scope 永不可达；`patent-electrical`=9 条 vs `patent-chemical`=127 条 | P1 | M | open |
+| W4R1-S2-08 | nuo-patent-examination-rules.yaml EX-SEL-001/002/003 等 60 条 | 误报 | 单元素 `structural` 规则以「缺失 X」表达禁令，对未提「智力活动」的文本报 critical | P1 | M | open |
+| W4R1-S3-01 | patent-tools/src/atoms/legal-gaps.ts:795 | 门禁语义 | `legal_gaps_passed` 对 block 级「未评估」fail-open；账本显示 ✅「法条缺口无阻断项」 | P1 | M | open |
+| W4R1-S3-10 | patent-tools/src/atoms/legal-gaps.ts:269,320 | 法律依据 | 证据审查引指南 4.3.2（专利权人举证），应为 4.3.1；claim-lint 漏引细则第二十五条 | P1 | S | open |
+| W4R1-S4-01 | patent-tools/src/figure/numeral-store.ts:348-351,364-389,277-303 | 数据完整性 | 显式号与 `preferred` 不查 `reserved`；`mergeScope` 不查跨 componentId 唯一性 → 两部件同号 | P1 | M | open |
+| W4R1-S4-02 | patent-tools/src/figure/figure-description.ts:27 | 法律文书 | 硬编码「本发明实施例提供的」；实用新型附图说明与正文术语矛盾 | P1 | S | open |
+| W4R1-S4-03 | patent-tools/src/figure/hierarchy-check.ts:48-51,66-70 | 错误结论 | 正则把「根据权利要求1所述的装置10」读成层级声明，误报并要求改正确的权利要求 | P1 | S | open |
+| W4R2-S2-01 | patent-tools/src/figure/verification.ts:305-327；patent-filing/src/filing/delivery-verification.ts:155-160 | 门禁假通过 | 记录与重算一致的 `failed` 检查不产生 issue，最终交付放行已知不合格的图 | P0 | S | **fixed** |
+| W4R2-S1-01 | patent-tools/src/tool/internal/workflow-helpers.ts:115-120 | 路径解析 | 绝对 `workbenchCaseRoot` 用 `join` 拼到 cwd 下；四个工具只有 `response_diff` 有工具级拒绝用例 | P1 | S | **fixed** |
+| W4R2-S1-02 | patent-tools/src/tool/patent-pdf-download-transfer.ts:99 | 结果边界 | PDF body 读取无期限，测试只覆盖「响应前挂起」 | P1 | M | open |
+| W4R2-S1-04 | patent-tools/tests/patent-pdf-download-channel.spec.ts:177-198 | flaky（待核） | 固定等 20 ms 断言服务已激活，CI 负载下可能偶发 | P1 | S | open |
+| W4R2-S2-02 | patent-tools/src/figure/verification.ts:119-124 | 判据不同源 | 写盘侧读 `textClearanceMm`、复核侧没有该选项；v1 选项用例取默认值无判别力 | P1 | S | open |
+| W4R2-S3-02 | patent-tools/src/atoms/eligibility.ts:784-788 | 门禁语义 | `needs-review` 只写 warn 违规、不写 pending，聚合门禁把「需人工复核」判为通过 | P1 | M | open |
+| W4R2-S4-02 | patent-tools/tests/numeral-store.spec.ts:496-513 | 恒真/覆盖错觉 | 标号唯一性不变量完全缺失；夹具自己写了两个 `numeral:'10'` 并让断言通过 | P1 | S | open |
+| W4R2-S4-03 | patent-tools/tests/numeral-store.spec.ts:515-521 | 覆盖错觉 | `reserved` 只对自动分配有测试，显式/preferred 绕过后无防线 | P1 | S | open |
+| W4R2-S4-04 | patent-tools/tests/figure-hierarchy-check.spec.ts:49-52 | 覆盖错觉 | 用例名承诺「权利要求序号不参与判定」，实际靠节点过滤，误报无防线 | P1 | S | open |
+
+> 测试轮与源码轮同条的合并：`W4R2-S3-01` = `W4R1-S3-01`；`W4R2-S3-03` = `W4R1-S3-11`（由 P2 升 P1）；`W4R2-S4-01` = `W4R1-S4-02`；`W4R2-S2-02`/`S2-03`/`S4-02`/`S4-03`/`S4-04` 分别是源码对应条目的测试侧缺口。
+
 ## 跨包线索
 
 | ID | 涉及包 | 线索 | 状态 |
@@ -195,3 +229,7 @@
 | W2-S1-001 | `8d82a89` | `atoms-notice` 钉住生产者输出；`adversary-model`/`adversary-branches` 改读结构化键 | `vitest run adversary-model adversary-branches atoms-notice` → 84 通过 |
 | W2-S5-001 | `b27f4540` | `verify-patent-core-exports.spec.ts` 新增「star 不能为未标记导出背书」 | spec 7 通过；`pnpm run verify-patent-core-exports` 通过 |
 | W2-S5-002 | `bba2fc5c` | `numeric-range.spec.ts` 新增 5G/3D/3M 与 5G vs 5-10g 回归 | `vitest run novelty/numeric-range*` → 51 通过 |
+| W4-S1-001 | （W4 待提交） | `patent-workflow.spec.ts` 工作根拒绝 `../`/`a/b`/绝对路径/`..\`；`response-diff-tool.spec.ts` 工具级拒绝 | `vitest run patent-tools` → 3,724 通过；`pnpm run typecheck` 5 gates 通过 |
+| W4-S2-001 | （W4 待提交） | `merged-rule-assets.spec.ts`：旧文号命中、错引 2009/20 命中、现行依据不命中 | `vitest run patent-rule` → 569 通过；`verify-patent-rule-citations` 通过 |
+| W4-S3-001 | （W4 待提交） | `response-check-atom.spec.ts` 断言 `unevaluated === ['PR-OA-008','PR-OA-009']` | `vitest run response-check-atom legal-gaps` → 78 通过 |
+| W4-S2-002 | （W4 待提交） | `figure-verification.spec.ts` 新增「记录与重算一致但 renderCheck failed → `check-failed`」 | `vitest run patent-tools patent-filing patent-core` → 6,127 通过 |

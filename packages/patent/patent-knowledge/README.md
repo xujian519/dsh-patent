@@ -1,5 +1,5 @@
 ---
-description: "Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, wiki-card keyword lookup, IPC classification, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries."
+description: "Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, case-anchor lookup over the shipped decision index, wiki-card keyword lookup, IPC classification, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, wiki-card keyword lookup, IPC classification, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries.
+Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, case-anchor lookup over the shipped decision index, wiki-card keyword lookup, IPC classification, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries.
 
 ## Table of Contents
 
@@ -92,6 +92,7 @@ Independent; the knowledge seam registers no prompt, tool schema, or result of i
 ## Known Limitations and Deferred Work
 
 - **No vector or semantic retrieval in P1** — the embedding/vector paths (`knowledge-embeddings`, `wiki-card-vector-index`, the three memory providers) are not ported; wiki-card lookup is keyword-only, and case-law/legal/knowledge-graph search is FTS5/LIKE only.
+- **Case-anchor selection is generated, not verified** — `assets/case-anchors.json` is produced by `scripts/generate-case-anchors.py` from the cnlaw decision sidecar (`data/vector_meta/patent_decisions.json`). Selection keeps decision summaries of 50–300 characters, groups them by keyword-matched topic and statute, and caps each topic; duplicates collapse on a 24-character prefix. The file records its corpus, selection rule, and the note that the anchors are not human-verified; neither the index nor a consumer may treat an anchor as a rule's `legalBasis`.
 - **Knowledge-graph index freshness is assumed** — the trigram fast path treats a row-aligned `kg_nodes_fts` as complete and skips the LIKE fallback; rebuild the index after editing node content in place.
 - **Case-law LIKE fallback stops at FTS misses** — a 3+ rune query that the trigram index misses does not trigger the whole-table decompressing LIKE scan (about 4.6 s on the current corpus), so a chunk absent from `docs_fts` is reachable only through a shorter query or with `--search-prefix`; rebuild the index after installing content.
 - **Case-law prefix recall is bounded when enabled** — with `--search-prefix`, the short-query LIKE path matches only the first `searchPrefixChars` code points of each document's longest chunk; matches further into the body are not returned. The default install keeps full-body matching.

@@ -15,6 +15,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { resolveKnowledgePaths } from './config.ts'
 import { CaseLawSearchEngine } from './case-law/case-law-search.ts'
+import { CaseAnchorIndex, resolveCaseAnchorAssetPath } from './case-anchors/index.ts'
+import type { CaseAnchor, CaseAnchorQuery } from './case-anchors/types.ts'
 import { KnowledgeLawSearch } from './legal/knowledge-law-search.ts'
 import { WikiCardLoader } from './patent/wiki-card-loader.ts'
 import { classifyIpc, queryByArticle, queryIpcStandards, searchStandards } from '@deepseek-ai/dsh-patent-core'
@@ -53,6 +55,9 @@ export type { KnowledgeRuntimeStatsSnapshot } from './shared/knowledge-stats.ts'
 export { CaseLawSearchEngine } from './case-law/case-law-search.ts'
 export type { CaseLawSearchEngineOptions } from './case-law/case-law-search.ts'
 export type { CaseLawChunk, CaseLawDocType, CaseLawHit, CaseLawRecord, CaseLawSearchOptions } from './case-law/types.ts'
+
+// Case-anchor surface (types only; the loader reaches consumers through ctx.patentKnowledge).
+export type { CaseAnchor, CaseAnchorQuery, CaseAnchorsDocument } from './case-anchors/types.ts'
 
 // Legal surface.
 export { KnowledgeLawSearch } from './legal/knowledge-law-search.ts'
@@ -146,6 +151,7 @@ export class PatentKnowledge extends Service {
   private readonly nodeCacheMaxEntries: number
 
   private caseLawEngine?: CaseLawSearchEngine | undefined
+  private caseAnchors?: CaseAnchorIndex | undefined
   private lawEngine?: KnowledgeLawSearch | undefined
   private guidelineEngine?: KnowledgeLawSearch | undefined
   private kg?: KgStore | undefined
@@ -168,6 +174,18 @@ export class PatentKnowledge extends Service {
    */
   caseLawSearch(query: string, options?: CaseLawSearchOptions): CaseLawHit[] {
     return this.caseLaw().search(query, options)
+  }
+
+  /**
+   * Search the shipped case-anchor index: representative decision summaries
+   * grouped by topic and subtopic, generated from the cnlaw corpus. Anchors
+   * are persuasive material, not sources of law; a produced document cites the
+   * statute or Guidelines and uses an anchor only as a lead.
+   * @param query - topic/subtopic and statute filters plus a result cap.
+   * @returns matching anchors, newest decision number first within each topic.
+   */
+  caseAnchorSearch(query?: CaseAnchorQuery): CaseAnchor[] {
+    return this.caseAnchorIndex().search(query)
   }
 
   /**
@@ -323,6 +341,18 @@ export class PatentKnowledge extends Service {
   /** Lazy case-law engine (opens the resolved db read-only, fail-loud). */
   private caseLaw(): CaseLawSearchEngine {
     return (this.caseLawEngine ??= new CaseLawSearchEngine(this.paths.queryDbPath))
+  }
+
+  /** Lazy case-anchor index over the shipped asset (a missing asset fails loud). */
+  private caseAnchorIndex(): CaseAnchorIndex {
+    if (this.caseAnchors === undefined) {
+      const path = resolveCaseAnchorAssetPath()
+      if (path === undefined) {
+        throw new Error('patent-knowledge：随包资产 assets/case-anchors.json 缺失，安装不完整')
+      }
+      this.caseAnchors = CaseAnchorIndex.fromFile(path)
+    }
+    return this.caseAnchors
   }
 
   /** Lazy legal engine over knowledge.db law_article documents. */

@@ -66,6 +66,14 @@ afterEach(() => {
 })
 
 describe('PatentKnowledge service', () => {
+  it('serves the shipped case anchors without opening a database', async () => {
+    const ctx = new Context()
+    await ctx.plugin(PatentKnowledge, { knowledgeDir: '/tmp/patent-knowledge-anchors-unused' })
+    const hits = ctx.patentKnowledge.caseAnchorSearch({ topic: '创造性', limit: 3 })
+    expect(hits).toHaveLength(3)
+    expect(hits.every(hit => hit.topic === '创造性' || hit.subtopic === '创造性')).toBe(true)
+  })
+
   it('serves every query engine over a fixture knowledge.db', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-svc-'))
     makeDb(dir)

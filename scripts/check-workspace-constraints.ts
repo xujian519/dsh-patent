@@ -291,6 +291,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-skill-office': ['assets'],
   // ipc-standards.yaml ships as a package-root asset resolved via import.meta.url.
   '@deepseek-ai/dsh-patent-core': ['assets'],
+  // The case-anchor index ships as a package-root asset resolved via import.meta.url.
+  '@deepseek-ai/dsh-patent-knowledge': ['assets'],
   // The Synapse canvas page (app.js/styles.css/svg) ships as package-root assets
   // resolved via import.meta.url from the host lib.
   '@deepseek-ai/dsh-host-synapse': ['assets'],

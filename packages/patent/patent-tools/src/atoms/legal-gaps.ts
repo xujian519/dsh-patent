@@ -765,11 +765,14 @@ function renderReport(profile: LegalGapProfile, items: readonly LegalGapItem[]):
   const notSelected = items.filter(item => item.status === 'not-selected').length
   const evaluated = items.filter(item => item.status !== 'not-applicable').length
   const skippedSegment = notSelected > 0 ? `，${notSelected} 项计划跳过` : ''
-  const header = blocking > 0
-    ? `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blocking} 项阻断，${unassessed} 项未评估${skippedSegment}，共 ${evaluated} 项）`
-    : blockingUnassessed > 0
-      ? `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blockingUnassessed} 项阻断级检查未评估${skippedSegment}，共 ${evaluated} 项）`
-      : `法条缺口汇总（${PROFILE_LABELS[profile]}）：无阻断项（${failed.length} 项未通过，${unassessed} 项未评估${skippedSegment}，共 ${evaluated} 项）`
+  let header: string
+  if (blocking > 0) {
+    header = `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blocking} 项阻断，${unassessed} 项未评估${skippedSegment}，共 ${evaluated} 项）`
+  } else if (blockingUnassessed > 0) {
+    header = `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blockingUnassessed} 项阻断级检查未评估${skippedSegment}，共 ${evaluated} 项）`
+  } else {
+    header = `法条缺口汇总（${PROFILE_LABELS[profile]}）：无阻断项（${failed.length} 项未通过，${unassessed} 项未评估${skippedSegment}，共 ${evaluated} 项）`
+  }
   return [
     header,
     ...items.map(item => `- [${STATUS_LABELS[item.status]}] ${item.provision} — ${item.label}\n  依据：${item.evidence}`),

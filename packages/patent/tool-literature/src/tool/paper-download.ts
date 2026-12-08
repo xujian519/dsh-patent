@@ -27,6 +27,7 @@ import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
 import { abortReason } from '../runtime/http.ts'
 import { LiteratureToolError } from '../error.ts'
 import { describeSourceError, unknownDatabaseError } from './source-error.ts'
+import { defaultResolveHost, fetchFollowingSafeRedirects, type DownloadHostResolver } from './internal/url-guard.ts'
 
 /** Browser UA for sources that reject non-browser clients. */
 const PAPER_DOWNLOAD_USER_AGENT =
@@ -77,6 +78,8 @@ export type PaperDownloadDeps = {
   registry: ConnectorRegistry
   /** fetch implementation for the PDF download (defaults to globalThis.fetch). */
   fetchImpl?: typeof fetch
+  /** Host resolver used before each download (defaults to dns.lookup); tests inject a fake. */
+  resolveHost?: DownloadHostResolver
   /** Page extractor for the browser fallback channel (defaults to a fresh ego extractor). */
   extractor?: PageExtractor
   /** Working directory used to resolve a relative outputDir (default process.cwd()). */
@@ -116,15 +119,20 @@ export type FetchedPdf = { ok: true; body: Buffer; durationMs: number }
 /** Download a URL and verify it is a real PDF (magic + minimum size + not an HTML shell). */
 async function fetchPdfBody(
   url: string,
-  options: { signal: AbortSignal; callerSignal: AbortSignal; timeoutMs: number; fetchImpl?: typeof fetch },
+  options: {
+    signal: AbortSignal
+    callerSignal: AbortSignal
+    timeoutMs: number
+    fetchImpl?: typeof fetch
+    resolveHost?: DownloadHostResolver
+  },
 ): Promise<FetchedPdf | { ok: false; error: string; durationMs: number }> {
   const start = Date.now()
   try {
-    const fetchFn = options.fetchImpl ?? globalThis.fetch
-    const res = await fetchFn(url, {
+    const res = await fetchFollowingSafeRedirects(url, {
       headers: { 'User-Agent': PAPER_DOWNLOAD_USER_AGENT, Accept: 'application/pdf' },
       signal: options.signal,
-    })
+    }, options.resolveHost ?? defaultResolveHost, options.fetchImpl)
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
     const contentType = res.headers.get('content-type') ?? ''
     if (isHtmlContentType(contentType)) throw new Error(`unexpected Content-Type: ${contentType}`)
@@ -241,6 +249,7 @@ type DownloadInput = {
   callerSignal: AbortSignal
   timeoutMs: number
   fetchImpl: typeof fetch | undefined
+  resolveHost: DownloadHostResolver | undefined
   extractor: PageExtractor
 }
 
@@ -424,6 +433,7 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
         callerSignal: exec.signal,
         timeoutMs: effectiveTimeout,
         fetchImpl: deps.fetchImpl,
+        resolveHost: deps.resolveHost,
         extractor,
       })
       if (!outcome.ok) {

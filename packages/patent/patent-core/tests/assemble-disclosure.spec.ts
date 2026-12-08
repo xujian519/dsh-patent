@@ -137,6 +137,28 @@ describe('assembleDisclosureSpecDraft', () => {
     expect(validateSpecDraft(draft)).toEqual(draft)
   })
 
+  it('读取生产方的 snake_case 摘要附图号与专利类型', () => {
+    const draft = assembleDisclosureSpecDraft({
+      ...disclosureSuccessState(),
+      abstract_figure_number: '1',
+      patent_type: 'utility_model',
+    })
+    expect(draft.abstractFigure).toBe('1')
+    expect(draft.patentType).toBe('utility_model')
+    expect(validateSpecDraft(draft)).toEqual(draft)
+  })
+
+  it('camelCase patentType 仍可读，非法类型聚合成装配缺口', () => {
+    const camel = assembleDisclosureSpecDraft({ ...disclosureSuccessState(), patentType: 'invention' })
+    expect(camel.patentType).toBe('invention')
+
+    const invalid = expectGap(
+      { ...disclosureSuccessState(), patent_type: 'design' },
+      'patent_type 必须是 invention 或 utility_model',
+    )
+    expect(invalid.gaps).not.toHaveLength(0)
+  })
+
   it('项号之后的续行并入同一项', () => {
     const draft = assembleDisclosureSpecDraft({
       ...disclosureSuccessState(),

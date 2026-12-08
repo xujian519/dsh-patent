@@ -695,11 +695,10 @@ export function renderMarkdown(metrics: AuthorityMetrics): string {
 export function summarizeHashes(checks: readonly CarrierCheck[]): string {
   const failure = checks.some(check => check.status === 'mismatch' || check.status === 'missing')
   const unavailable = checks.filter(check => check.status === 'unavailable').length
-  return checks.length === 0
-    ? '哈希未校验（加 --verify-hashes）'
-    : failure
-      ? '哈希存在不一致或缺失'
-      : unavailable > 0 ? `哈希未校验：${String(unavailable)} 个载体不可用` : '哈希全部一致'
+  if (checks.length === 0) return '哈希未校验（加 --verify-hashes）'
+  if (failure) return '哈希存在不一致或缺失'
+  if (unavailable > 0) return `哈希未校验：${String(unavailable)} 个载体不可用`
+  return '哈希全部一致'
 }
 
 /**

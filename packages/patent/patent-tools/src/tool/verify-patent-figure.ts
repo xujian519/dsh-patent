@@ -380,8 +380,9 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
       ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
     })
     : []
-  const acceptance = artifactRefArg !== undefined && caseId !== undefined
-    ? await writeAcceptanceRecord({
+  let acceptance: FigureAcceptanceReceipt | undefined
+  if (artifactRefArg !== undefined && caseId !== undefined) {
+    acceptance = await writeAcceptanceRecord({
       cwd,
       ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
       caseId,
@@ -393,7 +394,7 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
       ...(minFontMm === undefined ? {} : { minFontMm }),
       ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
     })
-    : undefined
+  }
   return {
     path,
     absolutePath: absPath,

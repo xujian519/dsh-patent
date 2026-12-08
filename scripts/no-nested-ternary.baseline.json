@@ -2872,10 +2872,6 @@
     "1002cbbcbb459602eca2eef1638db63e1f00cde3e9436fdfab6772e5d3ceffb3": 1,
     "3df498b039f985f9e62f026955b033ce24117d7db12e9137ea88b50654876ab6": 1
   },
-  "packages/patent/patent-fees/src/compute.ts": {
-    "1094e1342675fe059c200f05e94eecb04121bcecf1d5b7442fbaea83cfb53327": 1,
-    "b95113b9e60c8cd396cca1e1fbcbaf21954ea9889014cb1c508cd95398db8396": 1
-  },
   "packages/patent/patent-filing/src/filing/delivery-verification.ts": {
     "b08e5670a3568476a4824d846c66a16a2570ef42210545a1d07236b4c798000c": 1
   },
@@ -3039,8 +3035,7 @@
   },
   "packages/patent/patent-tools/src/tool/verify-patent-figure.ts": {
     "65161b377d3e8ee188eb9a958384d0274e02c92d5a9cc62619bd2664a9705cce": 1,
-    "7701dcbffff4a49c31e0b5361e3c55b33e6666241d4102d4ffd4cca0c398189f": 1,
-    "d752e0c81f3e9696889954e31bc4d0a44f302c23a99303c6f0dc56758b6bb6d3": 1
+    "7701dcbffff4a49c31e0b5361e3c55b33e6666241d4102d4ffd4cca0c398189f": 1
   },
   "packages/patent/patent-tools/src/tool/workbench-link-patent-case.ts": {
     "a2dbfd3b66236a0304f7d933ed00efc9b533297ebde0b6dcf595db6a9a57cd48": 1
@@ -3611,9 +3606,6 @@
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
     "c83bd9ffa20de567eec57b9dad02a08c1a6001a8654179cd28a7e862fe651f13": 1,
     "ef7f7b1ee459b4ed9b029d95af44e3ce096acba742b96d31f79c3dd148ade28c": 1
-  },
-  "scripts/patent-authority-metrics.ts": {
-    "8733002021cbdc50fc5e4623e2d55a932bd17319e4ef8bdc9bad08c7a3d1df93": 1
   },
   "scripts/patent-oas-concision.ts": {
     "a8d04abd92a632ce26982690a2a16fa44c5f1d46aae184f639143e703d751bc3": 1

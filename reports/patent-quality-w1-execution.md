@@ -51,4 +51,8 @@ W1-25 交持久化门禁 owner，不随本域 PR。
   `fix(patent): repair the Wave 1 legal rules and their bases`。
 - **PR B（门禁语义与恢复身份）**：W1-08/10/11/12/18/20 完成；W1-19、W1-21 待产品裁决
   （recap 审批门语义、团队状态目录是否必须移出 workspace），未自行改语义。
-- **PR C（数据与依赖）**：W1-01/02/03/04/16/17/22/23/24/26。
+- **PR C（数据与依赖）**：W1-01/02/03/04/16/17/22/23/24/26 全部完成。摘要附图号与
+  `patent_type` 兼容生产方的 snake_case 键；PatSnap 缺 `data`、CNIPR 缺页面文本按通道/条目
+  错误报出；区间引用缺陷进入 `ClaimRefIssue`；续跑材料与恢复点不一致时拒绝；回退清理恢复
+  调用方同名输入；无减缴金额不再报 `applied`；类型过滤造成的零不再当确定零；`paper_download`
+  只取 http/https、拒绝私网与逐跳复核重定向；`dsh-util-values` 移入运行时依赖。

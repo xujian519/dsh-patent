@@ -76,11 +76,11 @@
 | CAL-S3-019 | writing-patterns/src/index.ts:69-70 | 跨包耦合 | 默认顺序依赖另一包的 111，无共享权威 | P3 | S | open |
 | CAL-S3-020 | writing-patterns/src/tool/query-writing-patterns.ts:179-180 | 渲染/注入面 | 摘要行未转义 Markdown | P3 | S | open |
 | CAL-S4-001 | patent-fees/src/compute.ts:7 | 文档 | 模块注释称所有金额未转录，实际 18/20 有金额 | P2 | S | open |
-| CAL-S4-002 | patent-fees/src/compute.ts:423,449 | 错误报告 | 无金额时仍报 `applied: true`、"已按减缴计算" | **P1** | S | open · W1-22 |
+| CAL-S4-002 | patent-fees/src/compute.ts:423,449 | 错误报告 | 无金额时仍报 `applied: true`、"已按减缴计算" | **P1** | S | fixed（W1） |
 | CAL-S4-003 | patent-fees/src/tool/patent-fees.ts:129,138-149 | 重复/权威 | 枚举在 Schema 与常量表两处，无测试对齐 | P2 | M | open |
 | CAL-S4-004 | patent-fees/src/tool/patent-fees.ts:105 | 契约漂移 | 工具描述硬编码可配置索引的内容事实 | P2 | M | open |
 | CAL-S4-005 | patent-fees/src/compute.ts:243, src/money.ts:45 | 金额边界 | 乘积与求和无安全整数检查 | P2 | S | open |
-| CAL-S4-006 | patent-fees/src/compute.ts:90-93,148-149 | 合计语义 | 类型过滤导致的排除被当作确定零，`complete: true` | **P1** | M | open · W1-26 |
+| CAL-S4-006 | patent-fees/src/compute.ts:90-93,148-149 | 合计语义 | 类型过滤导致的排除被当作确定零，`complete: true` | **P1** | M | fixed（W1） |
 | CAL-S4-007 | patent-fees/assets/fees/cn-fees.yaml | 功能缺口 | `grant-registration` 无条目，授权环节永远无合计 | P2 | M | open |
 | CAL-S4-008 | patent-fees/src/compute.ts:298,383 | 重复 | 年费档位查找两处实现 | P3 | S | open |
 | CAL-S4-009 | patent-fees/src/compute.ts:338-351 | 可见性 | 滞纳金行金额未知且无说明 | P3 | S | open |
@@ -97,9 +97,9 @@
 | CAL-S4-020 | patent-fees/src/tool/patent-fees.ts:51 | 类型安全 | 输出类型比领域类型宽 | P3 | S | open |
 | CAL-S4-021 | patent-fees/tests/*.spec.ts | 测试缺口 | applied、滞纳金基数、溢出、枚举一致性等未覆盖 | P3 | M | open |
 | CAL-S4-022 | patent-fees/tests/deadline-consistency.spec.ts:33,49-54 | 测试效率 | 循环内重复读盘解析 | P3 | S | open |
-| CAL-S5-001 | tool-literature/package.json:45-55 | 依赖 | 运行时 import `dsh-util-values` 却只在 devDependencies | **P1** | S | open · W1-23 |
+| CAL-S5-001 | tool-literature/package.json:45-55 | 依赖 | 运行时 import `dsh-util-values` 却只在 devDependencies | **P1** | S | fixed（W1） |
 | CAL-S5-002 | tool-literature/src/network-fetch.ts:74-83,109-112 | 超时/生命周期 | 超时不覆盖 body 读取，可永久挂起 | P2 | M | open |
-| CAL-S5-003 | tool-literature/src/tool/paper-download.ts:117-127,319-329 | 安全(SSRF) | 模型提供 URL 不限 scheme/host，不阻断私网，重定向不复核 | **P1** | M | open · W1-24 |
+| CAL-S5-003 | tool-literature/src/tool/paper-download.ts:117-127,319-329 | 安全(SSRF) | 模型提供 URL 不限 scheme/host，不阻断私网，重定向不复核 | **P1** | M | fixed（W1） |
 | CAL-S5-004 | tool-literature/src/tool/paper-download.ts:131 | 边界 | 响应体无上限，可 OOM | P2 | M | open |
 | CAL-S5-005 | tool-literature/src/runtime/connectors/semantic-scholar.ts:85-92 | 安全/URL | id 未编码即拼入路径，其他连接器都编码 | P2 | S | open |
 | CAL-S5-006 | tool-literature/src/runtime/connectors/semantic-scholar.ts:88 | 性能 | 每次请求都拉全部 references/citations 标题 | P2 | S | open |
@@ -137,9 +137,9 @@
 | W2-S1-001 | atoms/handlers/builtin/adversary-model.ts、notice.ts | 契约/静默错误 | `response_plan` 是 Markdown，消费方按 JSON 数组读，对抗审查确定性空跑 | P0 | M | **fixed** |
 | W2-S5-001 | scripts/verify-patent-core-exports.ts:130 | 门禁失效 | 任一消费者 `export *` 即让名字维度恒真 | P0 | S | **fixed** |
 | W2-S5-002 | novelty/numeric-range.ts（normalizeWrittenUnit） | 规则结论错误 | `5G`/`3D`/`3M` 折成 `g`/`d`/`m`，可与真实区间重叠 | P0 | S | **fixed** |
-| W2-S1-002 | atoms/handlers/builtin/search.ts:199,296；prior-art-filter.ts:101-109 | 状态生命周期 | 调用方 `prior_art` 被声明为输出，回退清理后永久丢失 | P1 | M | open · W1-17 |
+| W2-S1-002 | atoms/handlers/builtin/search.ts:199,296；prior-art-filter.ts:101-109 | 状态生命周期 | 调用方 `prior_art` 被声明为输出，回退清理后永久丢失 | P1 | M | fixed（W1） |
 | W2-S2-001 | graph/checkpoint.ts:208；patent-workflow-run.ts:1388 | 持久化标识 | 检查点按 graph-step 命名，跨运行覆盖，旧 id resume 载入他次运行 | P1 | M | fixed（W1） |
-| W2-S3-008 | draft/assemble-disclosure.ts:108,232-245 | 契约完整性 | 读 camelCase 键而生产方写 snake_case：摘要附图号与 patentType 丢失 | P1 | S | open · W1-01 |
+| W2-S3-008 | draft/assemble-disclosure.ts:108,232-245 | 契约完整性 | 读 camelCase 键而生产方写 snake_case：摘要附图号与 patentType 丢失 | P1 | S | fixed（W1） |
 | W2R2-S1-012 | tests/adversary-branches.spec.ts:201-230 | 覆盖错觉 | 两个合并/保留用例只断言 `toBeDefined` | P1 | M | open · W3-01 |
 | W2R2-S3-001 | tests/adversary-model.spec.ts:231-250 | 断言强度 | handler 全流程只断言类型，内容零约束 | P1 | S | open · W3-02 |
 | W2R2-S3-002 | tests/adversary-model.spec.ts:424-437 | 恒真断言 | 断言检查的字符串在 src 中不存在 | P1 | S | open · W3-03 |
@@ -160,8 +160,8 @@
 | W3R1-S1-PR-01 | patent-rule/src/index.ts:601-605 | 门禁失效 | 输出门禁只判工具结果路径，渲染正文的关键词规则恒不命中（上调自 P1） | P0 | S | **fixed** |
 | W3R1-S3-001 | patent-document/src/document/renderPatentDocument.ts:198 | 文书结构 | 固定页表单不折叠空续页，交付件恒多一页空白 | P1 | M | open · W2-23 |
 | W3R1-S3-002 | patent-document/src/document/pdfPageNumbers.ts:47,52-58 | 载体不一致 | 表单模板自带空白页码与渲染器盖章的 `N/M` 并存 | P1 | S | open · W2-24 |
-| W3R1-S4-003 | patent-data/src/patsnap-receipt.ts:106-135 | 静默错误 | `status:true` 但 `data` 缺失时整批报「未返回该号」 | P1 | S | open · W1-02 |
-| W3R1-S4-004 | patent-data/src/cnipr-receipt.ts:388-425 | 静默错误 | 页面文本未取到时产出零记录成功条目；消费方不读 `item.error` | P1 | S | open · W1-03 |
+| W3R1-S4-003 | patent-data/src/patsnap-receipt.ts:106-135 | 静默错误 | `status:true` 但 `data` 缺失时整批报「未返回该号」 | P1 | S | fixed（W1） |
+| W3R1-S4-004 | patent-data/src/cnipr-receipt.ts:388-425 | 静默错误 | 页面文本未取到时产出零记录成功条目；消费方不读 `item.error` | P1 | S | fixed（W1） |
 | W3R1-S4-005 | patent-data/src/patent-cache.ts:43-70 | 并发契约 | in-flight 合并共享第一个调用方的取消与期限 | P1 | M | open · W2-25 |
 | W3R1-S4-006 | patent-filing/src/filing/engine.ts:63-64,300-303 | 结果边界 | 引擎失败消息内联最多 4 MB stdout/stderr | P1 | S | open · W2-26 |
 | W3R2-S1-01 | patent-document/tests/invalidation-grounds-render.spec.ts:92；grounds-section.spec.ts:27-31 | 固化缺陷 | 畸形法律标题「不具备不清楚」「不具备修改超范围」被写成精确期望 | P1 | S | open · W3-08 |
@@ -177,7 +177,7 @@
 | W4R1-S1-01 | patent-tools/src/tool/internal/workflow-helpers.ts:112-140；wiring.ts:491,546,556,727 | 路径穿越 | 模型入参 `caseId` 未受限地进入文件路径；工作流/审批/response_diff 均可写到案卷根外，`response_diff` 可读任意 `artifacts/` | P0 | M | **fixed** |
 | W4R1-S2-01 | patent-rule/assets/rules/patent/current-law.yaml:46；mady-gap-rules.yaml:386 | 法律结论错误 | 等同认定依据写成「法释〔2009〕20 号第 17 条（2016 修正）」；现行依据是（2020 年第三次修正）第 13 条，第 17 条是诉讼时效 | P0 | S | **fixed** |
 | W4R1-S3-02 | patent-tools/src/atoms/response-check.ts:394 | 门禁失效 | 通知书解析成功但零驳回理由时 PR-OA-008/009 静默通过，报告同时写「无从对照」（上调自 P1） | P0 | S | **fixed** |
-| W4R1-S1-02 | patent-tools/src/tool/internal/invalidity-json.ts:123-159 | 法律结论完整性 | `ClaimRefIssue` 五元闭集缺 `reference-range`，区间引用缺陷被丢弃，报告可写「未检出」 | P1 | S | open · W1-04 |
+| W4R1-S1-02 | patent-tools/src/tool/internal/invalidity-json.ts:123-159 | 法律结论完整性 | `ClaimRefIssue` 五元闭集缺 `reference-range`，区间引用缺陷被丢弃，报告可写「未检出」 | P1 | S | fixed（W1） |
 | W4R1-S2-02 | patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:7-34,35-49；nuo-patent-law.yaml:43-58,297-316 | 来源缺失 | 4 条规则无 `legalBasis`，`suggestBasisKind(undefined)` 返回 `practice-note`，门禁静默放行 | P1 | S | open · W1-05 |
 | W4R1-S2-03 | patent-rule/assets/rules/**/*.yaml（163 条） | 可追溯性 | 全部规则无有效期字段；2026 版指南已改 6 节，无法机器判定是否现行 | P1 | M | open · W2-27 |
 | W4R1-S2-04 | nuo-compliance-enforceable.yaml:35-49；activation-overrides.yaml:321-325 | 死规则 | `CON-COMP-0104` 语义反转 + 恒真前提，正常路径永不生效；补丁缺失时恢复 block 会误拦 | P1 | S | open · W1-06 |
@@ -292,7 +292,7 @@
 | W6-S3-01 | `reports/patent-authority-metrics.{json,md}` | 证据一致性 | 已提交副本与重新生成内容不一致，`--check` 必红且无门禁消费 | P1 | S | fixed（W6） |
 | W6-S4-02 | `patent-core/src/graph/checkpoint.ts:191-225` | 恢复身份 | 图检查点恢复不比较 `graphId`，异构 checkpoint 可静默驱动另一张图 | P1 | S | fixed（W1） |
 | W6-S4-03 | `patent-workflow/src/workflow.ts:337,647,673-727` | 契约 | 取消以抛错结束，已完成阶段的付费产出与恢复点一并丢弃（既有契约） | P1 | S/M | open · W2-01（待裁决） |
-| W6-S4-05 | `patent-workflow/src/workflow.ts:202-231` | 证据可审计 | 续跑用新 `input` 配旧上游产出，证据账本与新摘要矛盾且不报错 | P1 | S | open · W1-16 |
+| W6-S4-05 | `patent-workflow/src/workflow.ts:202-231` | 证据可审计 | 续跑用新 `input` 配旧上游产出，证据账本与新摘要矛盾且不报错 | P1 | S | fixed（W1） |
 | W6-S4-06 | `patent-tools/src/tool/internal/workflow-helpers.ts:351-358` | 成本 | 恢复点仅在 `approvalGrants` 非空时读取，而 preset 拒绝 `approveStageIds`：生产配置下恢复协议是死代码 | P1 | S | open · W1-19 |
 | W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | fixed（W1） |
 | W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | open · W2-01 |

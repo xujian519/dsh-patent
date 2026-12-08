@@ -402,7 +402,19 @@ function readLegalItem(record: LegalPayloadItem & Record<string, unknown>): Cnip
       ...itemFailureFields(failure),
     }
   }
-  const { total, records } = parseCniprLegalRecords(asString(record.text) ?? '')
+  const rawText = record.text
+  if (typeof rawText !== 'string' || rawText.trim().length === 0) {
+    // 页面文本是解析的唯一输入：缺失/空白时零记录不是「无法律状态」，而是没查到页面。
+    return {
+      number,
+      appNumber,
+      total: null,
+      records: [],
+      ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
+      error: `号 ${number} 未取到法律状态页面文本，无法判断是否存在记录`,
+    }
+  }
+  const { total, records } = parseCniprLegalRecords(rawText)
   // 页面发布的记录数多于本次解析出的条数：结果页每页只发 10 条，超出部分在后续页，
   // 页面结构变化也会造成同样现象。返回部分记录会让调用方把残缺当全部，故不返回记录。
   if (total !== null && total > records.length) {

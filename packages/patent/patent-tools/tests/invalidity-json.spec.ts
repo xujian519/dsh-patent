@@ -35,6 +35,7 @@ describe('readInvalidityConclusion', () => {
         { kind: 'missing-reference', claimNo: 4, refersTo: [9] },
         { kind: 'later-reference', claimNo: 1, refersTo: [2] },
         { kind: 'reference-cycle', claimNos: [1, 2] },
+        { kind: 'reference-range', claimNo: 5, raw: '权利要求4至2', problem: 'descending-range' },
         { kind: 'unknown' },
       ],
     })
@@ -49,7 +50,20 @@ describe('readInvalidityConclusion', () => {
       'missing-reference',
       'later-reference',
       'reference-cycle',
+      'reference-range',
     ])
+  })
+
+  it('drops a reference-range issue without a valid claim number, raw text or problem', () => {
+    const { conclusion, defects } = readInvalidityConclusion({
+      claimRefIssues: [
+        { kind: 'reference-range', raw: '权利要求4至2', problem: 'descending-range' },
+        { kind: 'reference-range', claimNo: 5, problem: 'descending-range' },
+        { kind: 'reference-range', claimNo: 5, raw: '权利要求4至2', problem: 'other' },
+      ],
+    })
+    expect(conclusion.claimRefIssues).toEqual([])
+    expect(defects).toHaveLength(3)
   })
 
   it('drops optional groups that are absent or not objects', () => {

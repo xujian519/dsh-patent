@@ -12,7 +12,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { computeFees, TYPE_FILTER_NOTE_PREFIX } from '../compute.ts'
+import { computeFees } from '../compute.ts'
 import type { FeePolicy } from '../compute.ts'
 import type {
   AmountStatus,
@@ -86,7 +86,7 @@ export type PatentFeesOutput = {
   currency: string
   lines: FeeLineValue[]
   pending: PendingFeeValue[]
-  total: { amount?: string; complete: boolean; unverifiedIds: string[]; uncoveredTriggers?: string[] }
+  total: { amount?: string; complete: boolean; unverifiedIds: string[]; uncoveredTriggers?: string[]; typeFilteredTriggers?: string[] }
   reduction?: ReductionValue
   notes: string[]
 }
@@ -103,7 +103,7 @@ const DESCRIPTION = [
   '- A record change is priced by band: changeType "party" is a change of the inventor, applicant, or patentee (200 CNY); "agency" is a change of the patent agency or the agent appointment (suspended since 2018-08-01, so 0 CNY). Naming record-change without changeType comes back under pending: the two bands are never added together and neither is guessed.',
   '- Announce every step of the case in triggers. A step you do not name is not priced at all, so a grant or a procedure left out reads as "no fee" — this list is the report\'s coverage, not a hint.',
   '- Money is reported only from transcribed amounts. Each line carries status: verified (amount and its verification date are recorded), unverified (amount recorded, verification date is not), or unrecorded (no amount yet). With the shipped index 18 of 20 items carry transcribed, verified amounts; specification-surcharge and extension-fee stay unrecorded because their tiered pricing does not fit one unit amount, so those two lines carry no figures and withhold the total.',
-  '- The total is withheld while any applicable line is not verified or any applicable item still needs a case fact from the pending list, and the ids that withhold it are listed. A trigger the index carries no item for is reported under total.uncoveredTriggers and also withholds the total. Never fill in a missing amount, a missing case fact, or an unindexed stage yourself, and never quote a total this tool refused: an amount that is not transcribed is unknown, not free.',
+  '- The total is withheld while any applicable line is not verified or any applicable item still needs a case fact from the pending list, and the ids that withhold it are listed. A trigger the index carries no item for is reported under total.uncoveredTriggers and also withholds the total; a trigger whose only items were excluded by patent type is reported under total.typeFilteredTriggers and withholds it too, because a zero that comes from the index\'s type list alone is not a confirmed zero. Never fill in a missing amount, a missing case fact, or an unindexed stage yourself, and never quote a total this tool refused: an amount that is not transcribed is unknown, not free.',
   '- annuityYears is the list of patent years to price; it comes from patent_deadlines, which owns the dates. lateMonths is the number of started months of delay, likewise from that tool. Two annual fees fall due twelve months apart, so one lateMonths describes one year: price several delayed years in separate calls, and this tool reports the surcharge as pending when a call names more than one year with lateMonths.',
   '- This is arithmetic over an index, not a fee quote: the index carries a fee item\'s structure and transcribed amount with its verification date. Confirm any amount against the official announcement before invoicing a client.',
   '',
@@ -185,6 +185,7 @@ export function createPatentFeesTool(options: PatentFeesToolOptions): ToolDefini
               complete: { type: 'boolean', required: true },
               unverifiedIds: { type: 'array', required: true, items: { type: 'string' } },
               uncoveredTriggers: { type: 'array', items: { type: 'string' } },
+              typeFilteredTriggers: { type: 'array', items: { type: 'string' } },
             },
           },
           reduction: {
@@ -215,6 +216,9 @@ export function createPatentFeesTool(options: PatentFeesToolOptions): ToolDefini
           ...report.total.uncoveredTriggers === undefined
             ? {}
             : { uncoveredTriggers: report.total.uncoveredTriggers },
+          ...report.total.typeFilteredTriggers === undefined
+            ? {}
+            : { typeFilteredTriggers: report.total.typeFilteredTriggers },
         },
         ...(report.reduction === null ? {} : { reduction: toReductionValue(report.reduction) }),
         notes: report.notes,
@@ -377,9 +381,9 @@ function renderFeeTable(report: PatentFeesOutput): string {
     if (report.pending.length > 0) {
       return '本次没有可计价的费用条目：有待补输入的费用项（见下方「待补输入」）。这不等于本案没有费用。'
     }
-    // 点名的阶段全被类型排除时，零是确定结论；只有「一条都没匹配到」才是待核对。
-    if (report.notes.some(note => note.startsWith(TYPE_FILTER_NOTE_PREFIX))) {
-      return '本次点名的收费阶段对该专利类型不适用，无需缴纳：合计为零。'
+    // 点名的阶段全被类型排除时，零来自索引的类型清单，不能当确定结论。
+    if ((report.total.typeFilteredTriggers ?? []).length > 0) {
+      return '本次没有可计价的费用条目：点名的收费阶段只有按专利类型排除的条目，无法确认本类型不收费。这不等于本案没有费用。'
     }
     return '本次没有可计价的费用条目：所给 triggers 与专利类型在索引中没有匹配项。这不等于本案没有费用——请核对 triggers 是否漏了环节。'
   }
@@ -401,6 +405,10 @@ function renderTotal(report: PatentFeesOutput): string {
   const uncovered = report.total.uncoveredTriggers ?? []
   if (uncovered.length > 0) {
     return `**本次未给出合计**：索引未收录收费阶段 ${uncovered.join('、')}。未收录的阶段是未知，不是零；须先补录该阶段的费项再核价。`
+  }
+  const typeFiltered = report.total.typeFilteredTriggers ?? []
+  if (typeFiltered.length > 0) {
+    return `**本次未给出合计**：收费阶段 ${typeFiltered.join('、')} 只有按专利类型排除的条目，无法确认本类型不收费；类型清单漏项会静默变成零。请核对索引的类型归属后再核价。`
   }
   if (report.total.complete && report.total.amount !== undefined) {
     return `**合计（全部已核验）**：${report.total.amount} ${report.currency}`

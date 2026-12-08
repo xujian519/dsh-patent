@@ -214,8 +214,9 @@ describe('patsnap receipt edge cases', () => {
     expect(read.items[2]).toMatchObject({ code: 'no_pdf' })
   })
 
-  it('ignores an empty pn_related and a non-array data field', () => {
-    expect(readPatsnapPdfPayload({ status: true, data: {} }, ['CN115690481A']).items[0]?.code).toBe('not_found')
+  it('treats a non-array data field as a channel failure and ignores an empty pn_related', () => {
+    // status=true 但没有 data 数组：通道给不出记录，不能逐号报「未返回」。
+    expect(readPatsnapPdfPayload({ status: true, data: {} }, ['CN115690481A']).failure?.code).toBe('invalid_response')
     const read = readPatsnapPdfPayload({
       status: true,
       data: [{ pn: 'CN115690481A', pdf: { path: 'https://x/y.pdf' }, pn_related: '' }],

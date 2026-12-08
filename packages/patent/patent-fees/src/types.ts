@@ -280,6 +280,12 @@ export type FeeTotal = {
    * when non-empty; such a stage is unknown, not free, so the total is withheld.
    */
   uncoveredTriggers?: string[]
+  /**
+   * Triggers whose only queried items were excluded by patent type. Present only
+   * when non-empty; a zero that comes from the index's type list alone is not a
+   * confirmed zero, so the total is withheld.
+   */
+  typeFilteredTriggers?: string[]
 }
 
 /** The priced case. */

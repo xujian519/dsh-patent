@@ -105,4 +105,20 @@ describe('clearStageOutputs', () => {
     })
     expect(state).toEqual({ features: ['不该删'] })
   })
+
+  it('调用方带入的同名键恢复初值，而不是被回退清理删除', () => {
+    const atoms = makeAtoms()
+    const stages: WorkflowStage[] = [
+      { id: 'extract_features', strategy: 'chain', description: '提取', atom: 'extract' },
+    ]
+    const caller = { input: '交底书', prior_art: [{ title: 'D1' }] }
+    const state: Record<string, unknown> = {
+      ...caller,
+      extract_features: '旧输出',
+      extraction_result: '旧一代原文',
+      features: ['旧特征'],
+    }
+    clearStageOutputs({ state, stages, atoms, restore: new Map(Object.entries(caller)) })
+    expect(state).toEqual(caller)
+  })
 })

@@ -75,6 +75,8 @@ type ExecuteToolDeps = {
   resolveOutputDir?: (outputDir: string | undefined, cwd: string) => string
   /** Caller signal for this call (defaults to a never-aborted shared signal). */
   callSignal?: AbortSignal
+  /** Host resolver; defaults to a public address so tests never depend on DNS. */
+  resolveHost?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
 }
 
 async function executeTool(args: unknown, deps: ExecuteToolDeps) {
@@ -87,7 +89,11 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  ctx.tools.register(createPaperDownloadTool({ ...deps, ...(cwd === undefined ? {} : { cwd }) }))
+  ctx.tools.register(createPaperDownloadTool({
+    ...deps,
+    resolveHost: deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }]),
+    ...(cwd === undefined ? {} : { cwd }),
+  }))
   return executeToolFixture(ctx, {
     signal: deps.callSignal ?? signal,
     callId: ToolCallId('pd-1'),
@@ -339,6 +345,53 @@ describe('paper_download', () => {
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected success')
       expect(fetchImpl).toHaveBeenCalledWith('https://override.example/a.pdf', expect.anything())
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses non-http schemes, loopback and private resolutions before fetching', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const fetchImpl = vi.fn(pdfFetch())
+      const scheme = await executeTool(
+        { db: 'fake', id: 'W1', pdfUrl: 'file:///etc/passwd', outputDir: dir },
+        { registry: registryWith({ extra: {} }), fetchImpl },
+      )
+      expect(scheme.isError).toBe(false)
+      expect(JSON.stringify(scheme.value)).toContain('只允许 http/https')
+
+      const loopback = await executeTool(
+        { db: 'fake', id: 'W2', pdfUrl: 'http://127.0.0.1/x.pdf', outputDir: dir },
+        { registry: registryWith({ extra: {} }), fetchImpl },
+      )
+      expect(JSON.stringify(loopback.value)).toContain('拒绝访问私网地址')
+
+      const resolvedPrivate = await executeTool(
+        { db: 'fake', id: 'W3', pdfUrl: 'https://internal.example.org/x.pdf', outputDir: dir },
+        {
+          registry: registryWith({ extra: {} }),
+          fetchImpl,
+          resolveHost: async () => [{ address: '10.0.0.7', family: 4 }],
+        },
+      )
+      expect(JSON.stringify(resolvedPrivate.value)).toContain('解析到私网地址')
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('re-checks every redirect hop', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const redirect: typeof fetch = async () =>
+        new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data' } })
+      const result = await executeTool(
+        { db: 'fake', id: 'W4', pdfUrl: 'https://public.example/a.pdf', outputDir: dir },
+        { registry: registryWith({ extra: {} }), fetchImpl: redirect },
+      )
+      expect(JSON.stringify(result.value)).toContain('拒绝访问私网地址')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

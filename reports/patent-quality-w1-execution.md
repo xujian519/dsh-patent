@@ -61,8 +61,8 @@ W1-25 交持久化门禁 owner，不随本域 PR。
 
 | 状态 | 项 |
 |---|---|
-| 已修复 | W1-01～W1-18、W1-20、W1-22～W1-24、W1-26，共 23 项 |
-| 已裁决、待实现 | W1-19（拒绝含门 recap + 新增无放行续跑）、W1-21（状态目录默认移出 workspace），见 `reports/patent-quality-w1-decisions.md` |
+| 已修复 | W1-01～W1-21、W1-22～W1-24、W1-26，共 25 项 |
+| 已修复（2026-12-09） | W1-19（移除 recap 工具 + 新增无放行续跑）、W1-21（状态目录默认移出 workspace），见 `reports/patent-quality-w1-decisions.md` |
 | 域外交接 | W1-25（持久化记录同 `previous` 分叉，交合并 owner） |
 
 三个提交的主题：

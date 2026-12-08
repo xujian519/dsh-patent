@@ -8,7 +8,7 @@
  * 4. divergence.ts：分歧检测（确定性）
  * 5. report.ts：报告生成
  *
- * 信息隔离：只读 office_action、claims、response_plan、response_plan_summary，
+ * 信息隔离：只读 office_action、claims、response_plan_entries、response_plan_summary，
  * 不读 dispute_framing_report、claim_chart、draft 等己方中间推理。
  */
 

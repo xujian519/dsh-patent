@@ -175,6 +175,7 @@ export const responsePlanAtom: Atom = {
   inputSchema: ['office_action', 'claims', 'previous_claims'],
   outputSchema: [
     'response_plan',
+    'response_plan_entries',
     'response_plan_summary',
     'response_diff_report',
     'claims_changed',
@@ -274,8 +275,21 @@ export class ResponsePlanHandler implements StageHandler {
       ...(claims.trim().length > 0 ? { currentClaims: claims } : {}),
       ...(previousClaims.trim().length > 0 ? { previousClaims } : {}),
     })
+    // 结构化条目：文本 `response_plan` 供起草人阅读，adversary-model 只消费这个可解析的版本。
+    const planEntries = plan.sections.map((section) => {
+      const claims = [...new Set(
+        plan.amendmentRows.filter(row => row.ground === section.ground).map(row => row.claim),
+      )]
+      return {
+        ground: section.ground,
+        strategy: section.strategy,
+        sections: [...section.sections],
+        ...(claims.length > 0 ? { claims } : {}),
+      }
+    })
     return {
       response_plan: formatResponsePlan(plan),
+      response_plan_entries: planEntries,
       response_plan_summary: plan.strategySummary,
       ...(plan.claimDiff !== undefined
         ? {

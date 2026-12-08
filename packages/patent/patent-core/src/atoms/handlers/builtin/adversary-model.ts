@@ -8,7 +8,7 @@
  * 4. 分歧检测：比对 adversary 独立识别的争议点 vs response-plan 覆盖的理由
  * 5. 报告生成：输出结构化对抗式检验报告
  *
- * 信息隔离：只读 office_action、claims、response_plan、response_plan_summary，
+ * 信息隔离：只读 office_action、claims、response_plan_entries、response_plan_summary，
  * 不读 dispute_framing_report、claim_chart、draft 等己方中间推理。
  *
  * 模型调用：完整版通过 StageProvider 注入 LLM 能力（usesModel: true）。
@@ -20,9 +20,10 @@ import {
   type PipelineState,
   type StageExecuteInput,
   type StageHandler,
+  getStateArray,
   getStateString,
 } from '../../handler.ts'
-import { readStateJson, readStateObject } from './state-json.ts'
+import { readStateObject } from './state-json.ts'
 import {
   type AdversaryDispute,
   type AdversaryOfficeAction,
@@ -51,7 +52,7 @@ export const adversaryModelAtom: Atom = {
   inputSchema: [
     'office_action',
     'claims',
-    'response_plan',
+    'response_plan_entries',
     'response_plan_summary',
   ],
   outputSchema: [
@@ -76,11 +77,13 @@ function readOfficeAction(state: PipelineState): AdversaryOfficeAction | undefin
  * @returns 答复计划条目数组或 undefined。
  */
 function readResponsePlan(state: PipelineState): AdversaryPlanEntry[] | undefined {
-  const parsed = readStateJson(state, 'response_plan')
-  if (!Array.isArray(parsed)) return undefined
-  return parsed.filter(
+  const entries = getStateArray(state, 'response_plan_entries')
+  if (entries.length === 0) return undefined
+  return entries.filter(
     (item): item is AdversaryPlanEntry =>
-      typeof item === 'object' && item !== null && typeof (item as AdversaryPlanEntry).ground === 'string',
+      typeof item === 'object' && item !== null
+      && typeof (item as AdversaryPlanEntry).ground === 'string'
+      && typeof (item as AdversaryPlanEntry).strategy === 'string',
   )
 }
 
@@ -104,7 +107,7 @@ export class AdversaryModelHandler implements StageHandler {
    * 完整版：调用模型从对立视角评估答复计划的薄弱环节。
    * 模型不可用时 fail-closed：输出 unverified 标记与降级摘要。
    *
-   * @param input - 阶段执行输入（office_action、claims、response_plan、response_plan_summary）。
+   * @param input - 阶段执行输入（office_action、claims、response_plan_entries、response_plan_summary）。
    * @returns 报告、争议点列表与整体置信度。
    */
   async execute(input: StageExecuteInput): Promise<PipelineState> {

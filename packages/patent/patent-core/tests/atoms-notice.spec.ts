@@ -131,6 +131,14 @@ describe('response-plan 原子', () => {
     expect(text).toContain('策略摘要：创造性→争辩')
     expect(text).toContain('- 创造性（争辩）：最接近的现有技术')
     expect(String(out.response_plan_summary)).toBe('创造性→争辩')
+    // 结构化条目：adversary-model 不解析文本，只读这个键。
+    expect(out.response_plan_entries).toEqual([
+      {
+        ground: 'inventiveness',
+        strategy: 'argument',
+        sections: expect.arrayContaining([expect.any(String)]),
+      },
+    ])
   })
 
   it('修改类理由：独立/从属检测进入逐权项修改对照', async () => {

@@ -72,6 +72,8 @@ describe('PatentKnowledge service', () => {
     const hits = ctx.patentKnowledge.caseAnchorSearch({ topic: '创造性', limit: 3 })
     expect(hits).toHaveLength(3)
     expect(hits.every(hit => hit.topic === '创造性' || hit.subtopic === '创造性')).toBe(true)
+    // 第二次查询走已加载的索引（懒加载缓存）。
+    expect(ctx.patentKnowledge.caseAnchorSearch({ topic: '创造性', limit: 3 })).toEqual(hits)
   })
 
   it('serves every query engine over a fixture knowledge.db', async () => {

@@ -329,6 +329,17 @@ describe('patent_case_anchors', () => {
     expect(seen).toEqual([8, 30])
   })
 
+  it('falls back to the id and omits the invention line when both fields are empty', async () => {
+    const tool = createPatentCaseAnchorsTool({
+      search: () => [{ ...anchor, id: 'source-stem', decisionNumber: '', inventionName: '' }],
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_case_anchors', {}, 'ca-6')
+    if (result.isError) throw new Error('expected success')
+    expect(text(result)).toContain('## source-stem')
+    expect(text(result)).not.toContain('涉案')
+  })
+
   it('returns an empty result with a fallback hint when no search is wired', async () => {
     const tool = createPatentCaseAnchorsTool({})
     const ctx = await ctxWith(tool)

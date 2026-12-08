@@ -7,7 +7,7 @@
 > 2. 分阶段实施。**本文档为设计蓝图**；实现已推进到插件层与预设接线（见下方"当前状态"），不再停留于"只出设计文档"。
 > 3. 法域以**中国专利法体系**为主（CNIPA），检索源以 Google Patents + CNIPA 公布公告为主。
 
-> **状态（2026-08-25 两套预设收敛后，已被 2026-10-16 版本取代）**：专利模式唯一正本预设位于仓库 `packages/preset/agent-presets/presets/patent/`（随 `package:desktop` 部署进 app；桌面环境 shipped 根优先，会遮蔽同名 user 版）。团队机制采用 `dsh-patent-teams`（`patent_teams_*` 工具）+ 技能 `patent-team-composition`。与本文档下述条款存在分歧时，以实际预设为准：§4 草案的 `fetch: true` 实际为 `fetch: false`（宿主未挂 fetch provider）；§3 预设技能集实际为 13 个（`patent-matter` / `patent-fact-check` / `patent-compliance-review` / `inventive-step-analysis` / `patent-document-polish` 等）；团队技能名为 `patent-team-composition`（对应 §8.4）。团队角色目录 14 角色，含制图员 `illustrator`（附图与附图标记表，细则第二十一条第二款图文双向一致的唯一标记源）与文档专员 `document-specialist`（按场景输出正式交付文档、矫正与美化，不改实体结论）；`render_patent_document` 提供 9 个场景模板（含补正书、复审请求书、侵权比对意见、诉讼文书）。人设与 `patent-quality-gate` 已并入 docx 交付与 HITL 放行规则。执行记录见 `docs/patent-workbench-plan.md` 与 `docs/patent-workbench-tasks.md`。
+> **状态（2026-08-25 两套预设收敛后，已被 2026-10-16 版本取代）**：专利模式唯一正本预设位于仓库 `packages/preset/agent-presets/presets/patent/`（随 `package:desktop` 部署进 app；桌面环境 shipped 根优先，会遮蔽同名 user 版）。团队机制采用 `dsh-patent-teams`（`patent_teams_*` 工具）+ 技能 `patent-team-composition`。与本文档下述条款存在分歧时，以实际预设为准：§4 草案的 `fetch: true` 曾在 2026-08 实际为 `fetch: false`，2026-10-12 起已反转为 `fetch: true`（理由见 `patent.patch.yml` 该行注释）；§3 预设技能集实际为 16 个（`patent-matter` / `patent-fact-check` / `patent-compliance-review` / `inventive-step-analysis` / `patent-document-polish` 等）；团队技能名为 `patent-team-composition`（对应 §8.4）。团队角色目录 14 角色，含制图员 `illustrator`（附图与附图标记表，细则第二十一条第二款图文双向一致的唯一标记源）与文档专员 `document-specialist`（按场景输出正式交付文档、矫正与美化，不改实体结论）；`render_patent_document` 提供 13 个场景模板（含补正书、复审请求书、侵权比对意见、诉讼文书）。人设与 `patent-quality-gate` 已并入 docx 交付与 HITL 放行规则。执行记录见 `docs/patent-workbench-plan.md` 与 `docs/patent-workbench-tasks.md`。
 
 > **状态（2026-09-22 上游 v0.1.7-alpha.1 同步后，已被 2026-10-16 版本取代）**：preset 随上游改为声明式。专利模式正本是 `packages/bundle/web-app/presets/patent.patch.yml` —— `@deepseek-ai/dsh-web-app` bundle 内一条 id 为 `patent` 的 `@deepseek-ai/dsh-agent-preset` 声明，随应用安装交付；不再存在 preset 目录，也不再读取 `$DSH_HOME/.agent-presets` 用户根，用户自建或覆盖经 bundle patch 安装（见 `editing-cordis-compositions` 技能）。下文凡写 `packages/preset/agent-presets/presets/patent/` 或 `~/.dsh/.agent-presets/patent/` 之处，均指该声明。
 
@@ -242,7 +242,7 @@ order: 5
     ├── 01-检索/              # 检索式、检索报告（.md）、下载的对比文件（pdf → 转 txt）
     ├── 02-对比文件/          # 精选对比文件 D1/D2…（重命名规范：D1_<公开号>.pdf）
     ├── 03-分析/              # 新颖性/创造性/侵权/无效分析报告
-    ├── 04-撰写/              # 权利要求书、说明书、摘要（.md 起草 → docx 成品）
+    ├── 04-撰写/              # 权利要求书、说明书、摘要（.md 起草 → render_patent_document 出 html/pdf；提交格式 docx 用 build_patent_filing）
     ├── 05-答复/              # 审查意见通知书、答复意见
     ├── 99-知识库/            # 项目级沉淀：判例摘录、法条速查、检索技巧
     ├── _case-registry.md     # 案子清单：案号、状态、阶段产物索引
@@ -293,7 +293,7 @@ order: 5
 - 检索：优先 `google-patents-search` 技能（结果落盘）；CNIPA 法律状态用 `cnipa-query`；
   web_search 作为补充；复杂交互查询用 ego-browser/browserclaw 技能。
 - 撰写：加载 `patent-drafting-general` 及其领域子技能（chemical/mechanical/software），
-  按七要素与缺陷检查清单自检；成品用 document-processing/officecli 技能生成 docx。
+  按七要素与缺陷检查清单自检；成品用 `render_patent_document`（html/pdf）或 `build_patent_filing`（提交格式 docx）生成，officecli 只用于人工已改稿的 tracked-changes 修订。
 - 分析：新颖性/创造性/侵权/无效遵循 preset 内对应技能的分析框架与检查清单。
 - 长任务：一个案子注册一个 goal；多阶段作业用 todo 跟踪；需要脚本化流水线时用 workflow。
 
@@ -315,7 +315,7 @@ order: 5
 | 交底书理解 | `patent-disclosure-understanding`（新写） | — | read、fs-search |
 | 检索 | `patent-prior-art-search`（新写） | `google-patents-search`、`cnipa-query`、`patent-download` | tool-web、bash、jobs |
 | 新颖性/创造性 | `patent-novelty-inventiveness`（改写自 Sati） | `patent-drafting-general`（法条映射） | web、fs、ask_user |
-| 撰写 | —（不新写） | `patent-drafting-general` + 四领域技能、`_shared/patent-law-baseline-2024.md` | fs、officecli/document-processing |
+| 撰写 | —（不新写） | `patent-drafting-general` + 四领域技能、随包 `patent-law` 索引 | fs、`build_patent_filing`（docx）、`render_patent_document`（html/pdf） |
 | 审查意见答复 | （Phase 2 视需要新写）〔已落地：`patent-oa-response` + `patent_oa_response_v1`，2026-10-16〕 | `patent-drafting-general`（33 条修改依据） | web、fs、ask_user |
 | 侵权比对 | `patent-infringement`（改写自 Sati） | `patent-comparison` | web、fs |
 | 无效宣告 | `patent-invalidity`（改写自 Sati）〔被请求人侧答辩已落地：`patent-invalidation-defense` + `invalidation-defense` 模板，2026-10-17〕 | `court-trip`、`patent-download` | web、fs |
@@ -372,7 +372,7 @@ HITL 确认点、风险与备选方案。
 
 **L2 检索与专利性分析**：`patent-prior-art-search`（检索式先 HITL 确认）→ 检索报告落盘 `01-检索/` → 遴选 D1/D2 → `patent-novelty-inventiveness`（单独对比 + 三步法，逐特征表）→ `03-分析/XX_新颖性创造性.md` → 门禁：结论附完整证据链（对比文件编号/特征/推理）→ HITL 放行。
 
-**L3 撰写**：plan-mode 出布局（独立权利要求 + 从属分层，HITL 确认）→ `patent-drafting-general` 七要素撰写 → 四领域技能按需 → docx 成品（officecli）→ 门禁：`patent-quality-gate`（缺陷检查清单 + 法条核验 + 互评）。
+**L3 撰写**：plan-mode 出布局（独立权利要求 + 从属分层，HITL 确认）→ `patent-drafting-general` 七要素撰写 → 四领域技能按需 → 正式交付用 `render_patent_document`（html/pdf）或 `build_patent_filing`（提交格式 docx）→ 门禁：`patent-quality-gate`（缺陷检查清单 + 法条核验 + 互评）。
 
 **L4 审查意见答复**：OA 通知书 → 问题识别（A22.2/22.3/26.3/26.4/33 等）→ 修改方案（33 条修改依据预检）→ 答复意见书〔已落地：受控草稿渲染 HTML/PDF，正式出件按 100012/100014 表格〕→ 门禁：修改不超范围核对 + 法条核验 → HITL 放行。
 
@@ -450,7 +450,7 @@ HITL 确认点、风险与备选方案。
 
 **防线 3 · 法条版本钉死（知识层）**：`~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 为唯一引用源；**引用时核一遍、输出前再核一遍**（quality-gate）；基线文件头须标注版本与复核日期，细则 2023 修订 / 审查指南 2023 的更新先反映到基线再使用——防止"过时基线成为合法幻觉源"。
 
-> **当前状态（2026-09-26）**：上述用户级基线未随包交付，防线 3 的机制改为随包的 `@deepseek-ai/dsh-patent-law`——`law_verify` 按随包法规索引判定每条引用，条文尚未转录的条目报「未核验」而不放行，法条文本仍在使用时经 cnlaw / patent_case_search / `web_fetch` 查证；索引的条文转录与工作流门禁改读索引属后续工作，决策与理由见 [随包的专利法条索引与引用判定](../.agents/notes/implemented/architecture/2026-09-26-shipped-patent-law-index.md)。
+> **当前状态（2026-09-26）**：上述用户级基线未随包交付，防线 3 的机制改为随包的 `@deepseek-ai/dsh-patent-law`——`law_verify` 按随包法规索引判定每条引用，条文尚未转录的条目报「未核验」（默认 warn，不阻断渲染；阻断由 `law_verify` 的 block 级策略、人设纪律 3 与 `patent-fact-check` 承担），法条文本仍在使用时经 cnlaw / patent_case_search / `web_fetch` 查证；索引的条文转录与工作流门禁改读索引属后续工作，决策与理由见 [随包的专利法条索引与引用判定](../.agents/notes/implemented/architecture/2026-09-26-shipped-patent-law-index.md)。
 
 **防线 4 · 计算交给工具（数字层）**：期限/日期用 `patent_deadlines`、官费/年费/减缴/滞纳金用 `patent_fees` 计算，禁止心算；命中数、页码以工具返回为准，禁止"约 X 条"。随包费用索引只登记"有哪些费种、按什么基准计数"，金额须人工按官方收费标准公告转录；未转录时工具给出费种清单并拒绝给合计——未转录是未知，不是零。
 

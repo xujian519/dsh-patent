@@ -10329,7 +10329,7 @@ SHA-256: `28936c614bd4e7e2774806edcbb3cbfd3ee643ac1cbf0bbdff43d915505a8fe3`
 
 SHA-256: `dbf7655764e39c88320d8febc9e903c174343fd20a484d98c2b95054ca1a498f`
 
-来源：[`packages/self-evolve/self-evolve-basic/src/index.ts:89`](../packages/self-evolve/self-evolve-basic/src/index.ts)
+来源：[`packages/self-evolve/self-evolve-basic/src/index.ts:90`](../packages/self-evolve/self-evolve-basic/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|

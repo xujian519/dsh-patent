@@ -30,6 +30,7 @@ import { tryParseJson } from '../llm-json.ts'
 import {
   NUMERIC_ANY_UNIT_ALTERNATION,
   NUMERIC_RANGE_SEPARATOR_CLASS,
+  NUMERIC_UNIT_ALTERNATION,
   normalizeNumericUnit,
   resolveNumericUnit,
 } from './numeric-vocabulary.ts'
@@ -151,7 +152,11 @@ const SUFFIX_BOUND_PATTERN = new RegExp(
 /** 弱发现兜底：仅当同段文本没有范围或单边表述时才提取的独立数值。 */
 const PLAIN_NUMBER_PATTERN = new RegExp(SIGNED_NUMBER, 'g')
 
-/** 数值后的拉丁/符号单位（1-8 位：mm、MPa、mL、℃、%）。 */
+/**
+ * 数值后的拉丁/符号单位（1-8 位：mm、MPa、mL、℃、%）。
+ *
+ * 表外写法也保留：同写法的表外单位仍可互相比较（如 cps）。
+ */
 const LATIN_UNIT_PATTERN = /^\s*([A-Za-zμ%％℃°]{1,8})/
 
 /** 数值后的汉字单位候选（最多两个汉字，由 {@link HAN_UNITS} 判定是否成立）。 */
@@ -388,8 +393,15 @@ function maskMatches(text: string, patterns: readonly RegExp[]): string {
  * @param written - 原文里写出的单位。
  * @returns 归一后的单位；空文本返回空串。
  */
+/** 共享单位表列出的写法（区分大小写，如 `L` 与 `m`）。 */
+const LISTED_UNIT_SPELLINGS = new Set(NUMERIC_UNIT_ALTERNATION.split('|'))
+
 function normalizeWrittenUnit(written: string): string {
-  return normalizeNumericUnit(written.trim().toLowerCase())
+  const trimmed = written.trim()
+  // 单个大写字母只在共享表明确列出时才归一：5G、3D、3M 一旦被折成 g、d、m，
+  // 就会和克、天、米这些真实单位互相比较。表外写法之间仍按完全相同比较。
+  if (/^[A-Z]$/u.test(trimmed) && !LISTED_UNIT_SPELLINGS.has(trimmed)) return trimmed
+  return normalizeNumericUnit(trimmed.toLowerCase())
 }
 
 /**

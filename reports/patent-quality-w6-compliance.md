@@ -6,21 +6,21 @@
 
 | 槽 | 范围 | 文件 | 行数 | P0 | P1 | P2 | P3 | 合计 | 结论 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| S1 | 脚本 OAS 门禁与运行核心 | 5 | 6,058 | 0 | 2 | 6 | 3 | 11 | CONDITIONAL |
-| S2 | 脚本门禁 `verify-patent-*` | 22 | 4,722 | 2 | 3 | 10 | 9 | 24 | FAIL → 已修 P0 |
+| S1 | 脚本 OAS 门禁与运行核心 | 5 | 6,058 | 0 | 2 | 6 | 8 | 16 | CONDITIONAL |
+| S2 | 脚本门禁 `verify-patent-*` | 22 | 4,722 | 2 | 0 | 10 | 6 | 18 | FAIL(P0 已修) |
 | S3 | 脚本评测与运行 | 12 | 3,113 | 2 | 1 | 7 | 8 | 18 | FAIL(P0 已修) |
 | S4 | `patent-workflow` 源码 | 23 | 6,519 | 2 | 4 | 5 | 6 | 17 | FAIL(P0 已修) |
 | S5 | `patent-workflow` 测试 A | 9 | 5,721 | 0 | 2 | 8 | 4 | 14 | CONDITIONAL |
-| S6 | `patent-workflow` 测试 B | 26 | 3,629 | — | — | — | — | — | 待返回 |
-| S7 | `patent-teams` 源码 | 20 | 5,881 | 0 | 1 | 9 | 5 | 15 | CONDITIONAL |
+| S6 | `patent-workflow` 测试 B | 26 | 3,629 | 0 | 0 | 5 | 11 | 16 | CONDITIONAL |
+| S7 | `patent-teams` 源码 | 20 | 5,881 | 0 | 1 | 10 | 5 | 16 | CONDITIONAL |
 | S8 | `patent-teams` 测试 | 20 | 6,714 | 0 | 1 | 11 | 6 | 18 | CONDITIONAL |
 | S9 | 技能、preset 与 preset 测试 | 23 | 3,121 | 2 | 0 | 8 | 2 | 12 | FAIL(P0 已修) |
 | S10 | 文档与轻量快照 | 40 | 3,105 | 2 | 0 | 6 | 5 | 13 | FAIL(P0 已修) |
 | S11 | 持久化变更记录 | 48 | 2,171 | 0 | 3 | 2 | 5 | 10 | CONDITIONAL |
-| S12 | 快照 A：OA 响应与期限 | 20 | 7,495 | — | — | — | — | — | 待返回 |
-| **合计** | | **268** | **58,249** | 待合计 | 待合计 | 待合计 | 待合计 | 待合计 | |
+| S12 | 快照 A：OA 响应与期限 | 20 | 7,495 | 1 | 3 | 4 | 3 | 11 | FAIL(P0 已修) |
+| **合计** | | **268** | **58,249** | **11** | **17** | **82** | **69** | **179** | 6 槽 FAIL（P0 已修）/ 6 槽 CONDITIONAL |
 
-主 agent 自查另计：门禁接线复核 3 条（10 条专利门禁全绿）、Web e2e 车道缺口 1 条、快照红 1 条（已修）。
+主 agent 自查另计：门禁接线复核 3 条（10 条专利门禁全绿）、Web e2e 车道缺口 1 条、快照红 2 次（均当天修复：`response_plan_entries` 重录、recap 改名重录）。
 
 ## 2. 主 agent 门禁与车道复核
 
@@ -53,7 +53,7 @@
 
 主题为「hand the adversary model structured response-plan entries」的修复给答复计划原子增加了模型可见输出，但未重录 `snapshots/session/patent-oa-chain/session.v4.jsonl`。`patent-oa-chain` 回放失败（新增 `response_plan_entries` 块），并按仓库规则「模型可见变更必须更新无密钥快照」构成硬规则违反。
 
-修复：`DSH_SNAPSHOT=refresh` 重录该场景（仅 workflow-run 恢复状态增加该字段，另有 5 处 `durationMs` 波动值随刷新更新），11 个专利场景回放全绿。
+修复：`DSH_SNAPSHOT=refresh` 重录该场景（仅 workflow-run 恢复状态增加该字段，另有 5 处 `durationMs` 波动值随刷新更新），11 个专利场景回放全绿。同日晚些时候 W6-S4-01 把 recap 记录改名为 `__recap`，又让 4 个 recap 场景转红；已按 S12-01 重录并改名 8 个期望文件，11/11 与 corpus 门重新通过（提交主题：re-record the four recap scenarios for the recap run id）。
 
 ### 2.4 文档门禁：分支曾为红，已修
 
@@ -251,3 +251,37 @@ manifest 对照：8 个内置 manifest 与技能/preset 一一对应；`patent_p
 **P0 覆盖结论**：按台账 15 条 P0（非派单所述 11 条）核对，这 7 组快照**直接覆盖 0 条**——它们钉的是 `patent_workflow(_run)`、`parse_office_action` 与 writing-patterns 段，而 15 条 P0 落在 atoms、规则资产、路径守卫、附图验证、PDIR 与面板检查。W7 的回归策略不得把这 7 组计入 P0 回归证据。
 
 负向发现：`patent-workbench-tasks.md` 三处计数与磁盘一致；§12.3 防线 5/7 与 preset、plantask 逐条对应；ADR-001 双语与 i18n 一致且与 `workbenchCaseRoot` 实现一致；ADR-002 的写入根与失败语义已落地；`render_patent_document` 13 模板与磁盘一致。
+
+### S6 `patent-workflow` 测试 B（26 文件 / 3,629 行）
+
+结论 CONDITIONAL：0 P0 / 0 P1。26 文件 195 用例、616 断言、47 条 `toThrow`、22 条 `rejects`、仅 3 条 `not.toThrow`；零模块 mock/spy/fake timer，5 个临时目录全部清理，4 轮 shuffle 全绿——是真实防线而非「只断不抛错」。
+
+| ID | 位置 | 级别 | 症状 |
+|---|---|---|---|
+| S6-01 | `tests/workflow/executor.spec.ts:251-256` | P2 | 空输出/缺 handler 路径把 `retries` 记成「尝试数」（maxRetries=2 时报 3）并钉死；成功路径同一字段表示「重试数」。**W7 必须先由 S4 定语义再改测试**，否则修一处红一处 |
+| S6-03 | `tests/artifacts-store.spec.ts:267-299` | P2 | 索引损坏只测读侧；损坏后下一次 `putArtifact` 会把索引整体覆盖为 1 条，旧条目永久消失且无告警 |
+| S6-04 | `src/worker-contract.ts:6,21-31` | P2 | 模块头声称输入契约被校验，实际 `contentSchema`/`qualityGate`/`optional` 零读取零测试 |
+| S6-05 | `tests/worker-contract.spec.ts:171-203` | P2 | 检索完备性门禁是整篇子串匹配，「命名族清单：本轮未做」即可通过；无对抗用例 |
+| S6-06 | `tests/workflow/signal.spec.ts:16-19` | P2 | 回退信号句界不认换行、不处理后置否定，且与 `rule/text-utils.ts:45` 的边界集合不一致；无用例 |
+| S6-02/07/08/09/10/11/12/13/14/15/16 | `collect.ts:166`、`workflow-degradation.spec.ts:272`、`role-contracts.spec.ts:33`、`plan-signal.spec.ts:23`、三处不可达输入用例、`artifacts-store.spec.ts:237`、`flexible-plan-store`、`assemble-disclosure`、`workflow.ts:337`、`loader-composition.spec.ts:66`、`artifacts-store.spec.ts:100` | P3 | 收口策略优先级与 JSDoc 相反、并行组取消用例无法区分并行与串行、`forbiddenActions` 只断类型、覆盖表用长度代替键集、读取次数耦合、`instanceof Error` 弱断言、坏计划 JSON 抛裸 `SyntaxError`、只有测试消费者的包装、取消两种错误类型、组合测试不过配置面、POSIX `mode` 断言 |
+
+负向发现：`workflow-degradation` 的降级/取消语义逐项钉住（调用次数、`retries`、诊断键不落共享 state、同 `AbortSignal` 实例）；`artifacts-store` 覆盖 12/64 位 ref、篡改、17 变体索引、并发串行化与锁失败恢复；`replay-consistency` 是真 JSON 往返 + digest 重算；`keywords-determinism` 是并行度不改变 prompt 的逐字回归；`model-call-log` 覆盖并发编号与三种截断；`docket-issue` 读随包资产而非 fixture 自证。
+
+跨槽提示：`previous_claim_strategy` 等 5 个注入键在三个包内无读者，注入面只有 `previous_claims`/`claims` 被消费（S6-02 因此只能记 P3，建议 S4/S9 复核注入面是否收窄）。
+
+### S12 快照 A：OA 响应与期限（20 文件 / 7,495 行）
+
+结论 FAIL（1 条 P0 已修）：「11 个专利场景全绿」在本槽开始时不成立——4 个 recap 场景因 S4-01 的 `__recap` 改名而红，且 `workspace.expected` 不会被 refresh 重写，必须改名文件名。
+
+| ID | 位置 | 级别 | 症状 | 状态 |
+|---|---|---|---|---|
+| S12-01 | `snapshots/session/patent-{oa-response,infringement,invalidation,reexamination}/` | **P0** | recap 记录名改为 `<base>__recap` 后，4 个场景的 `持久化:` 行与 8 个期望工作区文件仍是旧名；快照车道 7 过 4 红，且 refresh 无法单独修好（工作区比较仍红） | **已修**：4 个 fixture 各重录 1 行；8 个期望文件 `git mv` 为 `__recap.*`（内容逐字不变）；11/11 场景与 corpus 门通过 |
+| S12-02 | `snapshots/session/patent-oa-chain/` | P1 | 「暂停记录不被 recap 覆盖」这条已修行为在语料里没有落点：唯一覆盖审批门的场景不传 `caseId`，第二次调用本就是整次重跑 | 登记 |
+| S12-03 | `snapshots/session/patent-oa-chain/cordis.yml` | P1 | 审批门只钉住「开关关闭」一侧；出厂 preset `approveStageGates: true` 下 `approveStageIds` 会被拒，「服务放行/拒绝/取消」与「检查点续跑」零覆盖 | 登记 |
+| S12-04 | `snapshots/session/patent-oa-response/session.v4.jsonl:22` | P1 | recap 由模型自报「已人工确认」把审批门判完成，被钉成期望；产品裁决（S4-04）落地时本场景必须同批重录 | 登记 |
+| S12-05/07/08/11 | `patent-deadline/cordis.yml`、`patent-claim-chart`、`patent-oa-response`、`patent-oa-chain` | P2 | `patent_deadlines` 全语料零调用（工具结果面零覆盖，排除理由成立）；`claim_chart_build` 只钉 not-covered/high 一种分支且不传 `case_id`；`caseId` 落点只钉住「未配置工作根」形态；`response_check`/`legal_gaps` 只钉失败分支 | 登记 |
+| S12-06/09/10 | `patent-deadline/cordis.yml:2`、v3 代际、`snapshot.yml` 双写 | P3 | 注释高估日历钉住强度；`snapshots/session` 的 v3 代际不被重放（惰性）；`input.task` 与 JSONL 双写且无一致性断言 | 登记 |
+
+**规模修正**：`patent-oa-response` 的 6,446 行不是单条巨型会话——会话本体 37 个事件（60 KB），5,989 行（92.9%）是 `patent-jobs` 组合共用的 `tool-schemas.expected.json`（71 个工具），无跨文件重复。
+
+**W5 修复面钉住情况**：panels 渲染复核、PDIR、PDF、外观设计四条在语料里零调用；`caseId` 只钉住未配置工作根的落点；`response_plan_entries` 已在正确时点重录。**这 4 组不得计入 W5/W6 的 P0 回归证据。**

@@ -283,6 +283,27 @@
 | W6-SELF-02 | `reports/patent-quality-*.md` | 审计报告用裸 commit hash 指名提交，`verify-repository-references` 红 | 改为按提交主题指代 | `test:docs` 30/30 通过 |
 | W6-SELF-03 | `docs/TECH_DEBT.md` | W4/W5 修复使三个文件越过裁定上限/800 行，计数器与门禁不一致 | 同步计数（122/19）、两处上限与新增 `workflow-helpers.ts` 裁定 | `verify-tech-debt-counters` 通过 |
 
+### W6 P1（17 条，待 W7 重排）
+
+| ID | 文件:行 | 类别 | 症状 | 级别 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| W6-S1-01 | `scripts/patent-oas-gate-core.ts:1557,1782,1873` | 测量完整性 | 回归比较不校验 `runsPerCase`，N=1 记录可与 N=3 基线比较，噪声容限静默退化；`--accept` 亦可用更少运行覆盖基线 | P1 | S | open |
+| W6-S1-02 | `scripts/patent-oas-run-core.ts:856-870` | 证据正确性 | 复用 `--work-dir` 时 round 1 不清空目录，agent 未落产物会读到上次证据并「成功」打分 | P1 | XS | open |
+| W6-S3-01 | `reports/patent-authority-metrics.{json,md}` | 证据一致性 | 已提交副本与重新生成内容不一致，`--check` 必红且无门禁消费 | P1 | S | fixed（W6） |
+| W6-S4-02 | `patent-core/src/graph/checkpoint.ts:191-225` | 恢复身份 | 图检查点恢复不比较 `graphId`，异构 checkpoint 可静默驱动另一张图 | P1 | S | open |
+| W6-S4-03 | `patent-workflow/src/workflow.ts:337,647,673-727` | 契约 | 取消以抛错结束，已完成阶段的付费产出与恢复点一并丢弃（既有契约） | P1 | S/M | open（待裁决） |
+| W6-S4-05 | `patent-workflow/src/workflow.ts:202-231` | 证据可审计 | 续跑用新 `input` 配旧上游产出，证据账本与新摘要矛盾且不报错 | P1 | S | open |
+| W6-S4-06 | `patent-tools/src/tool/internal/workflow-helpers.ts:351-358` | 成本 | 恢复点仅在 `approvalGrants` 非空时读取，而 preset 拒绝 `approveStageIds`：生产配置下恢复协议是死代码 | P1 | S | open |
+| W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | open（超时间盒） |
+| W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | open |
+| W6-S7-01 / W6-S8-01 | `patent-teams/src/members.ts:81-103`；`task-ops.ts:619-659` | 门禁执行点 | 成员持 `write`/`edit`/`bash` 且状态目录在 workspace 内，可直接改 `team.json` 绕过 attempt 能力与质量门禁；测试还把该能力面钉成契约 | P1 | M | open（超时间盒） |
+| W6-S11-01 | `docs/persistence-changes/2026-11-22-v023-alpha1-sync.md:30`；`2026-11-24-session-auto-resume-source.md:30` | 跨域门禁 | 两记录对 4 个根声明同一 `previous`，`verify-persistence-changes` 报 fork、`doc-sync` 红；分支起点即存在 | P1 | S | open（交合并 owner） |
+| W6-S11-03 | `patent-workflow/src/workflow-store.ts:209-278` | 持久化契约 | `parseWorkflowRunResult` 不读 `planId`，载入即丢 | P1 | S | fixed（W6） |
+| W6-S11-04 | `patent-teams/src/event-types.ts:62,87` | 持久化契约 | 落盘事件 `status` 声明为裸 `string`（同包已有闭集），增删状态值不改 digest、不触发登记 | P1 | S/M | open（需后继记录） |
+| W6-S12-02 | `snapshots/session/patent-oa-chain/` | 回归基线 | 「暂停记录不被 recap 覆盖」在语料里零落点 | P1 | M | open |
+| W6-S12-03 | `snapshots/session/patent-oa-chain/cordis.yml` | 组合同源 | 审批门只钉「开关关闭」一侧，出厂 `approveStageGates: true` 形态零覆盖 | P1 | M | open |
+| W6-S12-04 | `snapshots/session/patent-oa-response/session.v4.jsonl:22` | 门禁语义 | recap 由模型自报「已人工确认」把审批门判完成，被钉成期望 | P1 | S/M | open（随 S4-04 裁决） |
+
 另修 P1：
 
 - W6-S3-01：已提交的度量报告在基线上即与重新生成内容不一致（`--check` 必红）——重生成并提交，`--check` 与覆盖门禁均通过。

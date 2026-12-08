@@ -115,6 +115,26 @@ export function assembleDisclosureSpecDraft(state: Readonly<Record<string, unkno
 }
 
 /**
+ * 把一个终态值收成去空白的非空文本。
+ * @param value - 终态值。
+ * @param key - 报告缺口时使用的键名。
+ * @param gaps - 缺口收集器。
+ * @returns 去掉首尾空白的文本；非字符串或空白时 `ok: false`。
+ */
+function trimmedText(value: unknown, key: string, gaps: string[]): Read<string> {
+  if (typeof value !== 'string') {
+    gaps.push(`${key} 必须是字符串`)
+    return { ok: false }
+  }
+  const text = value.trim()
+  if (text.length === 0) {
+    gaps.push(`${key} 为空`)
+    return { ok: false }
+  }
+  return { ok: true, value: text }
+}
+
+/**
  * 读取必填非空字符串。
  * @param state - 终态。
  * @param key - 终态键。
@@ -126,17 +146,7 @@ function readRequiredText(state: Readonly<Record<string, unknown>>, key: string,
     gaps.push(`${key} 缺失`)
     return { ok: false }
   }
-  const value = state[key]
-  if (typeof value !== 'string') {
-    gaps.push(`${key} 必须是字符串`)
-    return { ok: false }
-  }
-  const text = value.trim()
-  if (text.length === 0) {
-    gaps.push(`${key} 为空`)
-    return { ok: false }
-  }
-  return { ok: true, value: text }
+  return trimmedText(state[key], key, gaps)
 }
 
 /**
@@ -253,17 +263,7 @@ function firstPresent(
 function readAbstractFigure(state: Readonly<Record<string, unknown>>, gaps: string[]): Read<string | undefined> {
   const present = firstPresent(state, ['abstractFigure', 'abstract_figure_number'])
   if (present === undefined) return { ok: true, value: undefined }
-  const value = present.value
-  if (typeof value !== 'string') {
-    gaps.push(`${present.key} 必须是字符串`)
-    return { ok: false }
-  }
-  const text = value.trim()
-  if (text.length === 0) {
-    gaps.push(`${present.key} 为空`)
-    return { ok: false }
-  }
-  return { ok: true, value: text }
+  return trimmedText(present.value, present.key, gaps)
 }
 
 /**

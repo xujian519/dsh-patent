@@ -384,6 +384,30 @@ function readPdfLinkItem(record: PdfLinksPayloadItem & Record<string, unknown>):
   }
 }
 
+/**
+ * 一条法律状态条目的零记录失败结果。
+ * @param number - 公开(公告)号。
+ * @param appNumber - 申请号。
+ * @param resolvedFrom - 由公开(公告)号解析出申请号时记录的原号。
+ * @param failure - 失败原因与可选的分类。
+ * @returns 该号的结果项。
+ */
+function legalItemFailure(
+  number: string,
+  appNumber: string,
+  resolvedFrom: string | undefined,
+  failure: { message: string; code?: CniprScriptFailureCode },
+): CniprLegalStatusItem {
+  return {
+    number,
+    appNumber,
+    total: null,
+    records: [],
+    ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
+    ...itemFailureFields(failure),
+  }
+}
+
 /** 映射一条法律状态条目：无号的丢弃，缺原文按零记录处理，缺申请号按无法查询报出。 */
 function readLegalItem(record: LegalPayloadItem & Record<string, unknown>): CniprLegalStatusItem | undefined {
   const number = asString(record.number)
@@ -393,26 +417,14 @@ function readLegalItem(record: LegalPayloadItem & Record<string, unknown>): Cnip
   const failure = readItemFailure(record.error)
     ?? (appNumber === '' ? { message: `号 ${number} 未解析出申请号，无法查询法律状态` } : undefined)
   if (failure !== undefined) {
-    return {
-      number,
-      appNumber,
-      total: null,
-      records: [],
-      ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
-      ...itemFailureFields(failure),
-    }
+    return legalItemFailure(number, appNumber, resolvedFrom, failure)
   }
   const rawText = record.text
   if (typeof rawText !== 'string' || rawText.trim().length === 0) {
     // 页面文本是解析的唯一输入：缺失/空白时零记录不是「无法律状态」，而是没查到页面。
-    return {
-      number,
-      appNumber,
-      total: null,
-      records: [],
-      ...(resolvedFrom === undefined ? {} : { resolvedFrom }),
-      error: `号 ${number} 未取到法律状态页面文本，无法判断是否存在记录`,
-    }
+    return legalItemFailure(number, appNumber, resolvedFrom, {
+      message: `号 ${number} 未取到法律状态页面文本，无法判断是否存在记录`,
+    })
   }
   const { total, records } = parseCniprLegalRecords(rawText)
   // 页面发布的记录数多于本次解析出的条数：结果页每页只发 10 条，超出部分在后续页，

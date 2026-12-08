@@ -1387,7 +1387,7 @@ async function executeGraphRun(
   let store: CheckpointStore | undefined
   let persistNote = '持久化: 未启用（未提供 caseId）'
   if (input.caseId !== undefined) {
-    const persistTarget = resolveRunPersistTarget(input.caseId, graphId, cwd)
+    const persistTarget = resolveRunPersistTarget(input.caseId, graphId, cwd, undefined, deps.workRoot)
     /* v8 ignore next -- resolveRunPersistTarget is only undefined when caseId is, which the branch above excludes. */
     if (persistTarget !== undefined) {
       store = new JsonFileCheckpointStore(join(persistTarget.runsDir, 'checkpoints'))

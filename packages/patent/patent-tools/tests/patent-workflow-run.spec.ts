@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1657,6 +1658,60 @@ describe('patent_workflow_run', () => {
     await expect(
       tool.execute({ graph: 'citation-check', input: 'x', priorArt: '{"title": "D1"}' }, exec),
     ).rejects.toThrow('priorArt 必须是 JSON 数组')
+  })
+
+  it('confines the graph case id to the configured work root', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: fakeSearch,
+      cwd: temp,
+      workRoot: join(temp, 'cases'),
+      ruleEvaluator: stubRuleEvaluator,
+    })
+    await expect(tool.execute(
+      { graph: 'novelty', input: 'x', caseId: '../escape' },
+      exec,
+    )).rejects.toThrow(/案号/)
+  })
+
+  it('writes a legal case under the configured work root', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const workRoot = join(temp, 'cases')
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: fakeSearch,
+      cwd: temp,
+      workRoot,
+      ruleEvaluator: stubRuleEvaluator,
+    })
+    const value = (await tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'CASE-1' },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
+    // 正向对照：合法案号必须落在 <workRoot>/<caseId>，而不是 cwd/data/cases。
+    expect(existsSync(join(workRoot, 'CASE-1', 'workflow-runs', 'checkpoints'))).toBe(true)
+    expect(existsSync(join(temp, 'data', 'cases'))).toBe(false)
+  })
+
+  it('confines manifest persistence to the configured work root', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const workRoot = join(temp, 'cases')
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: fakeSearch,
+      cwd: temp,
+      workRoot,
+    })
+    const value = (await tool.execute(
+      { manifestId: 'patent_disclosure_v1', input: 'technical disclosure', caseId: 'CASE-2' },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
+    // manifest 与 graph 共用同一套工作根解析：运行记录必须落在 <workRoot>/<caseId>。
+    expect(value.persistNote).toContain(join(workRoot, 'CASE-2', 'workflow-runs'))
+    expect(existsSync(join(temp, 'data', 'cases'))).toBe(false)
   })
 
   it('runs a full graph with persisted checkpoints and approval-gate resume', async () => {

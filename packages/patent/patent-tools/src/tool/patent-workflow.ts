@@ -89,6 +89,8 @@ export type PatentWorkflowOutput = {
 export interface PatentWorkflowToolDeps {
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
 }
 
 const DESCRIPTION = [
@@ -229,7 +231,7 @@ export function createPatentWorkflowTool(deps: PatentWorkflowToolDeps = {}): Too
       /* v8 ignore stop */
 
       const byId = new Map((args.outputs ?? []).map(o => [o.stageId, o.text]))
-      const persistTarget = resolveRunPersistTarget(args.caseId, manifest.id, cwd)
+      const persistTarget = resolveRunPersistTarget(args.caseId, manifest.id, cwd, undefined, deps.workRoot)
       const result = await runWorkflow(
         manifest,
         { ...(args.caseId !== undefined ? { caseId: args.caseId } : {}) },

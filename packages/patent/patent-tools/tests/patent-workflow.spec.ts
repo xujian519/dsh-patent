@@ -233,6 +233,15 @@ describe('patent_workflow', () => {
     expect(persisted.persistNote).toContain('持久化:')
   })
 
+  it('confines the recap case id to the configured work root', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const confined = createPatentWorkflowTool({ cwd: temp, workRoot: join(temp, 'cases') })
+    await expect(confined.execute(
+      { manifestId: 'patent_novelty_v1', outputs: NOVELTY_OUTPUTS, caseId: '../escape' },
+      exec,
+    )).rejects.toThrow(/案号/)
+  })
+
   it('renders through the registered tool', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)

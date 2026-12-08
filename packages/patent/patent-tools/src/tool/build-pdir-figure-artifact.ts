@@ -315,6 +315,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(specification === undefined ? {} : { specification }),
       })
       const missingEvidence = prepared.missing.map(item => item.label)
+      const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
       const issues = prepared.issues.map(issue => issue.message)
       if (args.action === 'prepare') {
         return {
@@ -322,7 +323,8 @@ export function createBuildPdirFigureArtifactTool(
           figureId: String(prepared.figureId),
           figureNumber,
           semanticDigest: prepared.semanticDigest,
-          ready: prepared.missing.length === 0,
+          // `ready` 必须同时覆盖证据缺口与阻断级 PDIR 事项，否则审批会签给一个必被 build 拒绝的输入。
+          ready: prepared.missing.length === 0 && blockingIssues.length === 0,
           missingEvidence,
           issues,
         }

@@ -590,7 +590,9 @@ function registerFigureTools(wiring: PatentToolWiring): void {
 
   // Evidence + rule-asset + recap + figure-index + notes.
   wiring.ctx.tools.register(createEvaluateEvidenceTool({ ruleDirs: candidateRuleDirs() }))
-  wiring.ctx.tools.register(createPatentWorkflowTool({}))
+  wiring.ctx.tools.register(createPatentWorkflowTool(
+    wiring.config.workbenchCaseRoot === undefined ? {} : { workRoot: wiring.config.workbenchCaseRoot },
+  ))
   // Search figure index: analyze_patent_figure persists its results through
   // figureIndexStore.upsert into the configured figureIndexFile, which the
   // search tool loads on each call.

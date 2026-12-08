@@ -1214,9 +1214,13 @@ describe('generate_patent_figure panels', () => {
         panels: { suffix: string; path: string }[]
         numeralMap: { numeral: string; label: string }[]
         figureDescription: string
+        checkedSvgs?: { path: string; checkedSvgSha256: string }[]
       }
       expect(value.panels.map(p => p.path)).toEqual(['figs/fig1A.svg', 'figs/fig1B.svg'])
       expect(value.path).toBe('figs/fig1A.svg')
+      // 面板 SVG 与单图同源：每个面板都要留下渲染复核记录，部署级 failOnRenderFindings 才能生效。
+      expect(value.checkedSvgs?.map(c => c.path)).toEqual([join(outDir, 'fig1A.svg'), join(outDir, 'fig1B.svg')])
+      expect(value.checkedSvgs?.every(c => c.checkedSvgSha256 === sha256Hex(OK_SVG))).toBe(true)
       const numeralByLabel = Object.fromEntries(value.numeralMap.map(m => [m.label, m.numeral]))
       expect(numeralByLabel['温度传感器']).toBe('100')
       expect(numeralByLabel['控制器']).toBe('102')
@@ -2048,6 +2052,35 @@ describe('渲染复核门禁（strict）', () => {
       expect(text).toContain('图面文字「条件」被线条贯穿')
       expect(text).toContain(join(outDir, 'fig1.svg'))
       expect(existsSync(join(outDir, 'fig1.svg'))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('strict 对面板同样阻断，且已写出的面板不作为交付件', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    try {
+      const tool = createGeneratePatentFigureTool({
+        render: fixedRenderer(CROSSED_SVG),
+        outputDir: outDir,
+        cwd: dir,
+        failOnRenderFindings: true,
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_patent_figure', {
+        panels: [
+          { suffix: 'A', blocks: [{ id: 'a', label: '甲' }] },
+          { suffix: 'B', blocks: [{ id: 'b', label: '乙' }] },
+        ],
+        persist_index: false,
+      }, 'strict-panels')
+      expect(result.isError).toBe(true)
+      const text = resultText(result)
+      expect(text).toContain('渲染复核未通过')
+      expect(text).toContain('面板 A')
+      // 文件已写出，但这次调用以失败结束：不能被当作已交付。
+      expect(existsSync(join(outDir, 'fig1A.svg'))).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

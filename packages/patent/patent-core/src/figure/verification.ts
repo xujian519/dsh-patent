@@ -42,6 +42,7 @@ export type FigureCapabilityErrorCode =
   | 'scope-mismatch'
   | 'digest-mismatch'
   | 'approval-rejected'
+  | 'check-failed'
   | 'invalid-input'
   | 'not-assessed'
 

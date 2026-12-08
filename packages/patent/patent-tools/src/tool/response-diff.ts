@@ -36,6 +36,8 @@ export type ResponseDiffOutput = ClaimDiffReport
 export interface ResponseDiffDeps {
   /** Working directory (default process.cwd()); case ids resolve under it. */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
 }
 
 const DESCRIPTION = [
@@ -142,7 +144,7 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
       requireNonBlankText(args.caseId, 'response_diff', 'response_diff: caseId 为空（须为案件 id 或案件目录）')
       requireNonBlankText(args.previous, 'response_diff', 'response_diff: previous 为空（须为上一轮权项制品引用）')
       requireNonBlankText(args.current, 'response_diff', 'response_diff: current 为空（须为本轮权项制品引用）')
-      const caseDir = resolveCaseDir(args.caseId, cwd)
+      const caseDir = resolveCaseDir(args.caseId, cwd, deps.workRoot)
       const [previous, current] = await Promise.all([
         loadArtifact(caseDir, args.previous, 'previous'),
         loadArtifact(caseDir, args.current, 'current'),

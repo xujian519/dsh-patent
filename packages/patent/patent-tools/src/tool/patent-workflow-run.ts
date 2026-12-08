@@ -266,6 +266,8 @@ export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
   searchCoverage?: SearchCoverageOptions
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
   /** Stage-handler registry (default: the global registry). */
   handlers?: StageHandlerRegistry
   /**
@@ -703,7 +705,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
             { tool: 'patent_workflow_run' },
           )
         }
-        resolvedArtifacts = await resolveWorkflowArtifactInputs(resolveCaseDir(input.caseId, cwd), artifactInputs, {
+        resolvedArtifacts = await resolveWorkflowArtifactInputs(resolveCaseDir(input.caseId, cwd, deps.workRoot), artifactInputs, {
           claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
         })
       }
@@ -932,6 +934,7 @@ async function runManifest(
     ...(onStage !== undefined ? { onStage } : {}),
     caseId: input.caseId,
     cwd,
+    ...(run.deps.workRoot === undefined ? {} : { workRoot: run.deps.workRoot }),
     ...(input.approveStageIds !== undefined && input.approveStageIds.length > 0
       ? { approvalGrants: input.approveStageIds }
       : {}),

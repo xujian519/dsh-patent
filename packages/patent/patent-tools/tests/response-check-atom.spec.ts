@@ -304,7 +304,7 @@ describe('response-check atom', () => {
     expect(output.response_check_report).toContain('规则加载警告：测试警告')
   })
 
-  it('通知书未识别到具体理由时双输入规则无从对照', async () => {
+  it('通知书未识别到具体理由时双输入规则记为未评估', async () => {
     const output = readOutput(await handler.execute({
       state: {
         draft: PASSING_RESPONSE,
@@ -312,8 +312,8 @@ describe('response-check atom', () => {
       },
     }))
     expect(output.response_check_passed).toBe(true)
-    expect(output.response_check_unevaluated).toEqual([])
-    expect(output.response_check_report).toContain('未识别到具体驳回理由')
+    expect(output.response_check_unevaluated).toEqual(['PR-OA-008', 'PR-OA-009'])
+    expect(output.response_check_report).toContain('PR-OA-008/009 未评估')
   })
 
   it('office_action 为空串 → 降级', async () => {

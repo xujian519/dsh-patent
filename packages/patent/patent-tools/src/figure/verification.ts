@@ -319,6 +319,15 @@ function compareChecks(recorded: FigureChecks, recomputed: FigureChecks): Figure
         message: recomputed[name].summary,
       })
     }
+    // 记录与重算一致不等于检查通过：如实记下 failed 的验收记录仍是「已知不合格」，
+    // 交付消费方只按 issues 阻断，所以 failed 必须单独成为一条问题。
+    if (recomputed[name].status === 'failed') {
+      issues.push({
+        code: 'check-failed',
+        check: name,
+        message: recomputed[name].summary,
+      })
+    }
   }
   return {
     checks: recomputed,

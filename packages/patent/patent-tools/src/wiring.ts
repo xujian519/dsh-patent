@@ -492,7 +492,9 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())
-  wiring.ctx.tools.register(createResponseDiffTool())
+  wiring.ctx.tools.register(createResponseDiffTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+  }))
   wiring.ctx.tools.register(createReviewPatentApplicationTool())
   wiring.ctx.tools.register(createDomainCheckTool())
   wiring.ctx.tools.register(createParseOfficeActionTool())
@@ -546,6 +548,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
       : {}),
   }
   wiring.ctx.tools.register(createPatentWorkflowRunTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -557,6 +560,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     workflow: () => wiring.ctx.get('patentWorkflow'),
   }))
   wiring.ctx.tools.register(createFlexiblePlanTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -729,6 +733,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
     approval: () => wiring.ctx.get('approval'),

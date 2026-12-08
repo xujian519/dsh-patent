@@ -149,4 +149,16 @@ describe('response_diff', () => {
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('caseId 为空')
   })
+
+  it('配置工作根时拒绝带路径的案号', async () => {
+    const dir = await makeCase()
+    const ctx = await ctxWith(createResponseDiffTool({ cwd: dir, workRoot: 'cases' }))
+    const result = await execute(ctx, {
+      caseId: '../escape',
+      previous: 'claims_draft@000000000000',
+      current: 'claims_draft@000000000001',
+    }, 'rd-6')
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('案号')
+  })
 })

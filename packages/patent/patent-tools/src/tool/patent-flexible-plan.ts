@@ -140,6 +140,8 @@ export interface FlexiblePlanToolDeps extends WorkflowProviderDeps {
   store?: FlexiblePlanStore
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
   /** Injectable clock (tests). */
   now?: () => string
 }
@@ -487,6 +489,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
               signal: exec.signal,
               caseId: input.caseId,
               cwd,
+              ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
             })
 
             let updated = plan

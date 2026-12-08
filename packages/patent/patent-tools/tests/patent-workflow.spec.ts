@@ -306,6 +306,19 @@ describe('workflow-helpers', () => {
     expect(resolveRunPersistTarget(undefined, 'm', cwd)).toBeUndefined()
   })
 
+  it('confines the case id to the work root and rejects path escapes', () => {
+    const cwd = '/base'
+    expect(resolveWorkflowRunsDir('plain', cwd, './cases')).toBe('/base/cases/plain/workflow-runs')
+    expect(resolveRunPersistTarget('plain', 'patent_novelty_v1', cwd, undefined, 'cases')?.caseDir)
+      .toBe('/base/cases/plain')
+    // 工作根允许绝对路径：绝对根不能被拼到 cwd 下。
+    expect(resolveWorkflowRunsDir('plain', cwd, '/abs/cases')).toBe('/abs/cases/plain/workflow-runs')
+    // 工作根下的案号必须是单段目录名：`..`、分隔符与绝对路径都会把制品写到案卷根之外。
+    for (const escaping of ['../escape', 'a/b', '/abs/case', '..\\escape']) {
+      expect(() => resolveWorkflowRunsDir(escaping, cwd, 'cases')).toThrow(/案号/)
+    }
+  })
+
   it('reports a persist failure instead of throwing', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
     const target = {

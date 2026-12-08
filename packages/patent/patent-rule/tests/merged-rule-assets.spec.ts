@@ -100,9 +100,19 @@ describe('merged rule assets', () => {
     expect(hits('持续侵权应追究起诉前两年的损失。', 'LAW-TIMELIMIT-001')).toBe(true)
     expect(hits('侵权诉讼时效为三年，自权利人知道或应当知道之日起算。', 'LAW-TIMELIMIT-001')).toBe(false)
 
-    expect(hits('依据法释〔2001〕17号，该特征构成等同。', 'LAW-EQUIV-BASIS-001')).toBe(true)
-    expect(hits('依据（2001）17号，该特征构成等同。', 'LAW-EQUIV-BASIS-001')).toBe(true)
-    expect(hits('依据法释〔2009〕20号第17条，该特征构成等同。', 'LAW-EQUIV-BASIS-001')).toBe(false)
+    expect(hits('依据法释〔2001〕21号第17条，该特征构成等同。', 'LAW-EQUIV-BASIS-001')).toBe(true)
+    expect(hits('依据（2001）21号，该特征构成等同。', 'LAW-EQUIV-BASIS-001')).toBe(true)
+    // 错引 2009 年 20 号同样是旧依据，必须提示。
+    expect(hits('依据法释〔2009〕20号第17条，该特征构成等同。', 'LAW-EQUIV-BASIS-001')).toBe(true)
+    // 现行依据（2020 年第三次修正第十三条）不命中。
+    expect(hits('等同认定依据为《关于审理专利纠纷案件适用法律问题的若干规定》（2020 年第三次修正）第十三条。', 'LAW-EQUIV-BASIS-001')).toBe(false)
+
+    // 依据文本本身也要钉住：检查式对了而 legalBasis 写错，同一 P0 会无信号复发。
+    const equivalenceBasis = ruleSet.rules.find(rule => rule.id === 'LAW-EQUIV-BASIS-001')?.legalBasis ?? ''
+    expect(equivalenceBasis).toContain('2020 年第三次修正')
+    expect(equivalenceBasis).toContain('第十三条')
+    expect(equivalenceBasis).not.toContain('2009')
+    expect(equivalenceBasis).not.toContain('第 17 条')
 
     expect(hits('实用新型的保护客体见专利法第二条第二款。', 'LAW-UM-SUBJECT-001')).toBe(true)
     expect(hits('实用新型的保护客体见专利法第二条第三款。', 'LAW-UM-SUBJECT-001')).toBe(false)

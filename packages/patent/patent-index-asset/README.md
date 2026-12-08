@@ -37,7 +37,7 @@ Each reader either returns the value the asset declared or refuses the file with
 <a id="recorded-source"></a>
 ## Recorded source
 
-`readRecordedSource(entry, fail)` reads the two fields every entry of a shipped index carries beside its content: `sourceDoc` (the official document the value came from) and `verifiedOn` (the date a person checked it against that document). Both are null until someone transcribes the entry, which is what lets a consumer tell a transcribed value from a remembered one. An index may add fields of its own beside them — `@deepseek-ai/dsh-patent-fees` adds `effectiveFrom`.
+`readRecordedSource(entry, fail, where?)` reads the two fields every entry of a shipped index carries beside its content: `sourceDoc` (the official document the value came from) and `verifiedOn` (the date a person checked it against that document). Both are null until someone transcribes the entry, which is what lets a consumer tell a transcribed value from a remembered one. A `verifiedOn` without a `sourceDoc` fails the load, because the date would claim a check against a document the entry does not name; a `sourceDoc` without `verifiedOn` stays allowed, so an entry can name its document before anyone checks the value. An index may add fields of its own beside them — `@deepseek-ai/dsh-patent-fees` adds `effectiveFrom`.
 
 <a id="error-contract"></a>
 ## Error contract

@@ -125,6 +125,27 @@ describe('fee index parsing', () => {
     expect(parsed.items[0]?.note).toBeNull()
   })
 
+  it('accepts an annual-fee item whose amounts live in tiers rather than amount', () => {
+    const parsed = parse(doc([
+      'id: annual-fee',
+      'name: 年费',
+      'trigger: annual-fee',
+      'basis: per-annuity-year',
+      'sourceDoc: 公告第 1 号',
+      'verifiedOn: 2026-01-01',
+      'tiers:',
+      '  - fromYear: 1',
+      '    toYear: 3',
+      '    amount: 900',
+    ]))
+    expect(parsed.items[0]).toMatchObject({
+      amount: null,
+      tiers: [{ fromYear: 1, toYear: 3, amount: '900' }],
+      sourceDoc: '公告第 1 号',
+      verifiedOn: '2026-01-01',
+    })
+  })
+
   it.each([
     ['a root that is not a mapping', '- 1\n', /根节点必须是映射/],
     ['YAML that does not parse', '{', /YAML 解析失败/],

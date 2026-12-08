@@ -98,6 +98,16 @@ describe('reading an index asset', () => {
       sourceDoc: '公告第 1 号',
       verifiedOn: '2026-01-01',
     })
+    // An entry may name its document before anyone has checked the value.
+    expect(readRecordedSource({ sourceDoc: '公告第 1 号' }, fail)).toEqual({
+      sourceDoc: '公告第 1 号',
+      verifiedOn: null,
+    })
     expect(() => readRecordedSource({ verifiedOn: '2026-1-1' }, fail)).toThrow(/字段 verifiedOn 必须是 null 或 YYYY-MM-DD/)
+  })
+
+  it('rejects a verification date without a source document', () => {
+    expect(() => readRecordedSource({ verifiedOn: '2026-01-01' }, fail))
+      .toThrow(/字段 verifiedOn 已记录，sourceDoc 与 verifiedOn 必须同时记录/)
   })
 })

@@ -120,15 +120,22 @@ export function parseFeeTable(source: string, origin: string): FeeTable {
     document: readString(root, 'document', fail),
     revision: readOptionalString(root, 'revision', fail),
     currency: readString(root, 'currency', fail),
-    ...readValueSource(root, fail),
+    ...readValueSource(root, fail, '费用索引'),
     reductions: readReductions(root['reductions'], fail),
     items: readItems(root['items'], fail),
   }
 }
 
 /** Read a mapping's recorded source plus the date the standard took effect. */
-function readValueSource(mapping: Record<string, unknown>, fail: AssetFail): FeeValueSource {
-  return { ...readRecordedSource(mapping, fail), effectiveFrom: readOptionalDate(mapping, 'effectiveFrom', fail) }
+function readValueSource(
+  mapping: Record<string, unknown>,
+  fail: AssetFail,
+  where?: string,
+): FeeValueSource {
+  return {
+    ...readRecordedSource(mapping, fail, where),
+    effectiveFrom: readOptionalDate(mapping, 'effectiveFrom', fail),
+  }
 }
 
 /** Read an amount field: null while untranscribed, otherwise a decimal yuan amount. */
@@ -181,7 +188,7 @@ function readReductions(value: unknown, fail: AssetFail): ReductionRule[] {
         ? null
         : readPercent(percent, `reductions.${kind}.reductionPercent`, fail),
       requiresFiling,
-      ...readValueSource(mapping, fail),
+      ...readValueSource(mapping, fail, `reductions.${kind}`),
     }
   })
 }
@@ -227,7 +234,7 @@ function readItems(value: unknown, fail: AssetFail): FeeItem[] {
       ...readLatePayment(mapping['latePayment'], id, basis, fail),
       legalBasis: readOptionalString(mapping, 'legalBasis', fail),
       note: readOptionalString(mapping, 'note', fail),
-      ...readValueSource(mapping, fail),
+      ...readValueSource(mapping, fail, id),
     }
   })
 }
@@ -312,7 +319,7 @@ function readLatePayment(
       monthlyPercent: readPercent(mapping['monthlyPercent'], `${id}.latePayment.monthlyPercent`, fail),
       maxMonths: readCount(mapping['maxMonths'], `${id}.latePayment.maxMonths`, fail),
       legalBasis: readOptionalString(mapping, 'legalBasis', fail),
-      ...readValueSource(mapping, fail),
+      ...readValueSource(mapping, fail, `${id}.latePayment`),
     },
   }
 }

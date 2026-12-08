@@ -21,13 +21,26 @@ export type RecordedSource = {
 
 /**
  * Read the recorded source of one entry.
+ *
+ * A verification date without a source document would claim the value was
+ * checked against a document the entry does not name, so the pair is refused at
+ * load. The converse stays allowed: an entry may name the document it came from
+ * before anyone has checked the value.
  * @param entry - the entry's mapping.
  * @param fail - the caller's error factory.
+ * @param where - the entry's label, used in the error message when given.
  * @returns the recorded source, with nulls where nothing is recorded yet.
  */
-export function readRecordedSource(entry: Record<string, unknown>, fail: AssetFail): RecordedSource {
-  return {
-    sourceDoc: readOptionalString(entry, 'sourceDoc', fail),
-    verifiedOn: readOptionalDate(entry, 'verifiedOn', fail),
+export function readRecordedSource(
+  entry: Record<string, unknown>,
+  fail: AssetFail,
+  where?: string,
+): RecordedSource {
+  const sourceDoc = readOptionalString(entry, 'sourceDoc', fail)
+  const verifiedOn = readOptionalDate(entry, 'verifiedOn', fail)
+  if (verifiedOn !== null && sourceDoc === null) {
+    const subject = where === undefined ? '字段' : `${where} 的`
+    throw fail(`${subject} verifiedOn 已记录，sourceDoc 与 verifiedOn 必须同时记录`)
   }
+  return { sourceDoc, verifiedOn }
 }

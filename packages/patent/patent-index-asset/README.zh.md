@@ -37,7 +37,7 @@ kind: "package-reference"
 <a id="recorded-source"></a>
 ## 已记录的来源
 
-`readRecordedSource(entry, fail)` 读取随包索引每个条目在内容之外都携带的两个字段：`sourceDoc`（该值取自哪份官方文件）与 `verifiedOn`（有人对照该文件核验的日期）。两者在人工转录之前都是 null，这正是让消费方能区分"已转录的值"与"凭记忆写的值"的依据。索引可以在它们旁边加自己的字段——`@deepseek-ai/dsh-patent-fees` 就加了 `effectiveFrom`。
+`readRecordedSource(entry, fail, where?)` 读取随包索引每个条目在内容之外都携带的两个字段：`sourceDoc`（该值取自哪份官方文件）与 `verifiedOn`（有人对照该文件核验的日期）。两者在人工转录之前都是 null，这正是让消费方能区分"已转录的值"与"凭记忆写的值"的依据。`verifiedOn` 非空而 `sourceDoc` 为空会在加载期失败，因为该日期声称对照过一份条目没有点名的文件；反向组合仍然允许，条目可以先记录来源文件，等有人核验后再补日期。索引可以在它们旁边加自己的字段——`@deepseek-ai/dsh-patent-fees` 就加了 `effectiveFrom`。
 
 <a id="error-contract"></a>
 ## 错误契约

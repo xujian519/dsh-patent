@@ -3,7 +3,7 @@
 - 日期：2026-12-05
 - 版本：5.28（2026-12-07 回写清单状态：M4-7 完成、§3.9 复核、M4-8 遗留明确）
 - 上位方案：[2026-12-05-patent-figure-program-plan.md](2026-12-05-patent-figure-program-plan.md)（下称「总方案」）
-- 配套文档：[专利附图架构级重新设计](../../.design/patent-figure-architecture-redesign.md)、[专利附图标注优化方案](2026-12-05-patent-figure-annotation-optimization.md)
+- 配套文档：专利附图架构级重新设计（`.design/patent-figure-architecture-redesign.md`，仓外设计稿）、[专利附图标注优化方案](2026-12-05-patent-figure-annotation-optimization.md)
 - 用途：把总方案 §6 的阶段、§7 的专项落点和 §8 的验收矩阵，拆成可派工、可独立验证、可回滚的任务；每项任务给出改动面、依赖和可观测的完成定义，每项验收给出命令或断言。
 
 ## 1. 执行基线

@@ -4,7 +4,7 @@
 - 版本：3.2（2026-12-05 契约归属裁决：PDIR 纯类型放 `patent-core`；其余沿用 v3.1）
 - 性质：总方案（program plan）。本文统一阶段、工作流、契约边界与验收；架构与 ADR 以设计文档为准，逐文件实施细节以标注方案为准。
 - 上位依据：
-  - [专利附图架构级重新设计（v3.2）](../../.design/patent-figure-architecture-redesign.md)
+  - 专利附图架构级重新设计（v3.2）（`.design/patent-figure-architecture-redesign.md`，仓外设计稿）
   - [专利附图标注优化方案（2026-12-05）](2026-12-05-patent-figure-annotation-optimization.md)
   - [专利附图模块优化方案（2026-11-30）](2026-11-30-patent-figure-optimization.md)（PR-1 至 PR-6 已合并）
   - [专利制图模块审查报告](../audits/2026-11-30-patent-figure-review.md)

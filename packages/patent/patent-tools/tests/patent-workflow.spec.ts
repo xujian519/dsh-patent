@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -165,13 +165,31 @@ describe('patent_workflow', () => {
     )) as PatentWorkflowOutput
     expect(value.persistNote).toContain('持久化:')
 
-    const file = join(temp, 'data/cases/case-9/workflow-runs/case-9__patent_invalidation_v1.json')
+    const file = join(temp, 'data/cases/case-9/workflow-runs/case-9__patent_invalidation_v1__recap.json')
     const record = JSON.parse(await readFile(file, 'utf8')) as WorkflowRunResult
     expect(record.completed).toBe(false)
     expect(record.degradedSteps).toEqual(expect.arrayContaining(['evidence-check', 'citation-check', 'legal_gaps']))
     for (const stageId of ['evidence-check', 'citation-check', 'legal_gaps']) {
       expect(record.stages.find(stage => stage.stageId === stageId)?.degraded).toBe(true)
     }
+  })
+
+  it('keeps a paused run record when a recap writes its own', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const runsDir = join(temp, 'data/cases/case-10/workflow-runs')
+    await mkdir(runsDir, { recursive: true })
+    const paused = join(runsDir, 'case-10__patent_novelty_v1.json')
+    await writeFile(paused, '{"manifestId":"patent_novelty_v1","interrupted":{"stageId":"approval"}}\n')
+
+    const tool = createPatentWorkflowTool({ cwd: temp })
+    await tool.execute(
+      { manifestId: 'patent_novelty_v1', outputs: NOVELTY_OUTPUTS, caseId: 'case-10' },
+      exec,
+    )
+
+    // 收口重放写独立文件：暂停运行的恢复点与证据记录不得被覆盖。
+    expect(await readFile(paused, 'utf8')).toContain('"interrupted"')
+    expect(await readFile(join(runsDir, 'case-10__patent_novelty_v1__recap.json'), 'utf8')).toContain('patent_novelty_v1')
   })
 
   it('renders unknown-manifest and assembled-summary prose', () => {

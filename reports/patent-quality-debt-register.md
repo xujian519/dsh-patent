@@ -1,0 +1,146 @@
+# 专利域质量债务台账
+
+> 由 `reports/patent-quality-plan.md` 定义。P0 当天修复；P1–P3 只登记，W7 汇总重排。
+> 本文件的 W1 批次来自 5 路校准审阅（index-asset / methodology / writing-patterns / patent-fees / tool-literature）。
+
+## 图例
+
+- 严重度：**P0**（分数 ≥16 或命中硬条件）/ **P1**（10–15）/ **P2**（5–9）/ **P3**（≤4）
+- 状态：`open` / `fixed` / `deferred`（附原因）
+- Wave：计划执行完毕后重排，审阅期内留空
+
+### W1 批次口径说明
+
+- 5 路执行者各自定义了严重度口径；本表**沿用各路原始分级**，仅对以下跨口径例外统一重打分：
+  - `CAL-S4-002` P2 → **P1**：模型被告知"已减缴"，实际无任何减缴金额。
+  - `CAL-S4-006` P2 → **P1**：类型过滤造成的"确定零"与"不适用"不可区分，未来漏条目会静默给出 0 元完整合计。
+  - `CAL-S5-003` P2 → **P1**：SSRF 面（待威胁模型确认；若模型输入按不可信处理则应升 P0）。
+- 抽样复核：18 条全部成立（S1 2/2、S2 4/4、S3 4/4、S4 3/3、S5 5/5）。
+- 本批 **P0 = 0**。
+
+## 台账（W1 批次，104 条）
+
+| ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| CAL-S1-001 | patent-index-asset/src/fields.ts:29 | 错误处理 | `error as Error` 断言且丢失原始错误链 | P2 | S | open |
+| CAL-S1-002 | patent-index-asset/src/entries.ts:33-47 | 重复 | paragraphs 校验重复 `readCount`，错误措辞不一致 | P3 | S | open |
+| CAL-S1-003 | patent-index-asset/src/entries.ts:112-113 | 错误处理 | 同一 article 字段两种错误文案 | P3 | S | open |
+| CAL-S1-004 | patent-index-asset/src/index.ts:19 | 重复/权威 | `IndexedArticle` 无消费者，legal-law 另行定义同形类型 | P3 | S-M | open |
+| CAL-S1-005 | patent-index-asset/README.md:33 | 文档 | 声称三态，实际空值被拒绝 | P3 | S | open |
+| CAL-S1-006 | patent-index-asset/README.md:31-40 | 文档 | 公开面（readArticleEntries 等）未记录 | P3 | S | open |
+| CAL-S1-007 | patent-index-asset/package.json:35-40 | 依赖 | 纯库仍声明未使用的 cordis peer | P3 | S | open |
+| CAL-S1-008 | patent-index-asset/tests/fields.spec.ts:95-112 | 测试 | where 消息、null、多元素枚举等分支未覆盖 | P3 | S | open |
+| CAL-S1-009 | patent-index-asset/src/fields.ts:154 | 健壮性 | `JSON.stringify` 遇循环对象抛 TypeError，绕开错误契约 | P3 | S | open |
+| CAL-S1-010 | patent-index-asset/tests/*.spec.ts | 测试重复 | 两个 spec 复制同一夹具 | P3 | S | open |
+| CAL-S2-001 | methodology/src/data.ts:26-42 | 状态/契约 | 模块级缓存返回可变实例，消费者可污染全进程 | P2 | S | open |
+| CAL-S2-002 | methodology/src/data.ts:29,198-210 | 错误处理 | `JSON.parse as T` 完全信任磁盘；校验器未从入口导出 | P2 | S | open |
+| CAL-S2-003 | methodology/src/data.ts:44-56 | 契约 | 非法参数返回 `[]`，与"矩阵空格"同值且未文档化 | P2 | S | open |
+| CAL-S2-004 | methodology/src/data.ts:34,58,68,82 | 重复/可测试性 | 四个模块级缓存槽，无法重置 | P3 | S | open |
+| CAL-S2-005 | methodology/src/data.ts:263-266 | 性能 | `paramLabel` 每次线性扫描 39 项 | P3 | S | open |
+| CAL-S2-006 | methodology/src/data.ts:273-278 | 死面 | `principleNames`、`TrizInput` 无消费者仍导出 | P3 | S | open |
+| CAL-S2-007 | methodology/src/tool/triz.ts:35-41,139-146 | 重复类型 | 视图类型与领域类型同形，signals 共享引用 | P3 | S | open |
+| CAL-S2-008 | methodology/src/tool/triz.ts:175-192 | 正确性(潜在) | 对角格有条目时 separations 被渲染隐藏 | P2 | S | open |
+| CAL-S2-009 | methodology/src/tool/triz.ts:267-270 | 静默降级 | 解析不到的原理编号被丢弃，误报为矩阵缺口 | P2 | S | open |
+| CAL-S2-010 | methodology/src/tool/triz.ts:228-237 | 输入契约 | schema 缺 `minimum`/`maximum`，只靠运行时校验 | P2 | S | open |
+| CAL-S2-011 | methodology/src/tool/triz.ts:53-61,244-261 | 错误契约 | `execute` 同步 throw；错误 code 是裸 string | P3 | S | open |
+| CAL-S2-012 | methodology/src/tool/triz.ts:178-179,215-218 | 风格 | 中文注释与不可路由的普通 Error | P3 | S | open |
+| CAL-S2-013 | methodology/src/prompt.ts:7-12 | 重复/成本 | 提示区段与工具描述重复且默认常驻 | P2 | S | open |
+| CAL-S2-014 | methodology/tsconfig.json:10-23 | 构建 | 缺 `util/error` 的 project reference | P2 | S | open |
+| CAL-S2-015 | methodology/package.json:43-52 | 依赖 | 测试 import 的 `session-projection`、`tool-registry-native` 未声明 | P2 | S | open |
+| CAL-S2-016 | methodology/README.zh.md:89-93 | 文档 | 中文 README 多出一段，双语不对等 | P2 | S | open |
+| CAL-S2-017 | methodology/README.md:28 | 文档 | 称不自动注入提示，实际默认注册区段 | P3 | S | open |
+| CAL-S2-018 | methodology/assets/README.md:73 | 文档可执行性 | 计数命令引用未定义变量 `i`，运行即 ReferenceError | P2 | S | open |
+| CAL-S2-019 | methodology/assets/README.md:5 | 文档 | 摘要未涵盖分离原理资产 | P3 | S | open |
+| CAL-S2-020 | methodology/tests/methodology.spec.ts:343-354 | 测试 | 未验证提示区段注销；对角非空分支未覆盖 | P3 | S | open |
+| CAL-S2-021 | methodology/tests/methodology.spec.ts:43-60 | 测试重复 | helper 与另一 spec 逐行重复 | P3 | S | open |
+| CAL-S2-022 | methodology/tests/loader-composition.spec.ts:53-54,63 | 测试清理 | 同一模块 Map 写两次；`as unknown as` 伪造 Loader internal | P3 | S | open |
+| CAL-S2-023 | methodology/src/data.ts:1-278 | 职责边界 | data.ts 与 tool/triz.ts 各承担四类职责 | P3 | M | open |
+| CAL-S3-001 | writing-patterns/src/pattern-store.ts:75-122 | 契约 | 重复 id 时 `all` 保留两条而 `byId` 只留一条 | P2 | S | open |
+| CAL-S3-002 | writing-patterns/package.json:46-56 | 依赖 | 测试依赖 `session-projection`、`tool-registry-native` 未声明 | P2 | S | open |
+| CAL-S3-003 | writing-patterns/src/prompt.ts:14-17 | 提示契约 | 空索引时仍称"The `<pattern_index>` block below" | P2 | S | open |
+| CAL-S3-004 | writing-patterns/src/tool/query-writing-patterns.ts:147,175-186 | 信息完整性 | 截断后不报命中总数，模型不知还有多少条 | P2 | M | open |
+| CAL-S3-005 | writing-patterns/src/pattern-store.ts:278-281 | 能力可达性 | sub_category 进索引但模型侧无入口 | P3 | M | open |
+| CAL-S3-006 | writing-patterns/src/pattern-store.ts:120-122,310-316 | 行为不一致 | 同一 category 在 category 与 match 模式下语义不同 | P3 | S | open |
+| CAL-S3-007 | writing-patterns/src/pattern-store.ts:1-567 | 职责边界 | 加载/校验/分词/评分/匹配同居 567 行 | P3 | M | open |
+| CAL-S3-008 | writing-patterns/src/pattern-store.ts:284-331,341-356 | 重复 | 字段提取与权重三份实现，README 又抄一份 | P3 | M | open |
+| CAL-S3-009 | writing-patterns/src/tool/query-writing-patterns.ts:201-239 | 重复逻辑 | 模式选择控制流双写，靠 3 个 v8 ignore 掩盖 | P3 | S | open |
+| CAL-S3-010 | writing-patterns/tests/pattern-store.spec.ts:16-28 | 测试资源 | 临时目录与 Context 未释放 | P3 | S | open |
+| CAL-S3-011 | writing-patterns/tests/loader-composition.spec.ts:16,21,51-58 | 测试清理 | Map 重复项；`NativeToolExecutor` 命名误导 | P3 | S | open |
+| CAL-S3-012 | writing-patterns/tests/tool.spec.ts:233-250 | 断言强度 | 只断言 isError；顺序用例未验证配置值 | P3 | S | open |
+| CAL-S3-013 | writing-patterns/tsconfig.json:10-26 | 构建 | 缺 `util/error` reference，多引仅测试使用的 patent-law | P3 | S | open |
+| CAL-S3-014 | writing-patterns/README.md:34,38,84,97 | 文档 | 语料描述、字符数、API 清单均漂移 | P3 | S | open |
+| CAL-S3-015 | writing-patterns/src/pattern-store.ts:439-453 | 规范化 | `optionalString` 不 trim，纯空白被保留 | P3 | S | open |
+| CAL-S3-016 | writing-patterns/src/index.ts:97 | 静默降级 | 空 `patternDir` 静默回退内置语料 | P3 | S | open |
+| CAL-S3-017 | writing-patterns/src/pattern-store.ts:132-159 | 契约 | 公开 `search/match` 的 `limit` 无校验 | P3 | S | open |
+| CAL-S3-018 | writing-patterns/src/index.ts:135-141 | 导出消费者 | `patternsForStage` 无生产消费者 | P3 | S | open |
+| CAL-S3-019 | writing-patterns/src/index.ts:69-70 | 跨包耦合 | 默认顺序依赖另一包的 111，无共享权威 | P3 | S | open |
+| CAL-S3-020 | writing-patterns/src/tool/query-writing-patterns.ts:179-180 | 渲染/注入面 | 摘要行未转义 Markdown | P3 | S | open |
+| CAL-S4-001 | patent-fees/src/compute.ts:7 | 文档 | 模块注释称所有金额未转录，实际 18/20 有金额 | P2 | S | open |
+| CAL-S4-002 | patent-fees/src/compute.ts:423,449 | 错误报告 | 无金额时仍报 `applied: true`、"已按减缴计算" | **P1** | S | open |
+| CAL-S4-003 | patent-fees/src/tool/patent-fees.ts:129,138-149 | 重复/权威 | 枚举在 Schema 与常量表两处，无测试对齐 | P2 | M | open |
+| CAL-S4-004 | patent-fees/src/tool/patent-fees.ts:105 | 契约漂移 | 工具描述硬编码可配置索引的内容事实 | P2 | M | open |
+| CAL-S4-005 | patent-fees/src/compute.ts:243, src/money.ts:45 | 金额边界 | 乘积与求和无安全整数检查 | P2 | S | open |
+| CAL-S4-006 | patent-fees/src/compute.ts:90-93,148-149 | 合计语义 | 类型过滤导致的排除被当作确定零，`complete: true` | **P1** | M | open |
+| CAL-S4-007 | patent-fees/assets/fees/cn-fees.yaml | 功能缺口 | `grant-registration` 无条目，授权环节永远无合计 | P2 | M | open |
+| CAL-S4-008 | patent-fees/src/compute.ts:298,383 | 重复 | 年费档位查找两处实现 | P3 | S | open |
+| CAL-S4-009 | patent-fees/src/compute.ts:338-351 | 可见性 | 滞纳金行金额未知且无说明 | P3 | S | open |
+| CAL-S4-010 | patent-fees/src/compute.ts:342-344 | 舍入 | 按月先舍入再乘月数，与官方口径可能差 1 分 | P3 | S | open |
+| CAL-S4-011 | patent-fees/src/fees.ts:104 | 类型安全 | `(error as Error).message` 未证成 | P3 | S | open |
+| CAL-S4-012 | patent-fees/package.json:38 | 依赖 | 声明了未使用的 `yaml` | P3 | S | open |
+| CAL-S4-013 | patent-fees/README.md:91 | 文档 | "both fields have a default" 与 Schema 不符 | P3 | S | open |
+| CAL-S4-014 | patent-fees/src/compute.ts (520 行) | 职责边界 | 单文件承担五类职责 | P3 | M | open |
+| CAL-S4-015 | patent-fees/src/tool/patent-fees.ts:329-330 | 契约完整性 | 输出丢弃 `effectiveFrom` | P3 | S | open |
+| CAL-S4-016 | patent-fees/src/compute.ts:90-91,138-139 | 重复 | 类型过滤条件两处逐字相同 | P3 | S | open |
+| CAL-S4-017 | patent-fees/src/compute.ts:214 等 5 处 | 重复/权威 | 著录变更事实散落五处 | P3 | M | open |
+| CAL-S4-018 | patent-fees/src/compute.ts:407-422 | 错误报告 | 年度上限判断先于备案门槛，说明误导 | P3 | S | open |
+| CAL-S4-019 | patent-fees/src/fees.ts:119-127,222-238 | 静默降级 | 资产未知/拼错字段被忽略 | P3 | M | open |
+| CAL-S4-020 | patent-fees/src/tool/patent-fees.ts:51 | 类型安全 | 输出类型比领域类型宽 | P3 | S | open |
+| CAL-S4-021 | patent-fees/tests/*.spec.ts | 测试缺口 | applied、滞纳金基数、溢出、枚举一致性等未覆盖 | P3 | M | open |
+| CAL-S4-022 | patent-fees/tests/deadline-consistency.spec.ts:33,49-54 | 测试效率 | 循环内重复读盘解析 | P3 | S | open |
+| CAL-S5-001 | tool-literature/package.json:45-55 | 依赖 | 运行时 import `dsh-util-values` 却只在 devDependencies | **P1** | S | open |
+| CAL-S5-002 | tool-literature/src/network-fetch.ts:74-83,109-112 | 超时/生命周期 | 超时不覆盖 body 读取，可永久挂起 | P2 | M | open |
+| CAL-S5-003 | tool-literature/src/tool/paper-download.ts:117-127,319-329 | 安全(SSRF) | 模型提供 URL 不限 scheme/host，不阻断私网，重定向不复核 | **P1** | M | open |
+| CAL-S5-004 | tool-literature/src/tool/paper-download.ts:131 | 边界 | 响应体无上限，可 OOM | P2 | M | open |
+| CAL-S5-005 | tool-literature/src/runtime/connectors/semantic-scholar.ts:85-92 | 安全/URL | id 未编码即拼入路径，其他连接器都编码 | P2 | S | open |
+| CAL-S5-006 | tool-literature/src/runtime/connectors/semantic-scholar.ts:88 | 性能 | 每次请求都拉全部 references/citations 标题 | P2 | S | open |
+| CAL-S5-007 | tool-literature/src/tool/paper-download.ts:117-145 | 重复/错误处理 | PDF 取回与三检两处实现，论文侧无重试与结构化错误 | P2 | M | open |
+| CAL-S5-008 | tool-literature/src/network-fetch.ts:1-271 | 职责边界 | 通用网络层住在文献包，专利工具反向依赖 | P2 | M | open |
+| CAL-S5-009 | tool-literature/tsconfig.json:6-8 | 类型安全 | 关闭三项严格选项（专利域唯一） | P2 | M | open |
+| CAL-S5-010 | tool-literature/src/tool/paper-search.ts:107-121 | 契约完整性 | 强契约下数组无 `items`，校验形同虚设 | P2 | S | open |
+| CAL-S5-011 | tool-literature/tests/paper-download.spec.ts:26 等 | 类型安全 | 多处 `as unknown as typeof fetch`，违反仓库规则 | P2 | S | open |
+| CAL-S5-012 | tool-literature/src/runtime/connectors/*.ts | 边界/存储 | `extra` 携带整条原始记录并进入持久化日志 | P2 | S | open |
+| CAL-S5-013 | tool-literature/src/tool/paper-download.ts:400-408 | 契约/文档 | 称 pdfUrl 跳过解析，实际仍要求 db 与 id | P3 | S | open |
+| CAL-S5-014 | tool-literature/src/tool/source-error.ts:16-30 | 错误处理 | 用文本正则判别限流 | P3 | M | open |
+| CAL-S5-015 | tool-literature/src/runtime/connectors/openalex.ts:67,104 | 正确性 | DOI URL 作为 id 时下载路径 404 | P3 | S | open |
+| CAL-S5-016 | tool-literature/src/tool/paper-search.ts:123,147 | 一致性 | 同一 db 参数 download trim、search 不 trim | P3 | S | open |
+| CAL-S5-017 | tool-literature/src/runtime/http.ts:52-67 | 错误类型 | `LiteratureHttpError` 未导出且非 HarnessError | P3 | M | open |
+| CAL-S5-018 | tool-literature/src/runtime/http.ts:197-207,295-300 | 资源/并发 | 缓存不查 abort；预约不回滚；host 条目只增不删 | P3 | M | open |
+| CAL-S5-019 | tool-literature/src/runtime/http.ts:74 | 文档/常量 | UA 版本过期；注释与方法不符 | P3 | S | open |
+| CAL-S5-020 | tool-literature/src/runtime/connectors/arxiv.ts:121 | 正确性(边界) | 无 id 时产出 `https://arxiv.org/abs/` | P3 | S | open |
+| CAL-S5-021 | tool-literature/tests/paper-download.spec.ts:11,53-55 | 测试真实性 | 生产用 EgoExtractor，测试注入 BrowserUseExtractor | P3 | S | open |
+| CAL-S5-022 | tool-literature/tests/paper-download.spec.ts:583-587 | 断言强度 | 只断言 isError；并发只证上界 | P3 | S | open |
+| CAL-S5-023 | tool-literature/tests/ | 测试缺口 | 限速、POST 重试、缓存键、DOI 往返未覆盖 | P3 | M | open |
+| CAL-S5-024 | tool-literature/tests/ | 测试可维护性 | `jsonResponse` 四处重复，临时目录样板重复 | P3 | M | open |
+| CAL-S5-025 | tool-literature/src/runtime/connectors/*.ts | 重复 | 四个 `toHit` 重复拼接与兜底 | P3 | S | open |
+| CAL-S5-026 | tool-literature/src/runtime/connectors/openalex.ts:84 | 配置边界 | 连接器直接读 `process.env`，绕过 Config | P3 | S | open |
+| CAL-S5-027 | tool-literature/src/runtime/shared/text.ts:103-105 | 类型安全 | `raw()` 未校验断言且把同一引用放进 extra | P3 | S | open |
+| CAL-S5-028 | tool-literature/src/network-fetch.ts:62,68,115 | 参数校验 | `maxRetries: NaN` 被当成网络失败 | P3 | S | open |
+| CAL-S5-029 | tool-literature/src/network-fetch.ts:56-94 | 重试正确性 | 重试复用已消费 body 的 Request | P3 | S | open |
+
+## 跨包线索
+
+| ID | 涉及包 | 线索 | 状态 |
+|---|---|---|---|
+| XP-001 | patent-index-asset ↔ legal-law | `IndexedArticle` 与 `LegalArticleEntry` 同形重复，权威类型未被复用 | open |
+| XP-002 | tool-literature ↔ patent-tools ↔ patent-core | `networkFetch` 归属错误；PDF 取回/三检存在多份权威 | open |
+| XP-003 | patent-fees ↔ patent-deadline | "已超期月数"口径两边各算，只有部分断言 | open |
+| XP-004 | methodology ↔ patent-core | `TrizSeparationView` 两个权威；signals 可变性预期不一致 | open |
+| XP-005 | writing-patterns ↔ patent-deadline | `asset-location.ts` 逐字同构（既有审阅已决定维持现状） | 已知 |
+| XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | open |
+| XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
+
+## P0 修复记录
+
+| ID | 修复提交 | 回归测试 | 验证命令与结果 |
+|---|---|---|---|
+| - | - | - | - |

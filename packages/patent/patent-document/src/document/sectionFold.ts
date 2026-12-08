@@ -16,9 +16,26 @@
  */
 
 import { formatCnNumber, parseCnNumber } from '@deepseek-ai/dsh-patent-core'
+import type { TemplateDraft } from '@deepseek-ai/dsh-patent-core'
 import { CN_SECTION_NUMERAL } from './documentCompliance.ts'
 import { DocumentRenderError } from './errors.ts'
 import { findMatchingCloseTag, indentStartOf, visibleText } from './htmlScan.ts'
+
+/**
+ * 收集本次草案确实提供了内容的槽位 id。
+ *
+ * 章节槽位只要出现在草案里就计入；字段槽位按值判断，空串与空数组视为未提供。
+ * `data-omit-if-empty` 可以绑定两者之一。
+ * @param draft - 受控草案。
+ * @returns 已提供内容的槽位 id 集合。
+ */
+export function collectPresentSlots(draft: TemplateDraft): Set<string> {
+  const present = new Set(draft.sections.map(section => section.id))
+  for (const [id, value] of Object.entries(draft.fields ?? {})) {
+    if (Array.isArray(value) ? value.length > 0 : value.trim() !== '') present.add(id)
+  }
+  return present
+}
 
 /** 折叠标记：`data-omit-if-empty` 的值是被绑定槽位的 id。 */
 const OMIT_BLOCK_RE = /<([A-Za-z][A-Za-z0-9]*)[^>]*\bdata-omit-if-empty=["']([^"']+)["'][^>]*>/g

@@ -40,6 +40,7 @@ import type { AssemblePatentFiguresDeps } from '../src/tool/assemble-patent-figu
 import type { ChemistryIndexEntry } from '../src/chemistry/index-store.ts'
 import type { RecognizeChemicalStructureDeps } from '../src/tool/recognize-chemical-structure.ts'
 import type { LawSearchDeps } from '../src/tool/law-search.ts'
+import type { PatentCaseAnchorsDeps } from '../src/tool/patent-case-anchors.ts'
 import type { PatentCorpusStatusDeps } from '../src/tool/patent-corpus-status.ts'
 import type { PatentWikiSearchDeps } from '../src/tool/patent-wiki-search.ts'
 import type { PatentLegalStatusDeps } from '../src/tool/patent-legal-status.ts'
@@ -58,6 +59,7 @@ const mock = vi.hoisted(() => ({
   metadata: [] as PatentMetadataDeps[],
   legal: [] as PatentLegalStatusDeps[],
   law: [] as LawSearchDeps[],
+  anchors: [] as PatentCaseAnchorsDeps[],
   corpusStatus: [] as PatentCorpusStatusDeps[],
   wiki: [] as PatentWikiSearchDeps[],
   figures: [] as GeneratePatentFigureDeps[],
@@ -112,6 +114,17 @@ vi.mock('../src/tool/law-search.ts', async (importOriginal) => {
     createLawSearchTool: (deps: LawSearchDeps) => {
       mock.law.push(deps)
       return actual.createLawSearchTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/patent-case-anchors.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/patent-case-anchors.ts')>()
+  return {
+    ...actual,
+    createPatentCaseAnchorsTool: (deps: PatentCaseAnchorsDeps = {}) => {
+      mock.anchors.push(deps)
+      return actual.createPatentCaseAnchorsTool(deps)
     },
   }
 })
@@ -773,6 +786,16 @@ describe('registerPatentTools 知识服务接线', () => {
     if (wiki === undefined) throw new Error('缺少 patent_wiki_search deps')
     expect(wiki.searchIn?.('', '创造性', 5)).toEqual([])
     expect(wiki.formatAsContext?.('专利实务/说明书/missing', 100)).toBe('')
+    await ctx.fiber.dispose()
+  })
+
+  it('patent_case_anchors 的查询闭包接到知识服务的锚点索引', async () => {
+    const ctx = await mount({}, { knowledge: true })
+    const anchors = mock.anchors.at(-1)
+    if (anchors === undefined) throw new Error('缺少 patent_case_anchors deps')
+    const hits = anchors.search?.({ topic: '创造性', limit: 2 })
+    expect(hits).toHaveLength(2)
+    expect(hits?.every(hit => hit.topic === '创造性')).toBe(true)
     await ctx.fiber.dispose()
   })
 })

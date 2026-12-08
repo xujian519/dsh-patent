@@ -15,7 +15,7 @@ import { findMatchingCloseTag } from './htmlScan.ts'
 import { applyParagraphNumbering } from './paragraphNumbering.ts'
 import { DEFAULT_PDF_TIMEOUT_MS, renderPdf } from './pdfRenderer.ts'
 import { stampPdfPageNumbers } from './pdfPageNumbers.ts'
-import { foldEmptyOptionalSections, renumberSections } from './sectionFold.ts'
+import { collectPresentSlots, foldEmptyOptionalSections, renumberSections } from './sectionFold.ts'
 import { isInternalRecordTemplate, readTemplateHtml } from './templateResolver.ts'
 import type { DocumentRenderInput, DocumentRenderResult, DocumentTemplateId, RenderFormat } from './types.ts'
 import { isFormTemplateId, isGenericTemplateId } from './draftSchema/index.ts'
@@ -196,8 +196,7 @@ function resolveDraft(html: string, input: DocumentRenderInput): { html: string;
  */
 function foldDraftSections(html: string, input: DocumentRenderInput, warnings: string[]): string {
   if (input.templateDraft === undefined || !isGenericTemplateId(input.template)) return html
-  const present = new Set(input.templateDraft.sections.map(section => section.id))
-  const folded = foldEmptyOptionalSections(html, present)
+  const folded = foldEmptyOptionalSections(html, collectPresentSlots(input.templateDraft))
   for (const block of folded.folded) {
     warnings.push(`已折叠空节：${block.title}（槽位 ${block.id} 无内容）`)
   }

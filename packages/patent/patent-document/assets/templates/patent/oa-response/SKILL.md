@@ -29,7 +29,7 @@ template:
 
 1. 审查意见通知书原文（通知书编号、发文日、审查结论、引用的对比文件）。
 2. 原始权利要求书与修改后的权利要求书。
-3. 权利要求修改对照表（修改前 / 修改后 / 修改依据 / 解决的技术问题）——它与 2.1 修改后独权全文是两份，都要写，不合并（`references/conventions.md` §11）。
+3. 权利要求修改对照表（修改前 / 修改后 / 修改依据 / 解决的技术问题）——它与 2.1 修改后独权全文是两份，都要写，不合并（`references/conventions.md` §11）；每处修改须先过 `references/amendment-bounds.md` 的合法性判准。
 4. **事实抽取**：申请文件记载的事实（F1…）与对比文件公开的事实（P1…），每项带出处、不超过两句。
 5. **规则抽取**：本案据以论证的法条条款号与《专利审查指南》节号（R1…），条号须已核验。
 6. 针对各争点的论证（回指 F/P 与 R 编号）。
@@ -38,7 +38,7 @@ template:
 
 ## 工作流
 
-1. 读 `references/conventions.md` 与 `references/citation-log.md`；`conventions.md` §2 的三层骨架与 §3 的组织单元规则是硬要求。
+1. 读 `references/conventions.md`、`references/amendment-bounds.md` 与 `references/citation-log.md`；`conventions.md` §2 的三层骨架与 §3 的组织单元规则是硬要求。凡作修改，先按 `amendment-bounds.md` 的判准逐处核对能否成立，再按 `conventions.md` §6 标注。
 2. 用 `render_patent_document` 渲染：template 传 `oa-response`，draft 传 id 键控草案。
    - `fields`（单行文本槽）：`meta-appno`、`meta-title`、`meta-oa-no`、`meta-oa-date`、`meta-response-date`、`meta-agent`、`position-summary`、`conclusion-text`、`footer-case`、`footer-date`。
    - `sections`（blocks 槽）：`doc-number`、`position-points`、`amended-claim-1`、`facts-application`、`facts-prior-art`、`rules-body`、`argument-novelty`、`argument-inventiveness`、`argument-other`（可选）、`formalities-body`（可选）。

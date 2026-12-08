@@ -28,6 +28,7 @@ kind: "package-reference"
 | `patent_legal_status` | 检索 | `@deepseek-ai/dsh-patent-data`（nuo `LegalStatusChecker`，引擎答不出的中国号另走 CNIPR 通道） |
 | `law_search` | 知识 | `ctx.patentKnowledge.legalSearch` / `.guidelineSearch`（knowledge.db FTS5，语料为 `law_article` 与 `guideline_rule` 两类文档，`scope` 选语料） |
 | `patent_case_search` | 知识 | `ctx.patentKnowledge.caseLawSearch`（knowledge.db FTS5） |
+| `patent_case_anchors` | 知识 | `ctx.patentKnowledge.caseAnchorSearch`（随包判例锚点索引：按主题分组的决定要点；不读数据库） |
 | `patent_corpus_status` | 知识 | `ctx.patentKnowledge.corpusInfo()`（knowledge.db 语料新鲜度，不检索内容） |
 | `patent_wiki_search` | 知识 | `ctx.patentKnowledge` wiki 卡片 |
 | `patent_kg_query` | 知识 | `ctx.patentKnowledge` 知识图谱 |
@@ -149,7 +150,7 @@ Schemastery 配置，所有字段可选。
 
 #### 模型所见
 
-43 个已注册工具定义（见上表），各含描述、参数 schema 与将规范结果渲染为 Markdown prose 的 `output.render`。`review_patent_application` 渲染一份评审报告：结论行、按 `error`/`warning`/`info` 分组的 `F` 编号行、定位、命中原文与建议，以及写明本次读到的各文本字数与指纹的「评估输入」行；`passed` 只表示确定性规则未发现 `error`，`not_assessed` 单列且不抬高判定。`patent_search`、`patent_metadata`、`patent_legal_status` 与 `patent_pdf_download` 报告 `retrievedAt`（服务通道的取数时间，命中缓存时保留原始时间）、可缓存工具报告 `cached`，并报告 `channelsConsulted`——每个通道的结局（`served` / `empty` / `failed` / `skipped`）与原因。`patent_search` 默认返回精简行，调用传 `includeAbstract: true` 才带摘要。`law_search` 与 `patent_case_search` 带 `corpus` 块（上游索引构建时间、schema 版本、规模与本机副本时间），`patent_corpus_status` 不检索内容即可报告同一组新鲜度事实。精确描述与参数见生成的[`patent-tools` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-tools)。`patent_search` 与 `patent_metadata` 在渲染结果与上游失败消息里都点名所读通道（`Google Patents（nuo 引擎）` 或 `CNIPR（中国知识产权网）`），检索报告据此写明事实来自哪个通道，而不必从命中的 URL 反推；`patent_search` 还在引擎失败或零命中时经 CNIPR 再检索一次（带 `assignee:` 这类 Google 字段语法的查询不咨询该通道），并点名本次实际服务的通道；`patent_metadata` 在引擎失败、抛错或查不到某条中国公开(公告)号（如 `CN218483312U`）时经 CNIPR 按号重查一次，该通道只发布标题、申请人、公开日与摘要，其余字段为空，被咨询过但未能服务的通道列入 `warnings`。两者对瞬时上游失败（超时、连接断开）各按带界退避重试两次，退避耗尽仍失败时报告已尝试次数。`patent_pdf_download` 逐篇点名通道（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），并在 `warnings` 里列出「被咨询过但未能服务」的通道，使回退可见、不与被接手的那篇混为一谈；同族替代时 `resolvedNumber` 是文件里实际印的公开号，续传条目的通道取自 MANIFEST 的记录。`patent_legal_status` 逐篇点名通道，并把引擎答不出的中国号经 CNIPR 重查一次；该通道也没有记录时保留引擎给出的原因。`matter_log_append` 在一次消息里列出被拒回合的每一处缺陷，各带稳定规则 id 与修法（该先落盘的产物、撰写轮需要的新路径、日志中查不到的旧版、会拆开条目的换行或字段分隔符），使拒绝说明缺的是留档记录的哪一部分，而不只是「本轮被拒」。
+44 个已注册工具定义（见上表），各含描述、参数 schema 与将规范结果渲染为 Markdown prose 的 `output.render`。`review_patent_application` 渲染一份评审报告：结论行、按 `error`/`warning`/`info` 分组的 `F` 编号行、定位、命中原文与建议，以及写明本次读到的各文本字数与指纹的「评估输入」行；`passed` 只表示确定性规则未发现 `error`，`not_assessed` 单列且不抬高判定。`patent_search`、`patent_metadata`、`patent_legal_status` 与 `patent_pdf_download` 报告 `retrievedAt`（服务通道的取数时间，命中缓存时保留原始时间）、可缓存工具报告 `cached`，并报告 `channelsConsulted`——每个通道的结局（`served` / `empty` / `failed` / `skipped`）与原因。`patent_search` 默认返回精简行，调用传 `includeAbstract: true` 才带摘要。`law_search` 与 `patent_case_search` 带 `corpus` 块（上游索引构建时间、schema 版本、规模与本机副本时间），`patent_corpus_status` 不检索内容即可报告同一组新鲜度事实。`patent_case_anchors` 不读数据库而直接读随包索引，并在每条结果旁写明锚点是机械抽取而非人工核验、行政决定不是法律渊源。精确描述与参数见生成的[`patent-tools` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-tools)。`patent_search` 与 `patent_metadata` 在渲染结果与上游失败消息里都点名所读通道（`Google Patents（nuo 引擎）` 或 `CNIPR（中国知识产权网）`），检索报告据此写明事实来自哪个通道，而不必从命中的 URL 反推；`patent_search` 还在引擎失败或零命中时经 CNIPR 再检索一次（带 `assignee:` 这类 Google 字段语法的查询不咨询该通道），并点名本次实际服务的通道；`patent_metadata` 在引擎失败、抛错或查不到某条中国公开(公告)号（如 `CN218483312U`）时经 CNIPR 按号重查一次，该通道只发布标题、申请人、公开日与摘要，其余字段为空，被咨询过但未能服务的通道列入 `warnings`。两者对瞬时上游失败（超时、连接断开）各按带界退避重试两次，退避耗尽仍失败时报告已尝试次数。`patent_pdf_download` 逐篇点名通道（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），并在 `warnings` 里列出「被咨询过但未能服务」的通道，使回退可见、不与被接手的那篇混为一谈；同族替代时 `resolvedNumber` 是文件里实际印的公开号，续传条目的通道取自 MANIFEST 的记录。`patent_legal_status` 逐篇点名通道，并把引擎答不出的中国号经 CNIPR 重查一次；该通道也没有记录时保留引擎给出的原因。`matter_log_append` 在一次消息里列出被拒回合的每一处缺陷，各带稳定规则 id 与修法（该先落盘的产物、撰写轮需要的新路径、日志中查不到的旧版、会拆开条目的换行或字段分隔符），使拒绝说明缺的是留档记录的哪一部分，而不只是「本轮被拒」。
 
 #### Token 影响
 
@@ -162,6 +163,7 @@ Schemastery 配置，所有字段可选。
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知局限与延后工作
 
+- **判例锚点是机械抽取** — `patent_case_anchors` 提供的是从 cnlaw 判例语料（`scripts/generate-case-anchors.py`）生成的固定选集：每条锚点即语料携带的决定要点，按关键词匹配的主题与法条分组，文件内所有内容均未经人工核验。选集按主题设固定上限，同一主题下大量可比决定只显示决定号较新的若干条，而非全部支持案例。语料变化后需重新生成资产；生成器把 cnlaw 的 `patent_decisions.json` 侧车文件作为显式输入。
 - **标号表的作用域与并发** — Config.figureNumeralsFile 以 `figure_family` 作用域各存一条，是续号、回填与 `numeral_table` 核对的权威标记源。同进程内同文件写入按路径串行，但 `createIndexStore` 的缓存与队列都是进程级的：两个 DSH 会话各持实例时会互相覆盖同一作用域条目（文件本身合法，后写者的旧缓存胜出）。在跨进程锁落地前，把该表视为单会话内可靠。`generate_structure_figure` 不参与：它的标号来自 `callouts[].numeral`，也不接受 `figure_family`。
 - **`render_patent_document` 归属** — 该工具由 `@deepseek-ai/dsh-patent-document` 注册，而非本包；本包仅再导出其工厂。
 - **`flexible_plan` 命名** — Sati 的 `patentFlexiblePlanTool.ts` 声明名为 `flexible_plan`（非 `patent_flexible_plan`）；dsh 工具信任 Sati 的 name 字段。

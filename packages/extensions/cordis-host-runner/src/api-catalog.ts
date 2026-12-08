@@ -3624,6 +3624,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the de-duplicated hits in rank order.',
       },
       {
+        signature: 'caseAnchorSearch(query?: CaseAnchorQuery): CaseAnchor[]',
+        description: 'Search the shipped case-anchor index: representative decision summaries grouped by topic and subtopic, generated from the cnlaw corpus. Anchors are persuasive material, not sources of law; a produced document cites the statute or Guidelines and uses an anchor only as a lead.',
+        parameters: [{ name: 'query', description: 'topic/subtopic and statute filters plus a result cap.' }],
+        returns: 'matching anchors, newest decision number first within each topic.',
+      },
+      {
         signature: 'legalSearch(query: string, options?: KnowledgeLawSearchOptions): LawSearchResult[]',
         description: 'Legal full-text search over the law_article documents of knowledge.db.',
         parameters: [{ name: 'query', description: 'the search text.' }, { name: 'options', description: 'result cap, level filter, and point-in-time validity (`asOf`, `includeUnverified`).' }],
@@ -8419,6 +8425,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseAggregate',
     declaration: 'export interface CaseAggregate {\n    caseId: CaseId;\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    runs: CaseRunRecord[];\n}',
+  },
+  {
+    name: 'CaseAnchor',
+    declaration: 'export type CaseAnchor = {\n    id: string;\n    basis: readonly string[];\n    topic: string;\n    subtopic: string;\n    proposition: string;\n    decisionNumber: string;\n    caseNumber: string;\n    decisionType: string;\n    result: string;\n    inventionName: string;\n    sourcePath: string;\n};',
+  },
+  {
+    name: 'CaseAnchorQuery',
+    declaration: 'export type CaseAnchorQuery = {\n    topic?: string;\n    basis?: string;\n    limit?: number;\n};',
   },
   {
     name: 'CaseId',

@@ -38,6 +38,7 @@ import { createPatentSearchTool } from './tool/patent-search.ts'
 import { createPatentMetadataTool } from './tool/patent-metadata.ts'
 import { createPatentLegalStatusTool } from './tool/patent-legal-status.ts'
 import { createPatentCaseSearchTool } from './tool/patent-case-search.ts'
+import { createPatentCaseAnchorsTool } from './tool/patent-case-anchors.ts'
 import { createLawSearchTool } from './tool/law-search.ts'
 import { createPatentCorpusStatusTool } from './tool/patent-corpus-status.ts'
 import { createPatentWikiSearchTool, type PatentWikiSearchDeps } from './tool/patent-wiki-search.ts'
@@ -427,6 +428,9 @@ function registerKnowledgeTools(wiring: PatentToolWiring): void {
       search: (q, o) => knowledge.caseLawSearch(q, o),
       dbPath: knowledge.paths.queryDbPath,
       corpusInfo: () => knowledge.corpusInfo(),
+    }))
+    wiring.ctx.tools.register(createPatentCaseAnchorsTool({
+      search: query => knowledge.caseAnchorSearch(query),
     }))
     // 规范原文检索：法规条文与《专利审查指南》全文同出一库（知识库 documents 的两类文档）。
     wiring.ctx.tools.register(createLawSearchTool({

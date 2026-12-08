@@ -1,5 +1,5 @@
 ---
-description: "knowledge.db 查询接缝的服务定义（`ctx.patentKnowledge`）：判例全文检索、法规全文检索、wiki 卡片关键词查询、IPC 分类、知识图谱查询（基于 `node:sqlite`），以及从 Sati 移植的 `patent-knowledge:install` 数据引导。模型可见面全部由消费方负责；本包只解析并提供只读知识查询。"
+description: "knowledge.db 查询接缝的服务定义（`ctx.patentKnowledge`）：判例全文检索、法规全文检索、随包判例索引的锚点查询、wiki 卡片关键词查询、IPC 分类、知识图谱查询（基于 `node:sqlite`），以及从 Sati 移植的 `patent-knowledge:install` 数据引导。模型可见面全部由消费方负责；本包只解析并提供只读知识查询。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-knowledge.db 查询接缝的服务定义（`ctx.patentKnowledge`）：判例全文检索、法规全文检索、wiki 卡片关键词查询、IPC 分类、知识图谱查询（基于 `node:sqlite`），以及从 Sati 移植的 `patent-knowledge:install` 数据引导。模型可见面全部由消费方负责；本包只解析并提供只读知识查询。
+knowledge.db 查询接缝的服务定义（`ctx.patentKnowledge`）：判例全文检索、法规全文检索、随包判例索引的锚点查询、wiki 卡片关键词查询、IPC 分类、知识图谱查询（基于 `node:sqlite`），以及从 Sati 移植的 `patent-knowledge:install` 数据引导。模型可见面全部由消费方负责；本包只解析并提供只读知识查询。
 
 ## 目录
 
@@ -97,6 +97,7 @@ Independent; the knowledge seam registers no prompt, tool schema, or result of i
 ## Known Limitations and Deferred Work
 
 - **P1 无向量/语义检索** — embedding/向量路径（`knowledge-embeddings`、`wiki-card-vector-index`、三个 memory provider）未移植；wiki 卡片查询仅关键词路径，判例/法规/知识图谱检索仅 FTS5/LIKE。
+- **判例锚点选集是生成物，非人工核验** — `assets/case-anchors.json` 由 `scripts/generate-case-anchors.py` 从 cnlaw 判例侧车（`data/vector_meta/patent_decisions.json`）生成。选集保留 50–300 字的决定要点，按关键词匹配的主题与法条分组，并按主题设上限；重复项按前 24 字折叠。文件记录其语料、选集规则与「未经人工核验」的说明；索引与任何消费方都不得把锚点当作规则的 `legalBasis`。
 - **知识图谱索引新鲜度由数据管道保证** — trigram 快速路径把行数一致的 `kg_nodes_fts` 视为完整并跳过 LIKE 兜底；原地修改节点正文后必须重建索引。
 - **判例 LIKE 兜底止于 FTS 未命中** — 三码点及以上的查询在 trigram 索引未命中时不再触发整表解压的 LIKE 扫描（当前语料约 4.6 秒），因此未进 `docs_fts` 的 chunk 只能通过更短的查询或 `--search-prefix` 命中；安装内容后应重建索引。
 - **判例前缀召回有界（启用时）** — 使用 `--search-prefix` 时，短查询 LIKE 只匹配每个文档最长 chunk 的前 `searchPrefixChars` 个码点；更靠后的正文匹配不会返回。默认安装保留全文匹配。

@@ -42,7 +42,7 @@ export function validateWorkflowManifest(
     if (stage.selection !== undefined) selectionKinds.set(stage.id, stage.selection.kind)
     validateStageConsumes(stage, ids, options?.projections)
     validateStageAtom(stage, options?.atomNames)
-    validateStageRetry(stage, ids, indexById, gateIndices, stageIndex, manifest)
+    validateStageRetry(stage, { ids, indexById, gateIndices, stageIndex, manifest })
   }
 }
 
@@ -143,24 +143,22 @@ function validateStageAtom(stage: WorkflowStage, atomNames: ReadonlySet<string> 
   }
 }
 
+/** 回退校验所需的已扫描状态：阶段 id、下标、审批门与当前 manifest。 */
+type RewindScanState = {
+  readonly ids: ReadonlySet<string>
+  readonly indexById: ReadonlyMap<string, number>
+  readonly gateIndices: readonly number[]
+  readonly stageIndex: number
+  readonly manifest: WorkflowManifest
+}
+
 /**
  * 阶段 retry：触发条件、正则、回退目标、路由与重试上限。
  * @param stage - 待校验的阶段。
- * @param ids - 已扫描到的阶段 id。
- * @param indexById - 阶段 id → 下标。
- * @param gateIndices - 已扫描到的审批门下标。
- * @param stageIndex - 当前阶段下标。
- * @param manifest - 当前 manifest（用于错误信息）。
+ * @param scan - 回退校验所需的已扫描状态。
  * @throws WorkflowError 当 retry 声明非法时。
  */
-function validateStageRetry(
-  stage: WorkflowStage,
-  ids: ReadonlySet<string>,
-  indexById: ReadonlyMap<string, number>,
-  gateIndices: readonly number[],
-  stageIndex: number,
-  manifest: WorkflowManifest,
-): void {
+function validateStageRetry(stage: WorkflowStage, scan: RewindScanState): void {
   if (stage.retry === undefined) return
   const hasTextTrigger = stage.retry.whenOutputMatches !== undefined
   const hasRevisionTrigger = stage.retry.whenRevisionRequested === true
@@ -180,7 +178,7 @@ function validateStageRetry(
     }
   }
   if (stage.retry.rewindTo !== undefined) {
-    assertRewindTarget(stage, 'retry.rewindTo', stage.retry.rewindTo, ids, indexById, gateIndices, stageIndex, manifest)
+    assertRewindTarget(stage, 'retry.rewindTo', stage.retry.rewindTo, scan)
   }
   if (stage.retry.routes !== undefined) {
     if (stage.retry.whenRevisionRequested !== true) {
@@ -198,16 +196,7 @@ function validateStageRetry(
       if (gapId.trim() === '') {
         throw new WorkflowError(`阶段 ${stage.id} 的 retry.routes 含空 gapId`)
       }
-      assertRewindTarget(
-        stage,
-        `retry.routes.${gapId}`,
-        target,
-        ids,
-        indexById,
-        gateIndices,
-        stageIndex,
-        manifest,
-      )
+      assertRewindTarget(stage, `retry.routes.${gapId}`, target, scan)
     }
   }
   assertNonNegativeInteger(stage.retry.maxRetries ?? 1, `阶段 ${stage.id} 的 retry.maxRetries`)
@@ -219,35 +208,27 @@ function validateStageRetry(
  * @param stage - 声明回退的阶段。
  * @param label - 出错信息中的字段名（如 `retry.rewindTo`）。
  * @param target - 回退目标阶段 id。
- * @param ids - 已扫描到的阶段 id。
- * @param indexById - 阶段 id → 下标。
- * @param gateIndices - 已扫描到的审批门下标。
- * @param stageIndex - 当前阶段下标。
- * @param manifest - 当前 manifest（用于错误信息）。
+ * @param scan - 回退校验所需的已扫描状态。
  * @throws WorkflowError 当目标不存在、指向自身、位于本阶段之后或跨过审批门时。
  */
 function assertRewindTarget(
   stage: WorkflowStage,
   label: string,
   target: string,
-  ids: ReadonlySet<string>,
-  indexById: ReadonlyMap<string, number>,
-  gateIndices: readonly number[],
-  stageIndex: number,
-  manifest: WorkflowManifest,
+  scan: RewindScanState,
 ): void {
-  if (!ids.has(target)) {
+  if (!scan.ids.has(target)) {
     throw new WorkflowError(`阶段 ${stage.id} 的 ${label} 指向不存在的阶段: ${target}`)
   }
   if (target === stage.id) {
     throw new WorkflowError(`阶段 ${stage.id} 的 ${label} 不能指向自身（无回退意义）`)
   }
-  const rewindIndex = indexById.get(target)
-  const crossedGate = gateIndices.find(index =>
-    rewindIndex !== undefined && index > rewindIndex && index < stageIndex)
+  const rewindIndex = scan.indexById.get(target)
+  const crossedGate = scan.gateIndices.find(index =>
+    rewindIndex !== undefined && index > rewindIndex && index < scan.stageIndex)
   if (crossedGate !== undefined) {
     throw new WorkflowError(
-      `阶段 ${stage.id} 的 ${label} 跨过审批门 ${manifest.stages[crossedGate]?.id}：`
+      `阶段 ${stage.id} 的 ${label} 跨过审批门 ${scan.manifest.stages[crossedGate]?.id}：`
       + '回退会重做已确认的产出，跨运行重跑无法保留新的确认状态；请把审批门放到回退范围之外',
     )
   }

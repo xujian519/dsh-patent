@@ -28,6 +28,9 @@ import { checkSynonymRequirements, type SynonymMap } from './synonym-engine.ts'
 /** 证据截断长度。 */
 const EVIDENCE_MAX = 80
 
+/** 正则元字符：含这些字符的 `structural_analysis` pattern 不做同义展开。 */
+const REGEX_META = /[\\^$.*+?()[\]{}|]/
+
 /**
  * 规则正则按「pattern + flags」缓存：同一份规则集会在长文上反复评估，
  * 每条规则每次 `new RegExp` 的开销没有必要。加载期已校验语法，缓存未命中时
@@ -390,14 +393,35 @@ function checkPatternAnalysis(check: PatternAnalysisCheck, text: string): string
   return evidence
 }
 
+/**
+ * 一个 `structural_analysis` pattern 是否命中。
+ *
+ * 正则 pattern 按正则判定；纯字面关键词额外接受同义词表中的变体，
+ * 使 `新颖性` 这类要素能被「新创性」满足。含正则元字符的 pattern 不做
+ * 同义展开——正则的语义不是关键词。
+ * @param pattern - 要素 pattern。
+ * @param text - 待检查文本。
+ * @param synonyms - 同义词表。
+ * @returns 是否命中。
+ */
+function patternMatches(pattern: string, text: string, synonyms: SynonymMap): boolean {
+  if (regexOf(pattern, 'i')?.test(text) === true) return true
+  if (REGEX_META.test(pattern)) return false
+  const variants = synonyms.get(pattern.toLowerCase())
+  if (variants === undefined) return false
+  const lower = text.toLowerCase()
+  return variants.some(variant => lower.includes(variant.toLowerCase()))
+}
+
 function checkStructuralAnalysis(
   check: StructuralAnalysisCheck,
   text: string,
+  synonyms: SynonymMap,
 ): { confidence: number; missing: string[] } {
   let hit = 0
   const missing: string[] = []
   for (const element of check.requiresAll) {
-    const matched = element.patterns.some(pattern => regexOf(pattern, 'i')?.test(text) ?? false)
+    const matched = element.patterns.some(pattern => patternMatches(pattern, text, synonyms))
     if (matched) {
       hit += 1
     } else {
@@ -547,7 +571,7 @@ export function evaluateRule(rule: ConstitutionalRule, text: string, synonyms?: 
       break
     }
     case 'structural_analysis': {
-      const { confidence, missing } = checkStructuralAnalysis(check, text)
+      const { confidence, missing } = checkStructuralAnalysis(check, text, synonyms ?? new Map())
       const violation = confidenceViolation('结构', confidence, missing, check.minConfidence ?? 1)
       if (violation === null) return null
       message = violation

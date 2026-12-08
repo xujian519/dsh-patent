@@ -53,6 +53,13 @@ const INDICATION_TERM = /(?:用于治疗|用于预防|用于诊断|适应症|适
 /** A claim subject that names a method of treatment or diagnosis. */
 const MEDICAL_METHOD_SUBJECT = /(?:治疗|预防|诊断)[^，。；]{0,20}方法$/
 
+/**
+ * A preparation or production method subject. 「制备治疗糖尿病的药物的方法」
+ * is a manufacturing method (patentable), not a method of treatment practiced on
+ * the body; the treatment word belongs to the product being made.
+ */
+const PREPARATION_METHOD_SUBJECT = /(?:制备|制造|生产|合成|提取|分离|纯化|培养|加工)[^，。；]{0,40}方法$/
+
 /** A use claim subject, which must take the「在制备…药物中的用途」form for a second medical use. */
 const USE_SUBJECT = /(?:用途|应用)$/
 
@@ -114,7 +121,8 @@ export function checkChemicalClaimSubjectMatter(
   const violations: SpecViolation[] = []
   for (const claim of claimSubjects(claims)) {
     const { number, subject, text } = claim
-    const medicalMethod = MEDICAL_METHOD_SUBJECT.test(subject)
+    const medicalMethod =
+      MEDICAL_METHOD_SUBJECT.test(subject) && !PREPARATION_METHOD_SUBJECT.test(subject)
     if (medicalMethod) {
       violations.push({
         rule: 'chem_medical_use_method',

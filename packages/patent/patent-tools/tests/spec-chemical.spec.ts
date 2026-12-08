@@ -29,6 +29,20 @@ describe('checkChemicalClaimSubjectMatter', () => {
     expect(rulesOf(withoutYizhong)).toEqual(['chem_medical_use_method'])
   })
 
+  it('制备/制造/合成治疗用药物的方法不是疾病治疗方法', () => {
+    const prepared = checkChemicalClaimSubjectMatter(
+      claim('一种制备治疗糖尿病的药物的方法，其特征在于，将化合物 A 与辅料混合。'),
+      'chemical',
+    )
+    expect(rulesOf(prepared)).not.toContain('chem_medical_use_method')
+
+    const synthesized = checkChemicalClaimSubjectMatter(
+      claim('一种合成治疗肿瘤药物的方法，其特征在于，在碱性条件下反应。'),
+      'chemical',
+    )
+    expect(rulesOf(synthesized)).not.toContain('chem_medical_use_method')
+  })
+
   it('用途权项未写成制备药物用途时报 warning，Swiss 型不报', () => {
     const bare = checkChemicalClaimSubjectMatter(claim('一种化合物 A 在治疗糖尿病中的用途，其特征在于，口服给药。'), 'chemical')
     expect(rulesOf(bare)).toContain('chem_second_use_form')

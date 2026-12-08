@@ -41,6 +41,14 @@ describe('patent full rule set', () => {
     expect(byId.get('PR-OA-002')?.action).toBe('log')
   })
 
+  it('CON-COMP-0104 要求讨论审查指南时给出可核验章节号', () => {
+    const { ruleSet } = loadPatentFullRuleSet()
+    const vague = evaluateText('根据审查指南的规定，本申请具备创造性。', ruleSet)
+    expect(vague.violations.some(violation => violation.ruleId === 'CON-COMP-0104')).toBe(true)
+    const precise = evaluateText('根据审查指南第二部分第一章4.3.1的规定，本申请具备创造性。', ruleSet)
+    expect(precise.violations.some(violation => violation.ruleId === 'CON-COMP-0104')).toBe(false)
+  })
+
   it('override only changes action, keeping name/check fields (field-level merge)', () => {
     const { ruleSet } = loadPatentFullRuleSet()
     const byId = new Map(ruleSet.rules.map(r => [r.id, r]))

@@ -31,6 +31,19 @@ describe('amendment-basis atom', () => {
     expect(out.amendment_basis_scope).toBe('未检测到修改后权利要求')
   })
 
+  it('正文提到修改但缺修改后权利要求段 → 不判定，不按不适用放行', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: '意见陈述：已将权利要求1中的“散热孔”修改为“散热口”。',
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out.amendment_basis_passed).toBe(false)
+    expect(violations(out)).toEqual([])
+    expect(out.amendment_basis_report).toContain('未执行')
+    expect(out.amendment_basis_scope).toBe('未找到修改后权利要求段（正文含修改表述）')
+  })
+
   it('修改后权项与原权项一致 → 通过', async () => {
     const out = await handler.execute({
       state: {

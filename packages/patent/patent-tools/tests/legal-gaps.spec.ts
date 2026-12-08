@@ -148,6 +148,31 @@ describe('legal-gaps 原子', () => {
     expect(items.find(item => item.id === 'claim-lint')?.status).toBe('not-assessed')
   })
 
+  it('答复清单：缺修改后权利要求段时 A33 记未评估，不按不适用放行', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'oa-response',
+        response_check_report: '答复规范检查：通过',
+        response_check_passed: true,
+        response_check_unevaluated: [],
+        response_concision_report: '答复表达质量检查：通过',
+        response_concision_passed: true,
+        amendment_basis_report: '修改依据检查（A33）：未执行（正文提到修改，但未找到修改后权利要求段）',
+        amendment_basis_passed: false,
+        amendment_basis_scope: '未找到修改后权利要求段（正文含修改表述）',
+        adversary_review_report: '论证强度：充分；整体置信度：80.0%',
+        adversary_review_passed: true,
+        claim_lint_report: '检查对象：本次修改后的权利要求\n结论：通过',
+        claim_lint_passed: true,
+      },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'amendment-basis')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'block',
+    })
+  })
+
   it('答复清单：换位审查未通过记为 warn 项，不翻转 legal_gaps_passed（#653）', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
@@ -336,7 +361,7 @@ describe('legal-gaps 原子', () => {
     expect(items.find(item => item.id === 'evidence')).toMatchObject({
       status: 'failed',
       severity: 'block',
-      provision: '审查指南第四部分第三章4.3.2',
+      provision: '审查指南第四部分第三章4.3.1、4.3.2、4.3.3',
     })
     expect(items.find(item => item.id === 'novelty')?.status).toBe('passed')
     expect(items.find(item => item.id === 'inventiveness')?.status).toBe('passed')

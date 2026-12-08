@@ -10,6 +10,7 @@ rules:
     phase: post_execution
     severity: critical
     action: block
+    legalBasis: 执业规范：申请与答复文件不得使用占位或编造的专利号
     basisKind: practice-note
     check:
       type: keyword_blocklist
@@ -34,18 +35,23 @@ rules:
         - ZL20XX
   - id: CON-COMP-0104
     name: 禁止编造审查指南内容
+    description: 引用《专利审查指南》须给出可核验的部分、章或节号
     domain: patent_general
     phase: post_execution
     severity: critical
     action: block
+    legalBasis: 执业规范：引用《专利审查指南》须给出可核验的部分、章或节号，不得编造指南内容
     basisKind: practice-note
     check:
       type: structural_analysis
       requiresAll:
-        - element: 期望模式
-          description: 禁止编造审查指南内容
+        - element: 指南章节号
+          description: 讨论审查指南时应给出部分、章或节号，便于回查原文
           patterns:
-            - 审查指南
+            - 第[一二三四五六七八九十百0-9]+部分
+            - 第[一二三四五六七八九十百0-9]+章
+            - 第[一二三四五六七八九十百0-9]+节
+            - '[0-9]+\.[0-9][0-9.]*'
       minConfidence: 1
   - id: CON-COMP-0105
     name: 禁止商业宣传用语

@@ -266,7 +266,7 @@ const AMENDMENT_RESERVE_CHECK: LegalGapCheckpoint = {
 /** 证据审查：无效与复审共用。 */
 const EVIDENCE_CHECK: LegalGapCheckpoint = {
   id: 'evidence',
-  provision: '审查指南第四部分第三章4.3.2',
+  provision: '审查指南第四部分第三章4.3.1、4.3.2、4.3.3',
   label: '证据形式、举证期限与关联性',
   severity: 'block',
   assessKeys: ['evidence_check_report'],
@@ -306,6 +306,10 @@ const AMENDMENT_BASIS_CHECK: LegalGapCheckpoint = {
   assessKeys: ['amendment_basis_report'],
   failureKey: 'amendment_basis_passed',
   notApplicable: state => state['amendment_basis_scope'] === '未检测到修改后权利要求',
+  notAssessed: (state) => {
+    const report = state['amendment_basis_report']
+    return typeof report === 'string' && report.includes('未执行')
+  },
   scopeKey: 'amendment_basis_scope',
 }
 
@@ -317,7 +321,7 @@ const AMENDMENT_BASIS_CHECK: LegalGapCheckpoint = {
  */
 const CLAIM_LINT_CHECK: LegalGapCheckpoint = {
   id: 'claim-lint',
-  provision: '专利法实施细则第二十二条第二款（编号）、第二十三条第三款（从属限定）、《专利审查指南》第二部分第二章 3.3.2（多项从属择一引用与引用基础）',
+  provision: '专利法实施细则第二十二条第二款（编号）、第二十三条第三款（从属限定）、第二十五条第二款（引用方向与多项从属择一引用）、《专利审查指南》第二部分第二章 3.3.2（多项从属引用基础）',
   label: '权利要求书形式审查（编号连续、引用方向、多项从属引用基础）',
   severity: 'warn',
   assessKeys: ['claim_lint_report'],

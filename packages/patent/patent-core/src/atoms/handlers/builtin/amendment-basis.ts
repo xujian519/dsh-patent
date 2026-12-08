@@ -56,6 +56,29 @@ const CLAIM_HEADING =
 const CLAIM_HEADING_PREFIX =
   /^(?:#{1,6}\s*)?(?:修改后(?:的)?)?(?:独立)?权利要求(?:书)?(?:全文)?\s*[:：]\s*(.+)$/
 
+/**
+ * 答复正文提到修改的表述。缺「修改后权利要求」段时，只有完全没有这些表述
+ * 才能把 A33 记为不适用；否则修改是否超范围无从核对，不能放行。
+ */
+const AMENDMENT_INDICATION = /(?:修改|补正|删除|替换|改[成正]|将权利要求\s*\d+|权项\s*\d+)/
+
+/** 明确表示「没有修改」的表述；判定修改迹象前先剔除。 */
+const NO_AMENDMENT_PHRASE =
+  /(?:未|没有|无需|并未|未曾|未作|未进行|不)(?:对[^。；]{0,20})?(?:修改|补正|删除|替换|改[成正])/g
+
+/**
+ * 答复正文是否提到修改。
+ * @param text - 答复正文。
+ * @returns 存在未被否定的修改表述时为 true。
+ */
+function mentionsAmendment(text: string): boolean {
+  const body = text
+    .split('\n')
+    .filter(line => !CLAIM_HEADING.test(line.trim()) && !CLAIM_HEADING_PREFIX.test(line.trim()))
+    .join('\n')
+  return AMENDMENT_INDICATION.test(body.replace(NO_AMENDMENT_PHRASE, ''))
+}
+
 /** 权利要求段之后的结构性标题（Markdown 标题、编号标题、分隔线）。 */
 const SECTION_MARKER =
   /^(?:#{1,6}\s+.+|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十]+[)）].*|[-*_]{3,})$/
@@ -432,6 +455,15 @@ export class AmendmentBasisHandler implements StageHandler {
 
     const section = extractClaimsSection(amended.text)
     if (section === undefined) {
+      if (mentionsAmendment(amended.text)) {
+        return {
+          amendment_basis_report:
+            '修改依据检查（A33）：未执行（答复正文提到修改，但未找到“修改后权利要求”段，无法核对修改是否超范围；请补出修改后权利要求全文）',
+          amendment_basis_passed: false,
+          amendment_basis_violations: [],
+          amendment_basis_scope: '未找到修改后权利要求段（正文含修改表述）',
+        }
+      }
       return {
         amendment_basis_report:
           '修改依据检查（A33）：通过（未检测到“修改后权利要求”段，视为未修改权利要求，A33 不适用）',

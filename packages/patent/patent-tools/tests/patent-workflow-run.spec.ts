@@ -1339,7 +1339,7 @@ describe('patent_workflow_run', () => {
     expect(blocked).toBeDefined()
     expect(blocked!.degraded).toBe(false)
     expect(blocked!.output).toContain('未通过')
-    expect(blocked!.output).toContain('审查指南第四部分第三章4.3.2')
+    expect(blocked!.output).toContain('审查指南第四部分第三章4.3.1、4.3.2、4.3.3')
 
     const passed = await runWithEvidence([exhibit])
     expect(passed).toBeDefined()

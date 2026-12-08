@@ -121,7 +121,38 @@
 | KN-12 | `install.ts:37-56` vs `:132-134` | chunk 压缩无事务，14 万行逐条提交；同文件前缀列写入有事务并写明 fsync 理由 |
 | KN-15 | `wiki-card-loader.ts:152,400-440`；README:2,86 | 只读 seam 首次检索写 `.wiki-meta.json`，与 README 的 read-only 承诺冲突 |
 
-## 6. P3 索引（64 条，按槽分组）
+## 6. 第 2 轮：测试质量（143 文件 / 35,080 行）
+
+| 槽 | 范围 | 文件 | 行数 | P0 | P1 | P2 | P3 | 合计 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| S1 | `patent-document/tests` | 27 | 5,972 | 0 | 1 | 7 | 7 | 15 |
+| S2 | `patent-rule/tests` | 31 | 8,133 | 0 | 1 | 5 | 9 | 15 |
+| S3 | `patent-law/tests` + `patent-deadline/tests` | 28 | 7,032 | 0 | 0 | 3 | 8 | 11 |
+| S4 | `patent-knowledge/tests` + `patent-data/tests` | 38 | 7,781 | 0 | 1 | 8 | 5 | 14 |
+| S5 | `patent-filing/tests` | 19 | 6,162 | 0 | 0 | 2 | 13 | 15 |
+| **合计** | | **143** | **35,080** | **0** | **3** | **25** | **42** | **70** |
+
+测试轮无 P0。3 条 P1：
+
+| ID | 文件:行 | 症状 |
+|---|---|---|
+| W3R2-S1-01 | `patent-document/tests/invalidation-grounds-render.spec.ts:92`；`grounds-section.spec.ts:27-31` | 把畸形法律标题「不具备不清楚」「不具备修改超范围」写成精确期望，修复渲染器会先撞红测试 |
+| W3R2-S2-01 | `patent-rule/tests/warn-context.e2e.ts:30-82` | 本包唯一真组合测试（Loader + 生产 profile）不在任何活跃 CI 车道执行 |
+| W3R2-S4-01 | `patent-knowledge/tests/case-law-search.spec.ts:143,149` | LIKE 与 prefix 两条路径的「排除法条行」只断言一个从未插入的 `d5`，实际该被排除的 `d6` 无人断言 |
+
+**P2 横向模式（25 条，按模式归并）**：
+
+1. **已知生产缺陷在测试侧零防线**：空续页（`draft-skeleton.spec.ts`）、表单双页码（`draft-schema-conformance.spec.ts` 只有 `'第 '` 恒真 marker）、`citator` 的 `supersededBy ∉ versions` fail-open（只测 `versions === []`）、`docx-media` 解压上限（只有正常/非 ZIP/缺失三例）、`generatedBy.tool` 与非原子写（`delivery-manifest.spec.ts`）、`patent-cache` 共享 in-flight 取消（`patent-cache.spec.ts`）、`KgStore` 无运行期 FTS 降级（`kg-store.spec.ts`）。
+2. **恒真/自指断言**：配额表自比较（`draft-schema-conformance.spec.ts:147-157`）；`rule-parity.spec.ts:129-133` 比较两个结构不相交的词汇域；缓存复用只断言"结果相同"（`kg-store/case-law/wiki-card-loader` 三处）。
+3. **替身不检查入参**：`delivery-verification.spec.ts` 的审批替身永远批准且丢弃 request；`figure-evidence.spec.ts:207-218` 的 `figureNumber` 转发断言读的是 artifact 自带值。
+4. **弱判据被固化为契约**：`verify-deliverable.spec.ts:325-348`（证据文件存在即「满足」）；`output-gate.spec.ts:64-69` 与 `rule-pack.spec.ts:361-368`（零规则集 → 静默放行）；`patent-cache.spec.ts:194-198`（`maxEntries:0` 仍缓存 1 条）。
+5. **并发/资源**：`template-resolver.spec.ts:49-58` 把受版本管理的资产改名再改回，窗口内并发读者会 ENOENT，中断后留下 `.bak`；`figureless-filing-real-engine.e2e.ts` 在模块顶层 `mkdtempSync`、清理在 `describe.skipIf` 内。
+6. **真实引擎/真实 seam 无车道**：`filing-engine.e2e.ts`、`figureless-filing-real-engine.e2e.ts`、`cnipr-live.e2e.ts`、`patsnap-live.e2e.ts` 都只在 `.github/workflows-disabled/e2e.yml` 或非阻塞的 built-artifact 车道；`patent-data` 的生产默认 `SubprocessEgoSpawnRunner × LocalSubprocessRuntime` 从未被真正 spawn。
+7. **死亡代码由测试维持**：`legal-row-mapper.spec.ts` 是 `legal/row-mapper.ts` 的唯一消费者；`kg-search.perf.ts` 无断言且不被任何 vitest 配置收集。
+
+**已补强的一处**：S3 指出我刚修的 P0 在补偿期限分支只断言 `rawDueDate`；已补 `dueDate`/`rolledForward`/`calendarCaveat` 三行，并把日历覆盖收到 2044，使 `2045-01-15`（周日、未覆盖年）能真正区分 `omit` 与 `apply`。用变异验证：把 `'omit'` 改回 `'apply'` 后该用例失败，恢复后全绿。
+
+## 7. P3 索引（64 条，按槽分组）
 
 - **S1 patent-rule（5）**：PR-11 覆盖补丁对 base 规则不生效（`patent-compliance.ts:392-403`）；PR-12 三处模块级可变缓存无上限无失效（`RuleEngine.ts:36-49,411-428`、`citation-gate.ts:39-45`）；PR-13 入口 110 导出中 86 个无导入者、`process().text` 无消费者（`index.ts:107-222`）；PR-14 四个文件超 500 行/10 导出（`index.ts` 664/95、`RuleLoader.ts` 840/15）；PR-15 电学规则集拼接无去重、不应用覆盖（`patent-compliance.ts:135-147`）。
 - **S2 patent-law / patent-deadline（14）**：DL-04 字面量条目 id（`report.ts:185-186`）；DL-05 OA 月数依据引到起算节（`statutes-data.ts:124,142`）；DL-06 `PeriodError` 非 HarnessError、无 `@throws`（`period.ts:21-29`）；DL-07 PCT 30 个月算两次（`deadline-entries.ts:180-185,407-411`）；DL-08 送达模式默认电子、邮寄会早 15 天（`delivery.ts:70-72`）；DL-10 期限包 10 个导出仅测试消费（`index.ts:20-85`）；DL-11 caveat 单行无上限（`report.ts:137-141`）；LAW-02 `patentDeadline` 服务零消费者（`service.ts`、`index.ts:107-114`）；LAW-03 `asOf` 全链未用（`citator.ts:84,226`、`rule-lock.ts:131-136`）；LAW-04 `queryDiffBetween` 名不副实（`lineage.ts:175-190`）；LAW-05 `versions` 顺序依赖资产声明（`baseline.ts:235-255`）；LAW-06 两处可证 `as`（`verify.ts:393`、`baseline.ts:83`）；LAW-07 `statutes.ts` 转发类型文件运行值（`statutes.ts:43`）；LAW-08 法包 8 个导出无生产消费者（`index.ts:85-104`）。
@@ -129,7 +160,7 @@
 - **S4 patent-filing / patent-data（7）**：S4-018 `build-patent-filing.ts:120-143` 两段 JSDoc 错位；S4-019 `renderBuildResult` warnings 无上限（`:110`）；S4-020 不可见块正则遇同名嵌套截断（`svg-caption.ts:15`）；S4-021 `SerialQueue` 无上限/取消/超时（`serial-queue.ts:16-26`）；S4-022 忽略磁盘上的 `generatedBy.tool`（`delivery-manifest.ts:192-195`）；S4-023 `PATSNAP_*_CODES` 无消费者（`types.ts:363-383`）；S4-024 `deliveryPdf` 同目录判定与 outputDir 的 cwd 基准不同（`engine.ts:454-462`）。
 - **S5 patent-knowledge（22）**：KN-09 五个纯再导出 shim（`shared/fts.ts`、`fts-search.ts`、`keywords.ts`、`legal/validity.ts`、`legal/keywords.ts`）；KN-13 `verifyComponents` 句柄未 finally、验证在提交后（`install.ts:288-309`）；KN-14 `dropped` 记录的是请求而非实际删除（`install.ts:190-195`）；KN-16 符号链接无环保护且失败后每次检索重试（`wiki-card-loader.ts:340-355`）；KN-17 `.wiki-meta.json` 的 `relativePath` 直接 `join`（`:302,378`）；KN-18 NULL 穿透 `number`（`corpus-info.ts:44-46`）；KN-19 正文缓存是 FIFO（`wiki-card-loader.ts:295-311`）；KN-20 `getByIds` 无分块（`knowledge-law-search.ts:311-339`）；KN-21 坏 gzip 静默落 utf8（`chunk-compression.ts:49-62`）；KN-22 同一情形两种降级（`knowledge-fts.ts:15` vs `:14`）；KN-23 `snippet` 文档与实现不符（`legal/types.ts:49-54`）；KN-24 `parseArgs` 在 try 外（`bin.ts:15-27`）；KN-25 裸 catch 吞错无日志（`schema-introspector.ts:96`）；KN-26 候选路径不区分文件/目录、不展开 `~`（`config.ts:28-38`）；KN-27 ENOENT 未包装（`corpus-info.ts:55`）；KN-28 构造期全表 COUNT（`kg-store.ts:138-156`）；KN-29 14/29 文件缺 `@module`；KN-30 `getById` 不过滤 `doc_type`（`case-law-search.ts:239-246`）；KN-31 `pragma_table_info` 依赖字面量约定（`install.ts:66-79`）；KN-32 截断后缀造成超限、标题含路径分隔符（`wiki-card-loader.ts:443-451`）；KN-33 严格模式在 SQL LIMIT 后过滤（`knowledge-law-search.ts:436-446`）；KN-34 `search_prefix` 命名误导（`install.ts:114-144`）。
 
-## 7. 跨槽重复与横向线索
+## 8. 跨槽重复与横向线索
 
 本轮被两个以上槽独立命中的问题：
 
@@ -138,7 +169,7 @@
 3. **两份权威**：S3-004（OA 配额双写）、S1 PR-03/PR-15（规则集三条加载路径、base 与 patent 两份资产）、KN-05（两个 `toRecord`）、KN-10（两个 `expandNeighbors`）、DL-03/XP-003（超期月数）。
 4. **门禁执行对象错位**：PR-01（已修）、PR-02（digest 绑定只覆盖一种模板）、S4-002（已修）。门禁"装着但在另一层判定"是本轮最集中的失效模式。
 
-## 8. 待外部核实（不是代码缺陷）
+## 9. 待外部核实（不是代码缺陷）
 
 1. **2027 年节假日安排**：`assets/work-calendar/cn-holidays.yaml` 声明国办发明电〔2026〕10 号，只做了内部一致性核对；需联网核对文号与日期。2027 年内所有顺延结论依赖它。
 2. **判例 FTS 是否索引 `documents.title`**（KN-03 前提）：需真实库上跑一次"仅标题命中"对照。

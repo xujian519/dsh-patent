@@ -150,7 +150,7 @@
 
 ## W3 批次（集成包，第一轮 src 深审）
 
-完整索引见 `reports/patent-quality-w3-integrations.md`（P2 45 条、P3 64 条）。本节登记 P0/P1。
+完整索引见 `reports/patent-quality-w3-integrations.md`（源码轮 P2 45 条、P3 64 条；测试轮 70 条见该文件第 6 节）。本节登记 P0/P1。
 
 | ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
 |---|---|---|---|---|---|---|
@@ -164,6 +164,9 @@
 | W3R1-S4-004 | patent-data/src/cnipr-receipt.ts:388-425 | 静默错误 | 页面文本未取到时产出零记录成功条目；消费方不读 `item.error` | P1 | S | open |
 | W3R1-S4-005 | patent-data/src/patent-cache.ts:43-70 | 并发契约 | in-flight 合并共享第一个调用方的取消与期限 | P1 | M | open |
 | W3R1-S4-006 | patent-filing/src/filing/engine.ts:63-64,300-303 | 结果边界 | 引擎失败消息内联最多 4 MB stdout/stderr | P1 | S | open |
+| W3R2-S1-01 | patent-document/tests/invalidation-grounds-render.spec.ts:92；grounds-section.spec.ts:27-31 | 固化缺陷 | 畸形法律标题「不具备不清楚」「不具备修改超范围」被写成精确期望 | P1 | S | open |
+| W3R2-S2-01 | patent-rule/tests/warn-context.e2e.ts:30-82 | 门禁失效 | 本包唯一真组合测试不在任何活跃 CI 车道执行 | P1 | M | open |
+| W3R2-S4-01 | patent-knowledge/tests/case-law-search.spec.ts:143,149 | 恒真断言 | LIKE/prefix 的「排除法条行」只断言从未插入的 `d5`，真正该排除的 `d6` 无断言 | P1 | S | open |
 
 ## 跨包线索
 

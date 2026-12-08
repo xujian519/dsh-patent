@@ -354,7 +354,7 @@ describe('statutory deadline set', () => {
   })
 
   it('extends the term and its fee years by a granted compensation period', () => {
-    const options = { calendar: plainCalendar(2019, 2046), reminderLeadDays: 30 }
+    const options = { calendar: plainCalendar(2019, 2044), reminderLeadDays: 30 }
     const query: DeadlineQuery = {
       ...invention,
       authorizationPublicationDate: date('2026-09-01'),
@@ -363,8 +363,12 @@ describe('statutory deadline set', () => {
     }
     expect(find(query, 'patent-term', options)).toMatchObject({
       rawDueDate: '2045-01-15',
+      // 2045-01-15 是周日：期满终止日不顺延，也不因未覆盖年份产生告警。
+      dueDate: '2045-01-15',
+      rolledForward: false,
       label: '专利权期限届满（20年+期限补偿5年，自申请日起算）',
     })
+    expect(find(query, 'patent-term', options)?.calendarCaveat).toBeUndefined()
     expect(find(query, 'annual-fee-25', options)).toBeDefined()
     expect(find(query, 'annual-fee-26', options)).toBeUndefined()
   })

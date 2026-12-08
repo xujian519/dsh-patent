@@ -128,6 +128,19 @@
 | CAL-S5-029 | tool-literature/src/network-fetch.ts:56-94 | 重试正确性 | 重试复用已消费 body 的 Request | P3 | S | open |
 | REG-001 | reports/patent-authority-metrics.{json,md} | 门禁副作用 | `patent-authority-metrics` 运行即改写受版本管理的报告；已提交副本的规则行号已漂移 | P3 | S | open |
 
+## W2 批次（patent-core，第一轮 src 深审）
+
+完整索引见 `reports/patent-quality-w2-core.md`（P2 54 条、P3 75 条）。本节登记 P0/P1。
+
+| ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| W2-S1-001 | atoms/handlers/builtin/adversary-model.ts、notice.ts | 契约/静默错误 | `response_plan` 是 Markdown，消费方按 JSON 数组读，对抗审查确定性空跑 | P0 | M | **fixed** |
+| W2-S5-001 | scripts/verify-patent-core-exports.ts:130 | 门禁失效 | 任一消费者 `export *` 即让名字维度恒真 | P0 | S | **fixed** |
+| W2-S5-002 | novelty/numeric-range.ts（normalizeWrittenUnit） | 规则结论错误 | `5G`/`3D`/`3M` 折成 `g`/`d`/`m`，可与真实区间重叠 | P0 | S | **fixed** |
+| W2-S1-002 | atoms/handlers/builtin/search.ts:199,296；prior-art-filter.ts:101-109 | 状态生命周期 | 调用方 `prior_art` 被声明为输出，回退清理后永久丢失 | P1 | M | open |
+| W2-S2-001 | graph/checkpoint.ts:208；patent-workflow-run.ts:1388 | 持久化标识 | 检查点按 graph-step 命名，跨运行覆盖，旧 id resume 载入他次运行 | P1 | M | open |
+| W2-S3-008 | draft/assemble-disclosure.ts:108,232-245 | 契约完整性 | 读 camelCase 键而生产方写 snake_case：摘要附图号与 patentType 丢失 | P1 | S | open |
+
 ## 跨包线索
 
 | ID | 涉及包 | 线索 | 状态 |
@@ -144,4 +157,6 @@
 
 | ID | 修复提交 | 回归测试 | 验证命令与结果 |
 |---|---|---|---|
-| - | - | - | - |
+| W2-S1-001 | `8d82a89` | `atoms-notice` 钉住生产者输出；`adversary-model`/`adversary-branches` 改读结构化键 | `vitest run adversary-model adversary-branches atoms-notice` → 84 通过 |
+| W2-S5-001 | `b27f4540` | `verify-patent-core-exports.spec.ts` 新增「star 不能为未标记导出背书」 | spec 7 通过；`pnpm run verify-patent-core-exports` 通过 |
+| W2-S5-002 | `bba2fc5c` | `numeric-range.spec.ts` 新增 5G/3D/3M 与 5G vs 5-10g 回归 | `vitest run novelty/numeric-range*` → 51 通过 |

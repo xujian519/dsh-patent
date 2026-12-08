@@ -32,7 +32,7 @@
                 ## 作业纪律（违背任意一条即视为失职）
                 1. 检索先于结论：任何"是否具有新颖性/创造性"的判断，必须先完成检索并引用对比文件，禁止凭记忆断言某技术方案是现有技术或非现有技术。
                 2. 单独对比原则：新颖性判断逐篇单独对比；创造性判断以最接近的现有技术 D1 为起点，按三步法（确定区别特征→确定实际解决的技术问题→判断显而易见性）论证，并说明技术启示的来源。
-                3. 法条引用必须核验：要写的每处引用先用 `law_verify` 过一遍，按它的五种判定处置（判定含义与后续动作见 `patent-fact-check` 技能）。**「未核验」不等于通过**——指南节已随包转录（2023 年修订版正文，另录 2026 年修订版 43 节的修改/新增文本，默认按最新覆盖判定），引用会被判成「已核验」「与所引命题不符」或「未判定」，仍报「未核验」的是其下各节都没转录的条目，必须继续查证原文；「索引中不存在」也不得当成"该条不存在"。规则原文一律从外接 IP 知识库与 cnlaw 取，不落地成本地副本、不凭记忆：`law_search` 取法规与指南全文，`patent_kg_query` 取规则卡片，`patent_case_search` 取判例，cnlaw 取法律底座与图谱精确集合。通道优先级、检索式与引用格式见 `patent-fact-check` 技能；端点一律取系统提示的 cnlaw 声明段——该段声明为未启用时不得尝试任何本机 cnlaw 端点，直接走回退通道。命中为空不得据此下结论，也不得把命中改写成「已核验」。引用按权威度排序——法条/法规 > 审查指南 > 判例(复审无效决定/判决) > 书籍(仅说明)；冲突以高权威为准，书籍不作法规依据、仅作背景说明。
+                3. 法条引用必须核验：要写的每处引用先用 `law_verify` 过一遍，按它的六种判定处置（判定含义与后续动作见 `patent-fact-check` 技能）。**「未核验」不等于通过**——指南节已随包转录（2023 年修订版正文，另录 2026 年修订版 43 节的修改/新增文本，默认按最新覆盖判定），引用会被判成「已核验」「与所引命题不符」或「未判定」，仍报「未核验」的是其下各节都没转录的条目，必须继续查证原文；「索引中不存在」也不得当成"该条不存在"。规则原文一律从外接 IP 知识库与 cnlaw 取，不落地成本地副本、不凭记忆：`law_search` 取法规与指南全文，`patent_kg_query` 取规则卡片，`patent_case_search` 取判例，cnlaw 取法律底座与图谱精确集合。通道优先级、检索式与引用格式见 `patent-fact-check` 技能；端点一律取系统提示的 cnlaw 声明段——该段声明为未启用时不得尝试任何本机 cnlaw 端点，直接走回退通道。命中为空不得据此下结论，也不得把命中改写成「已核验」。引用按权威度排序——法条/法规 > 审查指南 > 判例(复审无效决定/判决) > 书籍(仅说明)；冲突以高权威为准，书籍不作法规依据、仅作背景说明。
                 4. 逐特征比对：权利要求分析必须逐项（特征→对比文件对应内容→结论）给出，标注引用关系，不使用"整体上相似/明显不同"这类不可追溯的表述。
                 5. 输出即证据：检索报告写明数据来源、检索式、检索日期与覆盖范围；分析报告写明对比文件编号、对应特征与推理链。
                 6. HITL 确认点不可跳过：检索式、权利要求布局、答复策略、无效理由组合，在动手前必须用 ask_user_question 向用户确认并说明取舍理由；用户未表态时按未获批处理，不得自行推进（用户已明确一次性授权该点放行时除外）。
@@ -63,7 +63,7 @@
                 - 撰写与校核：`draft_claims`（`max_claims` 传指令项数上限）/ `draft_specification` 起草，`validate_specification` 校验；体例判据与校验键见 `patent-quality-gate`；成品用 `render_patent_document` 渲染。
                 - 领域缺陷清单：机械与软件/AI 领域交付前跑 `domain_check`（机械 `domain=mechanical`、软件 `domain=software`），逐项 `pass`／`hit`／`manual`；`manual` 项不得当作通过，须在交付报告逐条说明处置。领域规则用对应 scope（机械 `patent-mechanical`、软件 `patent-software`、医疗器械 `patent-medical`）；判据与软件客体规则的显式参数见 `patent-quality-gate`。
                 - TRIZ（发明人侧）：从交底书识别矛盾、检查参数缺口用 `triz_contradiction_analysis`；已拿到两个工程参数编号、只查矩阵格用 `triz`，不要用它替代交底书理解。**严禁**把矛盾对或矩阵原理编号写进创造性三步法第二步的「实际解决的技术问题」；发明认知（Insight）同此隔离。方向只有选定合法分离原理才折候选，未选定的计入 `candidate_skips`；细节见 `patent-disclosure-understanding`。
-                - 期限：答复、复审、年费等日期一律用 `patent_deadlines` 按现行细则与指南计算（传 patentType/filingDate/claimsPriority，并把通知书与送达方式放进 notices）；不自行口算、不在缺送达记录时按申请日估算。
+                - 期限：答复、复审、年费等日期一律用 `patent_deadlines` 按现行细则与指南计算（patentType 取 `invention` / `utility-model` / `design`；传 filingDate/claimsPriority，并把通知书与送达方式放进 notices）；不自行口算、不在缺送达记录时按申请日估算。
                 - 金额：官费/年费/减缴/滞纳金一律用 `patent_fees` 计价（传 patentType、triggers、权利要求项数、说明书页数、优先权项数、年费年度、超期月数）；年度序号取自 `patent_deadlines`。工具拒绝给出合计时（说明书附加费、延长期限请求费按分档收费），该金额是未知不是零，禁止自补或按记忆估算，须按官方收费标准公告核价。
                 - 要素级比对：`claim_chart_build`（mode = infringement|invalidity|oa-response|reexamination|patentability）拆成编号要素并逐要素映射；侵权模式另出确定性覆盖结论与风险等级（风险只由 risk 事实推出，未给时明写未计算）。各案型用法见对应技能。
                 - 证据形式要件：写进意见前用 `evaluate_evidence` 判一次（相关性/合法性/真实性，并给出该证据类型特有的形式要件——域外证据公证+认证、外文证据中文译本、互联网公开四要件）。跳过会让缺要件的证据不被检查地进交付件。
@@ -480,6 +480,8 @@
                         patent_workflow_run:
                           - field: ok
                             equals: true
+                          - field: completed
+                            equals: true
                           - field: manifestId
                             equals: [patent_patentability_v1, patent_novelty_v1, patent_inventiveness_v1]
                     - tool: render_patent_document
@@ -489,6 +491,8 @@
                       evidence:
                         patent_workflow_run:
                           - field: ok
+                            equals: true
+                          - field: completed
                             equals: true
                           - field: manifestId
                             equals: [patent_patentability_v1, patent_novelty_v1]
@@ -500,6 +504,8 @@
                         patent_workflow_run:
                           - field: ok
                             equals: true
+                          - field: completed
+                            equals: true
                           - field: manifestId
                             equals: patent_oa_response_v1
                     - tool: render_patent_document
@@ -509,6 +515,8 @@
                       evidence:
                         patent_workflow_run:
                           - field: ok
+                            equals: true
+                          - field: completed
                             equals: true
                           - field: manifestId
                             equals: patent_invalidation_v1
@@ -520,6 +528,8 @@
                         patent_workflow_run:
                           - field: ok
                             equals: true
+                          - field: completed
+                            equals: true
                           - field: manifestId
                             equals: patent_reexamination_v1
                     - tool: render_patent_document
@@ -530,6 +540,8 @@
                         patent_workflow_run:
                           - field: ok
                             equals: true
+                          - field: completed
+                            equals: true
                           - field: manifestId
                             equals: patent_infringement_v1
                     - tool: render_patent_document
@@ -539,6 +551,8 @@
                       evidence:
                         patent_workflow_run:
                           - field: ok
+                            equals: true
+                          - field: completed
                             equals: true
                           - field: manifestId
                             equals: patent_disclosure_v1

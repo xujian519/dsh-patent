@@ -223,7 +223,7 @@
 | W5-S3-01 | patent-tools/src/figure/section-diagram.ts:532-533 | 资源耗尽 | `spacingMm` 无下界/总量上限，可产生 1e8 次循环 | P1 | S | open · W2-09 |
 | W5-S4-02 | patent-tools/src/tool/patent-workflow-run.ts:1405-1424 | 状态注入 | 恢复检查点不校验 `graphId`，跨图恢复可注入外来状态 | P1 | S | fixed（W1） |
 | W5-S4-03 | patent-tools/src/tool/patent-workflow-run.ts:929-948 | 结果边界 | 取消丢运行记录与恢复点，裸 `WorkflowError` 逃出 | P1 | M | open · W2-01 |
-| W5-S4-04 | patent-tools/src/tool/patent-workflow.ts:231-244 | 门禁失效（近 P0） | recap 把审批门当普通阶段，模型自报文本即可 `completed` | P1 | S | open · W1-19 |
+| W5-S4-04 | patent-tools/src/tool/patent-workflow.ts:231-244 | 门禁失效（近 P0） | recap 把审批门当普通阶段，模型自报文本即可 `completed` | P1 | S | open · W1-19（已裁决：拒绝含门 recap；待实现） |
 | W5-S5-02 | patent-tools/src/tool/figure-panels.ts:303,310 | 交付文本 | 面板合并标号表不去重，共享组件重复列举 | P1 | S | open · W2-10 |
 | W5-S5-03 | patent-tools/src/tool/generate-structure-figure.ts:315-344 | 错误交付 | 复用键漏 `rotate_deg`/`figure_count`，FIG.1 缺图号 | P1 | S | open · W2-11 |
 | W5-S7-01 | patent-tools/src/tool/matter-log-append.ts:241-254,397 | 留档断链 | 空白/`—` 产物路径通过校验，条目解析器看不见 | P1 | S | open · W2-21 |
@@ -293,16 +293,16 @@
 | W6-S4-02 | `patent-core/src/graph/checkpoint.ts:191-225` | 恢复身份 | 图检查点恢复不比较 `graphId`，异构 checkpoint 可静默驱动另一张图 | P1 | S | fixed（W1） |
 | W6-S4-03 | `patent-workflow/src/workflow.ts:337,647,673-727` | 契约 | 取消以抛错结束，已完成阶段的付费产出与恢复点一并丢弃（既有契约） | P1 | S/M | open · W2-01（待裁决） |
 | W6-S4-05 | `patent-workflow/src/workflow.ts:202-231` | 证据可审计 | 续跑用新 `input` 配旧上游产出，证据账本与新摘要矛盾且不报错 | P1 | S | fixed（W1） |
-| W6-S4-06 | `patent-tools/src/tool/internal/workflow-helpers.ts:351-358` | 成本 | 恢复点仅在 `approvalGrants` 非空时读取，而 preset 拒绝 `approveStageIds`：生产配置下恢复协议是死代码 | P1 | S | open · W1-19 |
+| W6-S4-06 | `patent-tools/src/tool/internal/workflow-helpers.ts:351-358` | 成本 | 恢复点仅在 `approvalGrants` 非空时读取，而 preset 拒绝 `approveStageIds`：生产配置下恢复协议是死代码 | P1 | S | open · W1-19（已裁决：新增无放行续跑；待实现） |
 | W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | fixed（W1） |
 | W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | open · W2-01 |
-| W6-S7-01 / W6-S8-01 | `patent-teams/src/members.ts:81-103`；`task-ops.ts:619-659` | 门禁执行点 | 成员持 `write`/`edit`/`bash` 且状态目录在 workspace 内，可直接改 `team.json` 绕过 attempt 能力与质量门禁；测试还把该能力面钉成契约 | P1 | M | open · W1-21（超时间盒） |
+| W6-S7-01 / W6-S8-01 | `patent-teams/src/members.ts:81-103`；`task-ops.ts:619-659` | 门禁执行点 | 成员持 `write`/`edit`/`bash` 且状态目录在 workspace 内，可直接改 `team.json` 绕过 attempt 能力与质量门禁；测试还把该能力面钉成契约 | P1 | M | open · W1-21（已裁决：默认移出 workspace；待实现） |
 | W6-S11-01 | `docs/persistence-changes/2026-11-22-v023-alpha1-sync.md:30`；`2026-11-24-session-auto-resume-source.md:30` | 跨域门禁 | 两记录对 4 个根声明同一 `previous`，`verify-persistence-changes` 报 fork、`doc-sync` 红；分支起点即存在 | P1 | S | open · W1-25（交合并 owner） |
 | W6-S11-03 | `patent-workflow/src/workflow-store.ts:209-278` | 持久化契约 | `parseWorkflowRunResult` 不读 `planId`，载入即丢 | P1 | S | fixed（W6） |
 | W6-S11-04 | `patent-teams/src/event-types.ts:62,87` | 持久化契约 | 落盘事件 `status` 声明为裸 `string`（同包已有闭集），增删状态值不改 digest、不触发登记 | P1 | S/M | open · W2-33（需后继记录） |
 | W6-S12-02 | `snapshots/session/patent-oa-chain/` | 回归基线 | 「暂停记录不被 recap 覆盖」在语料里零落点 | P1 | M | open · W3-21 |
 | W6-S12-03 | `snapshots/session/patent-oa-chain/cordis.yml` | 组合同源 | 审批门只钉「开关关闭」一侧，出厂 `approveStageGates: true` 形态零覆盖 | P1 | M | open · W3-22 |
-| W6-S12-04 | `snapshots/session/patent-oa-response/session.v4.jsonl:22` | 门禁语义 | recap 由模型自报「已人工确认」把审批门判完成，被钉成期望 | P1 | S/M | open · W1-19（随 S4-04 裁决） |
+| W6-S12-04 | `snapshots/session/patent-oa-response/session.v4.jsonl:22` | 门禁语义 | recap 由模型自报「已人工确认」把审批门判完成，被钉成期望 | P1 | S/M | open · W1-19（已裁决：拒绝含门 recap；待实现） |
 
 另修 P1：
 
@@ -362,9 +362,9 @@
 | W1-16 | W6-S4-05 | patent-workflow | S | 续跑用新 input 配旧上游产出，账本与摘要矛盾且不报错 |
 | W1-17 | W2-S1-002 | patent-core | M | prior_art 回退清理后永久丢失 |
 | W1-18 | W2-S2-001 / W5-S4-02 / W6-S4-02 | patent-core + patent-tools + patent-workflow | M | 检查点/恢复不校验 graphId 且按 graph-step 命名，跨图恢复可注入状态 |
-| W1-19 | W5-S4-04 / W6-S12-04 / W6-S4-06 | patent-tools + snapshots + patent-workflow | S/M | recap 把审批门当普通阶段；出厂配置下恢复协议是死代码 |
+| W1-19 | W5-S4-04 / W6-S12-04 / W6-S4-06 | patent-tools + snapshots + patent-workflow | S/M | recap 把审批门当普通阶段；出厂配置下恢复协议是死代码。2026-12-09 裁决见 `reports/patent-quality-w1-decisions.md`：拒绝含门 recap + 新增无放行续跑 |
 | W1-20 | W6-S5-01 | patent-workflow | M | 配了 figureApprovalIssuer 而无密钥时 receipt 不验签 |
-| W1-21 | W6-S7-01 / W6-S8-01 | patent-teams | M | 成员持 write/bash 可改 team.json 绕过能力与质量门禁 |
+| W1-21 | W6-S7-01 / W6-S8-01 | patent-teams | M | 成员持 write/bash 可改 team.json 绕过能力与质量门禁。2026-12-09 裁决：状态目录默认移出 workspace |
 | W1-22 | CAL-S4-002 | patent-fees | S | 无金额时仍报 applied: true、「已按减缴计算」 |
 | W1-23 | CAL-S5-001 | tool-literature | S | 运行时 import 的 dsh-util-values 只在 devDependencies |
 | W1-24 | CAL-S5-003 | tool-literature | M | 模型提供 URL 不限 scheme/host，不阻断私网 |

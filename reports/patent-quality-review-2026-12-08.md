@@ -200,7 +200,7 @@ W1 计划要求把未引用导出清单落盘为 `reports/patent-quality-dead-ex
 
 ## 9. 待裁决项
 
-这些问题需要产品/架构决策，不是缺陷修复：
+这些问题需要产品/架构决策，不是缺陷修复。2026-12-09 已裁决第 1 项（拒绝含审批门的 manifest 使用 recap）与 W1-21（团队状态目录默认移出 workspace），裁决与实现约束见 `reports/patent-quality-w1-decisions.md`。
 
 1. **recap 与审批门**（W1-19）：三种取向——默认拒绝带门 manifest、显式承认、仅加标记。当前 `patent_workflow` recap 用空 handler 注册表，审批门退化为普通阶段。
 2. **`legal_gaps_passed` 两态语义**（W1-08）：`block` 级「未评估」是否算通过。当前 fail-open。

@@ -318,8 +318,9 @@
                   # 并校验交付审批。缺少该服务时成文只能按 figureEvidenceGate 拒绝或提示。
                   provideFigureCapabilities: true
                   # 审批 receipt 的签发方身份；与 provideFigureCapabilities 配套。
-                  # 正式交付还应从模型不可读的部署环境注入 figureApprovalKey，
-                  # 让校验方拒绝手写或篡改的 figure_review 信封。
+                  # 签发方字符串模型读得到、也写得出，只有部署密钥能让 receipt 可信：
+                  # 正式交付必须从模型不可读的部署环境注入 figureApprovalKey。未注入时
+                  # record_figure_review 报 setup_required，校验方也不信任任何签发方。
                   figureApprovalIssuer: dsh-patent
                   # 检索多轮与覆盖度：首轮不达标才换查询重跑，3 轮是硬上限；
                   # 四维（关键词族/来源多样性/时间跨度/申请人）至少覆盖 2 维。

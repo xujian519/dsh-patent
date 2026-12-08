@@ -18,6 +18,7 @@ import {
   readNonEmptyString,
 } from '../llm-json.ts'
 import { APPROVAL_GRANTED_NODES_KEY } from '../atoms/index.ts'
+import { GraphEngineError } from './types.ts'
 import type { CheckpointStore, GraphCheckpoint, GraphRunResult, GraphState, RunOptions } from './types.ts'
 import { cloneState } from './state.ts'
 
@@ -197,6 +198,10 @@ export async function runGraphWithCheckpoints(
   opts: CheckpointedRunOptions,
 ): Promise<CheckpointedRunResult> {
   let lastCheckpointId: string | undefined
+  // 检查点 id 以「图-步」命名，同一案卷的第二次运行会覆盖第一次。首次保存发现 id
+  // 已存在时切换到本次运行专属前缀；旧记录保持可寻址，旧 id 恢复不会读到本次状态。
+  let idPrefix = opts.graphId
+  const runTag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
   const checkpointingOpts: RunOptions = {
     ...(opts.provider !== undefined ? { provider: opts.provider } : {}),
@@ -204,8 +209,13 @@ export async function runGraphWithCheckpoints(
     ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     onSuperStepStart: async (step, activeNodes, state) => {
       await opts.onSuperStepStart?.(step, activeNodes, state)
+      let id = `${idPrefix}-${step}`
+      if (idPrefix === opts.graphId && await opts.store.load(id) !== undefined) {
+        idPrefix = `${opts.graphId}-r${runTag}`
+        id = `${idPrefix}-${step}`
+      }
       const checkpoint: GraphCheckpoint = {
-        id: `${opts.graphId}-${step}`,
+        id,
         graphId: opts.graphId,
         stepIndex: step,
         state: cloneState(state),
@@ -215,6 +225,12 @@ export async function runGraphWithCheckpoints(
       await opts.store.save(checkpoint)
       lastCheckpointId = checkpoint.id
     },
+  }
+
+  if (opts.resumeFrom !== undefined && opts.resumeFrom.graphId !== opts.graphId) {
+    throw new GraphEngineError(
+      `检查点 ${opts.resumeFrom.id} 属于图 ${opts.resumeFrom.graphId}，不能用于恢复图 ${opts.graphId}`,
+    )
   }
 
   const result = opts.resumeFrom

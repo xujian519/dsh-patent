@@ -102,6 +102,40 @@ it('runGraphWithCheckpoints: 中断后 resume 从正确超步继续', async () =
   expect(second.result.state.c).toBe(3)
 })
 
+it('runGraphWithCheckpoints: 拒绝跨图恢复', async () => {
+  const graph = new GraphBuilder().addNode('a', node('a', 1)).compile('a')
+  const store = new InMemoryCheckpointStore()
+  await store.save({
+    id: 'other-0',
+    graphId: 'other',
+    stepIndex: 0,
+    state: { stale: true },
+    activeNodes: ['a'],
+    createdAt: 1,
+  })
+  const foreign = await store.load('other-0')
+  await expect(runGraphWithCheckpoints(graph, {}, { store, graphId: 'g', resumeFrom: foreign! }))
+    .rejects.toThrow(/属于图 other/)
+})
+
+it('runGraphWithCheckpoints: 同一图的第二次运行不覆盖既有检查点', async () => {
+  const graph = new GraphBuilder().addNode('a', node('a', 1)).compile('a')
+  const store = new InMemoryCheckpointStore()
+  await store.save({
+    id: 'g-0',
+    graphId: 'g',
+    stepIndex: 0,
+    state: { run: 'first' },
+    activeNodes: ['a'],
+    createdAt: 1,
+  })
+  const result = await runGraphWithCheckpoints(graph, { input: true }, { store, graphId: 'g' })
+  expect(result.checkpointId).toMatch(/^g-r/)
+  expect(result.checkpointId).not.toBe('g-0')
+  expect((await store.load('g-0'))?.state).toEqual({ run: 'first' })
+  expect((await store.load(result.checkpointId ?? ''))?.state).toEqual({ input: true })
+})
+
 it('grantApproval：写入门粒度放行记录后 resume 通过审批门（HITL 闭环）', async () => {
   const builder = new GraphBuilder()
   builder

@@ -138,7 +138,7 @@
 | W2-S5-001 | scripts/verify-patent-core-exports.ts:130 | 门禁失效 | 任一消费者 `export *` 即让名字维度恒真 | P0 | S | **fixed** |
 | W2-S5-002 | novelty/numeric-range.ts（normalizeWrittenUnit） | 规则结论错误 | `5G`/`3D`/`3M` 折成 `g`/`d`/`m`，可与真实区间重叠 | P0 | S | **fixed** |
 | W2-S1-002 | atoms/handlers/builtin/search.ts:199,296；prior-art-filter.ts:101-109 | 状态生命周期 | 调用方 `prior_art` 被声明为输出，回退清理后永久丢失 | P1 | M | open · W1-17 |
-| W2-S2-001 | graph/checkpoint.ts:208；patent-workflow-run.ts:1388 | 持久化标识 | 检查点按 graph-step 命名，跨运行覆盖，旧 id resume 载入他次运行 | P1 | M | open · W1-18 |
+| W2-S2-001 | graph/checkpoint.ts:208；patent-workflow-run.ts:1388 | 持久化标识 | 检查点按 graph-step 命名，跨运行覆盖，旧 id resume 载入他次运行 | P1 | M | fixed（W1） |
 | W2-S3-008 | draft/assemble-disclosure.ts:108,232-245 | 契约完整性 | 读 camelCase 键而生产方写 snake_case：摘要附图号与 patentType 丢失 | P1 | S | open · W1-01 |
 | W2R2-S1-012 | tests/adversary-branches.spec.ts:201-230 | 覆盖错觉 | 两个合并/保留用例只断言 `toBeDefined` | P1 | M | open · W3-01 |
 | W2R2-S3-001 | tests/adversary-model.spec.ts:231-250 | 断言强度 | handler 全流程只断言类型，内容零约束 | P1 | S | open · W3-02 |
@@ -185,7 +185,7 @@
 | W4R1-S2-06 | patent-rule/assets/rules/patent/synonyms.yaml:1-4；patent-core/src/rule/synonym-engine.ts:69-85 | 资产零生效 | 46 组同义词与唯一 `synonym_match` 规则关键词无一相交；文件头声明与实现相反 | P1 | S | open · W1-07 |
 | W4R1-S2-07 | patent-tools/src/tool/rule-check.ts:101-106；patent-rule/src/rule-pack.ts:53-59 | 可达性 | `domains/legal` 5 条无 scope 永不可达；`patent-electrical`=9 条 vs `patent-chemical`=127 条 | P1 | M | open · W2-29 |
 | W4R1-S2-08 | nuo-patent-examination-rules.yaml EX-SEL-001/002/003 等 60 条 | 误报 | 单元素 `structural` 规则以「缺失 X」表达禁令，对未提「智力活动」的文本报 critical | P1 | M | open · W2-30 |
-| W4R1-S3-01 | patent-tools/src/atoms/legal-gaps.ts:795 | 门禁语义 | `legal_gaps_passed` 对 block 级「未评估」fail-open；账本显示 ✅「法条缺口无阻断项」 | P1 | M | open · W1-08 |
+| W4R1-S3-01 | patent-tools/src/atoms/legal-gaps.ts:795 | 门禁语义 | `legal_gaps_passed` 对 block 级「未评估」fail-open；账本显示 ✅「法条缺口无阻断项」 | P1 | M | fixed（W1） |
 | W4R1-S3-10 | patent-tools/src/atoms/legal-gaps.ts:269,320 | 法律依据 | 证据审查引指南 4.3.2（专利权人举证），应为 4.3.1；claim-lint 漏引细则第二十五条 | P1 | S | open · W1-09 |
 | W4R1-S4-01 | patent-tools/src/figure/numeral-store.ts:348-351,364-389,277-303 | 数据完整性 | 显式号与 `preferred` 不查 `reserved`；`mergeScope` 不查跨 componentId 唯一性 → 两部件同号 | P1 | M | open · W2-12 |
 | W4R1-S4-02 | patent-tools/src/figure/figure-description.ts:27 | 法律文书 | 硬编码「本发明实施例提供的」；实用新型附图说明与正文术语矛盾 | P1 | S | open · W2-14 |
@@ -194,8 +194,8 @@
 | W4R2-S1-01 | patent-tools/src/tool/internal/workflow-helpers.ts:115-120 | 路径解析 | 绝对 `workbenchCaseRoot` 用 `join` 拼到 cwd 下；四个工具只有 `response_diff` 有工具级拒绝用例 | P1 | S | **fixed** |
 | W4R2-S1-02 | patent-tools/src/tool/patent-pdf-download-transfer.ts:99 | 结果边界 | PDF body 读取无期限，测试只覆盖「响应前挂起」 | P1 | M | open · W2-15 |
 | W4R2-S1-04 | patent-tools/tests/patent-pdf-download-channel.spec.ts:177-198 | flaky（待核） | 固定等 20 ms 断言服务已激活，CI 负载下可能偶发 | P1 | S | open · W2-16 |
-| W4R2-S2-02 | patent-tools/src/figure/verification.ts:119-124 | 判据不同源 | 写盘侧读 `textClearanceMm`、复核侧没有该选项；v1 选项用例取默认值无判别力 | P1 | S | open · W1-10 |
-| W4R2-S3-02 | patent-tools/src/atoms/eligibility.ts:784-788 | 门禁语义 | `needs-review` 只写 warn 违规、不写 pending，聚合门禁把「需人工复核」判为通过 | P1 | M | open · W1-11 |
+| W4R2-S2-02 | patent-tools/src/figure/verification.ts:119-124 | 判据不同源 | 写盘侧读 `textClearanceMm`、复核侧没有该选项；v1 选项用例取默认值无判别力 | P1 | S | fixed（W1） |
+| W4R2-S3-02 | patent-tools/src/atoms/eligibility.ts:784-788 | 门禁语义 | `needs-review` 只写 warn 违规、不写 pending，聚合门禁把「需人工复核」判为通过 | P1 | M | fixed（W1） |
 | W4R2-S4-02 | patent-tools/tests/numeral-store.spec.ts:496-513 | 恒真/覆盖错觉 | 标号唯一性不变量完全缺失；夹具自己写了两个 `numeral:'10'` 并让断言通过 | P1 | S | open · W2-12 |
 | W4R2-S4-03 | patent-tools/tests/numeral-store.spec.ts:515-521 | 覆盖错觉 | `reserved` 只对自动分配有测试，显式/preferred 绕过后无防线 | P1 | S | open · W2-12 |
 | W4R2-S4-04 | patent-tools/tests/figure-hierarchy-check.spec.ts:49-52 | 覆盖错觉 | 用例名承诺「权利要求序号不参与判定」，实际靠节点过滤，误报无防线 | P1 | S | open · W2-13 |
@@ -215,13 +215,13 @@
 | W5-S1-02 | patent-tools/src/figure/pdir/electrical-mechanical.ts:391,507,294 | 契约违背 | reader 宽、payload schema 严；投影拒绝编译器自己的输出 | P1 | S | open · W2-02 |
 | W5-S1-03 | patent-tools/src/figure/pdir/appearance-escape.ts:155,266-273 | 错误交付 | 第三角请求只记 advisory，PDIR 按第一角输出，镜向错误 | P1 | S | open · W2-03 |
 | W5-S2-02 | patent-tools/src/figure/solver/providers/common.ts:377-383 | 证据丢失 | `terminalFindings` 在 PDIR 映射时整体丢弃 | P1 | M | open · W2-04 |
-| W5-S2-03 | patent-tools/src/figure/annotation-check.ts:273-296,305-313 | 门禁失效 | 隐式锚点被遮挡仍判 `passed` | P1 | S | open · W1-12 |
+| W5-S2-03 | patent-tools/src/figure/annotation-check.ts:273-296,305-313 | 门禁失效 | 隐式锚点被遮挡仍判 `passed` | P1 | S | fixed（W1） |
 | W5-S2-04 | patent-tools/src/figure/annotation/bridge.ts:275-287 | 错误坐标 | `positionHintMm` 指代不一致，带引线标注整组偏移 | P1 | M | open · W2-05 |
 | W5-S2-05 | patent-tools/src/figure/annotation/bridge.ts:409-427 | 数据损坏 | 一次补丁改两个视图追加同 id 标注 | P1 | S | open · W2-06 |
 | W5-S2-06 | patent-tools/src/figure/solver/providers/graphviz.ts:77-97 | 无效产物 | 贝塞尔补尾输出 4 参数 `C`，该边从量测中消失 | P1 | S | open · W2-07 |
 | W5-S2-07 | patent-tools/src/figure/solver/providers/{circuit,plot,sequence,appearance,graphviz}.ts | 功能死局 | 非剖视 `view_name` 标注无图元，带图名图必然验收失败 | P1 | L | open · W2-08 |
 | W5-S3-01 | patent-tools/src/figure/section-diagram.ts:532-533 | 资源耗尽 | `spacingMm` 无下界/总量上限，可产生 1e8 次循环 | P1 | S | open · W2-09 |
-| W5-S4-02 | patent-tools/src/tool/patent-workflow-run.ts:1405-1424 | 状态注入 | 恢复检查点不校验 `graphId`，跨图恢复可注入外来状态 | P1 | S | open · W1-18 |
+| W5-S4-02 | patent-tools/src/tool/patent-workflow-run.ts:1405-1424 | 状态注入 | 恢复检查点不校验 `graphId`，跨图恢复可注入外来状态 | P1 | S | fixed（W1） |
 | W5-S4-03 | patent-tools/src/tool/patent-workflow-run.ts:929-948 | 结果边界 | 取消丢运行记录与恢复点，裸 `WorkflowError` 逃出 | P1 | M | open · W2-01 |
 | W5-S4-04 | patent-tools/src/tool/patent-workflow.ts:231-244 | 门禁失效（近 P0） | recap 把审批门当普通阶段，模型自报文本即可 `completed` | P1 | S | open · W1-19 |
 | W5-S5-02 | patent-tools/src/tool/figure-panels.ts:303,310 | 交付文本 | 面板合并标号表不去重，共享组件重复列举 | P1 | S | open · W2-10 |
@@ -290,11 +290,11 @@
 | W6-S1-01 | `scripts/patent-oas-gate-core.ts:1557,1782,1873` | 测量完整性 | 回归比较不校验 `runsPerCase`，N=1 记录可与 N=3 基线比较，噪声容限静默退化；`--accept` 亦可用更少运行覆盖基线 | P1 | S | open · W2-31 |
 | W6-S1-02 | `scripts/patent-oas-run-core.ts:856-870` | 证据正确性 | 复用 `--work-dir` 时 round 1 不清空目录，agent 未落产物会读到上次证据并「成功」打分 | P1 | XS | open · W2-32 |
 | W6-S3-01 | `reports/patent-authority-metrics.{json,md}` | 证据一致性 | 已提交副本与重新生成内容不一致，`--check` 必红且无门禁消费 | P1 | S | fixed（W6） |
-| W6-S4-02 | `patent-core/src/graph/checkpoint.ts:191-225` | 恢复身份 | 图检查点恢复不比较 `graphId`，异构 checkpoint 可静默驱动另一张图 | P1 | S | open · W1-18 |
+| W6-S4-02 | `patent-core/src/graph/checkpoint.ts:191-225` | 恢复身份 | 图检查点恢复不比较 `graphId`，异构 checkpoint 可静默驱动另一张图 | P1 | S | fixed（W1） |
 | W6-S4-03 | `patent-workflow/src/workflow.ts:337,647,673-727` | 契约 | 取消以抛错结束，已完成阶段的付费产出与恢复点一并丢弃（既有契约） | P1 | S/M | open · W2-01（待裁决） |
 | W6-S4-05 | `patent-workflow/src/workflow.ts:202-231` | 证据可审计 | 续跑用新 `input` 配旧上游产出，证据账本与新摘要矛盾且不报错 | P1 | S | open · W1-16 |
 | W6-S4-06 | `patent-tools/src/tool/internal/workflow-helpers.ts:351-358` | 成本 | 恢复点仅在 `approvalGrants` 非空时读取，而 preset 拒绝 `approveStageIds`：生产配置下恢复协议是死代码 | P1 | S | open · W1-19 |
-| W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | open · W1-20（超时间盒） |
+| W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | fixed（W1） |
 | W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | open · W2-01 |
 | W6-S7-01 / W6-S8-01 | `patent-teams/src/members.ts:81-103`；`task-ops.ts:619-659` | 门禁执行点 | 成员持 `write`/`edit`/`bash` 且状态目录在 workspace 内，可直接改 `team.json` 绕过 attempt 能力与质量门禁；测试还把该能力面钉成契约 | P1 | M | open · W1-21（超时间盒） |
 | W6-S11-01 | `docs/persistence-changes/2026-11-22-v023-alpha1-sync.md:30`；`2026-11-24-session-auto-resume-source.md:30` | 跨域门禁 | 两记录对 4 个根声明同一 `previous`，`verify-persistence-changes` 报 fork、`doc-sync` 红；分支起点即存在 | P1 | S | open · W1-25（交合并 owner） |

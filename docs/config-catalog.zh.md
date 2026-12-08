@@ -4564,7 +4564,8 @@ export interface Config {
   /**
    * 附图审批 receipt 的签发方标识。`record_figure_review` 用它写入 `issuer`，
    * 审批校验只接受部署配置的可信签发方；未配置时该工具报 `setup_required`，
-   * 模型输入不能覆盖。它是部署身份，不是密钥。
+   * 模型输入不能覆盖。它是部署身份，不是密钥：没有 `figureApprovalKey` 时签发工具
+   * 拒绝出件，校验方也不把该签发方列入可信名单——未签名的 receipt 拦不住伪造。
    */
   figureApprovalIssuer?: string
   /**

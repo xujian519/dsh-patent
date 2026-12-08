@@ -922,8 +922,13 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
+    // 签发方标识不是密钥：模型读得到，也写得出。只有同时配置密钥时它才可信；
+    // 否则不把任何签发方列入可信名单，让所有附图审批 receipt 都校验失败（fail-closed）。
+    const signedIssuer = config.figureApprovalKey !== undefined && config.figureApprovalIssuer !== undefined
+      ? [config.figureApprovalIssuer]
+      : []
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders({
-      trustedIssuers: config.figureApprovalIssuer === undefined ? [] : [config.figureApprovalIssuer],
+      trustedIssuers: signedIssuer,
       ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
       ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
     }))

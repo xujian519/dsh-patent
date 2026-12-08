@@ -58,6 +58,60 @@ ${body}
 </svg>`
 }
 
+/** 一张 v2 制品：给定 SVG 作为交付链与支持证据，图型 dot.raw（净距判据 0.5 毫米）。 */
+async function putV2Artifact(caseDir: string, svgText: string): Promise<{ ref: string }> {
+  const svgRef: SourceContentRef = {
+    ref: (await putArtifact(caseDir, {
+      name: 'drawing_artifact',
+      text: svgText,
+      stageId: 'generate_patent_figure',
+      manifestId: 'patent_figure',
+      runId: 'v2-svg',
+    })).ref,
+    sha256: sha256Hex(svgText),
+    mediaType: 'image/svg+xml',
+  }
+  const pdir: PdirSemantic = {
+    document: {
+      version: 1,
+      caseId: caseDir as CaseId,
+      applicationType: 'invention',
+      components: [],
+      relations: [],
+      sources: [],
+    },
+    figures: [{
+      id: 'fig-1' as FigureId,
+      number: 1,
+      typeId: 'dot.raw',
+      views: [],
+      components: [],
+      relations: [],
+      payload: { version: 1, dot: 'digraph {}' },
+      annotations: [],
+      constraints: [],
+      issues: [],
+    }],
+  }
+  const artifact = buildDrawingArtifactV2({
+    pdir,
+    figureId: 'fig-1' as FigureId,
+    styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+    engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+    configDigest: 'e'.repeat(64),
+    ruleVersion: '1',
+    chain: { checkedSvgSha256: sha256Hex(svgText), deliveredSvgSha256: sha256Hex(svgText) },
+    supportingEvidence: [svgRef],
+  })
+  return putArtifact(caseDir, {
+    name: 'drawing_artifact',
+    text: serializeDrawingArtifactV2(artifact).text,
+    stageId: 'generate_patent_figure',
+    manifestId: 'patent_figure',
+    runId: 'v2-artifact',
+  })
+}
+
 describe('verify_patent_figure', () => {
   it('量测值随文本返回：画布、文字数、线宽与取向分布', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
@@ -795,6 +849,39 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(record.checks.annotationCheck.status).toBe('not_applicable')
       expect(record.checks.analysisComparison.status).toBe('not_assessed')
       expect(record.checks.evidenceCheck.status).toBe('not_applicable')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('验收重算按图型净距，不跟随本次调用的 text_clearance_mm', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-'))
+    const ctx = await ctxWith(root)
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir, { recursive: true })
+    try {
+      const svgText = svg([
+        '<line x1="70" y1="15" x2="90" y2="15" stroke-width="0.25"/>',
+        '<text x="80" y="20" font-size="4" text-anchor="middle" fill="#000000" stroke="none">3</text>',
+      ].join('\n'))
+      writeFileSync(join(root, 'fig1.svg'), svgText)
+      const meta = await putV2Artifact(caseDir, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-clearance'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: 'case',
+          text_clearance_mm: 3,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      // dot.raw 的判据是 0.5 毫米：2 毫米外的线不该在验收记录里变成净距违规。
+      expect(file.figures[0]?.checks.renderCheck.status).toBe('passed')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

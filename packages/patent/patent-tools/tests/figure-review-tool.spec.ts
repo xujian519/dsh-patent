@@ -37,7 +37,10 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 }
 
 /** 只挂本次工具的运行时。 */
-async function ctxWith(options: Parameters<typeof createRecordFigureReviewTool>[0]): Promise<Context> {
+async function ctxWith(rawOptions: Parameters<typeof createRecordFigureReviewTool>[0] = {}): Promise<Context> {
+  const options = rawOptions.issuer === undefined || rawOptions.approvalKey !== undefined
+    ? rawOptions
+    : { ...rawOptions, approvalKey: TEST_KEY }
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -86,6 +89,9 @@ function acceptanceFixture(caseDir: string): { path: string; artifactDigest: str
   writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`)
   return { path, artifactDigest: artifact.digests.artifactDigest }
 }
+
+/** 测试用部署签名密钥；ctxWith 默认注入，读取方需用同一把。 */
+const TEST_KEY = 'test-deployment-key'
 
 /** 找到案件中唯一的审批信封引用。 */
 function storedReceiptRef(caseDir: string): string {
@@ -141,7 +147,7 @@ describe('record_figure_review', () => {
       const ref = storedReceiptRef(caseDir)
       expect(text(result)).toContain(ref)
       expect(text(result)).toContain(figurePlanDigest(plan))
-      const envelope = await readApprovalReceipt(caseDir, ref)
+      const envelope = await readApprovalReceipt(caseDir, ref, TEST_KEY)
       expect(envelope.receipt).toMatchObject({
         scope: 'figure-plan',
         planDigest: figurePlanDigest(plan),
@@ -171,7 +177,7 @@ describe('record_figure_review', () => {
       })
       expect(result.isError).toBe(false)
       expect(text(result)).toContain(figurePlanDigest(plan))
-      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir))
+      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir), TEST_KEY)
       expect(envelope.receipt).toMatchObject({ scope: 'figure-plan', planDigest: figurePlanDigest(plan) })
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
@@ -221,6 +227,34 @@ describe('record_figure_review', () => {
       })
       expect(unavailable.isError).toBe(true)
       expect(text(unavailable)).toContain('未挂载审批服务')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses to issue an unsigned receipt without a deployment signing key', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.tools.register(createRecordFigureReviewTool({
+      cwd: caseDir,
+      issuer: 'dsh-host',
+      approval: () => approvalOf('allowed-once'),
+    }))
+    try {
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf-key'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'figure-semantic', semantic_digest: hex('a') },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('Config.figureApprovalKey')
+      expect(readdirSync(caseDir)).not.toContain('artifacts')
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
@@ -535,7 +569,7 @@ describe('record_figure_review', () => {
       })
       expect(result.isError).toBe(false)
       expect(text(result)).not.toContain('验收文件')
-      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir))
+      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir), TEST_KEY)
       expect(envelope.receipt).toMatchObject({
         scope: 'figure-delivery',
         artifactDigest: hex('a'),
@@ -639,7 +673,7 @@ describe('record_figure_review', () => {
         arguments: { case_id: semanticDir, scope: 'figure-semantic', semantic_digest: hex('a') },
       })
       expect(semantic.isError).toBe(false)
-      const semanticReceipt = await readApprovalReceipt(semanticDir, storedReceiptRef(semanticDir))
+      const semanticReceipt = await readApprovalReceipt(semanticDir, storedReceiptRef(semanticDir), TEST_KEY)
       expect(semanticReceipt.receipt).toMatchObject({ scope: 'figure-semantic', semanticDigest: hex('a') })
 
       const evidence = await executeToolFixture(ctx, {
@@ -650,7 +684,7 @@ describe('record_figure_review', () => {
         arguments: { case_id: evidenceDir, scope: 'evidence-confirmation', evidence_digest: hex('b') },
       })
       expect(evidence.isError).toBe(false)
-      const evidenceReceipt = await readApprovalReceipt(evidenceDir, storedReceiptRef(evidenceDir))
+      const evidenceReceipt = await readApprovalReceipt(evidenceDir, storedReceiptRef(evidenceDir), TEST_KEY)
       expect(evidenceReceipt.receipt).toMatchObject({ scope: 'evidence-confirmation', evidenceDigest: hex('b') })
     } finally {
       rmSync(semanticDir, { recursive: true, force: true })
@@ -676,7 +710,7 @@ describe('record_figure_review', () => {
       })
       expect(result.isError).toBe(false)
       expect(text(result)).toContain('代理师')
-      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir))
+      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir), TEST_KEY)
       expect(envelope.receipt.reviewer).toBe('代理师')
     } finally {
       rmSync(caseDir, { recursive: true, force: true })

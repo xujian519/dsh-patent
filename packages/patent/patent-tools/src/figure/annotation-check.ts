@@ -293,6 +293,14 @@ function evaluateAnnotation(
       })
       ownership = 'failed'
     }
+    if (leaders.length > 0 && declared === undefined && visibility === 'occluded') {
+      findings.push({
+        check: 'leader-target-not-visible',
+        severity: 'blocking',
+        message: `标注 ${annotation.id} 由引线端点匹配到的目标锚点在图 ${String(figure.number)} 中被遮挡。`,
+        locator,
+      })
+    }
     if (leaders.length > 0 && visibility === 'not_assessed' && anchorId === undefined) {
       issues.push({
         code: 'annotation-anchor-unbound',

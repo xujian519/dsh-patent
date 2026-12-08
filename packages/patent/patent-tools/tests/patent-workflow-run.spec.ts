@@ -1344,7 +1344,10 @@ describe('patent_workflow_run', () => {
     const passed = await runWithEvidence([exhibit])
     expect(passed).toBeDefined()
     expect(passed!.degraded).toBe(false)
-    expect(passed!.output).toContain('无阻断项')
+    // 夹具不提供受理条件所需的理由/主体输入：admissibility 记未评估，block 级未评估
+    // 不再算通过；证据检查本身必须是通过项。
+    expect(passed!.output).toContain('1 项阻断级检查未评估')
+    expect(passed!.output).toContain('[通过] 审查指南第四部分第三章')
   })
 
   it('novelty manifest: legal_gaps summarizes time baseline, conflicting applications, and novelty', async () => {

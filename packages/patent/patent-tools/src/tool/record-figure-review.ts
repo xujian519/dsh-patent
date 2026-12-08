@@ -323,6 +323,13 @@ async function recordFigureReview(
       { tool: 'record_figure_review' },
     )
   }
+  if (deps.approvalKey === undefined || deps.approvalKey.length === 0) {
+    throw new PatentToolError(
+      'setup_required',
+      '本部署配置了附图审批签发方但没有签名密钥（Config.figureApprovalKey）：未签名的 receipt 拦不住模型自造审批；请从模型不可读的部署环境注入密钥后再记录。',
+      { tool: 'record_figure_review' },
+    )
+  }
   const approval = deps.approval?.()
   if (approval === undefined) {
     throw new PatentToolError(

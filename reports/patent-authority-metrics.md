@@ -20,7 +20,7 @@
 
 ## 无条号或无节路径的 legalBasis
 
-共 38 处。
+共 42 处。
 
 | 文件:行 | 记录的依据 |
 | --- | --- |
@@ -45,6 +45,8 @@
 | `packages/patent/patent-rule/assets/rules/patent/mady-gap-rules.yaml:31` | 撰写规范：法条引用应精确到条、款 |
 | `packages/patent/patent-rule/assets/rules/patent/mady-gap-rules.yaml:50` | 撰写规范：分析结论应同时给出结论陈述与法律/事实依据 |
 | `packages/patent/patent-rule/assets/rules/patent/mady-gap-rules.yaml:426` | 最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释（禁止反悔原则） |
+| `packages/patent/patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:13` | 执业规范：申请与答复文件不得使用占位或编造的专利号 |
+| `packages/patent/patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:43` | 执业规范：引用《专利审查指南》须给出可核验的部分、章或节号，不得编造指南内容 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-core-rules.yaml:109` | 最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:13` | 司法实践总结（2023）最高法知民终844号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:31` | 司法实践总结（2023）最高法知民终405号 |
@@ -56,6 +58,8 @@
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:177` | 司法实践总结（2019）最高法知民终831号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:195` | 司法实践总结（2022）最高法知民终2100号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:223` | 司法实践总结（2020）最高法知民终248号 |
+| `packages/patent/patent-rule/assets/rules/patent/nuo-patent-law.yaml:48` | 执业规范：对比文件须为真实检索所得，不得编造、虚构或杜撰 |
+| `packages/patent/patent-rule/assets/rules/patent/nuo-patent-law.yaml:304` | 答复撰写规范：答复须逐条回应通知书指出的驳回理由 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-practice-rules.yaml:137` | 专利代理实务 |
 | `packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml:55` | 答复撰写规范：同一引文以一处完整引用为限，其后以引文位置指代（"见前述引文"），不复述原文 |
 | `packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml:129` | 答复撰写规范：答复须逐条回应通知书指出的驳回理由 |

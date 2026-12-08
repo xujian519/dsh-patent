@@ -158,6 +158,16 @@
       "text": "最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释（禁止反悔原则）"
     },
     {
+      "file": "packages/patent/patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml",
+      "line": 13,
+      "text": "执业规范：申请与答复文件不得使用占位或编造的专利号"
+    },
+    {
+      "file": "packages/patent/patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml",
+      "line": 43,
+      "text": "执业规范：引用《专利审查指南》须给出可核验的部分、章或节号，不得编造指南内容"
+    },
+    {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-core-rules.yaml",
       "line": 109,
       "text": "最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释"
@@ -211,6 +221,16 @@
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
       "line": 223,
       "text": "司法实践总结（2020）最高法知民终248号"
+    },
+    {
+      "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-law.yaml",
+      "line": 48,
+      "text": "执业规范：对比文件须为真实检索所得，不得编造、虚构或杜撰"
+    },
+    {
+      "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-law.yaml",
+      "line": 304,
+      "text": "答复撰写规范：答复须逐条回应通知书指出的驳回理由"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-practice-rules.yaml",

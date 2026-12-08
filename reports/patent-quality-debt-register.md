@@ -261,6 +261,34 @@
 | W5-U7-01 | patent-tools/tests/loader-composition.spec.ts:250-269 | 死断言 | 用 `patents: []` 参数校验冒充「PDF 通道已接线」 | P1 | S | open |
 | W5-U7-02 | patent-tools/tests/matter-log-append.spec.ts:134-154 | 缺口 | 空白产物路径无反例，W5-S7-01 断链零回归保护 | P1 | S | open |
 
+## W6 批次（合规门禁、工作流、团队、资产与文档）
+
+范围与派单口径见 `reports/patent-quality-w6-scope.md`（268 文件 / 58,249 行）；完整记录见 `reports/patent-quality-w6-compliance.md`。
+
+### W6 P0（全部当天修复）
+
+
+| ID | 位置 | 症状 | 修复 | 验证 |
+|---|---|---|---|---|
+| W6-S10-001 | `docs/patent-mode-design.md:245,296,318,375` | 设计稿把 docx 交付写在 officecli/document-processing 通道，绕开只挂在 `render_patent_document`/`build_patent_filing` 上的 `deliveryGate` | 四处改为 `render_patent_document`（html/pdf）/ `build_patent_filing`，officecli 只留 tracked-changes 修订 | `verify-md-links` 4407 文件通过 |
+| W6-S10-002 | `docs/patent-mode-design.md:453` | 承诺未转录条目的引用「不放行」，实际默认 `warn` 且交付证据只要求 `findings` 非空 | 改述为默认 warn，写明阻断归属（`law_verify` block 级策略、人设纪律 3、`patent-fact-check`） | 同上 |
+| W6-S2-01 | `scripts/verify-patent-document-output.ts:76-88` | 模板根/全部样例消失或新增无样例模板时打印「0 份文书通过」并 exit 0 | 新增 `templateCorpusProblems()`：根缺失、目录缺 `example.html`、样例集为空三者均 exit 1 | 新增 3 例（缺根/缺样例/完整）；门禁实跑通过 |
+| W6-S2-02 | `scripts/verify-patent-rule-alignment.ts:726-729` | `corrections[].sourceAbsent.dir` 消失时 `walkText` 返回空集，勘误锁静默失效 | 目录不存在改为一条点名问题 | 新增负向用例；门禁实跑通过 |
+| W6-S3-02 | `scripts/patent-authority-metrics.ts:446-469` | `catch { return }` 把读不到的目录读成空集，覆盖门禁只要求 `unresolved === 0` → 假通过 | 读不到即抛错并点名目录；新增 100 文件下限 | 新增空目录负例；`verify-patent-law-coverage` 通过 |
+| W6-S3-03 | `scripts/patent-authority-metrics.ts:721-727` | 全部载体 `unavailable` 时仍打印「哈希全部一致」 | 第三态「哈希未校验：N 个载体不可用」 | spec 23 例通过 |
+| W6-S4-01 | `packages/patent/patent-tools/src/tool/patent-workflow.ts:234` | recap 与 run 同 runId，recap 覆盖暂停运行的恢复点，续跑静默整次重跑 | recap 写 `<base>__recap` | 新增「暂停记录跨 recap 不被覆盖」用例 |
+| W6-S4-07 / W6-S9-02 | `packages/bundle/web-app/presets/patent.patch.yml:475-544` | 7 条交付证据只核 `ok`+`manifestId`，被拒/暂停/降级运行可照常渲染成交付件 | 7 条证据各加 `completed: true` | `patent-preset.spec.ts` 同步断言；39 例通过 |
+| W6-S9-01 | `skills/patent/patent-oa-response/SKILL.md:12`；`patent-invalidation-defense/SKILL.md:12` | 技能教模型传 `schedule_create` 不存在的 `at`，漏掉必填 `rrule`/`target` | 改为 `DTSTART;TZID=…` + `RRULE:FREQ=DAILY;COUNT=1` 一次性规则，写明 `target` 取值 | `verify-preset-tool-refs` 通过 |
+| W6-SELF-01 | `snapshots/session/patent-oa-chain/session.v4.jsonl` | 模型可见输出新增 `response_plan_entries` 未重录，snapshot 车道在分支上必红 | `DSH_SNAPSHOT=refresh` 重录 | 11 个专利场景 replay 全绿 |
+| W6-SELF-02 | `reports/patent-quality-*.md` | 审计报告用裸 commit hash 指名提交，`verify-repository-references` 红 | 改为按提交主题指代 | `test:docs` 30/30 通过 |
+| W6-SELF-03 | `docs/TECH_DEBT.md` | W4/W5 修复使三个文件越过裁定上限/800 行，计数器与门禁不一致 | 同步计数（122/19）、两处上限与新增 `workflow-helpers.ts` 裁定 | `verify-tech-debt-counters` 通过 |
+
+另修 P1：
+
+- W6-S3-01：已提交的度量报告在基线上即与重新生成内容不一致（`--check` 必红）——重生成并提交，`--check` 与覆盖门禁均通过。
+- W6-S11-03：`parseWorkflowRunResult` 不读 `planId`，磁盘有而载入即丢——`patent-core` 新增 `parsePlanId()` 并补往返用例。
+- W6-S11-02：持久化目录因 alpha.4 合并后未重生成而 stale（仅 1 行源码行号）——重生成，`verify-persistence-catalog` 通过。
+
 ## 跨包线索
 
 | ID | 涉及包 | 线索 | 状态 |

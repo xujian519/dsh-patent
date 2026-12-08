@@ -30,7 +30,7 @@ W1–W5 已深审 `packages/patent/` 的 13 个包（含 `patent-tools` 全量�
 
 重点：门禁判据是否恒真或可被空输入绕过；`specRules()` 与 `validate_specification` 的口径矛盾（W3 已登记，本槽核 `patent-oas-*` 侧是否第三套口径）；评分/阈值是否写死在脚本而不可配置；`fail-closed` 与 `--require-zero` 的实际语义。
 
-### S2 脚本门禁：`verify-patent-*`（23 文件 / 4,722 行）
+### S2 脚本门禁：`verify-patent-*`（22 文件 / 4,722 行，12 条门禁）
 
 | 文件 | 行 | 文件 | 行 |
 |---|---:|---|---:|
@@ -46,7 +46,7 @@ W1–W5 已深审 `packages/patent/` 的 13 个包（含 `patent-tools` 全量�
 | verify-patent-law-freshness.ts | 134 | verify-patent-document-output.ts | 89 |
 | verify-patent-law-coverage.ts | 123 | verify-patent-document-output.spec.ts | 102 |
 
-重点：这 13 条门禁「覆盖声称的全集」是否成立；失败信息是否可行动；是否可被删除文件/空集合/跳过分支绕过；`verify-patent-rule-alignment`（884 行）是否把对齐判据写成第二份权威；`verify-patent-core-exports` 的死导出判据是否与 W2 的 33 条疑似死导出口径一致。
+重点：这 12 条门禁「覆盖声称的全集」是否成立；失败信息是否可行动；是否可被删除文件/空集合/跳过分支绕过；`verify-patent-rule-alignment`（884 行）是否把对齐判据写成第二份权威；`verify-patent-core-exports` 的死导出判据是否与 W2 的 33 条疑似死导出口径一致。
 
 ### S3 脚本评测与运行（12 文件 / 3,113 行）
 

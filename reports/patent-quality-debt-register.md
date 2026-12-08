@@ -202,6 +202,65 @@
 
 > 测试轮与源码轮同条的合并：`W4R2-S3-01` = `W4R1-S3-01`；`W4R2-S3-03` = `W4R1-S3-11`（由 P2 升 P1）；`W4R2-S4-01` = `W4R1-S4-02`；`W4R2-S2-02`/`S2-03`/`S4-02`/`S4-03`/`S4-04` 分别是源码对应条目的测试侧缺口。
 
+## W5 批次（patent-tools 后半，第一轮 src 深审）
+
+完整索引见 `reports/patent-quality-w5-tools.md`（源码轮 176 条：P0 4 / P1 24 / P2 75 / P3 73；测试轮 129 条：P0 0 / P1 19 / P2 48 / P3 62）。本节登记 P0/P1。基线 `c55fe9e214`。
+
+| ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| W5-S1-01 | patent-tools/src/figure/pdir/artifact-build.ts:198-210；src/tool/build-pdir-figure-artifact.ts:325 | 门禁失效 | `PdirIssue.severity: 'blocking'` 无人执行，矛盾数据可随 artifact 交付 | P0 | S | **fixed** |
+| W5-S2-01 | patent-tools/src/figure/solver/providers/common.ts:270-278；src/figure/annotation/render.ts | 无效产物 | 外观设计 `raw` 图元只映射外框，PDIR 交付图无设计内容 | P0 | S | **fixed** |
+| W5-S4-01 | patent-tools/src/tool/patent-workflow.ts:232；src/tool/patent-workflow-run.ts:1390 | 路径穿越 | W4 修复残余：recap 与 graph 未传 `workRoot`，案号可越出案卷根 | P0 | S | **fixed** |
+| W5-S5-01 | patent-tools/src/tool/figure-panels.ts:265 | 门禁失效 | panels 恒 `check:false`，`failOnRenderFindings` 对面板静默失效 | P0 | S | **fixed** |
+| W5-S1-02 | patent-tools/src/figure/pdir/electrical-mechanical.ts:391,507,294 | 契约违背 | reader 宽、payload schema 严；投影拒绝编译器自己的输出 | P1 | S | open |
+| W5-S1-03 | patent-tools/src/figure/pdir/appearance-escape.ts:155,266-273 | 错误交付 | 第三角请求只记 advisory，PDIR 按第一角输出，镜向错误 | P1 | S | open |
+| W5-S2-02 | patent-tools/src/figure/solver/providers/common.ts:377-383 | 证据丢失 | `terminalFindings` 在 PDIR 映射时整体丢弃 | P1 | M | open |
+| W5-S2-03 | patent-tools/src/figure/annotation-check.ts:273-296,305-313 | 门禁失效 | 隐式锚点被遮挡仍判 `passed` | P1 | S | open |
+| W5-S2-04 | patent-tools/src/figure/annotation/bridge.ts:275-287 | 错误坐标 | `positionHintMm` 指代不一致，带引线标注整组偏移 | P1 | M | open |
+| W5-S2-05 | patent-tools/src/figure/annotation/bridge.ts:409-427 | 数据损坏 | 一次补丁改两个视图追加同 id 标注 | P1 | S | open |
+| W5-S2-06 | patent-tools/src/figure/solver/providers/graphviz.ts:77-97 | 无效产物 | 贝塞尔补尾输出 4 参数 `C`，该边从量测中消失 | P1 | S | open |
+| W5-S2-07 | patent-tools/src/figure/solver/providers/{circuit,plot,sequence,appearance,graphviz}.ts | 功能死局 | 非剖视 `view_name` 标注无图元，带图名图必然验收失败 | P1 | L | open |
+| W5-S3-01 | patent-tools/src/figure/section-diagram.ts:532-533 | 资源耗尽 | `spacingMm` 无下界/总量上限，可产生 1e8 次循环 | P1 | S | open |
+| W5-S4-02 | patent-tools/src/tool/patent-workflow-run.ts:1405-1424 | 状态注入 | 恢复检查点不校验 `graphId`，跨图恢复可注入外来状态 | P1 | S | open |
+| W5-S4-03 | patent-tools/src/tool/patent-workflow-run.ts:929-948 | 结果边界 | 取消丢运行记录与恢复点，裸 `WorkflowError` 逃出 | P1 | M | open |
+| W5-S4-04 | patent-tools/src/tool/patent-workflow.ts:231-244 | 门禁失效（近 P0） | recap 把审批门当普通阶段，模型自报文本即可 `completed` | P1 | S | open |
+| W5-S5-02 | patent-tools/src/tool/figure-panels.ts:303,310 | 交付文本 | 面板合并标号表不去重，共享组件重复列举 | P1 | S | open |
+| W5-S5-03 | patent-tools/src/tool/generate-structure-figure.ts:315-344 | 错误交付 | 复用键漏 `rotate_deg`/`figure_count`，FIG.1 缺图号 | P1 | S | open |
+| W5-S7-01 | patent-tools/src/tool/matter-log-append.ts:241-254,397 | 留档断链 | 空白/`—` 产物路径通过校验，条目解析器看不见 | P1 | S | open |
+| W5-S7-02 | patent-tools/src/tool/patent-search.ts:401-410；patent-metadata.ts:458-464；patent-legal-status.ts:287-331 | 取消语义 | 取消未映射 `tool_aborted`；legal-status 写成逐篇 `UNKNOWN` | P1 | S | open |
+| W5-S7-03 | patent-tools/src/tool/response-diff.ts:47,124-127；amendment-reserve.ts:233-275 | 法律门禁 | A33 的报告者都不进判定通道，正文缺段即「不适用→通过」 | P1 | M | open |
+| W5-S6-01 | patent-tools/src/tool/spec-chemical.ts:54,117-126 | 法律结论错误 | 「制备/制造/合成 + 治疗…方法」被误判为疾病治疗方法 | P1 | S | open |
+| W5-S6-02 | patent-tools/src/tool/spec-figure-marks.ts:58,96-134,372-403 | 假 error | 并列图号「图1、图2」「图1和图2」导致名称缺失/计数错误与连锁报错 | P1 | S | open |
+| W5-S6-03 | patent-tools/src/tool/spec-numeric.ts:76-94；validate-specification.ts:258-280 | 假 error | 端点检查覆盖背景技术引用，且固定标注「具体实施方式」 | P1 | M | open |
+| W5-S6-04 | patent-tools/src/tool/spec-claim-coverage.ts:15-16,50-96 | 门禁失效 | 特征只抽「所述X」，本包 draft_claims 权要使 A26.4 覆盖永不触发（M 超时盒，按计划降 P1） | P1 | M | open |
+| W5-S6-05 | patent-tools/src/tool/spec-blocks.ts:68,121-124；draft-specification.ts:150-195 | 往返失败 | draft 原样搬运 Markdown 标题，validate 判为规定外标题 | P1 | S | open |
+| W5-S6-06 | patent-tools/src/tool/spec-figure-marks.ts:166-173,211-222 | 假 error | 悬空标号只看识图结果，不读权威标号表 | P1 | M | open |
+| W5-S6-07 | patent-tools/src/tool/draft-specification.ts:219-227；spec-abstract.ts:36-44 | 往返失败 | 交底书裸标号进入摘要，摘要触发 abstract_mark_parentheses | P1 | S | open |
+
+### 测试轮 P1（19 条）
+
+| ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| W5-U1-01 | patent-tools/tests/figure-pdir-electrical-mechanical.spec.ts:532,828 | 断言失效 | 负向表第三列期望文本被当 `expect` 提示传入，29 行只断言错误类 | P1 | S | open |
+| W5-U1-02 | patent-tools/tests/figure-pdir-evidence-supply.spec.ts:151-152 | 固化缺陷 | 证据回退被断言成 `missing=[]`，把 W5-S1-12 钉成「齐全」 | P1 | S | open |
+| W5-U2-01 | patent-tools/tests/figure-solver-providers.spec.ts:382-396 | 缺口 | 剖视端子失败在 solver/PDIR 层零断言 | P1 | M | open |
+| W5-U2-02 | patent-tools/tests/figure-annotation-bridge.spec.ts:453-476 | 固化缺陷 | `view_name` 标注无图元被断言成功，不调用 `buildAnnotationCheck` | P1 | M | open |
+| W5-U2-03 | patent-tools/tests/figure-solver-graphviz.spec.ts:565-584 | 固化缺陷 | 5 点贝塞尔只断言 `.not.toThrow()`，产出非法 4 参数 `C` | P1 | S | open |
+| W5-U2-04 | patent-tools/tests/figure-annotation-bridge.spec.ts:89-140,246-290 | 夹具失真 | move 夹具是手搓 component-target，真实编译器不产出，核心路径不可达 | P1 | M | open |
+| W5-U3-01 | patent-tools/tests/render-check-gate.spec.ts:74-85,148-166 | 固化缺陷 | `not_assessed` 返回 `checkedSvgSha256`、strict 不阻断被钉成期望 | P1 | M | open |
+| W5-U3-02 | patent-tools/tests/figure-submission.spec.ts:284-296 | 覆盖错觉 | 重复落版只断 metadata 一枚，双可见「图1」被当通过 | P1 | S | open |
+| W5-U3-03 | patent-tools/tests/figure-submission-sheet.spec.ts:293-345 | 固化缺陷 | `paperGapMinMm` 无生产调用方，却被测试与 README 测成已生效 | P1 | S | open |
+| W5-U4-01 | patent-tools/tests/figure-generate-tool.spec.ts:1194-1298 | 缺口 | panels 无 strict 阻断用例，只证明「记录了复核」 | P1 | S | **fixed**（收尾补测） |
+| W5-U4-02 | patent-tools/tests/figure-generate-tool.spec.ts:1203-1238 | 缺口 | 跨面板共享组件 id 零覆盖，合并标号不去重不可见 | P1 | S | open |
+| W5-U4-03 | patent-tools/tests/structure-figure-tool.spec.ts:1823-2074 | 缺口 | 复用失效集绕开 `rotate_deg`/`figure_count` | P1 | S | open |
+| W5-U4-04 | patent-tools/tests/figure-generate-tool.spec.ts:1718,1751,1909 | 缺口 | 全链成功/回退的 `checkedSvgs` 语义无断言 | P1 | S | open |
+| W5-U5-01 | patent-tools/tests/patent-workflow-run.spec.ts（无对应用例） | 缺口 | 跨图恢复零用例，`graphId` 不校验无防线 | P1 | S | open |
+| W5-U5-02 | patent-tools/tests/patent-workflow-run.spec.ts:555-569 | 固化缺陷 | 取消用例把「killed ⇒ 无 result」写成契约，不查运行记录 | P1 | M | open |
+| W5-U6-01 | patent-tools/tests/validate-specification.spec.ts:186-192,635-649 | 缺口 | `draftClaims()` 产物从未进入 `validateSpecification`，A26.4 失效不可见 | P1 | S | open |
+| W5-U6-02 | patent-tools/tests/spec-abstract.spec.ts；drafting-engine.spec.ts | 缺口 | `composeAbstract` 与 `checkAbstract` 从不组合，摘要往返无证据 | P1 | S | open |
+| W5-U7-01 | patent-tools/tests/loader-composition.spec.ts:250-269 | 死断言 | 用 `patents: []` 参数校验冒充「PDF 通道已接线」 | P1 | S | open |
+| W5-U7-02 | patent-tools/tests/matter-log-append.spec.ts:134-154 | 缺口 | 空白产物路径无反例，W5-S7-01 断链零回归保护 | P1 | S | open |
+
 ## 跨包线索
 
 | ID | 涉及包 | 线索 | 状态 |
@@ -233,3 +292,8 @@
 | W4-S2-001 | （W4 待提交） | `merged-rule-assets.spec.ts`：旧文号命中、错引 2009/20 命中、现行依据不命中 | `vitest run patent-rule` → 569 通过；`verify-patent-rule-citations` 通过 |
 | W4-S3-001 | （W4 待提交） | `response-check-atom.spec.ts` 断言 `unevaluated === ['PR-OA-008','PR-OA-009']` | `vitest run response-check-atom legal-gaps` → 78 通过 |
 | W4-S2-002 | （W4 待提交） | `figure-verification.spec.ts` 新增「记录与重算一致但 renderCheck failed → `check-failed`」 | `vitest run patent-tools patent-filing patent-core` → 6,127 通过 |
+| W5-S1-001 | （W5 待提交） | `figure-pdir-artifact-tool.spec.ts`：blocking 标号冲突 → prepare.ready=false、build 抛阻断级；appearance prepare 被拒绝 | `vitest run patent-tools` → 3,730 通过 |
+| W5-S4-001 | （W5 待提交） | `patent-workflow.spec.ts` 与 `patent-workflow-run.spec.ts` 各新增工作根拒绝用例 | 同上 |
+| W5-S5-001 | （W5 待提交） | `figure-generate-tool.spec.ts` 断言 panels 每张图都有 `checkedSvgs`；`dot-panels` baseline 重录 | 同上 |
+| W5-S5-002 | （W5 待提交） | `figure-generate-tool.spec.ts` 新增「panels + failOnRenderFindings + 缺陷 SVG → 工具失败」 | `vitest run figure-generate-tool` → 通过 |
+| W5-S4-002 | （W5 待提交） | `patent-workflow-run.spec.ts` 新增「合法案号落在 `<workRoot>/<caseId>/workflow-runs`」正向对照 | `vitest run patent-workflow-run` → 通过 |

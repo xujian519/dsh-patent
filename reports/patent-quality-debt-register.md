@@ -148,6 +148,23 @@
 | W2R2-S5-002 | tests/atoms-reasoning-drafting.spec.ts:33-43 | 固化错误行为 | 缺 feature 的低分项被过滤，反馈误报「全部充分」 | P1 | S | open |
 | W2R2-S5-004 | tests/checker.spec.ts:141-186 | 关键失败方向未覆盖 | 空关键词死循环、缺 requiredElements 静默通过未守护 | P1 | M | open |
 
+## W3 批次（集成包，第一轮 src 深审）
+
+完整索引见 `reports/patent-quality-w3-integrations.md`（P2 45 条、P3 64 条）。本节登记 P0/P1。
+
+| ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
+|---|---|---|---|---|---|---|
+| W3R1-S2-DL-01 | patent-deadline/src/deadline-entries.ts:330-334,655-659 | 法律结论错误 | 专利权期限届满日走通用顺延；指南第五部分第九章 4.1 明写「遇节假日不顺延」 | P0 | S | **fixed** |
+| W3R1-S4-001 | patent-filing/src/filing/case-dir.ts:32-33 | 路径穿越 | 配置工作根时 `case_id` 未经校验拼到根后，读写可越出案卷根 | P0 | S | **fixed** |
+| W3R1-S4-002 | patent-filing/src/filing/delivery-verification.ts:136-161 | 门禁假通过 | error 门禁排除 `not-assessed`、不读 `verified.issues`、不查 `manualReview` | P0 | S | **fixed** |
+| W3R1-S1-PR-01 | patent-rule/src/index.ts:601-605 | 门禁失效 | 输出门禁只判工具结果路径，渲染正文的关键词规则恒不命中（上调自 P1） | P0 | S | **fixed** |
+| W3R1-S3-001 | patent-document/src/document/renderPatentDocument.ts:198 | 文书结构 | 固定页表单不折叠空续页，交付件恒多一页空白 | P1 | M | open |
+| W3R1-S3-002 | patent-document/src/document/pdfPageNumbers.ts:47,52-58 | 载体不一致 | 表单模板自带空白页码与渲染器盖章的 `N/M` 并存 | P1 | S | open |
+| W3R1-S4-003 | patent-data/src/patsnap-receipt.ts:106-135 | 静默错误 | `status:true` 但 `data` 缺失时整批报「未返回该号」 | P1 | S | open |
+| W3R1-S4-004 | patent-data/src/cnipr-receipt.ts:388-425 | 静默错误 | 页面文本未取到时产出零记录成功条目；消费方不读 `item.error` | P1 | S | open |
+| W3R1-S4-005 | patent-data/src/patent-cache.ts:43-70 | 并发契约 | in-flight 合并共享第一个调用方的取消与期限 | P1 | M | open |
+| W3R1-S4-006 | patent-filing/src/filing/engine.ts:63-64,300-303 | 结果边界 | 引擎失败消息内联最多 4 MB stdout/stderr | P1 | S | open |
+
 ## 跨包线索
 
 | ID | 涉及包 | 线索 | 状态 |
@@ -159,6 +176,14 @@
 | XP-005 | writing-patterns ↔ patent-deadline | `asset-location.ts` 逐字同构（既有审阅已决定维持现状） | 已知 |
 | XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | open |
 | XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
+| XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | open |
+| XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | open |
+| XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 `cd437ae6c0` 改为同时判 `draft` 参数 | fixed |
+| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open |
+| XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | open |
+| XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | open |
+| XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | open |
+| XP-015 | scripts ↔ patent-document | `verify-patent-document-output.ts` 的 `collectTemplateExamples` 在模板缺 `example.html` 时静默跳过，门禁可空跑 | open |
 
 ## P0 修复记录
 

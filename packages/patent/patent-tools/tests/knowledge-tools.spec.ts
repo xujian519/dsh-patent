@@ -7,6 +7,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { createPatentCaseSearchTool } from '../src/tool/patent-case-search.ts'
+import { createPatentCaseAnchorsTool } from '../src/tool/patent-case-anchors.ts'
 import { createPatentCorpusStatusTool } from '../src/tool/patent-corpus-status.ts'
 import { createPatentWikiSearchTool, PATENT_WIKI_DIRS } from '../src/tool/patent-wiki-search.ts'
 import { createPatentKgQueryTool } from '../src/tool/patent-kg-query.ts'
@@ -272,5 +273,67 @@ describe('patent_corpus_status', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_corpus_status', {}, 'cs-3')
     expect(result.isError).toBe(true)
+  })
+})
+
+describe('patent_case_anchors', () => {
+  const anchor = {
+    id: '566693',
+    basis: ['A22.2', 'A22.3'],
+    topic: '创造性',
+    subtopic: '技术启示',
+    proposition: '区别特征未被现有技术公开，且不存在结合启示。',
+    decisionNumber: '566693',
+    caseNumber: '4W116319',
+    decisionType: '无效',
+    result: '维持专利权有效',
+    inventionName: '一种装置',
+    sourcePath: '无效复审决定/008073341.md',
+  }
+
+  it('renders anchors with the index note and the decision number', async () => {
+    const tool = createPatentCaseAnchorsTool({ search: () => [anchor] })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_case_anchors', { topic: '创造性' }, 'ca-1')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(text(result)).toContain('第 566693 号')
+    expect(text(result)).toContain('区别特征未被现有技术公开')
+    expect(text(result)).toContain('未经人工核验')
+  })
+
+  it('passes filters and the resolved cap through', async () => {
+    let seen: unknown
+    const tool = createPatentCaseAnchorsTool({
+      search: (query) => {
+        seen = query
+        return []
+      },
+    })
+    const ctx = await ctxWith(tool)
+    await execute(ctx, 'patent_case_anchors', { topic: '创造性', basis: 'A22.3', limit: 5 }, 'ca-2')
+    expect(seen).toEqual({ topic: '创造性', basis: 'A22.3', limit: 5 })
+  })
+
+  it('defaults the cap to 8 and clamps to 30', async () => {
+    const seen: number[] = []
+    const tool = createPatentCaseAnchorsTool({
+      search: (query) => {
+        seen.push(query?.limit ?? -1)
+        return []
+      },
+    })
+    const ctx = await ctxWith(tool)
+    await execute(ctx, 'patent_case_anchors', {}, 'ca-3')
+    await execute(ctx, 'patent_case_anchors', { limit: 999 }, 'ca-4')
+    expect(seen).toEqual([8, 30])
+  })
+
+  it('returns an empty result with a fallback hint when no search is wired', async () => {
+    const tool = createPatentCaseAnchorsTool({})
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_case_anchors', {}, 'ca-5')
+    if (result.isError) throw new Error('expected success')
+    expect(text(result)).toContain('0 条命中')
   })
 })

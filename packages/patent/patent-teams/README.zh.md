@@ -33,7 +33,7 @@ kind: "package-reference"
 ```yaml
 - id: patent-teams
   config:
-    stateDir: .patent-teams      # team state root under the captain's workspace
+    stateDir: ''                 # empty → <DSH_HOME>/patent-teams (outside the workspace)
     memberProvider: spawn        # ctx.subagents provider (continuable + persona + toolFilter)
     memberModel: deepseek-v4     # optional model override for every member
     memberMaxDepth: 1            # member delegation depth cap (0 forbids delegation)
@@ -48,6 +48,8 @@ kind: "package-reference"
 
 十二个工具中有两个决定的是案件本身而不是案内的工作：`patent_teams_create` 开队、`patent_teams_delete` 收口。打开 `approveCreation` 或 `approveClosure` 后，工具在改动发生前先向本部署的 `approval` 服务索取一次决策——用户决定因此站在队长与案件两端之间：队长负责推进工作，但不单方决定「该不该组队」与「案件是否做完」。请求写明工具、具体调用与理由（建队时为队名与目标，收口时为关闭案件），审计配对由审批服务自己写入。开启开关但部署没有应答者时按拒绝处理、不放行：本模块抛 `TeamApprovalError` 并点明结果（`rejected`、`cancelled` 或 `unavailable`），模型看到的是这次调用失败。在 `never` 审批策略下的拒绝会点明这是策略自动拒绝，而不是用户决定。两个开关默认均为 `false`；patent 预设两个都打开。
 
+默认根在 workspace 之外。成员保留 `write`/`edit`/`bash`，而 workspace-write 沙箱把这些工具限制在 workspace 内；状态根若在 workspace 内，成员就能直接改 `team.json`，绕过 attempt 能力与质量门禁。绝对 `stateDir` 原样使用；相对值仍按 workspace 解析以兼容旧配置。旧版把团队放在 `<workspace>/.patent-teams` 的部署，需把该目录整体移到新根；查找在配置根缺失但发现旧目录时，会在错误里点名旧路径。`DSH_PERMISSION_MODE=danger-full-access` 会移除沙箱，此防护依赖 workspace-write 默认。
+
 `qualityGate` 默认关闭，只作用于创建时带 `worker` 契约的任务。完成时必须带输出（本次提交，或之前更新已存下）；契约缺字段、内容不足或规则门禁命中都会把任务打回给成员并附反馈。`passThreshold` 只控制何时在反馈中点名综合评分偏低，不决定是否打回。
 
 每个成员都是队长的可续子会话，与队长同处一次预设生成。它的工具面由成员共享基线（文件、shell、后台任务、委派、团队通道与校验工具）、组合挂载的 `mcp__cnlaw__*`、角色声明且确实存在的工具，以及四件协作工具（`claim_task`、`update_task`、`send_message`、`status`）组成；队长专用改动工具与通用 `send_message` 被拒绝。没有角色的成员，或没有 cnlaw 的组合，退回仅拒绝模式。允许列表按队长的会话上下文解析，预设自身注册的工具因此能到达子会话；组合不携带的拒绝名在启动前剔除，允许列表中的未知名字仍会让成员创建失败。
@@ -55,12 +57,12 @@ kind: "package-reference"
 <a id="state-model"></a>
 ## 状态模型
 
-团队状态存放于 `<workspace>/<stateDir>/<teamId>/`：
+团队状态存放于 `<stateDir>/<teamId>/`（默认根为 `<DSH_HOME>/patent-teams`；相对 `stateDir` 按队长 workspace 解析）：
 
 - `team.json` — 持久 `TeamState` 记录（成员、任务、任务序号）。
 - `inbox/<agentKey>.jsonl` — 每代理一个 JSONL 邮箱（`captain` 或成员名）。
 
-工作区级的 `<workspace>/<stateDir>/retired-members.json` 记录退休成员会话 id；挂载时安装的守卫据此从代理列表中过滤，并拒绝恢复这些成员。
+根目录级的 `<stateDir>/retired-members.json` 记录退休成员会话 id；挂载时安装的守卫据此从代理列表中过滤，并拒绝恢复这些成员。
 
 团队记录的变更在进程内按团队锁内执行，并通过共享的 `dsh-atomic-write` 写入器持久化（同目录 `wx` 临时文件、fsync、rename，Windows 目标被占用时启用显式的直接写入退化）。父团队目录必须已存在，路径写错会失败而不是另建一棵目录树；信箱追加为单行 `O_APPEND` 写入，`add_member` 在锁外解析成员路由并启动子代理（状态准入与持久化仍在锁内复验），单次 spawn 不会阻塞团队的其他工具。一次实时投递认领在 `mailboxDeliveryLeaseMs`（默认 60 秒）内保持独占，之后才允许其他投递重试。`patent_teams_status` 把租约中的消息与当前可投递的消息分开计数（队长收件箱 `captain_inbox_leased`，成员收件箱 `leased`；`count` 只含当前可投递的未读），队长据此区分“没有来信”与“实时投递尚未释放的积压”。`patent_teams_add_member` 会拒绝 `role-contracts.ts` 未注册的 role id，角色名写错不会再创建一个没有契约的成员。任务状态转换由 `TASK_TRANSITIONS` 校验，被拒绝的转换会点名允许的下一状态，因此跳步的调用方（典型是 `claimed → completed`）能得知应先进入哪个中间状态，而不是盲目重试；每次认领携带 `attempt_id` 能力，重试/转派后即失效，迟到的成员更新会被拒绝；成员更新缺少当前能力会以 `ATTEMPT_REQUIRED` 拒绝，由旧记录认领的任务则在下一次 `patent_teams_claim_task`（或调度器下一次派发）时获得能力。改派进行中时该任务拒绝认领与更新；进程崩溃遗留的 `reassigning` 标记可经 `patent_teams_reassign_task` 恢复，因为只有本进程内进行中的 handoff 被跟踪。`patent_teams_delete` 将团队目录归档到 `archive/` 而非删除，保留任务与邮箱供后续复查；`patent_teams_archive` 只读地读回归档（工作区级列表 + 单团队详情）。已归档的团队名保持占用：用同名再建团队会被拒绝并返回 `TEAM_NAME_ARCHIVED`，因此后续删除不会覆盖上一代归档。
 

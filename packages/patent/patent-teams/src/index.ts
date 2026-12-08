@@ -15,8 +15,10 @@
  * @module @deepseek-ai/dsh-patent-teams
  */
 
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 // Declaration merge only: makes ctx.llm, ctx.subagents and ctx.systemPrompt visible.
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-subagent'
@@ -44,8 +46,10 @@ export const inject = ['tools', 'systemPrompt', 'subagents']
  */
 export interface Config {
   /**
-   * State directory name under the captain's workspace; team state lives at
-   * `<workspace>/<stateDir>/<teamId>/` (default `.patent-teams`).
+   * Team state root. An absolute path is used as-is; a relative path resolves
+   * under the captain's workspace. Empty means `<DSH_HOME>/patent-teams`,
+   * outside the workspace, so a workspace-write sandbox cannot let members
+   * edit `team.json`.
    */
   stateDir: string
   /** `ctx.subagents` provider used to spawn members; must support continuable children and personas (default `spawn`). */
@@ -87,7 +91,7 @@ export interface Config {
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
-  stateDir: z.string().default('.patent-teams'),
+  stateDir: z.string().default(''),
   memberProvider: z.string().default('spawn'),
   memberModel: z.string().required(false),
   memberMaxDepth: z.natural().default(1),
@@ -116,7 +120,7 @@ Tools: ${toolNames}`
 
 export function apply(ctx: Context, config: Config): void {
   const resolved: PatentTeamsConfig = {
-    stateDir: config.stateDir,
+    stateDir: config.stateDir === '' ? join(resolveDshHome(), 'patent-teams') : config.stateDir,
     memberProvider: config.memberProvider,
     ...config.memberModel === undefined ? {} : { memberModel: config.memberModel },
     memberMaxDepth: config.memberMaxDepth,

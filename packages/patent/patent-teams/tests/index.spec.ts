@@ -1,6 +1,8 @@
 // Plugin entry: Config schema validation and apply() wiring (service mount,
 // usage section, tool registration). Service internals are stubbed away.
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { describe, expect, it, vi } from 'vitest'
 import { apply, Config, inject, name } from '../src/index.ts'
 import { PatentTeamsService } from '../src/service.ts'
@@ -17,7 +19,7 @@ describe('plugin identity', () => {
 describe('Config schema', () => {
   it('applies the documented defaults', () => {
     expect(Config({})).toEqual({
-      stateDir: '.patent-teams',
+      stateDir: '',
       memberProvider: 'spawn',
       memberMaxDepth: 1,
       maxMembers: 8,
@@ -123,7 +125,7 @@ describe('apply', () => {
     }).config
     expect(serviceConfig.maxMembers).toBe(1)
     expect(serviceConfig.memberModel).toBe('model-x')
-    expect(serviceConfig.stateDir).toBe('.patent-teams')
+    expect(serviceConfig.stateDir).toBe(join(resolveDshHome(), 'patent-teams'))
     expect(serviceConfig.memberProvider).toBe('spawn')
     expect(serviceConfig.memberMaxDepth).toBe(1)
   })

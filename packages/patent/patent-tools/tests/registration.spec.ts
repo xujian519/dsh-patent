@@ -50,7 +50,6 @@ const EXPECTED_TOOLS = [
   'check_claim_figure_coverage',
   'compare_patent_figure_analysis',
   'evaluate_evidence',
-  'patent_workflow',
   'search_patent_figure',
   'generate_patent_figure',
   'generate_structure_figure',

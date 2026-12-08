@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-tools/README.md
 /:
-  en: 0a5366852ce7271e
-  zh: b747fab85de20371
+  en: 146c96a695f922a6
+  zh: 85ff5585d907f41c
 /deepseek-ai-dsh-patent-tools:
   en: 43a4793a611b4e2d
   zh: 64313908162d86ab
 /deepseek-ai-dsh-patent-tools/summary:
-  en: ae22287b8e384f07
-  zh: 2d135aa445b3c198
+  en: 5a1feba592e7393a
+  zh: 2f0f84f6fdf2d55e
 /deepseek-ai-dsh-patent-tools/table-of-contents:
   en: d5e558a2a1eb4650
   zh: 3cd31d97eb0a44a5
 /deepseek-ai-dsh-patent-tools/tools:
-  en: 7df333ed0f580b54
-  zh: 7f4abcc4efcdf55e
+  en: f6f80b601741ae4f
+  zh: dadabfc27c54b602
 /deepseek-ai-dsh-patent-tools/tools/entry-points:
   en: 3d15f07013dbd875
   zh: 5a22fc688162b999

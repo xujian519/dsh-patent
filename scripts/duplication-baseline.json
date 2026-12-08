@@ -130,7 +130,6 @@
     "packages/patent/patent-tools/src/tool/patent-metadata.ts|packages/patent/patent-tools/src/tool/patent-metadata.ts",
     "packages/patent/patent-tools/src/tool/patent-metadata.ts|packages/patent/patent-tools/src/tool/patent-search.ts",
     "packages/patent/patent-tools/src/tool/patent-workflow-run.ts|packages/patent/patent-tools/src/tool/patent-workflow-run.ts",
-    "packages/patent/patent-tools/src/tool/patent-workflow-run.ts|packages/patent/patent-tools/src/tool/patent-workflow.ts",
     "packages/patent/patent-tools/src/tool/patent-workflow-run.ts|packages/patent/patent-tools/src/tool/workbench-link-patent-case.ts",
     "packages/patent/patent-tools/src/tool/record-figure-review.ts|packages/patent/patent-tools/src/tool/structure-types.ts",
     "packages/patent/patent-tools/src/tool/record-figure-review.ts|packages/patent/patent-tools/src/tool/verify-patent-figure.ts",

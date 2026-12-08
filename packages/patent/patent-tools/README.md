@@ -1,5 +1,5 @@
 ---
-description: "Function plugin porting the Sati patent-domain tool set into the DeepSeek Harness. It registers 43 model-facing tools across search, metadata, knowledge queries, claim-chart, office-action parsing, TRIZ contradiction analysis, drafting, application review, analysis reports, evidence judgment, rule checking, figure generation, figure approval recording, figure consistency and comparison, the append-only case log, and the workflow/plan state machines. Each tool returns a losslessly JSON-serializable canonical value and exposes a pure `output.render` function that produces the model-facing prose (Sati has no render split; this is the new dsh contract)."
+description: "Function plugin porting the Sati patent-domain tool set into the DeepSeek Harness. It registers 42 model-facing tools across search, metadata, knowledge queries, claim-chart, office-action parsing, TRIZ contradiction analysis, drafting, application review, analysis reports, evidence judgment, rule checking, figure generation, figure approval recording, figure consistency and comparison, the append-only case log, and the workflow/plan state machines. Each tool returns a losslessly JSON-serializable canonical value and exposes a pure `output.render` function that produces the model-facing prose (Sati has no render split; this is the new dsh contract)."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Function plugin porting the Sati patent-domain tool set into the DeepSeek Harness. It registers 43 model-facing tools across search, metadata, knowledge queries, claim-chart, office-action parsing, TRIZ contradiction analysis, drafting, application review, analysis reports, evidence judgment, rule checking, figure generation, figure approval recording, figure consistency and comparison, the append-only case log, and the workflow/plan state machines. Each tool returns a losslessly JSON-serializable canonical value and exposes a pure `output.render` function that produces the model-facing prose (Sati has no render split; this is the new dsh contract).
+Function plugin porting the Sati patent-domain tool set into the DeepSeek Harness. It registers 42 model-facing tools across search, metadata, knowledge queries, claim-chart, office-action parsing, TRIZ contradiction analysis, drafting, application review, analysis reports, evidence judgment, rule checking, figure generation, figure approval recording, figure consistency and comparison, the append-only case log, and the workflow/plan state machines. Each tool returns a losslessly JSON-serializable canonical value and exposes a pure `output.render` function that produces the model-facing prose (Sati has no render split; this is the new dsh contract).
 
 ## Table of Contents
 
@@ -60,7 +60,6 @@ Function plugin porting the Sati patent-domain tool set into the DeepSeek Harnes
 | `patent_pdf_download` | document | Google Patents first: ego-browser CDP response-body capture, then a browser-free CDN scrape + fetch; PatSnap P020 when that yields no valid PDF (Config.patsnapEnabled) |
 | `recognize_chemical_structure` | analysis | optional (rdkit not bundled); index upsert wired (Config.chemistryIndexFile) |
 | `flexible_plan` | workflow | `@deepseek-ai/dsh-patent-workflow` flexible-plan |
-| `patent_workflow` | workflow | `@deepseek-ai/dsh-patent-workflow` recap |
 | `patent_workflow_run` | workflow | `@deepseek-ai/dsh-patent-workflow` + ModelPort; `approveStageIds` resumes a matching interrupted case/manifest run from its persisted recovery point under a fresh run id and preserves the interrupted record; without a usable point it reruns from the first stage, and the result says which path ran; `artifacts` injects stored previous-round products by `name@digest` |
 | `patent_plan_task` | workflow | `@deepseek-ai/dsh-patent-workflow` plantask state machine; `transition` accepts case-docket entries (`issues` + the planning `round`), resolves defaults from the shipped disposition table, echoes the resolved entries, and hands them to the blocking/terminal/round-cap guards |
 | `patent_worker_validate` | quality | `@deepseek-ai/dsh-patent-workflow` worker contract |

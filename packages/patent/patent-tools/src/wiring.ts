@@ -81,7 +81,6 @@ import { createDownloadChannelRunner } from './tool/patent-pdf-download-channel.
 import { createPatsnapFallbackResolver } from './tool/patent-pdf-download-fallback.ts'
 import { createRecognizeChemicalStructureTool } from './tool/recognize-chemical-structure.ts'
 import { createFlexiblePlanTool } from './tool/patent-flexible-plan.ts'
-import { createPatentWorkflowTool } from './tool/patent-workflow.ts'
 import { createPatentWorkflowRunTool } from './tool/patent-workflow-run.ts'
 import { createPatentPlanTaskTool } from './tool/patent-plan-task.ts'
 import { createWorkbenchLinkPatentCaseTool } from './tool/workbench-link-patent-case.ts'
@@ -588,11 +587,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       : {}),
   }))
 
-  // Evidence + rule-asset + recap + figure-index + notes.
+  // Evidence + rule-asset + figure-index + notes.
   wiring.ctx.tools.register(createEvaluateEvidenceTool({ ruleDirs: candidateRuleDirs() }))
-  wiring.ctx.tools.register(createPatentWorkflowTool(
-    wiring.config.workbenchCaseRoot === undefined ? {} : { workRoot: wiring.config.workbenchCaseRoot },
-  ))
   // Search figure index: analyze_patent_figure persists its results through
   // figureIndexStore.upsert into the configured figureIndexFile, which the
   // search tool loads on each call.

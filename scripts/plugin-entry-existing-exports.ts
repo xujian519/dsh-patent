@@ -272,7 +272,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'createPatentKgQueryTool', 'createPatentLegalStatusTool', 'createPatentMetadataTool',
     'createPatentPdfDownloadTool', 'createPatentPlanTaskTool', 'createPatentSearchTool',
     'createPatentWikiSearchTool', 'createPatentWorkerValidateTool', 'createPatentWorkflowRunTool',
-    'createPatentWorkflowTool', 'createRecognizeChemicalStructureTool', 'createRenderPatentDocumentTool',
+    'createRecognizeChemicalStructureTool', 'createRenderPatentDocumentTool',
     'createRuleCheckTool', 'createScrapeChannelRunner', 'createSearchPatentFigureTool',
     'createTrizContradictionAnalysisTool', 'createValidateSpecificationTool', 'createVerifyPatentFigureTool',
     'createWorkbenchLinkPatentCaseTool', 'dedupeByFamily', 'draftClaims', 'draftSpecification',

@@ -289,6 +289,12 @@ interface RunWorkflowWithPersistOptions {
   workRoot?: string
   /** Already-approved approval-gate stage ids; a persisted pause resumes automatically. */
   approvalGrants?: string[]
+  /**
+   * Continue a persisted pause without carrying approval grants. The gate asks
+   * again instead of being skipped, so a caller can resume a paused run in a
+   * deployment that refuses `approveStageIds`.
+   */
+  resumePaused?: boolean
   /** Executor to use instead of the library function; the service path also records session events. */
   run?: ManifestRunner
   /** Calling agent, forwarded to a service executor that records the run. */
@@ -348,7 +354,9 @@ export async function runWorkflowWithPersist(
   let persistTarget = baseTarget
   let resumeFrom: WorkflowRunResult | undefined
   let resume: WorkflowRunResume | undefined
-  if (baseTarget !== undefined && store !== undefined && opts.approvalGrants !== undefined && opts.approvalGrants.length > 0) {
+  if (baseTarget !== undefined
+    && store !== undefined
+    && (opts.resumePaused === true || (opts.approvalGrants !== undefined && opts.approvalGrants.length > 0))) {
     const previous = await store.loadRun(baseTarget.runId)
     if (previous?.interrupted !== undefined && previous.recovery !== undefined) {
       resumeFrom = previous

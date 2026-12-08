@@ -66,7 +66,24 @@ describe('rule and procedure alignment', () => {
     document['templates'].pop()
     expect(checkAlignmentDocument(document).join('\n')).toMatch(/没有条文清单/)
   })
+
+  it('rejects a sourceAbsent directory that no longer exists', () => {
+    const document = loadAlignmentDocument()
+    const correction = corrections(document).find(entry => isRecord(entry) && isRecord(entry['sourceAbsent']))
+    if (!isRecord(correction) || !isRecord(correction['sourceAbsent'])) throw new Error('sourceAbsent')
+    correction['sourceAbsent']['dir'] = 'packages/patent/patent-deadline/MOVED-AWAY'
+    expect(checkAlignmentDocument(document).join('\n')).toMatch(/sourceAbsent 指向的目录不存在/)
+  })
 })
+
+/**
+ * @param document - the inventory document.
+ * @returns the numbering corrections.
+ */
+function corrections(document: unknown): unknown[] {
+  if (!isRecord(document) || !Array.isArray(document['corrections'])) throw new Error('corrections')
+  return document['corrections']
+}
 
 /**
  * @param document - the inventory document.

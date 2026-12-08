@@ -724,8 +724,14 @@ function checkCorrections(
       problems.push(`${correction.id}：现行正文不该有「${correction.excludes}」`)
     }
     if (correction.sourceAbsent !== undefined) {
-      const hit = walkText(join(root, correction.sourceAbsent.dir)).find(file => file.text.includes(correction.sourceAbsent?.text ?? ''))
-      if (hit !== undefined) problems.push(`${correction.id}：${relative(root, hit.file)} 仍写着「${correction.sourceAbsent.text}」`)
+      const sourceDir = join(root, correction.sourceAbsent.dir)
+      if (!existsSync(sourceDir)) {
+        // 目录消失时曾经的 `walkText` 返回空集，等于把「源码里不得再出现该文本」这条锁静默解掉。
+        problems.push(`${correction.id}：sourceAbsent 指向的目录不存在（${correction.sourceAbsent.dir}）`)
+      } else {
+        const hit = walkText(sourceDir).find(file => file.text.includes(correction.sourceAbsent?.text ?? ''))
+        if (hit !== undefined) problems.push(`${correction.id}：${relative(root, hit.file)} 仍写着「${correction.sourceAbsent.text}」`)
+      }
     }
     if (correction.test !== undefined) problems.push(...testProblems(correction.id, correction.test, correction.contains, root))
   }

@@ -126,6 +126,7 @@
 | CAL-S5-027 | tool-literature/src/runtime/shared/text.ts:103-105 | 类型安全 | `raw()` 未校验断言且把同一引用放进 extra | P3 | S | open |
 | CAL-S5-028 | tool-literature/src/network-fetch.ts:62,68,115 | 参数校验 | `maxRetries: NaN` 被当成网络失败 | P3 | S | open |
 | CAL-S5-029 | tool-literature/src/network-fetch.ts:56-94 | 重试正确性 | 重试复用已消费 body 的 Request | P3 | S | open |
+| REG-001 | reports/patent-authority-metrics.{json,md} | 门禁副作用 | `patent-authority-metrics` 运行即改写受版本管理的报告；已提交副本的规则行号已漂移 | P3 | S | open |
 
 ## 跨包线索
 

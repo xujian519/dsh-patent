@@ -82,6 +82,16 @@ PatentKnowledge service: the knowledge.db query seam (ctx.patentKnowledge). It l
 caseLawSearch(query: string, options?: CaseLawSearchOptions): CaseLawHit[]
 
 /**
+ * Search the shipped case-anchor index: representative decision summaries
+ * grouped by topic and subtopic, generated from the cnlaw corpus. Anchors
+ * are persuasive material, not sources of law; a produced document cites the
+ * statute or Guidelines and uses an anchor only as a lead.
+ * @param query - topic/subtopic and statute filters plus a result cap.
+ * @returns matching anchors, newest decision number first within each topic.
+ */
+caseAnchorSearch(query?: CaseAnchorQuery): CaseAnchor[]
+
+/**
  * Legal full-text search over the law_article documents of knowledge.db.
  * @param query - the search text.
  * @param options - result cap, level filter, and point-in-time validity (`asOf`, `includeUnverified`).

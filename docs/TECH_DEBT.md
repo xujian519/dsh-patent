@@ -363,7 +363,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.patent-large-files` | 18 |
 | `lint.v8-ignore` | 1484 |
 | `lint.patent-v8-ignore` | 440 |
-| `lint.patent-require-await` | 60 |
+| `lint.patent-require-await` | 61 |
 | `lint.ts-expect-error` | 260 |
 | `packages.patent-directories` | 16 |
 <!-- tech-debt-counters:end -->
@@ -417,6 +417,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-12-08 判例锚点工具**:`patent-tools` 新增 `patent_case_anchors` 的注册，工具契约要求 async execute，`lint.patent-require-await` 60 → **61**；其余计数不变。
 - **2026-12-07 TD-PAT-011 残余高复杂度函数拆分**:`claim-lint/checks.ts` 的 `lintClaim` 拆为编号、引用、权项形式、用语、附图标记、终止符与引用基础 7 个规则族函数，补一条锁 `findings` 产出顺序的用例；`workflow/manifest.ts` 的 `validateWorkflowManifest` 按头部、阶段基础、selection、consumes、atom、retry 拆分，补一条「先命中哪条诊断」的用例；`render-check-scan.ts` 的纯函数层（属性/样式、变换与帧、几何提取）拆到 `render-check-element.ts`，主扫描循环留原模块；`patent-workflow/src/workflow/executor.ts` 的 `runStageOnce` 只抽出重复的输出文本构造 `outputText`，主循环因重试/降级/审批门标记的副作用时序保留为单一函数。`structure.long-functions` 227 → **226**、`structure.large-files` 122 → **121**、`structure.patent-large-files` 19 → **18**；`render-check-scan.ts` 由「接受」改为「拆分」；抑制计数不变。
 - **2026-12-06 代码审查修复**:四态聚合把 `failed` outcome 判为失败；验收文件补容器形状校验；审批 receipt 校验 `version` 并可带 HMAC-SHA256 部署签名；`verify_patent_figure` 与 `record_figure_review` 把验收写入/回填到内容寻址存储并返回 `figure_acceptance@` 引用；成文复核校验语义 receipt、PDIR-G 摘要与 build 返回的交付引用；模型可控的验收副本、输出目录、体例与说明书路径收敛到工作区；删除无生产调用方的 `enforceFigureEvidence` 与 `figurePlanning`。`patent-filing/src/filing/engine.ts` 到 808 行、`wiring.ts` 到 920 行、`patent-core/src/index.ts` 到 825 行，均按上表接受；`lint.v8-ignore` 1426 → **1485**、`lint.patent-v8-ignore` 379 → **438**、`structure.large-files` 117 → **118**、`structure.patent-large-files` 18 → **19**。
 - **2026-12-06 M4-5/M4-6 正式交付链路与生成侧 v2**:交付记录增加内容寻址引用与可选 PDF 入链，`verify_patent_filing` 重算同一引用并核对同目录 PDF；制图员路径获得 `build_pdir_figure_artifact`、`verify_patent_figure` 与 `record_figure_review`，正式构建要求说明书证据与 `figure-semantic` receipt。生成侧写规范化输入，构建工具编译 PDIR-S、按标号挂回证据、经 Solver 出 PDIR-G 并只从 PDIR-G 序列化 SVG。新增 6 条带理由的 `v8 ignore`（编译/读取/注册表/交付记录只抛 Error），`lint.v8-ignore` 1423 → **1426**、`lint.patent-v8-ignore` 376 → **379**；`render-check-findings.ts` 1321 → **1346**（规范图型净距表）、`figure-input.ts` 864 → **870**（规范化输入交接字段）、`wiring.ts` 871 → **917**（正式 artifact 工具与字体文件接线）、`patent-core/src/index.ts` 821 → **824**（交付记录器类型再导出），均按上表接受；`structure.large-files` 与 `structure.patent-large-files` 不变。

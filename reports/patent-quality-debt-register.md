@@ -140,6 +140,13 @@
 | W2-S1-002 | atoms/handlers/builtin/search.ts:199,296；prior-art-filter.ts:101-109 | 状态生命周期 | 调用方 `prior_art` 被声明为输出，回退清理后永久丢失 | P1 | M | open |
 | W2-S2-001 | graph/checkpoint.ts:208；patent-workflow-run.ts:1388 | 持久化标识 | 检查点按 graph-step 命名，跨运行覆盖，旧 id resume 载入他次运行 | P1 | M | open |
 | W2-S3-008 | draft/assemble-disclosure.ts:108,232-245 | 契约完整性 | 读 camelCase 键而生产方写 snake_case：摘要附图号与 patentType 丢失 | P1 | S | open |
+| W2R2-S1-012 | tests/adversary-branches.spec.ts:201-230 | 覆盖错觉 | 两个合并/保留用例只断言 `toBeDefined` | P1 | M | open |
+| W2R2-S3-001 | tests/adversary-model.spec.ts:231-250 | 断言强度 | handler 全流程只断言类型，内容零约束 | P1 | S | open |
+| W2R2-S3-002 | tests/adversary-model.spec.ts:424-437 | 恒真断言 | 断言检查的字符串在 src 中不存在 | P1 | S | open |
+| W2R2-S4-001 | tests/graph/domains.spec.ts:116 | 覆盖错觉 | 全图用例只断言最终报告，未验证各节点执行 | P1 | S | open |
+| W2R2-S5-001 | tests/enablement-report-atom.spec.ts:88-90 | 恒真断言 | `toContain('')` 恒真，后续记录 anchor 未验证 | P1 | S | open |
+| W2R2-S5-002 | tests/atoms-reasoning-drafting.spec.ts:33-43 | 固化错误行为 | 缺 feature 的低分项被过滤，反馈误报「全部充分」 | P1 | S | open |
+| W2R2-S5-004 | tests/checker.spec.ts:141-186 | 关键失败方向未覆盖 | 空关键词死循环、缺 requiredElements 静默通过未守护 | P1 | M | open |
 
 ## 跨包线索
 

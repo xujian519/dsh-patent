@@ -121,3 +121,31 @@
 5. 权项编号前缀语法有 5 份副本（element-validator、claim-refs、claim-lint/parse、assemble-disclosure、validate）。
 6. 同一法律事实三套问题词汇（claim-lint / claim-chart / draft-review）。
 7. `visibleChars` 两份口径（slop-engine 与 draft/validate）。
+
+## 第二轮（测试质量，131 个测试文件 / 29,168 行）
+
+| 槽 | 行数 | 文件 | 发现 | 抽样复核 |
+|---|---:|---:|---|---|
+| S1 | 5,837 | 27 | 24（P1 1 / P2 4 / P3 19） | 待抽 |
+| S2 | 5,831 | 26 | 25（P2 10 / P3 15） | 待抽 |
+| S3 | 5,833 | 26 | 15（P1 2 / P2 6 / P3 7） | 4/4 成立 |
+| S4 | 5,833 | 26 | 23（P1 1 / P2 8 / P3 14） | 1/1 成立 |
+| S5 | 5,834 | 26 | 32（P1 3 / P2 13 / P3 16） | 2/2 成立 |
+| **合计** | **29,168** | **131** | **119（P0 0 / P1 7 / P2 41 / P3 71）** | 7/7 成立 |
+
+第二轮无 P0。7 条 P1 已登记，W7 统一排期。
+
+## 跨两轮重复出现的生产问题（优先合并处理）
+
+以下问题在两轮中分别被独立发现，说明不是单点噪音：
+
+1. **`checker/engine.ts`**：空关键词导致 `indexOf('')` 死循环；未知维度与不足 3 个步骤时静默通过（R1 P2 + R2 P1）。
+2. **`atoms/handlers/builtin/reason.ts:172-182`**：缺 `feature` 的低分项被过滤，反馈误报「全部特征均有充分原文依据」（R2 P1，测试已固化）。
+3. **`draft-review/findings.ts:54-56`**：`readLedgerRounds` 无元素校验，坏数组会在折叠时抛 TypeError（R1 P2 + R2 P2）。
+4. **`figure/approval.ts`**：空字符串签名密钥被当作已配置，HMAC 可伪造（R1 P2 + R2 P2，测试无空密钥用例）。
+5. **`claim-chart/runtime/claim-refs.ts`**：重复权项号被 `Map.set` 静默覆盖（R1 P2 + R2 P3）。
+6. **`graph/domains/shared.ts` `llmNode`**：模型输出不按 schema 校验，extract 解析失败返回 `{}`（R1 P2 + R2 覆盖缺口）。
+7. **`graph/checkpoint.ts` 命名空间**：跨运行覆盖，旧 id resume 载入他次运行（R1 P1）。
+8. **`figure/artifact.ts` legacy v1 路径**：两处 `v8 ignore` 且归属包内零测试（R1 覆盖率 71.9% + R2 P2）。
+9. **`graph/adapter.ts` `__degraded` 布尔标记** 与 `__degradation` 对象标记并存，后者才进入 `degraded` 摘要（R2 P2 + 线索）。
+10. **`graph/engine.ts` 快照隔离**：文档承诺每节点快照，测试未证明隔离，节点可污染兄弟节点（R1 P2 + R2 P2）。

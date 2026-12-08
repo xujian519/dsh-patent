@@ -402,16 +402,11 @@ function resultText(result: Readonly<ToolExecutionResult>): string {
  */
 function gateText(exec: ToolExecution, result: Readonly<ToolExecutionResult>): string {
   const text = resultText(result)
-  const draft = draftArgument(exec.arguments)
-  if (draft === undefined) return text
-  const projected: string | undefined = JSON.stringify(draft)
-  return projected === undefined ? text : `${text}\n${projected}`
-}
-
-/** Read the `draft` argument without assuming the argument object's shape. */
-function draftArgument(args: unknown): unknown {
-  if (typeof args !== 'object' || args === null) return undefined
-  return 'draft' in args ? args.draft : undefined
+  // Tool arguments arrive as a JSON object; `draft` carries the body a rendering
+  // tool was asked to produce. Object() keeps the read total for a missing bag.
+  const args: object = Object(exec.arguments)
+  const draft = 'draft' in args ? args.draft : undefined
+  return draft === undefined ? text : `${text}\n${JSON.stringify(draft)}`
 }
 
 /** A model-visible one-line summary of the review/block rule ids that fired. */

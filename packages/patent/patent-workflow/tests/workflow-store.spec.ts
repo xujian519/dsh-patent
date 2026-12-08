@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { globalAtomRegistry, registerBuiltinAtoms, StoredRecordError } from '@deepseek-ai/dsh-patent-core'
+import { globalAtomRegistry, makePlanId, registerBuiltinAtoms, StoredRecordError } from '@deepseek-ai/dsh-patent-core'
 import type { StageProvider, WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
 import {
   InMemoryWorkflowRunStore,
@@ -50,6 +50,19 @@ describe('workflow-run stores', () => {
     await runWorkflow(patentNoveltyManifest, {}, okExecutor, { persist: store, runId: 'case-001', approvalGrants: ['approval'] })
     expect((await store.loadRun('case-001'))?.manifestId).toBe('patent_novelty_v1')
     expect(await store.loadRun('patent_novelty_v1')).toBeUndefined()
+  })
+
+  it('JsonFileWorkflowRunStore keeps the compiled plan id on load', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-wf-'))
+    try {
+      const store = new JsonFileWorkflowRunStore(dir)
+      const planId = makePlanId('patent_novelty_v1', 'ab'.repeat(32))
+      await runWorkflow(patentNoveltyManifest, {}, okExecutor, { persist: store, planId, approvalGrants: ['approval'] })
+      // 磁盘记录带着 planId；载入丢弃它会让「缺失=计划编译关闭」的登记语义失真。
+      expect((await store.loadRun('patent_novelty_v1'))?.planId).toBe(planId)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('JsonFileWorkflowRunStore roundtrips through the filesystem', async () => {

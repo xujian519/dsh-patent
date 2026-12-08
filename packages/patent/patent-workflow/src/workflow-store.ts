@@ -18,6 +18,7 @@ import {
   isNonNegativeInteger,
   isWorkflowEvidenceSource,
   isWorkflowStrategy,
+  parsePlanId,
   parseStoredJsonRecord,
   readNonEmptyString,
   readOptionalNonEmptyString,
@@ -236,6 +237,17 @@ export function parseWorkflowRunResult(raw: string, file: string): WorkflowRunRe
   const rawRecovery = record['recovery']
   const recovery = rawRecovery === undefined ? undefined : parseRecovery(rawRecovery, invalid)
 
+  const rawPlanId = readOptionalNonEmptyString(record, 'planId')
+  if (rawPlanId === null) throw invalid('planId must be a non-empty string')
+  let planId: WorkflowRunResult['planId']
+  if (rawPlanId !== undefined) {
+    try {
+      planId = parsePlanId(rawPlanId)
+    } catch {
+      throw invalid('planId must look like <manifestId>@<12 hex digits>')
+    }
+  }
+
   const persistWarning = readOptionalNonEmptyString(record, 'persistWarning')
   if (persistWarning === null) throw invalid('persistWarning must be a non-empty string')
   const warnings = optionalStringArray(record, 'warnings')
@@ -263,6 +275,7 @@ export function parseWorkflowRunResult(raw: string, file: string): WorkflowRunRe
     stages,
     degradedSteps,
     summary,
+    ...(planId !== undefined ? { planId } : {}),
     ...(interrupted !== undefined ? { interrupted } : {}),
     ...(recovery !== undefined ? { recovery } : {}),
     ...(persistWarning !== undefined ? { persistWarning } : {}),

@@ -54,8 +54,8 @@
   "unstructured": [
     {
       "file": "packages/patent/patent-rule/assets/rules/base/citation.yaml",
-      "line": 19,
-      "text": "引用核验 R1：条号不得超出《专利法》（2020 修正，共 82 条）"
+      "line": 17,
+      "text": "引用核验 R1：条号不得超出随包索引的有效范围"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/base/compliance.yaml",
@@ -64,17 +64,17 @@
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/base/compliance.yaml",
-      "line": 54,
+      "line": 55,
       "text": "质量门禁：结论性/侵权性/有效性判断需人工确认"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/base/compliance.yaml",
-      "line": 77,
+      "line": 79,
       "text": "审查规范：回避绝对化断言（绝对可以/一定能够/必然导致等），改用限定性表述"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/base/inventiveness.yaml",
-      "line": 66,
+      "line": 67,
       "text": "(2025)最高法知行终959号：无公知常识性证据支持认定\"容易想到\"\"易于获得\"，实难令人信服"
     },
     {
@@ -84,17 +84,17 @@
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/domains/legal/compliance.yaml",
-      "line": 68,
+      "line": 70,
       "text": "《民事诉讼法》关于管辖的规定：被告住所地、合同履行地、侵权行为地等"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/domains/legal/compliance.yaml",
-      "line": 91,
+      "line": 94,
       "text": "法律分析不得给出确定性结果承诺，应使用限定性表述"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/domains/legal/compliance.yaml",
-      "line": 121,
+      "line": 125,
       "text": "引用规范：法条引用应注明法律名称、条号及款项"
     },
     {
@@ -114,32 +114,32 @@
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/compliance.yaml",
-      "line": 55,
+      "line": 56,
       "text": "质量门禁：结论性/侵权性/有效性判断需人工确认"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/compliance.yaml",
-      "line": 78,
+      "line": 80,
       "text": "审查规范：回避绝对化断言（绝对可以/一定能够/必然导致等），改用限定性表述"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/compliance.yaml",
-      "line": 118,
-      "text": "引用核验 R1：条号不得超出《专利法》（2020 修正，共 82 条）"
+      "line": 120,
+      "text": "引用核验 R1：条号不得超出随包索引的有效范围"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/evidence-rules.yaml",
-      "line": 109,
+      "line": 111,
       "text": "最高人民法院关于互联网法院审理案件若干问题的规定"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/evidence-rules.yaml",
-      "line": 400,
+      "line": 411,
       "text": "最高人民法院关于民事诉讼证据的若干规定"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/evidence-rules.yaml",
-      "line": 435,
+      "line": 448,
       "text": "电子签名法、最高人民法院关于电子数据证据的规定"
     },
     {
@@ -149,17 +149,17 @@
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/mady-gap-rules.yaml",
-      "line": 49,
+      "line": 50,
       "text": "撰写规范：分析结论应同时给出结论陈述与法律/事实依据"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/mady-gap-rules.yaml",
-      "line": 414,
+      "line": 426,
       "text": "最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释（禁止反悔原则）"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-core-rules.yaml",
-      "line": 104,
+      "line": 109,
       "text": "最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释"
     },
     {
@@ -169,77 +169,77 @@
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 30,
+      "line": 31,
       "text": "司法实践总结（2023）最高法知民终405号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 46,
+      "line": 48,
       "text": "司法实践总结（2024）最高法知民终370号、（2022）最高法知民终2302号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 63,
+      "line": 66,
       "text": "司法实践总结（2023）最高法知民终2520号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 85,
+      "line": 89,
       "text": "司法实践总结（2019）最高法知民终87号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 118,
+      "line": 124,
       "text": "司法实践总结（2022）最高法知民终2920号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 134,
+      "line": 141,
       "text": "司法实践总结（2019）沪民终136号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 168,
+      "line": 177,
       "text": "司法实践总结（2019）最高法知民终831号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 185,
+      "line": 195,
       "text": "司法实践总结（2022）最高法知民终2100号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml",
-      "line": 212,
+      "line": 223,
       "text": "司法实践总结（2020）最高法知民终248号"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/nuo-patent-practice-rules.yaml",
-      "line": 131,
+      "line": 137,
       "text": "专利代理实务"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml",
-      "line": 54,
+      "line": 55,
       "text": "答复撰写规范：同一引文以一处完整引用为限，其后以引文位置指代（\"见前述引文\"），不复述原文"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml",
-      "line": 126,
+      "line": 129,
       "text": "答复撰写规范：答复须逐条回应通知书指出的驳回理由"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml",
-      "line": 138,
+      "line": 142,
       "text": "答复撰写规范：引用通知书未提出的驳回条款须说明来源，避免自造理由"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml",
-      "line": 156,
+      "line": 161,
       "text": "答复撰写规范：无内容的小节整节删除，成品不保留空标题"
     },
     {
       "file": "packages/patent/patent-rule/assets/rules/patent/oa-response-form.yaml",
-      "line": 179,
+      "line": 185,
       "text": "答复撰写规范：一个结论只写一处，其余以引述位置指代"
     }
   ]

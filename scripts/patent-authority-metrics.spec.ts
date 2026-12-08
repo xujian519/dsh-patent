@@ -8,7 +8,9 @@
  * empty scan, and a citation counted as covered because the parser produced
  * some reference.
  */
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadLawBaselines } from '@deepseek-ai/dsh-patent-law'
 import {
@@ -214,6 +216,16 @@ describe('scanFiles', () => {
     expect(files.length).toBeGreaterThan(100)
     expect(files.some(file => file.file.startsWith('packages/patent/patent-law/assets/law/'))).toBe(false)
     expect(files.some(file => file.file.includes('/src/'))).toBe(true)
+  })
+
+  it('扫描根不存在时抛错，而不是返回空集', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patent-metrics-'))
+    try {
+      // 空目录让两个扫描根都读不到：曾经的 catch 会静默收工，门禁据此读绿。
+      expect(() => scanFiles(dir)).toThrow(/无法读取目录|只覆盖 0 个文件/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

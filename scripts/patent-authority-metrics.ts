@@ -436,6 +436,9 @@ interface ScannedFile {
   text: string
 }
 
+/** 扫描规模下限：低于它说明扫描根或过滤段已被改动，不能当作「没有无法判定的引用」。 */
+const MIN_SCANNED_FILES = 100
+
 /**
  * Read every shipped asset and source file the citation scan covers.
  * @param root - repository root.
@@ -447,8 +450,10 @@ export function scanFiles(root: string): ScannedFile[] {
     let entries: string[]
     try {
       entries = readdirSync(directory)
-    } catch {
-      return
+    } catch (error) {
+      // 一个读不到的目录曾让扫描静默收工，而只要求 `unresolved === 0` 的覆盖门禁
+      // 会把「扫了 0 个文件」读成通过。
+      throw new Error(`引用扫描无法读取目录 ${directory}: ${error instanceof Error ? error.message : String(error)}`)
     }
     for (const entry of entries) {
       const path = join(directory, entry)
@@ -466,6 +471,9 @@ export function scanFiles(root: string): ScannedFile[] {
     }
   }
   for (const scanRoot of SCAN_ROOTS) collect(join(root, scanRoot))
+  if (files.length < MIN_SCANNED_FILES) {
+    throw new Error(`引用扫描只覆盖 ${String(files.length)} 个文件（下限 ${String(MIN_SCANNED_FILES)}）：扫描根或过滤段可能已被改动`)
+  }
   return files.sort((left, right) => left.file.localeCompare(right.file))
 }
 
@@ -718,9 +726,12 @@ export function run(options: MetricsOptions, root: string): number {
   mkdirSync(outDir, { recursive: true })
   writeFileSync(jsonPath, json)
   writeFileSync(markdownPath, markdown)
+  const unavailable = hashChecks.filter(check => check.status === 'unavailable').length
   const hashSummary = hashChecks.length === 0
     ? '哈希未校验（加 --verify-hashes）'
-    : hashFailure ? '哈希存在不一致或缺失' : '哈希全部一致'
+    : hashFailure
+      ? '哈希存在不一致或缺失'
+      : unavailable > 0 ? `哈希未校验：${String(unavailable)} 个载体不可用` : '哈希全部一致'
   console.log(
     `patent-authority-metrics: ${metrics.coverage.length} 行覆盖矩阵，${metrics.unresolved.length} 处无法判定的引用，`
     + `${metrics.unstructured.length} 处无条号 legalBasis；${hashSummary}；写入 ${relative(root, jsonPath)} 与 ${relative(root, markdownPath)}`,

@@ -1,6 +1,6 @@
 # W5 范围与派单口径：`patent-tools` 后半
 
-基线 commit：`c55fe9e214`。分支 `audit/patent-quality`。
+基线：W4 记录提交。分支 `audit/patent-quality`。
 本文件是 W5 的执行清单，派单前先落盘；审阅结果另写 `reports/patent-quality-w5-tools.md`。
 
 ## 1. 定位

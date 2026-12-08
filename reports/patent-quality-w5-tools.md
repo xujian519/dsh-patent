@@ -1,6 +1,6 @@
 # W5 审阅记录：`patent-tools` 后半
 
-基线 `c55fe9e214`。范围与派单口径见 `reports/patent-quality-w5-scope.md`。
+基线：W4 记录提交。范围与派单口径见 `reports/patent-quality-w5-scope.md`。
 源码轮 135 文件 / 43,492 行（7 槽），测试轮 102 文件 / 41,032 行（7 槽）。
 
 ## 1. 总览

@@ -1,6 +1,6 @@
 # W4 记录：`patent-tools` 前半（源码轮 + 测试轮）
 
-基线 commit `6649cdbbbe` 起。本文件记录 W4 两轮的发现、三条 P0 的修复与验证。
+基线为 W3 记录提交。本文件记录 W4 两轮的发现、三条 P0 的修复与验证。
 范围清单见 `reports/patent-quality-w4-scope.md`。
 
 ## 1. 总览

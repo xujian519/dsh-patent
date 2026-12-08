@@ -1,6 +1,6 @@
 # W4 范围与派单口径：`patent-tools` 前半
 
-基线 commit：`6649cdbbbe`。分支 `audit/patent-quality`。
+基线：W3 记录提交。分支 `audit/patent-quality`。
 本文件是 W4 的执行清单，派单前先落盘；审阅结果另写 `reports/patent-quality-w4-tools.md`。
 
 ## 1. 定位

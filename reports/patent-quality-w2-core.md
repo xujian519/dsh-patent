@@ -25,9 +25,9 @@
 
 | ID | 文件 | 问题 | 修复提交 | 验证 |
 |---|---|---|---|---|
-| W2-S1-001 | `atoms/handlers/builtin/adversary-model.ts`、`notice.ts` | `response_plan` 是 Markdown，消费方按 JSON 数组读 → 对抗审查确定性空跑 | `8d82a89` | `adversary-model`/`adversary-branches`/`atoms-notice` 84 用例通过；生产者输出由 `atoms-notice` 钉住 |
-| W2-S5-001 | `scripts/verify-patent-core-exports.ts:130` | 任一消费者 `export *` 即让名字维度恒真，门禁失效 | `b27f4540` | 门禁 spec 7 用例；门禁本体通过 |
-| W2-S5-002 | `novelty/numeric-range.ts`（`normalizeWrittenUnit`） | `5G`/`3D`/`3M` 被折成 `g`/`d`/`m`，可与真实区间重叠并翻转结论 | `bba2fc5c` | 新颖性数值 spec 51 用例通过，新增 5G vs 5-10g 回归 |
+| W2-S1-001 | `atoms/handlers/builtin/adversary-model.ts`、`notice.ts` | `response_plan` 是 Markdown，消费方按 JSON 数组读 → 对抗审查确定性空跑 | 结构化条目提交 | `adversary-model`/`adversary-branches`/`atoms-notice` 84 用例通过；生产者输出由 `atoms-notice` 钉住 |
+| W2-S5-001 | `scripts/verify-patent-core-exports.ts:130` | 任一消费者 `export *` 即让名字维度恒真，门禁失效 | 导出校验提交 | 门禁 spec 7 用例；门禁本体通过 |
+| W2-S5-002 | `novelty/numeric-range.ts`（`normalizeWrittenUnit`） | `5G`/`3D`/`3M` 被折成 `g`/`d`/`m`，可与真实区间重叠并翻转结论 | 数值范围提交 | 新颖性数值 spec 51 用例通过，新增 5G vs 5-10g 回归 |
 
 ## P1（登记，W7 排期）
 

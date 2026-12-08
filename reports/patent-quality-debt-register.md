@@ -204,7 +204,7 @@
 
 ## W5 批次（patent-tools 后半，第一轮 src 深审）
 
-完整索引见 `reports/patent-quality-w5-tools.md`（源码轮 176 条：P0 4 / P1 24 / P2 75 / P3 73；测试轮 129 条：P0 0 / P1 19 / P2 48 / P3 62）。本节登记 P0/P1。基线 `c55fe9e214`。
+完整索引见 `reports/patent-quality-w5-tools.md`（源码轮 176 条：P0 4 / P1 24 / P2 75 / P3 73；测试轮 129 条：P0 0 / P1 19 / P2 48 / P3 62）。本节登记 P0/P1。基线：W4 记录提交。
 
 | ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
 |---|---|---|---|---|---|---|
@@ -274,7 +274,7 @@
 | XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
 | XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | open |
 | XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | open |
-| XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 `cd437ae6c0` 改为同时判 `draft` 参数 | fixed |
+| XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |
 | XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open |
 | XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | open |
 | XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | open |
@@ -285,9 +285,9 @@
 
 | ID | 修复提交 | 回归测试 | 验证命令与结果 |
 |---|---|---|---|
-| W2-S1-001 | `8d82a89` | `atoms-notice` 钉住生产者输出；`adversary-model`/`adversary-branches` 改读结构化键 | `vitest run adversary-model adversary-branches atoms-notice` → 84 通过 |
-| W2-S5-001 | `b27f4540` | `verify-patent-core-exports.spec.ts` 新增「star 不能为未标记导出背书」 | spec 7 通过；`pnpm run verify-patent-core-exports` 通过 |
-| W2-S5-002 | `bba2fc5c` | `numeric-range.spec.ts` 新增 5G/3D/3M 与 5G vs 5-10g 回归 | `vitest run novelty/numeric-range*` → 51 通过 |
+| W2-S1-001 | 结构化条目提交 | `atoms-notice` 钉住生产者输出；`adversary-model`/`adversary-branches` 改读结构化键 | `vitest run adversary-model adversary-branches atoms-notice` → 84 通过 |
+| W2-S5-001 | 导出校验提交 | `verify-patent-core-exports.spec.ts` 新增「star 不能为未标记导出背书」 | spec 7 通过；`pnpm run verify-patent-core-exports` 通过 |
+| W2-S5-002 | 数值范围提交 | `numeric-range.spec.ts` 新增 5G/3D/3M 与 5G vs 5-10g 回归 | `vitest run novelty/numeric-range*` → 51 通过 |
 | W4-S1-001 | （W4 待提交） | `patent-workflow.spec.ts` 工作根拒绝 `../`/`a/b`/绝对路径/`..\`；`response-diff-tool.spec.ts` 工具级拒绝 | `vitest run patent-tools` → 3,724 通过；`pnpm run typecheck` 5 gates 通过 |
 | W4-S2-001 | （W4 待提交） | `merged-rule-assets.spec.ts`：旧文号命中、错引 2009/20 命中、现行依据不命中 | `vitest run patent-rule` → 569 通过；`verify-patent-rule-citations` 通过 |
 | W4-S3-001 | （W4 待提交） | `response-check-atom.spec.ts` 断言 `unevaluated === ['PR-OA-008','PR-OA-009']` | `vitest run response-check-atom legal-gaps` → 78 通过 |

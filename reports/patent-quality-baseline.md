@@ -8,10 +8,10 @@
 
 | 项 | 值 |
 |---|---|
-| 起始 HEAD | `4eb80188ce`（master） |
+| 起始 HEAD | master 合入 `PR #1104` 后的提交 |
 | 起始工作树 | 不干净：5 个已暂存的专利域改动 + 未跟踪的审计笔记/计划 |
-| 处理 | 按用户指示先提交：`d1d6d30`（PatSnap PDF 兜底文档）、`4759f2a`（归档计划笔记）、`754271f`（本计划），随后建分支 |
-| 审计基线 HEAD | `acd42b7`（另含 `verify-repository-references` 修复） |
+| 处理 | 按用户指示先提交：PatSnap PDF 兜底文档、归档计划笔记、本计划三笔（主题见各自提交），随后建分支 |
+| 审计基线 HEAD | 计划提交之后的一笔校验修复（主题为按主题名指代修复，不再写裸 hash） |
 | 遗留未跟踪 | `.design/`（本地设计草稿，未纳入审计基线） |
 
 ## 2. 命令结果
@@ -49,7 +49,7 @@
 | skill plugin package list | `packages/preset/agent-preset/skills/dsh-doc/references/packages.md` 过期 | 既有 |
 | persistence type history | `event:agent/inbox/spliced` 的持久化历史分叉 | 既有 |
 | persistence catalog | `docs/persistence-catalog.*` 与 schema 过期 | 既有 |
-| repository references | 已提交的计划笔记含裸 commit hash | **本次提交引入 → 已修复（`acd42b7`），门现为 ✔** |
+| repository references | 已提交的计划笔记含裸 commit hash | **本次提交引入 → 已由同批校验修复提交解决，门现为 ✔** |
 | doc graphs | `gen-doc-graphs` 堆内存耗尽（exit 134） | 环境性（4 GB 堆上限） |
 
 ## 4. 基线结论

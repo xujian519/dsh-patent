@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { TemplateDraft, TemplateDraftSection } from '@deepseek-ai/dsh-patent-core'
 import { renderPatentDocument } from '@deepseek-ai/dsh-patent-document'
-import { foldEmptyOptionalSections, renumberSections } from '../src/document/sectionFold.ts'
+import { collectPresentSlots, foldEmptyOptionalSections, renumberSections } from '../src/document/sectionFold.ts'
 import { GENERIC_TEMPLATE_SCHEMAS, type TemplateSlotRegistry } from '../src/document/draftSchema/index.ts'
 import { unusedSubprocess } from './helpers.ts'
 
@@ -226,5 +226,19 @@ describe('oa-response 成品折叠与重编号（P0-01）', () => {
     expect(headingsAt(html, 2)).toHaveLength(8)
     expect(headingTexts(html)).toContain('5.3 其他争点')
     expect(warnings.filter(warning => warning.includes('已折叠空节'))).toEqual([])
+  })
+})
+
+describe('collectPresentSlots（字段槽位的折叠授权）', () => {
+  it('章节槽位全部计入，字段槽位只计有值的', () => {
+    const present = collectPresentSlots({
+      fields: { 'ground-1': '有内容', 'ground-2': '  ', choice: ['a'], 'empty-choice': [] },
+      sections: [{ id: 'legal-basis', blocks: [{ kind: 'paragraph', text: '正文' }] }],
+    })
+    expect([...present].sort()).toEqual(['choice', 'ground-1', 'legal-basis'])
+  })
+
+  it('没有字段槽位时只返回章节槽位', () => {
+    expect(collectPresentSlots({ sections: [] }).size).toBe(0)
   })
 })

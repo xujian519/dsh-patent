@@ -53,7 +53,8 @@ describe('deadline report rendering', () => {
     )
     expect(lines[2]).toBe(
       '期限口径：已应用专利法实施细则第5条的届满日顺延（届满日为法定休假日或移用周休息日的，'
-      + '顺延至其后第一个工作日）；表中「原始届满日（未顺延）」列为不顺延的原始届满日。',
+      + '顺延至其后第一个工作日）；专利权期限届满日按《专利审查指南》第五部分第九章4.1 不顺延。'
+      + '表中「原始届满日（未顺延）」列为不顺延的原始届满日。',
     )
     const { priorityDate: _dropped, ...withoutPriorityDate } = grantedCase
     expect(render({ ...withoutPriorityDate, claimsPriority: false })).toContain(
@@ -89,11 +90,11 @@ describe('deadline report rendering', () => {
 
   it('names the year whose holiday arrangement is missing rather than the caveat token', () => {
     const text = render(grantedCase)
-    expect(text).toContain('⚠️ 下列届满日未应用顺延规则（本地节假日安排未覆盖 2023、2024、2043 年）：')
-    expect(text).toContain('2043-10-01（专利权期限届满（20年，自申请日起算））。')
+    expect(text).toContain('⚠️ 下列届满日未应用顺延规则（本地节假日安排未覆盖 2023、2024 年）：')
+    expect(text).not.toContain('2043-10-01（专利权期限届满')
     expect(text).not.toContain('calendar-uncovered-year')
     expect(row(text, '专利权期限届满')).toBe(
-      '| 专利权期限届满（20年，自申请日起算） | 2043-10-01 ⚠️ | — | 6220 天 '
+      '| 专利权期限届满（20年，自申请日起算） | 2043-10-01 | — | 6220 天 '
       + '| 🟢 正常 | 专利法第42条第1款 |',
     )
   })
@@ -207,7 +208,7 @@ describe('deadline report rendering', () => {
     expect(renderDeadlineReport(empty, META)).toBe([
       'patent_deadlines: 发明专利 · 申请日 2023-10-01 · 基准日 2026-09-20 · 主张优先权（优先权日 2022-09-15）',
       '',
-      '期限口径：已应用专利法实施细则第5条的届满日顺延（届满日为法定休假日或移用周休息日的，顺延至其后第一个工作日）；表中「原始届满日（未顺延）」列为不顺延的原始届满日。',
+      '期限口径：已应用专利法实施细则第5条的届满日顺延（届满日为法定休假日或移用周休息日的，顺延至其后第一个工作日）；专利权期限届满日按《专利审查指南》第五部分第九章4.1 不顺延。表中「原始届满日（未顺延）」列为不顺延的原始届满日。',
       '',
       '本次查询未产出可计算的期限。',
     ].join('\n'))

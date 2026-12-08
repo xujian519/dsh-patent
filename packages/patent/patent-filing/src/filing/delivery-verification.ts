@@ -11,12 +11,14 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
+  aggregateFigureStatus,
   artifactRef,
   FigureCapabilityError,
   sha256Hex,
   type FigureCapabilityProviders,
   type VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
+import type { FigureAcceptanceRecord, FigureVerificationResult } from '@deepseek-ai/dsh-patent-core'
 import { PatentFilingError } from '../types.ts'
 import type {
   FigureDeliveryIssue,
@@ -24,6 +26,7 @@ import type {
   FigureEvidenceGate,
 } from '../types.ts'
 import { resolveCaseDir } from './case-dir.ts'
+import { approvalIssue, CHECK_NAMES, deliveryExpectation } from './figure-evidence.ts'
 import {
   figureDeliveryManifestPath,
   readFigureDeliveryManifestWithText,
@@ -132,7 +135,7 @@ export async function verifyFigureDelivery(
           mediaCount = delivery.media.length
           if (loaded !== undefined) compareDelivery(loaded.manifest, delivery, issues)
         }
-        let verified
+        let verified: FigureVerificationResult | undefined
         try {
           verified = await providers.verification.verify({
             caseDir,
@@ -142,13 +145,32 @@ export async function verifyFigureDelivery(
         } catch (error) {
           issues.push({ code: 'figure_verification_failed', message: reasonOf(error) })
         }
-        if (verified !== undefined && !verified.consistent) {
-          issues.push({ code: 'content-mismatch', message: '按 artifactRef 重算的检查与验收记录不一致' })
+        if (verified !== undefined) {
+          if (!verified.consistent) {
+            issues.push({ code: 'content-mismatch', message: '按 artifactRef 重算的检查与验收记录不一致' })
+          }
+          for (const issue of verified.issues) {
+            issues.push({ code: issue.code, message: `${issue.check}: ${issue.message}` })
+          }
+          const aggregate = aggregateFigureStatus(
+            CHECK_NAMES.map(name => ({ check: name, status: verified.checks[name].status })),
+            CHECK_NAMES.flatMap(name => verified.checks[name].findings),
+          )
+          if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
+            issues.push({ code: 'not-assessed', message: '存在未评估的检查，不能作为正式交付依据' })
+          }
+          await appendManualReviewIssues({
+            providers,
+            caseDir,
+            artifact: read.artifact,
+            record: read.record,
+            issues,
+          })
         }
       }
     }
   }
-  const blocking = issues.filter(issue => issue.code !== 'not-assessed')
+  const blocking = input.gate === 'error' ? issues : issues.filter(issue => issue.code !== 'not-assessed')
   const first = blocking[0]
   if (input.gate === 'error' && first !== undefined) {
     throw new PatentFilingError(
@@ -170,6 +192,48 @@ export async function verifyFigureDelivery(
     ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
     issues,
   }
+}
+
+/**
+ * 把人工复核状态归入交付核验事项：`approved` 必须带可校验的审批信封，
+ * `pending` 记未评估，`rejected` 直接记审批失败。记录本身不是权威，只作待核声明。
+ * @param input - 能力提供方、案卷目录、artifact、验收记录与问题列表。
+ */
+async function appendManualReviewIssues(input: {
+  readonly providers: FigureCapabilityProviders
+  readonly caseDir: string
+  readonly artifact: VersionedDrawingArtifact
+  readonly record: FigureAcceptanceRecord
+  readonly issues: FigureDeliveryIssue[]
+}): Promise<void> {
+  const review = input.record.manualReview
+  if (review.status === 'approved') {
+    const receiptRef = review.approvalReceiptRef
+    if (receiptRef === undefined) {
+      input.issues.push({
+        code: 'content-mismatch',
+        message: 'manual-review: 人工复核标记为 approved，但验收记录没有 approvalReceiptRef',
+      })
+      return
+    }
+    try {
+      await input.providers.approvals.verify({
+        caseDir: input.caseDir,
+        receiptRef,
+        caseId: input.artifact.caseId,
+        expected: deliveryExpectation(input.artifact),
+      })
+    } catch (error) {
+      const issue = approvalIssue(error)
+      input.issues.push({ code: issue.code, message: `${issue.check}: ${issue.message}` })
+    }
+    return
+  }
+  if (review.status === 'pending') {
+    input.issues.push({ code: 'not-assessed', message: 'manual-review: 人工复核尚未完成' })
+    return
+  }
+  input.issues.push({ code: 'approval-rejected', message: 'manual-review: 人工复核结论为 rejected' })
 }
 
 /**

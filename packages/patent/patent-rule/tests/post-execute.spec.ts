@@ -15,9 +15,9 @@ import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-t
 
 const signal = new AbortController().signal
 
-function exec(name: string): ToolExecution {
+function exec(name: string, args: Record<string, unknown> = {}): ToolExecution {
   const agent = { session: { header: { id: 's1' } } }
-  return { callId: ToolCallId(`call-${name}`), name, arguments: {}, agent, signal } as unknown as ToolExecution
+  return { callId: ToolCallId(`call-${name}`), name, arguments: args, agent, signal } as unknown as ToolExecution
 }
 
 /** A call with no owning agent: the gate cannot address an approval request for it. */
@@ -88,6 +88,25 @@ describe('tools/post-execute output gate', () => {
     const result = await executeToolFixture(ctx, exec('render_patent_document'))
     expect(result.isError).toBe(true)
     expect(result.error?.message).toMatch(/TEST-BLOCK/)
+  })
+
+  it('gates a render result on the draft argument, not only on the path summary', async () => {
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.tools.register(deliveryTool('render_patent_document', 'HTML written: /tmp/out.html'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document', {
+      draft: { sections: [{ heading: 'BLOCKWORD' }] },
+    }))
+    expect(result.isError).toBe(true)
+    expect(result.error?.message).toMatch(/TEST-BLOCK/)
+  })
+
+  it('accepts a render result whose draft argument is clean', async () => {
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.tools.register(deliveryTool('render_patent_document', 'HTML written: /tmp/out.html'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document', {
+      draft: { sections: [{ heading: '说明书' }] },
+    }))
+    expect(result.isError).toBe(false)
   })
 
   it('accepts a review-level result when approval allows', async () => {

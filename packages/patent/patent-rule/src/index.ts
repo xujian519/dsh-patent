@@ -11,7 +11,10 @@
  *   {@link Config.gateToolNames}) run through the RuleOutputGate on the
  *   check families selected by {@link Config.gateCheckTypes} (default: the
  *   keyword_blocklist subset; an absence-based family is rejected with a
- *   warning). A block-level violation returns
+ *   warning). The judged text is the tool result plus, when the call carries
+ *   one, its `draft` argument: a rendering tool's result holds only paths and
+ *   counts, so its document body is reachable only through the argument. A
+ *   block-level violation returns
  *   `{ kind: 'block' }`; a review-level violation fires `ctx.get('approval')`
  *   and accepts only on `'allowed-once'` (fail-closed with no answerer, no
  *   agent, or `approvalDisabled`). A warn-level hit cannot rewrite the result
@@ -389,6 +392,28 @@ function resultText(result: Readonly<ToolExecutionResult>): string {
   return text
 }
 
+/**
+ * Text the output gate judges for one call: the tool result plus the draft the
+ * call asked a rendering tool to produce. A rendering tool's result carries only
+ * paths and counts, so judging the result alone would never see the document body.
+ * @param exec - the finished tool call.
+ * @param result - its execution result.
+ * @returns The result text and, when present, the serialized draft argument.
+ */
+function gateText(exec: ToolExecution, result: Readonly<ToolExecutionResult>): string {
+  const text = resultText(result)
+  const draft = draftArgument(exec.arguments)
+  if (draft === undefined) return text
+  const projected: string | undefined = JSON.stringify(draft)
+  return projected === undefined ? text : `${text}\n${projected}`
+}
+
+/** Read the `draft` argument without assuming the argument object's shape. */
+function draftArgument(args: unknown): unknown {
+  if (typeof args !== 'object' || args === null) return undefined
+  return 'draft' in args ? args.draft : undefined
+}
+
 /** A model-visible one-line summary of the review/block rule ids that fired. */
 function hitSummary(result: RuleOutputGateResult): string {
   const ids = [...new Set([...result.blockHits, ...result.reviewHits])]
@@ -599,7 +624,7 @@ export function apply(ctx: Context, config: Config): void {
     }
 
     if (!gateToolNames.has(exec.name) || result.isError) return recordIfPassed(await next())
-    const text = resultText(result)
+    const text = gateText(exec, result)
     if (text.trim().length === 0) return recordIfPassed(await next())
 
     const gateResult = gate.process(text)

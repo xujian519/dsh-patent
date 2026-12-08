@@ -44,6 +44,7 @@ import {
   type NoticeInput,
   type NoticeKind,
   type PendingDeadline,
+  type RestDayRule,
 } from './types.ts'
 
 /** A deadline definition: either a computed entry or a statement of what is missing. */
@@ -327,11 +328,12 @@ function patentTermItems(ctx: EntryContext): DeadlineItem[] {
     : `专利权期限届满（${String(baseYears)}年+期限补偿${String(compensation)}年，自申请日起算）`
 
   // ── 专利法第42条第1款 — patent term, always counted from the filing date.
+  // 《专利审查指南》第五部分第九章 4.1：专利权期满终止日遇节假日不顺延。
   return [periodEntry(ctx, {
     id: PATENT_TERM_ENTRY_ID,
     label,
     legalBasis: '专利法第42条第1款',
-  }, ctx.query.filingDate, { unit: 'year', count: baseYears + compensation })]
+  }, ctx.query.filingDate, { unit: 'year', count: baseYears + compensation }, 'omit')]
 }
 
 /**
@@ -543,6 +545,7 @@ function patentYearOf(filingDate: CalendarDate, date: CalendarDate): number {
  * @param spec - the entry's identity and legal citation.
  * @param start - the day the period starts.
  * @param period - the period length.
+ * @param restDayRule - overrides the query's rule for this entry; `omit` keeps the period's own end date.
  * @returns the computed deadline.
  */
 function periodEntry(
@@ -550,8 +553,9 @@ function periodEntry(
   spec: EntrySpec,
   start: CalendarDate,
   period: Period,
+  restDayRule?: RestDayRule,
 ): ComputedDeadline {
-  return finish(baseOf(ctx, spec), periodEnd(start, period))
+  return finish(baseOf(ctx, spec), periodEnd(start, period), restDayRule)
 }
 
 /**
@@ -650,10 +654,16 @@ type ResolvedEnd = {
  * @param due - the period's own end date.
  * @param query - the case inputs, whose rest-day rule selects the criterion.
  * @param options - the loaded work calendar.
+ * @param override - per-entry rule that takes precedence over the query's.
  * @returns the reported date and whether the rule moved it.
  */
-function resolveEnd(due: CalendarDate, query: DeadlineQuery, options: EvaluateOptions): ResolvedEnd {
-  if ((query.restDayRule ?? 'apply') === 'omit') return { date: due, rolledForward: false }
+function resolveEnd(
+  due: CalendarDate,
+  query: DeadlineQuery,
+  options: EvaluateOptions,
+  override?: RestDayRule,
+): ResolvedEnd {
+  if (((override ?? query.restDayRule) ?? 'apply') === 'omit') return { date: due, rolledForward: false }
   try {
     const rolled = options.calendar.rollForward(due)
     return { date: rolled.date, rolledForward: rolled.rolled }
@@ -708,10 +718,11 @@ function computedFrom(
  * when the query asks for it, and derive the status from the reported date.
  * @param base - the entry's identity, legal basis, and trigger basis.
  * @param due - the period's own end date.
+ * @param restDayRule - per-entry rule that takes precedence over the query's.
  * @returns the computed deadline.
  */
-function finish(base: EntryBase, due: CalendarDate): ComputedDeadline {
-  return computedFrom(base, due, resolveEnd(due, base.query, base.options))
+function finish(base: EntryBase, due: CalendarDate, restDayRule?: RestDayRule): ComputedDeadline {
+  return computedFrom(base, due, resolveEnd(due, base.query, base.options, restDayRule))
 }
 
 /**

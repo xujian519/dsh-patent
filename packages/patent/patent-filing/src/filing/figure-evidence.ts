@@ -187,7 +187,7 @@ export async function resolveFigureEvidence(
 }
 
 /** 五项检查的固定顺序；与 core 的验收结构一致。 */
-const CHECK_NAMES = [
+export const CHECK_NAMES = [
   'renderCheck',
   'annotationCheck',
   'analysisComparison',
@@ -284,7 +284,7 @@ function requireFormalPdirArtifact(artifact: VersionedDrawingArtifact): void {
  * @param artifact - 验收记录指向的 artifact。
  * @returns `figure-delivery` 审批的期望值。
  */
-function deliveryExpectation(artifact: VersionedDrawingArtifact): ApprovalExpectation {
+export function deliveryExpectation(artifact: VersionedDrawingArtifact): ApprovalExpectation {
   return {
     scope: 'figure-delivery',
     artifactDigest: artifact.digests.artifactDigest,
@@ -300,7 +300,7 @@ function deliveryExpectation(artifact: VersionedDrawingArtifact): ApprovalExpect
  * @param error - 审批提供方抛出的异常。
  * @returns 带稳定 code 的复核事项。
  */
-function approvalIssue(error: unknown): FigureVerificationIssue {
+export function approvalIssue(error: unknown): FigureVerificationIssue {
   if (error instanceof FigureCapabilityError) {
     return { code: error.code, check: 'manual-review', message: error.message }
   }

@@ -117,7 +117,7 @@ export type EgoDownloadResult = {
   /** 截图证据目录路径（record=true 且成功时）。 */
   recorded?: string
   /**
-   * 模型可见的告警：某个通道被咨询过但没能服务（例如 CNIPR 登录态失效），
+   * 模型可见的告警：某个通道被咨询过但没能服务（例如 PatSnap 缺 Key 或积分耗尽），
    * 说明该篇由哪个通道接手，避免把通道不可用读成「不需要第二个通道」。
    */
   warnings?: string[]

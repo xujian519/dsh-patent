@@ -538,6 +538,23 @@ describe('patent preset composition', () => {
     expect(discipline).not.toContain('实测')
   })
 
+  it('routes PDF downloads through the PatSnap fallback instead of CNIPR', async () => {
+    // CNIPR left the download path when PatSnap became the fallback for numbers Google
+    // Patents cannot turn into a valid PDF. A persona line or skill chain that still
+    // names CNIPR for downloads sends the model to a channel that serves nothing there,
+    // and the search report then names the wrong channel.
+    const personaLine = (await patentPersona()).split('\n').find(line => line.includes('`patent_pdf_download`'))
+    expect(personaLine, 'the persona must state the shipped download channel').toBeDefined()
+    expect(personaLine).toContain('PatSnap')
+    expect(personaLine).not.toContain('中国号走随包 CNIPR 通道')
+    const chain = readFileSync(join(PATENT_SKILLS, 'patent-prior-art-search', 'SKILL.md'), 'utf8')
+      .split('\n')
+      .find(line => line.includes('`patent_pdf_download`——'))
+    expect(chain, 'the prior-art skill must keep the ordered download chain').toBeDefined()
+    expect(chain).toContain('PatSnap')
+    expect(chain).not.toContain('经随包 CNIPR 通道取全文直链')
+  })
+
   it('keeps patent deliverables on the controlled-draft channel only', () => {
     // The 2026-10-10 scan found the same five document names in two template
     // systems: @deepseek-ai/dsh-doc-template's variable-substitution assets and

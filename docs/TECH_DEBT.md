@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 226 |
 | `structure.large-files` | 122 |
 | `structure.patent-large-files` | 19 |
-| `lint.v8-ignore` | 1485 |
-| `lint.patent-v8-ignore` | 441 |
+| `lint.v8-ignore` | 1488 |
+| `lint.patent-v8-ignore` | 444 |
 | `lint.patent-require-await` | 61 |
 | `lint.ts-expect-error` | 260 |
 | `packages.patent-directories` | 16 |
@@ -420,7 +420,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 - **2026-12-08 判例锚点工具**:`patent-tools` 新增 `patent_case_anchors` 的注册，工具契约要求 async execute，`lint.patent-require-await` 60 → **61**；其余计数不变。
 - **2026-12-08 审阅修复计入结构债**:W4/W5 的 P0 修复让三个已登记文件超出裁定上限并新增一个 >800 行文件——`patent-workflow-run.ts` 1453 → **1456**、`wiring.ts` 920 → **931**（含判例锚点注册）、`tool/internal/workflow-helpers.ts` 768 → **804**（新增裁定）；`structure.large-files` 121 → **122**、`structure.patent-large-files` 18 → **19**，抑制计数不变。
-- **2026-12-08 W1 门禁与数据修复计入结构债**:`wiring.ts` 931 → **936**、`legal-gaps.ts` 820 → **835**（均按上表接受）；新增 `tool-literature/src/tool/internal/url-guard.ts`，其 3 条带理由的 `v8 ignore`（真实 DNS 解析器、split 必有首元素、http(s) 必有主机名）使 `lint.v8-ignore` 1484 → **1485**、`lint.patent-v8-ignore` 440 → **441**；`structure.large-files` 与 `structure.patent-large-files` 不变。
+- **2026-12-08 W1 门禁与数据修复计入结构债**:`wiring.ts` 931 → **936**、`legal-gaps.ts` 820 → **835**（均按上表接受）；新增 `tool-literature/src/tool/internal/url-guard.ts`，其 3 条带理由的 `v8 ignore`（真实 DNS 解析器、split 必有首元素、http(s) 必有主机名）使 `lint.v8-ignore` 1484 → **1488**、`lint.patent-v8-ignore` 440 → **444**（含判例锚点的 3 条）；`structure.large-files` 与 `structure.patent-large-files` 不变。
 - **2026-12-08 审阅修复计入结构债**:W4/W5 的 P0 修复让三个已登记文件超出裁定上限并新增一个 >800 行文件——`patent-workflow-run.ts` 1453 → **1456**、`wiring.ts` 920 → **927**、`tool/internal/workflow-helpers.ts` 768 → **804**（新增裁定）；`structure.large-files` 121 → **122**、`structure.patent-large-files` 18 → **19**，抑制计数不变。
 - **2026-12-07 TD-PAT-011 残余高复杂度函数拆分**:`claim-lint/checks.ts` 的 `lintClaim` 拆为编号、引用、权项形式、用语、附图标记、终止符与引用基础 7 个规则族函数，补一条锁 `findings` 产出顺序的用例；`workflow/manifest.ts` 的 `validateWorkflowManifest` 按头部、阶段基础、selection、consumes、atom、retry 拆分，补一条「先命中哪条诊断」的用例；`render-check-scan.ts` 的纯函数层（属性/样式、变换与帧、几何提取）拆到 `render-check-element.ts`，主扫描循环留原模块；`patent-workflow/src/workflow/executor.ts` 的 `runStageOnce` 只抽出重复的输出文本构造 `outputText`，主循环因重试/降级/审批门标记的副作用时序保留为单一函数。`structure.long-functions` 227 → **226**、`structure.large-files` 122 → **121**、`structure.patent-large-files` 19 → **18**；`render-check-scan.ts` 由「接受」改为「拆分」；抑制计数不变。
 - **2026-12-06 代码审查修复**:四态聚合把 `failed` outcome 判为失败；验收文件补容器形状校验；审批 receipt 校验 `version` 并可带 HMAC-SHA256 部署签名；`verify_patent_figure` 与 `record_figure_review` 把验收写入/回填到内容寻址存储并返回 `figure_acceptance@` 引用；成文复核校验语义 receipt、PDIR-G 摘要与 build 返回的交付引用；模型可控的验收副本、输出目录、体例与说明书路径收敛到工作区；删除无生产调用方的 `enforceFigureEvidence` 与 `figurePlanning`。`patent-filing/src/filing/engine.ts` 到 808 行、`wiring.ts` 到 920 行、`patent-core/src/index.ts` 到 825 行，均按上表接受；`lint.v8-ignore` 1426 → **1485**、`lint.patent-v8-ignore` 379 → **438**、`structure.large-files` 117 → **118**、`structure.patent-large-files` 18 → **19**。

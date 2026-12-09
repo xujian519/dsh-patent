@@ -450,6 +450,11 @@ interface PatentToolWiring {
   knowledge: PatentKnowledge | undefined
   /** 部署工作区根；解析相对体例目录。 */
   workspaceRoot: string | undefined
+  /**
+   * 图工具的案卷工作根：`Config.workbenchCaseRoot`，未配置时取部署工作区根。
+   * 附图因此默认落到 `<案卷工作根>/<案号>/04-撰写/`。
+   */
+  caseWorkRoot: string | undefined
 }
 
 /**
@@ -725,7 +730,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...(sectionSource === undefined ? {} : { sectionSource }),
     ...defined('outputDir', wiring.figureOutputDir),
-    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    ...defined('workRoot', wiring.caseWorkRoot),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
     loadIndex: async () => (await figureIndexStore.load(wiring.figureIndexFile)).entries,
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
@@ -768,13 +773,13 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 本工具供已交付/外部生成的 SVG 做交付前自检。
   wiring.ctx.tools.register(createVerifyPatentFigureTool({
     ...(wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm }),
-    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    ...defined('workRoot', wiring.caseWorkRoot),
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
   }))
   // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
   // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。
   wiring.ctx.tools.register(createBuildPdirFigureArtifactTool({
-    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    ...defined('workRoot', wiring.caseWorkRoot),
     ...defined('outputDir', wiring.figureOutputDir),
     ...defined('workspaceRoot', wiring.workspaceRoot),
     targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
@@ -785,7 +790,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
-    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    ...defined('workRoot', wiring.caseWorkRoot),
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
     approval: () => wiring.ctx.get('approval'),
@@ -829,7 +834,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(outlineText === undefined ? {} : { outlineText }),
     ...defined('enabled', wiring.config.structureFigureEnabled),
     ...defined('outputDir', wiring.figureOutputDir),
-    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    ...defined('workRoot', wiring.caseWorkRoot),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
     ...defined('defaultScale', wiring.config.structureFigureScale),
     ...defined('failOnRenderFindings', wiring.config.figureFailOnRenderFindings),
@@ -918,7 +923,11 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   registerBuiltinAtoms()
   // 标号表路径在原子注册前解析：figure-consistency 直接读这份作用域级权威源，
   // 不在状态里另存一份标号表。
-  const workspaceRoot = outputPathsNeedWorkspace(config) ? deploymentWorkspaceRoot(ctx) : undefined
+  // 图工具把未配置的 workbenchCaseRoot 当作部署工作区根：附图因此默认落到
+  // <工作区根>/<案号>/04-撰写/，不必每个案卷配置 figureOutputDir。
+  const workspaceRoot = outputPathsNeedWorkspace(config) || config.workbenchCaseRoot === undefined
+    ? deploymentWorkspaceRoot(ctx)
+    : undefined
   const figureIndexFile = resolveOutputPath(config.figureIndexFile, DEFAULT_FIGURE_INDEX_RELATIVE_PATH, workspaceRoot, 'figureIndexFile')
   const figureNumeralsFile = resolveOutputPath(config.figureNumeralsFile, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, workspaceRoot, 'figureNumeralsFile')
   // slop-gate 依赖本包的 slop 引擎，tighten 依赖同一引擎的可见字符口径与
@@ -970,6 +979,7 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     noteDir: resolveOutputPath(config.noteDir, '99-知识库', workspaceRoot, 'noteDir'),
     knowledge: ctx.get('patentKnowledge'),
     workspaceRoot,
+    caseWorkRoot: config.workbenchCaseRoot ?? workspaceRoot,
   }
   registerKnowledgeTools(wiring)
   registerWorkflowTools(wiring)

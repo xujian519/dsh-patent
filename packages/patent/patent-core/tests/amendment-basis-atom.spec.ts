@@ -38,7 +38,9 @@ describe('amendment-basis atom', () => {
         claims: ORIGINAL_CLAIMS,
       },
     })
-    expect(out.amendment_basis_passed).toBe(false)
+    // 未执行记待核：passed 只表示「没有检出超范围」，不能表示「已核对」。
+    expect(out.amendment_basis_passed).toBe(true)
+    expect(out.amendment_basis_pending).toMatchObject([{ code: 'A33-UNASSESSED' }])
     expect(violations(out)).toEqual([])
     expect(out.amendment_basis_report).toContain('未执行')
     expect(out.amendment_basis_scope).toBe('未找到修改后权利要求段（正文含修改表述）')

@@ -32,7 +32,7 @@ export type CheckClaimFigureCoverageInput = {
   /** 各图的标号清单（`analyze_patent_figure` 的结果）。 */
   figures: readonly {
     figure_number: number
-    components: readonly { ref_number: string; name?: string | undefined }[]
+    components: readonly { refNumber: string; name?: string | undefined }[]
   }[]
 }
 

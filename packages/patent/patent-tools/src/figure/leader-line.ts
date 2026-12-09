@@ -36,6 +36,7 @@ import {
   DEFAULT_SVG_MAX_BYTES,
   assertAnnotationInput,
   escapeXmlText,
+  longestReferenceMatch,
   stripEmbeddedNumeral,
   stripLeaderAnnotations,
   textElementContent,
@@ -789,7 +790,7 @@ export function annotateSvgWithLeaderLines(
       }
     }
     const text = textParts.join('').toLowerCase()
-    const referenceIndex = references.findIndex(ref => text.includes(ref.label.trim().toLowerCase()))
+    const referenceIndex = longestReferenceMatch(text, references) ?? -1
     groups.push({
       offset: groupMatch.index,
       raw,

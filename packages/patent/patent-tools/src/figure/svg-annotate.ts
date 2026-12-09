@@ -54,14 +54,15 @@ export const DEFAULT_SVG_MAX_BYTES = 2_000_000
 const LEADER_GROUP_PATTERN = /<g\b[^>]*\bid="leader-lines"[^>]*>[\s\S]*?<\/g>/g
 
 /**
- * 文本末尾由本模块写入的内嵌标号：括号内为生成侧词法的标号（1–4 位纯阿拉伯
- * 数字，见 `numeral-token`），允许标号两侧空白。
+ * 文本末尾由本模块写入的内嵌标号：括号前必须有空白，括号内为生成侧词法的标号
+ * （1–4 位纯阿拉伯数字，见 `numeral-token`）。
  *
- * 只认这一种写法：括号里的 `RS485` 是部件型号，`S101`/`A-1` 不是生成侧标号，
- * 它们不是本模块写过的东西，重标注时必须保留原文，否则会把部件名当旧标号删掉。
- * 纯文字括号（如「(优选)」「(A)」）同理保留。
+ * 本模块插入的形态总是「 (numeral)」；名称自带的括号紧贴文字（如
+ * 「通讯模块(RS485)」），或括号内含字母/符号（`RS485`、`S101`、`A-1`），
+ * 都不是本模块写过的东西，重标注时必须保留原文，否则会把部件名或型号当旧标号删掉。
+ * 纯文字括号（「(优选)」「(A)」）同理保留。
  */
-const EMBEDDED_NUMERAL_PATTERN = new RegExp(`\\s*\\(\\s*${NUMERAL_TOKEN_SOURCE}\\s*\\)\\s*$`)
+const EMBEDDED_NUMERAL_PATTERN = new RegExp(`\\s+\\(\\s*${NUMERAL_TOKEN_SOURCE}\\s*\\)\\s*$`)
 
 /**
  * 移除引线模式此前写入的标号组，使同一 SVG 可重复标注。
@@ -75,7 +76,8 @@ export function stripLeaderAnnotations(svgText: string): string {
 /**
  * 从单个 `<text>` 元素尾部移除此前内嵌的「 (标号)」。
  *
- * 标号含阿拉伯数字时均视为既有标号（`20`、`S101`、`A-1`）；移除位置与
+ * 只移除生成侧词法写入的纯数字标号（`20`）；紧贴文字的括号与含字母/符号的
+ * 括注（`RS485`、`S101`、`A-1`）不是本模块写的，保留原样。移除位置与
  * {@link annotateSvg} 的插入位置一致（最后一个 `<tspan>` 前，否则
  * `</text>` 前）。调用方只对命中的文本调用，未匹配文本原样保留。
  * @param textElement - 单个 `<text>...</text>` 片段。
@@ -182,10 +184,38 @@ export function assertAnnotationInput(
 }
 
 /**
+ * 在文本内容中选匹配的参考：最长 label 优先，长度相同取传入顺序靠前者。
+ *
+ * 子串匹配下短名会包含在长名里（「支架」与「支架座」）；取首命中会把长名组件
+ * 错标成短名的标号。标注与引线两条通路共用本判据。
+ * @param content - 已小写化的可见文本。
+ * @param references - 带 `label` 的参考列表。
+ * @returns 命中的参考下标；都不匹配时 undefined。
+ */
+export function longestReferenceMatch(
+  content: string,
+  references: readonly { readonly label: string }[],
+): number | undefined {
+  let hit: number | undefined
+  let hitLength = 0
+  for (let i = 0; i < references.length; i += 1) {
+    const label = (references[i] as { readonly label: string }).label.trim().toLowerCase()
+    if (!content.includes(label)) continue
+    if (label.length > hitLength) {
+      hit = i
+      hitLength = label.length
+    }
+  }
+  return hit
+}
+
+/**
  * 在 SVG 文本元素的匹配文本末尾追加参考标号。
  *
- * 每个 `<text>` 元素至多命中一个参考（按 references 传入顺序取首个匹配），
- * 同一个参考可命中多个文本元素（同一组件在图内多处出现时同号标注）。
+ * 每个 `<text>` 元素至多命中一个参考，取匹配到的**最长** label（长度相同取传入
+ * 顺序靠前者）：同时命中「支架」与「支架座」时应标注更具体的部件，否则短名先
+ * 出现会把「支架座」错标成「支架」的标号。同一个参考可命中多个文本元素（同一
+ * 组件在图内多处出现时同号标注）。
  * 重跑幂等：先移除上一次写入的引线组，命中文本尾部的既有标号被替换而非叠加。
  * @param svgText - 原始 SVG 文本（Graphviz 输出或同结构 SVG）。
  * @param references - 参考标号列表。
@@ -210,14 +240,7 @@ export function annotateSvg(
     /* v8 ignore start -- the regex group always matches (empty text allowed); ?? guards only against hypothetical undefined */
     const content = textElementContent(match[1] ?? '').toLowerCase()
     /* v8 ignore stop */
-    let hit: number | undefined
-    for (let i = 0; i < references.length; i += 1) {
-      const ref = references[i] as SvgAnnotateReference
-      if (content.includes(ref.label.trim().toLowerCase())) {
-        hit = i
-        break
-      }
-    }
+    const hit = longestReferenceMatch(content, references)
     if (hit === undefined) {
       result += source.slice(cursor, match.index + whole.length)
       cursor = match.index + whole.length

@@ -274,11 +274,8 @@ const EVIDENCE_CHECK: LegalGapCheckpoint = {
   severity: 'block',
   assessKeys: ['evidence_check_report'],
   failureKey: 'evidence_check_passed',
+  // 未执行由 `evidence_check_pending` 的 EVID-NOT-RUN 承接，不读报告文本。
   pendingKey: 'evidence_check_pending',
-  notAssessed: (state) => {
-    const report = state['evidence_check_report']
-    return typeof report === 'string' && report.includes('未执行')
-  },
 }
 
 /**
@@ -292,11 +289,8 @@ const ADMISSIBILITY_CHECK: LegalGapCheckpoint = {
   severity: 'block',
   assessKeys: ['admissibility_report'],
   failureKey: 'admissibility_passed',
+  // 未执行由 `admissibility_pending` 的 ADM-UNASSESSED 承接，不读报告文本。
   pendingKey: 'admissibility_pending',
-  notAssessed: (state) => {
-    const report = state['admissibility_report']
-    return typeof report === 'string' && report.includes('未执行')
-  },
   revisionTarget: false,
 }
 
@@ -309,10 +303,8 @@ const AMENDMENT_BASIS_CHECK: LegalGapCheckpoint = {
   assessKeys: ['amendment_basis_report'],
   failureKey: 'amendment_basis_passed',
   notApplicable: state => state['amendment_basis_scope'] === '未检测到修改后权利要求',
-  notAssessed: (state) => {
-    const report = state['amendment_basis_report']
-    return typeof report === 'string' && report.includes('未执行')
-  },
+  // 未执行由 `amendment_basis_pending` 的 A33-UNASSESSED 承接，不读报告文本。
+  pendingKey: 'amendment_basis_pending',
   scopeKey: 'amendment_basis_scope',
 }
 
@@ -397,11 +389,8 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       severity: 'block',
       assessKeys: ['problem_check_report'],
       failureKey: 'problem_check_passed',
-      // 未提取到技术问题时检查没有判定对象：报告写明未执行，不能按通过计入。
-      notAssessed: (state) => {
-        const report = state['problem_check_report']
-        return typeof report === 'string' && report.includes('未提取到实际解决的技术问题')
-      },
+      // 未提取到技术问题时检查没有判定对象；`problem_check_no_subject` 是结构化依据。
+      notAssessed: state => state['problem_check_no_subject'] === true,
     },
     {
       id: 'inventiveness',
@@ -702,8 +691,8 @@ function evaluateCheckpoint(
       }
     }
   }
-  // 「报告说未执行」先于失败判定：没有判定对象的检查不能算实体失败，否则缺输入会被
-  // 读成检出违规。两条既有检查（证据、受理）的 notAssessed 也依赖这一顺序。
+  // 「未执行」先于失败判定：没有判定对象的检查不能算实体失败，否则缺输入会被
+  // 读成检出违规。判定依据是结构化状态键（pending 或 no_subject），不读报告文本。
   if (checkpoint.notAssessed?.(state) === true) {
     const keys = checkpoint.assessKeys.join(' / ')
     return {

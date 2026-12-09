@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 227 |
 | `structure.large-files` | 122 |
 | `structure.patent-large-files` | 19 |
-| `lint.v8-ignore` | 1484 |
-| `lint.patent-v8-ignore` | 440 |
+| `lint.v8-ignore` | 1485 |
+| `lint.patent-v8-ignore` | 441 |
 | `lint.patent-require-await` | 60 |
 | `lint.ts-expect-error` | 260 |
 | `packages.patent-directories` | 16 |
@@ -427,6 +427,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 - **2026-12-09 Wave 4 门禁判据结构化计入结构债**:`evidence-check.ts` 864 → **866**（未执行落成 `EVID-NOT-RUN` 待核项），按上表接受；`amendment-basis.ts`、`problem-check.ts` 与 `legal-gaps.ts` 未越阈值，其余计数不变。
 - **2026-12-09 Wave 4 评审映射与载体门禁计入结构债**:`wiring.ts` 939 → **940**（工作台基址改为执行时晚绑定读取），按上表接受；`tighten.ts`、`review/figure-findings.ts` 与 `workbench-link-patent-case.ts` 未越阈值，其余计数不变。
 - **2026-12-09 Wave 4 路径与索引边界计入结构债**:`wiring.ts` 939 → **942**（空白路径配置按未配置处理，回落默认子目录），按上表接受；`patent-pdf-download.ts` 与 `figure/index-store.ts` 未越阈值，其余计数不变。
+- **2026-12-09 Wave 4 说明书联动计入结构债**:`spec-link.ts` 的标号归一分支带 1 条 `v8 ignore`（抽取器的标号由模式保证可归一，分支只为类型收窄），`lint.v8-ignore` 1484 → **1485**、`lint.patent-v8-ignore` 440 → **441**；其余计数不变。
 - **2026-12-08 W1 门禁与数据修复计入结构债**:`wiring.ts` 931 → **936**、`legal-gaps.ts` 820 → **835**（均按上表接受）；新增 `tool-literature/src/tool/internal/url-guard.ts`，其 3 条带理由的 `v8 ignore`（真实 DNS 解析器、split 必有首元素、http(s) 必有主机名）使 `lint.v8-ignore` 1484 → **1488**、`lint.patent-v8-ignore` 440 → **444**（含判例锚点的 3 条；2026-12-09 移除 recap 工具后再降至 1482/438）；`structure.large-files` 与 `structure.patent-large-files` 不变。
 - **2026-12-08 审阅修复计入结构债**:W4/W5 的 P0 修复让三个已登记文件超出裁定上限并新增一个 >800 行文件——`patent-workflow-run.ts` 1453 → **1456**、`wiring.ts` 920 → **927**、`tool/internal/workflow-helpers.ts` 768 → **804**（新增裁定）；`structure.large-files` 121 → **122**、`structure.patent-large-files` 18 → **19**，抑制计数不变。
 - **2026-12-07 TD-PAT-011 残余高复杂度函数拆分**:`claim-lint/checks.ts` 的 `lintClaim` 拆为编号、引用、权项形式、用语、附图标记、终止符与引用基础 7 个规则族函数，补一条锁 `findings` 产出顺序的用例；`workflow/manifest.ts` 的 `validateWorkflowManifest` 按头部、阶段基础、selection、consumes、atom、retry 拆分，补一条「先命中哪条诊断」的用例；`render-check-scan.ts` 的纯函数层（属性/样式、变换与帧、几何提取）拆到 `render-check-element.ts`，主扫描循环留原模块；`patent-workflow/src/workflow/executor.ts` 的 `runStageOnce` 只抽出重复的输出文本构造 `outputText`，主循环因重试/降级/审批门标记的副作用时序保留为单一函数。`structure.long-functions` 227 → **226**、`structure.large-files` 122 → **121**、`structure.patent-large-files` 19 → **18**；`render-check-scan.ts` 由「接受」改为「拆分」；抑制计数不变。

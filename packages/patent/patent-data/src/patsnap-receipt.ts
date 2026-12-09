@@ -105,20 +105,25 @@ export function readPatsnapPdfPayload(payload: unknown, requested: readonly stri
 
   const byNumber = new Map<string, { pdfUrl?: string; resolvedNumber?: string }>()
   const data = record.data
-  if (Array.isArray(data)) {
-    for (const entry of data) {
-      if (entry === null || typeof entry !== 'object') continue
-      const item = entry as Record<string, unknown>
-      const pn = typeof item.pn === 'string' ? normalizePatsnapNumber(item.pn) : ''
-      if (pn.length === 0) continue
-      const pdf = item.pdf
-      const path = pdf !== null && typeof pdf === 'object' ? (pdf as Record<string, unknown>).path : undefined
-      const resolved = typeof item.pn_related === 'string' ? normalizePatsnapNumber(item.pn_related) : undefined
-      byNumber.set(pn, {
-        ...(typeof path === 'string' && path.length > 0 ? { pdfUrl: path } : {}),
-        ...(resolved !== undefined && resolved.length > 0 ? { resolvedNumber: resolved } : {}),
-      })
+  if (!Array.isArray(data)) {
+    // status=true 但 data 缺失/非数组：不能把「通道没给记录」读成「每个号都没有 PDF」。
+    return {
+      items: [],
+      failure: { code: 'invalid_response', message: 'PatSnap 响应 status=true 但缺少 data 数组' },
     }
+  }
+  for (const entry of data) {
+    if (entry === null || typeof entry !== 'object') continue
+    const item = entry as Record<string, unknown>
+    const pn = typeof item.pn === 'string' ? normalizePatsnapNumber(item.pn) : ''
+    if (pn.length === 0) continue
+    const pdf = item.pdf
+    const path = pdf !== null && typeof pdf === 'object' ? (pdf as Record<string, unknown>).path : undefined
+    const resolved = typeof item.pn_related === 'string' ? normalizePatsnapNumber(item.pn_related) : undefined
+    byNumber.set(pn, {
+      ...(typeof path === 'string' && path.length > 0 ? { pdfUrl: path } : {}),
+      ...(resolved !== undefined && resolved.length > 0 ? { resolvedNumber: resolved } : {}),
+    })
   }
 
   const items = requested.map((raw): PatsnapPdfLinkItem => {

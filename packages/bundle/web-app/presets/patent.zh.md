@@ -8,7 +8,7 @@
 
 除专利作业所需的标准编码行（shell、文件、jobs、提醒、skills、goals 与 `/goal` 命令、计划模式、压缩、委托、web，以及告诉模型今天日期的时钟行）外，本 preset 另挂载 14 个插件——专利域的服务与工具，以及专利技能会调用的文献与方法学两行（装配清单见 `presets/patent.patch.yml`）：
 
-- `@deepseek-ai/dsh-patent-data` — 数据接缝（ctx.patentData：nuo 检索 provider 工厂 + ego-browser 会话运行器 + CNIPR 通道；本 preset 经 `cniprEnabled` 打开该通道，用 ego lite 在 search.cnipr.com 的登录态取中国专利全文与法律状态）。patent_pdf_download 经该服务运行其 ego-browser 下载适配器，中国公开(公告)号走 CNIPR 通道；patent_legal_status 把引擎答不出的号经该通道重查一次。
+- `@deepseek-ai/dsh-patent-data` — 数据接缝（ctx.patentData：nuo 检索 provider 工厂 + ego-browser 会话运行器 + CNIPR 通道 + PatSnap 兜底通道；本 preset 经 `cniprEnabled` 打开 CNIPR 通道，用 ego lite 在 search.cnipr.com 的登录态取中国专利检索与法律状态，并经 `patsnapEnabled` 打开 PatSnap 的 P020 通道）。patent_pdf_download 经该服务运行其 ego-browser 下载适配器，先走 Google Patents，交不出有效 PDF 的号由 PatSnap 兜底，CNIPR 不参与下载；patent_legal_status 把引擎答不出的号经 CNIPR 通道重查一次。
 - `@deepseek-ai/dsh-patent-knowledge` — knowledge.db 查询服务（ctx.patentKnowledge：caseLawSearch / legalSearch / wikiCards / kgSearch / kgGetNode / kgListByType / ipcClassify）。
 - `@deepseek-ai/dsh-patent-workflow` — 执行管线服务（ctx.patentWorkflow：runWorkflow / runPlantask / approve / reject）。本 preset 设 `planCompilation: enforce`：无效与复审运行会编译确定性计划到 `data/cases/<caseId>/outputs/plan-selection.json`，并按主张理由只执行被选中的分析阶段；必经阶段始终保留，信号为空、全部否定或理由未登记时回退执行全部分析阶段。`patent-plan-shadow-report` 保留为回看选择记录的诊断工具。
 - `@deepseek-ai/dsh-patent-tools` — 44 个模型工具：检索、元数据、法律状态、判例/wiki/图谱查询、法条原文检索、语料新鲜度、权利要求对照表、审查意见解析、TRIZ 矛盾分析、撰写、申请文件评审、说明书校验、分析报告、证据判断、规则检查、领域缺陷清单检查、附图分析与生成、附图审批记录、附图集拼版、跨图一致性校验、权项要素到图面覆盖、图文比对、化学结构识别、PDF 下载、知识笔记、案卷留档、工作台案件关联，以及工作流/计划状态机（权威清单见 `docs/tool-catalog.md`）。
@@ -74,14 +74,14 @@ OpenViking 长期记忆为另一个可选挂载：本 preset 随附一行 `openv
 
 ## Model Experience
 
-模型看到：中文专利代理人设（专业身份、九条作业纪律、默认单会话意图驱动、仅在用户明确指示时才启用团队流程的作业模式路由、标准作业流程、案型路由表、带强制免责声明的输出纪律）、专利计划模式段落、`patent-law` 按本部署 Config 渲染的 cnlaw 声明段（端点，或本部署没有底座的声明）、15 个预设内技能，以及专利工具（含 `law_verify`，其描述写明未核验的条文永不报成已核验；含 `patent_fees`，按随包金额计价案件应缴的费种，仅在某适用项没有金额时才拒绝给出合计）加标准编码工具。人设只承载身份、九条纪律、作业模式与案型路由；通道调用式、检索式与引用格式都在路由行点名的技能里，只有案子真的载入该技能时才付这部分成本，且 `scripts/preset-mode-baseline.json` 给人设正文设了上限，增长必须是一次有意的改动。人设要求先验证后引用（每个事实用 web_fetch 打开原文）、单独对比、逐特征比对附引用，且每份分析输出必含免责声明。
+模型看到：中文专利代理人设（专业身份、九条作业纪律、默认单会话意图驱动、仅在用户明确指示时才启用团队流程的作业模式路由、标准作业流程、案型路由表、带强制免责声明的输出纪律）、专利计划模式段落、`patent-law` 按本部署 Config 渲染的 cnlaw 声明段（端点，或本部署没有底座的声明）、16 个预设内技能，以及专利工具（含 `law_verify`，其描述写明未核验的条文永不报成已核验；含 `patent_fees`，按随包金额计价案件应缴的费种，仅在某适用项没有金额时才拒绝给出合计）加标准编码工具。人设只承载身份、九条纪律、作业模式与案型路由；通道调用式、检索式与引用格式都在路由行点名的技能里，只有案子真的载入该技能时才付这部分成本，且 `scripts/preset-mode-baseline.json` 给人设正文设了上限，增长必须是一次有意的改动。人设要求先验证后引用（每个事实用 web_fetch 打开原文）、单独对比、逐特征比对附引用，且每份分析输出必含免责声明。
 
 ## Known Limitations and Deferred Work
 
 - 法条检索由 `law_search` 承担，它从 knowledge.db 取法规与《专利审查指南》原文（`ctx.patentKnowledge.legalSearch` / `guidelineSearch`）。`law_verify` 覆盖的是引用形式与索引收录，不是法条原文：它判定某条是否在索引内，并在某部署把条目转录之后判定所引命题是否与其相符。法条原文优先经部署声明的 cnlaw 底座核验（可选增强，缺席由声明段写明，见前置条件）——挂载时走 MCP 工具，否则按声明段给出的端点走 REST（curl）；没有底座时经 patent_case_search 加 web_fetch 与 `99-知识库/` 基线核验。发货组合挂载 http fetch provider（只接受公网 HTTP(S) 目的地，逐个解析、校验并固定连接），web_fetch 无需部署改动即可用。
 - 随包费用索引只给条目模型表达得了的部分定价：金额取自国家知识产权局缴费服务指南附件 2，逐项记下抄录的文书与抄录日期，减缴比例（个人 85%、企业 70%）也一并记录，价格因专利类型而不同的费种拆成不同条目。仍有两个费种不带金额——说明书附加费与延长期限请求费按分档收费（按页区间、按次数），模型没有承载它的字段——因此碰到其中任一项就不会给出合计。金额是标准的机械抄录，不是复核：没有人回读过副本，开票前应再核对一次。
 - 随包法条文本是官方修订文本的机械抄录，不是复核：「已核验」的含义是该条存在、所引命题与该条主题词相符，不含"由具备资质者回读过副本"。覆盖面也是部分的——《专利法》索引 82 条中的 37 条、《专利法实施细则》共 149 条，索引 45 条——因此一条存在但未被索引的条文会报「索引中不存在」，仍须查证原文。《专利审查指南》的节级条目已转录 2023 年修订版正文，并另录 2026 年版（2026-01-01 施行）修改、新增或改号的 43 节（26 处修改、11 个新增、6 处改号），`law_verify` 默认按最新转录版本判定；6 条被取代的旧路径标为过时，2026 年版改过但索引未录的节仍以 2023 年文本为准。原按 2008 年修正编号 62/69/70 收录的《专利法》主题词，已改到 2020 年文本承载它们的 67/75/77 条；62 条改按 2020 年文本的主题（强制许可使用费）。
-- patent_pdf_download 在宿主机有可用 ego-browser（ego lite，仅 macOS，且在 PATH 上）时在浏览器内取回 PDF 响应体（CDP `Network.getResponseBody`）；取不到时退回抓页面 CDN 链接 + HTTP 下载，整批仍能下载。两个通道都失败时按篇报告错误，不中断整批。knowledge_note_save 将笔记写入工作目录 `99-知识库/` 下的文件（knowledge.db 原生写 API 延后）。
+- patent_pdf_download 在宿主机有可用 ego-browser（ego lite，仅 macOS，且在 PATH 上）时在浏览器内取回 PDF 响应体（CDP `Network.getResponseBody`）；取不到时退回抓页面 CDN 链接 + HTTP 下载，整批仍能下载。仍交不出有效 PDF 的号按公开号交给 PatSnap（`patsnapEnabled` 打开的 P020 通道，Key 取自 `patsnapApiKeyEnv`，默认 `PATSNAP_API_KEY`）换直链，同族替代时结果带 `resolvedNumber`；所有腿都失败时按篇报告错误，不中断整批。knowledge_note_save 将笔记写入工作目录 `99-知识库/` 下的文件（knowledge.db 原生写 API 延后）。
 - 4 个改写分析技能继承 Sati 方法论，但尚未对照现行中国专利实务复核；依赖前请将其检查清单与用户 patent-legal 基线交叉核验。
 - patent-oa-response 与 patent-reexamination 属本仓新增技能，非移植：步骤顺序跟随 patent_oa_response_v1 / patent_reexamination_v1 manifest，期限一律由 patent_deadlines 给出，但两者均未经实务对照现行《专利审查指南》复核。复审技能对实用新型命中的创造性理由按现行口径保留、并把专利权类型单独输出（不静默删除理由）；该口径在工作台计划中仍标注为待确认项。
 - patent-invalidation-defense 属本仓新增技能，非移植：它从专利权人（被请求人）侧答复无效宣告请求，期限经 `invalidation-transfer` 通知书由 patent_deadlines 给出（该指定期限依专利法实施细则第 75 条不得延长），交付经 `invalidation-defense` 模板渲染为 100902 意见陈述书与其 100014 附页。与 patent-invalidity 一样尚未对照现行实务复核。它点名的指南节次按随包索引核对，索引对 2026 年版改动过的节另录该版本文本，`law_verify` 默认按最新转录版本判定。

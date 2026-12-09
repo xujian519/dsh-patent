@@ -436,16 +436,20 @@ describe('patent preset composition', () => {
       closures.find(entry => entry.whenArgs?.template?.includes(template) === true)
     expect(closure('oa-response')?.evidence?.patent_workflow_run).toEqual([
       { field: 'ok', equals: true },
+      { field: 'completed', equals: true },
       { field: 'manifestId', equals: 'patent_oa_response_v1' },
     ])
     expect(closure('claims-spec')?.evidence?.patent_workflow_run).toEqual([
       { field: 'ok', equals: true },
+      { field: 'completed', equals: true },
       { field: 'manifestId', equals: 'patent_disclosure_v1' },
     ])
     for (const entry of closures) {
       expect(entry.tool).toBe('render_patent_document')
       expect(entry.requires).toEqual(['patent_workflow_run'])
       expect(entry.evidence?.patent_workflow_run).toContainEqual({ field: 'ok', equals: true })
+      // 暂停/被拒/提前收尾的运行 ok 仍为 true，交付前置必须同时要求 completed。
+      expect(entry.evidence?.patent_workflow_run).toContainEqual({ field: 'completed', equals: true })
       expect(entry.evidence?.patent_workflow_run?.some(requirement => requirement.field === 'manifestId'))
         .toBe(true)
     }
@@ -536,6 +540,23 @@ describe('patent preset composition', () => {
     expect(discipline, 'the skill must keep the team-coordination channel discipline').toBeDefined()
     expect(discipline).toContain('@deepseek-ai/dsh-tool-subagent-control')
     expect(discipline).not.toContain('实测')
+  })
+
+  it('routes PDF downloads through the PatSnap fallback instead of CNIPR', async () => {
+    // CNIPR left the download path when PatSnap became the fallback for numbers Google
+    // Patents cannot turn into a valid PDF. A persona line or skill chain that still
+    // names CNIPR for downloads sends the model to a channel that serves nothing there,
+    // and the search report then names the wrong channel.
+    const personaLine = (await patentPersona()).split('\n').find(line => line.includes('`patent_pdf_download`'))
+    expect(personaLine, 'the persona must state the shipped download channel').toBeDefined()
+    expect(personaLine).toContain('PatSnap')
+    expect(personaLine).not.toContain('中国号走随包 CNIPR 通道')
+    const chain = readFileSync(join(PATENT_SKILLS, 'patent-prior-art-search', 'SKILL.md'), 'utf8')
+      .split('\n')
+      .find(line => line.includes('`patent_pdf_download`——'))
+    expect(chain, 'the prior-art skill must keep the ordered download chain').toBeDefined()
+    expect(chain).toContain('PatSnap')
+    expect(chain).not.toContain('经随包 CNIPR 通道取全文直链')
   })
 
   it('keeps patent deliverables on the controlled-draft channel only', () => {
@@ -868,7 +889,7 @@ describe('patent preset skill list', () => {
 
   it('states that count wherever the Chinese guide gives one', () => {
     const chinese = readFileSync(join(REPO_ROOT, 'packages/bundle/web-app/presets/patent.zh.md'), 'utf8')
-    const stated = [...chinese.matchAll(/(\d+) 个技能/gu)].map(match => Number(match[1]))
+    const stated = [...chinese.matchAll(/(\d+) 个(?:预设内)?技能/gu)].map(match => Number(match[1]))
     expect(stated.length).toBeGreaterThan(0)
     expect(stated).toEqual(stated.map(() => listedSkills().length))
   })

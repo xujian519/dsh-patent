@@ -47,6 +47,18 @@ describe('extractNumericFindings: 数值表述提取', () => {
     expect(byExpression.get('3')?.strong).toBe(false)
   })
 
+  it('大写字母不被折成小写单位（5G 不与 g 比较）', () => {
+    expect(extractNumericFindings('支持5G通信')[0]?.unit).toBe('G')
+    expect(extractNumericFindings('采用3D打印')[0]?.unit).toBe('D')
+    expect(extractNumericFindings('3M公司')[0]?.unit).toBe('M')
+    expect(extractNumericFindings('壁厚 5mm')[0]).toMatchObject({ expression: '5', unit: 'mm', strong: true })
+    const analysis = analyzeNumericRanges({
+      claims: [{ id: '1', text: '支持5G通信的终端' }],
+      priorArt: [{ docId: 'D1', text: '催化剂用量 5-10g' }],
+    })
+    expect(analysis.verdict).not.toBe('overlapped')
+  })
+
   it('无单位数值仍记录（弱发现），不参与判定', () => {
     const findings = extractNumericFindings('权利要求1-3任一项所述', { claimId: 'claim_1' })
     expect(findings).toHaveLength(1)

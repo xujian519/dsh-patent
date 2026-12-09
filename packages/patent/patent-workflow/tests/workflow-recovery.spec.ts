@@ -245,7 +245,7 @@ describe('workflow run recovery — paused run and rerun', () => {
     // 阶段 id 与材料键同名：阶段产出落在 state.input，恢复态记的是产出而不是材料。
     expect(paused.recovery?.state['input']).toBe('[input] 完成')
 
-    const resumed = await runWorkflow(workflow, { input: '新材料' }, executor, {
+    const resumed = await runWorkflow(workflow, { input: '交底书' }, executor, {
       ...options,
       runId: `${runId}__resume-1`,
       approvalGrants: ['gate'],
@@ -256,7 +256,7 @@ describe('workflow run recovery — paused run and rerun', () => {
     expect(deliverInput).toBe('[input] 完成')
   })
 
-  it('keeps the initial material digest while the resumed run uses its own material', async () => {
+  it('rejects a resume that changes the materials and keeps the digest on a same-material resume', async () => {
     const workflow = manifest('material_v2', [
       stage('draft'),
       stage('gate_a', { atom: 'approval-gate', params: { review_context: 'a' } }),
@@ -272,14 +272,19 @@ describe('workflow run recovery — paused run and rerun', () => {
     })
     expect(first.recovery?.state['input']).toBe('初始材料')
 
-    const resumed = await runWorkflow(workflow, { input: '本次材料' }, okExecutor, {
+    // 换材料续跑会让上游阶段产出（对应旧材料）与新账本互相矛盾：直接拒绝。
+    await expect(runWorkflow(workflow, { input: '本次材料', claims: '初始权项' }, okExecutor, {
+      ...options,
+      approvalGrants: ['gate_a'],
+      resumeFrom: first,
+    })).rejects.toThrow(/续跑材料 input 与恢复点不一致/)
+
+    const resumed = await runWorkflow(workflow, { input: '初始材料', claims: '初始权项' }, okExecutor, {
       ...options,
       approvalGrants: ['gate_a'],
       resumeFrom: first,
     })
     expect(resumed.interrupted?.stageId).toBe('gate_b')
-    // 本次上下文覆盖执行态里的材料键，恢复态仍保留首次材料指纹。
-    expect(resumed.recovery?.state['input']).toBe('本次材料')
     expect(resumed.recovery?.materials).toEqual({
       input: digestText('初始材料'),
       claims: digestText('初始权项'),
@@ -311,7 +316,7 @@ describe('workflow run recovery — paused run and rerun', () => {
     const loaded = await store.loadRun(runId)
     expect(loaded?.recovery?.materials).toBeUndefined()
 
-    const resumed = await runWorkflow(workflow, { input: '本次材料' }, okExecutor, {
+    const resumed = await runWorkflow(workflow, { input: '初始材料' }, okExecutor, {
       ...options,
       approvalGrants: ['gate_a'],
       resumeFrom: loaded!,

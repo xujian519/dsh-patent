@@ -380,8 +380,9 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
       ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
     })
     : []
-  const acceptance = artifactRefArg !== undefined && caseId !== undefined
-    ? await writeAcceptanceRecord({
+  let acceptance: FigureAcceptanceReceipt | undefined
+  if (artifactRefArg !== undefined && caseId !== undefined) {
+    acceptance = await writeAcceptanceRecord({
       cwd,
       ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
       caseId,
@@ -391,10 +392,9 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
       report,
       toolVersion: deps.toolVersion ?? '1',
       ...(minFontMm === undefined ? {} : { minFontMm }),
-      ...(clearanceMm === undefined ? {} : { textClearanceMm: clearanceMm }),
       ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
     })
-    : undefined
+  }
   return {
     path,
     absolutePath: absPath,
@@ -428,8 +428,6 @@ type WriteAcceptanceInput = {
   readonly toolVersion: string
   /** 与渲染复核相同的字高下限；v2 重算必须使用同一判据。 */
   readonly minFontMm?: number
-  /** 与渲染复核相同的标号净距；v2 重算必须使用同一判据。 */
-  readonly textClearanceMm?: number
   /** 审批校验能力；给出时校验 v2 的语义确认。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
 }
@@ -590,9 +588,11 @@ async function buildAcceptancePdirChecks(
       artifact,
       svgText: input.svg,
       ...(approvals === undefined ? {} : { approvals }),
+      // v2 验收的渲染判据必须与成文复核同源：两者都按 artifact 的规范图型取净距，
+      // 不接受本次调用的 text_clearance_mm——该值没有随 artifact 持久化，复核方
+      // 无法复现，写盘侧单独换判据只会让同一份字节得到两份结论。
       renderOptions: {
         ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
-        ...(input.textClearanceMm === undefined ? {} : { textClearanceMm: input.textClearanceMm }),
       },
     })
   } catch (error) {

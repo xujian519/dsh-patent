@@ -2,7 +2,7 @@
  * src/adversary/types — 对立审查员模型的数据结构。
  *
  * 对立审查员从独立视角评估答复计划的薄弱环节：不消费己方中间推理（dispute_framing_report、
- * claim_chart、draft 等），只读 office_action、claims、response_plan 与 response_plan_summary。
+ * claim_chart、draft 等），只读 office_action、claims、response_plan_entries 与 response_plan_summary。
  *
  * 输出两类结构：
  * - AdversaryDispute：单条争议点（法条 + 权项 + 关系标签 + 置信度）

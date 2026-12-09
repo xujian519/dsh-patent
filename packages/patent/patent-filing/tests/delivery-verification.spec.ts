@@ -82,7 +82,7 @@ function record(overrides: Partial<FigureAcceptanceRecord> = {}): FigureAcceptan
     artifactRef,
     artifactDigest: artifact().digests.artifactDigest,
     checks: checks(),
-    manualReview: { status: 'pending' },
+    manualReview: { status: 'approved', approvalReceiptRef: `figure_review@${sha('receipt')}` },
     ...overrides,
   }
 }
@@ -101,6 +101,7 @@ function readResult(drawing = artifact()): AcceptanceArtifactResult {
 function providers(overrides: {
   read?: FigureCapabilityProviders['artifacts']['read']
   verify?: FigureCapabilityProviders['verification']['verify']
+  approvals?: FigureCapabilityProviders['approvals']
 } = {}): FigureCapabilityProviders {
   return {
     artifacts: { read: overrides.read ?? (() => Promise.resolve(readResult())) },
@@ -111,7 +112,7 @@ function providers(overrides: {
         issues: [],
       } satisfies FigureVerificationResult)),
     },
-    approvals: {
+    approvals: overrides.approvals ?? {
       verify: () => Promise.resolve({ receiptRef: `figure_review@${sha('receipt')}`, issuer: 'host', decision: 'approved' as const }),
     },
   }
@@ -198,6 +199,107 @@ describe('verifyFigureDelivery', () => {
       expect(result.issues).toEqual([])
     } finally {
       rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('records recomputation issues and reports not assessed under the warning gate', async () => {
+    const value = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          verify: () => Promise.resolve({
+            checks: checks('not_assessed'),
+            consistent: true,
+            issues: [{ code: 'not-assessed', check: 'evidenceCheck', message: '无法重算' }],
+          } satisfies FigureVerificationResult),
+        }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('not_assessed')
+      expect(result.issues).toContainEqual(expect.objectContaining({ message: 'evidenceCheck: 无法重算' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('treats an aggregate not_assessed check as blocking under the error gate', async () => {
+    const value = await setup({
+      input: {
+        gate: 'error',
+        figureCapabilities: () => providers({
+          verify: () => Promise.resolve({
+            checks: checks('not_assessed'),
+            consistent: true,
+            issues: [],
+          } satisfies FigureVerificationResult),
+        }),
+      },
+    })
+    try {
+      await expect(verifyFigureDelivery(value.input, signal)).rejects.toThrow(/存在未评估的检查/)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a pending manual review as not assessed', async () => {
+    const pending = (): AcceptanceArtifactResult => {
+      const base = readResult()
+      return { ...base, record: { ...base.record, manualReview: { status: 'pending' } } }
+    }
+    const value = await setup({ input: { figureCapabilities: () => providers({ read: () => Promise.resolve(pending()) }) } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('not_assessed')
+      expect(result.issues).toContainEqual(expect.objectContaining({ message: 'manual-review: 人工复核尚未完成' }))
+      await expect(verifyFigureDelivery({ ...value.input, gate: 'error' }, signal))
+        .rejects.toThrow(/人工复核尚未完成/)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a rejected manual review as a mismatch', async () => {
+    const rejected = (): AcceptanceArtifactResult => {
+      const base = readResult()
+      return { ...base, record: { ...base.record, manualReview: { status: 'rejected' } } }
+    }
+    const value = await setup({ input: { figureCapabilities: () => providers({ read: () => Promise.resolve(rejected()) }) } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'approval-rejected' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an approved review without a receipt and a failing approval', async () => {
+    const unapproved = (): AcceptanceArtifactResult => {
+      const base = readResult()
+      return { ...base, record: { ...base.record, manualReview: { status: 'approved' } } }
+    }
+    const missing = await setup({ input: { figureCapabilities: () => providers({ read: () => Promise.resolve(unapproved()) }) } })
+    try {
+      const result = await verifyFigureDelivery(missing.input, signal)
+      expect(result.status).toBe('mismatch')
+      expect(result.issues.some(issue => issue.message.includes('没有 approvalReceiptRef'))).toBe(true)
+    } finally {
+      rmSync(missing.work, { recursive: true, force: true })
+    }
+
+    const failing = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          approvals: { verify: () => Promise.reject(new FigureCapabilityError('approval-rejected', '签名不符')) },
+        }),
+      },
+    })
+    try {
+      await expect(verifyFigureDelivery(failing.input, signal)).resolves.toMatchObject({ status: 'mismatch' })
+    } finally {
+      rmSync(failing.work, { recursive: true, force: true })
     }
   })
 

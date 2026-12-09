@@ -148,6 +148,31 @@ describe('legal-gaps 原子', () => {
     expect(items.find(item => item.id === 'claim-lint')?.status).toBe('not-assessed')
   })
 
+  it('答复清单：缺修改后权利要求段时 A33 记未评估，不按不适用放行', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'oa-response',
+        response_check_report: '答复规范检查：通过',
+        response_check_passed: true,
+        response_check_unevaluated: [],
+        response_concision_report: '答复表达质量检查：通过',
+        response_concision_passed: true,
+        amendment_basis_report: '修改依据检查（A33）：未执行（正文提到修改，但未找到修改后权利要求段）',
+        amendment_basis_passed: false,
+        amendment_basis_scope: '未找到修改后权利要求段（正文含修改表述）',
+        adversary_review_report: '论证强度：充分；整体置信度：80.0%',
+        adversary_review_passed: true,
+        claim_lint_report: '检查对象：本次修改后的权利要求\n结论：通过',
+        claim_lint_passed: true,
+      },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'amendment-basis')).toMatchObject({
+      status: 'not-assessed',
+      severity: 'block',
+    })
+  })
+
   it('答复清单：换位审查未通过记为 warn 项，不翻转 legal_gaps_passed（#653）', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
@@ -193,7 +218,7 @@ describe('legal-gaps 原子', () => {
     })
   })
 
-  it('答复清单：待核项记为未评估，但不形成阻断', async () => {
+  it('答复清单：待核项记为未评估，block 级未评估不判通过', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
         profile: 'oa-response',
@@ -212,7 +237,8 @@ describe('legal-gaps 原子', () => {
         adversary_review_passed: true,
       },
     })
-    expect(out['legal_gaps_passed']).toBe(true)
+    // response-compliance 是 block 级检查：未评估即没有「无阻断项」的结论。
+    expect(out['legal_gaps_passed']).toBe(false)
     expect(out['legal_gaps_unassessed']).toEqual(['response-compliance'])
     const items = out['legal_gaps_items'] as LegalGapItem[]
     expect(items.find(item => item.id === 'response-compliance')?.evidence).toContain('1 项待核')
@@ -260,7 +286,7 @@ describe('legal-gaps 原子', () => {
 
   it('没有任何检查产出时列出全部法条为未评估，不空转（G-13 反例）', async () => {
     const out = await new LegalGapsHandler().execute({ state: { profile: 'oa-response' } })
-    expect(out['legal_gaps_passed']).toBe(true)
+    expect(out['legal_gaps_passed']).toBe(false)
     expect(out['legal_gaps_unassessed']).toEqual([
       'response-compliance',
       'response-concision',
@@ -270,7 +296,8 @@ describe('legal-gaps 原子', () => {
       'adversary-review',
     ])
     const report = String(out['legal_gaps_report'])
-    expect(report).toContain('6 项未评估')
+    expect(report).toContain('2 项阻断级检查未评估')
+    expect(report).toContain('共 6 项')
     expect(report).toContain('专利法第26条第3款')
     expect(report).toContain('专利法第33条')
     expect(report).toContain('换位审查')
@@ -336,7 +363,7 @@ describe('legal-gaps 原子', () => {
     expect(items.find(item => item.id === 'evidence')).toMatchObject({
       status: 'failed',
       severity: 'block',
-      provision: '审查指南第四部分第三章4.3.2',
+      provision: '审查指南第四部分第三章4.3.1、4.3.2、4.3.3',
     })
     expect(items.find(item => item.id === 'novelty')?.status).toBe('passed')
     expect(items.find(item => item.id === 'inventiveness')?.status).toBe('passed')
@@ -357,7 +384,7 @@ describe('legal-gaps 原子', () => {
         inventiveness: '权利要求 1 具备创造性',
       },
     })
-    expect(out['legal_gaps_passed']).toBe(true)
+    expect(out['legal_gaps_passed']).toBe(false)
     expect(out['legal_gaps_unassessed']).toEqual(['evidence'])
     const items = out['legal_gaps_items'] as LegalGapItem[]
     expect(items.find(item => item.id === 'evidence')?.evidence).toContain('本次未执行')
@@ -550,7 +577,7 @@ describe('legal-gaps 原子', () => {
     )
   })
 
-  it('披露清单：概括范围未通过为 warn 级，不翻转 legal_gaps_passed', async () => {
+  it('披露清单：概括范围未通过为 warn 级，不产生 block 失败', async () => {
     const out = await new LegalGapsHandler().execute({
       state: {
         profile: 'disclosure',
@@ -558,8 +585,10 @@ describe('legal-gaps 原子', () => {
         claim_breadth_passed: false,
       },
     })
-    expect(out['legal_gaps_passed']).toBe(true)
+    // 只给 warn 级状态时其余 block 级检查仍未评估，整体不判通过；warn 项自身不阻断。
+    expect(out['legal_gaps_passed']).toBe(false)
     const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.filter(item => item.status === 'failed' && item.severity === 'block')).toEqual([])
     expect(items.find(item => item.id === 'claim-support-breadth')).toMatchObject({
       status: 'failed',
       severity: 'warn',
@@ -593,8 +622,9 @@ describe('legal-gaps 原子', () => {
         amendment_reserve_passed: false,
       },
     })
-    expect(failed['legal_gaps_passed']).toBe(true)
+    expect(failed['legal_gaps_passed']).toBe(false)
     const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.filter(item => item.status === 'failed' && item.severity === 'block')).toEqual([])
     expect(failedItems.find(item => item.id === 'amendment-reserve')).toMatchObject({
       status: 'failed',
       severity: 'warn',
@@ -631,8 +661,10 @@ describe('legal-gaps 原子', () => {
         search_coverage_missing: ['time-spread', 'assignee'],
       },
     })
-    // warn 级失败只在报告里出现，不翻转 legal_gaps_passed。
-    expect(failed['legal_gaps_passed']).toBe(true)
+    // warn 级失败不产生 block 失败；只给这一项状态时其余 block 级检查未评估，整体不判通过。
+    expect(failed['legal_gaps_passed']).toBe(false)
+    expect((failed['legal_gaps_items'] as LegalGapItem[])
+      .filter(item => item.status === 'failed' && item.severity === 'block')).toEqual([])
     const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
     expect(failedItems.find(item => item.id === 'search-coverage')).toMatchObject({
       status: 'failed',
@@ -704,8 +736,9 @@ describe('legal-gaps 原子', () => {
         figure_consistency_findings: [{ rule: 'numeral-unregistered' }],
       },
     })
-    expect(failed['legal_gaps_passed']).toBe(true)
+    expect(failed['legal_gaps_passed']).toBe(false)
     const failedItems = failed['legal_gaps_items'] as LegalGapItem[]
+    expect(failedItems.filter(item => item.status === 'failed' && item.severity === 'block')).toEqual([])
     expect(failedItems.find(item => item.id === 'figure-consistency')).toMatchObject({
       status: 'failed',
       severity: 'warn',

@@ -45,6 +45,7 @@ rules:
     phase: post_execution
     severity: critical
     action: block
+    legalBasis: 执业规范：对比文件须为真实检索所得，不得编造、虚构或杜撰
     basisKind: practice-note
     check:
       type: keyword_blocklist
@@ -300,6 +301,7 @@ rules:
     phase: post_execution
     severity: major
     action: warn
+    legalBasis: 答复撰写规范：答复须逐条回应通知书指出的驳回理由
     basisKind: practice-note
     check:
       type: structural_analysis

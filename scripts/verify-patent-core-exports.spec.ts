@@ -83,13 +83,16 @@ describe('barrelViolations', () => {
     ])
   })
 
-  it('accepts an imported name, a @public name, and a namespace importer', () => {
+  it('does not let a namespace importer excuse an undocumented export', () => {
     const barrel = readBarrelExports([
-      '/** @public */',
-      'export { marked } from "./mod.ts"',
+      'export { plain } from "./mod.ts"',
       'export { kept } from "./mod.ts"',
     ].join('\n'), entry)
-    expect(barrelViolations(barrel, new Set(['kept']))).toEqual([])
-    expect(barrelViolations(barrel, new Set(['*']))).toEqual([])
+    const expected = [
+      `${entry}:1 exports plain, which no file outside the package imports. Mark the specifier @public or stop exporting it.`,
+    ]
+    expect(barrelViolations(barrel, new Set(['kept']))).toEqual(expected)
+    // `export *` / `import * as` names no export, so it cannot vouch for `plain`.
+    expect(barrelViolations(barrel, new Set(['kept', '*']))).toEqual(expected)
   })
 })

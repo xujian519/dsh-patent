@@ -262,7 +262,8 @@ async function renderPanel(
     exportDxf: run.input.export_dxf === true,
     /* v8 ignore next -- 面板只有给定 target_office 才会走全链；undefined 分支供库调用方。 */
     ...(run.context.targetOffice === undefined ? {} : { targetOffice: run.context.targetOffice }),
-    check: false,
+    // 与单图同源：SVG 面板走渲染复核，`failOnRenderFindings` 才会对 panels 生效。
+    check: format === 'svg',
     renderDirect: async () => {
       // 引线只写在中间 SVG 上，直绘重渲染时关闭它并恢复内嵌标号。
       const direct = await deps.render({

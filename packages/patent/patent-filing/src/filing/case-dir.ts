@@ -8,7 +8,8 @@
 
 import { existsSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve } from 'node:path'
-import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
+import { assertDeliverableName, MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
+import { PatentFilingError } from '../types.ts'
 
 /**
  * 解析案卷目录。
@@ -20,6 +21,7 @@ import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
  * @param workRoot - 部署配置的 `workbenchCaseRoot`。
  * @param cwd - 工作目录。
  * @returns 案卷目录绝对路径；无法确定时为 undefined。
+ * @throws PatentFilingError 配置了工作根而成文给出的案号不是单段目录名时。
  */
 export function resolveCaseDir(
   input: { readonly caseId?: string | undefined },
@@ -29,7 +31,11 @@ export function resolveCaseDir(
   const caseId = input.caseId
   if (caseId === undefined) return undefined
   const root = workRoot?.trim()
-  if (root !== undefined && root !== '') return resolve(resolve(cwd, root), caseId)
+  if (root !== undefined && root !== '') {
+    // 工作根下的案号只能是单段目录名：`../` 或绝对路径会把验收读取与交付引用写到案卷根之外。
+    assertDeliverableName(caseId, '案号', message => new PatentFilingError(message, 'invalid_tool_input'))
+    return resolve(resolve(cwd, root), caseId)
+  }
   if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) return resolve(cwd, caseId)
   if (caseId === basename(cwd) && existsSync(join(cwd, MATTER_LOG_FILENAME))) return cwd
   return undefined

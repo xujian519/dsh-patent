@@ -15,6 +15,24 @@ import type { SpecViolation, ValidateSpecificationInput } from './spec-types.ts'
 const CLAIM_REF_PATTERN =
   /所述([\u4e00-\u9fa5A-Za-z0-9·\-]{2,24}?)(?=与|和|及|或|、|，|,|；|;|用于|包括|连接|设置|固定|安装|位于|设于|[。])/g
 
+/** 独立权利要求「其特征在于，包括：」之后的特征列举。 */
+const CLAIM_FEATURE_LIST =
+  /(?:包括|包含|具有|设有|设置有|安装有|连接有|固定有)(?:以下步骤)?[：:]?\s*([^。]{2,240})/g
+
+/** 列举项里终止名词短语的虚词、动词与标点。 */
+const FEATURE_TERMINATOR =
+  /[，,：:；;。]|由|通过|用于|设置|连接|安装|固定|包括|包含|具有|为|是|可|能|的|与|和|及|以|使|将|在|上|下|内|外|中/
+
+/**
+ * 方法步骤常见的动词开头。这类列举项是步骤而不是部件名词，逐字比对说明书会
+ * 把正常的同义表述误报为未记载，因此不进入名词覆盖比对。
+ */
+const METHOD_STEP_START = new RegExp(
+  '^(?:获取|获得|接收|发送|输入|输出|采集|上传|下载|读取|存储|写入|计算|训练|更新|调整|控制|处理|转换|'
+  + '识别|预测|分类|检测|判断|确定|生成|建立|创建|初始化|调用|返回|分配|释放|选择|提取|划分|融合|编码|解码|'
+  + '压缩|解压|渲染|显示|打印|执行|运行|将|对|向|根据|按照|通过|使用|采用|利用|基于)',
+)
+
 const CLAIM_VALUE_PATTERN = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${NUMERIC_ANY_UNIT_ALTERNATION})`, 'g')
 
 /** Overly broad generic terms that do not participate in coverage comparison. */
@@ -23,9 +41,50 @@ const GENERIC_TERMS = new Set([
   '技术', '方案', '本发明', '申请', '权利要求', '领域', '信息', '数据',
 ])
 
-/** Claim feature candidates, split by how coverage finds them in the description. */
+/**
+ * 列举项的名词短语：去掉「所述」与步骤编号，截到第一个虚词/动词/标点。
+ * @param part - 一个列举项。
+ * @returns 可用作覆盖比对的名词短语；不是名词短语时 undefined。
+ */
+function featureNoun(part: string): string | undefined {
+  const text = part.trim().replace(/^所述/, '').replace(/^[（(]?\d+[)）]?\s*/, '')
+  if (METHOD_STEP_START.test(text)) return undefined
+  const cut = text.search(FEATURE_TERMINATOR)
+  const noun = (cut >= 0 ? text.slice(0, cut) : text).trim()
+  if (noun.length < 2 || noun.length > 24) return undefined
+  if (!/[\u4e00-\u9fa5]/.test(noun)) return undefined
+  if (/[0-9]/.test(noun)) return undefined
+  if (GENERIC_TERMS.has(noun) || noun.includes('权利要求')) return undefined
+  return noun
+}
+
+/**
+ * 权利要求里 `其特征在于，包括：A；B；C` 形式的特征列举。
+ *
+ * `所述X` 只覆盖从属权利要求的引用；本包 `draft_claims` 的独立权利要求用连接词
+ * 直接列举必要技术特征，没有「所述」，若不读这段列举，A26.4 覆盖检查永远不会触发。
+ * @param claims - 权利要求文本。
+ * @returns 列举出的特征名词。
+ */
+function enumeratedFeatures(claims: string): string[] {
+  const found = new Set<string>()
+  CLAIM_FEATURE_LIST.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = CLAIM_FEATURE_LIST.exec(claims)) !== null) {
+    /* v8 ignore next -- the capture group always participates in a match. */
+    for (const part of (match[1] ?? '').split(/[；;、]/)) {
+      const noun = featureNoun(part)
+      if (noun !== undefined) found.add(noun)
+    }
+  }
+  return [...found]
+}
+
+/**
+ * Claim feature candidates, split by how coverage finds them in the description.
+ */
 type ClaimFeatures = {
-  /** `所述X` nouns, matched as substrings of the description. */
+  /** `所述X` nouns and enumerated feature nouns, matched as substrings of the description. */
   terms: string[]
   /** `数值+单位` values, keyed by value and canonical unit so that 10mm and 10毫米 coincide. */
   values: string[]
@@ -59,6 +118,7 @@ function claimFeatures(claims: string): ClaimFeatures {
   const values = new Set<string>()
   CLAIM_VALUE_PATTERN.lastIndex = 0
   while ((m = CLAIM_VALUE_PATTERN.exec(claims)) !== null) values.add(valueKey(m))
+  for (const noun of enumeratedFeatures(claims)) terms.add(noun)
   return { terms: [...terms], values: [...values] }
 }
 

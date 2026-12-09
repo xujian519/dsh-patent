@@ -155,6 +155,21 @@ function readClaimRefIssue(
     }
     return { kind, claimNos }
   }
+  if (kind === 'reference-range') {
+    const claimNo = claimNumber(value, 'claimNo')
+    if (claimNo === undefined) {
+      dropForClaimNo(defects, path)
+      return undefined
+    }
+    const raw = recordString(value, 'raw')
+    const problem = recordString(value, 'problem')
+    if (raw === undefined || raw.trim().length === 0
+      || (problem !== 'descending-range' && problem !== 'oversized-range')) {
+      defects.push({ path, reason: 'raw 或 problem 缺失/非法，已丢弃该条' })
+      return undefined
+    }
+    return { kind, claimNo, raw, problem }
+  }
   return undefined
 }
 

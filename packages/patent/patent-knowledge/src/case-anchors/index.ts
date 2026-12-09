@@ -153,7 +153,8 @@ export class CaseAnchorIndex {
     return hits
   }
 
-  /** @returns the number of anchors the index holds. */
+  /** Number of anchors the index holds.
+   * @returns the number of anchors the index holds. */
   get size(): number {
     return this.anchors.length
   }

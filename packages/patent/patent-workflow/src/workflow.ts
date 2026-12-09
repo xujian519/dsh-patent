@@ -97,10 +97,23 @@ export async function runWorkflow(
   const handlers = options.handlers ?? globalStageHandlerRegistry
   assertKnownAtoms(manifest, atoms, handlers, options.atomStagesMayUseExecutor === true)
   const resumed = options.resumeFrom === undefined ? undefined : restoreRun(manifest, options.resumeFrom)
+  const recordedMaterials = resumed === undefined
+    ? undefined
+    : resumed.materials ?? materialSummary(resumed.state)
+  const currentMaterials = materialSummary(ctx)
+  if (recordedMaterials !== undefined && currentMaterials !== undefined) {
+    for (const key of MATERIAL_KEYS) {
+      if (recordedMaterials[key] !== currentMaterials[key]) {
+        throw new WorkflowError(
+          `续跑材料 ${key} 与恢复点不一致：已执行阶段的产出对应旧材料，继续会得到材料与上游事实互相矛盾的账本；请保持不变续跑，或整次重跑`,
+        )
+      }
+    }
+  }
   // 初始材料摘要只在首次运行时采集；续跑沿用恢复点里的记录，旧记录从恢复态回退提取。
   const materials = resumed === undefined
-    ? materialSummary(ctx)
-    : resumed.materials ?? materialSummary(resumed.state)
+    ? currentMaterials
+    : recordedMaterials
   const run: StageRun = {
     manifest,
     options,
@@ -128,6 +141,7 @@ export async function runWorkflow(
     warnings: [],
     resumeIndex: 0,
     materials,
+    callerState: new Map(Object.entries(ctx)),
     now: options.now,
   }
   const interrupted = await runStages(run, resumed?.nextStageIndex ?? 0)
@@ -262,6 +276,8 @@ type StageRun = {
   resumeIndex: number
   /** 首次运行的材料摘要；续跑沿用，不随本次材料改写。 */
   materials: WorkflowMaterialSummary | undefined
+  /** 调用方本次带入的键初值；回退清理据此恢复而不是删除同名输入。 */
+  callerState: ReadonlyMap<string, unknown>
   /** 可注入时钟；缺省时 RevisionRecord 不写 `at`。 */
   now: (() => string) | undefined
 }
@@ -565,7 +581,12 @@ async function runSingleStage(run: StageRun, index: number): Promise<StageStep> 
       // 覆盖从 rewindTo 起的结果与 state 键（防陈旧输出被兜底复用），回退重执行。
       run.rewindCounts.set(stage.id, rewindCount)
       run.results.splice(rewindIndex)
-      clearStageOutputs({ state: run.state, stages: run.manifest.stages.slice(rewindIndex), atoms: run.atoms })
+      clearStageOutputs({
+        state: run.state,
+        stages: run.manifest.stages.slice(rewindIndex),
+        atoms: run.atoms,
+        restore: run.callerState,
+      })
       run.pendingRevisions.push(...records.filter(record => record.outcome === 'applied'))
       return { nextIndex: rewindIndex }
     }

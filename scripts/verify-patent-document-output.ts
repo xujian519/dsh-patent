@@ -46,6 +46,26 @@ export function collectTemplateExamples(templateRoot: string): string[] {
 }
 
 /**
+ * Check that the shipped template corpus is present before any example is checked.
+ *
+ * A renamed template root or a template directory that lost its `example.html`
+ * used to leave the gate with nothing to check, which read as a pass.
+ * @param templateRoot - absolute path of the shipped template root.
+ * @returns one message per missing piece; empty when the corpus is complete.
+ */
+export function templateCorpusProblems(templateRoot: string): string[] {
+  if (!existsSync(templateRoot)) return [`模板根不存在: ${templateRoot}`]
+  const problems = readdirSync(templateRoot, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .filter(name => !existsSync(join(templateRoot, name, 'example.html')))
+    .sort()
+    .map(name => `${name}：模板目录缺少 example.html`)
+  if (collectTemplateExamples(templateRoot).length === 0) problems.push(`${templateRoot}：没有可检查的文书样例`)
+  return problems
+}
+
+/**
  * Check the given documents for compliance problems.
  * @param files - absolute paths of the documents to check.
  * @returns one message per problem; empty when every document passes.
@@ -75,9 +95,21 @@ function scopeOf(file: string): ComplianceScope {
 
 if (import.meta.main) {
   const args = process.argv.slice(2)
+  const templateRoot = resolve(root, TEMPLATE_ROOT)
+  const corpus = args.length > 0 ? [] : templateCorpusProblems(templateRoot)
+  if (corpus.length > 0) {
+    console.error('verify-patent-document-output failed:\n')
+    for (const problem of corpus) console.error(`  ${problem}`)
+    console.error('\n随包模板必须每个目录都带 example.html：样例是这些规则的唯一执行证据，缺样例即没有可检查的文书。')
+    process.exit(1)
+  }
   const files = args.length > 0
     ? args.map(arg => resolve(arg))
-    : collectTemplateExamples(resolve(root, TEMPLATE_ROOT))
+    : collectTemplateExamples(templateRoot)
+  if (files.length === 0) {
+    console.error('verify-patent-document-output failed:\n\n  没有可检查的文书样例')
+    process.exit(1)
+  }
   const problems = documentOutputProblems(files)
   if (problems.length > 0) {
     console.error('verify-patent-document-output failed:\n')

@@ -204,9 +204,9 @@ describe('adversary-model handler branches', () => {
         office_action: JSON.stringify({
           rejectionTypes: ['novelty', 'novelty', 'inventiveness'], affectedClaims: [1, 2],
         }),
-        response_plan: JSON.stringify([
+        response_plan_entries: [
           { ground: 'inventiveness', strategy: 'amend', claims: [3] },
-        ]),
+        ],
       },
     })
     expect(result.adversary_report).toBeDefined()

@@ -8,7 +8,9 @@
  * empty scan, and a citation counted as covered because the parser produced
  * some reference.
  */
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadLawBaselines } from '@deepseek-ai/dsh-patent-law'
 import {
@@ -22,8 +24,10 @@ import {
   renderMarkdown,
   resolveSourceRoot,
   scanFiles,
+  summarizeHashes,
   verifyCarriers,
   type AuthorityMetrics,
+  type CarrierCheck,
 } from './patent-authority-metrics.ts'
 
 const baselineText = `version: "1.0"
@@ -215,6 +219,16 @@ describe('scanFiles', () => {
     expect(files.some(file => file.file.startsWith('packages/patent/patent-law/assets/law/'))).toBe(false)
     expect(files.some(file => file.file.includes('/src/'))).toBe(true)
   })
+
+  it('扫描根不存在时抛错，而不是返回空集', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patent-metrics-'))
+    try {
+      // 空目录让两个扫描根都读不到：曾经的 catch 会静默收工，门禁据此读绿。
+      expect(() => scanFiles(dir)).toThrow(/无法读取目录|只覆盖 0 个文件/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('verifyCarriers', () => {
@@ -246,6 +260,35 @@ describe('renderMarkdown', () => {
     expect(markdown).toContain('| 文书 | 权威范围 | 索引条目 | 带正文 | 覆盖率 | 口径 |')
     expect(markdown).toContain('哈希校验由 `--verify-hashes` 另行报告')
     expect(markdown).toContain('| 专利法 | 82 | 38 | 38 | 46.3% |')
+  })
+})
+
+describe('summarizeHashes', () => {
+  const carrier = (status: CarrierCheck['status']): CarrierCheck => ({
+    source: 'source',
+    path: 'doc.md',
+    status,
+    recorded: 'sha256:0000',
+    actual: status === 'match' ? 'sha256:0000' : null,
+  })
+
+  it('names the flag when no check ran', () => {
+    expect(summarizeHashes([])).toContain('加 --verify-hashes')
+  })
+
+  it('reports every carrier as verified only when all match', () => {
+    expect(summarizeHashes([carrier('match'), carrier('match')])).toBe('哈希全部一致')
+  })
+
+  it('keeps an absent corpus out of the "all match" wording', () => {
+    const summary = summarizeHashes([carrier('match'), carrier('unavailable'), carrier('unavailable')])
+    expect(summary).toBe('哈希未校验：2 个载体不可用')
+    expect(summary).not.toContain('一致')
+  })
+
+  it('reports a mismatch or a missing file as a failure', () => {
+    expect(summarizeHashes([carrier('mismatch')])).toBe('哈希存在不一致或缺失')
+    expect(summarizeHashes([carrier('missing')])).toBe('哈希存在不一致或缺失')
   })
 })
 

@@ -260,6 +260,15 @@ describe('annotation geometry check', () => {
     expect(occluded.status).toBe('failed')
     expect(occluded.findings[0]?.check).toBe('leader-target-not-visible')
 
+    const implicit = buildAnnotationCheck({
+      pdir: pdir([numeralAnnotation({ kind: 'component', viewId: VIEW_ID, componentId: COMPONENT_ID })]),
+      figureId: FIGURE_ID,
+      geometry: geometry([textElement('ann-1', '1'), leaderElement('ann-1', 5, 5), componentOutline], anchors),
+    })
+    expect(implicit.status).toBe('failed')
+    expect(implicit.findings[0]?.check).toBe('leader-target-not-visible')
+    expect(implicit.annotations?.[0]?.targetVisibility).toBe('occluded')
+
     const outside = buildAnnotationCheck({
       pdir: pdir(annotations),
       figureId: FIGURE_ID,

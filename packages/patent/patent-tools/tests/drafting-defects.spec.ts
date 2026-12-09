@@ -89,8 +89,12 @@ describe('26.3/26.4 种植缺陷夹具', () => {
     it(`${fixture.id} ${fixture.title}`, async () => {
       const run = await runFixture(fixture)
       const items = run.gaps['legal_gaps_items'] as LegalGapItem[]
-      // A26.3 与 A26.4 都是 warn 级：失败的判定可见，但不阻断交付。
-      expect(run.gaps['legal_gaps_passed'], `${fixture.id} 不应阻断交付`).toBe(true)
+      // 夹具只跑 A26.3/A26.4 的判定原子；其余 block 级检查没有输入，legal_gaps_passed
+      // 会因未评估而为 false。这里要钉的是这两条 warn 判定自身不产生阻断项。
+      expect(
+        items.filter(item => item.status === 'failed' && item.severity === 'block'),
+        `${fixture.id} 不应产生 block 失败`,
+      ).toEqual([])
 
       for (const check of fixture.checks) {
         const item = items.find(candidate => candidate.id === check)

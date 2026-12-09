@@ -89,6 +89,8 @@ export type PatentWorkflowOutput = {
 export interface PatentWorkflowToolDeps {
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
 }
 
 const DESCRIPTION = [
@@ -229,7 +231,9 @@ export function createPatentWorkflowTool(deps: PatentWorkflowToolDeps = {}): Too
       /* v8 ignore stop */
 
       const byId = new Map((args.outputs ?? []).map(o => [o.stageId, o.text]))
-      const persistTarget = resolveRunPersistTarget(args.caseId, manifest.id, cwd)
+      const runTarget = resolveRunPersistTarget(args.caseId, manifest.id, cwd, undefined, deps.workRoot)
+      // 收口重放与真实运行写同一个目录：加独立后缀，避免覆盖暂停运行的恢复点与证据记录。
+      const persistTarget = runTarget === undefined ? undefined : { ...runTarget, runId: `${runTarget.runId}__recap` }
       const result = await runWorkflow(
         manifest,
         { ...(args.caseId !== undefined ? { caseId: args.caseId } : {}) },

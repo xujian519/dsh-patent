@@ -235,4 +235,45 @@ rules:
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('structural_analysis 的字面要素接受同义词', () => {
+    const { ruleSet } = parseRuleSetFromYaml(
+      `
+rules:
+  - id: SYN-002
+    name: 新颖性论述完整性
+    severity: major
+    action: warn
+    check:
+      type: structural_analysis
+      minConfidence: 1
+      requiresAll:
+        - element: novelty_term
+          patterns: [新颖性]
+`,
+    )
+    const { synonyms } = parseSynonyms('synonyms:\n  新颖性:\n    - 新创性\n')
+    expect(evaluateText('本方案具有新创性。', ruleSet, synonyms).violations.length).toBe(0)
+    expect(evaluateText('本方案具有创造性。', ruleSet, synonyms).violations.length).toBe(1)
+  })
+
+  it('structural_analysis 的正则 pattern 不做同义展开', () => {
+    const { ruleSet } = parseRuleSetFromYaml(
+      `
+rules:
+  - id: SYN-003
+    name: 新颖性或创造性论述
+    severity: major
+    action: warn
+    check:
+      type: structural_analysis
+      minConfidence: 1
+      requiresAll:
+        - element: novelty_or_inventiveness
+          patterns: ["新颖性|创造性"]
+`,
+    )
+    const { synonyms } = parseSynonyms('synonyms:\n  新颖性:\n    - 新创性\n')
+    expect(evaluateText('本方案具有新创性。', ruleSet, synonyms).violations.length).toBe(1)
+  })
 })

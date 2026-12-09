@@ -192,6 +192,9 @@ const ELIGIBILITY_CHECK: LegalGapCheckpoint = {
   assessKeys: ['eligibility_report'],
   failureKey: 'eligibility_passed',
   pendingKey: 'eligibility_pending',
+  // needs-review 是「需要人工复核」，不是通过；只写 warn 违规时 pending 为空，
+  // 若只看 failureKey，聚合门禁会把这类未决结论读成通过。
+  notAssessed: state => state['eligibility_verdict'] === 'needs-review',
 }
 
 /** 说明书形式检查：结构、标题、摘要、附图、禁止性条款；披露与可专利性共用。 */
@@ -266,7 +269,7 @@ const AMENDMENT_RESERVE_CHECK: LegalGapCheckpoint = {
 /** 证据审查：无效与复审共用。 */
 const EVIDENCE_CHECK: LegalGapCheckpoint = {
   id: 'evidence',
-  provision: '审查指南第四部分第三章4.3.2',
+  provision: '审查指南第四部分第三章4.3.1、4.3.2、4.3.3',
   label: '证据形式、举证期限与关联性',
   severity: 'block',
   assessKeys: ['evidence_check_report'],
@@ -306,6 +309,10 @@ const AMENDMENT_BASIS_CHECK: LegalGapCheckpoint = {
   assessKeys: ['amendment_basis_report'],
   failureKey: 'amendment_basis_passed',
   notApplicable: state => state['amendment_basis_scope'] === '未检测到修改后权利要求',
+  notAssessed: (state) => {
+    const report = state['amendment_basis_report']
+    return typeof report === 'string' && report.includes('未执行')
+  },
   scopeKey: 'amendment_basis_scope',
 }
 
@@ -317,7 +324,7 @@ const AMENDMENT_BASIS_CHECK: LegalGapCheckpoint = {
  */
 const CLAIM_LINT_CHECK: LegalGapCheckpoint = {
   id: 'claim-lint',
-  provision: '专利法实施细则第二十二条第二款（编号）、第二十三条第三款（从属限定）、《专利审查指南》第二部分第二章 3.3.2（多项从属择一引用与引用基础）',
+  provision: '专利法实施细则第二十二条第二款（编号）、第二十三条第三款（从属限定）、第二十五条第二款（引用方向与多项从属择一引用）、《专利审查指南》第二部分第二章 3.3.2（多项从属引用基础）',
   label: '权利要求书形式审查（编号连续、引用方向、多项从属引用基础）',
   severity: 'warn',
   assessKeys: ['claim_lint_report'],
@@ -753,13 +760,19 @@ function evaluateCheckpoint(
 function renderReport(profile: LegalGapProfile, items: readonly LegalGapItem[]): string {
   const failed = items.filter(item => item.status === 'failed')
   const blocking = failed.filter(item => item.severity === 'block').length
+  const blockingUnassessed = items.filter(item => item.status === 'not-assessed' && item.severity === 'block').length
   const unassessed = items.filter(item => item.status === 'not-assessed').length
   const notSelected = items.filter(item => item.status === 'not-selected').length
-  const applicable = items.filter(item => item.status !== 'not-applicable').length
+  const evaluated = items.filter(item => item.status !== 'not-applicable').length
   const skippedSegment = notSelected > 0 ? `，${notSelected} 项计划跳过` : ''
-  const header = blocking === 0
-    ? `法条缺口汇总（${PROFILE_LABELS[profile]}）：无阻断项（${failed.length} 项未通过，${unassessed} 项未评估${skippedSegment}，共 ${applicable} 项）`
-    : `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blocking} 项阻断，${unassessed} 项未评估${skippedSegment}，共 ${applicable} 项）`
+  let header: string
+  if (blocking > 0) {
+    header = `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blocking} 项阻断，${unassessed} 项未评估${skippedSegment}，共 ${evaluated} 项）`
+  } else if (blockingUnassessed > 0) {
+    header = `法条缺口汇总（${PROFILE_LABELS[profile]}）：未通过（${blockingUnassessed} 项阻断级检查未评估${skippedSegment}，共 ${evaluated} 项）`
+  } else {
+    header = `法条缺口汇总（${PROFILE_LABELS[profile]}）：无阻断项（${failed.length} 项未通过，${unassessed} 项未评估${skippedSegment}，共 ${evaluated} 项）`
+  }
   return [
     header,
     ...items.map(item => `- [${STATUS_LABELS[item.status]}] ${item.provision} — ${item.label}\n  依据：${item.evidence}`),
@@ -782,7 +795,7 @@ export class LegalGapsHandler implements StageHandler {
   /**
    * 执行法条缺口汇总。
    * @param input - 阶段执行输入（state 携带 `profile` 与各检查产出）。
-   * @returns `legal_gaps_report`（主输出）、`legal_gaps_passed`、`legal_gaps_items` 与 `legal_gaps_unassessed`。
+   * @returns `legal_gaps_report`（主输出）、`legal_gaps_passed`（无 block 级失败且无 block 级未评估）、`legal_gaps_items` 与 `legal_gaps_unassessed`。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
@@ -792,7 +805,8 @@ export class LegalGapsHandler implements StageHandler {
     }
     const coverage = revisionCoverageCounts(input.state)
     const items = LEGAL_GAP_CHECKS[profile].map(checkpoint => evaluateCheckpoint(input.state, checkpoint, coverage))
-    const passed = !items.some(item => item.status === 'failed' && item.severity === 'block')
+    const passed = !items.some(item =>
+      item.severity === 'block' && (item.status === 'failed' || item.status === 'not-assessed'))
     const unassessed = items.filter(item => item.status === 'not-assessed')
     const targets: LegalGapRevisionTarget[] = unassessed
       .filter(item => LEGAL_GAP_CHECKS[profile].find(check => check.id === item.id)?.revisionTarget !== false)
@@ -809,6 +823,7 @@ export class LegalGapsHandler implements StageHandler {
     }))
     return {
       legal_gaps_report: renderReport(profile, items),
+      // block 级未评估与失败同等对待：缺输入不能读成「没有阻断项」。
       legal_gaps_passed: passed,
       legal_gaps_items: items,
       legal_gaps_unassessed: unassessed.map(item => item.id),

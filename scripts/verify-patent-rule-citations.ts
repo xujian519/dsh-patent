@@ -161,6 +161,10 @@ function checkRule(rule: ConstitutionalRule, exempt: Map<string, string>): strin
     if (!exempt.has(rule.id)) failures.push(`${rule.id}: basisKind 为 exempt，但 citation-exemptions.yaml 没有登记理由`)
     return failures
   }
+  if (rule.legalBasis === undefined || rule.legalBasis.trim().length === 0) {
+    failures.push(`${rule.id}: 缺少 legalBasis——规则会原样渲染给模型，必须写明依据（无成文法依据时写实践规范口径）`)
+    return failures
+  }
   const expected = suggestBasisKind(rule.legalBasis)
   if (rule.basisKind !== expected) {
     failures.push(`${rule.id}: basisKind 是 ${rule.basisKind}，依据文本对应 ${expected}`)

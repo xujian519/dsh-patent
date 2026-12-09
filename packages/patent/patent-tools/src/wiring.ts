@@ -492,7 +492,9 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())
-  wiring.ctx.tools.register(createResponseDiffTool())
+  wiring.ctx.tools.register(createResponseDiffTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
+  }))
   wiring.ctx.tools.register(createReviewPatentApplicationTool())
   wiring.ctx.tools.register(createDomainCheckTool())
   wiring.ctx.tools.register(createParseOfficeActionTool())
@@ -546,6 +548,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
       : {}),
   }
   wiring.ctx.tools.register(createPatentWorkflowRunTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -557,6 +560,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     workflow: () => wiring.ctx.get('patentWorkflow'),
   }))
   wiring.ctx.tools.register(createFlexiblePlanTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -586,7 +590,9 @@ function registerFigureTools(wiring: PatentToolWiring): void {
 
   // Evidence + rule-asset + recap + figure-index + notes.
   wiring.ctx.tools.register(createEvaluateEvidenceTool({ ruleDirs: candidateRuleDirs() }))
-  wiring.ctx.tools.register(createPatentWorkflowTool({}))
+  wiring.ctx.tools.register(createPatentWorkflowTool(
+    wiring.config.workbenchCaseRoot === undefined ? {} : { workRoot: wiring.config.workbenchCaseRoot },
+  ))
   // Search figure index: analyze_patent_figure persists its results through
   // figureIndexStore.upsert into the configured figureIndexFile, which the
   // search tool loads on each call.
@@ -729,6 +735,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
+    ...defined('workRoot', wiring.config.workbenchCaseRoot),
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
     approval: () => wiring.ctx.get('approval'),
@@ -915,8 +922,13 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
+    // 签发方标识不是密钥：模型读得到，也写得出。只有同时配置密钥时它才可信；
+    // 否则不把任何签发方列入可信名单，让所有附图审批 receipt 都校验失败（fail-closed）。
+    const signedIssuer = config.figureApprovalKey !== undefined && config.figureApprovalIssuer !== undefined
+      ? [config.figureApprovalIssuer]
+      : []
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders({
-      trustedIssuers: config.figureApprovalIssuer === undefined ? [] : [config.figureApprovalIssuer],
+      trustedIssuers: signedIssuer,
       ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
       ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
     }))

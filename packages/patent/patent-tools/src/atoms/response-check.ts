@@ -13,7 +13,8 @@
  * 与论证密度不划算，不是「法律上不合规」。合成一个布尔会让「句子写啰嗦了」以法律
  * 阻断项的样子出现，也会改掉 `response_check_passed` 既有语义。
  *
- * 缺少通知书时双输入规则列入 `response_check_unevaluated`，不静默跳过；
+ * 缺少通知书、或通知书解析成功但没有驳回理由时，双输入规则列入
+ * `response_check_unevaluated`，不静默跳过；
  * 答复正文缺失、状态值类型错误或规则资产缺失时降级。
  */
 
@@ -264,7 +265,7 @@ function renderReport(input: ReportInput): string {
     lines.push(
       labels.length > 0
         ? `- 通知书驳回理由：${labels.join('、')}`
-        : '- 通知书未识别到具体驳回理由（PR-OA-008/009 无从对照）',
+        : '- 通知书未识别到具体驳回理由（PR-OA-008/009 未评估）',
     )
   } else {
     lines.push(`- ${notice.reason}（PR-OA-008/009 未评估）`)
@@ -380,7 +381,9 @@ export class ResponseCheckHandler implements StageHandler {
     for (const rule of loaded.rules) {
       const target = channelOf(rule.id) === 'concision' ? concisionViolations : violations
       if (isDualInputCheck(rule.check.type)) {
-        if (notice.kind === 'missing') {
+        // 通知书存在但解析不出任何驳回理由时同样无从对照：解析成功不等于有判定对象，
+        // 直接跳过会让 PR-OA-008/009 对扫描件、形式通知书恒通过。
+        if (notice.kind === 'missing' || notice.notice.rejectionTypes.length === 0) {
           unevaluated.push(rule.id)
           continue
         }

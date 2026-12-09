@@ -562,6 +562,11 @@ describe('pricing a case', () => {
     })
     const report = computeFees(table([fee], [RATIO_85]), query({ reduction: { kind: 'individual', filed: true } }), POLICY)
     expect(report.lines[0]).toMatchObject({ subtotal: null, payable: null, reduction: '减缴 85%', status: 'unrecorded' })
+    // 没有金额就没有「已按减缴计算」：applied 只在确实给出减缴后金额时为 true。
+    expect(report.reduction).toMatchObject({
+      applied: false,
+      reason: '减缴适用费种缺少金额：本次不给减缴后金额。',
+    })
   })
 
   it('filters by patent type and says what it left out', () => {
@@ -575,7 +580,16 @@ describe('pricing a case', () => {
       POLICY,
     )
     expect(report.lines.map(line => line.id)).toEqual(['application-fee'])
-    expect(report.notes).toEqual(['已按专利类型过滤：实质审查费 不适用本次类型，未列入本报告。'])
+    expect(report.notes).toEqual([
+      '已按专利类型过滤：实质审查费 不适用本次类型，未列入本报告。',
+      '以下收费阶段只有按专利类型排除的条目，无法确认本类型不收费：substantive-examination；本次合计不予给出。',
+    ])
+    // 该阶段只有被类型排除的条目：零来自索引的类型清单，不是已确认的零。
+    expect(report.total).toMatchObject({
+      amount: null,
+      complete: false,
+      typeFilteredTriggers: ['substantive-examination'],
+    })
   })
 
   it('prices only the triggers the caller named', () => {
@@ -751,7 +765,7 @@ describe('record-change bands', () => {
     expect(report.pending).toEqual([])
   })
 
-  it('does not price a band scoped to another patent type', () => {
+  it('does not claim a certain zero for a band scoped to another patent type', () => {
     const scoped = item({ ...party, patentTypes: ['invention'] })
     const report = computeFees(
       table([scoped]),
@@ -760,8 +774,16 @@ describe('record-change bands', () => {
     )
     expect(report.lines).toEqual([])
     expect(report.pending).toEqual([])
-    expect(report.notes).toEqual(['已按专利类型过滤：著录项目变更费（发明人、申请人、专利权人的变更） 不适用本次类型，未列入本报告。'])
-    expect(report.total).toEqual({ amount: '0.00', complete: true, unverifiedIds: [] })
+    expect(report.notes).toEqual([
+      '已按专利类型过滤：著录项目变更费（发明人、申请人、专利权人的变更） 不适用本次类型，未列入本报告。',
+      '以下收费阶段只有按专利类型排除的条目，无法确认本类型不收费：record-change；本次合计不予给出。',
+    ])
+    expect(report.total).toEqual({
+      amount: null,
+      complete: false,
+      unverifiedIds: [],
+      typeFilteredTriggers: ['record-change'],
+    })
   })
 
   it('leaves an unindexed stage to the uncovered-trigger report when no record-change item exists', () => {

@@ -113,8 +113,8 @@ export class JsonFileStore<T> {
    * @param value - 待序列化的记录内容。
    */
   async save(id: string, value: T): Promise<void> {
-    await mkdir(this.dir, { recursive: true })
     const file = this.fileFor(id)
+    await mkdir(this.dir, { recursive: true })
     await atomicWriteJson(file, JSON.stringify(value, null, 2))
   }
 

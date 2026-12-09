@@ -233,9 +233,29 @@ describe('readCniprLegalPayload', () => {
       // 没解析出申请号、脚本也没报错的条目：按无法查询处理，不静默返回空记录。
       { number: 'CN100000001A', appNumber: '', total: null, records: [], error: '号 CN100000001A 未解析出申请号，无法查询法律状态' },
       { number: 'CN100000002A', appNumber: '202311356097.5', total: null, records: [], error: '等法律状态结果页失败' },
-      // 条目缺原文（脚本只在成功时带 text）：按零记录返回，不编造计数。
-      { number: 'CN100000003A', appNumber: '202311356097.5', total: null, records: [] },
+      // 条目缺原文（脚本只在成功时带 text）：没有解析输入，零记录不是「无法律状态」。
+      {
+        number: 'CN100000003A',
+        appNumber: '202311356097.5',
+        total: null,
+        records: [],
+        error: '号 CN100000003A 未取到法律状态页面文本，无法判断是否存在记录',
+      },
     ])
+  })
+
+  it('keeps the resolved publication number on a missing page text', () => {
+    const read = readCniprLegalPayload({
+      items: [{ number: 'CN113833595A', appNumber: '202111260184.1', resolvedFrom: 'CN113833595A' }],
+    })
+    expect(read.items).toEqual([{
+      number: 'CN113833595A',
+      appNumber: '202111260184.1',
+      total: null,
+      records: [],
+      resolvedFrom: 'CN113833595A',
+      error: '号 CN113833595A 未取到法律状态页面文本，无法判断是否存在记录',
+    }])
   })
 
   it('treats a malformed receipt as a channel failure and carries a script-level failure', () => {
@@ -445,6 +465,20 @@ describe('readCniprSearchPayload', () => {
       { requested: 3, read: 1, stoppedBecause: 'aborted' },
     ]
     for (const pages of malformed) expect(readCniprSearchPayload({ items: [], pages }).pages).toBeNull()
+  })
+
+  it('keeps the resolved publication number on a missing page text', () => {
+    const read = readCniprLegalPayload({
+      items: [{ number: 'CN113833595A', appNumber: '202111260184.1', resolvedFrom: 'CN113833595A' }],
+    })
+    expect(read.items).toEqual([{
+      number: 'CN113833595A',
+      appNumber: '202111260184.1',
+      total: null,
+      records: [],
+      resolvedFrom: 'CN113833595A',
+      error: '号 CN113833595A 未取到法律状态页面文本，无法判断是否存在记录',
+    }])
   })
 
   it('treats a malformed receipt as a channel failure and carries a script-level failure', () => {

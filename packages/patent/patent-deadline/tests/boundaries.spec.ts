@@ -48,11 +48,11 @@ describe('deadline boundaries: month end and leap year', () => {
       rawDueDate: '2024-02-29',
       dueDate: '2024-02-29',
     })
-    // The 10-year term ends on Saturday 2033-12-31 and rolls past the year boundary.
+    // 专利权期满终止日遇节假日不顺延（指南第五部分第九章4.1）：周六当日不后移。
     expect(find(query, 'patent-term')).toMatchObject({
       rawDueDate: '2033-12-31',
-      dueDate: '2034-01-02',
-      rolledForward: true,
+      dueDate: '2033-12-31',
+      rolledForward: false,
     })
   })
 

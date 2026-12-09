@@ -2,7 +2,7 @@
  * 文书输出门禁的行为测试：放行随包分发的模板样例，拒绝编号冲突、含内部工作章节的文书与
  * 证据编号两侧对不上的文书。
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ import {
   collectTemplateExamples,
   documentOutputProblems,
   TEMPLATE_ROOT,
+  templateCorpusProblems,
 } from './verify-patent-document-output.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -35,6 +36,28 @@ describe('collectTemplateExamples', () => {
 
   it('模板根不存在时返回空列表', () => {
     expect(collectTemplateExamples(join(makeTempDir(), 'missing'))).toEqual([])
+  })
+})
+
+describe('templateCorpusProblems', () => {
+  it('随包模板根语料完整时没有问题', () => {
+    expect(templateCorpusProblems(resolve(root, TEMPLATE_ROOT))).toEqual([])
+  })
+
+  it('模板根不存在时报告，而不是当作通过', () => {
+    const problems = templateCorpusProblems(join(makeTempDir(), 'missing'))
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('模板根不存在')
+  })
+
+  it('模板目录缺少 example.html 时报告', () => {
+    const templateRoot = makeTempDir()
+    mkdirSync(join(templateRoot, 'with-example'))
+    writeFileSync(join(templateRoot, 'with-example', 'example.html'), '<h2>一、总体立场</h2>')
+    mkdirSync(join(templateRoot, 'without-example'))
+    const problems = templateCorpusProblems(templateRoot)
+    expect(problems.join('\n')).toContain('without-example：模板目录缺少 example.html')
+    expect(problems.join('\n')).not.toContain('with-example')
   })
 })
 

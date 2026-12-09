@@ -47,7 +47,7 @@ description: 专利正式文档输出规范（文档专员/单会话通用）：
 ## 交付流程与 HITL
 
 1. 收齐定稿内容与输入（来源、对比文件路径、法条出处、数字计算依据）。
-2. 附图与标号：图面标号由 `generate_patent_figure` 出图时按 `labels[]` 内嵌，**只有自绘或外部来源的 SVG** 才用 `add_patent_figure_references` 补标号；核验说明书文字标记与图面逐号一致走 `validate_specification`，已生成附图的检索用 `search_patent_figure`（索引在各案工作目录的 `.sati/figures-index.json`，由 `analyze_patent_figure` 写入——换案件目录索引即为空，先在该案分析附图再检索）；自产 SVG 的图面自检用 `verify_patent_figure`（交付前带 `delivery_review=true`），`analyze_patent_figure` 只把附图图片转成结构化描述，不做几何自检，不能代替自检；成文附图附件与摘要附图的拼版用 `assemble_patent_figures`（figure_paths 按图号排序、abstract_figure 给图序），交付前的图面复核与体例判据见 `patent-quality-gate`；不要用临时脚本（`_fig_check.py` 之类）代替这几步——脚本产物不进附图索引、不可复查。
+2. 附图与标号：图面标号由 `generate_patent_figure` 出图时按 `labels[]` 内嵌，**只有自绘或外部来源的 SVG** 才用 `add_patent_figure_references` 补标号；核验说明书文字标记与图面逐号一致走 `validate_specification`，已生成附图的检索用 `search_patent_figure`（索引是**工作区根**下的一份 `.sati/figures-index.json`，由 `analyze_patent_figure` 写入，跨案件共享——检索结果须按本案目录前缀筛掉他案条目，不要把他案附图当本案证据）；自产 SVG 的图面自检用 `verify_patent_figure`（交付前带 `delivery_review=true`），`analyze_patent_figure` 只把附图图片转成结构化描述，不做几何自检，不能代替自检；成文附图附件与摘要附图的拼版用 `assemble_patent_figures`（figure_paths 按图号排序、abstract_figure 给图序），交付前的图面复核与体例判据见 `patent-quality-gate`；不要用临时脚本（`_fig_check.py` 之类）代替这几步——脚本产物不进附图索引、不可复查。
 3. 按场景选模板 → md 定稿（矫正清单 6 项）→ 渲染（美化清单 5 项）→ 产物与交付摘要。
 4. 交付放行确认与 `patent-quality-gate` 的收口 ask_user_question **合并为一次**：向用户展示产物路径、矫正要点、渲染结果（含 PDF 失败项），用户确认后才交付；不重复打扰。
 5. 产物登记：用 `matter_log_append` 登记交付（动作=交付/修订，产物路径、`supersedes` 写本轮取代的旧版），文件头保留来源与版本元数据（见 patent-matter 审计链）。

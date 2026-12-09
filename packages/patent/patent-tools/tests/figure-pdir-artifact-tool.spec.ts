@@ -131,6 +131,71 @@ describe('build_pdir_figure_artifact tool', () => {
     }
   })
 
+  it('blocks a build when PDIR reports a blocking issue and marks prepare not ready', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      const caseDir = join(root, 'case-1')
+      mkdirSync(caseDir, { recursive: true })
+      const inputPath = join(root, 'figure.input.json')
+      writeFileSync(inputPath, JSON.stringify(FIGURE_INPUT))
+      const conflictSpec = join(root, 'conflict-spec.md')
+      // 标号 1 同时指称「壳体」与「底座」：证据齐全，但编译期给出 blocking 事项。
+      writeFileSync(conflictSpec, SPECIFICATION.replace('壳体1与底座2固定连接。', '壳体1与底座2固定连接，底座1为备选。'))
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        approvals: () => approvals,
+      })
+      const prepare = await tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: inputPath,
+        specification: conflictSpec,
+      }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
+      expect(prepare.ready).toBe(false)
+      expect(prepare.issues.join('')).toContain('同时指称')
+      await expect(tool.execute({
+        action: 'build',
+        case_id: 'case-1',
+        figure_input: inputPath,
+        specification: conflictSpec,
+        semantic_receipt_ref: RECEIPT_REF,
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/阻断级/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects appearance designs instead of building an artifact without design content', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const inputPath = join(root, 'appearance.input.json')
+      writeFileSync(inputPath, JSON.stringify({
+        figure_number: 1,
+        figure_type: 'appearance_view',
+        appearance_views: {
+          views: [{ name: '主视图', body: '<rect width="10" height="5"/>', width_mm: 10, height_mm: 5 }],
+        },
+      }))
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+      })
+      // PDIR-G 只序列化可重算几何，raw 图元会退化成外框：必须在 prepare 就拒绝。
+      await expect(tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: inputPath,
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/外观设计/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('renders ready and incomplete results and handles explicit office/output options', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
     try {

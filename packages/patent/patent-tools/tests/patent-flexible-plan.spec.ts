@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -375,6 +375,25 @@ describe('flexible_plan', () => {
     expect(created.plan?.technicalField).toBe('软件')
     expect(created.plan?.stages[0]?.atom).toBe('extract')
     expect(created.plan?.stages[0]?.params).toEqual({ p: 1 })
+  })
+
+  it('keeps the default plan store under the configured case root', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-plan-'))
+    const tool = createFlexiblePlanTool({ cwd: temp, workRoot: join(temp, 'cases') })
+    await expect(tool.execute({ action: 'create', caseId: '../escape', caseType: 'drafting' }, exec))
+      .rejects.toThrow(PatentToolError)
+    await expect(access(join(temp, 'escape'))).rejects.toThrow()
+    await expect(access(join(temp, 'cases'))).rejects.toThrow()
+  })
+
+  it('runs with a configured case root', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-'))
+    const store = new MemoryPlanStore()
+    const tool = createFlexiblePlanTool({ store, model: fakeModel(), cwd: temp, workRoot: join(temp, 'cases') })
+    await tool.execute({ action: 'create', caseId: 'c', caseType: 'drafting', stages: STAGES }, exec)
+    const run = (await tool.execute({ action: 'run', caseId: 'c' }, exec)) as FlexiblePlanOutput
+    expect(run.run?.completed).toBe(true)
+    await expect(access(join(temp, 'cases', 'c', 'workflow-runs'))).resolves.toBeUndefined()
   })
 
   it('runs with auto-confirm, input override, and max results', async () => {

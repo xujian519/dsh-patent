@@ -28,7 +28,7 @@ describe('adversary-model atom', () => {
     expect(adversaryModelAtom.inputSchema).toEqual([
       'office_action',
       'claims',
-      'response_plan',
+      'response_plan_entries',
       'response_plan_summary',
     ])
     expect(adversaryModelAtom.outputSchema).toEqual([
@@ -236,9 +236,9 @@ describe('handler execute', () => {
         affectedClaims: [1, 2],
       }),
       claims: '权利要求1-2',
-      response_plan: JSON.stringify([
+      response_plan_entries: [
         { ground: 'inventiveness', strategy: 'amend', claims: [1, 2] },
-      ]),
+      ],
       response_plan_summary: '修改权利要求1-2',
     }
     const result = await handler.execute({ state })
@@ -265,9 +265,9 @@ describe('handler execute', () => {
         affectedClaims: [1, 2],
       }),
       claims: '权利要求1-2',
-      response_plan: JSON.stringify([
+      response_plan_entries: [
         { ground: 'inventiveness', strategy: 'amend', claims: [1, 2] },
-      ]),
+      ],
     }
     const result = await handler.execute({ state, provider: {} })
     expect(result.adversary_report).toBeDefined()
@@ -283,9 +283,9 @@ describe('handler execute', () => {
         affectedClaims: [1, 2],
       }),
       claims: '权利要求1-2',
-      response_plan: JSON.stringify([
+      response_plan_entries: [
         { ground: 'inventiveness', strategy: 'amend', claims: [1, 2] },
-      ]),
+      ],
     }
     const modelOutput = JSON.stringify({
       disputes: [
@@ -317,7 +317,7 @@ describe('handler execute', () => {
         examinerArguments: ['第一段审查意见。', '第二段审查意见。'],
       }),
       claims: '权利要求1',
-      response_plan: JSON.stringify([{ ground: 'inventiveness', strategy: 'amend', claims: [1] }]),
+      response_plan_entries: [{ ground: 'inventiveness', strategy: 'amend', claims: [1] }],
     }
     let prompt = ''
     const provider: StageProvider = {
@@ -337,7 +337,7 @@ describe('handler execute', () => {
     const state = {
       office_action: JSON.stringify({ rejectionTypes: ['inventiveness'], affectedClaims: [1] }),
       claims: '权利要求1',
-      response_plan: JSON.stringify([{ ground: 'inventiveness', strategy: 'amend', claims: [1] }]),
+      response_plan_entries: [{ ground: 'inventiveness', strategy: 'amend', claims: [1] }],
     }
     const modelOutput = JSON.stringify({
       disputes: [{ statute: 'A22.3', claims: [1], point: '参考 claim_chart 的映射', confidence: 0.9 }],
@@ -357,9 +357,9 @@ describe('handler execute', () => {
         affectedClaims: [1],
       }),
       claims: '权利要求1',
-      response_plan: JSON.stringify([
+      response_plan_entries: [
         { ground: 'inventiveness', strategy: 'amend', claims: [1] },
-      ]),
+      ],
     }
     const provider: StageProvider = { callLLM: async () => '这不是有效的 JSON' }
     const result = await handler.execute({ state, provider })
@@ -375,9 +375,9 @@ describe('handler execute', () => {
         affectedClaims: [1],
       }),
       claims: '权利要求1',
-      response_plan: JSON.stringify([
+      response_plan_entries: [
         { ground: 'inventiveness', strategy: 'amend', claims: [1] },
-      ]),
+      ],
     }
     const provider: StageProvider = { callLLM: async () => { throw new Error('LLM timeout') } }
     const result = await handler.execute({ state, provider })
@@ -400,7 +400,7 @@ describe('信息隔离检查', () => {
 
   describe('运行时层：checkInputIsolation', () => {
     it('无禁止键时返回 clean=true', () => {
-      const stateKeys = ['office_action', 'claims', 'response_plan']
+      const stateKeys = ['office_action', 'claims', 'response_plan_entries']
       const result = checkInputIsolation(stateKeys)
       expect(result.clean).toBe(true)
       expect(result.leakedKeys).toEqual([])
@@ -426,7 +426,7 @@ describe('信息隔离检查', () => {
       const state = {
         office_action: JSON.stringify({ rejectionTypes: ['inventiveness'], affectedClaims: [1] }),
         claims: '权利要求1',
-        response_plan: JSON.stringify([{ ground: 'inventiveness', strategy: 'amend', claims: [1] }]),
+        response_plan_entries: [{ ground: 'inventiveness', strategy: 'amend', claims: [1] }],
         dispute_framing_report: '己方推理',
         claim_chart: '己方映射',
         draft: '己方草稿',

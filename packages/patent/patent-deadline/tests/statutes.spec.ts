@@ -62,11 +62,11 @@ describe('statutory deadline set', () => {
       label: '请求实质审查并缴纳审查费（自申请日起3年）',
       legalBasis: '专利法第35条',
     })
-    // 2040-01-15 is a Sunday, so the 20-year term is reported on Monday.
+    // 专利权期满终止日遇节假日不顺延（指南第五部分第九章4.1）：周日仍报当日。
     expect(find(invention, 'patent-term')).toMatchObject({
       rawDueDate: '2040-01-15',
-      dueDate: '2040-01-16',
-      rolledForward: true,
+      dueDate: '2040-01-15',
+      rolledForward: false,
       legalBasis: '专利法第42条第1款',
     })
   })
@@ -354,7 +354,7 @@ describe('statutory deadline set', () => {
   })
 
   it('extends the term and its fee years by a granted compensation period', () => {
-    const options = { calendar: plainCalendar(2019, 2046), reminderLeadDays: 30 }
+    const options = { calendar: plainCalendar(2019, 2044), reminderLeadDays: 30 }
     const query: DeadlineQuery = {
       ...invention,
       authorizationPublicationDate: date('2026-09-01'),
@@ -363,8 +363,12 @@ describe('statutory deadline set', () => {
     }
     expect(find(query, 'patent-term', options)).toMatchObject({
       rawDueDate: '2045-01-15',
+      // 2045-01-15 是周日：期满终止日不顺延，也不因未覆盖年份产生告警。
+      dueDate: '2045-01-15',
+      rolledForward: false,
       label: '专利权期限届满（20年+期限补偿5年，自申请日起算）',
     })
+    expect(find(query, 'patent-term', options)?.calendarCaveat).toBeUndefined()
     expect(find(query, 'annual-fee-25', options)).toBeDefined()
     expect(find(query, 'annual-fee-26', options)).toBeUndefined()
   })
@@ -723,7 +727,9 @@ describe('statutory deadline set', () => {
     // The packaged calendar covers 2025-2027, so the 2043 term date is unverified.
     const calendar = loadWorkCalendar()
     const term = find(query, 'patent-term', { calendar, reminderLeadDays: 30 })
-    expect(term).toMatchObject({ dueDate: '2043-10-01', calendarCaveat: 'calendar-uncovered-year:2043' })
+    // 专利权期满终止日不顺延，无需节假日安排，也不产生未覆盖告警。
+    expect(term).toMatchObject({ dueDate: '2043-10-01' })
+    expect(term?.calendarCaveat).toBeUndefined()
     // 申请日 2023-10-01 + 3年 = 2026-10-01, the first day of 国庆节 → 2026-10-08.
     const exam = find(query, 'substantive-exam-request', { calendar, reminderLeadDays: 30 })
     expect(exam).toMatchObject({ rawDueDate: '2026-10-01', dueDate: '2026-10-08', rolledForward: true })

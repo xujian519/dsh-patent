@@ -322,7 +322,7 @@ overrides:
     action: log
     premise:
       - "审查指南"
-    reason: "单 element pattern=「审查指南」，缺失即违规语义错乱；只在文本确实讨论指南时评估，避免无关文本产生噪声"
+    reason: "只在文本确实讨论指南时评估；讨论指南却缺部分/章/节号时记日志，便于回查而不阻断"
   EX-SEL-001:
     action: log
     premise: *eligibility

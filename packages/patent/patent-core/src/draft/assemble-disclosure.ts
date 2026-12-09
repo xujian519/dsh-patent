@@ -13,6 +13,7 @@ import {
   type SpecDraft,
   type SpecPartId,
 } from './types.ts'
+import type { PatentType } from '../claim-draft/index.ts'
 import { validateSpecDraft } from './validate.ts'
 
 /** 终态装配失败：聚合全部缺口，调用方读 {@link DisclosureAssemblyError.gaps}。 */
@@ -59,7 +60,8 @@ export function specPartOfHeading(title: string): SpecPartId | undefined {
  * 把披露工作流成功终态装配成通过 {@link validateSpecDraft} 的 {@link SpecDraft}。
  *
  * 终态键：`caseId`、`draft_title`、`applicant`、`inventor`、`agent`、`date`、
- * `claims_draft`、`abstract`、`figure_files`、`specification`。`abstractFigure` 可缺省。
+ * `claims_draft`、`abstract`、`figure_files`、`specification`。`abstractFigure`
+ * （或生产方的 `abstract_figure_number`）与 `patent_type` 可缺省。
  * `figure_files` 可以是空数组（无附图，且说明书不写「附图说明」）。
  * 其它终态键忽略。本函数不写会话、不写文件。
  * @param state - 披露链成功终态。键缺失或空白时失败，不代入别的键。
@@ -80,6 +82,7 @@ export function assembleDisclosureSpecDraft(state: Readonly<Record<string, unkno
   const abstractText = readRequiredText(state, 'abstract', gaps)
   const figureFiles = readFigureFiles(state, gaps)
   const abstractFigure = readAbstractFigure(state, gaps)
+  const patentType = readPatentType(state, gaps)
   const claims = claimsText.ok ? readClaims(claimsText.value, gaps) : { ok: false as const }
   const abstract = abstractText.ok ? readAbstract(abstractText.value) : { ok: false as const }
   const sections = specificationText.ok
@@ -88,7 +91,7 @@ export function assembleDisclosureSpecDraft(state: Readonly<Record<string, unkno
 
   if (
     !caseNumber.ok || !title.ok || !applicant.ok || !inventor.ok || !agent.ok || !date.ok
-    || !claims.ok || !abstract.ok || !figureFiles.ok || !abstractFigure.ok || !sections.ok
+    || !claims.ok || !abstract.ok || !figureFiles.ok || !abstractFigure.ok || !patentType.ok || !sections.ok
   ) {
     throw new DisclosureAssemblyError(gaps)
   }
@@ -106,8 +109,29 @@ export function assembleDisclosureSpecDraft(state: Readonly<Record<string, unkno
     abstract: abstract.value,
     figureFiles: figureFiles.value,
     ...(abstractFigure.value !== undefined ? { abstractFigure: abstractFigure.value } : {}),
+    ...(patentType.value !== undefined ? { patentType: patentType.value } : {}),
     sections: sections.value,
   })
+}
+
+/**
+ * 把一个终态值收成去空白的非空文本。
+ * @param value - 终态值。
+ * @param key - 报告缺口时使用的键名。
+ * @param gaps - 缺口收集器。
+ * @returns 去掉首尾空白的文本；非字符串或空白时 `ok: false`。
+ */
+function trimmedText(value: unknown, key: string, gaps: string[]): Read<string> {
+  if (typeof value !== 'string') {
+    gaps.push(`${key} 必须是字符串`)
+    return { ok: false }
+  }
+  const text = value.trim()
+  if (text.length === 0) {
+    gaps.push(`${key} 为空`)
+    return { ok: false }
+  }
+  return { ok: true, value: text }
 }
 
 /**
@@ -122,17 +146,7 @@ function readRequiredText(state: Readonly<Record<string, unknown>>, key: string,
     gaps.push(`${key} 缺失`)
     return { ok: false }
   }
-  const value = state[key]
-  if (typeof value !== 'string') {
-    gaps.push(`${key} 必须是字符串`)
-    return { ok: false }
-  }
-  const text = value.trim()
-  if (text.length === 0) {
-    gaps.push(`${key} 为空`)
-    return { ok: false }
-  }
-  return { ok: true, value: text }
+  return trimmedText(state[key], key, gaps)
 }
 
 /**
@@ -224,24 +238,49 @@ function readFigureFiles(state: Readonly<Record<string, unknown>>, gaps: string[
 }
 
 /**
- * 读取可选的 `abstractFigure`。键不存在则不写入草案，不默认成第 1 幅。
+ * 读取候选键中第一个存在的键与值。生产方与早期调用方的键名不同，读取端只按一个优先级取。
+ * @param state - 终态。
+ * @param keys - 候选键，按优先级排列。
+ * @returns 首个存在的键与值；全都不存在时 undefined。
+ */
+function firstPresent(
+  state: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): { key: string; value: unknown } | undefined {
+  for (const key of keys) {
+    if (Object.hasOwn(state, key)) return { key, value: state[key] }
+  }
+  return undefined
+}
+
+/**
+ * 读取可选的摘要附图号。生产方写 `abstract_figure_number`（spec-check 的状态键），
+ * 早期调用方写 `abstractFigure`；两者都读，键不存在则不写入草案，不默认成第 1 幅。
  * @param state - 终态。
  * @param gaps - 缺口收集器。
  * @returns 图号；键存在但不是非空字符串时 `ok: false`。
  */
 function readAbstractFigure(state: Readonly<Record<string, unknown>>, gaps: string[]): Read<string | undefined> {
-  if (!Object.hasOwn(state, 'abstractFigure')) return { ok: true, value: undefined }
-  const value = state.abstractFigure
-  if (typeof value !== 'string') {
-    gaps.push('abstractFigure 必须是字符串')
+  const present = firstPresent(state, ['abstractFigure', 'abstract_figure_number'])
+  if (present === undefined) return { ok: true, value: undefined }
+  return trimmedText(present.value, present.key, gaps)
+}
+
+/**
+ * 读取可选的专利类型。生产方写 `patent_type`，早期调用方写 `patentType`。
+ * @param state - 终态。
+ * @param gaps - 缺口收集器。
+ * @returns 专利类型；缺省时 undefined，取值非法时 `ok: false`。
+ */
+function readPatentType(state: Readonly<Record<string, unknown>>, gaps: string[]): Read<PatentType | undefined> {
+  const present = firstPresent(state, ['patent_type', 'patentType'])
+  if (present === undefined) return { ok: true, value: undefined }
+  const value = present.value
+  if (value !== 'invention' && value !== 'utility_model') {
+    gaps.push(`${present.key} 必须是 invention 或 utility_model：收到 ${JSON.stringify(value)}`)
     return { ok: false }
   }
-  const text = value.trim()
-  if (text.length === 0) {
-    gaps.push('abstractFigure 为空')
-    return { ok: false }
-  }
-  return { ok: true, value: text }
+  return { ok: true, value }
 }
 
 /**

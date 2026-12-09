@@ -35,11 +35,10 @@ import { buildApprovedDrawingArtifactV2 } from '../artifact.ts'
 import type { DrawingArtifactV2BuildInput } from '../artifact.ts'
 import { approveSemanticPdir } from '../semantics/approval.ts'
 import { caseSemanticDigest } from './expectation.ts'
-import { compilePdir } from './compile.ts'
+import { compilePdir, requirePdirPlugin } from './compile.ts'
 import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
-import { requirePdirPlugin } from './compile.ts'
 import { solveFigure } from '../solver/solve.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
@@ -112,6 +111,15 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       specification: input.specification.text,
       sourceRef: input.specification.sourceRef,
     })
+  // 外观设计视图片段是不透明 SVG；PDIR-G 只能序列化可重算几何，`raw` 图元退化为外框，
+  // 成品图会丢掉全部设计内容。在 prepare 阶段直接拒绝，避免审批签给一张空图。
+  if (requirePdirPlugin(input.typeId).typeId === 'appearance.view') {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      '外观设计图不能走 PDIR 正式制品：PDIR-G 只序列化可重算几何，视图的内联 SVG 片段不会进入制品；请改用 generate_patent_figure 的矢量通路交付',
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
   return {
     pdir: supplied.pdir,
     figureId,
@@ -203,6 +211,19 @@ export async function buildPdirFigureArtifact(
         .slice(0, 8)
         .map(item => item.label)
         .join('、')}${prepared.missing.length > 8 ? '…' : ''}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  // `severity: 'blocking'` 是编译期给出的交付级结论（如同号异名）；正式构建必须执行它，
+  // 否则该字段只剩展示作用，矛盾数据会随 artifact 一起交付。
+  const blocking = prepared.issues.filter(issue => issue.severity === 'blocking')
+  if (blocking.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `正式构建被阻断级 PDIR 事项阻止（${String(blocking.length)} 项）：${blocking
+        .slice(0, 8)
+        .map(issue => issue.message)
+        .join('；')}`,
       { tool: 'build_pdir_figure_artifact' },
     )
   }

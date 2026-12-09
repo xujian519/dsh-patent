@@ -5,7 +5,7 @@
  * 1. 声明层：adversary-model 的 inputSchema 只声明可读键，不包含 {@link FORBIDDEN_KEYS}；
  * 2. 运行时层：{@link checkInputIsolation} 供宿主按 key 列表自检。adversary-model 不调用它，
  *    因为共享 state 必然含上游产出（claim_chart、draft 等），按整份 state 的键判失败会把
- *    每次运行都判成泄漏；该原子以"只读 office_action/claims/response_plan/response_plan_summary"
+ *    每次运行都判成泄漏；该原子以"只读 office_action/claims/response_plan_entries/response_plan_summary"
  *    保证隔离；
  * 3. 输出层：{@link scanOutputForLeaks} 扫描报告文本是否包含禁止术语。
  */

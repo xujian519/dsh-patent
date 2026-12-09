@@ -23,6 +23,12 @@ export type ClearStageOutputsOptions = {
   stages: readonly WorkflowStage[]
   /** Atom 注册表，用于解析每个阶段写入的 outputSchema 键。 */
   atoms: AtomRegistry
+  /**
+   * 调用方带入本次运行的同名键初值。给出时，被清理的键若来自调用方就恢复初值，
+   * 而不是删除——`prior_art`、`input` 这类既是输入又可能被阶段覆盖的键，回退后
+   * 不能永久丢掉调用方材料。
+   */
+  restore?: ReadonlyMap<string, unknown>
 }
 
 /**
@@ -33,14 +39,21 @@ export type ClearStageOutputsOptions = {
  * @param options - 清理参数（共享 state / 阶段集合 / Atom 注册表）。
  */
 export function clearStageOutputs(options: ClearStageOutputsOptions): void {
-  const { state, stages, atoms } = options
-  for (const stage of stages) {
+  const { state, stages, atoms, restore } = options
+  const clear = (key: string): void => {
+    if (restore?.has(key) === true) {
+      state[key] = restore.get(key)
+      return
+    }
     // 动态键删除走 Reflect.deleteProperty：oxlint no-dynamic-delete 拒绝 `delete state[k]`。
-    Reflect.deleteProperty(state, stage.id)
+    Reflect.deleteProperty(state, key)
+  }
+  for (const stage of stages) {
+    clear(stage.id)
     const atomName = stage.atom
     if (atomName === undefined) continue
     for (const key of atoms.lookup(atomName)?.outputSchema ?? []) {
-      Reflect.deleteProperty(state, key)
+      clear(key)
     }
   }
 }

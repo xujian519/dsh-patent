@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonFileStore, atomicWriteJson, caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core'
@@ -17,6 +17,18 @@ it('atomicWriteJson：写入失败时清理临时文件并重抛', async () => {
     expect(leftovers).toEqual([dir.split('/').pop()])
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('JsonFileStore：非法 id 在创建目录前被拒绝', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'jfs-guard-'))
+  const dir = join(base, 'store')
+  try {
+    const store = new JsonFileStore<string>(dir, raw => raw)
+    await expect(store.save('../escape', 'x')).rejects.toThrow()
+    expect(existsSync(dir)).toBe(false)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
   }
 })
 

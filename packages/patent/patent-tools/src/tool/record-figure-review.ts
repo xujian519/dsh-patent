@@ -29,6 +29,11 @@ export type RecordFigureReviewDeps = {
   /** 路径基准，默认 process.cwd()。 */
   cwd?: string
   /**
+   * 部署的 `workbenchCaseRoot`；配置后案号只能是单段目录名，案卷目录解析到
+   * `<workbenchCaseRoot>/<案号>`，与成文侧同源。
+   */
+  workRoot?: string
+  /**
    * 本部署的签发方标识；未配置时工具报 `setup_required`。模型输入不能覆盖它。
    */
   issuer?: string
@@ -318,6 +323,13 @@ async function recordFigureReview(
       { tool: 'record_figure_review' },
     )
   }
+  if (deps.approvalKey === undefined || deps.approvalKey.length === 0) {
+    throw new PatentToolError(
+      'setup_required',
+      '本部署配置了附图审批签发方但没有签名密钥（Config.figureApprovalKey）：未签名的 receipt 拦不住模型自造审批；请从模型不可读的部署环境注入密钥后再记录。',
+      { tool: 'record_figure_review' },
+    )
+  }
   const approval = deps.approval?.()
   if (approval === undefined) {
     throw new PatentToolError(
@@ -353,7 +365,7 @@ async function recordFigureReview(
   }
   if (outcome !== 'allowed-once') throw refusal(outcome, policy)
   const cwd = deps.cwd ?? process.cwd()
-  const caseDir = resolveCaseDir(args.case_id, cwd)
+  const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot)
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
   const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer
   const receipt = buildReceipt(args, prepared, issuer, reviewer, reviewedAt)

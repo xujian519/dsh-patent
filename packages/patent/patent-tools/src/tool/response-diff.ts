@@ -36,13 +36,15 @@ export type ResponseDiffOutput = ClaimDiffReport
 export interface ResponseDiffDeps {
   /** Working directory (default process.cwd()); case ids resolve under it. */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
 }
 
 const DESCRIPTION = [
   '确定性比对两份权利要求制品（不调用模型）：按规范化正文对齐，输出新增、删除、修改、编号调整与未改五类。',
   '`previous` 与 `current` 都是案件级制品引用 `name@digest`（形如 `oa_previous_claims@0123456789ab`），工具按 `caseId` 定位 `<caseDir>/artifacts/` 并读取精确版本；引用缺失或 digest 不符直接报错，不回退到最新一版。',
   '权项引用中的编号在比对前替换为占位符，因此纯编号重排归入编号调整，不计为删除加新增。',
-  '比对只说明文本变化，不判断修改是否超范围；`basisHint` 是 A33 检查的候选定位，不是法律结论。',
+  '比对只说明文本变化，不判断修改是否超范围；`basisHint` 是 A33 检查的候选定位，不是法律结论。A33 的判定由 amendment-basis 阶段按修改后权利要求全文与原申请文件核对，本工具的输出不进入该判定。',
 ].join('')
 
 /** Map one artifact read failure to the tool's stable error code. */
@@ -142,7 +144,7 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
       requireNonBlankText(args.caseId, 'response_diff', 'response_diff: caseId 为空（须为案件 id 或案件目录）')
       requireNonBlankText(args.previous, 'response_diff', 'response_diff: previous 为空（须为上一轮权项制品引用）')
       requireNonBlankText(args.current, 'response_diff', 'response_diff: current 为空（须为本轮权项制品引用）')
-      const caseDir = resolveCaseDir(args.caseId, cwd)
+      const caseDir = resolveCaseDir(args.caseId, cwd, deps.workRoot)
       const [previous, current] = await Promise.all([
         loadArtifact(caseDir, args.previous, 'previous'),
         loadArtifact(caseDir, args.current, 'current'),

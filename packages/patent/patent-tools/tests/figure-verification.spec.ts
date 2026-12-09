@@ -906,4 +906,24 @@ describe('v2 PDIR check builder', () => {
     }
   })
 
+  it('reports a consistently recorded failed check as a blocking issue', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      // 记录如实写下 failed、重算也得到同一个 failed：consistent 为 true，但交付消费方
+      // 只按 issues 阻断，所以 failed 必须自己成为一条问题。
+      const svgText = svg('<text x="10" y="15" font-size="5">1</text>')
+      const { artifact, record } = await seed(caseDir, {
+        svgText,
+        writtenInput: { svg: svgText, numerals: [], minFontMm: 10 },
+        renderOptions: { minFontMm: 10 },
+      })
+      const result = await verification({ minFontMm: 10 }).verify({ caseDir, artifact, record })
+      expect(result.checks.renderCheck.status).toBe('failed')
+      expect(result.consistent).toBe(true)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'check-failed', check: 'renderCheck' }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
 })

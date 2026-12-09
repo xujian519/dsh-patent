@@ -127,7 +127,9 @@ export function barrelViolations(
     violations.push(`${PATENT_CORE_ENTRY}:${String(star.line)} uses export *, which publishes names this gate does not list. Name each export.`)
   }
   for (const item of barrel.names) {
-    if (item.documentedPublic || imported.has('*') || imported.has(item.name)) continue
+    // A namespace importer or `export *` binds no name, so it cannot vouch for any export:
+    // counting it as consumption would make this gate always pass.
+    if (item.documentedPublic || imported.has(item.name)) continue
     violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}, which no file outside the package imports. Mark the specifier @public or stop exporting it.`)
   }
   return violations

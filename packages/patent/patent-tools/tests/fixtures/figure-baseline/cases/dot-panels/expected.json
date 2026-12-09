@@ -61,8 +61,20 @@
       }
     ],
     "connections": [],
-    "warnings": [],
+    "warnings": [
+      "渲染复核：图面内容越出画布 35.63055555555555×40.922222222222224：墨迹范围 (0, 0)-(35.77166666666667, 40.92222222222222)；越界部分不会渲染出来"
+    ],
     "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1A.svg",
+        "checkedSvgSha256": "958a5b8d57478ce56c12036cb72a07af0e6c47b181424c67d573fec01c2089ce"
+      },
+      {
+        "path": "<tmp>/out/fig1B.svg",
+        "checkedSvgSha256": "5f4794b0397a9c5bdf7750765606c63f27c1b315bc4ffe6cda29a68a28f4311b"
+      }
+    ],
     "panels": [
       {
         "suffix": "A",

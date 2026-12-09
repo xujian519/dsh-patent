@@ -266,6 +266,8 @@ export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
   searchCoverage?: SearchCoverageOptions
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
+  workRoot?: string
   /** Stage-handler registry (default: the global registry). */
   handlers?: StageHandlerRegistry
   /**
@@ -703,7 +705,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
             { tool: 'patent_workflow_run' },
           )
         }
-        resolvedArtifacts = await resolveWorkflowArtifactInputs(resolveCaseDir(input.caseId, cwd), artifactInputs, {
+        resolvedArtifacts = await resolveWorkflowArtifactInputs(resolveCaseDir(input.caseId, cwd, deps.workRoot), artifactInputs, {
           claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
         })
       }
@@ -932,6 +934,7 @@ async function runManifest(
     ...(onStage !== undefined ? { onStage } : {}),
     caseId: input.caseId,
     cwd,
+    ...(run.deps.workRoot === undefined ? {} : { workRoot: run.deps.workRoot }),
     ...(input.approveStageIds !== undefined && input.approveStageIds.length > 0
       ? { approvalGrants: input.approveStageIds }
       : {}),
@@ -1384,7 +1387,7 @@ async function executeGraphRun(
   let store: CheckpointStore | undefined
   let persistNote = '持久化: 未启用（未提供 caseId）'
   if (input.caseId !== undefined) {
-    const persistTarget = resolveRunPersistTarget(input.caseId, graphId, cwd)
+    const persistTarget = resolveRunPersistTarget(input.caseId, graphId, cwd, undefined, deps.workRoot)
     /* v8 ignore next -- resolveRunPersistTarget is only undefined when caseId is, which the branch above excludes. */
     if (persistTarget !== undefined) {
       store = new JsonFileCheckpointStore(join(persistTarget.runsDir, 'checkpoints'))

@@ -6,7 +6,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
+import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
 import { checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
 import {
   checkFigureMarkConsistency,
@@ -191,6 +191,23 @@ describe('validateSpecification', () => {
     expect(v?.message).toContain('2/3')
   })
 
+  it('draftClaims 的独立权利要求特征进入 A26.4 覆盖检查', () => {
+    const drafted = draftClaims({
+      invention_name: '散热壳体',
+      tech_domain: 'mechanical',
+      technical_features: ['铝合金壳体', '螺栓', '传感器'],
+    })
+    const claims = drafted.claims.map(item => item.text).join('\n')
+    const uncovered = validateSpecification({ text: '本发明涉及一种铝合金壳体。', claims })
+    const v = uncovered.violations.find(x => x.rule === 'claim_coverage')
+    expect(v).toBeDefined()
+    expect(v?.message).toContain('螺栓')
+    expect(v?.message).toContain('传感器')
+
+    const covered = validateSpecification({ text: '本发明涉及一种铝合金壳体，包括螺栓和传感器。', claims })
+    expect(covered.violations.find(x => x.rule === 'claim_coverage')).toBeUndefined()
+  })
+
   it('runs the numeric-range checks on a range written with Chinese units', () => {
     const out = validateSpecification({ text: VALID_SPEC + '\n所述厚度为20毫米至90毫米。' })
     const v = out.violations.find(x => x.rule === 'numeric_range_endpoints')
@@ -319,6 +336,19 @@ describe('claim feature extraction', () => {
     const features = extractClaimFeatures('所述壳体与所述壳体连接，还包括所述装置。')
     expect(features).toContain('壳体')
     expect(features).not.toContain('装置')
+  })
+
+  it('reads the enumerated features of an independent claim', () => {
+    const features = extractClaimFeatures('一种装置，其特征在于，包括：铝合金壳体；螺栓；传感器。')
+    expect(features).toEqual(['铝合金壳体', '螺栓', '传感器'])
+  })
+
+  it('skips method steps and out-of-range candidates in an enumerated list', () => {
+    expect(extractClaimFeatures('一种方法，其特征在于，包括：获取待识别图像；输出识别结果。')).toEqual([])
+    expect(extractClaimFeatures('一种装置，其特征在于，包括：轴。')).toEqual([])
+    expect(extractClaimFeatures('一种装置，其特征在于，包括：甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥甲乙甲。')).toEqual([])
+    expect(extractClaimFeatures('一种装置，其特征在于，包括：ABC。')).toEqual([])
+    expect(extractClaimFeatures('一种装置，其特征在于，包括：A2 型壳体。')).toEqual([])
   })
 })
 

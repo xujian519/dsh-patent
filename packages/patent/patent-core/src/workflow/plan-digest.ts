@@ -65,3 +65,14 @@ export function digestPlan(input: {
 export function makePlanId(baseManifestId: string, digest: string): PatentPlanId {
   return brandString<PatentPlanId>(`${baseManifestId}@${digest.slice(0, 12)}`)
 }
+
+/**
+ * 把持久化的计划身份读回品牌类型。
+ * @param value - {@link makePlanId} 写出的 `<manifestId>@<12 位十六进制>`。
+ * @returns 计划身份。
+ * @throws Error 当值不是本模块写出的形状。
+ */
+export function parsePlanId(value: string): PatentPlanId {
+  if (!/^.+@[0-9a-f]{12}$/u.test(value)) throw new Error(`not a plan id: ${JSON.stringify(value)}`)
+  return brandString<PatentPlanId>(value)
+}

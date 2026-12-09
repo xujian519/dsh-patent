@@ -84,13 +84,17 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
   const lines: ComputedLine[] = []
   const pending: PendingFee[] = []
   const excludedByType: string[] = []
+  const applicableTriggers = new Set<string>()
+  const excludedTriggers = new Set<string>()
 
   for (const item of table.items) {
     if (!query.triggers.includes(item.trigger)) continue
     if (item.patentTypes !== null && !item.patentTypes.includes(query.patentType)) {
       excludedByType.push(item.name)
+      excludedTriggers.add(item.trigger)
       continue
     }
+    applicableTriggers.add(item.trigger)
     if (item.changeType !== undefined) {
       if (query.changeType === undefined) {
         // The bands carry different amounts, so an unnamed band is unknown, not 200.
@@ -134,6 +138,14 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
   if (excludedByType.length > 0) {
     notes.push(`${TYPE_FILTER_NOTE_PREFIX}：${excludedByType.join('、')} 不适用本次类型，未列入本报告。`)
   }
+  // 一个阶段只有被类型排除的条目时，「零」来自索引的类型清单，而不是已确认本类型不收费：
+  // 清单漏掉本类型的条目就会静默变成 0 元合计，因此扣留合计并单列。
+  const typeOnlyTriggers = [...excludedTriggers].filter(trigger => !applicableTriggers.has(trigger))
+  if (typeOnlyTriggers.length > 0) {
+    notes.push(
+      `以下收费阶段只有按专利类型排除的条目，无法确认本类型不收费：${typeOnlyTriggers.join('、')}；本次合计不予给出。`,
+    )
+  }
   // A band the query named but this index has no item for is unknown, not zero.
   const recordChangeItems = table.items.filter(item => item.trigger === 'record-change'
     && (item.patentTypes === null || item.patentTypes.includes(query.patentType)))
@@ -155,7 +167,7 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
     lines: lines.map(computed => computed.line),
     pending,
     reduction: reduction === null ? null : reductionOutcome(reduction, lines),
-    total: totalOf(lines, options.policy, uncoveredTriggers, pending.map(entry => entry.id)),
+    total: totalOf(lines, options.policy, uncoveredTriggers, pending.map(entry => entry.id), typeOnlyTriggers),
     notes,
   }
 }
@@ -446,19 +458,23 @@ function resolveReduction(
 
 /** Summarize how the reduction request was handled. */
 function reductionOutcome(reduction: ReductionContext, lines: ComputedLine[]): ReductionOutcome {
-  const applied = lines.some(line => line.line.reduction?.startsWith('减缴 ') === true)
+  // 标签是「减缴 X%」但 payable 为 null 时并没有给出减缴后金额，不能报 applied。
+  const applied = lines.some(line =>
+    line.line.reduction?.startsWith('减缴 ') === true && line.payableFen !== null)
+  const pendingAmount = lines.some(line =>
+    line.line.reduction?.startsWith('减缴 ') === true && line.payableFen === null)
   const percent = reduction.rule?.reductionPercent
   return {
     kind: reduction.request.kind,
     filed: reduction.request.filed,
     reductionPercent: percent === undefined || percent === null ? null : String(percent),
     applied,
-    reason: reductionReason(reduction, applied),
+    reason: reductionReason(reduction, applied, pendingAmount),
   }
 }
 
 /** State why the reduction was or was not applied. */
-function reductionReason(reduction: ReductionContext, applied: boolean): string {
+function reductionReason(reduction: ReductionContext, applied: boolean, pendingAmount: boolean): string {
   if (reduction.blocked !== null) return reduction.blocked
   if (reduction.rule?.reductionPercent === null || reduction.rule?.reductionPercent === undefined) {
     return '减缴比例未转录：本次不给减缴后金额。'
@@ -466,17 +482,22 @@ function reductionReason(reduction: ReductionContext, applied: boolean): string 
   if (!reduction.request.filed && reduction.rule.requiresFiling) {
     return '未办理费减备案：仅对不以此为前提的费种适用。'
   }
+  if (pendingAmount) return '减缴适用费种缺少金额：本次不给减缴后金额。'
   return applied
     ? `已按减缴 ${String(reduction.rule.reductionPercent)}% 计算适用费种。`
     : '本案没有落在减缴范围内的费用项。'
 }
 
-/** Sum the verified payable amounts, or refuse when one is missing, an item is pending, or a named stage is unindexed. */
+/**
+ * Sum the verified payable amounts, or refuse when one is missing, an item is pending, a named stage is unindexed,
+ * or a named stage only carries items excluded by patent type.
+ */
 function totalOf(
   lines: ComputedLine[],
   policy: FeePolicy,
   uncoveredTriggers: readonly string[],
   pendingIds: readonly string[],
+  typeOnlyTriggers: readonly string[],
 ): FeeTotal {
   // A zero-quantity line owes nothing, so an unrecorded unit price for it cannot
   // make the case total incomplete (specification pages ≤ 30, claims ≤ 10).
@@ -487,19 +508,22 @@ function totalOf(
   const verifiedFen = sumFen(verified.map(line => line.payableFen))
   // An applicable item waiting for a case input is unpriced for the same reason an
   // unverified line is: the sum would read as the price of the case without it.
-  const complete = incomplete.length === 0 && pendingIds.length === 0 && uncoveredTriggers.length === 0
-  const amount = uncoveredTriggers.length > 0
-    ? null
-    : complete
-      ? formatFen(verifiedFen)
-      : policy.failOnUnverified || verified.length === 0
-        ? null
-        : formatFen(verifiedFen)
+  const complete = incomplete.length === 0
+    && pendingIds.length === 0
+    && uncoveredTriggers.length === 0
+    && typeOnlyTriggers.length === 0
+  const withheld = uncoveredTriggers.length > 0 || typeOnlyTriggers.length > 0
+  let amount: string | null
+  if (withheld) amount = null
+  else if (complete) amount = formatFen(verifiedFen)
+  else if (policy.failOnUnverified || verified.length === 0) amount = null
+  else amount = formatFen(verifiedFen)
   return {
     amount,
     complete,
     unverifiedIds: [...incomplete.map(line => line.line.id), ...pendingIds],
     ...uncoveredTriggers.length === 0 ? {} : { uncoveredTriggers: [...uncoveredTriggers] },
+    ...typeOnlyTriggers.length === 0 ? {} : { typeFilteredTriggers: [...typeOnlyTriggers] },
   }
 }
 

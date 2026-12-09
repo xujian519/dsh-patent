@@ -235,7 +235,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         run.callouts.flatMap(callout => (callout.label === undefined ? [] : [callout.label])),
         run.callouts.map(callout => callout.numeral),
       ))
-      const layout = await applyStructureLayout({ run, figures, warnings })
+      const layouts = await applyStructureLayout({ run, figures, warnings })
       // 复核放在落版之后、文字转路径之前：落版改写坐标与画布，转路径后图面已无 `<text>`。
       const checked = { checkedSvgs: [] as { path: string; checkedSvgSha256: string }[] }
       for (const figure of figures) {
@@ -284,7 +284,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         figures,
         ...(assembly === undefined ? {} : { assembly }),
         figureDescription,
-        ...(layout === undefined ? {} : { layout }),
+        ...(layouts === undefined ? {} : { layouts }),
         numeralMap,
         components,
         warnings,
@@ -481,18 +481,19 @@ function manifestViewNames(manifest: StructureManifest): string {
   return manifest.views.map(view => view.name).join('/')
 }
 
-function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layout' | 'numeralMap' | 'warnings'>): { type: 'text'; text: string }[] {
+function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layouts' | 'numeralMap' | 'warnings'>): { type: 'text'; text: string }[] {
   const lines = [
     `已生成结构线稿附图（${value.figures.length} 张图，${value.paths.length} 个视图）：`,
     ...value.figures.map(figure => `- 图${figure.figureNumber}（${manifestViewNames(figure.manifest)}）：${figure.paths.join('、')}`),
     '',
     value.figureDescription,
-    ...(value.layout === undefined
+    ...(value.layouts === undefined
       ? []
       : [
         '',
-        `## 落版（${value.layout.office}）`,
-        `- 缩放 ${value.layout.pageScale}，图形 ${value.layout.placedWidthMm}×${value.layout.placedHeightMm} 毫米`,
+        '## 落版',
+        ...value.layouts.map(item =>
+          `- ${item.path}（${item.office}）：缩放 ${String(item.pageScale)}，图形 ${String(item.placedWidthMm)}×${String(item.placedHeightMm)} 毫米`),
       ]),
     ...(value.numeralMap.length > 0 ? ['', '## 参考标号', ...value.numeralMap.map(m => `- ${m.numeral} ${m.label}`.trimEnd())] : []),
     ...warningSection(value.warnings),

@@ -1,7 +1,9 @@
 /**
  * Model route resolution: the main provider/model route (Config, else the
- * deployment default) and the figure-analysis override. Both resolve at load so
- * a half-configured route fails before any tool runs.
+ * deployment default) and the figure-analysis override. A half-configured route
+ * fails at load before any tool runs; the deployment default is read whenever
+ * the caller resolves, which the model port does at each call so a changed
+ * default applies without a reload.
  * @module @deepseek-ai/dsh-patent-tools/model-route
  */
 
@@ -11,6 +13,7 @@ import type { Config } from './config.ts'
 
 /**
  * 从 Config 或部署默认路由解析 provider/model（agent-default-model 宿主服务）。
+ * 部署默认路由在调用时读取；模型端口在每次调用前重解析，因此切换默认模型无需重载插件。
  * @param ctx - 插件上下文，用来读取宿主默认模型。
  * @param config - 插件配置。
  * @returns 解析出的路由；两者都未配置且宿主没有默认选择时为 undefined。

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { loadDesktopPackageEnvironment, validateDesktopPackageEnvironment } from '../apps/desktop/scripts/desktop-package-environment.mjs'
+import { resolveDesktopProductName } from '../apps/desktop/scripts/desktop-release-environment.mjs'
 import { expectSharedDispatchContract, loadReleaseWorkflow, stepOf } from './desktop-unsigned-release-workflow.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -32,9 +33,10 @@ it('writes a packaging environment that the unsigned Windows target accepts', ()
   const directory = mkdtempSync(resolve(tmpdir(), 'desktop-unsigned-windows-'))
   try {
     writeFileSync(resolve(directory, '.env.windows'), `${settings.join('\n')}\n`)
-    const environment = loadDesktopPackageEnvironment('win32', {}, directory, { unsigned: true })
+    const environment = loadDesktopPackageEnvironment('win32', workflow.env ?? {}, directory, { unsigned: true })
     validateDesktopPackageEnvironment(environment, WINDOWS, { unsigned: true })
     expect(environment.DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN).toBe('https://policy.example.com')
+    expect(resolveDesktopProductName(environment)).toBe('DSH Patent')
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

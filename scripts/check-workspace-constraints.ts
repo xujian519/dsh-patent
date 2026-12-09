@@ -252,7 +252,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-creation-recommendations': ['references/*.md', 'skills/*.md'],
   // Official-plugin recommendations ship the skill text their provider loads.
   '@deepseek-ai/dsh-plugin-recommendations': ['skills/*.md'],
-  // The web bundle ships the patent, document, and legal preset layers beside
+  // The web bundle ships the patent, patent-flow, document, and legal preset layers beside
   // the upstream ones: each guide file documents its patch sheet, and `skills`
   // holds the roots those sheets resolve at runtime through this package's
   // location. Startup and runtime share the advertised URL parser.
@@ -263,6 +263,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'presets/document.zh.md',
     'presets/legal.md',
     'presets/legal.zh.md',
+    'presets/patent-flow.md',
+    'presets/patent-flow.zh.md',
     'skills',
     'lib/public-url-*.js',
   ],

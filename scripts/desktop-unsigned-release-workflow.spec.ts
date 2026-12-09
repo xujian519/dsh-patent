@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
+import { localMacOSPackageEnvironment } from '../apps/desktop/scripts/desktop-package-environment.mjs'
+import { resolveDesktopProductName } from '../apps/desktop/scripts/desktop-release-environment.mjs'
 import { expectSharedDispatchContract, loadReleaseWorkflow, stepOf } from './desktop-unsigned-release-workflow.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -11,6 +13,10 @@ const step = (name: string) => stepOf(job, name)
 it('publishes only on manual dispatch to a GitHub-hosted macOS runner', () => {
   expectSharedDispatchContract(workflow, job)
   expect(job['runs-on']).toBe('macos-latest')
+})
+
+it('carries the fork brand through the local unsigned environment', () => {
+  expect(resolveDesktopProductName(localMacOSPackageEnvironment(workflow.env ?? {}))).toBe('DSH Patent')
 })
 
 it('ad-hoc signs the packaged application before archiving it', () => {

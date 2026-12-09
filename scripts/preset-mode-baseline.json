@@ -134,6 +134,48 @@
         "tool-cordis": "Read-only Cordis runtime API discovery for agents that write or configure plugins. A patent filing or prosecution has no plugin-authoring step, and the preset row alone registers no provider: the host composition mounts `@deepseek-ai/dsh-tool-cordis/host` once for every web preset."
       }
     },
+    "patent-flow.patch.yml": {
+      "class": "delivery",
+      "forbiddenKeys": [],
+      "personaMaxChars": 2800,
+      "requiredRows": [
+        "persona",
+        "agent-instructions",
+        "time-context",
+        "tool-bash",
+        "tool-pwsh",
+        "tool-fs",
+        "tool-fs-search",
+        "tool-jobs",
+        "tool-schedule",
+        "skill-filesystem",
+        "tool-skill",
+        "command-goal",
+        "tool-goal",
+        "planning",
+        "plan-mode",
+        "compaction",
+        "compaction-basic",
+        "command-compact",
+        "tool-result-pruner",
+        "delegation",
+        "tool-subagent-control",
+        "tool-subagent",
+        "tool-subagent-fork",
+        "workflow-ptc",
+        "tool-workflow",
+        "tool-ask-user",
+        "tool-todo",
+        "tool-web"
+      ],
+      "explainedAbsences": {
+        "tool-plugin-market": "Read-only plugin catalog browsing over the host `pluginCatalog` service. Installing or removing a plugin is a deployment action for the operator, not a step of managing a patent docket.",
+        "present": "`present` declares an arbitrary accessible file as a deliverable for the client UI. This mode keeps its deadline and fee tables as case-folder files named in the docket, where they stay beside the notices and receipts they cite; a second declaration channel would split that state.",
+        "tool-plugin-manager": "The plugin-manager tools write profile configuration; the host patch ships this row disabled and a patent docket has no profile-editing step.",
+        "tool-cordis": "Read-only Cordis runtime API discovery for agents that write or configure plugins. A patent docket has no plugin-authoring step, and the preset row alone registers no provider: the host composition mounts `@deepseek-ai/dsh-tool-cordis/host` once for every web preset.",
+        "openviking": "Opt-in external memory over an HTTP service this composition does not run. Case facts, notices, and payment receipts live in the case folder on disk, and recall from a separate service would add a copy of client material outside that folder."
+      }
+    },
     "ptc.patch.yml": {
       "class": "utility"
     },

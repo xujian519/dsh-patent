@@ -470,10 +470,11 @@ Source: [`packages/patent/writing-patterns/src/index.ts`](../../packages/patent/
 interface PatentModelPort {
   stream(request: PatentModelRequest, signal?: AbortSignal): AsyncIterable<PatentModelEvent>
   /**
-   * Fixed provider route this port sends on. A model-call log records it as the
-   * call's envelope, so "which provider/model produced this stage output" is
-   * answerable without the port's creator; a fail-loud or injected test port has
-   * no route and logs none.
+   * Provider route this port sends on. A fixed port reports the route it was
+   * built with; a deployment-default port reports the route its next call
+   * resolves. A model-call log records it as the call's envelope, so "which
+   * provider/model produced this stage output" is answerable without the port's
+   * creator; a fail-loud or injected test port has no route and logs none.
    */
   route?: { provider: string; model: string }
   /**
@@ -486,7 +487,18 @@ interface PatentModelPort {
    * @returns a port serving the same route under that session identity.
    */
   bindSession?(sessionId: NonNullable<GenerateOptions['sessionId']>): PatentModelPort
+  /**
+   * Derive a port sending on another provider/model route while keeping this
+   * port's call controls. A deployment-default port implements this so a call
+   * can follow the calling Agent's current model; a port built for an explicit
+   * Config route or an injected test port omits it, pinning its own route.
+   * Session binding is not inherited: bind the derived port when the call needs
+   * a session identity (`loggedPatentModel` routes before it binds).
+   * @param route - the provider and model the derived port sends on.
+   * @returns a port on that route.
+   */
+  withRoute?(route: { provider: string; model: string }): PatentModelPort
 }
 ```
 
-The P2.1 adapter `createLlmModelPort(stream, { provider, model })` maps the dsh `LlmRuntime.stream(options: GenerateOptions): AsyncIterable<StreamChunk>` vocabulary into `PatentModelRequest`/`PatentModelEvent` canonical form, and `collectPortText` bridges the port back to the string the LLM-dependent atoms use; provider selection stays with the harness `ctx.llm` adapters and the `agent/request` waterfall (the Sati router is not ported). A tool that calls the model from inside its own body binds the port with `bindSession(agent.session.id)` first, so the call carries the session identity and `patent/model-call` can record it (see [patent-workflow](../../packages/patent/patent-workflow/README.md)).
+The P2.1 adapter `createLlmModelPort(stream, { provider, model })` maps the dsh `LlmRuntime.stream(options: GenerateOptions): AsyncIterable<StreamChunk>` vocabulary into `PatentModelRequest`/`PatentModelEvent` canonical form, and `collectPortText` bridges the port back to the string the LLM-dependent atoms use; provider selection stays with the harness `ctx.llm` adapters and the `agent/request` waterfall (the Sati router is not ported). A tool that calls the model from inside its own body binds the port with `bindSession(agent.session.id)` first, so the call carries the session identity and `patent/model-call` can record it (see [patent-workflow](../../packages/patent/patent-workflow/README.md)). A port that resolves the deployment default instead implements `withRoute`, so `loggedPatentModel` moves the call onto the model the calling Agent's next step uses; the default itself is read when each call starts.

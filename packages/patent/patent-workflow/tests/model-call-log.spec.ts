@@ -96,6 +96,45 @@ describe('loggedPatentModel', () => {
     expect(typeof durationMs).toBe('number')
   })
 
+  it('routes a rebindable port through the Agent current model', async () => {
+    const { agent, appended } = agentStub()
+    const selection = { provider: 'deepseek-account', model: 'deepseek-flash' }
+    const asked: Array<{ provider: string; model: string }> = []
+    const base = portStub([], { provider: 'our-free-model', model: 'hy4-flash-free' })
+    const port: PatentModelPort = {
+      ...base,
+      withRoute(route) {
+        asked.push(route)
+        return portStub([], route)
+      },
+    }
+    const wrapped = loggedPatentModel(
+      port,
+      { ...agent, model: { current: () => selection } },
+      { callSite: 'triz_contradiction_analysis' },
+    )
+
+    expect(wrapped.route).toEqual(selection)
+    await drain(wrapped)
+    expect(asked).toEqual([selection])
+    expect(appended[0]?.provider).toBe('deepseek-account')
+    expect(appended[0]?.model).toBe('deepseek-flash')
+  })
+
+  it('keeps a fixed port route when it does not support rebinding', async () => {
+    const { agent, appended } = agentStub()
+    const route = { provider: 'deepseek-official', model: 'deepseek-v4-pro' }
+    const wrapped = loggedPatentModel(
+      portStub([], route),
+      { ...agent, model: { current: () => ({ provider: 'deepseek-account', model: 'deepseek-flash' }) } },
+      { callSite: 'claim_chart_build' },
+    )
+
+    expect(wrapped.route).toEqual(route)
+    await drain(wrapped)
+    expect(appended[0]?.provider).toBe('deepseek-official')
+  })
+
   it('measures the stream to its last event, in whole milliseconds', async () => {
     const { agent, appended } = agentStub()
     const delayed: PatentModelPort = {

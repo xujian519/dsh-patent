@@ -221,7 +221,9 @@ export interface Config {
    * 可配置工作根目录（相对或绝对路径；其下每案一个 <案号>/，内含 _matter-log.md），
    * 同时作为证据源相对路径的解析基准，以及 HTML/PDF/DOCX 之外附图的默认写入根。
    * `workbench_link_patent_case` 在未配置时仍回退 `<cwd>/patent-workspace`，该回退
-   * 不是案卷真源，附图与出件也不使用它。部署应设成本机工作根目录，典型值为 /Users/xujian/工作。
+   * 不是案卷真源，附图与出件也不使用它。附图工具在未配置时回退部署工作区根
+   * （`sandboxPolicy.workspaceRoot`），附图因此默认落到 `<工作区根>/<案号>/04-撰写/`；
+   * 工作流工具不套用该回退。
    */
   workbenchCaseRoot?: string
   /** DOT 字体名覆盖；默认 Helvetica，含 CJK 文本时按平台候选（PingFang SC / Microsoft YaHei / Noto Sans CJK SC）。 */

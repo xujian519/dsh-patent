@@ -250,7 +250,11 @@ export function legacySemanticDigest(
 ): string {
   const sorted = [...numerals]
     .map(item => ({ componentId: item.componentId, numeral: item.numeral }))
-    .sort((left, right) => left.componentId < right.componentId ? -1 : left.componentId > right.componentId ? 1 : 0)
+    .sort((left, right) => {
+      if (left.componentId < right.componentId) return -1
+      if (left.componentId > right.componentId) return 1
+      return 0
+    })
   return contentDigest({ inputSha256, numerals: sorted })
 }
 

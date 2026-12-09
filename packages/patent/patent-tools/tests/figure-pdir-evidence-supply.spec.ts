@@ -138,7 +138,7 @@ describe('attachSpecificationEvidence', () => {
     expect(result.missing.map(item => item.kind).sort()).toEqual(['component', 'relation'])
   })
 
-  it('uses view and annotation fallbacks for non-component targets', () => {
+  it('view/figure annotations borrow case-level evidence (known P2 debt)', () => {
     const viewEvidence = evidence('壳体1与底座2固定连接。')
     const result = attachSpecificationEvidence(pdir({
       views: [view('view:fig-1', [viewEvidence])],
@@ -148,8 +148,13 @@ describe('attachSpecificationEvidence', () => {
         annotation('ann:figure', { kind: 'figure', figureId: 'fig-1' as FigureId }),
       ],
     }), { specification: SPEC, sourceRef: 'case:specification' })
+    // 已登记的 P2（S1-12）：视图与图级标注没有自身证据时借用案件级回退。
+    // 这里显式断言借用的是哪条证据，避免把回退误读成对象自身的命中。
     expect(result.missing).toEqual([])
-    expect(result.pdir.figures[0]?.annotations.map(item => item.evidence.length)).toEqual([1, 1, 1])
+    const [componentAnn, viewAnn, figureAnn] = result.pdir.figures[0]?.annotations ?? []
+    expect(componentAnn?.evidence.length).toBe(1)
+    expect(viewAnn?.evidence.length).toBe(1)
+    expect(figureAnn?.evidence[0]?.quote).toBe(componentAnn?.evidence[0]?.quote)
   })
 
   it('keeps an existing view evidence when no component evidence is available', () => {
@@ -205,11 +210,12 @@ describe('attachSpecificationEvidence', () => {
     expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
   })
 
-  it('falls back when an annotation names a view that is not registered', () => {
+  it('borrows evidence when an annotation names an unregistered view (known P2 debt)', () => {
     const result = attachSpecificationEvidence(pdir({
       components: [component('a', '1')],
       annotations: [annotation('ann:view', { kind: 'view', viewId: 'view:missing' as ViewId })],
     }), { specification: SPEC, sourceRef: 'case:specification' })
+    // 已登记的 P2（S1-12）：未注册视图同样落到案件级回退，而不是记为缺失。
     expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
   })
 

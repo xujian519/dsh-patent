@@ -19,6 +19,7 @@
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import type { OfficeProfile } from './office-profile.ts'
+import { checkFigureRendering } from './render-check-findings.ts'
 import type { LabelGapMeasurement } from './render-check.ts'
 import {
   captionTextElement,
@@ -174,6 +175,19 @@ export type PaperGapCheck = {
  * @param minMm - 纸面净距下限（毫米）；缺省不判定。
  * @returns 判定结果；未设置下限时 undefined。
  */
+/** 源图标号净距：调用方给出时直接用；设置纸面下限且未给出时从 SVG 量测。 */
+function sourceLabelGaps(
+  input: { readonly drawingSvg: string; readonly labelGaps?: readonly LabelGapMeasurement[] | undefined },
+  minMm: number | undefined,
+): readonly LabelGapMeasurement[] {
+  if (input.labelGaps !== undefined) return input.labelGaps
+  if (minMm === undefined) return []
+  return checkFigureRendering(input.drawingSvg, {
+    maxBytes: Buffer.byteLength(input.drawingSvg, 'utf8'),
+    textClearanceMm: 0,
+  }).labelGaps
+}
+
 export function judgePaperLabelGaps(
   gaps: readonly PaperLabelGap[],
   layout: FigureLayoutKind,
@@ -377,7 +391,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
     cursorY += slotHeightMm + (caption === undefined ? 0 : captionGapMm + captionFontMm)
 
     paperLabelGaps.push(
-      ...paperLabelGapMeasurements(figure.input.labelGaps ?? [], pageScale)
+      ...paperLabelGapMeasurements(sourceLabelGaps(figure.input, input.paperGapMinMm), pageScale)
         .map(gap => ({ figure: index + 1, ...gap })),
     )
     metrics.push({
@@ -465,7 +479,7 @@ export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureR
     )
   }
   const svg = lines.join('\n')
-  const paperLabelGaps = paperLabelGapMeasurements(input.labelGaps ?? [], pageScale)
+  const paperLabelGaps = paperLabelGapMeasurements(sourceLabelGaps(input, input.paperGapMinMm), pageScale)
   const paperGapCheck = judgePaperLabelGaps(paperLabelGaps, 'abstract-figure', input.paperGapMinMm)
   if (paperGapCheck !== undefined) {
     warnings.push(...paperGapCheck.findings.map(finding => finding.message))

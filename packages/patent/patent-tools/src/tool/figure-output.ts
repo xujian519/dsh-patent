@@ -45,7 +45,9 @@ export async function registerFigureNumerals(
   try {
     const conflicts = await upsertNumerals(scope, incoming)
     for (const conflict of conflicts) {
-      output.warnings.push(`标号 ${conflict.componentId} 在附图标记表 ${scope} 中已是 ${conflict.kept}，本次 ${conflict.dropped} 未登记`)
+      output.warnings.push(conflict.kept === conflict.dropped
+        ? `标号 ${conflict.dropped} 已属于附图标记表 ${scope} 中的其他部件，部件 ${conflict.componentId} 本次未登记该号`
+        : `标号 ${conflict.componentId} 在附图标记表 ${scope} 中已是 ${conflict.kept}，本次 ${conflict.dropped} 未登记`)
     }
   } catch (error) {
     output.warnings.push(`附图标记表写入失败：${error instanceof Error ? error.message : String(error)}；本次标号未登记，跨图续号可能不完整`)

@@ -96,7 +96,7 @@ PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApp
 
 `solveFigure(pdir, figureId, provider)` 是 PDIR-G 的唯一构造入口。图型提供方给出毫米候选布局：画布尺寸、带五类 owner 之一的 `Geometry` 图元，以及逐视图 `GeometryAnchor`。求解器先要求 PDIR 具备语义确认，再运行提供方，随后拒绝非正画布、空图元集合、重复的图元 id 或锚点三元组、非有限坐标、未在本图登记的 owner id、缺少视图的视图内图元、携带视图的图级图元，以及与标注的视图或目标图不一致的标注图元。结果是渲染器的唯一输入：它携带结构化形状与体例引用，渲染器只做序列化。核心模块不做任何图型专属的布局决策。`scripts/verify-patent-figure-renderers.ts` 对适配器执行这条边界：渲染器导入布局或求解模块、声明页边距/字号/页面/缩放常量、对图元位置字段做算术，或就地写出数值坐标对，门禁即失败；把已求解坐标读进 `fmt()` 或模板仍合法。
 
-五类直绘图型已实现该合同：`electrical.circuit`、`mechanical.plot`、`mechanical.section`、`software.sequence` 与 `appearance.view`，由 `layoutProviderFor(typeId)` 取用。电路符号与走线归部件和关系；剖视轮廓与剖面线归部件，图级标号归标注；时序参与者与消息映射到部件和关系；曲线图的轴、刻度与数据归图级；外观设计单元格与视图名归各自视图，视图片段仍是不可透明的 `sourceContent`，PDIR-G 只记录其落版外框。每个提供方与旧 SVG 构造器消费同一份毫米布局，迁移后的图型只有一处坐标实现。等价用例按零容差把旧 SVG 的每个图元与 PDIR-G 图元集合逐项比对。
+五类直绘图型已实现该合同：`electrical.circuit`、`mechanical.plot`、`mechanical.section`、`software.sequence` 与 `appearance.view`，由 `layoutProviderFor(typeId)` 取用。电路符号与走线归部件和关系；剖视轮廓与剖面线归部件，图级标号归标注；时序参与者与消息映射到部件和关系；曲线图的轴、刻度与数据归图级；外观设计单元格与视图名归各自视图，视图片段保持不透明：PDIR-G 以 `raw` 图元携带其落版毫米坐标与片段本身，渲染器直接嵌入而不重画。每个提供方与旧 SVG 构造器消费同一份毫米布局，迁移后的图型只有一处坐标实现。等价用例按零容差把旧 SVG 的每个图元与 PDIR-G 图元集合逐项比对。
 
 四类 Graphviz 节点连线图型（`software.flow`、`software.state`、`system.block`、`system.hierarchy`）把坐标留给 Graphviz。每个布局来源从 PDIR-S 重建同一份 DOT，`solveGraphvizFigure(pdir, figureId, options, render)` 再把它交给注入的 `json` 渲染器。返回的绘制指令直接成为 PDIR-G：节点多边形、椭圆、圆角框与圆柱的贝塞尔曲线、箭头与文字基线都从点换算为毫米并翻转 y 轴；节点归部件图元、边归关系图元，节点中心登记为逐视图锚点。初态圆点与箭头只记录轮廓几何；PDIR-G 不承载填充属性，填充仍由渲染器决定。模板与原始 DOT 没有组件语义，保持不透明通路。九类图型现在都可由 `build_pdir_figure_artifact` 经 Solver 求出 PDIR-G 并只从 PDIR-G 序列化正式 SVG；面板、原始 DOT 与内置模板仍走预览通路。
 

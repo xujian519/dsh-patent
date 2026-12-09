@@ -13,8 +13,8 @@ import {
   evaluateDualRule,
   evaluateText,
   isDualInputCheck,
+  loadElectricalRuleSet,
   loadPatentComplianceRuleSet,
-  loadPatentElectricalRuleSet,
   loadPatentFullRuleSet,
   loadRulePack,
   loadRuleSetDir,
@@ -25,7 +25,7 @@ import {
 } from '@deepseek-ai/dsh-patent-rule'
 import type { RulePackLoadResult } from '@deepseek-ai/dsh-patent-rule'
 import { parseOfficeAction } from '@deepseek-ai/dsh-patent-core'
-import type { RuleAction, RuleSeverity, RuleSet, RuleViolation } from '@deepseek-ai/dsh-patent-core'
+import type { RuleAction, RuleSet, RuleSetValidationIssue, RuleSeverity, RuleViolation } from '@deepseek-ai/dsh-patent-core'
 import type { SynonymMap, SynonymsLoadResult } from '@deepseek-ai/dsh-patent-rule'
 import { PatentToolError } from '../error.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
@@ -80,8 +80,11 @@ export type RuleCheckOutput = {
 
 /** Injectables mirroring Sati's RuleCheckDeps (tests override; defaults use the bundled assets). */
 export type RuleCheckDeps = {
-  /** scope → RuleSet loader (default: bundled patent compliance rules). */
-  loader?: (scope: string) => RuleSet
+  /**
+   * scope → 规则集（或带降级警告的加载结果）。默认使用内置资产；带警告的返回值
+   * 让测试断言加载降级不会丢失。
+   */
+  loader?: (scope: string) => RuleSet | { ruleSet: RuleSet; warnings: readonly string[] }
   /** Synonym map loader (default: bundled rules/patent/synonyms.yaml). */
   synonyms?: () => SynonymMap
   /**
@@ -95,7 +98,7 @@ export type RuleCheckDeps = {
 }
 
 /** rule_check supported scopes (shared by the description and the runtime error). */
-const AVAILABLE_SCOPES = 'patent, patent-electrical, patent-full, patent-mechanical, patent-chemical, patent-software, patent-medical, patent-drafting, patent-analysis, patent-oa-response, patent-invalidation, patent-invalidation-defense, patent-reexamination, patent-infringement, pack'
+const AVAILABLE_SCOPES = 'patent, patent-electrical, patent-full, patent-mechanical, patent-chemical, patent-software, patent-medical, patent-legal, patent-drafting, patent-analysis, patent-oa-response, patent-invalidation, patent-invalidation-defense, patent-reexamination, patent-infringement, pack'
 
 /** Domain pack a `patent-<domain>` scope adds on top of the full assets. */
 const DOMAIN_SCOPES: Readonly<Record<string, string>> = {
@@ -103,6 +106,7 @@ const DOMAIN_SCOPES: Readonly<Record<string, string>> = {
   'patent-chemical': 'chemical',
   'patent-software': 'software',
   'patent-medical': 'medical',
+  'patent-legal': 'legal',
 }
 
 const DESCRIPTION = [
@@ -111,14 +115,15 @@ const DESCRIPTION = [
   'Most rules declare an applicability premise: a rule whose premise does not match the text reports nothing, so a document is only checked against the subjects it actually discusses',
   '(an answer that never touches novelty draws no novelty-completeness findings).',
   'Use before publishing compliance-sensitive output (e.g. patent conclusions, legal opinions).',
-  "Scopes: 'patent' (general patent compliance), 'patent-electrical' (H-section electrical rules + general compliance),",
+  "Scopes: 'patent' (general patent compliance), 'patent-electrical' (the full assets plus the H-section electrical pack),",
   "'patent-full' (every bundled asset: general compliance + nuo mirrors + hand-written merged rules, activation-reviewed),",
   "a job scope 'patent-drafting' (claim/spec drafting) / 'patent-analysis' (patentability, novelty, inventiveness) / 'patent-oa-response' / 'patent-invalidation' / 'patent-invalidation-defense' / 'patent-reexamination' / 'patent-infringement'",
   "(the 'patent-full' assets restricted to that job's rule domains: its own document plus the clauses it must answer or establish),",
-  "a domain scope 'patent-mechanical', 'patent-chemical', 'patent-software' or 'patent-medical' (the full assets plus that domain's rule pack: argument-completeness rules the general assets do not carry),",
+  "a domain scope 'patent-mechanical', 'patent-chemical', 'patent-software', 'patent-medical' or 'patent-legal' (the full assets plus that domain's rule pack: argument-completeness rules the general assets do not carry),",
   "or 'pack' (layered rule pack assembled from the project manifest .sati/rules.yaml: base + domains + overrides).",
   'With the office-action notice at hand, a job scope also takes notice=通知书正文: the two dual-input rules (PR-OA-008 驳回理由覆盖 / PR-OA-009 未提条款引用) then run against the response; without notice they are listed as unevaluated.',
   'A missing or malformed synonym asset degrades synonym-match rules to literal keywords; the result then carries assetWarnings so the check strength is visible.',
+  'Rules whose declared validity.effectiveTo has passed are listed in assetWarnings with their guideline revision and replacement rule.',
   'Every result ends with an 评估输入 line giving the character count and digest of the text this run actually read: keep that line when you transcribe the result, so a later run can show whether it read the same text.',
 ].join(' ')
 
@@ -192,6 +197,33 @@ const VIOLATION_SCHEMA = {
 } as const
 
 /**
+ * 规则集校验问题 → 模型可见的加载警告文本。
+ * @param issues - 规则加载器返回的问题。
+ * @returns 按原顺序的警告文本。
+ */
+export function ruleWarningMessages(issues: readonly RuleSetValidationIssue[]): string[] {
+  return issues.map(issue => issue.message)
+}
+
+/**
+ * 已过有效期的规则告警：`validity.effectiveTo` 早于今天即不再现行。
+ *
+ * 只对声明了有效期的规则判定——未声明表示「尚未评估」，不能当作现行，
+ * 也不能当作失效；其余状态由资产评审补齐。
+ * @param ruleSet - 已加载的规则集。
+ * @param today - 比较基准日（YYYY-MM-DD）；默认取当前 UTC 日期。
+ * @returns 每条失效规则一条告警；全部现行时为空。
+ */
+export function staleRuleWarnings(ruleSet: RuleSet, today = new Date().toISOString().slice(0, 10)): string[] {
+  return ruleSet.rules.flatMap((rule) => {
+    const validity = rule.validity
+    if (validity?.effectiveTo === undefined || validity.effectiveTo >= today) return []
+    const revision = validity.guidelineRevision === undefined ? '未声明' : validity.guidelineRevision
+    return [`规则 ${rule.id} 已于 ${validity.effectiveTo} 失效（适用指南版本 ${revision}），请核对现行文本${validity.supersededBy === undefined ? '' : `（替代规则 ${validity.supersededBy}）`}`]
+  })
+}
+
+/**
  * Build the `rule_check` tool over injectable rule-set loaders.
  * @param deps - optional loader injections (defaults use the bundled patent-rule assets).
  * @returns a registry-ready tool definition.
@@ -199,36 +231,65 @@ const VIOLATION_SCHEMA = {
 export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
   // One entry per scope: the rule set is fixed for the process (bundled assets or an
   // injected loader), so the keyed cache this used to carry could never invalidate.
-  const cache = new Map<string, { ruleSet: RuleSet; pack: RulePackLoadResult | null }>()
+  const cache = new Map<string, {
+    ruleSet: RuleSet
+    pack: RulePackLoadResult | null
+    warnings: readonly string[]
+  }>()
 
-  const resolve = (scope: string): { ruleSet: RuleSet; pack: RulePackLoadResult | null } => {
+  const resolve = (scope: string): {
+    ruleSet: RuleSet
+    pack: RulePackLoadResult | null
+    warnings: readonly string[]
+  } => {
     const isPack = scope === 'pack' && deps.loader === undefined
     const domainScope = DOMAIN_SCOPES[scope]
     const cached = cache.get(scope)
-    if (cached !== undefined) return { ruleSet: cached.ruleSet, pack: cached.pack }
+    if (cached !== undefined) return { ruleSet: cached.ruleSet, pack: cached.pack, warnings: cached.warnings }
     let ruleSet: RuleSet
     let pack: RulePackLoadResult | null = null
+    // 默认资产加载器的降级警告随结果返回；丢弃它们会让模型以为规则集完整。
+    let warnings: readonly string[] = []
     if (isPack) {
       pack = deps.pack ? deps.pack() : loadRulePack()
       ruleSet = pack.ruleSet
     } else if (deps.loader) {
-      ruleSet = deps.loader(scope)
+      const loaded = deps.loader(scope)
+      if ('ruleSet' in loaded) {
+        ruleSet = loaded.ruleSet
+        warnings = loaded.warnings
+      } else {
+        ruleSet = loaded
+      }
     } else if (scope === 'patent') {
-      ruleSet = loadPatentComplianceRuleSet().ruleSet
+      const loaded = loadPatentComplianceRuleSet()
+      ruleSet = loaded.ruleSet
+      warnings = loaded.warnings
     } else if (scope === 'patent-electrical') {
-      ruleSet = loadPatentElectricalRuleSet().ruleSet
+      // 域 scope 的统一语义：全量资产 + 该领域规则包。电学同样叠加在全量之后，
+      // 而不是只取 base + 电学（那会让同一名义的 scope 给出两种规则覆盖）。
+      const full = loadPatentFullRuleSet()
+      const electrical = loadElectricalRuleSet()
+      ruleSet = mergeRuleSets([full.ruleSet, electrical.ruleSet])
+      warnings = [...full.warnings, ...electrical.warnings]
     } else if (domainScope !== undefined) {
       // 专利全量 + 该领域规则包：域包不在 loadPatentFullRuleSet 里，插件层的
       // additionalRuleDomains 只影响输出门禁（默认仅 keyword_blocklist），够不到本工具。
       const domainDir = join(assetRulesRoot(), 'domains', domainScope)
-      ruleSet = mergeRuleSets([loadPatentFullRuleSet().ruleSet, ...loadRuleSetDir(domainDir).ruleSets])
+      const full = loadPatentFullRuleSet()
+      const domain = loadRuleSetDir(domainDir)
+      ruleSet = mergeRuleSets([full.ruleSet, ...domain.ruleSets])
+      warnings = [...full.warnings, ...ruleWarningMessages(domain.warnings)]
     } else if (scope === 'patent-full' || patentCaseDomains(scope) !== undefined) {
-      ruleSet = loadPatentFullRuleSet().ruleSet
+      const loaded = loadPatentFullRuleSet()
+      ruleSet = loaded.ruleSet
+      warnings = loaded.warnings
     } else {
       ruleSet = { rules: [] }
     }
-    cache.set(scope, { ruleSet, pack })
-    return { ruleSet, pack }
+    warnings = [...warnings, ...staleRuleWarnings(ruleSet)]
+    cache.set(scope, { ruleSet, pack, warnings })
+    return { ruleSet, pack, warnings }
   }
 
   let synonymsCache: SynonymMap
@@ -280,7 +341,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         'rule_check: text 不能为空白；请传入本次要判定的文本，零字节调用不能作为交付前置证据。',
       )
       const scope = args.scope ?? 'patent'
-      const { ruleSet, pack } = resolve(scope)
+      const { ruleSet, pack, warnings: loadWarnings } = resolve(scope)
       if (ruleSet.rules.length === 0) {
         throw new PatentToolError('invalid_tool_input', `rule_check(${scope}): 未加载任何规则（scope 未知或规则集为空）。可用 scope: ${AVAILABLE_SCOPES}`, { tool: 'rule_check', scope })
       }
@@ -345,7 +406,9 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         ...(dualInputSkipped !== undefined ? { dualInputSkipped } : {}),
         ...(dualInputNoticeIssue !== undefined ? { dualInputNoticeIssue } : {}),
         ...(noticeIgnored !== undefined ? { noticeIgnored } : {}),
-        ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
+        ...(loadWarnings.length > 0 || assetWarnings.length > 0
+          ? { assetWarnings: [...loadWarnings, ...assetWarnings] }
+          : {}),
         ...(packHeader !== undefined ? { packHeader } : {}),
         ...(pack !== null && pack.warnings.length > 0 ? { packWarnings: pack.warnings } : {}),
       }

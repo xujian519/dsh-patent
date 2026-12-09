@@ -15,6 +15,7 @@ import type {
 import { assertSemanticApproved } from '../semantics/approval.ts'
 import { FigureSolverError } from './contracts.ts'
 import type { FigureLayoutProvider } from './contracts.ts'
+import type { TerminalFinding } from './terminal.ts'
 import { assertFigureLayout } from './validate.ts'
 
 /**
@@ -40,7 +41,7 @@ export function requireFigure(pdir: PdirSemantic, figureId: FigureId): PdirFigur
  * @param pdir - 案件级 PDIR-S；只读取，不修改。
  * @param figureId - 待求解的图 id。
  * @param provider - 该图型的布局提供方。
- * @returns 可直接交给渲染器序列化的 PDIR-G。
+ * @returns 可直接交给渲染器序列化的 PDIR-G，以及布局阶段的端子诊断。
  * @throws FigureSolverError 图不存在、提供方图型不符或布局违反结构不变量时。
  * @throws SemanticApprovalError PDIR 缺少语义确认或确认已过期时。
  */
@@ -48,7 +49,7 @@ export function solveFigure(
   pdir: PdirSemantic,
   figureId: FigureId,
   provider: FigureLayoutProvider,
-): PdirGeometry {
+): SolvedFigure {
   const figure = requireFigure(pdir, figureId)
   if (figure.typeId !== provider.typeId) {
     throw new FigureSolverError(
@@ -60,10 +61,20 @@ export function solveFigure(
   const layout = provider.layout({ figure, document: pdir.document })
   assertFigureLayout(figure, layout)
   return {
-    figureId: figure.id,
-    widthMm: layout.widthMm,
-    heightMm: layout.heightMm,
-    elements: layout.elements,
-    anchors: layout.anchors,
+    geometry: {
+      figureId: figure.id,
+      widthMm: layout.widthMm,
+      heightMm: layout.heightMm,
+      elements: layout.elements,
+      anchors: layout.anchors,
+    },
+    terminalFindings: layout.terminalFindings ?? [],
   }
+}
+
+/** 求解结果：PDIR-G 与不进入几何的布局诊断。 */
+export type SolvedFigure = {
+  readonly geometry: PdirGeometry
+  /** 端子检查失败项；构建方据此生成交付警告。 */
+  readonly terminalFindings: readonly TerminalFinding[]
 }

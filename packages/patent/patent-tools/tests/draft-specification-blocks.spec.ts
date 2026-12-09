@@ -223,8 +223,10 @@ describe('draftSpecification embodiment blocks', () => {
       figure_marks: [{ figure_number: 1, ref_number: '1' }, { figure_number: 1, ref_number: '2' }],
       embodiments: [source],
     })
+    // 摘要与正文按校验器的契约分开传入：摘要的标记用括号，正文不用。
     const violations = validateSpecification({
-      text: renderDraftSpecification(out),
+      text: out.sections.map(section => `## ${section.name}\n${section.content}`).join('\n'),
+      abstract: out.abstract,
       patent_type: 'invention',
     }).violations.filter(violation => violation.rule === 'figure_mark_parentheses'
       || violation.rule === 'figure_number_spacing')

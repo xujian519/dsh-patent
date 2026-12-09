@@ -118,6 +118,7 @@ function splitByEmbodimentHeading(sourceText: string): Candidate[] {
     const start = match.index + match[0].length
     const next = matches[index + 1]
     const end = next === undefined ? sourceText.length : next.index
+    // 保留原始标题行用于锚点复核；Markdown 前缀在渲染说明书正文时剥离。
     const heading = match[0].trim()
     const body = sourceText.slice(start, end).trim()
     const text = body.length > 0 ? `${heading}\n${body}` : heading
@@ -220,12 +221,17 @@ export function buildEmbodimentBlocks(input: EmbodimentBuildInput): EmbodimentBu
   return { blocks, dropped, warnings }
 }
 
+/** 行首 Markdown 标题标记：实施例标签属于正文，写进说明书时不能保留标题语法。 */
+function stripHeadingMarker(text: string): string {
+  return text.replace(/^#{1,6}[ \t]*/u, '')
+}
+
 /**
  * 把实施例块渲染成「具体实施方式」正文。
  *
  * 原文自带标题的块沿用标题；调用方直接给出且正文已以实施例标签开头的块同样沿用，
- * 其余直接给出的块补 `实施例N：` 前缀。特征编号与附图标记写在块末的引用行，
- * 没有命中时省略。
+ * 其余直接给出的块补 `实施例N：` 前缀。块首的 Markdown 标题标记在此剥离，实施例
+ * 标签以正文保留。特征编号与附图标记写在块末的引用行，没有命中时省略。
  * @param blocks - 已复核的实施例块。
  * @returns Markdown 正文；无块时为空串。
  */
@@ -234,7 +240,7 @@ export function renderEmbodimentBlocks(blocks: readonly EmbodimentBlock[]): stri
     const labelled = block.preamble === true
       || block.heading !== undefined
       || EMBODIMENT_LABEL_RE.test(block.text)
-    const body = labelled ? block.text : `实施例${index + 1}：${block.text}`
+    const body = stripHeadingMarker(labelled ? block.text : `实施例${index + 1}：${block.text}`)
     const citations: string[] = []
     if (block.feature_ids.length > 0) citations.push(`对应特征 ${block.feature_ids.join('、')}`)
     if (block.figure_marks.length > 0) {

@@ -86,13 +86,17 @@ export type TerminalGeometry =
     readonly baseRight: Point
   }
 
+/** 端子检查失败类别；运行期列表供布局映射在 PDIR-G 边界校验分类。 */
+export const TERMINAL_FINDING_CODES = [
+  'terminal-outside-material',
+  'terminal-in-cavity',
+  'terminal-over-outline',
+  'terminal-over-label',
+  'arrow-reversed',
+] as const
+
 /** 端子检查失败类别。 */
-export type TerminalFindingCode =
-  | 'terminal-outside-material'
-  | 'terminal-in-cavity'
-  | 'terminal-over-outline'
-  | 'terminal-over-label'
-  | 'arrow-reversed'
+export type TerminalFindingCode = (typeof TERMINAL_FINDING_CODES)[number]
 
 /** 一条端子检查失败；消息面向调用方，说明改哪一个点或方向。 */
 export type TerminalFinding = {

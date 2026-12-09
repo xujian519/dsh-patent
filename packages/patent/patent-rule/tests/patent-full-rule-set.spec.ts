@@ -76,10 +76,10 @@ describe('patent full rule set', () => {
     expect(full.ruleSet.rules.length).toBe(125)
   })
 
-  it('loadActivationOverrides parses 103 patches with no warnings', () => {
+  it('loadActivationOverrides parses 104 patches with no warnings', () => {
     const ov = loadActivationOverrides()
     expect(ov.source).not.toBeNull()
-    expect(ov.byId.size).toBe(103)
+    expect(ov.byId.size).toBe(104)
     expect(ov.warnings.length).toBe(0)
     expect(ov.byId.get('CON-102')?.action).toBe('review')
     // check 级增补（2026-09-16 语义增强）与 action 整替换共存于同一份补丁表。
@@ -87,6 +87,19 @@ describe('patent full rule set', () => {
     expect(ov.byId.get('EX-SEL-004')?.additionalNegationWords).toEqual(['防', '反', '抑制', '检测'])
     expect(ov.byId.get('X-REF-003')?.addKeywords?.length).toBe(3)
     expect(ov.byId.get('IPC-GEN-INV-002')?.action).toBe('log')
+  })
+
+  it('every single-element structural rule declares an applicability premise', () => {
+    // 单元素 structural 规则只能表达「缺失 X」；没有前提时，未讨论该主题的文本
+    // 会被报成「缺失 X」（如未提「智力活动」的答复被判 critical）。前提词表与
+    // 语义见 activation-overrides.yaml 的 premise-vocab。
+    const full = loadPatentFullRuleSet()
+    const offenders = full.ruleSet.rules
+      .filter(rule => rule.check.type === 'structural_analysis'
+        && rule.check.requiresAll.length === 1
+        && (rule.premise === undefined || rule.premise.length === 0))
+      .map(rule => rule.id)
+    expect(offenders).toEqual([])
   })
 
   it('a broken nuo file does not block loading (skipped with a warning)', () => {

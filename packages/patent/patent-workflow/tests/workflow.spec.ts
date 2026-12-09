@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AtomRegistry, InterruptStageError, StageHandlerRegistry, WorkflowError, type PipelineState, type StageHandler } from '@deepseek-ai/dsh-patent-core'
-import { runWorkflow, runStageOnce, type WorkflowManifest, type WorkflowStage } from '@deepseek-ai/dsh-patent-workflow'
+import { InMemoryWorkflowRunStore, runWorkflow, runStageOnce, type WorkflowManifest, type WorkflowStage } from '@deepseek-ai/dsh-patent-workflow'
 
 function stage(id: string, overrides: Partial<WorkflowStage> = {}): WorkflowStage {
   return { id, strategy: 'chain', description: id, ...overrides }
@@ -21,12 +21,50 @@ function atomRegistry(names: string[]): AtomRegistry {
 const okExecutor = async (s: WorkflowStage): Promise<string> => `[${s.id}] 完成`
 
 describe('runWorkflow — fail-fast and cancellation', () => {
-  it('rejects when the caller signal is already aborted', async () => {
+  it('turns a caller cancellation into a resumable interrupt instead of losing the run', async () => {
     const controller = new AbortController()
     controller.abort()
-    await expect(
-      runWorkflow(manifest('abort', [stage('a')]), { input: 'x' }, okExecutor, { signal: controller.signal }),
-    ).rejects.toThrow(/工作流执行已取消/)
+    const result = await runWorkflow(
+      manifest('abort', [stage('a')]),
+      { input: 'x' },
+      okExecutor,
+      { signal: controller.signal },
+    )
+    expect(result.completed).toBe(false)
+    expect(result.interrupted).toMatchObject({ stageId: 'a', data: { cancelled: true } })
+    expect(result.recovery?.nextStageIndex).toBe(0)
+    expect(result.stages).toEqual([])
+  })
+
+  it('persists the completed stages and a recovery point when cancelled mid-run', async () => {
+    const controller = new AbortController()
+    const store = new InMemoryWorkflowRunStore()
+    const executor = async (s: WorkflowStage): Promise<string> => {
+      if (s.id === 'a') controller.abort()
+      return `[${s.id}] 完成`
+    }
+    const result = await runWorkflow(
+      manifest('cancel-mid', [stage('a'), stage('b')]),
+      { input: 'x' },
+      executor,
+      { signal: controller.signal, persist: store, runId: 'cancel-mid' },
+    )
+    expect(result.interrupted).toMatchObject({ stageId: 'b', data: { cancelled: true } })
+    expect(result.stages.map(entry => entry.stageId)).toEqual(['a'])
+    expect(result.recovery?.nextStageIndex).toBe(1)
+    await expect(store.loadRun('cancel-mid')).resolves.toMatchObject({
+      completed: false,
+      interrupted: { stageId: 'b', data: { cancelled: true } },
+    })
+    // 取消留下的恢复点与审批门暂停同样可续跑。
+    const resumed = await runWorkflow(
+      manifest('cancel-mid', [stage('a'), stage('b')]),
+      { input: 'x' },
+      okExecutor,
+      { resumeFrom: result },
+    )
+    expect(resumed.completed).toBe(true)
+    expect(resumed.stages.map(entry => entry.stageId)).toEqual(['a', 'b'])
   })
 
   it('forwards the expected guideline revision to manifest validation', async () => {

@@ -7,7 +7,7 @@
     "engine": "dot",
     "figureNumber": 2,
     "figureType": "block_diagram",
-    "figureDescription": "图2是本发明实施例提供的方框图；图中：100-壳体，200-端盖。",
+    "figureDescription": "图2是方框图；图中：100-壳体，200-端盖。",
     "numeralMap": [
       {
         "componentId": "housing",

@@ -251,6 +251,11 @@ export type Shape =
   | { readonly kind: 'circle'; readonly center: Point; readonly radiusMm: number }
   | { readonly kind: 'path'; readonly d: string }
   | { readonly kind: 'text'; readonly origin: Point; readonly text: string }
+  /**
+   * 不透明 SVG 片段，已按毫米排版：外观设计用调用方提供的视图矢量，
+   * Solver 只负责落版，不再把它拆成可重算图元。
+   */
+  | { readonly kind: 'raw'; readonly svg: string }
 
 /** 指向 `ResolvedStyle` 的 JSON Pointer；渲染前解析，不携带第二份体例数值。 */
 export type AppearanceRef = { readonly stylePointer: string }

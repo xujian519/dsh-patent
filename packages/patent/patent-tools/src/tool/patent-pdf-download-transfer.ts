@@ -43,6 +43,57 @@ function pdfBodyFaultMessage(fault: PdfBodyFault): string {
     : `response too small (${fault.bytes} bytes), likely an error page`
 }
 
+/**
+ * 读取响应体，并在与请求相同的期限内完成。
+ *
+ * `res.arrayBuffer()` 没有期限：响应头返回后 body 挂起会把整次下载拖住。这里逐块读取，
+ * 超时或调用方取消都立即停止并取消流。
+ * @param res - 已通过状态码与 Content-Type 检查的响应。
+ * @param timeoutMs - 本次尝试的期限（毫秒）。
+ * @param signal - 调用方取消信号。
+ * @returns 完整的 PDF 字节。
+ */
+async function readPdfBody(
+  res: Response,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+): Promise<Buffer> {
+  // 事件监听只能捕获之后发生的取消；先检查已经中止的信号。
+  if (signal?.aborted === true) {
+    throw new NetworkFetchError('network_abort', 'PDF 下载被调用方取消')
+  }
+  // 测试桩与非流式实现可能没有 body；这类响应退回整块读取。
+  const body = res.body
+  if (typeof body?.getReader !== 'function') return Buffer.from(await res.arrayBuffer())
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let rejectInterrupted: (error: Error) => void
+  const onAbort = (): void => {
+    rejectInterrupted(new NetworkFetchError('network_abort', 'PDF 下载被调用方取消'))
+  }
+  const interrupted = new Promise<never>((_, reject) => {
+    rejectInterrupted = reject
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+  const timer = setTimeout(() => {
+    rejectInterrupted(new NetworkFetchError('network_timeout', `PDF 响应体读取超时（${String(timeoutMs)} 毫秒）`))
+  }, timeoutMs)
+  try {
+    while (true) {
+      const { done, value } = await Promise.race([reader.read(), interrupted])
+      if (done) break
+      chunks.push(value)
+    }
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+    void reader.cancel().catch(() => {
+      // 流已结束或已出错时取消会失败，不影响结果。
+    })
+  }
+  return Buffer.concat(chunks)
+}
+
 /** 一次 PDF 取回的结果；失败携带网络层分类与限流建议等待时长。 */
 export type DownloadAttempt =
   | { ok: true; path: string; durationMs: number }
@@ -96,7 +147,7 @@ export async function downloadPdfFromUrl(
     if (isHtmlContentType(contentType)) {
       return { ok: false, error: `unexpected Content-Type: ${contentType}`, durationMs: Date.now() - start }
     }
-    const buf = Buffer.from(await res.arrayBuffer())
+    const buf = await readPdfBody(res, options.timeoutMs, options.signal)
     const fault = inspectPdfBody(buf)
     if (fault !== undefined) return { ok: false, error: pdfBodyFaultMessage(fault), durationMs: Date.now() - start }
     await writeFileAtomic(target, buf, { mode: 0o644 })

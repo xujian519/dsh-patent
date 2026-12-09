@@ -14,6 +14,7 @@ import type {
   PdirDocument,
   PdirFigure,
 } from '@deepseek-ai/dsh-patent-core'
+import type { TerminalFinding } from './terminal.ts'
 
 /** 图型布局请求：一张 PDIR-S 图及其案件级文档。 */
 export type FigureLayoutRequest = {
@@ -36,6 +37,8 @@ export type FigureLayout = {
   readonly heightMm: number
   readonly elements: readonly Geometry[]
   readonly anchors: readonly GeometryAnchor[]
+  /** 端子检查失败项；不进入几何，由求解方转成交付诊断。 */
+  readonly terminalFindings?: readonly TerminalFinding[]
 }
 
 /** 一个图型的布局提供方；按规范 `typeId` 与图匹配。 */

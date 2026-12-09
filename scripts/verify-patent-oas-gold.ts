@@ -23,6 +23,7 @@
  *   tsx scripts/verify-patent-oas-gold.ts --write
  */
 
+import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import {
@@ -172,6 +173,7 @@ export async function acceptBaseline(
   config: GateConfig,
   baselineTarget: string,
 ): Promise<void> {
+  const existingBaseline = existsSync(baselineTarget) ? await loadRunRecord(baselineTarget) : undefined
   const problems = [
     ...validateProblemSpace(space, gold),
     ...validateGateConfig(config, space, gold, []),
@@ -181,6 +183,13 @@ export async function acceptBaseline(
       .map(runCase => `${record.label}: case "${runCase.caseId}" 未记录检索环境,不能落为基线`),
     ...(record.run.execution === undefined
       ? [`${record.label}: 未记录被测面(execution),不能落为基线`]
+      : []),
+    // 基线的噪声容限按运行次数采集；更少运行不能覆盖它，否则比较口径静默退化。
+    ...(existingBaseline !== undefined && existingBaseline.runsPerCase > record.run.runsPerCase
+      ? [
+        `${record.label}: 本次每用例 ${record.run.runsPerCase} 次运行少于现有基线的 `
+        + `${existingBaseline.runsPerCase} 次;拒绝用更少运行覆盖基线`,
+      ]
       : []),
   ]
   const verdict = evaluateRun(space, config, record.run, undefined)

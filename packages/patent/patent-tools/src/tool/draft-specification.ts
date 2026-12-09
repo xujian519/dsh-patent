@@ -17,6 +17,7 @@ import {
   buildAmendmentReserve,
   type AmendmentReserveResult,
 } from './amendment-reserve.ts'
+import { parenthesizeMarks } from './spec-abstract.ts'
 import {
   buildEmbodimentBlocks,
   numberFeatures,
@@ -208,16 +209,18 @@ function clip(text: string, limit: number): string {
  * Compose a deterministic abstract from the same fields the draft uses.
  *
  * The abstract never cites a claim number and always ends with a keyword line;
- * the body is clipped so the whole text stays within the 300-character limit.
+ * bare component marks are parenthesized so the result passes `checkAbstract`,
+ * and the body is clipped so the whole text stays within the 300-character limit.
  * @param input - the specification-drafting request.
  * @returns the abstract text (1..300 characters).
  */
 export function composeAbstract(input: DraftSpecificationInput): string {
   const title = input.title.trim()
   const subject = title.startsWith('一种') ? title : `一种${title}`
-  const problem = input.technical_problem?.trim() ?? ''
-  const solution = input.technical_solution?.trim() ?? ''
-  const effects = input.beneficial_effects?.trim() ?? ''
+  // 摘要正文与摘要校验共用同一标号判据：来源字段里的裸标号先补括号，避免草稿自己生成的摘要被自己的检查拒绝。
+  const problem = parenthesizeMarks(input.technical_problem?.trim() ?? '')
+  const solution = parenthesizeMarks(input.technical_solution?.trim() ?? '')
+  const effects = parenthesizeMarks(input.beneficial_effects?.trim() ?? '')
   const keywordSource = subject.replace(/^一种/, '').replace(/[，。；、：:,.;\s]/g, '')
   const keywords = `关键词：${clip(keywordSource, 20)}`
   const subjectTerm = input.patent_type === 'utility_model' ? '本实用新型' : '本发明'

@@ -245,7 +245,7 @@ describe('Solver 核心', () => {
       },
     }
     const pdir = approved()
-    const geometry = solveFigure(pdir, FIGURE_ID, provider)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, provider)
     expect(geometry).toEqual({
       figureId: FIGURE_ID,
       widthMm: 180,
@@ -283,7 +283,7 @@ describe('Solver 核心', () => {
         },
       ],
     })
-    const geometry = solveFigure(approved(pdirOf(figure)), FIGURE_ID, providerOf(layout))
+    const { geometry } = solveFigure(approved(pdirOf(figure)), FIGURE_ID, providerOf(layout))
     expect(geometry.elements.map(element => element.id))
       .toEqual(['element:annotation', 'element:circle', 'element:path'])
   })
@@ -436,6 +436,11 @@ describe('Solver 结构校验', () => {
       name: '路径为空',
       layout: withElement(0, { ...COMPONENT_ELEMENT, shape: { kind: 'path', d: '  ' } }),
       message: '路径 d 不能为空',
+    },
+    {
+      name: 'SVG 片段为空',
+      layout: withElement(0, { ...COMPONENT_ELEMENT, shape: { kind: 'raw', svg: '  ' } }),
+      message: 'SVG 片段不能为空',
     },
     {
       name: '文字为空',

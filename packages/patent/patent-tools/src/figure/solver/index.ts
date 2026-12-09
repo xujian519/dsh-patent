@@ -11,6 +11,7 @@ export type {
   FigureSolverErrorCode,
 } from './contracts.ts'
 export { solveFigure } from './solve.ts'
+export type { SolvedFigure } from './solve.ts'
 export { AnnotationSolveError, solveAnnotationPatch } from './annotation.ts'
 export type { AnnotationSolveInput } from './annotation.ts'
 export { solveGraphvizFigure } from './graphviz.ts'

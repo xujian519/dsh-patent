@@ -670,6 +670,25 @@ describe('engine invocation edge branches', () => {
     }
   })
 
+  it('truncates a huge engine output in the failure message', async () => {
+    const stub = docxStub()
+    const handle = stdoutHandle(`${'x'.repeat(10_000)}尾部诊断`, { exitCode: 1, signal: null })
+    try {
+      let message = ''
+      try {
+        await verifyFiling({ docxPath: stub.path }, optionsWith(fakeSubprocess(() => handle).spawner),
+          new AbortController().signal)
+      } catch (cause) {
+        message = cause instanceof Error ? cause.message : String(cause)
+      }
+      expect(message).toContain('已省略前')
+      expect(message).toContain('尾部诊断')
+      expect(message.length).toBeLessThan(6_000)
+    } finally {
+      rmSync(stub.dir, { recursive: true, force: true })
+    }
+  })
+
   it('names the internal timeout when the deadline elapsed before the unparsable output', async () => {
     const stub = docxStub()
     const handle = stdoutHandle('boom', { exitCode: 0, signal: null, delayMs: 30 })

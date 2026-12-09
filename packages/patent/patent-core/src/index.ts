@@ -82,6 +82,7 @@ export type {
   RuleAction,
   RuleCheck,
   RuleCheckType,
+  RuleValidity,
   RuleEvaluation,
   RuleOutputGate,
   RuleOutputGateResult,

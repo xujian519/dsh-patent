@@ -7,7 +7,9 @@
  * blocks 槽以首个命中元素为行包装（取其内部唯一 `.fill` 为文本载体），每个
  * 正文块克隆一行，其余同名空占位元素移除；列表容器（`<ol>`/`<ul>`）不能当行包装，
  * 模板加载时即拒绝（克隆容器会让每个块都嵌一层列表）；rows 槽以 `<tr data-slot>`
- * 为行模板，按草案行数克隆并按列序填充单元格。纯展示元素无 data-slot，天然不被触碰。
+ * 为行模板，按草案行数克隆并按列序填充单元格。携带 `data-page-slot` 的整页只在
+ * 对应章节槽位有内容时保留——续页骨架不给内容就整页移除，不交付空白页。纯展示
+ * 元素无 data-slot，天然不被触碰。
  * @module @deepseek-ai/dsh-patent-document/document/draftConverter/templateDraft
  */
 
@@ -61,6 +63,57 @@ function findSlotElement(html: string, slotRef: string): SlotElementHit | undefi
 /** 去掉开标签上的 data-slot 属性（克隆行不再携带槽位标记）。 */
 function stripSlotAttr(openTag: string): string {
   return openTag.replace(/\s*data-slot="[^"]*"/, '')
+}
+
+/** 可选页属性：整页仅在对应章节槽位有内容时保留。 */
+const PAGE_SLOT_SOURCE = 'data-page-slot'
+
+/**
+ * 移除草案没有提供内容的可选页，例如固定页表单末页的续页骨架。
+ *
+ * 续页整页写在模板里；没有对应槽位内容时保留它，交付件就恒多一页空白。
+ * 属性值必须是注册表登记的章节槽位：拼错时静默丢页比报错更难发现。
+ * @param html - 注入后的 HTML。
+ * @param draft - 本次草案。
+ * @param sections - 模板注册表的章节槽位。
+ * @returns 折叠后的 HTML；保留页的属性留给最终清理剥离。
+ * @throws DocumentRenderError 属性值不是注册表章节槽位时。
+ */
+function foldEmptySlotPages(
+  html: string,
+  draft: TemplateDraft,
+  sections: Record<string, unknown>,
+): string {
+  const filled = new Set(draft.sections
+    .filter(section => (section.blocks?.length ?? 0) > 0 || (section.rows?.length ?? 0) > 0)
+    .map(section => section.id))
+  const openRe = new RegExp(`<([A-Za-z][A-Za-z0-9]*)\\b[^>]*\\b${PAGE_SLOT_SOURCE}="([^"]*)"[^>]*>`, 'gi')
+  const pages: { slotId: string; start: number; end: number }[] = []
+  for (const match of html.matchAll(openRe)) {
+    const slotId = match[2] as string
+    if (!Object.hasOwn(sections, slotId)) {
+      throw new DocumentRenderError(
+        `模板可选页 ${PAGE_SLOT_SOURCE}="${slotId}" 不是注册表章节槽位（模板与注册表不一致）`,
+      )
+    }
+    const closeStart = findMatchingCloseTag(html, match.index + match[0].length)
+    if (closeStart === undefined) continue
+    pages.push({
+      slotId,
+      start: match.index,
+      end: closeStart + html.slice(closeStart).indexOf('>') + 1,
+    })
+  }
+  let result = html
+  // 从后往前删，前面的下标保持有效。
+  for (const page of [...pages].reverse()) {
+    if (filled.has(page.slotId)) continue
+    let start = page.start
+    const lineStart = indentStartOf(result, start)
+    if (lineStart > 0 && result[lineStart - 1] === '\n') start = lineStart
+    result = result.slice(0, start) + result.slice(page.end)
+  }
+  return result
 }
 
 /** 不能充当 blocks 行包装的元素：克隆容器会让每个块各自嵌一层列表。 */
@@ -219,6 +272,9 @@ export function injectTemplateDraft(html: string, template: FormTemplateId, draf
       throw new DocumentRenderError(`表单模板不支持无效理由节（槽位 ${section.id} 应为 blocks 或 rows）`)
     }
   }
-  // 注入是一次性操作：成品不携带槽位机器，全部剥掉 data-slot 属性。
-  return result.replace(/\s*data-slot="[^"]*"/g, '')
+  result = foldEmptySlotPages(result, draft, schema.sections)
+  // 注入是一次性操作：成品不携带槽位机器，全部剥掉槽位属性。
+  return result
+    .replace(/\s*data-slot="[^"]*"/g, '')
+    .replace(/\s*data-page-slot="[^"]*"/g, '')
 }

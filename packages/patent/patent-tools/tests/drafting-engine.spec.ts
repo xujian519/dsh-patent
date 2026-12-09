@@ -331,6 +331,16 @@ describe('draft_specification deeper paths', () => {
     expect(embodiments?.content).toContain('实施例1：结构细节')
   })
 
+  it('strips Markdown heading markers from sourced embodiment labels', () => {
+    const out = draftSpecification({
+      title: '装置',
+      source_text: '## 实施例1：结构细节\n壳体包括底座。\n\n### 实施例 2\n另一种结构。',
+    })
+    const embodiments = out.sections.find(s => s.name === '具体实施方式')
+    expect(embodiments?.content).not.toContain('#')
+    expect(embodiments?.content).toContain('实施例1：结构细节')
+  })
+
   it('composes a ≤300-character abstract with a keyword line and no claim citation', () => {
     const abstract = composeAbstract({
       title: '一种智能门锁',
@@ -717,6 +727,75 @@ describe('rule_check default scopes', () => {
     if (!unknown.isError) throw new Error('expected failure')
     expect(text(unknown)).toContain('patent-oa-response')
     expect(text(unknown)).toContain('patent-infringement')
+  })
+
+  it('loads the electrical scope as the full assets plus the H-section pack', async () => {
+    const ctx = await ctxWith(createRuleCheckTool())
+    // 全量资产里的绝对化表述规则必须在电学 scope 下同样可达；旧语义只取 base + 电学。
+    const electrical = await execute(ctx, 'rule_check', { text: '本方案一定是可行的。', scope: 'patent-electrical' }, 'rc-11')
+    expect(electrical.isError).toBe(false)
+    if (electrical.isError) throw new Error('expected success')
+    expect(text(electrical)).toContain('PAT-ABS-001')
+    expect(text(electrical)).toContain('rule_check(patent-electrical)')
+  })
+
+  it('loads the bundled legal domain scope over the full assets', async () => {
+    const ctx = await ctxWith(createRuleCheckTool())
+    const legal = await execute(ctx, 'rule_check', { text: '本公司认为一定胜诉。', scope: 'patent-legal' }, 'rc-12')
+    expect(legal.isError).toBe(false)
+    if (legal.isError) throw new Error('expected success')
+    expect(text(legal)).toContain('LEGAL-ABS-001')
+  })
+
+  it('reports rules whose declared validity has expired', async () => {
+    const ruleSet: RuleSet = {
+      rules: [
+        {
+          id: 'old-rule',
+          name: '旧规则',
+          severity: 'minor',
+          action: 'warn',
+          validity: { guidelineRevision: '2023', effectiveTo: '2000-01-01', supersededBy: 'new-rule' },
+          check: { type: 'keyword_blocklist', keywords: ['命中'] },
+        },
+        {
+          id: 'undated-rule',
+          name: '未声明版本',
+          severity: 'minor',
+          action: 'warn',
+          validity: { effectiveTo: '2000-01-01' },
+          check: { type: 'keyword_blocklist', keywords: ['未命中'] },
+        },
+      ],
+    }
+    const tool = createRuleCheckTool({ loader: () => ruleSet })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'rule_check', { text: '命中', scope: 'patent' }, 'rc-13')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(text(result)).toContain('资产警告')
+    expect(text(result)).toContain('已于 2000-01-01 失效')
+    expect(text(result)).toContain('替代规则 new-rule')
+    expect(text(result)).toContain('适用指南版本 未声明')
+  })
+
+  it('keeps a live validity quiet', async () => {
+    const ruleSet: RuleSet = {
+      rules: [{
+        id: 'live-rule',
+        name: '现行规则',
+        severity: 'minor',
+        action: 'warn',
+        validity: { guidelineRevision: '2026', effectiveFrom: '2026-01-01' },
+        check: { type: 'keyword_blocklist', keywords: ['命中'] },
+      }],
+    }
+    const tool = createRuleCheckTool({ loader: () => ruleSet })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'rule_check', { text: '命中', scope: 'patent' }, 'rc-14')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(text(result)).not.toContain('失效')
   })
 
   it('loads the default layered pack without an injected pack loader', async () => {

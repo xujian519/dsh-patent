@@ -578,7 +578,7 @@ describe('generate_structure_figure success', () => {
       const value = result.value
       expect(value.paths).toEqual(['figs/fig1/fig1_iso.svg', 'figs/fig1/fig1_front.svg'])
       expect(value.figures).toHaveLength(1)
-      expect(value.figureDescription).toBe('图1是本发明实施例提供的一种支架的结构示意图；图中：100-立柱，102-底板。')
+      expect(value.figureDescription).toBe('图1是一种支架的结构示意图；图中：100-立柱，102-底板。')
       expect(value.numeralMap).toEqual([
         { componentId: '100', label: '立柱', numeral: '100', figure: 1 },
         { componentId: '102', label: '底板', numeral: '102', figure: 1 },
@@ -648,7 +648,7 @@ describe('generate_structure_figure success', () => {
       expect(result.value.figures.map(f => f.figureNumber)).toEqual([3, 4])
       expect(calls.map(c => c.figureNumber)).toEqual([3, 4])
       expect(result.value.paths).toEqual(['figs/fig3/fig3_iso.svg', 'figs/fig4/fig4_iso.svg'])
-      expect(result.value.figureDescription).toBe('图3是本发明实施例提供的结构示意图；图4是本发明实施例提供的结构示意图。')
+      expect(result.value.figureDescription).toBe('图3是结构示意图；图4是结构示意图。')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -682,7 +682,7 @@ describe('generate_structure_figure success', () => {
       const result = await execute(ctx, 'generate_structure_figure', { model_path: model, views: ['front'] }, 's4') as { value: { numeralMap: unknown[]; components: unknown[]; figureDescription: string } }
       expect(result.value.numeralMap).toEqual([])
       expect(result.value.components).toEqual([])
-      expect(result.value.figureDescription).toBe('图1是本发明实施例提供的结构示意图。')
+      expect(result.value.figureDescription).toBe('图1是结构示意图。')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1852,6 +1852,22 @@ describe('generate_structure_figure 复用', () => {
       await tool.execute({ ...args, centerlines: [{ view: 'iso', from: [0, 0], to: [5, 5] }] }, exec)
       await tool.execute({ ...args, centerlines: [{ view: 'iso', from: [0, 0], to: [6, 6] }] }, exec)
       expect(calls).toHaveLength(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('改图号总数或旋转角都会重新投影', async () => {
+    const dir = tempDir()
+    try {
+      const { render, calls } = okRenderer()
+      const tool = toolIn(dir, render)
+      const model = writeModel(dir, 'a.step')
+      const args = { model_path: model, views: ['iso'] as const, persist_index: false }
+      await tool.execute({ ...args, figure_count: 1 }, exec)
+      await tool.execute({ ...args, figure_count: 2 }, exec)
+      await tool.execute({ ...args, figure_count: 2, rotate_deg: 90 }, exec)
+      expect(calls).toHaveLength(3)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

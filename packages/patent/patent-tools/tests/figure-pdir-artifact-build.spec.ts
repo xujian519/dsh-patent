@@ -16,6 +16,7 @@ import {
   readFigureInputJson,
   resolveFigureInputType,
   specificationSourceRef,
+  terminalFindingMessages,
 } from '../src/figure/pdir/artifact-build.ts'
 import { resolveDrawingStyle } from '../src/figure/style.ts'
 
@@ -180,6 +181,85 @@ describe('PDIR artifact build', () => {
       expect(built.artifact.engine.renderer).toBe('graphviz')
       expect(built.artifact.engine.flavor).toBe('wasm')
       expect(built.artifactRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('gives an explicit view name its own geometry so the annotation check passes', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const built = await buildPdirFigureArtifact({
+        caseId: CASE_ID,
+        figureNumber: 1,
+        figureInput: { ...SECTION_INPUT, view_name: '电路原理图' },
+        typeId: 'electrical.circuit',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        filename: 'fig1',
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
+        fontName: 'Helvetica',
+        dotEngine: 'dot',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        receiptRef: RECEIPT_REF,
+        approvals,
+        specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+      })
+      expect(built.svgText).toContain('data-dsh-role="view-name"')
+      expect(built.svgText).toContain('电路原理图')
+      const checks = await buildPdirFigureChecks({
+        caseDir,
+        artifact: built.artifact,
+        svgText: built.svgText,
+        approvals,
+        renderOptions: { minFontMm: 0.1 },
+      })
+      // 视图名标注在 PDIR-G 里有自己的文字图元，标注检查不能再判「无图元」。
+      expect(checks.annotationCheck.status).toBe('passed')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('delivers an appearance design artifact that keeps the view fragments', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const built = await buildPdirFigureArtifact({
+        caseId: CASE_ID,
+        figureNumber: 1,
+        figureInput: {
+          figure_type: 'appearance_view',
+          appearance_views: {
+            views: [
+              { name: '主视图', body: '<rect x="0" y="0" width="10" height="10"/>', width_mm: 10, height_mm: 10 },
+              { name: '后视图', body: '<rect x="0" y="0" width="8" height="6"/>', width_mm: 8, height_mm: 6 },
+            ],
+          },
+        },
+        typeId: 'appearance.view',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        filename: 'fig1',
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'appearance.view' }),
+        fontName: 'Helvetica',
+        dotEngine: 'dot',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        receiptRef: RECEIPT_REF,
+        approvals,
+        specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+      })
+      // 视图片段原样进入成品 SVG，而不是只剩落版外框。
+      expect(built.svgText).toContain('<rect x="0" y="0" width="10" height="10"/>')
+      expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/fig1\.geometry\.json$/)
+      const checks = await buildPdirFigureChecks({
+        caseDir,
+        artifact: built.artifact,
+        svgText: built.svgText,
+        approvals,
+        renderOptions: { minFontMm: 0.1 },
+      })
+      expect(checks.renderCheck.status).toBe('passed')
+      expect(checks.reproducibilityCheck.status).toBe('passed')
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
@@ -384,5 +464,13 @@ describe('PDIR artifact build', () => {
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('terminalFindingMessages', () => {
+  it('formats each terminal finding as a delivery warning', () => {
+    expect(terminalFindingMessages([
+      { code: 'terminal-over-outline', message: '引线端点压到轮廓' },
+    ])).toEqual(['端子检查失败：引线端点压到轮廓'])
   })
 })

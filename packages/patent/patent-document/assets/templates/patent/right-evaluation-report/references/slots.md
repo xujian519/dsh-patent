@@ -60,7 +60,7 @@
 | `databases` | blocks | L214/215 | C. 数据库与检索式（两个空行占位，多余自动移除） |
 | `relatedDocuments` | rows（6 列） | L236 | D. 相关文件数据行，按草案行数复制 |
 | `opinion` | blocks | L309/310 | 专利权评价意见（第 3 页） |
-| `opinionContinued` | blocks | L344–346 | 评价意见续页 II；草案不给该槽时保留空骨架页 |
+| `opinionContinued` | blocks | L344–346 | 评价意见续页 II；草案不给该槽时渲染期整页移除，不产生空白页 |
 
 blocks 槽的行包装必须是可逐块克隆的普通元素（现为 `.part-value` 的 `div` 与 `p`）；`<ol>`/`<ul>` 不能作行包装，模板加载时会被拒绝——把 `data-slot` 放到容器内的 `<li>` 上。
 

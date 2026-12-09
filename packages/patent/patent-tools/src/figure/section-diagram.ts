@@ -277,6 +277,10 @@ const MIN_STROKE_MM = 0.18
 export const DEFAULT_HATCH_ANGLE_DEG = 45
 /** 默认剖面线间距（毫米）：与 {@link DEFAULT_HATCH_ANGLE_DEG} 同源，两处不得各写一份。 */
 export const DEFAULT_HATCH_SPACING_MM = 3
+/** 剖面线间距下界（毫米）：更密的线在印刷尺寸下不可辨，只会堆出不可渲染的路径。 */
+export const MIN_HATCH_SPACING_MM = 0.01
+/** 单块轮廓的剖面线上限；超过即按参数错误拒绝，而不是把循环成本交给渲染器。 */
+const MAX_HATCH_LINES = 10_000
 /** 默认画布留白（毫米）。 */
 const DEFAULT_PADDING_MM = 4
 /** 剖切位置线两端外延长度（毫米）：箭头落在外延段上，不压零件轮廓。 */
@@ -469,8 +473,11 @@ function resolveHatch(hatch: HatchSpec | 'none' | undefined, subject: string): R
   if (!Number.isFinite(angleDeg) || angleDeg <= 0 || angleDeg > 90) {
     throw new VectorFigureError('invalid_input', `${subject}剖面线角度必须在 (0, 90] 度内：${String(angleDeg)}`)
   }
-  if (!Number.isFinite(spacingMm) || spacingMm <= 0) {
-    throw new VectorFigureError('invalid_input', `${subject}剖面线间距必须为正有限数：${String(spacingMm)}`)
+  if (!Number.isFinite(spacingMm) || spacingMm < MIN_HATCH_SPACING_MM) {
+    throw new VectorFigureError(
+      'invalid_input',
+      `${subject}剖面线间距必须是不小于 ${String(MIN_HATCH_SPACING_MM)} 毫米的正有限数：${String(spacingMm)}`,
+    )
   }
   if (!HATCH_DIRECTIONS.includes(direction)) {
     throw new VectorFigureError('invalid_input', `${subject}剖面线方向只能是 forward 或 backward：${direction}`)
@@ -528,6 +535,15 @@ function clipHatchSegments(points: readonly Point[], hatch: ResolvedHatch): Sect
     if (c > cMax) cMax = c
   }
 
+  // 行数上限先于循环判断：极小间距配大轮廓会在这里退化成上亿次迭代。
+  const lineCount = Math.floor((cMax - cMin) / hatch.spacingMm) + 1
+  if (lineCount > MAX_HATCH_LINES) {
+    throw new VectorFigureError(
+      'invalid_input',
+      `剖面线过密：间距 ${String(hatch.spacingMm)} 毫米在 ${String(cMax - cMin)} 毫米范围内需要 `
+      + `${String(lineCount)} 条线（上限 ${String(MAX_HATCH_LINES)}），请加大间距`,
+    )
+  }
   const segments: SectionSegment[] = []
   for (let index = Math.ceil(cMin / hatch.spacingMm); index * hatch.spacingMm <= cMax; index += 1) {
     const c = index * hatch.spacingMm

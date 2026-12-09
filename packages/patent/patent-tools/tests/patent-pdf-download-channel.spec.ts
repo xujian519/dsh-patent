@@ -95,7 +95,13 @@ describe('createScrapeChannelRunner', () => {
     const runner = createScrapeChannelRunner()
     const result = await runner(request)
     expect(result.items[0]?.pdfUrl).toBe(CDN_URL)
-    expect(nuo.scrapePatent).toHaveBeenCalledWith('US1A', { returnAbstract: false, returnLegal: false })
+    expect(nuo.scrapePatent).toHaveBeenCalledWith('US1A', expect.objectContaining({
+      returnAbstract: false,
+      returnLegal: false,
+    }))
+    // 共享加载的取消信号由缓存持有，不再透传调用方的信号。
+    const passedOptions = nuo.scrapePatent.mock.calls[0]?.[1] as { signal?: unknown } | undefined
+    expect(passedOptions?.signal).toBeInstanceOf(AbortSignal)
   })
 })
 
@@ -190,7 +196,10 @@ describe('patent-data activation order', () => {
         setTimeout(() => seen.push(scope.get('patentData')), 0)
       },
     })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    // 等条件而不是等固定时长：慢机或 CI 负载下 20ms 不保证第二次读取已发生。
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2)
+    }, { timeout: 5_000 })
 
     expect(seen[0]).toBeUndefined()
     expect(seen[1]).toBeInstanceOf(PatentData)

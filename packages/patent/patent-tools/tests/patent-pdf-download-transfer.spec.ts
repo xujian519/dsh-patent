@@ -36,6 +36,19 @@ function fetchFor(ok: boolean): typeof fetch {
     : new Response('gone', { status: 404, statusText: 'Not Found' })
 }
 
+/** 响应头已返回、body 永不结束的 fetch：覆盖 body 读取期限与取消。 */
+function stalledBodyFetch(): typeof fetch {
+  return async () => new Response(
+    new ReadableStream<Uint8Array>({
+      start() {},
+      cancel() {
+        throw new Error('cancel-fail')
+      },
+    }),
+    { status: 200, headers: { 'content-type': 'application/pdf' } },
+  )
+}
+
 describe('runFallback', () => {
   it('does nothing without a fallback or without failures', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
@@ -144,6 +157,69 @@ describe('runFallback', () => {
       expect(result.warnings).toHaveLength(2)
       expect(result.warnings[0]).toContain('US1A')
       expect(result.warnings[1]).toContain('US2A')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('bounds the body read after the response headers arrive', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
+    try {
+      const result = await runFallback([failed('US1A')], deps(async () => [
+        { patent: 'US1A', channel: PATSNAP_CHANNEL, pdfUrl: 'https://data-pdf.example/US1A.pdf' },
+      ]), dir, { timeoutMs: 100, fetchImpl: stalledBodyFetch(), fetchRetry: { maxRetries: 0 } })
+      expect(result.items[0]?.status).toBe('failed')
+      expect(result.items[0]?.error).toContain('读取超时')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('stops before reading when the caller already aborted', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
+    try {
+      const controller = new AbortController()
+      controller.abort()
+      const result = await runFallback([failed('US1A')], deps(async () => [
+        { patent: 'US1A', channel: PATSNAP_CHANNEL, pdfUrl: 'https://data-pdf.example/US1A.pdf' },
+      ]), dir, { timeoutMs: 5_000, signal: controller.signal, fetchImpl: stalledBodyFetch(), fetchRetry: { maxRetries: 0 } })
+      expect(result.items[0]?.status).toBe('failed')
+      expect(result.items[0]?.error).toContain('取消')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('stops the body read when the caller aborts', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
+    try {
+      const controller = new AbortController()
+      const pending = runFallback([failed('US1A')], deps(async () => [
+        { patent: 'US1A', channel: PATSNAP_CHANNEL, pdfUrl: 'https://data-pdf.example/US1A.pdf' },
+      ]), dir, { timeoutMs: 5_000, signal: controller.signal, fetchImpl: stalledBodyFetch(), fetchRetry: { maxRetries: 0 } })
+      // 让 body 读取先开始，再取消：覆盖读取中的取消监听而不是启动前的中止检查。
+      await new Promise(resolve => setTimeout(resolve, 20))
+      controller.abort()
+      const result = await pending
+      expect(result.items[0]?.status).toBe('failed')
+      expect(result.items[0]?.error).toContain('取消')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('treats a bodyless response as an invalid PDF', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
+    try {
+      const emptyBody: typeof fetch = async () => new Response(null, {
+        status: 200,
+        headers: { 'content-type': 'application/pdf' },
+      })
+      const result = await runFallback([failed('US1A')], deps(async () => [
+        { patent: 'US1A', channel: PATSNAP_CHANNEL, pdfUrl: 'https://data-pdf.example/US1A.pdf' },
+      ]), dir, { timeoutMs: 1_000, fetchImpl: emptyBody, fetchRetry: { maxRetries: 0 } })
+      expect(result.items[0]?.status).toBe('failed')
+      expect(result.items[0]?.error).toContain('too small')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

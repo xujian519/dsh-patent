@@ -301,7 +301,12 @@ async function mergePanelOutputs(args: {
   const { panelOutputs, panelStructurals, input, context } = args
   const { deps, format, engine, style } = context
   const figureNumber = input.figure_number ?? 1
-  const mergedNumerals = panelOutputs.flatMap(po => po.output.numeralMap)
+  // 跨面板共享的部件会各自出现在面板输出里；合并标号表只列一次，避免「图中」重复列举。
+  const mergedNumerals = [...new Map(
+    panelOutputs
+      .flatMap(po => po.output.numeralMap)
+      .map(item => [`${item.numeral}\u0000${item.label}`, item]),
+  ).values()]
   const sentences = panelOutputs.map(po => figureSentence(
     figureNumber,
     figureViewName(po.output.figureType, input.view_name),

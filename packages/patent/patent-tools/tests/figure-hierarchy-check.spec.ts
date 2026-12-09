@@ -51,6 +51,12 @@ describe('checkFigureHierarchy', () => {
     expect(checkFigureHierarchy(CHAIN, '如图1所示的模块9，其特征在于……')).toEqual([])
   })
 
+  it('权利要求序号与图内标号同形时仍不参与判定', () => {
+    const edges = [{ parent: '1', child: '2' }, { parent: '5', child: '10' }]
+    expect(checkFigureHierarchy(edges, '根据权利要求1所述的装置10，其特征在于……')).toEqual([])
+    expect(checkFigureHierarchy(edges, '根据权利要求1或2所述的装置10，其特征在于……')).toEqual([])
+  })
+
   it('父子标记相同时跳过', () => {
     expect(checkFigureHierarchy(CHAIN, '所述模块31的31号引脚，其特征在于……')).toEqual([])
   })

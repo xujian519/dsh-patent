@@ -364,6 +364,11 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
         thrown = error
       }
 
+      // 调用方取消不是「第一通道失败」：不触发第二通道，也不把取消当普通失败返回。
+      if (exec.signal.aborted) {
+        throw new PatentToolError('tool_aborted', 'patent_search aborted', { tool: 'patent_search', query })
+      }
+
       const failure = settled === undefined ? undefined : failureWarning(settled.result.value)
       const hasUsableAnswer = settled !== undefined && failure === undefined && settled.result.value.hits.length > 0
       const attempt = hasUsableAnswer

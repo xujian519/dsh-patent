@@ -329,6 +329,9 @@ async function structureReuseKey(run: StructureReuseRun): Promise<string> {
       centerlines: run.centerlines,
       baseFigure: run.baseFigure,
       assembly: run.assembly,
+      // 图号总数决定逐幅编号是否写入图面（FIG.N），旋转角改变落版宽高。
+      figureCount: run.input.figure_count ?? 1,
+      rotateDeg: run.rotateDeg,
       targetOffice: run.targetOffice ?? null,
       caption: run.input.caption ?? null,
       fitToPage: run.input.fit_to_page ?? null,

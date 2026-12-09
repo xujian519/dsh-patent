@@ -168,7 +168,7 @@ describe('build_pdir_figure_artifact tool', () => {
     }
   })
 
-  it('rejects appearance designs instead of building an artifact without design content', async () => {
+  it('prepares appearance designs now that view fragments reach PDIR-G', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
     try {
       mkdirSync(join(root, 'case-1'), { recursive: true })
@@ -185,12 +185,13 @@ describe('build_pdir_figure_artifact tool', () => {
         workRoot: root,
         approvals: () => approvals,
       })
-      // PDIR-G 只序列化可重算几何，raw 图元会退化成外框：必须在 prepare 就拒绝。
-      await expect(tool.execute({
+      const prepared = await tool.execute({
         action: 'prepare',
         case_id: 'case-1',
         figure_input: inputPath,
-      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/外观设计/u)
+      }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
+      expect(prepared.figureId).toBe('fig-1')
+      expect(prepared.semanticDigest).toMatch(/^[0-9a-f]{64}$/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

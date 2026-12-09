@@ -111,7 +111,7 @@ describe('generate_patent_figure tool', () => {
       const checked = value.value.checkedSvgs
       expect(checked).toEqual([{ path: join(outDir, 'fig1.svg'), checkedSvgSha256: sha256Hex(OK_SVG) }])
       expect(value.value.numeralMap.map(m => m.numeral)).toEqual(['100', '102', '104'])
-      expect(value.value.figureDescription).toContain('图1是本发明实施例提供的一种自动加热装置的流程图；图中：100-开始，102-处理，104-结束')
+      expect(value.value.figureDescription).toContain('图1是一种自动加热装置的流程图；图中：100-开始，102-处理，104-结束')
       expect(value.value.indexed).toBe(true)
       // render spec 传递
       expect(calls[0]?.dot).toContain('"start" [label="100. 开始", shape=ellipse];')
@@ -1232,6 +1232,32 @@ describe('generate_patent_figure panels', () => {
       expect(existsSync(join(outDir, 'fig1A.svg'))).toBe(true)
       expect(existsSync(join(outDir, 'fig1B.svg'))).toBe(true)
       expect(calls.map(c => c.filename)).toEqual(['fig1A', 'fig1B'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('跨面板共享的部件在合并标号表与描述里只列一次', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        panels: [
+          { suffix: 'A', blocks: [{ id: 'sensor', label: '温度传感器' }] },
+          { suffix: 'B', blocks: [{ id: 'sensor', label: '温度传感器' }, { id: 'alarm', label: '报警器' }] },
+        ],
+        invention_name: '一种监控系统',
+      }, 'panels-shared')
+      expect(result.isError).toBe(false)
+      const value = valueOf(result) as {
+        numeralMap: { componentId: string; label: string; numeral: string }[]
+        figureDescription: string
+      }
+      expect(value.numeralMap.filter(item => item.componentId === 'sensor')).toHaveLength(1)
+      expect(value.figureDescription.match(/100-温度传感器/gu)).toHaveLength(1)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

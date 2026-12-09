@@ -63,6 +63,9 @@ const GRACE_MS = 3_000
 /** 单流内存输出上限（引擎诊断尾 + JSON 报告）。 */
 const MAX_OUTPUT_BYTES = 4_000_000
 
+/** 失败消息内联的诊断字符上限：完整输出可达 4 MB，不能整段塞进工具结果。 */
+const MAX_ERROR_EXCERPT_CHARS = 4_000
+
 /** 附图扩展名 → 是否需先栅格化。 */
 const SVG_EXTENSIONS = new Set(['.svg'])
 const RASTER_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg'])
@@ -298,7 +301,7 @@ async function runEngine(
             ? `被信号 ${outcome.signal ?? '未知'} 终止`
             : `退出码 ${outcome.exitCode}`
       throw new PatentFilingError(
-        `${script} 未输出可解析的 JSON（${why}）：${stderr || stdout || '无输出'}`
+        `${script} 未输出可解析的 JSON（${why}）：${errorExcerpt(stderr || stdout || '无输出')}`
         + missingModuleHint(stderr, pythonPath),
         'filing_engine_output_invalid',
         { cause },
@@ -307,6 +310,14 @@ async function runEngine(
   } finally {
     deadline.dispose()
   }
+}
+
+/** 只保留诊断尾部；完整输出仍受 {@link MAX_OUTPUT_BYTES} 约束，不随错误消息外溢。 */
+function errorExcerpt(text: string): string {
+  const chars = Array.from(text)
+  if (chars.length <= MAX_ERROR_EXCERPT_CHARS) return text
+  return `…（已省略前 ${String(chars.length - MAX_ERROR_EXCERPT_CHARS)} 个字符）\n`
+    + chars.slice(-MAX_ERROR_EXCERPT_CHARS).join('')
 }
 
 /** 从 JSON 对象里按字段名取出字符串。 */

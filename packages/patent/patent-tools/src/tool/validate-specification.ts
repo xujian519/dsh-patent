@@ -227,7 +227,7 @@ function drawingViolations(input: ValidateSpecificationInput, text: string): Spe
     ...checkDrawingCount(text, input.drawing_count),
   )
   if (input.figure_analysis?.length) {
-    violations.push(...checkFigureMarkConsistency(text, input.figure_analysis, input.claims))
+    violations.push(...checkFigureMarkConsistency(text, input.figure_analysis, input.claims, input.numeral_table))
   }
   if (input.figure_analysis?.length && input.numeral_table !== undefined) {
     violations.push(...checkNumeralTableCoverage(input.figure_analysis, input.numeral_table))
@@ -256,7 +256,9 @@ function embodimentViolations(text: string): SpecViolation[] {
   }
 
   if (text.trim().length > 0) {
-    const { endpointMissing, midpointMissing } = checkNumericRangeCoverage(text)
+    // 端点与中间值实施例只属于具体实施方式；背景技术里的范围引用不要求补实施例。
+    const implementation = sectionBodies(text).find(section => section.name === '具体实施方式')?.body ?? ''
+    const { endpointMissing, midpointMissing } = checkNumericRangeCoverage(implementation)
     if (endpointMissing.length > 0) {
       violations.push({
         rule: 'numeric_range_endpoints',

@@ -15,10 +15,50 @@ import { fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 
 /** 视图名上图时的默认字号（毫米），与剖视图标号默认字号一致。 */
-const DEFAULT_VIEW_NAME_FONT_MM = 3.5
+export const DEFAULT_VIEW_NAME_FONT_MM = 3.5
 
 /** 视图名文字与下方绘图区之间的间距（相对字号）。 */
 const VIEW_NAME_GAP_RATIO = 0.5
+
+/** 视图名页眉的毫米版式：文字基线、页眉高与画布扩宽量。 */
+export type ViewNameHeader = {
+  /** 页眉高（毫米）：字号 + 间距。 */
+  readonly heightMm: number
+  /** 加页眉后的画布宽（毫米）；文字更宽时扩宽。 */
+  readonly widthMm: number
+  /** 原图在新画布中的横向偏移（毫米）。 */
+  readonly shiftXMm: number
+  /** 文字基线的横向位置（毫米，画布坐标）。 */
+  readonly textXMm: number
+  /** 文字基线的纵向位置（毫米，相对页眉顶边）。 */
+  readonly textYMm: number
+  /** 字号（毫米）。 */
+  readonly fontMm: number
+}
+
+/**
+ * 计算一行视图名页眉的毫米版式。
+ *
+ * 渲染路径（旧 SVG 片段）与 Solver 路径共用这一份计算：文字比图宽时画布横向
+ * 扩宽、原图随之居中平移，保证文字落在画布内。
+ * @param text - 视图名（已去空白、非空）。
+ * @param widthMm - 原画布宽（毫米）。
+ * @param fontMm - 字号（毫米）；缺省取 3.5。
+ * @returns 页眉版式。
+ */
+export function viewNameHeader(text: string, widthMm: number, fontMm?: number): ViewNameHeader {
+  const size = fontMm ?? DEFAULT_VIEW_NAME_FONT_MM
+  const heightMm = size * (1 + VIEW_NAME_GAP_RATIO)
+  const widthMmWithText = Math.max(widthMm, textWidthMm(text, size) + size * 2)
+  return {
+    heightMm,
+    widthMm: widthMmWithText,
+    shiftXMm: (widthMmWithText - widthMm) / 2,
+    textXMm: widthMmWithText / 2,
+    textYMm: size,
+    fontMm: size,
+  }
+}
 
 /**
  * 在绘图区上方居中加一行视图名（如 `A-A`）。
@@ -32,15 +72,12 @@ const VIEW_NAME_GAP_RATIO = 0.5
 export function withViewName(spec: VectorFigureSpec, viewName: string | undefined, fontMm?: number): VectorFigureSpec {
   const text = viewName?.trim() ?? ''
   if (text === '') return spec
-  const size = fontMm ?? DEFAULT_VIEW_NAME_FONT_MM
-  const headerMm = size * (1 + VIEW_NAME_GAP_RATIO)
-  const width = Math.max(spec.widthMm, textWidthMm(text, size) + size * 2)
-  const shiftX = (width - spec.widthMm) / 2
+  const header = viewNameHeader(text, spec.widthMm, fontMm)
   const body = [
-    `<text x="${fmt(width / 2)}" y="${fmt(size)}" font-size="${fmt(size)}" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none" data-dsh-role="view-name">${escapeXmlAttribute(text)}</text>`,
-    `<g transform="translate(${fmt(shiftX)},${fmt(headerMm)})">`,
+    `<text x="${fmt(header.textXMm)}" y="${fmt(header.textYMm)}" font-size="${fmt(header.fontMm)}" font-family="sans-serif" text-anchor="middle" fill="#000000" stroke="none" data-dsh-role="view-name">${escapeXmlAttribute(text)}</text>`,
+    `<g transform="translate(${fmt(header.shiftXMm)},${fmt(header.heightMm)})">`,
     `  ${spec.body.trim()}`,
     '</g>',
   ].join('\n')
-  return { widthMm: width, heightMm: spec.heightMm + headerMm, body, labels: spec.labels }
+  return { widthMm: header.widthMm, heightMm: spec.heightMm + header.heightMm, body, labels: spec.labels }
 }

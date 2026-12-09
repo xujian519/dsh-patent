@@ -60,6 +60,9 @@ const ENTRY_SEPARATOR = /[；;。\n，,、]/
 /** A connector that joins two figure numbers into one range (`图1至图3`). */
 const RANGE_CONNECTOR = /^\s*(?:至|到|[-—–~～])\s*$/
 
+/** A connector that lists several figure numbers under one description (`图1、图2`). */
+const LIST_CONNECTOR = /^\s*(?:[、，,]|和|及|与)\s*$/u
+
 /** One figure label inside the drawing description. */
 type FigureLabel = {
   /** Parsed figure number. */
@@ -68,8 +71,22 @@ type FigureLabel = {
   start: number
   /** Offset just past the number token. */
   end: number
-  /** Whether the label opens an entry, closes a range, or only appears inside the previous entry's name. */
-  role: 'entry' | 'range' | 'reference'
+  /** Whether the label opens an entry, closes a range, joins a list, or only appears inside the previous entry's name. */
+  role: 'entry' | 'range' | 'list' | 'reference'
+}
+
+/**
+ * Classify one figure label by the text between it and the previous label.
+ * @param first - whether this is the first label in the section.
+ * @param gap - text between the previous label and this one.
+ * @returns the label role.
+ */
+function figureLabelRole(first: boolean, gap: string): FigureLabel['role'] {
+  if (first) return 'entry'
+  if (RANGE_CONNECTOR.test(gap)) return 'range'
+  if (LIST_CONNECTOR.test(gap)) return 'list'
+  if (ENTRY_SEPARATOR.test(gap)) return 'entry'
+  return 'reference'
 }
 
 /**
@@ -93,13 +110,7 @@ export function drawingEntries(section: string): DrawingEntry[] {
     const start = match.index
     const end = start + match[0].length
     const gap = section.slice(labelEnd, start)
-    const role: FigureLabel['role'] = labels.length === 0
-      ? 'entry'
-      : RANGE_CONNECTOR.test(gap)
-        ? 'range'
-        : ENTRY_SEPARATOR.test(gap)
-          ? 'entry'
-          : 'reference'
+    const role = figureLabelRole(labels.length === 0, gap)
     labels.push({ number, start, end, role })
     labelEnd = end
   }
@@ -120,6 +131,10 @@ export function drawingEntries(section: string): DrawingEntry[] {
       for (let n = from; n <= to; n += 1) {
         if (!group.numbers.includes(n)) group.numbers.push(n)
       }
+      group.nameStart = label.end
+    } else if (label.role === 'list') {
+      // 并列图号共享同一条描述：号并入当前条目，图名从最后一个号之后开始。
+      if (!group.numbers.includes(label.number)) group.numbers.push(label.number)
       group.nameStart = label.end
     }
   }
@@ -142,12 +157,16 @@ export function drawingEntries(section: string): DrawingEntry[] {
  * @param text - the specification text (drawing-description section).
  * @param figureAnalysis - the figure-analysis results.
  * @param claims - the claims text (optional); bracketed marks there must exist in a figure.
+ * @param numeralTable - the scoped numeral table (optional); a registered mark stays
+ *   out of the dangling set when the figure analysis misses it, because a missed read
+ *   does not establish that the drawing lacks the mark.
  * @returns the consistency violations found.
  */
 export function checkFigureMarkConsistency(
   text: string,
   figureAnalysis: FigureAnalysisResult[],
   claims?: string,
+  numeralTable?: readonly NumeralTableItem[],
 ): SpecViolation[] {
   if (figureAnalysis.length === 0) return []
   const violations: SpecViolation[] = []
@@ -207,9 +226,11 @@ export function checkFigureMarkConsistency(
   }
 
   // 有图未参与分析时，"附图说明里的标号在分析结果中找不到"不等于"图面上没有该标号"：
-  // 那张图的组件表根本没读出来，据此报悬空会把没核到的数据当成不存在。
+  // 那张图的组件表根本没读出来，据此报悬空会把没核到的数据当成不存在。权威标号表
+  // 已登记的标号同理：识图漏读不能反推图面上没有它。
   const analysisComplete = unusable.length === 0
-  const dangling = [...listedMarks].filter(n => !figureMarks.has(n))
+  const registered = registeredNumerals(numeralTable)
+  const dangling = [...listedMarks].filter(n => !figureMarks.has(n) && !registered.has(n))
   if (analysisComplete && dangling.length > 0) {
     violations.push({
       rule: 'figure_mark_consistency',
@@ -251,6 +272,16 @@ export function checkFigureMarkConsistency(
   return violations
 }
 
+/** 权威标号表中已登记的标号，按检查侧词法归一；不属于标号词法的条目跳过。 */
+function registeredNumerals(numeralTable: readonly NumeralTableItem[] | undefined): Set<string> {
+  const registered = new Set<string>()
+  for (const item of numeralTable ?? []) {
+    const numeral = normalizeNumeral(item.numeral)
+    if (numeral !== undefined) registered.add(numeral)
+  }
+  return registered
+}
+
 /**
  * 图面标号必须已在当前作用域的附图标记表中登记。
  *
@@ -266,11 +297,7 @@ export function checkNumeralTableCoverage(
   numeralTable: readonly NumeralTableItem[],
 ): SpecViolation[] {
   if (numeralTable.length === 0) return []
-  const registered = new Set<string>()
-  for (const item of numeralTable) {
-    const numeral = item.numeral.trim()
-    if (numeral !== '') registered.add(numeral)
-  }
+  const registered = registeredNumerals(numeralTable)
   if (registered.size === 0) return []
 
   const figureMarks = new Set<string>()

@@ -191,6 +191,27 @@ describe('AsyncResultCache', () => {
     expect((await cache.getOrLoad('k', async () => 'again')).value).toBe('outer')
   })
 
+  it('keeps a newer in-flight entry when an older one settles', async () => {
+    let releaseOld: () => void = () => {}
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+    let releaseNew: () => void = () => {}
+    const newGate = new Promise<void>((resolve) => { releaseNew = resolve })
+    const cache = new AsyncResultCache<string>({ ttlMs: 60_000 })
+    const old = cache.getOrLoad('k', async () => {
+      await oldGate
+      return 'old'
+    })
+    cache.clear()
+    const fresh = cache.getOrLoad('k', async () => {
+      await newGate
+      return 'new'
+    })
+    releaseOld()
+    expect((await old).value).toBe('old')
+    releaseNew()
+    expect((await fresh).value).toBe('new')
+  })
+
   it('stops evicting when the cache holds no entries (zero-capacity config)', async () => {
     const cache = new AsyncResultCache<string>({ maxEntries: 0, ttlMs: 60_000 })
     expect((await cache.getOrLoad('k', async () => 'v')).value).toBe('v')
@@ -307,7 +328,7 @@ describe('cachedSearchPatents / cachedScrapePatent', () => {
     expect(scrapeCacheKey('US11452699B2', { returnAbstract: true, returnLegal: false })).toBe('scrape\u0000US11452699B2\u000010')
   })
 
-  it('forwards the per-call timeout and signal without caching them', async () => {
+  it('forwards the per-call timeout to the engine under the shared load signal', async () => {
     const controller = new AbortController()
     const seen: Array<{ timeout?: number; signal?: AbortSignal }> = []
     const impl = async (_patent: string, opts?: { timeout?: number; signal?: AbortSignal }) => {
@@ -317,13 +338,15 @@ describe('cachedSearchPatents / cachedScrapePatent', () => {
     const wrapped = cachedScrapePatent(impl)
     await wrapped('US11452699B2', { timeout: 1_234, signal: controller.signal })
     await wrapped('US11452699B2')
-    // Second call is a cache hit, so the engine saw the forwarded options once.
+    // Second call is a cache hit, so the engine saw the request options once.
     expect(seen).toHaveLength(1)
     expect(seen[0]?.timeout).toBe(1_234)
-    expect(seen[0]?.signal).toBe(controller.signal)
+    // The shared load is owned by the cache, not by the caller that started it.
+    expect(seen[0]?.signal).not.toBe(controller.signal)
+    expect(seen[0]?.signal?.aborted).toBe(false)
   })
 
-  it('forwards the per-call timeout and signal on the search cache too', async () => {
+  it('forwards the per-call timeout on the search cache too', async () => {
     const controller = new AbortController()
     const seen: Array<{ timeout?: number; signal?: AbortSignal }> = []
     const impl = async (_query: string, opts?: { timeout?: number; signal?: AbortSignal }) => {
@@ -333,6 +356,98 @@ describe('cachedSearchPatents / cachedScrapePatent', () => {
     const wrapped = cachedSearchPatents(impl)
     await wrapped('thermal', { timeout: 999, signal: controller.signal })
     expect(seen[0]?.timeout).toBe(999)
-    expect(seen[0]?.signal).toBe(controller.signal)
+  })
+
+  it('keeps a joined caller alive when the caller that started the load cancels', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const engineSignals: AbortSignal[] = []
+    const impl = async (_query: string, opts?: { signal?: AbortSignal }) => {
+      const signal = opts?.signal
+      if (signal !== undefined) engineSignals.push(signal)
+      await gate
+      return makeSearchResult()
+    }
+    const wrapped = cachedSearchPatents(impl)
+    const first = new AbortController()
+    const second = new AbortController()
+    const owner = wrapped('thermal', { signal: first.signal })
+    const passenger = wrapped('thermal', { signal: second.signal })
+    first.abort()
+    await expect(owner).rejects.toMatchObject({ name: 'AbortError' })
+    // 发起方取消只结束它自己的等待；共享请求继续为其余调用方服务。
+    expect(engineSignals[0]?.aborted).toBe(false)
+    release()
+    expect((await passenger).value.hits).toHaveLength(1)
+    expect(engineSignals).toHaveLength(1)
+  })
+
+  it('aborts the shared request once its last waiter cancels', async () => {
+    const engineSignals: AbortSignal[] = []
+    const impl = async (_query: string, opts?: { signal?: AbortSignal }) => new Promise<PatentSearchResult>((_resolve, reject) => {
+      const signal = opts?.signal
+      if (signal !== undefined) {
+        engineSignals.push(signal)
+        signal.addEventListener('abort', () => { reject(new Error('engine aborted')) }, { once: true })
+      }
+    })
+    const wrapped = cachedSearchPatents(impl)
+    const first = new AbortController()
+    const second = new AbortController()
+    const owner = wrapped('thermal', { signal: first.signal })
+    const passenger = wrapped('thermal', { signal: second.signal })
+    first.abort()
+    second.abort()
+    await expect(owner).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(passenger).rejects.toMatchObject({ name: 'AbortError' })
+    expect(engineSignals[0]?.aborted).toBe(true)
+  })
+
+  it('rejects a waiter with an AbortError even when the caller abandons with a non-Error reason', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const wrapped = cachedSearchPatents(async () => {
+      await gate
+      return makeSearchResult()
+    })
+    const controller = new AbortController()
+    const pending = wrapped('thermal', { signal: controller.signal })
+    controller.abort('stop now')
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    release()
+  })
+
+  it('wraps a non-Error loader rejection for the waiting caller', async () => {
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the engine rejection is the case under test.
+    const wrapped = cachedSearchPatents(() => Promise.reject('engine boom'))
+    const controller = new AbortController()
+    await expect(wrapped('thermal', { signal: controller.signal })).rejects.toThrow('engine boom')
+  })
+
+  it('rejects an already-cancelled caller without starting a load', async () => {
+    let calls = 0
+    const impl = async () => {
+      calls += 1
+      return makeSearchResult()
+    }
+    const wrapped = cachedSearchPatents(impl)
+    const controller = new AbortController()
+    controller.abort()
+    await expect(wrapped('thermal', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(calls).toBe(0)
+  })
+
+  it('does not merge concurrent loads whose request timeouts differ', async () => {
+    let calls = 0
+    const impl = async () => {
+      calls += 1
+      return makeSearchResult()
+    }
+    const wrapped = cachedSearchPatents(impl)
+    await Promise.all([
+      wrapped('thermal', { timeout: 1_000 }),
+      wrapped('thermal', { timeout: 2_000 }),
+    ])
+    expect(calls).toBe(2)
   })
 })

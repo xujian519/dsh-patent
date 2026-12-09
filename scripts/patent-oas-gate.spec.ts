@@ -114,12 +114,16 @@ function recordFrom(
     cases: cases.map(goldCase => ({
       caseId: goldCase.caseId,
       retrieval: mappingOf(space, goldCase.caseId).retrieval,
-      dimensions: parseRubricDimensions(goldCase.rubric).map(dimension => ({
-        index: dimension.index,
-        label: dimension.label,
-        points: dimension.points,
-        score: score(goldCase.caseId, dimension.index),
-      })),
+      dimensions: parseRubricDimensions(goldCase.rubric).map((dimension) => {
+        const value = score(goldCase.caseId, dimension.index)
+        return {
+          index: dimension.index,
+          label: dimension.label,
+          points: dimension.points,
+          score: value,
+          ...(runsPerCase === 1 ? {} : { scores: Array.from({ length: runsPerCase }, () => value) }),
+        }
+      }),
     })),
     // 测量协议身份:与当前协议同版,比较路径才不把它当 legacy 拒绝。
     evaluationDigest: evaluationDigest({ problemSpace: space }),
@@ -663,6 +667,13 @@ describe('检索设置的可比性', () => {
       .toContain('检索环境为 未记录,基线为 oracle')
     const legacyBaseline = structuredClone(legacy)
     expect(comparisonSettingProblems(legacy, legacyBaseline, 'run.json')).toEqual([])
+  })
+
+  it('每用例运行次数不同的记录不与基线比较', () => {
+    const baseline = recordFrom(gold, () => 90, 3)
+    const fewer = recordFrom(gold, () => 90, 1)
+    expect(comparisonSettingProblems(fewer, baseline, 'run.json').join('\n'))
+      .toContain('每用例 1 次运行,基线 3 次')
   })
 
   it('缺测量协议摘要的记录不与基线比较,摘要不一致报另一版协议', () => {
@@ -1433,7 +1444,8 @@ describe('门禁进程', () => {
   })
 
   it('低于下限的 run 记录以 1 退出并按节点归因', () => {
-    const record = writeRecord(recordFrom(gold, () => 10))
+    // 与仓库 prompt 基线同为 3 次运行，比较才进入判分而不是先报设置不符。
+    const record = writeRecord(recordFrom(gold, () => 10, 3))
     const result = runGate('--run', record)
     expect(result.error).toBeUndefined()
     expect(result.signal).toBeNull()
@@ -1443,13 +1455,13 @@ describe('门禁进程', () => {
   })
 
   it('低于下限的 run 记录不会被提升为基线', () => {
-    const result = runGate('--accept', writeRecord(recordFrom(gold, () => 10)))
+    const result = runGate('--accept', writeRecord(recordFrom(gold, () => 10, 3)))
     expect(result.status, String(result.stderr)).toBe(1)
     expect(String(result.stderr)).toContain('拒绝把')
   })
 
   it('与金标不符的 run 记录以 1 退出且不进入判定', () => {
-    const record = recordFrom(gold, () => 90)
+    const record = recordFrom(gold, () => 90, 3)
     first(first(record.cases).dimensions).points = 1
     const result = runGate('--run', writeRecord(record))
     expect(result.status, String(result.stderr)).toBe(1)
@@ -1471,6 +1483,29 @@ describe('门禁进程', () => {
     const accepted = await loadRunRecord(target)
     expect(accepted.cases.find(entry => entry.caseId === 'oa-answer')?.retrieval).toBe('oracle')
     expect(accepted.cases.find(entry => entry.caseId === 'claim-drafting')?.retrieval).toBe('none')
+  })
+
+  it('更少运行不能覆盖已有基线', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patent-oas-baseline-'))
+    scratchDirs.push(dir)
+    const target = join(dir, 'baseline.json')
+    const full = recordFrom(gold, () => 90, 3)
+    full.execution = 'prompt'
+    writeFileSync(target, `${JSON.stringify(full, null, 2)}\n`, 'utf8')
+    const fewer = recordFrom(gold, () => 90, 1)
+    fewer.execution = 'prompt'
+    const path = writeRecord(fewer)
+    const errors: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+      errors.push(args.map(String).join(' '))
+    })
+    try {
+      await expect(acceptBaseline({ run: fewer, label: path, path }, gold, space, config, target))
+        .rejects.toThrow(/拒绝把/)
+      expect(errors.join('\n')).toContain('更少运行覆盖基线')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('未记录检索环境的旧记录不能被提升为基线', () => {

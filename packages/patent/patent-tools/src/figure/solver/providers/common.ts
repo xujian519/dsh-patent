@@ -8,6 +8,7 @@
  */
 
 import type {
+  Annotation,
   AnnotationId,
   ComponentId,
   Geometry,
@@ -21,7 +22,10 @@ import type {
 import { anchorId } from '../anchors.ts'
 import { FigureSolverError } from '../contracts.ts'
 import type { FigureLayout } from '../contracts.ts'
+import { TERMINAL_FINDING_CODES } from '../terminal.ts'
+import type { TerminalFinding } from '../terminal.ts'
 import { fmt } from '../../vector-figure.ts'
+import { viewNameHeader } from '../../vector-view-name.ts'
 import type {
   LayoutAnchor,
   LayoutOwnerKey,
@@ -267,14 +271,9 @@ function geometryOf(
       const origin = rotate({ x: primitive.x, y: primitive.y })
       return { ...base, shape: { kind: 'text', origin: point(origin), text: primitive.text } }
     }
-    case 'raw': {      if (primitive.frame === undefined) return undefined
-      const corners = rectCorners(
-        primitive.frame.x,
-        primitive.frame.y,
-        primitive.frame.widthMm,
-        primitive.frame.heightMm,
-      )
-      return { ...base, shape: closedPolyline(corners) }
+    case 'raw': {
+      // 外观设计视图是不透明片段：原样带入 PDIR-G，渲染器按落版坐标嵌入。
+      return { ...base, shape: { kind: 'raw', svg: primitive.svg } }
     }
   }
 }
@@ -368,6 +367,203 @@ function toAnchors(anchors: readonly LayoutAnchor[] | undefined, refs: LayoutRef
   })
 }
 
+/** 绝对坐标的路径命令与其坐标参数个数。 */
+const ABSOLUTE_PATH_ARITY: Readonly<Record<string, number>> = { M: 2, L: 2, C: 6, Q: 4 }
+
+/**
+ * 平移一段路径：绝对命令 M/L/C/Q 的坐标逐对加偏移，相对圆弧 `a` 只随起点移动。
+ * @param d - 路径 d。
+ * @param dx - 横向偏移（毫米）。
+ * @param dy - 纵向偏移（毫米）。
+ * @returns 平移后的路径。
+ * @throws FigureSolverError 出现未登记的命令或参数不足时。
+ */
+function translatePath(d: string, dx: number, dy: number): string {
+  const tokens = d.trim().match(/[A-Za-z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?/g) ?? []
+  const parts: string[] = []
+  let index = 0
+  const numbers = (count: number, command: string): number[] => {
+    const values: number[] = []
+    for (let offset = 0; offset < count; offset += 1) {
+      const token = tokens[index]
+      const value = token === undefined ? Number.NaN : Number(token)
+      if (!Number.isFinite(value)) {
+        throw new FigureSolverError('layout-invalid', `路径命令 ${command} 的参数不完整，无法随视图名页眉整体平移`)
+      }
+      values.push(value)
+      index += 1
+    }
+    return values
+  }
+  while (index < tokens.length) {
+    const command = tokens[index] as string
+    index += 1
+    if (command === 'a') {
+      const params = numbers(7, command)
+      parts.push(`a ${params.map(value => fmt(value)).join(' ')}`)
+      continue
+    }
+    const arity = ABSOLUTE_PATH_ARITY[command]
+    if (arity === undefined) {
+      throw new FigureSolverError('layout-invalid', `路径命令 ${command} 不支持随视图名页眉整体平移`)
+    }
+    const params = numbers(arity, command)
+    for (let offset = 0; offset < params.length; offset += 2) {
+      params[offset] = (params[offset] as number) + dx
+      params[offset + 1] = (params[offset + 1] as number) + dy
+    }
+    parts.push(`${command} ${params.map(value => fmt(value)).join(' ')}`)
+  }
+  return parts.join(' ')
+}
+
+/**
+ * 平移一个布局图元。
+ * @param primitive - 布局图元。
+ * @param dx - 横向偏移（毫米）。
+ * @param dy - 纵向偏移（毫米）。
+ * @returns 平移后的图元。
+ * @throws FigureSolverError 不透明 SVG 片段无法整体平移时。
+ */
+function translatePrimitive(primitive: VectorPrimitive, dx: number, dy: number): VectorPrimitive {
+  switch (primitive.kind) {
+    case 'line':
+      return { ...primitive, x1: primitive.x1 + dx, y1: primitive.y1 + dy, x2: primitive.x2 + dx, y2: primitive.y2 + dy }
+    case 'rect':
+      return { ...primitive, x: primitive.x + dx, y: primitive.y + dy }
+    case 'circle':
+      return { ...primitive, cx: primitive.cx + dx, cy: primitive.cy + dy }
+    case 'polygon':
+    case 'polyline':
+      return { ...primitive, points: primitive.points.map(point => ({ x: point.x + dx, y: point.y + dy })) }
+    case 'path':
+      return { ...primitive, d: translatePath(primitive.d, dx, dy) }
+    case 'text':
+      return { ...primitive, x: primitive.x + dx, y: primitive.y + dy }
+    case 'inline':
+      return { ...primitive, children: primitive.children.map(child => translatePrimitive(child, dx, dy)) }
+    case 'group':
+      return {
+        ...primitive,
+        cx: primitive.cx + dx,
+        cy: primitive.cy + dy,
+        children: primitive.children.map(child => translatePrimitive(child, dx, dy)),
+      }
+    case 'raw':
+      throw new FigureSolverError('layout-invalid', '不透明 SVG 片段不能随视图名页眉整体平移')
+  }
+}
+
+/** 一条待补的视图名页眉。 */
+type ViewNamePlacement = {
+  readonly annotation: Annotation
+  readonly ownerIndex: number
+  /** 视图名文字。 */
+  readonly text: string
+  /** 文字基线 y（毫米，画布坐标）。 */
+  readonly textY: number
+}
+
+/**
+ * 给显式视图名标注补上 PDIR-G 图元。
+ *
+ * 视图名在 PDIR-S 里是一条 `view-name` 标注，但各图型的布局只画图形本身；
+ * 布局已有同视图的视图名文字（外观设计单元格名）时直接改挂到该标注上，否则按
+ * 旧通路的页眉版式在绘图区上方加一行并整体下移图面——两者共用
+ * {@link viewNameHeader} 的毫米计算，避免同一版式出现两份实现。
+ * @param layout - 图型布局。
+ * @param refs - 引用表。
+ * @returns 补好页眉的布局与含视图名标注 id 的引用表。
+ * @throws FigureSolverError 需要整体平移却遇到不透明片段或未登记路径命令时。
+ */
+function attachViewNames(layout: VectorLayout, refs: LayoutRefs): { layout: VectorLayout; refs: LayoutRefs } {
+  const candidates = refs.figure.annotations.filter(annotation =>
+    annotation.kind === 'view-name' && annotation.target.kind === 'view')
+  if (candidates.length === 0) return { layout, refs }
+  let primitives = [...layout.primitives]
+  const annotationIds = [...refs.annotationIds]
+  const placements: ViewNamePlacement[] = []
+  let widthMm = layout.widthMm
+  let headerMm = 0
+  for (const annotation of candidates) {
+    const target = annotation.target
+    /* v8 ignore next -- 上面的过滤条件保证 target 是视图。 */
+    if (target.kind !== 'view') continue
+    const text = annotation.text?.trim() ?? ''
+    if (text === '') {
+      throw new FigureSolverError('layout-invalid', `视图名标注 ${annotation.id} 没有文字，无法生成视图名图元`)
+    }
+    const viewIndex = refs.figure.views.findIndex(view => view.id === target.viewId)
+    const captionIndex = primitives.findIndex(primitive =>
+      primitive.role === 'view-name' && primitive.owner !== undefined
+      && primitive.owner.kind === 'view' && primitive.owner.index === viewIndex)
+    const ownerIndex = annotationIds.length
+    annotationIds.push(annotation.id)
+    if (captionIndex >= 0) {
+      primitives = primitives.map((primitive, index) => index === captionIndex
+        ? { ...primitive, owner: { kind: 'annotation' as const, index: ownerIndex } }
+        : primitive)
+      continue
+    }
+    const header = viewNameHeader(text, widthMm)
+    widthMm = header.widthMm
+    headerMm += header.heightMm
+    placements.push({ annotation, ownerIndex, text, textY: headerMm - header.heightMm + header.textYMm })
+  }
+  const shiftX = (widthMm - layout.widthMm) / 2
+  if (placements.length > 0) {
+    primitives = primitives.map(primitive => translatePrimitive(primitive, shiftX, headerMm))
+    for (const placement of placements) {
+      primitives.push({
+        kind: 'text',
+        x: widthMm / 2,
+        y: placement.textY,
+        text: placement.text,
+        extra: '',
+        owner: { kind: 'annotation', index: placement.ownerIndex },
+        role: 'view-name',
+      })
+    }
+  }
+  return {
+    layout: {
+      ...layout,
+      widthMm,
+      heightMm: layout.heightMm + headerMm,
+      primitives,
+      ...(layout.anchors === undefined
+        ? {}
+        : { anchors: layout.anchors.map(anchor => ({ ...anchor, x: anchor.x + shiftX, y: anchor.y + headerMm })) }),
+    },
+    refs: { ...refs, annotationIds },
+  }
+}
+
+/** 已登记的端子检查分类，供布局给出的裸字符串收窄。 */
+const TERMINAL_FINDING_CODE_SET: ReadonlySet<string> = new Set(TERMINAL_FINDING_CODES)
+
+/** 布局给出的分类是否已登记。 */
+function isTerminalFindingCode(code: string): code is TerminalFinding['code'] {
+  return TERMINAL_FINDING_CODE_SET.has(code)
+}
+
+/**
+ * 校验并收窄布局的端子失败项：PDIR-G 只接受登记过的分类。
+ * @param findings - 布局给出的端子失败项（分类是裸字符串）。
+ * @returns 带登记分类的端子失败项。
+ * @throws FigureSolverError 分类未登记时。
+ */
+function toTerminalFindings(
+  findings: readonly { readonly code: string; readonly message: string }[],
+): TerminalFinding[] {
+  return findings.map((finding) => {
+    if (!isTerminalFindingCode(finding.code)) {
+      throw new FigureSolverError('layout-invalid', `布局给出了未登记的端子检查分类 ${finding.code}`)
+    }
+    return { code: finding.code, message: finding.message }
+  })
+}
+
 /**
  * 把图型布局转换为 Solver 合同要求的 {@link FigureLayout}。
  * @param layout - 图型布局。
@@ -375,10 +571,14 @@ function toAnchors(anchors: readonly LayoutAnchor[] | undefined, refs: LayoutRef
  * @returns 毫米画布、PDIR-G 图元与逐视图锚点。
  */
 export function toFigureLayout(layout: VectorLayout, refs: LayoutRefs): FigureLayout {
+  const attached = attachViewNames(layout, refs)
   return {
-    widthMm: layout.widthMm,
-    heightMm: layout.heightMm,
-    elements: toGeometry(layout.primitives, refs),
-    anchors: toAnchors(layout.anchors, refs),
+    widthMm: attached.layout.widthMm,
+    heightMm: attached.layout.heightMm,
+    elements: toGeometry(attached.layout.primitives, attached.refs),
+    anchors: toAnchors(attached.layout.anchors, attached.refs),
+    ...(attached.layout.terminalFindings === undefined
+      ? {}
+      : { terminalFindings: toTerminalFindings(attached.layout.terminalFindings) }),
   }
 }

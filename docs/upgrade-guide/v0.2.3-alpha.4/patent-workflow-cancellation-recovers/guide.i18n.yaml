@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/patent-workflow-cancellation-recovers/guide.md
+/:
+  en: bb542f5cb3f70fbc
+  zh: b69536e9606e6fd2
+/workflow-cancellation-keeps-the-run-record-and-recovery-point:
+  en: 4b09a198cd52c369
+  zh: 7fb0a55301f6ce57
+/workflow-cancellation-keeps-the-run-record-and-recovery-point/change:
+  en: 70f002f07ae10885
+  zh: b2e36f8975bdbbf7
+/workflow-cancellation-keeps-the-run-record-and-recovery-point/migration:
+  en: 2776957e36616d82
+  zh: 4ba473e427945863

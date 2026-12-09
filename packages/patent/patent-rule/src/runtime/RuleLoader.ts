@@ -21,6 +21,7 @@ import type {
   RuleSeverity,
   RuleSet,
   RuleSetValidationIssue,
+  RuleValidity,
 } from '@deepseek-ai/dsh-patent-core'
 import { readYamlRecord } from './yaml-asset.ts'
 
@@ -158,6 +159,58 @@ export function isSafeRegex(pattern: string): boolean {
  */
 export function isUsablePremise(premise: readonly string[]): boolean {
   return premise.length > 0 && premise.every(isSafeRegex)
+}
+
+/** 日期字段的格式（YYYY-MM-DD，字面可比较）。 */
+const VALIDITY_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * 解析规则的有效期声明。
+ *
+ * 字段全部可选：未声明表示「尚未评估是否现行」，不当作现行。日期只接受
+ * `YYYY-MM-DD`——字符串比较就是时间比较，避免第二套日期解析。非法字段忽略并告警，
+ * 不拖垮整条规则（有效期是元数据，不影响判定本身）。
+ * @param raw - 规则里的 `validity` 值。
+ * @param ruleId - 所属规则 id。
+ * @param issues - 问题收集器。
+ * @returns 解析出的有效期；缺省或全部非法时为 undefined。
+ */
+function parseValidity(
+  raw: unknown,
+  ruleId: string,
+  issues: RuleSetValidationIssue[],
+): RuleValidity | undefined {
+  if (raw === undefined) return undefined
+  const { validity, problems } = readRuleValidity(raw)
+  for (const problem of problems) issues.push({ ruleId, message: `rule ${ruleId}: ${problem}` })
+  return validity
+}
+
+/**
+ * 读取有效期声明（规则资产与激活覆盖共用）。
+ * @param raw - `validity` 值。
+ * @returns 解析结果与逐字段问题；全部字段非法时 `validity` 为 undefined。
+ */
+export function readRuleValidity(raw: unknown): { validity?: RuleValidity; problems: string[] } {
+  const record = asRecord(raw)
+  if (record === null) return { problems: ['validity 必须是对象，已忽略'] }
+  const problems: string[] = []
+  const validity: RuleValidity = {}
+  const fields: readonly (keyof RuleValidity)[] = ['guidelineRevision', 'effectiveFrom', 'effectiveTo', 'supersededBy']
+  for (const key of fields) {
+    const value = record[key]
+    if (value === undefined) continue
+    if (typeof value !== 'string' || value.trim() === '') {
+      problems.push(`validity.${key} 必须是非空字符串，已忽略该字段`)
+      continue
+    }
+    if ((key === 'effectiveFrom' || key === 'effectiveTo') && !VALIDITY_DATE.test(value.trim())) {
+      problems.push(`validity.${key} 必须是 YYYY-MM-DD，已忽略该字段`)
+      continue
+    }
+    validity[key] = value.trim()
+  }
+  return Object.keys(validity).length === 0 ? { problems } : { validity, problems }
 }
 
 /** 解析规则级适用前提（premise）：非空字符串数组 + 逐条正则校验；非法返回 undefined 并收集问题。 */
@@ -557,6 +610,7 @@ function parseRule(raw: unknown, issues: RuleSetValidationIssue[], where: string
   const check = parseCheck(record.check, issues, id)
   if (check === null) return null
   const premise = parsePremise(record.premise, id, issues)
+  const validity = parseValidity(record.validity, id, issues)
   const basisKind = parseBasisKind(record.basisKind, id, issues)
   if (basisKind === null) return null
   return {
@@ -570,6 +624,7 @@ function parseRule(raw: unknown, issues: RuleSetValidationIssue[], where: string
     ...(typeof record.legalBasis === 'string' ? { legalBasis: record.legalBasis } : {}),
     ...(basisKind === undefined ? {} : { basisKind }),
     ...(premise !== undefined ? { premise } : {}),
+    ...(validity !== undefined ? { validity } : {}),
     check,
   }
 }
@@ -736,6 +791,8 @@ export type ActivationRulePatch = {
   action?: RuleAction
   /** 适用前提（正则列表，语义见 `ConstitutionalRule.premise`）；整字段替换。 */
   premise?: string[]
+  /** 有效期与依据版本（语义见 `ConstitutionalRule.validity`）；整字段替换。 */
+  validity?: RuleValidity
   /** 追加关键词（`a|b|c` OR 组同样适用），增补既有 keywords 之后。 */
   addKeywords?: string[]
   /** 覆盖否定语境开关。 */
@@ -748,6 +805,7 @@ export type ActivationRulePatch = {
 export const ACTIVATION_PATCH_KEYS: readonly string[] = [
   'action',
   'premise',
+  'validity',
   'addKeywords',
   'negationContext',
   'additionalNegationWords',
@@ -762,6 +820,7 @@ function applyActivationPatch(
 ): ConstitutionalRule {
   let next: ConstitutionalRule = rule
   if (patch.action !== undefined) next = { ...next, action: patch.action }
+  if (patch.validity !== undefined) next = { ...next, validity: patch.validity }
   if (patch.premise !== undefined) {
     // 与资产解析器同一判据：空表/非法正则会造出「写了前提却不生效」的补丁，
     // 而补丁是评审结论的机器可读形态，静默失效等于评审没做。

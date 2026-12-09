@@ -50,13 +50,19 @@ export type FigureNumeralEntry = {
   numerals: FigureNumeralItem[]
 }
 
-/** 合并时被保留旧号而丢弃的新值。 */
+/**
+ * 合并时未写入的值。
+ *
+ * 同一部件改号时 `kept` 是表内旧号、`dropped` 是本次新值；不同部件争用同一
+ * 标号时保留表内已有归属，两者都记为该标号（`kept === dropped`），消费方
+ * 据此区分两种冲突。
+ */
 export type NumeralMergeConflict = {
-  /** 冲突的组件标识。 */
+  /** 发生冲突的组件标识；争号时是未写入的一方。 */
   componentId: string
   /** 表内已有的标号。 */
   kept: string
-  /** 本次传入但未写入的标号。 */
+  /** 本次传入但未写入的标号；与 `kept` 相同表示争号。 */
   dropped: string
 }
 
@@ -89,7 +95,10 @@ export type NumeralAllocationOptions = {
    * 不作为必须满足的约束。
    */
   readonly preferred?: Readonly<Record<string, string>>
-  /** 不分配给本图组件的既有占用号（例如索引里其他部件的号）。 */
+  /**
+   * 不分配给本图组件的既有占用号（例如索引里其他部件的号）。
+   * 显式标号占用时失败；`preferred` 候选占用时改派空闲号。
+   */
   readonly reserved?: readonly string[]
 }
 
@@ -192,7 +201,8 @@ export async function loadNumerals(filePath: string, scope: string): Promise<Fig
  *
  * 同一 `componentId` 已有标号时保留表内旧号，本次传入的不同值列入 `conflicts`
  * 而不覆盖：改号是正常操作，调用方可用显式 `numerals` 参数表达意图，合并本身不
- * 替它作决定。
+ * 替它作决定。不同部件争用同一标号时同样保留表内已有归属，本次条目不写入并列
+ * 入 `conflicts`。
  * @param filePath - 标号表文件绝对路径。
  * @param scope - 作用域（`figure_family`）。
  * @param incoming - 本次要登记的标号项。
@@ -217,14 +227,14 @@ export async function mergeNumerals(
  * 再为其余部件取空闲号。
  *
  * 表内已有的部件标号优先，除非调用方给出显式标号；显式标号与其他部件已提交的
- * 号冲突、为空或重复时失败。分配在渲染之前提交，生成侧必须使用返回的
- * `assignments` 出图，不能用更早读到的种子。
+ * 号冲突、为空、重复或占用保留号时失败。分配在渲染之前提交，生成侧必须使用
+ * 返回的 `assignments` 出图，不能用更早读到的种子。
  * @param filePath - 标号表文件绝对路径。
  * @param scope - 作用域（`figure_family`）。
  * @param requests - 本图组件；顺序决定自动分配顺序。
  * @param options - 图号、系列参数、候选标号与额外占用号。
  * @returns 已提交的本图分配、作用域全表与分配摘要。
- * @throws NumeralAllocationError 显式标号为空、重复或与其他部件冲突时。
+ * @throws NumeralAllocationError 显式标号为空、重复、与其他部件冲突或占用保留号时。
  * @throws DotBuildError 系列起点或步进非法时。
  */
 export async function allocateNumerals(
@@ -271,7 +281,11 @@ function mergeScope(
   incoming: readonly FigureNumeralItem[],
 ): NumeralMergeResult {
   const byId = new Map<string, FigureNumeralItem>()
-  for (const item of current) byId.set(item.componentId, { ...item })
+  const numeralOwner = new Map<string, string>()
+  for (const item of current) {
+    byId.set(item.componentId, { ...item })
+    if (!numeralOwner.has(item.numeral)) numeralOwner.set(item.numeral, item.componentId)
+  }
 
   const conflicts: NumeralMergeConflict[] = []
   for (const item of incoming) {
@@ -282,7 +296,16 @@ function mergeScope(
       item.label.trim() !== '' && candidate.label.trim() === item.label.trim(),
     )
     if (existing === undefined) {
+      // 同一标号只能属于一个部件；不同部件争用同一号时保留表内已有归属。
+      // existing 未命中说明表里没有本部件，残留的 owner 一定属于其他部件。
+      const owner = numeralOwner.get(item.numeral)
+      if (owner !== undefined) {
+        conflicts.push({ componentId: item.componentId, kept: item.numeral, dropped: item.numeral })
+        continue
+      }
       byId.set(item.componentId, { ...item })
+      // owner 未命中即说明该号尚未登记，直接记下本次归属。
+      numeralOwner.set(item.numeral, item.componentId)
       continue
     }
     if (existing.numeral !== item.numeral) {
@@ -347,7 +370,15 @@ function allocateScope(
   }
   const used = new Map<string, string>()
   for (const item of entries) {
-    if (!used.has(item.numeral)) used.set(item.numeral, item.componentId)
+    const owner = used.get(item.numeral)
+    // 同一作用域内一个标号只能属于一个部件；表自身的重复记录同样按冲突拒绝。
+    if (owner !== undefined && owner !== item.componentId) {
+      throw new NumeralAllocationError(
+        'numeral_conflict',
+        `标号 ${item.numeral} 同时属于部件 ${owner} 与 ${item.componentId}`,
+      )
+    }
+    used.set(item.numeral, item.componentId)
   }
 
   const plan: AllocationPlan = { numerals: new Map(), existing: new Map() }
@@ -373,6 +404,13 @@ function allocateScope(
           `标号 ${explicit} 已由部件 ${owner} 占用，不能分配给 ${request.componentId}`,
         )
       }
+      // reserved 是其他图已占用的号；显式号也不能占用它，除非该号本就是本部件的旧号。
+      if (options.reserved?.includes(explicit) === true && existing?.numeral !== explicit) {
+        throw new NumeralAllocationError(
+          'numeral_conflict',
+          `标号 ${explicit} 已被其他图占用（保留号），不能分配给 ${request.componentId}`,
+        )
+      }
       plan.numerals.set(request.componentId, explicit)
       used.set(explicit, request.componentId)
       continue
@@ -383,7 +421,12 @@ function allocateScope(
       continue
     }
     const preferred = options.preferred?.[request.componentId]?.trim()
-    if (preferred !== undefined && preferred !== '' && !used.has(preferred)) {
+    if (
+      preferred !== undefined
+      && preferred !== ''
+      && !used.has(preferred)
+      && options.reserved?.includes(preferred) !== true
+    ) {
       plan.numerals.set(request.componentId, preferred)
       used.set(preferred, request.componentId)
     }

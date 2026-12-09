@@ -7,7 +7,7 @@
     "engine": "dot",
     "figureNumber": 3,
     "figureType": "block_diagram",
-    "figureDescription": "图3是本发明实施例提供的一种温度控制装置的系统组成；图中：100-温度传感器，102-控制单元，104-参数存储器，106-显示装置。",
+    "figureDescription": "图3是一种温度控制装置的系统组成；图中：100-温度传感器，102-控制单元，104-参数存储器，106-显示装置。",
     "numeralMap": [
       {
         "componentId": "sensor",

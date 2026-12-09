@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { checkAbstract } from '../src/tool/spec-abstract.ts'
+import { composeAbstract } from '../src/tool/draft-specification.ts'
 
 /** 摘要检查的独立用例：只读摘要与摘要附图号，不依赖说明书全文规则。 */
 
@@ -15,6 +16,20 @@ describe('checkAbstract', () => {
     expect(bare.find(violation => violation.rule === 'abstract_mark_parentheses')?.severity).toBe('error')
     const parenthesized = checkAbstract({ abstract: '本发明包括壳体（1）与盖板(2)。关键词：壳体' }, false)
     expect(parenthesized.some(violation => violation.rule === 'abstract_mark_parentheses')).toBe(false)
+  })
+
+  it('composed abstract parenthesizes bare component marks', () => {
+    const abstract = composeAbstract({
+      title: '门锁',
+      technical_solution: '采用壳体1，与盖板2。',
+    })
+    expect(abstract).toContain('壳体（1）')
+    expect(abstract).toContain('盖板（2）')
+    expect(checkAbstract({ abstract }, false).some(violation => violation.rule === 'abstract_mark_parentheses')).toBe(false)
+    // 图号与数量词不补括号，与 checkAbstract 的排除判据一致。
+    const withQuantity = composeAbstract({ title: '门锁', technical_solution: '如图1所示，长度为2。' })
+    expect(withQuantity).toContain('图1')
+    expect(withQuantity).toContain('长度为2')
   })
 
   it('图号与数量词不当作未加括号的附图标记', () => {

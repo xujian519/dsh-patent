@@ -11,7 +11,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { RuleSet } from '@deepseek-ai/dsh-patent-core'
 import type { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
-import { createRuleCheckTool, type RuleCheckOutput } from '../src/tool/rule-check.ts'
+import { createRuleCheckTool, ruleWarningMessages, type RuleCheckOutput } from '../src/tool/rule-check.ts'
 import { createEvaluateEvidenceTool } from '../src/tool/evaluate-evidence.ts'
 import { createClaimChartBuildTool } from '../src/tool/claim-chart-build.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -75,6 +75,37 @@ describe('rule_check', () => {
     expect((result.value as RuleCheckOutput).assetWarnings).toEqual([warning])
     expect(text(result)).toContain('资产警告')
     expect(text(result)).toContain('降级为纯关键词匹配')
+  })
+
+  it('maps rule validation issues to model-facing warning text', () => {
+    expect(ruleWarningMessages([
+      { source: 'a.yaml', message: '规则文件损坏' },
+      { source: 'b.yaml', message: '缺少 legalBasis' },
+    ])).toEqual(['规则文件损坏', '缺少 legalBasis'])
+  })
+
+  it('surfaces loader warnings instead of dropping them', async () => {
+    const warning = '规则资产降级：domains/legal 目录缺失'
+    const tool = createRuleCheckTool({
+      loader: () => ({
+        ruleSet: {
+          rules: [{
+            id: 'r-load',
+            name: '加载警告规则',
+            severity: 'minor',
+            action: 'log',
+            check: { type: 'synonym_match', requirements: [{ element: '创造性', keywords: ['创造性'] }] },
+          }],
+        },
+        warnings: [warning],
+      }),
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'rule_check', { text: '本方案具备创造性。', scope: 'patent' }, 'r-load-warning')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect((result.value as RuleCheckOutput).assetWarnings).toEqual([warning])
+    expect(text(result)).toContain('资产警告')
   })
 
   it('patent-mechanical scope adds the mechanical domain pack on top of the full assets', async () => {

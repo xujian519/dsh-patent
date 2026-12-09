@@ -1085,7 +1085,7 @@ describe('generate_patent_figure：view_name', () => {
       expect(namedSvg).toContain('<polygon points="4,4 44,4 44,24 4,24" stroke-width="0.5" data-dsh-hatch-group="0"/>')
       const value = (named as { value: { figureDescription: string; figureType: string } }).value
       expect(value.figureType).toBe('cross_section')
-      expect(value.figureDescription).toContain('图1是本发明实施例提供的汇聚箱的主视半剖视图')
+      expect(value.figureDescription).toContain('图1是汇聚箱的主视半剖视图')
       expect(value.figureDescription).not.toContain('汇聚箱的剖视图')
       expect(indexed[0]?.analysis.figureType).toBe('cross_section')
       expect(indexed[0]?.analysis.figureDescription).toContain('主视半剖视图')
@@ -1154,8 +1154,8 @@ describe('generate_patent_figure：view_name', () => {
       }, 'vn-panels')
       expect(named.isError).toBe(false)
       const value = (named as { value: { figureDescription: string } }).value
-      expect(value.figureDescription).toContain('图1A是本发明实施例提供的汇聚箱的主视半剖视图')
-      expect(value.figureDescription).toContain('图1B是本发明实施例提供的汇聚箱的主视半剖视图')
+      expect(value.figureDescription).toContain('图1A是汇聚箱的主视半剖视图')
+      expect(value.figureDescription).toContain('图1B是汇聚箱的主视半剖视图')
       expect(value.figureDescription).not.toContain('方框图')
       for (const name of ['fig1A.svg', 'fig1B.svg']) {
         const svg = readFileSync(join(outDir, name), 'utf8')

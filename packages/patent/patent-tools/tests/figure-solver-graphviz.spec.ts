@@ -575,12 +575,39 @@ describe('M3-3 布局回写分支', () => {
             kind: 'bezier',
             points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }],
           },
+          {
+            kind: 'bezier',
+            points: [
+              { xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 },
+              { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }, { xPt: 5, yPt: 5 },
+            ],
+          },
           { kind: 'ellipse', center: { xPt: 5, yPt: 5 }, rxPt: 5, ryPt: 3 },
         ],
         texts: [],
       }],
       emptyFlowEdges(),
     ))).not.toThrow()
+    const result = captureGraphvizLayout(request, syntheticLayout(
+      [{
+        id: 's1',
+        center: { xPt: 5, yPt: 5 },
+        outlines: [
+          { kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }] },
+        ],
+        texts: [],
+      }],
+      emptyFlowEdges(),
+    ))
+    const path = result.elements.find(element => element.shape.kind === 'path')
+    const d = path?.shape.kind === 'path' ? path.shape.d : ''
+    // 5 个点 = 1 起点 + 3 控制点 + 1 补尾：C 必须带 6 个坐标，补尾改用 Q(4 个坐标)。
+    expect(d).toContain(' Q ')
+    for (const match of d.matchAll(/([A-Z])([^A-Z]*)/gu)) {
+      const coordinates = match[2]?.trim().split(/\s+/u).filter(Boolean).length ?? 0
+      if (match[1] === 'C') expect(coordinates).toBe(6)
+      if (match[1] === 'Q') expect(coordinates).toBe(4)
+    }
   })
 
   it('框图连接可无标签', () => {

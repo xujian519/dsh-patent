@@ -194,6 +194,46 @@ describe('injectTemplateDraft 无 fields 草案', () => {
   })
 })
 
+describe('injectTemplateDraft 可选续页', () => {
+  it('草案不给续页槽位时整页移除，不交付空白页', () => {
+    const draft = exampleDraft('right-evaluation-report')
+    draft.sections = draft.sections.filter(section => section.id !== 'opinionContinued')
+    const html = injectTemplateDraft(readTemplateHtml('right-evaluation-report'), 'right-evaluation-report', draft)
+    expect(html).not.toContain('class="cont-head"')
+    expect(html).not.toContain('data-page-slot')
+    expect(html.match(/<div class="page">/g)?.length).toBe(2)
+  })
+
+  it('草案给出续页槽位时保留该页并剥离属性', () => {
+    const html = injectTemplateDraft(readTemplateHtml('right-evaluation-report'), 'right-evaluation-report', exampleDraft('right-evaluation-report'))
+    expect(html).toContain('专利权评价意见，续页 II')
+    expect(html).not.toContain('data-page-slot')
+  })
+
+  it('an empty section counts as no content, so the optional page goes', () => {
+    const draft: TemplateDraft = { sections: [{ id: 'opinionContinued', blocks: [] }] }
+    const html = injectTemplateDraft(readTemplateHtml('right-evaluation-report'), 'right-evaluation-report', draft)
+    expect(html).not.toContain('class="cont-head"')
+  })
+
+  it('removes an optional page that starts at the document start', () => {
+    const html = '<div class="page" data-page-slot="opinionContinued"><div>续页</div></div>'
+    expect(injectTemplateDraft(html, 'right-evaluation-report', { sections: [] })).toBe('')
+  })
+
+  it('keeps an optional page whose closing tag is missing (broken template does not crash)', () => {
+    const html = '<div class="page" data-page-slot="opinionContinued"><div>续页</div>'
+    expect(injectTemplateDraft(html, 'right-evaluation-report', { sections: [] }))
+      .toBe('<div class="page"><div>续页</div>')
+  })
+
+  it('可选页属性不是注册表槽位时报错（模板与注册表不一致）', () => {
+    const html = readTemplateHtml('right-evaluation-report').replace('data-page-slot="opinionContinued"', 'data-page-slot="typo"')
+    expect(() => injectTemplateDraft(html, 'right-evaluation-report', exampleDraft('right-evaluation-report')))
+      .toThrow(/不是注册表章节槽位/)
+  })
+})
+
 describe('injectTemplateDraft 占位行移除的空白处理', () => {
   const blocksDraft = (texts: string[]): TemplateDraft => ({
     sections: [{ id: 'searchField', blocks: texts.map(text => ({ kind: 'paragraph', text })) }],

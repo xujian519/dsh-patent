@@ -381,13 +381,15 @@ function moveAnnotation(figure: PdirFigure, op: Extract<AnnotationPatchOp, { op:
       if (annotation.id !== op.annotationId) return annotation
       const target = annotation.target
       if (target.kind === 'component') {
+        const anchorId = op.to.anchorId === undefined ? undefined : brandString<AnchorId>(op.to.anchorId)
         return {
           ...annotation,
           target: {
-            ...target,
-            ...(op.to.anchorId === undefined
-              ? {}
-              : { anchorId: brandString<AnchorId>(op.to.anchorId) }),
+            kind: 'component',
+            viewId: target.viewId,
+            componentId: target.componentId,
+            // 位置提示是标号落点：它取代旧目标锚点，而不是与旧锚点同时生效。
+            ...(op.to.positionHintMm !== undefined || anchorId === undefined ? {} : { anchorId }),
           },
           ...(op.to.positionHintMm === undefined ? {} : { anchorHintMm: op.to.positionHintMm }),
         }
@@ -415,8 +417,8 @@ function setViewName(figure: PdirFigure, viewId: ViewId, name: string): PdirFigu
     : [
       ...figure.annotations,
       {
-        id: brandString<AnnotationId>(`annotation:${figure.id}:view-name`),
-        groupId: brandString<AnnotationGroupId>(`annotation-group:${figure.id}:view-name`),
+        id: brandString<AnnotationId>(`annotation:${figure.id}:view-name:${viewId}`),
+        groupId: brandString<AnnotationGroupId>(`annotation-group:${figure.id}:view-name:${viewId}`),
         kind: 'view-name' as const,
         target: { kind: 'view' as const, viewId },
         text: name,

@@ -248,7 +248,25 @@ export type ConstitutionalRule = {
    * 生效时沉默——两者都由加载期校验（正则语法与灾难性回溯）与资产评审保证。
    */
   premise?: string[]
+  /**
+   * 规则依据的文本版本与生效区间。缺省表示「尚未评估是否现行」，不是「现行」：
+   * 2026 年修订的《专利审查指南》改动了部分章节，未声明的规则无法机器判定。
+   * 声明 `effectiveTo` 后，到期即由 `rule_check` 报失效告警。
+   */
+  validity?: RuleValidity
   check: RuleCheck
+}
+
+/** 规则的适用版本与有效期。 */
+export type RuleValidity = {
+  /** 规则依据的《专利审查指南》版本，如 "2026"。 */
+  guidelineRevision?: string
+  /** 生效起点（YYYY-MM-DD）。 */
+  effectiveFrom?: string
+  /** 失效点（YYYY-MM-DD，含当日）；到期后规则不再现行。 */
+  effectiveTo?: string
+  /** 替代规则的 id；声明后本规则按历史记录处理。 */
+  supersededBy?: string
 }
 
 /** 规则集（一个 YAML 文件 = 一个 RuleSet）。 */

@@ -356,6 +356,30 @@ describe('generate_patent_figure 写入标号表', () => {
     }
   })
 
+  it('不同部件争用同一标号时告警指向已有归属', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-num-wiring-'))
+    try {
+      const ctx = await ctxWith(createGeneratePatentFigureTool({
+        render: okRenderer(dir),
+        outputDir: dir,
+        cwd: dir,
+        loadNumerals: () => Promise.resolve([]),
+        upsertNumerals: () => Promise.resolve([{ componentId: 'cover', kept: '10', dropped: '10' }]),
+      }))
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'block_diagram',
+        blocks,
+        figure_family: 'CN2024-0001',
+        filename: 'fig1',
+      }, 'gen-collision')
+
+      expect((result as { isError: boolean }).isError).toBe(false)
+      expect((result as { value: { warnings: string[] } }).value.warnings.join('\n')).toContain('已属于附图标记表 CN2024-0001 中的其他部件')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('标号表写入失败不阻断生成，只告警', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-num-wiring-'))
     try {

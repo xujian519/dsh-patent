@@ -311,6 +311,52 @@ export function optionalInteger(record: Record<string, unknown>, field: string, 
 }
 
 /**
+ * 读取可选整数并校验下界（含）。
+ * @param record - 对象。
+ * @param field - 字段名。
+ * @param min - 允许的最小值。
+ * @param typeId - 图型 id，用于错误定位。
+ * @returns 字段值；缺失时为 undefined。
+ * @throws PdirCompileError 字段存在但不是整数或小于下界时。
+ */
+export function optionalIntegerAtLeast(
+  record: Record<string, unknown>,
+  field: string,
+  min: number,
+  typeId: string,
+): number | undefined {
+  const value = optionalInteger(record, field, typeId)
+  if (value !== undefined && value < min) {
+    throw new PdirCompileError('invalid-input', `${typeId} 的 ${field} 不能小于 ${String(min)}`)
+  }
+  return value
+}
+
+/**
+ * 读取可选整数并校验闭区间范围；边界与 payload schema 同源。
+ * @param record - 对象。
+ * @param field - 字段名。
+ * @param min - 允许的最小值。
+ * @param max - 允许的最大值。
+ * @param typeId - 图型 id，用于错误定位。
+ * @returns 字段值；缺失时为 undefined。
+ * @throws PdirCompileError 字段存在但不是整数或超出范围时。
+ */
+export function optionalIntegerInRange(
+  record: Record<string, unknown>,
+  field: string,
+  min: number,
+  max: number,
+  typeId: string,
+): number | undefined {
+  const value = optionalInteger(record, field, typeId)
+  if (value !== undefined && (value < min || value > max)) {
+    throw new PdirCompileError('invalid-input', `${typeId} 的 ${field} 必须在 ${String(min)}–${String(max)} 之间`)
+  }
+  return value
+}
+
+/**
  * 读取图面毫米坐标点。
  * @param value - 原始值。
  * @param typeId - 图型 id，用于错误定位。
@@ -577,11 +623,13 @@ export function viewAnnotations(
 ): readonly Annotation[] {
   const name = optionalString(record, 'view_name', typeId)?.trim()
   if (name === undefined || name === '') return []
+  const viewId = brandString<ViewId>(`view:${figureId}`)
+  // 每个视图的视图名标注各自成组；固定 id 会让第二个视图的补丁与第一个同 id。
   return [{
-    id: brandString<AnnotationId>(`annotation:${figureId}:view-name`),
-    groupId: brandString<AnnotationGroupId>(`annotation-group:${figureId}:view-name`),
+    id: brandString<AnnotationId>(`annotation:${figureId}:view-name:${viewId}`),
+    groupId: brandString<AnnotationGroupId>(`annotation-group:${figureId}:view-name:${viewId}`),
     kind: 'view-name',
-    target: { kind: 'view', viewId: brandString<ViewId>(`view:${figureId}`) },
+    target: { kind: 'view', viewId },
     text: name,
     evidence: [],
   }]

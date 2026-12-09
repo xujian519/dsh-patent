@@ -225,6 +225,20 @@ function backfillPageCount(html: string, pageCount: number): string {
   const total = /<span\b([^>]*\bdata-doc-page-total\b[^>]*)>/i
   result = result.replace(total, (_match: string, attributes: string) =>
     `<span${attributes.replace(/\s+hidden(?=\s|$)/i, '')}>`)
+  // 表单模板的页脚是空占位：按出现顺序逐页填序号与总页数。
+  let pageIndex = 0
+  result = result.replace(
+    /<span\b([^>]*\bdata-doc-page-index\b[^>]*)>\s*<\/span>/gi,
+    (_match: string, attributes: string) => {
+      pageIndex += 1
+      return `<span${attributes.replace(/\s+hidden(?=\s|$)/i, '')}>${String(pageIndex)}</span>`
+    },
+  )
+  result = result.replace(
+    /<span\b([^>]*\bdata-doc-page-total\b[^>]*)>\s*<\/span>/gi,
+    (_match: string, attributes: string) =>
+      `<span${attributes.replace(/\s+hidden(?=\s|$)/i, '')}>${String(pageCount)}</span>`,
+  )
   return result
 }
 
@@ -300,7 +314,8 @@ export async function renderPatentDocument(
     if (pdfResult.ok) {
       renderedPdfPath = pdfResult.path
       if (complianceScope === 'external-filing') {
-        const stamped = await stampPdfPageNumbers(pdfResult.path)
+        // 表单模板自带「第 N 页 共 M 页」页脚：只读页数回填 HTML，不再叠加 N/M。
+        const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
         if (stamped.ok) {
           pageCount = stamped.pageCount
           const updated = backfillPageCount(html, stamped.pageCount)

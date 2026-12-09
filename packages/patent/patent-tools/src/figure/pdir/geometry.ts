@@ -150,10 +150,12 @@ function requireShape(value: unknown, path: string): Shape {
         origin: requirePoint(value['origin'], `${path}.origin`),
         text: requireText(value['text'], `${path}.text`),
       }
+    case 'raw':
+      return { kind, svg: requireText(value['svg'], `${path}.svg`) }
     default:
       throw new PdirGeometryError(
         'shape-invalid',
-        `${path}.kind 必须是 line、polyline、circle、path 或 text 之一`,
+        `${path}.kind 必须是 line、polyline、circle、path、text 或 raw 之一`,
       )
   }
 }

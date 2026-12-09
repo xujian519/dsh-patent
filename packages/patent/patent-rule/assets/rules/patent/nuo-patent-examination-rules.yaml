@@ -1,7 +1,8 @@
 # 本文件由 XiaoNuo Agent 的 patent-examination-rules.yaml 转换而来，现按本仓库直接维护：改动直接改本文件。
 # 转换脚本 scripts/port-nuo-rules.ts 与转换前的原始文件 assets/patent-rules/patent-examination-rules.yaml 均不在本仓库，
 # 内容的唯一事实源是本文件。
-# 转换语义: pattern_analysis(期望模式)→structural_analysis 单 element；severity warning→major；info→minor
+# 转换语义: 完整性检查的「期望模式」单 element→structural_analysis；禁令语义的 pattern_analysis
+# 保留原类型（EX-SEL 系列出现即记录，缺失不是缺陷）；severity warning→major；info→minor
 version: "1.0"
 rules:
   - id: EX-SEL-001
@@ -13,17 +14,13 @@ rules:
     legalBasis: 专利法第25条第1款第(二)项；审查指南第二部分第一章4.2
     basisKind: statute
     check:
-      type: structural_analysis
-      requiresAll:
-        - element: 期望模式
-          description: 不授权—智力活动的规则和方法
-          patterns:
-            - 智力活动
-            - 规则和方法
-            - 组织
-            - 比赛
-            - 游戏规则
-      minConfidence: 1
+      type: pattern_analysis
+      patterns:
+        - 智力活动
+        - 规则和方法
+        - 组织
+        - 比赛
+        - 游戏规则
   - id: EX-SEL-002
     name: 不授权—疾病诊断和治疗方法
     domain: patent_general
@@ -33,17 +30,13 @@ rules:
     legalBasis: 专利法第25条第1款第(三)项；审查指南第二部分第一章4.3
     basisKind: statute
     check:
-      type: structural_analysis
-      requiresAll:
-        - element: 期望模式
-          description: 不授权—疾病诊断和治疗方法
-          patterns:
-            - 诊断
-            - 治疗
-            - 疾病
-            - 外科
-            - 给药
-      minConfidence: 1
+      type: pattern_analysis
+      patterns:
+        - 诊断
+        - 治疗
+        - 疾病
+        - 外科
+        - 给药
   - id: EX-SEL-003
     name: 不授权—计算机程序与商业方法排除
     domain: patent_general
@@ -53,16 +46,12 @@ rules:
     legalBasis: 专利法第25条第1款第(二)项；审查指南第二部分第九章2
     basisKind: statute
     check:
-      type: structural_analysis
-      requiresAll:
-        - element: 期望模式
-          description: 不授权—计算机程序与商业方法排除
-          patterns:
-            - 商业方法
-            - 经营
-            - 管理方法
-            - 算法
-      minConfidence: 1
+      type: pattern_analysis
+      patterns:
+        - 商业方法
+        - 经营
+        - 管理方法
+        - 算法
   - id: EX-SEL-004
     name: 不授权—违反法律与公序良俗
     domain: patent_general
@@ -89,14 +78,10 @@ rules:
     legalBasis: 专利法第25条第1款第(四)项；审查指南第二部分第一章4.4
     basisKind: statute
     check:
-      type: structural_analysis
-      requiresAll:
-        - element: 期望模式
-          description: 不授权—动物和植物品种
-          patterns:
-            - 动物品种
-            - 植物品种
-      minConfidence: 1
+      type: pattern_analysis
+      patterns:
+        - 动物品种
+        - 植物品种
   - id: EX-DIS-002
     name: 说明书—发明内容要素关键词（形式提示）
     description: 仅检查技术问题、技术方案、有益效果的关键词是否出现，不判断三者是否对应或方案是否成立；实体判断由 spec-check 的 not_assessed 条目交给人工或 LLM。

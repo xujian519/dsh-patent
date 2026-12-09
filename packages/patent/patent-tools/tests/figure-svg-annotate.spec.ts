@@ -120,21 +120,19 @@ describe('annotateSvg', () => {
     expect(second.svg.match(/Input Sensor/g)?.length).toBe(1)
   })
 
-  it('非数字标号（S101 / A-1）重跑同样替换而非叠加', () => {
-    const repeated = annotateSvg(
-      annotateSvg(SVG, [{ label: 'Input Sensor', numeral: 'S101' }]).svg,
-      [{ label: 'Input Sensor', numeral: 'S101' }],
-    )
-    expect(repeated.svg).toContain('Input Sensor (S101)')
-    expect(repeated.svg.match(/Input Sensor/g)?.length).toBe(1)
+  it('只剥生成侧词法的纯数字标号：型号括号（RS485）与非法 numeral 原样保留', () => {
+    // 生成侧写入的标号是 1–4 位纯阿拉伯数字（numeral-token 的唯一词法）。括号里的
+    // `RS485` 是部件型号、`S101`/`A-1` 不是生成侧标号，都不属于本模块写过的东西，
+    // 重标注时保留原文，避免把部件名当旧标号删掉。
+    const tagged = '<svg><text>Input Sensor (RS485)</text></svg>'
+    const annotated = annotateSvg(tagged, [{ label: 'Input Sensor', numeral: '20' }])
+    expect(annotated.svg).toContain('Input Sensor (RS485) (20)')
 
-    const changed = annotateSvg(
+    const invalid = annotateSvg(
       annotateSvg(SVG, [{ label: 'Input Sensor', numeral: 'S101' }]).svg,
       [{ label: 'Input Sensor', numeral: 'A-1' }],
     )
-    expect(changed.svg).toContain('Input Sensor (A-1)')
-    expect(changed.svg).not.toContain('S101')
-    expect(changed.svg.match(/Input Sensor/g)?.length).toBe(1)
+    expect(invalid.svg).toContain('Input Sensor (S101) (A-1)')
   })
 
   it('命中文本末尾的纯文字括号不是标号，重跑时保留', () => {

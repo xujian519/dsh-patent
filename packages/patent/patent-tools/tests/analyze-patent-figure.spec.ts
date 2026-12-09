@@ -199,6 +199,37 @@ describe('analyze_patent_figure vision path', () => {
     }
   })
 
+  it('falls back to the shared figure-description sentence without the 本发明实施例 prefix', async () => {
+    // 三个工具共用 figure/description 的句式；analyze 的兜底分支曾另写「本发明实施例提供的」，
+    // 与 figureSentence 的指南 2.2.5 句式不一致（实用新型草案会与正文术语矛盾）。
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fig-fallback-'))
+    try {
+      await writeFile(join(dir, 'fig1.png'), 'fake-image!')
+      const tool = createAnalyzePatentFigureTool({
+        imageModel: capturingModel(JSON.stringify({
+          figure_type: 'structure',
+          overall_description: '整体结构示意图',
+          confidence: 0.9,
+          components: [{ ref_number: '1', name: '壳体', kind: 'mechanical', description: '外壳' }],
+          connections: [],
+          warnings: [],
+        }), []),
+        saveImage: async () => ref,
+        gateModel: { provider: 'deepseek-official', model: 'vision' },
+        resolveImageInputModalities: async () => ['text', 'image'],
+        cwd: dir,
+      })
+      const result = (await tool.execute(
+        { image_path: 'fig1.png', figure_number: 1, invention_name: '一种装置' },
+        exec,
+      )) as FigureAnalysisResult
+      expect(result.figureDescription).toContain('图1是一种装置的结构示意图')
+      expect(result.figureDescription).not.toContain('本发明实施例提供的')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('rejects unsupported extensions before file access', async () => {
     const tool = createAnalyzePatentFigureTool({ ...visionDeps })
     await expect(tool.execute({ image_path: 'x.bmp' }, exec)).rejects.toMatchObject({

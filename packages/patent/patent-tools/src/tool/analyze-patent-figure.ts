@@ -29,6 +29,7 @@ import { collectPortText, dataBlock, tryParseJson } from '@deepseek-ai/dsh-paten
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import type { ModelModality } from '@deepseek-ai/dsh-llm'
 import { checkImageCapability } from '../figure/image-capability.ts'
+import { figureSentence } from '../figure/figure-description.ts'
 import { isNumeralToken } from '../figure/numeral-token.ts'
 import type { FigureAnalysisEngine } from '../figure/analysis-engine.ts'
 import { PatentToolError } from '../error.ts'
@@ -258,7 +259,7 @@ export const FIGURE_SPEC_GUIDE = [
   '阿拉伯数字为附图标记（引用符号），指向对应部件；说明书正文引用必须与标号一一对应。',
   '箭头表示连接方向、运动方向或流程走向。',
   '同一部件在不同附图中共用同一标号；同一图内标号按固定步进递增（如 100、102、104），不得重复。',
-  "附图说明句式：'图N是本发明实施例提供的{发明名称}的{附图类型}；图中：1-{部件}；2-{部件}；…'",
+  "附图说明句式：'图N是{发明名称}的{附图类型}；图中：1-{部件}；2-{部件}；…'",
   '标号识别必须严格依据图面；图面可见但标号模糊、被遮挡或无法确认的部件，不得臆造编号，应注明"无法确认"；仅当部件确实无标号时，才使用 U1/U2… 占位符并注明。',
   '组件描述应包含图面可见的物理形态、空间相对位置与连接关系；图面未显示的信息（材料、参数等）不得补充。',
 ].join('\n')
@@ -286,10 +287,11 @@ function buildFigureDescription(
 ): string {
   const typeName = FIGURE_TYPE_NAMES[figureType]
   const title = (inventionName ?? '装置').trim() || '装置'
+  const sentence = figureSentence(figureNumber, typeName, title)
   if (components.length === 0) {
-    return `图${figureNumber}是本发明实施例提供的${title}的${typeName}。`
+    return `${sentence}。`
   }
-  const lines = [`图${figureNumber}是本发明实施例提供的${title}的${typeName}；`, '图中：']
+  const lines = [`${sentence}；`, '图中：']
   for (const c of components) {
     lines.push(`${c.refNumber}-${c.name}；`)
   }
@@ -399,7 +401,7 @@ function buildFigureAnalysisPrompt(
     '【输出要求】',
     '- 组件标号与图面阿拉伯数字一致；无标号部件用 U1/U2… 编号并在 warnings 注明"未标注"；',
     '- 图面可见但标号模糊、被遮挡或无法确认的部件，不得臆造编号，在 warnings 注明"无法确认"；',
-    '- 附图说明使用专利格式：图N是本发明实施例提供的{发明名称}的{附图类型}；图中：1-…；2-…；',
+    '- 附图说明使用专利格式：图N是{发明名称}的{附图类型}；图中：1-…；2-…；',
     '- 发明名称未知时用「装置」代替。',
     '',
     '严格输出 JSON：只输出一个 JSON 对象；不要用 markdown 代码围栏；不要输出 JSON 以外的任何文字；所有键与字符串使用双引号。',

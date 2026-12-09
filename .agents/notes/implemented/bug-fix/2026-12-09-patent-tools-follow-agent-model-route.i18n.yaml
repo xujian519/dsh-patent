@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-09-patent-tools-follow-agent-model-route.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-12-09-patent-tools-follow-agent-model-route.md
+/agent-note-patent-tools-follow-the-calling-agent-s-model-route:
+  en: 805077f0223d2ba7
+  zh: f57086da313540de
+/agent-note-patent-tools-follow-the-calling-agent-s-model-route/problem:
+  en: e7970bb942f475e1
+  zh: 32a52ab25a9c79fc
+/agent-note-patent-tools-follow-the-calling-agent-s-model-route/decision:
+  en: fdb22561415dbc21
+  zh: f2fb19cfbe2e8c95
+/agent-note-patent-tools-follow-the-calling-agent-s-model-route/alternatives-considered:
+  en: a4a4ab4a8c9b31f6
+  zh: bf195768e01da673
+/agent-note-patent-tools-follow-the-calling-agent-s-model-route/consequences:
+  en: b091f89584a2c7cb
+  zh: 581e6b467fbd597c

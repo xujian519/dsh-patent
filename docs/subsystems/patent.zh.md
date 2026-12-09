@@ -470,10 +470,11 @@ Source: [`packages/patent/writing-patterns/src/index.ts`](../../packages/patent/
 interface PatentModelPort {
   stream(request: PatentModelRequest, signal?: AbortSignal): AsyncIterable<PatentModelEvent>
   /**
-   * Fixed provider route this port sends on. A model-call log records it as the
-   * call's envelope, so "which provider/model produced this stage output" is
-   * answerable without the port's creator; a fail-loud or injected test port has
-   * no route and logs none.
+   * Provider route this port sends on. A fixed port reports the route it was
+   * built with; a deployment-default port reports the route its next call
+   * resolves. A model-call log records it as the call's envelope, so "which
+   * provider/model produced this stage output" is answerable without the port's
+   * creator; a fail-loud or injected test port has no route and logs none.
    */
   route?: { provider: string; model: string }
   /**
@@ -486,7 +487,18 @@ interface PatentModelPort {
    * @returns a port serving the same route under that session identity.
    */
   bindSession?(sessionId: NonNullable<GenerateOptions['sessionId']>): PatentModelPort
+  /**
+   * Derive a port sending on another provider/model route while keeping this
+   * port's call controls. A deployment-default port implements this so a call
+   * can follow the calling Agent's current model; a port built for an explicit
+   * Config route or an injected test port omits it, pinning its own route.
+   * Session binding is not inherited: bind the derived port when the call needs
+   * a session identity (`loggedPatentModel` routes before it binds).
+   * @param route - the provider and model the derived port sends on.
+   * @returns a port on that route.
+   */
+  withRoute?(route: { provider: string; model: string }): PatentModelPort
 }
 ```
 
-P2.1 适配器 `createLlmModelPort(stream, { provider, model })` 将 dsh `LlmRuntime.stream(options: GenerateOptions): AsyncIterable<StreamChunk>` 词汇映射为 `PatentModelRequest`/`PatentModelEvent` canonical 形态，`collectPortText` 再把端口桥接回依赖 LLM 的 atoms 所用的字符串；provider 选择保留在 harness `ctx.llm` 适配器与 `agent/request` 瀑布（Sati router 不移植）。工具在函数体内调用模型时，先用 `bindSession(agent.session.id)` 绑定端口，调用才带会话身份，`patent/model-call` 才能记录它（见 [patent-workflow](../../packages/patent/patent-workflow/README.zh.md)）。
+P2.1 适配器 `createLlmModelPort(stream, { provider, model })` 将 dsh `LlmRuntime.stream(options: GenerateOptions): AsyncIterable<StreamChunk>` 词汇映射为 `PatentModelRequest`/`PatentModelEvent` canonical 形态，`collectPortText` 再把端口桥接回依赖 LLM 的 atoms 所用的字符串；provider 选择保留在 harness `ctx.llm` 适配器与 `agent/request` 瀑布（Sati router 不移植）。工具在函数体内调用模型时，先用 `bindSession(agent.session.id)` 绑定端口，调用才带会话身份，`patent/model-call` 才能记录它（见 [patent-workflow](../../packages/patent/patent-workflow/README.zh.md)）。解析部署默认路由的端口则实现 `withRoute`，`loggedPatentModel` 据此刻把调用移到调用方 Agent 下一步要用的模型上；默认路由本身在每次调用开始时读取。

@@ -17,6 +17,7 @@ import type {
   PatentTeamsTaskId,
   PatentTeamsTeamId,
 } from './ids.ts'
+import type { TaskStatus } from './types.ts'
 
 /** Opens one team record: the captain created the team. */
 export interface PatentTeamsTeamCreatedData {
@@ -59,7 +60,7 @@ export interface PatentTeamsTaskCreatedData {
 interface PatentTeamsTaskUpdatedData {
   readonly teamId: PatentTeamsTeamId
   readonly taskId: PatentTeamsTaskId
-  readonly status: string
+  readonly status: TaskStatus
   readonly assignee?: string
   readonly output?: string
   readonly attempt?: number
@@ -84,7 +85,7 @@ interface PatentTeamsTaskGatedData {
   readonly failures: readonly string[]
   readonly feedback: string
   /** Status left by the bounce; records written before this field omit it. */
-  readonly status?: string
+  readonly status?: TaskStatus
 }
 
 /** Closes one team record: the team was deleted. */

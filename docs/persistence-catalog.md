@@ -55,8 +55,8 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:patent-teams/member-removed` | event | `3b2f4b5d180cf4afa508cbc700d078341e4847611ecc60b80f6a9486a20e000a` | [`{ type: "patent-teams/member-removed" }`](#persistence-type-sha256-3b2f4b5d180cf4afa508cbc700d078341e4847611ecc60b80f6a9486a20e000a) |
 | `event:patent-teams/message-sent` | event | `f7952fb11e7169b6558dd1b2dfb976b9ae100d3b202492c99a12f3f6c863d4d3` | [`{ type: "patent-teams/message-sent" }`](#persistence-type-sha256-f7952fb11e7169b6558dd1b2dfb976b9ae100d3b202492c99a12f3f6c863d4d3) |
 | `event:patent-teams/task-created` | event | `85631eca17553f2b7d209edc198f285f106a01eff88220cdda729513595d5b4c` | [`{ type: "patent-teams/task-created" }`](#persistence-type-sha256-85631eca17553f2b7d209edc198f285f106a01eff88220cdda729513595d5b4c) |
-| `event:patent-teams/task-gated` | event | `3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901` | [`{ type: "patent-teams/task-gated" }`](#persistence-type-sha256-3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901) |
-| `event:patent-teams/task-updated` | event | `98d71d18d263fbc1a38e1a314d243e4bcb350b11f419f31c0c42c0a03d1adc09` | [`{ type: "patent-teams/task-updated" }`](#persistence-type-sha256-98d71d18d263fbc1a38e1a314d243e4bcb350b11f419f31c0c42c0a03d1adc09) |
+| `event:patent-teams/task-gated` | event | `6e08a399cd98802ad1cd259062742f41b4c93ec50a498747695e35a1a93dd53e` | [`{ type: "patent-teams/task-gated" }`](#persistence-type-sha256-6e08a399cd98802ad1cd259062742f41b4c93ec50a498747695e35a1a93dd53e) |
+| `event:patent-teams/task-updated` | event | `7c51fc5571bdc2a9edf13afe01abcada7861a1ef484651ab31d9cdd03ba21c99` | [`{ type: "patent-teams/task-updated" }`](#persistence-type-sha256-7c51fc5571bdc2a9edf13afe01abcada7861a1ef484651ab31d9cdd03ba21c99) |
 | `event:patent-teams/task-validated` | event | `3de55eacf0f371e68d78f99aad63fd0a8b72e6f64d1acc1c1392f0e30dd475c8` | [`{ type: "patent-teams/task-validated" }`](#persistence-type-sha256-3de55eacf0f371e68d78f99aad63fd0a8b72e6f64d1acc1c1392f0e30dd475c8) |
 | `event:patent-teams/team-created` | event | `d3403e99eac7930bea2f320fece4f5170255ed812c6bdb5c0b2057e5c8d47010` | [`{ type: "patent-teams/team-created" }`](#persistence-type-sha256-d3403e99eac7930bea2f320fece4f5170255ed812c6bdb5c0b2057e5c8d47010) |
 | `event:patent-teams/team-deleted` | event | `6ccaff85d31459a300c449653602514c34489d856e2e1bc31d9a27b77e634d95` | [`{ type: "patent-teams/team-deleted" }`](#persistence-type-sha256-6ccaff85d31459a300c449653602514c34489d856e2e1bc31d9a27b77e634d95) |
@@ -884,7 +884,7 @@ Source: [`packages/patent/patent-workflow/src/types.ts:34`](../packages/patent/p
 'patent-teams/member-added': PatentTeamsMemberAddedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:118`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:119`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsmember-removed--log-only"></a>
 
@@ -898,7 +898,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:118`](../packages/pate
 'patent-teams/member-removed': PatentTeamsMemberRemovedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:123`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:124`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsmessage-sent--log-only"></a>
 
@@ -912,7 +912,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:123`](../packages/pate
 'patent-teams/message-sent': PatentTeamsMessageSentData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:148`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:149`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-created--log-only"></a>
 
@@ -926,7 +926,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:148`](../packages/pate
 'patent-teams/task-created': PatentTeamsTaskCreatedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:128`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:129`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-gated--log-only"></a>
 
@@ -940,7 +940,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:128`](../packages/pate
 'patent-teams/task-gated': PatentTeamsTaskGatedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:143`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:144`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-updated--log-only"></a>
 
@@ -954,7 +954,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:143`](../packages/pate
 'patent-teams/task-updated': PatentTeamsTaskUpdatedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:133`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:134`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamstask-validated--log-only"></a>
 
@@ -968,7 +968,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:133`](../packages/pate
 'patent-teams/task-validated': PatentTeamsTaskValidatedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:138`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:139`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsteam-created--log-only"></a>
 
@@ -982,7 +982,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:138`](../packages/pate
 'patent-teams/team-created': PatentTeamsTeamCreatedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:113`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:114`](../packages/patent/patent-teams/src/event-types.ts)
 
 <a id="patent-teamsteam-deleted--log-only"></a>
 
@@ -996,7 +996,7 @@ Source: [`packages/patent/patent-teams/src/event-types.ts:113`](../packages/pate
 'patent-teams/team-deleted': PatentTeamsTeamDeletedData
 ```
 
-Source: [`packages/patent/patent-teams/src/event-types.ts:153`](../packages/patent/patent-teams/src/event-types.ts)
+Source: [`packages/patent/patent-teams/src/event-types.ts:154`](../packages/patent/patent-teams/src/event-types.ts)
 
 ### `permission/*`
 
@@ -2186,6 +2186,14 @@ SHA-256: `f789af5ab844827eb5a4f357c0afae1eeed108c6c22d8ca1a56e586b349a7c85`
 SHA-256: `14230f9b8b5797bb7e8c621fa636531cfbde2ffba1ef5f1fd058216ff21952a0`
 
 `"chunk"`
+
+<a id="persistence-type-sha256-9f1b07ed49bb8f50b6fe3c2357f88357a473e4b5889c7afc327caca8df37d659"></a>
+
+### `"claimed"`
+
+SHA-256: `9f1b07ed49bb8f50b6fe3c2357f88357a473e4b5889c7afc327caca8df37d659`
+
+`"claimed"`
 
 <a id="persistence-type-sha256-7309ea217ac28f1f2a5067f1cf3a0dc9c71fdea9610d3322199baf6d7e3e093b"></a>
 
@@ -6020,7 +6028,7 @@ Sources: [`packages/patent/patent-workflow/src/types.ts:136`](../packages/patent
 
 SHA-256: `590b127c8a53ead6e0388a96650fc1b35950bfa12a86927567eb14929e600909`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:31`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:32`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6039,7 +6047,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:31`](../packages/pate
 
 SHA-256: `b11902b708800a305f14fe4e6795aa73dad26c4d61a4b731080d672086292843`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:40`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:41`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6056,7 +6064,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:40`](../packages/pate
 
 SHA-256: `edef425b3a57e34b31f8cea3caf75ffc3aefbbe2ff8f7f0e7aaee915c915b354`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:96`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:97`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6096,7 +6104,7 @@ Sources: [`packages/patent/patent-teams/src/types.ts:171`](../packages/patent/pa
 
 SHA-256: `4334d0c00d33c57f5100ef171517f2ca9957ec75add48d9dd002186009004db1`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:47`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:48`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6107,7 +6115,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:47`](../packages/pate
 | `teamId` | required | `string` |
 | `worker` | optional | `string` |
 
-<a id="persistence-type-sha256-72cd9e87dd75ed665b46a39f5d41bef13088285494d7ae1a610544e79fcfd0b0"></a>
+<a id="persistence-type-sha256-e1cee54c0aadee8e4b93f3ac3195c17406d8adb18956f5387effe0e3739379ff"></a>
 
 <a id="persistence-type-packagespatentpatent-teamssrcevent-typestspatentteamstaskgateddata"></a>
 
@@ -6115,20 +6123,20 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:47`](../packages/pate
 
 ### `PatentTeamsTaskGatedData`
 
-SHA-256: `72cd9e87dd75ed665b46a39f5d41bef13088285494d7ae1a610544e79fcfd0b0`
+SHA-256: `e1cee54c0aadee8e4b93f3ac3195c17406d8adb18956f5387effe0e3739379ff`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:80`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:81`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
 | `failures` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
 | `feedback` | required | `string` |
 | `score` | required | `number` |
-| `status` | optional | `string` |
+| `status` | optional | [`TaskStatus`](#persistence-type-sha256-527ab551f911ec7f2575b4082ee666e7f771a8af9cdc2eea66cc8ebdbcb0043d) |
 | `taskId` | required | `string` |
 | `teamId` | required | `string` |
 
-<a id="persistence-type-sha256-a50646e30dcbdfd8494b8074ae84a645db451170dcebc60959db4eb611fb72ab"></a>
+<a id="persistence-type-sha256-1b94cae9a462b9104353fb150be4710c9e7af7eded41ebe4716c54050e8207a9"></a>
 
 <a id="persistence-type-packagespatentpatent-teamssrcevent-typestspatentteamstaskupdateddata"></a>
 
@@ -6136,9 +6144,9 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:80`](../packages/pate
 
 ### `PatentTeamsTaskUpdatedData`
 
-SHA-256: `a50646e30dcbdfd8494b8074ae84a645db451170dcebc60959db4eb611fb72ab`
+SHA-256: `1b94cae9a462b9104353fb150be4710c9e7af7eded41ebe4716c54050e8207a9`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:59`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:60`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6146,7 +6154,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:59`](../packages/pate
 | `attempt` | optional | `number` |
 | `attemptId` | optional | `string` |
 | `output` | optional | `string` |
-| `status` | required | `string` |
+| `status` | required | [`TaskStatus`](#persistence-type-sha256-527ab551f911ec7f2575b4082ee666e7f771a8af9cdc2eea66cc8ebdbcb0043d) |
 | `taskId` | required | `string` |
 | `teamId` | required | `string` |
 
@@ -6160,7 +6168,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:59`](../packages/pate
 
 SHA-256: `f8cbf0b70f020a7db285a7770a6c81d1adb46d2e890f893f8b5155bd8dd7b1a9`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:70`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:71`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6181,7 +6189,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:70`](../packages/pate
 
 SHA-256: `6dc1c81b90554d1efe0d93b26a3f3758f43e11ab89d774952b5dc2f7a242f450`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:22`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:23`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6200,7 +6208,7 @@ Sources: [`packages/patent/patent-teams/src/event-types.ts:22`](../packages/pate
 
 SHA-256: `b06f51954320d247853fa68296e3cc8cf6edc4e70d6a911f8885f5c67ae64532`
 
-Sources: [`packages/patent/patent-teams/src/event-types.ts:91`](../packages/patent/patent-teams/src/event-types.ts)
+Sources: [`packages/patent/patent-teams/src/event-types.ts:92`](../packages/patent/patent-teams/src/event-types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7087,6 +7095,27 @@ One of:
 SHA-256: `8decd4949d9ee4adccbe0b436abac75d5bf1a9bced2fd142866bdc5ff122833d`
 
 Array of [`SystemPromptSectionState`](#persistence-type-sha256-5b7abd24d8a133e7d43f7d8a5824e841233f57ddd2288d9923d3443ffa245e16).
+
+<a id="persistence-type-sha256-527ab551f911ec7f2575b4082ee666e7f771a8af9cdc2eea66cc8ebdbcb0043d"></a>
+
+<a id="persistence-type-packagespatentpatent-teamssrctypeststaskstatus"></a>
+
+<a id="persistence-type-taskstatus"></a>
+
+### `TaskStatus`
+
+SHA-256: `527ab551f911ec7f2575b4082ee666e7f771a8af9cdc2eea66cc8ebdbcb0043d`
+
+Sources: [`packages/patent/patent-teams/src/types.ts:12`](../packages/patent/patent-teams/src/types.ts)
+
+One of:
+
+- `"cancelled"`
+- `"claimed"`
+- `"completed"`
+- `"failed"`
+- `"in_progress"`
+- `"pending"`
 
 <a id="persistence-type-sha256-dfce5db4aa42b7ebe0bb79eca92553587287e18c06b9eba85cbfb9d332e26acd"></a>
 
@@ -11839,33 +11868,33 @@ SHA-256: `85631eca17553f2b7d209edc198f285f106a01eff88220cdda729513595d5b4c`
 | `time` | required | `number` |
 | `type` | required | `"patent-teams/task-created"` |
 
-<a id="persistence-type-sha256-3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901"></a>
+<a id="persistence-type-sha256-6e08a399cd98802ad1cd259062742f41b4c93ec50a498747695e35a1a93dd53e"></a>
 
 <a id="persistence-type-eventpatent-teamstask-gated"></a>
 
 ### `{ type: "patent-teams/task-gated" }`
 
-SHA-256: `3d1ab8c89ef520421ac34fc7ddd7317c096ac07ba415f4aa900c76eaa92f9901`
+SHA-256: `6e08a399cd98802ad1cd259062742f41b4c93ec50a498747695e35a1a93dd53e`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`PatentTeamsTaskGatedData`](#persistence-type-sha256-72cd9e87dd75ed665b46a39f5d41bef13088285494d7ae1a610544e79fcfd0b0) |
+| `data` | required | [`PatentTeamsTaskGatedData`](#persistence-type-sha256-e1cee54c0aadee8e4b93f3ac3195c17406d8adb18956f5387effe0e3739379ff) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |
 | `type` | required | `"patent-teams/task-gated"` |
 
-<a id="persistence-type-sha256-98d71d18d263fbc1a38e1a314d243e4bcb350b11f419f31c0c42c0a03d1adc09"></a>
+<a id="persistence-type-sha256-7c51fc5571bdc2a9edf13afe01abcada7861a1ef484651ab31d9cdd03ba21c99"></a>
 
 <a id="persistence-type-eventpatent-teamstask-updated"></a>
 
 ### `{ type: "patent-teams/task-updated" }`
 
-SHA-256: `98d71d18d263fbc1a38e1a314d243e4bcb350b11f419f31c0c42c0a03d1adc09`
+SHA-256: `7c51fc5571bdc2a9edf13afe01abcada7861a1ef484651ab31d9cdd03ba21c99`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`PatentTeamsTaskUpdatedData`](#persistence-type-sha256-a50646e30dcbdfd8494b8074ae84a645db451170dcebc60959db4eb611fb72ab) |
+| `data` | required | [`PatentTeamsTaskUpdatedData`](#persistence-type-sha256-1b94cae9a462b9104353fb150be4710c9e7af7eded41ebe4716c54050e8207a9) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |

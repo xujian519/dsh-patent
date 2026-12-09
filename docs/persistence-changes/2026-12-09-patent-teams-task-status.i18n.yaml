@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-09-patent-teams-task-status.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-09-patent-teams-task-status.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-09-patent-teams-task-status:
+  en: a3f17696e861e773
+  zh: 57068740f1a59ca2
+/2026-12-09-patent-teams-task-status/summary:
+  en: eb540b52a7c16adc
+  zh: 4bb30b44f05606b7
+/2026-12-09-patent-teams-task-status/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-09-patent-teams-task-status/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-09-patent-teams-task-status/compatibility:
+  en: bb48c07ff7aa0ae1
+  zh: d4398c5413583f9c
+/2026-12-09-patent-teams-task-status/verification:
+  en: a87446777ddf46df
+  zh: d9323f50400d8f5e
+/2026-12-09-patent-teams-task-status/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

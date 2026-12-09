@@ -11,11 +11,11 @@ It is published for internal installation testing. New versions are installed by
 shasum -a 256 -c deepseek-harness-<version>-mac-arm64-unsigned.zip.sha256
 ```
 
-3. Unpack the archive and move `DeepSeek Harness.app` into `/Applications`.
+3. Unpack the archive and move `DSH Patent.app` into `/Applications`.
 4. Clear the quarantine attribute macOS adds to downloaded applications, or approve the application once in **System Settings → Privacy & Security** with **Open Anyway**:
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/DeepSeek Harness.app"
+xattr -dr com.apple.quarantine "/Applications/DSH Patent.app"
 ```
 
 The application is signed ad-hoc, so the system reports that it cannot be verified rather than that it is damaged. Opening it from the shortcut menu does not always offer this approval on current macOS versions; use the System Settings path above when it does not.

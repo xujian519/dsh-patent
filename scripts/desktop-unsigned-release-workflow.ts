@@ -36,6 +36,7 @@ export interface ReleaseJob {
 
 /** The subset of a desktop unsigned-release workflow both lanes declare. */
 export interface ReleaseWorkflow {
+  env?: Record<string, string>
   on: { workflow_dispatch: { inputs: Record<string, { type?: string; required?: boolean; default?: unknown }> } }
   permissions: Record<string, string>
   concurrency: { group: string; 'cancel-in-progress': boolean }

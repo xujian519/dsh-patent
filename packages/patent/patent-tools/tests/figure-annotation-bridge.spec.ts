@@ -639,6 +639,63 @@ describe('specification link findings', () => {
     })
   })
 
+  it('records a repeated same-name mention in one paragraph once', () => {
+    const findings = findSpecLinkFindings({
+      specification: '# 说明书\n\n## 具体实施方式\n\n壳体12与壳体12相连，底座2固定连接。\n',
+      pdir: buildPdir(),
+      figureId: FIGURE,
+    })
+    expect(findings.filter(finding => finding.kind === 'name-mismatch')).toHaveLength(0)
+  })
+
+  it('compares every paragraph, not only the first mention of a numeral', () => {
+    // 首次命中名称正确、后段写成另一名称：只比首次会把后段的不一致漏掉。
+    const findings = findSpecLinkFindings({
+      specification: [
+        '# 说明书',
+        '',
+        '## 具体实施方式',
+        '',
+        '壳体12与底座2固定连接。',
+        '',
+        '上盖12固定在底座2上。',
+      ].join('\n'),
+      pdir: buildPdir(),
+      figureId: FIGURE,
+    })
+    const mismatches = findings.filter(finding => finding.kind === 'name-mismatch')
+    expect(mismatches).toHaveLength(1)
+    expect(mismatches[0]?.locator).toMatchObject({ numeral: '12', name: '上盖', paragraph: '具体实施方式#2' })
+  })
+
+  it('reports a duplicate numeral inside the figure instead of silently replacing the first part', () => {
+    const base = buildPdir()
+    const duplicateId = 'comp-dup' as (typeof base.figures)[number]['components'][number]
+    const pdir: PdirSemantic = {
+      document: {
+        ...base.document,
+        components: [...base.document.components, {
+          id: duplicateId,
+          name: '上盖',
+          numeral: '12',
+          kind: 'structure',
+          evidence: [],
+        }],
+      },
+      figures: base.figures.map(figure => ({
+        ...figure,
+        components: [...figure.components, duplicateId],
+      })),
+    }
+    const findings = findSpecLinkFindings({
+      specification: '# 说明书\n\n## 具体实施方式\n\n壳体12与底座2固定连接。\n',
+      pdir,
+      figureId: FIGURE,
+    })
+    expect(findings.find(finding => finding.kind === 'numeral-duplicate-in-figure')?.locator)
+      .toMatchObject({ numeral: '12', name: '上盖', figureNumber: 1 })
+  })
+
   it('leaves the specification untouched', () => {
     const specification = '# 说明书\n\n## 具体实施方式\n\n壳体12与底座2固定连接。\n'
     const before = specification
@@ -888,6 +945,15 @@ describe('annotation bridge edge cases', () => {
       }],
     }
     expectPatchRejected(nonFinite, artifact, buildGeometry(), /有限毫米坐标/)
+    const outsideCanvas: AnnotationPatch = {
+      ...missing,
+      ops: [{
+        op: 'move-annotation',
+        annotationId: ANNOTATION,
+        to: { viewId: VIEW, positionHintMm: { xMm: 9_999, yMm: 1 } },
+      }],
+    }
+    expectPatchRejected(outsideCanvas, artifact, buildGeometry(), /越出画布/)
   })
 })
 

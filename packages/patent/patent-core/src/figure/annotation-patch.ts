@@ -98,6 +98,7 @@ export type SpecLinkFinding = {
   readonly kind:
     | 'numeral-missing-in-spec'
     | 'numeral-missing-in-figure'
+    | 'numeral-duplicate-in-figure'
     | 'name-mismatch'
     | 'figure-ref-mismatch'
     | 'caption-purpose-mismatch'

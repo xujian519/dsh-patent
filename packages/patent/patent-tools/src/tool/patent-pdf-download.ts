@@ -285,6 +285,26 @@ async function fileSizeMatches(path: string, expectedSize: number): Promise<bool
 }
 
 /**
+ * 磁盘文件与 MANIFEST 条目一致才算命中续传。
+ *
+ * 只看大小会把同尺寸的另一份 PDF 当成同一篇：条目记录了 `sha1` 时必须再比摘要，
+ * 旧条目没有摘要时保持大小判定。
+ * @param path - MANIFEST 记录的落盘路径。
+ * @param entry - 该篇的续传条目。
+ * @returns 文件存在且大小、摘要都与记录一致时为 true。
+ */
+async function fileMatchesEntry(path: string, entry: PatentManifestEntry): Promise<boolean> {
+  if (entry.size === undefined) return false
+  if (!(await fileSizeMatches(path, entry.size))) return false
+  if (entry.sha1 === undefined) return true
+  try {
+    return (await sha1OfFile(path)) === entry.sha1
+  } catch {
+    return false
+  }
+}
+
+/**
  * 加载 MANIFEST。按 patent 键去重（append 式积累的重复行最后一条 wins）；
  * 损坏行容忍跳过，文件不存在返回空。
  */
@@ -623,7 +643,7 @@ export function createPatentPdfDownloadTool(deps: PatentPdfDownloadDeps): ToolDe
         pending = []
         for (const patent of patents) {
           const entry = manifest.get(patent)
-          if (entry?.path && entry.size !== undefined && (await fileSizeMatches(entry.path, entry.size))) {
+          if (entry?.path && (await fileMatchesEntry(entry.path, entry))) {
             skipped.push(resumedDownloadItem(patent, entry, entry.path))
           } else {
             pending.push(patent)

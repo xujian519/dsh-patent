@@ -94,6 +94,13 @@ describe('auditFilingDraft', () => {
     expect(violations.map(violation => violation.rule)).toContain('figure_number_spacing')
   })
 
+  it('实用新型草案没有附图时拒绝成文', () => {
+    // 预检不把 draft.patentType 交给形式规则时，「实用新型必须附图」规则永远不可达。
+    const draft = specDraft({ patentType: 'utility_model', figureFiles: [] })
+    const rules = auditFilingDraft(draft).map(violation => violation.rule)
+    expect(rules).toContain('utility_model_drawings')
+  })
+
   it('拒绝正文出现项目符号以外的规定外标题', () => {
     const draft = specDraft()
     draft.sections.summary = [{ kind: 'paragraph', text: '要解决的技术问题' }]

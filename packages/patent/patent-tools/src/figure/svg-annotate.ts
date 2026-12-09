@@ -52,11 +52,14 @@ export const DEFAULT_SVG_MAX_BYTES = 2_000_000
 const LEADER_GROUP_PATTERN = /<g\b[^>]*\bid="leader-lines"[^>]*>[\s\S]*?<\/g>/g
 
 /**
- * 文本末尾由本模块写入的内嵌标号：括号内为含阿拉伯数字的标号词（`20`、
- * `S101`、`A-1`），允许标号两侧空白。纯文字括号（如「(优选)」「(A)」）
- * 不是标号，保留原样，避免误删组件名称。
+ * 文本末尾由本模块写入的内嵌标号：括号前必须有空白，括号内为含阿拉伯数字的标号词
+ * （`20`、`S101`、`A-1`）。
+ *
+ * 本模块插入的形态总是「 (numeral)」；名称自带的括号紧贴文字（如
+ * 「通讯模块(RS485)」），不能当成既有标号剥离，否则重跑会吞掉部件名的一部分。
+ * 纯文字括号（「(优选)」「(A)」）同样保留。
  */
-const EMBEDDED_NUMERAL_PATTERN = /\s*\(\s*(?=[A-Za-z0-9._\-/]*[0-9])[A-Za-z0-9._\-/]+\s*\)\s*$/
+const EMBEDDED_NUMERAL_PATTERN = /\s+\(\s*(?=[A-Za-z0-9._\-/]*[0-9])[A-Za-z0-9._\-/]+\s*\)\s*$/
 
 /**
  * 移除引线模式此前写入的标号组，使同一 SVG 可重复标注。
@@ -177,10 +180,38 @@ export function assertAnnotationInput(
 }
 
 /**
+ * 在文本内容中选匹配的参考：最长 label 优先，长度相同取传入顺序靠前者。
+ *
+ * 子串匹配下短名会包含在长名里（「支架」与「支架座」）；取首命中会把长名组件
+ * 错标成短名的标号。标注与引线两条通路共用本判据。
+ * @param content - 已小写化的可见文本。
+ * @param references - 带 `label` 的参考列表。
+ * @returns 命中的参考下标；都不匹配时 undefined。
+ */
+export function longestReferenceMatch(
+  content: string,
+  references: readonly { readonly label: string }[],
+): number | undefined {
+  let hit: number | undefined
+  let hitLength = 0
+  for (let i = 0; i < references.length; i += 1) {
+    const label = (references[i] as { readonly label: string }).label.trim().toLowerCase()
+    if (!content.includes(label)) continue
+    if (label.length > hitLength) {
+      hit = i
+      hitLength = label.length
+    }
+  }
+  return hit
+}
+
+/**
  * 在 SVG 文本元素的匹配文本末尾追加参考标号。
  *
- * 每个 `<text>` 元素至多命中一个参考（按 references 传入顺序取首个匹配），
- * 同一个参考可命中多个文本元素（同一组件在图内多处出现时同号标注）。
+ * 每个 `<text>` 元素至多命中一个参考，取匹配到的**最长** label（长度相同取传入
+ * 顺序靠前者）：同时命中「支架」与「支架座」时应标注更具体的部件，否则短名先
+ * 出现会把「支架座」错标成「支架」的标号。同一个参考可命中多个文本元素（同一
+ * 组件在图内多处出现时同号标注）。
  * 重跑幂等：先移除上一次写入的引线组，命中文本尾部的既有标号被替换而非叠加。
  * @param svgText - 原始 SVG 文本（Graphviz 输出或同结构 SVG）。
  * @param references - 参考标号列表。
@@ -205,14 +236,7 @@ export function annotateSvg(
     /* v8 ignore start -- the regex group always matches (empty text allowed); ?? guards only against hypothetical undefined */
     const content = textElementContent(match[1] ?? '').toLowerCase()
     /* v8 ignore stop */
-    let hit: number | undefined
-    for (let i = 0; i < references.length; i += 1) {
-      const ref = references[i] as SvgAnnotateReference
-      if (content.includes(ref.label.trim().toLowerCase())) {
-        hit = i
-        break
-      }
-    }
+    const hit = longestReferenceMatch(content, references)
     if (hit === undefined) {
       result += source.slice(cursor, match.index + whole.length)
       cursor = match.index + whole.length

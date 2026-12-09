@@ -2921,9 +2921,6 @@
     "f1c10e011816852c8254e8fa409780e2165fc527329c8ef516bda4a520d47ff9": 1,
     "fc237db0ee1e746876546483696c5d9e6e07a2a5b3f537e32cd1447a23b6a33e": 1
   },
-  "packages/patent/patent-tools/src/figure/artifact.ts": {
-    "c4971aa10b6e46198b07a78e8bf30418a12361173f3ceca1722dc2028cd10816": 1
-  },
   "packages/patent/patent-tools/src/figure/compliance.ts": {
     "038efef5eec78a1bc94182b365b5459fdb6d1ee0c21f213693aac5d41b0db540": 1,
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
@@ -2965,9 +2962,6 @@
   },
   "packages/patent/patent-tools/src/figure/vector-figure-build.ts": {
     "ae2cf923925b1d146e81abf203c7b7ac9418d87715a450bc39b1a28274df168b": 1
-  },
-  "packages/patent/patent-tools/src/figure/verification.ts": {
-    "c4971aa10b6e46198b07a78e8bf30418a12361173f3ceca1722dc2028cd10816": 1
   },
   "packages/patent/patent-tools/src/tool/add-patent-figure-references.ts": {
     "a45b722e2a5b564eb4fa044136c4239bd77c63630ac134755d7f5c1f36306c1e": 1

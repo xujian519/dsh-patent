@@ -93,6 +93,9 @@ describe('buildVectorFigure 曲线图', () => {
     expect(() => buildVectorFigure('plot', {
       plot: { ...plot, series: [{ points: [[0, 1]] }], x_range: [Number.NaN] },
     })).toThrow(/x_range必须是两个有限数/)
+    expect(() => buildVectorFigure('plot', {
+      plot: { ...plot, series: [{ points: [[0, 1], [5, 2]] }], x_range: [0, 2] },
+    })).toThrow(/xRange \[0, 2\] 未覆盖数据范围/)
   })
 })
 

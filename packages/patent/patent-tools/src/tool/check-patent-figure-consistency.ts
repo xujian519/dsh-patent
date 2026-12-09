@@ -22,7 +22,7 @@ export type CheckPatentFigureConsistencyInput = {
   /** 各图的标记清单（图号 + 该图识别出的标记与名称）。 */
   figures: readonly {
     figure_number: number
-    components: readonly { ref_number: string; name?: string | undefined }[]
+    components: readonly { refNumber: string; name?: string | undefined }[]
   }[]
   /** 权利要求书或说明书正文；给出时核对其中引用的标记是否都在图中出现。 */
   claim_context?: string | undefined

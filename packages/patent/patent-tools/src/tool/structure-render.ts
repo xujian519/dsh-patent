@@ -331,17 +331,20 @@ export function describeStructureFigures(args: {
   return { figureDescription, numeralText }
 }
 
+/** 一个视图的落版结果：视图 SVG 路径 + 落版摘要。 */
+export type StructureViewLayout = SubmissionLayout & { readonly path: string }
+
 /**
  * 落版：给定目标法域时把每个视图 SVG 落到该法域幅面，并按 fit_to_page 决定是否改写画布。
  * 页码由文档层承载，落版结果中的 `sheetNumber` 固定为空字符串。
  * @param args - the resolved run parameters, the rendered figures, and the warning sink.
- * @returns the layout of the last placed view; undefined without target_office.
+ * @returns one entry per placed view; undefined without target_office.
  */
 export async function applyStructureLayout(args: {
   run: StructureRun
   figures: readonly StructureFigureView[]
   warnings: string[]
-}): Promise<SubmissionLayout | undefined> {
+}): Promise<StructureViewLayout[] | undefined> {
   const { input, cwd } = args.run
   const legacy: {
     sheet_number?: boolean | undefined
@@ -359,7 +362,7 @@ export async function applyStructureLayout(args: {
   if (office === undefined) return undefined
   const profile = officeProfile(office)
   const caption = resolveFigureCaption(input, { profile, tool: 'generate_structure_figure' })
-  let layout: SubmissionLayout | undefined
+  const layouts: StructureViewLayout[] = []
   for (const figure of args.figures) {
     for (const viewPath of figure.paths) {
       const viewSvg = await readFile(resolve(cwd, viewPath), 'utf8')
@@ -386,7 +389,8 @@ export async function applyStructureLayout(args: {
       args.warnings.push(...page.warnings.map(w => `落版：${w}`))
       args.warnings.push(...submissionRotationWarnings(profile, args.run.rotateDeg).map(w => `落版：${w}`))
       if (input.fit_to_page ?? true) await writeFile(resolve(cwd, viewPath), page.svg, 'utf8')
-      layout = {
+      layouts.push({
+        path: viewPath,
         office: profile.office,
         pageScale: page.metrics.pageScale,
         placedWidthMm: page.metrics.placedWidthMm,
@@ -397,10 +401,10 @@ export async function applyStructureLayout(args: {
         /* v8 ignore stop */
         ...(caption === undefined ? {} : { caption }),
         sheetNumber: '',
-      }
+      })
     }
   }
-  return layout
+  return layouts
 }
 
 

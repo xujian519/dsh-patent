@@ -232,6 +232,45 @@ describe('workbench_link_patent_case', () => {
     }
   })
 
+  it('resolveBaseUrl 每次请求时读取：web 服务晚于插件加载也能用', async () => {
+    const sim = new WorkbenchSim()
+    const urls: string[] = []
+    const server: { port?: number } = {}
+    const tool = createWorkbenchLinkPatentCaseTool({
+      resolveBaseUrl: () => (server.port === undefined ? undefined : `http://127.0.0.1:${String(server.port)}`),
+      caseRoot: '/cases',
+      fetchJson: (url, init) => {
+        urls.push(url)
+        return sim.fetchJson(url, init)
+      },
+      readMatterLog: async () => null,
+    })
+    // 服务尚未挂载：fail loud，不猜一个端口。
+    await expect(tool.execute({ caseNumber: 'CN1' }, exec)).rejects.toThrow(/基址不可用/)
+    expect(urls).toEqual([])
+    server.port = 4310
+    await tool.execute({ caseNumber: 'CN1' }, exec)
+    expect(urls[0]?.startsWith('http://127.0.0.1:4310/api/workbench/dictionaries')).toBe(true)
+  })
+
+  it('请求之间服务消失时 fail loud，不用空基址拼 URL', async () => {
+    const sim = new WorkbenchSim()
+    const server: { port?: number } = { port: 4310 }
+    let calls = 0
+    const tool = createWorkbenchLinkPatentCaseTool({
+      resolveBaseUrl: () => (server.port === undefined ? undefined : `http://127.0.0.1:${String(server.port)}`),
+      caseRoot: '/cases',
+      fetchJson: (url, init) => {
+        calls += 1
+        // 第一次请求后服务消失：后续调用不得把 undefined 拼进 URL。
+        if (calls === 1) delete server.port
+        return sim.fetchJson(url, init)
+      },
+      readMatterLog: async () => null,
+    })
+    await expect(tool.execute({ caseNumber: 'CN1' }, exec)).rejects.toThrow(/基址不可用/)
+  })
+
   it('dryRun computes the projection without a single write call', async () => {
     const sim = new WorkbenchSim()
     const value = await makeTool(sim, LOG_L1_DONE_L2_DOING).execute({ caseNumber: 'CN1', dryRun: true }, exec) as WorkbenchLinkPatentCaseOutput

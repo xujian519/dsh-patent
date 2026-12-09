@@ -18,6 +18,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/freecad-renderer
  */
 
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -105,14 +106,27 @@ export type FreeCadProbeOptions = {
   probeTimeoutMs: number
 }
 
-/** 渲染脚本临时文件名（写入 outputDir，与 SVG/manifest 同目录）。 */
-const STRUCTURE_RENDER_SCRIPT_FILENAME = '.freecad-structure-render.py'
+/** 渲染脚本临时文件名前缀（写入 outputDir，按次唯一化后与 SVG/manifest 同目录）。 */
+const STRUCTURE_RENDER_SCRIPT_FILENAME = '.freecad-structure-render'
 
-/** 剖切几何脚本临时文件名（写入 outputDir）。 */
-const SECTION_RENDER_SCRIPT_FILENAME = '.freecad-section-render.py'
+/** 剖切几何脚本临时文件名前缀（写入 outputDir）。 */
+const SECTION_RENDER_SCRIPT_FILENAME = '.freecad-section-render'
 
-/** 剖面线脚本临时文件名（写入 outputDir）。 */
-const HATCH_RENDER_SCRIPT_FILENAME = '.freecad-hatch-render.py'
+/** 剖面线脚本临时文件名前缀（写入 outputDir）。 */
+const HATCH_RENDER_SCRIPT_FILENAME = '.freecad-hatch-render'
+
+/**
+ * 本次渲染的脚本路径。
+ *
+ * 同一交付目录可能同时跑结构投影、剖切几何与剖面线三条链路（或多张图）；固定
+ * 文件名会让后启动的渲染覆盖前一个仍在执行的脚本，并在结束时把它删掉。
+ * @param outputDir - 交付目录。
+ * @param prefix - 链路脚本名前缀。
+ * @returns 唯一的脚本绝对路径。
+ */
+function uniqueScriptPath(outputDir: string, prefix: string): string {
+  return join(outputDir, `${prefix}-${randomUUID()}.py`)
+}
 
 /** 子进程 HOME/临时目录名（写入 outputDir 内，隔离 FreeCAD 副作用；两条链路共用）。 */
 const FREECAD_HOME_DIRNAME = '.freecad-home'
@@ -216,7 +230,7 @@ type FreeCadScriptRequest = {
   tool: string
   /** 输出目录绝对路径（渲染器负责创建）。 */
   outputDir: string
-  /** 脚本文件名（写入输出目录）。 */
+  /** 脚本文件名前缀；执行时按次唯一化后写入输出目录。 */
   scriptFilename: string
   /** 脚本执行成功时应存在的产物文件名。 */
   artifactFilename: string
@@ -252,8 +266,8 @@ async function runFreeCadScript(
   script: string,
   options: FreeCadRenderOptions,
 ): Promise<{ ok: true } | { ok: false; code: FreeCadScriptErrorCode; error: string }> {
-  const homeDir = join(request.outputDir, FREECAD_HOME_DIRNAME)
-  const scriptPath = join(request.outputDir, request.scriptFilename)
+  const homeDir = `${join(request.outputDir, FREECAD_HOME_DIRNAME)}-${randomUUID()}`
+  const scriptPath = uniqueScriptPath(request.outputDir, request.scriptFilename)
   const artifactPath = join(request.outputDir, request.artifactFilename)
   try {
     mkdirSync(request.outputDir, { recursive: true })

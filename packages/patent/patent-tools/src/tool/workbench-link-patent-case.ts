@@ -105,6 +105,11 @@ export type WorkbenchLinkPatentCaseOutput = {
 export interface WorkbenchLinkPatentCaseDeps {
   /** Workbench API base, e.g. `http://127.0.0.1:3080`; absent → setup failure. */
   baseUrl?: string
+  /**
+   * 晚绑定地解析基址（生产从 `ctx.get('webServer')` 取本进程端口）：web 服务可能
+   * 在本插件之后加载，apply 时求值会永久冻结为 undefined。`baseUrl` 优先。
+   */
+  resolveBaseUrl?: () => string | undefined
   /** Directory holding `<案号>/` case directories; required. */
   caseRoot: string
   /** JSON-over-HTTP seam (tests inject a stub). Must forward `init.signal` to its transport. */
@@ -175,12 +180,26 @@ function expectTask(json: unknown, what: string): WireTask {
 type LinkSeams = {
   /** Workbench API base; absent → setup failure. */
   baseUrl?: string
+  /** 晚绑定基址读取（见 {@link WorkbenchLinkPatentCaseDeps.resolveBaseUrl}）。 */
+  resolveBaseUrl?: () => string | undefined
   /** Directory holding `<案号>/` case directories. */
   caseRoot: string
   /** One workbench API call with the request deadline applied (see the factory's `call`). */
   call: <T>(signal: AbortSignal, path: string, init?: { method?: string; body?: unknown }, what?: string) => Promise<T>
   /** Matter-log reader seam. */
   readMatterLog: (caseDir: string) => Promise<string | null>
+}
+
+/**
+ * 解析工作台基址：显式配置优先，其次晚绑定的服务读取。
+ * @param seams - 工具 deps 或已解析的 seams。
+ * @returns 基址；两者都缺省时 undefined。
+ */
+function resolveBaseUrl(seams: {
+  readonly baseUrl?: string
+  readonly resolveBaseUrl?: () => string | undefined
+}): string | undefined {
+  return seams.baseUrl ?? seams.resolveBaseUrl?.()
 }
 
 /** One link run: the validated input, the seams, and the caller's cancellation signal. */
@@ -217,7 +236,7 @@ function resolveLinkRun(args: unknown, exec: Pick<ToolRunContext, 'signal'>, sea
     || input.caseNumber.includes('\\') || input.caseNumber.includes('\0')) {
     throw new PatentToolError('invalid_tool_input', `caseNumber 必须是单个案件目录名（不含路径分隔符）：${input.caseNumber}`)
   }
-  if (seams.baseUrl === undefined) {
+  if (resolveBaseUrl(seams) === undefined) {
     throw new PatentToolError('setup_required', '工作台 API 基址不可用：web 服务未运行或未配置 workbenchBaseUrl（dsh web profile 内自动取本进程端口）')
   }
   const caseRoot = (input.caseRoot ?? seams.caseRoot).trim()
@@ -424,9 +443,14 @@ export function createWorkbenchLinkPatentCaseTool(deps: WorkbenchLinkPatentCaseD
       ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(WORKBENCH_REQUEST_TIMEOUT_MS)]),
     }
+    // 每次请求时解析：web 服务晚于插件加载时仍能取到；运行中消失则 fail loud。
+    const baseUrl = resolveBaseUrl(deps)
+    if (baseUrl === undefined) {
+      throw new PatentToolError('setup_required', '工作台 API 基址不可用：web 服务未运行或未配置 workbenchBaseUrl')
+    }
     let response: { status: number; json: unknown }
     try {
-      response = await fetchJson(`${deps.baseUrl}${path}`, request)
+      response = await fetchJson(`${baseUrl}${path}`, request)
     } catch (error) {
       if (signal.aborted) throw new PatentToolError('tool_aborted', 'workbench_link_patent_case aborted')
       throw new PatentToolError('tool_execution_failed', `工作台 API ${what} 请求失败：${error instanceof Error ? error.message : String(error)}`)
@@ -481,6 +505,7 @@ export function createWorkbenchLinkPatentCaseTool(deps: WorkbenchLinkPatentCaseD
     },
     execute: (args, exec) => linkPatentCase(args, exec, {
       ...(deps.baseUrl === undefined ? {} : { baseUrl: deps.baseUrl }),
+      ...(deps.resolveBaseUrl === undefined ? {} : { resolveBaseUrl: deps.resolveBaseUrl }),
       caseRoot: deps.caseRoot,
       call,
       readMatterLog,

@@ -299,6 +299,21 @@ describe('buildPlotDiagram 校验', () => {
     }
   })
 
+  it('显式范围未覆盖数据时抛 invalid_input，不把点画到轴外', () => {
+    expect(() => buildPlotDiagram({
+      series: [{ points: [[0, 0], [120, 1]] }],
+      xLabel: '温度',
+      yLabel: '时间',
+      xRange: [0, 100],
+    })).toThrow(/未覆盖数据范围/)
+    expect(() => buildPlotDiagram({
+      series: [{ points: [[0, -5], [10, 1]] }],
+      xLabel: '温度',
+      yLabel: '时间',
+      yRange: [0, 10],
+    })).toThrow(/yRange.*未覆盖数据范围/)
+  })
+
   it('xRange 非递增或含非有限数时抛 invalid_input', () => {
     const ranges: [number, number][] = [[5, 5], [10, 0], [Number.NaN, 1], [0, Number.POSITIVE_INFINITY]]
     for (const range of ranges) {

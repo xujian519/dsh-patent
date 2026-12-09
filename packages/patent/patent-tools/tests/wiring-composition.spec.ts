@@ -46,6 +46,7 @@ import type { PatentWikiSearchDeps } from '../src/tool/patent-wiki-search.ts'
 import type { PatentLegalStatusDeps } from '../src/tool/patent-legal-status.ts'
 import type { PatentMetadataDeps } from '../src/tool/patent-metadata.ts'
 import type { PatentSearchDeps } from '../src/tool/patent-search.ts'
+import type { WorkbenchLinkPatentCaseDeps } from '../src/tool/workbench-link-patent-case.ts'
 import type { FigureIndexEntry } from '../src/figure/index-store.ts'
 
 /**
@@ -72,6 +73,7 @@ const mock = vi.hoisted(() => ({
   recordReview: [] as RecordFigureReviewDeps[],
   noteDirs: [] as string[],
   chemistry: [] as RecognizeChemicalStructureDeps[],
+  workbench: [] as WorkbenchLinkPatentCaseDeps[],
 }))
 
 vi.mock('../src/tool/patent-search.ts', async (importOriginal) => {
@@ -217,6 +219,17 @@ vi.mock('../src/tool/knowledge-note-file-writer.ts', async (importOriginal) => {
   }
 })
 
+vi.mock('../src/tool/workbench-link-patent-case.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/workbench-link-patent-case.ts')>()
+  return {
+    ...actual,
+    createWorkbenchLinkPatentCaseTool: (deps: WorkbenchLinkPatentCaseDeps) => {
+      mock.workbench.push(deps)
+      return actual.createWorkbenchLinkPatentCaseTool(deps)
+    },
+  }
+})
+
 vi.mock('../src/tool/patent-workflow-run.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/tool/patent-workflow-run.ts')>()
   return {
@@ -314,6 +327,7 @@ afterEach(async () => {
   delete process.env.DSH_GRAPHVIZ_DOT
   mock.noteDirs.length = 0
   mock.chemistry.length = 0
+  mock.workbench.length = 0
   vi.restoreAllMocks()
 })
 
@@ -733,11 +747,16 @@ describe('registerPatentTools 显式部署配置', () => {
       .toMatchObject({ ok: false })
   })
 
-  it('webServer 端口作为 workbench 基址缺省；显式 baseUrl 优先', async () => {
+  it('webServer 端口在解析时读取；显式 baseUrl 优先', async () => {
+    // web 服务未挂载：基址解析为 undefined，工具执行时 fail loud。
+    await mount({})
+    expect(mock.workbench.at(-1)?.resolveBaseUrl?.()).toBeUndefined()
     await mount({}, { webServerPort: 4_310 })
-    await mount({ workbenchBaseUrl: 'http://explicit.example' })
-    // 注册本身即完成分支求值；工具仍在注册表中。
-    expect(mock.figures.length).toBeGreaterThanOrEqual(2)
+    // 晚绑定：apply 时不采样端口，工具执行时再读服务。
+    expect(mock.workbench.at(-1)?.baseUrl).toBeUndefined()
+    expect(mock.workbench.at(-1)?.resolveBaseUrl?.()).toBe('http://127.0.0.1:4310')
+    await mount({ workbenchBaseUrl: 'http://explicit.example' }, { webServerPort: 4_310 })
+    expect(mock.workbench.at(-1)?.baseUrl).toBe('http://explicit.example')
   })
 })
 

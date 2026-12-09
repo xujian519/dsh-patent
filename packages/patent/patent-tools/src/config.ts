@@ -19,13 +19,16 @@ import type { FigureTargetOffice } from './figure/office-profile.ts'
 export interface Config {
   /**
    * LLM provider route for the LLM-consuming tools (claim_chart_build / workflow run / figure analysis).
-   * When this and `model` are unset, the route comes from the host `agentDefaultModel` selection.
+   * When this and `model` are unset, each call uses the calling Agent's current model, falling back to
+   * the host `agentDefaultModel` selection when the Agent names none. The fallback route is resolved per
+   * call, so a later model switch applies without a reload. `analyze_patent_figure` stays on its gated
+   * figure route instead, so its image-modality gate and the wire route cannot diverge.
    * Setting only this or only `model` fails plugin load instead of falling back silently.
    */
   provider?: string
   /**
-   * LLM model id for the LLM-consuming tools; resolved with `provider` and falling back to
-   * `agentDefaultModel`. Setting only one of the two fails plugin load.
+   * LLM model id for the LLM-consuming tools; resolved with `provider` as described above.
+   * Setting only one of the two fails plugin load.
    */
   model?: string
   /** Dedicated figure/image model route whose input modalities gate analyze_patent_figure. */

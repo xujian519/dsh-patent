@@ -85,8 +85,8 @@ Schemastery 配置，所有字段可选。
 
 | 键 | 类型 | 默认 | 含义 |
 | --- | --- | --- | --- |
-| `provider` | string | 未设置 → 部署默认路由 | LLM 消费工具（`patent_analysis_report`、`claim_chart_build`、`patent_workflow_run`、`flexible_plan`、`analyze_patent_figure`）的 provider 路由。`provider` 与 `model` 都未设置时，路由取自宿主 `agentDefaultModel` 服务（`currentSelection()`）；只有该服务也缺失时，调用才以 `setup_required` 报错。 |
-| `model` | string | 未设置 → 部署默认路由 | LLM 消费工具的模型 id；与 `provider` 一起按上述规则解析。 |
+| `provider` | string | 未设置 → Agent 模型，否则部署默认 | LLM 消费工具（`patent_analysis_report`、`claim_chart_build`、`patent_workflow_run`、`flexible_plan`、`analyze_patent_figure`）的 provider 路由。`provider` 与 `model` 都未设置时，每次调用使用调用方 Agent 的当前模型（`model.current()`），Agent 未指定时回退宿主 `agentDefaultModel` 服务（`currentSelection()`）；该回退在每次调用时解析，切换模型无需重载。`analyze_patent_figure` 保留其门控附图路由（Config.imageModel，否则加载时解析的本路由），使图片模态门禁与实际调用保持同一路由。只有两者都解析不到路由时，调用才以 `setup_required` 报错。 |
+| `model` | string | 未设置 → Agent 模型，否则部署默认 | LLM 消费工具的模型 id；与 `provider` 一起按上述规则解析。 |
 | `imageModel` | object | — | 专用附图/图片模型路由（`{ provider, model }`），其声明的输入模态用于门禁 `analyze_patent_figure`；未设置时回退到 `provider`/`model`。 |
 | `maxTokens` | number | — | LLM 消费工具的输出 token 上限（可选）；省略时用 provider 默认值。 |
 | `workflowStageBudget` | number | `29` | 单个内置工作流 manifest 允许声明的最大阶段数；超过即插件加载失败。披露链现有 30 个阶段，运行该链的部署把它设为 `32`；随包专利 preset 已配置。 |
@@ -140,7 +140,7 @@ Schemastery 配置，所有字段可选。
 
 有两项子进程预算保持固定、不做配置：SIGTERM→SIGKILL 升级宽限（3 秒），因为 `dsh-patent-data` 的 subprocess runner 与它共用，改一处就破坏收尾对称；单流输出上限（100 000 字节），因为它约束渲染器内存。导出的 `probeGraphviz`/`probeFreeCad` 由调用方自带超时（`DEFAULT_GRAPHVIZ_PROBE_TIMEOUT_MS`/`DEFAULT_FREECAD_PROBE_TIMEOUT_MS`）；插件自身不探测，因此没有可配置的探测预算。
 
-未设置 `provider` 与 `model` 时，LLM 消费工具使用宿主 `agentDefaultModel` 的选择——即部署默认路由，而不是会话用户所选模型；只有完全解析不到路由时才以 `setup_required` fail loud。知识类工具需要经 `patent-knowledge:install` 准备的 knowledge.db；缺失时 fail loud 并给出安装引导。
+未设置 `provider` 与 `model` 时，LLM 消费工具运行在调用方 Agent 的当前模型上，因此工具调用跟随会话正在使用的模型；只有 Agent 未指定模型时才回退宿主 `agentDefaultModel` 的选择。回退在每次调用开始时解析，因此之后切换模型或新挂载的 provider 无需重载插件即生效。`analyze_patent_figure` 是例外：它保留加载时解析的门控附图路由，使图片模态门禁与实际调用不会分叉。只有完全解析不到路由时才以 `setup_required` fail loud。知识类工具需要经 `patent-knowledge:install` 准备的 knowledge.db；缺失时 fail loud 并给出安装引导。
 
 <a id="model-experience"></a>
 ## Model Experience

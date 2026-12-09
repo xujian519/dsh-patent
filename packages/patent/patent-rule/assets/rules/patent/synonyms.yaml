@@ -1,6 +1,8 @@
 # 专利术语同义词组 — 确定性规则引擎的同义词扩展（移植自 Mady synonymMap）
-# 消费方：src/rule/runtime/synonym-engine.ts（matchKeyword 展开匹配）
-# 语义：关键词命中检查时，其同义词同样视为命中（如"新颖性"命中"新创性"）。
+# 消费方：structural_analysis 的纯字面 pattern（RuleEngine.patternMatches）按 key 精确
+#   匹配后展开变体；key 必须与规则 pattern 字面一致才生效，未被任何规则引用的条目
+#   （尚无规则使用的术语组）不产生判定效果。
+# 语义：某 pattern 命中时，其同义词同样视为命中（如「新颖性」命中「新创性」）。
 # 维护：只在确有中文专利实务变体时新增；宁少勿多。
 
 synonyms:

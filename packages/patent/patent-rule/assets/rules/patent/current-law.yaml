@@ -24,7 +24,7 @@ rules:
     phase: 输出
     severity: major
     action: warn
-    legalBasis: 民法典第188条：向人民法院请求保护民事权利的诉讼时效期间为三年
+    legalBasis: 专利法第七十四条：侵犯专利权的诉讼时效为三年，自专利权人或者利害关系人知道或者应当知道侵权行为之日起计算；民法典第188条为诉讼时效的一般规定
     basisKind: statute
     check:
       type: pattern_analysis

@@ -121,6 +121,18 @@ describe('merged rule assets', () => {
     expect(hits('第二条第二款所定义的实用新型，其保护客体为产品形状构造。', 'LAW-UM-SUBJECT-001')).toBe(true)
   })
 
+  it('basis text points at the norm each rule enforces', () => {
+    const { ruleSet } = loadPatentFullRuleSet()
+    const basisOf = (id: string): string => ruleSet.rules.find(rule => rule.id === id)?.legalBasis ?? ''
+    // 专利侵权时效有专门条款（专利法第七十四条）；只引民法典一般规定会丢掉
+    // 「自知道或应当知道侵权之日起算」这一专条口径。
+    expect(basisOf('LAW-TIMELIMIT-001')).toContain('第七十四条')
+    // 禁止编造案号的规则与侵犯专利权纠纷司法解释无关，依据应为执业规范。
+    const caseNumber = basisOf('X-REF-003')
+    expect(caseNumber).not.toContain('侵犯专利权纠纷')
+    expect(caseNumber).toContain('执业')
+  })
+
   it('merged bans fire on the vague/placeholder wording only', () => {
     const { ruleSet } = loadPatentFullRuleSet()
     const hits = (text: string, id: string): boolean =>

@@ -34,6 +34,35 @@ export type LoadFigureIndexResult = {
   warning?: string
 }
 
+/**
+ * 嵌套组件条目：跨图续号（按 `name` 查标号）与检索都直接读这些字段。
+ * 元素为 null 或缺字段时不能等到消费方 `.map` 才抛裸 TypeError。
+ * @param value - 磁盘 JSON 里的一个组件元素。
+ * @returns 形状符合 {@link FigureAnalysisResult} 的组件。
+ */
+function isIndexComponent(value: unknown): value is FigureAnalysisResult['components'][number] {
+  if (typeof value !== 'object' || value === null) return false
+  const component = value as Record<string, unknown>
+  return typeof component.refNumber === 'string'
+    && typeof component.name === 'string'
+    && typeof component.kind === 'string'
+    && typeof component.description === 'string'
+}
+
+/**
+ * 嵌套连接条目：字段形状与组件同理。
+ * @param value - 磁盘 JSON 里的一个连接元素。
+ * @returns 形状符合 {@link FigureAnalysisResult} 的连接。
+ */
+function isIndexConnection(value: unknown): value is FigureAnalysisResult['connections'][number] {
+  if (typeof value !== 'object' || value === null) return false
+  const connection = value as Record<string, unknown>
+  return typeof connection.source === 'string'
+    && typeof connection.target === 'string'
+    && typeof connection.kind === 'string'
+    && typeof connection.description === 'string'
+}
+
 function isFigureIndexEntry(value: unknown): value is FigureIndexEntry {
   if (typeof value !== 'object' || value === null) return false
   const entry = value as Partial<FigureIndexEntry>
@@ -46,9 +75,11 @@ function isFigureIndexEntry(value: unknown): value is FigureIndexEntry {
     analysis !== null &&
     typeof analysis.figureNumber === 'number' &&
     typeof analysis.figureType === 'string' &&
-    // 数组字段必须为数组：否则下游检索（components.map 等）会以裸 TypeError 崩溃
+    // 数组字段必须为数组，元素也必须符合结构：否则下游检索（components.map 等）会以裸 TypeError 崩溃
     Array.isArray(analysis.components) &&
+    analysis.components.every(isIndexComponent) &&
     Array.isArray(analysis.connections) &&
+    analysis.connections.every(isIndexConnection) &&
     Array.isArray(analysis.warnings) &&
     // figureFamily 可缺省（旧条目）；存在时必须为字符串，否则跨图续号按名称匹配会拿到非字符串键
     (analysis.figureFamily === undefined || typeof analysis.figureFamily === 'string') &&

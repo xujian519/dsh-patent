@@ -413,6 +413,26 @@ function summarize(results: PatentDownloadItem[], total: number): { total: numbe
 }
 
 /**
+ * 汇总模型可见告警：两条通道腿的告警，加上 record=true 时经 HTTP 通道取回、
+ * 没有页面截图的篇数说明。截图由浏览器通道产出，不把「开了记录」读成每篇都有证据。
+ * @param record - 本次调用是否要求截图留证。
+ * @param results - 最终逐篇结果。
+ * @param legWarnings - 通道腿已产生的告警。
+ * @returns 按来源顺序排列的告警。
+ */
+function collectRunWarnings(
+  record: boolean,
+  results: readonly PatentDownloadItem[],
+  legWarnings: readonly string[],
+): string[] {
+  const httpOnly = results.filter(item => item.status === 'ok' && item.method === 'http').length
+  return [
+    ...legWarnings,
+    ...(record && httpOnly > 0 ? [`record=true，但 ${httpOnly} 篇经 HTTP 通道取回，没有页面截图`] : []),
+  ]
+}
+
+/**
  * Stop a cancelled call before the next leg starts. The download seams report an
  * abort as a per-item failure, so without this check a cancelled call would keep
  * running the fallback and return a normal batch result.
@@ -694,7 +714,7 @@ export function createPatentPdfDownloadTool(deps: PatentPdfDownloadDeps): ToolDe
         results: allResults,
         summary,
         outputDir,
-        warnings: [...(egoResult.warnings ?? []), ...fallback.warnings],
+        warnings: collectRunWarnings(record, allResults, [...(egoResult.warnings ?? []), ...fallback.warnings]),
         ...(egoResult.recorded === undefined ? {} : { recorded: egoResult.recorded }),
       }
     },

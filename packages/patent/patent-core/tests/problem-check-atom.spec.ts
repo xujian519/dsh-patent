@@ -110,6 +110,8 @@ describe('problem-check atom', () => {
       state: { diff: '区别技术特征为：液冷管路；技术启示：无。' },
     })
     expect(out.problem_check_passed).toBe(false)
+    // 结构化标记告诉下游这是「没有判定对象」，而不是检出违规。
+    expect(out.problem_check_no_subject).toBe(true)
     expect(out.problem_check_violations).toEqual([])
     expect(out.problem_check_report).toContain('未提取到实际解决的技术问题')
     expect(out.problem_check_report).toContain('本次未执行')

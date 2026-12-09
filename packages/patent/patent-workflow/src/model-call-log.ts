@@ -20,6 +20,10 @@ import type { PatentAgent, PatentModelCallContext } from './types.ts'
  * tests) the port is returned unchanged, so a caller never has to branch on
  * session availability.
  *
+ * When the port supports rebinding and the Agent names a model, the call is
+ * routed through that selection first: the tool then runs on the model the
+ * session actually uses instead of a deployment default that may have moved.
+ *
  * The event is appended when the wrapped stream settles, including a provider
  * failure and a consumer that stops early. Those records carry `truncated` and
  * the text yielded so far. A stream that runs to completion omits `truncated`.
@@ -35,10 +39,12 @@ export function loggedPatentModel(
 ): PatentModelPort {
   if (agent === undefined) return port
   const { session } = agent
+  const selection = agent.model?.current()
+  const routed = selection === undefined ? port : port.withRoute?.(selection) ?? port
   // The port owns the request envelope, so the session identity goes through the
   // port's own rebinding: a wrapper that only forwarded requests could not stamp
   // a session id on calls the atoms build themselves.
-  const target = port.bindSession?.(session.id) ?? port
+  const target = routed.bindSession?.(session.id) ?? routed
   const route = target.route
   // Ordinal among the calls this wrapper serves, read at stream start: concurrent
   // callers (parallel stages of one run) may finish in another order than they
@@ -49,6 +55,7 @@ export function loggedPatentModel(
     async *stream(request, signal) {
       calls += 1
       const callSequence = calls
+      const callRoute = target.route
       const startedAt = performance.now()
       let output = ''
       let usage: PatentModelUsage | undefined
@@ -64,7 +71,7 @@ export function loggedPatentModel(
         session.append('patent/model-call', {
           callSite: context.callSite,
           ...(context.manifestId === undefined ? {} : { manifestId: context.manifestId }),
-          ...(route === undefined ? {} : { provider: route.provider, model: route.model }),
+          ...(callRoute === undefined ? {} : { provider: callRoute.provider, model: callRoute.model }),
           output,
           callSequence,
           ...(usage === undefined ? {} : { usage }),

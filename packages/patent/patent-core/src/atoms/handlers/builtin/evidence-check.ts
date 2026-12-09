@@ -801,9 +801,14 @@ export class EvidenceCheckHandler implements StageHandler {
           `- 未找到 state.${evidenceKey}；本阶段未核对证据形式、举证期限与关联性`,
           '限制说明：本原子只核对形式、举证期限与关联性；证据真实性、证明力以及公开内容的实质比对仍需人工复核。',
         ].join('\n'),
+        // 未执行必须落成待核项：只读过 passed 的下游会把它读成「已评估且无违规」。
         evidence_check_passed: true,
         evidence_check_violations: [],
-        evidence_check_pending: [],
+        evidence_check_pending: [{
+          code: 'EVID-NOT-RUN',
+          label: '-',
+          message: `未提供证据清单（state.${evidenceKey}），证据形式、举证期限与关联性均未评估`,
+        }],
       }
     }
     if (!Array.isArray(rawList)) {

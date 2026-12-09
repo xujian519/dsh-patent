@@ -256,6 +256,13 @@ describe('task attempt generation', () => {
   })
 })
 
+describe('state root resolution', () => {
+  it('uses an absolute state dir as-is and joins a relative one to the workspace', () => {
+    expect(stateRootOf('/workspace', '.patent-teams')).toBe('/workspace/.patent-teams')
+    expect(stateRootOf('/workspace', '/var/lib/dsh/patent-teams')).toBe('/var/lib/dsh/patent-teams')
+  })
+})
+
 describe('team directory persistence', () => {
   it('creates the inbox layout and round-trips the record', async () => {
     const root = await tmpRoot()

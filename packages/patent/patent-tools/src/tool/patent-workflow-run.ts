@@ -120,6 +120,13 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   /** Manifest-mode approved gates; a persisted interruption resumes from its recovery point. */
   approveStageIds?: string[]
   /**
+   * Continue a paused manifest run from its persisted recovery point without
+   * approval grants. The gate asks again: the approval service when
+   * `approveStageGates` is on, otherwise a fresh pause. Requires `caseId`;
+   * cannot be combined with `approveStageIds` or `artifacts`.
+   */
+  resumePaused?: boolean
+  /**
    * Previous-round named artifacts to inject, each `{ name, ref }` with
    * `ref = <name>@<12-hex digest>`. Requires `caseId`, rejects duplicate names,
    * and cannot be combined with `approveStageIds`.
@@ -224,7 +231,7 @@ export type PatentWorkflowRunOutput = {
   persistNote?: string
   /** Persisted run id (manifest mode with caseId). */
   runId?: string
-  /** Whether approveStageIds continued a recovery point or reran the whole manifest. */
+  /** Whether the resume path continued a recovery point or reran the whole manifest. */
   resumeNote?: string
   /** Resolved previous-round artifacts, one receipt per supplied entry. */
   artifactsResolved?: { name: string; digest: string; stageId: string }[]
@@ -335,7 +342,7 @@ const DESCRIPTION = [
   'Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them.',
   'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
   'Pass rejectionDecisionDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
-  'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
+  'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
   'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected together with approveStageIds because resume backfill and explicit injection would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
@@ -517,6 +524,10 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         items: { type: 'string' },
         description: "Manifest stage ids of already-approved approval gates (e.g. ['review_gate']). With caseId and a saved interruption, resumes at the gate and reuses earlier outputs; otherwise reruns the whole manifest. Refused when this deployment's approveStageGates is on, because the gate asks the approval service instead.",
       },
+      resumePaused: {
+        type: 'boolean',
+        description: 'Continue a paused manifest run from its persisted recovery point without approval grants; the gate asks again (approval service when approveStageGates is on, otherwise it pauses). Requires caseId and cannot be combined with approveStageIds or artifacts. Manifest path only.',
+      },
       artifacts: {
         type: 'array',
         description: 'Previous-round named artifacts to inject, each `{ name, ref }`. `ref` is `<name>@<12-hex sha256 digest>` from `<caseDir>/artifacts/`. Requires caseId; duplicate names and two names mapping to the same state key are rejected; a missing ref or a digest mismatch fails the call instead of falling back to the newest version; refused together with approveStageIds because resume backfill would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` and, without an explicit `claims` argument, also `claims`. Manifest path only.',
@@ -634,6 +645,36 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
     },
     async execute(args, exec) {
       const input = args
+      if (input.resumePaused === true) {
+        if (input.graph !== undefined) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: resumePaused 仅支持 manifest 路径；graph 路径用 resumeCheckpointId 续跑。去掉 resumePaused 或改用 manifest 路径。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+        if (input.caseId === undefined) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: resumePaused 需要 caseId 才能定位已保存的中断记录；补上 caseId 或去掉 resumePaused。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+        if (input.approveStageIds !== undefined && input.approveStageIds.length > 0) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: resumePaused 与 approveStageIds 不能同时使用；resumePaused 让门重新询问，approveStageIds 直接放行，两者语义相反。只保留一项。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+        if (input.artifacts !== undefined && input.artifacts.length > 0) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: resumePaused 与 artifacts 不能同时使用；续跑会从恢复点补采阶段产出，显式注入会与补采争同一批 state 键。去掉其中一项后重试。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+      }
       if (input.graph !== undefined) {
         if (input.artifacts !== undefined && input.artifacts.length > 0) {
           throw new PatentToolError(
@@ -938,6 +979,7 @@ async function runManifest(
     ...(input.approveStageIds !== undefined && input.approveStageIds.length > 0
       ? { approvalGrants: input.approveStageIds }
       : {}),
+    ...(input.resumePaused === true ? { resumePaused: true } : {}),
     ...(plan?.selection.applied === true ? { planId: plan.selection.planId } : {}),
     ...(workflow !== undefined
       ? {
@@ -950,17 +992,22 @@ async function runManifest(
   const persistNote = persistTarget
     ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection)
     : '持久化: 未启用（未提供 caseId）'
-  const resumeNote = input.approveStageIds === undefined || input.approveStageIds.length === 0
-    ? undefined
-    : resume === undefined
-      ? '续跑: 未找到可恢复的中断记录，本次整次重跑'
-      : `续跑: 复用 ${resume.fromRunId} 的门前产出，从第 ${resume.nextStageIndex + 1} 个阶段继续；原中断记录保留`
+  const wantsResume = input.resumePaused === true
+    || (input.approveStageIds !== undefined && input.approveStageIds.length > 0)
+  let resumeNote: string | undefined
+  if (wantsResume) {
+    if (resume === undefined) {
+      resumeNote = '续跑: 未找到可恢复的中断记录，本次整次重跑'
+    } else {
+      resumeNote = `续跑: 复用 ${resume.fromRunId} 的门前产出，从第 ${resume.nextStageIndex + 1} 个阶段继续；原中断记录保留${input.resumePaused === true ? '；审批门会重新询问' : ''}`
+    }
+  }
   const liveOutcome = result.interrupted?.data['outcome']
   const interruptNote = result.interrupted === undefined
     ? undefined
     : typeof liveOutcome === 'string'
       ? `⏸ 审批门未放行（${liveOutcome}）: "${result.interrupted.stageId}"（${result.interrupted.message}）——后续阶段未执行；不要用 approveStageIds 绕过本次决定`
-      : `⏸ 审批门暂停: "${result.interrupted.stageId}"（${result.interrupted.message}）——等待人工确认；带 approveStageIds 重跑可继续（有恢复记录时从本阶段续跑，否则整次重跑）`
+      : `⏸ 审批门暂停: "${result.interrupted.stageId}"（${result.interrupted.message}）——等待人工确认；带 resumePaused 重跑可从本阶段继续并让门重新询问（开关关闭时也可带 approveStageIds 放行）`
   // The service records the run's events on its own path; the library path has
   // no session side effect, so the tool appends them there.
   if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, persistTarget?.runId)

@@ -4321,7 +4321,7 @@ export type DeliveryEvidenceRequirement = {
 ## `@deepseek-ai/dsh-patent-teams`
 
 - `inject`: `tools` · `systemPrompt` · `subagents`
-- `source`: [`packages/patent/patent-teams/src/index.ts:45`](../packages/patent/patent-teams/src/index.ts)
+- `source`: [`packages/patent/patent-teams/src/index.ts:47`](../packages/patent/patent-teams/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4330,8 +4330,10 @@ export type DeliveryEvidenceRequirement = {
  */
 export interface Config {
   /**
-   * State directory name under the captain's workspace; team state lives at
-   * `<workspace>/<stateDir>/<teamId>/` (default `.patent-teams`).
+   * Team state root. An absolute path is used as-is; a relative path resolves
+   * under the captain's workspace. Empty means `<DSH_HOME>/patent-teams`,
+   * outside the workspace, so a workspace-write sandbox cannot let members
+   * edit `team.json`.
    */
   stateDir: string
   /** `ctx.subagents` provider used to spawn members; must support continuable children and personas (default `spawn`). */

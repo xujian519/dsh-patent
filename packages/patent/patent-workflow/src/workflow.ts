@@ -293,11 +293,11 @@ type StageStep = {
 
 /**
  * 原子契约存在性 fail-fast：声明了未知 atom（连契约都没有）直接抛错；
- * 已知 atom 但 handler 未注册时，只有在收口重放（`allowExecutorForAtoms`）才回退 executor。
+ * 已知 atom 但 handler 未注册时，只有在测试与低层重放（`allowExecutorForAtoms`）才回退 executor。
  * @param manifest - 工作流清单。
  * @param atoms - atom 契约注册表。
  * @param handlers - 本次运行的阶段处理器注册表。
- * @param allowExecutorForAtoms - 收口重放时为 true，允许 atom 阶段退回 executor。
+ * @param allowExecutorForAtoms - 测试与低层重放时为 true，允许 atom 阶段退回 executor。
  * @throws WorkflowError 阶段声明了未注册的 atom，或 atom 阶段缺少 handler。
  */
 function assertKnownAtoms(
@@ -318,7 +318,7 @@ function assertKnownAtoms(
     if (stage.atom === 'approval-gate' && !allowExecutorForAtoms && !handlers.lookup(stage.atom)) {
       throw new WorkflowError(
         `阶段 ${stage.id} 是审批门，但本次运行没有注册 approval-gate handler；`
-          + '门必须由 handler 询问（收口重放请显式传 atomStagesMayUseExecutor: true）',
+          + '门必须由 handler 询问（测试重放请显式传 atomStagesMayUseExecutor: true）',
       )
     }
   }

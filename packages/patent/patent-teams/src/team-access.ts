@@ -9,6 +9,8 @@
  * @module dsh-patent-teams/team-access
  */
 
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defaultRoleContracts, roleContract } from '@deepseek-ai/dsh-patent-workflow'
 import { CAPTAIN_KEY, findTeamByCaptain, findTeamByParticipant, readTeam } from './state.ts'
@@ -20,9 +22,25 @@ type ParticipantIdentity =
   | { kind: 'captain'; name: typeof CAPTAIN_KEY }
   | { kind: 'member'; name: string; sessionId: string }
 
+/** State directory the pre-absolute default used; only read to point at the migration. */
+const LEGACY_STATE_DIR = '.patent-teams'
+
 /** The captain's workspace directory (team state root parent). */
 function workspaceOf(agent: Agent): string {
   return agent.session.header.cwd ?? process.cwd()
+}
+
+/**
+ * The old workspace-local state root, when it still exists and is not the
+ * configured root. `undefined` means no migration hint applies.
+ * @param workspace - the caller's workspace.
+ * @param stateRoot - the configured absolute state root.
+ * @returns the legacy directory to name in the error, or undefined.
+ */
+function legacyStateRoot(workspace: string, stateRoot: string): string | undefined {
+  const legacy = join(workspace, LEGACY_STATE_DIR)
+  if (stateRoot === legacy) return undefined
+  return existsSync(legacy) ? legacy : undefined
 }
 
 /**
@@ -162,7 +180,13 @@ async function locateTeam(
   const workspace = workspaceOf(agent)
   const stateRoot = stateRootOf(workspace, stateDir)
   const team = await locate(stateRoot, agent.id)
-  if (team === undefined) throw new Error(absent)
+  if (team === undefined) {
+    const legacy = legacyStateRoot(workspace, stateRoot)
+    if (legacy !== undefined) {
+      throw new Error(`${absent}；旧版团队状态位于 ${legacy}，默认状态目录已移到 ${stateRoot}；把该目录整体移到新位置后重试`)
+    }
+    throw new Error(absent)
+  }
   return { workspace, stateRoot, team }
 }
 

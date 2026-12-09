@@ -1845,6 +1845,92 @@ describe('patent_workflow_run', () => {
     expect(new Set(await store.listRuns())).toEqual(new Set([baseRunId, `${baseRunId}__resume-1`, `${baseRunId}__resume-2`]))
   })
 
+  it('refuses resumePaused without caseId or beside approval grants and artifacts', async () => {
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: fakeSearch })
+    await expect(tool.execute(
+      { manifestId: 'patent_disclosure_v1', input: 'x', resumePaused: true },
+      exec,
+    )).rejects.toThrow('resumePaused 需要 caseId')
+    await expect(tool.execute(
+      {
+        manifestId: 'patent_disclosure_v1',
+        input: 'x',
+        caseId: 'case-resume-conflict',
+        resumePaused: true,
+        approveStageIds: ['review_gate'],
+      },
+      exec,
+    )).rejects.toThrow('resumePaused 与 approveStageIds')
+    await expect(tool.execute(
+      {
+        manifestId: 'patent_disclosure_v1',
+        input: 'x',
+        caseId: 'case-resume-conflict',
+        resumePaused: true,
+        artifacts: [{ name: 'claims_draft', ref: 'claims_draft@0123456789ab' }],
+      },
+      exec,
+    )).rejects.toThrow('resumePaused 与 artifacts')
+    await expect(tool.execute(
+      { graph: 'novelty', input: 'x', resumePaused: true },
+      exec,
+    )).rejects.toThrow('resumePaused 仅支持 manifest')
+  })
+
+  it('continues a paused run with resumePaused and asks the gate again', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    let modelCalls = 0
+    const baseModel = fakeModel()
+    const model: PatentModelPort = {
+      stream: (request) => {
+        modelCalls += 1
+        return baseModel.stream(request)
+      },
+    }
+    const tool = createPatentWorkflowRunTool({ model, search: fakeSearch, cwd: temp })
+    const args = { manifestId: 'patent_disclosure_v1', input: 'technical disclosure', caseId: 'case-resume-paused' }
+    const baseRunId = 'case-resume-paused__patent_disclosure_v1'
+
+    const paused = (await tool.execute(args, exec)) as PatentWorkflowRunOutput
+    expect(paused.interruptNote).toContain('审批门暂停')
+    const callsAfterPause = modelCalls
+
+    const resumed = (await tool.execute({ ...args, resumePaused: true }, exec)) as PatentWorkflowRunOutput
+    expect(resumed.runId).toBe(`${baseRunId}__resume-1`)
+    expect(resumed.resumeNote).toContain(`复用 ${baseRunId} 的门前产出`)
+    expect(resumed.resumeNote).toContain('审批门会重新询问')
+    expect(resumed.stages?.slice(0, paused.stages?.length)).toEqual(paused.stages)
+    // 门前阶段不重跑；开关关闭时没有放行名单，门再次暂停而不是被跳过。
+    expect(modelCalls).toBe(callsAfterPause)
+    expect(resumed.interruptNote).toContain('审批门暂停')
+  })
+
+  it('continues a paused run with resumePaused and lets the live gate ask again', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    let decisions = 0
+    const tool = createPatentWorkflowRunTool({
+      model: fakeModel(),
+      search: fakeSearch,
+      cwd: temp,
+      approveStageGates: true,
+      approval: () => ({
+        policyOf: () => 'ask',
+        request: async () => (decisions++ === 0 ? 'rejected' : 'allowed-once'),
+      }),
+    })
+    const args = { manifestId: 'patent_disclosure_v1', input: 'technical disclosure', caseId: 'case-resume-live' }
+    const baseRunId = 'case-resume-live__patent_disclosure_v1'
+    const liveExec = toolExec(true)
+
+    const paused = (await tool.execute(args, liveExec)) as PatentWorkflowRunOutput
+    expect(paused.interruptNote).toContain('审批门')
+
+    const resumed = (await tool.execute({ ...args, resumePaused: true }, liveExec)) as PatentWorkflowRunOutput
+    expect(resumed.runId).toBe(`${baseRunId}__resume-1`)
+    expect(resumed.resumeNote).toContain('审批门会重新询问')
+    expect(resumed.interruptNote).toBeUndefined()
+  })
+
   it('reports a full rerun when an old paused record has no recovery point', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
     let modelCalls = 0

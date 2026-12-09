@@ -468,12 +468,12 @@ describe('registerPatentTools 缺省配置', () => {
       'matter_log_append', 'parse_office_action', 'patent_analysis_report', 'patent_case_search',
       'patent_corpus_status', 'patent_eval', 'patent_kg_query', 'patent_legal_status',
       'patent_metadata', 'patent_pdf_download', 'patent_plan_task', 'patent_search',
-      'patent_wiki_search', 'patent_worker_validate', 'patent_workflow', 'patent_workflow_run',
+      'patent_wiki_search', 'patent_worker_validate', 'patent_workflow_run',
       'recognize_chemical_structure', 'review_patent_application', 'rule_check',
       'search_patent_figure', 'triz_contradiction_analysis', 'validate_specification',
       'verify_patent_figure', 'workbench_link_patent_case',
     ]
-    expect(expected).toHaveLength(40)
+    expect(expected).toHaveLength(39)
     const missing = expected.filter(name => ctx.tools.get(name) === undefined)
     expect(missing).toEqual([])
     expect(ctx.tools.get('render_patent_document')).toBeUndefined()

@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto'
 import { rename } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
 /** In-process mutation queues (promise chains), keyed by mutation scope. */
@@ -81,12 +81,15 @@ export async function withTeamLock<T>(key: string, fn: () => Promise<T>): Promis
 
 /**
  * Resolve the absolute state root directory.
+ * An absolute `stateDir` is the state root itself (the default lives under
+ * DSH home, outside the workspace); a relative one resolves under the
+ * workspace.
  * @param workspace - the team's workspace directory.
- * @param stateDir - configured state directory, relative to the workspace.
+ * @param stateDir - configured state root: absolute, or relative to the workspace.
  * @returns the resolved absolute state root directory.
  */
 export function stateRootOf(workspace: string, stateDir: string): string {
-  return join(workspace, stateDir)
+  return isAbsolute(stateDir) ? resolve(stateDir) : join(workspace, stateDir)
 }
 
 /**

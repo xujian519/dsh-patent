@@ -2,8 +2,8 @@
  * Shared workflow assembly for the ported patent workflow tools: case
  * persistence-path resolution, atomic artifact writes, workflow-result text
  * assembly, the workflow-run context mapping, and StageProvider assembly from an
- * injected model port + search function. Shared by `patent_workflow`,
- * `patent_workflow_run` and `flexible_plan` so the three do not drift.
+ * injected model port + search function. Shared by `patent_workflow_run` and
+ * `flexible_plan` so the two do not drift.
  *
  * Rule-gate note: Sati's `runRuleGate` helper (RuleEngine + defaultPatentRules)
  * is deliberately NOT ported. The dsh rule engine lives in
@@ -289,6 +289,12 @@ interface RunWorkflowWithPersistOptions {
   workRoot?: string
   /** Already-approved approval-gate stage ids; a persisted pause resumes automatically. */
   approvalGrants?: string[]
+  /**
+   * Continue a persisted pause without carrying approval grants. The gate asks
+   * again instead of being skipped, so a caller can resume a paused run in a
+   * deployment that refuses `approveStageIds`.
+   */
+  resumePaused?: boolean
   /** Executor to use instead of the library function; the service path also records session events. */
   run?: ManifestRunner
   /** Calling agent, forwarded to a service executor that records the run. */
@@ -348,7 +354,9 @@ export async function runWorkflowWithPersist(
   let persistTarget = baseTarget
   let resumeFrom: WorkflowRunResult | undefined
   let resume: WorkflowRunResume | undefined
-  if (baseTarget !== undefined && store !== undefined && opts.approvalGrants !== undefined && opts.approvalGrants.length > 0) {
+  if (baseTarget !== undefined
+    && store !== undefined
+    && (opts.resumePaused === true || (opts.approvalGrants !== undefined && opts.approvalGrants.length > 0))) {
     const previous = await store.loadRun(baseTarget.runId)
     if (previous?.interrupted !== undefined && previous.recovery !== undefined) {
       resumeFrom = previous
@@ -745,14 +753,13 @@ function consumedStageBlocks(stage: WorkflowStage, state: PipelineState): string
 }
 
 /**
- * Compute a stage's recap flag and output preview. Shared by the recap and run
- * tools so the two renderers cannot drift.
+ * Compute a stage's flag and output preview for the run renderer.
  *
  * Atom stages get the wider limit: their output is program-produced (parsed
  * documents, coverage verdicts, chart gaps) and appears nowhere else the model
  * can read, while an executor stage's text was written by the model itself and
- * a summary line suffices for the recap. Full outputs always stay in the
- * result's `stages` field and in the persisted run record.
+ * a summary line suffices. Full outputs always stay in the result's `stages`
+ * field and in the persisted run record.
  * @param stage - the stage result.
  * @returns the degraded flag and the truncated output preview.
  */
@@ -767,8 +774,8 @@ export function stageFlagAndPreview(stage: WorkflowStageResult): { flag: string;
 
 /**
  * Map raw stage records to per-stage flag/preview lines. The flag/preview pair
- * comes from `stageFlagAndPreview`; the caller formats each line so recap and
- * run modes can differ without duplicating the flag computation.
+ * comes from `stageFlagAndPreview`; the caller formats each line so the run
+ * renderer can show its own stage notes without duplicating the flag computation.
  * @param stages - raw stage records.
  * @param formatLine - renders one line from the stage record, flag, preview and atom note.
  * @returns one line per executed stage.

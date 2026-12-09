@@ -261,9 +261,9 @@ export type WorkflowRunOptions = {
    */
   guidelineRevision?: string
   /**
-   * 收口重放专用：允许审批门阶段在没有 handler 时退回 executor 填充。
+   * 测试与低层重放专用：允许审批门阶段在没有 handler 时退回 executor 填充。
    * 缺省 false——门必须由 handler 询问，否则调用方给的一段文本就能顶替
-   * 「门已问过」，而结果仍报 completed。
+   * 「门已问过」，而结果仍报 completed。内置工具不传此开关。
    */
   atomStagesMayUseExecutor?: boolean
 }

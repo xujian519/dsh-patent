@@ -5,17 +5,19 @@ import { Context } from '@deepseek-ai/cordis'
 import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { apply, Config, inject, name } from '../src/index.ts'
 import { readTeam } from '../src/state.ts'
+import { captainTeam } from '../src/team-access.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 let context: Context | undefined
@@ -201,5 +203,22 @@ describe('patent-teams tool output contracts', () => {
       .join('\n')
     expect(text).toContain('Team "Alpha"')
     expect(text).toContain('t1 [completed]')
+  })
+
+  it('names the legacy workspace state root when the default moved', async () => {
+    const workspace = await tmpWorkspace()
+    await mkdir(join(workspace, '.patent-teams'), { recursive: true })
+    const captain = fakeCaptain('captain-legacy', workspace)
+    await expect(captainTeam(captain, join(resolveDshHome(), 'patent-teams')))
+      .rejects.toThrow(/旧版团队状态位于/)
+  })
+
+  it('reports the plain absent message when no legacy root exists or it is the configured root', async () => {
+    const workspace = await tmpWorkspace()
+    const captain = fakeCaptain('captain-none', workspace)
+    await expect(captainTeam(captain, join(resolveDshHome(), 'patent-teams')))
+      .rejects.toThrow(/not leading any team/)
+    await expect(captainTeam(captain, '.patent-teams'))
+      .rejects.toThrow(/not leading any team/)
   })
 })

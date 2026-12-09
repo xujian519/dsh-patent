@@ -46,7 +46,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'patent_deadlines', 'patent_eval', 'patent_fees', 'patent_kg_query', 'patent_legal_status', 'patent_metadata',
       'patent_pdf_download', 'patent_plan_task', 'patent_search', 'patent_teams_add_member', 'patent_teams_archive', 'patent_teams_claim_task',
       'patent_teams_create', 'patent_teams_create_task', 'patent_teams_delete', 'patent_teams_reassign_task', 'patent_teams_remove_member', 'patent_teams_send_message',
-      'patent_teams_status', 'patent_teams_update_task', 'patent_teams_wait', 'patent_wiki_search', 'patent_worker_validate', 'patent_workflow',
+      'patent_teams_status', 'patent_teams_update_task', 'patent_teams_wait', 'patent_wiki_search', 'patent_worker_validate',
       'patent_workflow_run', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh',
       'query_writing_patterns', 'ralph', 'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure', 'record_figure_review',
       'render_doc_template', 'render_patent_document', 'response_diff', 'review_patent_application', 'rule_check', 'run_code', 'schedule_create',

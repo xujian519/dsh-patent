@@ -79,9 +79,9 @@ W6-S7-01/W6-S8-01，以及当前树上的代码复核。
   成员仍可写状态目录，文档必须声明该限制。Windows 的 pwsh/ACL 通路同样以
   workspace 为写边界。
 
-## 后续执行
+## 实现状态（2026-12-09）
 
-三项按以下顺序实现，每项独立提交，便于评审与回退：
+三项已按以下顺序实现，每项独立提交：
 
 1. W1-19a（recap 拒绝含门 manifest）：`patent-tools`、快照、技能与 README。
 2. W1-19b（无放行续跑）：`patent-tools`、`patent-workflow`、README 与测试。

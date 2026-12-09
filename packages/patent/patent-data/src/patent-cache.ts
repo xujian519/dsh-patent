@@ -273,10 +273,7 @@ export function cachedSearchPatents(
       key,
       signal => impl(query, withRequestControls({ limit }, opts?.timeout, signal)),
       isSearchResultCacheable,
-      {
-        ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
-        flightKey: requestFlightKey(key, opts?.timeout),
-      },
+      requestControls(key, opts),
     )
   }
 }
@@ -300,10 +297,7 @@ export function cachedScrapePatent(
       key,
       signal => impl(patent, withRequestControls({ returnAbstract, returnLegal }, opts?.timeout, signal)),
       isScrapeResultCacheable,
-      {
-        ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
-        flightKey: requestFlightKey(key, opts?.timeout),
-      },
+      requestControls(key, opts),
     )
   }
 }
@@ -311,4 +305,18 @@ export function cachedScrapePatent(
 /** The in-flight merge key: a different request timeout is a different load. */
 function requestFlightKey(cacheKey: string, timeout: number | undefined): string {
   return timeout === undefined ? cacheKey : `${cacheKey}\u0000timeout:${String(timeout)}`
+}
+
+/**
+ * Per-call cache controls: the caller's cancellation and the timeout-qualified
+ * flight key, so requests with different deadlines never merge.
+ * @param key - the cache key.
+ * @param opts - the caller's per-call controls, when any.
+ * @returns the control passed to {@link AsyncResultCache.getOrLoad}.
+ */
+function requestControls(key: string, opts: CallControls | undefined): CacheControl {
+  return {
+    ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+    flightKey: requestFlightKey(key, opts?.timeout),
+  }
 }

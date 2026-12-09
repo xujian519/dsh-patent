@@ -239,6 +239,14 @@ export function matterLogDefects(
     })
   }
   for (const path of new Set([...artifacts, ...supersedes])) {
+    // 空路径会解析回案件目录本身而「存在」，`—` 是空列表的占位符；两者都不是可留档的产物。
+    if (path.trim().length === 0 || path.trim() === NONE) {
+      defects.push({
+        rule: 'empty_path',
+        message: '产物或取代路径为空或为占位符「—」：条目按路径逐项解析，请写真实文件路径。',
+      })
+      continue
+    }
     if (!PATH_SEPARATOR.test(path)) continue
     defects.push({
       rule: 'ambiguous_path',

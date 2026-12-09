@@ -43,6 +43,10 @@ export type PlotMarker = NonNullable<PlotDiagramInput['series'][number]['marker'
 /** 曲线图标记形状白名单。 */
 export const PLOT_MARKERS = (['none', 'circle', 'square', 'triangle'] as const) satisfies readonly PlotMarker[]
 
+/** 曲线图刻度数范围；编译期 reader 与 payload schema 共用同一组边界。 */
+export const PLOT_TICK_COUNT_MIN = 2
+export const PLOT_TICK_COUNT_MAX = 11
+
 /** 一条曲线序列；标记形状已展开为有效值。 */
 export type PlotSeriesPayload = {
   readonly name?: string
@@ -129,6 +133,9 @@ export const CUTTING_MARK_ARROWS = (['left', 'right', 'up', 'down'] as const) sa
 
 /** 剖视断裂线线型白名单。 */
 export const SECTION_BREAK_STYLES = (['zigzag', 'wavy'] as const) satisfies readonly NonNullable<SectionBreakLine['style']>[]
+
+/** 断裂线齿数下界；编译期 reader 与 payload schema 共用。 */
+export const SECTION_TEETH_MIN = 1
 
 /** 剖视图 payload：轮廓、剖面线、来源与标注输入。 */
 export type SectionPayload = {
@@ -287,7 +294,7 @@ export const PLOT_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
         yUnit: { type: 'string' },
         xRange: POINT_SCHEMA,
         yRange: POINT_SCHEMA,
-        tickCount: { type: 'integer', minimum: 2, maximum: 11 },
+        tickCount: { type: 'integer', minimum: PLOT_TICK_COUNT_MIN, maximum: PLOT_TICK_COUNT_MAX },
         showGrid: { type: 'boolean' },
       },
     },
@@ -417,7 +424,7 @@ export const SECTION_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
               to: POINT_SCHEMA,
               style: { enum: [...SECTION_BREAK_STYLES] },
               amplitudeMm: { type: 'number', exclusiveMinimum: 0 },
-              teeth: { type: 'integer', minimum: 1 },
+              teeth: { type: 'integer', minimum: SECTION_TEETH_MIN },
             },
           },
         },

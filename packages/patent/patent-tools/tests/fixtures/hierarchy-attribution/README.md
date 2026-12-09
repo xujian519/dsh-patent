@@ -67,25 +67,27 @@ Recorded before the measurement on 2026-12-07:
 
 The matcher is the production `attributionCandidates`, run with the sentence's declared nodes and the tested window. A returned pair is a true positive when it appears in `attributions`, otherwise a false positive. A listed pair the matcher does not return is a false negative. Precision and recall are micro-averaged over all cases.
 
+Re-measured on 2026-12-09 after the claim-reference prefix guard (W2-13): the matcher no longer counts a numeral pair whose parent follows 「权利要求」 as an attribution.
+
 | Window | True positives | False positives | False negatives | Precision | Recall |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 8 | 18 | 34 | 18 | 34.6% | 50.0% |
-| 40 | 36 | 37 | 0 | 49.3% | 100.0% |
+| 8 | 18 | 21 | 18 | 46.2% | 50.0% |
+| 40 | 36 | 24 | 0 | 60.0% | 100.0% |
 
 | Category | 8 (TP / FP / FN) | 40 (TP / FP / FN) |
 | --- | --- | --- |
 | Short-modifier positives | 18 / 0 / 0 | 18 / 0 / 0 |
 | Long-modifier positives | 0 / 0 / 18 | 18 / 0 / 0 |
-| Claim-reference negatives | 0 / 18 / 0 | 0 / 20 / 0 |
+| Claim-reference negatives | 0 / 5 / 0 | 0 / 7 / 0 |
 | Figure or procedural negatives | 0 / 4 / 0 | 0 / 5 / 0 |
 | Non-ownership negatives | 0 / 12 / 0 | 0 / 12 / 0 |
-| Total | 18 / 34 / 18 | 36 / 37 / 0 |
+| Total | 18 / 21 / 18 | 36 / 24 / 0 |
 
 ## Decision
 
-Keep the 8-character window. The 40-character window passes the recall and precision conditions but adds 3 false positives, one over the pre-registered cap of 2. Those three additions are claim-reference and figure-reference pairs; they would turn into findings that ask the user to redraw a correct figure or amend a correct claim.
+Keep the 8-character window. The 40-character window passes the recall and precision conditions but adds 3 false positives, one over the pre-registered cap of 2. Those additions are claim-reference and figure/procedural-reference pairs; they would turn into findings that ask the user to redraw a correct figure or amend a correct claim.
 
-The corpus does prove that the 8-character window misses every constructed long-modifier attribution. It cannot show that this sentence shape is frequent enough in filed claims to accept the extra false positives. A numeral-classification guard that rejects claim, figure, and procedural numbers before the attribution match could allow a wider window without those additions; that guard needs its own annotated corpus and measurement before it ships.
+The corpus does prove that the 8-character window misses every constructed long-modifier attribution. It cannot show that this sentence shape is frequent enough in filed claims to accept the extra false positives. The claim-reference prefix guard now removes most claim-number false positives, but a figure/procedural-number guard still needs its own annotated corpus and measurement before a wider window ships.
 
 Reproduce the tables with:
 

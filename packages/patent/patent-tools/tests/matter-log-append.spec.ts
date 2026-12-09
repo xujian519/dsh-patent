@@ -146,6 +146,12 @@ describe('matterLogDefects', () => {
     expect(defects('', { changes: '说明含 | 与 、 仍可留档' })).toEqual([])
   })
 
+  it('refuses blank or placeholder paths that the entry parser cannot read back', () => {
+    expect(defects('', { artifacts: ['  '] })).toContain('empty_path')
+    expect(defects('', { artifacts: ['—'] })).toContain('empty_path')
+    expect(defects('', { supersedes: ['—'] })).toContain('empty_path')
+  })
+
   it('refuses an artifact that does not exist on disk', () => {
     // 日志记事实不记计划：先落盘再留档，否则日志会指向一个不存在的产物。
     const found = matterLogDefects('', request({ artifacts: ['04-撰写/不存在.md'] }), path => path !== '04-撰写/不存在.md')

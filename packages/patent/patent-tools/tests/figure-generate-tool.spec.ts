@@ -1237,6 +1237,32 @@ describe('generate_patent_figure panels', () => {
     }
   })
 
+  it('跨面板共享的部件在合并标号表与描述里只列一次', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const { render } = okRenderer(outDir)
+    const tool = createGeneratePatentFigureTool({ render, outputDir: outDir, cwd: dir })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        panels: [
+          { suffix: 'A', blocks: [{ id: 'sensor', label: '温度传感器' }] },
+          { suffix: 'B', blocks: [{ id: 'sensor', label: '温度传感器' }, { id: 'alarm', label: '报警器' }] },
+        ],
+        invention_name: '一种监控系统',
+      }, 'panels-shared')
+      expect(result.isError).toBe(false)
+      const value = valueOf(result) as {
+        numeralMap: { componentId: string; label: string; numeral: string }[]
+        figureDescription: string
+      }
+      expect(value.numeralMap.filter(item => item.componentId === 'sensor')).toHaveLength(1)
+      expect(value.figureDescription.match(/100-温度传感器/gu)).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('CNIPA 下提示整数图号，USPTO 不提示', async () => {
     const dir = tempDir()
     try {

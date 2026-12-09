@@ -331,6 +331,16 @@ describe('draft_specification deeper paths', () => {
     expect(embodiments?.content).toContain('实施例1：结构细节')
   })
 
+  it('strips Markdown heading markers from sourced embodiment labels', () => {
+    const out = draftSpecification({
+      title: '装置',
+      source_text: '## 实施例1：结构细节\n壳体包括底座。\n\n### 实施例 2\n另一种结构。',
+    })
+    const embodiments = out.sections.find(s => s.name === '具体实施方式')
+    expect(embodiments?.content).not.toContain('#')
+    expect(embodiments?.content).toContain('实施例1：结构细节')
+  })
+
   it('composes a ≤300-character abstract with a keyword line and no claim citation', () => {
     const abstract = composeAbstract({
       title: '一种智能门锁',

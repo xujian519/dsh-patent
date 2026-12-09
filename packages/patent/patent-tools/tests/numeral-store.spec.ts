@@ -181,6 +181,32 @@ describe('mergeNumerals', () => {
     expect(merged).toEqual([{ componentId: 'shell', label: '壳体', numeral: '10' }])
   })
 
+  it('表内历史重复标号不影响后续合并且仍按已有归属拒绝争用', async () => {
+    await figureNumeralStore.save(file, [{
+      scope: 'scope-a',
+      numerals: [
+        { componentId: 'shell', label: '壳体', numeral: '10' },
+        { componentId: 'cover', label: '盖板', numeral: '10' },
+      ],
+    }])
+    const { merged, conflicts } = await mergeNumerals(file, 'scope-a', [
+      { componentId: 'bolt', label: '螺栓', numeral: '10' },
+    ])
+
+    expect(conflicts).toEqual([{ componentId: 'bolt', kept: '10', dropped: '10' }])
+    expect(merged.map(item => item.componentId)).toEqual(['shell', 'cover'])
+  })
+
+  it('不同部件争用同一标号时保留已有归属并记冲突', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
+    const { merged, conflicts } = await mergeNumerals(file, 'scope-a', [
+      { componentId: 'cover', label: '盖板', numeral: '10' },
+    ])
+
+    expect(conflicts).toEqual([{ componentId: 'cover', kept: '10', dropped: '10' }])
+    expect(merged).toEqual([{ componentId: 'shell', label: '壳体', numeral: '10' }])
+  })
+
   it('组件 id 与标签都不同时新增一条', async () => {
     await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '10' }])
     const { merged } = await mergeNumerals(file, 'scope-a', [
@@ -452,6 +478,42 @@ describe('allocateNumerals', () => {
     expect(result.assignments).toEqual([{ id: 'shell', numeral: '10' }])
   })
 
+  it('表内同一标号属于两个部件时失败', async () => {
+    await figureNumeralStore.save(file, [{
+      scope: 'scope-a',
+      numerals: [
+        { componentId: 'shell', label: '壳体', numeral: '10' },
+        { componentId: 'cover', label: '盖板', numeral: '10' },
+      ],
+    }])
+    await expect(allocateNumerals(file, 'scope-a', [
+      { componentId: 'bolt', label: '螺栓' },
+    ])).rejects.toMatchObject({ code: 'numeral_conflict' })
+  })
+
+  it('显式标号不能占用其他图的保留号', async () => {
+    await expect(allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', explicit: '100' },
+    ], { reserved: ['100'] })).rejects.toMatchObject({ code: 'numeral_conflict' })
+  })
+
+  it('本部件旧号出现在保留号里时仍可沿用', async () => {
+    await mergeNumerals(file, 'scope-a', [{ componentId: 'shell', label: '壳体', numeral: '100' }])
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体', explicit: '100' },
+    ], { reserved: ['100'] })
+
+    expect(result.assignments).toEqual([{ id: 'shell', numeral: '100' }])
+  })
+
+  it('候选标号是保留号时改派空闲号', async () => {
+    const result = await allocateNumerals(file, 'scope-a', [
+      { componentId: 'shell', label: '壳体' },
+    ], { reserved: ['60'], preferred: { shell: '60' } })
+
+    expect(result.assignments).toEqual([{ id: 'shell', numeral: '100' }])
+  })
+
   it('显式标号被其它部件占用时失败', async () => {
     await mergeNumerals(file, 'scope-a', [
       { componentId: 'shell', label: '壳体', numeral: '10' },
@@ -493,12 +555,12 @@ describe('allocateNumerals', () => {
     ])
   })
 
-  it('跳过空标签与重复占用号，显式步进生效', async () => {
+  it('跳过空标签与已占用号，显式步进生效', async () => {
     await figureNumeralStore.save(file, [{
       scope: 'scope-a',
       numerals: [
         { componentId: 'a', label: '', numeral: '10' },
-        { componentId: 'b', label: '乙', numeral: '10' },
+        { componentId: 'b', label: '乙', numeral: '11' },
       ],
     }])
     const result = await allocateNumerals(file, 'scope-a', [

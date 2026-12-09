@@ -132,11 +132,12 @@ describe('归属匹配窗口标注语料', () => {
     const narrow = measure(ATTRIBUTION_WINDOW)
     const wide = measure(40)
     expect(ATTRIBUTION_WINDOW).toBe(8)
-    expect(narrow).toMatchObject({ truePositives: 18, falsePositives: 34, falseNegatives: 18 })
-    expect(narrow.precision).toBeCloseTo(18 / 52, 10)
+    // 权利要求引用前缀守卫（W2-13）在两种窗口下都生效，误报数按守卫后的行为记录。
+    expect(narrow).toMatchObject({ truePositives: 18, falsePositives: 21, falseNegatives: 18 })
+    expect(narrow.precision).toBeCloseTo(18 / 39, 10)
     expect(narrow.recall).toBeCloseTo(18 / 36, 10)
-    expect(wide).toMatchObject({ truePositives: 36, falsePositives: 37, falseNegatives: 0 })
-    expect(wide.precision).toBeCloseTo(36 / 73, 10)
+    expect(wide).toMatchObject({ truePositives: 36, falsePositives: 24, falseNegatives: 0 })
+    expect(wide.precision).toBeCloseTo(36 / 60, 10)
     expect(wide.recall).toBe(1)
   })
 
@@ -154,10 +155,10 @@ describe('归属匹配窗口标注语料', () => {
   })
 
   it('逐类误报来源可复现', () => {
-    expect(measure(ATTRIBUTION_WINDOW, 'negative-claim-reference')).toMatchObject({ falsePositives: 18 })
+    expect(measure(ATTRIBUTION_WINDOW, 'negative-claim-reference')).toMatchObject({ falsePositives: 5 })
     expect(measure(ATTRIBUTION_WINDOW, 'negative-figure-or-procedural')).toMatchObject({ falsePositives: 4 })
     expect(measure(ATTRIBUTION_WINDOW, 'negative-non-ownership')).toMatchObject({ falsePositives: 12 })
-    expect(measure(40, 'negative-claim-reference')).toMatchObject({ falsePositives: 20 })
+    expect(measure(40, 'negative-claim-reference')).toMatchObject({ falsePositives: 7 })
     expect(measure(40, 'negative-figure-or-procedural')).toMatchObject({ falsePositives: 5 })
     expect(measure(40, 'negative-non-ownership')).toMatchObject({ falsePositives: 12 })
   })

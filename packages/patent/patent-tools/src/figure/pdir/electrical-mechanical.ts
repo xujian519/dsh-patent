@@ -41,9 +41,12 @@ import {
   CUTTING_MARK_ARROWS,
   PLOT_MARKERS,
   PLOT_PAYLOAD_SCHEMA,
+  PLOT_TICK_COUNT_MAX,
+  PLOT_TICK_COUNT_MIN,
   SECTION_BREAK_STYLES,
   SECTION_HATCH_DIRECTIONS,
   SECTION_PAYLOAD_SCHEMA,
+  SECTION_TEETH_MIN,
   STRUCTURE_HIDDEN_LINE_STYLES,
   STRUCTURE_PAYLOAD_SCHEMA,
   type CircuitPayload,
@@ -71,6 +74,8 @@ import {
   optionalBoolean,
   optionalEnum,
   optionalInteger,
+  optionalIntegerAtLeast,
+  optionalIntegerInRange,
   optionalNumber,
   optionalPoint,
   optionalPositiveNumber,
@@ -291,7 +296,7 @@ function readPlot(record: Record<string, unknown>): {
   if (series.length === 0) throw new PdirCompileError('invalid-input', '曲线图至少需要一条数据序列')
   const xUnit = optionalString(plot, 'x_unit', PLOT_TYPE)
   const yUnit = optionalString(plot, 'y_unit', PLOT_TYPE)
-  const tickCount = optionalInteger(plot, 'tick_count', PLOT_TYPE)
+  const tickCount = optionalIntegerInRange(plot, 'tick_count', PLOT_TICK_COUNT_MIN, PLOT_TICK_COUNT_MAX, PLOT_TYPE)
   const showGrid = optionalBoolean(plot, 'show_grid', PLOT_TYPE)
   return {
     series,
@@ -388,7 +393,7 @@ function readHatch(value: unknown, subject: string): SectionHatch {
   const hatch = requireRecord(value, SECTION_TYPE, `${subject}的 hatch`)
   return {
     angleDeg: optionalNumber(hatch, 'angle_deg', SECTION_TYPE) ?? DEFAULT_HATCH_ANGLE_DEG,
-    spacingMm: optionalNumber(hatch, 'spacing_mm', SECTION_TYPE) ?? DEFAULT_HATCH_SPACING_MM,
+    spacingMm: optionalPositiveNumber(hatch, 'spacing_mm', SECTION_TYPE) ?? DEFAULT_HATCH_SPACING_MM,
     direction: optionalEnum(hatch.direction, SECTION_HATCH_DIRECTIONS, 'direction', SECTION_TYPE, 'forward'),
   }
 }
@@ -504,7 +509,7 @@ function readSectionAnnotations(sections: Record<string, unknown>): {
   const breakLines = optionalArray(sections, 'break_lines', SECTION_TYPE).map((entry, index) => {
     const line = requireRecord(entry, SECTION_TYPE, `第 ${String(index + 1)} 条断裂线`)
     const amplitudeMm = optionalPositiveNumber(line, 'amplitude_mm', SECTION_TYPE)
-    const teeth = optionalInteger(line, 'teeth', SECTION_TYPE)
+    const teeth = optionalIntegerAtLeast(line, 'teeth', SECTION_TEETH_MIN, SECTION_TYPE)
     return {
       from: readPoint(line.from, SECTION_TYPE, `第 ${String(index + 1)} 条断裂线起点`),
       to: readPoint(line.to, SECTION_TYPE, `第 ${String(index + 1)} 条断裂线终点`),

@@ -26,6 +26,16 @@ const QUANTITY_WORDS = [
 /** Name-plus-digits that are figure references or procedural labels, not component marks. */
 const NON_MARK_NAME = /^(?:图|附图|权利要求|实施例|步骤|表|式)$|(?:图|权利要求|实施例|步骤|方案|方式)$/
 
+/** Name-plus-digits pattern shared by the checker and {@link parenthesizeMarks}. */
+function markPattern(): RegExp {
+  return new RegExp(`([\\u4e00-\\u9fff]{2,10})(${NUMERAL_REF_SOURCE})(?=[，。；、\\s]|$)`, 'gu')
+}
+
+/** Whether a name-plus-digits phrase names a component rather than a figure or quantity. */
+function isComponentMark(name: string): boolean {
+  return !NON_MARK_NAME.test(name) && !QUANTITY_WORDS.some(word => name.includes(word))
+}
+
 /**
  * Find a component mark written without parentheses in the abstract.
  * `壳体1` is a defect; `图1` and `长度为2` are not.
@@ -33,17 +43,26 @@ const NON_MARK_NAME = /^(?:图|附图|权利要求|实施例|步骤|表|式)$|(?
  * @returns the offending phrase, or undefined when every mark is parenthesized.
  */
 function unparenthesizedMark(abstract: string): string | undefined {
-  const pattern = new RegExp(`([\\u4e00-\\u9fff]{2,10})(${NUMERAL_REF_SOURCE})(?=[，。；、\\s]|$)`, 'gu')
-  for (const match of abstract.matchAll(pattern)) {
+  for (const match of abstract.matchAll(markPattern())) {
     /* v8 ignore next -- the pattern always captures the name group. */
     const name = match[1] ?? ''
-    if (NON_MARK_NAME.test(name)) continue
-    if (QUANTITY_WORDS.some(word => name.includes(word))) continue
+    if (!isComponentMark(name)) continue
     // A parenthesized mark is correct and already ends with `）`; the pattern
     // only reaches the digits when no closing parenthesis follows.
     return match[0]
   }
   return undefined
+}
+
+/**
+ * Add parentheses to bare component marks, using the same judgement as
+ * {@link unparenthesizedMark} so a composed abstract passes the check.
+ * @param text - abstract body text.
+ * @returns the text with every bare component mark parenthesized.
+ */
+export function parenthesizeMarks(text: string): string {
+  return text.replace(markPattern(), (whole, name: string, mark: string) =>
+    isComponentMark(name) ? `${name}（${mark}）` : whole)
 }
 
 /**

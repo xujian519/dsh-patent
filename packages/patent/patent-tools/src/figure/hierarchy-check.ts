@@ -51,6 +51,12 @@ function attributionPattern(window: number): RegExp {
 }
 
 /**
+ * 「权利要求1」「权利要求 1 或 2」后的编号是权项序号，不是部件标记；
+ * 与图内标号同形时不能参与归属判定。
+ */
+const CLAIM_REFERENCE_PREFIX = /权利要求\s*[\d\s或至~～、，和及-]*$/u
+
+/**
  * 抽出权利要求里的结构归属候选：父标记与子标记都是声明节点，且不是同一个标记。
  * @param claims - 权利要求书正文（标记按说明书写法紧跟名称，如「恒电位控制单元31的输入端311」）。
  * @param nodes - 声明里出现过的全部标记。
@@ -65,6 +71,7 @@ export function attributionCandidates(
   const candidates: AttributionPair[] = []
   for (const match of claims.matchAll(attributionPattern(window))) {
     const [, parent = '', child = ''] = match
+    if (CLAIM_REFERENCE_PREFIX.test(claims.slice(0, match.index))) continue
     if (parent === child) continue
     if (!nodes.has(parent) || !nodes.has(child)) continue
     candidates.push({ parent, child })

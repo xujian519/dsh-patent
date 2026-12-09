@@ -271,7 +271,11 @@ function mergeScope(
   incoming: readonly FigureNumeralItem[],
 ): NumeralMergeResult {
   const byId = new Map<string, FigureNumeralItem>()
-  for (const item of current) byId.set(item.componentId, { ...item })
+  const numeralOwner = new Map<string, string>()
+  for (const item of current) {
+    byId.set(item.componentId, { ...item })
+    if (!numeralOwner.has(item.numeral)) numeralOwner.set(item.numeral, item.componentId)
+  }
 
   const conflicts: NumeralMergeConflict[] = []
   for (const item of incoming) {
@@ -282,7 +286,16 @@ function mergeScope(
       item.label.trim() !== '' && candidate.label.trim() === item.label.trim(),
     )
     if (existing === undefined) {
+      // 同一标号只能属于一个部件；不同部件争用同一号时保留表内已有归属。
+      // existing 未命中说明表里没有本部件，残留的 owner 一定属于其他部件。
+      const owner = numeralOwner.get(item.numeral)
+      if (owner !== undefined) {
+        conflicts.push({ componentId: item.componentId, kept: item.numeral, dropped: item.numeral })
+        continue
+      }
       byId.set(item.componentId, { ...item })
+      // owner 未命中即说明该号尚未登记，直接记下本次归属。
+      numeralOwner.set(item.numeral, item.componentId)
       continue
     }
     if (existing.numeral !== item.numeral) {
@@ -347,7 +360,15 @@ function allocateScope(
   }
   const used = new Map<string, string>()
   for (const item of entries) {
-    if (!used.has(item.numeral)) used.set(item.numeral, item.componentId)
+    const owner = used.get(item.numeral)
+    // 同一作用域内一个标号只能属于一个部件；表自身的重复记录同样按冲突拒绝。
+    if (owner !== undefined && owner !== item.componentId) {
+      throw new NumeralAllocationError(
+        'numeral_conflict',
+        `标号 ${item.numeral} 同时属于部件 ${owner} 与 ${item.componentId}`,
+      )
+    }
+    used.set(item.numeral, item.componentId)
   }
 
   const plan: AllocationPlan = { numerals: new Map(), existing: new Map() }
@@ -373,6 +394,13 @@ function allocateScope(
           `标号 ${explicit} 已由部件 ${owner} 占用，不能分配给 ${request.componentId}`,
         )
       }
+      // reserved 是其他图已占用的号；显式号也不能占用它，除非该号本就是本部件的旧号。
+      if (options.reserved?.includes(explicit) === true && existing?.numeral !== explicit) {
+        throw new NumeralAllocationError(
+          'numeral_conflict',
+          `标号 ${explicit} 已被其他图占用（保留号），不能分配给 ${request.componentId}`,
+        )
+      }
       plan.numerals.set(request.componentId, explicit)
       used.set(explicit, request.componentId)
       continue
@@ -383,7 +411,12 @@ function allocateScope(
       continue
     }
     const preferred = options.preferred?.[request.componentId]?.trim()
-    if (preferred !== undefined && preferred !== '' && !used.has(preferred)) {
+    if (
+      preferred !== undefined
+      && preferred !== ''
+      && !used.has(preferred)
+      && options.reserved?.includes(preferred) !== true
+    ) {
       plan.numerals.set(request.componentId, preferred)
       used.set(preferred, request.componentId)
     }

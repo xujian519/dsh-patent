@@ -13,8 +13,8 @@
 import { readFile } from 'node:fs/promises'
 import {
   canonicalJson,
-  contentDigest,
   FigureCapabilityError,
+  legacySemanticDigest,
   resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
@@ -256,13 +256,7 @@ function parseNumerals(value: unknown): readonly { readonly componentId: string;
  * @throws FigureCapabilityError 摘要不符。
  */
 function assertSemanticDigest(artifact: LegacyDrawingArtifact, input: LegacyFigureInput): void {
-  const numerals = [...(input.numerals ?? [])]
-    .map(item => ({ componentId: item.componentId, numeral: item.numeral }))
-    .sort((left, right) => left.componentId < right.componentId ? -1 : left.componentId > right.componentId ? 1 : 0)
-  const actual = contentDigest({
-    inputSha256: artifact.inputContent.sha256,
-    numerals,
-  })
+  const actual = legacySemanticDigest(artifact.inputContent.sha256, input.numerals ?? [])
   if (actual !== artifact.digests.legacySemanticDigest) {
     throw new FigureCapabilityError(
       'content-mismatch',

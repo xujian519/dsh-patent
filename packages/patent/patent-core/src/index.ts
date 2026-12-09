@@ -737,7 +737,7 @@ export type { CanonicalJsonOptions } from './figure/digest.ts'
 
 // 版本化附图 artifact：v2 PDIR 通路与 T1b–M3 的 v1 legacy 通路。
 /** @public */
-export { assertDrawingArtifact, assertLegacyArtifact, environmentDigest, FigureArtifactError, fontDigestState, isDrawingArtifactV2, isLegacyDrawingArtifact, LegacyArtifactError, parseDrawingArtifactJson, parseLegacyArtifactJson, readDrawingArtifactVersion, recomputeDrawingArtifactDigest, recomputeLegacyArtifactDigest } from './figure/artifact.ts'
+export { assertDrawingArtifact, assertLegacyArtifact, environmentDigest, FigureArtifactError, fontDigestState, isDrawingArtifactV2, isLegacyDrawingArtifact, LegacyArtifactError, legacySemanticDigest, parseDrawingArtifactJson, parseLegacyArtifactJson, readDrawingArtifactVersion, recomputeDrawingArtifactDigest, recomputeLegacyArtifactDigest } from './figure/artifact.ts'
 export type {
   DrawingArtifact,
   DrawingArtifactChain,

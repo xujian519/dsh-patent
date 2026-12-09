@@ -48,8 +48,8 @@ describe('compare_patent_figure_analysis', () => {
   it('一致时返回通过并渲染结论', async () => {
     const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
     const result = await execute(ctx, 'compare_patent_figure_analysis', {
-      expected: { figure_type: 'flowchart', components: [{ ref_number: '10', name: '壳体' }] },
-      analysis: { figure_type: 'flowchart', components: [{ ref_number: '10', name: '壳体' }] },
+      expected: { figureType: 'flowchart', components: [{ refNumber: '10', name: '壳体' }] },
+      analysis: { figureType: 'flowchart', components: [{ refNumber: '10', name: '壳体' }] },
     }, 'm1')
     const value = valueOf(result)
     expect(value.status).toBe('passed')
@@ -63,8 +63,8 @@ describe('compare_patent_figure_analysis', () => {
   it('有发现时逐条渲染，缺省名称按空串处理', async () => {
     const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
     const result = await execute(ctx, 'compare_patent_figure_analysis', {
-      expected: { components: [{ ref_number: '10', name: '壳体' }] },
-      analysis: { components: [{ ref_number: '20' }, { ref_number: '10', name: '底座' }] },
+      expected: { components: [{ refNumber: '10', name: '壳体' }] },
+      analysis: { components: [{ refNumber: '20' }, { refNumber: '10', name: '底座' }] },
     }, 'm2')
     const value = valueOf(result)
     expect(value.status).toBe('failed')
@@ -79,12 +79,26 @@ describe('compare_patent_figure_analysis', () => {
   it('图型不符进入输出', async () => {
     const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
     const result = await execute(ctx, 'compare_patent_figure_analysis', {
-      expected: { figure_type: 'flowchart', components: [] },
-      analysis: { figure_type: 'block_diagram', components: [] },
+      expected: { figureType: 'flowchart', components: [] },
+      analysis: { figureType: 'block_diagram', components: [] },
     }, 'm3')
     const value = valueOf(result)
     expect(value.findings[0]?.check).toBe('figure-type-mismatch')
     expect(value.summary).toContain('图型不符')
+  })
+
+  it('接受 analyze_patent_figure 的输出原样粘贴（含 kind 与 description）', async () => {
+    // 识图结果的字段是 refNumber/name/kind/description；输入只列前两项时，
+    // 原样粘贴会被 additionalProperties 拒绝，闭环在最后一步断掉。
+    const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
+    const result = await execute(ctx, 'compare_patent_figure_analysis', {
+      expected: { figureType: 'structure', components: [{ refNumber: '1', name: '壳体' }] },
+      analysis: {
+        figureType: 'structure',
+        components: [{ refNumber: '1', name: '壳体', kind: 'mechanical', description: '外壳' }],
+      },
+    }, 'm5')
+    expect(valueOf(result).status).toBe('passed')
   })
 
   it('两侧都空时返回未评估，不渲染通过结论', async () => {

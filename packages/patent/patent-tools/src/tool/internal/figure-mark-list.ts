@@ -16,8 +16,8 @@ import { assertUniqueFigureNumbers } from './tool-input.ts'
 export type FigureListInput = readonly {
   /** 图号（1 起，同一案件内唯一）。 */
   figure_number: number
-  /** 本图识别出的标号与名称。 */
-  components: readonly { ref_number: string; name?: string | undefined }[]
+  /** 本图识别出的标号与名称（字段名与 `analyze_patent_figure` 的输出一致）。 */
+  components: readonly { refNumber: string; name?: string | undefined }[]
 }[]
 
 /** 还原后的逐图条目（内部口径）。 */
@@ -102,7 +102,7 @@ export function toFigureMarkEntries(figures: FigureListInput): FigureMarkListEnt
   return figures.map(figure => ({
     figureNumber: figure.figure_number,
     components: figure.components.map(component => ({
-      refNumber: component.ref_number,
+      refNumber: component.refNumber,
       name: component.name ?? '',
     })),
   }))

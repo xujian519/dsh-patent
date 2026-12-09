@@ -236,6 +236,29 @@ export class LegacyArtifactError extends Error {
 }
 
 /**
+ * 计算 v1 的 `legacySemanticDigest`：输入正文摘要与已提交标号分配（按 `componentId` 排序）。
+ *
+ * 构造与验证共用本函数：两处各写一遍 `contentDigest` 的字段表与排序，任何一处
+ * 漂移都会让同一 artifact 被重算成不同摘要。
+ * @param inputSha256 - 规范化旧输入的正文摘要。
+ * @param numerals - 已提交的标号分配。
+ * @returns 64 位十六进制摘要。
+ */
+export function legacySemanticDigest(
+  inputSha256: string,
+  numerals: readonly { readonly componentId: string; readonly numeral: string }[],
+): string {
+  const sorted = [...numerals]
+    .map(item => ({ componentId: item.componentId, numeral: item.numeral }))
+    .sort((left, right) => {
+      if (left.componentId < right.componentId) return -1
+      if (left.componentId > right.componentId) return 1
+      return 0
+    })
+  return contentDigest({ inputSha256, numerals: sorted })
+}
+
+/**
  * 重算 artifact 的 `artifactDigest`；不覆盖 `chain`。
  * @param artifact - v1 artifact。
  * @returns 64 位十六进制摘要。

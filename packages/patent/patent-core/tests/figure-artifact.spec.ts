@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   FigureArtifactError,
+  legacySemanticDigest,
   parseDrawingArtifactJson,
   recomputeDrawingArtifactDigest,
   environmentDigest,
@@ -81,6 +82,37 @@ function expectCode(text: string, code: FigureArtifactError['code']): void {
   }
   expect(failure).toMatchObject({ code })
 }
+
+describe('legacySemanticDigest', () => {
+  it('按 componentId 排序后计算，输入顺序不影响摘要', () => {
+    const inputSha256 = 'a'.repeat(64)
+    const forward = legacySemanticDigest(inputSha256, [
+      { componentId: 'a', numeral: '1' },
+      { componentId: 'b', numeral: '2' },
+    ])
+    const reversed = legacySemanticDigest(inputSha256, [
+      { componentId: 'b', numeral: '2' },
+      { componentId: 'a', numeral: '1' },
+    ])
+    expect(forward).toBe(reversed)
+    expect(forward).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('相同 componentId 的比较按稳定顺序处理', () => {
+    const digest = legacySemanticDigest('a'.repeat(64), [
+      { componentId: 'a', numeral: '2' },
+      { componentId: 'a', numeral: '1' },
+    ])
+    expect(digest).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('标号或输入摘要不同时摘要不同', () => {
+    const inputSha256 = 'a'.repeat(64)
+    const base = legacySemanticDigest(inputSha256, [{ componentId: 'a', numeral: '1' }])
+    expect(legacySemanticDigest(inputSha256, [{ componentId: 'a', numeral: '2' }])).not.toBe(base)
+    expect(legacySemanticDigest('b'.repeat(64), [{ componentId: 'a', numeral: '1' }])).not.toBe(base)
+  })
+})
 
 describe('v2 drawing artifact JSON', () => {
   it('round-trips a complete artifact', () => {

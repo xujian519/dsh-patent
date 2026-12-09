@@ -68,7 +68,7 @@ export const problemCheckAtom: Atom = {
     '实际解决的技术问题合规检查（A22.3 第二步）：问题不得写成区别特征自身、不得包含解决手段，并检查单一因果与可测效果',
   category: 'compare',
   inputSchema: [...DEFAULT_PROBLEM_DIFF_TEXT_KEYS, ...DEFAULT_PROBLEM_FEATURE_KEYS],
-  outputSchema: ['problem_check_report', 'problem_check_passed', 'problem_check_violations'],
+  outputSchema: ['problem_check_report', 'problem_check_passed', 'problem_check_no_subject', 'problem_check_violations'],
 }
 
 /**
@@ -289,10 +289,12 @@ export class ProblemCheckHandler implements StageHandler {
     const problem = collectProblem(texts)
     if (problem === undefined) {
       // 没有技术问题就没有可校验的对象：报告如实写未执行，passed 不能写 true，否则
-      // 创造性流程会把一个阻断级法条的未评估项读成通过。
+      // 创造性流程会把一个阻断级法条的未评估项读成通过。`problem_check_no_subject`
+      // 是下游区分「无判定对象」与「检出违规」的结构化依据，不靠报告文本。
       return {
         problem_check_report: '实际解决的技术问题合规检查（A22.3 第二步）：未提取到实际解决的技术问题，本次未执行（不计为通过）',
         problem_check_passed: false,
+        problem_check_no_subject: true,
         problem_check_violations: [],
       }
     }

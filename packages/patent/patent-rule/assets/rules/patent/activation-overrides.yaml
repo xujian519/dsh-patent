@@ -71,16 +71,15 @@ premise-vocab:
     - "产业上"
     - "产业应用"
     - "22\\.?4"
+  # 适用锚点：文本正在讨论客体适格性。具体客体类型（智力活动、疾病诊断、动植物
+  # 品种）由各规则自身的禁止模式判定，不放进前提——否则同类规则互相串扰（讨论疾病
+  # 诊断时 EX-SEL-001 报「缺失 智力活动」）。EX-SEL 系列是 pattern_analysis：命中才
+  # 记录，缺失不是缺陷。
   eligibility: &eligibility
     - "第二十五条"
     - "不授予专利权"
-    - "智力活动"
-    - "疾病诊断"
-    - "动物品种"
-    - "植物品种"
-    - "原子核变换"
-    - "科学发现"
-    - "规则和方法"
+    - "专利保护客体"
+    - "客体适格"
   amendment: &amendment
     - "修改"
     - "超范围"
@@ -326,15 +325,15 @@ overrides:
   EX-SEL-001:
     action: log
     premise: *eligibility
-    reason: "pattern 含「组织」等宽泛词，缺失即违规无意义"
+    reason: "禁令模式：在客体适格语境下命中「智力活动/规则和方法/游戏规则」等表述时记录。原转换误作 structural_analysis，缺失语义会放过真正含客体表述的文本，却在讨论相邻客体类型时报「缺失 智力活动」"
   EX-SEL-002:
     action: log
     premise: *eligibility
-    reason: "pattern 含「诊断/治疗」宽泛词，医疗专利讨论正常出现，缺失即违规无意义"
+    reason: "禁令模式：在客体适格语境下命中「诊断/治疗/疾病」等表述时记录。原转换误作 structural_analysis，缺失语义在医疗专利正常文本上误报"
   EX-SEL-003:
     action: log
     premise: *eligibility
-    reason: "pattern 含「算法/经营」宽泛词，缺失即违规无意义"
+    reason: "禁令模式：在客体适格语境下命中「商业方法/经营/算法」等表述时记录。原转换误作 structural_analysis，缺失语义无判定价值"
   IPC-B60-INV-003:
     action: log
     premise: *vehicle
@@ -434,7 +433,7 @@ overrides:
     validity:
       guidelineRevision: "2023"
       effectiveTo: "2025-12-31"
-    reason: "前提=不授权客体主题（动植物品种）；所引指南第二部分第一章4.4 已被 2026 年修订版改写，按旧版引用的规则标记失效，待按 2026 文本复核"
+    reason: "前提=不授权客体主题；禁令模式，命中「动物品种/植物品种」表述时记录（warn）。所引指南第二部分第一章4.4 已被 2026 年修订版改写，按旧版引用的规则标记失效，待按 2026 文本复核"
   EX-CLM-004:
     action: log
     premise: *claim-drafting

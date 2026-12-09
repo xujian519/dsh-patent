@@ -158,7 +158,8 @@ describe('legal-gaps 原子', () => {
         response_concision_report: '答复表达质量检查：通过',
         response_concision_passed: true,
         amendment_basis_report: '修改依据检查（A33）：未执行（正文提到修改，但未找到修改后权利要求段）',
-        amendment_basis_passed: false,
+        amendment_basis_passed: true,
+        amendment_basis_pending: [{ code: 'A33-UNASSESSED', message: '修改后权利要求段缺失，A33 未评估' }],
         amendment_basis_scope: '未找到修改后权利要求段（正文含修改表述）',
         adversary_review_report: '论证强度：充分；整体置信度：80.0%',
         adversary_review_passed: true,
@@ -379,7 +380,7 @@ describe('legal-gaps 原子', () => {
         admissibility_pending: [],
         evidence_check_report: '证据审查（无效/复审）：未执行（未提供证据清单）',
         evidence_check_passed: true,
-        evidence_check_pending: [],
+        evidence_check_pending: [{ code: 'EVID-NOT-RUN', label: '-', message: '未提供证据清单，证据审查未执行' }],
         novelty: '权利要求 1 具备新颖性',
         inventiveness: '权利要求 1 具备创造性',
       },
@@ -387,7 +388,7 @@ describe('legal-gaps 原子', () => {
     expect(out['legal_gaps_passed']).toBe(false)
     expect(out['legal_gaps_unassessed']).toEqual(['evidence'])
     const items = out['legal_gaps_items'] as LegalGapItem[]
-    expect(items.find(item => item.id === 'evidence')?.evidence).toContain('本次未执行')
+    expect(items.find(item => item.id === 'evidence')?.evidence).toContain('1 项待核')
   })
 
   it('无效/复审清单：受理条件阻断形成阻断项，未执行记为未评估', async () => {
@@ -412,7 +413,7 @@ describe('legal-gaps 原子', () => {
         profile: 'reexamination',
         admissibility_report: '受理条件核对（复审）：未执行（未识别程序理由）',
         admissibility_passed: true,
-        admissibility_pending: [],
+        admissibility_pending: [{ code: 'ADM-UNASSESSED', message: '未识别程序理由，受理条件未核对' }],
       },
     })
     const skippedItems = skipped['legal_gaps_items'] as LegalGapItem[]
@@ -888,6 +889,7 @@ describe('legal-gaps 原子', () => {
         profile: 'inventiveness',
         problem_check_report: '实际解决的技术问题合规检查（A22.3 第二步）：未提取到实际解决的技术问题，本次未执行（不计为通过）',
         problem_check_passed: false,
+        problem_check_no_subject: true,
         conclude: '创造性结论：具备创造性',
       },
     })

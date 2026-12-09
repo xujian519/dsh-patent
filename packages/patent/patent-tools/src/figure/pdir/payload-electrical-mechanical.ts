@@ -43,8 +43,10 @@ export type PlotMarker = NonNullable<PlotDiagramInput['series'][number]['marker'
 /** 曲线图标记形状白名单。 */
 export const PLOT_MARKERS = (['none', 'circle', 'square', 'triangle'] as const) satisfies readonly PlotMarker[]
 
-/** 曲线图刻度数范围；编译期 reader 与 payload schema 共用同一组边界。 */
+/** 曲线图刻度数下界；编译期 reader 与 payload schema 共用。 */
 export const PLOT_TICK_COUNT_MIN = 2
+
+/** 曲线图刻度数上界；编译期 reader 与 payload schema 共用。 */
 export const PLOT_TICK_COUNT_MAX = 11
 
 /** 一条曲线序列；标记形状已展开为有效值。 */

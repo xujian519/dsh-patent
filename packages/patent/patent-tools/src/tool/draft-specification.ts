@@ -209,7 +209,8 @@ function clip(text: string, limit: number): string {
  * Compose a deterministic abstract from the same fields the draft uses.
  *
  * The abstract never cites a claim number and always ends with a keyword line;
- * the body is clipped so the whole text stays within the 300-character limit.
+ * bare component marks are parenthesized so the result passes `checkAbstract`,
+ * and the body is clipped so the whole text stays within the 300-character limit.
  * @param input - the specification-drafting request.
  * @returns the abstract text (1..300 characters).
  */

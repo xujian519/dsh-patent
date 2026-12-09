@@ -317,7 +317,7 @@ export function optionalInteger(record: Record<string, unknown>, field: string, 
  * @param min - 允许的最小值。
  * @param typeId - 图型 id，用于错误定位。
  * @returns 字段值；缺失时为 undefined。
- * @throws PdirCompileError 字段存在但不是整数或不小于下界时。
+ * @throws PdirCompileError 字段存在但不是整数或小于下界时。
  */
 export function optionalIntegerAtLeast(
   record: Record<string, unknown>,

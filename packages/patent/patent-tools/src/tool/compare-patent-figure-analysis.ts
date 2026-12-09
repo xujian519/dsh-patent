@@ -12,17 +12,17 @@ import { compareFigureAnalysis } from '../figure/figure-comparison.ts'
 import type { FigureComparisonReport, FigureMark } from '../figure/figure-comparison.ts'
 import { FINDING_FIELDS, MARK_COMPONENT_SCHEMA, REPORT_TAIL_FIELDS } from './internal/analysis-schemas.ts'
 
-/** 输入：期望与识图两侧的标号清单。 */
+/** 输入：期望与识图两侧的标号清单（字段名与 `analyze_patent_figure` 的输出一致）。 */
 export type ComparePatentFigureAnalysisInput = {
   /** 出图时声明的期望。 */
   expected: {
-    figure_type?: string | undefined
-    components: readonly { ref_number: string; name?: string | undefined }[]
+    figureType?: string | undefined
+    components: readonly { refNumber: string; name?: string | undefined }[]
   }
   /** analyze_patent_figure 的识别结果。 */
   analysis: {
-    figure_type?: string | undefined
-    components: readonly { ref_number: string; name?: string | undefined }[]
+    figureType?: string | undefined
+    components: readonly { refNumber: string; name?: string | undefined }[]
   }
 }
 
@@ -32,7 +32,7 @@ const SIDE_SCHEMA = {
   required: true,
   additionalProperties: false,
   properties: {
-    figure_type: { type: 'string', description: '图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判' },
+    figureType: { type: 'string', description: '图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判' },
     components: {
       type: 'array',
       required: true,
@@ -97,11 +97,11 @@ export function createComparePatentFigureAnalysisTool(): ToolDefinition {
     execute(args) {
       const report = compareFigureAnalysis({
         expected: {
-          ...(args.expected.figure_type === undefined ? {} : { figureType: args.expected.figure_type }),
+          ...(args.expected.figureType === undefined ? {} : { figureType: args.expected.figureType }),
           components: toMarks(args.expected.components),
         },
         actual: {
-          ...(args.analysis.figure_type === undefined ? {} : { figureType: args.analysis.figure_type }),
+          ...(args.analysis.figureType === undefined ? {} : { figureType: args.analysis.figureType }),
           components: toMarks(args.analysis.components),
         },
       })
@@ -111,8 +111,8 @@ export function createComparePatentFigureAnalysisTool(): ToolDefinition {
 }
 
 /** 工具输入的标号窄化为比对模块的标记。 */
-function toMarks(components: readonly { ref_number: string; name?: string | undefined }[]): FigureMark[] {
-  return components.map(component => ({ refNumber: component.ref_number, name: component.name ?? '' }))
+function toMarks(components: readonly { refNumber: string; name?: string | undefined }[]): FigureMark[] {
+  return components.map(component => ({ refNumber: component.refNumber, name: component.name ?? '' }))
 }
 
 /** 报告窄化为工具输出（数组逐项复制，调用方不得改动内部状态）。 */

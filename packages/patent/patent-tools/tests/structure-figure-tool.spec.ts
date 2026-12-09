@@ -240,6 +240,29 @@ describe('generate_structure_figure gate', () => {
 })
 
 describe('generate_structure_figure 落版', () => {
+  it('多视图落版逐视图返回，不只剩最后一个', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const model = writeModel(dir, 'bracket.step')
+    const { render } = okRenderer({ svg: '<svg width="200pt" height="150pt" viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#000000"><path d="M0 0 L10 10"/></g></svg>' })
+    try {
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: outDir, cwd: dir, targetOffice: 'cnipa' })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
+        model_path: model,
+        views: ['iso', 'front'],
+      }, 's-multi') as { isError: boolean; value: { layouts?: { path: string; office: string }[] } }
+      expect(result.isError).toBe(false)
+      expect(result.value.layouts?.map(item => item.path)).toEqual([
+        join('figs', 'fig1', 'fig1_iso.svg'),
+        join('figs', 'fig1', 'fig1_front.svg'),
+      ])
+      expect(result.value.layouts?.every(item => item.office === 'cnipa')).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('未传 target_office 时按部署默认 cnipa 落版，单幅也写图号', async () => {
     const dir = tempDir()
     const outDir = join(dir, 'figs')
@@ -251,13 +274,13 @@ describe('generate_structure_figure 落版', () => {
       const result = await execute(ctx, 'generate_structure_figure', {
         model_path: model,
         views: ['iso'],
-      }, 's-default') as { isError: boolean; value: { layout?: { office: string; caption?: string; sheetNumber: string; charHeightMm?: number } } }
+      }, 's-default') as { isError: boolean; value: { layouts?: { office: string; caption?: string; sheetNumber: string; charHeightMm?: number }[] } }
       expect(result.isError).toBe(false)
-      expect(result.value.layout?.office).toBe('cnipa')
-      expect(result.value.layout?.caption).toBe('图1')
-      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(result.value.layouts?.[0]?.office).toBe('cnipa')
+      expect(result.value.layouts?.[0]?.caption).toBe('图1')
+      expect(result.value.layouts?.[0]?.sheetNumber).toBe('')
       // 件号字号（6）进入落版核算：结构线稿同样给出字高指标。
-      expect(result.value.layout?.charHeightMm).toBeGreaterThan(0)
+      expect(result.value.layouts?.[0]?.charHeightMm).toBeGreaterThan(0)
       expect(readFileSync(join(outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).toContain('>图1</text>')
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -276,9 +299,9 @@ describe('generate_structure_figure 落版', () => {
         model_path: model,
         views: ['iso'],
         target_office: 'none',
-      }, 's-none') as { isError: boolean; value: { layout?: unknown } }
+      }, 's-none') as { isError: boolean; value: { layouts?: unknown } }
       expect(result.isError).toBe(false)
-      expect(result.value.layout).toBeUndefined()
+      expect(result.value.layouts).toBeUndefined()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -301,12 +324,12 @@ describe('generate_structure_figure 落版', () => {
         target_office: 'cnipa',
         sheet_index: 1,
         sheet_total: 2,
-      }, 's-layout') as { isError: boolean; value: { layout?: { office: string; sheetNumber: string; pageScale: number }; warnings: string[] } }
+      }, 's-layout') as { isError: boolean; value: { layouts?: { office: string; sheetNumber: string; pageScale: number }[]; warnings: string[] } }
       expect(result.isError).toBe(false)
-      expect(result.value.layout?.office).toBe('cnipa')
-      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(result.value.layouts?.[0]?.office).toBe('cnipa')
+      expect(result.value.layouts?.[0]?.sheetNumber).toBe('')
       expect(result.value.warnings.join('\n')).toContain('页码已由文档层承载')
-      expect(result.value.layout?.pageScale).toBeGreaterThan(0)
+      expect(result.value.layouts?.[0]?.pageScale).toBeGreaterThan(0)
       const written = readFileSync(join(outDir, 'fig3', 'fig3_iso.svg'), 'utf8')
       expect(written).toContain('width="210mm" height="297mm"')
       expect(written).not.toContain('sheet-number')
@@ -328,9 +351,9 @@ describe('generate_structure_figure 落版', () => {
         views: ['iso'],
         target_office: 'cnipa',
         rotate_deg: 270,
-      }, 's-rotate') as { isError: boolean; value: { layout?: { placedWidthMm: number; placedHeightMm: number }; warnings: string[] } }
+      }, 's-rotate') as { isError: boolean; value: { layouts?: { placedWidthMm: number; placedHeightMm: number }[]; warnings: string[] } }
       expect(result.isError).toBe(false)
-      const layout = result.value.layout
+      const layout = result.value.layouts?.[0]
       expect(layout?.placedWidthMm).toBeLessThan(layout?.placedHeightMm ?? 0)
       expect(result.value.warnings.join('\n')).not.toContain('倒置')
       expect(readFileSync(join(outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).toContain('rotate(270)')
@@ -445,8 +468,8 @@ describe('generate_structure_figure 落版', () => {
         views: ['iso'],
         target_office: 'cnipa',
         caption: '',
-      }, exec) as { layout?: { caption?: string } }
-      expect(value.layout?.caption).toBeUndefined()
+      }, exec) as { layouts?: { caption?: string }[] }
+      expect(value.layouts?.[0]?.caption).toBeUndefined()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -854,9 +877,9 @@ describe('generate_structure_figure wording & validation', () => {
         caption: '图1',
         fit_to_page: false,
         persist_index: false,
-      }, exec) as { layout?: { sheetNumber: string; caption?: string } }
-      expect(value.layout?.sheetNumber).toBe('')
-      expect(value.layout?.caption).toBe('图1')
+      }, exec) as { layouts?: { sheetNumber: string; caption?: string }[] }
+      expect(value.layouts?.[0]?.sheetNumber).toBe('')
+      expect(value.layouts?.[0]?.caption).toBe('图1')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -877,11 +900,12 @@ describe('generate_structure_figure wording & validation', () => {
         target_office: 'cnipa',
         sheet_number: false,
         persist_index: false,
-      }, 's-no-sheet') as { isError: boolean; value: { layout?: { sheetNumber: string }; warnings: string[] }; content: { type: string; text?: string }[] }
+      }, 's-no-sheet') as { isError: boolean; value: { layouts?: { sheetNumber: string }[]; warnings: string[] }; content: { type: string; text?: string }[] }
       expect(result.isError).toBe(false)
-      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(result.value.layouts?.[0]?.sheetNumber).toBe('')
       expect(result.value.warnings.join('\n')).toContain('页码已由文档层承载')
-      expect(text(result)).toContain('## 落版（cnipa）')
+      expect(text(result)).toContain('## 落版')
+      expect(text(result)).toContain('（cnipa）')
       expect(text(result)).not.toContain('- 页码')
       const written = readFileSync(join(dir, 'fig1', 'fig1_iso.svg'), 'utf8')
       expect(written).not.toContain('data-dsh-role="sheet-number"')
@@ -906,9 +930,9 @@ describe('generate_structure_figure wording & validation', () => {
         target_office: 'cnipa',
         sheet_index: 3,
         sheet_total: 2,
-      }, exec) as { isError: boolean; value: { layout?: { sheetNumber: string }; warnings: string[] } }
+      }, exec) as { isError: boolean; value: { layouts?: { sheetNumber: string }[]; warnings: string[] } }
       expect(result.isError).toBe(false)
-      expect(result.value.layout?.sheetNumber).toBe('')
+      expect(result.value.layouts?.[0]?.sheetNumber).toBe('')
       expect(result.value.warnings.join('\n')).toContain('页码已由文档层承载')
     } finally {
       rmSync(dir, { recursive: true, force: true })

@@ -14,6 +14,7 @@
 import { drawingComplianceChecks } from '../figure/compliance.ts'
 import { officeProfile } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
+import type { RenderCheckKind } from '../figure/render-check.ts'
 import type { ReviewFinding } from './types.ts'
 
 /** 生成/复核工具产出的一条图面检查（`check` 与 `message` 原样透传）。 */
@@ -66,8 +67,13 @@ type CheckRule = {
   notAssessed?: boolean
 }
 
-/** 渲染复核类别的映射：严重度与 rule。 */
-const RENDER_CHECK_RULES: Readonly<Record<string, CheckRule>> = {
+/**
+ * 渲染复核类别的映射：严重度与 rule。
+ *
+ * `satisfies` 要求覆盖 `RenderCheckKind` 的全部成员：新增复核项而不补映射会在
+ * typecheck 失败，而不是在评审报告里落成 `figure-unmapped-check`。
+ */
+const RENDER_CHECK_RULES = {
   'text-crossed-by-line': { severity: 'warning', rule: 'figure-render-text-crossed' },
   'text-clearance': { severity: 'warning', rule: 'figure-render-text-clearance' },
   'centerline-covered': { severity: 'warning', rule: 'figure-render-centerline-covered' },
@@ -75,11 +81,14 @@ const RENDER_CHECK_RULES: Readonly<Record<string, CheckRule>> = {
   'element-overlap': { severity: 'warning', rule: 'figure-render-element-overlap' },
   'figure-hierarchy': { severity: 'warning', rule: 'figure-render-hierarchy' },
   'leader-crossing': { severity: 'warning', rule: 'figure-render-leader-crossing' },
+  'leader-angle': { severity: 'warning', rule: 'figure-render-leader-angle' },
+  'leader-over-hatch': { severity: 'warning', rule: 'figure-render-leader-over-hatch' },
+  'label-gap': { severity: 'warning', rule: 'figure-render-label-gap' },
   'ink-outside-canvas': { severity: 'error', rule: 'figure-render-ink-outside-canvas' },
   'font-below-minimum': { severity: 'warning', rule: 'figure-render-font-below-minimum' },
   'sheet-underfill': { severity: 'info', rule: 'figure-render-sheet-underfill', notAssessed: true },
   'not-measured': { severity: 'info', rule: 'figure-render-not-measured', notAssessed: true },
-}
+} satisfies Readonly<Record<RenderCheckKind, CheckRule>>
 
 /** 交付复核类别的映射：严重度与 rule。 */
 const DELIVERY_CHECK_RULES: Readonly<Record<string, CheckRule>> = {

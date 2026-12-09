@@ -216,21 +216,25 @@ describe('tighten：参数与前置条件', () => {
 const TABLE = ['| 权项 | 修改前 | 修改后 |', '| --- | --- | --- |', '| 1 | 原权利要求1 | 未修改 |'].join('\n')
 
 describe('tighten：载体块不计入篇幅、也不得被删', () => {
-  it('删掉表 1 时字数达标也记一条残留项', async () => {
+  it('删掉表 1 时即使字数达标也降级，不写 draft_tightened', async () => {
+    // 表格不计入篇幅，删它减不了字数；少一张表就是交付件缺件。
     const out = await handler.execute({
       state: { draft: `${body(1200)}\n\n${TABLE}`, char_budget: 1000 },
       provider: providerOf(replyOf(body(800))),
     })
-    expect(out.draft_tightened).toBe(body(800))
+    expect(out.draft_tightened).toBeUndefined()
+    expect(out._error).toContain('删掉了 1 张表')
     expect(out.tighten_violations).toContain('删掉了 1 张表')
   })
 
-  it('删掉修改后独权全文时同样记一条残留项', async () => {
+  it('删掉修改后独权全文时同样降级', async () => {
     const draft = `${body(1200)}\n\n## 2.1 修改后的独立权利要求\n权利要求 1：一种装置。`
     const out = await handler.execute({
       state: { draft, char_budget: 1000 },
       provider: providerOf(replyOf(body(800))),
     })
+    expect(out.draft_tightened).toBeUndefined()
+    expect(out._error).toContain('修改后的独立权利要求')
     expect(out.tighten_violations).toContain('修改后的独立权利要求')
   })
 

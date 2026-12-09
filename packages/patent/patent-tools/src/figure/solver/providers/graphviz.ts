@@ -90,8 +90,18 @@ function bezierPath(points: readonly LayoutPoint[]): string {
     index += 3
   }
   if (index < points.length) {
-    const controls = points.slice(index).map(point => `${fmt(point.x)} ${fmt(point.y)}`)
-    commands.push(`C ${controls.join(' ')} ${fmt(first.x)} ${fmt(first.y)}`)
+    // 剩余 1 个控制点时三次曲线参数不足（C 需要两个控制点 + 终点），改用二次曲线；
+    // 4 参数的 C 会被 SVG 解析器丢弃，该边从量测中消失。
+    const firstRest = points[index] as LayoutPoint
+    const secondRest = points[index + 1]
+    if (secondRest === undefined) {
+      commands.push(`Q ${fmt(firstRest.x)} ${fmt(firstRest.y)} ${fmt(first.x)} ${fmt(first.y)}`)
+    } else {
+      commands.push(
+        `C ${fmt(firstRest.x)} ${fmt(firstRest.y)} ${fmt(secondRest.x)} ${fmt(secondRest.y)} `
+        + `${fmt(first.x)} ${fmt(first.y)}`,
+      )
+    }
   }
   return commands.join(' ')
 }

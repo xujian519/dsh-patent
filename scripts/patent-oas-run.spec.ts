@@ -595,6 +595,35 @@ describe('编排', () => {
   it('未知 case 在花掉模型调用之前失败', async () => {
     await expect(collect({ caseIds: ['no-such-case'] })).rejects.toThrow('不在金标中')
   })
+
+  it('复用工作目录时 round 1 先清空上一轮目录', async () => {
+    const caseId = gold[0]?.caseId
+    if (caseId === undefined) throw new Error('fixture: 金标为空')
+    const workDir = scratch('reuse-work')
+    const stale = join(workDir, caseId, 'run-1', 'agent-state')
+    mkdirSync(stale, { recursive: true })
+    writeFileSync(join(stale, DELIVERABLE_FILENAME), '上次的交付物', 'utf8')
+    const { runAgents: stub } = stubAgents()
+    const observed: boolean[] = []
+    const runAgents: RunAgents = async (invocation) => {
+      if (!invocation.prompt.includes(SCORE_FILENAME)) {
+        observed.push(existsSync(join(invocation.cwd, DELIVERABLE_FILENAME)))
+      }
+      return stub(invocation)
+    }
+    await collectRunRecord({
+      space,
+      gold,
+      agentStateDir: join(exampleDir, 'patent-state'),
+      workDir,
+      runAgents,
+      caseIds: [caseId],
+      runsPerCase: 1,
+      recordedAt: '2026-09-26T00:00:00.000Z',
+    })
+    expect(observed.length).toBeGreaterThan(0)
+    expect(observed[0]).toBe(false)
+  })
 })
 
 describe('多轮编排', () => {

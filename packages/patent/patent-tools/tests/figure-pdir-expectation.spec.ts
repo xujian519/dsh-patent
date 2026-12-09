@@ -231,8 +231,22 @@ describe('期望清单投影', () => {
     expect(manifest.assessmentIssues.map(issue => issue.code)).toEqual(['not-assessed'])
   })
 
-  it('marks a figure with structural issues partial', () => {
-    const semantic = compilePdir({
+  it('marks a figure with a structural issue partial', () => {
+    const semantic = compileFlow()
+    const figure = semantic.figures[0]
+    if (figure === undefined) throw new Error('测试夹具缺少图节点')
+    const partial: PdirSemantic = {
+      ...semantic,
+      figures: [{
+        ...figure,
+        issues: [...figure.issues, { code: 'unsupported', message: '缺少能力', severity: 'advisory' }],
+      }],
+    }
+    expect(projectExpectation(partial, 1).extractionStatus).toBe('partial')
+  })
+
+  it('rejects a third-angle appearance figure instead of projecting it first angle', () => {
+    expect(() => compilePdir({
       caseId: CASE_ID,
       applicationType: 'invention',
       figures: [{
@@ -247,14 +261,7 @@ describe('期望清单投影', () => {
           },
         },
       }],
-    })
-    const manifest = projectExpectation(semantic, 1)
-    expect(manifest.extractionStatus).toBe('partial')
-    expect(manifest.assessmentIssues).toContainEqual({
-      code: 'unsupported',
-      check: 'expectation',
-      message: '外观视图输入请求第三角投影；PDIR-S 只表达第一角投影，旧通路投影将按第一角输出。',
-    })
+    })).toThrow(/第三角投影/u)
   })
 
   it('rejects a figure that references an unregistered component', () => {

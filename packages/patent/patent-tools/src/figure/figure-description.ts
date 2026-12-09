@@ -24,7 +24,9 @@ export function figureSentence(
   suffix = '',
 ): string {
   const title = inventionName === undefined || inventionName.trim() === '' ? '' : `${inventionName.trim()}的`
-  return `图${figureNumber}${suffix}是本发明实施例提供的${title}${figureTypeName}`
+  // 指南 2.2.5 的示例句式是「图N是……的……」；不写「本发明实施例提供的」，
+  // 否则实用新型的附图说明会与正文术语矛盾。
+  return `图${figureNumber}${suffix}是${title}${figureTypeName}`
 }
 
 /**

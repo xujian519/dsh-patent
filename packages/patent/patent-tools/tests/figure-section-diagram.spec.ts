@@ -322,14 +322,21 @@ describe('buildSectionDiagram 校验', () => {
 
   it('剖面线参数越界抛 invalid_input，边界值 90° 通过', () => {
     const at = (hatch: object) => errorMessage(() => buildSectionDiagram({ parts: [{ outline: SQUARE, hatch }] }))
-    expect(at({ spacingMm: 0 })).toContain('剖面线间距必须为正有限数：0')
-    expect(at({ spacingMm: -1 })).toContain('剖面线间距必须为正有限数：-1')
-    expect(at({ spacingMm: Number.NaN })).toContain('剖面线间距必须为正有限数：NaN')
+    expect(at({ spacingMm: 0 })).toContain('剖面线间距必须是不小于 0.01 毫米的正有限数：0')
+    expect(at({ spacingMm: -1 })).toContain('剖面线间距必须是不小于 0.01 毫米的正有限数：-1')
+    expect(at({ spacingMm: Number.NaN })).toContain('剖面线间距必须是不小于 0.01 毫米的正有限数：NaN')
+    expect(at({ spacingMm: 0.001 })).toContain('剖面线间距必须是不小于 0.01 毫米的正有限数：0.001')
     expect(at({ angleDeg: 0 })).toContain('剖面线角度必须在 (0, 90] 度内：0')
     expect(at({ angleDeg: 90.5 })).toContain('剖面线角度必须在 (0, 90] 度内：90.5')
     expect(at({ angleDeg: Number.NaN })).toContain('剖面线角度必须在 (0, 90] 度内：NaN')
     expect(at({ direction: 'sideways' as 'forward' })).toContain('剖面线方向只能是 forward 或 backward：sideways')
     expect(() => buildSectionDiagram({ parts: [{ outline: SQUARE, hatch: { angleDeg: 90 } }] })).not.toThrow()
+  })
+
+  it('剖面线过密时拒绝而不是生成超量线段', () => {
+    const outline: readonly (readonly [number, number])[] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]
+    expect(errorMessage(() => buildSectionDiagram({ parts: [{ outline, hatch: { spacingMm: 0.01 } }] })))
+      .toContain('剖面线过密')
   })
 
   it('断裂线：默认锯齿两端落在断口线上，齿高进入画布', () => {

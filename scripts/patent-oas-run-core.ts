@@ -853,6 +853,8 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
         const isTerminal = round === roundCount
         const roundBase = isFirst ? base : join(base, `round-${round}`)
         const agentStatePath = join(roundBase, 'agent-state')
+        // 复用 --work-dir 时上一轮的目录还在；先清空，执行者没落产物就按缺产物处理。
+        await rm(roundBase, { recursive: true, force: true })
         await mkdir(roundBase, { recursive: true })
         if (isFirst) {
           await cp(options.agentStateDir, agentStatePath, { recursive: true })

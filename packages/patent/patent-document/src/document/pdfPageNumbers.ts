@@ -16,6 +16,11 @@ export type PdfPageNumberOptions = {
   bottomMarginMm?: number
   /** 页码字号（磅）；默认 9。 */
   fontSizePt?: number
+  /**
+   * 是否把 `N/M` 写进 PDF；模板自带页脚页码时传 `false`，只读取页数供 HTML 回填。
+   * 默认 `true`。
+   */
+  stamp?: boolean
 }
 
 /** 页码盖章结果。 */
@@ -46,19 +51,21 @@ export async function stampPdfPageNumbers(
     const size = options.fontSizePt ?? 9
     const baseline = (options.bottomMarginMm ?? 10) * MM_TO_PT
     const pages = document.getPages()
-    pages.forEach((page, index) => {
-      const text = `${index + 1}/${pages.length}`
-      const width = font.widthOfTextAtSize(text, size)
-      page.drawText(text, {
-        x: (page.getWidth() - width) / 2,
-        y: baseline,
-        size,
-        font,
-        color: rgb(0, 0, 0),
+    if (options.stamp !== false) {
+      pages.forEach((page, index) => {
+        const text = `${index + 1}/${pages.length}`
+        const width = font.widthOfTextAtSize(text, size)
+        page.drawText(text, {
+          x: (page.getWidth() - width) / 2,
+          y: baseline,
+          size,
+          font,
+          color: rgb(0, 0, 0),
+        })
       })
-    })
-    const stamped = await document.save()
-    await writeFileAtomic(pdfPath, stamped, { mode: 0o644 })
+      const stamped = await document.save()
+      await writeFileAtomic(pdfPath, stamped, { mode: 0o644 })
+    }
     return { ok: true, pageCount: pages.length }
   } catch (error) {
     /* v8 ignore next -- readFile/PDFDocument 只抛 Error；非 Error 是防御性文案。 */

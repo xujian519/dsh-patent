@@ -38,6 +38,18 @@ describe('stampPdfPageNumbers', () => {
     expect(reloaded.getPageCount()).toBe(3)
   })
 
+  it('returns the page count without rewriting the file when stamping is off', async () => {
+    const dir = tempDir()
+    const path = join(dir, 'three-pages.pdf')
+    await writePdf(path, 3)
+    const before = readFileSync(path)
+
+    const result = await stampPdfPageNumbers(path, { stamp: false })
+
+    expect(result).toEqual({ ok: true, pageCount: 3 })
+    expect(readFileSync(path).equals(before)).toBe(true)
+  })
+
   it('keeps the file unchanged when the PDF cannot be parsed', async () => {
     const dir = tempDir()
     const path = join(dir, 'broken.pdf')

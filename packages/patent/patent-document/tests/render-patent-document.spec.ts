@@ -379,6 +379,35 @@ describe('renderPatentDocument', () => {
     }
   })
 
+  it('fills the form footer page numbers without stamping an extra N/M', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'chrome'), '')
+      const raw: unknown = JSON.parse(readFileSync(
+        'packages/patent/patent-document/assets/templates/patent/search-report-form/assets/example-draft.json',
+        'utf8',
+      ))
+      const draft = validateTemplateDraft(raw, FORM_TEMPLATE_SCHEMAS['search-report-form'])
+      const result = await renderPatentDocument(
+        {
+          template: 'search-report-form',
+          outputName: 'form-pdf',
+          outputDir: dir,
+          format: 'pdf',
+          templateDraft: draft,
+        },
+        dir,
+        { subprocess: pdfWritingSubprocess(), chromePath: join(dir, 'chrome') },
+      )
+      expect(result.pageCount).toBe(1)
+      const html = readFileSync(result.htmlPath, 'utf8')
+      expect(html).toContain('data-doc-page-index>1</span>')
+      expect(html).toContain('data-doc-page-total>1</span>')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
   it('degrades to HTML-only when no Chrome is discoverable', async () => {
     const dir = makeTempDir()
     try {
@@ -1043,7 +1072,8 @@ describe('renderPatentDocument 表单模板受控草案', () => {
         dir,
         { subprocess: unusedSubprocess() },
       )
-      expect(result.warnings).toEqual([])
+      // 表单页脚的「第 N 页 共 M 页」需要 PDF 页数；只出 HTML 时无法回填。
+      expect(result.warnings).toEqual(['HTML 总页数未回填：未生成 PDF'])
       const html = readFileSync(result.htmlPath, 'utf8')
       expect(html).toContain('报告编号：<span class="fill">SR-2026-0001</span>')
       expect(html).toContain('检索人：<span class="fill">王磊</span>')

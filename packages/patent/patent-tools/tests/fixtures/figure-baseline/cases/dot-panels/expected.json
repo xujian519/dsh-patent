@@ -7,7 +7,7 @@
     "engine": "dot",
     "figureNumber": 1,
     "figureType": "flowchart",
-    "figureDescription": "图1A是本发明实施例提供的流程图；图1B是本发明实施例提供的流程图；图中：100-采集，102-判断，104-输出，106-结束。",
+    "figureDescription": "图1A是流程图；图1B是流程图；图中：100-采集，102-判断，104-输出，106-结束。",
     "numeralMap": [
       {
         "componentId": "a1",

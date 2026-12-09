@@ -60,6 +60,9 @@ const ENTRY_SEPARATOR = /[；;。\n，,、]/
 /** A connector that joins two figure numbers into one range (`图1至图3`). */
 const RANGE_CONNECTOR = /^\s*(?:至|到|[-—–~～])\s*$/
 
+/** A connector that lists several figure numbers under one description (`图1、图2`). */
+const LIST_CONNECTOR = /^\s*(?:[、，,]|和|及|与)\s*$/u
+
 /** One figure label inside the drawing description. */
 type FigureLabel = {
   /** Parsed figure number. */
@@ -68,8 +71,8 @@ type FigureLabel = {
   start: number
   /** Offset just past the number token. */
   end: number
-  /** Whether the label opens an entry, closes a range, or only appears inside the previous entry's name. */
-  role: 'entry' | 'range' | 'reference'
+  /** Whether the label opens an entry, closes a range, joins a list, or only appears inside the previous entry's name. */
+  role: 'entry' | 'range' | 'list' | 'reference'
 }
 
 /**
@@ -97,9 +100,11 @@ export function drawingEntries(section: string): DrawingEntry[] {
       ? 'entry'
       : RANGE_CONNECTOR.test(gap)
         ? 'range'
-        : ENTRY_SEPARATOR.test(gap)
-          ? 'entry'
-          : 'reference'
+        : LIST_CONNECTOR.test(gap)
+          ? 'list'
+          : ENTRY_SEPARATOR.test(gap)
+            ? 'entry'
+            : 'reference'
     labels.push({ number, start, end, role })
     labelEnd = end
   }
@@ -120,6 +125,10 @@ export function drawingEntries(section: string): DrawingEntry[] {
       for (let n = from; n <= to; n += 1) {
         if (!group.numbers.includes(n)) group.numbers.push(n)
       }
+      group.nameStart = label.end
+    } else if (label.role === 'list') {
+      // 并列图号共享同一条描述：号并入当前条目，图名从最后一个号之后开始。
+      if (!group.numbers.includes(label.number)) group.numbers.push(label.number)
       group.nameStart = label.end
     }
   }

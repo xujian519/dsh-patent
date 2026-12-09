@@ -187,16 +187,13 @@ describe('外观设计 payload', () => {
     expect(payload.appearance.captionFontMm).toBeUndefined()
   })
 
-  it('reports third-angle input as unsupported while projecting first angle', () => {
-    const { result, projected } = roundTrip(APPEARANCE_PLUGIN, {
+  it('rejects third-angle input instead of projecting a mirrored first-angle figure', () => {
+    expect(() => roundTrip(APPEARANCE_PLUGIN, {
       appearance_views: {
         views: [{ name: '主视图', body: '<rect width="4" height="3"/>', width_mm: 4, height_mm: 3 }],
         first_angle: false,
       },
-    })
-    expect(result.issues.map(issue => issue.code)).toEqual(['not-assessed', 'unsupported'])
-    expect(result.issues[1]).toMatchObject({ severity: 'advisory', figureId: FIGURE_ID })
-    expect(appearanceOf(projected).first_angle).toBeUndefined()
+    })).toThrow(/第三角投影/u)
   })
 
   it('rejects malformed appearance inputs', () => {

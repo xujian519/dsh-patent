@@ -25,7 +25,7 @@ import {
 } from '@deepseek-ai/dsh-patent-rule'
 import type { RulePackLoadResult } from '@deepseek-ai/dsh-patent-rule'
 import { parseOfficeAction } from '@deepseek-ai/dsh-patent-core'
-import type { RuleAction, RuleSeverity, RuleSet, RuleViolation } from '@deepseek-ai/dsh-patent-core'
+import type { RuleAction, RuleSet, RuleSetValidationIssue, RuleSeverity, RuleViolation } from '@deepseek-ai/dsh-patent-core'
 import type { SynonymMap, SynonymsLoadResult } from '@deepseek-ai/dsh-patent-rule'
 import { PatentToolError } from '../error.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
@@ -80,8 +80,11 @@ export type RuleCheckOutput = {
 
 /** Injectables mirroring Sati's RuleCheckDeps (tests override; defaults use the bundled assets). */
 export type RuleCheckDeps = {
-  /** scope → RuleSet loader (default: bundled patent compliance rules). */
-  loader?: (scope: string) => RuleSet
+  /**
+   * scope → 规则集（或带降级警告的加载结果）。默认使用内置资产；带警告的返回值
+   * 让测试断言加载降级不会丢失。
+   */
+  loader?: (scope: string) => RuleSet | { ruleSet: RuleSet; warnings: readonly string[] }
   /** Synonym map loader (default: bundled rules/patent/synonyms.yaml). */
   synonyms?: () => SynonymMap
   /**
@@ -192,6 +195,15 @@ const VIOLATION_SCHEMA = {
 } as const
 
 /**
+ * 规则集校验问题 → 模型可见的加载警告文本。
+ * @param issues - 规则加载器返回的问题。
+ * @returns 按原顺序的警告文本。
+ */
+export function ruleWarningMessages(issues: readonly RuleSetValidationIssue[]): string[] {
+  return issues.map(issue => issue.message)
+}
+
+/**
  * Build the `rule_check` tool over injectable rule-set loaders.
  * @param deps - optional loader injections (defaults use the bundled patent-rule assets).
  * @returns a registry-ready tool definition.
@@ -199,36 +211,61 @@ const VIOLATION_SCHEMA = {
 export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
   // One entry per scope: the rule set is fixed for the process (bundled assets or an
   // injected loader), so the keyed cache this used to carry could never invalidate.
-  const cache = new Map<string, { ruleSet: RuleSet; pack: RulePackLoadResult | null }>()
+  const cache = new Map<string, {
+    ruleSet: RuleSet
+    pack: RulePackLoadResult | null
+    warnings: readonly string[]
+  }>()
 
-  const resolve = (scope: string): { ruleSet: RuleSet; pack: RulePackLoadResult | null } => {
+  const resolve = (scope: string): {
+    ruleSet: RuleSet
+    pack: RulePackLoadResult | null
+    warnings: readonly string[]
+  } => {
     const isPack = scope === 'pack' && deps.loader === undefined
     const domainScope = DOMAIN_SCOPES[scope]
     const cached = cache.get(scope)
-    if (cached !== undefined) return { ruleSet: cached.ruleSet, pack: cached.pack }
+    if (cached !== undefined) return { ruleSet: cached.ruleSet, pack: cached.pack, warnings: cached.warnings }
     let ruleSet: RuleSet
     let pack: RulePackLoadResult | null = null
+    // 默认资产加载器的降级警告随结果返回；丢弃它们会让模型以为规则集完整。
+    let warnings: readonly string[] = []
     if (isPack) {
       pack = deps.pack ? deps.pack() : loadRulePack()
       ruleSet = pack.ruleSet
     } else if (deps.loader) {
-      ruleSet = deps.loader(scope)
+      const loaded = deps.loader(scope)
+      if ('ruleSet' in loaded) {
+        ruleSet = loaded.ruleSet
+        warnings = loaded.warnings
+      } else {
+        ruleSet = loaded
+      }
     } else if (scope === 'patent') {
-      ruleSet = loadPatentComplianceRuleSet().ruleSet
+      const loaded = loadPatentComplianceRuleSet()
+      ruleSet = loaded.ruleSet
+      warnings = loaded.warnings
     } else if (scope === 'patent-electrical') {
-      ruleSet = loadPatentElectricalRuleSet().ruleSet
+      const loaded = loadPatentElectricalRuleSet()
+      ruleSet = loaded.ruleSet
+      warnings = loaded.warnings
     } else if (domainScope !== undefined) {
       // 专利全量 + 该领域规则包：域包不在 loadPatentFullRuleSet 里，插件层的
       // additionalRuleDomains 只影响输出门禁（默认仅 keyword_blocklist），够不到本工具。
       const domainDir = join(assetRulesRoot(), 'domains', domainScope)
-      ruleSet = mergeRuleSets([loadPatentFullRuleSet().ruleSet, ...loadRuleSetDir(domainDir).ruleSets])
+      const full = loadPatentFullRuleSet()
+      const domain = loadRuleSetDir(domainDir)
+      ruleSet = mergeRuleSets([full.ruleSet, ...domain.ruleSets])
+      warnings = [...full.warnings, ...ruleWarningMessages(domain.warnings)]
     } else if (scope === 'patent-full' || patentCaseDomains(scope) !== undefined) {
-      ruleSet = loadPatentFullRuleSet().ruleSet
+      const loaded = loadPatentFullRuleSet()
+      ruleSet = loaded.ruleSet
+      warnings = loaded.warnings
     } else {
       ruleSet = { rules: [] }
     }
-    cache.set(scope, { ruleSet, pack })
-    return { ruleSet, pack }
+    cache.set(scope, { ruleSet, pack, warnings })
+    return { ruleSet, pack, warnings }
   }
 
   let synonymsCache: SynonymMap
@@ -280,7 +317,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         'rule_check: text 不能为空白；请传入本次要判定的文本，零字节调用不能作为交付前置证据。',
       )
       const scope = args.scope ?? 'patent'
-      const { ruleSet, pack } = resolve(scope)
+      const { ruleSet, pack, warnings: loadWarnings } = resolve(scope)
       if (ruleSet.rules.length === 0) {
         throw new PatentToolError('invalid_tool_input', `rule_check(${scope}): 未加载任何规则（scope 未知或规则集为空）。可用 scope: ${AVAILABLE_SCOPES}`, { tool: 'rule_check', scope })
       }
@@ -345,7 +382,9 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         ...(dualInputSkipped !== undefined ? { dualInputSkipped } : {}),
         ...(dualInputNoticeIssue !== undefined ? { dualInputNoticeIssue } : {}),
         ...(noticeIgnored !== undefined ? { noticeIgnored } : {}),
-        ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
+        ...(loadWarnings.length > 0 || assetWarnings.length > 0
+          ? { assetWarnings: [...loadWarnings, ...assetWarnings] }
+          : {}),
         ...(packHeader !== undefined ? { packHeader } : {}),
         ...(pack !== null && pack.warnings.length > 0 ? { packWarnings: pack.warnings } : {}),
       }

@@ -1563,6 +1563,13 @@ export function comparisonSettingProblems(run: RunRecord, baseline: RunRecord, l
       + '两条记录的分数不可比,请在同一被测面下重录基线或运行',
     )
   }
+  // 逐次观测与噪声容限都按运行次数定义；次数不同时分数差异无法归因。
+  if (run.runsPerCase !== baseline.runsPerCase) {
+    problems.push(
+      `${label}: 本次每用例 ${run.runsPerCase} 次运行,基线 ${baseline.runsPerCase} 次;`
+      + '逐次观测与噪声容限按运行次数定义,请按相同次数重新采集或重录基线',
+    )
+  }
   // 测量协议一致才谈得上分数可比:缺摘要的记录是 legacy 测量,不静默视为同版本。
   if (baseline.evaluationDigest === undefined) {
     problems.push(`${label}: 基线缺 evaluationDigest(legacy 测量);按当前协议重录基线后再比较`)

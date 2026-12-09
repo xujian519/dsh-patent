@@ -8,6 +8,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { LegalStatusChecker } from '@deepseek-ai/nuo-patent'
+import { PatentToolError } from '../error.ts'
 import type { CniprChannel, CniprLegalRecord, CniprLegalStatusItem } from '@deepseek-ai/dsh-patent-data'
 import {
   CHANNEL_CONSULT_SCHEMA,
@@ -287,7 +288,16 @@ export function createPatentLegalStatusTool(deps: PatentLegalStatusDeps = {}): T
       const results = await checker.checkBatch(patents, {
         signal: exec.signal,
         maxConcurrency,
+      }).catch((error: unknown) => {
+        if (exec.signal.aborted) {
+          throw new PatentToolError('tool_aborted', 'patent_legal_status aborted', { tool: 'patent_legal_status' })
+        }
+        throw error
       })
+      // 取消后 checkBatch 可能返回缺项；缺项不能写成逐篇 UNKNOWN 的成功结果。
+      if (exec.signal.aborted) {
+        throw new PatentToolError('tool_aborted', 'patent_legal_status aborted', { tool: 'patent_legal_status' })
+      }
       const items: PatentLegalStatusItem[] = patents.map((pn) => {
         const r = results[pn]
         if (!r) {

@@ -400,6 +400,18 @@ describe('patent_search through the CNIPR channel', () => {
     expect(seen).toBe(controller.signal)
   })
 
+  it('maps caller cancellation to tool_aborted instead of failing over', async () => {
+    const controller = new AbortController()
+    const tool = createPatentSearchTool({
+      search: async () => {
+        controller.abort()
+        return googleEmpty
+      },
+    })
+    await expect(tool.execute({ query: 'q' }, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+  })
+
   it('names a non-Error CNIPR failure with its string form', async () => {
     const tool = createPatentSearchTool({
       search: async () => googleEmpty,
@@ -894,6 +906,18 @@ describe('patent_metadata through the CNIPR channel', () => {
     expect(seen).toBe(controller.signal)
   })
 
+  it('maps caller cancellation to tool_aborted instead of failing over', async () => {
+    const controller = new AbortController()
+    const tool = createPatentMetadataTool({
+      scrape: async (number) => {
+        controller.abort()
+        return notFound(number)
+      },
+    })
+    await expect(tool.execute({ patent }, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+  })
+
   it('leaves the abstract and an unnamed assignee out when the caller opts out', async () => {
     const tool = createPatentMetadataTool({
       scrape: async number => notFound(number),
@@ -914,6 +938,42 @@ describe('patent_legal_status', () => {
     patent_number: 'US1A', title: 'T', status: 'Active', ifi_status: 'x', estimated_expiration: '2030',
     filing_date: '2010', grant_date: '2012', applicant: 'A', inventor: 'I', events_summary: [], url: 'u',
   }
+
+  it('maps caller cancellation to tool_aborted instead of per-number UNKNOWN results', async () => {
+    const controller = new AbortController()
+    const tool = createPatentLegalStatusTool({
+      checker: {
+        checkBatch: async () => {
+          controller.abort()
+          return {}
+        },
+      },
+    })
+    await expect(tool.execute({ patents: ['US1A'] }, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+  })
+
+  it('maps a checkBatch failure during cancellation to tool_aborted', async () => {
+    const controller = new AbortController()
+    const tool = createPatentLegalStatusTool({
+      checker: {
+        checkBatch: async () => {
+          controller.abort()
+          throw new Error('network down')
+        },
+      },
+    })
+    await expect(tool.execute({ patents: ['US1A'] }, { signal: controller.signal } as never))
+      .rejects.toMatchObject({ code: 'tool_aborted' })
+  })
+
+  it('rethrows a checkBatch failure when the caller did not abort', async () => {
+    const tool = createPatentLegalStatusTool({
+      checker: { checkBatch: async () => { throw new Error('network down') } },
+    })
+    await expect(tool.execute({ patents: ['US1A'] }, { signal: new AbortController().signal } as never))
+      .rejects.toThrow('network down')
+  })
 
   it('maps a batch result', async () => {
     const tool = createPatentLegalStatusTool({

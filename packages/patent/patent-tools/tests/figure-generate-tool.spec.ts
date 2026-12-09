@@ -111,7 +111,7 @@ describe('generate_patent_figure tool', () => {
       const checked = value.value.checkedSvgs
       expect(checked).toEqual([{ path: join(outDir, 'fig1.svg'), checkedSvgSha256: sha256Hex(OK_SVG) }])
       expect(value.value.numeralMap.map(m => m.numeral)).toEqual(['100', '102', '104'])
-      expect(value.value.figureDescription).toContain('图1是本发明实施例提供的一种自动加热装置的流程图；图中：100-开始，102-处理，104-结束')
+      expect(value.value.figureDescription).toContain('图1是一种自动加热装置的流程图；图中：100-开始，102-处理，104-结束')
       expect(value.value.indexed).toBe(true)
       // render spec 传递
       expect(calls[0]?.dot).toContain('"start" [label="100. 开始", shape=ellipse];')

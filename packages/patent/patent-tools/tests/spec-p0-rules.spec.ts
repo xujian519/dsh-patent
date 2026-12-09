@@ -63,6 +63,13 @@ describe('figure number parsing', () => {
     expect(drawingEntries('图1为A，图2为B。').map(entry => entry.number)).toEqual([1, 2])
     expect(drawingEntries('图1至图3分别为结构图、剖视图和放大图。').map(entry => entry.number)).toEqual([1, 2, 3])
     expect(drawingEntries('图2为图1中A处的放大图。')).toEqual([{ number: 2, name: '图1中A处的放大图' }])
+    // 并列图号共享一条描述：两个号都进入条目，图名从最后一个号之后开始。
+    for (const text of ['图1、图2均为结构示意图。', '图1和图2均为结构示意图。']) {
+      const listed = drawingEntries(text)
+      expect(listed.map(entry => entry.number)).toEqual([1, 2])
+      expect(listed.every(entry => entry.name.length > 0)).toBe(true)
+    }
+    expect(drawingEntries('图1、图1、图2均为结构示意图。').map(entry => entry.number)).toEqual([1, 2])
   })
 
   it('finds the drawing section only when it is a heading', () => {

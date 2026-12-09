@@ -190,7 +190,10 @@ describe('patent-data activation order', () => {
         setTimeout(() => seen.push(scope.get('patentData')), 0)
       },
     })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    // 等条件而不是等固定时长：慢机或 CI 负载下 20ms 不保证第二次读取已发生。
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2)
+    }, { timeout: 5_000 })
 
     expect(seen[0]).toBeUndefined()
     expect(seen[1]).toBeInstanceOf(PatentData)

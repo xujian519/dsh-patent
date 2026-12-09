@@ -7,7 +7,7 @@
     "engine": "dot",
     "figureNumber": 1,
     "figureType": "flowchart",
-    "figureDescription": "图1是本发明实施例提供的流程图；图中：100-开始，102-结束。",
+    "figureDescription": "图1是流程图；图中：100-开始，102-结束。",
     "numeralMap": [
       {
         "componentId": "start",

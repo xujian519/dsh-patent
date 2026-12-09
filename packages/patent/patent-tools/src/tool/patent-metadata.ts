@@ -414,6 +414,11 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
         thrown = error
       }
 
+      // 调用方取消不是「第一通道失败」：不触发第二通道，也不把取消当普通失败返回。
+      if (exec.signal.aborted) {
+        throw new PatentToolError('tool_aborted', 'patent_metadata aborted', { tool: 'patent_metadata', patent })
+      }
+
       const firstResult = settled?.result.value
       const answered = firstResult !== undefined && firstChannelAnswered(firstResult)
       let attempt: CniprMetadataAttempt

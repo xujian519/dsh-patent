@@ -78,12 +78,11 @@ type AppearanceCellInput = {
   readonly note?: string
 }
 
-/** 外观设计的归一输入。 */
+/** 外观设计的归一输入；`first_angle` 在读取时校验，非第一角直接拒绝。 */
 type AppearanceInput = {
   readonly views: readonly AppearanceCellInput[]
   readonly extras: readonly AppearanceCellInput[]
   readonly captionFontMm?: number
-  readonly firstAngle: boolean
 }
 
 /**
@@ -153,11 +152,17 @@ function readAppearance(record: Record<string, unknown>): AppearanceInput {
   optionalPositiveNumber(appearance, 'caption_gap_mm', APPEARANCE_TYPE)
   optionalPositiveNumber(appearance, 'padding_mm', APPEARANCE_TYPE)
   const firstAngle = optionalBoolean(appearance, 'first_angle', APPEARANCE_TYPE) ?? true
+  // PDIR-S 只表达第一角投影；按第一角输出第三角请求会交付镜像错误的图。
+  if (!firstAngle) {
+    throw new PdirCompileError(
+      'invalid-input',
+      '外观设计视图请求第三角投影：PDIR-S 只表达第一角投影，请按第一角重画后再编译',
+    )
+  }
   return {
     views,
     extras,
     ...(captionFontMm === undefined ? {} : { captionFontMm }),
-    firstAngle,
   }
 }
 
@@ -263,14 +268,6 @@ function compileAppearance(request: FigureTypeCompileRequest): FigureTypeCompile
     },
   }
   const issues = [evidenceIssue(request.figureId)]
-  if (!input.firstAngle) {
-    issues.push({
-      code: 'unsupported',
-      message: '外观视图输入请求第三角投影；PDIR-S 只表达第一角投影，旧通路投影将按第一角输出。',
-      severity: 'advisory',
-      figureId: request.figureId,
-    })
-  }
   return {
     figure: buildFigure({
       figureId: request.figureId,

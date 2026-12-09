@@ -87,6 +87,21 @@ function documentOf(result: FigureTypeCompileResult): PdirDocument {
 /** M1-2 登记的图型插件联合。 */
 type ElectricalMechanicalPlugin = (typeof ELECTRICAL_MECHANICAL_PLUGINS)[number]
 
+/** 断言 compile 以 PdirCompileError 拒绝，且消息包含负向表给出的期望片段。 */
+function expectCompileFailure(
+  plugin: ElectricalMechanicalPlugin,
+  input: JsonValue,
+  message: string,
+): void {
+  try {
+    plugin.compile({ figureId: FIGURE_ID, figureNumber: 1, input })
+    expect.unreachable('compile 应拒绝该输入')
+  } catch (error) {
+    if (!(error instanceof PdirCompileError)) throw error
+    expect(error.message).toContain(message)
+  }
+}
+
 /** 编译并按图型插件投影。 */
 function roundTrip(
   plugin: ElectricalMechanicalPlugin,
@@ -354,6 +369,31 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(regenerated.body).toBe(direct.body)
   })
 
+  it('section numerals target their parts, making the annotation move path reachable', () => {
+    const { result } = roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      numerals: { 'section_part_fig-2_0': '1', 'section_part_fig-2_1': '2' },
+      sections: {
+        parts: [
+          { label: '壳体', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' },
+          { label: '底座', outline: [[11, 0], [20, 0], [20, 10], [11, 10]], hatch: 'none' },
+        ],
+        labels: [
+          { text: '1', at: [5, 12], from: [5, 5] },
+          { text: '2', at: [15, 12], from: [15, 5] },
+        ],
+      },
+    })
+    const numerals = result.figure.annotations.filter(annotation => annotation.kind === 'numeral')
+    expect(numerals.map(annotation => annotation.target.kind)).toEqual(['component', 'component'])
+    expect(numerals[0]?.target).toMatchObject({
+      kind: 'component',
+      viewId: `view:${FIGURE_ID}`,
+      componentId: 'section_part_fig-2_0',
+    })
+    expect(numerals[1]?.target).toMatchObject({ componentId: 'section_part_fig-2_1' })
+  })
+
   it('compiles section geometry, source, annotations and expands hatch defaults', () => {
     const { result, projected } = roundTrip(MECHANICAL_SECTION_PLUGIN, SECTION_INPUT)
     const payload = result.figure.payload as SectionPayload
@@ -529,7 +569,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       [MECHANICAL_STRUCTURE_PLUGIN, { model_paths: ['/tmp/a.step'], callouts: [{ numeral: '' }] }, '件号不能为空'],
     ]
     for (const [plugin, input, message] of failures) {
-      expect(() => plugin.compile({ figureId: FIGURE_ID, figureNumber: 1, input }), message).toThrow(PdirCompileError)
+      expectCompileFailure(plugin, input, message)
     }
   })
 
@@ -829,7 +869,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       [MECHANICAL_STRUCTURE_PLUGIN, { model_paths: ['/tmp/a.step'], callouts: [{ numeral: '1', point3d: [0, 0] }] }, '必须是 3 个有限数'],
     ]
     for (const [plugin, input, message] of failures) {
-      expect(() => plugin.compile({ figureId: FIGURE_ID, figureNumber: 1, input }), message).toThrow(PdirCompileError)
+      expectCompileFailure(plugin, input, message)
     }
   })
 })

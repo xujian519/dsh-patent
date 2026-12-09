@@ -89,7 +89,7 @@ describe('invalidation-opinion：无效理由节由草案结构生成', () => {
     }))
 
     expect(html).toContain('<h3>4.1 权利要求 1、2 不具备创造性（专利法第22条第3款）</h3>')
-    expect(html).toContain('<h3>4.2 权利要求 3 不具备不清楚（专利法第26条第4款）</h3>')
+    expect(html).toContain('<h3>4.2 权利要求 3 不清楚（专利法第26条第4款）</h3>')
     expect(html.match(/<h3>\d+\.\d+ 权利要求/g)?.length).toBe(2)
     expect(html).toContain('<h4>事实认定</h4><p>权利要求 1 包括 F1 双层真空结构。</p>')
     expect(html).toContain('<h4>证据分析</h4><p>D1 ¶0015 公开了 F1。</p>')

@@ -438,6 +438,8 @@ describe('registerPatentTools 缺省配置', () => {
     expect(assembly?.exportFigure).toBeUndefined()
     expect(assembly?.defaultOutputDir).toBeUndefined()
     expect(assembly?.minCharHeightMm).toBeUndefined()
+    // 所级体例未设置纸面净距下限时，闭包按目标法域读取真实目录并返回 undefined。
+    await expect(assembly?.resolvePaperGapMinMm?.('cnipa')).resolves.toBeUndefined()
     const stray = structure?.render
     if (stray === undefined) throw new Error('缺少结构投影渲染端口')
     const outcome = await stray({

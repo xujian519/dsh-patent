@@ -209,7 +209,11 @@ describe('adversary-model handler branches', () => {
         ],
       },
     })
-    expect(result.adversary_report).toBeDefined()
+    // 同法条的评估项置信度更高时覆盖定位项；两条同额 novelty 评估按并集合并。
+    expect(result.adversary_report).toContain('共 2 条争议点（一致 1、分歧 1、基线未覆盖 0、未验证 0）')
+    expect(result.adversary_report).toContain('- A22.2（权项 1, 2）：答复计划未覆盖驳回理由 novelty，存在遗漏风险')
+    expect(result.adversary_report).toContain('- A22.3（权项 1, 2）：通知书驳回理由 inventiveness 对应法条 A22.3')
+    expect(Number(result.adversary_confidence)).toBeCloseTo(1.45 / 1.7, 6)
   })
 
   it('keeps the heuristic dispute when the model reports lower confidence', async () => {
@@ -226,7 +230,9 @@ describe('adversary-model handler branches', () => {
       },
       provider,
     })
-    expect(result.adversary_report).toBeDefined()
+    expect(result.adversary_report).toContain('通知书驳回理由 inventiveness 对应法条 A22.3')
+    expect(result.adversary_report).not.toContain('低置信')
+    expect(Number(result.adversary_confidence)).toBeCloseTo(0.8, 6)
   })
 
   it('falls back to a degraded summary when the model omits its assessment', async () => {

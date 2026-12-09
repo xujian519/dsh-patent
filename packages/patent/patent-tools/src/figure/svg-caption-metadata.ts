@@ -12,6 +12,9 @@ import { escapeXmlAttribute } from './vector-figure.ts'
 /** 一枚图号证据 metadata；自闭合与成对写法都覆盖。 */
 const CAPTION_METADATA = /<metadata\b[^>]*\bdata-dsh-caption\s*=\s*(?:"[^"]*"|'[^']*')[^>]*?(?:\/>|>[\s\S]*?<\/metadata>)/gi
 
+/** 落版生成的可见图号文本；重复落版时随证据一并剥离，避免出现两行「图1」。 */
+const CAPTION_TEXT = /<text\b[^>]*\bdata-dsh-role\s*=\s*["']caption["'][^>]*>[\s\S]*?<\/text>/gi
+
 /**
  * 构造图号证据元素。
  * @param caption - 图号文字，如「图1」。
@@ -37,6 +40,15 @@ export function findCaptionMetadata(svg: string): string | undefined {
  */
 export function stripCaptionMetadata(svg: string): string {
   return svg.replace(CAPTION_METADATA, '')
+}
+
+/**
+ * 删除落版生成的可见图号文本，保证重复落版只有一行图号。
+ * @param svg - SVG 文本。
+ * @returns 不含可见图号文本的文本。
+ */
+export function stripCaptionText(svg: string): string {
+  return svg.replace(CAPTION_TEXT, '')
 }
 
 /**

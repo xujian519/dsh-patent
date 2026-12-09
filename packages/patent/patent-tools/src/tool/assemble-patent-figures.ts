@@ -40,6 +40,8 @@ export type AssemblePatentFiguresDeps = {
   exportFigure?: ExportFigurePort
   /** 摘要附图的字高内控下限（毫米，Config.figureMinCharHeightMm）；缺省只量测。 */
   minCharHeightMm?: number
+  /** 所级体例的纸面净距下限（`leader.paperGapMinMm`）；缺省不做纸面净距判定。 */
+  resolvePaperGapMinMm?: (office: TargetOffice) => Promise<number | undefined>
 }
 
 /** 工具输入。 */
@@ -265,6 +267,7 @@ async function runAssemble(
   const cwd = deps.cwd ?? process.cwd()
   const office = args.target_office ?? deps.defaultOffice ?? 'cnipa'
   const profile = officeProfile(office)
+  const paperGapMinMm = deps.resolvePaperGapMinMm === undefined ? undefined : await deps.resolvePaperGapMinMm(office)
   const perSheet = args.figures_per_sheet ?? 1
   if (args.figure_paths.length === 0) {
     throw new PatentToolError('invalid_tool_input', 'figure_paths 不能为空：请按图号顺序给出至少一幅 SVG', { tool: 'assemble_patent_figures' })
@@ -302,6 +305,7 @@ async function runAssemble(
       captionFontMm: args.caption_font_mm,
       captionGapMm: args.caption_gap_mm,
       bodyFontSize: args.body_font_size,
+      paperGapMinMm,
     })
     warnings.push(...sheet.warnings.map(warning => `第${String(pageIndex + 1)}页：${warning}`))
     const pagePath = resolve(outputDir, `figure-sheet-${String(pageIndex + 1)}.svg`)
@@ -347,6 +351,7 @@ async function runAssemble(
       drawingSvg: source.svg,
       ...(args.body_font_size === undefined ? {} : { bodyFontSize: args.body_font_size }),
       ...(deps.minCharHeightMm === undefined ? {} : { minCharHeightMm: deps.minCharHeightMm }),
+      ...(paperGapMinMm === undefined ? {} : { paperGapMinMm }),
     })
     warnings.push(...abstract.warnings.map(warning => `摘要附图：${warning}`))
     const abstractPath = resolve(outputDir, 'abstract-figure.svg')
@@ -427,6 +432,7 @@ function buildSheetPage(args: {
   captionFontMm: number | undefined
   captionGapMm: number | undefined
   bodyFontSize: number | undefined
+  paperGapMinMm: number | undefined
 }): { svg: string; captions: string[]; warnings: string[] } {
   const figures: SheetFigureInput[] = args.chunk.map(source => ({
     drawingSvg: source.svg,
@@ -440,6 +446,7 @@ function buildSheetPage(args: {
       figures,
       ...(args.captionFontMm === undefined ? {} : { captionFontMm: args.captionFontMm }),
       ...(args.captionGapMm === undefined ? {} : { captionGapMm: args.captionGapMm }),
+      ...(args.paperGapMinMm === undefined ? {} : { paperGapMinMm: args.paperGapMinMm }),
     })
   } catch (error) {
     throw new PatentToolError('invalid_tool_input', errorMessage(error), { tool: 'assemble_patent_figures' })

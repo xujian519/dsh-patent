@@ -169,7 +169,8 @@ export async function gateRenderedSvg(args: RenderCheckGateArgs): Promise<Render
   return {
     report,
     status,
-    checkedSvgSha256: sha256Hex(svg),
+    // 未评估不等于已复核：没有结论时不能记录一个「已检查」的摘要。
+    checkedSvgSha256: status === 'not_assessed' ? undefined : sha256Hex(svg),
     ...(paperLabelGaps === undefined ? {} : { paperLabelGaps }),
   }
 }

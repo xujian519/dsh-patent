@@ -1762,9 +1762,23 @@ describe('generate_patent_figure：面板与非 SVG 全链', () => {
         figure_count: 2,
         format: 'png',
         dpi: 150,
-      }, exec) as { indexed: boolean; path: string; warnings: string[]; panels: { path: string }[] }
+      }, exec) as {
+        indexed: boolean
+        path: string
+        warnings: string[]
+        panels: { path: string }[]
+        checkedSvgs?: { path: string; checkedSvgSha256: string }[]
+      }
       expect(value.path).toBe('fig1A.png')
       expect(value.panels.map(panel => panel.path)).toEqual(['fig1A.png', 'fig1B.png'])
+      // 每个面板的落版 SVG 都完成了复核并记录了各自的哈希。
+      expect(value.checkedSvgs?.map(record => record.path)).toEqual([
+        join(dir, 'fig1A.svg'),
+        join(dir, 'fig1B.svg'),
+      ])
+      for (const record of value.checkedSvgs ?? []) {
+        expect(record.checkedSvgSha256).toBe(sha256Hex(readFileSync(record.path, 'utf8')))
+      }
       expect(value.indexed).toBe(true)
       expect(upserted).toHaveLength(2)
       expect(calls.map(call => call.dpi)).toEqual([150, 150])
@@ -1905,9 +1919,16 @@ describe('generate_patent_figure：面板与非 SVG 全链', () => {
           connections: [{ from: 'v1', to: 'r1' }],
         },
         format: 'png',
-      }, exec) as { layout?: unknown; path: string }
+      }, exec) as {
+        layout?: unknown
+        path: string
+        checkedSvgs?: { path: string; checkedSvgSha256: string }[]
+      }
       expect(value.path).toBe('fig1.png')
       expect(value.layout).toBeUndefined()
+      // 没有落版页，但源 SVG 仍完成复核；哈希必须对应实际被复核的文件内容。
+      expect(value.checkedSvgs?.map(record => record.path)).toEqual([join(dir, 'fig1.svg')])
+      expect(value.checkedSvgs?.[0]?.checkedSvgSha256).toBe(sha256Hex(readFileSync(join(dir, 'fig1.svg'), 'utf8')))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

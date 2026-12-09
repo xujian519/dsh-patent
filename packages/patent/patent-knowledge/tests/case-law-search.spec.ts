@@ -133,20 +133,20 @@ describe('CaseLawSearchEngine', () => {
   it('never returns non case-law rows sharing the documents table (FTS path)', () => {
     const engine = withEngine()
     const hits = engine.search('创造性')
-    expect(hits.some(h => h.documentId === 'd5')).toBe(false)
+    expect(hits.some(h => h.documentId === 'd6')).toBe(false)
     expect(hits.every(h => h.docType === 'case' || h.docType === 'judgment')).toBe(true)
   })
 
   it('never returns non case-law rows on the LIKE fallback', () => {
     const engine = withEngine(false)
     const hits = engine.search('创造性')
-    expect(hits.some(h => h.documentId === 'd5')).toBe(false)
+    expect(hits.some(h => h.documentId === 'd6')).toBe(false)
   })
 
   it('never returns non case-law rows on the prefix path', () => {
     const engine = withEngine(false, true)
     const hits = engine.search('创造性')
-    expect(hits.some(h => h.documentId === 'd5')).toBe(false)
+    expect(hits.some(h => h.documentId === 'd6')).toBe(false)
   })
 
   it('filters by court substring', () => {

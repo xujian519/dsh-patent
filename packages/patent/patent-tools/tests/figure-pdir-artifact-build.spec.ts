@@ -265,6 +265,48 @@ describe('PDIR artifact build', () => {
     }
   })
 
+  it('carries a section terminal failure into the build warnings', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const specificationText = ['## 具体实施方式', '', '壳体1与底座2固定连接。'].join('\n')
+      const built = await buildPdirFigureArtifact({
+        caseId: CASE_ID,
+        figureNumber: 1,
+        figureInput: {
+          figure_type: 'cross_section',
+          numerals: { 'section_part_fig-1_0': '1', 'section_part_fig-1_1': '2' },
+          sections: {
+            parts: [
+              { label: '壳体', outline: [[0, 0], [40, 0], [40, 10], [0, 10]], hatch: 'none' },
+              { label: '底座', outline: [[25, 0], [35, 0], [35, 10], [25, 10]], hatch: 'none' },
+            ],
+            labels: [
+              { text: '1', at: [10, 5], from: [5, 5] },
+              { text: '2', at: [38, 5], from: [24.9, 5] },
+            ],
+          },
+        },
+        typeId: 'mechanical.section',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        filename: 'fig1',
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.section' }),
+        fontName: 'Helvetica',
+        dotEngine: 'dot',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        receiptRef: RECEIPT_REF,
+        approvals,
+        specification: { text: specificationText, sourceRef: specificationSourceRef(specificationText) },
+      })
+      // 求解器的端子失败不是静默丢弃：它作为交付警告出现在构建结果里。
+      expect(built.warnings).toEqual([
+        '端子检查失败：标号 2：圆点压到其它零件的轮廓：请换一个锚点或缩小圆点',
+      ])
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('reports missing evidence in prepare and refuses a formal build without it', () => {
     const prepared = preparePdirFigure({
       caseId: CASE_ID,

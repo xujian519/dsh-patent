@@ -71,6 +71,8 @@ export function matchKeyword(text: string, keyword: string): boolean {
   const candidates = [keyword, ...(synonymMap[keyword] ?? [])]
   const lower = text.toLowerCase()
   for (const candidate of candidates) {
+    // 空关键词的 indexOf('') 恒为 0，且不推进游标会死循环；它不是可命中的要素。
+    if (candidate.length === 0) continue
     const needle = candidate.toLowerCase()
     let idx = lower.indexOf(needle)
     // 前一处命中的否定语境不能毒化后文：D1 缺少 X；D2 公开了 X 是常见句式。

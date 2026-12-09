@@ -50,6 +50,24 @@ const modelFixture = {
   },
 }
 
+/**
+ * 只提供下载通道所需的 ego 会话替身：证明工具在调用时解析了 patent-data 服务位，
+ * 而不是在 apply 时冻结或走未接线桩。`runScript` 抛哨兵错误（非 setup_required），
+ * 通道不得把它降级成抓取，错误必须原样到达工具结果。
+ */
+const fakeEgoPatentData = {
+  name: 'fake-ego-patent-data',
+  apply(ctx: Context) {
+    ctx.provide('patentData', {
+      createEgoSession: () => ({
+        checkAvailability: () => ({ ok: true }),
+        runScript: async () => { throw new Error('FAKE_EGO_CHANNEL') },
+        extractTaggedJson: () => null,
+      }),
+    })
+  },
+}
+
 afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
@@ -249,21 +267,26 @@ describe('patent-tools real Loader composition', () => {
 
   it('registers patent_pdf_download live (not an unwired stub)', async () => {
     const notes = join(await mkdtemp(join(tmpdir(), 'dsh-patent-tools-notes-')), '99-知识库')
+    // 下载目录必须留在工具 cwd 内；用工作区内的临时目录，测后删除。
+    const outputDir = await mkdtemp(join(process.cwd(), '.dsh-pdf-probe-'))
     try {
-      const ctx = await boot(notes)
-      // The tool is registered by the real apply(); executing with an invalid
-      // patent list fails at the tool's own validation regardless of whether the
-      // host has ego-browser installed, proving the adapter wiring is live.
+      const ctx = await boot(notes, [], [], [['@deepseek-ai/dsh-patent-data', fakeEgoPatentData]])
+      // 真实接线：给一个合法专利号，让执行越过入参校验进入下载通道；替身会话抛出的
+      // 哨兵错误必须原样到达工具结果，证明工具在调用时读到了 patent-data 的服务位。
       const result = await executeToolFixture(ctx, {
         signal: new AbortController().signal,
         callId: ToolCallId('loader-pdf-1'),
         name: 'patent_pdf_download',
-        arguments: { patents: [], outputDir: notes },
+        arguments: { patents: ['US11452699B2'], outputDir, pageTimeoutSec: 5 },
       })
-      expect(result.isError).toBe(true)
-      const text = JSON.stringify(result.content)
+      // 通道把单篇失败收敛成结果项（isError=false），但失败原因必须点名替身会话
+      // 抛出的哨兵；这证明执行期确实解析到了 patent-data 服务位并走进 ego 下载腿。
+      const text = JSON.stringify(result)
       expect(text).not.toContain('当前未挂载')
+      expect(text).toContain('FAKE_EGO_CHANNEL')
+      expect(text).toContain('通道失败')
     } finally {
+      await rm(outputDir, { recursive: true, force: true }).catch(() => {})
       await rm(notes, { recursive: true, force: true }).catch(() => {})
     }
   })

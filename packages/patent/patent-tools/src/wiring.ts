@@ -27,6 +27,7 @@ import { allocateNumerals, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralS
 import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
+import { resolveConfiguredPaperGapMinMm } from './figure/style-io.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, outlineSvgText } from './figure/inkscape-renderer.ts'
 import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
@@ -281,7 +282,7 @@ function resolveOutputPath(
   return resolve(root, configured ?? relative)
 }
 
-export { DEFAULT_FIGURE_STYLE_DIR, loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveFigureStyleDir } from './figure/style-io.ts'
+export { DEFAULT_FIGURE_STYLE_DIR, loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveConfiguredPaperGapMinMm, resolveFigureStyleDir } from './figure/style-io.ts'
 export type { ConfiguredFigureStyleRequest, FigureStyleLoadOptions } from './figure/style-io.ts'
 
 /** True when any of the five output paths still needs the deployment workspace root. */
@@ -743,6 +744,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...defined('defaultOutputDir', wiring.figureOutputDir),
     ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
+    // 所级 leader.paperGapMinMm 由体例文件提供；拼版时按目标法域解析，缺省不判定。
+    resolvePaperGapMinMm: office => resolveConfiguredPaperGapMinMm({
+      config: wiring.config,
+      workspaceRoot: wiring.workspaceRoot,
+      office,
+    }),
   }))
 
   // Structure line-art figure: an independent tool parallel to generate_patent_figure,

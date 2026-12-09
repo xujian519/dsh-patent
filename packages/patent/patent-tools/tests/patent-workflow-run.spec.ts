@@ -1780,6 +1780,28 @@ describe('patent_workflow_run', () => {
     )).rejects.toThrow(/patent_novelty-0\.json/)
   })
 
+  it('refuses a checkpoint from another graph instead of resuming across graphs', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const cwd = temp
+    const tool = createPatentWorkflowRunTool({ model: noveltyGraphModel(), search: fakeSearch, cwd, ruleEvaluator: stubRuleEvaluator })
+
+    const checkpointsDir = join(cwd, caseWorkflowRunsDir('case-cross'), 'checkpoints')
+    await mkdir(checkpointsDir, { recursive: true })
+    await writeFile(join(checkpointsDir, 'patent_inventiveness-3.json'), JSON.stringify({
+      id: 'patent_inventiveness-3',
+      graphId: 'patent_inventiveness',
+      stepIndex: 3,
+      state: {},
+      activeNodes: ['compare'],
+      createdAt: Date.now(),
+    }), 'utf8')
+
+    await expect(tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'case-cross', resumeCheckpointId: 'patent_inventiveness-3' },
+      exec,
+    )).rejects.toThrow(/属于图 patent_inventiveness.*不能用于恢复图 patent_novelty/u)
+  })
+
   it('marks a graph run with a handler-returned _error incomplete and keeps internal keys out of state', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
     const base = noveltyGraphModel()

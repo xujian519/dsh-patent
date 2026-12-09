@@ -71,7 +71,7 @@ describe('gateRenderedSvg', () => {
     expect(checked.checkedSvgSha256).toBe(sha256Hex(CLEAN))
   }))
 
-  it('not-measured 判未评估，strict 也不按阻断处理', () => withSvg(UNMEASURED, async (path, warnings) => {
+  it('not-measured 判未评估，不冒充已复核哈希', () => withSvg(UNMEASURED, async (path, warnings) => {
     const checked = await gateRenderedSvg({
       path,
       warnings,
@@ -81,7 +81,9 @@ describe('gateRenderedSvg', () => {
     })
     expect(checked.status).toBe('not_assessed')
     expect(checked.report?.findings.some(finding => finding.check === 'not-measured')).toBe(true)
-    expect(checked.checkedSvgSha256).toBe(sha256Hex(UNMEASURED))
+    // 未评估没有结论，不能返回 checkedSvgSha256；是否让 strict 在 not_assessed 失败
+    // 仍待门禁口径裁决（S3-02 的 failOnNotAssessed），这里不把放行钉成产品契约。
+    expect(checked.checkedSvgSha256).toBeUndefined()
   }))
 
   it('strict 命中时抛错，label 与路径都写进错误', () => withSvg(CROSSED, async (path, warnings) => {

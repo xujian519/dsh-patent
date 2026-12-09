@@ -17,7 +17,7 @@
 
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import { assertSafeSvg, DEFAULT_SVG_MAX_BYTES, SvgAnnotateError } from './svg-annotate.ts'
-import { captionMetadataElement, stripCaptionMetadata } from './svg-caption-metadata.ts'
+import { captionMetadataElement, stripCaptionMetadata, stripCaptionText } from './svg-caption-metadata.ts'
 import { parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
@@ -333,8 +333,8 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   const rotateDeg = input.rotateDeg ?? 0
   const { captionFontMm, captionGapMm } = resolveCaptionSizes(input)
   const { geometry, warnings } = parseDrawingSvg(input.drawingSvg)
-  // 落版可能被重复调用（先落版再复核），图号证据只保留本次写入的一枚。
-  const inner = stripCaptionMetadata(geometry.inner)
+  // 落版可能被重复调用（先落版再复核）：旧的图号证据与可见图号都剥离，只保留本次写入的一枚。
+  const inner = stripCaptionText(stripCaptionMetadata(geometry.inner))
   if (bodyFontSize !== undefined && (!Number.isFinite(bodyFontSize) || bodyFontSize <= 0)) {
     throw new RangeError(`正文字号必须为正：${String(bodyFontSize)}`)
   }

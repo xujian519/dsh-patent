@@ -170,14 +170,18 @@ export class GroundednessHandler implements StageHandler {
         const scores = toScores(parsed.scores)
         if (scores === null) return null
         const low = scores.filter(s => typeof s.score === 'number' && s.score < groundednessThreshold)
-        const lowNames = low.map(s => s.feature ?? '').filter(Boolean)
+        // 低分项缺 feature 时用序号占位，不能过滤掉：过滤会让下面误报「全部充分」。
+        const lowNames = low.map((s, index) => {
+          const feature = typeof s.feature === 'string' ? s.feature.trim() : ''
+          return feature.length > 0 ? feature : `第 ${String(index + 1)} 个低分项（未命名）`
+        })
         return {
           groundedness_result: JSON.stringify(parsed),
           low_confidence_features: lowNames,
           groundedness_feedback:
-            lowNames.length > 0
-              ? `低依据特征 ${lowNames.length} 个：${low
-                .map(s => `${String(s.feature)}(${Number(s.score)})`)
+            low.length > 0
+              ? `低依据特征 ${low.length} 个：${low
+                .map((s, index) => `${lowNames[index]}(${Number(s.score)})`)
                 .join('、')}`
               : '全部特征均有充分原文依据',
         }

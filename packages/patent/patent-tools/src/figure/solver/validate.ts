@@ -162,6 +162,9 @@ function assertShape(shape: Shape, what: string): void {
       assertPoint(shape.origin, `${what} 的原点`)
       if (shape.text.trim() === '') invalid(`${what} 的文字不能为空`)
       return
+    case 'raw':
+      if (shape.svg.trim() === '') invalid(`${what} 的 SVG 片段不能为空`)
+      return
   }
 }
 

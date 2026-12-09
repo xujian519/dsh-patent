@@ -993,6 +993,28 @@ describe('annotation solver edges', () => {
       .toMatchObject({ origin: { xMm: 20, yMm: 10 } })
   })
 
+  it('lands the numeral on the position hint instead of shifting the group by the leader', () => {
+    const artifact = buildArtifact(styleFor())
+    const base = buildGeometry()
+    const patch = solverPatch(artifact, [{
+      op: 'move-annotation',
+      annotationId: ANNOTATION,
+      to: { viewId: VIEW, positionHintMm: { xMm: 50, yMm: 20 } },
+    }])
+    const geometry = solveAnnotationPatch({
+      sourcePdir: artifact.pdir,
+      pdir: applyAnnotationPatch(artifact.pdir, FIGURE, patch),
+      figureId: FIGURE,
+      base,
+      patch,
+    })
+    // 默认文字原点 (30,5)、引线起点 (10,10)：按文字对齐后引线随整组移动 (20,15)。
+    expect(geometry.elements.find(element => element.role === 'numeral')?.shape)
+      .toMatchObject({ origin: { xMm: 50, yMm: 20 } })
+    expect(geometry.elements.find(element => element.role === 'leader')?.shape)
+      .toMatchObject({ from: { xMm: 30, yMm: 25 } })
+  })
+
   it('syncs changed annotation text without moving geometry', () => {
     const base = buildPdir()
     const artifact = buildArtifact(styleFor(), base)
@@ -1154,6 +1176,56 @@ describe('annotation solver edges', () => {
       base: unsupported,
       patch,
     })).toThrow(/不能是 path/)
+
+    const rawUnsupported = buildGeometry({
+      elements: [
+        buildGeometry().elements[0]!,
+        buildGeometry().elements[1]!,
+        {
+          id: 'annotation:0:raw:2',
+          owner: { kind: 'annotation', id: ANNOTATION },
+          viewId: VIEW,
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<rect width="1" height="1"/>' },
+          appearance: { stylePointer: '/lineWidthsMm/thin' },
+        },
+      ],
+    })
+    expect(() => solveAnnotationPatch({
+      sourcePdir: artifact.pdir,
+      pdir: applyAnnotationPatch(artifact.pdir, FIGURE, patch),
+      figureId: FIGURE,
+      base: rawUnsupported,
+      patch,
+    })).toThrow(/不透明 SVG 片段/)
+  })
+
+  it('moves a leader-only group from the leader start when no text element exists', () => {
+    const artifact = buildArtifact(styleFor())
+    const leaderOnly = buildGeometry({
+      elements: [{
+        id: 'annotation:0:leader:1',
+        owner: { kind: 'annotation', id: ANNOTATION },
+        viewId: VIEW,
+        role: 'leader',
+        shape: { kind: 'line', from: { xMm: 10, yMm: 10 }, to: { xMm: 20, yMm: 20 } },
+        appearance: { stylePointer: '/lineWidthsMm/thin' },
+      }],
+    })
+    const patch = solverPatch(artifact, [{
+      op: 'move-annotation',
+      annotationId: ANNOTATION,
+      to: { viewId: VIEW, positionHintMm: { xMm: 50, yMm: 50 } },
+    }])
+    const solved = solveAnnotationPatch({
+      sourcePdir: artifact.pdir,
+      pdir: applyAnnotationPatch(artifact.pdir, FIGURE, patch),
+      figureId: FIGURE,
+      base: leaderOnly,
+      patch,
+    })
+    const moved = solved.elements.find(element => element.owner.kind === 'annotation')
+    expect(moved?.shape).toMatchObject({ kind: 'line', from: { xMm: 50, yMm: 50 }, to: { xMm: 60, yMm: 60 } })
   })
 })
 
@@ -1197,6 +1269,13 @@ describe('annotation render edges', () => {
           shape: { kind: 'path', d: 'M 0 0 L 1 1' },
           appearance: { stylePointer: '/lineWidthsMm/thin' },
         },
+        {
+          id: 'e5',
+          owner: { kind: 'figure', id: FIGURE },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<rect width="1" height="1"/>' },
+          appearance: { stylePointer: '/lineWidthsMm/thin' },
+        },
       ],
       anchors: [],
     }, renderFigure(), styleFor().style)
@@ -1204,6 +1283,7 @@ describe('annotation render edges', () => {
     expect(svgText).toContain('<polyline')
     expect(svgText).toContain('<circle')
     expect(svgText).toContain('<path')
+    expect(svgText).toContain('<rect width="1" height="1"/>')
   })
 
   it('rejects invalid style pointers', () => {
@@ -1505,6 +1585,18 @@ describe('annotation branch coverage edges', () => {
     const applied = applyAnnotationPatch(artifact.pdir, FIGURE, patch)
     expect(applied.figures[0]?.annotations.find(annotation => annotation.id === 'ann:other')).toBeDefined()
     expect(applied.figures[0]?.views[1]?.name).toBe('局部放大')
+
+    // 一次补丁改两个视图：两条视图名标注必须各有自己的 id，不能共用同一条。
+    const both = applyAnnotationPatch(artifact.pdir, FIGURE, {
+      ...patch,
+      ops: [
+        { op: 'set-view-name', viewId: 'view:second' as ViewId, name: '局部放大' },
+        { op: 'set-view-name', viewId: VIEW, name: '主视图' },
+      ],
+    })
+    const viewNameIds = both.figures[0]?.annotations.filter(annotation => annotation.kind === 'view-name').map(annotation => annotation.id) ?? []
+    expect(viewNameIds).toHaveLength(2)
+    expect(new Set(viewNameIds).size).toBe(2)
   })
 
   it('skips text sync for annotations without text or non-text elements', () => {

@@ -77,5 +77,6 @@ export async function solveGraphvizFigure(
     typeId: source.typeId,
     layout: request => source.capture(request, layout),
   }
-  return solveFigure(pdir, figureId, provider)
+  // Graphviz 图型没有端子检查；只取几何，诊断由各自的布局来源负责。
+  return solveFigure(pdir, figureId, provider).geometry
 }

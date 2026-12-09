@@ -623,11 +623,13 @@ export function viewAnnotations(
 ): readonly Annotation[] {
   const name = optionalString(record, 'view_name', typeId)?.trim()
   if (name === undefined || name === '') return []
+  const viewId = brandString<ViewId>(`view:${figureId}`)
+  // 每个视图的视图名标注各自成组；固定 id 会让第二个视图的补丁与第一个同 id。
   return [{
-    id: brandString<AnnotationId>(`annotation:${figureId}:view-name`),
-    groupId: brandString<AnnotationGroupId>(`annotation-group:${figureId}:view-name`),
+    id: brandString<AnnotationId>(`annotation:${figureId}:view-name:${viewId}`),
+    groupId: brandString<AnnotationGroupId>(`annotation-group:${figureId}:view-name:${viewId}`),
     kind: 'view-name',
-    target: { kind: 'view', viewId: brandString<ViewId>(`view:${figureId}`) },
+    target: { kind: 'view', viewId },
     text: name,
     evidence: [],
   }]

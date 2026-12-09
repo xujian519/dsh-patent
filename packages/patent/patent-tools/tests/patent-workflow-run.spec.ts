@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -553,20 +553,34 @@ describe('patent_workflow_run', () => {
     expect(asked).toBe(0)
   })
 
-  it('a cancelled background job settles killed', async () => {
+  it('a cancelled background job settles killed but keeps its run record and recovery point', async () => {
     const { port, release } = gatedModel()
     const { jobs, hooks } = fakeJobRegistry()
-    const tool = createPatentWorkflowRunTool({ model: port, search: fakeSearch, jobs: () => jobs })
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const tool = createPatentWorkflowRunTool({ model: port, search: fakeSearch, jobs: () => jobs, cwd: temp })
     await tool.execute(
-      { manifestId: 'patent_disclosure_v1', input: 'technical disclosure', run_in_background: true },
+      {
+        manifestId: 'patent_disclosure_v1',
+        input: 'technical disclosure',
+        caseId: 'CN2024-0004',
+        run_in_background: true,
+      },
       exec,
     )
 
     hooks[0]!.cancel()
     release()
     const outcome = await hooks[0]!.done
+    // 取消只改变 job 状态；运行结果、记录与恢复点必须留下。
     expect(outcome.status).toBe('killed')
-    expect(outcome.result).toBeUndefined()
+    expect(outcome.result).toContain('已取消')
+    const runsDir = join(temp, caseWorkflowRunsDir('CN2024-0004'))
+    const store = new JsonFileWorkflowRunStore(runsDir)
+    const runId = (await readdir(runsDir)).find(name => name.endsWith('.json'))?.replace(/\.json$/u, '')
+    const stored = runId === undefined ? undefined : await store.loadRun(runId)
+    expect(stored?.interrupted?.data).toEqual({ cancelled: true })
+    expect(stored?.recovery).toBeDefined()
+    expect(stored?.completed).toBe(false)
   })
 
   it('a background job whose run fails loud settles failed, owned by the calling agent session', async () => {

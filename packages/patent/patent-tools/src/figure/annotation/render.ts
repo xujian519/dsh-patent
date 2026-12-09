@@ -175,6 +175,9 @@ function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyl
       return `<circle cx="${fmt(shape.center.xMm)}" cy="${fmt(shape.center.yMm)}" r="${fmt(shape.radiusMm)}"${attrs}/>`
     case 'path':
       return `<path d="${escapeXmlAttribute(shape.d)}"${attrs}/>`
+    case 'raw':
+      // 片段自带毫米坐标与描边；只补身份属性，不套外层 `fill="none"` 组的样式。
+      return `<g data-dsh-role="${element.role}"${identity}>${shape.svg}</g>`
   }
 }
 

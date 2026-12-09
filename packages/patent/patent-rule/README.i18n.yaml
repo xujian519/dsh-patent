@@ -12,8 +12,8 @@
   en: 38fcc07ced61c22c
   zh: 3b124686df43fd6e
 /deepseek-ai-dsh-patent-rule/table-of-contents:
-  en: 23d8c3a72909d9ef
-  zh: e7bc847f5329b909
+  en: eb340b8b601d03ed
+  zh: a34097f4a3c8c6d8
 /deepseek-ai-dsh-patent-rule/output-gate:
   en: 5d79e160599037a2
   zh: 7bf17dfe28a1f042
@@ -27,11 +27,14 @@
   en: ba8f1385f361445c
   zh: e4232e3e664fe791
 /deepseek-ai-dsh-patent-rule/rule-engine-library-api:
-  en: c342d75ca579e360
-  zh: 8901e3bfc49aae46
+  en: 100572392f3bb01a
+  zh: bbc0c1bea7397125
 /deepseek-ai-dsh-patent-rule/rule-assets:
-  en: 7f978586c6a9c5fb
-  zh: 062efd901abb8f9e
+  en: e521b632e6087c43
+  zh: fec8c4543e3a27ad
+/deepseek-ai-dsh-patent-rule/rule-assets/validity:
+  en: 3ff1d2f7cc526845
+  zh: 3a25c0a64d630288
 /deepseek-ai-dsh-patent-rule/rule-assets/applicability-premises-and-quoted-text:
   en: 5097179fca9b2cb3
   zh: 04aaf8da30be9fda

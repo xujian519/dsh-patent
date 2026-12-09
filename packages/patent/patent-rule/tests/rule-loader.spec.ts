@@ -735,6 +735,53 @@ rules:
   })
 })
 
+describe('RuleLoader validity', () => {
+  const ruleYaml = (validity: string): string =>
+    `rules:\n  - id: V1\n    name: v\n    severity: minor\n    action: warn\n${validity}    check: { type: keyword_blocklist, keywords: ["x"] }\n`
+
+  it('parses the validity fields onto the rule', () => {
+    const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml(
+      '    validity: { guidelineRevision: "2026", effectiveFrom: "2026-01-01", effectiveTo: "2026-12-31", supersededBy: "V2" }\n',
+    ))
+    expect(issues).toEqual([])
+    expect(ruleSet.rules[0]?.validity).toEqual({
+      guidelineRevision: '2026',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-12-31',
+      supersededBy: 'V2',
+    })
+  })
+
+  it('reports a bare string validity instead of dropping it silently', () => {
+    const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml('    validity: "2026"\n'))
+    expect(issues.some(i => i.ruleId === 'V1' && i.message.includes('validity 必须是对象'))).toBe(true)
+    expect(ruleSet.rules[0]?.validity).toBeUndefined()
+  })
+
+  it('drops a non-string field and a malformed date, keeping the usable ones', () => {
+    const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml(
+      '    validity: { guidelineRevision: "2026", effectiveTo: 2026, supersededBy: "V2" }\n',
+    ))
+    expect(issues.some(i => i.message.includes('validity.effectiveTo 必须是'))).toBe(true)
+    expect(ruleSet.rules[0]?.validity).toEqual({ guidelineRevision: '2026', supersededBy: 'V2' })
+  })
+
+  it('omits the field when every declared value is unusable', () => {
+    const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml('    validity: { effectiveFrom: "" }\n'))
+    expect(issues.some(i => i.message.includes('有效字段'))).toBe(false)
+    expect(issues.some(i => i.message.includes('validity.effectiveFrom 必须是非空字符串'))).toBe(true)
+    expect(ruleSet.rules[0]?.validity).toBeUndefined()
+  })
+
+  it('applyRuleOverrides replaces the whole validity field', () => {
+    const base = parseRuleSetFromYaml(ruleYaml('    validity: { guidelineRevision: "2023" }\n')).ruleSet
+    const issues: RuleSetValidationIssue[] = []
+    const merged = applyRuleOverrides(base, new Map([['V1', { validity: { guidelineRevision: '2026' } }]]), issues)
+    expect(issues).toEqual([])
+    expect(merged.rules[0]?.validity).toEqual({ guidelineRevision: '2026' })
+  })
+})
+
 describe('RuleLoader premise', () => {
   const ruleYaml = (premise: string): string =>
     `rules:\n  - id: A1\n    name: a\n    severity: minor\n    action: warn\n${premise}    check: { type: keyword_blocklist, keywords: ["x"] }\n`

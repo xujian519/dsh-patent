@@ -93,10 +93,11 @@ describe('PDIR-G shape validation', () => {
       { id: 'e3', owner: { kind: 'figure', id: FIGURE }, role: 'outline', shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 1, yMm: 0 }, { xMm: 1, yMm: 1 }], closed: true }, appearance: { stylePointer: '#/p' } },
       { id: 'e4', owner: { kind: 'figure', id: FIGURE }, role: 'symbol', shape: { kind: 'circle', center: { xMm: 5, yMm: 5 }, radiusMm: 2 }, appearance: { stylePointer: '#/c' } },
       { id: 'e5', owner: { kind: 'figure', id: FIGURE }, role: 'decoration', shape: { kind: 'path', d: 'M 0 0 L 1 1' }, appearance: { stylePointer: '#/d' } },
+      { id: 'e6', owner: { kind: 'figure', id: FIGURE }, role: 'decoration', shape: { kind: 'raw', svg: '<rect width="1" height="1"/>' }, appearance: { stylePointer: '#/d' } },
     ]
     value['anchors'] = [anchor(), anchor({ id: 'a2', viewId: 'v2' })]
     const parsed = parse(value)
-    expect(parsed.elements).toHaveLength(5)
+    expect(parsed.elements).toHaveLength(6)
     expect(parsed.anchors).toHaveLength(2)
   })
 
@@ -149,6 +150,9 @@ describe('PDIR-G shape validation', () => {
     expectShape((value) => {
       value['elements'] = [{ ...textElement(), shape: { kind: 'text', origin: { xMm: 0, yMm: 0 } } }]
     }, /shape\.text/)
+    expectShape((value) => {
+      value['elements'] = [{ ...textElement(), shape: { kind: 'raw', svg: '' } }]
+    }, /shape\.svg/)
   })
 
   it('rejects duplicate element ids and duplicate anchor triples', () => {

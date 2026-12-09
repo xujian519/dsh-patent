@@ -24,6 +24,7 @@ import {
   isUsablePremise,
   loadRuleSetFromFile,
   mergeRuleSets,
+  readRuleValidity,
   type ActivationRulePatch,
 } from './RuleLoader.ts'
 import { candidateRuleDirs } from '../asset-location.ts'
@@ -146,6 +147,18 @@ export function loadPatentElectricalRuleSet(rulesDir?: string): PatentCompliance
   }
 }
 
+/**
+ * 只加载 H 部电学增强规则（不含通用合规）。
+ *
+ * 领域 scope 的统一语义是「patent-full + 该领域规则包」；电学作为领域之一走同一
+ * 路径，由调用方把本结果叠加到全量资产上，而不是像旧版本那样只取 base + 电学。
+ * @param rulesDir - 可选的规则根目录覆盖。
+ * @returns 加载结果（仅电学增强规则、来源、警告）。
+ */
+export function loadElectricalRuleSet(rulesDir?: string): PatentComplianceLoadResult {
+  return loadFirstExistingRuleSet(ELECTRICAL_FILE, rulesDir)
+}
+
 /** 激活评审覆盖补丁：id → 字段级补丁（action 整替换 + check 级增补，见 ActivationRulePatch）。 */
 export type ActivationOverrides = {
   byId: Map<string, ActivationRulePatch>
@@ -190,6 +203,19 @@ function parseActivationPatch(
       return null
     }
     patch.action = record.action
+  }
+
+  if (record.validity !== undefined) {
+    const { validity, problems } = readRuleValidity(record.validity)
+    if (validity === undefined || problems.length > 0) {
+      for (const problem of problems) warnings.push(`激活覆盖 ${id}: ${problem}`)
+      // 有效期是评审结论的一部分：半截应用会让「已标记失效」与「未标记」无法区分。
+      if (validity === undefined) {
+        warnings.push(`激活覆盖 ${id}: validity 无有效字段，已跳过`)
+        return null
+      }
+    }
+    patch.validity = validity
   }
 
   if (record.premise !== undefined) {

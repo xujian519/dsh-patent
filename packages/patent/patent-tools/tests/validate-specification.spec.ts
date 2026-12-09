@@ -161,6 +161,12 @@ describe('validateSpecification', () => {
     expect(midpoints?.severity).toBe('warning')
   })
 
+  it('does not report numeric ranges that appear only in 背景技术', () => {
+    const text = VALID_SPEC.replace('现有检测装置存在精度不足的问题。', '现有检测装置适用温度为20-90℃。')
+    const out = validateSpecification({ text })
+    expect(out.violations.some(violation => violation.rule === 'numeric_range_endpoints')).toBe(false)
+  })
+
   it('reports unquantified effect claims', () => {
     const out = validateSpecification({ text: VALID_SPEC + '\n所述装置效果显著提升。' })
     const v = out.violations.find(x => x.rule === 'effect_data_quantified')
@@ -362,6 +368,16 @@ describe('figure mark consistency', () => {
     const dangling = out.violations.find(x => x.rule === 'figure_mark_consistency' && x.severity === 'error')
     expect(missing?.message).toContain('3')
     expect(dangling?.message).toContain('2')
+  })
+
+  it('does not treat a mark registered in the numeral table as dangling', () => {
+    const figures = [{ usable: true, components: [{ refNumber: '1' }, { refNumber: '3' }] }]
+    const out = validateSpecification({
+      text: FIGURE_SPEC,
+      figure_analysis: figures,
+      numeral_table: [{ numeral: '2' }],
+    })
+    expect(out.violations.find(x => x.rule === 'figure_mark_consistency' && x.severity === 'error')).toBeUndefined()
   })
 
   it('warns when figures are unusable', () => {

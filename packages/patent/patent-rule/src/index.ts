@@ -148,6 +148,7 @@ export {
   isGateCheckType,
   loadActivationOverrides,
   loadPatentComplianceRuleSet,
+  loadElectricalRuleSet,
   loadPatentElectricalRuleSet,
   loadPatentFullRuleSet,
   patentCaseDomains,

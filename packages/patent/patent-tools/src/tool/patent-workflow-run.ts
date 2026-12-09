@@ -1003,11 +1003,14 @@ async function runManifest(
     }
   }
   const liveOutcome = result.interrupted?.data['outcome']
+  const cancelled = result.interrupted?.data['cancelled'] === true
   const interruptNote = result.interrupted === undefined
     ? undefined
-    : typeof liveOutcome === 'string'
-      ? `⏸ 审批门未放行（${liveOutcome}）: "${result.interrupted.stageId}"（${result.interrupted.message}）——后续阶段未执行；不要用 approveStageIds 绕过本次决定`
-      : `⏸ 审批门暂停: "${result.interrupted.stageId}"（${result.interrupted.message}）——等待人工确认；带 resumePaused 重跑可从本阶段继续并让门重新询问（开关关闭时也可带 approveStageIds 放行）`
+    : cancelled
+      ? `⏹ 已取消: 已执行 ${String(result.stages.length)}/${String(effectiveManifest.stages.length)} 阶段，运行记录与恢复点已保留——带 resumePaused 重跑可从 "${result.interrupted.stageId}" 继续`
+      : typeof liveOutcome === 'string'
+        ? `⏸ 审批门未放行（${liveOutcome}）: "${result.interrupted.stageId}"（${result.interrupted.message}）——后续阶段未执行；不要用 approveStageIds 绕过本次决定`
+        : `⏸ 审批门暂停: "${result.interrupted.stageId}"（${result.interrupted.message}）——等待人工确认；带 resumePaused 重跑可从本阶段继续并让门重新询问（开关关闭时也可带 approveStageIds 放行）`
   // The service records the run's events on its own path; the library path has
   // no session side effect, so the tool appends them there.
   if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, persistTarget?.runId)
@@ -1091,7 +1094,9 @@ function startBackgroundManifestRun(
             job.updateProgress(`${index + 1}/${total} ${stageId}`)
           })
           return {
-            status: 'completed',
+            // A job cancelled by its owner still settles its run record and
+            // recovery point; only the job status reports the kill.
+            status: controller.signal.aborted ? 'killed' : 'completed',
             // The run either finished its stages or paused at an approval gate;
             // degraded stages are reported in the rendered result, not here.
             detail: value.interruptNote !== undefined ? 'interrupted' : 'completed',

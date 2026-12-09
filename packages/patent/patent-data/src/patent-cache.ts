@@ -16,17 +16,41 @@ const DEFAULT_CACHE_MAX_ENTRIES = 100
 
 type CacheNode<T> = { value: T; expiresAt: number; retrievedAt: number }
 
+/** One shared load; every waiter shares its lifecycle controller. */
+type InflightEntry<T> = {
+  readonly promise: Promise<CachedLookup<T>>
+  readonly controller: AbortController
+  waiters: number
+}
+
+/**
+ * Per-call control. Cancellation ends only this caller's wait; `flightKey`
+ * keeps loads with different request parameters from merging.
+ */
+type CacheControl = {
+  /** This caller's cancellation; the shared load aborts only when every waiter has left. */
+  readonly signal?: AbortSignal
+  /** Merge key for the shared load; omitted means the cache key. */
+  readonly flightKey?: string
+}
+
 /**
  * Generic async-result cache: LRU eviction, per-entry TTL, and in-flight merge.
  * Only a loader's resolved value is cached; rejections never are. Every lookup
  * reports whether the value came from a live entry and when the value was
  * originally fetched, so consumers can state retrieval time instead of call time.
+ *
+ * The merge is not owned by any one caller: the shared load runs under this
+ * cache's own controller, each caller's cancellation ends only that caller's
+ * wait, and the underlying request aborts when the last waiter leaves. Merged
+ * callers must agree on the request parameters that change it; a different
+ * timeout is a different in-flight request.
  */
 export class AsyncResultCache<T> {
   private readonly ttlMs: number
   private readonly maxEntries: number
   private readonly map = new Map<string, CacheNode<T>>()
-  private readonly inflight = new Map<string, Promise<CachedLookup<T>>>()
+  private readonly inflight = new Map<string, InflightEntry<T>>()
 
   constructor(options: PatentCacheOptions = {}) {
     this.ttlMs = options.ttlMs ?? DEFAULT_CACHE_TTL_MS
@@ -36,13 +60,22 @@ export class AsyncResultCache<T> {
   /**
    * Return the cached value, or load (deduplicating concurrent callers) and cache it.
    * @param key - cache key.
-   * @param loader - the underlying load to run on a miss.
+   * @param loader - the underlying load to run on a miss; it receives the shared
+   *   load's abort signal, never any one caller's.
    * @param shouldCache - optional predicate; false passes the value through without caching.
+   * @param control - optional per-call cancellation and merge key.
    * @returns the value with its cache-hit flag and original fetch time.
    */
-  async getOrLoad(key: string, loader: () => Promise<T>, shouldCache?: (value: T) => boolean): Promise<CachedLookup<T>> {
-    const pending = this.inflight.get(key)
-    if (pending) return pending
+  async getOrLoad(
+    key: string,
+    loader: (signal: AbortSignal) => Promise<T>,
+    shouldCache?: (value: T) => boolean,
+    control: CacheControl = {},
+  ): Promise<CachedLookup<T>> {
+    control.signal?.throwIfAborted()
+    const flightKey = control.flightKey ?? key
+    const pending = this.inflight.get(flightKey)
+    if (pending !== undefined) return this.waitOn(pending, control.signal)
 
     const node = this.map.get(key)
     if (node) {
@@ -54,19 +87,66 @@ export class AsyncResultCache<T> {
       this.map.delete(key)
     }
 
-    const promise = loader().then((value) => {
+    const controller = new AbortController()
+    const promise = loader(controller.signal).then((value) => {
       const retrievedAt = Date.now()
       if (shouldCache === undefined || shouldCache(value)) {
         this.set(key, value, retrievedAt)
       }
       return { value, cached: false, retrievedAt: new Date(retrievedAt).toISOString() }
     })
-    this.inflight.set(key, promise)
-    try {
-      return await promise
-    } finally {
-      this.inflight.delete(key)
+    const entry: InflightEntry<T> = { promise, controller, waiters: 0 }
+    this.inflight.set(flightKey, entry)
+    // 失败也要清掉登记项；成功与失败共用一条结算路径。
+    void promise.then(
+      () => { this.forgetFlight(flightKey, entry) },
+      () => { this.forgetFlight(flightKey, entry) },
+    )
+    return this.waitOn(entry, control.signal)
+  }
+
+  /** Remove a settled shared load unless a newer load already took its place. */
+  private forgetFlight(flightKey: string, entry: InflightEntry<T>): void {
+    if (this.inflight.get(flightKey) === entry) this.inflight.delete(flightKey)
+  }
+
+  /**
+   * Wait for a shared load on behalf of one caller.
+   *
+   * The caller's cancellation rejects its own wait without touching the shared
+   * load; the shared load aborts once its last waiter has left.
+   */
+  private waitOn(entry: InflightEntry<T>, signal: AbortSignal | undefined): Promise<CachedLookup<T>> {
+    entry.waiters += 1
+    let released = false
+    const release = (aborted: boolean): void => {
+      if (released) return
+      released = true
+      entry.waiters -= 1
+      // 只有因取消离场才中止底层请求；正常取到结果是加载自身的结束。
+      if (aborted && entry.waiters === 0) entry.controller.abort()
     }
+    if (signal === undefined) return entry.promise.finally(() => { release(false) })
+    return new Promise<CachedLookup<T>>((resolve, reject) => {
+      const onAbort = (): void => {
+        release(true)
+        const reason: unknown = signal.reason
+        reject(reason instanceof Error ? reason : new DOMException('Aborted', 'AbortError'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      entry.promise.then(
+        (value) => {
+          signal.removeEventListener('abort', onAbort)
+          release(false)
+          resolve(value)
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', onAbort)
+          release(false)
+          reject(error instanceof Error ? error : new Error(String(error)))
+        },
+      )
+    })
   }
 
   private set(key: string, value: T, retrievedAt: number): void {
@@ -154,22 +234,24 @@ interface ScrapeCallOptions extends CallControls {
 }
 
 /**
- * Copy the per-call timeout and cancellation signal onto an engine options
- * object. Neither belongs in a cache key — the same input yields the same
- * content — but both must reach the engine, or a caller's timeout and
- * cancellation die on the cache leg.
+ * Copy the request-level timeout and the shared load's signal onto an engine
+ * options object. Neither belongs in a cache key — the same input yields the
+ * same content — but both must reach the engine, or the deadline and the
+ * merge-wide cancellation die on the cache leg.
  * @param base - the content-shaping options for this call.
- * @param opts - the caller's per-call controls, when any.
+ * @param timeout - the caller's request timeout, when any.
+ * @param signal - the shared load's abort signal.
  * @returns the merged options.
  */
-function withCallerControls<T extends object>(
+function withRequestControls<T extends object>(
   base: T,
-  opts: CallControls | undefined,
+  timeout: number | undefined,
+  signal: AbortSignal,
 ): T & CallControls {
   return {
     ...base,
-    ...(opts?.timeout === undefined ? {} : { timeout: opts.timeout }),
-    ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+    ...(timeout === undefined ? {} : { timeout }),
+    signal,
   }
 }
 
@@ -186,10 +268,15 @@ export function cachedSearchPatents(
   const cache = new AsyncResultCache<PatentSearchResult>(options)
   return async (query, opts) => {
     const limit = opts?.limit ?? 10
+    const key = searchCacheKey(query, limit)
     return cache.getOrLoad(
-      searchCacheKey(query, limit),
-      () => impl(query, withCallerControls({ limit }, opts)),
+      key,
+      signal => impl(query, withRequestControls({ limit }, opts?.timeout, signal)),
       isSearchResultCacheable,
+      {
+        ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+        flightKey: requestFlightKey(key, opts?.timeout),
+      },
     )
   }
 }
@@ -208,10 +295,20 @@ export function cachedScrapePatent(
   return async (patent, opts) => {
     const returnAbstract = opts?.returnAbstract ?? true
     const returnLegal = opts?.returnLegal ?? true
+    const key = scrapeCacheKey(patent, { returnAbstract, returnLegal })
     return cache.getOrLoad(
-      scrapeCacheKey(patent, { returnAbstract, returnLegal }),
-      () => impl(patent, withCallerControls({ returnAbstract, returnLegal }, opts)),
+      key,
+      signal => impl(patent, withRequestControls({ returnAbstract, returnLegal }, opts?.timeout, signal)),
       isScrapeResultCacheable,
+      {
+        ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+        flightKey: requestFlightKey(key, opts?.timeout),
+      },
     )
   }
+}
+
+/** The in-flight merge key: a different request timeout is a different load. */
+function requestFlightKey(cacheKey: string, timeout: number | undefined): string {
+  return timeout === undefined ? cacheKey : `${cacheKey}\u0000timeout:${String(timeout)}`
 }

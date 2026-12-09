@@ -345,15 +345,23 @@ overrides:
     reason: "与 EX-INV-001（三步法框架）重复，保留后者 warn 即可"
   JD-DEF-003:
     action: log
+    premise: *prior-art-citation
     reason: "判例领域单 element pattern 宽泛"
   JD-DMG-002:
     action: log
+    premise: *burden-of-proof
     reason: "判例领域（惩罚性赔偿）非主场景"
   JD-DMG-003:
     action: log
+    premise: *burden-of-proof
+    reason: "判例领域单 element pattern 宽泛"
+  JD-DMG-004:
+    action: log
+    premise: *burden-of-proof
     reason: "判例领域单 element pattern 宽泛"
   JD-INF-003:
     action: log
+    premise: *equivalence
     reason: "判例领域单 element pattern 宽泛"
   JD-PRC-002:
     action: log
@@ -361,6 +369,7 @@ overrides:
     reason: "判例领域单 element pattern 宽泛"
   CON-301:
     action: log
+    premise: *claims
     reason: "pattern 含「清楚/限定」宽泛词，缺失即违规无意义"
   PR-OA-002:
     action: log
@@ -422,7 +431,10 @@ overrides:
     reason: "前提=对比文件引用主题"
   EX-SEL-005:
     premise: *eligibility
-    reason: "前提=不授权客体主题（动植物品种）"
+    validity:
+      guidelineRevision: "2023"
+      effectiveTo: "2025-12-31"
+    reason: "前提=不授权客体主题（动植物品种）；所引指南第二部分第一章4.4 已被 2026 年修订版改写，按旧版引用的规则标记失效，待按 2026 文本复核"
   EX-CLM-004:
     action: log
     premise: *claim-drafting
@@ -626,4 +638,7 @@ overrides:
       - "无效宣告"
       - "无效请求"
       - "请求人"
-    reason: "无效请求书的证据组织规则；答复与侵权文书不适用"
+    validity:
+      guidelineRevision: "2023"
+      effectiveTo: "2025-12-31"
+    reason: "无效请求书的证据组织规则；答复与侵权文书不适用；所引指南第四部分第三章3.3 已被 2026 年修订版改写，按旧版引用的规则标记失效，待按 2026 文本复核"

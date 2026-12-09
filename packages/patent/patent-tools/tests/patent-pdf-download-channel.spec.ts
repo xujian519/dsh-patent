@@ -95,7 +95,13 @@ describe('createScrapeChannelRunner', () => {
     const runner = createScrapeChannelRunner()
     const result = await runner(request)
     expect(result.items[0]?.pdfUrl).toBe(CDN_URL)
-    expect(nuo.scrapePatent).toHaveBeenCalledWith('US1A', { returnAbstract: false, returnLegal: false })
+    expect(nuo.scrapePatent).toHaveBeenCalledWith('US1A', expect.objectContaining({
+      returnAbstract: false,
+      returnLegal: false,
+    }))
+    // 共享加载的取消信号由缓存持有，不再透传调用方的信号。
+    const passedOptions = nuo.scrapePatent.mock.calls[0]?.[1] as { signal?: unknown } | undefined
+    expect(passedOptions?.signal).toBeInstanceOf(AbortSignal)
   })
 })
 

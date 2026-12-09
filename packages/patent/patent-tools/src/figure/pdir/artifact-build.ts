@@ -40,6 +40,7 @@ import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
 import { solveFigure } from '../solver/solve.ts'
+import type { TerminalFinding } from '../solver/terminal.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
@@ -111,15 +112,6 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       specification: input.specification.text,
       sourceRef: input.specification.sourceRef,
     })
-  // 外观设计视图片段是不透明 SVG；PDIR-G 只能序列化可重算几何，`raw` 图元退化为外框，
-  // 成品图会丢掉全部设计内容。在 prepare 阶段直接拒绝，避免审批签给一张空图。
-  if (requirePdirPlugin(input.typeId).typeId === 'appearance.view') {
-    throw new PatentToolError(
-      'invalid_tool_input',
-      '外观设计图不能走 PDIR 正式制品：PDIR-G 只序列化可重算几何，视图的内联 SVG 片段不会进入制品；请改用 generate_patent_figure 的矢量通路交付',
-      { tool: 'build_pdir_figure_artifact' },
-    )
-  }
   return {
     pdir: supplied.pdir,
     figureId,
@@ -188,6 +180,17 @@ export type BuiltPdirFigureArtifact = {
   readonly inputPath: string
   readonly geometryPath: string
   readonly geometrySha256: string
+  /** 布局阶段不进入几何的诊断（如端子检查失败项）。 */
+  readonly warnings: readonly string[]
+}
+
+/**
+ * 端子检查失败项 → 模型可见的交付警告。
+ * @param findings - 布局阶段的端子诊断。
+ * @returns 每条诊断一行警告。
+ */
+export function terminalFindingMessages(findings: readonly TerminalFinding[]): string[] {
+  return findings.map(finding => `端子检查失败：${finding.message}`)
 }
 
 /**
@@ -232,8 +235,11 @@ export async function buildPdirFigureArtifact(
   const figure = requireFigure(approvedPdir, prepared.figureId)
   const provider = layoutProviderFor(input.typeId)
   let geometry: PdirGeometry
+  let terminalWarnings: readonly string[] = []
   if (provider !== undefined) {
-    geometry = solveFigure(approvedPdir, prepared.figureId, provider)
+    const solved = solveFigure(approvedPdir, prepared.figureId, provider)
+    geometry = solved.geometry
+    terminalWarnings = terminalFindingMessages(solved.terminalFindings)
   } else {
     const source = graphvizLayoutSourceFor(input.typeId)
     if (source === undefined) {
@@ -345,6 +351,7 @@ export async function buildPdirFigureArtifact(
     inputPath,
     geometryPath,
     geometrySha256,
+    warnings: terminalWarnings,
   }
 }
 

@@ -151,12 +151,16 @@ export function drawingEntries(section: string): DrawingEntry[] {
  * @param text - the specification text (drawing-description section).
  * @param figureAnalysis - the figure-analysis results.
  * @param claims - the claims text (optional); bracketed marks there must exist in a figure.
+ * @param numeralTable - the scoped numeral table (optional); a registered mark stays
+ *   out of the dangling set when the figure analysis misses it, because a missed read
+ *   does not establish that the drawing lacks the mark.
  * @returns the consistency violations found.
  */
 export function checkFigureMarkConsistency(
   text: string,
   figureAnalysis: FigureAnalysisResult[],
   claims?: string,
+  numeralTable?: readonly NumeralTableItem[],
 ): SpecViolation[] {
   if (figureAnalysis.length === 0) return []
   const violations: SpecViolation[] = []
@@ -216,9 +220,11 @@ export function checkFigureMarkConsistency(
   }
 
   // 有图未参与分析时，"附图说明里的标号在分析结果中找不到"不等于"图面上没有该标号"：
-  // 那张图的组件表根本没读出来，据此报悬空会把没核到的数据当成不存在。
+  // 那张图的组件表根本没读出来，据此报悬空会把没核到的数据当成不存在。权威标号表
+  // 已登记的标号同理：识图漏读不能反推图面上没有它。
   const analysisComplete = unusable.length === 0
-  const dangling = [...listedMarks].filter(n => !figureMarks.has(n))
+  const registered = registeredNumerals(numeralTable)
+  const dangling = [...listedMarks].filter(n => !figureMarks.has(n) && !registered.has(n))
   if (analysisComplete && dangling.length > 0) {
     violations.push({
       rule: 'figure_mark_consistency',
@@ -260,6 +266,16 @@ export function checkFigureMarkConsistency(
   return violations
 }
 
+/** 权威标号表中已登记的标号，按检查侧词法归一；不属于标号词法的条目跳过。 */
+function registeredNumerals(numeralTable: readonly NumeralTableItem[] | undefined): Set<string> {
+  const registered = new Set<string>()
+  for (const item of numeralTable ?? []) {
+    const numeral = normalizeNumeral(item.numeral)
+    if (numeral !== undefined) registered.add(numeral)
+  }
+  return registered
+}
+
 /**
  * 图面标号必须已在当前作用域的附图标记表中登记。
  *
@@ -275,11 +291,7 @@ export function checkNumeralTableCoverage(
   numeralTable: readonly NumeralTableItem[],
 ): SpecViolation[] {
   if (numeralTable.length === 0) return []
-  const registered = new Set<string>()
-  for (const item of numeralTable) {
-    const numeral = item.numeral.trim()
-    if (numeral !== '') registered.add(numeral)
-  }
+  const registered = registeredNumerals(numeralTable)
   if (registered.size === 0) return []
 
   const figureMarks = new Set<string>()

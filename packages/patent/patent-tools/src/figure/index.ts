@@ -247,6 +247,7 @@ export type {
   TerminalMaterial,
   TerminalRect,
   TerminalRequest,
+  SolvedFigure,
   TerminalResult,
   TerminalSegment,
   ViewAnchorCandidate,

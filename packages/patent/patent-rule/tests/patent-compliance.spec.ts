@@ -135,6 +135,17 @@ describe('patent compliance loading', () => {
     expect(badFlag.byId.size).toBe(0)
     expect(badFlag.warnings.some(w => w.includes('negationContext 必须是布尔值'))).toBe(true)
 
+    writeFileSync(join(root, 'patent', OVERRIDES), 'overrides:\n  ID1: { validity: "2026" }\n', 'utf8')
+    const badValidity = loadActivationOverrides(root)
+    expect(badValidity.byId.size).toBe(0)
+    expect(badValidity.warnings.some(w => w.includes('validity 必须是对象'))).toBe(true)
+    expect(badValidity.warnings.some(w => w.includes('validity 无有效字段'))).toBe(true)
+
+    writeFileSync(join(root, 'patent', OVERRIDES), 'overrides:\n  ID1: { validity: { guidelineRevision: "2026", effectiveTo: "soon" } }\n', 'utf8')
+    const partialValidity = loadActivationOverrides(root)
+    expect(partialValidity.byId.get('ID1')?.validity).toEqual({ guidelineRevision: '2026' })
+    expect(partialValidity.warnings.some(w => w.includes('validity.effectiveTo 必须是 YYYY-MM-DD'))).toBe(true)
+
     writeFileSync(join(root, 'patent', OVERRIDES), 'overrides:\n  ID1: { action: review }\n', 'utf8')
     const valid = loadActivationOverrides(root)
     expect(valid.byId.get('ID1')?.action).toBe('review')

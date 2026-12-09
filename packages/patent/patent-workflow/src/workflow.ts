@@ -346,12 +346,20 @@ function assertApprovalGrants(manifest: WorkflowManifest, grants: readonly strin
 }
 
 /**
- * 调用方取消：阶段边界检查，中止时中止执行（stage 内部的长调用由调用方另行取消）。
- * @param signal - 调用方取消信号。
- * @throws WorkflowError 信号已中止。
+ * 把调用方取消落成一次可续跑的边界中断。
+ *
+ * 已完成阶段的付费产出、运行记录与恢复点都随结果保留，续跑从取消时未执行的
+ * 阶段继续；`data.cancelled` 让调用方把它与审批门暂停区分开。stage 内部的长
+ * 调用由调用方另行取消，这里只负责阶段边界的收尾。
+ * @param stage - 取消时本来要执行的阶段。
+ * @returns 标记为取消的中断。
  */
-function assertNotAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) throw new WorkflowError('工作流执行已取消')
+function cancellationInterrupt(stage: WorkflowStage): WorkflowInterrupt {
+  return {
+    stageId: stage.id,
+    message: '调用方取消：已执行阶段的产出与恢复点已保留，可从本阶段续跑',
+    data: { cancelled: true },
+  }
 }
 
 /**
@@ -665,7 +673,13 @@ function appendRevision(run: StageRun, record: RevisionRecord): void {
  */
 async function runStages(run: StageRun, startIndex: number): Promise<WorkflowInterrupt | undefined> {
   for (let index = startIndex; index < run.manifest.stages.length; ) {
-    assertNotAborted(run.options.signal)
+    if (run.options.signal?.aborted === true) {
+      run.resumeIndex = index
+      const stage = run.manifest.stages[index]
+      /* v8 ignore next -- 循环条件保证下标在界内；取不到说明清单在运行中被改坏。 */
+      if (stage === undefined) break
+      return cancellationInterrupt(stage)
+    }
     const window = stageWindow(run.manifest, index, run.maxParallelStages)
     if (window > 1) {
       const group = run.manifest.stages.slice(index, index + window)
@@ -704,7 +718,9 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
 
   let summary: string
   if (interrupted) {
-    summary = `工作流 ${run.manifest.id}（${run.manifest.name}）: 已执行 ${run.results.length}/${run.manifest.stages.length} 阶段，在 "${interrupted.stageId}" 暂停等待人工确认`
+    summary = interrupted.data['cancelled'] === true
+      ? `工作流 ${run.manifest.id}（${run.manifest.name}）: 已执行 ${run.results.length}/${run.manifest.stages.length} 阶段后取消，恢复点停在第 ${String(run.resumeIndex + 1)} 个阶段`
+      : `工作流 ${run.manifest.id}（${run.manifest.name}）: 已执行 ${run.results.length}/${run.manifest.stages.length} 阶段，在 "${interrupted.stageId}" 暂停等待人工确认`
   } else {
     summary = `工作流 ${run.manifest.id}（${run.manifest.name}）: ${okCount}/${run.results.length} 阶段完成${degradedSteps.length > 0 ? `，降级阶段: ${degradedSteps.join('、')}` : ''}${unexecutedStages > 0 ? `，${unexecutedStages} 个阶段未执行` : ''}`
   }

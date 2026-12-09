@@ -23,6 +23,8 @@ import { primaryViewId, toFigureLayout } from '../src/figure/solver/providers/co
 import type { LayoutRefs } from '../src/figure/solver/providers/common.ts'
 import { renderVectorLayout } from '../src/figure/vector-layout.ts'
 import type { VectorLayout, VectorPrimitive } from '../src/figure/vector-layout.ts'
+import { viewNameHeader } from '../src/figure/vector-view-name.ts'
+import { fmt } from '../src/figure/vector-figure.ts'
 import { buildCircuitDiagram } from '../src/figure/circuit-diagram.ts'
 import type { CircuitDiagramInput } from '../src/figure/circuit-diagram.ts'
 import { buildPlotDiagram } from '../src/figure/plot-diagram.ts'
@@ -178,8 +180,7 @@ function sectionDiagram(): SectionDiagramInput {
 }
 
 /** 剖视图工具 JSON。 */
-function sectionJson(): JsonValue {
-  const diagram = sectionDiagram()
+function sectionJson(diagram: SectionDiagramInput = sectionDiagram()): JsonValue {
   return {
     figure_type: 'cross_section',
     sections: {
@@ -336,7 +337,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
   it('电路图：PDIR-G 与旧 SVG 图元一一对应，符号归部件、走线归关系', () => {
     const pdir = approvedPdir('electrical.circuit', circuitJson())
     const legacy = buildCircuitDiagram(circuitDiagram())
-    const geometry = solveFigure(pdir, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
     expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expectSamePrimitives('circuit', legacy.body, geometry.elements)
@@ -357,7 +358,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
 
   it('电路图：纵向电感把旋转组路径展开为旋转后的绝对圆弧', () => {
     const pdir = approvedPdir('electrical.circuit', inductorJson())
-    const geometry = solveFigure(pdir, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
     const paths = geometry.elements.flatMap(element => (element.shape.kind === 'path' ? [element.shape.d] : []))
     expect(paths).toHaveLength(1)
     expect(paths[0]).toMatch(/^M -?[\d.]+ -?[\d.]+ a /)
@@ -368,7 +369,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
   it('曲线图：轴线、刻度、数据与图例登记为图级图元', () => {
     const pdir = approvedPdir('mechanical.plot', plotJson())
     const legacy = buildPlotDiagram(plotDiagram())
-    const geometry = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
     expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expectSamePrimitives('plot', legacy.body, geometry.elements)
@@ -382,7 +383,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
   it('剖视图：轮廓与剖面线归零件，图级标号归标注且不带视图', () => {
     const pdir = approvedPdir('mechanical.section', sectionJson())
     const legacy = buildSectionDiagram(sectionDiagram())
-    const geometry = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
     expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expectSamePrimitives('section', legacy.body, geometry.elements)
@@ -395,10 +396,22 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
     expect(geometry.anchors).toHaveLength(sectionDiagram().parts.length)
   })
 
+  it('剖视端子失败项随求解结果返回，而不是被丢弃', () => {
+    const pdir = approvedPdir('mechanical.section', sectionJson({
+      parts: [
+        { outline: [[0, 0], [40, 0], [40, 10], [0, 10]], hatch: 'none' },
+        { outline: [[20.3, 0], [30, 0], [30, 10], [20.3, 10]], hatch: 'none' },
+      ],
+      labels: [{ text: '4', at: [35, 5], from: [19.9, 5] }],
+    }))
+    const solved = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    expect(solved.terminalFindings.map(finding => finding.code)).toEqual(['terminal-over-outline'])
+  })
+
   it('时序图：参与者归部件、消息归关系，锚点在参与者盒中心', () => {
     const pdir = approvedPdir('software.sequence', sequenceJson())
     const legacy = buildSequenceDiagram(sequenceDiagram())
-    const geometry = solveFigure(pdir, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)
     expect(Math.abs(geometry.widthMm - legacy.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expect(Math.abs(geometry.heightMm - legacy.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expectSamePrimitives('sequence', legacy.body, geometry.elements)
@@ -411,7 +424,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
   it('外观视图：每个视图登记落版外框与视图名，归属到该视图', () => {
     const pdir = approvedPdir('appearance.view', appearanceJson())
     const legacy = buildAppearanceViewSheet(appearanceSheet())
-    const geometry = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
     expect(Math.abs(geometry.widthMm - legacy.spec.widthMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     expect(Math.abs(geometry.heightMm - legacy.spec.heightMm)).toBeLessThanOrEqual(VECTOR_TOLERANCE_MM)
     const frames = geometry.elements.filter(element => element.role === 'decoration')
@@ -424,10 +437,9 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
       if (element.owner.kind === 'view') expect(element.viewId).toBe(element.owner.id)
     }
     const firstFrame = frames[0]
-    expect(firstFrame?.shape.kind).toBe('polyline')
-    if (firstFrame?.shape.kind === 'polyline') {
-      expect(firstFrame.shape.closed).toBe(true)
-      expect(firstFrame.shape.points).toHaveLength(4)
+    expect(firstFrame?.shape.kind).toBe('raw')
+    if (firstFrame?.shape.kind === 'raw') {
+      expect(firstFrame.shape.svg).toContain('<rect x="0" y="0" width="10" height="10"/>')
     }
     expect(geometry.anchors).toHaveLength(0)
   })
@@ -508,6 +520,126 @@ function layoutOf(primitives: readonly VectorPrimitive[], anchors?: VectorLayout
   return { widthMm: 10, heightMm: 10, primitives, labels: [], ...(anchors === undefined ? {} : { anchors }) }
 }
 
+const VIEW_NAME_ANNOTATION: Annotation = {
+  id: brandString<AnnotationId>('annotation:view-name'),
+  groupId: ANNOTATION_GROUP,
+  kind: 'view-name',
+  target: { kind: 'view', viewId: PRIMARY_VIEW },
+  text: 'A-A',
+  evidence: [],
+}
+
+describe('视图名标注的图元', () => {
+  it('在绘图区上方补一行视图名并把图面整体下移', () => {
+    const refs: LayoutRefs = {
+      figure: mapFigure([VIEW_NAME_ANNOTATION]),
+      viewId: PRIMARY_VIEW,
+      componentIds: [COMPONENT_A],
+      relationIds: [RELATION_A],
+      annotationIds: [],
+    }
+    const layout = toFigureLayout(layoutOf([
+      { kind: 'line', x1: 1, y1: 2, x2: 3, y2: 4 },
+      { kind: 'rect', x: 1, y: 2, width: 3, height: 4 },
+      { kind: 'circle', cx: 2, cy: 3, r: 1 },
+      { kind: 'path', d: 'M 1 2 C 3 4 5 6 7 8' },
+      { kind: 'path', d: 'M 1 2 a 1 1 0 0 1 2 0' },
+      { kind: 'path', d: '  ' },
+      { kind: 'polygon', points: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }] },
+      { kind: 'polyline', points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] },
+      { kind: 'inline', children: [{ kind: 'line', x1: 1, y1: 1, x2: 2, y2: 2 }] },
+      { kind: 'group', rotateDeg: 0, cx: 1, cy: 1, children: [{ kind: 'line', x1: 1, y1: 1, x2: 2, y2: 2 }] },
+      { kind: 'text', x: 4, y: 5, text: 'N', extra: '' },
+    ], [{ owner: { kind: 'component', index: 0 }, x: 1, y: 2 }]), refs)
+    const header = viewNameHeader('A-A', 10)
+    expect(layout.widthMm).toBeCloseTo(header.widthMm)
+    expect(layout.heightMm).toBeCloseTo(10 + header.heightMm)
+    const dx = header.shiftXMm
+    const dy = header.heightMm
+    const name = layout.elements.find(element => element.owner.kind === 'annotation'
+      && element.owner.id === VIEW_NAME_ANNOTATION.id)
+    expect(name?.role).toBe('view-name')
+    expect(name?.shape).toMatchObject({
+      kind: 'text',
+      text: 'A-A',
+      origin: { xMm: header.textXMm, yMm: header.textYMm },
+    })
+    const line = layout.elements.find(element => element.shape.kind === 'line')
+    expect(line?.shape).toMatchObject({ kind: 'line', from: { xMm: 1 + dx, yMm: 2 + dy } })
+    const paths = layout.elements.filter(element => element.shape.kind === 'path')
+    expect(paths.map(element => element.shape.kind === 'path' ? element.shape.d : '')).toEqual([
+      `M ${fmt(1 + dx)} ${fmt(2 + dy)} C ${fmt(3 + dx)} ${fmt(4 + dy)} ${fmt(5 + dx)} ${fmt(6 + dy)} ${fmt(7 + dx)} ${fmt(8 + dy)}`,
+      // 相对圆弧只随起点平移，参数原样保留。
+      `M ${fmt(1 + dx)} ${fmt(2 + dy)} a 1 1 0 0 1 2 0`,
+      '',
+    ])
+    // 其余图元类型同样整体平移。
+    const rect = layout.elements.find(element => element.shape.kind === 'polyline' && element.shape.closed)
+    expect(rect?.shape.kind).toBe('polyline')
+    if (rect?.shape.kind === 'polyline') {
+      expect(rect.shape.points[0]).toEqual({ xMm: 1 + dx, yMm: 2 + dy })
+    }
+    const circle = layout.elements.find(element => element.shape.kind === 'circle')
+    expect(circle?.shape).toMatchObject({ kind: 'circle', center: { xMm: 2 + dx, yMm: 3 + dy } })
+    expect(layout.anchors[0]?.point).toEqual({ xMm: 1 + dx, yMm: 2 + dy })
+  })
+
+  it('布局已有同视图的视图名文字时改挂到标注，不再加页眉', () => {
+    const refs: LayoutRefs = {
+      figure: mapFigure([VIEW_NAME_ANNOTATION]),
+      viewId: PRIMARY_VIEW,
+      componentIds: [COMPONENT_A],
+      relationIds: [RELATION_A],
+      annotationIds: [],
+    }
+    const layout = toFigureLayout(layoutOf([
+      { kind: 'text', x: 5, y: 3, text: 'A-A', extra: '', role: 'view-name', owner: { kind: 'view', index: 0 } },
+      { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1 },
+    ]), refs)
+    expect(layout.heightMm).toBe(10)
+    const name = layout.elements.find(element => element.owner.kind === 'annotation'
+      && element.owner.id === VIEW_NAME_ANNOTATION.id)
+    expect(name?.shape).toMatchObject({ kind: 'text', text: 'A-A', origin: { xMm: 5, yMm: 3 } })
+    expect(layout.elements).toHaveLength(2)
+  })
+
+  it('视图名标注没有文字时 fail loud', () => {
+    const blankRefs: LayoutRefs = {
+      figure: mapFigure([{ ...VIEW_NAME_ANNOTATION, text: '  ' }]),
+      viewId: PRIMARY_VIEW,
+      componentIds: [COMPONENT_A],
+      relationIds: [RELATION_A],
+      annotationIds: [],
+    }
+    expect(() => toFigureLayout(layoutOf([]), blankRefs)).toThrow(/没有文字/)
+    const { text: _text, ...withoutText } = VIEW_NAME_ANNOTATION
+    const missingRefs: LayoutRefs = {
+      ...blankRefs,
+      figure: mapFigure([withoutText]),
+    }
+    expect(() => toFigureLayout(layoutOf([]), missingRefs)).toThrow(/没有文字/)
+  })
+
+  it('未登记的路径命令不能随页眉整体平移', () => {
+    const refs: LayoutRefs = {
+      figure: mapFigure([VIEW_NAME_ANNOTATION]),
+      viewId: PRIMARY_VIEW,
+      componentIds: [COMPONENT_A],
+      relationIds: [RELATION_A],
+      annotationIds: [],
+    }
+    expect(() => toFigureLayout(layoutOf([
+      { kind: 'path', d: 'M 0 0 Z' },
+    ]), refs)).toThrow(/不支持随视图名页眉整体平移/)
+    expect(() => toFigureLayout(layoutOf([
+      { kind: 'path', d: 'M 0' },
+    ]), refs)).toThrow(/参数不完整/)
+    expect(() => toFigureLayout(layoutOf([
+      { kind: 'raw', svg: '<g/>' },
+    ]), refs)).toThrow(/不透明 SVG 片段不能随视图名页眉整体平移/)
+  })
+})
+
 describe('矢量布局映射与提供方错误分支', () => {
   it('文本图元缺省转义且按形状映射到 PDIR-G', () => {
     const spec = renderVectorLayout({
@@ -548,7 +680,7 @@ describe('矢量布局映射与提供方错误分支', () => {
     const refs = refsOf()
     expect(refs.figure.annotations.map(annotation => annotation.id)).toContain(ANNOTATION_VIEW_ID)
     const layout = toFigureLayout(layoutOf(primitives, [{ owner: { kind: 'component', index: 0 }, x: 3, y: 4 }]), refs)
-    expect(layout.elements).toHaveLength(14)
+    expect(layout.elements).toHaveLength(15)
     const byId = new Map(layout.elements.map(element => [element.id, element]))
     expect(byId.get('figure:decoration:1')?.appearance.stylePointer).toBe('/lineWidthsMm/thin')
     const viewText = layout.elements.find(element => element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === 'v')
@@ -556,7 +688,7 @@ describe('矢量布局映射与提供方错误分支', () => {
     const figureText = layout.elements.find(element => element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === 'f')
     expect(figureText?.viewId).toBeUndefined()
     expect(layout.elements.find(element => element.shape.kind === 'text' && element.appearance.stylePointer === '/custom')).toBeDefined()
-    expect(layout.elements.some(element => element.owner.kind === 'view' && element.shape.kind === 'polyline')).toBe(true)
+    expect(layout.elements.some(element => element.owner.kind === 'view' && element.shape.kind === 'raw')).toBe(true)
     expect(layout.anchors).toHaveLength(1)
     expect(layout.anchors[0]?.point).toEqual({ xMm: 3, yMm: 4 })
   })
@@ -609,7 +741,7 @@ describe('矢量布局映射与提供方错误分支', () => {
         cell_height_mm: 10,
       },
     })
-    const geometry = solveFigure(minimal, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(minimal, FIGURE_ID, CIRCUIT_LAYOUT_PROVIDER)
     expect(geometry.widthMm).toBe(32)
     expect(geometry.heightMm).toBe(22)
   })
@@ -626,7 +758,7 @@ describe('矢量布局映射与提供方错误分支', () => {
         tick_count: 3,
       },
     })
-    const geometry = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
     expect(geometry.elements.length).toBeGreaterThan(0)
     expect(geometry.elements.every(element => element.shape.kind !== 'circle')).toBe(true)
   })
@@ -656,7 +788,7 @@ describe('矢量布局映射与提供方错误分支', () => {
       },
     }
     const pdir = approvedPdir('mechanical.section', input)
-    const geometry = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
     expect(geometry.elements.some(element => element.role === 'hatch')).toBe(true)
     expect(geometry.elements.some(element => element.role === 'outline')).toBe(true)
     expect(geometry.elements.some(element => element.role === 'leader')).toBe(true)
@@ -693,7 +825,7 @@ describe('矢量布局映射与提供方错误分支', () => {
         message_spacing_mm: 8,
       },
     })
-    expect(solveFigure(sized, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER).elements.length).toBeGreaterThan(0)
+    expect(solveFigure(sized, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER).geometry.elements.length).toBeGreaterThan(0)
 
     const base = compiledFigure('software.sequence', sequenceJson())
     const withoutComponents: PdirSemantic = { ...base, document: { ...base.document, components: [] } }
@@ -732,9 +864,14 @@ describe('矢量布局映射与提供方错误分支', () => {
         caption_font_mm: 4,
       },
     })
-    const geometry = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
+    const { geometry } = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
     expect(geometry.elements).toHaveLength(6)
     expect(geometry.elements.every(element => element.owner.kind === 'view')).toBe(true)
+    // 视图片段原样进入 PDIR-G，不再退化成只记录外框的空图元。
+    const fragments = geometry.elements.filter(element => element.shape.kind === 'raw')
+    expect(fragments).toHaveLength(3)
+    expect(fragments.map(element => element.shape.kind === 'raw' ? element.shape.svg : ''))
+      .toEqual(expect.arrayContaining([expect.stringContaining('<rect x="0" y="0" width="10" height="10"/>')]))
   })
 
   it('外观设计视图数、来源、名称或摘要不符时 fail loud', () => {

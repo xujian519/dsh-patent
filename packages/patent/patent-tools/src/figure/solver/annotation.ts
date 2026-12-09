@@ -108,7 +108,8 @@ function moveAnnotationElements(
     throw new AnnotationSolveError('target-missing', `标注 ${annotation.id} 在旧 PDIR-G 中没有图元`)
   }
   const anchorId = annotation.target.kind === 'component' ? annotation.target.anchorId : undefined
-  const destination = anchorId === undefined
+  // 位置提示优先：调用方给了落点，就不再按旧锚点定位（旧记录可能仍带 anchorId）。
+  const destination = op.to.positionHintMm !== undefined || anchorId === undefined
     ? undefined
     : anchors.find(candidate => candidate.id === anchorId)
   if (anchorId !== undefined && destination === undefined) {
@@ -117,7 +118,8 @@ function moveAnnotationElements(
   if (destination !== undefined && destination.visibility !== 'visible') {
     throw new AnnotationSolveError('target-missing', `标注 ${annotation.id} 的目标锚点不可见`)
   }
-  const origin = placementOrigin(owned)
+  // 锚点移动让引线起点落到部件锚点；位置提示是标号自身的落点，以文字原点对齐。
+  const origin = destination !== undefined ? placementOrigin(owned) : placementTextOrigin(owned)
   if (origin === undefined) {
     throw new AnnotationSolveError('geometry-unsupported', `标注 ${annotation.id} 的图元没有可平移的原点`)
   }
@@ -130,6 +132,12 @@ function moveAnnotationElements(
     element.owner.kind === 'annotation' && element.owner.id === annotation.id
       ? { ...element, shape: translateShape(element.shape, delta) }
       : element)
+}
+
+/** 位置提示是标号落点：以文字原点平移整组；没有文字时退回引线起点。 */
+function placementTextOrigin(elements: readonly Geometry[]): Point | undefined {
+  const text = elements.find(element => element.shape.kind === 'text')
+  return text?.shape.kind === 'text' ? text.shape.origin : placementOrigin(elements)
 }
 
 /** 组内用于定位的原点：引线起点优先，否则文字原点。 */
@@ -170,6 +178,8 @@ function translateShape(shape: Shape, delta: Point): Shape {
       return { ...shape, origin: translatePoint(shape.origin, delta) }
     case 'path':
       throw new AnnotationSolveError('geometry-unsupported', '标注图元不能是 path；请让 Solver 输出线段或文字')
+    case 'raw':
+      throw new AnnotationSolveError('geometry-unsupported', '标注图元不能是不透明 SVG 片段')
   }
 }
 

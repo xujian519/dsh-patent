@@ -13,6 +13,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/svg-annotate
  */
 
+import { NUMERAL_TOKEN_SOURCE } from './numeral-token.ts'
+
 /** SVG 标注错误码。 */
 type SvgAnnotateErrorCode = 'unsafe_svg' | 'invalid_svg' | 'too_large' | 'invalid_reference'
 
@@ -52,14 +54,15 @@ export const DEFAULT_SVG_MAX_BYTES = 2_000_000
 const LEADER_GROUP_PATTERN = /<g\b[^>]*\bid="leader-lines"[^>]*>[\s\S]*?<\/g>/g
 
 /**
- * 文本末尾由本模块写入的内嵌标号：括号前必须有空白，括号内为含阿拉伯数字的标号词
- * （`20`、`S101`、`A-1`）。
+ * 文本末尾由本模块写入的内嵌标号：括号前必须有空白，括号内为生成侧词法的标号
+ * （1–4 位纯阿拉伯数字，见 `numeral-token`）。
  *
  * 本模块插入的形态总是「 (numeral)」；名称自带的括号紧贴文字（如
- * 「通讯模块(RS485)」），不能当成既有标号剥离，否则重跑会吞掉部件名的一部分。
- * 纯文字括号（「(优选)」「(A)」）同样保留。
+ * 「通讯模块(RS485)」），或括号内含字母/符号（`RS485`、`S101`、`A-1`），
+ * 都不是本模块写过的东西，重标注时必须保留原文，否则会把部件名或型号当旧标号删掉。
+ * 纯文字括号（「(优选)」「(A)」）同理保留。
  */
-const EMBEDDED_NUMERAL_PATTERN = /\s+\(\s*(?=[A-Za-z0-9._\-/]*[0-9])[A-Za-z0-9._\-/]+\s*\)\s*$/
+const EMBEDDED_NUMERAL_PATTERN = new RegExp(`\\s+\\(\\s*${NUMERAL_TOKEN_SOURCE}\\s*\\)\\s*$`)
 
 /**
  * 移除引线模式此前写入的标号组，使同一 SVG 可重复标注。
@@ -73,7 +76,8 @@ export function stripLeaderAnnotations(svgText: string): string {
 /**
  * 从单个 `<text>` 元素尾部移除此前内嵌的「 (标号)」。
  *
- * 标号含阿拉伯数字时均视为既有标号（`20`、`S101`、`A-1`）；移除位置与
+ * 只移除生成侧词法写入的纯数字标号（`20`）；紧贴文字的括号与含字母/符号的
+ * 括注（`RS485`、`S101`、`A-1`）不是本模块写的，保留原样。移除位置与
  * {@link annotateSvg} 的插入位置一致（最后一个 `<tspan>` 前，否则
  * `</text>` 前）。调用方只对命中的文本调用，未匹配文本原样保留。
  * @param textElement - 单个 `<text>...</text>` 片段。

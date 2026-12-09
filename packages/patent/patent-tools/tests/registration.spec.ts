@@ -317,7 +317,7 @@ describe('model route fallback (B4)', () => {
   })
 
   /** Minimal agent face a model-consuming tool reads: session log + live selection. */
-  function agentAt(selection: { provider: string; model: string }): Record<string, unknown> {
+  function agentAt(selection: { provider: string; model: string } | undefined): Record<string, unknown> {
     return {
       id: 'session-1',
       session: { id: 'session-1', append: () => ({}) },
@@ -335,8 +335,9 @@ describe('model route fallback (B4)', () => {
         { claim_text: '1. 一种装置', targets: [], mode: 'patentability' } as never,
         exec as never,
       )
-    } catch {
+    } catch (error) {
       // The model call is the observable; the empty response fails the tool afterwards.
+      void error
     }
   }
 
@@ -410,5 +411,101 @@ describe('model route fallback (B4)', () => {
     })
 
     expect(seen.at(-1)).toEqual({ provider: 'fixed-provider', model: 'fixed-model' })
+  })
+
+  it('binds the session to the deployment-default port when the Agent names no model', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deployment', model: 'deployment-model' }) })
+    const seen: Array<{ provider: string; model: string; sessionId?: string; maxTokens?: number }> = []
+    ctx.provide('llm', {
+      stream: async function* (options: { provider: string; model: string; sessionId?: string; maxTokens?: number }) {
+        seen.push({
+          provider: options.provider,
+          model: options.model,
+          ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+          ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+        })
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    publishWorkspace(ctx)
+    await ctx.plugin(tool, { ...PLUGIN_CONFIG, maxTokens: 4096 })
+
+    await runClaimChart(ctx.tools.get('claim_chart_build')!, { agent: agentAt(undefined) })
+
+    expect(seen.at(-1)).toMatchObject({
+      provider: 'deployment',
+      model: 'deployment-model',
+      sessionId: 'session-1',
+      maxTokens: 4096,
+    })
+  })
+
+  it('fails setup_required and records the load-time route when the default disappears', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    let current: { provider: string; model: string } | undefined = { provider: 'initial-provider', model: 'initial-model' }
+    ctx.provide('agentDefaultModel', { currentSelection: () => current })
+    ctx.provide('llm', {
+      stream: async function* () {
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    publishWorkspace(ctx)
+    await ctx.plugin(tool, PLUGIN_CONFIG)
+    current = undefined
+
+    const appended: Array<{ provider?: string; model?: string }> = []
+    const agent = {
+      id: 'session-1',
+      session: {
+        id: 'session-1',
+        append: (type: string, data: { provider?: string; model?: string }) => {
+          if (type === 'patent/model-call') appended.push(data)
+          return {}
+        },
+      },
+      model: { current: () => undefined },
+    }
+
+    const def = ctx.tools.get('claim_chart_build')
+    expect(def).toBeDefined()
+    await expect(def!.execute(
+      { claim_text: '1. 一种装置', targets: [], mode: 'patentability' },
+      { agent } as never,
+    )).rejects.toMatchObject({ code: 'setup_required' })
+
+    expect(appended.at(-1)).toMatchObject({ provider: 'initial-provider', model: 'initial-model' })
+  })
+
+  it('routes through the Agent model when no deployment default resolved at load', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: '', model: '' }) })
+    const seen: Array<{ provider: string; model: string }> = []
+    ctx.provide('llm', {
+      stream: async function* (options: { provider: string; model: string }) {
+        seen.push({ provider: options.provider, model: options.model })
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    publishWorkspace(ctx)
+    await ctx.plugin(tool, PLUGIN_CONFIG)
+
+    await runClaimChart(ctx.tools.get('claim_chart_build')!, {
+      agent: agentAt({ provider: 'agent-provider', model: 'agent-model' }),
+    })
+
+    expect(seen.at(-1)).toEqual({ provider: 'agent-provider', model: 'agent-model' })
   })
 })

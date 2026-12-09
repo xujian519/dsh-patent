@@ -55,6 +55,7 @@ export function loggedPatentModel(
     async *stream(request, signal) {
       calls += 1
       const callSequence = calls
+      const callRoute = target.route
       const startedAt = performance.now()
       let output = ''
       let usage: PatentModelUsage | undefined
@@ -70,7 +71,7 @@ export function loggedPatentModel(
         session.append('patent/model-call', {
           callSite: context.callSite,
           ...(context.manifestId === undefined ? {} : { manifestId: context.manifestId }),
-          ...(route === undefined ? {} : { provider: route.provider, model: route.model }),
+          ...(callRoute === undefined ? {} : { provider: callRoute.provider, model: callRoute.model }),
           output,
           callSequence,
           ...(usage === undefined ? {} : { usage }),

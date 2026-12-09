@@ -237,12 +237,17 @@ function buildModelPort(ctx: Context, config: Config): PatentModelPort {
       ? createDeploymentDefaultModelPort(() => resolveModelRoute(ctx, config), route, llm, config.maxTokens)
       : createRouteModelPort(llm, route, config.maxTokens)
   }
-  return {
+  const unconfigured: PatentModelPort = {
     // oxlint-disable-next-line typescript/require-await -- PatentModelPort.stream contract returns AsyncIterable
     stream: async function* () {
       throw new PatentToolError('setup_required', '未配置 LLM provider/model（Config.provider/model 或部署默认路由不可用），无法执行 LLM 工具。', {})
     },
   }
+  // An Agent's own model runs the tool even when the deployment default was
+  // absent at load; the route then comes from the Agent selection.
+  return llm === undefined
+    ? unconfigured
+    : { ...unconfigured, withRoute(route) { return createRouteModelPort(llm, route, config.maxTokens) } }
 }
 
 /**

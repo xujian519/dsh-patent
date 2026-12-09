@@ -78,6 +78,8 @@ export interface PatentModelPort {
    * port's call controls. A deployment-default port implements this so a call
    * can follow the calling Agent's current model; a port built for an explicit
    * Config route or an injected test port omits it, pinning its own route.
+   * Session binding is not inherited: bind the derived port when the call needs
+   * a session identity (`loggedPatentModel` routes before it binds).
    * @param route - the provider and model the derived port sends on.
    * @returns a port on that route.
    */

@@ -172,15 +172,6 @@ export interface PatentLegalGapsEvent {
   report: string
 }
 
-/** The model the calling Agent resolves for its next step. */
-export interface PatentAgentModel {
-  /**
-   * Resolve the Agent's current provider/model choice.
-   * @returns the current route, or undefined when no source names both fields.
-   */
-  current(): Readonly<{ provider: string; model: string }> | undefined
-}
-
 /** Minimal agent face the plantask runner needs: the session owning the durable log. */
 export interface PatentAgent {
   session: Session
@@ -188,7 +179,13 @@ export interface PatentAgent {
    * Live model choice when the caller is a full Agent. Session-only callers
    * (library use, unit tests) omit it, leaving each port's own route.
    */
-  model?: PatentAgentModel
+  model?: {
+    /**
+     * Resolve the Agent's current provider/model choice.
+     * @returns the current route, or undefined when no source names both fields.
+     */
+    current(): Readonly<{ provider: string; model: string }> | undefined
+  }
 }
 
 /** The closed approval-outcome vocabulary (mirrors dsh-user-approval). */

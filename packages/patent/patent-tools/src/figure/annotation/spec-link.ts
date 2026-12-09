@@ -44,16 +44,28 @@ export function findSpecLinkFindings(input: SpecLinkInput): SpecLinkFinding[] {
   const components = figure.components
     .map(id => input.pdir.document.components.find(component => component.id === id))
     .filter((component): component is Component => component !== undefined)
+  const findings: SpecLinkFinding[] = []
   const expected = new Map<string, Component>()
   for (const component of components) {
     const numeral = component.numeral === undefined ? undefined : normalizeNumeral(component.numeral)
-    if (numeral !== undefined) expected.set(numeral, component)
+    if (numeral === undefined) continue
+    const existing = expected.get(numeral)
+    if (existing !== undefined) {
+      // PDIR 不变量要求同一图内标号唯一；真出现时报告冲突，不静默覆盖前一个部件。
+      findings.push({
+        kind: 'numeral-duplicate-in-figure',
+        locator: { figureNumber: figure.number, figureId: figure.id, numeral, name: component.name },
+        suggestion: `图面标号 ${numeral} 同时用于「${existing.name}」与「${component.name}」；同一图内标号应唯一，请重新分配。`,
+        severity: 'blocking',
+      })
+      continue
+    }
+    expected.set(numeral, component)
   }
   const hits = collectHits(input.specification)
-  const findings: SpecLinkFinding[] = []
   for (const [numeral, component] of expected) {
-    const hit = hits.get(numeral)
-    if (hit === undefined) {
+    const numeralHits = hits.get(numeral)
+    if (numeralHits === undefined) {
       findings.push({
         kind: 'numeral-missing-in-spec',
         locator: { figureNumber: figure.number, figureId: figure.id, numeral },
@@ -62,7 +74,9 @@ export function findSpecLinkFindings(input: SpecLinkInput): SpecLinkFinding[] {
       })
       continue
     }
-    if (component.name.trim() !== hit.name.trim()) {
+    // 同一标号可能在多段以不同名称出现；逐处比对，不只信首次命中。
+    for (const hit of numeralHits) {
+      if (component.name.trim() === hit.name.trim()) continue
       findings.push({
         kind: 'name-mismatch',
         locator: {
@@ -78,12 +92,13 @@ export function findSpecLinkFindings(input: SpecLinkInput): SpecLinkFinding[] {
     }
   }
   const figureNumerals = new Set(expected.keys())
-  for (const [numeral, hit] of hits) {
+  for (const [numeral, numeralHits] of hits) {
     if (figureNumerals.has(numeral)) continue
     if (input.pdir.document.components.some(component =>
       component.numeral !== undefined && normalizeNumeral(component.numeral) === numeral)) {
       continue
     }
+    const hit = numeralHits[0] as NumericHit
     findings.push({
       kind: 'numeral-missing-in-figure',
       locator: {
@@ -108,15 +123,26 @@ export function findSpecLinkFindings(input: SpecLinkInput): SpecLinkFinding[] {
   return findings.sort((left, right) => findingKey(left) < findingKey(right) ? -1 : 1)
 }
 
-/** 收集每个标号在正文中的首次名称与段落定位。 */
-function collectHits(specification: string): Map<string, NumericHit> {
-  const hits = new Map<string, NumericHit>()
+/**
+ * 收集每个标号在正文中的全部命中。
+ *
+ * 同一标号可能在多段（甚至同一段）以不同名称出现；名称比对要逐处进行，
+ * 只保留首次命中会漏掉后面写成另一名称的段落。同一段落内重复的同名不再重复记录。
+ * @param specification - 说明书 Markdown 全文。
+ * @returns 标号到命中列表的映射，按出现顺序。
+ */
+function collectHits(specification: string): Map<string, NumericHit[]> {
+  const hits = new Map<string, NumericHit[]>()
   for (const paragraph of specificationParagraphs(specification)) {
     const locator = `${SPEC_PART_HEADINGS[paragraph.partId]}#${String(paragraph.index)}`
     for (const pair of extractNameNumeralPairMatches(paragraph.text)) {
       const numeral = normalizeNumeral(pair.numeral)
-      if (numeral === undefined || hits.has(numeral)) continue
-      hits.set(numeral, { name: pair.name, paragraph: locator })
+      /* v8 ignore next -- 抽取器的 numeral 由模式保证可归一，这里只为类型收窄。 */
+      if (numeral === undefined) continue
+      const list = hits.get(numeral) ?? []
+      if (list.some(hit => hit.name === pair.name && hit.paragraph === locator)) continue
+      list.push({ name: pair.name, paragraph: locator })
+      hits.set(numeral, list)
     }
   }
   return hits

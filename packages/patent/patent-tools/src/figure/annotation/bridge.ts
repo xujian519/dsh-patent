@@ -350,6 +350,14 @@ function assertOp(op: AnnotationPatchOp, figure: PdirFigure, geometry: PdirGeome
         throw new AnnotationBridgeError('invalid-patch', '移动标注必须给出 anchorId 或 positionHintMm')
       } else {
         assertFinitePoint(op.to.positionHintMm, 'positionHintMm')
+        // 位置提示就是标号落点：越出画布的坐标会在落版时被裁掉，等于把标号移丢。
+        const { xMm, yMm } = op.to.positionHintMm
+        if (xMm < 0 || yMm < 0 || xMm > geometry.widthMm || yMm > geometry.heightMm) {
+          throw new AnnotationBridgeError(
+            'invalid-patch',
+            `positionHintMm 越出画布（${String(geometry.widthMm)}×${String(geometry.heightMm)} 毫米）：${String(xMm)}, ${String(yMm)}`,
+          )
+        }
       }
       return
     }

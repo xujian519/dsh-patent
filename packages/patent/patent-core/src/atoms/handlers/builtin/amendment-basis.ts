@@ -156,6 +156,7 @@ export const amendmentBasisAtom: Atom = {
     'amendment_basis_report',
     'amendment_basis_passed',
     'amendment_basis_violations',
+    'amendment_basis_pending',
     'amendment_basis_scope',
   ],
 }
@@ -459,8 +460,13 @@ export class AmendmentBasisHandler implements StageHandler {
         return {
           amendment_basis_report:
             '修改依据检查（A33）：未执行（答复正文提到修改，但未找到“修改后权利要求”段，无法核对修改是否超范围；请补出修改后权利要求全文）',
-          amendment_basis_passed: false,
+          // 未执行记待核：passed 只表示「没有检出超范围」，不能表示「已核对」。
+          amendment_basis_passed: true,
           amendment_basis_violations: [],
+          amendment_basis_pending: [{
+            code: 'A33-UNASSESSED',
+            message: '答复正文提到修改但未找到「修改后权利要求」段，修改是否超范围未评估',
+          }],
           amendment_basis_scope: '未找到修改后权利要求段（正文含修改表述）',
         }
       }

@@ -62,7 +62,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 <a id="modelport"></a>
 ## ModelPort
 
-`PatentModelPort.stream(request, signal?)` 是 canonical 流式 LLM 词汇。`createLlmModelPort(stream, { provider, model })` 将 harness 的 `LlmRuntime.stream(options: GenerateOptions)` 适配为它，`collectPortText` 再把端口桥接回依赖 LLM 的 atoms 所用的字符串。provider 选择保留在 harness `ctx.llm` 适配器与 `agent/request` 瀑布（Sati router 不移植）。端口另带 `route`（哪条 provider/model 作答）与 `bindSession(sessionId)`——后者重新绑定端口，使每次请求都带上会话身份；工具在函数体内调用模型时先绑定会话，调用才有归属、才可被记录。
+`PatentModelPort.stream(request, signal?)` 是 canonical 流式 LLM 词汇。`createLlmModelPort(stream, { provider, model })` 将 harness 的 `LlmRuntime.stream(options: GenerateOptions)` 适配为它，`collectPortText` 再把端口桥接回依赖 LLM 的 atoms 所用的字符串。provider 选择保留在 harness `ctx.llm` 适配器与 `agent/request` 瀑布（Sati router 不移植）。端口另带 `route`（哪条 provider/model 作答）与 `bindSession(sessionId)`——后者重新绑定端口，使每次请求都带上会话身份；工具在函数体内调用模型时先绑定会话，调用才有归属、才可被记录。解析部署默认路由的端口另带 `withRoute(route)`，在保留同一端口调用控制的前提下派生另一条 provider/model 路由；`loggedPatentModel` 用它在调用方 Agent 下一步所用的模型上运行工具调用。
 
 <a id="checker-dual-track-deterministic-rule-engine"></a>
 ## Checker（双轨确定性规则引擎）

@@ -132,6 +132,22 @@ export type ConfiguredFigureStyleRequest = {
 }
 
 /**
+ * 读取所级体例的纸面净距下限（`leader.paperGapMinMm`）。
+ *
+ * `leader` 是所级块，与图型无关；借一个已注册图型的默认层走同一条
+ * `extends` 与字段校验路径，只取回该值。
+ * @param request - 配置、工作区根与目标法域。
+ * @returns 纸面净距下限（毫米）；未设置时 undefined。
+ * @throws StyleError 体例文件非法时。
+ */
+export async function resolveConfiguredPaperGapMinMm(
+  request: Omit<ConfiguredFigureStyleRequest, 'typeId' | 'caseStyleFile'>,
+): Promise<number | undefined> {
+  const resolved = await resolveConfiguredFigureStyle({ ...request, typeId: 'mechanical.section' })
+  return resolved.style.leader.paperGapMinMm
+}
+
+/**
  * 读取所级与案级体例文件并解析成一幅图的有效体例。
  * @param request - 配置、工作区根、法域、图型与可选的案级文件。
  * @returns 合并后的体例、继承链、摘要与案级覆盖项。

@@ -10,7 +10,7 @@ import type { ResolvedStyle } from '../src/figure/drawing-style.ts'
 import { drawingTypeDefaults } from '../src/figure/drawing-type.ts'
 import { buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import type { Config } from '../src/config.ts'
-import { loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveFigureStyleDir } from '../src/wiring.ts'
+import { loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveConfiguredPaperGapMinMm, resolveFigureStyleDir } from '../src/wiring.ts'
 
 /** 体例解析、逐层合并与失败路径；IO 用临时目录单独验证。 */
 
@@ -655,6 +655,36 @@ describe('resolveFigureStyleDir', () => {
     expect(() => resolveFigureStyleDir({ figureStyleDir: 'styles' }, undefined)).toThrow(/figureStyleDir/)
     expect(resolveFigureStyleDir({ figureStyleDir: join(workDir, 'styles') }, undefined))
       .toBe(join(workDir, 'styles'))
+  })
+})
+
+describe('resolveConfiguredPaperGapMinMm', () => {
+  it('读取所级 leader 的纸面净距下限', async () => {
+    const dir = join(workDir, 'paper-gap')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'cnipa.yml'), [
+      'id: firm-office',
+      'version: 2',
+      'basis: 所级基准',
+      'office: cnipa',
+      'leader: { paperGapMinMm: 2.5 }',
+    ].join('\n'))
+    await expect(resolveConfiguredPaperGapMinMm({
+      config: { figureStyleDir: dir },
+      workspaceRoot: undefined,
+      office: 'cnipa',
+    })).resolves.toBe(2.5)
+  })
+
+  it('未设置时返回 undefined', async () => {
+    const dir = join(workDir, 'paper-gap-none')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'cnipa.yml'), 'id: firm-office\nversion: 2\nbasis: 所级基准\noffice: cnipa\n')
+    await expect(resolveConfiguredPaperGapMinMm({
+      config: { figureStyleDir: dir },
+      workspaceRoot: undefined,
+      office: 'cnipa',
+    })).resolves.toBeUndefined()
   })
 })
 

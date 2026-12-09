@@ -40,6 +40,36 @@ function portrait(number = 1): string {
 }
 
 describe('assemble_patent_figures', () => {
+  it('所级纸面净距下限按目标法域解析，并在超限时进入提示', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const offices: string[] = []
+    const ctx = await ctxWith(cwd, {
+      resolvePaperGapMinMm: async (office) => {
+        offices.push(office)
+        return 999
+      },
+    })
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150">
+  <line x1="20" y1="20" x2="40" y2="20" data-dsh-role="leader" data-annotation-id="a1" stroke="#000000"/>
+  <text x="42" y="20" font-size="3.5" data-annotation-id="a1">1</text>
+</svg>`)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-gap'),
+        name: 'assemble_patent_figures',
+        arguments: { figure_paths: ['fig1.svg'], output_dir: 'out', target_office: 'uspto', abstract_figure: 1 },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(offices).toEqual(['uspto'])
+      expect(value.warnings.join('\n')).toContain('小于下限 999')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('默认一页一幅：按图号顺序出页，图号在页内，图内不画页码', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
     const ctx = await ctxWith(cwd)

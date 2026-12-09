@@ -285,8 +285,12 @@ describe('submission-page：落版', () => {
     const base = { drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa'), caption: '图1' }
     const first = buildSubmissionPage(base)
     expect(first.svg).toContain('<metadata data-dsh-caption="图1"/>')
+    expect(first.svg.match(/data-dsh-role="caption"/g)).toHaveLength(1)
     const second = buildSubmissionPage({ ...base, drawingSvg: first.svg })
     expect(second.svg.match(/data-dsh-caption="图1"/g)).toHaveLength(1)
+    // 可见图号同样只留本次写入的一行，不能把上一轮的「图1」嵌进正文。
+    expect(second.svg.match(/data-dsh-role="caption"/g)).toHaveLength(1)
+    expect(second.svg.match(/>图1<\/text>/g)).toHaveLength(1)
   })
 
   it('无图号时删去已有证据，陈旧 metadata 不能冒充图号', () => {

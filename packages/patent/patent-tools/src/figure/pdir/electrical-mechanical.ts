@@ -523,20 +523,25 @@ function readSectionAnnotations(sections: Record<string, unknown>): {
   return { labels, centerlines, cuttingMarks, breakLines }
 }
 
-/** 为剖视标号与剖切字母建立案件级注释。 */
+/** 为剖视标号与剖切字母建立案件级注释；标号文本命中零件标号时挂到该零件。 */
 function sectionAnnotations(
   figureId: FigureId,
+  viewId: ViewId,
   labels: SectionPayload['cross_section']['labels'],
   cuttingMarks: SectionPayload['cross_section']['cuttingMarks'],
+  numeralToComponent: ReadonlyMap<string, ComponentId>,
 ): readonly Annotation[] {
   const annotations: Annotation[] = []
   labels.forEach((label, index) => {
     const id = brandString<AnnotationId>(`ann:${figureId}:label:${String(index)}`)
+    const componentId = numeralToComponent.get(label.text)
     annotations.push({
       id,
       groupId: brandString<AnnotationGroupId>(id),
       kind: 'numeral',
-      target: { kind: 'figure', figureId },
+      target: componentId === undefined
+        ? { kind: 'figure', figureId }
+        : { kind: 'component', viewId, componentId },
       text: label.text,
       evidence: [],
       anchorHintMm: { xMm: label.at[0], yMm: label.at[1] },
@@ -604,18 +609,21 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
     },
   }
   const issues = [evidenceIssue(request.figureId)]
+  const view = primaryView(request.figureId, viewName(record, TYPE_TITLES[SECTION_TYPE], SECTION_TYPE))
+  const numeralToComponent = new Map(components.flatMap(component =>
+    component.numeral === undefined ? [] : [[component.numeral, component.id] as const]))
   return {
     figure: buildFigure({
       figureId: request.figureId,
       figureNumber: request.figureNumber,
       typeId: SECTION_TYPE,
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES[SECTION_TYPE], SECTION_TYPE)),
+      view,
       componentIds: ids,
       relationIds: [],
       payload,
       annotations: [
         ...viewAnnotations(request.figureId, record, SECTION_TYPE),
-        ...sectionAnnotations(request.figureId, annotationInput.labels, annotationInput.cuttingMarks),
+        ...sectionAnnotations(request.figureId, view.id, annotationInput.labels, annotationInput.cuttingMarks, numeralToComponent),
       ],
       issues,
     }),

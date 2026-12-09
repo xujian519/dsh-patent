@@ -11,6 +11,9 @@
 import type { DraftGroundItem } from '@deepseek-ai/dsh-patent-core'
 import { escapeHtmlText } from './escape.ts'
 
+/** 只有“是否具备某项能力”的理由才接「不具备」；其余理由（不清楚、修改超范围等）直接接在权项后。 */
+const CAPABILITY_GROUNDS: ReadonlySet<string> = new Set(['新颖性', '创造性', '实用性'])
+
 /**
  * 渲染理由节。
  * @param grounds - 已校验的理由项序列。
@@ -19,9 +22,9 @@ import { escapeHtmlText } from './escape.ts'
  * @returns 连续的 HTML 片段（无换行分隔）。
  */
 export function renderGroundsSection(grounds: readonly DraftGroundItem[], prefix: string, relation = '不具备'): string {
-  const link = escapeHtmlText(relation)
   return grounds.map((item, index) => {
     const claims = `权利要求 ${item.claimNos.join('、')}`
+    const link = relation === '不具备' && !CAPABILITY_GROUNDS.has(item.ground) ? '' : escapeHtmlText(relation)
     return [
       `<h3>${prefix}.${index + 1} ${claims} ${link}${escapeHtmlText(item.ground)}（${escapeHtmlText(item.article)}）</h3>`,
       '<h4>事实认定</h4>',

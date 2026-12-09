@@ -242,11 +242,11 @@ describe('handler execute', () => {
       response_plan_summary: '修改权利要求1-2',
     }
     const result = await handler.execute({ state })
-    expect(result.adversary_report).toBeDefined()
-    expect(typeof result.adversary_report).toBe('string')
-    expect(result.adversary_disputes).toBeDefined()
+    expect(result.adversary_report).toContain('共 1 条争议点（一致 1、分歧 0、基线未覆盖 0、未验证 0）')
+    expect(result.adversary_report).toContain('- A22.3（权项 1, 2）：通知书驳回理由 inventiveness 对应法条 A22.3')
+    expect(result.adversary_report).toContain('摘要：模型不可用，基于确定性规则识别 1 条争议点（0 条未验证）。')
     expect(Array.isArray(result.adversary_disputes)).toBe(true)
-    expect(typeof result.adversary_confidence).toBe('number')
+    expect(result.adversary_confidence).toBeCloseTo(0.8, 6)
   })
 
   it('无输入时仍生成报告', async () => {
@@ -431,8 +431,13 @@ describe('信息隔离检查', () => {
         claim_chart: '己方映射',
         draft: '己方草稿',
       }
+      // 运行时自检确实看到禁止键；隔离靠执行器只读白名单四键，而不是 state 干净。
+      expect(checkInputIsolation(Object.keys(state))).toEqual({
+        clean: false,
+        leakedKeys: ['dispute_framing_report', 'claim_chart', 'draft'],
+      })
       const result = await handler.execute({ state })
-      expect(result.adversary_report).not.toContain('信息隔离检查失败')
+      expect(result.adversary_report).toContain('A22.3（权项 1）')
       expect(result.adversary_confidence).toBeGreaterThan(0)
     })
   })

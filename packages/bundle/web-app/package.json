@@ -42,12 +42,15 @@
     "presets/patent.patch.yml",
     "presets/document.patch.yml",
     "presets/legal.patch.yml",
+    "presets/patent-flow.patch.yml",
     "presets/patent.md",
     "presets/patent.zh.md",
     "presets/document.md",
     "presets/document.zh.md",
     "presets/legal.md",
     "presets/legal.zh.md",
+    "presets/patent-flow.md",
+    "presets/patent-flow.zh.md",
     "skills",
     "lib/public-url-*.js",
     "lib/types/**/*.d.ts",
@@ -66,7 +69,8 @@
         "./presets/cordis.patch.yml",
         "./presets/patent.patch.yml",
         "./presets/document.patch.yml",
-        "./presets/legal.patch.yml"
+        "./presets/legal.patch.yml",
+        "./presets/patent-flow.patch.yml"
       ]
     }
   },

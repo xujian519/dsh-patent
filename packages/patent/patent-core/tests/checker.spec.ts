@@ -7,7 +7,7 @@ import {
   type CheckRule,
   type RuleCheckResult,
 } from '@deepseek-ai/dsh-patent-core'
-import { formatRuleResults } from '../src/checker/engine.ts'
+import { formatRuleResults, matchKeywordsAll, matchKeywordsAny } from '../src/checker/engine.ts'
 import type { Verdict } from '../src/checker/types.ts'
 
 // =============================================================================
@@ -183,4 +183,15 @@ it('matchKeyword: 双重否定不误判（并非没有/并不缺乏 = 肯定语�
   // 单纯否定仍判否定（守卫不误放行）
   expect(matchKeyword('本申请没有新颖性', '新颖性')).toBe(false)
   expect(matchKeyword('该方案缺乏技术启示', '技术启示')).toBe(false)
+})
+
+it('matchKeyword: 空关键词不匹配，也不进入 indexOf 死循环', () => {
+  expect(matchKeyword('任意文本', '')).toBe(false)
+  expect(matchKeywordsAll('任意文本', ['', '任意'])).toBe(false)
+  expect(matchKeywordsAny('任意文本', [''])).toBe(false)
+})
+
+it('matchKeywordsAll: 空要素列表按全部命中处理（缺 requiredElements 不阻断）', () => {
+  // 规则可只用 pathElements 收口；缺 requiredElements 时要素检查不参与。
+  expect(matchKeywordsAll('任意文本', [])).toBe(true)
 })

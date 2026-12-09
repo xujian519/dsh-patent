@@ -62,12 +62,23 @@ export interface PatentWriteRoot {
 }
 
 /**
+ * `<root>/data/cases/<caseId>`（案卷目录约定）。
+ *
+ * 工作流工具把裸案号解析到这里；交付读取端按同一约定认这棵已存在的树。
+ * @param caseId - 案例标识。
+ * @returns 该案例的案卷目录路径。
+ */
+export function caseRootDir(caseId: string): string {
+  return `${CASE_ROOT_REL}/${caseId}`
+}
+
+/**
  * `<root>/data/cases/<caseId>/outputs`（worker 输出目录约定，caseId 可含 {caseId} 占位）。
  * @param caseId - 案例标识。
  * @returns 该案例的 worker 输出目录路径。
  */
 export function caseOutputsDir(caseId: string): string {
-  return `${CASE_ROOT_REL}/${caseId}/${CASE_OUTPUTS_REL}`
+  return `${caseRootDir(caseId)}/${CASE_OUTPUTS_REL}`
 }
 
 /**
@@ -76,7 +87,56 @@ export function caseOutputsDir(caseId: string): string {
  * @returns 该案例的工作流运行记录目录路径。
  */
 export function caseWorkflowRunsDir(caseId: string): string {
-  return `${CASE_ROOT_REL}/${caseId}/${CASE_WORKFLOW_RUNS_REL}`
+  return `${caseRootDir(caseId)}/${CASE_WORKFLOW_RUNS_REL}`
+}
+
+/** 案卷目录内表明「这里确有案卷」的证据子路径：工作流运行记录、worker 输出或事件日志。 */
+const CASE_EVIDENCE_RELS: readonly string[] = [CASE_WORKFLOW_RUNS_REL, CASE_OUTPUTS_REL, MATTER_LOG_FILENAME]
+
+/** 案卷目录解析结果：命中路径或无法确定。 */
+export type CaseRootLookup = { readonly kind: 'resolved'; readonly dir: string } | { readonly kind: 'unresolved' }
+
+/** {@link lookupCaseRoot} 的输入。 */
+export type CaseRootLookupInput = {
+  /** 调用方给出的案号；缺省时直接无法确定。 */
+  readonly caseId: string | undefined
+  /** 部署的 `workbenchCaseRoot`；空白与缺省表示未配置。 */
+  readonly workRoot: string | undefined
+  /** 相对路径与约定树的解析基准。 */
+  readonly cwd: string
+  /** 工作根下案号不是单段目录名时，用来构造调用方自己的错误。 */
+  readonly createNameError: (message: string) => Error
+}
+
+/**
+ * 按部署约定解析案卷目录（成文与工具两处共用的唯一实现）。
+ *
+ * 优先 `<workRoot>/<案号>`；没有工作根时接受绝对案号或含分隔符的相对案号；其次
+ * 在案卷目录内调用时认当前目录；最后认工作流工具按 `data/cases/<案号>` 建出的、
+ * 确实带案卷证据的树。都解析不出时返回 `unresolved`，由调用方按自己的门禁档位
+ * 拒绝或记提示，不猜路径。
+ * @param input - 案号、工作根、工作目录与错误构造器。
+ * @returns 命中的案卷目录或 `unresolved`。
+ * @throws 由 `createNameError` 构造的错误（工作根下案号不是单段目录名时）。
+ */
+export function lookupCaseRoot(input: CaseRootLookupInput): CaseRootLookup {
+  const caseId = input.caseId
+  if (caseId === undefined) return { kind: 'unresolved' }
+  const root = input.workRoot?.trim()
+  if (root !== undefined && root !== '') {
+    assertDeliverableName(caseId, '案号', input.createNameError)
+    return { kind: 'resolved', dir: resolve(resolve(input.cwd, root), caseId) }
+  }
+  if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) {
+    return { kind: 'resolved', dir: resolve(input.cwd, caseId) }
+  }
+  if (caseId === basename(input.cwd) && existsSync(join(input.cwd, MATTER_LOG_FILENAME))) {
+    return { kind: 'resolved', dir: input.cwd }
+  }
+  const conventional = join(input.cwd, caseRootDir(caseId))
+  return CASE_EVIDENCE_RELS.some(rel => existsSync(join(conventional, rel)))
+    ? { kind: 'resolved', dir: conventional }
+    : { kind: 'unresolved' }
 }
 
 /**

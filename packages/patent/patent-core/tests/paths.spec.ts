@@ -1,8 +1,17 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { resolveConfinedPath, resolvePatentOutputDir } from '@deepseek-ai/dsh-patent-core'
+import {
+  caseOutputsDir,
+  caseWorkflowRunsDir,
+  lookupCaseRoot,
+  MATTER_LOG_FILENAME,
+  resolveConfinedPath,
+  resolvePatentOutputDir,
+} from '@deepseek-ai/dsh-patent-core'
+// 包内测试直接从定义模块取助手（包入口只发布有外部消费者的名字）。
+import { caseRootDir } from '../src/paths.ts'
 
 const created: string[] = []
 
@@ -19,6 +28,56 @@ function fail(message: string): Error {
 
 afterEach(() => {
   for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe('case path conventions', () => {
+  it('derives the case root and its children from one prefix', () => {
+    expect(caseRootDir('CN-1')).toBe('data/cases/CN-1')
+    expect(caseOutputsDir('CN-1')).toBe('data/cases/CN-1/outputs')
+    expect(caseWorkflowRunsDir('CN-1')).toBe('data/cases/CN-1/workflow-runs')
+  })
+})
+
+describe('lookupCaseRoot', () => {
+  const createError = (message: string): Error => new Error(message)
+
+  it('resolves a single-segment id under the work root', () => {
+    expect(lookupCaseRoot({ caseId: 'CN-1', workRoot: '/work', cwd: '/tmp', createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: '/work/CN-1' })
+  })
+
+  it('rejects a traversing id under a work root through the caller error', () => {
+    expect(() => lookupCaseRoot({ caseId: '../escape', workRoot: '/work', cwd: '/tmp', createNameError: createError }))
+      .toThrow(/案号 .* 不可用/)
+  })
+
+  it('resolves absolute and separated ids without a work root', () => {
+    expect(lookupCaseRoot({ caseId: '/abs/case', workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: '/abs/case' })
+    expect(lookupCaseRoot({ caseId: 'sub/case', workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: '/tmp/sub/case' })
+  })
+
+  it('treats a cwd carrying the matter log as the case dir', () => {
+    const dir = tempDir('dsh-case-lookup-')
+    writeFileSync(join(dir, MATTER_LOG_FILENAME), '')
+    expect(lookupCaseRoot({ caseId: basename(dir), workRoot: undefined, cwd: dir, createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir })
+  })
+
+  it('recognises the workflow tools data/cases tree only when it carries case evidence', () => {
+    const cwd = tempDir('dsh-case-lookup-')
+    expect(lookupCaseRoot({ caseId: 'CN-1', workRoot: undefined, cwd, createNameError: createError }))
+      .toEqual({ kind: 'unresolved' })
+    mkdirSync(join(cwd, 'data', 'cases', 'CN-1', 'workflow-runs'), { recursive: true })
+    expect(lookupCaseRoot({ caseId: 'CN-1', workRoot: undefined, cwd, createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: join(cwd, 'data', 'cases', 'CN-1') })
+  })
+
+  it('returns unresolved without a case id', () => {
+    expect(lookupCaseRoot({ caseId: undefined, workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+      .toEqual({ kind: 'unresolved' })
+  })
 })
 
 describe('resolveConfinedPath', () => {

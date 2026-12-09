@@ -11,13 +11,11 @@
  */
 
 import { readFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
-import { basename, isAbsolute, join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { assertDeliverableName, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceiptVerifier, CaseId } from '@deepseek-ai/dsh-patent-core'
-import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import type { Config } from '../config.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
@@ -155,7 +153,8 @@ const PARAMETERS = {
 } as const
 
 /**
- * 解析案卷目录；与成文工具的判定一致。
+ * 解析案卷目录；与成文工具共用 `patent-core` 的 `lookupCaseRoot`，四条路径约定
+ * 不再各写一份。
  * @param caseId - 案号。
  * @param workRoot - 部署工作根。
  * @param cwd - 工作目录。
@@ -163,22 +162,24 @@ const PARAMETERS = {
  * @throws PatentToolError 无法确定案卷目录时。
  */
 function resolveCase(caseId: string, workRoot: string | undefined, cwd: string): string {
-  const root = workRoot?.trim()
-  if (root !== undefined && root !== '') {
-    assertDeliverableName(caseId, '案卷号', message => new PatentToolError(
+  const found = lookupCaseRoot({
+    caseId,
+    workRoot,
+    cwd,
+    createNameError: message => new PatentToolError(
       'invalid_tool_input',
       message,
       { tool: 'build_pdir_figure_artifact' },
-    ))
-    return resolve(resolve(cwd, root), caseId)
+    ),
+  })
+  if (found.kind === 'unresolved') {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      '无法解析案卷目录：请传案号并配置 workbenchCaseRoot，或在案卷目录内调用',
+      { tool: 'build_pdir_figure_artifact' },
+    )
   }
-  if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) return resolve(cwd, caseId)
-  if (caseId === basename(cwd) && existsSync(join(cwd, MATTER_LOG_FILENAME))) return cwd
-  throw new PatentToolError(
-    'invalid_tool_input',
-    '无法解析案卷目录：请传案号并配置 workbenchCaseRoot，或在案卷目录内调用',
-    { tool: 'build_pdir_figure_artifact' },
-  )
+  return found.dir
 }
 
 /** 取输入里的图号；缺失或非法时拒绝。 */

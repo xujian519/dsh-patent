@@ -56,10 +56,11 @@ export type PatentModelEvent =
 export interface PatentModelPort {
   stream(request: PatentModelRequest, signal?: AbortSignal): AsyncIterable<PatentModelEvent>
   /**
-   * Fixed provider route this port sends on. A model-call log records it as the
-   * call's envelope, so "which provider/model produced this stage output" is
-   * answerable without the port's creator; a fail-loud or injected test port has
-   * no route and logs none.
+   * Provider route this port sends on. A fixed port reports the route it was
+   * built with; a deployment-default port reports the route its next call
+   * resolves. A model-call log records it as the call's envelope, so "which
+   * provider/model produced this stage output" is answerable without the port's
+   * creator; a fail-loud or injected test port has no route and logs none.
    */
   route?: { provider: string; model: string }
   /**
@@ -72,6 +73,15 @@ export interface PatentModelPort {
    * @returns a port serving the same route under that session identity.
    */
   bindSession?(sessionId: NonNullable<GenerateOptions['sessionId']>): PatentModelPort
+  /**
+   * Derive a port sending on another provider/model route while keeping this
+   * port's call controls. A deployment-default port implements this so a call
+   * can follow the calling Agent's current model; a port built for an explicit
+   * Config route or an injected test port omits it, pinning its own route.
+   * @param route - the provider and model the derived port sends on.
+   * @returns a port on that route.
+   */
+  withRoute?(route: { provider: string; model: string }): PatentModelPort
 }
 
 /** One search hit the workflow atoms' search stage consumes. */

@@ -315,4 +315,100 @@ describe('model route fallback (B4)', () => {
     await expect(def!.execute({ claim_text: '1. 一种装置', targets: [], mode: 'patentability' }, {} as never))
       .rejects.toMatchObject({ code: 'setup_required' })
   })
+
+  /** Minimal agent face a model-consuming tool reads: session log + live selection. */
+  function agentAt(selection: { provider: string; model: string }): Record<string, unknown> {
+    return {
+      id: 'session-1',
+      session: { id: 'session-1', append: () => ({}) },
+      model: { current: () => selection },
+    }
+  }
+
+  /** Run claim_chart_build to its first model call; an empty response makes it fail afterwards. */
+  async function runClaimChart(
+    def: { execute: (args: never, exec: never) => Promise<unknown> },
+    exec: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await def.execute(
+        { claim_text: '1. 一种装置', targets: [], mode: 'patentability' } as never,
+        exec as never,
+      )
+    } catch {
+      // The model call is the observable; the empty response fails the tool afterwards.
+    }
+  }
+
+  it('routes through the calling Agent current model over the deployment default', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deployment', model: 'deployment-model' }) })
+    const seen: Array<{ provider: string; model: string }> = []
+    ctx.provide('llm', {
+      stream: async function* (options: { provider: string; model: string }) {
+        seen.push({ provider: options.provider, model: options.model })
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    publishWorkspace(ctx)
+    await ctx.plugin(tool, PLUGIN_CONFIG)
+
+    await runClaimChart(ctx.tools.get('claim_chart_build')!, {
+      agent: agentAt({ provider: 'agent-provider', model: 'agent-model' }),
+    })
+
+    expect(seen.at(-1)).toEqual({ provider: 'agent-provider', model: 'agent-model' })
+  })
+
+  it('re-resolves the deployment default when each call starts', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    let current = { provider: 'first-provider', model: 'first-model' }
+    ctx.provide('agentDefaultModel', { currentSelection: () => current })
+    const seen: Array<{ provider: string; model: string }> = []
+    ctx.provide('llm', {
+      stream: async function* (options: { provider: string; model: string }) {
+        seen.push({ provider: options.provider, model: options.model })
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    publishWorkspace(ctx)
+    await ctx.plugin(tool, PLUGIN_CONFIG)
+
+    current = { provider: 'second-provider', model: 'second-model' }
+    await runClaimChart(ctx.tools.get('claim_chart_build')!, { signal: new AbortController().signal })
+
+    expect(seen.at(-1)).toEqual(current)
+  })
+
+  it('keeps an explicitly configured route ahead of the Agent model', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deployment', model: 'deployment-model' }) })
+    const seen: Array<{ provider: string; model: string }> = []
+    ctx.provide('llm', {
+      stream: async function* (options: { provider: string; model: string }) {
+        seen.push({ provider: options.provider, model: options.model })
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    publishWorkspace(ctx)
+    await ctx.plugin(tool, { ...PLUGIN_CONFIG, provider: 'fixed-provider', model: 'fixed-model' })
+
+    await runClaimChart(ctx.tools.get('claim_chart_build')!, {
+      agent: agentAt({ provider: 'agent-provider', model: 'agent-model' }),
+    })
+
+    expect(seen.at(-1)).toEqual({ provider: 'fixed-provider', model: 'fixed-model' })
+  })
 })

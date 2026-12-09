@@ -182,12 +182,60 @@ function createRouteModelPort(
   })
 }
 
-/** Build a ModelPort from Config + ctx.llm, or a fail-loud stub when not configured. */
+/**
+ * Build a port that resolves the deployment default route when each call
+ * starts. Resolving at call time keeps a default changed after plugin load
+ * (or a provider mounted later) effective instead of frozen at apply.
+ * @param routeOf - reads the deployment default route, undefined when absent.
+ * @param initialRoute - the route resolved at load; reported when the default
+ *   disappears before a call starts.
+ * @param llm - the llm service.
+ * @param maxTokens - the configured cap, if any.
+ * @param sessionId - session identity to stamp on each harness call, when bound.
+ * @returns the deployment-default port.
+ */
+function createDeploymentDefaultModelPort(
+  routeOf: () => { provider: string; model: string } | undefined,
+  initialRoute: { provider: string; model: string },
+  llm: { stream: (o: GenerateOptions) => AsyncIterable<StreamChunk> },
+  maxTokens: number | undefined,
+  sessionId?: NonNullable<GenerateOptions['sessionId']>,
+): PatentModelPort {
+  const requireRoute = (): { provider: string; model: string } => {
+    const route = routeOf()
+    if (route === undefined) {
+      throw new PatentToolError('setup_required', '未配置 LLM provider/model（Config.provider/model 或部署默认路由不可用），无法执行 LLM 工具。', {})
+    }
+    return route
+  }
+  return {
+    get route() { return routeOf() ?? initialRoute },
+    stream(request, signal) {
+      const route = requireRoute()
+      return createLlmModelPort(o => llm.stream(o), {
+        provider: route.provider,
+        model: route.model,
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+      }).stream(request, signal)
+    },
+    bindSession(id) { return createDeploymentDefaultModelPort(routeOf, initialRoute, llm, maxTokens, id) },
+    withRoute(route) { return createRouteModelPort(llm, route, maxTokens) },
+  }
+}
+
+/**
+ * Build a ModelPort from Config + ctx.llm, or a fail-loud stub when not
+ * configured. An explicit Config route stays fixed; the deployment-default
+ * route follows the calling Agent's live selection and the current default.
+ */
 function buildModelPort(ctx: Context, config: Config): PatentModelPort {
   const route = resolveModelRoute(ctx, config)
   const llm = resolveLlm(ctx)
   if (route !== undefined && llm !== undefined) {
-    return createRouteModelPort(llm, route, config.maxTokens)
+    return config.provider === undefined
+      ? createDeploymentDefaultModelPort(() => resolveModelRoute(ctx, config), route, llm, config.maxTokens)
+      : createRouteModelPort(llm, route, config.maxTokens)
   }
   return {
     // oxlint-disable-next-line typescript/require-await -- PatentModelPort.stream contract returns AsyncIterable

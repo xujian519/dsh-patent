@@ -84,10 +84,11 @@ describe('enablement-report 原子', () => {
     expect(records.map(record => record.feature_id)).toEqual(['C1F1', 'C1F2'])
     expect(records.every(record => record.enabled)).toBe(true)
     expect(records.every(record => record.anchor_reason === 'exact')).toBe(true)
-    // 命中区间指向说明书原文下标，切片可还原摘录。
-    for (const record of records) {
-      expect(SPEC.slice(record.anchor?.start, record.anchor?.end)).toContain('')
-    }
+    // 命中区间指向说明书原文下标，切片逐条还原模型给出的摘录。
+    const expectedQuotes = ['检测装置包括壳体', '壳体内设有弹簧']
+    records.forEach((record, index) => {
+      expect(SPEC.slice(record.anchor?.start, record.anchor?.end)).toBe(expectedQuotes[index])
+    })
     expect(records[0]?.anchor).toEqual({ start: SPEC.indexOf('检测装置包括壳体'), end: SPEC.indexOf('检测装置包括壳体') + '检测装置包括壳体'.length })
   })
 

@@ -123,8 +123,16 @@ it('novelty: mock provider + 放行审批 → 跑完全图 + 规则门收口', a
     { provider: noveltyProvider() },
   )
   expect(result.completed).toBe(true)
-  expect((result.state.novelty_report as string).includes('新颖性分析报告')).toBe(true)
+  // 逐节点验证执行产物，而不是只看最终报告：
+  // extract → keywords → search → compare → numeric_range → conclude → approval → rule_gate。
+  expect(result.state.features).toEqual(['传送带', '识别传感器'])
+  expect(result.state.keywords).toEqual(['分拣', '传感器'])
+  expect(result.state.search_summary).toEqual(expect.stringContaining('文献: '))
+  expect(result.state.novelty_conclusion).toBe('具备新颖性（置信度 0.8）')
   expect(result.state.numeric_ranges).toEqual(['50-80'])
+  expect(result.state.numeric_range_result).toEqual(expect.stringContaining('"range":"50-80"'))
+  expect(result.state.novelty_report).toEqual(expect.stringContaining('新颖性分析报告'))
+  expect(result.state.review_passed).toBe(true)
   // 规则门收口：评估器替身判 pass，门只汇总声明的最终报告键。
   const gate = ruleGateOf(result.state)
   expect(gate.status).toBe('pass')

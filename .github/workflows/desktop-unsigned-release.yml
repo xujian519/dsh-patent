@@ -40,6 +40,9 @@ concurrency:
 env:
   PRIMARY_NODE_VERSION: '24'
   DSH_TELEMETRY_DISABLED: '1'
+  # .env.macos rejects settings it does not own, so the fork brand travels through
+  # the process environment; an unset value would package the official name.
+  DSH_DESKTOP_PRODUCT_NAME: 'DSH Patent'
 
 jobs:
   mac-arm64:
@@ -76,6 +79,7 @@ jobs:
         # falls back to shell variables, so the file must exist before the build. An
         # unsigned build needs the application id and the policy origin that packaged
         # applications carry; it needs no signing, notarization, or upload credential.
+        # DSH_DESKTOP_PRODUCT_NAME is not a release field and stays out of this file.
         env:
           UPDATE_ORIGIN: ${{ vars.DSH_MANDATORY_UPDATE_ORIGIN }}
         run: |
@@ -146,7 +150,7 @@ jobs:
           # that is not yet visible, and only a complete upload turns it public.
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --draft --target "$GITHUB_SHA" \
-              --title "DeepSeek Harness $VERSION (unsigned, macOS arm64)" \
+              --title "DSH Patent $VERSION (unsigned, macOS arm64)" \
               --notes-file .github/desktop-unsigned-release-notes.md
           fi
           gh release upload "$tag" "$ARCHIVE" "$ARCHIVE.sha256" --clobber

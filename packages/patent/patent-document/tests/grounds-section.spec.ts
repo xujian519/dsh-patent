@@ -27,7 +27,7 @@ it('多项按提交顺序连续编号，缺节序前缀时只出序号', () => {
     item({ article: '专利法第33条', ground: '修改超范围', claimNos: [4] }),
   ], '4')
   expect(html).toContain('<h3>4.1 ')
-  expect(html).toContain('<h3>4.2 权利要求 4 不具备修改超范围（专利法第33条）</h3>')
+  expect(html).toContain('<h3>4.2 权利要求 4 修改超范围（专利法第33条）</h3>')
   expect(renderGroundsSection([item()], '')).toContain('<h3>.1 ')
 })
 

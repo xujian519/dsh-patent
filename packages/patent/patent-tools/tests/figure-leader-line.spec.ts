@@ -57,6 +57,23 @@ const ROOT_GRAPHVIZ = '<svg width="200pt" height="100pt" viewBox="0.00 0.00 200.
 /** Graphviz 15 的外层组变换（恒等 scale/rotate + 平移）。 */
 const GRAPHVIZ_FRAME = 'scale(1 1) rotate(0) translate(4 66)'
 
+describe('annotateSvgWithLeaderLines 标号匹配', () => {
+  it('同时命中短名与长名时按最长 label 匹配（与内嵌标注同一判据）', () => {
+    const svg = document(ROOT_GRAPHVIZ, [
+      node('a', '支架', '0,-44 0,-12 60,-12 60,-44'),
+      node('b', '支架座', '100,-44 100,-12 160,-12 160,-44'),
+    ].join('\n'), GRAPHVIZ_FRAME)
+    const { svg: out, warnings } = annotateLegacy(svg, [
+      { label: '支架', numeral: '1' },
+      { label: '支架座', numeral: '2' },
+    ])
+    expect(warnings).toEqual([])
+    // 节点 a 命中「支架」(1)；节点 b 命中更长的「支架座」(2)，不被短名截走。
+    expect(out).toContain('data-dsh-entity="annotation-a-1-numeral"')
+    expect(out).toContain('data-dsh-entity="annotation-b-2-numeral"')
+  })
+})
+
 describe('annotateSvgWithLeaderLines 坐标帧', () => {
   it('节点组坐标经外层组平移换算：引线落在节点轮廓上而不是偏移一个组平移', () => {
     const svg = document(

@@ -175,6 +175,32 @@ function assertRange(range: readonly [number, number], name: string): readonly [
 }
 
 /**
+ * 显式轴范围必须覆盖全部数据点。
+ *
+ * 越界点会按同一比例映射到坐标轴之外：图面与数据不一致，落版后也无法补救。
+ * @param range - 调用方给出的轴范围（已通过 {@link assertRange}）。
+ * @param series - 数据序列。
+ * @param axis - 0 取横坐标、1 取纵坐标。
+ * @param name - 报错用语（'xRange' 或 'yRange'）。
+ * @throws VectorFigureError 'invalid_input' 当范围未覆盖数据时。
+ */
+function assertRangeCovers(
+  range: readonly [number, number],
+  series: readonly PlotSeries[],
+  axis: 0 | 1,
+  name: string,
+): void {
+  const [min, max] = dataExtent(series, axis)
+  // series 已由调用方校验非空且点为有限数；空数据的 ±Infinity 不会命中下面两个比较。
+  if (min < range[0] || max > range[1]) {
+    throw new VectorFigureError(
+      'invalid_input',
+      `${name} [${String(range[0])}, ${String(range[1])}] 未覆盖数据范围 [${String(min)}, ${String(max)}]：越界点会画到坐标轴外`,
+    )
+  }
+}
+
+/**
  * 计算含端点的等距刻度值；末项直接取端点，避免累加漂移。
  * @param range - 轴范围。
  * @param count - 刻度数量（>= 2）。
@@ -368,6 +394,8 @@ export function layoutPlotDiagram(
   }
   const xRange = input.xRange === undefined ? autoRange(dataExtent(input.series, 0)) : assertRange(input.xRange, 'xRange')
   const yRange = input.yRange === undefined ? autoRange(dataExtent(input.series, 1)) : assertRange(input.yRange, 'yRange')
+  if (input.xRange !== undefined) assertRangeCovers(xRange, input.series, 0, 'xRange')
+  if (input.yRange !== undefined) assertRangeCovers(yRange, input.series, 1, 'yRange')
   const xTicks = tickValues(xRange, tickCount)
   const yTicks = tickValues(yRange, tickCount)
 

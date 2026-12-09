@@ -379,20 +379,24 @@ export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
     },
     /** 附图说明文字（「图N是…的结构示意图」，可直接落说明书）。 */
     figureDescription: { type: 'string', required: true },
-    /** 落版与尺寸核算结果（给定 target_office 时）。 */
-    layout: {
-      type: 'object',
-      description: '落版与尺寸核算结果（给定 target_office 时）',
-      additionalProperties: false,
-      properties: {
-        office: { type: 'string', required: true, enum: TARGET_OFFICES },
-        pageScale: { type: 'number', required: true },
-        placedWidthMm: { type: 'number', required: true },
-        placedHeightMm: { type: 'number', required: true },
-        charHeightMm: { type: 'number' },
-        reducedCharHeightMm: { type: 'number' },
-        caption: { type: 'string' },
-        sheetNumber: { type: 'string', required: true, description: '已弃用；页码由文档层承载，固定为空字符串' },
+    /** 逐视图的落版与尺寸核算结果（给定 target_office 时）。 */
+    layouts: {
+      type: 'array',
+      description: '逐视图的落版与尺寸核算结果（给定 target_office 时；每个视图一项）',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          path: { type: 'string', required: true, description: '该视图 SVG 路径（工作区相对）' },
+          office: { type: 'string', required: true, enum: TARGET_OFFICES },
+          pageScale: { type: 'number', required: true },
+          placedWidthMm: { type: 'number', required: true },
+          placedHeightMm: { type: 'number', required: true },
+          charHeightMm: { type: 'number' },
+          reducedCharHeightMm: { type: 'number' },
+          caption: { type: 'string' },
+          sheetNumber: { type: 'string', required: true, description: '已弃用；页码由文档层承载，固定为空字符串' },
+        },
       },
     },
     /** 标号映射表（件号 → 名称 → 图号）。 */

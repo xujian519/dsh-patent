@@ -56,7 +56,6 @@
     "packages/patent/patent-document/src/tool/verify-deliverable.ts|packages/patent/patent-tools/src/tool/draft-claims.ts",
     "packages/patent/patent-document/src/tool/verify-deliverable.ts|packages/patent/patent-tools/src/tool/review-patent-application.ts",
     "packages/patent/patent-document/src/tool/verify-deliverable.ts|packages/patent/patent-tools/src/tool/validate-specification.ts",
-    "packages/patent/patent-filing/src/filing/case-dir.ts|packages/patent/patent-tools/src/tool/build-pdir-figure-artifact.ts",
     "packages/patent/patent-filing/src/filing/delivery-verification.ts|packages/patent/patent-filing/src/filing/figure-evidence.ts",
     "packages/patent/patent-filing/src/tool/build-patent-filing.ts|packages/patent/patent-filing/src/tool/schemas.ts",
     "packages/patent/patent-knowledge/src/case-law/case-law-search.ts|packages/patent/patent-knowledge/src/legal/knowledge-law-search.ts",

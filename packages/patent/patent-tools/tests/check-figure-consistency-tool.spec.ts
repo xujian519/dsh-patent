@@ -52,8 +52,8 @@ describe('check_patent_figure_consistency', () => {
     const ctx = await ctxWith(createCheckPatentFigureConsistencyTool())
     const result = await execute(ctx, 'check_patent_figure_consistency', {
       figures: [
-        { figure_number: 1, components: [{ ref_number: '10', name: '壳体' }] },
-        { figure_number: 2, components: [{ ref_number: '10', name: '壳体' }, { ref_number: '20', name: '盖板' }] },
+        { figure_number: 1, components: [{ refNumber: '10', name: '壳体' }] },
+        { figure_number: 2, components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }] },
       ],
       claim_context: '壳体(10)与盖板(20)连接',
     }, 'c1')
@@ -69,12 +69,26 @@ describe('check_patent_figure_consistency', () => {
     expect(rendered).toContain('跨图一致性检查通过')
   })
 
+  it('接受 analyze_patent_figure 的输出原样粘贴（含 kind 与 description）', async () => {
+    const ctx = await ctxWith(createCheckPatentFigureConsistencyTool())
+    const result = await execute(ctx, 'check_patent_figure_consistency', {
+      figures: [{
+        figure_number: 1,
+        components: [{ refNumber: '10', name: '壳体', kind: 'mechanical', description: '外壳' }],
+      }],
+    }, 'c1b')
+    const value = valueOf(result)
+    // 单图且未给正文：跨图与正文两项都无可比，状态是 not_assessed；
+    // 断言识图结果已被接受（标号读入）而不是被 schema 拒绝。
+    expect(value.numericComponents).toEqual([{ refNumber: '10', name: '壳体', figureNumbers: [1] }])
+  })
+
   it('报出跨图冲突、缺号与缺标，名称缺省按空串处理', async () => {
     const ctx = await ctxWith(createCheckPatentFigureConsistencyTool())
     const result = await execute(ctx, 'check_patent_figure_consistency', {
       figures: [
-        { figure_number: 1, components: [{ ref_number: '10', name: '壳体' }] },
-        { figure_number: 3, components: [{ ref_number: '10', name: '底座' }, { ref_number: '20' }] },
+        { figure_number: 1, components: [{ refNumber: '10', name: '壳体' }] },
+        { figure_number: 3, components: [{ refNumber: '10', name: '底座' }, { refNumber: '20' }] },
       ],
       claim_context: '壳体(10)与转轴(30)连接',
     }, 'c2')
@@ -94,7 +108,7 @@ describe('check_patent_figure_consistency', () => {
   it('未给 claim_context 时返回未评估，不显示通过', async () => {
     const ctx = await ctxWith(createCheckPatentFigureConsistencyTool())
     const result = await execute(ctx, 'check_patent_figure_consistency', {
-      figures: [{ figure_number: 1, components: [{ ref_number: '10', name: '壳体' }] }],
+      figures: [{ figure_number: 1, components: [{ refNumber: '10', name: '壳体' }] }],
     }, 'c2b')
     const value = valueOf(result)
     expect(value.status).toBe('not_assessed')

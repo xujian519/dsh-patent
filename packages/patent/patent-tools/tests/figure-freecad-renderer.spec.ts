@@ -271,14 +271,15 @@ describe('renderStructureViews', () => {
       expect(call.argv[0]).toBe(exe)
       expect((call.argv[1] as string).endsWith('.py')).toBe(true)
       expect(call.cwd).toBe(outputDir)
-      // 子进程 HOME/缓存/临时目录隔离到 outputDir 内子目录
-      expect(call.env?.HOME).toBe(join(outputDir, '.freecad-home'))
+      // 子进程 HOME/缓存/临时目录隔离到 outputDir 内按次唯一的子目录
+      // （同一交付目录并发渲染时不得共用或互相删除）
+      expect(call.env?.HOME?.startsWith(`${join(outputDir, '.freecad-home')}-`)).toBe(true)
       expect(call.env?.XDG_CACHE_HOME).toContain(outputDir)
       expect(call.graceMs).toBe(3_000)
       // 脚本在 spawn 时已写入且含实测 API
       expect(scriptAtSpawn).toContain('TechDraw.viewPartAsSvg')
       // 渲染结束后隔离目录与脚本都清掉，不在交付目录留下隐藏残留
-      expect(existsSync(join(outputDir, '.freecad-home'))).toBe(false)
+      expect(existsSync(call.env?.HOME ?? '')).toBe(false)
       expect(existsSync(call.argv[1] as string)).toBe(false)
     } finally {
       rmSync(outputDir, { recursive: true, force: true })

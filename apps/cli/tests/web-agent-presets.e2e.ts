@@ -289,7 +289,8 @@ describe('the shipped Web composition', () => {
   it('supplies the shipped presets, and only those, from the system root', async () => {
     const listed = await ctx.agentPresets.list()
 
-    expect(listed.map(preset => preset.id).sort()).toEqual(['cordis', 'document', 'legal', 'minimal', 'patent', 'ptc', 'standard'])
+    expect(listed.map(preset => preset.id).sort())
+      .toEqual(['cordis', 'document', 'legal', 'minimal', 'patent', 'patent-flow', 'ptc', 'standard'])
     expect(listed.every(preset => !('path' in preset))).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })

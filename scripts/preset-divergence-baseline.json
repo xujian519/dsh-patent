@@ -4,6 +4,7 @@
       "cordis.patch.yml": "bec4a41f82",
       "document.patch.yml": "6fcd59e7d0",
       "legal.patch.yml": "ba19a5e65f",
+      "patent-flow.patch.yml": "86103e7615",
       "patent.patch.yml": "6c49266e16",
       "ptc.patch.yml": "bec4a41f82",
       "standard.patch.yml": "bec4a41f82"
@@ -13,6 +14,7 @@
       "document.patch.yml": "aff31e4dcd",
       "legal.patch.yml": "aff31e4dcd",
       "minimal.patch.yml": "c72e6939a7",
+      "patent-flow.patch.yml": "aff31e4dcd",
       "patent.patch.yml": "aff31e4dcd",
       "ptc.patch.yml": "c72e6939a7",
       "standard.patch.yml": "c72e6939a7"
@@ -21,6 +23,7 @@
       "cordis.patch.yml": "83b93b724a",
       "document.patch.yml": "fa3e9c3a0c",
       "legal.patch.yml": "fa3e9c3a0c",
+      "patent-flow.patch.yml": "fa3e9c3a0c",
       "patent.patch.yml": "45fcbe2056",
       "ptc.patch.yml": "83b93b724a",
       "standard.patch.yml": "83b93b724a"
@@ -30,6 +33,7 @@
       "document.patch.yml": "d19e50f6cb",
       "legal.patch.yml": "d19e50f6cb",
       "minimal.patch.yml": "6210f72039",
+      "patent-flow.patch.yml": "d19e50f6cb",
       "patent.patch.yml": "d19e50f6cb",
       "ptc.patch.yml": "d19e50f6cb",
       "standard.patch.yml": "d19e50f6cb"
@@ -39,6 +43,7 @@
       "document.patch.yml": "1e2edb1d69",
       "legal.patch.yml": "1e2edb1d69",
       "minimal.patch.yml": "34268d526f",
+      "patent-flow.patch.yml": "1e2edb1d69",
       "patent.patch.yml": "1e2edb1d69",
       "ptc.patch.yml": "34268d526f",
       "standard.patch.yml": "34268d526f"
@@ -46,6 +51,18 @@
     "doc-template": {
       "document.patch.yml": "4e39d12aeb",
       "legal.patch.yml": "f993a9d5cc"
+    },
+    "patent-deadline": {
+      "patent-flow.patch.yml": "2a2908cc70",
+      "patent.patch.yml": "7fddb7f72d"
+    },
+    "patent-fees": {
+      "patent-flow.patch.yml": "bc0cec5f6f",
+      "patent.patch.yml": "17ec53693a"
+    },
+    "patent-law": {
+      "patent-flow.patch.yml": "38dfdbd9f6",
+      "patent.patch.yml": "65ec4e6b30"
     },
     "patent-rule": {
       "legal.patch.yml": "aa0853add4",
@@ -56,6 +73,7 @@
       "document.patch.yml": "0b2291c42d",
       "legal.patch.yml": "9d1cf094c9",
       "minimal.patch.yml": "cc5f870f42",
+      "patent-flow.patch.yml": "a294dfac6f",
       "patent.patch.yml": "e3674a68dd",
       "ptc.patch.yml": "b5a7fe963b",
       "standard.patch.yml": "3255d0a919"
@@ -64,6 +82,7 @@
       "cordis.patch.yml": "d6d045acc3",
       "document.patch.yml": "3b9d82f73e",
       "legal.patch.yml": "de7a7ea909",
+      "patent-flow.patch.yml": "ae6e4bb706",
       "patent.patch.yml": "01fc7c7376",
       "ptc.patch.yml": "d6d045acc3",
       "standard.patch.yml": "93d708626a"
@@ -72,6 +91,7 @@
       "cordis.patch.yml": "1ae627441e",
       "document.patch.yml": "99ea7ae70d",
       "legal.patch.yml": "ac42d1bd86",
+      "patent-flow.patch.yml": "a68d90dedc",
       "patent.patch.yml": "dfe4d3f371",
       "ptc.patch.yml": "1ae627441e",
       "standard.patch.yml": "1ae627441e"
@@ -80,6 +100,7 @@
       "cordis.patch.yml": "84b7ba8963",
       "document.patch.yml": "28e764c7af",
       "legal.patch.yml": "25ca07826f",
+      "patent-flow.patch.yml": "ff526540e2",
       "patent.patch.yml": "2adfe106f9",
       "ptc.patch.yml": "84b7ba8963",
       "standard.patch.yml": "84b7ba8963"
@@ -88,6 +109,7 @@
       "cordis.patch.yml": "f4001ff26a",
       "document.patch.yml": "7165759431",
       "legal.patch.yml": "7165759431",
+      "patent-flow.patch.yml": "7165759431",
       "patent.patch.yml": "7165759431",
       "ptc.patch.yml": "f4001ff26a",
       "standard.patch.yml": "f4001ff26a"
@@ -96,6 +118,7 @@
       "cordis.patch.yml": "57e2038c8d",
       "document.patch.yml": "377fb54b77",
       "legal.patch.yml": "377fb54b77",
+      "patent-flow.patch.yml": "377fb54b77",
       "patent.patch.yml": "377fb54b77",
       "ptc.patch.yml": "57e2038c8d",
       "standard.patch.yml": "57e2038c8d"
@@ -108,6 +131,7 @@
       "cordis.patch.yml": "0e73e5fcf0",
       "document.patch.yml": "591c1a80a9",
       "legal.patch.yml": "0c21cf36d9",
+      "patent-flow.patch.yml": "21764c840e",
       "patent.patch.yml": "239c169810",
       "ptc.patch.yml": "0e73e5fcf0",
       "standard.patch.yml": "0e73e5fcf0"
@@ -121,6 +145,7 @@
       "document.patch.yml": "630bf4b5e9",
       "legal.patch.yml": "630bf4b5e9",
       "minimal.patch.yml": "7d9ea77daa",
+      "patent-flow.patch.yml": "630bf4b5e9",
       "patent.patch.yml": "630bf4b5e9",
       "ptc.patch.yml": "eac4eb155e",
       "standard.patch.yml": "eac4eb155e"
@@ -129,6 +154,7 @@
       "cordis.patch.yml": "1bddd43402",
       "document.patch.yml": "9b1c3013e2",
       "legal.patch.yml": "fbc625144f",
+      "patent-flow.patch.yml": "fbc625144f",
       "patent.patch.yml": "13c366c7a1",
       "ptc.patch.yml": "1bddd43402",
       "standard.patch.yml": "1bddd43402"
@@ -137,6 +163,7 @@
       "cordis.patch.yml": "06f8cb4910",
       "document.patch.yml": "3d5d04aaf1",
       "legal.patch.yml": "fcc47695bf",
+      "patent-flow.patch.yml": "80102f3565",
       "patent.patch.yml": "6120a152b6",
       "ptc.patch.yml": "06f8cb4910",
       "standard.patch.yml": "06f8cb4910"
@@ -145,6 +172,7 @@
       "cordis.patch.yml": "c6b0f62bce",
       "document.patch.yml": "bc8d6f65c9",
       "legal.patch.yml": "5c70705a4b",
+      "patent-flow.patch.yml": "6b1681554f",
       "patent.patch.yml": "7911e129f9",
       "ptc.patch.yml": "c6b0f62bce",
       "standard.patch.yml": "c6b0f62bce"
@@ -163,6 +191,7 @@
       "cordis.patch.yml": "472a1e4609",
       "document.patch.yml": "45c455d972",
       "legal.patch.yml": "45c455d972",
+      "patent-flow.patch.yml": "45c455d972",
       "patent.patch.yml": "45c455d972",
       "ptc.patch.yml": "472a1e4609",
       "standard.patch.yml": "472a1e4609"
@@ -171,6 +200,7 @@
       "cordis.patch.yml": "85baf4c126",
       "document.patch.yml": "1bc2659fb5",
       "legal.patch.yml": "01c4fe64e1",
+      "patent-flow.patch.yml": "d9da387ca9",
       "patent.patch.yml": "235a1563be",
       "ptc.patch.yml": "85baf4c126",
       "standard.patch.yml": "85baf4c126"
@@ -179,6 +209,7 @@
       "cordis.patch.yml": "6da634189a",
       "document.patch.yml": "fe81d76ef6",
       "legal.patch.yml": "773081dd4d",
+      "patent-flow.patch.yml": "c14308b155",
       "patent.patch.yml": "15286858fe",
       "ptc.patch.yml": "6da634189a",
       "standard.patch.yml": "6da634189a"
@@ -187,6 +218,7 @@
       "cordis.patch.yml": "a2ee521aae",
       "document.patch.yml": "a2662fb981",
       "legal.patch.yml": "216a2a0cf2",
+      "patent-flow.patch.yml": "9da42c1fdc",
       "patent.patch.yml": "9da42c1fdc",
       "ptc.patch.yml": "d132cb2a6d",
       "standard.patch.yml": "d132cb2a6d"
@@ -195,6 +227,7 @@
       "cordis.patch.yml": "dcdca9149c",
       "document.patch.yml": "2a916d7eda",
       "legal.patch.yml": "2a916d7eda",
+      "patent-flow.patch.yml": "5daa76f19a",
       "patent.patch.yml": "2a916d7eda",
       "ptc.patch.yml": "dcdca9149c",
       "standard.patch.yml": "dcdca9149c"
@@ -203,6 +236,7 @@
       "cordis.patch.yml": "742a2f54a4",
       "document.patch.yml": "d5aefc8105",
       "legal.patch.yml": "d5aefc8105",
+      "patent-flow.patch.yml": "6d6ac0dba3",
       "patent.patch.yml": "d5aefc8105",
       "ptc.patch.yml": "742a2f54a4",
       "standard.patch.yml": "742a2f54a4"
@@ -211,6 +245,7 @@
       "cordis.patch.yml": "a0bca0cb97",
       "document.patch.yml": "98bf1182da",
       "legal.patch.yml": "69e3fbf193",
+      "patent-flow.patch.yml": "69e3fbf193",
       "patent.patch.yml": "69e3fbf193",
       "ptc.patch.yml": "a0bca0cb97",
       "standard.patch.yml": "a0bca0cb97"
@@ -219,6 +254,7 @@
       "cordis.patch.yml": "b47093e288",
       "document.patch.yml": "fada3b3226",
       "legal.patch.yml": "fada3b3226",
+      "patent-flow.patch.yml": "fada3b3226",
       "patent.patch.yml": "fada3b3226",
       "ptc.patch.yml": "b47093e288",
       "standard.patch.yml": "b47093e288"
@@ -227,6 +263,7 @@
       "cordis.patch.yml": "73f227d8e9",
       "document.patch.yml": "f5389a5a05",
       "legal.patch.yml": "d8f57f896a",
+      "patent-flow.patch.yml": "124121a878",
       "patent.patch.yml": "6d1ff9647d",
       "ptc.patch.yml": "73f227d8e9",
       "standard.patch.yml": "73f227d8e9"
@@ -235,6 +272,7 @@
       "cordis.patch.yml": "0898baaf9f",
       "document.patch.yml": "eb4ebd71c6",
       "legal.patch.yml": "c3eb3c77c5",
+      "patent-flow.patch.yml": "48dfbba8d8",
       "patent.patch.yml": "d4c6822d04",
       "ptc.patch.yml": "1aa5baad08",
       "standard.patch.yml": "0898baaf9f"
@@ -243,6 +281,7 @@
       "cordis.patch.yml": "9419ae5da2",
       "document.patch.yml": "b49be22942",
       "legal.patch.yml": "b49be22942",
+      "patent-flow.patch.yml": "b49be22942",
       "patent.patch.yml": "b49be22942",
       "ptc.patch.yml": "7e5e4172cb",
       "standard.patch.yml": "9419ae5da2"
@@ -354,6 +393,24 @@
       "tool-web",
       "tool-workflow",
       "workflow-ptc",
+      "writing-patterns"
+    ],
+    "patent-flow.patch.yml": [
+      "methodology",
+      "openviking",
+      "patent",
+      "patent-data",
+      "patent-document",
+      "patent-filing",
+      "patent-knowledge",
+      "patent-rule",
+      "patent-teams",
+      "patent-tools",
+      "patent-workflow",
+      "preset-patent",
+      "self-evolve",
+      "self-evolve-benchmark",
+      "tool-literature",
       "writing-patterns"
     ],
     "patent.patch.yml": [],

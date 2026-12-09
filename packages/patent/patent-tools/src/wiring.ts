@@ -271,7 +271,10 @@ function resolveOutputPath(
   root: string | undefined,
   label: string,
 ): string {
-  if (configured !== undefined && isAbsolute(configured)) return configured
+  // 空白值按未配置处理：`resolve(root, '')` 会得到工作区根，把索引与产物写到
+  // 根目录而不是各自的默认子目录。
+  const value = configured?.trim() === '' ? undefined : configured
+  if (value !== undefined && isAbsolute(value)) return value
   if (root === undefined) {
     throw new PatentToolError(
       'setup_required',
@@ -279,7 +282,7 @@ function resolveOutputPath(
       { path: label },
     )
   }
-  return resolve(root, configured ?? relative)
+  return resolve(root, value ?? relative)
 }
 
 export { DEFAULT_FIGURE_STYLE_DIR, loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveConfiguredPaperGapMinMm, resolveFigureStyleDir } from './figure/style-io.ts'

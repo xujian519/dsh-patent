@@ -596,6 +596,12 @@ describe('registerPatentTools 显式部署配置', () => {
     }
   }
 
+  it('空白的路径配置按未配置处理，落回默认子目录', async () => {
+    // `resolve(root, '')` 会得到工作区根；空白值应回落到默认子目录。
+    await mount({ noteDir: '   ' })
+    expect(mock.noteDirs.at(-1)).toBe(join(workspace(), '99-知识库'))
+  })
+
   it('approveStageGates 打开时把审批门查询闭包接到本部署的 approval 服务', async () => {
     const ctx = await mount(explicitConfig())
     const deps = mock.workflowRun.at(-1)

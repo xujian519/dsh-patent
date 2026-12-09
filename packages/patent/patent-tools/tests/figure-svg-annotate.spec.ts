@@ -57,14 +57,34 @@ describe('annotateSvg', () => {
     expect(warnings).toEqual(['Ghost'])
   })
 
-  it('每个文本元素至多命中一个参考（按传入顺序取首个）', () => {
+  it('同时匹配短名与长名时标注更具体的部件（最长优先）', () => {
+    // 旧行为按传入顺序取首个：「Sensor」先出现会把「Input Sensor」错标成 Sensor 的标号。
     const { svg, warnings } = annotateSvg(SVG, [
       { label: 'Sensor', numeral: '20' },
       { label: 'Input Sensor', numeral: '99' },
     ])
-    expect(svg).toContain('Input Sensor (20)')
-    expect(svg).not.toContain('(99)')
-    expect(warnings).toEqual(['Input Sensor'])
+    expect(svg).toContain('Input Sensor (99)')
+    expect(svg).not.toContain('Input Sensor (20)')
+    expect(warnings).toEqual(['Sensor'])
+  })
+
+  it('等长匹配仍取传入顺序靠前的参考', () => {
+    const { svg } = annotateSvg('<svg><text>AB</text></svg>', [
+      { label: 'AB', numeral: '1' },
+      { label: 'AB', numeral: '2' },
+    ])
+    expect(svg).toContain('AB (1)')
+  })
+
+  it('名称自带的括号不被当成既有标号剥离', () => {
+    // 「通讯模块(RS485)」的括号紧贴名称；插入的标号形态是「 (10)」。
+    const input = '<svg><text>通讯模块(RS485)</text></svg>'
+    const ref = [{ label: '通讯模块(RS485)', numeral: '10' }]
+    const first = annotateSvg(input, ref)
+    expect(first.svg).toContain('通讯模块(RS485) (10)')
+    const again = annotateSvg(first.svg, ref)
+    expect(again.svg).toContain('通讯模块(RS485) (10)')
+    expect(again.svg.match(/\(10\)/g)?.length).toBe(1)
   })
 
   it('无参考时原样返回', () => {

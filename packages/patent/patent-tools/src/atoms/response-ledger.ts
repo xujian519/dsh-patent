@@ -262,18 +262,23 @@ export function foldResponseLedger(state: PipelineState): ResponseLedgerSummary 
     persisting: 0,
     introduced: entries.length,
     blockingOpen,
-    passed: blockingOpen === 0,
+    // 有源未参与折叠时账本只覆盖了部分检查面：没有阻断项不等于通过。
+    passed: blockingOpen === 0 && sourcesMissing.length === 0,
     sourcesMissing,
   }
 }
 
 /** 把账本渲染成可读报告。 */
 function renderLedger(summary: ResponseLedgerSummary): string {
-  const lines = [
-    summary.passed
-      ? `答复账本：无阻断项（共 ${summary.entries.length} 条，其中 warning ${summary.entries.length - summary.blockingOpen} 条）`
-      : `答复账本：${summary.blockingOpen} 条阻断项未销账（共 ${summary.entries.length} 条）`,
-  ]
+  let headline: string
+  if (summary.blockingOpen > 0) {
+    headline = `答复账本：${String(summary.blockingOpen)} 条阻断项未销账（共 ${String(summary.entries.length)} 条）`
+  } else if (summary.sourcesMissing.length > 0) {
+    headline = `答复账本：已折叠的 ${String(summary.entries.length)} 条无阻断项，但 ${String(summary.sourcesMissing.length)} 个检查源未提供结果，本轮不算通过`
+  } else {
+    headline = `答复账本：无阻断项（共 ${String(summary.entries.length)} 条，其中 warning ${String(summary.entries.length - summary.blockingOpen)} 条）`
+  }
+  const lines = [headline]
   for (const entry of summary.entries) {
     const where = entry.locator === undefined ? '' : `${entry.locator}｜`
     lines.push(`- [${entry.severity}] ${entry.source}｜${where}${entry.findingId}：${entry.detail}`)

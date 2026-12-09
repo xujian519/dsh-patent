@@ -14,6 +14,7 @@ import {
   environmentDigest,
   FigureArtifactError,
   LegacyArtifactError,
+  legacySemanticDigest,
   recomputeDrawingArtifactDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
@@ -84,13 +85,7 @@ export function buildLegacyDrawingArtifact(input: LegacyArtifactBuildInput): Leg
   assertInputSha256(input.configDigest, 'configDigest')
   assertInputSha256(input.checkedSvgSha256, 'checkedSvgSha256')
   assertInputSha256(input.deliveredSvgSha256, 'deliveredSvgSha256')
-  const numerals = [...(input.numerals ?? [])]
-    .map(item => ({ componentId: item.componentId, numeral: item.numeral }))
-    .sort((left, right) => left.componentId < right.componentId ? -1 : left.componentId > right.componentId ? 1 : 0)
-  const semanticDigest = contentDigest({
-    inputSha256: input.inputContent.sha256,
-    numerals,
-  })
+  const semanticDigest = legacySemanticDigest(input.inputContent.sha256, input.numerals ?? [])
   const environmentSha256 = environmentDigest(input.engine)
   const artifactDigest = contentDigest({
     legacySemanticDigest: semanticDigest,

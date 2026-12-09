@@ -177,4 +177,35 @@ describe('规则资产评审样本（#357）', () => {
     expect(hitIds('本实用新型具有绝对新颖性。')).not.toContain('PAT-ABS-001')
     expect(hitIds('本方案绝对优于现有技术。')).toContain('PAT-ABS-001')
   })
+
+  // -------------------------------------------------------------------------
+  // ⑤ 不授权客体规则：原转换把「出现即记录」翻成「缺失即违规」
+  //    转换注释（nuo-patent-examination-rules.yaml 第 4 行）写明
+  //    pattern_analysis(期望模式)→structural_analysis 单 element；对 EX-SEL
+  //    这类禁令规则，缺失语义会放过真正含客体表述的文本，却在只讨论相邻
+  //    客体类型（如疾病诊断）的文本上报「缺失 智力活动」。
+  // -------------------------------------------------------------------------
+
+  it('EX-SEL-001 在客体适格语境下按命中记录智力活动表述', () => {
+    const text = '本申请是否属于专利法第二十五条所称智力活动的规则和方法？该方案是一种组织比赛的游戏规则。'
+    expect(hitAction(text, 'EX-SEL-001')).toBe('log')
+  })
+
+  it('EX-SEL-001 不因相邻客体类型的前提而报「缺失」', () => {
+    const text = '专利法第二十五条规定，疾病诊断和治疗方法不授予专利权。'
+    expect(hitIds(text)).not.toContain('EX-SEL-001')
+    expect(hitIds(text)).toContain('EX-SEL-002')
+  })
+
+  it('未讨论客体适格性的技术文本不触发不授权规则', () => {
+    const text = '本发明涉及一种图像处理算法，用于医疗诊断设备。'
+    for (const id of ['EX-SEL-001', 'EX-SEL-002', 'EX-SEL-003', 'EX-SEL-005']) {
+      expect(hitIds(text)).not.toContain(id)
+    }
+  })
+
+  it('EX-SEL-005 命中动植物品种表述', () => {
+    const text = '专利法第二十五条不授予动物品种和植物品种专利权。'
+    expect(hitIds(text)).toContain('EX-SEL-005')
+  })
 })

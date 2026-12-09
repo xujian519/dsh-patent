@@ -7,13 +7,21 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/analysis-schemas
  */
 
-/** 输入侧的标号条目：标号必填，名称可选。 */
+/**
+ * 输入侧的标号条目：标号必填，名称可选。
+ *
+ * 字段名与 `analyze_patent_figure` 的输出（`refNumber` / `name` / `kind` /
+ * `description`）一致，识图结果可以原样粘贴；`kind` 与 `description` 只被读回，
+ * 不参与比对。
+ */
 export const MARK_COMPONENT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    ref_number: { type: 'string', required: true, description: '附图标记号（与图面一致）' },
+    refNumber: { type: 'string', required: true, description: '附图标记号（与图面一致）' },
     name: { type: 'string', description: '该标号的部件名称' },
+    kind: { type: 'string', description: '组件类型（analyze_patent_figure 的输出可原样带入）' },
+    description: { type: 'string', description: '组件功能描述（analyze_patent_figure 的输出可原样带入）' },
   },
 } as const
 

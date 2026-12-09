@@ -79,6 +79,9 @@ describe('figureFormFindings: 渲染与交付复核映射', () => {
           { check: 'text-crossed-by-line', message: '标号被线条贯穿' },
           { check: 'hatch-orientation-collision', message: '相邻零件剖面线不可区分' },
           { check: 'leader-crossing', message: '两条引线互相穿过' },
+          { check: 'leader-angle', message: '引线与标号夹角过小' },
+          { check: 'leader-over-hatch', message: '引线压在剖面线上' },
+          { check: 'label-gap', message: '标号净距不足' },
         ],
       })],
     })
@@ -87,6 +90,9 @@ describe('figureFormFindings: 渲染与交付复核映射', () => {
       ['figure-render-text-crossed', 'warning'],
       ['figure-render-hatch-collision', 'warning'],
       ['figure-render-leader-crossing', 'warning'],
+      ['figure-render-leader-angle', 'warning'],
+      ['figure-render-leader-over-hatch', 'warning'],
+      ['figure-render-label-gap', 'warning'],
     ])
     expect(findings.every(entry => entry.locator.kind === 'figure')).toBe(true)
   })

@@ -561,14 +561,15 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   // Workbench case bridge: talk to the personal-workbench plugin's loopback
   // HTTP API. Base URL: explicit config wins; otherwise the in-process
   // webServer port (web profile); absent → the tool fails loud at execute.
-  // The service is read dynamically: this package's tsconfig does not
-  // reference the host-webserver project, so no declaration merge is pulled in.
-  const workbenchWebServer = wiring.ctx.get('webServer') as { port: number } | undefined
-  const workbenchWebServerPort = workbenchWebServer?.port
+  // The port is read late-bound: the webServer service may load after this
+  // plugin, and this package's tsconfig does not reference the host-webserver
+  // project, so no declaration merge is pulled in.
   wiring.ctx.tools.register(createWorkbenchLinkPatentCaseTool({
-    ...(wiring.config.workbenchBaseUrl === undefined && workbenchWebServerPort === undefined
-      ? {}
-      : { baseUrl: wiring.config.workbenchBaseUrl ?? `http://127.0.0.1:${workbenchWebServerPort}` }),
+    ...(wiring.config.workbenchBaseUrl === undefined ? {} : { baseUrl: wiring.config.workbenchBaseUrl }),
+    resolveBaseUrl: () => {
+      const server = wiring.ctx.get('webServer') as { port: number } | undefined
+      return server === undefined ? undefined : `http://127.0.0.1:${String(server.port)}`
+    },
     caseRoot: wiring.config.workbenchCaseRoot ?? './patent-workspace',
   }))
   wiring.ctx.tools.register(createRecognizeChemicalStructureTool({

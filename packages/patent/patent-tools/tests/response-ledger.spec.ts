@@ -114,6 +114,19 @@ describe('response-ledger atom', () => {
     expect(summary.entries.some(entry => entry.source === 'adversary-review')).toBe(false)
   })
 
+  it('部分源缺失时即使无阻断项也不判通过', () => {
+    const summary = foldResponseLedger({
+      response_check_violations: [],
+      response_concision_violations: [],
+      // adversary-review 缺失；账本只覆盖了其余三个源。
+      amendment_basis_violations: [],
+      claim_lint_findings: [],
+    })
+    expect(summary.blockingOpen).toBe(0)
+    expect(summary.sourcesMissing).toEqual(['adversary-review'])
+    expect(summary.passed).toBe(false)
+  })
+
   it('blockingOpen 为 0 时判定通过', () => {
     const summary = foldResponseLedger({
       response_check_violations: [],
@@ -219,6 +232,22 @@ describe('response-ledger atom', () => {
     })
     expect(out.response_ledger_passed).toBe(true)
     expect(String(out.response_ledger_report)).toContain('答复账本：无阻断项（共 1 条，其中 warning 1 条）')
+  })
+
+  it('部分源缺失时判定为不通过，并说明缺了哪些源', async () => {
+    const out = await handler.execute({
+      state: {
+        response_check_violations: [],
+        response_concision_violations: [],
+        // adversary-review 缺失
+        amendment_basis_violations: [],
+        claim_lint_findings: [],
+      },
+    })
+    expect(out.response_ledger_passed).toBe(false)
+    const report = String(out.response_ledger_report)
+    expect(report).toContain('1 个检查源未提供结果，本轮不算通过')
+    expect(report).toContain('未提供结构化结果、未参与折叠：adversary-review')
   })
 
   it('报告逐条列出 finding 并说明未参与的源', async () => {

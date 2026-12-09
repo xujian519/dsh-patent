@@ -260,7 +260,8 @@ export class TightenHandler implements StageHandler {
       }
     }
     // 载体块不计入字数，删它减不了篇幅；少一张表就是少一份交付载体（表 1 与 2.1 全文
-    // 是 D-1 要求的两份），故即使字数达标也记一条残留项，交人工复核。
+    // 是 D-1 要求的两份）。删掉载体不是「删得不够」而是交付件缺件，不能当成合格的
+    // 删减结果交出去，一律降级。
     const carriersAfter = countCarriers(tightened)
     const lost: string[] = []
     if (carriersAfter.tables < carriersBefore.tables) {
@@ -269,10 +270,17 @@ export class TightenHandler implements StageHandler {
     if (carriersAfter.claimText < carriersBefore.claimText) {
       lost.push('删掉了「修改后的独立权利要求」全文（D-1 要求与对照表同时保留）')
     }
+    if (lost.length > 0) {
+      const violations = lost.join('；')
+      return {
+        ...degraded('tighten', `删减删掉了交付载体：${violations}`),
+        tighten_violations: violations,
+      }
+    }
     return {
       draft_tightened: tightened,
       tighten_report: formatReport(before, after, budget, removed),
-      tighten_violations: lost.join('；'),
+      tighten_violations: '',
     }
   }
 }

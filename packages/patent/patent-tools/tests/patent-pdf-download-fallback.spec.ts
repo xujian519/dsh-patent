@@ -17,11 +17,15 @@ function channelWith(items: PatsnapPdfLinkItem[]) {
 }
 
 describe('createPatsnapFallbackResolver', () => {
-  it('returns nothing when the service or the channel is absent', async () => {
-    await expect(createPatsnapFallbackResolver(() => undefined)(requests, { timeoutMs: 1 })).resolves.toEqual([])
+  it('reports the channel as unavailable instead of claiming each number was not returned', async () => {
+    // 没有通道时 resolver 没有「查过」任何号码；返回空数组会让工具给每篇写
+    // 「PatSnap 未返回该号」，把部署缺失伪装成逐号查询结果。
+    const unavailable = 'PatSnap 通道不可用（未配置 patentData 或缺少访问凭据）'
+    await expect(createPatsnapFallbackResolver(() => undefined)(requests, { timeoutMs: 1 }))
+      .rejects.toThrow(unavailable)
     await expect(
       createPatsnapFallbackResolver(() => ({ createPatsnapChannel: () => undefined }))(requests, { timeoutMs: 1 }),
-    ).resolves.toEqual([])
+    ).rejects.toThrow(unavailable)
   })
 
   it('maps served numbers, misses and PDF-less records to fallback links', async () => {

@@ -19,7 +19,6 @@ import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 import { builtinPatentManifests, SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
 import { candidateRuleDirs, createCheckerRuleEvaluator } from '@deepseek-ai/dsh-patent-rule'
 import type { GenerateOptions, LlmResolvedModelInfo, ModelModality, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { resolveBrowserBackend } from '@deepseek-ai/dsh-browser-backend'
 import { defined } from '@deepseek-ai/dsh-value'
 import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from './chemistry/index-store.ts'
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './figure/index-store.ts'
@@ -381,29 +380,19 @@ export function resolveDotFont(
 export type DownloadRunnerResolverOptions = {
   /** ego-browser batch runner (fail-loud stub when patent-data is not mounted). */
   runEgo: RunEgo
-  /** Backend resolver (tests inject a fake; defaults to resolveBrowserBackend). */
-  resolve?: typeof resolveBrowserBackend
 }
 
 /**
- * Build the download-runner resolver for patent_pdf_download. With the unified
- * ego stack the download channel resolves only the ego backend and always runs
- * the ego runner; browseros-neo / playwright / browser-use participate in the
- * probe matrix but never take a download (no intercept/extract execution).
- * @param options - the ego runner and an optional resolver.
+ * Build the download-runner resolver for patent_pdf_download.
+ *
+ * The download channel always runs the wired ego runner. A backend probe used
+ * to run once per download and discard its result; the caller already resolves
+ * the ego channel from patent-data, so probing only added latency.
+ * @param options - the ego runner.
  * @returns a resolver returning the ego runner.
  */
 export function createDownloadRunnerResolver(options: DownloadRunnerResolverOptions): () => Promise<RunEgo> {
-  const resolveBackend = options.resolve ?? resolveBrowserBackend
-  return async () => {
-    // 统一 ego 栈后下载通道只认 ego；browseros-neo / playwright / browser-use 参与探测矩阵但不参与下载。
-    await resolveBackend({ exclude: ['browseros-neo', 'playwright', 'browser-use'] }).catch(() => {
-      // No backend is detectable on this host. The caller explicitly wired the
-      // ego channel (runEgo comes from ctx.patentData), so honor it rather than
-      // failing the download with install guidance.
-    })
-    return options.runEgo
-  }
+  return () => Promise.resolve(options.runEgo)
 }
 
 /**

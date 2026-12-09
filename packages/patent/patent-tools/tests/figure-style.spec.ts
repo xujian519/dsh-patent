@@ -508,6 +508,16 @@ describe('字段与取值校验', () => {
     expect(error.field).toBe('types')
   })
 
+  it('未登记的图型 id 失败，而不是写下一层永远不生效的覆盖', () => {
+    const error = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ types: { 'mechanical.sectoin': {} } })),
+    }))
+    expect(error.code).toBe('style_invalid_value')
+    expect(error.field).toBe('types.mechanical.sectoin')
+  })
+
   it('非对象文档失败', () => {
     const error = failure(() => resolveDrawingStyle({
       office: 'cnipa',

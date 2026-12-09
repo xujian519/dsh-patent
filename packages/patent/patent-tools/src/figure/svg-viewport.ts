@@ -62,10 +62,19 @@ type SvgViewport = {
   readonly note?: string
 }
 
-/** 根元素属性的值（第一个匹配的 `name="…"`，属性名不区分大小写）。 */
+/**
+ * 根元素属性的值（第一个匹配的 `name="…"` 或 `name='…'`，属性名不区分大小写）。
+ *
+ * 属性名前面必须是空白或标签起点：`\b` 会让 `width` 命中 `stroke-width`，
+ * 把线宽当成画布尺寸；单引号在合法 SVG 里与双引号等价。
+ * @param openTag - 根元素开始标签。
+ * @param name - 属性名（大小写不敏感）。
+ * @returns 属性值原文；未声明时 undefined。
+ */
 function attribute(openTag: string, name: string): string | undefined {
-  const pattern = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i')
-  return pattern.exec(openTag)?.[1]
+  const pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i')
+  const match = pattern.exec(openTag)
+  return match?.[1] ?? match?.[2]
 }
 
 /**

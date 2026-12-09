@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -372,6 +373,109 @@ describe('patent_pdf_download', () => {
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected success')
       expect(text(result)).toContain('（已下载，跳过）')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('skips resume only when size and recorded sha1 both match', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
+    try {
+      const file = join(dir, 'US1A.pdf')
+      const body = '%PDF-1.4 resume body'
+      await writeFile(file, body)
+      const st = await stat(file)
+      const sha1 = createHash('sha1').update(body).digest('hex')
+      await appendFile(
+        join(dir, '.MANIFEST.jsonl'),
+        JSON.stringify({ patent: 'US1A', status: 'ok', path: file, size: st.size, sha1, ts: Date.now() }) + '\n',
+      )
+      const tool = createPatentPdfDownloadTool({
+        runEgo: async () => {
+          throw new Error('should not be called')
+        },
+        resolveOutputDir: () => dir,
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'patent_pdf_download', { patents: ['US1A'] }, 'p-3c')
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      expect(text(result)).toContain('（已下载，跳过）')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('re-downloads when a manifest entry has no size', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
+    try {
+      const file = join(dir, 'US1A.pdf')
+      await writeFile(file, '%PDF-1.4 resume body')
+      await appendFile(
+        join(dir, '.MANIFEST.jsonl'),
+        JSON.stringify({ patent: 'US1A', status: 'ok', path: file, ts: Date.now() }) + '\n',
+      )
+      const runEgo = vi.fn(async () => ({ items: [] }))
+      const tool = createPatentPdfDownloadTool({
+        runEgo,
+        resolveOutputDir: () => dir,
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'patent_pdf_download', { patents: ['US1A'] }, 'p-3d')
+      expect(runEgo).toHaveBeenCalled()
+      expect(result.isError).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('re-downloads when the recorded path cannot be read', async () => {
+    // 路径存在且大小吻合但读不出内容（如被换成目录）时不能当成命中。
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
+    try {
+      const path = join(dir, 'US1A.pdf')
+      await mkdir(path)
+      const st = await stat(path)
+      await appendFile(
+        join(dir, '.MANIFEST.jsonl'),
+        JSON.stringify({ patent: 'US1A', status: 'ok', path, size: st.size, sha1: 'deadbeef', ts: Date.now() }) + '\n',
+      )
+      const runEgo = vi.fn(async () => ({ items: [] }))
+      const tool = createPatentPdfDownloadTool({
+        runEgo,
+        resolveOutputDir: () => dir,
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'patent_pdf_download', { patents: ['US1A'] }, 'p-3e')
+      expect(runEgo).toHaveBeenCalled()
+      expect(result.isError).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('re-downloads when a same-size file no longer matches the recorded sha1', async () => {
+    // 同尺寸的另一份 PDF 曾按大小命中续传；条目有 sha1 时必须再比摘要。
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
+    try {
+      const file = join(dir, 'US1A.pdf')
+      await writeFile(file, '%PDF-1.4 resume body')
+      const st = await stat(file)
+      await appendFile(
+        join(dir, '.MANIFEST.jsonl'),
+        JSON.stringify({ patent: 'US1A', status: 'ok', path: file, size: st.size, sha1: 'deadbeef', ts: Date.now() }) + '\n',
+      )
+      const runEgo = vi.fn(async () => ({ items: [] }))
+      const tool = createPatentPdfDownloadTool({
+        runEgo,
+        resolveOutputDir: () => dir,
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'patent_pdf_download', { patents: ['US1A'] }, 'p-3b')
+      expect(runEgo).toHaveBeenCalled()
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      expect(text(result)).not.toContain('（已下载，跳过）')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

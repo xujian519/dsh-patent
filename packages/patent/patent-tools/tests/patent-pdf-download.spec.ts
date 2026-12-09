@@ -22,6 +22,14 @@ const signal = new AbortController().signal
 /** 这些用例注入的 runner 扮演 Google Patents 腿；生产由通道 runner 标注每篇的通道。 */
 const GOOGLE = GOOGLE_PATENTS_CHANNEL
 
+/** 一份合法 PDF 的最小 fetch 桩（下载成功路径共用）。 */
+function pdfFetch(): typeof fetch {
+  return async () => new Response(new TextEncoder().encode('%PDF-1.4 ' + 'x'.repeat(600)), {
+    status: 200,
+    headers: { 'content-type': 'application/pdf' },
+  })
+}
+
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
@@ -256,10 +264,7 @@ describe('patent_pdf_download', () => {
   it('hands a failed Google leg to the fallback channel instead of failing the batch', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
     try {
-      const fetchImpl: typeof fetch = async () => new Response(new TextEncoder().encode('%PDF-1.4 ' + 'x'.repeat(600)), {
-        status: 200,
-        headers: { 'content-type': 'application/pdf' },
-      })
+      const fetchImpl = pdfFetch()
       const resolveFallback = vi.fn(async () => [
         { patent: 'US1A', channel: PATSNAP_CHANNEL, pdfUrl: 'https://data-pdf.example/US1A.pdf' },
       ])
@@ -276,6 +281,28 @@ describe('patent_pdf_download', () => {
       expect(text(result)).toContain('下载完成：1/1 成功')
       expect(text(result)).toContain('通道失败')
       expect(text(result)).toContain('改由兜底通道处理')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('record=true 时说明经 HTTP 通道取回的篇没有页面截图', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
+    try {
+      const fetchImpl = pdfFetch()
+      const tool = createPatentPdfDownloadTool({
+        runEgo: async () => ({ items: [{ channel: GOOGLE, patent: 'US1A', status: 'fallback', error: '页面没有 PDF 链接' }] }),
+        resolveFallback: async () => [
+          { patent: 'US1A', channel: PATSNAP_CHANNEL, pdfUrl: 'https://data-pdf.example/US1A.pdf' },
+        ],
+        resolveOutputDir: () => dir,
+        fetchImpl,
+      })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'patent_pdf_download', { patents: ['US1A'], record: true }, 'fb-rec')
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      expect(text(result)).toContain('record=true，但 1 篇经 HTTP 通道取回，没有页面截图')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

@@ -90,6 +90,44 @@ describe('figureIndexStore.load', () => {
     }
   })
 
+  it('drops entries whose nested components or connections are malformed', async () => {
+    // 续号与检索直接读组件的 refNumber/name；null 元素此前能通过顶层数组检查。
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      const withComponents = (components: unknown[], imagePath: string): FigureIndexEntry => {
+        const entry = figureEntry({ imagePath })
+        entry.analysis.components = components as never
+        return entry
+      }
+      const withConnections = (connections: unknown[], imagePath: string): FigureIndexEntry => {
+        const entry = figureEntry({ imagePath })
+        entry.analysis.connections = connections as never
+        return entry
+      }
+      const entries = [
+        figureEntry({ imagePath: 'ok.png' }),
+        withComponents([null], 'comp-null.png'),
+        withComponents([{ refNumber: 1, name: 'x', kind: 'k', description: 'd' }], 'comp-number.png'),
+        withComponents([{ refNumber: '1' }], 'comp-name.png'),
+        withComponents([{ refNumber: '1', name: 'x' }], 'comp-kind.png'),
+        withComponents([{ refNumber: '1', name: 'x', kind: 'k' }], 'comp-description.png'),
+        withConnections([null], 'conn-null.png'),
+        withConnections([{ source: 1, target: '2', kind: 'k', description: 'd' }], 'conn-source.png'),
+        withConnections([{ source: '1' }], 'conn-target.png'),
+        withConnections([{ source: '1', target: '2' }], 'conn-kind.png'),
+        withConnections([{ source: '1', target: '2', kind: 'k' }], 'conn-description.png'),
+        withConnections([{ source: '1', target: '2', kind: 'k', description: 'd' }], 'conn-ok.png'),
+      ]
+      await writeFile(file, JSON.stringify({ version: FIGURE_INDEX_VERSION, updatedAt: '', entries }))
+      const { entries: loaded, warning } = await figureIndexStore.load(file)
+      expect(loaded.map(e => e.imagePath)).toEqual(['ok.png', 'conn-ok.png'])
+      expect(warning).toContain('10 条无效条目')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('loads a fully valid index without a warning', async () => {
     // 新路径不走缓存，解析路径上 dropped=0 分支必须返回无 warning 的结果。
     const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-valid-'))

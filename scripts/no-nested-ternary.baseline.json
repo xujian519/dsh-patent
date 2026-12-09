@@ -3012,8 +3012,7 @@
   "packages/patent/patent-tools/src/tool/patent-workflow-run.ts": {
     "0830723cd87e06572e98d26fba9b0a821613345240785d8d04a6ff9223ddad66": 1,
     "40607522f83e9e1cacd67052e0b9a7d78b0be6146eb16f49b357a566680def9b": 1,
-    "5695edbabdfeaa84e805955762b51d51b49f2618bca8a809604ecfb8ecbb4b14": 1,
-    "f23fa2da8d501a606d24b1bf513b8cedf270fc06a75c7205c7a34d99d59816db": 1
+    "5695edbabdfeaa84e805955762b51d51b49f2618bca8a809604ecfb8ecbb4b14": 1
   },
   "packages/patent/patent-tools/src/tool/record-figure-review.ts": {
     "af2640dcdf0d8b388973142d10f1c0ef541ecda5558008c58091013482fcdd27": 1
@@ -3024,10 +3023,6 @@
   },
   "packages/patent/patent-tools/src/tool/spec-blocks.ts": {
     "e414184a229764d4f7ccd7592abdc67c7f54718d87eab1cc091a2ece3a395922": 1
-  },
-  "packages/patent/patent-tools/src/tool/spec-figure-marks.ts": {
-    "52c094b92acd5abd62a4f19ea5ce275acd38212824428de6995187302c57eca3": 1,
-    "cd193b6d10e1012efe7253b9741ec958ce749fd6bb13883ff32d0dd478585e54": 1
   },
   "packages/patent/patent-tools/src/tool/triz-contradiction-analysis.ts": {
     "b775e8bd51a557aa5e28b060daeadc97e1b76b568e815daf7861dd3c61c50f3a": 1

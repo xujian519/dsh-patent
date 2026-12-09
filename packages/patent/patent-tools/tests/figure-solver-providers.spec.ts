@@ -529,6 +529,21 @@ const VIEW_NAME_ANNOTATION: Annotation = {
   evidence: [],
 }
 
+describe('端子失败项映射', () => {
+  it('passes registered findings through and rejects an unknown code', () => {
+    const refs = refsOf()
+    const layout = toFigureLayout({
+      ...layoutOf([]),
+      terminalFindings: [{ code: 'terminal-over-outline', message: '压到轮廓' }],
+    }, refs)
+    expect(layout.terminalFindings).toEqual([{ code: 'terminal-over-outline', message: '压到轮廓' }])
+    expect(() => toFigureLayout({
+      ...layoutOf([]),
+      terminalFindings: [{ code: 'bogus', message: 'x' }],
+    }, refs)).toThrow(/未登记的端子检查分类/)
+  })
+})
+
 describe('视图名标注的图元', () => {
   it('在绘图区上方补一行视图名并把图面整体下移', () => {
     const refs: LayoutRefs = {

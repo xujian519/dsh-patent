@@ -46,6 +46,7 @@ import {
   type StageProvider,
   type WorkflowContext,
   type WorkflowManifest,
+  type WorkflowRunResult,
   compilePlan,
   coverageForProgram,
   derivePlanSignal,
@@ -945,6 +946,25 @@ function renderPlanNote(plan: CompiledPlan): string {
 }
 
 /**
+ * 中断（审批门或调用方取消）面向模型的一行说明。
+ * @param result - 本次运行结果。
+ * @param totalStages - 本次 manifest 的阶段总数。
+ * @returns 说明文字；运行未中断时为 undefined。
+ */
+function renderInterruptNote(result: WorkflowRunResult, totalStages: number): string | undefined {
+  const interrupted = result.interrupted
+  if (interrupted === undefined) return undefined
+  if (interrupted.data['cancelled'] === true) {
+    return `⏹ 已取消: 已执行 ${String(result.stages.length)}/${String(totalStages)} 阶段，运行记录与恢复点已保留——带 resumePaused 重跑可从 "${interrupted.stageId}" 继续`
+  }
+  const outcome = interrupted.data['outcome']
+  if (typeof outcome === 'string') {
+    return `⏸ 审批门未放行（${outcome}）: "${interrupted.stageId}"（${interrupted.message}）——后续阶段未执行；不要用 approveStageIds 绕过本次决定`
+  }
+  return `⏸ 审批门暂停: "${interrupted.stageId}"（${interrupted.message}）——等待人工确认；带 resumePaused 重跑可从本阶段继续并让门重新询问（开关关闭时也可带 approveStageIds 放行）`
+}
+
+/**
  * Execute one manifest run and map its result into the tool's canonical value.
  * Foreground calls pass the tool-call signal; a background job passes its own,
  * because the run outlives the call that started it.
@@ -1002,15 +1022,7 @@ async function runManifest(
       resumeNote = `续跑: 复用 ${resume.fromRunId} 的门前产出，从第 ${resume.nextStageIndex + 1} 个阶段继续；原中断记录保留${input.resumePaused === true ? '；审批门会重新询问' : ''}`
     }
   }
-  const liveOutcome = result.interrupted?.data['outcome']
-  const cancelled = result.interrupted?.data['cancelled'] === true
-  const interruptNote = result.interrupted === undefined
-    ? undefined
-    : cancelled
-      ? `⏹ 已取消: 已执行 ${String(result.stages.length)}/${String(effectiveManifest.stages.length)} 阶段，运行记录与恢复点已保留——带 resumePaused 重跑可从 "${result.interrupted.stageId}" 继续`
-      : typeof liveOutcome === 'string'
-        ? `⏸ 审批门未放行（${liveOutcome}）: "${result.interrupted.stageId}"（${result.interrupted.message}）——后续阶段未执行；不要用 approveStageIds 绕过本次决定`
-        : `⏸ 审批门暂停: "${result.interrupted.stageId}"（${result.interrupted.message}）——等待人工确认；带 resumePaused 重跑可从本阶段继续并让门重新询问（开关关闭时也可带 approveStageIds 放行）`
+  const interruptNote = renderInterruptNote(result, effectiveManifest.stages.length)
   // The service records the run's events on its own path; the library path has
   // no session side effect, so the tool appends them there.
   if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, persistTarget?.runId)
@@ -1103,8 +1115,10 @@ function startBackgroundManifestRun(
             result: renderWorkflowRun(value),
           }
         } catch (error: unknown) {
+          // 调用方取消在阶段边界收敛成可续跑的结果，不经过这里；走到这里的
+          // 都是真正的失败。
           return {
-            status: controller.signal.aborted ? 'killed' : 'failed',
+            status: 'failed',
             /* v8 ignore next -- a failed run surfaces Error values; stage failures are degraded rather than thrown */
             detail: error instanceof Error ? error.message : String(error),
           }

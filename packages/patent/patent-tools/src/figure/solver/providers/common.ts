@@ -22,6 +22,8 @@ import type {
 import { anchorId } from '../anchors.ts'
 import { FigureSolverError } from '../contracts.ts'
 import type { FigureLayout } from '../contracts.ts'
+import { TERMINAL_FINDING_CODES } from '../terminal.ts'
+import type { TerminalFinding } from '../terminal.ts'
 import { fmt } from '../../vector-figure.ts'
 import { viewNameHeader } from '../../vector-view-name.ts'
 import type {
@@ -537,6 +539,31 @@ function attachViewNames(layout: VectorLayout, refs: LayoutRefs): { layout: Vect
   }
 }
 
+/** 已登记的端子检查分类，供布局给出的裸字符串收窄。 */
+const TERMINAL_FINDING_CODE_SET: ReadonlySet<string> = new Set(TERMINAL_FINDING_CODES)
+
+/** 布局给出的分类是否已登记。 */
+function isTerminalFindingCode(code: string): code is TerminalFinding['code'] {
+  return TERMINAL_FINDING_CODE_SET.has(code)
+}
+
+/**
+ * 校验并收窄布局的端子失败项：PDIR-G 只接受登记过的分类。
+ * @param findings - 布局给出的端子失败项（分类是裸字符串）。
+ * @returns 带登记分类的端子失败项。
+ * @throws FigureSolverError 分类未登记时。
+ */
+function toTerminalFindings(
+  findings: readonly { readonly code: string; readonly message: string }[],
+): TerminalFinding[] {
+  return findings.map((finding) => {
+    if (!isTerminalFindingCode(finding.code)) {
+      throw new FigureSolverError('layout-invalid', `布局给出了未登记的端子检查分类 ${finding.code}`)
+    }
+    return { code: finding.code, message: finding.message }
+  })
+}
+
 /**
  * 把图型布局转换为 Solver 合同要求的 {@link FigureLayout}。
  * @param layout - 图型布局。
@@ -550,6 +577,8 @@ export function toFigureLayout(layout: VectorLayout, refs: LayoutRefs): FigureLa
     heightMm: attached.layout.heightMm,
     elements: toGeometry(attached.layout.primitives, attached.refs),
     anchors: toAnchors(attached.layout.anchors, attached.refs),
-    ...(attached.layout.terminalFindings === undefined ? {} : { terminalFindings: attached.layout.terminalFindings }),
+    ...(attached.layout.terminalFindings === undefined
+      ? {}
+      : { terminalFindings: toTerminalFindings(attached.layout.terminalFindings) }),
   }
 }

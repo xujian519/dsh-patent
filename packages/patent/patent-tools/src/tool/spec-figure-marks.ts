@@ -76,6 +76,20 @@ type FigureLabel = {
 }
 
 /**
+ * Classify one figure label by the text between it and the previous label.
+ * @param first - whether this is the first label in the section.
+ * @param gap - text between the previous label and this one.
+ * @returns the label role.
+ */
+function figureLabelRole(first: boolean, gap: string): FigureLabel['role'] {
+  if (first) return 'entry'
+  if (RANGE_CONNECTOR.test(gap)) return 'range'
+  if (LIST_CONNECTOR.test(gap)) return 'list'
+  if (ENTRY_SEPARATOR.test(gap)) return 'entry'
+  return 'reference'
+}
+
+/**
  * Parse the drawing-description entries (`图N为…`, `图N：…`, `图1，图2…`, `图1至图3…`).
  * A figure label followed by a separator opens a new entry, a label that closes a
  * range (`至`/`到`/`-`/`—`/`~`/`～`) adds every number up to it, and any other
@@ -96,15 +110,7 @@ export function drawingEntries(section: string): DrawingEntry[] {
     const start = match.index
     const end = start + match[0].length
     const gap = section.slice(labelEnd, start)
-    const role: FigureLabel['role'] = labels.length === 0
-      ? 'entry'
-      : RANGE_CONNECTOR.test(gap)
-        ? 'range'
-        : LIST_CONNECTOR.test(gap)
-          ? 'list'
-          : ENTRY_SEPARATOR.test(gap)
-            ? 'entry'
-            : 'reference'
+    const role = figureLabelRole(labels.length === 0, gap)
     labels.push({ number, start, end, role })
     labelEnd = end
   }

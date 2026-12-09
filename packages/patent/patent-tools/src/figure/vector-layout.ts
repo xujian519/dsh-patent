@@ -12,7 +12,6 @@
 import type { Geometry } from '@deepseek-ai/dsh-patent-core'
 import { escapeXmlAttribute, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
-import type { TerminalFinding } from './solver/terminal.ts'
 
 /** 布局图元归属：按图型输入顺序索引，Solver 提供方解析为 branded id。 */
 export type LayoutOwnerKey =
@@ -98,7 +97,10 @@ export type VectorLayout = {
   /** 图型直接给出的部件锚点；旧 SVG 通路忽略。 */
   readonly anchors?: readonly LayoutAnchor[]
   /** 端子检查失败项；旧 SVG 通路转成生成警告，Solver 通路交给验收记录。 */
-  readonly terminalFindings?: readonly TerminalFinding[]
+  readonly terminalFindings?: readonly {
+    readonly code: string
+    readonly message: string
+  }[]
 }
 
 /** 拼入开标签的属性片段；缺省或空白时返回空串。 */

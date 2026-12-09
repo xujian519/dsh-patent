@@ -239,7 +239,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'declaredArgsMatch', 'defaultPatentRules', 'deliveryEvidence', 'deliveryGateMissing', 'designRules',
     'disclosureRules', 'evaluateDualRule', 'evaluateRule', 'evaluateText', 'evi011GuardConditionFields',
     'groupByAction', 'hasNegationContext', 'infringementRules', 'invalidationRules', 'inventivenessRules',
-    'isDualInputCheck', 'isGateCheckType', 'isRuleAction', 'jsonRecord', 'loadActivationOverrides',
+    'isDualInputCheck', 'isGateCheckType', 'isRuleAction', 'jsonRecord', 'loadActivationOverrides', 'loadElectricalRuleSet',
     'loadPatentComplianceRuleSet', 'loadPatentElectricalRuleSet', 'loadPatentFullRuleSet', 'loadRulePack',
     'loadRuleSetDir', 'loadRuleSetFromFile', 'loadSynonymsAsset', 'matchKeyword', 'mergeRuleSets', 'noveltyRules',
     'parseRulePackManifest', 'parseRuleSetFromYaml', 'parseSynonyms', 'patentAssetDir', 'patentCaseDomains',

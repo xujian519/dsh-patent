@@ -11588,7 +11588,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentAgent',
-    declaration: 'export interface PatentAgent {\n    session: Session;\n}',
+    declaration: 'export interface PatentAgent {\n    session: Session;\n    model?: {\n        current(): Readonly<{\n            provider: string;\n            model: string;\n        }> | undefined;\n    };\n}',
   },
   {
     name: 'PatentApprovalOutcome',
@@ -11608,7 +11608,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentModelPort',
-    declaration: 'export interface PatentModelPort {\n    stream(request: PatentModelRequest, signal?: AbortSignal): AsyncIterable<PatentModelEvent>;\n    route?: {\n        provider: string;\n        model: string;\n    };\n    bindSession?(sessionId: NonNullable<GenerateOptions[\'sessionId\']>): PatentModelPort;\n}',
+    declaration: 'export interface PatentModelPort {\n    stream(request: PatentModelRequest, signal?: AbortSignal): AsyncIterable<PatentModelEvent>;\n    route?: {\n        provider: string;\n        model: string;\n    };\n    bindSession?(sessionId: NonNullable<GenerateOptions[\'sessionId\']>): PatentModelPort;\n    withRoute?(route: {\n        provider: string;\n        model: string;\n    }): PatentModelPort;\n}',
   },
   {
     name: 'PatentModelRequest',

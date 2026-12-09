@@ -58,6 +58,7 @@ export function auditFilingDraft(draft: SpecDraft): SpecViolation[] {
     title: draft.meta.title,
     claims,
     abstract,
+    ...(draft.patentType === undefined ? {} : { patent_type: draft.patentType }),
     has_drawings: draft.figureFiles.length > 0,
     drawing_count: draft.figureFiles.length,
   })

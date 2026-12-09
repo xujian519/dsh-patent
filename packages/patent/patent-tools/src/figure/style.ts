@@ -16,6 +16,7 @@ import { contentDigest } from '@deepseek-ai/dsh-patent-core'
 import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { drawingTypeDefaults } from './drawing-type.ts'
 import type { DrawingTypeDefaults } from './drawing-type.ts'
+import { resolveDrawingType } from './registry.ts'
 import { officeProfile, TARGET_OFFICES } from './office-profile.ts'
 import type { TargetOffice } from './office-profile.ts'
 import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
@@ -717,13 +718,22 @@ function parseTerminalMetrics(
   }
 }
 
-/** 解析所级逐图型覆盖。 */
+/** 解析所级逐图型覆盖；键必须是已登记的图型 id，否则该覆盖永远不会生效。 */
 function parseTypes(value: unknown, file: string, prefix: string): NonNullable<StylePatch['types']> {
   const record = readRecord(value, file, prefix)
   const result: Record<string, StylePatch> = {}
   for (const [typeId, raw] of Object.entries(record)) {
     if (typeId.trim() === '') {
       throw new StyleError('style_invalid_value', file, prefix, '图型 id 不能为空')
+    }
+    const resolution = resolveDrawingType(typeId)
+    if (!resolution.ok) {
+      throw new StyleError(
+        'style_invalid_value',
+        file,
+        fieldPath(prefix, typeId),
+        `图型没有登记：${typeId}，该覆盖不会生效`,
+      )
     }
     const typePrefix = fieldPath(prefix, typeId)
     const typeRecord = readRecord(raw, file, typePrefix)

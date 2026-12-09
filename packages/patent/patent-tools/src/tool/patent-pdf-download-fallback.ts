@@ -30,7 +30,11 @@ export type PatsnapLookup = () => { createPatsnapChannel: () => PatsnapChannelSe
 export function createPatsnapFallbackResolver(lookup: PatsnapLookup): ResolveFallback {
   return async (requests: readonly FallbackRequest[], options): Promise<readonly FallbackLink[]> => {
     const channel = lookup()?.createPatsnapChannel()
-    if (channel === undefined) return []
+    // 没有通道不等于「查过但没有这个号」：如实报通道不可用，让工具把它记成通道级
+    // warning 并保留首次失败原因，而不是给每篇编造「PatSnap 未返回该号」。
+    if (channel === undefined) {
+      throw new Error('PatSnap 通道不可用（未配置 patentData 或缺少访问凭据）')
+    }
     const result = await channel.pdfLinks(requests.map(request => request.patent), options)
     const byNumber = new Map(result.items.map(item => [item.number, item]))
     return requests.map((request): FallbackLink => {

@@ -117,4 +117,26 @@ describe('resolveSvgViewport', () => {
     expect(viewport.widthMm).toBeUndefined()
     expect(viewport.viewportWidthMm).toBeCloseTo(40 * MM_PER_USER_UNIT, 10)
   })
+
+  it('无 viewBox 时只声明一边的画布尺寸', () => {
+    const widthOnly = resolveSvgViewport(tag('width="210mm"'))
+    expect(widthOnly.viewportWidthMm).toBe(210)
+    expect(widthOnly.viewportHeightMm).toBeUndefined()
+    const heightOnly = resolveSvgViewport(tag('height="297mm"'))
+    expect(heightOnly.viewportHeightMm).toBe(297)
+    expect(heightOnly.viewportWidthMm).toBeUndefined()
+  })
+
+  it('不把 stroke-width 当成画布宽度', () => {
+    // `\bwidth` 会命中 `stroke-width`；根元素先写线宽时画布尺寸会被线宽顶替。
+    const viewport = resolveSvgViewport(tag('stroke-width="0.25" width="210mm" height="297mm" viewBox="0 0 210 297"'))
+    expect(viewport.widthMm).toBe(210)
+    expect(viewport.heightMm).toBe(297)
+  })
+
+  it('属性用单引号时同样解析', () => {
+    const viewport = resolveSvgViewport(tag("width='210mm' height='297mm' viewBox='0 0 210 297'"))
+    expect(viewport.widthMm).toBe(210)
+    expect(viewport.viewBox).toEqual({ x: 0, y: 0, width: 210, height: 297 })
+  })
 })

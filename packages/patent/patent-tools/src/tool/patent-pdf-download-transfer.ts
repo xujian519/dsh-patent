@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { inspectPdfBody, isHtmlContentType, type PdfBodyFault } from '@deepseek-ai/dsh-patent-core'
-import { networkFetch, NetworkFetchError, parseRetryAfterHeader, type NetworkRetryOptions } from '@deepseek-ai/dsh-tool-literature'
+import { networkFetch, NetworkFetchError, parseRetryAfterHeader, type NetworkRetryOptions } from '@deepseek-ai/dsh-patent-core'
 import { GOOGLE_PATENTS_CHANNEL } from './internal/upstream-channel.ts'
 import type { FallbackLink, PatentDownloadItem, PatentPdfDownloadDeps } from './patent-pdf-download.ts'
 

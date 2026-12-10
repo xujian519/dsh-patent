@@ -21,12 +21,13 @@
  * coordinates a layout already fixed and perform no placement of their own.
  */
 
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import ts from 'typescript'
 
 const GATE = 'verify-patent-figure-renderers'
 const root = resolve(import.meta.dirname, '..')
+const FIGURE_DIR = 'packages/patent/patent-tools/src/figure'
 
 /**
  * Renderer adapters and their shared plumbing, keyed by repository-relative path
@@ -42,6 +43,31 @@ export const RENDERER_MODULES: Readonly<Record<string, string>> = {
   'packages/patent/patent-tools/src/figure/freecad-renderer.ts': 'freecad-techdraw: freecadcmd subprocess',
   'packages/patent/patent-tools/src/figure/subprocess-render.ts': 'shared subprocess plumbing for external renderers',
   'packages/patent/patent-tools/src/figure/inkscape-renderer.ts': 'inkscape subprocess: text-to-path and page export',
+}
+
+/**
+ * Renderer candidates on disk, found by file name: any `*renderer*.ts` under the
+ * figure directory. A rename or a new adapter therefore has to be registered in
+ * {@link RENDERER_MODULES}; the list may hold more (shared plumbing), never less.
+ * @returns repository-relative POSIX paths, sorted.
+ */
+export function discoverRendererModules(): string[] {
+  return (readdirSync(join(root, FIGURE_DIR), { recursive: true }) as string[])
+    .filter(name => name.endsWith('.ts') && /renderer/i.test(basename(name)))
+    .map(name => `${FIGURE_DIR}/${name.replaceAll('\\', '/')}`)
+    .sort()
+}
+
+/**
+ * @param discovered - renderer files found on disk.
+ * @param registered - the renderer list.
+ * @returns the discovered paths the list does not name.
+ */
+export function unregisteredRenderers(
+  discovered: readonly string[],
+  registered: Readonly<Record<string, string>>,
+): string[] {
+  return discovered.filter(file => !(file in registered))
 }
 
 /** One renderer position that decides geometry instead of serializing it. */
@@ -229,8 +255,13 @@ export function scanModules(read: (file: string) => string = file => readFileSyn
 /**
  * Scan the renderer adapters named in {@link RENDERER_MODULES} from disk.
  * @returns every violation found, in module-list order.
+ * @throws Error when a renderer-looking file on disk is missing from the list.
  */
 export function scanRepository(): RendererViolation[] {
+  const unregistered = unregisteredRenderers(discoverRendererModules(), RENDERER_MODULES)
+  if (unregistered.length > 0) {
+    throw new Error(`${GATE}: ${unregistered.join(', ')} look like renderers but are not in RENDERER_MODULES; register each with its role.`)
+  }
   return scanModules()
 }
 

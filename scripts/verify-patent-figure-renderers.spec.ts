@@ -9,9 +9,11 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   RENDERER_MODULES,
+  discoverRendererModules,
   findRendererViolations,
   scanModules,
   scanRepository,
+  unregisteredRenderers,
 } from './verify-patent-figure-renderers.ts'
 
 const renderer = 'packages/patent/patent-tools/src/figure/vector-layout.ts'
@@ -30,7 +32,22 @@ describe('renderer corpus', () => {
     expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/vector-figure.ts']).toContain('svg-emitter')
     expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/graphviz-renderer.ts']).toContain('graphviz')
     expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/freecad-renderer.ts']).toContain('freecad-techdraw')
-    expect(Object.keys(RENDERER_MODULES)).toHaveLength(8)
+  })
+
+  it('discovers every renderer file on disk by its name', () => {
+    const discovered = discoverRendererModules()
+    expect(discovered).toContain('packages/patent/patent-tools/src/figure/graphviz-renderer.ts')
+    expect(discovered.every(file => file.endsWith('.ts'))).toBe(true)
+  })
+
+  it('accepts the discovered renderers as registered', () => {
+    // 清单可以多于发现集（共享管线不在命名约定内），但不能少。
+    expect(unregisteredRenderers(discoverRendererModules(), RENDERER_MODULES)).toEqual([])
+  })
+
+  it('rejects a renderer on disk that the list does not name', () => {
+    const candidate = 'packages/patent/patent-tools/src/figure/new-renderer.ts'
+    expect(unregisteredRenderers([candidate], RENDERER_MODULES)).toEqual([candidate])
   })
 
   it('finds every listed file non-empty', () => {

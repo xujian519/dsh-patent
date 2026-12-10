@@ -195,7 +195,7 @@ function parseLegacyFigureInput(record: Record<string, unknown>): LegacyFigureIn
   if (svg !== undefined && typeof svg !== 'string') {
     throw new FigureCapabilityError('content-mismatch', 'legacy inputContent.svg 必须是字符串')
   }
-  const textClearanceMm = optionalPositiveNumber(record['textClearanceMm'], 'textClearanceMm')
+  const textClearanceMm = optionalNonNegativeNumber(record['textClearanceMm'], 'textClearanceMm')
   const minFontMm = optionalPositiveNumber(record['minFontMm'], 'minFontMm')
   const numerals = parseNumerals(record['numerals'])
   return {
@@ -217,6 +217,22 @@ function optionalPositiveNumber(value: unknown, field: string): number | undefin
   if (value === undefined) return undefined
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw new FigureCapabilityError('content-mismatch', `legacy inputContent.${field} 必须是正数`)
+  }
+  return value
+}
+
+/**
+ * 校验可选的非负数值字段。标号净距 0 表示关闭该判据（与生成侧
+ * `text_clearance_mm: 0` 一致），不能按正数拒绝，否则记了 0 的图无法复核。
+ * @param value - 候选值。
+ * @param field - 字段名。
+ * @returns 数值或 undefined。
+ * @throws FigureCapabilityError 值不是非负数。
+ */
+function optionalNonNegativeNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new FigureCapabilityError('content-mismatch', `legacy inputContent.${field} 必须是非负数`)
   }
   return value
 }

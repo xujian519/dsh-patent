@@ -47,6 +47,46 @@ export const DRAFT_REVIEW_CATEGORY_LABELS: Readonly<Record<DraftReviewCategory, 
   amendment: '修改依据',
 }
 
+/** 模型对一条已消失历史 finding 的处置结果。 */
+export const DRAFT_REVIEW_DISPOSITION_OUTCOMES = ['resolved', 'dismissed'] as const
+
+/** 处置结果：模型确认已修复，或模型判定不该改。 */
+export type DraftReviewDispositionOutcome = (typeof DRAFT_REVIEW_DISPOSITION_OUTCOMES)[number]
+
+/** 模型驳回的允许理由。 */
+export const DRAFT_REVIEW_DISMISSAL_REASONS = [
+  'not-a-defect',
+  'beyond-scope',
+  'client-strategy',
+  'evidence-insufficient',
+] as const
+
+/** 模型驳回理由。 */
+export type DraftReviewDismissalReason = (typeof DRAFT_REVIEW_DISMISSAL_REASONS)[number]
+
+/** 模型驳回理由的中文名称；报告与修订账本共用。 */
+export const DRAFT_REVIEW_DISMISSAL_REASON_LABELS: Readonly<Record<DraftReviewDismissalReason, string>> = {
+  'not-a-defect': '不构成缺陷',
+  'beyond-scope': '超出当前范围',
+  'client-strategy': '客户策略',
+  'evidence-insufficient': '证据不足',
+}
+
+/**
+ * 模型对一条已消失历史 finding 的处置。
+ *
+ * 这是模型处置，不是人工决定；`resolved` 表示模型确认修复，`dismissed` 表示
+ * 模型判定不该改并给出理由。
+ */
+export type DraftReviewDisposition = {
+  findingId: string
+  outcome: DraftReviewDispositionOutcome
+  /** outcome=dismissed 时必填；resolved 时禁止出现。 */
+  reason?: DraftReviewDismissalReason
+  /** 可选补充说明，trim 后最多 500 个 Unicode 码点。 */
+  note?: string
+}
+
 /** 一条可路由的争议点。 */
 export type DraftReviewDispute = {
   /** 审查口径。 */

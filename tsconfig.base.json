@@ -43,6 +43,8 @@
       "@deepseek-ai/dsh-client-ui-entry-customization/src/*": ["./packages/client/ui-entry-customization/src/*"],
       // The persisted data implementation classes live behind the package's ./src/* export; tests import them without widening the plugin root.
       "@deepseek-ai/dsh-session-data-persisted/src/*": ["./packages/session/session-data-persisted/src/*"],
+      // The defect-eval script imports patent-tools source modules that the package entry does not export.
+      "@deepseek-ai/dsh-patent-tools/src/*": ["./packages/patent/patent-tools/src/*"],
       "@deepseek-ai/dsh-im-bundle": ["./packages/experimental/im-bundle/src/index.ts"],
       "@deepseek-ai/dsh-im-bundle/src/*": ["./packages/experimental/im-bundle/src/*"],
       "@deepseek-ai/dsh-im": ["./packages/experimental/im/src/index.ts"],

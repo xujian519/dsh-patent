@@ -154,6 +154,14 @@ export function appendWorkflowRunEvents(
  * the caller injects their contracts and handlers through the run options, and
  * a manifest declaring one of them fails the unknown-atom check before any
  * stage executes.
+ *
+ * The built-in `draft-quality-ledger` folds the five gate verdicts into a matrix
+ * with a 0–100 scalar and a four-level readiness (`checks-clear`,
+ * `revision-required`, `blocking-follow-up`, `undetermined`); the readiness line
+ * is the summary's second line and mirrors the `legal-gaps` block/warn
+ * severities, not a legal filing conclusion. A revision-ledger entry clears only
+ * when the model marks it resolved; dismissed and unclassified entries keep the
+ * revision gate open for human review.
  */
 export class PatentWorkflow extends Service {
   static Config: z<Config> = Config

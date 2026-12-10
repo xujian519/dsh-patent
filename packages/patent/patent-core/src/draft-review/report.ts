@@ -9,11 +9,21 @@ import type { RetrySignal } from '../workflow/types.ts'
 import type { CheckedDispute } from './parse.ts'
 import {
   DRAFT_REVIEW_CATEGORY_LABELS,
+  DRAFT_REVIEW_DISMISSAL_REASON_LABELS,
   draftReviewGapId,
   type DraftReviewDispute,
+  type DraftReviewDisposition,
   type DraftReviewRecommendation,
   type DraftReviewResult,
 } from './types.ts'
+
+/** 报告附加的模型处置信息。 */
+export type DraftReviewReportExtras = {
+  /** 本轮接受的合法处置。 */
+  dispositions?: readonly DraftReviewDisposition[]
+  /** 处置解析警告；最多由解析器截断到 20 条加一条汇总。 */
+  warnings?: readonly string[]
+}
 
 /** 建议动作的中文名称。 */
 const RECOMMENDATION_LABELS: Readonly<Record<DraftReviewRecommendation, string>> = {
@@ -36,13 +46,26 @@ function renderLocation(dispute: DraftReviewDispute, source: CheckedDispute['anc
   return parts.join('；')
 }
 
+/** 渲染一条模型处置。 */
+function renderDisposition(disposition: DraftReviewDisposition): string {
+  const note = disposition.note === undefined ? '' : `；说明：${disposition.note}`
+  if (disposition.outcome === 'resolved') return `- ${disposition.findingId}：模型确认修复${note}`
+  const reason = disposition.reason === undefined ? '未注明' : DRAFT_REVIEW_DISMISSAL_REASON_LABELS[disposition.reason]
+  return `- ${disposition.findingId}：模型驳回（理由：${reason}${note}）`
+}
+
 /**
  * 渲染争议点报告。
  * @param checked - 已复核锚点的争议点。
  * @param notes - 模型给出的补充说明；缺省为空串。
+ * @param extras - 本轮模型处置与处置警告。
  * @returns 中文报告。
  */
-export function renderDraftReviewReport(checked: readonly CheckedDispute[], notes: string): string {
+export function renderDraftReviewReport(
+  checked: readonly CheckedDispute[],
+  notes: string,
+  extras: DraftReviewReportExtras = {},
+): string {
   const actionable = checked.filter(item => item.dispute.recommendation !== 'none')
   const passed = actionable.length === 0
   const lines = [
@@ -55,6 +78,15 @@ export function renderDraftReviewReport(checked: readonly CheckedDispute[], note
     )
   }
   lines.push('说明：本报告来自模型换位审查，只列争议点与建议，不替代审查意见或人工复核。')
+  lines.push('限制说明：dispositions 只接受上一轮复核清单中列出的 findingId；未列出的条目消失时记未分类销账，不默认已修复。')
+  if (extras.dispositions !== undefined && extras.dispositions.length > 0) {
+    lines.push('模型处置（本轮不再出现的历史条目）：')
+    for (const disposition of extras.dispositions) lines.push(renderDisposition(disposition))
+  }
+  if (extras.warnings !== undefined && extras.warnings.length > 0) {
+    lines.push('处置警告：')
+    for (const warning of extras.warnings) lines.push(`- ${warning}`)
+  }
   if (notes !== '') lines.push(`审查说明：${notes}`)
   return lines.join('\n')
 }
@@ -63,15 +95,17 @@ export function renderDraftReviewReport(checked: readonly CheckedDispute[], note
  * 构造审查结果：报告、判定与结构化争议点一次产出。
  * @param checked - 已复核锚点的争议点。
  * @param notes - 模型给出的补充说明；缺省为空串。
+ * @param extras - 本轮模型处置与处置警告。
  * @returns 完整业务输出。
  */
 export function buildDraftReviewResult(
   checked: readonly CheckedDispute[],
   notes: string,
+  extras: DraftReviewReportExtras = {},
 ): DraftReviewResult {
   const disputes = checked.map(item => item.dispute)
   return {
-    draft_review_report: renderDraftReviewReport(checked, notes),
+    draft_review_report: renderDraftReviewReport(checked, notes, extras),
     draft_review_passed: disputes.every(dispute => dispute.recommendation === 'none'),
     draft_review_disputes: disputes,
   }

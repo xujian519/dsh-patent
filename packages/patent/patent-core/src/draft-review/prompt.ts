@@ -7,10 +7,12 @@
 
 import { dataBlock, withStageWritingSkills } from '../prompt-hygiene.ts'
 import type { StageProvider } from '../types.ts'
-import { draftReviewFindingLocator } from './findings.ts'
+import { draftReviewFindingLocator, groupPriorFindings, type DraftReviewPriorFindingGroup } from './findings.ts'
 import {
   DRAFT_REVIEW_CATEGORIES,
   DRAFT_REVIEW_CATEGORY_LABELS,
+  DRAFT_REVIEW_DISMISSAL_REASONS,
+  DRAFT_REVIEW_DISPOSITION_OUTCOMES,
   DRAFT_REVIEW_PROVISIONS,
   DRAFT_REVIEW_RECOMMENDATIONS,
   type DraftReviewCategory,
@@ -53,6 +55,20 @@ export const DRAFT_REVIEW_SCHEMA = {
         required: ['category', 'recommendation'],
       },
     },
+    dispositions: {
+      type: 'array',
+      description: '上一轮复核清单中本轮不再出现的条目；只接受清单里列出的 findingId',
+      items: {
+        type: 'object',
+        properties: {
+          findingId: { type: 'string', description: '上一轮复核清单中的稳定 findingId' },
+          outcome: { type: 'string', enum: DRAFT_REVIEW_DISPOSITION_OUTCOMES, description: '模型确认修复，或模型判定不该改' },
+          reason: { type: 'string', enum: DRAFT_REVIEW_DISMISSAL_REASONS, description: 'outcome=dismissed 时必填；resolved 时不得出现' },
+          note: { type: 'string', description: '可选补充说明，最多 500 个字符' },
+        },
+        required: ['findingId', 'outcome'],
+      },
+    },
     notes: { type: 'string', description: '审查说明（可选，不得包含推理过程）' },
   },
   required: ['disputes'],
@@ -70,12 +86,11 @@ export type DraftReviewPromptLimits = {
   priorArtLimit: number
 }
 
-/** 修订轮逐条复核清单的条目上限；超出时截断并报告未列示数，避免长清单糊掉正文。 */
-const PRIOR_FINDINGS_LIMIT = 12
-
-/** 把一条未销账 finding 渲染成复核清单一行。 */
-function renderPriorFinding(dispute: DraftReviewDispute): string {
-  return `- [${DRAFT_REVIEW_CATEGORY_LABELS[dispute.category]}] ${dispute.provision} — ${draftReviewFindingLocator(dispute)}：${dispute.recommendation}`
+/** 把一组未销账 finding 渲染成复核清单一行。 */
+function renderPriorFinding(group: DraftReviewPriorFindingGroup): string {
+  const { dispute, findingId, count } = group
+  const duplicate = count > 1 ? `（同类同定位 ${String(count)} 条）` : ''
+  return `- [${findingId}] [${DRAFT_REVIEW_CATEGORY_LABELS[dispute.category]}] ${dispute.provision} — ${draftReviewFindingLocator(dispute)}：${dispute.recommendation}${duplicate}`
 }
 
 /**
@@ -85,14 +100,16 @@ function renderPriorFinding(dispute: DraftReviewDispute): string {
  */
 export function renderPriorFindingsBlock(disputes: readonly DraftReviewDispute[]): string {
   if (disputes.length === 0) return ''
-  const listed = disputes.slice(0, PRIOR_FINDINGS_LIMIT).map(renderPriorFinding)
-  if (disputes.length > PRIOR_FINDINGS_LIMIT) {
-    listed.push(`- …另有 ${String(disputes.length - PRIOR_FINDINGS_LIMIT)} 项未列示，同样需逐条复核。`)
+  const { groups, omittedFindings } = groupPriorFindings(disputes)
+  const listed = groups.map(renderPriorFinding)
+  if (omittedFindings > 0) {
+    listed.push(`- …另有 ${String(omittedFindings)} 项未列示，同样需逐条复核。`)
   }
   return [
     `【上一轮审查未销账条目（${String(disputes.length)} 项）：改稿后逐条复核】`,
     ...listed,
-    '- 已解决的条目不要再列；仍未解决的保留原口径并按当前稿重新定位；',
+    '- 已解决的条目不要再列；本轮不再出现的历史条目，用 dispositions 声明 findingId 与 outcome；仍未解决的保留原口径并按当前稿重新定位；',
+    '- dispositions 只接受上面列出的 findingId。resolved 表示模型确认已修复；dismissed 表示模型判定不该改，reason 必填且 resolved 不得带 reason；',
   ].join('\n')
 }
 
@@ -143,6 +160,6 @@ export function buildDraftReviewPrompt(
     '【说明书】',
     dataBlock(input.specification.slice(0, limits.specificationLimit)),
     '',
-    '请严格输出 JSON：disputes 为争议点数组（category、recommendation、可选 claimNumber/featureId/anchor），notes 为审查说明。',
+    '请严格输出 JSON：disputes 为争议点数组（category、recommendation、可选 claimNumber/featureId/anchor），dispositions 为上一轮清单中本轮不再出现的条目（findingId、outcome、可选 reason/note），notes 为审查说明。',
   ].filter(line => line !== '').join('\n'), provider, 'draft_review')
 }

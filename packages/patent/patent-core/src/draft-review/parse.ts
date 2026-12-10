@@ -9,10 +9,15 @@ import { locateQuote } from '../anchor/index.ts'
 import { isJsonRecord, readJsonString } from '../llm-json.ts'
 import {
   DRAFT_REVIEW_CATEGORIES,
+  DRAFT_REVIEW_DISMISSAL_REASONS,
+  DRAFT_REVIEW_DISPOSITION_OUTCOMES,
   DRAFT_REVIEW_PROVISIONS,
   DRAFT_REVIEW_RECOMMENDATIONS,
   type DraftReviewCategory,
   type DraftReviewDispute,
+  type DraftReviewDisposition,
+  type DraftReviewDispositionOutcome,
+  type DraftReviewDismissalReason,
   type DraftReviewInput,
   type DraftReviewRecommendation,
 } from './types.ts'
@@ -137,4 +142,117 @@ export function buildCheckedDisputes(
     checked.push({ dispute, ...(anchorSource !== undefined ? { anchorSource } : {}) })
   }
   return { ok: true, disputes: checked }
+}
+
+/** 处置解析结果：合法处置与逐项警告。 */
+export type DispositionsRead = {
+  dispositions: DraftReviewDisposition[]
+  warnings: string[]
+}
+
+/** 保留的处置警告上限；剩余项汇总成一条。 */
+const MAX_DISPOSITION_WARNINGS = 20
+
+/** note 的 Unicode 码点上限。 */
+const MAX_NOTE_CODE_POINTS = 500
+
+/**
+ * 宽容解析模型给出的 dispositions。
+ *
+ * 非法、未知 id、重复或与当前可执行争议点冲突的处置只产生 warning，不拖垮整轮
+ * 争议点审查。只接受 `allowedIds`（提示词实际列出的 finding id）中的 id。
+ * @param value - 模型输出的 `dispositions`。
+ * @param allowedIds - 上一轮复核清单列出的 finding id。
+ * @param currentFindingIds - 本轮 actionable 争议点的 finding id。
+ * @returns 合法处置与警告；警告最多 20 条，剩余汇总。
+ */
+export function readDispositions(
+  value: unknown,
+  allowedIds: ReadonlySet<string>,
+  currentFindingIds: ReadonlySet<string>,
+): DispositionsRead {
+  if (value === undefined) return { dispositions: [], warnings: [] }
+  if (!Array.isArray(value)) {
+    return { dispositions: [], warnings: ['dispositions 不是数组；本轮处置未入账'] }
+  }
+  const dispositions: DraftReviewDisposition[] = []
+  const warnings: string[] = []
+  const seen = new Set<string>()
+  let omittedWarnings = 0
+  const warn = (message: string): void => {
+    if (warnings.length < MAX_DISPOSITION_WARNINGS) warnings.push(message)
+    else omittedWarnings += 1
+  }
+  value.forEach((item, index) => {
+    const where = `dispositions 第 ${String(index + 1)} 项`
+    if (!isJsonRecord(item)) {
+      warn(`${where} 不是对象`)
+      return
+    }
+    const findingId = readJsonString(item['findingId'])
+    if (findingId === undefined) {
+      warn(`${where} 的 findingId 必须是非空字符串`)
+      return
+    }
+    if (!allowedIds.has(findingId)) {
+      warn(`${where} 的 findingId 不在上一轮复核清单中：${findingId}`)
+      return
+    }
+    if (currentFindingIds.has(findingId)) {
+      warn(`${where} 的 findingId 与本轮可执行争议点冲突：${findingId}`)
+      return
+    }
+    if (seen.has(findingId)) {
+      warn(`${where} 的 findingId 重复：${findingId}`)
+      return
+    }
+    const outcome = readJsonString(item['outcome'])
+    if (outcome === undefined || !(DRAFT_REVIEW_DISPOSITION_OUTCOMES as readonly string[]).includes(outcome)) {
+      warn(`${where} 的 outcome 必须是 ${DRAFT_REVIEW_DISPOSITION_OUTCOMES.join(' / ')} 之一`)
+      return
+    }
+    const rawReason = item['reason']
+    let reason: DraftReviewDismissalReason | undefined
+    if (rawReason !== undefined) {
+      const parsedReason = readJsonString(rawReason)
+      if (parsedReason === undefined || !(DRAFT_REVIEW_DISMISSAL_REASONS as readonly string[]).includes(parsedReason)) {
+        warn(`${where} 的 reason 必须是 ${DRAFT_REVIEW_DISMISSAL_REASONS.join(' / ')} 之一`)
+        return
+      }
+      reason = parsedReason as DraftReviewDismissalReason
+    }
+    if (outcome === 'dismissed' && reason === undefined) {
+      warn(`${where} 的 outcome=dismissed 必须给 reason`)
+      return
+    }
+    if (outcome === 'resolved' && reason !== undefined) {
+      warn(`${where} 的 outcome=resolved 禁止带 reason`)
+      return
+    }
+    const rawNote = item['note']
+    let note: string | undefined
+    if (rawNote !== undefined) {
+      if (typeof rawNote !== 'string') {
+        warn(`${where} 的 note 必须是字符串`)
+        return
+      }
+      const trimmed = rawNote.trim()
+      if (trimmed !== '') {
+        if (Array.from(trimmed).length > MAX_NOTE_CODE_POINTS) {
+          warn(`${where} 的 note 超过 ${String(MAX_NOTE_CODE_POINTS)} 个字符`)
+          return
+        }
+        note = trimmed
+      }
+    }
+    dispositions.push({
+      findingId,
+      outcome: outcome as DraftReviewDispositionOutcome,
+      ...(reason === undefined ? {} : { reason }),
+      ...(note === undefined ? {} : { note }),
+    })
+    seen.add(findingId)
+  })
+  if (omittedWarnings > 0) warnings.push(`另有 ${String(omittedWarnings)} 项处置警告未列示`)
+  return { dispositions, warnings }
 }

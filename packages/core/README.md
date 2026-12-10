@@ -26,6 +26,7 @@ Use the core packages to build or extend an agent that records durable session h
 |---|---|---|
 | [`scope/`](scope/README.md) | Scoped registration and event routing that isolate one agent's contributions | library — no ctx key |
 | [`session/`](session/README.md) | Session definitions: event and header types, the `Session` and `SessionStore` interfaces, type guards, validators, and pure functions | library — no ctx key |
+| [`session-data/`](session-data/README.md) | Session data views behind `ctx.sessions`: header, inherited cut, event log, incremental state evaluation, and fork at an event | library — no ctx key |
 | [`session-store/`](session-store/README.md) | The session store: creates, forks, and flushes live sessions, whose append-only event logs every agent's history derives from | `ctx.sessions` |
 | [`system-prompt/`](system-prompt/README.md) | System-prompt assembly from ordered sections, tool schemas, and variables | `ctx.systemPrompt` |
 | [`prompt-cache/`](prompt-cache/README.md) | Prompt-prefix cache for `SystemPrompt.assemble()`, so later assemblies reuse a session's stable-prefix sections | `ctx.promptCache` |

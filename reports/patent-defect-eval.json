@@ -1,0 +1,879 @@
+{
+  "corpus": "scripts/fixtures/patent-defect-corpus/subset.jsonl",
+  "ruleSet": "scripts/fixtures/patent-defect-corpus/rules.json",
+  "metrics": {
+    "caseCount": 36,
+    "cleanCaseCount": 10,
+    "expectationCount": 30,
+    "tp": 30,
+    "fp": 0,
+    "fn": 0,
+    "unassessedExpectations": 0,
+    "unassessedGateCount": 0,
+    "errorMisses": 0,
+    "downgrades": 0,
+    "upgrades": 0,
+    "cleanFpTotal": 0,
+    "cleanFpAverage": 0,
+    "recall": 1,
+    "precision": 1,
+    "fpShare": 0
+  },
+  "gates": [
+    {
+      "gate": "spec-check",
+      "cases": 27,
+      "tp": 21,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0
+    },
+    {
+      "gate": "figure-consistency",
+      "cases": 19,
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0
+    }
+  ],
+  "cases": [
+    {
+      "id": "clean-001",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-002",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-003",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-004",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-005",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-006",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-007",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-008",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-009",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "not_applicable",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "clean-010",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        },
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-001",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-002",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-004",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-005",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-006",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-007",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-008",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-009",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-010",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-011",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-012",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-013",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-014",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-015",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-016",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-017",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-spec-019",
+      "gates": [
+        {
+          "gate": "spec-check",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-001",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-002",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-003",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-004",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-005",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-006",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-007",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-008",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    },
+    {
+      "id": "def-fig-009",
+      "gates": [
+        {
+          "gate": "figure-consistency",
+          "status": "assessed",
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "unassessedExpectations": 0
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "unassessedExpectations": 0,
+      "errorMisses": 0,
+      "downgrades": 0,
+      "upgrades": 0,
+      "unmatched": []
+    }
+  ],
+  "knownIssues": []
+}

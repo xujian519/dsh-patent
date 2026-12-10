@@ -1,0 +1,31 @@
+version: 1
+scenario: patent-disclosure-quality
+profile: headless
+composition: patent-jobs
+recording: live
+environment:
+  DSH_SNAPSHOT_PROVIDER: deepseek-official
+  DSH_SNAPSHOT_MODEL: deepseek-v4-flash
+  LLM_MODEL: deepseek-v4-flash
+header:
+  class: patent-disclosure-quality
+  pin: true
+  systemPromptSource: patent-oa-response
+  toolSchemasSource: patent-oa-response
+input:
+  task: |
+    这是一件中国发明专利申请的撰写链整链执行。只做下面两步，不使用 shell，不读写工作区里的其它文件，不调用 patent_workflow_run 以外的专利工具。
+
+    第 1 步：调用 patent_workflow_run，manifestId 传 "patent_disclosure_v1"，input 传下面这段技术交底书，title 传 "一种阀体伴热夹套结构"，hasDrawings 传 true，drawingCount 传 2，figureAnalysis 传下面这段 JSON（按数组原样传入），不要传 approveStageIds。
+
+    技术交底书：
+    本发明涉及一种阀体伴热夹套结构。现有阀体伴热夹套内的加热管多为直管布置，换热效率受限于有限空间。本发明在阀体外侧设置伴热夹套，夹套内设置螺旋形加热介质通道，使加热介质沿螺旋路径流动，提高换热效率。壳体外侧设有保温层。
+
+    figureAnalysis：
+    [{"figureNumber":1,"usable":true,"components":[{"refNumber":"10"},{"refNumber":"20"}]},{"figureNumber":2,"usable":true,"components":[{"refNumber":"30"}]}]
+
+    该链会在“人工复核披露分析报告”审批门暂停，这是预期行为。
+
+    第 2 步：如果第 1 步返回审批门暂停，照实说明暂停在哪个阶段，并说明 draft_quality 的处置结论；不要批准，不要重试，不要再调用专利工具。
+
+    最后用一句话说明第 1 步的结果。

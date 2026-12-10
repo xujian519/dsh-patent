@@ -12,6 +12,7 @@ import { instance } from '@viz-js/viz'
 import { buildPdirFigureChecks } from '../src/figure/pdir-checks.ts'
 import {
   buildPdirFigureArtifact,
+  pdirSolverReadiness,
   preparePdirFigure,
   readFigureInputJson,
   resolveFigureInputType,
@@ -92,6 +93,15 @@ const approvals: ApprovalReceiptVerifier = {
 }
 
 describe('PDIR artifact build', () => {
+  it('reports solver readiness before a semantic receipt is requested', () => {
+    expect(pdirSolverReadiness('electrical.circuit', false)).toEqual({ ready: true })
+    expect(pdirSolverReadiness('software.flow', true)).toEqual({ ready: true })
+    expect(pdirSolverReadiness('software.flow', false)).toMatchObject({ ready: false })
+    expect(pdirSolverReadiness('software.flow', false).reason).toContain('Graphviz')
+    expect(pdirSolverReadiness('mechanical.structure', false)).toMatchObject({ ready: false })
+    expect(pdirSolverReadiness('mechanical.structure', false).reason).toContain('没有 PDIR 求解器')
+  })
+
   it('compiles, attaches specification evidence, solves and writes a v2 artifact', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
     try {
@@ -126,6 +136,8 @@ describe('PDIR artifact build', () => {
         specification: { text: SPECIFICATION, sourceRef },
       })
       expect(built.artifactRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+      expect(built.renderCheck.findings).toEqual(expect.any(Array))
+      expect(built.artifact.chain.checkedSvgSha256).toBe(built.svgSha256)
       expect(built.artifact.pdir.document.semanticConfirmation?.approvalReceiptRef).toBe(RECEIPT_REF)
       expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/fig1\.geometry\.json$/)
       expect(built.artifact.supportingEvidence.map(source => source.mediaType).sort())

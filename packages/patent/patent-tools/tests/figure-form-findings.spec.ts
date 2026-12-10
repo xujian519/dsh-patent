@@ -121,20 +121,36 @@ describe('figureFormFindings: 渲染与交付复核映射', () => {
     expect(findings[0]?.message).toContain('future-check')
   })
 
-  it('交付复核项按类别映射', () => {
+  it('交付复核项默认阻断，advisory 项降为提示', () => {
     const findings = figureFormFindings({
       figures: [figure({
         deliveryFindings: [
           { check: 'figure-photo', message: '图内含位图/照片' },
           { check: 'figure-wording', message: '图面含非必需注释' },
+          { check: 'figure-photo', message: '特殊情况下允许照片', advisory: true },
         ],
       })],
     })
-    expect(findings.map(entry => entry.rule)).toEqual([
-      'figure-delivery-photo',
-      'figure-delivery-wording',
+    expect(findings.map(entry => [entry.rule, entry.severity])).toEqual([
+      ['figure-delivery-photo', 'error'],
+      ['figure-delivery-wording', 'error'],
+      ['figure-delivery-photo', 'info'],
     ])
-    expect(findings.every(entry => entry.severity === 'warning')).toBe(true)
+  })
+
+  it('advisory 渲染项映射为提示，阻断项仍是 warning', () => {
+    const findings = figureFormFindings({
+      figures: [figure({
+        renderFindings: [
+          { check: 'text-clearance', message: '只量测，不判定', advisory: true },
+          { check: 'text-crossed-by-line', message: '标号被线条贯穿' },
+        ],
+      })],
+    })
+    expect(findings.map(entry => [entry.rule, entry.severity])).toEqual([
+      ['figure-render-text-clearance', 'info'],
+      ['figure-render-text-crossed', 'warning'],
+    ])
   })
 
   it('证据少于声明幅数时声明其余未评审', () => {

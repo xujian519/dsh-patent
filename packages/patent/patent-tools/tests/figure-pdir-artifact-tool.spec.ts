@@ -388,6 +388,36 @@ describe('build_pdir_figure_artifact tool', () => {
     }
   })
 
+  it('reports a graphviz figure as not ready when no layout renderer is wired', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      const inputPath = join(root, 'flow.input.json')
+      writeFileSync(inputPath, JSON.stringify({
+        figure_number: 1,
+        figure_type: 'flowchart',
+        numerals: { a: '1', b: '2' },
+        steps: [
+          { id: 'a', label: '开始', next: ['b'] },
+          { id: 'b', label: '结束', next: [] },
+        ],
+      }))
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+      })
+      const prepared = await tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: inputPath,
+      }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
+      expect(prepared.ready).toBe(false)
+      expect(prepared.issues.join('\n')).toContain('Graphviz')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('requires a semantic receipt for build and reports evidence gaps for prepare', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
     try {

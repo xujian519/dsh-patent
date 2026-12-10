@@ -138,23 +138,43 @@ describe('attachSpecificationEvidence', () => {
     expect(result.missing.map(item => item.kind).sort()).toEqual(['component', 'relation'])
   })
 
-  it('view/figure annotations borrow case-level evidence (known P2 debt)', () => {
-    const viewEvidence = evidence('壳体1与底座2固定连接。')
+  it('records a case-level evidence fallback instead of reporting it as a hit', () => {
     const result = attachSpecificationEvidence(pdir({
-      views: [view('view:fig-1', [viewEvidence])],
-      annotations: [
-        annotation('ann:component', { kind: 'component', viewId: 'view:fig-1' as ViewId, componentId: 'a' as ComponentId }),
-        annotation('ann:view', { kind: 'view', viewId: 'view:fig-1' as ViewId }),
-        annotation('ann:figure', { kind: 'figure', figureId: 'fig-1' as FigureId }),
-      ],
+      components: [component('a')],
+      views: [view('view:fig-1')],
+      annotations: [annotation('ann:figure', { kind: 'figure', figureId: 'fig-1' as FigureId })],
     }), { specification: SPEC, sourceRef: 'case:specification' })
-    // 已登记的 P2（S1-12）：视图与图级标注没有自身证据时借用案件级回退。
-    // 这里显式断言借用的是哪条证据，避免把回退误读成对象自身的命中。
-    expect(result.missing).toEqual([])
-    const [componentAnn, viewAnn, figureAnn] = result.pdir.figures[0]?.annotations ?? []
-    expect(componentAnn?.evidence.length).toBe(1)
-    expect(viewAnn?.evidence.length).toBe(1)
-    expect(figureAnn?.evidence[0]?.quote).toBe(componentAnn?.evidence[0]?.quote)
+    // 本图没有带证据的部件，视图与图级标注回退到抽取结果；回退仍是合法供给，
+    // 但必须留下 advisory：借用值不能读成对象自身的原文命中。
+    expect(result.missing.some(item => item.kind === 'component')).toBe(true)
+    expect(result.pdir.figures[0]?.views[0]?.evidence.length).toBeGreaterThan(0)
+    expect(result.issues.some(issue =>
+      issue.severity === 'advisory' && issue.message.includes('抽取结果中的部件') && issue.message.includes('借用'))).toBe(true)
+  })
+
+  it('rejects a specification source that conflicts with a compiled source', () => {
+    const base = pdir({ components: [component('a', '1')] })
+    const conflicting = {
+      ...base,
+      document: {
+        ...base.document,
+        sources: [{ ref: 'case:specification', sha256: 'b'.repeat(64), mediaType: 'text/plain' as const }],
+      },
+    }
+    expect(() => attachSpecificationEvidence(conflicting, {
+      specification: SPEC,
+      sourceRef: 'case:specification',
+    })).toThrow(/摘要或媒体类型不一致/u)
+  })
+
+  it('lists the specification source on the PDIR document', () => {
+    const result = attachSpecificationEvidence(pdir({}), {
+      specification: SPEC,
+      sourceRef: 'case:specification',
+    })
+    expect(result.pdir.document.sources.map(source => source.ref)).toEqual(['case:specification'])
+    expect(result.pdir.document.sources[0]?.sha256).toMatch(/^[0-9a-f]{64}$/u)
+    expect(result.pdir.document.sources[0]?.mediaType).toBe('text/plain')
   })
 
   it('keeps an existing view evidence when no component evidence is available', () => {

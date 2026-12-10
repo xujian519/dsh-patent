@@ -27,6 +27,7 @@ import { DOT_ENGINES } from '../figure/dot-builder.ts'
 import type { DotEngine } from '../figure/dot-builder.ts'
 import {
   buildPdirFigureArtifact,
+  pdirSolverReadiness,
   preparePdirFigure,
   readFigureInputJson,
   resolveFigureInputType,
@@ -318,16 +319,19 @@ export function createBuildPdirFigureArtifactTool(
       const missingEvidence = prepared.missing.map(item => item.label)
       const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
       const issues = prepared.issues.map(issue => issue.message)
+      // 求解能力也是可交付性的前提：没有 provider、或 Graphviz 图型缺宿主渲染器时，
+      // prepare 若报 ready，审批会签给一个必被 build 拒绝的输入。
+      const readiness = pdirSolverReadiness(typeId, deps.renderLayout !== undefined)
+      const solverIssues = readiness.reason === undefined ? issues : [...issues, readiness.reason]
       if (args.action === 'prepare') {
         return {
           action: 'prepare',
           figureId: String(prepared.figureId),
           figureNumber,
           semanticDigest: prepared.semanticDigest,
-          // `ready` 必须同时覆盖证据缺口与阻断级 PDIR 事项，否则审批会签给一个必被 build 拒绝的输入。
-          ready: prepared.missing.length === 0 && blockingIssues.length === 0,
+          ready: prepared.missing.length === 0 && blockingIssues.length === 0 && readiness.ready,
           missingEvidence,
-          issues,
+          issues: solverIssues,
         }
       }
       if (args.semantic_receipt_ref === undefined) {
@@ -393,7 +397,7 @@ export function createBuildPdirFigureArtifactTool(
         semanticDigest: built.semanticDigest,
         ready: true,
         missingEvidence: [],
-        issues,
+        issues: [...issues, ...built.warnings],
         artifactRef: built.artifactRef,
         svgPath: built.svgPath,
         svgSha256: built.svgSha256,

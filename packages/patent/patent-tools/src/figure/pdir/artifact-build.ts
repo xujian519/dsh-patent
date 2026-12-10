@@ -39,6 +39,8 @@ import { compilePdir, requirePdirPlugin } from './compile.ts'
 import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
+import { checkFigureRendering } from '../render-check.ts'
+import type { RenderCheckReport } from '../render-check.ts'
 import { solveFigure } from '../solver/solve.ts'
 import type { TerminalFinding } from '../solver/terminal.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
@@ -48,6 +50,40 @@ import { PatentToolError } from '../../error.ts'
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
 export const PDIR_ARTIFACT_ENGINE_VERSION = '1'
+
+/** 图型能否进入正式求解；`reason` 说明缺什么。 */
+export type PdirSolverReadiness = {
+  readonly ready: boolean
+  readonly reason?: string
+}
+
+/**
+ * 判断图型在当前部署下能否完成正式求解。
+ *
+ * 与 {@link buildPdirFigureArtifact} 的求解分支同源：内置 provider 直接可求解；
+ * Graphviz 图型还需要宿主注入布局渲染器；两者都没有的图型（如
+ * `mechanical.structure`）不能产出正式 artifact。prepare 用它让审批不签给一个
+ * 必被 build 拒绝的输入。
+ * @param typeId - 注册表规范图型 id。
+ * @param hasRenderLayout - 部署是否注入了 Graphviz json 布局渲染器。
+ * @returns 可求解性与缺失原因。
+ */
+export function pdirSolverReadiness(typeId: string, hasRenderLayout: boolean): PdirSolverReadiness {
+  if (layoutProviderFor(typeId) !== undefined) return { ready: true }
+  if (graphvizLayoutSourceFor(typeId) === undefined) {
+    return {
+      ready: false,
+      reason: `图型 ${typeId} 没有 PDIR 求解器；build 会拒绝正式构建`,
+    }
+  }
+  if (!hasRenderLayout) {
+    return {
+      ready: false,
+      reason: `图型 ${typeId} 需要宿主注入 Graphviz 布局渲染器；当前部署未接线，build 会拒绝正式构建`,
+    }
+  }
+  return { ready: true }
+}
 
 /** 准备阶段的输入。 */
 export type PreparePdirFigureInput = {
@@ -180,6 +216,8 @@ export type BuiltPdirFigureArtifact = {
   readonly inputPath: string
   readonly geometryPath: string
   readonly geometrySha256: string
+  /** 对交付 SVG 实跑的渲染复核；`chain.checkedSvgSha256` 指向此次复核的字节。 */
+  readonly renderCheck: RenderCheckReport
   /** 布局阶段不进入几何的诊断（如端子检查失败项）。 */
   readonly warnings: readonly string[]
 }
@@ -207,6 +245,9 @@ export async function buildPdirFigureArtifact(
   input: BuildPdirFigureArtifactInput,
 ): Promise<BuiltPdirFigureArtifact> {
   const prepared = preparePdirFigure(input)
+  // 求解能力先于证据检查：图型没有求解器时，补充证据也不会让它可交付，
+  // 错误应直指根因而不是先报一批无法补上的缺口。
+  const solver = resolveSolver(input.typeId, input.renderLayout)
   if (prepared.missing.length > 0) {
     throw new PatentToolError(
       'invalid_tool_input',
@@ -233,40 +274,23 @@ export async function buildPdirFigureArtifact(
   const approvals = { caseDir: input.caseDir, receiptRef: input.receiptRef, approvals: input.approvals }
   const approvedPdir = await approveSemanticPdir(prepared.pdir, approvals)
   const figure = requireFigure(approvedPdir, prepared.figureId)
-  const provider = layoutProviderFor(input.typeId)
-  let geometry: PdirGeometry
-  let terminalWarnings: readonly string[] = []
-  if (provider !== undefined) {
-    const solved = solveFigure(approvedPdir, prepared.figureId, provider)
-    geometry = solved.geometry
-    terminalWarnings = terminalFindingMessages(solved.terminalFindings)
-  } else {
-    const source = graphvizLayoutSourceFor(input.typeId)
-    if (source === undefined) {
-      throw new PatentToolError(
-        'invalid_tool_input',
-        `图型 ${input.typeId} 没有 PDIR 求解器；原始 DOT 与内置模板不支持正式 artifact`,
-        { tool: 'build_pdir_figure_artifact' },
-      )
-    }
-    const renderLayout = input.renderLayout
-    if (renderLayout === undefined) {
-      throw new PatentToolError(
-        'setup_required',
-        'Graphviz 图型需要宿主注入 json 布局渲染器；当前部署未接线',
-        { tool: 'build_pdir_figure_artifact' },
-      )
-    }
-    geometry = await solveGraphvizFigure(
-      approvedPdir,
-      prepared.figureId,
-      { fontName: input.fontName, ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }) },
-      dot => renderLayout(dot, input.dotEngine),
-    )
-  }
+  const { geometry, warnings: terminalWarnings } = await solvePdirGeometry(
+    approvedPdir,
+    prepared.figureId,
+    solver,
+    {
+      fontName: input.fontName,
+      ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
+      dotEngine: input.dotEngine,
+    },
+  )
 
   const svgText = renderPdirGeometry(geometry, figure, input.style.style)
   const svgSha256 = sha256Hex(svgText)
+  // 正式交付必须真的复核落版 SVG：`chain.checkedSvgSha256` 只有在复核读取过这些
+  // 字节时才成立，不能把 delivered 哈希复制过来充数。落版阶段已用同一安全检查
+  // 拒绝不安全结构，复核读到不可扫描的字节属于渲染器不变量漂移，按缺陷上抛。
+  const renderCheck = checkFigureRendering(svgText)
   const geometryText = canonicalJson(geometry)
   const geometrySha256 = sha256Hex(geometryText)
   const sourceDir = join(input.caseDir, 'figure-sources')
@@ -293,7 +317,7 @@ export async function buildPdirFigureArtifact(
 
   const engine: DrawingArtifactEngine = {
     renderer: engineRenderer(input.typeId),
-    ...(provider === undefined ? { flavor: 'wasm' as const } : {}),
+    ...(solver.kind === 'graphviz' ? { flavor: 'wasm' as const } : {}),
     version: PDIR_ARTIFACT_ENGINE_VERSION,
     environment: {
       fontFiles: [...input.fontFiles],
@@ -351,8 +375,68 @@ export async function buildPdirFigureArtifact(
     inputPath,
     geometryPath,
     geometrySha256,
+    renderCheck,
     warnings: terminalWarnings,
   }
+}
+
+/** 已接线的 PDIR 求解器。 */
+type PdirSolver =
+  | { readonly kind: 'builtin'; readonly provider: NonNullable<ReturnType<typeof layoutProviderFor>> }
+  | { readonly kind: 'graphviz'; readonly renderLayout: (dot: string, engine: string) => Promise<string> }
+
+/**
+ * 解析图型的求解器；不可求解时 fail loud。
+ * @param typeId - 注册表规范图型 id。
+ * @param renderLayout - 部署注入的 Graphviz 布局渲染器。
+ * @returns 已接线的求解器。
+ * @throws PatentToolError 图型没有求解器，或 Graphviz 渲染器未接线时。
+ */
+function resolveSolver(typeId: string, renderLayout: BuildPdirFigureArtifactInput['renderLayout']): PdirSolver {
+  const provider = layoutProviderFor(typeId)
+  if (provider !== undefined) return { kind: 'builtin', provider }
+  if (graphvizLayoutSourceFor(typeId) === undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `图型 ${typeId} 没有 PDIR 求解器；原始 DOT 与内置模板不支持正式 artifact`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  if (renderLayout === undefined) {
+    throw new PatentToolError(
+      'setup_required',
+      'Graphviz 图型需要宿主注入 json 布局渲染器；当前部署未接线',
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  return { kind: 'graphviz', renderLayout }
+}
+
+/**
+ * 按求解器求 PDIR-G，返回几何与布局阶段的诊断。
+ * @param pdir - 已审批的 PDIR-S。
+ * @param figureId - 图 id。
+ * @param solver - 已接线的求解器。
+ * @param options - 字体与布局引擎。
+ * @returns PDIR-G 与模型可见警告。
+ */
+async function solvePdirGeometry(
+  pdir: PdirSemantic,
+  figureId: FigureId,
+  solver: PdirSolver,
+  options: { readonly fontName: string; readonly fontPt?: number; readonly dotEngine: string },
+): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
+  if (solver.kind === 'builtin') {
+    const solved = solveFigure(pdir, figureId, solver.provider)
+    return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
+  }
+  const geometry = await solveGraphvizFigure(
+    pdir,
+    figureId,
+    { fontName: options.fontName, ...(options.fontPt === undefined ? {} : { fontPt: options.fontPt }) },
+    dot => solver.renderLayout(dot, options.dotEngine),
+  )
+  return { geometry, warnings: [] }
 }
 
 /** 按图型选择 artifact 的渲染器标识。 */

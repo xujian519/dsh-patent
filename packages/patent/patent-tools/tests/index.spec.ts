@@ -248,7 +248,7 @@ describe('patent-tools plugin wiring', () => {
         height: 1,
       }),
     })
-    publishWorkspace(ctx)
+    ctx.provide('sandboxPolicy', { workspaceRoot: temp })
     await ctx.plugin(tool, { workflowStageBudget: 32, figureIndexFile: indexFile, provider: 'p', model: 'm' })
     const imagePath = join(temp, 'fig1.png')
     await writeFile(imagePath, 'fake-image')
@@ -298,7 +298,7 @@ describe('patent-tools plugin wiring', () => {
         height: 1,
       }),
     })
-    publishWorkspace(ctx)
+    ctx.provide('sandboxPolicy', { workspaceRoot: temp })
     await ctx.plugin(tool, {
       workflowStageBudget: 32,
       figureAnalysisMode: 'two-step',

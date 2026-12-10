@@ -3740,7 +3740,7 @@ The media tool selects an image, video, or speech model through the provider sea
   "properties": {
     "image_path": {
       "type": "string",
-      "description": "附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）"
+      "description": "附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）"
     },
     "figure_number": {
       "type": "integer",
@@ -3972,17 +3972,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "ref_number": {
+                "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面一致）"
                 },
                 "name": {
                   "type": "string",
                   "description": "该标号的部件名称"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
-                "ref_number"
+                "refNumber"
               ]
             }
           }
@@ -4027,17 +4035,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "ref_number": {
+                "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面一致）"
                 },
                 "name": {
                   "type": "string",
                   "description": "该标号的部件名称"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
-                "ref_number"
+                "refNumber"
               ]
             }
           }
@@ -4144,7 +4160,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "figure_type": {
+        "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
         },
@@ -4155,17 +4171,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "ref_number": {
+              "refNumber": {
                 "type": "string",
                 "description": "附图标记号（与图面一致）"
               },
               "name": {
                 "type": "string",
                 "description": "该标号的部件名称"
+              },
+              "kind": {
+                "type": "string",
+                "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+              },
+              "description": {
+                "type": "string",
+                "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
               }
             },
             "required": [
-              "ref_number"
+              "refNumber"
             ]
           }
         }
@@ -4178,7 +4202,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "figure_type": {
+        "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
         },
@@ -4189,17 +4213,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "ref_number": {
+              "refNumber": {
                 "type": "string",
                 "description": "附图标记号（与图面一致）"
               },
               "name": {
                 "type": "string",
                 "description": "该标号的部件名称"
+              },
+              "kind": {
+                "type": "string",
+                "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+              },
+              "description": {
+                "type": "string",
+                "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
               }
             },
             "required": [
-              "ref_number"
+              "refNumber"
             ]
           }
         }

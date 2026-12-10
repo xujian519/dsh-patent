@@ -180,7 +180,14 @@ function resolveCase(caseId: string, workRoot: string | undefined, cwd: string):
       { tool: 'build_pdir_figure_artifact' },
     )
   }
-  return found.dir
+  // 共享解析器在无 workRoot 时把绝对路径或含分隔符的案号直接当路径；正式构建
+  // 只接受位于工作目录（或工作根）内的案卷，否则 artifact 会被写到任意位置。
+  const root = workRoot === undefined ? cwd : resolve(cwd, workRoot)
+  return resolveConfinedPath(found.dir, root, '案卷目录', message => new PatentToolError(
+    'invalid_tool_input',
+    message,
+    { tool: 'build_pdir_figure_artifact' },
+  ))
 }
 
 /** 取输入里的图号；缺失或非法时拒绝。 */
@@ -248,6 +255,51 @@ function assertSafeFigureStem(value: string): string {
     )
   }
   return value
+}
+
+/** 一次构建的体例、输出目录与文件名主干。 */
+type BuildTargets = {
+  readonly style: ReturnType<typeof resolveDrawingStyle>
+  readonly outputDir: string
+  readonly filename: string
+}
+
+/**
+ * 解析体例、输出目录与交付文件名主干。
+ * @param input - 已校验的参数与部署依赖。
+ * @returns 体例、输出目录与文件名主干。
+ * @throws PatentToolError 输出目录越界或文件名主干不合法时。
+ */
+async function resolveBuildTargets(input: {
+  readonly args: BuildPdirFigureArtifactToolInput
+  readonly deps: BuildPdirFigureArtifactDeps
+  readonly cwd: string
+  readonly office: TargetOffice
+  readonly typeId: string
+  readonly figureNumber: number
+  readonly caseStyleFile: string | undefined
+}): Promise<BuildTargets> {
+  const style = input.deps.config === undefined
+    ? resolveDrawingStyle({ office: input.office, typeId: input.typeId })
+    : await resolveConfiguredFigureStyle({
+      config: input.deps.config,
+      workspaceRoot: input.deps.workspaceRoot,
+      office: input.office,
+      typeId: input.typeId,
+      ...(input.caseStyleFile === undefined ? {} : { caseStyleFile: input.caseStyleFile }),
+    })
+  const outputDir = input.args.output_dir === undefined
+    ? resolveFigureWriteDir(input.deps, input.cwd, input.args.case_id, 'build_pdir_figure_artifact')
+    : resolveConfinedPath(input.args.output_dir, input.cwd, '输出目录', message => new PatentToolError(
+      'invalid_tool_input',
+      message,
+      { tool: 'build_pdir_figure_artifact' },
+    ))
+  return {
+    style,
+    outputDir,
+    filename: assertSafeFigureStem(input.args.filename ?? `fig${String(input.figureNumber)}`),
+  }
 }
 
 /**
@@ -351,23 +403,9 @@ export function createBuildPdirFigureArtifactTool(
       }
       const caseDir = resolveCase(args.case_id, deps.workRoot, cwd)
       const office = args.office ?? deps.targetOffice ?? 'cnipa'
-      const style = deps.config === undefined
-        ? resolveDrawingStyle({ office, typeId })
-        : await resolveConfiguredFigureStyle({
-          config: deps.config,
-          workspaceRoot: deps.workspaceRoot,
-          office,
-          typeId,
-          ...(caseStyleFile === undefined ? {} : { caseStyleFile }),
-        })
-      const outputDir = args.output_dir === undefined
-        ? resolveFigureWriteDir(deps, cwd, args.case_id, 'build_pdir_figure_artifact')
-        : resolveConfinedPath(args.output_dir, cwd, '输出目录', message => new PatentToolError(
-          'invalid_tool_input',
-          message,
-          { tool: 'build_pdir_figure_artifact' },
-        ))
-      const filename = assertSafeFigureStem(args.filename ?? `fig${String(figureNumber)}`)
+      const { style, outputDir, filename } = await resolveBuildTargets({
+        args, deps, cwd, office, typeId, figureNumber, caseStyleFile,
+      })
       exec.signal.throwIfAborted()
       const built = await buildPdirFigureArtifact({
         caseId: args.case_id as CaseId,

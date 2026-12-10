@@ -103,10 +103,9 @@ pnpm exec tsx scripts/patent-bench/draft.ts --case PD-0005
 
 No structural requirement is added to the prompt: the rubric scores what the
 case asked for, so injecting an outline here would grade the harness rather
-than the model. After the run the script applies the product's deterministic
-`validate_specification` checks to the deliverable and writes
-`<case>.check.json`. `--no-check` skips that; `--print-prompt` prints the exact
-prompt without running.
+than the model. `--print-prompt` prints the exact prompt without running.
+Deterministic specification checks run through the drafting workflow, not this
+runner: the workflow's `spec-check` stage owns them.
 
 ## Drafting and Office Action response
 

@@ -257,15 +257,12 @@ export {
   PARENT_SCHEMA,
   draftClaims,
   inferClaimSubjects,
-  normalizeClaimSubject,
   renderParents,
   resolveDomain,
   validateClaims,
 } from './claim-draft/index.ts'
 
-export type { DisclosureSection } from './disclosure-text.ts'
 export {
-  cleanDisclosureBody,
   extractHeadingSection,
   extractTechnicalSolution,
   resolveInventionTitle,

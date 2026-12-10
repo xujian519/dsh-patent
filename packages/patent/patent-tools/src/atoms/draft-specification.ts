@@ -163,11 +163,8 @@ export class DraftSpecificationHandler implements StageHandler {
     const beneficialEffects = firstStateString(state, ['beneficial_effects', 'effects']) || effects.join('；')
     const background = firstStateString(state, ['background'])
     // 交底书没有背景技术小节时，用已提取的技术问题拼出背景，不引入原文之外的事实。
-    const derivedBackground = background.length > 0
-      ? background
-      : problem.length > 0
-        ? `现有技术中，${problem}。`
-        : ''
+    let derivedBackground = background
+    if (derivedBackground.length === 0 && problem.length > 0) derivedBackground = `现有技术中，${problem}。`
     // 没有显式实施例时，用交底书「技术方案」小节的原文段落作为具体实施方式；
     // 每段都是原文子串，`buildEmbodimentBlocks` 的整块锚点复核能通过。
     const derivedEmbodiments = embodiments.length > 0

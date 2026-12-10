@@ -276,9 +276,12 @@ function evaluate<Criterion extends DraftCriterion | OarCriterion>(
     const caseScores = scores[item.caseId]
     if (caseScores === undefined) return { caseId: item.caseId, quality: null, reason: 'no scores submitted' }
     const result = scoreCase(item.criteria, caseScores)
-    return result.quality === null
-      ? { caseId: item.caseId, quality: null, ...(result.reason === undefined ? {} : { reason: result.reason }) }
-      : { caseId: item.caseId, quality: result.quality }
+    if (result.quality === null) {
+      const unscored: CaseOutcome = { caseId: item.caseId, quality: null }
+      if (result.reason !== undefined) return { ...unscored, reason: result.reason }
+      return unscored
+    }
+    return { caseId: item.caseId, quality: result.quality }
   })
   const { metrics, scored } = summarize(outcomes, threshold)
   return { outcomes, metrics, scored }

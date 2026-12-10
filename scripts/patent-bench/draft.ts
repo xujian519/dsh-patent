@@ -13,13 +13,11 @@
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { isRecord, readJsonl, runCli } from './shared.ts'
-
-import { validateSpecification } from '@deepseek-ai/dsh-patent-tools'
 
 /**
  * Default per-run wall-clock budget.
@@ -123,68 +121,6 @@ function runProfile(prompt: string, profile: string, timeoutMs: number): Promise
   })
 }
 
-/** One deterministic violation reported by the product's specification validator. */
-export type SubmissionViolation = {
-  readonly rule: string
-  readonly message: string
-  readonly family: string
-  readonly severity: 'error' | 'warning'
-}
-
-/** Deterministic check result for one deliverable. */
-export type SubmissionCheck = {
-  readonly passed: boolean
-  readonly score: number
-  readonly violations: readonly SubmissionViolation[]
-}
-
-/** Slice a section from a heading until the next top-level heading. */
-function sliceSection(text: string, heading: RegExp): string | undefined {
-  const lines = text.split('\n')
-  const start = lines.findIndex(line => heading.test(line.trim()))
-  if (start < 0) return undefined
-  let end = lines.length
-  for (let index = start + 1; index < lines.length; index += 1) {
-    if (/^#\s/u.test(lines[index] ?? '')) {
-      end = index
-      break
-    }
-  }
-  return lines.slice(start, end).join('\n').trim()
-}
-
-/**
- * Run the product's deterministic specification checks over one deliverable.
- *
- * Section headings vary by language and model, so a section that cannot be
- * located is left to the validator's own heading scan instead of being guessed.
- * @param text - Deliverable text.
- * @param hasDrawings - Whether the case calls for drawings.
- * @returns Pass state, score, and violations.
- */
-export function checkSubmission(text: string, hasDrawings: boolean): SubmissionCheck {
-  const claims = sliceSection(text, /^#{1,3}\s*(权利要求书|claims?)$/iu)
-  const abstract = sliceSection(text, /^#{1,3}\s*(说明书摘要|摘要|abstract)$/iu)
-  const description = sliceSection(text, /^#{1,3}\s*(说明书|description|specification)$/iu)
-  const result = validateSpecification({
-    text: description ?? text,
-    ...(claims === undefined ? {} : { claims }),
-    ...(abstract === undefined ? {} : { abstract }),
-    patent_type: 'invention',
-    has_drawings: hasDrawings,
-  })
-  return {
-    passed: result.passed,
-    score: result.score,
-    violations: result.violations.map(violation => ({
-      rule: violation.rule,
-      message: violation.message,
-      family: violation.family,
-      severity: violation.severity,
-    })),
-  }
-}
-
 const USAGE = `Generate one Patent Drafting Bench deliverable with a DSH profile.
 
 Usage:
@@ -196,9 +132,7 @@ Options:
   --profile <name>   DSH profile (default headless)
   --file <path>      Dataset JSONL (default .dsh-work/patent-bench/drafting/test.jsonl)
   --timeout-ms <n>   Wall-clock budget (default ${DEFAULT_TIMEOUT_MS})
-  --drawings         The case calls for drawings (enables figure checks)
   --print-prompt     Print the prompt and exit without running
-  --no-check         Skip the deterministic specification check after the run
   --help             Show this help
 `
 
@@ -212,7 +146,7 @@ async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(USAGE)
       return 0
     }
-    if (arg === '--print-prompt' || arg === '--no-check' || arg === '--drawings') {
+    if (arg === '--print-prompt') {
       flags.add(arg)
       continue
     }
@@ -248,15 +182,6 @@ async function main(argv: readonly string[]): Promise<number> {
   if (written === 0) {
     process.stderr.write('the run exited 0 but wrote no deliverable\n')
     return 1
-  }
-  if (!flags.has('--no-check')) {
-    const check = checkSubmission(readFileSync(outputFile, 'utf8'), flags.has('--drawings'))
-    const checkFile = `${outputFile.slice(0, -3)}.check.json`
-    writeFileSync(checkFile, `${JSON.stringify(check, null, 2)}\n`)
-    process.stderr.write(`check=${check.passed ? 'pass' : 'fail'} score=${check.score.toFixed(1)} violations=${check.violations.length}\n`)
-    for (const violation of check.violations.slice(0, 5)) {
-      process.stderr.write(`  - [${violation.family}] ${violation.rule}: ${violation.message}\n`)
-    }
   }
   return 0
 }

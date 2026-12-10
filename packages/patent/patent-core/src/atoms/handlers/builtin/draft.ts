@@ -512,21 +512,24 @@ export class DraftClaimsHandler implements StageHandler {
       })
     }
 
+    const priorArtInput = parsed.prior_art_text.trim().length > 0 ? { prior_art: parsed.prior_art_text } : {}
+    const dependentTreeInput = tree.length > 0 ? { dependent_tree: tree } : {}
+    const claimCapInput = maxClaimCount !== undefined ? { max_claims: maxClaimCount } : {}
     const deterministic = subjectGroups.length > 0
       ? draftClaims({
         invention_name: parsed.invention_name,
         tech_domain: parsed.tech_domain,
         subject_groups: subjectGroups,
-        ...(parsed.prior_art_text.trim().length > 0 ? { prior_art: parsed.prior_art_text } : {}),
-        ...(maxClaimCount !== undefined ? { max_claims: maxClaimCount } : {}),
+        ...priorArtInput,
+        ...claimCapInput,
       })
       : draftClaims({
         invention_name: parsed.invention_name,
         tech_domain: parsed.tech_domain,
         technical_features: parsed.essential.map(feature => feature.text),
-        ...(tree.length > 0 ? { dependent_tree: tree } : {}),
-        ...(parsed.prior_art_text.trim().length > 0 ? { prior_art: parsed.prior_art_text } : {}),
-        ...(maxClaimCount !== undefined ? { max_claims: maxClaimCount } : {}),
+        ...dependentTreeInput,
+        ...priorArtInput,
+        ...claimCapInput,
       })
 
     let specialist: SpecialistOutcome = { applied: false, reason: '未配置 LLM，保留确定性从权' }

@@ -95,9 +95,8 @@ pnpm exec tsx scripts/patent-bench/draft.ts --case PD-0005
 ```
 
 提示词里不添加任何结构要求：rubric 考的是案件要求的东西，若在这里塞进提纲，评的
-就是评测脚本而不是模型。运行结束后脚本用产品自带的确定性 `validate_specification`
-校验答卷，并写出 `<案件>.check.json`。`--no-check` 跳过校验，`--print-prompt` 只
-打印提示词而不运行。
+就是评测脚本而不是模型。`--print-prompt` 只打印提示词而不运行。确定性说明书校验
+走撰写工作流，由工作流的 `spec-check` 阶段负责，不在本运行器里重复。
 
 ## 撰写与 OA 答复
 

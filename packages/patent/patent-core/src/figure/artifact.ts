@@ -17,17 +17,8 @@ import type {
   RendererAdapterId,
   SourceContentRef,
 } from './pdir.ts'
+import { SOURCE_MEDIA_TYPES } from './pdir.ts'
 import { contentDigest } from './digest.ts'
-
-/** `SourceContentRef.mediaType` 已发布的取值。 */
-const SOURCE_MEDIA_TYPES: ReadonlySet<string> = new Set([
-  'application/json',
-  'text/plain',
-  'image/svg+xml',
-  'model/step',
-  'model/iges',
-  'application/octet-stream',
-])
 
 /** 完整 SHA-256 的文本形式。 */
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
@@ -592,7 +583,7 @@ function requireSourceContent(value: unknown, field: string): void {
   requireText(value['ref'], `${field}.ref`)
   requireSha256(value['sha256'], `${field}.sha256`)
   const mediaType = value['mediaType']
-  if (typeof mediaType !== 'string' || !SOURCE_MEDIA_TYPES.has(mediaType)) {
+  if (typeof mediaType !== 'string' || !SOURCE_MEDIA_TYPES.some(known => known === mediaType)) {
     throw new FigureArtifactError('unsupported-shape', `${field}.mediaType 未发布：${String(mediaType)}`)
   }
 }

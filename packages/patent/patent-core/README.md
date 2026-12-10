@@ -37,6 +37,7 @@ The package exports one entry point, `@deepseek-ai/dsh-patent-core`, resolving t
 - [Rule protocol + IPC](#rule-protocol--ipc)
 - [Draft model (controlled drafts)](#draft-model-controlled-drafts)
 - [Workflow plan compilation](#workflow-plan-compilation)
+- [Figure evidence chain](#figure-evidence-chain)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 
@@ -140,6 +141,12 @@ The `draft` module defines the controlled-draft contract that replaced model-aut
 ## Workflow plan compilation
 
 `compilePlan(base, signal, coverage, options)` turns a base `WorkflowManifest` plus a deterministic grounds signal into a smaller manifest that still carries every mandatory stage. `WorkflowStage.selection` declares the only stages a plan may drop: `analysis` stages are selected when one of their `requiresGrounds` is asserted, `dependent` stages run when one of their `requiresStages` runs, and every unannotated stage is mandatory. `coverage` maps each ground id to `{ analyzedBy }` or `{ handledBy: 'draft' | 'deterministic' }`; an empty or all-negated signal falls back to running every analysis stage, and a ground absent from the table triggers the same fallback instead of being silently dropped. The compiler filters `consumes`, `approval-gate.review_keys`, and `citation-check.ref_text_keys` to executed stages, validates both the base and the compiled manifest, and returns a `PlanSelection` whose `planId` is stable for the same signal and stage set. `coverageForProgram` supplies the per-ground table for each built-in program, and `resolvePlanProgram`/`derivePlanSignal` derive the program and signal from the same text the `grounds` atom reads. It reads no model, writes no file, and never mutates the base manifest.
+
+## Figure evidence chain
+
+The `figure/` modules hold the records a drawing travels through. `pdir.ts` declares PDIR-S (case-level semantics) and PDIR-G (millimetre geometry whose elements carry an owner); `artifact.ts` declares the versioned drawing artifact, where v2 carries the semantic, geometry, and evidence chain while v1 remains readable for migration only; `approval.ts` signs the four approval scopes and binds each to its digests; `acceptance.ts` records the five checks plus the delivery-review and form-compliance results for one figure; `status.ts` supplies the four-state vocabulary and ordering rules that every gate shares; `verification.ts` declares the acceptance reader, check verifier, and approval verifier seams that `patent-filing` injects.
+
+Identity is always a recomputed digest. `digest.ts` fixes the canonical JSON, and `recordDigest`, `receiptRef`, and `artifactRef` each hash their payload with that one self-referencing field omitted. A stored record never proves its own truth: an acceptance record is authoritative only after the reader follows `artifactRef` to the artifact and re-runs the checks, so a stale or hand-written record cannot turn an unchecked figure into a delivered one. The record formats also keep "not checked" distinct from "checked and clean": `aggregateFigureStatus` reports `not_assessed` when a check produced no outcome, optional reports the writer did not supply stay absent and read as unassessed, an empty signing key is rejected instead of producing a signature any caller can recompute, and an unsigned receipt fails verification whenever the deployment configured a key.
 
 ## Model Experience
 

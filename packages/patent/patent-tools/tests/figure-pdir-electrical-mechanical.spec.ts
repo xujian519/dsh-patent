@@ -510,6 +510,11 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(projectedRecord.centerlines).toEqual([{ view: 'top', from: [0, 0], to: [10, 0] }])
   })
 
+  it('rejects duplicate structure view names', () => {
+    expect(() => roundTrip(MECHANICAL_STRUCTURE_PLUGIN, { ...STRUCTURE_INPUT, views: ['front', 'front'] }))
+      .toThrow(/views/u)
+  })
+
   it('projects a single structure model back to model_path', () => {
     const { projected } = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, { model_path: '/tmp/only.igs' })
     expect(recordOf(projected).model_path).toBe('/tmp/only.igs')

@@ -3,7 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { validateArgs } from '@deepseek-ai/dsh-tools'
+import { FIGURE_ANALYSIS_INPUT_SCHEMA } from '../src/tool/internal/figure-schemas.ts'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
@@ -12,6 +13,7 @@ import {
   checkFigureMarkConsistency,
   extractClaimMarks,
   knownFigureNumbers,
+  parseFigureNumber,
 } from '../src/tool/spec-figure-marks.ts'
 import { checkNumericRangeCoverage, extractNumericRanges } from '../src/tool/spec-numeric.ts'
 import {
@@ -380,6 +382,64 @@ describe('figure mark consistency', () => {
     expect(out.violations.find(x => x.rule === 'figure_mark_consistency' && x.severity === 'error')).toBeUndefined()
   })
 
+  it('accepts an unmodified analyze_patent_figure result through the parameter schema', () => {
+    const analysis = {
+      imagePath: 'fig1.png',
+      figureNumber: 1,
+      figureType: 'structure',
+      overallDescription: '一种装置的主视图',
+      components: [{ refNumber: '1', name: '壳体', kind: 'mechanical', description: '外壳' }],
+      connections: [{ source: '1', target: '1', kind: 'connects', description: '固定连接' }],
+      figureDescription: '图1是结构示意图。',
+      confidence: 0.9,
+      warnings: [],
+      usable: true,
+      modelUsed: 'provider/model',
+      drawingStatus: 'proposal',
+    }
+    expect(validateArgs(
+      { figure_analysis: FIGURE_ANALYSIS_INPUT_SCHEMA },
+      { figure_analysis: [analysis] },
+    )).toEqual([])
+  })
+
+  it('merges the drawing description with the analysis figure numbers', () => {
+    const text = '## 附图说明\n图1是结构示意图；图2是剖视图。\n## 具体实施方式\n实施例1。'
+    expect(knownFigureNumbers(text, [{ usable: true, figureNumber: 1 }])).toEqual([1, 2])
+  })
+
+  it('reads a full-width figure number', () => {
+    expect(parseFigureNumber('１')).toBe(1)
+    expect(knownFigureNumbers('## 附图说明\n图１是结构示意图。')).toEqual([1])
+  })
+
+  it('does not read a step ordinal or a measurement as a mark', () => {
+    const text = '## 技术领域\n本发明涉及一种装置。\n## 附图说明\n图1是结构示意图；图中：1-壳体；10-底座；\n## 具体实施方式\n第1步，将材料加热至10℃。'
+    const violations = checkFigureMarkConsistency(text, [
+      { usable: true, components: [{ refNumber: '1' }, { refNumber: '10' }] },
+    ])
+    const unmentioned = violations.find(v =>
+      v.rule === 'figure_mark_consistency' && v.severity === 'warning' && v.message.includes('未在说明书正文'))
+    expect(unmentioned?.message).toContain('1')
+    expect(unmentioned?.message).toContain('10')
+  })
+
+  it('counts a mark at the end of the text as mentioned', () => {
+    const text = '## 附图说明\n图1是结构示意图；图中：1-壳体；\n## 具体实施方式\n参见1'
+    const violations = checkFigureMarkConsistency(text, [
+      { usable: true, components: [{ refNumber: '1' }] },
+    ])
+    expect(violations.some(v => v.message.includes('未在说明书正文'))).toBe(false)
+  })
+
+  it('counts a mark followed by ordinary text as mentioned', () => {
+    const text = '## 附图说明\n图1是结构示意图；图中：1-壳体；\n## 具体实施方式\n壳体1与底座固定连接。'
+    const violations = checkFigureMarkConsistency(text, [
+      { usable: true, components: [{ refNumber: '1' }] },
+    ])
+    expect(violations.some(v => v.message.includes('未在说明书正文'))).toBe(false)
+  })
+
   it('warns when figures are unusable', () => {
     const figures = [{ usable: false, components: [] }]
     const out = checkFigureMarkConsistency(FIGURE_SPEC, figures)
@@ -607,7 +667,8 @@ describe('abstract and claim coverage edge cases', () => {
     const figures = [
       { figureNumber: 2, usable: true, components: [{ refNumber: '100' }] },
     ]
-    expect(knownFigureNumbers('## 附图说明\n图1是结构示意图；图中：100-壳体；', figures)).toEqual([2])
+    // 附图说明与分析结果合并：说明里声明了图1，即使本次只分析了图2，图1 也属于本申请。
+    expect(knownFigureNumbers('## 附图说明\n图1是结构示意图；图中：100-壳体；', figures)).toEqual([1, 2])
     expect(knownFigureNumbers('## 附图说明\n图1是主视图；图2是图1的剖视图；')).toEqual([1, 2])
     // 分析结果未带图号时退回「图N」提取。
     expect(knownFigureNumbers('## 附图说明\n图3是俯视图。', [{ usable: true, components: [] }])).toEqual([3])

@@ -520,6 +520,57 @@ describe('resolveFigureEvidence review and approval', () => {
     }
   })
 
+  it('rejects a v2 artifact whose evidence check is not assessed', async () => {
+    const { dir, svgPath, v2 } = formalV2()
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+            verify: () => Promise.resolve({
+              checks: { ...checks(), evidenceCheck: { ...report('not_assessed'), objects: [] } },
+              consistent: true,
+              issues: [],
+            }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not block a v2 artifact whose figure has no evidence objects', async () => {
+    const { dir, svgPath, v2 } = formalV2()
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
+            verify: () => Promise.resolve({
+              checks: { ...checks(), evidenceCheck: { ...report('not_applicable'), objects: [] } },
+              consistent: true,
+              issues: [],
+            }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.summary?.status).toBe('passed')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('binds a v2 artifact to its case semantic digest', async () => {
     let expected: unknown
     const v2 = {

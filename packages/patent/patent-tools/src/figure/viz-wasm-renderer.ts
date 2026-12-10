@@ -10,8 +10,9 @@
  * GraphvizRenderOutcome 契约。
  *
  * `renderString` 在调用方线程上同步执行：调用期间事件循环停摆，取消信号只在调用前与
- * 写盘前各查一次，渲染本身无法中断。输入规模因此就是该次占用的上界，由
- * figure/render-selector 的引擎分档限制；需要可终止语义时把该 DOT 改由 CLI 子进程渲染。
+ * 写盘前各查一次，渲染本身无法中断。输入规模因此就是该次占用的上界：SVG 通路由
+ * figure/render-selector 把超限 DOT 改走 CLI 子进程，`json` 布局通路没有 CLI 回退，
+ * 由 {@link createVizLayoutRenderer} 自己按同一分档拒绝超限输入。
  *
  * @module @deepseek-ai/dsh-patent-tools/figure/viz-wasm-renderer
  */
@@ -20,6 +21,27 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from './graphviz-renderer.ts'
 import { sanitizeDotFilename } from './graphviz-renderer.ts'
+
+/** 强制导向引擎：迭代求解，规模敏感度远高于分层/环形/树形引擎。 */
+const FORCE_DIRECTED_ENGINES: readonly string[] = ['neato', 'fdp', 'sfdp']
+
+/**
+ * 强制导向引擎的同步渲染上限（按 DOT 文本长度计）：实测 800 个节点（36 000 长度）
+ * 已需 3.4 s，远超可接受的同步占用。
+ */
+const FORCE_DOT_LIMIT = 20_000
+
+/** 分层/环形/树形引擎的同步渲染上限：实测 3000 个节点约 0.4 s。 */
+const HIERARCHICAL_DOT_LIMIT = 64_000
+
+/**
+ * 同步 WASM 渲染接受的 DOT 字符上限。
+ * @param engine - Graphviz 布局引擎。
+ * @returns 该引擎所在档位的上限；未知引擎按分层档处理。
+ */
+export function synchronousDotLimit(engine: string): number {
+  return FORCE_DIRECTED_ENGINES.includes(engine) ? FORCE_DOT_LIMIT : HIERARCHICAL_DOT_LIMIT
+}
 
 /** viz 实例（@viz-js/viz 包）的最小接口：只声明 renderString，便于测试注入替身。 */
 export type VizInstance = {
@@ -120,13 +142,20 @@ export type VizLayoutRenderer = (dot: string, engine: string) => Promise<string>
  * 构造 Graphviz `json` 布局渲染函数；供 PDIR-G 求解使用。
  *
  * 输出是 Graphviz 的绘制指令 JSON，不写盘；调用方按同一 DOT 与引擎解析布局。
+ * 该通路没有 CLI 回退，超过同步渲染上限的 DOT 直接拒绝，避免占满事件循环。
  * @param deps - 可选加载器覆盖（测试注入）。
  * @returns 把 DOT 渲染为 json 文本的函数。
- * @throws Error 内置引擎加载或渲染失败时（调用方按图型映射为求解失败）。
+ * @throws Error 输入超过同步渲染上限、内置引擎加载或渲染失败时（调用方按图型映射为求解失败）。
  */
 export function createVizLayoutRenderer(deps: VizWasmRendererDeps = {}): VizLayoutRenderer {
   const loadViz = deps.loadViz ?? loadVizInstance
   return async (dot, engine) => {
+    const limit = synchronousDotLimit(engine)
+    if (dot.length > limit) {
+      throw new Error(
+        `Graphviz 布局输入 ${String(dot.length)} 字符，超过 ${engine} 引擎的同步渲染上限 ${String(limit)}；请拆小附图或缩小图规模后重试`,
+      )
+    }
     const viz = await loadViz()
     return viz.renderString(dot, { format: 'json', engine })
   }

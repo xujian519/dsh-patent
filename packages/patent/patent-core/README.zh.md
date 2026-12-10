@@ -38,6 +38,7 @@ kind: "package-reference"
 - [规则协议 + IPC](#rule-protocol--ipc)
 - [受控草案模型](#draft-model-controlled-drafts)
 - [计划编译](#workflow-plan-compilation)
+- [附图证据链](#figure-evidence-chain)
 - [Model Experience](#model-experience)
 - [已知局限与延期工作](#known-limitations-and-deferred-work)
 
@@ -160,6 +161,13 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 ## 计划编译
 
 `compilePlan(base, signal, coverage, options)` 把基础 `WorkflowManifest` 与确定性理由信号编译成一份更小、但仍包含全部必经阶段的 manifest。`WorkflowStage.selection` 声明计划可以删减的阶段：`analysis` 阶段在任一 `requiresGrounds` 被主张时执行，`dependent` 阶段在任一 `requiresStages` 执行时执行，未标注的阶段一律视为 mandatory。`coverage` 把每个理由 id 映射为 `{ analyzedBy }` 或 `{ handledBy: 'draft' | 'deterministic' }`；信号为空或全部为否定表述时回退为执行全部分析阶段，理由不在表中时同样回退，而不是被静默丢弃。编译器把 `consumes`、`approval-gate.review_keys` 与 `citation-check.ref_text_keys` 过滤为已执行阶段，校验基础与编译后的 manifest，并返回 `PlanSelection`；同一信号与阶段集得到稳定的 `planId`。`coverageForProgram` 提供每个内置程序的逐理由覆盖表，`resolvePlanProgram`/`derivePlanSignal` 从 `grounds` 原子读取的同一份正文推导程序类型与信号。它不调用模型、不写文件，也不修改基础 manifest。
+
+<a id="figure-evidence-chain"></a>
+## 附图证据链
+
+`figure/` 模块保存附图流转过程中产生的记录。`pdir.ts` 声明 PDIR-S（案件级语义）与 PDIR-G（带归属的毫米几何）；`artifact.ts` 声明版本化附图制品，v2 承载语义、几何与证据链，v1 仅为迁移保留可读；`approval.ts` 为四类审批范围签发凭证并各自绑定摘要；`acceptance.ts` 记录单图的五项检查与交付复核、形式合规结论；`status.ts` 提供各门禁共用的四态词汇与排序规则；`verification.ts` 声明验收读取、检查复核与审批校验三项能力 seam，由 `patent-filing` 注入。
+
+身份始终是重算出的摘要。`digest.ts` 固定 canonical JSON，`recordDigest`、`receiptRef` 与 `artifactRef` 各自在省略该自引用字段后对载荷计算。存储的记录从不自证：读取方必须沿 `artifactRef` 读取制品并重跑检查，验收记录才具权威，因此陈旧或手写的记录不能把未检查的附图变成可交付件。记录格式也把「未检查」与「已检查且干净」分开：检查没有产出结果时 `aggregateFigureStatus` 报 `not_assessed`，写入方未提供的可选报告保持缺省并按未评估读取，空签名密钥被拒绝而不会产生任何调用方都能重算的签名，部署配置密钥后未签名的 receipt 一律校验失败。
 
 <a id="model-experience"></a>
 ## Model Experience

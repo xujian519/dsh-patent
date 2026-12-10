@@ -12,6 +12,7 @@ import { instance } from '@viz-js/viz'
 import { buildPdirFigureChecks } from '../src/figure/pdir-checks.ts'
 import {
   buildPdirFigureArtifact,
+  pdirSolverReadiness,
   preparePdirFigure,
   readFigureInputJson,
   resolveFigureInputType,
@@ -92,6 +93,15 @@ const approvals: ApprovalReceiptVerifier = {
 }
 
 describe('PDIR artifact build', () => {
+  it('reports solver readiness before a semantic receipt is requested', () => {
+    expect(pdirSolverReadiness('electrical.circuit', false)).toEqual({ ready: true })
+    expect(pdirSolverReadiness('software.flow', true)).toEqual({ ready: true })
+    expect(pdirSolverReadiness('software.flow', false)).toMatchObject({ ready: false })
+    expect(pdirSolverReadiness('software.flow', false).reason).toContain('Graphviz')
+    expect(pdirSolverReadiness('mechanical.structure', false)).toMatchObject({ ready: false })
+    expect(pdirSolverReadiness('mechanical.structure', false).reason).toContain('没有 PDIR 求解器')
+  })
+
   it('compiles, attaches specification evidence, solves and writes a v2 artifact', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
     try {
@@ -126,6 +136,8 @@ describe('PDIR artifact build', () => {
         specification: { text: SPECIFICATION, sourceRef },
       })
       expect(built.artifactRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+      expect(built.renderCheck.findings).toEqual(expect.any(Array))
+      expect(built.artifact.chain.checkedSvgSha256).toBe(built.svgSha256)
       expect(built.artifact.pdir.document.semanticConfirmation?.approvalReceiptRef).toBe(RECEIPT_REF)
       expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/fig1\.geometry\.json$/)
       expect(built.artifact.supportingEvidence.map(source => source.mediaType).sort())
@@ -393,6 +405,64 @@ describe('PDIR artifact build', () => {
     })
     expect(prepared.missing.some(item => item.kind === 'relation')).toBe(true)
     expect(prepared.missing.some(item => item.kind === 'annotation')).toBe(true)
+  })
+
+  it('rejects an unregistered library type id', () => {
+    expect(() => preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: SECTION_INPUT,
+      typeId: 'mechanical.unknown',
+    })).toThrow(/没有登记/u)
+  })
+
+  it('accepts a registered alias for the library type id', () => {
+    const prepared = preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: {
+        figure_type: 'flowchart',
+        numerals: { a: '1', b: '2' },
+        steps: [
+          { id: 'a', label: '开始', next: ['b'] },
+          { id: 'b', label: '结束', next: [] },
+        ],
+      },
+      typeId: 'flowchart',
+    })
+    expect(prepared.typeId).toBe('software.flow')
+  })
+
+  it('confines the specification source and the delivery filename to their roots', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const common = {
+        caseId: CASE_ID,
+        figureNumber: 1,
+        figureInput: SECTION_INPUT,
+        typeId: 'electrical.circuit',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
+        fontName: 'Helvetica',
+        dotEngine: 'dot',
+        fontFiles: [],
+        receiptRef: RECEIPT_REF,
+        approvals,
+      }
+      await expect(buildPdirFigureArtifact({
+        ...common,
+        filename: 'fig1',
+        specification: { text: SPECIFICATION, sourceRef: '../escape.md' },
+      })).rejects.toThrow(/说明书来源/u)
+      await expect(buildPdirFigureArtifact({
+        ...common,
+        filename: '../escape',
+        specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+      })).rejects.toThrow(/交付文件名/u)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
   })
 
   it('refuses an unsupported solver and an unwired Graphviz layout renderer', async () => {

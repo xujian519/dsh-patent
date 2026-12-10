@@ -145,9 +145,10 @@ describe('figure sequence checks', () => {
     expect(hasFigureNumberSuffix('图1为整体图。')).toBe(false)
   })
 
-  it('prefers analyzed figure numbers over the drawing section', () => {
+  it('merges analyzed figure numbers with the drawing section', () => {
     const analysis = [{ figureNumber: 4, usable: true, components: [] }]
-    expect(knownFigureNumbers('## 附图说明\n图1为A。', analysis)).toEqual([4])
+    // 附图说明声明了图1，分析只读了图4：两者都是本申请的图，不能因为分析存在就丢掉说明。
+    expect(knownFigureNumbers('## 附图说明\n图1为A。', analysis)).toEqual([1, 4])
     expect(knownFigureNumbers('## 附图说明\n图一为A。\n图二为B。')).toEqual([1, 2])
   })
 })

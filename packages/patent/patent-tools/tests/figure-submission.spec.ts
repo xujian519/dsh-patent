@@ -186,6 +186,17 @@ describe('submission-page：落版', () => {
     expect(page.warnings).toEqual([])
   })
 
+  it('单幅缩小到下限以下时警告图面不可辨', () => {
+    const drawing = [
+      '<svg width="1200mm" height="1200mm" viewBox="0 0 1200 1200" xmlns="http://www.w3.org/2000/svg">',
+      '<polygon points="0,0 1200,0 1200,1200 0,1200" fill="none" stroke="#000000" stroke-width="2"/>',
+      '</svg>',
+    ].join('')
+    const page = buildSubmissionPage({ drawingSvg: drawing, profile: officeProfile('cnipa') })
+    expect(page.metrics.pageScale).toBeLessThan(0.25)
+    expect(page.warnings.join('\n')).toContain('缩小到原尺寸')
+  })
+
   it('无图号时不写入落版文本元素', () => {
     const page = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa') })
     // 落版新增的图号文本带 text-anchor="middle"；源图形内没有这种文本。

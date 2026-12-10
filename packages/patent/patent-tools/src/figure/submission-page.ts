@@ -25,6 +25,9 @@ import type { OfficeProfile, TargetOffice } from './office-profile.ts'
 /** 落版放大的上限，避免极小的图形被放大到失真的尺寸。单幅落版与拼版共用。 */
 export const MAX_PAGE_SCALE = 4
 
+/** 单幅缩小到该比例以下时提示图面细节多半不可辨（放大不受此限）。单幅落版与拼版共用。 */
+export const MIN_SHEET_SCALE = 0.25
+
 /** 图号字高默认值（毫米）。 */
 export const DEFAULT_CAPTION_FONT_MM = 4
 
@@ -354,6 +357,9 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   const pageScale = Math.min(rawScale, MAX_PAGE_SCALE)
   if (rawScale > MAX_PAGE_SCALE) {
     warnings.push(`图形相对幅面过小，落版放大被限制在 ${MAX_PAGE_SCALE} 倍；请核对图面细节是否仍可辨`)
+  }
+  if (pageScale < MIN_SHEET_SCALE) {
+    warnings.push(`图面缩小到原尺寸的 ${(pageScale * 100).toFixed(0)}%：图面字高与线宽多半已不可辨，请分页或精简图面`)
   }
   const { scaledWidthMm, scaledHeightMm, placedWidthMm, placedHeightMm } = scaleFigureSize(geometry, pageScale, quarterTurn)
   const placeX = profile.margins.leftMm + (areaWidthMm - scaledWidthMm) / 2

@@ -7,6 +7,7 @@ import {
   environmentDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import type { DrawingArtifact, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
+import { SOURCE_MEDIA_TYPES } from '../src/figure/pdir.ts'
 
 /** v2 制品的 JSON 边界：版本分派、身份、形状与摘要校验。 */
 
@@ -308,6 +309,14 @@ describe('v2 drawing artifact JSON', () => {
     }],
   ])('rejects an invalid %s', (_label, change) => {
     expectCode(mutated(change), 'unsupported-shape')
+  })
+
+  it('accepts every published source media type', () => {
+    for (const mediaType of SOURCE_MEDIA_TYPES) {
+      expect(() => parseDrawingArtifactJson(mutated((record) => {
+        record['supportingEvidence'] = [{ ref: 'a.md', sha256: 'a'.repeat(64), mediaType }]
+      }))).not.toThrow()
+    }
   })
 
   it('rejects a tampered environmentDigest and artifactDigest', () => {

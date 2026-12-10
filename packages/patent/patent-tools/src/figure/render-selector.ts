@@ -16,10 +16,9 @@
  */
 
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import type { DotEngine } from './dot-builder.ts'
 import { renderWithGraphviz } from './graphviz-renderer.ts'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from './graphviz-renderer.ts'
-import { renderWithVizWasm } from './viz-wasm-renderer.ts'
+import { renderWithVizWasm, synchronousDotLimit } from './viz-wasm-renderer.ts'
 
 /** 渲染器模式：wasm=内置引擎（默认，SVG 零系统依赖）；cli=系统 dot 子进程。 */
 export type FigureRendererMode = 'wasm' | 'cli'
@@ -37,28 +36,15 @@ type FigureRendererSelectorDeps = {
 /** WASM 引擎无法产出的格式（png/pdf 无插件），一律走 CLI 兜底。 */
 const CLI_FALLBACK_FORMATS: readonly string[] = ['png', 'pdf']
 
-/** 强制导向引擎：迭代求解，规模敏感度远高于分层/环形/树形引擎（见模块文档实测）。 */
-const FORCE_DIRECTED_ENGINES: readonly DotEngine[] = ['neato', 'fdp', 'sfdp']
-
-/**
- * 强制导向引擎的 WASM 输入上限（按 `spec.dot.length` 计，即 UTF-16 码元）：实测 800 个节点
- * （36 000 长度）已需 3.4 s，远超可接受的同步占用。
- */
-const WASM_MAX_FORCE_DOT_CHARS = 20_000
-
-/** 分层/环形/树形引擎的 WASM 输入上限（同上按 DOT 文本长度计）：实测 3000 个节点约 0.4 s。 */
-const WASM_MAX_HIERARCHICAL_DOT_CHARS = 64_000
-
 /**
  * 判定是否改走 CLI：非文本格式无 WASM 插件；DOT 超过所在引擎档位的上限时，用子进程期限
- * 替代不可中断的同步渲染。
+ * 替代不可中断的同步渲染。分档与上限由 viz-wasm-renderer 定义，布局通路读同一份。
  * @param spec - 渲染请求。
  * @returns 需要 CLI 渲染时为 true。
  */
 function needsCliRenderer(spec: GraphvizRenderSpec): boolean {
   if (CLI_FALLBACK_FORMATS.includes(spec.format)) return true
-  const limit = FORCE_DIRECTED_ENGINES.includes(spec.engine) ? WASM_MAX_FORCE_DOT_CHARS : WASM_MAX_HIERARCHICAL_DOT_CHARS
-  return spec.dot.length > limit
+  return spec.dot.length > synchronousDotLimit(spec.engine)
 }
 
 /**

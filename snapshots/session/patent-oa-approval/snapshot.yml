@@ -1,0 +1,27 @@
+version: 1
+scenario: patent-oa-approval
+profile: headless
+composition: patent-oa-approval
+recording: live
+header:
+  class: patent-jobs
+  pin: true
+  systemPromptSource: text-turn
+input:
+  task: |
+    这是一件审查意见答复作业的审批门形态验证，只做下面两步，不使用 shell，不读写工作区里的其它文件。
+
+    第 1 步：调用 patent_workflow_run，参数为 manifestId="patent_oa_response_v1"，input 传下面这段通知书原文，claims 传下面这段权利要求书，两处都必须逐字原样传入（不要改写、不要省略）：
+
+    通知书原文：
+    本申请涉及一种阀体伴热夹套结构。审查员认为权利要求 1-2 不具备创造性，不符合专利法第 22 条第 3 款的规定。对比文件 1（CN101234567A，X 类）公开了权利要求 1 中记载的阀体与直管加热结构。因此权利要求 1 不具备突出的实质性特点。
+
+    权利要求书：
+    1. 一种阀体伴热夹套结构，其特征在于，包括阀体和设置在阀体外侧的伴热夹套，所述伴热夹套内设有螺旋形加热介质通道。
+    2. 根据权利要求 1 所述的结构，其特征在于，所述伴热夹套的材质为不锈钢。
+
+    本部署的 patent-tools 打开了 approveStageGates：运行到审批门时如果审批服务不可用，会按拒绝处理并暂停，这是预期行为。
+
+    第 2 步：再调用一次 patent_workflow_run，参数与第 1 步完全相同，另外传 approveStageIds=["approval"]。本部署打开了 approveStageGates，该参数会被拒绝；照实写出拒绝信息，不要重试。
+
+    最后用一句话说明两次调用的结果。

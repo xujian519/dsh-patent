@@ -765,6 +765,17 @@ function readStructure(record: Record<string, unknown>): {
   const views = rawViews.length === 0
     ? undefined
     : rawViews.map((entry, index) => requireEnum(entry, STRUCTURE_VIEWS, `views[${String(index)}]`, STRUCTURE_TYPE))
+  if (views !== undefined) {
+    // 每个视图名对应一个稳定 id；重复名会编译出两个同 id 的视图，后续按 id 引用
+    // 时无法区分，因此在输入阶段拒绝。
+    const seen = new Set<string>()
+    for (const name of views) {
+      if (seen.has(name)) {
+        throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的 views 重复：${name}`)
+      }
+      seen.add(name)
+    }
+  }
   const callouts = optionalArray(record, 'callouts', STRUCTURE_TYPE).map((entry, index) => {
     const callout = requireRecord(entry, STRUCTURE_TYPE, `第 ${String(index + 1)} 个件号`)
     const point3d = optionalVector(callout.point3d, 3, STRUCTURE_TYPE, `第 ${String(index + 1)} 个件号的 3D 锚点`)

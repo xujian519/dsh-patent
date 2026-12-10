@@ -679,6 +679,8 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(record.artifactRef).toBe(meta.ref)
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_assessed')
+      expect(record.checks.deliveryReview?.status).toBe('not_assessed')
+      expect(record.checks.compliance?.status).toBe('not_assessed')
       expect(record.manualReview.status).toBe('pending')
       const acceptance = (result as { value: { acceptance: { ref: string; path?: string; artifactRef: string } } }).value.acceptance
       expect(acceptance.artifactRef).toBe(meta.ref)
@@ -686,6 +688,115 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
       const stored = await getArtifact(caseDir, acceptance.ref)
       expect(parseFigureAcceptanceJson(stored.text).recordDigest).toBe(file.recordDigest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('把交付复核的阻断结论写进验收记录', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-delivery-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<image href="photo.png" width="10" height="10"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-delivery'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          delivery_review: true,
+          patent_type: 'utility_model',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      const record = file.figures[0]!
+      expect(record.checks.deliveryReview?.status).toBe('failed')
+      expect(record.checks.deliveryReview?.findings[0]).toMatchObject({
+        check: 'figure-photo',
+        severity: 'blocking',
+      })
+      expect(record.checks.compliance?.status).toBe('not_assessed')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('把交付复核的提示项与空结论写进验收记录', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-advisory-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const run = async (svgText: string, out: string, callId: string, extra: Record<string, unknown> = {}) => {
+        const { meta } = await seed(caseDir, root, svgText)
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(callId),
+          name: 'verify_patent_figure',
+          arguments: {
+            svg_path: 'fig1.svg',
+            delivery_review: true,
+            acceptance_out: out,
+            artifact_ref: meta.ref,
+            case_id: caseDir,
+            ...extra,
+          },
+        })
+        expect(result.isError).toBe(false)
+        return parseFigureAcceptanceJson(readFileSync(join(root, out), 'utf8')).figures[0]!
+      }
+      const vertical = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="120mm" viewBox="0 0 40 120">',
+        '  <g fill="none" stroke="#000000" stroke-width="0.35">',
+        '    <polygon points="10,10 30,10 30,110 10,110"/>',
+        '  </g>',
+        '</svg>',
+      ].join('\n')
+      const clean = await run(vertical, 'clean.json', 'vf-clean')
+      expect(clean.checks.deliveryReview).toMatchObject({ status: 'passed', findings: [] })
+      expect(clean.checks.deliveryReview?.summary).toBe('交付复核无阻断项。')
+      const advisory = await run(svg('<image href="photo.png" width="10" height="10"/>'), 'advisory.json', 'vf-advisory', { target_office: 'pct' })
+      expect(advisory.checks.deliveryReview?.status).toBe('passed')
+      expect(advisory.checks.deliveryReview?.findings).toContainEqual(expect.objectContaining({ check: 'figure-photo', severity: 'advisory' }))
+      expect(advisory.checks.deliveryReview?.summary).toContain('提示')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('交付复核同时有阻断与提示项时分别计数', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-mixed-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<image href="photo.png" width="10" height="10"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-mixed'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          delivery_review: true,
+          acceptance_out: 'mixed.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const record = parseFigureAcceptanceJson(readFileSync(join(root, 'mixed.json'), 'utf8')).figures[0]!
+      expect(record.checks.deliveryReview?.status).toBe('failed')
+      expect(record.checks.deliveryReview?.summary).toContain('1 条阻断项')
+      expect(record.checks.deliveryReview?.summary).toContain('1 条提示')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

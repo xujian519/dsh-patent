@@ -604,9 +604,19 @@ describe('checkFigureRendering 解析边界', () => {
       '<circle cx="1" cy="1" stroke-width="0.5"/>',
       '<polygon points="0,0 10,0 10,10 0,10" stroke-width="0.5"/>',
     ].join('\n')))
-    // 只有一个合法多边形进入量测。
+    // 只有一个合法多边形进入量测；退化图元不再静默跳过，汇总为一条未量测。
     expect(report.strokeWidthMm).toEqual([{ widthMm: 0.5, count: 1 }])
-    expect(report.findings).toEqual([])
+    expect(report.findings).toHaveLength(1)
+    expect(report.findings[0]?.check).toBe('not-measured')
+    expect(report.findings[0]?.message).toContain('未量测')
+  })
+
+  it('闭合轮廓超过两两比较上限时改报未量测', () => {
+    const polygons = Array.from({ length: 201 }, (_, index) =>
+      `<polygon points="${String(index * 2)},0 ${String(index * 2 + 0.5)},0 ${String(index * 2 + 0.5)},0.5" stroke-width="0.5"/>`)
+    const report = checkFigureRendering(svg(polygons.join('\n')))
+    expect(report.findings.some(finding =>
+      finding.check === 'not-measured' && finding.message.includes('两两比较上限'))).toBe(true)
   })
 
   it('非数字数值属性按未声明处理，继承祖先取值', () => {

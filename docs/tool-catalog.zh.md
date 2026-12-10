@@ -3740,7 +3740,7 @@ The media tool selects an image, video, or speech model through the provider sea
   "properties": {
     "image_path": {
       "type": "string",
-      "description": "附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）"
+      "description": "附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）"
     },
     "figure_number": {
       "type": "integer",
@@ -4308,10 +4308,88 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
                 "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面标号一致）"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "组件名称（analyze_patent_figure 的输出可原样带入）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "figureNumber": {
+            "type": "integer",
+            "description": "附图编号（analyze_patent_figure 的输出可原样带入）"
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "分析图片路径（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureType": {
+            "type": "string",
+            "description": "附图类型（analyze_patent_figure 的输出可原样带入）"
+          },
+          "overallDescription": {
+            "type": "string",
+            "description": "附图整体描述（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureDescription": {
+            "type": "string",
+            "description": "附图说明文字（analyze_patent_figure 的输出可原样带入）"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "分类置信度（analyze_patent_figure 的输出可原样带入）"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "分析警告（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelUsed": {
+            "type": "string",
+            "description": "实际使用的模型标识（analyze_patent_figure 的输出可原样带入）"
+          },
+          "drawingStatus": {
+            "type": "string",
+            "description": "读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）"
+          },
+          "connections": {
+            "type": "array",
+            "description": "组件间连接关系（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }
@@ -4745,7 +4823,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
           },
           "atom": {
             "type": "string",
-            "description": "Atom name to auto-execute this stage. Available atoms: approval-gate (params.review_context), claim-chart (params.chart_mode: infringement|invalidity|oa-response|reexamination|patentability), compare, coverage, dispute-framing, dispute-framing-refine, draft-claims, draft-specification (reads claims_draft; copies disclosure-labeled alternatives into an embodiment index and does not invent missing text), extract (params.extraction_type, output_key, output_mode: problem_insight), groundedness, pfe-consistency, grounds (params.ground_program: invalidation|reexamination|design), keywords, merge, novelty, oa-parse, reasoning, response-plan, search, amendment-basis (params.amended_text_keys, original_text_keys), claim-lint (params: none; reads the amended claims or the 修改后权利要求 section of the response body, writes claim_lint_passed and claim_lint_report for legal-gaps), slop-gate (params.text_keys, char_budget, embodiment_char_budget), tighten (params.text_key, plan_key, char_budget), figure-analysis (params.source_key), figure-consistency (params: none; reads specification, has_drawings, figure_analysis, figure_files, drawing_count and the configured figure numerals table, writes figure_consistency_status/passed/report/findings/scope for legal-gaps and figure_consistency_coverage for body-reference and figure-mark coverage), spec-check (params.mode: spec|claims, text_key, claims_key), citation-check (params.ref_text_keys, prior_art_key), time-baseline (params.filing_date_key, priority_date_key), prior-art-filter (params.publication_date_key, a24_exception_key), conflicting-application (params.conflicting_applications_key, target_date_key, target_filing_date_key), evidence-check (params.evidence_key, deadline_key, reference_date_key, filing_date_key, priority_date_key), eligibility (params.claims_key, text_key), numeric-range (params.claim_text_keys, prior_art_key), problem-check (params.diff_text_keys, feature_keys), response-check (params.response_key, office_action_key, notice_key). response-ledger (params: none; folds response_check_violations, response_concision_violations, adversary_review_disputes, amendment_basis_violations and claim_lint_findings into one ledger by stable finding id, writes response_ledger_passed for legal-gaps), legal-gaps (params.profile: novelty|disclosure|inventiveness|patentability|oa-response|invalidation|reexamination|infringement), admissibility (params.case_type: invalidation|reexamination; reads grounds, rejection_decision_date, request_date, recovery_requested, prior_invalidation_decision, requester, patentee, evidence). adversary-model (params: none; reads office_action, claims, response_plan, response_plan_summary and calls the model), adversary-review (params: none; deterministic re-check of draft_tightened (falls back to draft), reference_documents or office_action.citations, claims, office_action; writes adversary_review_passed for legal-gaps). enablement-report (params: none; reads specification, claims_draft and tech_domain, then calls the model to quote embodiments for each independent-claim feature and re-checks the quotes against the specification). claim-breadth (params: none; reads specification, claims_draft and tech_domain, then calls the model for one record per upper-level generalization and re-checks each quote against the specification). claim-strategy (params: none; reads pfe_triples/merge_result/novelty_conclusion/prior_art/source_text/tech_domain, or confirmed_features when the caller supplies the table; writes anchor-checked claim_strategy and claim_strategy_report). draft-claims (params: none; reads claim_strategy, renders the independent claim and dependent tree deterministically, lets a dependent-claim specialist only reorder or supplement dependents, and vetoes the draft on any claim_lint error). draft-review (params: none; reads specification, claims_draft, pfe_triples/features and prior_art, then calls the model for examiner-perspective disputes across A26.3/A26.4/unity/A33 and re-checks every quoted anchor against the specification or claims). revision-ledger (params: none; folds the `_revision_ledger_rounds` draft-review appends each round into a per-finding resolved/dismissed/unclassified/persisting/introduced matrix without calling the model; only model-confirmed fixes clear the ledger). draft-quality-ledger (params: none; folds spec_check_passed, enablement_passed, claim_breadth_passed, the revision-ledger matrix and legal_gaps_passed into a per-gate quality matrix with a 0-100 scalar and a four-level readiness; missing signals read as unassessed, `slop_score` is an info line)."
+            "description": "Atom name to auto-execute this stage. Available atoms: approval-gate (params.review_context), claim-chart (params.chart_mode: infringement|invalidity|oa-response|reexamination|patentability), compare, coverage, dispute-framing, dispute-framing-refine, draft-claims, draft-specification (reads claims_draft; copies disclosure-labeled alternatives into an embodiment index and does not invent missing text), extract (params.extraction_type, output_key, output_mode: problem_insight), groundedness, pfe-consistency, grounds (params.ground_program: invalidation|reexamination|design), keywords, merge, novelty, oa-parse, reasoning, response-plan, search, amendment-basis (params.amended_text_keys, original_text_keys), claim-lint (params: none; reads the amended claims or the 修改后权利要求 section of the response body, writes claim_lint_passed and claim_lint_report for legal-gaps), slop-gate (params.text_keys, char_budget, embodiment_char_budget), tighten (params.text_key, plan_key, char_budget), figure-analysis (params.source_key), figure-consistency (params: none; reads specification, has_drawings, figure_analysis, figure_files, drawing_count and the configured figure numerals table, writes figure_consistency_status/passed/report/findings/scope for legal-gaps and figure_consistency_coverage for body-reference and figure-mark coverage), spec-check (params.mode: spec|claims, text_key, claims_key), citation-check (params.ref_text_keys, prior_art_key), time-baseline (params.filing_date_key, priority_date_key), prior-art-filter (params.publication_date_key, a24_exception_key), conflicting-application (params.conflicting_applications_key, target_date_key, target_filing_date_key), evidence-check (params.evidence_key, deadline_key, reference_date_key, filing_date_key, priority_date_key), eligibility (params.claims_key, text_key), numeric-range (params.claim_text_keys, prior_art_key), problem-check (params.diff_text_keys, feature_keys), response-check (params.response_key, office_action_key, notice_key). response-ledger (params: none; folds response_check_violations, response_concision_violations, adversary_review_disputes, amendment_basis_violations and claim_lint_findings into one ledger by stable finding id, writes response_ledger_passed for legal-gaps), legal-gaps (params.profile: novelty|disclosure|inventiveness|patentability|oa-response|invalidation|reexamination|infringement), admissibility (params.case_type: invalidation|reexamination; reads grounds, rejection_decision_delivery_date, request_date, recovery_requested, prior_invalidation_decision, requester, patentee, evidence). adversary-model (params: none; reads office_action, claims, response_plan, response_plan_summary and calls the model), adversary-review (params: none; deterministic re-check of draft_tightened (falls back to draft), reference_documents or office_action.citations, claims, office_action; writes adversary_review_passed for legal-gaps). enablement-report (params: none; reads specification, claims_draft and tech_domain, then calls the model to quote embodiments for each independent-claim feature and re-checks the quotes against the specification). claim-breadth (params: none; reads specification, claims_draft and tech_domain, then calls the model for one record per upper-level generalization and re-checks each quote against the specification). claim-strategy (params: none; reads pfe_triples/merge_result/novelty_conclusion/prior_art/source_text/tech_domain, or confirmed_features when the caller supplies the table; writes anchor-checked claim_strategy and claim_strategy_report). draft-claims (params: none; reads claim_strategy, renders the independent claim and dependent tree deterministically, lets a dependent-claim specialist only reorder or supplement dependents, and vetoes the draft on any claim_lint error). draft-review (params: none; reads specification, claims_draft, pfe_triples/features and prior_art, then calls the model for examiner-perspective disputes across A26.3/A26.4/unity/A33 and re-checks every quoted anchor against the specification or claims). revision-ledger (params: none; folds the `_revision_ledger_rounds` draft-review appends each round into a per-finding resolved/dismissed/unclassified/persisting/introduced matrix without calling the model; only model-confirmed fixes clear the ledger). draft-quality-ledger (params: none; folds spec_check_passed, enablement_passed, claim_breadth_passed, the revision-ledger matrix and legal_gaps_passed into a per-gate quality matrix with a 0-100 scalar and a four-level readiness; missing signals read as unassessed, `slop_score` is an info line)."
           },
           "params": {
             "type": "object",
@@ -4803,7 +4881,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
         },
         "atom": {
           "type": "string",
-          "description": "Atom name to auto-execute this stage. Available atoms: approval-gate (params.review_context), claim-chart (params.chart_mode: infringement|invalidity|oa-response|reexamination|patentability), compare, coverage, dispute-framing, dispute-framing-refine, draft-claims, draft-specification (reads claims_draft; copies disclosure-labeled alternatives into an embodiment index and does not invent missing text), extract (params.extraction_type, output_key, output_mode: problem_insight), groundedness, pfe-consistency, grounds (params.ground_program: invalidation|reexamination|design), keywords, merge, novelty, oa-parse, reasoning, response-plan, search, amendment-basis (params.amended_text_keys, original_text_keys), claim-lint (params: none; reads the amended claims or the 修改后权利要求 section of the response body, writes claim_lint_passed and claim_lint_report for legal-gaps), slop-gate (params.text_keys, char_budget, embodiment_char_budget), tighten (params.text_key, plan_key, char_budget), figure-analysis (params.source_key), figure-consistency (params: none; reads specification, has_drawings, figure_analysis, figure_files, drawing_count and the configured figure numerals table, writes figure_consistency_status/passed/report/findings/scope for legal-gaps and figure_consistency_coverage for body-reference and figure-mark coverage), spec-check (params.mode: spec|claims, text_key, claims_key), citation-check (params.ref_text_keys, prior_art_key), time-baseline (params.filing_date_key, priority_date_key), prior-art-filter (params.publication_date_key, a24_exception_key), conflicting-application (params.conflicting_applications_key, target_date_key, target_filing_date_key), evidence-check (params.evidence_key, deadline_key, reference_date_key, filing_date_key, priority_date_key), eligibility (params.claims_key, text_key), numeric-range (params.claim_text_keys, prior_art_key), problem-check (params.diff_text_keys, feature_keys), response-check (params.response_key, office_action_key, notice_key). response-ledger (params: none; folds response_check_violations, response_concision_violations, adversary_review_disputes, amendment_basis_violations and claim_lint_findings into one ledger by stable finding id, writes response_ledger_passed for legal-gaps), legal-gaps (params.profile: novelty|disclosure|inventiveness|patentability|oa-response|invalidation|reexamination|infringement), admissibility (params.case_type: invalidation|reexamination; reads grounds, rejection_decision_date, request_date, recovery_requested, prior_invalidation_decision, requester, patentee, evidence). adversary-model (params: none; reads office_action, claims, response_plan, response_plan_summary and calls the model), adversary-review (params: none; deterministic re-check of draft_tightened (falls back to draft), reference_documents or office_action.citations, claims, office_action; writes adversary_review_passed for legal-gaps). enablement-report (params: none; reads specification, claims_draft and tech_domain, then calls the model to quote embodiments for each independent-claim feature and re-checks the quotes against the specification). claim-breadth (params: none; reads specification, claims_draft and tech_domain, then calls the model for one record per upper-level generalization and re-checks each quote against the specification). claim-strategy (params: none; reads pfe_triples/merge_result/novelty_conclusion/prior_art/source_text/tech_domain, or confirmed_features when the caller supplies the table; writes anchor-checked claim_strategy and claim_strategy_report). draft-claims (params: none; reads claim_strategy, renders the independent claim and dependent tree deterministically, lets a dependent-claim specialist only reorder or supplement dependents, and vetoes the draft on any claim_lint error). draft-review (params: none; reads specification, claims_draft, pfe_triples/features and prior_art, then calls the model for examiner-perspective disputes across A26.3/A26.4/unity/A33 and re-checks every quoted anchor against the specification or claims). revision-ledger (params: none; folds the `_revision_ledger_rounds` draft-review appends each round into a per-finding resolved/dismissed/unclassified/persisting/introduced matrix without calling the model; only model-confirmed fixes clear the ledger). draft-quality-ledger (params: none; folds spec_check_passed, enablement_passed, claim_breadth_passed, the revision-ledger matrix and legal_gaps_passed into a per-gate quality matrix with a 0-100 scalar and a four-level readiness; missing signals read as unassessed, `slop_score` is an info line)."
+          "description": "Atom name to auto-execute this stage. Available atoms: approval-gate (params.review_context), claim-chart (params.chart_mode: infringement|invalidity|oa-response|reexamination|patentability), compare, coverage, dispute-framing, dispute-framing-refine, draft-claims, draft-specification (reads claims_draft; copies disclosure-labeled alternatives into an embodiment index and does not invent missing text), extract (params.extraction_type, output_key, output_mode: problem_insight), groundedness, pfe-consistency, grounds (params.ground_program: invalidation|reexamination|design), keywords, merge, novelty, oa-parse, reasoning, response-plan, search, amendment-basis (params.amended_text_keys, original_text_keys), claim-lint (params: none; reads the amended claims or the 修改后权利要求 section of the response body, writes claim_lint_passed and claim_lint_report for legal-gaps), slop-gate (params.text_keys, char_budget, embodiment_char_budget), tighten (params.text_key, plan_key, char_budget), figure-analysis (params.source_key), figure-consistency (params: none; reads specification, has_drawings, figure_analysis, figure_files, drawing_count and the configured figure numerals table, writes figure_consistency_status/passed/report/findings/scope for legal-gaps and figure_consistency_coverage for body-reference and figure-mark coverage), spec-check (params.mode: spec|claims, text_key, claims_key), citation-check (params.ref_text_keys, prior_art_key), time-baseline (params.filing_date_key, priority_date_key), prior-art-filter (params.publication_date_key, a24_exception_key), conflicting-application (params.conflicting_applications_key, target_date_key, target_filing_date_key), evidence-check (params.evidence_key, deadline_key, reference_date_key, filing_date_key, priority_date_key), eligibility (params.claims_key, text_key), numeric-range (params.claim_text_keys, prior_art_key), problem-check (params.diff_text_keys, feature_keys), response-check (params.response_key, office_action_key, notice_key). response-ledger (params: none; folds response_check_violations, response_concision_violations, adversary_review_disputes, amendment_basis_violations and claim_lint_findings into one ledger by stable finding id, writes response_ledger_passed for legal-gaps), legal-gaps (params.profile: novelty|disclosure|inventiveness|patentability|oa-response|invalidation|reexamination|infringement), admissibility (params.case_type: invalidation|reexamination; reads grounds, rejection_decision_delivery_date, request_date, recovery_requested, prior_invalidation_decision, requester, patentee, evidence). adversary-model (params: none; reads office_action, claims, response_plan, response_plan_summary and calls the model), adversary-review (params: none; deterministic re-check of draft_tightened (falls back to draft), reference_documents or office_action.citations, claims, office_action; writes adversary_review_passed for legal-gaps). enablement-report (params: none; reads specification, claims_draft and tech_domain, then calls the model to quote embodiments for each independent-claim feature and re-checks the quotes against the specification). claim-breadth (params: none; reads specification, claims_draft and tech_domain, then calls the model for one record per upper-level generalization and re-checks each quote against the specification). claim-strategy (params: none; reads pfe_triples/merge_result/novelty_conclusion/prior_art/source_text/tech_domain, or confirmed_features when the caller supplies the table; writes anchor-checked claim_strategy and claim_strategy_report). draft-claims (params: none; reads claim_strategy, renders the independent claim and dependent tree deterministically, lets a dependent-claim specialist only reorder or supplement dependents, and vetoes the draft on any claim_lint error). draft-review (params: none; reads specification, claims_draft, pfe_triples/features and prior_art, then calls the model for examiner-perspective disputes across A26.3/A26.4/unity/A33 and re-checks every quoted anchor against the specification or claims). revision-ledger (params: none; folds the `_revision_ledger_rounds` draft-review appends each round into a per-finding resolved/dismissed/unclassified/persisting/introduced matrix without calling the model; only model-confirmed fixes clear the ledger). draft-quality-ledger (params: none; folds spec_check_passed, enablement_passed, claim_breadth_passed, the revision-ledger matrix and legal_gaps_passed into a per-gate quality matrix with a 0-100 scalar and a four-level readiness; missing signals read as unassessed, `slop_score` is an info line)."
         },
         "params": {
           "type": "object",
@@ -6329,7 +6407,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "centerlines": {
       "type": "array",
-      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合",
+      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合；目录批量不支持",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -7480,9 +7558,9 @@ Usage notes:
       "type": "string",
       "description": "Evidence submission deadline (parseable date). evidence-check compares each entry submittedAt against it and reports late entries without a justification as blocking."
     },
-    "rejectionDecisionDate": {
+    "rejectionDecisionDeliveryDate": {
       "type": "string",
-      "description": "Delivery date of the rejection decision (parseable date). The admissibility stage measures the three-month reexamination-request period from it."
+      "description": "Delivery date of the rejection decision (parseable date), i.e. the date the applicant received it. For electronic delivery, use the date the decision entered the electronic system. The 15-day presumed receipt for a mailed decision is not added by this tool; pass the date it was deemed received. The admissibility stage measures the three-month reexamination-request period from it."
     },
     "requestDate": {
       "type": "string",
@@ -8156,10 +8234,88 @@ passed 只表示已运行的确定性规则未发现 error，不表示符合专�
                 "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面标号一致）"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "组件名称（analyze_patent_figure 的输出可原样带入）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "figureNumber": {
+            "type": "integer",
+            "description": "附图编号（analyze_patent_figure 的输出可原样带入）"
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "分析图片路径（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureType": {
+            "type": "string",
+            "description": "附图类型（analyze_patent_figure 的输出可原样带入）"
+          },
+          "overallDescription": {
+            "type": "string",
+            "description": "附图整体描述（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureDescription": {
+            "type": "string",
+            "description": "附图说明文字（analyze_patent_figure 的输出可原样带入）"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "分类置信度（analyze_patent_figure 的输出可原样带入）"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "分析警告（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelUsed": {
+            "type": "string",
+            "description": "实际使用的模型标识（analyze_patent_figure 的输出可原样带入）"
+          },
+          "drawingStatus": {
+            "type": "string",
+            "description": "读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）"
+          },
+          "connections": {
+            "type": "array",
+            "description": "组件间连接关系（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }

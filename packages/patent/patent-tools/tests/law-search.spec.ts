@@ -8,6 +8,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { KnowledgeDbVersionError } from '@deepseek-ai/dsh-patent-knowledge'
 import type { CorpusInfo, LawSearchResult } from '@deepseek-ai/dsh-patent-knowledge'
 import { createLawSearchTool } from '../src/tool/law-search.ts'
 import type { LawSearchDeps } from '../src/tool/law-search.ts'
@@ -177,6 +178,24 @@ describe('law_search', () => {
     )
     expect(failure?.code).toBe('setup_required')
     expect(failure?.details?.['cause']).toBe('database is locked')
+  })
+
+  it('检索抛版本错误时保留 KnowledgeDbVersionError，不降级成 setup_required', async () => {
+    const versionError = new KnowledgeDbVersionError('/tmp/knowledge.db', '版本过旧', {
+      currentVersion: 2,
+      expectedVersion: 3,
+    })
+    const tool = createLawSearchTool({
+      searchLaw: () => {
+        throw versionError
+      },
+    })
+    const failure = await tool.execute({ query: '说明书' }, { signal } as never).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    expect(failure).toBeInstanceOf(KnowledgeDbVersionError)
+    expect((failure as Error).message).toContain('期望 3')
   })
 
   it('等级过滤与缺省库路径写入检索策略；命中缺文件名/正文时降级', async () => {

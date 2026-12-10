@@ -42,11 +42,11 @@ function changeRecordReady(root: string): boolean {
 }
 
 /**
- * Rehearse the packaged 2026 guideline amendment.
+ * Run the five amendment checks and report which steps failed.
  * @param root - repository root.
- * @returns the failed steps.
+ * @returns the failed step names, in runbook order.
  */
-export function checkAmendmentRehearsal(root = ROOT): string[] {
+export function amendmentRehearsalFailures(root = ROOT): AmendmentStep[] {
   const failed: AmendmentStep[] = []
   if (!changeRecordReady(root)) failed.push('change-record')
   if (checkPatentLawFreshness().length > 0) failed.push('index')
@@ -58,7 +58,16 @@ export function checkAmendmentRehearsal(root = ROOT): string[] {
     && probe.expect === 'unverified'
     && probe.actual === 'unverified')
   if (evaluation.problems.length > 0 || !staleProbe) failed.push('evaluation')
-  return rehearsalProblems(failed)
+  return failed
+}
+
+/**
+ * Rehearse the packaged 2026 guideline amendment.
+ * @param root - repository root.
+ * @returns one problem per failed step.
+ */
+export function checkAmendmentRehearsal(root = ROOT): string[] {
+  return rehearsalProblems(amendmentRehearsalFailures(root))
 }
 
 /**

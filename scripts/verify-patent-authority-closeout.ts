@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { buildMetrics } from './patent-authority-metrics.ts'
-import { checkAmendmentRehearsal } from './rehearse-patent-amendment.ts'
+import { amendmentRehearsalFailures, rehearsalProblems } from './rehearse-patent-amendment.ts'
 import { checkPackagedAuthorityEval } from './verify-patent-authority-eval.ts'
 import { coverageProblems } from './verify-patent-law-coverage.ts'
 import { checkPatentLawFreshness } from './verify-patent-law-freshness.ts'
@@ -148,7 +148,8 @@ export function renderCloseoutReport(rows: readonly CloseoutRow[]): string {
 export function checkPatentAuthorityCloseout(root = ROOT): { report: string; problems: string[] } {
   // Rule citations are checked inside the rehearsal, before later index loads.
   // A second check in the same process can observe a stale in-memory index.
-  const rehearsal = checkAmendmentRehearsal(root)
+  const failedSteps = amendmentRehearsalFailures(root)
+  const rehearsal = rehearsalProblems(failedSteps)
   const freshness = checkPatentLawFreshness()
   const evaluation = checkPackagedAuthorityEval()
   const metrics = buildMetrics(root)
@@ -165,7 +166,7 @@ export function checkPatentAuthorityCloseout(root = ROOT): { report: string; pro
   const accuracy = evaluation.score.citationTotal === 0
     ? '缺失'
     : `${((evaluation.score.citationHit / evaluation.score.citationTotal) * 100).toFixed(1)}%`
-  const citationProblems = rehearsal.some(problem => problem.includes('rules')) ? 1 : 0
+  const citationProblems = failedSteps.includes('rules') ? 1 : 0
   const rows = closeoutRows({
     patentLaw,
     regulations,

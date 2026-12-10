@@ -492,7 +492,7 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | fixed（预算移入 `patent-core`，槽位配额改为推导） |
 | XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | fixed（W1-03） |
 | XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |
-| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open |
+| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open（需 root-aware store API；生产调用方已限根，库层待改签名） |
 | XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | fixed（保留版本错误类型） |
 | XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | fixed（空结果补免责语） |
 | XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | fixed（#1134） |

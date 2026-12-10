@@ -150,17 +150,19 @@ export type PreparedPdirFigure = {
 }
 
 /**
- * 校验面板后缀：与 `generate_patent_figure` 的 panels 同名规则，随后拼进图 id 与文件名。
+ * 校验面板后缀：以字母开头，后接字母/数字/下划线/连字符，随后拼进图 id 与文件名。
+ *
+ * 首字符必须是字母：`fig-1` + `0` 会与图 10 的 `fig-10` 撞成同一图 id 与文件主干。
  * @param suffix - `panel_suffix` 或 undefined。
  * @returns 原值；未给出时 undefined。
- * @throws PatentToolError 后缀为空、含路径分隔符或其他非法字符时。
+ * @throws PatentToolError 后缀为空、含路径分隔符、以数字开头或其他非法字符时。
  */
 export function assertPanelSuffix(suffix: string | undefined): string | undefined {
   if (suffix === undefined) return undefined
-  if (!/^[A-Za-z0-9_-]+$/.test(suffix)) {
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(suffix)) {
     throw new PatentToolError(
       'invalid_tool_input',
-      `panel_suffix 只能包含字母/数字/下划线/连字符：${suffix}`,
+      `panel_suffix 必须以字母开头，且只能包含字母/数字/下划线/连字符：${suffix}`,
       { tool: 'build_pdir_figure_artifact' },
     )
   }
@@ -352,23 +354,16 @@ export async function buildPdirFigureArtifact(
   const approvals = { caseDir: input.caseDir, receiptRef: input.receiptRef, approvals: input.approvals }
   const approvedPdir = await approveSemanticPdir(prepared.pdir, approvals)
   const figure = requireFigure(approvedPdir, prepared.figureId)
-  let geometry: PdirGeometry
-  let terminalWarnings: readonly string[]
-  try {
-    ({ geometry, warnings: terminalWarnings } = await solvePdirGeometry(
-      approvedPdir,
-      prepared.figureId,
-      solver,
-      {
-        fontName: input.fontName,
-        ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
-        dotEngine: input.dotEngine,
-      },
-    ))
-  } catch (error) {
-    if (error instanceof FigureSolverError) throw solverToolError(error)
-    throw error
-  }
+  const { geometry, warnings: terminalWarnings } = await solvePdirGeometryChecked(
+    approvedPdir,
+    prepared.figureId,
+    solver,
+    {
+      fontName: input.fontName,
+      ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
+      dotEngine: input.dotEngine,
+    },
+  )
 
   const svgText = renderPdirGeometry(geometry, figure, input.style.style)
   const svgSha256 = sha256Hex(svgText)
@@ -383,9 +378,9 @@ export async function buildPdirFigureArtifact(
   const stem = pdirFigureStem(input.figureNumber, assertPanelSuffix(input.panelSuffix))
   const inputPath = join(sourceDir, `${stem}.input.json`)
   const inputText = canonicalJson({
+    ...input.figureInput,
     figure_number: input.figureNumber,
     ...(input.panelSuffix === undefined ? {} : { panel_suffix: input.panelSuffix }),
-    ...input.figureInput,
   })
   const inputSha256 = sha256Hex(inputText)
   const geometryPath = join(sourceDir, `${stem}.geometry.json`)
@@ -510,11 +505,39 @@ function resolveSolver(typeId: string, renderLayout: BuildPdirFigureArtifactInpu
  * @param options - 字体与布局引擎。
  * @returns PDIR-G 与模型可见警告。
  */
+/** PDIR-G 求解参数。 */
+type SolvePdirOptions = { readonly fontName: string; readonly fontPt?: number; readonly dotEngine: string }
+
+/**
+ * 求解 PDIR-G，并把求解失败映射成带恢复路径的工具失败。
+ * @param pdir - 已审批的 PDIR-S。
+ * @param figureId - 待求解的图。
+ * @param solver - 图型求解器。
+ * @param options - 字体与 DOT 引擎。
+ * @returns PDIR-G 与布局阶段的诊断。
+ * @throws PatentToolError 求解失败时。
+ */
+async function solvePdirGeometryChecked(
+  pdir: PdirSemantic,
+  figureId: FigureId,
+  solver: PdirSolver,
+  options: SolvePdirOptions,
+): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
+  try {
+    return await solvePdirGeometry(pdir, figureId, solver, options)
+  } catch (error) {
+    /* v8 ignore next -- solvePdirGeometry wraps every failure in FigureSolverError */
+    if (error instanceof FigureSolverError) throw solverToolError(error)
+    /* v8 ignore next -- the non-solver rethrow is invariant drift */
+    throw error
+  }
+}
+
 async function solvePdirGeometry(
   pdir: PdirSemantic,
   figureId: FigureId,
   solver: PdirSolver,
-  options: { readonly fontName: string; readonly fontPt?: number; readonly dotEngine: string },
+  options: SolvePdirOptions,
 ): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
   if (solver.kind === 'builtin') {
     const solved = solveFigure(pdir, figureId, solver.provider)

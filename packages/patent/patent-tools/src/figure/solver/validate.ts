@@ -184,9 +184,9 @@ type Bounds = {
 /**
  * 图元的轴对齐包围盒。
  *
- * `path` 取 `d` 中全部数值的极值；对二次/三次贝塞尔，控制点包住曲线，故不会漏报。
- * 圆弧的半径与端点也参与极值，属于保守近似。`text` 只取原点（字号在体例里，
- * 不在 Shape 上）；`raw` 是不透明片段，跳过。
+ * `path` 按 SVG 命令解析：绝对/相对坐标先换算到画布坐标，控制点、端点与圆弧端点
+ * 都参与极值；圆弧的鼓出部分不单独求极值（端点已足以判断“完全在画布外”）。`text`
+ * 只取原点（字号在体例里，不在 Shape 上）；`raw` 是不透明片段，跳过。
  * @param shape - 几何形状。
  * @returns 包围盒；无法量测时为 undefined。
  */
@@ -203,20 +203,108 @@ function shapeBounds(shape: Shape): Bounds | undefined {
         maxX: shape.center.xMm + shape.radiusMm,
         maxY: shape.center.yMm + shape.radiusMm,
       }
-    case 'path': {
-      const numbers = shape.d.match(/-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)
-      if (numbers === null) return undefined
-      const values = numbers.map(Number).filter(Number.isFinite)
-      if (values.length < 2) return undefined
-      const xs = values.filter((_, index) => index % 2 === 0)
-      const ys = values.filter((_, index) => index % 2 === 1)
-      return boundsOfPoints(xs.map((x, index) => ({ xMm: x, yMm: ys[index] ?? x })))
-    }
+    case 'path':
+      return pathBounds(shape.d)
     case 'text':
       return { minX: shape.origin.xMm, minY: shape.origin.yMm, maxX: shape.origin.xMm, maxY: shape.origin.yMm }
     case 'raw':
       return undefined
   }
+}
+
+/** path 命令的参数个数与坐标参数：`pairs` 是 x/y 参数对，`axis` 是单轴命令。 */
+type PathCommandSpec = {
+  readonly arity: number
+  readonly pairs?: readonly (readonly [number, number])[]
+  readonly axis?: { readonly index: number; readonly axis: 'x' | 'y' }
+}
+
+/** 参与包围盒计算的 SVG path 命令；未登记的命令让整条路径无法量测。 */
+const PATH_COMMANDS: Readonly<Record<string, PathCommandSpec>> = {
+  M: { arity: 2, pairs: [[0, 1]] },
+  L: { arity: 2, pairs: [[0, 1]] },
+  T: { arity: 2, pairs: [[0, 1]] },
+  C: { arity: 6, pairs: [[0, 1], [2, 3], [4, 5]] },
+  S: { arity: 4, pairs: [[0, 1], [2, 3]] },
+  Q: { arity: 4, pairs: [[0, 1], [2, 3]] },
+  A: { arity: 7, pairs: [[5, 6]] },
+  H: { arity: 1, axis: { index: 0, axis: 'x' } },
+  V: { arity: 1, axis: { index: 0, axis: 'y' } },
+  Z: { arity: 0 },
+}
+
+/** path 中的一个命令字母或数字。 */
+const PATH_TOKEN = /[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/gu
+
+/**
+ * 从 `path` 的 `d` 计算包围盒。
+ * @param d - SVG path 数据。
+ * @returns 包围盒；命令未知或参数不足时为 undefined。
+ */
+function pathBounds(d: string): Bounds | undefined {
+  const tokens = d.match(PATH_TOKEN)
+  if (tokens === null) return undefined
+  const points: { xMm: number; yMm: number }[] = []
+  let index = 0
+  let command: string | undefined
+  let x = 0
+  let y = 0
+  let startX = 0
+  let startY = 0
+  while (index < tokens.length) {
+    const token = tokens[index]
+    /* v8 ignore next -- the loop condition keeps index inside tokens */
+    if (token === undefined) break
+    if (/^[A-Za-z]$/u.test(token)) {
+      command = token
+      index += 1
+      if (command.toUpperCase() === 'Z') {
+        x = startX
+        y = startY
+        command = undefined
+        continue
+      }
+    }
+    if (command === undefined) return undefined
+    const spec = PATH_COMMANDS[command.toUpperCase()]
+    if (spec === undefined) return undefined
+    const values: number[] = []
+    for (let offset = 0; offset < spec.arity; offset += 1) {
+      const value = tokens[index]
+      if (value === undefined || /^[A-Za-z]$/u.test(value)) return undefined
+      values.push(Number(value))
+      index += 1
+    }
+    const relative = command !== command.toUpperCase()
+    const pairs = spec.pairs
+    if (pairs !== undefined) {
+      for (const [xIndex, yIndex] of pairs) {
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- pair indexes stay within the command's arity
+        const dx = values[xIndex]!
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- pair indexes stay within the command's arity
+        const dy = values[yIndex]!
+        x = relative ? x + dx : dx
+        y = relative ? y + dy : dy
+        points.push({ xMm: x, yMm: y })
+      }
+    } else {
+      const axis = spec.axis
+      /* v8 ignore next -- every command without pairs declares an axis; Z is handled above */
+      if (axis === undefined) return undefined
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- the axis index stays within the command's arity
+      const value = values[axis.index]!
+      if (axis.axis === 'x') x = relative ? x + value : value
+      else y = relative ? y + value : value
+      points.push({ xMm: x, yMm: y })
+    }
+    if (command.toUpperCase() === 'M') {
+      startX = x
+      startY = y
+      // M 之后的隐式参数对按 L 处理。
+      command = relative ? 'l' : 'L'
+    }
+  }
+  return boundsOfPoints(points)
 }
 
 /** 一组点的包围盒。 */
@@ -238,24 +326,23 @@ function boundsOfPoints(points: readonly { readonly xMm: number; readonly yMm: n
 
 /**
  * 校验点完全落在画布内。
- * @param value - 点或包围盒（毫米）。
+ * @param point - 点（毫米）。
  * @param what - 定位文本。
  * @param widthMm - 画布宽。
  * @param heightMm - 画布高。
  * @throws FigureSolverError 越出画布时。
  */
 function assertContainedInsideCanvas(
-  value: Bounds | { readonly xMm: number; readonly yMm: number },
+  point: { readonly xMm: number; readonly yMm: number },
   what: string,
   widthMm: number,
   heightMm: number,
 ): void {
-  const bounds = toBounds(value)
-  if (bounds.minX < -CANVAS_TOLERANCE_MM || bounds.minY < -CANVAS_TOLERANCE_MM
-    || bounds.maxX > widthMm + CANVAS_TOLERANCE_MM || bounds.maxY > heightMm + CANVAS_TOLERANCE_MM) {
+  if (point.xMm < -CANVAS_TOLERANCE_MM || point.yMm < -CANVAS_TOLERANCE_MM
+    || point.xMm > widthMm + CANVAS_TOLERANCE_MM || point.yMm > heightMm + CANVAS_TOLERANCE_MM) {
     invalid(
       `${what} 越出画布 ${String(widthMm)}×${String(heightMm)} 毫米：`
-      + `x ${String(bounds.minX)}–${String(bounds.maxX)}，y ${String(bounds.minY)}–${String(bounds.maxY)}`,
+      + `x ${String(point.xMm)}，y ${String(point.yMm)}`,
     )
   }
 }
@@ -283,13 +370,6 @@ function assertIntersectsCanvas(bounds: Bounds, what: string, widthMm: number, h
       + `x ${String(bounds.minX)}–${String(bounds.maxX)}，y ${String(bounds.minY)}–${String(bounds.maxY)}`,
     )
   }
-}
-
-/** 把点或包围盒统一成包围盒。 */
-function toBounds(value: Bounds | { readonly xMm: number; readonly yMm: number }): Bounds {
-  return 'minX' in value
-    ? value
-    : { minX: value.xMm, minY: value.yMm, maxX: value.xMm, maxY: value.yMm }
 }
 
 /**

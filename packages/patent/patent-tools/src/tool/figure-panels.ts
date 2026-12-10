@@ -209,8 +209,8 @@ function assertPanelInput(input: GeneratePatentFigureInput, panels: readonly Gen
   }
   const suffixes = new Set<string>()
   for (const panel of panels) {
-    if (!/^[A-Za-z0-9_-]+$/.test(panel.suffix)) {
-      throw new PatentToolError('invalid_tool_input', `面板后缀只能包含字母/数字/下划线/连字符：${panel.suffix}`, { tool: 'generate_patent_figure' })
+    if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(panel.suffix)) {
+      throw new PatentToolError('invalid_tool_input', `面板后缀必须以字母开头，且只能包含字母/数字/下划线/连字符：${panel.suffix}`, { tool: 'generate_patent_figure' })
     }
     // Compare case-insensitively: fig1A.svg and fig1a.svg are one file on
     // case-insensitive filesystems, so the second panel would overwrite the first.

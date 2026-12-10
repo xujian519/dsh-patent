@@ -171,9 +171,10 @@ export function createVizLayoutRenderer(deps: VizWasmRendererDeps = {}): VizLayo
     try {
       return viz.renderString(dot, { format: 'json', engine })
     } catch (error) {
+      // 类别由 GraphvizLayoutRenderError 承载；求解器统一加“Graphviz 布局渲染失败”前缀。
       throw new GraphvizLayoutRenderError(
         'render-failed',
-        `Graphviz 布局渲染失败：${error instanceof Error ? error.message : String(error)}`,
+        error instanceof Error ? error.message : String(error),
       )
     }
   }

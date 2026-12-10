@@ -82,6 +82,18 @@ describe('normalizeFigureAnalysis drawingStatus', () => {
     expect(unknownKeys.warnings).toHaveLength(1)
     expect(unknownKeys.figureDescription).toBe('')
   })
+
+  it('识别到图型但没有组件时仍按图型合成附图说明', () => {
+    const result = normalizeFigureAnalysis(JSON.stringify({ figure_type: 'flowchart' }), {
+      imagePath: 'a.png',
+      figureNumber: 2,
+      inventionName: '一种检测方法',
+      modelUsed: 'm',
+    })
+    expect(result.components).toEqual([])
+    expect(result.figureDescription).toBe('图2是一种检测方法的流程图。')
+    expect(result.figureDescription).not.toContain('图中：')
+  })
 })
 
 describe('analyze_patent_figure image gate', () => {

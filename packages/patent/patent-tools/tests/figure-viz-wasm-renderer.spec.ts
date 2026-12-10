@@ -218,12 +218,18 @@ describe('createVizLayoutRenderer', () => {
     const missing = createVizLayoutRenderer({ loadViz: () => Promise.reject(new Error('no wasm')) })
     await expect(missing('digraph {}', 'dot')).rejects.toMatchObject({ code: 'not-installed' })
     await expect(missing('digraph {}', 'dot')).rejects.toThrow(/no wasm/)
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- non-Error loader rejection
+    const missingText = createVizLayoutRenderer({ loadViz: () => Promise.reject('plain-missing') })
+    await expect(missingText('digraph {}', 'dot')).rejects.toMatchObject({ code: 'not-installed' })
+    await expect(missingText('digraph {}', 'dot')).rejects.toThrow(/plain-missing/)
     const broken = createVizLayoutRenderer({ loadViz: () => Promise.resolve(stubViz(() => { throw new Error('layout-boom') })) })
     await expect(broken('digraph {}', 'dot')).rejects.toMatchObject({
       code: 'render-failed',
-      message: 'Graphviz 布局渲染失败：layout-boom',
+      message: 'layout-boom',
     })
     await expect(broken('digraph {}', 'dot')).rejects.toBeInstanceOf(GraphvizLayoutRenderError)
+    const brokenText = createVizLayoutRenderer({ loadViz: () => Promise.resolve(stubViz(() => { throw 'plain-boom' })) })
+    await expect(brokenText('digraph {}', 'dot')).rejects.toMatchObject({ code: 'render-failed', message: 'plain-boom' })
   })
 
   it('applies the lower limit to force-directed engines only', async () => {

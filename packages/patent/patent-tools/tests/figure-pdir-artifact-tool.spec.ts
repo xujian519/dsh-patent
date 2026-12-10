@@ -134,6 +134,30 @@ describe('build_pdir_figure_artifact tool', () => {
     }
   })
 
+  it('rejects a non-string or malformed panel_suffix in the input file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        fontFiles: [],
+        approvals: () => approvals,
+      })
+      const state = { signal: new AbortController().signal } as never
+      const numeric = join(root, 'numeric.json')
+      writeFileSync(numeric, JSON.stringify({ ...FIGURE_INPUT, panel_suffix: 5 }))
+      await expect(tool.execute({ action: 'prepare', case_id: 'case-1', figure_input: numeric }, state))
+        .rejects.toThrow(/panel_suffix 必须是字符串/u)
+      const malformed = join(root, 'malformed.json')
+      writeFileSync(malformed, JSON.stringify({ ...FIGURE_INPUT, panel_suffix: '1A' }))
+      await expect(tool.execute({ action: 'prepare', case_id: 'case-1', figure_input: malformed }, state))
+        .rejects.toThrow(/必须以字母开头/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('builds a panel input as fig-1A and fig1A files', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
     try {

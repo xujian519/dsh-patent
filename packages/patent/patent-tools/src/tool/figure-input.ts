@@ -219,7 +219,7 @@ type SharedFigureInputFields = {
 
 /** 多面板子图输入（panels 模式；全部面板组件并入一次标号分配，面板后缀拼进文件名 figN<suffix>；figure_type 缺省时按本面板唯一结构输入推断）。 */
 export type GeneratePatentFigurePanelInput = SharedFigureInputFields & {
-  /** 面板后缀（字母/数字/下划线/连字符，如 A → fig1A.svg）。 */
+  /** 面板后缀（以字母开头，可含字母/数字/下划线/连字符，如 A → fig1A.svg）。 */
   suffix: string
   /** 面板显式标号（组件 id → 标号：1–4 位纯数字或以字母开头的占位标号；优先于顶层 numerals 与家族种子）。 */
   numerals?: { [key: string]: JsonValue }
@@ -437,65 +437,68 @@ export function singleLine(label: string): string {
   return label.replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
+/** 一个结构/矢量输入字段：字段名、所属图型与存在性判定。 */
+type InputField = {
+  readonly field: string
+  readonly figureType: GenerateFigureType
+  readonly present: (input: SharedFigureInputFields) => boolean
+}
+
+/** 结构输入字段；`connections`/`transitions` 是伴随字段，不参与图型推断。 */
+const STRUCTURAL_INPUT_FIELDS: readonly InputField[] = [
+  { field: 'steps', figureType: 'flowchart', present: input => (input.steps?.length ?? 0) > 0 },
+  { field: 'states', figureType: 'state_diagram', present: input => (input.states?.length ?? 0) > 0 },
+  { field: 'blocks', figureType: 'block_diagram', present: input => (input.blocks?.length ?? 0) > 0 },
+  { field: 'tree', figureType: 'component_hierarchy', present: input => (input.tree?.length ?? 0) > 0 },
+  { field: 'dot', figureType: 'raw_dot', present: input => input.dot !== undefined && input.dot.trim() !== '' },
+  { field: 'template', figureType: 'template', present: input => input.template !== undefined },
+]
+
+/** 矢量图型输入字段；与 {@link STRUCTURAL_INPUT_FIELDS} 同形。 */
+const VECTOR_INPUT_FIELDS: readonly InputField[] = [
+  { field: 'circuit', figureType: 'circuit', present: input => input.circuit !== undefined },
+  { field: 'plot', figureType: 'plot', present: input => input.plot !== undefined },
+  { field: 'sections', figureType: 'cross_section', present: input => input.sections !== undefined },
+  { field: 'sequence', figureType: 'sequence_diagram', present: input => input.sequence !== undefined },
+  { field: 'appearance_views', figureType: 'appearance_view', present: input => input.appearance_views !== undefined },
+]
+
+/** 图型的伴随输入字段：只在该图型的父字段存在时有效。 */
+const COMPANION_INPUT_FIELDS: Partial<Record<GenerateFigureType, readonly string[]>> = {
+  state_diagram: ['transitions'],
+  block_diagram: ['connections'],
+}
+
+/** 把一个字段表压成 `{ field, figureType }` 形式。 */
+function presentOf(
+  input: SharedFigureInputFields,
+  fields: readonly InputField[],
+): { field: string; figureType: GenerateFigureType }[] {
+  return fields
+    .filter(entry => entry.present(input))
+    .map(entry => ({ field: entry.field, figureType: entry.figureType }))
+}
+
 /**
  * 检测存在的结构输入（字段名 + 对应图型；connections 是 blocks 的伴随字段，不计入）。
  * @param input - 待检测的输入字段。
  * @returns 已给出的结构输入及其图型，顺序固定。
  */
-export function presentStructuralFields(input: {
-  steps?: FlowchartStep[]
-  states?: StateNode[]
-  blocks?: BlockDiagramBlock[]
-  tree?: HierarchyNode[]
-  dot?: string | undefined
-  template?: DiagramTemplateName | undefined
-}): { field: string; figureType: GenerateFigureType }[] {
-  const present: { field: string; figureType: GenerateFigureType }[] = []
-  if ((input.steps?.length ?? 0) > 0) present.push({ field: 'steps', figureType: 'flowchart' })
-  if ((input.states?.length ?? 0) > 0) present.push({ field: 'states', figureType: 'state_diagram' })
-  if ((input.blocks?.length ?? 0) > 0) present.push({ field: 'blocks', figureType: 'block_diagram' })
-  if ((input.tree?.length ?? 0) > 0) present.push({ field: 'tree', figureType: 'component_hierarchy' })
-  if (input.dot !== undefined && input.dot.trim() !== '') present.push({ field: 'dot', figureType: 'raw_dot' })
-  if (input.template !== undefined) present.push({ field: 'template', figureType: 'template' })
-  return present
+export function presentStructuralFields(
+  input: SharedFigureInputFields,
+): { field: string; figureType: GenerateFigureType }[] {
+  return presentOf(input, STRUCTURAL_INPUT_FIELDS)
 }
-
-/** 矢量图型输入字段（字段名 → 图型；与 presentStructuralFields 同形）。 */
-const VECTOR_INPUT_FIELDS: readonly { field: keyof GeneratePatentFigureInput; figureType: GenerateFigureType }[] = [
-  { field: 'circuit', figureType: 'circuit' },
-  { field: 'plot', figureType: 'plot' },
-  { field: 'sections', figureType: 'cross_section' },
-  { field: 'sequence', figureType: 'sequence_diagram' },
-  { field: 'appearance_views', figureType: 'appearance_view' },
-]
 
 /**
  * 矢量图型输入的存在性（用于图型推断与互斥校验）。
  * @param input - 待检测的输入字段。
  * @returns 已给出的矢量输入及其图型，顺序固定。
  */
-export function presentVectorFields(input: GeneratePatentFigureInput): { field: string; figureType: GenerateFigureType }[] {
-  return VECTOR_INPUT_FIELDS
-    .filter(entry => input[entry.field] !== undefined)
-    .map(entry => ({ field: entry.field, figureType: entry.figureType }))
-}
-
-/**
- * 每个图型使用的输入字段。显式 `figure_type` 时，其余结构/矢量字段会被构建器忽略，
- * 因此必须在归一阶段拒绝，不能留下「传了但没用」的输入。
- */
-const INPUT_FIELD_BY_TYPE: Record<GenerateFigureType, readonly string[]> = {
-  flowchart: ['steps'],
-  state_diagram: ['states', 'transitions'],
-  block_diagram: ['blocks', 'connections'],
-  component_hierarchy: ['tree'],
-  raw_dot: ['dot'],
-  template: ['template'],
-  circuit: ['circuit'],
-  plot: ['plot'],
-  cross_section: ['sections'],
-  sequence_diagram: ['sequence'],
-  appearance_view: ['appearance_views'],
+export function presentVectorFields(
+  input: SharedFigureInputFields,
+): { field: string; figureType: GenerateFigureType }[] {
+  return presentOf(input, VECTOR_INPUT_FIELDS)
 }
 
 /**
@@ -506,11 +509,15 @@ const INPUT_FIELD_BY_TYPE: Record<GenerateFigureType, readonly string[]> = {
  * @throws PatentToolError 出现该图型不使用的输入字段时。
  */
 export function assertInputsMatchFigureType(
-  input: GeneratePatentFigureInput,
+  input: SharedFigureInputFields,
   figureType: GenerateFigureType,
   contextLabel?: string,
 ): void {
-  const allowed = new Set(INPUT_FIELD_BY_TYPE[figureType])
+  const allowed = new Set([
+    ...STRUCTURAL_INPUT_FIELDS,
+    ...VECTOR_INPUT_FIELDS,
+  ].filter(entry => entry.figureType === figureType).map(entry => entry.field))
+  for (const field of COMPANION_INPUT_FIELDS[figureType] ?? []) allowed.add(field)
   const unused = [...presentStructuralFields(input), ...presentVectorFields(input)]
     .map(entry => entry.field)
     .filter(field => !allowed.has(field))
@@ -531,7 +538,7 @@ export function assertInputsMatchFigureType(
  * @param contextLabel - 归属说明（如「面板 B」），用于错误定位。
  * @returns 推断出的图型。
  */
-export function inferFigureType(input: GeneratePatentFigureInput, contextLabel?: string): GenerateFigureType {
+export function inferFigureType(input: SharedFigureInputFields, contextLabel?: string): GenerateFigureType {
   const present = [...presentStructuralFields(input), ...presentVectorFields(input)]
   const prefix = contextLabel === undefined ? '' : `${contextLabel}：`
   const [single] = present

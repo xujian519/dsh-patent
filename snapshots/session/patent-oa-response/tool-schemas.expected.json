@@ -2326,7 +2326,7 @@
               "properties": {
                 "suffix": {
                   "type": "string",
-                  "description": "面板后缀（字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）"
+                  "description": "面板后缀（以字母开头，可含字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）"
                 },
                 "figure_type": {
                   "type": "string",

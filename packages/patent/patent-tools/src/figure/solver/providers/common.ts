@@ -19,6 +19,7 @@ import type {
   Shape,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { anchorId } from '../anchors.ts'
 import { FigureSolverError } from '../contracts.ts'
 import type { FigureLayout } from '../contracts.ts'
@@ -392,8 +393,8 @@ function anchorVisibility(
   }
   if (lastOwn < 0) return 'visible'
   for (let index = lastOwn + 1; index < primitives.length; index += 1) {
-    const primitive = primitives[index]
-    if (primitive === undefined) continue
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- the loop bounds index inside primitives
+    const primitive = primitives[index]!
     if (primitive.owner?.kind !== 'component' || primitive.owner.index === componentIndex) continue
     if (filledPrimitiveContains(primitive, point)) return 'occluded'
   }
@@ -401,13 +402,15 @@ function anchorVisibility(
 }
 
 /**
- * 实心闭合图元是否包含一个点。
+ * 闭合图元是否包含一个点。
+ *
+ * PDIR-G 不携带 fill 属性，闭合图元按实心处理：后绘制的部件盖住先前锚点时，
+ * 该锚点不可见。线、折线、路径、文字与 raw 片段不遮挡。
  * @param primitive - 布局图元。
  * @param point - 待判定点。
- * @returns 包含且实心时 true。
+ * @returns 包含时 true。
  */
 function filledPrimitiveContains(primitive: VectorPrimitive, point: LayoutPoint): boolean {
-  if (!isFilled(primitive)) return false
   switch (primitive.kind) {
     case 'circle':
       return Math.hypot(primitive.cx - point.x, primitive.cy - point.y) <= primitive.r
@@ -417,22 +420,18 @@ function filledPrimitiveContains(primitive: VectorPrimitive, point: LayoutPoint)
     case 'polygon':
       return pointInPolygon(primitive.points, point)
     case 'group':
+    case 'inline':
       return primitive.children.some(child => filledPrimitiveContains(child, point))
-    default:
+    case 'line':
+    case 'polyline':
+    case 'path':
+    case 'text':
+    case 'raw':
       return false
+    /* v8 ignore next 2 -- closed union; the switch already handles every kind */
+    default:
+      return assertNever(primitive, 'figure primitive')
   }
-}
-
-/**
- * 图元是否实心：`fill` 缺省按 SVG 默认实心处理。
- * @param primitive - 布局图元。
- * @returns 实心时 true。
- */
-function isFilled(primitive: VectorPrimitive): boolean {
-  const extra = 'extra' in primitive ? primitive.extra : undefined
-  if (extra === undefined) return true
-  const fill = /fill="([^"]*)"/.exec(extra)?.[1]?.trim().toLowerCase()
-  return fill !== 'none' && fill !== 'transparent'
 }
 
 /**
@@ -444,9 +443,10 @@ function isFilled(primitive: VectorPrimitive): boolean {
 function pointInPolygon(points: readonly LayoutPoint[], point: LayoutPoint): boolean {
   let inside = false
   for (let index = 0, previous = points.length - 1; index < points.length; previous = index, index += 1) {
-    const current = points[index]
-    const prior = points[previous]
-    if (current === undefined || prior === undefined) continue
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- both indexes stay inside points
+    const current = points[index]!
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- previous stays inside points
+    const prior = points[previous]!
     const crosses = (current.y > point.y) !== (prior.y > point.y)
       && point.x < ((prior.x - current.x) * (point.y - current.y)) / (prior.y - current.y) + current.x
     if (crosses) inside = !inside

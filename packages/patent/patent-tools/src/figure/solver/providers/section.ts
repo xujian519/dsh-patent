@@ -24,7 +24,12 @@ export const SECTION_LAYOUT_PROVIDER: FigureLayoutProvider = {
     const payload = figure.payload as SectionPayload
     const section = payload.cross_section
     const components = componentIndex(document)
-    const numeralAnnotations = figure.annotations.filter(annotation => annotation.kind === 'numeral')
+    // 按标号文本对齐，不按数组下标：标注补丁可以删除或重排 numeral 标注。
+    const numeralHints = new Map<string, { readonly xMm: number; readonly yMm: number }>()
+    for (const annotation of figure.annotations) {
+      if (annotation.kind !== 'numeral' || annotation.text === undefined || annotation.anchorHintMm === undefined) continue
+      numeralHints.set(annotation.text, annotation.anchorHintMm)
+    }
     const input: SectionDiagramInput = {
       ...(section.outline === undefined ? {} : { outline: section.outline }),      parts: section.parts.map((part, index) => {
         if (part.outline === undefined) {
@@ -54,8 +59,8 @@ export const SECTION_LAYOUT_PROVIDER: FigureLayoutProvider = {
           ...(part.strokeWidthMm === undefined ? {} : { strokeWidthMm: part.strokeWidthMm }),
         }
       }),
-      labels: section.labels.map((label, index) => {
-        const hint = numeralAnnotations[index]?.anchorHintMm
+      labels: section.labels.map((label) => {
+        const hint = numeralHints.get(label.text)
         return {
           text: label.text,
           at: label.at,

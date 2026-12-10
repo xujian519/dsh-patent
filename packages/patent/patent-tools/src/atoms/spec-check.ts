@@ -45,7 +45,7 @@ import type {
   SpecFamily,
   ValidateSpecificationInput,
 } from '../tool/spec-types.ts'
-import { deriveClaimUnits, deriveCoverageEntries } from '../tool/claim-inputs.ts'
+import { deriveClaimUnits, deriveCoverageEntries, hasClaimNumbering, hasEmbodimentSection } from '../tool/claim-inputs.ts'
 import { resolveFigureNumeralTableScope } from './figure-consistency.ts'
 import type { FigureNumeralTableLoader } from './figure-consistency.ts'
 import { firstStateString, resolvePatentType, resolveTechDomain } from './state-values.ts'
@@ -191,18 +191,23 @@ function resolveClaimInputs(state: PipelineState, claims: string, text: string):
   // 工作流没有上游阶段写这两键时，从权利要求书与说明书确定性派生，让 A31.1 与
   // A26.4 矩阵真正执行；显式提供的数组（含空数组）保持原样。
   const warnings: string[] = []
-  const claimUnits = suppliedClaimUnits ?? (claims.trim() === '' ? undefined : deriveClaimUnits(claims))
-  const coverageEntries = suppliedCoverageEntries
-    ?? (claims.trim() === '' ? undefined : deriveCoverageEntries(claims, text))
-  if (suppliedClaimUnits === undefined && claims.trim() !== '' && (claimUnits?.length ?? 0) === 0) {
-    warnings.push('未能从权利要求书解析出权项编号，A31.1 单一性检查未执行')
-  }
-  if (
-    suppliedCoverageEntries === undefined
-    && (claimUnits?.length ?? 0) > 0
-    && (coverageEntries?.length ?? 0) < (claimUnits?.length ?? 0)
-  ) {
-    warnings.push(`有 ${String((claimUnits?.length ?? 0) - (coverageEntries?.length ?? 0))} 条权利要求未提取到技术特征，A26.4 覆盖矩阵未覆盖这些权项`)
+  let claimUnits = suppliedClaimUnits
+  let coverageEntries = suppliedCoverageEntries
+  if (claims.trim() !== '') {
+    if (claimUnits === undefined) {
+      claimUnits = deriveClaimUnits(claims)
+      if (!hasClaimNumbering(claims)) {
+        warnings.push('权利要求书未识别到权项编号，已按单项处理，A31.1 单一性检查未执行')
+      }
+    }
+    if (coverageEntries === undefined) {
+      coverageEntries = deriveCoverageEntries(claims, text)
+      if (!hasEmbodimentSection(text)) {
+        warnings.push('说明书未找到非空的「具体实施方式」章节，A26.4 覆盖矩阵未执行')
+      } else if (coverageEntries.length < claimUnits.length) {
+        warnings.push(`有 ${String(claimUnits.length - coverageEntries.length)} 条权利要求未提取到技术特征，A26.4 覆盖矩阵未覆盖这些权项`)
+      }
+    }
   }
   return {
     ...(claimUnits === undefined ? {} : { claimUnits }),
@@ -375,8 +380,12 @@ export class SpecCheckHandler implements StageHandler {
       spec_check_violations: violations,
       spec_claims_check_report: report,
       spec_claims_check_passed: scored.passed,
-      ...(claimUnits === undefined ? {} : { claim_units: claimUnits }),
-      ...(coverageEntries === undefined ? {} : { coverage_entries: coverageEntries }),
+      spec_check_warnings: warnings,
+      // mode=claims 已在入口拒绝空权利要求，派生结果必然存在。
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- claims 非空时派生数组存在
+      claim_units: claimUnits!,
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- claims 非空时派生数组存在
+      coverage_entries: coverageEntries!,
       ...(numeral.table === undefined ? {} : { numeral_table: numeral.table }),
     }
   }

@@ -213,6 +213,13 @@ describe('generate_patent_figure tool', () => {
       }, exec)
       await expect(connections()).rejects.toMatchObject({ code: 'invalid_tool_input' })
       await expect(connections()).rejects.toThrow(/不使用输入字段 connections/)
+      const transitions = () => tool.execute({
+        figure_type: 'flowchart',
+        steps,
+        transitions: [{ from: 'a', to: 'a' }],
+      }, exec)
+      await expect(transitions()).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(transitions()).rejects.toThrow(/不使用输入字段 transitions/)
       const vector = () => tool.execute({
         figure_type: 'circuit',
         circuit: { components: [], connections: [] },
@@ -1287,6 +1294,9 @@ describe('generate_patent_figure panels', () => {
         'figs/fig1A.figure-input.json',
         'figs/fig1B.figure-input.json',
       ])
+      // 面板输入路径必须在模型可见文本里，否则 build 工具拿不到每个面板的输入。
+      expect(text(result)).toContain('面板 A 正式 artifact 输入：figs/fig1A.figure-input.json')
+      expect(text(result)).toContain('面板 B 正式 artifact 输入：figs/fig1B.figure-input.json')
       const panelInput = JSON.parse(readFileSync(join(outDir, 'fig1A.figure-input.json'), 'utf8')) as {
         figure_number: number
         panel_suffix: string
@@ -1379,6 +1389,9 @@ describe('generate_patent_figure panels', () => {
       }, exec)).rejects.toThrow('顶层结构输入')
       await expect(tool.execute({ panels: [] }, exec)).rejects.toThrow('不能为空列表')
       await expect(tool.execute({ panels: [{ suffix: '../x', blocks: [{ id: 'a', label: 'A' }] }] }, exec)).rejects.toThrow('面板后缀')
+      await expect(tool.execute({
+        panels: [{ suffix: '1A', blocks: [{ id: 'a', label: 'A' }] }],
+      }, exec)).rejects.toThrow('必须以字母开头')
       await expect(tool.execute({
         panels: [
           { suffix: 'A', blocks: [{ id: 'a', label: 'A' }] },

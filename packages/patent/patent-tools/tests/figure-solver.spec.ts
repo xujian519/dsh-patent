@@ -506,6 +506,62 @@ describe('Solver 结构校验', () => {
     expect(() => solveFigure(approved(pdirOf(FIGURE)), FIGURE_ID, providerOf(layout))).not.toThrow()
   })
 
+  it.each([
+    ['绝对 L', 'M -60 10 L -50 10'],
+    ['相对 l', 'm -60 10 l 10 0'],
+    ['三次贝塞尔控制点在画布外', 'M -60 10 C -55 10 -50 10 -45 10'],
+    ['二次贝塞尔控制点在画布外', 'M -60 10 Q -55 10 -50 10'],
+    ['平滑贝塞尔控制点在画布外', 'M -60 10 S -55 10 -50 10'],
+    ['绝对圆弧端点在画布外', 'M -60 10 A 5 5 0 1 0 -50 10'],
+    ['相对圆弧端点在画布外', 'M -60 10 a 5 5 0 1 0 10 0'],
+    ['H/V 在画布外', 'M -60 10 H -50 V 20'],
+    ['相对 h/v 在画布外', 'M -60 10 h 10 v 10'],
+    ['Z 闭合路径在画布外', 'M -60 10 H -50 V 20 Z'],
+  ])('path 按命令解析后拒绝画布外的图元：%s', (_name, d) => {
+    expectLayoutError(layoutOf({
+      elements: [...ELEMENTS, { ...COMPONENT_ELEMENT, id: 'element:path', shape: { kind: 'path', d } }],
+    }), '完全落在画布')
+  })
+
+  it.each([
+    ['未知命令', 'X -60 10'],
+    ['无法分词的内容', '中'],
+    ['参数不足', 'M 10'],
+    ['参数中夹命令字母', 'M 10 L 20 20'],
+    ['Z 后出现裸数字', 'Z 5 5'],
+    ['M 的隐式 L 参数', 'M 10 10 20 20'],
+    ['只有 Z', 'Z'],
+  ])('path 无法量测时跳过画布判定：%s', (_name, d) => {
+    expect(() => solveFigure(approved(pdirOf(FIGURE)), FIGURE_ID, providerOf(layoutOf({
+      elements: [...ELEMENTS, { ...COMPONENT_ELEMENT, id: 'element:path', shape: { kind: 'path', d } }],
+    })))).not.toThrow()
+  })
+
+  it('圆、文字与 raw 图元按各自口径量测', () => {
+    const accept = (shape: Geometry['shape']): void => {
+      expect(() => solveFigure(approved(pdirOf(FIGURE)), FIGURE_ID, providerOf(layoutOf({
+        elements: [...ELEMENTS, { ...COMPONENT_ELEMENT, id: 'element:shape', shape }],
+      })))).not.toThrow()
+    }
+    accept({ kind: 'circle', center: { xMm: 5, yMm: 5 }, radiusMm: 1 })
+    accept({ kind: 'text', origin: { xMm: 5, yMm: 5 }, text: 'x' })
+    accept({ kind: 'raw', svg: '<g/>' })
+    expectLayoutError(layoutOf({
+      elements: [...ELEMENTS, {
+        ...COMPONENT_ELEMENT,
+        id: 'element:circle',
+        shape: { kind: 'circle', center: { xMm: -10, yMm: 10 }, radiusMm: 2 },
+      }],
+    }), '完全落在画布')
+    expectLayoutError(layoutOf({
+      elements: [...ELEMENTS, {
+        ...COMPONENT_ELEMENT,
+        id: 'element:text',
+        shape: { kind: 'text', origin: { xMm: -10, yMm: -10 }, text: 'x' },
+      }],
+    }), '完全落在画布')
+  })
+
   it('图级标注目标不是本图时失败', () => {
     const figure = {
       ...FIGURE,

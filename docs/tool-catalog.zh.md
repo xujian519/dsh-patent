@@ -5981,7 +5981,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
         "properties": {
           "suffix": {
             "type": "string",
-            "description": "面板后缀（字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）"
+            "description": "面板后缀（以字母开头，可含字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）"
           },
           "figure_type": {
             "type": "string",

@@ -284,6 +284,93 @@ describe('SpecCheckHandler', () => {
     expect(out.numeral_table).toEqual([{ numeral: '1' }])
   })
 
+  it('warns when the claims carry no recognizable numbering', async () => {
+    const claims = [
+      '一种装置，其特征在于，包括所述壳体。',
+      '根据权利要求1所述的装置，其特征在于，所述弹簧为螺旋弹簧。',
+    ].join('\n')
+    const out = await run({ mode: 'claims', text: VALID_SPEC, claims })
+    expect(out.spec_check_warnings).toContain('权利要求书未识别到权项编号，已按单项处理，A31.1 单一性检查未执行')
+    expect(out.claim_units).toEqual([
+      expect.objectContaining({ number: 1, kind: 'independent' }),
+    ])
+  })
+
+  it('skips the coverage matrix when the specification has no 具体实施方式 section', async () => {
+    const text = VALID_SPEC.replace('## 具体实施方式', '## 实施例')
+    const out = await run({ mode: 'claims', text, claims: '1. 一种装置，其特征在于，包括所述壳体。' })
+    expect(out.spec_check_warnings).toContain('说明书未找到非空的「具体实施方式」章节，A26.4 覆盖矩阵未执行')
+    expect(out.coverage_entries).toEqual([])
+  })
+
+  it('warns about claims that yield no technical feature', async () => {
+    const claims = [
+      '1. 一种装置，其特征在于，包括所述壳体。',
+      '2. 一种方法，其特征在于，执行。',
+    ].join('\n')
+    const out = await run({ mode: 'claims', text: VALID_SPEC, claims })
+    expect(out.spec_check_warnings).toContain('有 1 条权利要求未提取到技术特征，A26.4 覆盖矩阵未覆盖这些权项')
+    expect(out.coverage_entries).toEqual([expect.objectContaining({ claim_id: 'claim_1' })])
+  })
+
+  it('keeps explicitly supplied claim inputs, including empty arrays', async () => {
+    const out = await run({
+      mode: 'claims',
+      text: VALID_SPEC,
+      claims: '一种装置，其特征在于，包括所述壳体。',
+      claim_units: [],
+      coverage_entries: [],
+      numeral_table: [],
+    })
+    expect(out.claim_units).toEqual([])
+    expect(out.coverage_entries).toEqual([])
+    // 空标号表按“未提供”读取，不写回状态。
+    expect(out.numeral_table).toBeUndefined()
+    expect(out.spec_check_warnings).toEqual([])
+  })
+
+  it('reports an unmatched numeral-table scope and a loader failure as warnings', async () => {
+    const state = {
+      mode: 'spec',
+      caseId: 'case-1',
+      text: VALID_SPEC,
+      patent_type: 'invention',
+      figure_analysis: [{ usable: true, components: [{ refNumber: '1' }] }],
+    }
+    const unmatched = new SpecCheckHandler({
+      loadNumeralTables: async () => ({
+        entries: [{ scope: 'case-2', numerals: [{ componentId: 'a', label: '壳体', numeral: '1' }] }],
+        warning: '标号表版本较旧',
+      }),
+    })
+    const unmatchedOut = await unmatched.execute({ state })
+    expect(unmatchedOut.spec_check_warnings).toContain('未找到与本案匹配的附图标记表作用域，本次未做标号表覆盖检查')
+    expect(unmatchedOut.spec_check_warnings).toContain('标号表版本较旧')
+    expect(unmatchedOut.numeral_table).toBeUndefined()
+
+    const failing = new SpecCheckHandler({
+      loadNumeralTables: () => Promise.reject(new Error('disk full')),
+    })
+    const failingOut = await failing.execute({ state })
+    expect(failingOut.spec_check_warnings).toContain('读取附图标记表失败：disk full')
+
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- non-Error loader rejection
+    const failingText = new SpecCheckHandler({ loadNumeralTables: () => Promise.reject('plain-failure') })
+    const failingTextOut = await failingText.execute({ state })
+    expect(failingTextOut.spec_check_warnings).toContain('读取附图标记表失败：plain-failure')
+  })
+
+  it('writes an explicitly supplied numeral table back in claims mode', async () => {
+    const out = await run({
+      mode: 'claims',
+      text: VALID_SPEC,
+      claims: '1. 一种装置，其特征在于，包括所述壳体。',
+      numeral_table: [{ numeral: '1' }],
+      figure_analysis: [],
+    })
+    expect(out.numeral_table).toEqual([{ numeral: '1' }])
+  })
+
   it('fails loud as degraded when the specification text is missing', async () => {
     const out = await run({ mode: 'spec' })
     expect(String(out._error)).toContain('[spec-check]')

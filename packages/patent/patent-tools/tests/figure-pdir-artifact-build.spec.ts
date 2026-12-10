@@ -233,6 +233,16 @@ describe('PDIR artifact build', () => {
     }
   })
 
+  it('rejects a panel suffix that starts with a digit', () => {
+    expect(() => preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      panelSuffix: '1A',
+      figureInput: { figure_type: 'flowchart', steps: [] },
+      typeId: 'software.flow',
+    })).toThrow(/必须以字母开头/u)
+  })
+
   it('gives an explicit view name its own geometry so the annotation check passes', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
     try {
@@ -595,6 +605,12 @@ describe('PDIR artifact build', () => {
       .rejects.toMatchObject({ code: 'setup_required', details: { solverCode: 'renderer-not-installed' } })
     await expect(build(() => Promise.reject(new GraphvizLayoutRenderError('aborted', 'cancelled'))))
       .rejects.toMatchObject({ code: 'tool_aborted', details: { solverCode: 'aborted' } })
+    // 布局解析成功但节点不属于本图：求解类别是 layout-invalid，映射为 invalid_tool_input。
+    await expect(build(() => Promise.resolve(JSON.stringify({
+      bb: '0,0,100,100',
+      objects: [{ name: 'zzz', pos: '10,10' }],
+      edges: [],
+    })))).rejects.toMatchObject({ code: 'invalid_tool_input', details: { solverCode: 'layout-invalid' } })
   })
 
   it('validates figure input files and resolves registered figure types', async () => {

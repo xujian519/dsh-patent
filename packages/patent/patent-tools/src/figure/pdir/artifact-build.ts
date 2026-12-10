@@ -45,6 +45,7 @@ import { checkFigureRendering } from '../render-check.ts'
 import type { RenderCheckReport } from '../render-check.ts'
 import { solveFigure } from '../solver/solve.ts'
 import type { TerminalFinding } from '../solver/terminal.ts'
+import { FigureSolverError } from '../solver/contracts.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
@@ -310,16 +311,23 @@ export async function buildPdirFigureArtifact(
   const approvals = { caseDir: input.caseDir, receiptRef: input.receiptRef, approvals: input.approvals }
   const approvedPdir = await approveSemanticPdir(prepared.pdir, approvals)
   const figure = requireFigure(approvedPdir, prepared.figureId)
-  const { geometry, warnings: terminalWarnings } = await solvePdirGeometry(
-    approvedPdir,
-    prepared.figureId,
-    solver,
-    {
-      fontName: input.fontName,
-      ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
-      dotEngine: input.dotEngine,
-    },
-  )
+  let geometry: PdirGeometry
+  let terminalWarnings: readonly string[]
+  try {
+    ({ geometry, warnings: terminalWarnings } = await solvePdirGeometry(
+      approvedPdir,
+      prepared.figureId,
+      solver,
+      {
+        fontName: input.fontName,
+        ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
+        dotEngine: input.dotEngine,
+      },
+    ))
+  } catch (error) {
+    if (error instanceof FigureSolverError) throw solverToolError(error)
+    throw error
+  }
 
   const svgText = renderPdirGeometry(geometry, figure, input.style.style)
   const svgSha256 = sha256Hex(svgText)
@@ -475,6 +483,25 @@ async function solvePdirGeometry(
   return { geometry, warnings: [] }
 }
 
+/**
+ * 求解失败类别 → 工具失败码；渲染能力缺失与取消保留各自的恢复路径。
+ * @param error - 求解器抛出的分类失败。
+ * @returns 带 `solverCode` 上下文的工具失败。
+ */
+function solverToolError(error: FigureSolverError): PatentToolError {
+  const code = error.code === 'renderer-not-installed'
+    ? 'setup_required'
+    : error.code === 'aborted'
+      ? 'tool_aborted'
+      : error.code === 'render-failed'
+        ? 'tool_execution_failed'
+        : 'invalid_tool_input'
+  return new PatentToolError(code, error.message, {
+    tool: 'build_pdir_figure_artifact',
+    solverCode: error.code,
+  })
+}
+
 /** 按图型选择 artifact 的渲染器标识。 */
 function engineRenderer(typeId: string): RendererAdapterId {
   return graphvizLayoutSourceFor(typeId) === undefined ? 'svg-emitter' : 'graphviz'
@@ -491,10 +518,14 @@ function requireFigure(pdir: PdirSemantic, figureId: FigureId): PdirSemantic['fi
 /**
  * 读取规范化输入文件并校验 JSON 对象。
  * @param path - 输入文件路径。
+ * @param expectedSha256 - `generate_patent_figure` 报告的输入摘要；给定时校验文件字节未变。
  * @returns JSON 对象。
- * @throws PatentToolError 文件不可读或不是 JSON 对象时。
+ * @throws PatentToolError 文件不可读、摘要不符或不是 JSON 对象时。
  */
-export async function readFigureInputJson(path: string): Promise<Readonly<Record<string, JsonValue>>> {
+export async function readFigureInputJson(
+  path: string,
+  expectedSha256?: string,
+): Promise<Readonly<Record<string, JsonValue>>> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
@@ -505,6 +536,16 @@ export async function readFigureInputJson(path: string): Promise<Readonly<Record
       `figure_input 不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
       { tool: 'build_pdir_figure_artifact' },
     )
+  }
+  if (expectedSha256 !== undefined) {
+    const actual = sha256Hex(text)
+    if (actual !== expectedSha256) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `figure_input 在生成后被修改：期望摘要 ${expectedSha256}，实际 ${actual}；请重新运行 generate_patent_figure 或传当前输入的摘要`,
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
   }
   let parsed: unknown
   try {

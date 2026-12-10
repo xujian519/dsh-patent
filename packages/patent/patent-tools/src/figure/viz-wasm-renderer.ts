@@ -21,6 +21,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from './graphviz-renderer.ts'
 import { sanitizeDotFilename } from './graphviz-renderer.ts'
+import { GraphvizLayoutRenderError } from './solver/contracts.ts'
 
 /** 强制导向引擎：迭代求解，规模敏感度远高于分层/环形/树形引擎。 */
 const FORCE_DIRECTED_ENGINES: readonly string[] = ['neato', 'fdp', 'sfdp']
@@ -145,19 +146,36 @@ export type VizLayoutRenderer = (dot: string, engine: string) => Promise<string>
  * 该通路没有 CLI 回退，超过同步渲染上限的 DOT 直接拒绝，避免占满事件循环。
  * @param deps - 可选加载器覆盖（测试注入）。
  * @returns 把 DOT 渲染为 json 文本的函数。
- * @throws Error 输入超过同步渲染上限、内置引擎加载或渲染失败时（调用方按图型映射为求解失败）。
+ * @throws GraphvizLayoutRenderError 输入超过同步渲染上限（render-failed）、内置引擎加载失败
+ * （not-installed）或渲染失败（render-failed）时；求解器据此保留失败类别。
  */
 export function createVizLayoutRenderer(deps: VizWasmRendererDeps = {}): VizLayoutRenderer {
   const loadViz = deps.loadViz ?? loadVizInstance
   return async (dot, engine) => {
     const limit = synchronousDotLimit(engine)
     if (dot.length > limit) {
-      throw new Error(
+      throw new GraphvizLayoutRenderError(
+        'render-failed',
         `Graphviz 布局输入 ${String(dot.length)} 字符，超过 ${engine} 引擎的同步渲染上限 ${String(limit)}；请拆小附图或缩小图规模后重试`,
       )
     }
-    const viz = await loadViz()
-    return viz.renderString(dot, { format: 'json', engine })
+    let viz: VizInstance
+    try {
+      viz = await loadViz()
+    } catch (error) {
+      throw new GraphvizLayoutRenderError(
+        'not-installed',
+        vizLoadFailureMessage(error instanceof Error ? error.message : String(error)),
+      )
+    }
+    try {
+      return viz.renderString(dot, { format: 'json', engine })
+    } catch (error) {
+      throw new GraphvizLayoutRenderError(
+        'render-failed',
+        `Graphviz 布局渲染失败：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
   }
 }
 

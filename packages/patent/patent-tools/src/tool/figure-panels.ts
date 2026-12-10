@@ -10,7 +10,7 @@ import { DotBuildError, resolvePageBundle } from '../figure/dot-builder.ts'
 import type { DotPageBundle, NumeralAssignment } from '../figure/dot-builder.ts'
 import { figureSentence } from '../figure/figure-description.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
-import { collectComponents, collectFigureWording, dotDocumentTitle, figureViewName, inferFigureType, presentStructuralFields, presentVectorFields, readNumerals, resolveFamilySeeds, toFigureType } from './figure-input.ts'
+import { assertInputsMatchFigureType, collectComponents, collectFigureWording, dotDocumentTitle, figureViewName, inferFigureType, presentStructuralFields, presentVectorFields, readNumerals, resolveFamilySeeds, toFigureType } from './figure-input.ts'
 import type { DotFigureType, GeneratePatentFigureInput, GeneratePatentFigureOutput, GeneratePatentFigurePanelInput, StructuralFigureInput } from './figure-input.ts'
 import { buildOutput, indexAnalysis, registerFigureNumerals, upsertFigureIndex } from './figure-output.ts'
 import { annotateRenderedSvg, buildFigureDot, resolveLeaderOptions } from './figure-render-plan.ts'
@@ -41,6 +41,52 @@ type PanelRun = {
   fontPt: number | undefined
   pageBundle: DotPageBundle | undefined
   assignments: readonly NumeralAssignment[]
+}
+
+/** 构建一个面板 DOT 所需的参数；分配前的预检与正式渲染共用。 */
+type PanelBuildEnv = {
+  figureNumber: number
+  fontName: string
+  fontPt: number | undefined
+  pageBundle: DotPageBundle | undefined
+  numeralStep: number | undefined
+  style: FigureContext['style']
+}
+
+/**
+ * 把一个面板构建为 DOT，并把构建器错误译成工具错误。
+ * @param panel - 面板计划。
+ * @param env - 图号、字体、落版与配色。
+ * @param numeralsForBuilder - 本面板组件 id → 标号。
+ * @param leaderLinesActive - 本面板是否走引线标号。
+ * @returns DOT 文本。
+ * @throws PatentToolError 图面内容违反构建器约束时。
+ */
+function buildPanelDot(
+  panel: PanelPlan,
+  env: PanelBuildEnv,
+  numeralsForBuilder: Record<string, string>,
+  leaderLinesActive: boolean,
+): string {
+  try {
+    return buildFigureDot(panel.structural, {
+      figureNumber: env.figureNumber,
+      numeralsForBuilder,
+      numeralStep: env.numeralStep,
+      style: env.style,
+      fontName: env.fontName,
+      fontPt: env.fontPt,
+      pageBundle: env.pageBundle,
+      leaderLinesActive,
+    })
+  } catch (error) {
+    /* v8 ignore start -- builders only throw DotBuildError; keep the rethrow loud for invariant drift */
+    if (error instanceof DotBuildError) {
+      throw new PatentToolError('invalid_tool_input', `附图内容校验失败（面板 ${panel.suffix}）：${error.message}`, { tool: 'generate_patent_figure' })
+    }
+    throw error
+    /* v8 ignore stop */
+  }
 }
 
 /**
@@ -74,6 +120,20 @@ export async function generatePanels(
     ...readNumerals(input.numerals, '顶层'),
     ...panelNumerals,
   }
+  const fontPt = resolveFontPt(deps.figureFontMm)
+  const pageBundle = resolvePageBundle({
+    pageSize: input.page_size ?? deps.pageSize,
+    orientation: input.orient ?? deps.orientation,
+    dpi: input.dpi ?? deps.dpi,
+    marginCm: input.margin ?? deps.marginCm,
+  })
+  const buildEnv: PanelBuildEnv = {
+    figureNumber, fontName, fontPt, pageBundle, numeralStep: input.numeral_step, style: context.style,
+  }
+  // 标号分配会先提交到标号表；提交前先用同一组显式/候选/保留号在进程内预分配，
+  // 构建每个面板的 DOT，让图面结构错误在标号被占用前暴露。正式渲染仍使用
+  // 存储提交的 assignments。
+  preflightPanels(panelStructurals, buildEnv, context)
   const assignments = await allocateFigureNumerals({
     deps,
     scope: input.figure_family,
@@ -85,23 +145,45 @@ export async function generatePanels(
     numeralStep: input.numeral_step,
     reserved: familySeeds.reserved,
   })
-  const pageBundle = resolvePageBundle({
-    pageSize: input.page_size ?? deps.pageSize,
-    orientation: input.orient ?? deps.orientation,
-    dpi: input.dpi ?? deps.dpi,
-    marginCm: input.margin ?? deps.marginCm,
-  })
   const outputDir = resolveFigureWriteDir(deps, cwd, input.case_id, 'generate_patent_figure')
   await mkdir(outputDir, { recursive: true })
   const run: PanelRun = {
-    input, context, figureNumber, outputDir, fontName,
-    fontPt: resolveFontPt(deps.figureFontMm), pageBundle, assignments,
+    input, context, figureNumber, outputDir, fontName, fontPt, pageBundle, assignments,
   }
   const panelOutputs: { suffix: string; output: GeneratePatentFigureOutput }[] = []
   for (const ps of panelStructurals) {
     panelOutputs.push(await renderPanel(ps, run))
   }
   return mergePanelOutputs({ panelOutputs, panelStructurals, input, context })
+}
+
+/**
+ * 分配前预检：为每个面板构建一次 DOT，暴露图面结构错误。
+ * 预检使用顺序占位标号，不校验标号语义——标号冲突由 allocateFigureNumerals 在
+ * 提交阶段原子判定；正式渲染仍使用标号表提交后的 assignments。
+ * @param panels - 面板计划。
+ * @param env - 构建参数。
+ * @param context - 运行参数（格式、目标法域与导出能力决定引线开关）。
+ * @throws PatentToolError 任一面板构建失败时。
+ */
+function preflightPanels(
+  panels: readonly PanelPlan[],
+  env: PanelBuildEnv,
+  context: FigureContext,
+): void {
+  for (const panel of panels) {
+    const components = collectComponents(panel.structural, `面板 ${panel.suffix}`)
+    const numeralsForBuilder = Object.fromEntries(
+      components.map((component, index) => [component.id, String(index + 1)]),
+    )
+    const chain = needsSvgChain({
+      figureType: panel.figureType,
+      format: context.format,
+      targetOffice: context.targetOffice,
+      exportAvailable: context.deps.exportFigure !== undefined,
+    })
+    buildPanelDot(panel, env, numeralsForBuilder, panel.leaderLines && (context.format === 'svg' || chain))
+  }
 }
 
 /**
@@ -151,6 +233,7 @@ function toPanelStructurals(
   return panels.map((panel) => {
     // schema 层已把面板图型限制为 DOT 图型（矢量图型字段不在面板 schema 内），此处按该约束收窄。
     const figureType = (panel.figure_type ?? inferFigureType(panel, `面板 ${panel.suffix}`)) as DotFigureType
+    assertInputsMatchFigureType(panel, figureType, `面板 ${panel.suffix}`)
     return {
       suffix: panel.suffix,
       figureType,
@@ -194,27 +277,15 @@ async function renderPanel(
     exportAvailable: deps.exportFigure !== undefined,
   })
   const leaderLinesActive = panel.leaderLines && (format === 'svg' || chain)
-  const buildDot = (active: boolean): string => {
-    try {
-      return buildFigureDot(panel.structural, {
-        figureNumber: run.figureNumber,
-        numeralsForBuilder,
-        numeralStep: run.input.numeral_step,
-        style: run.context.style,
-        fontName: run.fontName,
-        fontPt: run.fontPt,
-        pageBundle: run.pageBundle,
-        leaderLinesActive: active,
-      })
-    } catch (error) {
-      /* v8 ignore start -- builders only throw DotBuildError; keep the rethrow loud for invariant drift */
-      if (error instanceof DotBuildError) {
-        throw new PatentToolError('invalid_tool_input', `附图内容校验失败（面板 ${panel.suffix}）：${error.message}`, { tool: 'generate_patent_figure' })
-      }
-      throw error
-      /* v8 ignore stop */
-    }
+  const buildEnv: PanelBuildEnv = {
+    figureNumber: run.figureNumber,
+    fontName: run.fontName,
+    fontPt: run.fontPt,
+    pageBundle: run.pageBundle,
+    numeralStep: run.input.numeral_step,
+    style: run.context.style,
   }
+  const buildDot = (active: boolean): string => buildPanelDot(panel, buildEnv, numeralsForBuilder, active)
   const dot = buildDot(leaderLinesActive)
   const outcome = await deps.render({
     dot,

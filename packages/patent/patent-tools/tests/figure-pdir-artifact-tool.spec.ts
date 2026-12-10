@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
+import { MATTER_LOG_FILENAME, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
 import { Config } from '../src/config.ts'
@@ -93,7 +93,8 @@ describe('build_pdir_figure_artifact tool', () => {
       const caseDir = join(root, 'case-1')
       mkdirSync(caseDir, { recursive: true })
       const inputPath = join(root, 'figure.input.json')
-      writeFileSync(inputPath, JSON.stringify(FIGURE_INPUT))
+      const inputText = JSON.stringify(FIGURE_INPUT)
+      writeFileSync(inputPath, inputText)
       const specPath = join(root, 'spec.md')
       writeFileSync(specPath, SPECIFICATION)
       const tool = createBuildPdirFigureArtifactTool({
@@ -107,6 +108,7 @@ describe('build_pdir_figure_artifact tool', () => {
         action: 'prepare',
         case_id: 'case-1',
         figure_input: inputPath,
+        figure_input_sha256: sha256Hex(inputText),
         specification: specPath,
       }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
       expect(prepare.ready).toBe(true)
@@ -117,6 +119,7 @@ describe('build_pdir_figure_artifact tool', () => {
         action: 'build',
         case_id: 'case-1',
         figure_input: inputPath,
+        figure_input_sha256: sha256Hex(inputText),
         specification: specPath,
         semantic_receipt_ref: RECEIPT_REF,
       }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
@@ -280,6 +283,12 @@ describe('build_pdir_figure_artifact tool', () => {
         case_id: 'case-1',
         figure_input: join(root, 'missing.json'),
       }, { signal: new AbortController().signal } as never)).rejects.toThrow(/不可读/u)
+      await expect(tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: inputPath,
+        figure_input_sha256: 'a'.repeat(64),
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/生成后被修改/u)
       await expect(tool.execute({
         action: 'prepare',
         case_id: 'case-1',

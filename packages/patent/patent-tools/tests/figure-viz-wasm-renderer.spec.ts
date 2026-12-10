@@ -9,6 +9,7 @@ import {
   vizLoadFailureMessage,
 } from '../src/figure/viz-wasm-renderer.ts'
 import type { GraphvizRenderSpec } from '../src/figure/graphviz-renderer.ts'
+import { GraphvizLayoutRenderError } from '../src/figure/solver/contracts.ts'
 import type { VizInstance } from '../src/figure/viz-wasm-renderer.ts'
 
 // 写盘失败可被单次置为「非 Error 抛出」：验证错误文案对非 Error 拒绝值同样成立。
@@ -208,8 +209,21 @@ describe('createVizLayoutRenderer', () => {
         return Promise.resolve(stubViz(() => '{}'))
       },
     })
+    await expect(render('x'.repeat(64_001), 'dot')).rejects.toMatchObject({ code: 'render-failed' })
     await expect(render('x'.repeat(64_001), 'dot')).rejects.toThrow(/64001 字符.*上限 64000/)
     expect(loads).toBe(0)
+  })
+
+  it('classifies a missing engine as not-installed and a thrown render as render-failed', async () => {
+    const missing = createVizLayoutRenderer({ loadViz: () => Promise.reject(new Error('no wasm')) })
+    await expect(missing('digraph {}', 'dot')).rejects.toMatchObject({ code: 'not-installed' })
+    await expect(missing('digraph {}', 'dot')).rejects.toThrow(/no wasm/)
+    const broken = createVizLayoutRenderer({ loadViz: () => Promise.resolve(stubViz(() => { throw new Error('layout-boom') })) })
+    await expect(broken('digraph {}', 'dot')).rejects.toMatchObject({
+      code: 'render-failed',
+      message: 'Graphviz 布局渲染失败：layout-boom',
+    })
+    await expect(broken('digraph {}', 'dot')).rejects.toBeInstanceOf(GraphvizLayoutRenderError)
   })
 
   it('applies the lower limit to force-directed engines only', async () => {

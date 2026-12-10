@@ -52,8 +52,39 @@ export type FigureLayoutProvider = {
   readonly layout: (request: FigureLayoutRequest) => FigureLayout
 }
 
-/** 求解失败类别。 */
-export type FigureSolverErrorCode = 'figure-missing' | 'layout-invalid'
+/**
+ * 求解失败类别。
+ *
+ * `renderer-not-installed` 表示部署缺少 Graphviz 布局渲染能力（可安装或接线后重试）；
+ * `render-failed` 表示渲染器执行失败；`aborted` 表示调用方取消。
+ */
+export type FigureSolverErrorCode =
+  | 'figure-missing'
+  | 'layout-invalid'
+  | 'renderer-not-installed'
+  | 'render-failed'
+  | 'aborted'
+
+/**
+ * Graphviz 布局渲染器的分类失败。
+ *
+ * 布局渲染器是注入端口；调用方（求解器）需要区分「没装」「渲染失败」与「取消」，
+ * 才能给出可操作的恢复路径，而不是一律当作布局非法。
+ */
+export class GraphvizLayoutRenderError extends Error {
+  /** 渲染失败的稳定类别。 */
+  readonly code: 'not-installed' | 'render-failed' | 'aborted'
+
+  /**
+   * @param code - 渲染失败的稳定类别。
+   * @param message - 面向调用方的具体原因。
+   */
+  constructor(code: 'not-installed' | 'render-failed' | 'aborted', message: string) {
+    super(message)
+    this.name = 'GraphvizLayoutRenderError'
+    this.code = code
+  }
+}
 
 /** 附图布局求解失败。 */
 export class FigureSolverError extends Error {

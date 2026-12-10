@@ -475,6 +475,51 @@ export function presentVectorFields(input: GeneratePatentFigureInput): { field: 
 }
 
 /**
+ * 每个图型使用的输入字段。显式 `figure_type` 时，其余结构/矢量字段会被构建器忽略，
+ * 因此必须在归一阶段拒绝，不能留下「传了但没用」的输入。
+ */
+const INPUT_FIELD_BY_TYPE: Record<GenerateFigureType, readonly string[]> = {
+  flowchart: ['steps'],
+  state_diagram: ['states', 'transitions'],
+  block_diagram: ['blocks', 'connections'],
+  component_hierarchy: ['tree'],
+  raw_dot: ['dot'],
+  template: ['template'],
+  circuit: ['circuit'],
+  plot: ['plot'],
+  cross_section: ['sections'],
+  sequence_diagram: ['sequence'],
+  appearance_view: ['appearance_views'],
+}
+
+/**
+ * 校验显式图型与其余输入字段一致：图型不使用的结构/矢量输入一律拒绝。
+ * @param input - 工具输入或面板输入。
+ * @param figureType - 已确定的图型（显式或推断）。
+ * @param contextLabel - 归属说明（如「面板 B」），用于错误定位。
+ * @throws PatentToolError 出现该图型不使用的输入字段时。
+ */
+export function assertInputsMatchFigureType(
+  input: GeneratePatentFigureInput,
+  figureType: GenerateFigureType,
+  contextLabel?: string,
+): void {
+  const allowed = new Set(INPUT_FIELD_BY_TYPE[figureType])
+  const unused = [...presentStructuralFields(input), ...presentVectorFields(input)]
+    .map(entry => entry.field)
+    .filter(field => !allowed.has(field))
+  if ((input.connections?.length ?? 0) > 0 && !allowed.has('connections')) unused.push('connections')
+  if ((input.transitions?.length ?? 0) > 0 && !allowed.has('transitions')) unused.push('transitions')
+  if (unused.length === 0) return
+  const prefix = contextLabel === undefined ? '' : `${contextLabel}：`
+  throw new PatentToolError(
+    'invalid_tool_input',
+    `${prefix}图型 ${figureType} 不使用输入字段 ${unused.join('、')}；请移除这些字段或改用对应图型`,
+    { tool: 'generate_patent_figure' },
+  )
+}
+
+/**
  * 图型推断：唯一结构输入决定图型；无输入或多输入报 invalid_tool_input。
  * @param input - 工具输入或面板输入。
  * @param contextLabel - 归属说明（如「面板 B」），用于错误定位。

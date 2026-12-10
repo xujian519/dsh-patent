@@ -10,7 +10,7 @@
 import type { FigureId, PdirGeometry, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
 import { GraphvizLayoutError, parseGraphvizLayout } from '../graphviz-layout.ts'
 import { assertSemanticApproved } from '../semantics/approval.ts'
-import { FigureSolverError } from './contracts.ts'
+import { FigureSolverError, GraphvizLayoutRenderError } from './contracts.ts'
 import type { FigureLayoutProvider } from './contracts.ts'
 import { graphvizLayoutSourceFor } from './providers/graphviz.ts'
 import type { GraphvizFigureOptions } from './providers/graphviz-dot.ts'
@@ -29,6 +29,11 @@ function failureText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 渲染器分类 → 求解失败类别。 */
+function renderFailureCode(code: 'not-installed' | 'render-failed' | 'aborted'): 'renderer-not-installed' | 'render-failed' | 'aborted' {
+  return code === 'not-installed' ? 'renderer-not-installed' : code
+}
+
 /**
  * 求解一张 Graphviz 图型的 PDIR-G。
  *
@@ -40,7 +45,8 @@ function failureText(error: unknown): string {
  * @param render - 把 DOT 渲染为 `json` 布局文本的函数。
  * @returns 可直接交给渲染器的 PDIR-G。
  * @throws FigureSolverError 图不存在、图型没有 Graphviz 布局来源、渲染或布局解析失败、
- * 图元归属不符，或布局未覆盖全部关系时。
+ * 图元归属不符，或布局未覆盖全部关系时；渲染失败按 `renderer-not-installed`、
+ * `render-failed`、`aborted` 分类。
  * @throws SemanticApprovalError PDIR 缺少语义确认或确认已过期时。
  */
 export async function solveGraphvizFigure(
@@ -63,7 +69,10 @@ export async function solveGraphvizFigure(
   try {
     rendered = await render(dot)
   } catch (error) {
-    throw new FigureSolverError('layout-invalid', `Graphviz 布局渲染失败：${failureText(error)}`)
+    if (error instanceof GraphvizLayoutRenderError) {
+      throw new FigureSolverError(renderFailureCode(error.code), `Graphviz 布局渲染失败：${error.message}`)
+    }
+    throw new FigureSolverError('render-failed', `Graphviz 布局渲染失败：${failureText(error)}`)
   }
   let layout
   try {

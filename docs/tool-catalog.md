@@ -3858,6 +3858,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       "type": "string",
       "description": "generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON"
     },
+    "figure_input_sha256": {
+      "type": "string",
+      "description": "generate_patent_figure 返回的 figureInputSha256；给定时内容与摘要不符即拒绝，避免构建与生成不是同一份输入"
+    },
     "specification": {
       "type": "string",
       "description": "说明书 Markdown 路径；正式构建必须给出，证据按标号从正文抽取"

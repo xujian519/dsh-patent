@@ -64,6 +64,8 @@ export type BuildPdirFigureArtifactToolInput = {
   readonly case_id: string
   /** `generate_patent_figure` 写出的规范化输入 JSON 路径。 */
   readonly figure_input: string
+  /** `generate_patent_figure` 报告的输入摘要；给定时拒绝已被改动的输入文件。 */
+  readonly figure_input_sha256?: string
   /** 说明书 Markdown 路径；正式构建必须给出。 */
   readonly specification?: string
   /** `figure-semantic` receipt；`build` 必填。 */
@@ -120,6 +122,10 @@ const PARAMETERS = {
     type: 'string',
     required: true,
     description: 'generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON',
+  },
+  figure_input_sha256: {
+    type: 'string',
+    description: 'generate_patent_figure 返回的 figureInputSha256；给定时内容与摘要不符即拒绝，避免构建与生成不是同一份输入',
   },
   specification: {
     type: 'string',
@@ -352,7 +358,7 @@ export function createBuildPdirFigureArtifactTool(
     },
     async execute(args, exec): Promise<BuildPdirFigureArtifactToolOutput> {
       const cwd = deps.cwd ?? process.cwd()
-      const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input))
+      const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
       const figureNumber = figureNumberFromInput(figureInput)
       const specification = await readSpecification(args.specification, cwd)

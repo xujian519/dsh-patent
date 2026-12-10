@@ -6,10 +6,12 @@ import type {
   ApprovalReceiptVerifier,
   CaseId,
 } from '@deepseek-ai/dsh-patent-core'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { instance } from '@viz-js/viz'
 import { buildPdirFigureChecks } from '../src/figure/pdir-checks.ts'
+import { GraphvizLayoutRenderError } from '../src/figure/solver/contracts.ts'
 import {
   buildPdirFigureArtifact,
   pdirSolverReadiness,
@@ -527,7 +529,39 @@ describe('PDIR artifact build', () => {
       approvals,
       renderLayout: () => Promise.reject(new Error('layout boom')),
       specification: { text: FLOW_SPEC, sourceRef: specificationSourceRef(FLOW_SPEC) },
-    })).rejects.toThrow(/layout boom/u)
+    })).rejects.toMatchObject({ code: 'tool_execution_failed', details: { solverCode: 'render-failed' } })
+  })
+
+  it('maps a missing layout renderer to setup_required and abort to tool_aborted', async () => {
+    const graphviz = {
+      figure_type: 'flowchart',
+      numerals: { a: '1', b: '2' },
+      steps: [
+        { id: 'a', label: '开始', next: ['b'] },
+        { id: 'b', label: '结束', next: [] },
+      ],
+    }
+    const build = (renderLayout: (dot: string, engine: string) => Promise<string>) => buildPdirFigureArtifact({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: graphviz,
+      typeId: 'software.flow',
+      caseDir: mkdtempSync(join(tmpdir(), 'dsh-pdir-build-')),
+      outputDir: join(tmpdir(), 'dsh-pdir-build-out'),
+      filename: 'fig1',
+      style: resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' }),
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      renderLayout,
+      specification: { text: FLOW_SPEC, sourceRef: specificationSourceRef(FLOW_SPEC) },
+    })
+    await expect(build(() => Promise.reject(new GraphvizLayoutRenderError('not-installed', 'no engine'))))
+      .rejects.toMatchObject({ code: 'setup_required', details: { solverCode: 'renderer-not-installed' } })
+    await expect(build(() => Promise.reject(new GraphvizLayoutRenderError('aborted', 'cancelled'))))
+      .rejects.toMatchObject({ code: 'tool_aborted', details: { solverCode: 'aborted' } })
   })
 
   it('validates figure input files and resolves registered figure types', async () => {
@@ -543,6 +577,11 @@ describe('PDIR artifact build', () => {
       const valid = join(dir, 'valid.json')
       writeFileSync(valid, '{"figure_type":"cross_section"}')
       await expect(readFigureInputJson(valid)).resolves.toEqual({ figure_type: 'cross_section' })
+      await expect(readFigureInputJson(valid, sha256Hex('{"figure_type":"cross_section"}'))).resolves.toEqual({ figure_type: 'cross_section' })
+      await expect(readFigureInputJson(valid, 'a'.repeat(64))).rejects.toMatchObject({
+        code: 'invalid_tool_input',
+      })
+      await expect(readFigureInputJson(valid, 'a'.repeat(64))).rejects.toThrow(/生成后被修改/)
       expect(() => resolveFigureInputType({})).toThrow(/缺少 figure_type/u)
       expect(() => resolveFigureInputType({ figure_type: 'mechanical.assembly' })).toThrow(/没有 PDIR 编译插件/u)
       expect(resolveFigureInputType({ figure_type: 'cross_section' })).toBe('mechanical.section')

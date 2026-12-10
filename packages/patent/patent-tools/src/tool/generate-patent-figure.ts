@@ -38,7 +38,7 @@ import { SectionSourceError, expandSectionSource } from '../figure/section-sourc
 import type { SectionSourceExpansion } from '../figure/section-source.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { FIGURE_TYPES } from './analyze-patent-figure.ts'
-import { assertViewName, collectComponents, collectFigureWording, dotDocumentTitle, inferFigureType, normalizeSectionPartLabels, readNumerals, resolveFamilySeeds, toFigureType, vectorTitle } from './figure-input.ts'
+import { assertInputsMatchFigureType, assertViewName, collectComponents, collectFigureWording, dotDocumentTitle, inferFigureType, normalizeSectionPartLabels, readNumerals, resolveFamilySeeds, toFigureType, vectorTitle } from './figure-input.ts'
 import type { DotFigureType, GeneratePatentFigureDeps, GeneratePatentFigureInput, GeneratePatentFigureOutput, NormalizedFigureInput, StructuralFigureInput } from './figure-input.ts'
 import type { SectionFigureJson } from '../figure/vector-figure-build.ts'
 import { buildOutput, indexAnalysis, registerFigureNumerals, renderGenerateFigureResult, upsertFigureIndex } from './figure-output.ts'
@@ -383,10 +383,12 @@ async function generateSingleFigure(
  */
 function normalizeSingleFigure(input: ResolvedFigureInput): NormalizedFigureInput {
   const { sections, ...rest } = input
+  const figureType = input.figure_type ?? inferFigureType(input)
+  assertInputsMatchFigureType(input, figureType)
   return {
     ...rest,
     ...(sections === undefined ? {} : { sections }),
-    figure_type: input.figure_type ?? inferFigureType(input),
+    figure_type: figureType,
     steps: input.steps ?? [],
     states: input.states ?? [],
     transitions: input.transitions ?? [],

@@ -4,7 +4,7 @@
 
 ## 2026-12-10 修复批次
 
-本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。
+本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。
 
 ## 结论
 
@@ -74,13 +74,13 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 | 编号 | 条目 | 当前定位 | 结论 | 证据 |
 |---|---|---|---|---|
 | S2-1 | 直绘锚点恒 `visible` | `solver/providers/common.ts:364` | open | 布局锚点固定 `visibility: 'visible'`，未按实际遮挡观测 |
-| S2-2 | section `annotationIds` 用 kind 反推顺序 | `solver/providers/section.ts:85-88` | open | 先 numeral 再 text 拼接，顺序与图内 annotations 无关 |
+| S2-2 | section `annotationIds` 用 kind 反推顺序 | `solver/providers/section.ts:85-88`；`section-diagram.ts:1287` | stale | `annotationIds` 的约定是「依次为 labels、cuttingMarks」；numeral/text 分组正是该约定的实现，改成声明顺序反而依赖生成顺序 |
 | S2-3 | leader 文本框比文字高 0.315×字号 | `solver/leader.ts:151-160, 195-205` | open | 框高 1.05×fontSize，与 glyph-box、numeral 共三套比例 |
 | S2-4 | leader 与 `glyph-box` 两套文字比例 | `solver/leader.ts:174-177`；`glyph-box.ts:78-87` | open | 字宽 0.55/1.0 与 0.6/0.75/1.0 两套，全角判定也不同 |
 | S2-5 | 移动标注不重跑放置 | `annotation/bridge.ts:353-360, 385-407` | open | 画布校验已加；`anchorHintMm` 仍无求解读取方，位置提示不驱动重新放置 |
 | S2-6 | Graphviz 失败统一 `layout-invalid` | `solver/graphviz.ts:70-73` | open | `not_installed`/`render_failed`/`aborted` 均被包成 `layout-invalid` |
 | S2-7 | `annotation/artifact` JSDoc 承诺未实现 | `annotation/artifact.ts:1-10, 96-104` | stale | 当前 JSDoc 与实现一致，原缺口不可复现 |
-| S2-8 | 无显式身份时 6mm 最近标号误选 | `annotation/bridge.ts:90, 305-317` | open | 多标号邻近时仍按 6mm 最近文字猜归属 |
+| S2-8 | 无显式身份时 6mm 最近标号误选 | `annotation/bridge.ts:90, 305-330` | fixed | 半径内命中多个标号时不再按最近距离猜，记 `target-ambiguous`；精确指定改用 `annotationId`/`groupId` |
 | S2-9 | `spec-link` 同标号后者覆盖 | `annotation/spec-link.ts:55-70` | fixed | 重复标号报 `numeral-duplicate-in-figure` |
 | S2-10 | `spec-link` 只比首次出现且严格相等 | `annotation/spec-link.ts:75-90, 118-130` | fixed | 逐段逐处比对，标号先归一 |
 | S2-11 | `validate` 不校验覆盖与画布包含 | `solver/validate.ts:219-224` | open | 只校验画布为正，不校验图元/锚点落在画布内 |

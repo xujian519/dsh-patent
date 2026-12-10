@@ -232,10 +232,17 @@ function resolveHint(
   geometry: PdirGeometry,
   space: AnnotationCoordinateSpace,
 ): ResolvedHint {
-  const annotation = findHintedAnnotation(hint, figure, geometry, space)
-  if (annotation === undefined) {
-    return { ok: false, unresolved: { markId: hint.markId, reason: 'group-missing' } }
+  const found = findHintedAnnotation(hint, figure, geometry, space)
+  if (found.kind !== 'found') {
+    return {
+      ok: false,
+      unresolved: {
+        markId: hint.markId,
+        reason: found.kind === 'ambiguous' ? 'target-ambiguous' : 'group-missing',
+      },
+    }
   }
+  const annotation = found.annotation
   const target = annotation.target
   if (target.kind === 'figure') {
     return { ok: false, unresolved: { markId: hint.markId, reason: 'anchor-unresolved' } }
@@ -287,34 +294,47 @@ function resolveHint(
   }
 }
 
+/** 按显式身份或像素邻近找标注的结果。 */
+type HintedAnnotation =
+  | { readonly kind: 'found'; readonly annotation: Annotation }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'ambiguous' }
+
 /** 按显式身份或像素邻近找标注。 */
 function findHintedAnnotation(
   hint: AnnotationHint,
   figure: PdirFigure,
   geometry: PdirGeometry,
   space: AnnotationCoordinateSpace,
-): Annotation | undefined {
+): HintedAnnotation {
   if (hint.annotationId !== undefined) {
-    return figure.annotations.find(candidate => candidate.id === hint.annotationId)
+    const found = figure.annotations.find(candidate => candidate.id === hint.annotationId)
+    return found === undefined ? { kind: 'missing' } : { kind: 'found', annotation: found }
   }
   if (hint.groupId !== undefined) {
     const matches = figure.annotations.filter(candidate => candidate.groupId === hint.groupId)
-    return matches.length === 1 ? matches[0] : undefined
+    const only = matches[0]
+    if (matches.length === 0) return { kind: 'missing' }
+    return matches.length === 1 && only !== undefined
+      ? { kind: 'found', annotation: only }
+      : { kind: 'ambiguous' }
   }
   const point = pxToMm(space, hint.px)
-  let nearest: Annotation | undefined
-  let nearestDistance = Number.POSITIVE_INFINITY
+  // 半径内命中多个标号时不猜：标注器给出的是落点，不是身份；按最近距离挑一个
+  // 会在相邻标号间静默改错目标。调用方改用 annotationId 或 groupId 精确指定。
+  const candidates: Annotation[] = []
   for (const annotation of figure.annotations) {
     const text = geometry.elements.find(element =>
       element.owner.kind === 'annotation' && element.owner.id === annotation.id && element.shape.kind === 'text')
     if (text === undefined || text.shape.kind !== 'text') continue
     const distance = Math.hypot(text.shape.origin.xMm - point.xMm, text.shape.origin.yMm - point.yMm)
-    if (distance < nearestDistance) {
-      nearest = annotation
-      nearestDistance = distance
-    }
+    if (distance <= HINT_HIT_RADIUS_MM) candidates.push(annotation)
   }
-  return nearestDistance <= HINT_HIT_RADIUS_MM ? nearest : undefined
+  const only = candidates[0]
+  if (candidates.length === 0) return { kind: 'missing' }
+  return candidates.length === 1 && only !== undefined
+    ? { kind: 'found', annotation: only }
+    : { kind: 'ambiguous' }
 }
 
 /** 校验单个操作；分开保留每类操作的具体拒绝原因。 */

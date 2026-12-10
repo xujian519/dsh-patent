@@ -3,6 +3,7 @@ import {
   DRAFT_QUALITY_SIGNALS,
   reconcileDraftQuality,
   renderDraftQualityHeadline,
+  renderDraftQualityReadiness,
   renderDraftQualityReport,
   revisionLedgerVerdict,
 } from '../src/quality/ledger.ts'
@@ -71,6 +72,96 @@ describe('draft-quality-ledger 判定折叠', () => {
     })
     expect(revisionLedgerVerdict({ revision_ledger_reconciliation: { roundCount: 2, persisting: 1 } }).status).toBe('failed')
   })
+
+  it('模型驳回与未分类销账保持修订门未清', () => {
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 1, unclassified: 0 },
+    }).status).toBe('failed')
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 0, unclassified: 1 },
+    }).status).toBe('failed')
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 0, unclassified: 0 },
+    }).status).toBe('passed')
+  })
+
+  it('dismissed 与 unclassified 非数值时判未评估', () => {
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 'x' },
+    })).toMatchObject({ status: 'unassessed', reason: '账本字段类型不符（dismissed 非数值）' })
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, unclassified: 'x' },
+    })).toMatchObject({ status: 'unassessed', reason: '账本字段类型不符（unclassified 非数值）' })
+  })
+})
+
+describe('draft-quality-ledger 处置分级', () => {
+  it('五门全过得到 checks-clear，固定判词不是可提交结论', () => {
+    const summary = reconcileDraftQuality(allPassed())
+    expect(summary.readiness).toBe('checks-clear')
+    expect(renderDraftQualityReadiness(summary)).toContain('全部检查通过（不代表已满足全部法定提交条件）')
+  })
+
+  it('修订级门未过得 revision-required：enablement、claim_breadth 或修订账本', () => {
+    expect(reconcileDraftQuality({ ...allPassed(), enablement_passed: false }).readiness).toBe('revision-required')
+    expect(reconcileDraftQuality({ ...allPassed(), claim_breadth_passed: false }).readiness).toBe('revision-required')
+    expect(reconcileDraftQuality({
+      ...allPassed(),
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 1 },
+    }).readiness).toBe('revision-required')
+    expect(reconcileDraftQuality({
+      ...allPassed(),
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 1, unclassified: 0 },
+    }).readiness).toBe('revision-required')
+    expect(reconcileDraftQuality({
+      ...allPassed(),
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 0, unclassified: 1 },
+    }).readiness).toBe('revision-required')
+  })
+
+  it('阻断级门未过得 blocking-follow-up：spec_check 或 legal_gaps', () => {
+    expect(reconcileDraftQuality({ ...allPassed(), spec_check_passed: false }).readiness).toBe('blocking-follow-up')
+    expect(reconcileDraftQuality({ ...allPassed(), legal_gaps_passed: false }).readiness).toBe('blocking-follow-up')
+  })
+
+  it('阻断级失败优先于修订级失败', () => {
+    const summary = reconcileDraftQuality({
+      ...allPassed(),
+      spec_check_passed: false,
+      claim_breadth_passed: false,
+    })
+    expect(summary.readiness).toBe('blocking-follow-up')
+  })
+
+  it('空 state 与部分未评估、无失败均得 undetermined', () => {
+    expect(reconcileDraftQuality({}).readiness).toBe('undetermined')
+    expect(reconcileDraftQuality({ ...allPassed(), claim_breadth_passed: undefined }).readiness).toBe('undetermined')
+  })
+
+  it('失败加未评估仍保留失败档位，并在判词中写明未评估数', () => {
+    const summary = reconcileDraftQuality({
+      ...allPassed(),
+      spec_check_passed: false,
+      claim_breadth_passed: undefined,
+    })
+    expect(summary.readiness).toBe('blocking-follow-up')
+    expect(renderDraftQualityReadiness(summary)).toContain('另有 1 项未评估')
+  })
+
+  it('四档各有一行判词', () => {
+    expect(renderDraftQualityReadiness(reconcileDraftQuality(allPassed()))).toContain('全部检查通过')
+    expect(renderDraftQualityReadiness(reconcileDraftQuality({ ...allPassed(), enablement_passed: false })))
+      .toContain('存在修订级门未过')
+    expect(renderDraftQualityReadiness(reconcileDraftQuality({ ...allPassed(), spec_check_passed: false })))
+      .toContain('存在阻断级门未过')
+    expect(renderDraftQualityReadiness(reconcileDraftQuality({}))).toContain('结论未定')
+  })
+
+  it('报告在首行之后追加处置结论', () => {
+    const summary = reconcileDraftQuality(allPassed())
+    const report = renderDraftQualityReport(allPassed(), summary)
+    expect(report).toContain('稿件质量标量 100/100（已判定 5/5 项）：通过 5 项，全部通过。\n处置结论：全部检查通过')
+  })
 })
 
 describe('draft-quality-ledger 报告渲染', () => {
@@ -105,6 +196,7 @@ describe('draft-quality-ledger 报告渲染', () => {
       assessed: 0,
       score: 0,
       passedAll: false,
+      readiness: 'undetermined',
     })
     expect(report).toContain('- 形式合规（A26.3）：◻️ 未评估——未挂接任何质量信号')
   })
@@ -148,5 +240,17 @@ describe('draft-quality-ledger 原子契约与执行', () => {
     expect(out.draft_quality_summary).toContain('100/100')
     expect(out.draft_quality_report).toContain('稿件质量账本（确定性汇总，不调用模型）')
     expect(out.draft_quality_matrix).toMatchObject({ passedAll: true })
+  })
+
+  it('主输出第二行给处置结论，矩阵带 readiness，报告同文', async () => {
+    const state = allPassed()
+    const summary = reconcileDraftQuality(state)
+    const out = await new DraftQualityLedgerHandler().execute({ state })
+    const lines = String(out.draft_quality_summary).split('\n')
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toBe(renderDraftQualityHeadline(summary))
+    expect(lines[1]).toBe(renderDraftQualityReadiness(summary))
+    expect(out.draft_quality_matrix).toMatchObject({ readiness: 'checks-clear' })
+    expect(out.draft_quality_report).toContain(lines[1] ?? '')
   })
 })

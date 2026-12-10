@@ -9,12 +9,31 @@
  * 是数值指标，通过线归 patent-tools 的 slop-gate 所有，这里只作信息行展示。
  */
 
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { isRecord } from '@deepseek-ai/dsh-value'
+
+/** 五个固定质量信号的 state 键。 */
+export type DraftQualitySignalKey =
+  | 'spec_check_passed'
+  | 'enablement_passed'
+  | 'claim_breadth_passed'
+  | 'revision_ledger_cleared'
+  | 'legal_gaps_passed'
+
+/** 门级处置严重级；不是单条缺陷的法律严重度。 */
+export type DraftQualitySeverity = 'blocking' | 'revision'
+
+/** 报告的门级处置结论。 */
+export type DraftQualityReadiness =
+  | 'checks-clear'
+  | 'revision-required'
+  | 'blocking-follow-up'
+  | 'undetermined'
 
 /** 单行质量判定。 */
 export type DraftQualityVerdict = {
   /** state 键，也是行 id。 */
-  key: string
+  key: DraftQualitySignalKey
   /** 面向报告的行标签。 */
   label: string
   /** 判定依据（法条或来源原子）。 */
@@ -41,10 +60,26 @@ export type DraftQualitySummary = {
   score: number
   /** 全部门判定通过且无未评估行时为 true。 */
   passedAll: boolean
+  /** 门级处置结论；不是可提交的法律结论。 */
+  readiness: DraftQualityReadiness
 }
 
 /** 判定目录条目：`key` 为 state 键，`label`/`provision` 供报告渲染。 */
-type DraftQualitySignal = { readonly key: string; readonly label: string; readonly provision: string }
+type DraftQualitySignal = { readonly key: DraftQualitySignalKey; readonly label: string; readonly provision: string }
+
+/**
+ * 默认严重级映射；与 `legal-gaps` 的 block/warn 对齐，首版不开放 policy 参数。
+ *
+ * `enablement_passed` 是 `warn`，不是 `blocking`：`legal-gaps` 的
+ * `ENABLEMENT_CHECK.severity` 为 `warn`，本模块不自行升级。
+ */
+const DRAFT_QUALITY_SEVERITY: Readonly<Record<DraftQualitySignalKey, DraftQualitySeverity>> = {
+  spec_check_passed: 'blocking',
+  enablement_passed: 'revision',
+  claim_breadth_passed: 'revision',
+  revision_ledger_cleared: 'revision',
+  legal_gaps_passed: 'blocking',
+}
 
 const SPEC_CHECK_SIGNAL: DraftQualitySignal = { key: 'spec_check_passed', label: '说明书/权利要求形式合规', provision: 'A26.3/A26.4（spec-check）' }
 const ENABLEMENT_SIGNAL: DraftQualitySignal = { key: 'enablement_passed', label: '充分公开实施例锚点', provision: 'A26.3（enablement-report）' }
@@ -91,10 +126,33 @@ export function revisionLedgerVerdict(state: Record<string, unknown>): DraftQual
   if (typeof raw.persisting !== 'number' || typeof raw.roundCount !== 'number') {
     return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '账本字段类型不符（persisting/roundCount 非数值）' }
   }
+  if (raw.dismissed !== undefined && typeof raw.dismissed !== 'number') {
+    return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '账本字段类型不符（dismissed 非数值）' }
+  }
+  if (raw.unclassified !== undefined && typeof raw.unclassified !== 'number') {
+    return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '账本字段类型不符（unclassified 非数值）' }
+  }
   if (raw.roundCount === 0) {
     return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '无审查轮次记录：draft-review 未执行修订闭环' }
   }
-  return { ...REVISION_LEDGER_SIGNAL, status: raw.persisting === 0 ? 'passed' : 'failed' }
+  const cleared = raw.persisting === 0 && (raw.dismissed ?? 0) === 0 && (raw.unclassified ?? 0) === 0
+  return { ...REVISION_LEDGER_SIGNAL, status: cleared ? 'passed' : 'failed' }
+}
+
+/**
+ * 按严重级折叠门级处置结论。
+ *
+ * 失败优先于未评估；剩余情况只要存在未评估行或没有已判定行，结论保持未定。
+ * @param verdicts - 目录顺序的判定行。
+ * @returns 四档之一。
+ */
+function resolveReadiness(verdicts: readonly DraftQualityVerdict[]): DraftQualityReadiness {
+  const failed = verdicts.filter(verdict => verdict.status === 'failed')
+  if (failed.some(verdict => DRAFT_QUALITY_SEVERITY[verdict.key] === 'blocking')) return 'blocking-follow-up'
+  if (failed.some(verdict => DRAFT_QUALITY_SEVERITY[verdict.key] === 'revision')) return 'revision-required'
+  const assessed = verdicts.filter(verdict => verdict.status !== 'unassessed').length
+  if (assessed === 0 || verdicts.some(verdict => verdict.status === 'unassessed')) return 'undetermined'
+  return 'checks-clear'
 }
 
 /**
@@ -118,6 +176,7 @@ export function reconcileDraftQuality(state: Record<string, unknown>): DraftQual
     assessed,
     score: assessed === 0 ? 0 : Math.round((passed / assessed) * 100),
     passedAll: assessed > 0 && failed === 0 && unassessed === 0,
+    readiness: resolveReadiness(verdicts),
   }
 }
 
@@ -141,13 +200,42 @@ export function renderDraftQualityHeadline(summary: DraftQualitySummary): string
 }
 
 /**
+ * 渲染门级处置结论。
+ *
+ * `checks-clear` 使用固定判词，明确不等于可提交的法律结论。有失败且另有
+ * 未评估行时，结论保留失败档位并写明未评估数。
+ * @param summary - 折叠后的汇总。
+ * @returns 一行处置结论。
+ */
+export function renderDraftQualityReadiness(summary: DraftQualitySummary): string {
+  const unassessed = summary.unassessed > 0 ? `；另有 ${String(summary.unassessed)} 项未评估` : ''
+  switch (summary.readiness) {
+    case 'checks-clear':
+      return '处置结论：全部检查通过（不代表已满足全部法定提交条件）。'
+    case 'revision-required':
+      return `处置结论：存在修订级门未过，需进入修订${unassessed}。`
+    case 'blocking-follow-up':
+      return `处置结论：存在阻断级门未过，先处理阻断项${unassessed}。`
+    case 'undetermined':
+      return `处置结论：已判定 ${String(summary.assessed)}/${String(summary.verdicts.length)} 项，未评估 ${String(summary.unassessed)} 项，结论未定；不得当作通过。`
+    default:
+      /* v8 ignore next -- closed DraftQualityReadiness union; assertNever checks exhaustiveness at compile time. */
+      return assertNever(summary.readiness, 'DraftQualityReadiness')
+  }
+}
+
+/**
  * 渲染逐条质量矩阵报告。
  * @param state - 共享执行态（同时读 `slop_score` 作信息行）。
  * @param summary - 折叠后的汇总。
  * @returns 中文报告：首行标量，随后逐条判定与信息行。
  */
 export function renderDraftQualityReport(state: Record<string, unknown>, summary: DraftQualitySummary): string {
-  const lines: string[] = ['稿件质量账本（确定性汇总，不调用模型）：', renderDraftQualityHeadline(summary)]
+  const lines: string[] = [
+    '稿件质量账本（确定性汇总，不调用模型）：',
+    renderDraftQualityHeadline(summary),
+    renderDraftQualityReadiness(summary),
+  ]
   for (const verdict of summary.verdicts) {
     const detail = verdict.status === 'unassessed' ? `——${verdict.reason ?? '未挂接任何质量信号'}` : ''
     lines.push(`- ${verdict.label}（${verdict.provision}）：${STATUS_ICON[verdict.status]}${detail}`)

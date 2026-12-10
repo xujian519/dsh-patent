@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 227 |
 | `structure.large-files` | 122 |
 | `structure.patent-large-files` | 19 |
-| `lint.v8-ignore` | 1485 |
-| `lint.patent-v8-ignore` | 441 |
+| `lint.v8-ignore` | 1490 |
+| `lint.patent-v8-ignore` | 446 |
 | `lint.patent-require-await` | 60 |
 | `lint.ts-expect-error` | 260 |
 | `packages.patent-directories` | 16 |
@@ -914,3 +914,8 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 - **实测**：在合并后的工作树跑 `pnpm run verify-tech-debt-counters`，四项与台账不符，已按实测改写：`structure.long-functions` 192→**208**、`structure.large-files` 95→**102**、`lint.v8-ignore` 1334→**1348**、`lint.ts-expect-error` 202→**201**；`structure.patent-large-files` 与 `packages.patent-directories` 不变。
 - **归因**：增量主体是合并带入的上游源码——用 `scripts/report-structure.ts` 的同一函数按「文件不在合并前 HEAD 里」切分，19 个超 150 行的函数与 3 个超 800 行的文件落在本次新增的文件内，其余为上游对既有文件的改动与两侧删除（`experimental/ptc-runtime-python`、`experimental/personalized-recommendations` 整包移除，`core/session` 的 `Session`/`SessionStore` 回并到 `index.ts`）。计数口径、150/800 行阈值与 `v8 ignore` 的 `git ls-files` 路径规则均未改动，不是放宽统计换来的下降。
 - **连带更正**：「专利域 >800 行文件裁定」段首句原写 10 个，自 2026-11-20 R-F9 起即与台账行矛盾（`freecad-structure-script.ts` 已降至 319 行），一并改回 9，并把全仓数字更新为本次实测的 102。
+
+## 2026-12-10 更新（P2/P3/P4 新增 5 条闭合联合/防御性兜底抑制）
+
+- **实测**：P2 在 `quality/ledger.ts` 的 `assertNever` 兜底新增 1 条 `v8 ignore`；P3 在 `draft-review/findings.ts` 的索引兜底与未知 disposition 防御分支、`revision-ledger.ts` 的未记录处置兜底各新增 1 条；P4 在 `figure-consistency.ts` 的降级摘要 `not_applicable` 兜底新增 1 条。`lint.v8-ignore` 1485 → **1490**、`lint.patent-v8-ignore` 441 → **446**；其余计数不变。
+- **判据**：五处均为闭合联合或先验证后折叠的不可达分支，带理由注释；不是放宽统计。

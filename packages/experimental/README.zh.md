@@ -117,6 +117,8 @@ kind: "package-group"
 | [`environment-ssh-config`](environment-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行环境 | 注册到 `ctx.environments` |
 | [`environment`](environment/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.environments` |
 | [`environment-ssh`](environment-ssh/README.zh.md) | 通过 OpenSSH 到达执行环境守护进程，并严格检查主机密钥 | 注册到 `ctx.environments` |
+| [`client-ui-environment`](client-ui-environment/README.zh.md) | 新建会话选项与会话面板行，用于选择会话工具调用所在的执行环境与目录 | — |
+| [`tool-environment`](tool-environment/README.zh.md) | 记录会话的环境选择，并按 switch、parameter 或 prefix 风格把支持的工具调用路由到该环境 | `ctx.toolEnvironments` |
 | [`forge`](forge/README.zh.md) | 代码托管提供方注册表，共享变更请求轮询 | `ctx.forge` |
 | [`forge-github`](forge-github/README.zh.md) | 通过宿主 GitHub CLI 读取 pull request 的 GitHub 提供方 | 在 `ctx.forge` 上注册提供方 |
 | [`forge-gitlab`](forge-gitlab/README.zh.md) | 通过宿主 GitLab CLI 读写合并请求的 GitLab 提供方 | 在 `ctx.forge` 上注册提供方 |

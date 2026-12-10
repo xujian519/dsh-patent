@@ -4143,7 +4143,7 @@ export type CitationPolicy = 'block' | 'warn' | 'allow'
 ## `@deepseek-ai/dsh-patent-rule`
 
 - `inject`: `tools`
-- `source`: [`packages/patent/patent-rule/src/index.ts:249`](../packages/patent/patent-rule/src/index.ts)
+- `source`: [`packages/patent/patent-rule/src/index.ts:250`](../packages/patent/patent-rule/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -4389,13 +4389,16 @@ export interface Config {
 export interface Config {
   /**
    * LLM provider route for the LLM-consuming tools (claim_chart_build / workflow run / figure analysis).
-   * When this and `model` are unset, the route comes from the host `agentDefaultModel` selection.
+   * When this and `model` are unset, each call uses the calling Agent's current model, falling back to
+   * the host `agentDefaultModel` selection when the Agent names none. The fallback route is resolved per
+   * call, so a later model switch applies without a reload. `analyze_patent_figure` stays on its gated
+   * figure route instead, so its image-modality gate and the wire route cannot diverge.
    * Setting only this or only `model` fails plugin load instead of falling back silently.
    */
   provider?: string
   /**
-   * LLM model id for the LLM-consuming tools; resolved with `provider` and falling back to
-   * `agentDefaultModel`. Setting only one of the two fails plugin load.
+   * LLM model id for the LLM-consuming tools; resolved with `provider` as described above.
+   * Setting only one of the two fails plugin load.
    */
   model?: string
   /** Dedicated figure/image model route whose input modalities gate analyze_patent_figure. */
@@ -4588,7 +4591,9 @@ export interface Config {
    * 可配置工作根目录（相对或绝对路径；其下每案一个 <案号>/，内含 _matter-log.md），
    * 同时作为证据源相对路径的解析基准，以及 HTML/PDF/DOCX 之外附图的默认写入根。
    * `workbench_link_patent_case` 在未配置时仍回退 `<cwd>/patent-workspace`，该回退
-   * 不是案卷真源，附图与出件也不使用它。部署应设成本机工作根目录，典型值为 /Users/xujian/工作。
+   * 不是案卷真源，附图与出件也不使用它。附图工具在未配置时回退部署工作区根
+   * （`sandboxPolicy.workspaceRoot`），附图因此默认落到 `<工作区根>/<案号>/04-撰写/`；
+   * 工作流工具不套用该回退。
    */
   workbenchCaseRoot?: string
   /** DOT 字体名覆盖；默认 Helvetica，含 CJK 文本时按平台候选（PingFang SC / Microsoft YaHei / Noto Sans CJK SC）。 */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FigureConsistencyHandler,
   figureConsistencyAtom,
+  type FigureConsistencyCoverage,
   type FigureConsistencyFinding,
 } from '../src/atoms/figure-consistency.ts'
 import type { FigureNumeralEntry } from '../src/figure/numeral-store.ts'
@@ -54,6 +55,11 @@ function findingByRule(
   return findings.find(finding => finding.rule === rule)
 }
 
+/** 取覆盖对象。 */
+function coverageOf(out: Record<string, unknown>): FigureConsistencyCoverage {
+  return out['figure_consistency_coverage'] as FigureConsistencyCoverage
+}
+
 describe('figure-consistency atom', () => {
   it('声明 gate 契约与输出键', () => {
     expect(figureConsistencyAtom).toMatchObject({
@@ -67,6 +73,7 @@ describe('figure-consistency atom', () => {
       'figure_consistency_findings',
       'figure_consistency_scope',
       'figure_consistency_status',
+      'figure_consistency_coverage',
     ])
   })
 
@@ -445,5 +452,266 @@ describe('figure-consistency atom', () => {
     const report = String(out['figure_consistency_report'])
     expect(report).toContain('正文标号：无')
     expect(out['figure_consistency_findings']).toHaveLength(3)
+  })
+
+  it('覆盖表：四来源并集、正文引用、图面与正文标号', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: SPEC,
+        drawing_count: 2,
+        figure_analysis: [
+          { figureNumber: 1, usable: true, components: [{ refNumber: '10' }, { refNumber: '20' }] },
+          { figureNumber: 2, usable: true, components: [{ refNumber: '30' }] },
+        ],
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.status).toBe('complete')
+    expect(coverage.figures).toEqual([
+      {
+        figureNumber: 1,
+        referencedInBody: true,
+        numeralsOnFigure: ['10', '20'],
+        numeralsInBody: ['10', '20'],
+        figureAnalysis: 'assessed',
+      },
+      {
+        figureNumber: 2,
+        referencedInBody: true,
+        numeralsOnFigure: ['30'],
+        numeralsInBody: ['30'],
+        figureAnalysis: 'assessed',
+      },
+    ])
+    expect(coverage.unassignedNumerals).toEqual([])
+    expect(String(out['figure_consistency_report'])).toContain('正文引用覆盖（完整）')
+    expect(String(out['figure_consistency_report'])).toContain('图1：正文已引用；图面标号 10、20；正文标号 10、20')
+  })
+
+  it('覆盖表记录正文未引用的图，但完整评估仍可为 complete', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: SPEC.replace('如图1和图2所示', '如图1所示'),
+        drawing_count: 2,
+        figure_analysis: [
+          { figureNumber: 1, usable: true, components: [{ refNumber: '10' }] },
+          { figureNumber: 2, usable: true, components: [{ refNumber: '30' }] },
+        ],
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.status).toBe('complete')
+    expect(coverage.figures.find(figure => figure.figureNumber === 2)?.referencedInBody).toBe(false)
+    expect(String(out['figure_consistency_report'])).toContain('图2：正文未引用')
+  })
+
+  it('覆盖表：没有视觉结果时逐图标 not_assessed，状态为 partial', async () => {
+    const out = await handler().execute({
+      state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.status).toBe('partial')
+    expect(coverage.figures.map(figure => figure.figureAnalysis)).toEqual(['not_assessed', 'not_assessed'])
+    expect(String(out['figure_consistency_report'])).toContain('图1：正文已引用；图面标号未评估')
+  })
+
+  it('覆盖表保留正文引用图号（附图说明之外），并写无附图事实限制', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: '## 具体实施方式\n如图3所示，所述壳体10固定于底座20。',
+        has_drawings: false,
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.figures).toHaveLength(1)
+    expect(coverage.figures[0]).toMatchObject({
+      figureNumber: 3,
+      referencedInBody: true,
+      figureAnalysis: 'not_assessed',
+    })
+    expect(coverage.status).toBe('partial')
+    expect(coverage.limitations.join('\n')).toContain('无附图事实')
+    expect(out['figure_consistency_status']).toBe('not_applicable')
+    expect(String(out['figure_consistency_report'])).toContain('图3：正文已引用；图面标号未评估')
+  })
+
+  it('覆盖表把缺 figureNumber 的视觉标号列入 unassigned', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: SPEC,
+        drawing_count: 2,
+        figure_analysis: [{ usable: true, components: [{ refNumber: '40' }] }],
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.unassignedNumerals).toEqual(['40'])
+    expect(coverage.status).toBe('partial')
+    expect(String(out['figure_consistency_report'])).toContain('未归图标号：40')
+  })
+
+  it('带字母后缀时覆盖对象为未评估且不生成图行', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: [
+          '## 附图说明',
+          '图1A为整体结构示意图；',
+          '## 具体实施方式',
+          '如图1A所示，所述壳体10固定。',
+        ].join('\n'),
+        drawing_count: 1,
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.status).toBe('not_assessed')
+    expect(coverage.figures).toEqual([])
+    expect(coverage.limitations.join('\n')).toContain('带字母后缀')
+    expect(String(out['figure_consistency_report'])).toContain('正文引用覆盖：未评估')
+  })
+
+  it('读取失败时仍计算覆盖并附在降级原因后，主 status 不写', async () => {
+    const failing = new FigureConsistencyHandler({
+      loadTables: async () => {
+        throw new Error('磁盘不可读')
+      },
+    })
+    const out = await failing.execute({ state: { caseId: 'case-1', specification: SPEC, drawing_count: 2 } })
+    const coverage = coverageOf(out)
+    expect(['complete', 'partial']).toContain(coverage.status)
+    expect(coverage.figures.length).toBeGreaterThan(0)
+    expect(out['figure_consistency_status']).toBeUndefined()
+    expect(String(out['_error'])).toContain('正文引用覆盖：')
+  })
+
+  it('空说明书降级仍返回空覆盖与正文缺失限制', async () => {
+    const out = await handler().execute({ state: { caseId: 'case-1' } })
+    const coverage = coverageOf(out)
+    expect(coverage.status).toBe('not_assessed')
+    expect(coverage.figures).toEqual([])
+    expect(coverage.limitations.join('\n')).toContain('正文缺失')
+    expect(String(out['_error'])).toContain('正文引用覆盖：未评估')
+  })
+
+  it('drawing_count 超出 1..999 或非整数时不展开并写限制', async () => {
+    for (const drawingCount of [1000, 1.5]) {
+      const out = await handler().execute({
+        state: { caseId: 'case-1', specification: SPEC, drawing_count: drawingCount },
+      })
+      const coverage = coverageOf(out)
+      expect(coverage.figures.every(figure => figure.figureNumber <= 2)).toBe(true)
+      expect(coverage.limitations.join('\n')).toContain('1..999')
+    }
+  })
+
+  it('全角与半角标号在覆盖表中归一相交', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: SPEC.replace('壳体10', '壳体１０'),
+        drawing_count: 2,
+        figure_analysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '１０' }] }],
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.figures[0]?.numeralsOnFigure).toEqual(['10'])
+    expect(coverage.figures[0]?.numeralsInBody).toEqual(['10'])
+  })
+
+  it('覆盖段最多列 20 张图并汇总其余', async () => {
+    const section = Array.from({ length: 25 }, (_unused, index) => `图${String(index + 1)}为示意图`).join('；')
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: `## 附图说明\n${section}。\n## 具体实施方式\n所述壳体10固定于底座20。`,
+        drawing_count: 25,
+      },
+    })
+    const report = String(out['figure_consistency_report'])
+    expect(report).toContain('另有 5 张图未列示')
+    expect(report.split('\n').filter(line => line.startsWith('- 图'))).toHaveLength(20)
+  })
+
+  it('无效附图分析条目被忽略，合法条目仍参与覆盖', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: SPEC,
+        drawing_count: 2,
+        figure_analysis: [
+          null,
+          'x',
+          { usable: 'yes' },
+          { usable: true },
+          { usable: true, figureNumber: 0 },
+          { usable: true, figureNumber: -1 },
+          { usable: true, figureNumber: 1.5 },
+          { usable: true, components: 'x' },
+          { usable: true, components: [{ refNumber: 1 }] },
+          { usable: true, figureNumber: 1, components: [{ refNumber: '10' }] },
+        ],
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.figures.find(figure => figure.figureNumber === 1)?.figureAnalysis).toBe('assessed')
+    expect(coverage.figures.find(figure => figure.figureNumber === 1)?.numeralsOnFigure).toEqual(['10'])
+  })
+
+  it('有附图声明但没有任何图号时覆盖为 partial 并写限制', async () => {
+    const out = await handler().execute({
+      state: { caseId: 'case-1', specification: '## 技术领域\n本发明涉及一种方法。', has_drawings: true },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.status).toBe('partial')
+    expect(coverage.figures).toEqual([])
+    expect(coverage.limitations.join('\n')).toContain('未发现可覆盖的图号')
+  })
+
+  it('降级原因中的紧凑覆盖在超过 5 张图时汇总', async () => {
+    const section = Array.from({ length: 6 }, (_unused, index) => `图${String(index + 1)}为示意图`).join('；')
+    const failing = new FigureConsistencyHandler({
+      loadTables: async () => {
+        throw new Error('磁盘不可读')
+      },
+    })
+    const out = await failing.execute({
+      state: {
+        caseId: 'case-1',
+        specification: `## 附图说明\n${section}。\n## 具体实施方式\n所述壳体10固定。`,
+        drawing_count: 6,
+      },
+    })
+    expect(String(out['_error'])).toContain('等 6 张图')
+  })
+
+  it('降级覆盖没有可覆盖图号时写明确摘要', async () => {
+    const failing = new FigureConsistencyHandler({
+      loadTables: async () => {
+        throw new Error('磁盘不可读')
+      },
+    })
+    const out = await failing.execute({
+      state: { caseId: 'case-1', specification: '## 技术领域\n本发明涉及一种方法。', has_drawings: true },
+    })
+    expect(String(out['_error'])).toContain('无可覆盖图号')
+  })
+
+  it('同一 state 的覆盖报告两次渲染一致', async () => {
+    const h = handler()
+    const state = {
+      caseId: 'case-1',
+      specification: SPEC,
+      drawing_count: 2,
+      figure_analysis: [
+        { figureNumber: 1, usable: true, components: [{ refNumber: '10' }] },
+        { figureNumber: 2, usable: true, components: [{ refNumber: '30' }] },
+      ],
+    }
+    const first = await h.execute({ state })
+    const second = await h.execute({ state })
+    expect(String(first['figure_consistency_report'])).toBe(String(second['figure_consistency_report']))
   })
 })

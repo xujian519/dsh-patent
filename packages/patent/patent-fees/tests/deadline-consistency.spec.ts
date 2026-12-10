@@ -59,6 +59,27 @@ describe('the fee index and the deadline set agree on annual fees', () => {
     }
   })
 
+  it('prices the delay the deadline report measured, without the caller guessing months', () => {
+    const delayed = report.computed.filter(entry => entry.lateMonths !== undefined)
+    // The report is produced after several annual fees fell due, so the comparison is not vacuous.
+    expect(delayed.length).toBeGreaterThan(0)
+    for (const entry of delayed) {
+      const lateMonths = entry.lateMonths
+      if (lateMonths === undefined) continue
+      const year = Number(/^annual-fee-(\d+)$/.exec(entry.id)?.[1])
+      const priced = computeFees(loadFeeTable(), {
+        patentType: 'invention',
+        triggers: ['annual-fee'],
+        annuityYears: [year],
+        lateMonths,
+      }, { policy: DEFAULT_FEE_POLICY })
+      expect(priced.lines.map(line => line.id)).toEqual([
+        `annual-fee-${String(year)}`,
+        `annual-fee-${String(year)}-late-payment`,
+      ])
+    }
+  })
+
   it('refuses on both sides when the granted year is unknown', () => {
     const ungranted = evaluateDeadlines(query(), OPTIONS)
     expect(ungranted.pending.map(entry => entry.id)).toContain('annual-fee')

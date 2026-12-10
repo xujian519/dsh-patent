@@ -138,6 +138,12 @@ export type ComputedDeadline = {
   triggerBasis?: string
   /** Six-month surcharge window following an annual fee's due date. */
   latePaymentWindow?: LatePaymentWindow
+  /**
+   * Started months of delay past the due date, on an overdue annual fee. The
+   * fee calculator prices its surcharge from this number, so the model passes it
+   * through instead of counting months itself.
+   */
+  lateMonths?: number
 }
 
 /** A deadline that cannot be computed from the supplied inputs. */

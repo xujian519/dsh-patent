@@ -15,6 +15,7 @@ import {
   compareCalendarDates,
   daysBetween,
   formatCalendarDate,
+  monthsStarted,
   type CalendarDate,
 } from './calendar.ts'
 import {
@@ -743,7 +744,7 @@ function annualFeeDeadline(ctx: EntryContext, spec: EntrySpec, due: CalendarDate
     base.query,
     base.options,
   )
-  return computedFrom(base, due, resolved, {
+  const computed = computedFrom(base, due, resolved, {
     from: formatCalendarDate(resolved.date),
     to: formatCalendarDate(windowEnd.date),
     legalBasis: '专利法实施细则第115条',
@@ -753,4 +754,6 @@ function annualFeeDeadline(ctx: EntryContext, spec: EntrySpec, due: CalendarDate
       + '专利权自应当缴纳年费期满之日起终止。',
     ...(windowEnd.calendarCaveat !== undefined ? { calendarCaveat: windowEnd.calendarCaveat } : {}),
   })
+  const lateMonths = monthsStarted(resolved.date, base.query.today)
+  return lateMonths > 0 ? { ...computed, lateMonths } : computed
 }

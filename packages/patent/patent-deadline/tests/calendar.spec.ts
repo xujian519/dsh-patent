@@ -7,6 +7,7 @@ import {
   daysBetween,
   daysInMonth,
   formatCalendarDate,
+  monthsStarted,
   parseCalendarDate,
   weekday,
 } from '../src/calendar.ts'
@@ -66,5 +67,29 @@ describe('calendar dates', () => {
     // 2026-10-01 is a Thursday.
     expect(weekday({ year: 2026, month: 10, day: 1 })).toBe(4)
     expect(weekday({ year: 2026, month: 10, day: 4 })).toBe(0)
+  })
+})
+
+describe('monthsStarted', () => {
+  it('counts a day of delay into the first month', () => {
+    expect(monthsStarted({ year: 2026, month: 1, day: 1 }, { year: 2026, month: 1, day: 2 })).toBe(1)
+  })
+
+  it('counts an exact month once', () => {
+    expect(monthsStarted({ year: 2026, month: 1, day: 1 }, { year: 2026, month: 2, day: 1 })).toBe(1)
+  })
+
+  it('counts a further started month once its day passes', () => {
+    expect(monthsStarted({ year: 2026, month: 1, day: 1 }, { year: 2026, month: 2, day: 2 })).toBe(2)
+    expect(monthsStarted({ year: 2025, month: 11, day: 15 }, { year: 2026, month: 3, day: 20 })).toBe(5)
+  })
+
+  it('does not count a month whose day has not been reached', () => {
+    expect(monthsStarted({ year: 2026, month: 1, day: 15 }, { year: 2026, month: 2, day: 10 })).toBe(1)
+  })
+
+  it('returns zero when the later date has not been reached', () => {
+    expect(monthsStarted({ year: 2026, month: 1, day: 1 }, { year: 2026, month: 1, day: 1 })).toBe(0)
+    expect(monthsStarted({ year: 2026, month: 2, day: 1 }, { year: 2026, month: 1, day: 1 })).toBe(0)
   })
 })

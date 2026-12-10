@@ -151,3 +151,18 @@ export function addCalendarMonths(date: CalendarDate, months: number): CalendarD
 export function daysBetween(from: CalendarDate, to: CalendarDate): number {
   return Math.round((utcMillis(to) - utcMillis(from)) / 86_400_000)
 }
+
+/**
+ * Months started between `from` and `to`: a day into the first month counts as
+ * one, and an exact month counts once. This is the delay unit the annual-fee
+ * surcharge is charged in — a portion of a month is already a started month.
+ * @param from - the earlier date (the period's end).
+ * @param to - the later date (the day the report is produced).
+ * @returns started months, or 0 when `to` has not passed `from`.
+ */
+export function monthsStarted(from: CalendarDate, to: CalendarDate): number {
+  if (compareCalendarDates(from, to) >= 0) return 0
+  let months = (to.year - from.year) * 12 + (to.month - from.month)
+  if (compareCalendarDates(addCalendarMonths(from, months), to) > 0) months -= 1
+  return compareCalendarDates(addCalendarMonths(from, months), to) < 0 ? months + 1 : months
+}

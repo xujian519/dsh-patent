@@ -199,6 +199,18 @@ describe('statutory deadline set', () => {
     expect(pendingIds(query)).not.toContain('annual-fee')
   })
 
+  it('reports the started months of delay on an overdue annual fee', () => {
+    const query: DeadlineQuery = {
+      ...invention,
+      authorizationPublicationDate: date('2026-09-01'),
+      today: date('2027-03-20'),
+    }
+    // Year 8 falls due 2027-01-15; 2027-03-20 has entered the third month of delay.
+    expect(find(query, 'annual-fee-8')).toMatchObject({ status: 'overdue', lateMonths: 3 })
+    // A fee whose period has not ended carries no delay count.
+    expect(find(query, 'annual-fee-9')).not.toHaveProperty('lateMonths')
+  })
+
   it('does not add an annual fee for the granted year itself', () => {
     const query: DeadlineQuery = { ...invention, authorizationPublicationDate: date('2026-09-01') }
     const { computed } = evaluateDeadlines(query, base)

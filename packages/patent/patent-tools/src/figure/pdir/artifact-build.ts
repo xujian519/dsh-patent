@@ -46,10 +46,12 @@ import type { RenderCheckReport } from '../render-check.ts'
 import { solveFigure } from '../solver/solve.ts'
 import type { TerminalFinding } from '../solver/terminal.ts'
 import { FigureSolverError } from '../solver/contracts.ts'
+import type { FigureSolverErrorCode } from '../solver/contracts.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { PatentToolError } from '../../error.ts'
+import type { PatentToolErrorCode } from '../../error.ts'
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
 export const PDIR_ARTIFACT_ENGINE_VERSION = '1'
@@ -552,19 +554,22 @@ async function solvePdirGeometry(
   return { geometry, warnings: [] }
 }
 
+/** 求解失败类别到工具失败码的映射；渲染能力缺失与取消保留各自的恢复路径。 */
+const SOLVER_TOOL_CODES: Readonly<Record<FigureSolverErrorCode, PatentToolErrorCode>> = {
+  'figure-missing': 'invalid_tool_input',
+  'layout-invalid': 'invalid_tool_input',
+  'renderer-not-installed': 'setup_required',
+  'render-failed': 'tool_execution_failed',
+  aborted: 'tool_aborted',
+}
+
 /**
  * 求解失败类别 → 工具失败码；渲染能力缺失与取消保留各自的恢复路径。
  * @param error - 求解器抛出的分类失败。
  * @returns 带 `solverCode` 上下文的工具失败。
  */
 function solverToolError(error: FigureSolverError): PatentToolError {
-  const code = error.code === 'renderer-not-installed'
-    ? 'setup_required'
-    : error.code === 'aborted'
-      ? 'tool_aborted'
-      : error.code === 'render-failed'
-        ? 'tool_execution_failed'
-        : 'invalid_tool_input'
+  const code = SOLVER_TOOL_CODES[error.code]
   return new PatentToolError(code, error.message, {
     tool: 'build_pdir_figure_artifact',
     solverCode: error.code,

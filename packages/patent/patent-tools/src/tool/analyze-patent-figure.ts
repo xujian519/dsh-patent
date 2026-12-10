@@ -504,11 +504,12 @@ export function normalizeFigureAnalysis(
   const parsedDescription = typeof descriptionRaw === 'string' ? descriptionRaw.trim() : ''
   // 没有任何可描述内容时保持空说明：合成「图N为……」会把一次失败的读图包装成结论。
   const hasDescriptiveContent = components.length > 0 || overallDescription.trim() !== '' || figureType !== 'unknown'
-  const figureDescription = parsedDescription.length > 0
-    ? parsedDescription
-    : hasDescriptiveContent
-      ? buildFigureDescription(opts.figureNumber, figureType, opts.inventionName, components)
-      : ''
+  let figureDescription = ''
+  if (parsedDescription.length > 0) {
+    figureDescription = parsedDescription
+  } else if (hasDescriptiveContent) {
+    figureDescription = buildFigureDescription(opts.figureNumber, figureType, opts.inventionName, components)
+  }
   if (Array.isArray(warningsRaw)) {
     for (const w of warningsRaw) {
       if (typeof w === 'string' && w.trim()) warnings.push(w)

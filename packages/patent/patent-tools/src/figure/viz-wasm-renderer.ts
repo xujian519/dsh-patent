@@ -21,7 +21,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from './graphviz-renderer.ts'
 import { sanitizeDotFilename } from './graphviz-renderer.ts'
-import { GraphvizLayoutRenderError } from './solver/contracts.ts'
+import { GraphvizLayoutRenderError } from './graphviz-render-error.ts'
 
 /** 强制导向引擎：迭代求解，规模敏感度远高于分层/环形/树形引擎。 */
 const FORCE_DIRECTED_ENGINES: readonly string[] = ['neato', 'fdp', 'sfdp']

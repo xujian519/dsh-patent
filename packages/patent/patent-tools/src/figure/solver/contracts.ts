@@ -16,6 +16,8 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import type { TerminalFinding } from './terminal.ts'
 
+export { GraphvizLayoutRenderError } from '../graphviz-render-error.ts'
+
 /** 图型布局请求：一张 PDIR-S 图及其案件级文档。 */
 export type FigureLayoutRequest = {
   /** 待求解的图；`anchorHintMm` 是标注补丁写入的文字原点，剖视布局按标号文本采用它。 */
@@ -64,27 +66,6 @@ export type FigureSolverErrorCode =
   | 'renderer-not-installed'
   | 'render-failed'
   | 'aborted'
-
-/**
- * Graphviz 布局渲染器的分类失败。
- *
- * 布局渲染器是注入端口；调用方（求解器）需要区分「没装」「渲染失败」与「取消」，
- * 才能给出可操作的恢复路径，而不是一律当作布局非法。
- */
-export class GraphvizLayoutRenderError extends Error {
-  /** 渲染失败的稳定类别。 */
-  readonly code: 'not-installed' | 'render-failed' | 'aborted'
-
-  /**
-   * @param code - 渲染失败的稳定类别。
-   * @param message - 面向调用方的具体原因。
-   */
-  constructor(code: 'not-installed' | 'render-failed' | 'aborted', message: string) {
-    super(message)
-    this.name = 'GraphvizLayoutRenderError'
-    this.code = code
-  }
-}
 
 /** 附图布局求解失败。 */
 export class FigureSolverError extends Error {

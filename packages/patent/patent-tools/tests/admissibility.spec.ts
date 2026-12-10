@@ -23,7 +23,7 @@ function reexamination(overrides: PipelineState = {}): PipelineState {
   return {
     case_type: 'reexamination',
     grounds: JSON.stringify([NOVELTY_GROUND]),
-    rejection_decision_date: '2026-03-01',
+    rejection_decision_delivery_date: '2026-03-01',
     request_date: '2026-05-01',
     requester: '某某公司',
     patentee: '某某公司',
@@ -88,7 +88,7 @@ describe('admissibility 原子契约', () => {
     expect(admissibilityAtom.inputSchema).toEqual([
       'case_type',
       'grounds',
-      'rejection_decision_date',
+      'rejection_decision_delivery_date',
       'request_date',
       'recovery_requested',
       'prior_invalidation_decision',
@@ -124,20 +124,20 @@ describe('admissibility 输入边界', () => {
   })
 
   it('日期格式非法时降级而不是当作缺失', async () => {
-    const result = await run(reexamination({ rejection_decision_date: '2026-02-30' }))
+    const result = await run(reexamination({ rejection_decision_delivery_date: '2026-02-30' }))
     expect(result.degraded).toBe(true)
-    expect(result.error).toContain('rejection_decision_date')
+    expect(result.error).toContain('rejection_decision_delivery_date')
   })
 
   it('日期不是字符串时降级', async () => {
-    const result = await run(reexamination({ rejection_decision_date: 20_260_301 }))
+    const result = await run(reexamination({ rejection_decision_delivery_date: 20_260_301 }))
     expect(result.degraded).toBe(true)
     expect(result.error).toContain('必须是日期字符串')
   })
 
   it('接受工具边界放行的非 ISO 日期写法', async () => {
     const result = await run(
-      reexamination({ rejection_decision_date: '2026年3月1日', request_date: '2026/06/01' }),
+      reexamination({ rejection_decision_delivery_date: '2026年3月1日', request_date: '2026/06/01' }),
     )
     expect(result.degraded).toBe(false)
     expect(result.violations.filter(v => v.code === 'ADM-TIME-REQUEST')).toEqual([])
@@ -204,20 +204,20 @@ describe('admissibility 理由援引', () => {
 
 describe('admissibility 复审期限', () => {
   it('期限内不报违规', async () => {
-    const result = await run(reexamination({ rejection_decision_date: '2026-03-01', request_date: '2026-06-01' }))
+    const result = await run(reexamination({ rejection_decision_delivery_date: '2026-03-01', request_date: '2026-06-01' }))
     expect(result.violations.filter(v => v.code === 'ADM-TIME-REQUEST')).toEqual([])
     expect(result.passed).toBe(true)
   })
 
   it('超过三个月阻断', async () => {
-    const result = await run(reexamination({ rejection_decision_date: '2026-03-01', request_date: '2026-06-02' }))
+    const result = await run(reexamination({ rejection_decision_delivery_date: '2026-03-01', request_date: '2026-06-02' }))
     expect(result.passed).toBe(false)
     expect(result.violations.map(v => v.code)).toContain('ADM-TIME-REQUEST')
   })
 
   it('超期但办理了恢复权利手续时降为提示', async () => {
     const result = await run(
-      reexamination({ rejection_decision_date: '2026-03-01', request_date: '2026-06-02', recovery_requested: true }),
+      reexamination({ rejection_decision_delivery_date: '2026-03-01', request_date: '2026-06-02', recovery_requested: true }),
     )
     const time = result.violations.filter(v => v.code === 'ADM-TIME-REQUEST')
     expect(time.map(v => v.severity)).toEqual(['warn'])
@@ -225,7 +225,7 @@ describe('admissibility 复审期限', () => {
   })
 
   it('缺少送达日或提交日时进入待核，不判通过', async () => {
-    const noDelivery = await run(reexamination({ rejection_decision_date: undefined }))
+    const noDelivery = await run(reexamination({ rejection_decision_delivery_date: undefined }))
     expect(noDelivery.pending.map(p => p.code)).toContain('ADM-TIME-DECISION-DATE')
     const noRequest = await run(reexamination({ request_date: undefined }))
     expect(noRequest.pending.map(p => p.code)).toContain('ADM-TIME-REQUEST-DATE')
@@ -234,13 +234,13 @@ describe('admissibility 复审期限', () => {
   it('届满日落在休息日时按顺延后的首个工作日判定', async () => {
     // 2026-04-04 起 3 个月为 2026-07-04（周六），顺延到 2026-07-06（周一）。
     const onRolledDay = await run(
-      reexamination({ rejection_decision_date: '2026-04-04', request_date: '2026-07-06' }),
+      reexamination({ rejection_decision_delivery_date: '2026-04-04', request_date: '2026-07-06' }),
     )
     expect(onRolledDay.violations.filter(v => v.code === 'ADM-TIME-REQUEST')).toEqual([])
     expect(onRolledDay.report).toContain('顺延')
 
     const afterRolledDay = await run(
-      reexamination({ rejection_decision_date: '2026-04-04', request_date: '2026-07-07' }),
+      reexamination({ rejection_decision_delivery_date: '2026-04-04', request_date: '2026-07-07' }),
     )
     expect(afterRolledDay.violations.map(v => v.code)).toContain('ADM-TIME-REQUEST')
   })
@@ -256,14 +256,14 @@ describe('admissibility 复审期限', () => {
         '    workdays: []',
       ].join('\n'),
     )
-    const result = await run(reexamination({ rejection_decision_date: '2026-03-01 ' }), { calendar })
+    const result = await run(reexamination({ rejection_decision_delivery_date: '2026-03-01 ' }), { calendar })
     expect(result.pending.map(p => p.code)).toContain('ADM-TIME-CALENDAR')
     expect(result.violations.filter(v => v.code === 'ADM-TIME-REQUEST')).toEqual([])
     expect(result.passed).toBe(true)
   })
 
   it('日期只到年月时记未评估，不按 1 号推算', async () => {
-    const noDeliveryDay = await run(reexamination({ rejection_decision_date: '2026-03' }))
+    const noDeliveryDay = await run(reexamination({ rejection_decision_delivery_date: '2026-03' }))
     expect(noDeliveryDay.pending.map(p => p.code)).toContain('ADM-TIME-DECISION-DATE')
     expect(noDeliveryDay.report).toContain('未精确到日')
 

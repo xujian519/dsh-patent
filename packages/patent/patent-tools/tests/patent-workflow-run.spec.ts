@@ -1246,7 +1246,7 @@ describe('patent_workflow_run', () => {
         {
           manifestId: 'patent_reexamination_v1',
           input: '驳回决定认为权利要求 1 不具备创造性（专利法第22条第3款）。',
-          rejectionDecisionDate: '2026-03-01',
+          rejectionDecisionDeliveryDate: '2026-03-01',
           requestDate,
           requester: '甲公司',
           patentee: '乙公司',
@@ -1274,7 +1274,7 @@ describe('patent_workflow_run', () => {
       {
         manifestId: 'patent_reexamination_v1',
         input: '驳回决定认为权利要求 1 不具备创造性（专利法第22条第3款）。',
-        rejectionDecisionDate: '2026-03-01',
+        rejectionDecisionDeliveryDate: '2026-03-01',
         requestDate: '2026-06-02',
         recoveryRequested: true,
       },

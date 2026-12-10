@@ -127,6 +127,15 @@ describe('deadline report rendering', () => {
     )
   })
 
+  it('shows the started months of delay inside the annual-fee window', () => {
+    const lateCase: DeadlineQuery = {
+      ...grantedCase,
+      today: { year: 2026, month: 11, day: 20 },
+    }
+    // The fourth-year fee fell due 2026-10-08; by 2026-11-20 it has entered its second month.
+    expect(render(lateCase)).toContain('已超期 2 个月')
+  })
+
   it('states the recovery and extension rules once an entry is overdue', () => {
     expect(render(grantedCase)).toContain(
       '已逾期项请先判断是否仍在救济期内：因不可抗拒的事由延误的，可自障碍消除之日起2个月内'

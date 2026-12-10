@@ -153,7 +153,8 @@ export function renderDeadlineReport(report: DeadlineReport, meta: DeadlineRepor
         ? ''
         : `（窗口终点所在 ${window.calendarCaveat.slice(UNCOVERED_YEAR_CAVEAT_PREFIX.length)} 年`
           + '节假日安排未覆盖，未应用顺延）'
-      lines.push(`- ${entry.label}：${window.from} 起算，最迟 ${window.to}${caveat}。`)
+      const delay = entry.lateMonths === undefined ? '' : `，已超期 ${String(entry.lateMonths)} 个月`
+      lines.push(`- ${entry.label}：${window.from} 起算，最迟 ${window.to}${caveat}${delay}。`)
     }
     lines.push('')
   }

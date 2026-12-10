@@ -123,6 +123,25 @@ export const figureConsistencyAtom: Atom = {
   ],
 }
 
+/**
+ * 未评估与不适用共用的结果字段：两者都不携带通过位与发现。
+ * @param scope - 结果的 scope/status 取值。
+ * @param coverage - 可选的覆盖表。
+ * @returns 结果状态键。
+ */
+function notPassedState(
+  scope: 'not_assessed' | 'not_applicable',
+  coverage?: FigureConsistencyCoverage,
+): PipelineState {
+  return {
+    figure_consistency_passed: false,
+    figure_consistency_findings: [],
+    figure_consistency_scope: scope,
+    figure_consistency_status: scope,
+    ...(coverage === undefined ? {} : { figure_consistency_coverage: coverage }),
+  }
+}
+
 /** 构造未评估结果：缺读取器、无可用标号表或图号超出首期词法时使用。 */
 function unassessedReport(
   reason: string,
@@ -136,11 +155,7 @@ function unassessedReport(
       '限制说明：未评估不等于通过，需人工复核或补齐标号表后重跑。',
       ...(coverage === undefined ? [] : [renderCoverageSegment(coverage)]),
     ].join('\n'),
-    figure_consistency_passed: false,
-    figure_consistency_findings: [],
-    figure_consistency_scope: 'not_assessed',
-    figure_consistency_status: 'not_assessed',
-    ...(coverage === undefined ? {} : { figure_consistency_coverage: coverage }),
+    ...notPassedState('not_assessed', coverage),
   }
 }
 
@@ -154,11 +169,7 @@ function notApplicableReport(reason?: string, coverage?: FigureConsistencyCovera
       '限制说明：不适用不等于通过。',
       ...(coverage === undefined ? [] : [renderCoverageSegment(coverage)]),
     ].join('\n'),
-    figure_consistency_passed: false,
-    figure_consistency_findings: [],
-    figure_consistency_scope: 'not_applicable',
-    figure_consistency_status: 'not_applicable',
-    ...(coverage === undefined ? {} : { figure_consistency_coverage: coverage }),
+    ...notPassedState('not_applicable', coverage),
   }
 }
 
@@ -202,22 +213,31 @@ function emptyCoverage(status: 'not_assessed' | 'not_applicable', limitation: st
   return { status, figures: [], unassignedNumerals: [], limitations: [limitation] }
 }
 
-/** 收集某张图可用视觉结果中的标号。 */
-function figureNumerals(analysis: readonly FigureAnalysisResult[], figureNumber: number): string[] {
+/**
+ * 收集符合筛选条件的可用图面标号。
+ * @param analysis - 视觉分析结果。
+ * @param matches - 判断一条结果是否属于目标图。
+ * @returns 规范化后的标号。
+ */
+function collectNumerals(
+  analysis: readonly FigureAnalysisResult[],
+  matches: (entry: FigureAnalysisResult) => boolean,
+): string[] {
   return uniqueNumerals(analysis.flatMap(entry => (
-    entry.figureNumber === figureNumber && entry.usable && entry.components !== undefined
+    matches(entry) && entry.usable && entry.components !== undefined
       ? entry.components.map(component => normalizeNumeral(component.refNumber))
       : []
   )))
 }
 
+/** 收集某张图可用视觉结果中的标号。 */
+function figureNumerals(analysis: readonly FigureAnalysisResult[], figureNumber: number): string[] {
+  return collectNumerals(analysis, entry => entry.figureNumber === figureNumber)
+}
+
 /** 收集缺 figureNumber 的可用图面标号。 */
 function unassignedFigureNumerals(analysis: readonly FigureAnalysisResult[]): string[] {
-  return uniqueNumerals(analysis.flatMap(entry => (
-    entry.figureNumber === undefined && entry.usable && entry.components !== undefined
-      ? entry.components.map(component => normalizeNumeral(component.refNumber))
-      : []
-  )))
+  return collectNumerals(analysis, entry => entry.figureNumber === undefined)
 }
 
 /** 把未知值渲染成可读文本，避免对象走默认字符串化。 */

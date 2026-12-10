@@ -825,3 +825,13 @@ export type {
   FigureFinding,
   FigureSeverity,
 } from './figure/status.ts'
+
+// 网络取回的共享原语（超时、重试、Retry-After 退避）：PDF 下载与文献连接器共用同一实现。
+export {
+  isRetryableNetworkCode,
+  NetworkFetchError,
+  networkFetch,
+  normalizeNetworkError,
+  parseRetryAfterHeader,
+} from './network-fetch.ts'
+export type { NetworkErrorCode, NetworkFetchOptions, NetworkRetryOptions } from './network-fetch.ts'

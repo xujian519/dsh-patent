@@ -13,12 +13,12 @@ export type NetworkErrorCode =
 
 /** 网络层错误：携带稳定机器可读错误码的 Error 子类。 */
 export class NetworkFetchError extends Error {
-  readonly name = 'NetworkFetchError'
+  override readonly name = 'NetworkFetchError'
 
   constructor(
     readonly code: NetworkErrorCode,
     message: string,
-    readonly cause?: unknown,
+    override readonly cause?: unknown,
   ) {
     super(message)
   }

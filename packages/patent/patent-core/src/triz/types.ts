@@ -8,6 +8,8 @@
  * @module @deepseek-ai/dsh-patent-core/triz/types
  */
 
+import type { TrizSeparationView } from '@deepseek-ai/dsh-methodology'
+
 /** 一个 TRIZ 工程参数引用：编号 + 随包参数表的名称。 */
 export type TrizParameterRef = {
   /** 工程参数编号，1-39。 */
@@ -45,13 +47,13 @@ export type TrizSeparationRef = {
   readonly signals: readonly string[]
 }
 
-/** 分离原理的可序列化输出形态：`signals` 是可变的独立数组。 */
-export type TrizSeparationView = {
-  readonly id: string
-  readonly name: string
-  readonly description: string
-  readonly signals: string[]
-}
+/**
+ * 分离原理的可序列化输出形态：`signals` 是可变的独立数组。
+ *
+ * 权威声明在 `@deepseek-ai/dsh-methodology` 的工具契约里（模型直接看到的输出），
+ * 这里复用同一类型，避免两套声明在 `signals` 可变性上分叉。
+ */
+export type { TrizSeparationView }
 
 /** 一条已核验的技术矛盾：证据片段必须能在交底书原文中定位。 */
 export type TrizContradiction = {

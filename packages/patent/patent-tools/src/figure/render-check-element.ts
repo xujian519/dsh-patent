@@ -656,33 +656,48 @@ export function geometryOf(
       const y1 = num(tag, 'y1')
       const x2 = num(tag, 'x2')
       const y2 = num(tag, 'y2')
-      if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return NO_GEOMETRY
+      if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) {
+        note('`<line>` 缺少端点坐标，该图元的几何未量测')
+        return NO_GEOMETRY
+      }
       return { kind: 'paths', subpaths: [{ points: [[x1, y1], [x2, y2]], closed: false }] }
     }
     case 'polyline':
     case 'polygon': {
       const points = parsePoints(attr(tag, 'points'), name === 'polygon' ? 3 : 2)
-      if (points === undefined) return NO_GEOMETRY
+      if (points === undefined) {
+        note(`\`<${name}>\` 的 points 顶点不足或含非数值，该图元的几何未量测`)
+        return NO_GEOMETRY
+      }
       return { kind: 'paths', subpaths: [{ points, closed: name === 'polygon' }] }
     }
     case 'rect': {
       const width = num(tag, 'width')
       const height = num(tag, 'height')
-      if (width === undefined || height === undefined || width <= 0 || height <= 0) return NO_GEOMETRY
+      if (width === undefined || height === undefined || width <= 0 || height <= 0) {
+        note('`<rect>` 缺少正的 width/height，该图元的几何未量测')
+        return NO_GEOMETRY
+      }
       const x = num(tag, 'x') ?? 0
       const y = num(tag, 'y') ?? 0
       return { kind: 'paths', subpaths: [{ points: [[x, y], [x + width, y], [x + width, y + height], [x, y + height]], closed: true }] }
     }
     case 'circle': {
       const radius = num(tag, 'r')
-      if (radius === undefined || radius <= 0) return NO_GEOMETRY
+      if (radius === undefined || radius <= 0) {
+        note('`<circle>` 缺少正的 r，该图元的几何未量测')
+        return NO_GEOMETRY
+      }
       const points = ellipsePoints(num(tag, 'cx') ?? 0, num(tag, 'cy') ?? 0, radius, radius)
       return { kind: 'paths', subpaths: [{ points, closed: true }] }
     }
     case 'ellipse': {
       const rx = num(tag, 'rx')
       const ry = num(tag, 'ry')
-      if (rx === undefined || ry === undefined || rx <= 0 || ry <= 0) return NO_GEOMETRY
+      if (rx === undefined || ry === undefined || rx <= 0 || ry <= 0) {
+        note('`<ellipse>` 缺少正的 rx/ry，该图元的几何未量测')
+        return NO_GEOMETRY
+      }
       const points = ellipsePoints(num(tag, 'cx') ?? 0, num(tag, 'cy') ?? 0, rx, ry)
       return { kind: 'paths', subpaths: [{ points, closed: true }] }
     }

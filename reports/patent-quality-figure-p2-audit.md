@@ -4,7 +4,7 @@
 
 ## 2026-12-10 修复批次
 
-本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。
+本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。
 
 ## 结论
 
@@ -84,13 +84,13 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 | S2-9 | `spec-link` 同标号后者覆盖 | `annotation/spec-link.ts:55-70` | fixed | 重复标号报 `numeral-duplicate-in-figure` |
 | S2-10 | `spec-link` 只比首次出现且严格相等 | `annotation/spec-link.ts:75-90, 118-130` | fixed | 逐段逐处比对，标号先归一 |
 | S2-11 | `validate` 不校验覆盖与画布包含 | `solver/validate.ts:219-224` | open | 只校验画布为正，不校验图元/锚点落在画布内 |
-| S3-1 | strict 门禁对 `not_assessed` 放行 | `render-check-gate.ts:119, 157-166` | open | strict 只对 `failed` 抛错，`not_assessed` 仍放行 |
+| S3-1 | strict 门禁对 `not_assessed` 放行 | `render-check-gate.ts:119, 157-170` | fixed | strict 下 `failed` 与 `not_assessed` 都拒绝交付，错误文案区分「未通过」与「未能评估」 |
 | S3-2 | 剖面线分组按参数值派生 | `render-check-findings.ts:1226` | fixed | 分组取绘图侧 `shape.hatchGroup` |
-| S3-3 | 两处剖面线输入集不同 | `render-check-findings.ts:1249` vs `:1286` | open | `hatchLines` 排除引线，`hatchCollisions` 含引线与中心线 |
-| S3-4 | `geometryOf` 静默丢弃不可解析元素 | `render-check-element.ts:684-694` | open | 只有 path 解析失败写 note；line/polyline/rect 缺属性返回 `NO_GEOMETRY` |
-| S3-5 | `outlineOverlaps`/`hatchCollisions` 无 O(n²) 上限 | `render-check-findings.ts:798, 874` | open | 两两循环无数量上限，只有引线交叉有上限 |
+| S3-3 | 两处剖面线输入集不同 | `render-check-findings.ts:1275` | fixed | 剖面线碰撞改用与引线角度判据同一份 `hatchLines`，引线与中心线不再混入 |
+| S3-4 | `geometryOf` 静默丢弃不可解析元素 | `render-check-element.ts:660-705` | fixed | line/polyline/polygon/rect/circle/ellipse 缺必需属性时写未量测原因，与 path 一致 |
+| S3-5 | `outlineOverlaps`/`hatchCollisions` 无 O(n²) 上限 | `render-check-findings.ts:800, 1276` | fixed | 闭合轮廓超过 200 个时整组跳过并报未量测，与 `LEADER_CROSSING_LIMIT` 同口径 |
 | S3-6 | plot 不校验数据落在显式轴范围 | `plot-diagram.ts:176-200` | fixed | `assertRangeCovers` 越界抛 `invalid_input` |
-| S3-7 | 单幅落版缩得过小无警告 | `submission-page.ts:352-358` | open | 只有放大截断警告；拼版有 `MIN_SHEET_SCALE`，单幅页没有 |
+| S3-7 | 单幅落版缩得过小无警告 | `submission-page.ts:352-364` | fixed | `MIN_SHEET_SCALE` 移到单幅页并导出，单幅缩小到 25% 以下时给出不可辨警告 |
 | S3-8 | `paperGapMinMm` 与 `pageScale` 分支无调用方 | `wiring.ts:798`；`submission-sheet.ts:278-394` | fixed | 拼版按目标法域解析并产生纸面净距判定 |
 
 ## W5 S5/S6 生成工具与说明书

@@ -132,7 +132,6 @@ export async function gateRenderedSvg(args: RenderCheckGateArgs): Promise<Render
 
   let report: RenderCheckReport
   let status: FigureCheckStatus
-  let findings: readonly { readonly check: string; readonly message: string }[]
   try {
     report = checkFigureRendering(svg, {
       maxBytes: Buffer.byteLength(svg, 'utf8'),
@@ -142,9 +141,7 @@ export async function gateRenderedSvg(args: RenderCheckGateArgs): Promise<Render
       ...(args.labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm: args.labelGapToleranceMm }),
       ...(args.minSheetFillRatio === undefined ? {} : { minSheetFillRatio: args.minSheetFillRatio }),
     })
-    const assessment = renderCheckReport(report)
-    status = assessment.status
-    findings = assessment.findings.filter(finding => finding.severity === 'blocking')
+    status = renderCheckReport(report).status
     args.warnings.push(...report.findings.map(finding => `渲染复核：${finding.message}`))
   } catch (error) {
     /* v8 ignore start -- the rendered file already passed the same safety check during layout/write */
@@ -154,11 +151,14 @@ export async function gateRenderedSvg(args: RenderCheckGateArgs): Promise<Render
     /* v8 ignore stop */
   }
 
-  if (args.failOnFindings && status === 'failed') {
+  // strict 不只拒绝「已判失败」：存在未量测结构（not_assessed）时同样不能放行——
+  // 无法量测不等于通过，放行等于把没复核过的图当成交付件。
+  if (args.failOnFindings && (status === 'failed' || status === 'not_assessed')) {
+    const reason = status === 'failed' ? '渲染复核未通过' : '渲染复核未能评估'
     throw new PatentToolError(
       'tool_execution_failed',
-      `渲染复核未通过（${String(findings.length)} 项）：\n`
-      + findings.map(finding => `- ${finding.message}`).join('\n')
+      `${reason}（${String(report.findings.length)} 项）：\n`
+      + report.findings.map(finding => `- ${finding.message}`).join('\n')
       + `\n文件已写入 ${where}，但未导出交付件；修正后重跑。`,
       { tool: args.tool },
     )

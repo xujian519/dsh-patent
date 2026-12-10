@@ -829,6 +829,9 @@ export type {
   FigureSeverity,
 } from './figure/status.ts'
 
+// 审查意见答复的篇幅预算：工作流 draft 指引与成文槽位配额共用同一份定标。
+export { OA_RESPONSE_DRAFT_BUDGET } from './oa-response-budget.ts'
+
 // 网络取回的共享原语（超时、重试、Retry-After 退避）：PDF 下载与文献连接器共用同一实现。
 export {
   isRetryableNetworkCode,

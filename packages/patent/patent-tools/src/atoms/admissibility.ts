@@ -4,7 +4,9 @@
  * 受理条件先于实体理由：请求是否在期限内提出、是否援引了法定理由、是否与在先决定
  * 构成一事不再理、主体是否适格。本原子只做可机械核对的部分：
  * - 期限：复审请求自收到驳回决定之日起 3 个月（专利法第41条第1款），按细则第5条起算；
- *   无效宣告没有请求期限，报告写明不适用。逾期但已办理恢复权利手续的降为提示。
+ *   `rejection_decision_delivery_date` 存送达日。电子送达以文件进入当事人认可的电子系统
+ *   之日为送达日（细则第4条）；纸件邮寄的 15 日推定收到由调用方先折算成送达日，本原子
+ *   不代算。无效宣告没有请求期限，报告写明不适用。逾期但已办理恢复权利手续的降为提示。
  * - 理由援引：没有任何理由，或全部理由处于否定表述中，都视为未援引法定理由
  *   （专利审查指南第四部分第三章3.3）。
  * - 一事不再理：与在先无效宣告审查决定的理由、证据标识全部相同时阻断；仅理由相同
@@ -68,8 +70,8 @@ const DEFAULT_ADMISSIBILITY_CASE_TYPE_KEY = 'case_type'
 /** 理由识别产出所在的状态键。 */
 const DEFAULT_ADMISSIBILITY_GROUNDS_KEY = 'grounds'
 
-/** 驳回决定送达日所在的状态键。 */
-const DEFAULT_ADMISSIBILITY_DELIVERY_KEY = 'rejection_decision_date'
+/** 驳回决定送达日所在的状态键。电子送达为进入电子系统之日；纸件邮寄的 15 日推定由调用方先折算。 */
+const DEFAULT_ADMISSIBILITY_DELIVERY_KEY = 'rejection_decision_delivery_date'
 
 /** 复审请求提交日所在的状态键。 */
 const DEFAULT_ADMISSIBILITY_REQUEST_KEY = 'request_date'

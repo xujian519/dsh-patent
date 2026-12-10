@@ -1,0 +1,5 @@
+# Pin the recording model to the one the shared prompt section was pinned with.
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash

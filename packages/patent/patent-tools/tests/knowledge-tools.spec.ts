@@ -50,6 +50,14 @@ describe('patent_case_search', () => {
     expect(text(result)).toContain('snippet')
   })
 
+  it('warns that an empty result cannot support a conclusion', async () => {
+    const tool = createPatentCaseSearchTool({ search: () => [] })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_case_search', { query: 'x' }, 'c-empty')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('不得据此下结论')
+  })
+
   it('renders the corpus freshness the reader supplies', async () => {
     const tool = createPatentCaseSearchTool({
       search: () => [hit],

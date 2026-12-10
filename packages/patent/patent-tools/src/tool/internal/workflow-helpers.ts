@@ -544,8 +544,8 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, Search
   evidence?: unknown[]
   /** Evidence submission deadline (mapped to evidence_deadline). */
   evidenceDeadline?: string
-  /** Delivery date of the rejection decision (mapped to rejection_decision_date; the reexamination-request period starts from it). */
-  rejectionDecisionDate?: string
+  /** Delivery date of the rejection decision (mapped to rejection_decision_delivery_date); the request period starts here. */
+  rejectionDecisionDeliveryDate?: string
   /** Date the reexamination request was filed (mapped to request_date). */
   requestDate?: string
   /** Whether a right-recovery procedure was filed (mapped to recovery_requested). */
@@ -612,7 +612,9 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
       : {}),
     ...(opts.evidence !== undefined ? { evidence: opts.evidence } : {}),
     ...(opts.evidenceDeadline !== undefined ? { evidence_deadline: opts.evidenceDeadline } : {}),
-    ...(opts.rejectionDecisionDate !== undefined ? { rejection_decision_date: opts.rejectionDecisionDate } : {}),
+    ...(opts.rejectionDecisionDeliveryDate !== undefined
+      ? { rejection_decision_delivery_date: opts.rejectionDecisionDeliveryDate }
+      : {}),
     ...(opts.requestDate !== undefined ? { request_date: opts.requestDate } : {}),
     ...(opts.recoveryRequested !== undefined ? { recovery_requested: opts.recoveryRequested } : {}),
     ...(opts.priorInvalidationDecision !== undefined

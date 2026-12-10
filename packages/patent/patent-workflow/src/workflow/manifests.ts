@@ -9,7 +9,11 @@
  * 由选项给定。
  */
 
+import { OA_RESPONSE_DRAFT_BUDGET } from '@deepseek-ai/dsh-patent-core'
 import type { ChartMode, GroundProgram, WorkflowManifest, WorkflowStage } from '@deepseek-ai/dsh-patent-core'
+
+/** 审查意见答复正文的篇幅预算由 `patent-core` 持有，工作流与成文共用同一份定标。 */
+export { OA_RESPONSE_DRAFT_BUDGET }
 
 /** 现有技术时间基准阶段：新颖性、披露与可专利性工作流共用。 */
 const TIME_BASELINE_STAGE: WorkflowStage = {
@@ -561,40 +565,6 @@ export const patentPatentabilityManifest: WorkflowManifest = {
   ],
   validation: { requireAllSteps: true, maxRetries: 2 },
 }
-
-/**
- * 审查意见答复正文的篇幅预算，供 `patent_oa_response_v1` 的 draft 指引插值。
- *
- * 计数口径为去掉空白后的可见字符，不含表格与权利要求全文；该口径由 `patent-tools` 的
- * `visibleChars` 执行，`slop-gate`、`tighten` 与评测的篇幅观测吃的是同一份实现。
- *
- * 数值由 10 份真实答复稿定标（2026-10-31，样本与分布见计划的 P2-07）：散文 P50 = 1918、
- * P90 = 3938、最大 5955，按「P90 > 4000 上调、P90 ≤ 2500 下调、其余保持」的规则落回
- * **保持 4000**。这份预算对中位数的稿子约有一倍余量，对复杂案（3000–6000 字）刚好够用；
- * 若将来要再动，只改这里，指引文字随之更新，不会出现「文案写 4000、校验按 5000」的漂移。
- *
- * `packages/patent/patent-document` 的 `OA_RESPONSE_SLOT_QUOTAS` 按本表 × 1.25 另存了一份
- * 槽位上限（渲染前 fail-closed，只拦明显失控的草案）。两处须手工同步——该包不依赖本包，
- * 改本表不会连带改那边。
- */
-export const OA_RESPONSE_DRAFT_BUDGET = {
-  /** 正文总量。 */
-  total: 4000,
-  /** 一、总体立场。 */
-  position: 200,
-  /** 三、本案事实：每小节条目数、每项句数。 */
-  factItems: 5,
-  factSentences: 2,
-  /** 四、适用规则：R 条数。 */
-  ruleItems: 6,
-  /** 五、意见陈述：新颖性、创造性各节字数。 */
-  argumentNovelty: 1200,
-  argumentInventiveness: 1200,
-  /** 五、5.3 其他争点：条数。 */
-  otherIssues: 3,
-  /** 八、结论与请求。 */
-  conclusion: 150,
-} as const
 
 /**
  * 内置：审查意见答复 manifest（OA 答复场景）。

@@ -177,7 +177,7 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   /** Evidence submission deadline (parseable date); evidence-check rejects late entries without a reason. */
   evidenceDeadline?: string
   /** Delivery date of the rejection decision (parseable date); the reexamination-request period runs three months from it. */
-  rejectionDecisionDate?: string
+  rejectionDecisionDeliveryDate?: string
   /** Date the reexamination request was filed (parseable date); admissibility compares it with that period. */
   requestDate?: string
   /** Whether a right-recovery procedure was filed for a late reexamination request. */
@@ -342,7 +342,7 @@ const DESCRIPTION = [
   'For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed.',
   'Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them.',
   'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
-  'Pass rejectionDecisionDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
+  'Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
   'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
   'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected together with approveStageIds because resume backfill and explicit injection would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
@@ -488,7 +488,7 @@ const OBJECT_ARRAY_PARAMETER = {
  * so the request-period and res judicata inputs stay beside each other.
  */
 const ADMISSIBILITY_PARAMETERS = {
-  rejectionDecisionDate: { type: 'string', description: 'Delivery date of the rejection decision (parseable date). The admissibility stage measures the three-month reexamination-request period from it.' },
+  rejectionDecisionDeliveryDate: { type: 'string', description: 'Delivery date of the rejection decision (parseable date), i.e. the date the applicant received it. For electronic delivery, use the date the decision entered the electronic system. The 15-day presumed receipt for a mailed decision is not added by this tool; pass the date it was deemed received. The admissibility stage measures the three-month reexamination-request period from it.' },
   requestDate: { type: 'string', description: 'Date the reexamination request was filed (parseable date). admissibility reports a request filed after the period as blocking, or as a warning when recoveryRequested is true.' },
   recoveryRequested: { type: 'boolean', description: 'Whether a right-recovery procedure was filed for a late reexamination request.' },
   priorInvalidationDecision: {
@@ -1356,7 +1356,7 @@ function buildRunContext(
   const filingDate = parseOptionalDate(input.filingDate, 'filingDate')
   const priorityDate = parseOptionalDate(input.priorityDate, 'priorityDate')
   const evidenceDeadline = parseOptionalDate(input.evidenceDeadline, 'evidenceDeadline')
-  const rejectionDecisionDate = parseOptionalDate(input.rejectionDecisionDate, 'rejectionDecisionDate')
+  const rejectionDecisionDeliveryDate = parseOptionalDate(input.rejectionDecisionDeliveryDate, 'rejectionDecisionDeliveryDate')
   const requestDate = parseOptionalDate(input.requestDate, 'requestDate')
   // The claim-chart atom reads targets from a JSON state key; both the
   // structured and text forms are validated before they reach that key.
@@ -1398,7 +1398,7 @@ function buildRunContext(
       : {}),
     ...(input.evidence !== undefined ? { evidence: parseEvidence(input.evidence) } : {}),
     ...(evidenceDeadline !== undefined ? { evidenceDeadline } : {}),
-    ...(rejectionDecisionDate !== undefined ? { rejectionDecisionDate } : {}),
+    ...(rejectionDecisionDeliveryDate !== undefined ? { rejectionDecisionDeliveryDate } : {}),
     ...(requestDate !== undefined ? { requestDate } : {}),
     ...(input.recoveryRequested !== undefined ? { recoveryRequested: input.recoveryRequested } : {}),
     // 空串按「未提供」处理，与 admissibility 原子自身的解析一致；两者的权威解析

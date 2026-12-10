@@ -444,8 +444,9 @@ describe('build_pdir_figure_artifact tool', () => {
         .rejects.toThrow(/越出工作目录/u)
       await expect(tool.execute({ ...base, filename: '../escape' }, exec))
         .rejects.toThrow(/filename/u)
+      // 案号标签由共享的 lookupCaseRoot 统一为「案号」（与成文工具同一实现）。
       await expect(tool.execute({ ...base, case_id: '../escape' }, exec))
-        .rejects.toThrow(/案卷号/u)
+        .rejects.toThrow(/案号/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

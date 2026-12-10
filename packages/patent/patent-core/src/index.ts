@@ -489,6 +489,7 @@ export {
   MATTER_LOG_FILENAME,
   caseOutputsDir,
   caseWorkflowRunsDir,
+  lookupCaseRoot,
   resolveConfinedPath,
   resolvePatentOutputDir,
 } from './paths.ts'

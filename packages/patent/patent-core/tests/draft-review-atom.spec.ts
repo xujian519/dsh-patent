@@ -13,7 +13,8 @@ import {
   DRAFT_REVIEW_FORBIDDEN_KEYS,
   checkDraftReviewInput,
 } from '../src/draft-review/isolation.ts'
-import { buildDraftReviewPrompt } from '../src/draft-review/prompt.ts'
+import { buildDraftReviewPrompt, renderPriorFindingsBlock } from '../src/draft-review/prompt.ts'
+import { renderDraftReviewReport } from '../src/draft-review/report.ts'
 import { DraftReviewHandler, draftReviewAtom } from '../src/atoms/handlers/builtin/draft-review.ts'
 
 /** 说明书夹具：缺实施例的特征用于种植 26.3 缺陷。 */
@@ -64,6 +65,7 @@ describe('draft-review 原子契约', () => {
       'draft_review_report',
       'draft_review_disputes',
       'draft_review_passed',
+      'draft_review_disposition_warnings',
     ])
   })
 })
@@ -215,6 +217,24 @@ describe('draft-review 判定与报告', () => {
     expect(signals[0]?.evidence).toBe('draft_review_disputes')
   })
 
+  it('报告渲染模型处置：已修复、驳回、理由缺失与警告', () => {
+    const report = renderDraftReviewReport([], '', {
+      dispositions: [
+        { findingId: 'a', outcome: 'resolved', note: '已补' },
+        { findingId: 'b', outcome: 'dismissed', reason: 'not-a-defect' },
+        { findingId: 'c', outcome: 'dismissed' },
+        { findingId: 'd', outcome: 'resolved' },
+      ],
+      warnings: ['未知 id'],
+    })
+    expect(report).toContain('模型处置')
+    expect(report).toContain('a：模型确认修复；说明：已补')
+    expect(report).toContain('b：模型驳回（理由：不构成缺陷）')
+    expect(report).toContain('c：模型驳回（理由：未注明）')
+    expect(report).toContain('d：模型确认修复')
+    expect(report).toContain('处置警告')
+  })
+
   it('同类别多个争议点只发一个回退信号', async () => {
     const out = await run({
       disputes: [
@@ -249,6 +269,18 @@ describe('draft-review 修订账本轮次', () => {
     recommendation: 'add-embodiment',
     claimNumber: 1,
     anchor: '输出步骤由控制器完成。',
+  }
+
+  /** 首轮账本夹具；finding id 为 draft-review:enablement:claim1。 */
+  const enablementRound: DraftReviewLedgerRound = {
+    round: 1,
+    findings: [{
+      category: 'enablement',
+      provision: '专利法第26条第3款',
+      recommendation: 'add-embodiment',
+      claimNumber: 1,
+      anchor: '输出步骤由控制器完成。',
+    }],
   }
 
   it('账本键不在 outputSchema：回退清理不会抹掉跨轮记录', () => {
@@ -290,12 +322,142 @@ describe('draft-review 修订账本轮次', () => {
     })
     expect(out._error).toBeUndefined()
     expect(prompt).toContain('【上一轮审查未销账条目（1 项）：改稿后逐条复核】')
+    expect(prompt).toContain('[draft-review:enablement:claim1]')
     expect(prompt).toContain('专利法第26条第3款 — 权利要求 1：add-embodiment')
+    expect(prompt).toContain('dispositions')
     const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
     expect(rounds).toHaveLength(2)
     expect(rounds[1]?.round).toBe(2)
     // 本轮无争议：销账判定靠「末轮不再出现」，空轮也要入账。
     expect(rounds[1]?.findings).toEqual([])
+  })
+
+  it('合法 resolved 处置写入第 2 轮并出现在报告', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({
+        disputes: [],
+        dispositions: [{ findingId: 'draft-review:enablement:claim1', outcome: 'resolved', note: '实施例1已补入' }],
+      }),
+    })
+    expect(out._error).toBeUndefined()
+    expect(out.draft_review_passed).toBe(true)
+    expect(out.draft_review_report).toContain('模型确认修复')
+    expect(out.draft_review_report).toContain('实施例1已补入')
+    expect(out.draft_review_disposition_warnings).toEqual([])
+    const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
+    expect(rounds[1]?.dispositions).toEqual([{
+      findingId: 'draft-review:enablement:claim1',
+      outcome: 'resolved',
+      note: '实施例1已补入',
+      round: 2,
+    }])
+  })
+
+  it('非法处置只产生 warning，不拖垮整轮', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({
+        disputes: [],
+        dispositions: [
+          { findingId: 'draft-review:enablement:claim1', outcome: 'dismissed' },
+          { findingId: 'unknown', outcome: 'resolved' },
+          { findingId: 'draft-review:enablement:claim1', outcome: 'resolved', note: 'x'.repeat(501) },
+        ],
+      }),
+    })
+    expect(out._error).toBeUndefined()
+    expect(out.draft_review_passed).toBe(true)
+    const warnings = out.draft_review_disposition_warnings as string[]
+    expect(warnings.join('\n')).toContain('必须给 reason')
+    expect(warnings.join('\n')).toContain('不在上一轮复核清单')
+    expect(warnings.join('\n')).toContain('超过 500')
+    expect(out.draft_review_report).toContain('处置警告')
+    const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
+    expect(rounds[1]?.dispositions).toBeUndefined()
+  })
+
+  it('逐项覆盖处置字段校验分支', async () => {
+    const findingId = 'draft-review:enablement:claim1'
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({
+        disputes: [],
+        dispositions: [
+          'not-an-object',
+          { findingId: 1, outcome: 'resolved' },
+          { findingId, outcome: 'maybe' },
+          { findingId, outcome: 'dismissed', reason: 'other' },
+          { findingId, outcome: 'resolved', reason: 'not-a-defect' },
+          { findingId, outcome: 'resolved', note: 1 },
+          { findingId, outcome: 'resolved', note: '   ' },
+          { findingId, outcome: 'resolved' },
+        ],
+      }),
+    })
+    expect(out._error).toBeUndefined()
+    const warnings = (out.draft_review_disposition_warnings as string[]).join('\n')
+    expect(warnings).toContain('不是对象')
+    expect(warnings).toContain('findingId 必须是非空字符串')
+    expect(warnings).toContain('outcome 必须是')
+    expect(warnings).toContain('reason 必须是')
+    expect(warnings).toContain('resolved 禁止带 reason')
+    expect(warnings).toContain('note 必须是字符串')
+    expect(warnings).toContain('重复')
+    const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
+    expect(rounds[1]?.dispositions).toEqual([{ findingId, outcome: 'resolved', round: 2 }])
+  })
+
+  it('与本轮可执行争议点冲突的处置只警告', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({
+        disputes: [enablementDispute],
+        dispositions: [{ findingId: 'draft-review:enablement:claim1', outcome: 'resolved' }],
+      }),
+    })
+    expect(out._error).toBeUndefined()
+    expect((out.draft_review_disposition_warnings as string[]).join('\n')).toContain('冲突')
+    const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
+    expect(rounds[1]?.findings).toHaveLength(1)
+    expect(rounds[1]?.dispositions).toBeUndefined()
+  })
+
+  it('dispositions 不是数组时只警告', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({ disputes: [], dispositions: 'not-an-array' }),
+    })
+    expect(out._error).toBeUndefined()
+    expect(out.draft_review_disposition_warnings).toEqual(['dispositions 不是数组；本轮处置未入账'])
+  })
+
+  it('处置警告超过 20 条时截断并汇总', async () => {
+    const dispositions = Array.from({ length: 25 }, (_unused, index) => ({
+      findingId: `unknown-${String(index)}`,
+      outcome: 'resolved',
+    }))
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({ disputes: [], dispositions }),
+    })
+    const warnings = out.draft_review_disposition_warnings as string[]
+    expect(warnings).toHaveLength(21)
+    expect(warnings.at(-1)).toBe('另有 5 项处置警告未列示')
+  })
+
+  it('同类同定位的历史条目在清单中合并显示', () => {
+    const first = {
+      category: 'clarity' as const,
+      provision: '专利法第26条第4款',
+      recommendation: 'clarify-term' as const,
+      claimNumber: 1,
+      anchor: '第一处锚点',
+    }
+    const second = { ...first, anchor: '第二处锚点' }
+    const block = renderPriorFindingsBlock([first, second])
+    expect(block).toContain('（同类同定位 2 条）')
+    expect(block.match(/\[draft-review:clarity:claim1\]/g)).toHaveLength(1)
   })
 
   it('超过上限的清单截断列示并报告未列示数', async () => {

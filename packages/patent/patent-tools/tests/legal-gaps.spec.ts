@@ -809,6 +809,23 @@ describe('legal-gaps 原子', () => {
     })
   })
 
+  it('披露清单：只有附图覆盖与降级报告、无 status 时仍记未评估', async () => {
+    const out = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'disclosure',
+        figure_consistency_report: '[WORKFLOW_DEGRADED] 读取附图标记表失败',
+        figure_consistency_coverage: {
+          status: 'partial',
+          figures: [{ figureNumber: 1, referencedInBody: true, numeralsOnFigure: [], numeralsInBody: [], figureAnalysis: 'not_assessed' }],
+          unassignedNumerals: [],
+          limitations: [],
+        },
+      },
+    })
+    const items = out['legal_gaps_items'] as LegalGapItem[]
+    expect(items.find(item => item.id === 'figure-consistency')).toMatchObject({ status: 'not-assessed' })
+  })
+
   it('披露清单：图检无附图或开关关闭记不适用，找不到作用域记未评估且不回退', async () => {
     const notApplicable = await new LegalGapsHandler().execute({
       state: { profile: 'disclosure', figure_consistency_scope: 'not_applicable' },

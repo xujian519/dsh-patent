@@ -29,7 +29,10 @@ import {
   buildDraftReviewResult,
   checkDraftReviewInput,
   draftReviewActionableFindings,
+  draftReviewFindingId,
   draftReviewRevisionSignals,
+  listedPriorFindingIds,
+  readDispositions,
   readLedgerRounds,
   readModelDispute,
   scanDraftReviewOutput,
@@ -50,7 +53,12 @@ export const draftReviewAtom: Atom = {
   usesModel: true,
   logInputScope: true,
   inputSchema: [...DRAFT_REVIEW_ALLOWED_KEYS],
-  outputSchema: ['draft_review_report', 'draft_review_disputes', 'draft_review_passed'],
+  outputSchema: [
+    'draft_review_report',
+    'draft_review_disputes',
+    'draft_review_passed',
+    'draft_review_disposition_warnings',
+  ],
 }
 
 /** 输入读取结果：成功携带白名单输入，失败携带降级片段。 */
@@ -168,17 +176,31 @@ export class DraftReviewHandler implements StageHandler {
     const built = buildCheckedDisputes(disputes.disputes, read.input)
     if (!built.ok) return degraded('draft-review', built.reason)
 
-    const result = buildDraftReviewResult(built.disputes, disputes.notes)
+    const actionable = draftReviewActionableFindings(built.disputes.map(item => item.dispute))
+    const dispositionRead = readDispositions(
+      parsed['dispositions'],
+      new Set(listedPriorFindingIds(priorFindings)),
+      new Set(actionable.map(draftReviewFindingId)),
+    )
+    const result = buildDraftReviewResult(built.disputes, disputes.notes, {
+      dispositions: dispositionRead.dispositions,
+      warnings: dispositionRead.warnings,
+    })
     const signals = draftReviewRevisionSignals(result.draft_review_disputes)
     // 逐条销账账本：把本轮可执行争议点按稳定 finding id 追加到跨回退保留的轮次记录。
     // 记录只写入 undeclared 键（不在 outputSchema 中），回退清理不会删除它，下一轮
-    // 才认得出上一轮标记过哪些问题；revision-ledger 原子据此判定已销账/仍存在/新出现。
+    // 才认得出上一轮标记过哪些问题；revision-ledger 原子据此判定已修复/已驳回/未分类销账。
+    const roundNumber = priorRounds.length + 1
     const round: DraftReviewLedgerRound = {
-      round: priorRounds.length + 1,
-      findings: draftReviewActionableFindings(result.draft_review_disputes),
+      round: roundNumber,
+      findings: actionable,
+      ...(dispositionRead.dispositions.length === 0
+        ? {}
+        : { dispositions: dispositionRead.dispositions.map(disposition => ({ ...disposition, round: roundNumber })) }),
     }
     return {
       ...result,
+      draft_review_disposition_warnings: dispositionRead.warnings,
       [REVISION_LEDGER_ROUNDS_KEY]: [...priorRounds, round],
       ...(signals.length > 0 ? { [REVISION_SIGNALS_KEY]: signals } : {}),
     }

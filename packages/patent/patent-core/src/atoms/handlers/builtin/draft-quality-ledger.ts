@@ -9,7 +9,12 @@
 
 import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler } from '../../handler.ts'
-import { reconcileDraftQuality, renderDraftQualityHeadline, renderDraftQualityReport } from '../../../quality/index.ts'
+import {
+  reconcileDraftQuality,
+  renderDraftQualityHeadline,
+  renderDraftQualityReadiness,
+  renderDraftQualityReport,
+} from '../../../quality/index.ts'
 
 /** draft-quality-ledger 原子：下游门判定的确定性合成。 */
 export const draftQualityLedgerAtom: Atom = {
@@ -41,7 +46,7 @@ export class DraftQualityLedgerHandler implements StageHandler {
   async execute(input: StageExecuteInput): Promise<PipelineState> {
     const summary = reconcileDraftQuality(input.state)
     return {
-      draft_quality_summary: renderDraftQualityHeadline(summary),
+      draft_quality_summary: `${renderDraftQualityHeadline(summary)}\n${renderDraftQualityReadiness(summary)}`,
       draft_quality_report: renderDraftQualityReport(input.state, summary),
       draft_quality_matrix: summary,
     }

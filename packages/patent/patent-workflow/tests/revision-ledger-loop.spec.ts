@@ -34,7 +34,10 @@ function reviewProvider(): StageProvider {
         ? JSON.stringify({
           disputes: [{ category: 'enablement', recommendation: 'add-embodiment', claimNumber: 1, anchor: '包括采集步骤与输出步骤' }],
         })
-        : JSON.stringify({ disputes: [] })
+        : JSON.stringify({
+          disputes: [],
+          dispositions: [{ findingId: 'draft-review:enablement:claim1', outcome: 'resolved', note: '实施例1已补入' }],
+        })
     },
   }
 }
@@ -119,8 +122,16 @@ describe('修订账本跨回退保留（真实原子与真实回退循环）', (
       expect(specRounds).toBe(2)
       expect(seenRounds?.map(round => round.round)).toEqual([1, 2])
       // 下游读到的是回退循环收敛后的完整账本，而非被清理后的单轮记录。
-      expect(seenReconciliation).toMatchObject({ roundCount: 2, resolved: 1, persisting: 0, introduced: 0 })
-      expect(ledger?.output).toContain('修订对账通过（2 轮审查）：曾标记 1 项已全部销账。')
+      expect(seenReconciliation).toMatchObject({
+        roundCount: 2,
+        resolved: 1,
+        persisting: 0,
+        introduced: 0,
+        fixed: 1,
+        dismissed: 0,
+        unclassified: 0,
+      })
+      expect(ledger?.output).toContain('修订对账通过（2 轮审查）：曾标记 1 项；模型确认修复 1 项、模型驳回 0 项、未分类销账 0 项。')
 
       // 未跑的门判未评估，不并入通过：已判定的两行（修订销账与法条缺口）计满分。
       expect(quality?.output).toContain('已判定 2/5 项')

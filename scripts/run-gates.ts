@@ -427,6 +427,7 @@ function ciSharedStaticGates(): Gate[] {
     pnpmScript('patent-law-freshness', 'verify-patent-law-freshness', { label: 'patent law freshness' }),
     pnpmScript('patent-rule-alignment', 'verify-patent-rule-alignment', { label: 'patent rule alignment' }),
     pnpmScript('patent-rule-citations', 'verify-patent-rule-citations', { label: 'patent rule citations' }),
+    pnpmScript('patent-rule-pack-overlaps', 'verify-patent-rule-pack-overlaps', { label: 'patent rule pack overlaps' }),
     // Report gates: rerun the measurement and compare the committed report, so a
     // stale report cannot outlive the corpus it describes.
     pnpmScript('patent-authority-eval-check', 'patent-authority-eval:check', { label: 'patent authority eval report' }),

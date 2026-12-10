@@ -104,7 +104,7 @@ describe('annotateSvgWithLeaderLines 坐标帧', () => {
     const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
     // 组坐标右边缘 40 → 根 54；中线 y=-28 → -28+6+20 = -2；标号框顶到 -8，越出画布上边界。
     expect(out).toContain('<line x1="54" y1="-2" x2="64" y2="-2"')
-    expect(out).toContain('viewBox="0 -10 200 110"')
+    expect(out).toContain('viewBox="0 -11.5 200 111.5"')
   })
 
   it('matrix 形式的纯平移被接受，缩放/旋转/斜切退化为内嵌标号并告警', () => {
@@ -247,8 +247,8 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
   it('根元素仅有 viewBox 时只改写 viewBox，不新增尺寸属性', () => {
     const svg = document('<svg viewBox="0 0 150 60" xmlns="http://www.w3.org/2000/svg">', tightBody, GRAPHVIZ_FRAME)
     const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
-    expect(out).toContain('viewBox="0 0 177.5 60"')
-    expect(out).toContain('<svg viewBox="0 0 177.5 60" xmlns="http://www.w3.org/2000/svg">')
+    expect(out).toContain('viewBox="0 0 179 60"')
+    expect(out).toContain('<svg viewBox="0 0 179 60" xmlns="http://www.w3.org/2000/svg">')
   })
 
   it('无 viewBox 时按 width/height（含长度单位换算）合成等价视口并改写为 px', () => {
@@ -259,8 +259,8 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
     expect(out).not.toContain('viewBox')
     const wider = document('<svg width="150pt" height="60pt" xmlns="http://www.w3.org/2000/svg">', node('a', '传感器', '40,-44 40,-12 190,-12 190,-44'), GRAPHVIZ_FRAME)
     const { svg: grown } = annotateLegacy(wider, [{ label: '传感器', numeral: '100' }])
-    expect(grown).toContain('viewBox="0 0 227.5 80"')
-    expect(grown).toContain('width="227.5px"')
+    expect(grown).toContain('viewBox="0 0 229 80"')
+    expect(grown).toContain('width="229px"')
     expect(grown).toContain('height="80px"')
   })
 
@@ -284,7 +284,7 @@ describe('annotateSvgWithLeaderLines 画布扩展', () => {
     const root = '<svg width="100%" height="60pt" viewBox="0 0 150 60" xmlns="http://www.w3.org/2000/svg">'
     const svg = document(root, tightBody, GRAPHVIZ_FRAME)
     const { svg: out } = annotateLegacy(svg, [{ label: '传感器', numeral: '100' }])
-    expect(out).toContain('viewBox="0 0 177.5 60"')
+    expect(out).toContain('viewBox="0 0 179 60"')
     expect(out).toContain('width="100%"')
     expect(out).toContain('height="60pt"')
   })
@@ -476,7 +476,7 @@ describe('annotateSvgWithLeaderLines 节点组结构边界', () => {
 
   it('下方候选使标号越出画布底边时向下扩边', () => {
     const wall = (id: string, points: string): string => `<g class="node"><title>${id}</title><polygon points="${points}"/><text x="0" y="0" font-size="10">墙</text></g>`
-    const svg = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    const svg = `<svg viewBox="0 0 100 90" xmlns="http://www.w3.org/2000/svg">
 <g class="node"><title>a</title><polygon points="30,20 30,80 50,80 50,20"/><text x="40" y="50" font-size="10">核心</text></g>
 ${wall('right', '55,10 55,90 90,90 90,10')}
 ${wall('left', '0,10 0,90 25,90 25,10')}
@@ -484,7 +484,7 @@ ${wall('top', '25,0 25,15 55,15 55,0')}
 </svg>`
     const { svg: out, warnings } = annotateLegacy(svg, [{ label: '核心', numeral: '10' }])
     expect(warnings).toEqual([])
-    expect(out).toContain('viewBox="0 0 100 104"')
+    expect(out).toContain('viewBox="0 0 100 100.7"')
   })
 })
 
@@ -578,8 +578,8 @@ describe('annotateSvgWithLeaderLines 净距与外推', () => {
     expect(zero.warnings).toEqual([])
     expect(zero.svg).toContain('<line x1="70" y1="50" x2="80" y2="50"')
 
-    // 3 毫米净距下右侧标号贴近相邻件（零重叠但净距不足），改走左侧。
-    const spaced = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], { clearanceMm: 3 })
+    // 6 毫米净距下右侧标号贴近相邻件（零重叠但净距不足），改走左侧。
+    const spaced = annotateLegacy(svg, [{ label: '主板', numeral: '10' }], { clearanceMm: 6 })
     expect(spaced.warnings).toEqual([])
     expect(spaced.svg).not.toContain('<line x1="70" y1="50" x2="80" y2="50"')
     expect(spaced.svg).toContain('<line x1="30" y1="50" x2="20" y2="50"')

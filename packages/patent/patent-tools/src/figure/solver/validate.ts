@@ -169,12 +169,138 @@ function assertShape(shape: Shape, what: string): void {
 }
 
 /**
+ * 画布边界容差（毫米）：坐标按三位小数写出，边界上的图元可能带 0.0005 毫米的舍入误差。
+ */
+const CANVAS_TOLERANCE_MM = 0.001
+
+/** 轴对齐包围盒（毫米）。 */
+type Bounds = {
+  readonly minX: number
+  readonly minY: number
+  readonly maxX: number
+  readonly maxY: number
+}
+
+/**
+ * 图元的轴对齐包围盒。
+ *
+ * `path` 取 `d` 中全部数值的极值；对二次/三次贝塞尔，控制点包住曲线，故不会漏报。
+ * 圆弧的半径与端点也参与极值，属于保守近似。`text` 只取原点（字号在体例里，
+ * 不在 Shape 上）；`raw` 是不透明片段，跳过。
+ * @param shape - 几何形状。
+ * @returns 包围盒；无法量测时为 undefined。
+ */
+function shapeBounds(shape: Shape): Bounds | undefined {
+  switch (shape.kind) {
+    case 'line':
+      return boundsOfPoints([shape.from, shape.to])
+    case 'polyline':
+      return boundsOfPoints(shape.points)
+    case 'circle':
+      return {
+        minX: shape.center.xMm - shape.radiusMm,
+        minY: shape.center.yMm - shape.radiusMm,
+        maxX: shape.center.xMm + shape.radiusMm,
+        maxY: shape.center.yMm + shape.radiusMm,
+      }
+    case 'path': {
+      const numbers = shape.d.match(/-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)
+      if (numbers === null) return undefined
+      const values = numbers.map(Number).filter(Number.isFinite)
+      if (values.length < 2) return undefined
+      const xs = values.filter((_, index) => index % 2 === 0)
+      const ys = values.filter((_, index) => index % 2 === 1)
+      return boundsOfPoints(xs.map((x, index) => ({ xMm: x, yMm: ys[index] ?? x })))
+    }
+    case 'text':
+      return { minX: shape.origin.xMm, minY: shape.origin.yMm, maxX: shape.origin.xMm, maxY: shape.origin.yMm }
+    case 'raw':
+      return undefined
+  }
+}
+
+/** 一组点的包围盒。 */
+function boundsOfPoints(points: readonly { readonly xMm: number; readonly yMm: number }[]): Bounds | undefined {
+  const first = points[0]
+  if (first === undefined) return undefined
+  let minX = first.xMm
+  let minY = first.yMm
+  let maxX = first.xMm
+  let maxY = first.yMm
+  for (const point of points) {
+    if (point.xMm < minX) minX = point.xMm
+    if (point.yMm < minY) minY = point.yMm
+    if (point.xMm > maxX) maxX = point.xMm
+    if (point.yMm > maxY) maxY = point.yMm
+  }
+  return { minX, minY, maxX, maxY }
+}
+
+/**
+ * 校验点完全落在画布内。
+ * @param value - 点或包围盒（毫米）。
+ * @param what - 定位文本。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError 越出画布时。
+ */
+function assertContainedInsideCanvas(
+  value: Bounds | { readonly xMm: number; readonly yMm: number },
+  what: string,
+  widthMm: number,
+  heightMm: number,
+): void {
+  const bounds = toBounds(value)
+  if (bounds.minX < -CANVAS_TOLERANCE_MM || bounds.minY < -CANVAS_TOLERANCE_MM
+    || bounds.maxX > widthMm + CANVAS_TOLERANCE_MM || bounds.maxY > heightMm + CANVAS_TOLERANCE_MM) {
+    invalid(
+      `${what} 越出画布 ${String(widthMm)}×${String(heightMm)} 毫米：`
+      + `x ${String(bounds.minX)}–${String(bounds.maxX)}，y ${String(bounds.minY)}–${String(bounds.maxY)}`,
+    )
+  }
+}
+
+/**
+ * 校验图元至少与画布相交。
+ *
+ * Graphviz 的 `bb` 与节点轮廓可以部分超出，字面裁剪属于既有输出；完全落在画布外
+ * 则说明该图元在任何页面上都看不见，按布局缺陷拒绝。锚点仍要求完全在画布内
+ * （{@link assertContainedInsideCanvas}），因为它们是可移动与引线的实际落点。
+ * @param bounds - 图元包围盒（毫米）。
+ * @param what - 定位文本。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError 图元完全落在画布外时。
+ */
+function assertIntersectsCanvas(bounds: Bounds, what: string, widthMm: number, heightMm: number): void {
+  const disjoint = bounds.maxX < -CANVAS_TOLERANCE_MM
+    || bounds.maxY < -CANVAS_TOLERANCE_MM
+    || bounds.minX > widthMm + CANVAS_TOLERANCE_MM
+    || bounds.minY > heightMm + CANVAS_TOLERANCE_MM
+  if (disjoint) {
+    invalid(
+      `${what} 完全落在画布 ${String(widthMm)}×${String(heightMm)} 毫米之外：`
+      + `x ${String(bounds.minX)}–${String(bounds.maxX)}，y ${String(bounds.minY)}–${String(bounds.maxY)}`,
+    )
+  }
+}
+
+/** 把点或包围盒统一成包围盒。 */
+function toBounds(value: Bounds | { readonly xMm: number; readonly yMm: number }): Bounds {
+  return 'minX' in value
+    ? value
+    : { minX: value.xMm, minY: value.yMm, maxX: value.xMm, maxY: value.yMm }
+}
+
+/**
  * 校验全部图元。
  * @param figure - 本图。
  * @param elements - 候选图元。
- * @throws FigureSolverError 图元为空、id 重复、归属或形状不合法时。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError 图元为空、id 重复、归属或形状不合法，或图元越出画布时。
  */
-function assertElements(figure: PdirFigure, elements: readonly Geometry[]): void {
+function assertElements(figure: PdirFigure, elements: readonly Geometry[], widthMm: number, heightMm: number): void {
   if (elements.length === 0) invalid(`图 ${figure.id} 的布局至少需要一个图元`)
   const ids = new Set<string>()
   for (const element of elements) {
@@ -186,6 +312,8 @@ function assertElements(figure: PdirFigure, elements: readonly Geometry[]): void
     }
     assertOwner(figure, element)
     assertShape(element.shape, `图元 ${element.id}`)
+    const bounds = shapeBounds(element.shape)
+    if (bounds !== undefined) assertIntersectsCanvas(bounds, `图元 ${element.id}`, widthMm, heightMm)
   }
 }
 
@@ -193,15 +321,18 @@ function assertElements(figure: PdirFigure, elements: readonly Geometry[]): void
  * 校验逐视图锚点。
  * @param figure - 本图。
  * @param anchors - 候选锚点。
- * @throws FigureSolverError id 为空、视图或部件未登记、坐标非有限或三元组重复时。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError id 为空、视图或部件未登记、坐标非有限、越出画布或三元组重复时。
  */
-function assertAnchors(figure: PdirFigure, anchors: readonly GeometryAnchor[]): void {
+function assertAnchors(figure: PdirFigure, anchors: readonly GeometryAnchor[], widthMm: number, heightMm: number): void {
   const keys = new Set<string>()
   for (const anchor of anchors) {
     if (anchor.id === '') invalid('锚点 id 不能为空')
     assertView(figure, anchor.viewId, `锚点 ${anchor.id}`)
     assertRegistered(figure.components, anchor.componentId, `锚点 ${anchor.id}`)
     assertPoint(anchor.point, `锚点 ${anchor.id}`)
+    assertContainedInsideCanvas(anchor.point, `锚点 ${anchor.id}`, widthMm, heightMm)
     const key = `${anchor.viewId}\u0000${anchor.componentId}\u0000${anchor.id}`
     if (keys.has(key)) invalid(`锚点三元组重复：${anchor.viewId} / ${anchor.componentId} / ${anchor.id}`)
     keys.add(key)
@@ -223,6 +354,6 @@ export function assertFigureLayout(figure: PdirFigure, layout: FigureLayout): vo
   if (!Number.isFinite(layout.heightMm) || layout.heightMm <= 0) {
     invalid(`图 ${figure.id} 的画布高必须为正有限数（毫米）：${String(layout.heightMm)}`)
   }
-  assertElements(figure, layout.elements)
-  assertAnchors(figure, layout.anchors)
+  assertElements(figure, layout.elements, layout.widthMm, layout.heightMm)
+  assertAnchors(figure, layout.anchors, layout.widthMm, layout.heightMm)
 }

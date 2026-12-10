@@ -11,7 +11,7 @@
  */
 
 import { raySegmentIntersection, segmentsIntersect } from '../geometry.ts'
-import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO } from '../glyph-box.ts'
+import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO, glyphBox, textWidthMm } from '../glyph-box.ts'
 
 /**
  * 引线候选的尝试顺序。
@@ -141,9 +141,6 @@ export class LeaderSolveError extends Error {
   }
 }
 
-/** 标号文本行高相对 font-size 的比例（占位与碰撞判定用）。 */
-const NUMERAL_TEXT_HEIGHT_RATIO = 1.2
-
 /** 标号文本框在估算字宽之外的额外留白相对 font-size 的比例。 */
 const NUMERAL_PAD_RATIO = 0.2
 
@@ -152,17 +149,6 @@ const TEXT_BASELINE_MID_RATIO = 0.35
 const TEXT_GAP_RATIO = 0.3
 const TEXT_BOTTOM_DROP_RATIO = 0.9
 
-/** 文本框估算：字宽相对 font-size 的比例（ASCII 与 CJK 分别取窄/满宽）。 */
-const ASCII_WIDTH_RATIO = 0.55
-const CJK_WIDTH_RATIO = 1
-
-/** 文本框估算：基线到框顶/框底相对 font-size 的比例。 */
-const TEXT_ASCENT_RATIO = 0.8
-const TEXT_DESCENT_RATIO = 0.25
-
-/** CJK 字符（含全角标点）判定，用于文本框估算。 */
-const CJK_CHAR_PATTERN = /[\u3000-\u9fff\uff00-\uffef]/
-
 /**
  * 估算文本宽度（CJK 按满宽、其余按窄宽）。
  * @param text - 文本内容。
@@ -170,16 +156,13 @@ const CJK_CHAR_PATTERN = /[\u3000-\u9fff\uff00-\uffef]/
  * @returns 估算宽度。
  */
 export function leaderTextWidth(text: string, fontSize: number): number {
-  let width = 0
-  for (const char of text) width += fontSize * (CJK_CHAR_PATTERN.test(char) ? CJK_WIDTH_RATIO : ASCII_WIDTH_RATIO)
-  return width
+  return textWidthMm(text, fontSize)
 }
 
 /**
  * 通用文字占位框：基线锚点、字号与对齐方式决定可见范围。
  *
- * 边标签、避让判定与标号文本框共用同一组历史比例；标号自己的框按
- * {@link labelMetrics} 另加留白。
+ * 与 `glyph-box` 共用同一组字宽、字高比例，绘图侧的避让与复核侧的判定因此同源。
  * @param text - 文本内容。
  * @param origin - 基线锚点。
  * @param fontSize - 字号。
@@ -192,14 +175,7 @@ export function leaderTextRect(
   fontSize: number,
   anchor: LeaderTextAnchor,
 ): LeaderRect {
-  const width = leaderTextWidth(text, fontSize)
-  const minX = anchor === 'end' ? origin.x - width : anchor === 'middle' ? origin.x - width / 2 : origin.x
-  return {
-    minX,
-    minY: origin.y - fontSize * TEXT_ASCENT_RATIO,
-    maxX: minX + width,
-    maxY: origin.y + fontSize * TEXT_DESCENT_RATIO,
-  }
+  return glyphBox(text, [origin.x, origin.y], fontSize, anchor)
 }
 
 /** 两矩形是否相交（共享边界不算）。 */
@@ -377,9 +353,9 @@ function orthogonalPlacements(input: PlacementInput): LeaderCandidate[] {
   const configured = labelGap !== undefined
   // 配置净距时文字框以引线端点为中心，框边到端点的最短距离才等于配置值；
   // 历史路径仍按节点中线对齐，既有坐标不变。
-  const boxAbove = fontSize * (configured ? GLYPH_ASCENT_RATIO : NUMERAL_TEXT_HEIGHT_RATIO / 2)
-  const boxBelow = fontSize * (configured ? GLYPH_DESCENT_RATIO : NUMERAL_TEXT_HEIGHT_RATIO / 2)
-  const boxHeight = fontSize * (configured ? GLYPH_ASCENT_RATIO + GLYPH_DESCENT_RATIO : NUMERAL_TEXT_HEIGHT_RATIO)
+  const boxAbove = fontSize * GLYPH_ASCENT_RATIO
+  const boxBelow = fontSize * GLYPH_DESCENT_RATIO
+  const boxHeight = fontSize * (GLYPH_ASCENT_RATIO + GLYPH_DESCENT_RATIO)
   // 锚点只由轮廓与方向决定，逐级外推复用同一组；求交失败的方向不产生候选。
   const anchors = {
     right: outlineAnchor(outline, 1, 0),
@@ -487,9 +463,9 @@ function diagonalPlacements(input: PlacementInput): LeaderCandidate[] {
       }
       const textBox: LeaderRect = {
         minX: boxMinX,
-        minY: textY - fontSize * (configured ? GLYPH_ASCENT_RATIO : TEXT_ASCENT_RATIO),
+        minY: textY - fontSize * GLYPH_ASCENT_RATIO,
         maxX: boxMinX + width,
-        maxY: textY + fontSize * (configured ? GLYPH_DESCENT_RATIO : TEXT_DESCENT_RATIO),
+        maxY: textY + fontSize * GLYPH_DESCENT_RATIO,
       }
       placements.push({
         direction: 'diagonal',

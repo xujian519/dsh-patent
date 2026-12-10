@@ -4,13 +4,13 @@
 
 ## 2026-12-10 修复批次
 
-本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。第 6 组已修 S6-1、S6-2、S6-4：图号来源合并、序号与量值不再误认成标号、全角图号归一；S6-3 的三个 state 键是工具参数而不是工作流上游产出，补齐需要跨阶段数据流设计。第 7 组已修 W2-S4-003、W2-S4-004、W2-S4-005、W2-S4-009、W2-S4-010：评估错误码改为封闭联合、空审批密钥拒绝签发与校验、两包 README 补证据链章节、媒体类型由 `pdir.ts` 单一定义（`artifact.ts` 与 payload schema 同读）、scope 与摘要字段由一张表派生；S4-08 回源后判为设计内分工（`chain` 不进 `artifactDigest`），不再列为缺陷。第 8 组按产品裁决实施：S5-03 让 PDIR 构建的布局渲染器与旧通路共用同一份 DOT 分档上限，超限直接报错；S5-06 保持零对象 `not_applicable`，补交付门禁的阻断与放行两侧反例。
+本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，当时均未纳入。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。第 6 组已修 S6-1、S6-2、S6-4：图号来源合并、序号与量值不再误认成标号、全角图号归一；S6-3 的三个 state 键是工具参数而不是工作流上游产出，补齐需要跨阶段数据流设计。第 7 组已修 W2-S4-003、W2-S4-004、W2-S4-005、W2-S4-009、W2-S4-010：评估错误码改为封闭联合、空审批密钥拒绝签发与校验、两包 README 补证据链章节、媒体类型由 `pdir.ts` 单一定义（`artifact.ts` 与 payload schema 同读）、scope 与摘要字段由一张表派生；S4-08 回源后判为设计内分工（`chain` 不进 `artifactDigest`），不再列为缺陷。第 8 组按产品裁决实施：S5-03 让 PDIR 构建的布局渲染器与旧通路共用同一份 DOT 分档上限，超限直接报错；S5-06 保持零对象 `not_applicable`，补交付门禁的阻断与放行两侧反例。批次 3 的 S2-5 随后已修：`anchorHintMm` 定为文字原点，剖视布局读取它并按 `glyphBox` 换算视觉中心；未移动的标注不再写 hint，移动后的标注重解仍保持位置。S2-3/S2-4 也已修：leader 的字宽与字高改为委托 `glyph-box`，三套文字比例收敛为一套。S2-1/S2-11 也已修：锚点按后绘制的实心部件记 `occluded`；画布校验要求锚点完全在内、图元不得完全落在画布外。
 
 ## 结论
 
-66 个附图相关工作项：**51 条已修、12 条仍开放、3 条不可复现**。
+66 个附图相关工作项：**56 条已修、7 条仍开放、3 条不可复现**。
 
-已修的 51 条分布在 Wave 4 的具名 S 系列（#1117、#1121、#1122、#1125、#1126、#1128、#1142）、Wave 2 的判据同源批次（#1110）与本分支的八组修复。仍开放的 12 条需要跨模块设计：锚点可见性、移动标注重跑放置与画布覆盖口径（S2-1、S2-5、S2-11），文字比例统一（S2-3、S2-4），Graphviz 失败分类（S2-6），显式图型与 panels 的输入语义（S5-2、S5-4、S5-7），`figureInputSha256` 的读取方（S5-6），空分析结果与合成说明（S5-10），以及说明书三键的跨阶段数据流（S6-3）。
+已修的 56 条分布在 Wave 4 的具名 S 系列（#1117、#1121、#1122、#1125、#1126、#1128、#1142）、Wave 2 的判据同源批次（#1110）、本分支的八组修复与批次 3 的 S2-1/S2-3/S2-4/S2-5/S2-11。仍开放的 7 条需要跨模块设计：Graphviz 失败分类（S2-6），显式图型与 panels 的输入语义（S5-2、S5-4、S5-7），`figureInputSha256` 的读取方（S5-6），空分析结果与合成说明（S5-10），以及说明书三键的跨阶段数据流（S6-3）。
 
 ## 汇总
 
@@ -19,9 +19,9 @@
 | W2 契约与类型（带 ID） | 5 | 5 | 0 | 0 |
 | W4 figure 契约与检查（带 ID） | 14 | 13 | 0 | 1 |
 | W5 S1 PDIR 与 figure 外围 | 10 | 10 | 0 | 0 |
-| W5 S2/S3 solver、annotation、render-check | 19 | 11 | 6 | 2 |
+| W5 S2/S3 solver、annotation、render-check | 19 | 16 | 1 | 2 |
 | W5 S5/S6 生成工具与说明书 | 18 | 12 | 6 | 0 |
-| **合计** | **66** | **51** | **12** | **3** |
+| **合计** | **66** | **56** | **7** | **3** |
 
 W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其源码项同条，已并入源码项的结论，不另计。
 
@@ -73,17 +73,17 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 
 | 编号 | 条目 | 当前定位 | 结论 | 证据 |
 |---|---|---|---|---|
-| S2-1 | 直绘锚点恒 `visible` | `solver/providers/common.ts:364` | open | 布局锚点固定 `visibility: 'visible'`，未按实际遮挡观测 |
+| S2-1 | 直绘锚点恒 `visible` | `solver/providers/common.ts:355-395` | fixed | `toAnchors` 按绘制顺序检查后绘制的实心闭合部件；锚点落在其中记 `occluded`，`fill="none"`/`transparent` 不遮挡 |
 | S2-2 | section `annotationIds` 用 kind 反推顺序 | `solver/providers/section.ts:85-88`；`section-diagram.ts:1287` | stale | `annotationIds` 的约定是「依次为 labels、cuttingMarks」；numeral/text 分组正是该约定的实现，改成声明顺序反而依赖生成顺序 |
-| S2-3 | leader 文本框比文字高 0.315×字号 | `solver/leader.ts:151-160, 195-205` | open | 框高 1.05×fontSize，与 glyph-box、numeral 共三套比例 |
-| S2-4 | leader 与 `glyph-box` 两套文字比例 | `solver/leader.ts:174-177`；`glyph-box.ts:78-87` | open | 字宽 0.55/1.0 与 0.6/0.75/1.0 两套，全角判定也不同 |
-| S2-5 | 移动标注不重跑放置 | `annotation/bridge.ts:353-360, 385-407` | open | 画布校验已加；`anchorHintMm` 仍无求解读取方，位置提示不驱动重新放置 |
+| S2-3 | leader 文本框比文字高 0.315×字号 | `solver/leader.ts:353-356` | fixed | 标号框高改取 `GLYPH_ASCENT_RATIO + GLYPH_DESCENT_RATIO`，与 `glyph-box` 同一组比例；历史放置顺序与基线位置不变 |
+| S2-4 | leader 与 `glyph-box` 两套文字比例 | `solver/leader.ts:156-179`；`glyph-box.ts:78-87` | fixed | `leaderTextWidth`/`leaderTextRect` 直接委托 `textWidthMm`/`glyphBox`，字宽与全角判定只剩一处定义 |
+| S2-5 | 移动标注不重跑放置 | `annotation/bridge.ts:353-360, 385-407`；`solver/providers/section.ts:58`；`section-diagram.ts:1218-1230` | fixed | `anchorHintMm` 定为文字原点，只有标注补丁写入；剖视布局读取它并按 `glyphBox` 换算视觉中心，移动后的标注重解仍保持位置。新标注不再写 hint，未移动的图面坐标不变 |
 | S2-6 | Graphviz 失败统一 `layout-invalid` | `solver/graphviz.ts:70-73` | open | `not_installed`/`render_failed`/`aborted` 均被包成 `layout-invalid` |
 | S2-7 | `annotation/artifact` JSDoc 承诺未实现 | `annotation/artifact.ts:1-10, 96-104` | stale | 当前 JSDoc 与实现一致，原缺口不可复现 |
 | S2-8 | 无显式身份时 6mm 最近标号误选 | `annotation/bridge.ts:90, 305-330` | fixed | 半径内命中多个标号时不再按最近距离猜，记 `target-ambiguous`；精确指定改用 `annotationId`/`groupId` |
 | S2-9 | `spec-link` 同标号后者覆盖 | `annotation/spec-link.ts:55-70` | fixed | 重复标号报 `numeral-duplicate-in-figure` |
 | S2-10 | `spec-link` 只比首次出现且严格相等 | `annotation/spec-link.ts:75-90, 118-130` | fixed | 逐段逐处比对，标号先归一 |
-| S2-11 | `validate` 不校验覆盖与画布包含 | `solver/validate.ts:219-224` | open | 只校验画布为正，不校验图元/锚点落在画布内 |
+| S2-11 | `validate` 不校验覆盖与画布包含 | `solver/validate.ts:270-360` | fixed | 锚点必须完全在画布内；图元完全落在画布外即拒绝，部分越界保留（Graphviz 的既有裁剪），容差 0.001 毫米 |
 | S3-1 | strict 门禁对 `not_assessed` 放行 | `render-check-gate.ts:119, 157-170` | fixed | strict 下 `failed` 与 `not_assessed` 都拒绝交付，错误文案区分「未通过」与「未能评估」 |
 | S3-2 | 剖面线分组按参数值派生 | `render-check-findings.ts:1226` | fixed | 分组取绘图侧 `shape.hatchGroup` |
 | S3-3 | 两处剖面线输入集不同 | `render-check-findings.ts:1275` | fixed | 剖面线碰撞改用与引线角度判据同一份 `hatchLines`，引线与中心线不再混入 |
@@ -122,7 +122,7 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 
 1. **PDIR 可交付性与证据账本**（S1-1、S1-2、S1-7、S1-8、S1-9、S1-10）：都是「声称通过但证据不成立」，应一起改，否则单项修复会被其它假通过掩盖。
 2. **输入边界与路径**（S1-5、S5-5、S5-11、S1-3）：安全面；前三条是库边界限根，第四条是标识符去重。
-3. **标注放置与几何校验**（S2-1、S2-2、S2-3、S2-4、S2-5、S2-8、S2-11）：集中改写放置与校验判据，先让 `anchorHintMm` 有读取方。
+3. **标注放置与几何校验**（S2-1、S2-2、S2-3、S2-4、S2-5、S2-8、S2-11）：已全部修复。
 4. **渲染检查**（S3-1、S3-3、S3-4、S3-5、S3-7）：strict 语义、剖面线输入集、几何静默丢弃与规模上限。
 5. **工具契约与图型**（S1-4、S5-1、S5-2、S5-4、S5-6、S5-7、S5-9、S5-13、S5-14）：类型别名归一、显式图型与结构输入、panels 入 PDIR。
 6. **说明书与标号**（S6-1–S6-4、S5-1）：附图说明读取优先级、标号词法与 NFKC。

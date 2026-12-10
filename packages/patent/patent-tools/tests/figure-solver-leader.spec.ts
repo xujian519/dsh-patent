@@ -110,7 +110,7 @@ describe('solveLeaderPlacements 候选顺序', () => {
     expect(placed.placement.text.y).toBeCloseTo(40 - offset - 3 + 3.5, 10)
   })
 
-  it('正交优先先试右侧方向，基线按历史比例垂直居中', () => {
+  it('正交优先先试右侧方向，基线按字形比例垂直居中', () => {
     const placed = onlyPlaced(solveLeaderPlacements([target('g-1', BOX)], options({ geometry: 'orthogonal-first' })))
     expect(placed.placement.direction).toBe('orthogonal')
     expect(placed.placement.line).toEqual({ x1: 70, y1: 50, x2: 80, y2: 50 })
@@ -163,7 +163,7 @@ describe('solveLeaderPlacements 避让与外推', () => {
   })
 
   it('净距内的其他元素使候选不可用', () => {
-    const blockers = [rect(90.8, 49, 92, 51)]
+    const blockers = [rect(91.2, 49, 92, 51)]
     const noPush = { step: 0, limit: 0 }
     const zero = onlyPlaced(solveLeaderPlacements(
       [target('g-1', BOX, { blockers })],
@@ -281,16 +281,16 @@ describe('solveLeaderPlacements 组身份', () => {
 
 describe('leaderTextWidth 与 leaderTextRect', () => {
   it('CJK 按满宽、数字按窄宽累加', () => {
-    expect(leaderTextWidth('10', 10)).toBeCloseTo(11, 10)
+    expect(leaderTextWidth('10', 10)).toBeCloseTo(12, 10)
     expect(leaderTextWidth('中文', 10)).toBeCloseTo(20, 10)
   })
 
-  it('按 text-anchor 定位文本框，基线上下按字号比例展开', () => {
+  it('按 text-anchor 定位文本框，基线上下按 glyph-box 比例展开', () => {
     expect(leaderTextRect('10', { x: 50, y: 60 }, 10, 'start'))
-      .toEqual({ minX: 50, minY: 52, maxX: 61, maxY: 62.5 })
+      .toEqual({ minX: 50, minY: 52.5, maxX: 62, maxY: 61.2 })
     expect(leaderTextRect('10', { x: 50, y: 60 }, 10, 'middle'))
-      .toEqual({ minX: 44.5, minY: 52, maxX: 55.5, maxY: 62.5 })
+      .toEqual({ minX: 44, minY: 52.5, maxX: 56, maxY: 61.2 })
     expect(leaderTextRect('10', { x: 50, y: 60 }, 10, 'end'))
-      .toEqual({ minX: 39, minY: 52, maxX: 50, maxY: 62.5 })
+      .toEqual({ minX: 38, minY: 52.5, maxX: 50, maxY: 61.2 })
   })
 })

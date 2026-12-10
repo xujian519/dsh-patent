@@ -417,13 +417,13 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(result.figure.annotations[1]).toMatchObject({
       kind: 'numeral',
       text: '1',
-      anchorHintMm: { xMm: 10, yMm: 10 },
     })
+    expect(result.figure.annotations[1]).not.toHaveProperty('anchorHintMm')
     expect(result.figure.annotations[2]).toMatchObject({
       kind: 'text',
       text: 'A',
-      anchorHintMm: { xMm: 0, yMm: 5 },
     })
+    expect(result.figure.annotations[2]).not.toHaveProperty('anchorHintMm')
     expect(result.figure.annotations[1]?.groupId).toBe(result.figure.annotations[1]?.id)
 
     const sections = sectionsOf(projected)

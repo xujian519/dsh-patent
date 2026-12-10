@@ -479,10 +479,31 @@ describe('Solver 结构校验', () => {
       layout: layoutOf({ anchors: [ANCHOR_1, ANCHOR_1] }),
       message: '锚点三元组重复',
     },
+    {
+      name: '图元完全落在画布外',
+      layout: withElement(0, {
+        ...COMPONENT_ELEMENT,
+        shape: { kind: 'line', from: { xMm: -10, yMm: -10 }, to: { xMm: -5, yMm: -5 } },
+      }),
+      message: '完全落在画布',
+    },
+    {
+      name: '锚点越出画布',
+      layout: layoutOf({ anchors: [{ ...ANCHOR_1, point: { xMm: 181, yMm: 5 } }] }),
+      message: '越出画布',
+    },
   ]
 
   it.each(invalidLayouts)('$name 被拒绝', ({ layout, message }) => {
     expectLayoutError(layout, message)
+  })
+
+  it('图元部分越出画布时仍接受', () => {
+    const layout = withElement(0, {
+      ...COMPONENT_ELEMENT,
+      shape: { kind: 'line', from: { xMm: -1, yMm: 10 }, to: { xMm: 10, yMm: 10 } },
+    })
+    expect(() => solveFigure(approved(pdirOf(FIGURE)), FIGURE_ID, providerOf(layout))).not.toThrow()
   })
 
   it('图级标注目标不是本图时失败', () => {

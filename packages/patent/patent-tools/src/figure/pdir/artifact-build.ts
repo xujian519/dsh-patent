@@ -356,7 +356,7 @@ export async function buildPdirFigureArtifact(
   const approvals = { caseDir: input.caseDir, receiptRef: input.receiptRef, approvals: input.approvals }
   const approvedPdir = await approveSemanticPdir(prepared.pdir, approvals)
   const figure = requireFigure(approvedPdir, prepared.figureId)
-  const { geometry, warnings: terminalWarnings } = await solvePdirGeometryChecked(
+  const { geometry, warnings: terminalWarnings } = await solvePdirGeometry(
     approvedPdir,
     prepared.figureId,
     solver,
@@ -519,39 +519,30 @@ type SolvePdirOptions = { readonly fontName: string; readonly fontPt?: number; r
  * @returns PDIR-G 与布局阶段的诊断。
  * @throws PatentToolError 求解失败时。
  */
-async function solvePdirGeometryChecked(
-  pdir: PdirSemantic,
-  figureId: FigureId,
-  solver: PdirSolver,
-  options: SolvePdirOptions,
-): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
-  try {
-    return await solvePdirGeometry(pdir, figureId, solver, options)
-  } catch (error) {
-    /* v8 ignore next -- solvePdirGeometry wraps every failure in FigureSolverError */
-    if (error instanceof FigureSolverError) throw solverToolError(error)
-    /* v8 ignore next -- the non-solver rethrow is invariant drift */
-    throw error
-  }
-}
-
 async function solvePdirGeometry(
   pdir: PdirSemantic,
   figureId: FigureId,
   solver: PdirSolver,
   options: SolvePdirOptions,
 ): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
-  if (solver.kind === 'builtin') {
-    const solved = solveFigure(pdir, figureId, solver.provider)
-    return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
+  try {
+    if (solver.kind === 'builtin') {
+      const solved = solveFigure(pdir, figureId, solver.provider)
+      return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
+    }
+    const geometry = await solveGraphvizFigure(
+      pdir,
+      figureId,
+      { fontName: options.fontName, ...(options.fontPt === undefined ? {} : { fontPt: options.fontPt }) },
+      dot => solver.renderLayout(dot, options.dotEngine),
+    )
+    return { geometry, warnings: [] }
+  } catch (error) {
+    /* v8 ignore next -- 内置求解器与 Graphviz 求解器把每个失败都包装成 FigureSolverError */
+    if (error instanceof FigureSolverError) throw solverToolError(error)
+    /* v8 ignore next -- 非求解错误的重抛属于不变量漂移 */
+    throw error
   }
-  const geometry = await solveGraphvizFigure(
-    pdir,
-    figureId,
-    { fontName: options.fontName, ...(options.fontPt === undefined ? {} : { fontPt: options.fontPt }) },
-    dot => solver.renderLayout(dot, options.dotEngine),
-  )
-  return { geometry, warnings: [] }
 }
 
 /** 求解失败类别到工具失败码的映射；渲染能力缺失与取消保留各自的恢复路径。 */

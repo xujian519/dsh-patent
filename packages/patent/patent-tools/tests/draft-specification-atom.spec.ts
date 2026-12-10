@@ -43,8 +43,21 @@ describe('DraftSpecificationHandler', () => {
     expect(specification).toContain('实施例1：# 检测装置')
   })
 
-  it('uses a generic title when the first line is too long', async () => {
-    const out = await run({ input: '这是一个没有换行且超过二十五个字的技术方案描述文本用于测试标题回退' })
+  it('keeps a first-line title between 25 and 40 characters', async () => {
+    // 审查指南允许发明名称一般 25 字、特殊情况 40 字：26–40 字的合法标题不能被丢弃。
+    const title = '一种基于深度学习的工业机器人视觉检测系统及其控制方法'
+    const out = await run({ text: `# ${title}\n本实施例提供一种检测装置，包括壳体。` })
+    // 断言草案标题行而不只是正文：正文原样包含首行，测不出标题是否被替换。
+    expect(String(out.specification)).toContain(`**说明书草案（${title}）**`)
+  })
+
+  it('uses a generic title when the first line is a body sentence', async () => {
+    const out = await run({ input: '这是一个没有换行且超过二十五个字的技术方案描述文本用于测试标题回退且没有句末标点但长度足够触发回退判定' })
+    expect(String(out.specification)).toContain('一种技术方案')
+  })
+
+  it('uses a generic title when the first line ends a sentence', async () => {
+    const out = await run({ input: '本实施例提供一种检测装置，包括壳体。' })
     expect(String(out.specification)).toContain('一种技术方案')
   })
 

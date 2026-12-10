@@ -106,6 +106,16 @@ export type FigureChecks = {
   readonly analysisComparison: FigureCheckReport
   readonly reproducibilityCheck: FigureCheckReport
   readonly evidenceCheck: EvidenceCheckReport
+  /**
+   * 交付复核结论（照片、横向、边框、用语）；缺省表示本次写盘没有交付复核证据。
+   * 旧记录没有该字段，读取方按「未评估」理解，不得当成通过。
+   */
+  readonly deliveryReview?: FigureCheckReport
+  /**
+   * 形式合规结论（色彩策略、图号、字高、摘要附图缩放）；缺省表示本次写盘没有
+   * 合规证据。旧记录没有该字段，读取方按「未评估」理解。
+   */
+  readonly compliance?: FigureCheckReport
 }
 
 /** 一张附图的验收记录。 */

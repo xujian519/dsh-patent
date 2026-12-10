@@ -15,8 +15,8 @@
   en: 9ee491fa8c252b9e
   zh: b3018a34166b97a9
 /deepseek-ai-dsh-patent-core/table-of-contents:
-  en: 8915fed8500e0896
-  zh: 2235d6036bfd265a
+  en: 97455711dda68a47
+  zh: 072735dda6258572
 /deepseek-ai-dsh-patent-core/atoms-engines:
   en: 65c6e89d74cc77fe
   zh: 5391bedb370b6dcb
@@ -73,7 +73,10 @@
   zh: aa3ffe8fb7924221
 /deepseek-ai-dsh-patent-core/workflow-plan-compilation:
   en: cb558892071491c3
-  zh: da6c1a69f691793f
+  zh: 33101b6657637dbc
+/deepseek-ai-dsh-patent-core/figure-evidence-chain:
+  en: 87ed24841910ffcd
+  zh: af01ea5e924955bf
 /deepseek-ai-dsh-patent-core/model-experience:
   en: d9184acbaee86450
   zh: ff4f228bf9b232b4

@@ -152,6 +152,13 @@ export const DEFAULT_LABEL_GAP_TOLERANCE_MM = 0.2
  */
 const LEADER_CROSSING_LIMIT = 200
 /**
+ * 闭合轮廓两两比较的上限（剖面线碰撞与轮廓叠压）。
+ *
+ * 实测正常附图远低于此数；超过说明图面已不是单幅附图，继续比较会让复核在
+ * 大图上退化，改报未量测并交给人工。
+ */
+const PAIRWISE_OUTLINE_LIMIT = 200
+/**
  * 引线与水平/垂直轴的最小偏离角（度）：GB/T 4457.2-2003 §4 要求指引线与相应图线
  * 所成角度大于 15°，实务中即指向段不得呈纯水平或纯垂直。
  */
@@ -1283,8 +1290,17 @@ export function checkFigureRendering(
   findings.push(...coveredCenterlines(pieces))
   const ink = inkOutsideCanvas(scan)
   if (ink !== undefined) findings.push(ink)
-  findings.push(...hatchCollisions(outlines, openSegments, outlineGroups))
-  findings.push(...outlineOverlaps(outlines, outlineGroups, outlineStroked))
+  // 两两比较是 O(n²)：超过上限时整组跳过并报未量测，避免大图把复核拖住。
+  if (outlines.length > PAIRWISE_OUTLINE_LIMIT) {
+    findings.push({
+      check: 'not-measured',
+      message: `闭合轮廓 ${String(outlines.length)} 个，超过 ${String(PAIRWISE_OUTLINE_LIMIT)} 个的两两比较上限：未做剖面线碰撞与轮廓叠压判定，请人工复核`,
+    })
+  } else {
+    // 两处都用同一份剖面线集合：引线与中心线不是填充线，混进来会把它们报成相邻零件的剖面线。
+    findings.push(...hatchCollisions(outlines, [...hatchLines], outlineGroups))
+    findings.push(...outlineOverlaps(outlines, outlineGroups, outlineStroked))
+  }
   // 字高按文字占位框的高（`O→O+e2` 的模）量：它已经是字号换算到根坐标系的结果，
   // 与「文字被贯穿」「标号净距」同一口径。
   const fontHeightsMm = scan.texts.map((text) => {

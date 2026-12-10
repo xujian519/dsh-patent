@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -114,6 +114,28 @@ describe('analyze_patent_figure image gate', () => {
       await expect(tool.execute({ image_path: 'x.png', figure_number: figureNumber }, exec)).rejects.toMatchObject({
         code: 'invalid_tool_input',
       })
+    }
+  })
+
+  it('confines the image path and caps its size', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-analyze-'))
+    const outside = await mkdtemp(join(tmpdir(), 'dsh-analyze-out-'))
+    try {
+      await writeFile(join(root, 'small.png'), Buffer.alloc(5))
+      await mkdir(join(root, 'dir.png'))
+      const tool = createAnalyzePatentFigureTool({ ...visionDeps, cwd: root, imageMaxBytes: 4 })
+      await expect(tool.execute({ image_path: join(outside, 'x.png') }, exec)).rejects.toThrow(/image_path/u)
+      await expect(tool.execute({ image_path: join(outside, 'x.png') }, exec)).rejects.toMatchObject({
+        code: 'invalid_tool_input',
+      })
+      await expect(tool.execute({ image_path: 'small.png' }, exec)).rejects.toThrow(/超过上限/u)
+      await expect(tool.execute({ image_path: 'small.png' }, exec)).rejects.toMatchObject({
+        code: 'invalid_tool_input',
+      })
+      await expect(tool.execute({ image_path: 'dir.png' }, exec)).rejects.toThrow(/不是普通文件/u)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
     }
   })
 

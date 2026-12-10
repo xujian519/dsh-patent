@@ -9,8 +9,8 @@ import { NUMERAL_REF_SOURCE, extractBracketedRefs, normalizeNumeral } from '../f
 import type { FigureAnalysisResult, NumeralTableItem, SpecViolation } from './spec-types.ts'
 import { sectionBodies } from './spec-placeholder.ts'
 
-/** Figure number token: Arabic digits or a Chinese numeral up to 999. */
-const FIGURE_NUMBER_SOURCE = '(?:\\d{1,3}|[零一二三四五六七八九十百]{1,6})'
+/** Figure number token: Arabic digits (half- or full-width) or a Chinese numeral up to 999. */
+const FIGURE_NUMBER_SOURCE = '(?:[0-9０-９]{1,3}|[零一二三四五六七八九十百]{1,6})'
 
 /** A figure reference (`图1`, `图 一`) anywhere in the text. */
 const FIGURE_REFERENCE_RE = new RegExp(`图\\s*(${FIGURE_NUMBER_SOURCE})`, 'g')
@@ -21,11 +21,13 @@ const FIGURE_REFERENCE_RE = new RegExp(`图\\s*(${FIGURE_NUMBER_SOURCE})`, 'g')
  * @returns the number, or undefined when the token is not a numeral.
  */
 export function parseFigureNumber(raw: string): number | undefined {
-  if (/^\d+$/.test(raw)) {
-    const value = Number(raw)
+  // 全角数字在中文稿件里很常见；先归一，否则「图１」不会被识别成图 1。
+  const normalized = raw.normalize('NFKC')
+  if (/^\d+$/.test(normalized)) {
+    const value = Number(normalized)
     return Number.isInteger(value) ? value : undefined
   }
-  return parseCnNumber(raw) ?? undefined
+  return parseCnNumber(normalized) ?? undefined
 }
 
 /**
@@ -450,17 +452,44 @@ export function knownFigureNumbers(text: string, figureAnalysis?: FigureAnalysis
   for (const figure of figureAnalysis ?? []) {
     if (figure.figureNumber !== undefined) numbers.add(figure.figureNumber)
   }
+  // 两个来源都要合并：分析结果只覆盖读过的图，附图说明才是作者声明的完整图号表；
+  // 有分析结果就丢掉附图说明会漏掉尚未读图的编号。
   const section = getDrawingSection(text)
-  if (numbers.size === 0 && section !== '') {
+  if (section !== '') {
     for (const number of drawingEntries(section).map(entry => entry.number)) numbers.add(number)
   }
   return [...numbers].sort((a, b) => a - b)
 }
 
-/** 标号是否以独立数字 token 出现在给定文本中（避免把 2100 里的 100 当作标号）。 */
+/** 量值单位：数字紧跟这些符号时是测量值，不是附图标记。 */
+const MEASUREMENT_SUFFIX = /[℃°%‰]/u
+
+/**
+ * 标号是否以独立数字 token 出现在给定文本中。
+ *
+ * 除字母数字外还要排除两类同形出现：「第 N 步」里的序号，以及「10℃」这类带单位
+ * 的量值——两者都不是附图标记，误判会让标号一致性检查凭空多出一个引用。
+ * @param text - 待检查文本。
+ * @param numeral - 标号。
+ * @returns 是否作为附图标记出现。
+ */
 function mentionedAsToken(text: string, numeral: string): boolean {
   if (text === '') return false
-  return new RegExp(`(^|[^0-9A-Za-z])${numeral}(?![0-9A-Za-z])`).test(text)
+  // 全角数字按半角比较：作者在正文里写「壳体１０」与标号表里的「10」是同一个标号。
+  const haystack = text.normalize('NFKC')
+  const target = numeral.normalize('NFKC')
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  const pattern = new RegExp(`(?:^|[^0-9A-Za-z])${escaped}(?![0-9A-Za-z])`, 'gu')
+  for (const match of haystack.matchAll(pattern)) {
+    const matched = match[0]
+    const start = match.index + matched.indexOf(target)
+    const before = haystack.slice(Math.max(0, start - 1), start)
+    const after = haystack.slice(start + target.length, start + target.length + 1)
+    if (before === '第') continue
+    if (MEASUREMENT_SUFFIX.test(after)) continue
+    return true
+  }
+  return false
 }
 
 /**

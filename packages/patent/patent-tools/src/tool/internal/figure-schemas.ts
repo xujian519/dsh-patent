@@ -57,9 +57,37 @@ export const FIGURE_ANALYSIS_INPUT_SCHEMA = {
           additionalProperties: false,
           properties: {
             refNumber: { type: 'string', required: true, description: '附图标记号（与图面标号一致）' },
+            name: { type: 'string', description: '组件名称（analyze_patent_figure 的输出可原样带入）' },
+            kind: { type: 'string', description: '组件类型（analyze_patent_figure 的输出可原样带入）' },
+            description: { type: 'string', description: '组件功能描述（analyze_patent_figure 的输出可原样带入）' },
           },
         },
         description: '识别的组件列表',
+      },
+      // 其余字段来自 analyze_patent_figure 的完整输出：读取方只消费 usable 与
+      // components，但 schema 必须接受整份结果，否则调用方只能手工裁剪。
+      figureNumber: { type: 'integer', description: '附图编号（analyze_patent_figure 的输出可原样带入）' },
+      imagePath: { type: 'string', description: '分析图片路径（analyze_patent_figure 的输出可原样带入）' },
+      figureType: { type: 'string', description: '附图类型（analyze_patent_figure 的输出可原样带入）' },
+      overallDescription: { type: 'string', description: '附图整体描述（analyze_patent_figure 的输出可原样带入）' },
+      figureDescription: { type: 'string', description: '附图说明文字（analyze_patent_figure 的输出可原样带入）' },
+      confidence: { type: 'number', description: '分类置信度（analyze_patent_figure 的输出可原样带入）' },
+      warnings: { type: 'array', items: { type: 'string' }, description: '分析警告（analyze_patent_figure 的输出可原样带入）' },
+      modelUsed: { type: 'string', description: '实际使用的模型标识（analyze_patent_figure 的输出可原样带入）' },
+      drawingStatus: { type: 'string', description: '读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）' },
+      connections: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            source: { type: 'string', required: true },
+            target: { type: 'string', required: true },
+            kind: { type: 'string', required: true },
+            description: { type: 'string' },
+          },
+        },
+        description: '组件间连接关系（analyze_patent_figure 的输出可原样带入）',
       },
     },
   },

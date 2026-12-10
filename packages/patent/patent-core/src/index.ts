@@ -716,8 +716,11 @@ export type {
   RendererAdapterId,
   Shape,
   SourceContentRef,
+  SourceMediaType,
   ViewId,
 } from './figure/pdir.ts'
+/** @public */
+export { SOURCE_MEDIA_TYPES } from './figure/pdir.ts'
 
 // 标注桥的受限补丁与说明书联动建议；只描述操作，不包含正文改写。
 /** @public */

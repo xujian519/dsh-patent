@@ -846,7 +846,7 @@ describe('annotation bridge edge cases', () => {
       geometry: buildGeometry(),
       hints: [{ markId: 'g', svgSha256: hex('a'), groupId: GROUP, px: { x: 300, y: 50 } }],
       space,
-    }).unresolved).toEqual([{ markId: 'g', reason: 'group-missing' }])
+    }).unresolved).toEqual([{ markId: 'g', reason: 'target-ambiguous' }])
   })
 
   it('applies a position hint and ignores figure-target moves', () => {
@@ -1799,6 +1799,66 @@ describe('remaining annotation branches', () => {
       space: { viewBox: { x: 0, y: 0, width: 100, height: 60 }, widthMm: 100, heightMm: 60, surfacePx: { width: 500, height: 300 } },
     })
     expect(patch.ops[0]).toMatchObject({ annotationId: ANNOTATION })
+  })
+
+  it('reports a missing target for an unknown annotation id or group', () => {
+    const artifact = buildArtifact(styleFor())
+    const patch = bridgeAnnotationHints({
+      artifact,
+      geometry: buildGeometry(),
+      hints: [
+        { markId: 'a', svgSha256: hex('a'), annotationId: 'ann:none', px: { x: 300, y: 50 } },
+        { markId: 'b', svgSha256: hex('a'), groupId: 'group:none', px: { x: 300, y: 50 } },
+      ],
+      space: { viewBox: { x: 0, y: 0, width: 100, height: 60 }, widthMm: 100, heightMm: 60, surfacePx: { width: 500, height: 300 } },
+    })
+    expect(patch.unresolved).toEqual([
+      { markId: 'a', reason: 'group-missing' },
+      { markId: 'b', reason: 'group-missing' },
+    ])
+  })
+
+  it('leaves a positional hint unresolved when two annotations share the hit radius', () => {
+    const base = buildPdir()
+    const pdir: PdirSemantic = {
+      ...base,
+      figures: [{
+        ...base.figures[0]!,
+        annotations: [
+          base.figures[0]!.annotations[0]!,
+          {
+            id: 'ann:near' as AnnotationId,
+            groupId: 'ann-group:near' as AnnotationGroupId,
+            kind: 'numeral',
+            target: { kind: 'component', viewId: VIEW, componentId: COMPONENT },
+            text: '13',
+            evidence: [],
+          },
+        ],
+      }],
+    }
+    const artifact = buildArtifact(styleFor(), pdir)
+    const geometry = buildGeometry({
+      elements: [
+        ...buildGeometry().elements,
+        {
+          id: 'annotation:1:numeral:1',
+          owner: { kind: 'annotation', id: 'ann:near' as AnnotationId },
+          viewId: VIEW,
+          role: 'numeral',
+          shape: { kind: 'text', origin: { xMm: 34, yMm: 5 }, text: '13' },
+          appearance: { stylePointer: '/fonts/bodyMm' },
+        },
+      ],
+    })
+    const patch = bridgeAnnotationHints({
+      artifact,
+      geometry,
+      hints: [{ markId: 'x', svgSha256: hex('a'), px: { x: 160, y: 25 } }],
+      space: { viewBox: { x: 0, y: 0, width: 100, height: 60 }, widthMm: 100, heightMm: 60, surfacePx: { width: 500, height: 300 } },
+    })
+    expect(patch.ops).toEqual([])
+    expect(patch.unresolved[0]).toMatchObject({ markId: 'x', reason: 'target-ambiguous' })
   })
 
   it('rejects an infinite y hint', () => {

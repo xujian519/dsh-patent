@@ -52,6 +52,14 @@ type FigureAcceptanceBuildBase = {
   readonly parent?: FigureAcceptanceFile
 }
 
+/** 验收记录中不属于五项重算检查的形式结论。 */
+export type FigureFormCheckReports = {
+  /** 交付复核结论；缺省表示本次写盘没有交付复核证据。 */
+  readonly deliveryReview?: FigureCheckReport
+  /** 形式合规结论；缺省表示本次写盘没有合规证据。 */
+  readonly compliance?: FigureCheckReport
+}
+
 /** 验收文件写出输入；v1 按渲染报告构造，v2 直接传入同一份重算结果。 */
 export type FigureAcceptanceBuildInput = FigureAcceptanceBuildBase & (
   | {
@@ -61,6 +69,8 @@ export type FigureAcceptanceBuildInput = FigureAcceptanceBuildBase & (
     readonly renderReport: RenderCheckReport
     /** 本次写盘的纸面净距判定；缺省时标注检查保持 `not_assessed`。 */
     readonly paperGapCheck?: PaperGapCheck
+    /** 交付复核与形式合规结论；缺省时记录不含这两项。 */
+    readonly formChecks?: FigureFormCheckReports
     readonly checks?: never
   }
   | {
@@ -68,6 +78,8 @@ export type FigureAcceptanceBuildInput = FigureAcceptanceBuildBase & (
     readonly artifact: DrawingArtifact
     /** 按 artifact 重算的五项检查；必须来自同一判据。 */
     readonly checks: FigureChecks
+    /** 交付复核与形式合规结论；缺省时记录不含这两项。 */
+    readonly formChecks?: FigureFormCheckReports
     readonly renderReport?: never
     readonly paperGapCheck?: never
   }
@@ -85,9 +97,9 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
       `上一版验收文件属于案件 ${input.parent.case.caseId}，不能追加图 ${String(input.artifact.figureNumber)}（${input.artifact.caseId}）`,
     )
   }
-  const checks = input.checks === undefined
-    ? buildLegacyFigureChecks(input.renderReport, input.artifact, input.paperGapCheck)
-    : input.checks
+  const checks: FigureChecks = input.checks === undefined
+    ? buildLegacyFigureChecks(input.renderReport, input.artifact, input.paperGapCheck, input.formChecks)
+    : withFormChecks(input.checks, input.formChecks)
   const nextArtifactRef = artifactRef(input.artifact)
   const parentRecord = input.parent === undefined
     ? undefined
@@ -319,8 +331,9 @@ export function buildLegacyFigureChecks(
   report: RenderCheckReport | undefined,
   artifact?: LegacyDrawingArtifact,
   paperGapCheck?: PaperGapCheck,
+  formChecks?: FigureFormCheckReports,
 ): FigureChecks {
-  return {
+  return withFormChecks({
     renderCheck: report === undefined
       ? notAssessedCheckReport('render-check', 'legacy inputContent 未包含可复核的 SVG。')
       : renderCheckReport(report),
@@ -330,6 +343,21 @@ export function buildLegacyFigureChecks(
     analysisComparison: notAssessedCheckReport('analysis-comparison', '验收写盘阶段不重新比对分析结果。'),
     reproducibilityCheck: reproducibilityCheckReport(artifact),
     evidenceCheck: { ...notAssessedCheckReport('evidence-check', '旧通路没有可重算的逐对象证据。'), objects: [] },
+  }, formChecks)
+}
+
+/**
+ * 把交付复核与形式合规结论并入检查集合；缺省字段不写入，旧记录不受影响。
+ * @param checks - 五项重算检查。
+ * @param form - 交付复核与形式合规报告。
+ * @returns 含可选形式结论的检查集合。
+ */
+function withFormChecks(checks: FigureChecks, form: FigureFormCheckReports | undefined): FigureChecks {
+  if (form === undefined) return checks
+  return {
+    ...checks,
+    ...(form.deliveryReview === undefined ? {} : { deliveryReview: form.deliveryReview }),
+    ...(form.compliance === undefined ? {} : { compliance: form.compliance }),
   }
 }
 

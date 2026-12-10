@@ -18,6 +18,7 @@ import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools
 import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
+  FigureCheckReport,
   FigureChecks,
   PatentType,
   VersionedDrawingArtifact,
@@ -37,7 +38,8 @@ import { resolve } from 'node:path'
 import { ArtifactError, getArtifact, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
-import { buildFigureAcceptanceFile, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
+import { buildFigureAcceptanceFile, notAssessedCheckReport, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
+import type { FigureFormCheckReports } from '../figure/acceptance.ts'
 import {
   LegacyArtifactError,
   parseLegacyArtifactJson,
@@ -393,6 +395,7 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
       toolVersion: deps.toolVersion ?? '1',
       ...(minFontMm === undefined ? {} : { minFontMm }),
       ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
+      formChecks: figureFormChecks(deliveryFindings, args.delivery_review === true),
     })
   }
   return {
@@ -415,6 +418,48 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
 }
 
 /** 验收写盘所需的本次复核结果。 */
+/**
+ * 把交付复核发现与形式合规口径写成验收记录里的两份报告。
+ *
+ * 交付复核未启用时写 `not_assessed`，而不是省略：验收记录必须能区分「没有阻断项」
+ * 与「没有复核」。形式合规的输入（色彩策略、图号、摘要附图）不经过本工具，因此
+ * 始终记为 `not_assessed`，并写明缺的是哪组证据。
+ * @param findings - 本次交付复核发现。
+ * @param reviewed - 本次是否启用了交付复核。
+ * @returns 交付复核与形式合规报告。
+ */
+function figureFormChecks(
+  findings: ReturnType<typeof checkFigureDelivery>,
+  reviewed: boolean,
+): FigureFormCheckReports {
+  const mapped = findings.map(finding => ({
+    check: finding.check,
+    severity: finding.advisory === true ? 'advisory' as const : 'blocking' as const,
+    message: finding.message,
+  }))
+  const blocking = mapped.filter(finding => finding.severity === 'blocking').length
+  const advisory = mapped.length - blocking
+  const deliveryReview: FigureCheckReport = reviewed
+    ? {
+      status: blocking > 0 ? 'failed' : 'passed',
+      findings: mapped,
+      assessmentIssues: [],
+      summary: blocking > 0
+        ? `交付复核有 ${String(blocking)} 条阻断项${advisory > 0 ? `、${String(advisory)} 条提示` : ''}。`
+        : advisory > 0
+          ? `交付复核无阻断项，${String(advisory)} 条提示。`
+          : '交付复核无阻断项。',
+    }
+    : notAssessedCheckReport('delivery-review', '本次复核未启用交付复核。')
+  return {
+    deliveryReview,
+    compliance: notAssessedCheckReport(
+      'compliance',
+      '本次复核未提供色彩策略、图号与摘要附图证据；形式合规未评估。',
+    ),
+  }
+}
+
 type WriteAcceptanceInput = {
   readonly cwd: string
   /** `workbenchCaseRoot`；给出时案卷目录为 `<workRoot>/<caseId>`。 */
@@ -430,6 +475,8 @@ type WriteAcceptanceInput = {
   readonly minFontMm?: number
   /** 审批校验能力；给出时校验 v2 的语义确认。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
+  /** 交付复核与形式合规结论；写盘时总要给出（未启用时是 `not_assessed`）。 */
+  readonly formChecks: FigureFormCheckReports
 }
 
 /**
@@ -489,11 +536,13 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       artifact,
       renderReport: input.report,
       generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
+      formChecks: input.formChecks,
     })
     : buildFigureAcceptanceFile({
       artifact,
       checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
       generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
+      formChecks: input.formChecks,
     })
   const ref = figureAcceptanceRef(file)
   let stored

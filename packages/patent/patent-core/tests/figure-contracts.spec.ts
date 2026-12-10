@@ -257,6 +257,34 @@ describe('figure acceptance validation', () => {
       .toThrow(/recordDigest 与内容不符/)
   })
 
+  it('accepts delivery and compliance reports and includes them in the record digest', () => {
+    const withForm: FigureChecks = {
+      ...checks,
+      deliveryReview: {
+        status: 'failed',
+        findings: [{ check: 'figure-photo', severity: 'blocking', message: '图面含位图' }],
+        assessmentIssues: [],
+        summary: '交付复核有 1 条阻断项。',
+      },
+      compliance: valueUnassessed,
+    }
+    const base = { ...recordBase, checks: withForm }
+    const record: FigureAcceptanceRecord = { ...base, recordDigest: recordDigest(base) }
+    const baseFile = acceptanceFixture()
+    const nextCase = {
+      ...baseFile.case,
+      figures: [{ figureNumber: 1, artifactDigest: record.artifactDigest, recordDigest: record.recordDigest }],
+    }
+    const fileBase = {
+      version: 1 as const,
+      generatedBy: record.generatedBy,
+      figures: [record],
+      case: nextCase,
+    }
+    expect(() => { assertFigureAcceptanceFile({ ...fileBase, recordDigest: recordDigest(fileBase) }) }).not.toThrow()
+    expect(record.recordDigest).not.toBe(baseFile.figures[0]?.recordDigest)
+  })
+
   it('rejects non-object containers at the exported assert', () => {
     expect(() => { assertFigureAcceptanceFile(null as never) }).toThrow(/必须是 JSON 对象/)
     expect(() => parseFigureAcceptanceJson('[]')).toThrow(/必须是 JSON 对象/)

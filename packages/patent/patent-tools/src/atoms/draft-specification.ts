@@ -117,7 +117,10 @@ function readFigureMarks(state: PipelineState): SpecFigureMark[] {
 }
 
 /**
- * 解析发明名称：显式标题优先；否则取原文首行，过长或为空时用通用名称。
+ * 解析发明名称：显式标题优先；否则取原文首行。
+ *
+ * 首行可能是标题也可能是正文首句：审查指南允许发明名称一般 25 字、特殊情况 40 字，
+ * 因此 40 字以内且不带句末标点的首行按标题保留；超 40 字或带句末标点的用通用名称。
  * @param state - 阶段执行态。
  * @returns 发明名称。
  */
@@ -131,7 +134,8 @@ function resolveTitle(state: PipelineState): string {
     .find(line => line.length > 0) ?? ''
   /* v8 ignore stop */
   const candidate = firstLine.replace(/^#{1,6}\s*/, '')
-  return candidate.length > 0 && candidate.length <= 25 ? candidate : '技术方案'
+  if (candidate.length === 0) return '技术方案'
+  return candidate.length <= 40 && !/[。！？；]/.test(candidate) ? candidate : '技术方案'
 }
 
 /** draft-specification 执行器：组装说明书草案并写入 `specification`。 */

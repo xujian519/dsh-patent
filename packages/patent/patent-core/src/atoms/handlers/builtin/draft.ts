@@ -151,6 +151,7 @@ function parseStrategy(raw: string): ParsedStrategy | string {
   if (typeof groups === 'string') return groups
   if (groups !== undefined) {
     const first = groups[0]
+    /* v8 ignore next -- subject_groups 非空且逐项解析成功时 groups 与输入等长，首项必然存在。 */
     if (first === undefined) return 'claim_strategy.subject_groups 为空'
     return {
       invention_name: name.trim(),

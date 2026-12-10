@@ -55,4 +55,25 @@ describe('disclosure text helpers', () => {
     expect(solution).not.toContain('## 技术方案')
     expect(solution).not.toContain('[P2]')
   })
+
+  it('falls back to the first line when the 发明名称 section is empty', () => {
+    expect(resolveInventionTitle('一种牙种植体\n\n## 发明名称\n\n## 技术方案\n涂覆。')).toBe('一种牙种植体')
+  })
+
+  it('rejects a title longer than the allowed length', () => {
+    expect(resolveInventionTitle(DISCLOSURE, undefined, 5)).toBe('技术方案')
+  })
+
+  it('falls back to the generic title for empty source', () => {
+    expect(resolveInventionTitle('')).toBe('技术方案')
+  })
+
+  it('ignores a heading without text', () => {
+    expect(extractHeadingSection('##\n正文', /^正文$/u)).toBeUndefined()
+  })
+
+  it('cleans the whole source when the 技术方案 section is empty', () => {
+    const solution = extractTechnicalSolution('## 技术方案\n\n## 有益效果\n附着稳定。')
+    expect(solution).toBe('附着稳定。')
+  })
 })

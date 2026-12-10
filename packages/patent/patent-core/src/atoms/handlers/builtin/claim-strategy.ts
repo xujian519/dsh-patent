@@ -459,6 +459,7 @@ function buildStrategy(
       groups.push(parsed)
     }
     const first = groups[0]
+    /* v8 ignore next -- subject_groups 非空且逐项解析成功时 groups 与输入等长，首项必然存在。 */
     if (first === undefined) return { ok: false, reason: 'subject_groups 为空：无法生成独立权利要求' }
     essential = first.essential_features
     optional = first.optional_features

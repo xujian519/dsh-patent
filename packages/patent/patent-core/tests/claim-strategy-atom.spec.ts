@@ -469,4 +469,80 @@ describe('ClaimStrategyHandler subject groups', () => {
     const strategy = JSON.parse(String(out.claim_strategy)) as { subject_groups: Array<{ subject: string }> }
     expect(strategy.subject_groups.map(group => group.subject)).toEqual(['product', 'method'])
   })
+
+  it('rejects a group that is not an object', async () => {
+    await expectDegraded({}, groupStrategy({ subject_groups: ['product'] }), /不是对象/)
+  })
+
+  it('rejects a non-string protection subject', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{ subject: 5, claim_name: '灌溉装置', essential_features: [] }],
+    }), /不是 product/)
+  })
+
+  it('rejects a group without a claim name', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{
+        subject: 'product',
+        essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+      }],
+    }), /缺少非空 claim_name/)
+  })
+
+  it('rejects a group whose feature list is not an array', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{ subject: 'product', claim_name: '灌溉装置', essential_features: 'F1' }],
+    }), /essential_features 不是数组/)
+  })
+
+  it('rejects a group with no essential feature', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{ subject: 'product', claim_name: '灌溉装置', essential_features: [] }],
+    }), /essential_features 为空/)
+  })
+
+  it('rejects a group whose optional feature list is invalid', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+        optional_features: 'F2',
+      }],
+    }), /optional_features 不是数组/)
+  })
+
+  it('rejects a group whose dependent tree is invalid', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+        dependent_tree: 'F2',
+      }],
+    }), /dependent_tree 不是数组/)
+  })
+
+  it('rejects a group whose optional anchor misses the disclosure', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+        optional_features: [{ id: 'F2', text: '图像采集模块', anchor: '不存在的原文' }],
+      }],
+    }), /可选特征 F2 摘录未在交底书原文中命中/)
+  })
+
+  it('rejects a group tree that references a missing optional feature', async () => {
+    await expectDegraded({}, groupStrategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+        optional_features: [],
+        dependent_tree: [{ number: 2, parent: 1, feature_id: 'F9' }],
+      }],
+    }), /不在 optional_features 中/)
+  })
 })

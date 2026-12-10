@@ -1460,6 +1460,52 @@ describe('multi-subject claim groups', () => {
     expect(result.isError).toBe(true)
     expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
   })
+
+  it('forwards prior art and the claim ceiling from the tool boundary', async () => {
+    const ctx = await ctxWith(createDraftClaimsTool())
+    const result = await execute(ctx, 'draft_claims', {
+      invention_name: '装置',
+      technical_features: ['壳体'],
+      prior_art: 'D1 一种壳体装置',
+      max_claims: 5,
+    }, 'dc-prior-art')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('D1 一种壳体装置')
+  })
+
+  it('warns when a group carries no usable feature', () => {
+    const out = draftClaims({
+      invention_name: '装置',
+      subject_groups: [{ subject: 'product', claim_name: '一种装置', technical_features: ['  '] }],
+    })
+    expect(out.warnings.join('\n')).toContain('第 1 组（product）未提供必要技术特征')
+  })
+
+  it('renders a group tree whose parent is an alternative reference', () => {
+    const out = draftClaims({
+      invention_name: '装置',
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种装置',
+        technical_features: ['A'],
+        dependent_tree: [
+          { number: 2, parent: 1, text: 'B' },
+          { number: 3, parent: [1, 2], text: 'C' },
+        ],
+      }],
+    })
+    expect(out.claims[2]?.refersTo).toEqual([1, 2])
+  })
+
+  it('drafts without technical features and names the remaining gap', () => {
+    const out = draftClaims({ invention_name: '装置' })
+    expect(out.warnings.join('\n')).toContain('未提供必要技术特征')
+  })
+
+  it('infers system and use subjects and an empty name', () => {
+    expect(inferClaimSubjects('一种灌溉系统的新用途')).toEqual(['system', 'use'])
+    expect(inferClaimSubjects('')).toEqual([])
+  })
 })
 
 describe('claim sentence punctuation', () => {

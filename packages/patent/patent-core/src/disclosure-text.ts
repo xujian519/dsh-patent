@@ -13,6 +13,17 @@ export type DisclosureSection = {
 }
 
 /**
+ * Count the leading `#` markers of a trimmed line.
+ * @param line - Trimmed line.
+ * @returns The marker count, which is 0 for a non-heading line.
+ */
+function headingLevel(line: string): number {
+  let level = 0
+  while (line.charAt(level) === '#') level += 1
+  return level
+}
+
+/**
  * Extract the body of the first level-2-or-deeper heading matching a pattern.
  *
  * The body ends at the next heading of the same or a higher level, so a
@@ -22,21 +33,23 @@ export type DisclosureSection = {
  * @returns The section body, or undefined when no heading matches.
  */
 export function extractHeadingSection(source: string, pattern: RegExp): string | undefined {
-  const lines = source.split('\n')
-  const index = lines.findIndex((line) => {
-    const match = /^(#{2,6})\s*(.+)$/u.exec(line.trim())
-    return match !== null && pattern.test((match[2] ?? '').trim())
-  })
-  if (index < 0) return undefined
-  const headingMatch = /^(#{2,6})\s/u.exec((lines[index] ?? '').trim())
-  const level = headingMatch?.[1]?.length ?? 2
+  let level = 0
+  let found = false
   const body: string[] = []
-  for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-    const line = lines[cursor] ?? ''
-    const next = /^(#{1,6})\s/u.exec(line.trim())
-    if (next !== null && (next[1]?.length ?? 6) <= level) break
+  for (const line of source.split('\n')) {
+    const trimmed = line.trim()
+    if (!found) {
+      const text = trimmed.replace(/^#{2,6}\s*/u, '').trim()
+      if (!/^#{2,6}/u.test(trimmed) || text === '') continue
+      if (!pattern.test(text)) continue
+      found = true
+      level = Math.min(headingLevel(trimmed), 6)
+      continue
+    }
+    if (/^#{1,6}\s/u.test(trimmed) && Math.min(headingLevel(trimmed), 6) <= level) break
     body.push(line)
   }
+  if (!found) return undefined
   return body.join('\n').trim()
 }
 

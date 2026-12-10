@@ -444,18 +444,37 @@
 | XP-010、XP-015 | 已修（W3 输出门禁、W6 文书语料门禁） |
 | XP-009 | 并入 W1-03 |
 | XP-008、XP-011、XP-012、XP-013 | Wave 2 |
-| XP-001、XP-002、XP-003、XP-004、XP-014 | Wave 4 |
+| XP-001、XP-003、XP-004、XP-014 | 已修（Wave 4 收敛，见下节「Wave 4 进度」） |
+| XP-002 | Wave 4（仍开放） |
 | XP-005 | 维持现状（既有裁定） |
 | XP-006、XP-007 | 域外交接（覆盖率与 doc-sync 的既有红项） |
+
+### Wave 4 进度
+
+Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
+
+| 批次 | 条目 | PR | 状态 |
+|---|---|---|---|
+| 第九至十三批 | `EX-SEL` 禁令语义、figure 输出文本、案号树同源、`legalBasis` 引用、超长发明名称（S3-14） | #1127–#1131 | 已合并 |
+| 第十四至二十一批 | 门禁用中文子串推断（S2-10）、渲染器封闭清单（S2-09）、base/patent 重复规则（XP-014）、同形类型（XP-001、XP-004）、超期月数（XP-003）、引用豁免审批（S2-13）、报告型门禁入聚合（S2-12） | #1132–#1139 | #1132–#1134 已合并；#1135–#1139 已提交待合并 |
+
+仍开放的条目：
+
+- XP-002：`networkFetch` 的归属与 PDF 取回多权威需要跨包重构，另立批次。
+- S3-13：`rejection_decision_date` 是否按「决定作出日 + 邮寄推定收到 15 日」计算属产品裁决。
+- S5-03：graphviz 布局入口的规模阈值与超限行为（拒绝或切引擎）属产品裁决。
+- S5-05：v1 复核路径的净距测试缺口；v1 artifact 已无生产写入，随 v1 退役处理。
+
+早前核查中确认已闭合、不再单列的具名 P2：S1-04（atom 注册包装为 effect）、S1-05 与 S1-27（分析 schema 与自家输出对齐）、S1-07 与 S4-06（空白路径与索引嵌套，见 #1122）、S3-04（MANIFEST 校验 sha1）、S3-06（record 的截图告警）、S3-08（账本源缺失影响 passed）、S3-11（载体删除降级）、S4-04（复用键含图号总数与旋转角）、S4-05（体例图型 id 校验，见 #1117）、S4-07（视口属性正则）、S5-02（标号按最长命中）、S5-04（FreeCAD 临时名随机化）。
 
 ## 跨包线索
 
 | ID | 涉及包 | 线索 | 状态 |
 |---|---|---|---|
-| XP-001 | patent-index-asset ↔ legal-law | `IndexedArticle` 与 `LegalArticleEntry` 同形重复，权威类型未被复用 | open |
+| XP-001 | patent-index-asset ↔ legal-law | `IndexedArticle` 与 `LegalArticleEntry` 同形重复，权威类型未被复用 | fixed（#1135） |
 | XP-002 | tool-literature ↔ patent-tools ↔ patent-core | `networkFetch` 归属错误；PDF 取回/三检存在多份权威 | open |
-| XP-003 | patent-fees ↔ patent-deadline | "已超期月数"口径两边各算，只有部分断言 | open |
-| XP-004 | methodology ↔ patent-core | `TrizSeparationView` 两个权威；signals 可变性预期不一致 | open |
+| XP-003 | patent-fees ↔ patent-deadline | "已超期月数"口径两边各算，只有部分断言 | fixed（#1137） |
+| XP-004 | methodology ↔ patent-core | `TrizSeparationView` 两个权威；signals 可变性预期不一致 | fixed（#1136） |
 | XP-005 | writing-patterns ↔ patent-deadline | `asset-location.ts` 逐字同构（既有审阅已决定维持现状） | 已知 |
 | XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | open |
 | XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
@@ -465,7 +484,7 @@
 | XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open |
 | XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | open |
 | XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | open |
-| XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | open |
+| XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | fixed（#1134） |
 | XP-015 | scripts ↔ patent-document | `verify-patent-document-output.ts` 的 `collectTemplateExamples` 在模板缺 `example.html` 时静默跳过，门禁可空跑 | open |
 
 ## P0 修复记录

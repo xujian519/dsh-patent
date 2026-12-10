@@ -894,6 +894,28 @@ describe('v2 PDIR check builder', () => {
       rmSync(caseDir, { recursive: true, force: true })
     }
   })
+  it('recomputes the v1 render check with the clearance the artifact recorded', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      // The line sits 1 mm below the text box: passing at the recorded 0 mm clearance,
+      // but a review that fell back to the 1.5 mm default would report label-gap and
+      // disagree with the record. The test fails if the recorded value is ignored.
+      const svgText = svg('<text x="10" y="15" font-size="5">1</text><line x1="10" y1="16" x2="40" y2="16" stroke="#000" stroke-width="0.35"/>')
+      const { artifact, record } = await seed(caseDir, {
+        svgText,
+        writtenInput: { svg: svgText, numerals: [], textClearanceMm: 0 },
+        renderOptions: { textClearanceMm: 0 },
+      })
+      const result = await verification().verify({ caseDir, artifact, record })
+      // Only the render check is recomputed from the SVG; the other four legacy checks stay
+      // not-assessed, so the assertion is on the recomputation agreeing with the record.
+      expect(result.consistent).toBe(true)
+      expect(result.issues).not.toContainEqual(expect.objectContaining({ check: 'renderCheck' }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('applies the deployment font minimum to the v2 render check', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
     try {

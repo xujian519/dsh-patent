@@ -135,7 +135,7 @@ function renderCaseSearch(value: Pick<PatentCaseSearchOutput, 'results' | 'searc
   if (ipc.length > 0) line += `（IPC ${ipc.join('、')}）`
   header.push(line)
   if (value.results.length === 0) {
-    return [...header, '', '0 条判例命中。'].join('\n')
+    return [...header, '', '0 条判例命中；换个检索词或放宽过滤再查，命中为空不得据此下结论。'].join('\n')
   }
   const rows = value.results.map((r) => {
     const lines = [`## ${r.title}`]

@@ -1,0 +1,71 @@
+# Live-recording patch: mount the patent-domain tool rows over the ordinary
+# headless composition with the shipped preset's `approveStageGates: true`,
+# so a recording pins the switch-on approval-gate shape: the gate asks the
+# deployment's approval service (absent here, so the run pauses as a refusal)
+# and `approveStageIds` is refused instead of self-declaring the gate.
+#
+# The shipped `patent` agent preset owns these rows for real sessions, but a
+# preset is agent-plane and only `dsh-agent-preset-registry` can mount one, which the
+# headless profile does not run.
+#
+# What this composition pins beyond the deterministic faces: the LLM-driven
+# patent stages. Their calls go through `ctx.llm` outside the agent loop, but
+# each one appends a `patent/model-call` event, and the replay adapter rebuilds
+# its script from any event marked `llmStreamCall` — the chain scenarios
+# (`patent-oa-chain`, `patent-invalidation-chain`, `patent-reexamination-chain`,
+# `patent-infringement-chain`) replay from that. `writing-patterns` is left out
+# because its drafting section changes the system prompt; the
+# `patent-writing-patterns` scenario pins that section. `patent-filing` is left
+# out because this scenario files nothing, and its two tool schemas are pinned
+# by the tool-catalog gate instead of by a recorded request.
+
+- insert:
+    - id: patent-tools
+      name: '@deepseek-ai/dsh-patent-tools'
+      config:
+        # 出厂 `patent` preset 的审批门形态：前台运行在门前向 approval 服务取用户决策，
+        # approveStageIds 一律拒绝。headless 组合没有审批服务，因此录到「按拒绝处理」的暂停。
+        approveStageGates: true
+        # 披露链含 figure_consistency 后为 30 阶段；仓库默认预算 29 会拒绝加载。
+        workflowStageBudget: 32
+
+    - id: patent-deadline
+      name: '@deepseek-ai/dsh-patent-deadline'
+
+    - id: patent-document
+      name: '@deepseek-ai/dsh-patent-document'
+
+    # Owns the delivery-output rule gate (`tools/post-execute`) whose refusal
+    # this scenario records.
+    - id: patent-rule
+      name: '@deepseek-ai/dsh-patent-rule'
+      config:
+        # 与 shipped `patent` preset 同形的门禁声明（preset 是 agent 平面，headless
+        # 组合不挂 preset，故在此按同一声明组装，门禁行为才能被录制与回放）：
+        # 交付前置门禁 + 制品结构门禁。
+        deliveryGate:
+          - tool: render_patent_document
+            requires: [rule_check, law_verify, matter_log_append]
+          - tool: build_patent_filing
+            requires: [rule_check, law_verify, matter_log_append]
+          - tool: render_patent_document
+            requires: [patent_workflow_run]
+            whenArgs:
+              template:
+                - patentability-opinion
+                - search-report
+                - search-report-form
+                - oa-response
+                - invalidation-opinion
+                - re-examination-request
+                - infringement-opinion
+                - litigation-pleading
+                - claims-spec
+        structuralGate:
+          - tool: render_patent_document
+            whenArgs:
+              template: oa-response
+            ruleIds:
+              - PR-OA-007
+            textArgs:
+              - draft

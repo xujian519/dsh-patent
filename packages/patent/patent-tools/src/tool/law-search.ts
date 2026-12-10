@@ -17,7 +17,7 @@ import { errorMessage } from '@deepseek-ai/dsh-value'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { resolveAsOf, type CorpusInfo, type LawSearchResult, type LawValidity } from '@deepseek-ai/dsh-patent-knowledge'
+import { KnowledgeDbVersionError, resolveAsOf, type CorpusInfo, type LawSearchResult, type LawValidity } from '@deepseek-ai/dsh-patent-knowledge'
 import type { SearchStrategy } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { CORPUS_SCHEMA, renderCorpusLine } from './internal/corpus.ts'
@@ -216,6 +216,8 @@ export function createLawSearchTool(deps: LawSearchDeps): ToolDefinition {
           ...(args.level === undefined ? {} : { level: args.level }),
         })
       } catch (err) {
+        // 版本不符是数据契约问题，不是「没装检索端口」；保留类型让调用方按版本错误处理。
+        if (err instanceof KnowledgeDbVersionError) throw err
         throw new PatentToolError('setup_required', INSTALL_GUIDANCE, {
           tool: 'law_search',
           scope,

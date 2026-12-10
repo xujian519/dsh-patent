@@ -11,6 +11,7 @@
  * @module @deepseek-ai/dsh-patent-document/document/draftSchema/generic
  */
 
+import { OA_RESPONSE_DRAFT_BUDGET } from '@deepseek-ai/dsh-patent-core'
 import type { DocumentTemplateId } from '../types.ts'
 import type { TemplateSlotRegistry } from './index.ts'
 
@@ -125,24 +126,39 @@ const SEARCH_REPORT: TemplateSlotRegistry = {
   ],
 }
 
+/** 槽位配额相对正文预算的放宽系数：正常写作差一二十字不该让渲染失败。 */
+const OA_RESPONSE_SLOT_SCALE = 1.25
+
+/** 事实项按每项约 80 字估读；预算只给条目数与句数。 */
+const OA_RESPONSE_FACT_CHARS = 80
+
+/** 事实槽位的字符上限：条目数 × 句数 × 每项字数，按放宽系数向上取整。 */
+const FACT_MAX_CHARS = Math.ceil(
+  OA_RESPONSE_DRAFT_BUDGET.factItems
+  * OA_RESPONSE_DRAFT_BUDGET.factSentences
+  * OA_RESPONSE_FACT_CHARS
+  * OA_RESPONSE_SLOT_SCALE,
+)
+
+/** 事实槽位的条目上限：预算条目数按放宽系数向上取整。 */
+const FACT_MAX_ITEMS = Math.ceil(OA_RESPONSE_DRAFT_BUDGET.factItems * OA_RESPONSE_SLOT_SCALE)
+
 /**
  * oa-response 的槽位配额：渲染前的 fail-closed 上限，由 `validateTemplateSections` 执行。
  *
- * 数值取 `patent_oa_response_v1` 的 draft 篇幅预算（`patent-workflow/src/workflow/manifests.ts` 的
- * `OA_RESPONSE_DRAFT_BUDGET`）× 1.25 向上取整：正常写作差一二十字不该让渲染失败，这里只拦明显
- * 失控的草案。两个包不互相依赖，改预算须手工同步本表；表三的行数没有预算依据，按「每修改一处
- * 一行 / 每份证据一行 / 每条引证一行」的体例定档，随预算定标一并复核。
+ * 字符与条目上限统一由 `OA_RESPONSE_DRAFT_BUDGET` 推导，预算只在 `patent-core` 定标；表格行数
+ * 没有预算依据，按「每修改一处一行 / 每份证据一行 / 每条引证一行」的体例定档。
  *
  * 只给三类槽位设限——事实（字符 + 条目）、论证（字符）、表格（行数）。其余小节的字数由
  * 全篇预算约束：逐节设限会在「这一节确实需要展开」时误伤，删减交由 tighten 阶段处理。
  */
 export const OA_RESPONSE_SLOT_QUOTAS = {
-  /** 事实：预算 5 项 × 2 句 × 约 80 字 ≈ 800 字、5 项 → ×1.25 得 1000 字、7 项。 */
-  'facts-application': { maxChars: 1000, maxItems: 7 },
-  'facts-prior-art': { maxChars: 1000, maxItems: 7 },
-  /** 论证：预算每节 1200 字 → ×1.25 得 1500 字。 */
-  'argument-novelty': { maxChars: 1500 },
-  'argument-inventiveness': { maxChars: 1500 },
+  /** 事实：预算条目数与句数按每项约 80 字折算，再按放宽系数取整。 */
+  'facts-application': { maxChars: FACT_MAX_CHARS, maxItems: FACT_MAX_ITEMS },
+  'facts-prior-art': { maxChars: FACT_MAX_CHARS, maxItems: FACT_MAX_ITEMS },
+  /** 论证：预算每节字数按放宽系数取整。 */
+  'argument-novelty': { maxChars: Math.ceil(OA_RESPONSE_DRAFT_BUDGET.argumentNovelty * OA_RESPONSE_SLOT_SCALE) },
+  'argument-inventiveness': { maxChars: Math.ceil(OA_RESPONSE_DRAFT_BUDGET.argumentInventiveness * OA_RESPONSE_SLOT_SCALE) },
   /** 表格行数：无预算依据，按体例定档（修改项、所引证据、引证条数）。 */
   'amendment-table': { maxRows: 20 },
   'evidence-table': { maxRows: 15 },

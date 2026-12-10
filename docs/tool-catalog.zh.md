@@ -3740,7 +3740,7 @@ The media tool selects an image, video, or speech model through the provider sea
   "properties": {
     "image_path": {
       "type": "string",
-      "description": "附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）"
+      "description": "附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）"
     },
     "figure_number": {
       "type": "integer",
@@ -4308,10 +4308,88 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
                 "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面标号一致）"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "组件名称（analyze_patent_figure 的输出可原样带入）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "figureNumber": {
+            "type": "integer",
+            "description": "附图编号（analyze_patent_figure 的输出可原样带入）"
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "分析图片路径（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureType": {
+            "type": "string",
+            "description": "附图类型（analyze_patent_figure 的输出可原样带入）"
+          },
+          "overallDescription": {
+            "type": "string",
+            "description": "附图整体描述（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureDescription": {
+            "type": "string",
+            "description": "附图说明文字（analyze_patent_figure 的输出可原样带入）"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "分类置信度（analyze_patent_figure 的输出可原样带入）"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "分析警告（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelUsed": {
+            "type": "string",
+            "description": "实际使用的模型标识（analyze_patent_figure 的输出可原样带入）"
+          },
+          "drawingStatus": {
+            "type": "string",
+            "description": "读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）"
+          },
+          "connections": {
+            "type": "array",
+            "description": "组件间连接关系（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }
@@ -6329,7 +6407,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "centerlines": {
       "type": "array",
-      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合",
+      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合；目录批量不支持",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -8156,10 +8234,88 @@ passed 只表示已运行的确定性规则未发现 error，不表示符合专�
                 "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面标号一致）"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "组件名称（analyze_patent_figure 的输出可原样带入）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "figureNumber": {
+            "type": "integer",
+            "description": "附图编号（analyze_patent_figure 的输出可原样带入）"
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "分析图片路径（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureType": {
+            "type": "string",
+            "description": "附图类型（analyze_patent_figure 的输出可原样带入）"
+          },
+          "overallDescription": {
+            "type": "string",
+            "description": "附图整体描述（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureDescription": {
+            "type": "string",
+            "description": "附图说明文字（analyze_patent_figure 的输出可原样带入）"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "分类置信度（analyze_patent_figure 的输出可原样带入）"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "分析警告（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelUsed": {
+            "type": "string",
+            "description": "实际使用的模型标识（analyze_patent_figure 的输出可原样带入）"
+          },
+          "drawingStatus": {
+            "type": "string",
+            "description": "读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）"
+          },
+          "connections": {
+            "type": "array",
+            "description": "组件间连接关系（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }

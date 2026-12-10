@@ -613,4 +613,30 @@ describe('figure acceptance file', () => {
     expect(next.case.figures[0]!.recordDigest).toBe(next.figures[0]!.recordDigest)
   })
 
+  it('records only the form reports it is given', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const deliveryReview = {
+      status: 'passed' as const,
+      findings: [],
+      assessmentIssues: [],
+      summary: '交付复核无阻断项。',
+    }
+    const withOne = buildFigureAcceptanceFile({
+      artifact: artifact(),
+      renderReport: cleanReport,
+      generatedBy,
+      formChecks: { deliveryReview },
+    })
+    expect(withOne.figures[0]?.checks.deliveryReview).toEqual(deliveryReview)
+    expect(withOne.figures[0]?.checks.compliance).toBeUndefined()
+    const withNone = buildFigureAcceptanceFile({
+      artifact: artifact(),
+      renderReport: cleanReport,
+      generatedBy,
+      formChecks: {},
+    })
+    expect(withNone.figures[0]?.checks.deliveryReview).toBeUndefined()
+    expect(withNone.figures[0]?.checks.compliance).toBeUndefined()
+  })
+
 })

@@ -23,6 +23,8 @@ export type FigureCheckEvidence = {
   check: string
   /** 面向模型的问题说明。 */
   message: string
+  /** 提示级：复核工具已判定该项不阻断交付时原样透传。 */
+  advisory?: boolean
 }
 
 /** 单幅附图的形式证据。 */
@@ -90,12 +92,17 @@ const RENDER_CHECK_RULES = {
   'not-measured': { severity: 'info', rule: 'figure-render-not-measured', notAssessed: true },
 } satisfies Readonly<Record<RenderCheckKind, CheckRule>>
 
-/** 交付复核类别的映射：严重度与 rule。 */
+/**
+ * 交付复核类别的映射：严重度与 rule。
+ *
+ * 交付复核已按法域与申请类型判定阻断与否，阻断项在评审里记 `error`；复核工具
+ * 标了 `advisory` 的项由 {@link checkFinding} 降为提示，不再一律按 `warning` 输出。
+ */
 const DELIVERY_CHECK_RULES: Readonly<Record<string, CheckRule>> = {
-  'figure-photo': { severity: 'warning', rule: 'figure-delivery-photo' },
-  'figure-orientation': { severity: 'warning', rule: 'figure-delivery-orientation' },
-  'figure-frame': { severity: 'warning', rule: 'figure-delivery-frame' },
-  'figure-wording': { severity: 'warning', rule: 'figure-delivery-wording' },
+  'figure-photo': { severity: 'error', rule: 'figure-delivery-photo' },
+  'figure-orientation': { severity: 'error', rule: 'figure-delivery-orientation' },
+  'figure-frame': { severity: 'error', rule: 'figure-delivery-frame' },
+  'figure-wording': { severity: 'error', rule: 'figure-delivery-wording' },
 }
 
 /**
@@ -124,7 +131,7 @@ function checkFinding(
   return {
     source: 'figure_check',
     rule: mapped.rule,
-    severity: mapped.severity,
+    severity: evidence.advisory === true ? 'info' : mapped.severity,
     ...(mapped.notAssessed === true ? { not_assessed: true } : {}),
     message: evidence.message,
     locator: { kind: 'figure', figure: figureNumber },

@@ -123,6 +123,11 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
   if (!assembly && modelPaths.length > 1 && details.length > 0) {
     throw new PatentToolError('invalid_tool_input', '批量（model_path 为目录）不支持 details：放大窗口的模型坐标仅对单个模型有效，请对单个模型生成结构线稿，或用 model_paths 把多个零件投影成一张装配图', { tool: 'generate_structure_figure' })
   }
+  // 中心线是视图坐标而不是模型坐标：同一组坐标套到目录内每张图，会在各图的
+  // 不同位置出现，等于把轴线画错零件。
+  if (!assembly && modelPaths.length > 1 && centerlines.length > 0) {
+    throw new PatentToolError('invalid_tool_input', '批量（model_path 为目录）不支持 centerlines：同一组视图坐标会套到目录内每张图，请对单个模型生成结构线稿，或用 model_paths 把多个零件投影成一张装配图', { tool: 'generate_structure_figure' })
+  }
   const exploded = input.exploded === true
   // 分解图的前提是「零件之间有装配关系」：单模型没有可分解的对象，目录批量是
   // 一模型一图、同样没有；只有 model_paths 的装配体成立。

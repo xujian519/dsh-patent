@@ -12,11 +12,30 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { canonicalJson, receiptRef } from './digest.ts'
 import type { CaseId } from './pdir.ts'
 
+const APPROVAL_SCOPE_NAMES = [
+  'figure-plan',
+  'figure-semantic',
+  'figure-delivery',
+  'evidence-confirmation',
+] as const
+
 /** 四类审批范围：规划、语义、交付与单条证据确认。 */
-export type ApprovalScope = 'figure-plan' | 'figure-semantic' | 'figure-delivery' | 'evidence-confirmation'
+export type ApprovalScope = (typeof APPROVAL_SCOPE_NAMES)[number]
 
 /** 审批结论。 */
 export type ApprovalDecision = 'approved' | 'rejected'
+
+/** 每个审批范围各自绑定的摘要字段；receipt 与校验期望共用。 */
+export type ApprovalScopeDigest =
+  | { readonly scope: 'figure-plan'; readonly planDigest: string }
+  | { readonly scope: 'figure-semantic'; readonly semanticDigest: string }
+  | {
+    readonly scope: 'figure-delivery'
+    readonly artifactDigest: string
+    readonly semanticDigest: string
+    readonly deliveredSvgSha256: string
+  }
+  | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
 
 /** 不含 `receiptRef` 的待签发内容；receiptRef 只覆盖这份 payload。 */
 export type ApprovalReceiptBase = {
@@ -32,17 +51,7 @@ export type ApprovalReceiptBase = {
 }
 
 /** 按 scope 绑定不同摘要的审批内容。 */
-export type ApprovalReceipt = ApprovalReceiptBase & (
-  | { readonly scope: 'figure-plan'; readonly planDigest: string }
-  | { readonly scope: 'figure-semantic'; readonly semanticDigest: string }
-  | {
-    readonly scope: 'figure-delivery'
-    readonly artifactDigest: string
-    readonly semanticDigest: string
-    readonly deliveredSvgSha256: string
-  }
-  | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
-)
+export type ApprovalReceipt = ApprovalReceiptBase & ApprovalScopeDigest
 
 /** 可信存储中的审批信封；`receiptRef` 是 `figure_review@<完整 64 位 sha256>`。 */
 export type ApprovalReceiptEnvelope = {
@@ -76,12 +85,13 @@ const RECEIPT_REF_PATTERN = /^figure_review@[0-9a-f]{64}$/
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
 
-const APPROVAL_SCOPES: ReadonlySet<string> = new Set<ApprovalScope>([
-  'figure-plan',
-  'figure-semantic',
-  'figure-delivery',
-  'evidence-confirmation',
-])
+/** 每个审批范围必须携带的摘要字段，与 {@link ApprovalScopeDigest} 一一对应。 */
+const APPROVAL_SCOPE_DIGEST_FIELDS: Readonly<Record<ApprovalScope, readonly string[]>> = {
+  'figure-plan': ['planDigest'],
+  'figure-semantic': ['semanticDigest'],
+  'figure-delivery': ['artifactDigest', 'semanticDigest', 'deliveredSvgSha256'],
+  'evidence-confirmation': ['evidenceDigest'],
+}
 
 /** 审批信封版本或内容不可用。 */
 export class ApprovalReceiptError extends Error {
@@ -142,9 +152,9 @@ function validateApprovalReceipt(value: unknown): void {
   if (typeof caseId !== 'string' || caseId.length === 0) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 缺少 caseId')
   }
-  const scope = record['scope']
-  if (typeof scope !== 'string' || !APPROVAL_SCOPES.has(scope)) {
-    throw new ApprovalReceiptError('shape-invalid', `审批 receipt 的 scope 不合法：${String(scope)}`)
+  const scope = APPROVAL_SCOPE_NAMES.find(name => name === record['scope'])
+  if (scope === undefined) {
+    throw new ApprovalReceiptError('shape-invalid', `审批 receipt 的 scope 不合法：${String(record['scope'])}`)
   }
   const decision = record['decision']
   if (decision !== 'approved' && decision !== 'rejected') {
@@ -160,22 +170,7 @@ function validateApprovalReceipt(value: unknown): void {
   if (typeof reviewedAt !== 'string' || Number.isNaN(Date.parse(reviewedAt))) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 reviewedAt 必须是 ISO 8601 时间')
   }
-  switch (scope) {
-    case 'figure-plan':
-      assertDigest(record['planDigest'], 'planDigest')
-      break
-    case 'figure-semantic':
-      assertDigest(record['semanticDigest'], 'semanticDigest')
-      break
-    case 'figure-delivery':
-      assertDigest(record['artifactDigest'], 'artifactDigest')
-      assertDigest(record['semanticDigest'], 'semanticDigest')
-      assertDigest(record['deliveredSvgSha256'], 'deliveredSvgSha256')
-      break
-    case 'evidence-confirmation':
-      assertDigest(record['evidenceDigest'], 'evidenceDigest')
-      break
-  }
+  for (const field of APPROVAL_SCOPE_DIGEST_FIELDS[scope]) assertDigest(record[field], field)
   const signature = record['signature']
   if (signature !== undefined && (typeof signature !== 'string' || !SHA256_PATTERN.test(signature))) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 signature 必须是完整 64 位摘要')
@@ -183,12 +178,30 @@ function validateApprovalReceipt(value: unknown): void {
 }
 
 /**
+ * 拒绝空签名密钥。
+ *
+ * 空密钥的 HMAC 任何调用方都能重算，签不出可防伪的 receipt；把它当配置错误拒绝，
+ * 而不是让签发与校验一起退化成无签名。
+ * @param key - 部署配置的签名密钥。
+ * @throws ApprovalReceiptError 密钥为空。
+ */
+function assertSignatureKey(key: string): void {
+  if (key.length > 0) return
+  throw new ApprovalReceiptError(
+    'signature-invalid',
+    '部署签名密钥不能为空；请配置非空密钥后再签发或校验审批 receipt',
+  )
+}
+
+/**
  * 计算审批 receipt 的部署签名。
  * @param receipt - 待签发的 receipt；`signature` 字段不参与计算。
- * @param key - 部署配置的签名密钥。
+ * @param key - 部署配置的签名密钥；必须非空。
  * @returns HMAC-SHA256 的 64 位小写十六进制。
+ * @throws ApprovalReceiptError 密钥为空。
  */
 export function approvalReceiptSignature(receipt: ApprovalReceipt, key: string): string {
+  assertSignatureKey(key)
   return createHmac('sha256', key)
     .update(canonicalJson(receipt, { exclude: ['signature'] }))
     .digest('hex')
@@ -197,8 +210,9 @@ export function approvalReceiptSignature(receipt: ApprovalReceipt, key: string):
 /**
  * 给审批 receipt 附上部署签名。
  * @param receipt - 宿主审批服务放行后构造的 receipt。
- * @param key - 部署配置的签名密钥。
+ * @param key - 部署配置的签名密钥；必须非空。
  * @returns 带 `signature` 的 receipt。
+ * @throws ApprovalReceiptError 密钥为空。
  */
 export function signApprovalReceipt(receipt: ApprovalReceipt, key: string): SignedApprovalReceipt {
   return { ...receipt, signature: approvalReceiptSignature(receipt, key) }
@@ -207,10 +221,12 @@ export function signApprovalReceipt(receipt: ApprovalReceipt, key: string): Sign
 /**
  * 校验审批 receipt 的部署签名。
  * @param receipt - 已解析的 receipt。
- * @param key - 部署配置的签名密钥。
+ * @param key - 部署配置的签名密钥；必须非空。
  * @returns 签名存在且与内容一致时为 true。
+ * @throws ApprovalReceiptError 密钥为空。
  */
 export function verifyApprovalReceiptSignature(receipt: SignedApprovalReceipt, key: string): boolean {
+  assertSignatureKey(key)
   if (receipt.signature === undefined) return false
   const actual = Buffer.from(approvalReceiptSignature(receipt, key), 'utf8')
   const declared = Buffer.from(receipt.signature, 'utf8')
@@ -293,13 +309,4 @@ function assertDigest(value: unknown, field: string): void {
 }
 
 /** verifier 需要匹配的预期摘要；与实际 receipt 的 scope 一起校验。 */
-export type ApprovalExpectation =
-  | { readonly scope: 'figure-plan'; readonly planDigest: string }
-  | { readonly scope: 'figure-semantic'; readonly semanticDigest: string }
-  | {
-    readonly scope: 'figure-delivery'
-    readonly artifactDigest: string
-    readonly semanticDigest: string
-    readonly deliveredSvgSha256: string
-  }
-  | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
+export type ApprovalExpectation = ApprovalScopeDigest

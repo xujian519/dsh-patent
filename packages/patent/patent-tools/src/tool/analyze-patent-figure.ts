@@ -20,12 +20,12 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/analyze-patent-figure
  */
 
-import { access, readFile } from 'node:fs/promises'
-import { basename, extname, resolve } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { basename, extname } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { collectPortText, dataBlock, tryParseJson } from '@deepseek-ai/dsh-patent-core'
+import { collectPortText, dataBlock, resolveConfinedPath, tryParseJson } from '@deepseek-ai/dsh-patent-core'
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import type { ModelModality } from '@deepseek-ai/dsh-llm'
 import { checkImageCapability } from '../figure/image-capability.ts'
@@ -149,9 +149,15 @@ export type FigureAnalysisResult = {
   figureFamily?: string
 }
 
+/**
+ * 附图图片大小上限：A4 300 dpi 单页扫描件约 8–12 MiB，20 MiB 留出换算余量。
+ * 超过上限的输入在读取前拒绝，避免把整份文件读进内存再送附件服务。
+ */
+const DEFAULT_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+
 /** Input for the analyze_patent_figure tool. */
 export type AnalyzePatentFigureInput = {
-  /** 附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）。 */
+  /** 附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）。 */
   image_path: string
   /** 附图编号（默认 1，用于附图说明「图N」）。 */
   figure_number?: number
@@ -177,6 +183,10 @@ export type AnalyzePatentFigureDeps = {
   saveImage?: (input: SaveImageAttachment) => Promise<ImageAttachmentRef>
   /** Working directory used to resolve a relative image_path. */
   cwd?: string
+  /** 工作区根；给出时图片路径必须留在其中，相对路径也按它解析。 */
+  workspaceRoot?: string
+  /** 附图图片大小上限（字节）；缺省 20 MiB。 */
+  imageMaxBytes?: number
   /** Label reported in the result's modelUsed field (default "provider/model" of the gated route). */
   modelUsed?: string
   /**
@@ -584,7 +594,7 @@ export function createAnalyzePatentFigureTool(deps: AnalyzePatentFigureDeps): To
     name: 'analyze_patent_figure',
     description: DESCRIPTION,
     parameters: {
-      image_path: { type: 'string', required: true, description: '附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）' },
+      image_path: { type: 'string', required: true, description: '附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）' },
       figure_number: { type: 'integer', description: '附图编号（正整数，默认 1，用于附图说明「图N」）' },
       claim_context: { type: 'string', description: '权利要求或技术方案文本（图文对齐，可显著提高组件识别准确率）' },
       invention_name: { type: 'string', description: '发明名称（用于附图说明模板，如「一种供热管道电位采集装置」）' },
@@ -655,13 +665,32 @@ export function createAnalyzePatentFigureTool(deps: AnalyzePatentFigureDeps): To
           { tool: 'analyze_patent_figure' },
         )
       }
-      const cwd = deps.cwd ?? process.cwd()
+      const root = deps.workspaceRoot ?? deps.cwd ?? process.cwd()
       const mediaType = figureMediaType(args.image_path)
-      const absPath = resolve(cwd, args.image_path)
+      // 图片路径来自模型：绝对路径与 `..` 都不能把读取带到工作区之外。
+      const absPath = resolveConfinedPath(args.image_path, root, 'image_path', message => new PatentToolError(
+        'invalid_tool_input',
+        message,
+        { tool: 'analyze_patent_figure' },
+      ))
+      let imageBytes: number
       try {
-        await access(absPath)
-      } catch {
+        const info = await stat(absPath)
+        if (!info.isFile()) {
+          throw new PatentToolError('invalid_tool_input', `附图图片不是普通文件：${args.image_path}`, { tool: 'analyze_patent_figure' })
+        }
+        imageBytes = info.size
+      } catch (error) {
+        if (error instanceof PatentToolError) throw error
         throw new PatentToolError('file_not_found', `附图图片不存在：${args.image_path}`, { tool: 'analyze_patent_figure' })
+      }
+      const imageMaxBytes = deps.imageMaxBytes ?? DEFAULT_IMAGE_MAX_BYTES
+      if (imageBytes > imageMaxBytes) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `附图图片 ${String(imageBytes)} 字节超过上限 ${String(imageMaxBytes)} 字节：${args.image_path}`,
+          { tool: 'analyze_patent_figure' },
+        )
       }
       let ref: ImageAttachmentRef
       try {

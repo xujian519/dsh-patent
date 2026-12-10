@@ -16,9 +16,11 @@ import type {
   PdirIssue,
   PdirSemantic,
   Relation,
+  SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
 import type { FigureSemanticsExtraction } from '../semantics/extract.ts'
 import { extractFigureSemantics } from '../semantics/extract.ts'
+import { addSourceRef } from './shared.ts'
 
 /** 未取得证据的对象；`kind` 与 `id` 合起来定位。 */
 export type MissingEvidenceObject = {
@@ -97,15 +99,26 @@ export function attachSpecificationEvidence(
     }
   }
 
-  const fallback = components.find(component => component.evidence.length > 0)?.evidence
-    ?? extraction.components.find(component => component.evidence.length > 0)?.evidence
-    ?? []
+  // 视图与标注没有自身证据时可以借用部件证据。本图部件证据是正常供给；本图
+  // 一个部件都没有证据时才回退到抽取结果，这种跨图借用必须记成「借用」而不能
+  // 冒充成本对象的命中。
+  const ownFallback = components.find(component => component.evidence.length > 0)
+  const extractedFallback = ownFallback === undefined
+    ? extraction.components.find(component => component.evidence.length > 0)
+    : undefined
+  const fallback = ownFallback?.evidence ?? extractedFallback?.evidence ?? []
+  const fallbackLabel = extractedFallback === undefined
+    ? undefined
+    : `抽取结果中的部件 ${String(extractedFallback.id)}`
+  const borrowIssues: PdirIssue[] = []
 
   const figures = pdir.figures.map((figure) => {
     const views = figure.views.map((view) => {
       const evidence = viewEvidence(view, figure.components, componentIndex, fallback)
       if (evidence.length === 0) {
         missing.push({ kind: 'view', id: String(view.id), label: `图 ${String(figure.number)} 视图 ${String(view.id)}` })
+      } else if (evidence === fallback && fallbackLabel !== undefined) {
+        borrowIssues.push(borrowIssue(`图 ${String(figure.number)} 视图 ${String(view.id)}`, fallbackLabel))
       }
       return { ...view, evidence: [...evidence] }
     })
@@ -117,6 +130,8 @@ export function attachSpecificationEvidence(
           id: String(annotation.id),
           label: `图 ${String(figure.number)} 标注 ${String(annotation.id)}`,
         })
+      } else if (evidence === fallback && fallbackLabel !== undefined) {
+        borrowIssues.push(borrowIssue(`图 ${String(figure.number)} 标注 ${String(annotation.id)}`, fallbackLabel))
       }
       return { ...annotation, evidence: [...evidence] }
     })
@@ -125,12 +140,53 @@ export function attachSpecificationEvidence(
 
   return {
     pdir: {
-      document: { ...pdir.document, components, relations },
+      document: { ...pdir.document, components, relations, sources: collectSources(pdir.document.sources, components, relations) },
       figures,
     },
     missing,
-    issues: extraction.issues,
+    issues: [...extraction.issues, ...borrowIssues],
   }
+}
+
+/**
+ * 构造「证据借用」提示：对象自身的原文没有命中，借用值不能读成自身证据。
+ * @param target - 借用对象（图号 + 视图/标注 id）。
+ * @param source - 证据实际来自哪个部件。
+ * @returns advisory 级 PDIR 事项。
+ */
+function borrowIssue(target: string, source: string): PdirIssue {
+  return {
+    code: 'not-assessed',
+    severity: 'advisory',
+    message: `${target} 没有自身的原文证据，借用${source}的证据；交付复核需按借用值判断`,
+  }
+}
+
+/**
+ * 收集挂回证据后的来源引用，并与编译期已登记的来源合并。
+ *
+ * 编译期收集时证据尚未挂回，说明书来源不在 `document.sources` 里；验收与重算都
+ * 按该字段判断原始证据是否可重读，因此挂回后必须补齐。
+ * @param existing - 编译期已登记的来源。
+ * @param components - 已挂回证据的部件。
+ * @param relations - 已挂回证据的关系。
+ * @returns 去重后的来源列表。
+ * @throws PdirCompileError 同一引用出现不同摘要或媒体类型时。
+ */
+function collectSources(
+  existing: readonly SourceContentRef[],
+  components: readonly Component[],
+  relations: readonly Relation[],
+): readonly SourceContentRef[] {
+  const sources = new Map<string, SourceContentRef>()
+  for (const source of existing) addSourceRef(sources, source, 'invalid-input')
+  for (const component of components) {
+    for (const evidence of component.evidence) addSourceRef(sources, evidence.sourceContent, 'invalid-input')
+  }
+  for (const relation of relations) {
+    for (const evidence of relation.evidence) addSourceRef(sources, evidence.sourceContent, 'invalid-input')
+  }
+  return [...sources.values()]
 }
 
 /** 取关系证据：两端部件与关系类别一致，无向关系允许反向。 */

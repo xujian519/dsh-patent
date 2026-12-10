@@ -677,6 +677,27 @@ describe('generate_structure_figure success', () => {
     }
   })
 
+  it('批量目录拒绝 centerlines', async () => {
+    const dir = tempDir()
+    const modelDir = join(dir, 'models')
+    mkdirSync(modelDir, { recursive: true })
+    writeModel(modelDir, 'a.step')
+    writeModel(modelDir, 'b.step')
+    try {
+      const tool = createGenerateStructureFigureTool({ render: okRenderer().render, enabled: true, outputDir: join(dir, 'figs'), cwd: dir })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'generate_structure_figure', {
+        model_path: modelDir,
+        views: ['iso'],
+        centerlines: [{ view: 'iso', from: [0, 0], to: [10, 0] }],
+      }, 's2c') as { isError: boolean; content: unknown }
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain('不支持 centerlines')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('persist_index=false 时不写索引', async () => {
     const dir = tempDir()
     const model = writeModel(dir, 'a.step')

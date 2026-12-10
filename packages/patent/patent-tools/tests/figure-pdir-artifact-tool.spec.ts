@@ -371,6 +371,27 @@ describe('build_pdir_figure_artifact tool', () => {
     }
   })
 
+  it('rejects a case directory outside the working directory', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dsh-pdir-outside-'))
+    try {
+      writeFileSync(join(root, 'figure.input.json'), JSON.stringify(FIGURE_INPUT))
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        approvals: () => approvals,
+      })
+      await expect(tool.execute({
+        action: 'build',
+        case_id: outside,
+        figure_input: 'figure.input.json',
+        semantic_receipt_ref: RECEIPT_REF,
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/案卷目录/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
   it('defaults cwd when the tool is constructed without one', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
     try {
@@ -383,6 +404,36 @@ describe('build_pdir_figure_artifact tool', () => {
         figure_input: inputPath,
       }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
       expect(prepared.ready).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a graphviz figure as not ready when no layout renderer is wired', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      const inputPath = join(root, 'flow.input.json')
+      writeFileSync(inputPath, JSON.stringify({
+        figure_number: 1,
+        figure_type: 'flowchart',
+        numerals: { a: '1', b: '2' },
+        steps: [
+          { id: 'a', label: '开始', next: ['b'] },
+          { id: 'b', label: '结束', next: [] },
+        ],
+      }))
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+      })
+      const prepared = await tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: inputPath,
+      }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
+      expect(prepared.ready).toBe(false)
+      expect(prepared.issues.join('\n')).toContain('Graphviz')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -55,6 +55,19 @@ export type RelationKind =
   | 'electrical'
   | 'message'
 
+/** `SourceContentRef.mediaType` 已发布的取值。 */
+export const SOURCE_MEDIA_TYPES = [
+  'application/json',
+  'text/plain',
+  'image/svg+xml',
+  'model/step',
+  'model/iges',
+  'application/octet-stream',
+] as const
+
+/** 可重读来源内容的媒体类型。 */
+export type SourceMediaType = (typeof SOURCE_MEDIA_TYPES)[number]
+
 /**
  * 可重读的来源内容引用。
  *
@@ -67,13 +80,7 @@ export type SourceContentRef = {
   /** 完整 SHA-256（64 位十六进制）。 */
   readonly sha256: string
   /** 内容媒体类型。 */
-  readonly mediaType:
-    | 'application/json'
-    | 'text/plain'
-    | 'image/svg+xml'
-    | 'model/step'
-    | 'model/iges'
-    | 'application/octet-stream'
+  readonly mediaType: SourceMediaType
 }
 
 /** 证据的公共字段：原文、文档摘要与可重读来源。 */

@@ -28,10 +28,27 @@ export type FigureFinding = {
   }
 }
 
+/** 已发布的评估缺口分类。 */
+export type FigureAssessmentCode =
+  | 'not-assessed'
+  | 'not-measured'
+  | 'missing-evidence'
+  | 'source-not-assessed'
+  | 'semantic-not-approved'
+  | 'annotation-geometry-missing'
+  | 'annotation-visibility-not-assessed'
+  | 'annotation-anchor-unbound'
+  /** 图型或输入不受支持；由期望清单从 PDIR 事项透传。 */
+  | 'unsupported'
+  /** 宿主缺少该检查所需的能力；由期望清单从 PDIR 事项透传。 */
+  | 'missing-capability'
+  /** 输入不满足检查前提；由期望清单从 PDIR 事项透传。 */
+  | 'invalid-input'
+
 /** 检查未能形成发现时的结构化原因（如输入不支持、缺少能力）。 */
 export type FigureAssessmentIssue = {
-  /** 封闭错误码；完整联合由具体检查模块定义。 */
-  readonly code: string
+  /** 封闭错误码；消费方按判别符分支。 */
+  readonly code: FigureAssessmentCode
   /** 产生该事项的检查标识。 */
   readonly check: string
   readonly message: string

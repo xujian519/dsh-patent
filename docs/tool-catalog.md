@@ -3732,7 +3732,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
   "properties": {
     "image_path": {
       "type": "string",
-      "description": "附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）"
+      "description": "附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）"
     },
     "figure_number": {
       "type": "integer",
@@ -4300,10 +4300,88 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
                 "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面标号一致）"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "组件名称（analyze_patent_figure 的输出可原样带入）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "figureNumber": {
+            "type": "integer",
+            "description": "附图编号（analyze_patent_figure 的输出可原样带入）"
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "分析图片路径（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureType": {
+            "type": "string",
+            "description": "附图类型（analyze_patent_figure 的输出可原样带入）"
+          },
+          "overallDescription": {
+            "type": "string",
+            "description": "附图整体描述（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureDescription": {
+            "type": "string",
+            "description": "附图说明文字（analyze_patent_figure 的输出可原样带入）"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "分类置信度（analyze_patent_figure 的输出可原样带入）"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "分析警告（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelUsed": {
+            "type": "string",
+            "description": "实际使用的模型标识（analyze_patent_figure 的输出可原样带入）"
+          },
+          "drawingStatus": {
+            "type": "string",
+            "description": "读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）"
+          },
+          "connections": {
+            "type": "array",
+            "description": "组件间连接关系（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }
@@ -6237,7 +6315,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 线宽与线型：line_width_mm 取 GB/T 4457.4 线宽系列之一改写可见线线宽，hidden_line_style="dashed" 把隐藏线画成虚线；缺省两者都不改写，输出与 FreeCAD 原始投影一致（hidden_line_style 省略时取部署配置 figureHiddenLineStyle，未配置则为 solid）。
 
-中心线：centerlines 传 [{view, from:[x,y], to:[x,y]}]，按视图 SVG 自身坐标（毫米，与结果里 manifest 的 bbox 同帧）画细点划线，如轴类件的轴线；坐标可用首次生成返回的 assembly.viewBounds 与 manifest.bbox 定位。中心线在轮廓之上绘制，并随落版一起缩放。
+中心线：centerlines 传 [{view, from:[x,y], to:[x,y]}]，按视图 SVG 自身坐标（毫米，原点在该视图画面左下角，与结果里 assembly.viewBounds 的投影占位同帧；不是 manifest 的模型 bbox）画细点划线，如轴类件的轴线；坐标可用首次生成返回的 assembly.viewBounds 定位。中心线在轮廓之上绘制，并随落版一起缩放。
 
 件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。
 
@@ -6249,7 +6327,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 局部放大：details 传 [{base, center:[x,y,z], radius_mm, scale?, reference?}]，把 base 视图上以模型坐标 center 为圆心、radius_mm 为半径的圆形区域按 scale（缺省 2）放大成一张独立视图（fig{N}_detail{M}.svg），并在 base 视图上画出该窗口的圆与标号。窗口按模型坐标给出，故与视图朝向、投影比例无关；base 必须是本次 views 里的视图，放大视图随 paths/manifest 一并返回（manifest 里该视图带 kind="detail" 与 base/center3d/radiusMm/scale/reference）。
 
-批量：model_path 传目录时，对目录内每个受支持模型各出一图，图号自 figure_number 起递增；批量模式不支持 callouts（件号 3D 锚点仅对单个模型有效），多个零件要合成一张图时改用 model_paths。
+批量：model_path 传目录时，对目录内每个受支持模型各出一图，图号自 figure_number 起递增；批量模式不支持 callouts、details 与 centerlines（件号锚点、放大窗口是模型专属坐标，中心线是视图坐标，套到目录内每张图都会落错位置），多个零件要合成一张图时改用 model_paths。
 
 产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 图号证据，文字转路径后仍可供成文门禁核验；fit_to_page=false 不写这枚证据。
 
@@ -6321,7 +6399,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "centerlines": {
       "type": "array",
-      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合",
+      "description": "视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合；目录批量不支持",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -8148,10 +8226,88 @@ passed 只表示已运行的确定性规则未发现 error，不表示符合专�
                 "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面标号一致）"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "组件名称（analyze_patent_figure 的输出可原样带入）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "figureNumber": {
+            "type": "integer",
+            "description": "附图编号（analyze_patent_figure 的输出可原样带入）"
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "分析图片路径（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureType": {
+            "type": "string",
+            "description": "附图类型（analyze_patent_figure 的输出可原样带入）"
+          },
+          "overallDescription": {
+            "type": "string",
+            "description": "附图整体描述（analyze_patent_figure 的输出可原样带入）"
+          },
+          "figureDescription": {
+            "type": "string",
+            "description": "附图说明文字（analyze_patent_figure 的输出可原样带入）"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "分类置信度（analyze_patent_figure 的输出可原样带入）"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "分析警告（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modelUsed": {
+            "type": "string",
+            "description": "实际使用的模型标识（analyze_patent_figure 的输出可原样带入）"
+          },
+          "drawingStatus": {
+            "type": "string",
+            "description": "读图提案或已落版几何（analyze_patent_figure 的输出可原样带入）"
+          },
+          "connections": {
+            "type": "array",
+            "description": "组件间连接关系（analyze_patent_figure 的输出可原样带入）",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }

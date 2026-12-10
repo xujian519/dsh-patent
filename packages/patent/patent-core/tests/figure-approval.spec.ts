@@ -131,4 +131,11 @@ describe('approval receipts', () => {
     }).toThrow(/签名/)
     expect(verifyApprovalReceiptSignature(signed, 'other-key')).toBe(false)
   })
+
+  it('rejects an empty deployment key instead of signing with it', () => {
+    expect(() => approvalReceiptSignature(receipt(), '')).toThrow(/密钥不能为空/)
+    expect(() => signApprovalReceipt(receipt(), '')).toThrow(/密钥不能为空/)
+    expect(() => verifyApprovalReceiptSignature(receipt(), '')).toThrow(/密钥不能为空/)
+    expect(() => verifyApprovalReceiptSignature(signApprovalReceipt(receipt(), 'key'), '')).toThrow(/密钥不能为空/)
+  })
 })

@@ -630,6 +630,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('imageModel', wiring.imageModel),
     ...defined('gateModel', wiring.gateModel),
     ...(attachments === undefined ? {} : { saveImage: input => attachments.saveImage(input) }),
+    ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
     ...defined('resolveImageInputModalities', wiring.resolveImageInputModalitiesFor),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
     // 两步分析引擎在组合点按 Config 选择注入；缺省 single 由工具内部构造默认单步引擎。

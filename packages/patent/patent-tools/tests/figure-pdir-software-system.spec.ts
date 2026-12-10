@@ -376,6 +376,18 @@ describe('软件与系统图型 payload', () => {
     )
   })
 
+  it('rejects a hierarchy whose components form a cycle away from the root', () => {
+    const { result } = roundTrip(SYSTEM_HIERARCHY_PLUGIN, HIERARCHY_INPUT)
+    const document = documentOf(result)
+    const cyclic = {
+      ...document,
+      components: document.components.map(component => component.id === 'system'
+        ? { ...component, parent: 'cpu' as ComponentId }
+        : component),
+    }
+    expect(() => SYSTEM_HIERARCHY_PLUGIN.projectLegacy(result.figure, cyclic)).toThrow(/连到根|循环/u)
+  })
+
   it('compiles sequence messages and layout hints', () => {
     const { result, projected } = roundTrip(SOFTWARE_SEQUENCE_PLUGIN, SEQUENCE_INPUT)
     expect(result.figure.views[0]?.name).toBe('时序图')

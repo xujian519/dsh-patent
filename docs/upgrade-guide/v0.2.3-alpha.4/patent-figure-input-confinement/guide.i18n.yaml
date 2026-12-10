@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/patent-figure-input-confinement/guide.md
+/:
+  en: 3515c23549f38b1d
+  zh: 38c746f4ef3c8d41
+/figure-inputs-stay-inside-their-declared-roots:
+  en: 8155e7b480fe31d9
+  zh: a5c334a5f189b652
+/figure-inputs-stay-inside-their-declared-roots/change:
+  en: 444f009d815c7e3a
+  zh: 6e7b6ea699f31ca7
+/figure-inputs-stay-inside-their-declared-roots/migration:
+  en: 02d931fc1281145a
+  zh: a81355a3666259f4

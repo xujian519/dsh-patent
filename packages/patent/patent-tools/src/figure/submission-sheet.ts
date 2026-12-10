@@ -27,6 +27,7 @@ import {
   indentSvgFragment,
   MAX_PAGE_SCALE,
   measureCharHeightMm,
+  MIN_SHEET_SCALE,
   parseDrawingSvg,
   resolveCaptionSizes,
   scaleFigureSize,
@@ -36,9 +37,6 @@ import { captionMetadataElement, stripCaptionMetadata } from './svg-caption-meta
 
 /** 一页最多拼两幅：真实附图页的纵向空间只容得下两幅可辨的图形。 */
 export const MAX_FIGURES_PER_SHEET = 2
-
-/** 单幅缩小到该比例以下时提示图面细节多半不可辨（放大不受此限）。 */
-const MIN_SHEET_SCALE = 0.25
 
 /** 摘要附图版心宽（毫米）：《专利审查指南》第二部分第二章 2.4 的 40×60 毫米。 */
 export const ABSTRACT_FIGURE_WIDTH_MM = 40

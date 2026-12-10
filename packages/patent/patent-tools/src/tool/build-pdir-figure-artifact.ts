@@ -279,15 +279,18 @@ async function resolveBuildTargets(input: {
   readonly figureNumber: number
   readonly caseStyleFile: string | undefined
 }): Promise<BuildTargets> {
-  const style = input.deps.config === undefined
-    ? resolveDrawingStyle({ office: input.office, typeId: input.typeId })
-    : await resolveConfiguredFigureStyle({
+  let style: ReturnType<typeof resolveDrawingStyle>
+  if (input.deps.config === undefined) {
+    style = resolveDrawingStyle({ office: input.office, typeId: input.typeId })
+  } else {
+    style = await resolveConfiguredFigureStyle({
       config: input.deps.config,
       workspaceRoot: input.deps.workspaceRoot,
       office: input.office,
       typeId: input.typeId,
       ...(input.caseStyleFile === undefined ? {} : { caseStyleFile: input.caseStyleFile }),
     })
+  }
   const outputDir = input.args.output_dir === undefined
     ? resolveFigureWriteDir(input.deps, input.cwd, input.args.case_id, 'build_pdir_figure_artifact')
     : resolveConfinedPath(input.args.output_dir, input.cwd, '输出目录', message => new PatentToolError(

@@ -439,18 +439,25 @@ function figureFormChecks(
   }))
   const blocking = mapped.filter(finding => finding.severity === 'blocking').length
   const advisory = mapped.length - blocking
-  const deliveryReview: FigureCheckReport = reviewed
-    ? {
+  let summary = '交付复核无阻断项。'
+  if (blocking > 0 && advisory > 0) {
+    summary = `交付复核有 ${String(blocking)} 条阻断项、${String(advisory)} 条提示。`
+  } else if (blocking > 0) {
+    summary = `交付复核有 ${String(blocking)} 条阻断项。`
+  } else if (advisory > 0) {
+    summary = `交付复核无阻断项，${String(advisory)} 条提示。`
+  }
+  let deliveryReview: FigureCheckReport
+  if (reviewed) {
+    deliveryReview = {
       status: blocking > 0 ? 'failed' : 'passed',
       findings: mapped,
       assessmentIssues: [],
-      summary: blocking > 0
-        ? `交付复核有 ${String(blocking)} 条阻断项${advisory > 0 ? `、${String(advisory)} 条提示` : ''}。`
-        : advisory > 0
-          ? `交付复核无阻断项，${String(advisory)} 条提示。`
-          : '交付复核无阻断项。',
+      summary,
     }
-    : notAssessedCheckReport('delivery-review', '本次复核未启用交付复核。')
+  } else {
+    deliveryReview = notAssessedCheckReport('delivery-review', '本次复核未启用交付复核。')
+  }
   return {
     deliveryReview,
     compliance: notAssessedCheckReport(

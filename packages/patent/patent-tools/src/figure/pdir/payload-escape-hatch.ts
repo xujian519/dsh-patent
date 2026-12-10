@@ -7,19 +7,9 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/payload-escape-hatch
  */
 
-import type { SourceContentRef } from '@deepseek-ai/dsh-patent-core'
+import { SOURCE_MEDIA_TYPES } from '@deepseek-ai/dsh-patent-core'
 import { DIAGRAM_TEMPLATE_NAMES } from '../dot-builder.ts'
 import type { FigureTypePayloadSchema } from '../pdir.ts'
-
-/** 可重读来源内容允许的媒体类型；与 `SourceContentRef.mediaType` 同步。 */
-const SOURCE_MEDIA_TYPES = ([
-  'application/json',
-  'text/plain',
-  'image/svg+xml',
-  'model/step',
-  'model/iges',
-  'application/octet-stream',
-] as const) satisfies readonly SourceContentRef['mediaType'][]
 
 const SOURCE_CONTENT_SCHEMA: FigureTypePayloadSchema = {
   type: 'object',

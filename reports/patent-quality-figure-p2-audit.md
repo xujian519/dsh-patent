@@ -4,24 +4,24 @@
 
 ## 2026-12-10 修复批次
 
-本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。第 6 组已修 S6-1、S6-2、S6-4：图号来源合并、序号与量值不再误认成标号、全角图号归一；S6-3 的三个 state 键是工具参数而不是工作流上游产出，补齐需要跨阶段数据流设计。
+本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。第 6 组已修 S6-1、S6-2、S6-4：图号来源合并、序号与量值不再误认成标号、全角图号归一；S6-3 的三个 state 键是工具参数而不是工作流上游产出，补齐需要跨阶段数据流设计。第 7 组已修 W2-S4-003、W2-S4-004、W2-S4-005、W2-S4-009、W2-S4-010：评估错误码改为封闭联合、空审批密钥拒绝签发与校验、两包 README 补证据链章节、媒体类型由 `pdir.ts` 单一定义（`artifact.ts` 与 payload schema 同读）、scope 与摘要字段由一张表派生；S4-08 回源后判为设计内分工（`chain` 不进 `artifactDigest`），不再列为缺陷。
 
 ## 结论
 
-66 个附图相关工作项：**46 条仍开放、19 条已修、1 条不可复现**。
+66 个附图相关工作项：**49 条已修、14 条仍开放、3 条不可复现**。
 
-已修的 19 条集中在 Wave 4 的具名 S 系列（#1117、#1121、#1122、#1125、#1126、#1128、#1142）与 Wave 2 的判据同源批次（#1110）。仍开放的条目里，价值最高的是「声称通过但证据不成立」这一类：PDIR 的 `ready` 不预言可交付、`checkedSvgSha256` 填了未发生的复核、视图/标注证据用案件级回退冒充命中、`spec-link` 之外的三处状态语义。
+已修的 49 条分布在 Wave 4 的具名 S 系列（#1117、#1121、#1122、#1125、#1126、#1128、#1142）、Wave 2 的判据同源批次（#1110）与本分支的七组修复。仍开放的 14 条需要产品裁决或跨模块设计：布局规模阈值、空证据是否阻断交付（S5-03、S5-06），锚点可见性、移动标注重跑放置与画布覆盖口径（S2-1、S2-5、S2-11），文字比例统一（S2-3、S2-4），Graphviz 失败分类（S2-6），显式图型与 panels 的输入语义（S5-2、S5-4、S5-7），`figureInputSha256` 的读取方（S5-6），空分析结果与合成说明（S5-10），以及说明书三键的跨阶段数据流（S6-3）。
 
 ## 汇总
 
 | 组 | 条数 | fixed | open | stale |
 |---|---:|---:|---:|---:|
-| W2 契约与类型（带 ID） | 5 | 0 | 5 | 0 |
-| W4 figure 契约与检查（带 ID） | 14 | 11 | 3 | 0 |
-| W5 S1 PDIR 与 figure 外围 | 10 | 0 | 10 | 0 |
-| W5 S2/S3 solver、annotation、render-check | 19 | 5 | 13 | 1 |
-| W5 S5/S6 生成工具与说明书 | 18 | 3 | 15 | 0 |
-| **合计** | **66** | **19** | **46** | **1** |
+| W2 契约与类型（带 ID） | 5 | 5 | 0 | 0 |
+| W4 figure 契约与检查（带 ID） | 14 | 11 | 2 | 1 |
+| W5 S1 PDIR 与 figure 外围 | 10 | 10 | 0 | 0 |
+| W5 S2/S3 solver、annotation、render-check | 19 | 11 | 6 | 2 |
+| W5 S5/S6 生成工具与说明书 | 18 | 12 | 6 | 0 |
+| **合计** | **66** | **49** | **14** | **3** |
 
 W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其源码项同条，已并入源码项的结论，不另计。
 
@@ -29,11 +29,11 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 
 | 编号 | 条目 | 当前定位 | 结论 | 证据 |
 |---|---|---|---|---|
-| W2-S4-003 | `FigureAssessmentIssue.code` 是裸 `string` | `patent-core/src/figure/status.ts:34` | open | 错误分类不可穷举，消费方无法按判别符分支 |
-| W2-S4-004 | 审批签名接受空密钥 | `patent-core/src/figure/approval.ts:191-217` | open | `signApprovalReceipt`/`verifyApprovalReceiptSignature` 不拒绝空 key；工具层由 W1-20 的 `setup_required` 兜底，库函数本身仍可被误用 |
-| W2-S4-005 | README 无 figure 证据链章节 | `patent-core/README.md`、`patent-tools/README.md` | open | 两包 README 均无证据链/复核流程章节 |
-| W2-S4-009 | 媒体类型两处定义 | `patent-core/src/figure/pdir.ts:70-77`、`figure/artifact.ts:22-30` | open | 值集已一致（6 值），但类型联合与运行时 `ReadonlySet` 各存一份，改一处不会触发另一处 |
-| W2-S4-010 | scope 到摘要字段的映射四份 | `patent-core/src/figure/approval.ts:34-44, 145-180, 295-305` | open | 声明、校验、预期摘要与 switch 分支各自列出同一组 scope |
+| W2-S4-003 | `FigureAssessmentIssue.code` 是裸 `string` | `patent-core/src/figure/status.ts:31-45` | fixed | 新增封闭联合 `FigureAssessmentCode`，八个既有取值逐个列入；消费方可按判别符分支 |
+| W2-S4-004 | 审批签名接受空密钥 | `patent-core/src/figure/approval.ts:185-236` | fixed | 签名、签发与校验共用 `assertSignatureKey`，空密钥抛 `signature-invalid`；校验先于「无签名返回 false」，空密钥不会静默降级 |
+| W2-S4-005 | README 无 figure 证据链章节 | `patent-core/README.md`、`patent-tools/README.md` | fixed | `patent-core` 增加记录与摘要重算规则，`patent-tools` 增加五步交付链与门禁口径 |
+| W2-S4-009 | 媒体类型两处定义 | `patent-core/src/figure/pdir.ts:58-83` | fixed | `SOURCE_MEDIA_TYPES` 只在 `pdir.ts` 定义并派生 `SourceMediaType`；`artifact.ts` 的运行时校验与 `patent-tools` 的 payload schema 都读同一份，类型从 6 值联合派生 |
+| W2-S4-010 | scope 到摘要字段的映射四份 | `patent-core/src/figure/approval.ts:15-45, 89-95` | fixed | scope 名数组派生 `ApprovalScope`，`ApprovalScopeDigest` 由 receipt 与校验期望共用，校验按 scope→摘要字段表遍历，不再有 switch 副本 |
 
 ## W4 figure 契约与检查
 
@@ -46,7 +46,7 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 | S4-05 | `style.types` 键不校验图型 id | `figure/` 体例校验 | fixed | 已按体例图型 id 校验（#1117） |
 | S4-06 | 附图索引不校验嵌套元素 | `tool/build-patent-figure-index.ts` 等 | fixed | 嵌套元素校验（#1122） |
 | S4-07 | `svg-viewport` 正则命中 `stroke-width` | `figure/` 视口解析 | fixed | 属性正则已收窄（#1117） |
-| S4-08 | v1 摘要组合双写 | `patent-core/src/figure/artifact.ts:73-92` | open | `digests` 与 `chain` 的摘要集合仍有重叠语义，未做单一组合点 |
+| S4-08 | v1 摘要组合双写 | `patent-core/src/figure/artifact.ts:63-83` | stale | 复核后是设计内分工：`artifactDigest` 明确排除 `chain`（`recomputeDrawingArtifactDigest` 与 `recomputeLegacyArtifactDigest` 都不读链），追加链只换 `chain` 并保持摘要；两版本的重算函数共用 `environmentDigest` 与 `engineDigestInput`，未找到同一事实的两份来源 |
 | S5-01 | 括号剥离吞掉 `(RS485)` | `figure/` 标号解析 | fixed | 只剥生成侧括号（#1128） |
 | S5-02 | 标号按子串首命中 | `figure/` 标号匹配 | fixed | 改为最长命中（#1121） |
 | S5-03 | 布局入口无规模分档 | `figure/solver/providers/graphviz.ts` | open | 无节点/边上限或引擎切换，800 节点仍同步卡死；属产品裁决 |
@@ -58,16 +58,16 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 
 | 编号 | 条目 | 当前定位 | 结论 | 证据 |
 |---|---|---|---|---|
-| S1-1 | `ready` 不预言可交付 | `pdir/artifact-build.ts:236-250`；`tool/build-pdir-figure-artifact.ts:327` | open | `mechanical.structure` 无布局 provider、无 Graphviz 来源，prepare 仍 `ready: true`，build 必抛「没有 PDIR 求解器」 |
-| S1-2 | 证据供给不更新 `document.sources` | `pdir/evidence-supply.ts:133-136`；`pdir/compile.ts:314-334` | open | 只返回 components/relations，`document.sources` 不含说明书来源 |
-| S1-3 | `mechanical.structure` 视图 id 不去重 | `pdir/electrical-mechanical.ts:764-767, 847-862` | open | `views: ['front','front']` 生成两个同 id 视图，编译期无重复校验 |
-| S1-4 | 制品层裸 map 不接受类型别名 | `pdir/artifact-build.ts:236,359-360`；`solver/providers/index.ts:41-50` | open | `layoutProviderFor`/`graphvizLayoutSourceFor`/`drawingTypeDefaults` 只认规范 id；库输入传别名走「没有求解器」 |
-| S1-5 | 库边界 `sourceRef`/`filename` 未限根 | `pdir/artifact-build.ts:288-291` | open | 库函数直接 `join(caseDir, sourceRef)`；限根只在工具层 |
-| S1-6 | hierarchy 环上节点被静默丢弃 | `pdir/software-system.ts:486-503` | open | `childrenOf(undefined)` 只遍历连根节点，成环组件永不被访问且不报错；该投影目前只有往返测试消费 |
-| S1-7 | `delivery-review` 的 `advisory` 无执行者 | `review/figure-findings.ts:94-99, 108-131` | open | `DELIVERY_CHECK_RULES` 固定全部 `warning`，不读 `evidence.advisory` |
-| S1-8 | 验收记录不含交付/合规结论 | `figure/acceptance.ts:87-102, 115-123` | open | 验收 `checks` 只有五项 FigureChecks，无交付复核与合规核算字段 |
-| S1-9 | 视图/标注证据用案件级回退冒充命中 | `pdir/evidence-supply.ts:161-173, 176-193` | open | 找不到目标时返回 case 级 `fallback` 并写入 `evidence`，不标 borrowed |
-| S1-10 | `chain.checkedSvgSha256` 填了未发生的复核 | `pdir/artifact-build.ts:327` | open | build 路径从不调用 `checkFigureRendering`，却把 checked 与 delivered 写成同一摘要 |
+| S1-1 | `ready` 不预言可交付 | `pdir/artifact-build.ts`、`tool/build-pdir-figure-artifact.ts` | fixed | prepare 先解析求解能力，无 PDIR 求解器或 Graphviz 缺宿主渲染器时 `ready: false` 并在 `issues` 说明原因 |
+| S1-2 | 证据供给不更新 `document.sources` | `pdir/evidence-supply.ts` | fixed | 挂回说明书证据时合并到 `document.sources`；同一引用出现不同摘要或媒体类型仍 fail loud |
+| S1-3 | `mechanical.structure` 视图 id 不去重 | `pdir/electrical-mechanical.ts` | fixed | 重复视图名报 `invalid_tool_input`，不再编译出同 id 视图 |
+| S1-4 | 制品层裸 map 不接受类型别名 | `pdir/artifact-build.ts`、`solver/providers/index.ts` | fixed | `preparePdirFigure` 用 `resolveDrawingType` 归一图型别名，与编译使用同一规范 id |
+| S1-5 | 库边界 `sourceRef`/`filename` 未限根 | `pdir/artifact-build.ts` | fixed | `confinement` 把说明书来源与交付文件名限制在各自根目录内，越界报 `invalid_tool_input` |
+| S1-6 | hierarchy 环上节点被静默丢弃 | `pdir/software-system.ts` | fixed | 连不到根节点的组件报 `invalid-pdir`，不再投影成空树 |
+| S1-7 | `delivery-review` 的 `advisory` 无执行者 | `review/figure-findings.ts` | fixed | `DELIVERY_CHECK_RULES` 阻断项记 `error`，`FigureCheckEvidence.advisory` 的执行结果降为 `info` |
+| S1-8 | 验收记录不含交付/合规结论 | `figure/acceptance.ts`、`tool/verify-patent-figure.ts` | fixed | `FigureChecks` 增加可选 `deliveryReview` 与 `compliance`；工具写盘时两者必写，未提供证据记 `not_assessed` |
+| S1-9 | 视图/标注证据用案件级回退冒充命中 | `pdir/evidence-supply.ts` | fixed | 跨图回退保留但记 `advisory` 借用事项，不再冒充对象自身的原文命中 |
+| S1-10 | `chain.checkedSvgSha256` 填了未发生的复核 | `pdir/artifact-build.ts` | fixed | 写出 v2 artifact 前实跑 `checkFigureRendering`，`checkedSvgSha256` 指向真正被复核的字节 |
 
 ## W5 S2/S3 solver、annotation、render-check
 
@@ -101,13 +101,13 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 | S5-2 | 显式 `figure_type` 时多余结构输入不拒不用 | `tool/generate-patent-figure.ts:386-397` | open | `figure_type ?? inferFigureType(input)`，其余结构输入原样保留 |
 | S5-3 | `figure_family` 读索引字段抛裸 `TypeError` | `figure/index-store.ts:84-85` | fixed | `validateEntry` 要求 `figureFamily` 缺省或为字符串 |
 | S5-4 | panels 参数校验先于标号分配 | `tool/figure-panels.ts:61-79` | open | `assertPanelInput` 仍在分配前；错误类型已统一，原「类型不同」不成立 |
-| S5-5 | `build-pdir` 案号绝对路径放行 | `patent-core/src/paths.ts:130-131`；`tool/build-pdir-figure-artifact.ts:164-180` | open | 无 workRoot 时 `isAbsolute(caseId)` 直接返回该路径，`resolveCase` 无包含性校验 |
+| S5-5 | `build-pdir` 案号绝对路径放行 | `tool/build-pdir-figure-artifact.ts` | fixed | `resolveCase` 把解析后的目录限制在工作目录或 `workbenchCaseRoot` 内，越界报 `invalid_tool_input` |
 | S5-6 | `figureInputSha256` 无读取方 | `tool/generate-patent-figure.ts:286, 667` | open | 只写入结果与 schema，源码与测试均无读取 |
 | S5-7 | panels 无法进 PDIR 通路 | `tool/figure-panels.ts:295-343` | open | 合并不写 `figN.figure-input.json`，`build_pdir` 只接受单图 JSON |
 | S5-8 | 四视图只返回最后一个 `layout` | `tool/generate-structure-figure.ts:238, 287, 495` | fixed | 改为 `layouts` 数组逐项输出 |
 | S5-9 | 批量结构图放行 centerlines | `tool/structure-render.ts:126-130`；`generate-structure-figure.ts:154, 179` | fixed | 目录批量与 `callouts`/`details` 一样拒绝 `centerlines`，描述同步 |
 | S5-10 | `analyze` 空 JSON 零警告 + 合成附图说明 | `tool/analyze-patent-figure.ts:480-500` | open | `{}` 可解析即无警告，空描述时调用 `buildFigureDescription` 合成 |
-| S5-11 | `image_path` 无工作区约束/大小上限 | `tool/analyze-patent-figure.ts:659-664` | open | `resolve(cwd, image_path)` 接受绝对路径，读取前无 stat/上限 |
+| S5-11 | `image_path` 无工作区约束/大小上限 | `tool/analyze-patent-figure.ts` | fixed | 相对 `sandboxPolicy.workspaceRoot`（缺省 `cwd`）解析并限根；非普通文件与超过 20 MiB 都拒绝 |
 | S5-12 | 件号无词法/唯一性校验 | `tool/figure-input.ts:692-724`；`figure/dot-builder.ts:225-228` | fixed | 键与值按 1–4 位纯数字或字母前缀校验，同号重复占用被拒绝 |
 | S5-13 | `centerlines` 文档与帧事实相反 | `generate-structure-figure.ts:142` | fixed | 说明改为视图 SVG 自身坐标（与 `assembly.viewBounds` 同帧，不是 manifest 的模型 bbox） |
 | S5-14 | `figure-schemas` 窄化 | `tool/internal/figure-schemas.ts:42-110` | fixed | 接受 `analyze_patent_figure` 的完整输出（组件名称/类型/描述、连接、置信度等），调用方不必手工裁剪 |
@@ -131,6 +131,6 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 
 ## 复核局限
 
-- 结论来自静态阅读与定向 grep，没有逐条运行复现；S4-08 与 W2-S4-009 的「双写/两份定义」按代码结构判定，置信度低于其余条目。
+- 结论来自静态阅读与定向 grep，没有逐条运行复现；本轮已回源核查 S4-08 与 W2-S4-009，其余条目的置信度仍低于运行复现。
 - S1-6 的受影响投影目前无生产调用方，影响限于往返测试与未来复用。
 - 复核基线不含未合并的 #1135。

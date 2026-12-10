@@ -604,6 +604,14 @@ async function runSpecCheck(input: DefectInput): Promise<GateOutcome> {
   return { gate: 'spec-check', status, findings: readSpecFindings(out['spec_check_violations']) }
 }
 
+/** 把 figure-consistency 的原始状态映射到语料评分口径。 */
+function mapFigureStatus(rawStatus: unknown): GateStatus {
+  if (rawStatus === 'passed' || rawStatus === 'failed') return 'assessed'
+  if (rawStatus === 'not_assessed') return 'not_assessed'
+  if (rawStatus === 'not_applicable') return 'not_applicable'
+  return 'degraded'
+}
+
 /** 运行 `FigureConsistencyHandler`，只投影该 handler 读取的键。 */
 async function runFigureConsistency(input: DefectInput): Promise<GateOutcome> {
   const state: Record<string, unknown> = { specification: input.specification }
@@ -614,12 +622,7 @@ async function runFigureConsistency(input: DefectInput): Promise<GateOutcome> {
   const out = await new FigureConsistencyHandler({
     loadTables: () => Promise.resolve({ entries: tables }),
   }).execute({ state })
-  const rawStatus = out['figure_consistency_status']
-  const status: GateStatus = rawStatus === 'passed' || rawStatus === 'failed'
-    ? 'assessed'
-    : rawStatus === 'not_assessed'
-      ? 'not_assessed'
-      : rawStatus === 'not_applicable' ? 'not_applicable' : 'degraded'
+  const status = mapFigureStatus(out['figure_consistency_status'])
   return { gate: 'figure-consistency', status, findings: readFigureFindings(out['figure_consistency_findings']) }
 }
 

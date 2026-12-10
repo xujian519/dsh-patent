@@ -312,13 +312,16 @@ function compactCoverage(coverage: FigureConsistencyCoverage): string {
   return `正文引用覆盖：${refs.length === 0 ? '无可覆盖图号' : `${refs.join('、')}${more}`}`
 }
 
+/** 覆盖段标题：不适用与未评估各自独立，其余按完整/部分区分。 */
+function coverageHeader(status: FigureConsistencyCoverage['status']): string {
+  if (status === 'not_applicable') return '正文引用覆盖：不适用。'
+  if (status === 'not_assessed') return '正文引用覆盖：未评估。'
+  return `正文引用覆盖（${status === 'complete' ? '完整' : '部分'}）：`
+}
+
 /** 渲染覆盖段；不带 severity 前缀，最多列 20 张图。 */
 function renderCoverageSegment(coverage: FigureConsistencyCoverage): string {
-  const header = coverage.status === 'not_applicable'
-    ? '正文引用覆盖：不适用。'
-    : coverage.status === 'not_assessed'
-      ? '正文引用覆盖：未评估。'
-      : `正文引用覆盖（${coverage.status === 'complete' ? '完整' : '部分'}）：`
+  const header = coverageHeader(coverage.status)
   const lines = [header]
   if (coverage.status === 'not_applicable' || coverage.status === 'not_assessed') {
     for (const limitation of coverage.limitations) lines.push(`- 限制：${limitation}`)

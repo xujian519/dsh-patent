@@ -301,7 +301,7 @@
 | W6-S11-03 | `patent-workflow/src/workflow-store.ts:209-278` | 持久化契约 | `parseWorkflowRunResult` 不读 `planId`，载入即丢 | P1 | S | fixed（W6） |
 | W6-S11-04 | `patent-teams/src/event-types.ts:62,87` | 持久化契约 | 落盘事件 `status` 声明为裸 `string`（同包已有闭集），增删状态值不改 digest、不触发登记 | P1 | S/M | fixed（W2） |
 | W6-S12-02 | `snapshots/session/patent-oa-chain/` | 回归基线 | 「暂停记录不被 recap 覆盖」在语料里零落点 | P1 | M | fixed（W3；前提消失：recap 工具已移除） |
-| W6-S12-03 | `snapshots/session/patent-oa-chain/cordis.yml` | 组合同源 | 审批门只钉「开关关闭」一侧，出厂 `approveStageGates: true` 形态零覆盖 | P1 | M | open · W3-22 |
+| W6-S12-03 | `snapshots/session/patent-oa-chain/cordis.yml` | 组合同源 | 审批门只钉「开关关闭」一侧，出厂 `approveStageGates: true` 形态零覆盖 | P1 | M | fixed（W3，新增 `patent-oa-approval` 快照） |
 | W6-S12-04 | `snapshots/session/patent-oa-response/session.v4.jsonl:22` | 门禁语义 | recap 由模型自报「已人工确认」把审批门判完成，被钉成期望 | P1 | S/M | fixed（2026-12-09 移除 recap 工具） |
 
 另修 P1：
@@ -315,7 +315,7 @@
 | ID | 位置 | 类别 | 症状 | 级别 | 工作量 | 状态 |
 |---|---|---|---|---|---|---|
 | W7-01 | `patent-tools/src/tool/patent-flexible-plan.ts:247`；`patent-core/src/persist-utils.ts:115-117` | 路径穿越（P0 修复残留） | `flexible_plan` 的计划存储不接收 `workRoot`；且 `JsonFileStore.save` 先 `mkdir` 再校验 id，逃逸案号会在案卷根外建目录（随后文件名被拒，无内容写入） | P1 | S | fixed（W7） |
-| W7-02 | `patent-tools/src/figure/solver/providers/common.ts:270-278` | 功能缺口（P0 关闭口径） | 外观设计 PDIR 的 P0（W5-S2-01）以「prepare 阶段拒绝 appearance」关闭，`raw` 图元仍只映射外框；「恢复外观设计 PDIR 通路」未单独登记 | P1 | M | open · W2-34 |
+| W7-02 | `patent-tools/src/figure/solver/providers/common.ts:270-278` | 功能缺口（P0 关闭口径） | 外观设计 PDIR 的 P0（W5-S2-01）以「prepare 阶段拒绝 appearance」关闭，`raw` 图元仍只映射外框；「恢复外观设计 PDIR 通路」未单独登记 | P1 | M | fixed（W2-34，接受 raw 原样嵌入；`figure-pdir-artifact-build.spec.ts` 断言片段进入成品 SVG） |
 | W7-03 | `patent-rule/src/index.ts:407`；`patent-core/tests/atoms-notice.spec.ts:139`；`patent-filing/tests/delivery-verification.spec.ts:287` | 门禁红 | `pnpm run lint` 报 3 处 `no-unsafe-assignment`：`Object()` 读取未知入参、`expect.any/stringContaining` 进入对象字面量 | P0 | S | fixed（W7） |
 | W7-04 | `docs/patent-mode-design.md:68` | 文档漂移（W6-S10-001 残留） | §2.2 复用清单仍把 officecli 描述为权利要求书/说明书/答复意见的「成品格式」 | P2 | S | fixed（W7） |
 | W7-05 | `scripts/patent-authority-metrics.ts:695-707` | 回归防线缺口 | 哈希第三态（W6-S3-03）无测试，只有一次性 CLI 实跑 | P2 | S | fixed（W7） |
@@ -345,9 +345,9 @@
 | 波次 | 范围 | 已落地 | 遗留 |
 |---|---|---|---|
 | Wave 1 | 26 项 | 25 项（#1107、#1109） | W1-25 交合并 owner |
-| Wave 2 | 34 项 | 33 项（#1110；W2-33 由事件类型提交补齐） | W2-34 待口径；XP-008/011/012/013 未立项 |
-| Wave 3 | 22 项 | 20 项（#1113） | W3-22 待有模型 key 重录；W3-21 前提消失 |
-| Wave 4 | P2 480 条 | 具名批次至第二十三批；S3-13 已落地 | #1143 在审；S5-03 待裁决；未具名 P2 未立项 |
+| Wave 2 | 34 项 | 34 项（#1110；W2-33 由事件类型提交补齐；W2-34 接受原样嵌入；XP-008/012/013 已修） | XP-011 待存储层根校验 |
+| Wave 3 | 22 项 | 21 项（#1113；W3-22 由 `patent-oa-approval` 快照补齐） | W3-21 前提消失 |
+| Wave 4 | P2 480 条 | 具名批次至第二十三批；S3-13 已落地；S3-02/S5-03 由 #1143 实现 | #1143 待 CI 合并；未具名 P2 未立项 |
 
 ### Wave 1 —— 安全 / 法律结论 / 门禁 fail-open / 数据丢失 / 审计
 
@@ -417,7 +417,7 @@
 | W2-31 | W6-S1-01 | scripts | S | 回归比较不校验 runsPerCase，噪声容限静默退化 |
 | W2-32 | W6-S1-02 | scripts | XS | 复用 --work-dir 时 round 1 不清空，读上次证据仍成功 |
 | W2-33 | W6-S11-04 | patent-teams | S/M | 落盘事件 status 是裸 string，增删状态不改 digest |
-| W2-34 | W7-02 | patent-tools | M | 外观设计 PDIR 的 raw 图元只映射外框；P0 以拒绝交付关闭，映射能力缺口未修 |
+| W2-34 | W7-02 | patent-tools | M | 外观设计 PDIR 的 raw 图元只映射外框；已裁决接受原样嵌入，片段进入成品 SVG |
 
 ### Wave 3 —— 覆盖与测试质量
 
@@ -472,7 +472,7 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 具名 P2 的当前处置：
 
 - S3-13 已裁决并落地（2026-12-10）：按电子送达口径，`patent_workflow_run` 入参改名 `rejectionDecisionDeliveryDate`、状态键改名 `rejection_decision_delivery_date`；纸件邮寄的 15 日推定不代算，由调用方先折算成送达日。见 `docs/upgrade-guide/v0.2.3-alpha.4/patent-admissibility-delivery-date/`。
-- S5-03：graphviz 布局入口的规模阈值与超限行为（拒绝或切引擎）属产品裁决。
+- S5-03 已裁决并实现（2026-12-10）：按规模拒绝，`synchronousDotLimit` 对强制导向引擎限 20,000 字符、分层引擎限 64,000 字符，超限报错并说明上限；随 #1143 合并。
 
 未具名 P2 剩余量：P2 总量 480 条，进度表逐条点名的具名条目 28 条（含已闭合、已裁决与在审）。批次 1–8 的条目未在表中点名，因此剩余量以 480 减去具名条目为上界（≤452 条），精确值需先补一份按包与主题的 P2 明细。下一批从 `patent-tools` 的附图与门禁主题开始聚合。
 
@@ -489,12 +489,12 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | XP-005 | writing-patterns ↔ patent-deadline | `asset-location.ts` 逐字同构（既有审阅已决定维持现状） | 已知 |
 | XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | open |
 | XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
-| XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | open |
+| XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | fixed（预算移入 `patent-core`，槽位配额改为推导） |
 | XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | fixed（W1-03） |
 | XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |
 | XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open |
-| XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | open |
-| XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | open |
+| XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | fixed（保留版本错误类型） |
+| XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | fixed（空结果补免责语） |
 | XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | fixed（#1134） |
 | XP-015 | scripts ↔ patent-document | `verify-patent-document-output.ts` 的 `collectTemplateExamples` 在模板缺 `example.html` 时静默跳过，门禁可空跑 | fixed（`templateCorpusProblems` 缺样例即失败） |
 

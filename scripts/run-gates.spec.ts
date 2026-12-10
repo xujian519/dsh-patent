@@ -288,6 +288,12 @@ describe('gate graph validation', () => {
     await expect(runGates(subject, subject.length, execute)).resolves.toHaveLength(subject.length)
   })
 
+  it('runs the committed authority reports through the static aggregate', () => {
+    const subject = withPnpmEntrypoint(() => gatesForMode('ci-static')).map(gate => gate.id)
+    expect(subject).toContain('patent-authority-eval-check')
+    expect(subject).toContain('patent-authority-closeout-check')
+  })
+
   it('uses the internal CI benchmark runner without changing the public benchmark scripts', () => {
     const subject = withPnpmEntrypoint(() => gatesForMode('ci-bench'))
     const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {

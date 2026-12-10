@@ -134,6 +134,55 @@ describe('build_pdir_figure_artifact tool', () => {
     }
   })
 
+  it('builds a panel input as fig-1A and fig1A files', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
+    try {
+      const caseDir = join(root, 'case-1')
+      mkdirSync(caseDir, { recursive: true })
+      const inputPath = join(root, 'fig1A.figure-input.json')
+      const inputText = JSON.stringify({
+        ...FIGURE_INPUT,
+        panel_suffix: 'A',
+        numerals: { 'section_part_fig-1A_0': '1', 'section_part_fig-1A_1': '2' },
+      })
+      writeFileSync(inputPath, inputText)
+      const specPath = join(root, 'spec.md')
+      writeFileSync(specPath, SPECIFICATION)
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        approvals: () => approvals,
+      })
+      const prepare = await tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: inputPath,
+        figure_input_sha256: sha256Hex(inputText),
+        specification: specPath,
+      }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
+      expect(prepare.figureId).toBe('fig-1A')
+      expect(prepare.panelSuffix).toBe('A')
+      expect(prepare.ready).toBe(true)
+
+      const built = await tool.execute({
+        action: 'build',
+        case_id: 'case-1',
+        figure_input: inputPath,
+        figure_input_sha256: sha256Hex(inputText),
+        specification: specPath,
+        semantic_receipt_ref: RECEIPT_REF,
+      }, { signal: new AbortController().signal } as never) as BuildPdirFigureArtifactToolOutput
+      expect(built.figureId).toBe('fig-1A')
+      expect(built.panelSuffix).toBe('A')
+      expect(built.svgPath).toMatch(/fig1A\.pdir\.svg$/u)
+      expect(built.inputPath).toMatch(/fig1A\.input\.json$/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('blocks a build when PDIR reports a blocking issue and marks prepare not ready', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-tool-'))
     try {

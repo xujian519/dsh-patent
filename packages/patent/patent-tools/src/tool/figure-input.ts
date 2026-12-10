@@ -360,6 +360,12 @@ export type GeneratePatentFigurePanelOutput = {
   absolutePath: string
   /** 面板图型。 */
   figureType: FigureType
+  /** 供正式 PDIR 构建读取的面板规范化输入（工作区相对）。 */
+  figureInputPath?: string
+  /** 面板规范化输入的绝对路径。 */
+  figureInputAbsolutePath?: string
+  /** 面板规范化输入 JSON 的完整 SHA-256。 */
+  figureInputSha256?: string
   /** 面板落版与合规核算结果（给定 target_office 时）。 */
   layout?: GeneratePatentFigureLayout
 }

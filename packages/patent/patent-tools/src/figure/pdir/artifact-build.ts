@@ -125,6 +125,8 @@ function confinedPath(path: string, root: string, label: string): string {
 export type PreparePdirFigureInput = {
   readonly caseId: CaseId
   readonly figureNumber: number
+  /** 面板后缀（FIG.1A → `A`）；给定时的图 id 与交付文件名都携带它。 */
+  readonly panelSuffix?: string
   /** `generate_patent_figure` 写出的规范化输入；必须含 `figure_type`。 */
   readonly figureInput: Readonly<Record<string, JsonValue>>
   readonly typeId: string
@@ -148,6 +150,44 @@ export type PreparedPdirFigure = {
 }
 
 /**
+ * 校验面板后缀：与 `generate_patent_figure` 的 panels 同名规则，随后拼进图 id 与文件名。
+ * @param suffix - `panel_suffix` 或 undefined。
+ * @returns 原值；未给出时 undefined。
+ * @throws PatentToolError 后缀为空、含路径分隔符或其他非法字符时。
+ */
+export function assertPanelSuffix(suffix: string | undefined): string | undefined {
+  if (suffix === undefined) return undefined
+  if (!/^[A-Za-z0-9_-]+$/.test(suffix)) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `panel_suffix 只能包含字母/数字/下划线/连字符：${suffix}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  return suffix
+}
+
+/**
+ * 图 id：单图为 `fig-<n>`，面板为 `fig-<n><suffix>`（如 `fig-1A`）。
+ * @param figureNumber - 图号。
+ * @param panelSuffix - 已校验的面板后缀。
+ * @returns 稳定图 id。
+ */
+export function pdirFigureId(figureNumber: number, panelSuffix?: string): FigureId {
+  return `fig-${String(figureNumber)}${panelSuffix ?? ''}` as FigureId
+}
+
+/**
+ * 交付与源文件主干名：单图为 `fig<n>`，面板为 `fig<n><suffix>`。
+ * @param figureNumber - 图号。
+ * @param panelSuffix - 已校验的面板后缀。
+ * @returns 文件主干名。
+ */
+export function pdirFigureStem(figureNumber: number, panelSuffix?: string): string {
+  return `fig${String(figureNumber)}${panelSuffix ?? ''}`
+}
+
+/**
  * 编译 PDIR-S 并挂回说明书证据。
  * @param input - 案件、图号、规范化输入与可选说明书。
  * @returns PDIR-S、图 id、语义摘要与证据缺口。
@@ -158,7 +198,8 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     throw new PatentToolError('invalid_tool_input', 'figure_input 缺少 figure_type；请先由 generate_patent_figure 写出规范化输入', { tool: 'build_pdir_figure_artifact' })
   }
   const typeId = canonicalTypeId(input.typeId)
-  const figureId = `fig-${String(input.figureNumber)}` as FigureId
+  const panelSuffix = assertPanelSuffix(input.panelSuffix)
+  const figureId = pdirFigureId(input.figureNumber, panelSuffix)
   let pdir: PdirSemantic
   try {
     pdir = compilePdir({
@@ -339,11 +380,16 @@ export async function buildPdirFigureArtifact(
   const geometrySha256 = sha256Hex(geometryText)
   const sourceDir = join(input.caseDir, 'figure-sources')
   await mkdir(sourceDir, { recursive: true })
-  const inputPath = join(sourceDir, `fig${String(input.figureNumber)}.input.json`)
-  const inputText = canonicalJson({ figure_number: input.figureNumber, ...input.figureInput })
+  const stem = pdirFigureStem(input.figureNumber, assertPanelSuffix(input.panelSuffix))
+  const inputPath = join(sourceDir, `${stem}.input.json`)
+  const inputText = canonicalJson({
+    figure_number: input.figureNumber,
+    ...(input.panelSuffix === undefined ? {} : { panel_suffix: input.panelSuffix }),
+    ...input.figureInput,
+  })
   const inputSha256 = sha256Hex(inputText)
-  const geometryPath = join(sourceDir, `fig${String(input.figureNumber)}.geometry.json`)
-  const svgSourcePath = join(sourceDir, `fig${String(input.figureNumber)}.svg`)
+  const geometryPath = join(sourceDir, `${stem}.geometry.json`)
+  const svgSourcePath = join(sourceDir, `${stem}.svg`)
   await Promise.all([
     writeFile(inputPath, inputText, 'utf8'),
     writeFile(geometryPath, geometryText, 'utf8'),

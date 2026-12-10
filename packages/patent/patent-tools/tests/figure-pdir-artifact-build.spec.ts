@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -195,6 +195,39 @@ describe('PDIR artifact build', () => {
       expect(built.artifact.engine.renderer).toBe('graphviz')
       expect(built.artifact.engine.flavor).toBe('wasm')
       expect(built.artifactRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('builds a panel input with figN<suffix> ids and file stems', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const built = await buildPdirFigureArtifact({
+        caseId: CASE_ID,
+        figureNumber: 1,
+        panelSuffix: 'A',
+        figureInput: { ...SECTION_INPUT, panel_suffix: 'A' },
+        typeId: 'electrical.circuit',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        filename: 'fig1A',
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
+        fontName: 'Helvetica',
+        fontPt: 5,
+        dotEngine: 'dot',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        receiptRef: RECEIPT_REF,
+        approvals,
+        specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+      })
+      expect(String(built.figureId)).toBe('fig-1A')
+      expect(built.svgPath).toMatch(/fig1A\.pdir\.svg$/u)
+      expect(built.inputPath).toMatch(/fig1A\.input\.json$/u)
+      expect(built.geometryPath).toMatch(/fig1A\.geometry\.json$/u)
+      const input = JSON.parse(readFileSync(built.inputPath, 'utf8')) as Record<string, unknown>
+      expect(input.panel_suffix).toBe('A')
+      expect(input.figure_number).toBe(1)
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

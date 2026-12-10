@@ -397,6 +397,19 @@ function resolveScope(state: PipelineState, tables: readonly FigureNumeralEntry[
   return undefined
 }
 
+/**
+ * 供其他原子复用同一作用域判定：案件标识/标题优先，单表且无案件标识时回退。
+ * @param state - 阶段执行态。
+ * @param tables - 标号表文件中的全部作用域条目。
+ * @returns 匹配的标号表；无法确定时 undefined。
+ */
+export function resolveFigureNumeralTableScope(
+  state: PipelineState,
+  tables: readonly FigureNumeralEntry[],
+): FigureNumeralEntry | undefined {
+  return resolveScope(state, tables)
+}
+
 /** 把说明书校验器的违规映射成本原子发现；规则编号由调用方按检查项指定。 */
 function violationsToFindings(
   violations: readonly SpecViolation[],

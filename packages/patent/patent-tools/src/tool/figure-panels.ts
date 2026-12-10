@@ -4,7 +4,9 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/figure-panels
  */
 
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { DotBuildError, resolvePageBundle } from '../figure/dot-builder.ts'
 import type { DotPageBundle, NumeralAssignment } from '../figure/dot-builder.ts'
@@ -355,6 +357,21 @@ async function renderPanel(
       ? `引线标号未进入 ${format} 交付物（面板 ${panel.suffix}）：导出失败后直绘产物已恢复内嵌标号`
       : `引线标号仅支持 SVG 矢量输出；本次 ${format} 保持内嵌标号（面板 ${panel.suffix}）`)
   }
+  // 每个面板写一份可供正式 PDIR 构建读取的规范化输入；panel_suffix 让构建侧
+  // 使用 figN<suffix> 文件名与 fig-N<suffix> 图 id，共享图号而不互相覆盖。
+  const figureInputText = canonicalJson({
+    figure_number: run.figureNumber,
+    panel_suffix: panel.suffix,
+    ...panel.structural,
+    numerals: numeralsForBuilder,
+    ...(run.input.view_name === undefined ? {} : { view_name: run.input.view_name }),
+    engine: run.context.engine,
+  })
+  const figureInputAbsolutePath = join(run.outputDir, `fig${run.figureNumber}${panel.suffix}.figure-input.json`)
+  await writeFile(figureInputAbsolutePath, figureInputText, 'utf8')
+  output.figureInputPath = relative(run.context.cwd, figureInputAbsolutePath)
+  output.figureInputAbsolutePath = figureInputAbsolutePath
+  output.figureInputSha256 = sha256Hex(figureInputText)
   return { suffix: panel.suffix, output }
 }
 
@@ -437,6 +454,11 @@ async function mergePanelOutputs(args: {
       absolutePath: po.output.absolutePath,
       figureType: po.output.figureType,
       ...(po.output.layout === undefined ? {} : { layout: po.output.layout }),
+      ...(po.output.figureInputPath === undefined ? {} : { figureInputPath: po.output.figureInputPath }),
+      ...(po.output.figureInputAbsolutePath === undefined
+        ? {}
+        : { figureInputAbsolutePath: po.output.figureInputAbsolutePath }),
+      ...(po.output.figureInputSha256 === undefined ? {} : { figureInputSha256: po.output.figureInputSha256 }),
     })),
   }
   /* v8 ignore stop */

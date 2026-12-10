@@ -241,6 +241,49 @@ describe('SpecCheckHandler', () => {
     expect(out.spec_check_passed).toBe(true)
   })
 
+  it('derives claim units and coverage entries when the workflow state has none', async () => {
+    const claims = [
+      '1. 一种检测装置，其特征在于，包括所述壳体与所述弹簧。',
+      '2. 根据权利要求1所述的检测装置，其特征在于，所述弹簧为螺旋弹簧。',
+      '3. 一种通信方法，其特征在于，包括发送所述数据包。',
+    ].join('\n')
+    const out = await run({
+      mode: 'claims',
+      text: `${VALID_SPEC}\n本实施例的壳体与弹簧、数据包协同工作。`,
+      claims,
+    })
+    const units = out.claim_units as { number: number; kind: string; preamble: string }[]
+    expect(units.map(unit => unit.number)).toEqual([1, 2, 3])
+    expect(units.map(unit => unit.kind)).toEqual(['independent', 'dependent', 'independent'])
+    expect(units[1]?.preamble).toBe('根据权利要求1所述的检测装置')
+    const entries = out.coverage_entries as { claim_id: string; features: string[] }[]
+    expect(entries.map(entry => entry.claim_id)).toEqual(['claim_1', 'claim_2', 'claim_3'])
+    expect(entries[0]?.features).toContain('壳体')
+    // 两条独立权利要求主题不同，派生出的权项让 A31.1 真正执行。
+    const violations = out.spec_check_violations as SpecViolation[]
+    expect(violations.find(v => v.rule === 'claim_unity')?.severity).toBe('error')
+  })
+
+  it('derives numeral_table from the configured table when the state has none', async () => {
+    const withTable = new SpecCheckHandler({
+      loadNumeralTables: async () => ({
+        entries: [{ scope: 'case-1', numerals: [{ componentId: 'a', label: '壳体', numeral: '1' }] }],
+      }),
+    })
+    const out = await withTable.execute({
+      state: {
+        mode: 'spec',
+        caseId: 'case-1',
+        text: VALID_SPEC,
+        patent_type: 'invention',
+        figure_analysis: [{ usable: true, components: [{ refNumber: '1' }, { refNumber: '2' }] }],
+      },
+    })
+    const violations = out.spec_check_violations as SpecViolation[]
+    expect(violations.find(v => v.rule === 'figure_numeral_table')?.message).toContain('2')
+    expect(out.numeral_table).toEqual([{ numeral: '1' }])
+  })
+
   it('fails loud as degraded when the specification text is missing', async () => {
     const out = await run({ mode: 'spec' })
     expect(String(out._error)).toContain('[spec-check]')

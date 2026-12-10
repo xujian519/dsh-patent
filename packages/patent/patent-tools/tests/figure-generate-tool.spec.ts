@@ -1272,12 +1272,30 @@ describe('generate_patent_figure panels', () => {
       expect(result.isError).toBe(false)
       const value = valueOf(result) as {
         path: string
-        panels: { suffix: string; path: string }[]
+        panels: {
+          suffix: string
+          path: string
+          figureInputPath?: string
+          figureInputSha256?: string
+        }[]
         numeralMap: { numeral: string; label: string }[]
         figureDescription: string
         checkedSvgs?: { path: string; checkedSvgSha256: string }[]
       }
       expect(value.panels.map(p => p.path)).toEqual(['figs/fig1A.svg', 'figs/fig1B.svg'])
+      expect(value.panels.map(p => p.figureInputPath)).toEqual([
+        'figs/fig1A.figure-input.json',
+        'figs/fig1B.figure-input.json',
+      ])
+      const panelInput = JSON.parse(readFileSync(join(outDir, 'fig1A.figure-input.json'), 'utf8')) as {
+        figure_number: number
+        panel_suffix: string
+        figure_type: string
+        blocks: { id: string }[]
+      }
+      expect(panelInput).toMatchObject({ figure_number: 1, panel_suffix: 'A', figure_type: 'block_diagram' })
+      expect(panelInput.blocks.map(block => block.id)).toEqual(['sensor', 'controller'])
+      expect(value.panels[0]?.figureInputSha256).toBe(sha256Hex(readFileSync(join(outDir, 'fig1A.figure-input.json'), 'utf8')))
       expect(value.path).toBe('figs/fig1A.svg')
       // 面板 SVG 与单图同源：每个面板都要留下渲染复核记录，部署级 failOnRenderFindings 才能生效。
       expect(value.checkedSvgs?.map(c => c.path)).toEqual([join(outDir, 'fig1A.svg'), join(outDir, 'fig1B.svg')])

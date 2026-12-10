@@ -26,7 +26,9 @@ import { resolveFontPt } from './figure-run.ts'
 import { DOT_ENGINES } from '../figure/dot-builder.ts'
 import type { DotEngine } from '../figure/dot-builder.ts'
 import {
+  assertPanelSuffix,
   buildPdirFigureArtifact,
+  pdirFigureStem,
   pdirSolverReadiness,
   preparePdirFigure,
   readFigureInputJson,
@@ -87,6 +89,8 @@ export type BuildPdirFigureArtifactToolOutput = {
   readonly action: 'prepare' | 'build'
   readonly figureId: string
   readonly figureNumber: number
+  /** 面板后缀（FIG.1A → `A`）；单图省略。 */
+  readonly panelSuffix?: string
   readonly semanticDigest: string
   readonly ready: boolean
   readonly missingEvidence: string[]
@@ -104,6 +108,8 @@ const DESCRIPTION = [
   '两阶段：action="prepare" 只编译 PDIR-S、按标号把说明书原文证据挂回每个部件/关系/视图/标注，并返回 semanticDigest 与仍缺证据的对象；审批人用该摘要签发 figure-semantic receipt 后，action="build" 再校验 receipt、经 Solver 求 PDIR-G、只从 PDIR-G 序列化 SVG，并把新 artifact 写入案卷的 artifacts/ 内容寻址存储。',
   '',
   '正式构建要求每个对象都有可重读的说明书证据；缺证据时拒绝，不退化成交付影子制品。原始 DOT 与内置模板没有 PDIR 求解器，正式构建同样拒绝。交付前仍需 record_figure_review 的 figure-delivery 审批；本工具只产生 artifact，不签发交付凭证。',
+  '',
+  'panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 figN<suffix> 命名交付物与源文件，图 id 为 fig-N<suffix>；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。',
 ].join('\n')
 
 const PARAMETERS = {
@@ -205,6 +211,16 @@ function figureNumberFromInput(input: Readonly<Record<string, unknown>>): number
   return value
 }
 
+/** 取面板后缀；panels 模式写出的输入带 `panel_suffix`，单图没有。 */
+function panelSuffixFromInput(input: Readonly<Record<string, unknown>>): string | undefined {
+  const value = input.panel_suffix
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') {
+    throw new PatentToolError('invalid_tool_input', 'figure_input 的 panel_suffix 必须是字符串', { tool: 'build_pdir_figure_artifact' })
+  }
+  return assertPanelSuffix(value)
+}
+
 /** 取 DOT 布局引擎；未知值回退 `dot`。 */
 function dotEngineFromInput(input: Readonly<Record<string, unknown>>): DotEngine {
   const value = input.engine
@@ -283,6 +299,7 @@ async function resolveBuildTargets(input: {
   readonly office: TargetOffice
   readonly typeId: string
   readonly figureNumber: number
+  readonly panelSuffix: string | undefined
   readonly caseStyleFile: string | undefined
 }): Promise<BuildTargets> {
   let style: ReturnType<typeof resolveDrawingStyle>
@@ -307,7 +324,7 @@ async function resolveBuildTargets(input: {
   return {
     style,
     outputDir,
-    filename: assertSafeFigureStem(input.args.filename ?? `fig${String(input.figureNumber)}`),
+    filename: assertSafeFigureStem(input.args.filename ?? pdirFigureStem(input.figureNumber, input.panelSuffix)),
   }
 }
 
@@ -331,6 +348,7 @@ export function createBuildPdirFigureArtifactTool(
           action: { type: 'string', required: true, enum: ['prepare', 'build'] },
           figureId: { type: 'string', required: true },
           figureNumber: { type: 'integer', required: true },
+          panelSuffix: { type: 'string', description: '面板后缀（FIG.1A → A）；单图省略' },
           semanticDigest: { type: 'string', required: true },
           ready: { type: 'boolean', required: true },
           missingEvidence: { type: 'array', required: true, items: { type: 'string' } },
@@ -361,6 +379,7 @@ export function createBuildPdirFigureArtifactTool(
       const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
       const figureNumber = figureNumberFromInput(figureInput)
+      const panelSuffix = panelSuffixFromInput(figureInput)
       const specification = await readSpecification(args.specification, cwd)
       const caseStyleFile = args.case_style_file === undefined
         ? undefined
@@ -372,6 +391,7 @@ export function createBuildPdirFigureArtifactTool(
       const prepared = preparePdirFigure({
         caseId: args.case_id as CaseId,
         figureNumber,
+        ...(panelSuffix === undefined ? {} : { panelSuffix }),
         figureInput,
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
@@ -389,6 +409,7 @@ export function createBuildPdirFigureArtifactTool(
           action: 'prepare',
           figureId: String(prepared.figureId),
           figureNumber,
+          ...(panelSuffix === undefined ? {} : { panelSuffix }),
           semanticDigest: prepared.semanticDigest,
           ready: prepared.missing.length === 0 && blockingIssues.length === 0 && readiness.ready,
           missingEvidence,
@@ -413,12 +434,13 @@ export function createBuildPdirFigureArtifactTool(
       const caseDir = resolveCase(args.case_id, deps.workRoot, cwd)
       const office = args.office ?? deps.targetOffice ?? 'cnipa'
       const { style, outputDir, filename } = await resolveBuildTargets({
-        args, deps, cwd, office, typeId, figureNumber, caseStyleFile,
+        args, deps, cwd, office, typeId, figureNumber, panelSuffix, caseStyleFile,
       })
       exec.signal.throwIfAborted()
       const built = await buildPdirFigureArtifact({
         caseId: args.case_id as CaseId,
         figureNumber,
+        ...(panelSuffix === undefined ? {} : { panelSuffix }),
         figureInput,
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
@@ -441,6 +463,7 @@ export function createBuildPdirFigureArtifactTool(
         action: 'build',
         figureId: String(built.figureId),
         figureNumber: built.figureNumber,
+        ...(panelSuffix === undefined ? {} : { panelSuffix }),
         semanticDigest: built.semanticDigest,
         ready: true,
         missingEvidence: [],

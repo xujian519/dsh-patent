@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { IndexedArticle } from '@deepseek-ai/dsh-patent-index-asset'
 import { findLegalArticle, createLegalLawIndex } from '../src/baseline.ts'
 import { createLegalOverlapIndex, legalTextOverlap, legalTopicOverlap } from '../src/support.ts'
 import {
@@ -231,5 +232,15 @@ describe('createLegalLawIndex (integration)', () => {
     // Auto-generated entries have text: null until verified
     // The key check is that the article is indexed
     expect(article143!.article).toBe(143)
+  })
+})
+
+describe('LegalArticleEntry', () => {
+  it('is the shipped-index article type, so both domains share one definition', () => {
+    // 两个包各自声明过同一形状；legal-law 依赖 patent-index-asset，复用其权威类型。
+    const entry: LegalArticleEntry = VERIFIED_ARTICLE
+    const indexed: IndexedArticle = entry
+    expect(indexed.article).toBe(143)
+    expect(Object.keys(indexed).sort()).toEqual(Object.keys(VERIFIED_ARTICLE).sort())
   })
 })

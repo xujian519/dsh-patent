@@ -5,6 +5,8 @@
  * @module @deepseek-ai/dsh-legal-law/types
  */
 
+import type { IndexedArticle } from '@deepseek-ai/dsh-patent-index-asset'
+
 /**
  * Law documents the index covers.
  *
@@ -36,29 +38,12 @@ export type LegalLawArticleReference = {
 export type LegalLawReference = LegalLawArticleReference
 
 /**
- * One indexed article. `text`, `sourceDoc`, and `verifiedOn` record where the
- * article text came from and when that copy was checked against that source:
- * until the article is transcribed from an official source and the copy is
- * recorded, the entry is indexed but unverified.
+ * One indexed article: the shipped-index entry type from
+ * `@deepseek-ai/dsh-patent-index-asset`. The legal and patent indexes read the
+ * same entry shape, so both domains share one definition of `text`,
+ * `sourceDoc`, and `verifiedOn` rather than two same-shaped declarations.
  */
-export type LegalArticleEntry = {
-  /** Article number. */
-  article: number
-  /** Paragraph numbers the entry knows to exist; omitted when not yet verified. */
-  paragraphs?: number[]
-  /**
-   * Topic keywords a proposition can name. They are one of the two signals a
-   * proposition is matched by — the other is `text` — and they are an index aid,
-   * not statutory text.
-   */
-  topics: string[]
-  /** Article text, or null while it has not been transcribed. */
-  text: string | null
-  /** Official source the text was taken from, or null while unverified. */
-  sourceDoc: string | null
-  /** Date the entry's text was checked against `sourceDoc`, or null while it has not been transcribed. */
-  verifiedOn: string | null
-}
+export type LegalArticleEntry = IndexedArticle
 
 /**
  * One law document's index.

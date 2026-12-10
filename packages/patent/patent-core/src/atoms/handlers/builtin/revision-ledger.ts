@@ -21,7 +21,7 @@ import {
 /** revision-ledger 原子：修订轮次的逐条销账对账。 */
 export const revisionLedgerAtom: Atom = {
   name: 'revision-ledger',
-  description: '修订逐条对账：按稳定 finding id 折叠 draft-review 各轮争议点，输出已销账/仍存在/新增的条目与计数（纯函数，不调用模型）',
+  description: '修订逐条对账：按稳定 finding id 折叠 draft-review 各轮争议点，区分模型确认修复、模型驳回、未分类销账、仍存在与新增；只有模型确认修复才清账（纯函数，不调用模型）',
   category: 'gate',
   inputSchema: [REVISION_LEDGER_ROUNDS_KEY],
   outputSchema: ['revision_ledger_summary', 'revision_ledger_report', 'revision_ledger_reconciliation'],
@@ -42,8 +42,11 @@ function summarize(summary: DraftReviewLedgerSummary): string {
     return `修订对账通过（${summary.roundCount} 轮审查）：draft-review 未留下可执行争议点，无待销账条目。`
   }
   const counts = `模型确认修复 ${String(summary.fixed)} 项、模型驳回 ${String(summary.dismissed)} 项、未分类销账 ${String(summary.unclassified)} 项`
+  if (summary.persisting === 0 && summary.dismissed === 0 && summary.unclassified === 0) {
+    return `修订对账通过（${summary.roundCount} 轮审查）：曾标记 ${String(flagged)} 项；模型确认修复 ${String(summary.fixed)} 项。`
+  }
   if (summary.persisting === 0) {
-    return `修订对账通过（${summary.roundCount} 轮审查）：曾标记 ${String(flagged)} 项；${counts}。`
+    return `修订对账待人工确认（${summary.roundCount} 轮审查）：曾标记 ${String(flagged)} 项；${counts}。`
   }
   const parts: string[] = [`共 ${String(flagged)} 项曾标记`, counts, `仍存在 ${String(summary.persisting)} 项`]
   parts.push(summary.introduced > 0 ? `其中本轮新增 ${String(summary.introduced)} 项` : '本轮新增 0 项')

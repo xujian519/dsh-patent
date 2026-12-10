@@ -537,20 +537,35 @@ export function validateRuleSet(root: string, rules: RuleSet): string[] {
   return problems
 }
 
-/** 把 handler 输出的发现收宽为 actual findings；`acceptsRule` 拒绝未知规则号。 */
-function readFindings(
+/**
+ * 把 handler 输出的发现收宽为 actual findings。
+ *
+ * 形状漂移直接抛错，避免异常条目被静默丢弃后仍报告 0 FP/FN。
+ * @param value - handler 输出的 findings 数组；`undefined` 视为空数组。
+ * @param gate - 发现归属的 gate。
+ * @param acceptsRule - 规则号白名单判定。
+ * @returns 合法的实际发现。
+ * @throws findings 不是数组，或条目缺字段、规则号未知、severity 非法时。
+ */
+export function readFindings(
   value: unknown,
   gate: DefectGate,
   acceptsRule: (rule: string) => boolean,
 ): ActualFinding[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((item) => {
-    if (!isRecord(item)) return []
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new Error(`${gate}: findings 必须是数组`)
+  return value.map((item, index) => {
+    const where = `${gate} findings[${String(index)}]`
+    if (!isRecord(item)) throw new Error(`${where} 必须是对象`)
     const rule = item['rule']
     const severity = item['severity']
     const message = item['message']
-    if (typeof rule !== 'string' || !acceptsRule(rule) || !isSeverity(severity) || typeof message !== 'string') return []
-    return [{ gate, rule, severity, message }]
+    if (typeof rule !== 'string' || !acceptsRule(rule)) {
+      throw new Error(`${where} 的 rule 未知：${String(rule)}`)
+    }
+    if (!isSeverity(severity)) throw new Error(`${where} 的 severity 必须是 error 或 warning`)
+    if (typeof message !== 'string') throw new Error(`${where} 的 message 必须是字符串`)
+    return { gate, rule, severity, message }
   })
 }
 
@@ -925,7 +940,7 @@ export function renderDefectReport(score: DefectScore): string {
     `规则允许清单为 \`${RULES_PATH}\`；\`--check\` 会重新扫描源码的 \`rule: '...'\` 字面量，清单漂移或期望引用未知规则都会在评分前失败。`,
     '',
   ]
-  return `${lines.join('\n')}\n`
+  return `${lines.join('\n').trimEnd()}\n`
 }
 
 /**

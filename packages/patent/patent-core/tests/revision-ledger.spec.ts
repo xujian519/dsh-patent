@@ -206,6 +206,15 @@ describe('销账处置折叠', () => {
     expect(omittedFindings).toBe(2)
     expect(listedPriorFindingIds(findings)).toHaveLength(PRIOR_FINDINGS_LIMIT)
   })
+
+  it('同一 finding id 超过上限时仍列出该组并保留可处置 id', () => {
+    const findings = Array.from({ length: PRIOR_FINDINGS_LIMIT + 1 }, () => dispute({ claimNumber: 1 }))
+    const { groups, omittedFindings } = groupPriorFindings(findings)
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.count).toBe(PRIOR_FINDINGS_LIMIT + 1)
+    expect(omittedFindings).toBe(0)
+    expect(listedPriorFindingIds(findings)).toEqual([findingId])
+  })
 })
 
 describe('revision-ledger 原子', () => {
@@ -267,6 +276,7 @@ describe('revision-ledger 原子', () => {
     const out = await new RevisionLedgerHandler().execute({
       state: { [REVISION_LEDGER_ROUNDS_KEY]: rounds },
     })
+    expect(out.revision_ledger_summary).toContain('修订对账待人工确认')
     expect(out.revision_ledger_summary).toContain('模型确认修复 1 项、模型驳回 1 项、未分类销账 0 项')
     expect(out.revision_ledger_report).toContain('已修复（模型确认，第 2 轮）；说明：已补实施例1')
     expect(out.revision_ledger_report).toContain('已驳回（模型判定，第 2 轮；理由：不构成缺陷）')
@@ -336,8 +346,22 @@ describe('revision-ledger 原子', () => {
     const out = await new RevisionLedgerHandler().execute({
       state: { [REVISION_LEDGER_ROUNDS_KEY]: rounds },
     })
+    expect(out.revision_ledger_summary).toContain('修订对账待人工确认')
     expect(out.revision_ledger_summary).toContain('模型确认修复 0 项、模型驳回 2 项、未分类销账 0 项')
     expect(out.revision_ledger_summary).not.toContain('已全部销账')
+  })
+
+  it('全部未分类销账时待人工确认，不读成通过', async () => {
+    const rounds: DraftReviewLedgerRound[] = [
+      { round: 1, findings: [dispute({ claimNumber: 1 })] },
+      { round: 2, findings: [] },
+    ]
+    const out = await new RevisionLedgerHandler().execute({
+      state: { [REVISION_LEDGER_ROUNDS_KEY]: rounds },
+    })
+    expect(out.revision_ledger_summary).toContain('修订对账待人工确认')
+    expect(out.revision_ledger_summary).toContain('模型确认修复 0 项、模型驳回 0 项、未分类销账 1 项')
+    expect(out.revision_ledger_summary).not.toContain('修订对账通过')
   })
 
   it('修订过程新增的条目单独计入汇总文本', async () => {

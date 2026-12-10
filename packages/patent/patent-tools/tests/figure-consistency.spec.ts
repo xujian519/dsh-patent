@@ -517,7 +517,7 @@ describe('figure-consistency atom', () => {
     expect(String(out['figure_consistency_report'])).toContain('图1：正文已引用；图面标号未评估')
   })
 
-  it('覆盖表保留正文独有图号，并写无附图事实限制', async () => {
+  it('覆盖表保留正文引用图号（附图说明之外），并写无附图事实限制', async () => {
     const out = await handler().execute({
       state: {
         caseId: 'case-1',
@@ -646,6 +646,8 @@ describe('figure-consistency atom', () => {
           'x',
           { usable: 'yes' },
           { usable: true },
+          { usable: true, figureNumber: 0 },
+          { usable: true, figureNumber: -1 },
           { usable: true, figureNumber: 1.5 },
           { usable: true, components: 'x' },
           { usable: true, components: [{ refNumber: 1 }] },

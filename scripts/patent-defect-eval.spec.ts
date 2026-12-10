@@ -7,10 +7,13 @@ import {
   CORPUS_PATH,
   FIGURE_RULE_IDS,
   FIGURE_RULES_COMPLETE,
+  REPORT_JSON_PATH,
+  REPORT_MD_PATH,
   RULES_PATH,
   evaluateCorpus,
   loadCorpus,
   loadRuleSet,
+  readFindings,
   renderDefectJson,
   renderDefectReport,
   scanSpecRuleIds,
@@ -62,6 +65,38 @@ describe('patent-defect-eval corpus', () => {
     expect(scanSpecRuleIds(ROOT)).toEqual(rules.specCheck)
     expect(rules.figureConsistency).toEqual([...FIGURE_RULE_IDS].sort())
     expect(FIGURE_RULES_COMPLETE).toBe(true)
+  })
+
+  it('reports missing and extra rule IDs in both allowlists', () => {
+    const missingSpec = validateRuleSet(ROOT, {
+      specCheck: [],
+      figureConsistency: [...FIGURE_RULE_IDS],
+    })
+    expect(missingSpec.join('\n')).toContain('缺少 spec 规则')
+    const extraSpec = validateRuleSet(ROOT, {
+      specCheck: [...rules.specCheck, 'not_a_rule'],
+      figureConsistency: [...FIGURE_RULE_IDS],
+    })
+    expect(extraSpec.join('\n')).toContain('源码已不存在的 spec 规则')
+    const missingFigure = validateRuleSet(ROOT, {
+      specCheck: [...rules.specCheck],
+      figureConsistency: [],
+    })
+    expect(missingFigure.join('\n')).toContain('缺少附图规则')
+    const extraFigure = validateRuleSet(ROOT, {
+      specCheck: [...rules.specCheck],
+      figureConsistency: [...FIGURE_RULE_IDS, 'not-a-figure-rule'],
+    })
+    expect(extraFigure.join('\n')).toContain('未知附图规则')
+  })
+
+  it('rejects a malformed finding instead of dropping it', () => {
+    expect(() => readFindings([{ rule: 'clarity', severity: 'info', message: 'x' }], 'spec-check', () => true))
+      .toThrow('severity')
+    expect(() => readFindings([{ rule: 'unknown', severity: 'error', message: 'x' }], 'figure-consistency', () => false))
+      .toThrow('rule 未知')
+    expect(() => readFindings('not-an-array', 'spec-check', () => true)).toThrow('必须是数组')
+    expect(readFindings(undefined, 'spec-check', () => true)).toEqual([])
   })
 
   it('scores the curated corpus without misses or false positives', () => {
@@ -233,5 +268,10 @@ describe('patent-defect-eval scoring', () => {
     expect(renderDefectJson(score)).toBe(json)
     expect(json).toContain('"metrics"')
     expect(markdown).toContain('## Known issues')
+  })
+
+  it('matches the committed reports byte-for-byte', () => {
+    expect(readFileSync(join(ROOT, REPORT_MD_PATH), 'utf8')).toBe(renderDefectReport(score))
+    expect(readFileSync(join(ROOT, REPORT_JSON_PATH), 'utf8')).toBe(renderDefectJson(score))
   })
 })

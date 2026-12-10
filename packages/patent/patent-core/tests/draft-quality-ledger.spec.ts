@@ -72,6 +72,27 @@ describe('draft-quality-ledger 判定折叠', () => {
     })
     expect(revisionLedgerVerdict({ revision_ledger_reconciliation: { roundCount: 2, persisting: 1 } }).status).toBe('failed')
   })
+
+  it('模型驳回与未分类销账保持修订门未清', () => {
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 1, unclassified: 0 },
+    }).status).toBe('failed')
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 0, unclassified: 1 },
+    }).status).toBe('failed')
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 0, unclassified: 0 },
+    }).status).toBe('passed')
+  })
+
+  it('dismissed 与 unclassified 非数值时判未评估', () => {
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 'x' },
+    })).toMatchObject({ status: 'unassessed', reason: '账本字段类型不符（dismissed 非数值）' })
+    expect(revisionLedgerVerdict({
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, unclassified: 'x' },
+    })).toMatchObject({ status: 'unassessed', reason: '账本字段类型不符（unclassified 非数值）' })
+  })
 })
 
 describe('draft-quality-ledger 处置分级', () => {
@@ -87,6 +108,14 @@ describe('draft-quality-ledger 处置分级', () => {
     expect(reconcileDraftQuality({
       ...allPassed(),
       revision_ledger_reconciliation: { roundCount: 2, persisting: 1 },
+    }).readiness).toBe('revision-required')
+    expect(reconcileDraftQuality({
+      ...allPassed(),
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 1, unclassified: 0 },
+    }).readiness).toBe('revision-required')
+    expect(reconcileDraftQuality({
+      ...allPassed(),
+      revision_ledger_reconciliation: { roundCount: 2, persisting: 0, dismissed: 0, unclassified: 1 },
     }).readiness).toBe('revision-required')
   })
 

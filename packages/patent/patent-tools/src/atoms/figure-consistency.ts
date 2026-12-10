@@ -26,6 +26,7 @@ import {
   type StageExecuteInput,
   type StageHandler,
 } from '@deepseek-ai/dsh-patent-core'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import type { FigureNumeralEntry } from '../figure/numeral-store.ts'
 import { compareNumerals, normalizeNumeral } from '../figure/numeral-token.ts'
 import {
@@ -173,17 +174,13 @@ function hasDrawings(state: PipelineState, text: string): boolean {
   return drawingEntries(getDrawingSection(text)).length > 0
 }
 
-/** 判断值是否为普通对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** 判断值是否为附图分析结果。 */
 function isFigureAnalysisResult(value: unknown): value is FigureAnalysisResult {
   if (!isRecord(value)) return false
   if (typeof value['usable'] !== 'boolean') return false
   const figureNumber = value['figureNumber']
-  if (figureNumber !== undefined && (typeof figureNumber !== 'number' || !Number.isInteger(figureNumber))) return false
+  if (figureNumber !== undefined
+    && (typeof figureNumber !== 'number' || !Number.isInteger(figureNumber) || figureNumber < 1)) return false
   const components = value['components']
   if (components === undefined) return true
   return Array.isArray(components)
@@ -288,7 +285,7 @@ export function buildCoverage(state: PipelineState, text: string): FigureConsist
   const unassignedNumerals = unassignedFigureNumerals(analysis)
   if (!drawings) limitations.push('无附图事实，正文图号仅登记，图面标号未评估。')
   if (figures.some(figure => figure.figureAnalysis === 'not_assessed')) {
-    limitations.push('部分图缺少可用视觉结果，图面标号未评估。')
+    limitations.push('存在缺少可用视觉结果的图，图面标号未评估。')
   }
   if (unassignedNumerals.length > 0) {
     limitations.push(`有 ${String(unassignedNumerals.length)} 个图面标号缺少 figureNumber，未归入具体图。`)

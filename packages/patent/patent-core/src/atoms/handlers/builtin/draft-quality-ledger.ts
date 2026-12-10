@@ -19,7 +19,7 @@ import {
 /** draft-quality-ledger 原子：下游门判定的确定性合成。 */
 export const draftQualityLedgerAtom: Atom = {
   name: 'draft-quality-ledger',
-  description: '稿件质量账本：折叠形式合规、充分公开、概括支撑、修订销账、法条缺口五门判定为逐条矩阵与 0–100 标量，反套话分作信息行（纯函数，不调用模型）',
+  description: '稿件质量账本：折叠形式合规、充分公开、概括支撑、修订销账、法条缺口五门判定为逐条矩阵与 0–100 标量，并给出四档处置结论；反套话分作信息行（纯函数，不调用模型）',
   category: 'gate',
   inputSchema: [
     'spec_check_passed',
@@ -40,7 +40,7 @@ export class DraftQualityLedgerHandler implements StageHandler {
   /**
    * 合成稿件质量账本。
    * @param input - 阶段执行输入（state 携带各门判定键；缺键判未评估，不降级）。
-   * @returns `draft_quality_summary`（首行结论）、`draft_quality_report` 与结构化矩阵。
+   * @returns `draft_quality_summary`（首行标量结论与第二行处置结论）、`draft_quality_report` 与结构化矩阵。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {

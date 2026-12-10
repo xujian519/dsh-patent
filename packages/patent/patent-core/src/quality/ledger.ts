@@ -126,10 +126,17 @@ export function revisionLedgerVerdict(state: Record<string, unknown>): DraftQual
   if (typeof raw.persisting !== 'number' || typeof raw.roundCount !== 'number') {
     return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '账本字段类型不符（persisting/roundCount 非数值）' }
   }
+  if (raw.dismissed !== undefined && typeof raw.dismissed !== 'number') {
+    return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '账本字段类型不符（dismissed 非数值）' }
+  }
+  if (raw.unclassified !== undefined && typeof raw.unclassified !== 'number') {
+    return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '账本字段类型不符（unclassified 非数值）' }
+  }
   if (raw.roundCount === 0) {
     return { ...REVISION_LEDGER_SIGNAL, status: 'unassessed', reason: '无审查轮次记录：draft-review 未执行修订闭环' }
   }
-  return { ...REVISION_LEDGER_SIGNAL, status: raw.persisting === 0 ? 'passed' : 'failed' }
+  const cleared = raw.persisting === 0 && (raw.dismissed ?? 0) === 0 && (raw.unclassified ?? 0) === 0
+  return { ...REVISION_LEDGER_SIGNAL, status: cleared ? 'passed' : 'failed' }
 }
 
 /**

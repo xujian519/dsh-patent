@@ -58,9 +58,10 @@ export type DraftReviewPriorFindingGroup = {
 }
 
 /**
- * 按稳定 finding id 分组并按首次出现排序，截断到 {@link PRIOR_FINDINGS_LIMIT} 条。
+ * 按稳定 finding id 分组并按首次出现排序，截断到 {@link PRIOR_FINDINGS_LIMIT} 组。
+ * 一组只占一行，因此上限按唯一 finding id 计，不按同一 id 的 dispute 条数计。
  * @param disputes - 上一轮的可执行争议点。
- * @returns 列示的组与未列示的 finding 数。
+ * @returns 列示的组与未列示的 dispute 数。
  */
 export function groupPriorFindings(disputes: readonly DraftReviewDispute[]): {
   groups: DraftReviewPriorFindingGroup[]
@@ -81,19 +82,8 @@ export function groupPriorFindings(disputes: readonly DraftReviewDispute[]): {
     if (group === undefined) continue
     group.count += 1
   }
-  const groups: DraftReviewPriorFindingGroup[] = []
-  let listed = 0
-  let omittedFindings = 0
-  let stopped = false
-  for (const group of all) {
-    if (!stopped && listed + group.count <= PRIOR_FINDINGS_LIMIT) {
-      groups.push(group)
-      listed += group.count
-    } else {
-      stopped = true
-      omittedFindings += group.count
-    }
-  }
+  const groups = all.slice(0, PRIOR_FINDINGS_LIMIT)
+  const omittedFindings = all.slice(PRIOR_FINDINGS_LIMIT).reduce((sum, group) => sum + group.count, 0)
   return { groups, omittedFindings }
 }
 

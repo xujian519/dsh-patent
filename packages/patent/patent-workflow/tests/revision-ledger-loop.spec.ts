@@ -131,7 +131,7 @@ describe('修订账本跨回退保留（真实原子与真实回退循环）', (
         dismissed: 0,
         unclassified: 0,
       })
-      expect(ledger?.output).toContain('修订对账通过（2 轮审查）：曾标记 1 项；模型确认修复 1 项、模型驳回 0 项、未分类销账 0 项。')
+      expect(ledger?.output).toContain('修订对账通过（2 轮审查）：曾标记 1 项；模型确认修复 1 项。')
 
       // 未跑的门判未评估，不并入通过：已判定的两行（修订销账与法条缺口）计满分。
       expect(quality?.output).toContain('已判定 2/5 项')

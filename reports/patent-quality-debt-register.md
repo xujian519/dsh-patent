@@ -140,13 +140,13 @@
 | W2-S1-002 | atoms/handlers/builtin/search.ts:199,296；prior-art-filter.ts:101-109 | 状态生命周期 | 调用方 `prior_art` 被声明为输出，回退清理后永久丢失 | P1 | M | fixed（W1） |
 | W2-S2-001 | graph/checkpoint.ts:208；patent-workflow-run.ts:1388 | 持久化标识 | 检查点按 graph-step 命名，跨运行覆盖，旧 id resume 载入他次运行 | P1 | M | fixed（W1） |
 | W2-S3-008 | draft/assemble-disclosure.ts:108,232-245 | 契约完整性 | 读 camelCase 键而生产方写 snake_case：摘要附图号与 patentType 丢失 | P1 | S | fixed（W1） |
-| W2R2-S1-012 | tests/adversary-branches.spec.ts:201-230 | 覆盖错觉 | 两个合并/保留用例只断言 `toBeDefined` | P1 | M | open · W3-01 |
-| W2R2-S3-001 | tests/adversary-model.spec.ts:231-250 | 断言强度 | handler 全流程只断言类型，内容零约束 | P1 | S | open · W3-02 |
-| W2R2-S3-002 | tests/adversary-model.spec.ts:424-437 | 恒真断言 | 断言检查的字符串在 src 中不存在 | P1 | S | open · W3-03 |
-| W2R2-S4-001 | tests/graph/domains.spec.ts:116 | 覆盖错觉 | 全图用例只断言最终报告，未验证各节点执行 | P1 | S | open · W3-04 |
-| W2R2-S5-001 | tests/enablement-report-atom.spec.ts:88-90 | 恒真断言 | `toContain('')` 恒真，后续记录 anchor 未验证 | P1 | S | open · W3-05 |
-| W2R2-S5-002 | tests/atoms-reasoning-drafting.spec.ts:33-43 | 固化错误行为 | 缺 feature 的低分项被过滤，反馈误报「全部充分」 | P1 | S | open · W3-06 |
-| W2R2-S5-004 | tests/checker.spec.ts:141-186 | 关键失败方向未覆盖 | 空关键词死循环、缺 requiredElements 静默通过未守护 | P1 | M | open · W3-07 |
+| W2R2-S1-012 | tests/adversary-branches.spec.ts:201-230 | 覆盖错觉 | 两个合并/保留用例只断言 `toBeDefined` | P1 | M | fixed（W3） |
+| W2R2-S3-001 | tests/adversary-model.spec.ts:231-250 | 断言强度 | handler 全流程只断言类型，内容零约束 | P1 | S | fixed（W3） |
+| W2R2-S3-002 | tests/adversary-model.spec.ts:424-437 | 恒真断言 | 断言检查的字符串在 src 中不存在 | P1 | S | fixed（W3） |
+| W2R2-S4-001 | tests/graph/domains.spec.ts:116 | 覆盖错觉 | 全图用例只断言最终报告，未验证各节点执行 | P1 | S | fixed（W3） |
+| W2R2-S5-001 | tests/enablement-report-atom.spec.ts:88-90 | 恒真断言 | `toContain('')` 恒真，后续记录 anchor 未验证 | P1 | S | fixed（W3） |
+| W2R2-S5-002 | tests/atoms-reasoning-drafting.spec.ts:33-43 | 固化错误行为 | 缺 feature 的低分项被过滤，反馈误报「全部充分」 | P1 | S | fixed（W3） |
+| W2R2-S5-004 | tests/checker.spec.ts:141-186 | 关键失败方向未覆盖 | 空关键词死循环、缺 requiredElements 静默通过未守护 | P1 | M | fixed（W3） |
 
 ## W3 批次（集成包，第一轮 src 深审）
 
@@ -158,15 +158,15 @@
 | W3R1-S4-001 | patent-filing/src/filing/case-dir.ts:32-33 | 路径穿越 | 配置工作根时 `case_id` 未经校验拼到根后，读写可越出案卷根 | P0 | S | **fixed** |
 | W3R1-S4-002 | patent-filing/src/filing/delivery-verification.ts:136-161 | 门禁假通过 | error 门禁排除 `not-assessed`、不读 `verified.issues`、不查 `manualReview` | P0 | S | **fixed** |
 | W3R1-S1-PR-01 | patent-rule/src/index.ts:601-605 | 门禁失效 | 输出门禁只判工具结果路径，渲染正文的关键词规则恒不命中（上调自 P1） | P0 | S | **fixed** |
-| W3R1-S3-001 | patent-document/src/document/renderPatentDocument.ts:198 | 文书结构 | 固定页表单不折叠空续页，交付件恒多一页空白 | P1 | M | open · W2-23 |
-| W3R1-S3-002 | patent-document/src/document/pdfPageNumbers.ts:47,52-58 | 载体不一致 | 表单模板自带空白页码与渲染器盖章的 `N/M` 并存 | P1 | S | open · W2-24 |
+| W3R1-S3-001 | patent-document/src/document/renderPatentDocument.ts:198 | 文书结构 | 固定页表单不折叠空续页，交付件恒多一页空白 | P1 | M | fixed（W2） |
+| W3R1-S3-002 | patent-document/src/document/pdfPageNumbers.ts:47,52-58 | 载体不一致 | 表单模板自带空白页码与渲染器盖章的 `N/M` 并存 | P1 | S | fixed（W2） |
 | W3R1-S4-003 | patent-data/src/patsnap-receipt.ts:106-135 | 静默错误 | `status:true` 但 `data` 缺失时整批报「未返回该号」 | P1 | S | fixed（W1） |
 | W3R1-S4-004 | patent-data/src/cnipr-receipt.ts:388-425 | 静默错误 | 页面文本未取到时产出零记录成功条目；消费方不读 `item.error` | P1 | S | fixed（W1） |
-| W3R1-S4-005 | patent-data/src/patent-cache.ts:43-70 | 并发契约 | in-flight 合并共享第一个调用方的取消与期限 | P1 | M | open · W2-25 |
-| W3R1-S4-006 | patent-filing/src/filing/engine.ts:63-64,300-303 | 结果边界 | 引擎失败消息内联最多 4 MB stdout/stderr | P1 | S | open · W2-26 |
-| W3R2-S1-01 | patent-document/tests/invalidation-grounds-render.spec.ts:92；grounds-section.spec.ts:27-31 | 固化缺陷 | 畸形法律标题「不具备不清楚」「不具备修改超范围」被写成精确期望 | P1 | S | open · W3-08 |
-| W3R2-S2-01 | patent-rule/tests/warn-context.e2e.ts:30-82 | 门禁失效 | 本包唯一真组合测试不在任何活跃 CI 车道执行 | P1 | M | open · W3-09 |
-| W3R2-S4-01 | patent-knowledge/tests/case-law-search.spec.ts:143,149 | 恒真断言 | LIKE/prefix 的「排除法条行」只断言从未插入的 `d5`，真正该排除的 `d6` 无断言 | P1 | S | open · W3-10 |
+| W3R1-S4-005 | patent-data/src/patent-cache.ts:43-70 | 并发契约 | in-flight 合并共享第一个调用方的取消与期限 | P1 | M | fixed（W2） |
+| W3R1-S4-006 | patent-filing/src/filing/engine.ts:63-64,300-303 | 结果边界 | 引擎失败消息内联最多 4 MB stdout/stderr | P1 | S | fixed（W2） |
+| W3R2-S1-01 | patent-document/tests/invalidation-grounds-render.spec.ts:92；grounds-section.spec.ts:27-31 | 固化缺陷 | 畸形法律标题「不具备不清楚」「不具备修改超范围」被写成精确期望 | P1 | S | fixed（W3） |
+| W3R2-S2-01 | patent-rule/tests/warn-context.e2e.ts:30-82 | 门禁失效 | 本包唯一真组合测试不在任何活跃 CI 车道执行 | P1 | M | fixed（W3） |
+| W3R2-S4-01 | patent-knowledge/tests/case-law-search.spec.ts:143,149 | 恒真断言 | LIKE/prefix 的「排除法条行」只断言从未插入的 `d5`，真正该排除的 `d6` 无断言 | P1 | S | fixed（W3） |
 
 ## W4 批次（patent-tools 前半，第一轮 src 深审）
 
@@ -178,27 +178,27 @@
 | W4R1-S2-01 | patent-rule/assets/rules/patent/current-law.yaml:46；mady-gap-rules.yaml:386 | 法律结论错误 | 等同认定依据写成「法释〔2009〕20 号第 17 条（2016 修正）」；现行依据是（2020 年第三次修正）第 13 条，第 17 条是诉讼时效 | P0 | S | **fixed** |
 | W4R1-S3-02 | patent-tools/src/atoms/response-check.ts:394 | 门禁失效 | 通知书解析成功但零驳回理由时 PR-OA-008/009 静默通过，报告同时写「无从对照」（上调自 P1） | P0 | S | **fixed** |
 | W4R1-S1-02 | patent-tools/src/tool/internal/invalidity-json.ts:123-159 | 法律结论完整性 | `ClaimRefIssue` 五元闭集缺 `reference-range`，区间引用缺陷被丢弃，报告可写「未检出」 | P1 | S | fixed（W1） |
-| W4R1-S2-02 | patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:7-34,35-49；nuo-patent-law.yaml:43-58,297-316 | 来源缺失 | 4 条规则无 `legalBasis`，`suggestBasisKind(undefined)` 返回 `practice-note`，门禁静默放行 | P1 | S | open · W1-05 |
-| W4R1-S2-03 | patent-rule/assets/rules/**/*.yaml（163 条） | 可追溯性 | 全部规则无有效期字段；2026 版指南已改 6 节，无法机器判定是否现行 | P1 | M | open · W2-27 |
-| W4R1-S2-04 | nuo-compliance-enforceable.yaml:35-49；activation-overrides.yaml:321-325 | 死规则 | `CON-COMP-0104` 语义反转 + 恒真前提，正常路径永不生效；补丁缺失时恢复 block 会误拦 | P1 | S | open · W1-06 |
-| W4R1-S2-05 | patent-tools/src/tool/rule-check.ts:217-226,348-350 | 静默降级 | `rule_check` 丢弃 full/电气/域包的全部加载警告 | P1 | S | open · W2-28 |
-| W4R1-S2-06 | patent-rule/assets/rules/patent/synonyms.yaml:1-4；patent-core/src/rule/synonym-engine.ts:69-85 | 资产零生效 | 46 组同义词与唯一 `synonym_match` 规则关键词无一相交；文件头声明与实现相反 | P1 | S | open · W1-07 |
-| W4R1-S2-07 | patent-tools/src/tool/rule-check.ts:101-106；patent-rule/src/rule-pack.ts:53-59 | 可达性 | `domains/legal` 5 条无 scope 永不可达；`patent-electrical`=9 条 vs `patent-chemical`=127 条 | P1 | M | open · W2-29 |
-| W4R1-S2-08 | nuo-patent-examination-rules.yaml EX-SEL-001/002/003 等 60 条 | 误报 | 单元素 `structural` 规则以「缺失 X」表达禁令，对未提「智力活动」的文本报 critical | P1 | M | open · W2-30 |
+| W4R1-S2-02 | patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:7-34,35-49；nuo-patent-law.yaml:43-58,297-316 | 来源缺失 | 4 条规则无 `legalBasis`，`suggestBasisKind(undefined)` 返回 `practice-note`，门禁静默放行 | P1 | S | fixed（W1） |
+| W4R1-S2-03 | patent-rule/assets/rules/**/*.yaml（163 条） | 可追溯性 | 全部规则无有效期字段；2026 版指南已改 6 节，无法机器判定是否现行 | P1 | M | fixed（W2） |
+| W4R1-S2-04 | nuo-compliance-enforceable.yaml:35-49；activation-overrides.yaml:321-325 | 死规则 | `CON-COMP-0104` 语义反转 + 恒真前提，正常路径永不生效；补丁缺失时恢复 block 会误拦 | P1 | S | fixed（W1） |
+| W4R1-S2-05 | patent-tools/src/tool/rule-check.ts:217-226,348-350 | 静默降级 | `rule_check` 丢弃 full/电气/域包的全部加载警告 | P1 | S | fixed（W2） |
+| W4R1-S2-06 | patent-rule/assets/rules/patent/synonyms.yaml:1-4；patent-core/src/rule/synonym-engine.ts:69-85 | 资产零生效 | 46 组同义词与唯一 `synonym_match` 规则关键词无一相交；文件头声明与实现相反 | P1 | S | fixed（W1） |
+| W4R1-S2-07 | patent-tools/src/tool/rule-check.ts:101-106；patent-rule/src/rule-pack.ts:53-59 | 可达性 | `domains/legal` 5 条无 scope 永不可达；`patent-electrical`=9 条 vs `patent-chemical`=127 条 | P1 | M | fixed（W2） |
+| W4R1-S2-08 | nuo-patent-examination-rules.yaml EX-SEL-001/002/003 等 60 条 | 误报 | 单元素 `structural` 规则以「缺失 X」表达禁令，对未提「智力活动」的文本报 critical | P1 | M | fixed（W2） |
 | W4R1-S3-01 | patent-tools/src/atoms/legal-gaps.ts:795 | 门禁语义 | `legal_gaps_passed` 对 block 级「未评估」fail-open；账本显示 ✅「法条缺口无阻断项」 | P1 | M | fixed（W1） |
-| W4R1-S3-10 | patent-tools/src/atoms/legal-gaps.ts:269,320 | 法律依据 | 证据审查引指南 4.3.2（专利权人举证），应为 4.3.1；claim-lint 漏引细则第二十五条 | P1 | S | open · W1-09 |
-| W4R1-S4-01 | patent-tools/src/figure/numeral-store.ts:348-351,364-389,277-303 | 数据完整性 | 显式号与 `preferred` 不查 `reserved`；`mergeScope` 不查跨 componentId 唯一性 → 两部件同号 | P1 | M | open · W2-12 |
-| W4R1-S4-02 | patent-tools/src/figure/figure-description.ts:27 | 法律文书 | 硬编码「本发明实施例提供的」；实用新型附图说明与正文术语矛盾 | P1 | S | open · W2-14 |
-| W4R1-S4-03 | patent-tools/src/figure/hierarchy-check.ts:48-51,66-70 | 错误结论 | 正则把「根据权利要求1所述的装置10」读成层级声明，误报并要求改正确的权利要求 | P1 | S | open · W2-13 |
+| W4R1-S3-10 | patent-tools/src/atoms/legal-gaps.ts:269,320 | 法律依据 | 证据审查引指南 4.3.2（专利权人举证），应为 4.3.1；claim-lint 漏引细则第二十五条 | P1 | S | fixed（W1） |
+| W4R1-S4-01 | patent-tools/src/figure/numeral-store.ts:348-351,364-389,277-303 | 数据完整性 | 显式号与 `preferred` 不查 `reserved`；`mergeScope` 不查跨 componentId 唯一性 → 两部件同号 | P1 | M | fixed（W2） |
+| W4R1-S4-02 | patent-tools/src/figure/figure-description.ts:27 | 法律文书 | 硬编码「本发明实施例提供的」；实用新型附图说明与正文术语矛盾 | P1 | S | fixed（W2） |
+| W4R1-S4-03 | patent-tools/src/figure/hierarchy-check.ts:48-51,66-70 | 错误结论 | 正则把「根据权利要求1所述的装置10」读成层级声明，误报并要求改正确的权利要求 | P1 | S | fixed（W2） |
 | W4R2-S2-01 | patent-tools/src/figure/verification.ts:305-327；patent-filing/src/filing/delivery-verification.ts:155-160 | 门禁假通过 | 记录与重算一致的 `failed` 检查不产生 issue，最终交付放行已知不合格的图 | P0 | S | **fixed** |
 | W4R2-S1-01 | patent-tools/src/tool/internal/workflow-helpers.ts:115-120 | 路径解析 | 绝对 `workbenchCaseRoot` 用 `join` 拼到 cwd 下；四个工具只有 `response_diff` 有工具级拒绝用例 | P1 | S | **fixed** |
-| W4R2-S1-02 | patent-tools/src/tool/patent-pdf-download-transfer.ts:99 | 结果边界 | PDF body 读取无期限，测试只覆盖「响应前挂起」 | P1 | M | open · W2-15 |
-| W4R2-S1-04 | patent-tools/tests/patent-pdf-download-channel.spec.ts:177-198 | flaky（待核） | 固定等 20 ms 断言服务已激活，CI 负载下可能偶发 | P1 | S | open · W2-16 |
+| W4R2-S1-02 | patent-tools/src/tool/patent-pdf-download-transfer.ts:99 | 结果边界 | PDF body 读取无期限，测试只覆盖「响应前挂起」 | P1 | M | fixed（W2） |
+| W4R2-S1-04 | patent-tools/tests/patent-pdf-download-channel.spec.ts:177-198 | flaky（待核） | 固定等 20 ms 断言服务已激活，CI 负载下可能偶发 | P1 | S | fixed（W2） |
 | W4R2-S2-02 | patent-tools/src/figure/verification.ts:119-124 | 判据不同源 | 写盘侧读 `textClearanceMm`、复核侧没有该选项；v1 选项用例取默认值无判别力 | P1 | S | fixed（W1） |
 | W4R2-S3-02 | patent-tools/src/atoms/eligibility.ts:784-788 | 门禁语义 | `needs-review` 只写 warn 违规、不写 pending，聚合门禁把「需人工复核」判为通过 | P1 | M | fixed（W1） |
-| W4R2-S4-02 | patent-tools/tests/numeral-store.spec.ts:496-513 | 恒真/覆盖错觉 | 标号唯一性不变量完全缺失；夹具自己写了两个 `numeral:'10'` 并让断言通过 | P1 | S | open · W2-12 |
-| W4R2-S4-03 | patent-tools/tests/numeral-store.spec.ts:515-521 | 覆盖错觉 | `reserved` 只对自动分配有测试，显式/preferred 绕过后无防线 | P1 | S | open · W2-12 |
-| W4R2-S4-04 | patent-tools/tests/figure-hierarchy-check.spec.ts:49-52 | 覆盖错觉 | 用例名承诺「权利要求序号不参与判定」，实际靠节点过滤，误报无防线 | P1 | S | open · W2-13 |
+| W4R2-S4-02 | patent-tools/tests/numeral-store.spec.ts:496-513 | 恒真/覆盖错觉 | 标号唯一性不变量完全缺失；夹具自己写了两个 `numeral:'10'` 并让断言通过 | P1 | S | fixed（W2） |
+| W4R2-S4-03 | patent-tools/tests/numeral-store.spec.ts:515-521 | 覆盖错觉 | `reserved` 只对自动分配有测试，显式/preferred 绕过后无防线 | P1 | S | fixed（W2） |
+| W4R2-S4-04 | patent-tools/tests/figure-hierarchy-check.spec.ts:49-52 | 覆盖错觉 | 用例名承诺「权利要求序号不参与判定」，实际靠节点过滤，误报无防线 | P1 | S | fixed（W2） |
 
 > 测试轮与源码轮同条的合并：`W4R2-S3-01` = `W4R1-S3-01`；`W4R2-S3-03` = `W4R1-S3-11`（由 P2 升 P1）；`W4R2-S4-01` = `W4R1-S4-02`；`W4R2-S2-02`/`S2-03`/`S4-02`/`S4-03`/`S4-04` 分别是源码对应条目的测试侧缺口。
 
@@ -212,54 +212,54 @@
 | W5-S2-01 | patent-tools/src/figure/solver/providers/common.ts:270-278；src/figure/annotation/render.ts | 无效产物 | 外观设计 `raw` 图元只映射外框，PDIR 交付图无设计内容 | P0 | S | **fixed** |
 | W5-S4-01 | patent-tools/src/tool/patent-workflow.ts:232；src/tool/patent-workflow-run.ts:1390 | 路径穿越 | W4 修复残余：recap 与 graph 未传 `workRoot`，案号可越出案卷根 | P0 | S | **fixed** |
 | W5-S5-01 | patent-tools/src/tool/figure-panels.ts:265 | 门禁失效 | panels 恒 `check:false`，`failOnRenderFindings` 对面板静默失效 | P0 | S | **fixed** |
-| W5-S1-02 | patent-tools/src/figure/pdir/electrical-mechanical.ts:391,507,294 | 契约违背 | reader 宽、payload schema 严；投影拒绝编译器自己的输出 | P1 | S | open · W2-02 |
-| W5-S1-03 | patent-tools/src/figure/pdir/appearance-escape.ts:155,266-273 | 错误交付 | 第三角请求只记 advisory，PDIR 按第一角输出，镜向错误 | P1 | S | open · W2-03 |
-| W5-S2-02 | patent-tools/src/figure/solver/providers/common.ts:377-383 | 证据丢失 | `terminalFindings` 在 PDIR 映射时整体丢弃 | P1 | M | open · W2-04 |
+| W5-S1-02 | patent-tools/src/figure/pdir/electrical-mechanical.ts:391,507,294 | 契约违背 | reader 宽、payload schema 严；投影拒绝编译器自己的输出 | P1 | S | fixed（W2） |
+| W5-S1-03 | patent-tools/src/figure/pdir/appearance-escape.ts:155,266-273 | 错误交付 | 第三角请求只记 advisory，PDIR 按第一角输出，镜向错误 | P1 | S | fixed（W2） |
+| W5-S2-02 | patent-tools/src/figure/solver/providers/common.ts:377-383 | 证据丢失 | `terminalFindings` 在 PDIR 映射时整体丢弃 | P1 | M | fixed（W2） |
 | W5-S2-03 | patent-tools/src/figure/annotation-check.ts:273-296,305-313 | 门禁失效 | 隐式锚点被遮挡仍判 `passed` | P1 | S | fixed（W1） |
-| W5-S2-04 | patent-tools/src/figure/annotation/bridge.ts:275-287 | 错误坐标 | `positionHintMm` 指代不一致，带引线标注整组偏移 | P1 | M | open · W2-05 |
-| W5-S2-05 | patent-tools/src/figure/annotation/bridge.ts:409-427 | 数据损坏 | 一次补丁改两个视图追加同 id 标注 | P1 | S | open · W2-06 |
-| W5-S2-06 | patent-tools/src/figure/solver/providers/graphviz.ts:77-97 | 无效产物 | 贝塞尔补尾输出 4 参数 `C`，该边从量测中消失 | P1 | S | open · W2-07 |
-| W5-S2-07 | patent-tools/src/figure/solver/providers/{circuit,plot,sequence,appearance,graphviz}.ts | 功能死局 | 非剖视 `view_name` 标注无图元，带图名图必然验收失败 | P1 | L | open · W2-08 |
-| W5-S3-01 | patent-tools/src/figure/section-diagram.ts:532-533 | 资源耗尽 | `spacingMm` 无下界/总量上限，可产生 1e8 次循环 | P1 | S | open · W2-09 |
+| W5-S2-04 | patent-tools/src/figure/annotation/bridge.ts:275-287 | 错误坐标 | `positionHintMm` 指代不一致，带引线标注整组偏移 | P1 | M | fixed（W2） |
+| W5-S2-05 | patent-tools/src/figure/annotation/bridge.ts:409-427 | 数据损坏 | 一次补丁改两个视图追加同 id 标注 | P1 | S | fixed（W2） |
+| W5-S2-06 | patent-tools/src/figure/solver/providers/graphviz.ts:77-97 | 无效产物 | 贝塞尔补尾输出 4 参数 `C`，该边从量测中消失 | P1 | S | fixed（W2） |
+| W5-S2-07 | patent-tools/src/figure/solver/providers/{circuit,plot,sequence,appearance,graphviz}.ts | 功能死局 | 非剖视 `view_name` 标注无图元，带图名图必然验收失败 | P1 | L | fixed（W2） |
+| W5-S3-01 | patent-tools/src/figure/section-diagram.ts:532-533 | 资源耗尽 | `spacingMm` 无下界/总量上限，可产生 1e8 次循环 | P1 | S | fixed（W2） |
 | W5-S4-02 | patent-tools/src/tool/patent-workflow-run.ts:1405-1424 | 状态注入 | 恢复检查点不校验 `graphId`，跨图恢复可注入外来状态 | P1 | S | fixed（W1） |
-| W5-S4-03 | patent-tools/src/tool/patent-workflow-run.ts:929-948 | 结果边界 | 取消丢运行记录与恢复点，裸 `WorkflowError` 逃出 | P1 | M | open · W2-01 |
+| W5-S4-03 | patent-tools/src/tool/patent-workflow-run.ts:929-948 | 结果边界 | 取消丢运行记录与恢复点，裸 `WorkflowError` 逃出 | P1 | M | fixed（W2） |
 | W5-S4-04 | patent-tools/src/tool/patent-workflow.ts:231-244 | 门禁失效（近 P0） | recap 把审批门当普通阶段，模型自报文本即可 `completed` | P1 | S | fixed（2026-12-09 移除 recap 工具） |
-| W5-S5-02 | patent-tools/src/tool/figure-panels.ts:303,310 | 交付文本 | 面板合并标号表不去重，共享组件重复列举 | P1 | S | open · W2-10 |
-| W5-S5-03 | patent-tools/src/tool/generate-structure-figure.ts:315-344 | 错误交付 | 复用键漏 `rotate_deg`/`figure_count`，FIG.1 缺图号 | P1 | S | open · W2-11 |
-| W5-S7-01 | patent-tools/src/tool/matter-log-append.ts:241-254,397 | 留档断链 | 空白/`—` 产物路径通过校验，条目解析器看不见 | P1 | S | open · W2-21 |
-| W5-S7-02 | patent-tools/src/tool/patent-search.ts:401-410；patent-metadata.ts:458-464；patent-legal-status.ts:287-331 | 取消语义 | 取消未映射 `tool_aborted`；legal-status 写成逐篇 `UNKNOWN` | P1 | S | open · W2-22 |
-| W5-S7-03 | patent-tools/src/tool/response-diff.ts:47,124-127；amendment-reserve.ts:233-275 | 法律门禁 | A33 的报告者都不进判定通道，正文缺段即「不适用→通过」 | P1 | M | open · W1-15 |
-| W5-S6-01 | patent-tools/src/tool/spec-chemical.ts:54,117-126 | 法律结论错误 | 「制备/制造/合成 + 治疗…方法」被误判为疾病治疗方法 | P1 | S | open · W1-13 |
-| W5-S6-02 | patent-tools/src/tool/spec-figure-marks.ts:58,96-134,372-403 | 假 error | 并列图号「图1、图2」「图1和图2」导致名称缺失/计数错误与连锁报错 | P1 | S | open · W2-17 |
-| W5-S6-03 | patent-tools/src/tool/spec-numeric.ts:76-94；validate-specification.ts:258-280 | 假 error | 端点检查覆盖背景技术引用，且固定标注「具体实施方式」 | P1 | M | open · W2-18 |
-| W5-S6-04 | patent-tools/src/tool/spec-claim-coverage.ts:15-16,50-96 | 门禁失效 | 特征只抽「所述X」，本包 draft_claims 权要使 A26.4 覆盖永不触发（M 超时盒，按计划降 P1） | P1 | M | open · W1-14 |
-| W5-S6-05 | patent-tools/src/tool/spec-blocks.ts:68,121-124；draft-specification.ts:150-195 | 往返失败 | draft 原样搬运 Markdown 标题，validate 判为规定外标题 | P1 | S | open · W2-19 |
-| W5-S6-06 | patent-tools/src/tool/spec-figure-marks.ts:166-173,211-222 | 假 error | 悬空标号只看识图结果，不读权威标号表 | P1 | M | open · W2-20 |
-| W5-S6-07 | patent-tools/src/tool/draft-specification.ts:219-227；spec-abstract.ts:36-44 | 往返失败 | 交底书裸标号进入摘要，摘要触发 abstract_mark_parentheses | P1 | S | open · W2-19 |
+| W5-S5-02 | patent-tools/src/tool/figure-panels.ts:303,310 | 交付文本 | 面板合并标号表不去重，共享组件重复列举 | P1 | S | fixed（W2） |
+| W5-S5-03 | patent-tools/src/tool/generate-structure-figure.ts:315-344 | 错误交付 | 复用键漏 `rotate_deg`/`figure_count`，FIG.1 缺图号 | P1 | S | fixed（W2） |
+| W5-S7-01 | patent-tools/src/tool/matter-log-append.ts:241-254,397 | 留档断链 | 空白/`—` 产物路径通过校验，条目解析器看不见 | P1 | S | fixed（W2） |
+| W5-S7-02 | patent-tools/src/tool/patent-search.ts:401-410；patent-metadata.ts:458-464；patent-legal-status.ts:287-331 | 取消语义 | 取消未映射 `tool_aborted`；legal-status 写成逐篇 `UNKNOWN` | P1 | S | fixed（W2） |
+| W5-S7-03 | patent-tools/src/tool/response-diff.ts:47,124-127；amendment-reserve.ts:233-275 | 法律门禁 | A33 的报告者都不进判定通道，正文缺段即「不适用→通过」 | P1 | M | fixed（W1） |
+| W5-S6-01 | patent-tools/src/tool/spec-chemical.ts:54,117-126 | 法律结论错误 | 「制备/制造/合成 + 治疗…方法」被误判为疾病治疗方法 | P1 | S | fixed（W1） |
+| W5-S6-02 | patent-tools/src/tool/spec-figure-marks.ts:58,96-134,372-403 | 假 error | 并列图号「图1、图2」「图1和图2」导致名称缺失/计数错误与连锁报错 | P1 | S | fixed（W2） |
+| W5-S6-03 | patent-tools/src/tool/spec-numeric.ts:76-94；validate-specification.ts:258-280 | 假 error | 端点检查覆盖背景技术引用，且固定标注「具体实施方式」 | P1 | M | fixed（W2） |
+| W5-S6-04 | patent-tools/src/tool/spec-claim-coverage.ts:15-16,50-96 | 门禁失效 | 特征只抽「所述X」，本包 draft_claims 权要使 A26.4 覆盖永不触发（M 超时盒，按计划降 P1） | P1 | M | fixed（W1） |
+| W5-S6-05 | patent-tools/src/tool/spec-blocks.ts:68,121-124；draft-specification.ts:150-195 | 往返失败 | draft 原样搬运 Markdown 标题，validate 判为规定外标题 | P1 | S | fixed（W2） |
+| W5-S6-06 | patent-tools/src/tool/spec-figure-marks.ts:166-173,211-222 | 假 error | 悬空标号只看识图结果，不读权威标号表 | P1 | M | fixed（W2） |
+| W5-S6-07 | patent-tools/src/tool/draft-specification.ts:219-227；spec-abstract.ts:36-44 | 往返失败 | 交底书裸标号进入摘要，摘要触发 abstract_mark_parentheses | P1 | S | fixed（W2） |
 
 ### 测试轮 P1（19 条）
 
 | ID | 文件:行 | 类别 | 症状 | 严重度 | 工作量 | 状态 |
 |---|---|---|---|---|---|---|
-| W5-U1-01 | patent-tools/tests/figure-pdir-electrical-mechanical.spec.ts:532,828 | 断言失效 | 负向表第三列期望文本被当 `expect` 提示传入，29 行只断言错误类 | P1 | S | open · W3-11 |
-| W5-U1-02 | patent-tools/tests/figure-pdir-evidence-supply.spec.ts:151-152 | 固化缺陷 | 证据回退被断言成 `missing=[]`，把 W5-S1-12 钉成「齐全」 | P1 | S | open · W3-12 |
-| W5-U2-01 | patent-tools/tests/figure-solver-providers.spec.ts:382-396 | 缺口 | 剖视端子失败在 solver/PDIR 层零断言 | P1 | M | open · W3-13 |
-| W5-U2-02 | patent-tools/tests/figure-annotation-bridge.spec.ts:453-476 | 固化缺陷 | `view_name` 标注无图元被断言成功，不调用 `buildAnnotationCheck` | P1 | M | open · W2-08 |
-| W5-U2-03 | patent-tools/tests/figure-solver-graphviz.spec.ts:565-584 | 固化缺陷 | 5 点贝塞尔只断言 `.not.toThrow()`，产出非法 4 参数 `C` | P1 | S | open · W2-07 |
-| W5-U2-04 | patent-tools/tests/figure-annotation-bridge.spec.ts:89-140,246-290 | 夹具失真 | move 夹具是手搓 component-target，真实编译器不产出，核心路径不可达 | P1 | M | open · W3-14 |
-| W5-U3-01 | patent-tools/tests/render-check-gate.spec.ts:74-85,148-166 | 固化缺陷 | `not_assessed` 返回 `checkedSvgSha256`、strict 不阻断被钉成期望 | P1 | M | open · W3-15 |
-| W5-U3-02 | patent-tools/tests/figure-submission.spec.ts:284-296 | 覆盖错觉 | 重复落版只断 metadata 一枚，双可见「图1」被当通过 | P1 | S | open · W3-16 |
-| W5-U3-03 | patent-tools/tests/figure-submission-sheet.spec.ts:293-345 | 固化缺陷 | `paperGapMinMm` 无生产调用方，却被测试与 README 测成已生效 | P1 | S | open · W3-17 |
+| W5-U1-01 | patent-tools/tests/figure-pdir-electrical-mechanical.spec.ts:532,828 | 断言失效 | 负向表第三列期望文本被当 `expect` 提示传入，29 行只断言错误类 | P1 | S | fixed（W3） |
+| W5-U1-02 | patent-tools/tests/figure-pdir-evidence-supply.spec.ts:151-152 | 固化缺陷 | 证据回退被断言成 `missing=[]`，把 W5-S1-12 钉成「齐全」 | P1 | S | fixed（W3） |
+| W5-U2-01 | patent-tools/tests/figure-solver-providers.spec.ts:382-396 | 缺口 | 剖视端子失败在 solver/PDIR 层零断言 | P1 | M | fixed（W3） |
+| W5-U2-02 | patent-tools/tests/figure-annotation-bridge.spec.ts:453-476 | 固化缺陷 | `view_name` 标注无图元被断言成功，不调用 `buildAnnotationCheck` | P1 | M | fixed（W2） |
+| W5-U2-03 | patent-tools/tests/figure-solver-graphviz.spec.ts:565-584 | 固化缺陷 | 5 点贝塞尔只断言 `.not.toThrow()`，产出非法 4 参数 `C` | P1 | S | fixed（W2） |
+| W5-U2-04 | patent-tools/tests/figure-annotation-bridge.spec.ts:89-140,246-290 | 夹具失真 | move 夹具是手搓 component-target，真实编译器不产出，核心路径不可达 | P1 | M | fixed（W3） |
+| W5-U3-01 | patent-tools/tests/render-check-gate.spec.ts:74-85,148-166 | 固化缺陷 | `not_assessed` 返回 `checkedSvgSha256`、strict 不阻断被钉成期望 | P1 | M | fixed（W3） |
+| W5-U3-02 | patent-tools/tests/figure-submission.spec.ts:284-296 | 覆盖错觉 | 重复落版只断 metadata 一枚，双可见「图1」被当通过 | P1 | S | fixed（W3） |
+| W5-U3-03 | patent-tools/tests/figure-submission-sheet.spec.ts:293-345 | 固化缺陷 | `paperGapMinMm` 无生产调用方，却被测试与 README 测成已生效 | P1 | S | fixed（W3） |
 | W5-U4-01 | patent-tools/tests/figure-generate-tool.spec.ts:1194-1298 | 缺口 | panels 无 strict 阻断用例，只证明「记录了复核」 | P1 | S | **fixed**（收尾补测） |
-| W5-U4-02 | patent-tools/tests/figure-generate-tool.spec.ts:1203-1238 | 缺口 | 跨面板共享组件 id 零覆盖，合并标号不去重不可见 | P1 | S | open · W2-10 |
-| W5-U4-03 | patent-tools/tests/structure-figure-tool.spec.ts:1823-2074 | 缺口 | 复用失效集绕开 `rotate_deg`/`figure_count` | P1 | S | open · W2-11 |
-| W5-U4-04 | patent-tools/tests/figure-generate-tool.spec.ts:1718,1751,1909 | 缺口 | 全链成功/回退的 `checkedSvgs` 语义无断言 | P1 | S | open · W3-18 |
-| W5-U5-01 | patent-tools/tests/patent-workflow-run.spec.ts（无对应用例） | 缺口 | 跨图恢复零用例，`graphId` 不校验无防线 | P1 | S | open · W3-19 |
-| W5-U5-02 | patent-tools/tests/patent-workflow-run.spec.ts:555-569 | 固化缺陷 | 取消用例把「killed ⇒ 无 result」写成契约，不查运行记录 | P1 | M | open · W2-01 |
-| W5-U6-01 | patent-tools/tests/validate-specification.spec.ts:186-192,635-649 | 缺口 | `draftClaims()` 产物从未进入 `validateSpecification`，A26.4 失效不可见 | P1 | S | open · W1-14 |
-| W5-U6-02 | patent-tools/tests/spec-abstract.spec.ts；drafting-engine.spec.ts | 缺口 | `composeAbstract` 与 `checkAbstract` 从不组合，摘要往返无证据 | P1 | S | open · W2-19 |
-| W5-U7-01 | patent-tools/tests/loader-composition.spec.ts:250-269 | 死断言 | 用 `patents: []` 参数校验冒充「PDF 通道已接线」 | P1 | S | open · W3-20 |
-| W5-U7-02 | patent-tools/tests/matter-log-append.spec.ts:134-154 | 缺口 | 空白产物路径无反例，W5-S7-01 断链零回归保护 | P1 | S | open · W2-21 |
+| W5-U4-02 | patent-tools/tests/figure-generate-tool.spec.ts:1203-1238 | 缺口 | 跨面板共享组件 id 零覆盖，合并标号不去重不可见 | P1 | S | fixed（W2） |
+| W5-U4-03 | patent-tools/tests/structure-figure-tool.spec.ts:1823-2074 | 缺口 | 复用失效集绕开 `rotate_deg`/`figure_count` | P1 | S | fixed（W2） |
+| W5-U4-04 | patent-tools/tests/figure-generate-tool.spec.ts:1718,1751,1909 | 缺口 | 全链成功/回退的 `checkedSvgs` 语义无断言 | P1 | S | fixed（W3） |
+| W5-U5-01 | patent-tools/tests/patent-workflow-run.spec.ts（无对应用例） | 缺口 | 跨图恢复零用例，`graphId` 不校验无防线 | P1 | S | fixed（W3） |
+| W5-U5-02 | patent-tools/tests/patent-workflow-run.spec.ts:555-569 | 固化缺陷 | 取消用例把「killed ⇒ 无 result」写成契约，不查运行记录 | P1 | M | fixed（W2） |
+| W5-U6-01 | patent-tools/tests/validate-specification.spec.ts:186-192,635-649 | 缺口 | `draftClaims()` 产物从未进入 `validateSpecification`，A26.4 失效不可见 | P1 | S | fixed（W1） |
+| W5-U6-02 | patent-tools/tests/spec-abstract.spec.ts；drafting-engine.spec.ts | 缺口 | `composeAbstract` 与 `checkAbstract` 从不组合，摘要往返无证据 | P1 | S | fixed（W2） |
+| W5-U7-01 | patent-tools/tests/loader-composition.spec.ts:250-269 | 死断言 | 用 `patents: []` 参数校验冒充「PDF 通道已接线」 | P1 | S | fixed（W3） |
+| W5-U7-02 | patent-tools/tests/matter-log-append.spec.ts:134-154 | 缺口 | 空白产物路径无反例，W5-S7-01 断链零回归保护 | P1 | S | fixed（W2） |
 
 ## W6 批次（合规门禁、工作流、团队、资产与文档）
 
@@ -287,20 +287,20 @@
 
 | ID | 文件:行 | 类别 | 症状 | 级别 | 工作量 | 状态 |
 |---|---|---|---|---|---|---|
-| W6-S1-01 | `scripts/patent-oas-gate-core.ts:1557,1782,1873` | 测量完整性 | 回归比较不校验 `runsPerCase`，N=1 记录可与 N=3 基线比较，噪声容限静默退化；`--accept` 亦可用更少运行覆盖基线 | P1 | S | open · W2-31 |
-| W6-S1-02 | `scripts/patent-oas-run-core.ts:856-870` | 证据正确性 | 复用 `--work-dir` 时 round 1 不清空目录，agent 未落产物会读到上次证据并「成功」打分 | P1 | XS | open · W2-32 |
+| W6-S1-01 | `scripts/patent-oas-gate-core.ts:1557,1782,1873` | 测量完整性 | 回归比较不校验 `runsPerCase`，N=1 记录可与 N=3 基线比较，噪声容限静默退化；`--accept` 亦可用更少运行覆盖基线 | P1 | S | fixed（W2） |
+| W6-S1-02 | `scripts/patent-oas-run-core.ts:856-870` | 证据正确性 | 复用 `--work-dir` 时 round 1 不清空目录，agent 未落产物会读到上次证据并「成功」打分 | P1 | XS | fixed（W2） |
 | W6-S3-01 | `reports/patent-authority-metrics.{json,md}` | 证据一致性 | 已提交副本与重新生成内容不一致，`--check` 必红且无门禁消费 | P1 | S | fixed（W6） |
 | W6-S4-02 | `patent-core/src/graph/checkpoint.ts:191-225` | 恢复身份 | 图检查点恢复不比较 `graphId`，异构 checkpoint 可静默驱动另一张图 | P1 | S | fixed（W1） |
-| W6-S4-03 | `patent-workflow/src/workflow.ts:337,647,673-727` | 契约 | 取消以抛错结束，已完成阶段的付费产出与恢复点一并丢弃（既有契约） | P1 | S/M | open · W2-01（待裁决） |
+| W6-S4-03 | `patent-workflow/src/workflow.ts:337,647,673-727` | 契约 | 取消以抛错结束，已完成阶段的付费产出与恢复点一并丢弃（既有契约） | P1 | S/M | fixed（W2） |
 | W6-S4-05 | `patent-workflow/src/workflow.ts:202-231` | 证据可审计 | 续跑用新 `input` 配旧上游产出，证据账本与新摘要矛盾且不报错 | P1 | S | fixed（W1） |
 | W6-S4-06 | `patent-tools/src/tool/internal/workflow-helpers.ts:351-358` | 成本 | 恢复点仅在 `approvalGrants` 非空时读取，而 preset 拒绝 `approveStageIds`：生产配置下恢复协议是死代码 | P1 | S | fixed（2026-12-09 新增 resumePaused） |
 | W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | fixed（W1） |
-| W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | open · W2-01 |
+| W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | fixed（W2） |
 | W6-S7-01 / W6-S8-01 | `patent-teams/src/members.ts:81-103`；`task-ops.ts:619-659` | 门禁执行点 | 成员持 `write`/`edit`/`bash` 且状态目录在 workspace 内，可直接改 `team.json` 绕过 attempt 能力与质量门禁；测试还把该能力面钉成契约 | P1 | M | fixed（2026-12-09 状态根移出 workspace） |
 | W6-S11-01 | `docs/persistence-changes/2026-11-22-v023-alpha1-sync.md:30`；`2026-11-24-session-auto-resume-source.md:30` | 跨域门禁 | 两记录对 4 个根声明同一 `previous`，`verify-persistence-changes` 报 fork、`doc-sync` 红；分支起点即存在 | P1 | S | open · W1-25（交合并 owner） |
 | W6-S11-03 | `patent-workflow/src/workflow-store.ts:209-278` | 持久化契约 | `parseWorkflowRunResult` 不读 `planId`，载入即丢 | P1 | S | fixed（W6） |
-| W6-S11-04 | `patent-teams/src/event-types.ts:62,87` | 持久化契约 | 落盘事件 `status` 声明为裸 `string`（同包已有闭集），增删状态值不改 digest、不触发登记 | P1 | S/M | open · W2-33（需后继记录） |
-| W6-S12-02 | `snapshots/session/patent-oa-chain/` | 回归基线 | 「暂停记录不被 recap 覆盖」在语料里零落点 | P1 | M | open · W3-21 |
+| W6-S11-04 | `patent-teams/src/event-types.ts:62,87` | 持久化契约 | 落盘事件 `status` 声明为裸 `string`（同包已有闭集），增删状态值不改 digest、不触发登记 | P1 | S/M | fixed（W2） |
+| W6-S12-02 | `snapshots/session/patent-oa-chain/` | 回归基线 | 「暂停记录不被 recap 覆盖」在语料里零落点 | P1 | M | fixed（W3；前提消失：recap 工具已移除） |
 | W6-S12-03 | `snapshots/session/patent-oa-chain/cordis.yml` | 组合同源 | 审批门只钉「开关关闭」一侧，出厂 `approveStageGates: true` 形态零覆盖 | P1 | M | open · W3-22 |
 | W6-S12-04 | `snapshots/session/patent-oa-response/session.v4.jsonl:22` | 门禁语义 | recap 由模型自报「已人工确认」把审批门判完成，被钉成期望 | P1 | S/M | fixed（2026-12-09 移除 recap 工具） |
 
@@ -339,6 +339,15 @@
 - **Wave 2**：交付件正确性（附图/PDF/文书结构）、契约与状态机（取消、检查点、缓存并发）、规则资产语义、测量完整性。
 - **Wave 3**：测试质量（覆盖错觉/恒真断言/固化缺陷）与快照覆盖缺口；与对应源码项同 PR 的测试项已并入该源码项。
 - **Wave 4**：P2 集群（480 条，按包与主题聚合后单独立项）。**Backlog**：P3（644 条，随相关改动顺带清理）。
+
+### 波次状态（2026-12-10）
+
+| 波次 | 范围 | 已落地 | 遗留 |
+|---|---|---|---|
+| Wave 1 | 26 项 | 25 项（#1107、#1109） | W1-25 交合并 owner |
+| Wave 2 | 34 项 | 33 项（#1110；W2-33 由事件类型提交补齐） | W2-34 待口径；XP-008/011/012/013 未立项 |
+| Wave 3 | 22 项 | 20 项（#1113） | W3-22 待有模型 key 重录；W3-21 前提消失 |
+| Wave 4 | P2 480 条 | 具名批次至第二十三批；S3-13 已落地 | #1143 在审；S5-03 待裁决；未具名 P2 未立项 |
 
 ### Wave 1 —— 安全 / 法律结论 / 门禁 fail-open / 数据丢失 / 审计
 
@@ -456,14 +465,16 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | 批次 | 条目 | PR | 状态 |
 |---|---|---|---|
 | 第九至十三批 | `EX-SEL` 禁令语义、figure 输出文本、案号树同源、`legalBasis` 引用、超长发明名称（S3-14） | #1127–#1131 | 已合并 |
-| 第十四至二十一批 | 门禁用中文子串推断（S2-10）、渲染器封闭清单（S2-09）、base/patent 重复规则（XP-014）、同形类型（XP-001、XP-004）、超期月数（XP-003）、引用豁免审批（S2-13）、报告型门禁入聚合（S2-12） | #1132–#1139 | #1132–#1134 已合并；#1135–#1139 已提交待合并 |
+| 第十四至二十一批 | 门禁用中文子串推断（S2-10）、渲染器封闭清单（S2-09）、base/patent 重复规则（XP-014）、同形类型（XP-001、XP-004）、超期月数（XP-003）、引用豁免审批（S2-13）、报告型门禁入聚合（S2-12） | #1132–#1139 | 已合并 |
+| 第二十二批 | 网络取回原语归属（XP-002）、v1 复核净距（S5-05） | #1141–#1142 | 已合并 |
+| 第二十三批 | PDIR 证据账本 | #1143 | 在审 |
 
-仍开放的条目：
+具名 P2 的当前处置：
 
-- XP-002：`networkFetch` 的归属与 PDF 取回多权威需要跨包重构，另立批次。
-- S3-13：`rejection_decision_date` 是否按「决定作出日 + 邮寄推定收到 15 日」计算属产品裁决。
+- S3-13 已裁决并落地（2026-12-10）：按电子送达口径，`patent_workflow_run` 入参改名 `rejectionDecisionDeliveryDate`、状态键改名 `rejection_decision_delivery_date`；纸件邮寄的 15 日推定不代算，由调用方先折算成送达日。见 `docs/upgrade-guide/v0.2.3-alpha.4/patent-admissibility-delivery-date/`。
 - S5-03：graphviz 布局入口的规模阈值与超限行为（拒绝或切引擎）属产品裁决。
-- S5-05：v1 复核路径的净距测试缺口；v1 artifact 已无生产写入，随 v1 退役处理。
+
+未具名 P2 剩余量：P2 总量 480 条，进度表逐条点名的具名条目 28 条（含已闭合、已裁决与在审）。批次 1–8 的条目未在表中点名，因此剩余量以 480 减去具名条目为上界（≤452 条），精确值需先补一份按包与主题的 P2 明细。下一批从 `patent-tools` 的附图与门禁主题开始聚合。
 
 早前核查中确认已闭合、不再单列的具名 P2：S1-04（atom 注册包装为 effect）、S1-05 与 S1-27（分析 schema 与自家输出对齐）、S1-07 与 S4-06（空白路径与索引嵌套，见 #1122）、S3-04（MANIFEST 校验 sha1）、S3-06（record 的截图告警）、S3-08（账本源缺失影响 passed）、S3-11（载体删除降级）、S4-04（复用键含图号总数与旋转角）、S4-05（体例图型 id 校验，见 #1117）、S4-07（视口属性正则）、S5-02（标号按最长命中）、S5-04（FreeCAD 临时名随机化）。
 
@@ -472,20 +483,20 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | ID | 涉及包 | 线索 | 状态 |
 |---|---|---|---|
 | XP-001 | patent-index-asset ↔ legal-law | `IndexedArticle` 与 `LegalArticleEntry` 同形重复，权威类型未被复用 | fixed（#1135） |
-| XP-002 | tool-literature ↔ patent-tools ↔ patent-core | `networkFetch` 归属错误；PDF 取回/三检存在多份权威 | open |
+| XP-002 | tool-literature ↔ patent-tools ↔ patent-core | `networkFetch` 归属错误；PDF 取回/三检存在多份权威 | fixed（#1141） |
 | XP-003 | patent-fees ↔ patent-deadline | "已超期月数"口径两边各算，只有部分断言 | fixed（#1137） |
 | XP-004 | methodology ↔ patent-core | `TrizSeparationView` 两个权威；signals 可变性预期不一致 | fixed（#1136） |
 | XP-005 | writing-patterns ↔ patent-deadline | `asset-location.ts` 逐字同构（既有审阅已决定维持现状） | 已知 |
 | XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | open |
 | XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
 | XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | open |
-| XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | open |
+| XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | fixed（W1-03） |
 | XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |
 | XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open |
 | XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | open |
 | XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | open |
 | XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | fixed（#1134） |
-| XP-015 | scripts ↔ patent-document | `verify-patent-document-output.ts` 的 `collectTemplateExamples` 在模板缺 `example.html` 时静默跳过，门禁可空跑 | open |
+| XP-015 | scripts ↔ patent-document | `verify-patent-document-output.ts` 的 `collectTemplateExamples` 在模板缺 `example.html` 时静默跳过，门禁可空跑 | fixed（`templateCorpusProblems` 缺样例即失败） |
 
 ## P0 修复记录
 

@@ -59,7 +59,7 @@
         "properties": {
           "image_path": {
             "type": "string",
-            "description": "附图图片路径（工作区相对或绝对路径，支持 jpg/png/gif/webp）"
+            "description": "附图图片路径（工作区相对路径；绝对路径必须位于工作区内，支持 jpg/png/gif/webp）"
           },
           "figure_number": {
             "type": "integer",

@@ -375,6 +375,42 @@ function anchorFeature(
 }
 
 /**
+ * 复核一组特征的原文锚点，并登记它们占用的编号。
+ * @param raw - 已解析的特征。
+ * @param optional - 是否按可选特征复核。
+ * @param source - 交底书原文。
+ * @param seenIds - 已占用的特征编号。
+ * @returns 带命中区间的特征，或首个失败原因。
+ */
+function anchorFeatureList(
+  raw: readonly ModelFeature[],
+  optional: boolean,
+  source: string,
+  seenIds: Set<string>,
+): ClaimStrategyFeature[] | string {
+  const features: ClaimStrategyFeature[] = []
+  for (const feature of raw) {
+    if (seenIds.has(feature.id)) return `特征编号重复：${feature.id}`
+    seenIds.add(feature.id)
+    const anchored = anchorFeature(feature, optional, source)
+    if (!anchored.ok) return anchored.reason
+    features.push(anchored.feature)
+  }
+  return features
+}
+
+/**
+ * 生成从权节点：显式树优先，否则按可选特征顺序连成线性链。
+ * @param tree - 显式从权树，可为空。
+ * @param optional - 本组可选特征。
+ * @returns 从权节点。
+ */
+function dependentNodes(tree: readonly ClaimStrategyNode[], optional: readonly ClaimStrategyFeature[]): ClaimStrategyNode[] {
+  if (tree.length > 0) return [...tree]
+  return optional.map((feature, index) => ({ number: index + 2, parent: index + 1, feature_id: feature.id }))
+}
+
+/**
  * 从权编号必须是 2..n 的连续整数。
  * @param nodes - 已通过重复与引用检查的从权节点。
  * @returns 不连续时的原因；连续或空树时返回 undefined。
@@ -409,6 +445,11 @@ function buildStrategy(
   domainHint: string,
 ): { ok: true; strategy: ClaimStrategy } | { ok: false; reason: string } {
   const groupsRaw = raw['subject_groups']
+  let essential: ClaimStrategyFeature[]
+  let optional: ClaimStrategyFeature[]
+  let nodes: ClaimStrategyNode[]
+  let subjectGroups: ClaimStrategySubjectGroup[] | undefined = undefined
+  let domainFeatures: string[]
   if (Array.isArray(groupsRaw) && groupsRaw.length > 0) {
     const seenIds = new Set<string>()
     const groups: ClaimStrategySubjectGroup[] = []
@@ -419,62 +460,36 @@ function buildStrategy(
     }
     const first = groups[0]
     if (first === undefined) return { ok: false, reason: 'subject_groups 为空：无法生成独立权利要求' }
-    const prior = resolvePriorArtReference(raw, novelty, priorArt)
-    if (!prior.ok) return { ok: false, reason: prior.reason }
-    return {
-      ok: true,
-      strategy: {
-        invention_name: name,
-        tech_domain: resolveDomain(
-          isTechDomain(domainHint) ? domainHint : undefined,
-          name,
-          groups.flatMap(group => group.essential_features.map(feature => feature.text)),
-        ),
-        essential_features: first.essential_features,
-        optional_features: first.optional_features,
-        dependent_tree: first.dependent_tree,
-        prior_art_ref: prior.ref,
-        prior_art_text: prior.text,
-        subject_groups: groups,
-      },
-    }
-  }
+    essential = first.essential_features
+    optional = first.optional_features
+    nodes = first.dependent_tree
+    subjectGroups = groups
+    domainFeatures = groups.flatMap(group => group.essential_features.map(feature => feature.text))
+  } else {
+    const essentialRaw = readFeatureList(raw['essential_features'], false)
+    if (typeof essentialRaw === 'string') return { ok: false, reason: essentialRaw }
+    if (essentialRaw.length === 0) return { ok: false, reason: 'essential_features 为空：独立权利要求没有必要特征' }
+    const optionalRaw = raw['optional_features'] === undefined
+      ? []
+      : readFeatureList(raw['optional_features'], true)
+    if (typeof optionalRaw === 'string') return { ok: false, reason: optionalRaw }
+    const treeRaw = raw['dependent_tree']
+    const tree = treeRaw === undefined ? [] : readTree(treeRaw)
+    if (typeof tree === 'string') return { ok: false, reason: tree }
 
-  const essentialRaw = readFeatureList(raw['essential_features'], false)
-  if (typeof essentialRaw === 'string') return { ok: false, reason: essentialRaw }
-  if (essentialRaw.length === 0) return { ok: false, reason: 'essential_features 为空：独立权利要求没有必要特征' }
-  const optionalRaw = raw['optional_features'] === undefined
-    ? []
-    : readFeatureList(raw['optional_features'], true)
-  if (typeof optionalRaw === 'string') return { ok: false, reason: optionalRaw }
-  const treeRaw = raw['dependent_tree']
-  const tree = treeRaw === undefined ? [] : readTree(treeRaw)
-  if (typeof tree === 'string') return { ok: false, reason: tree }
+    const seenIds = new Set<string>()
+    const anchoredEssential = anchorFeatureList(essentialRaw, false, source, seenIds)
+    if (typeof anchoredEssential === 'string') return { ok: false, reason: anchoredEssential }
+    const anchoredOptional = anchorFeatureList(optionalRaw, true, source, seenIds)
+    if (typeof anchoredOptional === 'string') return { ok: false, reason: anchoredOptional }
 
-  const seenIds = new Set<string>()
-  const essential: ClaimStrategyFeature[] = []
-  for (const feature of essentialRaw) {
-    if (seenIds.has(feature.id)) return { ok: false, reason: `特征编号重复：${feature.id}` }
-    seenIds.add(feature.id)
-    const anchored = anchorFeature(feature, false, source)
-    if (!anchored.ok) return { ok: false, reason: anchored.reason }
-    essential.push(anchored.feature)
+    essential = anchoredEssential
+    optional = anchoredOptional
+    nodes = dependentNodes(tree, optional)
+    const treeProblem = validateTreeNodes(nodes, new Set(optional.map(feature => feature.id)))
+    if (treeProblem !== undefined) return { ok: false, reason: treeProblem }
+    domainFeatures = essential.map(feature => feature.text)
   }
-  const optional: ClaimStrategyFeature[] = []
-  for (const feature of optionalRaw) {
-    if (seenIds.has(feature.id)) return { ok: false, reason: `特征编号重复：${feature.id}` }
-    seenIds.add(feature.id)
-    const anchored = anchorFeature(feature, true, source)
-    if (!anchored.ok) return { ok: false, reason: anchored.reason }
-    optional.push(anchored.feature)
-  }
-
-  const optionalIds = new Set(optional.map(feature => feature.id))
-  const nodes = tree.length > 0
-    ? tree
-    : optional.map((feature, index) => ({ number: index + 2, parent: index + 1, feature_id: feature.id }))
-  const treeProblem = validateTreeNodes(nodes, optionalIds)
-  if (treeProblem !== undefined) return { ok: false, reason: treeProblem }
 
   const prior = resolvePriorArtReference(raw, novelty, priorArt)
   if (!prior.ok) return { ok: false, reason: prior.reason }
@@ -483,16 +498,13 @@ function buildStrategy(
     ok: true,
     strategy: {
       invention_name: name,
-      tech_domain: resolveDomain(
-        isTechDomain(domainHint) ? domainHint : undefined,
-        name,
-        essential.map(feature => feature.text),
-      ),
+      tech_domain: resolveDomain(isTechDomain(domainHint) ? domainHint : undefined, name, domainFeatures),
       essential_features: essential,
       optional_features: optional,
       dependent_tree: nodes,
       prior_art_ref: prior.ref,
       prior_art_text: prior.text,
+      ...(subjectGroups === undefined ? {} : { subject_groups: subjectGroups }),
     },
   }
 }
@@ -531,27 +543,12 @@ function parseSubjectGroup(
   const tree = treeRaw === undefined ? [] : readTree(treeRaw)
   if (typeof tree === 'string') return `${label}：${tree}`
 
-  const essential: ClaimStrategyFeature[] = []
-  for (const feature of essentialRaw) {
-    if (seenIds.has(feature.id)) return `特征编号重复：${feature.id}`
-    seenIds.add(feature.id)
-    const anchored = anchorFeature(feature, false, source)
-    if (!anchored.ok) return anchored.reason
-    essential.push(anchored.feature)
-  }
-  const optional: ClaimStrategyFeature[] = []
-  for (const feature of optionalRaw) {
-    if (seenIds.has(feature.id)) return `特征编号重复：${feature.id}`
-    seenIds.add(feature.id)
-    const anchored = anchorFeature(feature, true, source)
-    if (!anchored.ok) return anchored.reason
-    optional.push(anchored.feature)
-  }
-  const optionalIds = new Set(optional.map(feature => feature.id))
-  const nodes = tree.length > 0
-    ? tree
-    : optional.map((feature, position) => ({ number: position + 2, parent: position + 1, feature_id: feature.id }))
-  const treeProblem = validateTreeNodes(nodes, optionalIds)
+  const essential = anchorFeatureList(essentialRaw, false, source, seenIds)
+  if (typeof essential === 'string') return essential
+  const optional = anchorFeatureList(optionalRaw, true, source, seenIds)
+  if (typeof optional === 'string') return optional
+  const nodes = dependentNodes(tree, optional)
+  const treeProblem = validateTreeNodes(nodes, new Set(optional.map(feature => feature.id)))
   if (treeProblem !== undefined) return `${label}：${treeProblem}`
   return { subject, claim_name: claimName, essential_features: essential, optional_features: optional, dependent_tree: nodes }
 }

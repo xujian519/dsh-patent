@@ -16,9 +16,11 @@
  */
 
 import {
+  type ClaimSubject,
   type ClaimViolation,
   type DependentClaimNode,
   type DraftedClaim,
+  type SubjectClaimGroup,
   type TechDomain,
   PARENT_SCHEMA,
   claimCountViolations,
@@ -71,6 +73,15 @@ type StrategyNode = {
   feature_id: string
 }
 
+/** 已解析的一组保护客体。 */
+type ParsedGroup = {
+  subject: ClaimSubject
+  claim_name: string
+  essential: StrategyFeature[]
+  optional: StrategyFeature[]
+  nodes: StrategyNode[]
+}
+
 /** 已解析的策略表。 */
 type ParsedStrategy = {
   invention_name: string
@@ -79,6 +90,8 @@ type ParsedStrategy = {
   optional: StrategyFeature[]
   nodes: StrategyNode[]
   prior_art_text: string
+  /** 多保护客体分组；存在时按组渲染独立权利要求。 */
+  groups?: ParsedGroup[]
 }
 
 /** 从权专员输出的一条从权。 */
@@ -129,37 +142,122 @@ function parseStrategy(raw: string): ParsedStrategy | string {
   if (parsed === undefined) return 'state.claim_strategy 不是 JSON 对象'
   const name = parsed['invention_name']
   if (typeof name !== 'string' || name.trim().length === 0) return 'claim_strategy 缺少 invention_name'
-  const essentialRaw = parsed['essential_features']
-  if (!Array.isArray(essentialRaw) || essentialRaw.length === 0) {
-    return 'claim_strategy.essential_features 为空'
+  const domainRaw = parsed['tech_domain']
+  const priorArtRaw = parsed['prior_art_text']
+  const techDomain: TechDomain = isTechDomain(domainRaw) ? domainRaw : 'general'
+  const priorArtText = typeof priorArtRaw === 'string' ? priorArtRaw : ''
+
+  const groups = parseGroups(parsed['subject_groups'])
+  if (typeof groups === 'string') return groups
+  if (groups !== undefined) {
+    const first = groups[0]
+    if (first === undefined) return 'claim_strategy.subject_groups 为空'
+    return {
+      invention_name: name.trim(),
+      tech_domain: techDomain,
+      essential: first.essential,
+      optional: first.optional,
+      nodes: first.nodes,
+      prior_art_text: priorArtText,
+      groups,
+    }
   }
-  const essential: StrategyFeature[] = []
-  for (const item of essentialRaw) {
-    if (!isRecord(item)) return 'claim_strategy.essential_features 含非对象项'
+
+  const essential = readFeatures(parsed['essential_features'], false)
+  if (typeof essential === 'string') return essential
+  if (essential.length === 0) return 'claim_strategy.essential_features 为空'
+  const optional = parsed['optional_features'] === undefined
+    ? []
+    : readFeatures(parsed['optional_features'], true)
+  if (typeof optional === 'string') return optional
+  const nodes = parsed['dependent_tree'] === undefined ? [] : readNodes(parsed['dependent_tree'])
+  if (typeof nodes === 'string') return nodes
+  return {
+    invention_name: name.trim(),
+    tech_domain: techDomain,
+    essential,
+    optional,
+    nodes,
+    prior_art_text: priorArtText,
+  }
+}
+
+/**
+ * 读取一组保护客体。
+ * @param value - `subject_groups` 值。
+ * @returns 已解析的分组；未给出时 undefined；非法时返回原因。
+ */
+function parseGroups(value: unknown): ParsedGroup[] | string | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length === 0) return 'claim_strategy.subject_groups 不是非空数组'
+  const groups: ParsedGroup[] = []
+  for (const [index, item] of value.entries()) {
+    const group = parseGroup(item, index)
+    if (typeof group === 'string') return group
+    groups.push(group)
+  }
+  return groups
+}
+
+/**
+ * 读取一组保护客体。
+ * @param item - 单组对象。
+ * @param index - 组下标，用于错误文案。
+ * @returns 已解析的分组，或失败原因。
+ */
+function parseGroup(item: unknown, index: number): ParsedGroup | string {
+  const label = `claim_strategy.subject_groups 第 ${index + 1} 项`
+  if (!isRecord(item)) return `${label}不是对象`
+  const subject = item['subject']
+  if (subject !== 'product' && subject !== 'method' && subject !== 'system' && subject !== 'use') {
+    return `${label}的 subject 非法`
+  }
+  const claimName = item['claim_name']
+  if (typeof claimName !== 'string' || claimName.trim() === '') return `${label}缺少 claim_name`
+  const essential = readFeatures(item['essential_features'], false)
+  if (typeof essential === 'string') return `${label}：${essential}`
+  if (essential.length === 0) return `${label} essential_features 为空`
+  const optional = item['optional_features'] === undefined
+    ? []
+    : readFeatures(item['optional_features'], true)
+  if (typeof optional === 'string') return `${label}：${optional}`
+  const nodes = item['dependent_tree'] === undefined ? [] : readNodes(item['dependent_tree'])
+  if (typeof nodes === 'string') return `${label}：${nodes}`
+  return { subject, claim_name: claimName.trim(), essential, optional, nodes }
+}
+
+/**
+ * 读取特征数组。
+ * @param value - 待解析的数组。
+ * @param optional - 是否按可选特征读取 kind。
+ * @returns 已解析的特征，或失败原因。
+ */
+function readFeatures(value: unknown, optional: boolean): StrategyFeature[] | string {
+  const label = optional ? 'claim_strategy.optional_features' : 'claim_strategy.essential_features'
+  if (!Array.isArray(value)) return `${label} 不是数组`
+  const features: StrategyFeature[] = []
+  for (const item of value) {
+    if (!isRecord(item)) return `${label} 含非对象项`
     const id = item['id']
     const text = item['text']
     if (typeof id !== 'string' || typeof text !== 'string' || id.trim() === '' || text.trim() === '') {
-      return 'claim_strategy.essential_features 的 id/text 非法'
+      return `${label} 的 id/text 非法`
     }
-    essential.push({ id, text })
+    const kind = optional ? item['kind'] : undefined
+    features.push({ id, text, ...(typeof kind === 'string' ? { kind } : {}) })
   }
-  const optionalRaw = parsed['optional_features']
-  if (!Array.isArray(optionalRaw)) return 'claim_strategy.optional_features 不是数组'
-  const optional: StrategyFeature[] = []
-  for (const item of optionalRaw) {
-    if (!isRecord(item)) return 'claim_strategy.optional_features 含非对象项'
-    const id = item['id']
-    const text = item['text']
-    if (typeof id !== 'string' || typeof text !== 'string' || id.trim() === '' || text.trim() === '') {
-      return 'claim_strategy.optional_features 的 id/text 非法'
-    }
-    const kind = item['kind']
-    optional.push({ id, text, ...(typeof kind === 'string' ? { kind } : {}) })
-  }
-  const treeRaw = parsed['dependent_tree']
-  if (!Array.isArray(treeRaw)) return 'claim_strategy.dependent_tree 不是数组'
+  return features
+}
+
+/**
+ * 读取从权节点数组。
+ * @param value - 待解析的数组。
+ * @returns 已解析的节点，或失败原因。
+ */
+function readNodes(value: unknown): StrategyNode[] | string {
+  if (!Array.isArray(value)) return 'claim_strategy.dependent_tree 不是数组'
   const nodes: StrategyNode[] = []
-  for (const item of treeRaw) {
+  for (const item of value) {
     if (!isRecord(item)) return 'claim_strategy.dependent_tree 含非对象项'
     const number = readClaimNumber(item['number'])
     const parent = readParent(item['parent'])
@@ -170,32 +268,27 @@ function parseStrategy(raw: string): ParsedStrategy | string {
     }
     nodes.push({ number, parent, feature_id: featureId })
   }
-  const domain = parsed['tech_domain']
-  const priorArt = parsed['prior_art_text']
-  return {
-    invention_name: name.trim(),
-    tech_domain: isTechDomain(domain) ? domain : 'general',
-    essential,
-    optional,
-    nodes,
-    prior_art_text: typeof priorArt === 'string' ? priorArt : '',
-  }
+  return nodes
 }
 
 /**
- * 把策略表节点映射成带特征文本的从权树。
- * @param strategy - 已解析的策略表。
+ * 把策略节点映射成带特征文本的从权树。
+ * @param nodes - 策略节点。
+ * @param optional - 该组（或单组）的可选特征表，用于把 feature_id 映射回文本。
  * @returns 引擎输入节点，或首个缺失特征的原因。
  */
-function buildTree(strategy: ParsedStrategy): DependentClaimNode[] | string {
-  const byId = new Map(strategy.optional.map(feature => [feature.id, feature.text]))
-  const nodes: DependentClaimNode[] = []
-  for (const node of strategy.nodes) {
+function buildTreeFrom(
+  nodes: readonly StrategyNode[],
+  optional: readonly StrategyFeature[],
+): DependentClaimNode[] | string {
+  const byId = new Map(optional.map(feature => [feature.id, feature.text]))
+  const mapped: DependentClaimNode[] = []
+  for (const node of nodes) {
     const text = byId.get(node.feature_id)
     if (text === undefined) return `从权 ${String(node.number)} 的 feature_id ${node.feature_id} 不在策略表中`
-    nodes.push({ number: node.number, parent: node.parent, text, feature_id: node.feature_id })
+    mapped.push({ number: node.number, parent: node.parent, text, feature_id: node.feature_id })
   }
-  return nodes
+  return mapped
 }
 
 /**
@@ -398,26 +491,51 @@ export class DraftClaimsHandler implements StageHandler {
     if (raw === undefined) return degraded('draft-claims', '输入为空（state.claim_strategy 缺失，需先执行 claim-strategy）')
     const parsed = parseStrategy(raw)
     if (typeof parsed === 'string') return degraded('draft-claims', parsed)
-    const tree = buildTree(parsed)
+    const groups = parsed.groups
+    const tree = groups === undefined ? buildTreeFrom(parsed.nodes, parsed.optional) : []
     if (typeof tree === 'string') return degraded('draft-claims', tree)
     const hint = getStateString(state, 'slop_revision_hint')
     const maxClaims = state['max_claims']
     const maxClaimCount = typeof maxClaims === 'number' && Number.isInteger(maxClaims) && maxClaims > 0 ? maxClaims : undefined
 
-    const deterministic = draftClaims({
-      invention_name: parsed.invention_name,
-      tech_domain: parsed.tech_domain,
-      technical_features: parsed.essential.map(feature => feature.text),
-      ...(tree.length > 0 ? { dependent_tree: tree } : {}),
-      ...(parsed.prior_art_text.trim().length > 0 ? { prior_art: parsed.prior_art_text } : {}),
-      ...(maxClaimCount !== undefined ? { max_claims: maxClaimCount } : {}),
-    })
+    const subjectGroups: SubjectClaimGroup[] = []
+    for (const group of groups ?? []) {
+      const groupTree = buildTreeFrom(group.nodes, group.optional)
+      if (typeof groupTree === 'string') return degraded('draft-claims', groupTree)
+      subjectGroups.push({
+        subject: group.subject,
+        claim_name: group.claim_name,
+        technical_features: group.essential.map(feature => feature.text),
+        ...(groupTree.length > 0
+          ? { dependent_tree: groupTree }
+          : { optional_features: group.optional.map(feature => feature.text) }),
+      })
+    }
+
+    const deterministic = subjectGroups.length > 0
+      ? draftClaims({
+        invention_name: parsed.invention_name,
+        tech_domain: parsed.tech_domain,
+        subject_groups: subjectGroups,
+        ...(parsed.prior_art_text.trim().length > 0 ? { prior_art: parsed.prior_art_text } : {}),
+        ...(maxClaimCount !== undefined ? { max_claims: maxClaimCount } : {}),
+      })
+      : draftClaims({
+        invention_name: parsed.invention_name,
+        tech_domain: parsed.tech_domain,
+        technical_features: parsed.essential.map(feature => feature.text),
+        ...(tree.length > 0 ? { dependent_tree: tree } : {}),
+        ...(parsed.prior_art_text.trim().length > 0 ? { prior_art: parsed.prior_art_text } : {}),
+        ...(maxClaimCount !== undefined ? { max_claims: maxClaimCount } : {}),
+      })
 
     let specialist: SpecialistOutcome = { applied: false, reason: '未配置 LLM，保留确定性从权' }
     const independentClaims = deterministic.claims.slice(0, 1)
     const dependentClaims = deterministic.claims.slice(1)
     let claims = deterministic.claims
-    if (provider !== undefined && dependentClaims.length > 0) {
+    if (subjectGroups.length > 0) {
+      specialist = { applied: false, reason: '多保护客体草稿保留确定性从权，未交给从权专员' }
+    } else if (provider !== undefined && dependentClaims.length > 0) {
       specialist = await specializeDependents(
         provider,
         independentClaims.map(claim => claim.text).join(''),

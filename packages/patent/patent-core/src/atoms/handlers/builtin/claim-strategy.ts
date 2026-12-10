@@ -22,7 +22,9 @@
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 
 import { type AnchorRange, type AnchorReason, locateQuote } from '../../../anchor/index.ts'
-import type { TechDomain } from '../../../claim-draft/index.ts'
+import { normalizeClaimSubject } from '../../../claim-draft/index.ts'
+import { resolveInventionTitle } from '../../../disclosure-text.ts'
+import type { ClaimSubject, TechDomain } from '../../../claim-draft/index.ts'
 import { PARENT_SCHEMA, resolveDomain } from '../../../claim-draft/index.ts'
 import { readJsonString, tryParseJson } from '../../../llm-json.ts'
 import { type Atom } from '../../atom.ts'
@@ -70,6 +72,20 @@ export type ClaimStrategyNode = {
   feature_id: string
 }
 
+/** 一组保护客体的策略：该客体的独立权利要求与从权。 */
+export type ClaimStrategySubjectGroup = {
+  /** 保护客体类别。 */
+  subject: ClaimSubject
+  /** 该客体的权利要求主题名称。 */
+  claim_name: string
+  /** 该客体的必要特征。 */
+  essential_features: ClaimStrategyFeature[]
+  /** 该客体的可选特征。 */
+  optional_features: ClaimStrategyFeature[]
+  /** 该客体的从权树，编号在组内从 2 起。 */
+  dependent_tree: ClaimStrategyNode[]
+}
+
 /** 策略表：成文前的特征归属与从权分层。 */
 export type ClaimStrategy = {
   /** 发明名称，取自状态而非模型自由发挥。 */
@@ -86,6 +102,11 @@ export type ClaimStrategy = {
   prior_art_ref: string | null
   /** 该编号对应的文献标题/描述；无匹配时与编号相同或为空。 */
   prior_art_text: string
+  /**
+   * 多保护客体分组。存在时顶层的 essential/optional/tree 镜像第一组，
+   * 供只读单组的消费者继续工作；撰写按组生成独立权利要求。
+   */
+  subject_groups?: ClaimStrategySubjectGroup[]
 }
 
 /** 调用方确认过的特征表；字段与模型输出同构，但不再由模型改写归属。 */
@@ -161,55 +182,64 @@ function isFeatureKind(value: unknown): value is ClaimFeatureKind {
 /** D 类文献编号（如 `D1`）；其余文献号按普通子串比对。 */
 const D_REFERENCE = /^D\d+$/i
 
+/** 单条特征的 JSON Schema；可选特征的 kind 由解析阶段校验。 */
+const FEATURE_ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', description: '特征编号，全表唯一，如 F1' },
+    text: { type: 'string', description: '特征文本' },
+    anchor: { type: 'string', description: '技术交底书原文摘录，逐字引用' },
+    source_feature_id: { type: 'string', description: 'PFIE 特征编号（可选）' },
+    kind: { type: 'string', enum: [...FEATURE_KINDS], description: '可选特征用途：备用/优选/数值范围' },
+  },
+  required: ['id', 'text', 'anchor'],
+} as const
+
+/** 一条从权节点的 JSON Schema；编号在所属组内从 2 起。 */
+const DEPENDENT_TREE_ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    number: { type: 'integer', description: '从属权利要求编号（组内从 2 起）' },
+    parent: {
+      ...PARENT_SCHEMA,
+      description: '引用的在先权利要求编号；数组表示择一引用',
+    },
+    feature_id: { type: 'string', description: '附加特征编号，必须指向本组 optional_features' },
+  },
+  required: ['number', 'parent', 'feature_id'],
+} as const
+
+/** 一组保护客体的 JSON Schema。 */
+const SUBJECT_GROUP_SCHEMA = {
+  type: 'object',
+  properties: {
+    subject: {
+      type: 'string',
+      enum: ['product', 'method', 'system', 'use'],
+      description: '保护客体类别',
+    },
+    claim_name: {
+      type: 'string',
+      description: '该客体的权利要求主题名称，不含「一种」前缀，如「牙种植体」或「牙种植体的制备方法」',
+    },
+    essential_features: { type: 'array', required: true, items: FEATURE_ITEM_SCHEMA },
+    optional_features: { type: 'array', required: true, items: FEATURE_ITEM_SCHEMA },
+    dependent_tree: { type: 'array', required: true, items: DEPENDENT_TREE_ITEM_SCHEMA },
+  },
+  required: ['subject', 'claim_name', 'essential_features', 'optional_features', 'dependent_tree'],
+} as const
+
 /** 策略表 JSON Schema。 */
 const CLAIM_STRATEGY_SCHEMA = {
   type: 'object',
   properties: {
-    essential_features: {
+    essential_features: { type: 'array', items: FEATURE_ITEM_SCHEMA },
+    optional_features: { type: 'array', items: FEATURE_ITEM_SCHEMA },
+    dependent_tree: { type: 'array', items: DEPENDENT_TREE_ITEM_SCHEMA },
+    subject_groups: {
       type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: '特征编号，全表唯一，如 F1' },
-          text: { type: 'string', description: '特征文本，用于独立权利要求' },
-          anchor: { type: 'string', description: '技术交底书原文摘录，逐字引用' },
-          source_feature_id: { type: 'string', description: 'PFIE 特征编号（可选）' },
-        },
-        required: ['id', 'text', 'anchor'],
-      },
-    },
-    optional_features: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: '特征编号，全表唯一，如 F4' },
-          text: { type: 'string', description: '附加技术特征文本' },
-          anchor: { type: 'string', description: '技术交底书原文摘录，逐字引用' },
-          source_feature_id: { type: 'string', description: 'PFIE 特征编号（可选）' },
-          kind: {
-            type: 'string',
-            enum: [...FEATURE_KINDS],
-            description: '备用方案、优选方案或数值范围',
-          },
-        },
-        required: ['id', 'text', 'anchor'],
-      },
-    },
-    dependent_tree: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          number: { type: 'integer', description: '从属权利要求编号（2 起）' },
-          parent: {
-            ...PARENT_SCHEMA,
-            description: '引用的在先权利要求编号；数组表示择一引用',
-          },
-          feature_id: { type: 'string', description: '附加特征编号，必须指向 optional_features' },
-        },
-        required: ['number', 'parent', 'feature_id'],
-      },
+      items: SUBJECT_GROUP_SCHEMA,
+      description: '多保护客体分组：交底书支持产品与方法（或系统、用途）并存时填写，每组各生成一条独立权利要求；只有一个客体时留空并使用顶层字段',
     },
     prior_art_ref: {
       type: ['string', 'null'],
@@ -217,7 +247,7 @@ const CLAIM_STRATEGY_SCHEMA = {
     },
     notes: { type: 'string', description: '策略说明（可选，不进入交付正文）' },
   },
-  required: ['essential_features', 'optional_features', 'dependent_tree', 'prior_art_ref'],
+  required: ['prior_art_ref'],
 } as const
 
 /**
@@ -242,12 +272,7 @@ function mentionsReference(text: string, reference: string): boolean {
  */
 function resolveInventionName(state: PipelineState, source: string): string {
   const explicit = getStateString(state, 'title').trim() || getStateString(state, 'invention_title').trim()
-  if (explicit.length > 0) return explicit
-  // 调用方保证 source 非空（readStateText 已裁剪并拒绝空串），首行必然存在。
-  const newline = source.indexOf('\n')
-  const firstLine = (newline < 0 ? source : source.slice(0, newline)).trim()
-  const candidate = firstLine.replace(/^#{1,6}\s*/, '')
-  return candidate.length <= 25 ? candidate : '技术方案'
+  return resolveInventionTitle(source, explicit, 25)
 }
 
 /**
@@ -383,6 +408,38 @@ function buildStrategy(
   name: string,
   domainHint: string,
 ): { ok: true; strategy: ClaimStrategy } | { ok: false; reason: string } {
+  const groupsRaw = raw['subject_groups']
+  if (Array.isArray(groupsRaw) && groupsRaw.length > 0) {
+    const seenIds = new Set<string>()
+    const groups: ClaimStrategySubjectGroup[] = []
+    for (const [index, item] of groupsRaw.entries()) {
+      const parsed = parseSubjectGroup(item, index, source, seenIds)
+      if (typeof parsed === 'string') return { ok: false, reason: parsed }
+      groups.push(parsed)
+    }
+    const first = groups[0]
+    if (first === undefined) return { ok: false, reason: 'subject_groups 为空：无法生成独立权利要求' }
+    const prior = resolvePriorArtReference(raw, novelty, priorArt)
+    if (!prior.ok) return { ok: false, reason: prior.reason }
+    return {
+      ok: true,
+      strategy: {
+        invention_name: name,
+        tech_domain: resolveDomain(
+          isTechDomain(domainHint) ? domainHint : undefined,
+          name,
+          groups.flatMap(group => group.essential_features.map(feature => feature.text)),
+        ),
+        essential_features: first.essential_features,
+        optional_features: first.optional_features,
+        dependent_tree: first.dependent_tree,
+        prior_art_ref: prior.ref,
+        prior_art_text: prior.text,
+        subject_groups: groups,
+      },
+    }
+  }
+
   const essentialRaw = readFeatureList(raw['essential_features'], false)
   if (typeof essentialRaw === 'string') return { ok: false, reason: essentialRaw }
   if (essentialRaw.length === 0) return { ok: false, reason: 'essential_features 为空：独立权利要求没有必要特征' }
@@ -416,42 +473,12 @@ function buildStrategy(
   const nodes = tree.length > 0
     ? tree
     : optional.map((feature, index) => ({ number: index + 2, parent: index + 1, feature_id: feature.id }))
-  const nodeNumbers = new Set<number>()
-  for (const node of nodes) {
-    if (node.number < 2) return { ok: false, reason: `从权编号 ${String(node.number)} 小于 2` }
-    if (nodeNumbers.has(node.number)) return { ok: false, reason: `从权编号重复：${String(node.number)}` }
-    nodeNumbers.add(node.number)
-    if (!optionalIds.has(node.feature_id)) {
-      return { ok: false, reason: `从权 ${String(node.number)} 的 feature_id ${node.feature_id} 不在 optional_features 中` }
-    }
-  }
-  for (const node of nodes) {
-    const parents = typeof node.parent === 'number' ? [node.parent] : node.parent
-    for (const parent of parents) {
-      if (parent === node.number) return { ok: false, reason: `从权 ${String(node.number)} 引用了自身` }
-      if (parent > node.number) return { ok: false, reason: `从权 ${String(node.number)} 引用了在后的权 ${String(parent)}` }
-      if (parent !== 1 && !nodeNumbers.has(parent)) {
-        return { ok: false, reason: `从权 ${String(node.number)} 引用了不存在的权 ${String(parent)}` }
-      }
-    }
-  }
-  const gap = contiguousDependentNumbers(nodes)
-  if (gap !== undefined) return { ok: false, reason: gap }
+  const treeProblem = validateTreeNodes(nodes, optionalIds)
+  if (treeProblem !== undefined) return { ok: false, reason: treeProblem }
 
-  const priorArtValue = raw['prior_art_ref']
-  if (priorArtValue !== null && priorArtValue !== undefined && typeof priorArtValue !== 'string') {
-    return { ok: false, reason: 'prior_art_ref 既不是字符串也不是 null' }
-  }
-  const priorArtRef = typeof priorArtValue === 'string' ? priorArtValue.trim() : ''
-  const priorArtText = JSON.stringify(priorArt)
-  if (priorArtRef.length > 0 && !mentionsReference(novelty, priorArtRef) && !mentionsReference(priorArtText, priorArtRef)) {
-    return {
-      ok: false,
-      reason: `prior_art_ref ${priorArtRef} 不在 novelty_conclusion 或已过滤文献中：不得编造文献编号`,
-    }
-  }
+  const prior = resolvePriorArtReference(raw, novelty, priorArt)
+  if (!prior.ok) return { ok: false, reason: prior.reason }
 
-  const ref = priorArtRef.length > 0 ? priorArtRef : null
   return {
     ok: true,
     strategy: {
@@ -464,10 +491,126 @@ function buildStrategy(
       essential_features: essential,
       optional_features: optional,
       dependent_tree: nodes,
-      prior_art_ref: ref,
-      prior_art_text: ref === null ? '' : resolvePriorArtText(ref, priorArt),
+      prior_art_ref: prior.ref,
+      prior_art_text: prior.text,
     },
   }
+}
+
+/**
+ * 解析并复核一组保护客体的策略。
+ * @param item - 模型或调用方给出的一组。
+ * @param index - 组下标，用于错误文案。
+ * @param source - 交底书原文。
+ * @param seenIds - 跨组共用的特征编号集合。
+ * @returns 已复核的分组，或首个失败原因。
+ */
+function parseSubjectGroup(
+  item: unknown,
+  index: number,
+  source: string,
+  seenIds: Set<string>,
+): ClaimStrategySubjectGroup | string {
+  const label = `subject_groups 第 ${index + 1} 项`
+  if (!isRecord(item)) return `${label}不是对象`
+  const rawSubject = item['subject']
+  const subject = typeof rawSubject === 'string' ? normalizeClaimSubject(rawSubject) : undefined
+  if (subject === undefined) {
+    return `${label}的 subject ${JSON.stringify(rawSubject)} 不是 product/method/system/use 或其常见别名`
+  }
+  const claimName = readJsonString(item['claim_name'])
+  if (claimName === undefined) return `${label}缺少非空 claim_name`
+  const essentialRaw = readFeatureList(item['essential_features'], false)
+  if (typeof essentialRaw === 'string') return `${label}：${essentialRaw}`
+  if (essentialRaw.length === 0) return `${label}（${claimName}）essential_features 为空`
+  const optionalRaw = item['optional_features'] === undefined
+    ? []
+    : readFeatureList(item['optional_features'], true)
+  if (typeof optionalRaw === 'string') return `${label}：${optionalRaw}`
+  const treeRaw = item['dependent_tree']
+  const tree = treeRaw === undefined ? [] : readTree(treeRaw)
+  if (typeof tree === 'string') return `${label}：${tree}`
+
+  const essential: ClaimStrategyFeature[] = []
+  for (const feature of essentialRaw) {
+    if (seenIds.has(feature.id)) return `特征编号重复：${feature.id}`
+    seenIds.add(feature.id)
+    const anchored = anchorFeature(feature, false, source)
+    if (!anchored.ok) return anchored.reason
+    essential.push(anchored.feature)
+  }
+  const optional: ClaimStrategyFeature[] = []
+  for (const feature of optionalRaw) {
+    if (seenIds.has(feature.id)) return `特征编号重复：${feature.id}`
+    seenIds.add(feature.id)
+    const anchored = anchorFeature(feature, true, source)
+    if (!anchored.ok) return anchored.reason
+    optional.push(anchored.feature)
+  }
+  const optionalIds = new Set(optional.map(feature => feature.id))
+  const nodes = tree.length > 0
+    ? tree
+    : optional.map((feature, position) => ({ number: position + 2, parent: position + 1, feature_id: feature.id }))
+  const treeProblem = validateTreeNodes(nodes, optionalIds)
+  if (treeProblem !== undefined) return `${label}：${treeProblem}`
+  return { subject, claim_name: claimName, essential_features: essential, optional_features: optional, dependent_tree: nodes }
+}
+
+/**
+ * 校验从权树的编号连续性、引用的可选特征与父项方向。
+ * @param nodes - 从权节点。
+ * @param optionalIds - 本组可选特征编号。
+ * @returns 合法时返回 undefined，否则返回原因。
+ */
+function validateTreeNodes(nodes: readonly ClaimStrategyNode[], optionalIds: ReadonlySet<string>): string | undefined {
+  const nodeNumbers = new Set<number>()
+  for (const node of nodes) {
+    if (node.number < 2) return `从权编号 ${String(node.number)} 小于 2`
+    if (nodeNumbers.has(node.number)) return `从权编号重复：${String(node.number)}`
+    nodeNumbers.add(node.number)
+    if (!optionalIds.has(node.feature_id)) {
+      return `从权 ${String(node.number)} 的 feature_id ${node.feature_id} 不在 optional_features 中`
+    }
+  }
+  for (const node of nodes) {
+    const parents = typeof node.parent === 'number' ? [node.parent] : node.parent
+    for (const parent of parents) {
+      if (parent === node.number) return `从权 ${String(node.number)} 引用了自身`
+      if (parent > node.number) return `从权 ${String(node.number)} 引用了在后的权 ${String(parent)}`
+      if (parent !== 1 && !nodeNumbers.has(parent)) {
+        return `从权 ${String(node.number)} 引用了不存在的权 ${String(parent)}`
+      }
+    }
+  }
+  return contiguousDependentNumbers(nodes)
+}
+
+/**
+ * 解析并复核最接近现有技术编号。
+ * @param raw - 策略对象。
+ * @param novelty - 新颖性结论。
+ * @param priorArt - 已过滤文献。
+ * @returns 编号与描述，或失败原因。
+ */
+function resolvePriorArtReference(
+  raw: Record<string, unknown>,
+  novelty: string,
+  priorArt: unknown[],
+): { ok: true; ref: string | null; text: string } | { ok: false; reason: string } {
+  const priorArtValue = raw['prior_art_ref']
+  if (priorArtValue !== null && priorArtValue !== undefined && typeof priorArtValue !== 'string') {
+    return { ok: false, reason: 'prior_art_ref 既不是字符串也不是 null' }
+  }
+  const priorArtRef = typeof priorArtValue === 'string' ? priorArtValue.trim() : ''
+  const priorArtText = JSON.stringify(priorArt)
+  if (priorArtRef.length > 0 && !mentionsReference(novelty, priorArtRef) && !mentionsReference(priorArtText, priorArtRef)) {
+    return {
+      ok: false,
+      reason: `prior_art_ref ${priorArtRef} 不在 novelty_conclusion 或已过滤文献中：不得编造文献编号`,
+    }
+  }
+  if (priorArtRef.length === 0) return { ok: true, ref: null, text: '' }
+  return { ok: true, ref: priorArtRef, text: resolvePriorArtText(priorArtRef, priorArt) }
 }
 
 /**
@@ -525,7 +668,10 @@ export function renderClaimStrategyReport(
   strategy: ClaimStrategy,
   hierarchy?: { roots: number; maxDepth: number },
 ): string {
-  const lines = [`权利要求策略表：必要特征 ${String(strategy.essential_features.length)} 项，可选特征 ${String(strategy.optional_features.length)} 项，从权 ${String(strategy.dependent_tree.length)} 项`]
+  const groups = strategy.subject_groups ?? []
+  const lines = groups.length > 1
+    ? [`权利要求策略表：保护客体 ${String(groups.length)} 组`, ...groups.map(group => `- ${group.subject}「${group.claim_name}」必要 ${String(group.essential_features.length)} 项，可选 ${String(group.optional_features.length)} 项，从权 ${String(group.dependent_tree.length)} 项`)]
+    : [`权利要求策略表：必要特征 ${String(strategy.essential_features.length)} 项，可选特征 ${String(strategy.optional_features.length)} 项，从权 ${String(strategy.dependent_tree.length)} 项`]
   lines.push('必要特征：')
   for (const feature of strategy.essential_features) {
     lines.push(`- ${feature.id}「${feature.text}」锚点 ${feature.anchor_reason}`)
@@ -598,6 +744,8 @@ export class ClaimStrategyHandler implements StageHandler {
         '你是专利代理师，负责在撰写权利要求正文前确定特征归属与从权分层。',
         '只做决定，不写权利要求正文；正文随后由确定性渲染器按你的策略表生成。',
         '要求：',
+        '- 先枚举交底书支持的保护客体（产品/方法/系统/用途）：每个有独立技术方案的客体填写 subject_groups 的一项，给出 subject、claim_name（该客体的权利要求主题名称，不含「一种」前缀，如「牙种植体」或「牙种植体的制备方法」）、essential_features、optional_features 与 dependent_tree（编号在本组内从 2 起连续）；只有一个客体时不要填 subject_groups，改用顶层字段；',
+        '- 多客体时不得把方法特征混入产品独权，反之亦然；每个客体的独立权利要求都应独立解决一个技术问题；',
         '- 必要特征：解决技术问题不可缺少的特征，全部进入独立权利要求；不得混入实施例细节；',
         '- 可选特征：优选方案、备用方案或数值范围，进入从属权利要求；',
         '- essential_features 与 optional_features 的每一项都是对象，必须含 id（如 F1、F2，全表唯一）、text、anchor；可选特征另加 kind（fallback/preferred/range 之一）；',
@@ -622,7 +770,7 @@ export class ClaimStrategyHandler implements StageHandler {
         '【技术交底书原文】',
         dataBlock(source.slice(0, promptLimit)),
         '',
-        '请严格输出 JSON：essential_features、optional_features、dependent_tree、prior_art_ref，notes 可选。',
+        '请严格输出 JSON：subject_groups（可选）、essential_features、optional_features、dependent_tree、prior_art_ref，notes 可选。',
       ].filter(line => line !== '').join('\n'), provider, 'claim_strategy')
       const res = await callLlm(
         provider,

@@ -47,7 +47,7 @@ export { createDraftClaimsTool, draftClaims, DOMAIN_KEYWORDS } from './tool/draf
 export type { DraftClaimsInput, DraftClaimsOutput, DraftedClaim, ClaimViolation, TechDomain, PatentType } from './tool/draft-claims.ts'
 export { createDraftSpecificationTool, draftSpecification } from './tool/draft-specification.ts'
 export type { DraftSpecificationInput, DraftSpecificationOutput, SpecificationSection } from './tool/draft-specification.ts'
-export { createValidateSpecificationTool } from './tool/validate-specification.ts'
+export { createValidateSpecificationTool, validateSpecification } from './tool/validate-specification.ts'
 export type { ValidateSpecificationInput, ValidateSpecificationOutput, ValidateSpecificationDeps } from './tool/spec-types.ts'
 export { createEvaluateEvidenceTool } from './tool/evaluate-evidence.ts'
 export type { EvaluateEvidenceInput, EvaluateEvidenceOutput, EvaluateEvidenceDeps } from './tool/evaluate-evidence.ts'

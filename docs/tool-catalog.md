@@ -3962,17 +3962,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "ref_number": {
+                "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面一致）"
                 },
                 "name": {
                   "type": "string",
                   "description": "该标号的部件名称"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
-                "ref_number"
+                "refNumber"
               ]
             }
           }
@@ -4019,17 +4027,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "ref_number": {
+                "refNumber": {
                   "type": "string",
                   "description": "附图标记号（与图面一致）"
                 },
                 "name": {
                   "type": "string",
                   "description": "该标号的部件名称"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
                 }
               },
               "required": [
-                "ref_number"
+                "refNumber"
               ]
             }
           }
@@ -4136,7 +4152,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "figure_type": {
+        "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
         },
@@ -4147,17 +4163,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "ref_number": {
+              "refNumber": {
                 "type": "string",
                 "description": "附图标记号（与图面一致）"
               },
               "name": {
                 "type": "string",
                 "description": "该标号的部件名称"
+              },
+              "kind": {
+                "type": "string",
+                "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+              },
+              "description": {
+                "type": "string",
+                "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
               }
             },
             "required": [
-              "ref_number"
+              "refNumber"
             ]
           }
         }
@@ -4170,7 +4194,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "figure_type": {
+        "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
         },
@@ -4181,17 +4205,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "ref_number": {
+              "refNumber": {
                 "type": "string",
                 "description": "附图标记号（与图面一致）"
               },
               "name": {
                 "type": "string",
                 "description": "该标号的部件名称"
+              },
+              "kind": {
+                "type": "string",
+                "description": "组件类型（analyze_patent_figure 的输出可原样带入）"
+              },
+              "description": {
+                "type": "string",
+                "description": "组件功能描述（analyze_patent_figure 的输出可原样带入）"
               }
             },
             "required": [
-              "ref_number"
+              "refNumber"
             ]
           }
         }
@@ -4293,7 +4325,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `draft_claims`
 
-根据技术交底书或技术方案撰写权利要求书草案（机械/电学/化学/软件四领域）。当用户要求撰写权利要求、写权利要求书时使用，避免自行手写权利要求文本。输出独立权利要求 + 从属权利要求 + 形式校验报告。
+根据技术交底书或技术方案撰写权利要求书草案（机械/电学/化学/软件四领域）。当用户要求撰写权利要求、写权利要求书时使用，避免自行手写权利要求文本。支持按保护客体（产品/方法/系统/用途）分组生成多组独立权利要求；单组时输出独立权利要求 + 从属权利要求 + 形式校验报告。
 
 ```json
 {
@@ -4316,9 +4348,93 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     },
     "technical_features": {
       "type": "array",
-      "description": "必要技术特征列表（用于独立权利要求）",
+      "description": "必要技术特征列表（用于独立权利要求）；提供 subject_groups 时忽略",
       "items": {
         "type": "string"
+      }
+    },
+    "subject_groups": {
+      "type": "array",
+      "description": "按保护客体分组的独立权利要求。给出时每组各渲染一条独立权利要求及其从权，编号全局连续：适合产品与方法、系统与用途并存的技术方案；未给出时使用顶层 technical_features",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "保护客体类别",
+            "enum": [
+              "product",
+              "method",
+              "system",
+              "use"
+            ]
+          },
+          "claim_name": {
+            "type": "string",
+            "description": "该客体对应的权利要求主题名称，不含「一种」前缀，如「牙种植体」或「牙种植体的制备方法」"
+          },
+          "technical_features": {
+            "type": "array",
+            "description": "该客体的必要技术特征",
+            "items": {
+              "type": "string"
+            }
+          },
+          "optional_features": {
+            "type": "array",
+            "description": "该客体的附加特征（线性从权链）；与本组 dependent_tree 互斥",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dependent_tree": {
+            "type": "array",
+            "description": "该客体的显式从权树；编号在本组内从 2 起，渲染时映射为全局编号",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "description": "从属权利要求编号（2 起）"
+                },
+                "parent": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "description": "引用的在先权利要求编号；数组表示择一引用（渲染为「权利要求 1 或 2」）"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "本条从属权利要求增加的附加技术特征"
+                },
+                "feature_id": {
+                  "type": "string",
+                  "description": "特征表中的特征编号，用于把成文回映射到策略表"
+                }
+              },
+              "required": [
+                "number",
+                "parent",
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "subject",
+          "claim_name",
+          "technical_features"
+        ]
       }
     },
     "optional_features": {
@@ -4379,8 +4495,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     }
   },
   "required": [
-    "invention_name",
-    "technical_features"
+    "invention_name"
   ]
 }
 ```

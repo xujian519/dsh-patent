@@ -152,4 +152,38 @@ describe('DraftSpecificationHandler', () => {
     expect(String(draft.specification)).toContain('## 附图说明')
     expect(draft.missing_inputs).toContain('附图说明')
   })
+
+  it('derives the background from the resolved technical problem', async () => {
+    const out = await run({
+      source_text: '一种检测装置，包括壳体。',
+      problems: ['检测精度不足'],
+    })
+    const specification = String(out.specification)
+    expect(specification).toContain('现有技术中，检测精度不足')
+    expect(specification).not.toContain('【撰写指引】描述现有技术的不足')
+  })
+
+  it('uses the technical-solution paragraphs as embodiments when none are supplied', async () => {
+    const out = await run({
+      source_text: '## 技术方案\n\n将壳体经热碱液处理。\n\n装入弹簧。',
+      problems: ['检测精度不足'],
+      effects: ['提高检测精度。'],
+    })
+    const specification = String(out.specification)
+    expect(specification).toContain('将壳体经热碱液处理。')
+    expect(specification).toContain('装入弹簧。')
+    expect(out.complete).toBe(true)
+  })
+
+  it('keeps derived embodiments even when a feature table is present', async () => {
+    const out = await run({
+      source_text: '## 技术方案\n\n将壳体经热碱液处理。\n\n装入弹簧。',
+      problems: ['检测精度不足'],
+      effects: ['提高检测精度。'],
+      features: ['一个与派生块措辞不一致的特征'],
+    })
+    expect(String(out.specification)).toContain('将壳体经热碱液处理。')
+    expect(out.complete).toBe(true)
+    expect(String(out.draft_specification_warnings)).toContain('未标注特征编号')
+  })
 })

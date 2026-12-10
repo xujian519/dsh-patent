@@ -291,3 +291,39 @@ describe('DraftClaimsHandler', () => {
     expect(out.claims_draft).toBeUndefined()
   })
 })
+
+describe('DraftClaimsHandler subject groups', () => {
+  it('renders one independent claim per group and keeps deterministic dependents', async () => {
+    const raw = JSON.stringify({
+      invention_name: '灌溉装置',
+      tech_domain: 'mechanical',
+      essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+      optional_features: [],
+      dependent_tree: [],
+      prior_art_ref: null,
+      prior_art_text: '',
+      subject_groups: [
+        {
+          subject: 'product',
+          claim_name: '一种灌溉装置',
+          essential_features: [{ id: 'F1', text: '控制模块' }],
+          optional_features: [{ id: 'F2', text: '图像采集模块' }],
+          dependent_tree: [{ number: 2, parent: 1, feature_id: 'F2' }],
+        },
+        {
+          subject: 'method',
+          claim_name: '一种灌溉装置的灌溉方法',
+          essential_features: [{ id: 'F3', text: '无线通信模块' }],
+          optional_features: [],
+          dependent_tree: [],
+        },
+      ],
+    })
+    const out = await run(raw)
+    expect(out._error).toBeUndefined()
+    const claims = String(out.claims_draft)
+    expect(claims).toContain('1. 一种灌溉装置')
+    expect(claims).toContain('2. 根据权利要求1所述的')
+    expect(claims).toContain('3. 一种灌溉装置的灌溉方法')
+  })
+})

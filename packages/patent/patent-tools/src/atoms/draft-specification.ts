@@ -3,12 +3,20 @@
  *
  * 包装既有的 `draftSpecification`：把工作流状态里的技术方案、技术问题、有益效果、
  * 实施例与附图说明组装成五部分说明书草案，供 `spec-check mode=spec` 执行
- * A26.3/A26.4 检查。不调用模型；缺技术方案时降级，缺可选字段时保留撰写指引占位。
+ * A26.3/A26.4 检查。不调用模型；缺技术方案时降级。
+ *
+ * 缺背景技术时用已解析的技术问题拼出背景，缺实施例时用交底书「技术方案」小节的原文
+ * 段落充当具体实施方式；两者都只使用交底书已有的文字，不引入原文之外的事实。派生
+ * 实施例不再按特征表逐字过滤（措辞不同会把整块丢弃），改写警告说明未标注特征编号。真正
+ * 没有任何输入时仍保留撰写指引占位，由 `spec-check` 报出。
  */
 
 import {
   degraded,
+  extractHeadingSection,
+  extractTechnicalSolution,
   getStateArray,
+  resolveInventionTitle,
   type Atom,
   type PipelineState,
   type StageExecuteInput,
@@ -117,25 +125,14 @@ function readFigureMarks(state: PipelineState): SpecFigureMark[] {
 }
 
 /**
- * 解析发明名称：显式标题优先；否则取原文首行。
- *
- * 首行可能是标题也可能是正文首句：审查指南允许发明名称一般 25 字、特殊情况 40 字，
- * 因此 40 字以内且不带句末标点的首行按标题保留；超 40 字或带句末标点的用通用名称。
+ * 解析发明名称：显式标题优先，其次「发明名称」小节，最后取首个非标题行。
  * @param state - 阶段执行态。
  * @returns 发明名称。
  */
 function resolveTitle(state: PipelineState): string {
   const explicit = firstStateString(state, ['title', 'invention_title'])
-  if (explicit.length > 0) return explicit
-  /* v8 ignore start -- firstStateString returns a non-blank string, so one line is non-empty */
-  const firstLine = firstStateString(state, ['source_text', 'text', 'input'])
-    .split('\n')
-    .map(line => line.trim())
-    .find(line => line.length > 0) ?? ''
-  /* v8 ignore stop */
-  const candidate = firstLine.replace(/^#{1,6}\s*/, '')
-  if (candidate.length === 0) return '技术方案'
-  return candidate.length <= 40 && !/[。！？；]/.test(candidate) ? candidate : '技术方案'
+  const source = firstStateString(state, ['source_text', 'text', 'input'])
+  return resolveInventionTitle(source, explicit)
 }
 
 /** draft-specification 执行器：组装说明书草案并写入 `specification`。 */
@@ -165,19 +162,35 @@ export class DraftSpecificationHandler implements StageHandler {
     const problem = firstStateString(state, ['technical_problem', 'problem']) || problems.join('；')
     const beneficialEffects = firstStateString(state, ['beneficial_effects', 'effects']) || effects.join('；')
     const background = firstStateString(state, ['background'])
+    // 交底书没有背景技术小节时，用已提取的技术问题拼出背景，不引入原文之外的事实。
+    const derivedBackground = background.length > 0
+      ? background
+      : problem.length > 0
+        ? `现有技术中，${problem}。`
+        : ''
+    // 没有显式实施例时，用交底书「技术方案」小节的原文段落作为具体实施方式；
+    // 每段都是原文子串，`buildEmbodimentBlocks` 的整块锚点复核能通过。
+    const derivedEmbodiments = embodiments.length > 0
+      ? embodiments
+      : (extractHeadingSection(solution, /^技术方案$/u) ?? '')
+        .split(/\n{2,}/u)
+        .map(paragraph => paragraph.trim())
+        .filter(paragraph => paragraph.length > 0 && !paragraph.startsWith('#'))
     const techDomain = resolveTechDomain(state)
     const patentType = resolvePatentType(state)
+    const derivedEmbodimentsUsed = embodiments.length === 0 && derivedEmbodiments.length > 0
     const draftInput: DraftSpecificationInput = {
       title: resolveTitle(state),
-      technical_solution: solution,
+      technical_solution: extractTechnicalSolution(solution),
       source_text: solution,
       has_drawings: state['has_drawings'] === true,
-      ...(embodiments.length > 0 ? { embodiments } : {}),
-      ...(features.length > 0 ? { features } : {}),
-      ...(figureMarks.length > 0 ? { figure_marks: figureMarks } : {}),
+      ...(derivedEmbodiments.length > 0 ? { embodiments: derivedEmbodiments } : {}),
+      // 派生块来自技术方案小节原文；特征表按逐字匹配会整块丢弃它，因此这条路径不传特征表。
+      ...(features.length > 0 && !derivedEmbodimentsUsed ? { features } : {}),
+      ...(figureMarks.length > 0 && !derivedEmbodimentsUsed ? { figure_marks: figureMarks } : {}),
       ...(problem.length > 0 ? { technical_problem: problem } : {}),
       ...(beneficialEffects.length > 0 ? { beneficial_effects: beneficialEffects } : {}),
-      ...(background.length > 0 ? { background } : {}),
+      ...(derivedBackground.length > 0 ? { background: derivedBackground } : {}),
       ...(drawingDescriptions.length > 0 ? { drawing_descriptions: drawingDescriptions } : {}),
       ...(techDomain !== undefined ? { tech_domain: techDomain } : {}),
       ...(patentType !== undefined ? { patent_type: patentType } : {}),
@@ -190,7 +203,9 @@ export class DraftSpecificationHandler implements StageHandler {
       abstract: draft.abstract,
       embodiment_blocks: draft.embodiment_blocks,
       dropped_embodiment_blocks: draft.dropped_embodiment_blocks,
-      draft_specification_warnings: draft.warnings,
+      draft_specification_warnings: derivedEmbodimentsUsed
+        ? ['具体实施方式由交底书「技术方案」小节派生，未标注特征编号', ...draft.warnings]
+        : draft.warnings,
       draft_title: draft.title,
       draft_patent_type: draft.patent_type,
       complete: draft.complete,

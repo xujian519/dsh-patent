@@ -269,6 +269,7 @@
     "verify-patent-law-freshness": "tsx scripts/verify-patent-law-freshness.ts",
     "verify-patent-rule-alignment": "tsx scripts/verify-patent-rule-alignment.ts",
     "verify-patent-rule-citations": "tsx scripts/verify-patent-rule-citations.ts",
+    "verify-patent-rule-pack-overlaps": "tsx scripts/verify-patent-rule-pack-overlaps.ts",
     "rehearse-patent-amendment": "tsx scripts/rehearse-patent-amendment.ts",
     "patent-authority-closeout": "tsx scripts/verify-patent-authority-closeout.ts",
     "gate:patent-oas": "tsx scripts/run-patent-oas.ts",

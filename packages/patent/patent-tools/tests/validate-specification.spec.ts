@@ -3,7 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { validateArgs } from '@deepseek-ai/dsh-tools'
+import { FIGURE_ANALYSIS_INPUT_SCHEMA } from '../src/tool/internal/figure-schemas.ts'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
@@ -378,6 +379,27 @@ describe('figure mark consistency', () => {
       numeral_table: [{ numeral: '2' }],
     })
     expect(out.violations.find(x => x.rule === 'figure_mark_consistency' && x.severity === 'error')).toBeUndefined()
+  })
+
+  it('accepts an unmodified analyze_patent_figure result through the parameter schema', () => {
+    const analysis = {
+      imagePath: 'fig1.png',
+      figureNumber: 1,
+      figureType: 'structure',
+      overallDescription: '一种装置的主视图',
+      components: [{ refNumber: '1', name: '壳体', kind: 'mechanical', description: '外壳' }],
+      connections: [{ source: '1', target: '1', kind: 'connects', description: '固定连接' }],
+      figureDescription: '图1是结构示意图。',
+      confidence: 0.9,
+      warnings: [],
+      usable: true,
+      modelUsed: 'provider/model',
+      drawingStatus: 'proposal',
+    }
+    expect(validateArgs(
+      { figure_analysis: FIGURE_ANALYSIS_INPUT_SCHEMA },
+      { figure_analysis: [analysis] },
+    )).toEqual([])
   })
 
   it('warns when figures are unusable', () => {

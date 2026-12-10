@@ -4,7 +4,7 @@
 
 ## 2026-12-10 修复批次
 
-本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。
+本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。
 
 ## 结论
 
@@ -97,7 +97,7 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 
 | 编号 | 条目 | 当前定位 | 结论 | 证据 |
 |---|---|---|---|---|
-| S5-1 | `numerals` 未命中组件变保留号 | `figure/dot-builder.ts:222-231` | open | 显式号先写入 `used`，id 不在组件集里仍占号 |
+| S5-1 | `numerals` 未命中组件变保留号 | `figure/dot-builder.ts:222-236` | fixed | 只登记本图组件上的显式标号，未命中 id 不再占用自动分配序列 |
 | S5-2 | 显式 `figure_type` 时多余结构输入不拒不用 | `tool/generate-patent-figure.ts:386-397` | open | `figure_type ?? inferFigureType(input)`，其余结构输入原样保留 |
 | S5-3 | `figure_family` 读索引字段抛裸 `TypeError` | `figure/index-store.ts:84-85` | fixed | `validateEntry` 要求 `figureFamily` 缺省或为字符串 |
 | S5-4 | panels 参数校验先于标号分配 | `tool/figure-panels.ts:61-79` | open | `assertPanelInput` 仍在分配前；错误类型已统一，原「类型不同」不成立 |
@@ -105,12 +105,12 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 | S5-6 | `figureInputSha256` 无读取方 | `tool/generate-patent-figure.ts:286, 667` | open | 只写入结果与 schema，源码与测试均无读取 |
 | S5-7 | panels 无法进 PDIR 通路 | `tool/figure-panels.ts:295-343` | open | 合并不写 `figN.figure-input.json`，`build_pdir` 只接受单图 JSON |
 | S5-8 | 四视图只返回最后一个 `layout` | `tool/generate-structure-figure.ts:238, 287, 495` | fixed | 改为 `layouts` 数组逐项输出 |
-| S5-9 | 批量结构图放行 centerlines | `tool/structure-model.ts:88-112`；`generate-structure-figure.ts:154, 179` | open | 批量只拒绝 `callouts`/`details`，中心线在每张图上重复应用 |
+| S5-9 | 批量结构图放行 centerlines | `tool/structure-render.ts:126-130`；`generate-structure-figure.ts:154, 179` | fixed | 目录批量与 `callouts`/`details` 一样拒绝 `centerlines`，描述同步 |
 | S5-10 | `analyze` 空 JSON 零警告 + 合成附图说明 | `tool/analyze-patent-figure.ts:480-500` | open | `{}` 可解析即无警告，空描述时调用 `buildFigureDescription` 合成 |
 | S5-11 | `image_path` 无工作区约束/大小上限 | `tool/analyze-patent-figure.ts:659-664` | open | `resolve(cwd, image_path)` 接受绝对路径，读取前无 stat/上限 |
 | S5-12 | 件号无词法/唯一性校验 | `tool/figure-input.ts:692-724`；`figure/dot-builder.ts:225-228` | fixed | 键与值按 1–4 位纯数字或字母前缀校验，同号重复占用被拒绝 |
-| S5-13 | `centerlines` 文档与帧事实相反 | `figure/structure-svg-postprocess.ts:150-166`；`generate-structure-figure.ts:142` | open | 文档称与 manifest bbox 同帧，绘制端直接写毫米坐标 |
-| S5-14 | `figure-schemas` 窄化 | `tool/internal/figure-schemas.ts:42-60` | open | 只允许 `usable` 与 `components[].refNumber`，拒绝 `analyze_patent_figure` 自己的输出字段 |
+| S5-13 | `centerlines` 文档与帧事实相反 | `generate-structure-figure.ts:142` | fixed | 说明改为视图 SVG 自身坐标（与 `assembly.viewBounds` 同帧，不是 manifest 的模型 bbox） |
+| S5-14 | `figure-schemas` 窄化 | `tool/internal/figure-schemas.ts:42-110` | fixed | 接受 `analyze_patent_figure` 的完整输出（组件名称/类型/描述、连接、置信度等），调用方不必手工裁剪 |
 | S6-1 | `knownFigureNumbers` 有分析结果即忽略附图说明 | `tool/spec-figure-marks.ts:448-457` | open | 仅 `numbers.size === 0` 时才读附图说明章节 |
 | S6-2 | `mentionedAsToken` 把「第1步」「10℃」认成标号 | `tool/spec-figure-marks.ts:461-464` | open | 边界只排除 ASCII 字母数字 |
 | S6-3 | 三个 state 键无生产者 | `atoms/spec-check.ts:149-194` | open | 全仓只有 spec-check 读取 `numeral_table`/`claim_units`/`coverage_entries`，无写入方 |

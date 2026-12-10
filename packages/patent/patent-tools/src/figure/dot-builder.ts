@@ -219,7 +219,11 @@ export function assignNumerals(ids: readonly string[], options: AssignNumeralsOp
   }
   const used = new Map<string, string>()
   const next = new Map<string, string>()
+  const present = new Set(ids)
   for (const explicit of Object.entries(options.explicit ?? {})) {
+    // 只登记本图组件上的显式标号：未命中的 id 若也写入占用表，会把该号码从自动
+    // 分配的可用序列里挖掉，后续组件被迫跳号。
+    if (!present.has(explicit[0])) continue
     const value = explicit[1].trim()
     if (value === '') throw new DotBuildError('conflicting_numeral', `显式标号不能为空：${explicit[0]}`)
     const owner = used.get(value)

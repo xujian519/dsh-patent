@@ -47,6 +47,13 @@ describe('assignNumerals', () => {
     ])
   })
 
+  it('未命中组件的显式标号不占用自动分配序列', () => {
+    expect(assignNumerals(['a', 'b'], { explicit: { ghost: '100' } })).toEqual([
+      { id: 'a', numeral: '100' },
+      { id: 'b', numeral: '102' },
+    ])
+  })
+
   it('自定起点与步进', () => {
     expect(assignNumerals(['a', 'b'], { start: 10, step: 10 })).toEqual([
       { id: 'a', numeral: '10' },

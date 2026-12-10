@@ -199,4 +199,23 @@ describe('createVizLayoutRenderer', () => {
     await expect(render('digraph {}', 'neato')).resolves.toBe('{"bb":"0,0,10,10","objects":[]}')
     expect(calls).toEqual([{ dot: 'digraph {}', format: 'json', engine: 'neato' }])
   })
+
+  it('refuses an oversized hierarchical layout before loading the engine', async () => {
+    let loads = 0
+    const render = createVizLayoutRenderer({
+      loadViz: () => {
+        loads += 1
+        return Promise.resolve(stubViz(() => '{}'))
+      },
+    })
+    await expect(render('x'.repeat(64_001), 'dot')).rejects.toThrow(/64001 字符.*上限 64000/)
+    expect(loads).toBe(0)
+  })
+
+  it('applies the lower limit to force-directed engines only', async () => {
+    const render = createVizLayoutRenderer({ loadViz: () => Promise.resolve(stubViz(() => '{}')) })
+    await expect(render('x'.repeat(20_001), 'neato')).rejects.toThrow(/20001 字符.*上限 20000/)
+    await expect(render('x'.repeat(20_000), 'neato')).resolves.toBe('{}')
+    await expect(render('x'.repeat(20_001), 'dot')).resolves.toBe('{}')
+  })
 })

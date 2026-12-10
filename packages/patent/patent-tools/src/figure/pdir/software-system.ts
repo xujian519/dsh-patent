@@ -499,7 +499,15 @@ function projectHierarchy(figure: PdirFigure, document: PdirDocument): JsonValue
           ...(children.length === 0 ? {} : { children }),
         }
       })
-  return { figure_type: 'component_hierarchy', tree: childrenOf(undefined) }
+  const tree = childrenOf(undefined)
+  const unreachable = [...inFigure].filter(id => !visited.has(id))
+  if (unreachable.length > 0) {
+    throw new PdirCompileError(
+      'invalid-pdir',
+      `system.hierarchy 的组件无法连到根节点（存在循环）：${unreachable.join('、')}`,
+    )
+  }
+  return { figure_type: 'component_hierarchy', tree }
 }
 
 /** 归一后的时序图参与者。 */

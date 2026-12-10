@@ -407,6 +407,64 @@ describe('PDIR artifact build', () => {
     expect(prepared.missing.some(item => item.kind === 'annotation')).toBe(true)
   })
 
+  it('rejects an unregistered library type id', () => {
+    expect(() => preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: SECTION_INPUT,
+      typeId: 'mechanical.unknown',
+    })).toThrow(/没有登记/u)
+  })
+
+  it('accepts a registered alias for the library type id', () => {
+    const prepared = preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: {
+        figure_type: 'flowchart',
+        numerals: { a: '1', b: '2' },
+        steps: [
+          { id: 'a', label: '开始', next: ['b'] },
+          { id: 'b', label: '结束', next: [] },
+        ],
+      },
+      typeId: 'flowchart',
+    })
+    expect(prepared.typeId).toBe('software.flow')
+  })
+
+  it('confines the specification source and the delivery filename to their roots', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const common = {
+        caseId: CASE_ID,
+        figureNumber: 1,
+        figureInput: SECTION_INPUT,
+        typeId: 'electrical.circuit',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
+        fontName: 'Helvetica',
+        dotEngine: 'dot',
+        fontFiles: [],
+        receiptRef: RECEIPT_REF,
+        approvals,
+      }
+      await expect(buildPdirFigureArtifact({
+        ...common,
+        filename: 'fig1',
+        specification: { text: SPECIFICATION, sourceRef: '../escape.md' },
+      })).rejects.toThrow(/说明书来源/u)
+      await expect(buildPdirFigureArtifact({
+        ...common,
+        filename: '../escape',
+        specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+      })).rejects.toThrow(/交付文件名/u)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('refuses an unsupported solver and an unwired Graphviz layout renderer', async () => {
     const rawDot = {
       figure_type: 'raw_dot',

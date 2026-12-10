@@ -13,6 +13,7 @@ import {
   artifactRef,
   canonicalJson,
   contentDigest,
+  resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
@@ -39,6 +40,7 @@ import { compilePdir, requirePdirPlugin } from './compile.ts'
 import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
+import { resolveDrawingType } from '../registry.ts'
 import { checkFigureRendering } from '../render-check.ts'
 import type { RenderCheckReport } from '../render-check.ts'
 import { solveFigure } from '../solver/solve.ts'
@@ -85,6 +87,39 @@ export function pdirSolverReadiness(typeId: string, hasRenderLayout: boolean): P
   return { ready: true }
 }
 
+/**
+ * 把图型 id 归一为注册表规范 id。
+ *
+ * 工具层已按 `figure_type` 归一，但库的直接调用方可能传已登记别名（如
+ * `flowchart`）；按规范 id 分派的求解器、体例默认值与渲染器都要拿到同一个 id。
+ * @param typeId - 调用方给出的图型 id（规范 id 或已登记别名）。
+ * @returns 注册表规范 id。
+ * @throws PatentToolError 图型未登记时。
+ */
+function canonicalTypeId(typeId: string): string {
+  const resolution = resolveDrawingType(typeId)
+  if (!resolution.ok) {
+    throw new PatentToolError('invalid_tool_input', resolution.message, { tool: 'build_pdir_figure_artifact' })
+  }
+  return resolution.type.id
+}
+
+/**
+ * 把库内写出的相对路径限制在根目录内。
+ * @param path - 相对路径。
+ * @param root - 根目录。
+ * @param label - 面向调用方与模型的字段名。
+ * @returns 根目录内的绝对路径。
+ * @throws PatentToolError 路径越出根目录时。
+ */
+function confinedPath(path: string, root: string, label: string): string {
+  return resolveConfinedPath(path, root, label, message => new PatentToolError(
+    'invalid_tool_input',
+    message,
+    { tool: 'build_pdir_figure_artifact' },
+  ))
+}
+
 /** 准备阶段的输入。 */
 export type PreparePdirFigureInput = {
   readonly caseId: CaseId
@@ -121,6 +156,7 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
   if (typeof input.figureInput.figure_type !== 'string' || input.figureInput.figure_type === '') {
     throw new PatentToolError('invalid_tool_input', 'figure_input 缺少 figure_type；请先由 generate_patent_figure 写出规范化输入', { tool: 'build_pdir_figure_artifact' })
   }
+  const typeId = canonicalTypeId(input.typeId)
   const figureId = `fig-${String(input.figureNumber)}` as FigureId
   let pdir: PdirSemantic
   try {
@@ -130,7 +166,7 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       figures: [{
         figureId,
         figureNumber: input.figureNumber,
-        typeId: input.typeId,
+        typeId,
         input: input.figureInput,
       }],
     })
@@ -151,7 +187,7 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
   return {
     pdir: supplied.pdir,
     figureId,
-    typeId: input.typeId,
+    typeId,
     semanticDigest: caseSemanticDigest(supplied.pdir),
     missing: supplied.missing,
     issues: supplied.issues,
@@ -247,7 +283,7 @@ export async function buildPdirFigureArtifact(
   const prepared = preparePdirFigure(input)
   // 求解能力先于证据检查：图型没有求解器时，补充证据也不会让它可交付，
   // 错误应直指根因而不是先报一批无法补上的缺口。
-  const solver = resolveSolver(input.typeId, input.renderLayout)
+  const solver = resolveSolver(prepared.typeId, input.renderLayout)
   if (prepared.missing.length > 0) {
     throw new PatentToolError(
       'invalid_tool_input',
@@ -307,16 +343,16 @@ export async function buildPdirFigureArtifact(
   ])
   /* v8 ignore else -- 正式构建要求每个对象都有证据；缺说明书时已在写入前拒绝。 */
   if (input.specification !== undefined) {
-    const specPath = join(input.caseDir, input.specification.sourceRef)
+    const specPath = confinedPath(input.specification.sourceRef, input.caseDir, '说明书来源')
     await mkdir(dirname(specPath), { recursive: true })
     await writeFile(specPath, input.specification.text, 'utf8')
   }
   await mkdir(input.outputDir, { recursive: true })
-  const svgPath = join(input.outputDir, `${input.filename}.pdir.svg`)
+  const svgPath = confinedPath(`${input.filename}.pdir.svg`, input.outputDir, '交付文件名')
   await writeFile(svgPath, svgText, 'utf8')
 
   const engine: DrawingArtifactEngine = {
-    renderer: engineRenderer(input.typeId),
+    renderer: engineRenderer(prepared.typeId),
     ...(solver.kind === 'graphviz' ? { flavor: 'wasm' as const } : {}),
     version: PDIR_ARTIFACT_ENGINE_VERSION,
     environment: {
@@ -341,7 +377,7 @@ export async function buildPdirFigureArtifact(
     styleRef,
     engine,
     configDigest: contentDigest({
-      typeId: input.typeId,
+      typeId: prepared.typeId,
       styleDigest: input.style.digest,
       fontName: input.fontName,
       ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),

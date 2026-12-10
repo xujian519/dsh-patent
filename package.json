@@ -266,6 +266,8 @@
     "patent-plan-shadow-report": "tsx scripts/patent-plan-shadow-report.ts",
     "patent-authority-eval": "tsx scripts/verify-patent-authority-eval.ts",
     "patent-authority-eval:check": "tsx scripts/verify-patent-authority-eval.ts --check",
+    "patent-defect-eval": "tsx scripts/patent-defect-eval.ts",
+    "patent-defect-eval:check": "tsx scripts/patent-defect-eval.ts --check",
     "verify-patent-law-coverage": "tsx scripts/verify-patent-law-coverage.ts",
     "verify-patent-law-freshness": "tsx scripts/verify-patent-law-freshness.ts",
     "verify-patent-rule-alignment": "tsx scripts/verify-patent-rule-alignment.ts",

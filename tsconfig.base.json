@@ -695,6 +695,7 @@
       "@deepseek-ai/dsh-patent-rule": ["./packages/patent/patent-rule/src"],
       "@deepseek-ai/dsh-patent-teams": ["./packages/patent/patent-teams/src"],
       "@deepseek-ai/dsh-patent-tools": ["./packages/patent/patent-tools/src"],
+      "@deepseek-ai/dsh-patent-tools/src/*": ["./packages/patent/patent-tools/src/*"],
       "@deepseek-ai/dsh-patent-workflow": ["./packages/patent/patent-workflow/src"],
       "@deepseek-ai/dsh-permission-presets": ["./packages/interaction/permission-presets/src"],
       "@deepseek-ai/dsh-persona": ["./packages/preset/persona/src"],

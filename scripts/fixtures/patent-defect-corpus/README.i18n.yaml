@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write scripts/fixtures/patent-defect-corpus/README.md
+/patent-deterministic-rule-regression-corpus:
+  en: d7d62324b44d1cbe
+  zh: 5dea83593cbbd850
+/patent-deterministic-rule-regression-corpus/files:
+  en: 805365a3c85c7182
+  zh: 1b8615f6c16482a9
+/patent-deterministic-rule-regression-corpus/case-fields:
+  en: 1f9eb801479cb0df
+  zh: 78074dba26a87194
+/patent-deterministic-rule-regression-corpus/adapter-rules:
+  en: 97428bb822c64558
+  zh: 9d4eaf1f8c979653
+/patent-deterministic-rule-regression-corpus/matching:
+  en: 73267a00e8df0478
+  zh: 952ad95b8bd2e861
+/patent-deterministic-rule-regression-corpus/corpus-composition:
+  en: 13a300db8c4a5184
+  zh: a7b738b8e0b7e85d
+/patent-deterministic-rule-regression-corpus/commands:
+  en: 36cd3f2bb454f575
+  zh: a7897921911d1d21

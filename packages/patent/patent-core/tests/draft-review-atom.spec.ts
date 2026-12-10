@@ -354,6 +354,44 @@ describe('draft-review 修订账本轮次', () => {
     }])
   })
 
+  it('合法 dismissed 处置带理由入账', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({
+        disputes: [],
+        dispositions: [{ findingId: 'draft-review:enablement:claim1', outcome: 'dismissed', reason: 'not-a-defect' }],
+      }),
+    })
+    expect(out._error).toBeUndefined()
+    expect(out.draft_review_disposition_warnings).toEqual([])
+    const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
+    expect(rounds[1]?.dispositions).toEqual([{
+      findingId: 'draft-review:enablement:claim1',
+      outcome: 'dismissed',
+      reason: 'not-a-defect',
+      round: 2,
+    }])
+    expect(out.draft_review_report).toContain('不构成缺陷')
+  })
+
+  it('合法 resolved 处置可省略 note', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),
+      provider: providerFor({
+        disputes: [],
+        dispositions: [{ findingId: 'draft-review:enablement:claim1', outcome: 'resolved' }],
+      }),
+    })
+    expect(out._error).toBeUndefined()
+    expect(out.draft_review_disposition_warnings).toEqual([])
+    const rounds = out[REVISION_LEDGER_ROUNDS_KEY] as DraftReviewLedgerRound[]
+    expect(rounds[1]?.dispositions).toEqual([{
+      findingId: 'draft-review:enablement:claim1',
+      outcome: 'resolved',
+      round: 2,
+    }])
+  })
+
   it('非法处置只产生 warning，不拖垮整轮', async () => {
     const out = await new DraftReviewHandler().execute({
       state: stateWith({ [REVISION_LEDGER_ROUNDS_KEY]: [enablementRound] }),

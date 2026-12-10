@@ -131,43 +131,43 @@ export const figureConsistencyAtom: Atom = {
  */
 function notPassedState(
   scope: 'not_assessed' | 'not_applicable',
-  coverage?: FigureConsistencyCoverage,
+  coverage: FigureConsistencyCoverage,
 ): PipelineState {
   return {
     figure_consistency_passed: false,
     figure_consistency_findings: [],
     figure_consistency_scope: scope,
     figure_consistency_status: scope,
-    ...(coverage === undefined ? {} : { figure_consistency_coverage: coverage }),
+    figure_consistency_coverage: coverage,
   }
 }
 
 /** 构造未评估结果：缺读取器、无可用标号表或图号超出首期词法时使用。 */
 function unassessedReport(
   reason: string,
-  warning?: string,
-  coverage?: FigureConsistencyCoverage,
+  warning: string | undefined,
+  coverage: FigureConsistencyCoverage,
 ): PipelineState {
   return {
     figure_consistency_report: [
       `附图标记一致性检查：未评估。${reason}`,
       ...(warning === undefined ? [] : [`标号表提示：${warning}`]),
       '限制说明：未评估不等于通过，需人工复核或补齐标号表后重跑。',
-      ...(coverage === undefined ? [] : [renderCoverageSegment(coverage)]),
+      renderCoverageSegment(coverage),
     ].join('\n'),
     ...notPassedState('not_assessed', coverage),
   }
 }
 
 /** 构造不适用结果：关闭开关或没有附图时使用。 */
-function notApplicableReport(reason?: string, coverage?: FigureConsistencyCoverage): PipelineState {
+function notApplicableReport(reason: string | undefined, coverage: FigureConsistencyCoverage): PipelineState {
   return {
     figure_consistency_report: [
       reason === undefined
         ? '附图标记一致性检查：不适用。未检测到附图（has_drawings=false 且无 figure_analysis、figure_files、drawing_count 或附图说明条目）。'
         : `附图标记一致性检查：不适用。${reason}`,
       '限制说明：不适用不等于通过。',
-      ...(coverage === undefined ? [] : [renderCoverageSegment(coverage)]),
+      renderCoverageSegment(coverage),
     ].join('\n'),
     ...notPassedState('not_applicable', coverage),
   }
@@ -324,7 +324,7 @@ function compactCoverage(coverage: FigureConsistencyCoverage): string {
   /* v8 ignore next -- degraded paths never carry not_applicable coverage. */
   if (coverage.status === 'not_applicable') return '正文引用覆盖：不适用'
   if (coverage.status === 'not_assessed') {
-    return `正文引用覆盖：未评估（${coverage.limitations[0] ?? '正文缺失'}）`
+    return `正文引用覆盖：未评估（${coverage.limitations.join('；')}）`
   }
   const refs = coverage.figures.slice(0, 5)
     .map(figure => `图${String(figure.figureNumber)}${figure.referencedInBody ? '已引用' : '未引用'}`)

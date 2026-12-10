@@ -50,9 +50,13 @@ function summarize(summary: DraftReviewLedgerSummary): string {
   }
   const parts: string[] = [`共 ${String(flagged)} 项曾标记`, counts, `仍存在 ${String(summary.persisting)} 项`]
   parts.push(summary.introduced > 0 ? `其中本轮新增 ${String(summary.introduced)} 项` : '本轮新增 0 项')
-  const reproductions = summary.entries.filter(entry => entry.persisting && entry.lastDismissal !== undefined)
+  const reproductions = summary.entries.flatMap(entry => (
+    entry.persisting && entry.lastDismissal !== undefined
+      ? [{ findingId: entry.findingId, round: entry.lastDismissal.round }]
+      : []
+  ))
   if (reproductions.length > 0) {
-    const shown = reproductions.slice(0, 3).map(entry => `${entry.findingId} 曾在第 ${String(entry.lastDismissal?.round ?? 0)} 轮被模型驳回`)
+    const shown = reproductions.slice(0, 3).map(entry => `${entry.findingId} 曾在第 ${String(entry.round)} 轮被模型驳回`)
     const more = reproductions.length > 3 ? `；等 ${String(reproductions.length)} 项` : ''
     parts.push(`复现 ${String(reproductions.length)} 项（${shown.join('；')}${more}）`)
   }

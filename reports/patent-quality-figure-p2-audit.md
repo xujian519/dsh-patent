@@ -4,7 +4,7 @@
 
 ## 2026-12-10 修复批次
 
-本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。
+本分支已修 S1-1、S1-2、S1-7、S1-9、S1-10 与 S1-3、S1-4、S1-5、S1-6，以及 S1-8，共十条：prepare 计入求解能力、说明书来源写入 `document.sources`、交付复核按 `advisory` 分级、跨图证据回退显式记为借用、正式构建实跑渲染复核、重复视图名拒绝、库入口归一图型别名、库边界限根、层级环显式失败、验收记录写入交付复核与形式合规报告（未提供时记 `not_assessed`）。第 2 组的 S5-5 与 S5-11 也已修：`build_pdir_figure_artifact` 的案卷目录限制在工作目录内，`analyze_patent_figure` 的图片路径限制在工作区内并加 20 MiB 上限。第 3 组复核后只修 S2-8（多候选不再猜）；S2-2 复核不成立（`annotationIds` 的约定就是 labels、cuttingMarks），S2-3/S2-4 统一文字比例会改变全部既有图面坐标、S2-1/S2-5/S2-11 需要布局可见性、位置提示覆盖与画布覆盖口径的设计，均未纳入本轮。第 4 组的 S3-1、S3-3、S3-4、S3-5、S3-7 已修：strict 不再放行 `not_assessed`、剖面线判据统一输入集、退化图元显式记未量测、两两比较加上限、单幅缩小到下限以下给出警告。第 5 组已修 S5-1、S5-9、S5-13、S5-14：未命中组件的显式标号不再占号、批量目录拒绝 centerlines、中心线坐标帧说明改正、附图分析 schema 接受自家完整输出；S5-2（显式图型下的多余输入）、S5-4（panels 校验顺序）、S5-6（`figureInputSha256` 无读取方）、S5-7（panels 进 PDIR）分别需要输入语义定义、接口取舍与多图 PDIR 通路设计，未纳入本轮。第 6 组已修 S6-1、S6-2、S6-4：图号来源合并、序号与量值不再误认成标号、全角图号归一；S6-3 的三个 state 键是工具参数而不是工作流上游产出，补齐需要跨阶段数据流设计。
 
 ## 结论
 
@@ -111,10 +111,10 @@ W4 测试轮的 6 条（`W4R2-S2-02`、`S2-03`、`S4-01`–`S4-04`）都与其�
 | S5-12 | 件号无词法/唯一性校验 | `tool/figure-input.ts:692-724`；`figure/dot-builder.ts:225-228` | fixed | 键与值按 1–4 位纯数字或字母前缀校验，同号重复占用被拒绝 |
 | S5-13 | `centerlines` 文档与帧事实相反 | `generate-structure-figure.ts:142` | fixed | 说明改为视图 SVG 自身坐标（与 `assembly.viewBounds` 同帧，不是 manifest 的模型 bbox） |
 | S5-14 | `figure-schemas` 窄化 | `tool/internal/figure-schemas.ts:42-110` | fixed | 接受 `analyze_patent_figure` 的完整输出（组件名称/类型/描述、连接、置信度等），调用方不必手工裁剪 |
-| S6-1 | `knownFigureNumbers` 有分析结果即忽略附图说明 | `tool/spec-figure-marks.ts:448-457` | open | 仅 `numbers.size === 0` 时才读附图说明章节 |
-| S6-2 | `mentionedAsToken` 把「第1步」「10℃」认成标号 | `tool/spec-figure-marks.ts:461-464` | open | 边界只排除 ASCII 字母数字 |
-| S6-3 | 三个 state 键无生产者 | `atoms/spec-check.ts:149-194` | open | 全仓只有 spec-check 读取 `numeral_table`/`claim_units`/`coverage_entries`，无写入方 |
-| S6-4 | 附图说明标号未做 NFKC 归一 | `tool/spec-figure-marks.ts:13` | open | `FIGURE_NUMBER_SOURCE` 的 `\d` 只认 ASCII，`图１` 不匹配 |
+| S6-1 | `knownFigureNumbers` 有分析结果即忽略附图说明 | `tool/spec-figure-marks.ts:466-480` | fixed | 两个来源始终合并，分析只覆盖读过的图，附图说明是作者声明的完整图号表 |
+| S6-2 | `mentionedAsToken` 把「第1步」「10℃」认成标号 | `tool/spec-figure-marks.ts:469-500` | fixed | 排除「第 N 步」序号与紧跟 ℃/°/%/‰ 的量值；两侧文本先 NFKC 归一 |
+| S6-3 | 三个 state 键无生产者 | `atoms/spec-check.ts:149-194`；`tool/validate-specification.ts:467-497` | open | 三键是 `validate_specification` 的工具参数，工作流阶段没有上游写入；补齐需要跨阶段数据流设计 |
+| S6-4 | 附图说明标号未做 NFKC 归一 | `tool/spec-figure-marks.ts:13-16, 25-31` | fixed | 图号词法接受全角数字，`parseFigureNumber` 先 NFKC 归一 |
 
 ## 建议批次
 

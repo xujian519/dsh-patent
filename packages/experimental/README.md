@@ -117,6 +117,8 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`environment-ssh-config`](environment-ssh-config/README.md) | Contributes concrete OpenSSH aliases through the SSH provider | registers on `ctx.environments` |
 | [`environment`](environment/README.md) | Runs tool-owned functions in a daemon on another machine, with calls back to host handlers | `ctx.environments` |
 | [`environment-ssh`](environment-ssh/README.md) | Reaches the execution environment daemon over OpenSSH with strict host-key checking | registers on `ctx.environments` |
+| [`client-ui-environment`](client-ui-environment/README.md) | New Session option and Session panel row for choosing the execution environment and directory of the Session's tool calls | — |
+| [`tool-environment`](tool-environment/README.md) | Records the Session's environment selection and routes supported tool calls there in switch, parameter, or prefix style | `ctx.toolEnvironments` |
 | [`forge`](forge/README.md) | Code host provider registry with shared change request polling | `ctx.forge` |
 | [`forge-github`](forge-github/README.md) | GitHub provider that reads pull requests through the host GitHub CLI | registers a provider on `ctx.forge` |
 | [`forge-gitlab`](forge-gitlab/README.md) | GitLab provider that reads and writes merge requests through the host GitLab CLI | registers a provider on `ctx.forge` |

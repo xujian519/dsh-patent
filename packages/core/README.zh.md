@@ -26,6 +26,7 @@ kind: "package-group"
 |---|---|---|
 | [`scope/`](scope/README.zh.md) | 隔离单个 agent 贡献的作用域注册与事件路由 | 库，不使用 ctx key |
 | [`session/`](session/README.zh.md) | 会话定义：事件与 header 类型、`Session` 与 `SessionStore` 接口、类型守卫、校验器和纯函数 | 库，不使用 ctx key |
+| [`session-data/`](session-data/README.zh.md) | `ctx.sessions` 背后的会话数据视图：header、继承切点、事件日志、增量状态求值与按事件 fork | 库，不使用 ctx key |
 | [`session-store/`](session-store/README.zh.md) | 会话存储：创建、fork 并刷新实时会话；每个 agent 的历史均派生自这些会话的仅追加事件日志 | `ctx.sessions` |
 | [`system-prompt/`](system-prompt/README.zh.md) | 由有序段、工具 schema 与变量进行的系统提示词组装 | `ctx.systemPrompt` |
 | [`prompt-cache/`](prompt-cache/README.zh.md) | 为 `SystemPrompt.assemble()` 提供提示词前缀缓存，让后续组装复用会话的 stable 前缀段 | `ctx.promptCache` |

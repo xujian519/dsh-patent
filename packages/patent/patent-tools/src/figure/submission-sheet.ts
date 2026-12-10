@@ -188,6 +188,13 @@ function sourceLabelGaps(
   }).labelGaps
 }
 
+/**
+ * 判定纸面标号净距是否低于下限。
+ * @param gaps - 落版页上实测的标号净距。
+ * @param layout - 版式；主图版式产生阻断级发现，其他版式产生提示级发现。
+ * @param minMm - 净距下限；未给出或非正数时跳过检查。
+ * @returns 检查结果；未配置下限时返回 undefined。
+ */
 export function judgePaperLabelGaps(
   gaps: readonly PaperLabelGap[],
   layout: FigureLayoutKind,

@@ -1,2 +1,4 @@
 # 登记无法进入随包索引、因此不要求 law_verify 的规则。当前没有这样的规则。
+# 每条登记必须给出 reason、approvedBy（审批人）与 expiresOn（YYYY-MM-DD）；
+# verify-patent-rule-citations 拒绝缺项或已过期的登记。
 exemptions: []

@@ -111,23 +111,72 @@ function evidenceRules(): LoadedRule[] {
   return rules
 }
 
+/** 一条豁免登记：理由、审批人与有效期。 */
+export type CitationExemption = {
+  readonly reason: string
+  readonly approvedBy?: string
+  readonly expiresOn?: string
+}
+
 /**
- * The registered exemption reasons, keyed by rule id.
- * @returns the reasons.
+ * The registered exemptions, keyed by rule id.
+ * @returns the exemption entries.
  */
-function exemptions(): Map<string, string> {
-  const reasons = new Map<string, string>()
-  let id: string | undefined
+function exemptions(): Map<string, CitationExemption> {
+  const entries = new Map<string, CitationExemption>()
+  let current: (CitationExemption & { id: string }) | undefined
+  const commit = (): void => {
+    if (current === undefined) return
+    const { id, ...entry } = current
+    entries.set(id, entry)
+    current = undefined
+  }
   for (const line of readFileSync(EXEMPTIONS, 'utf8').split('\n')) {
     const idMatch = /^\s*-\s*id:\s*(\S+)\s*$/.exec(line) ?? /^\s*id:\s*(\S+)\s*$/.exec(line)
-    if (idMatch !== null) id = idMatch[1]
-    const reason = /^\s*reason:\s*(.+)\s*$/.exec(line)
-    if (reason !== null && id !== undefined && reason[1] !== undefined && reason[1].trim() !== '') {
-      reasons.set(id, reason[1].trim())
-      id = undefined
+    if (idMatch !== null) {
+      commit()
+      current = { id: idMatch[1] ?? '', reason: '' }
+      continue
+    }
+    if (current === undefined) continue
+    const field = (name: string): string | undefined => {
+      const match = new RegExp(`^\\s*${name}:\\s*(.+)\\s*$`).exec(line)
+      return match === null ? undefined : (match[1] ?? '').trim()
+    }
+    const reason = field('reason')
+    if (reason !== undefined && reason !== '') current = { ...current, reason }
+    const approvedBy = field('approvedBy')
+    if (approvedBy !== undefined && approvedBy !== '') current = { ...current, approvedBy }
+    const expiresOn = field('expiresOn')
+    if (expiresOn !== undefined && expiresOn !== '') current = { ...current, expiresOn }
+  }
+  commit()
+  return entries
+}
+
+/**
+ * 校验豁免登记：审批人与有效期齐备，且有效期不早于今天。豁免绕过引用核验，
+ * 没有审批人和期限就会变成永久放行。
+ * @param exempt - rule id → 登记。
+ * @param today - 当前日期（YYYY-MM-DD）。
+ * @returns 问题文本；空数组表示全部合规。
+ */
+export function exemptionProblems(exempt: ReadonlyMap<string, CitationExemption>, today: string): string[] {
+  const problems: string[] = []
+  for (const [id, entry] of exempt) {
+    if (entry.reason.trim() === '') {
+      problems.push(`${id}: 豁免缺少 reason（理由）`)
+    }
+    if (entry.approvedBy === undefined || entry.approvedBy.trim() === '') {
+      problems.push(`${id}: 豁免缺少 approvedBy（审批人）`)
+    }
+    if (entry.expiresOn === undefined || entry.expiresOn.trim() === '') {
+      problems.push(`${id}: 豁免缺少 expiresOn（有效期）`)
+    } else if (entry.expiresOn < today) {
+      problems.push(`${id}: 豁免已于 ${entry.expiresOn} 过期，需重新审批`)
     }
   }
-  return reasons
+  return problems
 }
 
 /**
@@ -151,7 +200,7 @@ export function suggestBasisKind(legalBasis: string | undefined): BasisKind {
  * @param exempt - registered exemption reasons.
  * @returns the failure messages for this rule.
  */
-function checkRule(rule: ConstitutionalRule, exempt: Map<string, string>): string[] {
+function checkRule(rule: ConstitutionalRule, exempt: ReadonlyMap<string, CitationExemption>): string[] {
   const failures: string[] = []
   if (rule.basisKind === undefined) {
     failures.push(`${rule.id}: 缺少 basisKind（应为 ${suggestBasisKind(rule.legalBasis)}）`)
@@ -184,7 +233,7 @@ function checkRule(rule: ConstitutionalRule, exempt: Map<string, string>): strin
 export function checkPackagedRuleCitations(): string[] {
   const exempt = exemptions()
   const { rules, warnings } = loadRules()
-  const failures = [...warnings]
+  const failures = [...warnings, ...exemptionProblems(exempt, new Date().toISOString().slice(0, 10))]
   const ids = new Set<string>()
   for (const { rule } of rules) {
     ids.add(rule.id)

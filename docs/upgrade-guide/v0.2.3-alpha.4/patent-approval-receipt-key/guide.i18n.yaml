@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/patent-approval-receipt-key/guide.md
+/:
+  en: a71aee3f1c3c9d5c
+  zh: 2f86644ab40c6cd3
+/approval-receipt-signing-requires-a-non-empty-key:
+  en: 9dd5e308f48ee0d3
+  zh: c87c88438b2cd4a4
+/approval-receipt-signing-requires-a-non-empty-key/change:
+  en: 9aa75529312135e7
+  zh: f6c57d0fe0e50f6e
+/approval-receipt-signing-requires-a-non-empty-key/migration:
+  en: 0084b9c26c14822a
+  zh: 788fb620ac9fce30

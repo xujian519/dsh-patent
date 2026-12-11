@@ -1,0 +1,7 @@
+# This scenario renders inline; the shell rows would only add a volatile
+# directory listing to the recorded session.
+- id: tool-bash
+  disabled: true
+
+- id: tool-pwsh
+  disabled: true

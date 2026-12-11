@@ -77,17 +77,21 @@ describe('parseClaimDocument', () => {
     expect(document.extraneous).toEqual([])
   })
 
-  it('子项编号 2.1 不会被当成新的一项', () => {
-    const document = parseClaimDocument([
-      '1. 一种装置，包括壳体。',
-      '2. 根据权利要求 1 所述的装置，其特征在于，所述壳体为金属。',
-      '2.1 所述壳体上设置有散热孔。',
+  it('子项编号 2.1 不会被当成新的一项，也不产生编号错误', () => {
+    const source = [
+      '1. 一种装置，包括壳体，其特征在于，所述壳体上设置有散热孔。',
+      '2. 根据权利要求 1 所述的装置，其特征在于，所述壳体为金属；',
+      '2.1 所述壳体上设置有散热孔；',
       '2.2 所述散热孔为圆形。',
       '3. 根据权利要求 1 所述的装置，其特征在于，还包括风扇。',
-    ].join('\n'))
+    ].join('\n')
+    const document = parseClaimDocument(source)
     expect(document.claims.map(claim => claim.number)).toEqual([1, 2, 3])
-    expect(document.claims[1]?.text).toContain('2.1 所述壳体上设置有散热孔。')
+    expect(document.claims[1]?.text).toContain('2.1 所述壳体上设置有散热孔；')
     expect(document.claims[1]?.text).toContain('2.2 所述散热孔为圆形。')
+    const report = lintClaimText(source)
+    expect(report.findings.filter(finding => finding.rule === 'numbering')).toEqual([])
+    expect(report.passed).toBe(true)
   })
 
   it('标题、引用块、表格、分隔线、加粗分隔与图片行归入正文之外', () => {

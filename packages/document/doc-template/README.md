@@ -65,7 +65,7 @@ The call fails rather than returning a degraded document for an unknown template
 `validatedResolve(template, variables)` is the upstream pipeline, unchanged: validate, apply defaults, substitute, then report what is left.
 
 - `VarSchema.validate` reports a missing required variable before its type, since an absent value has no type, and reports `invalid_type` for a value that is not a number or not `true`/`false`.
-- `VarSchema.applyDefaults` copies the variables and fills the declared defaults; an empty default is no default.
+- `VarSchema.applyDefaults` copies the variables into a prototype-free map and fills the declared defaults; an empty default is no default.
 - `substitutePlaceholders` replaces only the placeholders it has an own-property value for, so an unfilled placeholder, including one named after a prototype member, stays in the text.
 - The returned `residual` lists every distinct `{{name}}` placeholder still present (CJK and inner-space names included, the name trimmed), in first-occurrence order, and `warnings` lists the validation issues in declaration order.
 

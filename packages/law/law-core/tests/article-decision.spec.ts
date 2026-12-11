@@ -204,8 +204,14 @@ describe('law-name topics', () => {
     expect(verdict.decision).toBe('unmatched')
   })
 
-  it('drops the law name from the comparable topics', () => {
-    expect(articleComparableEntries([article], '民法典')[0]?.topics).toEqual([])
+  it('leaves the exported comparable topics unchanged', () => {
     expect(articleComparableEntries([article])[0]?.topics).toEqual(['民法典'])
+  })
+
+  it('still supports a proposition the text carries', () => {
+    const verdict = decideArticleCitation({ article: 4 }, baseline, article, {
+      proposition: '民法典规定，民事主体在民事活动中的法律地位一律平等。',
+    })
+    expect(verdict.decision).toBe('valid')
   })
 })

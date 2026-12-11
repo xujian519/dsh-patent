@@ -160,8 +160,9 @@ export function supportMismatchReason(
  * The topic keywords that can carry a proposition.
  *
  * A law's own name is a topic of every article the generator indexes, so it
- * names no particular one; a split 民法典 index carries the short name before
- * the `·`. Neither can support an article or make another one a competing home.
+ * names no particular one; a split index such as `民法典·继承编` carries the
+ * short name before the `·`. Neither can support an article or make another one
+ * a competing home.
  * @param topics - the entry's declared topics.
  * @param law - the baseline's law name.
  * @returns the topics other than the law's own name.
@@ -174,17 +175,27 @@ function propositionTopics(topics: readonly string[], law: string): string[] {
 /**
  * List every article of a law as a proposition candidate.
  * @param articles - the law's indexed articles.
- * @param law - the law name to ignore as a topic, when the caller knows it.
  * @returns the entries the support decision compares a proposition against.
  */
-export function articleComparableEntries(
-  articles: readonly DecisionArticle[],
-  law?: string,
-): ComparableEntry[] {
+export function articleComparableEntries(articles: readonly DecisionArticle[]): ComparableEntry[] {
   return articles.map(article => ({
     label: `第 ${article.article} 条`,
-    topics: law === undefined ? article.topics : propositionTopics(article.topics, law),
+    topics: article.topics,
     text: transcribedText(article),
+  }))
+}
+
+/**
+ * List a law's articles as proposition candidates without the law's own name in
+ * their topics, so the name can support no article and accuse no competing one.
+ * @param articles - the law's indexed articles.
+ * @param law - the baseline's law name.
+ * @returns the entries the support decision compares a proposition against.
+ */
+function comparableEntriesForLaw(articles: readonly DecisionArticle[], law: string): ComparableEntry[] {
+  return articleComparableEntries(articles).map(entry => ({
+    ...entry,
+    topics: propositionTopics(entry.topics, law),
   }))
 }
 
@@ -522,7 +533,7 @@ function decideTranscribed<TEntry extends DecisionArticle>(
   const proposition = options.proposition?.trim()
   if (proposition === undefined || proposition === '') return { decision: 'valid', reason: validReason, entry }
   const threshold = options.supportThreshold ?? PROPOSITION_SUPPORT_DEFAULT
-  const entries = articleComparableEntries(baseline.articles, baseline.law)
+  const entries = comparableEntriesForLaw(baseline.articles, baseline.law)
   const index = articleIndex(baseline, entries)
   const overlap = textOverlap(index, proposition, text)
   // A citation narrowed to a paragraph or item is supported only by that text.

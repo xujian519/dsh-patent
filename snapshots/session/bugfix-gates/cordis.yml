@@ -1,0 +1,24 @@
+# Live-recording patch: mount the legal-law, document-deliver and doc-template
+# rows over the ordinary headless composition, so one recording pins the
+# model-visible decision for a proposition that names the law itself and the
+# placeholder severity of an HTML sample whose attribute carries a slash.
+
+- insert:
+    - id: legal-law
+      name: '@deepseek-ai/dsh-legal-law'
+      config:
+        onMismatch: block
+        onUnmatched: warn
+        onUnverified: block
+        onNotIndexed: block
+
+    - id: tool-document-deliver
+      name: '@deepseek-ai/dsh-document-deliver'
+      config:
+        defaultStyle: assistant-neutral
+
+    - id: doc-template
+      name: '@deepseek-ai/dsh-doc-template'
+      config:
+        styleGuide: assistant-neutral
+        templateDirs: ['./templates']

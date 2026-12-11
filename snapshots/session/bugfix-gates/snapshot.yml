@@ -1,0 +1,19 @@
+version: 1
+scenario: bugfix-gates
+profile: headless
+composition: bugfix-gates
+recording: live
+header:
+  class: bugfix-gates
+  pin: true
+input:
+  task: |
+    只做下面四步，不修改任何文件，也不重试失败的工具调用。
+
+    第 1 步：调用 legal_law_verify，references 用 ["民法典第4条"]，proposition 用“民法典第4条规定：当事人订立合同应当采用书面形式，并交付定金。”，把返回的判定和理由写出来。
+
+    第 2 步：调用 document_deliver，files 用 [{"path":"out/sample.html","format":"html"}]，gate.p0 用 ["命名规范"]，char_budget 用 500。把返回结果照实写出来；这次调用应当登记成功，同时报告里面的警告级发现。
+
+    第 3 步：调用 document_deliver，files 用 [{"path":"out/prototype.html","format":"html"}]，其余参数相同。把返回结果照实写出来；这次调用会因阻断级发现而失败，这是预期行为，不要修改文件或重试。
+
+    第 4 步：只回复 BUGFIX_GATES_OK 并停止。

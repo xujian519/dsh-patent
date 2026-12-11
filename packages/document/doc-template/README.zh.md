@@ -65,8 +65,8 @@ front-matter 字段如下，读取自上游模板约定：
 `validatedResolve(template, variables)` 是上游的解析流水线，语义未改：校验、套用默认值、替换、再报告剩余部分。
 
 - `VarSchema.validate` 先报必填变量缺失再报类型，因为不存在的值没有类型；值不是数值或不是 `true`/`false` 时报 `invalid_type`。
-- `VarSchema.applyDefaults` 复制变量并填入声明的默认值；空的默认值视为没有默认值。
-- `substitutePlaceholders` 只替换它拿到值的占位符，因此没有值的占位符会留在正文里。
+- `VarSchema.applyDefaults` 把变量复制到无原型映射并填入声明的默认值；空的默认值视为没有默认值。
+- `substitutePlaceholders` 只替换它拿到自身属性值的占位符，因此没有值的占位符（包括以原型成员命名的占位符）会留在正文里。
 - 返回的 `residual` 按首次出现顺序列出仍然存在的每一个 `{{name}}` 占位符（含中文名与带内部空格的名字，按 trim 后的名字去重），`warnings` 按声明顺序列出校验问题。
 
 上游把这两个列表交回调用方就结束了。本包保留该流水线，并在其上补一个判断：渲染路径把 `missing_required` 警告升级为错误，因为缺少必填变量的文档不该被当作交付件。残余占位符列表是确定性文档门禁唯一可依据的证据，因此每次渲染成功都会返回它。

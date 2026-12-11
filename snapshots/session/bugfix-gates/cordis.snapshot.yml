@@ -1,0 +1,78 @@
+# Replay patch shared by the ordinary headless snapshot composition. The model
+# script comes from the scenario's committed session JSONL.
+#
+# The composition's own record patch is applied after this profile's replay
+# variant, so every row it changes has to be restated here.
+
+- id: llm-deepseek
+  disabled: true
+
+- id: plugin-package-inventory-deepseek
+  disabled: true
+
+- id: session-title-llm
+  disabled: true
+
+- id: session-persistence-jsonl
+  name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none
+
+- id: sandbox
+  name: '@deepseek-ai/dsh-sandbox-local'
+  config:
+    runnerCommand:
+      - bash
+      - -c
+      - while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
+      - passthrough-runner
+    runnerFailureSignatures:
+      - 'passthrough-runner: profile rejected'
+
+- insert:
+    - id: llm-replay
+      name: '@deepseek-ai/dsh-llm-replay'
+      config:
+        providers:
+          - id: deepseek-official
+            name: DeepSeek
+            models:
+              # Capability parity with the live adapter so replay
+              # reconstructs the freshly recorded request context.
+              - id: deepseek-v4-flash
+                contextWindow: 1000000
+                defaultMaxTokens: 256000
+                reasoningEfforts: ['off', 'low', 'high', 'max']
+                defaultReasoningEffort: max
+              - id: deepseek-flash
+                contextWindow: 1000000
+                defaultMaxTokens: 256000
+                reasoningEfforts: ['off', 'low', 'high', 'max']
+                defaultReasoningEffort: max
+              - id: deepseek-v4-pro
+          - id: deepseek-messages
+            name: DeepSeek Messages
+            models:
+              - id: deepseek-v4-flash
+              - id: deepseek-v4-pro
+
+- insert:
+    - id: legal-law
+      name: '@deepseek-ai/dsh-legal-law'
+      config:
+        onMismatch: block
+        onUnmatched: warn
+        onUnverified: block
+        onNotIndexed: block
+
+    - id: tool-document-deliver
+      name: '@deepseek-ai/dsh-document-deliver'
+      config:
+        defaultStyle: assistant-neutral
+
+    - id: doc-template
+      name: '@deepseek-ai/dsh-doc-template'
+      config:
+        styleGuide: assistant-neutral
+        templateDirs: ['./templates']

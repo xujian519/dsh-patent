@@ -17,7 +17,7 @@ export type GraphState = Record<string, unknown>
 /** 节点返回值：只包含自己产生的 key 的增量片段（不得返回整个 state）。 */
 export type StateDelta = Record<string, unknown>
 
-/** 节点执行上下文：state 为深拷贝快照（本超步内所有节点看到同一版本）。 */
+/** 节点执行上下文：state 为本节点专属的深拷贝快照（同超步所有节点看到同一版本，互不污染）。 */
 export type GraphNodeContext = {
   state: GraphState
   /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AmendmentBasisHandler, amendmentBasisAtom } from '../src/atoms/handlers/builtin/amendment-basis.ts'
+import { AmendmentBasisHandler, amendmentBasisAtom, extractClaimsSection } from '../src/atoms/handlers/builtin/amendment-basis.ts'
 import type { AmendmentBasisViolation } from '../src/atoms/handlers/builtin/amendment-basis.ts'
 
 const handler = new AmendmentBasisHandler()
@@ -44,6 +44,16 @@ describe('amendment-basis atom', () => {
     expect(violations(out)).toEqual([])
     expect(out.amendment_basis_report).toContain('未执行')
     expect(out.amendment_basis_scope).toBe('未找到修改后权利要求段（正文含修改表述）')
+  })
+
+  it('（一）意见陈述 终止修改后权利要求段', () => {
+    const section = extractClaimsSection([
+      '修改后权利要求书：',
+      ORIGINAL_CLAIMS,
+      '（一）意见陈述',
+      '对比文件1未公开所述散热孔。',
+    ].join('\n'))
+    expect(section).toBe(ORIGINAL_CLAIMS)
   })
 
   it('修改后权项与原权项一致 → 通过', async () => {

@@ -10,7 +10,7 @@
 | 批次 | 来源 | P2 条数 | 具名（ID 级） | 主题组 | 已修/已闭合 |
 |---|---|---:|---:|---:|---:|
 | W1 校准 5 包 | `debt-register.md` W1 批次 | 31 | 31 | 0 | 0 |
-| W2 源码轮 | `w2-core.md` P2 索引 | 54 | 54 | 0 | 38 |
+| W2 源码轮 | `w2-core.md` P2 索引 | 54 | 54 | 0 | 42 |
 | W2 测试轮 | `w2-core.md` 第二轮 | 41 | 0 | 41 | 0 |
 | W3 源码轮 | `w3-integrations.md` §5 | 45 | 45 | 0 | 0 |
 | W3 测试轮 | `w3-integrations.md` §6 | 25 | 0 | 25 | 0 |
@@ -20,7 +20,7 @@
 | W5 测试轮 | `w5-tools.md` §8 | 48 | 0 | 48 | 0 |
 | W6 合规/团队/资产 | `w6-compliance.md` §3 | 82 | 77 | 5 | 6 |
 | W7 复核 | `debt-register.md` W7 批次 | 2 | 2 | 0 | 2 |
-| **合计** | | **480** | **209** | **271** | **46** |
+| **合计** | | **480** | **209** | **271** | **50** |
 
 差异说明：
 
@@ -33,7 +33,7 @@
 | 包 | P2 条数 | 已修 | 主要主题 | 建议首批 |
 |---|---:|---:|---|---|
 | patent-tools | 200 | 0 | 附图交付件、PDF 通道、测试质量 | 第 24 批：附图交付件正确性 |
-| patent-core | 95 | 38 | 图/证据/权项契约 | 第 25 批：core 契约 |
+| patent-core | 95 | 42 | 图/证据/权项契约 | 第 25 批：core 契约 |
 | scripts | 24 | 1 | OAS 门禁、评测证据、work-dir | 第 26 批：脚本门禁 |
 | patent-document | 23 | 0 | 文书结构、模板、测试防线 | 第 28 批：文书 |
 | patent-teams | 21 | 0 | 团队状态、审批门、测试防线 | 第 27 批：团队 |
@@ -124,15 +124,15 @@
 | W2-S1-011 | `atoms/handlers/builtin/claim-lint.ts:94-96` | core/atoms | 答复正文被整篇当权利要求审查 | fixed（#1157） |
 | W2-S1-012 | `atoms 六个 >500 行文件` | core/atoms | 读取/判定/渲染/编排混居 | open |
 | W2-S1-013 | `atoms 多处` | core/atoms | `inputSchema` 未声明实际读取的键 | fixed（#1163：search/extract/dispute-framing-refine 补齐声明） |
-| W2-S2-002 | `graph/engine.ts:207-221` | core/evidence/graph/reasoning | 超步内所有节点共享同一快照（文档已如此写，但节点可污染兄弟） | open |
+| W2-S2-002 | `graph/engine.ts:207-221` | core/evidence/graph/reasoning | 超步内所有节点共享同一快照（文档已如此写，但节点可污染兄弟） | fixed（#1164：每节点各自深拷贝快照） |
 | W2-S2-003 | `graph/engine.ts:199,298` | core/evidence/graph/reasoning | 取消在边界抛 `GraphEngineError`，与文档 `StageCancelledError` 不符 | fixed（#1159：超步边界改抛 `StageCancelledError`） |
 | W2-S2-004 | `graph/adapter.ts:221-236` | core/evidence/graph/reasoning | 纯函数签名的 router 直接改 state | fixed（#1159：写状态改走 `EdgeRoute.apply`） |
 | W2-S2-005 | `reasoning/fact-blackboard.ts:238-324` | core/evidence/graph/reasoning | 引用入队/出队绕过 `lock()` | fixed（#1159：写入/读取深拷贝，getter 不再泄漏活引用） |
 | W2-S2-006 | `reasoning/fact-blackboard.ts:359-403` | core/evidence/graph/reasoning | `fromJSON` 未逐项校验，损坏记录可静默关闭锁定 | fixed（#1152） |
-| W2-S2-007 | `evidence/public-use.ts:101-131` | core/evidence/graph/reasoning | 使用公开的时间要件不与现有技术截止日比较 | open |
-| W2-S2-008 | `evidence/date.ts:286-299` | core/evidence/graph/reasoning | 标注日期不可解析时不回退 Wayback | open |
+| W2-S2-007 | `evidence/public-use.ts:101-131` | core/evidence/graph/reasoning | 使用公开的时间要件不与现有技术截止日比较 | fixed（#1164：时间要件比较截止日，月级日期按月末） |
+| W2-S2-008 | `evidence/date.ts:286-299` | core/evidence/graph/reasoning | 标注日期不可解析时不回退 Wayback | fixed（#1164：不可解析时回退存档日期） |
 | W2-S2-009 | `evidence/proof-standard.ts:43-56` | core/evidence/graph/reasoning | 举证倒置时 `burdenHolder` 仍为原告，与 `hasShifted` 矛盾 | fixed（#1150） |
-| W2-S2-010 | `evidence/credibility.ts:177-183` | core/evidence/graph/reasoning | 可解析域名即推定 `public` | open |
+| W2-S2-010 | `evidence/credibility.ts:177-183` | core/evidence/graph/reasoning | 可解析域名即推定 `public` | fixed（#1164：只有平台分类表内的域名判 public） |
 | W2-S2-011 | `graph/domains/shared.ts:68-96 等` | core/evidence/graph/reasoning | `llmNode` 不校验结构化输出，extract 解析失败返回 `{}` | fixed（#1163：schema 节点校验 JSON，失败报 `llm_invalid_output`） |
 | W2-S2-012 | `graph/domains/citation-check.ts:64-88` | core/evidence/graph/reasoning | `grounded: true` 同时表示通过和跳过 | fixed（#1159：新增 `citation_check_status`） |
 | W2-S2-013 | `evidence/rule-set.ts:106-108` | core/evidence/graph/reasoning | 维度权重未校验有限性 | fixed（#1151） |
@@ -385,6 +385,6 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 209 |
 | 主题组覆盖 | 271 |
-| 已修/已闭合 | 46 |
-| 仍 open（估算） | 434 |
+| 已修/已闭合 | 50 |
+| 仍 open（估算） | 430 |
 | 仍需补具名 | 5（G-W6-GAP-S8/S11 各 1 + G-W6-S2-MIX 3） |

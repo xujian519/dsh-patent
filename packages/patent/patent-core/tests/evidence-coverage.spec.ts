@@ -24,8 +24,10 @@ import {
   extractWaybackMachineDate,
   inferredMonthEnd,
   isBeforeReferenceDate,
+  normalizeDeterminedDate,
   priorArtReference,
 } from '../src/evidence/date.ts'
+import { evaluateFourElements } from '../src/evidence/public-use.ts'
 import { inferEvidenceType } from '../src/evidence/judgment.ts'
 import { receiptFromToolExecution } from '../src/evidence/protocol.ts'
 import type { EvidenceSpan } from '../src/evidence/span.ts'
@@ -106,6 +108,30 @@ it('evaluatePublicIntent：未知来源不推定为公开，付费墙域 restric
   expect(evaluatePublicIntent('web:https://www.cnipa.gov.cn/x')).toBe('public')
 })
 
+it('evaluatePublicIntent：未分类域名与内网主机不推定为公开', () => {
+  // 可解析的域名不等于对公众开放：未归入平台分类表的站点仍需人工核实。
+  expect(evaluatePublicIntent('web:https://example.com/a')).toBe('unknown')
+  expect(evaluatePublicIntent('web:https://internal-patents.example.org/a')).toBe('unknown')
+  // 内网/本机主机不可能对不特定公众开放。
+  expect(evaluatePublicIntent('web:http://localhost:8080/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://host.localhost/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://192.168.1.10/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://10.0.0.5/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://127.0.0.1/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://172.16.3.4/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://172.31.3.4/a')).toBe('restricted')
+  expect(evaluatePublicIntent('web:http://intranet.corp/a')).toBe('restricted')
+  // 公网地址与非私有网段不按内网处理。
+  expect(evaluatePublicIntent('web:http://172.8.3.4/a')).toBe('unknown')
+  expect(evaluatePublicIntent('web:http://172.32.3.4/a')).toBe('unknown')
+  expect(evaluatePublicIntent('web:http://192.1.3.4/a')).toBe('unknown')
+  expect(evaluatePublicIntent('web:http://8.8.8.8/a')).toBe('unknown')
+  expect(evaluatePublicIntent('web:http://a.b.c.d/a')).toBe('unknown')
+  // 已分类平台仍按公开处理。
+  expect(evaluatePublicIntent('web:https://www.reuters.com/a')).toBe('public')
+  expect(evaluatePublicIntent('web:https://patents.google.com/patent/CN1')).toBe('public')
+})
+
 it('互联网公开：来源无法解析时公开意图为 unknown 并标记复核', () => {
   const engine = new EvidenceEngine()
   const j = engine.judge(span({ sourceUri: 'web:not a url', snippet: '公告' }))
@@ -142,6 +168,14 @@ it('inferredMonthEnd：月级日期推定到月末', () => {
   expect(inferredMonthEnd(parseDateFlexible('2024-02')!)).toBe('2024-02-29')
 })
 
+it('normalizeDeterminedDate：精确日期原样、月级推定月末、不可解析原样返回', () => {
+  expect(normalizeDeterminedDate('2023-01-15')).toBe('2023-01-15')
+  expect(normalizeDeterminedDate('2023年1月15日')).toBe('2023年1月15日')
+  expect(normalizeDeterminedDate('2023-01')).toBe('2023-01-31')
+  expect(normalizeDeterminedDate('2023年1月')).toBe('2023-01-31')
+  expect(normalizeDeterminedDate('not-a-date')).toBe('not-a-date')
+})
+
 it('extractWaybackMachineDate：非法 URL 与非法时间戳', () => {
   expect(extractWaybackMachineDate('not a url')).toBe('')
   expect(extractWaybackMachineDate('https://web.archive.org/web/20239999/https://example.com')).toBe('')
@@ -155,6 +189,17 @@ it('determinePublicationDate：空输入/不可解析/月级推定', () => {
 
   const unparseable = determinePublicationDate('not-a-date', 'web:https://example.com')
   expect(unparseable.determined).toBe('unknown')
+
+  // 标注日期不可解析时回退 Wayback 存档日期：存档时间是页面在彼时存在过的独立证据。
+  const wayback = determinePublicationDate(
+    'not-a-date',
+    'web:https://web.archive.org/web/20230615093000/https://example.com/a',
+    { date: '2023-07-01', basis: 'filing-date' },
+  )
+  expect(wayback.determined).toBe('2023-06-15')
+  expect(wayback.sourceType).toBe('wayback_machine')
+  expect(wayback.sourceDate).toBe('not-a-date')
+  expect(wayback.isPriorArt).toBe(true)
 
   const monthOnly = determinePublicationDate('2023-01', 'web:https://example.com')
   expect(monthOnly.determined).toBe('2023-01-31')
@@ -413,6 +458,36 @@ it('使用公开：日期认定各分支', () => {
   expect(withFiling.typeSpecificJudgment?.dateDetermination?.referenceDate).toBe('2023-06-01')
   expect(withFiling.typeSpecificJudgment?.dateDetermination?.referenceBasis).toBe('filing-date')
   expect(withFiling.typeSpecificJudgment?.dateDetermination?.isPriorArt).toBe(true)
+})
+
+it('使用公开四要件：时间要件与现有技术截止日比较', () => {
+  const engine = new EvidenceEngine()
+  // 晚于截止日的使用公开不构成现有技术，时间要件不成立。
+  const afterCutoff = engine.judge(
+    span({ sourceUri: 'pub_use:x', docVersion: '2023-06-10', snippet: '2023年6月10日在上海公开销售' }),
+    { filingDate: '2023-06-01' },
+  )
+  const afterElements = afterCutoff.typeSpecificJudgment?.fourElementsCheck
+  expect(afterElements?.timeElement.met).toBe(false)
+  expect(afterElements?.timeElement.detail).toMatch(/不早于现有技术截止日 2023-06-01/)
+  expect(afterElements?.allMet).toBe(false)
+  // 早于截止日仍成立，并在说明中点出构成现有技术。
+  const beforeCutoff = engine.judge(span({ sourceUri: 'pub_use:x', docVersion: '2023-05-10' }), {
+    filingDate: '2023-06-01',
+  })
+  expect(beforeCutoff.typeSpecificJudgment?.fourElementsCheck?.timeElement.met).toBe(true)
+  expect(beforeCutoff.typeSpecificJudgment?.fourElementsCheck?.timeElement.detail).toMatch(
+    /早于现有技术截止日 2023-06-01/,
+  )
+  // 月级日期按月末与截止日比较（与日期认定口径一致）。
+  const monthLevel = engine.judge(span({ sourceUri: 'pub_use:x', docVersion: '2023-01' }), {
+    filingDate: '2023-01-15',
+  })
+  expect(monthLevel.typeSpecificJudgment?.fourElementsCheck?.timeElement.met).toBe(false)
+  // 未提供截止日或截止日为空：只看日期可得性，不与截止日比较。
+  const noReference = span({ sourceUri: 'pub_use:x', docVersion: '2023-06-10' })
+  expect(evaluateFourElements(noReference).timeElement.met).toBe(true)
+  expect(evaluateFourElements(noReference, '').timeElement.met).toBe(true)
 })
 
 it('使用公开四要件：地点/方式/可获取性各分支', () => {

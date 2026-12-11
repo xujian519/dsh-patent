@@ -127,7 +127,7 @@ export class EvidenceEngine implements EvidenceJudgmentEngine {
     if (judgment.typeSpecificJudgment.publicIntent === 'unknown') {
       issues.push({
         type: 'authenticity',
-        description: '来源 URI 无法解析主机名，公开意图未知（未推定为公开），需人工核实证据是否对公众公开',
+        description: '来源平台未归入公开或受限类别，公开意图未知（未推定为公开），需人工核实证据是否对公众公开',
         severity: 'major',
       })
     }

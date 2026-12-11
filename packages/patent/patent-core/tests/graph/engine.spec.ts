@@ -249,6 +249,31 @@ it('engine: 节点访问深拷贝快照（并行不互相污染）', async () =>
   expect(result.state.saw).toBe('seed')
 })
 
+it('engine: 同超步节点就地改写快照不影响兄弟节点', async () => {
+  const builder = new GraphBuilder()
+  // 违背「返回增量」的约定，就地写入自己收到的快照。
+  const polluter: GraphNode = async ({ state }) => {
+    state.injected = 'polluted'
+    return {}
+  }
+  const observer: GraphNode = async ({ state }) => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    return { saw: state.injected }
+  }
+  builder
+    .addNode('inject', node('seed', 1))
+    .addNode('polluter', polluter)
+    .addNode('observer', observer)
+    .addEdge('inject', 'polluter')
+    .addEdge('inject', 'observer')
+    .addEdge('polluter', GRAPH_END)
+    .addEdge('observer', GRAPH_END)
+  const graph = builder.compile('inject')
+  const result = await graph.run({})
+  expect(result.state.saw).toBeUndefined()
+  expect(result.state.injected).toBeUndefined()
+})
+
 it('engine: resume 需要 GraphCheckpoint（未接线时行为由 checkpoint 层定义）', async () => {
   const builder = new GraphBuilder()
   builder.addNode('a', node('x', 1)).addEdge('a', GRAPH_END)

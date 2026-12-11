@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest'
-import { extractTrizContradictions, type PatentModelEvent, type PatentModelPort, type PatentModelRequest } from '@deepseek-ai/dsh-patent-core'
+import {
+  StageCancelledError,
+  extractTrizContradictions,
+  type PatentModelEvent,
+  type PatentModelPort,
+  type PatentModelRequest,
+} from '@deepseek-ai/dsh-patent-core'
 
 /** 记录调用并回放固定文本的假端口。 */
 function fakePort(reply: string): PatentModelPort & { requests: PatentModelRequest[] } {
@@ -58,6 +64,38 @@ it('抽取: 端口抛错 → 失败结果并带原因', async () => {
   expect(outcome.ok).toBe(false)
   if (outcome.ok) return
   expect(outcome.message).toContain('provider down')
+})
+
+it('抽取: 调用方取消原样穿透，不折成失败结果', async () => {
+  const cancelled = new StageCancelledError('triz-extract')
+  const cancelling: PatentModelPort = {
+    async *stream(): AsyncIterable<PatentModelEvent> {
+      throw cancelled
+    },
+  }
+  await expect(extractTrizContradictions(cancelling, '原文')).rejects.toBe(cancelled)
+
+  const controller = new AbortController()
+  controller.abort()
+  const abortedPort: PatentModelPort = {
+    async *stream(): AsyncIterable<PatentModelEvent> {
+      throw new DOMException('aborted', 'AbortError')
+    },
+  }
+  await expect(extractTrizContradictions(abortedPort, '原文', { signal: controller.signal }))
+    .rejects.toBeInstanceOf(StageCancelledError)
+  // 信号未标记时端口自身抛 AbortError 也按取消处理，与图节点 llmNode 的口径一致。
+  await expect(extractTrizContradictions(abortedPort, '原文'))
+    .rejects.toBeInstanceOf(StageCancelledError)
+  // 端口抛非 Error 值时文本原样进失败说明，不因取 message 而丢失。
+  const throwing: PatentModelPort = {
+    async *stream(): AsyncIterable<PatentModelEvent> {
+      throw 'quota exceeded'
+    },
+  }
+  const failed = await extractTrizContradictions(throwing, '原文')
+  if (failed.ok) throw new Error('端口抛非 Error 值时应返回失败结果')
+  expect(failed.message).toContain('quota exceeded')
 })
 
 it('抽取: 提示包含 39 参数清单与交底书原文', async () => {

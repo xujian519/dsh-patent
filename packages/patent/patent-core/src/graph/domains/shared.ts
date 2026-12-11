@@ -21,6 +21,7 @@ import {
   isStageCancelledError,
 } from '../../atoms/index.ts'
 import { collectStateText } from '../../atoms/handler.ts'
+import { tryParseJson } from '../../llm-json.ts'
 import type { RuleEvaluator, RuleGateAssessment, RuleGateRequest } from '../../checker/index.ts'
 import { LevelMust } from '../../checker/types.ts'
 import type { RuleCheckResult, Verdict } from '../../checker/types.ts'
@@ -62,6 +63,9 @@ export type LlmNodeOptions = {
  *
  * 取消不是阶段失败：`RunOptions.signal` 契约要求节点内取消以 {@link StageCancelledError}
  * 拒绝，故 `StageCancelledError`、abort 与已中止信号都向上抛出，不写降级标记。
+ *
+ * 声明 `schema` 的节点要求结构化输出：原文不是可解析的 JSON 对象时写
+ * `llm_invalid_output` 降级标记，值键置空，避免下游把无法解析的文本当作已解析结果。
  * @param input - LlmNodeOptions。
  * @returns 图节点。
  */
@@ -79,6 +83,11 @@ export function llmNode(input: LlmNodeOptions): GraphNode {
         ...(schema !== undefined ? { jsonSchema: schema } : {}),
         temperature,
       }, signal)
+      if (schema !== undefined && tryParseJson(raw) === undefined) {
+        const delta: StateDelta = {}
+        markDegraded(delta, outputKey, '', 'llm_invalid_output', `${outputKey} 的结构化输出不是可解析的 JSON 对象`)
+        return delta
+      }
       return { [outputKey]: raw }
     } catch (err) {
       if (isStageCancelledError(err)) throw err

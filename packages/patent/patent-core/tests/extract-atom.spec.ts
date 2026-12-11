@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ExtractHandler, type StageProvider } from '@deepseek-ai/dsh-patent-core'
+import { ExtractHandler, extractAtom, type StageProvider } from '@deepseek-ai/dsh-patent-core'
 
 /** 构造只返回指定 JSON 文本的 provider，并捕获本次请求的 schema。 */
 function providerFor(
@@ -334,6 +334,30 @@ describe('extract 规则缺口反哺', () => {
     expect(out._error).toBeUndefined()
     expect(out.features).toEqual(['特征A'])
     expect(out.revision_coverage).toEqual({})
+  })
+
+  it('再次执行时并入上游已有的 revision_coverage（执行器读取该输入键）', async () => {
+    const out = await new ExtractHandler().execute({
+      state: {
+        text: '一种装置',
+        output_key: 'features',
+        revision_targets: targets,
+        revision_coverage: { 'time-baseline': ['申请日 2024-01-01'] },
+      },
+      provider: providerFor(JSON.stringify({
+        features: ['特征A'],
+        revision_coverage: { 'grace-period': ['展会公开'] },
+      })),
+    })
+
+    expect(out.revision_coverage).toEqual({
+      'time-baseline': ['申请日 2024-01-01'],
+      'grace-period': ['展会公开'],
+    })
+  })
+
+  it('原子声明执行器读取的 revision_coverage 输入键', () => {
+    expect(extractAtom.inputSchema).toContain('revision_coverage')
   })
 
   it('覆盖项含非字符串时只丢弃该条，保留已抽取特征', async () => {

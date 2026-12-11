@@ -25,7 +25,8 @@ export const extractAtom: Atom = {
   name: 'extract',
   description: '从文本中结构化抽取特征/问题/效果（JSON Schema 约束 LLM 输出），可按法条缺口清单做定向补提',
   category: 'extract',
-  inputSchema: ['text', 'extraction_type', 'domain', 'output_key', 'output_mode', 'revision_targets'],
+  // revision_coverage：上一轮的覆盖结果，本轮并入而不是覆盖。
+  inputSchema: ['text', 'extraction_type', 'domain', 'output_key', 'output_mode', 'revision_targets', 'revision_coverage'],
   outputSchema: ['extraction_result', 'features', 'problems', 'effects', 'insight', 'problem_insight', 'revision_coverage'],
   usesModel: true,
 }

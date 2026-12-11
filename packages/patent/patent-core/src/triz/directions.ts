@@ -149,6 +149,7 @@ export async function extractTrizDirections(
   const outcome = await callTrizModel(port, prompt, options.signal, {
     temperature: 0.4,
     schema: TRIZ_DIRECTION_SCHEMA,
+    stageId: 'triz-directions',
   })
   if (!outcome.ok) return outcome
   return { ok: true, extraction: { directions: outcome.value.directions } }

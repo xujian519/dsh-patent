@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/patent-atom-input-contracts/guide.md
+/:
+  en: ca565816bf0ec285
+  zh: 791a4a8af3aa887f
+/atom-input-declarations-structured-output-validation-and-triz-cancellation:
+  en: 3a624a16eb5e1e22
+  zh: 96acb86c1c8bbe9d
+/atom-input-declarations-structured-output-validation-and-triz-cancellation/change:
+  en: 9fbc73d6cde731f4
+  zh: a63c059d4230caf7
+/atom-input-declarations-structured-output-validation-and-triz-cancellation/migration:
+  en: 71f93f5de861bc5f
+  zh: 95a1bcce8aa3dfe5

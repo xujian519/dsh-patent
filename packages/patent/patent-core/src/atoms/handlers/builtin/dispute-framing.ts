@@ -348,8 +348,19 @@ export const disputeFramingRefineAtom: Atom = {
   name: 'dispute-framing-refine',
   description: '争议定位修正：时间基准确定后标注候选法条的时间依据（不修改已锁定的时间基准）',
   category: 'compare',
-  inputSchema: ['dispute_framing_candidates', 'dispute_framing_claims', 'reference_date', 'time_baseline_report'],
-  outputSchema: ['dispute_framing_refined', 'dispute_framing_refined_candidates', 'time_basis_status'],
+  inputSchema: [
+    'dispute_framing_candidates',
+    'dispute_framing_claims',
+    'dispute_framing_source',
+    'reference_date',
+    'time_baseline_report',
+  ],
+  outputSchema: [
+    'dispute_framing_refined',
+    'dispute_framing_refined_candidates',
+    'dispute_framing_claims',
+    'time_basis_status',
+  ],
 }
 
 /** 来源标签是否是已知的定位来源。 */
@@ -379,12 +390,13 @@ function readCandidates(value: unknown): DisputeCandidate[] {
 }
 
 /**
- * 修正争议定位：只补充时间依据状态。
+ * 修正争议定位：补充时间依据状态，并把结构化来源的权项并入粗定位权项。
  * @param state - 共享执行态（读取粗定位与时间基准，不写回）。
- * @returns 修正报告、候选与时间基准状态；无候选时仍返回可读报告。
+ * @returns 修正报告、候选、合并后的权项与时间基准状态；无候选时仍返回可读报告。
  */
 export function refineDispute(state: PipelineState): {
   candidates: RefinedDisputeCandidate[]
+  claims: number[]
   timeBasis: 'locked' | 'unverified'
   report: string
 } {
@@ -398,8 +410,9 @@ export function refineDispute(state: PipelineState): {
     source: isFramingSource(source) ? source : 'none',
   }
   // parse/grounds 已跑完：补读结构化驳回类型/程序理由，让 OA 与无效/复审 manifest 的
-  // 结构化分支真正生效；粗定位阶段的正文候选保留为补充。
-  const candidates = mergeFraming(base, fromOfficeAction(state) ?? fromGrounds(state)).candidates
+  // 结构化分支真正生效；粗定位阶段的正文候选与权项保留为补充。
+  const merged = mergeFraming(base, fromOfficeAction(state) ?? fromGrounds(state))
+  const candidates = merged.candidates
   const referenceDate = getStateString(state, 'reference_date').trim()
   const timeBasis: 'locked' | 'unverified' = referenceDate.length > 0 && !referenceDate.startsWith('[WORKFLOW_DEGRADED]')
     ? 'locked'
@@ -421,7 +434,7 @@ export function refineDispute(state: PipelineState): {
       ),
     ]
   lines.push('约束：本阶段只标注时间依据，不改写已锁定的现有技术截止日。')
-  return { candidates: refined, timeBasis, report: lines.join('\n') }
+  return { candidates: refined, claims: merged.claims, timeBasis, report: lines.join('\n') }
 }
 
 /** dispute-framing-refine 执行器。 */
@@ -430,9 +443,9 @@ export class DisputeFramingRefineHandler implements StageHandler {
   readonly category = 'compare' as const
 
   /**
-   * 标注时间依据；始终保留粗定位的候选与权项。
+   * 标注时间依据；始终保留粗定位的候选与权项，并把结构化来源的权项并入。
    * @param input - 阶段执行输入（粗定位产出与时间基准）。
-   * @returns 修正报告、候选与时间基准状态。
+   * @returns 修正报告、候选、合并后的权项与时间基准状态。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
@@ -440,6 +453,7 @@ export class DisputeFramingRefineHandler implements StageHandler {
     return {
       dispute_framing_refined: refined.report,
       dispute_framing_refined_candidates: refined.candidates,
+      dispute_framing_claims: refined.claims,
       time_basis_status: refined.timeBasis,
     }
   }

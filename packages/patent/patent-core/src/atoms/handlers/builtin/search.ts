@@ -196,7 +196,8 @@ export const searchAtom: Atom = {
   name: 'search',
   description: '按查询条件检索现有技术文献，产出文档列表与摘要；配置覆盖度门槛时可在原子内换查询重跑并报告四维覆盖度',
   category: 'search',
-  inputSchema: ['query', 'keywords', 'max_results', 'search_max_rounds', 'coverage_threshold', 'max_results_per_round'],
+  // prior_art：调用方已核实的证据，检索结果与它合并而不是覆盖。
+  inputSchema: ['query', 'keywords', 'prior_art', 'max_results', 'search_max_rounds', 'coverage_threshold', 'max_results_per_round'],
   // 主输出键（outputSchema[0]）为可读文本 search_summary；prior_art 供后续阶段消费。
   outputSchema: [
     'search_summary',

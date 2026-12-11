@@ -14,6 +14,7 @@ import type { GraphState } from '../types.ts'
 import { getStateArray, getStateString } from '../state.ts'
 import { globalStageHandlerRegistry, type StageHandlerRegistry } from '../../atoms/index.ts'
 import { dataBlock } from '../../prompt-hygiene.ts'
+import { tryParseJson } from '../../llm-json.ts'
 import {
   formatPriorArtLines,
   handlerNode,
@@ -344,6 +345,9 @@ function addGraphTail(builder: GraphBuilder, handlers: StageHandlerRegistry, opt
 }
 
 /** 从图运行结果提取创造性结论（供调用方/评测读取）。
+ *
+ * 结构化输出由 `llmNode` 在节点边界校验；这里再容错一次围栏与历史状态，
+ * 解析失败返回空对象，调用方应同时读取 `<键>__degradation` 判断原因。
  * @param state - 图运行结果状态。
  * @returns 解析出的创造性结论字段。
  */
@@ -354,17 +358,14 @@ export function extractInventivenessResult(state: GraphState): {
 } {
   const raw = getStateString(state, 'inventiveness_conclusion')
   if (!raw) return {}
-  try {
-    const parsed = JSON.parse(raw) as { inventive?: unknown; confidence?: unknown; report?: unknown }
-    const inventive = typeof parsed.inventive === 'boolean' ? parsed.inventive : undefined
-    const confidence = typeof parsed.confidence === 'string' ? parsed.confidence : undefined
-    const report = typeof parsed.report === 'string' ? parsed.report : undefined
-    return {
-      ...(inventive !== undefined ? { inventive } : {}),
-      ...(confidence !== undefined ? { confidence } : {}),
-      ...(report !== undefined ? { report } : {}),
-    }
-  } catch {
-    return {}
+  const parsed = tryParseJson(raw)
+  if (parsed === undefined) return {}
+  const inventive = typeof parsed['inventive'] === 'boolean' ? parsed['inventive'] : undefined
+  const confidence = typeof parsed['confidence'] === 'string' ? parsed['confidence'] : undefined
+  const report = typeof parsed['report'] === 'string' ? parsed['report'] : undefined
+  return {
+    ...(inventive !== undefined ? { inventive } : {}),
+    ...(confidence !== undefined ? { confidence } : {}),
+    ...(report !== undefined ? { report } : {}),
   }
 }

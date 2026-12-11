@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { StageCancelledError, registerBuiltinAtoms, type StageProvider } from '@deepseek-ai/dsh-patent-core'
 import { CompareHandler, NoveltyHandler } from '../src/atoms/handlers/builtin/compare.ts'
-import { KeywordsHandler, SearchHandler } from '../src/atoms/handlers/builtin/search.ts'
+import { KeywordsHandler, SearchHandler, searchAtom } from '../src/atoms/handlers/builtin/search.ts'
 
 registerBuiltinAtoms()
 
@@ -44,6 +44,10 @@ it('search：摘要携带命中详情，并与调用方提供的证据合并去�
   expect(summary).toContain('- D1 调用方证据')
   expect(summary).toContain('- D2 检索命中｜公开日 2023-01-01')
   expect(summary).toContain('摘要片段')
+})
+
+it('search：调用方证据是声明的输入键（handler 会读取并合并 state.prior_art）', () => {
+  expect(searchAtom.inputSchema).toContain('prior_art')
 })
 
 it('search：非对象条目与缺失元数据仍能渲染并去重', async () => {

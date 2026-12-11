@@ -118,6 +118,11 @@ describe('detectEvidenceGaps', () => {
     expect(gaps.some(g => g.includes('创造性'))).toBe(true)
   })
 
+  it('中文创造性驳回类型同样触发创造性缺口', () => {
+    const gaps = detectEvidenceGaps('本申请符合专利法规定', '', { rejectionTypes: ['创造性'] })
+    expect(gaps.some(g => g.includes('创造性'))).toBe(true)
+  })
+
   it('无输入时返回空', () => {
     const gaps = detectEvidenceGaps('', '', undefined)
     expect(gaps).toEqual([])

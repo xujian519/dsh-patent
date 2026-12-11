@@ -192,8 +192,12 @@ export function detectEvidenceGaps(
     }
   }
 
-  // 检查 2：通知书提到创造性问题但最终产物未充分论证
-  if (officeAction?.rejectionTypes?.includes('inventiveness')) {
+  // 检查 2：通知书提到创造性问题但最终产物未充分论证。
+  // 驳回类型既可能是规范化的英文键，也可能是中文原文，两者都要识别。
+  const raisesInventiveness = (officeAction?.rejectionTypes ?? []).some(
+    ground => ground === 'inventiveness' || getRejectionKeywords(ground).includes('创造性'),
+  )
+  if (raisesInventiveness) {
     const hasInventivenessArgument = finalDraft.includes('创造性') || finalDraft.includes('A22.3')
     if (!hasInventivenessArgument) {
       gaps.push('通知书指出创造性问题但最终产物未论证')

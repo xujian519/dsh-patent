@@ -22,11 +22,10 @@ export type ElementValidationResult = { ok: true; elements: ClaimElement[] } | {
  */
 export function validateClaimTextStructure(claimText: string): string[] {
   const errors: string[] = []
-  const numberRe = /^\s*(\d+)[.、．]\s*/
   const seen = new Set<number>()
   let firstNo: number | undefined
   for (const line of claimText.split(/\n/)) {
-    const m = numberRe.exec(line)
+    const m = CLAIM_NUMBER_RE.exec(line)
     if (!m) continue
     const no = Number(m[1])
     if (seen.has(no)) errors.push(`权项号 ${no} 重复出现`)
@@ -64,6 +63,14 @@ export function stripWhitespace(text: string): string {
   return text.replace(/\s+/g, '')
 }
 
+/**
+ * 行首权项编号：数字 + 分隔符，且分隔符后不能紧跟数字。
+ *
+ * 权利要求正文里的 `1.1 一个部件` 是子项编号，不是第 1 项；若把点号后的数字也当编号，
+ * 该子项会被切成新的「第 1 项」并覆盖真正的第 1 项。
+ */
+const CLAIM_NUMBER_RE = /^\s*(\d+)[.、．](?!\d)\s*/
+
 const ELEMENT_ID_RE = /^(\d+)([a-z]+)$/
 
 /** 字母后缀转 0 基序号（双射 26 进制：a=0, …, z=25, aa=26, ab=27, …）。 */
@@ -88,6 +95,7 @@ function indexToLetters(index: number): string {
 /**
  * 按行首 "N. / N、 / N．" 切分权利要求文本为 { claimNo → 段落文本 }。
  * 无编号（单条 claim）或非行首编号时返回空 Map，调用方回退全文校验。
+ * 子项编号（`1.1`）不算权项编号，随所属权项的段落一起保留。
  * @param claimText - 权利要求原文（可含多行与编号前缀）。
  * @returns claimNo 到段落文本的映射。
  */
@@ -98,7 +106,7 @@ export function splitClaimSegments(claimText: string): Map<number, string> {
     if (current) segments.set(current.no, current.lines.join('\n'))
   }
   for (const line of claimText.split(/\n/)) {
-    const m = /^\s*(\d+)[.、．]\s*/.exec(line)
+    const m = CLAIM_NUMBER_RE.exec(line)
     if (m) {
       flush()
       current = { no: Number(m[1]), lines: [line] }

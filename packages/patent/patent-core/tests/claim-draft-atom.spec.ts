@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PipelineState, StageProvider } from '@deepseek-ai/dsh-patent-core'
+import type { DraftedClaim, PipelineState, StageProvider } from '@deepseek-ai/dsh-patent-core'
+import { validateClaims } from '@deepseek-ai/dsh-patent-core'
 import { DraftClaimsHandler } from '../src/atoms/handlers/builtin/draft.ts'
 
 /** 一份可渲染的策略表 JSON。 */
@@ -423,5 +424,40 @@ describe('DraftClaimsHandler subject groups', () => {
     const out = await run(raw)
     expect(out._error).toBeUndefined()
     expect(String(out.claims_draft)).toContain('2. 根据权利要求1所述的灌溉装置，其特征在于，还包括：图像采集模块。')
+  })
+})
+
+describe('validateClaims: 多项从属的引用基础', () => {
+  const claim = (number: number, type: DraftedClaim['type'], refersTo?: number | number[]): DraftedClaim => ({
+    number,
+    type,
+    ...(refersTo !== undefined ? { refersTo } : {}),
+    text: `${number}. 一种装置。`,
+  })
+
+  it('重复父项报 duplicate_reference', () => {
+    const violations = validateClaims([claim(1, 'independent'), claim(2, 'dependent', [1, 1])])
+    expect(violations.map(violation => violation.rule)).toContain('duplicate_reference')
+  })
+
+  it('多项从属引用另一项多项从属报 multiple_dependent_basis', () => {
+    const violations = validateClaims([
+      claim(1, 'independent'),
+      claim(2, 'independent'),
+      claim(3, 'dependent', [1, 2]),
+      claim(4, 'dependent', [2, 3]),
+    ])
+    const basis = violations.filter(violation => violation.rule === 'multiple_dependent_basis')
+    expect(basis.map(violation => violation.claimNumber)).toEqual([4])
+  })
+
+  it('单项从属引用多项从属合法，不报 multiple_dependent_basis', () => {
+    const violations = validateClaims([
+      claim(1, 'independent'),
+      claim(2, 'independent'),
+      claim(3, 'dependent', [1, 2]),
+      claim(4, 'dependent', 3),
+    ])
+    expect(violations).toEqual([])
   })
 })

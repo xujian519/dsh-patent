@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/patent-claim-reference-checks/guide.md
+/:
+  en: 02aaec20050e2756
+  zh: 56c2b290c2b88120
+/claim-reference-checks-cover-enumeration-duplicate-bases-and-sub-items:
+  en: faf71b5eefd1636a
+  zh: 890754c6eb54a09c
+/claim-reference-checks-cover-enumeration-duplicate-bases-and-sub-items/change:
+  en: 2a80c4d0a153b9f7
+  zh: d785e3421b205bf9
+/claim-reference-checks-cover-enumeration-duplicate-bases-and-sub-items/migration:
+  en: a8bccb77b534c8a2
+  zh: 68b905a20cf37283

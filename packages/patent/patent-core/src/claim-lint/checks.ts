@@ -36,8 +36,10 @@ const BASIS: Readonly<Record<ClaimLintRuleId, string>> = {
   'non-claim-content': '《专利法实施细则》第二十二条第一款；审查指南第二部分第二章 3.3',
 }
 
-/** 功能性/效果性限定的常见句式。 */
-const FUNCTIONAL_PATTERNS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
+/** 择一引用的措辞：出现「或」「任一」「之一」或区间写法即按择一方式引用处理。 */
+const ALTERNATIVE_CITATION_RE = /或|任一|任意一项|之一|至|[-－—]/
+
+/** 功能性/效果性限定的常见句式。 */const FUNCTIONAL_PATTERNS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
   { pattern: /由[^，。；]{0,20}(?:产生|决定|确定)/, label: '「由……产生/决定」' },
   { pattern: /用于/, label: '「用于……」用途性表述' },
   { pattern: /(?:以便|使得|从而使|进而|有利于|从而提高|从而实现|以确保)/, label: '目的或效果连接词' },
@@ -212,12 +214,14 @@ function lintReferences(
     ))
   }
 
-  if (claim.references.length > 1 && /[和及]/.test(clause)) {
+  // 多项从属必须以择一方式引用。判断依据是引用部分的措辞：出现「或」「任一」才是择一；
+  // 「权利要求 1、2」「权利要求 1 和 2」「权利要求 1 及 2」都是并列列举，属于禁止写法。
+  if (claim.references.length > 1 && !ALTERNATIVE_CITATION_RE.test(clause)) {
     findings.push(finding(
       'multiple-dependent',
       number,
       'error',
-      '引用两项以上权利要求的多项从属权利要求只能以择一方式引用；本项的引用部分使用了「和/及」并列。',
+      '引用两项以上权利要求的多项从属权利要求只能以择一方式引用；本项的引用部分以「、」「和」或「及」并列列举，请改为「或」「任一项」等择一表述。',
       clause,
     ))
   }

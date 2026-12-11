@@ -17,8 +17,9 @@
  * `patent_type_key`、`has_drawings_key`、`figure_analysis_key`、`drawing_count_key`、
  * `abstract_figure_number_key`、`claim_units_key`、`coverage_entries_key`。工作流里
  * 收口阶段的产出落在 `state[stage.id]`，故 W-04 用 `claims_key: 'draft'` 读取布局后的权利要求。
- * `numeral_table` 从固定状态键读取；形状不合法时跳过覆盖检查，并把原因写入
- * `spec_check_warnings`，不让整个说明书检查降级。
+ * `claim_units`、`coverage_entries` 缺失时从权利要求书与说明书确定性派生并写回状态；
+ * `numeral_table` 优先读状态，缺失且注入标号表读取器时按案件作用域补入。形状不合法
+ * 时跳过对应覆盖检查，并把原因写入 `spec_check_warnings`，不让整个说明书检查降级。
  */
 
 import {
@@ -44,6 +45,9 @@ import type {
   SpecFamily,
   ValidateSpecificationInput,
 } from '../tool/spec-types.ts'
+import { deriveClaimUnits, deriveCoverageEntries, hasClaimNumbering, hasEmbodimentSection } from '../tool/claim-inputs.ts'
+import { resolveFigureNumeralTableScope } from './figure-consistency.ts'
+import type { FigureNumeralTableLoader } from './figure-consistency.ts'
 import { firstStateString, resolvePatentType, resolveTechDomain } from './state-values.ts'
 
 /** Families whose errors make the specification's form check fail. */
@@ -91,6 +95,9 @@ export const specCheckAtom: Atom = {
     'spec_prohibitions_check_passed',
     'spec_not_assessed',
     'spec_check_warnings',
+    'claim_units',
+    'coverage_entries',
+    'numeral_table',
   ],
 }
 
@@ -158,17 +165,110 @@ function readNumeralTable(state: PipelineState): { table?: NumeralTableItem[]; w
   return { table }
 }
 
+/** 派生出的权项输入与提示。 */
+type DerivedClaimInputs = {
+  claimUnits?: ClaimUnitInput[]
+  coverageEntries?: CoverageEntryInput[]
+  warnings: string[]
+}
+
+/**
+ * 读取状态里的权项输入；缺失时从权利要求书与说明书派生。
+ * @param state - 阶段执行态（读取 `claim_units_key` / `coverage_entries_key` 覆盖）。
+ * @param claims - 权利要求书全文。
+ * @param text - 说明书全文。
+ * @returns 权项、覆盖条目与派生提示。
+ */
+function resolveClaimInputs(state: PipelineState, claims: string, text: string): DerivedClaimInputs {
+  const suppliedClaimUnits = optionalArray(state, getStateString(state, 'claim_units_key'), 'claim_units') as
+    | ClaimUnitInput[]
+    | undefined
+  const suppliedCoverageEntries = optionalArray(
+    state,
+    getStateString(state, 'coverage_entries_key'),
+    'coverage_entries',
+  ) as CoverageEntryInput[] | undefined
+  // 工作流没有上游阶段写这两键时，从权利要求书与说明书确定性派生，让 A31.1 与
+  // A26.4 矩阵真正执行；显式提供的数组（含空数组）保持原样。
+  const warnings: string[] = []
+  let claimUnits = suppliedClaimUnits
+  let coverageEntries = suppliedCoverageEntries
+  if (claims.trim() !== '') {
+    if (claimUnits === undefined) {
+      claimUnits = deriveClaimUnits(claims)
+      if (!hasClaimNumbering(claims)) {
+        warnings.push('权利要求书未识别到权项编号，已按单项处理，A31.1 单一性检查未执行')
+      }
+    }
+    if (coverageEntries === undefined) {
+      coverageEntries = deriveCoverageEntries(claims, text)
+      if (!hasEmbodimentSection(text)) {
+        warnings.push('说明书未找到非空的「具体实施方式」章节，A26.4 覆盖矩阵未执行')
+      } else if (coverageEntries.length < claimUnits.length) {
+        warnings.push(`有 ${String(claimUnits.length - coverageEntries.length)} 条权利要求未提取到技术特征，A26.4 覆盖矩阵未覆盖这些权项`)
+      }
+    }
+  }
+  return {
+    ...(claimUnits === undefined ? {} : { claimUnits }),
+    ...(coverageEntries === undefined ? {} : { coverageEntries }),
+    warnings,
+  }
+}
+
 /** spec-check 执行器：按模式调用既有校验器并输出结构化违规项。 */
 export class SpecCheckHandler implements StageHandler {
   readonly name = 'spec-check'
   readonly category = 'gate' as const
+  /** 附图标记表读取器；给定且状态未带 `numeral_table` 时按作用域补入。 */
+  private readonly loadNumeralTables: FigureNumeralTableLoader | undefined
+
+  /**
+   * @param deps - 可选的附图标记表读取器（与 figure-consistency 同源文件）。
+   */
+  constructor(deps: { loadNumeralTables?: FigureNumeralTableLoader } = {}) {
+    this.loadNumeralTables = deps.loadNumeralTables
+  }
+
+  /**
+   * 读取附图标记表：状态优先；缺失且注入读取器时按作用域从配置文件补入。
+   * @param state - 阶段执行态（案件标识/标题决定标号作用域）。
+   * @param figureAnalysis - 附图分析结果；没有图面标号时不读取标号表。
+   * @returns 标号表与读取提示。
+   */
+  private async resolveNumeralTable(
+    state: PipelineState,
+    figureAnalysis: readonly FigureAnalysisResult[] | undefined,
+  ): Promise<{ numeral: { table?: NumeralTableItem[]; warning?: string }; warnings: string[] }> {
+    let numeral = readNumeralTable(state)
+    const warnings: string[] = []
+    if (numeral.warning !== undefined) warnings.push(numeral.warning)
+    if (
+      numeral.table === undefined
+      && (figureAnalysis?.length ?? 0) > 0
+      && this.loadNumeralTables !== undefined
+    ) {
+      try {
+        const loaded = await this.loadNumeralTables()
+        const table = resolveFigureNumeralTableScope(state, loaded.entries)
+        if (table === undefined) {
+          warnings.push('未找到与本案匹配的附图标记表作用域，本次未做标号表覆盖检查')
+        } else {
+          numeral = { table: table.numerals.map(item => ({ numeral: item.numeral })) }
+        }
+        if (loaded.warning !== undefined) warnings.push(loaded.warning)
+      } catch (error) {
+        warnings.push(`读取附图标记表失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return { numeral, warnings }
+  }
 
   /**
    * 执行检查阶段。
    * @param input - 阶段执行输入（state 中已合入阶段参数）。
    * @returns 下一管线状态：报告、通过标记、得分与违规项。
    */
-  // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
     const { state } = input
     const mode = resolveMode(state)
@@ -185,14 +285,10 @@ export class SpecCheckHandler implements StageHandler {
       return degraded('spec-check', '输入为空（mode=claims，权利要求文本缺失）')
     }
 
-    const claimUnits = optionalArray(state, getStateString(state, 'claim_units_key'), 'claim_units') as
-      | ClaimUnitInput[]
-      | undefined
-    const coverageEntries = optionalArray(
-      state,
-      getStateString(state, 'coverage_entries_key'),
-      'coverage_entries',
-    ) as CoverageEntryInput[] | undefined
+    const claimInputs = resolveClaimInputs(state, claims, text)
+    const claimUnits = claimInputs.claimUnits
+    const coverageEntries = claimInputs.coverageEntries
+    const warnings = [...claimInputs.warnings]
     const techDomain = resolveTechDomain(state)
     const title = firstStateString(state, [getStateString(state, 'title_key', 'title'), 'title', 'invention_title'])
     const abstract = firstStateString(state, [getStateString(state, 'abstract_key', 'abstract'), 'abstract'])
@@ -210,7 +306,9 @@ export class SpecCheckHandler implements StageHandler {
     )
     const enablementReport = firstStateString(state, ['enablement_report'])
     const claimBreadthReport = firstStateString(state, ['claim_breadth_report'])
-    const numeral = readNumeralTable(state)
+    const numeralResult = await this.resolveNumeralTable(state, figureAnalysis)
+    const numeral = numeralResult.numeral
+    warnings.push(...numeralResult.warnings)
     const validationInput: ValidateSpecificationInput = {
       text,
       ...(claims.trim().length > 0 ? { claims } : {}),
@@ -262,7 +360,10 @@ export class SpecCheckHandler implements StageHandler {
         spec_figure_check_passed: !output.violations.some(v => v.family === 'figures' && v.severity === 'error'),
         spec_prohibitions_check_passed: !output.violations.some(v => v.family === 'prohibitions' && v.severity === 'error'),
         spec_not_assessed: output.not_assessed,
-        spec_check_warnings: numeral.warning === undefined ? [] : [numeral.warning],
+        spec_check_warnings: warnings,
+        ...(claimUnits === undefined ? {} : { claim_units: claimUnits }),
+        ...(coverageEntries === undefined ? {} : { coverage_entries: coverageEntries }),
+        ...(numeral.table === undefined ? {} : { numeral_table: numeral.table }),
       }
     }
 
@@ -279,6 +380,13 @@ export class SpecCheckHandler implements StageHandler {
       spec_check_violations: violations,
       spec_claims_check_report: report,
       spec_claims_check_passed: scored.passed,
+      spec_check_warnings: warnings,
+      // mode=claims 已在入口拒绝空权利要求，派生结果必然存在。
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- claims 非空时派生数组存在
+      claim_units: claimUnits!,
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- claims 非空时派生数组存在
+      coverage_entries: coverageEntries!,
+      ...(numeral.table === undefined ? {} : { numeral_table: numeral.table }),
     }
   }
 }

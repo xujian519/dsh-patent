@@ -18,7 +18,7 @@ import type { GraphvizLayout } from '../src/figure/graphviz-layout.ts'
 import { compilePdir } from '../src/figure/pdir/compile.ts'
 import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
 import { SemanticApprovalError } from '../src/figure/semantics/approval.ts'
-import { FigureSolverError } from '../src/figure/solver/contracts.ts'
+import { FigureSolverError, GraphvizLayoutRenderError } from '../src/figure/solver/contracts.ts'
 import { solveGraphvizFigure } from '../src/figure/solver/graphviz.ts'
 import {
   BLOCK_LAYOUT_SOURCE,
@@ -478,12 +478,24 @@ describe('M3-3 Graphviz 布局回写', () => {
       .rejects.toThrow(/没有 Graphviz 布局来源/)
     await expect(solveGraphvizFigure(pdir, FIGURE_ID, { fontName: 'Helvetica' }, async () => {
       throw new Error('boom')
-    })).rejects.toThrow(/Graphviz 布局渲染失败：boom/)
+    })).rejects.toMatchObject({ code: 'render-failed', message: /Graphviz 布局渲染失败：boom/ })
     // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- drives the non-Error rejection branch
     await expect(solveGraphvizFigure(pdir, FIGURE_ID, { fontName: 'Helvetica' }, () => Promise.reject('plain-boom')))
-      .rejects.toThrow(/Graphviz 布局渲染失败：plain-boom/)
+      .rejects.toMatchObject({ code: 'render-failed', message: /Graphviz 布局渲染失败：plain-boom/ })
     await expect(solveGraphvizFigure(pdir, FIGURE_ID, { fontName: 'Helvetica' }, async () => 'not json'))
       .rejects.toBeInstanceOf(FigureSolverError)
+  })
+
+  it('渲染器的分类失败保留安装缺失、渲染失败与取消三类', async () => {
+    const pdir = approvedPdir(FLOWCHART_TYPE_ID, flowchartInput())
+    const solve = (code: 'not-installed' | 'render-failed' | 'aborted') =>
+      solveGraphvizFigure(pdir, FIGURE_ID, { fontName: 'Helvetica' }, () => Promise.reject(new GraphvizLayoutRenderError(code, `${code}-reason`)))
+    await expect(solve('not-installed')).rejects.toMatchObject({
+      code: 'renderer-not-installed',
+      message: 'Graphviz 布局渲染失败：not-installed-reason',
+    })
+    await expect(solve('render-failed')).rejects.toMatchObject({ code: 'render-failed' })
+    await expect(solve('aborted')).rejects.toMatchObject({ code: 'aborted' })
   })
 })
 

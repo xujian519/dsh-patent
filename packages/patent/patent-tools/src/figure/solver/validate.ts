@@ -169,12 +169,218 @@ function assertShape(shape: Shape, what: string): void {
 }
 
 /**
+ * 画布边界容差（毫米）：坐标按三位小数写出，边界上的图元可能带 0.0005 毫米的舍入误差。
+ */
+const CANVAS_TOLERANCE_MM = 0.001
+
+/** 轴对齐包围盒（毫米）。 */
+type Bounds = {
+  readonly minX: number
+  readonly minY: number
+  readonly maxX: number
+  readonly maxY: number
+}
+
+/**
+ * 图元的轴对齐包围盒。
+ *
+ * `path` 按 SVG 命令解析：绝对/相对坐标先换算到画布坐标，控制点、端点与圆弧端点
+ * 都参与极值；圆弧的鼓出部分不单独求极值（端点已足以判断“完全在画布外”）。`text`
+ * 只取原点（字号在体例里，不在 Shape 上）；`raw` 是不透明片段，跳过。
+ * @param shape - 几何形状。
+ * @returns 包围盒；无法量测时为 undefined。
+ */
+function shapeBounds(shape: Shape): Bounds | undefined {
+  switch (shape.kind) {
+    case 'line':
+      return boundsOfPoints([shape.from, shape.to])
+    case 'polyline':
+      return boundsOfPoints(shape.points)
+    case 'circle':
+      return {
+        minX: shape.center.xMm - shape.radiusMm,
+        minY: shape.center.yMm - shape.radiusMm,
+        maxX: shape.center.xMm + shape.radiusMm,
+        maxY: shape.center.yMm + shape.radiusMm,
+      }
+    case 'path':
+      return pathBounds(shape.d)
+    case 'text':
+      return { minX: shape.origin.xMm, minY: shape.origin.yMm, maxX: shape.origin.xMm, maxY: shape.origin.yMm }
+    case 'raw':
+      return undefined
+  }
+}
+
+/** path 命令的参数个数与坐标参数：`pairs` 是 x/y 参数对，`axis` 是单轴命令。 */
+type PathCommandSpec = {
+  readonly arity: number
+  readonly pairs?: readonly (readonly [number, number])[]
+  readonly axis?: { readonly index: number; readonly axis: 'x' | 'y' }
+}
+
+/** 参与包围盒计算的 SVG path 命令；未登记的命令让整条路径无法量测。 */
+const PATH_COMMANDS: Readonly<Record<string, PathCommandSpec>> = {
+  M: { arity: 2, pairs: [[0, 1]] },
+  L: { arity: 2, pairs: [[0, 1]] },
+  T: { arity: 2, pairs: [[0, 1]] },
+  C: { arity: 6, pairs: [[0, 1], [2, 3], [4, 5]] },
+  S: { arity: 4, pairs: [[0, 1], [2, 3]] },
+  Q: { arity: 4, pairs: [[0, 1], [2, 3]] },
+  A: { arity: 7, pairs: [[5, 6]] },
+  H: { arity: 1, axis: { index: 0, axis: 'x' } },
+  V: { arity: 1, axis: { index: 0, axis: 'y' } },
+  Z: { arity: 0 },
+}
+
+/** path 中的一个命令字母或数字。 */
+const PATH_TOKEN = /[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/gu
+
+/**
+ * 从 `path` 的 `d` 计算包围盒。
+ * @param d - SVG path 数据。
+ * @returns 包围盒；命令未知或参数不足时为 undefined。
+ */
+function pathBounds(d: string): Bounds | undefined {
+  const tokens = d.match(PATH_TOKEN)
+  if (tokens === null) return undefined
+  const points: { xMm: number; yMm: number }[] = []
+  let index = 0
+  let command: string | undefined
+  let x = 0
+  let y = 0
+  let startX = 0
+  let startY = 0
+  while (index < tokens.length) {
+    const token = tokens[index]
+    /* v8 ignore next -- the loop condition keeps index inside tokens */
+    if (token === undefined) break
+    if (/^[A-Za-z]$/u.test(token)) {
+      command = token
+      index += 1
+      if (command.toUpperCase() === 'Z') {
+        x = startX
+        y = startY
+        command = undefined
+        continue
+      }
+    }
+    if (command === undefined) return undefined
+    const spec = PATH_COMMANDS[command.toUpperCase()]
+    if (spec === undefined) return undefined
+    const values: number[] = []
+    for (let offset = 0; offset < spec.arity; offset += 1) {
+      const value = tokens[index]
+      if (value === undefined || /^[A-Za-z]$/u.test(value)) return undefined
+      values.push(Number(value))
+      index += 1
+    }
+    const relative = command !== command.toUpperCase()
+    const pairs = spec.pairs
+    if (pairs !== undefined) {
+      for (const [xIndex, yIndex] of pairs) {
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- pair indexes stay within the command's arity
+        const dx = values[xIndex]!
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- pair indexes stay within the command's arity
+        const dy = values[yIndex]!
+        x = relative ? x + dx : dx
+        y = relative ? y + dy : dy
+        points.push({ xMm: x, yMm: y })
+      }
+    } else {
+      const axis = spec.axis
+      /* v8 ignore next -- every command without pairs declares an axis; Z is handled above */
+      if (axis === undefined) return undefined
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- the axis index stays within the command's arity
+      const value = values[axis.index]!
+      if (axis.axis === 'x') x = relative ? x + value : value
+      else y = relative ? y + value : value
+      points.push({ xMm: x, yMm: y })
+    }
+    if (command.toUpperCase() === 'M') {
+      startX = x
+      startY = y
+      // M 之后的隐式参数对按 L 处理。
+      command = relative ? 'l' : 'L'
+    }
+  }
+  return boundsOfPoints(points)
+}
+
+/** 一组点的包围盒。 */
+function boundsOfPoints(points: readonly { readonly xMm: number; readonly yMm: number }[]): Bounds | undefined {
+  const first = points[0]
+  if (first === undefined) return undefined
+  let minX = first.xMm
+  let minY = first.yMm
+  let maxX = first.xMm
+  let maxY = first.yMm
+  for (const point of points) {
+    if (point.xMm < minX) minX = point.xMm
+    if (point.yMm < minY) minY = point.yMm
+    if (point.xMm > maxX) maxX = point.xMm
+    if (point.yMm > maxY) maxY = point.yMm
+  }
+  return { minX, minY, maxX, maxY }
+}
+
+/**
+ * 校验点完全落在画布内。
+ * @param point - 点（毫米）。
+ * @param what - 定位文本。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError 越出画布时。
+ */
+function assertContainedInsideCanvas(
+  point: { readonly xMm: number; readonly yMm: number },
+  what: string,
+  widthMm: number,
+  heightMm: number,
+): void {
+  if (point.xMm < -CANVAS_TOLERANCE_MM || point.yMm < -CANVAS_TOLERANCE_MM
+    || point.xMm > widthMm + CANVAS_TOLERANCE_MM || point.yMm > heightMm + CANVAS_TOLERANCE_MM) {
+    invalid(
+      `${what} 越出画布 ${String(widthMm)}×${String(heightMm)} 毫米：`
+      + `x ${String(point.xMm)}，y ${String(point.yMm)}`,
+    )
+  }
+}
+
+/**
+ * 校验图元至少与画布相交。
+ *
+ * Graphviz 的 `bb` 与节点轮廓可以部分超出，字面裁剪属于既有输出；完全落在画布外
+ * 则说明该图元在任何页面上都看不见，按布局缺陷拒绝。锚点仍要求完全在画布内
+ * （{@link assertContainedInsideCanvas}），因为它们是可移动与引线的实际落点。
+ * @param bounds - 图元包围盒（毫米）。
+ * @param what - 定位文本。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError 图元完全落在画布外时。
+ */
+function assertIntersectsCanvas(bounds: Bounds, what: string, widthMm: number, heightMm: number): void {
+  const disjoint = bounds.maxX < -CANVAS_TOLERANCE_MM
+    || bounds.maxY < -CANVAS_TOLERANCE_MM
+    || bounds.minX > widthMm + CANVAS_TOLERANCE_MM
+    || bounds.minY > heightMm + CANVAS_TOLERANCE_MM
+  if (disjoint) {
+    invalid(
+      `${what} 完全落在画布 ${String(widthMm)}×${String(heightMm)} 毫米之外：`
+      + `x ${String(bounds.minX)}–${String(bounds.maxX)}，y ${String(bounds.minY)}–${String(bounds.maxY)}`,
+    )
+  }
+}
+
+/**
  * 校验全部图元。
  * @param figure - 本图。
  * @param elements - 候选图元。
- * @throws FigureSolverError 图元为空、id 重复、归属或形状不合法时。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError 图元为空、id 重复、归属或形状不合法，或图元越出画布时。
  */
-function assertElements(figure: PdirFigure, elements: readonly Geometry[]): void {
+function assertElements(figure: PdirFigure, elements: readonly Geometry[], widthMm: number, heightMm: number): void {
   if (elements.length === 0) invalid(`图 ${figure.id} 的布局至少需要一个图元`)
   const ids = new Set<string>()
   for (const element of elements) {
@@ -186,6 +392,8 @@ function assertElements(figure: PdirFigure, elements: readonly Geometry[]): void
     }
     assertOwner(figure, element)
     assertShape(element.shape, `图元 ${element.id}`)
+    const bounds = shapeBounds(element.shape)
+    if (bounds !== undefined) assertIntersectsCanvas(bounds, `图元 ${element.id}`, widthMm, heightMm)
   }
 }
 
@@ -193,15 +401,18 @@ function assertElements(figure: PdirFigure, elements: readonly Geometry[]): void
  * 校验逐视图锚点。
  * @param figure - 本图。
  * @param anchors - 候选锚点。
- * @throws FigureSolverError id 为空、视图或部件未登记、坐标非有限或三元组重复时。
+ * @param widthMm - 画布宽。
+ * @param heightMm - 画布高。
+ * @throws FigureSolverError id 为空、视图或部件未登记、坐标非有限、越出画布或三元组重复时。
  */
-function assertAnchors(figure: PdirFigure, anchors: readonly GeometryAnchor[]): void {
+function assertAnchors(figure: PdirFigure, anchors: readonly GeometryAnchor[], widthMm: number, heightMm: number): void {
   const keys = new Set<string>()
   for (const anchor of anchors) {
     if (anchor.id === '') invalid('锚点 id 不能为空')
     assertView(figure, anchor.viewId, `锚点 ${anchor.id}`)
     assertRegistered(figure.components, anchor.componentId, `锚点 ${anchor.id}`)
     assertPoint(anchor.point, `锚点 ${anchor.id}`)
+    assertContainedInsideCanvas(anchor.point, `锚点 ${anchor.id}`, widthMm, heightMm)
     const key = `${anchor.viewId}\u0000${anchor.componentId}\u0000${anchor.id}`
     if (keys.has(key)) invalid(`锚点三元组重复：${anchor.viewId} / ${anchor.componentId} / ${anchor.id}`)
     keys.add(key)
@@ -223,6 +434,6 @@ export function assertFigureLayout(figure: PdirFigure, layout: FigureLayout): vo
   if (!Number.isFinite(layout.heightMm) || layout.heightMm <= 0) {
     invalid(`图 ${figure.id} 的画布高必须为正有限数（毫米）：${String(layout.heightMm)}`)
   }
-  assertElements(figure, layout.elements)
-  assertAnchors(figure, layout.anchors)
+  assertElements(figure, layout.elements, layout.widthMm, layout.heightMm)
+  assertAnchors(figure, layout.anchors, layout.widthMm, layout.heightMm)
 }

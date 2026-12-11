@@ -940,7 +940,13 @@ export function registerPatentTools(ctx: Context, config: Config): void {
         loadTables: () => figureNumeralStore.load(figureNumeralsFile),
       }),
     },
-    { atom: specCheckAtom, handler: new SpecCheckHandler() },
+    {
+      atom: specCheckAtom,
+      handler: new SpecCheckHandler({
+        // 与 figure-consistency 读同一份标号表；spec-check 缺 numeral_table 时按作用域补入。
+        loadNumeralTables: () => figureNumeralStore.load(figureNumeralsFile),
+      }),
+    },
     { atom: responseCheckAtom, handler: new ResponseCheckHandler() },
     { atom: responseLedgerAtom, handler: new ResponseLedgerHandler() },
     { atom: eligibilityAtom, handler: new EligibilityHandler() },

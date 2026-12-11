@@ -38,7 +38,7 @@ import { SectionSourceError, expandSectionSource } from '../figure/section-sourc
 import type { SectionSourceExpansion } from '../figure/section-source.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { FIGURE_TYPES } from './analyze-patent-figure.ts'
-import { assertViewName, collectComponents, collectFigureWording, dotDocumentTitle, inferFigureType, normalizeSectionPartLabels, readNumerals, resolveFamilySeeds, toFigureType, vectorTitle } from './figure-input.ts'
+import { assertInputsMatchFigureType, assertViewName, collectComponents, collectFigureWording, dotDocumentTitle, inferFigureType, normalizeSectionPartLabels, readNumerals, resolveFamilySeeds, toFigureType, vectorTitle } from './figure-input.ts'
 import type { DotFigureType, GeneratePatentFigureDeps, GeneratePatentFigureInput, GeneratePatentFigureOutput, NormalizedFigureInput, StructuralFigureInput } from './figure-input.ts'
 import type { SectionFigureJson } from '../figure/vector-figure-build.ts'
 import { buildOutput, indexAnalysis, registerFigureNumerals, renderGenerateFigureResult, upsertFigureIndex } from './figure-output.ts'
@@ -243,7 +243,9 @@ async function generateSingleFigure(
   await mkdir(outputDir, { recursive: true })
   // 正式 artifact 构建读取同一份规范化输入；写盘后把相对/绝对路径与摘要返回给模型。
   // 文件名与渲染产物同口径净化，避免模型给的 `../` 或路径分隔符把写入带出输出目录。
-  const figureInputText = canonicalJson({ figure_number: figureNumber, ...normalized })
+  // 标号写回本次分配结果：PDIR 编译与说明书证据都按标号对齐，缺失标号会让正式构建
+  // 把所有部件记为证据缺口。
+  const figureInputText = canonicalJson({ figure_number: figureNumber, ...normalized, numerals: numeralsForBuilder })
   const figureInputStem = sanitizeDotFilename(normalized.filename ?? `fig${String(figureNumber)}`)
   const figureInputAbsolutePath = join(outputDir, `${figureInputStem}.figure-input.json`)
   await writeFile(figureInputAbsolutePath, figureInputText, 'utf8')
@@ -383,10 +385,12 @@ async function generateSingleFigure(
  */
 function normalizeSingleFigure(input: ResolvedFigureInput): NormalizedFigureInput {
   const { sections, ...rest } = input
+  const figureType = input.figure_type ?? inferFigureType(input)
+  assertInputsMatchFigureType(input, figureType)
   return {
     ...rest,
     ...(sections === undefined ? {} : { sections }),
-    figure_type: input.figure_type ?? inferFigureType(input),
+    figure_type: figureType,
     steps: input.steps ?? [],
     states: input.states ?? [],
     transitions: input.transitions ?? [],
@@ -677,6 +681,9 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
                 path: { type: 'string', required: true },
                 absolutePath: { type: 'string', required: true },
                 figureType: { type: 'string', required: true, enum: FIGURE_TYPES },
+                figureInputPath: { type: 'string', description: '面板规范化输入 JSON 路径（工作区相对）；build_pdir_figure_artifact 读取它' },
+                figureInputAbsolutePath: { type: 'string', description: '面板规范化输入 JSON 绝对路径' },
+                figureInputSha256: { type: 'string', description: '面板规范化输入 JSON 的完整 SHA-256' },
                 layout: { ...LAYOUT_SCHEMA, description: '面板落版与合规核算结果（给定 target_office 时）' },
               },
             },

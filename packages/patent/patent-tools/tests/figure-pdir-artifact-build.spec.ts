@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
   ApprovalReceiptVerifier,
   CaseId,
 } from '@deepseek-ai/dsh-patent-core'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { instance } from '@viz-js/viz'
 import { buildPdirFigureChecks } from '../src/figure/pdir-checks.ts'
+import { GraphvizLayoutRenderError } from '../src/figure/solver/contracts.ts'
 import {
   buildPdirFigureArtifact,
   pdirSolverReadiness,
@@ -196,6 +198,49 @@ describe('PDIR artifact build', () => {
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
+  })
+
+  it('builds a panel input with figN<suffix> ids and file stems', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-pdir-build-'))
+    try {
+      const built = await buildPdirFigureArtifact({
+        caseId: CASE_ID,
+        figureNumber: 1,
+        panelSuffix: 'A',
+        figureInput: { ...SECTION_INPUT, panel_suffix: 'A' },
+        typeId: 'electrical.circuit',
+        caseDir,
+        outputDir: join(caseDir, '04-撰写'),
+        filename: 'fig1A',
+        style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
+        fontName: 'Helvetica',
+        fontPt: 5,
+        dotEngine: 'dot',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        receiptRef: RECEIPT_REF,
+        approvals,
+        specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+      })
+      expect(String(built.figureId)).toBe('fig-1A')
+      expect(built.svgPath).toMatch(/fig1A\.pdir\.svg$/u)
+      expect(built.inputPath).toMatch(/fig1A\.input\.json$/u)
+      expect(built.geometryPath).toMatch(/fig1A\.geometry\.json$/u)
+      const input = JSON.parse(readFileSync(built.inputPath, 'utf8')) as Record<string, unknown>
+      expect(input.panel_suffix).toBe('A')
+      expect(input.figure_number).toBe(1)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a panel suffix that starts with a digit', () => {
+    expect(() => preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      panelSuffix: '1A',
+      figureInput: { figure_type: 'flowchart', steps: [] },
+      typeId: 'software.flow',
+    })).toThrow(/必须以字母开头/u)
   })
 
   it('gives an explicit view name its own geometry so the annotation check passes', async () => {
@@ -527,7 +572,45 @@ describe('PDIR artifact build', () => {
       approvals,
       renderLayout: () => Promise.reject(new Error('layout boom')),
       specification: { text: FLOW_SPEC, sourceRef: specificationSourceRef(FLOW_SPEC) },
-    })).rejects.toThrow(/layout boom/u)
+    })).rejects.toMatchObject({ code: 'tool_execution_failed', details: { solverCode: 'render-failed' } })
+  })
+
+  it('maps a missing layout renderer to setup_required and abort to tool_aborted', async () => {
+    const graphviz = {
+      figure_type: 'flowchart',
+      numerals: { a: '1', b: '2' },
+      steps: [
+        { id: 'a', label: '开始', next: ['b'] },
+        { id: 'b', label: '结束', next: [] },
+      ],
+    }
+    const build = (renderLayout: (dot: string, engine: string) => Promise<string>) => buildPdirFigureArtifact({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: graphviz,
+      typeId: 'software.flow',
+      caseDir: mkdtempSync(join(tmpdir(), 'dsh-pdir-build-')),
+      outputDir: join(tmpdir(), 'dsh-pdir-build-out'),
+      filename: 'fig1',
+      style: resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' }),
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      renderLayout,
+      specification: { text: FLOW_SPEC, sourceRef: specificationSourceRef(FLOW_SPEC) },
+    })
+    await expect(build(() => Promise.reject(new GraphvizLayoutRenderError('not-installed', 'no engine'))))
+      .rejects.toMatchObject({ code: 'setup_required', details: { solverCode: 'renderer-not-installed' } })
+    await expect(build(() => Promise.reject(new GraphvizLayoutRenderError('aborted', 'cancelled'))))
+      .rejects.toMatchObject({ code: 'tool_aborted', details: { solverCode: 'aborted' } })
+    // 布局解析成功但节点不属于本图：求解类别是 layout-invalid，映射为 invalid_tool_input。
+    await expect(build(() => Promise.resolve(JSON.stringify({
+      bb: '0,0,100,100',
+      objects: [{ name: 'zzz', pos: '10,10' }],
+      edges: [],
+    })))).rejects.toMatchObject({ code: 'invalid_tool_input', details: { solverCode: 'layout-invalid' } })
   })
 
   it('validates figure input files and resolves registered figure types', async () => {
@@ -543,6 +626,11 @@ describe('PDIR artifact build', () => {
       const valid = join(dir, 'valid.json')
       writeFileSync(valid, '{"figure_type":"cross_section"}')
       await expect(readFigureInputJson(valid)).resolves.toEqual({ figure_type: 'cross_section' })
+      await expect(readFigureInputJson(valid, sha256Hex('{"figure_type":"cross_section"}'))).resolves.toEqual({ figure_type: 'cross_section' })
+      await expect(readFigureInputJson(valid, 'a'.repeat(64))).rejects.toMatchObject({
+        code: 'invalid_tool_input',
+      })
+      await expect(readFigureInputJson(valid, 'a'.repeat(64))).rejects.toThrow(/生成后被修改/)
       expect(() => resolveFigureInputType({})).toThrow(/缺少 figure_type/u)
       expect(() => resolveFigureInputType({ figure_type: 'mechanical.assembly' })).toThrow(/没有 PDIR 编译插件/u)
       expect(resolveFigureInputType({ figure_type: 'cross_section' })).toBe('mechanical.section')

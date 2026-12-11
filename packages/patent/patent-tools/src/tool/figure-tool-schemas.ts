@@ -380,7 +380,7 @@ export const PANEL_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    suffix: { type: 'string', required: true, description: '面板后缀（字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）' },
+    suffix: { type: 'string', required: true, description: '面板后缀（以字母开头，可含字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）' },
     figure_type: { type: 'string', enum: ['flowchart', 'state_diagram', 'block_diagram', 'component_hierarchy', 'raw_dot', 'template'], description: '面板图型；缺省从该面板唯一结构输入推断' },
     steps: { type: 'array', items: STEP_SCHEMA, description: '面板流程步骤' },
     states: { type: 'array', items: STATE_SCHEMA, description: '面板状态图状态' },

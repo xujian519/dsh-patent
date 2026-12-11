@@ -489,6 +489,10 @@ export function normalizeFigureAnalysis(
 
   if (parsed === undefined) {
     warnings.push('模型输出无法解析为 JSON，附图类型按 unknown、组件为空处理')
+  } else if (!['figure_type', 'overall_description', 'confidence', 'components', 'connections', 'figure_description', 'warnings']
+    .some(field => field in parsed)) {
+    // 空对象或只有未知键时，解析成功不代表读到了图；不能静默给出零警告的结果。
+    warnings.push('模型输出 JSON 不含可识别的附图字段（figure_type、components 等），附图类型按 unknown、组件为空处理')
   }
 
   const figureType = normalizeFigureType(figureTypeRaw)
@@ -498,10 +502,14 @@ export function normalizeFigureAnalysis(
   const refNumbers = new Set(components.map(c => c.refNumber))
   const connections = normalizeConnections(connectionsRaw, refNumbers)
   const parsedDescription = typeof descriptionRaw === 'string' ? descriptionRaw.trim() : ''
-  const figureDescription =
-    parsedDescription.length > 0
-      ? parsedDescription
-      : buildFigureDescription(opts.figureNumber, figureType, opts.inventionName, components)
+  // 没有任何可描述内容时保持空说明：合成「图N为……」会把一次失败的读图包装成结论。
+  const hasDescriptiveContent = components.length > 0 || overallDescription.trim() !== '' || figureType !== 'unknown'
+  let figureDescription = ''
+  if (parsedDescription.length > 0) {
+    figureDescription = parsedDescription
+  } else if (hasDescriptiveContent) {
+    figureDescription = buildFigureDescription(opts.figureNumber, figureType, opts.inventionName, components)
+  }
   if (Array.isArray(warningsRaw)) {
     for (const w of warningsRaw) {
       if (typeof w === 'string' && w.trim()) warnings.push(w)

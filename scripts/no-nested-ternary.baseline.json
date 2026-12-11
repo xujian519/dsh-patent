@@ -2954,9 +2954,6 @@
     "67c8225de7b64144b6500fc65a806a84588824dd9aa09a6b0fc7ef7df12333bc": 1,
     "a3219a9be0f44203764e7625527be7e95bebf5b87152c78e23e77e091c009837": 1
   },
-  "packages/patent/patent-tools/src/figure/solver/leader.ts": {
-    "c6dbc43929e2e2c1dbdfc3e5790fa3d833fe6d732ad8736cd2130f9bc96ca95f": 1
-  },
   "packages/patent/patent-tools/src/figure/solver/providers/graphviz.ts": {
     "df3dfdffb7b1cffb0b21ac199a4dd3b86fcd58a134e3e1de02ca6f4a0f8397ff": 1
   },

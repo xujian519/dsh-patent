@@ -145,4 +145,22 @@ describe('renderGenerateFigureResult', () => {
     expect(text).toContain('figs/fig1A.svg、figs/fig1B.svg')
     expect(text).toContain('/tmp/figs/fig1A.svg、/tmp/figs/fig1B.svg')
   })
+
+  it('renders panel input paths and skips panels without one', () => {
+    const text = renderGenerateFigureResult({
+      ...base,
+      panels: [
+        {
+          suffix: 'A',
+          path: 'figs/fig1A.svg',
+          absolutePath: '/tmp/figs/fig1A.svg',
+          figureType: 'flowchart',
+          figureInputPath: 'figs/fig1A.figure-input.json',
+        },
+        { suffix: 'B', path: 'figs/fig1B.svg', absolutePath: '/tmp/figs/fig1B.svg', figureType: 'flowchart' },
+      ],
+    })[0]!.text
+    expect(text).toContain('面板 A 正式 artifact 输入：figs/fig1A.figure-input.json')
+    expect(text).not.toContain('面板 B 正式 artifact 输入')
+  })
 })

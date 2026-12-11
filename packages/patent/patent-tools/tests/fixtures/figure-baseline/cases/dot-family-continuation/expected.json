@@ -45,13 +45,13 @@
       }
     ],
     "warnings": [
-      "引线标注：引线标号使画布单边扩边约 29%（超 15% 阈值）：同一物理页面下字号会被压细，建议缩小 DOT margin 或节点尺寸后重渲"
+      "引线标注：引线标号使画布单边扩边约 27%（超 15% 阈值）：同一物理页面下字号会被压细，建议缩小 DOT margin 或节点尺寸后重渲"
     ],
     "indexed": false,
     "checkedSvgs": [
       {
         "path": "<tmp>/out/fig2.svg",
-        "checkedSvgSha256": "b073510c004d85aa468a2fa7dad5b35b8583d0287a6adcf2fea3f43f918c4e45"
+        "checkedSvgSha256": "d915d3bc5e29111ac3d1bb1328003a8e12955e0a29add4c1f4d0f8b4bf596e61"
       }
     ]
   },
@@ -72,7 +72,7 @@
   "files": [
     {
       "path": "fig2.svg",
-      "sha256": "b073510c004d85aa468a2fa7dad5b35b8583d0287a6adcf2fea3f43f918c4e45"
+      "sha256": "d915d3bc5e29111ac3d1bb1328003a8e12955e0a29add4c1f4d0f8b4bf596e61"
     }
   ]
 }

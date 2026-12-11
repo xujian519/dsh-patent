@@ -19,6 +19,7 @@ import type {
   Shape,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { anchorId } from '../anchors.ts'
 import { FigureSolverError } from '../contracts.ts'
 import type { FigureLayout } from '../contracts.ts'
@@ -336,14 +337,21 @@ function toGeometry(primitives: readonly VectorPrimitive[], refs: LayoutRefs): G
 /**
  * 把布局锚点补成逐视图锚点。
  *
- * 布局锚点来自本次绘制的可见图形，因而记 `visible`；id 由视图、部件与部件内
- * 序号生成，同一部件在不同视图不会复用身份。
+ * 布局锚点来自本次绘制的可见图形；只有被后绘制的实心部件完全盖住时才记
+ * `occluded`。闭合轮廓是否实心看 `fill` 属性：`none`/`transparent` 不遮挡，
+ * 缺省按 SVG 默认的实心黑处理。id 由视图、部件与部件内序号生成，同一部件在
+ * 不同视图不会复用身份。
  * @param anchors - 布局锚点。
  * @param refs - 引用表。
+ * @param primitives - 本次布局的图元（按绘制顺序）。
  * @returns PDIR-G 锚点；顺序与布局一致。
  * @throws FigureSolverError 锚点未指向部件或索引越界时。
  */
-function toAnchors(anchors: readonly LayoutAnchor[] | undefined, refs: LayoutRefs): GeometryAnchor[] {
+function toAnchors(
+  anchors: readonly LayoutAnchor[] | undefined,
+  refs: LayoutRefs,
+  primitives: readonly VectorPrimitive[],
+): GeometryAnchor[] {
   if (anchors === undefined) return []
   const ordinals = new Map<string, number>()
   return anchors.map((anchor) => {
@@ -361,10 +369,89 @@ function toAnchors(anchors: readonly LayoutAnchor[] | undefined, refs: LayoutRef
       viewId: refs.viewId,
       componentId,
       point: { xMm: anchor.x, yMm: anchor.y },
-      visibility: 'visible',
+      visibility: anchorVisibility(anchor.owner.index, { x: anchor.x, y: anchor.y }, primitives),
       source: 'auto',
     }
   })
+}
+
+/**
+ * 锚点是否被后绘制的实心部件盖住。
+ * @param componentIndex - 锚点所属部件在布局引用表中的索引。
+ * @param point - 锚点（毫米）。
+ * @param primitives - 布局图元（按绘制顺序）。
+ * @returns `visible` 或 `occluded`。
+ */
+function anchorVisibility(
+  componentIndex: number,
+  point: LayoutPoint,
+  primitives: readonly VectorPrimitive[],
+): GeometryAnchor['visibility'] {
+  let lastOwn = -1
+  for (const [index, primitive] of primitives.entries()) {
+    if (primitive.owner?.kind === 'component' && primitive.owner.index === componentIndex) lastOwn = index
+  }
+  if (lastOwn < 0) return 'visible'
+  for (let index = lastOwn + 1; index < primitives.length; index += 1) {
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- the loop bounds index inside primitives
+    const primitive = primitives[index]!
+    if (primitive.owner?.kind !== 'component' || primitive.owner.index === componentIndex) continue
+    if (filledPrimitiveContains(primitive, point)) return 'occluded'
+  }
+  return 'visible'
+}
+
+/**
+ * 闭合图元是否包含一个点。
+ *
+ * PDIR-G 不携带 fill 属性，闭合图元按实心处理：后绘制的部件盖住先前锚点时，
+ * 该锚点不可见。线、折线、路径、文字与 raw 片段不遮挡。
+ * @param primitive - 布局图元。
+ * @param point - 待判定点。
+ * @returns 包含时 true。
+ */
+function filledPrimitiveContains(primitive: VectorPrimitive, point: LayoutPoint): boolean {
+  switch (primitive.kind) {
+    case 'circle':
+      return Math.hypot(primitive.cx - point.x, primitive.cy - point.y) <= primitive.r
+    case 'rect':
+      return point.x >= primitive.x && point.x <= primitive.x + primitive.width
+        && point.y >= primitive.y && point.y <= primitive.y + primitive.height
+    case 'polygon':
+      return pointInPolygon(primitive.points, point)
+    case 'group':
+    case 'inline':
+      return primitive.children.some(child => filledPrimitiveContains(child, point))
+    case 'line':
+    case 'polyline':
+    case 'path':
+    case 'text':
+    case 'raw':
+      return false
+    /* v8 ignore next 2 -- closed union; the switch already handles every kind */
+    default:
+      return assertNever(primitive, 'figure primitive')
+  }
+}
+
+/**
+ * 点是否在多边形内（射线法，边界算在内）。
+ * @param points - 多边形顶点。
+ * @param point - 待判定点。
+ * @returns 在内时 true。
+ */
+function pointInPolygon(points: readonly LayoutPoint[], point: LayoutPoint): boolean {
+  let inside = false
+  for (let index = 0, previous = points.length - 1; index < points.length; previous = index, index += 1) {
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- both indexes stay inside points
+    const current = points[index]!
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- previous stays inside points
+    const prior = points[previous]!
+    const crosses = (current.y > point.y) !== (prior.y > point.y)
+      && point.x < ((prior.x - current.x) * (point.y - current.y)) / (prior.y - current.y) + current.x
+    if (crosses) inside = !inside
+  }
+  return inside
 }
 
 /** 绝对坐标的路径命令与其坐标参数个数。 */
@@ -576,7 +663,7 @@ export function toFigureLayout(layout: VectorLayout, refs: LayoutRefs): FigureLa
     widthMm: attached.layout.widthMm,
     heightMm: attached.layout.heightMm,
     elements: toGeometry(attached.layout.primitives, attached.refs),
-    anchors: toAnchors(attached.layout.anchors, attached.refs),
+    anchors: toAnchors(attached.layout.anchors, attached.refs, attached.layout.primitives),
     ...(attached.layout.terminalFindings === undefined
       ? {}
       : { terminalFindings: toTerminalFindings(attached.layout.terminalFindings) }),

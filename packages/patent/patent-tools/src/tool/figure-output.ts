@@ -142,6 +142,11 @@ export function renderGenerateFigureResult(value: GeneratePatentFigureOutput): {
     ...(value.figureInputPath === undefined
       ? []
       : ['', `正式 artifact 输入：${value.figureInputPath}（交给 build_pdir_figure_artifact）`]),
+    ...(value.panels === undefined || value.panels.every(panel => panel.figureInputPath === undefined)
+      ? []
+      : ['', ...value.panels.flatMap(panel => panel.figureInputPath === undefined
+        ? []
+        : [`面板 ${panel.suffix} 正式 artifact 输入：${panel.figureInputPath}（交给 build_pdir_figure_artifact）`])]),
     ...warningSection(value.warnings),
   ]
   return [{ type: 'text', text: lines.join('\n') }]

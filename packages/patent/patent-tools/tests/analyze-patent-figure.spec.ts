@@ -70,6 +70,30 @@ describe('normalizeFigureAnalysis drawingStatus', () => {
     expect(result.drawingStatus).toBe('proposal')
     expect(renderFigureAnalysis(result)).toContain('本结果是读图提案，没有毫米坐标，不能落版')
   })
+
+  it('空对象与无可识别字段都给出警告，且不合成附图说明', () => {
+    const opts = { imagePath: 'a.png', figureNumber: 1, inventionName: undefined, modelUsed: 'm' }
+    const empty = normalizeFigureAnalysis('{}', opts)
+    expect(empty.warnings).toEqual(['模型输出 JSON 不含可识别的附图字段（figure_type、components 等），附图类型按 unknown、组件为空处理'])
+    expect(empty.figureType).toBe('unknown')
+    expect(empty.figureDescription).toBe('')
+    expect(empty.usable).toBe(false)
+    const unknownKeys = normalizeFigureAnalysis('{"summary":"看起来像图"}', opts)
+    expect(unknownKeys.warnings).toHaveLength(1)
+    expect(unknownKeys.figureDescription).toBe('')
+  })
+
+  it('识别到图型但没有组件时仍按图型合成附图说明', () => {
+    const result = normalizeFigureAnalysis(JSON.stringify({ figure_type: 'flowchart' }), {
+      imagePath: 'a.png',
+      figureNumber: 2,
+      inventionName: '一种检测方法',
+      modelUsed: 'm',
+    })
+    expect(result.components).toEqual([])
+    expect(result.figureDescription).toBe('图2是一种检测方法的流程图。')
+    expect(result.figureDescription).not.toContain('图中：')
+  })
 })
 
 describe('analyze_patent_figure image gate', () => {

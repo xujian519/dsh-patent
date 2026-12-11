@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/solver
  */
 
-export { FigureSolverError } from './contracts.ts'
+export { FigureSolverError, GraphvizLayoutRenderError } from './contracts.ts'
 export type {
   FigureLayout,
   FigureLayoutProvider,

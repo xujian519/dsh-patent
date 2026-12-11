@@ -182,6 +182,7 @@ export {
   graphvizLayoutSourceFor,
   GRAPHVIZ_LAYOUT_SOURCES,
   GraphvizLayoutError,
+  GraphvizLayoutRenderError,
   HIERARCHY_LAYOUT_SOURCE,
   HIERARCHY_TYPE_ID,
   layoutProviderFor,

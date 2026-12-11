@@ -45,10 +45,13 @@ import { checkFigureRendering } from '../render-check.ts'
 import type { RenderCheckReport } from '../render-check.ts'
 import { solveFigure } from '../solver/solve.ts'
 import type { TerminalFinding } from '../solver/terminal.ts'
+import { FigureSolverError } from '../solver/contracts.ts'
+import type { FigureSolverErrorCode } from '../solver/contracts.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { PatentToolError } from '../../error.ts'
+import type { PatentToolErrorCode } from '../../error.ts'
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
 export const PDIR_ARTIFACT_ENGINE_VERSION = '1'
@@ -124,6 +127,8 @@ function confinedPath(path: string, root: string, label: string): string {
 export type PreparePdirFigureInput = {
   readonly caseId: CaseId
   readonly figureNumber: number
+  /** 面板后缀（FIG.1A → `A`）；给定时的图 id 与交付文件名都携带它。 */
+  readonly panelSuffix?: string
   /** `generate_patent_figure` 写出的规范化输入；必须含 `figure_type`。 */
   readonly figureInput: Readonly<Record<string, JsonValue>>
   readonly typeId: string
@@ -147,6 +152,46 @@ export type PreparedPdirFigure = {
 }
 
 /**
+ * 校验面板后缀：以字母开头，后接字母/数字/下划线/连字符，随后拼进图 id 与文件名。
+ *
+ * 首字符必须是字母：`fig-1` + `0` 会与图 10 的 `fig-10` 撞成同一图 id 与文件主干。
+ * @param suffix - `panel_suffix` 或 undefined。
+ * @returns 原值；未给出时 undefined。
+ * @throws PatentToolError 后缀为空、含路径分隔符、以数字开头或其他非法字符时。
+ */
+export function assertPanelSuffix(suffix: string | undefined): string | undefined {
+  if (suffix === undefined) return undefined
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(suffix)) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `panel_suffix 必须以字母开头，且只能包含字母/数字/下划线/连字符：${suffix}`,
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  return suffix
+}
+
+/**
+ * 图 id：单图为 `fig-<n>`，面板为 `fig-<n><suffix>`（如 `fig-1A`）。
+ * @param figureNumber - 图号。
+ * @param panelSuffix - 已校验的面板后缀。
+ * @returns 稳定图 id。
+ */
+export function pdirFigureId(figureNumber: number, panelSuffix?: string): FigureId {
+  return `fig-${String(figureNumber)}${panelSuffix ?? ''}` as FigureId
+}
+
+/**
+ * 交付与源文件主干名：单图为 `fig<n>`，面板为 `fig<n><suffix>`。
+ * @param figureNumber - 图号。
+ * @param panelSuffix - 已校验的面板后缀。
+ * @returns 文件主干名。
+ */
+export function pdirFigureStem(figureNumber: number, panelSuffix?: string): string {
+  return `fig${String(figureNumber)}${panelSuffix ?? ''}`
+}
+
+/**
  * 编译 PDIR-S 并挂回说明书证据。
  * @param input - 案件、图号、规范化输入与可选说明书。
  * @returns PDIR-S、图 id、语义摘要与证据缺口。
@@ -157,7 +202,8 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     throw new PatentToolError('invalid_tool_input', 'figure_input 缺少 figure_type；请先由 generate_patent_figure 写出规范化输入', { tool: 'build_pdir_figure_artifact' })
   }
   const typeId = canonicalTypeId(input.typeId)
-  const figureId = `fig-${String(input.figureNumber)}` as FigureId
+  const panelSuffix = assertPanelSuffix(input.panelSuffix)
+  const figureId = pdirFigureId(input.figureNumber, panelSuffix)
   let pdir: PdirSemantic
   try {
     pdir = compilePdir({
@@ -331,11 +377,16 @@ export async function buildPdirFigureArtifact(
   const geometrySha256 = sha256Hex(geometryText)
   const sourceDir = join(input.caseDir, 'figure-sources')
   await mkdir(sourceDir, { recursive: true })
-  const inputPath = join(sourceDir, `fig${String(input.figureNumber)}.input.json`)
-  const inputText = canonicalJson({ figure_number: input.figureNumber, ...input.figureInput })
+  const stem = pdirFigureStem(input.figureNumber, assertPanelSuffix(input.panelSuffix))
+  const inputPath = join(sourceDir, `${stem}.input.json`)
+  const inputText = canonicalJson({
+    ...input.figureInput,
+    figure_number: input.figureNumber,
+    ...(input.panelSuffix === undefined ? {} : { panel_suffix: input.panelSuffix }),
+  })
   const inputSha256 = sha256Hex(inputText)
-  const geometryPath = join(sourceDir, `fig${String(input.figureNumber)}.geometry.json`)
-  const svgSourcePath = join(sourceDir, `fig${String(input.figureNumber)}.svg`)
+  const geometryPath = join(sourceDir, `${stem}.geometry.json`)
+  const svgSourcePath = join(sourceDir, `${stem}.svg`)
   await Promise.all([
     writeFile(inputPath, inputText, 'utf8'),
     writeFile(geometryPath, geometryText, 'utf8'),
@@ -456,23 +507,64 @@ function resolveSolver(typeId: string, renderLayout: BuildPdirFigureArtifactInpu
  * @param options - 字体与布局引擎。
  * @returns PDIR-G 与模型可见警告。
  */
+/** PDIR-G 求解参数。 */
+type SolvePdirOptions = { readonly fontName: string; readonly fontPt?: number; readonly dotEngine: string }
+
+/**
+ * 求解 PDIR-G，并把求解失败映射成带恢复路径的工具失败。
+ * @param pdir - 已审批的 PDIR-S。
+ * @param figureId - 待求解的图。
+ * @param solver - 图型求解器。
+ * @param options - 字体与 DOT 引擎。
+ * @returns PDIR-G 与布局阶段的诊断。
+ * @throws PatentToolError 求解失败时。
+ */
 async function solvePdirGeometry(
   pdir: PdirSemantic,
   figureId: FigureId,
   solver: PdirSolver,
-  options: { readonly fontName: string; readonly fontPt?: number; readonly dotEngine: string },
+  options: SolvePdirOptions,
 ): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
-  if (solver.kind === 'builtin') {
-    const solved = solveFigure(pdir, figureId, solver.provider)
-    return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
+  try {
+    if (solver.kind === 'builtin') {
+      const solved = solveFigure(pdir, figureId, solver.provider)
+      return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
+    }
+    const geometry = await solveGraphvizFigure(
+      pdir,
+      figureId,
+      { fontName: options.fontName, ...(options.fontPt === undefined ? {} : { fontPt: options.fontPt }) },
+      dot => solver.renderLayout(dot, options.dotEngine),
+    )
+    return { geometry, warnings: [] }
+  } catch (error) {
+    /* v8 ignore next -- 内置求解器与 Graphviz 求解器把每个失败都包装成 FigureSolverError */
+    if (error instanceof FigureSolverError) throw solverToolError(error)
+    /* v8 ignore next -- 非求解错误的重抛属于不变量漂移 */
+    throw error
   }
-  const geometry = await solveGraphvizFigure(
-    pdir,
-    figureId,
-    { fontName: options.fontName, ...(options.fontPt === undefined ? {} : { fontPt: options.fontPt }) },
-    dot => solver.renderLayout(dot, options.dotEngine),
-  )
-  return { geometry, warnings: [] }
+}
+
+/** 求解失败类别到工具失败码的映射；渲染能力缺失与取消保留各自的恢复路径。 */
+const SOLVER_TOOL_CODES: Readonly<Record<FigureSolverErrorCode, PatentToolErrorCode>> = {
+  'figure-missing': 'invalid_tool_input',
+  'layout-invalid': 'invalid_tool_input',
+  'renderer-not-installed': 'setup_required',
+  'render-failed': 'tool_execution_failed',
+  aborted: 'tool_aborted',
+}
+
+/**
+ * 求解失败类别 → 工具失败码；渲染能力缺失与取消保留各自的恢复路径。
+ * @param error - 求解器抛出的分类失败。
+ * @returns 带 `solverCode` 上下文的工具失败。
+ */
+function solverToolError(error: FigureSolverError): PatentToolError {
+  const code = SOLVER_TOOL_CODES[error.code]
+  return new PatentToolError(code, error.message, {
+    tool: 'build_pdir_figure_artifact',
+    solverCode: error.code,
+  })
 }
 
 /** 按图型选择 artifact 的渲染器标识。 */
@@ -491,10 +583,14 @@ function requireFigure(pdir: PdirSemantic, figureId: FigureId): PdirSemantic['fi
 /**
  * 读取规范化输入文件并校验 JSON 对象。
  * @param path - 输入文件路径。
+ * @param expectedSha256 - `generate_patent_figure` 报告的输入摘要；给定时校验文件字节未变。
  * @returns JSON 对象。
- * @throws PatentToolError 文件不可读或不是 JSON 对象时。
+ * @throws PatentToolError 文件不可读、摘要不符或不是 JSON 对象时。
  */
-export async function readFigureInputJson(path: string): Promise<Readonly<Record<string, JsonValue>>> {
+export async function readFigureInputJson(
+  path: string,
+  expectedSha256?: string,
+): Promise<Readonly<Record<string, JsonValue>>> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
@@ -505,6 +601,16 @@ export async function readFigureInputJson(path: string): Promise<Readonly<Record
       `figure_input 不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
       { tool: 'build_pdir_figure_artifact' },
     )
+  }
+  if (expectedSha256 !== undefined) {
+    const actual = sha256Hex(text)
+    if (actual !== expectedSha256) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `figure_input 在生成后被修改：期望摘要 ${expectedSha256}，实际 ${actual}；请重新运行 generate_patent_figure 或传当前输入的摘要`,
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
   }
   let parsed: unknown
   try {

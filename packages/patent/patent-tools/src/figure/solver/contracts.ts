@@ -16,9 +16,11 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import type { TerminalFinding } from './terminal.ts'
 
+export { GraphvizLayoutRenderError } from '../graphviz-render-error.ts'
+
 /** 图型布局请求：一张 PDIR-S 图及其案件级文档。 */
 export type FigureLayoutRequest = {
-  /** 待求解的图；`anchorHintMm` 等旧输入提示不是权威坐标。 */
+  /** 待求解的图；`anchorHintMm` 是标注补丁写入的文字原点，剖视布局按标号文本采用它。 */
   readonly figure: PdirFigure
   /** 案件级文档；部件、关系、视图与标注的归属来源。 */
   readonly document: PdirDocument
@@ -52,8 +54,18 @@ export type FigureLayoutProvider = {
   readonly layout: (request: FigureLayoutRequest) => FigureLayout
 }
 
-/** 求解失败类别。 */
-export type FigureSolverErrorCode = 'figure-missing' | 'layout-invalid'
+/**
+ * 求解失败类别。
+ *
+ * `renderer-not-installed` 表示部署缺少 Graphviz 布局渲染能力（可安装或接线后重试）；
+ * `render-failed` 表示渲染器执行失败；`aborted` 表示调用方取消。
+ */
+export type FigureSolverErrorCode =
+  | 'figure-missing'
+  | 'layout-invalid'
+  | 'renderer-not-installed'
+  | 'render-failed'
+  | 'aborted'
 
 /** 附图布局求解失败。 */
 export class FigureSolverError extends Error {

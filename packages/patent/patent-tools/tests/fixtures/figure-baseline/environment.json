@@ -1,7 +1,7 @@
 {
-  "recordedAt": "2026-12-09",
+  "recordedAt": "2026-12-10",
   "platform": "darwin-arm64",
-  "node": "v22.22.3",
+  "node": "v24.22.3",
   "graphvizWasm": "16.1.0",
   "font": "Helvetica",
   "graphvizCli": "dot - graphviz version 16.1.0 (20260904.0139)",

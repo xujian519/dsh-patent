@@ -3848,6 +3848,8 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 正式构建要求每个对象都有可重读的说明书证据；缺证据时拒绝，不退化成交付影子制品。原始 DOT 与内置模板没有 PDIR 求解器，正式构建同样拒绝。交付前仍需 record_figure_review 的 figure-delivery 审批；本工具只产生 artifact，不签发交付凭证。
 
+panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 figN<suffix> 命名交付物与源文件，图 id 为 fig-N<suffix>；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。
+
 ```json
 {
   "type": "object",
@@ -3867,6 +3869,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     "figure_input": {
       "type": "string",
       "description": "generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON"
+    },
+    "figure_input_sha256": {
+      "type": "string",
+      "description": "generate_patent_figure 返回的 figureInputSha256；给定时内容与摘要不符即拒绝，避免构建与生成不是同一份输入"
     },
     "specification": {
       "type": "string",
@@ -5975,7 +5981,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
         "properties": {
           "suffix": {
             "type": "string",
-            "description": "面板后缀（字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）"
+            "description": "面板后缀（以字母开头，可含字母/数字/下划线/连字符；写入 figN+后缀，如 A → fig1A.svg）"
           },
           "figure_type": {
             "type": "string",

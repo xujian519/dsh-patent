@@ -1,12 +1,12 @@
 # 确定性规则回归评测
 
-语料 `scripts/fixtures/patent-defect-corpus/subset.jsonl`：36 个 case（10 个干净基线），30 条期望；评测 `spec-check`（mode=spec）与 `figure-consistency`。本报告只描述本语料上的观察值，不推断生产准确率，也不给出收紧或放宽阈值的建议；期望项按当前规则的实际输出人工固化，100% 只表示与当前规则回归一致，不表示规则正确或覆盖面充分。后续动作限定为修复规则、补充语料、继续观察。
+语料 `scripts/fixtures/patent-defect-corpus/subset.jsonl`：36 个 case（10 个干净基线），31 条期望；评测 `spec-check`（mode=spec）与 `figure-consistency`。本报告只描述本语料上的观察值，不推断生产准确率，也不给出收紧或放宽阈值的建议；期望项按当前规则的实际输出人工固化，100% 只表示与当前规则回归一致，不表示规则正确或覆盖面充分。后续动作限定为修复规则、补充语料、继续观察。
 
 ## 观察值
 
 | 指标 | 值 |
 | --- | --- |
-| TP | 30 |
+| TP | 31 |
 | FP | 0 |
 | FN | 0 |
 | 未评估期望数 | 0 |
@@ -24,7 +24,7 @@
 
 | gate | case 数 | TP | FP | FN | 未评估期望 |
 | --- | --- | --- | --- | --- | --- |
-| spec-check | 27 | 21 | 0 | 0 | 0 |
+| spec-check | 27 | 22 | 0 | 0 | 0 |
 | figure-consistency | 19 | 9 | 0 | 0 | 0 |
 
 ## 逐案
@@ -49,7 +49,7 @@
 | def-spec-007 | spec-check:assessed | 2 | 0 | 0 | 0 |
 | def-spec-008 | spec-check:assessed | 1 | 0 | 0 | 0 |
 | def-spec-009 | spec-check:assessed | 2 | 0 | 0 | 0 |
-| def-spec-010 | spec-check:assessed | 1 | 0 | 0 | 0 |
+| def-spec-010 | spec-check:assessed | 2 | 0 | 0 | 0 |
 | def-spec-011 | spec-check:assessed | 1 | 0 | 0 | 0 |
 | def-spec-012 | spec-check:assessed | 1 | 0 | 0 | 0 |
 | def-spec-013 | spec-check:assessed | 1 | 0 | 0 | 0 |
@@ -76,6 +76,6 @@
 
 TP 是匹配成功的期望项；FP 是未匹配任何期望项的实际发现；FN 是未匹配实际发现的期望项。未评估 gate 上的期望单列为“未评估期望”，不进入召回分母；`not_applicable` gate 上出现期望按语料错误处理。期望 error、实得 warning 记“降级”，仍算 TP，但另计入该列；期望 warning、实得 error 记“升级”。召回、精确率与误报发现占比的分母为零时报告 `null`，不写作 0 或 100%。
 
-分母：召回 = TP + FN = 30；精确率与误报发现占比 = TP + FP = 30。
+分母：召回 = TP + FN = 31；精确率与误报发现占比 = TP + FP = 31。
 
 规则允许清单为 `scripts/fixtures/patent-defect-corpus/rules.json`；`--check` 会重新扫描源码的 `rule: '...'` 字面量，清单漂移或期望引用未知规则都会在评分前失败。

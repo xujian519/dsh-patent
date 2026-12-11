@@ -194,6 +194,49 @@ describe('generate_patent_figure tool', () => {
     }
   })
 
+  it('显式图型拒绝该图型不使用的结构输入', async () => {
+    const dir = tempDir()
+    const tool = createGeneratePatentFigureTool({ render: okRenderer(dir).render, outputDir: dir, cwd: dir })
+    const steps = [{ id: 'a', label: '开始', next: [] }]
+    try {
+      const blocks = () => tool.execute({
+        figure_type: 'flowchart',
+        steps,
+        blocks: [{ id: 'b', label: 'B' }],
+      }, exec)
+      await expect(blocks()).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(blocks()).rejects.toThrow(/图型 flowchart 不使用输入字段 blocks/)
+      const connections = () => tool.execute({
+        figure_type: 'flowchart',
+        steps,
+        connections: [{ from: 'a', to: 'a' }],
+      }, exec)
+      await expect(connections()).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(connections()).rejects.toThrow(/不使用输入字段 connections/)
+      const transitions = () => tool.execute({
+        figure_type: 'flowchart',
+        steps,
+        transitions: [{ from: 'a', to: 'a' }],
+      }, exec)
+      await expect(transitions()).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(transitions()).rejects.toThrow(/不使用输入字段 transitions/)
+      const vector = () => tool.execute({
+        figure_type: 'circuit',
+        circuit: { components: [], connections: [] },
+        plot: { series: [{ points: [[0, 0]] }], x_label: 'x', y_label: 'y' },
+      }, exec)
+      await expect(vector()).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(vector()).rejects.toThrow(/图型 circuit 不使用输入字段 plot/)
+      const panel = () => tool.execute({
+        panels: [{ suffix: 'A', figure_type: 'flowchart', steps, blocks: [{ id: 'b', label: 'B' }] }],
+      }, exec)
+      await expect(panel()).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(panel()).rejects.toThrow(/面板 A：图型 flowchart 不使用输入字段 blocks/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('numerals 接受数字标号，非标量值报字段级 invalid_tool_input', async () => {
     const dir = tempDir()
     const outDir = join(dir, 'figs')
@@ -382,6 +425,31 @@ describe('generate_patent_figure tool', () => {
       expect(unknown.isError).toBe(true)
       // schema enum 在 execute 前拦截未知图型
       expect(text(unknown)).toContain('must be one of')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('面板构建失败时不提交标号分配', async () => {
+    const dir = tempDir()
+    let allocated = false
+    const tool = createGeneratePatentFigureTool({
+      render: okRenderer(dir).render,
+      outputDir: dir,
+      cwd: dir,
+      allocateNumerals: () => {
+        allocated = true
+        return Promise.reject(new Error('should not allocate'))
+      },
+    })
+    try {
+      await expect(tool.execute({
+        panels: [
+          { suffix: 'A', figure_type: 'flowchart', steps: [{ id: 'a', label: '开始', next: [] }] },
+          { suffix: 'B', figure_type: 'flowchart', steps: [] },
+        ],
+      }, exec)).rejects.toThrow(/附图内容校验失败（面板 B）：flowchart 需要 steps/)
+      expect(allocated).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1211,12 +1279,33 @@ describe('generate_patent_figure panels', () => {
       expect(result.isError).toBe(false)
       const value = valueOf(result) as {
         path: string
-        panels: { suffix: string; path: string }[]
+        panels: {
+          suffix: string
+          path: string
+          figureInputPath?: string
+          figureInputSha256?: string
+        }[]
         numeralMap: { numeral: string; label: string }[]
         figureDescription: string
         checkedSvgs?: { path: string; checkedSvgSha256: string }[]
       }
       expect(value.panels.map(p => p.path)).toEqual(['figs/fig1A.svg', 'figs/fig1B.svg'])
+      expect(value.panels.map(p => p.figureInputPath)).toEqual([
+        'figs/fig1A.figure-input.json',
+        'figs/fig1B.figure-input.json',
+      ])
+      // 面板输入路径必须在模型可见文本里，否则 build 工具拿不到每个面板的输入。
+      expect(text(result)).toContain('面板 A 正式 artifact 输入：figs/fig1A.figure-input.json')
+      expect(text(result)).toContain('面板 B 正式 artifact 输入：figs/fig1B.figure-input.json')
+      const panelInput = JSON.parse(readFileSync(join(outDir, 'fig1A.figure-input.json'), 'utf8')) as {
+        figure_number: number
+        panel_suffix: string
+        figure_type: string
+        blocks: { id: string }[]
+      }
+      expect(panelInput).toMatchObject({ figure_number: 1, panel_suffix: 'A', figure_type: 'block_diagram' })
+      expect(panelInput.blocks.map(block => block.id)).toEqual(['sensor', 'controller'])
+      expect(value.panels[0]?.figureInputSha256).toBe(sha256Hex(readFileSync(join(outDir, 'fig1A.figure-input.json'), 'utf8')))
       expect(value.path).toBe('figs/fig1A.svg')
       // 面板 SVG 与单图同源：每个面板都要留下渲染复核记录，部署级 failOnRenderFindings 才能生效。
       expect(value.checkedSvgs?.map(c => c.path)).toEqual([join(outDir, 'fig1A.svg'), join(outDir, 'fig1B.svg')])
@@ -1300,6 +1389,9 @@ describe('generate_patent_figure panels', () => {
       }, exec)).rejects.toThrow('顶层结构输入')
       await expect(tool.execute({ panels: [] }, exec)).rejects.toThrow('不能为空列表')
       await expect(tool.execute({ panels: [{ suffix: '../x', blocks: [{ id: 'a', label: 'A' }] }] }, exec)).rejects.toThrow('面板后缀')
+      await expect(tool.execute({
+        panels: [{ suffix: '1A', blocks: [{ id: 'a', label: 'A' }] }],
+      }, exec)).rejects.toThrow('必须以字母开头')
       await expect(tool.execute({
         panels: [
           { suffix: 'A', blocks: [{ id: 'a', label: 'A' }] },

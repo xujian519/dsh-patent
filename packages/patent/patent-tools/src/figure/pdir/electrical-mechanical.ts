@@ -544,7 +544,6 @@ function sectionAnnotations(
         : { kind: 'component', viewId, componentId },
       text: label.text,
       evidence: [],
-      anchorHintMm: { xMm: label.at[0], yMm: label.at[1] },
     })
   })
   cuttingMarks.forEach((mark, index) => {
@@ -556,7 +555,6 @@ function sectionAnnotations(
       target: { kind: 'figure', figureId },
       text: mark.id,
       evidence: [],
-      anchorHintMm: { xMm: (mark.from[0] + mark.to[0]) / 2, yMm: (mark.from[1] + mark.to[1]) / 2 },
     })
   })
   return annotations

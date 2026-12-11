@@ -8,6 +8,7 @@ import type {
   ComponentId,
   FigureId,
   PdirFigure,
+  PdirGeometry,
   PdirSemantic,
   RelationId,
   Shape,
@@ -31,6 +32,7 @@ import { buildPlotDiagram } from '../src/figure/plot-diagram.ts'
 import type { PlotDiagramInput } from '../src/figure/plot-diagram.ts'
 import { buildSectionDiagram } from '../src/figure/section-diagram.ts'
 import type { SectionDiagramInput } from '../src/figure/section-diagram.ts'
+import { textWidthMm } from '../src/figure/glyph-box.ts'
 import { buildSequenceDiagram } from '../src/figure/sequence-diagram.ts'
 import type { SequenceDiagramInput } from '../src/figure/sequence-diagram.ts'
 import { buildAppearanceViewSheet } from '../src/figure/appearance-view-sheet.ts'
@@ -394,6 +396,179 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
     expect(annotationElements.some(element => element.role === 'numeral')).toBe(true)
     expect(annotationElements.every(element => element.viewId === undefined)).toBe(true)
     expect(geometry.anchors).toHaveLength(sectionDiagram().parts.length)
+  })
+
+  it('剖视标号读取标注补丁的文字原点，重解后保持移动位置', () => {
+    const compiled = compiledFigure('mechanical.section', sectionJson())
+    const figure = compiled.figures[0]
+    if (figure === undefined) throw new Error('缺少剖视图')
+    const numeral = figure.annotations.find(annotation => annotation.kind === 'numeral')
+    if (numeral === undefined) throw new Error('缺少标号标注')
+    // 基准：标号直接画在视觉中心 [20, -6] 的图。
+    const moved = { ...sectionDiagram(), labels: [{ text: '3', at: [20, -6] as const, from: [5, 0] as const }] }
+    const reference = solveFigure(approvedPdir('mechanical.section', sectionJson(moved)), FIGURE_ID, SECTION_LAYOUT_PROVIDER).geometry
+    const referenceText = reference.elements.find(element =>
+      element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === '3')
+    if (referenceText?.shape.kind !== 'text') throw new Error('缺少基准标号文字')
+    const width = textWidthMm('3', 3.5)
+    const hinted = approve({
+      ...compiled,
+      figures: [{
+        ...figure,
+        annotations: figure.annotations.map(annotation => annotation.id === numeral.id
+          // 补丁落点是文字左基线；3.5 毫米字号的基线比视觉中心低 1.2 毫米。
+          ? { ...annotation, anchorHintMm: { xMm: 20 - width / 2, yMm: -6 + 1.2 } }
+          : annotation),
+      }],
+    })
+    const { geometry } = solveFigure(hinted, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    const text = geometry.elements.find(element =>
+      element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === '3')
+    if (text?.shape.kind !== 'text') throw new Error('缺少标号文字')
+    expect(text.shape.origin.xMm).toBeCloseTo(referenceText.shape.origin.xMm, 6)
+    expect(text.shape.origin.yMm).toBeCloseTo(referenceText.shape.origin.yMm, 6)
+  })
+
+  it('numeral 标注重排后，标号仍按文本匹配落点提示', () => {
+    const labels = [
+      { text: '3', at: [5, -6] as const, from: [5, 0] as const },
+      { text: '4', at: [25, -6] as const, from: [25, 0] as const },
+    ]
+    const compiled = compiledFigure('mechanical.section', sectionJson({ ...sectionDiagram(), labels }))
+    const figure = compiled.figures[0]
+    if (figure === undefined) throw new Error('缺少剖视图')
+    // 提示按文字左基线写入；'4' 的视觉中心仍在 [25, -6]。
+    const hint = { xMm: 25 - textWidthMm('4', 3.5) / 2, yMm: -6 + 1.2 }
+    const reference = solveFigure(
+      approvedPdir('mechanical.section', sectionJson({ ...sectionDiagram(), labels })),
+      FIGURE_ID,
+      SECTION_LAYOUT_PROVIDER,
+    ).geometry
+    const reordered = figure.annotations.filter(annotation => annotation.kind !== 'numeral')
+    const numerals = figure.annotations.filter(annotation => annotation.kind === 'numeral')
+    const hinted = approve({
+      ...compiled,
+      figures: [{
+        ...figure,
+        // 倒序排列 numeral 标注：按下标配对会把 '4' 的提示套到 '3' 上。
+        annotations: [
+          ...reordered,
+          ...[...numerals].reverse().map(annotation => annotation.text === '4'
+            ? { ...annotation, anchorHintMm: hint }
+            : annotation),
+        ],
+      }],
+    })
+    const { geometry } = solveFigure(hinted, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    const textOf = (target: PdirGeometry, value: string) => target.elements.find(element =>
+      element.owner.kind === 'annotation' && element.shape.kind === 'text' && element.shape.text === value)
+    const moved = textOf(geometry, '4')
+    const kept = textOf(geometry, '3')
+    const referenceMoved = textOf(reference, '4')
+    const referenceKept = textOf(reference, '3')
+    if (moved?.shape.kind !== 'text' || kept?.shape.kind !== 'text'
+      || referenceMoved?.shape.kind !== 'text' || referenceKept?.shape.kind !== 'text') {
+      throw new Error('缺少标号文字')
+    }
+    expect(moved.shape.origin).toEqual(referenceMoved.shape.origin)
+    expect(kept.shape.origin).toEqual(referenceKept.shape.origin)
+  })
+
+  it('闭合图元按实心遮挡，开放图元不遮挡', () => {
+    const componentB = brandString<ComponentId>('component:b')
+    const refs: LayoutRefs = {
+      figure: mapFigure(),
+      viewId: PRIMARY_VIEW,
+      componentIds: [COMPONENT_A, componentB],
+      relationIds: [],
+      annotationIds: [],
+    }
+    const anchor = { owner: { kind: 'component' as const, index: 0 }, x: 5, y: 5 }
+    const ownPrimitive: VectorPrimitive = {
+      kind: 'line', x1: 0, y1: 0, x2: 1, y2: 0, owner: { kind: 'component', index: 0 }, role: 'outline',
+    }
+    const visibility = (primitive: VectorPrimitive): string | undefined =>
+      toFigureLayout(layoutOf([ownPrimitive, primitive], [anchor]), refs).anchors[0]?.visibility
+    const ownedByB = { kind: 'component' as const, index: 1 }
+    expect(visibility({ kind: 'circle', cx: 5, cy: 5, r: 2, owner: ownedByB, role: 'outline' })).toBe('occluded')
+    expect(visibility({ kind: 'rect', x: 2, y: 2, width: 6, height: 6, owner: ownedByB, role: 'outline' })).toBe('occluded')
+    expect(visibility({
+      kind: 'polygon',
+      points: [{ x: 2, y: 2 }, { x: 8, y: 2 }, { x: 8, y: 8 }, { x: 2, y: 8 }],
+      owner: ownedByB,
+      role: 'outline',
+    })).toBe('occluded')
+    expect(visibility({
+      kind: 'group',
+      rotateDeg: 0,
+      cx: 0,
+      cy: 0,
+      children: [{ kind: 'circle', cx: 5, cy: 5, r: 2 }],
+      owner: ownedByB,
+      role: 'outline',
+    })).toBe('occluded')
+    expect(visibility({
+      kind: 'inline',
+      children: [{ kind: 'rect', x: 2, y: 2, width: 6, height: 6 }],
+      owner: ownedByB,
+      role: 'outline',
+    })).toBe('occluded')
+    expect(visibility({
+      kind: 'group',
+      rotateDeg: 0,
+      cx: 0,
+      cy: 0,
+      children: [{ kind: 'circle', cx: 0, cy: 0, r: 1 }],
+      owner: ownedByB,
+      role: 'outline',
+    })).toBe('visible')
+    expect(visibility({ kind: 'line', x1: 2, y1: 5, x2: 8, y2: 5, owner: ownedByB, role: 'edge' })).toBe('visible')
+    expect(visibility({ kind: 'path', d: 'M 2 2 L 8 8', owner: ownedByB, role: 'edge' })).toBe('visible')
+    expect(visibility({ kind: 'polyline', points: [{ x: 2, y: 5 }, { x: 8, y: 5 }], owner: ownedByB, role: 'edge' })).toBe('visible')
+    expect(visibility({ kind: 'text', x: 5, y: 5, text: 'x', extra: '', owner: ownedByB, role: 'numeral' })).toBe('visible')
+    expect(visibility({ kind: 'raw', svg: '<g/>', owner: ownedByB, role: 'outline' })).toBe('visible')
+    // 部件自己没有图元时无法被遮挡。
+    expect(toFigureLayout(layoutOf([
+      { kind: 'circle', cx: 5, cy: 5, r: 2, owner: ownedByB, role: 'outline' },
+    ], [anchor]), refs).anchors[0]?.visibility).toBe('visible')
+  })
+
+  it('锚点被后绘制的实心部件盖住时记 occluded', () => {
+    const compiled = compiledFigure('mechanical.section', sectionJson())
+    const figure = compiled.figures[0]
+    if (figure === undefined) throw new Error('缺少剖视图')
+    const layout: VectorLayout = {
+      widthMm: 100,
+      heightMm: 100,
+      labels: [],
+      primitives: [
+        {
+          kind: 'polygon',
+          points: [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 90 }, { x: 10, y: 90 }],
+          owner: { kind: 'component', index: 0 },
+          role: 'outline',
+        },
+        {
+          kind: 'polygon',
+          points: [{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 }],
+          owner: { kind: 'component', index: 1 },
+          role: 'outline',
+          extra: 'fill="black"',
+        },
+      ],
+      anchors: [
+        { owner: { kind: 'component', index: 0 }, x: 50, y: 50 },
+        { owner: { kind: 'component', index: 1 }, x: 30, y: 30 },
+      ],
+    }
+    const out = toFigureLayout(layout, {
+      figure,
+      viewId: primaryViewId(figure),
+      componentIds: figure.components,
+      relationIds: [],
+      annotationIds: [],
+    })
+    expect(out.anchors.map(anchor => anchor.visibility)).toEqual(['occluded', 'visible'])
   })
 
   it('剖视端子失败项随求解结果返回，而不是被丢弃', () => {

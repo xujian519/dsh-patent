@@ -59,7 +59,7 @@ function finding(rule: string, severity: 'error' | 'warning', message: string): 
 describe('patent-defect-eval corpus', () => {
   it('loads a self-consistent corpus, rule set and source scan', () => {
     expect(cases).toHaveLength(36)
-    expect(cases.reduce((total, item) => total + item.expected.length, 0)).toBe(30)
+    expect(cases.reduce((total, item) => total + item.expected.length, 0)).toBe(31)
     expect(validateCorpus(cases, rules)).toEqual([])
     expect(validateRuleSet(ROOT, rules)).toEqual([])
     expect(scanSpecRuleIds(ROOT)).toEqual(rules.specCheck)
@@ -101,7 +101,7 @@ describe('patent-defect-eval corpus', () => {
 
   it('scores the curated corpus without misses or false positives', () => {
     expect(score.problems).toEqual([])
-    expect(score.tp).toBe(30)
+    expect(score.tp).toBe(31)
     expect(score.fp).toBe(0)
     expect(score.fn).toBe(0)
     expect(score.unassessedExpectations).toBe(0)

@@ -416,8 +416,8 @@ describe('annotateSvgWithLeaderLines', () => {
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('扩边')
     // 节点右边缘（用户坐标 144）加 10pt 引线再加标号文本框越出 150pt 画布，向右扩 2pt 安全边距。
-    expect(declaredCanvas(svg)).toEqual({ minX: 0, minY: 0, width: 177.5, height: 60 })
-    expect(svg).toContain('width="177.5pt"')
+    expect(declaredCanvas(svg)).toEqual({ minX: 0, minY: 0, width: 179, height: 60 })
+    expect(svg).toContain('width="179pt"')
     expect(svg).toContain('height="60pt"')
     expect(numeralsInsideCanvas(svg)).toBe(true)
     expect(svg).toContain('<line x1="144" y1="28" x2="154" y2="28"')
@@ -429,9 +429,9 @@ describe('annotateSvgWithLeaderLines', () => {
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('扩边')
     expect(svg).toContain('<line x1="4" y1="28" x2="-6" y2="28"')
-    expect(declaredCanvas(svg)).toEqual({ minX: -29.5, minY: 0, width: 179.5, height: 60 })
-    expect(svg).toContain('viewBox="-29.5 0 179.5 60"')
-    expect(svg).toContain('width="179.5pt"')
+    expect(declaredCanvas(svg)).toEqual({ minX: -31, minY: 0, width: 181, height: 60 })
+    expect(svg).toContain('viewBox="-31 0 181 60"')
+    expect(svg).toContain('width="181pt"')
     expect(numeralsInsideCanvas(svg)).toBe(true)
   })
 

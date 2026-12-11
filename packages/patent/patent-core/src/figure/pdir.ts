@@ -179,7 +179,12 @@ export type Annotation = {
   readonly text?: string
   /** 文本、标号目标与辅助说明的依据；引线复用同组标号的那一项。 */
   readonly evidence: readonly EvidenceRef[]
-  /** 仅作兼容旧输入的定位提示；Solver 必须重新求解（ADR-003）。 */
+  /**
+   * 文字原点落点（毫米），Solver 重建布局时优先于载荷里的旧坐标。
+   *
+   * 只有标注补丁会写这个值；未移动的标注不携带它。它表示文字框的左基线，
+   * 不是视觉中心——读取它的布局（剖视图标号）按标号文本匹配，并把原点换算成中心。
+   */
   readonly anchorHintMm?: Point
 }
 

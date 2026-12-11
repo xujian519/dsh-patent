@@ -991,6 +991,29 @@ describe('输出路径锚定部署工作区根', () => {
     })
     expect(notApplicable['figure_consistency_scope']).toBe('not_applicable')
   })
+
+  it('spec-check handler 缺 numeral_table 时读取配置的标号表', async () => {
+    const numeralsPath = join(workspace(), 'figure-numerals.json')
+    writeFileSync(numeralsPath, JSON.stringify({
+      version: 1,
+      entries: [{
+        scope: 'case-1',
+        numerals: [{ componentId: 'housing', label: '壳体', numeral: '10' }],
+      }],
+    }))
+    await mount({ figureNumeralsFile: numeralsPath })
+    const handler = globalStageHandlerRegistry.lookup('spec-check')
+    if (handler === undefined) throw new Error('spec-check handler 未注册')
+    const checked = await handler.execute({
+      state: {
+        caseId: 'case-1',
+        specification: '## 具体实施方式\n所述壳体10固定。',
+        figure_analysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '10' }] }],
+      },
+    })
+    expect(checked['numeral_table']).toEqual([{ numeral: '10' }])
+    expect(checked['spec_check_warnings']).not.toContainEqual(expect.stringContaining('未找到与本案匹配'))
+  })
 })
 
 describe('figure capability wiring', () => {

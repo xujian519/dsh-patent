@@ -6,7 +6,13 @@
  * @module @deepseek-ai/dsh-patent-core/evidence/public-use
  */
 
-import { extractDateFromText, isPreciseDate, parseDateFlexible } from './date.ts'
+import {
+  extractDateFromText,
+  isBeforeReferenceDate,
+  isPreciseDate,
+  normalizeDeterminedDate,
+  parseDateFlexible,
+} from './date.ts'
 import { hasText } from './signals.ts'
 import type { EvidenceSpan } from './span.ts'
 import type { ElementResult, EvidenceExternalInputs, FourElementsResult } from './types.ts'
@@ -96,10 +102,11 @@ function isNegatedAt(snippet: string, start: number, window: number): boolean {
  * 要件只能由片段中的线索认定：未提及即 `met: false` 并说明缺什么，不推定满足；
  * 被片段否认的线索（如「未在中国境内销售」「未约定保密义务」）同样不按肯定认定。
  * @param span - 证据实体。
+ * @param referenceDate - 现有技术截止日（可空）；提供时时间要件同时比较该日期。
  * @returns 四要件检查结果。
  */
-export function evaluateFourElements(span: EvidenceSpan): FourElementsResult {
-  const timeElement = evaluatePublicUseTime(span)
+export function evaluateFourElements(span: EvidenceSpan, referenceDate?: string): FourElementsResult {
+  const timeElement = evaluatePublicUseTime(span, referenceDate)
   const placeElement = evaluatePublicUsePlace(span)
   const methodElement = evaluatePublicUseMethod(span)
   const accessibility = evaluatePublicUseAccessibility(span)
@@ -114,24 +121,24 @@ export function evaluateFourElements(span: EvidenceSpan): FourElementsResult {
   }
 }
 
-function evaluatePublicUseTime(span: EvidenceSpan): ElementResult {
+function evaluatePublicUseTime(span: EvidenceSpan, referenceDate: string | undefined): ElementResult {
   const version = span.docVersion
   if (version !== undefined && version !== '') {
     if (parseDateFlexible(version) === null) {
       // 主张日期不可解析时回退到片段文本提取，与 determinePublicUseDate 的 snippet 回退保持一致，
       // 避免日期已被认定但时间要件仍判缺失。
-      return timeFromSnippet(span, version)
+      return timeFromSnippet(span, version, referenceDate)
     }
-    if (isPreciseDate(version)) {
-      return { met: true, score: 0.9, detail: `使用公开日期为 ${version}，格式完整` }
-    }
-    return { met: true, score: 0.7, detail: `使用公开日期为 ${version}，精度不足，需补充具体日期` }
+    const result: ElementResult = isPreciseDate(version)
+      ? { met: true, score: 0.9, detail: `使用公开日期为 ${version}，格式完整` }
+      : { met: true, score: 0.7, detail: `使用公开日期为 ${version}，精度不足，需补充具体日期` }
+    return applyCutoff(result, normalizeDeterminedDate(version), referenceDate)
   }
-  return timeFromSnippet(span)
+  return timeFromSnippet(span, undefined, referenceDate)
 }
 
 /** 从证据片段文本提取使用公开日期；提取不到时按缺失或不可识别报告。 */
-function timeFromSnippet(span: EvidenceSpan, claimed?: string): ElementResult {
+function timeFromSnippet(span: EvidenceSpan, claimed: string | undefined, referenceDate: string | undefined): ElementResult {
   const extracted = extractDateFromText(span.snippet ?? '')
   if (extracted === '') {
     if (claimed !== undefined) {
@@ -139,7 +146,31 @@ function timeFromSnippet(span: EvidenceSpan, claimed?: string): ElementResult {
     }
     return { met: false, score: 0.25, detail: '未提供使用公开日期，无法判断是否在现有技术截止日之前' }
   }
-  return { met: true, score: 0.7, detail: `从证据片段推定使用公开日期为 ${extracted}，精度不足，需补充具体日期` }
+  return applyCutoff(
+    { met: true, score: 0.7, detail: `从证据片段推定使用公开日期为 ${extracted}，精度不足，需补充具体日期` },
+    normalizeDeterminedDate(extracted),
+    referenceDate,
+  )
+}
+
+/**
+ * 按现有技术截止日校正时间要件：未提供截止日时保持原判；不早于截止日时改判不满足，
+ * 早于截止日时在说明中补写构成现有技术。
+ * @param result - 仅按日期可得性给出的判定。
+ * @param determined - 已认定并规范化的使用公开日期。
+ * @param referenceDate - 现有技术截止日（可空）。
+ * @returns 校正后的时间要件判定。
+ */
+function applyCutoff(result: ElementResult, determined: string, referenceDate: string | undefined): ElementResult {
+  if (referenceDate === undefined || referenceDate === '') return result
+  if (isBeforeReferenceDate(determined, referenceDate)) {
+    return { ...result, detail: `${result.detail}；早于现有技术截止日 ${referenceDate}，构成现有技术` }
+  }
+  return {
+    met: false,
+    score: 0.1,
+    detail: `${result.detail}；不早于现有技术截止日 ${referenceDate}，不构成现有技术`,
+  }
 }
 
 function evaluatePublicUsePlace(span: EvidenceSpan): ElementResult {

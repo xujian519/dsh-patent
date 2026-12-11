@@ -283,30 +283,30 @@ export function determinePublicationDate(
     reliability: 'low',
     sourceType: 'inferred',
   }
-  if (claimedDate === undefined || claimedDate === '') {
-    if (urlStr === undefined || urlStr === '') return result
-    const wmDate = extractWaybackMachineDate(urlStr)
-    if (wmDate !== '') {
-      result.determined = wmDate
-      result.isPriorArt = isBeforeReferenceDate(wmDate, reference?.date)
+  const parsed = claimedDate === undefined || claimedDate === '' ? null : parseDateFlexible(claimedDate)
+  if (claimedDate !== undefined && claimedDate !== '' && parsed !== null) {
+    if (isPreciseDate(claimedDate)) {
+      result.determined = formatIsoDate(parsed)
+      result.reliability = 'high'
+      result.sourceType = 'exact_page_date'
+    } else {
+      result.determined = inferredMonthEnd(parsed)
       result.reliability = 'medium'
-      result.sourceType = 'wayback_machine'
+      result.sourceType = 'claimed_date'
     }
+    result.isPriorArt = isBeforeReferenceDate(result.determined, reference?.date)
     return result
   }
 
-  const parsed = parseDateFlexible(claimedDate)
-  if (parsed === null) return result
-  if (isPreciseDate(claimedDate)) {
-    result.determined = formatIsoDate(parsed)
-    result.reliability = 'high'
-    result.sourceType = 'exact_page_date'
-  } else {
-    result.determined = inferredMonthEnd(parsed)
-    result.reliability = 'medium'
-    result.sourceType = 'claimed_date'
-  }
-  result.isPriorArt = isBeforeReferenceDate(result.determined, reference?.date)
+  // 标注日期缺失或不可解析：回退 Wayback 存档日期。存档时间是页面在该时刻存在过的
+  // 独立证据，标注日期写成「未知」不影响它；`sourceDate` 仍保留原始标注。
+  if (urlStr === undefined || urlStr === '') return result
+  const wmDate = extractWaybackMachineDate(urlStr)
+  if (wmDate === '') return result
+  result.determined = wmDate
+  result.isPriorArt = isBeforeReferenceDate(wmDate, reference?.date)
+  result.reliability = 'medium'
+  result.sourceType = 'wayback_machine'
   return result
 }
 
@@ -322,6 +322,18 @@ export function isBeforeReferenceDate(pubDate: string | undefined, referenceDate
   const reference = parseDateFlexible(referenceDate)
   if (pub === null || reference === null) return false
   return pub.getTime() < reference.getTime()
+}
+
+/**
+ * 按日期认定口径规范化已认定的公开日：精确日期原样保留，月级日期推定到月末。
+ * 不可解析的输入原样返回，调用方按日期缺失处理。
+ * @param determined - 已认定的公开日。
+ * @returns 可与截止日比较的日期字符串。
+ */
+export function normalizeDeterminedDate(determined: string): string {
+  const parsed = parseDateFlexible(determined)
+  if (parsed === null || isPreciseDate(determined)) return determined
+  return inferredMonthEnd(parsed)
 }
 
 /**

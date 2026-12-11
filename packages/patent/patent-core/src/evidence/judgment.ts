@@ -195,7 +195,7 @@ export function evaluateTypeSpecific(
     }
     case 'public_use': {
       ts.dateDetermination = determinePublicUseDate(span, reference)
-      ts.fourElementsCheck = evaluateFourElements(span)
+      ts.fourElementsCheck = evaluateFourElements(span, reference?.date)
       ts.burdenDifficulty = assessBurdenDifficulty(ts.fourElementsCheck)
       ts.chainIntegrity = assessChainIntegrity(span, external, ts.fourElementsCheck)
       break

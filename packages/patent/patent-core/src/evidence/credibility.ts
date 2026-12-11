@@ -168,16 +168,46 @@ export function platformCategory(uri: string | undefined): string {
   return '社交/自媒体/未知'
 }
 
+/** 付费墙/注册制平台域名。 */
+const RESTRICTED_DOMAINS: readonly string[] = ['wsj.com', 'ft.com', 'nikkei.com', 'springer.com', 'elsevier.com']
+
+/** 内网主机后缀：这些主机上的页面不会对不特定公众开放。 */
+const PRIVATE_HOST_SUFFIXES: readonly string[] = ['.local', '.internal', '.intranet', '.lan', '.corp']
+
+/** 本机或私有网段主机。 */
+function isPrivateHost(hostname: string): boolean {
+  if (hostname === 'localhost' || hostname.endsWith('.localhost')) return true
+  if (PRIVATE_HOST_SUFFIXES.some(suffix => hostname.endsWith(suffix))) return true
+  const octets = hostname.split('.')
+  if (octets.length !== 4 || !octets.every(octet => /^\d{1,3}$/.test(octet))) return false
+  const first = Number(octets[0])
+  const second = Number(octets[1])
+  return first === 10 || first === 127 || (first === 192 && second === 168) || (first === 172 && second >= 16 && second <= 31)
+}
+
+/** 已归入分类表的平台域名（表内平台均对公众开放，付费墙另由 `RESTRICTED_DOMAINS` 排除）。 */
+function isClassifiedPlatform(hostname: string): boolean {
+  return (
+    isGovernmentDomain(hostname) ||
+    isAcademicDomain(hostname) ||
+    isAuthorityDomain(hostname) ||
+    isNewsMedia(hostname) ||
+    isContentPlatform(hostname) ||
+    isAggregator(hostname)
+  )
+}
+
 /**
- * 互联网公开意图：注册/付费墙平台标记为受限；URI 缺失或主机名无法解析时返回
- * `unknown`（未推定为公开），由调用方按需人工核实。
+ * 互联网公开意图：付费墙域与内网主机标记为受限；已归入平台分类的域名标记为公开；
+ * 其余域名与无法解析的 URI 返回 `unknown`（可解析的主机名不构成对公众开放的证据），
+ * 由调用方按需人工核实。
  * @param uri - 证据来源 URI（可空）。
  * @returns 'public'、'restricted' 或 'unknown'。
  */
 export function evaluatePublicIntent(uri: string | undefined): PublicIntent {
   const hostname = parseHostname(uri)
   if (hostname === undefined) return 'unknown'
-  const restrictedDomains = ['wsj.com', 'ft.com', 'nikkei.com', 'springer.com', 'elsevier.com']
-  if (restrictedDomains.some(d => hostname === d || hostname.endsWith(`.${d}`))) return 'restricted'
-  return 'public'
+  if (RESTRICTED_DOMAINS.some(d => hostname === d || hostname.endsWith(`.${d}`))) return 'restricted'
+  if (isPrivateHost(hostname)) return 'restricted'
+  return isClassifiedPlatform(hostname) ? 'public' : 'unknown'
 }

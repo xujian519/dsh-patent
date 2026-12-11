@@ -46,7 +46,7 @@ const PUBLIC_USE_CONDITIONS: Record<string, (fourElements: FourElementsResult) =
  */
 function evaluateCondition(name: string, ctx: ConditionContext): boolean | undefined {
   const publicUseCheck = PUBLIC_USE_CONDITIONS[name]
-  if (publicUseCheck !== undefined) return publicUseCheck(evaluateFourElements(ctx.span))
+  if (publicUseCheck !== undefined) return publicUseCheck(evaluateFourElements(ctx.span, ctx.reference?.date))
   switch (name) {
     case 'evidence_has_claim_refs':
       return (ctx.span.claimRefs?.length ?? 0) > 0

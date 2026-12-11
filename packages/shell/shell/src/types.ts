@@ -2,14 +2,26 @@
  * Execution types for the bash executor seam. Background job semantics belong
  * to `@deepseek-ai/dsh-jobs`; this seam exposes only process handles. The
  * managed-environment and captured-output vocabulary is owned by the
- * subprocess seam and re-exported so bash consumers keep one import root —
- * its types from here, its runtime `DSH_ENV_PREFIX` from the entry.
+ * subprocess seam and re-exported here so bash consumers keep one import
+ * root.
  * @module dsh-shell/types
  */
 
 import type { SandboxEnforcement, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { CollectedOutput, DshEnvironment, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 
+export { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-subprocess'
+
+/** Calling-contract dialect an executor implements. */
+export type ShellDialect = 'bash' | 'pwsh'
+
+/** Identity of the shell program a {@link ShellExecutor} runs commands through. */
+export interface ShellProgram {
+  /** Calling contract the executor honors. */
+  readonly dialect: ShellDialect
+  /** Executable name or configured path every command spawns. */
+  readonly executable: string
+}
 export type { CollectedOutput, DshEnvironment, DshEnvironmentKey, SubprocessOutputRead, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 
 /**

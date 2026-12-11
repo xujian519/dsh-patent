@@ -30,6 +30,7 @@ import type {
   FigureVerificationResult,
   LegacyDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   buildFigureDeliveryManifest,
   figureDeliveryManifestPath,
@@ -311,6 +312,7 @@ describe('build_patent_filing tool', () => {
     writeFileSync(figure, 'png')
     try {
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

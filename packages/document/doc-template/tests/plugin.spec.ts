@@ -15,6 +15,7 @@ import * as Pkg from '../src/index.ts'
 import { STYLED_TEMPLATE_VARIABLES, styledTemplateRoot } from './styled-template.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 let roots: string[] = []
 
@@ -33,6 +34,7 @@ async function tempDir(): Promise<string> {
 /** A context with the tool registry and a host filesystem, before the plugin is applied. */
 async function toolContext(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

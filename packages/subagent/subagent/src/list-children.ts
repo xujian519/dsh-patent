@@ -13,7 +13,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import type { SessionProjectionCache } from '@deepseek-ai/dsh-session-projection-cache'
 import type { SessionObservation, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type { SubagentListEntry } from './control-types.ts'
 import { SubagentError } from './error.ts'
@@ -44,7 +43,6 @@ type CorpusRecord = { readonly header: SessionHeader; readonly live: Session | u
 interface ListingRuntime {
   readonly projections: SessionProjectionRegistry
   readonly query: SessionQueryEngine
-  readonly cache: SessionProjectionCache | undefined
   readonly corpus: ReadonlyMap<SessionId, CorpusRecord>
   readonly subagentParents: ReadonlySet<SessionId>
 }
@@ -96,7 +94,7 @@ export async function listChildren(
  * continuable child below either is still discovered. Classification uses the
  * registered child identity projection; no Agent is loaded or resumed.
  * @see SubagentRuntime.listDescendants for the public cancellation and failure contract.
- * @param ctx - context carrying the session store, projection registry, and optional persistence/cache.
+ * @param ctx - context carrying the session store, projection registry, persistence, and query.
  * @param rootSessionId - session whose complete descendant tree is listed.
  * @param signal - caller-owned cancellation observed around every persistence read.
  * @param coldReadConcurrency - maximum concurrent cold observations; defaults to
@@ -170,10 +168,6 @@ async function prepareListing(
       'SUBAGENT_CONTROL_QUERY_UNAVAILABLE',
     )
   }
-  // Optional acceleration only: an absent cache service just means every
-  // cold candidate takes the authoritative preparation rung, so it carries
-  // no error code and no configuration check.
-  const cache = ctx.get('sessionProjectionCache')
   let records: Awaited<ReturnType<SessionQueryEngine['listSessions']>>
   try {
     records = await query.listSessions(signal)
@@ -198,7 +192,7 @@ async function prepareListing(
       subagentParents.add(record.header.parentSession)
     }
   }
-  return { projections, query, cache, corpus, subagentParents }
+  return { projections, query, corpus, subagentParents }
 }
 
 /** Resolve projection-backed rows for aligned candidates with bounded cold reads. */
@@ -208,7 +202,7 @@ async function resolveCandidateRows(
   coldReadConcurrency: number,
   signal: AbortSignal | undefined,
 ): Promise<(SubagentListEntry | undefined)[]> {
-  const { projections, query, cache, subagentParents } = listing
+  const { projections, query, subagentParents } = listing
   const rows: (SubagentListEntry | undefined)[] = Array.from({ length: candidates.length })
   const coldReads: { index: number; header: SessionHeader }[] = []
   candidates.forEach((candidate, index) => {
@@ -221,7 +215,7 @@ async function resolveCandidateRows(
     // creation window before the establishing provider appends its descriptor.
     let identity: SubagentIdentityProjection | null | undefined
     try {
-      identity = projections.snapshot(candidate.live, ['subagent']).values.subagent
+      identity = projections.getProjections(candidate.live, ['subagent']).values.subagent
     } catch {
       // A rejecting identity fold is deterministic data damage in this child;
       // contain it as one diagnostic instead of failing the whole listing.
@@ -243,7 +237,7 @@ async function resolveCandidateRows(
       async () => {
         for (let job = queue.shift(); job !== undefined; job = queue.shift()) {
           rows[job.index] = await resolveColdIdentity(
-            query, cache, job.header,
+            query, job.header,
             subagentParents.has(job.header.id), signal,
           )
         }
@@ -362,43 +356,19 @@ function compareCorpusRecords(a: CorpusRecord, b: CorpusRecord): number {
 }
 
 /**
- * Resolve one cold candidate down the remaining ladder: an unseeded durable
- * projection-cache row, otherwise one shared Session observation. An absent or transiently failed
- * observation is one `unavailable` row retried on the next listing; an observation
- * source naming another lifecycle, and a
- * settled log the fold cannot identify — or that makes any registered unit
- * throw — are final, so they report `corrupt`.
+ * Resolve one cold candidate through one shared Session observation. An absent
+ * or transiently failed observation is one `unavailable` row retried on the
+ * next listing; an observation source naming another lifecycle, and a settled
+ * log the fold cannot identify — or that makes any registered unit throw — are
+ * final, so they report `corrupt`.
  */
 async function resolveColdIdentity(
   query: SessionQueryEngine,
-  cache: SessionProjectionCache | undefined,
   header: SessionHeader,
   hasChildren: boolean,
   signal: AbortSignal | undefined,
 ): Promise<SubagentListEntry> {
   const childId = header.id
-  // A header deliberately exposes only whether a fork cut exists, not its
-  // integer. An unseeded lifecycle has the exact cut 0, so its cached
-  // descriptor is owned at every valid seq; a seeded lifecycle must read the
-  // body before an identity seq can be classified as inherited or owned.
-  if (cache !== undefined && !header.isSeeded) {
-    let cached: SubagentIdentityProjection | null | undefined
-    try {
-      cached = cache.cachedSnapshot(header, ['subagent'])?.values.subagent
-    } catch {
-      // Unlike the preparation fold below, a throwing cache read renders no
-      // verdict: the cache is derived data, so its damage (a poisoned stored
-      // row of ANY unit) silently falls through to the authoritative re-fold.
-      cached = undefined
-    }
-    // An unseeded child's descriptor is owned at every valid seq. Everything
-    // else falls through to preparation: an absent key and the `null`
-    // sentinel, whose verdict belongs to the authoritative re-fold, not to a
-    // derived row.
-    if (cached !== undefined && cached !== null) {
-      return childRow(childId, cached, 'inactive', hasChildren)
-    }
-  }
   assertListingNotCancelled(signal)
   let observation: SessionObservation
   try {

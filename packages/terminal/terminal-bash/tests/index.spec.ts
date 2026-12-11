@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
 import { describe, expect, it, vi } from 'vitest'
-import { createDetachedSession, createLiveSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { PassThrough } from 'node:stream'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -61,7 +61,7 @@ function config(): ResolvedConfig {
 
 async function agent(ctx: Context, cwd?: string): Promise<Agent> {
   const id = brandString<SessionId>('agent')
-  const session = createDetachedSession(id, undefined, {
+  const session = createDetachedSessionSync(id, undefined, {
     version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, ...cwd === undefined ? {} : { cwd },
   })
   return {
@@ -654,6 +654,7 @@ describe('BashTerminalBackend startup rollback', () => {
   it('rejects a pwsh bootstrap the caller cancels between retries', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(EmptySandbox)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: '/workspace' })

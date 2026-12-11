@@ -22,6 +22,7 @@ import type {
   LegalRegulationRecord,
 } from '../src/types.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const tempDirs: string[] = []
 const contexts: Context[] = []
@@ -91,6 +92,7 @@ const GUIDING_CASE: GuidingCaseRecord = {
 async function host(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -214,6 +216,7 @@ describe('legal_knowledge_search tool', () => {
   it('clamps the limit instead of returning unbounded results', async () => {
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

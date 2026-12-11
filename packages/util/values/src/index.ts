@@ -308,5 +308,6 @@ export class WeakMapWithValues<Key extends object, Value> {
   }
 }
 
+export { readBrowserModel, readBrowserUserAgent } from './browser-user-agent.ts'
 export { PartialArguments, type LengthReadOptions } from './partial-json.ts'
 export { toJsonValue } from './to-json-value.ts'

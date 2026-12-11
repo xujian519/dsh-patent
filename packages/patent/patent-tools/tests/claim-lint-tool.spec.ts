@@ -8,12 +8,14 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { asJsonArray, asJsonRecord, readJsonNumber, readJsonString } from '@deepseek-ai/dsh-patent-core'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createClaimLintTool } from '../src/tool/claim-lint.ts'
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

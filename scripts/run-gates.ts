@@ -464,9 +464,12 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('suppression-reasons', 'verify-suppression-reasons', { label: 'lint suppression reasons' }),
     pnpmScript('typescript-compiler', 'verify-typescript-compiler', { label: 'TypeScript compiler entry and versions' }),
     pnpmScript('plugin-record-callers', 'verify-plugin-record-callers', { label: 'plugin record callers' }),
+    pnpmScript('exec-host-functions', 'verify-exec-host-functions', { label: 'self-contained exec-host functions' }),
     pnpmScript('no-unknown-casts', 'verify-no-unknown-casts', { label: 'no new unknown casts' }),
+    pnpmScript('no-new-deprecated-api-uses', 'verify-no-new-deprecated-api-uses', { label: 'no new deprecated API uses' }),
     pnpmScript('no-nested-ternary', 'verify-no-nested-ternary', { label: 'no new nested conditionals' }),
     pnpmScript('empty-catch', 'verify-empty-catch', { label: 'no new silent catches' }),
+    pnpmScript('typed-errors', 'verify-typed-errors', { label: 'typed errors' }),
     pnpmScript('css-selectors', 'verify-css-selectors', { label: 'bucketed CSS selectors' }),
     pnpmScript('theme-attributes', 'verify-theme-attributes', { label: 'no theme attributes in feature plugins' }),
     pnpmScript('cordis-root', 'verify-cordis-root', { label: 'no new Cordis root reads' }),
@@ -1049,6 +1052,7 @@ function docSyncLeafGates(options: {
     pnpmScript('subsystem-pages', 'verify-subsystem-pages', { label: 'subsystem pages' }),
     pnpmScript('package-paths', 'verify-package-paths', { label: 'package paths' }),
     pnpmScript('tsconfig-paths', 'verify-tsconfig-paths', { label: 'tsconfig paths' }),
+    pnpmScript('sdk-preset-patches', 'verify-sdk-preset-patches', { label: 'SDK preset patches', quick: true }),
     pnpmScript('config-source-ownership', 'verify-config-source-ownership', { label: 'config source ownership' }),
     // These read the same declarative presets, role tables, and ledger as the
     // catalogs above; they are keyless and finish in seconds.

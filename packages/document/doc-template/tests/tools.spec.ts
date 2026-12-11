@@ -27,6 +27,7 @@ import { createListDocTemplatesTool } from '../src/tool/list-doc-templates.ts'
 import { createRenderDocTemplateTool } from '../src/tool/render-doc-template.ts'
 import { STYLED_TEMPLATE_VARIABLES, styledTemplateRoot } from './styled-template.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 let roots: string[] = []
 
@@ -48,6 +49,7 @@ function storeOf(templateDirs: readonly string[] = [templatesDirectory()]) {
 /** A host registering both tools. */
 async function host(templateDirs?: readonly string[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

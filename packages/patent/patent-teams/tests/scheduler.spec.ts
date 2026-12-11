@@ -2,7 +2,7 @@
 // task dispatch with rollback) and the member status observer. Real team state
 // files under temp directories; ctx.agents / ctx.subagents are stubs.
 import { Context } from '@deepseek-ai/cordis'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { existsSync } from 'node:fs'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -39,7 +39,7 @@ async function tmpWorkspace(): Promise<string> {
 function fakeAgent(id: string, cwd: string, status: 'idle' | 'running' = 'idle'): Agent {
   return {
     id: SessionId(id),
-    session: createDetachedSession(SessionId(id), [], {
+    session: createDetachedSessionSync(SessionId(id), [], {
       version: SESSION_FORMAT_VERSION,
       id: SessionId(id),
       createdAt: Date.now(),
@@ -555,7 +555,7 @@ describe('member status observer', () => {
     }))
     const cwdless = {
       ...fakeAgent('member-1', cwd),
-      session: createDetachedSession(SessionId('member-1'), [], {
+      session: createDetachedSessionSync(SessionId('member-1'), [], {
         version: SESSION_FORMAT_VERSION,
         id: SessionId('member-1'),
         createdAt: Date.now(),

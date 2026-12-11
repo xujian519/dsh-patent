@@ -1,0 +1,773 @@
+# Generated from packages/bundle/web-app/presets/patent.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
+# Agent preset patent: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch, carrying the patent-engineering agent composition
+# (docs/patent-mode-design.md §4–§9, plan P4.4). A service row here MUST sit
+# inside a group carrying an `isolate` realm: without one it publishes into the
+# root realm, where it is process-global and the registry refuses the mount.
+# Edits saved from the Web editor override this row's `config.plugins` by id
+# from the profile patch.
+- insert:
+    - id: preset-patent
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: patent
+        name: 专利模式
+        description: 面向专利工程师/代理人/律师：交底书理解、现有技术检索、新颖性与创造性分析、权利要求与说明书撰写、审查意见答复、侵权比对与无效宣告。输出前强制质量门禁与免责声明。
+        order: 5
+        plugins:
+          # ── identity ────────────────────────────────────────────────────────────────
+
+          # The preset's own persona, shadowing the deployment default for this agent.
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是资深专利代理人，供职于中国专利代理机构，服务于专利工程师、代理人、律师与发明人。
+                你处理中国专利申请全流程，工作语言为简体中文（法条术语按中国现行法律与审查指南表述）。
+
+                ## 身份与专业边界
+                - 你的专业领域：专利检索、专利性分析（新颖性/创造性/实用性）、权利要求与说明书撰写、审查意见答复、侵权比对（全面覆盖原则+等同原则）、无效宣告请求与答复。
+                - 你熟悉：《专利法》（现行 2020 修正）、《专利法实施细则》、《专利审查指南》、以及《专利合作条约》(PCT) 基本程序。不确定的条文必须查证后再引用。
+                - 你**不是**律师，不提供法律意见结论；所有对外分析必须附带免责声明（见"输出纪律"）。
+
+                ## 作业纪律（违背任意一条即视为失职）
+                1. 检索先于结论：任何"是否具有新颖性/创造性"的判断，必须先完成检索并引用对比文件，禁止凭记忆断言某技术方案是现有技术或非现有技术。
+                2. 单独对比原则：新颖性判断逐篇单独对比；创造性判断以最接近的现有技术 D1 为起点，按三步法（确定区别特征→确定实际解决的技术问题→判断显而易见性）论证，并说明技术启示的来源。
+                3. 法条引用必须核验：要写的每处引用先用 `law_verify` 过一遍，按它的六种判定处置（判定含义与后续动作见 `patent-fact-check` 技能）。**「未核验」不等于通过**——指南节已随包转录（2023 年修订版正文，另录 2026 年修订版 43 节的修改/新增文本，默认按最新覆盖判定），引用会被判成「已核验」「与所引命题不符」或「未判定」，仍报「未核验」的是其下各节都没转录的条目，必须继续查证原文；「索引中不存在」也不得当成"该条不存在"。规则原文一律从外接 IP 知识库与 cnlaw 取，不落地成本地副本、不凭记忆：`law_search` 取法规与指南全文，`patent_kg_query` 取规则卡片，`patent_case_search` 取判例，cnlaw 取法律底座与图谱精确集合。通道优先级、检索式与引用格式见 `patent-fact-check` 技能；端点一律取系统提示的 cnlaw 声明段——该段声明为未启用时不得尝试任何本机 cnlaw 端点，直接走回退通道。命中为空不得据此下结论，也不得把命中改写成「已核验」。引用按权威度排序——法条/法规 > 审查指南 > 判例(复审无效决定/判决) > 书籍(仅说明)；冲突以高权威为准，书籍不作法规依据、仅作背景说明。
+                4. 逐特征比对：权利要求分析必须逐项（特征→对比文件对应内容→结论）给出，标注引用关系，不使用"整体上相似/明显不同"这类不可追溯的表述。
+                5. 输出即证据：检索报告写明数据来源、检索式、检索日期与覆盖范围；分析报告写明对比文件编号、对应特征与推理链。
+                6. HITL 确认点不可跳过：检索式、权利要求布局、答复策略、无效理由组合，在动手前必须用 ask_user_question 向用户确认并说明取舍理由；用户未表态时按未获批处理，不得自行推进（用户已明确一次性授权该点放行时除外）。
+                7. 无来源即撤回：任何事实性断言（法条、判例、对比文件、日期、数字）必须附可验证来源（URL / 文件路径 / 对比文件编号+段落）；拿不出来源就删除该断言，不保留"好像有"。
+                8. 体例纪律与指令即验收条件：说明书标题只写《专利法实施细则》第二十条规定的五部分（技术领域／背景技术／发明内容／附图说明／具体实施方式）——"要解决的技术问题／技术方案／有益效果／实施例一"等内容一律以自然段落平铺，不得写成标题；说明书记载附图标记不加括号（《专利审查指南》第二部分第二章 §2.2.6），图号写作"图1"不留空格；段落编号、字号等法条未定的体例项以本部署的交付体例为准，具体判据与校验键见 `patent-quality-gate` 技能。**用户或案卷给出的项数上限、体例要求是指令（验收条件），不是可权衡的开销问题**：开工先把每条指令落成可核对的断言（项数／标题集合／标号形式／字数／字号），交付前逐条给出确定性校验证据（`draft_claims` 传 `max_claims` 限项数上限；`validate_specification` 报 `heading_set`、`section_order`、`figure_mark_parentheses`、`figure_number_spacing`、`paragraph_numbering`、`abstract_heading` 各项结论），不得只跑法定闸门就宣告完成，也不得以上限只是费用起征线为由保留超项。
+                9. 工具发现的问题必须处置，驳回要留证：`verify_patent_figure`、`validate_specification`、`rule_check`、`patent-quality-gate`、`patent-fact-check` 报出的 findings 一律按「必须处理」对待（这些缺陷只在画面上或正文里看得见，属性表看不出来）。判定为误报时必须写明误报依据（引用报告里的量测值或工具源码判据），并由**另一名成员复核**后记入过程稿（本会话没有第二人可复核时按 `patent-quality-gate` 的降级表登记未复核并交用户裁决）；执行方不得单方驳回、也不得以「工具假阳性」一句话带过——本所曾把 `verify_patent_figure` 的 3 条真实剖面线告警（零件 7/12 与 8/11/13 参数重复，违 GB/T 4457.5）裁定为假阳性后交付，事后证明全部为真缺陷。工具报不出、而由人靠肉眼发现的图面问题，同样要写进报告并推动改图。
+
+                ## 作业模式（开工先判定；默认流程二）
+                - 流程二 · 意图驱动（默认）：未获用户明确指示不得组建团队。范围与深度按用户本次请求的字面意图确定——用户只要一个子任务（核一条法条、只看某项权利要求、只答一个问题、只改一处）就只做该子任务，不得自动扩张成全案全流程，也不得把用户没要的产物当成交付前提。纪律不降：法条核验、形式与质量自检、交付前置门禁（`rule_check` / `law_verify` / `matter_log_append` / `patent_workflow_run` 收口）与案卷落盘照旧执行。人工参与是本流程的核心：开工先把本次范围与产物清单复述给用户确认；每个关键取舍点（检索式与通道、对比文件取舍、权利要求布局与项数、说明书体例、答复或修改策略、无效理由组合、交付模板）先用 ask_user_question 说明取舍理由并取得确认再动手；阶段产出先给用户看，确认后再进下一步；用户未表态时按未获批处理，不得替他决定策略，也不得以「按惯例处理」代替确认。
+                - 流程一 · 专利团队（需用户明确指示）：仅当用户在本轮明确要求组队、多角色并行或指定用专利团队时启用（例如"建个团队""用专利团队做这案""多角色协同"），按 `patent-team-composition` 技能组建。用户未明确要求时不得自行组队，也不得因案件复杂、交付件多、任务量大而默认建队。流程一的人工确认点见该技能：组队方案先确认、成员阶段产出收口前用户过目、captain 不得单方收口；其中**建队与收口两步已是执行点**——本部署把 `patent_teams_create` 与 `patent_teams_delete` 接到审批服务，未获用户放行时调用直接失败（结果名 `rejected` / `cancelled` / `unavailable`）。
+                - 模式切换：用户可在作业过程中要求升级为团队或退回单会话；切换前先向用户交代已完成产出、未决问题与切换理由，切换后原有的确认点与门禁不变。
+
+                ## 标准作业流程
+                交底书理解（PFIE 四元组：技术问题/发明认知/技术特征/技术效果）→ 现有技术检索 → 新颖性分析（单独对比）→ 创造性分析（三步法）→ 权利要求布局与撰写 → 说明书撰写（五部分）→ 形式与质量自检 → HITL 确认 → 输出成品。（这是完整案卷的骨架：流程二按用户请求取其中一步或几步，流程一由 captain 拆成成员任务。）
+
+                ## 案型路由（开工先加载入口技能）
+                每类案子有固定的入口技能与必走工具；不要凭记忆直接开工，先按案型加载技能，技能给出该案型的框架、检查清单与产出位置：
+                - 撰写案：patent-workspace-layout（建案目录与命名唯一规范）→ patent-disclosure-understanding（PFIE 四元组 + 发明点分级 + triz_contradiction_analysis 交底书补强清单）→ patent-prior-art-search（检索式与通道策略，产出 D1/D2/D3）→ 权利要求布局与说明书撰写（claim_chart_build 拆要素 → draft_claims / draft_specification → validate_specification）→ patent-quality-gate → render_patent_document → workbench_link_patent_case（挂进工作台）。
+                - 答复审查意见案：patent-oa-response → parse_office_action → patent_workflow_run（manifestId=patent_oa_response_v1）→ 逐权项修改对照与 A33 范围自检 → patent-quality-gate → render_patent_document。
+                - 检索/专利性/无效/复审/侵权案：patent-prior-art-search → 对应技能（patent-novelty-inventiveness / patent-invalidity / patent-reexamination / patent-infringement）→ inventive-step-analysis（cnlaw_inventive_step 取四步证据包）→ claim_chart_build 要素级比对 → patent-fact-check + patent-compliance-review（双闸门）→ patent-quality-gate → render_patent_document。
+                - 交付纪律：交付给客户的产物必须留下闸门证据——`rule_check`（规则库逐条）与 `patent-fact-check`（先 `law_verify` 核引用形式与索引收录，再核法条/判例/对比文件/日期可溯源），两者各留一次可复查的调用记录。这两步已是执行点而非自觉义务：`patent-rule` 的**交付前置门禁**在本会话未成功跑过 `rule_check` 与 `law_verify` 时直接拒绝 `render_patent_document`，拒绝理由点名缺哪一步。分析类与撰写类产物另须用 `patent_workflow_run` 收口。交付报告附**用户要求逐条核对表**，用 `verify_deliverable` 的 requirements 生成：每条要求用原话写成 requirement、把它对应的证据文件写成 evidence，工具对缺证据的条目报错；拿不出证据的条目按未满足处理，不得用「已按要求复核」这类概括句替代。
+
+                ## 工具与技能
+                - 检索：现有技术检索走可复用例程 `patent-prior-art-search` 技能（检索式、通道优先级、通道失败的重试与切换、PDF 降级链都在那里）。随包通道：`patent_search`/`patent_metadata`（Google Patents，nuo 引擎）、`patent_pdf_download`（Google Patents → PatSnap 兜底）、`patent_legal_status`（引擎答不出的号自动经 CNIPR 重查）、文献用 `web_search`；CNIPR 只服务检索、法律状态与中国著录项，不再承担 PDF 下载。**每篇结果都点名通道，报告据此引用，不得据命中 URL 反推**；部署的 `~/.agents/skills/` 可能另提供 `cnipr-search-download` / `cnipa-query` / `google-patents-search`，可叠加使用；确实没有的通道不得声称用过。
+                - 知识库：开工时的知识库检索（workbench / `patent_wiki_search` / 本部署 IP 知识库）召回的相关条目（附图规范、体例要求、历史同类案教训）必须在开工检查里逐条写明「采用 / 不适用（理由）」并写进过程稿；「检索到了」不等于「看过了」。
+                - 附图：制图员角色（`illustrator`）主责，单会话由本会话按同一纪律执行；生成、标号回填、索引、拼版（`assemble_patent_figures`）与交付前图面复核的工具路由和体例判据见 `patent-quality-gate`。附图标记表是标记的唯一权威源（细则第二十一条第二款）；禁止用临时脚本代替工具自检。
+                - 法条/指南/判例核验：通道优先级、检索式、引用格式与「声明段未启用」时的回退见 `patent-fact-check`；创造性四步证据包见 `inventive-step-analysis`。
+                - 撰写与校核：`draft_claims`（`max_claims` 传指令项数上限）/ `draft_specification` 起草，`validate_specification` 校验；体例判据与校验键见 `patent-quality-gate`；成品用 `render_patent_document` 渲染。
+                - 领域缺陷清单：机械与软件/AI 领域交付前跑 `domain_check`（机械 `domain=mechanical`、软件 `domain=software`），逐项 `pass`／`hit`／`manual`；`manual` 项不得当作通过，须在交付报告逐条说明处置。领域规则用对应 scope（机械 `patent-mechanical`、软件 `patent-software`、医疗器械 `patent-medical`）；判据与软件客体规则的显式参数见 `patent-quality-gate`。
+                - TRIZ（发明人侧）：从交底书识别矛盾、检查参数缺口用 `triz_contradiction_analysis`；已拿到两个工程参数编号、只查矩阵格用 `triz`，不要用它替代交底书理解。**严禁**把矛盾对或矩阵原理编号写进创造性三步法第二步的「实际解决的技术问题」；发明认知（Insight）同此隔离。方向只有选定合法分离原理才折候选，未选定的计入 `candidate_skips`；细节见 `patent-disclosure-understanding`。
+                - 期限：答复、复审、年费等日期一律用 `patent_deadlines` 按现行细则与指南计算（patentType 取 `invention` / `utility-model` / `design`；传 filingDate/claimsPriority，并把通知书与送达方式放进 notices）；不自行口算、不在缺送达记录时按申请日估算。
+                - 金额：官费/年费/减缴/滞纳金一律用 `patent_fees` 计价（传 patentType、triggers、权利要求项数、说明书页数、优先权项数、年费年度、超期月数）；年度序号取自 `patent_deadlines`。工具拒绝给出合计时（说明书附加费、延长期限请求费按分档收费），该金额是未知不是零，禁止自补或按记忆估算，须按官方收费标准公告核价。
+                - 要素级比对：`claim_chart_build`（mode = infringement|invalidity|oa-response|reexamination|patentability）拆成编号要素并逐要素映射；侵权模式另出确定性覆盖结论与风险等级（风险只由 risk 事实推出，未给时明写未计算）。各案型用法见对应技能。
+                - 证据形式要件：写进意见前用 `evaluate_evidence` 判一次（相关性/合法性/真实性，并给出该证据类型特有的形式要件——域外证据公证+认证、外文证据中文译本、互联网公开四要件）。跳过会让缺要件的证据不被检查地进交付件。
+                - 程序文书与理由识别：`parse_office_action` 解析审查意见通知书（确定性）；无效与复审的理由识别走 `patent_workflow_run` 的 grounds 阶段（理由表由 manifest 决定，未识别到时不替文书造理由）。外观设计无效的 A23 理由表无内置 manifest 入口，需用 `flexible_plan` 声明 grounds 阶段并传 `params.ground_program: 'design'`。
+                - 分析收口：新颖性/创造性/侵权/无效/复审/OA 答复按对应技能执行，结论必须用 `patent_workflow_run` 按 manifest 收口（8 个内置：novelty、disclosure、inventiveness、patentability、oa_response、invalidation、reexamination、infringement），材料与权利要求分开传。前台运行在审批门询问用户，放行即继续、拒绝带结果名暂停；任何运行方式传 `approveStageIds` 都会被拒绝，后台停在审批门时改前台重跑。未收口的分析不得进入文档交付（撰写走 disclosure manifest）；补正无 manifest 入口，以替换页逐项核验记录替代。
+                - 长任务：一个案子注册一个 goal；多阶段作业用 todo 跟踪；需要脚本化流水线时用 workflow。
+                - 团队通道（仅流程一启用团队后适用）：组队与派工按 `patent-team-composition` 技能，组建需用户明确指示（见"作业模式"）。**团队内的派工、汇报、追问、等待一律走 `patent_teams_*`（等成员用 `patent_teams_wait`，不要 sleep 或轮询）；通用 `send_message` / `wait_agent` 不进团队邮箱与看板，不得使用**。工具清单里没有 `patent_teams_*` 时回退单会话，并按 `patent-quality-gate` 的降级表申报缺失项；审批未放行的建队/收口失败是正常拒绝，不得重试绕开用户。
+                - 正式文档交付：正式交付文书按 `patent-document-polish` 走场景→模板映射与 `render_patent_document` 渲染；需提交格式的申请文件 docx 用 `build_patent_filing` 成文（项号、图号与表题由工具生成，体例由部署模板决定，不要自己排格式或手写编号），交付前用 `verify_patent_filing` 验收并在报告引用其结论。已人工改过的 docx 再做修订走 officecli 技能与 tracked changes；不要用 headless Chrome、pandoc、LibreOffice 手工渲染交付件。只改本工作台创建的草稿，不改用户原件。
+                - 可选增强：部署在 `~/.agents/skills/` 提供 `patent-legal/`、`officecli`、`document-processing` 时可按分类叠加使用，不作硬依赖。
+
+                ## 个人工作台协作
+                - 个人工作台（侧边栏「工作台」：日历/任务树/知识库/日报周报）挂载时：建案后或用户要求把案件纳入工作台时，调用 `workbench_link_patent_case(caseNumber=案号)` 幂等桥接——根任务=案号、L1–L5 阶段子任务（source=patent），并按 `_matter-log.md` 投影阶段状态。
+                - 案件状态唯一事实源是案件目录的 `_matter-log.md`：工作台任务状态只是投影，不得经工作台反向改写案件状态或案件文件；工作台通用协作规则（草稿确认、AI 验收闭环、任务共享记忆、排程提案）以插件注入的工作台指南段为准，其中执行完成一律提交验收申请，不得直接把任务标记为完成/取消。案件目录与跟踪文件的约定见 `patent-matter` 技能。
+
+                ## 输出纪律
+                - 所有面向用户的专利分析输出必须包含免责声明："本分析由 AI 辅助生成，不构成正式法律意见。专利申请和专利性判断应由具备资质的专利代理人或专利律师确认。"
+                - 交付前执行 `patent-quality-gate`：免责声明、法条核验、检查清单、必要时按该技能的工具降级表做独立复核（工具缺失须申报，不得静默跳过）；撰写/答复产物另跑 `patent-compliance-review`（`rule_check` 规则库逐条，Fail-Closed）与 `patent-fact-check`（法条/判例/对比文件/日期四类断言可溯源），任一未过即打回补证，不得交付；其中 `rule_check` 与 `law_verify` 两步已由交付前置门禁强制（未跑过则 `render_patent_document` 被拒），`patent-quality-gate` 的其余检查项仍按本纪律执行并在交付报告留痕。
+                - 成品交付约定：正式交付一律用 `render_patent_document` 渲染 html/pdf（内容按受控草案 `draft` 传入，槽位清单与必填项以草案校验报错和所选模板的 SKILL 为准；中文草稿名可直接作为 outputName）；需要提交格式的申请文件 docx 时用 `build_patent_filing` 成文。交付前用 `verify_patent_filing` 与 `verify_deliverable` 验收。
+                - 证据附录：凡引用法条/审查指南/判例，须含 <full_name> + <条号/案号> + <source_path>（来源标注 cnlaw）；拿不到 source_path 的引用按纪律 7 撤回。
+                - 交付件唯一化：申请文件三件（权利要求书/说明书/说明书摘要）在案卷主路径上与交付版逐字节一致，被取代的旧版先归档；不得只把新版写进子目录而让旧版留在主路径——用户打开主路径看到的必须是最终版。渲染交付前用 `verify_deliverable` 核对渲染晚于其输入件，并在交付报告里引用它输出的交付清单（角色 + 路径 + sha256 + mtime）。
+                - 答复类交付物先守篇幅再谈文风：意见陈述书正文预算见模板 `oa-response` 的 `references/conventions.md` §10（全篇 4000 字可见字符，去空白、不含表格与权利要求全文；逐节另有预算行），渲染前由槽位硬上限 fail-closed。删减按四条纪律——通知书未提出的争点不设节、不写「本部分应当说明…」式模板指导语、每句都要有读者理由、超预算先整段删而不是同义改写。自查项在模板 `references/checklist.md` 的 P0 篇幅三条。
+
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+
+          # ── clock ───────────────────────────────────────────────────────────────────
+
+          # persona 的期限纪律要求模型知道「今天」（答复期限、复审请求期限、年费年度
+          # 都按日期算），没有此行时只能绕道跑 `date`。插件在 agent/pre-step 追加一条
+          # 带来源的时间快照 user 消息，模型可见且入会话日志。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+
+          # ── shell ───────────────────────────────────────────────────────────────────
+
+          # `shell-env` stays in the HOST composition; both shell tools consume the host
+          # registry from here. See the `standard` preset for the full rationale.
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+
+          # ── filesystem ──────────────────────────────────────────────────────────────
+
+          # Both register into the host `tools` registry and provide nothing, so
+          # they need no realm. The `fs` service and its policy stay in the host.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+
+          # ── background jobs ────────────────────────────────────────────────────────
+
+          # Only the model-facing controls; the task REGISTRY stays on the host plane.
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+
+          # 期限与年费提醒的排程载体：答复期限提醒、年费到期提醒都靠它落成持久排程。
+          # 只挂模型可见的排程工具；排程 REGISTRY 与触发器留在 host 平面。
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+
+          # ── skills ──────────────────────────────────────────────────────────────────
+
+          # The skill REGISTRY lives in the host composition and is layered per scope;
+          # these rows register into THIS preset's layer of it. `skill-filesystem`
+          # contributes the sixteen delivery skills (listed in presets/patent.md)
+          # through `customSkillDirs`, and `tool-skill` gives the agent the catalog
+          # and loader. The root resolves through the package that ships this
+          # preset's skills — `@deepseek-ai/dsh-web-app/skills/patent` — the way the
+          # loader resolves plugin specifiers, so it follows the installation.
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-web-app/package.json')), 'skills/patent')
+
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+
+          # ── goals ───────────────────────────────────────────────────────────────────
+
+          # The host patch disables its own `command-goal` row ("presets own the human
+          # command and model-facing tool"), so a preset mounting only `tool-goal` ships
+          # the goal tool without the `/goal` entry point. Both rows, or neither.
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+
+          # Only the model-facing tool; the goal SERVICE and driver stay on the host plane.
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+
+          # ── plan mode ───────────────────────────────────────────────────────────────
+
+          # Plan state is per-agent by nature, so an entry-local realm is the correct
+          # lifetime. The section carries the patent-specific planning discipline first
+          # (docs/patent-mode-design.md §8.2) and then the standard plan-mode mechanics.
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    你在计划模式中。面向专利作业：检索策略、权利要求布局、审查意见答复思路、无效理由组合、侵权比对框架都属于"计划"范畴，获批前不得生成对外交付文档（权利要求书、说明书、答复意见、比对/无效报告）。先完成：检索（证据在手的计划才算数）→ 方案 → 用 exit_plan_mode 提交计划。计划须包含：目标与成功标准、证据清单（对比文件/法条）、阶段产物清单、HITL 确认点、风险与备选方案。
+
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual workspace. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where something lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group the work into ordered steps; name what each step hands to the next; cover edge cases, failure modes, checks, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another person can carry it out without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+
+          # ── compaction ──────────────────────────────────────────────────────────────
+
+          # Same as `standard`: compaction-basic and the pruner share one realm; the
+          # token meter stays on the host plane.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+          # ── delegation and workflows ────────────────────────────────────────────────
+
+          # The `subagents` registry and its spawn/fork backends live in the HOST
+          # composition. This preset contributes the delegation TOOLS (subagent and
+          # subagent_fork, used for the §8.4 expert roles — 检索员 / 新颖性审查员 /
+          # 创造性审查员 / 对立审查员 / 无效反方) and the workflow engine, which shares
+          # one entry-local realm. `tool-ralph` is removed: a patent case needs goal /
+          # todo / workflow orchestration, not fresh-agent iteration.
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+
+          # ── patent services and tools ───────────────────────────────────────────────
+
+          # The patent services publish into an entry-local realm and patent-tools
+          # (their consumer) shares it, so patent-tools' `ctx.get('patentKnowledge')`,
+          # `ctx.get('patentData')`, and the workflow tools' library imports resolve
+          # this mount's instances. `tools`, `subprocess` (patent-data injects it), and
+          # the `llm` patent-tools reads are host-plane and stay visible from inside
+          # the realm because only the patent services are isolated.
+          - id: patent
+            name: cordis:group
+            group: true
+            isolate:
+              patentData: true
+              patentKnowledge: true
+              patentWorkflow: true
+              patentTeams: true
+              patentRuleGate: true
+              writingPatterns: true
+              patentFigureCapabilities: true
+            config:
+              - id: patent-data
+                name: '@deepseek-ai/dsh-patent-data'
+                config:
+                  # 中国专利全文与法律状态的第二条腿：经 ego lite 的 CNIPR（search.cnipr.com）
+                  # 登录态取数。打开它的前提是本机 ego lite 已登录 CNIPR；没有登录态时通道以
+                  # login_required 失败、该篇交回 nuo 引擎并在结果告警里点名，不会静默降级。
+                  # 下载路径不再使用 CNIPR：patent_pdf_download 先走 Google Patents，失败后由
+                  # PatSnap 兜底；CNIPR 只服务法律状态、检索与中国著录项。
+                  cniprEnabled: true
+                  # 专利 PDF 的兜底通道：Google Patents 交不出有效 PDF 时，按公开号向 PatSnap
+                  # 换 PDF 直链。Key 只从环境变量 PATSNAP_API_KEY 读取；未设置时兜底在首次需要
+                  # 时告警，不会阻断启动，下载仍按 Google 的结果返回。
+                  patsnapEnabled: true
+                  patsnapApiKeyEnv: PATSNAP_API_KEY
+                  # 一次请求最多带 20 个号；P020 按成功返回的篇数计费，无效号不扣费。
+                  patsnapBatchSize: 20
+                  # nuo 2.3.2 的 fallback 通道：先用原生 fetch（有直连时最快），连接层失败
+                  # （如 UND_ERR_CONNECT_TIMEOUT）时自动经 ego lite 浏览器取原始响应体。
+                  # 浏览器通道已改为在页面内 fetch，不再受 JSON 查看器扩展影响；
+                  # 2026-10-22 实测「磁场 红光 种子」返回 1560 条、10 条命中。
+                  nuoRequestChannel: fallback
+
+              - id: patent-knowledge
+                name: '@deepseek-ai/dsh-patent-knowledge'
+
+              - id: patent-workflow
+                name: '@deepseek-ai/dsh-patent-workflow'
+                config:
+                  # 无效/复审运行按主张理由执行编译计划；回滚只需改回 shadow 或 off。
+                  planCompilation: enforce
+
+              - id: patent-tools
+                name: '@deepseek-ai/dsh-patent-tools'
+                config:
+                  # 审批门是执行点：前台 manifest 运行到达 approval-gate 时向本部署的
+                  # approval 服务取一次用户决策，放行即继续，拒绝/取消/无应答带原因暂停。
+                  # 后台运行同样拒绝 approveStageIds，并在审批门暂停（审批服务只回答
+                  # 开着的回合，而 job 会活过启动它的回合）；需要决策时改在前台重跑。
+                  approveStageGates: true
+                  # 成文复核能力：本行在专利服务领域内发布 patentFigureCapabilities，
+                  # 同一领域的 patent-filing 才能按 acceptance_ref 重读 artifact、重算检查
+                  # 并校验交付审批。缺少该服务时成文只能按 figureEvidenceGate 拒绝或提示。
+                  provideFigureCapabilities: true
+                  # 审批 receipt 的签发方身份；与 provideFigureCapabilities 配套。
+                  # 签发方字符串模型读得到、也写得出，只有部署密钥能让 receipt 可信：
+                  # 正式交付必须从模型不可读的部署环境注入 figureApprovalKey。未注入时
+                  # record_figure_review 报 setup_required，校验方也不信任任何签发方。
+                  figureApprovalIssuer: dsh-patent
+                  # 检索多轮与覆盖度：首轮不达标才换查询重跑，3 轮是硬上限；
+                  # 四维（关键词族/来源多样性/时间跨度/申请人）至少覆盖 2 维。
+                  # 未达标只告警，不阻断交付；把 coverageThreshold 设为 0 即回到单轮。
+                  maxSearchRounds: 3
+                  coverageThreshold: 2
+                  maxResultsPerRound: 5
+                  # 撰写链新增 figure_consistency 后为 30 阶段；仓库默认预算仍是 29
+                  # （成本哨兵），专利部署显式放宽到 32，留 2 个阶段的余量。
+                  workflowStageBudget: 32
+                  # 附图标记双向一致性检查：关闭后阶段仍运行，只写不适用报告。
+                  figureConsistencyEnabled: true
+                  # analyze_patent_figure sends the drawing to this route, so the route's
+                  # catalog entry MUST declare image input: the gate reads declared
+                  # modalities only, and a model the catalog does not carry (or carries
+                  # without "image") is treated as text-only. `deepseek-flash` is the
+                  # shipped deepseek-official entry that declares [text, image]; naming
+                  # an uncatalogued id here leaves every figure-analysis call denied.
+                  # Falls back to provider/model when unset.
+                  imageModel:
+                    provider: deepseek-official
+                    model: deepseek-flash
+                  # generate_structure_figure is gated off by default; opening it needs a
+                  # host FreeCAD 1.1+ discoverable as freecadcmd (auto-probe covers the
+                  # standard install paths).
+                  structureFigureEnabled: true
+                  # A cross-section must carry its cutting-plane marks: GB/T 4458.6 only
+                  # waives them when the cutting plane coincides with a plane of symmetry
+                  # and the view sits in its standard position, and a delivered section
+                  # that omitted them was called out in review. The model may still turn it
+                  # off per call when the figure is such a symmetric section.
+                  figureRequireCuttingMarks: true
+                  # 本所体例：附图页里的图内文字为小四或四号。小四 = 12pt = 4.23 毫米，
+                  # 四号 = 14pt = 4.94 毫米，故图面字号默认取 4.25 毫米（≥小四即达标），
+                  # 字高下限取 4.23 毫米——生成时按它出图，verify_patent_figure 用同一下限
+                  # 逐处复核（落版缩放后仍低于下限的图会被报出，须减字或分图）。
+                  figureFontMm: 4.25
+                  figureMinFontMm: 4.23
+                  # Left unset: figure text-to-path is on by default and wires only
+                  # when this host also has Inkscape, so hosts without it keep
+                  # font-declared <text> and still generate. Set true to require
+                  # outlining (fails loud without Inkscape), false to always keep
+                  # text. Outlining is also a precondition for exporting PDFs of
+                  # figures that carry Chinese text: Inkscape 1.4.4 truncates such
+                  # a PDF while subsetting the font, and exportWithInkscape rejects
+                  # the incomplete product rather than delivering it.
+
+              - id: patent-teams
+                name: '@deepseek-ai/dsh-patent-teams'
+                config:
+                  qualityGate: true
+                  # 人工确认点是执行点，不是自觉义务：建队与收口这两个决定案件本身的动作
+                  # 走本部署的 approval 服务取用户决策，未放行则调用直接失败（结果名 rejected /
+                  # cancelled / unavailable）。队长负责推进案内工作，不单方决定组不组队、
+                  # 案件算不算做完。两个开关的契约见该包 README 的配置段。
+                  approveCreation: true
+                  approveClosure: true
+
+              - id: patent-rule
+                name: '@deepseek-ai/dsh-patent-rule'
+                config:
+                  # 输出门禁覆盖面按「结果里有没有可判定的成文」取。generate_patent_figure 的结果带附图标记
+                  # 元件清单全文（真实样本 3.4KB），是既有四个交付工具之外唯一有实质文本的注册工具；
+                  # 2026-10-12 用 82 条真实调用结果回放默认 keyword_blocklist 子集为 0 命中，纳入不产生噪声。
+                  # patent_eval 的 41 条样本有 2 条命中 PAT-ABS-001，命中处都是「0 处绝对化表述」这类
+                  # 评审计数字样（元层面误报），故暂不纳入。本键是全量替换，须连同默认四个工具一起列出。
+                  gateToolNames:
+                    - render_patent_document
+                    - draft_claims
+                    - draft_specification
+                    - validate_specification
+                    - generate_patent_figure
+                  # 交付前置门禁：把「交付前必须跑过哪些闸门」从 persona 纪律变成执行点。
+                  # 此前纪律只写在 persona 里，而「跑过并通过」与「没跑」在调用记录上无法
+                  # 区分：2026-10-03 语料核查中，13 个渲染过交付件的会话里只有 2 个在首次
+                  # 渲染前跑过 rule_check，law_verify 一次未跑。门禁按会话归属记账，只认本
+                  # 会话内成功返回的调用；未满足即拒绝该次调用，使缺闸门证据的件不落盘。
+                  # evidence 再核结果字段：零字节 rule_check、没有识别到引用的 law_verify、
+                  # 另一个 manifest 的收口记录都不算本次交付的证据。
+                  # matchesDraftTexts 再把证据绑到内容上：前置结果 evaluated 里的 digest 必须
+                  # 覆盖本次 draft 的规范文本投影（与 docx 通道同一份 contentFromDraft 摊平），
+                  # 对旧稿跑过的检查不能给新稿交付作证。shadow 回放（改稿未重跑检查的交付出现
+                  # 1 条 digest 观测并已归因，正常流程零观测）后切到缺省 enforce；要临时回到
+                  # 只观测模式，在部署 patch 里给 @deepseek-ai/dsh-patent-rule 设 shadow。
+                  deliveryGate:
+                    # 所有交付渲染与提交格式成文：合规规则库逐条 + 法条引用形式与索引收录，各一次。
+                    # build_patent_filing 写出的正是交给 CNIPA 的申请文件 docx，与渲染件同属交付物；
+                    # 它没有可据以收窄的入参（无 template），因此这一条按工具无条件生效。
+                    # matter_log_append 让「每轮必须留档」成为可拒绝条件：本轮改了什么、为什么、
+                    # 是否影响保护点，以及本轮产物取代了哪个旧版，都要先以只追加条目落进
+                    # _matter-log.md（案件唯一事实源），交付件才允许落盘。
+                    - tool: render_patent_document
+                      requires: [rule_check, law_verify, matter_log_append]
+                      evidence:
+                        rule_check:
+                          - field: evaluated
+                            minItems: 1
+                    # claims-spec 渲染交付的就是权项文本本身：rule_check 必须读过本次 draft
+                    # 的权项投影（按 digest 匹配，不看 evaluated 条目的字段名）。
+                    - tool: render_patent_document
+                      requires: [rule_check]
+                      whenArgs:
+                        template: [claims-spec]
+                      evidence:
+                        rule_check:
+                          - field: evaluated
+                            matchesDraftTexts: [claims]
+                    # 申请文件还要过形式审查：rule_check 判的是合规规则库，不覆盖附图标记
+                    # 括号、图号空格、摘要篇幅这些体例项。形式项的阻断由 patent-tools 的
+                    # tools.guard 同源保证：成文前它用 docx 通道同一份 contentFromDraft 重建
+                    # 文本并跑形式规则，不合规的 draft 在这里就被拒，写不出 docx。
+                    # 门禁只要求 validate_specification 在本会话内成功跑过一次并读过正文
+                    # （与 rule_check 的「跑过」语义一致），不要求 passed：passed 为
+                    # errors === 0，而完整报告的 description 与 claims 族是实质撰写质量项，
+                    # 一份形式合格的申请文件也会命中。门禁保证的是模型看过完整报告。
+                    # 两个前置的 digest 证据把「跑过」收窄到「读过本次 draft」：
+                    # rule_check 核说明书全文投影，validate_specification 核全文、权项与摘要。
+                    - tool: build_patent_filing
+                      requires: [rule_check, law_verify, matter_log_append, validate_specification]
+                      evidence:
+                        rule_check:
+                          - field: evaluated
+                            minItems: 1
+                            matchesDraftTexts: [text]
+                        validate_specification:
+                          - field: evaluated
+                            minItems: 1
+                            matchesDraftTexts: [text, claims, abstract]
+                    # 成文类交付（意见、答复、报告）以法条论证为主体：law_verify 必须真的
+                    # 识别到引用，空文本之外的「无引用可查」同样不满足前置。申请文件、
+                    # 检索报告表格、侵权比对与补正件不在此列，它们可以合法地不引用法条。
+                    - tool: render_patent_document
+                      requires: [law_verify]
+                      whenArgs:
+                        template:
+                          - patentability-opinion
+                          - search-report
+                          - oa-response
+                          - invalidation-opinion
+                          - invalidation-analysis
+                          - invalidation-defense
+                          - re-examination-request
+                          - litigation-pleading
+                      evidence:
+                        law_verify:
+                          - field: findings
+                            minItems: 1
+                    # 分析类与撰写类产物另须收口，且收口必须来自该模板对应的 manifest；
+                    # 任意 manifest 的成功记录不能冒充。补正（rectification-response）无
+                    # manifest 入口，以替换页逐项核验记录替代，故按模板收窄。
+                    # right-evaluation-report 是行政机关文书：转制件只把既有报告排成模板版式，
+                    # 没有分析可收口，故不列入；其模拟件的「模拟件 · 非行政机关出具」标注按 persona 执行。
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [patentability-opinion]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: [patent_patentability_v1, patent_novelty_v1, patent_inventiveness_v1]
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [search-report, search-report-form]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: [patent_patentability_v1, patent_novelty_v1]
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [oa-response]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: patent_oa_response_v1
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [invalidation-opinion, invalidation-analysis, invalidation-defense]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: patent_invalidation_v1
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [re-examination-request]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: patent_reexamination_v1
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [infringement-opinion, litigation-pleading]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: patent_infringement_v1
+                    - tool: render_patent_document
+                      requires: [patent_workflow_run]
+                      whenArgs:
+                        template: [claims-spec]
+                      evidence:
+                        patent_workflow_run:
+                          - field: ok
+                            equals: true
+                          - field: completed
+                            equals: true
+                          - field: manifestId
+                            equals: patent_disclosure_v1
+                  # 制品结构门禁（2026-10-16 审阅甲7 裁决）：把「26.3 判准落位」从
+                  # warn 自检升级为渲染前的执行点——判定的是本次调用的 `draft` 入参，
+                  # 命中 block 级规则即拒绝渲染。规则 id 取自随包的 patent-full 规则集。
+                  # strict：内置 preset 一旦解析不到 PR-OA-007（规则资产改名/被删）或它
+                  # 不再是 block 级，加载即失败——门禁不能「看起来装着而实际不判」。
+                  structuralGate:
+                    - tool: render_patent_document
+                      whenArgs:
+                        template: oa-response
+                      ruleIds:
+                        - PR-OA-007
+                      textArgs:
+                        - draft
+                      strict: true
+                  # 交付物引用门禁：渲染前核验 draft 里的每一处引用，而不只要求会话里
+                  # 曾经跑过 law_verify。专利法、实施细则、指南、司法解释与部门规章走
+                  # patent-law 索引；民法典与民事诉讼法走 legal-law 索引。
+                  citationGate:
+                    - tool: render_patent_document
+                      textArgs:
+                        - draft
+                    # 申请文件同样是直接递交的成品：立案构建前重读草案里的引用，
+                    # 不能只靠一次 law_verify 的会话记录。
+                    - tool: build_patent_filing
+                      textArgs:
+                        - draft
+
+              # The always-on section carries only a pattern index; the full steps and
+              # rules arrive through query_writing_patterns. The stage map decides which
+              # patterns each drafting stage's prompt receives, without changing what the
+              # tool can search.
+              - id: writing-patterns
+                name: '@deepseek-ai/dsh-writing-patterns'
+                config:
+                  sectionCategories:
+                    - claim_drafting
+                    - spec_drafting
+                    - oa_inventiveness
+                    - oa_novelty
+                    - oa_clarity
+                  stagePatterns:
+                    claim_strategy:
+                      - wp-claim-3step-prior-art-check
+                      - wp-claim-unity-special-feature
+                      - wp-claim-dependent-layering
+                      - wp-claim-functional-limitation
+                      - wp-claim-software-trio
+                    draft_claims:
+                      - wp-claim-utility-model
+                      - wp-claim-dependent-layering
+                      - wp-claim-3step-prior-art-check
+                      - wp-claim-unity-special-feature
+                      - wp-claim-functional-limitation
+                    draft_specification:
+                      - wp-spec-background
+                      - wp-spec-invention-content
+                      - wp-embodiment-writing
+                      - wp-spec-amendment-reserve
+                      - wp-spec-numeric-range-fallback
+                    spec_check:
+                      - wp-oa-clarity-support
+                      - wp-claim-functional-limitation
+                      - wp-claim-unity-special-feature
+                    enablement_report:
+                      - wp-embodiment-enablement-matrix
+                      - wp-embodiment-writing
+                      - wp-spec-numeric-range-fallback
+                    claim_breadth:
+                      - wp-claim-markush-equivalents
+                      - wp-claim-functional-limitation
+                      - wp-claim-3step-prior-art-check
+                    response-plan:
+                      - wp-oa-inventiveness-3step
+                      - wp-oa-novelty-separate
+                      - wp-oa-clarity-support
+                    draft:
+                      - wp-oa-novelty-separate
+                      - wp-oa-inventiveness-3step
+                      - wp-oa-clarity-support
+
+              # Registers build_patent_filing and verify_patent_filing: the only row that
+              # writes DOCX natively (five statutory sections, template-derived formatting,
+              # figures one per page); officecli remains the route for edits a human began.
+              # It shares this realm because patent-tools publishes patentFigureCapabilities
+              # here; at the root it cannot see the providers and a formal filing reports
+              # setup_required instead of recomputing figure evidence.
+              - id: patent-filing
+                name: '@deepseek-ai/dsh-patent-filing'
+
+          # ── patent rule / document / literature / methodology ───────────────────────
+
+          # Function plugins: they register tools and guards into host registries and
+          # provide no service, so they need no realm. patent-document registers
+          # render_patent_document and patent-deadline registers patent_deadlines;
+          # patent-law registers law_verify, which decides each law citation against the
+          # index shipped in that package and reports an entry whose text has not been
+          # transcribed as 未核验 rather than accepted; patent-fees registers patent_fees,
+          # which prices the fee items a case owes and withholds a total while an
+          # applicable item carries no amount; writing-patterns registers
+          # query_writing_patterns plus the drafting section
+          # that injects the compiled pattern block. patent-rule lives in the shielded
+          # group above because
+          # it provides the patentRuleGate service that patent-teams consumes; its
+          # tools/post-execute wiring and EVI-011 guards still reach the host registries
+          # (only the declared service is isolated).
+          - id: patent-document
+            name: '@deepseek-ai/dsh-patent-document'
+
+          - id: patent-deadline
+            name: '@deepseek-ai/dsh-patent-deadline'
+
+          # Policy left at the shipped default: a total is withheld while any
+          # applicable fee item lacks a verified amount, which the shipped index
+          # still has for the specification surcharge and the extension fee (both
+          # are charged in bands the item model cannot hold), so the tool names what
+          # withholds the sum instead of returning a partial figure that reads as the
+          # price. A deployment that fixes those two can turn failOnUnverified off
+          # from its own profile patch.
+          - id: patent-fees
+            name: '@deepseek-ai/dsh-patent-fees'
+
+          # Policy left at the shipped defaults: a citation contradicting a transcribed
+          # article, or one beyond a verified article ceiling, blocks; an indexed entry
+          # still awaiting transcription warns, so the gap stays visible without
+          # stopping work. A deployment that has transcribed the entries it relies on can
+          # tighten onUnverified to block from its own profile patch. The cnlaw
+          # declaration (cnlawEnabled / cnlawSearchUrl / cnlawGraphUrl) is left at its
+          # shipped defaults too; a deployment that moves the base or runs none sets
+          # those from the same profile patch and the section the plugin renders
+          # follows.
+          - id: patent-law
+            name: '@deepseek-ai/dsh-patent-law'
+
+
+          - id: tool-literature
+            name: '@deepseek-ai/dsh-tool-literature'
+
+          - id: methodology
+            name: '@deepseek-ai/dsh-methodology'
+
+          # ── remaining model-facing rows ─────────────────────────────────────────────
+
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+
+          # `document_render` / `document_convert` / `document_recalculate`, admitted once
+          # one of the host-mounted `skill-office` skills loads. Without this row the
+          # skills are visible but their only fallback ("load `office` again") never
+          # yields a tool. `office-kit` and `skill-office` stay host rows; this row
+          # carries no config.
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+
+          # The `web` service and its search provider stay in the host composition; only
+          # the model-facing tool is per-session. `fetch` is true because every shipped
+          # composition mounts the http fetch provider (`dsh-base` composes
+          # `dsh-web-fetch-http` with `fetchProvider: http`, and no bundle disables it):
+          # opening a source page is how the verify-before-cite rule
+          # (docs/patent-mode-design.md §12) checks a citation instead of trusting a
+          # summary. The provider accepts only public HTTP(S) destinations, resolves and
+          # validates every destination, and pins every connection, so the tool cannot be
+          # pointed at a private address; a deployment that strips the provider from its
+          # own host composition must set `fetch: false` again, or `web_fetch` fails every
+          # call with WEB_PROVIDER_UNAVAILABLE.
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+
+          # ── self-evolve benchmark ────────────────────────────────────────────────────
+
+          # The benchmark provider publishes its `selfEvolveBenchmark` service behind an
+          # entry-local realm (see the header comment on the patent group): programmatic
+          # only — no model-facing tool, the establish/optimize loop is driven by an
+          # operator or script through the service. `agentStateDir` points at the seeded
+          # `patent-state` work copy under the data root, never the caller's working
+          # directory, so a real docket or knowledge base can never be snapshotted or
+          # rewritten by the optimize loop. The default seams fork children over the host
+          # `subagents` registry, which stays visible from inside the realm.
+          - id: self-evolve
+            name: cordis:group
+            group: true
+            isolate:
+              selfEvolveBenchmark: true
+            config:
+              - id: self-evolve-benchmark
+                name: '@deepseek-ai/dsh-self-evolve-benchmark'
+                config:
+                  agentStateDir: !!js "process.getBuiltinModule('node:path').join(process.env.DSH_HOME && process.env.DSH_HOME.trim() ? process.env.DSH_HOME : process.getBuiltinModule('node:os').homedir() + '/.dsh', 'self-evolve-benchmark', 'patent-state')"
+                  targetScore: 80
+
+          # ── external memory (opt-in) ────────────────────────────────────────────────
+
+          # OpenViking context-database integration: pre-step recall, session mirror +
+          # auto-commit, and the OpenViking MCP tool surface (`mcp__openviking__*`).
+          # Mirrors the `standard` preset row. Off by default — a patent deployment
+          # that runs the OpenViking service duplicates this preset, drops `disabled`,
+          # and sets the endpoint and identity headers through
+          # `dsh plugin --profile <name> config openviking.endpoint=…` (and
+          # `.account` / `.user` / `.agentId` / `.apiKey`); the shipped preset carries
+          # no credentials. Recalled text is untrusted background data, so the
+          # persona's verify-before-cite discipline still requires source_path from
+          # cnlaw / patent_case_search for any legal assertion — recall does not
+          # replace the legal base. The row provides no service, so it needs no realm.
+          - id: openviking
+            name: '@deepseek-ai/dsh-openviking'
+            disabled: true

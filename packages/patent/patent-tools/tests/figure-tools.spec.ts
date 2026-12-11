@@ -24,11 +24,13 @@ import type { SearchPatentFigureOutput } from '../src/tool/search-patent-figure.
 import type { FigureIndexEntry } from '../src/figure/index-store.ts'
 import { PatentToolError } from '../src/error.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

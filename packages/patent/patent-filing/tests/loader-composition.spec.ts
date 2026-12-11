@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Context as CordisContext } from '@deepseek-ai/cordis'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
@@ -277,6 +278,7 @@ async function boot(options: BootOptions = {}): Promise<Context> {
   await writeFile(configPath, rows.join('\n'))
 
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   context = ctx
   ctx.provide('subprocess', fakeSubprocess((spec: SubprocessSpawnSpec) => {
     const argv = argvOf(spec)

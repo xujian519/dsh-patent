@@ -259,6 +259,10 @@ describe('resolution work budget', () => {
     [316, 2786, 880_376],
     [317, 2786, 883_162],
     [320, 2836, 907_520],
+    [340, 3320, 1_128_800],
+    [341, 3332, 1_136_212],
+    [377, 3740, 1_409_980],
+    [377, 3744, 1_411_488],
     [391, 3978, 1_555_398],
   ])('accepts the measured dual-release graph with %i packages and %i edges', (packages, edges, units) => {
     expect(assertResolutionWorkBudget({ dshPackagesPerVersion: packages, checkedDshEdges: edges }))

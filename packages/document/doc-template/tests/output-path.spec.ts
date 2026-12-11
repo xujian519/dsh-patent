@@ -28,6 +28,7 @@ import { createTemplateStore } from '../src/store.ts'
 import { listDocTemplates } from '../src/tool/list-doc-templates.ts'
 import type { RenderDocTemplateOutput } from '../src/tool/render-doc-template.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const DOCX_LIMITS: ZipReadLimits = { maxArchiveEntries: 10_000, maxUncompressedBytes: 64 * 1024 * 1024 }
 
@@ -65,6 +66,7 @@ function variablesFor(template: string): Record<string, string> {
 /** A context with the tool registry, the host filesystem at `cwd`, and both document plugins. */
 async function mounted(cwd: string): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

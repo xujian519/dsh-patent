@@ -12,6 +12,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import type { StructuralGateEntry } from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   renderGateUnavailableDenial,
   structuralGateUnresolved,
@@ -397,6 +398,7 @@ describe('structural gate apply', () => {
 
   async function mounted(textArgs: string[], strict: boolean): Promise<Context> {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -411,6 +413,7 @@ describe('structural gate apply', () => {
 
   it('strict textArgs 与已注册工具的入参不一致时加载失败', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -464,6 +467,7 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -535,6 +539,7 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('strict 声明无法解析时插件加载失败，而不是带着未装上的门禁继续跑', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -547,6 +552,7 @@ describe('tools/pre-execute 制品结构门禁', () => {
 
   it('未知规则 id、未知门禁检查族与「缺失即违规」族都告警但不阻塞挂载', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

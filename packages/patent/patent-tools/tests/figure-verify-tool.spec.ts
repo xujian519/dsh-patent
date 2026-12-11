@@ -21,6 +21,7 @@ import {
 } from '../src/figure/artifact.ts'
 import { parseFigureAcceptanceJson } from '../src/figure/acceptance.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -36,6 +37,7 @@ async function ctxWith(
   approvals?: () => ApprovalReceiptVerifier | undefined,
 ): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -245,6 +247,7 @@ describe('verify_patent_figure 量测缺省', () => {
       const file = join(dir, 'abs.svg')
       writeFileSync(file, svg('<text x="10" y="10" font-size="3.5" text-anchor="middle" fill="#000000" stroke="none">1</text>'))
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -284,6 +287,7 @@ describe('generate_patent_figure → verify_patent_figure 联合复核', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const outDir = join(dir, 'figs')
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -399,6 +403,7 @@ describe('verify_patent_figure 标号净距', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const outDir = join(dir, 'figs')
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -518,6 +523,7 @@ describe('verify_patent_figure 字高下限', () => {
   it('部署内控下限（deps.minFontMm）在模型未传参时生效，模型传参覆盖它', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

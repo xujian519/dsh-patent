@@ -8,9 +8,11 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { LegalEvidenceEngine } from '../src/engine.ts'
 import { createEvaluateLegalEvidenceTool, type EvaluateLegalEvidenceOutput } from '../src/tool/evaluate-evidence.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function host(engine?: LegalEvidenceEngine): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

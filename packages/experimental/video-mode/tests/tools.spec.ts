@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -19,7 +20,7 @@ import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
-import { unsupportedInbox, unsupportedModel, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { unsupportedInbox, unsupportedModel, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import VideoMode, {
@@ -58,6 +59,7 @@ let agentId = 0
 /** Boot a fresh tool-composition context in the shared workspace. */
 async function boot(config: MediaRuntimeConfig = {}): Promise<Context> {
   const created = new Context()
+  await created.plugin(MemorySessionDataService)
   await created.plugin(SystemPrompt).await()
   await created.plugin(ToolsService).await()
   await created.plugin(LocalFileSystem, { cwd: root }).await()
@@ -85,7 +87,7 @@ async function agentOf(created: Context): Promise<Agent> {
   const value: Agent = {
     id,
     options: {},
-    session: createDetachedSession(id),
+    session: createDetachedSessionSync(id),
     model: unsupportedModel(),
     inbox: unsupportedInbox(),
     status: 'idle',
@@ -581,6 +583,7 @@ describe('working directory fallbacks', () => {
     expect(init.results[0]?.result.isError).toBe(false)
 
     const bare = new Context()
+    await bare.plugin(MemorySessionDataService)
     await bare.plugin(SessionProjectionRegistry).await()
     await bare.plugin(SystemPrompt).await()
     await bare.plugin(ToolsService).await()

@@ -4,6 +4,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import type { CachedPromptSection, PromptCache, PromptCacheKey } from '@deepseek-ai/dsh-system-prompt/prompt-cache'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** In-memory PromptCache stub: records calls and serves exact-key entries. */
 class StubCache implements PromptCache {
@@ -39,6 +40,7 @@ class StubCache implements PromptCache {
 describe('SystemPrompt stable-prefix cache', () => {
   it('evaluates a stable static prefix once across two assembles', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -56,6 +58,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('skips a function provider declared stable after the first assembly', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -78,6 +81,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('re-evaluates a function provider that does not declare stable', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -100,6 +104,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('serves the cached prefix across variable value changes', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -123,6 +128,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('invalidating the scope forces re-evaluation', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -148,6 +154,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('restores a cached complete section as the sole prompt section', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -173,6 +180,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('keeps registered variable values out of the signature', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -194,6 +202,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('degrades to the normal assembly path when the cache read throws', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const failing = new StubCache()
@@ -219,6 +228,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('degrades to the normal assembly path when the cache write throws', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const failing = new StubCache()
@@ -244,6 +254,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('caches only the contiguous stable prefix, excluding later unstable sections', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
     const cache = new StubCache()
@@ -264,6 +275,7 @@ describe('SystemPrompt stable-prefix cache', () => {
 
   it('behaves unchanged when no cache strategy is mounted', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are p.' })
 

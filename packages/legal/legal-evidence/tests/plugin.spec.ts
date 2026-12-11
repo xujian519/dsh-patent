@@ -7,6 +7,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as Pkg from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -26,6 +27,7 @@ function rulesDir(content: string): string {
 /** Install the plugin over a fresh tool runtime. */
 async function install(config: Pkg.Config = {}) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -44,6 +46,7 @@ describe('@deepseek-ai/dsh-legal-evidence plugin surface', () => {
 
   it('fails loud when the configured rules directory has no rules file', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -54,6 +57,7 @@ describe('@deepseek-ai/dsh-legal-evidence plugin surface', () => {
 
   it('fails loud when the rules file cannot be parsed', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

@@ -4,6 +4,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as Pkg from '../src/index.ts'
 
 /** The schema defaults, so mounts receive a complete validated Config. */
@@ -21,6 +22,7 @@ function config(overrides: Partial<Pkg.Config> = {}): Pkg.Config {
 
 async function install(overrides: Partial<Pkg.Config> = {}) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -77,6 +79,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('mounts service-only without the tools service', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     const fiber = await ctx.plugin(Pkg, config({ provideService: true, exposeTool: false }))
@@ -93,6 +96,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('rejects a mount that neither publishes the service nor registers the tool', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -102,6 +106,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('rejects a negative reminder horizon at load', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -111,6 +116,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('fails loud at load when the configured time zone is unusable', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -120,6 +126,7 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
 
   it('fails loud at load when the configured calendar directory has no asset', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

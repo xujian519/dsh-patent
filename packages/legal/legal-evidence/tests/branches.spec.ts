@@ -27,6 +27,7 @@ import { parseLegalRuleSet } from '../src/rule-set.ts'
 import { createEvaluateLegalEvidenceTool } from '../src/tool/evaluate-evidence.ts'
 import type { LegalEvidenceInput, LegalEvidenceType } from '../src/types.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const input = (overrides: Partial<LegalEvidenceInput> = {}): LegalEvidenceInput => ({
   evidenceId: 'branch-evidence',
@@ -47,6 +48,7 @@ afterEach(() => {
 
 async function hostWith(config?: { rulesDir?: string }): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -655,6 +657,7 @@ describe('plugin entry', () => {
 
   it('renders a report with no rule findings', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -673,6 +676,7 @@ describe('plugin entry', () => {
 
   it('renders warning and low-score guidance', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

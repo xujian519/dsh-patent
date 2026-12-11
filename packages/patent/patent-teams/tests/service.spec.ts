@@ -2,7 +2,7 @@
 // stubbed ctx.agents / ctx.llm / ctx.subagents. Covers every service method,
 // authorization branch, and scheduler-triggered side effect.
 import { Context } from '@deepseek-ai/cordis'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -37,7 +37,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 function fakeAgent(id: string, cwd: string, overrides: Partial<Agent> = {}): Agent {
-  const session = createDetachedSession(SessionId(id), [], {
+  const session = createDetachedSessionSync(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -91,7 +91,7 @@ async function makeService(options: {
     capabilities: { persona: true, toolFilter: true },
     inheritsParentContext: false,
     start: async () => { throw new Error('unused') },
-    prepareContinuable: async () => ({}),
+    continuable: true,
   }
   const startActivation = vi.fn(async (spec: never) => {
     started.push(spec)
@@ -1476,7 +1476,7 @@ describe('authorization and edge branches', () => {
     // workspace from process.cwd(), where no team exists.
     const noCwd = {
       ...cwdless,
-      session: createDetachedSession(cwdless.id, [], {
+      session: createDetachedSessionSync(cwdless.id, [], {
         version: SESSION_FORMAT_VERSION,
         id: cwdless.id,
         createdAt: Date.now(),

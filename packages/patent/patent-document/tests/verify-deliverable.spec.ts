@@ -10,6 +10,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { afterAll, describe, expect, it } from 'vitest'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   MAX_DELIVERABLE_FILE_BYTES,
   createVerifyDeliverableTool,
@@ -279,6 +280,7 @@ describe('deliverableSessionDirectory', () => {
   it('records TOOL_CONTEXT_UNAVAILABLE on tool/result when an agent call has no working-directory service', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

@@ -8,6 +8,7 @@ import { globalAtomRegistry, globalStageHandlerRegistry } from '@deepseek-ai/dsh
 import * as Pkg from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** The shipped citation policy, which the schema also defaults every field to. */
 const SHIPPED = Pkg.DEFAULT_CITATION_POLICY
@@ -31,6 +32,7 @@ function resolveConfig(overrides: Partial<Pkg.Config> = {}): Pkg.Config {
 
 async function install(overrides: Partial<Pkg.Config> = {}) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -111,6 +113,7 @@ describe('@deepseek-ai/dsh-patent-law plugin surface', () => {
 
   it('fails loud when the configured lineage directory has no snapshot', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -138,6 +141,7 @@ describe('@deepseek-ai/dsh-patent-law plugin surface', () => {
 
   it('fails loud at load when the configured baseline directory has no index', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

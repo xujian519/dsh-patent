@@ -6,6 +6,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { globalAtomRegistry, globalStageHandlerRegistry } from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as tool from '../src/index.ts'
 
 /** Tests that load the plugin publish the process directory as the deployment workspace. */
@@ -132,6 +133,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('registers all 44 tools via ctx.plugin (direct mount)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -144,6 +146,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('unregisters every registered tool when its contributing fiber is disposed (HMR-safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -157,6 +160,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('does not register render_patent_document (owned by dsh-patent-document)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -169,6 +173,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('fails plugin load when a built-in manifest targets another guideline revision', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -181,6 +186,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('fails plugin load when a manifest exceeds the configured stage budget', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -192,6 +198,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('未配置 workflowStageBudget 时默认哨兵 29 拒绝 30 阶段披露链', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -203,6 +210,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('fails plugin load when a manifest exceeds the configured model-calling stage budget', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -214,6 +222,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('accepts budgets raised to the current built-in manifest sizes', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -231,6 +240,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：十一个 patent-tools 原子属本包）', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -252,6 +262,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('flexible_plan 的 atom 参数说明覆盖每个已注册原子（新增原子即须同步说明）', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -269,6 +280,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 describe('model route fallback (B4)', () => {
   it('builds a real port from the deployment default route when Config omits provider/model', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -304,6 +316,7 @@ describe('model route fallback (B4)', () => {
 
   it('fails loud with setup_required only when neither Config nor the deployment default resolves', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -343,6 +356,7 @@ describe('model route fallback (B4)', () => {
 
   it('routes through the calling Agent current model over the deployment default', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -367,6 +381,7 @@ describe('model route fallback (B4)', () => {
 
   it('re-resolves the deployment default when each call starts', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -391,6 +406,7 @@ describe('model route fallback (B4)', () => {
 
   it('keeps an explicitly configured route ahead of the Agent model', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -415,6 +431,7 @@ describe('model route fallback (B4)', () => {
 
   it('binds the session to the deployment-default port when the Agent names no model', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -447,6 +464,7 @@ describe('model route fallback (B4)', () => {
 
   it('fails setup_required and records the load-time route when the default disappears', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -487,6 +505,7 @@ describe('model route fallback (B4)', () => {
 
   it('routes through the Agent model when no deployment default resolved at load', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

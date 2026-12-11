@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ToolPluginMarket from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 vi.mock('node:dns/promises', () => ({
   lookup: async () => [{ address: '93.184.216.34' }],
@@ -68,6 +69,7 @@ function stubRegistry(): void {
 /** Boot a Context with system prompt, tool runtime, a read-only plugin market, and the tools. */
 async function setup(): Promise<{ ctx: Context; fiber: Fiber }> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

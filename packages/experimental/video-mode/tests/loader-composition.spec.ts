@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -24,7 +25,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import { unsupportedInbox, unsupportedModel, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { unsupportedInbox, unsupportedModel, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import VideoMode from '../src/index.ts'
 
@@ -72,7 +73,7 @@ afterEach(async () => {
 async function agent(ctx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = SessionId('video-loader-agent')
-  const session = createDetachedSession(id)
+  const session = createDetachedSessionSync(id)
   const value: Agent = {
     id,
     options: {},
@@ -123,6 +124,7 @@ async function boot(directory: string): Promise<Context> {
   ].join('\n'))
 
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   context = ctx
   ctx.baseUrl = `${pathToFileURL(directory).href}/`
   await ctx.plugin(Loader)

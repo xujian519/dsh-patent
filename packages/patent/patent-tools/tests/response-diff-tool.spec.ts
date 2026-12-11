@@ -12,6 +12,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { asJsonRecord, readJsonNumber } from '@deepseek-ai/dsh-patent-core'
 import { artifactRef, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createResponseDiffTool } from '../src/tool/response-diff.ts'
 
 const signal = new AbortController().signal
@@ -32,6 +33,7 @@ async function makeCase(): Promise<string> {
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

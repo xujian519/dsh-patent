@@ -14,6 +14,7 @@ import { createCrossrefConnector } from '../src/runtime/connectors/crossref.ts'
 import { createPaperSearchTool } from '../src/tool/paper-search.ts'
 import { createPaperListSourcesTool } from '../src/tool/paper-list-sources.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const testToolSignal = new AbortController().signal
 
@@ -43,6 +44,7 @@ function execute(ctx: Context, name: string, args: unknown, callLabel: string) {
 
 async function setupPlugin(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -63,6 +65,7 @@ function makeRegistry(fetchImpl: typeof fetch): ConnectorRegistry {
 
 async function setupRegistry(registry: ConnectorRegistry): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -122,6 +125,7 @@ describe('dsh-tool-literature (plugin-registered tools)', () => {
 
   it('unregisters the tools when its contributing fiber is disposed (HMR-safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

@@ -2,6 +2,7 @@
 // 且随包分发的模板与样式资产从包内路径解析成功——不是手搭 ctx 的单元测试。
 
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -44,6 +45,7 @@ async function boot(configLines: readonly string[] = []): Promise<Context> {
   ].join('\n'))
 
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   context = ctx
   ctx.baseUrl = pathToFileURL(root).href + '/'
   await ctx.plugin(Loader)

@@ -9,11 +9,13 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ParsedOfficeAction } from '@deepseek-ai/dsh-patent-core'
 import { createParseOfficeActionTool } from '../src/tool/parse-office-action.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

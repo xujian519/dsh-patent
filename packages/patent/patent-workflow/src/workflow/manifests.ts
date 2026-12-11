@@ -83,7 +83,7 @@ const FIGURE_ANALYSIS_STAGES: readonly WorkflowStage[] = [
     description: '逐图分析附图（调用 analyze_patent_figure），输出 {figureNumber, usable, components:[{refNumber}]} 的 JSON 数组；无附图或视觉能力不可用时只输出 [SKIP] 原因',
     guidance: [
       '读取 state.figure_files（附图路径数组）。为空时只输出 `[SKIP] 无附图`，不得编造分析结果。',
-      '对每个路径调用 `analyze_patent_figure`（参数 svg_path 或 image_path 按文件扩展名选择），逐图记录 figureNumber（1 起）、usable 与 components[].refNumber。',
+      '对每张附图调用 `analyze_patent_figure`，参数为 `image_path`；输入是 SVG 时先栅格化为 PNG 再调用。逐图记录 figureNumber（1 起）、usable 与 components[].refNumber。',
       '只输出 JSON 数组本身，不要 Markdown 代码块、解释或前后缀。',
       '工具报 model_cannot_accept_image（当前模型不支持图像输入）时，只输出 `[SKIP] 视觉能力不可用`。',
     ].join('\n'),

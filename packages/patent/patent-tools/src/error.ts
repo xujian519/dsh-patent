@@ -29,6 +29,7 @@ export type PatentToolErrorCode =
   | 'unsupported_tool'
   | 'model_cannot_accept_image'
   | 'setup_required'
+  | 'figure_evidence_rejected'
   | 'plan_mode_violation'
   | 'ask_mode_violation'
 

@@ -17,6 +17,8 @@ import { relative, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
+import { evaluateFigureEvidence, PatentFilingError, resolveCaseDir } from '@deepseek-ai/dsh-patent-filing'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
@@ -45,12 +47,30 @@ export type AssemblePatentFiguresDeps = {
   minCharHeightMm?: number
   /** 所级体例的纸面净距下限（`leader.paperGapMinMm`）；缺省不做纸面净距判定。 */
   resolvePaperGapMinMm?: (office: TargetOffice) => Promise<number | undefined>
+  /** 拼版证据门禁；`require`（默认）拒绝无验收或未通过的图，`warn` 只记提示并标记降级。 */
+  figureAssembleGate?: 'require' | 'warn'
+  /** 按需读取附图复核能力；缺省表示部署未发布 `patentFigureCapabilities`。 */
+  figureCapabilities?: () => FigureCapabilityProviders | undefined
+  /** `workbenchCaseRoot`；与 `case_id` 一起解析案卷目录。 */
+  workRoot?: string
+}
+
+/** 一幅待拼版的图：源图路径与落版图号。 */
+export type AssembleFigureInput = {
+  /** 图形 SVG 路径（工作区相对或绝对）。 */
+  path: string
+  /** 落版图号（1 起）；必须等于数组下标 + 1。 */
+  figure_number: number
 }
 
 /** 工具输入。 */
 export type AssemblePatentFiguresInput = {
-  /** 按图号顺序排列的图形 SVG 路径（工作区相对或绝对）。 */
-  figure_paths: string[]
+  /** 案件级验收引用；`require` 下必填。 */
+  acceptance_ref?: string
+  /** 按落版顺序排列的图；数组顺序即图号顺序。 */
+  figures: AssembleFigureInput[]
+  /** 案号；与部署工作根一起解析案卷目录。 */
+  case_id?: string
   /** 输出目录（工作区相对或绝对）；缺省取部署默认，再缺省为工作目录。 */
   output_dir?: string
   /** 目标法域，默认取部署配置（再缺省 cnipa）。 */
@@ -105,6 +125,8 @@ export type AssemblePatentFiguresOutput = {
   abstractFigure?: AssemblePatentFiguresAbstract
   /** 提示（输入已带图号、缩放截断、摘要附图字高不足等）。 */
   warnings: string[]
+  /** 是否在降级门禁下产出（`figureAssembleGate: warn` 或证据不通过）。 */
+  degraded: boolean
 }
 
 /** 已读入的一幅源图。 */
@@ -129,15 +151,32 @@ const DESCRIPTION = [
   '',
   '`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。',
   '',
+  '`acceptance_ref` 指向案件级验收文件；默认 `figureAssembleGate: require` 只拼复核通过的图，逐图核对记录、图号、artifact 与源图字节。缺验收或任一图未通过时拒绝并给出补验收路径（`verify_patent_figure` → `record_figure_review`），不提供 force/skip 旁路。',
+  '',
   '`export_pdf: true` 时用本机 Inkscape 把每页再导出同名 PDF（一页一个文件，按文件名顺序即提交顺序）；未安装 Inkscape 或宿主未挂载 subprocess 时报 setup_required，不产出半成品。',
 ].join('\n')
 
 const PARAMETERS = {
-  figure_paths: {
+  acceptance_ref: {
+    type: 'string',
+    description: '案件级验收引用 `figure_acceptance@…`；`figureAssembleGate: require`（默认）下必填，覆盖本次全部附图',
+  },
+  figures: {
     type: 'array',
     required: true,
-    items: { type: 'string' },
-    description: '按图号顺序排列的图形 SVG 路径（工作区相对或绝对）；这些图形应尚未落版',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        path: { type: 'string', required: true, description: '图形 SVG 路径（工作区相对或绝对）；应尚未落版' },
+        figure_number: { type: 'integer', required: true, description: '落版图号（1 起）；必须等于数组下标 + 1' },
+      },
+    },
+    description: '按落版顺序排列的图；数组顺序即图号顺序，图号必须从 1 连续',
+  },
+  case_id: {
+    type: 'string',
+    description: '案号；与部署工作根一起解析案卷目录（验收记录所在处）',
   },
   output_dir: {
     type: 'string',
@@ -233,6 +272,11 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
             required: true,
             items: { type: 'string' },
           },
+          degraded: {
+            type: 'boolean',
+            required: true,
+            description: 'true 表示在降级门禁下产出：结果不得作为正式可提交交付',
+          },
         },
       },
       render: (_args, value) => {
@@ -246,6 +290,7 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
           )
         }
         lines.push('', '图内不画页码：分页与页码由成文文档页脚或提交系统承载。')
+        if (value.degraded) lines.push('', '降级产出：本次未通过附图证据门禁，不得作为正式可提交交付。')
         if (value.warnings.length > 0) lines.push('', '## 提示', ...value.warnings.map(warning => `- ${warning}`))
         return [{ type: 'text', text: lines.join('\n') }]
       },
@@ -255,6 +300,93 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
       return runAssemble(args, exec, { ...deps, cwd })
     },
   })
+}
+
+/**
+ * 校验图号连续性。
+ * @param figures - 工具输入的图列表。
+ * @throws PatentToolError('invalid_tool_input') 图列为空或图号不等于下标 + 1 时。
+ */
+function assertFigureNumbers(figures: readonly AssembleFigureInput[]): void {
+  if (figures.length === 0) {
+    throw new PatentToolError('invalid_tool_input', 'figures 不能为空：请按落版顺序给出至少一幅 SVG', { tool: 'assemble_patent_figures' })
+  }
+  for (const [index, figure] of figures.entries()) {
+    if (figure.figure_number !== index + 1) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `figures[${String(index)}].figure_number 必须是 ${String(index + 1)}：数组顺序即落版顺序，图号必须从 1 连续`,
+        { tool: 'assemble_patent_figures' },
+      )
+    }
+  }
+}
+
+/**
+ * 按拼版门禁复核全部附图证据。
+ * @param args - 工具输入（验收引用、图列表与案号）。
+ * @param deps - 部署默认值、能力提供方与工作根。
+ * @param cwd - 工作目录。
+ * @param exec - 执行上下文（取消信号）。
+ * @param warnings - 收集降级提示的数组。
+ * @returns 是否为降级产出。
+ * @throws PatentToolError `require` 下缺少验收引用、无法解析案卷目录、能力未接线或任一图未通过时。
+ */
+async function checkAssembleEvidence(
+  args: AssemblePatentFiguresInput,
+  deps: AssemblePatentFiguresDeps,
+  cwd: string,
+  exec: { signal: AbortSignal },
+  warnings: string[],
+): Promise<boolean> {
+  const gate = deps.figureAssembleGate ?? 'require'
+  const acceptanceRef = args.acceptance_ref
+  if (acceptanceRef === undefined) {
+    const message = '拼版需要案件级 acceptance_ref：请先 verify_patent_figure 写验收、record_figure_review 签发审批，再按同一验收引用拼版'
+    if (gate === 'require') throw new PatentToolError('figure_evidence_rejected', message, { tool: 'assemble_patent_figures' })
+    warnings.push(`${message}（figureAssembleGate=warn，本次为降级产出）`)
+    return true
+  }
+  const caseDir = resolveCaseDir({ caseId: args.case_id }, deps.workRoot, cwd)
+  if (caseDir === undefined) {
+    const message = '给出 acceptance_ref 时必须能解析案卷目录：请传 case_id 并配置工作根，或在案卷目录内调用'
+    if (gate === 'require') throw new PatentToolError('invalid_tool_input', message, { tool: 'assemble_patent_figures' })
+    warnings.push(`${message}（本次为降级产出）`)
+    return true
+  }
+  const providers = deps.figureCapabilities?.()
+  if (providers === undefined) {
+    const message = '部署未发布 patentFigureCapabilities，验收无法重算'
+    if (gate === 'require') throw new PatentToolError('setup_required', message, { tool: 'assemble_patent_figures' })
+    warnings.push(`${message}（本次为降级产出）`)
+    return true
+  }
+  const sourcePaths = args.figures.map(figure => resolve(cwd, figure.path))
+  for (const [index] of args.figures.entries()) {
+    try {
+      await evaluateFigureEvidence({
+        caseDir,
+        acceptanceRef,
+        figureNumber: index + 1,
+        sourcePaths,
+        gate: 'error',
+        providers,
+        signal: exec.signal,
+      })
+    } catch (error) {
+      const message = `图 ${String(index + 1)} 验收未通过：${errorMessage(error)}。补验收：verify_patent_figure 写 acceptance_out → record_figure_review 签发 → 重新拼版`
+      if (gate === 'require') {
+        throw new PatentToolError(
+          error instanceof PatentFilingError && error.code === 'setup_required' ? 'setup_required' : 'figure_evidence_rejected',
+          message,
+          { tool: 'assemble_patent_figures' },
+        )
+      }
+      warnings.push(`${message}（figureAssembleGate=warn，本次为降级产出）`)
+      return true
+    }
+  }
+  return false
 }
 
 /**
@@ -271,14 +403,14 @@ async function runAssemble(
   deps: AssemblePatentFiguresDeps & { readonly cwd: string },
 ): Promise<AssemblePatentFiguresOutput> {
   const cwd = deps.cwd
+  assertFigureNumbers(args.figures)
+  const warnings: string[] = []
+  const degraded = await checkAssembleEvidence(args, deps, cwd, exec, warnings)
   const office = args.target_office ?? deps.defaultOffice ?? 'cnipa'
   const profile = officeProfile(office)
   const paperGapMinMm = deps.resolvePaperGapMinMm === undefined ? undefined : await deps.resolvePaperGapMinMm(office)
   const perSheet = args.figures_per_sheet ?? 1
-  if (args.figure_paths.length === 0) {
-    throw new PatentToolError('invalid_tool_input', 'figure_paths 不能为空：请按图号顺序给出至少一幅 SVG', { tool: 'assemble_patent_figures' })
-  }
-  const abstractIndex = readAbstractIndex(args.abstract_figure, args.figure_paths.length)
+  const abstractIndex = readAbstractIndex(args.abstract_figure, args.figures.length)
   if (args.export_pdf === true && deps.exportFigure === undefined) {
     throw new PatentToolError(
       'setup_required',
@@ -290,17 +422,16 @@ async function runAssemble(
   await mkdir(outputDir, { recursive: true })
 
   const sources: SourceFigure[] = []
-  for (const [index, figurePath] of args.figure_paths.entries()) {
-    const source = await readSvgInput(figurePath, cwd, 'assemble_patent_figures')
-    assertSheetSource(source.svg, figurePath)
+  for (const [index, figure] of args.figures.entries()) {
+    const source = await readSvgInput(figure.path, cwd, 'assemble_patent_figures')
+    assertSheetSource(source.svg, figure.path)
     const ownCaption = hasOwnCaption(source.svg)
     sources.push({
       ...source,
-      ...(ownCaption ? {} : captionFor(profile, index + 1, args.figure_paths.length)),
+      ...(ownCaption ? {} : captionFor(profile, index + 1, args.figures.length)),
     })
   }
 
-  const warnings: string[] = []
   const pageCount = Math.ceil(sources.length / perSheet)
   const pages: AssemblePatentFiguresPage[] = []
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
@@ -345,10 +476,10 @@ async function runAssemble(
     pages.push(page)
   }
 
-  const result: AssemblePatentFiguresOutput = { pages, warnings }
+  const result: AssemblePatentFiguresOutput = { pages, warnings, degraded }
   if (abstractIndex !== undefined) {
     const source = sources[abstractIndex - 1]
-    /* v8 ignore next -- readAbstractIndex bounds the value against figure_paths */
+    /* v8 ignore next -- readAbstractIndex bounds the value against figures */
     if (source === undefined) throw new PatentToolError('invalid_tool_input', `摘要附图号 ${String(abstractIndex)} 超出图号范围`, { tool: 'assemble_patent_figures' })
     if (hasOwnCaption(source.svg)) {
       warnings.push(`摘要附图源（图 ${String(abstractIndex)}）已带图号或已落版：40×60 毫米版心内会连同原有图号/页边距一起缩小，请改传未落版的图形`)

@@ -31,14 +31,77 @@ export type DependentClaimNode = {
   feature_id?: string
 }
 
+/** Protection subject one claim group covers. */
+export type ClaimSubject = 'product' | 'method' | 'system' | 'use'
+
+/** Common subject labels, including the Chinese ones a model tends to emit. */
+const SUBJECT_ALIASES: Readonly<Record<string, ClaimSubject>> = {
+  product: 'product',
+  device: 'product',
+  apparatus: 'product',
+  article: 'product',
+  composition: 'product',
+  产品: 'product',
+  装置: 'product',
+  设备: 'product',
+  组合物: 'product',
+  制品: 'product',
+  结构: 'product',
+  method: 'method',
+  process: 'method',
+  方法: 'method',
+  工艺: 'method',
+  制备方法: 'method',
+  制造方法: 'method',
+  system: 'system',
+  系统: 'system',
+  平台: 'system',
+  use: 'use',
+  application: 'use',
+  用途: 'use',
+  应用: 'use',
+}
+
+/**
+ * Normalize a protection-subject label onto the four claim categories.
+ * @param value - Label from a model or caller.
+ * @returns The matching category, or undefined when the label is unknown.
+ */
+export function normalizeClaimSubject(value: string): ClaimSubject | undefined {
+  return SUBJECT_ALIASES[value.trim().toLowerCase()]
+}
+
+/**
+ * One protection-subject group: its own independent claim and dependents.
+ *
+ * Group ordering is claim ordering. Dependent-tree numbers are local to the
+ * group (independent claim is 1, dependents start at 2); the renderer remaps
+ * them onto the global claim sequence.
+ */
+export type SubjectClaimGroup = {
+  /** Protection category this group claims. */
+  subject: ClaimSubject
+  /** Subject-specific claim title without the `一种` prefix, e.g. `牙种植体`. */
+  claim_name: string
+  /** Essential features for this group's independent claim. */
+  technical_features: readonly string[]
+  /** Optional features rendered as a linear dependent chain. */
+  optional_features?: readonly string[]
+  /** Explicit dependent tree, numbered locally within the group. */
+  dependent_tree?: readonly DependentClaimNode[]
+}
+
 /** Input for deterministic claim drafting. */
 export type DraftClaimsInput = {
   /** Invention title. */
   invention_name: string
   /** Technical domain (auto-detected when empty). */
   tech_domain?: TechDomain
-  /** Essential technical features (for the independent claim). */
-  technical_features: string[]
+  /**
+   * Essential technical features for the single independent claim. Optional
+   * only because `subject_groups` carries its own features per group.
+   */
+  technical_features?: string[]
   /**
    * Optional/additional technical features, rendered as a linear chain of
    * dependent claims. Mutually exclusive with `dependent_tree`.
@@ -57,6 +120,12 @@ export type DraftClaimsInput = {
    * is an acceptance condition, not a cost trade-off.
    */
   max_claims?: number
+  /**
+   * One or more protection-subject groups. When present, each group renders its
+   * own independent claim and dependents, in order; `technical_features`,
+   * `optional_features`, and `dependent_tree` are ignored.
+   */
+  subject_groups?: readonly SubjectClaimGroup[]
 }
 
 /** One drafted claim (independent or dependent). */
@@ -166,6 +235,22 @@ function buildDependentTree(name: string, nodes: readonly DependentClaimNode[]):
 }
 
 /**
+ * Normalize one feature sentence for a claim body.
+ *
+ * A model often supplies features as complete sentences; a claim allows one
+ * sentence period at its end, so trailing periods are removed and an inner
+ * period becomes a semicolon.
+ * @param feature - Feature text.
+ * @returns Feature text without a trailing period and without inner periods.
+ */
+function normalizeClaimFeature(feature: string): string {
+  return feature
+    .trim()
+    .replace(/[。．.]+$/u, '')
+    .replace(/。/gu, '；')
+}
+
+/**
  * Render one dependent claim, appending a single sentence period.
  * @param name - the invention name used in the citation clause.
  * @param parent - the cited claim number or alternative citation.
@@ -173,7 +258,7 @@ function buildDependentTree(name: string, nodes: readonly DependentClaimNode[]):
  * @returns the claim sentence.
  */
 function dependentClaimText(name: string, parent: number | readonly number[], feature: string): string {
-  const body = feature.trim().replace(/[。．.]+$/u, '')
+  const body = normalizeClaimFeature(feature)
   return `根据权利要求${renderParents(parent)}所述的${name}，其特征在于，还包括：${body}。`
 }
 
@@ -190,7 +275,7 @@ function buildIndependentClaim(name: string, domain: TechDomain, features: strin
   if (features.length === 0) {
     return `${struct.head(name)}${struct.connector}（缺少必要技术特征）`
   }
-  const featurePart = features.join('；')
+  const featurePart = features.map(normalizeClaimFeature).join('；')
   if (priorArt && priorArt.length > 0) {
     const normalized = normalizePriorArt(priorArt)
     return `${struct.head(name)}${struct.priorConnector}${normalized}；${struct.withPriorConnector}${featurePart}。`
@@ -298,12 +383,23 @@ export function claimCountViolations(count: number, maxClaims?: number): ClaimVi
  */
 export function draftClaims(input: DraftClaimsInput): DraftClaimsOutput {
   const name = input.invention_name.trim()
-  const domain = resolveDomain(input.tech_domain, name, input.technical_features)
-  const essential = input.technical_features.map(f => f.trim()).filter(Boolean)
-  const optional = (input.optional_features ?? []).map(f => f.trim()).filter(Boolean)
   const warnings: string[] = []
-  if (essential.length === 0) warnings.push('未提供必要技术特征，独立权利要求无法生成完整技术方案')
   if (name.length > 25) warnings.push(`发明名称 ${name.length} 字，超过 25 字限制`)
+  const groups = input.subject_groups
+  if (groups !== undefined && groups.length > 0) {
+    const domain = resolveDomain(
+      input.tech_domain,
+      name,
+      groups.flatMap(group => [...group.technical_features]),
+    )
+    const claims = renderSubjectGroups(groups, domain, input.prior_art?.trim() ?? '', warnings)
+    const violations = [...validateClaims(claims), ...claimCountViolations(claims.length, input.max_claims)]
+    return { invention_name: name, tech_domain: domain, claims, violations, warnings }
+  }
+  const domain = resolveDomain(input.tech_domain, name, input.technical_features ?? [])
+  const essential = (input.technical_features ?? []).map(f => f.trim()).filter(Boolean)
+  const optional = (input.optional_features ?? []).map(f => f.trim()).filter(Boolean)
+  if (essential.length === 0) warnings.push('未提供必要技术特征，独立权利要求无法生成完整技术方案')
   const tree = input.dependent_tree
   if (tree !== undefined && tree.length > 0 && optional.length > 0) {
     throw new ClaimDraftError(CLAIM_SOURCE_EXCLUSIVE_MESSAGE)
@@ -317,6 +413,92 @@ export function draftClaims(input: DraftClaimsInput): DraftClaimsOutput {
       return { number, type: 'dependent', refersTo, text: dependentClaimText(name, refersTo, feat) }
     })
   const claims: DraftedClaim[] = [{ number: 1, type: 'independent', text: independentText }, ...dependents]
+  const inferred = inferClaimSubjects(name)
+  if (inferred.length > 1) {
+    warnings.push(`发明名称表明可能涉及 ${inferred.join('、')} 多类保护客体，但本次只生成了一组独立权利要求；如需立体保护，请按客体分组提供 subject_groups`)
+  }
   const violations = [...validateClaims(claims), ...claimCountViolations(claims.length, input.max_claims)]
   return { invention_name: name, tech_domain: domain, claims, violations, warnings }
+}
+
+/**
+ * Infer the protection subjects an invention name suggests.
+ *
+ * The result is a hint for a coverage warning, not a claim decision: it reads
+ * the name only, and a caller that knows the disclosure should pass explicit
+ * `subject_groups` instead.
+ * @param inventionName - the invention title.
+ * @returns the suggested subjects in claim order (product, method, system, use).
+ */
+export function inferClaimSubjects(inventionName: string): ClaimSubject[] {
+  const text = inventionName.trim()
+  if (text === '') return []
+  const method = /方法|工艺|制备|制造|加工|处理|合成/u.test(text)
+  const system = /系统|平台|架构/u.test(text)
+  const use = /用途|应用/u.test(text)
+  const product = /装置|设备|器具|组合物|材料|器件|结构|产品|膜|层|体|器/u.test(text)
+    || (!method && !use)
+  const subjects: ClaimSubject[] = []
+  if (product) subjects.push('product')
+  if (method) subjects.push('method')
+  if (system) subjects.push('system')
+  if (use) subjects.push('use')
+  return subjects
+}
+
+/**
+ * Render one independent claim and its dependents per subject group, numbering
+ * claims globally while remapping each group's local parent references.
+ * @param groups - protection-subject groups in claim order.
+ * @param domain - resolved technical domain.
+ * @param priorArt - closest prior-art description; empty when absent.
+ * @param warnings - collected warnings, appended to.
+ * @returns the full claim list in global numbering order.
+ */
+function renderSubjectGroups(
+  groups: readonly SubjectClaimGroup[],
+  domain: TechDomain,
+  priorArt: string,
+  warnings: string[],
+): DraftedClaim[] {
+  const claims: DraftedClaim[] = []
+  for (const [index, group] of groups.entries()) {
+    // The template already prefixes 一种; strip it so a model-supplied name that
+    // includes it does not render as 一种一种.
+    const claimName = group.claim_name.trim().replace(/^一种/u, '').trim()
+    if (claimName === '') throw new ClaimDraftError(`第 ${index + 1} 组权利要求缺少 claim_name`)
+    const essential = group.technical_features.map(f => f.trim()).filter(Boolean)
+    if (essential.length === 0) {
+      warnings.push(`第 ${index + 1} 组（${group.subject}）未提供必要技术特征，独立权利要求无法生成完整技术方案`)
+    }
+    const start = claims.length + 1
+    claims.push({ number: start, type: 'independent', text: buildIndependentClaim(claimName, domain, essential, priorArt) })
+    const optional = (group.optional_features ?? []).map(f => f.trim()).filter(Boolean)
+    const tree = group.dependent_tree
+    if (tree !== undefined && tree.length > 0 && optional.length > 0) {
+      throw new ClaimDraftError(`${CLAIM_SOURCE_EXCLUSIVE_MESSAGE}（第 ${index + 1} 组）`)
+    }
+    if (tree !== undefined && tree.length > 0) {
+      for (const node of [...tree].sort((left, right) => left.number - right.number)) {
+        const number = start + (node.number - 1)
+        const parent = typeof node.parent === 'number'
+          ? start + (node.parent - 1)
+          : [...node.parent].map(value => start + (value - 1))
+        claims.push({
+          number,
+          type: 'dependent',
+          refersTo: parent,
+          text: dependentClaimText(claimName, parent, node.text),
+          ...(node.feature_id !== undefined ? { featureId: node.feature_id } : {}),
+        })
+      }
+      continue
+    }
+    optional.forEach((feature, offset) => {
+      const number = start + 1 + offset
+      const parent = number - 1
+      claims.push({ number, type: 'dependent', refersTo: parent, text: dependentClaimText(claimName, parent, feature) })
+    })
+  }
+  return claims
 }

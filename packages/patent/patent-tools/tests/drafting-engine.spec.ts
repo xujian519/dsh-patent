@@ -12,7 +12,7 @@ import type { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
 import type { RuleSet } from '@deepseek-ai/dsh-patent-core'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../src/error.ts'
-import { createDraftClaimsTool, draftClaims, renderDraftClaims, validateClaims, type DraftedClaim } from '../src/tool/draft-claims.ts'
+import { createDraftClaimsTool, draftClaims, inferClaimSubjects, renderDraftClaims, validateClaims, type DraftedClaim } from '../src/tool/draft-claims.ts'
 import { composeAbstract, createDraftSpecificationTool, draftSpecification } from '../src/tool/draft-specification.ts'
 import { createEvaluateEvidenceTool } from '../src/tool/evaluate-evidence.ts'
 import { createPatentEvalTool, evaluatePatentContent } from '../src/tool/patent-eval.ts'
@@ -1374,5 +1374,150 @@ describe('recognize_chemical_structure', () => {
       modelUsed: 'm',
     })
     expect(out).toContain('未知原因')
+  })
+})
+
+describe('multi-subject claim groups', () => {
+  it('renders one independent claim per subject with global numbering', () => {
+    const out = draftClaims({
+      invention_name: '牙种植体',
+      subject_groups: [
+        { subject: 'product', claim_name: '一种牙种植体', technical_features: ['螺纹钛钉'], optional_features: ['微孔层'] },
+        { subject: 'method', claim_name: '一种牙种植体的制备方法', technical_features: ['热碱液处理'], optional_features: ['热水脱模'] },
+      ],
+    })
+    expect(out.claims.map(claim => claim.type)).toEqual(['independent', 'dependent', 'independent', 'dependent'])
+    expect(out.claims.map(claim => claim.number)).toEqual([1, 2, 3, 4])
+    expect(out.claims[2]?.text).toContain('一种牙种植体的制备方法')
+    expect(out.claims[3]?.refersTo).toBe(3)
+    expect(out.violations).toEqual([])
+  })
+
+  it('remaps a group-local dependent tree onto global numbering', () => {
+    const out = draftClaims({
+      invention_name: '装置',
+      subject_groups: [
+        { subject: 'product', claim_name: '一种装置', technical_features: ['A'], dependent_tree: [{ number: 2, parent: 1, text: 'B' }] },
+        {
+          subject: 'method',
+          claim_name: '一种装置的使用方法',
+          technical_features: ['C'],
+          dependent_tree: [{ number: 2, parent: 1, text: 'D' }, { number: 3, parent: 2, text: 'E' }],
+        },
+      ],
+    })
+    expect(out.claims.map(claim => claim.number)).toEqual([1, 2, 3, 4, 5])
+    expect(out.claims[3]?.refersTo).toBe(3)
+    expect(out.claims[4]?.refersTo).toBe(4)
+  })
+
+  it('requires a claim name for every group', () => {
+    expect(() => draftClaims({
+      invention_name: '装置',
+      subject_groups: [{ subject: 'product', claim_name: '  ', technical_features: ['A'] }],
+    })).toThrow(/claim_name/)
+  })
+
+  it('rejects both dependent sources within one group', () => {
+    expect(() => draftClaims({
+      invention_name: '装置',
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种装置',
+        technical_features: ['A'],
+        optional_features: ['B'],
+        dependent_tree: [{ number: 2, parent: 1, text: 'C' }],
+      }],
+    })).toThrow(/互斥/)
+  })
+
+  it('infers product and method subjects from the invention name', () => {
+    expect(inferClaimSubjects('一种牙种植体及其制备方法')).toEqual(['product', 'method'])
+    expect(inferClaimSubjects('一种装置')).toEqual(['product'])
+  })
+
+  it('warns when a single-group draft misses a subject the name implies', () => {
+    const out = draftClaims({ invention_name: '一种牙种植体及其制备方法', technical_features: ['A'] })
+    expect(out.warnings.join('\n')).toContain('subject_groups')
+  })
+
+  it('accepts subject_groups through the tool boundary', async () => {
+    const ctx = await ctxWith(createDraftClaimsTool())
+    const result = await execute(ctx, 'draft_claims', {
+      invention_name: '牙种植体',
+      subject_groups: [
+        { subject: 'product', claim_name: '一种牙种植体', technical_features: ['螺纹钛钉'] },
+        { subject: 'method', claim_name: '一种牙种植体的制备方法', technical_features: ['热碱液处理'] },
+      ],
+    }, 'dc-groups')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('一种牙种植体的制备方法')
+  })
+
+  it('rejects a call with neither technical_features nor subject_groups', async () => {
+    const ctx = await ctxWith(createDraftClaimsTool())
+    const result = await execute(ctx, 'draft_claims', { invention_name: '装置' }, 'dc-empty')
+    expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+  })
+
+  it('forwards prior art and the claim ceiling from the tool boundary', async () => {
+    const ctx = await ctxWith(createDraftClaimsTool())
+    const result = await execute(ctx, 'draft_claims', {
+      invention_name: '装置',
+      technical_features: ['壳体'],
+      prior_art: 'D1 一种壳体装置',
+      max_claims: 5,
+    }, 'dc-prior-art')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('D1 一种壳体装置')
+  })
+
+  it('warns when a group carries no usable feature', () => {
+    const out = draftClaims({
+      invention_name: '装置',
+      subject_groups: [{ subject: 'product', claim_name: '一种装置', technical_features: ['  '] }],
+    })
+    expect(out.warnings.join('\n')).toContain('第 1 组（product）未提供必要技术特征')
+  })
+
+  it('renders a group tree whose parent is an alternative reference', () => {
+    const out = draftClaims({
+      invention_name: '装置',
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种装置',
+        technical_features: ['A'],
+        dependent_tree: [
+          { number: 2, parent: 1, text: 'B' },
+          { number: 3, parent: [1, 2], text: 'C' },
+        ],
+      }],
+    })
+    expect(out.claims[2]?.refersTo).toEqual([1, 2])
+  })
+
+  it('drafts without technical features and names the remaining gap', () => {
+    const out = draftClaims({ invention_name: '装置' })
+    expect(out.warnings.join('\n')).toContain('未提供必要技术特征')
+  })
+
+  it('infers system and use subjects and an empty name', () => {
+    expect(inferClaimSubjects('一种灌溉系统的新用途')).toEqual(['system', 'use'])
+    expect(inferClaimSubjects('')).toEqual([])
+  })
+})
+
+describe('claim sentence punctuation', () => {
+  it('renders one sentence period when features arrive as sentences', () => {
+    const out = draftClaims({ invention_name: '装置', technical_features: ['包括壳体。', '包括齿轮。'] })
+    const text = out.claims[0]?.text ?? ''
+    expect((text.match(/。/gu) ?? []).length).toBe(1)
+    expect(text).toContain('；')
+  })
+
+  it('turns an inner period in a feature into a semicolon', () => {
+    const out = draftClaims({ invention_name: '装置', technical_features: ['A。B'] })
+    expect(out.claims[0]?.text).toBe('一种装置，其特征在于，包括：A；B。')
   })
 })

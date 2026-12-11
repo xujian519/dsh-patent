@@ -218,8 +218,8 @@ export function renderDraftQualityReadiness(summary: DraftQualitySummary): strin
       return `处置结论：存在阻断级门未过，先处理阻断项${unassessed}。`
     case 'undetermined':
       return `处置结论：已判定 ${String(summary.assessed)}/${String(summary.verdicts.length)} 项，未评估 ${String(summary.unassessed)} 项，结论未定；不得当作通过。`
+    /* v8 ignore next -- closed DraftQualityReadiness union; assertNever checks exhaustiveness at compile time. */
     default:
-      /* v8 ignore next -- closed DraftQualityReadiness union; assertNever checks exhaustiveness at compile time. */
       return assertNever(summary.readiness, 'DraftQualityReadiness')
   }
 }

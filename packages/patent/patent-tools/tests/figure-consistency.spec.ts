@@ -489,6 +489,26 @@ describe('figure-consistency atom', () => {
     expect(String(out['figure_consistency_report'])).toContain('图1：正文已引用；图面标号 10、20；正文标号 10、20')
   })
 
+  it('覆盖表把没有标号的已评估图标为「无」', async () => {
+    const out = await handler().execute({
+      state: {
+        caseId: 'case-1',
+        specification: '## 附图说明\n图1为示意图。\n## 具体实施方式\n如图1所示，本装置包括壳体。',
+        drawing_count: 1,
+        figure_analysis: [{ figureNumber: 1, usable: true, components: [] }],
+      },
+    })
+    const coverage = coverageOf(out)
+    expect(coverage.figures).toEqual([{
+      figureNumber: 1,
+      referencedInBody: true,
+      numeralsOnFigure: [],
+      numeralsInBody: [],
+      figureAnalysis: 'assessed',
+    }])
+    expect(String(out['figure_consistency_report'])).toContain('图1：正文已引用；图面标号 无；正文标号 无')
+  })
+
   it('覆盖表记录正文未引用的图，但完整评估仍可为 complete', async () => {
     const out = await handler().execute({
       state: {

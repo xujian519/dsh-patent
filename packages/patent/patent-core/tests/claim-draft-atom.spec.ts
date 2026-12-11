@@ -291,3 +291,137 @@ describe('DraftClaimsHandler', () => {
     expect(out.claims_draft).toBeUndefined()
   })
 })
+
+describe('DraftClaimsHandler subject groups', () => {
+  it('renders one independent claim per group and keeps deterministic dependents', async () => {
+    const raw = JSON.stringify({
+      invention_name: '灌溉装置',
+      tech_domain: 'mechanical',
+      essential_features: [{ id: 'F1', text: '控制模块', anchor: '控制模块' }],
+      optional_features: [],
+      dependent_tree: [],
+      prior_art_ref: null,
+      prior_art_text: '',
+      subject_groups: [
+        {
+          subject: 'product',
+          claim_name: '一种灌溉装置',
+          essential_features: [{ id: 'F1', text: '控制模块' }],
+          optional_features: [{ id: 'F2', text: '图像采集模块' }],
+          dependent_tree: [{ number: 2, parent: 1, feature_id: 'F2' }],
+        },
+        {
+          subject: 'method',
+          claim_name: '一种灌溉装置的灌溉方法',
+          essential_features: [{ id: 'F3', text: '无线通信模块' }],
+          optional_features: [],
+          dependent_tree: [],
+        },
+      ],
+    })
+    const out = await run(raw)
+    expect(out._error).toBeUndefined()
+    const claims = String(out.claims_draft)
+    expect(claims).toContain('1. 一种灌溉装置')
+    expect(claims).toContain('2. 根据权利要求1所述的')
+    expect(claims).toContain('3. 一种灌溉装置的灌溉方法')
+  })
+
+  it('degrades when subject_groups is not a non-empty array', async () => {
+    await expectDegraded(strategy({ subject_groups: 'product' }), /subject_groups 不是非空数组/)
+    await expectDegraded(strategy({ subject_groups: [] }), /subject_groups 不是非空数组/)
+  })
+
+  it('degrades when a group is not an object', async () => {
+    await expectDegraded(strategy({ subject_groups: ['product'] }), /第 1 项不是对象/)
+  })
+
+  it('degrades when a group subject is outside the four categories', async () => {
+    await expectDegraded(strategy({
+      subject_groups: [{ subject: 'widget', claim_name: '一种灌溉装置', essential_features: [{ id: 'F1', text: '控制模块' }] }],
+    }), /subject 非法/)
+  })
+
+  it('degrades when a group lacks a claim name', async () => {
+    await expectDegraded(strategy({
+      subject_groups: [{ subject: 'product', essential_features: [{ id: 'F1', text: '控制模块' }] }],
+    }), /缺少 claim_name/)
+  })
+
+  it('degrades on a group feature or tree that is not an array', async () => {
+    const essential = strategy({
+      subject_groups: [{ subject: 'product', claim_name: '一种灌溉装置', essential_features: 'F1' }],
+    })
+    await expectDegraded(essential, /essential_features 不是数组/)
+    const optional = strategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块' }],
+        optional_features: 'F2',
+      }],
+    })
+    await expectDegraded(optional, /optional_features 不是数组/)
+    const tree = strategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块' }],
+        dependent_tree: 'F2',
+      }],
+    })
+    await expectDegraded(tree, /dependent_tree 不是数组/)
+  })
+
+  it('degrades when a group has no essential feature', async () => {
+    await expectDegraded(strategy({
+      subject_groups: [{ subject: 'product', claim_name: '一种灌溉装置', essential_features: [] }],
+    }), /essential_features 为空/)
+  })
+
+  it('degrades when a group tree names a feature outside the group', async () => {
+    await expectDegraded(strategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块' }],
+        optional_features: [],
+        dependent_tree: [{ number: 2, parent: 1, feature_id: 'F9' }],
+      }],
+    }), /不在策略表中/)
+  })
+
+  it('renders system and use groups and defaults their optional sources', async () => {
+    const raw = strategy({
+      subject_groups: [
+        { subject: 'system', claim_name: '一种灌溉系统', essential_features: [{ id: 'F1', text: '调度模块' }] },
+        { subject: 'use', claim_name: '灌溉系统的用途', essential_features: [{ id: 'F4', text: '用于灌溉' }] },
+      ],
+    })
+    const out = await run(raw)
+    expect(out._error).toBeUndefined()
+    const claims = String(out.claims_draft)
+    expect(claims).toContain('1. 一种灌溉系统')
+    expect(claims).toContain('2. 一种灌溉系统的用途')
+  })
+
+  it('defaults omitted optional features and dependent trees', async () => {
+    const withoutSources = await run(strategy({ optional_features: undefined, dependent_tree: undefined }))
+    expect(withoutSources._error).toBeUndefined()
+    expect(String(withoutSources.claims_draft)).not.toContain('根据权利要求')
+  })
+
+  it('renders a group linear chain from its optional features', async () => {
+    const raw = strategy({
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种灌溉装置',
+        essential_features: [{ id: 'F1', text: '控制模块' }],
+        optional_features: [{ id: 'F2', text: '图像采集模块' }],
+      }],
+    })
+    const out = await run(raw)
+    expect(out._error).toBeUndefined()
+    expect(String(out.claims_draft)).toContain('2. 根据权利要求1所述的灌溉装置，其特征在于，还包括：图像采集模块。')
+  })
+})

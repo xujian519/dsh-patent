@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write scripts/patent-bench/README.md
+/patentbench-evaluation-set:
+  en: 3d137e006b4779da
+  zh: c98e7561ebefc1a2
+/patentbench-evaluation-set/datasets:
+  en: 28dec9532d513de1
+  zh: 5b88d46c69655914
+/patentbench-evaluation-set/data-placement:
+  en: e6a6cd92e233ba61
+  zh: 384d3f1d1f6e2873
+/patentbench-evaluation-set/results-file:
+  en: e4ad4729bdb735d5
+  zh: e7db5b90a1a77cd3
+/patentbench-evaluation-set/running:
+  en: 7efc468099222621
+  zh: 517d561aaca88574
+/patentbench-evaluation-set/scoring-modes:
+  en: e57d0cdeb582975b
+  zh: a6220831610fad70
+/patentbench-evaluation-set/claim-charting:
+  en: e82aa0d57f3be231
+  zh: 238ceb30abe35c58
+/patentbench-evaluation-set/generating-a-submission:
+  en: f7aceba895d8a9a3
+  zh: d859deb83a7702ad
+/patentbench-evaluation-set/drafting-and-office-action-response:
+  en: ef3b0f4835efbe47
+  zh: 1bfd3e5d4e378de9
+/patentbench-evaluation-set/known-limitations:
+  en: 8fa5d0e28c5b8a87
+  zh: 0e95e69137ea9b74

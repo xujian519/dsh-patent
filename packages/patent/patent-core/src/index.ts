@@ -243,6 +243,8 @@ export {
 export type {
   TechDomain,
   PatentType,
+  ClaimSubject,
+  SubjectClaimGroup,
   DependentClaimNode,
   DraftClaimsInput,
   DraftedClaim,
@@ -254,10 +256,17 @@ export {
   DOMAIN_KEYWORDS,
   PARENT_SCHEMA,
   draftClaims,
+  inferClaimSubjects,
   renderParents,
   resolveDomain,
   validateClaims,
 } from './claim-draft/index.ts'
+
+export {
+  extractHeadingSection,
+  extractTechnicalSolution,
+  resolveInventionTitle,
+} from './disclosure-text.ts'
 
 // Claim-set formal lint: numbering, references, antecedent basis, subject names, wording.
 export type {

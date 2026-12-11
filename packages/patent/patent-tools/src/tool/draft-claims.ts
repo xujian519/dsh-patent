@@ -13,6 +13,7 @@ import {
   PARENT_SCHEMA,
   draftClaims,
   renderParents,
+  type DraftClaimsInput,
   type DraftClaimsOutput,
 } from '@deepseek-ai/dsh-patent-core'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -21,8 +22,10 @@ import { PatentToolError } from '../error.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 
-export { DOMAIN_KEYWORDS, draftClaims, validateClaims } from '@deepseek-ai/dsh-patent-core'
+export { DOMAIN_KEYWORDS, draftClaims, inferClaimSubjects, validateClaims } from '@deepseek-ai/dsh-patent-core'
 export type {
+  ClaimSubject,
+  SubjectClaimGroup,
   ClaimViolation,
   DependentClaimNode,
   DraftClaimsInput,
@@ -32,7 +35,7 @@ export type {
   TechDomain,
 } from '@deepseek-ai/dsh-patent-core'
 
-const DESCRIPTION = '根据技术交底书或技术方案撰写权利要求书草案（机械/电学/化学/软件四领域）。当用户要求撰写权利要求、写权利要求书时使用，避免自行手写权利要求文本。输出独立权利要求 + 从属权利要求 + 形式校验报告。'
+const DESCRIPTION = '根据技术交底书或技术方案撰写权利要求书草案（机械/电学/化学/软件四领域）。当用户要求撰写权利要求、写权利要求书时使用，避免自行手写权利要求文本。支持按保护客体（产品/方法/系统/用途）分组生成多组独立权利要求；单组时输出独立权利要求 + 从属权利要求 + 形式校验报告。'
 
 /**
  * Render the canonical draft into model-facing Markdown.
@@ -99,7 +102,22 @@ export function createDraftClaimsTool(): ToolDefinition {
     parameters: {
       invention_name: { type: 'string', required: true, description: '发明名称' },
       tech_domain: { type: 'string', enum: ['mechanical', 'electrical', 'chemical', 'software', 'general'], description: '技术领域（为空时自动识别）' },
-      technical_features: { type: 'array', required: true, items: { type: 'string' }, description: '必要技术特征列表（用于独立权利要求）' },
+      technical_features: { type: 'array', items: { type: 'string' }, description: '必要技术特征列表（用于独立权利要求）；提供 subject_groups 时忽略' },
+      subject_groups: {
+        type: 'array',
+        description: '按保护客体分组的独立权利要求。给出时每组各渲染一条独立权利要求及其从权，编号全局连续：适合产品与方法、系统与用途并存的技术方案；未给出时使用顶层 technical_features',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            subject: { type: 'string', required: true, enum: ['product', 'method', 'system', 'use'], description: '保护客体类别' },
+            claim_name: { type: 'string', required: true, description: '该客体对应的权利要求主题名称，不含「一种」前缀，如「牙种植体」或「牙种植体的制备方法」' },
+            technical_features: { type: 'array', required: true, items: { type: 'string' }, description: '该客体的必要技术特征' },
+            optional_features: { type: 'array', items: { type: 'string' }, description: '该客体的附加特征（线性从权链）；与本组 dependent_tree 互斥' },
+            dependent_tree: { type: 'array', items: DEPENDENT_NODE_SCHEMA, description: '该客体的显式从权树；编号在本组内从 2 起，渲染时映射为全局编号' },
+          },
+        },
+      },
       optional_features: { type: 'array', items: { type: 'string' }, description: '附加/可选技术特征列表：渲染为逐条引用前一条的线性从权链。与 dependent_tree 互斥' },
       dependent_tree: {
         type: 'array',
@@ -126,12 +144,26 @@ export function createDraftClaimsTool(): ToolDefinition {
     // oxlint-disable-next-line typescript/require-await -- tool contract requires async execute
     async execute(args) {
       requireNonBlankText(args.invention_name, 'draft_claims', 'invention_name 为空（须为发明名称）')
+      const groups = args.subject_groups ?? []
+      if (groups.length === 0 && args.technical_features === undefined) {
+        throw new PatentToolError('invalid_tool_input', 'draft_claims 需要 technical_features 或 subject_groups 之一', { tool: 'draft_claims' })
+      }
       // Reject the mutually exclusive sources before the engine runs, so callers
       // get the tool's `invalid_tool_input` code instead of a library error.
-      if ((args.optional_features?.length ?? 0) > 0 && (args.dependent_tree?.length ?? 0) > 0) {
+      if (groups.length === 0 && (args.optional_features?.length ?? 0) > 0 && (args.dependent_tree?.length ?? 0) > 0) {
         throw new PatentToolError('invalid_tool_input', CLAIM_SOURCE_EXCLUSIVE_MESSAGE, { tool: 'draft_claims' })
       }
-      return draftClaims(args)
+      const input: DraftClaimsInput = {
+        invention_name: args.invention_name,
+        technical_features: args.technical_features ?? [],
+        ...(args.tech_domain === undefined ? {} : { tech_domain: args.tech_domain }),
+        ...(args.optional_features === undefined ? {} : { optional_features: args.optional_features }),
+        ...(args.dependent_tree === undefined ? {} : { dependent_tree: args.dependent_tree }),
+        ...(args.prior_art === undefined ? {} : { prior_art: args.prior_art }),
+        ...(args.max_claims === undefined ? {} : { max_claims: args.max_claims }),
+        ...(groups.length === 0 ? {} : { subject_groups: groups }),
+      }
+      return draftClaims(input)
     },
   })
 }

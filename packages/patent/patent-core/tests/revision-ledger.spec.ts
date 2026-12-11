@@ -261,6 +261,21 @@ describe('revision-ledger 原子', () => {
     expect(out.revision_ledger_report).toContain('模型处置不等于人工复核')
   })
 
+  it('全部由模型确认修复时汇总记通过', async () => {
+    const rounds: DraftReviewLedgerRound[] = [
+      { round: 1, findings: [dispute({ claimNumber: 1 })] },
+      {
+        round: 2,
+        findings: [],
+        dispositions: [disposition('draft-review:enablement:claim1', 'resolved', 2, { note: '已补实施例' })],
+      },
+    ]
+    const out = await new RevisionLedgerHandler().execute({
+      state: { [REVISION_LEDGER_ROUNDS_KEY]: rounds },
+    })
+    expect(out.revision_ledger_summary).toBe('修订对账通过（2 轮审查）：曾标记 1 项；模型确认修复 1 项。')
+  })
+
   it('合法处置写进 summary 与报告：已修复与模型驳回', async () => {
     const rounds: DraftReviewLedgerRound[] = [
       { round: 1, findings: [dispute({ claimNumber: 1 }), dispute({ claimNumber: 2 })] },

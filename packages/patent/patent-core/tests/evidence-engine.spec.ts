@@ -846,3 +846,35 @@ it('parseRuleSet：evidenceAssessment 的 platformCredibility/conditions 保留�
   expect(empty.evidenceAssessment?.platformCredibility).toBeUndefined()
   expect(empty.evidenceAssessment?.conditions).toBeUndefined()
 })
+
+it('parseRuleSet：评估维度权重非有限数时丢弃该维度', () => {
+  const { ruleSet } = parseRuleSet(
+    `rules:
+  - ruleId: EVI-DIM-NONFINITE
+    name: dims
+    severity: minor
+    action: apply
+    evidenceType: electronic
+    check:
+      type: keyword_blocklist
+      keywords: ["x"]
+    evidenceAssessment:
+      dimensions:
+        - name: 完好
+          weight: 0.4
+          levels: []
+        - name: 无穷
+          weight: .inf
+          levels: []
+        - name: 非数
+          weight: .nan
+          levels: []
+`,
+    'inline',
+  )
+
+  // 非有限权重一旦进入加权求和，整条评估结果变成 NaN 无法比较，等价于静默放行。
+  expect(ruleSet!.rules[0]!.evidenceAssessment!.dimensions).toEqual([
+    { name: '完好', weight: 0.4, levels: [] },
+  ])
+})

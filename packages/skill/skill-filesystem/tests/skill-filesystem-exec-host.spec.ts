@@ -778,6 +778,73 @@ describe('skill roots in a non-local execution host', () => {
     }
   })
 
+  it('skips, fails, and stops when a category directory of the three-level layout cannot be listed', async () => {
+    const dir = await tempDir()
+    const home = join(dir, 'home')
+
+    // 1. A category whose listing reports absence is skipped; its siblings still load.
+    const absentWorkspace = join(dir, 'absent-category-workspace')
+    await mkdir(join(absentWorkspace, '.git'), { recursive: true })
+    const absentRoot = join(absentWorkspace, '.dsh/skills')
+    await writeFlatSkill(absentRoot, 'top', 'Top', 'Body.')
+    await writeSkill(join(absentRoot, 'gone-category'), 'inner', 'Inner', 'Body.')
+    const absentFs = withFsError('readdir', target =>
+      target === join(absentRoot, 'gone-category') ? Object.assign(new Error('category gone'), { code: 'ENOENT' }) : undefined,
+    )
+    const { ctx: absentCtx } = await setupInProcess(home, { cwd: absentWorkspace, fs: absentFs })
+    try {
+      const snapshot = await absentCtx.skills.snapshot({ cwd: absentWorkspace, host: 'build' })
+      expect(snapshot.complete).toBe(true)
+      expect(snapshot.skills.map(skill => skill.name)).toEqual(['top'])
+    } finally {
+      await absentCtx.fiber.dispose()
+    }
+
+    // 2. A non-absent listing failure fails that root instead of silently dropping the category.
+    const deniedWorkspace = join(dir, 'denied-category-workspace')
+    await mkdir(join(deniedWorkspace, '.git'), { recursive: true })
+    const deniedRoot = join(deniedWorkspace, '.dsh/skills')
+    await writeSkill(join(deniedRoot, 'denied-category'), 'inner', 'Inner', 'Body.')
+    const deniedFs = withFsError('readdir', target =>
+      target === join(deniedRoot, 'denied-category') ? Object.assign(new Error('denied'), { code: 'EACCES' }) : undefined,
+    )
+    const { ctx: deniedCtx } = await setupInProcess(home, { cwd: deniedWorkspace, fs: deniedFs })
+    const deniedWarn = vi.spyOn(deniedCtx.logger, 'warn')
+    try {
+      const snapshot = await deniedCtx.skills.snapshot({ cwd: deniedWorkspace, host: 'build' })
+      expect(snapshot.complete).toBe(false)
+      expect(deniedWarn).toHaveBeenCalledWith(expect.stringContaining(`skill root "${deniedRoot}" in execution host "build" skipped:`))
+    } finally {
+      await deniedCtx.fiber.dispose()
+    }
+
+    // 3. A category child whose SKILL.md overruns the message budget stops the root before later entries.
+    const stopWorkspace = join(dir, 'stop-category-workspace')
+    await mkdir(join(stopWorkspace, '.git'), { recursive: true })
+    const stopRoot = join(stopWorkspace, '.dsh/skills')
+    const stopListUnits = listUnitsForEntries([
+      { name: 'budget-skill', fullPath: join(stopRoot, 'patent-legal/budget-skill') },
+      { name: 'patent-legal', fullPath: join(stopRoot, 'patent-legal') },
+      { name: 'zz-later', fullPath: join(stopRoot, 'zz-later') },
+    ])
+    const stopMaxUnits = stopListUnits + 40
+    await writeSkill(join(stopRoot, 'patent-legal'), 'budget-skill', 'Budget', 'x'.repeat(stopMaxUnits + 200))
+    await writeSkill(stopRoot, 'zz-later', 'Later', 'Body.')
+    const { ctx: stopCtx } = await setupInProcess(home, {
+      cwd: stopWorkspace,
+      maxMessageBytes: 4096 + stopMaxUnits * 2,
+    })
+    const stopWarn = vi.spyOn(stopCtx.logger, 'warn')
+    try {
+      const snapshot = await stopCtx.skills.snapshot({ cwd: stopWorkspace, host: 'build' })
+      expect(snapshot.complete).toBe(false)
+      expect(snapshot.skills).toEqual([])
+      expect(stopWarn).toHaveBeenCalledWith(expect.stringContaining(`skill root "${stopRoot}" in execution host "build" skipped:`))
+    } finally {
+      await stopCtx.fiber.dispose()
+    }
+  })
+
   it('bounds warning entries under a real daemon with maxMessageBytes = 65536 so sibling roots survive', async () => {
     const dir = await tempDir()
     const home = join(dir, 'home')

@@ -710,6 +710,19 @@ describe('SubagentRuntime.listDescendants', () => {
     }])
   })
 
+  it('lists a historical one-shot descendant that records no label', async () => {
+    const { ctx, parent } = await setup([])
+    const childId = await authorChild(ctx, 'one-shot-unlabelled-child', {
+      parentSession: parent.id,
+      origin: 'subagent',
+    }, childEvents({ version: SUBAGENT_DESCRIPTOR_VERSION, mode: 'one-shot', provider: 'spawn' }))
+
+    await expect(ctx.subagents.listDescendants(parent.id)).resolves.toEqual([{
+      kind: 'child', id: childId, mode: 'one-shot',
+      activity: 'inactive', hasChildren: false, parentId: parent.id, depth: 1,
+    }])
+  })
+
   it.each([
     ['SESSION_QUERY_CORRUPT_SESSION', 'corrupt'],
     ['SESSION_QUERY_SOURCE_CONFLICT', 'corrupt'],

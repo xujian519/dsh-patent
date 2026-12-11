@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "state_diagram",
+    "figureDescription": "图1是状态图；图中：100-待机，102-运行。",
+    "numeralMap": [
+      {
+        "componentId": "idle",
+        "label": "待机",
+        "numeral": "100",
+        "figure": 1
+      },
+      {
+        "componentId": "run",
+        "label": "运行",
+        "numeral": "102",
+        "figure": 1
+      }
+    ],
+    "components": [
+      {
+        "refNumber": "100",
+        "name": "待机",
+        "kind": "unknown",
+        "description": "待机"
+      },
+      {
+        "refNumber": "102",
+        "name": "运行",
+        "kind": "unknown",
+        "description": "运行"
+      }
+    ],
+    "connections": [],
+    "warnings": [],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "42196951ae29434f96235ab50b56f94ba8892236f4da22059a1ac063623ee32b"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "42196951ae29434f96235ab50b56f94ba8892236f4da22059a1ac063623ee32b"
+    }
+  ]
+}

@@ -19,6 +19,8 @@ import { VectorFigureError, escapeXmlAttribute, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 import { renderVectorLayout } from './vector-layout.ts'
 import type { LayoutAnchor, LayoutOwnerKey, VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import { resolveDrawingStyle } from './style.ts'
+import type { ResolvedStyle } from './drawing-style.ts'
 import type { ComponentId, FigureId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 生命线上的参与者（模块/角色）。 */
@@ -70,12 +72,6 @@ const DEFAULT_MESSAGE_SPACING_MM = 10
 /** 画布默认留白（毫米）。 */
 const DEFAULT_PADDING_MM = 5
 
-/** 主线条线宽（毫米）：参与者盒轮廓与消息箭线。 */
-const MAIN_STROKE_MM = 0.35
-
-/** 细线线宽（毫米）：生命线、箭头与激活条，比主线条细以免压过消息本身。 */
-const THIN_STROKE_MM = 0.25
-
 /** 激活条宽度（毫米）。 */
 const ACTIVATION_BAR_WIDTH_MM = 2
 
@@ -87,9 +83,6 @@ const ARROW_HEAD_HALF_WIDTH_MM = 1.2
 
 /** 返回消息的虚线样式（毫米）：线段 1.5、间隔 1。 */
 const RETURN_DASH_PATTERN = '1.5 1'
-
-/** 图面文字字号（毫米）。 */
-const TEXT_FONT_SIZE_MM = 3.5
 
 /** 文字基线相对其垂直中线的偏移（字号比例）：替代渲染器支持不一的 dominant-baseline。 */
 const TEXT_MID_RATIO = 0.35
@@ -213,14 +206,14 @@ function columnOf(columns: ReadonlyMap<string, Column>, id: string): Column {
 }
 
 /** 生命线图元：自参与者盒底边向下延伸的细实线。 */
-function lifelineFragment(x: number, topY: number, bottomY: number, owner?: LayoutOwnerKey): VectorPrimitive {
+function lifelineFragment(x: number, topY: number, bottomY: number, metrics: SequenceMetrics, owner?: LayoutOwnerKey): VectorPrimitive {
   return {
     kind: 'line',
     x1: x,
     y1: topY,
     x2: x,
     y2: bottomY,
-    extra: `stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"`,
+    extra: `stroke="#000000" stroke-width="${fmt(metrics.thinStroke)}"`,
     ...(owner === undefined ? {} : { owner }),
     role: 'edge',
   }
@@ -232,9 +225,10 @@ function participantFragment(
   boxWidthMm: number,
   topY: number,
   label: string,
+  metrics: SequenceMetrics,
   owner?: LayoutOwnerKey,
 ): VectorPrimitive[] {
-  const textY = topY + BOX_HEIGHT_MM / 2 + TEXT_MID_RATIO * TEXT_FONT_SIZE_MM
+  const textY = topY + BOX_HEIGHT_MM / 2 + TEXT_MID_RATIO * metrics.fontMm
   const owned = owner === undefined ? {} : { owner }
   return [
     {
@@ -243,7 +237,7 @@ function participantFragment(
       y: topY,
       width: boxWidthMm,
       height: BOX_HEIGHT_MM,
-      extra: `fill="none" stroke="#000000" stroke-width="${fmt(MAIN_STROKE_MM)}"`,
+      extra: `fill="none" stroke="#000000" stroke-width="${fmt(metrics.mainStroke)}"`,
       ...owned,
       role: 'symbol',
     },
@@ -253,7 +247,7 @@ function participantFragment(
       y: textY,
       text: label,
       markup: escapeText(label),
-      extra: `text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(TEXT_FONT_SIZE_MM)}"`,
+      extra: `text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(metrics.fontMm)}"`,
       ...owned,
       role: 'numeral',
     },
@@ -265,6 +259,7 @@ function activationBarFragment(
   x: number,
   y: number,
   messageSpacingMm: number,
+  metrics: SequenceMetrics,
   owner?: LayoutOwnerKey,
 ): VectorPrimitive {
   return {
@@ -273,10 +268,17 @@ function activationBarFragment(
     y: y - messageSpacingMm / 2,
     width: ACTIVATION_BAR_WIDTH_MM,
     height: messageSpacingMm,
-    extra: `fill="none" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"`,
+    extra: `fill="none" stroke="#000000" stroke-width="${fmt(metrics.thinStroke)}"`,
     ...(owner === undefined ? {} : { owner }),
     role: 'decoration',
   }
+}
+
+/** 一张时序图使用的线宽与字号；由解析后的体例给出。 */
+type SequenceMetrics = {
+  readonly mainStroke: number
+  readonly thinStroke: number
+  readonly fontMm: number
 }
 
 /** 一条消息的图元：箭线（箭尾止于箭头底边）、箭头与箭线上方居中的消息名。 */
@@ -286,6 +288,7 @@ function messageFragment(
   y: number,
   kind: MessageKind,
   label: string,
+  metrics: SequenceMetrics,
   owner?: LayoutOwnerKey,
 ): VectorPrimitive[] {
   const style = ARROW_STYLES[kind]
@@ -299,7 +302,7 @@ function messageFragment(
       y1: y,
       x2: baseX,
       y2: y,
-      extra: `stroke="#000000" stroke-width="${fmt(MAIN_STROKE_MM)}"${dash}`,
+      extra: `stroke="#000000" stroke-width="${fmt(metrics.mainStroke)}"${dash}`,
       ...owned,
       role: 'edge',
     },
@@ -310,7 +313,7 @@ function messageFragment(
         { x: baseX, y: y - ARROW_HEAD_HALF_WIDTH_MM },
         { x: baseX, y: y + ARROW_HEAD_HALF_WIDTH_MM },
       ],
-      extra: `fill="${style.filled ? '#000000' : 'none'}" stroke="#000000" stroke-width="${fmt(THIN_STROKE_MM)}"`,
+      extra: `fill="${style.filled ? '#000000' : 'none'}" stroke="#000000" stroke-width="${fmt(metrics.thinStroke)}"`,
       ...owned,
       role: 'symbol',
     },
@@ -320,7 +323,7 @@ function messageFragment(
       y: y - MESSAGE_LABEL_GAP_MM,
       text: label,
       markup: escapeText(label),
-      extra: `text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(TEXT_FONT_SIZE_MM)}"`,
+      extra: `text-anchor="middle" fill="#000000" stroke="none" font-size="${fmt(metrics.fontMm)}"`,
       ...owned,
       role: 'numeral',
     },
@@ -341,7 +344,14 @@ function messageFragment(
 export function layoutSequenceDiagram(
   input: SequenceDiagramInput,
   associations?: SequenceLayoutAssociations,
+  style?: ResolvedStyle,
 ): VectorLayout {
+  const resolved = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: 'software.sequence' })
+  const metrics: SequenceMetrics = {
+    mainStroke: resolved.style.lineWidthsMm.outline,
+    thinStroke: resolved.style.lineWidthsMm.thin,
+    fontMm: resolved.style.fonts.bodyMm,
+  }
   const ids = collectParticipantIds(input.participants)
   const boxWidthMm = positiveOption(input.boxWidthMm, DEFAULT_BOX_WIDTH_MM, 'boxWidthMm')
   const messageSpacingMm = positiveOption(input.messageSpacingMm, DEFAULT_MESSAGE_SPACING_MM, 'messageSpacingMm')
@@ -367,8 +377,10 @@ export function layoutSequenceDiagram(
     + Math.max(input.messages.length, 1) * messageSpacingMm
     + messageSpacingMm / 2
   const primitives: VectorPrimitive[] = [
-    ...columnList.map((column, index) => lifelineFragment(column.x, boxBottom, lifelineBottom, componentOwner(index))),
-    ...columnList.flatMap((column, index) => participantFragment(column.x, boxWidthMm, boxTop, column.label, componentOwner(index))),
+    ...columnList.map((column, index) => lifelineFragment(column.x, boxBottom, lifelineBottom, metrics, componentOwner(index))),
+    ...columnList.flatMap((column, index) =>
+      participantFragment(column.x, boxWidthMm, boxTop, column.label, metrics, componentOwner(index)),
+    ),
   ]
   for (const [position, message] of input.messages.entries()) {
     const y = boxBottom + (position + 1) * messageSpacingMm
@@ -376,7 +388,7 @@ export function layoutSequenceDiagram(
     const targetIndex = input.participants.findIndex(participant => participant.id.trim() === message.to.trim())
     // 激活条先入图元表：箭线随后覆盖在其上，避免条边压住箭头。
     if (message.activate === true) {
-      primitives.push(activationBarFragment(target.x, y, messageSpacingMm, componentOwner(targetIndex)))
+      primitives.push(activationBarFragment(target.x, y, messageSpacingMm, metrics, componentOwner(targetIndex)))
     }
     primitives.push(...messageFragment(
       columnOf(columns, message.from).x,
@@ -384,6 +396,7 @@ export function layoutSequenceDiagram(
       y,
       message.kind ?? 'sync',
       message.label.trim(),
+      metrics,
       relationOwner(position),
     ))
   }
@@ -402,6 +415,7 @@ export function layoutSequenceDiagram(
   return {
     widthMm,
     heightMm,
+    strokeWidthMm: resolved.style.lineWidthsMm.outline,
     primitives,
     labels,
     ...(associations === undefined ? {} : { anchors }),
@@ -414,8 +428,8 @@ export function layoutSequenceDiagram(
  * @returns 毫米画布尺寸、SVG 片段与图面词语。
  * @throws VectorFigureError 布局校验不通过时。
  */
-export function buildSequenceDiagram(input: SequenceDiagramInput): VectorFigureSpec {
-  return renderVectorLayout(layoutSequenceDiagram(input))
+export function buildSequenceDiagram(input: SequenceDiagramInput, style?: ResolvedStyle): VectorFigureSpec {
+  return renderVectorLayout(layoutSequenceDiagram(input, undefined, style))
 }
 
 /** Solver 提供方需要的 PDIR 关联表。 */

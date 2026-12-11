@@ -48,7 +48,7 @@ export type GraphvizLayoutSource = {
    * @param options - 字体族与字号。
    * @returns 可直接交给 Graphviz 的 DOT 文本。
    */
-  readonly dot: (request: FigureLayoutRequest, options: GraphvizFigureOptions) => string
+  readonly dot: (request: Omit<FigureLayoutRequest, 'style'>, options: GraphvizFigureOptions) => string
   /**
    * 把 Graphviz 的布局结果回写为毫米布局。
    * @param request - 图与案件级文档。
@@ -260,7 +260,7 @@ export function captureGraphvizLayout(request: FigureLayoutRequest, layout: Grap
   if (!(widthMm > 0) || !(heightMm > 0)) {
     throw new FigureSolverError('layout-invalid', `Graphviz 布局的画布为空：${String(widthMm)}×${String(heightMm)} 毫米`)
   }
-  return toFigureLayout({ widthMm, heightMm, primitives, labels, anchors }, refs)
+  return toFigureLayout({ widthMm, heightMm, strokeWidthMm: request.style.style.lineWidthsMm.outline, primitives, labels, anchors }, refs)
 }
 
 /** 一个 Graphviz 图型的布局来源登记项。 */

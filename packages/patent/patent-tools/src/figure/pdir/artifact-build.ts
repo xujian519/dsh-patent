@@ -364,6 +364,7 @@ export async function buildPdirFigureArtifact(
       fontName: input.fontName,
       ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
       dotEngine: input.dotEngine,
+      style: input.style,
     },
   )
 
@@ -508,14 +509,19 @@ function resolveSolver(typeId: string, renderLayout: BuildPdirFigureArtifactInpu
  * @returns PDIR-G 与模型可见警告。
  */
 /** PDIR-G 求解参数。 */
-type SolvePdirOptions = { readonly fontName: string; readonly fontPt?: number; readonly dotEngine: string }
+type SolvePdirOptions = {
+  readonly fontName: string
+  readonly fontPt?: number
+  readonly dotEngine: string
+  readonly style: ResolvedStyle
+}
 
 /**
  * 求解 PDIR-G，并把求解失败映射成带恢复路径的工具失败。
  * @param pdir - 已审批的 PDIR-S。
  * @param figureId - 待求解的图。
  * @param solver - 图型求解器。
- * @param options - 字体与 DOT 引擎。
+ * @param options - 字体、DOT 引擎与解析后的体例。
  * @returns PDIR-G 与布局阶段的诊断。
  * @throws PatentToolError 求解失败时。
  */
@@ -527,7 +533,7 @@ async function solvePdirGeometry(
 ): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
   try {
     if (solver.kind === 'builtin') {
-      const solved = solveFigure(pdir, figureId, solver.provider)
+      const solved = solveFigure(pdir, figureId, solver.provider, options.style)
       return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
     }
     const geometry = await solveGraphvizFigure(
@@ -535,6 +541,7 @@ async function solvePdirGeometry(
       figureId,
       { fontName: options.fontName, ...(options.fontPt === undefined ? {} : { fontPt: options.fontPt }) },
       dot => solver.renderLayout(dot, options.dotEngine),
+      options.style,
     )
     return { geometry, warnings: [] }
   } catch (error) {

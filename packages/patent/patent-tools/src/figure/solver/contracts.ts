@@ -15,6 +15,7 @@ import type {
   PdirFigure,
 } from '@deepseek-ai/dsh-patent-core'
 import type { TerminalFinding } from './terminal.ts'
+import type { ResolvedStyle } from '../drawing-style.ts'
 
 export { GraphvizLayoutRenderError } from '../graphviz-render-error.ts'
 
@@ -24,6 +25,8 @@ export type FigureLayoutRequest = {
   readonly figure: PdirFigure
   /** 案件级文档；部件、关系、视图与标注的归属来源。 */
   readonly document: PdirDocument
+  /** 解析后的体例；布局只从这里取线宽、字号、剖面线与引线参数。 */
+  readonly style: ResolvedStyle
 }
 
 /**
@@ -48,7 +51,7 @@ export type FigureLayoutProvider = {
   readonly typeId: DrawingTypeId
   /**
    * 从 PDIR-S 求出候选布局；必须是纯函数，不读盘、不写回 PDIR-S。
-   * @param request - 图与案件级文档。
+   * @param request - 图、案件级文档与解析后的体例。
    * @returns 毫米几何与逐视图锚点。
    */
   readonly layout: (request: FigureLayoutRequest) => FigureLayout

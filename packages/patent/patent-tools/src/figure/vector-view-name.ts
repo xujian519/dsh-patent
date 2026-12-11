@@ -13,9 +13,10 @@ import { textWidthMm } from './glyph-box.ts'
 import { escapeXmlAttribute } from './svg-identity.ts'
 import { fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
+import { DEFAULT_TYPE_FONTS } from './style-defaults.ts'
 
 /** 视图名上图时的默认字号（毫米），与剖视图标号默认字号一致。 */
-export const DEFAULT_VIEW_NAME_FONT_MM = 3.5
+export const DEFAULT_VIEW_NAME_FONT_MM = DEFAULT_TYPE_FONTS.viewNameMm
 
 /** 视图名文字与下方绘图区之间的间距（相对字号）。 */
 const VIEW_NAME_GAP_RATIO = 0.5
@@ -79,5 +80,11 @@ export function withViewName(spec: VectorFigureSpec, viewName: string | undefine
     `  ${spec.body.trim()}`,
     '</g>',
   ].join('\n')
-  return { widthMm: header.widthMm, heightMm: spec.heightMm + header.heightMm, body, labels: spec.labels }
+  return {
+    widthMm: header.widthMm,
+    heightMm: spec.heightMm + header.heightMm,
+    strokeWidthMm: spec.strokeWidthMm,
+    body,
+    labels: spec.labels,
+  }
 }

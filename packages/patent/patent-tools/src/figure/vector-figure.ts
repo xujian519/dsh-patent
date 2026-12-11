@@ -9,9 +9,9 @@
  * 到目标法域的幅面上。
  *
  * 片段约定：坐标单位为毫米；`<g>` 外壳给出 `fill="none"`、`stroke="#000000"`、
- * `stroke-width="0.35"`（对应 GB/T 4457.4 线宽系列的粗实线）。片段内**文本
- * 元素必须自带 `fill="#000000" stroke="none"`**，否则会继承外壳的 `fill="none"`
- * 而在图面上不可见。
+ * 调用方解析后的根描边宽度（`VectorFigureSpec.strokeWidthMm`，对应 GB/T 4457.4
+ * 线宽系列的粗实线）。片段内**文本元素必须自带 `fill="#000000" stroke="none"`**，
+ * 否则会继承外壳的 `fill="none"` 而在图面上不可见。
  * @module @deepseek-ai/dsh-patent-tools/figure/vector-figure
  */
 
@@ -44,6 +44,8 @@ export type VectorFigureSpec = {
   widthMm: number
   /** 画布高（毫米）。 */
   heightMm: number
+  /** 根组描边宽度（毫米）；未自带 `stroke-width` 的图元继承该值。 */
+  strokeWidthMm: number
   /** 图形片段（毫米坐标、黑色描边，无 `<svg>` 根元素）。 */
   body: string
   /** 图面上出现的词语（供 figureWordingWarnings 的用语检查）。 */
@@ -52,9 +54,6 @@ export type VectorFigureSpec = {
 
 /** 画布片段大小上限（字节），防止单图 SVG 过大。 */
 export const DEFAULT_VECTOR_BODY_MAX_BYTES = 2_000_000
-
-/** 线宽默认值（毫米）：GB/T 4457.4 线宽系列的 0.35，用作粗实线轮廓。 */
-const DEFAULT_VECTOR_STROKE_MM = 0.35
 
 /**
  * 坐标数值格式化：保留至多 3 位小数并去掉尾随零。
@@ -77,6 +76,9 @@ export function fmt(value: number): string {
 export function assertVectorFigureSpec(spec: VectorFigureSpec): void {
   if (!Number.isFinite(spec.widthMm) || spec.widthMm <= 0 || !Number.isFinite(spec.heightMm) || spec.heightMm <= 0) {
     throw new VectorFigureError('invalid_input', `画布尺寸必须为正有限数：${String(spec.widthMm)}×${String(spec.heightMm)}`)
+  }
+  if (!Number.isFinite(spec.strokeWidthMm) || spec.strokeWidthMm <= 0) {
+    throw new VectorFigureError('invalid_input', `根描边宽度必须为正有限数：${String(spec.strokeWidthMm)}`)
   }
   if (spec.body.trim() === '') {
     throw new VectorFigureError('empty_input', '图形片段为空')
@@ -152,7 +154,7 @@ export function vectorFigureSvg(spec: VectorFigureSpec, title?: string): string 
     '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}">`,
     ...head,
-    `  <g fill="none" stroke="#000000" stroke-width="${DEFAULT_VECTOR_STROKE_MM}" stroke-linecap="round" stroke-linejoin="round">`,
+    `  <g fill="none" stroke="#000000" stroke-width="${fmt(spec.strokeWidthMm)}" stroke-linecap="round" stroke-linejoin="round">`,
     `    ${spec.body.trim()}`,
     '  </g>',
     '</svg>',

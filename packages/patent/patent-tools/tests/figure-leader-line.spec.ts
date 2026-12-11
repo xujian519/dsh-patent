@@ -799,16 +799,26 @@ describe('annotateSvgWithLeaderLines 关联标识', () => {
 
 describe('resolveLeaderOptions', () => {
   it('部署配置的标号净距按字段透传，未配置时不出现', () => {
-    expect(resolveLeaderOptions({}, 'flowchart')).toEqual({ clearanceMm: 1.5 })
+    expect(resolveLeaderOptions({}, 'flowchart')).toEqual({
+      clearanceMm: 1.5,
+      pushStepMm: 2,
+      pushLimitMm: 30,
+      geometry: 'diagonal-first',
+    })
     expect(resolveLeaderOptions({ leaderLabelGapMm: 1 }, 'flowchart'))
-      .toEqual({ clearanceMm: 1.5, labelGapMm: 1 })
+      .toEqual({ clearanceMm: 1.5, labelGapMm: 1, pushStepMm: 2, pushLimitMm: 30, geometry: 'diagonal-first' })
     expect(resolveLeaderOptions({ leaderClearanceMm: 2, leaderPushStepMm: 3, leaderPushLimitMm: 20 }, 'block_diagram'))
-      .toEqual({ clearanceMm: 2, pushStepMm: 3, pushLimitMm: 20 })
+      .toEqual({ clearanceMm: 2, pushStepMm: 3, pushLimitMm: 20, geometry: 'diagonal-first' })
     expect(resolveLeaderOptions({ leaderGeometry: 'orthogonal-first' }, 'block_diagram'))
-      .toEqual({ clearanceMm: 0.5, geometry: 'orthogonal-first' })
+      .toEqual({ clearanceMm: 0.5, pushStepMm: 2, pushLimitMm: 30, geometry: 'orthogonal-first' })
   })
 
   it('未知图型回落引线标号档位默认值', () => {
-    expect(resolveLeaderOptions({}, 'timeline')).toEqual({ clearanceMm: 0.5 })
+    expect(resolveLeaderOptions({}, 'timeline')).toEqual({
+      clearanceMm: 0.5,
+      pushStepMm: 2,
+      pushLimitMm: 30,
+      geometry: 'diagonal-first',
+    })
   })
 })

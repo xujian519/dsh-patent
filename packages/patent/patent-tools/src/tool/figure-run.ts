@@ -11,8 +11,12 @@ import { PatentToolError } from '../error.ts'
 import { DotBuildError, assignNumerals } from '../figure/dot-builder.ts'
 import type { DotEngine, DotFormat, NumeralAssignment } from '../figure/dot-builder.ts'
 import { NumeralAllocationError } from '../figure/numeral-store.ts'
+import { resolveDrawingStyle } from '../figure/style.ts'
+import { resolveDrawingType } from '../figure/registry.ts'
+import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import type { GeneratePatentFigureDeps } from './figure-input.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
+import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 
 /** 一次生成调用的运行参数：输出目录基准、格式、引擎、色彩策略与取消信号。 */
 export type FigureContext = {
@@ -24,6 +28,35 @@ export type FigureContext = {
   signal: AbortSignal
   /** 本次调用解析后的目标法域；undefined 表示不落版。 */
   targetOffice?: TargetOffice
+  /** 体例解析使用的法域；不落版时取部署默认或 cnipa。 */
+  styleOffice: TargetOffice
+}
+
+/** 工具层解析体例的端口；部署注入所级与案级体例读取，缺省用内置基线。 */
+export type FigureStyleResolver = (request: {
+  readonly office: TargetOffice
+  readonly typeId: DrawingTypeId
+}) => Promise<ResolvedStyle>
+
+/**
+ * 按图型解析本次出图的体例。
+ * @param context - 本次生成调用的运行参数。
+ * @param figureType - 工具输入的图型名或规范 id。
+ * @returns 解析后的体例。
+ * @throws PatentToolError 图型没有登记时。
+ */
+export async function resolveFigureStyle(
+  context: FigureContext,
+  figureType: string,
+): Promise<ResolvedStyle> {
+  const resolved = resolveDrawingType(figureType)
+  if (!resolved.ok) {
+    throw new PatentToolError('invalid_tool_input', `图型没有登记：${figureType}`, { tool: 'generate_patent_figure' })
+  }
+  const request = { office: context.styleOffice, typeId: resolved.type.id }
+  return context.deps.resolveStyle === undefined
+    ? resolveDrawingStyle(request)
+    : context.deps.resolveStyle(request)
 }
 
 /** 毫米 → pt（1pt = 25.4/72 毫米）：图面字号以毫米表述，DOT 与落版核算用 pt。 */

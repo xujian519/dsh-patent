@@ -27,11 +27,11 @@
 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
-import type { DrawingStyle, TerminalRule, TerminalStyle } from './drawing-style.ts'
+import type { DrawingStyle, ResolvedStyle, TerminalRule, TerminalStyle } from './drawing-style.ts'
 import { MECHANICAL_TERMINAL_RULE } from './drawing-type.ts'
+import { resolveDrawingStyle } from './style.ts'
 import { dashDotSegments as dashDotGeometry, ringSegments, segmentDistance } from './geometry.ts'
 import { glyphBox, leaderEnd } from './glyph-box.ts'
-import { DEFAULT_LEADER_CLEARANCE_MM } from './leader-line.ts'
 import { locateMaterialRegion } from './material-region.ts'
 import { boundsOfPoints, formatMm as fmt, type MmPoint } from './mm-primitives.ts'
 import { solveTerminal } from './solver/terminal.ts'
@@ -43,6 +43,7 @@ import type {
 import { escapeXmlAttribute, VectorFigureError, type VectorFigureSpec } from './vector-figure.ts'
 import { renderVectorLayout } from './vector-layout.ts'
 import type { LayoutAnchor, LayoutOwnerKey, VectorLayout, VectorPrimitive } from './vector-layout.ts'
+import { DEFAULT_HATCH, DEFAULT_LEADER, DEFAULT_TYPE_FONTS } from './style-defaults.ts'
 import type { AnnotationId, ComponentId, FigureId, ViewId } from '@deepseek-ai/dsh-patent-core'
 
 /** 剖面线参数：45° 细实线；相邻零件方向相反或间距不等以区分（GB/T 4457.5 实践）。 */
@@ -271,19 +272,15 @@ type DiagramText = {
 
 /** 包围盒（原始坐标，毫米）。 */
 
-/** 轮廓与剖切位置线的粗实线线宽（毫米，GB/T 4457.4 线宽系列）。 */
-const THICK_STROKE_MM = 0.5
-/** 剖面线的细实线线宽（毫米）。 */
-const THIN_STROKE_MM = 0.25
 /**
  * 可指定的线宽下限（毫米）：GB/T 4457.4 要求「应避免采用 0.18 mm 以下的图线宽度」
  * （图样复制后不可辨）。调用方给的线宽低于此值即报错，而不是画出一张印不出来的图。
  */
 const MIN_STROKE_MM = 0.18
-/** 默认剖面线角度（度）：未给 `hatch` 的轮廓按它打剖面线（另一处使用见 `figure/section-source`）。 */
-export const DEFAULT_HATCH_ANGLE_DEG = 45
+/** 默认剖面线角度（度）：未给 `hatch` 的轮廓按它打剖面线；与体例基线同源。 */
+export const DEFAULT_HATCH_ANGLE_DEG = DEFAULT_HATCH.angleDeg
 /** 默认剖面线间距（毫米）：与 {@link DEFAULT_HATCH_ANGLE_DEG} 同源，两处不得各写一份。 */
-export const DEFAULT_HATCH_SPACING_MM = 3
+export const DEFAULT_HATCH_SPACING_MM = DEFAULT_HATCH.spacingMm
 /** 剖面线间距下界（毫米）：更密的线在印刷尺寸下不可辨，只会堆出不可渲染的路径。 */
 export const MIN_HATCH_SPACING_MM = 0.01
 /** 单块轮廓的剖面线上限；超过即按参数错误拒绝，而不是把循环成本交给渲染器。 */
@@ -298,8 +295,8 @@ const ARROW_LENGTH_MM = 2.5
 const ARROW_HALF_WIDTH_MM = 1
 /** 字母到箭头尖端的间隙（毫米）。 */
 const MARK_LABEL_GAP_MM = 1.5
-/** 默认图面字号（毫米）；附图标记与剖切字母同用，可由 {@link SectionDiagramInput.labelFontSizeMm} 覆盖。 */
-const DEFAULT_LABEL_FONT_SIZE_MM = 3.5
+/** 基准图面字号（毫米）：文本基线比例按它归一，体例字号只影响实际绘制。 */
+const DEFAULT_LABEL_FONT_SIZE_MM = DEFAULT_TYPE_FONTS.bodyMm
 /**
  * 零件名外置时的间隙（字号倍数）：自轮廓包围盒的右上角向上、向右各取两倍字号，
  * 文字占位框（半宽按内容宽度的一半、基线以上 0.75 字号）因此整体落在轮廓之外，剖面线与
@@ -438,8 +435,8 @@ function breakLinePoints(line: SectionBreakLine, index: number): Point[] {
  * @returns 生效字号（毫米）。
  * @throws VectorFigureError('invalid_input') 字号非正有限数时。
  */
-function resolveLabelFontSize(fontSizeMm: number | undefined): number {
-  const size = fontSizeMm ?? DEFAULT_LABEL_FONT_SIZE_MM
+function resolveLabelFontSize(fontSizeMm: number | undefined, fallbackMm: number): number {
+  const size = fontSizeMm ?? fallbackMm
   if (!Number.isFinite(size) || size <= 0) {
     throw new VectorFigureError('invalid_input', `图面字号必须是正有限数：${String(size)}`)
   }
@@ -472,10 +469,14 @@ function resolveStrokeWidth(strokeMm: number | undefined, fallbackMm: number, su
  * @returns 缺省值已填入的参数；`'none'` 时为 undefined。
  * @throws VectorFigureError('invalid_input') 角度、间距或方向非法时。
  */
-function resolveHatch(hatch: HatchSpec | 'none' | undefined, subject: string): ResolvedHatch | undefined {
+function resolveHatch(
+  hatch: HatchSpec | 'none' | undefined,
+  subject: string,
+  defaults: DrawingStyle['hatch'],
+): ResolvedHatch | undefined {
   if (hatch === 'none') return undefined
-  const angleDeg = hatch?.angleDeg ?? DEFAULT_HATCH_ANGLE_DEG
-  const spacingMm = hatch?.spacingMm ?? DEFAULT_HATCH_SPACING_MM
+  const angleDeg = hatch?.angleDeg ?? defaults.angleDeg
+  const spacingMm = hatch?.spacingMm ?? defaults.spacingMm
   const direction = hatch?.direction ?? 'forward'
   if (!Number.isFinite(angleDeg) || angleDeg <= 0 || angleDeg > 90) {
     throw new VectorFigureError('invalid_input', `${subject}剖面线角度必须在 (0, 90] 度内：${String(angleDeg)}`)
@@ -1089,7 +1090,11 @@ function clearHatchCorridor(
 export function layoutSectionDiagram(
   input: SectionDiagramInput,
   associations?: SectionLayoutAssociations,
+  style?: ResolvedStyle,
 ): VectorLayout {
+  const resolved = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.section' })
+  const defaultHatch = resolved.style.hatch
+  const defaultFontMm = resolved.style.fonts.bodyMm
   const paddingMm = input.paddingMm ?? DEFAULT_PADDING_MM
   if (!Number.isFinite(paddingMm) || paddingMm < 0) {
     throw new VectorFigureError('invalid_input', `画布留白必须是非负有限数：${String(paddingMm)}`)
@@ -1117,16 +1122,16 @@ export function layoutSectionDiagram(
     associations === undefined ? {} : { owner: { kind: 'component', index } }
   const annotationOwner = (index: number): { readonly owner?: LayoutOwnerKey } =>
     associations === undefined ? {} : { owner: { kind: 'annotation', index } }
-  const fontSizeMm = resolveLabelFontSize(input.labelFontSizeMm)
-  const thickMm = resolveStrokeWidth(input.strokeWidthMm, THICK_STROKE_MM, '轮廓线宽')
-  const thinMm = resolveStrokeWidth(input.thinStrokeWidthMm, THIN_STROKE_MM, '细实线线宽')
+  const fontSizeMm = resolveLabelFontSize(input.labelFontSizeMm, defaultFontMm)
+  const thickMm = resolveStrokeWidth(input.strokeWidthMm, resolved.style.lineWidthsMm.outline, '轮廓线宽')
+  const thinMm = resolveStrokeWidth(input.thinStrokeWidthMm, resolved.style.lineWidthsMm.thin, '细实线线宽')
   // 同一材料的多个轮廓（同一零件被剖成的几段）用同一组剖面线参数；分组号按参数取值标注，
   // 供渲染复核把它们当一件比较，而不是两条相邻轮廓。未给 hatch 的轮廓不并入任何分组：
   // 缺省值可能只是漏写，合并会掩盖「相邻两件都落到同一个缺省剖面线」这一真缺陷。
   const hatchGroupBySpec = new Map<string, number>()
   const hatchGroupOf = (hatch: HatchSpec | 'none' | undefined): number | undefined => {
     if (hatch === undefined || hatch === 'none') return undefined
-    const key = `${String(hatch.angleDeg ?? DEFAULT_HATCH_ANGLE_DEG)}|${String(hatch.spacingMm ?? DEFAULT_HATCH_SPACING_MM)}|${hatch.direction ?? 'forward'}`
+    const key = `${String(hatch.angleDeg ?? defaultHatch.angleDeg)}|${String(hatch.spacingMm ?? defaultHatch.spacingMm)}|${hatch.direction ?? 'forward'}`
     const known = hatchGroupBySpec.get(key)
     if (known !== undefined) return known
     const assigned = hatchGroupBySpec.size
@@ -1144,7 +1149,7 @@ export function layoutSectionDiagram(
   input.parts.forEach((part, index) => {
     const subject = `零件 #${index + 1} `
     assertPolygon(part.outline, `${subject}轮廓`)
-    const hatch = resolveHatch(part.hatch, subject)
+    const hatch = resolveHatch(part.hatch, subject, defaultHatch)
     const holes = part.holes ?? []
     holes.forEach((hole, holeIndex) => { assertPolygon(hole, `${subject}孔 #${holeIndex + 1} `) })
     const provided = readProvidedHatchSegments(part, subject)
@@ -1274,7 +1279,7 @@ export function layoutSectionDiagram(
   const offset: Point = [paddingMm - bounds.minX, paddingMm - bounds.minY]
   // 引线排布完成后才剔除走廊内的剖面线：引线落点依赖标号位置，剖面线必须在它们
   // 之间留出空白，否则缩印后引线与剖面线混成一片。
-  const drawnHatches = clearHatchCorridor(hatches, leaders, input.leaderClearanceMm ?? DEFAULT_LEADER_CLEARANCE_MM)
+  const drawnHatches = clearHatchCorridor(hatches, leaders, input.leaderClearanceMm ?? DEFAULT_LEADER.clearanceMm)
   // 文字在全部线条之后绘制：剖面线不得妨碍附图标记线和主线条的识别。
   // 引线带 `data-dsh-role="leader"`：复核的「标号净距」判据只针对非引线图元，
   // 引线自己止于文字外框（见 glyph-box 的 leaderEnd），不该被判成贴线。
@@ -1293,6 +1298,9 @@ export function layoutSectionDiagram(
   return {
     widthMm: bounds.maxX - bounds.minX + paddingMm * 2,
     heightMm: bounds.maxY - bounds.minY + paddingMm * 2,
+    // 根组描边只服务未自带宽度的图元；剖视的实际轮廓用 outline（0.5），
+    // 历史根值 0.35 对应中线档，保持默认图面字节不变。
+    strokeWidthMm: resolved.style.lineWidthsMm.medium,
     primitives,
     labels,
     ...(associations === undefined ? {} : { anchors }),
@@ -1306,8 +1314,8 @@ export function layoutSectionDiagram(
  * @returns 毫米画布尺寸、黑色 SVG 片段与图面词语。
  * @throws VectorFigureError 布局校验不通过时。
  */
-export function buildSectionDiagram(input: SectionDiagramInput): VectorFigureSpec {
-  return renderVectorLayout(layoutSectionDiagram(input))
+export function buildSectionDiagram(input: SectionDiagramInput, style?: ResolvedStyle): VectorFigureSpec {
+  return renderVectorLayout(layoutSectionDiagram(input, undefined, style))
 }
 
 /** Solver 提供方需要的 PDIR 关联表；`annotationIds` 依次为 labels、cuttingMarks。 */

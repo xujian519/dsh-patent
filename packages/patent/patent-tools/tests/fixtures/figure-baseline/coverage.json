@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "types": [
+    {
+      "drawingType": "software.flow",
+      "status": "covered",
+      "cases": [
+        "dot-flowchart-minimal"
+      ],
+      "styleFields": [
+        "fonts.family"
+      ],
+      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+    },
+    {
+      "drawingType": "software.state",
+      "status": "covered",
+      "cases": [
+        "dot-state-minimal"
+      ],
+      "styleFields": [
+        "fonts.family"
+      ],
+      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+    },
+    {
+      "drawingType": "software.sequence",
+      "status": "covered",
+      "cases": [
+        "vector-sequence-minimal"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 图型。"
+    },
+    {
+      "drawingType": "system.block",
+      "status": "covered",
+      "cases": [
+        "dot-block-complete"
+      ],
+      "styleFields": [
+        "fonts.family"
+      ],
+      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+    },
+    {
+      "drawingType": "system.hierarchy",
+      "status": "covered",
+      "cases": [
+        "dot-hierarchy-boundary"
+      ],
+      "styleFields": [
+        "fonts.family"
+      ],
+      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+    },
+    {
+      "drawingType": "electrical.circuit",
+      "status": "covered",
+      "cases": [
+        "vector-circuit-minimal"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 图型。"
+    },
+    {
+      "drawingType": "mechanical.plot",
+      "status": "covered",
+      "cases": [
+        "vector-plot-boundary"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 图型。"
+    },
+    {
+      "drawingType": "mechanical.section",
+      "status": "covered",
+      "cases": [
+        "vector-cross-section-complete",
+        "section-complete"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm",
+        "hatch",
+        "leader"
+      ],
+      "note": "直绘 SVG 与 FreeCAD 剖切来源两条通路。"
+    },
+    {
+      "drawingType": "mechanical.assembly",
+      "status": "gap",
+      "cases": [],
+      "styleFields": [],
+      "note": "注册表已登记，尚无生成与渲染插件；不接受体例响应断言。"
+    },
+    {
+      "drawingType": "mechanical.structure",
+      "status": "covered",
+      "cases": [
+        "structure-complete"
+      ],
+      "styleFields": [
+        "lineWidthsMm.outline"
+      ],
+      "note": "FreeCAD TechDraw 结构线稿；脚本 strokeWidth 0.5 与体例 outline 同值，件号字号按 TechDraw 用户单位传递。"
+    },
+    {
+      "drawingType": "appearance.view",
+      "status": "covered",
+      "cases": [
+        "vector-appearance-minimal"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.captionMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 视图排布。"
+    },
+    {
+      "drawingType": "template.generic",
+      "status": "covered",
+      "cases": [
+        "dot-template-minimal"
+      ],
+      "styleFields": [
+        "fonts.family"
+      ],
+      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+    },
+    {
+      "drawingType": "dot.raw",
+      "status": "covered",
+      "cases": [
+        "dot-raw-minimal"
+      ],
+      "styleFields": [
+        "fonts.family"
+      ],
+      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+    }
+  ]
+}

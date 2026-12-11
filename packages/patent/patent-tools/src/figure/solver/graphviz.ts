@@ -14,6 +14,8 @@ import { FigureSolverError, GraphvizLayoutRenderError } from './contracts.ts'
 import type { FigureLayoutProvider } from './contracts.ts'
 import { graphvizLayoutSourceFor } from './providers/graphviz.ts'
 import type { GraphvizFigureOptions } from './providers/graphviz-dot.ts'
+import type { ResolvedStyle } from '../drawing-style.ts'
+import { resolveDrawingStyle } from '../style.ts'
 import { requireFigure, solveFigure } from './solve.ts'
 
 /**
@@ -43,6 +45,7 @@ function renderFailureCode(code: 'not-installed' | 'render-failed' | 'aborted'):
  * @param figureId - 待求解的图 id。
  * @param options - DOT 的字体族与字号（来自解析后的体例）。
  * @param render - 把 DOT 渲染为 `json` 布局文本的函数。
+ * @param style - 解析后的体例；缺省按图型的内置基线解析，仅用于直接库调用。
  * @returns 可直接交给渲染器的 PDIR-G。
  * @throws FigureSolverError 图不存在、图型没有 Graphviz 布局来源、渲染或布局解析失败、
  * 图元归属不符，或布局未覆盖全部关系时；渲染失败按 `renderer-not-installed`、
@@ -54,8 +57,10 @@ export async function solveGraphvizFigure(
   figureId: FigureId,
   options: GraphvizFigureOptions,
   render: GraphvizLayoutRenderer,
+  style?: ResolvedStyle,
 ): Promise<PdirGeometry> {
   const figure = requireFigure(pdir, figureId)
+  const resolvedStyle = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: figure.typeId })
   const source = graphvizLayoutSourceFor(figure.typeId)
   if (source === undefined) {
     throw new FigureSolverError(
@@ -87,5 +92,5 @@ export async function solveGraphvizFigure(
     layout: request => source.capture(request, layout),
   }
   // Graphviz 图型没有端子检查；只取几何，诊断由各自的布局来源负责。
-  return solveFigure(pdir, figureId, provider).geometry
+  return solveFigure(pdir, figureId, provider, resolvedStyle).geometry
 }

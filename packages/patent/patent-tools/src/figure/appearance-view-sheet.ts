@@ -27,6 +27,8 @@
  */
 
 import { rasterFigureMessage } from './raster-input.ts'
+import { resolveDrawingStyle } from './style.ts'
+import type { ResolvedStyle } from './drawing-style.ts'
 import { escapeXmlText } from './svg-annotate.ts'
 import { VectorFigureError, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
@@ -101,9 +103,6 @@ const DEFAULT_CELL_MM = 60
 
 /** 默认视图名与图形的间距（毫米）。 */
 const DEFAULT_CAPTION_GAP_MM = 3
-
-/** 默认视图名文字高度（毫米）。 */
-const DEFAULT_CAPTION_FONT_MM = 3.5
 
 /** 默认画布留白（毫米）。 */
 const DEFAULT_PADDING_MM = 8
@@ -306,13 +305,15 @@ function assertCellGeometry(name: string, body: string, widthMm: number, heightM
 export function layoutAppearanceViewSheet(
   input: AppearanceSheetInput,
   associations?: AppearanceLayoutAssociations,
+  style?: ResolvedStyle,
 ): AppearanceLayoutResult {
+  const resolved = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: 'appearance.view' })
   if (input.views.length === 0) {
     throw new VectorFigureError('empty_input', '外观设计图片排版至少需要一个视图')
   }
   const cellMm = resolveMm(input.cellMm, DEFAULT_CELL_MM, 'cellMm')
   const captionGapMm = resolveMm(input.captionGapMm, DEFAULT_CAPTION_GAP_MM, 'captionGapMm')
-  const captionFontMm = resolveMm(input.captionFontMm, DEFAULT_CAPTION_FONT_MM, 'captionFontMm')
+  const captionFontMm = resolveMm(input.captionFontMm, resolved.style.fonts.viewNameMm, 'captionFontMm')
   const paddingMm = resolveMm(input.paddingMm, DEFAULT_PADDING_MM, 'paddingMm')
 
   const slots = input.firstAngle === false ? THIRD_ANGLE_SLOTS : FIRST_ANGLE_SLOTS
@@ -411,7 +412,13 @@ export function layoutAppearanceViewSheet(
   }
 
   return {
-    layout: { widthMm, heightMm, primitives, labels: cells.map(cell => cell.name) },
+    layout: {
+      widthMm,
+      heightMm,
+      strokeWidthMm: resolved.style.lineWidthsMm.outline,
+      primitives,
+      labels: cells.map(cell => cell.name),
+    },
     warnings,
     scales,
   }
@@ -423,7 +430,7 @@ export function layoutAppearanceViewSheet(
  * @returns 版面规格、检查提示与逐单元格缩放比。
  * @throws VectorFigureError 布局校验不通过时。
  */
-export function buildAppearanceViewSheet(input: AppearanceSheetInput): AppearanceSheetResult {
-  const { layout, warnings, scales } = layoutAppearanceViewSheet(input)
+export function buildAppearanceViewSheet(input: AppearanceSheetInput, style?: ResolvedStyle): AppearanceSheetResult {
+  const { layout, warnings, scales } = layoutAppearanceViewSheet(input, undefined, style)
   return { spec: renderVectorLayout(layout), warnings, scales }
 }

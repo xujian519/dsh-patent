@@ -55,7 +55,7 @@ function circuitInput(figure: PdirFigure, document: PdirDocument): CircuitDiagra
 /** 电路图布局提供方。 */
 export const CIRCUIT_LAYOUT_PROVIDER: FigureLayoutProvider = {
   typeId: CIRCUIT_TYPE_ID,
-  layout({ figure, document }) {
+  layout({ figure, document, style }) {
     const payload = figure.payload as CircuitPayload
     const refs: LayoutRefs = {
       figure,
@@ -70,7 +70,7 @@ export const CIRCUIT_LAYOUT_PROVIDER: FigureLayoutProvider = {
         figureId: figure.id,
         componentIds: refs.componentIds,
         relationIds: refs.relationIds,
-      }),
+      }, style),
       refs,
     )
   },

@@ -19,6 +19,8 @@
 
 import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO, boxCrossedBySegment, glyphBox } from './glyph-box.ts'
 import type { GlyphBox, GlyphTextAnchor } from './glyph-box.ts'
+import { resolveDrawingStyle } from './style.ts'
+import type { ResolvedStyle } from './drawing-style.ts'
 import { VectorFigureError, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 import { renderVectorLayout } from './vector-layout.ts'
@@ -99,14 +101,8 @@ const DEFAULT_CELL_WIDTH_MM = 18
 /** 默认单元格高（毫米）。 */
 const DEFAULT_CELL_HEIGHT_MM = 14
 
-/** 连线线宽（毫米）：细实线，压在 0.35mm 的符号轮廓之下。 */
-const WIRE_STROKE_WIDTH_MM = 0.25
-
 /** T 形结点连接点半径（毫米）。 */
 const JUNCTION_RADIUS_MM = 0.5
-
-/** 图面文字字号（毫米）。 */
-const LABEL_FONT_SIZE_MM = 3
 
 /** 图面文字与符号方框、走线的最小间距（毫米）。 */
 const LABEL_GAP_MM = 1.2
@@ -181,22 +177,22 @@ function rect(x: number, y: number, width: number, height: number): VectorPrimit
 }
 
 /** 输出一条走线：一次成段（避免分段落笔的接头缺口），线宽取细实线。 */
-function polyline(points: readonly Point[]): VectorPrimitive {
-  return { kind: 'polyline', points, extra: `stroke-width="${WIRE_STROKE_WIDTH_MM}"` }
+function polyline(points: readonly Point[], strokeWidthMm: number): VectorPrimitive {
+  return { kind: 'polyline', points, extra: `stroke-width="${fmt(strokeWidthMm)}"` }
 }
 
 /**
  * 输出图面文字；文本必须自带黑色填充并取消描边，否则继承外壳的
  * `fill="none"` 而在图面上不可见。
  */
-function textElement(x: number, y: number, content: string, anchor: GlyphTextAnchor): VectorPrimitive {
+function textElement(x: number, y: number, content: string, anchor: GlyphTextAnchor, fontMm: number): VectorPrimitive {
   return {
     kind: 'text',
     x,
     y,
     text: content,
     markup: escapeText(content),
-    extra: `font-size="${LABEL_FONT_SIZE_MM}" text-anchor="${anchor}" fill="#000000" stroke="none"`,
+    extra: `font-size="${fmt(fontMm)}" text-anchor="${anchor}" fill="#000000" stroke="none"`,
   }
 }
 
@@ -611,6 +607,7 @@ function componentSlots(
  * @param slots - 候选落位（首选在前）。
  * @param obstacles - 走线线段、元件符号外框与已落位文字外框。
  * @param canvas - 画布尺寸（毫米）。
+ * @param fontMm - 文字字号（毫米）。
  * @returns 落位锚点与水平对齐。
  */
 function placeLabel(
@@ -622,10 +619,11 @@ function placeLabel(
     readonly boxes: readonly GlyphBox[]
   },
   canvas: { readonly widthMm: number; readonly heightMm: number },
+  fontMm: number,
 ): LabelSlot {
   let clearOfLines: LabelSlot | undefined
   for (const slot of slots) {
-    const box = glyphBox(content, [slot.at.x, slot.at.y], LABEL_FONT_SIZE_MM, slot.anchor)
+    const box = glyphBox(content, [slot.at.x, slot.at.y], fontMm, slot.anchor)
     if (box.minX < 0 || box.minY < 0 || box.maxX > canvas.widthMm || box.maxY > canvas.heightMm) continue
     if (obstacles.wires.some(segment => boxCrossedBySegment(box, segment[0], segment[1]))) continue
     if (obstacles.boxes.some(other => boxesOverlap(box, other))) continue
@@ -665,7 +663,11 @@ function junctionDot(point: Point): VectorPrimitive {
 export function layoutCircuitDiagram(
   input: CircuitDiagramInput,
   associations?: CircuitLayoutAssociations,
+  style?: ResolvedStyle,
 ): VectorLayout {
+  const resolved = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+  const fontMm = resolved.style.fonts.bodyMm
+  const wireStroke = resolved.style.lineWidthsMm.thin
   const { components, connections } = input
   if (components.length === 0) {
     throw new VectorFigureError('empty_input', '电路图至少需要一个元件')
@@ -760,7 +762,7 @@ export function layoutCircuitDiagram(
     countEndpoint(endpoints, start)
     countEndpoint(endpoints, end)
     primitives.push({
-      ...polyline(points),
+      ...polyline(points, wireStroke),
       ...(associations === undefined ? {} : { owner: { kind: 'relation' as const, index } }),
       role: 'edge',
     })
@@ -776,13 +778,13 @@ export function layoutCircuitDiagram(
   // 全部走线落笔后再放文字：走线不避让文字，故文字的候选位置要对全部走线成立。
   for (const route of routes) {
     if (route.label === undefined || route.label === '') continue
-    const slot = placeLabel(route.label, connectionSlots(route.lines, LABEL_FONT_SIZE_MM), obstacles, canvas)
+    const slot = placeLabel(route.label, connectionSlots(route.lines, fontMm), obstacles, canvas, fontMm)
     primitives.push({
-      ...textElement(slot.at.x, slot.at.y, route.label, slot.anchor),
+      ...textElement(slot.at.x, slot.at.y, route.label, slot.anchor, fontMm),
       ...(associations === undefined ? {} : { owner: { kind: 'relation' as const, index: route.index } }),
       role: 'numeral',
     })
-    textBoxes.push(glyphBox(route.label, [slot.at.x, slot.at.y], LABEL_FONT_SIZE_MM, slot.anchor))
+    textBoxes.push(glyphBox(route.label, [slot.at.x, slot.at.y], fontMm, slot.anchor))
     labels.push(route.label)
   }
 
@@ -797,13 +799,13 @@ export function layoutCircuitDiagram(
       role: 'symbol',
     })
     if (label !== undefined && label !== '') {
-      const slot = placeLabel(label, componentSlots(geometry, extent, LABEL_FONT_SIZE_MM), obstacles, canvas)
+      const slot = placeLabel(label, componentSlots(geometry, extent, fontMm), obstacles, canvas, fontMm)
       primitives.push({
-        ...textElement(slot.at.x, slot.at.y, label, slot.anchor),
+        ...textElement(slot.at.x, slot.at.y, label, slot.anchor, fontMm),
         ...owner,
         role: 'numeral',
       })
-      textBoxes.push(glyphBox(label, [slot.at.x, slot.at.y], LABEL_FONT_SIZE_MM, slot.anchor))
+      textBoxes.push(glyphBox(label, [slot.at.x, slot.at.y], fontMm, slot.anchor))
       labels.push(label)
     }
     if (associations !== undefined) {
@@ -823,6 +825,7 @@ export function layoutCircuitDiagram(
 
   return {
     ...canvas,
+    strokeWidthMm: resolved.style.lineWidthsMm.outline,
     primitives,
     labels,
     ...(associations === undefined ? {} : { anchors }),
@@ -835,8 +838,8 @@ export function layoutCircuitDiagram(
  * @returns 毫米画布尺寸、黑色 SVG 片段与图面词语。
  * @throws VectorFigureError 布局校验不通过时。
  */
-export function buildCircuitDiagram(input: CircuitDiagramInput): VectorFigureSpec {
-  return renderVectorLayout(layoutCircuitDiagram(input))
+export function buildCircuitDiagram(input: CircuitDiagramInput, style?: ResolvedStyle): VectorFigureSpec {
+  return renderVectorLayout(layoutCircuitDiagram(input, undefined, style))
 }
 
 /** Solver 提供方需要的 PDIR 关联表。 */

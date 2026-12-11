@@ -26,7 +26,7 @@ import { allocateNumerals, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralS
 import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
-import { resolveConfiguredPaperGapMinMm } from './figure/style-io.ts'
+import { resolveConfiguredFigureStyle, resolveConfiguredPaperGapMinMm } from './figure/style-io.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, outlineSvgText } from './figure/inkscape-renderer.ts'
 import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
@@ -720,6 +720,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     }
   wiring.ctx.tools.register(createGeneratePatentFigureTool({
     render: renderDot,
+    resolveStyle: request => resolveConfiguredFigureStyle({
+      config: wiring.config,
+      workspaceRoot: wiring.workspaceRoot,
+      office: request.office,
+      typeId: request.typeId,
+    }),
     ...(outlineText === undefined ? {} : { outlineText }),
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...(sectionSource === undefined ? {} : { sectionSource }),

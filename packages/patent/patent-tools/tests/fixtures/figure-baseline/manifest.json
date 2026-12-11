@@ -177,6 +177,36 @@
       "tool": "generate_patent_figure",
       "sectionSource": true,
       "recorded": "recorded/section-invalid"
+    },
+    {
+      "id": "dot-state-minimal",
+      "entry": "dot",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-template-minimal",
+      "entry": "dot",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "dot-raw-minimal",
+      "entry": "dot",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "vector-sequence-minimal",
+      "entry": "vector",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
+    },
+    {
+      "id": "vector-appearance-minimal",
+      "entry": "vector",
+      "coverage": "minimal",
+      "tool": "generate_patent_figure"
     }
   ]
 }

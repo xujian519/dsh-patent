@@ -92,6 +92,8 @@ export type LayoutAnchor = {
 export type VectorLayout = {
   readonly widthMm: number
   readonly heightMm: number
+  /** 根组描边宽度（毫米）；未自带描边的图元继承该值。 */
+  readonly strokeWidthMm: number
   readonly primitives: readonly VectorPrimitive[]
   readonly labels: readonly string[]
   /** 图型直接给出的部件锚点；旧 SVG 通路忽略。 */
@@ -154,6 +156,7 @@ export function renderVectorLayout(layout: VectorLayout): VectorFigureSpec {
   return {
     widthMm: layout.widthMm,
     heightMm: layout.heightMm,
+    strokeWidthMm: layout.strokeWidthMm,
     body: layout.primitives.map(serializePrimitive).join('\n'),
     labels: layout.labels,
   }

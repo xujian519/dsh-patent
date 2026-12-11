@@ -8,6 +8,7 @@
  */
 
 import { VectorFigureError } from './vector-figure.ts'
+import type { ResolvedStyle } from './drawing-style.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 import { defined } from '@deepseek-ai/dsh-value'
 import { CIRCUIT_SYMBOL_KINDS, buildCircuitDiagram } from './circuit-diagram.ts'
@@ -296,7 +297,7 @@ function requireRing(points: readonly (readonly number[])[], label: string): (re
  * @returns 图形规格与提示。
  * @throws VectorFigureError 缺少 `circuit` 输入或电路图校验失败时。
  */
-function buildCircuitSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+function buildCircuitSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): VectorFigureBuild {
   const circuit = required(input.circuit, 'circuit', 'circuit')
   return {
     spec: buildCircuitDiagram({
@@ -304,7 +305,7 @@ function buildCircuitSpec(input: VectorFigureJsonInput): VectorFigureBuild {
       connections: circuit.connections,
       ...defined('cellWidthMm', circuit.cell_width_mm),
       ...defined('cellHeightMm', circuit.cell_height_mm),
-    }),
+    }, style),
     warnings: [],
   }
 }
@@ -315,7 +316,7 @@ function buildCircuitSpec(input: VectorFigureJsonInput): VectorFigureBuild {
  * @returns 图形规格与提示。
  * @throws VectorFigureError 缺少 `plot` 输入或数据点不是两个有限数时。
  */
-function buildPlotSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+function buildPlotSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): VectorFigureBuild {
   const plot = required(input.plot, 'plot', 'plot')
   return {
     spec: buildPlotDiagram({
@@ -333,7 +334,7 @@ function buildPlotSpec(input: VectorFigureJsonInput): VectorFigureBuild {
       ...defined('showGrid', plot.show_grid),
       ...defined('widthMm', plot.width_mm),
       ...defined('heightMm', plot.height_mm),
-    }),
+    }, style),
     warnings: ['曲线图不得作为实用新型的唯一附图（《专利审查指南》第一部分第二章 7.3(10)：不得仅有表示产品效果、性能的附图）'],
   }
 }
@@ -344,9 +345,9 @@ function buildPlotSpec(input: VectorFigureJsonInput): VectorFigureBuild {
  * @returns 图形规格与提示。
  * @throws VectorFigureError 缺少 `sections` 输入、零件轮廓缺失，或显式剖面线、剖切符号开关不满足时。
  */
-function buildSectionSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+function buildSectionSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): VectorFigureBuild {
   const sections = required(input.sections, 'cross_section', 'sections')
-  const labelFontSizeMm = sections.label_font_size_mm ?? input.defaultFontMm
+  const labelFontSizeMm = sections.label_font_size_mm ?? input.defaultFontMm ?? style?.style.fonts.bodyMm
   const unhatched = missingHatchIndexes(sections)
   if (input.require_explicit_hatch === true && unhatched.length > 0) {
     throw new VectorFigureError(
@@ -428,8 +429,8 @@ function buildSectionSpec(input: VectorFigureJsonInput): VectorFigureBuild {
     ...defined('strokeWidthMm', sections.stroke_width_mm),
     ...defined('thinStrokeWidthMm', sections.thin_stroke_width_mm),
     ...defined('paddingMm', sections.padding_mm),
-    ...defined('leaderClearanceMm', input.leaderClearanceMm),
-  })
+    ...defined('leaderClearanceMm', input.leaderClearanceMm ?? style?.style.leader.clearanceMm),
+  }, undefined, style)
   return {
     spec: renderVectorLayout(layout),
     warnings: [
@@ -445,7 +446,7 @@ function buildSectionSpec(input: VectorFigureJsonInput): VectorFigureBuild {
  * @returns 图形规格与提示。
  * @throws VectorFigureError 缺少 `sequence` 输入或时序图校验失败时。
  */
-function buildSequenceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+function buildSequenceSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): VectorFigureBuild {
   const sequence = required(input.sequence, 'sequence_diagram', 'sequence')
   return {
     spec: buildSequenceDiagram({
@@ -454,7 +455,7 @@ function buildSequenceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
       ...defined('boxWidthMm', sequence.box_width_mm),
       ...defined('messageSpacingMm', sequence.message_spacing_mm),
       ...defined('paddingMm', sequence.padding_mm),
-    }),
+    }, style),
     warnings: [],
   }
 }
@@ -465,7 +466,7 @@ function buildSequenceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
  * @returns 图形规格与提示。
  * @throws VectorFigureError 缺少 `appearance_views` 输入或视图排布校验失败时。
  */
-function buildAppearanceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
+function buildAppearanceSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): VectorFigureBuild {
   const appearance = required(input.appearance_views, 'appearance_view', 'appearance_views')
   const sheet = buildAppearanceViewSheet({
     views: appearance.views.map(view => ({
@@ -490,12 +491,12 @@ function buildAppearanceSpec(input: VectorFigureJsonInput): VectorFigureBuild {
     ...defined('captionFontMm', appearance.caption_font_mm),
     ...defined('paddingMm', appearance.padding_mm),
     ...defined('firstAngle', appearance.first_angle),
-  })
+  }, style)
   return { spec: sheet.spec, warnings: sheet.warnings }
 }
 
 /** 图型构造器签名：把工具 JSON 输入映射为图形规格与提示。 */
-type VectorSpecBuilder = (input: VectorFigureJsonInput) => VectorFigureBuild
+type VectorSpecBuilder = (input: VectorFigureJsonInput, style?: ResolvedStyle) => VectorFigureBuild
 
 /**
  * 图型到规格构造器的分派表。`VectorFigureType` 是闭合联合，新增图型时缺项会编译失败；
@@ -516,14 +517,14 @@ const VECTOR_SPEC_BUILDERS: Record<VectorFigureType, VectorSpecBuilder> = {
  * @returns 交给 SVG 封装的图形规格，以及该图型自身的法律与几何检查提示。
  * @throws VectorFigureError 该图型对应的输入缺失，或坐标、轮廓等字段校验不通过时（`invalid_input`）。
  */
-export function buildVectorFigure(figureType: VectorFigureType, input: VectorFigureJsonInput): VectorFigureBuild {
+export function buildVectorFigure(figureType: VectorFigureType, input: VectorFigureJsonInput, style?: ResolvedStyle): VectorFigureBuild {
   // 未识别的图型名按 invalid_input 拒绝：tool 层已用 isVectorFigureType 收窄，
   // 此守卫服务直接调用方。
   if (!isVectorFigureType(figureType)) {
     throw new VectorFigureError('invalid_input', `未知矢量图型：${String(figureType)}`)
   }
-  const build = VECTOR_SPEC_BUILDERS[figureType](input)
-  return { ...build, spec: withViewName(build.spec, input.view_name, input.defaultFontMm) }
+  const build = VECTOR_SPEC_BUILDERS[figureType](input, style)
+  return { ...build, spec: withViewName(build.spec, input.view_name, input.defaultFontMm ?? style?.style.fonts.viewNameMm) }
 }
 
 /** 外观设计视图名的运行时白名单（供工具枚举复用）。 */

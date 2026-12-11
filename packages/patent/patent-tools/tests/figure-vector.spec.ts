@@ -13,6 +13,7 @@ import type { VectorFigureSpec } from '../src/figure/vector-figure.ts'
 const spec: VectorFigureSpec = {
   widthMm: 40,
   heightMm: 20.5,
+  strokeWidthMm: 0.35,
   body: '<rect x="1" y="2" width="10" height="4"/>',
   labels: ['壳体'],
 }

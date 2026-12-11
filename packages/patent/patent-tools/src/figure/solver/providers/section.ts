@@ -20,7 +20,7 @@ export const SECTION_TYPE_ID = 'mechanical.section'
 /** 剖视图布局提供方。 */
 export const SECTION_LAYOUT_PROVIDER: FigureLayoutProvider = {
   typeId: SECTION_TYPE_ID,
-  layout({ figure, document }) {
+  layout({ figure, document, style }) {
     const payload = figure.payload as SectionPayload
     const section = payload.cross_section
     const components = componentIndex(document)
@@ -103,7 +103,7 @@ export const SECTION_LAYOUT_PROVIDER: FigureLayoutProvider = {
         figureId: figure.id,
         componentIds: refs.componentIds,
         annotationIds: refs.annotationIds,
-      }),
+      }, style),
       refs,
     )
   },

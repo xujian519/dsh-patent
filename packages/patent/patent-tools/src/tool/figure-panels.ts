@@ -19,7 +19,7 @@ import { annotateRenderedSvg, buildFigureDot, resolveLeaderOptions } from './fig
 import { assertRendered } from './internal/render-outcome.ts'
 import { deliverDotFigure, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
-import { allocateFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
+import { allocateFigureNumerals, resolveFigureNumber, resolveFigureStyle, resolveFontPt } from './figure-run.ts'
 import type { FigureContext } from './figure-run.ts'
 
 /** 面板的结构输入：面板 schema 已把图型限制为 DOT 图型，此处按该约束收窄。 */
@@ -268,6 +268,7 @@ async function renderPanel(
   run: PanelRun,
 ): Promise<{ suffix: string; output: GeneratePatentFigureOutput }> {
   const { deps, format } = run.context
+  const drawingStyle = await resolveFigureStyle(run.context, panel.figureType)
   const panelIds = new Set(collectComponents(panel.structural, `面板 ${panel.suffix}`).map(c => c.id))
   const panelAssignments = run.assignments.filter(a => panelIds.has(a.id))
   const numeralsForBuilder = Object.fromEntries(panelAssignments.map(a => [a.id, a.numeral]))
@@ -311,7 +312,7 @@ async function renderPanel(
   })
   if (leaderLinesActive) {
     await annotateRenderedSvg(outcome.path, output.numeralMap, output.warnings, {
-      ...resolveLeaderOptions(deps, panel.figureType),
+      ...resolveLeaderOptions(deps, panel.figureType, drawingStyle),
       fontFamily: run.fontName,
     })
   }

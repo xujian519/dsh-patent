@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "sequence_diagram",
+    "figureDescription": "图1是时序图。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "e34d5f2a1808ca90ddaface97cec8689e947ce0217b09f26d7ad93d08f6b9534"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "e34d5f2a1808ca90ddaface97cec8689e947ce0217b09f26d7ad93d08f6b9534"
+    }
+  ]
+}

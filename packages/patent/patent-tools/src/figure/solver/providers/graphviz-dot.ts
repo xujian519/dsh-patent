@@ -112,7 +112,7 @@ function builderOptions(
  * @returns 与旧通路同构的 DOT 文本。
  * @throws FigureSolverError 载荷顺序与图组件不符、组件或关系未登记时。
  */
-export function flowchartDot(request: FigureLayoutRequest, options: GraphvizFigureOptions): string {
+export function flowchartDot(request: Omit<FigureLayoutRequest, 'style'>, options: GraphvizFigureOptions): string {
   const { figure, document } = request
   const payload = figure.payload as FlowchartPayload
   const components = componentIndex(document)
@@ -136,7 +136,7 @@ export function flowchartDot(request: FigureLayoutRequest, options: GraphvizFigu
  * @returns 与旧通路同构的 DOT 文本。
  * @throws FigureSolverError 组件或关系未登记时。
  */
-export function stateDot(request: FigureLayoutRequest, options: GraphvizFigureOptions): string {
+export function stateDot(request: Omit<FigureLayoutRequest, 'style'>, options: GraphvizFigureOptions): string {
   const { figure, document } = request
   const payload = figure.payload as StateDiagramPayload
   const components = componentIndex(document)
@@ -155,7 +155,7 @@ export function stateDot(request: FigureLayoutRequest, options: GraphvizFigureOp
  * @returns 与旧通路同构的 DOT 文本。
  * @throws FigureSolverError 组件或关系未登记时。
  */
-export function blockDot(request: FigureLayoutRequest, options: GraphvizFigureOptions): string {
+export function blockDot(request: Omit<FigureLayoutRequest, 'style'>, options: GraphvizFigureOptions): string {
   const { figure, document } = request
   const payload = figure.payload as BlockDiagramPayload
   const components = componentIndex(document)
@@ -177,7 +177,7 @@ export function blockDot(request: FigureLayoutRequest, options: GraphvizFigureOp
  * @returns 与旧通路同构的 DOT 文本。
  * @throws FigureSolverError 组件未登记、父组件越界或层级存在循环时。
  */
-export function hierarchyDot(request: FigureLayoutRequest, options: GraphvizFigureOptions): string {
+export function hierarchyDot(request: Omit<FigureLayoutRequest, 'style'>, options: GraphvizFigureOptions): string {
   const { figure, document } = request
   const components = componentIndex(document)
   const byId = new Map<ComponentId, Component>()

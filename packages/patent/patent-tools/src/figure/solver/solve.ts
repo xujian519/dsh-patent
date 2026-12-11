@@ -15,6 +15,8 @@ import type {
 import { assertSemanticApproved } from '../semantics/approval.ts'
 import { FigureSolverError } from './contracts.ts'
 import type { FigureLayoutProvider } from './contracts.ts'
+import type { ResolvedStyle } from '../drawing-style.ts'
+import { resolveDrawingStyle } from '../style.ts'
 import type { TerminalFinding } from './terminal.ts'
 import { assertFigureLayout } from './validate.ts'
 
@@ -41,6 +43,7 @@ export function requireFigure(pdir: PdirSemantic, figureId: FigureId): PdirFigur
  * @param pdir - 案件级 PDIR-S；只读取，不修改。
  * @param figureId - 待求解的图 id。
  * @param provider - 该图型的布局提供方。
+ * @param style - 解析后的体例；缺省按内置 cnipa 基线解析，仅用于直接库调用。
  * @returns 可直接交给渲染器序列化的 PDIR-G，以及布局阶段的端子诊断。
  * @throws FigureSolverError 图不存在、提供方图型不符或布局违反结构不变量时。
  * @throws SemanticApprovalError PDIR 缺少语义确认或确认已过期时。
@@ -49,6 +52,7 @@ export function solveFigure(
   pdir: PdirSemantic,
   figureId: FigureId,
   provider: FigureLayoutProvider,
+  style?: ResolvedStyle,
 ): SolvedFigure {
   const figure = requireFigure(pdir, figureId)
   if (figure.typeId !== provider.typeId) {
@@ -58,7 +62,8 @@ export function solveFigure(
     )
   }
   assertSemanticApproved(pdir)
-  const layout = provider.layout({ figure, document: pdir.document })
+  const resolvedStyle = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: provider.typeId })
+  const layout = provider.layout({ figure, document: pdir.document, style: resolvedStyle })
   assertFigureLayout(figure, layout)
   return {
     geometry: {

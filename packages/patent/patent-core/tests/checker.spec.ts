@@ -109,6 +109,45 @@ it('RuleEngine: register/get/remove/all 生命周期', () => {
   expect(local.get('A')).toBeUndefined()
 })
 
+it('evaluate: 创造性规则不足三步时 fail-closed，不当作通过', () => {
+  const local = new RuleEngine()
+  local.register({
+    id: 'TWO-STEP',
+    name: '两步规则',
+    description: '只声明两步',
+    level: LevelMust,
+    severity: 'critical',
+    message: '两步规则失败',
+    checkType: 'patent_inventiveness',
+    domain: 'patent_inventiveness',
+    stepElements: [['最接近的现有技术'], ['区别技术特征']],
+    fixSuggestion: '补齐三步',
+  })
+  const failures = local.evaluate('最接近的现有技术，区别技术特征')
+  // 规则资产声明不足三步时文本无从判定，按通过放行等于永不触发的门禁。
+  expect(failures.map(result => result.ruleId)).toEqual(['TWO-STEP'])
+  expect(failures[0]?.message).toContain('不足三步')
+})
+
+it('evaluate: 权利要求分析声明未知维度时 fail-closed，不静默跳过', () => {
+  const local = new RuleEngine()
+  local.register({
+    id: 'UNKNOWN-DIMENSION',
+    name: '未知维度规则',
+    description: '维度名拼错',
+    level: LevelMust,
+    severity: 'critical',
+    message: '未知维度规则失败',
+    checkType: 'patent_claim_analysis',
+    domain: 'patent_claims',
+    dimensions: ['无此维度'],
+    fixSuggestion: '改用清楚性/说明书支持等既定维度',
+  })
+  const failures = local.evaluate('权利要求清楚')
+  expect(failures.map(result => result.ruleId)).toEqual(['UNKNOWN-DIMENSION'])
+  expect(failures[0]?.message).toContain('无此维度')
+})
+
 it('evaluate: 空文本触发全部失败，aggregate → blocked', () => {
   const failures = engine.evaluate('', { domain: 'patent_novelty' })
   expect(failures.length > 0).toBeTruthy()

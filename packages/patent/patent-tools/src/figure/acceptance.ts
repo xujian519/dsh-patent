@@ -325,6 +325,7 @@ export async function writeFigureAcceptanceFile(path: string, file: FigureAccept
  * @param report - 本次渲染复核报告；缺省表示无可重算的渲染输入。
  * @param artifact - 产出该图的 legacy artifact；给出时按环境字体摘要区分可复现性原因。
  * @param paperGapCheck - 本次写盘的纸面净距判定；缺省时标注检查保持 `not_assessed`。
+ * @param formChecks - 交付复核与形式合规结论；缺省时记录不含这两项。
  * @returns 五项检查，未执行项写 `not_assessed` 并给出原因。
  */
 export function buildLegacyFigureChecks(

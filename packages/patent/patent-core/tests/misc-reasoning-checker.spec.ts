@@ -102,6 +102,23 @@ it('FactBlackboard.fromJSON: 损坏记录给出点名错误，而不是原始 Ty
   }))).toThrow(/articleJudgments 不是数组/)
 })
 
+it('FactBlackboard.fromJSON: locked 不是布尔值时拒绝恢复，不静默解锁', () => {
+  const base = {
+    caseId: 'c', caseType: 't', createdAt: 'T', updatedAt: 'T',
+    facts: [], reasoningChains: [], ruleConstraints: [], articleJudgments: [],
+  }
+  // 缺失或非布尔会让 locked 变成 falsy，锁定状态被静默丢弃。
+  expect(() => FactBlackboard.fromJSON(JSON.stringify({ ...base }))).toThrow(/locked 不是布尔值/)
+  expect(() => FactBlackboard.fromJSON(JSON.stringify({ ...base, locked: 'yes' }))).toThrow(/locked 不是布尔值/)
+})
+
+it('FactBlackboard.fromJSON: 标量字段缺失时点名，而不是带着 undefined 继续', () => {
+  expect(() => FactBlackboard.fromJSON(JSON.stringify({
+    caseType: 't', createdAt: 'T', updatedAt: 'T', locked: false,
+    facts: [], reasoningChains: [], ruleConstraints: [], articleJudgments: [],
+  }))).toThrow(/caseId 不是字符串/)
+})
+
 it('checker：claim 分析未知维度跳过与已知维度判定', () => {
   const local = new RuleEngine()
   local.register({

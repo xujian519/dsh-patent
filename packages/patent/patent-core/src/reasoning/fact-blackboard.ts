@@ -383,6 +383,11 @@ export class FactBlackboard {
     requireArray('reasoningChains')
     requireArray('ruleConstraints')
     requireArray('articleJudgments')
+    // 标量同样要校验：locked 缺失或非布尔会变成 falsy，锁定状态被静默丢弃。
+    for (const key of ['caseId', 'caseType', 'createdAt', 'updatedAt']) {
+      if (typeof parsed[key] !== 'string') throw new Error(`fact blackboard 记录损坏：${key} 不是字符串`)
+    }
+    if (typeof parsed['locked'] !== 'boolean') throw new Error('fact blackboard 记录损坏：locked 不是布尔值')
     const bb = new FactBlackboard({
       caseId: data.caseId,
       caseType: data.caseType,

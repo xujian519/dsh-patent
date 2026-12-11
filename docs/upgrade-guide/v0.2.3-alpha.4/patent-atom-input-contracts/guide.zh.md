@@ -1,4 +1,5 @@
 ---
+kind: upgrade-guide
 description: "search 与 extract 原子声明执行器实际读取的状态键，dispute-framing-refine 写回合并后的权项，基于 schema 的图节点拒绝不可解析输出，TRIZ 模型调用重新抛出取消。"
 ---
 

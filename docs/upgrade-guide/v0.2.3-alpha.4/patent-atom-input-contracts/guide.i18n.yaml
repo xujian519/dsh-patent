@@ -4,7 +4,7 @@
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/patent-atom-input-contracts/guide.md
 /:
   en: ca565816bf0ec285
-  zh: 895fc6433e5ff17d
+  zh: 791a4a8af3aa887f
 /atom-input-declarations-structured-output-validation-and-triz-cancellation:
   en: 3a624a16eb5e1e22
   zh: 96acb86c1c8bbe9d

@@ -67,14 +67,16 @@ export class VarSchema implements VarSchemaContract {
 
   /**
    * Check the supplied variables against the schema. A missing required variable
-   * is reported before its type, because an absent value has no type.
+   * is reported before its type, because an absent value has no type. Only an
+   * own property counts as supplied: a prototype member such as `constructor`
+   * is not a value.
    * @param vars - the supplied variables.
    * @returns one issue per problem, in declaration order; empty means valid.
    */
   validate(vars: Readonly<Record<string, string>>): readonly VarIssue[] {
     const issues: VarIssue[] = []
     for (const definition of this.definitions) {
-      const value = vars[definition.name]
+      const value = Object.hasOwn(vars, definition.name) ? vars[definition.name] : undefined
       if (definition.required && (value === undefined || value.trim() === '')) {
         issues.push({ variable: definition.name, code: 'missing_required', message: '必填变量未提供' })
         continue
@@ -88,12 +90,15 @@ export class VarSchema implements VarSchemaContract {
 
   /**
    * Copy the supplied variables and fill in the declared defaults. An empty
-   * default is no default, as upstream.
+   * default is no default, as upstream. The copy has no prototype, so a
+   * variable named `__proto__` stays an ordinary key and reading a missing
+   * variable never reaches a prototype member.
    * @param vars - the supplied variables.
    * @returns a new variable map; the input is not modified.
    */
   applyDefaults(vars: Readonly<Record<string, string>>): Record<string, string> {
-    const resolved: Record<string, string> = { ...vars }
+    const resolved: Record<string, string> = Object.create(null) as Record<string, string>
+    Object.assign(resolved, vars)
     for (const definition of this.definitions) {
       const declaredDefault = definition.default
       if (resolved[definition.name] === undefined && declaredDefault !== undefined && declaredDefault !== '') {
@@ -173,6 +178,8 @@ function placeholderName(placeholder: string): string {
 /**
  * Substitute the supplied variables into a body. A placeholder with no supplied
  * value is left in place, so it is reported as residual rather than erased.
+ * Only an own property of `vars` is a supplied value: a prototype member such
+ * as `constructor` is not a variable and stays a placeholder.
  *
  * Substitution reads the same expression the residual report and the quality
  * gate read, so every brace form the gate rejects is one a variable can fill:
@@ -182,7 +189,11 @@ function placeholderName(placeholder: string): string {
  * @returns the body with every supplied placeholder replaced.
  */
 export function substitutePlaceholders(body: string, vars: Readonly<Record<string, string>>): string {
-  return body.replace(placeholderBracePattern(), (placeholder: string) => vars[placeholderName(placeholder)] ?? placeholder)
+  return body.replace(placeholderBracePattern(), (placeholder: string) => {
+    const name = placeholderName(placeholder)
+    const value = Object.hasOwn(vars, name) ? vars[name] : undefined
+    return value ?? placeholder
+  })
 }
 
 /**

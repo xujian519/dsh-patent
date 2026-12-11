@@ -61,6 +61,13 @@ describe('VarSchema', () => {
     expect(schema.validate({ a: 'x' })).toEqual([])
   })
 
+  it('does not treat a prototype member as a supplied variable', () => {
+    const prototypeNamed = createVarSchema([definition('constructor', { required: true })])
+    expect(prototypeNamed.validate({})).toEqual([
+      { variable: 'constructor', code: 'missing_required', message: '必填变量未提供' },
+    ])
+  })
+
   it('accepts a supplied number and bool in their declared forms', () => {
     expect(schema.validate({ a: 'x', n: ' 12.5 ', flag: 'TRUE' })).toEqual([])
     expect(schema.validate({ a: 'x', n: '1e3' })).toEqual([])
@@ -85,6 +92,13 @@ describe('VarSchema', () => {
     expect(defaults.applyDefaults(given)).toEqual({ b: 'B', a: 'A' })
     expect(given).toEqual({ b: 'B' })
     expect(defaults.applyDefaults({ a: 'given', b: 'B' })).toEqual({ a: 'given', b: 'B' })
+  })
+
+  it('keeps a __proto__ default an own key instead of a prototype', () => {
+    const resolved = createVarSchema([definition('__proto__', { default: 'x' })]).applyDefaults({})
+    expect(Object.getPrototypeOf(resolved)).toBeNull()
+    expect(Object.hasOwn(resolved, '__proto__')).toBe(true)
+    expect(resolved['__proto__']).toBe('x')
   })
 
   it('reports no issue for an empty schema', () => {
@@ -135,6 +149,15 @@ describe('substitutePlaceholders', () => {
     expect(substitutePlaceholders('{{客户名称}} 与 {{ case_id }}', { 客户名称: '示例公司', case_id: 'C-1' }))
       .toBe('示例公司 与 C-1')
   })
+
+  it('leaves prototype-named placeholders unfilled when no own value is supplied', () => {
+    expect(substitutePlaceholders('{{constructor}}/{{__proto__}}/{{toString}}', { a: '1' }))
+      .toBe('{{constructor}}/{{__proto__}}/{{toString}}')
+  })
+
+  it('fills a prototype-named placeholder when the caller supplies it as an own property', () => {
+    expect(substitutePlaceholders('{{__proto__}}', { ['__proto__']: 'x' })).toBe('x')
+  })
 })
 
 describe('validatedResolve', () => {
@@ -173,5 +196,10 @@ describe('validatedResolve', () => {
   it('substitutes every supplied value into a body with no placeholder left', () => {
     const result = validatedResolve(templateOf('{{a}}{{a}}', [definition('a', { required: true })]), { a: 'x' })
     expect(result).toEqual({ output: 'xx', warnings: [], residual: [] })
+  })
+
+  it('reports prototype-named placeholders as residual', () => {
+    const result = validatedResolve(templateOf('{{constructor}} {{__proto__}}'), {})
+    expect(result.residual).toEqual(['constructor', '__proto__'])
   })
 })

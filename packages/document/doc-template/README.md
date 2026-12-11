@@ -66,7 +66,7 @@ The call fails rather than returning a degraded document for an unknown template
 
 - `VarSchema.validate` reports a missing required variable before its type, since an absent value has no type, and reports `invalid_type` for a value that is not a number or not `true`/`false`.
 - `VarSchema.applyDefaults` copies the variables and fills the declared defaults; an empty default is no default.
-- `substitutePlaceholders` replaces only the placeholders it has a value for, so an unfilled placeholder stays in the text.
+- `substitutePlaceholders` replaces only the placeholders it has an own-property value for, so an unfilled placeholder, including one named after a prototype member, stays in the text.
 - The returned `residual` lists every distinct `{{name}}` placeholder still present (CJK and inner-space names included, the name trimmed), in first-occurrence order, and `warnings` lists the validation issues in declaration order.
 
 Upstream returned both lists to the caller and stopped there. This package keeps that pipeline and adds one decision above it: the render path turns a `missing_required` warning into an error, because a document missing a required variable is not a document a caller should deliver. The residual list is the deterministic evidence a document gate reads; it is reported for every successful render.

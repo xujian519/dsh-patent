@@ -83,9 +83,12 @@ function mentionsAmendment(text: string): boolean {
 const SECTION_MARKER =
   /^(?:#{1,6}\s+.+|[一二三四五六七八九十]+[、.．].*|[-*_]{3,})$/
 
-/** 权利要求段之后的文本节标题（含序号前缀与 Markdown 强调）。 */
+/** 权利要求段之后的文本节标题（含 Markdown 强调与声明行）。 */
 const SECTION_KEYWORD =
-  /^(?:[一二三四五六七八九十]+[、.．]\s*)?(?:\*{1,2}\s*)?(?:修改对照表|本案事实|适用规则|意见陈述|其他缺陷|证据与引用|结论与请求|结论|证据|附件|声明|申请人声明|代理人声明)\s*[:：]?/
+  /^(?:\*{1,2}\s*)?(?:修改对照表|本案事实|适用规则|意见陈述|其他缺陷|证据与引用|结论与请求|结论|证据|附件|声明|申请人声明|代理人声明)\s*[:：]?/
+
+/** 文本节标题前的序号或括号编号前缀。 */
+const SECTION_NUMBER_PREFIX = /^(?:[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十]+[)）])\s*/
 
 /** 权项起始标记：行首编号，可带“权利要求”前缀。 */
 const CLAIM_MARKER = /^\s*(?:权利要求\s*)?(\d+)\s*[.、．：:)）]\s*/
@@ -228,7 +231,7 @@ export function extractClaimsSection(text: string): string | undefined {
   const body: string[] = inline.length > 0 ? [inline] : []
   for (const line of lines.slice(start)) {
     const trimmed = unwrapEmphasis(line.trim())
-    if (SECTION_MARKER.test(trimmed) || SECTION_KEYWORD.test(trimmed)) break
+    if (SECTION_MARKER.test(trimmed) || SECTION_KEYWORD.test(trimmed.replace(SECTION_NUMBER_PREFIX, ''))) break
     body.push(line)
   }
   const content = body.join('\n').trim()

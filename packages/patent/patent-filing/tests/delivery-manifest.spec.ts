@@ -40,24 +40,47 @@ describe('figureDeliveryManifestPath', () => {
 describe('buildFigureDeliveryManifest', () => {
   it('copies the delivery digest and media without paths', () => {
     const value = buildFigureDeliveryManifest({
-      acceptanceRef: `figure_acceptance@${sha('a')}`,
-      artifactRef: `drawing_artifact@${sha('b')}`,
-      artifactDigest: sha('c'),
       caseId: 'case-1',
-      figureNumber: 2,
-      sourceFigureSha256: sha('d'),
-      sourceFigureKind: 'raster',
-      preparedRasterSha256: sha('e'),
+      figures: [{
+        figureNumber: 2,
+        acceptanceRef: `figure_acceptance@${sha('a')}`,
+        artifactRef: `drawing_artifact@${sha('b')}`,
+        artifactDigest: sha('c'),
+        sourceFigureSha256: sha('d'),
+        sourceFigureKind: 'raster',
+        preparedRasterSha256: sha('e'),
+      }],
       delivery: {
         docxSha256: sha('f'),
         media: [{ name: 'word/media/image1.png', sha256: sha('0') }],
       },
     })
-    expect(value).toEqual({
-      ...manifest(),
-      figureNumber: 2,
-      sourceFigureKind: 'raster',
+    expect(value).toMatchObject({
+      version: 2,
+      caseId: 'case-1',
+      figures: [{ figureNumber: 2, sourceFigureKind: 'raster' }],
     })
+  })
+  it('keeps every figure binding in order and round-trips', () => {
+    const value = buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [1, 2].map(figureNumber => ({
+        figureNumber,
+        acceptanceRef: `figure_acceptance@${sha('a')}`,
+        artifactRef: `drawing_artifact@${sha('b')}`,
+        artifactDigest: sha('c'),
+        sourceFigureSha256: sha('d'),
+        sourceFigureKind: 'svg' as const,
+        preparedRasterSha256: sha('e'),
+      })),
+      delivery: {
+        docxSha256: sha('f'),
+        media: [{ name: 'word/media/image1.png', sha256: sha('0') }],
+      },
+    })
+    const parsed = parseFigureDeliveryManifest(`${JSON.stringify(value)}\n`, 'x')
+    expect(parsed).toEqual(value)
+    expect(parsed.version === 2 ? parsed.figures.map(figure => figure.figureNumber) : []).toEqual([1, 2])
   })
 })
 

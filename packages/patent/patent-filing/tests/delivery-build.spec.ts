@@ -276,14 +276,17 @@ describe('build delivery read-back', () => {
       expect(result.figureEvidence?.status).toBe('passed')
       const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
       expect(manifest).toMatchObject({
+        version: 2,
         caseId: 'case-1',
-        figureNumber: 1,
-        acceptanceRef,
-        artifactRef,
-        artifactDigest: sha('artifact-digest'),
-        sourceFigureSha256: sha('<svg/>'),
-        sourceFigureKind: 'svg',
-        preparedRasterSha256: sha('raster'),
+        figures: [{
+          figureNumber: 1,
+          acceptanceRef,
+          artifactRef,
+          artifactDigest: sha('artifact-digest'),
+          sourceFigureSha256: sha('<svg/>'),
+          sourceFigureKind: 'svg',
+          preparedRasterSha256: sha('raster'),
+        }],
       })
       expect(manifest.docxSha256).toMatch(/^[0-9a-f]{64}$/)
       expect(manifest.media).toEqual([{ name: 'word/media/image1.png', sha256: sha('raster') }])
@@ -369,9 +372,9 @@ describe('build delivery read-back', () => {
     const value = setup()
     try {
       const { deliveries: _deliveries, ...withoutRecorder } = providers(artifact(sha('<svg/>')))
-      const { figureEvidenceGate: _gate, ...defaultGate } = value.options
       const result = await buildFiling(value.input, {
-        ...defaultGate,
+        ...value.options,
+        figureEvidenceGate: 'warning',
         figureCapabilities: () => withoutRecorder,
       }, value.work, SIGNAL)
       expect(result.figureDeliveryRef).toBeUndefined()
@@ -537,6 +540,7 @@ describe('verify final delivery path', () => {
         pythonPath: '/usr/bin/python3',
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
+        figureEvidenceGate: 'warning',
         timeoutMs: 1_000,
       }, SIGNAL)
       expect(unattached.figureDelivery).toMatchObject({

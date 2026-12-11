@@ -47,12 +47,16 @@ export type FigureEvidenceBinding = {
 
 /** 附图证据解析的返回值；门禁关闭或未给引用时都为空。 */
 export type FigureEvidenceOutcome = {
-  /** 可计算时的复核摘要。 */
+  /** 第一张图的复核摘要；单图调用与旧消费方使用。 */
   readonly summary?: FigureEvidenceSummary
+  /** 第一张图的源图绑定；单图调用与旧消费方使用。 */
+  readonly binding?: FigureEvidenceBinding
+  /** 全部附图的复核摘要，按图号顺序。 */
+  readonly summaries?: readonly FigureEvidenceSummary[]
+  /** 全部附图的源图绑定，按图号顺序。 */
+  readonly bindings?: readonly FigureEvidenceBinding[]
   /** 门禁为 `warning` 时记录的问题。 */
   readonly warnings: string[]
-  /** 源图与 artifact 绑定成功时的信息。 */
-  readonly binding?: FigureEvidenceBinding
 }
 
 /** 单图证据评估的输入；拼版与成文共用同一份判据。 */
@@ -193,8 +197,8 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
  * @param options - 能力查取函数与门禁档位。
  * @param cwd - 工作目录，用于解析案卷目录。
  * @param signal - 调用方取消信号。
- * @returns 全部附图的证据摘要、门禁提示与源图绑定；当前版本返回最后一张。
- * @throws PatentFilingError 门禁为 `error` 且存在阻断问题时。
+ * @returns 全部附图的证据摘要、门禁提示与源图绑定，按图号顺序。
+ * @throws PatentFilingError 门禁为 `error` 且缺少验收引用、提供方或任一图未通过时。
  */
 export async function resolveFigureEvidence(
   input: BuildFilingInput,
@@ -202,9 +206,16 @@ export async function resolveFigureEvidence(
   cwd: string,
   signal: AbortSignal,
 ): Promise<FigureEvidenceOutcome> {
-  const gate = options.figureEvidenceGate ?? 'warning'
+  const gate = options.figureEvidenceGate ?? 'error'
+  if (gate === 'off') return { warnings: [] }
+  const figureCount = input.content.figures.length
+  if (figureCount === 0) return { warnings: [] }
   const acceptanceRef = input.acceptanceRef
-  if (gate === 'off' || acceptanceRef === undefined) return { warnings: [] }
+  if (acceptanceRef === undefined) {
+    const message = '有附图时正式成文必须给出案件级 acceptance_ref：请先 verify_patent_figure 写验收、record_figure_review 签发审批，再成文'
+    if (gate === 'error') throw new PatentFilingError(message, 'figure_evidence_rejected')
+    return { warnings: [message] }
+  }
   const caseDir = resolveCaseDir(input, options.workRoot, cwd, options.allowCasePath === true)
   if (caseDir === undefined) {
     const message = '给出 acceptance_ref 时必须能解析案卷目录：请传 caseId 并配置 workbenchCaseRoot，或在案卷目录内调用'
@@ -217,15 +228,30 @@ export async function resolveFigureEvidence(
     if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
     return { warnings: [message] }
   }
-  return evaluateFigureEvidence({
-    caseDir,
-    acceptanceRef,
-    ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
-    sourcePaths: input.content.figures,
-    gate,
-    providers,
-    signal,
-  })
+  const summaries: FigureEvidenceSummary[] = []
+  const bindings: FigureEvidenceBinding[] = []
+  const warnings: string[] = []
+  for (let figureNumber = 1; figureNumber <= figureCount; figureNumber += 1) {
+    const outcome = await evaluateFigureEvidence({
+      caseDir,
+      acceptanceRef,
+      figureNumber,
+      sourcePaths: input.content.figures,
+      gate,
+      providers,
+      signal,
+    })
+    if (outcome.summary !== undefined) summaries.push(outcome.summary)
+    if (outcome.binding !== undefined) bindings.push(outcome.binding)
+    warnings.push(...outcome.warnings)
+  }
+  return {
+    ...(summaries[0] === undefined ? {} : { summary: summaries[0] }),
+    ...(bindings[0] === undefined ? {} : { binding: bindings[0] }),
+    summaries,
+    bindings,
+    warnings,
+  }
 }
 
 /** 五项检查的固定顺序；与 core 的验收结构一致。 */

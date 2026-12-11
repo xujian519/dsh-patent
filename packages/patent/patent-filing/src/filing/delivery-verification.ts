@@ -31,6 +31,7 @@ import {
   figureDeliveryManifestPath,
   readFigureDeliveryManifestWithText,
   type FigureDeliveryManifest,
+  type FigureDeliveryManifestV1,
 } from './delivery-manifest.ts'
 import { readDocxDelivery, type DocxDelivery } from './docx-media.ts'
 
@@ -56,6 +57,35 @@ export type FigureDeliveryVerificationInput = {
   readonly gate: FigureEvidenceGate
   /** 按需读取能力提供方；缺省表示部署未发布。 */
   readonly figureCapabilities?: (() => FigureCapabilityProviders | undefined) | undefined
+}
+
+/**
+ * 从 v1 或 v2 交付记录中取出一张图的单图视图。
+ * @param manifest - 已读取的交付记录。
+ * @param figureNumber - 目标图号；缺省取第一张。
+ * @returns 单图视图；记录没有该图号时 undefined。
+ */
+function selectDeliveryBinding(
+  manifest: FigureDeliveryManifest,
+  figureNumber: number | undefined,
+): FigureDeliveryManifestV1 | undefined {
+  if (manifest.version === 1) {
+    if (figureNumber !== undefined && figureNumber !== manifest.figureNumber) return undefined
+    return manifest
+  }
+  const entry = figureNumber === undefined
+    ? manifest.figures[0]
+    : manifest.figures.find(figure => figure.figureNumber === figureNumber)
+  if (entry === undefined) return undefined
+  return {
+    version: 1,
+    caseId: manifest.caseId,
+    ...entry,
+    docxSha256: manifest.docxSha256,
+    ...(manifest.pdfSha256 === undefined ? {} : { pdfSha256: manifest.pdfSha256 }),
+    media: manifest.media,
+    generatedBy: manifest.generatedBy,
+  }
 }
 
 /**
@@ -111,14 +141,21 @@ export async function verifyFigureDelivery(
       if (read !== undefined) {
         artifactRef = read.artifactRef
         const loaded = await loadManifest(input.docxPath, issues)
-        if (loaded !== undefined) {
-          const { manifest, text } = loaded
-          compareManifest(manifest, read.artifact, read.artifactRef, issues)
+        const binding = loaded === undefined ? undefined : selectDeliveryBinding(loaded.manifest, input.figureNumber)
+        if (loaded !== undefined && binding === undefined) {
+          issues.push({
+            code: 'reference-mismatch',
+            message: `交付记录没有图号 ${String(input.figureNumber ?? 1)} 的绑定`,
+          })
+        }
+        if (loaded !== undefined && binding !== undefined) {
+          const { text } = loaded
+          compareManifest(binding, read.artifact, read.artifactRef, issues)
           const recorded = previewDelivery({
             artifact: read.artifact,
-            docxSha256: manifest.docxSha256,
+            docxSha256: binding.docxSha256,
             manifestText: text,
-            ...(manifest.pdfSha256 === undefined ? {} : { pdfSha256: manifest.pdfSha256 }),
+            ...(binding.pdfSha256 === undefined ? {} : { pdfSha256: binding.pdfSha256 }),
             ...(input.expectedDeliveryRef === undefined ? {} : { expectedDeliveryRef: input.expectedDeliveryRef }),
             requireExpectedRef: input.gate === 'error',
           }, issues)
@@ -127,15 +164,15 @@ export async function verifyFigureDelivery(
             deliveryManifestSha256 = recorded.manifestSha256
             pdfSha256 = recorded.pdfSha256
           }
-          if (manifest.pdfSha256 !== undefined) {
-            await comparePdf(input.docxPath, manifest.pdfSha256, issues)
+          if (binding.pdfSha256 !== undefined) {
+            await comparePdf(input.docxPath, binding.pdfSha256, issues)
           }
         }
         const delivery = await loadDelivery(input.docxPath, issues)
         if (delivery !== undefined) {
           docxSha256 = delivery.docxSha256
           mediaCount = delivery.media.length
-          if (loaded !== undefined) compareDelivery(loaded.manifest, delivery, issues)
+          if (loaded !== undefined && binding !== undefined) compareDelivery(binding, delivery, issues)
         }
         let verified: FigureVerificationResult | undefined
         try {
@@ -390,7 +427,7 @@ async function loadDelivery(
  * @param issues - 收集问题的列表。
  */
 function compareManifest(
-  manifest: FigureDeliveryManifest,
+  manifest: FigureDeliveryManifestV1,
   artifact: VersionedDrawingArtifact,
   artifactRef: string,
   issues: FigureDeliveryIssue[],
@@ -432,7 +469,7 @@ function compareManifest(
  * @param issues - 收集问题的列表。
  */
 function compareDelivery(
-  manifest: FigureDeliveryManifest,
+  manifest: FigureDeliveryManifestV1,
   delivery: DocxDelivery,
   issues: FigureDeliveryIssue[],
 ): void {

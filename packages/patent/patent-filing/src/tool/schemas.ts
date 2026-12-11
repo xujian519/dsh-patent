@@ -30,6 +30,7 @@ export const FIGURE_DELIVERY_SCHEMA = {
     deliveryArtifactRef: { type: 'string' },
     deliveryManifestSha256: { type: 'string' },
     pdfSha256: { type: 'string' },
+    figureNumbers: { type: 'array', items: { type: 'number' } },
     issues: {
       type: 'array',
       required: true,

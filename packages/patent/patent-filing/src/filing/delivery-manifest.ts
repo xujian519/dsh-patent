@@ -2,8 +2,9 @@
  * 成文交付记录：把 DOCX 与内嵌媒体的实际摘要写在成品旁边。
  *
  * 记录绑定成文所用的验收引用、artifact 与准备入文的源图／位图摘要；最终核验重读
- * 实际 DOCX 与记录比对。它只保存摘要与标识，不保存绝对路径或时间，因此同一输入
- * 重写得到同一份正文。
+ * 实际 DOCX 与记录比对。v2 记录逐图保存同一案件级验收文件下的全部绑定；v1 只保存
+ * 一张图，读取时保留以核对既有成品。记录只保存摘要与标识，不保存绝对路径或时间，
+ * 因此同一输入重写得到同一份正文。
  * @module @deepseek-ai/dsh-patent-filing/filing/delivery-manifest
  */
 
@@ -16,36 +17,47 @@ import type { DocxDelivery } from './docx-media.ts'
 /** 交付记录文件名后缀；与 `.docx` 同目录。 */
 export const FIGURE_DELIVERY_SUFFIX = '.figure-delivery.json'
 
-/** 成文交付记录的当前版本。 */
-export const FIGURE_DELIVERY_VERSION = 1
+/** 当前交付记录版本。 */
+export const FIGURE_DELIVERY_VERSION = 2
+
+/** 一张图的交付绑定。 */
+export type FigureDeliveryFigure = {
+  readonly figureNumber: number
+  readonly acceptanceRef: string
+  readonly artifactRef: string
+  readonly artifactDigest: string
+  readonly sourceFigureSha256: string
+  readonly sourceFigureKind: 'svg' | 'raster'
+  readonly preparedRasterSha256: string
+}
 
 /** 构建交付记录的输入；摘要由 `buildFigureDeliveryManifest` 计算。 */
 export type FigureDeliveryManifestInput = {
-  /** 本次成文使用的验收引用。 */
-  readonly acceptanceRef: string
-  /** 验收记录指向的 artifact 引用。 */
-  readonly artifactRef: string
-  /** artifact 的 `artifactDigest`。 */
-  readonly artifactDigest: string
   /** 案号。 */
   readonly caseId: string
-  /** 图号。 */
-  readonly figureNumber: number
-  /** 实际入文的源图摘要（SVG 或位图）。 */
-  readonly sourceFigureSha256: string
-  /** 源图类别。 */
-  readonly sourceFigureKind: 'svg' | 'raster'
-  /** 栅格化后实际嵌入 DOCX 的位图摘要。 */
-  readonly preparedRasterSha256: string
+  /** 全部逐图绑定，按图号顺序。 */
+  readonly figures: readonly FigureDeliveryFigure[]
   /** 写盘后读回的 DOCX 与媒体摘要。 */
   readonly delivery: DocxDelivery
   /** 同时交付的 PDF 摘要；未交付 PDF 时省略。 */
   readonly pdfSha256?: string
 }
 
-/** 成文交付记录。 */
-export type FigureDeliveryManifest = {
+/** v2 成文交付记录：逐图绑定。 */
+export type FigureDeliveryManifestV2 = {
   readonly version: typeof FIGURE_DELIVERY_VERSION
+  readonly caseId: string
+  readonly figures: readonly FigureDeliveryFigure[]
+  readonly docxSha256: string
+  /** 同时交付的 PDF 完整 sha256；未交付时省略。 */
+  readonly pdfSha256?: string
+  readonly media: readonly { readonly name: string; readonly sha256: string }[]
+  readonly generatedBy: { readonly tool: 'build_patent_filing'; readonly version: string }
+}
+
+/** v1 成文交付记录：单图；只用于核对既有成品。 */
+export type FigureDeliveryManifestV1 = {
+  readonly version: 1
   readonly caseId: string
   readonly figureNumber: number
   readonly acceptanceRef: string
@@ -55,11 +67,13 @@ export type FigureDeliveryManifest = {
   readonly sourceFigureKind: 'svg' | 'raster'
   readonly preparedRasterSha256: string
   readonly docxSha256: string
-  /** 同时交付的 PDF 完整 sha256；未交付时省略。 */
   readonly pdfSha256?: string
   readonly media: readonly { readonly name: string; readonly sha256: string }[]
   readonly generatedBy: { readonly tool: 'build_patent_filing'; readonly version: string }
 }
+
+/** 成文交付记录；v1 与 v2 都接受读取。 */
+export type FigureDeliveryManifest = FigureDeliveryManifestV1 | FigureDeliveryManifestV2
 
 /**
  * 由成品路径派生交付记录路径。
@@ -74,24 +88,29 @@ export function figureDeliveryManifestPath(docxPath: string): string {
 
 /**
  * 构造交付记录。
- * @param input - 绑定信息与读回结果。
- * @returns 可直接写出的记录。
+ * @param input - 案号、逐图绑定与读回结果。
+ * @returns 可直接写出的 v2 记录。
+ * @throws PatentFilingError 绑定为空或图号重复时。
  */
-export function buildFigureDeliveryManifest(input: FigureDeliveryManifestInput): FigureDeliveryManifest {
+export function buildFigureDeliveryManifest(input: FigureDeliveryManifestInput): FigureDeliveryManifestV2 {
+  if (input.figures.length === 0) {
+    throw new PatentFilingError('交付记录至少需要一张图的绑定', 'filing_delivery_manifest_invalid')
+  }
+  const numbers = new Set<number>()
+  for (const figure of input.figures) {
+    if (numbers.has(figure.figureNumber)) {
+      throw new PatentFilingError(`交付记录图号重复：${String(figure.figureNumber)}`, 'filing_delivery_manifest_invalid')
+    }
+    numbers.add(figure.figureNumber)
+  }
   return {
     version: FIGURE_DELIVERY_VERSION,
     caseId: input.caseId,
-    figureNumber: input.figureNumber,
-    acceptanceRef: input.acceptanceRef,
-    artifactRef: input.artifactRef,
-    artifactDigest: input.artifactDigest,
-    sourceFigureSha256: input.sourceFigureSha256,
-    sourceFigureKind: input.sourceFigureKind,
-    preparedRasterSha256: input.preparedRasterSha256,
+    figures: input.figures.map(figure => ({ ...figure })),
     docxSha256: input.delivery.docxSha256,
     ...(input.pdfSha256 === undefined ? {} : { pdfSha256: input.pdfSha256 }),
     media: input.delivery.media.map(entry => ({ name: entry.name, sha256: entry.sha256 })),
-    generatedBy: { tool: 'build_patent_filing', version: '1' },
+    generatedBy: { tool: 'build_patent_filing', version: '2' },
   }
 }
 
@@ -160,39 +179,82 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
     throw invalid(where, '不是合法 JSON', error)
   }
   const record = requireRecord(parsed, where)
-  if (record['version'] !== FIGURE_DELIVERY_VERSION) {
-    throw invalid(where, `version 必须是 ${String(FIGURE_DELIVERY_VERSION)}`)
+  const version = record['version']
+  if (version !== 1 && version !== FIGURE_DELIVERY_VERSION) {
+    throw invalid(where, `version 必须是 1 或 ${String(FIGURE_DELIVERY_VERSION)}`)
   }
-  const sourceFigureKind = requireString(record, 'sourceFigureKind', where)
-  if (sourceFigureKind !== 'svg' && sourceFigureKind !== 'raster') {
-    throw invalid(where, 'sourceFigureKind 必须是 svg 或 raster')
-  }
-  const media = record['media']
-  if (!Array.isArray(media)) throw invalid(where, 'media 必须是数组')
-  const generatedBy = requireRecord(record['generatedBy'], `${where} generatedBy`)
-  return {
-    version: FIGURE_DELIVERY_VERSION,
+  const common = {
     caseId: requireString(record, 'caseId', where),
+    docxSha256: requireSha(record, 'docxSha256', where),
+    ...(record['pdfSha256'] === undefined ? {} : { pdfSha256: requireSha(record, 'pdfSha256', where) }),
+    media: parseMedia(record['media'], where),
+    generatedBy: parseGeneratedBy(record['generatedBy'], where),
+  }
+  if (version === 1) {
+    return {
+      version: 1,
+      ...common,
+      figureNumber: requireInteger(record, 'figureNumber', where),
+      acceptanceRef: requireString(record, 'acceptanceRef', where),
+      artifactRef: requireString(record, 'artifactRef', where),
+      artifactDigest: requireSha(record, 'artifactDigest', where),
+      sourceFigureSha256: requireSha(record, 'sourceFigureSha256', where),
+      sourceFigureKind: requireKind(record, where),
+      preparedRasterSha256: requireSha(record, 'preparedRasterSha256', where),
+    }
+  }
+  const figures = record['figures']
+  if (!Array.isArray(figures) || figures.length === 0) {
+    throw invalid(where, 'figures 必须是非空数组')
+  }
+  return {
+    version: 2,
+    ...common,
+    figures: figures.map((entry, index) => parseFigure(entry, `${where} figures[${String(index)}]`)),
+  }
+}
+
+/** 解析一项逐图绑定。 */
+function parseFigure(value: unknown, where: string): FigureDeliveryFigure {
+  const record = requireRecord(value, where)
+  return {
     figureNumber: requireInteger(record, 'figureNumber', where),
     acceptanceRef: requireString(record, 'acceptanceRef', where),
     artifactRef: requireString(record, 'artifactRef', where),
     artifactDigest: requireSha(record, 'artifactDigest', where),
     sourceFigureSha256: requireSha(record, 'sourceFigureSha256', where),
-    sourceFigureKind,
+    sourceFigureKind: requireKind(record, where),
     preparedRasterSha256: requireSha(record, 'preparedRasterSha256', where),
-    docxSha256: requireSha(record, 'docxSha256', where),
-    ...(record['pdfSha256'] === undefined ? {} : { pdfSha256: requireSha(record, 'pdfSha256', where) }),
-    media: media.map((entry, index) => {
-      const item = requireRecord(entry, `${where} media[${String(index)}]`)
-      return {
-        name: requireString(item, 'name', `${where} media[${String(index)}]`),
-        sha256: requireSha(item, 'sha256', `${where} media[${String(index)}]`),
-      }
-    }),
-    generatedBy: {
-      tool: 'build_patent_filing',
-      version: requireString(generatedBy, 'version', `${where} generatedBy`),
-    },
+  }
+}
+
+/** 解析源图类别。 */
+function requireKind(record: Record<string, unknown>, where: string): 'svg' | 'raster' {
+  const kind = requireString(record, 'sourceFigureKind', where)
+  if (kind !== 'svg' && kind !== 'raster') {
+    throw invalid(where, 'sourceFigureKind 必须是 svg 或 raster')
+  }
+  return kind
+}
+
+/** 解析媒体摘要列表。 */
+function parseMedia(value: unknown, where: string): FigureDeliveryManifestV2['media'] {
+  if (!Array.isArray(value)) throw invalid(where, 'media 必须是数组')
+  return value.map((entry, index) => {
+    const item = requireRecord(entry, `${where} media[${String(index)}]`)
+    return {
+      name: requireString(item, 'name', `${where} media[${String(index)}]`),
+      sha256: requireSha(item, 'sha256', `${where} media[${String(index)}]`),
+    }
+  })
+}
+
+/** 解析生成者标识。 */
+function parseGeneratedBy(value: unknown, where: string): FigureDeliveryManifestV2['generatedBy'] {
+  const record = requireRecord(value, `${where} generatedBy`)
+  return {
+    tool: 'build_patent_filing',
+    version: requireString(record, 'version', `${where} generatedBy`),
   }
 }
 

@@ -124,7 +124,7 @@ function options(overrides: Partial<BuildEngineOptions> = {}): BuildEngineOption
 
 function input(overrides: Partial<BuildFilingInput> = {}): BuildFilingInput {
   return {
-    content: { abstract: [], claims: [], specification: [], figures: [] },
+    content: { abstract: [], claims: [], specification: [], figures: ['placeholder.svg'] },
     outputName: 'x',
     acceptanceRef,
     caseId: 'case-1',
@@ -204,17 +204,16 @@ describe('resolveFigureEvidence gate', () => {
     )).resolves.toEqual({ warnings: [] })
   })
 
-  it('defaults to warning and forwards an explicit figure number', async () => {
-    const result = await resolveFigureEvidence(
-      input({ figureNumber: 2 }),
+  it('defaults to error and evaluates every draft figure', async () => {
+    await expectCode(resolveFigureEvidence(
+      input(),
       options({
         workRoot: '/tmp',
         figureCapabilities: () => providers(),
       }),
       '/tmp/work',
       signal,
-    )
-    expect(result.summary?.figureNumber).toBe(1)
+    ), 'figure_evidence_rejected')
   })
 
   it('reports an unresolved case directory and rejects it under error', async () => {

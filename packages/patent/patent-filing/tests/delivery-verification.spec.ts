@@ -119,7 +119,20 @@ function providers(overrides: {
 }
 
 /** A temp directory with a DOCX whose media is `raster` and a matching delivery manifest. */
-function fixture(manifestOverrides: Partial<FigureDeliveryManifest> = {}): {
+type ManifestOverrides = {
+  caseId?: string
+  figureNumber?: number
+  acceptanceRef?: string
+  artifactRef?: string
+  artifactDigest?: string
+  sourceFigureSha256?: string
+  sourceFigureKind?: 'svg' | 'raster'
+  preparedRasterSha256?: string
+  pdfSha256?: string
+  media?: readonly { name: string; sha256: string }[]
+}
+
+function fixture(manifestOverrides: ManifestOverrides = {}): {
   readonly work: string
   readonly docxPath: string
   readonly manifest: FigureDeliveryManifest
@@ -137,26 +150,42 @@ function fixture(manifestOverrides: Partial<FigureDeliveryManifest> = {}): {
   delivery.docxSha256 = createHash('sha256')
     .update(readFileSync(docxPath))
     .digest('hex')
-  const manifest = {
-    ...buildFigureDeliveryManifest({
+  const base = buildFigureDeliveryManifest({
+    caseId: 'case-1',
+    figures: [{
+      figureNumber: 1,
       acceptanceRef,
       artifactRef,
       artifactDigest: artifact().digests.artifactDigest,
-      caseId: 'case-1',
-      figureNumber: 1,
       sourceFigureSha256: sha('svg'),
       sourceFigureKind: 'svg',
       preparedRasterSha256: sha('raster'),
-      delivery,
-    }),
-    ...manifestOverrides,
+    }],
+    delivery,
+  })
+  const first = base.figures[0]
+  const manifest = {
+    ...base,
+    ...(manifestOverrides.caseId === undefined ? {} : { caseId: manifestOverrides.caseId }),
+    ...(manifestOverrides.pdfSha256 === undefined ? {} : { pdfSha256: manifestOverrides.pdfSha256 }),
+    ...(manifestOverrides.media === undefined ? {} : { media: manifestOverrides.media }),
+    figures: first === undefined ? [] : [{
+      ...first,
+      ...(manifestOverrides.figureNumber === undefined ? {} : { figureNumber: manifestOverrides.figureNumber }),
+      ...(manifestOverrides.acceptanceRef === undefined ? {} : { acceptanceRef: manifestOverrides.acceptanceRef }),
+      ...(manifestOverrides.artifactRef === undefined ? {} : { artifactRef: manifestOverrides.artifactRef }),
+      ...(manifestOverrides.artifactDigest === undefined ? {} : { artifactDigest: manifestOverrides.artifactDigest }),
+      ...(manifestOverrides.sourceFigureKind === undefined ? {} : { sourceFigureKind: manifestOverrides.sourceFigureKind }),
+      ...(manifestOverrides.sourceFigureSha256 === undefined ? {} : { sourceFigureSha256: manifestOverrides.sourceFigureSha256 }),
+      ...(manifestOverrides.preparedRasterSha256 === undefined ? {} : { preparedRasterSha256: manifestOverrides.preparedRasterSha256 }),
+    }, ...base.figures.slice(1)],
   }
   return { work, docxPath, manifest }
 }
 
 /** Write the fixture's manifest and return the verification input. */
 async function setup(overrides: {
-  manifest?: Partial<FigureDeliveryManifest>
+  manifest?: ManifestOverrides
   input?: Partial<FigureDeliveryVerificationInput>
 } = {}): Promise<{ work: string; docxPath: string; input: FigureDeliveryVerificationInput }> {
   const value = fixture(overrides.manifest)
@@ -463,7 +492,7 @@ describe('verifyFigureDelivery', () => {
   })
 
   it('reports case, figure, reference, and digest mismatches', async () => {
-    const cases: [string, Partial<FigureDeliveryManifest>][] = [
+    const cases: [string, ManifestOverrides][] = [
       ['case-mismatch', { caseId: 'other' }],
       ['reference-mismatch', { figureNumber: 2 }],
       ['reference-mismatch', { artifactRef: `drawing_artifact@${sha('other')}` }],

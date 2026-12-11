@@ -64,8 +64,9 @@ export interface Config {
    */
   figureCaptionGate: FigureCaptionGate
   /**
-   * 附图证据门禁档位：给出 `acceptance_ref` 时，`off` 不重算、`warning` 记入结果、
-   * `error` 在缺少能力提供方或复核不一致时拒绝成文。默认 `warning`，正式档应设为 `error`。
+   * 附图证据门禁档位：有附图时，`off` 不重算、`warning` 记入结果、`error` 在缺少
+   * 验收引用、能力提供方或复核不一致时拒绝成文。默认 `error`；显式 `warning` 只用于
+   * 试点、排障或有名有期的存量豁免，产物按降级处理。
    */
   figureEvidenceGate: FigureEvidenceGate
   /** 单次引擎调用超时（毫秒）。 */
@@ -87,7 +88,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   workbenchCaseRoot: z.string(),
   figureScale: z.number().step(1).min(1).default(3),
   figureCaptionGate: z.union(['off', 'warning', 'error']).default('warning'),
-  figureEvidenceGate: z.union(['off', 'warning', 'error']).default('warning'),
+  figureEvidenceGate: z.union(['off', 'warning', 'error']).default('error'),
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_ENGINE_TIMEOUT_MS),
   allowCasePath: z.boolean().default(false),
 })

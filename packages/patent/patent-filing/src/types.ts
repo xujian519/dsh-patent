@@ -141,10 +141,14 @@ export interface FilingBuildResult {
   templateFingerprint: string
   /** 成文过程的提示（附图图号核验等）；空数组表示无提示。 */
   warnings: string[]
-  /** 给出 `acceptance_ref` 且门禁未关闭时的附图证据复核摘要。 */
+  /** 给出 `acceptance_ref` 且门禁未关闭时的第一张图证据摘要。 */
   figureEvidence?: FigureEvidenceSummary
-  /** 追加交付链后的内容寻址交付引用 `drawing_artifact@<64 位摘要>`；未接线时缺省。 */
+  /** 全部附图的证据摘要，按图号顺序。 */
+  figureEvidenceSummaries?: FigureEvidenceSummary[]
+  /** 第一张图追加交付链后的内容寻址交付引用；未接线时缺省。 */
   figureDeliveryRef?: string
+  /** 全部图的内容寻址交付引用，按图号顺序；未接线时缺省。 */
+  figureDeliveryRefs?: string[]
   /** 交付记录正文的完整 sha256；与 `figureDeliveryRef` 同时给出。 */
   figureDeliveryManifestSha256?: string
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
@@ -204,6 +208,8 @@ export interface FigureDeliveryVerification {
   deliveryManifestSha256?: string
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
   pdfSha256?: string
+  /** 本次遍历的图号；单图可省略。 */
+  figureNumbers?: number[]
   /** 发现的问题；`verified` 时为空数组。 */
   issues: FigureDeliveryIssue[]
 }

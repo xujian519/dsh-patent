@@ -276,6 +276,29 @@ it('逐权项覆盖：多项从属优先选择引用权项都有要素的路径'
 
 // ── S-PAT-001 回归：嵌套择一引用按替代路径展开，不把父项的择一合取 ────────
 
+it('referenceAlternatives：重复子图按权项记忆化，返回的路径可安全修改', () => {
+  const refs: ClaimRef[] = [
+    { claimNo: 1, claimType: 'independent', refersTo: [] },
+    { claimNo: 2, claimType: 'independent', refersTo: [] },
+    { claimNo: 3, claimType: 'dependent', refersTo: [1, 2] },
+    { claimNo: 4, claimType: 'dependent', refersTo: [1, 2, 3] },
+    { claimNo: 5, claimType: 'dependent', refersTo: [3, 4] },
+  ]
+  expect(referenceAlternatives(refs, 4)).toEqual([[1], [2], [3, 1], [3, 2]])
+  // 权 5 同时经过权 3 与权 4，共享的子路径不得因缓存被重复展开或串改。
+  expect(referenceAlternatives(refs, 5)).toEqual([
+    [3, 1],
+    [3, 2],
+    [4, 1],
+    [4, 2],
+    [4, 3, 1],
+    [4, 3, 2],
+  ])
+  const first = referenceAlternatives(refs, 4)
+  first[0]!.push(99)
+  expect(referenceAlternatives(refs, 4)[0]).toEqual([1])
+})
+
 it('逐权项覆盖：嵌套择一引用展开为独立替代路径，任一完整路径即覆盖', () => {
   // 权 3 引用 1 或 2；权 4 仅引用 3。D1 覆盖除 2a 外的全部要素。
   // 路径 4→3→1 完整 → 权 4 应判覆盖，不得因 2a 缺失而误判未覆盖。

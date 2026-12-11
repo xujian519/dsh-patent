@@ -25,8 +25,8 @@ import { splitClaimSegments } from './element-validator.ts'
 
 export { parseReferenceNumbers, type ClaimReferenceDefect } from '../../claim-lint/references.ts'
 
-/** 行首权项编号前缀（与 element-validator 的切分口径一致）。 */
-const CLAIM_NUMBER_PREFIX_RE = /^\s*\d+[.、．]\s*/
+/** 行首权项编号前缀（与 element-validator 的切分口径一致；子项编号 `1.1` 不算）。 */
+const CLAIM_NUMBER_PREFIX_RE = /^\s*\d+[.、．](?!\d)\s*/
 
 /**
  * 从权利要求书原文推出逐权项的引用关系。
@@ -149,35 +149,72 @@ export function referencedClosure(refs: readonly ClaimRef[], claimNo: number): n
  * @returns 每条择一路径一个数组（以直接引用开头）；独立权利要求为空数组。
  */
 export function referenceAlternatives(refs: readonly ClaimRef[], claimNo: number): number[][] {
-  return expandReferenceAlternatives(refs, claimNo, new Set())
+  // 无环且无自引用时，某权项的替代路径只取决于它自身，可按权项记忆化；
+  // 有环时路径还取决于当前路径上的祖先集合，保留逐路径破环（环由 validateClaimRefs 报告）。
+  const memo = hasReferenceCycle(refs) ? undefined : new Map<number, number[][]>()
+  return expandReferenceAlternatives(directReferences(refs), claimNo, new Set(), memo)
+}
+
+/** 权项号到直接引用号的索引。 */
+function directReferences(refs: readonly ClaimRef[]): Map<number, readonly number[]> {
+  const direct = new Map<number, readonly number[]>()
+  for (const ref of refs) direct.set(ref.claimNo, ref.refersTo)
+  return direct
+}
+
+/**
+ * 判断引用关系里是否含环或自引用。
+ * @param refs - 引用关系。
+ * @returns 存在环或自引用时为 true。
+ */
+function hasReferenceCycle(refs: readonly ClaimRef[]): boolean {
+  const direct = directReferences(refs)
+  const state = new Map<number, 'visiting' | 'done'>()
+  const visit = (claimNo: number): boolean => {
+    const seen = state.get(claimNo)
+    if (seen === 'visiting') return true
+    if (seen === 'done') return false
+    state.set(claimNo, 'visiting')
+    for (const target of direct.get(claimNo) ?? []) {
+      if (target === claimNo || visit(target)) return true
+    }
+    state.set(claimNo, 'done')
+    return false
+  }
+  return refs.some(ref => visit(ref.claimNo))
 }
 
 /**
  * 递归展开择一引用路径。已在当前路径上出现过的权项不再展开，避免引用环导致无限递归
  * （引用环由 {@link validateClaimRefs} 单独报告；这里只保证终止）。
- * @param refs - 引用关系。
+ * @param direct - 权项号到直接引用号的索引。
  * @param claimNo - 当前展开的权项号。
  * @param ancestors - 当前路径上已出现的权项号（用于破环）。
+ * @param memo - 无环输入下的子路径缓存；有环时不传。
  * @returns 从当前权项出发的全部择一路径。
  */
 function expandReferenceAlternatives(
-  refs: readonly ClaimRef[],
+  direct: ReadonlyMap<number, readonly number[]>,
   claimNo: number,
   ancestors: ReadonlySet<number>,
+  memo: Map<number, number[][]> | undefined,
 ): number[][] {
-  const direct = refs.find(ref => ref.claimNo === claimNo)?.refersTo ?? []
+  const cached = memo?.get(claimNo)
+  if (cached !== undefined) return cached.map(path => [...path])
+  const targets = direct.get(claimNo) ?? []
   const paths: number[][] = []
-  for (const target of direct) {
+  for (const target of targets) {
     if (ancestors.has(target)) {
       paths.push([target])
       continue
     }
-    const subPaths = expandReferenceAlternatives(refs, target, new Set([...ancestors, target]))
+    const subPaths = expandReferenceAlternatives(direct, target, new Set([...ancestors, target]), memo)
     if (subPaths.length === 0) {
       paths.push([target])
     } else {
       for (const sub of subPaths) paths.push([target, ...sub])
     }
   }
+  memo?.set(claimNo, paths.map(path => [...path]))
   return paths
 }

@@ -126,6 +126,21 @@ it('无行首编号的单条权利要求仍回退全文校验', () => {
 
 // —— R-41 回归：权利要求原文编号结构校验 ——
 
+it('R-41: 行首子项编号 1.1 不当作新权项，随所属权项保留', () => {
+  // 子项的「1.1」若被当成第 1 项，会覆盖真正的第 1 项，权项正文整段丢失。
+  const text = [
+    '1. 一种装置，其特征在于：',
+    '1.1 包括壳体；',
+    '1.2 包括滤芯。',
+    '2. 根据权利要求1所述的装置，其特征在于，还包括泵。',
+  ].join('\n')
+  const segments = splitClaimSegments(text)
+  expect([...segments.keys()]).toEqual([1, 2])
+  expect(segments.get(1)).toContain('1.1 包括壳体')
+  expect(segments.get(1)).toContain('1.2 包括滤芯')
+  expect(validateClaimTextStructure(text)).toEqual([])
+})
+
 it('R-41: 重复权项号被 validateClaimTextStructure 拒绝（后者覆盖前者的静默丢弃被拦截）', () => {
   // splitClaimSegments 用 Map.set 收集：重复 1. 时后者覆盖前者，第一条被静默丢弃。
   // validateClaimTextStructure 直接扫描原文，能检测到重复。

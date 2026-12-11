@@ -247,6 +247,17 @@ describe('lintClaimText: 结构性规则', () => {
     expect(messages).toEqual([3, 6])
   })
 
+  it('多项从属以「、」并列时报 multiple-dependent，择一措辞不报', () => {
+    const report = lintClaimText([
+      '1. 一种装置。',
+      '2. 一种装置。',
+      '3. 根据权利要求 1、2 所述的装置，其特征在于，还包括壳体。',
+      '4. 根据权利要求 1 和 2 中任一项所述的装置，其特征在于，还包括壳体。',
+      '5. 根据权利要求 1 或 2 所述的装置，其特征在于，还包括转轴。',
+    ].join('\n'))
+    expect(findingsOf(report, 'multiple-dependent').map(entry => entry.claim)).toEqual([3])
+  })
+
   it('择一引用接上引用链，不误报引用基础', () => {
     const report = lintClaimText([
       '1. 一种转子，包括转子铁芯和永磁体，所述转子铁芯设有磁钢槽，其特征在于，所述磁钢槽内设有所述永磁体。',

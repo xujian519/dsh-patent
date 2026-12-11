@@ -309,12 +309,21 @@ export function resolveDomain(hint: TechDomain | undefined, name: string, featur
 }
 
 /**
- * Formal validation: numbering / trailing period / vague terms / illustration refs / circular refs.
+ * 本项是否为多项从属权利要求：直接引用两项以上。
+ * @param claim - 待判定的权利要求。
+ * @returns 引用数组长度大于 1 时为 true。
+ */
+function isMultipleDependent(claim: DraftedClaim): boolean {
+  return Array.isArray(claim.refersTo) && claim.refersTo.length > 1
+}
+
+/**
+ * Formal validation: numbering / trailing period / vague terms / illustration refs,
+ * circular, duplicate and multiple-dependent references.
  * @param claims - the drafted claims to validate.
  * @returns the violations found, empty when the draft is clean.
  */
-export function validateClaims(claims: DraftedClaim[]): ClaimViolation[] {
-  const violations: ClaimViolation[] = []
+export function validateClaims(claims: DraftedClaim[]): ClaimViolation[] {  const violations: ClaimViolation[] = []
   claims.forEach((c, i) => {
     if (c.number !== i + 1) {
       violations.push({ rule: 'numbering', severity: 'error', claimNumber: c.number, message: `权利要求未按阿拉伯数字顺序编号（应为 ${i + 1} 号）`, suggestion: '请按 1, 2, 3, ... 的顺序重新编号权利要求' })
@@ -339,6 +348,18 @@ export function validateClaims(claims: DraftedClaim[]): ClaimViolation[] {
       const illegal = parents.filter(parent => parent < 1 || parent >= c.number)
       if (illegal.length > 0) {
         violations.push({ rule: 'circular_reference', severity: 'error', claimNumber: c.number, message: `从属权利要求 ${c.number} 引用了 ${illegal.join('、')}，形成非法引用`, suggestion: '从属权利要求只能引用编号更小的权利要求' })
+      }
+      // 同一父项重复列出（[1, 1]）会渲染成「权利要求1或1」，既不是择一也不是有效组合。
+      const duplicated = [...new Set(parents.filter((parent, index) => parents.indexOf(parent) !== index))]
+      if (duplicated.length > 0) {
+        violations.push({ rule: 'duplicate_reference', severity: 'error', claimNumber: c.number, message: `从属权利要求 ${c.number} 重复引用了 ${duplicated.join('、')}`, suggestion: '删除重复的引用号，保留一次' })
+      }
+      if (parents.length > 1) {
+        for (const parent of parents) {
+          const target = claims.find(candidate => candidate.number === parent)
+          if (target === undefined || !isMultipleDependent(target)) continue
+          violations.push({ rule: 'multiple_dependent_basis', severity: 'error', claimNumber: c.number, message: `从属权利要求 ${c.number} 是多项从属，并以多项从属权利要求 ${parent} 为引用基础`, suggestion: '多项从属权利要求不得引用另一项多项从属权利要求；改为引用其引用的单项权利要求' })
+        }
       }
     }
   }

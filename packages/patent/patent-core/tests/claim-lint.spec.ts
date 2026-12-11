@@ -6,6 +6,7 @@ import {
   type ClaimLintReport,
 } from '@deepseek-ai/dsh-patent-core'
 import { findAntecedentGaps, referencedTerms } from '../src/claim-lint/antecedent.ts'
+import { maskClaimReferences } from '../src/claim-lint/references.ts'
 
 /** 按权项号与规则排序的摘要，规避同一项内规则执行顺序对断言的影响。 */
 function summary(report: ClaimLintReport): Array<[string, number | null, string]> {
@@ -439,5 +440,24 @@ describe('导出面', () => {
 
   it('每条发现都带法条依据', () => {
     expect(lintClaimText(CASE_CLAIMS).findings.every(entry => entry.basis.length > 0)).toBe(true)
+  })
+})
+
+describe('maskClaimReferences', () => {
+  it('引用语整段替换为占位符，覆盖并列、区间、择一限定与全角数字', () => {
+    expect(maskClaimReferences('根据权利要求1所述的装置')).toBe('根据权利要求#所述的装置')
+    expect(maskClaimReferences('根据权利要求1或2所述的装置')).toBe('根据权利要求#所述的装置')
+    expect(maskClaimReferences('根据权利要求1至３中任一项所述的装置')).toBe('根据权利要求#所述的装置')
+    expect(maskClaimReferences('权利要求 2、3 之一所述的装置')).toBe('权利要求#所述的装置')
+  })
+
+  it('同一句里的多处引用都替换', () => {
+    expect(maskClaimReferences('权利要求1所述的装置，权利要求2所述的方法'))
+      .toBe('权利要求#所述的装置，权利要求#所述的方法')
+  })
+
+  it('非引用语不替换', () => {
+    expect(maskClaimReferences('权利要求1的内容')).toBe('权利要求1的内容')
+    expect(maskClaimReferences('对比文件1所述的技术方案')).toBe('对比文件1所述的技术方案')
   })
 })

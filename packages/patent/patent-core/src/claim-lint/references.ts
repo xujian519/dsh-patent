@@ -39,9 +39,12 @@ export type ClaimReferenceMatch = {
 /** 区间展开的跨度上限：超限只保留端点，避免把写错的编号展开成上万项。 */
 const RANGE_EXPANSION_LIMIT = 1000
 
+/** 编号数字：半角与全角（调用方通常已转半角，掩码函数直接吃原文）。 */
+const DIGIT = '[0-9０-９]'
+
 /** 编号表达式：多个编号以并列或区间分隔符相连。 */
 const REFERENCE_NUMBERS =
-  '[0-9]+(?:\\s*(?:或|和|及|至|到|、|,|，|～|~|-|－|—)\\s*[0-9]+)*'
+  `${DIGIT}+(?:\\s*(?:或|和|及|至|到|、|,|，|～|~|-|－|—)\\s*${DIGIT}+)*`
 
 /** 编号后的择一限定（「中任一项」「之一」「中任一权利要求」「各」）。 */
 const REFERENCE_QUALIFIER =
@@ -83,6 +86,20 @@ const RANGE_RE = /^(\d+)\s*(?:至|到|[-－—~～])\s*(\d+)$/
  */
 export function toHalfWidth(value: string): string {
   return value.replace(/[０-９]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+}
+
+/**
+ * 把权项引用语整段替换为占位符 `权利要求#所述`。
+ *
+ * 供按正文比对两轮权项的调用方使用：引用编号不同（`根据权利要求1` 与
+ * `根据权利要求2`）表达的是同一条权项的编号重排，比对时不应算作文本变化。
+ * 句式与本模块的引用解析同源，避免两处各写一份而口径分叉。
+ * @param text - 含引用语的权项正文。
+ * @returns 引用语被替换后的文本；非引用语（`对比文件1所述`、`权利要求1的内容`）保持原样。
+ */
+export function maskClaimReferences(text: string): string {
+  const reference = new RegExp(`权利要求\\s*(${REFERENCE_NUMBERS})${REFERENCE_QUALIFIER}\\s*所述`, 'g')
+  return text.replace(reference, '权利要求#所述')
 }
 
 /**

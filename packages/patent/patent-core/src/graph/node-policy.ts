@@ -15,7 +15,14 @@ import { isStageCancelledError } from '../atoms/handler.ts'
 /** 默认重试间隔基准（ms）。 */
 const DEFAULT_RETRY_DELAY_MS = 100
 
-const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+/** 退避等待：`signal` 中止时提前结束，不必等满整段间隔。 */
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms)
+  signal?.addEventListener('abort', () => {
+    clearTimeout(timer)
+    resolve()
+  }, { once: true })
+})
 
 /**
  * 硬上界：ms 内未 settle 则以超时错误拒绝。底层 promise 无法取消（节点可能
@@ -95,7 +102,9 @@ export async function runNodeWithPolicy(
         return { ok: false, error: timedOut ? err : new Error('节点执行已取消') }
       }
       if (attempt < maxRetries) {
-        await sleep(retryDelayMs * 2 ** attempt)
+        await sleep(retryDelayMs * 2 ** attempt, ctx.signal)
+        // 退避期间取消：不等下一轮节点调用，直接按取消返回（与停顿前后的取消语义一致）。
+        if (ctx.signal?.aborted === true) return { ok: false, error: new Error('节点执行已取消') }
       }
     } finally {
       if (timer !== null) clearTimeout(timer)

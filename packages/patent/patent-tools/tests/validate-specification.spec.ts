@@ -35,7 +35,9 @@ const VALID_SPEC = [
   '## 背景技术',
   '现有检测装置存在精度不足的问题。',
   '## 发明内容',
-  '本发明提供一种高精度检测装置。',
+  '本发明要解决现有检测装置精度不足的技术问题。',
+  '本发明提供一种高精度检测装置，包括壳体。',
+  '本发明的有益效果是：与现有技术相比，检测精度提高20%。',
   '## 附图说明',
   '图1是本发明实施例的结构示意图。',
   '## 具体实施方式',
@@ -75,6 +77,36 @@ describe('validateSpecification', () => {
     expect(v?.message).toContain('text 为空')
   })
 
+  it('reports a summary without the technical problem', () => {
+    const text = VALID_SPEC.replace('本发明要解决现有检测装置精度不足的技术问题。\n', '')
+    const v = validateSpecification({ text }).violations.filter(x => x.rule === 'invention_content_elements')
+    expect(v.map(x => x.message).join()).toContain('技术问题')
+  })
+
+  it('reports a summary without the technical solution', () => {
+    const text = VALID_SPEC.replace('本发明提供一种高精度检测装置，包括壳体。\n', '')
+    const v = validateSpecification({ text }).violations.filter(x => x.rule === 'invention_content_elements')
+    expect(v.map(x => x.message).join()).toContain('技术方案')
+  })
+
+  it('reports a summary without the beneficial effects', () => {
+    const text = VALID_SPEC.replace('本发明的有益效果是：与现有技术相比，检测精度提高20%。\n', '')
+    const v = validateSpecification({ text }).violations.filter(x => x.rule === 'invention_content_elements')
+    expect(v.map(x => x.message).join()).toContain('有益效果')
+  })
+
+  it('does not check a summary heading the Chinese templates do not emit', () => {
+    const text = VALID_SPEC.replace('## 发明内容', '## SUMMARY OF THE INVENTION')
+    const v = validateSpecification({ text }).violations.filter(x => x.rule === 'invention_content_elements')
+    expect(v).toEqual([])
+  })
+
+  it('skips an empty summary section', () => {
+    const text = '## 发明内容\n\n## 附图说明\n图1是本发明实施例的结构示意图。'
+    const v = validateSpecification({ text }).violations.filter(x => x.rule === 'invention_content_elements')
+    expect(v).toEqual([])
+  })
+
   it('reports a title over 40 characters as an error', () => {
     const out = validateSpecification({ text: VALID_SPEC, title: '一'.repeat(41) })
     const v = out.violations.find(x => x.rule === 'title_length')
@@ -93,6 +125,18 @@ describe('validateSpecification', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(301) })
     const v = out.violations.find(x => x.rule === 'abstract_length')
     expect(v?.severity).toBe('error')
+  })
+
+  it('warns when an abstract is within 20 characters of the 300-character limit', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(281) })
+    const v = out.violations.find(x => x.rule === 'abstract_length')
+    expect(v?.severity).toBe('warning')
+    expect(v?.message).toContain('281')
+  })
+
+  it('does not warn at 280 characters', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(280) })
+    expect(out.violations.find(x => x.rule === 'abstract_length')).toBeUndefined()
   })
 
   it('reports an abstract without keywords', () => {

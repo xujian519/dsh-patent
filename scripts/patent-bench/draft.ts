@@ -13,9 +13,12 @@
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { lintClaimText } from '@deepseek-ai/dsh-patent-core'
+import { validateSpecification } from '@deepseek-ai/dsh-patent-tools/src/tool/validate-specification.ts'
 
 import { isRecord, readJsonl, runCli } from './shared.ts'
 
@@ -85,6 +88,221 @@ export function buildDraftPrompt(item: DraftCase, outputFile: string): string {
   ].join('\n')
 }
 
+/** Markdown heading, any level. */
+const HEADING = /^#{1,6}\s*(.+?)\s*$/u
+
+/** A bold-only line, used by some deliverables for the title or a label. */
+const BOLD = /^\*\*(.+?)\*\*\s*$/u
+
+/** Headings that start a deliverable part rather than name the invention. */
+const DOCUMENT_HEADINGS = new Set([
+  '说明书', '权利要求书', '说明书摘要', '摘要', '说明书附图', '附图', '摘要附图',
+  'claims', 'claim', 'description', 'abstract', 'drawings', 'drawing',
+])
+
+/** Section headings that are never the invention title. */
+const SECTION_HEADINGS = new Set([
+  '技术领域', '背景技术', '发明内容', '附图说明', '具体实施方式',
+  'technical field', 'background', 'summary', 'summary of the invention',
+  'brief description of the drawings', 'detailed description', 'industrial applicability',
+  'disclosure of the invention',
+])
+
+/** Parts of a delivered application the deterministic checks need. */
+export type DeliverableParts = {
+  /** Invention title, when the document states one. */
+  readonly title?: string
+  /** Abstract text without its trailing label paragraphs. */
+  readonly abstract?: string
+  /** Claims section text. */
+  readonly claims?: string
+}
+
+/** One deterministic issue worth a repair turn. */
+export type RepairIssue = {
+  /** Which validator produced the issue. */
+  readonly source: 'claims' | 'specification'
+  /** Stable rule id. */
+  readonly rule: string
+  /** Severity reported by the validator. */
+  readonly severity: string
+  /** Human-readable message passed back to the model. */
+  readonly message: string
+}
+
+/** Claim rules worth repairing in the P0 loop. */
+const CLAIM_REPAIR_RULES = new Set([
+  'antecedent-basis', 'reference-direction', 'numbering', 'multiple-dependent', 'subject-name', 'two-part-form',
+])
+
+/** Specification rules worth repairing in the P0 loop. */
+const SPEC_REPAIR_RULES = new Set([
+  'invention_content_elements', 'title_length', 'abstract_length', 'abstract_keywords',
+])
+
+/**
+ * Whether a heading or bold line names the document rather than the invention.
+ * @param lower - Lower-cased line text.
+ * @returns True for generic document labels.
+ */
+function isDocumentLabel(lower: string): boolean {
+  return DOCUMENT_HEADINGS.has(lower)
+    || lower.includes('patent application')
+    || lower.includes('technical disclosure')
+    || lower.startsWith('figure for the abstract')
+    || lower === 'draft'
+}
+
+/**
+ * Read the body under a heading.
+ * @param lines - Document lines.
+ * @param headingIndex - Index of the heading line.
+ * @returns The body with surrounding whitespace removed.
+ */
+function sectionBodyAfter(lines: readonly string[], headingIndex: number): string {
+  const body: string[] = []
+  for (let index = headingIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    if (HEADING.test(line)) break
+    body.push(line)
+  }
+  return body.join('\n').trim()
+}
+
+/**
+ * First non-empty paragraph that is not a bold label.
+ * @param body - Section body.
+ * @returns The abstract paragraph.
+ */
+function firstParagraph(body: string): string {
+  for (const paragraph of body.split(/\n{2,}/u)) {
+    const trimmed = paragraph.trim()
+    if (trimmed !== '' && !BOLD.test(trimmed)) return trimmed
+  }
+  return ''
+}
+
+/**
+ * Split a delivered application into the fields the deterministic checks read.
+ * @param text - Deliverable Markdown.
+ * @returns Title, abstract and claims when present.
+ */
+export function extractDeliverableParts(text: string): DeliverableParts {
+  const lines = text.split('\n')
+  let title: string | undefined
+  let abstract: string | undefined
+  let claims: string | undefined
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const heading = HEADING.exec(line)
+    const bold = heading === null ? BOLD.exec(line) : null
+    const name = (heading?.[1] ?? bold?.[1])?.trim()
+    if (name === undefined) continue
+    const lower = name.toLowerCase()
+    if (claims === undefined && (lower === '权利要求书' || lower === 'claim' || lower === 'claims')) {
+      claims = sectionBodyAfter(lines, index)
+      continue
+    }
+    if (abstract === undefined && (lower === '说明书摘要' || lower === '摘要' || lower === 'abstract')) {
+      abstract = firstParagraph(sectionBodyAfter(lines, index))
+      continue
+    }
+    if (title === undefined && heading !== null && !SECTION_HEADINGS.has(lower) && !isDocumentLabel(lower)) {
+      title = name
+      continue
+    }
+    if (title === undefined && bold !== null && !SECTION_HEADINGS.has(lower) && !isDocumentLabel(lower)) {
+      title = name
+    }
+  }
+  return {
+    ...(title !== undefined ? { title } : {}),
+    ...(abstract !== undefined ? { abstract } : {}),
+    ...(claims !== undefined ? { claims } : {}),
+  }
+}
+
+/**
+ * Whether the deliverable is written in Chinese.
+ *
+ * The P0 checks read Chinese section headings and Chinese claim wording; an
+ * English deliverable would otherwise be asked to satisfy rules that do not
+ * apply to it.
+ * @param text - Deliverable Markdown.
+ * @returns True when the text contains enough Chinese content to run them.
+ */
+function isChineseDeliverable(text: string): boolean {
+  return (text.match(/[一-鿿]/gu)?.length ?? 0) >= 20
+}
+
+/**
+ * Run the P0 deterministic checks over a delivered application.
+ * @param text - Deliverable Markdown.
+ * @returns Deduplicated issues the repair turn should address.
+ */
+export function collectRepairIssues(text: string): RepairIssue[] {
+  if (!isChineseDeliverable(text)) return []
+  const parts = extractDeliverableParts(text)
+  const issues: RepairIssue[] = []
+  if (parts.claims !== undefined && parts.claims.trim() !== '') {
+    for (const finding of lintClaimText(parts.claims).findings) {
+      if (finding.severity !== 'error' || !CLAIM_REPAIR_RULES.has(finding.rule)) continue
+      issues.push({
+        source: 'claims',
+        rule: finding.rule,
+        severity: finding.severity,
+        message: finding.message,
+      })
+    }
+  }
+  const validated = validateSpecification({
+    text,
+    ...(parts.title !== undefined ? { title: parts.title } : {}),
+    ...(parts.abstract !== undefined ? { abstract: parts.abstract } : {}),
+    ...(parts.claims !== undefined ? { claims: parts.claims } : {}),
+  })
+  for (const violation of validated.violations) {
+    if (!SPEC_REPAIR_RULES.has(violation.rule)) continue
+    issues.push({
+      source: 'specification',
+      rule: violation.rule,
+      severity: violation.severity,
+      message: violation.message,
+    })
+  }
+  const seen = new Set<string>()
+  return issues.filter((issue) => {
+    const key = `${issue.source}\u0000${issue.rule}\u0000${issue.message}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * Build the one repair prompt from the deterministic issues.
+ * @param file - Deliverable path the model must edit in place.
+ * @param issues - Issues to fix.
+ * @returns Repair prompt.
+ */
+export function buildRepairPrompt(file: string, issues: readonly RepairIssue[]): string {
+  return [
+    '你刚写完这份专利申请文件。下面的确定性校验发现了需要修正的问题。',
+    '',
+    `文件：${file}`,
+    '',
+    '问题：',
+    ...issues.map(issue => `- [${issue.source}] ${issue.rule}：${issue.message}`),
+    '',
+    '修正要求：',
+    '- 只修改与上述问题相关的段落，其余内容保持原样，不要重写整篇文件。',
+    '- 权利要求首次引入部件时用「一个/一种/一只」等不定指，后续才用「所述」；不得让「所述 X」缺少在先引入的 X。',
+    '- 发明内容必须同时写明要解决的技术问题、技术方案和有益效果。',
+    '- 发明名称不超过 25 字；摘要在 300 字以内，并在末尾加「关键词：…」行。',
+    '- 修改后仍写回同一文件；不要输出解释或前言。',
+  ].join('\n')
+}
+
 /**
  * Run one headless generation.
  * @param prompt - Prompt text.
@@ -132,6 +350,7 @@ Options:
   --profile <name>   DSH profile (default headless)
   --file <path>      Dataset JSONL (default .dsh-work/patent-bench/drafting/test.jsonl)
   --timeout-ms <n>   Wall-clock budget (default ${DEFAULT_TIMEOUT_MS})
+  --repair           Run one deterministic-check repair turn and write <case>.check.json
   --print-prompt     Print the prompt and exit without running
   --help             Show this help
 `
@@ -146,7 +365,7 @@ async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(USAGE)
       return 0
     }
-    if (arg === '--print-prompt') {
+    if (arg === '--print-prompt' || arg === '--repair') {
       flags.add(arg)
       continue
     }
@@ -182,6 +401,19 @@ async function main(argv: readonly string[]): Promise<number> {
   if (written === 0) {
     process.stderr.write('the run exited 0 but wrote no deliverable\n')
     return 1
+  }
+  if (flags.has('--repair')) {
+    const before = collectRepairIssues(readFileSync(outputFile, 'utf8'))
+    if (before.length === 0) {
+      process.stderr.write('repair: no deterministic issue\n')
+      return 0
+    }
+    const repair = await runProfile(buildRepairPrompt(outputFile, before), profile, timeoutMs)
+    process.stderr.write(repair.output.slice(-2000))
+    const after = collectRepairIssues(readFileSync(outputFile, 'utf8'))
+    writeFileSync(`${outputFile}.check.json`, `${JSON.stringify({ before, after }, null, 2)}\n`)
+    process.stderr.write(`\nrepair exit=${repair.code} before=${before.length} after=${after.length}\n`)
+    if (repair.code !== 0) return repair.code
   }
   return 0
 }

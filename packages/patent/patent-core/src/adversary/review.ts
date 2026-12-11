@@ -75,6 +75,7 @@ export type AdversaryReviewOfficeAction = {
  *
  * 确定性骨架：检查 final_draft 是否覆盖通知书中的所有驳回理由。
  * 设计边界：只做字面覆盖判断，不调用模型；深度论证评估不在本函数职责内。
+ * 无草稿或空白草稿时返回 `insufficient` 且不执行检测，避免空报告被读成「已审查且充分」。
  *
  * @param input - 换位审查输入（final_draft、reference_documents、claims、office_action）。
  * @returns 换位审查报告。
@@ -82,14 +83,27 @@ export type AdversaryReviewOfficeAction = {
 export function reviewFinalDraft(input: AdversaryReviewInput): AdversaryReviewReport {
   const { finalDraft, referenceDocuments, claims, officeAction } = input
 
+  // 没有草稿就没有可审查的论证；空报告会被下游读成「已审查且充分」。
+  if (finalDraft === undefined || finalDraft.trim().length === 0) {
+    return {
+      disputes: [],
+      argumentStrength: 'insufficient',
+      missedRejections: [],
+      evidenceGaps: [],
+      overallConfidence: 0,
+      deterministic: true,
+      summary: '论证强度：未评估（未提供最终草稿）；换位审查未执行，关键词覆盖率：0.0%（确定性启发式，非实体论证评估）',
+    }
+  }
+
   // 步骤 1：识别遗漏的驳回理由
-  const missedRejections = detectMissedRejections(finalDraft ?? '', officeAction)
+  const missedRejections = detectMissedRejections(finalDraft, officeAction)
 
   // 步骤 2：识别证据缺口
-  const evidenceGaps = detectEvidenceGaps(finalDraft ?? '', referenceDocuments ?? '', officeAction)
+  const evidenceGaps = detectEvidenceGaps(finalDraft, referenceDocuments ?? '', officeAction)
 
   // 步骤 2b：检查权利要求覆盖度（claims 消费点）
-  if (claims !== undefined && claims.trim().length > 0 && finalDraft !== undefined) {
+  if (claims !== undefined && claims.trim().length > 0) {
     const claimsCoverage = detectClaimsCoverage(finalDraft, claims)
     evidenceGaps.push(...claimsCoverage)
   }
@@ -178,8 +192,12 @@ export function detectEvidenceGaps(
     }
   }
 
-  // 检查 2：通知书提到创造性问题但最终产物未充分论证
-  if (officeAction?.rejectionTypes?.includes('inventiveness')) {
+  // 检查 2：通知书提到创造性问题但最终产物未充分论证。
+  // 驳回类型既可能是规范化的英文键，也可能是中文原文，两者都要识别。
+  const raisesInventiveness = (officeAction?.rejectionTypes ?? []).some(
+    ground => ground === 'inventiveness' || getRejectionKeywords(ground).includes('创造性'),
+  )
+  if (raisesInventiveness) {
     const hasInventivenessArgument = finalDraft.includes('创造性') || finalDraft.includes('A22.3')
     if (!hasInventivenessArgument) {
       gaps.push('通知书指出创造性问题但最终产物未论证')

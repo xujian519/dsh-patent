@@ -16,6 +16,7 @@ export const STANDARD_CLEAR_CONVINCING = 'clear_and_convincing'
 
 /**
  * 举证责任分配（caseType: invalidation / infringement / new_product_method 等）。
+ * 新产品制造方法按举证责任倒置返回 `defendant`，并标记 `hasShifted`。
  * @param caseType - 案件类型标识或中文名。
  * @param context - 调用方显式覆盖的举证方。
  * @returns 举证责任判定。
@@ -42,11 +43,11 @@ export function assessBurdenOfProof(caseType: string, context?: Record<string, s
       break
     case 'new_product_method':
     case '新产品制造方法':
-      det.burdenHolder = 'claimant'
+      det.burdenHolder = 'defendant'
       det.hasShifted = true
       det.shiftReason = '新产品制造方法举证责任倒置'
       det.reasoning =
-        '权利人须先证明：1) 产品为新产品；2) 被诉产品与依专利方法制造的产品为同样产品。证明后举证责任转移至被诉侵权人'
+        '新产品制造方法举证责任倒置：权利人先证明产品为新产品且被诉产品与依专利方法制造的产品为同样产品，随后由被诉侵权人证明其产品制造方法不同于专利方法'
       break
     default:
       det.burdenHolder = 'claimant'

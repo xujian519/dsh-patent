@@ -153,6 +153,12 @@ describe('analyzeSlop structure-issue detection', () => {
     expect(feature?.passed).toBe(true)
     expect(feature?.detail).toContain('检查前500字')
   })
+
+  it('keeps the human-confirmation item unassessed instead of passing it', () => {
+    const item = analyzeSlop('本申请具有创造性。').checklist[6]
+    expect(item?.passed).toBeNull()
+    expect(item?.detail).toBe('需人工确认')
+  })
 })
 
 describe('visibleChars · 载体块不计入篇幅（conventions §10）', () => {

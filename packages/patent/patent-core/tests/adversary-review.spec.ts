@@ -118,6 +118,11 @@ describe('detectEvidenceGaps', () => {
     expect(gaps.some(g => g.includes('创造性'))).toBe(true)
   })
 
+  it('中文创造性驳回类型同样触发创造性缺口', () => {
+    const gaps = detectEvidenceGaps('本申请符合专利法规定', '', { rejectionTypes: ['创造性'] })
+    expect(gaps.some(g => g.includes('创造性'))).toBe(true)
+  })
+
   it('无输入时返回空', () => {
     const gaps = detectEvidenceGaps('', '', undefined)
     expect(gaps).toEqual([])
@@ -285,11 +290,19 @@ describe('reviewFinalDraft', () => {
     expect(report.summary).toBeDefined()
   })
 
-  it('无输入时仍生成报告', () => {
+  it('无输入时仍生成报告，但判为未评估而不是通过', () => {
     const report = reviewFinalDraft({})
     expect(report).toBeDefined()
     expect(report.missedRejections).toEqual([])
     expect(report.overallConfidence).toBeGreaterThanOrEqual(0)
+    expect(report.argumentStrength).toBe('insufficient')
+    expect(report.summary).toContain('未提供最终草稿')
+  })
+
+  it('空白草稿同样判为未评估', () => {
+    const report = reviewFinalDraft({ finalDraft: '   ' })
+    expect(report.argumentStrength).toBe('insufficient')
+    expect(report.summary).toContain('未提供最终草稿')
   })
 })
 

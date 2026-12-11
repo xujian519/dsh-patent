@@ -165,6 +165,21 @@ describe('extractExaminerArguments', () => {
     expect(extractExaminerArguments('这是一段普通文字，没有任何起始标记。')).toEqual([])
   })
 
+  it('同一句命中多个标记时只记一条', () => {
+    const text = '审查员认为，对比文件1公开了区别特征，因此本申请不具备创造性。'
+    expect(extractExaminerArguments(text)).toEqual([
+      '审查员认为，对比文件1公开了区别特征，因此本申请不具备创造性。',
+    ])
+  })
+
+  it('同一标记的多处出现都收集，不再只取首次', () => {
+    const text = '审查员认为，权利要求1不具备创造性。审查员认为，权利要求2同样不具备创造性。'
+    expect(extractExaminerArguments(text)).toEqual([
+      '审查员认为，权利要求1不具备创造性。',
+      '审查员认为，权利要求2同样不具备创造性。',
+    ])
+  })
+
   it('超窗且无句末标点时截到窗尾，且不切出半个字符', () => {
     const text = `审查员认为${'𠀀'.repeat(300)}`
     const snippet = extractExaminerArguments(text)[0]!

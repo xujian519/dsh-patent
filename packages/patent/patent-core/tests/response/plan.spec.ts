@@ -140,6 +140,17 @@ describe('buildResponsePlan 上一轮权项', () => {
     expect(formatResponsePlan(plan)).toContain('上一轮与本轮权项一致，本次未修改权利要求。')
   })
 
+  it('上一轮已核实未修改时不再报缺独立权项', () => {
+    const plan = buildResponsePlan(parseOfficeAction('权利要求2的保护范围不清楚'), {
+      independentClaims: [1],
+      previousClaims: PREVIOUS,
+      currentClaims: PREVIOUS,
+    })
+    expect(plan.amendmentRows).toEqual([])
+    // 修改动作已被"本轮未修改"清空，缺独立权项的缺口不能残留成自相矛盾的提示。
+    expect(plan.gaps).toEqual([])
+  })
+
   it('有变化时在计划里给出真实的修改前后文本', () => {
     const current = PREVIOUS.replace('还包括弹簧', '还包括螺旋弹簧')
     const plan = buildResponsePlan(parseOfficeAction(MIXED), {

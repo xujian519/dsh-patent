@@ -590,7 +590,7 @@ describe('runWorkflow — 证据台账', () => {
         prior_art: [{ dLabel: 'D1', title: '对比文件', url: 'https://example.test/D1' }],
         prior_art_excluded: [{ label: 'D2', title: '公开过早', reason: 'not-prior-art' }],
         evidence: [{ title: '证据 1', sourceUri: 'file:///e1.pdf' }],
-        conflicting_applications: [{ title: '抵触申请', publicationDate: '2024-07-01' }],
+        conflicting_application_confirmed: [{ title: '抵触申请', publicationDate: '2024-07-01' }],
       },
       okExecutor,
       { runId: 'run-ledger' },
@@ -603,6 +603,17 @@ describe('runWorkflow — 证据台账', () => {
     expect(ledger.receipts[2]!.args['sourceUri']).toBe('https://example.test/D1')
     expect(ledger.digest).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(ledger.receipts.every(receipt => receipt.contentHash?.startsWith('sha256:'))).toBe(true)
+  })
+
+  it('未判定过的抵触申请候选不写入台账', async () => {
+    const result = await runWorkflow(
+      manifest('ledger-candidates', [stage('only')]),
+      { input: '交底书正文', conflicting_applications: [{ title: '未判定候选', publicationDate: '2024-07-01' }] },
+      okExecutor,
+      { runId: 'run-candidates' },
+    )
+    // 候选是调用方输入，只有 conflicting-application 判定出的确认项才算本轮使用的证据。
+    expect(result.evidenceLedger!.receipts.map(receipt => receipt.citationId)).toEqual(['MATERIAL'])
   })
 
   it('中断的运行同样保留已经消费的证据台账', async () => {

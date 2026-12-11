@@ -29,7 +29,7 @@ import { cloneState } from './state.ts'
 import { DEGRADATION_SUFFIX, degradationSummary } from './degradation.ts'
 import { mergeWithSchema, type MergeSchema } from './merge.ts'
 import { runNodeWithPolicy } from './node-policy.ts'
-import { isStageCancelledError } from '../atoms/handler.ts'
+import { StageCancelledError, isStageCancelledError } from '../atoms/handler.ts'
 
 /** 编译快照（不可变）。 */
 export type CompiledGraphDef = {
@@ -182,6 +182,17 @@ export class CompiledGraph {
 /** 恢复起点（resume 用）：state + active + 超步序号。 */
 export type ResumePoint = { state: GraphState; active: string[]; stepIndex: number }
 
+/**
+ * 超步边界取消：与节点内取消共用 `StageCancelledError`，调用方无需按来源分支处理。
+ * @param signal - 调用方取消信号。
+ * @param pending - 尚未执行的节点名；为空时取消发生在图收尾。
+ * @throws StageCancelledError 信号已中止时。
+ */
+function throwIfAborted(signal: AbortSignal | undefined, pending: readonly string[]): void {
+  if (signal?.aborted !== true) return
+  throw new StageCancelledError(pending.length > 0 ? pending.join(',') : 'graph')
+}
+
 /** SuperStep 主循环（resumeFrom 提供时从指定超步继续）。 */
 async function runSuperSteps(
   def: CompiledGraphDef,
@@ -196,7 +207,7 @@ async function runSuperSteps(
   let interrupted: GraphRunResult['interrupted']
 
   for (let step = steps; step < def.maxSteps; step += 1) {
-    if (opts.signal?.aborted === true) throw new GraphEngineError('图执行已取消')
+    throwIfAborted(opts.signal, active)
     steps = step
     if (active.length === 0) {
       completed = true
@@ -276,7 +287,10 @@ async function runSuperSteps(
       }
       const router = def.conditionalEdges.get(name)
       if (router !== undefined) {
-        const targets = await router(state)
+        const route = await router(state)
+        // 数组形式是只读路由；写法入 state 的 router 必须显式返回 apply，由引擎调用。
+        const targets = Array.isArray(route) ? route : route.targets
+        if (!Array.isArray(route)) route.apply?.(state)
         for (const target of targets) {
           if (target === GRAPH_END) sawEnd = true
           else next.add(target)
@@ -295,6 +309,6 @@ async function runSuperSteps(
     return { state, completed: false, steps, degraded: degradationSummary(state) }
   }
   // 最后超步期间的取消必须上报为取消，而不是吞成 completed=true。
-  if (opts.signal?.aborted === true) throw new GraphEngineError('图执行已取消')
+  throwIfAborted(opts.signal, [])
   return { state, completed, steps, degraded: degradationSummary(state) }
 }

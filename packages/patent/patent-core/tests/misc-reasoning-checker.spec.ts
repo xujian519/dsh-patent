@@ -94,6 +94,36 @@ it('黑板：chains/addReasoningChain/constraints/getConfirmedRules 与序列化
   expect(restored.constraints().length).toBe(1)
 })
 
+it('黑板：锁定后调用方持有的旧引用不能改到内部数据', () => {
+  const bb = new FactBlackboard({ caseId: 'c', caseType: 't' })
+  const rule = { articleId: 'A', articleName: '法条', requirement: 'must' as const, description: '原文' }
+  const judgment = { articleId: 'A', satisfied: true, reasoning: '原判定', confidence: 1, judgedAt: 'T' }
+  const chain: ReasoningChain = { id: 'r1', nodes: [], conclusion: '原结论', confidence: 0.8 }
+  const confirmed = new ConfirmedRuleSet([{ rule, status: 'confirmed' }], 'T2')
+  bb.addRuleConstraint(rule)
+  bb.setArticleJudgment(judgment)
+  bb.addReasoningChain(chain)
+  bb.setConfirmedRules(confirmed)
+  bb.lock()
+
+  // 入参对象、getter 返回值、确认集条目三处引用都改不到黑板。
+  rule.description = '被改'
+  judgment.reasoning = '被改'
+  chain.conclusion = '被改'
+  confirmed.entries[0]!.rule.description = '被改'
+  const returnedRule = bb.confirmedRuleConstraints()[0]!
+  returnedRule.description = '被改'
+  bb.getArticleJudgment('A')!.reasoning = '被改'
+  bb.getConfirmedRules()!.entries[0]!.rule.description = '被改'
+  bb.chains()[0]!.conclusion = '被改'
+
+  expect(bb.constraints()[0]?.description).toBe('原文')
+  expect(bb.getArticleJudgment('A')?.reasoning).toBe('原判定')
+  expect(bb.chains()[0]?.conclusion).toBe('原结论')
+  expect(bb.getConfirmedRules()?.entries[0]?.rule.description).toBe('原文')
+  expect(bb.confirmedRuleConstraints()[0]?.description).toBe('原文')
+})
+
 it('FactBlackboard.fromJSON: 损坏记录给出点名错误，而不是原始 TypeError', () => {
   expect(() => FactBlackboard.fromJSON('[]')).toThrow(/顶层不是 JSON 对象/)
   const base = { caseId: 'c', caseType: 't', createdAt: 'T', updatedAt: 'T', locked: false }
@@ -119,7 +149,7 @@ it('FactBlackboard.fromJSON: 标量字段缺失时点名，而不是带着 undef
   }))).toThrow(/caseId 不是字符串/)
 })
 
-it('checker：claim 分析未知维度跳过与已知维度判定', () => {
+it('checker：claim 分析的未知维度 fail-closed，已知维度照常判定', () => {
   const local = new RuleEngine()
   local.register({
     id: 'CLAIM-X', name: '未知维度', description: 'd', level: 1, severity: 'major', message: 'm',
@@ -129,10 +159,13 @@ it('checker：claim 分析未知维度跳过与已知维度判定', () => {
     id: 'CLAIM-Y', name: '清楚性', description: 'd', level: 1, severity: 'major', message: 'm',
     checkType: 'patent_claim_analysis', dimensions: ['clarity'], domain: '', fixSuggestion: 's',
   })
-  expect(local.evaluate('权利要求清楚、简要', { rules: local.all() })).toEqual([])
-  const fails = local.evaluate('无维度内容', { rules: local.all() })
+  // 未知维度不能当作「无判据」放行：拼错的维度名会变成一条永不失败的门禁。
+  const unknownFail = local.evaluate('权利要求清楚、简要', { rules: local.all() })
+  expect(unknownFail.map(f => f.ruleId)).toEqual(['CLAIM-X'])
+  expect(unknownFail[0]?.message).toContain('bogus-dim')
+  expect(local.evaluate('权利要求清楚、简要', { rules: [local.get('CLAIM-Y')!] })).toEqual([])
+  const fails = local.evaluate('无维度内容', { rules: [local.get('CLAIM-Y')!] })
   expect(fails.some(f => f.ruleId === 'CLAIM-Y')).toBe(true)
-  expect(fails.some(f => f.ruleId === 'CLAIM-X')).toBe(false)
 })
 
 it('checker：pathElements 完整性检查通过/失败', () => {

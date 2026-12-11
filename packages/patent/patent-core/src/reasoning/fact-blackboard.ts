@@ -65,8 +65,8 @@ export class ConfirmedRuleSet {
   activeConstraints(): RuleConstraint[] {
     const out: RuleConstraint[] = []
     for (const entry of this.entries) {
-      if (entry.status === 'confirmed') out.push(entry.rule)
-      else if (entry.status === 'modified' && entry.modified !== undefined) out.push(entry.modified)
+      if (entry.status === 'confirmed') out.push(structuredClone(entry.rule))
+      else if (entry.status === 'modified' && entry.modified !== undefined) out.push(structuredClone(entry.modified))
       // rejected：保留审计，隔离不消费
     }
     return out
@@ -109,6 +109,9 @@ export type FactBlackboardOptions = {
 
 /**
  * 事实黑板。所有变更方法在 Lock 后抛错（防误用，对齐 Mady checkNotLocked）。
+ *
+ * 写入与读取都做深拷贝：调用方持有的对象不能改到黑板内部，否则锁定后仍可借旧引用
+ * 修改事实、规则或法条判定，`locked` 只剩形式约束。
  */
 export class FactBlackboard {
   /** 案例标识。 */
@@ -237,7 +240,7 @@ export class FactBlackboard {
    */
   addReasoningChain(chain: ReasoningChain): void {
     this.checkNotLocked()
-    this.reasoningChains.push(chain)
+    this.reasoningChains.push(structuredClone(chain))
     this.touch()
   }
 
@@ -259,7 +262,7 @@ export class FactBlackboard {
    */
   addRuleConstraint(constraint: RuleConstraint): void {
     this.checkNotLocked()
-    this.ruleConstraints.push(constraint)
+    this.ruleConstraints.push(structuredClone(constraint))
     this.touch()
   }
 
@@ -270,7 +273,7 @@ export class FactBlackboard {
   setRuleConstraints(constraints: RuleConstraint[]): void {
     this.checkNotLocked()
     this.ruleConstraints.length = 0
-    this.ruleConstraints.push(...constraints)
+    this.ruleConstraints.push(...structuredClone(constraints))
     this.touch()
   }
 
@@ -279,7 +282,10 @@ export class FactBlackboard {
    * @returns 人工确认规则集；未确认时为 undefined。
    */
   getConfirmedRules(): ConfirmedRuleSet | undefined {
-    return this.confirmedRules
+    const confirmed = this.confirmedRules
+    return confirmed === undefined
+      ? undefined
+      : new ConfirmedRuleSet(structuredClone(confirmed.entries), confirmed.confirmedAt)
   }
 
   /**
@@ -288,7 +294,7 @@ export class FactBlackboard {
    */
   setConfirmedRules(ruleSet: ConfirmedRuleSet): void {
     this.checkNotLocked()
-    this.confirmedRules = ruleSet
+    this.confirmedRules = new ConfirmedRuleSet(structuredClone(ruleSet.entries), ruleSet.confirmedAt)
     this.touch()
   }
 
@@ -297,7 +303,9 @@ export class FactBlackboard {
    * @returns 当前生效的规则约束列表。
    */
   confirmedRuleConstraints(): RuleConstraint[] {
-    return this.confirmedRules !== undefined ? this.confirmedRules.activeConstraints() : [...this.ruleConstraints]
+    return this.confirmedRules !== undefined
+      ? this.confirmedRules.activeConstraints()
+      : structuredClone(this.ruleConstraints)
   }
 
   // -------------------------------------------------------------------------
@@ -310,7 +318,7 @@ export class FactBlackboard {
    */
   setArticleJudgment(judgment: ArticleJudgment): void {
     this.checkNotLocked()
-    this.articleJudgments.set(judgment.articleId, judgment)
+    this.articleJudgments.set(judgment.articleId, structuredClone(judgment))
     this.touch()
   }
 
@@ -320,7 +328,8 @@ export class FactBlackboard {
    * @returns 匹配的法条判定；不存在时为 undefined。
    */
   getArticleJudgment(articleId: string): ArticleJudgment | undefined {
-    return this.articleJudgments.get(articleId)
+    const judgment = this.articleJudgments.get(articleId)
+    return judgment !== undefined ? structuredClone(judgment) : undefined
   }
 
   // -------------------------------------------------------------------------

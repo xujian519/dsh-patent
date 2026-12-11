@@ -2793,8 +2793,7 @@
   },
   "packages/patent/patent-core/src/atoms/handlers/builtin/extract.ts": {
     "7df62a98a9b079d5552415c330e271c78066df7a491641a8babc00d21b263a0d": 1,
-    "9ffb2f0c67c6835c6eb04ce094fbe262b65a2e93c0801c47e40c60c8680541e3": 1,
-    "e74a55aa8f92cb9ff3d8de29997138b46755c8b8520ac0e87cd45fea2a0b107a": 1
+    "9ffb2f0c67c6835c6eb04ce094fbe262b65a2e93c0801c47e40c60c8680541e3": 1
   },
   "packages/patent/patent-core/src/atoms/handlers/builtin/prior-art-filter.ts": {
     "378593fa43f4292b5a071e590c794e9ea3a1f882404028127ca197d42394fb64": 1,

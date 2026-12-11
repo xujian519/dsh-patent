@@ -23,6 +23,8 @@ import { degraded } from './llm.ts'
 type SourceCandidate = {
   readonly key: string
   readonly origin: string
+  /** 该键装的是答复正文：权项只在「修改后权利要求」段里，没有该段就无从检查。 */
+  readonly answerBody?: boolean
 }
 
 /**
@@ -34,9 +36,9 @@ type SourceCandidate = {
 const SOURCE_CANDIDATES: readonly SourceCandidate[] = [
   { key: 'amended_claims', origin: '本次修改后的权利要求' },
   { key: 'claims_draft', origin: '本次修改后的权利要求' },
-  { key: 'draft', origin: '答复正文「修改后权利要求」段' },
-  { key: 'response', origin: '答复正文「修改后权利要求」段' },
-  { key: 'response_text', origin: '答复正文「修改后权利要求」段' },
+  { key: 'draft', origin: '答复正文「修改后权利要求」段', answerBody: true },
+  { key: 'response', origin: '答复正文「修改后权利要求」段', answerBody: true },
+  { key: 'response_text', origin: '答复正文「修改后权利要求」段', answerBody: true },
   { key: 'claims', origin: 'claims 入参（可能是审查员引用的权利要求，非申请人文本）' },
 ]
 
@@ -91,9 +93,16 @@ export class ClaimLintHandler implements StageHandler {
     if (picked === undefined) {
       return degraded('claim-lint', '没有可检查的权利要求文本；答复未修改权项时属正常，检查结果记为未评估')
     }
-    // 答复正文里权项只是其中一段；没有该标题段时按纯权利要求整篇检查。
-    const section = extractClaimsSection(picked.text) ?? picked.text
-    const report = lintClaimText(section)
+    // 答复正文里权项只是其中一段；没有该标题段说明答复未修改权项，不能把意见陈述
+    // 整篇当权项检查——那会报出一批与权项形式无关的缺陷。
+    const section = extractClaimsSection(picked.text)
+    if (section === undefined && picked.candidate.answerBody === true) {
+      return degraded(
+        'claim-lint',
+        `答复正文没有「修改后权利要求」段（state.${picked.candidate.key}），本阶段未评估权利要求形式`,
+      )
+    }
+    const report = lintClaimText(section ?? picked.text)
     const verdict = report.passed
       ? '通过'
       : `未通过（${report.errorCount} 项错误、${report.warningCount} 项警告）`

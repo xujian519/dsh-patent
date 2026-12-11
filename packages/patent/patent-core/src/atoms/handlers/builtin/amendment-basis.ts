@@ -81,11 +81,11 @@ function mentionsAmendment(text: string): boolean {
 
 /** 权利要求段之后的结构性标题（Markdown 标题、编号标题、分隔线）。 */
 const SECTION_MARKER =
-  /^(?:#{1,6}\s+.+|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十]+[)）].*|[-*_]{3,})$/
+  /^(?:#{1,6}\s+.+|[一二三四五六七八九十]+[、.．].*|[-*_]{3,})$/
 
-/** 权利要求段之后的文本节标题（含 Markdown 强调与声明行）。 */
+/** 权利要求段之后的文本节标题（含序号前缀与 Markdown 强调）。 */
 const SECTION_KEYWORD =
-  /^(?:\*{1,2}\s*)?(?:修改对照表|本案事实|适用规则|意见陈述|其他缺陷|证据与引用|结论与请求|结论|证据|附件|声明|申请人声明|代理人声明)\s*[:：]?/
+  /^(?:[一二三四五六七八九十]+[、.．]\s*)?(?:\*{1,2}\s*)?(?:修改对照表|本案事实|适用规则|意见陈述|其他缺陷|证据与引用|结论与请求|结论|证据|附件|声明|申请人声明|代理人声明)\s*[:：]?/
 
 /** 权项起始标记：行首编号，可带“权利要求”前缀。 */
 const CLAIM_MARKER = /^\s*(?:权利要求\s*)?(\d+)\s*[.、．：:)）]\s*/
@@ -190,6 +190,17 @@ function readAmendedText(state: PipelineState, keys: readonly string[]): Amended
 }
 
 /**
+ * 去掉包住整行的 Markdown 强调标记：模型常把段标题写成 `**权利要求全文**`，
+ * 标记参与匹配会让标题认不出来。
+ * @param line - 去空白后的行文本。
+ * @returns 去掉首尾成对强调标记的行文本。
+ */
+function unwrapEmphasis(line: string): string {
+  const wrapped = /^(\*{1,3}|_{1,3})(.*)\1$/u.exec(line)
+  return (wrapped?.[2] ?? line).trim()
+}
+
+/**
  * 从文本中截取“修改后权利要求”段。
  * @param text - 答复正文或修改稿。
  * @returns 权利要求段正文；没有该标题时返回 undefined。
@@ -199,7 +210,7 @@ export function extractClaimsSection(text: string): string | undefined {
   let start = -1
   let inline = ''
   for (const [index, line] of lines.entries()) {
-    const trimmed = line.trim()
+    const trimmed = unwrapEmphasis(line.trim())
     if (CLAIM_HEADING.test(trimmed)) {
       start = index + 1
       break
@@ -216,7 +227,7 @@ export function extractClaimsSection(text: string): string | undefined {
 
   const body: string[] = inline.length > 0 ? [inline] : []
   for (const line of lines.slice(start)) {
-    const trimmed = line.trim()
+    const trimmed = unwrapEmphasis(line.trim())
     if (SECTION_MARKER.test(trimmed) || SECTION_KEYWORD.test(trimmed)) break
     body.push(line)
   }

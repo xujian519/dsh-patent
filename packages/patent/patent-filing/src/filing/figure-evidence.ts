@@ -15,6 +15,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalExpectation,
+  FigureCapabilityProviders,
   FigureVerificationIssue,
   FigureVerificationResult,
   VersionedDrawingArtifact,
@@ -54,46 +55,43 @@ export type FigureEvidenceOutcome = {
   readonly binding?: FigureEvidenceBinding
 }
 
+/** 单图证据评估的输入；拼版与成文共用同一份判据。 */
+export type FigureEvidenceRequest = {
+  /** 已解析的案卷目录。 */
+  readonly caseDir: string
+  /** `figure_acceptance@<64 位摘要>`。 */
+  readonly acceptanceRef: string
+  /** 目标图号；缺省时由验收记录决定。 */
+  readonly figureNumber?: number
+  /** 草案附图，按图号 1..N 排列；评估器按记录图号取源图。 */
+  readonly sourcePaths: readonly string[]
+  /** 门禁档位。 */
+  readonly gate: FigureEvidenceGate
+  /** 已接线的附图能力提供方。 */
+  readonly providers: FigureCapabilityProviders
+  /** 调用方取消信号。 */
+  readonly signal: AbortSignal
+}
+
 /**
- * 按验收引用重算附图证据，并按门禁档位拒绝或记提示。
+ * 按验收引用重算单图证据，并按门禁档位拒绝或记提示。
  *
- * `error` 门禁用于正式成文：未评估的检查、待人工复核、重算差异、审批失败与
- * 草案源图哈希不符都拒绝；`warning` 只阻断重算差异与审批失败之外的问题记入提示。
- * @param input - 成文请求中的案号、验收引用、图号与草案附图。
- * @param options - 能力查取函数与门禁档位。
- * @param cwd - 工作目录，用于解析案卷目录。
- * @param signal - 调用方取消信号。
+ * `error` 门禁要求正式 PDIR artifact、五项检查重算一致、`consistent=true`、
+ * 无阻断或未评估事项、人工复核已批准且审批 receipt 验证成功、源图字节匹配；
+ * `warning` 只阻断重算差异与审批失败之外的问题记入提示。
+ * @param request - 案卷目录、验收引用、图号、草案附图、门禁档位、能力提供方与取消信号。
  * @returns 证据摘要、门禁提示与源图绑定。
  * @throws PatentFilingError 门禁为 `error` 且存在阻断问题时。
  */
-export async function resolveFigureEvidence(
-  input: BuildFilingInput,
-  options: BuildEngineOptions,
-  cwd: string,
-  signal: AbortSignal,
-): Promise<FigureEvidenceOutcome> {
-  const gate = options.figureEvidenceGate ?? 'warning'
-  const acceptanceRef = input.acceptanceRef
-  if (gate === 'off' || acceptanceRef === undefined) return { warnings: [] }
-  const caseDir = resolveCaseDir(input, options.workRoot, cwd, options.allowCasePath === true)
-  if (caseDir === undefined) {
-    const message = '给出 acceptance_ref 时必须能解析案卷目录：请传 caseId 并配置 workbenchCaseRoot，或在案卷目录内调用'
-    if (gate === 'error') throw new PatentFilingError(message, 'invalid_tool_input')
-    return { warnings: [message] }
-  }
-  const providers = options.figureCapabilities?.()
-  if (providers === undefined) {
-    const message = `附图证据门禁：部署未发布 patentFigureCapabilities，验收 ${acceptanceRef} 无法重算`
-    if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
-    return { warnings: [message] }
-  }
+export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Promise<FigureEvidenceOutcome> {
+  const { caseDir, acceptanceRef, gate, providers, signal } = request
   signal.throwIfAborted()
   let read
   try {
     read = await providers.artifacts.read({
       caseDir,
       acceptanceRef,
-      ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
+      ...(request.figureNumber === undefined ? {} : { figureNumber: request.figureNumber }),
     })
   } catch (error) {
     return evidenceFailure(gate, '验收记录不可读', error)
@@ -136,7 +134,7 @@ export async function resolveFigureEvidence(
   } else {
     issues.push({ code: 'approval-rejected', check: 'manual-review', message: '人工复核结论为 rejected' })
   }
-  const bound = await bindSourceFigure(input, read.artifact)
+  const bound = await bindSourceFigure(request.sourcePaths[read.artifact.figureNumber - 1], read.artifact)
   if (bound.issue !== undefined) issues.push(bound.issue)
   const aggregate = aggregateFigureStatus(
     CHECK_NAMES.map(name => ({ check: name, status: verified.checks[name].status })),
@@ -186,6 +184,50 @@ export async function resolveFigureEvidence(
   }
 }
 
+/**
+ * 按验收引用重算附图证据，并按门禁档位拒绝或记提示。
+ *
+ * 成文请求里的 `acceptanceRef` 指向案件级验收文件；本函数按草案附图顺序逐图评估，
+ * 任一张未通过即拒绝整次成文。
+ * @param input - 成文请求中的案号、验收引用与草案附图。
+ * @param options - 能力查取函数与门禁档位。
+ * @param cwd - 工作目录，用于解析案卷目录。
+ * @param signal - 调用方取消信号。
+ * @returns 全部附图的证据摘要、门禁提示与源图绑定；当前版本返回最后一张。
+ * @throws PatentFilingError 门禁为 `error` 且存在阻断问题时。
+ */
+export async function resolveFigureEvidence(
+  input: BuildFilingInput,
+  options: BuildEngineOptions,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<FigureEvidenceOutcome> {
+  const gate = options.figureEvidenceGate ?? 'warning'
+  const acceptanceRef = input.acceptanceRef
+  if (gate === 'off' || acceptanceRef === undefined) return { warnings: [] }
+  const caseDir = resolveCaseDir(input, options.workRoot, cwd, options.allowCasePath === true)
+  if (caseDir === undefined) {
+    const message = '给出 acceptance_ref 时必须能解析案卷目录：请传 caseId 并配置 workbenchCaseRoot，或在案卷目录内调用'
+    if (gate === 'error') throw new PatentFilingError(message, 'invalid_tool_input')
+    return { warnings: [message] }
+  }
+  const providers = options.figureCapabilities?.()
+  if (providers === undefined) {
+    const message = `附图证据门禁：部署未发布 patentFigureCapabilities，验收 ${acceptanceRef} 无法重算`
+    if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
+    return { warnings: [message] }
+  }
+  return evaluateFigureEvidence({
+    caseDir,
+    acceptanceRef,
+    ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
+    sourcePaths: input.content.figures,
+    gate,
+    providers,
+    signal,
+  })
+}
+
 /** 五项检查的固定顺序；与 core 的验收结构一致。 */
 export const CHECK_NAMES = [
   'renderCheck',
@@ -196,26 +238,28 @@ export const CHECK_NAMES = [
 ] as const
 
 /**
- * 按 artifact 图号在草案中定位源图并核对字节哈希。
+ * 按 artifact 图号定位源图并核对字节哈希。
  *
  * SVG 只认 artifact 的 delivered 摘要；位图只认 `rasterSha256`，没有记录时记
  * `not_assessed`，不把“无法核对”当成通过。
- * @param input - 成文请求，提供草案 `figures`。
+ * @param sourcePath - 草案中该图号对应的源图。
  * @param artifact - 验收记录指向的 artifact。
  * @returns 绑定信息或一条复核事项。
  */
 async function bindSourceFigure(
-  input: BuildFilingInput,
+  sourcePath: string | undefined,
   artifact: VersionedDrawingArtifact,
-): Promise<{ readonly binding?: Omit<FigureEvidenceBinding, 'acceptanceRef' | 'artifactRef' | 'artifact' | 'recordDigest'>; readonly issue?: FigureVerificationIssue }> {
+): Promise<{
+  readonly binding?: Omit<FigureEvidenceBinding, 'acceptanceRef' | 'artifactRef' | 'artifact' | 'recordDigest'>
+  readonly issue?: FigureVerificationIssue
+}> {
   const figureIndex = artifact.figureNumber - 1
-  const sourcePath = input.content.figures[figureIndex]
   if (sourcePath === undefined) {
     return {
       issue: {
         code: 'content-mismatch',
         check: 'figure-source',
-        message: `验收图 ${String(artifact.figureNumber)} 在草案中没有对应附图（草案 ${String(input.content.figures.length)} 张）`,
+        message: `验收图 ${String(artifact.figureNumber)} 在草案中没有对应附图`,
       },
     }
   }

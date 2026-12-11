@@ -23,6 +23,22 @@ it('runNodeWithPolicy：已中止的调用方 signal 联动取消', async () => 
   expect((outcome as { error: Error }).error.message).toMatch(/取消/)
 })
 
+it('runNodeWithPolicy：退避等待期间调用方取消 → 立即取消，不等满退避', async () => {
+  // 退避 1s：修复前要等满 1s 才会在下一轮发现取消；修复后取消即刻生效。
+  const controller = new AbortController()
+  const fastFail = async (): Promise<GraphState> => { throw new Error('fast') }
+  const startedAt = Date.now()
+  const pending = runNodeWithPolicy(fastFail, { maxRetries: 3, retryDelayMs: 1000 }, {
+    state: {},
+    signal: controller.signal,
+  })
+  setTimeout(() => { controller.abort() }, 10)
+  const outcome = await pending
+  expect(outcome.ok).toBe(false)
+  expect((outcome as { error: Error }).error.message).toMatch(/取消/)
+  expect(Date.now() - startedAt).toBeLessThan(500)
+})
+
 it('runNodeWithPolicy：maxRetries 负数时循环不执行 → 兜底错误', async () => {
   const outcome = await runNodeWithPolicy(async () => ({ x: 1 }), { maxRetries: -1 }, { state: {} })
   expect(outcome.ok).toBe(false)

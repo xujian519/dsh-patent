@@ -103,7 +103,9 @@ export function parseRuleSet(yamlText: string, source: string): { ruleSet: Evide
         dimensions = []
         for (const dimRaw of assessment.dimensions) {
           const dim = asRecord(dimRaw)
-          if (dim === null || typeof dim.name !== 'string' || typeof dim.weight !== 'number') continue
+          // 非有限权重（NaN/±Infinity）会让加权求和整体变成 NaN，比较恒为 false 等同静默放行。
+          if (dim === null || typeof dim.name !== 'string' || typeof dim.weight !== 'number'
+            || !Number.isFinite(dim.weight)) continue
           const levels = parseLevels(dim.levels)
           dimensions.push({ name: dim.name, weight: dim.weight, levels })
         }

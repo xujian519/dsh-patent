@@ -164,6 +164,40 @@ it('多项从属权项：一条替代路径全覆盖时不再报路径问题，�
   expect(rendered).toContain('引用 1、2: 2b')
 })
 
+it('单项从属权项引用多项从属权项时，不把它标成多项从属', () => {
+  const chain = chart([
+    row('1a', 'D1', 'literal'),
+    row('1b', 'D1', 'literal'),
+    row('2a', 'D1', 'literal'),
+    row('2b', 'D1', 'not-found'),
+    row('3a', 'D1', 'literal'),
+    row('4a', 'D1', 'literal'),
+  ])
+  chain.elements = [
+    { id: '1a', claimNo: 1, text: '包括壳体', kind: 'limitation' },
+    { id: '1b', claimNo: 1, text: '和滤芯', kind: 'limitation' },
+    { id: '2a', claimNo: 2, text: '根据权利要求1所述的装置', kind: 'preamble' },
+    { id: '2b', claimNo: 2, text: '所述滤芯为折叠式', kind: 'limitation' },
+    { id: '3a', claimNo: 3, text: '所述壳体为塑料', kind: 'limitation' },
+    { id: '4a', claimNo: 4, text: '所述壳体为金属', kind: 'limitation' },
+  ]
+  chain.claimNos = [1, 2, 3, 4]
+  chain.claims = [
+    { claimNo: 1, claimType: 'independent', refersTo: [] },
+    { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+    // 权 3 是多项从属；权 4 只引用权 3 一项。
+    { claimNo: 3, claimType: 'dependent', refersTo: [1, 2] },
+    { claimNo: 4, claimType: 'dependent', refersTo: [3] },
+  ]
+
+  const rendered = renderInvalidityConclusion(deriveInvalidityConclusion(chain), chain)
+  // 择一传接让权 4 也有了替代路径，但"多项从属"指本项直接引用两项以上。
+  expect(rendered).toContain('- 权利要求 3: ')
+  expect(rendered).toContain('（多项从属，逐替代方案见下）')
+  expect(rendered).toContain('- 权利要求 4: ')
+  expect(rendered).toContain('（所引权项为多项从属，逐替代方案见下）')
+})
+
 it('从属权项自身要素未全覆盖时不报路径问题（形态不成立）', () => {
   const conclusion = deriveInvalidityConclusion(chart([
     row('1a', 'D1', 'literal'),

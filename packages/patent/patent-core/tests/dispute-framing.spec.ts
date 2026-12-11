@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DisputeFramingHandler,
   DisputeFramingRefineHandler,
+  disputeFramingRefineAtom,
   frameDispute,
   refineDispute,
   scanClaimNumbers,
@@ -255,5 +256,21 @@ describe('争议定位修正', () => {
     })
     expect(refined.candidates.map(candidate => candidate.statute).sort()).toEqual(['A22.3', 'A59'])
     expect(refined.candidates.find(candidate => candidate.statute === 'A22.3')?.source).toBe('grounds')
+  })
+
+  it('修正阶段写回并入结构化来源后的权项，保留粗定位权项', async () => {
+    const out = await new DisputeFramingRefineHandler().execute({
+      state: {
+        dispute_framing_candidates: candidates,
+        dispute_framing_claims: [1],
+        dispute_framing_source: 'text',
+        office_action: JSON.stringify({ rejectionTypes: ['novelty'], affectedClaims: [2, 3] }),
+      },
+    })
+    expect(out['dispute_framing_claims']).toEqual([1, 2, 3])
+  })
+
+  it('修正原子声明执行器实际读取的粗定位来源键', () => {
+    expect(disputeFramingRefineAtom.inputSchema).toContain('dispute_framing_source')
   })
 })

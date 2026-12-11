@@ -121,6 +121,7 @@ export type DegradationMark = {
 /** 降级原因枚举。 */
 export type DegradationReason =
   | 'llm_unavailable'
+  | 'llm_invalid_output'
   | 'retriever_unavailable'
   | 'search_failed'
   | 'node_failed'

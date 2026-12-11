@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 227 |
 | `structure.large-files` | 122 |
 | `structure.patent-large-files` | 19 |
-| `lint.v8-ignore` | 1496 |
-| `lint.patent-v8-ignore` | 452 |
+| `lint.v8-ignore` | 1495 |
+| `lint.patent-v8-ignore` | 451 |
 | `lint.patent-require-await` | 59 |
 | `lint.ts-expect-error` | 260 |
 | `packages.patent-directories` | 16 |
@@ -425,6 +425,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 - **2026-12-11 附图面板与说明书权项生产者计入结构债**:`figure-input.ts` 915 → **921**（面板输出增加规范化输入路径/摘要字段）、`wiring.ts` 996 → **1002**（spec-check 注入标号表读取器），均按上表接受；`tool/claim-inputs.ts`（**118** 行）新增权项切分与覆盖条目派生，`atoms/spec-check.ts` 的 `execute` 拆出 `resolveClaimInputs` 与 `resolveNumeralTable` 后回到 150 行以下；执行器改为真实 await，删除 1 条 `typescript/require-await` 抑制，`lint.patent-require-await` **60 → 59**；该轮新增 1 条 `v8 ignore`（`claim-inputs.ts` 的捕获组取值），与下一节的审阅修复一并计入计数。
 - **2026-12-11 七周审阅修复计入结构债**:权项切分、画布包围盒与遮挡判定新增 5 条带理由的 `v8 ignore`（路径命令参数下标、闭合联合兜底、DOT 求解失败兜底），连同上一节的 1 条使 `lint.v8-ignore` 1485 → **1491**、`lint.patent-v8-ignore` 441 → **447**；`figure-input.ts` 921 → **928**（结构/矢量字段合成一张存在性表，图型校验从表派生），按上表接受；`structure.long-functions` 保持 **227**（`buildPdirFigureArtifact` 抽出 `solvePdirGeometryChecked` 后回到 150 行以下）。
 - **2026-12-11 合并 #1146 后复核计数**:本分支 rebase 到含 #1146 的 master 后，覆盖率补齐在 `revision-ledger.ts`、`quality/ledger.ts` 与 `figure-consistency.ts` 留下 5 条 `v8 ignore`，`lint.v8-ignore` 1491 → **1496**、`lint.patent-v8-ignore` 447 → **452**；其余计数不变。
+- **2026-12-11 原子契约批次计入结构债**:TRIZ 端口调用的取消除撤回 1 条 `v8 ignore`（端口故障与取消用同一测试夹具区分的分支不再靠抑制标记），`lint.v8-ignore` 1496 → **1495**、`lint.patent-v8-ignore` 452 → **451**；其余计数不变。
 - **2026-12-10 附图 P2 批次 4 计入结构债**:`figure-input.ts` 870 → **915**（显式图型与结构性输入字段的对照校验，单图与 panels 共用），按上表接受；`solver/contracts.ts`、`solver/graphviz.ts`、`viz-wasm-renderer.ts`、`artifact-build.ts`、`figure-panels.ts` 与 `analyze-patent-figure.ts` 未越阈值，`lint.v8-ignore`、`structure.large-files` 与 `structure.patent-large-files` 计数不变。
 - **2026-12-09 Wave 4 标注匹配与账本语义计入结构债**:`leader-line.ts` 979 → **980**（标号匹配改用 `svg-annotate.ts` 的 `longestReferenceMatch`，最长 label 优先），按上表接受；`svg-annotate.ts` 与 `response-ledger.ts` 未越阈值，`lint.v8-ignore`、`structure.large-files` 与 `structure.patent-large-files` 计数不变。
 - **2026-12-09 CI 门禁修复计入结构债**:`patent-workflow-run.ts` 1508 → **1522**（中断说明抽成 `renderInterruptNote`，取消/暂停/未放行分别给出原因行，后台状态按信号结算），仍按上表接受；`docs/TECH_DEBT.md` 其余计数不变。

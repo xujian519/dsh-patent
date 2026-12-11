@@ -139,6 +139,7 @@ export async function extractTrizContradictions(
   const outcome = await callTrizModel(port, prompt, options.signal, {
     temperature: 0.2,
     schema: TRIZ_EXTRACTION_SCHEMA,
+    stageId: 'triz-extract',
   })
   if (!outcome.ok) return outcome
   return { ok: true, extraction: outcome.value }

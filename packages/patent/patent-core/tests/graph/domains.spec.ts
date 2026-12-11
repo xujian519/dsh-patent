@@ -831,3 +831,48 @@ it('llmNode: 节点内取消以 StageCancelledError 穿透，不写降级标记�
   expect(mark.reason).toBe('llm_unavailable')
   expect(String(mark.message)).toContain('timeout')
 })
+
+it('llmNode: 声明 schema 时校验结构化输出，不可解析即降级为 llm_invalid_output', async () => {
+  const node = llmNode({
+    outputKey: 'inventiveness_parse',
+    buildPrompt: () => 'prompt',
+    schema: { type: 'object' },
+  })
+  const delta = await node({
+    state: {},
+    provider: { callLLM: async () => '这不是 JSON' },
+  })
+  const mark = delta[`inventiveness_parse${DEGRADATION_SUFFIX}`] as { reason?: unknown; message?: unknown }
+  expect(mark.reason).toBe('llm_invalid_output')
+  expect(String(mark.message)).toContain('JSON')
+  expect(delta['inventiveness_parse']).toBe('')
+})
+
+it('llmNode: 声明 schema 时接受代码围栏包裹的 JSON；未声明 schema 的文本不校验', async () => {
+  const structured = llmNode({
+    outputKey: 'inventiveness_parse',
+    buildPrompt: () => 'prompt',
+    schema: { type: 'object' },
+  })
+  const valid = await structured({
+    state: {},
+    provider: { callLLM: async () => '```json\n{"features":["F1"]}\n```' },
+  })
+  expect(valid['inventiveness_parse']).toContain('F1')
+  expect(valid[`inventiveness_parse${DEGRADATION_SUFFIX}`]).toBeUndefined()
+
+  const freeText = llmNode({ outputKey: 'novelty_report', buildPrompt: () => 'prompt' })
+  const delta = await freeText({ state: {}, provider: { callLLM: async () => '纯文本报告' } })
+  expect(delta['novelty_report']).toBe('纯文本报告')
+  expect(delta[`novelty_report${DEGRADATION_SUFFIX}`]).toBeUndefined()
+})
+
+it('结论提取容忍代码围栏，解析失败仍返回空对象', () => {
+  expect(extractInventivenessResult({
+    inventiveness_conclusion: '```json\n{"inventive":true,"confidence":"中"}\n```',
+  })).toEqual({ inventive: true, confidence: '中' })
+  expect(extractEnablementResult({
+    enablement_conclusion: '```json\n{"sufficiently_disclosed":false,"report":"缺少实施例"}\n```',
+  })).toEqual({ sufficientlyDisclosed: false, report: '缺少实施例' })
+  expect(extractEnablementResult({ enablement_conclusion: 'not-json' })).toEqual({})
+})

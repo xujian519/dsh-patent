@@ -119,7 +119,7 @@ it('FactBlackboard.fromJSON: 标量字段缺失时点名，而不是带着 undef
   }))).toThrow(/caseId 不是字符串/)
 })
 
-it('checker：claim 分析未知维度跳过与已知维度判定', () => {
+it('checker：claim 分析的未知维度 fail-closed，已知维度照常判定', () => {
   const local = new RuleEngine()
   local.register({
     id: 'CLAIM-X', name: '未知维度', description: 'd', level: 1, severity: 'major', message: 'm',
@@ -129,10 +129,13 @@ it('checker：claim 分析未知维度跳过与已知维度判定', () => {
     id: 'CLAIM-Y', name: '清楚性', description: 'd', level: 1, severity: 'major', message: 'm',
     checkType: 'patent_claim_analysis', dimensions: ['clarity'], domain: '', fixSuggestion: 's',
   })
-  expect(local.evaluate('权利要求清楚、简要', { rules: local.all() })).toEqual([])
-  const fails = local.evaluate('无维度内容', { rules: local.all() })
+  // 未知维度不能当作「无判据」放行：拼错的维度名会变成一条永不失败的门禁。
+  const unknownFail = local.evaluate('权利要求清楚、简要', { rules: local.all() })
+  expect(unknownFail.map(f => f.ruleId)).toEqual(['CLAIM-X'])
+  expect(unknownFail[0]?.message).toContain('bogus-dim')
+  expect(local.evaluate('权利要求清楚、简要', { rules: [local.get('CLAIM-Y')!] })).toEqual([])
+  const fails = local.evaluate('无维度内容', { rules: [local.get('CLAIM-Y')!] })
   expect(fails.some(f => f.ruleId === 'CLAIM-Y')).toBe(true)
-  expect(fails.some(f => f.ruleId === 'CLAIM-X')).toBe(false)
 })
 
 it('checker：pathElements 完整性检查通过/失败', () => {

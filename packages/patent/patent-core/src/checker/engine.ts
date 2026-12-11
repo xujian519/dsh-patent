@@ -144,8 +144,13 @@ function checkNovelty(text: string, rule: CheckRule): [boolean, string] {
 }
 
 function checkInventiveness(text: string, rule: CheckRule): [boolean, string] {
-  const steps = rule.stepElements ?? []
-  if (steps.length < 3) return [true, '']
+  const steps = rule.stepElements
+  // 不声明 stepElements 的创造性规则走 pathElements 等其他判据；声明了却不足三步则文本无从判定，
+  // 按通过放行等于给了一条永不失败的门禁。
+  if (steps === undefined) return [true, '']
+  if (steps.length < 3) {
+    return [false, `创造性规则 ${rule.id} 不足三步（stepElements 需三组），规则不可判定`]
+  }
   for (let i = 0; i < 3; i += 1) {
     /* v8 ignore next -- the length >= 3 guard above guarantees steps[0..2] */
     if (!matchKeywordsAny(text, steps[i] ?? [])) {
@@ -158,7 +163,9 @@ function checkInventiveness(text: string, rule: CheckRule): [boolean, string] {
 function checkClaimAnalysis(text: string, rule: CheckRule): [boolean, string] {
   for (const dim of rule.dimensions ?? []) {
     const patterns = claimDimensionPatterns[dim]
-    if (patterns === undefined) continue
+    if (patterns === undefined) {
+      return [false, `权利要求规则 ${rule.id} 含未知维度「${dim}」，规则不可判定`]
+    }
     if (!matchKeywordsAny(text, patterns)) {
       return [false, '权利要求分析缺少必要维度（清楚性/说明书支持/必要技术特征/一致性）']
     }

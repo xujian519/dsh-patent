@@ -353,27 +353,23 @@ const CLOSING_PREFIX = /^<[ \t]*\/[ \t]*/u
  * @returns The element name, or undefined for a closing tag.
  */
 function openedElementName(tag: string): string | undefined {
-  // The closing slash is read from the tag itself: the prefix that strips it
-  // would strip it from the name that follows too.
-  if (tag.includes('/')) return undefined
-  const opening = tag.replace(TAG_PREFIX, '').toLowerCase()
-  // A tag always names an element: the tag expression requires a letter here.
-  return opening.match(/^[a-z][a-z0-9-]*/u)?.[0]
+  // Only a slash after `<` and optional whitespace closes a tag. A slash inside
+  // an attribute value (`<pre data-path="/tmp/a">`) opens the element as usual.
+  if (CLOSING_PREFIX.test(tag)) return undefined
+  // The tag expression requires a letter after the prefix, so the name is never empty.
+  return tag.replace(TAG_PREFIX, '').replace(/[^a-z0-9-].*$/u, '').toLowerCase()
 }
 
 /**
  * The element name one tag closes, lowercased.
  *
- * A tag that opens an element names none: it starts a range rather than ending
- * one. The prefix is stripped before the name is read, because a tag carrying a
- * slash anywhere else (`<img src="a/b">`) opens an element as usual.
- * @param tag - The matched tag text.
- * @returns The element name, or undefined for a tag that opens an element.
+ * The caller passes only a tag {@link openedElementName} did not classify as
+ * opening, so the closing prefix is present.
+ * @param tag - The matched closing tag text.
+ * @returns the element name.
  */
-function closingElementName(tag: string): string | undefined {
-  if (!CLOSING_PREFIX.test(tag)) return undefined
-  const closing = tag.replace(CLOSING_PREFIX, '').toLowerCase()
-  return closing.match(/^[a-z][a-z0-9-]*/u)?.[0]
+function closingElementName(tag: string): string {
+  return tag.replace(CLOSING_PREFIX, '').replace(/[^a-z0-9-].*$/u, '').toLowerCase()
 }
 
 /** One open element whose content range is still being resolved. */
@@ -407,6 +403,8 @@ function appendNamedContents(
 ): void {
   const open = new Map<string, OpenElement[]>()
   for (const tag of matches(html, HTML_TAG)) {
+    // A self-closing tag opens no content range.
+    if (/\/\s*>$/u.test(tag.text)) continue
     const opened = openedElementName(tag.text)
     if (opened !== undefined) {
       if (!names.includes(opened)) continue
@@ -416,7 +414,7 @@ function appendNamedContents(
       continue
     }
     const closing = closingElementName(tag.text)
-    if (closing === undefined || !names.includes(closing)) continue
+    if (!names.includes(closing)) continue
     const element = open.get(closing)?.pop()
     if (element === undefined) continue
     ranges.push({ start: element.contentStart, end: tag.index })

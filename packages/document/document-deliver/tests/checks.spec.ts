@@ -132,6 +132,24 @@ describe('checkDocumentText', () => {
     ])
   })
 
+  it('keeps an element whose attribute value carries a slash a quoted or non-text element', () => {
+    for (const html of [
+      '<pre data-path="/tmp/a">{{case_id}}</pre>',
+      '<code data-path="/tmp/a">{{case_id}}</code>',
+      '<script src="/x.js">var x = "{{y}}";</script>',
+    ]) {
+      const findings = checkDocumentText(html, { format: 'html' })
+        .filter(finding => finding.check === 'placeholder')
+      expect(findings.map(finding => finding.level), html).toEqual(['warn'])
+    }
+  })
+
+  it('does not open a content range for a self-closing tag', () => {
+    expect(checkDocumentText('<script src="/x.js"/><p>{{visible}}</p>', { format: 'html' })).toEqual([
+      { check: 'placeholder', level: 'block', detail: '第 1 行仍有残余占位符 "{{visible}}"', line: 1 },
+    ])
+  })
+
   it('pairs repeated unclosed code elements in one pass', () => {
     // Rescanning from each opening tag runs a full document scan per element;
     // this input is what a document repeating `<code>` turns into minutes.

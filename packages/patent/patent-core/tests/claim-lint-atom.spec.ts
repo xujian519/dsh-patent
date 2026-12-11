@@ -96,6 +96,25 @@ describe('claim-lint atom', () => {
     expect(findings(out).some(finding => finding.rule === 'non-claim-content')).toBe(false)
   })
 
+  it('（一）意见陈述 终止「修改后权利要求」段，不把意见陈述当权项', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: [
+          '一、总体立场',
+          '请求驳回审查意见。',
+          '',
+          '修改后权利要求书：',
+          '1. 一种装置，包括壳体，其特征在于，所述壳体上设置有散热孔。',
+          '（一）意见陈述',
+          '对比文件 1 未公开所述散热孔，参见说明书第[0005]段。',
+        ].join('\n'),
+      },
+    })
+    expect(out.claim_lint_report).toContain('检查对象：答复正文「修改后权利要求」段')
+    expect(out.claim_lint_passed).toBe(true)
+    expect(findings(out).filter(finding => finding.severity === 'error')).toEqual([])
+  })
+
   it('标题行带 Markdown 强调时仍能定位「权利要求全文」段', async () => {
     const out = await handler.execute({
       state: {

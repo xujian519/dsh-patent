@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  articleComparableEntries,
   createOverlapIndex,
   decideArticleCitation,
   findCompetingEntries,
@@ -168,5 +169,49 @@ describe('narrowed citations', () => {
     })
     expect(verdict.decision).toBe('mismatch')
     expect(verdict.reason).toContain('第 3 条')
+  })
+})
+
+describe('law-name topics', () => {
+  const article: DecisionArticle = {
+    article: 4,
+    topics: ['民法典'],
+    text: '民事主体在民事活动中的法律地位一律平等。',
+    sourceDoc: 'fixture',
+    verifiedOn: '2026-01-01',
+  }
+  const baseline = { law: '民法典', maxArticle: 1260, maxVerifiedOn: '2026-01-01', articles: [article] }
+
+  it('does not let the law name support an unrelated proposition', () => {
+    const verdict = decideArticleCitation({ article: 4 }, baseline, article, {
+      proposition: '民法典第4条规定：当事人订立合同应当采用书面形式，并交付定金。',
+    })
+    expect(verdict.decision).toBe('unmatched')
+  })
+
+  it('does not let a split law short name support an unrelated proposition', () => {
+    const stated: DecisionArticle = {
+      article: 1119,
+      topics: ['民法典', '继承'],
+      text: '继承从被继承人死亡时开始。',
+      sourceDoc: 'fixture',
+      verifiedOn: '2026-01-01',
+    }
+    const split = { law: '民法典·继承编', maxArticle: 1260, maxVerifiedOn: '2026-01-01', articles: [stated] }
+    const verdict = decideArticleCitation({ article: 1119 }, split, stated, {
+      proposition: '民法典第1119条规定：当事人订立合同应当采用书面形式。',
+    })
+    expect(verdict.decision).toBe('unmatched')
+  })
+
+  it('leaves the exported comparable topics unchanged', () => {
+    expect(articleComparableEntries([article])[0]?.topics).toEqual(['民法典'])
+  })
+
+  it('still supports a proposition the text carries', () => {
+    const verdict = decideArticleCitation({ article: 4 }, baseline, article, {
+      proposition: '民法典规定，民事主体在民事活动中的法律地位一律平等。',
+    })
+    expect(verdict.decision).toBe('valid')
   })
 })

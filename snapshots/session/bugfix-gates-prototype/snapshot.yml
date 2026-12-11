@@ -1,0 +1,15 @@
+version: 1
+scenario: bugfix-gates-prototype
+profile: headless
+composition: bugfix-gates
+recording: live
+header:
+  class: bugfix-gates-prototype
+  pin: true
+input:
+  task: |
+    只做下面两步，不修改任何文件，也不要调用 bash 或其它 shell 工具。
+
+    第 1 步：调用 render_doc_template，template 用 "prototype-gate"，format 用 "markdown"，不要传 output_path。把返回的残余占位符列表和渲染出的正文照实写出来；不传 output_path 时只做内联渲染，不会写文件。
+
+    第 2 步：只回复 BUGFIX_GATES_PROTOTYPE_OK 并停止。

@@ -192,6 +192,7 @@ export {
   type DeliveryGateDigestOptions,
   type DeliveryGateEntry,
   type DeliveryGatePlan,
+  type DraftTextIdentity,
   type DraftTextProjection,
 } from './runtime/delivery-gate.ts'
 export {

@@ -46,6 +46,11 @@ function specDraft(overrides: Partial<SpecDraft> = {}): SpecDraft {
   }
 }
 
+/** 门禁核对用的期望身份：digest 与字符数。 */
+function identity(digest: string, chars = 0): PatentRule.DraftTextIdentity {
+  return { digest, chars }
+}
+
 /** 一份草案的四个投影 digest，与门禁内部的投影计算同源。 */
 function projectionDigests(draft: SpecDraft): Record<'text' | 'claims' | 'abstract' | 'title', string> {
   const texts = filingTextsFromDraft(validateSpecDraft(draft))
@@ -242,10 +247,36 @@ describe('caseKeyOfArguments', () => {
   it('reads the case id from the documented argument names', () => {
     expect(PatentRule.caseKeyOfArguments({ caseId: ' A ' })).toBe('A')
     expect(PatentRule.caseKeyOfArguments({ case_id: 'B' })).toBe('B')
-    expect(PatentRule.caseKeyOfArguments({ case_dir: '/cases/C' })).toBe('/cases/C')
+    expect(PatentRule.caseKeyOfArguments({ case_dir: '/cases/C' })).toBe('C')
     expect(PatentRule.caseKeyOfArguments({ caseDir: 'D' })).toBe('D')
     expect(PatentRule.caseKeyOfArguments({ template: 'claims-spec' })).toBeUndefined()
     expect(PatentRule.caseKeyOfArguments(null)).toBeUndefined()
+  })
+
+  it('canonicalizes a directory and a case number to the same key', () => {
+    // `build_patent_filing` 用案号、`matter_log_append` 用案卷目录；工作根下目录名即案号。
+    expect(PatentRule.caseKeyOfArguments({ caseId: '件C_旋转驱动' })).toBe('件C_旋转驱动')
+    expect(PatentRule.caseKeyOfArguments({ case_dir: '/work/件C_旋转驱动' })).toBe('件C_旋转驱动')
+    expect(PatentRule.caseKeyOfArguments({ case_dir: 'work\\件C_旋转驱动' })).toBe('件C_旋转驱动')
+    expect(PatentRule.caseKeyOfArguments({ case_dir: '/work/件C_旋转驱动/' })).toBe('件C_旋转驱动')
+    expect(PatentRule.caseKeyOfArguments({ case_dir: '   ' })).toBeUndefined()
+  })
+
+  it('skips a non-string value and falls through to the next argument name', () => {
+    expect(PatentRule.caseKeyOfArguments({ caseId: 42, case_id: 'B' })).toBe('B')
+  })
+})
+
+describe('DeliveryAttemptLedger.otherCaseKeys', () => {
+  it('lists the other case keys that hold records of the same tool', () => {
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    expect(ledger.otherCaseKeys(AGENT, 'matter_log_append', 'A')).toEqual([])
+    ledger.record(AGENT, 'matter_log_append', undefined, undefined)
+    ledger.record(AGENT, 'matter_log_append', 'A', undefined)
+    ledger.record(AGENT, 'other_tool', 'B', undefined)
+    ledger.record(AGENT, 'matter_log_append', 'B', undefined)
+    ledger.record(AGENT, 'other_tool', 'C', undefined)
+    expect(ledger.otherCaseKeys(AGENT, 'matter_log_append', 'A')).toEqual(['B'])
   })
 })
 
@@ -349,7 +380,7 @@ describe('evidence matching', () => {
       'probe',
       undefined,
       [{ field: 'evaluated', minItems: 1, matchesDraftTexts: ['text'] }],
-      { mode: 'shadow', expected: new Map([['text', 'sha256:want']]), onMismatch },
+      { mode: 'shadow', expected: new Map([['text', identity('sha256:want')]]), onMismatch },
     )
     expect(failure).toContain('不足 1 项')
     expect(onMismatch).not.toHaveBeenCalled()
@@ -364,7 +395,7 @@ describe('evidence matching', () => {
       'probe',
       undefined,
       [{ field: 'evaluated', matchesDraftTexts: ['text'] }],
-      { mode: 'shadow', expected: new Map([['text', 'sha256:want']]), onMismatch },
+      { mode: 'shadow', expected: new Map([['text', identity('sha256:want')]]), onMismatch },
     )).toBeUndefined()
     expect(onMismatch).toHaveBeenCalledWith({
       projections: ['text'],
@@ -383,7 +414,7 @@ describe('evidence matching', () => {
       'probe',
       undefined,
       [{ field: 'evaluated', matchesDraftTexts: ['text'] }],
-      { expected: new Map([['text', 'sha256:want']]) },
+      { expected: new Map([['text', identity('sha256:want')]]) },
     )).toBeUndefined()
   })
 
@@ -414,7 +445,7 @@ describe('evidence matching', () => {
       'probe',
       undefined,
       requirements,
-      { expected: new Map([['text', 'sha256:want']]) },
+      { expected: new Map([['text', identity('sha256:want')]]) },
     )).toContain('ok')
   })
 
@@ -430,7 +461,7 @@ describe('evidence matching', () => {
         { field: 'ok', equals: true },
         { field: 'evaluated', matchesDraftTexts: ['text'] },
       ],
-      { mode: 'shadow', expected: new Map([['text', 'sha256:want']]), onMismatch },
+      { mode: 'shadow', expected: new Map([['text', identity('sha256:want')]]), onMismatch },
     )).toBeUndefined()
     expect(onMismatch).toHaveBeenCalledWith({
       projections: ['text'],
@@ -470,6 +501,88 @@ describe('deliveryGateMissing digest 核对', () => {
   it('同一 draft：前置检查读过的文本与交付文本一致，放行', () => {
     const draft = specDraft()
     expect(PatentRule.deliveryGateMissing(plan, ledgerWith(draft), AGENT, 'build_patent_filing', { draft })).toEqual([])
+  })
+
+  it('交付用案号、留档用案卷目录：末段归一后同一案卷的记录可用', () => {
+    const withLog = PatentRule.resolveDeliveryGate([
+      { tool: 'build_patent_filing', requires: ['matter_log_append'] },
+    ])
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    // 留档调用带的是案卷目录；记录键与交付的案号必须是同一个。
+    ledger.record(AGENT, 'matter_log_append', PatentRule.caseKeyOfArguments({ case_dir: '/work/件C_旋转驱动' }), undefined)
+    expect(PatentRule.deliveryGateMissing(withLog, ledger, AGENT, 'build_patent_filing', {
+      draft: specDraft(),
+      caseId: '件C_旋转驱动',
+    })).toEqual([])
+  })
+
+  it('记录属于别的案卷：拒绝理由点名其他案卷键，而不是只说未跑过', () => {
+    const withLog = PatentRule.resolveDeliveryGate([
+      { tool: 'build_patent_filing', requires: ['matter_log_append'] },
+    ])
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'matter_log_append', '另一案卷', undefined)
+    const missing = PatentRule.deliveryGateMissing(withLog, ledger, AGENT, 'build_patent_filing', {
+      draft: specDraft(),
+      caseId: '件C_旋转驱动',
+    })
+    expect(missing).toHaveLength(1)
+    expect(missing[0]).toContain('属于其他案卷：另一案卷')
+    expect(missing[0]).toContain('本次交付的案卷键是 件C_旋转驱动')
+  })
+
+  it('digest 不符：拒绝理由给出期望与实际的字数和 digest', () => {
+    const draft = changedClaimsDraft()
+    const missing = PatentRule.deliveryGateMissing(plan, ledgerWith(specDraft()), AGENT, 'build_patent_filing', { draft })
+    const reason = missing.find(entry => entry.startsWith('validate_specification'))
+    expect(reason).toBeDefined()
+    expect(reason).toContain('期望 claims')
+    expect(reason).toContain('前置结果实际读到')
+    // 记录里的 claims 是 60 字；拒绝理由要能让人对上「期望多少字、实际读了多少字」。
+    expect(reason).toContain('claims 60 字')
+    expect(reason).toMatch(/sha256:[0-9a-f]{12}…/)
+  })
+
+  it('digest 不符：实际条目缺少字段名与字数时仍给出可核对信息', () => {
+    const onlyRuleCheck = PatentRule.resolveDeliveryGate([
+      {
+        tool: 'build_patent_filing',
+        requires: ['rule_check'],
+        evidence: { rule_check: [{ field: 'evaluated', matchesDraftTexts: ['text'] }] },
+      },
+    ])
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'rule_check', undefined, { evaluated: [{ digest: 'sha256:old' }] })
+    const missing = PatentRule.deliveryGateMissing(onlyRuleCheck, ledger, AGENT, 'build_patent_filing', { draft: specDraft() })
+    expect(missing[0]).toContain('前置结果实际读到 evaluated sha256:old…')
+  })
+
+  it('digest 不符：前置结果没有可读条目时明说', () => {
+    const onlyRuleCheck = PatentRule.resolveDeliveryGate([
+      {
+        tool: 'build_patent_filing',
+        requires: ['rule_check'],
+        evidence: { rule_check: [{ field: 'evaluated', matchesDraftTexts: ['text'] }] },
+      },
+    ])
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'rule_check', undefined, { evaluated: [] })
+    const missing = PatentRule.deliveryGateMissing(onlyRuleCheck, ledger, AGENT, 'build_patent_filing', { draft: specDraft() })
+    expect(missing[0]).toContain('（无可读的 evaluated 条目）')
+  })
+
+  it('期望里未提供的投影仍报不符，但不渲染期望值', () => {
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'probe', undefined, { evaluated: [{ field: 'text', chars: 3, digest: 'sha256:old' }] })
+    const failure = ledger.evidenceFailure(
+      AGENT,
+      'probe',
+      undefined,
+      [{ field: 'evaluated', matchesDraftTexts: ['text'] }],
+      { expected: new Map() },
+    )
+    expect(failure).toContain('期望 ')
+    expect(failure).toContain('前置结果实际读到 text 3 字 · sha256:old…')
   })
 
   it('只改权利要求一个字符：rule_check 核的 text 投影不受影响，validate_specification 的 claims 投影不符', () => {

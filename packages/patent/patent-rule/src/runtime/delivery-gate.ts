@@ -78,10 +78,18 @@ export type DeliveryGateDigestOptions = {
   onObservation?: (observation: DeliveryDigestObservation) => void
 }
 
+/** 一次 draft 投影的期望身份：digest 与字符数，供拒绝理由给出可核对的差异。 */
+export type DraftTextIdentity = {
+  /** `contentHash` 的 `sha256:…` 值。 */
+  digest: string
+  /** 投影字符串的 UTF-16 字符数，与 `evaluated.chars` 同口径。 */
+  chars: number
+}
+
 /** `DeliveryAttemptLedger.evidenceFailure` 的 digest 核对上下文。 */
 export type DeliveryDigestCheck = {
-  /** 投影名 → 本次 draft 的期望 digest；缺省表示草案无法核对，digest 条件不生效。 */
-  expected?: ReadonlyMap<string, string>
+  /** 投影名 → 本次 draft 的期望身份；缺省表示草案无法核对，digest 条件不生效。 */
+  expected?: ReadonlyMap<string, DraftTextIdentity>
   /** digest 核对模式；缺省 `enforce`。 */
   mode?: DeliveryGateDigestMode
   /** shadow 模式下「仅 digest 不符」的上报。 */
@@ -124,19 +132,43 @@ export type DeliveryGatePlan = {
 const CASE_ARG_NAMES = ['caseId', 'case_id', 'case_dir', 'caseDir'] as const
 
 /**
+ * Canonical case key of one declared case value: the last path segment.
+ *
+ * The same case reaches the ledger through different arguments — `build_patent_filing`
+ * names it `caseId` (the case number), `matter_log_append` names it `case_dir` (the
+ * case directory). Under the deployment's work root the directory name is the case
+ * number, so comparing last segments puts both spellings on one key without resolving
+ * paths or reading deployment configuration. Two cases in different parents that share
+ * a directory name are already ambiguous for the tools themselves.
+ * @param value - the case value as the call declared it.
+ * @returns the trimmed last segment, or undefined for a blank value.
+ */
+function caseKeyOfValue(value: string): string | undefined {
+  // 目录常带尾部分隔符（`/work/件C/`），先去掉再取末段。
+  const trimmed = value.trim().replace(/[\\/]+$/u, '')
+  if (trimmed === '') return undefined
+  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  return cut === -1 ? trimmed : trimmed.slice(cut + 1)
+}
+
+/**
  * Case key carried by one call's arguments, or undefined when the call names none.
  *
  * The ledger scopes case-named evidence to that case only; a call that names no
- * case is session-scoped, because there is nothing to attribute it to.
+ * case is session-scoped, because there is nothing to attribute it to. The key is
+ * canonicalized to its last path segment so a case number and that case's directory
+ * name compare equal (see {@link caseKeyOfValue}).
  * @param args - the tool call arguments.
- * @returns the trimmed case key, or undefined.
+ * @returns the canonical case key, or undefined.
  */
 export function caseKeyOfArguments(args: unknown): string | undefined {
   if (args === null || typeof args !== 'object') return undefined
   const record = args as Record<string, unknown>
   for (const name of CASE_ARG_NAMES) {
     const value = record[name]
-    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    if (typeof value !== 'string') continue
+    const key = caseKeyOfValue(value)
+    if (key !== undefined) return key
   }
   return undefined
 }
@@ -241,6 +273,28 @@ export class DeliveryAttemptLedger {
       .join('；')
   }
 
+  /**
+   * 该工具在本会话里、除本次案卷以外记录过的案卷键。
+   *
+   * 交付与留档用不同参数声明案卷时，记录会落在另一键下；门禁据此在拒绝理由里
+   * 点名「记录属于别的案卷」，而不是让调用方把缺记录误当成没跑过。
+   * @param agent - 调用归属单位。
+   * @param tool - 被查询的前置工具名。
+   * @param caseKey - 本次交付声明的案卷键。
+   * @returns 其他案卷键，按记录顺序去重；没有时为 `[]`。
+   */
+  otherCaseKeys(agent: object, tool: string, caseKey: string | undefined): string[] {
+    const scopes = this.#byAgent.get(agent)
+    if (scopes === undefined) return []
+    const keys: string[] = []
+    for (const [key, tools] of scopes) {
+      if (key === undefined || key === caseKey) continue
+      if ((tools.get(tool)?.length ?? 0) === 0) continue
+      keys.push(key)
+    }
+    return keys
+  }
+
   /** 一次查询可见的记录：本案卷与会话级，或未声明案卷时的全部记录。 */
   #records(agent: object, tool: string, caseKey: string | undefined): readonly DeliveryRecord[] {
     const scopes = this.#byAgent.get(agent)
@@ -269,27 +323,81 @@ function matchesEquals(actual: unknown, equals: string | boolean | string[]): bo
   return actual === equals
 }
 
-/** 从 `evaluated` 形态的字段值里取出全部 digest 字符串；非数组或条目无 digest 时跳过。 */
-function digestEntries(value: unknown): string[] {
+/** `evaluated` 形态字段里的一条记录；缺省字段在源结果里不存在。 */
+type EvaluatedDigestEntry = {
+  field?: string
+  chars?: number
+  digest: string
+}
+
+/** 从 `evaluated` 形态的字段值里取出带字段名与字数的条目；非数组或条目无 digest 时跳过。 */
+function evaluatedDigestEntries(value: unknown): EvaluatedDigestEntry[] {
   if (!Array.isArray(value)) return []
-  const digests: string[] = []
+  const entries: EvaluatedDigestEntry[] = []
   for (const entry of value) {
     const record = jsonRecord(entry)
-    if (typeof record?.digest === 'string') digests.push(record.digest)
+    if (typeof record?.digest !== 'string') continue
+    entries.push({
+      ...(typeof record.field === 'string' ? { field: record.field } : {}),
+      ...(typeof record.chars === 'number' ? { chars: record.chars } : {}),
+      digest: record.digest,
+    })
   }
-  return digests
+  return entries
+}
+
+/** 从 `evaluated` 形态的字段值里取出全部 digest 字符串。 */
+function digestEntries(value: unknown): string[] {
+  return evaluatedDigestEntries(value).map(entry => entry.digest)
+}
+
+/** digest 的短形式：拒绝理由里足以定位，又不把整串 sha256 铺满一段话。 */
+function shortDigest(digest: string): string {
+  const prefixLength = digest.indexOf(':') + 1
+  return `${digest.slice(0, prefixLength)}${digest.slice(prefixLength, prefixLength + 12)}…`
+}
+
+/** 一条 `evaluated` 条目的模型可读身份：字段名、字数与短 digest。 */
+function renderEvaluatedEntry(entry: EvaluatedDigestEntry): string {
+  const label = entry.field ?? 'evaluated'
+  const size = entry.chars === undefined ? '' : `${entry.chars} 字 · `
+  return `${label} ${size}${shortDigest(entry.digest)}`
+}
+
+/**
+ * digest 不符时可核对的差异：本次 draft 期望的字数与 digest，以及前置结果实际
+ * 读到的 `evaluated` 条目。只报「不一致」会让调用方只能盲试，给不出该重跑成什么。
+ * @param actual - 前置结果里声明过的证据字段值。
+ * @param projections - 未匹配上的投影名。
+ * @param expected - 投影名 → 期望身份。
+ * @returns 一行期望、一行实际。
+ */
+function renderDigestDetail(
+  actual: unknown,
+  projections: readonly string[],
+  expected: ReadonlyMap<string, DraftTextIdentity>,
+): string {
+  const want = projections.flatMap((name) => {
+    const identity = expected.get(name)
+    return identity === undefined ? [] : [`${name} ${identity.chars} 字 · ${shortDigest(identity.digest)}`]
+  })
+  const have = evaluatedDigestEntries(actual)
+  return [
+    `期望 ${want.join('、')}`,
+    `前置结果实际读到 ${have.length > 0 ? have.map(renderEvaluatedEntry).join('、') : '（无可读的 evaluated 条目）'}`,
+  ].join('；')
 }
 
 /** `matchesDraftTexts` 里未在证据中找到相同 digest 的投影名。 */
 function unmatchedProjections(
   actual: unknown,
   projections: readonly string[],
-  expected: ReadonlyMap<string, string>,
+  expected: ReadonlyMap<string, DraftTextIdentity>,
 ): string[] {
   const digests = digestEntries(actual)
   return projections.filter((name) => {
     const want = expected.get(name)
-    return want === undefined || !digests.includes(want)
+    return want === undefined || !digests.includes(want.digest)
   })
 }
 
@@ -297,7 +405,7 @@ function unmatchedProjections(
 function evidenceFailureReason(
   evidence: DeliveryEvidence | undefined,
   requirement: DeliveryEvidenceRequirement,
-  expected?: ReadonlyMap<string, string>,
+  expected?: ReadonlyMap<string, DraftTextIdentity>,
 ): string | undefined {
   const actual = evidence?.[requirement.field]
   if (actual === undefined) return `结果未携带 ${requirement.field}`
@@ -313,7 +421,7 @@ function evidenceFailureReason(
   if (requirement.matchesDraftTexts !== undefined && expected !== undefined) {
     const mismatched = unmatchedProjections(actual, requirement.matchesDraftTexts, expected)
     if (mismatched.length > 0) {
-      return `结果的 ${requirement.field} 与本次 draft 的 ${mismatched.join('、')} 投影不一致，用本次 draft 重跑该前置工具后再交付`
+      return `结果的 ${requirement.field} 与本次 draft 的 ${mismatched.join('、')} 投影不一致（${renderDigestDetail(actual, mismatched, expected)}），用本次 draft 重跑该前置工具后再交付`
     }
   }
   return undefined
@@ -323,7 +431,7 @@ function evidenceFailureReason(
 function digestMismatch(
   evidence: DeliveryEvidence | undefined,
   requirements: readonly DeliveryEvidenceRequirement[],
-  expected: ReadonlyMap<string, string>,
+  expected: ReadonlyMap<string, DraftTextIdentity>,
 ): DeliveryDigestMismatch {
   const projections: string[] = []
   const expectedDigests: Record<string, string> = {}
@@ -335,7 +443,7 @@ function digestMismatch(
     for (const name of unmatchedProjections(value, requirement.matchesDraftTexts, expected)) {
       projections.push(name)
       const want = expected.get(name)
-      if (want !== undefined) expectedDigests[name] = want
+      if (want !== undefined) expectedDigests[name] = want.digest
     }
   }
   return { projections, expected: expectedDigests, actual }
@@ -411,7 +519,7 @@ export function deliveryEvidence(
  * 草案非法不在这里拦：成文工具自己会给出逐条结构错误，门禁把 digest 条件整组跳过，
  * 由调用方按模式决定观测（shadow）还是放行给工具报错（enforce）。
  */
-function projectDraftDigests(args: unknown): ReadonlyMap<string, string> | null {
+function projectDraftDigests(args: unknown): ReadonlyMap<string, DraftTextIdentity> | null {
   const record = jsonRecord(args)
   if (record === null || record.draft === undefined) return null
   let draft: SpecDraft
@@ -422,11 +530,12 @@ function projectDraftDigests(args: unknown): ReadonlyMap<string, string> | null 
     throw error
   }
   const texts = filingTextsFromDraft(draft)
-  return new Map<string, string>([
-    ['text', contentHash(texts.text)],
-    ['claims', contentHash(texts.claims)],
-    ['abstract', contentHash(texts.abstract)],
-    ['title', contentHash(texts.title)],
+  const identity = (value: string): DraftTextIdentity => ({ digest: contentHash(value), chars: value.length })
+  return new Map<string, DraftTextIdentity>([
+    ['text', identity(texts.text)],
+    ['claims', identity(texts.claims)],
+    ['abstract', identity(texts.abstract)],
+    ['title', identity(texts.title)],
   ])
 }
 
@@ -452,8 +561,8 @@ export function deliveryGateMissing(
   const caseKey = caseKeyOfArguments(args)
   const mode = digestOptions?.mode ?? 'enforce'
   // 投影一次调用只算一次：多条门禁条目命中同一交付工具时共用。
-  let projected: ReadonlyMap<string, string> | null | undefined
-  const draftDigests = (): ReadonlyMap<string, string> | null => {
+  let projected: ReadonlyMap<string, DraftTextIdentity> | null | undefined
+  const draftDigests = (): ReadonlyMap<string, DraftTextIdentity> | null => {
     if (projected === undefined) projected = projectDraftDigests(args)
     return projected
   }
@@ -462,7 +571,14 @@ export function deliveryGateMissing(
     for (const required of entry.requires) {
       if (missing.has(required)) continue
       if (agent === undefined || !ledger.has(agent, required, caseKey)) {
-        missing.set(required, required)
+        // 记录落在别的案卷时说清是哪一个：把「案卷参数不统一」误读成「没跑过」
+        // 会让调用方重跑一个已经成功的工具。
+        const otherKeys = agent === undefined || caseKey === undefined
+          ? []
+          : ledger.otherCaseKeys(agent, required, caseKey)
+        missing.set(required, otherKeys.length === 0
+          ? required
+          : `${required}（本会话的该工具记录属于其他案卷：${otherKeys.join('、')}；本次交付的案卷键是 ${caseKey}，交付与留档须指向同一案卷）`)
         continue
       }
       const requirements = entry.evidence?.[required] ?? []

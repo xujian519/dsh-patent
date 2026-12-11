@@ -384,6 +384,14 @@ export class ExtractHandler implements StageHandler {
       signal,
     )
     if (!res.ok) return res.error
+    // 非 JSON 输出的降级：分键与配对模式报缺键；全量模式没有目标键可报，
+    // 保留原文供下游检索，同时必须落降级标记，否则「没解析出 features」会被
+    // 读成「文本没有技术特征」。
+    const degradeNonJson = (raw: string): PipelineState => {
+      if (pairMode.enabled) return degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${PROBLEM_INSIGHT_MODE} 数组`)
+      if (targetKey !== undefined) return degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${targetKey} 数组`)
+      return { extraction_result: raw, ...degraded('extract', 'LLM 输出不是 JSON 对象，全量提取结果未结构化') }
+    }
     return parseLlmJson(
       res.raw,
       (parsed, raw) => {
@@ -423,11 +431,7 @@ export class ExtractHandler implements StageHandler {
           ...coverageDelta,
         }
       },
-      raw => pairMode.enabled
-        ? degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${PROBLEM_INSIGHT_MODE} 数组`)
-        : targetKey !== undefined
-          ? degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${targetKey} 数组`)
-          : { extraction_result: raw },
+      degradeNonJson,
     )
   }
 }

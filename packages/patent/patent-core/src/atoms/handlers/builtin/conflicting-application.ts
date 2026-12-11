@@ -13,7 +13,8 @@
  * 候选来自调用方提供的 `conflicting_applications`，不读取现有技术检索结果：抵触
  * 申请在目标申请日以前尚未公布，现有技术检索（published-before-filing）按定义
  * 找不到它们。目标时间基准取 `reference_date`（time-baseline 的产出），缺失时
- * 回退到 `filing_date`。
+ * 回退到 `filing_date`。判定结果写在 `conflicting_application_confirmed`，候选键
+ * 保持原样：回退重跑时没有阶段能重建调用方候选，覆盖会让排除项与待核项从记录里消失。
  */
 
 import { type Atom } from '../../atom.ts'
@@ -44,7 +45,7 @@ export const conflictingApplicationAtom: Atom = {
   ],
   outputSchema: [
     'conflicting_application_report',
-    'conflicting_applications',
+    'conflicting_application_confirmed',
     'conflicting_application_excluded',
     'conflicting_application_unknown',
   ],
@@ -396,7 +397,7 @@ export class ConflictingApplicationHandler implements StageHandler {
 
     return {
       conflicting_application_report: buildReport(target, confirmed, excluded, unknown, supplied),
-      conflicting_applications: confirmed,
+      conflicting_application_confirmed: confirmed,
       conflicting_application_excluded: excluded,
       conflicting_application_unknown: unknown,
     }

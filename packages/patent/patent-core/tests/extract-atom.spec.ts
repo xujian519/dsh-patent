@@ -66,6 +66,16 @@ describe('extract 分键输出', () => {
     expect(out._error).toBeUndefined()
   })
 
+  it('全量模式输出非 JSON 时保留原文并落降级标记', async () => {
+    const out = await new ExtractHandler().execute({
+      state: { text: '一种装置' },
+      provider: providerFor('这不是 JSON'),
+    })
+    // 原文仍留给下游检索，但「没解析出 features」必须标成降级，不能被读成「文本没有特征」。
+    expect(out.extraction_result).toBe('这不是 JSON')
+    expect(out._error).toContain('全量提取结果未结构化')
+  })
+
   it('无 output_key：保持全量模式，schema 仍要求 features', async () => {
     const captured: { schema?: unknown; prompt?: string } = {}
     const out = await new ExtractHandler().execute({

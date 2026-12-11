@@ -30,15 +30,28 @@ describe('conflicting-application atom', () => {
     expect(conflictingApplicationAtom.category).toBe('compare')
     expect(conflictingApplicationAtom.outputSchema).toEqual([
       'conflicting_application_report',
-      'conflicting_applications',
+      'conflicting_application_confirmed',
       'conflicting_application_excluded',
       'conflicting_application_unknown',
     ])
   })
 
+  it('输入候选列表不被输出覆盖：二次执行仍能判定被排除的候选', async () => {
+    const candidates = [entry(), entry({ publicationNumber: 'CN999B', publicationDate: '2024-05-31' })]
+    const first = await handler.execute({ state: stateWith(candidates) })
+    // 候选清单是调用方输入，回退重跑时没有阶段能重新生产，不能被判定结果覆盖。
+    expect(first.conflicting_applications).toBeUndefined()
+    expect(first.conflicting_application_confirmed).toHaveLength(1)
+    expect(first.conflicting_application_excluded).toHaveLength(1)
+
+    const second = await handler.execute({ state: { ...stateWith(candidates), ...first } })
+    expect(second.conflicting_application_confirmed).toHaveLength(1)
+    expect(second.conflicting_application_excluded).toHaveLength(1)
+  })
+
   it('在先申请、在后公布且同样性为真时确认抵触申请（A22.2 第二句正例）', async () => {
     const out = await handler.execute({ state: stateWith([entry()]) })
-    expect(out.conflicting_applications).toMatchObject([
+    expect(out.conflicting_application_confirmed).toMatchObject([
       {
         label: 'E1',
         publicationNumber: 'CN123456A',
@@ -60,7 +73,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ publicationDate: '2024-06-01' })]),
     })
-    expect(out.conflicting_applications).toHaveLength(1)
+    expect(out.conflicting_application_confirmed).toHaveLength(1)
     expect(out.conflicting_application_excluded).toEqual([])
   })
 
@@ -68,7 +81,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ publicationDate: '2024-05-31' })]),
     })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_excluded).toMatchObject([
       { label: 'E1', reason: 'published-before-target', publicationDate: '2024-05-31' },
     ])
@@ -79,7 +92,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ filingDate: '2024-06-01' })]),
     })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_excluded).toMatchObject([
       { label: 'E1', reason: 'filed-on-same-day', filingDate: '2024-06-01' },
     ])
@@ -90,7 +103,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ filingDate: '2024-07-01' })]),
     })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_excluded).toMatchObject([
       { label: 'E1', reason: 'filed-after-target' },
     ])
@@ -100,7 +113,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ sameInvention: false })]),
     })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_excluded).toMatchObject([
       { label: 'E1', reason: 'different-invention' },
     ])
@@ -111,7 +124,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ sameInvention })]),
     })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_unknown).toMatchObject([{ label: 'E1' }])
     expect(String(out.conflicting_application_report)).toContain('未提供同样的发明或者实用新型判定')
     expect(String(out.conflicting_application_report)).toContain('待核实')
@@ -121,7 +134,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ publicationDate: undefined })]),
     })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_unknown).toMatchObject([
       { label: 'E1', reason: '缺少公开日' },
     ])
@@ -142,7 +155,7 @@ describe('conflicting-application atom', () => {
         entry({ filingDate: '2024-07-01', priorityDate: '2023-01-01', publicationDate: '2024-08-01' }),
       ]),
     })
-    expect(out.conflicting_applications).toMatchObject([
+    expect(out.conflicting_application_confirmed).toMatchObject([
       { effectiveFilingDate: '2023-01-01', filingBasis: 'priority-date' },
     ])
     expect(String(out.conflicting_application_report)).toContain('有效申请日（优先权日）')
@@ -154,7 +167,7 @@ describe('conflicting-application atom', () => {
         entry({ filingDate: '2024-01-01', priorityDate: '2024-02-01' }),
       ]),
     })
-    expect(out.conflicting_applications).toMatchObject([
+    expect(out.conflicting_application_confirmed).toMatchObject([
       { effectiveFilingDate: '2024-01-01', filingBasis: 'filing-date' },
     ])
   })
@@ -171,7 +184,7 @@ describe('conflicting-application atom', () => {
     // 显式删除 reference_date，模拟 time-baseline 未产出。
     delete state.reference_date
     const out = await handler.execute({ state })
-    expect(out.conflicting_applications).toHaveLength(1)
+    expect(out.conflicting_application_confirmed).toHaveLength(1)
     expect(String(out.conflicting_application_report)).toContain('申请日 2024-06-01')
   })
 
@@ -179,7 +192,7 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry()], { reference_date: '2023-06-01', reference_basis: 'priority-date' }),
     })
-    expect(out.conflicting_applications).toHaveLength(1)
+    expect(out.conflicting_application_confirmed).toHaveLength(1)
     expect(String(out.conflicting_application_report)).toContain('优先权日 2023-06-01')
   })
 
@@ -187,7 +200,7 @@ describe('conflicting-application atom', () => {
     const state = stateWith([entry()], { reference_date: '2024-06-01' })
     delete state.reference_basis
     const out = await handler.execute({ state })
-    expect(out.conflicting_applications).toHaveLength(1)
+    expect(out.conflicting_application_confirmed).toHaveLength(1)
     expect(String(out.conflicting_application_report)).toContain('目标时间基准 2024-06-01')
   })
 
@@ -195,12 +208,12 @@ describe('conflicting-application atom', () => {
     const out = await handler.execute({
       state: stateWith([entry({ publicationNumber: 123, applicationNumber: 456, title: 789 })]),
     })
-    expect(out.conflicting_applications).toMatchObject([{ label: 'E1', id: '#1', title: '#1' }])
+    expect(out.conflicting_application_confirmed).toMatchObject([{ label: 'E1', id: '#1', title: '#1' }])
   })
 
   it('未提供候选列表时明确说明“未发现不等同于已排除”', async () => {
     const out = await handler.execute({ state: stateWith(undefined) })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(out.conflicting_application_excluded).toEqual([])
     expect(out.conflicting_application_unknown).toEqual([])
     expect(String(out.conflicting_application_report)).toContain('不等同于已排除抵触申请')
@@ -216,7 +229,7 @@ describe('conflicting-application atom', () => {
       prior_art: [{ title: 'D1', publicationDate: '2023-01-01' }],
     })
     const out = await handler.execute({ state })
-    expect(out.conflicting_applications).toEqual([])
+    expect(out.conflicting_application_confirmed).toEqual([])
     expect(String(out.conflicting_application_report)).toContain('未提供抵触申请候选')
   })
 
@@ -314,7 +327,7 @@ describe('conflicting-application atom', () => {
     const confirmed = await handler.execute({
       state: stateWith([entry({ title: undefined, applicant: '某公司' })]),
     })
-    expect(confirmed.conflicting_applications).toMatchObject([{ title: 'CN123456A', applicant: '某公司' }])
+    expect(confirmed.conflicting_application_confirmed).toMatchObject([{ title: 'CN123456A', applicant: '某公司' }])
     expect(String(confirmed.conflicting_application_report)).not.toContain('《CN123456A》')
 
     const excluded = await handler.execute({
@@ -350,7 +363,7 @@ describe('conflicting-application atom', () => {
         target_date_key: 'cutoff',
       },
     })
-    expect(custom.conflicting_applications).toHaveLength(1)
+    expect(custom.conflicting_application_confirmed).toHaveLength(1)
 
     const invalid = await handler.execute({
       state: stateWith([entry()], { conflicting_applications_key: '' }),

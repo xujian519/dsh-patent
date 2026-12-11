@@ -163,15 +163,16 @@ const CLAIM_RANGE_SPAN_LIMIT = 200
  * 审查员论点的起始标记。
  *
  * 每个标记是一个固定字面量的正则；在原文上直接匹配，避免先整体转小写再按下标切分——
- * 个别字符的小写形式长度不同会让下标与原文错位。
+ * 个别字符的小写形式长度不同会让下标与原文错位。`g` 标记使同一标记的每一处出现都被
+ * 收集，而不是只取首次。
  */
 const ARGUMENT_MARKERS: readonly RegExp[] = [
-  /审查员认为/iu,
-  /对比文件/iu,
-  /本领域技术人员/iu,
-  /因此/iu,
-  /所以/iu,
-  /综上/iu,
+  /审查员认为/giu,
+  /对比文件/giu,
+  /本领域技术人员/giu,
+  /因此/giu,
+  /所以/giu,
+  /综上/giu,
 ]
 
 /** 审查员论点片段的最大长度（码位）。 */
@@ -475,18 +476,44 @@ function argumentSnippet(text: string, position: number): string {
 }
 
 /**
- * 提取审查员论点句。
+ * 命中位置所在句的起点（上一个句末标点之后）。
  * @param text - 通知书正文。
- * @returns 论点片段，按 `ARGUMENT_MARKERS` 的表序取，最多 5 条。
+ * @param position - 命中位置。
+ * @returns 句子起点下标。
+ */
+function sentenceStart(text: string, position: number): number {
+  let start = 0
+  for (const ending of SENTENCE_ENDINGS) {
+    start = Math.max(start, text.lastIndexOf(ending, position - 1) + 1)
+  }
+  return start
+}
+
+/**
+ * 提取审查员论点句。
+ *
+ * 收集每个标记的全部出现位置，按原文顺序取前 5 条；同一句命中多个标记时只保留
+ * 最早的一条，避免把一句话拆成多条重复论点。
+ * @param text - 通知书正文。
+ * @returns 论点片段，按原文顺序排列，最多 5 条。
  */
 export function extractExaminerArguments(text: string): string[] {
-  const arguments_: string[] = []
+  const hits: { position: number; sentence: number }[] = []
   for (const marker of ARGUMENT_MARKERS) {
+    for (const match of text.matchAll(marker)) {
+      hits.push({ position: match.index, sentence: sentenceStart(text, match.index) })
+    }
+  }
+  hits.sort((left, right) => left.position - right.position)
+  const arguments_: string[] = []
+  const seenSentences = new Set<number>()
+  for (const hit of hits) {
     if (arguments_.length >= ARGUMENT_MAX_COUNT) break
-    const match = marker.exec(text)
-    if (match === null) continue
-    const snippet = argumentSnippet(text, match.index)
-    if (Array.from(snippet).length > ARGUMENT_MIN_LENGTH) arguments_.push(snippet)
+    if (seenSentences.has(hit.sentence)) continue
+    const snippet = argumentSnippet(text, hit.position)
+    if (Array.from(snippet).length <= ARGUMENT_MIN_LENGTH) continue
+    seenSentences.add(hit.sentence)
+    arguments_.push(snippet)
   }
   return arguments_
 }

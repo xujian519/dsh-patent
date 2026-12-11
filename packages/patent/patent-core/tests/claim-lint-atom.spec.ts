@@ -88,6 +88,41 @@ describe('claim-lint atom', () => {
     expect(findings(out).some(finding => finding.rule === 'non-claim-content')).toBe(false)
   })
 
+  it('标题行带 Markdown 强调时仍能定位「权利要求全文」段', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: [
+          '一、总体立场',
+          '请求驳回审查意见。',
+          '',
+          '**权利要求全文**',
+          '1. 一种装置，包括壳体。',
+          '2. 根据权利要求 1 所述的装置，其特征在于，所述壳体为金属。',
+          '',
+          '三、本案事实',
+          '对比文件 1 未公开散热孔。',
+        ].join('\n'),
+      },
+    })
+    expect(out.claim_lint_report).toContain('检查对象：答复正文「修改后权利要求」段')
+    expect(findings(out).some(finding => finding.rule === 'non-claim-content')).toBe(false)
+  })
+
+  it('答复正文没有「修改后权利要求」段时记为未评估，不整篇当权项检查', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: [
+          '一、总体立场',
+          '请求驳回审查意见。',
+          '2. 对比文件 1 未公开散热孔。',
+        ].join('\n'),
+        claims: COMPLIANT_CLAIMS,
+      },
+    })
+    expect(out._error).toContain('没有「修改后权利要求」段')
+    expect('claim_lint_passed' in out).toBe(false)
+  })
+
   it('claims_draft 存在时优先检查它，不看 claims', async () => {
     const out = await handler.execute({
       state: {

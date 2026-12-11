@@ -155,7 +155,7 @@ describe('buildWorkflowEvidenceLedger — evidence and conflicting applications'
   it('records confirmed, excluded, and unknown conflicting applications separately', () => {
     const ledger = buildWorkflowEvidenceLedger(
       {
-        conflicting_applications: [
+        conflicting_application_confirmed: [
           { label: '候选1', title: '同样的发明', publicationDate: '2024-06-01' },
         ],
         conflicting_application_excluded: [{ title: '不同发明', reason: 'different-invention' }],
@@ -173,7 +173,7 @@ describe('buildWorkflowEvidenceLedger — evidence and conflicting applications'
 
   it('ignores non-array evidence and conflict values', () => {
     const ledger = buildWorkflowEvidenceLedger(
-      { evidence: null, conflicting_applications: 'x', conflicting_application_excluded: {} },
+      { evidence: null, conflicting_application_confirmed: 'x', conflicting_application_excluded: {} },
       OPTIONS,
     )
     expect(ledger.receipts).toEqual([])

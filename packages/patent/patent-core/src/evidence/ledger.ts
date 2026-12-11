@@ -325,7 +325,7 @@ export function buildWorkflowEvidenceLedger(
   const priorArtExcluded = priorArtEntries(state['prior_art_excluded'], 'prior-art-excluded')
   const priorArtUndated = priorArtEntries(state['prior_art_undated'], 'prior-art-undated')
   const evidence = evidenceEntries(state['evidence'])
-  const conflicts = conflictingEntries(state['conflicting_applications'], 'conflicting-application')
+  const conflicts = conflictingEntries(state['conflicting_application_confirmed'], 'conflicting-application')
   const conflictsExcluded = conflictingEntries(
     state['conflicting_application_excluded'],
     'conflicting-application-excluded',

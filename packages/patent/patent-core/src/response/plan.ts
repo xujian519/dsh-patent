@@ -201,6 +201,9 @@ export function buildResponsePlan(notice: ResponsePlanNotice, options: ResponseP
     }
   }
 
+  // 上一轮已核实"本轮未修改"时，通知书的修改建议不能写成已经发生的动作。
+  if (claimDiff !== undefined && !claimDiff.changed) amendmentRows.length = 0
+
   if (amendmentRows.length > 0 && !amendmentRows.some(row => row.kind === 'independent')) {
     gaps.push({
       kind: 'independent-claim-absent',
@@ -209,9 +212,6 @@ export function buildResponsePlan(notice: ResponsePlanNotice, options: ResponseP
         + '修改动作按从属权利要求取值，请确认独立权利要求是否也需要修改',
     })
   }
-
-  // 上一轮已核实"本轮未修改"时，通知书的修改建议不能写成已经发生的动作。
-  if (claimDiff !== undefined && !claimDiff.changed) amendmentRows.length = 0
 
   return {
     strategySummary: summarizeStrategies(types),

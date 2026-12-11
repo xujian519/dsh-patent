@@ -215,7 +215,6 @@ async function runSuperSteps(
     }
     await opts.onSuperStepStart?.(step, active, state)
 
-    const snapshot = cloneState(state)
     const outcomes = await Promise.all(
       active.map(async (name) => {
         const node = def.nodes.get(name)
@@ -225,7 +224,8 @@ async function runSuperSteps(
         const policy = def.nodePolicies.get(name)
         try {
           const outcome = await runNodeWithPolicy(node, policy, {
-            state: snapshot,
+            // 每节点各自深拷贝：节点就地改写快照时不会污染同超步的兄弟节点。
+            state: cloneState(state),
             nodeName: name,
             ...(opts.provider !== undefined ? { provider: opts.provider } : {}),
             ...(opts.signal !== undefined ? { signal: opts.signal } : {}),

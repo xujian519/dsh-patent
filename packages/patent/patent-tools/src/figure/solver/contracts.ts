@@ -14,8 +14,8 @@ import type {
   PdirDocument,
   PdirFigure,
 } from '@deepseek-ai/dsh-patent-core'
-import type { TerminalFinding } from './terminal.ts'
-import type { ResolvedStyle } from '../drawing-style.ts'
+import type { TerminalFinding } from '../primitives/terminal.ts'
+import type { ResolvedStyle } from '../primitives/drawing-style.ts'
 
 export { GraphvizLayoutRenderError } from '../graphviz-render-error.ts'
 
@@ -57,31 +57,5 @@ export type FigureLayoutProvider = {
   readonly layout: (request: FigureLayoutRequest) => FigureLayout
 }
 
-/**
- * 求解失败类别。
- *
- * `renderer-not-installed` 表示部署缺少 Graphviz 布局渲染能力（可安装或接线后重试）；
- * `render-failed` 表示渲染器执行失败；`aborted` 表示调用方取消。
- */
-export type FigureSolverErrorCode =
-  | 'figure-missing'
-  | 'layout-invalid'
-  | 'renderer-not-installed'
-  | 'render-failed'
-  | 'aborted'
-
-/** 附图布局求解失败。 */
-export class FigureSolverError extends Error {
-  /** 稳定失败类别。 */
-  readonly code: FigureSolverErrorCode
-
-  /**
-   * @param code - 稳定失败类别。
-   * @param message - 面向调用方的具体原因。
-   */
-  constructor(code: FigureSolverErrorCode, message: string) {
-    super(message)
-    this.name = 'FigureSolverError'
-    this.code = code
-  }
-}
+export { FigureSolverError } from '../primitives/solver-error.ts'
+export type { FigureSolverErrorCode } from '../primitives/solver-error.ts'

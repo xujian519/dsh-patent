@@ -2921,7 +2921,7 @@
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
     "b3f445e7864b85111d68c0aa7b6e916d867f5f4f6bff652607db1d566f7d9132": 1
   },
-  "packages/patent/patent-tools/src/figure/dot-builder.ts": {
+  "packages/patent/patent-tools/src/figure/primitives/dot-builder.ts": {
     "14378e956bbf139b9b3b2ad4f3a737f13b549bfd08e93da9abfad772b7a5764f": 1
   },
   "packages/patent/patent-tools/src/figure/figure-set-consistency.ts": {
@@ -2929,7 +2929,7 @@
     "81e95d50d743878a55de886669cfa6303ae22237d41c5db28382845c75195d7d": 1,
     "bce57838f9a2a7d1663d70daeecb0bff94585c498967f96ab04718c9604a77dd": 1
   },
-  "packages/patent/patent-tools/src/figure/glyph-box.ts": {
+  "packages/patent/patent-tools/src/figure/primitives/glyph-box.ts": {
     "515177fa0cc4973e4c1df4e3e8733e5bb9708649166d3bfaec84e5aba90aaeed": 1,
     "85ed77e5a23fdc11274ba6f268b5e05c3b8eef144973552bce8235cb9cbb6401": 2
   },
@@ -2945,7 +2945,7 @@
   "packages/patent/patent-tools/src/figure/render-selector.ts": {
     "86af3ffb58fb672b467997dbf3a40e544f81e86e4051fb7b93682eb42a78aa0c": 1
   },
-  "packages/patent/patent-tools/src/figure/section-diagram.ts": {
+  "packages/patent/patent-tools/src/figure/primitives/section-layout.ts": {
     "67c8225de7b64144b6500fc65a806a84588824dd9aa09a6b0fc7ef7df12333bc": 1,
     "a3219a9be0f44203764e7625527be7e95bebf5b87152c78e23e77e091c009837": 1
   },

@@ -8,10 +8,10 @@
  */
 
 import type { DrawingTypeId, Geometry, RelationId } from '@deepseek-ai/dsh-patent-core'
-import type { GraphvizEdge, GraphvizLayout, GraphvizOutline, GraphvizText } from '../../graphviz-layout.ts'
+import type { GraphvizEdge, GraphvizLayout, GraphvizOutline, GraphvizText } from '../../primitives/graphviz-layout.ts'
 import { relationIndex } from '../../pdir/shared.ts'
-import { fmt } from '../../vector-figure.ts'
-import type { LayoutAnchor, LayoutOwnerKey, LayoutPoint, VectorPrimitive } from '../../vector-layout.ts'
+import { fmt } from '../../primitives/vector-figure.ts'
+import type { LayoutAnchor, LayoutOwnerKey, LayoutPoint, VectorPrimitive } from '../../primitives/vector-layout.ts'
 import { FigureSolverError } from '../contracts.ts'
 import type { FigureLayout, FigureLayoutRequest } from '../contracts.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'

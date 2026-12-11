@@ -17,8 +17,8 @@ import type { SequenceDiagramInput, SequenceMessage } from '../src/figure/sequen
 /** 错误构造参数：本模块的校验约定是错误码，而接缝实例不保留 code，故在构造处记录。 */
 const raisedErrors: { code: VectorFigureErrorCode; message: string }[] = []
 
-vi.mock('../src/figure/vector-figure.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/figure/vector-figure.ts')>()
+vi.mock('../src/figure/primitives/vector-figure.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/figure/primitives/vector-figure.ts')>()
   /** 记录构造参数后委托接缝实现。 */
   class RecordingVectorFigureError extends actual.VectorFigureError {
     constructor(code: VectorFigureErrorCode, message: string) {

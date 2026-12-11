@@ -11,8 +11,8 @@
 import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { readInlineSvgBody } from '../../pdir/appearance-escape.ts'
-import { APPEARANCE_VIEW_NAMES, layoutAppearanceViewSheet } from '../../appearance-view-sheet.ts'
-import type { AppearanceSheetInput, AppearanceViewName } from '../../appearance-view-sheet.ts'
+import { APPEARANCE_VIEW_NAMES, layoutAppearanceViewSheet } from '../../primitives/appearance-layout.ts'
+import type { AppearanceSheetInput, AppearanceViewName } from '../../primitives/appearance-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 外观设计图型规范 id。 */

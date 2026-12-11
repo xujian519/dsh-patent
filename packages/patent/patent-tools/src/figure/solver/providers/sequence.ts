@@ -8,8 +8,8 @@ import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { componentIndex, relationIndex } from '../../pdir/shared.ts'
 import type { SequenceDiagramPayload } from '../../pdir/payload.ts'
-import { layoutSequenceDiagram } from '../../sequence-diagram.ts'
-import type { SequenceDiagramInput } from '../../sequence-diagram.ts'
+import { layoutSequenceDiagram } from '../../primitives/sequence-layout.ts'
+import type { SequenceDiagramInput } from '../../primitives/sequence-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 时序图规范图型 id。 */

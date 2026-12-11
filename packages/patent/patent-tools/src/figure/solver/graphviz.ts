@@ -8,13 +8,13 @@
  */
 
 import type { FigureId, PdirGeometry, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
-import { GraphvizLayoutError, parseGraphvizLayout } from '../graphviz-layout.ts'
+import { GraphvizLayoutError, parseGraphvizLayout } from '../primitives/graphviz-layout.ts'
 import { assertSemanticApproved } from '../semantics/approval.ts'
 import { FigureSolverError, GraphvizLayoutRenderError } from './contracts.ts'
 import type { FigureLayoutProvider } from './contracts.ts'
 import { graphvizLayoutSourceFor } from './providers/graphviz.ts'
 import type { GraphvizFigureOptions } from './providers/graphviz-dot.ts'
-import type { ResolvedStyle } from '../drawing-style.ts'
+import type { ResolvedStyle } from '../primitives/drawing-style.ts'
 import { resolveDrawingStyle } from '../style.ts'
 import { requireFigure, solveFigure } from './solve.ts'
 

@@ -20,7 +20,7 @@ import {
   buildComponentHierarchyDOT,
   buildFlowchartDOT,
   buildStateDiagramDOT,
-} from '../../dot-builder.ts'
+} from '../../primitives/dot-builder.ts'
 import type {
   BlockDiagramBlock,
   BlockDiagramConnection,
@@ -28,7 +28,7 @@ import type {
   HierarchyNode,
   StateNode,
   StateTransition,
-} from '../../dot-builder.ts'
+} from '../../primitives/dot-builder.ts'
 import type {
   BlockDiagramPayload,
   FlowchartPayload,

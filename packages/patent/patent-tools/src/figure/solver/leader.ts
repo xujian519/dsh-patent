@@ -10,8 +10,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/solver/leader
  */
 
-import { raySegmentIntersection, segmentsIntersect } from '../geometry.ts'
-import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO, glyphBox, textWidthMm } from '../glyph-box.ts'
+import { raySegmentIntersection, segmentsIntersect } from '../primitives/geometry.ts'
+import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO, glyphBox, textWidthMm } from '../primitives/glyph-box.ts'
 
 /**
  * 引线候选的尝试顺序。

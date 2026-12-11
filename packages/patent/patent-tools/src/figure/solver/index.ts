@@ -61,7 +61,7 @@ export type {
   TerminalSegment,
 } from './terminal.ts'
 export { assertFigureLayout } from './validate.ts'
-export { GraphvizLayoutError, parseGraphvizLayout } from '../graphviz-layout.ts'
+export { GraphvizLayoutError, parseGraphvizLayout } from '../primitives/graphviz-layout.ts'
 export type {
   GraphvizBounds,
   GraphvizEdge,
@@ -71,7 +71,7 @@ export type {
   GraphvizPoint,
   GraphvizText,
   GraphvizTextAlign,
-} from '../graphviz-layout.ts'
+} from '../primitives/graphviz-layout.ts'
 export {
   BLOCK_LAYOUT_SOURCE,
   BLOCK_TYPE_ID,

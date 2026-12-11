@@ -15,7 +15,7 @@ import type {
 import { assertSemanticApproved } from '../semantics/approval.ts'
 import { FigureSolverError } from './contracts.ts'
 import type { FigureLayoutProvider } from './contracts.ts'
-import type { ResolvedStyle } from '../drawing-style.ts'
+import type { ResolvedStyle } from '../primitives/drawing-style.ts'
 import { resolveDrawingStyle } from '../style.ts'
 import type { TerminalFinding } from './terminal.ts'
 import { assertFigureLayout } from './validate.ts'

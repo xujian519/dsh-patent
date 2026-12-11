@@ -23,17 +23,17 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { anchorId } from '../anchors.ts'
 import { FigureSolverError } from '../contracts.ts'
 import type { FigureLayout } from '../contracts.ts'
-import { TERMINAL_FINDING_CODES } from '../terminal.ts'
-import type { TerminalFinding } from '../terminal.ts'
-import { fmt } from '../../vector-figure.ts'
-import { viewNameHeader } from '../../vector-view-name.ts'
+import { TERMINAL_FINDING_CODES } from '../../primitives/terminal.ts'
+import type { TerminalFinding } from '../../primitives/terminal.ts'
+import { fmt } from '../../primitives/vector-figure.ts'
+import { viewNameHeader } from '../../primitives/vector-view-name.ts'
 import type {
   LayoutAnchor,
   LayoutOwnerKey,
   LayoutPoint,
   VectorLayout,
   VectorPrimitive,
-} from '../../vector-layout.ts'
+} from '../../primitives/vector-layout.ts'
 
 /** 提供方解析归属所需的 PDIR 引用表。 */
 export type LayoutRefs = {

@@ -10,8 +10,8 @@ import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { componentIndex, requireComponent } from '../../pdir/shared.ts'
 import type { SectionPayload } from '../../pdir/payload-electrical-mechanical.ts'
-import { layoutSectionDiagram } from '../../section-diagram.ts'
-import type { SectionDiagramInput } from '../../section-diagram.ts'
+import { layoutSectionDiagram } from '../../primitives/section-layout.ts'
+import type { SectionDiagramInput } from '../../primitives/section-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 剖视图规范图型 id。 */

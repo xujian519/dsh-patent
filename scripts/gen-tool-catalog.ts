@@ -1313,7 +1313,7 @@ function toolSource(entry: ToolPackage, toolName: string): string {
 /** Render one tool's entry: name, description, JSON-Schema parameters, source. */
 function renderTool(schema: ToolSchema, source: string): string[] {
   const out = [`### \`${schema.name}\``, '']
-  if (schema.description) out.push(schema.description, '')
+  if (schema.description) out.push(escapeRawHtml(schema.description), '')
   out.push('```json', JSON.stringify(schema.parameters, null, 2), '```', '')
   out.push(`Source: [\`${source}\`](../${source})`, '')
   return out
@@ -1323,8 +1323,18 @@ function codeList(values: string[] | undefined): string {
   return values?.length ? values.map(value => `\`${value}\``).join(', ') : '-'
 }
 
+/**
+ * Escape `<` outside inline code so a placeholder such as `<suffix>` stays text
+ * instead of opening an HTML tag in the Vue template built from this page.
+ * @param text - catalog prose from a tool description or deployment note.
+ * @returns the same prose with raw tag openers escaped; inline code is unchanged.
+ */
+function escapeRawHtml(text: string): string {
+  return text.split('`').map((part, index) => index % 2 === 0 ? part.replaceAll('<', '&lt;') : part).join('`')
+}
+
 function tableCell(value: string | undefined): string {
-  return value ? value.replace(/\|/g, '\\|').replace(/\n/g, '<br>') : '-'
+  return value ? escapeRawHtml(value).replace(/\|/g, '\\|').replace(/\n/g, '<br>') : '-'
 }
 
 /** Render the full catalog (pure, deterministic given the manifest-ordered input). */

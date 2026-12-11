@@ -514,6 +514,7 @@ const VECTOR_SPEC_BUILDERS: Record<VectorFigureType, VectorSpecBuilder> = {
  * 按图型把工具 JSON 输入构造成矢量图规格，并在显式给出视图名时把它画到绘图区上方。
  * @param figureType - 决定读取哪个输入字段、交给哪个图型构造器的图型。
  * @param input - 工具接受的矢量图 JSON 输入，字段用下划线命名。
+ * @param style - 已解析的体例；缺省按内置 cnipa 基线解析，仅用于直接库调用。
  * @returns 交给 SVG 封装的图形规格，以及该图型自身的法律与几何检查提示。
  * @throws VectorFigureError 该图型对应的输入缺失，或坐标、轮廓等字段校验不通过时（`invalid_input`）。
  */

@@ -7,18 +7,18 @@ import { join } from 'node:path'
 
 // `insertSvgDocumentTitle` is mocked at the module boundary so line 41
 // (re-throw of a non-VectorFigureError) is reachable without a custom SVG.
-vi.mock('../src/figure/vector-figure.ts', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('../src/figure/vector-figure.ts')>()
+vi.mock('../src/figure/primitives/vector-figure.ts', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../src/figure/primitives/vector-figure.ts')>()
   return { ...orig, insertSvgDocumentTitle: vi.fn() }
 })
 
 const { insertSvgDocumentTitle: mockInsert } = vi.mocked(
-  await import('../src/figure/vector-figure.ts'),
+  await import('../src/figure/primitives/vector-figure.ts'),
 )
 
 // Import after mock so `figure-delivery.ts` picks up the mocked `insertSvgDocumentTitle`.
 const { attachSiblingDxf, deliverDotFigure, finishDirectRender, finishSvgChain, stampDotDocumentTitle } = await import('../src/tool/figure-delivery.ts')
-const { VectorFigureError } = await import('../src/figure/vector-figure.ts')
+const { VectorFigureError } = await import('../src/figure/primitives/vector-figure.ts')
 
 let dir: string
 beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'dsh-delivery-')) })

@@ -87,6 +87,15 @@ it('抽取: 调用方取消原样穿透，不折成失败结果', async () => {
   // 信号未标记时端口自身抛 AbortError 也按取消处理，与图节点 llmNode 的口径一致。
   await expect(extractTrizContradictions(abortedPort, '原文'))
     .rejects.toBeInstanceOf(StageCancelledError)
+  // 端口抛非 Error 值时文本原样进失败说明，不因取 message 而丢失。
+  const throwing: PatentModelPort = {
+    async *stream(): AsyncIterable<PatentModelEvent> {
+      throw 'quota exceeded'
+    },
+  }
+  const failed = await extractTrizContradictions(throwing, '原文')
+  if (failed.ok) throw new Error('端口抛非 Error 值时应返回失败结果')
+  expect(failed.message).toContain('quota exceeded')
 })
 
 it('抽取: 提示包含 39 参数清单与交底书原文', async () => {

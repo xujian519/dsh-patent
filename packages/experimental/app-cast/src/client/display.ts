@@ -1,5 +1,6 @@
 /** Attach a capture's receive channel to the element a preview panel draws it in. */
 import type { FrameForwardingClient } from '@deepseek-ai/dsh-frame-forwarding/client'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import type { AppCastMedia } from '../types.ts'
 
 /**
@@ -10,10 +11,6 @@ import type { AppCastMedia } from '../types.ts'
  * @returns Detach: unmount the frames and close the channel.
  */
 export type AttachDisplay = (element: HTMLElement, media: AppCastMedia, failed: (message: string) => void) => () => void
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /**
  * Create the attach operation over the Desktop frame service. Frame errors that leave the display running go to
@@ -32,7 +29,7 @@ export function frameAttacher(frames: FrameForwardingClient, report: (error: unk
     let unmount: (() => void) | undefined
     try {
       unmount = rx.mount(element, (error) => { failed(error.message) })
-    } catch (error) { failed(messageOf(error)) }
+    } catch (error) { failed(errorMessage(error)) }
     return () => {
       unmount?.()
       unsubscribe()

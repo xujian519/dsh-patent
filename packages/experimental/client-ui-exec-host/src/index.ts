@@ -14,6 +14,7 @@ import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import type {
   ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing, ExecHostOptionRefusedReason,
   ExecHostOptionSelection, ExecHostOptionState, ExecHostOptionUnavailableReason,
@@ -33,10 +34,6 @@ const SELECTION_REFUSALS: ReadonlyMap<string, ExecHostOptionRefusedReason> = new
   ['TOOL_EXEC_HOST_SELECTION_INVALID', 'invalidSelection'],
   ['EXEC_HOST_ALIAS_CONFLICT', 'aliasConflict'],
 ])
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 const UNAVAILABLE_REASONS: ReadonlyMap<string, ExecHostOptionUnavailableReason> = new Map([
   ['EXEC_HOST_UNREACHABLE', 'unreachable'],
@@ -58,10 +55,10 @@ function unavailableFailure(host: string | null, error: unknown): RemoteError<'e
     seen.add(cause)
     const reason = cause instanceof HarnessError ? UNAVAILABLE_REASONS.get(cause.code) : undefined
     if (reason !== undefined) {
-      return new RemoteError('execHostOption/unavailable', messageOf(error), { host, reason }, { cause: error })
+      return new RemoteError('execHostOption/unavailable', errorMessage(error), { host, reason }, { cause: error })
     }
   }
-  return new RemoteError('execHostOption/unavailable', messageOf(error), { host }, { cause: error })
+  return new RemoteError('execHostOption/unavailable', errorMessage(error), { host }, { cause: error })
 }
 
 /**
@@ -111,7 +108,7 @@ function parentPath(path: string): string | null {
 function readFailure(host: string, path: string, error: unknown): RemoteError {
   const code = error instanceof HarnessError ? error.code : undefined
   if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_DIRECTORY') {
-    return new RemoteError('execHostOption/not-a-directory', messageOf(error), { path, parent: parentPath(path) }, { cause: error })
+    return new RemoteError('execHostOption/not-a-directory', errorMessage(error), { path, parent: parentPath(path) }, { cause: error })
   }
   return unavailableFailure(host, error)
 }
@@ -126,7 +123,7 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
 function selectionFailure(host: string | null, error: unknown): RemoteError {
   const reason = error instanceof HarnessError ? SELECTION_REFUSALS.get(error.code) : undefined
   return reason !== undefined
-    ? new RemoteError('execHostOption/refused', messageOf(error), { host, reason }, { cause: error })
+    ? new RemoteError('execHostOption/refused', errorMessage(error), { host, reason }, { cause: error })
     : unavailableFailure(host, error)
 }
 

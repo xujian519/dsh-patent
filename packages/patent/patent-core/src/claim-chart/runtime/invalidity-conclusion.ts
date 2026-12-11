@@ -194,17 +194,38 @@ function claimRefIssueLine(issue: ClaimRefIssue): string {
 }
 
 /**
+ * 逐权项结论里的括号说明。
+ *
+ * 「多项从属」按本项的直接引用条数判定：只引用一项的从属权项经择一传接后也会有
+ * 多条替代路径，本项本身仍是单项从属，说明里点名所引权项即可。
+ * @param claim - 该权项的覆盖判定。
+ * @param directRefCount - 该权项直接引用的权项数。
+ * @returns 附在结论行末的说明；无需说明时为空串。
+ */
+function scopeLabel(claim: ClaimNoveltyCoverage, directRefCount: number): string {
+  if (claim.alternatives !== undefined) {
+    return directRefCount > 1
+      ? '（多项从属，逐替代方案见下）'
+      : '（所引权项为多项从属，逐替代方案见下）'
+  }
+  if (claim.missingReferredClaims !== undefined) return ''
+  return claim.includesReferredClaims
+    ? `（已并入所引用权利要求 ${claim.referredClaimNos.join('、')} 的全部要素）`
+    : ''
+}
+
+/**
  * 渲染确定性结论为可读文本。
  *
  * 由原子阶段（作为下游收口阶段的提示词输入）与 `claim_chart_build` 工具（模型直接读）
  * 共用一处，避免两处各写一份措辞。
  * @param conclusion - 由图表算出的结论。
- * @param chart - 权项号与引用关系条数（表头用；完整图表也满足）。
+ * @param chart - 权项号与逐权项的直接引用关系（表头与多项从属判定用；完整图表也满足）。
  * @returns 多行报告文本。
  */
 export function renderInvalidityConclusion(
   conclusion: InvalidityConclusion,
-  chart: { claimNos: readonly number[]; claims: readonly unknown[] },
+  chart: { claimNos: readonly number[]; claims: readonly { claimNo: number; refersTo: readonly number[] }[] },
 ): string {
   const lines = ['## 单篇全覆盖与区别特征（程序按行级映射判定，未经模型判断）', '']
   lines.push(
@@ -219,13 +240,10 @@ export function renderInvalidityConclusion(
       continue
     }
     for (const claim of entry.claims) {
-      const scope = claim.alternatives !== undefined
-        ? '（多项从属，逐替代方案见下）'
-        : claim.missingReferredClaims !== undefined
-          ? ''
-          : claim.includesReferredClaims
-            ? `（已并入所引用权利要求 ${claim.referredClaimNos.join('、')} 的全部要素）`
-            : ''
+      // "多项从属"只看本项直接引用的权项数：只引用一项的从属权项经择一传接后也会有
+      // 多条替代路径，但本项本身仍是单项从属。
+      const directRefCount = chart.claims.find(ref => ref.claimNo === claim.claimNo)?.refersTo.length ?? 0
+      const scope = scopeLabel(claim, directRefCount)
       lines.push(
         claim.covered
           ? `- 权利要求 ${claim.claimNo}: 单篇全覆盖成立${scope}`

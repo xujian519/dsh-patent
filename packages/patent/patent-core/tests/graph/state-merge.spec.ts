@@ -1,13 +1,20 @@
 import { expect, it } from 'vitest'
 import { registerBuiltinAtoms, type GraphState } from '@deepseek-ai/dsh-patent-core'
+import { GraphEngineError } from '../../src/graph/types.ts'
 import { cloneState } from '../../src/graph/state.ts'
 import { mergeWithSchema } from '../../src/graph/merge.ts'
 
 registerBuiltinAtoms()
 
-it('cloneState：structuredClone 失败时降级 JSON 往返', () => {
+it('cloneState：含不可克隆值时点名报错，不静默丢弃键', () => {
   const state = { fn: (): void => undefined } as unknown as GraphState
-  expect(cloneState(state)).toEqual({})
+  expect(() => cloneState(state)).toThrow(GraphEngineError)
+  expect(() => cloneState(state)).toThrow(/无法深拷贝/)
+  // 可克隆值仍按原样保留类型（Date 不做 JSON 往返）。
+  const date = new Date('2026-01-01T00:00:00Z')
+  const cloned = cloneState({ date, nested: { n: 1 } })
+  expect(cloned.date).toBeInstanceOf(Date)
+  expect(cloned.nested).toEqual({ n: 1 })
 })
 
 it('mergeWithSchema：union 对象/空值去重键', () => {

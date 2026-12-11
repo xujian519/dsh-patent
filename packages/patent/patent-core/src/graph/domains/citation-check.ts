@@ -28,10 +28,15 @@ function originalDocLabel(doc: Record<string, unknown>): string | undefined {
   return typeof label === 'string' && /^D\d+$/.test(label.trim()) ? label.trim() : undefined
 }
 
+/** 引用真实性校验结论：区分「校验通过」与「没有可校验的对象」。 */
+export type CitationCheckStatus = 'passed' | 'partial' | 'skipped' | 'failed'
+
 /** 引用真实性校验结果。 */
 type CitationCheckResult = {
-  /** 是否全部引用接地（无法校验时恒 true 放行）。 */
+  /** 是否没有未接地引用；跳过与部分放行同样为 true，判定细节看 `status`。 */
   grounded: boolean
+  /** `passed` 全部接地；`partial` 有引用无法校验；`skipped` 无校验对象；`failed` 存在未接地引用。 */
+  status: CitationCheckStatus
   /** 未在检索命中中接地的引用标识。 */
   uncited: string[]
   /** 模型可见的校验报告（中文）。 */
@@ -47,9 +52,10 @@ function isGrounded(refId: string, docIds: string[]): boolean {
 /** 校验引用真实性：refTexts 中提取的引用标识须全部在 docs 中接地。
  * 给出 `receiptCitationIds` 时，D 标号改为对照证据台账的 prior-art 收据精确匹配，
  * 使结论引用与运行持久化的 `D<n>` 收据使用同一标号来源；专利号仍按检索命中接地。
- * 无法校验（无引用标识 / 无检索命中标识）时放行并写说明，不误报。
+ * 无法校验（无引用标识 / 无检索命中标识）时放行并写说明，不误报；这类放行在
+ * `status` 记为 `skipped`，与真正的「引用全部接地」区分。
  * @param opts - 引用文本、检索命中与台账收据标号。
- * @returns 接地判定与报告。
+ * @returns 接地判定、校验结论（通过/部分/跳过/未通过）与报告。
  */
 export function checkCitations(opts: {
   refTexts: readonly string[]
@@ -62,12 +68,13 @@ export function checkCitations(opts: {
     ? new Set(opts.receiptCitationIds)
     : undefined
   if (docs.length === 0) {
-    return { grounded: true, uncited: [], report: '引用真实性校验：检索结果为空，跳过硬校验' }
+    return { grounded: true, status: 'skipped', uncited: [], report: '引用真实性校验：检索结果为空，跳过硬校验' }
   }
   const refIds = extractCitationIds(refTexts.filter(t => t.trim().length > 0).join('\n'))
   if (refIds.length === 0) {
     return {
       grounded: true,
+      status: 'skipped',
       uncited: [],
       report: '引用真实性校验：未提取到可校验的引用标识（专利号或文档标识），跳过硬校验',
     }
@@ -83,6 +90,7 @@ export function checkCitations(opts: {
   if (docIds.length === 0 && receiptIds === undefined) {
     return {
       grounded: true,
+      status: 'skipped',
       uncited: [],
       report: '引用真实性校验：检索结果无法提取标识（无专利号/文档标识），跳过硬校验',
     }
@@ -106,14 +114,21 @@ export function checkCitations(opts: {
       const verified = refIds.filter(refId => !unverifiable.includes(refId))
       return {
         grounded: true,
+        status: 'partial',
         uncited: [],
         report: `引用真实性校验：可校验引用全部接地（${verified.join('、')}）；无法校验的引用已放行: ${unverifiable.join('、')}`,
       }
     }
-    return { grounded: true, uncited: [], report: `引用真实性校验：引用全部接地（${refIds.join('、')}）` }
+    return {
+      grounded: true,
+      status: 'passed',
+      uncited: [],
+      report: `引用真实性校验：引用全部接地（${refIds.join('、')}）`,
+    }
   }
   return {
     grounded: false,
+    status: 'failed',
     uncited,
     report: `引用真实性校验：以下引用未在检索结果中找到对应对比文件: ${uncited.join('、')}（需核实引用或补充检索）`,
   }
@@ -146,6 +161,7 @@ function citationCheckNode(refTextKeys: readonly string[]): GraphNode {
     const result = checkCitations({ refTexts, docs })
     return {
       citation_check_grounded: result.grounded,
+      citation_check_status: result.status,
       citation_check_failures: result.uncited,
       citation_check_report: result.report,
     }
@@ -169,15 +185,27 @@ export function buildCitationCheckGraph(options: BuildCitationCheckGraphOptions 
  */
 export function extractCitationCheckResult(state: GraphState): {
   grounded?: boolean
+  status?: CitationCheckStatus
   uncited?: string[]
   report?: string
 } {
   const grounded = state['citation_check_grounded']
+  const status = state['citation_check_status']
   const uncited = state['citation_check_failures']
   const report = state['citation_check_report']
   return {
     ...(typeof grounded === 'boolean' ? { grounded } : {}),
+    ...(isCitationCheckStatus(status) ? { status } : {}),
     ...(Array.isArray(uncited) ? { uncited: uncited.map(String) } : {}),
     ...(typeof report === 'string' ? { report } : {}),
   }
+}
+
+/**
+ * 判断状态键是否为合法校验结论。
+ * @param value - 待判定的状态值。
+ * @returns 是否为 {@link CitationCheckStatus}。
+ */
+function isCitationCheckStatus(value: unknown): value is CitationCheckStatus {
+  return value === 'passed' || value === 'partial' || value === 'skipped' || value === 'failed'
 }

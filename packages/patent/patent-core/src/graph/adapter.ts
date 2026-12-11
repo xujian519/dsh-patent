@@ -218,6 +218,7 @@ function makeRetryRouter(
   /* v8 ignore next -- validateWorkflowManifest rejects unknown rewindTo targets */
   const rewindedStages = rewindIndex === -1 || currentIndex === -1 ? [stage] : stages.slice(rewindIndex, currentIndex + 1)
 
+  // 只读判定：重试计数与回退清理写进 apply，由引擎调用；router 不改入参 state。
   return (state) => {
     const text = getStateString(state, stage.id, '')
     if (text.length === 0 || signal === undefined || !signalMatches(text, signal)) {
@@ -227,11 +228,19 @@ function makeRetryRouter(
     const count = typeof state[countKey] === 'number' ? (state[countKey]) : 0
     if (count >= maxRetries) {
       // 超限：fail-open 继续（对齐 runWorkflow 的 WORKFLOW_RETRY_EXHAUSTED 降级）。
-      state[retryExhaustedKey(stage.id)] = true
-      return [nextId]
+      return {
+        targets: [nextId],
+        apply: (target: GraphState) => {
+          target[retryExhaustedKey(stage.id)] = true
+        },
+      }
     }
-    state[countKey] = count + 1
-    clearStageOutputs({ state, stages: rewindedStages, atoms })
-    return [rewindTo]
+    return {
+      targets: [rewindTo],
+      apply: (target: GraphState) => {
+        target[countKey] = count + 1
+        clearStageOutputs({ state: target, stages: rewindedStages, atoms })
+      },
+    }
   }
 }

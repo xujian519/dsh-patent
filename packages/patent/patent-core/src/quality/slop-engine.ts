@@ -42,8 +42,8 @@ type SlopScore = {
   passed: boolean
 }
 
-/** One anti-slop checklist question with its pass state and detail. */
-type ChecklistItem = { question: string; passed: boolean; detail: string }
+/** One anti-slop checklist question with its pass state and detail; `null` means a human must confirm. */
+type ChecklistItem = { question: string; passed: boolean | null; detail: string }
 
 /** Full anti-slop analysis (cleaned text, changes, issues, score, checklist). */
 export type SlopAnalysis = {
@@ -410,7 +410,7 @@ function runChecklist(text: string, issues: StructureIssue[]): ChecklistItem[] {
     { question: '是否出现「不是X问题，而是Y问题」式假转折？', passed: !hasIssueType(issues, 'binary_turn'), detail: buildIssueDetail(issues, 'binary_turn', '假转折') },
     { question: '无效理由是否超过3条且彼此无优先级？', passed: !hasIssueType(issues, 'reason_pile'), detail: buildIssueDetail(issues, 'reason_pile', '理由超量') },
     { question: '是否用「显著」「突出」「质的飞跃」而无实验数据或对比效果？', passed: !RE_EXAGGERATION.test(text), detail: '含无数据夸张修饰' },
-    { question: '说明书「技术效果」是否与权利要求特征逐项对应？', passed: true, detail: '需人工确认' },
+    { question: '说明书「技术效果」是否与权利要求特征逐项对应？', passed: null, detail: '需人工确认' },
     { question: '检索报告是否有命中逻辑与去重说明？', passed: RE_SEARCH_TERMS.test(text) || runeLen(text) < 500, detail: RE_SEARCH_TERMS.test(text) ? '有' : 'N/A（非检索报告）' },
   ]
 }

@@ -35,8 +35,23 @@ export type GraphNodeContext = {
 /** 图节点：接收快照，返回增量。 */
 export type GraphNode = (ctx: GraphNodeContext) => Promise<StateDelta>
 
-/** 条件边路由器：运行时决定下一超步目标节点列表；返回 GRAPH_END 即终止。 */
-export type EdgeRouter = (state: GraphState) => string[] | Promise<string[]>
+/** 条件边路由结果：目标节点与路由产生的状态写入。
+ *
+ * `apply` 由引擎在计算下一超步前调用；router 自身不得修改传入的 state，
+ * 否则写入绕过 merge 阶段且没有对应的节点增量记录。
+ */
+export type EdgeRoute = {
+  /** 下一超步目标节点；含 GRAPH_END 即终止。 */
+  targets: string[]
+  /** 路由附带的状态写入（重试计数、回退清理等）。 */
+  apply?: (state: GraphState) => void
+}
+
+/** 条件边路由器：运行时决定下一超步目标节点列表；返回 GRAPH_END 即终止。
+ *
+ * 只读路由返回数组；需要写 state 时返回 {@link EdgeRoute}，由引擎调用 `apply`。
+ */
+export type EdgeRouter = (state: GraphState) => string[] | EdgeRoute | Promise<string[] | EdgeRoute>
 
 /** 终止哨兵（保留字，不可注册为节点）。 */
 export const GRAPH_END = '__end__'

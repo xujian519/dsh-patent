@@ -94,6 +94,36 @@ it('黑板：chains/addReasoningChain/constraints/getConfirmedRules 与序列化
   expect(restored.constraints().length).toBe(1)
 })
 
+it('黑板：锁定后调用方持有的旧引用不能改到内部数据', () => {
+  const bb = new FactBlackboard({ caseId: 'c', caseType: 't' })
+  const rule = { articleId: 'A', articleName: '法条', requirement: 'must' as const, description: '原文' }
+  const judgment = { articleId: 'A', satisfied: true, reasoning: '原判定', confidence: 1, judgedAt: 'T' }
+  const chain: ReasoningChain = { id: 'r1', nodes: [], conclusion: '原结论', confidence: 0.8 }
+  const confirmed = new ConfirmedRuleSet([{ rule, status: 'confirmed' }], 'T2')
+  bb.addRuleConstraint(rule)
+  bb.setArticleJudgment(judgment)
+  bb.addReasoningChain(chain)
+  bb.setConfirmedRules(confirmed)
+  bb.lock()
+
+  // 入参对象、getter 返回值、确认集条目三处引用都改不到黑板。
+  rule.description = '被改'
+  judgment.reasoning = '被改'
+  chain.conclusion = '被改'
+  confirmed.entries[0]!.rule.description = '被改'
+  const returnedRule = bb.confirmedRuleConstraints()[0]!
+  returnedRule.description = '被改'
+  bb.getArticleJudgment('A')!.reasoning = '被改'
+  bb.getConfirmedRules()!.entries[0]!.rule.description = '被改'
+  bb.chains()[0]!.conclusion = '被改'
+
+  expect(bb.constraints()[0]?.description).toBe('原文')
+  expect(bb.getArticleJudgment('A')?.reasoning).toBe('原判定')
+  expect(bb.chains()[0]?.conclusion).toBe('原结论')
+  expect(bb.getConfirmedRules()?.entries[0]?.rule.description).toBe('原文')
+  expect(bb.confirmedRuleConstraints()[0]?.description).toBe('原文')
+})
+
 it('FactBlackboard.fromJSON: 损坏记录给出点名错误，而不是原始 TypeError', () => {
   expect(() => FactBlackboard.fromJSON('[]')).toThrow(/顶层不是 JSON 对象/)
   const base = { caseId: 'c', caseType: 't', createdAt: 'T', updatedAt: 'T', locked: false }

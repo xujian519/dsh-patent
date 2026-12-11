@@ -17,6 +17,7 @@ describe('citation-check atom', () => {
       state: { novelty_conclusion: '相对于 D1 不具备新颖性', prior_art: [{ patent: 'CN111111111A' }] },
     })
     expect(out.citation_check_grounded).toBe(true)
+    expect(out.citation_check_status).toBe('passed')
     expect(out.citation_check_failures).toEqual([])
     expect(String(out.citation_check_report)).toContain('引用全部接地')
   })
@@ -26,6 +27,7 @@ describe('citation-check atom', () => {
       state: { novelty_conclusion: '另引用 D10 佐证', prior_art: [{ title: 'D1 的某专利' }] },
     })
     expect(out.citation_check_grounded).toBe(false)
+    expect(out.citation_check_status).toBe('failed')
     expect(out.citation_check_failures).toEqual(['D10'])
     expect(String(out.citation_check_report)).toContain('D10')
   })
@@ -113,6 +115,7 @@ describe('citation-check atom', () => {
   it('检索结果为空时放行并说明跳过原因（不双重惩罚）', async () => {
     const out = await handler.execute({ state: { novelty_conclusion: '引用 D1' } })
     expect(out.citation_check_grounded).toBe(true)
+    expect(out.citation_check_status).toBe('skipped')
     expect(String(out.citation_check_report)).toContain('检索结果为空')
   })
 

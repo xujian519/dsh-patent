@@ -498,14 +498,17 @@ it('extractDocIds: 从 title/url/patent 提取专利号与文档标识', () => {
 it('checkCitations: 检索结果为空/无引用标识/无文档标识时放行不误报', () => {
   const noDocs = checkCitations({ refTexts: ['引用 US11111111'], docs: [] })
   expect(noDocs.grounded).toBe(true)
+  expect(noDocs.status).toBe('skipped')
   expect(noDocs.report).toContain('检索结果为空')
 
   const noRefs = checkCitations({ refTexts: ['   '], docs: [{ title: 'D1' }] })
   expect(noRefs.grounded).toBe(true)
+  expect(noRefs.status).toBe('skipped')
   expect(noRefs.report).toContain('未提取到可校验的引用标识')
 
   const noDocIds = checkCitations({ refTexts: ['引用 US11111111'], docs: [{ title: '一篇无标识的摘要' }] })
   expect(noDocIds.grounded).toBe(true)
+  expect(noDocIds.status).toBe('skipped')
   expect(noDocIds.report).toContain('检索结果无法提取标识')
 })
 
@@ -516,6 +519,7 @@ it('checkCitations: 台账收据存在但检索命中无标识时，专利号列
     receiptCitationIds: ['D1'],
   })
   expect(result.grounded).toBe(true)
+  expect(result.status).toBe('partial')
   expect(result.uncited).toEqual([])
   expect(result.report).toContain('无法校验的引用已放行')
   expect(result.report).toContain('US11111111')
@@ -589,8 +593,18 @@ it('checkCitations: 部分引用未接地 → grounded false + uncited 列表', 
     docs: [{ patent: 'US11111111' }],
   })
   expect(result.grounded).toBe(false)
+  expect(result.status).toBe('failed')
   expect(result.uncited).toEqual(['US22222222'])
   expect(result.report).toContain('US22222222')
+})
+
+it('citation-check: 全部引用接地时 status 为 passed，不与跳过混同', () => {
+  const passed = checkCitations({ refTexts: ['相对于 D1 不具备新颖性'], docs: [{ title: 'D1 的检索结果' }] })
+  expect(passed.grounded).toBe(true)
+  expect(passed.status).toBe('passed')
+  const skipped = checkCitations({ refTexts: ['相对于 D1 不具备新颖性'], docs: [] })
+  expect(skipped.grounded).toBe(true)
+  expect(skipped.status).toBe('skipped')
 })
 
 it('citation-check: 确定性图节点从 prior_art 校验结论引用', async () => {
@@ -598,10 +612,12 @@ it('citation-check: 确定性图节点从 prior_art 校验结论引用', async (
   const grounded = await graph.run({ text: '相对于 D1 不具备新颖性', prior_art: [{ title: 'D1' }] })
   expect(grounded.completed).toBe(true)
   expect(grounded.state.citation_check_grounded).toBe(true)
+  expect(grounded.state.citation_check_status).toBe('passed')
   expect(grounded.state.citation_check_report).toContain('引用全部接地')
 
   const ungrounded = await graph.run({ text: '引用 US99999999', prior_art: [{ patent: 'US11111111' }] })
   expect(ungrounded.state.citation_check_grounded).toBe(false)
+  expect(ungrounded.state.citation_check_status).toBe('failed')
   expect(ungrounded.state.citation_check_failures).toEqual(['US99999999'])
 })
 
@@ -615,12 +631,16 @@ it('extractCitationCheckResult: 缺键时省略，有值时解析类型', () => 
   expect(extractCitationCheckResult({})).toEqual({})
   const full = extractCitationCheckResult({
     citation_check_grounded: false,
+    citation_check_status: 'failed',
     citation_check_failures: ['US22222222'],
     citation_check_report: '未接地',
   })
   expect(full.grounded).toBe(false)
+  expect(full.status).toBe('failed')
   expect(full.uncited).toEqual(['US22222222'])
   expect(full.report).toBe('未接地')
+  // 非法结论不入结果，避免把未知字符串当校验状态向下游传播。
+  expect(extractCitationCheckResult({ citation_check_status: 'ok' })).toEqual({})
 })
 
 it('citation-check: 注册进 DOMAIN_GRAPHS（工具层可按名取构建函数与入口）', () => {

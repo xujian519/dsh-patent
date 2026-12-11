@@ -37,7 +37,7 @@ export const citationCheckAtom: Atom = {
   description: '引用真实性校验：结论/评估中的 D 标号须命中 prior_art 的证据台账收据，专利号须在检索结果中接地（D10 不会匹配 D1）',
   category: 'gate',
   inputSchema: ['prior_art', ...DEFAULT_CITATION_REF_TEXT_KEYS],
-  outputSchema: ['citation_check_report', 'citation_check_grounded', 'citation_check_failures'],
+  outputSchema: ['citation_check_report', 'citation_check_grounded', 'citation_check_status', 'citation_check_failures'],
 }
 
 /** citation-check 执行器：汇总引用文本后调用域内确定性校验。 */
@@ -48,7 +48,8 @@ export class CitationCheckHandler implements StageHandler {
   /**
    * 执行引用真实性校验。
    * @param input - 阶段执行输入（state 携带引用文本与检索结果）。
-   * @returns `citation_check_report`（主输出）、`citation_check_grounded` 与 `citation_check_failures`。
+   * @returns `citation_check_report`（主输出）、`citation_check_grounded`、`citation_check_status`
+   * 与 `citation_check_failures`；`status` 区分通过、部分放行、跳过与未通过。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
@@ -74,6 +75,7 @@ export class CitationCheckHandler implements StageHandler {
     return {
       citation_check_report: result.report,
       citation_check_grounded: result.grounded,
+      citation_check_status: result.status,
       citation_check_failures: result.uncited,
     }
   }

@@ -96,6 +96,47 @@ it('engine: 条件边受控循环 + maxSteps 护栏', async () => {
   expect(result.state.count).toBe(3)
 })
 
+it('engine: 超步边界取消以 StageCancelledError 上报，沿用原子层取消类型', async () => {
+  const preAborted = new AbortController()
+  preAborted.abort()
+  const graph = new GraphBuilder().addNode('a', node('a', 1)).addEdge('a', GRAPH_END).compile('a')
+  await expect(graph.run({}, { signal: preAborted.signal })).rejects.toMatchObject({
+    name: 'StageCancelledError',
+    stageId: 'a',
+  })
+
+  const abortedInNode = new AbortController()
+  const midGraph = new GraphBuilder()
+    .addNode('a', async () => {
+      abortedInNode.abort()
+      return { a: 1 }
+    })
+    .addEdge('a', GRAPH_END)
+    .compile('a')
+  await expect(midGraph.run({}, { signal: abortedInNode.signal })).rejects.toMatchObject({
+    name: 'StageCancelledError',
+    stageId: 'graph',
+  })
+})
+
+it('engine: 条件边返回 EdgeRoute 时先应用状态写入，再计算目标', async () => {
+  const builder = new GraphBuilder()
+  builder
+    .addNode('a', node('a', 1))
+    .addNode('b', async ({ state }) => ({ b: state.via }))
+    .addEdge('b', GRAPH_END)
+    .setConditionalEdge('a', () => ({
+      targets: ['b'],
+      apply: (state) => {
+        state.via = 'router'
+      },
+    }))
+  const result = await builder.compile('a').run({})
+  expect(result.completed).toBe(true)
+  expect(result.state.via).toBe('router')
+  expect(result.state.b).toBe('router')
+})
+
 it('engine: maxSteps 耗尽（死循环护栏）completed=false', async () => {
   const builder = new GraphBuilder()
   builder.addNode('loop', node('n', 1)).setConditionalEdge('loop', async () => ['loop'])

@@ -77,14 +77,24 @@ export function checkAbstract(input: ValidateSpecificationInput, hasDrawings: bo
   const abstract = input.abstract?.trim() ?? ''
   if (abstract.length === 0) return violations
 
-  if (Array.from(abstract).length > 300) {
+  const chars = Array.from(abstract).length
+  if (chars > 300) {
     violations.push({
       rule: 'abstract_length',
       family: 'abstract',
       severity: 'error',
       section: '摘要',
-      message: `摘要超过 300 字限制（${Array.from(abstract).length} 字）`,
+      message: `摘要超过 300 字限制（${chars} 字）`,
       suggestion: '请压缩至 300 字以内',
+    })
+  } else if (chars > 280) {
+    violations.push({
+      rule: 'abstract_length',
+      family: 'abstract',
+      severity: 'warning',
+      section: '摘要',
+      message: `摘要 ${chars} 字，接近 300 字上限`,
+      suggestion: '压缩至 280 字以内，为关键词行留出余量',
     })
   }
   if (!/关键词|关键字/.test(abstract)) {

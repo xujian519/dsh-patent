@@ -3,7 +3,8 @@
  * checker ported from Sati's `validateSpecification.ts`.
  *
  * Deterministic rules: five-part structure completeness and order, the heading
- * set, invention-title length, abstract length / keywords / drawing / headings,
+ * set, the invention-summary problem/solution/effect elements, invention-title
+ * length, abstract length / keywords / drawing / headings,
  * specification figure-reference form (parentheses, figure-number spacing,
  * paragraph numbering), vague wording, drawing-description and figure-mark
  * consistency, embodiment presence, numeric-range endpoints and midpoints,
@@ -49,6 +50,7 @@ import {
   figureNumbersIn,
   hasFigureNumberSuffix,
 } from './spec-figure-marks.ts'
+import { checkInventionContent } from './spec-invention-content.ts'
 import { checkNumericRangeCoverage, formatRange } from './spec-numeric.ts'
 import { checkEmptySections, checkPlaceholderContent, sectionBodies } from './spec-placeholder.ts'
 import { checkSpecProhibitions, checkTitle } from './spec-prohibitions.ts'
@@ -103,6 +105,7 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
     ...structure.violations,
     ...checkTitle(title),
     ...checkSpecStyle(text, input.abstract, required),
+    ...checkInventionContent(text),
     ...checkPlaceholderContent(text),
     ...checkEmptySections(text),
     ...checkSpecProhibitions(text),
@@ -410,6 +413,7 @@ const DESCRIPTION = [
   '验证专利说明书是否符合撰写要求（确定性规则，无 LLM 调用）。',
   '- 结构完整性：按专利类型与有无附图计算必要章节，且顺序符合《专利法实施细则》第二十条；实用新型必须有附图；占位标记与空章节报 error',
   '- 标题集合：说明书只允许规定章节标题（正文内的「要解决的技术问题／技术方案／有益效果／实施例一」等一律不是标题）',
+  '- 发明内容三要素：必须写明要解决的技术问题、技术方案与有益效果，缺一报 error',
   '- 附图引用形式：说明书记载标记不加括号（指南第二部分第二章 §2.2.6）、图号写作图1、图号连续且不重复、附图说明有图名、正文引用可解析、段落编号提示',
   '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词、摘要附图号、摘要不得引用权利要求或使用宣传语',
   '- 禁止性条款：说明书不得引用权利要求编号，不得使用商业宣传用语或残留内部流程标记（细则第二十条第三款）',

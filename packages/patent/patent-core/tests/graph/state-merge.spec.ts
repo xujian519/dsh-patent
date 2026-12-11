@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { registerBuiltinAtoms, type GraphState } from '@deepseek-ai/dsh-patent-core'
 import { GraphEngineError } from '../../src/graph/types.ts'
 import { cloneState } from '../../src/graph/state.ts'
@@ -15,6 +15,17 @@ it('cloneState：含不可克隆值时点名报错，不静默丢弃键', () => 
   const cloned = cloneState({ date, nested: { n: 1 } })
   expect(cloned.date).toBeInstanceOf(Date)
   expect(cloned.nested).toEqual({ n: 1 })
+})
+
+it('cloneState：深拷贝抛出非 Error 值时仍把原因写进报错', () => {
+  const clone = vi.spyOn(globalThis, 'structuredClone').mockImplementation(() => {
+    throw 'boom'
+  })
+  try {
+    expect(() => cloneState({})).toThrow(/boom/)
+  } finally {
+    clone.mockRestore()
+  }
 })
 
 it('mergeWithSchema：union 对象/空值去重键', () => {

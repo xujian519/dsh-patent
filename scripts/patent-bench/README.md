@@ -104,8 +104,13 @@ pnpm exec tsx scripts/patent-bench/draft.ts --case PD-0005
 No structural requirement is added to the prompt: the rubric scores what the
 case asked for, so injecting an outline here would grade the harness rather
 than the model. `--print-prompt` prints the exact prompt without running.
-Deterministic specification checks run through the drafting workflow, not this
-runner: the workflow's `spec-check` stage owns them.
+
+`--repair` is opt-in. After the first generation it runs the deterministic P0
+checks on the delivered Markdown — claim reference-basis errors plus the
+invention-summary, title and abstract rules — sends one repair prompt that
+lists only those issues, and writes `<case>.check.json` with the before/after
+lists. The checks are Chinese-only, so an English deliverable is skipped.
+Without `--repair`, the runner adds no checks or structure.
 
 ## Drafting and Office Action response
 

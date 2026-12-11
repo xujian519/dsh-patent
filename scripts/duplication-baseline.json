@@ -134,6 +134,7 @@
     "packages/patent/patent-tools/src/tool/record-figure-review.ts|packages/patent/patent-tools/src/tool/verify-patent-figure.ts",
     "packages/patent/patent-tools/src/tool/review-patent-application.ts|packages/patent/patent-tools/src/tool/validate-specification.ts",
     "packages/patent/patent-tools/src/tool/spec-chemical.ts|packages/patent/patent-tools/src/tool/spec-software.ts",
+    "packages/patent/patent-tools/src/tool/spec-invention-content.ts|packages/patent/patent-tools/src/tool/spec-invention-content.ts",
     "packages/patent/patent-tools/src/tool/verify-patent-figure.ts|packages/patent/patent-workflow/src/artifacts/acceptance-reader.ts",
     "packages/patent/patent-tools/src/wiring.ts|packages/patent/patent-tools/src/wiring.ts",
     "packages/patent/tool-literature/src/tool/paper-download.ts|packages/patent/tool-literature/src/tool/paper-search.ts",

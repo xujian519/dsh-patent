@@ -60,6 +60,14 @@ describe('claim-lint atom', () => {
     expect(out.claim_lint_report).toContain('检查对象：本次修改后的权利要求')
   })
 
+  it('文档级缺陷在报告里按「全文」标注范围', async () => {
+    const out = await handler.execute({
+      state: { claims_draft: '## 对照表\n1. 一种装置，其特征在于，包括壳体。' },
+    })
+    expect(out.claim_lint_passed).toBe(false)
+    expect(out.claim_lint_report).toContain('- [error] 全文｜non-claim-content')
+  })
+
   it('缺少 claims_draft 时回退到 claims，并在报告中标明来源', async () => {
     const out = await handler.execute({ state: { claims: COMPLIANT_CLAIMS } })
     expect(out.claim_lint_report).toContain('claims 入参（可能是审查员引用的权利要求，非申请人文本）')

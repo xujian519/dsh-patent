@@ -18,7 +18,9 @@ const IN_ORDER = [
   '## 背景技术',
   '现有检测装置存在精度不足的问题。',
   '## 发明内容',
+  '本发明要解决现有检测装置精度不足的技术问题。',
   '本发明提供一种高精度检测装置。',
+  '本发明的有益效果是：与现有技术相比，检测精度提高20%。',
   '## 附图说明',
   '图1是本发明实施例的结构示意图。',
   '## 具体实施方式',
@@ -81,7 +83,7 @@ describe('checkSectionOrder', () => {
   })
 
   it('reports the parts in the order they actually appear', () => {
-    const swapped = IN_ORDER.replace('## 背景技术', '## 发明内容').replace('## 发明内容\n本发明提供', '## 背景技术\n本发明提供')
+    const swapped = IN_ORDER.replace('## 背景技术', '## 发明内容').replace('## 发明内容\n本发明要解决', '## 背景技术\n本发明要解决')
     const v = checkSectionOrder(swapped).find(x => x.rule === 'section_order')
     expect(v?.severity).toBe('error')
     expect(v?.message).toContain('顺序不符')
@@ -194,7 +196,7 @@ describe('checkSpecStyle', () => {
 
 describe('validateSpecification style integration', () => {
   it('carries the style violations into the report and the score', () => {
-    const text = ['## 技术领域', '本发明涉及一种检测装置。', '## 背景技术', '现有检测装置精度不足。', '## 发明内容', '本发明提供一种高精度检测装置。', '## 附图说明', '图1是结构示意图。', '## 具体实施方式', '实施例1：所述壳体（1）与如图 1 所示的部件连接。'].join('\n')
+    const text = ['## 技术领域', '本发明涉及一种检测装置。', '## 背景技术', '现有检测装置精度不足。', '## 发明内容', '本发明要解决现有检测装置精度不足的技术问题。', '本发明提供一种高精度检测装置。', '本发明的有益效果是：与现有技术相比，检测精度提高20%。', '## 附图说明', '图1是结构示意图。', '## 具体实施方式', '实施例1：所述壳体（1）与如图 1 所示的部件连接。'].join('\n')
     const out = validateSpecification({ text, patent_type: 'invention' })
     expect(out.passed).toBe(false)
     expect(out.violations.map(v => v.rule)).toEqual(['figure_mark_parentheses', 'figure_number_spacing'])

@@ -7,6 +7,7 @@ import { SessionId, SessionSeq, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SqliteSessionQueryEngine from '@deepseek-ai/dsh-session-query-sqlite'
 import { assertBuiltBenchmarkRuntime } from '../support/built-worker.ts'
@@ -44,9 +45,10 @@ export interface HistoryReadWorkerReport {
 
 async function mountHost(root: string): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SessionStore)
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SqliteSessionQueryEngine, { path: `${root}/session-query.sqlite` })
   return ctx
 }

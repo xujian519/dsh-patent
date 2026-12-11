@@ -13,7 +13,7 @@
 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { parseClaimDocument } from '../claim-lint/parse.ts'
-import { toHalfWidth } from '../claim-lint/references.ts'
+import { maskClaimReferences, toHalfWidth } from '../claim-lint/references.ts'
 import type { ParsedClaim } from '../claim-lint/types.ts'
 
 /** 一项权利要求相对上一轮的变化类型。 */
@@ -62,10 +62,6 @@ export type ClaimDiffReport = {
   warnings: string[]
 }
 
-/** 权项引用中的编号表达式；与 `claim-lint/references.ts` 的引用语同一口径。 */
-const CLAIM_REFERENCE_NUMBER =
-  /权利要求\s*[0-9]+(?:\s*(?:或|和|及|至|到|、|,|，|～|~|-|－|—)\s*[0-9]+)*(?:\s*(?:中\s*(?:的\s*)?(?:任(?:意)?一(?:项|权利要求)|之一)|之一|各))?\s*所述/g
-
 /** 全角标点→半角；只用于比对，不改写原文。 */
 const PUNCTUATION: Readonly<Record<string, string>> = {
   '，': ',',
@@ -103,11 +99,10 @@ type Candidate = {
  * @returns 用于相等判断的规范化文本。
  */
 function normalizeClaimText(text: string): string {
-  return toHalfWidth(text)
+  const halfWidth = toHalfWidth(text)
     // The regex only matches the keys of PUNCTUATION, so the lookup is total here.
     .replace(/[，。；：、（）【】　]/g, char => PUNCTUATION[char] as string)
-    .replace(CLAIM_REFERENCE_NUMBER, '权利要求#所述')
-    .replace(/\s+/g, '')
+  return maskClaimReferences(halfWidth).replace(/\s+/g, '')
 }
 
 /**

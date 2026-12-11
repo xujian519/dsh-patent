@@ -94,12 +94,12 @@ export class TimeBaselineHandler implements StageHandler {
       )
     }
     const label = reference.basis === 'priority-date' ? '优先权日' : '申请日'
+    // 两个日期键是调用方输入（见 outputSchema 上方的说明），不属于本阶段的输出：
+    // 回写会在自定义来源键时把同名共享键清成空串。
     return {
       time_baseline_report: `现有技术时间基准：${reference.date}（${label}；A22.5 现有技术，优先权见 A29）`,
       reference_date: reference.date,
       reference_basis: reference.basis,
-      filing_date: filing.value ?? '',
-      priority_date: priority.value ?? '',
     }
   }
 }

@@ -19,8 +19,6 @@ describe('time-baseline atom', () => {
     const out = await handler.execute({ state: { filing_date: '2024-06-01' } })
     expect(out.reference_date).toBe('2024-06-01')
     expect(out.reference_basis).toBe('filing-date')
-    expect(out.filing_date).toBe('2024-06-01')
-    expect(out.priority_date).toBe('')
     expect(String(out.time_baseline_report)).toContain('申请日')
   })
 
@@ -31,11 +29,24 @@ describe('time-baseline atom', () => {
     expect(String(out.time_baseline_report)).toContain('优先权日')
   })
 
-  it('只有优先权日时以优先权日为截止日，申请日留空', async () => {
+  it('只有优先权日时以优先权日为截止日', async () => {
     const out = await handler.execute({ state: { priority_date: '2023-06-01' } })
     expect(out.reference_date).toBe('2023-06-01')
     expect(out.reference_basis).toBe('priority-date')
-    expect(out.filing_date).toBe('')
+  })
+
+  it('不回写申请日/优先权日：自定义来源键时不覆盖同名共享键', async () => {
+    const out = await handler.execute({
+      state: {
+        filing_date_key: 'applicationDate',
+        applicationDate: '2024-06-01',
+        filing_date: '2019-01-01',
+      },
+    })
+    expect(out.reference_date).toBe('2024-06-01')
+    // 两个日期键是调用方输入，不属于本阶段的输出：写回空串会清掉共享日期。
+    expect('filing_date' in out).toBe(false)
+    expect('priority_date' in out).toBe(false)
   })
 
   it('优先权日晚于申请日时仍取申请日', async () => {

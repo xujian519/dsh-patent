@@ -574,14 +574,15 @@ interface BlockMeasure {
 }
 
 /**
- * 可见字符数：去掉全部空白后按码点计数。
+ * 槽位可见字符数：去掉全部空白后按码点计数。
  *
  * 与篇幅预算的口径一致（模型按字数自控、校验按字数兜底），按码点而非 UTF-16 码元，
- * 避免一个生僻字被计成两个字。
+ * 避免一个生僻字被计成两个字。只量槽位值本身——模板结构已排除表格与权利要求全文，
+ * 与 `quality/slop-engine.ts` 导出的 `visibleChars`（对整篇文本主动剔除载体块）用途不同。
  * @param text - 待计数的文本。
  * @returns 可见字符数。
  */
-function visibleChars(text: string): number {
+function slotVisibleChars(text: string): number {
   return Array.from(text.replace(/\s+/gu, '')).length
 }
 
@@ -612,10 +613,10 @@ function validateTemplateBlocks(
       continue
     }
     if (block.kind === 'paragraph') {
-      chars += visibleChars(block.text)
+      chars += slotVisibleChars(block.text)
       continue
     }
-    chars += block.items.reduce((sum, item) => sum + visibleChars(item), 0)
+    chars += block.items.reduce((sum, item) => sum + slotVisibleChars(item), 0)
     items += block.items.length
   }
   return valid ? { blocks, chars, items } : undefined

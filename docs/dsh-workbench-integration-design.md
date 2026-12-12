@@ -184,7 +184,7 @@
 - 个人任务与案件任务同库同视图：日历 / 列表按 `type_code` 字典配色区分（`patent_*` 一组配色，通用 type 沿用出厂配色）；筛选器默认全显，可按类型过滤。
 - 专利模式会话允许创建个人任务（`workbench_submit_task` 不限类型）；但 `ai_policy_code=none` 的任务 AI 不得执行（出厂即有此约束）。
 - 重复规则只允许套在**非案件任务**上；`patent_*` 类型任务设置 `recurrence_code` 属配置错误，bridge 与 UI 校验拒绝（案件阶段不重复出现）。
-- **与既有任务面的边界（防三头并立）**：patent preset 已挂 `tool-todo`（会话内轻量待办），客户端已有 `ui-todo-board` / `ui-goal` / `ui-schedule`。约定：会话内的一次性待办用 `tool-todo`；**跨会话、有截止时间、需 AI 执行/复盘的事**一律进 `case.db` 工作台；`ui-schedule` 渲染宿主 `schedule` 服务，与工作台日历并存时以标题区隔，不做数据互通（二期再议统一）。
+- **与既有任务面的边界（防三头并立）**：patent preset 已挂 `tool-todo`（会话内轻量待办），客户端已有 `ui-goal` / `ui-schedule`。约定：会话内的一次性待办用 `tool-todo`；**跨会话、有截止时间、需 AI 执行/复盘的事**一律进 `case.db` 工作台；`ui-schedule` 渲染宿主 `schedule` 服务，与工作台日历并存时以标题区隔，不做数据互通（二期再议统一）。
 
 ---
 

@@ -325,6 +325,81 @@ export function isBeforeReferenceDate(pubDate: string | undefined, referenceDate
 }
 
 /**
+ * 日期文本的读取结果，把「缺失、仅到月、不可解析、精确到日」分开报告。
+ *
+ * 月级日期给出月末推定与 ISO 文本；需要精确到日的调用方（现有技术截止日、抵触申请）
+ * 按 `status` 自行拒绝，不需要另写一套月度策略。
+ */
+export type DateTextReading =
+  | { status: 'missing' }
+  | { status: 'month-only'; date: Date; text: string }
+  | { status: 'unparsable'; text: string }
+  | { status: 'resolved'; date: Date; text: string }
+
+/**
+ * 读取并分类一个日期文本。截止日、证据日期、抵触申请日期共用这一处分类，
+ * 差异只在调用方如何对待 `month-only`。
+ * @param raw - 日期文本（可空；首尾空白忽略）。
+ * @returns 分类结果；`month-only` 与 `resolved` 的 `text` 为规范化后的日期文本。
+ */
+export function readDateText(raw: string | undefined): DateTextReading {
+  const text = (raw ?? '').trim()
+  if (text === '') return { status: 'missing' }
+  const parsed = parseDateFlexible(text)
+  if (parsed === null) return { status: 'unparsable', text }
+  if (isMonthOnlyDate(text)) {
+    const monthEnd = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, 0))
+    return { status: 'month-only', date: monthEnd, text: inferredMonthEnd(parsed) }
+  }
+  return { status: 'resolved', date: parsed, text: formatIsoDate(parsed) }
+}
+
+/**
+ * 已确认非空文本的日期分类结果：不含 `missing`。
+ */
+export type PresentDateTextReading = Exclude<DateTextReading, { status: 'missing' }>
+
+/**
+ * 读取已确认非空的日期文本。调用方先用 `firstText`/`readStateString` 之类过滤空串时用它，
+ * 结果不必再处理 `missing`。
+ * @param raw - 已确认非空的日期文本。
+ * @returns 月级、不可解析或已解析的日期。
+ */
+export function readPresentDateText(raw: string): PresentDateTextReading {
+  const reading = readDateText(raw)
+  /* v8 ignore next 2 -- 调用方已过滤空串；此处按不可解析兜底，避免把空串当日期。 */
+  if (reading.status === 'missing') return { status: 'unparsable', text: '' }
+  return reading
+}
+
+/**
+ * 必须精确到日的日期读取结果。
+ */
+export type StrictDateReading = { date: Date; text: string } | { error: string }
+
+/** 严格日期按状态给出的拒绝说明，调用方带上状态键与用途。 */
+export type StrictDateLabels = {
+  /** 月级日期的拒绝说明（参数为原文）。 */
+  monthOnly: (text: string) => string
+  /** 不可解析文本的拒绝说明（参数为原文）。 */
+  unparsable: (text: string) => string
+}
+
+/**
+ * 读取必须精确到日的日期文本：月级与不可解析都按调用方给的说明拒绝。
+ * @param raw - 已确认非空的日期文本。
+ * @param labels - 两类拒绝说明。
+ * @returns 精确日期或错误原因。
+ */
+export function readStrictDateText(raw: string, labels: StrictDateLabels): StrictDateReading {
+  const reading = readPresentDateText(raw)
+  if (reading.status === 'resolved') return { date: reading.date, text: reading.text }
+  return {
+    error: reading.status === 'month-only' ? labels.monthOnly(reading.text) : labels.unparsable(reading.text),
+  }
+}
+
+/**
  * 按日期认定口径规范化已认定的公开日：精确日期原样保留，月级日期推定到月末。
  * 不可解析的输入原样返回，调用方按日期缺失处理。
  * @param determined - 已认定的公开日。

@@ -100,7 +100,6 @@ flowchart TD
     pkg_tool_subagent_control["tool-subagent-control"]
   end
   subgraph group_web["packages/web"]
-    pkg_host_synapse["host-synapse"]
     pkg_tool_web["tool-web"]
     pkg_web["web"]
     pkg_web_deepseek_api["web-deepseek-api"]
@@ -188,7 +187,6 @@ flowchart TD
     pkg_client_script_realm_iframe["client-script-realm-iframe"]
     pkg_client_shortcuts["client-shortcuts"]
     pkg_client_store["client-store"]
-    pkg_client_synapse["client-synapse"]
     pkg_client_ui_account_notifications["client-ui-account-notifications"]
     pkg_client_ui_action_cards["client-ui-action-cards"]
     pkg_client_ui_agent_preset["client-ui-agent-preset"]
@@ -256,7 +254,6 @@ flowchart TD
     pkg_client_ui_slots["client-ui-slots"]
     pkg_client_ui_subagent["client-ui-subagent"]
     pkg_client_ui_theme["client-ui-theme"]
-    pkg_client_ui_todo_board["client-ui-todo-board"]
     pkg_client_ui_tool["client-ui-tool"]
     pkg_client_ui_trajectory["client-ui-trajectory"]
     pkg_client_ui_user_questions["client-ui-user-questions"]
@@ -751,9 +748,6 @@ flowchart TD
   pkg_session_store --> pkg_session_data
   pkg_fs --> pkg_error
   pkg_fs --> pkg_sandbox
-  pkg_host_synapse --> pkg_host_webserver
-  pkg_host_synapse --> pkg_session
-  pkg_host_synapse --> pkg_session_persistence
   pkg_spill_local --> pkg_spill
   pkg_session_log_export --> pkg_session
   pkg_session_log_export --> pkg_session_persistence
@@ -2086,7 +2080,6 @@ flowchart TD
 | [`client-script-realm-iframe`](../packages/client/script-realm-iframe) | `client` | — |
 | [`client-shortcuts`](../packages/client/shortcuts) | `client` | — |
 | [`client-store`](../packages/client/store) | `client` | — |
-| [`client-synapse`](../packages/client/synapse) | `client` | — |
 | [`client-ui-account-notifications`](../packages/client/ui-account-notifications) | `client` | — |
 | [`client-ui-action-cards`](../packages/client/ui-action-cards) | `client` | — |
 | [`client-ui-agent-preset`](../packages/client/ui-agent-preset) | `client` | — |
@@ -2154,7 +2147,6 @@ flowchart TD
 | [`client-ui-slots`](../packages/client/ui-slots) | `client` | — |
 | [`client-ui-subagent`](../packages/client/ui-subagent) | `client` | — |
 | [`client-ui-theme`](../packages/client/ui-theme) | `client` | — |
-| [`client-ui-todo-board`](../packages/client/ui-todo-board) | `client` | — |
 | [`client-ui-tool`](../packages/client/ui-tool) | `client` | — |
 | [`client-ui-trajectory`](../packages/client/ui-trajectory) | `client` | — |
 | [`client-ui-user-questions`](../packages/client/ui-user-questions) | `client` | — |
@@ -2293,7 +2285,6 @@ flowchart TD
 | [`util-bwrap`](../packages/util/bwrap) | `util` | [`sandbox`](../packages/sandbox/sandbox) |
 | [`session-store`](../packages/core/session-store) | `core` | [`error`](../packages/util/error), [`scope`](../packages/core/scope), [`session`](../packages/core/session), [`session-data`](../packages/core/session-data) |
 | [`fs`](../packages/fs/fs) | `fs` | [`error`](../packages/util/error), [`sandbox`](../packages/sandbox/sandbox) |
-| [`host-synapse`](../packages/web/synapse) | `web` | [`host-webserver`](../packages/host/webserver), [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence) |
 | [`spill-local`](../packages/spill/spill-local) | `spill` | [`spill`](../packages/spill/spill) |
 | [`session-log-export`](../packages/session-query/session-log-export) | `session-query` | [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence) |
 | [`deepseek-auth`](../packages/account/deepseek-auth) | `account` | [`credentials`](../packages/credentials/credentials), [`deepseek-account`](../packages/account/deepseek-account), [`error`](../packages/util/error), [`launch-environment`](../packages/util/launch-environment) |

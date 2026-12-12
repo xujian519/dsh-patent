@@ -26,6 +26,7 @@ import {
   isBeforeReferenceDate,
   normalizeDeterminedDate,
   priorArtReference,
+  readDateText,
 } from '../src/evidence/date.ts'
 import { evaluateFourElements } from '../src/evidence/public-use.ts'
 import { inferEvidenceType } from '../src/evidence/judgment.ts'
@@ -166,6 +167,21 @@ it('parseDateFlexible：英文月份名全名缺失回退与非法日期', () =>
 it('inferredMonthEnd：月级日期推定到月末', () => {
   expect(inferredMonthEnd(parseDateFlexible('2023-01')!)).toBe('2023-01-31')
   expect(inferredMonthEnd(parseDateFlexible('2024-02')!)).toBe('2024-02-29')
+})
+
+it('readDateText：缺失/仅到月/不可解析/精确到日的分类', () => {
+  expect(readDateText(undefined)).toEqual({ status: 'missing' })
+  expect(readDateText('  ')).toEqual({ status: 'missing' })
+  const monthOnly = readDateText('2023-01')
+  expect(monthOnly.status).toBe('month-only')
+  if (monthOnly.status !== 'month-only') throw new Error('月级日期应分类为 month-only')
+  expect(monthOnly.text).toBe('2023-01-31')
+  expect(monthOnly.date.toISOString()).toBe('2023-01-31T00:00:00.000Z')
+  expect(readDateText('不是日期')).toEqual({ status: 'unparsable', text: '不是日期' })
+  const resolved = readDateText('2023年1月5日')
+  if (resolved.status !== 'resolved') throw new Error('精确日期应分类为 resolved')
+  expect(resolved.text).toBe('2023-01-05')
+  expect(resolved.date.toISOString()).toBe('2023-01-05T00:00:00.000Z')
 })
 
 it('normalizeDeterminedDate：精确日期原样、月级推定月末、不可解析原样返回', () => {

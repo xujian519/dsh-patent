@@ -29,6 +29,7 @@
 import { tryParseJson } from '../llm-json.ts'
 import {
   NUMERIC_ANY_UNIT_ALTERNATION,
+  NUMERIC_HAN_UNITS,
   NUMERIC_RANGE_SEPARATOR_CLASS,
   NUMERIC_UNIT_ALTERNATION,
   normalizeNumericUnit,
@@ -159,23 +160,8 @@ const PLAIN_NUMBER_PATTERN = new RegExp(SIGNED_NUMBER, 'g')
  */
 const LATIN_UNIT_PATTERN = /^\s*([A-Za-zμ%％℃°]{1,8})/
 
-/** 数值后的汉字单位候选（最多两个汉字，由 {@link HAN_UNITS} 判定是否成立）。 */
+/** 数值后的汉字单位候选（最多两个汉字，由 {@link NUMERIC_HAN_UNITS} 判定是否成立）。 */
 const HAN_UNIT_PATTERN = /^\s*(\p{Script=Han}{1,2})/u
-
-/**
- * 汉字单位表。
- *
- * 汉字之间没有词边界，"数值 + 两个汉字"的贪心匹配会把后续普通词当成单位
- * （"权利要求1-3任一"得到"任一"、"D1 公开了…"得到"公开"），把编号类文本抬成强发现。
- * 因此只承认下表内的单位；表外的书写方式退化为弱发现，不参与判定。
- * 漏掉一个生僻单位只会让结论更保守，误认一个非单位会把结论推向错误方向。
- */
-const HAN_UNITS = new Set([
-  '度', '毫米', '厘米', '微米', '纳米', '米', '千米',
-  '克', '千克', '毫克', '吨', '升', '毫升', '摩尔',
-  '秒', '分钟', '小时', '天', '日', '周', '月', '年', '倍', '次', '转',
-  '帕', '千帕', '兆帕', '伏', '安', '瓦', '焦', '欧', '赫兹', '分贝',
-])
 
 /** 破坏性重叠的说明。 */
 const OVERLAP_NOTE = '数值范围重叠或存在共同端点，破坏新颖性'
@@ -416,9 +402,9 @@ function extractUnit(text: string, offset: number): string {
   if (latin !== undefined) return normalizeWrittenUnit(latin)
   const han = HAN_UNIT_PATTERN.exec(rest)?.[1]
   if (han === undefined) return ''
-  if (HAN_UNITS.has(han)) return han
+  if (NUMERIC_HAN_UNITS.has(han)) return han
   const single = han.slice(0, 1)
-  return HAN_UNITS.has(single) ? single : ''
+  return NUMERIC_HAN_UNITS.has(single) ? single : ''
 }
 
 /** 重叠扫描结果：可比较对的重叠关系与不可比较对。 */

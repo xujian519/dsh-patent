@@ -245,12 +245,9 @@
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "@deepseek-ai/dsh-client-ui-dockkit": "workspace:*",
     "@deepseek-ai/dsh-api-plugin-market-controller": "workspace:*",
-    "@deepseek-ai/dsh-client-synapse": "workspace:*",
     "@deepseek-ai/dsh-client-ui-document-studio": "workspace:*",
     "@deepseek-ai/dsh-client-ui-patent-teams": "workspace:*",
     "@deepseek-ai/dsh-client-ui-plugin-catalog": "workspace:*",
-    "@deepseek-ai/dsh-client-ui-todo-board": "workspace:*",
-    "@deepseek-ai/dsh-host-synapse": "workspace:*",
     "@deepseek-ai/dsh-client-ui-brand-patent": "workspace:*",
     "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*"
   },

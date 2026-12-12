@@ -2732,29 +2732,6 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-host-product-telemetry-otel -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-host-synapse -->
-<a id="deepseek-aidsh-host-synapse"></a>
-
-## `@deepseek-ai/dsh-host-synapse`
-
-- `inject`: `webServer` · `sessions` · `sessionPersistence`
-- `source`: [`packages/web/synapse/src/index.ts:49`](../packages/web/synapse/src/index.ts)
-
-```ts config-catalog
-/** Plugin configuration, overrideable from the profile patch by row id `synapse`. */
-export interface SynapseConfig {
-  /** Canvas metadata persistence path. */
-  dataFile: string
-  /** Project committed DSH session events into canvas cards. */
-  autoProjection: boolean
-  /** Title of the projection workspace shown for sessions without a cwd. */
-  projectionWorkspaceTitle: string
-  /** Extra authorities the `/synapse` Host check accepts; loopback is always allowed. */
-  trustedHosts: string[]
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-host-synapse -->
-
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-host-webserver -->
 <a id="deepseek-aidsh-host-webserver"></a>
 
@@ -8347,7 +8324,6 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-client-resources` | — | [`packages/client/resources/src/index.ts`](../packages/client/resources/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm` | — | [`packages/client/script-realm/src/index.ts`](../packages/client/script-realm/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm-iframe` | — | [`packages/client/script-realm-iframe/src/index.ts`](../packages/client/script-realm-iframe/src/index.ts) |
-| `@deepseek-ai/dsh-client-synapse` | — | [`packages/client/synapse/src/index.ts`](../packages/client/synapse/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-action-cards` | — | [`packages/client/ui-action-cards/src/index.ts`](../packages/client/ui-action-cards/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-preset` | — | [`packages/client/ui-agent-preset/src/index.ts`](../packages/client/ui-agent-preset/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-team` | — | [`packages/client/ui-agent-team/src/index.ts`](../packages/client/ui-agent-team/src/index.ts) |
@@ -8415,7 +8391,6 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-client-ui-slot-inspector` | — | [`packages/experimental/client-ui-slot-inspector/src/index.ts`](../packages/experimental/client-ui-slot-inspector/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-slots` | — | [`packages/client/ui-slots/src/index.js`](../packages/client/ui-slots/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-subagent` | — | [`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-todo-board` | — | [`packages/client/ui-todo-board/src/index.ts`](../packages/client/ui-todo-board/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-tool` | — | [`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-user-questions` | — | [`packages/client/ui-user-questions/src/index.ts`](../packages/client/ui-user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-video-studio` | — | [`packages/client/ui-video-studio/src/index.ts`](../packages/client/ui-video-studio/src/index.ts) |

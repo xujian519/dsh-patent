@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-alpha.1/patent-negation-scope/guide.md
+/:
+  en: aa737da887c19a35
+  zh: e8ec3f2efb6de787
+/negation-context-stops-at-the-last-sentence-boundary:
+  en: 56fec718f418c99b
+  zh: 7e3384b77a78e1ff
+/negation-context-stops-at-the-last-sentence-boundary/change:
+  en: 1bfd67fa3f9af06a
+  zh: e7be5bf073d8d029
+/negation-context-stops-at-the-last-sentence-boundary/migration:
+  en: 20bae9e23c6f788e
+  zh: cc0acf9417266767

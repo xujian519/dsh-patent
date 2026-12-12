@@ -19,7 +19,7 @@
 
 import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler } from '../../handler.ts'
-import { formatIsoDate, isMonthOnlyDate, parseDateFlexible } from '../../../evidence/date.ts'
+import { readStrictDateText } from '../../../evidence/date.ts'
 import { degraded } from './llm.ts'
 import { isRecord, resolveTrimmedKey } from './state-keys.ts'
 
@@ -130,12 +130,25 @@ function readDateField(record: Record<string, unknown>, key: string): DateResolu
   const raw = record[key]
   if (raw === undefined || raw === null) return { missing: true }
   if (typeof raw !== 'string') return { error: `${key} 必须是字符串` }
-  const text = raw.trim()
-  if (text === '') return { missing: true }
-  if (isMonthOnlyDate(text)) return { error: `${key} 仅精确到月，抵触申请判定需要具体日期：${text}` }
-  const date = parseDateFlexible(text)
-  if (date === null) return { error: `${key} 不是可识别的日期：${text}` }
-  return { date, text: formatIsoDate(date) }
+  if (raw.trim() === '') return { missing: true }
+  const resolved = readStrictDateText(raw, {
+    monthOnly: text => `${key} 仅精确到月，抵触申请判定需要具体日期：${text}`,
+    unparsable: text => `${key} 不是可识别的日期：${text}`,
+  })
+  return 'error' in resolved ? resolved : { date: resolved.date, text: resolved.text }
+}
+
+/**
+ * 读取需要精确到日的日期文本：月级与不可解析都按录入错误拒绝。
+ * @param raw - 已确认非空的日期文本。
+ * @param label - 报告用的日期名称（含状态键）。
+ * @returns 解析出的日期与 ISO 文本，或错误原因。
+ */
+function readExactDate(raw: string, label: string): { date: Date; text: string } | { error: string } {
+  return readStrictDateText(raw, {
+    monthOnly: text => `${label} 仅精确到月，抵触申请判定需要具体日期：${text}`,
+    unparsable: text => `${label} 无法解析：${text}`,
+  })
 }
 
 /**
@@ -153,24 +166,18 @@ function resolveTargetDate(
   const filing = readStateString(state, filingKey)
 
   if (reference !== undefined) {
-    if (isMonthOnlyDate(reference)) {
-      return { error: `目标时间基准（state.${referenceKey}）仅精确到月，抵触申请判定需要具体日期：${reference}` }
-    }
-    const date = parseDateFlexible(reference)
-    if (date === null) return { error: `目标时间基准（state.${referenceKey}）无法解析：${reference}` }
+    const resolved = readExactDate(reference, `目标时间基准（state.${referenceKey}）`)
+    if ('error' in resolved) return resolved
     const declared = readStateString(state, 'reference_basis')
     const basis =
       declared === 'priority-date' ? 'priority-date' : declared === 'filing-date' ? 'filing-date' : 'unspecified'
-    return { date, text: formatIsoDate(date), basis }
+    return { date: resolved.date, text: resolved.text, basis }
   }
 
   if (filing !== undefined) {
-    if (isMonthOnlyDate(filing)) {
-      return { error: `目标申请日（state.${filingKey}）仅精确到月，抵触申请判定需要具体日期：${filing}` }
-    }
-    const date = parseDateFlexible(filing)
-    if (date === null) return { error: `目标申请日（state.${filingKey}）无法解析：${filing}` }
-    return { date, text: formatIsoDate(date), basis: 'filing-date' }
+    const resolved = readExactDate(filing, `目标申请日（state.${filingKey}）`)
+    if ('error' in resolved) return resolved
+    return { date: resolved.date, text: resolved.text, basis: 'filing-date' }
   }
 
   return { error: `缺少目标申请日/优先权日（state.${referenceKey} 或 state.${filingKey}）` }

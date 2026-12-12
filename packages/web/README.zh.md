@@ -31,7 +31,6 @@ kind: "package-group"
 | [`web-deepseek-api/`](web-deepseek-api/README.zh.md) | 通过 DeepSeek Search 与 Fetch API 搜索和抓取网页 | 注册到 `ctx.web` |
 | [`web-fetch-http/`](web-fetch-http/README.zh.md) | 匿名抓取 HTTP(S) 页面 | 注册到 `ctx.web` |
 | [`tool-web/`](tool-web/README.zh.md) | 向模型公开 `web_search` 与 `web_fetch` | 注册到 `ctx.tools` |
-| [`synapse/`](synapse/README.zh.md) | Synapse 会话地图的宿主半侧：`/synapse` 画布页面与它背后的投影存储 | 消费 `ctx.webServer` |
 
 -----
 

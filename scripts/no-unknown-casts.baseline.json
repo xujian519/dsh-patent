@@ -672,14 +672,6 @@
   "packages/client/ui-theme/tests/theme.client.spec.ts": {
     "6adc289cf963470891b9b4aea9e09db4c98d96d09a245bf41bf679f8f608ba49": 1
   },
-  "packages/client/ui-todo-board/tests/apply.client.spec.ts": {
-    "20840a0becb9c65f67fa8d57c493bab8f6749bbc2ed7f3da688e5d2de7fe35da": 1,
-    "20aef86dc83bde04df53f869e746c5f0dbdbd5abb4d6cf75a96e5649b7c947c6": 1
-  },
-  "packages/client/ui-todo-board/tests/board-view.client.spec.tsx": {
-    "13e368cdcf2e3bab848e6657c172e1f522465c1b62f5fb7ad289cbad6406d099": 1,
-    "1787906677184e3e7415232047e39935305fc00ecb60a8e0e67bd3ffe88fc9b8": 1
-  },
   "packages/client/ui-tool/tests/image-card.client.spec.tsx": {
     "1a5ae4c2528dae3d43a3decbe30410647b6e60104341e070fd4de2c6a668a607": 1,
     "7266b2c682605ac318dad266d9371b6061a73746beac20f2fd94e9391eca5d4a": 1,
@@ -2143,33 +2135,6 @@
   },
   "packages/util/value/tests/value.spec.ts": {
     "7fe58280287ff63d40e979e72329f975e11015a95e9a8eec207a5a78748d3c89": 1
-  },
-  "packages/web/synapse/src/index.ts": {
-    "3731644758b2a2bcc522000c131faf6cb3654e9f19e01c27e29dd7a033f2849e": 1
-  },
-  "packages/web/synapse/src/projection.ts": {
-    "a7d8cc8d42e37ad5cc4882241492ac572ed8163c7fb8663180e893c7178e906f": 3
-  },
-  "packages/web/synapse/tests/apply.spec.ts": {
-    "b31f87aefce9c2a00124244d9a4296e7c77335a9ab7357118f2f97a3624c25ef": 1,
-    "ba91fe85cfd8381a31febb9f6845b3d77a3a78bdcce4923a85cf4b7784be83e7": 1,
-    "d3b6dad64b3538d5889bda2b5951b807880cbe039d6128f64c63afc7971b2a42": 1
-  },
-  "packages/web/synapse/tests/assets.spec.ts": {
-    "fdbd843bccc38b95f572f49587aacc29b9b0c67390d922ab5404a5935c747487": 3
-  },
-  "packages/web/synapse/tests/canvas-bridge.client.spec.ts": {
-    "2e78263d16d54ccfd8d322bcdf1bf738bd8134e15c24063ece9a1d1b52f4ebd9": 1,
-    "a3faad0dab539e033225ea6d43cd221fc0d3ee8381ac67b381b553c133f40cfe": 1
-  },
-  "packages/web/synapse/tests/projection.spec.ts": {
-    "cd9f9495a542d1a2e95861522147227235aa9be0c204a1b9c15e1f063042f260": 1,
-    "d31401c1c0033273a5717089516f2a534a6559c65556d3d40a52061dfb1fd6b9": 1
-  },
-  "packages/web/synapse/tests/store.spec.ts": {
-    "2b288b0f2cde5f2791caa5dc06c48999c5a5fda66b46ecd9a96c0edda4ec4a05": 1,
-    "7ea02e22e9a84f1ed112a4d83318b1fd99d6dc6e72ff3a5d8589f4a7c2cec8d0": 1,
-    "a85331ca8d53aba4570b3d763c604a2bcb7c8c66e9d09a38843ca66eff4d59b5": 1
   },
   "packages/workflow/tool-workflow/tests/tool-workflow.spec.ts": {
     "061944ebda38f8da144d88cfa668e6336efc68c33441a9fe3215d8c001124526": 2

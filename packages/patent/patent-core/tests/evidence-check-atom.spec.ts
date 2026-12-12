@@ -614,6 +614,17 @@ describe('evidence-check atom', () => {
     expect(String(month._error)).toContain('仅精确到月')
   })
 
+  it('截止日为空串时按未提供处理，回退到申请日', async () => {
+    const out = await handler.execute({
+      state: stateWith([priorArt({ publicationDate: '2024-04-01' })], {
+        reference_date: '',
+        filing_date: '2024-05-01',
+      }),
+    })
+    expect(out.evidence_check_passed).toBe(true)
+    expect(out.evidence_check_report).toContain('申请日')
+  })
+
   it('申请日或优先权日类型错误 → 降级', async () => {
     const filing = await handler.execute({
       state: stateWith([], { reference_date: undefined, filing_date: 20240601 }),

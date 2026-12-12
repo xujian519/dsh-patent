@@ -39,11 +39,11 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`office-frame-forwarding-bundle`](office-frame-forwarding-bundle/README.md) | Optional Desktop native read-only Office preview | — |
 | [`client-ui-office-frame-forwarding`](client-ui-office-frame-forwarding/README.md) | Authorized native read-only Office viewing | `ctx.officePreview` |
 | [`frame-forwarding`](frame-forwarding/README.md) | Native frame forwarding for Host plugins through Desktop shared textures | `ctx.frameForwarding` |
+| [`app-cast`](app-cast/README.md) | Preview the application window selected by a Session's Agent through Desktop shared textures | — |
 | [`tool-session-query`](tool-session-query/README.md) | Workspace-authorized model session search, trace, and event reads | — |
 | [`video-mode`](video-mode/README.md) | Video production: media provider seam, project and EDL contracts, generation/assembly/delivery tools, synthetic, local ComfyUI, cloud MiniMax-H3, and SiliconFlow Wan2.2 providers | `ctx.media` |
 | [`video-bundle`](video-bundle/README.md) | Optional bundle composing the video preset, its production skills, the media tools, and the Web Video studio | — |
 | [`session-search`](session-search/README.md) | Optional experimental global session search tools | — |
-| [`deepseek-chat-import`](deepseek-chat-import/README.md) | Optional upload of DeepSeek website chat exports as Sessions in a chosen Workspace | `ctx.deepseekChatImport` |
 | [`session-auto-resume`](session-auto-resume/README.md) | Optional resumption of the Sessions a Host restart interrupted, with a Web recovery card | `ctx.sessionAutoResume` |
 | [`ralph-bundle`](ralph-bundle/README.md) | Optional repeated delegation with an isolated workflow engine | — |
 | [`terminal-bundle`](terminal-bundle/README.md) | Optional global persistent terminal tools | — |
@@ -80,6 +80,8 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`read-aloud-bundle`](read-aloud-bundle/README.md) | Default-disabled optional read-aloud composition | — |
 | [`client-ui-stats`](client-ui-stats/README.md) | Per-turn and per-step context, timing, cache, and tool cost for Web | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.md) | `/side` forks the conversation into a side conversation in the right Sidebar | — |
+| [`client-ui-rewind`](client-ui-rewind/README.md) | Retract a sent message: continue from before it in a new Session that takes the current one's place | `ctx.rewind` |
+| [`client-ui-exec-host`](client-ui-exec-host/README.md) | Run a Session's tool calls on one registered execution host, in a directory chosen while starting the Session | `ctx.execHostOption` |
 | [`auto-review`](auto-review/README.md) | Explicit Web layer for same-model review before each native or PTC inner tool call | — |
 | [`subagent-oar`](subagent-oar/README.md) | Run standalone external coding-agent tasks through OAR | `ctx.subagents` |
 | [`tool-subagent-oar`](tool-subagent-oar/README.md) | Select a configured external agent for each delegated task | `ctx.tools` |
@@ -89,6 +91,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [macOS CUA](cua-macos/README.md) | Swift native execution and platform preparation. | `ctx.computerUse` |
 | [Windows CUA](cua-windows/README.md) | Native application and window operations through Windows UI Automation. | `ctx.computerUse` |
 | [`cua-bundle`](cua-bundle/README.md) | Optional Computer Use switch for PTC sessions | — |
+| [`cua-animations`](cua-animations/README.md) | Border and virtual pointer that Computer Use draws on the windows it operates | — |
 | [`cua-mcp`](cua-mcp/README.md) | Computer Use as an MCP stdio server for external agent harnesses, served by the `cua-mcp` profile | — |
 | [`timeline`](timeline/README.md) | Task trees, progress bars, and interval reports for the current session | `ctx.timeline` |
 | [`computer-use-cua-driver-mcp`](computer-use-cua-driver-mcp/README.md) | Use an installed Cua Driver through MCP | `ctx.computerUse` |
@@ -99,6 +102,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`browser-use-runtime`](browser-use-runtime/README.md) | Session-owned browser resources shared by experimental providers | — |
 | [`inspector`](inspector/README.md) | Cross-realm CDP hub for Host debugging, Client Runtime inspection, network capture, and Cordis trees | `ctx.inspector` |
 | [`session-inspector`](session-inspector/README.md) | Sidebar tables for raw Session logs and Chat nodes | — |
+| [`client-ui-slot-inspector`](client-ui-slot-inspector/README.md) | Developer tools tab for the live Slot tree and page bound highlights | — |
 | [`inspector-profile`](inspector-profile/README.md) | Optional Web bundle for Session log and Chat node inspection | — |
 | [`im`](im/README.md) | IM message admission, hosted sessions, the shared default session, and `im_*` tools | `ctx.im` |
 | [`im-session-commands`](im-session-commands/README.md) | IM chat slash commands | — |
@@ -113,12 +117,11 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`webworker-runtime`](webworker-runtime/README.md) | Runs the harness plugin tree inside a dedicated browser worker | library and worker entry — no ctx key |
 | [`worktree`](worktree/README.md) | Creates a named Git worktree and changes the calling Session directory | `ctx.worktrees` |
 | [`sandbox-policy-git`](sandbox-policy-git/README.md) | Grants a Session in a linked worktree write access to its repository's Git directory | — |
-| [`environment-local`](environment-local/README.md) | Contributes a managed local execution process | registers on `ctx.environments` |
-| [`environment-ssh-config`](environment-ssh-config/README.md) | Contributes concrete OpenSSH aliases through the SSH provider | registers on `ctx.environments` |
-| [`environment`](environment/README.md) | Runs tool-owned functions in a daemon on another machine, with calls back to host handlers | `ctx.environments` |
-| [`environment-ssh`](environment-ssh/README.md) | Reaches the execution environment daemon over OpenSSH with strict host-key checking | registers on `ctx.environments` |
-| [`client-ui-environment`](client-ui-environment/README.md) | New Session option and Session panel row for choosing the execution environment and directory of the Session's tool calls | — |
-| [`tool-environment`](tool-environment/README.md) | Records the Session's environment selection and routes supported tool calls there in switch, parameter, or prefix style | `ctx.toolEnvironments` |
+| [`exec-host-local`](exec-host-local/README.md) | Contributes a managed local execution process | registers on `ctx.execHosts` |
+| [`exec-host-ssh-config`](exec-host-ssh-config/README.md) | Contributes concrete OpenSSH aliases through the SSH provider | registers on `ctx.execHosts` |
+| [`exec-host`](exec-host/README.md) | Runs tool-owned functions in a daemon on another machine, with calls back to host handlers | `ctx.execHosts` |
+| [`exec-host-ssh`](exec-host-ssh/README.md) | Reaches the execution host daemon over OpenSSH with strict host-key checking | registers on `ctx.execHosts` |
+| [`tool-exec-host`](tool-exec-host/README.md) | Let the model switch the host that its tool calls run on among registered execution hosts | `ctx.tools` |
 | [`forge`](forge/README.md) | Code host provider registry with shared change request polling | `ctx.forge` |
 | [`forge-github`](forge-github/README.md) | GitHub provider that reads pull requests through the host GitHub CLI | registers a provider on `ctx.forge` |
 | [`forge-gitlab`](forge-gitlab/README.md) | GitLab provider that reads and writes merge requests through the host GitLab CLI | registers a provider on `ctx.forge` |
@@ -138,7 +141,7 @@ Promotion requires a named product role, documented public behavior and limitati
 - [Browser use](../../docs/subsystems/browser-use.md) — browser provider choices and Session ownership.
 - [Agent Teams subsystem](../../docs/subsystems/agent-team.md) — durable Team types and the `ctx.agentTeams` service API.
 - [Experimental subtree rules](AGENTS.md) — what experimental status does and does not relax.
-- [Execution environment subsystem](../../docs/subsystems/environment.md) — tool functions run in a remote daemon with host handler calls.
+- [Execution host subsystem](../../docs/subsystems/exec-host.md) — tool functions run in a remote daemon with host handler calls.
 
 -----
 

@@ -5,6 +5,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { AnonymousEntries, NamedEntries, ScopedLayers, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer, Scoped } from '@deepseek-ai/dsh-scope'
@@ -353,13 +354,16 @@ export interface Config {
   /**
    * Deployment-wide persona prefix template before first-party guidance. A section
    * named {@link PERSONA_PREFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value: a configuration update keeps the plugin mounted and
+   * reaches a Session as an ordinary section update. Defaults to empty.
    */
-  personaPrefix?: string
+  personaPrefix: Volatile<string>
   /**
    * Persona suffix template after first-party guidance. A section named
-   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict. Defaults to empty.
+   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value, as for {@link Config.personaPrefix}. Defaults to empty.
    */
-  personaSuffix?: string
+  personaSuffix: Volatile<string>
   /**
    * Model-facing tool names in order, with {@link TOOL_ORDER_REST} exactly once.
    * Invalid fields fail at load. At assembly each listed name must be offered
@@ -519,11 +523,11 @@ class PromptLayer implements ScopeLayer {
 /** Registry service for the prompt inputs assembled before each model step. */
 export class SystemPrompt extends Service {
   static inject = ['sessionProjections']
-  static Config: z<Config> = z.object({
+  static Config = z.object({
     includeHarnessIdentity: z.boolean().default(true),
     includeRuntimeContext: z.boolean().default(true),
-    personaPrefix: z.string().default(''),
-    personaSuffix: z.string().default(''),
+    personaPrefix: z.string().default('').volatile(),
+    personaSuffix: z.string().default('').volatile(),
     // Preserve omission because an explicit empty order lacks the rest marker.
     toolOrder: z.array(z.string()).default(undefined as unknown as string[]),
   })
@@ -533,8 +537,8 @@ export class SystemPrompt extends Service {
     () => { this.ctx.emit('system-prompt/change') },
   )
   private readonly toolOrder: string[] | undefined
-  /** The configured deployment persona templates; feed the cache config fingerprint. */
-  private readonly persona: string
+  /** The configured deployment persona templates, read live; feed the cache config fingerprint. */
+  private readonly persona: () => string
   /** Orders disposals without retaining dead registrations in the shared registry. */
   private readonly retirementOrder = { next: 0 }
   /** Visible owners captured per Session, including disposed definitions awaiting admission. */
@@ -545,7 +549,7 @@ export class SystemPrompt extends Service {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'systemPrompt')
     this.toolOrder = validateToolOrder(config.toolOrder)
-    this.persona = `${config.personaPrefix ?? ''}\n${config.personaSuffix ?? ''}`
+    this.persona = () => `${config.personaPrefix.get()}\n${config.personaSuffix.get()}`
     // Keep harness-owned openers independent of the selected loop plugin.
     if (config.includeHarnessIdentity ?? true) {
       this.section({
@@ -557,13 +561,16 @@ export class SystemPrompt extends Service {
     this.section({
       name: PERSONA_PREFIX_SECTION,
       order: this.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'),
-      // The fallback narrows the optional input type; the schema already defaults it.
-      text: config.personaPrefix ?? '',
+      // Live text, but the cache key's config fingerprint is derived from it:
+      // a changed persona misses the key instead of serving a stale prefix.
+      stable: true,
+      text: () => config.personaPrefix.get(),
     })
     this.section({
       name: PERSONA_SUFFIX_SECTION,
       order: this.getSectionOrder('DEPLOYMENT_PERSONA_SUFFIX'),
-      text: config.personaSuffix ?? '',
+      stable: true,
+      text: () => config.personaSuffix.get(),
     })
     if (!(config.includeRuntimeContext ?? true)) this.suppressRuntimeContext()
   }
@@ -835,7 +842,7 @@ export class SystemPrompt extends Service {
             fingerprint: typeof section.text === 'string' ? section.text : providerIdOf(section.text),
           })),
         ),
-        configFingerprint: configFingerprintOf(this.persona),
+        configFingerprint: configFingerprintOf(this.persona()),
       }
       cacheKey = key
       let cached: CachedPromptSection[] | undefined

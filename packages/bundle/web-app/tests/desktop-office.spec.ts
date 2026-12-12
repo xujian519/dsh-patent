@@ -58,7 +58,7 @@ it('mounts the Office tools in every preset that can load the host Office skills
   const presets = readdirSync(fileURLToPath(new URL('../presets/', import.meta.url)))
     .filter(file => file.endsWith('.patch.yml'))
     .map(file => file.replace(/\.patch\.yml$/u, ''))
-    .filter(preset => preset !== 'minimal')
+    .filter(preset => presetPlugins(preset).some(row => row.id === 'tool-skill'))
   expect(presets.length).toBeGreaterThan(1)
   for (const preset of presets) {
     expect(office(preset)).toEqual(['@deepseek-ai/dsh-tool-document'])

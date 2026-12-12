@@ -12,6 +12,7 @@ import { WRITING_PATTERNS_SECTION_NAME } from '../src/prompt.ts'
 import type { QueryWritingPatternsOutput } from '../src/tool/query-writing-patterns.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 let root: string | undefined
 
@@ -22,6 +23,7 @@ afterEach(async () => {
 
 async function install(config: Record<string, unknown> = {}) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -88,6 +90,7 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
 
   it('uses its built-in defaults when a direct caller supplies no optional config', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -168,6 +171,7 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
 
   it('fails loud at load when the configured corpus directory has no asset', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

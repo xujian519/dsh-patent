@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
 import { memoryContext } from './context.ts'
-import { createDetachedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fixtureLive, fixturePrepared, fixtureRestored, fixtureSession } from './fixtures.ts'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -1575,7 +1575,7 @@ describe('SessionStore', () => {
     })
   })
 
-  it('attaches a side origin from meta to the header', async () => {
+  it('attaches a side or rewind origin from meta to the header', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
@@ -1583,6 +1583,8 @@ describe('SessionStore', () => {
     const session = (await fixtureLive(ctx, brandString<SessionId>('side-child'), { meta: { origin: 'side' } }))
     expect(session.header).toMatchObject({ id: 'side-child', origin: 'side' })
     expect(session.header.parentSession).toBeUndefined()
+    const rewound = await fixtureLive(ctx, brandString<SessionId>('rewind-child'), { meta: { origin: 'rewind', parentSession: brandString<SessionId>('source') } })
+    expect(rewound.header).toMatchObject({ id: 'rewind-child', origin: 'rewind', parentSession: 'source' })
   })
 
   it('rejects non-JSON and invalid scalar session metadata', async () => {
@@ -1599,7 +1601,7 @@ describe('SessionStore', () => {
       { meta: { createdAt: -1 }, error: /header createdAt must be a non-negative safe integer/ },
       { meta: { createdAt: Number.MAX_SAFE_INTEGER + 1 }, error: /header createdAt must be a non-negative safe integer/ },
       { meta: { isSeeded: 'yes' }, error: /isSeeded must be a boolean/ },
-      { meta: { origin: 'fork' }, error: /origin must be "subagent" or "side"/ },
+      { meta: { origin: 'fork' }, error: /origin must be "subagent", "side", or "rewind"/ },
       { meta: { delegationDepth: '1' }, error: /delegationDepth must be a non-negative safe integer/ },
       { meta: { delegationDepth: 0.5 }, error: /delegationDepth must be a non-negative safe integer/ },
       { meta: { delegationDepth: -1 }, error: /delegationDepth must be a non-negative safe integer/ },
@@ -1690,7 +1692,7 @@ describe('SessionStore', () => {
     const disposed: SessionInterface[] = []
     ctx.on('session/disposed', (session) => { disposed.push(session) })
 
-    const session = createDetachedSession(brandString<SessionId>('detach-then-throw'))
+    const session = createDetachedSessionSync(brandString<SessionId>('detach-then-throw'))
     const detach = ctx.sessions.enter(session)
     ctx.on('session/created', () => {
       detach()

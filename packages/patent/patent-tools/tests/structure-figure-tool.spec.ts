@@ -20,6 +20,7 @@ import { structureAssembly } from '../src/tool/structure-render.ts'
 import type { GenerateStructureFigureInput } from '../src/tool/generate-structure-figure.ts'
 import type { FigureIndexEntry } from '../src/figure/index-store.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * generate_structure_figure 工具规格：mock 渲染器（不依赖 FreeCAD），验证门禁、
@@ -31,6 +32,7 @@ const exec = { signal } as never
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

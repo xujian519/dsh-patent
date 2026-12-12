@@ -12,6 +12,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { loadLegalLawBaselines } from '@deepseek-ai/dsh-legal-law'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   blockingCitationDecisions,
   citationGateBlocking,
@@ -50,6 +51,7 @@ function documentTool() {
 
 async function mount(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -170,6 +172,7 @@ describe('交付物引用门禁', () => {
 
   it('声明与工具入参不一致时拒绝调用，而不是静默放行', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -192,6 +195,7 @@ describe('交付物引用门禁', () => {
 
   it('未声明门禁时不核验制品文本', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -204,6 +208,7 @@ describe('交付物引用门禁', () => {
 
   it('加载期把与工具入参不一致的声明记成告警', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

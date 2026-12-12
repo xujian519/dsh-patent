@@ -4,10 +4,10 @@
 // -> resume flow and the patent/* session events on the real session log.
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import {
@@ -32,8 +32,8 @@ globalAtomRegistry.register({
   outputSchema: ['legal_gaps_report'],
 })
 
-function makeAgent(id: string): { session: ReturnType<typeof createDetachedSession> } {
-  const session = createDetachedSession(SessionId(id))
+function makeAgent(id: string): { session: Session } {
+  const session = createDetachedSessionSync(SessionId(id))
   session.append('turn/start', { turn: 1 })
   return { session }
 }
@@ -55,6 +55,7 @@ describe('PatentWorkflow service', () => {
   it('drives a plantask run through approval_pending -> approve -> resume', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService)
     await ctx.plugin(PatentWorkflow)
@@ -83,6 +84,7 @@ describe('PatentWorkflow service', () => {
   it('fails closed (replanning) when no approval answerer is composed', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService)
     await ctx.plugin(PatentWorkflow)
@@ -104,6 +106,7 @@ describe('PatentWorkflow service', () => {
   it('supports an out-of-band approve/reject decision entry', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService)
     await ctx.plugin(PatentWorkflow)
@@ -348,6 +351,7 @@ describe('PatentWorkflow service', () => {
   it('rejects an empty plan before asking for approval, leaving the caseId usable', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ApprovalService)
     await ctx.plugin(PatentWorkflow)

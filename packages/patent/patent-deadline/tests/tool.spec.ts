@@ -8,11 +8,13 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { loadWorkCalendar, WorkCalendar } from '../src/work-calendar.ts'
 import { createPatentDeadlinesTool, type PatentDeadlinesOutput } from '../src/tool/patent-deadlines.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const FIXED_TODAY = { year: 2026, month: 9, day: 20 }
 
 async function host(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -307,6 +309,7 @@ describe('patent_deadlines tool', () => {
 
   it('reads today from the default zone when no clock is injected', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -351,6 +354,7 @@ describe('patent_deadlines tool', () => {
 
   it('propagates an unexpected calendar failure as a tool error', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

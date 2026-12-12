@@ -30,6 +30,7 @@ import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figu
 import { createAddPatentFigureReferencesTool } from '../src/tool/add-patent-figure-references.ts'
 import { validateSpecification } from '../src/tool/validate-specification.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -136,6 +137,7 @@ function resultText(result: { content: { type: string; text?: string }[] }): str
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

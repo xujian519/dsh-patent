@@ -1,7 +1,7 @@
 // Replay consistency: write a run to disk, replay its session log, and prove
 // the evidence ledger and legal-gaps report survive the round trip unchanged.
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -63,7 +63,7 @@ describe('patent workflow replay consistency', () => {
     temporaryDirectories.push(dir)
     await ctx.plugin(PatentWorkflow)
     try {
-      const session = createDetachedSession(SessionId('replay-consistency-write'))
+      const session = createDetachedSessionSync(SessionId('replay-consistency-write'))
       session.append('turn/start', { turn: 1 })
       const store = new JsonFileWorkflowRunStore(dir)
 
@@ -85,7 +85,7 @@ describe('patent workflow replay consistency', () => {
 
       const recordedEvents = session.snapshotEvents()
       const replayedEvents = JSON.parse(JSON.stringify(recordedEvents)) as readonly SessionEvent[]
-      const replayed = createDetachedSession(SessionId('replay-consistency-read'), replayedEvents)
+      const replayed = createDetachedSessionSync(SessionId('replay-consistency-read'), replayedEvents)
       // A seeded Session appends its own end-seed marker after the borrowed prefix.
       expect(replayed.snapshotEvents().slice(0, recordedEvents.length).map(event => event.type))
         .toEqual(recordedEvents.map(event => event.type))

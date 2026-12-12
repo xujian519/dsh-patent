@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { SessionId, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionLogOffset, SessionMessageProjection } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   FAILURE_PATTERNS_PROJECTION_KEY,
   extractText,
@@ -25,12 +25,8 @@ function createTestSession(
   inheritedEventCount?: SessionLogOffset,
   projections?: readonly SessionMessageProjection[],
 ): Session {
-  const resolved = header ?? buildSessionHeader(id)
-  const log = checkSessionLog(id, resolved, seed, inheritedEventCount, 'snapshot')
-  return Session.fromData(new ArraySessionData(log), {
-    mode: 'create',
-    ...projections === undefined ? {} : { projections },
-  })
+  // This fixture has no historical end-seed boundary: an empty seed stays empty.
+  return createDetachedSessionSync(id, seed.length === 0 ? undefined : seed, header, inheritedEventCount, projections)
 }
 
 

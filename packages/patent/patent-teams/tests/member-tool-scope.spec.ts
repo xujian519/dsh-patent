@@ -14,12 +14,14 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MEMBER_DENIED_TOOLS, memberToolAllowList, spawnMember } from '../src/members.ts'
 import type { TeamMember, TeamState } from '../src/types.ts'
 
 /** Mount the real registry so `restrict()` validates against real layers. */
 async function mount(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
@@ -106,7 +108,7 @@ async function bootLayers(cnlaw = true): Promise<{
     getProvider: () => ({
       name: 'spawn',
       capabilities: { persona: true, toolFilter: true },
-      prepareContinuable: () => undefined,
+      continuable: true,
     }),
     list: () => ['spawn'],
     startActivation: async (spec: { toolFilter: { allow?: string[]; deny: string[] } }) => {

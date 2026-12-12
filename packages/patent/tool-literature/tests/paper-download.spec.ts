@@ -13,6 +13,7 @@ import type { Connector } from '../src/protocol/types.ts'
 import { ConnectorRegistry } from '../src/runtime/connector-registry.ts'
 import { createPaperDownloadTool } from '../src/tool/paper-download.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -85,6 +86,7 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   const outputDir = (args as { outputDir?: string }).outputDir
   const cwd = deps.cwd ?? outputDir
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -608,6 +610,7 @@ describe('paper_download', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

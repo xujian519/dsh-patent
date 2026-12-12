@@ -152,6 +152,8 @@ async function bootWeb(
     // supplies only its in-process registries so Host services still prove
     // their shipped dependency graph without binding a port.
     { id: 'connection', disabled: true },
+    // Device Hub requires the real Connection's owner Peer.
+    { id: 'device-hub', disabled: true },
     // Export owns a Connection Fetch route, so this Host-only composition
     // disables it with the transport service above.
     { id: 'session-log-download', disabled: true },
@@ -279,7 +281,7 @@ describe('the shipped Web composition', () => {
     try {
       // A subset assertion: `tasks`, `goal`, and the rest register into the
       // same process-wide table, and this is about the meter's three units.
-      expect(Object.keys(projections.snapshot(handle.agent.session).values))
+      expect(Object.keys(projections.getProjections(handle.agent.session).values))
         .toEqual(expect.arrayContaining(['contextBreakdown', 'contextPressure', 'tokenUsage']))
     } finally {
       await handle.dispose()
@@ -290,7 +292,7 @@ describe('the shipped Web composition', () => {
     const listed = await ctx.agentPresets.list()
 
     expect(listed.map(preset => preset.id).sort())
-      .toEqual(['cordis', 'document', 'legal', 'minimal', 'patent', 'patent-flow', 'ptc', 'standard'])
+      .toEqual(['chat', 'cordis', 'document', 'legal', 'minimal', 'patent', 'patent-flow', 'ptc', 'standard'])
     expect(listed.every(preset => !('path' in preset))).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })
@@ -1319,7 +1321,7 @@ describe('a switch survives the session', () => {
 
       // The header keeps the creation fact; the log carries what it runs.
       expect(handle.agent.session.header.agentPreset).toBe('standard')
-      expect(ctx.sessionProjections.checkpoint(handle.agent.session).agentPreset?.val).toBe('minimal')
+      expect(handle.agent.session.readonlyView().getState('agentPreset')?.value).toBe('minimal')
     } finally {
       await handle.dispose()
     }
@@ -1370,7 +1372,7 @@ describe('a delegated child', () => {
     // Exactly what an in-process subagent driver's creation window does.
     const child = await parent.agent.ctx.agents.create({
       sessionId: brandString<SessionId>(`preset-child-${seeded}`),
-      meta: childSessionMeta(parent.agent, 1, seeded),
+      meta: { ...childSessionMeta(parent.agent, 1), isSeeded: seeded },
       ...(seeded ? { seed: [], inheritedEventCount: SessionLogOffset(0) } : {}),
       setup: (agentCtx) => {
         return applyChildComposition(agentCtx, parent.agent, {})
@@ -1414,7 +1416,7 @@ describe('a delegated child', () => {
     await ctx.agentPresets.recompose(parent.agent.ctx, 'minimal')
     const child = await parent.agent.ctx.agents.create({
       sessionId: brandString<SessionId>('preset-child-switch'),
-      meta: childSessionMeta(parent.agent, 1, false),
+      meta: childSessionMeta(parent.agent, 1),
       setup: (agentCtx) => {
         return applyChildComposition(agentCtx, parent.agent, {})
       },

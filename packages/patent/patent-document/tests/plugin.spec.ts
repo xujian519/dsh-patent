@@ -5,6 +5,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '@deepseek-ai/dsh-patent-document'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fakeSubprocess, successHandle } from './helpers.ts'
 
 describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
@@ -30,6 +31,7 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
 
   it('registers render_patent_document through the plugin and unregisters it on dispose (HMR-safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -43,6 +45,7 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
 
   it('applies an explicit chromePath while outputRoot stays unset', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

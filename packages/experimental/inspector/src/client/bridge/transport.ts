@@ -68,6 +68,7 @@ export class ClientInspectorSource extends InspectorSourceConnection {
     label = document.title || 'Client',
     private readonly sourceCatalog: ClientSourceCatalog | undefined = discoverInspectorClientSourceCatalog(),
     realmSource = new ClientRealmSource(label),
+    private readonly disconnected: () => void = () => {},
   ) {
     super()
     this.realmSource = realmSource
@@ -250,6 +251,7 @@ export class ClientInspectorSource extends InspectorSourceConnection {
       this.runtime.reset()
       this.queries.disconnect('Inspector Client source disconnected')
       this.lifecycle.reconnect(() => { this.connect() })
+      this.disconnected()
     })
     socket.addEventListener('error', () => {
       // `close` owns reconnection and keeps one timer.

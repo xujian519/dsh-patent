@@ -18,6 +18,7 @@ import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import VideoMode, {
   MediaRuntime,
   buildFfmpegArgs,
@@ -49,6 +50,7 @@ beforeEach(async () => {
   originalCwd = process.cwd()
   process.chdir(root)
   ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry).await()
   await ctx.plugin(SystemPrompt).await()
   await ctx.plugin(ToolsService).await()

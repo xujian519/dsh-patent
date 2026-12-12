@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -106,6 +107,7 @@ async function boot(
   await writeFile(configPath, yml)
 
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   context = ctx
   const workspaceKey: string = 'sandboxPolicy'
   ctx.provide(workspaceKey, { workspaceRoot: root })

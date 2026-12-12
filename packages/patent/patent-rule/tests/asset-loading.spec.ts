@@ -6,9 +6,11 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { loadPatentComplianceRuleSet, resolveRuleAsset } from '@deepseek-ai/dsh-patent-rule'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -50,6 +52,7 @@ describe('Config validation', () => {
 
   it('rejects a non-array gateToolNames at load', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

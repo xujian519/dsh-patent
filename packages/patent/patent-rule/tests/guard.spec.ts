@@ -16,6 +16,7 @@ import {
   patentAssetDir,
 } from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -100,6 +101,7 @@ describe('EVI-011 evidence-compliance guards', () => {
 
   it('is monotonic deny: a pre-execute allow cannot override it', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

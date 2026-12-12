@@ -16,6 +16,7 @@ import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { contentHash, validateSpecDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 // 新 digest 观测的渲染函数不从插件入口导出（package-surface 规则），测试直接读模块。
 import { renderDeliveryDigestObservation } from '../src/runtime/delivery-gate.ts'
 
@@ -931,6 +932,7 @@ describe('Config.deliveryGate', () => {
 describe('tools/guard 交付前置门禁', () => {
   async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1205,6 +1207,7 @@ describe('tools/guard 交付前置门禁', () => {
 
   it('shadow 模式：digest 不符只观测不拒绝，日志点名投影', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1300,6 +1303,7 @@ describe('tools/guard 交付前置门禁', () => {
 
   it('空声明告警且该条不生效', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1314,6 +1318,7 @@ describe('tools/guard 交付前置门禁', () => {
 
   it('撤销贡献后门禁随之移除（HMR 安全）', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

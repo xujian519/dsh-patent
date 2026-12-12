@@ -2,3 +2,5 @@
 a971b280fc88580ff1a13ae653b15524ef443f17:scripts/verify-tech-debt-counters.ts:generic-api-key:205
 934abdbfe71e1f789a84dfc81431cf6f82a54c62:packages/experimental/liveshare/tests/tunnel-supervision-unit.spec.ts:generic-api-key:620
 6e94624bc97050750c89fc1f372cb8e957c3db35:packages/experimental/forge-gitlab/tests/description.spec.ts:generic-api-key:10
+ea5a7f87013cf7ab571d7ccbbc8afe38befc0b89:packages/host/device-hub/tests/apply.client.spec.ts:generic-api-key:233
+97231b6ea7363dfce70d2d9b813b4595a4cc61f4:packages/experimental/exec-host-ssh/tests/runtime-platform.spec.ts:generic-api-key:96

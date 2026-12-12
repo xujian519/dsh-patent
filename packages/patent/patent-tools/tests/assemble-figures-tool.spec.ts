@@ -12,6 +12,7 @@ import type { InkscapeExportSpec } from '../src/figure/inkscape-renderer.ts'
 import { createAssemblePatentFiguresTool } from '../src/tool/assemble-patent-figures.ts'
 import type { AssemblePatentFiguresDeps, AssemblePatentFiguresOutput } from '../src/tool/assemble-patent-figures.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -23,6 +24,7 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 /** 建一个只挂了拼版工具的运行时。 */
 async function ctxWith(cwd: string, deps: AssemblePatentFiguresDeps = {}): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -351,6 +353,7 @@ describe('assemble_patent_figures', () => {
     try {
       writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

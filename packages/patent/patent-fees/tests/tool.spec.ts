@@ -11,6 +11,7 @@ import { loadFeeTable } from '../src/fees.ts'
 import { createPatentFeesTool, type PatentFeesOutput } from '../src/tool/patent-fees.ts'
 import type { FeeTable } from '../src/types.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** The packaged index: amounts transcribed from the official fee standard. */
 const shipped = loadFeeTable()
@@ -64,6 +65,7 @@ const partlyTranscribed: FeeTable = (() => {
 
 async function host(table: FeeTable = shipped, policy: FeePolicy = DEFAULT_FEE_POLICY): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

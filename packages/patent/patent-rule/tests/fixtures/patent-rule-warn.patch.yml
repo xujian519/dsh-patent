@@ -6,13 +6,6 @@
 - id: headless-runner
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: patent-rule-warn-mock
-        model: patent-rule-warn-mock
-        cwd: !!js process.cwd()
 
 - id: session-persistence-jsonl
   config:
@@ -20,6 +13,14 @@
     compression: none
 
 - insert:
+    # Agents are created through ctx.agents; the fixture plugin owns the one root.
+    - id: patent-rule-warn-agent
+      name: '../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: patent-rule-warn-mock
+        model: patent-rule-warn-mock
+        cwd: !!js process.cwd()
+
     - id: patent-rule-warn-mock-llm
       name: './mock-llm.ts'
 

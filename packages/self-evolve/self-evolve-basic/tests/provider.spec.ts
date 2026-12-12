@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, SessionId, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEventInput, SessionEventType, SessionHeader, SessionLogOffset, SessionMessageProjection, SessionEvent } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellExecutor, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import {
   BasicSelfEvolveEngine,
@@ -29,18 +29,7 @@ function createTestSession(
   inheritedEventCount?: SessionLogOffset,
   projections?: readonly SessionMessageProjection[],
 ): Session {
-  const resolved = header ?? buildSessionHeader(id)
-  const log = checkSessionLog(id, resolved, seed, inheritedEventCount, 'snapshot')
-  const session = Session.fromData(new ArraySessionData(log), {
-    mode: 'create',
-    ...projections === undefined ? {} : { projections },
-  })
-  // Match Session.create: an explicit seed closes with the ordinary end-seed
-  // marker; an omitted seed appends no boundary.
-  if (seed !== undefined && session.snapshotEvents().at(-1)?.type !== 'session/end-seed') {
-    session.append('session/end-seed', {})
-  }
-  return session
+  return createDetachedSessionSync(id, seed, header, inheritedEventCount, projections)
 }
 
 
@@ -120,7 +109,7 @@ function agentFor(session: Session, runMaintenance?: SelfEvolveAgentContext['run
 function provideServices(ctx: Context, session: Session, parent?: unknown, systemPrompt?: unknown): void {
   ctx.provide('sessionProjections', {
     register: () => () => {},
-    snapshot: () => projectedState(session),
+    getProjections: () => projectedState(session),
   })
   ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
   ctx.provide('agents', { get: () => parent })
@@ -2034,7 +2023,7 @@ describe('mining and proposer gates', () => {
   it('readPatterns returns [] when the projection state is absent', async () => {
     const ctx = new Context()
     const session = sessionFactory()
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => ({ values: {} }) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => ({ values: {} }) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     ctx.provide('agents', { get: () => undefined })
     ctx.provide('skills', { register: () => () => {}, snapshot: async () => ({ skills: [], complete: true }) })
@@ -2402,7 +2391,7 @@ describe('applyCommit across candidate kinds', () => {
     const ctx = new Context()
     const session = sessionFactory()
     const skills: unknown[] = []
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     ctx.provide('agents', { get: () => undefined })
     ctx.provide('skills', { register: (skill: unknown) => { skills.push(skill) }, snapshot: async () => ({ skills: [], complete: true }) })
@@ -2421,7 +2410,7 @@ describe('applyCommit across candidate kinds', () => {
     const ctx = new Context()
     const session = sessionFactory()
     const writes: { target: unknown; content: string }[] = []
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     ctx.provide('agents', { get: () => undefined })
     ctx.provide('skills', { register: () => () => {}, snapshot: async () => ({ skills: [], complete: true }) })
@@ -2445,7 +2434,7 @@ describe('applyCommit across candidate kinds', () => {
     const ctx = new Context()
     const session = createTestSession(SessionId('cwd-session'), [], { version: SESSION_FORMAT_VERSION, id: SessionId('cwd-session'), createdAt: Date.now(), cwd: '/proj', isSeeded: false })
     const writes: { content: string }[] = []
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     ctx.provide('agents', { get: () => undefined })
     ctx.provide('skills', { register: () => () => {}, snapshot: async () => ({ skills: [], complete: true }) })
@@ -3030,7 +3019,7 @@ describe('workspace verifier (P1.9b)', () => {
     const ctx = new Context()
     const session = sessionAt(dir)
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => ({ values: {} }) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => ({ values: {} }) })
     ctx.provide('shell', fakeShell())
     return { ctx, session }
   }
@@ -3418,7 +3407,7 @@ describe('explicit request queue (P0-2)', () => {
   it('reads no projected patterns when the projection has not folded any', async () => {
     const ctx = new Context()
     const session = sessionWithBoom()
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => ({ values: {} }) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => ({ values: {} }) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     ctx.provide('agents', { get: () => undefined })
     ctx.provide('skills', { register: () => () => {}, snapshot: async () => ({ skills: [], complete: true }) })
@@ -3436,7 +3425,7 @@ function provideSkillCatalog(
   register: (input: { name: string }) => () => void = () => () => {},
   systemPrompt: unknown = { section: () => () => {} },
 ): void {
-  ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+  ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
   ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
   ctx.provide('agents', { get: () => undefined })
   ctx.provide('skills', { register, snapshot: async () => catalog })
@@ -3748,7 +3737,7 @@ describe('champion rollback and validation retry (P0-3/P0-4)', () => {
     const ctx = new Context()
     const session = sessionWithBoom()
     const agent = fakeAgent(session)
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     ctx.provide('agents', { get: () => agent })
     ctx.provide('skills', { register: () => () => {}, snapshot: async () => ({ skills: [], complete: true }) })
@@ -3949,7 +3938,7 @@ describe('champion rollback and validation retry (P0-3/P0-4)', () => {
       appendShellResult(session, 'c3', '[stderr]\nkaboom\n[exit code: 2]')
       appendShellResult(session, 'c4', '[stderr]\nkaboom\n[exit code: 2]')
       const agent = fakeAgent(session)
-      ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+      ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
       ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
       ctx.provide('agents', { get: () => agent })
       ctx.provide('skills', { register: () => () => {}, snapshot: async () => ({ skills: [], complete: true }) })
@@ -4071,7 +4060,7 @@ describe('workspace verifier degradation and engine edges (P0-2/P0-4/P1.9b)', ()
   function wsEnv(session: Session | undefined, route: (command: string) => ScriptedShellOutcome): Context {
     const ctx = new Context()
     ctx.provide('sessions', { get: (id: string) => (session !== undefined && id === session.id ? session : undefined) })
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => ({ values: {} }) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => ({ values: {} }) })
     ctx.provide('shell', scriptedShell(route))
     return ctx
   }
@@ -4461,7 +4450,7 @@ describe('workspace verifier degradation and engine edges (P0-2/P0-4/P1.9b)', ()
     const session = sessionFactory()
     const child = sessionFactory()
     const parent = { session, options: {} }
-    ctx.provide('sessionProjections', { register: () => () => {}, snapshot: () => projectedState(session) })
+    ctx.provide('sessionProjections', { register: () => () => {}, getProjections: () => projectedState(session) })
     ctx.provide('sessions', { get: (id: string) => (id === session.id ? session : undefined) })
     // The fork reports a child id the agent registry never saw; the replay then
     // cannot fold the child's session and must fail the gate on tool calls.
@@ -4586,7 +4575,7 @@ describe('workspace verifier degradation and engine edges (P0-2/P0-4/P1.9b)', ()
       )
       ctx.provide('sessionProjections', {
         register: () => () => {},
-        snapshot: (session: Session) => projectedState(session),
+        getProjections: (session: Session) => projectedState(session),
       })
       ctx.provide('sessions', { get: (id: string) => sessions.find(session => String(session.id) === id) })
       ctx.provide('agents', { get: (id: string) => agents.get(id) })

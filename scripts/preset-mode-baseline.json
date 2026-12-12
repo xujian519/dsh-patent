@@ -181,6 +181,9 @@
     },
     "standard.patch.yml": {
       "class": "utility"
+    },
+    "chat.patch.yml": {
+      "class": "utility"
     }
   }
 }

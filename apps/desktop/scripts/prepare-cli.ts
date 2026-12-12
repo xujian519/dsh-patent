@@ -29,11 +29,10 @@ function withProductName(template: string, productName: string): string {
  * @param platform - Target Desktop operating system.
  * @param productName - Packaged application name.
  */
-export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32', productName: string): void {
-  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
+export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux', productName: string): void {  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
   const command = join(destination, 'bin', name)
   mkdirSync(join(destination, 'bin'), { recursive: true })
   const template = readFileSync(join(import.meta.dirname, '..', 'cli', name), 'utf8')
   writeFileSync(command, withProductName(template, productName))
-  if (platform === 'darwin') chmodSync(command, 0o755)
+  if (platform !== 'win32') chmodSync(command, 0o755)
 }

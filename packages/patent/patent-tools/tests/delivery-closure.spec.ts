@@ -30,6 +30,7 @@ import type {
 import { createRenderPatentDocumentTool } from '@deepseek-ai/dsh-patent-document'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -118,6 +119,7 @@ type Mounted = { ctx: Context; dir: string }
 async function mount(): Promise<Mounted> {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-delivery-'))
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

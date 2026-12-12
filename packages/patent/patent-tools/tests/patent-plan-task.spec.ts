@@ -14,6 +14,7 @@ import {
   type PatentPlanTaskOutput,
 } from '../src/tool/patent-plan-task.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const exec = { signal: new AbortController().signal } as unknown as Parameters<ToolDefinition['execute']>[1]
 
@@ -134,6 +135,7 @@ describe('patent_plan_task', () => {
 
   it('transitions with tasks and feedback through the tool render', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -171,6 +173,7 @@ describe('patent_plan_task', () => {
 
   it('rejects plan steps on a transition instead of reporting a state change that synced nothing', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

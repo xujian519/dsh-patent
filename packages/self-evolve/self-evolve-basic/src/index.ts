@@ -880,7 +880,7 @@ export class BasicSelfEvolveEngine extends SelfEvolveEngine {
 
   async readPatterns(sessionId: string): Promise<FailurePattern[]> {
     const session = this.requireSession(sessionId)
-    const snapshot = this.ctx.sessionProjections.snapshot(session)
+    const snapshot = this.ctx.sessionProjections.getProjections(session)
     const state = snapshot.values[FAILURE_PATTERNS_PROJECTION_KEY] as { patterns?: Record<string, FailurePattern> } | undefined
     if (state === undefined || state.patterns === undefined) return []
     const sorted = Object.values(state.patterns).sort((a, b) => b.occurrences - a.occurrences)
@@ -920,7 +920,7 @@ export class BasicSelfEvolveEngine extends SelfEvolveEngine {
    */
   protected readProjectedPatterns(sessionId: string): FailurePattern[] {
     const session = this.requireSession(sessionId)
-    const snapshot = this.ctx.sessionProjections.snapshot(session)
+    const snapshot = this.ctx.sessionProjections.getProjections(session)
     const state = snapshot.values[FAILURE_PATTERNS_PROJECTION_KEY] as { patterns?: Record<string, FailurePattern> } | undefined
     if (state === undefined || state.patterns === undefined) return []
     return Object.values(state.patterns).sort((a, b) => b.occurrences - a.occurrences)

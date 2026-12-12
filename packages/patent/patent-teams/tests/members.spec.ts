@@ -4,7 +4,7 @@
 // ctx.subagents / ctx.llm / ctx.agents are stubbed with minimal fakes; the
 // durable team files live under real temp directories.
 import { Context } from '@deepseek-ai/cordis'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,7 +42,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 function fakeSession(id: string, cwd: string): Session {
-  return createDetachedSession(SessionId(id), [], {
+  return createDetachedSessionSync(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -351,7 +351,7 @@ describe('spawnMember', () => {
       capabilities: { persona: true, toolFilter: true },
       inheritsParentContext: false,
       start: async () => { throw new Error('unused') },
-      prepareContinuable: async () => ({}),
+      continuable: true,
       ...overrides,
     } as SubagentProvider
   }
@@ -508,7 +508,7 @@ describe('spawnMember', () => {
   it('fails loud when the provider lacks continuable support', async () => {
     const ctx = new Context()
     const p = provider()
-    delete (p as Partial<SubagentProvider>).prepareContinuable
+    Reflect.deleteProperty(p, 'continuable')
     ctx.provide('subagents', makeSubagentsStub({ getProvider: () => p }) as never)
     const member: TeamMember = { ...validMember, id: '' }
     await expect(spawnMember(ctx, config, { provider: 'p', model: 'm' }, makeCaptain('captain-1'), makeTeam(), member, 'state', new AbortController().signal))
@@ -651,7 +651,7 @@ describe('installRetiredMemberGuard', () => {
     const parent = makeCaptain('parent-1')
     const cwdless = {
       ...parent,
-      session: createDetachedSession(parent.id, [], {
+      session: createDetachedSessionSync(parent.id, [], {
         version: SESSION_FORMAT_VERSION,
         id: parent.id,
         createdAt: Date.now(),

@@ -38,7 +38,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'get_goal', 'glob', 'grep', 'im_history', 'im_members', 'im_read',
       'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file', 'interrupt_agent',
       'job_kill', 'job_list', 'job_output', 'knowledge_note_save', 'law_search', 'law_verify',
-      'legal_knowledge_search', 'legal_law_verify', 'list_agents', 'list_doc_templates', 'list_mcp_resource_templates', 'list_mcp_resources',
+      'legal_knowledge_search', 'legal_law_verify', 'list_agents', 'list_doc_templates', 'list_host', 'list_mcp_resource_templates', 'list_mcp_resources',
       'list_session', 'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'macos_app',
       'macos_clipboard_get', 'macos_clipboard_set', 'macos_notify', 'macos_open_path', 'macos_open_url', 'macos_speak',
       'market_plugin_preview', 'market_plugin_search', 'market_source_list', 'matter_log_append', 'media', 'paper_download',

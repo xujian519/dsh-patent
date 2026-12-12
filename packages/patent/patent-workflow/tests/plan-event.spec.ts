@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { compilePlan, type PlanSignal, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
 import PatentWorkflow from '@deepseek-ai/dsh-patent-workflow'
 import { appendPlanCompiledEvent } from '../src/plan/event.ts'
@@ -39,7 +39,7 @@ it('appendPlanCompiledEvent 无 agent 时静默返回', () => {
 })
 
 it('appendPlanCompiledEvent 以 ignorable 事件写入会话', () => {
-  const session = createDetachedSession(SessionId('plan-event'))
+  const session = createDetachedSessionSync(SessionId('plan-event'))
 
   appendPlanCompiledEvent({ session }, plan.selection, 'run-1')
 
@@ -50,7 +50,7 @@ it('appendPlanCompiledEvent 以 ignorable 事件写入会话', () => {
 
 it('服务方法把计划写入调用方会话', () => {
   const workflow = new PatentWorkflow(new Context())
-  const session = createDetachedSession(SessionId('plan-event-service'))
+  const session = createDetachedSessionSync(SessionId('plan-event-service'))
 
   workflow.appendPlanCompiledEvent({ session }, plan.selection)
 

@@ -31,6 +31,7 @@ import {
   type MatterLogRequest,
 } from '../src/tool/matter-log-append.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -40,6 +41,7 @@ let calls = 0
 /** Run one tool call against a registry holding only this tool. */
 async function run(caseDir: string, args: Record<string, unknown>) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

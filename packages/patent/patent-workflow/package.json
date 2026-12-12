@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-workflow",
   "description": "Patent execution pipeline: workflow/plantask state machine with HITL approval wiring for the DeepSeek Harness",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -48,6 +48,7 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-patent-core": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",

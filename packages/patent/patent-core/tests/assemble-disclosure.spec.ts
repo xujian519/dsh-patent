@@ -118,6 +118,21 @@ describe('assembleDisclosureSpecDraft', () => {
     expect(draft.abstractFigure).toBeUndefined()
   })
 
+  it('二级以下子标题留在所属章节正文里（与附图语义的切分共用一次扫描）', () => {
+    const draft = assembleDisclosureSpecDraft({
+      ...disclosureSuccessState(),
+      specification: specification({
+        ...SPEC_PARTS,
+        具体实施方式: '实施例1：本实施例提供一种检测装置。\n\n### 变形例\n\n壳体也可以为金属。',
+      }),
+    })
+    const embodiment = draft.sections.embodiment
+    const texts = embodiment.map(block => (block.kind === 'paragraph' ? block.text : '')).join('\n')
+    expect(texts).toContain('### 变形例')
+    expect(texts).toContain('壳体也可以为金属。')
+    expect(validateSpecDraft(draft)).toEqual(draft)
+  })
+
   it('保留调用方给出的摘要附图号，并按空行拆开摘要', () => {
     const draft = assembleDisclosureSpecDraft({
       ...disclosureSuccessState(),

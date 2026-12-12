@@ -121,7 +121,7 @@ export function checkPatentLawFreshness(): string[] {
 /**
  * Print the problems and exit non-zero when the currency invariant fails.
  */
-function main(): void {
+export function main(): void {
   const problems = checkPatentLawFreshness()
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)

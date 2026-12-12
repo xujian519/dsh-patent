@@ -269,6 +269,7 @@ describe('verify_patent_figure 量测缺省', () => {
         '<text x="51" y="20.75" font-size="3.5" fill="#000000" stroke="none" data-annotation-id="g1">1</text>',
       ].join('\n')))
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

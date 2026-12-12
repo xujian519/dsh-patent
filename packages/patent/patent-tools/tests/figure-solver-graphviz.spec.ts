@@ -15,6 +15,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { instance } from '@viz-js/viz'
 import { GraphvizLayoutError, parseGraphvizLayout } from '../src/figure/graphviz-layout.ts'
 import type { GraphvizLayout } from '../src/figure/graphviz-layout.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { compilePdir } from '../src/figure/pdir/compile.ts'
 import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
 import { SemanticApprovalError } from '../src/figure/semantics/approval.ts'
@@ -138,7 +139,7 @@ function approvedPdir(typeId: string, input: JsonValue): PdirSemantic {
 function requestOf(pdir: PdirSemantic): FigureLayoutRequest {
   const figure = pdir.figures[0]
   if (figure === undefined) throw new Error('test pdir has no figure')
-  return { figure, document: pdir.document }
+  return { figure, document: pdir.document, style: resolveDrawingStyle({ office: 'cnipa', typeId: figure.typeId }) }
 }
 
 /** 取已登记的布局来源；缺失即测试夹具错误。 */
@@ -403,7 +404,7 @@ describe('M3-3 Graphviz 布局回写', () => {
     const broken: PdirFigure = { ...figure, relations: [...figure.relations, brandString<RelationId>('rel:missing')] }
     expect(() => sourceOf(FLOWCHART_TYPE_ID).dot({ figure: broken, document: pdir.document }, { fontName: 'Helvetica' }))
       .toThrow(/关系未登记/)
-    expect(() => captureGraphvizLayout({ figure: broken, document: pdir.document }, syntheticLayout([], [])))
+    expect(() => captureGraphvizLayout({ ...requestOf(pdir), figure: broken }, syntheticLayout([], [])))
       .toThrow(/关系未登记/)
   })
 

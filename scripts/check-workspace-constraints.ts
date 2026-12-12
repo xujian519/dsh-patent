@@ -202,8 +202,10 @@ export function readWorkspaceManifests(repositoryRoot: string): WorkspaceManifes
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // Tools entry points share error classes and invocation stages through runtime chunks.
   '@deepseek-ai/dsh-tools': ['lib/pipeline.js', 'lib/shared-*.js'],
-  // The figure engine ships as its own entry beside the plugin entry; shared modules land in a hashed chunk.
-  '@deepseek-ai/dsh-patent-tools': ['lib/figure.js', 'lib/shared-*.js'],
+  // The figure engine ships as its own entry beside the plugin entry; the
+  // engine and review faces are separate bundles over the same modules, and
+  // shared modules land in a hashed chunk.
+  '@deepseek-ai/dsh-patent-tools': ['lib/figure.js', 'lib/figure/engine.js', 'lib/figure/checks.js', 'lib/shared-*.js'],
   // The video preset resolves its six skills from this package's own location,
   // and the operator guides ship beside the preset declaration.
   '@deepseek-ai/dsh-video-bundle': ['presets/video.md', 'presets/video.zh.md', 'skills'],

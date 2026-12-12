@@ -17,9 +17,12 @@ import {
   resolvePageBundle,
 } from '../figure/dot-builder.ts'
 import type { HierarchyNode } from '../figure/dot-builder.ts'
-import { DEFAULT_LEADER_CLEARANCE_MM, annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
+import { annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
 import { clearanceMmForFigure } from '../figure/render-check-findings.ts'
+import type { ResolvedStyle } from '../figure/drawing-style.ts'
+import { resolveDrawingStyle } from '../figure/style.ts'
+import { resolveDrawingType } from '../figure/registry.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import { RAW_DOT_MAX_BYTES, STRUCTURAL_MAX_ITEMS } from './figure-input.ts'
 import type { DotFigureType, StructuralFigureInput } from './figure-input.ts'
@@ -41,6 +44,7 @@ type LeaderOptions = {
  * 未配置标号净距时不传该字段，既有输出逐字节不变。
  * @param deps - 附图工具依赖（含 Config 注入的引线参数）。
  * @param figureType - 图型名（决定渲染复核的净距档位）。
+ * @param style - 解析后的体例；缺省按该图型的内置基线解析，仅用于直接库调用。
  * @returns 传给引线放置的选项。
  */
 export function resolveLeaderOptions(
@@ -52,13 +56,21 @@ export function resolveLeaderOptions(
     leaderGeometry?: LeaderGeometry
   },
   figureType: string,
+  style?: ResolvedStyle,
 ): LeaderOptions {
+  const resolution = resolveDrawingType(figureType)
+  const resolved = style ?? resolveDrawingStyle({
+    office: 'cnipa',
+    typeId: resolution.ok ? resolution.type.id : 'software.flow',
+  })
+  const leader = resolved.style.leader
+  const labelGapMm = deps.leaderLabelGapMm ?? leader.labelGapMm
   return {
-    clearanceMm: Math.max(deps.leaderClearanceMm ?? DEFAULT_LEADER_CLEARANCE_MM, clearanceMmForFigure(figureType)),
-    ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
-    ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
-    ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
-    ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),
+    clearanceMm: Math.max(deps.leaderClearanceMm ?? leader.clearanceMm, clearanceMmForFigure(figureType)),
+    ...(labelGapMm === undefined ? {} : { labelGapMm }),
+    pushStepMm: deps.leaderPushStepMm ?? leader.pushStepMm,
+    pushLimitMm: deps.leaderPushLimitMm ?? leader.pushLimitMm,
+    geometry: deps.leaderGeometry ?? leader.strategy,
   }
 }
 

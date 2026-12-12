@@ -11,6 +11,9 @@
 /patent-figures/seven-pipeline-layers:
   en: 87030429652c2174
   zh: 54ae8a2cc73f0e2a
+/patent-figures/library-entry-points:
+  en: 9ee80b1d69b80e36
+  zh: 17de41ba10ed7085
 /patent-figures/page-numbers-belong-to-the-document:
   en: d3cf5625fcdb3621
   zh: 84933f9828822197
@@ -18,8 +21,8 @@
   en: 330321ab808b19e3
   zh: 3f1d98c8f8dbefa8
 /patent-figures/drawing-style:
-  en: c40918c312702ff5
-  zh: d01042e5e1016019
+  en: 850c1c6b912ee50b
+  zh: aab9573144711737
 /patent-figures/leader-crossings:
   en: 1e1eba32c5bdf65b
   zh: f2cfde5ccebefb5b
@@ -33,8 +36,8 @@
   en: 2caf1b0fcf36ed4a
   zh: f3869a8e18eb74aa
 /patent-figures/four-state-check-status:
-  en: 5abc22ed2d7171ea
-  zh: 904dea24c4c8803c
+  en: 6c950f13ac9662ba
+  zh: 41ccfd00f5e80c69
 /patent-figures/figure-evidence:
   en: 6a02f406c01da122
   zh: b581571a394bd924
@@ -42,8 +45,8 @@
   en: 5f88e2ccfad6f904
   zh: 97b614d71360a272
 /patent-figures/layout-solver-and-pdir-g:
-  en: c00a4291eb945974
-  zh: fd9a38decf0f1bd4
+  en: e3d157c97f95d529
+  zh: 9dd2164fc7f5727e
 /patent-figures/annotation-bridge:
   en: e233a789608d0481
   zh: c9b4ac9b2ac7c824
@@ -54,8 +57,8 @@
   en: aaabc6b4f4a62dbc
   zh: fec7129f0475ba35
 /patent-figures/line-terminals:
-  en: 92c3962aa9fc7367
-  zh: 3594fac3d8e2204c
+  en: 81f779001b31f112
+  zh: 3834e527736d1875
 /patent-figures/numerical-tolerances-p0-6:
   en: 724910353d9c3ea2
   zh: 816e23996f1864ee

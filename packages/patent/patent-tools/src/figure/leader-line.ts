@@ -57,6 +57,7 @@ import { resolveSvgViewport } from './svg-viewport.ts'
 import { svgIdentityAttributes, withSvgIdentity } from './svg-identity.ts'
 import type { SvgIdentity } from './svg-identity.ts'
 import type { SvgAnnotateReference } from './svg-annotate.ts'
+import { DEFAULT_LEADER } from './style-defaults.ts'
 
 /** 候选顺序的合同由 `solver/leader` 定义；这里保留旧入口的再导出。 */
 export type { LeaderGeometry }
@@ -169,16 +170,16 @@ const LEADER_GAP = 10
  * 标号净距默认值（毫米）：与渲染复核对引线标号图型使用的下限一致，放置期就
  * 留出复核期要求的空白，避免工具产出被自己的复核判负。
  */
-export const DEFAULT_LEADER_CLEARANCE_MM = 0.5
+export const DEFAULT_LEADER_CLEARANCE_MM = DEFAULT_LEADER.clearanceMm
 
 /** 放置冲突时每次向外推的步长默认值（毫米）。 */
-export const DEFAULT_LEADER_PUSH_STEP_MM = 2
+export const DEFAULT_LEADER_PUSH_STEP_MM = DEFAULT_LEADER.pushStepMm
 
 /** 向外推的距离上限默认值（毫米）：超过即认为该方向无空间，交给下一方向或内嵌。 */
-export const DEFAULT_LEADER_PUSH_LIMIT_MM = 30
+export const DEFAULT_LEADER_PUSH_LIMIT_MM = DEFAULT_LEADER.pushLimitMm
 
 /** 引线候选的缺省尝试顺序：斜向优先，正交兜底。 */
-export const DEFAULT_LEADER_GEOMETRY: LeaderGeometry = 'diagonal-first'
+export const DEFAULT_LEADER_GEOMETRY: LeaderGeometry = DEFAULT_LEADER.strategy
 
 /** 画布扩边安全边距基线（用户单位，scale=1），保证标号与引线不贴边。 */
 const CANVAS_PAD = 2

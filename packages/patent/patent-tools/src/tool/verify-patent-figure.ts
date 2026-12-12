@@ -37,6 +37,7 @@ import {
 import { resolve } from 'node:path'
 import { ArtifactError, getArtifact, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
+import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
 import { buildFigureAcceptanceFile, notAssessedCheckReport, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
 import type { FigureFormCheckReports } from '../figure/acceptance.ts'
@@ -51,9 +52,10 @@ import { TARGET_OFFICES } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { buildPdirFigureChecks } from '../figure/pdir-checks.ts'
 import { checkFigureRendering } from '../figure/render-check.ts'
+import { FIGURE_FINDING_CODES } from '../figure/render-finding.ts'
+import type { FigureFinding } from '../figure/render-finding.ts'
 import type { RenderCheckReport } from '../figure/render-check.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
-import { FINDING_FIELDS } from './internal/analysis-schemas.ts'
 import { resolveCaseDir } from './internal/workflow-helpers.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 
@@ -139,7 +141,7 @@ export type VerifyPatentFigureOutput = {
   /** 线段取向分布（0–180°，按线段数降序）。 */
   orientationDeg: { orientationDeg: number; count: number }[]
   /** 发现的问题（无问题为空数组）。 */
-  findings: { check: string; message: string; advisory?: boolean }[]
+  findings: FigureFinding[]
   /** 写出验收文件时的回执；未写时不出现。 */
   acceptance?: FigureAcceptanceReceipt
 }
@@ -260,15 +262,10 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
               properties: { orientationDeg: { type: 'number', required: true }, count: { type: 'integer', required: true } },
             },
           },
-          findings: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: FINDING_FIELDS,
-            },
-          },
+          findings: findingListSchema({
+            ...FINDING_FIELDS,
+            check: { type: 'string', required: true, enum: [...FIGURE_FINDING_CODES] },
+          }),
           acceptance: {
             type: 'object',
             additionalProperties: false,

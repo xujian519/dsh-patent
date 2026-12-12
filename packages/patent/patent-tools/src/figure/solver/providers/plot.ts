@@ -6,8 +6,8 @@
 
 import type { FigureLayoutProvider } from '../contracts.ts'
 import type { PlotPayload } from '../../pdir/payload-electrical-mechanical.ts'
-import { layoutPlotDiagram } from '../../plot-diagram.ts'
-import type { PlotDiagramInput } from '../../plot-diagram.ts'
+import { layoutPlotDiagram } from '../../primitives/plot-layout.ts'
+import type { PlotDiagramInput } from '../../primitives/plot-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 曲线图规范图型 id。 */
@@ -16,7 +16,7 @@ export const PLOT_TYPE_ID = 'mechanical.plot'
 /** 曲线图布局提供方。 */
 export const PLOT_LAYOUT_PROVIDER: FigureLayoutProvider = {
   typeId: PLOT_TYPE_ID,
-  layout({ figure }) {
+  layout({ figure, style }) {
     const payload = figure.payload as PlotPayload
     const input: PlotDiagramInput = {
       series: payload.plot.series.map(series => ({
@@ -41,6 +41,6 @@ export const PLOT_LAYOUT_PROVIDER: FigureLayoutProvider = {
       relationIds: [],
       annotationIds: [],
     }
-    return toFigureLayout(layoutPlotDiagram(input, { viewId, figureId: figure.id }), refs)
+    return toFigureLayout(layoutPlotDiagram(input, { viewId, figureId: figure.id }, style), refs)
   },
 }

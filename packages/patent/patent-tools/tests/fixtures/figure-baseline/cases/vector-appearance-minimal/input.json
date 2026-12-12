@@ -1,0 +1,20 @@
+{
+  "figure_type": "appearance_view",
+  "appearance_views": {
+    "views": [
+      {
+        "name": "主视图",
+        "body": "<rect x=\"0\" y=\"0\" width=\"40\" height=\"20\"/>",
+        "width_mm": 40,
+        "height_mm": 20
+      },
+      {
+        "name": "俯视图",
+        "body": "<rect x=\"0\" y=\"0\" width=\"40\" height=\"20\"/>",
+        "width_mm": 40,
+        "height_mm": 20
+      }
+    ]
+  },
+  "persist_index": false
+}

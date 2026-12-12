@@ -37,7 +37,9 @@ import type {
   NumeralMergeConflict,
 } from '../figure/numeral-store.ts'
 import type { ExportFigurePort, OutlineTextPort } from '../figure/inkscape-renderer.ts'
-import type { FigureTargetOffice } from '../figure/office-profile.ts'
+import type { FigureTargetOffice, TargetOffice } from '../figure/office-profile.ts'
+import type { ResolvedStyle } from '../figure/drawing-style.ts'
+import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import type { SectionSourcePorts } from '../figure/section-source.ts'
 import type { SubmissionLayout } from '../figure/submission-page.ts'
 import type {
@@ -188,6 +190,14 @@ export type GeneratePatentFigureDeps = {
   marginCm?: number
   /** 附图落版的部署默认法域（Config.figureTargetOffice）；单次调用覆盖。 */
   targetOffice?: FigureTargetOffice
+  /**
+   * 体例解析端口：部署注入所级与案级体例读取；缺省用内置基线。
+   * 工具层按图型调用一次，解析结果向下传给布局与渲染。
+   */
+  resolveStyle?: (request: {
+    readonly office: TargetOffice
+    readonly typeId: DrawingTypeId
+  }) => Promise<ResolvedStyle>
 }
 
 /** 顶层输入与多面板子图共用的字段：图型选择与结构/矢量输入（各自的 JSON schema 声明同名字段）。 */

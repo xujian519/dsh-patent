@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "schematic",
+    "figureDescription": "图1是原理示意图。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [
+      "渲染复核：图面文字「否」距最近的图线仅 0.4 毫米，不足 0.5 毫米净距：标号与元件名周围要留出可读的空白，不与零件轮廓、剖面线或中心线贴靠"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "fbd25d6e984ee7cd0572c39a473286fbfd1425c5eced547e23e84a2b091f38ac"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "fbd25d6e984ee7cd0572c39a473286fbfd1425c5eced547e23e84a2b091f38ac"
+    }
+  ]
+}

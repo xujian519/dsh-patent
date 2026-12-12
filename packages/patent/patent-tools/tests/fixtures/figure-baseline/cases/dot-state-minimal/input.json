@@ -1,0 +1,22 @@
+{
+  "figure_type": "state_diagram",
+  "states": [
+    {
+      "id": "idle",
+      "label": "待机",
+      "kind": "initial"
+    },
+    {
+      "id": "run",
+      "label": "运行"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "idle",
+      "to": "run",
+      "label": "启动"
+    }
+  ],
+  "persist_index": false
+}

@@ -14,7 +14,8 @@ import type {
   PdirDocument,
   PdirFigure,
 } from '@deepseek-ai/dsh-patent-core'
-import type { TerminalFinding } from './terminal.ts'
+import type { TerminalFinding } from '../primitives/terminal.ts'
+import type { ResolvedStyle } from '../primitives/drawing-style.ts'
 
 export { GraphvizLayoutRenderError } from '../graphviz-render-error.ts'
 
@@ -24,6 +25,8 @@ export type FigureLayoutRequest = {
   readonly figure: PdirFigure
   /** 案件级文档；部件、关系、视图与标注的归属来源。 */
   readonly document: PdirDocument
+  /** 解析后的体例；布局只从这里取线宽、字号、剖面线与引线参数。 */
+  readonly style: ResolvedStyle
 }
 
 /**
@@ -48,37 +51,11 @@ export type FigureLayoutProvider = {
   readonly typeId: DrawingTypeId
   /**
    * 从 PDIR-S 求出候选布局；必须是纯函数，不读盘、不写回 PDIR-S。
-   * @param request - 图与案件级文档。
+   * @param request - 图、案件级文档与解析后的体例。
    * @returns 毫米几何与逐视图锚点。
    */
   readonly layout: (request: FigureLayoutRequest) => FigureLayout
 }
 
-/**
- * 求解失败类别。
- *
- * `renderer-not-installed` 表示部署缺少 Graphviz 布局渲染能力（可安装或接线后重试）；
- * `render-failed` 表示渲染器执行失败；`aborted` 表示调用方取消。
- */
-export type FigureSolverErrorCode =
-  | 'figure-missing'
-  | 'layout-invalid'
-  | 'renderer-not-installed'
-  | 'render-failed'
-  | 'aborted'
-
-/** 附图布局求解失败。 */
-export class FigureSolverError extends Error {
-  /** 稳定失败类别。 */
-  readonly code: FigureSolverErrorCode
-
-  /**
-   * @param code - 稳定失败类别。
-   * @param message - 面向调用方的具体原因。
-   */
-  constructor(code: FigureSolverErrorCode, message: string) {
-    super(message)
-    this.name = 'FigureSolverError'
-    this.code = code
-  }
-}
+export { FigureSolverError } from '../primitives/solver-error.ts'
+export type { FigureSolverErrorCode } from '../primitives/solver-error.ts'

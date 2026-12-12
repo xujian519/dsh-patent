@@ -36,6 +36,15 @@ export const REPORT_JSON_PATH = 'reports/patent-defect-eval.json'
 /** 规则字面量所在目录（相对仓库根）。 */
 const SPEC_RULE_DIR = 'packages/patent/patent-tools/src/tool'
 
+/**
+ * Spec 规则在源码中的两种字面量形式：`rule: '…'` 对象字段与 `violation('…')`
+ * 工厂首参。新增构造形式时同步此表，否则清单会把仍在产出的规则判为已不存在。
+ */
+const SPEC_RULE_LITERAL_PATTERNS = [
+  /rule:\s*'([^']+)'/g,
+  /violation\(\s*'([^']+)'/g,
+] as const
+
 /** 图片来源的封闭规则号；新增联合值时必须同步 `rules.json`。 */
 export const FIGURE_RULE_IDS = [
   'drawing-count-mismatch',
@@ -456,7 +465,7 @@ export function loadRuleSet(text: string): RuleSet {
 }
 
 /**
- * 扫描源码里的 spec 规则字面量。
+ * 扫描源码里的 spec 规则字面量（`rule:` 字段与 `violation()` 首参）。
  * @param root - 仓库根目录。
  * @returns 去重并排序的规则号。
  */
@@ -468,9 +477,11 @@ export function scanSpecRuleIds(root: string): string[] {
   const rules = new Set<string>()
   for (const file of files) {
     const text = readFileSync(join(dir, file), 'utf8')
-    for (const match of text.matchAll(/rule:\s*'([^']+)'/g)) {
-      const rule = match[1]
-      if (rule !== undefined) rules.add(rule)
+    for (const pattern of SPEC_RULE_LITERAL_PATTERNS) {
+      for (const match of text.matchAll(pattern)) {
+        const rule = match[1]
+        if (rule !== undefined) rules.add(rule)
+      }
     }
   }
   return [...rules].sort()

@@ -5403,9 +5403,6 @@
   "packages/patent/patent-tools/src/figure/annotation/spec-link.ts": {
     "3c0d20bb476e86abd72095d27219c6233da9424303354d1ef214d2c0e5c48926": 1
   },
-  "packages/patent/patent-tools/src/figure/dot-builder.ts": {
-    "448a600573c0fc228e50aa0c78dc8c5bf2701f0cdc812cfb4bb34cbfd226bc75": 1
-  },
   "packages/patent/patent-tools/src/figure/figure-caption.ts": {
     "d70691bc2ae084fc1b013e6e1aab81a71f92dd9ce2ac12bd073a396c1f8ad824": 1
   },
@@ -5420,9 +5417,6 @@
   },
   "packages/patent/patent-tools/src/figure/geometry-owner.ts": {
     "5b3affc31377ec179c2ff6aea092d6ad86c61c3289e172e70218d5f93c553e9f": 1
-  },
-  "packages/patent/patent-tools/src/figure/graphviz-layout.ts": {
-    "9549895d830329e05801f3696e6114cab27a284ee279a8a44c7567dcc1402ae7": 1
   },
   "packages/patent/patent-tools/src/figure/graphviz-render-error.ts": {
     "4867addbd58d49bf9068e9d550454ebf613194d9935f8ed02bccddb579322557": 1
@@ -5451,6 +5445,24 @@
   "packages/patent/patent-tools/src/figure/plan.ts": {
     "d5b79e4c1a6da48f1509012a3a2e913bb7f8055f7a0f8c9baa3e148e441c33c7": 1
   },
+  "packages/patent/patent-tools/src/figure/primitives/dot-builder.ts": {
+    "448a600573c0fc228e50aa0c78dc8c5bf2701f0cdc812cfb4bb34cbfd226bc75": 1
+  },
+  "packages/patent/patent-tools/src/figure/primitives/graphviz-layout.ts": {
+    "9549895d830329e05801f3696e6114cab27a284ee279a8a44c7567dcc1402ae7": 1
+  },
+  "packages/patent/patent-tools/src/figure/primitives/solver-error.ts": {
+    "457f141f8a5c50a29f544080e2e3b1902d05c0a3c47eb1045984e86a1f93f652": 1
+  },
+  "packages/patent/patent-tools/src/figure/primitives/svg-annotate.ts": {
+    "90b9e0fa0c682828c940fc84ccd659390c0fe52f40a1fa19650babfa1da16b42": 1
+  },
+  "packages/patent/patent-tools/src/figure/primitives/svg-identity.ts": {
+    "35967d9e1764aad1e3cc75c813f3abe285f5aaaf76bcd9064b612826b6f34917": 1
+  },
+  "packages/patent/patent-tools/src/figure/primitives/vector-figure.ts": {
+    "16d316e014ad91a44e223386024d1eca1f69d5eb3df9d0ac8fc084169dbed4f7": 1
+  },
   "packages/patent/patent-tools/src/figure/section-source.ts": {
     "38103341919006bc031300b5c42f593cbca527b7a420caded916f525c84f5687": 1
   },
@@ -5459,9 +5471,6 @@
   },
   "packages/patent/patent-tools/src/figure/solver/annotation.ts": {
     "88fa853c5f84b2d920deb04cff83159aaa3808cf5b7973fb61c32ceb1316758f": 1
-  },
-  "packages/patent/patent-tools/src/figure/solver/contracts.ts": {
-    "457f141f8a5c50a29f544080e2e3b1902d05c0a3c47eb1045984e86a1f93f652": 1
   },
   "packages/patent/patent-tools/src/figure/solver/leader.ts": {
     "c0c71e36448407a1abbd819ecca821601fb6ffd4e9908c375a1432b36cba8a8a": 1
@@ -5481,17 +5490,8 @@
     "ca93af5c05a3aad4a74a8ce4295e3bfac68c7752de2ed777d6908fe2d3f6d642": 1,
     "d3ea5ce50e50401a2ee0e2228bfcf19fecd99067e04f26a8656282d0e5022582": 1
   },
-  "packages/patent/patent-tools/src/figure/svg-annotate.ts": {
-    "90b9e0fa0c682828c940fc84ccd659390c0fe52f40a1fa19650babfa1da16b42": 1
-  },
-  "packages/patent/patent-tools/src/figure/svg-identity.ts": {
-    "35967d9e1764aad1e3cc75c813f3abe285f5aaaf76bcd9064b612826b6f34917": 1
-  },
   "packages/patent/patent-tools/src/figure/svg-to-dxf.ts": {
     "9ed03f544dce0ce2536cac33b3488c0a7dc5bbd57444608bdb3c6908b4262011": 1
-  },
-  "packages/patent/patent-tools/src/figure/vector-figure.ts": {
-    "16d316e014ad91a44e223386024d1eca1f69d5eb3df9d0ac8fc084169dbed4f7": 1
   },
   "packages/patent/patent-tools/src/tool/patent-pdf-download-fallback.ts": {
     "409f96a3d0f822e6810f2432fbcae5e1536573001c39bf521c81bab7e31dfbe8": 1

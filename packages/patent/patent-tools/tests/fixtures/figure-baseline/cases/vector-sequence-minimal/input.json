@@ -1,0 +1,23 @@
+{
+  "figure_type": "sequence_diagram",
+  "sequence": {
+    "participants": [
+      {
+        "id": "a",
+        "label": "客户端"
+      },
+      {
+        "id": "b",
+        "label": "服务器"
+      }
+    ],
+    "messages": [
+      {
+        "from": "a",
+        "to": "b",
+        "label": "发送请求"
+      }
+    ]
+  },
+  "persist_index": false
+}

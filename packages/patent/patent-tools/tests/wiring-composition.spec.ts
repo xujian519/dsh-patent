@@ -449,6 +449,10 @@ describe('registerPatentTools 缺省配置', () => {
 
     const structure = mock.structures.at(-1)
     expect(structure).toBeDefined()
+    const resolveStructureStyle = structure?.resolveStyle
+    if (resolveStructureStyle === undefined) throw new Error('缺少结构体例解析端口')
+    await expect(resolveStructureStyle({ office: 'cnipa', typeId: 'mechanical.section' }))
+      .resolves.toMatchObject({ style: { id: 'cnipa-base' } })
     const assembly = mock.assembly.at(-1)
     expect(assembly?.defaultOffice).toBe('cnipa')
     expect(assembly?.exportFigure).toBeUndefined()

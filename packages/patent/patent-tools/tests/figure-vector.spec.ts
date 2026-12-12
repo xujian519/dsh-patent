@@ -13,6 +13,7 @@ import type { VectorFigureSpec } from '../src/figure/vector-figure.ts'
 const spec: VectorFigureSpec = {
   widthMm: 40,
   heightMm: 20.5,
+  strokeWidthMm: 0.35,
   body: '<rect x="1" y="2" width="10" height="4"/>',
   labels: ['壳体'],
 }
@@ -79,6 +80,8 @@ describe('vector-figure：矢量附图接缝', () => {
   it('规格校验：尺寸、片段与词语', () => {
     expect(() => { assertVectorFigureSpec({ ...spec, widthMm: 0 }) }).toThrow('画布尺寸必须为正有限数')
     expect(() => { assertVectorFigureSpec({ ...spec, heightMm: Number.NaN }) }).toThrow(VectorFigureError)
+    expect(() => { assertVectorFigureSpec({ ...spec, strokeWidthMm: 0 }) }).toThrow('根描边宽度必须为正有限数')
+    expect(() => { assertVectorFigureSpec({ ...spec, strokeWidthMm: Number.NaN }) }).toThrow(VectorFigureError)
     expect(() => { assertVectorFigureSpec({ ...spec, body: '   ' }) }).toThrow('图形片段为空')
     expect(() => {
       assertVectorFigureSpec({ ...spec, body: 'x'.repeat(DEFAULT_VECTOR_BODY_MAX_BYTES + 1) })

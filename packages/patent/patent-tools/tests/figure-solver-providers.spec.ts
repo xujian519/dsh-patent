@@ -540,6 +540,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
     const layout: VectorLayout = {
       widthMm: 100,
       heightMm: 100,
+      strokeWidthMm: 0.35,
       labels: [],
       primitives: [
         {
@@ -692,7 +693,7 @@ function refsOf(figure: PdirFigure = mapFigure()): LayoutRefs {
 }
 
 function layoutOf(primitives: readonly VectorPrimitive[], anchors?: VectorLayout['anchors']): VectorLayout {
-  return { widthMm: 10, heightMm: 10, primitives, labels: [], ...(anchors === undefined ? {} : { anchors }) }
+  return { widthMm: 10, heightMm: 10, strokeWidthMm: 0.35, primitives, labels: [], ...(anchors === undefined ? {} : { anchors }) }
 }
 
 const VIEW_NAME_ANNOTATION: Annotation = {
@@ -835,6 +836,7 @@ describe('矢量布局映射与提供方错误分支', () => {
     const spec = renderVectorLayout({
       widthMm: 10,
       heightMm: 10,
+      strokeWidthMm: 0.35,
       labels: ['a&b'],
       primitives: [{ kind: 'text', x: 1, y: 2, text: 'a&b', extra: '' }],
     })

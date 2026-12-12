@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Config } from '@deepseek-ai/dsh-patent-tools'
-import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools/figure'
+import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 
 describe('Config 检索覆盖度', () => {
   it('缺省关闭：单轮、不判定覆盖度、不覆盖单轮条数', () => {

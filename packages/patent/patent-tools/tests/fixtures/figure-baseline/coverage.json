@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "types": [
+    {
+      "drawingType": "software.flow",
+      "status": "covered",
+      "cases": [
+        "dot-flowchart-minimal"
+      ],
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
+    },
+    {
+      "drawingType": "software.state",
+      "status": "covered",
+      "cases": [
+        "dot-state-minimal"
+      ],
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
+    },
+    {
+      "drawingType": "software.sequence",
+      "status": "covered",
+      "cases": [
+        "vector-sequence-minimal"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 图型。"
+    },
+    {
+      "drawingType": "system.block",
+      "status": "covered",
+      "cases": [
+        "dot-block-complete"
+      ],
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
+    },
+    {
+      "drawingType": "system.hierarchy",
+      "status": "covered",
+      "cases": [
+        "dot-hierarchy-boundary"
+      ],
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
+    },
+    {
+      "drawingType": "electrical.circuit",
+      "status": "covered",
+      "cases": [
+        "vector-circuit-minimal"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 图型。"
+    },
+    {
+      "drawingType": "mechanical.plot",
+      "status": "covered",
+      "cases": [
+        "vector-plot-boundary"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 图型。"
+    },
+    {
+      "drawingType": "mechanical.section",
+      "status": "covered",
+      "cases": [
+        "vector-cross-section-complete",
+        "section-complete"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.bodyMm",
+        "fonts.viewNameMm",
+        "hatch",
+        "leader",
+        "terminal"
+      ],
+      "note": "直绘 SVG 与 FreeCAD 剖切来源两条通路；端子规则取图型默认层，兜底与尺寸取解析体例。"
+    },
+    {
+      "drawingType": "mechanical.assembly",
+      "status": "gap",
+      "cases": [],
+      "styleFields": [],
+      "note": "注册表已登记，尚无生成与渲染插件；不接受体例响应断言。"
+    },
+    {
+      "drawingType": "mechanical.structure",
+      "status": "covered",
+      "cases": [
+        "structure-complete"
+      ],
+      "styleFields": [
+        "lineWidthsMm.outline"
+      ],
+      "note": "FreeCAD TechDraw 结构线稿；投影描边取解析体例的 outline，缺省 0.5 与脚本冻结值一致。件号字号仍按 TechDraw 用户单位（6）传递，不随 fonts.numeralMm 变化。"
+    },
+    {
+      "drawingType": "appearance.view",
+      "status": "covered",
+      "cases": [
+        "vector-appearance-minimal"
+      ],
+      "styleFields": [
+        "lineWidthsMm",
+        "fonts.viewNameMm"
+      ],
+      "note": "直绘 SVG 视图排布；视图名字号取 fonts.viewNameMm，根描边取 lineWidthsMm.outline。"
+    },
+    {
+      "drawingType": "template.generic",
+      "status": "covered",
+      "cases": [
+        "dot-template-minimal"
+      ],
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
+    },
+    {
+      "drawingType": "dot.raw",
+      "status": "covered",
+      "cases": [
+        "dot-raw-minimal"
+      ],
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
+    }
+  ]
+}

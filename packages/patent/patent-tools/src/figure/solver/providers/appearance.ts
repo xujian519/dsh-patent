@@ -11,8 +11,8 @@
 import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { readInlineSvgBody } from '../../pdir/appearance-escape.ts'
-import { APPEARANCE_VIEW_NAMES, layoutAppearanceViewSheet } from '../../appearance-view-sheet.ts'
-import type { AppearanceSheetInput, AppearanceViewName } from '../../appearance-view-sheet.ts'
+import { APPEARANCE_VIEW_NAMES, layoutAppearanceViewSheet } from '../../primitives/appearance-layout.ts'
+import type { AppearanceSheetInput, AppearanceViewName } from '../../primitives/appearance-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 外观设计图型规范 id。 */
@@ -26,7 +26,7 @@ function isViewName(name: string | undefined): name is AppearanceViewName {
 /** 外观设计布局提供方。 */
 export const APPEARANCE_LAYOUT_PROVIDER: FigureLayoutProvider = {
   typeId: APPEARANCE_TYPE_ID,
-  layout({ figure }) {
+  layout({ figure, style }) {
     const payload = figure.payload as {
       readonly appearance: {
         readonly views: readonly { readonly widthMm: number; readonly heightMm: number }[]
@@ -82,7 +82,7 @@ export const APPEARANCE_LAYOUT_PROVIDER: FigureLayoutProvider = {
       relationIds: [],
       annotationIds: [],
     }
-    const result = layoutAppearanceViewSheet(input, { viewIds: figure.views.map(view => view.id) })
+    const result = layoutAppearanceViewSheet(input, { viewIds: figure.views.map(view => view.id) }, style)
     return toFigureLayout(result.layout, refs)
   },
 }

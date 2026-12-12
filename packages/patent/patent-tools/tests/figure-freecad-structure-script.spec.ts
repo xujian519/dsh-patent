@@ -66,6 +66,11 @@ function extractPayload(script: string): Record<string, unknown> {
 }
 
 describe('buildStructureScript', () => {
+  it('描边可由调用方覆盖', () => {
+    const payload = extractPayload(buildStructureScript(params({ strokeWidth: 0.6 })))
+    expect(payload.strokeWidth).toBe(0.6)
+  })
+
   it('使用实测存在的 TechDraw API，不使用已知的 1.1.3 破坏 API', () => {
     const script = buildStructureScript(params())
     expect(script).toContain('TechDraw.viewPartAsSvg')

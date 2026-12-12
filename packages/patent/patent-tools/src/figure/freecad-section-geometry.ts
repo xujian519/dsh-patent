@@ -22,6 +22,9 @@
  */
 
 import { fmtNumber, isFiniteNumber } from './freecad-artifact-numbers.ts'
+import { pointInPolygon } from './primitives/geometry.ts'
+
+export { pointInPolygon } from './primitives/geometry.ts'
 
 /** 面积核对容差（相对值）：离散多边形面积与 OCCT 面面积的允许相对偏差。 */
 const SECTION_AREA_TOLERANCE = 1e-3
@@ -325,24 +328,6 @@ function classifyRings(rings: readonly SectionRing[]): ClassifiedRings {
     regions.push({ outer: index, holes, netAreaMm2: net })
   }
   return { rings: ringsWithDepth, regions }
-}
-
-/**
- * 点在多边形内判定（射线穿越，even-odd）。
- * @param point - 待判定的点。
- * @param polygon - 闭合多边形（隐式闭合）。
- * @returns 点严格落在多边形内部时为 true（落在边界上的判定不确定）。
- */
-export function pointInPolygon(point: readonly [number, number], polygon: readonly (readonly [number, number])[]): boolean {
-  let inside = false
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
-    const current = polygon[i] as readonly [number, number]
-    const previous = polygon[j] as readonly [number, number]
-    if ((current[1] > point[1]) === (previous[1] > point[1])) continue
-    const crossingX = current[0] + ((point[1] - current[1]) / (previous[1] - current[1])) * (previous[0] - current[0])
-    if (point[0] < crossingX) inside = !inside
-  }
-  return inside
 }
 
 /**

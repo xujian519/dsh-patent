@@ -11,6 +11,7 @@ import { resolveFigureCaption } from '../figure/figure-caption.ts'
 import { DEFAULT_STRUCTURE_VIEWS, STRUCTURE_NUMERAL_FONT_SIZE } from '../figure/freecad-structure-script.ts'
 import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
+import { resolveDrawingStyle } from '../figure/style.ts'
 import { applyStructureCenterlines, applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
 import { charHeightWarning, measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
 import { buildSubmissionPage, submissionRotationWarnings } from '../figure/submission-page.ts'
@@ -46,6 +47,8 @@ type StructureRun = {
   showHidden: boolean
   /** 可见线线宽（毫米）；缺省不改写。 */
   lineWidthMm?: number
+  /** TechDraw 投影描边（毫米）；来自解析后的 `lineWidthsMm.outline`。 */
+  strokeWidth: number
   /** 隐藏线线型。 */
   hiddenLineStyle: StructureHiddenLineStyle
   baseFigure: number
@@ -137,6 +140,10 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
   if (exploded && details.length > 0) {
     throw new PatentToolError('invalid_tool_input', 'exploded 与 details 不能同时使用：放大窗口按模型坐标落在某个基视图上，而分解图每个零件各有一个视图，没有统一的基视图', { tool: 'generate_structure_figure' })
   }
+  const styleOffice = targetOffice ?? 'cnipa'
+  const style = deps.resolveStyle === undefined
+    ? resolveDrawingStyle({ office: styleOffice, typeId: 'mechanical.structure' })
+    : await deps.resolveStyle({ office: styleOffice, typeId: 'mechanical.structure' })
   return {
     deps,
     input,
@@ -145,6 +152,7 @@ export async function resolveStructureRun(args: unknown, deps: GenerateStructure
     views,
     scale,
     showHidden,
+    strokeWidth: style.style.lineWidthsMm.outline,
     ...(lineWidthMm === undefined ? {} : { lineWidthMm }),
     hiddenLineStyle,
     baseFigure,
@@ -185,6 +193,7 @@ export async function renderStructureFigures(run: StructureRun, signal: AbortSig
       exploded: run.exploded,
       figureNumber,
       outputDir: renderDir,
+      strokeWidth: run.strokeWidth,
       signal,
     })
     assertRendered(outcome, 'generate_structure_figure')

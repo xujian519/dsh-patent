@@ -26,6 +26,10 @@
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
 7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX；页码由文档层提供。
 
+## 库入口
+
+本包发布四个入口。根入口承载 Cordis 插件、模型可见的工具工厂与工作流原子。新代码用 `./figure/engine` 生成附图：图型与体例、PDIR、求解、渲染器、制品、标注、计划与拼版；用 `./figure/checks` 复核附图：渲染量测、跨图一致性与覆盖、证据、分析比对、验收记录与复核。合并的 `./figure` 子路径为存量消费方保留原附图面。两个面把该面的运行时导出分成互不重叠且无遗漏的两半；新增文件若从合并 barrel 导入，`figure-public-subpaths.spec.ts` 失败。
+
 ## 页码属于文档
 
 任何附图图片都不画页码。DOCX 模板页脚逐页写 `PAGE` 域；`render_patent_document` 给 PDF 每页盖 `N/M`；HTML 预览件显示总页数，打印时隐藏该行。`sheet_number`、`sheet_index`、`sheet_total` 与 `sheet_font_mm` 已成为弃用空操作，下一版本删除。
@@ -38,7 +42,9 @@
 
 附图体例是数据，不是每次渲染的参数。解析分四层：内置法域基线（`cnipa-base`、`pct-base`、`uspto-base`）、图型默认（例如机械剖视 0.5 毫米轮廓线与 3.5 毫米字号、电路 0.35 毫米）、可选的所级文件、可选的案级文件。`resolveDrawingStyle` 合并四层，返回生效的 `DrawingStyle`、继承 `chain`、canonical SHA-256 `digest` 与案级 `overrides`。
 
-所级文件位于 `<figureStyleDir>/<office>.yml`；`Config.figureStyleDir` 缺省为工作区根下的 `data/figure-styles`。`extends` 选择同法域内另一个已知的 `{id, version}`。案级文件位于案卷目录的 `figure/style.yml`，只能设置 `lineWidthsMm`、`fonts`、`hatch`、五个引线放置字段与 `sheet.marginsMm`；`floors`、`terminal`、引线策略、纸面净距下限与引线必需项只能所级设置。案级页边距与字高只能收紧，不能放宽所级值。
+曲线图、电路图、时序图、剖视图与外观视图的布局、矢量 SVG 外壳与视图名页眉从 `ResolvedStyle` 取线宽、字号、剖面线与引线放置。FreeCAD 结构线稿的投影描边取 `lineWidthsMm.outline`，件号字高仍按 TechDraw 用户单位。Graphviz 直连通路的字体族与字号来自部署字体解析器，PDIR 通路取 `fonts.family`。`figure/style-defaults.ts` 是内置解析与直接库调用共用的数值基线；`figure-style-single-source.spec.ts` 拒绝新增与这些字段同义的模块级常量。
+
+所级文件位于 `<figureStyleDir>/<office>.yml`；`Config.figureStyleDir` 缺省为工作区根下的 `data/figure-styles`。`extends` 选择同法域内另一个已知的 `{id, version}`。案级文件位于案卷目录的 `figure/style.yml`，只能设置 `lineWidthsMm`、`fonts`、`hatch`、五个引线放置字段与 `sheet.marginsMm`；`floors`、`terminal`、引线策略、纸面净距下限与引线必需项只能所级设置。`build_pdir_figure_artifact` 通过 `case_style_file` 读取案级文件；`generate_patent_figure` 只解析所级层。案级页边距与字高只能收紧，不能放宽所级值。
 
 `styleRef` 把解析后的 `id`、`version`、`digest`、`chain` 与 `overrides` 带入 `drawing_artifact`；体例取值变化会改变摘要并使旧 artifact 失效。未知字段、未知或循环 `extends`、跨法域父体例、白名单外的案级覆盖与低于所级下限的取值都以 `StyleError` 失败。
 
@@ -64,7 +70,11 @@
 
 `compare_patent_figure_analysis` 与 `check_patent_figure_consistency` 在旧的 `consistent` 布尔之外返回 `status`。`passed` 表示每个检查都执行且没有阻断缺陷；`failed` 表示至少有一项阻断缺陷；`not_assessed` 表示输入不足以支持该检查（两侧都没有标号，或没有提供 `claim_context`）；`not_applicable` 表示该检查不适用。`consistent` 等于 `status === 'passed'`，保留一个发布周期。明确缺陷与未量测并存时总为 `failed`；空的发现数组本身不构成通过。`figure-consistency` 原子写出 `figure_consistency_status`，`legal-gaps` 优先读它，其次才回退旧布尔。工具边界仍以 `invalid_tool_input` 拒绝空 `figures` 或空 `bindings`。
 
+所有一致性判据只有一个实现：`figure/figure-consistency.ts` 把图面、说明书、权利要求、标号表与声明附图数量整理成一份发现列表；`check_patent_figure_consistency`、`validate_specification` 与 `figure-consistency` 原子只做输入整形和发现投影。原差异逐条裁决如下：跨图同号异名只在跨图报告中阻断，因为说明书校验与原子没有逐图名称来源；图号连续性用不同发现码区分（`figure-number-gap` 表示输入图号，`drawing-figure-number-gap` 表示附图说明的图 N 条目）；引用检查保留原来源（`claimContext` 对跨图标记，`claims` 对括号标号，说明书正文对标号表登记）。任何消费者都不再新增第二套判据；规则变化落在共享求值器。
+
 渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
+
+`verify_patent_figure` 是唯一的报告源。`generate_patent_figure` 与 `generate_structure_figure` 只保留同一份发现上的 strict fail-fast 开关，不返回渲染报告。共用码表在 `figure/render-finding.ts`，`figure-render-findings.spec.ts` 守卫其完整性。阻断级渲染发现与 `not-measured` 在 strict 下使生成失败；提示级渲染发现（`leader-angle`、`leader-over-hatch`、`sheet-underfill`）在生成侧只报告，因为它们是提示级；`figure-hierarchy` 需要 `claims` 与层级一起判断；`font-below-minimum` 只在 verify 请求字高下限时产生；四条交付复核发现在生成侧也只报告，因为 `delivery_review` 只在 verify 中运行。verify 的 `text_clearance_mm` 缺省为 1.5 毫米，生成按图型取净距，因此方框图可能在 0.5 毫米下通过生成、却在 1.5 毫米的 verify 中被报出；需要同口径比较时传入相同值。
 
 ## 附图证据
 
@@ -96,7 +106,7 @@ PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApp
 
 `solveFigure(pdir, figureId, provider)` 是 PDIR-G 的唯一构造入口。图型提供方给出毫米候选布局：画布尺寸、带五类 owner 之一的 `Geometry` 图元，以及逐视图 `GeometryAnchor`。求解器先要求 PDIR 具备语义确认，再运行提供方，随后拒绝非正画布、空图元集合、重复的图元 id 或锚点三元组、非有限坐标、未在本图登记的 owner id、缺少视图的视图内图元、携带视图的图级图元，以及与标注的视图或目标图不一致的标注图元。结果是渲染器的唯一输入：它携带结构化形状与体例引用，渲染器只做序列化。核心模块不做任何图型专属的布局决策。`scripts/verify-patent-figure-renderers.ts` 对适配器执行这条边界：渲染器导入布局或求解模块、声明页边距/字号/页面/缩放常量、对图元位置字段做算术，或就地写出数值坐标对，门禁即失败；把已求解坐标读进 `fmt()` 或模板仍合法。
 
-五类直绘图型已实现该合同：`electrical.circuit`、`mechanical.plot`、`mechanical.section`、`software.sequence` 与 `appearance.view`，由 `layoutProviderFor(typeId)` 取用。电路符号与走线归部件和关系；剖视轮廓与剖面线归部件，图级标号归标注；时序参与者与消息映射到部件和关系；曲线图的轴、刻度与数据归图级；外观设计单元格与视图名归各自视图，视图片段保持不透明：PDIR-G 以 `raw` 图元携带其落版毫米坐标与片段本身，渲染器直接嵌入而不重画。每个提供方与旧 SVG 构造器消费同一份毫米布局，迁移后的图型只有一处坐标实现。等价用例按零容差把旧 SVG 的每个图元与 PDIR-G 图元集合逐项比对。
+五类直绘图型已实现该合同：`electrical.circuit`、`mechanical.plot`、`mechanical.section`、`software.sequence` 与 `appearance.view`，由 `layoutProviderFor(typeId)` 取用。电路符号与走线归部件和关系；剖视轮廓与剖面线归部件，图级标号归标注；时序参与者与消息映射到部件和关系；曲线图的轴、刻度与数据归图级；外观设计单元格与视图名归各自视图，视图片段保持不透明：PDIR-G 以 `raw` 图元携带其落版毫米坐标与片段本身，渲染器直接嵌入而不重画。每个提供方与旧 SVG 构造器消费同一份毫米布局，迁移后的图型只有一处坐标实现。五类布局模块与共用的几何、单位、体例、端子、SVG 片段和 DOT 构建器都收在 `figure/primitives/`；根层旧路径重导出并保留一个发布周期，`figure-primitives-layering.spec.ts` 拒绝提供方导入根层渲染器、或 `primitives/` 导入求解器。等价用例按零容差把旧 SVG 的每个图元与 PDIR-G 图元集合逐项比对。
 
 四类 Graphviz 节点连线图型（`software.flow`、`software.state`、`system.block`、`system.hierarchy`）把坐标留给 Graphviz。每个布局来源从 PDIR-S 重建同一份 DOT，`solveGraphvizFigure(pdir, figureId, options, render)` 再把它交给注入的 `json` 渲染器。返回的绘制指令直接成为 PDIR-G：节点多边形、椭圆、圆角框与圆柱的贝塞尔曲线、箭头与文字基线都从点换算为毫米并翻转 y 轴；节点归部件图元、边归关系图元，节点中心登记为逐视图锚点。初态圆点与箭头只记录轮廓几何；PDIR-G 不承载填充属性，填充仍由渲染器决定。模板与原始 DOT 没有组件语义，保持不透明通路。九类图型现在都可由 `build_pdir_figure_artifact` 经 Solver 求出 PDIR-G 并只从 PDIR-G 序列化正式 SVG；面板、原始 DOT 与内置模板仍走预览通路。
 
@@ -126,7 +136,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 引线端子
 
-`figure/solver/terminal` 持有端子选型。涂黑材料用图型的 `blackened` 规则，局部材料厚度不超过 `thinWallMaxMm` 用 `thinWall`，其余用 `default`；图型没有声明规则时用 `DrawingStyle.terminal.fallback`。薄壁阈值冻结为 3.0 毫米。厚度取锚点到最近材料边界的距离；边界点沿内法向量向对侧投射。圆点必须落在材料上且不在空腔内；箭头尖必须落在材料上、箭尾必须离开材料；两者都要避开其它零件轮廓与标号文字框。直绘 SVG 通路（`figure/section-diagram`）画实心圆或三角形并写 `data-dsh-role="terminal"`，FreeCAD 结构脚本按毫米画同一种端子。四类 Graphviz 图型的规则都是 `none`，将来需要端子的 Graphviz 图型必须改绑 SVG 发射器。渲染复核把端子当作符号，不参与线条判据。
+`figure/primitives/terminal` 持有端子选型。涂黑材料用图型的 `blackened` 规则，局部材料厚度不超过 `thinWallMaxMm` 用 `thinWall`，其余用 `default`；图型没有声明规则时用 `DrawingStyle.terminal.fallback`。薄壁阈值冻结为 3.0 毫米。厚度取锚点到最近材料边界的距离；边界点沿内法向量向对侧投射。圆点必须落在材料上且不在空腔内；箭头尖必须落在材料上、箭尾必须离开材料；两者都要避开其它零件轮廓与标号文字框。直绘 SVG 通路（`figure/section-diagram`）画实心圆或三角形并写 `data-dsh-role="terminal"`，FreeCAD 结构脚本按毫米画同一种端子。四类 Graphviz 图型的规则都是 `none`，将来需要端子的 Graphviz 图型必须改绑 SVG 发射器。渲染复核把端子当作符号，不参与线条判据。
 
 ## 数值容差（P0-6）
 

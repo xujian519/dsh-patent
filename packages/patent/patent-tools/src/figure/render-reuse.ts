@@ -26,6 +26,8 @@ export type RenderReuseKeyInput = {
   tool: 'structure' | 'section-source'
   /** 归一化后的请求（字段顺序不影响键）。 */
   request: unknown
+  /** 解析后的体例剖面线；进入复用键，体例变化时旧收据落空。 */
+  styleHatch?: unknown
   /** 各模型文件字节的 sha256，顺序与调用顺序一致。 */
   modelHashes: readonly string[]
   /** 键算法版本；缺省 {@link RENDER_REUSE_VERSION}。测试用它让旧键落空。 */
@@ -42,6 +44,7 @@ export function renderReuseKey(input: RenderReuseKeyInput): string {
     version: input.version ?? RENDER_REUSE_VERSION,
     tool: input.tool,
     request: input.request,
+    styleHatch: input.styleHatch,
     modelHashes: [...input.modelHashes],
   }))
   return createHash('sha256').update(payload).digest('hex')

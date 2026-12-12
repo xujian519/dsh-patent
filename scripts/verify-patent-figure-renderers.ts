@@ -35,8 +35,8 @@ const FIGURE_DIR = 'packages/patent/patent-tools/src/figure'
  * rename cannot silently shrink the checked corpus.
  */
 export const RENDERER_MODULES: Readonly<Record<string, string>> = {
-  'packages/patent/patent-tools/src/figure/vector-figure.ts': 'svg-emitter: SVG shell around a solved millimetre body',
-  'packages/patent/patent-tools/src/figure/vector-layout.ts': 'svg-emitter: serializes solved millimetre primitives',
+  'packages/patent/patent-tools/src/figure/primitives/vector-figure.ts': 'svg-emitter: SVG shell around a solved millimetre body',
+  'packages/patent/patent-tools/src/figure/primitives/vector-layout.ts': 'svg-emitter: serializes solved millimetre primitives',
   'packages/patent/patent-tools/src/figure/graphviz-renderer.ts': 'graphviz: dot CLI subprocess',
   'packages/patent/patent-tools/src/figure/viz-wasm-renderer.ts': 'graphviz: in-process WASM engine',
   'packages/patent/patent-tools/src/figure/render-selector.ts': 'graphviz: engine selection and format routing',

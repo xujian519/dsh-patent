@@ -246,7 +246,7 @@ describe('buildVectorFigure 外观设计视图', () => {
 })
 
 describe('withViewName 视图名上图', () => {
-  const spec = { widthMm: 10, heightMm: 10, body: '<line x1="0" y1="0" x2="10" y2="10"/>', labels: [] }
+  const spec = { widthMm: 10, heightMm: 10, strokeWidthMm: 0.35, body: '<line x1="0" y1="0" x2="10" y2="10"/>', labels: [] }
 
   it('视图名居中画在绘图区上方，绘图区整体下移', () => {
     const named = withViewName(spec, 'A-A')

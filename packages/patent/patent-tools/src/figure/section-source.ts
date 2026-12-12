@@ -45,7 +45,8 @@ import { fmtNumber } from './freecad-artifact-numbers.ts'
 import { HatchGeometryError, resolveHatchPattern, type HatchDirection, type HatchRegion } from './freecad-hatch-geometry.ts'
 import { SectionGeometryError, type SectionGeometry, type SectionPlane, type SectionRing, type Vec3 } from './freecad-section-geometry.ts'
 import { matchRegions } from './material-region.ts'
-import { DEFAULT_HATCH_ANGLE_DEG, DEFAULT_HATCH_SPACING_MM } from './section-diagram.ts'
+import { DEFAULT_HATCH } from './style-defaults.ts'
+import type { DrawingStyle } from './drawing-style.ts'
 import type { SectionFigureJson, SectionSourceJson } from './vector-figure-build.ts'
 
 /** 模型包围盒与声明尺寸的允许相对偏差：尺寸核对只为挡住单位读错与比例全错。 */
@@ -98,6 +99,8 @@ export type SectionSourceOptions = {
    * false 时删除收据并重新剖切。
    */
   reuse?: boolean
+  /** 解析后的体例剖面线；缺省用内置 45°/3 毫米。 */
+  hatch?: DrawingStyle['hatch']
 }
 
 /** 展开结果：已填好轮廓与剖面线的剖视图输入，外加随结果返回的提示。 */
@@ -143,6 +146,7 @@ export async function expandSectionSource(
   const key = renderReuseKey({
     tool: 'section-source',
     request: sections,
+    styleHatch: options.hatch ?? DEFAULT_HATCH,
     modelHashes: [await hashModelFile(modelPath)],
   })
   if (options.reuse !== false) {
@@ -540,8 +544,9 @@ async function hatchRegions(
   sections.parts.forEach((part, index) => {
     const hatch = part.hatch
     if (hatch === 'none') return
-    const angleDeg = hatch?.angle_deg ?? DEFAULT_HATCH_ANGLE_DEG
-    const spacingMm = hatch?.spacing_mm ?? DEFAULT_HATCH_SPACING_MM
+    const defaults = options.hatch ?? DEFAULT_HATCH
+    const angleDeg = hatch?.angle_deg ?? defaults.angleDeg
+    const spacingMm = hatch?.spacing_mm ?? defaults.spacingMm
     const direction = hatch?.direction ?? 'forward'
     const key = `${String(angleDeg)}|${String(spacingMm)}|${direction}`
     const known = groups.get(key)

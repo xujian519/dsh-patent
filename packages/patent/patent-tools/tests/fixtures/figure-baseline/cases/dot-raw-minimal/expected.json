@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "unknown",
+    "figureDescription": "图1是示意图。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "ff92e58fb98712f1dff80e46661e85706c804481be529d46cb873faf5967907f"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "ff92e58fb98712f1dff80e46661e85706c804481be529d46cb873faf5967907f"
+    }
+  ]
+}

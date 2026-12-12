@@ -8,8 +8,8 @@ import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { componentIndex, relationIndex } from '../../pdir/shared.ts'
 import type { SequenceDiagramPayload } from '../../pdir/payload.ts'
-import { layoutSequenceDiagram } from '../../sequence-diagram.ts'
-import type { SequenceDiagramInput } from '../../sequence-diagram.ts'
+import { layoutSequenceDiagram } from '../../primitives/sequence-layout.ts'
+import type { SequenceDiagramInput } from '../../primitives/sequence-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 时序图规范图型 id。 */
@@ -18,7 +18,7 @@ export const SEQUENCE_TYPE_ID = 'software.sequence'
 /** 时序图布局提供方。 */
 export const SEQUENCE_LAYOUT_PROVIDER: FigureLayoutProvider = {
   typeId: SEQUENCE_TYPE_ID,
-  layout({ figure, document }) {
+  layout({ figure, document, style }) {
     const payload = figure.payload as SequenceDiagramPayload
     const components = componentIndex(document)
     const relations = relationIndex(document)
@@ -65,7 +65,7 @@ export const SEQUENCE_LAYOUT_PROVIDER: FigureLayoutProvider = {
         figureId: figure.id,
         componentIds: refs.componentIds,
         relationIds: refs.relationIds,
-      }),
+      }, style),
       refs,
     )
   },

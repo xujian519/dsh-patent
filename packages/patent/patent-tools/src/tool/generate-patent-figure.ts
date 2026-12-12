@@ -61,8 +61,9 @@ import {
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
 import { assertRendered, sectionSourceError } from './internal/render-outcome.ts'
 import { CHECKED_SVGS_SCHEMA, WARNINGS_SCHEMA } from './internal/tool-output.ts'
-import { allocateFigureNumerals, resolveFigureNumber, resolveFontPt } from './figure-run.ts'
+import { allocateFigureNumerals, resolveFigureNumber, resolveFigureStyle, resolveFontPt } from './figure-run.ts'
 import type { FigureContext } from './figure-run.ts'
+import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { generatePanels } from './figure-panels.ts'
 import { deliverDotFigure, finishDirectRender, finishSvgChain, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
@@ -109,6 +110,7 @@ type SingleFigureRun = {
   fontPt: number | undefined
   numeralsForBuilder: Record<string, string>
   leaderLinesActive: boolean
+  drawingStyle: ResolvedStyle
 }
 
 /** 文件形式已解析的单图输入：`sections` 恒为对象（字符串形式在归一前读入）。 */
@@ -199,12 +201,15 @@ async function generateSingleFigure(
   const figureNumber = resolveFigureNumber(input.figure_number)
   // 零件标签的图面口径在模型 JSON 边界与 source 展开后各清洗一次：展开会把原 parts 带回。
   const modelWarnings: string[] = []
-  const expanded = await withSectionSource(sanitizeSectionPartLabels(normalizeSingleFigure(input), modelWarnings), {
+  const normalizedInput = sanitizeSectionPartLabels(normalizeSingleFigure(input), modelWarnings)
+  const drawingStyle = await resolveFigureStyle(context, normalizedInput.figure_type)
+  const expanded = await withSectionSource(normalizedInput, {
     deps,
     cwd,
     outputDir,
     figureNumber,
     signal: context.signal,
+    hatch: drawingStyle.style.hatch,
   })
   const expansionWarnings: string[] = []
   const normalized = sanitizeSectionPartLabels(expanded.input, expansionWarnings)
@@ -257,6 +262,7 @@ async function generateSingleFigure(
     fontPt: resolveFontPt(deps.figureFontMm),
     numeralsForBuilder,
     leaderLinesActive,
+    drawingStyle,
   }, chain ? 'svg' : format)
 
   // 全链时渲染器写出的是中间 SVG，交付路径是同一基名的目标格式。
@@ -280,7 +286,7 @@ async function generateSingleFigure(
       rendered.path,
       result.numeralMap,
       result.warnings,
-      { ...resolveLeaderOptions(deps, normalized.figure_type), fontFamily: fontName },
+      { ...resolveLeaderOptions(deps, normalized.figure_type, drawingStyle), fontFamily: fontName },
     )
   }
   result.figureInputPath = relative(cwd, figureInputAbsolutePath)
@@ -358,6 +364,7 @@ async function generateSingleFigure(
           fontPt: resolveFontPt(deps.figureFontMm),
           numeralsForBuilder,
           leaderLinesActive: false,
+          drawingStyle,
         }, format)
         await stampDotDocumentTitle(direct.path, format, documentTitle)
         return direct.path
@@ -430,6 +437,7 @@ async function withSectionSource(
     outputDir: string
     figureNumber: number
     signal: AbortSignal
+    hatch: ResolvedStyle['style']['hatch']
   },
 ): Promise<{ input: NormalizedFigureInput; warnings: string[] }> {
   const sections = normalized.sections
@@ -451,6 +459,7 @@ async function withSectionSource(
       artifactDir: join(options.outputDir, `.fig${String(options.figureNumber)}-section`),
       signal: options.signal,
       reuse: normalized.reuse !== false,
+      hatch: options.hatch,
     })
   } catch (error) {
     if (error instanceof SectionSourceError) throw sectionSourceError(error, 'generate_patent_figure')
@@ -488,7 +497,7 @@ async function renderSingleFigure(
         ...(requiresCuttingMarks === undefined ? {} : { require_cutting_marks: requiresCuttingMarks }),
         ...(deps.figureFontMm === undefined ? {} : { defaultFontMm: deps.figureFontMm }),
         ...(deps.leaderClearanceMm === undefined ? {} : { leaderClearanceMm: deps.leaderClearanceMm }),
-      })
+      }, run.drawingStyle)
     } catch (error) {
       /* v8 ignore start -- buildVectorFigure only throws VectorFigureError; keep the rethrow loud for invariant drift */
       if (error instanceof VectorFigureError) {
@@ -718,6 +727,8 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
       const resolvedInput = targetOffice === undefined
         ? restInput
         : { ...restInput, target_office: targetOffice }
+      const styleOffice = targetOffice
+        ?? (deps.targetOffice === 'pct' || deps.targetOffice === 'uspto' ? deps.targetOffice : 'cnipa')
       const context: FigureContext = {
         deps,
         cwd,
@@ -725,6 +736,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
         engine,
         style,
         signal: exec.signal,
+        styleOffice,
         ...(targetOffice === undefined ? {} : { targetOffice }),
       }
       if (resolvedInput.panels !== undefined) {

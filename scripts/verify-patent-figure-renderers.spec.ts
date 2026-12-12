@@ -16,7 +16,7 @@ import {
   unregisteredRenderers,
 } from './verify-patent-figure-renderers.ts'
 
-const renderer = 'packages/patent/patent-tools/src/figure/vector-layout.ts'
+const renderer = 'packages/patent/patent-tools/src/figure/primitives/vector-layout.ts'
 const nonRenderer = 'packages/patent/patent-tools/src/figure/section-diagram.ts'
 
 /**
@@ -29,7 +29,7 @@ function violations(text: string) {
 
 describe('renderer corpus', () => {
   it('names the three RendererAdapterId entry points plus shared plumbing', () => {
-    expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/vector-figure.ts']).toContain('svg-emitter')
+    expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/primitives/vector-figure.ts']).toContain('svg-emitter')
     expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/graphviz-renderer.ts']).toContain('graphviz')
     expect(RENDERER_MODULES['packages/patent/patent-tools/src/figure/freecad-renderer.ts']).toContain('freecad-techdraw')
   })

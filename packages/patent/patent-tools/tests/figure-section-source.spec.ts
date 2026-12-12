@@ -16,6 +16,7 @@ import {
   renderKeyPath,
   renderReuseKey,
 } from '../src/figure/render-reuse.ts'
+import { DEFAULT_HATCH } from '../src/figure/style-defaults.ts'
 import { readSectionGeometry, SectionGeometryError, type SectionGeometryPayload } from '../src/figure/freecad-section-geometry.ts'
 import type { SectionGeometryOutcome, SectionGeometrySpec, SectionHatchOutcome, SectionHatchSpec } from '../src/figure/freecad-renderer.ts'
 import type { SectionFigureJson } from '../src/figure/vector-figure-build.ts'
@@ -615,11 +616,13 @@ describe('expandSectionSource 复用', () => {
     const key = renderReuseKey({
       tool: 'section-source',
       request: input,
+      styleHatch: DEFAULT_HATCH,
       modelHashes: [await hashModelFile(modelAbs)],
     })
     const bumped = renderReuseKey({
       tool: 'section-source',
       request: input,
+      styleHatch: DEFAULT_HATCH,
       modelHashes: [await hashModelFile(modelAbs)],
       version: RENDER_REUSE_VERSION + 1,
     })

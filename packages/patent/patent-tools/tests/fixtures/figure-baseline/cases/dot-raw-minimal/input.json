@@ -1,0 +1,5 @@
+{
+  "figure_type": "raw_dot",
+  "dot": "digraph { rankdir=LR; a [label=\"A\"]; b [label=\"B\"]; a -> b; }",
+  "persist_index": false
+}

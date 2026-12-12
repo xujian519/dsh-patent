@@ -25,9 +25,8 @@ import { drawingTypeDefaults } from '../drawing-type.ts'
 import { STRUCTURE_VIEWS } from '../freecad-structure-script.ts'
 import type { StructureViewName } from '../freecad-structure-script.ts'
 import {
-  DEFAULT_HATCH_ANGLE_DEG,
-  DEFAULT_HATCH_SPACING_MM,
-} from '../section-diagram.ts'
+  DEFAULT_HATCH,
+} from '../style-defaults.ts'
 import { STRUCTURE_LINE_WIDTH_SERIES } from '../structure-svg-postprocess.ts'
 import type { StructureHiddenLineStyle } from '../structure-svg-postprocess.ts'
 import type {
@@ -387,13 +386,13 @@ function readPolygon(value: unknown, what: string): readonly SectionPoint[] {
 /** 读取剖面线参数；缺省展开为 45°/3 毫米。 */
 function readHatch(value: unknown, subject: string): SectionHatch {
   if (value === undefined) {
-    return { angleDeg: DEFAULT_HATCH_ANGLE_DEG, spacingMm: DEFAULT_HATCH_SPACING_MM, direction: 'forward' }
+    return { angleDeg: DEFAULT_HATCH.angleDeg, spacingMm: DEFAULT_HATCH.spacingMm, direction: 'forward' }
   }
   if (value === 'none') return 'none'
   const hatch = requireRecord(value, SECTION_TYPE, `${subject}的 hatch`)
   return {
-    angleDeg: optionalNumber(hatch, 'angle_deg', SECTION_TYPE) ?? DEFAULT_HATCH_ANGLE_DEG,
-    spacingMm: optionalPositiveNumber(hatch, 'spacing_mm', SECTION_TYPE) ?? DEFAULT_HATCH_SPACING_MM,
+    angleDeg: optionalNumber(hatch, 'angle_deg', SECTION_TYPE) ?? DEFAULT_HATCH.angleDeg,
+    spacingMm: optionalPositiveNumber(hatch, 'spacing_mm', SECTION_TYPE) ?? DEFAULT_HATCH.spacingMm,
     direction: optionalEnum(hatch.direction, SECTION_HATCH_DIRECTIONS, 'direction', SECTION_TYPE, 'forward'),
   }
 }

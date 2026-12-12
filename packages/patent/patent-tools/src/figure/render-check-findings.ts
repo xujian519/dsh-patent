@@ -26,28 +26,28 @@ import {
   textQuad,
 } from './render-check-scan.ts'
 import type { BoundsBox, DrawnSegment, Occluder, Point, Poly, Scan, ScannedText, Segment, SubPath } from './render-check-scan.ts'
+import type { RenderCheckFindingCode } from './render-finding.ts'
+
+/** 复核发现的问题类别（稳定标识，供调用方分类）。 */
+export type RenderCheckKind = RenderCheckFindingCode
 
 /**
- * 复核发现的问题类别（稳定标识，供调用方分类）。
- *
- * `element-overlap` 与 `figure-hierarchy` 分别由本模块的包围盒判据与
- * `hierarchy-check.ts` 的声明层级判据产出，共用同一发现类型。
+ * 一条复核发现；与 `FigureFinding` 同形，类别收窄到 SVG 量测与构造层级。
  */
-export type RenderCheckKind =
-  | 'text-crossed-by-line'
-  | 'text-clearance'
-  | 'centerline-covered'
-  | 'hatch-orientation-collision'
-  | 'element-overlap'
-  | 'figure-hierarchy'
-  | 'leader-crossing'
-  | 'leader-angle'
-  | 'leader-over-hatch'
-  | 'label-gap'
-  | 'font-below-minimum'
-  | 'ink-outside-canvas'
-  | 'sheet-underfill'
-  | 'not-measured'
+export type RenderCheckFinding = {
+  /** 问题类别。 */
+  readonly check: RenderCheckKind
+  /** 模型可见的一句话结论。 */
+  readonly message: string
+  /**
+   * 提示级：报告但不当成图面缺陷阻断交付。
+   *
+   * 版面利用率属于这一类——阈值随图型与落版幅面变化，低于阈值只说明这张图
+   * 可能「撑不满纸面」，不说明它画错了；断线、穿字、压叠才是缺陷。缺省为
+   * 阻断级（undefined 即阻断）。
+   */
+  readonly advisory?: boolean
+}
 
 /** 图面墨迹的包围盒（毫米，根坐标系）。 */
 export type InkBounds = {
@@ -72,22 +72,6 @@ export type LabelGapMeasurement = {
   readonly text: string
   /** 引线端到该文字占位框边的最短距离（毫米，源图口径）。 */
   readonly gapMm: number
-}
-
-/** 一条复核发现。 */
-export type RenderCheckFinding = {
-  /** 问题类别。 */
-  readonly check: RenderCheckKind
-  /** 模型可见的一句话结论。 */
-  readonly message: string
-  /**
-   * 提示级：报告但不当成图面缺陷阻断交付。
-   *
-   * 版面利用率属于这一类——阈值随图型与落版幅面变化，低于阈值只说明这张图
-   * 可能「撑不满纸面」，不说明它画错了；断线、穿字、压叠才是缺陷。缺省为
-   * 阻断级（undefined 即阻断）。
-   */
-  readonly advisory?: boolean
 }
 
 /** 复核报告：量测值 + 发现的问题。 */

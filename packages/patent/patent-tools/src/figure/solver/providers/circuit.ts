@@ -9,8 +9,8 @@ import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { componentIndex, requireComponent } from '../../pdir/shared.ts'
 import type { CircuitPayload } from '../../pdir/payload-electrical-mechanical.ts'
-import { layoutCircuitDiagram } from '../../circuit-diagram.ts'
-import type { CircuitDiagramInput } from '../../circuit-diagram.ts'
+import { layoutCircuitDiagram } from '../../primitives/circuit-layout.ts'
+import type { CircuitDiagramInput } from '../../primitives/circuit-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 import type { LayoutRefs } from './common.ts'
 
@@ -55,7 +55,7 @@ function circuitInput(figure: PdirFigure, document: PdirDocument): CircuitDiagra
 /** 电路图布局提供方。 */
 export const CIRCUIT_LAYOUT_PROVIDER: FigureLayoutProvider = {
   typeId: CIRCUIT_TYPE_ID,
-  layout({ figure, document }) {
+  layout({ figure, document, style }) {
     const payload = figure.payload as CircuitPayload
     const refs: LayoutRefs = {
       figure,
@@ -70,7 +70,7 @@ export const CIRCUIT_LAYOUT_PROVIDER: FigureLayoutProvider = {
         figureId: figure.id,
         componentIds: refs.componentIds,
         relationIds: refs.relationIds,
-      }),
+      }, style),
       refs,
     )
   },

@@ -36,6 +36,7 @@ import { figureRuleVerdict } from './registry.ts'
 import { quadCorners, scanSvg, textQuad } from './render-check-scan.ts'
 import type { Point, Scan, ScannedText } from './render-check-scan.ts'
 import { figureWordingWarnings } from './wording-rules.ts'
+import type { DeliveryFindingCode, FigureFinding } from './render-finding.ts'
 
 /** 落版页图号。只有基线在图形墨迹底边之下时才移出用语检查。 */
 const CAPTION_ROLE = 'caption'
@@ -49,17 +50,10 @@ const SHEET_NUMBER_ROLE = 'sheet-number'
  */
 const VIEW_NAME_ROLE = 'view-name'
 
-/** One delivery finding; `check` is a stable identifier. */
-type DeliveryFinding = {
+/** 一条交付复核发现；类别收窄到交付复核产出的四个稳定标识。 */
+export type DeliveryFinding = Omit<FigureFinding, 'check'> & {
   /** Stable identifier, e.g. `figure-photo`. */
-  check: string
-  /** Model-facing one-sentence conclusion. */
-  message: string
-  /**
-   * 提示级：报告但不阻断交付。缺省为阻断级（undefined 即阻断）。
-   * 同一张图在不同法域/申请类型下的约束力不同，级别由调用方口径决定。
-   */
-  advisory?: boolean
+  readonly check: DeliveryFindingCode
 }
 
 /** 交付复核的可选口径。 */

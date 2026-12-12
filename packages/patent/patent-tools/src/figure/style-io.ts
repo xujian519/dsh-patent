@@ -171,3 +171,40 @@ export async function resolveConfiguredFigureStyle(request: ConfiguredFigureStyl
     catalog: layers,
   })
 }
+
+/**
+ * 体例错误 → 工具错误：文件不可读或 YAML 非法归 `setup_required`，字段与取值错误
+ * 归 `invalid_tool_input`。
+ * @param error - 解析或读取体例时的分类错误。
+ * @param tool - 工具名，写入 `PatentToolError.details.tool`。
+ * @returns 可直接抛出的工具错误。
+ */
+export function styleErrorToolError(
+  error: StyleError,
+  tool: 'generate_patent_figure' | 'generate_structure_figure',
+): PatentToolError {
+  const code = error.code === 'style_invalid_document' ? 'setup_required' : 'invalid_tool_input'
+  return new PatentToolError(code, `体例解析失败：${error.message}`, { tool })
+}
+
+/**
+ * 工具侧体例解析：把体例文件的 `StyleError` 映射成带工具归属的 `PatentToolError`。
+ *
+ * 体例文件是部署配置，模型无法在本轮修正；不可读或 YAML 非法归 `setup_required`，
+ * 字段、取值与白名单错误归 `invalid_tool_input`。调用方按工具名区分来源。
+ * @param request - 配置、工作区根、法域、图型与可选的案级文件。
+ * @param tool - 工具名，写入 `PatentToolError.details.tool`。
+ * @returns 合并后的体例、继承链、摘要与案级覆盖项。
+ * @throws PatentToolError 体例文件缺失、不可读或字段非法时。
+ */
+export async function resolveToolFigureStyle(
+  request: ConfiguredFigureStyleRequest,
+  tool: 'generate_patent_figure' | 'generate_structure_figure',
+): Promise<ResolvedStyle> {
+  try {
+    return await resolveConfiguredFigureStyle(request)
+  } catch (error) {
+    if (!(error instanceof StyleError)) throw error
+    throw styleErrorToolError(error, tool)
+  }
+}

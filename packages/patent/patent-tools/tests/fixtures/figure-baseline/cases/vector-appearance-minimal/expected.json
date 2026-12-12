@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "value": {
+    "path": "out/fig1.svg",
+    "absolutePath": "<tmp>/out/fig1.svg",
+    "format": "svg",
+    "engine": "dot",
+    "figureNumber": 1,
+    "figureType": "appearance_view",
+    "figureDescription": "图1是外观设计视图。",
+    "numeralMap": [],
+    "components": [],
+    "connections": [],
+    "warnings": [
+      "六面正投影视图不全，缺少：后视图、左视图、右视图、仰视图；如属省略视图，应当在简要说明中写明省略原因"
+    ],
+    "indexed": false,
+    "checkedSvgs": [
+      {
+        "path": "<tmp>/out/fig1.svg",
+        "checkedSvgSha256": "1d7deb5179d5256bf5764c3cdc8f60058526ee12a5c15b1e7faae41b18241232"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "fig1.svg",
+      "sha256": "1d7deb5179d5256bf5764c3cdc8f60058526ee12a5c15b1e7faae41b18241232"
+    }
+  ]
+}

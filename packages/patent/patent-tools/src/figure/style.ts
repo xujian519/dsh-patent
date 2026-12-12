@@ -21,6 +21,7 @@ import { officeProfile, TARGET_OFFICES } from './office-profile.ts'
 import type { TargetOffice } from './office-profile.ts'
 import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
 import type { DrawingStyle, ResolvedStyle, TerminalStyle } from './drawing-style.ts'
+import { DEFAULT_FONTS, DEFAULT_HATCH, DEFAULT_LEADER, DEFAULT_LINE_WIDTHS_MM } from './style-defaults.ts'
 
 /** 一份待解析的体例文件：文件路径用于报错与审计，值是 YAML 解析后的原始数据。 */
 export type StyleLayer = {
@@ -178,17 +179,10 @@ function baseline(office: TargetOffice, id: string, basis: string): DrawingStyle
     version: 1,
     basis,
     office,
-    lineWidthsMm: { outline: 0.35, thin: 0.25, medium: 0.35 },
-    fonts: { bodyMm: 3.5, numeralMm: 3.5, captionMm: 4, viewNameMm: 3.5, family: 'sans-serif' },
-    hatch: { angleDeg: 45, spacingMm: 3 },
-    leader: {
-      toleranceMm: 0.2,
-      requireLeaderLines: false,
-      clearanceMm: 0.5,
-      pushStepMm: 2,
-      pushLimitMm: 30,
-      strategy: 'diagonal-first',
-    },
+    lineWidthsMm: { ...DEFAULT_LINE_WIDTHS_MM },
+    fonts: { ...DEFAULT_FONTS },
+    hatch: { ...DEFAULT_HATCH },
+    leader: { ...DEFAULT_LEADER },
     sheet: {
       marginsMm: {
         top: profile.margins.topMm,

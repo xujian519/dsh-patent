@@ -4,13 +4,15 @@
  */
 
 import type { InferValue } from '@deepseek-ai/dsh-tools'
+import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
 import { CHECKED_SVGS_SCHEMA, WARNINGS_SCHEMA } from './internal/tool-output.ts'
+import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import type { StructureAnchorVisibility, StructureRenderOutcome, StructureRenderSpec } from '../figure/freecad-renderer.ts'
 import type { StructureViewName } from '../figure/freecad-structure-script.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { OutlineTextPort } from '../figure/inkscape-renderer.ts'
-import { TARGET_OFFICES, type FigureTargetOffice } from '../figure/office-profile.ts'
+import { TARGET_OFFICES, type FigureTargetOffice, type TargetOffice } from '../figure/office-profile.ts'
 import type { StructureHiddenLineStyle } from '../figure/structure-svg-postprocess.ts'
 
 export type { StructureViewName } from '../figure/freecad-structure-script.ts'
@@ -476,4 +478,12 @@ export type GenerateStructureFigureDeps = {
   outlineText?: OutlineTextPort
   /** 附图落版的部署默认法域（Config.figureTargetOffice）；单次调用覆盖。 */
   targetOffice?: FigureTargetOffice
+  /**
+   * 体例解析端口：部署注入所级体例读取；缺省用内置基线。结构线稿取
+   * `lineWidthsMm.outline` 作为投影描边，缺省值与脚本冻结值一致。
+   */
+  resolveStyle?: (request: {
+    readonly office: TargetOffice
+    readonly typeId: DrawingTypeId
+  }) => Promise<ResolvedStyle>
 }

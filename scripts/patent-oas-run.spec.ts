@@ -1019,7 +1019,7 @@ describe('工作流设置编排', () => {
   })
 
   it('上一轮交付物没有修改后权项时,注入该轮收口的权项制品', async () => {
-    const original = '一种装置,包括壳体。'
+    const original = '1. 一种装置,包括壳体。'
     const { record, calls } = await collectWorkflow({
       deliverableForRound: round => round === 1 ? '本次未修改权利要求书,权利要求 1 全文见上。' : '第 2 轮答复',
       claimsArtifactForRound: round => round === 1 ? original : undefined,
@@ -1035,6 +1035,26 @@ describe('工作流设置编排', () => {
     const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
     expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
     expect(executorPrompts[1]?.prompt).toContain(original)
+    expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
+  })
+
+  it('收口权项没有行首编号时,归一化成单权项文档再注入', async () => {
+    const original = '一种装置,包括壳体。'
+    const numbered = `1. ${original}`
+    const { record, calls } = await collectWorkflow({
+      deliverableForRound: round => round === 1 ? '本次未修改权利要求书,权利要求 1 全文见上。' : '第 2 轮答复',
+      claimsArtifactForRound: round => round === 1 ? original : undefined,
+    })
+    const ref = artifactRef('oa_previous_claims', numbered)
+    const runCase = first(record.cases)
+    expect(runCase.rounds?.[1]?.artifactsInjected).toEqual([{
+      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+      ref,
+      digest: ref.split('@')[1],
+    }])
+    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
+    expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
+    expect(executorPrompts[1]?.prompt).toContain(numbered)
     expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
   })
 

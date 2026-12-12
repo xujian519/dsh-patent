@@ -54,6 +54,7 @@ import {
   getArtifact,
   listArtifacts,
   parseArtifactRef,
+  putArtifact,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { MATTER_LOG_FILE, parseMatterEntries } from '@deepseek-ai/dsh-patent-tools'
 import {
@@ -654,14 +655,20 @@ async function selectPreviousClaimsRef(options: {
  * 如此;由此「上一轮权项未变」作为事实传给下一轮,而不是让下一轮按「缺少上一轮交付物」
  * 陈述。按索引写入顺序取最后一份,与该收口语义一致;零份时返回 `undefined` 由调用方回退。
  *
- * @param caseDir 当前轮次复制出的案卷目录。
- * @param label 诊断标签。
+ * 收口制品按执行者传入的 claims 原样落盘,任务文本只给「独立权利要求 1:…」时没有行首
+ * 编号,而答复计划的权项比对要求每项以编号开头。此时把正文归一化成单权项文档
+ * (`1. …`)另写一份制品再注入,否则上一轮与本轮权项都解析不出,修改事实仍无法核对。
+ *
+ * @param options 当前轮次复制出的案卷目录、该轮 manifest 与运行身份、诊断标签。
  * @returns 收口制品的精确 ref 与正文;没有制品时为 `undefined`。
  */
-async function selectLatestPreviousClaims(
-  caseDir: string,
-  label: string,
-): Promise<{ ref: string; text: string } | undefined> {
+async function selectLatestPreviousClaims(options: {
+  caseDir: string
+  manifestId: string
+  runId: string
+  label: string
+}): Promise<{ ref: string; text: string } | undefined> {
+  const { caseDir, manifestId, runId, label } = options
   let latest
   try {
     latest = (await listArtifacts(caseDir)).filter(entry => entry.name === 'oa_previous_claims').at(-1)
@@ -669,11 +676,25 @@ async function selectLatestPreviousClaims(
     throw new Error(`${label}: 读取 ${caseDir}/artifacts 失败:${error instanceof Error ? error.message : String(error)}`)
   }
   if (latest === undefined) return undefined
+  let text: string
   try {
-    const loaded = await getArtifact(caseDir, latest.ref)
-    return { ref: latest.ref, text: loaded.text }
+    text = (await getArtifact(caseDir, latest.ref)).text
   } catch (error: unknown) {
     throw new Error(`${label}: 读取上一轮收口制品 ${latest.ref} 失败:${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (parseClaimDocument(text).claims.length > 0) return { ref: latest.ref, text }
+  const normalized = `1. ${text.trim()}`
+  try {
+    const meta = await putArtifact(caseDir, {
+      name: 'oa_previous_claims',
+      text: normalized,
+      stageId: 'benchmark-claims-normalize',
+      manifestId,
+      runId,
+    })
+    return { ref: meta.ref, text: normalized }
+  } catch (error: unknown) {
+    throw new Error(`${label}: 写入归一化后的上一轮权项失败:${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -850,11 +871,12 @@ export function workflowExecutorPrompt(options: {
     : '上一轮交付物给了修改后的权利要求就逐字摘录修改后的权项正文,否则从上面这段任务文本里逐字摘录权利要求正文'
   const claimsBasis = options.previousClaims === undefined
     ? '若该 manifest 需要单独提供待审权利要求(如审查意见答复),claims 传本轮待答复的权利要求原文:'
-      + `${claimsSource},去掉行首 "- 独立权利要求 1:" 这类标签;交底书类任务不传 claims。`
+      + `${claimsSource},按权利要求书格式逐项给出,每项以行首编号开头(如「1. …」);`
+      + '任务文本用「- 独立权利要求 1:」这类标签给出时,去掉标签、保留编号;交底书类任务不传 claims。'
       + '不要把审查员论点的编号行或【要求】里的步骤列表放进 claims——要素级阶段按行首编号切分权项段。'
     : '若该 manifest 需要单独提供待审权利要求(如审查意见答复),claims 传下面这段本轮修改后权项原文(逐字,不得省略,不要改写):\n'
       + `${options.previousClaims.text}\n`
-      + '去掉行首 "- 独立权利要求 1:" 这类标签;交底书类任务不传 claims。'
+      + '按权利要求书格式每项以行首编号开头;交底书类任务不传 claims。'
       + '不要把审查员论点的编号行或【要求】里的步骤列表放进 claims——要素级阶段按行首编号切分权项段。'
   const claimsArtifact = options.previousClaims === undefined
     ? ''
@@ -1203,10 +1225,12 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
             })
             if (selected !== undefined) currentClaims = { ref: selected.ref, text: amended }
           } else {
-            const carried = await selectLatestPreviousClaims(
-              join(agentStatePath, workflowFiles.round.caseDir),
-              executorLabel,
-            )
+            const carried = await selectLatestPreviousClaims({
+              caseDir: join(agentStatePath, workflowFiles.round.caseDir),
+              manifestId: workflowFiles.plan.manifestId,
+              runId: previousWorkflowRound.runId,
+              label: executorLabel,
+            })
             if (carried !== undefined) currentClaims = carried
           }
         }

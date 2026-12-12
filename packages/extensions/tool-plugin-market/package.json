@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-plugin-market",
   "description": "Plugin catalog discovery tools: list catalog sources, search the bundled/online catalog, and preview a package before install",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -42,6 +42,7 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-host-plugin-market": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",

@@ -13,11 +13,13 @@ import {
 } from '../src/tool/query-writing-patterns.ts'
 import { PATTERN_CATEGORIES } from '../src/types.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const MATCH_LIMIT = 5
 
 async function host(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

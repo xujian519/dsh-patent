@@ -12,6 +12,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as patentTools from '../src/index.ts'
 import { auditFilingDraft, formTextFromDraft, renderFilingFormDenial } from '../src/tool/internal/filing-form-audit.ts'
 
@@ -121,6 +122,7 @@ describe('build_patent_filing 的成文前预检（真实插件注册路径）',
 
   async function mount(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

@@ -5,7 +5,7 @@
 // observes every registration removed and the guard restored. This is the
 // disposal proof required by packages/AGENTS.md for registry contributions.
 import { afterEach, describe, expect, it } from 'vitest'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
@@ -37,7 +37,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 function fakeCaptain(id: string, cwd: string): Agent {
-  const session = createDetachedSession(SessionId(id), [], {
+  const session = createDetachedSessionSync(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -109,6 +109,7 @@ async function mount(options: MountOptions = {}): Promise<Context> {
   })
   ctx.provide('llm', { resolveCallConfig: async (config: unknown) => config })
   ctx.provide('subagents', makeSubagentsStub(options.children ?? [], options.captain?.id ?? 'captain-1'))
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

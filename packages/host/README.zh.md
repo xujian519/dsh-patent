@@ -26,6 +26,7 @@ kind: "package-group"
 
 | 包 | 职责 | ctx 键 |
 |---|---|---|
+| [`device-hub/`](device-hub/README.zh.md) | 已认证设备的目录和连接状态 | `ctx.deviceHub` |
 | [`webserver/`](webserver/README.zh.md) | 浏览器 HTTP 服务器：具名路由、upgrade、index 转换与回退席位 | `ctx.webServer` |
 | [`frontend-static/`](frontend-static/README.zh.md) | 占据 webserver 回退席位的 SPA dist 服务器 | 消费 `ctx.webServer` |
 | [`authentication-token/`](authentication-token/README.zh.md) | 通过默认启动 token 登录，并以绑定授权域的 Cookie 维持浏览器访问 | 注册 `connection.authentication` |

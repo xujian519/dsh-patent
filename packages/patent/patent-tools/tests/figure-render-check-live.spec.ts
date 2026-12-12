@@ -14,6 +14,7 @@ import { blockingFindings, checkFigureRendering, clearanceMmForFigure } from '..
 import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
 import { vectorFigureSvg } from '../src/figure/vector-figure.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * 净距分档的实测护栏：现有合法输出在各自阈值下必须零阻断。
@@ -27,6 +28,7 @@ const signal = new AbortController().signal
 
 async function generateGraphviz(input: Record<string, unknown>): Promise<string> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

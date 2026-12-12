@@ -18,11 +18,13 @@ import { createPatentWikiSearchTool } from '../src/tool/patent-wiki-search.ts'
 import { createPatentKgQueryTool } from '../src/tool/patent-kg-query.ts'
 import type { KgAdapter } from '../src/tool/patent-kg-query.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

@@ -32,6 +32,7 @@ import type { BuildPdirFigureArtifactDeps } from '../src/tool/build-pdir-figure-
 import type { RecordFigureReviewDeps } from '../src/tool/record-figure-review.ts'
 // Type-only: makes ctx.provide('approval', …) resolve.
 import type {} from '@deepseek-ai/dsh-user-approval'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { normalizeFigureAnalysis } from '../src/tool/analyze-patent-figure.ts'
 import type { GeneratePatentFigureDeps } from '../src/tool/figure-input.ts'
 import type { GenerateStructureFigureDeps } from '../src/tool/generate-structure-figure.ts'
@@ -371,6 +372,7 @@ async function mount(
   } = {},
 ): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

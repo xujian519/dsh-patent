@@ -19,6 +19,7 @@ import {
   type FlexiblePlanOutput,
 } from '../src/tool/patent-flexible-plan.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 type WorkflowRunResultLike = Pick<WorkflowRunResult, 'manifestId' | 'caseType' | 'summary' | 'completed' | 'stages' | 'degradedSteps'> & { interrupted?: { stageId: string; message: string } }
 
@@ -413,6 +414,7 @@ describe('flexible_plan', () => {
     const tool = createFlexiblePlanTool({ store })
     await tool.execute({ action: 'create', caseId: 'c', caseType: 'drafting', stages: STAGES }, exec)
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

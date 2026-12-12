@@ -31,6 +31,7 @@ import {
 } from '../src/tool.ts'
 import { DEFAULT_LENGTH_TOLERANCE, DEFAULT_MAX_FINDINGS_PER_CHECK } from '../src/checks.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 const exec = { signal } as unknown as ToolRunContext
@@ -92,6 +93,7 @@ afterEach(async () => {
  */
 async function mountedAt(cwd: string, config: Partial<plugin.Config> = {}): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -103,6 +105,7 @@ async function mountedAt(cwd: string, config: Partial<plugin.Config> = {}): Prom
 
 async function mounted(config: Partial<plugin.Config> = {}): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -392,6 +395,7 @@ describe('document_deliver tool', () => {
 describe('document_deliver plugin configuration', () => {
   it('layers a configured style directory and selects the configured default style', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -415,6 +419,7 @@ describe('document_deliver plugin configuration', () => {
 
   it('resolves a configured style directory, so a load failure names one absolute path', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -429,6 +434,7 @@ describe('document_deliver plugin configuration', () => {
 
   it('fails the deployment when the configured default style is not loaded', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -440,6 +446,7 @@ describe('document_deliver plugin configuration', () => {
 
   it('falls back to the packaged style root and the shipped default style when applied without configuration', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -652,6 +659,7 @@ describe('document_deliver deterministic checks', () => {
 
   it('refuses a DOCX that expands past the configured budget', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -680,6 +688,7 @@ describe('document_deliver deterministic checks', () => {
   it('rejects a DOCX read budget outside its accepted bounds at load', async () => {
     for (const config of [{ maxArchiveEntries: 0 }, { maxArchiveEntries: 0x1_0000 }, { maxUncompressedBytes: 0 }]) {
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

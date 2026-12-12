@@ -52,6 +52,7 @@ export default defineConfig({
     exclude: [
       '**/*.expected.e2e.ts',
       'packages/experimental/inspector/tests/client-browser.e2e.ts',
+      'packages/client/ui-device-info/tests/built-lib.e2e.ts',
     ],
     // Real model calls: generous timeouts. No coverage — the unit suites own
     // the coverage gate.

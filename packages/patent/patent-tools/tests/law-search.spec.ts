@@ -13,6 +13,7 @@ import type { CorpusInfo, LawSearchResult } from '@deepseek-ai/dsh-patent-knowle
 import { createLawSearchTool } from '../src/tool/law-search.ts'
 import type { LawSearchDeps } from '../src/tool/law-search.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -65,6 +66,7 @@ function recorder(overrides: {
 
 async function ctxWith(deps: LawSearchDeps): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

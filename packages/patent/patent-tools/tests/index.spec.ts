@@ -14,6 +14,7 @@ import { resolveNodeTypes } from '@deepseek-ai/dsh-patent-knowledge'
 import * as tool from '../src/index.ts'
 import { buildImageGateResolver } from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
@@ -29,6 +30,7 @@ function publishWorkspace(ctx: Context): void {
 
 async function mounted(config: Record<string, unknown>): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -68,6 +70,7 @@ describe('patent-tools plugin wiring', () => {
 
   it('passes Config maxTokens into the model port', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -95,6 +98,7 @@ describe('patent-tools plugin wiring', () => {
 
   it('builds the image-capability resolver when the llm declares resolveModelInfo', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -129,6 +133,7 @@ describe('patent-tools plugin wiring', () => {
     await writeFile(join(temp, 'wiki', 'a.md'), '卡片A')
     const queryDbPath = join(temp, 'query.db')
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -203,6 +208,7 @@ describe('patent-tools plugin wiring', () => {
   it('keeps the kg tool dbPath-only when the knowledge db is absent', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-kg-'))
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -229,6 +235,7 @@ describe('patent-tools plugin wiring', () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-fig-'))
     const indexFile = join(temp, 'figures-index.json')
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -265,6 +272,7 @@ describe('patent-tools plugin wiring', () => {
     // 第一次调用返回结构抽取 JSON，第二次返回说明文字，最终结果反映第二步。
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-2step-'))
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -345,6 +353,7 @@ describe('patent-tools plugin wiring', () => {
   it('wires patent_pdf_download to the ego session when patentData is provided', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-'))
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -381,6 +390,7 @@ describe('patent-tools plugin wiring', () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-fallback-'))
     let lookups = 0
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

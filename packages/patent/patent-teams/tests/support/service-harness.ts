@@ -1,6 +1,6 @@
 /** Shared workspace, agent, and service harness for the PatentTeamsService coverage specs. */
 import { Context } from '@deepseek-ai/cordis'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import { mkdtemp } from 'node:fs/promises'
@@ -14,7 +14,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 export function fakeAgent(id: string, cwd: string): Agent {
-  const session = createDetachedSession(SessionId(id), [], {
+  const session = createDetachedSessionSync(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -62,7 +62,7 @@ export async function makeService(options: {
       capabilities: { persona: true, toolFilter: true },
       inheritsParentContext: false,
       start: async () => { throw new Error('unused') },
-      prepareContinuable: async () => ({}),
+      continuable: true,
     }),
     list: () => ['spawn'],
     startActivation: (() => {

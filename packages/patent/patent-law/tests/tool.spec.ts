@@ -9,6 +9,7 @@ import { loadLawBaselines } from '../src/baseline.ts'
 import { createLawVerifyTool, type LawVerifyOutput } from '../src/tool/law-verify.ts'
 import type { CitationPolicySet, LawBaseline, LawName } from '../src/types.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const POLICIES: CitationPolicySet = {
   mismatch: 'block',
@@ -73,6 +74,7 @@ function withUntranscribedSection(): Map<LawName, LawBaseline> {
 
 async function host(index = shipped, policies = POLICIES): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

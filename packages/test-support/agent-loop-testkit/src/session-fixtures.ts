@@ -19,6 +19,8 @@ import type {
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { SessionData, SessionDataCreateOptions } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
+import { requestContextStateDefinition, requestHeaderStateDefinition } from '@deepseek-ai/dsh-session-store/src/request-header.ts'
+import { toolHistoryStateDefinition } from '@deepseek-ai/dsh-session-store/src/tool-history.ts'
 import { MemorySessionDataService } from './session-data.ts'
 
 /**
@@ -30,16 +32,41 @@ import { MemorySessionDataService } from './session-data.ts'
  * @param projections - interpreters for plugin-owned message changes.
  * @returns the detached Session.
  */
-export function createDetachedSession(
+/** Lazily created in-memory data service for synchronous, context-free fixtures. */
+let detachedMemory: MemorySessionDataService | undefined
+
+function detachedService(): MemorySessionDataService {
+  if (detachedMemory === undefined) {
+    detachedMemory = new MemorySessionDataService(new Context())
+    // Store-backed sessions register these on the sessionData service; a
+    // detached fixture binds the same data so requestHeader(), requestContext(),
+    // and toolHistory() fold like a published Session.
+    void detachedMemory.register(requestHeaderStateDefinition)
+    void detachedMemory.register(requestContextStateDefinition)
+    void detachedMemory.register(toolHistoryStateDefinition)
+  }
+  return detachedMemory
+}
+
+/**
+ * Construct a detached Session synchronously for unit fixtures that do not need a live Store.
+ * @param id - Session identity.
+ * @param seed - borrowed initial events.
+ * @param header - borrowed complete header; synthesized from id when omitted.
+ * @param inheritedEventCount - exact fork-inherited prefix length.
+ * @param projections - interpreters for plugin-owned message changes.
+ * @returns the detached Session.
+ */
+export function createDetachedSessionSync(
   id: SessionId,
   seed?: readonly SessionEvent[],
   header?: SessionHeader,
   inheritedEventCount?: SessionLogOffset,
   projections?: readonly SessionMessageProjection[],
-): SessionInterface {
+): Session {
   const resolved = header ?? buildSessionHeader(id)
   const log = checkSessionLog(id, resolved, seed, inheritedEventCount, 'snapshot')
-  const session = Session.fromData(new ArraySessionData(log), {
+  const session = Session.fromData(new ArraySessionData(log, detachedService()), {
     mode: 'create',
     ...projections === undefined ? {} : { projections },
   })
@@ -131,6 +158,38 @@ export async function createUnpublishedSession(ctx: Context, options: Unpublishe
     options.header ?? buildSessionHeader(options.id, options.meta),
     creationOptions(options),
   )
+  return Session.fromData(data, {
+    mode: 'create',
+    ...options.projections === undefined ? {} : { projections: options.projections },
+  })
+}
+
+/**
+ * Create an unentered Session over data of whichever `sessionData` service the
+ * calling test mounts, as the agent loop creates data. The persisted service
+ * keeps the data in memory when no persistence backend is mounted; with one,
+ * creation stores the header and seed, later appends buffer until `flush`,
+ * and an effect of the calling fiber closes the write handle at unload. The
+ * Session is constructed with `Session.fromData(data, { mode: 'create',
+ * projections })`, never enters a Store, and publishes no `session/*` event.
+ * Use it for fixture logs and replays in a test whose provider is not the
+ * Memory one; {@link createUnpublishedSession} is the Memory-only form.
+ * @param ctx - calling test Context with `ctx.sessionData` mounted; its fiber releases the data.
+ * @param options - identity, storage metadata, seed, inherited cut, and projections.
+ * @returns the unentered Session over the provider's data.
+ * @throws when `ctx.sessionData` is not mounted, an explicit `header` carries another id, or the
+ *   provider, the header, the seed, or surface replay rejects the log.
+ */
+export async function createDetachedSession(ctx: Context, options: UnpublishedSessionOptions): Promise<Session> {
+  if (options.header !== undefined && options.header.id !== options.id) {
+    throw new Error(`session header id "${options.header.id}" does not match session id "${options.id}"`)
+  }
+  const provider = ctx.get('sessionData')
+  if (provider === undefined) {
+    throw new Error('createDetachedSession requires ctx.sessionData mounted in the calling test setup')
+  }
+  const data = await provider.create(options.header ?? buildSessionHeader(options.id, options.meta), creationOptions(options))
+  ctx.effect(() => () => data.close(), 'testkit.createDetachedSessionSync()')
   return Session.fromData(data, {
     mode: 'create',
     ...options.projections === undefined ? {} : { projections: options.projections },

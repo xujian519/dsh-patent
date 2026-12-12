@@ -19,6 +19,7 @@ import {
   putContentAddressed,
   readApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { buildFigureAcceptanceFile, parseFigureAcceptanceJson } from '../src/figure/acceptance.ts'
 import { buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import { figurePlanDigest } from '../src/figure/plan.ts'
@@ -42,6 +43,7 @@ async function ctxWith(rawOptions: Parameters<typeof createRecordFigureReviewToo
     ? rawOptions
     : { ...rawOptions, approvalKey: TEST_KEY }
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -235,6 +237,7 @@ describe('record_figure_review', () => {
   it('refuses to issue an unsigned receipt without a deployment signing key', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

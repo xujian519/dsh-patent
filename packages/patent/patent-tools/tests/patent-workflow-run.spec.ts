@@ -48,6 +48,7 @@ import { eligibilityAtom, EligibilityHandler } from '../src/atoms/eligibility.ts
 import { legalGapsAtom, LegalGapsHandler } from '../src/atoms/legal-gaps.ts'
 import { admissibilityAtom, AdmissibilityHandler } from '../src/atoms/admissibility.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 registerBuiltinAtoms()
 // slop-gate、tighten、spec-check、response-check、eligibility 与 legal-gaps 依赖本包实现，真实注册在 apply()；
@@ -2155,6 +2156,7 @@ describe('patent_workflow_run', () => {
 
   it('renders through the registered tool', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

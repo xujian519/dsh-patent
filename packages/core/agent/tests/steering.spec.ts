@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createSteeringSignal, emitAgentEvent, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 type Message = ReturnType<typeof createUserMessage>
 
@@ -25,7 +25,7 @@ function agent(rawId: string): { agent: Agent; nextStep: Message[] } {
   const value: Agent = {
     id,
     options: {},
-    session: createDetachedSession(id),
+    session: createDetachedSessionSync(id),
     model: {
       current: () => undefined,
       select: () => { throw new Error('this test Agent does not support model selection') },

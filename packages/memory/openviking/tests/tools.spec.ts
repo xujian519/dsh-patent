@@ -12,6 +12,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 import { registerOpenVikingTools } from '../src/tools.ts'
 import { LearnService, redactSecrets, isValidSkillName, isValidVikingUri } from '../src/learn-service.ts'
@@ -48,6 +49,7 @@ describe('registerOpenVikingTools', () => {
   let ctx: Context
   beforeEach(async () => {
     ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -291,6 +293,7 @@ describe('registerOpenVikingCommands', () => {
 describe('mountOpenVikingMcp', () => {
   it('mounts without failing on an unreachable endpoint', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -302,6 +305,7 @@ describe('mountOpenVikingMcp', () => {
 
   it('passes identity headers for the MCP session', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -312,6 +316,7 @@ describe('mountOpenVikingMcp', () => {
 
   it('omits an empty agent header', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -324,6 +329,7 @@ describe('mountOpenVikingMcp', () => {
 describe('tool render branches and edge wires', () => {
   it('memqueue renders the error state and memcommit the nothing-to-commit state', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

@@ -9,6 +9,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Pkg from '@deepseek-ai/dsh-patent-filing'
 import { DEFAULT_ENGINE_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-filing'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fakeSubprocess, stdoutHandle } from './helpers.ts'
 
 /** Build report the packaged engine prints for a successful build. */
@@ -85,6 +86,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
     const python = pythonStub()
     try {
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -107,6 +109,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
     const python = pythonStub()
     try {
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -207,6 +210,7 @@ describe('verify report is a domain result, not an infrastructure failure', () =
     const python = pythonStub()
     try {
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

@@ -8,6 +8,7 @@ import { FIGURE_ANALYSIS_INPUT_SCHEMA } from '../src/tool/internal/figure-schema
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
 import {
   checkFigureMarkConsistency,
@@ -608,6 +609,7 @@ describe('createValidateSpecificationTool', () => {
 
   it('rejects a call with no text and a blank text as argument errors instead of reporting a pass', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

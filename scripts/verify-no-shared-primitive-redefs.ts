@@ -24,6 +24,10 @@ const EXEMPT: ReadonlySet<string> = new Set([
   // Resolves an IM message reference (seq or key) to the stored message; the
   // shared helper renders a thrown value.
   'packages/experimental/im/src/tools.ts:messageOf',
+  // `scanSkillRoots` is sent as source text into an execution host daemon and
+  // references only its parameters and JavaScript globals, so a helper it calls
+  // must travel inside that source.
+  'packages/skill/skill-filesystem/src/discover.ts:messageOf',
 ])
 
 function escape(name: string): string {

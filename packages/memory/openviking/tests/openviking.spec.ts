@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -44,6 +44,7 @@ describe('@deepseek-ai/dsh-openviking plugin surface', () => {
 
   it('mounts with an unreachable service without throwing', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -56,6 +57,7 @@ describe('@deepseek-ai/dsh-openviking plugin surface', () => {
 
   it('wires session lifecycle events through the mount', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -68,7 +70,7 @@ describe('@deepseek-ai/dsh-openviking plugin surface', () => {
     await new Promise(resolve => setTimeout(resolve, 100))
     // The mounted projection registry folds committed events through the Session
     // interface, so the stand-in carries the header, inherited count, and history read.
-    const session = createDetachedSession(brandString<SessionId>('s1'))
+    const session = createDetachedSessionSync(brandString<SessionId>('s1'))
     const agent = { session } as never
     ;(ctx.emit as never as (event: string, ...args: unknown[]) => unknown)('agent/created', { agent, source: 'startup' })
     await new Promise(resolve => setTimeout(resolve, 100))
@@ -128,6 +130,7 @@ describe('@deepseek-ai/dsh-openviking plugin surface', () => {
 
   it('warns when the previous state file was quarantined', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -147,6 +150,7 @@ describe('@deepseek-ai/dsh-openviking plugin surface', () => {
     const ctx = new Context()
     const tmp = await mkdtemp(join(tmpdir(), 'ov-mount-'))
     const stateFile = join(tmp, 'state.json')
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are an agent.' })
     await ctx.plugin(ToolRuntime)

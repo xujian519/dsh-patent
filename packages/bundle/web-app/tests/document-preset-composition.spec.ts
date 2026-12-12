@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import Loader, { interpolate } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
@@ -184,6 +185,7 @@ interface Mounted {
 async function mountDeliveryRows(without: readonly string[] = []): Promise<Mounted> {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-document-composition-'))
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   const rows = documentRows().filter(row => (DELIVERY_ROWS as readonly (string | undefined)[]).includes(row.id))
     .filter(row => !without.includes(row.id as string))
   const configured = rows.map(row => ({

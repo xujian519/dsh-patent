@@ -17,14 +17,6 @@ import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-sess
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { generationLogPath } from '../../../session/session-persistence-jsonl/src/format.ts'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionProjectionCache from '@deepseek-ai/dsh-session-projection-cache'
-import Storage from '@deepseek-ai/dsh-storage'
-import {
-  apply as storageJsonApply, Config as storageJsonConfig, inject as storageJsonInject, name as storageJsonName,
-} from '@deepseek-ai/dsh-storage-json'
-import {
-  apply as storageDomainApply, Config as storageDomainConfig, inject as storageDomainInject, name as storageDomainName,
-} from '@deepseek-ai/dsh-storage-domain'
 import SubagentRuntime, {
   SUBAGENT_DESCRIPTOR_VERSION,
 } from '@deepseek-ai/dsh-subagent'
@@ -67,21 +59,17 @@ async function forkSession(ctx: Context, source: Session, id: SessionId): Promis
 type Script = ConstructorParameters<typeof MockAdapter>[0]
 
 const roots: string[] = []
-const projectionCacheDisposers: Array<() => Promise<void>> = []
 const persistenceDisposers: Array<() => Promise<void>> = []
-const projCacheRoots: string[] = []
 
 afterEach(async () => {
-  await Promise.all(projectionCacheDisposers.splice(0).map(dispose => dispose()))
   await Promise.all(persistenceDisposers.splice(0).map(dispose => dispose()))
-  for (const root of projCacheRoots.splice(0)) rmSync(root, { recursive: true, force: true })
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 /** Boot the continuable stack with real JSONL session persistence. */
 async function setup(
   script: Script,
-  options: { projectionCache?: boolean; compression?: 'none' | 'zstd' } = {},
+  options: { compression?: 'none' | 'zstd' } = {},
 ) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
@@ -92,18 +80,7 @@ async function setup(
     ...options.compression === undefined ? {} : { compression: options.compression },
   })
   persistenceDisposers.push(() => persistence.dispose())
-  await ctx.plugin(AgentLoop, { agents: [] })
-  if (options.projectionCache === true) {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-projcache-'))
-    projCacheRoots.push(root)
-    // The cache opens its domain through the storage stack; the json backend
-    // lands it under this tmp root.
-    await ctx.plugin(Storage)
-    await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
-    await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
-    const cache = await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
-    projectionCacheDisposers.push(() => cache.dispose())
-  }
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
   if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
@@ -657,6 +634,7 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it('fails loud when descendant enumeration lacks the Session store or query service', async () => {
     const withoutStore = new Context()
+    await withoutStore.plugin(MemorySessionDataService)
     await withoutStore.plugin(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(withoutStore)
     await withoutStore.plugin(SubagentRuntime)
@@ -665,6 +643,7 @@ describe('SubagentRuntime.listDescendants', () => {
     })
 
     const withoutQuery = new Context()
+    await withoutQuery.plugin(MemorySessionDataService)
     await withoutQuery.plugin(SessionStore)
     await withoutQuery.plugin(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(withoutQuery)
@@ -703,9 +682,9 @@ describe('SubagentRuntime.listDescendants', () => {
       })
       child.append('subagent/descriptor', descriptorPayload(String(id)))
     }
-    const snapshot = ctx.sessionProjections.snapshot.bind(ctx.sessionProjections)
-    vi.spyOn(ctx.sessionProjections, 'snapshot').mockImplementation((session, keys) => {
-      if (session.id === laterId) throw new Error('projection failed')
+    const snapshot = ctx.sessionProjections.getProjections.bind(ctx.sessionProjections)
+    vi.spyOn(ctx.sessionProjections, 'getProjections').mockImplementation((session, keys) => {
+      if (('id' in session ? session.id : session.header.id) === laterId) throw new Error('projection failed')
       return snapshot(session, keys)
     })
 
@@ -716,25 +695,6 @@ describe('SubagentRuntime.listDescendants', () => {
       },
       { kind: 'diagnostic', id: laterId, reason: 'corrupt', parentId: parent.id, depth: 1 },
     ])
-  })
-
-  it('serves a valid own-suffix descendant identity from the projection cache', async () => {
-    const { ctx, parent } = await setup([], { projectionCache: true })
-    const childId = await authorChild(ctx, '00000000-0000-4000-8000-00000000ae01', {
-      parentSession: parent.id,
-      origin: 'subagent',
-    }, childEvents(descriptorPayload('disk label')))
-    ctx.sessionProjectionCache.cachedSnapshot = () => ({
-      asOfSeq: SessionSeq(2),
-      values: { subagent: { mode: 'one-shot', seq: SessionSeq(2) } },
-    })
-    const open = vi.spyOn(ctx.sessionPersistence, 'open')
-
-    await expect(ctx.subagents.listDescendants(parent.id)).resolves.toEqual([{
-      kind: 'child', id: childId, mode: 'one-shot', activity: 'inactive', hasChildren: false,
-      parentId: parent.id, depth: 1,
-    }])
-    expect(open).not.toHaveBeenCalled()
   })
 
   it('keeps a historical one-shot descendant label through the authoritative fold', async () => {
@@ -750,46 +710,15 @@ describe('SubagentRuntime.listDescendants', () => {
     }])
   })
 
-  it.each([
-    ['absent', () => ({ asOfSeq: SessionSeq(0), values: {} })],
-    ['null', () => ({ asOfSeq: SessionSeq(0), values: { subagent: null } })],
-    ['inherited', () => ({
-      asOfSeq: SessionSeq(1),
-      values: { subagent: { mode: 'continuable' as const, label: 'ancestor', seq: SessionSeq(1) } },
-    })],
-  ])('falls back to the authoritative descendant fold for a %s cached identity', async (_name, cachedSnapshot) => {
-    const { ctx, parent } = await setup([], { projectionCache: true })
-    const childId = await authorChild(ctx, `cached-fallback-${_name}`, {
+  it('lists a historical one-shot descendant that records no label', async () => {
+    const { ctx, parent } = await setup([])
+    const childId = await authorChild(ctx, 'one-shot-unlabelled-child', {
       parentSession: parent.id,
       origin: 'subagent',
-    }, _name === 'inherited'
-      ? [
-        { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
-        { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
-        { type: 'subagent/descriptor', seq: SessionSeq(2), time: 3, data: descriptorPayload('own label') },
-      ] as SessionEvent[]
-      : childEvents(descriptorPayload('own label')),
-    _name === 'inherited' ? 2 : undefined)
-    ctx.sessionProjectionCache.cachedSnapshot = cachedSnapshot
-    const open = vi.spyOn(ctx.sessionPersistence, 'open')
-
-    await expect(ctx.subagents.listDescendants(parent.id, testSignal)).resolves.toEqual([{
-      kind: 'child', id: childId, label: 'own label', mode: 'continuable',
-      activity: 'inactive', hasChildren: false, parentId: parent.id, depth: 1,
-    }])
-    expect(open).toHaveBeenCalledTimes(1)
-  })
-
-  it('falls back to the authoritative descendant fold when a cache read throws', async () => {
-    const { ctx, parent } = await setup([], { projectionCache: true })
-    const childId = await authorChild(ctx, 'cache-read-failure', {
-      parentSession: parent.id,
-      origin: 'subagent',
-    }, childEvents(descriptorPayload('recovered')))
-    ctx.sessionProjectionCache.cachedSnapshot = () => { throw new Error('poisoned cache row') }
+    }, childEvents({ version: SUBAGENT_DESCRIPTOR_VERSION, mode: 'one-shot', provider: 'spawn' }))
 
     await expect(ctx.subagents.listDescendants(parent.id)).resolves.toEqual([{
-      kind: 'child', id: childId, label: 'recovered', mode: 'continuable',
+      kind: 'child', id: childId, mode: 'one-shot',
       activity: 'inactive', hasChildren: false, parentId: parent.id, depth: 1,
     }])
   })

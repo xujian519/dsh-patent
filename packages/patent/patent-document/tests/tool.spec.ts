@@ -12,6 +12,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { validateSpecDraft, validateTemplateDraft } from '@deepseek-ai/dsh-patent-core'
 import { createRenderPatentDocumentTool, renderDocumentResult } from '@deepseek-ai/dsh-patent-document'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fakeSubprocess, successHandle } from './helpers.ts'
 
 describe('render_patent_document tool', () => {
@@ -212,6 +213,7 @@ describe('render_patent_document tool', () => {
   /** Run the tool through the execution pipeline so failures carry `error.info`. */
   async function runThroughPipeline(args: Record<string, unknown>) {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

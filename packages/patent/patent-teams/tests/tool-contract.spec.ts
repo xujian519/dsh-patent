@@ -2,7 +2,7 @@
 // and output-schema validation, so a tool whose returned keys exceed its
 // declared output schema fails here instead of only in production.
 import { Context } from '@deepseek-ai/cordis'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -38,7 +38,7 @@ async function tmpWorkspace(): Promise<string> {
 }
 
 function fakeCaptain(id: string, cwd: string): Agent {
-  const session = createDetachedSession(SessionId(id), [], {
+  const session = createDetachedSessionSync(SessionId(id), [], {
     version: SESSION_FORMAT_VERSION,
     id: SessionId(id),
     createdAt: Date.now(),
@@ -86,6 +86,7 @@ async function mount(): Promise<Context> {
     listDescendants: async () => [],
     sendMessage: async () => 'msg',
   })
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

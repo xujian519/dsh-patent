@@ -24,14 +24,14 @@
   en: 8eaba11a0217aa79
   zh: f4f68989ee4c5574
 /deepseek-ai-dsh-skill-filesystem/use-this-package/roots-and-priority:
-  en: 01e1541ed18e949a
-  zh: dde403fd0533265c
+  en: c29caf18eb634749
+  zh: 29022cc83f720586
 /deepseek-ai-dsh-skill-filesystem/use-this-package/mount-and-configure:
   en: 5e7a4ff37f33f8a5
   zh: 2f6dd45e696cb92b
 /deepseek-ai-dsh-skill-filesystem/use-this-package/change-detection:
-  en: 5c0669b5e82bff1e
-  zh: 63d842bbd88bb034
+  en: debea51a8d28c781
+  zh: 14de27584d9dbeed
 /deepseek-ai-dsh-skill-filesystem/use-this-package/observable-success-and-failures:
   en: f3b8e0cd2a2ae524
   zh: 048645ea79ec1c78
@@ -42,8 +42,8 @@
   en: 8529fb4c1989d5fc
   zh: 115372aaa959dc6c
 /deepseek-ai-dsh-skill-filesystem/understand-the-implementation/source-map:
-  en: f9d3b4bdedb897a6
-  zh: 962f7638d30741fd
+  en: bbb12f80b31b417b
+  zh: a170ef0b38676c8f
 /deepseek-ai-dsh-skill-filesystem/understand-the-implementation/discovery-flow:
   en: e1956d0ceebacddb
   zh: 3580d20f73c7e51c
@@ -60,8 +60,8 @@
   en: 14ddbda337682082
   zh: 2e4dc3c26b45f62c
 /deepseek-ai-dsh-skill-filesystem/known-limitations-and-deferred-work:
-  en: a29bbf39a5553fc7
-  zh: ef97a4ac1734ff4d
+  en: b699c52b4a761461
+  zh: fe54f5002fc890b7
 /deepseek-ai-dsh-skill-filesystem/known-limitations-and-deferred-work/dev-note:
   en: 53584bc8292df1f9
   zh: 921253cd64aa7511

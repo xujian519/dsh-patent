@@ -9,8 +9,8 @@
   en: e5554ba3906eb18a
   zh: 82f2293612b9000b
 /tool-schema-catalog/tool-package-map:
-  en: aec0a1a6277f0e11
-  zh: fbeaa02115ec3581
+  en: d22148548bb9b6b8
+  zh: d409d923e55c9239
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -198,14 +198,17 @@
   en: 3ba734ba7852cdd5
   zh: c6ce31ff2c195520
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs-search/grep:
-  en: 9a28bc9ef4e9dff9
-  zh: b2de843325a6d284
-/tool-schema-catalog/deepseek-ai-dsh-tool-environment:
-  en: 10cf9c335bd582d6
-  zh: 10cf9c335bd582d6
-/tool-schema-catalog/deepseek-ai-dsh-tool-environment/change-host:
-  en: 3b7cafcb7ce7af83
-  zh: e5092a2a691b9a23
+  en: 94f9f3628410e6da
+  zh: b160926d39f0eff3
+/tool-schema-catalog/deepseek-ai-dsh-tool-exec-host:
+  en: 855071f3adac8dec
+  zh: 855071f3adac8dec
+/tool-schema-catalog/deepseek-ai-dsh-tool-exec-host/change-host:
+  en: 56b74f7c87fb4d92
+  zh: 3482be83f08a901a
+/tool-schema-catalog/deepseek-ai-dsh-tool-exec-host/list-host:
+  en: 43aeacc505debef9
+  zh: ae7b4394cfe5b9b2
 /tool-schema-catalog/deepseek-ai-dsh-tool-terminal:
   en: 77501c1b592b6a88
   zh: 77501c1b592b6a88
@@ -231,7 +234,7 @@
   en: 45676c90640a8237
   zh: 45676c90640a8237
 /tool-schema-catalog/deepseek-ai-dsh-terminal-panel/user-terminal-list:
-  en: cf8134d5a4b5205e
+  en: 940d94871c24c4c2
   zh: 4c435304529c4fcd
 /tool-schema-catalog/deepseek-ai-dsh-terminal-panel/user-terminal-read:
   en: 9eb7cfe5a529a229
@@ -432,8 +435,8 @@
   en: e719f9ef57b900e9
   zh: e719f9ef57b900e9
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/build-pdir-figure-artifact:
-  en: 3f9321f1a36c2880
-  zh: 3f9321f1a36c2880
+  en: 398ec2345f7d434a
+  zh: 398ec2345f7d434a
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/check-claim-figure-coverage:
   en: a7bc5dcde2284ca8
   zh: 633ee61679caaff9
@@ -543,13 +546,13 @@
   en: 1033463f28be6a70
   zh: ea1c7439878e65cd
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/validate-specification:
-  en: 6dd3ad13565be6b6
+  en: 9d629a818aab04d7
   zh: 6dd3ad13565be6b6
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/verify-patent-figure:
   en: 7beb4397fc691803
   zh: 9e315670370da48c
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/workbench-link-patent-case:
-  en: 304eb264a499164e
+  en: dbd820f170489c6b
   zh: 0516e5f439cb65ab
 /tool-schema-catalog/deepseek-ai-dsh-patent-document:
   en: 5ad102b013042c68

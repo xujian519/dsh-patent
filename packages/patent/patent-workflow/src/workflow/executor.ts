@@ -100,6 +100,9 @@ export async function runStageOnce(
   let revisionSignals: RetrySignal[] = []
 
   for (let attempt = 0; attempt <= options.maxRetries; attempt += 1) {
+    // `retries` 统一表示「已重试次数」：第 attempt 轮是第 attempt+1 次尝试，
+    // 成功、中断与耗尽路径都返回该值，消费方不再区分重试数与尝试数。
+    retries = attempt
     // 取消是调用方决定，重试只会把取消拖长：每次尝试前与失败后都先看信号。
     if (isSignalAborted(options.signal)) throw new StageCancelledError(stage.id)
     try {
@@ -144,7 +147,6 @@ export async function runStageOnce(
           const message = diagnostic.trim()
           if (retryable && attempt < options.maxRetries) {
             lastError = new Error(message)
-            retries = attempt + 1
             revisionSignals = []
             continue
           }
@@ -182,18 +184,16 @@ export async function runStageOnce(
       if (isStageCancelledError(err)) throw err
       if (isSignalAborted(options.signal)) throw new StageCancelledError(stage.id)
       if (isInterruptStageError(err)) {
-        return { output: '', retries, interrupted: { stageId: stage.id, message: err.message, data: err.data } }
+        return { output: '', retries: attempt, interrupted: { stageId: stage.id, message: err.message, data: err.data } }
       }
       // 配置类错误（fail-loud LLM stub 的 setup_required）向上传播，不重试不降级。
       if (err instanceof Error && (err as { code?: unknown }).code === 'setup_required') throw err
       lastError = err
-      retries += 1
       if (attempt >= options.maxRetries) {
         output = ''
         break
       }
     }
-    retries = attempt + 1
   }
 
   if (

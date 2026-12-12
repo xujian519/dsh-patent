@@ -66,6 +66,8 @@
 
 `compare_patent_figure_analysis` 与 `check_patent_figure_consistency` 在旧的 `consistent` 布尔之外返回 `status`。`passed` 表示每个检查都执行且没有阻断缺陷；`failed` 表示至少有一项阻断缺陷；`not_assessed` 表示输入不足以支持该检查（两侧都没有标号，或没有提供 `claim_context`）；`not_applicable` 表示该检查不适用。`consistent` 等于 `status === 'passed'`，保留一个发布周期。明确缺陷与未量测并存时总为 `failed`；空的发现数组本身不构成通过。`figure-consistency` 原子写出 `figure_consistency_status`，`legal-gaps` 优先读它，其次才回退旧布尔。工具边界仍以 `invalid_tool_input` 拒绝空 `figures` 或空 `bindings`。
 
+所有一致性判据只有一个实现：`figure/figure-consistency.ts` 把图面、说明书、权利要求、标号表与声明附图数量整理成一份发现列表；`check_patent_figure_consistency`、`validate_specification` 与 `figure-consistency` 原子只做输入整形和发现投影。原差异逐条裁决如下：跨图同号异名只在跨图报告中阻断，因为说明书校验与原子没有逐图名称来源；图号连续性用不同发现码区分（`figure-number-gap` 表示输入图号，`drawing-figure-number-gap` 表示附图说明的图 N 条目）；引用检查保留原来源（`claimContext` 对跨图标记，`claims` 对括号标号，说明书正文对标号表登记）。任何消费者都不再新增第二套判据；规则变化落在共享求值器。
+
 渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
 
 ## 附图证据

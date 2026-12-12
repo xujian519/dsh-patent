@@ -2924,11 +2924,6 @@
   "packages/patent/patent-tools/src/figure/primitives/dot-builder.ts": {
     "14378e956bbf139b9b3b2ad4f3a737f13b549bfd08e93da9abfad772b7a5764f": 1
   },
-  "packages/patent/patent-tools/src/figure/figure-set-consistency.ts": {
-    "14c16b048696c317204c12944cc32172f21aad25f4ca07657a87355abd51efb0": 1,
-    "81e95d50d743878a55de886669cfa6303ae22237d41c5db28382845c75195d7d": 1,
-    "bce57838f9a2a7d1663d70daeecb0bff94585c498967f96ab04718c9604a77dd": 1
-  },
   "packages/patent/patent-tools/src/figure/primitives/glyph-box.ts": {
     "515177fa0cc4973e4c1df4e3e8733e5bb9708649166d3bfaec84e5aba90aaeed": 1,
     "85ed77e5a23fdc11274ba6f268b5e05c3b8eef144973552bce8235cb9cbb6401": 2

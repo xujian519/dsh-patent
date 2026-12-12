@@ -29,18 +29,15 @@ import {
 import { isRecord } from '@deepseek-ai/dsh-value'
 import type { FigureNumeralEntry } from '../figure/numeral-store.ts'
 import { compareNumerals, normalizeNumeral } from '../figure/numeral-token.ts'
+import { evaluateFigureConsistency, toConsistencyFigure } from '../figure/figure-consistency.ts'
 import {
-  checkDrawingCount,
-  checkFigureNumberDuplicate,
-  checkFigureNumberSequence,
-  checkFigureReferenceMissing,
   drawingEntries,
   figureNumbersIn,
   getDrawingSection,
   hasFigureNumberSuffix,
   withoutDrawingSection,
 } from '../tool/spec-figure-marks.ts'
-import type { FigureAnalysisResult, SpecViolation } from '../tool/spec-types.ts'
+import type { FigureAnalysisResult } from '../tool/spec-types.ts'
 
 /** 标号表加载结果：条目与存储层给出的非致命提示。 */
 export type FigureNumeralTableLoad = {
@@ -410,96 +407,97 @@ export function resolveFigureNumeralTableScope(
   return resolveScope(state, tables)
 }
 
-/** 把说明书校验器的违规映射成本原子发现；规则编号由调用方按检查项指定。 */
-function violationsToFindings(
-  violations: readonly SpecViolation[],
-  rule: FigureConsistencyFinding['rule'],
-): FigureConsistencyFinding[] {
-  return violations.map(violation => ({
-    rule,
-    severity: violation.severity,
-    message: violation.message,
-  }))
-}
-
-/** 图号连续、顺序、重复、正文引用与声明数量判定。 */
-function figureNumberFindings(state: PipelineState, text: string): FigureConsistencyFinding[] {
-  const findings: FigureConsistencyFinding[] = [
-    ...violationsToFindings(checkFigureNumberSequence(text), 'figure-number-gap'),
-    ...violationsToFindings(checkFigureNumberDuplicate(text), 'figure-number-duplicate'),
-  ]
-  const section = getDrawingSection(text)
-  const numbers = drawingEntries(section).map(entry => entry.number)
-  let previous: number | undefined
-  let outOfOrder = false
-  for (const number of numbers) {
-    if (previous !== undefined && number < previous) {
-      outOfOrder = true
-      break
-    }
-    previous = number
-  }
-  if (outOfOrder) {
-    findings.push({
-      rule: 'figure-number-order',
-      severity: 'error',
-      message: `附图说明的图号未按顺序排列：${numbers.map(number => `图${number}`).join('、')}（《专利法实施细则》第二十一条第一款）`,
-    })
-  }
-
-  const bodyNumbers = [...new Set(figureNumbersIn(withoutDrawingSection(text)))].sort((left, right) => left - right)
-  if (section.trim() === '' && bodyNumbers.length > 0) {
-    findings.push({
-      rule: 'figure-reference-missing',
-      severity: 'warning',
-      message: '正文引用了附图，但说明书缺少附图说明章节，无法核验图号顺序。',
-    })
-  } else {
-    findings.push(...violationsToFindings(checkFigureReferenceMissing(text), 'figure-reference-missing'))
-  }
-
-  const drawingCount = state['drawing_count']
-  if (typeof drawingCount === 'number' && Number.isInteger(drawingCount) && drawingCount >= 0) {
-    findings.push(...violationsToFindings(checkDrawingCount(text, drawingCount), 'drawing-count-mismatch'))
-    for (const number of bodyNumbers) {
-      if (number <= drawingCount) continue
-      findings.push({
-        rule: 'figure-reference-missing',
-        severity: 'error',
-        message: `正文引用的图${number}超出声明的附图数量 ${drawingCount}（《专利法实施细则》第二十一条第一款）`,
-      })
-    }
-  }
-
-  return findings
-}
-
-/** 双向标号比对：正文标号必须在表内，表内标号必须在正文出现。 */
-function numeralFindings(
+/**
+ * 把统一判据的发现投影成本原子的规则编号、严重级与中文说明。
+ *
+ * 原子只认标号双向一致与图号事实；图面标号与附图说明、权利要求之间的判定由
+ * `validate_specification` 投影，避免两个入口对同一事实给出不同结论。
+ * @param text - 说明书全文。
+ * @param scope - 标号表作用域，用于错误说明。
+ * @param tableNumerals - 归一后的标号表标号。
+ * @param analysis - 附图分析结果。
+ * @param drawingCount - 可判定的声明附图数量。
+ * @returns 原子发现与投影所需的正文标号。
+ */
+function consistencyFindings(
   text: string,
   scope: string,
-  tableNumerals: ReadonlySet<string>,
+  tableNumerals: readonly string[],
+  analysis: readonly FigureAnalysisResult[],
+  drawingCount: number | undefined,
 ): { findings: FigureConsistencyFinding[]; bodyNumerals: string[] } {
+  const evaluation = evaluateFigureConsistency({
+    figures: analysis.map(toConsistencyFigure),
+    specification: text,
+    numeralTable: tableNumerals.map(numeral => ({ numeral })),
+    ...(drawingCount === undefined ? {} : { declaredDrawingCount: drawingCount }),
+  })
   const findings: FigureConsistencyFinding[] = []
-  const bodyNumerals = [...new Set(extractNameNumeralPairs(text).map(pair => pair.numeral.normalize('NFKC')))]
-  for (const numeral of bodyNumerals) {
-    if (tableNumerals.has(numeral)) continue
-    findings.push({
-      rule: 'numeral-unregistered',
-      severity: 'error',
-      message: `正文标号 ${numeral} 未在附图标记表（作用域 ${scope}）中登记（《专利法实施细则》第二十一条第二款）`,
-    })
+  const push = (rule: FigureConsistencyFinding['rule'], severity: FigureConsistencyFinding['severity'], message: string): void => {
+    findings.push({ rule, severity, message })
   }
-  const mentioned = new Set(bodyNumerals)
-  for (const numeral of [...tableNumerals].sort(compareNumerals)) {
-    if (mentioned.has(numeral)) continue
-    findings.push({
-      rule: 'numeral-unmentioned',
-      severity: 'warning',
-      message: `附图标记表中的标号 ${numeral} 未在说明书正文出现（可能漏引；《专利法实施细则》第二十一条第二款）`,
-    })
+  for (const finding of evaluation.findings) {
+    if (finding.code !== 'numeral-unregistered') continue
+    for (const ref of finding.refs) {
+      push(
+        'numeral-unregistered',
+        'error',
+        `正文标号 ${ref} 未在附图标记表（作用域 ${scope}）中登记（《专利法实施细则》第二十一条第二款）`,
+      )
+    }
   }
-  return { findings, bodyNumerals }
+  for (const finding of evaluation.findings) {
+    if (finding.code !== 'numeral-unmentioned') continue
+    for (const ref of finding.refs) {
+      push(
+        'numeral-unmentioned',
+        'warning',
+        `附图标记表中的标号 ${ref} 未在说明书正文出现（可能漏引；《专利法实施细则》第二十一条第二款）`,
+      )
+    }
+  }
+  for (const finding of evaluation.findings) {
+    if (finding.code === 'drawing-figure-number-gap') {
+      push(
+        'figure-number-gap',
+        'error',
+        `附图编号不连续，缺少图${finding.figureNumbers.join('、图')}（《专利法实施细则》第二十一条第一款：附图应当按顺序编号）`,
+      )
+    }
+    if (finding.code === 'drawing-figure-number-duplicate') {
+      push('figure-number-duplicate', 'error', `附图编号重复：图${finding.figureNumbers.join('、图')}`)
+    }
+    if (finding.code === 'figure-number-order') {
+      push(
+        'figure-number-order',
+        'error',
+        `附图说明的图号未按顺序排列：${finding.figureNumbers.map(number => `图${String(number)}`).join('、')}（《专利法实施细则》第二十一条第一款）`,
+      )
+    }
+    if (finding.code === 'figure-reference-missing-section') {
+      push('figure-reference-missing', 'warning', '正文引用了附图，但说明书缺少附图说明章节，无法核验图号顺序。')
+    }
+    if (finding.code === 'figure-reference-missing') {
+      push('figure-reference-missing', 'error', `正文引用的图${finding.figureNumbers.join('、图')}不在附图说明中`)
+    }
+    if (finding.code === 'drawing-count-mismatch') {
+      push(
+        'drawing-count-mismatch',
+        'error',
+        `声明的附图数量为 ${String(finding.declared)} 幅，附图说明实际列出 ${String(finding.actual)} 幅`,
+      )
+    }
+    if (finding.code === 'figure-reference-over-count') {
+      for (const number of finding.figureNumbers) {
+        push(
+          'figure-reference-missing',
+          'error',
+          `正文引用的图${String(number)}超出声明的附图数量 ${String(finding.declaredCount)}（《专利法实施细则》第二十一条第一款）`,
+        )
+      }
+    }
+  }
+  return { findings, bodyNumerals: evaluation.bodyNumerals }
 }
 
 /** 渲染可复核的中文报告。 */
@@ -617,14 +615,18 @@ export class FigureConsistencyHandler implements StageHandler {
     }
 
     const coverage = buildCoverage(state, text)
-    const numeralsResult = numeralFindings(text, scope, tableNumerals)
-    const findings = [...numeralsResult.findings, ...figureNumberFindings(state, text)]
+    const drawingCount = state['drawing_count']
+    const checkedCount = typeof drawingCount === 'number' && Number.isInteger(drawingCount) && drawingCount >= 0
+      ? drawingCount
+      : undefined
+    const evaluated = consistencyFindings(text, scope, [...tableNumerals].sort(compareNumerals), figureAnalysisOf(state), checkedCount)
+    const findings = evaluated.findings
     const failed = findings.some(finding => finding.severity === 'error')
     const status = failed ? 'failed' as const : 'passed' as const
     return {
       figure_consistency_report: renderReport(
         scope,
-        numeralsResult.bodyNumerals,
+        evaluated.bodyNumerals,
         [...tableNumerals].sort(compareNumerals),
         findings,
         loaded.warning,

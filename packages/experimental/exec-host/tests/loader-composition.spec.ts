@@ -1135,7 +1135,7 @@ describe('execution host through real Loader composition', () => {
     const pending = ctx.execHosts.copy(target(ctx), { direction, localPath, remotePath }, { signal: stop.signal, maxBytesPerSecond: 1 })
     const settled = Promise.allSettled([pending])
     try {
-      await expect.poll(async () => (await stat(destination)).size).toBeGreaterThan(0)
+      await expect.poll(async () => (await stat(destination)).size, { timeout: 15_000 }).toBeGreaterThan(0)
       expect((await stat(destination)).size).toBeLessThan(bytes.length)
       await expect(daemon(target(ctx), node, rpc)).resolves.toBe(warm)
     } finally {

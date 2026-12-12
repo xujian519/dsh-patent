@@ -20,7 +20,7 @@
 | W5 测试轮 | `w5-tools.md` §8 | 48 | 0 | 48 | 0 |
 | W6 合规/团队/资产 | `w6-compliance.md` §3 | 82 | 77 | 5 | 6 |
 | W7 复核 | `debt-register.md` W7 批次 | 2 | 2 | 0 | 2 |
-| **合计** | | **480** | **209** | **271** | **58** |
+| **合计** | | **480** | **214** | **266** | **58** |
 
 差异说明：
 
@@ -122,7 +122,7 @@
 | W2-S1-009 | `atoms/handlers/builtin/conflicting-application.ts:291-402` | core/atoms | 输入键被输出覆盖，二次执行丢候选 | fixed（#1157） |
 | W2-S1-010 | `四个原子（time-baseline/evidence-check/conflicting-application/prior-art-filter）` | core/atoms | 日期判定四处各写、策略不一 | fixed（#1170：分类器与严格读取统一到 `evidence/date.ts`） |
 | W2-S1-011 | `atoms/handlers/builtin/claim-lint.ts:94-96` | core/atoms | 答复正文被整篇当权利要求审查 | fixed（#1157） |
-| W2-S1-012 | `atoms 六个 >500 行文件` | core/atoms | 读取/判定/渲染/编排混居 | open |
+| W2-S1-012 | `atoms 六个 >500 行文件` | core/atoms | 读取/判定/渲染/编排混居 | deferred（2026-12-12：结构债，另立 core 拆分批；第 25 批不硬拆） |
 | W2-S1-013 | `atoms 多处` | core/atoms | `inputSchema` 未声明实际读取的键 | fixed（#1163：search/extract/dispute-framing-refine 补齐声明） |
 | W2-S2-002 | `graph/engine.ts:207-221` | core/evidence/graph/reasoning | 超步内所有节点共享同一快照（文档已如此写，但节点可污染兄弟） | fixed（#1164：每节点各自深拷贝快照） |
 | W2-S2-003 | `graph/engine.ts:199,298` | core/evidence/graph/reasoning | 取消在边界抛 `GraphEngineError`，与文档 `StageCancelledError` 不符 | fixed（#1159：超步边界改抛 `StageCancelledError`） |
@@ -146,8 +146,8 @@
 | W2-S3-005 | `claim-draft/index.ts:249-258` | core/claim/draft | 形式校验不查多项从属引用基础与父项重复 | fixed（#1162：补两条校验规则） |
 | W2-S3-006 | `claim-lint/checks.ts:215-223` | core/claim/draft | 多项从属择一检查只在含「和/及」时触发 | fixed（#1162：按择一措辞判定） |
 | W2-S3-007 | `draft/assemble-disclosure.ts:252-329` | core/claim/draft | 说明书切分两套实现，口径不同 | fixed（#1173：`scanSectionBodies` 单源，层级与停止行参数化） |
-| W2-S3-009 | `draft/assemble-disclosure.ts:73-77` | core/claim/draft | 终态必备键（applicant 等）无生产者，装配路径不可用 | open |
-| W2-S3-010 | `draft/validate.ts（834 行）` | core/claim/draft | 两类草案校验与配额混居 | open |
+| W2-S3-009 | `draft/assemble-disclosure.ts:73-77` | core/claim/draft | 终态必备键（applicant 等）无生产者，装配路径不可用 | fixed（2026-12-12 裁决：移除公开装配面——删除 `assembleDisclosureSpecDraft`、`DisclosureAssemblyError`、patent-workflow 包装与测试；`specPartOfHeading` 迁入 `draft/sections.ts` 保留） |
+| W2-S3-010 | `draft/validate.ts（834 行）` | core/claim/draft | 两类草案校验与配额混居 | deferred（2026-12-12：结构债，另立批） |
 | W2-S4-001 | `workflow/signal.ts:66` | core/figure/workflow/rule | 否定判定条件写反：有句界且无否定词时不回退 | wontfix（句界约定：回退会让「不一致的情况不存在」误触发） |
 | W2-S4-002 | `rule/text-utils.ts:79` | core/figure/workflow/rule | 窗口内任一句界即放弃否定判定 | fixed（#1170：只丢弃最后一个句界之前的部分） |
 | W2-S4-003 | `figure/status.ts:32-38` | core/figure/workflow/rule | `FigureAssessmentIssue.code` 是裸 string | fixed（附图 P2 批次） |
@@ -164,7 +164,7 @@
 | W2-S5-006 | `quality/slop-engine.ts:220-234 ↔ draft/validate.ts:584` | core/根层/小模块 | `visibleChars` 同名不同义 | fixed（#1170：槽位计数改名 `slotVisibleChars`） |
 | W2-S5-007 | `quality/slop-engine.ts:413` | core/根层/小模块 | checklist 硬编码 `passed: true` | fixed（#1150） |
 | W2-S5-008 | `infringement/all-elements.ts:170-182` | core/根层/小模块 | `construction-dependent` 落入缺项，判 not-covered | fixed（#1173：归入待解释要素，按最保守一类归集） |
-| W2-S5-009 | `index.ts（62 个导出）` | core/根层/小模块 | 全部 `@public` 但无具名外部消费者 | open |
+| W2-S5-009 | `index.ts（62 个导出）` | core/根层/小模块 | 全部 `@public` 但无具名外部消费者 | deferred（2026-12-12：需逐个裁决发布面证据；`verify-patent-core-exports` 现以 `@public` 豁免通过，收窄会改动 pre-stable 公共面，另立批） |
 | W2-S5-010 | `notice/office-action.ts:482-492` | core/根层/小模块 | 审查员论点重复且只取首次 | fixed（#1150） |
 | W2-S5-012 | `response/plan.ts:204-214` | core/根层/小模块 | 已判「未修改权项」仍保留「缺独立权项」缺口 | fixed（#1150） |
 
@@ -351,18 +351,20 @@
 | G-W5R2-U5 | patent-tools | 测试质量 · 生成工具 | 11 | 审批门无 signal、硬编码 checkpoint、autoConfirm 恒真、唯一「跑完」不断言 completed、searchCoverage 只断 ok、畸形字典、固定 tmpdir、rule_gate 零覆盖、store 不读回、路由不记命中 | W5 R2 |
 | G-W5R2-U6 | patent-tools | 测试质量 · 说明书/权项 | 9 | 治疗方法无误杀反例、并列图号、背景范围、实施方式正例、claim_units/coverage 测成生效、错误码只断 isError、setup_required、limit 钳制、revisionTarget 分支 | W5 R2 |
 | G-W5R2-U7 | patent-tools | 测试质量 · 法律/数据/知识 | 5 | dispose 8/11 atom、law-search 塌缩、level 只断回显、domain-check 忽略 manual 被固化、court+case/total 零断言 | W5 R2 |
-| G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 源表把 `S2-03/06/11/13/14/15/16/17/18` 合并为 P2/P3；总览 S2 P2=10、已具名单列 7，混合行中 3 条为 P2，ID 待回源 | W6 |
-| G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 总览 S8 P2=11 而表内具名 10，需回源补一条 | W6 |
-| G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 总览 S11 P2=2 而表内具名 1，需回源补一条 | W6 |
+| G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 已按门禁 fail-open 判据归级（源表未逐条分级）：`S2-03`（`verify-patent-rule-alignment.ts:712`，`corrections` 无下限，空勘误静默通过）、`S2-06`（`verify-patent-rule-citations.ts:180`，规则语料无下限）、`S2-17`（`verify-patent-oas-gold.ts:225`，`--write` 先盖章后校验）；其余 `S2-11/13/14/15/16/18` 保留 P3 | W6 |
+| G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 回填自 S8-12…18：`src/service.ts:322` 的 `claimTask` 是公共方法，captain 可经 service 把 pending 写成 claimed，绕过工具层审批；`tests/service-coverage-members.spec.ts:27` 把该路径钉为契约 | W6 |
+| G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 回填自 S11-05…10「验证证据未覆盖写入方」：`docs/persistence-changes/2026-10-22-patent-workflow-revisions.md` 的 Verification 只列读取方（`workflow-retry`、`flexible-plan`），未覆盖 `revision-log` 写入方 | W6 |
 
 ## 6. 第 24 批起的排期建议
 
 Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据、同包、可独立验证」聚合，每批一个 PR，建议每批 10–20 条：
 
+> **第 24 批合并说明（2026-12-12）**：附图交付件正确性（本表 61 条）与 2026-12-12 立项的附图加固（ADR-009 体例单一源、ADR-010 证据门不变量）改同一批文件（`figure/*-diagram.ts`、`style.ts`、`wiring.ts`、`config.ts`、拼版与成文证据门），应合并为一个执行序列，按交接包的 A → B1 → B2 → B3 → C1–C4 推进；分开做会在 `wiring.ts` / `config.ts` 反复冲突。两个待合并分支：`docs/patent-figure-adr-009-010`（PR-0 计划）与 `refactor/figure-evidence-evaluator`（B1–B3 实现）。
+
 | 批次 | 主题 | 组/条目 | 条数 | 验证重点 |
 |---|---|---|---:|---|
-| 24 | 附图交付件正确性 | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed |
-| 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | 图快照隔离、权项正则单源、证据判定 |
+| 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突 |
+| 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；剩 41 条测试组（G-W2R2-*）待排 |
 | 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | OAS rubric digest、work-dir 清理、哈希三态 |
 | 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录 |
 | 28 | 文书与规则资产 | W3 PR/DL/LAW/S3、G-W3R2 T1/T2/T4/T5 | 38 | 模板页数、规则来源、期限顺延 |
@@ -375,7 +377,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 1. 本文件只补登记，不改任何源记录的状态；`open` 条目仍需回源确认是否已随 #1117–#1143 或当前附图分支修复。
 2. 组条目不等于逐条缺陷：派单前先读源记录的对应段落，按组内点名项建子任务，禁止直接把组名当验收标准。
 3. 与 P1 同源的条目（如 W2-S4-003/004/005/009/010 已修）不重复排期；与 W7 Wave 表冲突时以本文件的 `file:line` 回源结果为准。
-4. 补齐 `G-W6-GAP-S8` 与 `G-W6-GAP-S11` 各一条、`G-W6-S2-MIX` 的 3 个 ID，以及 W2/W3/W4/W5 测试轮的逐条索引，是下一轮排期前的输入；未补齐前不得声称「P2 已全部具名」。
+4. W6 的 5 条差额（`G-W6-GAP-S8`、`G-W6-GAP-S11`、`G-W6-S2-MIX`）已于 2026-12-12 回填具名，P2 具名条目达到 214；W2/W3/W4/W5 测试轮的源记录只有槽级计数或横向模式，没有逐条 `file:line`，`G-*` 组即最细可派单粒度，不再虚构逐条索引。
 5. P3（644 条）仍按计划随相关改动顺带清理，不在本文件展开。
 
 ## 8. 统计校验
@@ -383,8 +385,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 项 | 数值 |
 |---|---:|
 | 计划 P2 总量 | 480 |
-| 具名条目 | 209 |
-| 主题组覆盖 | 271 |
+| 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
+| 主题组覆盖 | 266 |
 | 已修/已闭合 | 58 |
 | 仍 open（估算） | 422 |
-| 仍需补具名 | 5（G-W6-GAP-S8/S11 各 1 + G-W6-S2-MIX 3） |
+| 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |

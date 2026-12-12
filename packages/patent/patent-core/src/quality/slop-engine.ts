@@ -220,9 +220,9 @@ function stripCarriers(text: string): string {
 /**
  * 可见字符数：剔除载体块（表格、修改后独权全文）、标记、Markdown 记号与全部空白后按码点计。
  *
- * 与 `patent-core` 的 `visibleChars`（草案槽位配额）同一口径；本包不依赖
- * `patent-document`，故在此复写，改动须两处同步。`tighten` 原子也用它核对
- * 删减后的字数，故导出——预算口径只此一处，不得在别处另写一份。
+ * 与 `draft/validate.ts` 的 `slotVisibleChars`（草案槽位配额）同一计数口径，差别只在
+ * 输入：该处量的是已按结构排除载体块的槽位值，这里要对整篇文本主动剔除载体块。`tighten`
+ * 原子与 `slop-gate` 用的是本函数，篇幅预算的整篇计量以导出为唯一入口。
  *
  * 载体块的剔除见 {@link stripCarriers}：规范说「不含表格与权利要求全文」，实现若把
  * 它们算进去，同一份稿子会同时得到「已在预算内」与「超预算 987 字」两种结论。

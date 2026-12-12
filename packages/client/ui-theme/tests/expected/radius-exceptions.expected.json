@@ -77,11 +77,5 @@
     ".keyBadge: border-radius: 10px",
     ".unbound: border-radius: 10px",
     ".recorder: border-radius: 10px"
-  ],
-  "ui-todo-board/src/client/BoardView.module.css": [
-    ".column: border-radius: 12px",
-    ".card: border-radius: 8px",
-    ".cardBadge: border-radius: 6px",
-    ".previewCard: border-radius: 8px"
   ]
 }

@@ -7,7 +7,6 @@
   - tablist:
     - tab "Chat"
     - tab "Trajectory" [selected]
-    - tab "Board"
     - tab "Deliverables"
     - tab "Teams"
   - button "More conversation views"

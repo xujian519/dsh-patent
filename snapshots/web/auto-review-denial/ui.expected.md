@@ -8,7 +8,6 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
-    - tab "Board"
     - tab "Deliverables"
     - tab "Teams"
   - button "More conversation views"
@@ -41,7 +40,6 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
-    - tab "Board"
     - tab "Deliverables"
     - tab "Teams"
   - button "More conversation views"
@@ -78,7 +76,6 @@
   - tablist:
     - tab "Chat"
     - tab "Trajectory" [selected]
-    - tab "Board"
     - tab "Deliverables"
     - tab "Teams"
   - button "More conversation views"

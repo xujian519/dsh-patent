@@ -559,10 +559,6 @@
   "packages/client/store/src/client/index.ts": {
     "380d97b07945c3e0a1feb9591d5de3038692f0237ad5ddf9996f0f118b5bac9e": 1
   },
-  "packages/client/synapse/src/client/index.ts": {
-    "32712f91d35aced12d6429db8eb83cf1a7ec569408acfb990a36f32f52ecefd4": 1,
-    "96199390bf9fc6e372bfef7f30edd2ae29c278afc4eedb8935e26f2417e190cb": 1
-  },
   "packages/client/tsdown.client.ts": {
     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1,
     "c37f4e671cbbcee1a6d69005142b32d9740d8f9f428a6313f449a96b12cdea99": 1
@@ -1482,9 +1478,6 @@
   },
   "packages/client/ui-theme/tests/menu-surfaces.client.spec.ts": {
     "2652e211ade313ef2792712cc3c0f6d7fd5fdf0d48e636f1cbf279997b9441cc": 1
-  },
-  "packages/client/ui-todo-board/tests/board-view.client.spec.tsx": {
-    "efe7f91f34ba30c233ad9ec4b922123f746606c8a21b36de7b3a118e5c90adc1": 1
   },
   "packages/client/ui-tool/src/client/tool/components/ToolDetails.tsx": {
     "9fbf2cbe930ad92375d0300116899a5be4fa3eb4b939517ecb32b8d22270373a": 1,
@@ -3427,25 +3420,6 @@
   "packages/util/values/src/partial-json.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
     "ce6ada9d30a02390a3b2304532190e6e8acb58792e78c6b9d60ca476af0f081f": 1
-  },
-  "packages/web/synapse/assets/app.js": {
-    "020b04b1e300ee0d8d96689a21ea516ba8d970452fdfae0fc3b83347c5846355": 1,
-    "39359f1cbab55a7b1f10af80a902ac199aa2a21f30cd0a78cec32db1f12925d8": 1,
-    "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
-    "695db302d2c1089b5f3c1fb697e33351cbf0cf748638e5a469490c88ad2705b8": 1,
-    "7145f1e1c95a30cfcd87cbff97c4d2c4e51d279a7002338d8399d31c84c092b7": 1,
-    "8b7c4f7344c2f49ab5985a30766e3adfef9a3e0c3baf80235480f22d63e7af4a": 1,
-    "9d234eb89a58fa0543ada5e9da54f97c5df7de96a916c9cb158592a149b22de2": 1,
-    "adbe783ec68f3de8bffb6d188fb351a86cf777fa9c0f19c85e945544c876edce": 1,
-    "d8c49304d0464a8b50e70aa103431af364732cf0de2da0ee3fdecb0be27cc37b": 1,
-    "daa3e78b03f7855cd6c244992468f8c7f26663feabebd74dc6e04605ee26bc86": 2,
-    "f0943b60b04df635fc008b028176163f672f33156fb06e685fdc9fcbaedf8c9b": 1
-  },
-  "packages/web/synapse/src/migration.ts": {
-    "8c095b6100c2793b4234e0fc6dc5d1da84b5920d25733693896ffeb526abad9b": 1
-  },
-  "packages/web/synapse/src/store.ts": {
-    "2c9952149c954fb5e6d32c3e617007a354ceb62119525ed1f2313569f7a2f489": 1
   },
   "packages/web/tool-web/src/search.ts": {
     "73cdb56510c9542adc3c6897552c2d893f6d787197292a104cc458a7e584c246": 1

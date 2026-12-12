@@ -1334,12 +1334,6 @@
     "98e4a66e60f9a99b6e5749192bab3a82486f4575ecc9837d0e504e6fd43fbc85": 2,
     "a952116fd1b48ee1a652bd47a2281809ca713ebf56621e514e23380a395b8389": 1
   },
-  "packages/client/synapse/src/client/index.ts": {
-    "1a2816000dad6720bee27b324b2b16e5ebdb1e2c25ab4e40c27c32a816668f41": 1,
-    "3a3c23fed6ad1ad5f7688a46388ca3220e7df54c63091049905335468af74b72": 1,
-    "5fb305de5308672eb56dad86ded717210690ee43c401b1a6432ddcccf84e3a4c": 1,
-    "fe51cbde5868519f1d31461690ff0bbc86609bec9317534206422aa935eb328e": 1
-  },
   "packages/client/ui-account-notifications/src/client/AccountNotifications.tsx": {
     "d7fdf75d0e4bf390f7ab1e58822f58301cf22750b61086356e595b86980b05e5": 1
   },
@@ -6886,18 +6880,6 @@
   "packages/util/values/src/to-json-value.ts": {
     "ce49095ac16b50c5ace0a2a5364597dfdcdb0ec4679faf5247b19bd1ae88dabe": 1,
     "d73d84cb643ff902905e9f807fa0567487d28342f03321038ae1c62bb7d8156c": 1
-  },
-  "packages/web/synapse/src/index.ts": {
-    "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 2
-  },
-  "packages/web/synapse/src/migration.ts": {
-    "2b493636cfb419387a73cfcc468886b2bb885190b581007811fe2d6fb5f83c29": 1
-  },
-  "packages/web/synapse/src/store.ts": {
-    "086c7b4969c39d637d2fe72f39f6ccaa8a3f017885d80ea675ba386d475c571d": 1,
-    "8353f3e57eb7e3bb972b83b5c13214c782eebcdce71c6a21dcfba2e3265dd32e": 1,
-    "9dd1efa225e4c0ecdd51aadbf8f78ec5615f042de14782e02f5707507cf67ede": 1,
-    "d7f0853fba3d6df0ffabbc6574e9058815fc95d281584d45a43260de24fd9cb7": 1
   },
   "packages/web/web-deepseek-api/src/index.ts": {
     "d315f2318f4ccdb5a3d3106754d814fce9785c12d16ff1a61a4b998291d5c09d": 1

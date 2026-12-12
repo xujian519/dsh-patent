@@ -37,8 +37,15 @@ const HATCH_GROUP_ATTRIBUTE = 'data-dsh-hatch-group'
 const ROLE_ATTRIBUTE = 'data-dsh-role'
 /** 标号与引线共享的标注组属性名（见 `leader-line.ts` 的 `leaderLineFragment`）。 */
 const ANNOTATION_ID_ATTRIBUTE = 'data-annotation-id'
+/** 折线引线的段角色属性名：`point` 是指向段，`run` 是收尾段（`bend` 为水平尾段，`baseline` 沿基准线）。 */
+const LEADER_PART_ATTRIBUTE = 'data-dsh-leader-part'
+/** 共享基准线引线的标记属性：指向段垂直于离开的轮廓边，轴线角度判据不适用。 */
+const LEADER_BASELINE_ATTRIBUTE = 'data-dsh-leader-baseline'
 /** 引线的角色取值。 */
 export const LEADER_ROLE = 'leader'
+
+/** 折线引线的段角色；`run` 是收尾段（水平尾段或沿基准线的运行段）。直线引线没有该属性。 */
+export type LeaderPart = 'point' | 'run'
 
 /** 端子（圆点或箭头）的角色取值；端子不是图线，不参与引线角度与文字贯穿判定。 */
 export const TERMINAL_ROLE = 'terminal'
@@ -66,6 +73,10 @@ type Shape = {
   readonly hatchGroup?: number
   /** `data-dsh-role`：绘图侧标注的线段角色；{@link LEADER_ROLE} 表示引线。 */
   readonly role?: string
+  /** `data-dsh-leader-part`：折线引线的段角色；直线引线为 undefined。 */
+  readonly leaderPart?: LeaderPart
+  /** `data-dsh-leader-baseline`：该段来自共享基准线组。 */
+  readonly leaderBaseline?: boolean
   /** `data-annotation-id`：标号、引线与辅助文字共享的标注组；未标注时 undefined。 */
   readonly annotationId?: string
   /** 该元素的不透明填充是否遮挡其下已绘制的图元（白填充）。 */
@@ -113,6 +124,10 @@ export type DrawnSegment = {
   readonly order: number
   /** 所属图形被标注为引线（{@link ROLE_ATTRIBUTE}）。 */
   readonly leader: boolean
+  /** 折线引线的段角色；直线引线为 undefined。 */
+  readonly leaderPart?: LeaderPart
+  /** `data-dsh-leader-baseline`：该段来自共享基准线组。 */
+  readonly leaderBaseline?: boolean
   /** 所属图形被标注为端子（{@link TERMINAL_ROLE}）；端子是实心符号，不算图线。 */
   readonly terminal: boolean
   /** `data-annotation-id`：与标号共享的标注组；未标注时 undefined。 */
@@ -178,6 +193,15 @@ function hatchGroupValue(raw: string | undefined): number | undefined {
   if (raw === undefined || raw.trim() === '') return undefined
   const value = Number(raw)
   return Number.isInteger(value) && value >= 0 ? value : undefined
+}
+
+/**
+ * 读取折线引线的段角色（{@link LEADER_PART_ATTRIBUTE}）。
+ * @param raw - 属性原文。
+ * @returns `point`、`run`，或缺失/未知时 undefined。
+ */
+function leaderPartValue(raw: string | undefined): LeaderPart | undefined {
+  return raw === 'point' || raw === 'run' ? raw : undefined
 }
 
 /**
@@ -344,6 +368,8 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
     const dashPattern = dashPatternUser(styled(tag, 'stroke-dasharray'))
     const hatchGroup = hatchGroupValue(attr(tag, HATCH_GROUP_ATTRIBUTE))
     const role = attr(tag, ROLE_ATTRIBUTE)
+    const leaderPart = leaderPartValue(attr(tag, LEADER_PART_ATTRIBUTE))
+    const leaderBaseline = attr(tag, LEADER_BASELINE_ATTRIBUTE) === 'true'
     const annotationId = attr(tag, ANNOTATION_ID_ATTRIBUTE)
     shapes.push({
       subpaths: geometry.subpaths.map(subpath => ({
@@ -356,6 +382,8 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
       ...(dashPattern === undefined ? {} : { dashPatternMm: dashPattern.map(value => value * scale) }),
       ...(hatchGroup === undefined ? {} : { hatchGroup }),
       ...(role === undefined ? {} : { role }),
+      ...(leaderPart === undefined ? {} : { leaderPart }),
+      ...(leaderBaseline ? { leaderBaseline: true } : {}),
       ...(annotationId === undefined ? {} : { annotationId }),
       occludes: frame.occludes,
       order: orderCount,

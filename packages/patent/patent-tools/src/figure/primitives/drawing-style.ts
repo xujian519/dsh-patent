@@ -38,6 +38,12 @@ export type TerminalRule = {
   readonly thinWallMaxMm?: number
 }
 
+/** 引线折线策略；`single` 允许一条引线最多一个折点（L3：指向段后接水平收尾段），`none` 保持直线候选。 */
+export type LeaderBendStrategy = 'none' | 'single'
+
+/** 引线基准线策略；`column` 把同组标号对齐到一条共享基准线（左右竖直、上下水平），需要 `bend: 'single'`。 */
+export type LeaderBaselineStrategy = 'none' | 'column'
+
 /** 一套版本化体例；`office` 在继承链中必须一致。 */
 export type DrawingStyle = {
   readonly id: string
@@ -74,6 +80,10 @@ export type DrawingStyle = {
     readonly pushStepMm: number
     readonly pushLimitMm: number
     readonly strategy: 'diagonal-first' | 'orthogonal-first'
+    /** 单次曲折策略；`single` 允许指向段后接水平收尾段（L3）。 */
+    readonly bend: LeaderBendStrategy
+    /** 共享基准线策略；`column` 按侧带把同组标号对齐到一条基准线，需要 `bend: 'single'`。 */
+    readonly baseline: LeaderBaselineStrategy
   }
   readonly sheet: {
     readonly marginsMm: {

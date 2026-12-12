@@ -499,6 +499,24 @@ describe('patent-tools plugin wiring', () => {
     expect(stored.entries[0]?.numerals.map(item => item.componentId)).toEqual(['壳体'])
   })
 
+  it('wires the resolved figure style into generate_structure_figure before rendering', async () => {
+    // 结构线稿的体例回调在 render 之前执行；宿主没有 subprocess 时随后以 setup_required 结束。
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-structure-style-'))
+    const model = join(temp, 'part.step')
+    await writeFile(model, 'ISO-10303-21;')
+    const ctx = await mounted({
+      structureFigureEnabled: true,
+      structureFigureViews: ['iso'],
+      figureOutputDir: join(temp, 'figs'),
+    })
+    const result = await exec(ctx, 'generate_structure_figure', {
+      model_path: model,
+      persist_index: false,
+    }, 'w-16')
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('FreeCAD')
+  })
+
   it('routes figureRenderer="cli" to the dot CLI and fails loud without the subprocess service', async () => {
     // 显式输出目录：本用例验证缺 subprocess，不走案卷目录解析。
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-cli-'))

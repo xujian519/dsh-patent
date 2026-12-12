@@ -1037,13 +1037,16 @@ describe('工作流设置编排', () => {
     const threeRound = structuredClone(gold)
     const caseGold = first(threeRound.filter(entry => entry.caseId === 'oa-answer'))
     caseGold.rounds = [...(caseGold.rounds ?? []), { round: 3, statement: '第三次审查意见:权利要求仍不清楚。' }]
+    const deliverableForRound = (round: number): string => {
+      if (round === 1) return `**权利要求全文**\n${firstAmended}`
+      if (round === 2) return `**权利要求全文**\n${secondAmended}`
+      return '第 3 轮答复'
+    }
     const { record, calls } = await collectWorkflow({
       goldCases: threeRound,
       previousClaimsTexts: [original],
       claimsArtifactForRound: round => round === 2 ? firstAmended : undefined,
-      deliverableForRound: round => round === 1
-        ? `**权利要求全文**\n${firstAmended}`
-        : round === 2 ? `**权利要求全文**\n${secondAmended}` : '第 3 轮答复',
+      deliverableForRound,
     })
     const runCase = first(record.cases)
     const rounds = runCase.rounds ?? []

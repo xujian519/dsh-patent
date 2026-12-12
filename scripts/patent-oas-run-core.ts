@@ -1174,18 +1174,23 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
             if (selected !== undefined) currentClaims = { ref: selected.ref, text: amended }
           }
         }
+        const previousDeliverable = isFirst ? undefined : PREVIOUS_DELIVERABLE_FILENAME
+        const previousClaimsField = currentClaims === undefined ? {} : { previousClaims: currentClaims }
+        const previousArtifactField = workflowFiles === undefined || isFirst
+          ? {}
+          : { previousArtifact: workflowRound(caseId, run, round - 1, workflowFiles.plan.artifact).artifactPath }
         addUsage(await options.runAgents({
           cwd: agentStatePath,
           prompt: workflowFiles === undefined
-            ? executorPrompt(agentStatePath, roundText, isFirst ? undefined : PREVIOUS_DELIVERABLE_FILENAME)
+            ? executorPrompt(agentStatePath, roundText, previousDeliverable)
             : workflowExecutorPrompt({
               agentStatePath,
               statement: roundText,
               plan: workflowFiles.plan,
               round: workflowFiles.round,
               roundNumber: round,
-              ...(currentClaims === undefined ? {} : { previousClaims: currentClaims }),
-              ...(isFirst ? {} : { previousArtifact: workflowRound(caseId, run, round - 1, workflowFiles.plan.artifact).artifactPath }),
+              ...previousClaimsField,
+              ...previousArtifactField,
             }),
           label: executorLabel,
         }))

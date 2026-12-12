@@ -5940,7 +5940,7 @@
           },
           "text_clearance_mm": {
             "type": "number",
-            "description": "标号净距（毫米），默认 1.5，0 表示不判该判据；文字外框外扩这么多后与图元线段相交即报"
+            "description": "文字与图线净距（毫米），默认 1.5，0 表示不判该判据；文字外框外扩这么多后与图元线段相交即报"
           },
           "min_font_mm": {
             "type": "number",

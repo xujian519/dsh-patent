@@ -21,8 +21,16 @@ import { loadRuleSetFromFile } from '@deepseek-ai/dsh-patent-rule'
 import { blockingCitationDecisions } from '../packages/patent/patent-rule/src/runtime/citation-gate.ts'
 
 const ROOT = join(import.meta.dirname, '..')
-const RULES = join(ROOT, 'packages/patent/patent-rule/assets/rules')
-const EXEMPTIONS = join(RULES, 'citation-exemptions.yaml')
+const RULES_RELATIVE = 'packages/patent/patent-rule/assets/rules'
+
+/**
+ * Packaged rules directory under a repository root.
+ * @param root - absolute repository root.
+ * @returns the rules directory path.
+ */
+function rulesDir(root: string): string {
+  return join(root, RULES_RELATIVE)
+}
 
 type BasisKind = NonNullable<ConstitutionalRule['basisKind']>
 
@@ -47,32 +55,34 @@ function yamlFiles(dir: string): string[] {
 
 /**
  * Load every packaged rule once.
+ * @param root - absolute repository root.
  * @returns the rules and the loader warnings.
  */
-function loadRules(): { rules: LoadedRule[]; warnings: string[] } {
+function loadRules(root: string = ROOT): { rules: LoadedRule[]; warnings: string[] } {
   const rules: LoadedRule[] = []
   const warnings: string[] = []
-  for (const file of yamlFiles(RULES)) {
+  for (const file of yamlFiles(rulesDir(root))) {
     const text = readFileSync(file, 'utf8')
     if (!/^rules:/m.test(text) || file.endsWith('/evidence-rules.yaml')) continue
     try {
       const loaded = loadRuleSetFromFile(file)
-      for (const warning of loaded.warnings) warnings.push(`${relative(ROOT, file)}: ${warning.message}`)
+      for (const warning of loaded.warnings) warnings.push(`${relative(root, file)}: ${warning.message}`)
       for (const rule of loaded.ruleSet.rules) rules.push({ file, rule })
     } catch (error) {
-      warnings.push(`${relative(ROOT, file)}: ${(error as Error).message}`)
+      warnings.push(`${relative(root, file)}: ${(error as Error).message}`)
     }
   }
-  for (const entry of evidenceRules()) rules.push(entry)
+  for (const entry of evidenceRules(root)) rules.push(entry)
   return { rules, warnings }
 }
 
 /**
  * Evidence rules use their own document, with `ruleId` instead of `id`.
+ * @param root - absolute repository root.
  * @returns one synthetic rule per evidence entry that carries a legalBasis.
  */
-function evidenceRules(): LoadedRule[] {
-  const file = join(RULES, 'patent/evidence-rules.yaml')
+function evidenceRules(root: string = ROOT): LoadedRule[] {
+  const file = join(rulesDir(root), 'patent/evidence-rules.yaml')
   const lines = readFileSync(file, 'utf8').split('\n')
   const rules: LoadedRule[] = []
   let id: string | undefined
@@ -120,9 +130,10 @@ export type CitationExemption = {
 
 /**
  * The registered exemptions, keyed by rule id.
+ * @param root - absolute repository root.
  * @returns the exemption entries.
  */
-function exemptions(): Map<string, CitationExemption> {
+function exemptions(root: string = ROOT): Map<string, CitationExemption> {
   const entries = new Map<string, CitationExemption>()
   let current: (CitationExemption & { id: string }) | undefined
   const commit = (): void => {
@@ -131,7 +142,7 @@ function exemptions(): Map<string, CitationExemption> {
     entries.set(id, entry)
     current = undefined
   }
-  for (const line of readFileSync(EXEMPTIONS, 'utf8').split('\n')) {
+  for (const line of readFileSync(join(rulesDir(root), 'citation-exemptions.yaml'), 'utf8').split('\n')) {
     const idMatch = /^\s*-\s*id:\s*(\S+)\s*$/.exec(line) ?? /^\s*id:\s*(\S+)\s*$/.exec(line)
     if (idMatch !== null) {
       commit()
@@ -228,11 +239,12 @@ function checkRule(rule: ConstitutionalRule, exempt: ReadonlyMap<string, Citatio
 
 /**
  * Check every packaged rule.
+ * @param root - absolute repository root.
  * @returns the failure messages. Empty means the gate passes.
  */
-export function checkPackagedRuleCitations(): string[] {
-  const exempt = exemptions()
-  const { rules, warnings } = loadRules()
+export function checkPackagedRuleCitations(root: string = ROOT): string[] {
+  const exempt = exemptions(root)
+  const { rules, warnings } = loadRules(root)
   const failures = [...warnings, ...exemptionProblems(exempt, new Date().toISOString().slice(0, 10))]
   const ids = new Set<string>()
   for (const { rule } of rules) {
@@ -295,12 +307,13 @@ function stampFile(text: string, missing: Map<string, BasisKind>, noBasis: Set<s
 
 /**
  * Rewrite rule files that are missing basisKind.
+ * @param root - absolute repository root.
  * @returns the files changed.
  */
-export function writeMissingBasisKinds(): string[] {
+export function writeMissingBasisKinds(root: string = ROOT): string[] {
   const changed: string[] = []
   const byFile = new Map<string, { missing: Map<string, BasisKind>; noBasis: Set<string> }>()
-  for (const { file, rule } of loadRules().rules) {
+  for (const { file, rule } of loadRules(root).rules) {
     if (rule.basisKind !== undefined) continue
     const bucket = byFile.get(file) ?? { missing: new Map(), noBasis: new Set() }
     bucket.missing.set(rule.id, suggestBasisKind(rule.legalBasis))
@@ -312,21 +325,26 @@ export function writeMissingBasisKinds(): string[] {
     const stamped = stampFile(text, bucket.missing, bucket.noBasis)
     if (stamped === text) continue
     writeFileSync(file, stamped.endsWith('\n') ? stamped : `${stamped}\n`)
-    changed.push(relative(ROOT, file))
+    changed.push(relative(root, file))
   }
   return changed
 }
 
-function main(): void {
+/**
+ * CLI entry. Exits non-zero when a packaged rule fails its citation check.
+ * @param root - absolute repository root; the default is this checkout.
+ */
+export function main(root: string = ROOT): void {
   if (process.argv.includes('--write')) {
-    const changed = writeMissingBasisKinds()
+    const changed = writeMissingBasisKinds(root)
     console.log(changed.length === 0 ? 'basisKind 已齐全' : `已写入 basisKind：\n${changed.join('\n')}`)
     return
   }
-  const failures = checkPackagedRuleCitations()
+  const failures = checkPackagedRuleCitations(root)
   if (failures.length > 0) {
     console.error(failures.join('\n'))
-    process.exit(1)
+    process.exitCode = 1
+    return
   }
   console.log('verify-patent-rule-citations: 随包规则的引用与类别一致')
 }

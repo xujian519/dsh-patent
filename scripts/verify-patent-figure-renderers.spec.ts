@@ -4,13 +4,15 @@
  * legal.
  */
 
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RENDERER_MODULES,
   discoverRendererModules,
   findRendererViolations,
+  main,
   scanModules,
   scanRepository,
   unregisteredRenderers,
@@ -161,5 +163,74 @@ describe('coordinate arithmetic', () => {
 
   it('allows a pair whose members carry solved variables', () => {
     expect(violations('const at = { x: point.x, y: point.y }')).toEqual([])
+  })
+})
+
+describe('verify-patent-figure-renderers main', () => {
+  const originalExitCode = process.exitCode
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  afterEach(() => {
+    process.exitCode = originalExitCode
+    errorSpy.mockClear()
+    logSpy.mockClear()
+  })
+
+  /** Write one file per registered renderer; `overrides` replaces a module's source. */
+  const fixtureRoot = (overrides: Readonly<Record<string, string>> = {}): string => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-figure-renderers-'))
+    for (const file of Object.keys(RENDERER_MODULES)) {
+      const path = join(root, file)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, overrides[file] ?? 'export const serialized = 1\n')
+    }
+    return root
+  }
+
+  const run = (overrides?: Readonly<Record<string, string>>): string => {
+    const root = fixtureRoot(overrides)
+    try {
+      process.exitCode = 0
+      main(root)
+      return errorSpy.mock.calls.flat().join('\n')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  it('leaves the exit code alone when every renderer serializes', () => {
+    run()
+    expect(process.exitCode).toBe(0)
+  })
+
+  it('exits non-zero when a renderer declares a layout constant', () => {
+    const output = run({ 'packages/patent/patent-tools/src/figure/primitives/vector-layout.ts': 'const PAGE_MARGIN = 4\n' })
+    expect(process.exitCode).toBe(1)
+    expect(output).toContain('vector-layout.ts:1 declares layout constant `PAGE_MARGIN`')
+  })
+
+  it('throws when a renderer-looking file is not registered', () => {
+    const root = fixtureRoot()
+    try {
+      const extra = join(root, 'packages/patent/patent-tools/src/figure/new-renderer.ts')
+      writeFileSync(extra, 'export const serialized = 1\n')
+      expect(() => scanRepository(root)).toThrow(/not in RENDERER_MODULES/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('discovers renderers under an injected repository root', () => {
+    const root = fixtureRoot()
+    try {
+      const extra = join(root, 'packages/patent/patent-tools/src/figure/new-renderer.ts')
+      writeFileSync(extra, 'export const serialized = 1\n')
+      writeFileSync(join(root, 'packages/patent/patent-tools/src/figure/helper.ts'), 'export const serialized = 1\n')
+      expect(discoverRendererModules(root)).toContain('packages/patent/patent-tools/src/figure/new-renderer.ts')
+      expect(discoverRendererModules(root).some(file => file.endsWith('helper.ts'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

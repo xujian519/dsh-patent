@@ -3,10 +3,14 @@
  * are outside the package, and which barrel forms fail.
  */
 
-import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   PATENT_CORE_SPECIFIER,
   barrelViolations,
+  main,
   namesImportedFromPatentCore,
   readBarrelExports,
 } from './verify-patent-core-exports.ts'
@@ -94,5 +98,59 @@ describe('barrelViolations', () => {
     expect(barrelViolations(barrel, new Set(['kept']))).toEqual(expected)
     // `export *` / `import * as` names no export, so it cannot vouch for `plain`.
     expect(barrelViolations(barrel, new Set(['kept', '*']))).toEqual(expected)
+  })
+})
+
+describe('verify-patent-core-exports main', () => {
+  const originalExitCode = process.exitCode
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  afterEach(() => {
+    process.exitCode = originalExitCode
+    errorSpy.mockClear()
+    logSpy.mockClear()
+  })
+
+  /** Write a minimal repository whose barrel exports one name and one consumer file imports or does not. */
+  const fixtureRoot = (consumer: string): string => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-core-exports-'))
+    const entryDir = join(root, 'packages/patent/patent-core/src')
+    mkdirSync(entryDir, { recursive: true })
+    writeFileSync(join(entryDir, 'index.ts'), 'export { orphan } from "./mod.ts"\n')
+    mkdirSync(join(root, 'apps'), { recursive: true })
+    writeFileSync(join(root, 'apps/consumer.ts'), consumer)
+    return root
+  }
+
+  const run = (consumer: string): string => {
+    const root = fixtureRoot(consumer)
+    try {
+      process.exitCode = 0
+      main(root)
+      return errorSpy.mock.calls.flat().join('\n')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  it('exits non-zero when no consumer imports an exported name', () => {
+    const output = run('export const unrelated = 1\n')
+    expect(process.exitCode).toBe(1)
+    expect(output).toContain('exports orphan')
+  })
+
+  it('leaves the exit code alone when a consumer imports the name', () => {
+    run(`import { orphan } from '${PATENT_CORE_SPECIFIER}'\nvoid orphan\n`)
+    expect(process.exitCode).toBe(0)
+  })
+
+  it('throws when the package entry is missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-core-exports-'))
+    try {
+      expect(() => { main(root) }).toThrow(/ENOENT|no such file/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

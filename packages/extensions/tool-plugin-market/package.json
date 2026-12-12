@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-plugin-market",
   "description": "Plugin catalog discovery tools: list catalog sources, search the bundled/online catalog, and preview a package before install",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

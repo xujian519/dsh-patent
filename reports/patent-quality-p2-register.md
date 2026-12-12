@@ -10,7 +10,7 @@
 | 批次 | 来源 | P2 条数 | 具名（ID 级） | 主题组 | 已修/已闭合 |
 |---|---|---:|---:|---:|---:|
 | W1 校准 5 包 | `debt-register.md` W1 批次 | 31 | 31 | 0 | 0 |
-| W2 源码轮 | `w2-core.md` P2 索引 | 54 | 54 | 0 | 42 |
+| W2 源码轮 | `w2-core.md` P2 索引 | 54 | 54 | 0 | 46 |
 | W2 测试轮 | `w2-core.md` 第二轮 | 41 | 0 | 41 | 0 |
 | W3 源码轮 | `w3-integrations.md` §5 | 45 | 45 | 0 | 0 |
 | W3 测试轮 | `w3-integrations.md` §6 | 25 | 0 | 25 | 0 |
@@ -20,7 +20,7 @@
 | W5 测试轮 | `w5-tools.md` §8 | 48 | 0 | 48 | 0 |
 | W6 合规/团队/资产 | `w6-compliance.md` §3 | 82 | 77 | 5 | 6 |
 | W7 复核 | `debt-register.md` W7 批次 | 2 | 2 | 0 | 2 |
-| **合计** | | **480** | **209** | **271** | **50** |
+| **合计** | | **480** | **209** | **271** | **54** |
 
 差异说明：
 
@@ -33,7 +33,7 @@
 | 包 | P2 条数 | 已修 | 主要主题 | 建议首批 |
 |---|---:|---:|---|---|
 | patent-tools | 200 | 0 | 附图交付件、PDF 通道、测试质量 | 第 24 批：附图交付件正确性 |
-| patent-core | 95 | 42 | 图/证据/权项契约 | 第 25 批：core 契约 |
+| patent-core | 95 | 46 | 图/证据/权项契约 | 第 25 批：core 契约 |
 | scripts | 24 | 1 | OAS 门禁、评测证据、work-dir | 第 26 批：脚本门禁 |
 | patent-document | 23 | 0 | 文书结构、模板、测试防线 | 第 28 批：文书 |
 | patent-teams | 21 | 0 | 团队状态、审批门、测试防线 | 第 27 批：团队 |
@@ -120,7 +120,7 @@
 | W2-S1-007 | `atoms/handlers/builtin/compare.ts:113` | core/atoms | 解析失败把字符串写进 `claim_chart` | wontfix（chart 是文本字段，原文兜底是刻意设计，与 novelty 一致） |
 | W2-S1-008 | `atoms/handlers/builtin/extract.ts:426-430` | core/atoms | 全量模式失败无降级标记 | fixed（#1157） |
 | W2-S1-009 | `atoms/handlers/builtin/conflicting-application.ts:291-402` | core/atoms | 输入键被输出覆盖，二次执行丢候选 | fixed（#1157） |
-| W2-S1-010 | `四个原子（time-baseline/evidence-check/conflicting-application/prior-art-filter）` | core/atoms | 日期判定四处各写、策略不一 | open |
+| W2-S1-010 | `四个原子（time-baseline/evidence-check/conflicting-application/prior-art-filter）` | core/atoms | 日期判定四处各写、策略不一 | fixed（#1170：分类器与严格读取统一到 `evidence/date.ts`） |
 | W2-S1-011 | `atoms/handlers/builtin/claim-lint.ts:94-96` | core/atoms | 答复正文被整篇当权利要求审查 | fixed（#1157） |
 | W2-S1-012 | `atoms 六个 >500 行文件` | core/atoms | 读取/判定/渲染/编排混居 | open |
 | W2-S1-013 | `atoms 多处` | core/atoms | `inputSchema` 未声明实际读取的键 | fixed（#1163：search/extract/dispute-framing-refine 补齐声明） |
@@ -149,7 +149,7 @@
 | W2-S3-009 | `draft/assemble-disclosure.ts:73-77` | core/claim/draft | 终态必备键（applicant 等）无生产者，装配路径不可用 | open |
 | W2-S3-010 | `draft/validate.ts（834 行）` | core/claim/draft | 两类草案校验与配额混居 | open |
 | W2-S4-001 | `workflow/signal.ts:66` | core/figure/workflow/rule | 否定判定条件写反：有句界且无否定词时不回退 | wontfix（句界约定：回退会让「不一致的情况不存在」误触发） |
-| W2-S4-002 | `rule/text-utils.ts:79` | core/figure/workflow/rule | 窗口内任一句界即放弃否定判定 | open |
+| W2-S4-002 | `rule/text-utils.ts:79` | core/figure/workflow/rule | 窗口内任一句界即放弃否定判定 | fixed（#1170：只丢弃最后一个句界之前的部分） |
 | W2-S4-003 | `figure/status.ts:32-38` | core/figure/workflow/rule | `FigureAssessmentIssue.code` 是裸 string | fixed（附图 P2 批次） |
 | W2-S4-004 | `figure/approval.ts:191-218` | core/figure/workflow/rule | 审批签名接受空密钥，凭证可伪造 | fixed（附图 P2 批次） |
 | W2-S4-005 | `README.md / README.zh.md` | core/figure/workflow/rule | figure 证据链（2,370 行）无任何章节 | fixed（附图 P2 批次） |
@@ -158,10 +158,10 @@
 | W2-S4-008 | `triz/model-call.ts:32-38` | core/figure/workflow/rule | catch 吞掉取消，与模型故障不可区分 | fixed（#1163：取消以 `StageCancelledError` 原样抛出） |
 | W2-S4-009 | `figure/pdir.ts:70-77 ↔ figure/artifact.ts:23-30` | core/figure/workflow/rule | 媒体类型/渲染器两份定义 | fixed（附图 P2 批次） |
 | W2-S4-010 | `figure/approval.ts:35-305` | core/figure/workflow/rule | scope 到摘要字段的映射四份 | fixed（附图 P2 批次） |
-| W2-S5-003 | `novelty/numeric-range.ts:168-173 ↔ numeric-vocabulary.ts` | core/根层/小模块 | 汉字单位两套权威 | open |
+| W2-S5-003 | `novelty/numeric-range.ts:168-173 ↔ numeric-vocabulary.ts` | core/根层/小模块 | 汉字单位两套权威 | fixed（#1170：单位表统一到 `numeric-vocabulary.ts`） |
 | W2-S5-004 | `checker/engine.ts:70-85` | core/根层/小模块 | 空关键词时 `indexOf('')` 死循环 | fixed（#1113） |
 | W2-S5-005 | `checker/engine.ts:144-165` | core/根层/小模块 | 未知维度/步骤不足时静默通过 | fixed（#1156） |
-| W2-S5-006 | `quality/slop-engine.ts:220-234 ↔ draft/validate.ts:584` | core/根层/小模块 | `visibleChars` 同名不同义 | open |
+| W2-S5-006 | `quality/slop-engine.ts:220-234 ↔ draft/validate.ts:584` | core/根层/小模块 | `visibleChars` 同名不同义 | fixed（#1170：槽位计数改名 `slotVisibleChars`） |
 | W2-S5-007 | `quality/slop-engine.ts:413` | core/根层/小模块 | checklist 硬编码 `passed: true` | fixed（#1150） |
 | W2-S5-008 | `infringement/all-elements.ts:170-182` | core/根层/小模块 | `construction-dependent` 落入缺项，判 not-covered | open |
 | W2-S5-009 | `index.ts（62 个导出）` | core/根层/小模块 | 全部 `@public` 但无具名外部消费者 | open |
@@ -385,6 +385,6 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 209 |
 | 主题组覆盖 | 271 |
-| 已修/已闭合 | 50 |
-| 仍 open（估算） | 430 |
+| 已修/已闭合 | 54 |
+| 仍 open（估算） | 426 |
 | 仍需补具名 | 5（G-W6-GAP-S8/S11 各 1 + G-W6-S2-MIX 3） |

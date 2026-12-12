@@ -26,10 +26,11 @@ import {
 } from '../../handler.ts'
 import {
   formatIsoDate,
-  inferredMonthEnd,
-  isMonthOnlyDate,
   parseDateFlexible,
   priorArtReference,
+  readDateText,
+  readPresentDateText,
+  readStrictDateText,
 } from '../../../evidence/date.ts'
 import { CONTENT_HASH_PREFIX, contentHash } from '../../../evidence/receipt.ts'
 import { degraded } from './llm.ts'
@@ -205,17 +206,16 @@ function readDate(
   const field = fields[0]
   const text = firstText(record, fields)
   if (text === undefined) return { missing: true }
-  if (isMonthOnlyDate(text)) {
-    if (!allowMonthOnly) return { error: `${field} 仅精确到月，判定需要具体日期：${text}` }
-    const parsed = parseDateFlexible(text)
-    /* v8 ignore next -- isMonthOnlyDate guarantees parseDateFlexible succeeds. */
-    if (parsed === null) return { error: `${field} 无法解析：${text}` }
-    const monthEndDate = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, 0))
-    return { date: monthEndDate, text: inferredMonthEnd(parsed) }
+  const reading = readPresentDateText(text)
+  switch (reading.status) {
+    case 'month-only':
+      if (!allowMonthOnly) return { error: `${field} 仅精确到月，判定需要具体日期：${reading.text}` }
+      return { date: reading.date, text: reading.text }
+    case 'unparsable':
+      return { error: `${field} 不是可识别的日期：${reading.text}` }
+    case 'resolved':
+      return { date: reading.date, text: reading.text }
   }
-  const parsed = parseDateFlexible(text)
-  if (parsed === null) return { error: `${field} 不是可识别的日期：${text}` }
-  return { date: parsed, text: formatIsoDate(parsed) }
 }
 
 /**
@@ -278,12 +278,13 @@ function resolveDeadline(state: PipelineState, key: string): DeadlineResolution 
   const raw = state[key]
   if (raw === undefined || raw === null) return { missing: true }
   if (typeof raw !== 'string') return { error: `state.${key} 必须是字符串` }
-  const text = raw.trim()
-  if (text === '') return { missing: true }
-  if (isMonthOnlyDate(text)) return { error: `举证期限（state.${key}）仅精确到月：${text}` }
-  const date = parseDateFlexible(text)
-  if (date === null) return { error: `举证期限（state.${key}）无法解析：${text}` }
-  return { date, text: formatIsoDate(date) }
+  if (raw.trim() === '') return { missing: true }
+  const label = `举证期限（state.${key}）`
+  const resolved = readStrictDateText(raw, {
+    monthOnly: text => `${label}仅精确到月：${text}`,
+    unparsable: text => `${label}无法解析：${text}`,
+  })
+  return 'error' in resolved ? resolved : { date: resolved.date, text: resolved.text }
 }
 
 /** 现有技术截止日解析结果。 */
@@ -310,12 +311,15 @@ function resolveReference(
   priorityKey: string,
 ): ReferenceResolution {
   const explicit = state[referenceKey]
-  if (typeof explicit === 'string' && explicit.trim().length > 0) {
-    const text = explicit.trim()
-    if (isMonthOnlyDate(text)) return { error: `现有技术截止日（state.${referenceKey}）仅精确到月：${text}` }
-    const date = parseDateFlexible(text)
-    if (date === null) return { error: `现有技术截止日（state.${referenceKey}）无法解析：${text}` }
-    return { date, text: formatIsoDate(date), basis: 'reference-date' }
+  const explicitText = typeof explicit === 'string' ? explicit.trim() : ''
+  if (explicitText !== '') {
+    const label = `现有技术截止日（state.${referenceKey}）`
+    const resolved = readStrictDateText(explicitText, {
+      monthOnly: text => `${label}仅精确到月：${text}`,
+      unparsable: text => `${label}无法解析：${text}`,
+    })
+    if ('error' in resolved) return resolved
+    return { date: resolved.date, text: resolved.text, basis: 'reference-date' }
   }
   if (explicit !== undefined && explicit !== null && typeof explicit !== 'string') {
     return { error: `state.${referenceKey} 必须是字符串` }
@@ -325,12 +329,10 @@ function resolveReference(
     const raw = state[key]
     if (raw === undefined || raw === null) return undefined
     if (typeof raw !== 'string') return { error: `state.${key} 必须是字符串` }
-    const text = raw.trim()
-    if (text === '') return undefined
-    if (isMonthOnlyDate(text) || parseDateFlexible(text) === null) {
-      return { error: `state.${key} 无法解析为具体日期：${text}` }
-    }
-    return text
+    const reading = readDateText(raw)
+    if (reading.status === 'resolved') return reading.text
+    if (reading.status === 'missing') return undefined
+    return { error: `state.${key} 无法解析为具体日期：${reading.text}` }
   }
   const filing = readOptional(filingKey)
   if (filing !== undefined && typeof filing !== 'string') return filing

@@ -11,7 +11,7 @@
 
 import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler, getStateString } from '../../handler.ts'
-import { isMonthOnlyDate, parseDateFlexible, priorArtReference } from '../../../evidence/date.ts'
+import { priorArtReference, readDateText } from '../../../evidence/date.ts'
 import { degraded } from './llm.ts'
 import { resolveConfiguredKey } from './state-keys.ts'
 
@@ -44,16 +44,20 @@ type DateResolution = {
  */
 function readDate(state: PipelineState, key: string, label: string): DateResolution {
   const raw = getStateString(state, key).trim()
-  if (raw === '') return {}
-  if (isMonthOnlyDate(raw)) {
-    return {
-      error: `${label}（state.${key}）仅精确到月，现有技术截止日需要具体日期（yyyy-MM-dd）：${raw}`,
-    }
+  const reading = readDateText(raw)
+  switch (reading.status) {
+    case 'missing':
+      return {}
+    case 'month-only':
+      return {
+        error: `${label}（state.${key}）仅精确到月，现有技术截止日需要具体日期（yyyy-MM-dd）：${reading.text}`,
+      }
+    case 'unparsable':
+      return { error: `${label}（state.${key}）无法解析：${reading.text}` }
+    case 'resolved':
+      // reference_date 沿用调用方写法（报告按原样展示），不做 ISO 归一。
+      return { value: raw }
   }
-  if (parseDateFlexible(raw) === null) {
-    return { error: `${label}（state.${key}）无法解析：${raw}` }
-  }
-  return { value: raw }
 }
 
 /** time-baseline 执行器：解析两个日期并写入截止日。 */

@@ -121,8 +121,5 @@
   },
   "packages/test-support/agent-loop-testkit/src/session-fixtures.ts": {
     "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1
-  },
-  "packages/web/synapse/src/store.ts": {
-    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 2
   }
 }

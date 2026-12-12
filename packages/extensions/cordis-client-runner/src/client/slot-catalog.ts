@@ -3530,7 +3530,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-chat ChatView id \'chat\'',
       'client-ui-document-studio StudioView',
       'client-ui-patent-teams TeamsView',
-      'client-ui-todo-board BoardView id \'board\'',
       'client-ui-trajectory TrajectoryView id \'trajectory\'',
       'client-ui-video-studio StudioView',
       'experimental-client-ui-stats StatsView id \'stats\'',

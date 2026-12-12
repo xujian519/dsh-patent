@@ -6,9 +6,9 @@
  * 也无等同认定。
  *
  * 判定口径（全面覆盖原则：被诉方案包含权利要求的全部技术特征——相同或等同——才落入保护
- * 范围）：要素被字面覆盖取 `literal` 与 `literal-construction-dependent` 两种映射；后者
- * 的结论依赖权利要求解释，单独记为待解释要素，不计入字面结论。司法依据的具体条号见
- * `FULL_COVERAGE_BASIS`。
+ * 范围）：要素被字面覆盖取 `literal`、`literal-construction-dependent` 与
+ * `construction-dependent` 三种映射；要求权利要求解释的两种单独记为待解释要素，不计入
+ * 字面结论，也不计入缺项。司法依据的具体条号见 `FULL_COVERAGE_BASIS`。
  *
  * 判定逐权利要求进行：同一目标上每条权项只比对其自身的要素，整体结论取覆盖最佳的权项
  * （落入任一权利要求的保护范围即侵害该专利）。要素表为空时没有可判定的要素，结论为
@@ -168,13 +168,19 @@ function deriveClaimCoverage(
   const missingElements: string[] = []
 
   for (const element of elements) {
-    const literal = targetRows.find(row => row.elementId === element.id && LITERAL_MAPPINGS.has(row.mapping))
-    if (literal !== undefined) {
-      if (CONSTRUCTION_MAPPINGS.has(literal.mapping)) constructionDependentElements.push(element.id)
-      else literalElements.push(element.id)
+    const rows = targetRows.filter(row => row.elementId === element.id)
+    // 只要有一行要求权利要求解释，该要素的结论就依赖解释：按最保守的一类归集，
+    // 不因同一要素另有字面行就改判。`construction-dependent` 只表示依赖解释，
+    // 不是缺项——把它计入缺项会得出「不落入」这个更重的法律结论。
+    if (rows.some(row => CONSTRUCTION_MAPPINGS.has(row.mapping))) {
+      constructionDependentElements.push(element.id)
       continue
     }
-    if (targetRows.some(row => row.elementId === element.id && row.mapping === 'doe')) {
+    if (rows.some(row => LITERAL_MAPPINGS.has(row.mapping))) {
+      literalElements.push(element.id)
+      continue
+    }
+    if (rows.some(row => row.mapping === 'doe')) {
       equivalenceCandidates.push(element.id)
       continue
     }

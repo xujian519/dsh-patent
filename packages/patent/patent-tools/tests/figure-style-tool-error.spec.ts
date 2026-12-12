@@ -56,6 +56,25 @@ describe('resolveToolFigureStyle', () => {
     })
   })
 
+  it('手动标注工具同样按工具名映射体例错误', async () => {
+    const dir = officeDir('annotate-unknown-field', [
+      'id: firm-office',
+      'version: 1',
+      'basis: 所级基准',
+      'office: cnipa',
+      'bogusField: 1',
+    ].join('\n'))
+    await expect(resolveToolFigureStyle({
+      config: { figureStyleDir: dir },
+      workspaceRoot: undefined,
+      office: 'cnipa',
+      typeId: 'software.flow',
+    }, 'add_patent_figure_references')).rejects.toMatchObject({
+      code: 'invalid_tool_input',
+      details: { tool: 'add_patent_figure_references' },
+    })
+  })
+
   it('相对体例目录没有工作区根时保留 setup_required', async () => {
     await expect(resolveToolFigureStyle({
       config: { figureStyleDir: 'relative/figure-styles' },

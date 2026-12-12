@@ -261,6 +261,31 @@ describe('verify_patent_figure 量测缺省', () => {
     }
   })
 
+  it('注入标号净距时报告每条引线的源图净距', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
+    try {
+      writeFileSync(join(dir, 'gap.svg'), svg([
+        '<line x1="40" y1="20" x2="50" y2="20" stroke="#000000" data-dsh-role="leader" data-annotation-id="g1"/>',
+        '<text x="51" y="20.75" font-size="3.5" fill="#000000" stroke="none" data-annotation-id="g1">1</text>',
+      ].join('\n')))
+      const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(SystemPrompt)
+      await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
+      ctx.tools.register(createVerifyPatentFigureTool({ cwd: dir, labelGapMm: 1, labelGapToleranceMm: 0.2 }))
+      const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-gap'), name: 'verify_patent_figure', arguments: { svg_path: 'gap.svg' } })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: { labelGaps?: unknown[]; findings: unknown[] } }).value
+      expect(value.labelGaps).toEqual([{ text: '1', gapMm: 1 }])
+      expect(value.findings.filter(finding => (finding as { check?: string }).check === 'label-gap')).toEqual([])
+      expect(text(result)).toContain('标号净距（1 条，最多列 12 条）：1→1.00mm')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('画布尺寸缺失与无量测图元时给出缺省文本', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const ctx = await ctxWith(dir)

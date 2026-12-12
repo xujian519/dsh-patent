@@ -343,12 +343,11 @@ export default defineConfig({
         // The self-evolve campaign CLI is an entry that spawns real agent
         // subprocesses; its entry glue is covered by cli.spec.ts subprocess tests.
         'packages/test-support/self-evolve-eval/src/cli.ts',
-        // Fork-local families not yet held to the per-file gate: the synapse
-        // live surface and the agent-preset client. Their source carries GUI
-        // code without per-branch specs; registering them keeps the gate
-        // runnable. TODO(cov): cover or tighten per the coverage backlog in
+        // Fork-local family not yet held to the per-file gate: the
+        // agent-preset client. Its source carries GUI code without per-branch
+        // specs; registering it keeps the gate runnable. TODO(cov): cover or
+        // tighten per the coverage backlog in
         // .agents/notes/proposed/bug-fix/2026-08-26-hygiene-gate-debt-and-conflict.md.
-        'packages/web/synapse/src/**/*.{ts,tsx}',
         'packages/client/ui-agent-preset/src/**/*.{ts,tsx}',
         // Patent-domain packages are exempted one at a time, never by a family
         // glob, so a package added later is measured unless it is exempted

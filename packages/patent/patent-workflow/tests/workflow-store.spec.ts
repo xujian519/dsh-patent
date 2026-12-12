@@ -263,6 +263,7 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
         ['revision.at 非字符串', 'at', { revisions: [{ ...revision, at: 1 }] }],
         ['revision.outcome 非法', 'outcome', { revisions: [{ ...revision, outcome: 'skipped' }] }],
         ['revision.round 非正整数', 'round', { revisions: [{ ...revision, round: 0 }] }],
+        ['revision 含未知字段', '未知字段', { revisions: [{ ...revision, extra: 1 }] }],
         ['revisionsTruncated 非布尔', 'revisionsTruncated', { revisionsTruncated: 'yes' }],
         ['recovery 非对象', 'recovery', { recovery: 'paused' }],
         ['recovery.nextStageIndex 为负', 'nextStageIndex', { recovery: { ...recovery, nextStageIndex: -1 } }],

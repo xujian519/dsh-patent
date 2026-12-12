@@ -155,6 +155,8 @@ describe('逐层合并', () => {
           pushStepMm: 2.5,
           pushLimitMm: 25,
           strategy: 'orthogonal-first',
+          bend: 'single',
+          baseline: 'column',
         },
         sheet: { marginsMm: { top: 26, right: 16, bottom: 16, left: 26 } },
         floors: { minFontMm: 2.8, minCharHeightMm: 3.2, minStrokeWidthMm: 0.2, minSheetFillRatio: 0.3 },
@@ -174,6 +176,8 @@ describe('逐层合并', () => {
       pushStepMm: 2.5,
       pushLimitMm: 25,
       strategy: 'orthogonal-first',
+      bend: 'single',
+      baseline: 'column',
     })
     expect(resolved.style.sheet.marginsMm).toEqual({ top: 26, right: 16, bottom: 16, left: 26 })
     expect(resolved.style.floors).toEqual({
@@ -432,6 +436,22 @@ describe('字段与取值校验', () => {
     }))
     expect(version.code).toBe('style_invalid_value')
     expect(version.field).toBe('version')
+  })
+
+  it('baseline: column 必须与 bend: single 成对出现', () => {
+    const unpaired = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ leader: { baseline: 'column' } })),
+    }))
+    expect(unpaired.code).toBe('style_invalid_combination')
+    expect(unpaired.field).toBe('leader.bend')
+    const paired = resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ leader: { bend: 'single', baseline: 'column' } })),
+    })
+    expect(paired.style.leader.baseline).toBe('column')
   })
 
   it('案级未知字段、越权字段与越权引线项分别失败', () => {

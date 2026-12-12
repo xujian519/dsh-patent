@@ -13,6 +13,23 @@ import type { RevisionRecord } from './types.ts'
 export type RevisionLogResult = { ok: true; value: RevisionRecord[] } | { ok: false; reason: string }
 
 /**
+ * {@link RevisionRecord} 的全部字段。校验按此表重建记录，未知字段按录入错误拒绝：
+ * 读取时重建会静默丢掉未登记的字段，等于把留痕改成另一份内容。
+ */
+const REVISION_FIELDS = [
+  'gapId',
+  'rewindTo',
+  'requestedBy',
+  'round',
+  'before',
+  'after',
+  'rationale',
+  'evidence',
+  'outcome',
+  'at',
+] as const
+
+/**
  * 校验持久化的回退留痕：只接受带必填字段的对象数组。
  * @param value - 待校验的 JSON 值。
  * @returns 原序记录，或失败原因。
@@ -22,6 +39,13 @@ export function validateRevisionLog(value: unknown): RevisionLogResult {
   const records: RevisionRecord[] = []
   for (const item of value) {
     if (!isJsonRecord(item)) return { ok: false, reason: 'revisions 含非对象元素' }
+    const unknown = Object.keys(item).filter(key => !REVISION_FIELDS.some(field => field === key))
+    if (unknown.length > 0) {
+      return {
+        ok: false,
+        reason: `revision 含未知字段：${unknown.join('、')}（可用字段：${REVISION_FIELDS.join('、')}）`,
+      }
+    }
     const gapId = readNonEmptyString(item, 'gapId')
     if (gapId === undefined) return { ok: false, reason: 'revision.gapId 缺失或不是非空字符串' }
     const rewindTo = readNonEmptyString(item, 'rewindTo')

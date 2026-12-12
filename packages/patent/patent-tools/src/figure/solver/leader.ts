@@ -2,16 +2,19 @@
  * 标号与引线的唯一放置几何。
  *
  * 候选方向、逐级外推、碰撞判定与放置顺序只在本模块实现；`leader-line.ts`
- * 只解析 SVG、调用求解并序列化结果。长度单位由调用方决定：PDIR-G 通路用毫米，
- * SVG 适配器用根坐标系的用户单位，比较与偏移保持同一单位即可。
+ * 只解析 SVG、调用求解并序列化结果。单次曲折（`bend: 'single'`）与共享基准线
+ * （`baseline: 'column'`）也在这里生成候选并复用同一套碰撞与净距判定。长度单位
+ * 由调用方决定：PDIR-G 通路用毫米，SVG 适配器用根坐标系的用户单位，比较与偏移
+ * 保持同一单位即可。
  *
  * 每个目标以调用方给出的 `groupId` 关联它的标号与引线。求解器要求组 id 非空且
  * 图内唯一；重复组会让两条引线争用同一标号身份，直接 fail loud。
  * @module @deepseek-ai/dsh-patent-tools/figure/solver/leader
  */
 
-import { raySegmentIntersection, segmentsIntersect } from '../primitives/geometry.ts'
+import { raySegmentIntersection, segmentsCrossProperly, segmentsIntersect } from '../primitives/geometry.ts'
 import { GLYPH_ASCENT_RATIO, GLYPH_DESCENT_RATIO, glyphBox, textWidthMm } from '../primitives/glyph-box.ts'
+import type { LeaderBaselineStrategy, LeaderBendStrategy } from '../primitives/drawing-style.ts'
 
 /**
  * 引线候选的尝试顺序。
@@ -59,10 +62,14 @@ export type LeaderOutline =
     readonly ry: number
   }
 
+export type { LeaderBaselineStrategy, LeaderBendStrategy }
+
 /** 一个需要放置标号与引线的目标。 */
 export type LeaderTarget = {
-  /** 标号与引线共享的组 id；同一批目标内必须唯一。 */
+  /** 标号与引线共享的组 id；同一批目标内必须唯一，且不是基准线分组键。 */
   readonly groupId: string
+  /** 基准线分组键；空串非法。整批都没有时求解器按投影邻近度聚类，个别给出时缺省者各自成组。 */
+  readonly clusterId?: string
   /** 参考标号文本。 */
   readonly numeral: string
   /** 目标字号；标号文本框与偏移按它推导。 */
@@ -93,7 +100,24 @@ export type LeaderSolveOptions = {
   readonly obstacles: LeaderObstacles
   /** 候选尝试顺序。 */
   readonly geometry: LeaderGeometry
+  /** 折线策略；`single` 为每个斜向候选追加水平尾段。 */
+  readonly bend: LeaderBendStrategy
+  /** 基准线策略；`column` 自带沿基准线的收尾段，与 `bend` 的取值独立。 */
+  readonly baseline: LeaderBaselineStrategy
 }
+
+/** 引线路径：单段直线，或指向段加收尾段的一次折线。 */
+export type LeaderPath =
+  | { readonly kind: 'straight'; readonly segment: LeaderSegment }
+  | {
+    readonly kind: 'elbow'
+    /** 指向段：目标轮廓到折点。 */
+    readonly point: LeaderSegment
+    /** 收尾段：折点到标号端；与指向段共用折点。 */
+    readonly run: LeaderSegment
+    /** 折点坐标。 */
+    readonly bend: LeaderPoint
+  }
 
 /** 一个可用放置；标号与引线共用 `groupId`。 */
 export type LeaderPlacement = {
@@ -105,12 +129,16 @@ export type LeaderPlacement = {
   readonly fontSize: number
   /** 引线方向类别；用于汇总斜向被占用后回退正交的提示。 */
   readonly direction: 'orthogonal' | 'diagonal'
-  /** 引线线段。 */
-  readonly line: LeaderSegment
+  /** 引线路径。 */
+  readonly path: LeaderPath
   /** 标号基线与对齐方式。 */
   readonly text: { readonly x: number; readonly y: number; readonly anchor: LeaderTextAnchor }
-  /** 引线走廊与标号文本框，已放元素之间按它避让。 */
-  readonly occupied: readonly [LeaderRect, LeaderRect]
+  /** 引线各段走廊，已放元素之间按它避让。 */
+  readonly corridors: readonly LeaderRect[]
+  /** 标号文本框。 */
+  readonly textBox: LeaderRect
+  /** 该放置来自共享基准线组；缺省表示单目标候选。 */
+  readonly baseline?: boolean
 }
 
 /** 放置阶段；正交优先策略的第二阶段是对首轮失败目标的斜向扫描。 */
@@ -123,7 +151,7 @@ export type LeaderSolveResult =
   | { readonly status: 'anchor-unavailable'; readonly phase: LeaderSolvePhase; readonly groupId: string }
 
 /** 放置求解失败类别。 */
-export type LeaderSolveErrorCode = 'empty-group' | 'duplicate-group'
+export type LeaderSolveErrorCode = 'empty-group' | 'duplicate-group' | 'empty-cluster'
 
 /** 目标组 id 不满足唯一关联时抛出。 */
 export class LeaderSolveError extends Error {
@@ -263,7 +291,24 @@ type PlacementInput = {
 }
 
 /** 未附加目标身份的候选放置。 */
-type LeaderCandidate = Pick<LeaderPlacement, 'direction' | 'line' | 'text' | 'occupied'>
+type LeaderCandidate = Pick<LeaderPlacement, 'direction' | 'path' | 'text' | 'corridors' | 'textBox'>
+
+/** 线段包围盒；斜向候选的走廊沿用此口径。 */
+function segmentBounds(segment: LeaderSegment): LeaderRect {
+  return {
+    minX: Math.min(segment.x1, segment.x2),
+    minY: Math.min(segment.y1, segment.y2),
+    maxX: Math.max(segment.x1, segment.x2),
+    maxY: Math.max(segment.y1, segment.y2),
+  }
+}
+
+/** 正交候选的走廊：沿轴线加厚 2 个单位。 */
+function orthogonalCorridor(segment: LeaderSegment): LeaderRect {
+  const bounds = segmentBounds(segment)
+  if (bounds.minY === bounds.maxY) return { ...bounds, minY: bounds.minY - 1, maxY: bounds.maxY + 1 }
+  return { ...bounds, minX: bounds.minX - 1, maxX: bounds.maxX + 1 }
+}
 
 /**
  * 由标号文本与目标字号推导排版度量；正交与斜向候选共用同一口径。
@@ -292,7 +337,13 @@ function orthogonalCandidate(
   text: { readonly x: number; readonly y: number; readonly anchor: LeaderTextAnchor },
   textBox: LeaderRect,
 ): LeaderCandidate {
-  return { direction: 'orthogonal', line, text, occupied: [corridor, textBox] }
+  return {
+    direction: 'orthogonal',
+    path: { kind: 'straight', segment: line },
+    text,
+    corridors: [corridor],
+    textBox,
+  }
 }
 
 /** 水平引线候选：引线沿锚点所在 y，标号在端点外侧。 */
@@ -333,6 +384,40 @@ function verticalCandidate(
     text,
     textBox,
   )
+}
+
+/**
+ * 折线候选：指向段 + 水平/垂直收尾段。
+ *
+ * 两段共用折点；走廊按段类型取口径（斜向用包围盒、轴向用加厚带），
+ * 与直线候选的避让判定保持一致。
+ * @param point - 指向段。
+ * @param run - 收尾段。
+ * @param direction - 指向段类别。
+ * @param text - 标号基线与对齐方式。
+ * @param textBox - 标号文本框。
+ * @returns 折线候选。
+ */
+function elbowCandidate(
+  point: LeaderSegment,
+  run: LeaderSegment,
+  direction: 'orthogonal' | 'diagonal',
+  text: { readonly x: number; readonly y: number; readonly anchor: LeaderTextAnchor },
+  textBox: LeaderRect,
+): LeaderCandidate {
+  const pointCorridor = direction === 'diagonal' ? segmentBounds(point) : orthogonalCorridor(point)
+  return {
+    direction,
+    path: {
+      kind: 'elbow',
+      point,
+      run,
+      bend: { x: point.x2, y: point.y2 },
+    },
+    text,
+    corridors: [pointCorridor, orthogonalCorridor(run)],
+    textBox,
+  }
 }
 
 /**
@@ -426,12 +511,15 @@ function orthogonalPlacements(input: PlacementInput): LeaderCandidate[] {
  * 时的二次扫描：密集图中先占位者可能把后处理目标挤成正交内嵌，斜向锚点
  * 多一个逃逸方向。引线自真实轮廓边沿 45° 外向，标号在线端外侧；同样按外推步长逐级远离。
  * @param input - 轮廓、标号文本、目标字号、归一 gap（斜向取 45° 分量）与外推参数。
+ * @param bend - 折线策略；`single` 时每档先给折线候选再给直线候选。
  * @returns 按尝试顺序排列的斜向候选。
  */
-function diagonalPlacements(input: PlacementInput): LeaderCandidate[] {
+function diagonalPlacements(input: PlacementInput, bend: LeaderBendStrategy): LeaderCandidate[] {
   const { outline, numeral, fontSize, gap, labelGap, push } = input
   const { width, midOffset, textGap } = labelMetrics(numeral, fontSize, labelGap)
   const configured = labelGap !== undefined
+  const boxAbove = fontSize * GLYPH_ASCENT_RATIO
+  const boxBelow = fontSize * GLYPH_DESCENT_RATIO
   const component = gap * Math.SQRT1_2
   const directions: { dx: number; dy: number; anchor: 'start' | 'end' }[] = [
     { dx: 1, dy: -1, anchor: 'start' },
@@ -467,11 +555,27 @@ function diagonalPlacements(input: PlacementInput): LeaderCandidate[] {
         maxX: boxMinX + width,
         maxY: textY + fontSize * GLYPH_DESCENT_RATIO,
       }
+      if (bend === 'single') {
+        // 折线：指向段止于斜向端点，收尾段水平延伸一个文字净距；文字框再外移一个净距，
+        // 使引线非部件端到框边的实测距离等于配置净距（缺省按字号比例）。
+        const runEndX = endX + direction.dx * textGap
+        const boxEdgeX = runEndX + direction.dx * textGap
+        const bentBoxMinX = direction.anchor === 'end' ? boxEdgeX - width : boxEdgeX
+        const bentTextY = endY + midOffset
+        placements.push(elbowCandidate(
+          { x1: anchor.x, y1: anchor.y, x2: endX, y2: endY },
+          { x1: endX, y1: endY, x2: runEndX, y2: endY },
+          'diagonal',
+          { x: boxEdgeX, y: bentTextY, anchor: direction.anchor },
+          { minX: bentBoxMinX, minY: bentTextY - boxAbove, maxX: bentBoxMinX + width, maxY: bentTextY + boxBelow },
+        ))
+      }
       placements.push({
         direction: 'diagonal',
-        line: { x1: anchor.x, y1: anchor.y, x2: endX, y2: endY },
+        path: { kind: 'straight', segment: { x1: anchor.x, y1: anchor.y, x2: endX, y2: endY } },
         text: { x: textX, y: textY, anchor: direction.anchor },
-        occupied: [corridor, textBox] as const,
+        corridors: [corridor],
+        textBox,
       })
     })
   }
@@ -486,12 +590,16 @@ function diagonalPlacements(input: PlacementInput): LeaderCandidate[] {
  * @param input - 轮廓、标号文本、字号、间隙与外推参数。
  * @returns 斜向优先、正交兜底的候选序列。
  */
-function diagonalFirstPlacements(input: PlacementInput): LeaderCandidate[] {
-  const diagonals = diagonalPlacements(input)
+function diagonalFirstPlacements(input: PlacementInput, bend: LeaderBendStrategy): LeaderCandidate[] {
+  const diagonals = diagonalPlacements(input, bend)
   const orthogonals = orthogonalPlacements(input)
+  const diagonalPerStep = bend === 'single' ? 8 : 4
   const placements: LeaderCandidate[] = []
-  for (let index = 0; index < Math.max(diagonals.length, orthogonals.length); index += 4) {
-    placements.push(...diagonals.slice(index, index + 4), ...orthogonals.slice(index, index + 4))
+  for (let step = 0; step * diagonalPerStep < diagonals.length; step += 1) {
+    placements.push(
+      ...diagonals.slice(step * diagonalPerStep, (step + 1) * diagonalPerStep),
+      ...orthogonals.slice(step * 4, (step + 1) * 4),
+    )
   }
   return placements
 }
@@ -516,14 +624,287 @@ function isFree(
   obstacles: LeaderObstacles,
   clearance: number,
 ): boolean {
-  const corridor = candidate.occupied[0]
-  const text = candidate.occupied[1]
   const blockers = [...otherRects, ...placedLabels, ...placedCorridors, ...obstacles.rects]
-  if (blockers.some(other => overlaps(corridor, other))) return false
-  const clearText = inflateRect(text, clearance)
+  if (candidate.corridors.some(corridor => blockers.some(other => overlaps(corridor, other)))) return false
+  const clearText = inflateRect(candidate.textBox, clearance)
   if (blockers.some(other => overlaps(clearText, other))) return false
-  if (obstacles.segments.some(segment => segmentsIntersect(candidate.line, segment))) return false
+  const segments = pathSegments(candidate.path)
+  if (obstacles.segments.some(segment => segments.some(line => segmentsIntersect(line, segment)))) return false
   return !obstacles.segments.some(segment => segmentIntersectsRect(segment, clearText))
+}
+
+/** 引线路径的全部线段；直线一段、折线两段。 */
+function pathSegments(path: LeaderPath): readonly LeaderSegment[] {
+  return path.kind === 'straight' ? [path.segment] : [path.point, path.run]
+}
+
+/** 基准线聚类的最远中心距（字号倍数）；几何构造常量，不是体例字段。 */
+const CLUSTER_BAND_RATIO = 4
+
+/** 基准线可尝试的侧边，按固定顺序选择第一个可行侧。 */
+const BASELINE_SIDES = ['right', 'left', 'top', 'bottom'] as const
+
+/** 基准线侧边。 */
+type BaselineSide = (typeof BASELINE_SIDES)[number]
+
+/** 轮廓中心。 */
+function outlineCenter(outline: LeaderOutline): LeaderPoint {
+  return { x: (outline.rect.minX + outline.rect.maxX) / 2, y: (outline.rect.minY + outline.rect.maxY) / 2 }
+}
+
+/**
+ * 把目标分成基准线组。
+ *
+ * 调用方给出 `clusterId` 时按它分组，缺省目标各自成组；否则按轮廓中心在 y 轴上
+ * 的邻近度聚类（相邻中心距不超过 {@link CLUSTER_BAND_RATIO} 倍字号）。分组只由
+ * 几何决定，不接受模型坐标。
+ * @param targets - 待放置目标。
+ * @returns 按首成员 y 顺序排列的组。
+ */
+function clusterTargets(targets: readonly LeaderTarget[]): readonly (readonly LeaderTarget[])[] {
+  if (targets.some(target => target.clusterId !== undefined)) {
+    const groups = new Map<string, LeaderTarget[]>()
+    for (const target of targets) {
+      const key = target.clusterId ?? `#${target.groupId}`
+      const bucket = groups.get(key)
+      if (bucket === undefined) groups.set(key, [target])
+      else bucket.push(target)
+    }
+    return [...groups.values()]
+  }
+  const sorted = [...targets].sort((a, b) => {
+    const delta = outlineCenter(a.outline).y - outlineCenter(b.outline).y
+    // 固定 locale：默认 locale 随环境变化会改变槽位顺序与输出字节。
+    return delta === 0 ? a.groupId.localeCompare(b.groupId, 'en') : delta
+  })
+  const clusters: LeaderTarget[][] = []
+  for (const target of sorted) {
+    const current = clusters[clusters.length - 1]
+    if (current === undefined) {
+      clusters.push([target])
+      continue
+    }
+    const previous = current[current.length - 1] as LeaderTarget
+    const band = Math.max(previous.fontSize, target.fontSize) * CLUSTER_BAND_RATIO
+    if (outlineCenter(target.outline).y - outlineCenter(previous.outline).y <= band) current.push(target)
+    else clusters.push([target])
+  }
+  return clusters
+}
+
+/** 基准线组内的一条候选；目标与候选一一对应。 */
+type BaselineEntry = { readonly target: LeaderTarget; readonly candidate: LeaderCandidate }
+
+/** 侧边对应的轮廓锚点方向。 */
+function sideDirection(side: BaselineSide): { dx: number; dy: number } {
+  switch (side) {
+    case 'right': return { dx: 1, dy: 0 }
+    case 'left': return { dx: -1, dy: 0 }
+    case 'top': return { dx: 0, dy: -1 }
+    case 'bottom': return { dx: 0, dy: 1 }
+  }
+}
+
+/** 侧边对应的基准线坐标：组轮廓的外缘再外移 distance。 */
+function baselineCoordinate(cluster: readonly LeaderTarget[], side: BaselineSide, distance: number): number {
+  const rects = cluster.map(target => target.outline.rect)
+  switch (side) {
+    case 'right': return rects.reduce((max, rect) => Math.max(max, rect.maxX), Number.NEGATIVE_INFINITY) + distance
+    case 'left': return rects.reduce((min, rect) => Math.min(min, rect.minX), Number.POSITIVE_INFINITY) - distance
+    case 'top': return rects.reduce((min, rect) => Math.min(min, rect.minY), Number.POSITIVE_INFINITY) - distance
+    case 'bottom': return rects.reduce((max, rect) => Math.max(max, rect.maxY), Number.NEGATIVE_INFINITY) + distance
+  }
+}
+
+/**
+ * 为一个基准线组生成候选：指向段自轮廓外缘到共享基准线，收尾段沿基准线到标号槽位。
+ *
+ * 槽位按锚点在该侧轴上的投影排序，并按标号框尺寸与净距依次外推，保证同组标号
+ * 不重叠。任一组员在该侧没有轮廓锚点时整侧不可用。
+ * @param cluster - 同组目标。
+ * @param side - 基准线所在侧。
+ * @param distance - 轮廓外缘到基准线的距离。
+ * @param clearance - 标号框净距（求解器单位）。
+ * @param labelGap - 引线端到文字框边的净距；undefined 时按字号比例。
+ * @returns 组内候选；该侧不可用时 undefined。
+ */
+function baselineEntries(
+  cluster: readonly LeaderTarget[],
+  side: BaselineSide,
+  distance: number,
+  clearance: number,
+  labelGap: number | undefined,
+): BaselineEntry[] | undefined {
+  const direction = sideDirection(side)
+  const anchors = cluster.map(target => outlineAnchor(target.outline, direction.dx, direction.dy))
+  if (anchors.some(anchor => anchor === undefined)) return undefined
+  const baseline = baselineCoordinate(cluster, side, distance)
+  const verticalSide = side === 'left' || side === 'right'
+  const entries = cluster.map((target, index) => {
+    const anchor = anchors[index] as LeaderPoint
+    const metrics = labelMetrics(target.numeral, target.fontSize, labelGap)
+    const boxAbove = target.fontSize * GLYPH_ASCENT_RATIO
+    const boxBelow = target.fontSize * GLYPH_DESCENT_RATIO
+    const boxHeight = boxAbove + boxBelow
+    return {
+      target,
+      anchor,
+      metrics,
+      boxAbove,
+      boxBelow,
+      boxHeight,
+      projection: verticalSide ? anchor.y : anchor.x,
+    }
+  })
+  entries.sort((a, b) => {
+    const delta = a.projection - b.projection
+    return delta === 0 ? a.target.groupId.localeCompare(b.target.groupId, 'en') : delta
+  })
+  const slots: number[] = []
+  for (const [index, entry] of entries.entries()) {
+    if (index === 0) {
+      slots.push(entry.projection)
+      continue
+    }
+    const previous = entries[index - 1] as (typeof entries)[number]
+    const previousExtent = verticalSide ? previous.boxHeight : previous.metrics.width
+    const extent = verticalSide ? entry.boxHeight : entry.metrics.width
+    const minimum = (slots[index - 1] as number) + previousExtent / 2 + extent / 2 + clearance
+    slots.push(Math.max(entry.projection, minimum))
+  }
+  return entries.map((entry, index) => {
+    const slot = slots[index] as number
+    const { width, midOffset, textGap } = entry.metrics
+    if (verticalSide) {
+      const bend = { x: baseline, y: entry.anchor.y }
+      const runEnd = { x: baseline, y: slot }
+      const point = { x1: entry.anchor.x, y1: entry.anchor.y, x2: bend.x, y2: bend.y }
+      const boxMinX = side === 'right' ? baseline + textGap : baseline - textGap - width
+      const textY = slot + midOffset
+      const textBox = {
+        minX: boxMinX,
+        minY: textY - entry.boxAbove,
+        maxX: boxMinX + width,
+        maxY: textY + entry.boxBelow,
+      }
+      const text = {
+        x: side === 'right' ? boxMinX : boxMinX + width,
+        y: textY,
+        anchor: side === 'right' ? 'start' as const : 'end' as const,
+      }
+      return {
+        target: entry.target,
+        candidate: baselineCandidate(point, { x1: bend.x, y1: bend.y, x2: runEnd.x, y2: runEnd.y }, text, textBox),
+      }
+    }
+    const bend = { x: entry.anchor.x, y: baseline }
+    const runEnd = { x: slot, y: baseline }
+    const point = { x1: entry.anchor.x, y1: entry.anchor.y, x2: bend.x, y2: bend.y }
+    const boxMinY = side === 'top' ? baseline - textGap - entry.boxHeight : baseline + textGap
+    const textY = boxMinY + entry.boxHeight / 2 + midOffset
+    const textBox = {
+      minX: slot - width / 2,
+      minY: textY - entry.boxAbove,
+      maxX: slot + width / 2,
+      maxY: textY + entry.boxBelow,
+    }
+    const text = { x: slot, y: textY, anchor: 'middle' as const }
+    return {
+      target: entry.target,
+      candidate: baselineCandidate(point, { x1: bend.x, y1: bend.y, x2: runEnd.x, y2: runEnd.y }, text, textBox),
+    }
+  })
+}
+
+/** 基准线候选：运行段为零长时退化为直线，否则走一次折线。 */
+function baselineCandidate(
+  point: LeaderSegment,
+  run: LeaderSegment,
+  text: { readonly x: number; readonly y: number; readonly anchor: LeaderTextAnchor },
+  textBox: LeaderRect,
+): LeaderCandidate {
+  if (Math.abs(run.x2 - run.x1) < 1e-9 && Math.abs(run.y2 - run.y1) < 1e-9) {
+    return {
+      direction: 'orthogonal',
+      path: { kind: 'straight', segment: point },
+      text,
+      corridors: [orthogonalCorridor(point)],
+      textBox,
+    }
+  }
+  return elbowCandidate(point, run, 'orthogonal', text, textBox)
+}
+
+/** 两条候选是否互相冲突：走廊重叠或引线路径相交；同基准线的运行段共线不算。 */
+function candidatesConflict(a: LeaderCandidate, b: LeaderCandidate): boolean {
+  const blockers = [b.textBox]
+  if (a.corridors.some(corridor => blockers.some(other => overlaps(corridor, other)))) return true
+  for (const first of pathSegments(a.path)) {
+    for (const second of pathSegments(b.path)) {
+      if (sharedRun(a.path, first, b.path, second)) continue
+      // 端点落在另一条引线上是 T 形相接，与复核的交叉判据一致，不算冲突。
+      if (segmentsCrossProperly(first, second)) return true
+    }
+  }
+  return false
+}
+
+/** 两段是否为同一基准线上的运行段：共线重叠属于共用基准线，不是引线交叉。 */
+function sharedRun(
+  a: LeaderPath,
+  first: LeaderSegment,
+  b: LeaderPath,
+  second: LeaderSegment,
+): boolean {
+  if (a.kind !== 'elbow' || b.kind !== 'elbow') return false
+  if (first !== a.run || second !== b.run) return false
+  const vertical = first.x1 === first.x2 && second.x1 === second.x2 && first.x1 === second.x1
+  const horizontal = first.y1 === first.y2 && second.y1 === second.y2 && first.y1 === second.y1
+  return vertical || horizontal
+}
+
+/** 一个基准线组的全部候选是否可用；同组候选之间也按净距与路径判定。 */
+function baselineEntriesFree(
+  entries: readonly BaselineEntry[],
+  options: LeaderSolveOptions,
+  placedLabels: readonly LeaderRect[],
+  placedCorridors: readonly LeaderRect[],
+): boolean {
+  for (const entry of entries) {
+    if (!isFree(entry.candidate, entry.target.blockers, placedLabels, placedCorridors, options.obstacles, options.clearance)) {
+      return false
+    }
+    for (const other of entries) {
+      if (other === entry) continue
+      if (candidatesConflict(entry.candidate, other.candidate)) return false
+    }
+  }
+  return true
+}
+
+/**
+ * 尝试把一个组排到基准线上：依次试四个侧边，每侧再按外推步长外移基准线。
+ * @param cluster - 同组目标。
+ * @param options - 求解选项。
+ * @param placedLabels - 已放标号框。
+ * @param placedCorridors - 已放引线走廊。
+ * @returns 组内候选；所有侧边与外推档都不可用时 undefined。
+ */
+function tryBaselineCluster(
+  cluster: readonly LeaderTarget[],
+  options: LeaderSolveOptions,
+  placedLabels: readonly LeaderRect[],
+  placedCorridors: readonly LeaderRect[],
+): BaselineEntry[] | undefined {
+  for (const side of BASELINE_SIDES) {
+    for (const extra of pushOffsets(options.push)) {
+      const entries = baselineEntries(cluster, side, options.gap + extra, options.clearance, options.labelGap)
+      if (entries === undefined) continue
+      if (!baselineEntriesFree(entries, options, placedLabels, placedCorridors)) continue
+      return entries
+    }
+  }
+  return undefined
 }
 
 /** 校验组 id 非空且唯一；重复组会使标号与引线的关联不唯一。 */
@@ -532,6 +913,9 @@ function assertUniqueGroups(targets: readonly LeaderTarget[]): void {
   for (const target of targets) {
     if (target.groupId === '') {
       throw new LeaderSolveError('empty-group', '引线目标的 groupId 不能为空')
+    }
+    if (target.clusterId === '') {
+      throw new LeaderSolveError('empty-cluster', '引线目标的 clusterId 不能为空')
     }
     if (seen.has(target.groupId)) {
       throw new LeaderSolveError('duplicate-group', `引线目标的 groupId 重复：${target.groupId}`)
@@ -547,9 +931,10 @@ function identify(target: LeaderTarget, candidate: LeaderCandidate): LeaderPlace
     numeral: target.numeral,
     fontSize: target.fontSize,
     direction: candidate.direction,
-    line: candidate.line,
+    path: candidate.path,
     text: candidate.text,
-    occupied: candidate.occupied,
+    corridors: candidate.corridors,
+    textBox: candidate.textBox,
   }
 }
 
@@ -561,8 +946,12 @@ function identify(target: LeaderTarget, candidate: LeaderCandidate): LeaderPlace
  * 候选方向与真实轮廓没有交点时返回 `anchor-unavailable`。正交优先时首轮只试
  * 正交方向，失败的目标在第二阶段改用斜向候选，与旧 SVG 后处理的顺序一致。
  *
+ * `baseline: 'column'` 时先按组尝试共享基准线，成功的目标不再走单目标候选；
+ * 组排布失败的目标回退到同一条单目标候选链。`bend: 'single'` 只影响单目标链：
+ * 每档先试折线候选，再试同档直线候选。
+ *
  * @param targets - 需要放置的目标；`groupId` 必须非空且唯一。
- * @param options - 间距、净距、外推、障碍与候选顺序。
+ * @param options - 间距、净距、外推、障碍、候选顺序、折线与基准线策略。
  * @returns 与 `targets` 同序的结果；`phase` 标记该结果属于首轮还是第二阶段。
  * @throws LeaderSolveError `groupId` 为空或重复时。
  */
@@ -586,17 +975,39 @@ export function solveLeaderPlacements(
   const findFree = (candidates: readonly LeaderCandidate[], target: LeaderTarget): LeaderCandidate | undefined =>
     candidates.find(candidate =>
       isFree(candidate, target.blockers, placedLabels, placedCorridors, options.obstacles, options.clearance))
-  const accept = (target: LeaderTarget, candidate: LeaderCandidate, phase: LeaderSolvePhase): void => {
-    placedCorridors.push(candidate.occupied[0])
-    placedLabels.push(candidate.occupied[1])
-    results.set(target.groupId, { status: 'placed', phase, placement: identify(target, candidate) })
+  const accept = (
+    target: LeaderTarget,
+    candidate: LeaderCandidate,
+    phase: LeaderSolvePhase,
+    viaBaseline = false,
+  ): void => {
+    placedCorridors.push(...candidate.corridors)
+    placedLabels.push(candidate.textBox)
+    const placement = identify(target, candidate)
+    results.set(target.groupId, {
+      status: 'placed',
+      phase,
+      placement: viaBaseline ? { ...placement, baseline: true } : placement,
+    })
   }
   const fail = (target: LeaderTarget, status: 'no-space' | 'anchor-unavailable', phase: LeaderSolvePhase): void => {
     results.set(target.groupId, status === 'no-space'
       ? { status: 'no-space', phase, groupId: target.groupId }
       : { status: 'anchor-unavailable', phase, groupId: target.groupId })
   }
+  const remaining: LeaderTarget[] = []
+  if (options.baseline === 'column') {
+    for (const cluster of clusterTargets(targets)) {
+      const entries = tryBaselineCluster(cluster, options, placedLabels, placedCorridors)
+      if (entries === undefined) continue
+      for (const entry of entries) accept(entry.target, entry.candidate, 1, true)
+    }
+  }
   for (const target of targets) {
+    if (results.has(target.groupId)) continue
+    remaining.push(target)
+  }
+  for (const target of remaining) {
     const input = inputOf(target)
     if (options.geometry === 'orthogonal-first') {
       const chosen = findFree(orthogonalPlacements(input), target)
@@ -607,7 +1018,7 @@ export function solveLeaderPlacements(
       accept(target, chosen, 1)
       continue
     }
-    const candidates = diagonalFirstPlacements(input)
+    const candidates = diagonalFirstPlacements(input, options.bend)
     if (candidates.length === 0) {
       fail(target, 'anchor-unavailable', 1)
       continue
@@ -622,7 +1033,7 @@ export function solveLeaderPlacements(
   if (options.geometry === 'orthogonal-first') {
     // 二次扫描：正交方向失败的目标改试斜向锚点，仍无空间才退化为内嵌标号。
     for (const target of pending) {
-      const candidates = diagonalPlacements(inputOf(target))
+      const candidates = diagonalPlacements(inputOf(target), options.bend)
       if (candidates.length === 0) {
         fail(target, 'anchor-unavailable', 2)
         continue

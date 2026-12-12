@@ -100,14 +100,26 @@ describe('deriveAllElementsCoverage', () => {
     expect(coverage.missingElements).toEqual(['1a', '1b'])
   })
 
-  it('权利要求解释依赖而未判等同时按缺项处理', () => {
+  it('仅标注权利要求解释依赖的要素归入待解释，不按缺项判不落入', () => {
     const coverage = deriveAllElementsCoverage(
       [row('1a', 'literal'), row('1b', 'construction-dependent')],
       '产品A',
       [element('1a'), element('1b')],
     )
-    expect(coverage.outcome).toBe('not-covered')
-    expect(coverage.missingElements).toEqual(['1b'])
+    expect(coverage.outcome).toBe('construction-dependent')
+    expect(coverage.constructionDependentElements).toEqual(['1b'])
+    expect(coverage.missingElements).toEqual([])
+  })
+
+  it('同一要素既有字面行又要求解释时按待解释归集', () => {
+    const coverage = deriveAllElementsCoverage(
+      [row('1a', 'literal'), row('1a', 'construction-dependent')],
+      '产品A',
+      [element('1a')],
+    )
+    expect(coverage.outcome).toBe('construction-dependent')
+    expect(coverage.literalElements).toEqual([])
+    expect(coverage.constructionDependentElements).toEqual(['1a'])
   })
 
   it('要素列表为空时判 undetermined，不给实质结论', () => {

@@ -104,6 +104,20 @@ const NUMERIC_UNIT_SCALES: Readonly<Record<string, NumericUnitScale>> = {
 }
 
 /**
+ * 数值后可出现的汉字单位：换算表里的汉字写法，加上不可换算但确为单位的
+ * 倍、次、转、月、年与表外生僻单位。
+ *
+ * 新颖性轨先匹配数值、再从片段末尾读单位，而汉字之间没有词边界，"数值 + 两个汉字"的
+ * 贪心匹配会把后续普通词当成单位（"权利要求1-3任一"得到"任一"、"D1 公开了…"得到
+ * "公开"）。只承认本表内的写法，表外写法退化为弱发现、不参与判定：漏掉一个生僻单位
+ * 只会让结论更保守，误认一个非单位会把结论推向错误方向。
+ */
+export const NUMERIC_HAN_UNITS: ReadonlySet<string> = new Set([
+  ...Object.keys(NUMERIC_UNIT_SCALES).filter(unit => /\p{Script=Han}/u.test(unit)),
+  '倍', '次', '转', '月', '年', '分贝', '赫兹', '欧', '焦', '安', '伏', '瓦',
+])
+
+/**
  * 单位归一：摄氏度四种写法统一为 `°`，全角百分号 `％` 统一为 `%`，其余原样返回。
  * @param unit - 待归一的单位文本（大小写均可）。
  * @returns 归一后的单位。

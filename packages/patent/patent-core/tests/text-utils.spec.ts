@@ -21,6 +21,14 @@ describe('hasNegationContext', () => {
     expect(hasNegationContext('本方案避免侵权\n但需注意侵权风险', 15)).toBe(false)
   })
 
+  it('句界之后的否定词仍然有效（只丢弃最后一个句界之前的部分）', () => {
+    // 窗口里出现「。」不再直接放弃否定判定：句号之后的「不」仍在管辖本句。
+    expect(hasNegationContext('甲方案已公开。本发明不构成侵权', 13)).toBe(true)
+    expect(hasNegationContext('甲。乙。丙不构成侵权', 8)).toBe(true)
+    // 边界之后没有否定词时仍判为无否定语境。
+    expect(hasNegationContext('甲方案已公开。本发明构成侵权', 12)).toBe(false)
+  })
+
   it('窗口外否定不算', () => {
     const far = '避免'.padEnd(DEFAULT_NEGATION_WINDOW + 10, '字') + '侵权'
     expect(hasNegationContext(far, far.length - 2)).toBe(false)

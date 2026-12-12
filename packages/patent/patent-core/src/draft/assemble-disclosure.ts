@@ -15,6 +15,7 @@ import {
 } from './types.ts'
 import type { PatentType } from '../claim-draft/index.ts'
 import { validateSpecDraft } from './validate.ts'
+import { scanSectionBodies } from './sections.ts'
 
 /** 终态装配失败：聚合全部缺口，调用方读 {@link DisclosureAssemblyError.gaps}。 */
 export class DisclosureAssemblyError extends Error {
@@ -284,19 +285,10 @@ function readPatentType(state: Readonly<Record<string, unknown>>, gaps: string[]
 }
 
 /**
- * 从行首读取 Markdown 二级标题。不是标题时返回 undefined。
- * @param line - 已去掉首尾空白的行。
- * @returns 标题文字。
- */
-function headingTitle(line: string): string | undefined {
-  const matched = /^##\s+(\S.*?)\s*$/.exec(line)
-  if (matched === null) return undefined
-  return matched[1]
-}
-
-/**
  * 把说明书 Markdown 收成五部分块。
- * 只认 `##` 加 {@link SPEC_PART_HEADINGS} 的标题。`**警告**` 及其后的行不进入正文。
+ *
+ * 切分走 {@link scanSectionBodies}：只认 `##` 加 {@link SPEC_PART_HEADINGS} 的标题，
+ * 更深的 `###` 子标题留在所在章节正文里。`**警告**` 及其后的行不进入正文。
  * @param text - 已确认为非空的说明书 Markdown。
  * @param figureCount - `figure_files` 项数；该键本身不合法时为 undefined，此时不据此要求附图说明。
  * @param gaps - 缺口收集器。
@@ -308,43 +300,27 @@ function readSections(
   gaps: string[],
 ): Read<Record<SpecPartId, DraftBlock[]>> {
   const gapsBefore = gaps.length
-  const found = new Map<SpecPartId, string[]>()
-  let bucket: string[] | undefined
-  let stopped = false
-  for (const line of text.split(/\r?\n/)) {
-    if (stopped) break
-    const trimmed = line.trim()
-    if (trimmed === '**警告**') {
-      stopped = true
-      continue
-    }
-    const title = headingTitle(trimmed)
-    if (title !== undefined) {
-      const partId = specPartOfHeading(title)
-      if (partId === undefined) {
-        gaps.push(`specification 未知章节「${title}」`)
-        bucket = undefined
-        continue
-      }
-      if (found.has(partId)) {
-        gaps.push(`specification 重复章节「${SPEC_PART_HEADINGS[partId]}」`)
-        bucket = undefined
-        continue
-      }
-      bucket = []
-      found.set(partId, bucket)
-      continue
-    }
-    if (bucket !== undefined) bucket.push(line)
+  const scan = scanSectionBodies(text, { levels: [2], stopAt: '**警告**' })
+  for (const issue of scan.issues) {
+    gaps.push(
+      issue.kind === 'unknown'
+        ? `specification 未知章节「${issue.title}」`
+        : `specification 重复章节「${SPEC_PART_HEADINGS[issue.partId]}」`,
+    )
+  }
+  const bodies = new Map<SpecPartId, string>()
+  for (const section of scan.sections) {
+    // 重复章节已在 issues 里报过，正文只取第一次出现。
+    if (!bodies.has(section.partId)) bodies.set(section.partId, section.body)
   }
 
   const sections: Partial<Record<SpecPartId, DraftBlock[]>> = {}
   let ok = true
   for (const partId of SPEC_PART_ORDER) {
-    const bodyLines = found.get(partId)
+    const body = bodies.get(partId)
     const drawingRequired = figureCount !== undefined && figureCount > 0
     const required = partId !== 'drawingDescriptions' || drawingRequired
-    if (bodyLines === undefined) {
+    if (body === undefined) {
       if (required) {
         gaps.push(`specification 缺少「${SPEC_PART_HEADINGS[partId]}」`)
         ok = false
@@ -353,9 +329,10 @@ function readSections(
       }
       continue
     }
+    const lines = body.split(/\r?\n/)
     const blocks = partId === 'drawingDescriptions'
-      ? readDrawingBlocks(bodyLines, gaps)
-      : readParagraphBlocks(partId, bodyLines, gaps)
+      ? readDrawingBlocks(lines, gaps)
+      : readParagraphBlocks(partId, lines, gaps)
     if (!blocks.ok) {
       ok = false
       continue

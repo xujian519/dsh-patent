@@ -57,6 +57,7 @@ export type StyleErrorCode =
   | 'style_override_forbidden'
   | 'style_below_office_minimum'
   | 'style_duplicate_identity'
+  | 'style_invalid_combination'
 
 /** 体例解析失败；消息带文件与字段路径。 */
 export class StyleError extends Error {
@@ -140,15 +141,25 @@ const LEADER_KEYS = [
   'pushStepMm',
   'pushLimitMm',
   'strategy',
+  'bend',
+  'baseline',
 ] as const
 const CASE_LEADER_KEYS = ['labelGapMm', 'toleranceMm', 'clearanceMm', 'pushStepMm', 'pushLimitMm'] as const
-const FORBIDDEN_CASE_LEADER_KEYS = ['paperGapMinMm', 'requireLeaderLines', 'strategy'] as const
+const FORBIDDEN_CASE_LEADER_KEYS = [
+  'paperGapMinMm',
+  'requireLeaderLines',
+  'strategy',
+  'bend',
+  'baseline',
+] as const
 const MARGIN_KEYS = ['top', 'right', 'bottom', 'left'] as const
 const FLOOR_KEYS = ['minFontMm', 'minCharHeightMm', 'minStrokeWidthMm', 'minSheetFillRatio'] as const
 const TERMINAL_KEYS = ['fallback', 'metrics'] as const
 const TERMINAL_METRIC_KEYS = ['dotDiameterMm', 'arrowLengthMm', 'arrowWidthMm'] as const
 const TERMINAL_STYLES: readonly TerminalStyle[] = ['none', 'dot', 'arrow']
 const LEADER_STRATEGIES = ['diagonal-first', 'orthogonal-first'] as const
+const LEADER_BEND_STRATEGIES = ['none', 'single'] as const
+const LEADER_BASELINE_STRATEGIES = ['none', 'column'] as const
 const STYLE_KEYS = ['lineWidthsMm', 'fonts', 'hatch', 'leader', 'sheet', 'floors', 'terminal'] as const
 const OFFICE_KEYS = new Set<string>(['id', 'version', 'basis', 'extends', 'office', ...STYLE_KEYS, 'types'])
 const CASE_KEYS = new Set<string>(['lineWidthsMm', 'fonts', 'hatch', 'leader', 'sheet'])
@@ -235,6 +246,7 @@ export function resolveDrawingStyle(request: DrawingStyleRequest): ResolvedStyle
       catalog,
       stack: [],
     })
+  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
   if (request.caseLayer === undefined) {
     return {
       style: officeStyle.style,
@@ -252,6 +264,23 @@ export function resolveDrawingStyle(request: DrawingStyleRequest): ResolvedStyle
     chain: officeStyle.chain,
     digest: contentDigest(style),
     overrides,
+  }
+}
+
+/**
+ * 校验需要成对出现的体例字段：共享基准线的运行段依赖单次曲折策略。
+ * @param style - 合并后的体例。
+ * @param file - 报错归属的文件；内置基线为 `<builtin>`。
+ * @throws StyleError `baseline: column` 与 `bend: none` 同时出现时。
+ */
+function assertLeaderStrategyPair(style: DrawingStyle, file: string): void {
+  if (style.leader.baseline === 'column' && style.leader.bend === 'none') {
+    throw new StyleError(
+      'style_invalid_combination',
+      file,
+      'leader.bend',
+      'leader.baseline: column 需要 leader.bend: single',
+    )
   }
 }
 
@@ -603,6 +632,12 @@ function parseLeader(
     ...(caseLevel || record.strategy === undefined
       ? {}
       : { strategy: readEnum(record.strategy, LEADER_STRATEGIES, file, fieldPath(prefix, 'strategy')) }),
+    ...(caseLevel || record.bend === undefined
+      ? {}
+      : { bend: readEnum(record.bend, LEADER_BEND_STRATEGIES, file, fieldPath(prefix, 'bend')) }),
+    ...(caseLevel || record.baseline === undefined
+      ? {}
+      : { baseline: readEnum(record.baseline, LEADER_BASELINE_STRATEGIES, file, fieldPath(prefix, 'baseline')) }),
   }
 }
 

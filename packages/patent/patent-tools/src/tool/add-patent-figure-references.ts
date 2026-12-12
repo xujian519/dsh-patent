@@ -19,6 +19,10 @@ import { annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
+import { resolveDrawingStyle } from '../figure/style.ts'
+import type { ResolvedStyle } from '../figure/drawing-style.ts'
+import type { TargetOffice } from '../figure/office-profile.ts'
+import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { registerFigureNumerals } from './figure-output.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 import type { SvgAnnotateReference } from '../figure/svg-annotate.ts'
@@ -44,6 +48,8 @@ export type AddPatentFigureReferencesDeps = {
   leaderGeometry?: LeaderGeometry
   /** 平台字体解析（含 CJK 时选平台字体），默认 Helvetica；用于引线标号的 `font-family`。 */
   resolveFont?: (labels: readonly string[]) => string
+  /** 体例解析；缺省用内置基线。手动标注工具没有案件上下文，按内置 `software.flow` 取引线策略。 */
+  resolveStyle?: (request: { office: TargetOffice; typeId: DrawingTypeId }) => Promise<ResolvedStyle>
 }
 
 /** 输入：SVG 路径 + 参考标号表。 */
@@ -149,6 +155,12 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
       const references = await resolveReferences(args, deps, tableWarnings)
       let result
       try {
+        // 手动标注工具没有案件体例；折线与基准线策略按内置或部署解析的体例读取。
+        const request = { office: 'cnipa' as const, typeId: 'software.flow' as const }
+        let resolved: ResolvedStyle
+        if (deps.resolveStyle === undefined) resolved = resolveDrawingStyle(request)
+        else resolved = await deps.resolveStyle(request)
+        const leaderStyle = resolved.style.leader
         result = args.leader_lines === true
           ? annotateSvgWithLeaderLines(svg, references, {
             ...(deps.leaderClearanceMm === undefined ? {} : { clearanceMm: deps.leaderClearanceMm }),
@@ -156,6 +168,8 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
             ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
             ...(deps.leaderPushLimitMm === undefined ? {} : { pushLimitMm: deps.leaderPushLimitMm }),
             ...(deps.leaderGeometry === undefined ? {} : { geometry: deps.leaderGeometry }),
+            bend: leaderStyle.bend,
+            baseline: leaderStyle.baseline,
             fontFamily: (deps.resolveFont ?? ((): string => 'Helvetica'))(references.map(reference => reference.label)),
           })
           : annotateSvg(svg, references)

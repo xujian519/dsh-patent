@@ -84,6 +84,39 @@ describe('resolveToolFigureStyle', () => {
 })
 
 describe('resolveFigureStyle', () => {
+  it('未登记的图型报 invalid_tool_input', async () => {
+    const context: FigureContext = {
+      deps: { render: async () => { throw new Error('本用例只验证图型校验') } },
+      cwd: workDir,
+      format: 'svg',
+      engine: 'dot',
+      style: 'grayscale',
+      signal: new AbortController().signal,
+      styleOffice: 'cnipa',
+    }
+    await expect(resolveFigureStyle(context, 'no-such-type')).rejects.toMatchObject({
+      code: 'invalid_tool_input',
+      details: { tool: 'generate_patent_figure' },
+    })
+  })
+
+  it('注入解析器抛出的非体例错误原样穿透', async () => {
+    const boom = new Error('解析器内部炸了')
+    const context: FigureContext = {
+      deps: {
+        render: async () => { throw new Error('本用例只验证体例解析') },
+        resolveStyle: async () => { throw boom },
+      },
+      cwd: workDir,
+      format: 'svg',
+      engine: 'dot',
+      style: 'grayscale',
+      signal: new AbortController().signal,
+      styleOffice: 'cnipa',
+    }
+    await expect(resolveFigureStyle(context, 'mechanical.section')).rejects.toBe(boom)
+  })
+
   it('注入解析器抛出的 StyleError 映射为工具错误', async () => {
     const context: FigureContext = {
       deps: {

@@ -68,7 +68,7 @@ export type { LeaderBaselineStrategy, LeaderBendStrategy }
 export type LeaderTarget = {
   /** 标号与引线共享的组 id；同一批目标内必须唯一，且不是基准线分组键。 */
   readonly groupId: string
-  /** 基准线分组键；整批都没有时求解器按投影邻近度聚类，个别给出时缺省者各自成组。 */
+  /** 基准线分组键；空串非法。整批都没有时求解器按投影邻近度聚类，个别给出时缺省者各自成组。 */
   readonly clusterId?: string
   /** 参考标号文本。 */
   readonly numeral: string
@@ -100,9 +100,9 @@ export type LeaderSolveOptions = {
   readonly obstacles: LeaderObstacles
   /** 候选尝试顺序。 */
   readonly geometry: LeaderGeometry
-  /** 折线策略。 */
+  /** 折线策略；`single` 为每个斜向候选追加水平尾段。 */
   readonly bend: LeaderBendStrategy
-  /** 基准线策略。 */
+  /** 基准线策略；`column` 自带沿基准线的收尾段，与 `bend` 的取值独立。 */
   readonly baseline: LeaderBaselineStrategy
 }
 
@@ -151,7 +151,7 @@ export type LeaderSolveResult =
   | { readonly status: 'anchor-unavailable'; readonly phase: LeaderSolvePhase; readonly groupId: string }
 
 /** 放置求解失败类别。 */
-export type LeaderSolveErrorCode = 'empty-group' | 'duplicate-group'
+export type LeaderSolveErrorCode = 'empty-group' | 'duplicate-group' | 'empty-cluster'
 
 /** 目标组 id 不满足唯一关联时抛出。 */
 export class LeaderSolveError extends Error {
@@ -561,12 +561,13 @@ function diagonalPlacements(input: PlacementInput, bend: LeaderBendStrategy): Le
         const runEndX = endX + direction.dx * textGap
         const boxEdgeX = runEndX + direction.dx * textGap
         const bentBoxMinX = direction.anchor === 'end' ? boxEdgeX - width : boxEdgeX
+        const bentTextY = endY + midOffset
         placements.push(elbowCandidate(
           { x1: anchor.x, y1: anchor.y, x2: endX, y2: endY },
           { x1: endX, y1: endY, x2: runEndX, y2: endY },
           'diagonal',
-          { x: boxEdgeX, y: endY + midOffset, anchor: direction.anchor },
-          { minX: bentBoxMinX, minY: endY - boxAbove, maxX: bentBoxMinX + width, maxY: endY + boxBelow },
+          { x: boxEdgeX, y: bentTextY, anchor: direction.anchor },
+          { minX: bentBoxMinX, minY: bentTextY - boxAbove, maxX: bentBoxMinX + width, maxY: bentTextY + boxBelow },
         ))
       }
       placements.push({
@@ -673,7 +674,8 @@ function clusterTargets(targets: readonly LeaderTarget[]): readonly (readonly Le
   }
   const sorted = [...targets].sort((a, b) => {
     const delta = outlineCenter(a.outline).y - outlineCenter(b.outline).y
-    return delta === 0 ? a.groupId.localeCompare(b.groupId) : delta
+    // 固定 locale：默认 locale 随环境变化会改变槽位顺序与输出字节。
+    return delta === 0 ? a.groupId.localeCompare(b.groupId, 'en') : delta
   })
   const clusters: LeaderTarget[][] = []
   for (const target of sorted) {
@@ -707,10 +709,10 @@ function sideDirection(side: BaselineSide): { dx: number; dy: number } {
 function baselineCoordinate(cluster: readonly LeaderTarget[], side: BaselineSide, distance: number): number {
   const rects = cluster.map(target => target.outline.rect)
   switch (side) {
-    case 'right': return Math.max(...rects.map(rect => rect.maxX)) + distance
-    case 'left': return Math.min(...rects.map(rect => rect.minX)) - distance
-    case 'top': return Math.min(...rects.map(rect => rect.minY)) - distance
-    case 'bottom': return Math.max(...rects.map(rect => rect.maxY)) + distance
+    case 'right': return rects.reduce((max, rect) => Math.max(max, rect.maxX), Number.NEGATIVE_INFINITY) + distance
+    case 'left': return rects.reduce((min, rect) => Math.min(min, rect.minX), Number.POSITIVE_INFINITY) - distance
+    case 'top': return rects.reduce((min, rect) => Math.min(min, rect.minY), Number.POSITIVE_INFINITY) - distance
+    case 'bottom': return rects.reduce((max, rect) => Math.max(max, rect.maxY), Number.NEGATIVE_INFINITY) + distance
   }
 }
 
@@ -741,18 +743,22 @@ function baselineEntries(
   const entries = cluster.map((target, index) => {
     const anchor = anchors[index] as LeaderPoint
     const metrics = labelMetrics(target.numeral, target.fontSize, labelGap)
-    const boxHeight = target.fontSize * (GLYPH_ASCENT_RATIO + GLYPH_DESCENT_RATIO)
+    const boxAbove = target.fontSize * GLYPH_ASCENT_RATIO
+    const boxBelow = target.fontSize * GLYPH_DESCENT_RATIO
+    const boxHeight = boxAbove + boxBelow
     return {
       target,
       anchor,
       metrics,
+      boxAbove,
+      boxBelow,
       boxHeight,
       projection: verticalSide ? anchor.y : anchor.x,
     }
   })
   entries.sort((a, b) => {
     const delta = a.projection - b.projection
-    return delta === 0 ? a.target.groupId.localeCompare(b.target.groupId) : delta
+    return delta === 0 ? a.target.groupId.localeCompare(b.target.groupId, 'en') : delta
   })
   const slots: number[] = []
   for (const [index, entry] of entries.entries()) {
@@ -774,15 +780,16 @@ function baselineEntries(
       const runEnd = { x: baseline, y: slot }
       const point = { x1: entry.anchor.x, y1: entry.anchor.y, x2: bend.x, y2: bend.y }
       const boxMinX = side === 'right' ? baseline + textGap : baseline - textGap - width
+      const textY = slot + midOffset
       const textBox = {
         minX: boxMinX,
-        minY: slot - entry.boxHeight / 2,
+        minY: textY - entry.boxAbove,
         maxX: boxMinX + width,
-        maxY: slot + entry.boxHeight / 2,
+        maxY: textY + entry.boxBelow,
       }
       const text = {
         x: side === 'right' ? boxMinX : boxMinX + width,
-        y: slot + midOffset,
+        y: textY,
         anchor: side === 'right' ? 'start' as const : 'end' as const,
       }
       return {
@@ -794,13 +801,14 @@ function baselineEntries(
     const runEnd = { x: slot, y: baseline }
     const point = { x1: entry.anchor.x, y1: entry.anchor.y, x2: bend.x, y2: bend.y }
     const boxMinY = side === 'top' ? baseline - textGap - entry.boxHeight : baseline + textGap
+    const textY = boxMinY + entry.boxHeight / 2 + midOffset
     const textBox = {
       minX: slot - width / 2,
-      minY: boxMinY,
+      minY: textY - entry.boxAbove,
       maxX: slot + width / 2,
-      maxY: boxMinY + entry.boxHeight,
+      maxY: textY + entry.boxBelow,
     }
-    const text = { x: slot, y: boxMinY + entry.boxHeight / 2 + midOffset, anchor: 'middle' as const }
+    const text = { x: slot, y: textY, anchor: 'middle' as const }
     return {
       target: entry.target,
       candidate: baselineCandidate(point, { x1: bend.x, y1: bend.y, x2: runEnd.x, y2: runEnd.y }, text, textBox),
@@ -905,6 +913,9 @@ function assertUniqueGroups(targets: readonly LeaderTarget[]): void {
   for (const target of targets) {
     if (target.groupId === '') {
       throw new LeaderSolveError('empty-group', '引线目标的 groupId 不能为空')
+    }
+    if (target.clusterId === '') {
+      throw new LeaderSolveError('empty-cluster', '引线目标的 clusterId 不能为空')
     }
     if (seen.has(target.groupId)) {
       throw new LeaderSolveError('duplicate-group', `引线目标的 groupId 重复：${target.groupId}`)

@@ -438,6 +438,22 @@ describe('字段与取值校验', () => {
     expect(version.field).toBe('version')
   })
 
+  it('baseline: column 必须与 bend: single 成对出现', () => {
+    const unpaired = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ leader: { baseline: 'column' } })),
+    }))
+    expect(unpaired.code).toBe('style_invalid_combination')
+    expect(unpaired.field).toBe('leader.bend')
+    const paired = resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ leader: { bend: 'single', baseline: 'column' } })),
+    })
+    expect(paired.style.leader.baseline).toBe('column')
+  })
+
   it('案级未知字段、越权字段与越权引线项分别失败', () => {
     const unknown = failure(() => resolveDrawingStyle({
       office: 'cnipa',

@@ -762,12 +762,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
     resolveFont: labels => resolveDotFont(wiring.config, labels),
-    resolveStyle: request => resolveConfiguredFigureStyle({
+    resolveStyle: request => resolveToolFigureStyle({
       config: wiring.config,
       workspaceRoot: wiring.workspaceRoot,
       office: request.office,
       typeId: request.typeId,
-    }),
+    }, 'add_patent_figure_references'),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),

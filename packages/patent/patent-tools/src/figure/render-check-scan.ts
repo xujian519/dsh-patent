@@ -37,14 +37,14 @@ const HATCH_GROUP_ATTRIBUTE = 'data-dsh-hatch-group'
 const ROLE_ATTRIBUTE = 'data-dsh-role'
 /** 标号与引线共享的标注组属性名（见 `leader-line.ts` 的 `leaderLineFragment`）。 */
 const ANNOTATION_ID_ATTRIBUTE = 'data-annotation-id'
-/** 折线引线的段角色属性名：`point` 是指向段，`run` 是沿基准线的收尾段。 */
+/** 折线引线的段角色属性名：`point` 是指向段，`run` 是收尾段（`bend` 为水平尾段，`baseline` 沿基准线）。 */
 const LEADER_PART_ATTRIBUTE = 'data-dsh-leader-part'
 /** 共享基准线引线的标记属性：指向段垂直于离开的轮廓边，轴线角度判据不适用。 */
 const LEADER_BASELINE_ATTRIBUTE = 'data-dsh-leader-baseline'
 /** 引线的角色取值。 */
 export const LEADER_ROLE = 'leader'
 
-/** 折线引线的段角色；直线引线没有该属性。 */
+/** 折线引线的段角色；`run` 是收尾段（水平尾段或沿基准线的运行段）。直线引线没有该属性。 */
 export type LeaderPart = 'point' | 'run'
 
 /** 端子（圆点或箭头）的角色取值；端子不是图线，不参与引线角度与文字贯穿判定。 */

@@ -57,6 +57,7 @@ export type StyleErrorCode =
   | 'style_override_forbidden'
   | 'style_below_office_minimum'
   | 'style_duplicate_identity'
+  | 'style_invalid_combination'
 
 /** 体例解析失败；消息带文件与字段路径。 */
 export class StyleError extends Error {
@@ -245,6 +246,7 @@ export function resolveDrawingStyle(request: DrawingStyleRequest): ResolvedStyle
       catalog,
       stack: [],
     })
+  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
   if (request.caseLayer === undefined) {
     return {
       style: officeStyle.style,
@@ -262,6 +264,23 @@ export function resolveDrawingStyle(request: DrawingStyleRequest): ResolvedStyle
     chain: officeStyle.chain,
     digest: contentDigest(style),
     overrides,
+  }
+}
+
+/**
+ * 校验需要成对出现的体例字段：共享基准线的运行段依赖单次曲折策略。
+ * @param style - 合并后的体例。
+ * @param file - 报错归属的文件；内置基线为 `<builtin>`。
+ * @throws StyleError `baseline: column` 与 `bend: none` 同时出现时。
+ */
+function assertLeaderStrategyPair(style: DrawingStyle, file: string): void {
+  if (style.leader.baseline === 'column' && style.leader.bend === 'none') {
+    throw new StyleError(
+      'style_invalid_combination',
+      file,
+      'leader.bend',
+      'leader.baseline: column 需要 leader.bend: single',
+    )
   }
 }
 

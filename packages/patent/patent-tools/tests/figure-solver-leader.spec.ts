@@ -101,6 +101,18 @@ function segmentOf(placement: LeaderPlacement) {
   return placement.path.segment
 }
 
+/** 断言放置文本框的上下边界与按实际文字基线算出的字形框一致。 */
+function expectTextBoxMatchesGlyph(placement: LeaderPlacement): void {
+  const glyph = leaderTextRect(
+    placement.numeral,
+    { x: placement.text.x, y: placement.text.y },
+    placement.fontSize,
+    placement.text.anchor,
+  )
+  expect(placement.textBox.minY).toBeCloseTo(glyph.minY, 10)
+  expect(placement.textBox.maxY).toBeCloseTo(glyph.maxY, 10)
+}
+
 describe('solveLeaderPlacements 候选顺序', () => {
   it('斜向优先从右上角沿 45° 外推，标号与引线共用 groupId', () => {
     const placed = onlyPlaced(solveLeaderPlacements([target('g-1', BOX)], options()))
@@ -285,6 +297,10 @@ describe('solveLeaderPlacements 组身份', () => {
       () => solveLeaderPlacements([target('g', BOX), target('g', BOX)], options()),
       'duplicate-group',
     )
+    expectSolveError(
+      () => solveLeaderPlacements([target('g', BOX, { clusterId: '' })], options()),
+      'empty-cluster',
+    )
   })
 })
 
@@ -307,11 +323,29 @@ describe('solveLeaderPlacements 单次曲折（L3）', () => {
     expect(placed.placement.corridors).toHaveLength(2)
     // 运行段到文字框边仍留一个文字净距（缺省 0.3 × 字号 = 3）。
     expect(placed.placement.textBox.minX).toBeCloseTo(path.run.x2 + 3, 10)
+    expectTextBoxMatchesGlyph(placed.placement)
   })
 
   it('缺省 bend: none 仍只产生直线路径', () => {
     const placed = onlyPlaced(solveLeaderPlacements([target('g-1', BOX)], options()))
     expect(placed.placement.path.kind).toBe('straight')
+  })
+
+  it('折线文字框压住下方元素时不会误放', () => {
+    const blocker = rect(80, 35.8, 95, 37.2)
+    const results = solveLeaderPlacements(
+      [target('g-1', BOX, { blockers: [blocker] })],
+      options({ bend: 'single', labelGap: 1 }),
+    )
+    const placed = onlyPlaced(results)
+    const glyph = leaderTextRect(
+      placed.placement.numeral,
+      { x: placed.placement.text.x, y: placed.placement.text.y },
+      placed.placement.fontSize,
+      placed.placement.text.anchor,
+    )
+    expect(overlaps(glyph, blocker)).toBe(false)
+    expect(overlaps(placed.placement.textBox, blocker)).toBe(false)
   })
 
   it('折线收尾段被占时回退同档直线候选', () => {
@@ -370,6 +404,8 @@ describe('solveLeaderPlacements 共享基准线（L4）', () => {
     expect(secondPath.run.x1).toBeCloseTo(baselineX, 10)
     expect(secondPath.run.x2).toBeCloseTo(baselineX, 10)
     expect(secondPath.run.y2).toBeGreaterThan(secondPath.run.y1)
+    expectTextBoxMatchesGlyph(first.placement)
+    expectTextBoxMatchesGlyph(second.placement)
   })
 
   it('右侧基准线被占时改用左侧，仍保持共线', () => {
@@ -386,11 +422,12 @@ describe('solveLeaderPlacements 共享基准线（L4）', () => {
   it('左右两侧都不可用时改用上侧基准线', () => {
     const placed = onlyPlaced(solveLeaderPlacements(
       [target('g-1', BOX, { blockers: [rect(80, 0, 200, 200), rect(-100, 0, 20, 200)] })],
-      options({ baseline: 'column' }),
+      options({ baseline: 'column', labelGap: 3 }),
     ))
     expect(placed.placement.baseline).toBe(true)
     // 上侧基准线 = 轮廓上缘 40 - gap 10 = 30；文字框底边再外移净距 3。
     expect(placed.placement.textBox.maxY).toBeCloseTo(27, 10)
+    expectTextBoxMatchesGlyph(placed.placement)
   })
 
   it('右左上三侧都不可用时改用下侧基准线', () => {
@@ -398,11 +435,12 @@ describe('solveLeaderPlacements 共享基准线（L4）', () => {
       [target('g-1', BOX, {
         blockers: [rect(80, 0, 200, 200), rect(-100, 0, 20, 200), rect(-100, -100, 200, 25)],
       })],
-      options({ baseline: 'column' }),
+      options({ baseline: 'column', labelGap: 3 }),
     ))
     expect(placed.placement.baseline).toBe(true)
     // 下侧基准线 = 轮廓下缘 60 + gap 10 = 70；文字框顶边再外移净距 3。
     expect(placed.placement.textBox.minY).toBeCloseTo(73, 10)
+    expectTextBoxMatchesGlyph(placed.placement)
   })
 
   it('四侧都被占时基准线组回退，单目标候选也失败则返回 no-space', () => {

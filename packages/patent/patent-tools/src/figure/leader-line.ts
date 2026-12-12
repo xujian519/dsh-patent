@@ -82,9 +82,9 @@ export type LeaderLineOptions = {
   pushLimitMm?: number
   /** 候选尝试顺序（Config.figureLeaderGeometry），缺省 {@link DEFAULT_LEADER_GEOMETRY}。 */
   geometry?: LeaderGeometry
-  /** 单次曲折策略；缺省 {@link DEFAULT_LEADER_BEND}。 */
+  /** 单次曲折策略（L3）；缺省 {@link DEFAULT_LEADER_BEND}。 */
   bend?: LeaderBendStrategy
-  /** 共享基准线策略；缺省 {@link DEFAULT_LEADER_BASELINE}。 */
+  /** 共享基准线策略（L4，自带沿基准线的收尾段）；缺省 {@link DEFAULT_LEADER_BASELINE}。 */
   baseline?: LeaderBaselineStrategy
   /**
    * 标号 `<text>` 的 `font-family`（部署解析出的 DOT 字体）。省略时不写该属性，

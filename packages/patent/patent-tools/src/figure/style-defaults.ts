@@ -36,7 +36,7 @@ export const DEFAULT_HATCH: DrawingStyle['hatch'] = {
   spacingMm: 3,
 }
 
-/** 引线基线：净距 0.5 毫米、外推步长 2 毫米、上限 30 毫米、斜向优先。 */
+/** 引线基线：净距 0.5 毫米、外推步长 2 毫米、上限 30 毫米、斜向优先，折线与基准线默认关闭。 */
 export const DEFAULT_LEADER: DrawingStyle['leader'] = {
   toleranceMm: 0.2,
   requireLeaderLines: false,

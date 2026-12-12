@@ -69,9 +69,9 @@ export type VerifyPatentFigureDeps = {
    * 缺省不判该判据。
    */
   minFontMm?: number
-  /** 源图标号净距（毫米，Config.figureLeaderLabelGapMm）；缺省只量测不判定。 */
+  /** 引线非部件端到标号文字框边的源图净距（毫米，Config.figureLeaderLabelGapMm）；设置后超出容差报 label-gap，结果始终给出 labelGaps。 */
   labelGapMm?: number
-  /** 源图标号净距容差（毫米，Config.figureLeaderLabelGapToleranceMm）；缺省 0.2。 */
+  /** 上述标号净距的容差（毫米，Config.figureLeaderLabelGapToleranceMm）；缺省 0.2。 */
   labelGapToleranceMm?: number
   /** 验收文件 `generatedBy.version`；缺省为写出契约版本 `1`。 */
   toolVersion?: string
@@ -82,11 +82,11 @@ export type VerifyPatentFigureDeps = {
   approvals?: () => ApprovalReceiptVerifier | undefined
 }
 
-/** 输入：待复核的 SVG 路径与标号净距。 */
+/** 输入：待复核的 SVG 路径，以及图面量测与交付复核的口径。 */
 export type VerifyPatentFigureInput = {
   /** SVG 图片路径（工作区相对或绝对路径）。 */
   svg_path: string
-  /** 标号净距（毫米）；缺省 1.5，`0` 关闭该判据。 */
+  /** 文字与图线净距（毫米）；缺省 1.5，`0` 关闭该判据。 */
   text_clearance_mm?: number
   /**
    * 字高下限（毫米），本部署的内控口径：法条只要求「缩小到三分之二仍能清晰地分辨」，
@@ -157,7 +157,9 @@ const DESCRIPTION = [
   '',
   '量测在矢量源上进行（线段位置、线宽与字号即渲染输入），不需要栅格化器：根元素的画布尺寸、viewBox 与 preserveAspectRatio 先解析成用户单位到毫米的映射，元素按嵌套逐层继承变换（translate/scale/rotate/matrix）与线宽、描边、字号（含自 `<g>` 继承的 text-anchor 与行内 style），故落版页、拼版页与 px 级用户单位的导出文件同一口径量测；曲线命令按 0.05 毫米弦高折线化后参与量测。不在量测范围内的结构（CSS 类样式、`<use>`/`<image>`、嵌套 `<svg>` 内层视口、marker 端头、`<tspan>` 位移、dominant-baseline、百分比长度、无法解析的变换/路径/viewBox）各出一条「未量测」发现：没有它时才等于逐类量测过。',
   '',
-  '净距判据（text_clearance_mm，默认 1.5 毫米）来自实测：剖切面上密布剖面线时，标号或零件名贴住剖面线带、轴线便读不出。判据把文字外框外扩该净距后与图元线段求交——绘图侧标注为引线（data-dsh-role="leader"）的线段、以及落在更晚绘制的不透明白填充之下的线段不参与（前者本来就止于文字外框，后者图面上看不见）。电路图、曲线图这类「文字贴着符号放」的图型按本判据会大量播报，复核它们时传 text_clearance_mm: 0 关闭。',
+  '文字与图线净距判据（text_clearance_mm，默认 1.5 毫米）来自实测：剖切面上密布剖面线时，标号或零件名贴住剖面线带、轴线便读不出。判据把文字外框外扩该净距后与图元线段求交——绘图侧标注为引线（data-dsh-role="leader"）的线段、以及落在更晚绘制的不透明白填充之下的线段不参与（前者本来就止于文字外框，后者图面上看不见）。电路图、曲线图这类「文字贴着符号放」的图型按本判据会大量播报，复核它们时传 text_clearance_mm: 0 关闭。',
+  '',
+  '引线标号净距（label-gap）量测引线非部件端到标号文字框边的源图距离，按标注取最小值，结果始终列在 labelGaps（毫米）；部署配置了 Config.figureLeaderLabelGapMm 时，超出 ±figureLeaderLabelGapToleranceMm 容差才报 label-gap。它与 text_clearance_mm 不同：后者看文字周边有没有图线，前者看引线是否按统一净距止于标号。',
   '',
   '叠压判据（图元×图元）取闭合轮廓的包围盒：相交区两轴都超过 0.2 毫米且任一方的包围盒不严格包含另一方才算叠压——只擦边接触（共边）与有意嵌套（型腔内画零件、模块内画子模块）不报；绘图侧标注同一材料分组（data-dsh-hatch-group 同号）的轮廓是同一零件的几段，不互相判叠压。',
   '',
@@ -183,7 +185,7 @@ const PARAMETERS = {
   svg_path: SVG_PATH_PARAM,
   text_clearance_mm: {
     type: 'number',
-    description: '标号净距（毫米），默认 1.5，0 表示不判该判据；文字外框外扩这么多后与图元线段相交即报',
+    description: '文字与图线净距（毫米），默认 1.5，0 表示不判该判据；文字外框外扩这么多后与图元线段相交即报',
   },
   min_font_mm: {
     type: 'number',

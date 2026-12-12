@@ -408,10 +408,11 @@ function pointQuadDistance(quad: GlyphQuad, point: Point): number {
  *
  * 引线两端里靠近文字的一端就是非部件端：另一端落在零件轮廓上，按放置几何离标号
  * 更远。引线与标号按 `data-annotation-id` 配对，同组文字都参与取最近；没有该属性
- * 的外部 SVG 不猜测配对。
+ * 的外部 SVG 不猜测配对。折线引线的指向段与收尾段共享一个标注组，量测按标注组合并，
+ * 取离文字框最近的一端，每条标注只产生一条结果。
  * @param texts - 图面上的文字。
  * @param drawn - 图元线段及其来源。
- * @returns 每条可关联引线一条量测；没有同组文字时为空数组。
+ * @returns 每条可关联标注组一条量测；没有同组文字时为空数组。
  */
 function labelGapMeasurements(
   texts: readonly ScannedText[],
@@ -1039,10 +1040,11 @@ function segmentText(segment: Segment): string {
  *
  * 两部分判据都来自 GB/T 4457.2-2003 §4：指向段与水平/垂直轴的夹角小于 15° 时，
  * 它会与所指零件的轮廓线平行或垂直；引线与 3 毫米内另一条图线的方向差小于 3°
- * 时，缩印后两线会被读成一条。近平行的邻线若是剖面线，改报 `leader-over-hatch`
- * 并引《专利审查指南》第一部分第一章 4.3（剖面线不得妨碍附图标记线的识别）与
- * GB/T 4458.2-2003 §4.4（通过剖面线区域时不应与剖面线平行）——同一几何不再
- * 同时报两条。全部只报提示级，留人工复核余地。
+ * 时，缩印后两线会被读成一条。轴线偏离部分只约束指向段：折线的收尾段与共享基准线
+ * 的指向段按构造轴向，跳过该部分；近平行与剖面线判据仍覆盖每一段。近平行的邻线
+ * 若是剖面线，改报 `leader-over-hatch` 并引《专利审查指南》第一部分第一章 4.3
+ * （剖面线不得妨碍附图标记线的识别）与 GB/T 4458.2-2003 §4.4（通过剖面线区域时
+ * 不应与剖面线平行）——同一几何不再同时报两条。全部只报提示级，留人工复核余地。
  * @param drawn - 图元线段及其来源。
  * @param hatchLines - 识别出的剖面线段（{@link hatchSegments}）。
  * @returns 角度、近平行或压剖面线的提示级发现。
@@ -1059,8 +1061,8 @@ function leaderAngleFindings(
     const segmentLength = length(segment)
     if (segmentLength === 0) continue
     const deviation = axisDeviationDeg(angleFromHorizontal(segment))
-    // 折线的运行段沿共享基准线走，轴线是构造要求；共享基准线的指向段垂直于离开的
-    // 轮廓边，轴线偏离判据同样不适用。近平行与剖面线判据仍覆盖两者。
+    // 折线的收尾段（L4 沿共享基准线、L3 水平尾段）按构造轴向；共享基准线的指向段
+    // 垂直于离开的轮廓边，轴线偏离判据同样不适用。近平行与剖面线判据仍覆盖两者。
     if (leader.leaderPart !== 'run' && leader.leaderBaseline !== true && deviation < LEADER_MIN_AXIS_DEVIATION_DEG) {
       findings.push({
         check: 'leader-angle',
@@ -1126,8 +1128,8 @@ function leaderOverHatchFindings(
   return findings
 }
 
-/** 两段是否落在同一条轴向基线上（共线运行段）。 */
-function sameBaseline(a: Segment, b: Segment): boolean {
+/** 两段收尾段是否共线（L4 同一基准线，L3 同一水平尾线）。 */
+function collinearRuns(a: Segment, b: Segment): boolean {
   const vertical = a.x1 === a.x2 && b.x1 === b.x2 && Math.abs(a.x1 - b.x1) <= 0.01
   const horizontal = a.y1 === a.y2 && b.y1 === b.y2 && Math.abs(a.y1 - b.y1) <= 0.01
   return vertical || horizontal
@@ -1137,6 +1139,7 @@ function sameBaseline(a: Segment, b: Segment): boolean {
  * 引线交叉：只判带 `data-dsh-role="leader"` 的线段，两条相交即一条发现。
  *
  * 少于两条引线时不报——没有可比较的对象，交叉判据空真，不该给每张图加一条噪声。
+ * 共线重叠的两条收尾段不报：它们画在同一条线上，相邻槽位与同一行的水平尾段都是正常形态。
  * 不带角色的引线（客户来图、旧图）不参与，也不广播 `not-measured`：角色是生成侧
  * 的承诺，缺角色只说明这张图不在自动判定范围内。超过 {@link LEADER_CROSSING_LIMIT}
  * 条时改报 `not-measured` 并跳过，避免大图把复核拖住。
@@ -1156,8 +1159,8 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
   for (const [index, a] of leaders.entries()) {
     for (const [other, b] of leaders.entries()) {
       if (other <= index) continue
-      // 同一基准线上的两条运行段共线重叠是共用基准线的正常形态，不是引线交叉。
-      if (a.leaderPart === 'run' && b.leaderPart === 'run' && sameBaseline(a.segment, b.segment)) continue
+      // 两条收尾段共线重叠是相邻槽位或同一行水平尾段的正常形态，不是引线交叉。
+      if (a.leaderPart === 'run' && b.leaderPart === 'run' && collinearRuns(a.segment, b.segment)) continue
       if (!segmentsCrossProperly(a.segment, b.segment)) continue
       findings.push({
         check: 'leader-crossing',

@@ -997,65 +997,55 @@ describe('工作流设置编排', () => {
     expect(prompt).not.toContain('上一轮交付物给了修改后的权利要求就逐字摘录')
   })
 
-  it('二轮按上一轮制品精确 ref 注入,并记录真实注入回执', async () => {
-    const previous = '1. 一种装置，包括壳体。'
-    const amended = '**权利要求全文**\n1. 一种装置，包括壳体和散热孔。'
-    const { record, calls } = await collectWorkflow({
-      previousClaimsTexts: [previous],
-      deliverableForRound: round => round === 1 ? amended : '第 2 轮答复',
-    })
-    const ref = artifactRef('oa_previous_claims', previous)
-    const runCase = first(record.cases)
-    expect(runCase.rounds?.[0]?.artifactsInjected).toBeUndefined()
-    expect(runCase.rounds?.[1]?.artifactsInjected).toEqual([{
+  /**
+   * 采集一次工作流,断言第 2 轮注入了指定 ref 的权项制品并按期望正文传给执行者。
+   * @param options 采集桩选项。
+   * @param expectation 期望注入的制品正文与提示词里的本轮权项正文。
+   * @returns 采集出的运行记录。
+   */
+  async function expectInjectedClaims(
+    options: Omit<WorkflowStubOptions, 'deliverable' | 'deliverableForRound'> & { deliverableForRound: (round: number) => string },
+    expectation: { refText: string; promptText: string },
+  ): Promise<Awaited<ReturnType<typeof collectRunRecord>>> {
+    const ref = artifactRef('oa_previous_claims', expectation.refText)
+    const { record, calls } = await collectWorkflow(options)
+    expect(first(record.cases).rounds?.[1]?.artifactsInjected).toEqual([{
       workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
       ref,
       digest: ref.split('@')[1],
     }])
     const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
     expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
-    expect(executorPrompts[1]?.prompt).toContain('1. 一种装置，包括壳体和散热孔。')
+    expect(executorPrompts[1]?.prompt).toContain(expectation.promptText)
     expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
+    return record
+  }
+
+  it('二轮按上一轮制品精确 ref 注入,并记录真实注入回执', async () => {
+    const previous = '1. 一种装置，包括壳体。'
+    const amended = '**权利要求全文**\n1. 一种装置，包括壳体和散热孔。'
+    const record = await expectInjectedClaims({
+      previousClaimsTexts: [previous],
+      deliverableForRound: round => round === 1 ? amended : '第 2 轮答复',
+    }, { refText: previous, promptText: '1. 一种装置，包括壳体和散热孔。' })
+    expect(first(record.cases).rounds?.[0]?.artifactsInjected).toBeUndefined()
   })
 
   it('上一轮交付物没有修改后权项时,注入该轮收口的权项制品', async () => {
     const original = '1. 一种装置,包括壳体。'
-    const { record, calls } = await collectWorkflow({
+    const record = await expectInjectedClaims({
       deliverableForRound: round => round === 1 ? '本次未修改权利要求书,权利要求 1 全文见上。' : '第 2 轮答复',
       claimsArtifactForRound: round => round === 1 ? original : undefined,
-    })
-    const ref = artifactRef('oa_previous_claims', original)
-    const runCase = first(record.cases)
-    expect(runCase.rounds?.[0]?.artifactsInjected).toBeUndefined()
-    expect(runCase.rounds?.[1]?.artifactsInjected).toEqual([{
-      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
-      ref,
-      digest: ref.split('@')[1],
-    }])
-    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
-    expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
-    expect(executorPrompts[1]?.prompt).toContain(original)
-    expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
+    }, { refText: original, promptText: original })
+    expect(first(record.cases).rounds?.[0]?.artifactsInjected).toBeUndefined()
   })
 
   it('收口权项没有行首编号时,归一化成单权项文档再注入', async () => {
     const original = '一种装置,包括壳体。'
-    const numbered = `1. ${original}`
-    const { record, calls } = await collectWorkflow({
+    await expectInjectedClaims({
       deliverableForRound: round => round === 1 ? '本次未修改权利要求书,权利要求 1 全文见上。' : '第 2 轮答复',
       claimsArtifactForRound: round => round === 1 ? original : undefined,
-    })
-    const ref = artifactRef('oa_previous_claims', numbered)
-    const runCase = first(record.cases)
-    expect(runCase.rounds?.[1]?.artifactsInjected).toEqual([{
-      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
-      ref,
-      digest: ref.split('@')[1],
-    }])
-    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
-    expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
-    expect(executorPrompts[1]?.prompt).toContain(numbered)
-    expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
+    }, { refText: `1. ${original}`, promptText: `1. ${original}` })
   })
 
   it('清掉复制状态里的上一轮运行记录', async () => {

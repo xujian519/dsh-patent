@@ -26,6 +26,10 @@
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
 7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX；页码由文档层提供。
 
+## 库入口
+
+本包发布四个入口。根入口承载 Cordis 插件、模型可见的工具工厂与工作流原子。新代码用 `./figure/engine` 生成附图：图型与体例、PDIR、求解、渲染器、制品、标注、计划与拼版；用 `./figure/checks` 复核附图：渲染量测、跨图一致性与覆盖、证据、分析比对、验收记录与复核。合并的 `./figure` 子路径为存量消费方保留原附图面。两个面把该面的运行时导出分成互不重叠且无遗漏的两半；新增文件若从合并 barrel 导入，`figure-public-subpaths.spec.ts` 失败。
+
 ## 页码属于文档
 
 任何附图图片都不画页码。DOCX 模板页脚逐页写 `PAGE` 域；`render_patent_document` 给 PDF 每页盖 `N/M`；HTML 预览件显示总页数，打印时隐藏该行。`sheet_number`、`sheet_index`、`sheet_total` 与 `sheet_font_mm` 已成为弃用空操作，下一版本删除。

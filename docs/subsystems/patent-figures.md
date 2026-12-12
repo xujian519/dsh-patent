@@ -26,6 +26,10 @@ The figure subsystem turns a controlled figure input into a filing-ready drawing
 6. **Export** — Inkscape exports png/pdf from the laid-out SVG when the host provides the port.
 7. **Document** — the filing rasterizes the SVG and embeds it in the DOCX; page numbers come from the document layer.
 
+## Library entry points
+
+The package publishes four entry points. The root entry carries the Cordis plugin, the model-facing tool factories, and the workflow atoms. New library code imports `./figure/engine` to build a figure — drawing types and style, PDIR, solving, renderers, artifacts, annotation, planning, and submission layout — and `./figure/checks` to review one — render measurement, cross-figure consistency and coverage, evidence, analysis comparison, acceptance records, and verification. The combined `./figure` subpath keeps the original figure surface for existing consumers. The two faces split that surface's runtime exports: every symbol appears on exactly one face, and `figure-public-subpaths.spec.ts` rejects a new import from the combined barrel.
+
 ## Page numbers belong to the document
 
 No figure image carries a page number. The DOCX template footer writes a `PAGE` field per page; `render_patent_document` stamps `N/M` on every PDF page; the HTML preview shows the total page count and hides that line when printed. `sheet_number`, `sheet_index`, `sheet_total`, and `sheet_font_mm` are deprecated no-ops and disappear in the next release.

@@ -38,7 +38,7 @@ export const DEFAULT_NEGATION_WINDOW = 24
 const NEGATION_COMPOUNDS = ['无可避免', '不可避免']
 
 /**
- * 句子/子句边界符：窗口内出现任一边界符时，否定词视为属于上一句，不再影响本句。
+ * 句子/子句边界符：否定词只能作用于最后一个边界之后的文本；边界之前的否定词属于上一句。
  * （含中英文句号/分号、叹号、问号、换行、省略号、破折号；不含逗号——中文逗号
  * 连接的两个子句否定语境可跨逗号延续，如"本方案避免侵权，因而不构成侵权"。）
  */
@@ -76,16 +76,18 @@ export function hasNegationContext(text: string, matchStart: number, options?: N
   // （「乙。本发明提供防窃听装置」的前置句号不该取消「防窃听」的复合词地位）。
   const adjacent = options?.adjacentWords
   if (adjacent !== undefined && adjacent.some(word => word.length > 0 && window.endsWith(word))) return true
-  if (SENTENCE_BOUNDARIES.some(b => window.includes(b))) return false
+  // 只保留最后一个句界之后的文本：位于边界之后的否定词（「乙。本发明不构成侵权」的「不」）
+  // 仍在管辖本句，而边界之前的否定词属于上一句。
+  const scoped = afterLastBoundary(window)
   for (const word of words) {
     let searchFrom = 0
     while (true) {
-      const idx = window.indexOf(word, searchFrom)
+      const idx = scoped.indexOf(word, searchFrom)
       if (idx < 0) break
       // 复合词吞入检查：命中词若落进 NEGATION_COMPOUNDS（无可避免/不可避免），
       // 其前缀（"无可"/"不可"）直接拼在命中前——跳过该命中
       // （"使用无可避免的侵权风险"中的"避免"不是否定语境）。
-      const before2 = window.slice(Math.max(0, idx - 2), idx)
+      const before2 = scoped.slice(Math.max(0, idx - 2), idx)
       if (NEGATION_COMPOUNDS.some(c => c.startsWith(`${before2}${word}`))) {
         searchFrom = idx + word.length
         continue
@@ -94,6 +96,20 @@ export function hasNegationContext(text: string, matchStart: number, options?: N
     }
   }
   return false
+}
+
+/**
+ * 取否定窗口内最后一个句界之后的文本。窗口里一个句界都没有时原样返回。
+ * @param window - 命中位置之前的窗口文本。
+ * @returns 最后一个句界之后的文本。
+ */
+function afterLastBoundary(window: string): string {
+  let cut = -1
+  for (const boundary of SENTENCE_BOUNDARIES) {
+    const idx = window.lastIndexOf(boundary)
+    if (idx > cut) cut = idx
+  }
+  return cut < 0 ? window : window.slice(cut + 1)
 }
 
 // ---------------------------------------------------------------------------

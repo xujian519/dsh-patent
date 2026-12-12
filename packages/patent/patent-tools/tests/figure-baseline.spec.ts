@@ -8,6 +8,7 @@ import type { ResolvedStyle } from '../src/figure/drawing-style.ts'
 import { buildPlotDiagram } from '../src/figure/plot-diagram.ts'
 import { buildCircuitDiagram } from '../src/figure/circuit-diagram.ts'
 import { buildSectionDiagram } from '../src/figure/section-diagram.ts'
+import { buildSequenceDiagram } from '../src/figure/sequence-diagram.ts'
 import { buildAppearanceViewSheet } from '../src/figure/appearance-view-sheet.ts'
 import { resolveLeaderOptions } from '../src/tool/figure-render-plan.ts'
 import {
@@ -156,6 +157,18 @@ describe('体例字段驱动输出', () => {
     expect(changed.body).toContain('stroke-width="0.4"')
   })
 
+  it('电路图字号覆盖改变元件文字', () => {
+    const circuitInput = {
+      components: [
+        { id: 'r1', kind: 'resistor', label: 'R1', col: 0, row: 0 },
+        { id: 'r2', kind: 'resistor', label: 'R2', col: 1, row: 0 },
+      ] as const,
+      connections: [{ from: 'r1', to: 'r2' }],
+    }
+    const changed = buildCircuitDiagram(circuitInput, styleWith('electrical.circuit', { fonts: { bodyMm: 4.5 } }))
+    expect(changed.body).toContain('font-size="4.5"')
+  })
+
   it('剖视图剖面线覆盖改变图面', () => {
     const sectionInput = {
       parts: [{ outline: [[0, 0], [20, 0], [20, 10], [0, 10]] as const }],
@@ -163,6 +176,50 @@ describe('体例字段驱动输出', () => {
     const base = buildSectionDiagram(sectionInput, resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.section' }))
     const changed = buildSectionDiagram(sectionInput, styleWith('mechanical.section', { hatch: { angleDeg: 30, spacingMm: 5 } }))
     expect(base.body).not.toBe(changed.body)
+  })
+
+  it('剖视图导线宽与字号覆盖改变图面', () => {
+    const sectionInput = {
+      parts: [{ outline: [[0, 0], [20, 0], [20, 10], [0, 10]] as const, label: '1' }],
+    }
+    const changed = buildSectionDiagram(sectionInput, styleWith('mechanical.section', {
+      lineWidthsMm: { outline: 0.6 },
+      fonts: { bodyMm: 4.5 },
+    }))
+    expect(changed.body).toContain('stroke-width="0.6"')
+    expect(changed.body).toContain('font-size="4.5"')
+  })
+
+  it('剖视图端子尺寸从体例读取', () => {
+    const sectionInput = {
+      parts: [{ outline: [[0, 0], [20, 0], [20, 10], [0, 10]] as const, label: '1' }],
+    }
+    const changed = buildSectionDiagram(sectionInput, styleWith('mechanical.section', {
+      terminal: { metrics: { dotDiameterMm: 2, arrowLengthMm: 3, arrowWidthMm: 1 } },
+    }))
+    const terminal = changed.body.match(/<circle[^>]*data-dsh-role="terminal"[^>]*\/>/)?.[0]
+    expect(terminal).toContain('r="1"')
+  })
+
+  it('时序图线宽与字号覆盖改变图面', () => {
+    const sequenceInput = {
+      participants: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }],
+      messages: [{ from: 'a', to: 'b', label: '消息' }],
+    }
+    const changed = buildSequenceDiagram(sequenceInput, styleWith('software.sequence', {
+      lineWidthsMm: { thin: 0.4 },
+      fonts: { bodyMm: 4.5 },
+    }))
+    expect(changed.body).toContain('stroke-width="0.4"')
+    expect(changed.body).toContain('font-size="4.5"')
+  })
+
+  it('外观视图根描边覆盖进入外壳', () => {
+    const input = {
+      views: [{ name: '主视图' as const, body: '<rect x="0" y="0" width="40" height="20"/>', widthMm: 40, heightMm: 20 }],
+    }
+    const changed = buildAppearanceViewSheet(input, styleWith('appearance.view', { lineWidthsMm: { outline: 0.6 } }))
+    expect(changed.spec.strokeWidthMm).toBe(0.6)
   })
 
   it('外观视图名字号覆盖改变图面字号', () => {

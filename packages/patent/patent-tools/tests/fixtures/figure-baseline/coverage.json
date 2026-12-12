@@ -7,10 +7,8 @@
       "cases": [
         "dot-flowchart-minimal"
       ],
-      "styleFields": [
-        "fonts.family"
-      ],
-      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
     },
     {
       "drawingType": "software.state",
@@ -18,10 +16,8 @@
       "cases": [
         "dot-state-minimal"
       ],
-      "styleFields": [
-        "fonts.family"
-      ],
-      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
     },
     {
       "drawingType": "software.sequence",
@@ -42,10 +38,8 @@
       "cases": [
         "dot-block-complete"
       ],
-      "styleFields": [
-        "fonts.family"
-      ],
-      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
     },
     {
       "drawingType": "system.hierarchy",
@@ -53,10 +47,8 @@
       "cases": [
         "dot-hierarchy-boundary"
       ],
-      "styleFields": [
-        "fonts.family"
-      ],
-      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
     },
     {
       "drawingType": "electrical.circuit",
@@ -96,9 +88,10 @@
         "fonts.bodyMm",
         "fonts.viewNameMm",
         "hatch",
-        "leader"
+        "leader",
+        "terminal"
       ],
-      "note": "直绘 SVG 与 FreeCAD 剖切来源两条通路。"
+      "note": "直绘 SVG 与 FreeCAD 剖切来源两条通路；端子规则取图型默认层，兜底与尺寸取解析体例。"
     },
     {
       "drawingType": "mechanical.assembly",
@@ -116,7 +109,7 @@
       "styleFields": [
         "lineWidthsMm.outline"
       ],
-      "note": "FreeCAD TechDraw 结构线稿；脚本 strokeWidth 0.5 与体例 outline 同值，件号字号按 TechDraw 用户单位传递。"
+      "note": "FreeCAD TechDraw 结构线稿；投影描边取解析体例的 outline，缺省 0.5 与脚本冻结值一致。件号字号仍按 TechDraw 用户单位（6）传递，不随 fonts.numeralMm 变化。"
     },
     {
       "drawingType": "appearance.view",
@@ -126,10 +119,9 @@
       ],
       "styleFields": [
         "lineWidthsMm",
-        "fonts.captionMm",
         "fonts.viewNameMm"
       ],
-      "note": "直绘 SVG 视图排布。"
+      "note": "直绘 SVG 视图排布；视图名字号取 fonts.viewNameMm，根描边取 lineWidthsMm.outline。"
     },
     {
       "drawingType": "template.generic",
@@ -137,10 +129,8 @@
       "cases": [
         "dot-template-minimal"
       ],
-      "styleFields": [
-        "fonts.family"
-      ],
-      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
     },
     {
       "drawingType": "dot.raw",
@@ -148,10 +138,8 @@
       "cases": [
         "dot-raw-minimal"
       ],
-      "styleFields": [
-        "fonts.family"
-      ],
-      "note": "DOT 图型；基线用例覆盖图面输出，线宽与节点/边字号由 Graphviz 默认与部署字体参数决定，字体族经 DOT 属性进入。"
+      "styleFields": [],
+      "note": "DOT 图型；基线用例覆盖图面输出。直连通路的线宽、节点/边字号与字体族由 Graphviz 默认、Config.dotFont 与平台字体决定，不响应体例；PDIR 通路的字体族取 style.fonts.family。"
     }
   ]
 }

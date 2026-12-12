@@ -11,7 +11,8 @@ import { PatentToolError } from '../error.ts'
 import { DotBuildError, assignNumerals } from '../figure/dot-builder.ts'
 import type { DotEngine, DotFormat, NumeralAssignment } from '../figure/dot-builder.ts'
 import { NumeralAllocationError } from '../figure/numeral-store.ts'
-import { resolveDrawingStyle } from '../figure/style.ts'
+import { resolveDrawingStyle, StyleError } from '../figure/style.ts'
+import { styleErrorToolError } from '../figure/style-io.ts'
 import { resolveDrawingType } from '../figure/registry.ts'
 import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import type { GeneratePatentFigureDeps } from './figure-input.ts'
@@ -43,7 +44,7 @@ export type FigureStyleResolver = (request: {
  * @param context - 本次生成调用的运行参数。
  * @param figureType - 工具输入的图型名或规范 id。
  * @returns 解析后的体例。
- * @throws PatentToolError 图型没有登记时。
+ * @throws PatentToolError 图型没有登记或体例文件解析失败时。
  */
 export async function resolveFigureStyle(
   context: FigureContext,
@@ -54,9 +55,14 @@ export async function resolveFigureStyle(
     throw new PatentToolError('invalid_tool_input', `图型没有登记：${figureType}`, { tool: 'generate_patent_figure' })
   }
   const request = { office: context.styleOffice, typeId: resolved.type.id }
-  return context.deps.resolveStyle === undefined
-    ? resolveDrawingStyle(request)
-    : context.deps.resolveStyle(request)
+  try {
+    return context.deps.resolveStyle === undefined
+      ? resolveDrawingStyle(request)
+      : await context.deps.resolveStyle(request)
+  } catch (error) {
+    if (error instanceof StyleError) throw styleErrorToolError(error, 'generate_patent_figure')
+    throw error
+  }
 }
 
 /** 毫米 → pt（1pt = 25.4/72 毫米）：图面字号以毫米表述，DOT 与落版核算用 pt。 */

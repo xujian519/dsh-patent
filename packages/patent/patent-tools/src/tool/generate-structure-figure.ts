@@ -322,6 +322,8 @@ async function structureReuseKey(run: StructureReuseRun): Promise<string> {
       scale: run.scale,
       showHidden: run.showHidden,
       lineWidthMm: run.lineWidthMm ?? null,
+      // 解析后的体例描边改变投影字节；进入复用键，体例变化时旧收据落空。
+      strokeWidth: run.strokeWidth,
       hiddenLineStyle: run.hiddenLineStyle,
       exploded: run.exploded,
       callouts: run.callouts,

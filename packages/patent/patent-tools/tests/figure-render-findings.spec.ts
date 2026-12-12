@@ -45,7 +45,7 @@ describe('figure render finding codes', () => {
     for (const code of ['text-crossed-by-line', 'text-clearance', 'element-overlap', 'label-gap', 'not-measured']) {
       expect(FIGURE_FINDING_GENERATE_GATE[code as keyof typeof FIGURE_FINDING_GENERATE_GATE].gate).toBe('fail-fast')
     }
-    for (const code of ['leader-angle', 'leader-over-hatch', 'sheet-underfill', 'figure-hierarchy']) {
+    for (const code of ['leader-angle', 'leader-over-hatch', 'sheet-underfill', 'figure-hierarchy', 'font-below-minimum']) {
       expect(FIGURE_FINDING_GENERATE_GATE[code as keyof typeof FIGURE_FINDING_GENERATE_GATE].gate).toBe('report-only')
     }
     for (const code of DELIVERY_FINDING_CODES) {

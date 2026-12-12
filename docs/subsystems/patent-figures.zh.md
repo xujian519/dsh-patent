@@ -42,9 +42,9 @@
 
 附图体例是数据，不是每次渲染的参数。解析分四层：内置法域基线（`cnipa-base`、`pct-base`、`uspto-base`）、图型默认（例如机械剖视 0.5 毫米轮廓线与 3.5 毫米字号、电路 0.35 毫米）、可选的所级文件、可选的案级文件。`resolveDrawingStyle` 合并四层，返回生效的 `DrawingStyle`、继承 `chain`、canonical SHA-256 `digest` 与案级 `overrides`。
 
-所有渲染器都从解析后的体例取值。曲线图、电路图、时序图、剖视图与外观视图的布局、矢量 SVG 外壳与视图名页眉，其线宽、字号、剖面线与引线放置都来自 `ResolvedStyle`。`figure/style-defaults.ts` 是内置解析与直接库调用共用的数值基线；`figure-style-single-source.spec.ts` 拒绝新增与这些字段同义的模块级常量。
+曲线图、电路图、时序图、剖视图与外观视图的布局、矢量 SVG 外壳与视图名页眉从 `ResolvedStyle` 取线宽、字号、剖面线与引线放置。FreeCAD 结构线稿的投影描边取 `lineWidthsMm.outline`，件号字高仍按 TechDraw 用户单位。Graphviz 直连通路的字体族与字号来自部署字体解析器，PDIR 通路取 `fonts.family`。`figure/style-defaults.ts` 是内置解析与直接库调用共用的数值基线；`figure-style-single-source.spec.ts` 拒绝新增与这些字段同义的模块级常量。
 
-所级文件位于 `<figureStyleDir>/<office>.yml`；`Config.figureStyleDir` 缺省为工作区根下的 `data/figure-styles`。`extends` 选择同法域内另一个已知的 `{id, version}`。案级文件位于案卷目录的 `figure/style.yml`，只能设置 `lineWidthsMm`、`fonts`、`hatch`、五个引线放置字段与 `sheet.marginsMm`；`floors`、`terminal`、引线策略、纸面净距下限与引线必需项只能所级设置。案级页边距与字高只能收紧，不能放宽所级值。
+所级文件位于 `<figureStyleDir>/<office>.yml`；`Config.figureStyleDir` 缺省为工作区根下的 `data/figure-styles`。`extends` 选择同法域内另一个已知的 `{id, version}`。案级文件位于案卷目录的 `figure/style.yml`，只能设置 `lineWidthsMm`、`fonts`、`hatch`、五个引线放置字段与 `sheet.marginsMm`；`floors`、`terminal`、引线策略、纸面净距下限与引线必需项只能所级设置。`build_pdir_figure_artifact` 通过 `case_style_file` 读取案级文件；`generate_patent_figure` 只解析所级层。案级页边距与字高只能收紧，不能放宽所级值。
 
 `styleRef` 把解析后的 `id`、`version`、`digest`、`chain` 与 `overrides` 带入 `drawing_artifact`；体例取值变化会改变摘要并使旧 artifact 失效。未知字段、未知或循环 `extends`、跨法域父体例、白名单外的案级覆盖与低于所级下限的取值都以 `StyleError` 失败。
 
@@ -74,7 +74,7 @@
 
 渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
 
-`verify_patent_figure` 是唯一的报告源。`generate_patent_figure` 与 `generate_structure_figure` 只保留同一份发现上的 strict fail-fast 开关，不返回渲染报告。共用码表在 `figure/render-finding.ts`，`figure-render-findings.spec.ts` 守卫其完整性。阻断级渲染发现与 `not-measured` 在 strict 下使生成失败；提示级渲染发现（`leader-angle`、`leader-over-hatch`、`sheet-underfill`）与 `figure-hierarchy` 在生成侧只报告，因为它们是提示级或需要 `hierarchy` 与 `claims`；四条交付复核发现在生成侧也只报告，因为 `delivery_review` 只在 verify 中运行。verify 的 `text_clearance_mm` 缺省为 1.5 毫米，生成按图型取净距，因此方框图可能在 0.5 毫米下通过生成、却在 1.5 毫米的 verify 中被报出；需要同口径比较时传入相同值。
+`verify_patent_figure` 是唯一的报告源。`generate_patent_figure` 与 `generate_structure_figure` 只保留同一份发现上的 strict fail-fast 开关，不返回渲染报告。共用码表在 `figure/render-finding.ts`，`figure-render-findings.spec.ts` 守卫其完整性。阻断级渲染发现与 `not-measured` 在 strict 下使生成失败；提示级渲染发现（`leader-angle`、`leader-over-hatch`、`sheet-underfill`）在生成侧只报告，因为它们是提示级；`figure-hierarchy` 需要 `claims` 与层级一起判断；`font-below-minimum` 只在 verify 请求字高下限时产生；四条交付复核发现在生成侧也只报告，因为 `delivery_review` 只在 verify 中运行。verify 的 `text_clearance_mm` 缺省为 1.5 毫米，生成按图型取净距，因此方框图可能在 0.5 毫米下通过生成、却在 1.5 毫米的 verify 中被报出；需要同口径比较时传入相同值。
 
 ## 附图证据
 

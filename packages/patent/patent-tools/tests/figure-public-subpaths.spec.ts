@@ -16,8 +16,15 @@ import * as Legacy from '@deepseek-ai/dsh-patent-tools/figure'
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..')
 
-/** 旧 `./figure` barrel 的完整模块说明符。 */
-const LEGACY_SPECIFIER = '@deepseek-ai/dsh-patent-tools/figure'
+/** 旧 `./figure` barrel 的包说明符，含源码导出通路。 */
+const LEGACY_SPECIFIERS: readonly string[] = [
+  '@deepseek-ai/dsh-patent-tools/figure',
+  '@deepseek-ai/dsh-patent-tools/src/figure',
+  '@deepseek-ai/dsh-patent-tools/src/figure/index.ts',
+]
+
+/** 直接指向 barrel 文件的相对导入（`../figure/index.ts` 等）。 */
+const LEGACY_RELATIVE = /(?:^|\/)figure\/index(?:\.ts)?$/
 
 /** 允许从旧 barrel 导入的文件；两处都只做兼容性断言。 */
 const LEGACY_ROOT_IMPORTERS: readonly string[] = [
@@ -40,6 +47,15 @@ const SOURCE_PATTERNS: readonly string[] = [
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)['"]([^'"]+)['"]/g
 
 /**
+ * 判断一个模块说明符是否指向旧 barrel，覆盖包入口、`./src/*` 导出与相对路径。
+ * @param specifier - 源文件里的模块说明符。
+ * @returns 指向旧 barrel 时为 true。
+ */
+export function isLegacyBarrelSpecifier(specifier: string): boolean {
+  return LEGACY_SPECIFIERS.includes(specifier) || LEGACY_RELATIVE.test(specifier)
+}
+
+/**
  * 列出从旧 barrel 导入的仓内文件。
  * @returns 仓库相对路径，升序排列。
  */
@@ -52,7 +68,9 @@ export function legacyBarrelImporters(): string[] {
   for (const file of files) {
     const source = readFileSync(resolve(REPO_ROOT, file), 'utf8')
     const specifiers = [...source.matchAll(SPECIFIER)].map(match => match[1])
-    if (specifiers.includes(LEGACY_SPECIFIER)) importers.push(file.split('\\').join('/'))
+    if (specifiers.some(specifier => specifier !== undefined && isLegacyBarrelSpecifier(specifier))) {
+      importers.push(file.split('\\').join('/'))
+    }
   }
   return importers.sort()
 }
@@ -63,6 +81,18 @@ function valueNames(namespace: object): string[] {
 }
 
 describe('figure public subpaths', () => {
+  it('recognizes every form that reaches the combined barrel', () => {
+    expect([
+      '@deepseek-ai/dsh-patent-tools/figure',
+      '@deepseek-ai/dsh-patent-tools/src/figure',
+      '@deepseek-ai/dsh-patent-tools/src/figure/index.ts',
+      '../figure/index.ts',
+      '../../figure/index.ts',
+      '@deepseek-ai/dsh-patent-tools/figure/engine',
+      './primitives/index.ts',
+    ].map(isLegacyBarrelSpecifier)).toEqual([true, true, true, true, true, false, false])
+  })
+
   it('keeps root-barrel imports to the compatibility tests', () => {
     expect(legacyBarrelImporters()).toEqual([...LEGACY_ROOT_IMPORTERS].sort())
   })

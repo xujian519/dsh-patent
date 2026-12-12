@@ -26,7 +26,6 @@
  */
 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
 import type { DrawingStyle, ResolvedStyle, TerminalRule, TerminalStyle } from './drawing-style.ts'
 import { MECHANICAL_TERMINAL_RULE } from '../drawing-type.ts'
 import { resolveDrawingStyle } from '../style.ts'
@@ -202,7 +201,7 @@ export type SectionDiagramInput = {
    * 附图标记线的清楚识别（《专利审查指南》第一部分第一章 4.3）。`0` 关闭剔除。
    */
   leaderClearanceMm?: number
-  /** 端子规则与尺寸；缺省用 `mechanical.section` 的图型默认层。 */
+  /** 端子规则与尺寸；缺省取 `mechanical.section` 的规则与解析后体例的兜底、尺寸。 */
   terminal?: SectionTerminalOptions
 }
 
@@ -211,13 +210,6 @@ export type SectionTerminalOptions = {
   readonly rule: TerminalRule
   readonly fallback: TerminalStyle
   readonly metrics: DrawingStyle['terminal']['metrics']
-}
-
-/** 机械剖视的端子缺省：圆点，薄壁与涂黑件箭头，薄壁阈值 3.0 毫米。 */
-const DEFAULT_SECTION_TERMINAL: SectionTerminalOptions = {
-  rule: MECHANICAL_TERMINAL_RULE,
-  fallback: 'none',
-  metrics: DEFAULT_TERMINAL_METRICS,
 }
 
 /** 二维点（毫米）。 */
@@ -1115,7 +1107,13 @@ export function layoutSectionDiagram(
   const anchors: LayoutAnchor[] = []
   const terminalDraws: TerminalDraw[] = []
   const terminalFindings: TerminalFinding[] = []
-  const terminalOptions = input.terminal ?? DEFAULT_SECTION_TERMINAL
+  // 图型规则来自 mechanical.section 的默认层；兜底样式与端子尺寸来自解析后的体例，
+  // 使所级 terminal 覆盖真正改变图面，而不是只改变体例摘要。
+  const terminalOptions = input.terminal ?? {
+    rule: MECHANICAL_TERMINAL_RULE,
+    fallback: resolved.style.terminal.fallback,
+    metrics: resolved.style.terminal.metrics,
+  }
   const figureOwner = associations === undefined ? {} : { owner: { kind: 'figure' as const } }
   const componentOwner = (index: number): { readonly owner?: LayoutOwnerKey } =>
     associations === undefined ? {} : { owner: { kind: 'component', index } }

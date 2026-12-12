@@ -26,7 +26,7 @@ import { allocateNumerals, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralS
 import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
-import { resolveConfiguredFigureStyle, resolveConfiguredPaperGapMinMm } from './figure/style-io.ts'
+import { resolveConfiguredPaperGapMinMm, resolveToolFigureStyle } from './figure/style-io.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, outlineSvgText } from './figure/inkscape-renderer.ts'
 import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
@@ -720,12 +720,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     }
   wiring.ctx.tools.register(createGeneratePatentFigureTool({
     render: renderDot,
-    resolveStyle: request => resolveConfiguredFigureStyle({
+    resolveStyle: request => resolveToolFigureStyle({
       config: wiring.config,
       workspaceRoot: wiring.workspaceRoot,
       office: request.office,
       typeId: request.typeId,
-    }),
+    }, 'generate_patent_figure'),
     ...(outlineText === undefined ? {} : { outlineText }),
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...(sectionSource === undefined ? {} : { sectionSource }),
@@ -831,6 +831,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   const structureViews = wiring.config.structureFigureViews
   wiring.ctx.tools.register(createGenerateStructureFigureTool({
     render: structureRender,
+    resolveStyle: request => resolveToolFigureStyle({
+      config: wiring.config,
+      workspaceRoot: wiring.workspaceRoot,
+      office: request.office,
+      typeId: request.typeId,
+    }, 'generate_structure_figure'),
     ...(outlineText === undefined ? {} : { outlineText }),
     ...defined('enabled', wiring.config.structureFigureEnabled),
     ...defined('outputDir', wiring.figureOutputDir),

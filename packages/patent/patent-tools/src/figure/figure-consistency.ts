@@ -105,7 +105,7 @@ export type FigureConsistencyFindingCode =
   | 'figure-mark-unregistered'
   | 'analysis-unusable'
 
-/** 一条一致性发现；`source` 区分同码发现的来源（分析图号/附图说明图号）。 */
+/** 一条一致性发现；分析图号与附图说明图号使用不同的 code（`figure-number-gap` / `drawing-figure-number-gap`）。 */
 export type FigureConsistencyFinding =
   | { readonly code: 'name-conflict'; readonly severity: 'error'; readonly conflict: FigureConsistencyConflict }
   | { readonly code: 'figure-number-gap'; readonly severity: 'error'; readonly figureNumbers: number[] }

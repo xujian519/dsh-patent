@@ -14,6 +14,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { StructureRenderOutcome, StructureRenderSpec } from '../src/figure/freecad-renderer.ts'
 import { STRUCTURE_MANIFEST_FILENAME } from '../src/figure/freecad-structure-script.ts'
 import { createGenerateStructureFigureTool, STRUCTURE_FIGURE_MODEL_USED } from '../src/tool/generate-structure-figure.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { RENDER_REUSE_VERSION, STRUCTURE_REUSE_WARNING, renderKeyPath, renderReuseKey } from '../src/figure/render-reuse.ts'
 import { structureAssembly } from '../src/tool/structure-render.ts'
 import type { GenerateStructureFigureInput } from '../src/tool/generate-structure-figure.ts'
@@ -167,6 +168,38 @@ describe('generate_structure_figure gate', () => {
       // enabled:false 同样门禁
       const off = createGenerateStructureFigureTool({ render, enabled: false, outputDir: dir, cwd: dir })
       await expect(off.execute({ model_path: join(dir, 'a.step') }, exec)).rejects.toMatchObject({ code: 'setup_required' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('结构线稿描边取解析体例的 outline', async () => {
+    const dir = tempDir()
+    try {
+      const renderer = okRenderer()
+      const style = resolveDrawingStyle({
+        office: 'cnipa',
+        typeId: 'mechanical.structure',
+        officeLayer: {
+          file: 'test-office.yml',
+          value: {
+            id: 'test-office',
+            version: 1,
+            basis: 'test',
+            office: 'cnipa',
+            types: { 'mechanical.structure': { lineWidthsMm: { outline: 0.6 } } },
+          },
+        },
+      })
+      const tool = createGenerateStructureFigureTool({
+        render: renderer.render,
+        enabled: true,
+        outputDir: dir,
+        cwd: dir,
+        resolveStyle: async () => style,
+      })
+      await tool.execute({ model_path: writeModel(dir, 'a.step'), persist_index: false }, exec)
+      expect(renderer.calls[0]?.strokeWidth).toBe(0.6)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

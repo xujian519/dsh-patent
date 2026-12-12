@@ -11,15 +11,16 @@ import { describe, expect, it } from 'vitest'
 
 const FIGURE_DIR = join(import.meta.dirname, '..', 'src', 'figure')
 
-/** 受守卫的模块：直绘图型布局、引线适配器与 SVG 外壳。 */
+/** 受守卫的模块：直绘图型布局、引线适配器与 SVG 外壳；实现下沉后必须指向 primitives。 */
 const GUARDED = [
-  'plot-diagram.ts',
-  'circuit-diagram.ts',
-  'sequence-diagram.ts',
-  'section-diagram.ts',
+  'primitives/plot-layout.ts',
+  'primitives/circuit-layout.ts',
+  'primitives/sequence-layout.ts',
+  'primitives/section-layout.ts',
+  'primitives/appearance-layout.ts',
   'leader-line.ts',
-  'vector-figure.ts',
-  'vector-view-name.ts',
+  'primitives/vector-figure.ts',
+  'primitives/vector-view-name.ts',
 ] as const
 
 /** 模块级数值常量声明。 */
@@ -31,6 +32,7 @@ const STYLE_NAME = /(FONT|STROKE_WIDTH|LINE_WIDTH|HATCH_ANGLE|HATCH_SPACING|LEAD
 /** 允许保留的数值常量；每项写明非体例用途。 */
 const ALLOWED: Readonly<Record<string, string>> = {
   MIN_STROKE_MM: 'GB/T 4457.4 规定的可印线宽下限，是外部标准而非本所可调样式',
+  MIN_HATCH_SPACING_MM: '剖面线间距的可印下限，是外部标准而非本所可调体例间距',
   BASELINE_FONT_SIZE: 'SVG 用户单位基线，用于把引线几何随图面 scale 归一；不是体例字号',
   FALLBACK_FONT_SIZE: 'Graphviz 未声明 font-size 时的用户单位兜底；不是体例字号',
 }
@@ -57,11 +59,18 @@ function violationsIn(file: string, text: string): Violation[] {
 }
 
 describe('体例单一源守卫', () => {
-  it('七个模块不再声明体例同义的可调数值常量', () => {
+  it('受守卫模块不再声明体例同义的可调数值常量', () => {
     const violations = GUARDED.flatMap(file =>
       violationsIn(file, readFileSync(join(FIGURE_DIR, file), 'utf8')),
     )
     expect(violations).toEqual([])
+  })
+
+  it('受守卫模块都是实现文件，不是只做转发的兼容入口', () => {
+    for (const file of GUARDED) {
+      const source = readFileSync(join(FIGURE_DIR, file), 'utf8')
+      expect(source, `${file} 只剩 export * 转发，守卫会失去覆盖`).not.toMatch(/^\s*export \* from /m)
+    }
   })
 
   it('守卫能识别新增的同义常量', () => {

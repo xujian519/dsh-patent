@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-12-fork-removes-todo-board-and-session-map.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-12-fork-removes-todo-board-and-session-map.md
+/agent-note-this-fork-removes-the-todo-board-and-the-synapse-session-map:
+  en: ae2803637b22bd23
+  zh: b5458767ccee812c
+/agent-note-this-fork-removes-the-todo-board-and-the-synapse-session-map/problem:
+  en: 0abeb8e7d18b3364
+  zh: 6b6a349e76bd3909
+/agent-note-this-fork-removes-the-todo-board-and-the-synapse-session-map/decision:
+  en: 9341c951473670b2
+  zh: c254d1caf17946f5
+/agent-note-this-fork-removes-the-todo-board-and-the-synapse-session-map/alternatives-considered:
+  en: 07baa2efab45aedb
+  zh: e36150ad867415c9
+/agent-note-this-fork-removes-the-todo-board-and-the-synapse-session-map/consequences:
+  en: 7ad3f02639c3b28a
+  zh: 3774fe8b6d74decd

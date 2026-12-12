@@ -31,7 +31,6 @@ Six packages play the web roles; the subsystem reference owns the exhaustive voc
 | [`web-deepseek-api/`](web-deepseek-api/README.md) | Searches and fetches pages through the DeepSeek Search and Fetch APIs | registers on `ctx.web` |
 | [`web-fetch-http/`](web-fetch-http/README.md) | Fetches HTTP(S) pages anonymously | registers on `ctx.web` |
 | [`tool-web/`](tool-web/README.md) | Exposes `web_search` and `web_fetch` to the model | registers on `ctx.tools` |
-| [`synapse/`](synapse/README.md) | Host half of the Synapse session map: the `/synapse` canvas page and the projection store behind it | consumes `ctx.webServer` |
 
 -----
 

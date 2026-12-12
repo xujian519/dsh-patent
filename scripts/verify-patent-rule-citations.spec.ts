@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { captureGateOutput } from './process-gate.fixture.ts'
 import { checkPackagedRuleCitations, exemptionProblems, main, suggestBasisKind } from './verify-patent-rule-citations.ts'
 
 describe('exemption register', () => {
@@ -52,15 +53,7 @@ describe('packaged rule citations', () => {
 })
 
 describe('verify-patent-rule-citations main', () => {
-  const originalExitCode = process.exitCode
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-
-  afterEach(() => {
-    process.exitCode = originalExitCode
-    errorSpy.mockClear()
-    logSpy.mockClear()
-  })
+  const { error: errorSpy } = captureGateOutput()
 
   /** Write a repository with one packaged rule and an empty exemption register. */
   const fixtureRoot = (basisKind: string | undefined): string => {

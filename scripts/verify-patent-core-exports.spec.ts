@@ -6,7 +6,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { captureGateOutput } from './process-gate.fixture.ts'
 import {
   PATENT_CORE_SPECIFIER,
   barrelViolations,
@@ -102,15 +103,7 @@ describe('barrelViolations', () => {
 })
 
 describe('verify-patent-core-exports main', () => {
-  const originalExitCode = process.exitCode
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-
-  afterEach(() => {
-    process.exitCode = originalExitCode
-    errorSpy.mockClear()
-    logSpy.mockClear()
-  })
+  const { error: errorSpy } = captureGateOutput()
 
   /** Write a minimal repository whose barrel exports one name and one consumer file imports or does not. */
   const fixtureRoot = (consumer: string): string => {

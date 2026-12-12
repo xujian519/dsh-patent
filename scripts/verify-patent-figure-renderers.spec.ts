@@ -7,7 +7,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { captureGateOutput } from './process-gate.fixture.ts'
 import {
   RENDERER_MODULES,
   discoverRendererModules,
@@ -167,15 +168,7 @@ describe('coordinate arithmetic', () => {
 })
 
 describe('verify-patent-figure-renderers main', () => {
-  const originalExitCode = process.exitCode
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-
-  afterEach(() => {
-    process.exitCode = originalExitCode
-    errorSpy.mockClear()
-    logSpy.mockClear()
-  })
+  const { error: errorSpy } = captureGateOutput()
 
   /** Write one file per registered renderer; `overrides` replaces a module's source. */
   const fixtureRoot = (overrides: Readonly<Record<string, string>> = {}): string => {

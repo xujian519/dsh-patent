@@ -648,6 +648,36 @@ async function selectPreviousClaimsRef(options: {
 }
 
 /**
+ * 上一轮交付物里没有可解析的修改后权项时,取案卷最近写入的 `oa_previous_claims` 制品。
+ *
+ * 答复链的 response-closeout 把每一轮在案权项写成下一轮可引用的制品,纯争辩的一轮同样
+ * 如此;由此「上一轮权项未变」作为事实传给下一轮,而不是让下一轮按「缺少上一轮交付物」
+ * 陈述。按索引写入顺序取最后一份,与该收口语义一致;零份时返回 `undefined` 由调用方回退。
+ *
+ * @param caseDir 当前轮次复制出的案卷目录。
+ * @param label 诊断标签。
+ * @returns 收口制品的精确 ref 与正文;没有制品时为 `undefined`。
+ */
+async function selectLatestPreviousClaims(
+  caseDir: string,
+  label: string,
+): Promise<{ ref: string; text: string } | undefined> {
+  let latest
+  try {
+    latest = (await listArtifacts(caseDir)).filter(entry => entry.name === 'oa_previous_claims').at(-1)
+  } catch (error: unknown) {
+    throw new Error(`${label}: 读取 ${caseDir}/artifacts 失败:${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (latest === undefined) return undefined
+  try {
+    const loaded = await getArtifact(caseDir, latest.ref)
+    return { ref: latest.ref, text: loaded.text }
+  } catch (error: unknown) {
+    throw new Error(`${label}: 读取上一轮收口制品 ${latest.ref} 失败:${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/**
  * 删除复制状态里本轮 manifest 的运行记录与回执,防止上一轮的 completed 记录冒充本轮。
  *
  * @param cwd 本轮复制出的 agent state。
@@ -1172,6 +1202,12 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
               label: executorLabel,
             })
             if (selected !== undefined) currentClaims = { ref: selected.ref, text: amended }
+          } else {
+            const carried = await selectLatestPreviousClaims(
+              join(agentStatePath, workflowFiles.round.caseDir),
+              executorLabel,
+            )
+            if (carried !== undefined) currentClaims = carried
           }
         }
         const previousDeliverable = isFirst ? undefined : PREVIOUS_DELIVERABLE_FILENAME

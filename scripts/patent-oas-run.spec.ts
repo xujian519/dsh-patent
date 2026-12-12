@@ -1018,6 +1018,26 @@ describe('工作流设置编排', () => {
     expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
   })
 
+  it('上一轮交付物没有修改后权项时,注入该轮收口的权项制品', async () => {
+    const original = '一种装置,包括壳体。'
+    const { record, calls } = await collectWorkflow({
+      deliverableForRound: round => round === 1 ? '本次未修改权利要求书,权利要求 1 全文见上。' : '第 2 轮答复',
+      claimsArtifactForRound: round => round === 1 ? original : undefined,
+    })
+    const ref = artifactRef('oa_previous_claims', original)
+    const runCase = first(record.cases)
+    expect(runCase.rounds?.[0]?.artifactsInjected).toBeUndefined()
+    expect(runCase.rounds?.[1]?.artifactsInjected).toEqual([{
+      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+      ref,
+      digest: ref.split('@')[1],
+    }])
+    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
+    expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
+    expect(executorPrompts[1]?.prompt).toContain(original)
+    expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
+  })
+
   it('清掉复制状态里的上一轮运行记录', async () => {
     await expect(collectWorkflow({ omitRunRecordRound: 2 }))
       .rejects.toThrow('下没有 "patent_oa_response_v1" 的工作流运行记录')

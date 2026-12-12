@@ -109,7 +109,7 @@ const DESCRIPTION = [
   '',
   '正式构建要求每个对象都有可重读的说明书证据；缺证据时拒绝，不退化成交付影子制品。原始 DOT 与内置模板没有 PDIR 求解器，正式构建同样拒绝。交付前仍需 record_figure_review 的 figure-delivery 审批；本工具只产生 artifact，不签发交付凭证。',
   '',
-  'panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 figN<suffix> 命名交付物与源文件，图 id 为 fig-N<suffix>；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。',
+  'panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 `figN<suffix>` 命名交付物与源文件，图 id 为 `fig-N<suffix>`；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。',
 ].join('\n')
 
 const PARAMETERS = {

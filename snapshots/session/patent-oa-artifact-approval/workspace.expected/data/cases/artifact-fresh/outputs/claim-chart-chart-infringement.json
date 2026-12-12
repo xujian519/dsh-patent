@@ -1,0 +1,273 @@
+{
+  "chartId": "chart-infringement",
+  "mode": "infringement",
+  "caseId": "artifact-fresh",
+  "elements": [
+    {
+      "id": "1a",
+      "claimNo": 1,
+      "text": "一种阀体伴热夹套结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "1b",
+      "claimNo": 1,
+      "text": "其特征在于",
+      "kind": "transitional"
+    },
+    {
+      "id": "1c",
+      "claimNo": 1,
+      "text": "包括阀体",
+      "kind": "limitation"
+    },
+    {
+      "id": "1d",
+      "claimNo": 1,
+      "text": "设置在阀体外侧的伴热夹套",
+      "kind": "limitation"
+    },
+    {
+      "id": "1e",
+      "claimNo": 1,
+      "text": "所述伴热夹套内设有螺旋形加热介质通道",
+      "kind": "limitation"
+    },
+    {
+      "id": "2a",
+      "claimNo": 2,
+      "text": "根据权利要求 1 所述的结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "2b",
+      "claimNo": 2,
+      "text": "其特征在于",
+      "kind": "transitional"
+    },
+    {
+      "id": "2c",
+      "claimNo": 2,
+      "text": "所述伴热夹套的材质为不锈钢",
+      "kind": "limitation"
+    },
+    {
+      "id": "3a",
+      "claimNo": 3,
+      "text": "根据权利要求 1 所述的结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "3b",
+      "claimNo": 3,
+      "text": "其特征在于",
+      "kind": "transitional"
+    },
+    {
+      "id": "3c",
+      "claimNo": 3,
+      "text": "所述伴热夹套与阀体之间设有适当间隙",
+      "kind": "limitation"
+    }
+  ],
+  "claimNos": [
+    1,
+    2,
+    3
+  ],
+  "claims": [
+    {
+      "claimNo": 1,
+      "claimType": "independent",
+      "refersTo": []
+    },
+    {
+      "claimNo": 2,
+      "claimType": "dependent",
+      "refersTo": [
+        1
+      ]
+    },
+    {
+      "claimNo": 3,
+      "claimType": "dependent",
+      "refersTo": [
+        1
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "id": "P1",
+      "kind": "accused-product",
+      "title": "被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）"
+    }
+  ],
+  "rows": [
+    {
+      "elementId": "1a",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1b",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "1c",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "needs-evidence",
+      "state": "needs-evidence",
+      "verified": false
+    },
+    {
+      "elementId": "1d",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "partial",
+      "state": "partial",
+      "verified": false
+    },
+    {
+      "elementId": "1e",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "2a",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "2b",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "2c",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "3a",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "3b",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "3c",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "partial",
+      "state": "partial",
+      "verified": false
+    }
+  ],
+  "gaps": [
+    {
+      "elementId": "1b",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 1b 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    },
+    {
+      "elementId": "2a",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 2a 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    },
+    {
+      "elementId": "2b",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 2b 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    },
+    {
+      "elementId": "2c",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 2c 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    },
+    {
+      "elementId": "3a",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 3a 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    },
+    {
+      "elementId": "3b",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 3b 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    },
+    {
+      "elementId": "1c",
+      "targetId": "P1",
+      "kind": "needs-evidence",
+      "reason": "要素 1c 在 P1 上证据不足",
+      "suggestion": "证据固化（全文引用/附图标记）"
+    },
+    {
+      "elementId": "1d",
+      "targetId": "P1",
+      "kind": "partial",
+      "reason": "要素 1d 在 P1 上仅部分公开",
+      "suggestion": "补充公开部分的精确定位（pin-cite）"
+    },
+    {
+      "elementId": "3c",
+      "targetId": "P1",
+      "kind": "partial",
+      "reason": "要素 3c 在 P1 上仅部分公开",
+      "suggestion": "补充公开部分的精确定位（pin-cite）"
+    }
+  ],
+  "draftNotice": "本表为分析草稿，供代理人与律师核验使用，不构成正式法律意见或诉讼主张。每一行映射均须对照源文件人工复核。"
+}

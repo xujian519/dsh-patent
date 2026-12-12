@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for ADR-003-artifact-receipt-sidecar.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-003-artifact-receipt-sidecar.md
+/adr-003-artifact-receipt-sidecar:
+  en: 36b1ea754b72dfc1
+  zh: 8e186609021100ff
+/adr-003-artifact-receipt-sidecar/summary:
+  en: 525cb5f3aea55af8
+  zh: 3dcbdad51a98765e
+/adr-003-artifact-receipt-sidecar/context:
+  en: 488d4505cb999807
+  zh: 86b12e99eaa878e3
+/adr-003-artifact-receipt-sidecar/decision:
+  en: cf657184dc72b7d2
+  zh: 352ec90feb031dee
+/adr-003-artifact-receipt-sidecar/consequences:
+  en: ef25d23d7fa0bc0f
+  zh: 4658134c3e15e945
+/adr-003-artifact-receipt-sidecar/out-of-scope:
+  en: 8fab693ae8ea7fc4
+  zh: 5b7c6cb713a145f0
+/adr-003-artifact-receipt-sidecar/leftover-risks:
+  en: 2055f18c188bfdd2
+  zh: 5b61bce008a66411

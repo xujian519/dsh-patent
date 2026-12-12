@@ -1,0 +1,292 @@
+{
+  "chartId": "chart-infringement",
+  "mode": "infringement",
+  "caseId": "artifact-resume",
+  "elements": [
+    {
+      "id": "1a",
+      "claimNo": 1,
+      "text": "一种阀体伴热夹套结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "1b",
+      "claimNo": 1,
+      "text": "其特征在于，包括",
+      "kind": "transitional"
+    },
+    {
+      "id": "1c",
+      "claimNo": 1,
+      "text": "阀体",
+      "kind": "limitation"
+    },
+    {
+      "id": "1d",
+      "claimNo": 1,
+      "text": "伴热夹套",
+      "kind": "limitation"
+    },
+    {
+      "id": "1e",
+      "claimNo": 1,
+      "text": "设置在阀体外侧",
+      "kind": "limitation"
+    },
+    {
+      "id": "1f",
+      "claimNo": 1,
+      "text": "所述伴热夹套内设有",
+      "kind": "limitation"
+    },
+    {
+      "id": "1g",
+      "claimNo": 1,
+      "text": "螺旋形",
+      "kind": "limitation"
+    },
+    {
+      "id": "1h",
+      "claimNo": 1,
+      "text": "加热介质通道",
+      "kind": "limitation"
+    },
+    {
+      "id": "2a",
+      "claimNo": 2,
+      "text": "根据权利要求 1 所述的结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "2b",
+      "claimNo": 2,
+      "text": "其特征在于",
+      "kind": "transitional"
+    },
+    {
+      "id": "2c",
+      "claimNo": 2,
+      "text": "所述伴热夹套",
+      "kind": "limitation"
+    },
+    {
+      "id": "2d",
+      "claimNo": 2,
+      "text": "材质为不锈钢",
+      "kind": "limitation"
+    },
+    {
+      "id": "3a",
+      "claimNo": 3,
+      "text": "根据权利要求 1 所述的结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "3b",
+      "claimNo": 3,
+      "text": "其特征在于",
+      "kind": "transitional"
+    },
+    {
+      "id": "3c",
+      "claimNo": 3,
+      "text": "所述伴热夹套与阀体之间",
+      "kind": "limitation"
+    },
+    {
+      "id": "3d",
+      "claimNo": 3,
+      "text": "设有适当间隙",
+      "kind": "limitation"
+    }
+  ],
+  "claimNos": [
+    1,
+    2,
+    3
+  ],
+  "claims": [
+    {
+      "claimNo": 1,
+      "claimType": "independent",
+      "refersTo": []
+    },
+    {
+      "claimNo": 2,
+      "claimType": "dependent",
+      "refersTo": [
+        1
+      ]
+    },
+    {
+      "claimNo": 3,
+      "claimType": "dependent",
+      "refersTo": [
+        1
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "id": "P1",
+      "kind": "accused-product",
+      "title": "被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）"
+    }
+  ],
+  "rows": [
+    {
+      "elementId": "1a",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1b",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1c",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1d",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1e",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1f",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1g",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1h",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "2a",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "2b",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "2c",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "2d",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
+      "verified": false
+    },
+    {
+      "elementId": "3a",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "3b",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "3c",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "3d",
+      "targetId": "P1",
+      "quote": "",
+      "pinCite": "",
+      "mapping": "literal-construction-dependent",
+      "state": "literal-construction-dependent",
+      "verified": false
+    }
+  ],
+  "gaps": [
+    {
+      "elementId": "2d",
+      "targetId": "P1",
+      "kind": "not-found",
+      "reason": "要素 2d 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
+    }
+  ],
+  "draftNotice": "本表为分析草稿，供代理人与律师核验使用，不构成正式法律意见或诉讼主张。每一行映射均须对照源文件人工复核。"
+}

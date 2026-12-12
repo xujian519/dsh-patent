@@ -130,7 +130,10 @@ export async function resolveWorkflowArtifactInputs(
       throw invalid(`artifacts[${index}] 的 name "${name}" 与 ref "${ref}" 的制品名 "${parsed.name}" 不一致。`)
     }
     const stateKeys = ARTIFACT_STATE_KEYS[parsed.name]
+    // An explicit claims argument is authoritative, so a shared `claims` key is
+    // not injected by either artifact and cannot contend for ownership.
     for (const stateKey of stateKeys) {
+      if (stateKey === 'claims' && options.claimsProvided) continue
       const owner = stateOwners.get(stateKey)
       if (owner !== undefined) {
         throw invalid(`artifacts[${index}] 的 "${parsed.name}" 与 "${owner}" 都映射到 state 键 "${stateKey}"；同一 run 内只能提供其中一个。`)

@@ -66,6 +66,7 @@ import { loggedToolModel } from './internal/model-call-log.ts'
 import {
   buildWorkflowProvider,
   buildWorkflowRunContext,
+  type ArtifactResolutionReceipt,
   type SearchCoverageOptions,
   type SpecificationRunOptions,
   createChainStageExecutor,
@@ -344,7 +345,7 @@ const DESCRIPTION = [
   'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
   'Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
   'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
-  'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected together with approveStageIds because resume backfill and explicit injection would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
+  'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
 /** Rule-gate status from the structured `rule_gate` state entry. */
@@ -531,7 +532,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       },
       artifacts: {
         type: 'array',
-        description: 'Previous-round named artifacts to inject, each `{ name, ref }`. `ref` is `<name>@<12-hex sha256 digest>` from `<caseDir>/artifacts/`. Requires caseId; duplicate names and two names mapping to the same state key are rejected; a missing ref or a digest mismatch fails the call instead of falling back to the newest version; refused together with approveStageIds because resume backfill would contend for the same state keys. `claims_draft` maps to `claims`; `oa_previous_claims` supplies `previous_claims` and, without an explicit `claims` argument, also `claims`. Manifest path only.',
+        description: 'Previous-round named artifacts to inject, each `{ name, ref }`. `ref` is `<name>@<12-hex sha256 digest>` from `<caseDir>/artifacts/`. Requires caseId; duplicate names and two names mapping to the same state key are rejected; a missing ref or a digest mismatch fails the call instead of falling back to the newest version; refused only when the run actually resumes from a saved recovery point, while a fresh run accepts both. An artifact fully overridden by an explicit `claims` writes no state key and does not block a resume. In an `oa_response` manifest, `oa_previous_claims` requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` and, without an explicit `claims` argument, also `claims`. Manifest path only.',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -740,16 +741,18 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
             { tool: 'patent_workflow_run' },
           )
         }
-        if (input.approveStageIds !== undefined && input.approveStageIds.length > 0) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: artifacts 与 approveStageIds 不能同时使用；续跑会从已保存的中断记录补采阶段产出，显式注入会与补采争同一批 state 键。去掉其中一项后重试。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
         resolvedArtifacts = await resolveWorkflowArtifactInputs(resolveCaseDir(input.caseId, cwd, deps.workRoot), artifactInputs, {
           claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
         })
+        if (manifest.caseType === 'oa_response'
+          && resolvedArtifacts.resolved.some(artifact => artifact.name === 'oa_previous_claims')
+          && (input.claims === undefined || input.claims.trim().length === 0)) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: 答复轮注入 oa_previous_claims 时必须同时传本轮 claims；否则该制品会同时填 previous_claims 与 claims，形成自身与自身的 diff。补上 claims，或去掉 oa_previous_claims。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
       }
       // Input parsing happens here, not inside the run: malformed arguments must
       // fail the call, never register a job that then reports its own failure.
@@ -921,12 +924,7 @@ function compileRunPlan(
 }
 
 /** Artifact receipts rendered into one model-facing line. */
-type ArtifactReceipts = {
-  /** Resolved references, in input order. */
-  resolved: readonly { name: string; digest: string; stageId: string }[]
-  /** Artifacts skipped because explicit claims won. */
-  overridden: readonly { name: string; digest: string }[]
-}
+type ArtifactReceipts = ArtifactResolutionReceipt
 
 /** Render the artifact resolution receipt as one model-facing line. */
 function artifactReceiptNote(receipts: ArtifactReceipts): string {
@@ -1000,6 +998,9 @@ async function runManifest(
       ? { approvalGrants: input.approveStageIds }
       : {}),
     ...(input.resumePaused === true ? { resumePaused: true } : {}),
+    // Only actual state writes contend with resume backfill; an artifact fully
+    // overridden by an explicit claims argument does not.
+    artifactInjection: run.artifacts !== undefined && Object.keys(run.artifacts.state).length > 0,
     ...(plan?.selection.applied === true ? { planId: plan.selection.planId } : {}),
     ...(workflow !== undefined
       ? {
@@ -1010,7 +1011,7 @@ async function runManifest(
   })
 
   const persistNote = persistTarget
-    ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection)
+    ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection, run.artifacts)
     : '持久化: 未启用（未提供 caseId）'
   const wantsResume = input.resumePaused === true
     || (input.approveStageIds !== undefined && input.approveStageIds.length > 0)

@@ -9,6 +9,19 @@
 import type { AdversaryOfficeAction, AdversaryPlanEntry } from './types.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 
+/** 对立审查员可见材料的来源标签。 */
+export type AdversaryMaterialLabel = '原申请说明书' | '说明书文本(版本未核验)' | '任务材料'
+
+/** 提供给对立审查员的材料及其来源;标签只出现在指令区。 */
+export interface AdversaryMaterial {
+  /** 来源标签。 */
+  label: AdversaryMaterialLabel
+  /** 材料正文。 */
+  text: string
+  /** 是否因长度上限被截断。 */
+  truncated: boolean
+}
+
 /**
  * 构建对手模型提示词。
  *
@@ -19,6 +32,7 @@ import { dataBlock } from '../prompt-hygiene.ts'
  * @param claimsText - 权利要求书正文。
  * @param responsePlan - 答复计划条目列表。
  * @param responsePlanSummary - 答复计划摘要（可选）。
+ * @param material - 带来源标签的说明书或任务材料（可选）。
  * @returns 隔离后的完整提示词。
  */
 export function buildAdversaryPrompt(
@@ -26,6 +40,7 @@ export function buildAdversaryPrompt(
   claimsText: string,
   responsePlan: AdversaryPlanEntry[] | undefined,
   responsePlanSummary?: string,
+  material?: AdversaryMaterial,
 ): string {
   const lines: string[] = [
     '你是一位严格的专利审查员，请从对立视角评估以下意见陈述书答复计划的薄弱环节。',
@@ -67,7 +82,47 @@ export function buildAdversaryPrompt(
     lines.push(dataBlock(responsePlanSummary))
   }
 
+  if (material !== undefined) {
+    lines.push('')
+    lines.push(`【材料：${material.label}】`)
+    lines.push(dataBlock(material.text))
+    lines.push('')
+    lines.push('材料限制：以上材料按其来源标签使用；标注“版本未核验”或“任务材料”时，只能陈述该文本自身记载的内容，不得据此断言原申请文件的范围、修改是否超范围或说明书是否充分公开。')
+    if (material.truncated) {
+      lines.push('材料超过长度上限，已按段落边界截断；未提供的部分视为未提供，不得补全或推测。')
+    }
+  }
+
   return lines.join('\n')
+}
+
+/**
+ * 按段落边界把材料截到字符上限。
+ *
+ * 优先保留完整段落;第一段本身超限时退化为按字符截断,否则上限无法满足。
+ *
+ * @param text - 材料正文。
+ * @param limit - 字符上限。
+ * @returns 截断后的正文与是否发生截断。
+ */
+export function truncateMaterialByParagraph(text: string, limit: number): { text: string; truncated: boolean } {
+  if (text.length <= limit) return { text, truncated: false }
+  const kept: string[] = []
+  let length = 0
+  for (const paragraph of text.split(/\n\s*\n/u)) {
+    if (kept.length === 0) {
+      // 第一段本身超限时按字符截断:段落边界保不住,上限仍要满足。
+      if (paragraph.length > limit) return { text: paragraph.slice(0, limit), truncated: true }
+      kept.push(paragraph)
+      length = paragraph.length
+      continue
+    }
+    const addition = paragraph.length + 2
+    if (length + addition > limit) break
+    kept.push(paragraph)
+    length += addition
+  }
+  return { text: kept.join('\n\n'), truncated: true }
 }
 
 /**

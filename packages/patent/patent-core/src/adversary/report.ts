@@ -6,6 +6,7 @@
  */
 
 import type { AdversaryDispute, AdversaryReport } from './types.ts'
+import type { AdversaryMaterialLabel } from './prompt.ts'
 import { computeOverallConfidence } from './divergence.ts'
 
 /**
@@ -35,10 +36,17 @@ export function buildAdversaryReport(disputes: AdversaryDispute[], summary: stri
 /**
  * 渲染对抗式检验报告为可读文本。
  *
+ * 材料来源行由本函数确定性写出：报告正文出自模型，材料范围却必须是可核对的事实——
+ * 「任务材料」不能读成原申请文件的范围结论，截断过的材料也不能当成全文。
+ *
  * @param report - 结构化报告。
+ * @param material - 该次评估实际看到的材料来源；模型不可用时省略。
  * @returns 面向人工复核的文本报告。
  */
-export function renderAdversaryReport(report: AdversaryReport): string {
+export function renderAdversaryReport(
+  report: AdversaryReport,
+  material?: { label: AdversaryMaterialLabel; truncated: boolean },
+): string {
   const lines: string[] = []
 
   // 标题行
@@ -48,6 +56,10 @@ export function renderAdversaryReport(report: AdversaryReport): string {
     `未验证 ${report.unverified.length}）`,
   )
   lines.push(`整体置信度：${(report.overallConfidence * 100).toFixed(1)}%`)
+  if (material !== undefined) {
+    const scope = material.label === '任务材料' ? '任务材料（不能据此确定原申请文件的范围）' : material.label
+    lines.push(`材料来源：${scope}${material.truncated ? '；超过长度上限，已按段落截断' : ''}`)
+  }
 
   // 摘要
   if (report.summary.trim().length > 0) {

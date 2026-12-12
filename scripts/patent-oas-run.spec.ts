@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { OA_RESPONSE_DRAFT_BUDGET, builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
+import { artifactRef, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { MATTER_LOG_FILE, renderMatterEntry } from '@deepseek-ai/dsh-patent-tools'
 import {
   GATE_FILE,
@@ -695,6 +696,24 @@ describe('多轮编排', () => {
     expect(validateRunRecord(record, space, gold, 'collected')).toEqual([])
   })
 
+  it('法条引用覆盖随记录落盘:第 1 轮断言 A22.3 且答复点名时 coverage 为 1', async () => {
+    const { record } = await collect({ deliverableFor: () => '依据专利法第二十二条第三款,权利要求 1 具备创造性。' })
+    const oaAnswer = record.cases.find(entry => entry.caseId === 'oa-answer')
+    expect(oaAnswer?.rounds?.[0]?.statutes?.[0]).toEqual({
+      asserted: ['A22.3'],
+      cited: ['A22.3'],
+      coverage: 1,
+      precision: 1,
+      missing: [],
+      unasserted: [],
+      unrecognized: [],
+      unverifiedGrounds: [],
+      assessed: true,
+    })
+    expect(oaAnswer?.rounds?.[0]?.statutes).toHaveLength(1)
+    expect(validateRunRecord(record, space, gold, 'collected')).toEqual([])
+  })
+
   it('多轮记录保留逐轮逐次分数', async () => {
     const { record } = await collect({
       runsPerCase: 2,
@@ -735,6 +754,16 @@ describe('工作流设置编排', () => {
   interface WorkflowStubOptions extends StubOptions {
     /** 不写工作流运行记录,模拟执行者没有调 `patent_workflow_run`。 */
     omitRunRecord?: boolean
+    /** 只跳过指定轮次的运行记录,用于验证复制状态里的上一轮记录不会被冒充。 */
+    omitRunRecordRound?: number
+    /** 按轮次给出交付物正文。 */
+    deliverableForRound?: (round: number) => string
+    /** 在该轮写出 `oa_previous_claims` 制品,供下一轮精确 ref 选择使用。 */
+    previousClaimsTexts?: readonly string[]
+    /** 按轮次写出收口制品,模拟本轮显式 claims 被写回下一轮可引用的 `oa_previous_claims`。 */
+    claimsArtifactForRound?: (round: number) => string | undefined
+    /** 覆盖注入回执 sidecar 的正文,用于损坏与身份不符路径。 */
+    receiptText?: string
     /** 不写审计日志,模拟执行者跳过留档。 */
     omitMatterLog?: boolean
     /** 留档登记的产物路径与本轮交付物无关,模拟取代链认不出本轮。 */
@@ -760,13 +789,16 @@ describe('工作流设置编排', () => {
       const caseId = pinned(prompt, /caseId 传 "([^"]+)"/u, 'caseId')
       const caseDir = pinned(prompt, /case_dir 传 "([^"]+)"/u, 'case_dir')
       const deliverablePath = pinned(prompt, /工作目录的 (\S+?\.md)/u, '交付物路径')
+      const roundMatch = /-r(\d+)\.md/u.exec(deliverablePath)
+      const round = roundMatch?.[1] === undefined ? 1 : Number(roundMatch[1])
       const artifact = pinned(prompt, /artifacts 传 \["([^"]+)"\]/u, 'artifacts')
       const superseded = options.withoutSupersede === true
         ? undefined
         : /supersedes 传 \["([^"]+)"\]/u.exec(prompt)?.[1]
-      if (options.omitRunRecord !== true) {
+      const runId = `${caseId}__${manifestId}`
+      if (options.omitRunRecord !== true && options.omitRunRecordRound !== round) {
         mkdirSync(join(invocation.cwd, caseDir, 'workflow-runs'), { recursive: true })
-        writeFileSync(join(invocation.cwd, caseDir, 'workflow-runs', `${caseId}__${manifestId}.json`), JSON.stringify({
+        writeFileSync(join(invocation.cwd, caseDir, 'workflow-runs', `${runId}.json`), JSON.stringify({
           manifestId,
           caseType: 'oa_response',
           completed: options.completed ?? true,
@@ -775,9 +807,51 @@ describe('工作流设置编排', () => {
           summary: `工作流 ${manifestId}: 13/13 阶段完成`,
           ...options.interruptedStage === undefined ? {} : { interrupted: { stageId: options.interruptedStage, message: '等待人工确认' } },
         }), 'utf8')
+        const injectedRef = /artifacts 传为 \[\{"name":"oa_previous_claims","ref":"([^"]+)"\}\]/u.exec(prompt)?.[1]
+        if (injectedRef !== undefined) {
+          const receiptsDir = join(invocation.cwd, caseDir, 'workflow-runs', 'receipts')
+          mkdirSync(receiptsDir, { recursive: true })
+          writeFileSync(join(receiptsDir, `${runId}.json`), options.receiptText ?? JSON.stringify({
+            version: 1,
+            runId,
+            manifestId,
+            resolved: [{
+              name: 'oa_previous_claims',
+              ref: injectedRef,
+              digest: injectedRef.split('@')[1],
+              stageId: 'draft_claims',
+            }],
+            overridden: [],
+          }), 'utf8')
+        }
+      }
+      if (round === 1 && options.previousClaimsTexts !== undefined) {
+        for (const text of options.previousClaimsTexts) {
+          await putArtifact(join(invocation.cwd, caseDir), {
+            name: 'oa_previous_claims',
+            text,
+            stageId: 'draft_claims',
+            manifestId,
+            runId,
+          })
+        }
+      }
+      const closedOut = options.claimsArtifactForRound?.(round)
+      if (closedOut !== undefined) {
+        await putArtifact(join(invocation.cwd, caseDir), {
+          name: 'oa_previous_claims',
+          text: closedOut,
+          stageId: 'response-closeout',
+          manifestId,
+          runId,
+        })
       }
       mkdirSync(join(invocation.cwd, dirname(deliverablePath)), { recursive: true })
-      writeFileSync(join(invocation.cwd, deliverablePath), options.deliverable ?? '工作流答复正文', 'utf8')
+      writeFileSync(
+        join(invocation.cwd, deliverablePath),
+        options.deliverableForRound?.(round) ?? options.deliverable ?? '工作流答复正文',
+        'utf8',
+      )
       if (options.omitMatterLog === true) return usage
       const logPath = join(invocation.cwd, caseDir, MATTER_LOG_FILE)
       // 第 2 轮的目录是第 1 轮的副本,日志已在;这里按 `matter_log_append` 的文法只追加,不改写既有行。
@@ -796,7 +870,9 @@ describe('工作流设置编排', () => {
   }
 
   /** 用工作流桩接缝采集一次 oa-answer。 */
-  async function collectWorkflow(options: WorkflowStubOptions & { runsPerCase?: number } = {}): Promise<{
+  async function collectWorkflow(
+    options: WorkflowStubOptions & { runsPerCase?: number; goldCases?: readonly GoldCase[] } = {},
+  ): Promise<{
     record: Awaited<ReturnType<typeof collectRunRecord>>
     calls: AgentInvocation[]
     workDir: string
@@ -805,7 +881,7 @@ describe('工作流设置编排', () => {
     const workDir = scratch('workflow-work')
     const record = await collectRunRecord({
       space,
-      gold,
+      gold: options.goldCases ?? gold,
       agentStateDir: join(exampleDir, 'patent-state'),
       workDir,
       runAgents,
@@ -902,6 +978,140 @@ describe('工作流设置编排', () => {
     expect(prompt).toContain('从上面这段任务文本里逐字摘录权利要求正文')
     expect(prompt).not.toContain('上一轮交付物')
     expect(prompt).not.toContain('supersedes')
+  })
+
+  it('有精确 ref 时提示词同时要求注入制品与显式 claims', () => {
+    const ref = 'oa_previous_claims@0123456789ab'
+    const prompt = workflowExecutorPrompt({
+      agentStatePath: '/tmp/agent-state',
+      statement: '审查意见正文',
+      plan: { manifestId: 'patent_oa_response_v1', stages: [], artifact: 'oa-response', deliverableStages: ['draft'], approvalStages: [] },
+      round: workflowRound('oa-answer', 1, 2, 'oa-response'),
+      roundNumber: 2,
+      previousArtifact: 'outputs/oa-response-r1.md',
+      previousClaims: { ref, text: '1. 一种装置，包括壳体。' },
+    })
+    expect(prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
+    expect(prompt).toContain('1. 一种装置，包括壳体。')
+    expect(prompt).toContain('逐字,不得省略')
+    expect(prompt).not.toContain('上一轮交付物给了修改后的权利要求就逐字摘录')
+  })
+
+  it('二轮按上一轮制品精确 ref 注入,并记录真实注入回执', async () => {
+    const previous = '1. 一种装置，包括壳体。'
+    const amended = '**权利要求全文**\n1. 一种装置，包括壳体和散热孔。'
+    const { record, calls } = await collectWorkflow({
+      previousClaimsTexts: [previous],
+      deliverableForRound: round => round === 1 ? amended : '第 2 轮答复',
+    })
+    const ref = artifactRef('oa_previous_claims', previous)
+    const runCase = first(record.cases)
+    expect(runCase.rounds?.[0]?.artifactsInjected).toBeUndefined()
+    expect(runCase.rounds?.[1]?.artifactsInjected).toEqual([{
+      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+      ref,
+      digest: ref.split('@')[1],
+    }])
+    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
+    expect(executorPrompts[1]?.prompt).toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${ref}"}]`)
+    expect(executorPrompts[1]?.prompt).toContain('1. 一种装置，包括壳体和散热孔。')
+    expect(validateRunRecord(record, space, oaAnswerGold, 'collected')).toEqual([])
+  })
+
+  it('清掉复制状态里的上一轮运行记录', async () => {
+    await expect(collectWorkflow({ omitRunRecordRound: 2 }))
+      .rejects.toThrow('下没有 "patent_oa_response_v1" 的工作流运行记录')
+  })
+
+  it('上一轮 claimsText 未知且有多份制品时失败,不猜', async () => {
+    await expect(collectWorkflow({
+      previousClaimsTexts: ['1. 甲。', '1. 乙。'],
+      deliverableForRound: round => round === 1 ? '**权利要求全文**\n1. 第 2 版权项。' : '第 2 轮答复',
+    })).rejects.toThrow('有 2 份 oa_previous_claims')
+  })
+
+  it('三轮按上一轮 claimsText 的精确 ref 注入,不误取更早的制品', async () => {
+    const original = '1. 一种装置，包括壳体。'
+    const firstAmended = '1. 一种装置，包括壳体和散热孔。'
+    const secondAmended = '1. 一种装置，包括壳体、散热孔和风扇。'
+    const threeRound = structuredClone(gold)
+    const caseGold = first(threeRound.filter(entry => entry.caseId === 'oa-answer'))
+    caseGold.rounds = [...(caseGold.rounds ?? []), { round: 3, statement: '第三次审查意见:权利要求仍不清楚。' }]
+    const { record, calls } = await collectWorkflow({
+      goldCases: threeRound,
+      previousClaimsTexts: [original],
+      claimsArtifactForRound: round => round === 2 ? firstAmended : undefined,
+      deliverableForRound: round => round === 1
+        ? `**权利要求全文**\n${firstAmended}`
+        : round === 2 ? `**权利要求全文**\n${secondAmended}` : '第 3 轮答复',
+    })
+    const runCase = first(record.cases)
+    const rounds = runCase.rounds ?? []
+    expect(rounds.map(entry => entry.artifactsInjected?.[0]?.ref)).toEqual([
+      undefined,
+      artifactRef('oa_previous_claims', original),
+      artifactRef('oa_previous_claims', firstAmended),
+    ])
+    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
+    expect(executorPrompts[2]?.prompt)
+      .toContain(`artifacts 传为 [{"name":"oa_previous_claims","ref":"${artifactRef('oa_previous_claims', firstAmended)}"}]`)
+    expect(executorPrompts[2]?.prompt).toContain(secondAmended)
+    expect(validateRunRecord(record, space, threeRound, 'collected')).toEqual([])
+  })
+
+  it('多次运行时同一注入制品只记一条,门禁不因跨 run 重复拒绝', async () => {
+    const previous = '1. 一种装置，包括壳体。'
+    const { record } = await collectWorkflow({
+      runsPerCase: 2,
+      previousClaimsTexts: [previous],
+      deliverableForRound: round => round === 1 ? '**权利要求全文**\n1. 一种装置，包括壳体和散热孔。' : '第 2 轮答复',
+    })
+    const ref = artifactRef('oa_previous_claims', previous)
+    expect(first(record.cases).rounds?.[1]?.artifactsInjected).toEqual([{
+      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+      ref,
+      digest: ref.split('@')[1],
+    }])
+    expect(validateRunRecord(record, space, gold, 'collected')).toEqual([])
+  })
+
+  it('没有上一轮制品时回退纯文本,不请求注入', async () => {
+    const { record, calls } = await collectWorkflow()
+    const executorPrompts = calls.filter(call => call.label.includes('oa-answer') && call.label.includes('执行者'))
+    expect(executorPrompts[1]?.prompt).not.toContain('artifacts 传为')
+    expect(first(record.cases).rounds?.[1]?.artifactsInjected).toBeUndefined()
+  })
+
+  it('注入回执损坏、身份不符或摘要不符时失败', async () => {
+    const previous = '1. 一种装置，包括壳体。'
+    const amended = '**权利要求全文**\n1. 一种装置，包括壳体和散热孔。'
+    const options = {
+      previousClaimsTexts: [previous],
+      deliverableForRound: (round: number) => round === 1 ? amended : '第 2 轮答复',
+    }
+    await expect(collectWorkflow({ ...options, receiptText: '{' }))
+      .rejects.toThrow('不是合法 JSON')
+    await expect(collectWorkflow({
+      ...options,
+      receiptText: JSON.stringify({
+        version: 1,
+        runId: '别的运行',
+        manifestId: 'patent_oa_response_v1',
+        resolved: [],
+        overridden: [],
+      }),
+    })).rejects.toThrow('runId 与运行记录文件名主干')
+    const ref = artifactRef('oa_previous_claims', previous)
+    await expect(collectWorkflow({
+      ...options,
+      receiptText: JSON.stringify({
+        version: 1,
+        runId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+        manifestId: 'patent_oa_response_v1',
+        resolved: [{ name: 'oa_previous_claims', ref, digest: 'ffffffffffff', stageId: 'draft_claims' }],
+        overridden: [],
+      }),
+    })).rejects.toThrow('与 ref 的 digest 不一致')
   })
 
   it('逐轮权项版本从审计日志复算,记录被门禁接受', async () => {

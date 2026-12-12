@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { AmendmentBasisHandler, amendmentBasisAtom, extractClaimsSection } from '../src/atoms/handlers/builtin/amendment-basis.ts'
+import {
+  AmendmentBasisHandler,
+  amendmentBasisAtom,
+  extractClaimsSection,
+} from '../src/atoms/handlers/builtin/amendment-basis.ts'
 import type { AmendmentBasisViolation } from '../src/atoms/handlers/builtin/amendment-basis.ts'
+import {
+  extractClaimsSection as exportedExtractClaimsSection,
+  parseClaimDocument,
+} from '@deepseek-ai/dsh-patent-core'
 
 const handler = new AmendmentBasisHandler()
 
@@ -436,5 +444,36 @@ describe('amendment-basis atom', () => {
       },
     })
     expect(out.amendment_basis_report).toContain('是否可直接、毫无疑义地确定仍需人工复核')
+  })
+})
+
+describe('extractClaimsSection', () => {
+  it('从包入口导出同一个函数', () => {
+    expect(exportedExtractClaimsSection).toBe(extractClaimsSection)
+  })
+
+  it('从已录答复格式的“本次修改”节取出权项段', () => {
+    const text = [
+      '二、本次修改',
+      '**修改对照表**',
+      '| 权项 | 修改前 | 修改后 |',
+      '**权利要求全文**',
+      '1. 一种装置，包括壳体。',
+      '2. 根据权利要求 1 所述的装置，其特征在于，所述壳体上设置有散热孔。',
+      '',
+      '三、本案事实',
+      'F1 本案事实。',
+    ].join('\n')
+    const section = extractClaimsSection(text)
+    expect(section).toBe(
+      '1. 一种装置，包括壳体。\n2. 根据权利要求 1 所述的装置，其特征在于，所述壳体上设置有散热孔。',
+    )
+    expect(parseClaimDocument(section ?? '').claims).toHaveLength(2)
+  })
+
+  it('标题后只有表格时，提取结果不能通过权项解析', () => {
+    const section = extractClaimsSection('修改后权利要求书：\n| 权项 | 修改前 | 修改后 |')
+    expect(section).toBe('| 权项 | 修改前 | 修改后 |')
+    expect(parseClaimDocument(section ?? '').claims).toHaveLength(0)
   })
 })

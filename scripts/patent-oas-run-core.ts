@@ -38,10 +38,23 @@
 import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
 import { access, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
-import { CASE_OUTPUTS_REL, CASE_ROOT_REL, caseOutputsDir, caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core'
+import {
+  CASE_OUTPUTS_REL,
+  CASE_ROOT_REL,
+  caseOutputsDir,
+  caseWorkflowRunsDir,
+  extractClaimsSection,
+  parseClaimDocument,
+} from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
+import {
+  artifactRef,
+  getArtifact,
+  listArtifacts,
+  parseArtifactRef,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { MATTER_LOG_FILE, parseMatterEntries } from '@deepseek-ai/dsh-patent-tools'
 import {
   PATENT_OAS_EXAMPLE_DIR,
@@ -54,6 +67,7 @@ import {
   type GoldCase,
   type ProblemSpace,
   type RetrievalSetting,
+  type RoundArtifactInjection,
   type RubricDimension,
   type RunCase,
   type RunDimension,
@@ -63,6 +77,7 @@ import {
   type WorkflowDeliverable,
 } from './patent-oas-gate-core.ts'
 import { budgetOf, observeConcision, type ConcisionObservation } from './patent-oas-concision.ts'
+import { observeStatutes, roundOfficeActionText, type StatuteObservation } from './patent-oas-statutes.ts'
 import { evaluationDigest, fillEvaluatorPrompt } from './patent-oas-protocol.ts'
 
 /** 执行者写出的交付物文件名,相对于该次调用的工作目录。 */
@@ -306,6 +321,17 @@ function isString(value: string | undefined): value is string {
 }
 
 /**
+ * 读取一个非空字符串。
+ * @param value 原始值。
+ * @param where 诊断位置。
+ * @returns 原字符串。
+ */
+function readNonEmptyString(value: unknown, where: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) throw new Error(`${where} 必须是非空字符串`)
+  return value
+}
+
+/**
  * 读内置 patent workflow manifest 并算出工作流采集清单。
  *
  * 交付阶段来自问题空间为该 case 的声明,不按 manifest 猜:同一份 manifest 可以交付答复书,
@@ -375,8 +401,28 @@ interface WorkflowRunFile {
   interrupted?: { stageId: string }
 }
 
+/** 一份制品回执条目;`ref` 是 `<name>@<digest>`。 */
+interface WorkflowArtifactReceipt {
+  name: string
+  ref: string
+  digest: string
+  stageId: string
+}
+
+/** 上一轮工作流回合留给下一轮的观测。 */
+interface PreviousWorkflowRound {
+  /** 上一轮交付物正文;下一轮从中提取修改后权项。 */
+  deliverable: string
+  /** 上一轮采集器实际传给工具的显式 claims;首轮或回退路径为 undefined。 */
+  claimsText?: string
+  /** 上一轮运行记录身份。 */
+  runId: string
+  /** 上一轮实际写入 state 的制品。 */
+  artifactsResolved: readonly WorkflowArtifactReceipt[]
+}
+
 /**
- * 读出工作流设置某一轮的交付物,并从审计日志复算该轮权项版本。
+ * 读出工作流设置某一轮的交付物、权项版本、运行身份与真实注入回执。
  *
  * 三道检查按失败可能性排序:运行记录缺失说明执行者没有用给定的 caseId/manifestId 调
  * `patent_workflow_run`;`completed` 为假说明工作流停在审批门或有阶段降级,该轮的答复不是
@@ -384,14 +430,19 @@ interface WorkflowRunFile {
  * 「没走工作流」与「走了但答得差」是两种不同的失败。
  *
  * @param options 该次调用的工作目录、产物定位与工作流清单、诊断标签。
- * @returns 交付物正文与该轮权项版本(取代链深度)。
+ * @returns 交付物正文、该轮权项版本、运行身份与实际注入回执。
  */
 async function readWorkflowRound(options: {
   cwd: string
   round: WorkflowRound
   plan: WorkflowPlan
   label: string
-}): Promise<{ deliverable: string; claimVersion: number }> {
+}): Promise<{
+  deliverable: string
+  claimVersion: number
+  runId: string
+  artifactsResolved?: WorkflowArtifactReceipt[]
+}> {
   const { cwd, round, plan, label } = options
   const runsDir = join(cwd, caseWorkflowRunsDir(round.caseId))
   const suffix = `__${plan.manifestId}.json`
@@ -410,6 +461,7 @@ async function readWorkflowRound(options: {
   if (runFiles.length > 1) {
     throw new Error(`${label}: ${runsDir} 下有 ${runFiles.length} 份 "${plan.manifestId}" 运行记录,无法确定本轮读哪一份:${runFiles.join('、')}`)
   }
+  const runId = basename(runFile, '.json')
   const run = JSON.parse(await readFile(join(runsDir, runFile), 'utf8')) as WorkflowRunFile
   if (!run.completed) {
     const stopped = run.interrupted === undefined ? '' : `,停在 "${run.interrupted.stageId}" 等待人工确认`
@@ -422,7 +474,208 @@ async function readWorkflowRound(options: {
   if (claimVersion === undefined) {
     throw new Error(`${label}: ${logPath} 的取代链里没有本轮产物 "${round.artifactPath}",执行者没有按约定留档`)
   }
-  return { deliverable, claimVersion }
+  const artifactsResolved = await readWorkflowReceipt(
+    join(runsDir, 'receipts', `${runId}.json`),
+    runId,
+    plan.manifestId,
+    label,
+  )
+  return {
+    deliverable,
+    claimVersion,
+    runId,
+    ...(artifactsResolved === undefined ? {} : { artifactsResolved }),
+  }
+}
+
+/**
+ * 读取并校验一份注入回执 sidecar,返回实际写入 state 的制品。
+ *
+ * sidecar 缺失表示该轮没有注入;文件存在但形状不符、runId/manifestId 不符或 ref 与
+ * digest 不对应时报错。被 `overridden` 覆盖的制品没有写入 state,因此从结果中排除。
+ *
+ * @param path sidecar 路径。
+ * @param runId 运行记录文件名主干。
+ * @param manifestId 本轮 manifest id。
+ * @param label 诊断标签。
+ * @returns 实际注入的制品;sidecar 缺失时为 `undefined`。
+ */
+async function readWorkflowReceipt(
+  path: string,
+  runId: string,
+  manifestId: string,
+  label: string,
+): Promise<WorkflowArtifactReceipt[] | undefined> {
+  let raw: string
+  try {
+    raw = await readFile(path, 'utf8')
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error(`${label}: ${path} 不是合法 JSON`)
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${label}: ${path} 顶层必须是对象`)
+  }
+  const record = parsed as Record<string, unknown>
+  if (record['version'] !== 1) throw new Error(`${label}: ${path} 的 version 必须是 1`)
+  if (record['runId'] !== runId) {
+    throw new Error(`${label}: ${path} 的 runId 与运行记录文件名主干 "${runId}" 不一致`)
+  }
+  if (record['manifestId'] !== manifestId) {
+    throw new Error(`${label}: ${path} 的 manifestId 与 "${manifestId}" 不一致`)
+  }
+  const resolved = readWorkflowReceiptEntries(record['resolved'], `${label}: ${path}.resolved`)
+  const overridden = readWorkflowReceiptOverridden(record['overridden'], `${label}: ${path}.overridden`)
+  const overriddenNames = new Set(overridden.map(entry => entry.name))
+  return resolved.filter(entry => !overriddenNames.has(entry.name))
+}
+
+/**
+ * 读取 sidecar 的 `resolved` 数组。
+ *
+ * @param value 原始字段。
+ * @param where 诊断位置。
+ * @returns 回执条目。
+ */
+function readWorkflowReceiptEntries(value: unknown, where: string): WorkflowArtifactReceipt[] {
+  if (!Array.isArray(value)) throw new Error(`${where} 必须是数组`)
+  return value.map((raw, index) => {
+    const entryWhere = `${where}[${index}]`
+    const record = receiptEntry(raw, entryWhere)
+    const name = readNonEmptyString(record['name'], `${entryWhere}.name`)
+    const ref = readNonEmptyString(record['ref'], `${entryWhere}.ref`)
+    const digest = readNonEmptyString(record['digest'], `${entryWhere}.digest`)
+    const stageId = readNonEmptyString(record['stageId'], `${entryWhere}.stageId`)
+    const parsedRef = parseArtifactRef(ref)
+    if (parsedRef.name !== name) throw new Error(`${entryWhere}.ref "${ref}" 的制品名与 name "${name}" 不一致`)
+    if (parsedRef.digest !== digest) throw new Error(`${entryWhere}.digest "${digest}" 与 ref 的 digest 不一致`)
+    return { name, ref, digest, stageId }
+  })
+}
+
+/**
+ * 读取 sidecar 的 `overridden` 数组。
+ *
+ * @param value 原始字段。
+ * @param where 诊断位置。
+ * @returns 被覆盖的制品名与 digest。
+ */
+function readWorkflowReceiptOverridden(value: unknown, where: string): { name: string; digest: string }[] {
+  if (!Array.isArray(value)) throw new Error(`${where} 必须是数组`)
+  return value.map((raw, index) => {
+    const entryWhere = `${where}[${index}]`
+    const record = receiptEntry(raw, entryWhere)
+    return {
+      name: readNonEmptyString(record['name'], `${entryWhere}.name`),
+      digest: readNonEmptyString(record['digest'], `${entryWhere}.digest`),
+    }
+  })
+}
+
+/**
+ * 确认回执条目是对象。
+ * @param raw 原始条目。
+ * @param where 诊断位置。
+ * @returns 条目对象。
+ */
+function receiptEntry(raw: unknown, where: string): Record<string, unknown> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${where} 必须是对象`)
+  return raw as Record<string, unknown>
+}
+
+/**
+ * 从上一轮交付物中提取修改后权项,并用同一套权项语法校验。
+ *
+ * @param deliverable 上一轮交付物正文。
+ * @returns 可解析出至少一条权项的修改后权项段;否则 `undefined`。
+ */
+function extractAmendedClaims(deliverable: string): string | undefined {
+  const section = extractClaimsSection(deliverable)
+  if (section === undefined) return undefined
+  return parseClaimDocument(section).claims.length > 0 ? section : undefined
+}
+
+/**
+ * 选择上一轮 `oa_previous_claims` 制品的精确 ref。
+ *
+ * 不按 runId、索引顺序或"最新版本"选择:上一轮 claimsText 已知时用内容摘要算精确 ref;
+ * 未知时(首轮或回退路径)只有唯一一条制品才采用。零条返回 `undefined` 由调用方回退,
+ * 多条或精确 ref 不命中时报错。
+ *
+ * @param options 当前复制出的案卷目录、上一轮 claimsText 与诊断标签。
+ * @returns 精确 ref 与正文;没有可用制品时为 `undefined`。
+ */
+async function selectPreviousClaimsRef(options: {
+  caseDir: string
+  previousClaimsText: string | undefined
+  label: string
+}): Promise<{ ref: string; text: string } | undefined> {
+  const { caseDir, previousClaimsText, label } = options
+  let entries
+  try {
+    entries = (await listArtifacts(caseDir)).filter(entry => entry.name === 'oa_previous_claims')
+  } catch (error: unknown) {
+    throw new Error(`${label}: 读取 ${caseDir}/artifacts 失败:${error instanceof Error ? error.message : String(error)}`)
+  }
+  let selected
+  if (previousClaimsText === undefined) {
+    if (entries.length === 0) return undefined
+    if (entries.length > 1) {
+      throw new Error(`${label}: 上一轮 claimsText 未知,但 ${caseDir}/artifacts 有 ${entries.length} 份 oa_previous_claims,无法确定上一轮制品`)
+    }
+    selected = entries[0]
+  } else {
+    const expectedRef = artifactRef('oa_previous_claims', previousClaimsText)
+    const matches = entries.filter(entry => entry.ref === expectedRef)
+    if (matches.length !== 1) {
+      throw new Error(`${label}: 上一轮 claimsText 对应的精确 ref ${expectedRef} 命中 ${matches.length} 份 oa_previous_claims,不猜版本`)
+    }
+    selected = matches[0]
+  }
+  if (selected === undefined) return undefined
+  try {
+    const loaded = await getArtifact(caseDir, selected.ref)
+    return { ref: selected.ref, text: loaded.text }
+  } catch (error: unknown) {
+    throw new Error(`${label}: 读取上一轮制品 ${selected.ref} 失败:${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/**
+ * 删除复制状态里本轮 manifest 的运行记录与回执,防止上一轮的 completed 记录冒充本轮。
+ *
+ * @param cwd 本轮复制出的 agent state。
+ * @param round 本轮产物定位。
+ * @param manifestId 本轮 manifest id。
+ */
+async function clearCopiedWorkflowRound(
+  cwd: string,
+  round: WorkflowRound,
+  manifestId: string,
+): Promise<void> {
+  const runsDir = join(cwd, caseWorkflowRunsDir(round.caseId))
+  const clearMatching = async (dir: string): Promise<void> => {
+    let names: string[]
+    try {
+      names = await readdir(dir)
+    } catch (error: unknown) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    await Promise.all(
+      names
+        .filter(name => name.includes(`__${manifestId}`))
+        .map(name => rm(join(dir, name), { recursive: true, force: true })),
+    )
+  }
+  await clearMatching(runsDir)
+  await clearMatching(join(runsDir, 'receipts'))
 }
 
 /**
@@ -553,6 +806,11 @@ export function workflowExecutorPrompt(options: {
   round: WorkflowRound
   roundNumber: number
   previousArtifact?: string
+  /**
+   * 上一轮制品的精确 ref 与本轮修改后权项。给出时提示词同时要求 `artifacts`
+   * 注入该 ref,并把权项逐字传给显式 `claims`;不得省略 `claims`。
+   */
+  previousClaims?: { ref: string; text: string }
 }): string {
   const { plan, round } = options
   const approval = plan.approvalStages.map(stage => `"${stage}"`).join(', ')
@@ -560,11 +818,19 @@ export function workflowExecutorPrompt(options: {
   const claimsSource = options.previousArtifact === undefined
     ? '从上面这段任务文本里逐字摘录权利要求正文'
     : '上一轮交付物给了修改后的权利要求就逐字摘录修改后的权项正文,否则从上面这段任务文本里逐字摘录权利要求正文'
-  const claimsBasis = '若该 manifest 需要单独提供待审权利要求(如审查意见答复),claims 传本轮待答复的权利要求原文:'
-    + `${claimsSource},去掉行首 "- 独立权利要求 1:" 这类标签;交底书类任务不传 claims。`
-    + '不要把审查员论点的编号行或【要求】里的步骤列表放进 claims——要素级阶段按行首编号切分权项段。'
+  const claimsBasis = options.previousClaims === undefined
+    ? '若该 manifest 需要单独提供待审权利要求(如审查意见答复),claims 传本轮待答复的权利要求原文:'
+      + `${claimsSource},去掉行首 "- 独立权利要求 1:" 这类标签;交底书类任务不传 claims。`
+      + '不要把审查员论点的编号行或【要求】里的步骤列表放进 claims——要素级阶段按行首编号切分权项段。'
+    : '若该 manifest 需要单独提供待审权利要求(如审查意见答复),claims 传下面这段本轮修改后权项原文(逐字,不得省略,不要改写):\n'
+      + `${options.previousClaims.text}\n`
+      + '去掉行首 "- 独立权利要求 1:" 这类标签;交底书类任务不传 claims。'
+      + '不要把审查员论点的编号行或【要求】里的步骤列表放进 claims——要素级阶段按行首编号切分权项段。'
+  const claimsArtifact = options.previousClaims === undefined
+    ? ''
+    : `同时把 artifacts 传为 [{"name":"oa_previous_claims","ref":"${options.previousClaims.ref}"}];`
   const steps = [
-    `1. 调用 patent_workflow_run 跑完整工作流:manifestId 传 "${plan.manifestId}",caseId 传 "${round.caseId}"${plan.approvalStages.length > 0 ? `,approveStageIds 传 [${approval}]` : ''},input 逐字原样传下面这段任务文本(不要改写、不要省略、不要只传片段);${claimsBasis}任务文本给出申请日或优先权日时,把给出的日期按 ISO 日期传给 filingDate(有优先权日时再传 priorityDate)——时间基准阶段缺日期会降级,连带下游检索过滤失败。`,
+    `1. 调用 patent_workflow_run 跑完整工作流:manifestId 传 "${plan.manifestId}",caseId 传 "${round.caseId}"${plan.approvalStages.length > 0 ? `,approveStageIds 传 [${approval}]` : ''},input 逐字原样传下面这段任务文本(不要改写、不要省略、不要只传片段);${claimsBasis}${claimsArtifact}任务文本给出申请日或优先权日时,把给出的日期按 ISO 日期传给 filingDate(有优先权日时再传 priorityDate)——时间基准阶段缺日期会降级,连带下游检索过滤失败。`,
     '',
     options.statement,
     '',
@@ -793,8 +1059,12 @@ interface RoundAccumulator {
   dimensions: Map<number, number[]>
   deliverableDigests: string[]
   claimVersions: number[]
+  /** 该轮实际写入 state 的去重制品回执:只记录、不参与评分。 */
+  artifactsInjected: RoundArtifactInjection[]
   /** 每次运行的篇幅观测:只记录、不计分。 */
   concision: ConcisionObservation[]
+  /** 每次运行的法条引用覆盖观测:只记录、不计分。 */
+  statutes: StatuteObservation[]
 }
 
 /**
@@ -842,12 +1112,15 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
         dimensions: new Map(dimensions.map(dimension => [dimension.index, []])),
         deliverableDigests: [],
         claimVersions: [],
+        artifactsInjected: [],
         concision: [],
+        statutes: [],
       }
     })
     for (let run = 1; run <= plan.runsPerCase; run += 1) {
       const base = join(options.workDir, caseId, `run-${run}`)
       let previousAgentState: string | undefined
+      let previousWorkflowRound: PreviousWorkflowRound | undefined
       for (let round = 1; round <= roundCount; round += 1) {
         const isFirst = round === 1
         const isTerminal = round === roundCount
@@ -879,6 +1152,28 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
         const workflowFiles = workflow === undefined
           ? undefined
           : { plan: workflow, round: workflowRound(caseId, run, round, workflow.artifact) }
+        if (!isFirst && workflowFiles !== undefined) {
+          // The copied state still carries the previous round's completed run record.
+          // Remove it so a round that never calls patent_workflow_run fails loudly
+          // instead of reusing the previous record, and so a round without injection
+          // does not read the previous receipt.
+          await clearCopiedWorkflowRound(agentStatePath, workflowFiles.round, workflowFiles.plan.manifestId)
+        }
+        let currentClaims: { ref: string; text: string } | undefined
+        if (!isFirst && workflowFiles !== undefined) {
+          if (previousWorkflowRound === undefined) {
+            throw new Error(`${executorLabel}: 缺少上一轮工作流观测`)
+          }
+          const amended = extractAmendedClaims(previousWorkflowRound.deliverable)
+          if (amended !== undefined) {
+            const selected = await selectPreviousClaimsRef({
+              caseDir: join(agentStatePath, workflowFiles.round.caseDir),
+              previousClaimsText: previousWorkflowRound.claimsText,
+              label: executorLabel,
+            })
+            if (selected !== undefined) currentClaims = { ref: selected.ref, text: amended }
+          }
+        }
         addUsage(await options.runAgents({
           cwd: agentStatePath,
           prompt: workflowFiles === undefined
@@ -889,6 +1184,7 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
               plan: workflowFiles.plan,
               round: workflowFiles.round,
               roundNumber: round,
+              ...(currentClaims === undefined ? {} : { previousClaims: currentClaims }),
               ...(isFirst ? {} : { previousArtifact: workflowRound(caseId, run, round - 1, workflowFiles.plan.artifact).artifactPath }),
             }),
           label: executorLabel,
@@ -903,8 +1199,32 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
             plan: workflowFiles.plan,
             label: executorLabel,
           })
+          const requestedRef = currentClaims?.ref
+          const artifactsResolved = observed.artifactsResolved ?? []
+          if (requestedRef !== undefined && !artifactsResolved.some(artifact => artifact.ref === requestedRef)) {
+            throw new Error(`${executorLabel}: 请求注入 ${requestedRef},但运行回执没有记录实际注入`)
+          }
+          // One entry per distinct ref per round: repeated runs inject the same
+          // previous-round artifact, and the gate rejects duplicate refs. Whether
+          // this run injected the ref we requested is checked above, per run.
+          const recorded = new Set(roundAccumulator.artifactsInjected.map(entry => entry.ref))
+          for (const artifact of artifactsResolved) {
+            if (recorded.has(artifact.ref)) continue
+            recorded.add(artifact.ref)
+            roundAccumulator.artifactsInjected.push({
+              workflowRunId: observed.runId,
+              ref: artifact.ref,
+              digest: artifact.digest,
+            })
+          }
           deliverable = observed.deliverable
           roundAccumulator.claimVersions.push(observed.claimVersion)
+          previousWorkflowRound = {
+            deliverable: observed.deliverable,
+            ...(currentClaims === undefined ? {} : { claimsText: currentClaims.text }),
+            runId: observed.runId,
+            artifactsResolved,
+          }
         }
         if (deliverable.trim() === '') throw new Error(`${executorLabel}: 交付物为空`)
         const bytes = Buffer.byteLength(deliverable, 'utf8')
@@ -915,6 +1235,11 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
         // 篇幅观测与评分并行记录:它不改分数,但要能回答「这份答复有多长」——
         // rubric 目前没有篇幅维度,长与短在读数上完全等价。
         roundAccumulator.concision.push(observeConcision(deliverable, budgetOf(caseId)))
+        // 法条引用覆盖同样与评分并行记录:它只说明答复点名了哪些条款,不判断答复是否成立。
+        roundAccumulator.statutes.push(observeStatutes({
+          deliverable,
+          officeActionText: roundOfficeActionText(goldCase, round),
+        }))
         for (const accumulator of terminalAccumulators) {
           const scoreDir = isFirst
             ? join(base, `dim-${accumulator.dimension.index}`)
@@ -945,7 +1270,9 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
       })),
       deliverableDigests: [...accumulator.deliverableDigests],
       ...accumulator.claimVersions.length > 0 ? { claimVersions: [...accumulator.claimVersions] } : {},
+      ...accumulator.artifactsInjected.length > 0 ? { artifactsInjected: [...accumulator.artifactsInjected] } : {},
       ...accumulator.concision.length > 0 ? { concision: [...accumulator.concision] } : {},
+      ...accumulator.statutes.length > 0 ? { statutes: [...accumulator.statutes] } : {},
     }))
     cases.push({
       caseId,
@@ -962,6 +1289,9 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
       // 否则同一份读数存两处,改的时候必然只改一处。
       ...roundCount === 1 && (roundAccumulators[0]?.concision.length ?? 0) > 0
         ? { concision: [...(roundAccumulators[0]?.concision ?? [])] }
+        : {},
+      ...roundCount === 1 && (roundAccumulators[0]?.statutes.length ?? 0) > 0
+        ? { statutes: [...(roundAccumulators[0]?.statutes ?? [])] }
         : {},
     })
   }

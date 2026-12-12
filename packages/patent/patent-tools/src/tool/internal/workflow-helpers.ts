@@ -19,6 +19,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/workflow-helpers
  */
 
+import { mkdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { recordFlag, recordString, recordText } from './json-read.ts'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -225,15 +226,28 @@ export function resolveRunPersistTarget(
   }
 }
 
+/** Artifact receipts written beside a run so a later reader can verify injection. */
+export type ArtifactResolutionReceipt = {
+  /** Resolved references, in input order. */
+  resolved: readonly { name: string; digest: string; stageId: string }[]
+  /** Artifacts skipped because explicit claims won. */
+  overridden: readonly { name: string; digest: string }[]
+}
+
 /**
- * Write the Mermaid plan diagram and the compiled plan selection after a run,
- * and return the persistence note. The run JSON is saved inside runWorkflow via
- * the persist option; the selection lands in the case `outputs` directory so the
- * shadow report can aggregate it without reading session logs.
+ * Write the Mermaid plan diagram, the compiled plan selection, and the artifact
+ * receipt sidecar after a run, and return the persistence note. The run JSON is
+ * saved inside runWorkflow via the persist option; the selection lands in the
+ * case `outputs` directory so the shadow report can aggregate it without
+ * reading session logs. The receipt lives in `<runsDir>/receipts/<runId>.json`;
+ * it exists only when the call injected artifacts. A missing receipt means "no
+ * injection" for a call that supplied none, but a reader that expected
+ * injection must treat a missing receipt as a failure.
  * @param target - the resolved persistence destination.
  * @param manifest - the manifest whose diagram is rendered.
  * @param result - the run result carrying any persist warning.
  * @param plan - the compiled plan selection, when the run compiled one.
+ * @param receipts - resolved artifact receipts, when the call injected artifacts.
  * @returns the model-facing persistence note (never throws).
  */
 export async function writeRunArtifacts(
@@ -241,12 +255,31 @@ export async function writeRunArtifacts(
   manifest: WorkflowManifest,
   result: WorkflowRunResult,
   plan?: PlanSelection,
+  receipts?: ArtifactResolutionReceipt,
 ): Promise<string> {
   try {
     await writeFileAtomic(join(target.runsDir, `${target.runId}.mmd`), workflowManifestToMermaid(manifest), { mode: 0o644 })
     const planPath = join(target.outputsDir, 'plan-selection.json')
     if (plan !== undefined) {
       await writeFileAtomic(planPath, `${JSON.stringify(plan, null, 2)}\n`, { mode: 0o644 })
+    }
+    if (receipts !== undefined) {
+      const receiptDir = join(target.runsDir, 'receipts')
+      const receiptPath = join(receiptDir, `${target.runId}.json`)
+      const document = {
+        version: 1,
+        runId: target.runId,
+        manifestId: manifest.id,
+        resolved: receipts.resolved.map(({ name, digest, stageId }) => ({
+          name,
+          ref: `${name}@${digest}`,
+          digest,
+          stageId,
+        })),
+        overridden: receipts.overridden.map(({ name, digest }) => ({ name, digest })),
+      }
+      await mkdir(receiptDir, { recursive: true })
+      await writeFileAtomic(receiptPath, `${JSON.stringify(document, null, 2)}\n`, { mode: 0o644 })
     }
     const note = `持久化: ${join(target.runsDir, `${target.runId}.json`)} + ${join(target.runsDir, `${target.runId}.mmd`)}${plan === undefined ? '' : ` + ${planPath}`}`
     /* v8 ignore next -- the built-in run stores surface no persist warning in this build. */
@@ -295,6 +328,14 @@ interface RunWorkflowWithPersistOptions {
    * deployment that refuses `approveStageIds`.
    */
   resumePaused?: boolean
+  /**
+   * Whether this call writes at least one resolved artifact state key. A real
+   * resume from a saved recovery point cannot also inject artifacts: backfill
+   * and injection contend for the same state keys, so that combination fails
+   * before any stage runs. An artifact fully overridden by an explicit claims
+   * argument writes no state key and therefore does not block a resume.
+   */
+  artifactInjection?: boolean
   /** Executor to use instead of the library function; the service path also records session events. */
   run?: ManifestRunner
   /** Calling agent, forwarded to a service executor that records the run. */
@@ -359,6 +400,13 @@ export async function runWorkflowWithPersist(
     && (opts.resumePaused === true || (opts.approvalGrants !== undefined && opts.approvalGrants.length > 0))) {
     const previous = await store.loadRun(baseTarget.runId)
     if (previous?.interrupted !== undefined && previous.recovery !== undefined) {
+      if (opts.artifactInjection === true) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `patent_workflow_run: 案卷 ${baseTarget.runId} 有可恢复的中断记录，本次又带显式 artifacts；续跑会从恢复点补采阶段产出，显式注入会与补采争同一批 state 键。换一个 caseId，或清掉该案卷的 workflow-runs/ 中断记录后整次重跑。`,
+          { tool: 'patent_workflow_run' },
+        )
+      }
       resumeFrom = previous
       resume = { fromRunId: baseTarget.runId, nextStageIndex: previous.recovery.nextStageIndex }
       persistTarget = { ...baseTarget, runId: await allocateResumeRunId(store, baseTarget.runId) }

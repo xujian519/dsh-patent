@@ -146,7 +146,9 @@ describe('claim-lint atom', () => {
         claims: COMPLIANT_CLAIMS,
       },
     })
-    expect(out._error).toContain('没有「修改后权利要求」段')
+    // 未修改权项是正常答复:写未评估报告,但不产生降级、也不写判定。
+    expect(out._error).toBeUndefined()
+    expect(String(out.claim_lint_report)).toContain('没有「修改后权利要求」段')
     expect('claim_lint_passed' in out).toBe(false)
   })
 

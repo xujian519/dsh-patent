@@ -1,0 +1,17 @@
+# Scenario-local override of the patent-jobs composition: put the case store
+# under the harness home (`.dsh`, ignored by the workspace capture), so the run
+# record, its receipt sidecar, and the seeded artifact stay out of the committed
+# workspace. Claim-chart stages still write their deliverables under `data/cases/`
+# (their store resolves that path without the work root); `workspace.expected/`
+# pins those files.
+- id: patent-tools
+  config:
+    workflowStageBudget: 32
+    workbenchCaseRoot: .dsh/patent-cases
+
+# Pin the model to the one the shared patent-jobs header pin was recorded with;
+# a fresh recording otherwise starts on the headless profile's default model.
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash

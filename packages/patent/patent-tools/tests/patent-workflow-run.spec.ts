@@ -24,11 +24,12 @@ import {
   type WorkflowStageResult,
 } from '@deepseek-ai/dsh-patent-core'
 import { appendWorkflowRunEvents, JsonFileWorkflowRunStore, runWorkflow } from '@deepseek-ai/dsh-patent-workflow'
+import { putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import type { JobHooks, JobSpec, JobView } from '@deepseek-ai/dsh-jobs'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { PatentToolError } from '../src/error.ts'
-import { buildWorkflowRunContext, resolveRunPersistTarget, type ManifestRunner } from '../src/tool/internal/workflow-helpers.ts'
+import { buildWorkflowRunContext, resolveCaseDir, resolveRunPersistTarget, type ManifestRunner } from '../src/tool/internal/workflow-helpers.ts'
 import { isDataRecord, recordText } from '../src/tool/internal/json-read.ts'
 import {
   createPatentWorkflowRunTool,
@@ -1880,6 +1881,87 @@ describe('patent_workflow_run', () => {
     expect((await store.loadRun(baseRunId))?.interrupted?.stageId).toBe('review_gate')
     expect((await store.loadRun(`${baseRunId}__resume-1`))?.interrupted).toBeUndefined()
     expect(new Set(await store.listRuns())).toEqual(new Set([baseRunId, `${baseRunId}__resume-1`, `${baseRunId}__resume-2`]))
+  })
+
+  it('refuses artifact injection when a saved recovery point would be resumed', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    let modelCalls = 0
+    const baseModel = fakeModel()
+    const model: PatentModelPort = {
+      stream: (request) => {
+        modelCalls += 1
+        return baseModel.stream(request)
+      },
+    }
+    const tool = createPatentWorkflowRunTool({ model, search: fakeSearch, cwd: temp })
+    const args = { manifestId: 'patent_disclosure_v1', input: 'technical disclosure', caseId: 'case-resume-conflict' }
+
+    const paused = (await tool.execute(args, exec)) as PatentWorkflowRunOutput
+    expect(paused.interruptNote).toContain('审批门暂停')
+    const callsAfterPause = modelCalls
+    const caseDir = resolveCaseDir('case-resume-conflict', temp)
+    const receipt = await putArtifact(caseDir, {
+      name: 'claims_draft',
+      text: '1. 一种装置，包括壳体。',
+      stageId: 'draft_claims',
+      manifestId: 'patent_disclosure_v1',
+      runId: 'seed',
+    })
+    const store = new JsonFileWorkflowRunStore(join(temp, caseWorkflowRunsDir('case-resume-conflict')))
+    const before = new Set(await store.listRuns())
+
+    await expect(tool.execute({
+      ...args,
+      approveStageIds: ['review_gate'],
+      artifacts: [{ name: 'claims_draft', ref: receipt.ref }],
+    }, exec)).rejects.toThrow(/可恢复的中断记录[\s\S]*换一个 caseId[\s\S]*workflow-runs\//u)
+
+    expect(modelCalls).toBe(callsAfterPause)
+    expect(new Set(await store.listRuns())).toEqual(before)
+  })
+
+  it('resumes when every injected artifact is overridden by explicit claims', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    let modelCalls = 0
+    const baseModel = fakeModel()
+    const model: PatentModelPort = {
+      stream: (request) => {
+        modelCalls += 1
+        return baseModel.stream(request)
+      },
+    }
+    const tool = createPatentWorkflowRunTool({ model, search: fakeSearch, cwd: temp })
+    const claims = '1. 一种装置，包括壳体。'
+    const args = {
+      manifestId: 'patent_disclosure_v1',
+      input: 'technical disclosure',
+      caseId: 'case-resume-overridden',
+      claims,
+    }
+
+    const paused = (await tool.execute(args, exec)) as PatentWorkflowRunOutput
+    expect(paused.interruptNote).toContain('审批门暂停')
+    const callsAfterPause = modelCalls
+    const caseDir = resolveCaseDir('case-resume-overridden', temp)
+    const receipt = await putArtifact(caseDir, {
+      name: 'claims_draft',
+      text: '1. 一种装置。',
+      stageId: 'draft_claims',
+      manifestId: 'patent_disclosure_v1',
+      runId: 'seed',
+    })
+
+    const resumed = (await tool.execute({
+      ...args,
+      approveStageIds: ['review_gate'],
+      artifacts: [{ name: 'claims_draft', ref: receipt.ref }],
+    }, exec)) as PatentWorkflowRunOutput
+
+    expect(resumed.interruptNote).toBeUndefined()
+    expect(resumed.runId).toBe('case-resume-overridden__patent_disclosure_v1__resume-1')
+    expect(resumed.resumeNote).toContain('复用')
+    expect(resumed.artifactsOverridden).toEqual([{ name: 'claims_draft', digest: receipt.ref.split('@')[1] }])
+    expect(modelCalls).toBe(callsAfterPause)
   })
 
   it('refuses resumePaused without caseId or beside approval grants and artifacts', async () => {

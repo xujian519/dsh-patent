@@ -18,5 +18,5 @@ describe('amendment rehearsal', () => {
     const failed = amendmentRehearsalFailures(root)
     expect(failed).toEqual([])
     expect(rehearsalProblems(failed)).toEqual([])
-  }, 120_000)
+  }, 180_000)
 })

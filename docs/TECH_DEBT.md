@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 227 |
 | `structure.large-files` | 122 |
 | `structure.patent-large-files` | 19 |
-| `lint.v8-ignore` | 1490 |
-| `lint.patent-v8-ignore` | 446 |
+| `lint.v8-ignore` | 1495 |
+| `lint.patent-v8-ignore` | 451 |
 | `lint.patent-require-await` | 59 |
 | `lint.ts-expect-error` | 260 |
 | `packages.patent-directories` | 16 |
@@ -428,7 +428,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 - **2026-12-11 原子契约批次计入结构债**:TRIZ 端口调用的取消除撤回 1 条 `v8 ignore`（端口故障与取消用同一测试夹具区分的分支不再靠抑制标记），`lint.v8-ignore` 1496 → **1495**、`lint.patent-v8-ignore` 452 → **451**；其余计数不变。
 - **2026-12-12 附图体例单一源计入结构债**:ADR-009 把线宽、字号、剖面线与引线参数收口到解析后的 `ResolvedStyle`；`circuit-diagram.ts` 848 → **851**、`section-diagram.ts` 1319 → **1327**、`figure-input.ts` 928 → **938**、`wiring.ts` 1002 → **1008**，均按上表接受。新增 `figure/style-defaults.ts` 作为数值基线唯一来源；`plot-diagram.ts`、`sequence-diagram.ts`、`leader-line.ts`、`vector-figure.ts`、`vector-view-name.ts` 与 `appearance-view-sheet.ts` 未越阈值。新增 `figure-style-single-source.spec.ts` 守卫同义数值常量；`structure.long-functions`、`structure.large-files` 与 `structure.patent-large-files` 计数不变。
 - **2026-12-12 C1 附图公共下游下沉**:新增 `figure/primitives/`，收纳几何、毫米单位、体例类型、材料区域、端子、字形框、标号词法与 SVG 属性、矢量图规格/布局序列化、Graphviz 布局记录和 DOT 构建器，以及电路/曲线/时序/剖视/外观五类布局。`circuit-layout.ts` **840**、`section-layout.ts` **1316**、`primitives/dot-builder.ts` **877** 按上表接受；根层 `circuit-diagram.ts`、`section-diagram.ts`、`dot-builder.ts` 等旧路径改为重导出，`solver/providers/*` 不再导入根层 `*-diagram.ts`。新增 `figure-primitives-layering.spec.ts` 守卫单向依赖；`structure.long-functions`、`structure.large-files` 与 `structure.patent-large-files` 不变。
-- **2026-12-12 C2 一致性判据单实现**:新增 `figure/figure-consistency.ts` 作为唯一判据，`figure/figure-text.ts` 收口图号、附图说明条目、标号引用与章节切分；`figure-set-consistency.ts`、`tool/spec-figure-marks.ts` 与 `atoms/figure-consistency.ts` 只做输入整形和发现投影。旧 `spec-figure-marks.ts` 的重复解析与判定删除后，5 条不再需要的 `v8 ignore` 一并移除，`lint.v8-ignore` 1495 → **1490**、`lint.patent-v8-ignore` 451 → **446**；三个结构债计数与逐文件裁定不变。新增 `figure-consistency-unification.spec.ts` 固定跨图、说明书与标号表投影的同源性。
+- **2026-12-12 C2 一致性判据单实现**:新增 `figure/figure-consistency.ts` 作为唯一判据，`figure/figure-text.ts` 收口图号、附图说明条目、标号引用与章节切分；`figure-set-consistency.ts`、`tool/spec-figure-marks.ts` 与 `atoms/figure-consistency.ts` 只做输入整形和发现投影。旧 `spec-figure-marks.ts` 的重复解析与判定删除后，5 条解析守卫的 `v8 ignore` 随解析迁到 `figure-text.ts`，抑制标记净额不变；三个结构债计数与逐文件裁定不变。新增 `figure-consistency-unification.spec.ts` 固定跨图、说明书与标号表投影的同源性。
+- **2026-12-12 C3 渲染复核单一报告源**:新增 `figure/render-finding.ts`，把 SVG 量测、构造层级与交付复核的 18 个类别收成一张码表，并为每类登记生成侧 `fail-fast`／`report-only` 与原因；`verify_patent_figure` 的输出类别改用该码表，`generate_*_figure` 只保留 strict fail-fast 开关。新增 `figure-render-findings.spec.ts` 守卫码表完整性；verify 的 findings schema 改用共用 `findingListSchema` 后，重复基线中 `domain-check.ts|verify-patent-figure.ts` 一条删除。C2 提交时 `figure-text.ts` 尚未纳入索引，台账误记为 1490/446；本次按 tracked 文件复测恢复为 **1495/451**。三个结构债计数与逐文件裁定不变。
 
 - **2026-12-10 附图 P2 批次 4 计入结构债**:`figure-input.ts` 870 → **915**（显式图型与结构性输入字段的对照校验，单图与 panels 共用），按上表接受；`solver/contracts.ts`、`solver/graphviz.ts`、`viz-wasm-renderer.ts`、`artifact-build.ts`、`figure-panels.ts` 与 `analyze-patent-figure.ts` 未越阈值，`lint.v8-ignore`、`structure.large-files` 与 `structure.patent-large-files` 计数不变。
 - **2026-12-09 Wave 4 标注匹配与账本语义计入结构债**:`leader-line.ts` 979 → **980**（标号匹配改用 `svg-annotate.ts` 的 `longestReferenceMatch`，最长 label 优先），按上表接受；`svg-annotate.ts` 与 `response-ledger.ts` 未越阈值，`lint.v8-ignore`、`structure.large-files` 与 `structure.patent-large-files` 计数不变。

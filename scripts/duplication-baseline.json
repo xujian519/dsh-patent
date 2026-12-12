@@ -106,7 +106,6 @@
     "packages/patent/patent-tools/src/tool/domain-check.ts|packages/patent/patent-tools/src/tool/generate-patent-figure.ts",
     "packages/patent/patent-tools/src/tool/domain-check.ts|packages/patent/patent-tools/src/tool/patent-wiki-search.ts",
     "packages/patent/patent-tools/src/tool/domain-check.ts|packages/patent/patent-tools/src/tool/review-patent-application.ts",
-    "packages/patent/patent-tools/src/tool/domain-check.ts|packages/patent/patent-tools/src/tool/verify-patent-figure.ts",
     "packages/patent/patent-tools/src/tool/draft-specification.ts|packages/patent/patent-tools/src/tool/record-figure-review.ts",
     "packages/patent/patent-tools/src/tool/evaluate-evidence.ts|packages/patent/patent-tools/src/tool/evaluate-evidence.ts",
     "packages/patent/patent-tools/src/tool/figure-delivery.ts|packages/patent/patent-tools/src/tool/figure-delivery.ts",

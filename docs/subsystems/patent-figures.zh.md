@@ -70,6 +70,8 @@
 
 渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
 
+`verify_patent_figure` 是唯一的报告源。`generate_patent_figure` 与 `generate_structure_figure` 只保留同一份发现上的 strict fail-fast 开关，不返回渲染报告。共用码表在 `figure/render-finding.ts`，`figure-render-findings.spec.ts` 守卫其完整性。阻断级渲染发现与 `not-measured` 在 strict 下使生成失败；提示级渲染发现（`leader-angle`、`leader-over-hatch`、`sheet-underfill`）与 `figure-hierarchy` 在生成侧只报告，因为它们是提示级或需要 `hierarchy` 与 `claims`；四条交付复核发现在生成侧也只报告，因为 `delivery_review` 只在 verify 中运行。verify 的 `text_clearance_mm` 缺省为 1.5 毫米，生成按图型取净距，因此方框图可能在 0.5 毫米下通过生成、却在 1.5 毫米的 verify 中被报出；需要同口径比较时传入相同值。
+
 ## 附图证据
 
 附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 把它写入案卷的内容寻址存储并返回 `acceptance.ref`（`figure_acceptance@…`）；`acceptance_out` 只写可选的人工可读副本。`record_figure_review` 再写入宿主审批回执，接受 `acceptance_out` 或 `acceptance_ref`，并返回新的存储引用。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查、校验语义确认回执并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。

@@ -238,7 +238,7 @@ describe('gateRenderedSvg 标号净距判定', () => {
     const checked = await gateRenderedSvg({
       path, warnings, clearanceMm: 0, labelGapToleranceMm: 0.01, failOnFindings: true, tool: 'generate_patent_figure',
     })
-    expect(checked.report?.labelGaps).toEqual([{ text: '1', gapMm: 1 }])
+    expect(checked.report?.labelGaps).toEqual([{ text: '1', gapMm: 1, annotationId: 'g1' }])
     expect(checked.report?.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
     expect(warnings.some(warning => warning.includes('超出源图净距'))).toBe(false)
   }))
@@ -264,7 +264,7 @@ describe('gateRenderedSvg 纸面净距报告', () => {
     const checked = await gateRenderedSvg({
       path, warnings, clearanceMm: 0, failOnFindings: false, tool: 'generate_patent_figure',
     })
-    expect(checked.report?.labelGaps).toEqual([{ text: '1', gapMm: 1 }])
+    expect(checked.report?.labelGaps).toEqual([{ text: '1', gapMm: 1, annotationId: 'g1' }])
     expect(checked.paperLabelGaps).toBeUndefined()
   }))
 
@@ -281,8 +281,8 @@ describe('gateRenderedSvg 纸面净距报告', () => {
 describe('paperLabelGapMeasurements', () => {
   it('逐条把源图净距乘上落版比例，保持输入顺序', () => {
     expect(paperLabelGapMeasurements([
-      { text: '1', gapMm: 1 },
-      { text: '10', gapMm: 0.75 },
+      { text: '1', gapMm: 1, annotationId: 'g1' },
+      { text: '10', gapMm: 0.75, annotationId: 'g10' },
     ], 2)).toEqual([
       { text: '1', sourceMm: 1, pageScale: 2, paperMm: 2 },
       { text: '10', sourceMm: 0.75, pageScale: 2, paperMm: 1.5 },

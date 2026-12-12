@@ -44,8 +44,11 @@ import {
 import { boundsOfPoints, formatMm } from './mm-primitives.ts'
 import { leaderTextRect, solveLeaderPlacements } from './solver/leader.ts'
 import type {
+  LeaderBaselineStrategy,
+  LeaderBendStrategy,
   LeaderGeometry,
   LeaderOutline,
+  LeaderPath,
   LeaderPlacement,
   LeaderPoint,
   LeaderRect,
@@ -79,6 +82,10 @@ export type LeaderLineOptions = {
   pushLimitMm?: number
   /** 候选尝试顺序（Config.figureLeaderGeometry），缺省 {@link DEFAULT_LEADER_GEOMETRY}。 */
   geometry?: LeaderGeometry
+  /** 单次曲折策略；缺省 {@link DEFAULT_LEADER_BEND}。 */
+  bend?: LeaderBendStrategy
+  /** 共享基准线策略；缺省 {@link DEFAULT_LEADER_BASELINE}。 */
+  baseline?: LeaderBaselineStrategy
   /**
    * 标号 `<text>` 的 `font-family`（部署解析出的 DOT 字体）。省略时不写该属性，
    * 输出与历史逐字节一致。
@@ -180,6 +187,12 @@ export const DEFAULT_LEADER_PUSH_LIMIT_MM = DEFAULT_LEADER.pushLimitMm
 
 /** 引线候选的缺省尝试顺序：斜向优先，正交兜底。 */
 export const DEFAULT_LEADER_GEOMETRY: LeaderGeometry = DEFAULT_LEADER.strategy
+
+/** 引线折线的缺省策略：不启用折点。 */
+export const DEFAULT_LEADER_BEND: LeaderBendStrategy = DEFAULT_LEADER.bend
+
+/** 引线基准线的缺省策略：不启用共享基准线。 */
+export const DEFAULT_LEADER_BASELINE: LeaderBaselineStrategy = DEFAULT_LEADER.baseline
 
 /** 画布扩边安全边距基线（用户单位，scale=1），保证标号与引线不贴边。 */
 const CANVAS_PAD = 2
@@ -549,19 +562,41 @@ function drawingScale(fontSizes: readonly number[]): number {
 }
 
 /** 标注身份：组内按对象区分，组 id 由适配器按节点与标号派生。 */
-function annotationIdentity(groupId: string, object: 'numeral' | 'leader'): SvgIdentity {
+function annotationIdentity(groupId: string, object: 'numeral' | 'leader' | 'leader-run'): SvgIdentity {
   return { kind: 'annotation', id: `${groupId}-${object}`, groupId }
+}
+
+/** 渲染一条引线线段；折线的第二段由调用方追加。 */
+function leaderSegmentElement(
+  segment: LeaderSegment,
+  identity: SvgIdentity,
+  part?: 'point' | 'run',
+  baseline = false,
+): string {
+  const attributes = svgIdentityAttributes(identity)
+  const partAttribute = part === undefined ? '' : ` data-dsh-leader-part="${part}"`
+  const baselineAttribute = baseline ? ' data-dsh-leader-baseline="true"' : ''
+  return `<line x1="${fmtCoord(segment.x1)}" y1="${fmtCoord(segment.y1)}" x2="${fmtCoord(segment.x2)}" y2="${fmtCoord(segment.y2)}" stroke="black" stroke-width="1" data-dsh-role="leader"${partAttribute}${baselineAttribute}${attributes}/>`
+}
+
+/** 引线路径的 SVG 元素；直线保持历史单段输出，折线输出指向段与运行段。 */
+function leaderPathElements(path: LeaderPath, groupId: string, baseline: boolean): string[] {
+  if (path.kind === 'straight') {
+    return [leaderSegmentElement(path.segment, annotationIdentity(groupId, 'leader'), undefined, baseline)]
+  }
+  return [
+    leaderSegmentElement(path.point, annotationIdentity(groupId, 'leader'), 'point', baseline),
+    leaderSegmentElement(path.run, annotationIdentity(groupId, 'leader-run'), 'run'),
+  ]
 }
 
 /** 渲染一条引线 + 标号文本的 SVG 片段；两者共用求解结果给出的组 id。 */
 function leaderLineFragment(placement: LeaderPlacement, fontFamily: string | undefined): string {
-  const line = placement.line
   const text = placement.text
   const family = fontFamily === undefined ? '' : ` font-family="${escapeXmlText(fontFamily)}"`
-  const lineIdentity = svgIdentityAttributes(annotationIdentity(placement.groupId, 'leader'))
   const numeralIdentity = svgIdentityAttributes(annotationIdentity(placement.groupId, 'numeral'))
   return [
-    `<line x1="${fmtCoord(line.x1)}" y1="${fmtCoord(line.y1)}" x2="${fmtCoord(line.x2)}" y2="${fmtCoord(line.y2)}" stroke="black" stroke-width="1" data-dsh-role="leader"${lineIdentity}/>`,
+    ...leaderPathElements(placement.path, placement.groupId, placement.baseline === true),
     `<text x="${fmtCoord(text.x)}" y="${fmtCoord(text.y)}" font-size="${fmtCoord(placement.fontSize)}"${family} text-anchor="${text.anchor}" stroke="none" xml:space="preserve"${numeralIdentity}>${escapeXmlText(placement.numeral)}</text>`,
   ].join('\n')
 }
@@ -825,6 +860,8 @@ export function annotateSvgWithLeaderLines(
     limit: (options.pushLimitMm ?? DEFAULT_LEADER_PUSH_LIMIT_MM) * unitsPerMm,
   }
   const geometry = options.geometry ?? DEFAULT_LEADER_GEOMETRY
+  const bend = options.bend ?? DEFAULT_LEADER_BEND
+  const baseline = options.baseline ?? DEFAULT_LEADER_BASELINE
   const embedded = new Map<number, string>()
   const fragments: string[] = []
   const placedLabels: Rect[] = []
@@ -889,11 +926,14 @@ export function annotateSvgWithLeaderLines(
     clearance,
     obstacles,
     geometry,
+    bend,
+    baseline,
   })
   const resultByIndex = new Map<number, LeaderSolveResult>(
     targetIndexes.map((groupIndex, position) => [groupIndex, results[position] as LeaderSolveResult]),
   )
   let orthogonalFallbacks = 0
+  let baselinePlacements = 0
   /** 内嵌标号并记录原因；仅用于求解结果为无空间或锚点不可用的目标。 */
   const embedFallback = (index: number, group: ParsedNodeGroup, numeral: string, warning: string): void => {
     embedded.set(index, embedNumeralInGroup(stripEmbeddedNumeralsInGroup(group.raw), numeral))
@@ -912,10 +952,13 @@ export function annotateSvgWithLeaderLines(
   /** 序列化一次求解结果；按阶段调用以保持旧实现的片段与告警顺序。 */
   const applyResult = (plan: Extract<GroupPlan, { kind: 'target' }>, result: LeaderSolveResult): void => {
     if (result.status === 'placed') {
-      placedCorridors.push(result.placement.occupied[0])
-      placedLabels.push(result.placement.occupied[1])
+      placedCorridors.push(...result.placement.corridors)
+      placedLabels.push(result.placement.textBox)
       fragments.push(leaderLineFragment(result.placement, options.fontFamily))
-      if (geometry === 'diagonal-first' && result.placement.direction === 'orthogonal') orthogonalFallbacks += 1
+      if (result.placement.baseline === true) baselinePlacements += 1
+      if (baseline === 'none' && geometry === 'diagonal-first' && result.placement.direction === 'orthogonal') {
+        orthogonalFallbacks += 1
+      }
       return
     }
     if (result.status === 'no-space') {
@@ -946,6 +989,9 @@ export function annotateSvgWithLeaderLines(
   }
   if (orthogonalFallbacks > 0) {
     warnings.push(`引线几何：${String(orthogonalFallbacks)} 个节点的斜向位置均被占用，已回退为正交引线`)
+  }
+  if (baseline === 'column' && baselinePlacements < targets.length) {
+    warnings.push(`引线基准线：${String(targets.length - baselinePlacements)}/${String(targets.length)} 个标号未能排入共享基准线，已回退单目标候选`)
   }
   let matchedReferences = 0
   references.forEach((ref, index) => {

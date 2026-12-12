@@ -19,6 +19,7 @@ import {
 import type { HierarchyNode } from '../figure/dot-builder.ts'
 import { annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
+import type { LeaderBaselineStrategy, LeaderBendStrategy } from '../figure/solver/leader.ts'
 import { clearanceMmForFigure } from '../figure/render-check-findings.ts'
 import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { resolveDrawingStyle } from '../figure/style.ts'
@@ -35,6 +36,10 @@ type LeaderOptions = {
   pushStepMm?: number
   pushLimitMm?: number
   geometry?: LeaderGeometry
+  /** 单次曲折策略；来自解析后的体例。 */
+  bend?: LeaderBendStrategy
+  /** 共享基准线策略；来自解析后的体例。 */
+  baseline?: LeaderBaselineStrategy
   fontFamily?: string
 }
 
@@ -71,6 +76,8 @@ export function resolveLeaderOptions(
     pushStepMm: deps.leaderPushStepMm ?? leader.pushStepMm,
     pushLimitMm: deps.leaderPushLimitMm ?? leader.pushLimitMm,
     geometry: deps.leaderGeometry ?? leader.strategy,
+    bend: leader.bend,
+    baseline: leader.baseline,
   }
 }
 

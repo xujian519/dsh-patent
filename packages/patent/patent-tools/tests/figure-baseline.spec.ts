@@ -239,6 +239,8 @@ describe('体例字段驱动输出', () => {
       pushStepMm: 4,
       pushLimitMm: 40,
       geometry: 'diagonal-first',
+      bend: 'none',
+      baseline: 'none',
     })
   })
 })

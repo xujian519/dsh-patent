@@ -69,6 +69,10 @@ export type VerifyPatentFigureDeps = {
    * 缺省不判该判据。
    */
   minFontMm?: number
+  /** 源图标号净距（毫米，Config.figureLeaderLabelGapMm）；缺省只量测不判定。 */
+  labelGapMm?: number
+  /** 源图标号净距容差（毫米，Config.figureLeaderLabelGapToleranceMm）；缺省 0.2。 */
+  labelGapToleranceMm?: number
   /** 验收文件 `generatedBy.version`；缺省为写出契约版本 `1`。 */
   toolVersion?: string
   /**
@@ -140,6 +144,8 @@ export type VerifyPatentFigureOutput = {
   strokeWidthMm: { widthMm: number; count: number }[]
   /** 线段取向分布（0–180°，按线段数降序）。 */
   orientationDeg: { orientationDeg: number; count: number }[]
+  /** 每条可关联引线的源图标号净距（毫米）；没有可配对标注时缺省。 */
+  labelGaps?: { text: string; gapMm: number }[]
   /** 发现的问题（无问题为空数组）。 */
   findings: FigureFinding[]
   /** 写出验收文件时的回执；未写时不出现。 */
@@ -266,6 +272,17 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
             ...FINDING_FIELDS,
             check: { type: 'string', required: true, enum: [...FIGURE_FINDING_CODES] },
           }),
+          labelGaps: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                text: { type: 'string', required: true },
+                gapMm: { type: 'number', required: true },
+              },
+            },
+          },
           acceptance: {
             type: 'object',
             additionalProperties: false,
@@ -291,6 +308,9 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
           `- 文字元素 ${String(value.textCount)} 个${value.minFontMm === undefined ? '' : `（最小字高 ${String(value.minFontMm)} 毫米）`}`,
           `- 线宽分布：${value.strokeWidthMm.map(entry => `${String(entry.widthMm)}mm×${String(entry.count)}`).join('、') || '无'}`,
           `- 线段取向（按线段数）：${value.orientationDeg.slice(0, 8).map(entry => `${String(entry.orientationDeg)}°×${String(entry.count)}`).join('、') || '无'}`,
+          ...(value.labelGaps === undefined
+            ? []
+            : [`- 标号净距（${String(value.labelGaps.length)} 条，最多列 12 条）：${value.labelGaps.slice(0, 12).map(entry => `${entry.text}→${entry.gapMm.toFixed(2)}mm`).join('、')}`]),
           '',
           ...(value.findings.length === 0
             ? ['## 发现的问题', '- 未发现问题']
@@ -359,6 +379,8 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
     report = checkFigureRendering(svg, {
       ...(clearanceMm === undefined ? {} : { textClearanceMm: clearanceMm }),
       ...(minFontMm === undefined ? {} : { minFontMm }),
+      ...(deps.labelGapMm === undefined ? {} : { labelGapMm: deps.labelGapMm }),
+      ...(deps.labelGapToleranceMm === undefined ? {} : { labelGapToleranceMm: deps.labelGapToleranceMm }),
     })
   } catch (error) {
     /* v8 ignore next -- checkFigureRendering only throws SvgAnnotateError; the else arm is invariant drift */
@@ -404,6 +426,9 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
     ...(report.minFontMm === undefined ? {} : { minFontMm: report.minFontMm }),
     strokeWidthMm: report.strokeWidthMm.map(entry => ({ ...entry })),
     orientationDeg: report.orientationDeg.map(entry => ({ ...entry })),
+    ...(report.labelGaps.length === 0
+      ? {}
+      : { labelGaps: report.labelGaps.map(entry => ({ text: entry.text, gapMm: entry.gapMm })) }),
     findings: [...report.findings, ...hierarchyFindings, ...deliveryFindings]
       .map(finding => ({
         check: finding.check,

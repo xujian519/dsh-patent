@@ -44,4 +44,6 @@ export const DEFAULT_LEADER: DrawingStyle['leader'] = {
   pushStepMm: 2,
   pushLimitMm: 30,
   strategy: 'diagonal-first',
+  bend: 'none',
+  baseline: 'none',
 }

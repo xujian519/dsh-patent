@@ -12,6 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../src/figure/graphviz-renderer.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
 import { createAddPatentFigureReferencesTool } from '../src/tool/add-patent-figure-references.ts'
 import { createSearchPatentFigureTool } from '../src/tool/search-patent-figure.ts'
@@ -729,6 +730,37 @@ describe('add_patent_figure_references tool', () => {
       }, 'a5')
       expect(result.isError).toBe(false)
       expect((valueOf(result) as { path: string }).path).toBe('fig.txt_annotated.svg')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('注入体例解析时按解析出的折线策略出图', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'graph.svg'), [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g id="node1" class="node"><title>a</title><polygon points="10,10 10,50 110,50 110,10"/><text text-anchor="middle" x="60" y="34">Input Sensor</text></g>',
+      '</svg>',
+    ].join('\n'))
+    let requested: unknown
+    const base = resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' })
+    const tool = createAddPatentFigureReferencesTool({
+      cwd: dir,
+      resolveStyle: async (request) => {
+        requested = request
+        return { ...base, style: { ...base.style, leader: { ...base.style.leader, bend: 'single' } } }
+      },
+    })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'add_patent_figure_references', {
+        svg_path: 'graph.svg',
+        references: [{ label: 'Input Sensor', numeral: '20' }],
+        leader_lines: true,
+      }, 'a-style')
+      expect(result.isError).toBe(false)
+      expect(requested).toEqual({ office: 'cnipa', typeId: 'software.flow' })
+      expect(readFileSync(join(dir, 'graph_annotated.svg'), 'utf8')).toContain('data-dsh-leader-part="point"')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

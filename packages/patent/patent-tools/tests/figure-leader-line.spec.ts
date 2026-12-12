@@ -797,6 +797,114 @@ describe('annotateSvgWithLeaderLines 关联标识', () => {
   })
 })
 
+describe('annotateSvgWithLeaderLines 折线与基准线', () => {
+  const MM_ROOT = '<svg width="300mm" height="200mm" viewBox="0 0 300 200" xmlns="http://www.w3.org/2000/svg">'
+
+  it('bend: single 输出指向段与运行段，净距只量测一次', () => {
+    const svg = `${MM_ROOT}
+<g id="node-a" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text text-anchor="middle" x="50" y="52" font-size="10.00">主板</text></g>
+</svg>`
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], {
+      bend: 'single',
+      labelGapMm: 1,
+    })
+    expect(warnings).toEqual([])
+    expect(out).toContain('data-dsh-leader-part="point"')
+    expect(out).toContain('data-dsh-leader-part="run"')
+    expect(out).toContain('data-dsh-entity="annotation-a-10-leader-run"')
+    const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.findings.filter(finding => finding.check === 'leader-angle')).toEqual([])
+    expect(report.labelGaps).toHaveLength(1)
+    expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
+  })
+
+  it('baseline: column 把同组标号对齐到同一 x，并沿基准线折返', () => {
+    const svg = `${MM_ROOT}
+<g id="node-a" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text text-anchor="middle" x="50" y="52" font-size="10.00">主板</text></g>
+<g id="node-b" class="node"><title>b</title><polygon fill="none" stroke="black" points="80,54 80,62 120,62 120,54"/><text text-anchor="middle" x="100" y="60" font-size="10.00">副板</text></g>
+</svg>`
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [
+      { label: '主板', numeral: '10' },
+      { label: '副板', numeral: '11' },
+    ], { baseline: 'column', labelGapMm: 1 })
+    expect(warnings).toEqual([])
+    expect(out.match(/<text[^>]* x="131"/g)).toHaveLength(2)
+    expect(out).toContain('data-dsh-leader-part="run"')
+    expect(out).toContain('data-dsh-leader-baseline="true"')
+    const report = checkFigureRendering(out, { labelGapMm: 1, labelGapToleranceMm: 0.2 })
+    expect(report.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
+    expect(report.findings.filter(finding => finding.check === 'leader-angle')).toEqual([])
+    expect(report.labelGaps).toHaveLength(2)
+    expect(report.labelGaps.every(measurement => Math.abs(measurement.gapMm - 1) < 0.2)).toBe(true)
+  })
+
+  it('基准线组四侧都排不下时回退单目标候选并告警', () => {
+    const svg = `<svg width="200mm" height="120mm" viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg">
+<g id="node-core" class="node"><title>core</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text text-anchor="middle" x="50" y="52" font-size="10.00">主板</text></g>
+<g id="node-left" class="node"><title>wall-left</title><polygon fill="none" stroke="black" points="0,45 0,55 19,55 19,45"/><text text-anchor="middle" x="10" y="52" font-size="10.00">左墙</text></g>
+<g id="node-top" class="node"><title>wall-top</title><polygon fill="none" stroke="black" points="40,15 40,28 60,28 60,15"/><text text-anchor="middle" x="50" y="23" font-size="10.00">顶墙</text></g>
+<g id="node-bottom" class="node"><title>wall-bottom</title><polygon fill="none" stroke="black" points="40,72 40,85 60,85 60,72"/><text text-anchor="middle" x="50" y="80" font-size="10.00">底墙</text></g>
+<g id="edge-block" class="edge"><title>block</title><path fill="none" stroke="black" d="M75,45 L75,55"/></g>
+</svg>`
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], {
+      baseline: 'column',
+    })
+    expect(warnings).toEqual(['引线基准线：1/1 个标号未能排入共享基准线，已回退单目标候选'])
+    expect(out).toContain('data-dsh-role="leader"')
+    expect(out).not.toContain('data-dsh-leader-baseline="true"')
+  })
+
+  it('正交方向全被占时适配器在第二阶段改用斜向引线', () => {
+    const svg = `<svg width="200mm" height="120mm" viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg">
+<g id="node-core" class="node"><title>core</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text text-anchor="middle" x="50" y="52" font-size="10.00">主板</text></g>
+<g id="node-right" class="node"><title>wall-right</title><polygon fill="none" stroke="black" points="80,40 80,60 100,60 100,40"/><text text-anchor="middle" x="90" y="52" font-size="10.00">右墙</text></g>
+<g id="node-left" class="node"><title>wall-left</title><polygon fill="none" stroke="black" points="-20,40 -20,60 18,60 18,40"/><text text-anchor="middle" x="-1" y="52" font-size="10.00">左墙</text></g>
+<g id="node-top" class="node"><title>wall-top</title><polygon fill="none" stroke="black" points="40,15 40,28 60,28 60,15"/><text text-anchor="middle" x="50" y="23" font-size="10.00">顶墙</text></g>
+<g id="node-bottom" class="node"><title>wall-bottom</title><polygon fill="none" stroke="black" points="40,70 40,85 60,85 60,70"/><text text-anchor="middle" x="50" y="80" font-size="10.00">底墙</text></g>
+</svg>`
+    const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], {
+      geometry: 'orthogonal-first',
+    })
+    expect(warnings).toEqual([])
+    expect(out).not.toContain('主板 (10)')
+    const line = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="([0-9.]+)" y2="([0-9.]+)"/.exec(out)
+    expect(line).not.toBeNull()
+    expect(line?.[1]).not.toBe(line?.[3])
+    expect(line?.[2]).not.toBe(line?.[4])
+  })
+
+  it('共用基准线上的运行段共线重叠不算引线交叉，跨基准线仍报', () => {
+    const shared = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<line x1="50" y1="10" x2="50" y2="40" stroke="black" data-dsh-role="leader" data-dsh-leader-part="run" data-annotation-id="a"/>
+<line x1="50" y1="20" x2="50" y2="50" stroke="black" data-dsh-role="leader" data-dsh-leader-part="run" data-annotation-id="b"/>
+</svg>`
+    const sharedReport = checkFigureRendering(shared)
+    expect(sharedReport.findings.filter(finding => finding.check === 'leader-crossing')).toEqual([])
+    const sharedHorizontal = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<line x1="10" y1="50" x2="40" y2="50" stroke="black" data-dsh-role="leader" data-dsh-leader-part="run" data-annotation-id="a"/>
+<line x1="20" y1="50" x2="60" y2="50" stroke="black" data-dsh-role="leader" data-dsh-leader-part="run" data-annotation-id="b"/>
+</svg>`
+    expect(checkFigureRendering(sharedHorizontal).findings.filter(finding => finding.check === 'leader-crossing')).toEqual([])
+    const crossing = `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<line x1="50" y1="10" x2="50" y2="40" stroke="black" data-dsh-role="leader" data-dsh-leader-part="run" data-annotation-id="a"/>
+<line x1="30" y1="30" x2="70" y2="30" stroke="black" data-dsh-role="leader" data-dsh-leader-part="run" data-annotation-id="b"/>
+</svg>`
+    const crossingReport = checkFigureRendering(crossing)
+    expect(crossingReport.findings.filter(finding => finding.check === 'leader-crossing')).toHaveLength(1)
+  })
+
+  it('共享基准线的指向段不做轴线偏离判定，普通水平引线仍报', () => {
+    const line = (extra: string): string => `<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<line x1="30" y1="50" x2="80" y2="50" stroke="black" data-dsh-role="leader"${extra}/>
+</svg>`
+    const marked = checkFigureRendering(line(' data-dsh-leader-baseline="true"'))
+    expect(marked.findings.filter(finding => finding.check === 'leader-angle')).toEqual([])
+    const plain = checkFigureRendering(line(''))
+    expect(plain.findings.filter(finding => finding.check === 'leader-angle')).toHaveLength(1)
+  })
+})
+
 describe('resolveLeaderOptions', () => {
   it('部署配置的标号净距按字段透传，未配置时不出现', () => {
     expect(resolveLeaderOptions({}, 'flowchart')).toEqual({
@@ -804,13 +912,37 @@ describe('resolveLeaderOptions', () => {
       pushStepMm: 2,
       pushLimitMm: 30,
       geometry: 'diagonal-first',
+      bend: 'none',
+      baseline: 'none',
     })
     expect(resolveLeaderOptions({ leaderLabelGapMm: 1 }, 'flowchart'))
-      .toEqual({ clearanceMm: 1.5, labelGapMm: 1, pushStepMm: 2, pushLimitMm: 30, geometry: 'diagonal-first' })
+      .toEqual({
+        clearanceMm: 1.5,
+        labelGapMm: 1,
+        pushStepMm: 2,
+        pushLimitMm: 30,
+        geometry: 'diagonal-first',
+        bend: 'none',
+        baseline: 'none',
+      })
     expect(resolveLeaderOptions({ leaderClearanceMm: 2, leaderPushStepMm: 3, leaderPushLimitMm: 20 }, 'block_diagram'))
-      .toEqual({ clearanceMm: 2, pushStepMm: 3, pushLimitMm: 20, geometry: 'diagonal-first' })
+      .toEqual({
+        clearanceMm: 2,
+        pushStepMm: 3,
+        pushLimitMm: 20,
+        geometry: 'diagonal-first',
+        bend: 'none',
+        baseline: 'none',
+      })
     expect(resolveLeaderOptions({ leaderGeometry: 'orthogonal-first' }, 'block_diagram'))
-      .toEqual({ clearanceMm: 0.5, pushStepMm: 2, pushLimitMm: 30, geometry: 'orthogonal-first' })
+      .toEqual({
+        clearanceMm: 0.5,
+        pushStepMm: 2,
+        pushLimitMm: 30,
+        geometry: 'orthogonal-first',
+        bend: 'none',
+        baseline: 'none',
+      })
   })
 
   it('未知图型回落引线标号档位默认值', () => {
@@ -819,6 +951,8 @@ describe('resolveLeaderOptions', () => {
       pushStepMm: 2,
       pushLimitMm: 30,
       geometry: 'diagonal-first',
+      bend: 'none',
+      baseline: 'none',
     })
   })
 })

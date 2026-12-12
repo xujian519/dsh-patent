@@ -72,6 +72,8 @@ export type LabelGapMeasurement = {
   readonly text: string
   /** 引线端到该文字占位框边的最短距离（毫米，源图口径）。 */
   readonly gapMm: number
+  /** 标号与引线共享的标注组；折线引线的两段按它合并为一条量测。 */
+  readonly annotationId: string
 }
 
 /** 复核报告：量测值 + 发现的问题。 */
@@ -422,7 +424,8 @@ function labelGapMeasurements(
     if (bucket === undefined) textsByAnnotation.set(text.annotationId, [text])
     else bucket.push(text)
   }
-  const measurements: LabelGapMeasurement[] = []
+  // 折线引线的指向段与运行段共享标注组：按 annotationId 合并，取离文字框最近的一端。
+  const measurements = new Map<string, LabelGapMeasurement>()
   for (const item of drawn) {
     if (!item.leader || item.annotationId === undefined) continue
     const group = textsByAnnotation.get(item.annotationId)
@@ -433,6 +436,7 @@ function labelGapMeasurements(
       return {
         text: text.content,
         gapMm: Math.min(pointQuadDistance(quad, [x1, y1]), pointQuadDistance(quad, [x2, y2])),
+        annotationId: item.annotationId as string,
       }
     }
     const [first, ...rest] = group
@@ -441,9 +445,10 @@ function labelGapMeasurements(
       const candidate = measure(text)
       if (candidate.gapMm < nearest.gapMm) nearest = candidate
     }
-    measurements.push(nearest)
+    const existing = measurements.get(item.annotationId)
+    if (existing === undefined || nearest.gapMm < existing.gapMm) measurements.set(item.annotationId, nearest)
   }
-  return measurements
+  return [...measurements.values()]
 }
 
 /**
@@ -1054,7 +1059,9 @@ function leaderAngleFindings(
     const segmentLength = length(segment)
     if (segmentLength === 0) continue
     const deviation = axisDeviationDeg(angleFromHorizontal(segment))
-    if (deviation < LEADER_MIN_AXIS_DEVIATION_DEG) {
+    // 折线的运行段沿共享基准线走，轴线是构造要求；共享基准线的指向段垂直于离开的
+    // 轮廓边，轴线偏离判据同样不适用。近平行与剖面线判据仍覆盖两者。
+    if (leader.leaderPart !== 'run' && leader.leaderBaseline !== true && deviation < LEADER_MIN_AXIS_DEVIATION_DEG) {
       findings.push({
         check: 'leader-angle',
         advisory: true,
@@ -1119,6 +1126,13 @@ function leaderOverHatchFindings(
   return findings
 }
 
+/** 两段是否落在同一条轴向基线上（共线运行段）。 */
+function sameBaseline(a: Segment, b: Segment): boolean {
+  const vertical = a.x1 === a.x2 && b.x1 === b.x2 && Math.abs(a.x1 - b.x1) <= 0.01
+  const horizontal = a.y1 === a.y2 && b.y1 === b.y2 && Math.abs(a.y1 - b.y1) <= 0.01
+  return vertical || horizontal
+}
+
 /**
  * 引线交叉：只判带 `data-dsh-role="leader"` 的线段，两条相交即一条发现。
  *
@@ -1142,6 +1156,8 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
   for (const [index, a] of leaders.entries()) {
     for (const [other, b] of leaders.entries()) {
       if (other <= index) continue
+      // 同一基准线上的两条运行段共线重叠是共用基准线的正常形态，不是引线交叉。
+      if (a.leaderPart === 'run' && b.leaderPart === 'run' && sameBaseline(a.segment, b.segment)) continue
       if (!segmentsCrossProperly(a.segment, b.segment)) continue
       findings.push({
         check: 'leader-crossing',
@@ -1205,6 +1221,8 @@ export function checkFigureRendering(
         order: shape.order,
         leader: shape.role === LEADER_ROLE,
         terminal,
+        ...(shape.leaderPart === undefined ? {} : { leaderPart: shape.leaderPart }),
+        ...(shape.leaderBaseline ? { leaderBaseline: true } : {}),
         ...(shape.annotationId === undefined ? {} : { annotationId: shape.annotationId }),
         ...(shape.group === undefined ? {} : { group: shape.group }),
       })))

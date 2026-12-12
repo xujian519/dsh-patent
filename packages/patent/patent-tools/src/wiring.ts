@@ -762,6 +762,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
     resolveFont: labels => resolveDotFont(wiring.config, labels),
+    resolveStyle: request => resolveConfiguredFigureStyle({
+      config: wiring.config,
+      workspaceRoot: wiring.workspaceRoot,
+      office: request.office,
+      typeId: request.typeId,
+    }),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),
@@ -773,6 +779,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 本工具供已交付/外部生成的 SVG 做交付前自检。
   wiring.ctx.tools.register(createVerifyPatentFigureTool({
     ...(wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm }),
+    ...defined('labelGapMm', wiring.config.figureLeaderLabelGapMm),
+    ...defined('labelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
     ...defined('workRoot', wiring.caseWorkRoot),
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
   }))

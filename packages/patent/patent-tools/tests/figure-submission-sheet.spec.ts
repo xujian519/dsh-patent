@@ -80,12 +80,12 @@ describe('submission-sheet：附图集拼版', () => {
         {
           drawingSvg: figure(100, 150),
           caption: '图1',
-          labelGaps: [{ text: '1', gapMm: 1 }, { text: '2', gapMm: 0.5 }],
+          labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g-1' }, { text: '2', gapMm: 0.5, annotationId: 'g-2' }],
         },
         {
           drawingSvg: figure(100, 150),
           caption: '图2',
-          labelGaps: [{ text: '10', gapMm: 2 }],
+          labelGaps: [{ text: '10', gapMm: 2, annotationId: 'g-10' }],
         },
       ],
     })
@@ -228,7 +228,7 @@ describe('submission-sheet：摘要附图', () => {
   it('报告源图净距、缩略比与纸面净距', () => {
     const abstract = buildAbstractFigure({
       drawingSvg: figure(100, 150),
-      labelGaps: [{ text: '1', gapMm: 1 }, { text: '10', gapMm: 2 }],
+      labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g-1' }, { text: '10', gapMm: 2, annotationId: 'g-10' }],
     })
     expect(abstract.paperLabelGaps).toEqual([
       { text: '1', sourceMm: 1, pageScale: abstract.pageScale, paperMm: abstract.pageScale },
@@ -294,12 +294,12 @@ describe('纸面净距下限', () => {
   it('主附图低于下限记为 failed 并给出阻断发现', () => {
     const base = buildFigureSheet({
       profile: CNIPA,
-      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g1' }] }],
     })
     const paperMm = base.paperLabelGaps[0]!.paperMm
     const sheet = buildFigureSheet({
       profile: CNIPA,
-      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g1' }] }],
       paperGapMinMm: paperMm + 0.1,
     })
     expect(sheet.paperGapCheck).toMatchObject({
@@ -317,11 +317,11 @@ describe('纸面净距下限', () => {
   it('主附图达到下限时通过', () => {
     const base = buildFigureSheet({
       profile: CNIPA,
-      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g1' }] }],
     })
     const sheet = buildFigureSheet({
       profile: CNIPA,
-      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1 }] }],
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g1' }] }],
       paperGapMinMm: base.paperLabelGaps[0]!.paperMm,
     })
     expect(sheet.paperGapCheck?.status).toBe('passed')
@@ -331,12 +331,12 @@ describe('纸面净距下限', () => {
   it('摘要附图低于下限只报 advisory，状态保持 passed', () => {
     const base = buildAbstractFigure({
       drawingSvg: figure(100, 150),
-      labelGaps: [{ text: '1', gapMm: 1 }],
+      labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g1' }],
     })
     const paperMm = base.paperLabelGaps[0]!.paperMm
     const abstract = buildAbstractFigure({
       drawingSvg: figure(100, 150),
-      labelGaps: [{ text: '1', gapMm: 1 }],
+      labelGaps: [{ text: '1', gapMm: 1, annotationId: 'g1' }],
       paperGapMinMm: paperMm + 0.1,
     })
     expect(abstract.paperGapCheck).toMatchObject({ layout: 'abstract-figure', status: 'passed' })
@@ -347,11 +347,11 @@ describe('纸面净距下限', () => {
   it('未设置下限时只报告纸面值，不产生判定', () => {
     const sheet = buildFigureSheet({
       profile: CNIPA,
-      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 0.1 }] }],
+      figures: [{ drawingSvg: figure(100, 150), caption: '图1', labelGaps: [{ text: '1', gapMm: 0.1, annotationId: 'g1' }] }],
     })
     expect(sheet.paperGapCheck).toBeUndefined()
     expect(sheet.paperLabelGaps).toHaveLength(1)
-    expect(buildAbstractFigure({ drawingSvg: figure(100, 150), labelGaps: [{ text: '1', gapMm: 0.1 }] }).paperGapCheck)
+    expect(buildAbstractFigure({ drawingSvg: figure(100, 150), labelGaps: [{ text: '1', gapMm: 0.1, annotationId: 'g1' }] }).paperGapCheck)
       .toBeUndefined()
     expect(judgePaperLabelGaps([], 'main-sheet')).toBeUndefined()
     expect(judgePaperLabelGaps([], 'main-sheet', 0)).toBeUndefined()

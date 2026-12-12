@@ -140,15 +140,25 @@ const LEADER_KEYS = [
   'pushStepMm',
   'pushLimitMm',
   'strategy',
+  'bend',
+  'baseline',
 ] as const
 const CASE_LEADER_KEYS = ['labelGapMm', 'toleranceMm', 'clearanceMm', 'pushStepMm', 'pushLimitMm'] as const
-const FORBIDDEN_CASE_LEADER_KEYS = ['paperGapMinMm', 'requireLeaderLines', 'strategy'] as const
+const FORBIDDEN_CASE_LEADER_KEYS = [
+  'paperGapMinMm',
+  'requireLeaderLines',
+  'strategy',
+  'bend',
+  'baseline',
+] as const
 const MARGIN_KEYS = ['top', 'right', 'bottom', 'left'] as const
 const FLOOR_KEYS = ['minFontMm', 'minCharHeightMm', 'minStrokeWidthMm', 'minSheetFillRatio'] as const
 const TERMINAL_KEYS = ['fallback', 'metrics'] as const
 const TERMINAL_METRIC_KEYS = ['dotDiameterMm', 'arrowLengthMm', 'arrowWidthMm'] as const
 const TERMINAL_STYLES: readonly TerminalStyle[] = ['none', 'dot', 'arrow']
 const LEADER_STRATEGIES = ['diagonal-first', 'orthogonal-first'] as const
+const LEADER_BEND_STRATEGIES = ['none', 'single'] as const
+const LEADER_BASELINE_STRATEGIES = ['none', 'column'] as const
 const STYLE_KEYS = ['lineWidthsMm', 'fonts', 'hatch', 'leader', 'sheet', 'floors', 'terminal'] as const
 const OFFICE_KEYS = new Set<string>(['id', 'version', 'basis', 'extends', 'office', ...STYLE_KEYS, 'types'])
 const CASE_KEYS = new Set<string>(['lineWidthsMm', 'fonts', 'hatch', 'leader', 'sheet'])
@@ -603,6 +613,12 @@ function parseLeader(
     ...(caseLevel || record.strategy === undefined
       ? {}
       : { strategy: readEnum(record.strategy, LEADER_STRATEGIES, file, fieldPath(prefix, 'strategy')) }),
+    ...(caseLevel || record.bend === undefined
+      ? {}
+      : { bend: readEnum(record.bend, LEADER_BEND_STRATEGIES, file, fieldPath(prefix, 'bend')) }),
+    ...(caseLevel || record.baseline === undefined
+      ? {}
+      : { baseline: readEnum(record.baseline, LEADER_BASELINE_STRATEGIES, file, fieldPath(prefix, 'baseline')) }),
   }
 }
 

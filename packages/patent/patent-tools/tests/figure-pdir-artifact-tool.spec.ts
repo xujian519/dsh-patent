@@ -442,12 +442,20 @@ describe('build_pdir_figure_artifact tool', () => {
         semantic_receipt_ref: RECEIPT_REF,
         case_style_file: stylePath,
       }, { signal: new AbortController().signal } as never)).rejects.toThrow(/layout boom/u)
+      // 无案级体例时仍按所级体例解析（caseStyleFile 缺省分支）。
+      await expect(tool.execute({
+        action: 'build',
+        case_id: 'case-1',
+        figure_input: inputPath,
+        specification: specPath,
+        semantic_receipt_ref: RECEIPT_REF,
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/layout boom/u)
       await expect(tool.execute({
         action: 'build',
         case_id: caseDir,
         figure_input: inputPath,
         semantic_receipt_ref: RECEIPT_REF,
-      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/案卷号/u)
+      }, { signal: new AbortController().signal } as never)).rejects.toThrow(/案号 .* 不可用/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -460,6 +468,7 @@ describe('build_pdir_figure_artifact tool', () => {
       writeFileSync(join(root, 'figure.input.json'), JSON.stringify(FIGURE_INPUT))
       const tool = createBuildPdirFigureArtifactTool({
         cwd: root,
+        allowCasePath: true,
         approvals: () => approvals,
       })
       await expect(tool.execute({

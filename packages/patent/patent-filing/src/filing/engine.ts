@@ -91,6 +91,8 @@ export interface BuildEngineOptions extends EngineInvocation {
   templatePath: string
   /** `workbenchCaseRoot`。与案号一起解析案卷目录。 */
   workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false，只接受单段目录名。 */
+  allowCasePath?: boolean
   /**
    * 显式部署覆盖。案卷目录无法解析、且调用未传 outputDir、也未点名案号时使用。
    * 缺省不回落 `.dsh/documents`。
@@ -119,6 +121,8 @@ export interface VerifyEngineOptions extends EngineInvocation {
   templatePath: string
   /** `workbenchCaseRoot`；最终交付核验解析案卷目录用。 */
   workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  allowCasePath?: boolean
   /**
    * 按需读取成文复核能力；与成文同一查取方式。
    * 缺省表示部署未发布 `patentFigureCapabilities`。
@@ -526,7 +530,7 @@ export async function buildFiling(
           { cause: error },
         )
       }
-      const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd)
+      const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
       /* v8 ignore next -- 验收引用可读时案卷目录已经解析成功；这里只防两个入口分叉。 */
       if (caseDir === undefined) {
         throw new PatentFilingError('无法解析案卷目录，不能写入内容寻址交付引用', 'filing_delivery_manifest_write_failed')
@@ -805,6 +809,7 @@ export async function verifyFiling(
       ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
       cwd: process.cwd(),
       ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
+      allowCasePath: options.allowCasePath === true,
       gate: options.figureEvidenceGate ?? 'warning',
       ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
     }, signal)

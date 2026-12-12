@@ -45,6 +45,7 @@ async function ctxWith(
   ctx.tools.register(createVerifyPatentFigureTool({
     cwd,
     ...(workRoot === null ? {} : { workRoot }),
+    allowCasePath: true,
     ...(approvals === undefined ? {} : { approvals }),
   }))
   return ctx

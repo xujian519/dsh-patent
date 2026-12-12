@@ -26,7 +26,6 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   assertDeliverableName,
-  caseOutputsDir,
   caseWorkflowRunsDir,
   collectPortText,
   dataBlock,
@@ -111,11 +110,25 @@ function capPromptBlock(text: string, limit: number): string {
  * @param caseId - the model-supplied case identity.
  * @param cwd - the working directory a relative work root resolves against.
  * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
- * @returns the absolute case root, or undefined when no work root is configured.
+ * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
+ * @returns the absolute case root.
  */
-function confinedCaseRoot(caseId: string, cwd: string, workRoot: string | undefined): string | undefined {
+function confinedCaseRoot(
+  caseId: string,
+  cwd: string,
+  workRoot: string | undefined,
+  allowCasePath: boolean,
+): string {
   const root = workRoot?.trim()
-  if (root === undefined || root === '') return undefined
+  if (root === undefined || root === '') {
+    if (allowCasePath) {
+      if (isAbsolute(caseId)) return caseId
+      if (caseId.includes('/') || caseId.includes('\\')) return resolve(cwd, caseId)
+    } else {
+      assertDeliverableName(caseId, '案号', message => new PatentToolError('invalid_tool_input', message, {}))
+    }
+    return dirname(join(cwd, caseWorkflowRunsDir(caseId)))
+  }
   assertDeliverableName(caseId, '案号', message => new PatentToolError('invalid_tool_input', message, {}))
   // `workbenchCaseRoot` 允许绝对路径；`join` 会把绝对根拼到 cwd 下，`resolve` 不会。
   return resolve(cwd, root, caseId)
@@ -134,14 +147,11 @@ function confinedCaseRoot(caseId: string, cwd: string, workRoot: string | undefi
  * @param caseId - the case identity (path form or plain id).
  * @param cwd - the working directory the relative paths resolve against.
  * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
+ * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the absolute workflow-runs directory.
  */
-export function resolveWorkflowRunsDir(caseId: string, cwd: string, workRoot?: string): string {
-  const confined = confinedCaseRoot(caseId, cwd, workRoot)
-  if (confined !== undefined) return join(confined, 'workflow-runs')
-  if (isAbsolute(caseId)) return join(caseId, 'workflow-runs')
-  if (caseId.includes('/') || caseId.includes('\\')) return join(cwd, caseId, 'workflow-runs')
-  return join(cwd, caseWorkflowRunsDir(caseId))
+export function resolveWorkflowRunsDir(caseId: string, cwd: string, workRoot?: string, allowCasePath = false): string {
+  return join(confinedCaseRoot(caseId, cwd, workRoot, allowCasePath), 'workflow-runs')
 }
 
 /**
@@ -150,10 +160,11 @@ export function resolveWorkflowRunsDir(caseId: string, cwd: string, workRoot?: s
  * @param caseId - the case identity (path form or plain id).
  * @param cwd - the working directory the relative paths resolve against.
  * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
+ * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the absolute case root.
  */
-export function resolveCaseDir(caseId: string, cwd: string, workRoot?: string): string {
-  return dirname(resolveWorkflowRunsDir(caseId, cwd, workRoot))
+export function resolveCaseDir(caseId: string, cwd: string, workRoot?: string, allowCasePath = false): string {
+  return dirname(resolveWorkflowRunsDir(caseId, cwd, workRoot, allowCasePath))
 }
 
 /**
@@ -162,14 +173,11 @@ export function resolveCaseDir(caseId: string, cwd: string, workRoot?: string): 
  * @param caseId - the case identity (path form or plain id).
  * @param cwd - the working directory the relative paths resolve against.
  * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
+ * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the absolute case outputs directory.
  */
-function resolveCaseOutputsDir(caseId: string, cwd: string, workRoot?: string): string {
-  const confined = confinedCaseRoot(caseId, cwd, workRoot)
-  if (confined !== undefined) return join(confined, 'outputs')
-  if (isAbsolute(caseId)) return join(caseId, 'outputs')
-  if (caseId.includes('/') || caseId.includes('\\')) return join(cwd, caseId, 'outputs')
-  return join(cwd, caseOutputsDir(caseId))
+function resolveCaseOutputsDir(caseId: string, cwd: string, workRoot?: string, allowCasePath = false): string {
+  return join(confinedCaseRoot(caseId, cwd, workRoot, allowCasePath), 'outputs')
 }
 
 function caseKeyOf(caseId: string): string {
@@ -206,6 +214,7 @@ interface WorkflowRunArtifacts {
  * @param cwd - the working directory.
  * @param planId - compiled-plan identity; its digest suffix distinguishes plan variants.
  * @param workRoot - the deployment's `workbenchCaseRoot`; confines the case id when set.
+ * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the target, or undefined when caseId is absent.
  */
 export function resolveRunPersistTarget(
@@ -214,14 +223,15 @@ export function resolveRunPersistTarget(
   cwd: string,
   planId?: PatentPlanId,
   workRoot?: string,
+  allowCasePath = false,
 ): WorkflowRunPersistTarget | undefined {
   if (caseId === undefined) return undefined
   const base = `${caseKeyOf(caseId)}__${manifestId}`
-  const runsDir = resolveWorkflowRunsDir(caseId, cwd, workRoot)
+  const runsDir = resolveWorkflowRunsDir(caseId, cwd, workRoot, allowCasePath)
   return {
     runsDir,
-    outputsDir: resolveCaseOutputsDir(caseId, cwd, workRoot),
-    caseDir: resolveCaseDir(caseId, cwd, workRoot),
+    outputsDir: resolveCaseOutputsDir(caseId, cwd, workRoot, allowCasePath),
+    caseDir: resolveCaseDir(caseId, cwd, workRoot, allowCasePath),
     runId: planId === undefined ? base : `${base}__${planId.slice(-12)}`,
   }
 }
@@ -320,6 +330,8 @@ interface RunWorkflowWithPersistOptions {
   cwd: string
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
+  /** Whether the case id may carry a path form; blank and false mean a single segment. */
+  allowCasePath?: boolean
   /** Already-approved approval-gate stage ids; a persisted pause resumes automatically. */
   approvalGrants?: string[]
   /**
@@ -390,7 +402,7 @@ export async function runWorkflowWithPersist(
   executor: StageExecutor,
   opts: RunWorkflowWithPersistOptions,
 ): Promise<PersistedWorkflowRun> {
-  const baseTarget = resolveRunPersistTarget(opts.caseId, manifest.id, opts.cwd, opts.planId, opts.workRoot)
+  const baseTarget = resolveRunPersistTarget(opts.caseId, manifest.id, opts.cwd, opts.planId, opts.workRoot, opts.allowCasePath === true)
   const store = baseTarget === undefined ? undefined : new JsonFileWorkflowRunStore(baseTarget.runsDir)
   let persistTarget = baseTarget
   let resumeFrom: WorkflowRunResult | undefined

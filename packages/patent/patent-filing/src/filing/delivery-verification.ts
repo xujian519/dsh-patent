@@ -50,6 +50,8 @@ export type FigureDeliveryVerificationInput = {
   readonly cwd: string
   /** `workbenchCaseRoot`。 */
   readonly workRoot?: string | undefined
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  readonly allowCasePath?: boolean | undefined
   /** 门禁档位；`error` 下任一级不一致都抛错。 */
   readonly gate: FigureEvidenceGate
   /** 按需读取能力提供方；缺省表示部署未发布。 */
@@ -75,7 +77,7 @@ export async function verifyFigureDelivery(
     }
   }
   const issues: FigureDeliveryIssue[] = []
-  const caseDir = resolveCaseDir({ caseId: input.caseId }, input.workRoot, input.cwd)
+  const caseDir = resolveCaseDir({ caseId: input.caseId }, input.workRoot, input.cwd, input.allowCasePath === true)
   let artifactRef: string | undefined
   let docxSha256: string | undefined
   let mediaCount: number | undefined

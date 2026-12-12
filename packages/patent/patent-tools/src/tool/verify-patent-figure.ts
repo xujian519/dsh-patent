@@ -64,6 +64,8 @@ export type VerifyPatentFigureDeps = {
   cwd?: string
   /** `workbenchCaseRoot`；与 `case_id` 一起定位案卷的 `artifacts/`。 */
   workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  allowCasePath?: boolean
   /**
    * 部署内控的字高下限（毫米，Config.figureMinFontMm）；模型未传 `min_font_mm` 时按它判定。
    * 缺省不判该判据。
@@ -408,6 +410,7 @@ async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFig
     acceptance = await writeAcceptanceRecord({
       cwd,
       ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
+      allowCasePath: deps.allowCasePath === true,
       caseId,
       artifactRef: artifactRefArg,
       ...(acceptanceOut === undefined ? {} : { acceptanceOut }),
@@ -495,6 +498,8 @@ type WriteAcceptanceInput = {
   readonly cwd: string
   /** `workbenchCaseRoot`；给出时案卷目录为 `<workRoot>/<caseId>`。 */
   readonly workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  readonly allowCasePath?: boolean
   readonly caseId: string
   readonly artifactRef: string
   /** 可选的验收文件副本；未给出时只写内容寻址存储。 */
@@ -518,7 +523,7 @@ type WriteAcceptanceInput = {
  */
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
   const caseDir = input.workRoot === undefined
-    ? resolveCaseDir(input.caseId, input.cwd)
+    ? resolveCaseDir(input.caseId, input.cwd, undefined, input.allowCasePath === true)
     : ((): string => {
       const workRoot = resolve(input.cwd, input.workRoot)
       return resolveConfinedPath(resolve(workRoot, input.caseId), workRoot, '案卷目录', message => new PatentToolError(

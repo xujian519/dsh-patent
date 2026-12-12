@@ -33,6 +33,8 @@ export type RecordFigureReviewDeps = {
    * `<workbenchCaseRoot>/<案号>`，与成文侧同源。
    */
   workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  allowCasePath?: boolean
   /**
    * 本部署的签发方标识；未配置时工具报 `setup_required`。模型输入不能覆盖它。
    */
@@ -365,7 +367,7 @@ async function recordFigureReview(
   }
   if (outcome !== 'allowed-once') throw refusal(outcome, policy)
   const cwd = deps.cwd ?? process.cwd()
-  const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot)
+  const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot, deps.allowCasePath === true)
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
   const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer
   const receipt = buildReceipt(args, prepared, issuer, reviewer, reviewedAt)

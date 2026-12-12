@@ -142,6 +142,8 @@ export interface FlexiblePlanToolDeps extends WorkflowProviderDeps {
   cwd?: string
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  allowCasePath?: boolean
   /** Injectable clock (tests). */
   now?: () => string
 }
@@ -244,8 +246,8 @@ async function loadPlan(store: FlexiblePlanStore, caseId: string): Promise<Flexi
 }
 
 /** Default plan store: `<caseDir>/workflow-runs/flexible-plans/`. */
-function defaultPlanStore(caseId: string, cwd: string, workRoot?: string): FlexiblePlanStore {
-  const runsDir = resolveWorkflowRunsDir(caseId, cwd, workRoot)
+function defaultPlanStore(caseId: string, cwd: string, workRoot?: string, allowCasePath = false): FlexiblePlanStore {
+  const runsDir = resolveWorkflowRunsDir(caseId, cwd, workRoot, allowCasePath)
   return new JsonFileFlexiblePlanStore(join(runsDir, 'flexible-plans'))
 }
 
@@ -431,7 +433,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
       if (input.caseId.trim() === '') {
         throw new PatentToolError('invalid_tool_input', 'flexible_plan: caseId 不能为空（计划按 caseId 持久化，跨调用状态）')
       }
-      const store = deps.store ?? defaultPlanStore(input.caseId, cwd, deps.workRoot)
+      const store = deps.store ?? defaultPlanStore(input.caseId, cwd, deps.workRoot, deps.allowCasePath === true)
       try {
         const mutation = MUTATIONS[input.action as keyof typeof MUTATIONS]
         if (mutation !== undefined) {
@@ -490,6 +492,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
               caseId: input.caseId,
               cwd,
               ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
+              allowCasePath: deps.allowCasePath === true,
             })
 
             let updated = plan

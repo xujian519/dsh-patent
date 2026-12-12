@@ -226,6 +226,11 @@ export interface Config {
    * 工作流工具不套用该回退。
    */
   workbenchCaseRoot?: string
+  /**
+   * 是否允许案号携带路径形式（绝对路径或含分隔符的相对路径）；默认 false，
+   * 只接受单段目录名。需要旧路径形式的部署显式开启。
+   */
+  allowCasePath?: boolean
   /** DOT 字体名覆盖；默认 Helvetica，含 CJK 文本时按平台候选（PingFang SC / Microsoft YaHei / Noto Sans CJK SC）。 */
   dotFont?: string
   /** FreeCAD freecadcmd 可执行路径覆盖；默认自动探测（候选路径 + PATH）。generate_structure_figure 与剖视图的 sections.source 共用。 */
@@ -324,6 +329,7 @@ export const Config: z<Config> = z.object({
   provideFigureCapabilities: z.boolean().default(false),
   workbenchBaseUrl: z.string(),
   workbenchCaseRoot: z.string(),
+  allowCasePath: z.boolean().default(false),
   dotFont: z.string(),
   freecadExecutable: z.string(),
   freecadRenderTimeoutMs: z.number().step(1).min(1).default(DEFAULT_FREECAD_RENDER_TIMEOUT_MS),

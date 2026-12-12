@@ -275,6 +275,7 @@ export type WorkflowStageResult = {
   output: string
   /** 该步骤是否降级（无输出时标记，不中断流程） */
   degraded: boolean
+  /** 已重试次数：0 表示首次尝试即成功或未重试；耗尽时等于 `maxRetries`。 */
   retries: number
   /** 该阶段声明的原子名（如有） */
   atom?: string

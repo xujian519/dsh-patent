@@ -51,11 +51,25 @@ describe('lookupCaseRoot', () => {
       .toThrow(/案号 .* 不可用/)
   })
 
-  it('resolves absolute and separated ids without a work root', () => {
-    expect(lookupCaseRoot({ caseId: '/abs/case', workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+  it('resolves absolute and separated ids only when paths are allowed', () => {
+    expect(lookupCaseRoot({ caseId: '/abs/case', workRoot: undefined, cwd: '/tmp', allowCasePath: true, createNameError: createError }))
       .toEqual({ kind: 'resolved', dir: '/abs/case' })
-    expect(lookupCaseRoot({ caseId: 'sub/case', workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+    expect(lookupCaseRoot({ caseId: 'sub/case', workRoot: undefined, cwd: '/tmp', allowCasePath: true, createNameError: createError }))
       .toEqual({ kind: 'resolved', dir: '/tmp/sub/case' })
+    // 工作根已配置时开关同样生效，路径形式按原样解析。
+    expect(lookupCaseRoot({ caseId: '/abs/case', workRoot: '/work', cwd: '/tmp', allowCasePath: true, createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: '/abs/case' })
+    expect(lookupCaseRoot({ caseId: 'sub/case', workRoot: '/work', cwd: '/tmp', allowCasePath: true, createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: '/tmp/sub/case' })
+    expect(lookupCaseRoot({ caseId: 'sub\\case', workRoot: undefined, cwd: '/tmp', allowCasePath: true, createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: '/tmp/sub\\case' })
+  })
+
+  it('rejects absolute and separated ids without a work root by default', () => {
+    expect(() => lookupCaseRoot({ caseId: '/abs/case', workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+      .toThrow(/案号 .* 不可用/)
+    expect(() => lookupCaseRoot({ caseId: 'sub/case', workRoot: undefined, cwd: '/tmp', createNameError: createError }))
+      .toThrow(/案号 .* 不可用/)
   })
 
   it('treats a cwd carrying the matter log as the case dir', () => {

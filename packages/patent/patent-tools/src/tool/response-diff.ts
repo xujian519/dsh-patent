@@ -38,6 +38,8 @@ export interface ResponseDiffDeps {
   cwd?: string
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  allowCasePath?: boolean
 }
 
 const DESCRIPTION = [
@@ -86,7 +88,7 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
       caseId: {
         type: 'string',
         required: true,
-        description: '案件 id 或案件目录；与 patent_workflow_run 使用相同的路径解析规则。',
+        description: '案件 id（单段目录名）；需要案件目录路径时由部署开启 allowCasePath。与 patent_workflow_run 使用相同的路径解析规则。',
       },
       previous: {
         type: 'string',
@@ -141,10 +143,10 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
       render: (_args, value) => [{ type: 'text', text: formatClaimDiffReport(value) }],
     },
     async execute(args) {
-      requireNonBlankText(args.caseId, 'response_diff', 'response_diff: caseId 为空（须为案件 id 或案件目录）')
+      requireNonBlankText(args.caseId, 'response_diff', 'response_diff: caseId 为空（须为案件 id）')
       requireNonBlankText(args.previous, 'response_diff', 'response_diff: previous 为空（须为上一轮权项制品引用）')
       requireNonBlankText(args.current, 'response_diff', 'response_diff: current 为空（须为本轮权项制品引用）')
-      const caseDir = resolveCaseDir(args.caseId, cwd, deps.workRoot)
+      const caseDir = resolveCaseDir(args.caseId, cwd, deps.workRoot, deps.allowCasePath === true)
       const [previous, current] = await Promise.all([
         loadArtifact(caseDir, args.previous, 'previous'),
         loadArtifact(caseDir, args.current, 'current'),

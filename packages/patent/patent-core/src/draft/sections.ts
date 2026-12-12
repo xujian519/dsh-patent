@@ -12,6 +12,20 @@
 import { SPEC_PART_HEADINGS, SPEC_PART_ORDER } from './types.ts'
 import type { SpecPartId } from './types.ts'
 
+/** 五部分标题到 id 的映射；标题口径与 {@link SPEC_PART_HEADINGS} 同源。 */
+const PART_BY_HEADING = new Map<string, SpecPartId>(
+  SPEC_PART_ORDER.map(partId => [SPEC_PART_HEADINGS[partId], partId]),
+)
+
+/**
+ * 把说明书章节标题解析为五部分 id。
+ * @param title - 章节标题（不含 Markdown 标记）。
+ * @returns 已登记的五部分 id；未知标题为 undefined。
+ */
+export function specPartOfHeading(title: string): SpecPartId | undefined {
+  return PART_BY_HEADING.get(title)
+}
+
 /** One recognized section and the body under its heading. */
 export type SpecSectionBody = {
   /** Section name as printed in the heading. */

@@ -620,10 +620,10 @@ describe('resolveFigureEvidence case directory', () => {
     await run(input(), options({ figureEvidenceGate: 'warning', workRoot: 'cases', figureCapabilities: () => capture() }), '/tmp/work')
     expect(seen.at(-1)).toBe('/tmp/work/cases/case-1')
 
-    await run(input({ caseId: '/abs/case-1' }), options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }), '/tmp/work')
+    await run(input({ caseId: '/abs/case-1' }), options({ figureEvidenceGate: 'warning', allowCasePath: true, figureCapabilities: () => capture() }), '/tmp/work')
     expect(seen.at(-1)).toBe('/abs/case-1')
 
-    await run(input({ caseId: 'nested/case-1' }), options({ figureEvidenceGate: 'warning', figureCapabilities: () => capture() }), '/tmp/work')
+    await run(input({ caseId: 'nested/case-1' }), options({ figureEvidenceGate: 'warning', allowCasePath: true, figureCapabilities: () => capture() }), '/tmp/work')
     expect(seen.at(-1)).toBe('/tmp/work/nested/case-1')
 
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-case-'))

@@ -65,6 +65,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       atoms,
       provider: {},
       caseId: dir,
+      allowCasePath: true,
       cwd: dir,
     })
     expect(run.result.completed).toBe(true)
@@ -99,6 +100,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       atoms,
       provider: {},
       caseId: dir,
+      allowCasePath: true,
       cwd: dir,
     })
     expect(run.result.completed).toBe(true)
@@ -137,6 +139,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       atoms,
       provider: {},
       caseId: dir,
+      allowCasePath: true,
       cwd: dir,
       run: async (_manifest, _ctx, _executor, options) => {
         options.onStageOutput?.('draft_claims', { claims_draft: '权利要求 1' })
@@ -169,6 +172,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       atoms,
       provider: {},
       caseId: dir,
+      allowCasePath: true,
       cwd: dir,
     })
     expect(first.result.interrupted?.stageId).toBe('gate')
@@ -180,6 +184,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       atoms,
       provider: {},
       caseId: dir,
+      allowCasePath: true,
       cwd: dir,
       approvalGrants: ['gate'],
     })

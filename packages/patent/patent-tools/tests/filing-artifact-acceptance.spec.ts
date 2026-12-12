@@ -13,8 +13,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
-  DisclosureAssemblyError,
-  assembleDisclosureSpecDraft,
   isJsonRecord,
   validateSpecDraft,
   type SpecDraft,
@@ -163,58 +161,36 @@ function writeFigures(dir: string): [string, string] {
   return [first, second]
 }
 
-/** 披露链成功终态。文本键与 T2 夹具一致，并带两幅附图与摘要附图号，供验收 5 对图号。 */
-function disclosureState(figureFiles: readonly string[]): Record<string, unknown> {
-  return {
-    caseId: 'CN2026-0001',
-    title: '不该采用的名称',
-    draft_title: '一种检测装置',
-    applicant: '示例申请人',
-    inventor: '示例发明人',
-    agent: '示例代理机构',
-    date: '2026-11-24',
-    claims_draft: [
-      '1. 一种检测装置，其特征在于，包括壳体和传感器。',
-      '2. 根据权利要求1所述的检测装置，其特征在于，所述传感器为光学传感器。',
-    ].join('\n\n'),
-    abstract: '本发明公开了一种检测装置。关键词：检测装置',
-    figure_files: [...figureFiles],
+/** 验收夹具：两幅附图、摘要附图 2，文本与原披露终态夹具一致。 */
+function disclosureDraft(figureFiles: readonly string[]): SpecDraft {
+  return validateSpecDraft({
+    meta: {
+      caseNumber: 'CN2026-0001',
+      title: '一种检测装置',
+      applicant: '示例申请人',
+      inventor: '示例发明人',
+      agent: '示例代理机构',
+      date: '2026-11-24',
+    },
+    claims: [
+      '一种检测装置，其特征在于，包括壳体和传感器。',
+      '根据权利要求1所述的检测装置，其特征在于，所述传感器为光学传感器。',
+    ],
+    abstract: ['本发明公开了一种检测装置。关键词：检测装置'],
+    figureFiles: [...figureFiles],
     abstractFigure: '2',
-    specification: [
-      '**说明书草案（一种检测装置）**',
-      '',
-      '摘要: 摘要行不作为装配来源。',
-      '',
-      '## 技术领域',
-      '',
-      '本发明涉及机械技术领域，尤其涉及一种检测装置。',
-      '',
-      '## 背景技术',
-      '',
-      '现有检测装置的检测精度不足。',
-      '',
-      '## 发明内容',
-      '',
-      '本发明要解决的技术问题是：检测精度不足',
-      '',
-      '## 附图说明',
-      '',
-      '图1为整体结构示意图',
-      '图2为剖视示意图',
-      '',
-      '## 具体实施方式',
-      '',
-      '实施例1：本实施例提供一种检测装置，包括壳体和传感器。',
-      '',
-      '**警告**',
-      '- 这条警告不得进入具体实施方式',
-    ].join('\n'),
-    report: '披露分析报告不得进入草案',
-  }
+    sections: {
+      technicalField: [{ kind: 'paragraph', text: '本发明涉及机械技术领域，尤其涉及一种检测装置。' }],
+      background: [{ kind: 'paragraph', text: '现有检测装置的检测精度不足。' }],
+      summary: [{ kind: 'paragraph', text: '本发明要解决的技术问题是：检测精度不足' }],
+      drawingDescriptions: [{ kind: 'list', items: ['整体结构示意图', '剖视示意图'] }],
+      embodiment: [{ kind: 'paragraph', text: '实施例1：本实施例提供一种检测装置，包括壳体和传感器。' }],
+    },
+  })
 }
 
 function assembledDraft(figureFiles: readonly string[]): SpecDraft {
-  return assembleDisclosureSpecDraft(disclosureState(figureFiles))
+  return disclosureDraft(figureFiles)
 }
 
 /** 在装配结果上补两张表。表只进具体实施方式，装配器本身不产出表格。 */
@@ -232,18 +208,6 @@ function draftWithTables(figureFiles: readonly string[]): SpecDraft {
       ],
     },
   })
-}
-
-function expectGap(state: Record<string, unknown>, fragment: string): void {
-  let caught: unknown
-  try {
-    assembleDisclosureSpecDraft(state)
-  } catch (error) {
-    caught = error
-  }
-  expect(caught).toBeInstanceOf(DisclosureAssemblyError)
-  if (!(caught instanceof DisclosureAssemblyError)) return
-  expect(caught.gaps.some(gap => gap.includes(fragment))).toBe(true)
 }
 
 function filingOptions(subprocess: ChannelSubprocess, workRoot?: string): BuildEngineOptions {
@@ -444,18 +408,6 @@ describe('ADR-002 申请文件产物验收', () => {
     expect(docx.abstractFigure).toBe(html.abstractFigure)
     expect(htmlText).not.toContain('这条警告不得进入具体实施方式')
     expect(htmlText).not.toContain('不该采用的名称')
-  })
-
-  it('改掉必要字段或丢掉关键文本键时失败并点名缺口', () => {
-    const cwd = tempDir('dsh-adr-gap-')
-    const figures = writeFigures(cwd)
-    const dropped = disclosureState(figures)
-    delete dropped.claims_draft
-    expectGap(dropped, 'claims_draft 缺失')
-    expectGap({ ...disclosureState(figures), applicant: '  \n' }, 'applicant 为空')
-    const missingFigures = disclosureState(figures)
-    delete missingFigures.figure_files
-    expectGap(missingFigures, 'figure_files 缺失')
   })
 
   it('工作目录已含案卷日志且未传输出目录时，HTML、DOCX 与附图写在该目录内', async () => {

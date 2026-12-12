@@ -297,7 +297,7 @@
 | W6-S5-01 | `patent-workflow/src/artifacts/review.ts:58-62`；`presets/patent.patch.yml:319-323` | 安全边界 | 配了 `figureApprovalIssuer` 而无 `figureApprovalKey` 时 receipt 不验签，模型可自造附图审批 | P1 | M | fixed（W1） |
 | W6-S5-02 | `patent-workflow/src/workflow.ts:337,722-727` | 恢复 | 取消后无运行记录/恢复点，长链已计费阶段作废（与 S4-03 同源） | P1 | S | fixed（W2） |
 | W6-S7-01 / W6-S8-01 | `patent-teams/src/members.ts:81-103`；`task-ops.ts:619-659` | 门禁执行点 | 成员持 `write`/`edit`/`bash` 且状态目录在 workspace 内，可直接改 `team.json` 绕过 attempt 能力与质量门禁；测试还把该能力面钉成契约 | P1 | M | fixed（2026-12-09 状态根移出 workspace） |
-| W6-S11-01 | `docs/persistence-changes/2026-11-22-v023-alpha1-sync.md:30`；`2026-11-24-session-auto-resume-source.md:30` | 跨域门禁 | 两记录对 4 个根声明同一 `previous`，`verify-persistence-changes` 报 fork、`doc-sync` 红；分支起点即存在 | P1 | S | open · W1-25（交合并 owner） |
+| W6-S11-01 | `docs/persistence-changes/2026-11-22-v023-alpha1-sync.md:30`；`2026-11-24-session-auto-resume-source.md:30` | 跨域门禁 | 两记录对 4 个根声明同一 `previous`，`verify-persistence-changes` 报 fork、`doc-sync` 红；分支起点即存在 | P1 | S | fixed（2026-12-12 复核：两条记录已形成链，`verify-persistence-changes` 通过，91 roots / 65 records） |
 | W6-S11-03 | `patent-workflow/src/workflow-store.ts:209-278` | 持久化契约 | `parseWorkflowRunResult` 不读 `planId`，载入即丢 | P1 | S | fixed（W6） |
 | W6-S11-04 | `patent-teams/src/event-types.ts:62,87` | 持久化契约 | 落盘事件 `status` 声明为裸 `string`（同包已有闭集），增删状态值不改 digest、不触发登记 | P1 | S/M | fixed（W2） |
 | W6-S12-02 | `snapshots/session/patent-oa-chain/` | 回归基线 | 「暂停记录不被 recap 覆盖」在语料里零落点 | P1 | M | fixed（W3；前提消失：recap 工具已移除） |
@@ -344,7 +344,7 @@
 
 | 波次 | 范围 | 已落地 | 遗留 |
 |---|---|---|---|
-| Wave 1 | 26 项 | 25 项（#1107、#1109） | W1-25 交合并 owner |
+| Wave 1 | 26 项 | 26 项（#1107、#1109；W1-25 于 2026-12-12 复核闭合） | — |
 | Wave 2 | 34 项 | 34 项（#1110；W2-33 由事件类型提交补齐；W2-34 接受原样嵌入；XP-008/012/013 已修） | XP-011 待存储层根校验 |
 | Wave 3 | 22 项 | 21 项（#1113；W3-22 由 `patent-oa-approval` 快照补齐） | W3-21 前提消失 |
 | Wave 4 | P2 480 条 | 具名批次至第二十三批；S3-13 已落地；S3-02/S5-03 随 #1143 落地 | #1143 已合并；未具名 P2 未立项 |
@@ -492,7 +492,7 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | fixed（预算移入 `patent-core`，槽位配额改为推导） |
 | XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | fixed（W1-03） |
 | XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |
-| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open（需 root-aware store API；生产调用方已限根，库层待改签名） |
+| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open · 设计已定（2026-12-12）：新增 `createArtifactStore(rootDir)`，四个 artifact 函数经实例调用并校验 `caseDir` 在根内；调用点为 patent-tools 的 `figure/capabilities.ts`、`figure/pdir/artifact-build.ts`、`tool/verify-patent-figure.ts`、`tool/record-figure-review.ts` 与 patent-workflow 的 `artifacts/review.ts`，根从 `workRoot`/`caseWorkRoot` 注入 |
 | XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | fixed（保留版本错误类型） |
 | XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | fixed（空结果补免责语） |
 | XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | fixed（#1134） |

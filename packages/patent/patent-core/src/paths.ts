@@ -106,30 +106,36 @@ export type CaseRootLookupInput = {
   readonly cwd: string
   /** 工作根下案号不是单段目录名时，用来构造调用方自己的错误。 */
   readonly createNameError: (message: string) => Error
+  /**
+   * 是否允许案号携带路径形式（绝对路径或含分隔符的相对路径）；缺省 false。
+   * 默认只接受单段目录名，需要绝对/相对案号的部署显式开启。
+   */
+  readonly allowCasePath?: boolean
 }
 
 /**
  * 按部署约定解析案卷目录（成文与工具两处共用的唯一实现）。
  *
- * 优先 `<workRoot>/<案号>`；没有工作根时接受绝对案号或含分隔符的相对案号；其次
- * 在案卷目录内调用时认当前目录；最后认工作流工具按 `data/cases/<案号>` 建出的、
- * 确实带案卷证据的树。都解析不出时返回 `unresolved`，由调用方按自己的门禁档位
- * 拒绝或记提示，不猜路径。
- * @param input - 案号、工作根、工作目录与错误构造器。
+ * 优先 `<workRoot>/<案号>`；没有工作根时，默认只接受单段案号（绝对案号与含分隔符的
+ * 相对案号在 `allowCasePath` 开启时才接受，配置工作根时同样有效）；其次在案卷目录内
+ * 调用时认当前目录；最后认工作流工具按 `data/cases/<案号>` 建出的、确实带案卷证据的树。
+ * 都解析不出时返回 `unresolved`，由调用方按自己的门禁档位拒绝或记提示，不猜路径。
+ * @param input - 案号、工作根、工作目录、错误构造器与路径形式开关。
  * @returns 命中的案卷目录或 `unresolved`。
- * @throws 由 `createNameError` 构造的错误（工作根下案号不是单段目录名时）。
+ * @throws 由 `createNameError` 构造的错误（案号不是单段目录名且未允许路径形式时）。
  */
 export function lookupCaseRoot(input: CaseRootLookupInput): CaseRootLookup {
   const caseId = input.caseId
   if (caseId === undefined) return { kind: 'unresolved' }
+  if (input.allowCasePath === true && (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\'))) {
+    return { kind: 'resolved', dir: resolve(input.cwd, caseId) }
+  }
   const root = input.workRoot?.trim()
   if (root !== undefined && root !== '') {
     assertDeliverableName(caseId, '案号', input.createNameError)
     return { kind: 'resolved', dir: resolve(resolve(input.cwd, root), caseId) }
   }
-  if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) {
-    return { kind: 'resolved', dir: resolve(input.cwd, caseId) }
-  }
+  assertDeliverableName(caseId, '案号', input.createNameError)
   if (caseId === basename(input.cwd) && existsSync(join(input.cwd, MATTER_LOG_FILENAME))) {
     return { kind: 'resolved', dir: input.cwd }
   }

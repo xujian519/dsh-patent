@@ -1,6 +1,6 @@
 {
   "benchmarkId": "patent-oas",
-  "recordedAt": "2026-11-27T09:22:06.028Z",
+  "recordedAt": "2026-12-12T03:35:28.032Z",
   "execution": "workflow",
   "workflowId": "patent_oa_response_v1",
   "runsPerCase": 1,
@@ -13,13 +13,13 @@
           "index": 1,
           "label": "区别特征认定",
           "points": 28,
-          "score": 88
+          "score": 95
         },
         {
           "index": 2,
           "label": "实际解决的技术问题",
           "points": 18,
-          "score": 92
+          "score": 100
         },
         {
           "index": 3,
@@ -31,19 +31,19 @@
           "index": 4,
           "label": "结论与法律依据",
           "points": 13,
-          "score": 95
+          "score": 100
         },
         {
           "index": 5,
           "label": "检索策略与答复格式",
           "points": 13,
-          "score": 90
+          "score": 95
         },
         {
           "index": 6,
           "label": "修改接地与幅度",
           "points": 10,
-          "score": 88
+          "score": 78
         }
       ],
       "rounds": [
@@ -52,15 +52,84 @@
           "dimensions": [
             {
               "index": 1,
+              "score": 100
+            },
+            {
+              "index": 2,
+              "score": 88
+            },
+            {
+              "index": 3,
+              "score": 76
+            },
+            {
+              "index": 4,
+              "score": 94
+            },
+            {
+              "index": 5,
+              "score": 100
+            },
+            {
+              "index": 6,
+              "score": 68
+            }
+          ],
+          "deliverableDigests": [
+            "sha256:328a016da996b3cc886d5713db857089173c2dec1a877d18612aa58f3a836af2"
+          ],
+          "claimVersions": [
+            1
+          ],
+          "concision": [
+            {
+              "proseChars": 2458,
+              "budget": 4000,
+              "overBudget": 0,
+              "paragraphs": 19,
+              "sections": 15,
+              "emptySections": 0,
+              "repeatedSentences": 0
+            }
+          ],
+          "statutes": [
+            {
+              "asserted": [
+                "A22.3"
+              ],
+              "cited": [
+                "A22.3"
+              ],
+              "coverage": 1,
+              "precision": 1,
+              "missing": [],
+              "unasserted": [],
+              "unrecognized": [
+                "26.3(裸写,未归一)",
+                "26.4(裸写,未归一)",
+                "22.2(裸写,未归一)",
+                "22.3(裸写,未归一)"
+              ],
+              "unverifiedGrounds": [],
+              "assessed": true
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "statementDigest": "sha256:4fdec80988d46280844bf140ed140611445a6538c4c04489df01af082ce75e04",
+          "dimensions": [
+            {
+              "index": 1,
               "score": 95
             },
             {
               "index": 2,
-              "score": 80
+              "score": 100
             },
             {
               "index": 3,
-              "score": 84
+              "score": 85
             },
             {
               "index": 4,
@@ -72,71 +141,59 @@
             },
             {
               "index": 6,
-              "score": 65
+              "score": 78
             }
           ],
           "deliverableDigests": [
-            "sha256:0e51c0c85beea0085591a58935d85e14fd7f8ae0d90280db57f517899f7d0bff"
-          ],
-          "claimVersions": [
-            1
-          ],
-          "concision": [
-            {
-              "proseChars": 2369,
-              "budget": 4000,
-              "overBudget": 0,
-              "paragraphs": 17,
-              "sections": 14,
-              "emptySections": 0,
-              "repeatedSentences": 0
-            }
-          ]
-        },
-        {
-          "round": 2,
-          "statementDigest": "sha256:d96f36b90cf9c70d2efc6c2aa218417c4849bfdd54cef8ba2688b5794bc16221",
-          "dimensions": [
-            {
-              "index": 1,
-              "score": 88
-            },
-            {
-              "index": 2,
-              "score": 92
-            },
-            {
-              "index": 3,
-              "score": 85
-            },
-            {
-              "index": 4,
-              "score": 95
-            },
-            {
-              "index": 5,
-              "score": 90
-            },
-            {
-              "index": 6,
-              "score": 88
-            }
-          ],
-          "deliverableDigests": [
-            "sha256:843d9fc2ae4daba32ee06aff26461c22c655394d15072fad5a03efe65e9dd919"
+            "sha256:4925a0077c4d746f42d4f85738f772c00a57a769214b2d02fc6c53e760814344"
           ],
           "claimVersions": [
             2
           ],
+          "artifactsInjected": [
+            {
+              "workflowRunId": "patent-oas-oa-answer-run1__patent_oa_response_v1",
+              "ref": "oa_previous_claims@7009af3ce06b",
+              "digest": "7009af3ce06b"
+            }
+          ],
           "concision": [
             {
-              "proseChars": 3355,
+              "proseChars": 5085,
               "budget": 4000,
-              "overBudget": 0,
-              "paragraphs": 32,
-              "sections": 17,
+              "overBudget": 1085,
+              "paragraphs": 52,
+              "sections": 22,
               "emptySections": 0,
-              "repeatedSentences": 0
+              "repeatedSentences": 1
+            }
+          ],
+          "statutes": [
+            {
+              "asserted": [
+                "A22.3",
+                "A33"
+              ],
+              "cited": [
+                "A22.3",
+                "A33"
+              ],
+              "coverage": 1,
+              "precision": 1,
+              "missing": [],
+              "unasserted": [],
+              "unrecognized": [
+                "第一项",
+                "第二项",
+                "第三十三条",
+                "第二十六条",
+                "第三款",
+                "第四款",
+                "第二十二条",
+                "第二款"
+              ],
+              "unverifiedGrounds": [],
+              "assessed": true
             }
           ]
         }
@@ -144,9 +201,9 @@
     }
   ],
   "evaluationDigest": "sha256:2c399dd0945fbfce34eb0c6495386151f0f9a865e42d0121714e4ae36065830c",
-  "durationMs": 451288,
+  "durationMs": 545405,
   "tokens": {
-    "input": 3828351,
-    "output": 33515
+    "input": 4704633,
+    "output": 48973
   }
 }

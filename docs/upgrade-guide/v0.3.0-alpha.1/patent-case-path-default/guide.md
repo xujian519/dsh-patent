@@ -17,6 +17,7 @@ Affected surfaces: `patent_workflow_run`, `flexible_plan`, `response_diff`, `bui
 
 ## Migration
 
-1. Configurations that call these tools with path-form case ids must set `allowCasePath: true` on both the `dsh-patent-tools` and `dsh-patent-filing` plugin rows.
-2. Otherwise pass a single directory name and configure `workbenchCaseRoot`; the case root becomes `<workbenchCaseRoot>/<caseId>`.
-3. Re-run recorded sessions or scripts that used path-form case ids and inspect their persisted case paths.
+1. Configurations that call these tools with path-form case ids must set `allowCasePath: true` on both the `dsh-patent-tools` and `dsh-patent-filing` plugin rows. The switch applies whether or not `workbenchCaseRoot` is configured; a path-form id then resolves as given.
+2. Otherwise pass a single directory name and configure `workbenchCaseRoot`; the case root becomes `<workbenchCaseRoot>/<caseId>`. With no work root it falls back to `data/cases/<caseId>`.
+3. `build_pdir_figure_artifact` still confines its output to the configured work root, or to `cwd` when none is set, even with `allowCasePath: true`.
+4. Re-run recorded sessions or scripts that used path-form case ids and inspect their persisted case paths.

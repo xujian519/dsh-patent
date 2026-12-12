@@ -7968,7 +7968,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
   "properties": {
     "caseId": {
       "type": "string",
-      "description": "案件 id 或案件目录；与 patent_workflow_run 使用相同的路径解析规则。"
+      "description": "案件 id（单段目录名）；需要案件目录路径时由部署开启 allowCasePath。与 patent_workflow_run 使用相同的路径解析规则。"
     },
     "previous": {
       "type": "string",

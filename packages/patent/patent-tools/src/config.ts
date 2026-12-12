@@ -329,7 +329,7 @@ export const Config: z<Config> = z.object({
   provideFigureCapabilities: z.boolean().default(false),
   workbenchBaseUrl: z.string(),
   workbenchCaseRoot: z.string(),
-  allowCasePath: z.boolean(),
+  allowCasePath: z.boolean().default(false),
   dotFont: z.string(),
   freecadExecutable: z.string(),
   freecadRenderTimeoutMs: z.number().step(1).min(1).default(DEFAULT_FREECAD_RENDER_TIMEOUT_MS),

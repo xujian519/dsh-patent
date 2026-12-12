@@ -154,7 +154,7 @@ describe('response_diff', () => {
 
   it('配置工作根时拒绝带路径的案号', async () => {
     const dir = await makeCase()
-    const ctx = await ctxWith(createResponseDiffTool({ cwd: dir, workRoot: 'cases', allowCasePath: true }))
+    const ctx = await ctxWith(createResponseDiffTool({ cwd: dir, workRoot: 'cases' }))
     const result = await execute(ctx, {
       caseId: '../escape',
       previous: 'claims_draft@000000000000',

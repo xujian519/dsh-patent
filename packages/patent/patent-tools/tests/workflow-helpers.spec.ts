@@ -62,6 +62,9 @@ describe('workflow-helpers', () => {
     const cwd = '/base'
     expect(resolveWorkflowRunsDir('/abs/case', cwd, undefined, true)).toBe('/abs/case/workflow-runs')
     expect(resolveWorkflowRunsDir('a/b/case', cwd, undefined, true)).toBe('/base/a/b/case/workflow-runs')
+    // 工作根已配置时开关同样生效：路径形式按原样解析，不再被单段约束拒绝。
+    expect(resolveWorkflowRunsDir('/abs/case', cwd, 'cases', true)).toBe('/abs/case/workflow-runs')
+    expect(resolveWorkflowRunsDir('a/b/case', cwd, 'cases', true)).toBe('/base/a/b/case/workflow-runs')
     expect(resolveWorkflowRunsDir('plain', cwd, undefined, true)).toBe('/base/data/cases/plain/workflow-runs')
     expect(resolveWorkflowRunsDir('plain', cwd)).toBe('/base/data/cases/plain/workflow-runs')
     const absolute = resolveRunPersistTarget('/abs/case', 'patent_novelty_v1', cwd, undefined, undefined, true)

@@ -522,8 +522,9 @@ type WriteAcceptanceInput = {
  * @throws PatentToolError artifact 缺失、摘要不符、SVG 与 artifact 链不一致，或版本未发布。
  */
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
-  const caseDir = input.workRoot === undefined
-    ? resolveCaseDir(input.caseId, input.cwd, undefined, input.allowCasePath === true)
+  const allowCasePath = input.allowCasePath === true
+  const caseDir = input.workRoot === undefined || allowCasePath
+    ? resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
     : ((): string => {
       const workRoot = resolve(input.cwd, input.workRoot)
       return resolveConfinedPath(resolve(workRoot, input.caseId), workRoot, '案卷目录', message => new PatentToolError(

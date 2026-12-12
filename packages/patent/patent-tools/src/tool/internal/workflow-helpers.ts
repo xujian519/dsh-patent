@@ -109,8 +109,8 @@ function capPromptBlock(text: string, limit: number): string {
  * rule as `patent-filing`'s `resolveCaseDir` keeps the two trees from diverging.
  * @param caseId - the model-supplied case identity.
  * @param cwd - the working directory a relative work root resolves against.
- * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
- * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
+ * @param workRoot - the deployment's `workbenchCaseRoot`; absent falls back to `data/cases/<caseId>`.
+ * @param allowCasePath - whether the case id may carry a path form; false means a single segment.
  * @returns the absolute case root.
  */
 function confinedCaseRoot(
@@ -119,14 +119,12 @@ function confinedCaseRoot(
   workRoot: string | undefined,
   allowCasePath: boolean,
 ): string {
+  if (allowCasePath && (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\'))) {
+    return isAbsolute(caseId) ? caseId : resolve(cwd, caseId)
+  }
   const root = workRoot?.trim()
   if (root === undefined || root === '') {
-    if (allowCasePath) {
-      if (isAbsolute(caseId)) return caseId
-      if (caseId.includes('/') || caseId.includes('\\')) return resolve(cwd, caseId)
-    } else {
-      assertDeliverableName(caseId, '案号', message => new PatentToolError('invalid_tool_input', message, {}))
-    }
+    assertDeliverableName(caseId, '案号', message => new PatentToolError('invalid_tool_input', message, {}))
     return dirname(join(cwd, caseWorkflowRunsDir(caseId)))
   }
   assertDeliverableName(caseId, '案号', message => new PatentToolError('invalid_tool_input', message, {}))
@@ -141,12 +139,12 @@ function confinedCaseRoot(
  * `<cwd>/<caseId>/workflow-runs`; a plain id maps to
  * `<cwd>/data/cases/<caseId>/workflow-runs`.
  *
- * With a configured work root every form resolves to
- * `<cwd>/<workRoot>/<caseId>/workflow-runs`, and the case id must be a single
- * directory name.
- * @param caseId - the case identity (path form or plain id).
+ * With a configured work root a single-segment case id resolves to
+ * `<cwd>/<workRoot>/<caseId>/workflow-runs`; `allowCasePath` lets a path-form id
+ * resolve as given.
+ * @param caseId - the case identity; a single directory name unless allowCasePath is set.
  * @param cwd - the working directory the relative paths resolve against.
- * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
+ * @param workRoot - the deployment's `workbenchCaseRoot`; absent falls back to `data/cases/<caseId>`.
  * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the absolute workflow-runs directory.
  */
@@ -157,9 +155,9 @@ export function resolveWorkflowRunsDir(caseId: string, cwd: string, workRoot?: s
 /**
  * Resolve the case root holding `workflow-runs/`, `outputs/`, and `artifacts/`
  * with the same path conventions as {@link resolveWorkflowRunsDir}.
- * @param caseId - the case identity (path form or plain id).
+ * @param caseId - the case identity; a single directory name unless allowCasePath is set.
  * @param cwd - the working directory the relative paths resolve against.
- * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
+ * @param workRoot - the deployment's `workbenchCaseRoot`; absent falls back to `data/cases/<caseId>`.
  * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the absolute case root.
  */
@@ -170,9 +168,9 @@ export function resolveCaseDir(caseId: string, cwd: string, workRoot?: string, a
 /**
  * Resolve the case `outputs` directory with the same path conventions as
  * {@link resolveWorkflowRunsDir}.
- * @param caseId - the case identity (path form or plain id).
+ * @param caseId - the case identity; a single directory name unless allowCasePath is set.
  * @param cwd - the working directory the relative paths resolve against.
- * @param workRoot - the deployment's `workbenchCaseRoot`; blank and absent mean unconfined.
+ * @param workRoot - the deployment's `workbenchCaseRoot`; absent falls back to `data/cases/<caseId>`.
  * @param allowCasePath - whether the case id may carry a path form; blank and false mean a single segment.
  * @returns the absolute case outputs directory.
  */

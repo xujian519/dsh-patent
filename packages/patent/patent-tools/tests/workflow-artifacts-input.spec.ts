@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools/src/contracts.ts'
@@ -11,6 +12,7 @@ import {
   putArtifact,
   type ArtifactName,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { JsonFileWorkflowRunStore } from '@deepseek-ai/dsh-patent-workflow'
 import { PatentToolError } from '../src/error.ts'
 import {
   createPatentWorkflowRunTool,
@@ -392,16 +394,166 @@ describe('patent_workflow_run artifacts input', () => {
     }, toolExec())).rejects.toThrow('需要 caseId')
   })
 
-  it('rejects artifacts together with approveStageIds', async () => {
+  it('allows artifacts with approveStageIds on a fresh run', async () => {
     const dir = await makeCase()
-    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
-    await expect(tool.execute({
+    const ref = await seedArtifact(dir, 'claims_draft', '权利要求 1')
+    const seam = capturingWorkflow()
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const value = (await tool.execute({
       manifestId: 'patent_disclosure_v1',
       caseId: dir,
       input: 'material',
       approveStageIds: ['review_gate'],
-      artifacts: [{ name: 'claims_draft', ref: 'claims_draft@000000000000' }],
-    }, toolExec())).rejects.toThrow('不能同时使用')
+      artifacts: [{ name: 'claims_draft', ref }],
+    }, toolExec())) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
+    expect(value.artifactsResolved).toEqual([
+      { name: 'claims_draft', digest: ref.split('@')[1], stageId: 'draft_claims' },
+    ])
+    expect(seam.ctx()?.['claims']).toBe('权利要求 1')
+  })
+
+  it('rejects oa_previous_claims without explicit claims in an oa_response manifest', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
+    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
+    await expect(tool.execute({
+      manifestId: 'patent_oa_response_v1',
+      caseId: dir,
+      input: '审查意见',
+      artifacts: [{ name: 'oa_previous_claims', ref }],
+    }, toolExec())).rejects.toThrow('必须同时传本轮 claims')
+  })
+
+  it('accepts oa_previous_claims with an explicit claims in an oa_response manifest', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
+    const seam = capturingWorkflow()
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const value = (await tool.execute({
+      manifestId: 'patent_oa_response_v1',
+      caseId: dir,
+      input: '审查意见',
+      claims: '本轮修改后权项',
+      artifacts: [{ name: 'oa_previous_claims', ref }],
+    }, toolExec())) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
+    expect(seam.ctx()?.['previous_claims']).toBe('上一轮权项')
+    expect(seam.ctx()?.['claims']).toBe('本轮修改后权项')
+  })
+
+  it('rejects oa_previous_claims beside claims_draft without explicit claims', async () => {
+    const dir = await makeCase()
+    const previous = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
+    const draft = await seedArtifact(dir, 'claims_draft', '本轮草稿')
+    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
+    await expect(tool.execute({
+      manifestId: 'patent_oa_response_v1',
+      caseId: dir,
+      input: '审查意见',
+      artifacts: [
+        { name: 'oa_previous_claims', ref: previous },
+        { name: 'claims_draft', ref: draft },
+      ],
+    // Both artifacts want the shared `claims` key; the resolver rejects the
+    // ownership conflict before the response guard runs.
+    }, toolExec())).rejects.toThrow('都映射到 state 键 "claims"')
+  })
+
+  it('lets explicit claims win over both claims_draft and oa_previous_claims', async () => {
+    const dir = await makeCase()
+    const previous = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
+    const draft = await seedArtifact(dir, 'claims_draft', '本轮草稿')
+    const seam = capturingWorkflow()
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const value = (await tool.execute({
+      manifestId: 'patent_oa_response_v1',
+      caseId: dir,
+      input: '审查意见',
+      claims: '本轮修改后权项',
+      artifacts: [
+        { name: 'oa_previous_claims', ref: previous },
+        { name: 'claims_draft', ref: draft },
+      ],
+    }, toolExec())) as PatentWorkflowRunOutput
+    expect(seam.ctx()?.['previous_claims']).toBe('上一轮权项')
+    expect(seam.ctx()?.['claims']).toBe('本轮修改后权项')
+    expect(value.artifactsOverridden).toEqual([{ name: 'claims_draft', digest: draft.split('@')[1] }])
+  })
+
+  it('writes an artifact receipt sidecar only when artifacts are injected', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'claims_draft', '权利要求 1')
+    const seam = capturingWorkflow()
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+
+    await tool.execute({
+      manifestId: 'patent_disclosure_v1',
+      caseId: dir,
+      input: 'material',
+      artifacts: [{ name: 'claims_draft', ref }],
+    }, toolExec())
+
+    const runsDir = join(dir, 'workflow-runs')
+    const receiptsDir = join(runsDir, 'receipts')
+    const receipts = await readdir(receiptsDir)
+    expect(receipts).toHaveLength(1)
+    const receiptName = receipts[0] as string
+    const runId = basename(receiptName, '.json')
+    const document = JSON.parse(await readFile(join(receiptsDir, receiptName), 'utf8')) as {
+      version: number
+      runId: string
+      manifestId: string
+      resolved: { name: string; ref: string; digest: string; stageId: string }[]
+      overridden: unknown[]
+    }
+    expect(document).toMatchObject({
+      version: 1,
+      runId,
+      manifestId: 'patent_disclosure_v1',
+      resolved: [{ name: 'claims_draft', ref, digest: ref.split('@')[1], stageId: 'draft_claims' }],
+      overridden: [],
+    })
+    expect(runId).toBe(`${basename(dir)}__patent_disclosure_v1`)
+
+    // The receipt lives under receipts/ so the run store's public listing never
+    // mistakes it for a run id.
+    await writeFile(join(runsDir, `${runId}.json`), '{}')
+    const store = new JsonFileWorkflowRunStore(runsDir)
+    expect(await store.listRuns()).toEqual([runId])
+
+    const secondDir = await mkdtemp(join(tmpdir(), 'dsh-wf-artifact-input-'))
+    try {
+      await tool.execute({
+        manifestId: 'patent_disclosure_v1',
+        caseId: secondDir,
+        input: 'material',
+      }, toolExec())
+      const secondReceiptsDir = join(secondDir, 'workflow-runs', 'receipts')
+      expect(existsSync(secondReceiptsDir) ? await readdir(secondReceiptsDir) : []).toEqual([])
+    } finally {
+      await rm(secondDir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a persistence failure when the receipt directory cannot be created', async () => {
+    const dir = await makeCase()
+    const ref = await seedArtifact(dir, 'claims_draft', '权利要求 1')
+    const runsDir = join(dir, 'workflow-runs')
+    await mkdir(runsDir, { recursive: true })
+    await writeFile(join(runsDir, 'receipts'), 'blocker')
+    const seam = capturingWorkflow()
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+
+    const value = (await tool.execute({
+      manifestId: 'patent_disclosure_v1',
+      caseId: dir,
+      input: 'material',
+      artifacts: [{ name: 'claims_draft', ref }],
+    }, toolExec())) as PatentWorkflowRunOutput
+
+    expect(value.ok).toBe(true)
+    expect(value.persistNote).toContain('持久化失败')
   })
 
   it('rejects artifacts on the graph path', async () => {

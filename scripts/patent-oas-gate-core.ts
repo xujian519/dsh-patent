@@ -16,7 +16,9 @@ import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { JSON_SCHEMA, load as loadYaml } from 'js-yaml'
+import { parseArtifactRef } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ConcisionObservation } from './patent-oas-concision.ts'
+import type { StatuteObservation } from './patent-oas-statutes.ts'
 import { evaluationDigest } from './patent-oas-protocol.ts'
 
 /** 问题空间图上的一个节点:一个可被交付物观测的实务切面。 */
@@ -221,6 +223,16 @@ export interface RunRoundDimension {
   scores?: number[]
 }
 
+/** 一次真实注入的制品回执。 */
+export interface RoundArtifactInjection {
+  /** 本轮 run 记录身份;同一 OAS run 的各轮相同。 */
+  workflowRunId: string
+  /** 实际注入的精确制品引用 `<name>@<digest>`。 */
+  ref: string
+  /** ref 的 digest。 */
+  digest: string
+}
+
 /** 多轮 case 中某一轮的观测。 */
 export interface RunRound {
   /** 轮次,1 起且连续。 */
@@ -238,12 +250,26 @@ export interface RunRound {
    */
   claimVersions?: number[]
   /**
+   * 该轮实际注入的去重制品,按首次出现顺序;只记录写入 state 的制品。
+   *
+   * 被显式 `claims` 完全覆盖的制品不写入 state,因此不在这里记录。同一轮多次运行
+   * 注入同一 ref 只记一条。旧记录省略该字段。
+   */
+  artifactsInjected?: RoundArtifactInjection[]
+  /**
    * 该轮每次运行的篇幅观测,按运行顺序;只记录、不计分。
    *
    * 采集器没有这一观测时省略(旧记录、以及不在乎篇幅的采集)。它不参与任何分数计算,
    * 门禁只校验自洽性——`overBudget` 能由字数与预算复算,记录里写错的数不该被当真。
    */
   concision?: ConcisionObservation[]
+  /**
+   * 该轮每次运行的法条引用覆盖观测,按运行顺序;只记录、不计分。
+   *
+   * 与 {@link RunRound.concision} 同形同口径:集合、比例与 `assessed` 必须自洽,门禁只验
+   * 自洽性,不设阈值。旧记录省略该字段。
+   */
+  statutes?: StatuteObservation[]
 }
 
 /** run 记录里的一个 case。 */
@@ -263,6 +289,12 @@ export interface RunCase {
    * 字数,「写得长」这件事在撰写任务上就没有代价。同一份读数只存一处:多轮 case 不重复记。
    */
   concision?: ConcisionObservation[]
+  /**
+   * 单轮 case 每次运行的法条引用覆盖观测,按运行顺序;多轮 case 的观测记在 {@link RunRound.statutes}。
+   *
+   * 与篇幅读数同一存法:同一份读数只存一处。旧记录省略该字段。
+   */
+  statutes?: StatuteObservation[]
 }
 
 /** 一次实测的原始记录;基线与被检运行同构。 */
@@ -498,6 +530,23 @@ function optionalNumberArray(source: Record<string, unknown>, key: string, where
     }
     return item
   })
+}
+
+/** 读一个必填字符串数组字段。 */
+function requireStringArray(source: Record<string, unknown>, key: string, where: string): string[] {
+  const value = source[key]
+  if (!Array.isArray(value)) throw new Error(`${where}: 字段 "${key}" 必须是数组`)
+  return value.map((item, index) => {
+    if (typeof item !== 'string') throw new Error(`${where}: 字段 "${key}[${index}]" 必须是字符串`)
+    return item
+  })
+}
+
+/** 读一个必填布尔字段。 */
+function requireBoolean(source: Record<string, unknown>, key: string, where: string): boolean {
+  const value = source[key]
+  if (typeof value !== 'boolean') throw new Error(`${where}: 字段 "${key}" 必须是布尔值`)
+  return value
 }
 
 /** 读一个必填对象字段。 */
@@ -897,15 +946,58 @@ function loadRunRounds(value: unknown, where: string): RunRound[] {
     })
     const statementDigest = optionalString(rawRound, 'statementDigest', roundWhere)
     const claimVersions = optionalNumberArray(rawRound, 'claimVersions', roundWhere)
+    const artifactsInjected = loadArtifactsInjected(rawRound.artifactsInjected, `${roundWhere}.artifactsInjected`)
     const concision = loadConcisionObservations(rawRound.concision, `${roundWhere}.concision`)
+    const statutes = loadStatuteObservations(rawRound.statutes, `${roundWhere}.statutes`)
     return {
       round: requireNumber(rawRound, 'round', roundWhere),
       ...statementDigest === undefined ? {} : { statementDigest },
       dimensions,
       deliverableDigests,
       ...claimVersions === undefined ? {} : { claimVersions },
+      ...artifactsInjected === undefined ? {} : { artifactsInjected },
       ...concision === undefined ? {} : { concision },
+      ...statutes === undefined ? {} : { statutes },
     }
+  })
+}
+
+/**
+ * 读取注入回执的可选 `artifactsInjected` 字段。
+ *
+ * 只做结构读取;ref 语法、digest 对应与重复项交给 {@link validateRunRecord}。
+ *
+ * @param value 原始字段值。
+ * @param where 诊断位置。
+ * @returns 回执数组;字段缺席时为 `undefined`。
+ */
+function loadArtifactsInjected(value: unknown, where: string): RoundArtifactInjection[] | undefined {
+  return loadOptionalRecords(value, where, (raw, entryWhere) => ({
+    workflowRunId: requireString(raw, 'workflowRunId', entryWhere),
+    ref: requireString(raw, 'ref', entryWhere),
+    digest: requireString(raw, 'digest', entryWhere),
+  }))
+}
+
+/**
+ * 读取一个可选的对象数组字段,逐项确认是对象后交给具体读取器。
+ *
+ * @param value 原始字段值。
+ * @param where 诊断位置。
+ * @param read 单项读取器,负责该字段的字段级校验。
+ * @returns 读取结果;字段缺席时为 `undefined`。
+ */
+function loadOptionalRecords<T>(
+  value: unknown,
+  where: string,
+  read: (raw: Record<string, unknown>, entryWhere: string) => T,
+): T[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new Error(`${where}: 必须是数组`)
+  return value.map((raw, index) => {
+    const entryWhere = `${where}[${index}]`
+    if (!isRecord(raw)) throw new Error(`${entryWhere}: 必须是对象`)
+    return read(raw, entryWhere)
   })
 }
 
@@ -920,11 +1012,7 @@ function loadRunRounds(value: unknown, where: string): RunRound[] {
  * @returns 篇幅观测数组;字段缺席时为 `undefined`。
  */
 function loadConcisionObservations(value: unknown, where: string): ConcisionObservation[] | undefined {
-  if (value === undefined) return undefined
-  if (!Array.isArray(value)) throw new Error(`${where}: 必须是数组`)
-  return value.map((raw, index) => {
-    const entryWhere = `${where}[${index}]`
-    if (!isRecord(raw)) throw new Error(`${entryWhere}: 必须是对象`)
+  return loadOptionalRecords(value, where, (raw, entryWhere) => {
     const budget = optionalNumber(raw, 'budget', entryWhere)
     const overBudget = optionalNumber(raw, 'overBudget', entryWhere)
     return {
@@ -935,6 +1023,33 @@ function loadConcisionObservations(value: unknown, where: string): ConcisionObse
       sections: requireNumber(raw, 'sections', entryWhere),
       emptySections: requireNumber(raw, 'emptySections', entryWhere),
       repeatedSentences: requireNumber(raw, 'repeatedSentences', entryWhere),
+    }
+  })
+}
+
+/**
+ * 读取法条引用覆盖的可选 `statutes` 字段。
+ *
+ * 只做结构读取;集合关系、比例与 `assessed` 的自洽性交给 {@link validateRunRecord}。
+ *
+ * @param value 原始字段值。
+ * @param where 诊断位置。
+ * @returns 法条观测数组;字段缺席时为 `undefined`。
+ */
+function loadStatuteObservations(value: unknown, where: string): StatuteObservation[] | undefined {
+  return loadOptionalRecords(value, where, (raw, entryWhere) => {
+    const coverage = optionalNumber(raw, 'coverage', entryWhere)
+    const precision = optionalNumber(raw, 'precision', entryWhere)
+    return {
+      asserted: requireStringArray(raw, 'asserted', entryWhere),
+      cited: requireStringArray(raw, 'cited', entryWhere),
+      ...coverage === undefined ? {} : { coverage },
+      ...precision === undefined ? {} : { precision },
+      missing: requireStringArray(raw, 'missing', entryWhere),
+      unasserted: requireStringArray(raw, 'unasserted', entryWhere),
+      unrecognized: requireStringArray(raw, 'unrecognized', entryWhere),
+      unverifiedGrounds: requireStringArray(raw, 'unverifiedGrounds', entryWhere),
+      assessed: requireBoolean(raw, 'assessed', entryWhere),
     }
   })
 }
@@ -971,12 +1086,14 @@ export async function loadRunRecord(path: string): Promise<RunRecord> {
     const rounds = rawCase.rounds === undefined ? undefined : loadRunRounds(rawCase.rounds, `${where}.rounds`)
     const retrieval = optionalRetrieval(rawCase, 'retrieval', where)
     const concision = loadConcisionObservations(rawCase.concision, `${where}.concision`)
+    const statutes = loadStatuteObservations(rawCase.statutes, `${where}.statutes`)
     return {
       caseId,
       ...retrieval === undefined ? {} : { retrieval },
       dimensions,
       ...rounds === undefined ? {} : { rounds },
       ...concision === undefined ? {} : { concision },
+      ...statutes === undefined ? {} : { statutes },
     }
   })
   const record: RunRecord = {
@@ -1220,7 +1337,9 @@ function validateRunRounds(
       if (!DIGEST_PATTERN.test(digest)) problems.push(`${where}第 ${index + 1} 次运行的交付物摘要不是 sha256:<hex>`)
     }
     problems.push(...validateClaimVersions(round, where, run))
+    problems.push(...validateArtifactsInjected(round, where, run))
     problems.push(...validateConcision(round, where, run))
+    problems.push(...validateStatutes(round, where, run))
     const observed = new Set<number>()
     for (const dimension of round.dimensions) {
       if (observed.has(dimension.index)) problems.push(`${where}重复观测维度 ${dimension.index}`)
@@ -1335,6 +1454,135 @@ function validateConcision(round: RunRound, where: string, run: RunRecord): stri
   return validateConcisionObservations(round.concision, where, run.runsPerCase)
 }
 
+/** canonical 法条编号:`A<条>[.<款>]`。 */
+const STATUTE_ID = /^A\d+(?:\.\d+)?$/u
+
+/** 比例比较的容差:记录由同一实现复算,差异只可能来自浮点表示。 */
+const RATIO_EPSILON = 1e-9
+
+/**
+ * 判断字符串数组是否严格升序(即已排序且无重复)。
+ *
+ * @param values - 待判数组。
+ * @returns 严格升序时为 `true`。
+ */
+function strictlyAscending(values: readonly string[]): boolean {
+  return values.every((value, index) => index === 0 || (values[index - 1] as string) < value)
+}
+
+/**
+ * 判断两个字符串数组是否逐项相同。
+ *
+ * @param actual - 记录中的数组。
+ * @param expected - 按集合关系复算的数组。
+ * @returns 逐项相同时为 `true`。
+ */
+function sameStrings(actual: readonly string[], expected: readonly string[]): boolean {
+  return actual.length === expected.length && actual.every((value, index) => value === expected[index])
+}
+
+/**
+ * 校验一个比例与它的集合分母是否自洽。
+ *
+ * 分母为空时该比例必须缺席——写 1 会把「没有可算的东西」说成满分;分母非空时按交集大小复算。
+ *
+ * @param field - 字段名,用于诊断。
+ * @param value - 记录中的比例;缺席时为 `undefined`。
+ * @param denominator - 分母大小。
+ * @param overlap - 分子(交集大小)。
+ * @param where - 诊断位置。
+ * @returns 一条问题一条消息。
+ */
+function ratioProblems(
+  field: 'coverage' | 'precision',
+  value: number | undefined,
+  denominator: number,
+  overlap: number,
+  where: string,
+): string[] {
+  if (denominator === 0) return value === undefined ? [] : [`${where}的分母为空,不得写 ${field}`]
+  if (value === undefined) return [`${where}缺少 ${field}`]
+  if (value < 0 || value > 1) return [`${where}的 ${field} ${value} 必须在 0 与 1 之间`]
+  const expected = overlap / denominator
+  return Math.abs(value - expected) > RATIO_EPSILON
+    ? [`${where}的 ${field} 为 ${value},按集合应为 ${expected}`]
+    : []
+}
+
+/**
+ * 校验一条法条引用覆盖观测的自洽性。
+ *
+ * 能判的只有「记录自己算得对不对」:集合关系、比例、空分母的缺省规则与 `assessed`。不判
+ * 覆盖率高低——分布形成前没有阈值。
+ *
+ * @param observation - 该次运行的观测。
+ * @param entryWhere - 诊断位置。
+ * @returns 一条问题一条消息。
+ */
+function validateStatuteEntry(observation: StatuteObservation, entryWhere: string): string[] {
+  const problems: string[] = []
+  for (const field of ['asserted', 'cited'] as const) {
+    for (const id of observation[field]) {
+      if (!STATUTE_ID.test(id)) problems.push(`${entryWhere}的 ${field} 含非法法条编号 ${JSON.stringify(id)}`)
+    }
+    if (!strictlyAscending(observation[field])) problems.push(`${entryWhere}的 ${field} 必须升序且不重复`)
+  }
+  const asserted = new Set(observation.asserted)
+  const cited = new Set(observation.cited)
+  const missing = observation.asserted.filter(id => !cited.has(id))
+  const unasserted = observation.cited.filter(id => !asserted.has(id))
+  if (!sameStrings(observation.missing, missing)) {
+    problems.push(`${entryWhere}的 missing 应为 ${JSON.stringify(missing)},得到 ${JSON.stringify(observation.missing)}`)
+  }
+  if (!sameStrings(observation.unasserted, unasserted)) {
+    problems.push(`${entryWhere}的 unasserted 应为 ${JSON.stringify(unasserted)},得到 ${JSON.stringify(observation.unasserted)}`)
+  }
+  const assessed = observation.asserted.length > 0
+  if (observation.assessed !== assessed) {
+    problems.push(`${entryWhere}的 assessed 为 ${observation.assessed},但 asserted ${assessed ? '非空' : '为空'}`)
+  }
+  const overlap = observation.asserted.length - missing.length
+  problems.push(...ratioProblems('coverage', observation.coverage, observation.asserted.length, overlap, entryWhere))
+  problems.push(...ratioProblems('precision', observation.precision, observation.cited.length, overlap, entryWhere))
+  return problems
+}
+
+/**
+ * 校验一组法条引用覆盖观测。
+ *
+ * @param observations - 观测数组;缺席时无问题。
+ * @param where - 诊断位置。
+ * @param runsPerCase - 该记录每个 case 的运行次数。
+ * @returns 一条问题一条消息。
+ */
+function validateStatuteObservations(
+  observations: readonly StatuteObservation[] | undefined,
+  where: string,
+  runsPerCase: number,
+): string[] {
+  if (observations === undefined) return []
+  const problems: string[] = []
+  if (observations.length !== runsPerCase) {
+    problems.push(`${where}有 ${observations.length} 条法条观测,应为 ${runsPerCase}`)
+  }
+  for (const [index, observation] of observations.entries()) {
+    problems.push(...validateStatuteEntry(observation, `${where}第 ${index + 1} 次运行的法条观测`))
+  }
+  return problems
+}
+
+/**
+ * 校验一轮的法条引用覆盖观测。
+ *
+ * @param round 该轮观测。
+ * @param where 诊断位置。
+ * @param run 所属 run 记录。
+ * @returns 一条问题一条消息。
+ */
+function validateStatutes(round: RunRound, where: string, run: RunRecord): string[] {
+  return validateStatuteObservations(round.statutes, where, run.runsPerCase)
+}
+
 /**
  * 校验一轮记录的权项版本。
  *
@@ -1362,6 +1610,48 @@ function validateClaimVersions(round: RunRound, where: string, run: RunRecord): 
     if (!Number.isInteger(version) || version < 1) {
       problems.push(`${where}第 ${index + 1} 次运行的权项版本 ${version} 必须是 1 起的整数`)
     }
+  }
+  return problems
+}
+
+/**
+ * 校验一轮记录的制品注入回执。
+ *
+ * 只记录实际写入 state 的制品;被显式 `claims` 完全覆盖的制品不应出现在这里。
+ * 旧记录没有该字段时通过。
+ *
+ * @param round 该轮观测。
+ * @param where 诊断位置。
+ * @param run 所属 run 记录。
+ * @returns 一条问题一条消息。
+ */
+function validateArtifactsInjected(round: RunRound, where: string, run: RunRecord): string[] {
+  if (round.artifactsInjected === undefined) return []
+  if (executionOf(run) !== 'workflow') {
+    return [`${where}带 artifactsInjected,但被测面是 ${executionOf(run)};注入回执只由工作流采集记录`]
+  }
+  const problems: string[] = []
+  const runIds = new Set(round.artifactsInjected.map(entry => entry.workflowRunId))
+  if (runIds.size > 1) {
+    problems.push(`${where}的 artifactsInjected 来自多个 run(${[...runIds].join('、')});同一轮只能记录一个 run`)
+  }
+  const seen = new Set<string>()
+  for (const [index, entry] of round.artifactsInjected.entries()) {
+    const entryWhere = `${where}第 ${index + 1} 条注入`
+    let digest: string
+    try {
+      digest = parseArtifactRef(entry.ref).digest
+    } catch (error: unknown) {
+      problems.push(
+        `${entryWhere}的 ref "${entry.ref}" 不是合法制品引用:${error instanceof Error ? error.message : String(error)}`,
+      )
+      continue
+    }
+    if (digest !== entry.digest) {
+      problems.push(`${entryWhere}的 digest "${entry.digest}" 与 ref 的 digest "${digest}" 不一致`)
+    }
+    if (seen.has(entry.ref)) problems.push(`${entryWhere}的 ref "${entry.ref}" 重复`)
+    seen.add(entry.ref)
   }
   return problems
 }
@@ -1505,11 +1795,18 @@ export function validateRunRecord(
     for (const dimension of dimensions) {
       if (!observed.has(dimension.index)) problems.push(`${label}: case "${runCase.caseId}" 缺少维度 ${dimension.index} 的观测`)
     }
-    if (runCase.concision !== undefined && (goldCase.rounds?.length ?? 0) > 0) {
-      // 同一份读数只存一处:多轮 case 的字数逐轮不同,记在 case 上会变成「哪一轮的」说不清。
-      problems.push(`${label}: case "${runCase.caseId}" 是多轮 case,篇幅观测记在逐轮观测里,不在 case 上`)
+    // 同一份读数只存一处:多轮 case 的读数逐轮不同,记在 case 上会变成「哪一轮的」说不清。
+    const caseWhere = `${label}: case "${runCase.caseId}" `
+    const multiround = (goldCase.rounds?.length ?? 0) > 0
+    if (multiround && runCase.concision !== undefined) {
+      problems.push(`${caseWhere}是多轮 case,篇幅观测记在逐轮观测里,不在 case 上`)
     } else {
-      problems.push(...validateConcisionObservations(runCase.concision, `${label}: case "${runCase.caseId}" `, run.runsPerCase))
+      problems.push(...validateConcisionObservations(runCase.concision, caseWhere, run.runsPerCase))
+    }
+    if (multiround && runCase.statutes !== undefined) {
+      problems.push(`${caseWhere}是多轮 case,法条观测记在逐轮观测里,不在 case 上`)
+    } else {
+      problems.push(...validateStatuteObservations(runCase.statutes, caseWhere, run.runsPerCase))
     }
     problems.push(...validateRunRounds(runCase, goldCase, dimensions, run, label))
   }

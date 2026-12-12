@@ -285,6 +285,13 @@ export {
 } from './claim-diff/index.ts'
 export type { ClaimDiffReport } from './claim-diff/index.ts'
 
+// Claim-section extraction shared by the amendment-basis atom and the response
+// benchmark runner; the heading grammar lives in the atom that owns it.
+export {
+  /** @public */
+  extractClaimsSection,
+} from './atoms/handlers/builtin/amendment-basis.ts'
+
 // Search coverage: four deterministic dimensions over one or more search rounds.
 export {
   /** @public */

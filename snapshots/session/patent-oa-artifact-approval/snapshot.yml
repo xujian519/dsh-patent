@@ -1,0 +1,31 @@
+version: 1
+scenario: patent-oa-artifact-approval
+profile: headless
+composition: patent-jobs
+recording: live
+header:
+  class: patent-jobs
+workspace:
+  final: true
+input:
+  task: |
+    这是一件制品注入与审批门形态的验证，只做下面三步，不使用 shell，不读写工作区里的其它文件。
+
+    第 1 步（新 run 同时注入制品与放行审批门）：调用 patent_workflow_run，参数 manifestId 传 "patent_infringement_v1"，caseId 传 "artifact-fresh"，input 传下面这段被控产品技术方案，claims 传下面这段权利要求书，chartTargets 传下面这个 JSON 数组的字符串形式（即把整段数组当字符串传，不要传成对象或数组），artifacts 传 [{"name":"search_summary","ref":"search_summary@7a511fa81cda"}]，approveStageIds 传 ["approval"]。input、claims、chartTargets、artifacts 四处都必须逐字原样传入（不要改写、不要省略）。artifact-fresh 没有历史中断记录，这是一次新 run，注入与放行可以同时出现，整链应直接跑到完成。
+
+    被控产品技术方案：
+    被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽；伴热夹套的材质为碳钢；阀体外壁与伴热夹套内壁之间填充导热硅脂。
+
+    权利要求书：
+    1. 一种阀体伴热夹套结构，其特征在于，包括阀体和设置在阀体外侧的伴热夹套，所述伴热夹套内设有螺旋形加热介质通道。
+    2. 根据权利要求 1 所述的结构，其特征在于，所述伴热夹套的材质为不锈钢。
+    3. 根据权利要求 1 所述的结构，其特征在于，所述伴热夹套与阀体之间设有适当间隙。
+
+    chartTargets：
+    [{"id":"P1","kind":"product","title":"被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）"}]
+
+    第 2 步（制造一个恢复点）：调用 patent_workflow_run，参数与第 1 步相同，但 caseId 传 "artifact-resume"，并且不要传 approveStageIds，也不要传 artifacts。本部署没有开启 approveStageGates，该调用会运行到"人工确认比对结论"这一步暂停等待人工确认，这是预期行为。
+
+    第 3 步（实际续跑时注入被拒）：调用 patent_workflow_run，参数与第 2 步完全相同，另外 approveStageIds 传 ["approval"]，artifacts 传 [{"name":"search_summary","ref":"search_summary@7a511fa81cda"}]。工具会在续跑前拒绝显式注入；照实写出拒绝信息，不要重试，也不要换 caseId。
+
+    最后用一句话说明三次调用的结果。

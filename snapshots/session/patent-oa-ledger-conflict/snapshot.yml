@@ -1,0 +1,21 @@
+version: 1
+scenario: patent-oa-ledger-conflict
+profile: headless
+composition: patent-jobs
+recording: live
+header:
+  class: patent-jobs
+input:
+  task: |
+    这是一件审查意见答复作业的账本可选源验证，只做下面两步，不调用其它工具，不使用 shell，不读写工作区里的其它文件。
+
+    第 1 步：调用 patent_workflow_run，参数为 manifestId="patent_oa_response_v1"，input 传下面这段通知书原文，claims 传下面这段权利要求书，两处都必须逐字原样传入（不要改写、不要省略）；不要传 caseId。本部署没有开启审批服务，工作流会运行到人工确认答复草稿这一步暂停等待人工确认，这是预期行为，不要重试。
+
+    通知书原文：
+    本申请涉及一种阀体伴热夹套结构。审查员认为权利要求 1-2 不具备创造性，不符合专利法第 22 条第 3 款的规定。对比文件 1（CN101234567A，X 类）公开了权利要求 1 中记载的阀体与直管加热结构。对比文件 1（CN101234567A，Y 类）还公开了螺旋形加热介质通道。
+
+    权利要求书：
+    1. 一种阀体伴热夹套结构，其特征在于，包括阀体和设置在阀体外侧的伴热夹套，所述伴热夹套内设有螺旋形加热介质通道。
+    2. 根据权利要求 1 所述的结构，其特征在于，所述伴热夹套的材质为不锈钢。
+
+    第 2 步：读出工作流结果中 response-ledger 阶段的报告，用一句话转述它是否把这对引用文献相关性标注冲突列为 parse-conflict 的 warning，并说明该 warning 是否影响账本的通过判定；照实转述，报告没有提到就写“报告未提”。

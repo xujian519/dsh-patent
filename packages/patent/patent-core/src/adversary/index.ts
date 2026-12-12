@@ -24,7 +24,7 @@ export { locateDisputesIndependent } from './dispute.ts'
 export { assessEvidenceIndependent } from './assessment.ts'
 export { computeOverallConfidence, detectDivergence } from './divergence.ts'
 export { buildAdversaryReport, degradedSummary, renderAdversaryReport } from './report.ts'
-export { buildAdversaryPrompt } from './prompt.ts'
+export { type AdversaryMaterial, type AdversaryMaterialLabel, buildAdversaryPrompt, truncateMaterialByParagraph } from './prompt.ts'
 export { type AdversaryModelOutput, parseAdversaryOutput } from './parse.ts'
 export {
   type IsolationCheckResult,

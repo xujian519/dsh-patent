@@ -9,6 +9,7 @@
  * 5. 报告生成：输出结构化对抗式检验报告
  *
  * 信息隔离：只读 office_action、claims、response_plan_entries、response_plan_summary，
+ * 以及带来源标签的材料键(original_description、description、specification、input)；
  * 不读 dispute_framing_report、claim_chart、draft 等己方中间推理。
  *
  * 模型调用：完整版通过 StageProvider 注入 LLM 能力（usesModel: true）。
@@ -30,6 +31,7 @@ import {
   type AdversaryPlanEntry,
 } from '../../../adversary/types.ts'
 import {
+  type AdversaryMaterialLabel,
   assessEvidenceIndependent,
   buildAdversaryPrompt,
   buildAdversaryReport,
@@ -39,6 +41,7 @@ import {
   parseAdversaryOutput,
   renderAdversaryReport,
   scanOutputForLeaks,
+  truncateMaterialByParagraph,
 } from '../../../adversary/index.ts'
 import { callLlm, degraded, requireLlm } from './llm.ts'
 import { readAtomTunables } from '../../tunables.ts'
@@ -54,6 +57,10 @@ export const adversaryModelAtom: Atom = {
     'claims',
     'response_plan_entries',
     'response_plan_summary',
+    'original_description',
+    'description',
+    'specification',
+    'input',
   ],
   outputSchema: [
     'adversary_report',
@@ -94,6 +101,31 @@ function readResponsePlan(state: PipelineState): AdversaryPlanEntry[] | undefine
  */
 function readClaimsText(state: PipelineState): string {
   return getStateString(state, 'claims')
+}
+
+/**
+ * 材料来源优先级：显式原说明书优先，未核验的说明书文本次之，一般任务材料最后。
+ *
+ * 每个来源保留自己的标签，不能把任务材料改写成“原申请说明书”。
+ */
+const MATERIAL_SOURCES: readonly { key: string; label: AdversaryMaterialLabel }[] = [
+  { key: 'original_description', label: '原申请说明书' },
+  { key: 'description', label: '说明书文本(版本未核验)' },
+  { key: 'specification', label: '说明书文本(版本未核验)' },
+  { key: 'input', label: '任务材料' },
+]
+
+/**
+ * 按优先级取第一份非空材料文本。
+ * @param state - 状态容器。
+ * @returns 材料文本与来源标签;四个键都缺失或为空时 undefined。
+ */
+function readMaterial(state: PipelineState): { label: AdversaryMaterialLabel; text: string } | undefined {
+  for (const source of MATERIAL_SOURCES) {
+    const text = getStateString(state, source.key)
+    if (text.trim().length > 0) return { label: source.label, text }
+  }
+  return undefined
 }
 
 /** adversary-model 执行器。 */
@@ -153,7 +185,17 @@ export class AdversaryModelHandler implements StageHandler {
     }
 
     // 构建提示词并调用模型
-    const prompt = buildAdversaryPrompt(officeAction, claimsText.slice(0, promptLimit), responsePlan, responsePlanSummary)
+    const material = readMaterial(state)
+    const promptMaterial = material === undefined
+      ? undefined
+      : { label: material.label, ...truncateMaterialByParagraph(material.text, promptLimit) }
+    const prompt = buildAdversaryPrompt(
+      officeAction,
+      claimsText.slice(0, promptLimit),
+      responsePlan,
+      responsePlanSummary,
+      promptMaterial,
+    )
     const res = await callLlm(provider, 'adversary-model', prompt, { temperature }, signal)
     if (!res.ok) return res.error
 
@@ -188,7 +230,7 @@ export class AdversaryModelHandler implements StageHandler {
       ? parsed.overallAssessment
       : degradedSummary(markedDisputes)
     const report = buildAdversaryReport(markedDisputes, summary)
-    const reportText = renderAdversaryReport(report)
+    const reportText = renderAdversaryReport(report, promptMaterial)
 
     return {
       adversary_report: reportText,

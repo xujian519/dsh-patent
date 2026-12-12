@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.5/patent-oa-round-aware-draft/guide.md
+/:
+  en: d019217f4eee463b
+  zh: a350cc2c6cfbdca9
+/round-aware-office-action-drafting:
+  en: 2e066ead5e14608a
+  zh: 1bb810ab1ba9f7f5
+/round-aware-office-action-drafting/change:
+  en: de2ee8954f5da496
+  zh: 184c990f4fc9477a
+/round-aware-office-action-drafting/migration:
+  en: 06714f2d0b21b5f8
+  zh: a26ea1f0a7c2c41e

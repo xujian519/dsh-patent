@@ -122,3 +122,5 @@ litho.docs/
 # Workflow case output: a drafting run writes data/cases/<case> under the working
 # directory (artifacts, run records, matter log). Local run output, not versioned.
 /data/cases/
+# Snapshot scenario seeds may stand in for a DSH home (for example a patent case store).
+!snapshots/session/*/workspace/.dsh/

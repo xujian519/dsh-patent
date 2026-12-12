@@ -796,6 +796,48 @@ describe('被测面的可比性', () => {
     expect(validateRunRecord(stuck, oaSpace(), oaAnswer, 'run.json').join('\n')).toContain('修订链未前进')
   })
 
+  it('注入回执的 ref、digest、重复项与被测面都受检', () => {
+    const record = workflowRecord()
+    const round = roundsOf(record)[1]
+    if (round === undefined) throw new Error('fixture: 缺少第 2 轮观测')
+    const entry = {
+      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+      ref: 'oa_previous_claims@0123456789ab',
+      digest: '0123456789ab',
+    }
+    round.artifactsInjected = [entry]
+    expect(validateRunRecord(record, oaSpace(), oaAnswer, 'run.json')).toEqual([])
+
+    const badDigest = structuredClone(record)
+    const badDigestRound = roundsOf(badDigest)[1]
+    if (badDigestRound?.artifactsInjected?.[0] === undefined) throw new Error('fixture: 缺少注入回执')
+    badDigestRound.artifactsInjected[0].digest = 'ffffffffffff'
+    expect(validateRunRecord(badDigest, oaSpace(), oaAnswer, 'run.json').join('\n')).toContain('与 ref 的 digest')
+
+    const badRef = structuredClone(record)
+    const badRefRound = roundsOf(badRef)[1]
+    if (badRefRound?.artifactsInjected?.[0] === undefined) throw new Error('fixture: 缺少注入回执')
+    badRefRound.artifactsInjected[0].ref = 'not-a-ref'
+    expect(validateRunRecord(badRef, oaSpace(), oaAnswer, 'run.json').join('\n')).toContain('不是合法制品引用')
+
+    const duplicate = structuredClone(record)
+    const duplicateRound = roundsOf(duplicate)[1]
+    if (duplicateRound?.artifactsInjected?.[0] === undefined) throw new Error('fixture: 缺少注入回执')
+    duplicateRound.artifactsInjected.push({ ...duplicateRound.artifactsInjected[0] })
+    expect(validateRunRecord(duplicate, oaSpace(), oaAnswer, 'run.json').join('\n')).toContain('重复')
+
+    const mixedRuns = structuredClone(record)
+    const mixedRound = roundsOf(mixedRuns)[1]
+    if (mixedRound?.artifactsInjected?.[0] === undefined) throw new Error('fixture: 缺少注入回执')
+    mixedRound.artifactsInjected.push({ ...mixedRound.artifactsInjected[0], workflowRunId: '别的运行' })
+    expect(validateRunRecord(mixedRuns, oaSpace(), oaAnswer, 'run.json').join('\n')).toContain('来自多个 run')
+
+    const promptRecord = recordFrom(oaAnswer, () => 90)
+    first(roundsOf(promptRecord)).artifactsInjected = [entry]
+    expect(validateRunRecord(promptRecord, oaSpace(), oaAnswer, 'run.json').join('\n'))
+      .toContain('注入回执只由工作流采集记录')
+  })
+
   it('manifest 与问题空间声明不符即失败', () => {
     const record = workflowRecord()
     record.workflowId = 'patent_infringement_v1'
@@ -848,6 +890,44 @@ describe('被测面的可比性', () => {
     expect(loaded.execution).toBe('workflow')
     expect(loaded.workflowId).toBe('patent_oa_response_v1')
     expect(roundsOf(loaded)[0]?.claimVersions).toEqual([1])
+    const withInjection = workflowRecord()
+    const injectedRound = roundsOf(withInjection)[1]
+    if (injectedRound === undefined) throw new Error('fixture: 缺少第 2 轮观测')
+    injectedRound.artifactsInjected = [{
+      workflowRunId: 'patent-oas-oa-answer-run1__patent_oa_response_v1',
+      ref: 'oa_previous_claims@0123456789ab',
+      digest: '0123456789ab',
+    }]
+    expect(roundsOf(await loadRunRecord(writeRecord(withInjection)))[1]?.artifactsInjected)
+      .toEqual(injectedRound.artifactsInjected)
+    await expect(loadRunRecord(writeRawRecord({
+      ...workflowRecord(),
+      cases: [{
+        caseId: 'oa-answer',
+        dimensions: [],
+        rounds: [{
+          round: 1,
+          dimensions: [],
+          deliverableDigests: [],
+          claimVersions: [1],
+          artifactsInjected: [{ workflowRunId: 'run', ref: 'oa_previous_claims@0123456789ab' }],
+        }],
+      }],
+    }))).rejects.toThrow('字段 "digest" 必须是非空字符串')
+    await expect(loadRunRecord(writeRawRecord({
+      ...workflowRecord(),
+      cases: [{
+        caseId: 'oa-answer',
+        dimensions: [],
+        rounds: [{
+          round: 1,
+          dimensions: [],
+          deliverableDigests: [],
+          claimVersions: [1],
+          artifactsInjected: [{ workflowRunId: '', ref: 'oa_previous_claims@0123456789ab', digest: '0123456789ab' }],
+        }],
+      }],
+    }))).rejects.toThrow('字段 "workflowRunId" 必须是非空字符串')
     await expect(loadRunRecord(writeRawRecord({ ...workflowRecord(), execution: 'preset' })))
       .rejects.toThrow('字段 "execution" 必须是 prompt 或 workflow')
     await expect(loadRunRecord(writeRawRecord({
@@ -962,6 +1042,114 @@ describe('被测面的可比性', () => {
     if (round === undefined) throw new Error('fixture: 缺少逐轮观测')
     round.concision = [{ proseChars: 100, paragraphs: 1, sections: 1, emptySections: 0 }]
     await expect(loadRunRecord(writeRawRecord(missingField))).rejects.toThrow('字段 "repeatedSentences" 必须是有限数')
+  })
+
+  it('法条观测只验自洽:集合、比例与 assessed 必须能由断言与引用复算', async () => {
+    const record = recordFrom(gold, () => 90)
+    const terminal = roundsOf(record).at(-1)
+    if (terminal === undefined) throw new Error('fixture: 缺少终局轮')
+    const observation = {
+      asserted: ['A22.3'],
+      cited: ['A22.3'],
+      coverage: 1,
+      precision: 1,
+      missing: [],
+      unasserted: [],
+      unrecognized: [],
+      unverifiedGrounds: [],
+      assessed: true,
+    }
+    terminal.statutes = [observation]
+    expect(validateRunRecord(record, space, gold, 'run.json')).toEqual([])
+    expect(roundsOf(await loadRunRecord(writeRecord(record))).at(-1)?.statutes).toEqual([observation])
+
+    terminal.statutes = [{ ...observation, coverage: 0.5 }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的 coverage 为 0.5,按集合应为 1')
+
+    terminal.statutes = [{ ...observation, missing: ['A26.4'] }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的 missing 应为 [],得到 ["A26.4"]')
+
+    terminal.statutes = [{ ...observation, unasserted: ['A22.3'] }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的 unasserted 应为 [],得到 ["A22.3"]')
+
+    terminal.statutes = [{ ...observation, assessed: false }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的 assessed 为 false,但 asserted 非空')
+
+    terminal.statutes = [{ ...observation, asserted: ['A26.4', 'A22.3'] }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的 asserted 必须升序且不重复')
+
+    terminal.statutes = [{ ...observation, cited: ['22.3'] }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的 cited 含非法法条编号 "22.3"')
+
+    terminal.statutes = [{
+      asserted: [],
+      cited: [],
+      coverage: 1,
+      missing: [],
+      unasserted: [],
+      unrecognized: [],
+      unverifiedGrounds: ['未识别驳回类型'],
+      assessed: false,
+    }]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('的分母为空,不得写 coverage')
+  })
+
+  it('法条观测按轮次归属,结构错误在读侧拒绝', async () => {
+    const record = recordFrom(gold, () => 90)
+    const single = record.cases.find(entry => entry.caseId === 'claim-drafting')
+    if (single === undefined) throw new Error('fixture: 缺少 claim-drafting')
+    const observation = {
+      asserted: ['A22.3'],
+      cited: [],
+      coverage: 0,
+      missing: ['A22.3'],
+      unasserted: [],
+      unrecognized: [],
+      unverifiedGrounds: [],
+      assessed: true,
+    }
+    single.statutes = [observation]
+    expect(validateRunRecord(record, space, gold, 'run.json')).toEqual([])
+
+    const multiround = record.cases.find(entry => entry.caseId === 'oa-answer')
+    if (multiround === undefined) throw new Error('fixture: 缺少 oa-answer')
+    multiround.statutes = [observation]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('case "oa-answer" 是多轮 case,法条观测记在逐轮观测里,不在 case 上')
+
+    single.statutes = [observation, observation]
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n'))
+      .toContain('case "claim-drafting" 有 2 条法条观测,应为 1')
+
+    const base = {
+      benchmarkId: 'patent-oas',
+      recordedAt: '2026-10-25T00:00:00.000Z',
+      runsPerCase: 1,
+      cases: [{ caseId: 'oa-answer', dimensions: [], rounds: [{ round: 1, dimensions: [], deliverableDigests: [], statutes: 'x' }] }],
+    }
+    await expect(loadRunRecord(writeRawRecord(base))).rejects.toThrow('rounds[0].statutes: 必须是数组')
+    const missingField = structuredClone(base)
+    const round = missingField.cases[0]?.rounds[0] as Record<string, unknown> | undefined
+    if (round === undefined) throw new Error('fixture: 缺少逐轮观测')
+    round.statutes = [{ asserted: ['A22.3'] }]
+    await expect(loadRunRecord(writeRawRecord(missingField))).rejects.toThrow('字段 "cited" 必须是数组')
+    round.statutes = [{
+      asserted: [],
+      cited: [],
+      missing: [],
+      unasserted: [],
+      unrecognized: [],
+      unverifiedGrounds: [],
+      assessed: 'yes',
+    }]
+    await expect(loadRunRecord(writeRawRecord(missingField))).rejects.toThrow('字段 "assessed" 必须是布尔值')
   })
 
   it('没有在 gate.yaml 声明基线的被测面不能落盘,并给出要追加的条目', () => {

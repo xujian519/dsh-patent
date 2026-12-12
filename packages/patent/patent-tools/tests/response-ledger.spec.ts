@@ -56,6 +56,8 @@ const FULL_STATE = {
   adversary_review_disputes: [DISPUTE],
   amendment_basis_violations: [AMENDMENT_VIOLATION],
   claim_lint_findings: [LINT_FINDING],
+  // 可选源在场且无冲突：必需源与可选源都已提供。
+  office_action: JSON.stringify({ parseConflicts: [] }),
 }
 
 const matrixOf = (out: Record<string, unknown>): ResponseLedgerSummary =>
@@ -123,7 +125,7 @@ describe('response-ledger atom', () => {
       claim_lint_findings: [],
     })
     expect(summary.blockingOpen).toBe(0)
-    expect(summary.sourcesMissing).toEqual(['adversary-review'])
+    expect(summary.sourcesMissing).toEqual(['adversary-review', 'parse-conflict'])
     expect(summary.passed).toBe(false)
   })
 
@@ -146,6 +148,7 @@ describe('response-ledger atom', () => {
       adversary_review_disputes: ['文本', { relation: 'disagreement' }],
       amendment_basis_violations: [null, {}],
       claim_lint_findings: ['文本', { severity: 'error' }],
+      office_action: JSON.stringify({ parseConflicts: [] }),
     })
     expect(summary.entries.some(entry => entry.source === 'response-check')).toBe(false)
     expect(summary.entries.some(entry => entry.source === 'claim-lint')).toBe(false)
@@ -259,5 +262,121 @@ describe('response-ledger atom', () => {
     expect(report).toContain('oa:PR-OA-007')
     expect(report).toContain('未提供结构化结果、未参与折叠：adversary-review')
     expect(matrixOf(out).blockingOpen).toBe(3)
+  })
+})
+
+describe('parse-conflict 可选源', () => {
+  const CONFLICT = {
+    source: '引用文献 CN112345678A 的相关性类别',
+    candidates: ['X', 'Y'],
+    basis: '按首现标注 X',
+  }
+
+  const conflictEntries = (summary: ResponseLedgerSummary) =>
+    summary.entries.filter(entry => entry.source === 'parse-conflict')
+
+  it('atom 声明 office_action 可读', () => {
+    expect(responseLedgerAtom.inputSchema).toContain('office_action')
+  })
+
+  it('JSON 字符串里的一条冲突记为 warn，locator 与详情含候选和依据', () => {
+    const summary = foldResponseLedger({
+      ...FULL_STATE,
+      office_action: JSON.stringify({ parseConflicts: [CONFLICT] }),
+    })
+    expect(conflictEntries(summary)).toHaveLength(1)
+    expect(conflictEntries(summary)[0]).toMatchObject({
+      findingId: `parse-conflict:${CONFLICT.source}@X,Y`,
+      locator: CONFLICT.source,
+      severity: 'warn',
+    })
+    expect(conflictEntries(summary)[0]?.detail).toContain('候选 X、Y')
+    expect(conflictEntries(summary)[0]?.detail).toContain('按首现标注 X')
+    expect(summary.sourcesMissing).toEqual([])
+  })
+
+  it('已解析对象与 JSON 字符串等价', () => {
+    const fromString = foldResponseLedger({
+      ...FULL_STATE,
+      office_action: JSON.stringify({ parseConflicts: [CONFLICT] }),
+    })
+    const fromObject = foldResponseLedger({
+      ...FULL_STATE,
+      office_action: { parseConflicts: [CONFLICT] },
+    })
+    expect(conflictEntries(fromObject)).toEqual(conflictEntries(fromString))
+    expect(fromObject.sourcesMissing).toEqual([])
+  })
+
+  it('空数组表示可选源已提供且无冲突', () => {
+    const summary = foldResponseLedger({ ...FULL_STATE, office_action: JSON.stringify({ parseConflicts: [] }) })
+    expect(summary.sourcesMissing).toEqual([])
+    expect(conflictEntries(summary)).toEqual([])
+  })
+
+  it('无效 JSON、非对象文本与 parseConflicts 非数组都按缺失观测', () => {
+    for (const office_action of ['{', '通知书文本', JSON.stringify({ citations: [] })]) {
+      const summary = foldResponseLedger({ ...FULL_STATE, office_action })
+      expect(summary.sourcesMissing, office_action).toEqual(['parse-conflict'])
+      expect(conflictEntries(summary), office_action).toEqual([])
+    }
+  })
+
+  it('可选源缺失不改变通过判定', () => {
+    const summary = foldResponseLedger({
+      response_check_violations: [],
+      response_concision_violations: [],
+      adversary_review_disputes: [],
+      amendment_basis_violations: [],
+      claim_lint_findings: [],
+    })
+    expect(summary.blockingOpen).toBe(0)
+    expect(summary.sourcesMissing).toEqual(['parse-conflict'])
+    expect(summary.passed).toBe(true)
+  })
+
+  it('同内容去重，换序不改变 ID，ID 不含数组序号', () => {
+    const other = { ...CONFLICT, source: '另一处', candidates: ['Z'] }
+    const forward = foldResponseLedger({
+      ...FULL_STATE,
+      office_action: JSON.stringify({ parseConflicts: [CONFLICT, other, CONFLICT] }),
+    })
+    const backward = foldResponseLedger({
+      ...FULL_STATE,
+      office_action: JSON.stringify({ parseConflicts: [other, CONFLICT] }),
+    })
+    const ids = (summary: ResponseLedgerSummary) => conflictEntries(summary).map(entry => entry.findingId).sort()
+    expect(ids(forward)).toEqual(ids(backward))
+    expect(ids(forward)).toEqual(['parse-conflict:另一处@Z', `parse-conflict:${CONFLICT.source}@X,Y`])
+  })
+
+  it('形状不合法的冲突条目被跳过,不产生假 warning', () => {
+    const summary = foldResponseLedger({
+      ...FULL_STATE,
+      office_action: JSON.stringify({
+        parseConflicts: [
+          null,
+          {},
+          { source: '缺候选', candidates: [], basis: 'b' },
+          { source: '缺依据', candidates: ['X'], basis: 5 },
+        ],
+      }),
+    })
+    expect(summary.sourcesMissing).toEqual([])
+    expect(conflictEntries(summary)).toEqual([])
+  })
+
+  it('报告分列必需源与可选源的缺失', async () => {
+    const out = await handler.execute({
+      state: {
+        response_check_violations: [],
+        response_concision_violations: [],
+        amendment_basis_violations: [],
+        claim_lint_findings: [],
+      },
+    })
+    const report = String(out.response_ledger_report)
+    expect(report).toContain('未提供结构化结果、未参与折叠：adversary-review')
+    expect(report).toContain('可选源未提供、未参与折叠（不影响通过判定）：parse-conflict')
   })
 })

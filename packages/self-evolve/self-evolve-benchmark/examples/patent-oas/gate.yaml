@@ -22,7 +22,7 @@
 
 benchmarkId: patent-oas
 
-goldDigest: "sha256:429e7cf6eb7c3728d6bee9e6a80eefc012e5574cdb0e473e11947b0ce15509ba"
+goldDigest: "sha256:60f2a19cfa2980ef3ae48ca06ac5b188c1ceb16578a9f70cc4db80939f250d9e"
 
 # evaluationDigest 把测量协议(canonical 问题空间 + evaluator 提示词模板 + 协议版本)钉住:
 # 改 evaluator 措辞、增删节点或映射都必须显式重录摘要并重录基线;只改注释或键顺序摘要不变。

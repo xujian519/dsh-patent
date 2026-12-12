@@ -30,6 +30,10 @@ describe('adversary-model atom', () => {
       'claims',
       'response_plan_entries',
       'response_plan_summary',
+      'original_description',
+      'description',
+      'specification',
+      'input',
     ])
     expect(adversaryModelAtom.outputSchema).toEqual([
       'adversary_report',
@@ -382,6 +386,164 @@ describe('handler execute', () => {
     const provider: StageProvider = { callLLM: async () => { throw new Error('LLM timeout') } }
     const result = await handler.execute({ state, provider })
     expect(String(result._error)).toMatch(/LLM 调用失败/)
+  })
+})
+
+describe('材料来源与截断', () => {
+  const MODEL_OUTPUT = '{"disputes":[],"overall_assessment":"整体评估"}'
+
+  function capturePrompt(): { provider: StageProvider; prompt: () => string } {
+    let captured = ''
+    return {
+      provider: {
+        callLLM: async (request: string) => {
+          captured = request
+          return MODEL_OUTPUT
+        },
+      },
+      prompt: () => captured,
+    }
+  }
+
+  const officeAction: AdversaryOfficeAction = { rejectionTypes: ['inventiveness'], affectedClaims: [1] }
+  const baseState = {
+    office_action: JSON.stringify(officeAction),
+    claims: '权利要求1',
+    response_plan_entries: [{ ground: 'inventiveness', strategy: 'amend', claims: [1] }],
+  }
+
+  it('按原说明书、说明书文本、任务材料的优先级取第一份非空材料并保留标签', async () => {
+    const cases = [
+      { key: 'original_description', text: '原说明书正文', label: '原申请说明书' },
+      { key: 'description', text: '未核验说明书正文', label: '说明书文本(版本未核验)' },
+      { key: 'specification', text: '说明书字段正文', label: '说明书文本(版本未核验)' },
+      { key: 'input', text: '任务材料正文', label: '任务材料' },
+    ] as const
+    for (const entry of cases) {
+      const { provider, prompt } = capturePrompt()
+      await new AdversaryModelHandler().execute({ state: { ...baseState, [entry.key]: entry.text }, provider })
+      expect(prompt(), entry.key).toContain(`【材料：${entry.label}】`)
+      expect(prompt(), entry.key).toContain(entry.text)
+    }
+    const { provider, prompt } = capturePrompt()
+    await new AdversaryModelHandler().execute({
+      state: {
+        ...baseState,
+        original_description: '原说明书正文',
+        description: '未核验说明书正文',
+        input: '任务材料正文',
+      },
+      provider,
+    })
+    expect(prompt()).toContain('原说明书正文')
+    expect(prompt()).not.toContain('未核验说明书正文')
+    expect(prompt()).not.toContain('任务材料正文')
+  })
+
+  it('input 只标为任务材料，不冒充原说明书', async () => {
+    const { provider, prompt } = capturePrompt()
+    await new AdversaryModelHandler().execute({
+      state: { ...baseState, response_plan_summary: '修改权利要求1', input: '任务材料正文' },
+      provider,
+    })
+    expect(prompt()).toContain('【材料：任务材料】')
+    expect(prompt()).not.toContain('【材料：原申请说明书】')
+    expect(prompt()).toContain('不得据此断言原申请文件的范围')
+  })
+
+  it('四个材料键都缺失时提示词与无材料构建逐字一致', async () => {
+    const { provider, prompt } = capturePrompt()
+    await new AdversaryModelHandler().execute({ state: baseState, provider })
+    expect(prompt()).not.toContain('【材料：')
+    expect(prompt()).toBe(buildAdversaryPrompt(
+      officeAction,
+      '权利要求1',
+      [{ ground: 'inventiveness', strategy: 'amend', claims: [1] }],
+    ))
+  })
+
+  it('超长材料按段落边界截断并注明未提供部分', async () => {
+    const paragraphs = Array.from({ length: 4 }, (_, index) => `第${index + 1}段` + '甲'.repeat(40)).join('\n\n')
+    const { provider, prompt } = capturePrompt()
+    await new AdversaryModelHandler().execute({
+      state: { ...baseState, input: paragraphs, prompt_char_limit: 100 },
+      provider,
+    })
+    expect(prompt()).toContain('第1段')
+    expect(prompt()).toContain('第2段')
+    expect(prompt()).not.toContain('第3段')
+    expect(prompt()).toContain('材料超过长度上限')
+  })
+
+  it('报告确定性写出材料来源，任务材料不冒充原申请文件的范围结论', async () => {
+    const result = await new AdversaryModelHandler().execute({
+      state: { ...baseState, input: '任务材料正文' },
+      provider: capturePrompt().provider,
+    })
+    const report = String(result.adversary_report)
+    expect(report).toContain('材料来源：任务材料（不能据此确定原申请文件的范围）')
+    expect(report).not.toContain('材料来源：原申请说明书')
+  })
+
+  it('截断过的材料在报告中注明已按段落截断', async () => {
+    const paragraphs = Array.from({ length: 4 }, (_, index) => `第${index + 1}段` + '甲'.repeat(40)).join('\n\n')
+    const result = await new AdversaryModelHandler().execute({
+      state: { ...baseState, input: paragraphs, prompt_char_limit: 100 },
+      provider: capturePrompt().provider,
+    })
+    expect(String(result.adversary_report)).toContain('超过长度上限，已按段落截断')
+  })
+
+  it('第一段本身超限时按字符截断', async () => {
+    const { provider, prompt } = capturePrompt()
+    await new AdversaryModelHandler().execute({
+      state: { ...baseState, input: '甲'.repeat(300), prompt_char_limit: 100 },
+      provider,
+    })
+    expect(prompt()).toContain('甲'.repeat(100))
+    expect(prompt()).not.toContain('甲'.repeat(101))
+    expect(prompt()).toContain('材料超过长度上限')
+  })
+
+  it('非法 prompt_char_limit 在模型调用前降级', async () => {
+    let called = false
+    const provider: StageProvider = {
+      callLLM: async () => {
+        called = true
+        return MODEL_OUTPUT
+      },
+    }
+    const result = await new AdversaryModelHandler().execute({
+      state: { ...baseState, input: '任务材料', prompt_char_limit: 0 },
+      provider,
+    })
+    expect(called).toBe(false)
+    expect(String(result._error)).toContain('params.prompt_char_limit')
+  })
+
+  it('材料存在且模型不可用时不虚构核验结论', async () => {
+    const result = await new AdversaryModelHandler().execute({
+      state: { ...baseState, original_description: '原说明书正文' },
+      provider: {},
+    })
+    expect(String(result.adversary_report)).toContain('模型不可用')
+    expect(String(result.adversary_report)).not.toContain('说明书已支持')
+    expect(String(result.adversary_report)).not.toContain('修改未超范围')
+  })
+
+  it('未声明的 canary 键与材料正文中的禁止术语都不进入输入隔离判定', async () => {
+    const { provider, prompt } = capturePrompt()
+    const result = await new AdversaryModelHandler().execute({
+      state: {
+        ...baseState,
+        input: '任务材料提到答复计划与 claim_chart 字样',
+        canary_for_adversary: 'CANARY-INPUT',
+      },
+      provider,
+    })
+    expect(result._error).toBeUndefined()
+    expect(prompt()).toContain('答复计划与 claim_chart')
+    expect(prompt()).not.toContain('CANARY-INPUT')
   })
 })
 

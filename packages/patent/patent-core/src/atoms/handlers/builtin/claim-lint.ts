@@ -45,7 +45,7 @@ const SOURCE_CANDIDATES: readonly SourceCandidate[] = [
 /** claim-lint 原子：修改后权利要求的形式审查（确定性，不调用模型）。 */
 export const claimLintAtom: Atom = {
   name: 'claim-lint',
-  description: '修改后权利要求形式审查（确定性）：编号连续、引用方向、多项从属引用基础；未修改权项的答复标注检查对象来源',
+  description: '修改后权利要求形式审查（确定性）：编号连续、引用方向、多项从属引用基础；未修改权项的答复记为未评估，不算降级',
   category: 'gate',
   inputSchema: SOURCE_CANDIDATES.map(candidate => candidate.key),
   outputSchema: ['claim_lint_report', 'claim_lint_passed', 'claim_lint_findings'],
@@ -85,7 +85,7 @@ export class ClaimLintHandler implements StageHandler {
   /**
    * 执行修改后权利要求的形式审查。
    * @param input - 阶段执行输入；`state` 携带修改稿、答复正文或调用方传入的权项。
-   * @returns `claim_lint_report`（主输出，首行标明检查对象）、`claim_lint_passed` 与逐条发现。
+   * @returns `claim_lint_report`（主输出，首行标明检查对象）、`claim_lint_passed` 与逐条发现；答复未修改权项时只写未评估报告。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
@@ -97,10 +97,11 @@ export class ClaimLintHandler implements StageHandler {
     // 整篇当权项检查——那会报出一批与权项形式无关的缺陷。
     const section = extractClaimsSection(picked.text)
     if (section === undefined && picked.candidate.answerBody === true) {
-      return degraded(
-        'claim-lint',
-        `答复正文没有「修改后权利要求」段（state.${picked.candidate.key}），本阶段未评估权利要求形式`,
-      )
+      // 未修改权项是正常答复:记为未评估而不是降级。降级会把整次运行标成未完成,
+      // 让一份合法的纯争辩答复看起来像失败的工作流产物。
+      return {
+        claim_lint_report: `未评估：答复正文（state.${picked.candidate.key}）没有「修改后权利要求」段；答复未修改权项时不检查权项形式。`,
+      }
     }
     const report = lintClaimText(section ?? picked.text)
     const verdict = report.passed

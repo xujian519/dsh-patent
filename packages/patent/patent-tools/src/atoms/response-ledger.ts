@@ -9,6 +9,9 @@
  * 读中文报告会在规则改名或措辞调整时静默少算。读不到数组时该源记为「未提供结构化
  * 结果」并出现在 `sourcesMissing`，不当作「无问题」。
  *
+ * `office_action` 的解析冲突是可选源：通知书结构化解析会显式列出同一字段取值不一致之处，
+ * 它是可核对的观测而非新检查，缺失或没有冲突都不影响 `passed`。
+ *
  * 跨轮销账需要上一轮制品，制品存储由块 D 提供；`__artifacts.previous_ledger` 缺失时按
  * 单轮处理，本模块不依赖块 D。
  */
@@ -22,8 +25,31 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { asRecord } from '@deepseek-ai/dsh-value'
 
-/** 账本收录的检查源。 */
-export type ResponseLedgerSource = 'response-check' | 'adversary-review' | 'amendment-basis' | 'claim-lint'
+/** 账本收录的检查源；`parse-conflict` 是可选源。 */
+export type ResponseLedgerSource =
+  | 'response-check'
+  | 'adversary-review'
+  | 'amendment-basis'
+  | 'claim-lint'
+  | 'parse-conflict'
+
+/** `office_action` 里的一处解析冲突；本模块只读取这三个字段。 */
+type NoticeParseConflict = {
+  /** 冲突源（字段与对象）。 */
+  source: string
+  /** 正文出现过的候选取值。 */
+  candidates: string[]
+  /** 采用的取值与依据。 */
+  basis: string
+}
+
+/** 必需检查源；只有它们缺失才让账本不算通过。 */
+const REQUIRED_SOURCES: readonly ResponseLedgerSource[] = [
+  'response-check',
+  'adversary-review',
+  'amendment-basis',
+  'claim-lint',
+]
 
 /** 一条来自某个检查源的 finding，已归一为账本条目。 */
 export type ResponseLedgerFinding = {
@@ -65,10 +91,20 @@ export type ResponseLedgerSummary = {
   introduced: number
   /** 仍未销账的 block 级条数。 */
   blockingOpen: number
-  /** `blockingOpen === 0`。 */
+  /** `blockingOpen === 0` 且四个必需源都提供了结构化结果；可选源缺失不影响。 */
   passed: boolean
-  /** 未提供结构化结果、因而未参与折叠的源。 */
+  /** 未提供结构化结果、因而未参与折叠的源，必需源与可选源都在内。 */
   sourcesMissing: ResponseLedgerSource[]
+}
+
+/**
+ * 取缺失的必需源。
+ *
+ * @param summary - 账本汇总。
+ * @returns 缺失的必需源，按 `sourcesMissing` 顺序。
+ */
+function requiredMissingOf(summary: ResponseLedgerSummary): ResponseLedgerSource[] {
+  return summary.sourcesMissing.filter(source => REQUIRED_SOURCES.includes(source))
 }
 
 /** 读取一个状态键的数组值；不是数组（含缺失）时返回 undefined。 */
@@ -226,7 +262,72 @@ function fromClaimLint(state: PipelineState): ResponseLedgerFinding[] {
 }
 
 /**
- * 把四个源折叠成一份账本。
+ * 读取通知书解析冲突。
+ *
+ * `office_action` 在文件边界是 JSON 字符串，也兼收已解析对象。JSON 无效或没有
+ * `parseConflicts` 数组时按可选源缺失观测——把读不懂的通知书说成「没有冲突」会掩盖核对点。
+ *
+ * @param state - 阶段执行态。
+ * @returns 冲突列表；该可选源未提供时为 `undefined`。
+ */
+function readParseConflicts(state: PipelineState): NoticeParseConflict[] | undefined {
+  const raw = state['office_action']
+  let parsed: unknown = raw
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      // JSON.parse 只抛 SyntaxError：通知书不是 JSON 时该可选源按缺失观测。
+      return undefined
+    }
+  }
+  const record = asRecord(parsed)
+  if (record === null) return undefined
+  const conflicts = record['parseConflicts']
+  if (!Array.isArray(conflicts)) return undefined
+  return conflicts.flatMap((entry): NoticeParseConflict[] => {
+    const item = asRecord(entry)
+    if (item === null) return []
+    const source = text(field(item, 'source'))
+    const basis = text(field(item, 'basis'))
+    const candidates = item['candidates']
+    if (source === undefined || basis === undefined || !Array.isArray(candidates)) return []
+    const values = candidates.filter((candidate): candidate is string => typeof candidate === 'string')
+    if (values.length === 0) return []
+    return [{ source, candidates: values, basis }]
+  })
+}
+
+/**
+ * 把通知书解析冲突映射为 finding。
+ *
+ * 全部定级 warn：解析器已按确定性规则继续处理，列出冲突是让人核对，不是判决。同一
+ * `source` 与候选取值只算一条；`findingId` 取内容本身，不含数组序号。
+ *
+ * @param conflicts - 解析冲突列表。
+ * @returns 去重后的 finding。
+ */
+function fromParseConflicts(conflicts: readonly NoticeParseConflict[]): ResponseLedgerFinding[] {
+  const seen = new Set<string>()
+  const findings: ResponseLedgerFinding[] = []
+  for (const conflict of conflicts) {
+    const key = `${conflict.source}|${conflict.candidates.join(',')}|${conflict.basis}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    findings.push({
+      findingId: `parse-conflict:${conflict.source}@${conflict.candidates.join(',')}`,
+      source: 'parse-conflict',
+      locator: conflict.source,
+      // 依据文本本身已说明「解析不裁定冲突，须人工核对」；再补一句会重复同一要求。
+      detail: `候选 ${conflict.candidates.join('、')}；采用 ${conflict.basis}`,
+      severity: 'warn',
+    })
+  }
+  return findings
+}
+
+/**
+ * 把四个必需源与可选的解析冲突源折叠成一份账本。
  * @param state - 阶段执行态。
  * @returns 汇总；跨轮字段在单轮时为 1/0。
  */
@@ -241,12 +342,15 @@ export function foldResponseLedger(state: PipelineState): ResponseLedgerSummary 
   ] as const) {
     if (readArray(state, key) === undefined) sourcesMissing.push(source)
   }
+  const parseConflicts = readParseConflicts(state)
+  if (parseConflicts === undefined) sourcesMissing.push('parse-conflict')
 
   const findings = [
     ...responseCheck.findings,
     ...fromAdversaryReview(state),
     ...fromAmendmentBasis(state),
     ...fromClaimLint(state),
+    ...fromParseConflicts(parseConflicts ?? []),
   ]
   const entries: ResponseLedgerEntry[] = findings.map(finding => ({
     ...finding,
@@ -262,19 +366,21 @@ export function foldResponseLedger(state: PipelineState): ResponseLedgerSummary 
     persisting: 0,
     introduced: entries.length,
     blockingOpen,
-    // 有源未参与折叠时账本只覆盖了部分检查面：没有阻断项不等于通过。
-    passed: blockingOpen === 0 && sourcesMissing.length === 0,
+    // 必需源未参与折叠时账本只覆盖了部分检查面：没有阻断项不等于通过。
+    passed: blockingOpen === 0 && sourcesMissing.every(source => !REQUIRED_SOURCES.includes(source)),
     sourcesMissing,
   }
 }
 
 /** 把账本渲染成可读报告。 */
 function renderLedger(summary: ResponseLedgerSummary): string {
+  const requiredMissing = requiredMissingOf(summary)
+  const optionalMissing = summary.sourcesMissing.filter(source => !REQUIRED_SOURCES.includes(source))
   let headline: string
   if (summary.blockingOpen > 0) {
     headline = `答复账本：${String(summary.blockingOpen)} 条阻断项未销账（共 ${String(summary.entries.length)} 条）`
-  } else if (summary.sourcesMissing.length > 0) {
-    headline = `答复账本：已折叠的 ${String(summary.entries.length)} 条无阻断项，但 ${String(summary.sourcesMissing.length)} 个检查源未提供结果，本轮不算通过`
+  } else if (requiredMissing.length > 0) {
+    headline = `答复账本：已折叠的 ${String(summary.entries.length)} 条无阻断项，但 ${String(requiredMissing.length)} 个检查源未提供结果，本轮不算通过`
   } else {
     headline = `答复账本：无阻断项（共 ${String(summary.entries.length)} 条，其中 warning ${String(summary.entries.length - summary.blockingOpen)} 条）`
   }
@@ -283,8 +389,11 @@ function renderLedger(summary: ResponseLedgerSummary): string {
     const where = entry.locator === undefined ? '' : `${entry.locator}｜`
     lines.push(`- [${entry.severity}] ${entry.source}｜${where}${entry.findingId}：${entry.detail}`)
   }
-  if (summary.sourcesMissing.length > 0) {
-    lines.push(`- 未提供结构化结果、未参与折叠：${summary.sourcesMissing.join('、')}`)
+  if (requiredMissing.length > 0) {
+    lines.push(`- 未提供结构化结果、未参与折叠：${requiredMissing.join('、')}`)
+  }
+  if (optionalMissing.length > 0) {
+    lines.push(`- 可选源未提供、未参与折叠（不影响通过判定）：${optionalMissing.join('、')}`)
   }
   return lines.join('\n')
 }
@@ -292,7 +401,7 @@ function renderLedger(summary: ResponseLedgerSummary): string {
 /** response-ledger 原子：多源 finding 的销账矩阵（确定性，不调用模型）。 */
 export const responseLedgerAtom: Atom = {
   name: 'response-ledger',
-  description: '答复合规账本（确定性）：把答复规范检查、换位审查、修改依据检查与权项形式检查的 finding 按稳定 id 折叠成销账矩阵，给出仍未销账的 block 级条数',
+  description: '答复合规账本（确定性）：把答复规范检查、换位审查、修改依据检查与权项形式检查的 finding 按稳定 id 折叠成销账矩阵，给出仍未销账的 block 级条数；office_action 里的解析冲突作为可选源一并列出',
   category: 'gate',
   inputSchema: [
     'response_check_violations',
@@ -300,6 +409,7 @@ export const responseLedgerAtom: Atom = {
     'adversary_review_disputes',
     'amendment_basis_violations',
     'claim_lint_findings',
+    'office_action',
   ],
   outputSchema: ['response_ledger_report', 'response_ledger_passed', 'response_ledger_matrix'],
 }
@@ -310,14 +420,14 @@ export class ResponseLedgerHandler implements StageHandler {
   readonly category = 'gate' as const
 
   /**
-   * 折叠四个检查源的 finding。
-   * @param input - 阶段执行输入；`state` 携带四个源的输出键。
+   * 折叠检查源（含可选的解析冲突）的 finding。
+   * @param input - 阶段执行输入；`state` 携带各源的输出键。
    * @returns `response_ledger_report`（主输出）、`response_ledger_passed` 与账本矩阵。
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
     const summary = foldResponseLedger(input.state)
-    if (summary.sourcesMissing.length === 4) {
+    if (requiredMissingOf(summary).length === REQUIRED_SOURCES.length) {
       return degraded('response-ledger', '四个检查源都没有结构化结果；账本无从折叠，本轮不产出判定')
     }
     return {

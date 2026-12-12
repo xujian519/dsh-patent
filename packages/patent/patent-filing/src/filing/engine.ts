@@ -27,6 +27,7 @@ import type {
   FilingContent,
   FilingVerifyResult,
   FigureCaptionGate,
+  FigureDeliveryVerification,
   FigureEvidenceGate,
   SectionTally,
   SubprocessSpawner,
@@ -799,9 +800,9 @@ export async function verifyFiling(
   if (!Array.isArray(errors) || errors.some(entry => typeof entry !== 'string')) {
     throw new PatentFilingError('verify 报告的 errors 不是字符串数组')
   }
-  const figureDelivery = input.acceptanceRef === undefined
-    ? undefined
-    : await verifyFigureDelivery({
+  let figureDelivery: FigureDeliveryVerification | undefined
+  if (input.acceptanceRef !== undefined) {
+    figureDelivery = await verifyFigureDelivery({
       docxPath: input.docxPath,
       acceptanceRef: input.acceptanceRef,
       ...(input.figureDeliveryRef === undefined ? {} : { expectedDeliveryRef: input.figureDeliveryRef }),
@@ -813,6 +814,7 @@ export async function verifyFiling(
       gate: options.figureEvidenceGate ?? 'warning',
       ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
     }, signal)
+  }
   return {
     passed: report.passed === true,
     errors: errors as string[],

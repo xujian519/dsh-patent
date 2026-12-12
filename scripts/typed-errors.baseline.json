@@ -5134,9 +5134,6 @@
   "packages/patent/patent-core/src/claim-draft/index.ts": {
     "35532033b63e4bc0b4e9ace79b51dbfbb738a9eaed15e1b17ebcaf1796d0fda3": 1
   },
-  "packages/patent/patent-core/src/draft/assemble-disclosure.ts": {
-    "838a7079b49bb2b232793a7849471ab0c42a7df6221e08d8c6be8d5df51bebd6": 1
-  },
   "packages/patent/patent-core/src/figure/acceptance.ts": {
     "851ecac43813508d2e107e4a45f1224cf7eecc0adabacee73f60f4d16d28eb71": 1,
     "cd88d0914b34807e484c6ad1a54ad2aa888ef60c4f89b64847c2faa5072607cd": 1

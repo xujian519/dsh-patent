@@ -6,7 +6,7 @@
  */
 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { WorkflowError, type StageSelection, type WorkflowManifest, type WorkflowStage } from './types.ts'
+import { WorkflowError, isWorkflowStrategy, type StageSelection, type WorkflowManifest, type WorkflowStage } from './types.ts'
 import { parseConsumeRef } from './consume-ref.ts'
 
 /**
@@ -78,8 +78,8 @@ function validateStageBasics(stage: WorkflowStage, ids: Set<string>): void {
   if (stage.id.includes('#')) throw new WorkflowError(`stage.id 不能包含 "#"（与 consumes 投影语法冲突）: ${stage.id}`)
   if (ids.has(stage.id)) throw new WorkflowError(`重复的阶段 id: ${stage.id}`)
   ids.add(stage.id)
-  if (!['chain', 'react', 'sub_agent'].includes(stage.strategy)) {
-    throw new WorkflowError(`未知策略: ${stage.strategy}（阶段 ${stage.id}）`)
+  if (!isWorkflowStrategy(stage.strategy)) {
+    throw new WorkflowError(`未知策略: ${String(stage.strategy)}（阶段 ${stage.id}）`)
   }
   if (!stage.description.trim()) throw new WorkflowError(`阶段 ${stage.id} 缺少描述`)
   if (stage.atom !== undefined && !stage.atom.trim()) {

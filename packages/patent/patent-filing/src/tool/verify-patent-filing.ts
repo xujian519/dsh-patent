@@ -5,6 +5,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { callCwd, type ToolCwdResolver } from '../cwd.ts'
 import { PatentFilingError } from '../types.ts'
 import type { FigureDeliveryVerification, FilingVerifyResult } from '../types.ts'
 import { verifyFiling } from '../filing/engine.ts'
@@ -65,8 +66,11 @@ function renderFigureDelivery(delivery: FigureDeliveryVerification): string[] {
   ]
 }
 
-/** 工具工厂依赖：与验收引擎的调用参数同形。 */
-export type VerifyPatentFilingToolOptions = VerifyEngineOptions
+/** 工具工厂依赖：与验收引擎的调用参数同形，另加每次调用的路径基准。 */
+export type VerifyPatentFilingToolOptions = VerifyEngineOptions & {
+  /** 按调用解析会话工作目录；缺省使用进程目录（无 Agent 的库调用）。 */
+  readonly resolveCwd?: ToolCwdResolver
+}
 
 /**
  * 构造 `verify_patent_filing` 工具。
@@ -111,13 +115,14 @@ export function createVerifyPatentFilingTool(options: VerifyPatentFilingToolOpti
           'invalid_tool_input',
         )
       }
+      const cwd = await callCwd(options, exec)
       return verifyFiling({
         docxPath: args.docx,
         ...(args.acceptance_ref === undefined ? {} : { acceptanceRef: args.acceptance_ref }),
         ...(args.figure_delivery_ref === undefined ? {} : { figureDeliveryRef: args.figure_delivery_ref }),
         ...(args.case_id === undefined ? {} : { caseId: args.case_id }),
         ...(args.figure_number === undefined ? {} : { figureNumber: args.figure_number }),
-      }, options, exec.signal)
+      }, options, exec.signal, cwd)
     },
   })
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -184,6 +184,36 @@ describe('build_patent_filing tool', () => {
       expect(argvOf(calls[0]!)).toContain('--out')
     } finally {
       rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves the case directory against the session working directory', async () => {
+    const session = mkdtempSync(join(tmpdir(), 'dsh-filing-session-'))
+    const caseDir = join(session, '2026-UM-006_有机肥发酵尾气冷凝回收装置')
+    mkdirSync(join(caseDir, '04-撰写'), { recursive: true })
+    writeFileSync(join(caseDir, '_matter-log.md'), '# log\n')
+    const figure = join(caseDir, '04-撰写', 'fig1.png')
+    writeFileSync(figure, 'png')
+    try {
+      const tool = createBuildPatentFilingTool({
+        subprocess: filingSpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        figureScale: 3,
+        timeoutMs: 1_000,
+        resolveCwd: async () => session,
+      })
+      const value = await tool.execute({
+        draft: draftFixture(figure),
+        outputName: '案卷_申请文件',
+        caseId: '2026-UM-006',
+      }, { signal: new AbortController().signal } as never) as FilingBuildResult
+
+      expect(value.docxPath).toBe(join(caseDir, '04-撰写', '案卷_申请文件.docx'))
+      expect(existsSync(value.docxPath)).toBe(true)
+    } finally {
+      rmSync(session, { recursive: true, force: true })
     }
   })
 

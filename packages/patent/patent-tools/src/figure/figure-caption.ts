@@ -21,7 +21,8 @@ export function resolveFigureCaption(
   options: { profile: OfficeProfile; suffix?: string | undefined; tool: 'generate_patent_figure' | 'generate_structure_figure' },
 ): string | undefined {
   const figureNumber = input.figure_number ?? 1
-  const figureCount = input.figure_count ?? 1
+  // 总数缺省取图号：图 4 不可能属于只有 1 幅的案卷；旧默认值让合法的多图调用报错。
+  const figureCount = input.figure_count ?? Math.max(1, figureNumber)
   try {
     if (input.caption !== undefined && input.caption !== '' && !captionMatches(options.profile, input.caption, figureNumber, figureCount)) {
       const expected = figureCaption(options.profile, figureNumber, figureCount)

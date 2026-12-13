@@ -165,6 +165,28 @@ describe('resolvePatentOutputDir', () => {
       .toBe(join(cwd, '04-撰写'))
   })
 
+  it('resolves a numbered case directory from the case parent', () => {
+    const cwd = tempDir('dsh-output-parent-')
+    const caseDir = join(cwd, '2026-UM-006_有机肥发酵尾气冷凝回收装置')
+    mkdirSync(caseDir)
+    writeFileSync(join(caseDir, MATTER_LOG_FILENAME), '# log\n')
+    expect(resolvePatentOutputDir({ caseId: '2026-UM-006' }, cwd, drafting, fail))
+      .toBe(join(caseDir, '04-撰写'))
+    expect(resolvePatentOutputDir({ caseId: '2026-UM-006_有机肥发酵尾气冷凝回收装置' }, cwd, drafting, fail))
+      .toBe(join(caseDir, '04-撰写'))
+  })
+
+  it('refuses an ambiguous numbered case prefix', () => {
+    const cwd = tempDir('dsh-output-ambiguous-')
+    for (const name of ['2026-UM-006_甲', '2026-UM-006_乙']) {
+      const dir = join(cwd, name)
+      mkdirSync(dir)
+      writeFileSync(join(dir, MATTER_LOG_FILENAME), '# log\n')
+    }
+    expect(() => resolvePatentOutputDir({ caseId: '2026-UM-006' }, cwd, drafting, fail))
+      .toThrow(/无法解析案卷目录/)
+  })
+
   it('still writes an explicitly passed old path at that old location', () => {
     const cwd = tempDir('dsh-output-cwd-')
     const workRoot = tempDir('dsh-output-work-')

@@ -76,10 +76,14 @@ type StructureRun = {
  * @returns the resolved run parameters.
  * @throws PatentToolError when a value is out of range or batch mode meets callouts.
  */
-export async function resolveStructureRun(args: unknown, deps: GenerateStructureFigureDeps): Promise<StructureRun> {
+export async function resolveStructureRun(
+  args: unknown,
+  deps: GenerateStructureFigureDeps,
+  resolvedCwd?: string,
+): Promise<StructureRun> {
   // schema 校验后的模型 JSON 边界：调用方传来的实参在这里窄化为领域类型。
   const input = args as GenerateStructureFigureInput
-  const cwd = deps.cwd ?? process.cwd()
+  const cwd = resolvedCwd ?? deps.cwd ?? process.cwd()
   const targetOffice = resolveOffice(input, { targetOffice: deps.targetOffice })
   const outputDir = resolveFigureWriteDir(deps, cwd, input.case_id, 'generate_structure_figure')
   const views = normalizeViews(input.views, deps.defaultViews ?? DEFAULT_STRUCTURE_VIEWS)

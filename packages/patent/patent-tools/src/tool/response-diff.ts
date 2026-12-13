@@ -17,6 +17,7 @@ import {
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { resolveCaseDir } from './internal/workflow-helpers.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
 
 /** Input of the response_diff tool. */
@@ -36,6 +37,8 @@ export type ResponseDiffOutput = ClaimDiffReport
 export interface ResponseDiffDeps {
   /** Working directory (default process.cwd()); case ids resolve under it. */
   cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
@@ -80,7 +83,6 @@ async function loadArtifact(caseDir: string, ref: string, field: string): Promis
  * @returns a registry-ready tool definition.
  */
 export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinition {
-  const cwd = deps.cwd ?? process.cwd()
   return defineTool({
     name: 'response_diff',
     description: DESCRIPTION,
@@ -142,7 +144,8 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
       },
       render: (_args, value) => [{ type: 'text', text: formatClaimDiffReport(value) }],
     },
-    async execute(args) {
+    async execute(args, exec) {
+      const cwd = await callCwd(deps, exec)
       requireNonBlankText(args.caseId, 'response_diff', 'response_diff: caseId 为空（须为案件 id）')
       requireNonBlankText(args.previous, 'response_diff', 'response_diff: previous 为空（须为上一轮权项制品引用）')
       requireNonBlankText(args.current, 'response_diff', 'response_diff: current 为空（须为本轮权项制品引用）')

@@ -34,6 +34,7 @@ import { PatentToolError } from './error.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { auditFilingDraft, renderFilingFormDenial } from './tool/internal/filing-form-audit.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
+import { toolCwdResolver } from './tool/internal/cwd.ts'
 import { createPatentSearchTool } from './tool/patent-search.ts'
 import { createPatentMetadataTool } from './tool/patent-metadata.ts'
 import { createPatentLegalStatusTool } from './tool/patent-legal-status.ts'
@@ -543,6 +544,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())
   wiring.ctx.tools.register(createResponseDiffTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
   }))
@@ -602,6 +604,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createPatentWorkflowRunTool({
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
+    resolveCwd: toolCwdResolver(wiring.ctx),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -613,6 +616,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     workflow: () => wiring.ctx.get('patentWorkflow'),
   }))
   wiring.ctx.tools.register(createFlexiblePlanTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     model: wiring.model,
@@ -630,6 +634,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
 function registerFigureTools(wiring: PatentToolWiring): void {
   const attachments = wiring.attachments
   wiring.ctx.tools.register(createAnalyzePatentFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('imageModel', wiring.imageModel),
     ...defined('gateModel', wiring.gateModel),
     ...(attachments === undefined ? {} : { saveImage: input => attachments.saveImage(input) }),
@@ -722,6 +727,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       }),
     }
   wiring.ctx.tools.register(createGeneratePatentFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     render: renderDot,
     resolveStyle: request => resolveToolFigureStyle({
       config: wiring.config,
@@ -761,6 +767,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
@@ -781,6 +788,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 零件剖面线是否可区分、内容是否越出画布)。生成后的自动复核在生成工具内部完成,
   // 本工具供已交付/外部生成的 SVG 做交付前自检。
   wiring.ctx.tools.register(createVerifyPatentFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     ...(wiring.config.figureMinFontMm === undefined ? {} : { minFontMm: wiring.config.figureMinFontMm }),
     ...defined('labelGapMm', wiring.config.figureLeaderLabelGapMm),
     ...defined('labelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
@@ -791,6 +799,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
   // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。
   wiring.ctx.tools.register(createBuildPdirFigureArtifactTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     ...defined('outputDir', wiring.figureOutputDir),
@@ -803,6 +812,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     ...defined('issuer', wiring.config.figureApprovalIssuer),
@@ -812,6 +822,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     defaultOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...defined('defaultOutputDir', wiring.figureOutputDir),
@@ -844,6 +855,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     })
   const structureViews = wiring.config.structureFigureViews
   wiring.ctx.tools.register(createGenerateStructureFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     render: structureRender,
     resolveStyle: request => resolveToolFigureStyle({
       config: wiring.config,
@@ -884,6 +896,7 @@ function registerFilingTools(wiring: PatentToolWiring): void {
   // 缺 Key 时 createPatsnapChannel() 抛错，工具把它记进 warnings 并保留首次失败。
   const resolveFallback = createPatsnapFallbackResolver(() => wiring.ctx.get('patentData'))
   wiring.ctx.tools.register(createPatentPdfDownloadTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     runEgo,
     resolveFallback,
     fetchImpl: globalThis.fetch,
@@ -897,7 +910,7 @@ function registerFilingTools(wiring: PatentToolWiring): void {
   }))
 
   // 案卷留档的唯一写入口：交付前置门禁要求它先成功，交付件才允许落盘。
-  wiring.ctx.tools.register(createMatterLogAppendTool())
+  wiring.ctx.tools.register(createMatterLogAppendTool({ resolveCwd: toolCwdResolver(wiring.ctx) }))
 
   // 成文前形式预检：校验文本由 docx 通道同一份 contentFromDraft 映射产出，因此
   // 这次要成文的草案就是被校验的那一份。交付门禁只能按会话记账，证明不了同源。

@@ -5,6 +5,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { callCwd, type ToolCwdResolver } from '../cwd.ts'
 import { SPEC_DRAFT_SCHEMA, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
@@ -151,8 +152,11 @@ function renderVerification(verification: FilingVerifyResult): string[] {
   ]
 }
 
-/** 工具工厂依赖：与成文引擎的调用参数同形。 */
-export type BuildPatentFilingToolOptions = BuildEngineOptions
+/** 工具工厂依赖：与成文引擎的调用参数同形，另加每次调用的路径基准。 */
+export type BuildPatentFilingToolOptions = BuildEngineOptions & {
+  /** 按调用解析会话工作目录；缺省使用进程目录（无 Agent 的库调用）。 */
+  readonly resolveCwd?: ToolCwdResolver
+}
 
 /**
  * 构造 `build_patent_filing` 工具。
@@ -203,6 +207,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
     async execute(args, exec) {
       // 旧 content 参数已从 schema 删除：执行器的参数校验会以防缺 draft 拒绝，到不了这里。
       const content = contentFromDraft(validateSpecDraft(args.draft))
+      const cwd = await callCwd(options, exec)
       return buildFiling(
         {
           content,
@@ -215,7 +220,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           ...(args.delivery_pdf !== undefined ? { deliveryPdf: args.delivery_pdf } : {}),
         },
         options,
-        process.cwd(),
+        cwd,
         exec.signal,
       )
     },

@@ -9,6 +9,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { toolCwdResolver } from './cwd.ts'
 import { DEFAULT_ENGINE_TIMEOUT_MS } from './filing/engine.ts'
 import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { findPython } from './filing/python.ts'
@@ -109,8 +110,10 @@ export function apply(ctx: Context, config: Config): void {
   const timeoutMs = config.timeoutMs
   // 两个工具共用同一查取函数：提供方行可能在本插件 apply 之后才激活。
   const figureCapabilities = () => ctx.get('patentFigureCapabilities')
+  const resolveCwd = toolCwdResolver(ctx)
   ctx.tools.register(createBuildPatentFilingTool({
     subprocess: ctx.subprocess,
+    resolveCwd,
     ...(pythonPath !== undefined ? { pythonPath } : {}),
     specPath,
     templatePath,
@@ -126,6 +129,7 @@ export function apply(ctx: Context, config: Config): void {
   }))
   ctx.tools.register(createVerifyPatentFilingTool({
     subprocess: ctx.subprocess,
+    resolveCwd,
     ...(pythonPath !== undefined ? { pythonPath } : {}),
     specPath,
     templatePath,

@@ -24,6 +24,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { PatentToolError } from '../error.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
 /** The case-relative name of the append-only event log this tool owns. */
 export const MATTER_LOG_FILE = '_matter-log.md'
@@ -360,7 +361,7 @@ export function toCasePath(caseDir: string, path: string): string {
  * Build the `matter_log_append` tool (atomic append; no injected services).
  * @returns a registry-ready tool definition.
  */
-export function createMatterLogAppendTool(): ToolDefinition {
+export function createMatterLogAppendTool(options: { readonly resolveCwd?: ToolCwdResolver } = {}): ToolDefinition {
   return defineTool({
     name: 'matter_log_append',
     description: DESCRIPTION,
@@ -386,8 +387,10 @@ export function createMatterLogAppendTool(): ToolDefinition {
       },
       render: (_args, value) => [{ type: 'text', text: renderMatterLogAppend(value) }],
     },
-    async execute(args) {
-      const logPath = join(args.case_dir, MATTER_LOG_FILE)
+    async execute(args, exec) {
+      const base = await callCwd(options, exec)
+      const caseDir = resolve(base, args.case_dir)
+      const logPath = join(caseDir, MATTER_LOG_FILE)
       // 读快照 → 按快照判定 → 追加，是一段读改写：两个并发留档会基于同一份过期日志
       // 各自通过校验，把同一产物登记两次或给同一旧版挂两个后继。跨进程写者锁由
       // atomic-write 提供，锁内重读保证判定看到的是已提交状态。
@@ -402,15 +405,15 @@ export function createMatterLogAppendTool(): ToolDefinition {
         const existing = existsSync(logPath) ? await readFile(logPath, 'utf8') : ''
         const request: MatterLogRequest = {
           action: args.action,
-          artifacts: args.artifacts.map(path => toCasePath(args.case_dir, path)),
+          artifacts: args.artifacts.map(path => toCasePath(caseDir, path)),
           changes: args.changes,
           ...(args.supersedes === undefined
             ? {}
-            : { supersedes: args.supersedes.map(path => toCasePath(args.case_dir, path)) }),
+            : { supersedes: args.supersedes.map(path => toCasePath(caseDir, path)) }),
           ...(args.approver === undefined ? {} : { approver: args.approver }),
           ...(args.note === undefined ? {} : { note: args.note }),
         }
-        const defects = matterLogDefects(existing, request, path => existsSync(resolve(args.case_dir, path)))
+        const defects = matterLogDefects(existing, request, path => existsSync(resolve(caseDir, path)))
         if (defects.length > 0) {
           throw new PatentToolError(
             'invalid_tool_input',

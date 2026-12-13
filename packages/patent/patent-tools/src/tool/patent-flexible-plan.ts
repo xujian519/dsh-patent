@@ -36,6 +36,7 @@ import {
 } from '@deepseek-ai/dsh-patent-workflow'
 import { PatentToolError } from '../error.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import {
   buildWorkflowProvider,
   buildWorkflowRunContext,
@@ -140,6 +141,8 @@ export interface FlexiblePlanToolDeps extends WorkflowProviderDeps {
   store?: FlexiblePlanStore
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
@@ -386,8 +389,6 @@ function bindModel(
  * @returns a registry-ready tool definition.
  */
 export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDefinition {
-  const cwd = deps.cwd ?? process.cwd()
-
   return defineTool({
     name: 'flexible_plan',
     description: DESCRIPTION,
@@ -430,6 +431,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
     },
     async execute(args, exec) {
       const input = args
+      const cwd = await callCwd(deps, exec)
       if (input.caseId.trim() === '') {
         throw new PatentToolError('invalid_tool_input', 'flexible_plan: caseId 不能为空（计划按 caseId 持久化，跨调用状态）')
       }

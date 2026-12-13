@@ -68,6 +68,7 @@ import { generatePanels } from './figure-panels.ts'
 import { deliverDotFigure, finishDirectRender, finishSvgChain, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
 import { resolveOffice } from '../figure/office-profile.ts'
+import { callCwd } from './internal/cwd.ts'
 
 const DESCRIPTION = [
   '生成专利风格附图：流程图（方法步骤）、状态图（状态+转移条件）、系统框图（组件+连接）、组件层级图，以及直接绘制 SVG 的电路图、曲线图/坐标图、剖视图（含剖面线与剖切符号）、时序图、外观设计六面视图排布；另有内置模板与原始 DOT。未配置 figureOutputDir 时，输出 SVG/PNG/PDF 到案卷目录的 04-撰写/；显式 figureOutputDir 按其路径写出。返回参考标号映射表与「图N是…；图中：…」格式的附图说明文字。撰写权利要求/说明书需要配图时使用。',
@@ -626,7 +627,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
         enum: [...TARGET_OFFICES, 'none'],
         description: '目标法域：给定或取部署默认 figureTargetOffice 时，按该法域的 A4 幅面、页边距、图号写法（图1/Fig. 1/FIG. 1）把图形落版为固定幅面附图页，并核算落版字高与色彩合规；none 退出落版。png/pdf 需经 Inkscape 全链导出才会落版',
       },
-      figure_count: { type: 'integer', description: '本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）' },
+      figure_count: { type: 'integer', description: '本案附图总数（缺省取图号，即至少等于 figure_number）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）' },
       sheet_index: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
       sheet_total: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
       sheet_number: { type: 'boolean', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
@@ -705,7 +706,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
       // schema 校验后的模型 JSON 边界；深层结构（层次树递归）由 build 函数校验。
       assertViewName(args.view_name)
       const { tree, panels, ...figureArgs } = args
-      const cwd = deps.cwd ?? process.cwd()
+      const cwd = await callCwd(deps, exec)
       const input = await resolveSectionsFile({
         ...figureArgs,
         ...(tree === undefined ? {} : { tree: tree.map(readHierarchy) }),

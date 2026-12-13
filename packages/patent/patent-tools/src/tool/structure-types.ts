@@ -6,6 +6,7 @@
 import type { InferValue } from '@deepseek-ai/dsh-tools'
 import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
+import type { ToolCwdResolver } from './internal/cwd.ts'
 import { CHECKED_SVGS_SCHEMA, WARNINGS_SCHEMA } from './internal/tool-output.ts'
 import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import type { StructureAnchorVisibility, StructureRenderOutcome, StructureRenderSpec } from '../figure/freecad-renderer.ts'
@@ -443,6 +444,8 @@ export type GenerateStructureFigureDeps = {
   upsertIndex?: (entry: FigureIndexEntry) => Promise<void>
   /** 工作目录（相对路径基准），默认 process.cwd()。 */
   cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: ToolCwdResolver
   /** 投影比例默认（Config.structureFigureScale）。 */
   defaultScale?: number
   /** 视图默认（Config.structureFigureViews）。 */

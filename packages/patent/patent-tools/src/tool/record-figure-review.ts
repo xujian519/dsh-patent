@@ -23,11 +23,14 @@ import type { FigurePlanDraft } from '../figure/plan.ts'
 import type { ApprovalFace } from './internal/approval-gate.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
 import { resolveCaseDir } from './internal/workflow-helpers.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
 /** 依赖注入；签发方与审批服务由宿主组合点提供。 */
 export type RecordFigureReviewDeps = {
   /** 路径基准，默认 process.cwd()。 */
   cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: ToolCwdResolver
   /**
    * 部署的 `workbenchCaseRoot`；配置后案号只能是单段目录名，案卷目录解析到
    * `<workbenchCaseRoot>/<案号>`，与成文侧同源。
@@ -366,7 +369,7 @@ async function recordFigureReview(
     )
   }
   if (outcome !== 'allowed-once') throw refusal(outcome, policy)
-  const cwd = deps.cwd ?? process.cwd()
+  const cwd = await callCwd(deps, exec)
   const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot, deps.allowCasePath === true)
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
   const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer

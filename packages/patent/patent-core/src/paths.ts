@@ -8,7 +8,7 @@
  * 安装与各领域共用的内核，落在 `@deepseek-ai/dsh-knowledge-core`。
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { resolveRealPath } from '@deepseek-ai/dsh-knowledge-core'
 import { assertDeliverableName } from './safe-path.ts'
@@ -93,6 +93,40 @@ export function caseWorkflowRunsDir(caseId: string): string {
 /** 案卷目录内表明「这里确有案卷」的证据子路径：工作流运行记录、worker 输出或事件日志。 */
 const CASE_EVIDENCE_RELS: readonly string[] = [CASE_WORKFLOW_RUNS_REL, CASE_OUTPUTS_REL, MATTER_LOG_FILENAME]
 
+/** One directory carries a case's evidence. */
+function hasCaseEvidence(dir: string): boolean {
+  return CASE_EVIDENCE_RELS.some(rel => existsSync(join(dir, rel)))
+}
+
+/**
+ * Resolve one case directory under a base: the exact directory name, or the
+ * unique `<caseId>_<title>` directory the workbench naming convention creates.
+ *
+ * A bare case number (`2026-UM-006`) and the case directory
+ * (`2026-UM-006_有机肥发酵尾气冷凝回收装置`) are the same case. Two or more
+ * prefix matches are ambiguous and resolve to undefined instead of guessing.
+ * @param base - directory the case directories live in.
+ * @param caseId - case number, or the exact directory name.
+ * @returns the case directory, or undefined when it is absent or ambiguous.
+ */
+function caseDirectoryIn(base: string, caseId: string): string | undefined {
+  const exact = join(base, caseId)
+  if (hasCaseEvidence(exact)) return exact
+  if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) return undefined
+  let names: string[]
+  try {
+    names = readdirSync(base, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+  } catch {
+    return undefined
+  }
+  const matches = names.filter(name => name.startsWith(`${caseId}_`))
+  if (matches.length !== 1) return undefined
+  const candidate = join(base, matches[0] as string)
+  return hasCaseEvidence(candidate) ? candidate : undefined
+}
+
 /** 案卷目录解析结果：命中路径或无法确定。 */
 export type CaseRootLookup = { readonly kind: 'resolved'; readonly dir: string } | { readonly kind: 'unresolved' }
 
@@ -133,14 +167,19 @@ export function lookupCaseRoot(input: CaseRootLookupInput): CaseRootLookup {
   const root = input.workRoot?.trim()
   if (root !== undefined && root !== '') {
     assertDeliverableName(caseId, '案号', input.createNameError)
-    return { kind: 'resolved', dir: resolve(resolve(input.cwd, root), caseId) }
+    const base = resolve(input.cwd, root)
+    // A case that does not exist yet still resolves to its conventional path;
+    // an existing numbered directory wins so `2026-UM-006` finds `2026-UM-006_…`.
+    return { kind: 'resolved', dir: caseDirectoryIn(base, caseId) ?? resolve(base, caseId) }
   }
   assertDeliverableName(caseId, '案号', input.createNameError)
   if (caseId === basename(input.cwd) && existsSync(join(input.cwd, MATTER_LOG_FILENAME))) {
     return { kind: 'resolved', dir: input.cwd }
   }
+  const direct = caseDirectoryIn(input.cwd, caseId)
+  if (direct !== undefined) return { kind: 'resolved', dir: direct }
   const conventional = join(input.cwd, caseRootDir(caseId))
-  return CASE_EVIDENCE_RELS.some(rel => existsSync(join(conventional, rel)))
+  return hasCaseEvidence(conventional)
     ? { kind: 'resolved', dir: conventional }
     : { kind: 'unresolved' }
 }
@@ -191,10 +230,19 @@ function resolveMatterDirectory(
 ): string | undefined {
   const root = workRoot?.trim()
   if (root !== undefined && root !== '' && input.caseId !== undefined) {
-    return resolve(resolve(cwd, root), input.caseId)
+    const base = resolve(cwd, root)
+    return caseDirectoryIn(base, input.caseId) ?? resolve(base, input.caseId)
   }
-  if (!existsSync(join(cwd, MATTER_LOG_FILENAME))) return undefined
-  if (input.caseId === undefined || input.caseId === basename(cwd)) return cwd
+  const caseId = input.caseId
+  if (existsSync(join(cwd, MATTER_LOG_FILENAME))) {
+    if (caseId === undefined || caseId === basename(cwd) || basename(cwd).startsWith(`${caseId}_`)) return cwd
+  }
+  if (caseId !== undefined) {
+    const direct = caseDirectoryIn(cwd, caseId)
+    if (direct !== undefined) return direct
+    const conventional = caseDirectoryIn(join(cwd, CASE_ROOT_REL), caseId)
+    if (conventional !== undefined) return conventional
+  }
   return undefined
 }
 

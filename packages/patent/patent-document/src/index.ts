@@ -8,9 +8,10 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import { DEFAULT_PDF_TIMEOUT_MS } from './document/pdfRenderer.ts'
 import { createRenderPatentDocumentTool } from './tool/render-patent-document.ts'
-import { createVerifyDeliverableTool } from './tool/verify-deliverable.ts'
+import { createVerifyDeliverableTool, deliverableSessionDirectory } from './tool/verify-deliverable.ts'
 
 // Public library API: the ported document engine and the tool factories.
 export * from './document/index.ts'
@@ -57,6 +58,18 @@ export const Config: z<Partial<Config>, Config> = z.object({
 export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(createRenderPatentDocumentTool({
     subprocess: ctx.subprocess,
+    resolveCwd: async (exec) => {
+      try {
+        return await deliverableSessionDirectory(ctx, exec)
+      } catch (error) {
+        // 渲染工具在没有 working-directory 服务的组合里仍要按会话目录落盘；
+        // 会话头是同一工作区的最后退路，其余错误（目录不可用）照常抛出。
+        if (error instanceof ToolContextUnavailableError) {
+          return exec.agent?.session.header.cwd ?? process.cwd()
+        }
+        throw error
+      }
+    },
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
     ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
     ...(config.outputRoot === undefined ? {} : { outputRoot: config.outputRoot }),

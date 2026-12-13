@@ -28,6 +28,7 @@ import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../figure/graphv
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
 import type { CheckedSvgRecord } from '../figure/render-check-gate.ts'
+import type { ToolCwdResolver } from './internal/cwd.ts'
 import { isNumeralToken, normalizeNumeral } from '../figure/numeral-token.ts'
 import type {
   FigureNumeralItem,
@@ -131,6 +132,8 @@ export type GeneratePatentFigureDeps = {
   ) => Promise<NumeralAllocation>
   /** 工作目录（相对路径基准），默认 process.cwd()。 */
   cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: ToolCwdResolver
   /** 平台字体解析（含 CJK 时选平台字体），默认 Helvetica。 */
   resolveFont?: (labels: readonly string[]) => string
   /**

@@ -73,6 +73,7 @@ import {
   structureComponents,
   structureNumeralMap,
 } from './structure-render.ts'
+import { callCwd } from './internal/cwd.ts'
 
 const STRUCTURE_FIGURE_OUTPUT_JSON_SCHEMA = valueSchemaSpecToJsonSchema(STRUCTURE_FIGURE_OUTPUT_SCHEMA)
 
@@ -184,7 +185,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       figure_number: { type: 'integer', description: '图号（正整数），默认 1（批量时作为起始图号）' },
       invention_name: { type: 'string', description: '发明名称（附图说明模板句）' },
       target_office: { type: 'string', enum: [...TARGET_OFFICES, 'none'], description: '目标法域：给定或取部署默认 figureTargetOffice 时，把每个视图 SVG 落版到该法域的 A4 幅面与页边距，并返回落版尺寸（仅 SVG 产物生效）；none 退出落版' },
-      figure_count: { type: 'integer', description: '本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才编号' },
+      figure_count: { type: 'integer', description: '本案附图总数（缺省取图号）：中国单幅也编号，PCT/USPTO 两幅以上才编号' },
       sheet_index: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
       sheet_total: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
       sheet_number: { type: 'boolean', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
@@ -204,7 +205,8 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       if (deps.enabled !== true) {
         throw new PatentToolError('setup_required', '结构线稿默认关闭，设 Config.structureFigureEnabled=true 后重试（需本机安装 FreeCAD 1.1+）。', { tool: 'generate_structure_figure' })
       }
-      const run = await resolveStructureRun(args, deps)
+      const cwd = await callCwd(deps, exec)
+      const run = await resolveStructureRun(args, deps, cwd)
       if (run.input.reuse === false) await clearStructureReuse(run)
       else {
         const reused = await loadStructureReuse(run)
@@ -332,7 +334,7 @@ async function structureReuseKey(run: StructureReuseRun): Promise<string> {
       baseFigure: run.baseFigure,
       assembly: run.assembly,
       // 图号总数决定逐幅编号是否写入图面（FIG.N），旋转角改变落版宽高。
-      figureCount: run.input.figure_count ?? 1,
+      figureCount: run.input.figure_count ?? Math.max(1, run.input.figure_number ?? 1),
       rotateDeg: run.rotateDeg,
       targetOffice: run.targetOffice ?? null,
       caption: run.input.caption ?? null,

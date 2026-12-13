@@ -62,6 +62,7 @@ import {
 import { PatentToolError } from '../error.ts'
 import { LiveApprovalGateHandler, type ApprovalFace } from './internal/approval-gate.ts'
 import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
 import {
   buildWorkflowProvider,
@@ -275,6 +276,8 @@ export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
   searchCoverage?: SearchCoverageOptions
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
@@ -509,7 +512,6 @@ const ADMISSIBILITY_PARAMETERS = {
  */
 export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): ToolDefinition {
   const manifests = new Map(builtinPatentManifests.map(manifest => [manifest.id, manifest]))
-  const cwd = deps.cwd ?? process.cwd()
 
   return defineTool({
     name: 'patent_workflow_run',
@@ -649,6 +651,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
     },
     async execute(args, exec) {
       const input = args
+      const cwd = await callCwd(deps, exec)
       if (input.resumePaused === true) {
         if (input.graph !== undefined) {
           throw new PatentToolError(

@@ -6,7 +6,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { SPEC_DRAFT_SCHEMA, TEMPLATE_DRAFT_SCHEMA, validateSpecDraft, validateTemplateDraft, type SpecDraft, type TemplateDraft } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -93,6 +93,8 @@ export interface RenderPatentDocumentToolOptions {
   outputRoot?: string
   /** Chrome 无头打印超时（毫秒；与 Config.pdfTimeoutMs 同源）。 */
   pdfTimeoutMs?: number
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: (exec: ToolRunContext) => Promise<string>
 }
 
 /**
@@ -161,6 +163,7 @@ export function createRenderPatentDocumentTool(options: RenderPatentDocumentTool
       } else {
         templateDraft = validateTemplateDraft(args.draft, GENERIC_TEMPLATE_SCHEMAS[args.template])
       }
+      const cwd = options.resolveCwd === undefined ? process.cwd() : await options.resolveCwd(exec)
       const result = await renderPatentDocument(
         {
           template: args.template,
@@ -173,7 +176,7 @@ export function createRenderPatentDocumentTool(options: RenderPatentDocumentTool
           ...(brand !== undefined ? { brand } : {}),
           ...(args.brandPath !== undefined ? { brandPath: args.brandPath } : {}),
         },
-        process.cwd(),
+        cwd,
         {
           subprocess: options.subprocess,
           ...(options.chromePath !== undefined ? { chromePath: options.chromePath } : {}),

@@ -280,6 +280,7 @@ describe('patent_workflow_run artifacts input', () => {
     const tool = createPatentWorkflowRunTool({
       model: fakeModel(),
       workflow: seam.workflow,
+      allowCasePath: true,
     })
 
     const value = (await tool.execute({
@@ -310,6 +311,7 @@ describe('patent_workflow_run artifacts input', () => {
     const tool = createPatentWorkflowRunTool({
       model: fakeModel(),
       workflow: seam.workflow,
+      allowCasePath: true,
     })
 
     const value = (await tool.execute({
@@ -332,6 +334,7 @@ describe('patent_workflow_run artifacts input', () => {
     const tool = createPatentWorkflowRunTool({
       model: fakeModel(),
       workflow: seam.workflow,
+      allowCasePath: true,
     })
 
     const value = (await tool.execute({
@@ -354,6 +357,7 @@ describe('patent_workflow_run artifacts input', () => {
     const tool = createPatentWorkflowRunTool({
       model: fakeModel(),
       workflow: seam.workflow,
+      allowCasePath: true,
     })
 
     await tool.execute({
@@ -373,6 +377,7 @@ describe('patent_workflow_run artifacts input', () => {
     const tool = createPatentWorkflowRunTool({
       model: fakeModel(),
       workflow: seam.workflow,
+      allowCasePath: true,
     })
 
     const value = (await tool.execute({
@@ -386,7 +391,7 @@ describe('patent_workflow_run artifacts input', () => {
   })
 
   it('requires a case id', async () => {
-    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), allowCasePath: true })
     await expect(tool.execute({
       manifestId: 'patent_disclosure_v1',
       input: 'material',
@@ -398,7 +403,7 @@ describe('patent_workflow_run artifacts input', () => {
     const dir = await makeCase()
     const ref = await seedArtifact(dir, 'claims_draft', '权利要求 1')
     const seam = capturingWorkflow()
-    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow, allowCasePath: true })
     const value = (await tool.execute({
       manifestId: 'patent_disclosure_v1',
       caseId: dir,
@@ -416,7 +421,7 @@ describe('patent_workflow_run artifacts input', () => {
   it('rejects oa_previous_claims without explicit claims in an oa_response manifest', async () => {
     const dir = await makeCase()
     const ref = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
-    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), allowCasePath: true })
     await expect(tool.execute({
       manifestId: 'patent_oa_response_v1',
       caseId: dir,
@@ -429,7 +434,7 @@ describe('patent_workflow_run artifacts input', () => {
     const dir = await makeCase()
     const ref = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
     const seam = capturingWorkflow()
-    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow, allowCasePath: true })
     const value = (await tool.execute({
       manifestId: 'patent_oa_response_v1',
       caseId: dir,
@@ -446,7 +451,7 @@ describe('patent_workflow_run artifacts input', () => {
     const dir = await makeCase()
     const previous = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
     const draft = await seedArtifact(dir, 'claims_draft', '本轮草稿')
-    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), allowCasePath: true })
     await expect(tool.execute({
       manifestId: 'patent_oa_response_v1',
       caseId: dir,
@@ -465,7 +470,7 @@ describe('patent_workflow_run artifacts input', () => {
     const previous = await seedArtifact(dir, 'oa_previous_claims', '上一轮权项')
     const draft = await seedArtifact(dir, 'claims_draft', '本轮草稿')
     const seam = capturingWorkflow()
-    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow, allowCasePath: true })
     const value = (await tool.execute({
       manifestId: 'patent_oa_response_v1',
       caseId: dir,
@@ -485,7 +490,7 @@ describe('patent_workflow_run artifacts input', () => {
     const dir = await makeCase()
     const ref = await seedArtifact(dir, 'claims_draft', '权利要求 1')
     const seam = capturingWorkflow()
-    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow, allowCasePath: true })
 
     await tool.execute({
       manifestId: 'patent_disclosure_v1',
@@ -543,7 +548,7 @@ describe('patent_workflow_run artifacts input', () => {
     await mkdir(runsDir, { recursive: true })
     await writeFile(join(runsDir, 'receipts'), 'blocker')
     const seam = capturingWorkflow()
-    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), workflow: seam.workflow, allowCasePath: true })
 
     const value = (await tool.execute({
       manifestId: 'patent_disclosure_v1',
@@ -557,7 +562,7 @@ describe('patent_workflow_run artifacts input', () => {
   })
 
   it('rejects artifacts on the graph path', async () => {
-    const tool = createPatentWorkflowRunTool({ model: fakeModel() })
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), allowCasePath: true })
     await expect(tool.execute({
       graph: 'novelty',
       input: 'material',

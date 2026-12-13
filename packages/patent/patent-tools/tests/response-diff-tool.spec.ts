@@ -77,7 +77,7 @@ describe('response_diff', () => {
       manifestId: 'patent_oa_response_v1',
       runId: 'run-2',
     })
-    const ctx = await ctxWith(createResponseDiffTool())
+    const ctx = await ctxWith(createResponseDiffTool({ allowCasePath: true }))
     const result = await execute(ctx, {
       caseId: dir,
       previous: previous.ref,
@@ -96,7 +96,7 @@ describe('response_diff', () => {
 
   it('缺少制品时直接失败，不回退到最新版本', async () => {
     const dir = await makeCase()
-    const ctx = await ctxWith(createResponseDiffTool())
+    const ctx = await ctxWith(createResponseDiffTool({ allowCasePath: true }))
     const result = await execute(ctx, {
       caseId: dir,
       previous: artifactRef('oa_previous_claims', '上一轮权项'),
@@ -110,7 +110,7 @@ describe('response_diff', () => {
     const dir = await makeCase()
     await mkdir(join(dir, 'artifacts'), { recursive: true })
     await writeFile(join(dir, 'artifacts', 'claims_draft@000000000000.md'), '与 digest 不符')
-    const ctx = await ctxWith(createResponseDiffTool())
+    const ctx = await ctxWith(createResponseDiffTool({ allowCasePath: true }))
     const result = await execute(ctx, {
       caseId: dir,
       previous: 'claims_draft@000000000000',
@@ -123,7 +123,7 @@ describe('response_diff', () => {
   it('非制品错误按执行失败上报', async () => {
     const dir = await makeCase()
     await mkdir(join(dir, 'artifacts', 'claims_draft@000000000000.md'), { recursive: true })
-    const ctx = await ctxWith(createResponseDiffTool())
+    const ctx = await ctxWith(createResponseDiffTool({ allowCasePath: true }))
     const result = await execute(ctx, {
       caseId: dir,
       previous: 'claims_draft@000000000000',
@@ -135,7 +135,7 @@ describe('response_diff', () => {
 
   it('引用格式错误时报输入错误', async () => {
     const dir = await makeCase()
-    const ctx = await ctxWith(createResponseDiffTool())
+    const ctx = await ctxWith(createResponseDiffTool({ allowCasePath: true }))
     const result = await execute(ctx, {
       caseId: dir,
       previous: 'not-a-ref',
@@ -146,7 +146,7 @@ describe('response_diff', () => {
   })
 
   it('空白输入在读取前被拒绝', async () => {
-    const ctx = await ctxWith(createResponseDiffTool())
+    const ctx = await ctxWith(createResponseDiffTool({ allowCasePath: true }))
     const result = await execute(ctx, { caseId: ' ', previous: 'a', current: 'b' }, 'rd-5')
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('caseId 为空')

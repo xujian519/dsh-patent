@@ -18,18 +18,21 @@ import { PatentFilingError } from '../types.ts'
  * @param input - 携带案号的请求。
  * @param workRoot - 部署配置的 `workbenchCaseRoot`。
  * @param cwd - 工作目录。
+ * @param allowCasePath - 是否允许案号携带路径形式；缺省 false。
  * @returns 案卷目录绝对路径；无法确定时为 undefined。
- * @throws PatentFilingError 配置了工作根而成文给出的案号不是单段目录名时。
+ * @throws PatentFilingError 案号不是单段目录名且未允许路径形式时。
  */
 export function resolveCaseDir(
   input: { readonly caseId?: string | undefined },
   workRoot: string | undefined,
   cwd: string,
+  allowCasePath = false,
 ): string | undefined {
   const found = lookupCaseRoot({
     caseId: input.caseId,
     workRoot,
     cwd,
+    allowCasePath,
     createNameError: message => new PatentFilingError(message, 'invalid_tool_input'),
   })
   if (found.kind === 'unresolved') return undefined

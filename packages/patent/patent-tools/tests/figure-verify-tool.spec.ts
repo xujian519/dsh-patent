@@ -35,6 +35,7 @@ async function ctxWith(
   cwd: string,
   workRoot: string | null = cwd,
   approvals?: () => ApprovalReceiptVerifier | undefined,
+  allowCasePath = true,
 ): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(MemorySessionDataService)
@@ -45,6 +46,7 @@ async function ctxWith(
   ctx.tools.register(createVerifyPatentFigureTool({
     cwd,
     ...(workRoot === null ? {} : { workRoot }),
+    ...(allowCasePath ? { allowCasePath: true } : {}),
     ...(approvals === undefined ? {} : { approvals }),
   }))
   return ctx
@@ -866,7 +868,7 @@ describe('verify_patent_figure acceptance_out', () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-escape-'))
     const caseDir = join(root, 'case')
     mkdirSync(caseDir)
-    const ctx = await ctxWith(root)
+    const ctx = await ctxWith(root, root, undefined, false)
     try {
       const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
       const { meta } = await seed(caseDir, root, svgText)

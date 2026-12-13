@@ -66,6 +66,11 @@ export interface Config {
   figureEvidenceGate: FigureEvidenceGate
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
+  /**
+   * 是否允许案号携带路径形式（绝对路径或含分隔符的相对路径）；默认 false，只接受
+   * 单段目录名。需要旧路径形式的部署显式开启。
+   */
+  allowCasePath: boolean
 }
 
 /** Schemastery configuration: interpreter, template identity, output location, and engine bounds. */
@@ -80,6 +85,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   figureCaptionGate: z.union(['off', 'warning', 'error']).default('warning'),
   figureEvidenceGate: z.union(['off', 'warning', 'error']).default('warning'),
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_ENGINE_TIMEOUT_MS),
+  allowCasePath: z.boolean().default(false),
 })
 
 /**
@@ -110,6 +116,7 @@ export function apply(ctx: Context, config: Config): void {
     templatePath,
     ...(outputRoot === undefined ? {} : { outputRoot }),
     ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
+    allowCasePath: config.allowCasePath,
     figureScale,
     timeoutMs,
     captionGate: config.figureCaptionGate,
@@ -123,6 +130,7 @@ export function apply(ctx: Context, config: Config): void {
     specPath,
     templatePath,
     ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
+    allowCasePath: config.allowCasePath,
     timeoutMs,
     figureEvidenceGate: config.figureEvidenceGate,
     figureCapabilities,

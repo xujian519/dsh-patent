@@ -202,25 +202,32 @@ W1 计划要求把未引用导出清单落盘为 `reports/patent-quality-dead-ex
 
 这些问题需要产品/架构决策，不是缺陷修复。2026-12-09 已裁决第 1 项（拒绝含审批门的 manifest 使用 recap）与 W1-21（团队状态目录默认移出 workspace），裁决与实现约束见 `reports/patent-quality-w1-decisions.md`。
 
-1. **recap 与审批门**（W1-19）：三种取向——默认拒绝带门 manifest、显式承认、仅加标记。当前 `patent_workflow` recap 用空 handler 注册表，审批门退化为普通阶段。
-2. **`legal_gaps_passed` 两态语义**（W1-08）：`block` 级「未评估」是否算通过。当前 fail-open。
-3. **`not_assessed` 是否算交付证据**：渲染复核第三态的放行口径。
-4. **`caseId` 威胁模型**：只在配置 `workbenchCaseRoot` 时限制，还是默认启用。
-5. **`figure_analysis` schema 窄化**：是否把可选字段收成闭集。
-6. **第三角投影**：`appearance-escape` 只记 advisory；是否应拒绝输出（W2-03）。
-7. **外观设计 PDIR 通路**：`raw` 图元映射到什么程度算「有设计内容」（W5-S2-01 已按最小映射修复）。
-8. **A33 是否接 `response_diff`**（W1-15）：修改超范围的判定通道是否纳入答复差异。
-9. **`component-target` 标注**：测试夹具是否改用真实编译器输出（W3-14）。
-10. **S3-01 门禁取向**：`verify-patent-*` 的「缺失即失败」是否扩展到全部 12 条。
-11. **S9-05 附图索引的案件级 vs 工作区级**。
-12. **`retries` 语义**（W6 S6-01，P2）：成功路径表示「重试数」、失败路径表示「尝试数」，`executor.spec.ts:251-256` 把它钉死；修它必须与它所在 PR 同批改测试。
+**2026-12-12 复核：12 项中 8 项已随 Wave 1–3 落地，只剩 4 项仍开放。**
+
+已落地：
+
+1. recap 与审批门（W1-19）——已裁决并实现。
+2. `legal_gaps_passed` 两态语义（W1-08）——已按 fail-closed 实现：block 级未评估与失败同等翻转（`legal-gaps.ts:796-798`）。
+3. `not_assessed` 是否算交付证据——已由正式门禁拒绝（`figure-evidence.ts:202` 不把「无法核对」当成通过）。
+5. `figure_analysis` schema——已按 ADR-010 交接包 B-3 定：改 guidance 为「`image_path`；SVG 先栅格化」，不扩工具参数。
+6. 第三角投影（W2-03）——已改为拒绝输出（`pdir/appearance-escape.ts:155-159`）。
+7. 外观设计 PDIR 通路——已裁决接受 raw 原样嵌入（W2-34）。
+8. A33 与 `response_diff`——已裁决不接：`response-diff.ts` 头注声明输出不进入 A33 判定。
+9. `component-target` 标注（W3-14）——已随 Wave 3 落地。
+
+仍开放（2026-12-12 已裁决，按口径实施）：
+
+4. **`caseId` 威胁模型**：**裁决为默认限制单段案号，已实施（2026-12-12）**——`lookupCaseRoot` 与 `confinedCaseRoot` 在未配置工作根时也拒绝 `../`、绝对路径与含分隔符的案号；`dsh-patent-tools` 与 `dsh-patent-filing` 新增 `allowCasePath`（默认 false）供显式放开。升级指南见 `docs/upgrade-guide/v0.3.0-alpha.1/patent-case-path-default/`。`packages/patent` 541 文件 / 9,990 用例通过，相关文件覆盖率 100%。
+10. **S3-01 门禁取向**：**裁决为扩展到全部 12 条**——每条补进程级用例，空语料/缺文件必须 `exit 1`。待实施：11 个 `scripts/verify-patent-*.spec.ts`。
+11. **S9-05 附图索引**：**裁决为案件级**——索引随案卷移动；待实施：`figure/index-store.ts` 的默认路径改为案件目录，迁移旧 `.sati/figures-index.json`，同步文档与测试。
+12. **`retries` 语义**（W6 S6-01，P2）：**裁决为统一「已重试次数」**——**已实现（2026-12-12）**：`patent-workflow/src/workflow/executor.ts` 在每轮开头设 `retries = attempt`，成功、中断与耗尽路径统一返回该值；`executor.spec.ts` 的耗尽断言由 3 改为 2。`patent-workflow` 35 文件 / 451 用例通过。
 
 ## 10. 剩余风险与未覆盖面
 
 - **快照语料对交付链是空白**：`render_patent_document` 在语料中只被拒过一次；附图、PDF、外观设计四条修复面零调用。这些修复只有包内单测守护。
 - **`patent_deadlines` 零端到端调用**：工具不接受模型给的「今天」，快照 harness 无时钟注入，因此期限规则的端到端回归只存在于包内测试（有据的排除）。
 - **规则资产的外部时效性无法机器判定**：163 条规则无有效期字段（W2-27）；2026 版指南施行日、6 个 `staleSections`、司法解释文号等仍需外部核实（见台账待核实清单）。
-- **仓库级门禁仍红且非本域**：`doc-sync` 49/53（2 个基线既有非专利门禁、持久化历史分叉、doc graphs 堆内存）；仓库级 `test:coverage` 的 4 个 5s 超时用例（单独运行通过）。这两项都不影响专利域信号；持久化分叉已登记为 W1-25 并交合并 owner。
+- **仓库级门禁复核（2026-12-12）**：`doc-sync` 54/54 通过（实现：持久化历史分叉 W1-25 / W6-S11-01 已闭合；`tool-environment` 删除后的本地 `lib/` 残留导致工具目录误报，清除后通过）；仓库级 `test:coverage` 的 4 个 5s 超时用例属负载型，单独运行通过。两项都不影响专利域信号。
 - **未审**：`vendor/nuo-patent` 实现、`patent-workspace/` 业务数据、`apps/web` 的 284 个 e2e（不在 CI 执行）。
 
 ## 11. 交付物

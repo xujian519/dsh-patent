@@ -42,6 +42,8 @@ export type BuildPdirFigureArtifactDeps = {
   readonly cwd?: string
   /** `workbenchCaseRoot`。 */
   readonly workRoot?: string
+  /** 是否允许案号携带路径形式；缺省 false。 */
+  readonly allowCasePath?: boolean
   /** 显式附图输出目录（绝对路径）；缺省写案卷 `04-撰写/`。 */
   readonly outputDir?: string
   /** 部署默认法域；缺省 `cnipa`。 */
@@ -171,14 +173,16 @@ const PARAMETERS = {
  * @param caseId - 案号。
  * @param workRoot - 部署工作根。
  * @param cwd - 工作目录。
+ * @param allowCasePath - 是否允许案号携带路径形式；缺省 false。
  * @returns 案卷目录绝对路径。
  * @throws PatentToolError 无法确定案卷目录时。
  */
-function resolveCase(caseId: string, workRoot: string | undefined, cwd: string): string {
+function resolveCase(caseId: string, workRoot: string | undefined, cwd: string, allowCasePath = false): string {
   const found = lookupCaseRoot({
     caseId,
     workRoot,
     cwd,
+    allowCasePath,
     createNameError: message => new PatentToolError(
       'invalid_tool_input',
       message,
@@ -431,7 +435,7 @@ export function createBuildPdirFigureArtifactTool(
           { tool: 'build_pdir_figure_artifact' },
         )
       }
-      const caseDir = resolveCase(args.case_id, deps.workRoot, cwd)
+      const caseDir = resolveCase(args.case_id, deps.workRoot, cwd, deps.allowCasePath === true)
       const office = args.office ?? deps.targetOffice ?? 'cnipa'
       const { style, outputDir, filename } = await resolveBuildTargets({
         args, deps, cwd, office, typeId, figureNumber, panelSuffix, caseStyleFile,

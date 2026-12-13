@@ -75,7 +75,7 @@ export async function resolveFigureEvidence(
   const gate = options.figureEvidenceGate ?? 'warning'
   const acceptanceRef = input.acceptanceRef
   if (gate === 'off' || acceptanceRef === undefined) return { warnings: [] }
-  const caseDir = resolveCaseDir(input, options.workRoot, cwd)
+  const caseDir = resolveCaseDir(input, options.workRoot, cwd, options.allowCasePath === true)
   if (caseDir === undefined) {
     const message = '给出 acceptance_ref 时必须能解析案卷目录：请传 caseId 并配置 workbenchCaseRoot，或在案卷目录内调用'
     if (gate === 'error') throw new PatentFilingError(message, 'invalid_tool_input')

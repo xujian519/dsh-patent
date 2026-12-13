@@ -58,16 +58,27 @@ describe('workflow-helpers', () => {
     expect(provider?.search).toBe(search)
   })
 
-  it('resolves the runs dir for absolute, path-like, and plain case ids', () => {
+  it('resolves absolute and path-like case ids only when paths are allowed', () => {
     const cwd = '/base'
-    expect(resolveWorkflowRunsDir('/abs/case', cwd)).toBe('/abs/case/workflow-runs')
-    expect(resolveWorkflowRunsDir('a/b/case', cwd)).toBe('/base/a/b/case/workflow-runs')
+    expect(resolveWorkflowRunsDir('/abs/case', cwd, undefined, true)).toBe('/abs/case/workflow-runs')
+    expect(resolveWorkflowRunsDir('a/b/case', cwd, undefined, true)).toBe('/base/a/b/case/workflow-runs')
+    // 工作根已配置时开关同样生效：路径形式按原样解析，不再被单段约束拒绝。
+    expect(resolveWorkflowRunsDir('/abs/case', cwd, 'cases', true)).toBe('/abs/case/workflow-runs')
+    expect(resolveWorkflowRunsDir('a/b/case', cwd, 'cases', true)).toBe('/base/a/b/case/workflow-runs')
+    expect(resolveWorkflowRunsDir('plain', cwd, undefined, true)).toBe('/base/data/cases/plain/workflow-runs')
     expect(resolveWorkflowRunsDir('plain', cwd)).toBe('/base/data/cases/plain/workflow-runs')
-    const absolute = resolveRunPersistTarget('/abs/case', 'patent_novelty_v1', cwd)
+    const absolute = resolveRunPersistTarget('/abs/case', 'patent_novelty_v1', cwd, undefined, undefined, true)
     expect(absolute?.runId).toBe('case__patent_novelty_v1')
-    const pathLike = resolveRunPersistTarget('a/b/case', 'patent_novelty_v1', cwd)
+    const pathLike = resolveRunPersistTarget('a/b/case', 'patent_novelty_v1', cwd, undefined, undefined, true)
     expect(pathLike?.runId).toBe('case__patent_novelty_v1')
     expect(resolveRunPersistTarget(undefined, 'm', cwd)).toBeUndefined()
+  })
+
+  it('rejects absolute and path-like case ids by default', () => {
+    const cwd = '/base'
+    for (const escaping of ['/abs/case', 'a/b/case', '../escape']) {
+      expect(() => resolveWorkflowRunsDir(escaping, cwd)).toThrow(/案号/)
+    }
   })
 
   it('confines the case id to the work root and rejects path escapes', () => {

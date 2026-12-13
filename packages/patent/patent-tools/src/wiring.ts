@@ -544,6 +544,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createClaimLintTool())
   wiring.ctx.tools.register(createResponseDiffTool({
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
   }))
   wiring.ctx.tools.register(createReviewPatentApplicationTool())
   wiring.ctx.tools.register(createDomainCheckTool())
@@ -600,6 +601,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   }
   wiring.ctx.tools.register(createPatentWorkflowRunTool({
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -612,6 +614,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   }))
   wiring.ctx.tools.register(createFlexiblePlanTool({
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -782,12 +785,14 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('labelGapMm', wiring.config.figureLeaderLabelGapMm),
     ...defined('labelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
     ...defined('workRoot', wiring.caseWorkRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
   }))
   // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
   // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。
   wiring.ctx.tools.register(createBuildPdirFigureArtifactTool({
     ...defined('workRoot', wiring.caseWorkRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
     ...defined('outputDir', wiring.figureOutputDir),
     ...defined('workspaceRoot', wiring.workspaceRoot),
     targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
@@ -799,6 +804,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
     ...defined('workRoot', wiring.caseWorkRoot),
+    allowCasePath: wiring.config.allowCasePath === true,
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
     approval: () => wiring.ctx.get('approval'),

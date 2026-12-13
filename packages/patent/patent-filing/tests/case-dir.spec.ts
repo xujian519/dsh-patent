@@ -19,8 +19,12 @@ describe('resolveCaseDir', () => {
     expect(() => resolveCaseDir({ caseId: '/etc' }, '/work', '/tmp')).toThrow(/案号 .* 不可用/)
   })
 
-  it('accepts an absolute case id without a work root', () => {
-    expect(resolveCaseDir({ caseId: '/abs/case-1' }, undefined, '/tmp')).toBe('/abs/case-1')
+  it('accepts an absolute case id without a work root only when paths are allowed', () => {
+    expect(resolveCaseDir({ caseId: '/abs/case-1' }, undefined, '/tmp', true)).toBe('/abs/case-1')
+  })
+
+  it('rejects an absolute case id without a work root by default', () => {
+    expect(() => resolveCaseDir({ caseId: '/abs/case-1' }, undefined, '/tmp')).toThrow(/案号 .* 不可用/)
   })
 
   it('treats a cwd carrying the matter log as the case dir', () => {

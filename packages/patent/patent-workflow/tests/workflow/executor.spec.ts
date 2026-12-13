@@ -251,7 +251,8 @@ describe('runStageOnce', () => {
   it('no handler and no executor produce an empty output without a degradation reason', async () => {
     const outcome = await runStageOnce(stage(), {}, emptyOptions)
     expect(outcome.output).toBe('')
-    expect(outcome.retries).toBe(3)
+    // retries 统一为「已重试次数」：maxRetries 为 2 时耗尽后返回 2，而非 3 次尝试。
+    expect(outcome.retries).toBe(2)
     expect(outcome.interrupted).toBeUndefined()
   })
 

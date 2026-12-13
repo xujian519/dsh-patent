@@ -179,6 +179,7 @@ async function setup(overrides: {
       acceptanceRef,
       caseId: '/abs/case-1',
       cwd: '/tmp',
+      allowCasePath: true,
       gate: 'warning',
       expectedDeliveryRef,
       figureCapabilities: () => providers(),
@@ -188,6 +189,17 @@ async function setup(overrides: {
 }
 
 describe('verifyFigureDelivery', () => {
+  it('resolves a single-segment case id under a work root without allowCasePath', async () => {
+    const value = await setup()
+    const result = await verifyFigureDelivery({
+      ...value.input,
+      caseId: 'case-1',
+      workRoot: '/abs',
+      allowCasePath: undefined,
+    }, signal)
+    expect(result.status).toBe('verified')
+  })
+
   it('verifies a matching acceptance, artifact, manifest, and DOCX', async () => {
     const value = await setup()
     try {

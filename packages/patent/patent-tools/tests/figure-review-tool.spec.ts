@@ -39,9 +39,10 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 
 /** 只挂本次工具的运行时。 */
 async function ctxWith(rawOptions: Parameters<typeof createRecordFigureReviewTool>[0] = {}): Promise<Context> {
+  const base = { allowCasePath: true, ...rawOptions }
   const options = rawOptions.issuer === undefined || rawOptions.approvalKey !== undefined
-    ? rawOptions
-    : { ...rawOptions, approvalKey: TEST_KEY }
+    ? base
+    : { ...base, approvalKey: TEST_KEY }
   const ctx = new Context()
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
@@ -244,6 +245,7 @@ describe('record_figure_review', () => {
     await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(createRecordFigureReviewTool({
       cwd: caseDir,
+      allowCasePath: true,
       issuer: 'dsh-host',
       approval: () => approvalOf('allowed-once'),
     }))

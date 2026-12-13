@@ -46,12 +46,11 @@ export {
   TEMPLATE_DRAFT_SCHEMA,
   formatTableCaption,
   numberedFigureDescriptions,
-  assembleDisclosureSpecDraft,
   specPartOfHeading,
   validateSpecDraft,
   validateTemplateDraft,
 } from './draft/index.ts'
-export { DisclosureAssemblyError, DraftValidationError } from './draft/index.ts'
+export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
 /** @public */
 export type { SpecSectionBody } from './draft/index.ts'

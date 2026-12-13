@@ -100,6 +100,11 @@ describe('memberToolAllowList', () => {
     expect(allow?.every(name => name !== 'patent_teams_create')).toBe(true)
   })
 
+  it('grants compress when the composition mounts it', () => {
+    const allow = memberToolAllowList(ctxWith(['read', 'compress', 'mcp__cnlaw__search']), 'researcher')
+    expect(allow).toContain('compress')
+  })
+
   it('shares one baseline across roles', () => {
     const names = ['read', 'bash', ...BASELINE_MEMBER_TOOLS, 'mcp__cnlaw__search', 'patent_search', 'patent_eval', 'patent_metadata']
     const researcher = memberToolAllowList(ctxWith(names), 'researcher')

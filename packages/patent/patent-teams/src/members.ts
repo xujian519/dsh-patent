@@ -71,8 +71,8 @@ const VALIDATOR_TOOLS = ['patent_worker_validate', 'validate_specification', 'ru
 
 /**
  * Tools every member keeps regardless of role: file access, the shell, skill
- * loading, image reads, background jobs, delegation, the member-side team
- * channel, and the self-check validators the persona requires.
+ * loading, image reads, background jobs, delegation, context compaction, the
+ * member-side team channel, and the self-check validators the persona requires.
  *
  * The list is grounded in recorded member sessions rather than in the role
  * contracts: `bash` was the most-used tool for every role, and each role used
@@ -92,6 +92,9 @@ export const BASELINE_MEMBER_TOOLS = [
   'job_output',
   'job_kill',
   'subagent_fork',
+  // Long-lived members accumulate every task they ever ran; the captain already
+  // compacts its own context, and members need the same control.
+  'compress',
   ...MEMBER_COORDINATION_TOOLS,
   'patent_worker_validate',
   'rule_check',
@@ -322,6 +325,7 @@ Working rules:
 6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.
 7. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.
 8. Blocked means report, not retry: when a tool errors, material is missing, access is denied, or the same call fails twice, stop and report the blocker to the captain (what you tried, what you need). Do not repeat a failing call, and do not route around a patent-domain tool with shell or ad-hoc python scripts: bypass artifacts are not indexed, not re-runnable by others, and count as work not done.
+9. Keep your context bounded: after you report a completed task, call compress (when granted) to fold that task's work before starting the next one; never compress while a task is still open.
 ${selfCheckRule(grantedTools)}`
 }
 
@@ -335,11 +339,11 @@ ${selfCheckRule(grantedTools)}`
  */
 function selfCheckRule(grantedTools?: readonly string[]): string {
   if (grantedTools === undefined) {
-    return '9. Self-check before you submit: run the validators your role contract names (patent_worker_validate / validate_specification / rule_check and any task-specific check), fix what they report, and put the self-check conclusion into `output`. An unself-checked deliverable is not finished.'
+    return '10. Self-check before you submit: run the validators your role contract names (patent_worker_validate / validate_specification / rule_check and any task-specific check), fix what they report, and put the self-check conclusion into `output`. An unself-checked deliverable is not finished.'
   }
   const validators = VALIDATOR_TOOLS.filter(name => grantedTools.includes(name))
   if (validators.length === 0) return ''
-  return `9. Self-check before you submit: run the validators your role contract names (${validators.join(' / ')} and any task-specific check), fix what they report, and put the self-check conclusion into \`output\`. An unself-checked deliverable is not finished.`
+  return `10. Self-check before you submit: run the validators your role contract names (${validators.join(' / ')} and any task-specific check), fix what they report, and put the self-check conclusion into \`output\`. An unself-checked deliverable is not finished.`
 }
 
 /**

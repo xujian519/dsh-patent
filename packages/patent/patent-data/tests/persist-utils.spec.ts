@@ -14,10 +14,12 @@ function tempDir(): string {
 describe('assertSafeId', () => {
   it('rejects path injection and hidden files, allows the safe character set', () => {
     expect(SAFE_ID_PATTERN.test('case-123_a.b')).toBe(true)
+    expect(SAFE_ID_PATTERN.test('2026-UM-006_有机肥发酵尾气冷凝回收装置__patent_disclosure_v1')).toBe(true)
     for (const bad of ['../etc', 'a/b', 'a\b', '.hidden', '', 'a b', 'a:b']) {
       expect(() => { assertSafeId(bad, 'id') }).toThrow(RangeError)
     }
     expect(() => { assertSafeId('case-123', 'id') }).not.toThrow()
+    expect(() => { assertSafeId('2026-UM-006_有机肥发酵尾气冷凝回收装置', 'id') }).not.toThrow()
   })
 })
 

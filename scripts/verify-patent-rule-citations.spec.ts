@@ -1,5 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkPackagedRuleCitations, exemptionProblems, suggestBasisKind } from './verify-patent-rule-citations.ts'
+import { captureGateOutput } from './process-gate.fixture.ts'
+import { checkPackagedRuleCitations, exemptionProblems, main, suggestBasisKind } from './verify-patent-rule-citations.ts'
 
 describe('exemption register', () => {
   const complete = { reason: '随包索引未收录该规范', approvedBy: '专利代理师', expiresOn: '2027-12-31' }
@@ -45,5 +49,59 @@ describe('suggestBasisKind', () => {
 describe('packaged rule citations', () => {
   it('accepts every shipped rule', () => {
     expect(checkPackagedRuleCitations()).toEqual([])
+  })
+})
+
+describe('verify-patent-rule-citations main', () => {
+  const { error: errorSpy } = captureGateOutput()
+
+  /** Write a repository with one packaged rule and an empty exemption register. */
+  const fixtureRoot = (basisKind: string | undefined): string => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-rule-citations-'))
+    const rules = join(root, 'packages/patent/patent-rule/assets/rules')
+    const patent = join(rules, 'patent')
+    mkdirSync(patent, { recursive: true })
+    writeFileSync(join(rules, 'citation-exemptions.yaml'), 'exemptions: []\n')
+    writeFileSync(join(patent, 'evidence-rules.yaml'), 'rules:\n')
+    writeFileSync(join(patent, 'probe-rules.yaml'), [
+      'version: "1.0"',
+      'rules:',
+      '  probe_rule:',
+      '    id: T-1',
+      '    name: 测试规则',
+      '    domain: patent',
+      '    phase: 输出',
+      '    severity: major',
+      '    action: warn',
+      '    legalBasis: 专利法第二十二条第三款',
+      ...(basisKind === undefined ? [] : [`    basisKind: ${basisKind}`]),
+      '    check:',
+      '      type: keyword_blocklist',
+      '      keywords: ["测试词"]',
+      '',
+    ].join('\n'))
+    return root
+  }
+
+  const run = (basisKind: string | undefined): string => {
+    const root = fixtureRoot(basisKind)
+    try {
+      process.exitCode = 0
+      main(root)
+      return errorSpy.mock.calls.flat().join('\n')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  it('exits non-zero when a packaged rule has no basisKind', () => {
+    const output = run(undefined)
+    expect(process.exitCode).toBe(1)
+    expect(output).toContain('T-1: 缺少 basisKind')
+  })
+
+  it('leaves the exit code alone when the basisKind matches the citation', () => {
+    run('statute')
+    expect(process.exitCode).toBe(0)
   })
 })

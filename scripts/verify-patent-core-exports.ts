@@ -183,9 +183,12 @@ export function collectPatentCoreExportViolations(repositoryRoot: string = root)
   return barrelViolations(readBarrelExports(text, PATENT_CORE_ENTRY), importedPatentCoreNames(repositoryRoot))
 }
 
-/** CLI entry. Exit 1 when the barrel exports a name nobody outside the package imports. */
-function main(): void {
-  const violations = collectPatentCoreExportViolations()
+/**
+ * CLI entry. Exit 1 when the barrel exports a name nobody outside the package imports.
+ * @param repositoryRoot - absolute repository root; the default is this checkout.
+ */
+export function main(repositoryRoot: string = root): void {
+  const violations = collectPatentCoreExportViolations(repositoryRoot)
   if (violations.length === 0) {
     console.log(`${GATE}: every ${PATENT_CORE_SPECIFIER} export is imported outside the package or marked @public.`)
     return

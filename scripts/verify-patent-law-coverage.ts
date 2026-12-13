@@ -109,9 +109,10 @@ export function checkPatentLawCoverage(root = ROOT): string[] {
 
 /**
  * Print the problems and exit non-zero when the corpus invariant fails.
+ * @param root - repository root; defaults to this script's repository.
  */
-function main(): void {
-  const problems = checkPatentLawCoverage()
+export function main(root = ROOT): void {
+  const problems = checkPatentLawCoverage(root)
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exitCode = 1

@@ -49,10 +49,11 @@ export const RENDERER_MODULES: Readonly<Record<string, string>> = {
  * Renderer candidates on disk, found by file name: any `*renderer*.ts` under the
  * figure directory. A rename or a new adapter therefore has to be registered in
  * {@link RENDERER_MODULES}; the list may hold more (shared plumbing), never less.
+ * @param repositoryRoot - absolute repository root.
  * @returns repository-relative POSIX paths, sorted.
  */
-export function discoverRendererModules(): string[] {
-  return (readdirSync(join(root, FIGURE_DIR), { recursive: true }) as string[])
+export function discoverRendererModules(repositoryRoot: string = root): string[] {
+  return (readdirSync(join(repositoryRoot, FIGURE_DIR), { recursive: true }) as string[])
     .filter(name => name.endsWith('.ts') && /renderer/i.test(basename(name)))
     .map(name => `${FIGURE_DIR}/${name.replaceAll('\\', '/')}`)
     .sort()
@@ -238,14 +239,19 @@ export function findRendererViolations(file: string, sourceText: string): Render
 
 /**
  * Scan the renderer adapters named in {@link RENDERER_MODULES} with an injected reader.
- * @param read - reads one repository-relative file; defaults to the filesystem.
+ * @param read - reads one repository-relative file; defaults to the filesystem under `repositoryRoot`.
+ * @param repositoryRoot - absolute repository root used by the default reader.
  * @returns every violation found, in module-list order.
  * @throws when the list no longer names an existing renderer, which would let the gate pass by scanning nothing.
  */
-export function scanModules(read: (file: string) => string = file => readFileSync(resolve(root, file), 'utf8')): RendererViolation[] {
+export function scanModules(
+  read?: (file: string) => string,
+  repositoryRoot: string = root,
+): RendererViolation[] {
+  const reader = read ?? (file => readFileSync(resolve(repositoryRoot, file), 'utf8'))
   const violations: RendererViolation[] = []
   for (const file of Object.keys(RENDERER_MODULES)) {
-    const text = read(file)
+    const text = reader(file)
     if (text.trim() === '') throw new Error(`${GATE}: ${file} is empty; the renderer list is stale.`)
     violations.push(...findRendererViolations(file, text))
   }
@@ -254,19 +260,24 @@ export function scanModules(read: (file: string) => string = file => readFileSyn
 
 /**
  * Scan the renderer adapters named in {@link RENDERER_MODULES} from disk.
+ * @param repositoryRoot - absolute repository root.
  * @returns every violation found, in module-list order.
  * @throws Error when a renderer-looking file on disk is missing from the list.
  */
-export function scanRepository(): RendererViolation[] {
-  const unregistered = unregisteredRenderers(discoverRendererModules(), RENDERER_MODULES)
+export function scanRepository(repositoryRoot: string = root): RendererViolation[] {
+  const unregistered = unregisteredRenderers(discoverRendererModules(repositoryRoot), RENDERER_MODULES)
   if (unregistered.length > 0) {
     throw new Error(`${GATE}: ${unregistered.join(', ')} look like renderers but are not in RENDERER_MODULES; register each with its role.`)
   }
-  return scanModules()
+  return scanModules(undefined, repositoryRoot)
 }
 
-function main(): void {
-  const violations = scanRepository()
+/**
+ * CLI entry. Exits non-zero when a renderer decides layout.
+ * @param repositoryRoot - absolute repository root; the default is this checkout.
+ */
+export function main(repositoryRoot: string = root): void {
+  const violations = scanRepository(repositoryRoot)
   if (violations.length === 0) {
     console.log(`${GATE}: ${String(Object.keys(RENDERER_MODULES).length)} renderers serialize without deciding layout.`)
     return
@@ -277,7 +288,7 @@ function main(): void {
     console.error(`    ${violation.text}`)
   }
   console.error('\nMove the placement into the figure layout or solver module and pass the solved value in.')
-  process.exit(1)
+  process.exitCode = 1
 }
 
 if (import.meta.filename === resolve(process.argv[1] ?? '')) main()

@@ -312,6 +312,12 @@ describe('ClaimStrategyHandler', () => {
     )
     expect(titled._error).toBeUndefined()
     expect(JSON.parse(String(titled.claim_strategy)).prior_art_ref).toBe('无线通信文献管理方法')
+    const compound = await run(
+      { novelty_conclusion: '最接近的现有技术为无覆盖层导电膜' },
+      modelStrategy({ prior_art_ref: '无覆盖层导电膜' }),
+    )
+    expect(compound._error).toBeUndefined()
+    expect(JSON.parse(String(compound.claim_strategy)).prior_art_ref).toBe('无覆盖层导电膜')
   })
 
   it('prior_art_ref 只接受结论或已过滤文献中出现的编号', async () => {

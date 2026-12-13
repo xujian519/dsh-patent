@@ -6331,7 +6331,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
     },
     "figure_count": {
       "type": "integer",
-      "description": "本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）"
+      "description": "本案附图总数（缺省取图号，即至少等于 figure_number）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）"
     },
     "sheet_index": {
       "type": "integer",
@@ -6644,7 +6644,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "figure_count": {
       "type": "integer",
-      "description": "本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才编号"
+      "description": "本案附图总数（缺省取图号）：中国单幅也编号，PCT/USPTO 两幅以上才编号"
     },
     "sheet_index": {
       "type": "integer",
@@ -6788,7 +6788,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
   "properties": {
     "case_dir": {
       "type": "string",
-      "description": "案件目录（内含 _matter-log.md；相对当前工作目录或绝对路径）"
+      "description": "案件目录（内含 _matter-log.md；相对路径按会话工作目录解析，与 read/write 一致；也可给绝对路径）"
     },
     "action": {
       "type": "string",
@@ -7418,7 +7418,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `patent_workflow_run`
 
-Automatically execute a declarative patent workflow (atom stages) or a domain graph. Manifest path: 8 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report). Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array). Provide the material as the input argument; pass the claims text separately as claims when it should not be mixed into that material. For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed. Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them. Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim. Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest. A manifest approval gate either asks the deployment's approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port. Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round's named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only. A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.
+Automatically execute a declarative patent workflow (atom stages) or a domain graph. Manifest path: 8 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report). Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array). Provide the material as the input argument; pass the claims text separately as claims when it should not be mixed into that material. For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed. Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them. Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim. Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest. A manifest approval gate either asks the deployment's approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port. Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round's named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only. A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.
 
 ```json
 {
@@ -7602,6 +7602,10 @@ Automatically execute a declarative patent workflow (atom stages) or a domain gr
     "maxResults": {
       "type": "number",
       "description": "Max prior-art search results (default 5)."
+    },
+    "maxClaims": {
+      "type": "integer",
+      "description": "Claim-count ceiling from the drafting instruction (optional). claim-strategy builds the dependent tree within it; a rendered draft that still exceeds it fails with claim-count instead of silently dropping claims."
     },
     "priorArt": {
       "oneOf": [
@@ -8730,7 +8734,7 @@ Render a patent-attorney deliverable (patentability opinion, search report, OA r
     },
     "outputDir": {
       "type": "string",
-      "description": "Optional explicit output directory, resolved against the working directory. Paths whose real location leaves the working directory are rejected."
+      "description": "Optional explicit output directory, resolved against the session working directory (the same directory read/write use). Paths whose real location leaves it are rejected."
     },
     "format": {
       "type": "string",
@@ -9465,7 +9469,7 @@ Render a patent-attorney deliverable (patentability opinion, search report, OA r
     },
     "brandPath": {
       "type": "string",
-      "description": "Optional path to a theme.json whose documents.patent namespace supplies brand overrides. Must stay inside the working directory."
+      "description": "Optional path to a theme.json whose documents.patent namespace supplies brand overrides. Must stay inside the session working directory."
     }
   },
   "required": [
@@ -9581,7 +9585,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
   "properties": {
     "draft": {
       "type": "object",
-      "description": "申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。",
+      "description": "申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。 交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。 若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:\"paragraph\",text}、{kind:\"list\",items:[...]} 或 {kind:\"table\",name,header,rows} 之一。",
       "additionalProperties": false,
       "properties": {
         "meta": {
@@ -11081,6 +11085,13 @@ Create a task in your team's task list. Tasks can depend on other tasks (depende
     "worker": {
       "type": "string",
       "description": "Optional worker contract the task output is validated against on completion (e.g. patent-search-commander, patent-oa-writer)."
+    },
+    "contract_fields": {
+      "type": "array",
+      "description": "Optional task-level override of the worker hard fields the quality gate requires literally. Omit to keep the worker contract; pass [] when this task does not produce that worker’s canonical deliverable (the gate then skips the literal-field check for this task).",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

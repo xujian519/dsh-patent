@@ -6339,7 +6339,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
     },
     "figure_count": {
       "type": "integer",
-      "description": "本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）"
+      "description": "本案附图总数（缺省取图号，即至少等于 figure_number）：中国单幅也编号，PCT/USPTO 两幅以上才逐幅标注图号（中国指南 4.3、PCT 11.13(k)、37 CFR 1.84(u)）"
     },
     "sheet_index": {
       "type": "integer",
@@ -6652,7 +6652,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "figure_count": {
       "type": "integer",
-      "description": "本案附图总数（默认 1）：中国单幅也编号，PCT/USPTO 两幅以上才编号"
+      "description": "本案附图总数（缺省取图号）：中国单幅也编号，PCT/USPTO 两幅以上才编号"
     },
     "sheet_index": {
       "type": "integer",
@@ -6796,7 +6796,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
   "properties": {
     "case_dir": {
       "type": "string",
-      "description": "案件目录（内含 _matter-log.md；相对当前工作目录或绝对路径）"
+      "description": "案件目录（内含 _matter-log.md；相对路径按会话工作目录解析，与 read/write 一致；也可给绝对路径）"
     },
     "action": {
       "type": "string",
@@ -7610,6 +7610,10 @@ Usage notes:
     "maxResults": {
       "type": "number",
       "description": "Max prior-art search results (default 5)."
+    },
+    "maxClaims": {
+      "type": "integer",
+      "description": "Claim-count ceiling from the drafting instruction (optional). claim-strategy builds the dependent tree within it; a rendered draft that still exceeds it fails with claim-count instead of silently dropping claims."
     },
     "priorArt": {
       "oneOf": [
@@ -8738,7 +8742,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
     },
     "outputDir": {
       "type": "string",
-      "description": "Optional explicit output directory, resolved against the working directory. Paths whose real location leaves the working directory are rejected."
+      "description": "Optional explicit output directory, resolved against the session working directory (the same directory read/write use). Paths whose real location leaves it are rejected."
     },
     "format": {
       "type": "string",
@@ -9473,7 +9477,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
     },
     "brandPath": {
       "type": "string",
-      "description": "Optional path to a theme.json whose documents.patent namespace supplies brand overrides. Must stay inside the working directory."
+      "description": "Optional path to a theme.json whose documents.patent namespace supplies brand overrides. Must stay inside the session working directory."
     }
   },
   "required": [
@@ -9591,7 +9595,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
   "properties": {
     "draft": {
       "type": "object",
-      "description": "申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。",
+      "description": "申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。 交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。 若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:\"paragraph\",text}、{kind:\"list\",items:[...]} 或 {kind:\"table\",name,header,rows} 之一。",
       "additionalProperties": false,
       "properties": {
         "meta": {
@@ -11091,6 +11095,13 @@ Create a task in your team's task list. Tasks can depend on other tasks (depende
     "worker": {
       "type": "string",
       "description": "Optional worker contract the task output is validated against on completion (e.g. patent-search-commander, patent-oa-writer)."
+    },
+    "contract_fields": {
+      "type": "array",
+      "description": "Optional task-level override of the worker hard fields the quality gate requires literally. Omit to keep the worker contract; pass [] when this task does not produce that worker’s canonical deliverable (the gate then skips the literal-field check for this task).",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

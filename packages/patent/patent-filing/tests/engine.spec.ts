@@ -78,6 +78,7 @@ function buildOptions(subprocess: BuildEngineOptions['subprocess']): BuildEngine
     templatePath: defaultTemplatePath(),
     outputRoot: DEFAULT_OUTPUT_DIR,
     figureScale: 3,
+    figureEvidenceGate: 'off',
     timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
   }
 }
@@ -399,6 +400,7 @@ describe('verifyFiling', () => {
       pythonPath: '/usr/bin/python3',
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     }
     try {
@@ -426,6 +428,7 @@ describe('verifyFiling', () => {
       pythonPath: '/usr/bin/python3',
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     }
     try {
@@ -445,6 +448,7 @@ describe('verifyFiling', () => {
       pythonPath: '/usr/bin/python3',
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     }
     await expect(verifyFiling({ docxPath: '/nope/a.docx' }, options, new AbortController().signal))
@@ -461,6 +465,7 @@ describe('engine output parsing', () => {
       pythonPath: '/usr/bin/python3',
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     }
   }
@@ -597,6 +602,7 @@ describe('engine invocation edge branches', () => {
       pythonPath: '/usr/bin/python3',
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     }
   }

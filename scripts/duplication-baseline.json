@@ -144,6 +144,7 @@
     "packages/patent/writing-patterns/src/pattern-store.ts|packages/patent/writing-patterns/src/pattern-store.ts"
   ],
   "crossDomainPairs": [
+    "packages/document/document-deliver/src/tool.ts|packages/patent/patent-tools/src/tool/assemble-patent-figures.ts",
     "packages/legal/legal-evidence/src/engine.ts|packages/patent/patent-core/src/evidence/engine.ts",
     "packages/legal/legal-evidence/src/rule-set.ts|packages/patent/patent-core/src/evidence/rule-set.ts",
     "packages/legal/legal-evidence/src/tool/evaluate-evidence.ts|packages/patent/patent-teams/src/tools.ts",

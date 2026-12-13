@@ -159,6 +159,11 @@ export interface Config {
    */
   figureMinCharHeightMm?: number
   /**
+   * 拼版证据门禁：`require` 只拼有验收且复核通过的图，`warn` 允许降级产出并标记
+   * `degraded`。默认 `require`；工具参数不提供绕过开关。
+   */
+  figureAssembleGate?: 'require' | 'warn'
+  /**
    * 缩印线宽内控下限（毫米）；缺省不判。
    *
    * 附图生成在落版前量测源 SVG 的最细实线描边（剖面线与虚线中心线按分组/线型
@@ -318,6 +323,7 @@ export const Config: z<Config> = z.object({
   figureFontMm: z.number().min(Number.MIN_VALUE),
   figureMinFontMm: z.number().min(Number.MIN_VALUE),
   figureMinCharHeightMm: z.number().min(Number.MIN_VALUE),
+  figureAssembleGate: z.union(['require', 'warn']).default('require'),
   figureMinStrokeWidthMm: z.number().min(Number.MIN_VALUE),
   figureMinSheetFillRatio: z.number().min(0).max(1),
   figureFontFiles: z.array(z.string()),

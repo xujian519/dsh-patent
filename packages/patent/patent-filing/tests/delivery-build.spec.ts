@@ -26,10 +26,17 @@ import type { BuildEngineOptions, BuildFilingInput, FilingContent } from '@deeps
 import {
   figureDeliveryManifestPath,
   readFigureDeliveryManifest,
+  writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+
+/** 去掉可选的交付门禁设置，让引擎按缺省档位运行。 */
+function withoutGate<T extends { figureEvidenceGate?: string }>(options: T): Omit<T, 'figureEvidenceGate'> {
+  const { figureEvidenceGate: _omit, ...rest } = options
+  return rest
+}
 const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
 const artifactRef = `drawing_artifact@${sha('artifact')}`
 const receiptRef = `figure_review@${sha('receipt')}`
@@ -148,6 +155,32 @@ function providers(drawing: DrawingArtifact): FigureCapabilityProviders {
     deliveries: {
       preview: delivered,
       record: request => Promise.resolve(delivered(request)),
+    },
+  }
+}
+
+/** 按图号分派的提供方：`special` 图返回 pending 记录或读取失败，其余图正常。 */
+function providersByFigure(special: number, mode: 'pending' | 'unreadable' | 'ok'): FigureCapabilityProviders {
+  const drawing = artifact(sha('<svg/>'))
+  return {
+    ...providers(drawing),
+    artifacts: {
+      read: (request) => {
+        const number = request.figureNumber ?? 1
+        if (mode === 'unreadable' && number === special) {
+          return Promise.reject(new FigureCapabilityError('artifact-unreadable', '验收文件缺失'))
+        }
+        const value = { ...drawing, figureNumber: number }
+        return Promise.resolve({
+          acceptanceRef,
+          acceptance: {} as never,
+          record: mode === 'pending' && number === special
+            ? { ...record(value), manualReview: { status: 'pending' as const } }
+            : record(value),
+          artifactRef,
+          artifact: value,
+        })
+      },
     },
   }
 }
@@ -276,14 +309,17 @@ describe('build delivery read-back', () => {
       expect(result.figureEvidence?.status).toBe('passed')
       const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
       expect(manifest).toMatchObject({
+        version: 2,
         caseId: 'case-1',
-        figureNumber: 1,
-        acceptanceRef,
-        artifactRef,
-        artifactDigest: sha('artifact-digest'),
-        sourceFigureSha256: sha('<svg/>'),
-        sourceFigureKind: 'svg',
-        preparedRasterSha256: sha('raster'),
+        figures: [{
+          figureNumber: 1,
+          acceptanceRef,
+          artifactRef,
+          artifactDigest: sha('artifact-digest'),
+          sourceFigureSha256: sha('<svg/>'),
+          sourceFigureKind: 'svg',
+          preparedRasterSha256: sha('raster'),
+        }],
       })
       expect(manifest.docxSha256).toMatch(/^[0-9a-f]{64}$/)
       expect(manifest.media).toEqual([{ name: 'word/media/image1.png', sha256: sha('raster') }])
@@ -339,6 +375,194 @@ describe('build delivery read-back', () => {
     }
   })
 
+  it('aggregates every figure in the delivery manifest and prefixes their issues', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        figures: [first, { ...first, figureNumber: 2 }],
+      })
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, { ...value.options, figureEvidenceGate: 'warning' }, SIGNAL)
+      expect(verified.figureDelivery?.figureNumbers).toEqual([1, 2])
+      expect(verified.figureDelivery?.status).toBe('mismatch')
+      expect(verified.figureDelivery?.issues.some(issue => issue.message.startsWith('图 2：'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('aggregates a not assessed figure across the manifest', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        figures: [first, { ...first, figureNumber: 2 }],
+      })
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(2, 'pending'),
+      }, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('not_assessed')
+      expect(verified.figureDelivery?.figureNumbers).toEqual([1, 2])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('aggregates an unreadable first figure without its delivery fields', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        figures: [first, { ...first, figureNumber: 2 }],
+      })
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(1, 'unreadable'),
+      }, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('mismatch')
+      expect(verified.figureDelivery?.issues.some(issue => issue.message.startsWith('图 1：'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('verifies every figure and carries the PDF digest across the manifest', async () => {
+    const value = setup()
+    try {
+      const pdfPath = join(value.outDir, '案卷_申请文件.pdf')
+      writeFileSync(pdfPath, '%PDF-1.4 delivery')
+      const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        figures: [first, { ...first, figureNumber: 2 }],
+      })
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(0, 'ok'),
+      }, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('verified')
+      expect(verified.figureDelivery?.pdfSha256).toBe(sha('%PDF-1.4 delivery'))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('requires a delivery recorder under the default gate when none is configured', async () => {
+    const value = setup()
+    try {
+      const { deliveries: _omit, ...withoutRecorder } = providers(artifact(sha('<svg/>')))
+      await expect(buildFiling(value.input, {
+        ...withoutGate(value.options),
+        figureCapabilities: () => withoutRecorder,
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'setup_required' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('writes the filing without a delivery recorder under the warning gate', async () => {
+    const value = setup()
+    try {
+      const { deliveries: _omit, ...withoutRecorder } = providers(artifact(sha('<svg/>')))
+      const result = await buildFiling(value.input, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => withoutRecorder,
+      }, value.work, SIGNAL)
+      expect(result.figureDeliveryRef).toBeUndefined()
+      expect(result.figureDeliveryRefs).toBeUndefined()
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('verifies a version 1 delivery manifest through the engine', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(path, {
+        version: 1,
+        caseId: manifest.caseId,
+        ...first,
+        docxSha256: manifest.docxSha256,
+        media: manifest.media,
+        generatedBy: manifest.generatedBy,
+      })
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, { ...value.options, figureEvidenceGate: 'warning' }, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('verified')
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a missing delivery manifest before verification', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      rmSync(figureDeliveryManifestPath(result.docxPath))
+      await expect(verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, withoutGate(value.options), SIGNAL)).rejects.toThrow(/附图交付未通过核验/u)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('rejects an unreadable delivery PDF before writing', async () => {
     const value = setup()
     try {
@@ -369,9 +593,9 @@ describe('build delivery read-back', () => {
     const value = setup()
     try {
       const { deliveries: _deliveries, ...withoutRecorder } = providers(artifact(sha('<svg/>')))
-      const { figureEvidenceGate: _gate, ...defaultGate } = value.options
       const result = await buildFiling(value.input, {
-        ...defaultGate,
+        ...value.options,
+        figureEvidenceGate: 'warning',
         figureCapabilities: () => withoutRecorder,
       }, value.work, SIGNAL)
       expect(result.figureDeliveryRef).toBeUndefined()
@@ -537,6 +761,7 @@ describe('verify final delivery path', () => {
         pythonPath: '/usr/bin/python3',
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
+        figureEvidenceGate: 'warning',
         timeoutMs: 1_000,
       }, SIGNAL)
       expect(unattached.figureDelivery).toMatchObject({

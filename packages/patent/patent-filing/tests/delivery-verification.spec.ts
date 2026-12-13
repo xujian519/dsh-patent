@@ -19,6 +19,7 @@ import {
 import {
   buildFigureDeliveryManifest,
   figureDeliveryManifestPath,
+  readFigureDeliveryManifest,
   serializeFigureDeliveryManifest,
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
@@ -119,7 +120,20 @@ function providers(overrides: {
 }
 
 /** A temp directory with a DOCX whose media is `raster` and a matching delivery manifest. */
-function fixture(manifestOverrides: Partial<FigureDeliveryManifest> = {}): {
+type ManifestOverrides = {
+  caseId?: string
+  figureNumber?: number
+  acceptanceRef?: string
+  artifactRef?: string
+  artifactDigest?: string
+  sourceFigureSha256?: string
+  sourceFigureKind?: 'svg' | 'raster'
+  preparedRasterSha256?: string
+  pdfSha256?: string
+  media?: readonly { name: string; sha256: string }[]
+}
+
+function fixture(manifestOverrides: ManifestOverrides = {}): {
   readonly work: string
   readonly docxPath: string
   readonly manifest: FigureDeliveryManifest
@@ -137,26 +151,48 @@ function fixture(manifestOverrides: Partial<FigureDeliveryManifest> = {}): {
   delivery.docxSha256 = createHash('sha256')
     .update(readFileSync(docxPath))
     .digest('hex')
-  const manifest = {
-    ...buildFigureDeliveryManifest({
+  const base = buildFigureDeliveryManifest({
+    caseId: 'case-1',
+    figures: [{
+      figureNumber: 1,
       acceptanceRef,
       artifactRef,
       artifactDigest: artifact().digests.artifactDigest,
-      caseId: 'case-1',
-      figureNumber: 1,
       sourceFigureSha256: sha('svg'),
       sourceFigureKind: 'svg',
       preparedRasterSha256: sha('raster'),
-      delivery,
-    }),
-    ...manifestOverrides,
+    }],
+    delivery,
+  })
+  const first = base.figures[0]
+  let figures = base.figures
+  /* v8 ignore if -- buildFigureDeliveryManifest 要求至少一个绑定，base.figures 不会为空。 */
+  if (first !== undefined) {
+    const overridden = {
+      ...first,
+      ...(manifestOverrides.figureNumber === undefined ? {} : { figureNumber: manifestOverrides.figureNumber }),
+      ...(manifestOverrides.acceptanceRef === undefined ? {} : { acceptanceRef: manifestOverrides.acceptanceRef }),
+      ...(manifestOverrides.artifactRef === undefined ? {} : { artifactRef: manifestOverrides.artifactRef }),
+      ...(manifestOverrides.artifactDigest === undefined ? {} : { artifactDigest: manifestOverrides.artifactDigest }),
+      ...(manifestOverrides.sourceFigureKind === undefined ? {} : { sourceFigureKind: manifestOverrides.sourceFigureKind }),
+      ...(manifestOverrides.sourceFigureSha256 === undefined ? {} : { sourceFigureSha256: manifestOverrides.sourceFigureSha256 }),
+      ...(manifestOverrides.preparedRasterSha256 === undefined ? {} : { preparedRasterSha256: manifestOverrides.preparedRasterSha256 }),
+    }
+    figures = [overridden, ...base.figures.slice(1)]
+  }
+  const manifest = {
+    ...base,
+    ...(manifestOverrides.caseId === undefined ? {} : { caseId: manifestOverrides.caseId }),
+    ...(manifestOverrides.pdfSha256 === undefined ? {} : { pdfSha256: manifestOverrides.pdfSha256 }),
+    ...(manifestOverrides.media === undefined ? {} : { media: manifestOverrides.media }),
+    figures,
   }
   return { work, docxPath, manifest }
 }
 
 /** Write the fixture's manifest and return the verification input. */
 async function setup(overrides: {
-  manifest?: Partial<FigureDeliveryManifest>
+  manifest?: ManifestOverrides
   input?: Partial<FigureDeliveryVerificationInput>
 } = {}): Promise<{ work: string; docxPath: string; input: FigureDeliveryVerificationInput }> {
   const value = fixture(overrides.manifest)
@@ -463,7 +499,7 @@ describe('verifyFigureDelivery', () => {
   })
 
   it('reports case, figure, reference, and digest mismatches', async () => {
-    const cases: [string, Partial<FigureDeliveryManifest>][] = [
+    const cases: [string, ManifestOverrides][] = [
       ['case-mismatch', { caseId: 'other' }],
       ['reference-mismatch', { figureNumber: 2 }],
       ['reference-mismatch', { artifactRef: `drawing_artifact@${sha('other')}` }],
@@ -606,6 +642,65 @@ describe('verifyFigureDelivery', () => {
       const result = await verifyFigureDelivery(value.input, signal)
       expect(result.status).toBe('not_assessed')
       expect(result.issues).toEqual([{ code: 'not-assessed', message: '附图证据门禁已关闭，未核验交付记录' }])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('verifies a version 1 record without a figure number', async () => {
+    const value = await setup()
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
+      const first = manifest.version === 2 ? manifest.figures[0] : undefined
+      if (first === undefined) throw new Error('fixture is missing the figure binding')
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
+        version: 1,
+        caseId: manifest.caseId,
+        ...first,
+        docxSha256: manifest.docxSha256,
+        media: manifest.media,
+        generatedBy: manifest.generatedBy,
+      })
+      const input: FigureDeliveryVerificationInput = { ...value.input, expectedDeliveryRef: undefined }
+      const result = await verifyFigureDelivery(input, signal)
+      expect(result.status).toBe('verified')
+      expect(result.issues).toEqual([])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a version 1 record that lacks the requested figure number', async () => {
+    const value = await setup()
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
+      const first = manifest.version === 2 ? manifest.figures[0] : undefined
+      if (first === undefined) throw new Error('fixture is missing the figure binding')
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
+        version: 1,
+        caseId: manifest.caseId,
+        ...first,
+        docxSha256: manifest.docxSha256,
+        media: manifest.media,
+        generatedBy: manifest.generatedBy,
+      })
+      const input: FigureDeliveryVerificationInput = {
+        ...value.input,
+        expectedDeliveryRef: undefined,
+        figureNumber: 2,
+      }
+      const result = await verifyFigureDelivery(input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'reference-mismatch' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a version 2 record that lacks the requested figure number', async () => {
+    const value = await setup({ input: { figureNumber: 2 } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'reference-mismatch' }))
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

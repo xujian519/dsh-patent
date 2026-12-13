@@ -432,8 +432,8 @@
   en: 887e454d782111e2
   zh: 0509832ee138b19d
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/assemble-patent-figures:
-  en: e719f9ef57b900e9
-  zh: e719f9ef57b900e9
+  en: dde68ecd90a2299c
+  zh: dde68ecd90a2299c
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/build-pdir-figure-artifact:
   en: fc27eeedc8668da7
   zh: fc27eeedc8668da7
@@ -567,11 +567,11 @@
   en: b4acc0441e4efa93
   zh: b4acc0441e4efa93
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/build-patent-filing:
-  en: ba7cfeca5f12fc91
-  zh: ba7cfeca5f12fc91
+  en: 8b0709dee52166d5
+  zh: 8b0709dee52166d5
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/verify-patent-filing:
-  en: 9e8b2f6135ec2069
-  zh: af5694d2d829ae42
+  en: 9c4e1b58aa005f98
+  zh: 9c4e1b58aa005f98
 /tool-schema-catalog/deepseek-ai-dsh-patent-deadline:
   en: ba0d1ad10812e2db
   zh: ba0d1ad10812e2db

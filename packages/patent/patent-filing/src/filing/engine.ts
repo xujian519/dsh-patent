@@ -27,6 +27,7 @@ import type {
   FilingContent,
   FilingVerifyResult,
   FigureCaptionGate,
+  FigureDeliveryIssue,
   FigureDeliveryVerification,
   FigureEvidenceGate,
   SectionTally,
@@ -37,6 +38,7 @@ import { getEngineDir } from './assets.ts'
 import {
   buildFigureDeliveryManifest,
   figureDeliveryManifestPath,
+  readFigureDeliveryManifest,
   serializeFigureDeliveryManifest,
   writeFigureDeliveryManifest,
 } from './delivery-manifest.ts'
@@ -164,9 +166,11 @@ export interface VerifyFilingInput {
   docxPath: string
   /** `figure_acceptance@<64 位摘要>`；给出时复核最终交付路径。 */
   acceptanceRef?: string
-  /** `build_patent_filing` 返回的交付引用；正式门禁下必须给出。 */
+  /** `build_patent_filing` 返回的第一张图交付引用；单图沿用。 */
   figureDeliveryRef?: string
-  /** 验收文件含多图记录时选定图号。 */
+  /** 全部图的交付引用，按图号顺序；多图核验使用。 */
+  figureDeliveryRefs?: readonly string[]
+  /** 验收文件含多图记录时只核验该图号；缺省遍历交付记录中的全部图。 */
   figureNumber?: number
   /** 案号；与 `workRoot` 一起定位案卷目录。 */
   caseId?: string
@@ -481,6 +485,7 @@ export async function buildFiling(
     : await optionalFileFingerprint(input.deliveryPdf, '同时交付的 PDF')
   const evidence = await resolveFigureEvidence(input, options, cwd, signal)
   let figureDeliveryRef: string | undefined
+  let figureDeliveryRefs: string[] | undefined
   let figureDeliveryManifestSha256: string | undefined
 
   const work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-'))
@@ -499,25 +504,33 @@ export async function buildFiling(
     const delivery = input.acceptanceRef === undefined
       ? undefined
       : await readBackDelivery(docxPath, prepared.figures)
-    if (delivery !== undefined && evidence.binding !== undefined) {
-      const preparedFigure = prepared.figures[evidence.binding.figureIndex]
-      /* v8 ignore if -- 绑定存在即草案同一下标有附图，prepareFigures 按同一顺序出件；类型系统看不出这条不变量。 */
-      if (preparedFigure === undefined) {
-        throw new PatentFilingError(
-          `成品已写出（${docxPath}），但找不到图 ${String(evidence.binding.artifact.figureNumber)} 的入文位图`,
-          'filing_figure_binding_failed',
-        )
+    const bindings = evidence.bindings ?? []
+    const firstBinding = bindings[0]
+    if (delivery !== undefined && firstBinding !== undefined) {
+      const figures = []
+      for (const binding of bindings) {
+        const preparedFigure = prepared.figures[binding.figureIndex]
+        /* v8 ignore if -- 绑定存在即草案同一下标有附图，prepareFigures 按同一顺序出件；类型系统看不出这条不变量。 */
+        if (preparedFigure === undefined) {
+          throw new PatentFilingError(
+            `成品已写出（${docxPath}），但找不到图 ${String(binding.artifact.figureNumber)} 的入文位图`,
+            'filing_figure_binding_failed',
+          )
+        }
+        figures.push({
+          figureNumber: binding.artifact.figureNumber,
+          acceptanceRef: binding.acceptanceRef,
+          artifactRef: binding.artifactRef,
+          artifactDigest: binding.artifact.digests.artifactDigest,
+          sourceFigureSha256: binding.sourceSha256,
+          sourceFigureKind: binding.sourceKind,
+          preparedRasterSha256: await fileFingerprint(preparedFigure),
+        })
       }
       const manifestPath = figureDeliveryManifestPath(docxPath)
       const manifest = buildFigureDeliveryManifest({
-        acceptanceRef: evidence.binding.acceptanceRef,
-        artifactRef: evidence.binding.artifactRef,
-        artifactDigest: evidence.binding.artifact.digests.artifactDigest,
-        caseId: evidence.binding.artifact.caseId,
-        figureNumber: evidence.binding.artifact.figureNumber,
-        sourceFigureSha256: evidence.binding.sourceSha256,
-        sourceFigureKind: evidence.binding.sourceKind,
-        preparedRasterSha256: await fileFingerprint(preparedFigure),
+        caseId: firstBinding.artifact.caseId,
+        figures,
         delivery,
         ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
       })
@@ -538,23 +551,28 @@ export async function buildFiling(
       }
       const deliveries = options.figureCapabilities?.()?.deliveries
       if (deliveries === undefined) {
-        if ((options.figureEvidenceGate ?? 'warning') === 'error') {
+        if ((options.figureEvidenceGate ?? 'error') === 'error') {
           throw new PatentFilingError(
             '正式成文需要交付记录器来输出内容寻址交付引用；部署未接线 patentFigureCapabilities.deliveries。',
             'setup_required',
           )
         }
       } else {
+        const refs: string[] = []
         try {
-          const recorded = await deliveries.record({
-            caseDir,
-            artifact: evidence.binding.artifact,
-            docxSha256: delivery.docxSha256,
-            manifestText,
-            ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
-          })
-          figureDeliveryRef = recorded.artifactRef
-          figureDeliveryManifestSha256 = recorded.manifestSha256
+          for (const binding of bindings) {
+            const recorded = await deliveries.record({
+              caseDir,
+              artifact: binding.artifact,
+              docxSha256: delivery.docxSha256,
+              manifestText,
+              ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
+            })
+            refs.push(recorded.artifactRef)
+            figureDeliveryManifestSha256 ??= recorded.manifestSha256
+          }
+          figureDeliveryRefs = refs
+          figureDeliveryRef = refs[0]
         } catch (error) {
           throw new PatentFilingError(
             /* v8 ignore next -- 交付记录器只以 Error 拒绝。 */
@@ -586,7 +604,9 @@ export async function buildFiling(
       templateFingerprint: verification.templateFingerprint,
       warnings: [...prepared.warnings, ...evidence.warnings],
       ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),
+      ...(evidence.summaries === undefined ? {} : { figureEvidenceSummaries: [...evidence.summaries] }),
       ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),
+      ...(figureDeliveryRefs === undefined ? {} : { figureDeliveryRefs }),
       ...(figureDeliveryManifestSha256 === undefined ? {} : { figureDeliveryManifestSha256 }),
       ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
       verification,
@@ -778,6 +798,87 @@ async function checkFigureCaptions(
 }
 
 /**
+ * 读取交付记录中的图号；记录不可读时返回 `[undefined]`，由核验报告记录问题。
+ * @param docxPath - 成品路径，用于派生交付记录路径。
+ * @returns 图号列表；v1 为单图，v2 为全部逐图绑定。
+ */
+async function deliveryFigureNumbers(docxPath: string): Promise<(number | undefined)[]> {
+  try {
+    const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(docxPath))
+    return manifest.version === 2 ? manifest.figures.map(figure => figure.figureNumber) : [manifest.figureNumber]
+  } catch {
+    return [undefined]
+  }
+}
+
+/**
+ * 逐图核验交付路径并合并结论。
+ * @param input - 验收输入。
+ * @param options - 引擎设置与门禁。
+ * @param signal - 调用方取消信号。
+ * @returns 合并后的三态结论与逐条问题。
+ * @throws PatentFilingError 门禁为 `error` 且任一图存在阻断问题时。
+ */
+async function verifyFigureDeliveries(
+  input: VerifyFilingInput,
+  options: VerifyEngineOptions,
+  signal: AbortSignal,
+): Promise<FigureDeliveryVerification> {
+  const numbers = input.figureNumber === undefined
+    ? await deliveryFigureNumbers(input.docxPath)
+    : [input.figureNumber]
+  const refs = input.figureDeliveryRefs ?? (input.figureDeliveryRef === undefined ? [] : [input.figureDeliveryRef])
+  const results: FigureDeliveryVerification[] = []
+  for (const [index, figureNumber] of numbers.entries()) {
+    try {
+      results.push(await verifyFigureDelivery({
+        docxPath: input.docxPath,
+        acceptanceRef: input.acceptanceRef as string,
+        ...(refs[index] === undefined ? {} : { expectedDeliveryRef: refs[index] }),
+        ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+        ...(figureNumber === undefined ? {} : { figureNumber }),
+        cwd: process.cwd(),
+        ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
+        gate: options.figureEvidenceGate ?? 'error',
+        ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
+      }, signal))
+    } catch (error) {
+      if (error instanceof PatentFilingError && figureNumber !== undefined) {
+        throw new PatentFilingError(`图 ${String(figureNumber)}：${error.message}`, error.code, { cause: error })
+      }
+      throw error
+    }
+  }
+  const first = results[0]
+  /* v8 ignore if -- v2 记录要求非空 figures、v1 恒一项、显式图号恒一项，results 至少一项。 */
+  if (first === undefined) {
+    return { status: 'mismatch', acceptanceRef: input.acceptanceRef as string, issues: [{ code: 'reference-missing', message: '交付记录没有可核验的图' }] }
+  }
+  if (results.length === 1) return first
+  let status: FigureDeliveryVerification['status'] = 'verified'
+  if (results.some(result => result.status === 'mismatch')) {
+    status = 'mismatch'
+  } else if (results.some(result => result.status === 'not_assessed')) {
+    status = 'not_assessed'
+  }
+  return {
+    status,
+    acceptanceRef: first.acceptanceRef,
+    ...(first.artifactRef === undefined ? {} : { artifactRef: first.artifactRef }),
+    ...(first.docxSha256 === undefined ? {} : { docxSha256: first.docxSha256 }),
+    ...(first.mediaCount === undefined ? {} : { mediaCount: first.mediaCount }),
+    ...(first.deliveryArtifactRef === undefined ? {} : { deliveryArtifactRef: first.deliveryArtifactRef }),
+    ...(first.deliveryManifestSha256 === undefined ? {} : { deliveryManifestSha256: first.deliveryManifestSha256 }),
+    ...(first.pdfSha256 === undefined ? {} : { pdfSha256: first.pdfSha256 }),
+    figureNumbers: numbers.filter((number): number is number => number !== undefined),
+    issues: results.flatMap((result, index) => result.issues.map((issue: FigureDeliveryIssue) => ({
+      ...issue,
+      message: `图 ${String(numbers[index])}：${issue.message}`,
+    }))),
+  }
+}
+
+/**
  * 对成品 .docx 跑体例与内容断言。
  * @param input - 验收请求。
  * @param options - 引擎依赖与覆盖。
@@ -803,21 +904,9 @@ export async function verifyFiling(
   if (!Array.isArray(errors) || errors.some(entry => typeof entry !== 'string')) {
     throw new PatentFilingError('verify 报告的 errors 不是字符串数组')
   }
-  let figureDelivery: FigureDeliveryVerification | undefined
-  if (input.acceptanceRef !== undefined) {
-    figureDelivery = await verifyFigureDelivery({
-      docxPath,
-      acceptanceRef: input.acceptanceRef,
-      ...(input.figureDeliveryRef === undefined ? {} : { expectedDeliveryRef: input.figureDeliveryRef }),
-      ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
-      ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
-      cwd,
-      ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
-      allowCasePath: options.allowCasePath === true,
-      gate: options.figureEvidenceGate ?? 'warning',
-      ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
-    }, signal)
-  }
+  const figureDelivery = input.acceptanceRef === undefined
+    ? undefined
+    : await verifyFigureDeliveries(input, options, signal)
   return {
     passed: report.passed === true,
     errors: errors as string[],

@@ -141,6 +141,7 @@ describe('build_patent_filing tool', () => {
       templatePath: defaultTemplatePath(),
       outputRoot: '.dsh/documents',
       figureScale: 3,
+      figureEvidenceGate: 'off',
       timeoutMs: 1_000,
     })
     expect(tool.name).toBe('build_patent_filing')
@@ -169,6 +170,7 @@ describe('build_patent_filing tool', () => {
         templatePath: defaultTemplatePath(),
         outputRoot: work,
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
         chromePath: '/usr/bin/chrome',
       })
@@ -201,6 +203,7 @@ describe('build_patent_filing tool', () => {
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
         resolveCwd: async () => session,
       })
@@ -229,6 +232,7 @@ describe('build_patent_filing tool', () => {
         templatePath: defaultTemplatePath(),
         outputRoot: work,
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       })
       const pdfPath = join(work, 'with-pdf.pdf')
@@ -262,6 +266,7 @@ describe('build_patent_filing tool', () => {
         templatePath: defaultTemplatePath(),
         outputRoot: work,
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       })
       const value = await tool.execute({
@@ -296,6 +301,7 @@ describe('build_patent_filing tool', () => {
         templatePath: defaultTemplatePath(),
         outputRoot: work,
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       })
       const value = await tool.execute({
@@ -323,6 +329,7 @@ describe('build_patent_filing tool', () => {
         templatePath: defaultTemplatePath(),
         outputRoot: work,
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       })
       // 无案号、无 outputDir：显式 outputRoot 是这次写入的目录。
@@ -354,6 +361,7 @@ describe('build_patent_filing tool', () => {
         templatePath: defaultTemplatePath(),
         outputRoot: work,
         figureScale: 3,
+        figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       }))
       const result = await executeToolFixture(ctx, {
@@ -377,6 +385,7 @@ describe('build_patent_filing tool', () => {
       templatePath: defaultTemplatePath(),
       outputRoot: '.dsh/documents',
       figureScale: 3,
+      figureEvidenceGate: 'off',
       timeoutMs: 1_000,
     })
     // content 已不在参数 schema 里：执行器按缺 required draft 拒绝，不静默忽略旧键。
@@ -394,6 +403,7 @@ describe('build_patent_filing tool', () => {
       templatePath: defaultTemplatePath(),
       outputRoot: '.dsh/documents',
       figureScale: 3,
+      figureEvidenceGate: 'off',
       timeoutMs: 1_000,
     })
     await expect(tool.execute({
@@ -410,6 +420,7 @@ describe('build_patent_filing tool', () => {
       templatePath: defaultTemplatePath(),
       outputRoot: '.dsh/documents',
       figureScale: 3,
+      figureEvidenceGate: 'off',
       timeoutMs: 1_000,
     })
     const schema = tool.parameters as JsonSchemaNode
@@ -507,6 +518,16 @@ describe('build_patent_filing tool', () => {
     const withoutPdf = renderBuildResult({ ...base, figureDeliveryRef: deliveryRef })
     expect(withoutPdf).toContain(`附图交付引用：${deliveryRef}\n`)
     expect(withoutPdf).not.toContain('（PDF')
+
+    const secondRef = `drawing_artifact@${'d'.repeat(64)}`
+    const refs = renderBuildResult({ ...base, figureDeliveryRefs: [deliveryRef, secondRef] })
+    expect(refs).toContain(`附图交付引用：${deliveryRef}、${secondRef}`)
+    const refsWithPdf = renderBuildResult({
+      ...base,
+      figureDeliveryRefs: [deliveryRef, secondRef],
+      pdfSha256: 'e'.repeat(64),
+    })
+    expect(refsWithPdf).toContain(`附图交付引用：${deliveryRef}、${secondRef}（PDF eeeeeeeeeeeeeeee…）`)
   })
 })
 
@@ -687,14 +708,16 @@ describe('verify_patent_filing tool', () => {
         'word/media/image1.png': strToU8('raster'),
       }))
       const manifest = buildFigureDeliveryManifest({
-        acceptanceRef,
-        artifactRef: `drawing_artifact@${sha('artifact')}`,
-        artifactDigest: drawing.digests.artifactDigest,
         caseId: 'case-1',
-        figureNumber: 1,
-        sourceFigureSha256: sha('svg'),
-        sourceFigureKind: 'svg',
-        preparedRasterSha256: sha('raster'),
+        figures: [{
+          figureNumber: 1,
+          acceptanceRef,
+          artifactRef: `drawing_artifact@${sha('artifact')}`,
+          artifactDigest: drawing.digests.artifactDigest,
+          sourceFigureSha256: sha('svg'),
+          sourceFigureKind: 'svg',
+          preparedRasterSha256: sha('raster'),
+        }],
         delivery: { docxSha256: sha(readFileSync(docx)), media: [media] },
       })
       await writeFigureDeliveryManifest(figureDeliveryManifestPath(docx), manifest)
@@ -725,6 +748,15 @@ describe('verify_patent_filing tool', () => {
       }, { signal: new AbortController().signal } as never) as FilingVerifyResult
       expect(value.figureDelivery?.status).toBe('verified')
       expect(renderVerifyResult(value)).toContain('附图交付：✅')
+
+      const viaRefs = await tool.execute({
+        docx,
+        acceptance_ref: acceptanceRef,
+        figure_delivery_refs: [deliveryRef],
+        case_id: 'case-1',
+        figure_number: 1,
+      }, { signal: new AbortController().signal } as never) as FilingVerifyResult
+      expect(viaRefs.figureDelivery?.status).toBe('verified')
 
       writeFileSync(docx, zipSync({
         '[Content_Types].xml': strToU8('<Types/>'),
@@ -772,10 +804,12 @@ describe('verify_patent_filing tool', () => {
         docxSha256: 'c'.repeat(64),
         mediaCount: 1,
         pdfSha256: 'd'.repeat(64),
+        figureNumbers: [1, 2],
         issues: [],
       },
     })
     expect(verified).toContain('附图交付：✅')
+    expect(verified).toContain('图号 1、2')
     expect(verified).toContain(`DOCX sha256 ${'c'.repeat(16)}…`)
     expect(verified).toContain(`PDF sha256 ${'d'.repeat(16)}…`)
     expect(verified).toContain('媒体 1 项')

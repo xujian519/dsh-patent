@@ -67,6 +67,14 @@ describe('DraftClaimsHandler', () => {
     expect(String(out.draft_claims_result)).toContain('"specialist_reason":"未配置 LLM，保留确定性从权"')
   })
 
+  it('名称自带「一种」时不在权项模板里重复', async () => {
+    const out = await run(strategy({ invention_name: '一种灌溉装置' }))
+    const text = String(out.claims_draft)
+    expect(text).toMatch(/^1\. 一种灌溉装置，其特征在于，包括：控制模块。/)
+    expect(text).not.toContain('一种一种')
+    expect(text).toContain('2. 根据权利要求1所述的灌溉装置，其特征在于，还包括：图像采集模块。')
+  })
+
   it('最接近现有技术编号写进独立权利要求前序部分', async () => {
     const out = await run(strategy({ prior_art_ref: 'D1', prior_art_text: 'D1 一种灌溉装置' }))
     expect(String(out.claims_draft)).toContain('一种灌溉装置，包括：D1 一种灌溉装置；其特征在于，还包括：控制模块。')

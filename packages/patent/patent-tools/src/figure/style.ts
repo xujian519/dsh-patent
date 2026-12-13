@@ -244,18 +244,22 @@ function resolveValidatedOfficeStyle(request: {
   readonly skipTypePatch?: boolean
 }): LayerResolution {
   const catalog = buildCatalog(request.officeLayer, request.catalog ?? [])
-  const officeStyle = request.officeLayer === undefined
-    ? builtinResolution(request.office, request.typeDefaults)
-    : resolveOfficeLayer(request.officeLayer, {
-      office: request.office,
-      typeId: request.typeId,
-      typeDefaults: request.typeDefaults,
-      catalog,
-      stack: [],
-      ...(request.skipTypePatch === true ? { skipTypePatch: true } : {}),
-    })
-  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
-  return officeStyle
+  const officeLayer = request.officeLayer
+  if (officeLayer === undefined) {
+    const resolved = builtinResolution(request.office, request.typeDefaults)
+    assertLeaderStrategyPair(resolved.style, '<builtin>')
+    return resolved
+  }
+  const resolved = resolveOfficeLayer(officeLayer, {
+    office: request.office,
+    typeId: request.typeId,
+    typeDefaults: request.typeDefaults,
+    catalog,
+    stack: [],
+    ...(request.skipTypePatch === true ? { skipTypePatch: true } : {}),
+  })
+  assertLeaderStrategyPair(resolved.style, officeLayer.file)
+  return resolved
 }
 
 /**

@@ -57,6 +57,8 @@ describe('ClaimStrategyHandler', () => {
     expect(strategy.dependent_tree).toEqual([{ number: 2, parent: 1, feature_id: 'F2' }])
     expect(String(out.claim_strategy_report)).toContain('权利要求2 → 引用1（F2）')
     expect(String(out.claim_strategy_report)).toContain('最接近现有技术：D1')
+    // 下游读独立键；它与策略表里的领域一致，且不与输入键同名。
+    expect(out.resolved_tech_domain).toBe('mechanical')
   })
 
   it('提示词点名每个特征项的字段,不只依赖响应 schema', async () => {
@@ -154,6 +156,7 @@ describe('ClaimStrategyHandler', () => {
     const titledStrategy = JSON.parse(String(titled.claim_strategy)) as Record<string, unknown>
     expect(titledStrategy.invention_name).toBe('灌溉装置')
     expect(titledStrategy.tech_domain).toBe('software')
+    expect(titled.resolved_tech_domain).toBe('software')
 
     const long = await run({
       source_text: '这是一个非常长的技术交底书首行标题用于测试退回兜底名称'.repeat(2),

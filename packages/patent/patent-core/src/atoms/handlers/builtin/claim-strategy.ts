@@ -154,7 +154,7 @@ export const claimStrategyAtom: Atom = {
     'invention_title',
     'confirmed_features',
   ],
-  outputSchema: ['claim_strategy', 'claim_strategy_report'],
+  outputSchema: ['claim_strategy', 'claim_strategy_report', 'resolved_tech_domain'],
   usesModel: true,
 }
 
@@ -788,6 +788,10 @@ export class ClaimStrategyHandler implements StageHandler {
     return {
       claim_strategy: JSON.stringify(built.strategy),
       claim_strategy_report: renderClaimStrategyReport(built.strategy, readHierarchyReading(state)),
+      // 本阶段已按必要特征解析过领域；下游（说明书、A26.3/A26.4 核验）读同一结论，
+      // 不再拿整段交底文本重判。用独立键，避免与调用方输入的 `tech_domain` 同名——
+      // 同名输出会在阶段回退清理时先删掉输入。
+      resolved_tech_domain: built.strategy.tech_domain,
     }
   }
 }

@@ -81,7 +81,9 @@ export function readQuoteStageContext(
       specification,
       claims,
       pfe,
-      domain: getStateString(state, 'tech_domain'),
+      // `resolved_tech_domain` 是 claim-strategy 按必要特征解析出的结论；`tech_domain`
+      // 是调用方可选输入。前者优先，避免同一 run 内两处领域判断不一致。
+      domain: getStateString(state, 'resolved_tech_domain') || getStateString(state, 'tech_domain'),
     },
   }
 }

@@ -193,9 +193,11 @@ const DOMAIN_STRUCT: Record<
 /** Domain keywords → auto-detected technical domain (shared with draft_specification). */
 export const DOMAIN_KEYWORDS: Array<{ domain: TechDomain; keywords: string[] }> = [
   { domain: 'chemical', keywords: ['组分', '化合物', '合成', '催化剂', '溶液', '材料组合物', '重量份'] },
-  { domain: 'software', keywords: ['步骤', '算法', '数据', '模块', '接口', '处理器执行', '电子设备'] },
   { domain: 'electrical', keywords: ['电路', '电源', '信号', '传感器', '控制器', '芯片', '电压'] },
   { domain: 'mechanical', keywords: ['壳体', '齿轮', '轴承', '支架', '轴', '弹簧', '连接件', '传动'] },
+  // “步骤/数据/接口/模块”在机械、化学文本里也会出现（例如接管接口、参数数据），
+  // 故放在最后：同分时非软件领域优先，命中次数仍决定结果。
+  { domain: 'software', keywords: ['步骤', '算法', '数据', '模块', '接口', '处理器执行', '电子设备'] },
 ]
 
 /** JSON Schema fragment for a dependent claim's cited parent(s). */
@@ -302,10 +304,14 @@ function normalizePriorArt(priorArt: string): string {
 export function resolveDomain(hint: TechDomain | undefined, name: string, features: string[]): TechDomain {
   if (hint && hint !== 'general') return hint
   const haystack = `${name} ${features.join(' ')}`
+  let best: { domain: TechDomain; score: number } | undefined
   for (const entry of DOMAIN_KEYWORDS) {
-    if (entry.keywords.some(k => haystack.includes(k))) return entry.domain
+    const score = entry.keywords.reduce((sum, keyword) => sum + haystack.split(keyword).length - 1, 0)
+    if (score === 0) continue
+    // 同分保留表中先出现的领域；表序把泛词较多的 software 放在最后。
+    if (best === undefined || score > best.score) best = { domain: entry.domain, score }
   }
-  return 'general'
+  return best?.domain ?? 'general'
 }
 
 /**

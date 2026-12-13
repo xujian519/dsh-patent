@@ -28,7 +28,8 @@ export function firstStateString(state: PipelineState, keys: readonly string[]):
  * @returns 合法技术领域；未声明或未知值返回 undefined。
  */
 export function resolveTechDomain(state: PipelineState): TechDomain | undefined {
-  const value = getStateString(state, 'tech_domain')
+  // claim-strategy 解析出的结论优先于调用方输入；未知值仍按 undefined 处理。
+  const value = getStateString(state, 'resolved_tech_domain') || getStateString(state, 'tech_domain')
   return TECH_DOMAINS.find(domain => domain === value)
 }
 

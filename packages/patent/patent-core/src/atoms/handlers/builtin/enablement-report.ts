@@ -86,6 +86,7 @@ export const enablementReportAtom: Atom = {
     'features',
     'figure_analysis',
     'tech_domain',
+    'resolved_tech_domain',
   ],
   outputSchema: ['enablement_report', 'enablement_passed', 'enablement_records', 'enablement_missing'],
   usesModel: true,

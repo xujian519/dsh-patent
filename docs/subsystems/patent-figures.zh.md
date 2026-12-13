@@ -112,7 +112,7 @@ PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApp
 
 四类 Graphviz 节点连线图型（`software.flow`、`software.state`、`system.block`、`system.hierarchy`）把坐标留给 Graphviz。每个布局来源从 PDIR-S 重建同一份 DOT，`solveGraphvizFigure(pdir, figureId, options, render)` 再把它交给注入的 `json` 渲染器。返回的绘制指令直接成为 PDIR-G：节点多边形、椭圆、圆角框与圆柱的贝塞尔曲线、箭头与文字基线都从点换算为毫米并翻转 y 轴；节点归部件图元、边归关系图元，节点中心登记为逐视图锚点。初态圆点与箭头只记录轮廓几何；PDIR-G 不承载填充属性，填充仍由渲染器决定。模板与原始 DOT 没有组件语义，保持不透明通路。九类图型现在都可由 `build_pdir_figure_artifact` 经 Solver 求出 PDIR-G 并只从 PDIR-G 序列化正式 SVG；面板、原始 DOT 与内置模板仍走预览通路。
 
-LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮廓锚点、按配置顺序生成斜向与正交候选、逐级外推、碰撞判定与首个可用位置选择；目标携带调用方给出的 `groupId`，求解器拒绝空或重复的组 id，放置结果让标号与引线共用该 id。`leader.bend: 'single'` 在同一方向与同一外推档的直线候选之前插入折线候选：指向段落到标号所在行，运行段水平补齐最后一段标号净距。`leader.baseline: 'column'` 必须与 `leader.bend: 'single'` 成对出现（样式解析拒绝未配对的组合），并先把每个目标组排到一条共享的竖直或水平基准线：指向段止于基准线，运行段沿基准线走到该标号的槽位；无法排入的组回退单目标候选，适配器按回退数量输出告警。分组优先用调用方给出的 `clusterId`，缺省按轮廓中心的投影邻近度聚类。`figure/leader-line` 现在是适配器：解析节点组与边占用、调用 `solveLeaderPlacements` 并序列化结果，不再保留第二套候选顺序或锚点实现。求解使用调用方的长度单位——PDIR-G 用毫米，旧 SVG 适配器用用户单位。
+LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮廓锚点、按配置顺序生成斜向与正交候选、逐级外推、碰撞判定与首个可用位置选择；目标携带调用方给出的 `groupId`，求解器拒绝空或重复的组 id，放置结果让标号与引线共用该 id。`leader.bend: 'single'` 在同一方向与同一外推档的直线候选之前插入折线候选：指向段落到标号所在行，运行段水平补齐最后一段标号净距。`leader.baseline: 'column'` 必须与 `leader.bend: 'single'` 成对出现（样式解析拒绝未配对的组合），并先把每个目标组排到一条共享的竖直或水平基准线：指向段止于基准线，运行段沿基准线走到该标号的槽位；无法排入的组回退单目标候选，适配器按回退数量输出告警。分组按轮廓中心在 y 轴上的距离聚类；相距超过聚类带的一对标号各自成组。`figure/leader-line` 现在是适配器：解析节点组与边占用、调用 `solveLeaderPlacements` 并序列化结果，不再保留第二套候选顺序或锚点实现。求解使用调用方的长度单位——PDIR-G 用毫米，旧 SVG 适配器用用户单位。
 
 ## 标注桥
 

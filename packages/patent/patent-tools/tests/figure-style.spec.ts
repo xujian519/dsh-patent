@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { contentDigest } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, DrawingStyleRef, DrawingTypeId, FigureId } from '@deepseek-ai/dsh-patent-core'
-import { resolveDrawingStyle, StyleError } from '../src/figure/style.ts'
+import { resolveDrawingStyle, resolveOfficeLeaderStyle, StyleError } from '../src/figure/style.ts'
 import type { StyleLayer } from '../src/figure/style.ts'
 import type { ResolvedStyle } from '../src/figure/drawing-style.ts'
 import { drawingTypeDefaults } from '../src/figure/drawing-type.ts'
 import { buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import type { Config } from '../src/config.ts'
 import { loadFigureStyleLayers, resolveConfiguredFigureStyle, resolveConfiguredPaperGapMinMm, resolveFigureStyleDir } from '../src/wiring.ts'
+import { resolveConfiguredLeaderStyle } from '../src/figure/style-io.ts'
 
 /** 体例解析、逐层合并与失败路径；IO 用临时目录单独验证。 */
 
@@ -475,6 +476,37 @@ describe('字段与取值校验', () => {
     }))
     expect(leader.code).toBe('style_override_forbidden')
     expect(leader.field).toBe('leader.strategy')
+    const bend = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      caseLayer: layer('case.yml', { leader: { bend: 'single' } }),
+    }))
+    expect(bend.code).toBe('style_override_forbidden')
+    expect(bend.field).toBe('leader.bend')
+    const baseline = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      caseLayer: layer('case.yml', { leader: { baseline: 'column' } }),
+    }))
+    expect(baseline.code).toBe('style_override_forbidden')
+    expect(baseline.field).toBe('leader.baseline')
+  })
+
+  it('引线折线与基准线非法取值点名字段', () => {
+    const bend = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ leader: { bend: 'zigzag' } })),
+    }))
+    expect(bend.code).toBe('style_invalid_value')
+    expect(bend.field).toBe('leader.bend')
+    const baseline = failure(() => resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'software.flow',
+      officeLayer: layer('cnipa.yml', office({ leader: { baseline: 'row' } })),
+    }))
+    expect(baseline.code).toBe('style_invalid_value')
+    expect(baseline.field).toBe('leader.baseline')
   })
 
   it('嵌套段不是对象时点名该段', () => {
@@ -715,6 +747,46 @@ describe('resolveConfiguredPaperGapMinMm', () => {
       workspaceRoot: undefined,
       office: 'cnipa',
     })).resolves.toBeUndefined()
+  })
+})
+
+describe('resolveConfiguredLeaderStyle', () => {
+  it('读取所级引线策略并跳过单图型覆盖', async () => {
+    const dir = join(workDir, 'leader-style')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'cnipa.yml'), [
+      'id: firm-office',
+      'version: 2',
+      'basis: 所级基准',
+      'office: cnipa',
+      'leader: { bend: single, baseline: column }',
+      'types: { mechanical.section: { leader: { bend: none, baseline: none } } }',
+    ].join('\n'))
+    await expect(resolveConfiguredLeaderStyle({
+      config: { figureStyleDir: dir },
+      workspaceRoot: undefined,
+      office: 'cnipa',
+    })).resolves.toMatchObject({ bend: 'single', baseline: 'column' })
+    expect(resolveOfficeLeaderStyle({ office: 'cnipa' })).toMatchObject({ bend: 'none', baseline: 'none' })
+  })
+
+  it('没有体例目录时只用内置基线', async () => {
+    await expect(resolveConfiguredLeaderStyle({
+      config: {},
+      workspaceRoot: undefined,
+      office: 'cnipa',
+    })).resolves.toMatchObject({ bend: 'none', baseline: 'none' })
+  })
+
+  it('所级引线取值非法时报 StyleError', async () => {
+    const dir = join(workDir, 'leader-style-bad')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'cnipa.yml'), 'id: a\nversion: 1\nbasis: A\noffice: cnipa\nleader: { bend: zigzag }\n')
+    await expect(resolveConfiguredLeaderStyle({
+      config: { figureStyleDir: dir },
+      workspaceRoot: undefined,
+      office: 'cnipa',
+    })).rejects.toBeInstanceOf(StyleError)
   })
 })
 

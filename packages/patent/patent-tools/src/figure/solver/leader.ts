@@ -66,10 +66,8 @@ export type { LeaderBaselineStrategy, LeaderBendStrategy }
 
 /** 一个需要放置标号与引线的目标。 */
 export type LeaderTarget = {
-  /** 标号与引线共享的组 id；同一批目标内必须唯一，且不是基准线分组键。 */
+  /** 标号与引线共享的组 id；同一批目标内必须唯一。 */
   readonly groupId: string
-  /** 基准线分组键；空串非法。整批都没有时求解器按投影邻近度聚类，个别给出时缺省者各自成组。 */
-  readonly clusterId?: string
   /** 参考标号文本。 */
   readonly numeral: string
   /** 目标字号；标号文本框与偏移按它推导。 */
@@ -100,9 +98,9 @@ export type LeaderSolveOptions = {
   readonly obstacles: LeaderObstacles
   /** 候选尝试顺序。 */
   readonly geometry: LeaderGeometry
-  /** 折线策略；`single` 为每个斜向候选追加水平尾段。 */
+  /** 折线策略；`single` 允许单目标候选最多一个折点，`none` 只关闭单目标链的折线候选。 */
   readonly bend: LeaderBendStrategy
-  /** 基准线策略；`column` 自带沿基准线的收尾段，与 `bend` 的取值独立。 */
+  /** 基准线策略；`column` 启用共享基准线，`none` 不启用。 */
   readonly baseline: LeaderBaselineStrategy
 }
 
@@ -151,7 +149,7 @@ export type LeaderSolveResult =
   | { readonly status: 'anchor-unavailable'; readonly phase: LeaderSolvePhase; readonly groupId: string }
 
 /** 放置求解失败类别。 */
-export type LeaderSolveErrorCode = 'empty-group' | 'duplicate-group' | 'empty-cluster'
+export type LeaderSolveErrorCode = 'empty-group' | 'duplicate-group'
 
 /** 目标组 id 不满足唯一关联时抛出。 */
 export class LeaderSolveError extends Error {
@@ -655,23 +653,12 @@ function outlineCenter(outline: LeaderOutline): LeaderPoint {
 /**
  * 把目标分成基准线组。
  *
- * 调用方给出 `clusterId` 时按它分组，缺省目标各自成组；否则按轮廓中心在 y 轴上
- * 的邻近度聚类（相邻中心距不超过 {@link CLUSTER_BAND_RATIO} 倍字号）。分组只由
- * 几何决定，不接受模型坐标。
+ * 按轮廓中心在 y 轴上的邻近度聚类：相邻中心距不超过 {@link CLUSTER_BAND_RATIO}
+ * 倍字号的目标进入同一组。分组只由几何决定，不接受模型坐标。
  * @param targets - 待放置目标。
  * @returns 按首成员 y 顺序排列的组。
  */
 function clusterTargets(targets: readonly LeaderTarget[]): readonly (readonly LeaderTarget[])[] {
-  if (targets.some(target => target.clusterId !== undefined)) {
-    const groups = new Map<string, LeaderTarget[]>()
-    for (const target of targets) {
-      const key = target.clusterId ?? `#${target.groupId}`
-      const bucket = groups.get(key)
-      if (bucket === undefined) groups.set(key, [target])
-      else bucket.push(target)
-    }
-    return [...groups.values()]
-  }
   const sorted = [...targets].sort((a, b) => {
     const delta = outlineCenter(a.outline).y - outlineCenter(b.outline).y
     // 固定 locale：默认 locale 随环境变化会改变槽位顺序与输出字节。
@@ -913,9 +900,6 @@ function assertUniqueGroups(targets: readonly LeaderTarget[]): void {
   for (const target of targets) {
     if (target.groupId === '') {
       throw new LeaderSolveError('empty-group', '引线目标的 groupId 不能为空')
-    }
-    if (target.clusterId === '') {
-      throw new LeaderSolveError('empty-cluster', '引线目标的 clusterId 不能为空')
     }
     if (seen.has(target.groupId)) {
       throw new LeaderSolveError('duplicate-group', `引线目标的 groupId 重复：${target.groupId}`)

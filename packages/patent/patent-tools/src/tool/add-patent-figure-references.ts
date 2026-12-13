@@ -19,10 +19,10 @@ import { annotateSvgWithLeaderLines } from '../figure/leader-line.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-store.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
-import { resolveDrawingStyle } from '../figure/style.ts'
-import type { ResolvedStyle } from '../figure/drawing-style.ts'
+import { resolveOfficeLeaderStyle, StyleError } from '../figure/style.ts'
+import { styleErrorToolError } from '../figure/style-io.ts'
+import type { DrawingStyle } from '../figure/drawing-style.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
-import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { registerFigureNumerals } from './figure-output.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
@@ -51,8 +51,10 @@ export type AddPatentFigureReferencesDeps = {
   leaderGeometry?: LeaderGeometry
   /** 平台字体解析（含 CJK 时选平台字体），默认 Helvetica；用于引线标号的 `font-family`。 */
   resolveFont?: (labels: readonly string[]) => string
-  /** 体例解析；缺省用内置基线。手动标注工具没有案件上下文，按内置 `software.flow` 取引线策略。 */
-  resolveStyle?: (request: { office: TargetOffice; typeId: DrawingTypeId }) => Promise<ResolvedStyle>
+  /** 目标法域（Config.figureTargetOffice）；缺省 `cnipa`。 */
+  targetOffice?: TargetOffice
+  /** 所级引线策略解析；缺省用内置基线。 */
+  resolveLeaderStyle?: (office: TargetOffice) => Promise<DrawingStyle['leader']>
 }
 
 /** 输入：SVG 路径 + 参考标号表。 */
@@ -156,16 +158,15 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
       const { absolutePath: absPath, svg } = await readSvgInput(args.svg_path, cwd, 'add_patent_figure_references')
       const tableWarnings: string[] = []
       const references = await resolveReferences(args, deps, tableWarnings)
-      let result
+      let result: { svg: string; warnings: string[]; matchedReferences: number }
       try {
-        // 手动标注工具没有案件体例；折线与基准线策略按内置或部署解析的体例读取。
-        const request = { office: 'cnipa' as const, typeId: 'software.flow' as const }
-        let resolved: ResolvedStyle
-        if (deps.resolveStyle === undefined) resolved = resolveDrawingStyle(request)
-        else resolved = await deps.resolveStyle(request)
-        const leaderStyle = resolved.style.leader
-        result = args.leader_lines === true
-          ? annotateSvgWithLeaderLines(svg, references, {
+        if (args.leader_lines === true) {
+          // 只有引线模式需要体例；内嵌模式不读部署体例，也不因体例损坏而失败。
+          const office = deps.targetOffice ?? 'cnipa'
+          const leaderStyle = deps.resolveLeaderStyle === undefined
+            ? resolveOfficeLeaderStyle({ office })
+            : await deps.resolveLeaderStyle(office)
+          result = annotateSvgWithLeaderLines(svg, references, {
             ...(deps.leaderClearanceMm === undefined ? {} : { clearanceMm: deps.leaderClearanceMm }),
             ...(deps.leaderLabelGapMm === undefined ? {} : { labelGapMm: deps.leaderLabelGapMm }),
             ...(deps.leaderPushStepMm === undefined ? {} : { pushStepMm: deps.leaderPushStepMm }),
@@ -175,14 +176,15 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
             baseline: leaderStyle.baseline,
             fontFamily: (deps.resolveFont ?? ((): string => 'Helvetica'))(references.map(reference => reference.label)),
           })
-          : annotateSvg(svg, references)
+        } else {
+          result = annotateSvg(svg, references)
+        }
       } catch (error) {
-        /* v8 ignore start -- annotateSvg only throws SvgAnnotateError; the rethrow keeps unknown failures loud */
+        if (error instanceof StyleError) throw styleErrorToolError(error, 'add_patent_figure_references')
         if (error instanceof SvgAnnotateError) {
           throw new PatentToolError('invalid_tool_input', `SVG 标注被拒：${error.message}`, { tool: 'add_patent_figure_references' })
         }
         throw error
-        /* v8 ignore stop */
       }
       const dir = resolve(absPath, '..')
       const base = args.output_filename ?? `${baseName(absPath)}_annotated`

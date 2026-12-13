@@ -26,7 +26,7 @@ import { allocateNumerals, DEFAULT_FIGURE_NUMERALS_RELATIVE_PATH, figureNumeralS
 import { createTwoStepAnalysisEngine } from './figure/analysis-engine.ts'
 import { resolveImageInputModalities } from './figure/image-capability.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from './figure/graphviz-renderer.ts'
-import { resolveConfiguredPaperGapMinMm, resolveToolFigureStyle } from './figure/style-io.ts'
+import { resolveConfiguredLeaderStyle, resolveConfiguredPaperGapMinMm, resolveToolFigureStyle } from './figure/style-io.ts'
 import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, outlineSvgText } from './figure/inkscape-renderer.ts'
 import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
@@ -773,12 +773,12 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
     resolveFont: labels => resolveDotFont(wiring.config, labels),
-    resolveStyle: request => resolveToolFigureStyle({
+    targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
+    resolveLeaderStyle: office => resolveConfiguredLeaderStyle({
       config: wiring.config,
       workspaceRoot: wiring.workspaceRoot,
-      office: request.office,
-      typeId: request.typeId,
-    }, 'add_patent_figure_references'),
+      office,
+    }),
     ...defined('leaderClearanceMm', wiring.config.figureLeaderClearanceMm),
     ...defined('leaderLabelGapMm', wiring.config.figureLeaderLabelGapMm),
     ...defined('leaderPushStepMm', wiring.config.figureLeaderPushStepMm),

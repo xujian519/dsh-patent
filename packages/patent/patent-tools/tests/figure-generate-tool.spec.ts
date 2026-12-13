@@ -12,7 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { GraphvizRenderOutcome, GraphvizRenderSpec } from '../src/figure/graphviz-renderer.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
-import { resolveDrawingStyle } from '../src/figure/style.ts'
+import { resolveDrawingStyle, StyleError } from '../src/figure/style.ts'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
 import { createAddPatentFigureReferencesTool } from '../src/tool/add-patent-figure-references.ts'
 import { createSearchPatentFigureTool } from '../src/tool/search-patent-figure.ts'
@@ -746,9 +746,10 @@ describe('add_patent_figure_references tool', () => {
     const base = resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' })
     const tool = createAddPatentFigureReferencesTool({
       cwd: dir,
-      resolveStyle: async (request) => {
-        requested = request
-        return { ...base, style: { ...base.style, leader: { ...base.style.leader, bend: 'single' } } }
+      targetOffice: 'uspto',
+      resolveLeaderStyle: async (office) => {
+        requested = office
+        return { ...base.style.leader, bend: 'single' }
       },
     })
     const ctx = await ctxWith(tool)
@@ -759,8 +760,129 @@ describe('add_patent_figure_references tool', () => {
         leader_lines: true,
       }, 'a-style')
       expect(result.isError).toBe(false)
-      expect(requested).toEqual({ office: 'cnipa', typeId: 'software.flow' })
+      expect(requested).toBe('uspto')
       expect(readFileSync(join(dir, 'graph_annotated.svg'), 'utf8')).toContain('data-dsh-leader-part="point"')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('内嵌模式不解析体例，体例损坏不影响标注', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'graph.svg'), [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g id="node1" class="node"><title>a</title><polygon points="10,10 10,50 110,50 110,10"/><text text-anchor="middle" x="60" y="34">Input Sensor</text></g>',
+      '</svg>',
+    ].join('\n'))
+    let called = false
+    const tool = createAddPatentFigureReferencesTool({
+      cwd: dir,
+      resolveLeaderStyle: async () => {
+        called = true
+        return resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' }).style.leader
+      },
+    })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'add_patent_figure_references', {
+        svg_path: 'graph.svg',
+        references: [{ label: 'Input Sensor', numeral: '20' }],
+      }, 'a-inline')
+      expect(result.isError).toBe(false)
+      expect(called).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('体例解析失败映射为带工具名的 invalid_tool_input', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'graph.svg'), [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g id="node1" class="node"><title>a</title><polygon points="10,10 10,50 110,50 110,10"/><text text-anchor="middle" x="60" y="34">Input Sensor</text></g>',
+      '</svg>',
+    ].join('\n'))
+    const tool = createAddPatentFigureReferencesTool({
+      cwd: dir,
+      resolveLeaderStyle: async () => {
+        throw new StyleError('style_unknown_field', 'cnipa.yml', 'bogusField', '未知字段')
+      },
+    })
+    try {
+      await expect(tool.execute({
+        svg_path: 'graph.svg',
+        references: [{ label: 'Input Sensor', numeral: '20' }],
+        leader_lines: true,
+      }, exec)).rejects.toMatchObject({
+        name: 'PatentToolError',
+        code: 'invalid_tool_input',
+        details: { tool: 'add_patent_figure_references' },
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('体例解析的非体例错误原样穿透', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'graph.svg'), [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g id="node1" class="node"><title>a</title><polygon points="10,10 10,50 110,50 110,10"/><text text-anchor="middle" x="60" y="34">Input Sensor</text></g>',
+      '</svg>',
+    ].join('\n'))
+    const boom = new Error('解析器内部炸了')
+    const tool = createAddPatentFigureReferencesTool({
+      cwd: dir,
+      resolveLeaderStyle: async () => {
+        throw boom
+      },
+    })
+    try {
+      await expect(tool.execute({
+        svg_path: 'graph.svg',
+        references: [{ label: 'Input Sensor', numeral: '20' }],
+        leader_lines: true,
+      }, exec)).rejects.toBe(boom)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('生成工具把体例的折线策略应用到引线标注', async () => {
+    const dir = tempDir()
+    const outDir = join(dir, 'figs')
+    const rendered = [
+      '<svg width="300pt" height="200pt" viewBox="0 0 300 200" xmlns="http://www.w3.org/2000/svg">',
+      '<g id="node-a" class="node"><title>a</title><polygon points="30,40 30,60 70,60 70,40" fill="none" stroke="black"/><text text-anchor="middle" x="50" y="52" font-size="10">A</text></g>',
+      '</svg>',
+    ].join('\n')
+    const render = async (spec: GraphvizRenderSpec): Promise<GraphvizRenderOutcome> => {
+      const out = join(spec.outputDir, `${spec.filename}.${spec.format}`)
+      writeFileSync(out, rendered)
+      return { ok: true, path: out }
+    }
+    const base = resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' })
+    const tool = createGeneratePatentFigureTool({
+      render,
+      outputDir: outDir,
+      cwd: dir,
+      resolveStyle: async () => ({
+        ...base,
+        style: { ...base.style, leader: { ...base.style.leader, bend: 'single' } },
+      }),
+    })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'generate_patent_figure', {
+        figure_type: 'block_diagram',
+        blocks: [{ id: 'a', label: 'A' }],
+        connections: [],
+        leader_lines: true,
+        format: 'svg',
+      }, 'gen-leader')
+      expect(result.isError).toBe(false)
+      const output = readFileSync((valueOf(result) as { absolutePath: string }).absolutePath, 'utf8')
+      expect(output).toContain('data-dsh-leader-part="point"')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

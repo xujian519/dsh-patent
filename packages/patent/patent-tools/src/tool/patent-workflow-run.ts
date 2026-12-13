@@ -62,6 +62,7 @@ import {
 import { PatentToolError } from '../error.ts'
 import { LiveApprovalGateHandler, type ApprovalFace } from './internal/approval-gate.ts'
 import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
 import {
   buildWorkflowProvider,
@@ -152,6 +153,8 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   chartTargets?: JsonValue[] | string
   /** Max prior-art search results (default 5). */
   maxResults?: number
+  /** Claim-count ceiling from the drafting instruction; the claim chain renders within it and overruns fail the draft. */
+  maxClaims?: number
   /**
    * Existing prior-art evidence entries as a JSON array. Entries may carry
    * `publicationDate` (the prior-art cutoff input), `a24Exception`
@@ -275,6 +278,8 @@ export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
   searchCoverage?: SearchCoverageOptions
   /** Working directory (default process.cwd()). */
   cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
   /** Deployment's `workbenchCaseRoot`; confines the case id to a single directory name when set. */
   workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
@@ -346,7 +351,7 @@ const DESCRIPTION = [
   'Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them.',
   'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
   'Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
-  'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Requires a model port.',
+  'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port.',
   'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
@@ -509,7 +514,6 @@ const ADMISSIBILITY_PARAMETERS = {
  */
 export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): ToolDefinition {
   const manifests = new Map(builtinPatentManifests.map(manifest => [manifest.id, manifest]))
-  const cwd = deps.cwd ?? process.cwd()
 
   return defineTool({
     name: 'patent_workflow_run',
@@ -574,6 +578,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         description: 'claim-chart target objects (default empty).',
       },
       maxResults: { type: 'number', description: 'Max prior-art search results (default 5).' },
+      maxClaims: { type: 'integer', description: 'Claim-count ceiling from the drafting instruction (optional). claim-strategy builds the dependent tree within it; a rendered draft that still exceeds it fails with claim-count instead of silently dropping claims.' },
       priorArt: {
         ...OBJECT_ARRAY_PARAMETER,
         description: 'Existing prior-art evidence entries as an array. citation-check grounds citations against these; prior-art-filter reads publicationDate (yyyy-MM-dd), a24Exception (A24.1–A24.4), and a24DisclosureSource (applicant|derived-from-applicant|unauthorized-disclosure) when the entries reach its stage, and measures the grace period from the earliest priorityDate.' },
@@ -647,8 +652,8 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       },
       render: (_args, value) => [{ type: 'text', text: renderWorkflowRun(value) }],
     },
-    async execute(args, exec) {
-      const input = args
+    async execute(input, exec) {
+      const cwd = await callCwd(deps, exec)
       if (input.resumePaused === true) {
         if (input.graph !== undefined) {
           throw new PatentToolError(
@@ -1392,6 +1397,7 @@ function buildRunContext(
     ...(filingDate !== undefined ? { filingDate } : {}),
     ...(priorityDate !== undefined ? { priorityDate } : {}),
     ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
+    ...(input.maxClaims !== undefined ? { maxClaims: positiveInteger(input.maxClaims, 'maxClaims') } : {}),
     ...(searchCoverage?.maxSearchRounds !== undefined
       ? { maxSearchRounds: searchCoverage.maxSearchRounds }
       : {}),

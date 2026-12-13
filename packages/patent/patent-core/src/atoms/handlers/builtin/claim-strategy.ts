@@ -19,8 +19,6 @@
  * `review_gate` 人工复核。
  */
 
-import { escapeRegExp } from '@deepseek-ai/dsh-value'
-
 import { type AnchorRange, type AnchorReason, locateQuote } from '../../../anchor/index.ts'
 import { normalizeClaimSubject } from '../../../claim-draft/index.ts'
 import { resolveInventionTitle } from '../../../disclosure-text.ts'
@@ -39,6 +37,7 @@ import { dataBlock, withStageWritingSkills } from '../../../prompt-hygiene.ts'
 import { readAtomTunables } from '../../tunables.ts'
 import { callLlm, degraded, requireLlm } from './llm.ts'
 import { isTechDomain, readClaimNumber, readParent } from './claim-json.ts'
+import { resolvePriorArtReference } from './claim-strategy-prior-art.ts'
 import { isRecord, readStateText } from './state-keys.ts'
 
 /** 可选特征在从权中的用途；`fallback` 为未写用途时的缺省。 */
@@ -103,6 +102,11 @@ export type ClaimStrategy = {
   /** 该编号对应的文献标题/描述；无匹配时与编号相同或为空。 */
   prior_art_text: string
   /**
+   * 模型用自然语言表示"没有单篇覆盖"时的原话；已按 `prior_art_ref = null` 处理，
+   * 报告据此说明归一化，不把它写进权利要求前序。
+   */
+  prior_art_normalized?: string
+  /**
    * 多保护客体分组。存在时顶层的 essential/optional/tree 镜像第一组，
    * 供只读单组的消费者继续工作；撰写按组生成独立权利要求。
    */
@@ -154,7 +158,7 @@ export const claimStrategyAtom: Atom = {
     'invention_title',
     'confirmed_features',
   ],
-  outputSchema: ['claim_strategy', 'claim_strategy_report'],
+  outputSchema: ['claim_strategy', 'claim_strategy_report', 'resolved_tech_domain'],
   usesModel: true,
 }
 
@@ -178,9 +182,6 @@ const FEATURE_KINDS: readonly ClaimFeatureKind[] = ['fallback', 'preferred', 'ra
 function isFeatureKind(value: unknown): value is ClaimFeatureKind {
   return typeof value === 'string' && FEATURE_KINDS.includes(value as ClaimFeatureKind)
 }
-
-/** D 类文献编号（如 `D1`）；其余文献号按普通子串比对。 */
-const D_REFERENCE = /^D\d+$/i
 
 /** 单条特征的 JSON Schema；可选特征的 kind 由解析阶段校验。 */
 const FEATURE_ITEM_SCHEMA = {
@@ -249,20 +250,6 @@ const CLAIM_STRATEGY_SCHEMA = {
   },
   required: ['prior_art_ref'],
 } as const
-
-/**
- * 判断编号是否在文本中被点名；D 类编号要求词边界，避免 `D1` 命中 `D10`。
- * @param text - 检索文本。
- * @param reference - 待查编号。
- * @returns 是否出现。
- */
-function mentionsReference(text: string, reference: string): boolean {
-  const needle = reference.trim()
-  if (D_REFERENCE.test(needle)) {
-    return new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(needle)}(?![0-9])`, 'i').test(text)
-  }
-  return text.toLowerCase().includes(needle.toLowerCase())
-}
 
 /**
  * 读取发明名称：显式标题优先，其次原文首行。
@@ -505,6 +492,7 @@ function buildStrategy(
       dependent_tree: nodes,
       prior_art_ref: prior.ref,
       prior_art_text: prior.text,
+      ...(prior.normalizedFrom === undefined ? {} : { prior_art_normalized: prior.normalizedFrom }),
       ...(subjectGroups === undefined ? {} : { subject_groups: subjectGroups }),
     },
   }
@@ -584,49 +572,6 @@ function validateTreeNodes(nodes: readonly ClaimStrategyNode[], optionalIds: Rea
 }
 
 /**
- * 解析并复核最接近现有技术编号。
- * @param raw - 策略对象。
- * @param novelty - 新颖性结论。
- * @param priorArt - 已过滤文献。
- * @returns 编号与描述，或失败原因。
- */
-function resolvePriorArtReference(
-  raw: Record<string, unknown>,
-  novelty: string,
-  priorArt: unknown[],
-): { ok: true; ref: string | null; text: string } | { ok: false; reason: string } {
-  const priorArtValue = raw['prior_art_ref']
-  if (priorArtValue !== null && priorArtValue !== undefined && typeof priorArtValue !== 'string') {
-    return { ok: false, reason: 'prior_art_ref 既不是字符串也不是 null' }
-  }
-  const priorArtRef = typeof priorArtValue === 'string' ? priorArtValue.trim() : ''
-  const priorArtText = JSON.stringify(priorArt)
-  if (priorArtRef.length > 0 && !mentionsReference(novelty, priorArtRef) && !mentionsReference(priorArtText, priorArtRef)) {
-    return {
-      ok: false,
-      reason: `prior_art_ref ${priorArtRef} 不在 novelty_conclusion 或已过滤文献中：不得编造文献编号`,
-    }
-  }
-  if (priorArtRef.length === 0) return { ok: true, ref: null, text: '' }
-  return { ok: true, ref: priorArtRef, text: resolvePriorArtText(priorArtRef, priorArt) }
-}
-
-/**
- * 找到编号对应的文献描述，供独立权利要求前序部分引用。
- * @param reference - 文献编号。
- * @param priorArt - 已过滤文献数组。
- * @returns 命中条目的标题；未命中时返回编号本身。
- */
-function resolvePriorArtText(reference: string, priorArt: unknown[]): string {
-  for (const entry of priorArt) {
-    if (!isRecord(entry)) continue
-    const title = readJsonString(entry['title'])
-    if (title !== undefined && mentionsReference(title, reference)) return title
-  }
-  return reference
-}
-
-/**
  * 读取调用方注入的 `confirmed_features`。
  * @param value - 状态值；对象或 JSON 字符串。
  * @returns 解析后的对象，或失败原因；未注入时返回 undefined。
@@ -688,6 +633,9 @@ export function renderClaimStrategyReport(
       lines.push(`- 权利要求${String(node.number)} → 引用${parents}（${node.feature_id}）`)
     }
   }
+  if (strategy.prior_art_normalized !== undefined) {
+    lines.push(`现有技术编号：模型输出「${strategy.prior_art_normalized}」，按未点名处理（null）。`)
+  }
   lines.push(strategy.prior_art_ref === null
     ? '最接近现有技术：未点名（prior_art_ref = null）'
     : `最接近现有技术：${strategy.prior_art_ref}`)
@@ -720,6 +668,8 @@ export class ClaimStrategyHandler implements StageHandler {
     const novelty = getStateString(state, 'novelty_conclusion')
     const priorArt = getStateArray(state, 'prior_art')
     const name = resolveInventionName(state, source)
+    const maxClaims = state['max_claims']
+    const maxClaimCount = typeof maxClaims === 'number' && Number.isInteger(maxClaims) && maxClaims > 0 ? maxClaims : undefined
     const domain = getStateString(state, 'tech_domain')
     const confirmed = readConfirmed(state['confirmed_features'])
     if (typeof confirmed === 'string') return degraded('claim-strategy', confirmed)
@@ -749,6 +699,9 @@ export class ClaimStrategyHandler implements StageHandler {
         '- essential_features 与 optional_features 的每一项都是对象，必须含 id（如 F1、F2，全表唯一）、text、anchor；可选特征另加 kind（fallback/preferred/range 之一）；',
         '- dependent_tree 的每一项都是对象，必须含 number（从权序号，整数，2 起连续）、parent（被引用的权项号，或表示择一引用的数组）、feature_id；',
         '- dependent_tree 的 feature_id 必须引用上面给出的 id，不得引用 PFIE 编号或数组序号；',
+        ...(maxClaimCount === undefined
+          ? []
+          : [`- 本次撰写指令的权项上限为 ${maxClaimCount} 项：dependent_tree 至多 ${maxClaimCount - 1} 项从权；优先保留与独立权利要求有结构关系的从权，其余特征不列或写入 notes。`]),
         '- PFIE 条目带 parentId 时表示它是该上位条目的下位拆解：独权的必要特征必须覆盖每一个顶层条目（无 parentId）的问题与发明认知；下位条目的特征进可选特征（kind 取 fallback 或 preferred），其从权项挂在承接该上位条目特征的那一项下；',
         '- 出现两个以上顶层条目时，先判断它们是否共享同一特定技术特征（第31条第1款）：共享则写一个独权并把各顶层特征归入必要特征，不共享则只为主构思写独权，其余在 notes 里说明应分案；',
         '- anchor 必须逐字摘录技术交底书原文，用于程序复核；摘录不得改写、拼接或转述；',
@@ -788,6 +741,10 @@ export class ClaimStrategyHandler implements StageHandler {
     return {
       claim_strategy: JSON.stringify(built.strategy),
       claim_strategy_report: renderClaimStrategyReport(built.strategy, readHierarchyReading(state)),
+      // 本阶段已按必要特征解析过领域；下游（说明书、A26.3/A26.4 核验）读同一结论，
+      // 不再拿整段交底文本重判。用独立键，避免与调用方输入的 `tech_domain` 同名——
+      // 同名输出会在阶段回退清理时先删掉输入。
+      resolved_tech_domain: built.strategy.tech_domain,
     }
   }
 }

@@ -10,7 +10,7 @@
  * cover the first, plus the fixtures that prove each detector fires.
  */
 import { describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -39,14 +39,14 @@ const signal = new AbortController().signal
 let calls = 0
 
 /** Run one tool call against a registry holding only this tool. */
-async function run(caseDir: string, args: Record<string, unknown>) {
+async function run(caseDir: string, args: Record<string, unknown>, resolveCwd?: () => Promise<string>) {
   const ctx = new Context()
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  ctx.tools.register(createMatterLogAppendTool())
+  ctx.tools.register(createMatterLogAppendTool(resolveCwd === undefined ? {} : { resolveCwd }))
   return executeToolFixture(ctx, {
     signal,
     callId: ToolCallId(`matter-${String(calls++)}`),
@@ -231,6 +231,26 @@ describe('matter_log_append', () => {
       expect(parseMatterEntries(afterSecond)).toHaveLength(2)
     } finally {
       await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves a relative case_dir against the session working directory', async () => {
+    const session = await mkdtemp(join(tmpdir(), 'dsh-matter-session-'))
+    const relative = '2026-UM-006_有机肥发酵尾气冷凝回收装置'
+    const dir = join(session, relative)
+    await mkdir(join(dir, '04-撰写'), { recursive: true })
+    await writeFile(join(dir, '04-撰写', '权利要求书_v1.md'), 'x', 'utf8')
+    try {
+      const created = await run(relative, {
+        action: '建案',
+        artifacts: ['04-撰写/权利要求书_v1.md'],
+        changes: '建案，权项首版。',
+      }, async () => session)
+      expect(created.isError).toBe(false)
+      const log = await readFile(join(dir, MATTER_LOG_FILE), 'utf8')
+      expect(log).toContain('04-撰写/权利要求书_v1.md')
+    } finally {
+      await rm(session, { recursive: true, force: true })
     }
   })
 

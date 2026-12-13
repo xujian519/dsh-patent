@@ -27,11 +27,14 @@ import { parseDrawingSvg } from '../figure/submission-page.ts'
 import { buildAbstractFigure, buildFigureSheet } from '../figure/submission-sheet.ts'
 import type { SheetFigureInput } from '../figure/submission-sheet.ts'
 import { readSvgInput } from './internal/svg-input.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
 /** 依赖注入：部署默认法域/输出目录、导出端口与摘要附图的字高下限。 */
 export type AssemblePatentFiguresDeps = {
   /** 工作目录基准，默认 `process.cwd()`。 */
   cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: ToolCwdResolver
   /** 未传 `target_office` 时的部署默认法域，默认 `cnipa`。 */
   defaultOffice?: TargetOffice
   /** 未传 `output_dir` 时的部署默认输出目录；仍缺省时写到工作目录。 */
@@ -247,7 +250,10 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
-    execute: (args, exec) => runAssemble(args, exec, deps),
+    execute: async (args, exec) => {
+      const cwd = await callCwd(deps, exec)
+      return runAssemble(args, exec, { ...deps, cwd })
+    },
   })
 }
 
@@ -262,9 +268,9 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
 async function runAssemble(
   args: AssemblePatentFiguresInput,
   exec: { signal: AbortSignal },
-  deps: AssemblePatentFiguresDeps,
+  deps: AssemblePatentFiguresDeps & { readonly cwd: string },
 ): Promise<AssemblePatentFiguresOutput> {
-  const cwd = deps.cwd ?? process.cwd()
+  const cwd = deps.cwd
   const office = args.target_office ?? deps.defaultOffice ?? 'cnipa'
   const profile = officeProfile(office)
   const paperGapMinMm = deps.resolvePaperGapMinMm === undefined ? undefined : await deps.resolvePaperGapMinMm(office)

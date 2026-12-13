@@ -38,6 +38,7 @@ import type { FigureIndexEntry } from '../figure/index-store.ts'
 import { COMPONENT_SCHEMA, FIGURE_COMPONENT_KINDS } from './internal/figure-schemas.ts'
 import type { FigureComponentKind } from './internal/figure-schemas.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
 /** 附图类型（PatentVision 分类 + 专利实务常见图型）。 */
 export const FIGURE_TYPES = [
@@ -183,6 +184,8 @@ export type AnalyzePatentFigureDeps = {
   saveImage?: (input: SaveImageAttachment) => Promise<ImageAttachmentRef>
   /** Working directory used to resolve a relative image_path. */
   cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
   /** 工作区根；给出时图片路径必须留在其中，相对路径也按它解析。 */
   workspaceRoot?: string
   /** 附图图片大小上限（字节）；缺省 20 MiB。 */
@@ -673,7 +676,8 @@ export function createAnalyzePatentFigureTool(deps: AnalyzePatentFigureDeps): To
           { tool: 'analyze_patent_figure' },
         )
       }
-      const root = deps.workspaceRoot ?? deps.cwd ?? process.cwd()
+      const cwd = await callCwd(deps, exec)
+      const root = deps.workspaceRoot ?? cwd
       const mediaType = figureMediaType(args.image_path)
       // 图片路径来自模型：绝对路径与 `..` 都不能把读取带到工作区之外。
       const absPath = resolveConfinedPath(args.image_path, root, 'image_path', message => new PatentToolError(

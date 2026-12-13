@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DraftedClaim, PipelineState, StageProvider } from '@deepseek-ai/dsh-patent-core'
-import { validateClaims } from '@deepseek-ai/dsh-patent-core'
+import { resolveDomain, validateClaims } from '@deepseek-ai/dsh-patent-core'
 import { DraftClaimsHandler } from '../src/atoms/handlers/builtin/draft.ts'
 
 /** 一份可渲染的策略表 JSON。 */
@@ -65,6 +65,14 @@ describe('DraftClaimsHandler', () => {
     expect(String(out.review_context)).toContain('【权利要求草稿】')
     expect(String(out.draft_claims_result)).toContain('"specialist":"skipped"')
     expect(String(out.draft_claims_result)).toContain('"specialist_reason":"未配置 LLM，保留确定性从权"')
+  })
+
+  it('名称自带「一种」时不在权项模板里重复', async () => {
+    const out = await run(strategy({ invention_name: '一种灌溉装置' }))
+    const text = String(out.claims_draft)
+    expect(text).toMatch(/^1\. 一种灌溉装置，其特征在于，包括：控制模块。/)
+    expect(text).not.toContain('一种一种')
+    expect(text).toContain('2. 根据权利要求1所述的灌溉装置，其特征在于，还包括：图像采集模块。')
   })
 
   it('最接近现有技术编号写进独立权利要求前序部分', async () => {
@@ -459,5 +467,15 @@ describe('validateClaims: 多项从属的引用基础', () => {
       claim(4, 'dependent', 3),
     ])
     expect(violations).toEqual([])
+  })
+})
+
+describe('resolveDomain', () => {
+  it('keeps the earlier domain on a keyword-count tie', () => {
+    expect(resolveDomain(undefined, '装置', ['控制模块', '传感器'])).toBe('electrical')
+  })
+
+  it('falls back to general without a hint or keyword', () => {
+    expect(resolveDomain(undefined, '装置', ['连接关系'])).toBe('general')
   })
 })

@@ -193,9 +193,11 @@ const DOMAIN_STRUCT: Record<
 /** Domain keywords → auto-detected technical domain (shared with draft_specification). */
 export const DOMAIN_KEYWORDS: Array<{ domain: TechDomain; keywords: string[] }> = [
   { domain: 'chemical', keywords: ['组分', '化合物', '合成', '催化剂', '溶液', '材料组合物', '重量份'] },
-  { domain: 'software', keywords: ['步骤', '算法', '数据', '模块', '接口', '处理器执行', '电子设备'] },
   { domain: 'electrical', keywords: ['电路', '电源', '信号', '传感器', '控制器', '芯片', '电压'] },
   { domain: 'mechanical', keywords: ['壳体', '齿轮', '轴承', '支架', '轴', '弹簧', '连接件', '传动'] },
+  // “步骤/数据/接口/模块”在机械、化学文本里也会出现（例如接管接口、参数数据），
+  // 故放在最后：同分时非软件领域优先，命中次数仍决定结果。
+  { domain: 'software', keywords: ['步骤', '算法', '数据', '模块', '接口', '处理器执行', '电子设备'] },
 ]
 
 /** JSON Schema fragment for a dependent claim's cited parent(s). */
@@ -257,6 +259,16 @@ function normalizeClaimFeature(feature: string): string {
  * @param feature - the additional feature; trailing sentence periods are removed first.
  * @returns the claim sentence.
  */
+/**
+ * 权项模板里的发明名称：模板自带「一种」，名称已带前缀时先剥掉，避免「一种一种」。
+ * @param name - 调用方给出的发明名称。
+ * @returns 用于权项模板的名称；剥空时保留原名。
+ */
+function claimName(name: string): string {
+  const stripped = name.trim().replace(/^一种/u, '').trim()
+  return stripped === '' ? name.trim() : stripped
+}
+
 function dependentClaimText(name: string, parent: number | readonly number[], feature: string): string {
   const body = normalizeClaimFeature(feature)
   return `根据权利要求${renderParents(parent)}所述的${name}，其特征在于，还包括：${body}。`
@@ -302,10 +314,14 @@ function normalizePriorArt(priorArt: string): string {
 export function resolveDomain(hint: TechDomain | undefined, name: string, features: string[]): TechDomain {
   if (hint && hint !== 'general') return hint
   const haystack = `${name} ${features.join(' ')}`
+  let best: { domain: TechDomain; score: number } | undefined
   for (const entry of DOMAIN_KEYWORDS) {
-    if (entry.keywords.some(k => haystack.includes(k))) return entry.domain
+    const score = entry.keywords.reduce((sum, keyword) => sum + haystack.split(keyword).length - 1, 0)
+    if (score === 0) continue
+    // 同分保留表中先出现的领域；表序把泛词较多的 software 放在最后。
+    if (best === undefined || score > best.score) best = { domain: entry.domain, score }
   }
-  return 'general'
+  return best?.domain ?? 'general'
 }
 
 /**
@@ -404,6 +420,7 @@ export function claimCountViolations(count: number, maxClaims?: number): ClaimVi
  */
 export function draftClaims(input: DraftClaimsInput): DraftClaimsOutput {
   const name = input.invention_name.trim()
+  const templateName = claimName(name)
   const warnings: string[] = []
   if (name.length > 25) warnings.push(`发明名称 ${name.length} 字，超过 25 字限制`)
   const groups = input.subject_groups
@@ -425,13 +442,13 @@ export function draftClaims(input: DraftClaimsInput): DraftClaimsOutput {
   if (tree !== undefined && tree.length > 0 && optional.length > 0) {
     throw new ClaimDraftError(CLAIM_SOURCE_EXCLUSIVE_MESSAGE)
   }
-  const independentText = buildIndependentClaim(name, domain, essential, input.prior_art?.trim() ?? '')
+  const independentText = buildIndependentClaim(templateName, domain, essential, input.prior_art?.trim() ?? '')
   const dependents: DraftedClaim[] = tree !== undefined && tree.length > 0
-    ? buildDependentTree(name, tree)
+    ? buildDependentTree(templateName, tree)
     : optional.map((feat, idx) => {
       const number = 2 + idx
       const refersTo = number - 1
-      return { number, type: 'dependent', refersTo, text: dependentClaimText(name, refersTo, feat) }
+      return { number, type: 'dependent', refersTo, text: dependentClaimText(templateName, refersTo, feat) }
     })
   const claims: DraftedClaim[] = [{ number: 1, type: 'independent', text: independentText }, ...dependents]
   const inferred = inferClaimSubjects(name)
@@ -486,14 +503,14 @@ function renderSubjectGroups(
   for (const [index, group] of groups.entries()) {
     // The template already prefixes 一种; strip it so a model-supplied name that
     // includes it does not render as 一种一种.
-    const claimName = group.claim_name.trim().replace(/^一种/u, '').trim()
-    if (claimName === '') throw new ClaimDraftError(`第 ${index + 1} 组权利要求缺少 claim_name`)
+    const groupName = claimName(group.claim_name)
+    if (groupName === '') throw new ClaimDraftError(`第 ${index + 1} 组权利要求缺少 claim_name`)
     const essential = group.technical_features.map(f => f.trim()).filter(Boolean)
     if (essential.length === 0) {
       warnings.push(`第 ${index + 1} 组（${group.subject}）未提供必要技术特征，独立权利要求无法生成完整技术方案`)
     }
     const start = claims.length + 1
-    claims.push({ number: start, type: 'independent', text: buildIndependentClaim(claimName, domain, essential, priorArt) })
+    claims.push({ number: start, type: 'independent', text: buildIndependentClaim(groupName, domain, essential, priorArt) })
     const optional = (group.optional_features ?? []).map(f => f.trim()).filter(Boolean)
     const tree = group.dependent_tree
     if (tree !== undefined && tree.length > 0 && optional.length > 0) {
@@ -509,7 +526,7 @@ function renderSubjectGroups(
           number,
           type: 'dependent',
           refersTo: parent,
-          text: dependentClaimText(claimName, parent, node.text),
+          text: dependentClaimText(groupName, parent, node.text),
           ...(node.feature_id !== undefined ? { featureId: node.feature_id } : {}),
         })
       }
@@ -518,7 +535,7 @@ function renderSubjectGroups(
     optional.forEach((feature, offset) => {
       const number = start + 1 + offset
       const parent = number - 1
-      claims.push({ number, type: 'dependent', refersTo: parent, text: dependentClaimText(claimName, parent, feature) })
+      claims.push({ number, type: 'dependent', refersTo: parent, text: dependentClaimText(groupName, parent, feature) })
     })
   }
   return claims

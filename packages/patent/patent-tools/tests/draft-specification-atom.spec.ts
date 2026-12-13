@@ -33,6 +33,27 @@ describe('DraftSpecificationHandler', () => {
     expect(Array.from(String(out.abstract)).length).toBeLessThanOrEqual(300)
   })
 
+  it('uses the resolved domain and the feature table instead of the full text', async () => {
+    const resolved = await run({
+      title: '一种检测装置',
+      resolved_tech_domain: 'mechanical',
+      source_text: '本实施例提供一种检测装置，包括壳体和弹簧；数据经接口传输。',
+      embodiments: ['本实施例提供一种检测装置，包括壳体和弹簧；数据经接口传输。'],
+      has_drawings: true,
+    })
+    expect(String(resolved.specification)).toContain('机械技术领域')
+
+    // 没有显式领域时，用特征表判断；整段技术方案里的“接口/数据”不应把机械装置判成软件。
+    const detected = await run({
+      title: '一种检测装置',
+      features: ['壳体', '弹簧'],
+      source_text: '本实施例提供一种检测装置，包括壳体和弹簧；数据经接口传输。',
+      embodiments: ['本实施例提供一种检测装置，包括壳体和弹簧；数据经接口传输。'],
+      has_drawings: true,
+    })
+    expect(String(detected.specification)).toContain('机械技术领域')
+  })
+
   it('derives the title from the first source line and falls back to the solution as the embodiment', async () => {
     const out = await run({
       text: '# 检测装置\n本实施例提供一种检测装置，包括壳体。',

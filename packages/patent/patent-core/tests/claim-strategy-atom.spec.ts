@@ -57,6 +57,8 @@ describe('ClaimStrategyHandler', () => {
     expect(strategy.dependent_tree).toEqual([{ number: 2, parent: 1, feature_id: 'F2' }])
     expect(String(out.claim_strategy_report)).toContain('权利要求2 → 引用1（F2）')
     expect(String(out.claim_strategy_report)).toContain('最接近现有技术：D1')
+    // 下游读独立键；它与策略表里的领域一致，且不与输入键同名。
+    expect(out.resolved_tech_domain).toBe('mechanical')
   })
 
   it('提示词点名每个特征项的字段,不只依赖响应 schema', async () => {
@@ -143,6 +145,28 @@ describe('ClaimStrategyHandler', () => {
     expect(String(badJson._error)).toMatch(/不是 JSON 对象/)
   })
 
+  it('把权项上限写进提示词，约束从权树规模', async () => {
+    let prompt = ''
+    const provider: StageProvider = {
+      callLLM: async (text) => {
+        prompt = text
+        return modelStrategy()
+      },
+    }
+    const out = await new ClaimStrategyHandler().execute({
+      state: {
+        source_text: SOURCE,
+        novelty_conclusion: NOVELTY,
+        prior_art: PRIOR_ART,
+        max_claims: 3,
+      },
+      provider,
+    })
+    expect(prompt).toContain('权项上限为 3 项')
+    expect(prompt).toContain('至多 2 项从权')
+    expect(out.resolved_tech_domain).toBeDefined()
+  })
+
   it('标题与领域：显式标题优先，过长首行退回技术方案，领域从状态读取', async () => {
     const titled = await run({
       title: '灌溉装置',
@@ -154,6 +178,7 @@ describe('ClaimStrategyHandler', () => {
     const titledStrategy = JSON.parse(String(titled.claim_strategy)) as Record<string, unknown>
     expect(titledStrategy.invention_name).toBe('灌溉装置')
     expect(titledStrategy.tech_domain).toBe('software')
+    expect(titled.resolved_tech_domain).toBe('software')
 
     const long = await run({
       source_text: '这是一个非常长的技术交底书首行标题用于测试退回兜底名称'.repeat(2),
@@ -266,6 +291,36 @@ describe('ClaimStrategyHandler', () => {
       { number: 4, parent: 3, feature_id: 'F2' },
       { number: 2, parent: 1, feature_id: 'F2' },
     ]), /引用了不存在的权 3/)
+  })
+
+  it('把「无单篇覆盖」按未点名处理，不降级整条链', async () => {
+    const out = await run({}, modelStrategy({ prior_art_ref: '无单篇覆盖' }))
+    expect(out._error).toBeUndefined()
+    const strategy = JSON.parse(String(out.claim_strategy)) as Record<string, unknown>
+    expect(strategy.prior_art_ref).toBeNull()
+    expect(strategy.prior_art_normalized).toBe('无单篇覆盖')
+    expect(String(out.claim_strategy_report)).toContain('按未点名处理（null）')
+  })
+
+  it('按构词识别其他无引用说法，同时保留以「无」开头的真实标题', async () => {
+    const absent = await run({}, modelStrategy({ prior_art_ref: '无任何单篇文献能够覆盖' }))
+    expect(absent._error).toBeUndefined()
+    const absentStrategy = JSON.parse(String(absent.claim_strategy)) as Record<string, unknown>
+    expect(absentStrategy['prior_art_ref']).toBeNull()
+    const titled = await run(
+      { novelty_conclusion: '最接近的现有技术为无线通信文献管理方法' },
+      modelStrategy({ prior_art_ref: '无线通信文献管理方法' }),
+    )
+    expect(titled._error).toBeUndefined()
+    const titledStrategy = JSON.parse(String(titled.claim_strategy)) as Record<string, unknown>
+    expect(titledStrategy['prior_art_ref']).toBe('无线通信文献管理方法')
+    const compound = await run(
+      { novelty_conclusion: '最接近的现有技术为无覆盖层导电膜' },
+      modelStrategy({ prior_art_ref: '无覆盖层导电膜' }),
+    )
+    expect(compound._error).toBeUndefined()
+    const compoundStrategy = JSON.parse(String(compound.claim_strategy)) as Record<string, unknown>
+    expect(compoundStrategy['prior_art_ref']).toBe('无覆盖层导电膜')
   })
 
   it('prior_art_ref 只接受结论或已过滤文献中出现的编号', async () => {

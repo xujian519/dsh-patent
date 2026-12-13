@@ -268,6 +268,7 @@ describe('memberPersona and memberWelcome', () => {
     const persona = memberPersona(makeTeam({ id: 'team1', members: [validMember] }), validMember, '.patent-teams')
     expect(persona).toContain('Blocked means report, not retry')
     expect(persona).toContain('Do not repeat a failing call')
+    expect(persona).toContain('call compress (when granted)')
     expect(persona).toContain('Self-check before you submit')
     expect(persona).toContain('patent_worker_validate')
   })

@@ -263,6 +263,19 @@ describe('caseKeyOfArguments', () => {
     expect(PatentRule.caseKeyOfArguments({ case_dir: '   ' })).toBeUndefined()
   })
 
+  it('maps a numbered case directory to its case number', () => {
+    // 工作台目录名是 `<案号>_<名称>`；成文用短案号、留档用目录名，两者必须同键。
+    expect(PatentRule.caseKeyOfArguments({ caseId: '2026-UM-006' })).toBe('2026-UM-006')
+    expect(PatentRule.caseKeyOfArguments({
+      case_dir: '/work/青岛金越隆机械有限公司/2026-UM-006_有机肥发酵尾气冷凝回收装置',
+    })).toBe('2026-UM-006')
+    expect(PatentRule.caseKeyOfArguments({ case_dir: '2026-UM-006_有机肥发酵尾气冷凝回收装置' }))
+      .toBe('2026-UM-006')
+    // 不带案号前缀的目录保持原样。
+    expect(PatentRule.caseKeyOfArguments({ case_dir: '/work/2026-UM-上布风装置' }))
+      .toBe('2026-UM-上布风装置')
+  })
+
   it('skips a non-string value and falls through to the next argument name', () => {
     expect(PatentRule.caseKeyOfArguments({ caseId: 42, case_id: 'B' })).toBe('B')
   })

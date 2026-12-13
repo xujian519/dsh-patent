@@ -698,9 +698,6 @@ flowchart TD
   pkg_host_frontend_static --> pkg_client_connection
   pkg_host_frontend_static --> pkg_host_webserver
   pkg_lsp --> pkg_llm
-  pkg_patent_core --> pkg_attachment
-  pkg_patent_core --> pkg_error
-  pkg_patent_core --> pkg_llm
   pkg_subprocess_local --> pkg_subprocess
   pkg_subprocess_local --> pkg_timeout
   pkg_remote_mock --> pkg_typert_protocol
@@ -723,12 +720,6 @@ flowchart TD
   pkg_exec_host_ssh --> pkg_llm
   pkg_exec_host_ssh --> pkg_subprocess
   pkg_skill_badge --> pkg_skill
-  pkg_patent_data --> pkg_patent_core
-  pkg_patent_data --> pkg_subprocess
-  pkg_patent_knowledge --> pkg_knowledge_core
-  pkg_patent_knowledge --> pkg_patent_core
-  pkg_patent_workflow --> pkg_patent_core
-  pkg_patent_workflow --> pkg_session
   pkg_sandbox --> pkg_error
   pkg_sandbox --> pkg_llm
   pkg_sandbox --> pkg_session
@@ -1330,21 +1321,15 @@ flowchart TD
   pkg_methodology --> pkg_error
   pkg_methodology --> pkg_system_prompt
   pkg_methodology --> pkg_tools
+  pkg_patent_core --> pkg_attachment
+  pkg_patent_core --> pkg_error
+  pkg_patent_core --> pkg_llm
+  pkg_patent_core --> pkg_tools
+  pkg_patent_core --> pkg_working_directory
   pkg_patent_deadline --> pkg_error
   pkg_patent_deadline --> pkg_tools
-  pkg_patent_document --> pkg_error
-  pkg_patent_document --> pkg_patent_core
-  pkg_patent_document --> pkg_subprocess
-  pkg_patent_document --> pkg_tools
-  pkg_patent_document --> pkg_working_directory
   pkg_patent_fees --> pkg_error
   pkg_patent_fees --> pkg_tools
-  pkg_patent_filing --> pkg_error
-  pkg_patent_filing --> pkg_home_paths
-  pkg_patent_filing --> pkg_patent_core
-  pkg_patent_filing --> pkg_subprocess
-  pkg_patent_filing --> pkg_tools
-  pkg_patent_filing --> pkg_util_values
   pkg_patent_law --> pkg_error
   pkg_patent_law --> pkg_tools
   pkg_tool_literature --> pkg_error
@@ -1518,11 +1503,23 @@ flowchart TD
   pkg_mcp_client --> pkg_system_prompt
   pkg_mcp_client --> pkg_timeout
   pkg_mcp_client --> pkg_tools
-  pkg_patent_rule --> pkg_llm
-  pkg_patent_rule --> pkg_patent_core
-  pkg_patent_rule --> pkg_patent_filing
-  pkg_patent_rule --> pkg_tools
-  pkg_patent_rule --> pkg_user_approval
+  pkg_patent_data --> pkg_patent_core
+  pkg_patent_data --> pkg_subprocess
+  pkg_patent_document --> pkg_error
+  pkg_patent_document --> pkg_patent_core
+  pkg_patent_document --> pkg_subprocess
+  pkg_patent_document --> pkg_tools
+  pkg_patent_document --> pkg_working_directory
+  pkg_patent_filing --> pkg_error
+  pkg_patent_filing --> pkg_home_paths
+  pkg_patent_filing --> pkg_patent_core
+  pkg_patent_filing --> pkg_subprocess
+  pkg_patent_filing --> pkg_tools
+  pkg_patent_filing --> pkg_util_values
+  pkg_patent_knowledge --> pkg_knowledge_core
+  pkg_patent_knowledge --> pkg_patent_core
+  pkg_patent_workflow --> pkg_patent_core
+  pkg_patent_workflow --> pkg_session
   pkg_agent_preset --> pkg_agent_preset_registry
   pkg_session_telemetry_otel --> pkg_anonymous_user_id
   pkg_session_telemetry_otel --> pkg_command_feedback
@@ -1718,21 +1715,11 @@ flowchart TD
   pkg_openviking --> pkg_skill
   pkg_openviking --> pkg_system_prompt
   pkg_openviking --> pkg_tools
-  pkg_patent_tools --> pkg_attachment
-  pkg_patent_tools --> pkg_error
-  pkg_patent_tools --> pkg_jobs
-  pkg_patent_tools --> pkg_llm
-  pkg_patent_tools --> pkg_patent_core
-  pkg_patent_tools --> pkg_patent_data
-  pkg_patent_tools --> pkg_patent_deadline
-  pkg_patent_tools --> pkg_patent_document
-  pkg_patent_tools --> pkg_patent_filing
-  pkg_patent_tools --> pkg_patent_knowledge
-  pkg_patent_tools --> pkg_patent_rule
-  pkg_patent_tools --> pkg_patent_workflow
-  pkg_patent_tools --> pkg_subprocess
-  pkg_patent_tools --> pkg_tools
-  pkg_patent_tools --> pkg_user_approval
+  pkg_patent_rule --> pkg_llm
+  pkg_patent_rule --> pkg_patent_core
+  pkg_patent_rule --> pkg_patent_filing
+  pkg_patent_rule --> pkg_tools
+  pkg_patent_rule --> pkg_user_approval
   pkg_goal_round_driver --> pkg_agent
   pkg_goal_round_driver --> pkg_goal
   pkg_goal_round_driver --> pkg_llm
@@ -1889,6 +1876,21 @@ flowchart TD
   pkg_patent_teams --> pkg_system_prompt
   pkg_patent_teams --> pkg_tools
   pkg_patent_teams --> pkg_user_approval
+  pkg_patent_tools --> pkg_attachment
+  pkg_patent_tools --> pkg_error
+  pkg_patent_tools --> pkg_jobs
+  pkg_patent_tools --> pkg_llm
+  pkg_patent_tools --> pkg_patent_core
+  pkg_patent_tools --> pkg_patent_data
+  pkg_patent_tools --> pkg_patent_deadline
+  pkg_patent_tools --> pkg_patent_document
+  pkg_patent_tools --> pkg_patent_filing
+  pkg_patent_tools --> pkg_patent_knowledge
+  pkg_patent_tools --> pkg_patent_rule
+  pkg_patent_tools --> pkg_patent_workflow
+  pkg_patent_tools --> pkg_subprocess
+  pkg_patent_tools --> pkg_tools
+  pkg_patent_tools --> pkg_user_approval
   pkg_sdk_protocol --> pkg_commands
   pkg_sdk_protocol --> pkg_llm
   pkg_sdk_protocol --> pkg_session
@@ -2259,7 +2261,6 @@ flowchart TD
 | [`host-authentication-token`](../packages/host/authentication-token) | `host` | [`client-connection`](../packages/client/connection), [`device-hub`](../packages/host/device-hub), [`host-webserver`](../packages/host/webserver) |
 | [`host-frontend-static`](../packages/host/frontend-static) | `host` | [`client-connection`](../packages/client/connection), [`host-webserver`](../packages/host/webserver) |
 | [`lsp`](../packages/lsp/lsp) | `lsp` | [`llm`](../packages/llm/llm) |
-| [`patent-core`](../packages/patent/patent-core) | `patent` | [`attachment`](../packages/attachment/attachment), [`error`](../packages/util/error), [`llm`](../packages/llm/llm) |
 | [`subprocess-local`](../packages/subprocess/subprocess-local) | `subprocess` | [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |
 | [`remote-mock`](../packages/test-support/remote-mock) | `test-support` | [`typert-protocol`](../packages/typert/protocol) |
 | [`session-data`](../packages/core/session-data) | `core` | [`session`](../packages/core/session) |
@@ -2271,9 +2272,6 @@ flowchart TD
 | [`exec-host-local`](../packages/experimental/exec-host-local) | `experimental` | [`exec-host`](../packages/experimental/exec-host), [`subprocess`](../packages/subprocess/subprocess) |
 | [`exec-host-ssh`](../packages/experimental/exec-host-ssh) | `experimental` | [`exec-host`](../packages/experimental/exec-host), [`llm`](../packages/llm/llm), [`subprocess`](../packages/subprocess/subprocess) |
 | [`skill-badge`](../packages/experimental/skill-badge) | `experimental` | [`skill`](../packages/skill/skill) |
-| [`patent-data`](../packages/patent/patent-data) | `patent` | [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess) |
-| [`patent-knowledge`](../packages/patent/patent-knowledge) | `patent` | [`knowledge-core`](../packages/law/knowledge-core), [`patent-core`](../packages/patent/patent-core) |
-| [`patent-workflow`](../packages/patent/patent-workflow) | `patent` | [`patent-core`](../packages/patent/patent-core), [`session`](../packages/core/session) |
 | [`sandbox`](../packages/sandbox/sandbox) | `sandbox` | [`error`](../packages/util/error), [`llm`](../packages/llm/llm), [`session`](../packages/core/session) |
 | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl) | `sandbox` | [`skill`](../packages/skill/skill), [`subprocess`](../packages/subprocess/subprocess) |
 | [`session-persistence`](../packages/session/session-persistence) | `session` | [`session`](../packages/core/session), [`timeout`](../packages/util/timeout) |
@@ -2419,10 +2417,9 @@ flowchart TD
 | [`tool-lsp`](../packages/lsp/tool-lsp) | `lsp` | [`llm`](../packages/llm/llm), [`lsp`](../packages/lsp/lsp), [`system-prompt`](../packages/core/system-prompt), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools), [`working-directory`](../packages/session/working-directory) |
 | [`mcp-resources`](../packages/mcp/mcp-resources) | `mcp` | [`llm`](../packages/llm/llm), [`scope`](../packages/core/scope), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
 | [`methodology`](../packages/patent/methodology) | `patent` | [`error`](../packages/util/error), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
+| [`patent-core`](../packages/patent/patent-core) | `patent` | [`attachment`](../packages/attachment/attachment), [`error`](../packages/util/error), [`llm`](../packages/llm/llm), [`tools`](../packages/core/tools), [`working-directory`](../packages/session/working-directory) |
 | [`patent-deadline`](../packages/patent/patent-deadline) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
-| [`patent-document`](../packages/patent/patent-document) | `patent` | [`error`](../packages/util/error), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`working-directory`](../packages/session/working-directory) |
 | [`patent-fees`](../packages/patent/patent-fees) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
-| [`patent-filing`](../packages/patent/patent-filing) | `patent` | [`error`](../packages/util/error), [`home-paths`](../packages/util/home-paths), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`util-values`](../packages/util/values) |
 | [`patent-law`](../packages/patent/patent-law) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`tool-literature`](../packages/patent/tool-literature) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`writing-patterns`](../packages/patent/writing-patterns) | `patent` | [`error`](../packages/util/error), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
@@ -2452,7 +2449,11 @@ flowchart TD
 | [`tool-cordis`](../packages/extensions/tool-cordis) | `extensions` | [`agent`](../packages/core/agent), [`cordis-host-runner`](../packages/extensions/cordis-host-runner), [`tools`](../packages/core/tools) |
 | [`host-plugin-inventory`](../packages/host/plugin-inventory) | `host` | [`agent-preset-registry`](../packages/preset/agent-preset-registry), [`brand`](../packages/util/brand), [`typert-protocol`](../packages/typert/protocol) |
 | [`mcp-client`](../packages/mcp/mcp-client) | `mcp` | [`agent`](../packages/core/agent), [`attachment`](../packages/attachment/attachment), [`authorization`](../packages/credentials/authorization), [`credentials`](../packages/credentials/credentials), [`error`](../packages/util/error), [`host-webserver`](../packages/host/webserver), [`llm`](../packages/llm/llm), [`mcp-resources`](../packages/mcp/mcp-resources), [`output-retention`](../packages/util/output-retention), [`scope`](../packages/core/scope), [`subprocess`](../packages/subprocess/subprocess), [`system-prompt`](../packages/core/system-prompt), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools) |
-| [`patent-rule`](../packages/patent/patent-rule) | `patent` | [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-filing`](../packages/patent/patent-filing), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
+| [`patent-data`](../packages/patent/patent-data) | `patent` | [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess) |
+| [`patent-document`](../packages/patent/patent-document) | `patent` | [`error`](../packages/util/error), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`working-directory`](../packages/session/working-directory) |
+| [`patent-filing`](../packages/patent/patent-filing) | `patent` | [`error`](../packages/util/error), [`home-paths`](../packages/util/home-paths), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`util-values`](../packages/util/values) |
+| [`patent-knowledge`](../packages/patent/patent-knowledge) | `patent` | [`knowledge-core`](../packages/law/knowledge-core), [`patent-core`](../packages/patent/patent-core) |
+| [`patent-workflow`](../packages/patent/patent-workflow) | `patent` | [`patent-core`](../packages/patent/patent-core), [`session`](../packages/core/session) |
 | [`agent-preset`](../packages/preset/agent-preset) | `preset` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) |
 | [`session-telemetry-otel`](../packages/session/session-telemetry-otel) | `session` | [`anonymous-user-id`](../packages/identity/anonymous-user-id), [`command-feedback`](../packages/feedback/command-feedback), [`llm`](../packages/llm/llm), [`message-feedback`](../packages/feedback/message-feedback), [`otel`](../packages/telemetry/otel), [`session`](../packages/core/session), [`session-store`](../packages/core/session-store), [`session-telemetry`](../packages/session/session-telemetry) |
 | [`tool-bash`](../packages/shell/tool-bash) | `shell` | [`agent`](../packages/core/agent), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`sandbox`](../packages/sandbox/sandbox), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`shell`](../packages/shell/shell), [`shell-env`](../packages/shell/shell-env), [`subprocess`](../packages/subprocess/subprocess), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval), [`working-directory`](../packages/session/working-directory) |
@@ -2480,7 +2481,7 @@ flowchart TD
 | [`webhook-github`](../packages/experimental/webhook-github) | `experimental` | [`credentials`](../packages/credentials/credentials), [`host-webserver`](../packages/host/webserver), [`session`](../packages/core/session), [`webhook`](../packages/experimental/webhook) |
 | [`mcp-manager`](../packages/mcp/mcp-manager) | `mcp` | [`credentials`](../packages/credentials/credentials), [`mcp-client`](../packages/mcp/mcp-client), [`tools`](../packages/core/tools), [`typert-protocol`](../packages/typert/protocol), [`util-values`](../packages/util/values) |
 | [`openviking`](../packages/memory/openviking) | `memory` | [`agent`](../packages/core/agent), [`commands`](../packages/interaction/commands), [`host-webserver`](../packages/host/webserver), [`llm`](../packages/llm/llm), [`mcp-client`](../packages/mcp/mcp-client), [`session`](../packages/core/session), [`settings`](../packages/settings/settings), [`skill`](../packages/skill/skill), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
-| [`patent-tools`](../packages/patent/patent-tools) | `patent` | [`attachment`](../packages/attachment/attachment), [`error`](../packages/util/error), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-data`](../packages/patent/patent-data), [`patent-deadline`](../packages/patent/patent-deadline), [`patent-document`](../packages/patent/patent-document), [`patent-filing`](../packages/patent/patent-filing), [`patent-knowledge`](../packages/patent/patent-knowledge), [`patent-rule`](../packages/patent/patent-rule), [`patent-workflow`](../packages/patent/patent-workflow), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
+| [`patent-rule`](../packages/patent/patent-rule) | `patent` | [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-filing`](../packages/patent/patent-filing), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
 | [`goal-round-driver`](../packages/goal/goal-round-driver) | `goal` | [`agent`](../packages/core/agent), [`goal`](../packages/goal/goal), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent) |
 | [`subagent-acp`](../packages/subagent/subagent-acp) | `subagent` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |
 | [`subagent-claude-code`](../packages/subagent/subagent-claude-code) | `subagent` | [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |
@@ -2507,6 +2508,7 @@ flowchart TD
 | [`creation-recommendations`](../packages/extensions/creation-recommendations) | `extensions` | [`llm`](../packages/llm/llm), [`plugin-manager`](../packages/boot/plugin-manager), [`session`](../packages/core/session), [`skill`](../packages/skill/skill), [`tools`](../packages/core/tools) |
 | [`plugin-recommendations`](../packages/extensions/plugin-recommendations) | `extensions` | [`app-boot`](../packages/boot/app-boot), [`llm`](../packages/llm/llm), [`plugin-manager`](../packages/boot/plugin-manager), [`skill`](../packages/skill/skill), [`typert-protocol`](../packages/typert/protocol) |
 | [`patent-teams`](../packages/patent/patent-teams) | `patent` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-rule`](../packages/patent/patent-rule), [`patent-workflow`](../packages/patent/patent-workflow), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
+| [`patent-tools`](../packages/patent/patent-tools) | `patent` | [`attachment`](../packages/attachment/attachment), [`error`](../packages/util/error), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-data`](../packages/patent/patent-data), [`patent-deadline`](../packages/patent/patent-deadline), [`patent-document`](../packages/patent/patent-document), [`patent-filing`](../packages/patent/patent-filing), [`patent-knowledge`](../packages/patent/patent-knowledge), [`patent-rule`](../packages/patent/patent-rule), [`patent-workflow`](../packages/patent/patent-workflow), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
 | [`sdk-protocol`](../packages/sdk/protocol) | `sdk` | [`commands`](../packages/interaction/commands), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`user-questions`](../packages/interaction/user-questions) |
 | [`self-evolve-basic`](../packages/self-evolve/self-evolve-basic) | `self-evolve` | [`agent`](../packages/core/agent), [`compaction`](../packages/compaction/compaction), [`cordis-host-runner`](../packages/extensions/cordis-host-runner), [`fs`](../packages/fs/fs), [`llm`](../packages/llm/llm), [`self-evolve`](../packages/self-evolve/self-evolve), [`session`](../packages/core/session), [`session-projection`](../packages/session/session-projection), [`session-query`](../packages/session-query/session-query), [`shell`](../packages/shell/shell), [`skill`](../packages/skill/skill), [`subagent`](../packages/subagent/subagent), [`system-prompt`](../packages/core/system-prompt), [`workflow`](../packages/workflow/workflow) |
 | [`self-evolve-benchmark`](../packages/self-evolve/self-evolve-benchmark) | `self-evolve` | [`agent`](../packages/core/agent), [`agent-default-model`](../packages/core/agent-default-model), [`fs`](../packages/fs/fs), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent) |

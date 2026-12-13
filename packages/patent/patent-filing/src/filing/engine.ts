@@ -485,7 +485,7 @@ export async function buildFiling(
 
   const work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-'))
   try {
-    const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage, content.patentType)
+    const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage, content.patentType, cwd)
     const contentPath = join(work, 'content.json')
     await writeFile(contentPath, JSON.stringify({ ...content, figures: prepared.figures }, null, 2), 'utf8')
     const report = obj(await runEngine(options, join(getEngineDir(), 'build.py'), [
@@ -649,12 +649,13 @@ async function prepareFigures(
   signal: AbortSignal,
   captionInImage: readonly boolean[] | undefined,
   patentType: PatentType | undefined,
+  cwd: string,
 ): Promise<{ figures: string[]; warnings: string[] }> {
-  const missing = figures.filter(path => !existsSync(path))
+  const rasters = figures.map(path => resolve(cwd, path))
+  const missing = rasters.filter(path => !existsSync(path))
   if (missing.length > 0) {
     throw new PatentFilingError(`附图源件不存在：${missing.join('、')}`)
   }
-  const rasters = figures.map(path => resolve(path))
   const svgs = rasters.filter(path => SVG_EXTENSIONS.has(extname(path).toLowerCase()))
   const unknown = rasters.filter((path) => {
     const ext = extname(path).toLowerCase()
@@ -787,13 +788,15 @@ export async function verifyFiling(
   input: VerifyFilingInput,
   options: VerifyEngineOptions,
   signal: AbortSignal,
+  cwd: string = process.cwd(),
 ): Promise<FilingVerifyResult> {
-  if (!existsSync(input.docxPath)) {
-    throw new PatentFilingError(`待验收文件不存在：${input.docxPath}`)
+  const docxPath = resolve(cwd, input.docxPath)
+  if (!existsSync(docxPath)) {
+    throw new PatentFilingError(`待验收文件不存在：${docxPath}`)
   }
   const report = obj(await runEngine(options, join(getEngineDir(), 'verify.py'), [
     '--spec', options.specPath,
-    '--docx', input.docxPath,
+    '--docx', docxPath,
     '--template', options.templatePath,
   ], signal), 'verify 报告')
   const errors = report.errors
@@ -803,12 +806,12 @@ export async function verifyFiling(
   let figureDelivery: FigureDeliveryVerification | undefined
   if (input.acceptanceRef !== undefined) {
     figureDelivery = await verifyFigureDelivery({
-      docxPath: input.docxPath,
+      docxPath,
       acceptanceRef: input.acceptanceRef,
       ...(input.figureDeliveryRef === undefined ? {} : { expectedDeliveryRef: input.figureDeliveryRef }),
       ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
       ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
-      cwd: process.cwd(),
+      cwd,
       ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
       allowCasePath: options.allowCasePath === true,
       gate: options.figureEvidenceGate ?? 'warning',
@@ -818,7 +821,7 @@ export async function verifyFiling(
   return {
     passed: report.passed === true,
     errors: errors as string[],
-    docxPath: input.docxPath,
+    docxPath,
     templateFingerprint: await fileFingerprint(options.templatePath),
     info: parseVerifyInfo(report.info ?? null),
     ...(figureDelivery === undefined ? {} : { figureDelivery }),

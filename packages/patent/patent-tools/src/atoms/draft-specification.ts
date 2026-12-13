@@ -52,6 +52,7 @@ export const draftSpecificationAtom: Atom = {
     'figure_analysis',
     'drawing_descriptions',
     'tech_domain',
+    'resolved_tech_domain',
     'patent_type',
     'has_drawings',
     'claims_draft',

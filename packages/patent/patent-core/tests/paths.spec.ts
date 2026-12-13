@@ -88,6 +88,22 @@ describe('lookupCaseRoot', () => {
       .toEqual({ kind: 'resolved', dir: join(cwd, 'data', 'cases', 'CN-1') })
   })
 
+  it('resolves a unique numbered directory beside cwd', () => {
+    const cwd = tempDir('dsh-case-lookup-')
+    const caseDir = join(cwd, '2026-UM-007_冷凝回收装置')
+    mkdirSync(caseDir)
+    writeFileSync(join(caseDir, MATTER_LOG_FILENAME), '')
+    expect(lookupCaseRoot({ caseId: '2026-UM-007', workRoot: undefined, cwd, createNameError: createError }))
+      .toEqual({ kind: 'resolved', dir: caseDir })
+  })
+
+  it('ignores a prefix match without case evidence', () => {
+    const cwd = tempDir('dsh-case-lookup-')
+    mkdirSync(join(cwd, '2026-UM-008_空目录'))
+    expect(lookupCaseRoot({ caseId: '2026-UM-008', workRoot: undefined, cwd, createNameError: createError }))
+      .toEqual({ kind: 'unresolved' })
+  })
+
   it('returns unresolved without a case id', () => {
     expect(lookupCaseRoot({ caseId: undefined, workRoot: undefined, cwd: '/tmp', createNameError: createError }))
       .toEqual({ kind: 'unresolved' })
@@ -165,6 +181,28 @@ describe('resolvePatentOutputDir', () => {
       .toBe(join(cwd, '04-撰写'))
   })
 
+  it('resolves a numbered case directory from the case parent', () => {
+    const cwd = tempDir('dsh-output-parent-')
+    const caseDir = join(cwd, '2026-UM-006_有机肥发酵尾气冷凝回收装置')
+    mkdirSync(caseDir)
+    writeFileSync(join(caseDir, MATTER_LOG_FILENAME), '# log\n')
+    expect(resolvePatentOutputDir({ caseId: '2026-UM-006' }, cwd, drafting, fail))
+      .toBe(join(caseDir, '04-撰写'))
+    expect(resolvePatentOutputDir({ caseId: '2026-UM-006_有机肥发酵尾气冷凝回收装置' }, cwd, drafting, fail))
+      .toBe(join(caseDir, '04-撰写'))
+  })
+
+  it('refuses an ambiguous numbered case prefix', () => {
+    const cwd = tempDir('dsh-output-ambiguous-')
+    for (const name of ['2026-UM-006_甲', '2026-UM-006_乙']) {
+      const dir = join(cwd, name)
+      mkdirSync(dir)
+      writeFileSync(join(dir, MATTER_LOG_FILENAME), '# log\n')
+    }
+    expect(() => resolvePatentOutputDir({ caseId: '2026-UM-006' }, cwd, drafting, fail))
+      .toThrow(/无法解析案卷目录/)
+  })
+
   it('still writes an explicitly passed old path at that old location', () => {
     const cwd = tempDir('dsh-output-cwd-')
     const workRoot = tempDir('dsh-output-work-')
@@ -185,6 +223,15 @@ describe('resolvePatentOutputDir', () => {
     expect(() => resolvePatentOutputDir({ caseId: 'A-1' }, cwd, drafting, fail)).toThrow(/无法解析案卷目录/)
     expect(() => resolvePatentOutputDir({ caseId: 'A-1' }, cwd, { ...drafting, outputRoot: '.dsh/documents' }, fail))
       .toThrow(/无法解析案卷目录/)
+  })
+
+  it('resolves the workflow tools data/cases tree when it carries case evidence', () => {
+    const cwd = tempDir('dsh-output-cwd-')
+    const caseDir = join(cwd, 'data', 'cases', 'CN-2')
+    mkdirSync(caseDir, { recursive: true })
+    writeFileSync(join(caseDir, MATTER_LOG_FILENAME), '# log\n')
+    expect(resolvePatentOutputDir({ caseId: 'CN-2' }, cwd, drafting, fail))
+      .toBe(join(caseDir, '04-撰写'))
   })
 
   it('uses an explicit output root only when the caller did not name a matter', () => {

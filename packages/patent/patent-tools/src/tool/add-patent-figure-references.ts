@@ -25,6 +25,7 @@ import type { TargetOffice } from '../figure/office-profile.ts'
 import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { registerFigureNumerals } from './figure-output.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import type { SvgAnnotateReference } from '../figure/svg-annotate.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 
@@ -32,6 +33,8 @@ import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 export type AddPatentFigureReferencesDeps = {
   /** 工作目录（缺省 process.cwd()）。 */
   cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: ToolCwdResolver
   /** 可选读取作用域标号表（`figure_family` 即作用域），用于补全调用方未给出的标号。 */
   loadNumerals?: (scope: string) => Promise<FigureNumeralItem[]>
   /** 可选合并写入作用域标号表；登记调用方本次显式给出的标号。 */
@@ -148,8 +151,8 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
         },
       ],
     },
-    async execute(args) {
-      const cwd = deps.cwd ?? process.cwd()
+    async execute(args, exec) {
+      const cwd = await callCwd(deps, exec)
       const { absolutePath: absPath, svg } = await readSvgInput(args.svg_path, cwd, 'add_patent_figure_references')
       const tableWarnings: string[] = []
       const references = await resolveReferences(args, deps, tableWarnings)

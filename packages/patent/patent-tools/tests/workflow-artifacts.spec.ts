@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -156,6 +156,44 @@ describe('runWorkflowWithPersist — artifact collection', () => {
     })
     expect(run.result.warnings?.[0]).toBe('existing')
     expect(run.result.warnings?.[1]).toContain('claims_draft 写入失败')
+  })
+
+  it('persists and resumes a run whose case directory name is Chinese', async () => {
+    const root = await makeCase()
+    const dir = join(root, '2026-UM-006_有机肥发酵尾气冷凝回收装置')
+    await mkdir(dir)
+    const { atoms, handlers } = registries()
+    handlers.register(gateHandler)
+    const manifest = artifactManifest([
+      { id: 'draft_claims', strategy: 'chain', description: 'draft claims', atom: 'draft-claims' },
+      { id: 'gate', strategy: 'chain', description: 'approval gate', atom: 'approval-gate' },
+    ])
+
+    const first = await runWorkflowWithPersist(manifest, { input: 'x' }, executor, {
+      handlers,
+      atoms,
+      provider: {},
+      caseId: dir,
+      cwd: dir,
+      allowCasePath: true,
+    })
+    expect(first.result.persistWarning).toBeUndefined()
+    expect(first.persistTarget?.runId).toBe('2026-UM-006_有机肥发酵尾气冷凝回收装置__artifact-test')
+    const runsDir = join(dir, 'workflow-runs')
+    expect(await readdir(runsDir)).toContain(`${first.persistTarget?.runId}.json`)
+
+    const second = await runWorkflowWithPersist(manifest, { input: 'x' }, executor, {
+      handlers,
+      atoms,
+      provider: {},
+      caseId: dir,
+      cwd: dir,
+      allowCasePath: true,
+      approvalGrants: ['gate'],
+    })
+    expect(second.result.persistWarning).toBeUndefined()
+    expect(second.resume?.fromRunId).toBe(first.persistTarget?.runId)
+    expect(second.result.completed).toBe(true)
   })
 
   it('backfills skipped artifacts when resuming an interrupted run', async () => {

@@ -79,6 +79,7 @@ function sampleStatus(): PatentTeamsStatus {
     },
     mailbox_warnings: ['bob mailbox line 3', 'bob mailbox line 9'],
     mailbox_warning_count: 2,
+    lifecycle_warnings: [],
   }
 }
 
@@ -151,6 +152,20 @@ describe('registerPatentTeamsTools', () => {
 
     await tools.get('patent_teams_delete')!.execute({} as never, exec)
     expect(service.delete).toHaveBeenCalledWith(exec.agent, exec.signal)
+  })
+
+  it('passes contract_fields through to the service', async () => {
+    const ctx = new Context()
+    const service = makeService()
+    const tools = register(ctx, service)
+    const exec = { agent: makeAgent(), signal: new AbortController().signal }
+    await tools.get('patent_teams_create_task')!
+      .execute({ subject: 'search', contract_fields: ['公开日', '对比文件'] } as never, exec)
+    expect(service.createTask).toHaveBeenCalledWith(
+      exec.agent,
+      { subject: 'search', contractFields: ['公开日', '对比文件'] },
+      exec.signal,
+    )
   })
 
   it('fails loud when a tool runs without a calling agent', async () => {
@@ -322,6 +337,7 @@ describe('registerPatentTeamsTools', () => {
       tasks: [{ id: 't1', subject: 's', status: 'pending', assignee: '', dependencies: [], attempt: 0, attempt_id: '', reassigning: false }],
       captain_inbox: [], captain_inbox_omitted: 0, captain_inbox_leased: 0,
       member_inboxes: {}, mailbox_warnings: [], mailbox_warning_count: 0,
+      lifecycle_warnings: [],
     }
     const text = tools.get('patent_teams_status')!.output.render({}, minimal)
       .map(block => block.text).join('\n')
@@ -346,6 +362,7 @@ describe('registerPatentTeamsTools', () => {
       ],
       captain_inbox: [], captain_inbox_omitted: 0, captain_inbox_leased: 0,
       member_inboxes: {}, mailbox_warnings: [], mailbox_warning_count: 0,
+      lifecycle_warnings: [],
     }
     const text = tools.get('patent_teams_status')!.output.render({}, status)
       .map(block => block.text).join('\n')
@@ -368,6 +385,7 @@ describe('registerPatentTeamsTools', () => {
       }],
       captain_inbox: [], captain_inbox_omitted: 0, captain_inbox_leased: 0,
       member_inboxes: {}, mailbox_warnings: [], mailbox_warning_count: 0,
+      lifecycle_warnings: [],
     }
     const text = tools.get('patent_teams_status')!.output.render({}, status)
       .map(block => block.text).join('\n')
@@ -388,6 +406,7 @@ describe('registerPatentTeamsTools', () => {
       captain_inbox: [], captain_inbox_omitted: 0, captain_inbox_leased: 0,
       member_inboxes: { bob: { count: 0, leased: 0, omitted: 0 } },
       mailbox_warnings: [], mailbox_warning_count: 0,
+      lifecycle_warnings: [],
     }
     const text = tools.get('patent_teams_status')!.output.render({}, status)
       .map(block => block.text).join('\n')
@@ -409,6 +428,7 @@ describe('registerPatentTeamsTools', () => {
       }],
       captain_inbox: [], captain_inbox_omitted: 0, captain_inbox_leased: 0,
       member_inboxes: {}, mailbox_warnings: [], mailbox_warning_count: 0,
+      lifecycle_warnings: [],
     }
     const text = tools.get('patent_teams_status')!.output.render({}, status)
       .map(block => block.text).join('\n')

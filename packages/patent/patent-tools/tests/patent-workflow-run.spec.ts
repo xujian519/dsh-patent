@@ -2451,6 +2451,19 @@ describe('specification inputs', () => {
     })
   })
 
+  it('maps the claim-count ceiling into the workflow state', () => {
+    expect(buildWorkflowRunContext({ input: '技术交底书', maxClaims: 8 }).max_claims).toBe(8)
+    expect(buildWorkflowRunContext({ input: '技术交底书' })).not.toHaveProperty('max_claims')
+  })
+
+  it('rejects a non-positive claim-count ceiling before the run starts', async () => {
+    const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
+    await expect(tool.execute(
+      { manifestId: 'patent_novelty_v1', input: '交底书正文', maxClaims: 0 },
+      exec,
+    )).rejects.toThrow(/maxClaims/)
+  })
+
   it('maps search-coverage knobs into the workflow state and keeps the single-round default', () => {
     const configured = buildWorkflowRunContext({
       input: '技术交底书',

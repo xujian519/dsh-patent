@@ -24,6 +24,7 @@ import { normalizePatentNumber } from '@deepseek-ai/dsh-patent-data'
 import type { NetworkRetryOptions } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { GOOGLE_PATENTS_CHANNEL } from './internal/upstream-channel.ts'
 import { DEFAULT_FETCH_FALLBACK_RETRY, downloadPdfFromUrl, runFallback } from './patent-pdf-download-transfer.ts'
 
@@ -203,6 +204,8 @@ export type PatentPdfDownloadDeps = {
   runEgo: RunEgo
   /** Working directory used to resolve a relative outputDir (default process.cwd()). */
   cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
   /** Resolve the output directory (defaults to <cwd>/专利原文/YYYY-MM-DD). */
   resolveOutputDir?: (outputDir: string | undefined, cwd: string) => string
   /** fetch implementation for the CDN fallback (defaults to globalThis.fetch). */
@@ -637,7 +640,7 @@ export function createPatentPdfDownloadTool(deps: PatentPdfDownloadDeps): ToolDe
       const timeoutMs = args.timeoutMs
       requireIntRange(timeoutMs, 1, 300_000, 'timeoutMs must be between 1 and 300000')
 
-      const cwd = deps.cwd ?? process.cwd()
+      const cwd = await callCwd(deps, exec)
       const outputDir = resolveDir(args.outputDir, cwd)
       await mkdir(outputDir, { recursive: true })
 

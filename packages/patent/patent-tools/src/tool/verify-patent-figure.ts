@@ -57,11 +57,14 @@ import type { FigureFinding } from '../figure/render-finding.ts'
 import type { RenderCheckReport } from '../figure/render-check.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import { resolveCaseDir } from './internal/workflow-helpers.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 
 /** 依赖注入。cwd 为路径基准，默认 process.cwd()。 */
 export type VerifyPatentFigureDeps = {
   cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  resolveCwd?: ToolCwdResolver
   /** `workbenchCaseRoot`；与 `case_id` 一起定位案卷的 `artifacts/`。 */
   workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
@@ -334,8 +337,9 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
-    async execute(args) {
-      return verifyFigure(args, deps)
+    async execute(args, exec) {
+      const cwd = await callCwd(deps, exec)
+      return verifyFigure(args, { ...deps, cwd })
     },
   })
 }
@@ -346,8 +350,11 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
  * @param deps - 路径基准、字高下限与验收文件版本。
  * @returns 量测值与可选验收回执。
  */
-async function verifyFigure(args: VerifyPatentFigureInput, deps: VerifyPatentFigureDeps): Promise<VerifyPatentFigureOutput> {
-  const cwd = deps.cwd ?? process.cwd()
+async function verifyFigure(
+  args: VerifyPatentFigureInput,
+  deps: VerifyPatentFigureDeps & { readonly cwd: string },
+): Promise<VerifyPatentFigureOutput> {
+  const cwd = deps.cwd
   const acceptanceOut = args.acceptance_out
   const artifactRefArg = args.artifact_ref
   const caseId = args.case_id

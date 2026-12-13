@@ -15,11 +15,12 @@ import { roleContract, workerDeliverables } from '@deepseek-ai/dsh-patent-workfl
 import { acknowledgeMailbox, readMailboxSnapshot, withMailboxLease } from './mailbox.ts'
 import { memberActivity } from './members.ts'
 import type { TeamScheduler } from './scheduler.ts'
-import { CAPTAIN_KEY } from './state.ts'
+import { CAPTAIN_KEY, unsatisfiedDependencies } from './state.ts'
 import { taskBase } from './task-view.ts'
 import { freshParticipant, participantTeam } from './team-access.ts'
 import { teamLockKey, withTeamLock } from './team-lock.ts'
 import type { PatentTeamsMemberInbox, PatentTeamsStatus } from './service.ts'
+import type { TeamTask } from './types.ts'
 
 /** Dependencies the status projection reads from the owning service. */
 interface StatusViewHost {
@@ -43,6 +44,26 @@ function contractSummary(role: string): { stance: string; deliverables: string }
   const contract = roleContract(role)
   if (contract === undefined) return undefined
   return { stance: contract.stance, deliverables: workerDeliverables(role) }
+}
+
+/**
+ * Tasks whose lifecycle state hides that they can move: a captain-owned claim
+ * with complete dependencies blocks its dependents, and a ready pending task is
+ * waiting for a scheduler dispatch that may never come if the captain moved on.
+ * @param tasks - the team's current tasks.
+ * @returns one human-readable warning per stuck task.
+ */
+function lifecycleWarningsFor(tasks: readonly TeamTask[]): string[] {
+  const warnings: string[] = []
+  for (const task of tasks) {
+    if (task.reassigning === true || unsatisfiedDependencies([...tasks], task.dependencies).length > 0) continue
+    if (task.status === 'claimed' && task.assignee === 'captain') {
+      warnings.push(`${task.id} (${task.subject}) is claimed by captain with its dependencies complete; complete it or reassign it.`)
+    } else if (task.status === 'pending') {
+      warnings.push(`${task.id} (${task.subject}) is ready but still pending.`)
+    }
+  }
+  return warnings
 }
 
 /**
@@ -91,6 +112,7 @@ export async function buildTeamStatus(
     reassigning: task.reassigning === true,
     ...task.output !== undefined ? { output: task.output } : {},
     ...task.worker !== undefined ? { worker: task.worker } : {},
+    ...task.contractFields !== undefined ? { contract_fields: task.contractFields } : {},
     ...task.contractValidation !== undefined
       ? {
         contract_validation: {
@@ -107,6 +129,7 @@ export async function buildTeamStatus(
       ? { gate_rejections: task.gateRejections }
       : {},
   }))
+  const lifecycleWarnings = lifecycleWarningsFor(fresh.tasks)
   const mailboxWarnings: string[] = []
   let mailboxWarningCount = 0
   const reportMalformed = (agentKey: string) => (lineNumber: number): void => {
@@ -183,6 +206,7 @@ export async function buildTeamStatus(
     member_inboxes: memberInboxes,
     mailbox_warnings: mailboxWarnings,
     mailbox_warning_count: mailboxWarningCount,
+    lifecycle_warnings: lifecycleWarnings,
   }
   const acknowledged = identity.kind === 'captain'
     ? visibleCaptainInbox.map(message => message.id)

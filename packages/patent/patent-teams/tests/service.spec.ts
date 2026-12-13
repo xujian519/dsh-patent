@@ -914,10 +914,10 @@ describe('updateTask', () => {
     const foreignUpdate = h.ctx.patentTeams.updateTask(bob, { task_id: 't2', status: 'failed' })
     await expect(foreignUpdate).rejects.toThrow('assigned to "alice", not you')
     await expect(foreignUpdate).rejects.toMatchObject({ code: 'OWNERSHIP_MISMATCH' })
-    // Invalid transition: claimed -> completed directly on the still-claimed t2.
+    // Invalid transition: a claimed task cannot go back to pending.
     const t2Claim = await h.ctx.patentTeams.claimTask(captain, { task_id: 't2', assignee: 'alice' })
-    const invalidTransition = h.ctx.patentTeams.updateTask(alice, { task_id: 't2', status: 'completed', attempt_id: t2Claim.attempt_id! })
-    await expect(invalidTransition).rejects.toThrow('task status cannot move from "claimed" to "completed"')
+    const invalidTransition = h.ctx.patentTeams.updateTask(alice, { task_id: 't2', status: 'pending', attempt_id: t2Claim.attempt_id! })
+    await expect(invalidTransition).rejects.toThrow('task status cannot move from "claimed" to "pending"')
     await expect(invalidTransition).rejects.toMatchObject({ code: 'INVALID_TRANSITION' })
   })
 
@@ -1735,7 +1735,7 @@ describe('role contract and quality gate', () => {
     const task = await h.ctx.patentTeams.createTask(captain, { subject: 'search', worker: 'patent-search-commander' })
     expect(task.worker).toBe('patent-search-commander')
     await expect(h.ctx.patentTeams.createTask(captain, { subject: 'x', worker: 'ghost-worker' }))
-      .rejects.toThrow('worker "ghost-worker" is not in the patent worker catalog')
+      .rejects.toThrow('worker "ghost-worker" is not in the patent worker catalog; available: patent-')
   })
 
   it('records a contract validation verdict on a completing member task', async () => {
@@ -1750,6 +1750,45 @@ describe('role contract and quality gate', () => {
     await h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'completed', output: '检索式：A；命名族清单：脱液含压榨/挤压/离心三族；正交维度：IPC A47J；对比文件：D1；公开日：2024', attempt_id: claimed.attempt_id! })
     const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
     expect(team?.tasks[0]?.contractValidation).toMatchObject({ worker: 'patent-search-commander', valid: true, degraded: false })
+  })
+
+  it('lets a task override the worker hard fields for a non-canonical deliverable', async () => {
+    const h = await makeService({ qualityGate: true })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, {
+      subject: 'search plan',
+      assignee: 'alice',
+      worker: 'patent-search-commander',
+      contractFields: [],
+    })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    await h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress', attempt_id: claimed.attempt_id! })
+    await h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1',
+      status: 'completed',
+      output: CONTRACT_MISSING,
+      attempt_id: claimed.attempt_id!,
+    })
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.tasks[0]?.contractFields).toEqual([])
+    expect(team?.tasks[0]?.contractValidation).toMatchObject({ valid: true, missingHardFields: [] })
+    expect(team?.tasks[0]?.gateRejections).toBeUndefined()
+  })
+
+  it('trims contract fields and rejects duplicates or blanks', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await h.ctx.patentTeams.createTask(captain, { subject: 'search', contractFields: [' 公开日 '] })
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.tasks[0]?.contractFields).toEqual(['公开日'])
+    await expect(h.ctx.patentTeams.createTask(captain, { subject: 'dup', contractFields: ['公开日', ' 公开日 '] }))
+      .rejects.toThrow('contract_fields must contain unique, non-empty strings')
+    await expect(h.ctx.patentTeams.createTask(captain, { subject: 'blank', contractFields: ['公开日', '  '] }))
+      .rejects.toThrow('contract_fields must contain unique, non-empty strings')
   })
 
   it('includes role contract summaries and worker validation in status', async () => {
@@ -1773,6 +1812,23 @@ describe('role contract and quality gate', () => {
     expect(status.members[1]?.role_contract).toBeUndefined()
     expect(status.tasks[0]?.worker).toBe('patent-search-commander')
     expect(status.tasks[0]?.contract_validation).toMatchObject({ valid: true, degraded: false })
+  })
+
+  it('warns about captain claims and pending ready tasks that hide progress', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await h.ctx.patentTeams.createTask(captain, { subject: 'gate' })
+    await h.ctx.patentTeams.reassignTask(captain, { task_id: 't1', assignee: 'captain' }, new AbortController().signal)
+    await h.ctx.patentTeams.createTask(captain, { subject: 'ready', contractFields: ['公开日'] })
+    // A task waiting on an unfinished dependency is not stuck: the scheduler owes it a dispatch.
+    await h.ctx.patentTeams.createTask(captain, { subject: 'blocked', dependencies: ['t1'] })
+    const status = await h.ctx.patentTeams.status(captain)
+    expect(status.lifecycle_warnings).toEqual([
+      expect.stringContaining('t1 (gate) is claimed by captain'),
+      expect.stringContaining('t2 (ready) is ready but still pending'),
+    ])
+    expect(status.tasks.find(task => task.id === 't2')?.contract_fields).toEqual(['公开日'])
   })
 
   // Contract-complete, content-sufficient, section-less work product. A search

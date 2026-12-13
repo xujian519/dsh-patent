@@ -5,6 +5,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { callCwd, type ToolCwdResolver } from '../cwd.ts'
 import { SPEC_DRAFT_SCHEMA, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
@@ -91,7 +92,11 @@ const RESULT_SCHEMA = {
 } as const
 
 /** 受控草案参数。JSON 类型在 SPEC_DRAFT_SCHEMA；体例由 validateSpecDraft 补足。 */
-const DRAFT_DESCRIPTION = '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。'
+const DRAFT_DESCRIPTION = [
+  '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。',
+  '交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。',
+  '若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:"paragraph",text}、{kind:"list",items:[...]} 或 {kind:"table",name,header,rows} 之一。',
+].join(' ')
 
 /**
  * 把成文结果渲染为模型可读文本。
@@ -151,8 +156,11 @@ function renderVerification(verification: FilingVerifyResult): string[] {
   ]
 }
 
-/** 工具工厂依赖：与成文引擎的调用参数同形。 */
-export type BuildPatentFilingToolOptions = BuildEngineOptions
+/** 工具工厂依赖：与成文引擎的调用参数同形，另加每次调用的路径基准。 */
+export type BuildPatentFilingToolOptions = BuildEngineOptions & {
+  /** 按调用解析会话工作目录；缺省使用进程目录（无 Agent 的库调用）。 */
+  readonly resolveCwd?: ToolCwdResolver
+}
 
 /**
  * 构造 `build_patent_filing` 工具。
@@ -203,6 +211,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
     async execute(args, exec) {
       // 旧 content 参数已从 schema 删除：执行器的参数校验会以防缺 draft 拒绝，到不了这里。
       const content = contentFromDraft(validateSpecDraft(args.draft))
+      const cwd = await callCwd(options, exec)
       return buildFiling(
         {
           content,
@@ -215,7 +224,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           ...(args.delivery_pdf !== undefined ? { deliveryPdf: args.delivery_pdf } : {}),
         },
         options,
-        process.cwd(),
+        cwd,
         exec.signal,
       )
     },

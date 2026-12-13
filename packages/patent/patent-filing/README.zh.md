@@ -26,7 +26,7 @@ kind: "package-reference"
 <a id="build_patent_filing-tool"></a>
 ## build_patent_filing 工具
 
-build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`，以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按进程工作目录解析，真实位置落在工作目录之外时在写入之前即被拒绝。结果返回成品路径、真正入文的位图、各节承载的段落与图片数、段落编号总数、从源稿读到并核对过的编号数、从模板反解出的体例、模板的 SHA-256，以及成品一落盘就自动跑出的验收结论。这次验收用的是 `verify_patent_filing` 的同一套断言，因此静默缺陷——某节没承载内容、页眉、编号断档、图序错位——在成文这一步就暴露，不必等模型记得再调一次。断言不通过是成功的领域结果：调用正常返回，`verification.passed` 为 false，成品留在盘上供调用方修正。只有验收根本产不出报告时调用才失败，且错误里点名已经写出的路径。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
+build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`，以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按调用会话的工作目录解析（与 `read`/`write` 相同），真实位置落在工作目录之外时在写入之前即被拒绝；相对 `caseId` 也按该目录解析，裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。结果返回成品路径、真正入文的位图、各节承载的段落与图片数、段落编号总数、从源稿读到并核对过的编号数、从模板反解出的体例、模板的 SHA-256，以及成品一落盘就自动跑出的验收结论。这次验收用的是 `verify_patent_filing` 的同一套断言，因此静默缺陷——某节没承载内容、页眉、编号断档、图序错位——在成文这一步就暴露，不必等模型记得再调一次。断言不通过是成功的领域结果：调用正常返回，`verification.passed` 为 false，成品留在盘上供调用方修正。只有验收根本产不出报告时调用才失败，且错误里点名已经写出的路径。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
 
 五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节，全部进说明书附图节且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
 

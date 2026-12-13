@@ -96,6 +96,7 @@ export const claimBreadthAtom: Atom = {
     'merge_result',
     'features',
     'tech_domain',
+    'resolved_tech_domain',
   ],
   outputSchema: [
     'claim_breadth_report',

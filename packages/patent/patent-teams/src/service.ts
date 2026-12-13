@@ -595,6 +595,8 @@ export interface PatentTeamsStatusTask {
   output?: string
   /** Optional worker contract the task output is validated against. */
   worker?: string
+  /** Task-level override of the worker's hard required fields. */
+  contract_fields?: string[]
   /** Recorded contract verdict when the task completed with a worker. */
   contract_validation?: { valid: boolean; missing_hard_fields: string[]; degraded: boolean }
   /** Quality-gate verdict when a completion was bounced back for rework. */
@@ -640,6 +642,8 @@ export interface PatentTeamsStatus {
   member_inboxes: Record<string, PatentTeamsMemberInbox>
   mailbox_warnings: string[]
   mailbox_warning_count: number
+  /** Tasks that are ready to move but whose lifecycle state hides that (captain-owned claims, pending ready work). */
+  lifecycle_warnings: string[]
 }
 
 /** One archived-team summary row. */

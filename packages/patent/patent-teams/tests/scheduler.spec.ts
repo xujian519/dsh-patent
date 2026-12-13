@@ -274,6 +274,21 @@ describe('installTeamScheduler kickMember', () => {
     expect(team!.members[0]!.status).toBe('working')
   })
 
+  it('names the worker contract fields in the assignment prompt', async () => {
+    let delivered = ''
+    const sendMessage = vi.fn(async (...args: unknown[]) => {
+      delivered = JSON.stringify(args[2])
+      return 'msg'
+    })
+    const { workspace, stateDir, scheduler } = await makeHarness({ sendMessage })
+    await createTeamDir(join(workspace, stateDir), makeState({
+      tasks: [makeTask({ assignee: 'alice', worker: 'patent-search-commander' })],
+    }))
+    await scheduler.kickMember(workspace, 'team1', 'alice', fakeAgent('captain-1', workspace))
+    expect(delivered).toContain('Contract gate:')
+    expect(delivered).toContain('公开日')
+  })
+
   it('prefers an owned open task when an idle member lost its turn', async () => {
     const { workspace, stateDir, scheduler } = await makeHarness()
     const lost = makeTask({ id: 't1', status: 'claimed', assignee: 'alice', attempt: 3, attemptId: 'stale' })

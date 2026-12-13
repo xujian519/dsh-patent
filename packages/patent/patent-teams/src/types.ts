@@ -31,6 +31,7 @@ type PatentTeamsErrorCode =
   | 'DEPENDENCIES_OPEN'
   | 'WORKER_OUTPUT_REQUIRED'
   | 'WORKER_CONTRACT_UNKNOWN'
+  | 'INVALID_CONTRACT_FIELDS'
   | 'TEAM_RESERVED_ID'
   | 'TEAM_NAME_ARCHIVED'
 
@@ -81,6 +82,12 @@ export interface TeamTask {
   reassigning?: boolean
   /** Optional worker contract the task's output is validated against on completion. */
   worker?: string
+  /**
+   * Task-level override of the worker's hard required fields. Absent keeps the
+   * worker contract; an empty array disables the literal-field check for a task
+   * whose deliverable is not the worker's canonical one.
+   */
+  contractFields?: string[]
   /** Recorded contract verdict when the task completes with a `worker` set. */
   contractValidation?: TaskContractValidation
   /** Quality-gate verdict recorded when a completion is rejected (soft; never blocks `completed`). */

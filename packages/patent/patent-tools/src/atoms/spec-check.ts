@@ -72,6 +72,8 @@ export const specCheckAtom: Atom = {
     'invention_title',
     'abstract',
     'patent_type',
+    'tech_domain',
+    'resolved_tech_domain',
     'has_drawings',
     'figure_analysis',
     'numeral_table',

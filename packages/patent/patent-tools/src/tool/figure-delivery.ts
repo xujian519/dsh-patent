@@ -456,7 +456,13 @@ async function layoutSubmissionPage(args: {
     args.deps.minStrokeWidthMm,
   )
   if (applied !== undefined) {
-    args.output.layout = buildLayout(plan, applied, args.style, args.input.figure_count ?? 1, args.output.warnings)
+    args.output.layout = buildLayout(
+      plan,
+      applied,
+      args.style,
+      args.input.figure_count ?? Math.max(1, args.input.figure_number ?? 1),
+      args.output.warnings,
+    )
   }
 }
 

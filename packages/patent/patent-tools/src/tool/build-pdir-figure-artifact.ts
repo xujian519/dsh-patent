@@ -22,6 +22,7 @@ import type { TargetOffice } from '../figure/office-profile.ts'
 import { resolveDrawingStyle } from '../figure/style.ts'
 import { resolveConfiguredFigureStyle } from '../figure/style-io.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { resolveFontPt } from './figure-run.ts'
 import { DOT_ENGINES } from '../figure/dot-builder.ts'
 import type { DotEngine } from '../figure/dot-builder.ts'
@@ -40,6 +41,8 @@ import {
 export type BuildPdirFigureArtifactDeps = {
   /** 工作目录基准；缺省 `process.cwd()`。 */
   readonly cwd?: string
+  /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
+  readonly resolveCwd?: ToolCwdResolver
   /** `workbenchCaseRoot`。 */
   readonly workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
@@ -379,7 +382,7 @@ export function createBuildPdirFigureArtifactTool(
       }],
     },
     async execute(args, exec): Promise<BuildPdirFigureArtifactToolOutput> {
-      const cwd = deps.cwd ?? process.cwd()
+      const cwd = await callCwd(deps, exec)
       const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
       const figureNumber = figureNumberFromInput(figureInput)

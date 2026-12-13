@@ -131,24 +131,29 @@ export type DeliveryGatePlan = {
 /** Argument names that name the case a call belongs to, in precedence order. */
 const CASE_ARG_NAMES = ['caseId', 'case_id', 'case_dir', 'caseDir'] as const
 
+/** Workbench case-number prefix: `2026-UM-006_有机肥发酵…` is case `2026-UM-006`. */
+const CASE_NUMBER_PREFIX = /^(\d{4}-[A-Za-z]+-\d+)(?:_|$)/u
+
 /**
- * Canonical case key of one declared case value: the last path segment.
+ * Canonical case key of one declared case value: the leading case number when the
+ * last path segment carries one, otherwise that segment.
  *
  * The same case reaches the ledger through different arguments — `build_patent_filing`
  * names it `caseId` (the case number), `matter_log_append` names it `case_dir` (the
- * case directory). Under the deployment's work root the directory name is the case
- * number, so comparing last segments puts both spellings on one key without resolving
- * paths or reading deployment configuration. Two cases in different parents that share
- * a directory name are already ambiguous for the tools themselves.
+ * case directory). The workbench names directories `<case number>_<title>`, so the
+ * last segment alone does not compare equal to the number; the number prefix does.
+ * Two cases in different parents that share a directory name are already ambiguous
+ * for the tools themselves.
  * @param value - the case value as the call declared it.
- * @returns the trimmed last segment, or undefined for a blank value.
+ * @returns the canonical case key, or undefined for a blank value.
  */
 function caseKeyOfValue(value: string): string | undefined {
   // 目录常带尾部分隔符（`/work/件C/`），先去掉再取末段。
   const trimmed = value.trim().replace(/[\\/]+$/u, '')
   if (trimmed === '') return undefined
   const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  return cut === -1 ? trimmed : trimmed.slice(cut + 1)
+  const segment = cut === -1 ? trimmed : trimmed.slice(cut + 1)
+  return CASE_NUMBER_PREFIX.exec(segment)?.[1] ?? segment
 }
 
 /**

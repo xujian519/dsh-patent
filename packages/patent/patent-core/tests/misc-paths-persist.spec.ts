@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { JsonFileStore, atomicWriteJson, caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core'
+import { JsonFileStore, assertSafeId, atomicWriteJson, caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core'
 
 it('caseWorkflowRunsDir：拼接工作流运行目录', () => {
   expect(caseWorkflowRunsDir('case-1')).toBe('data/cases/case-1/workflow-runs')
@@ -29,6 +29,22 @@ it('JsonFileStore：非法 id 在创建目录前被拒绝', async () => {
     expect(existsSync(dir)).toBe(false)
   } finally {
     rmSync(base, { recursive: true, force: true })
+  }
+})
+
+it('JsonFileStore：Unicode 记录 id 可写入、读取与列出', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jfs-unicode-'))
+  try {
+    const id = '2026-UM-006_有机肥发酵尾气冷凝回收装置__patent_disclosure_v1'
+    const store = new JsonFileStore<string>(dir, raw => JSON.parse(raw) as string)
+    await store.save(id, 'value')
+    expect(await store.load(id)).toBe('value')
+    expect(await store.listIds()).toEqual([id])
+    for (const bad of ['../escape', 'a/b', 'a\\b', '.hidden', '']) {
+      expect(() => { assertSafeId(bad, 'runId') }).toThrow(RangeError)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

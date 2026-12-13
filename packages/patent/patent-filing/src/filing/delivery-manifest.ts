@@ -43,34 +43,27 @@ export type FigureDeliveryManifestInput = {
   readonly pdfSha256?: string
 }
 
+/** 记录共有的成品摘要与来源。 */
+type FigureDeliveryRecordFields = {
+  readonly docxSha256: string
+  /** 同时交付的 PDF 完整 sha256；未交付时省略。 */
+  readonly pdfSha256?: string
+  readonly media: DocxDelivery['media']
+  readonly generatedBy: { readonly tool: 'build_patent_filing'; readonly version: string }
+}
+
 /** v2 成文交付记录：逐图绑定。 */
 export type FigureDeliveryManifestV2 = {
   readonly version: typeof FIGURE_DELIVERY_VERSION
   readonly caseId: string
   readonly figures: readonly FigureDeliveryFigure[]
-  readonly docxSha256: string
-  /** 同时交付的 PDF 完整 sha256；未交付时省略。 */
-  readonly pdfSha256?: string
-  readonly media: readonly { readonly name: string; readonly sha256: string }[]
-  readonly generatedBy: { readonly tool: 'build_patent_filing'; readonly version: string }
-}
+} & FigureDeliveryRecordFields
 
 /** v1 成文交付记录：单图；只用于核对既有成品。 */
-export type FigureDeliveryManifestV1 = {
+export type FigureDeliveryManifestV1 = FigureDeliveryFigure & {
   readonly version: 1
   readonly caseId: string
-  readonly figureNumber: number
-  readonly acceptanceRef: string
-  readonly artifactRef: string
-  readonly artifactDigest: string
-  readonly sourceFigureSha256: string
-  readonly sourceFigureKind: 'svg' | 'raster'
-  readonly preparedRasterSha256: string
-  readonly docxSha256: string
-  readonly pdfSha256?: string
-  readonly media: readonly { readonly name: string; readonly sha256: string }[]
-  readonly generatedBy: { readonly tool: 'build_patent_filing'; readonly version: string }
-}
+} & FigureDeliveryRecordFields
 
 /** 成文交付记录；v1 与 v2 都接受读取。 */
 export type FigureDeliveryManifest = FigureDeliveryManifestV1 | FigureDeliveryManifestV2
@@ -191,17 +184,7 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
     generatedBy: parseGeneratedBy(record['generatedBy'], where),
   }
   if (version === 1) {
-    return {
-      version: 1,
-      ...common,
-      figureNumber: requireInteger(record, 'figureNumber', where),
-      acceptanceRef: requireString(record, 'acceptanceRef', where),
-      artifactRef: requireString(record, 'artifactRef', where),
-      artifactDigest: requireSha(record, 'artifactDigest', where),
-      sourceFigureSha256: requireSha(record, 'sourceFigureSha256', where),
-      sourceFigureKind: requireKind(record, where),
-      preparedRasterSha256: requireSha(record, 'preparedRasterSha256', where),
-    }
+    return { version: 1, ...common, ...parseFigure(record, where) }
   }
   const figures = record['figures']
   if (!Array.isArray(figures) || figures.length === 0) {

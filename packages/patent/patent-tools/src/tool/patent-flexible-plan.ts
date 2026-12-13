@@ -429,8 +429,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
         { type: 'text', text: renderFlexiblePlan(args, value) },
       ],
     },
-    async execute(args, exec) {
-      const input = args
+    async execute(input, exec) {
       const cwd = await callCwd(deps, exec)
       if (input.caseId.trim() === '') {
         throw new PatentToolError('invalid_tool_input', 'flexible_plan: caseId 不能为空（计划按 caseId 持久化，跨调用状态）')

@@ -652,8 +652,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       },
       render: (_args, value) => [{ type: 'text', text: renderWorkflowRun(value) }],
     },
-    async execute(args, exec) {
-      const input = args
+    async execute(input, exec) {
       const cwd = await callCwd(deps, exec)
       if (input.resumePaused === true) {
         if (input.graph !== undefined) {

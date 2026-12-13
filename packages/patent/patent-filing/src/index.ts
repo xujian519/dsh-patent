@@ -111,32 +111,25 @@ export function apply(ctx: Context, config: Config): void {
   // 两个工具共用同一查取函数：提供方行可能在本插件 apply 之后才激活。
   const figureCapabilities = () => ctx.get('patentFigureCapabilities')
   const resolveCwd = toolCwdResolver(ctx)
-  ctx.tools.register(createBuildPatentFilingTool({
+  // 两个工具共用同一份引擎依赖；差异只在成文侧的输出与图注参数。
+  const engineOptions = {
     subprocess: ctx.subprocess,
     resolveCwd,
     ...(pythonPath !== undefined ? { pythonPath } : {}),
     specPath,
     templatePath,
-    ...(outputRoot === undefined ? {} : { outputRoot }),
     ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
     allowCasePath: config.allowCasePath,
-    figureScale,
     timeoutMs,
-    captionGate: config.figureCaptionGate,
     figureEvidenceGate: config.figureEvidenceGate,
     figureCapabilities,
+  }
+  ctx.tools.register(createBuildPatentFilingTool({
+    ...engineOptions,
+    ...(outputRoot === undefined ? {} : { outputRoot }),
+    figureScale,
+    captionGate: config.figureCaptionGate,
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
-  ctx.tools.register(createVerifyPatentFilingTool({
-    subprocess: ctx.subprocess,
-    resolveCwd,
-    ...(pythonPath !== undefined ? { pythonPath } : {}),
-    specPath,
-    templatePath,
-    ...(config.workbenchCaseRoot === undefined ? {} : { workRoot: config.workbenchCaseRoot }),
-    allowCasePath: config.allowCasePath,
-    timeoutMs,
-    figureEvidenceGate: config.figureEvidenceGate,
-    figureCapabilities,
-  }))
+  ctx.tools.register(createVerifyPatentFilingTool({ ...engineOptions }))
 }

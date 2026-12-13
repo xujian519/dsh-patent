@@ -293,6 +293,15 @@ describe('ClaimStrategyHandler', () => {
     ]), /引用了不存在的权 3/)
   })
 
+  it('把「无单篇覆盖」按未点名处理，不降级整条链', async () => {
+    const out = await run({}, modelStrategy({ prior_art_ref: '无单篇覆盖' }))
+    expect(out._error).toBeUndefined()
+    const strategy = JSON.parse(String(out.claim_strategy)) as Record<string, unknown>
+    expect(strategy.prior_art_ref).toBeNull()
+    expect(strategy.prior_art_normalized).toBe('无单篇覆盖')
+    expect(String(out.claim_strategy_report)).toContain('按未点名处理（null）')
+  })
+
   it('prior_art_ref 只接受结论或已过滤文献中出现的编号', async () => {
     const strategy = (ref: unknown): string => modelStrategy({ prior_art_ref: ref })
     await expectDegraded({}, strategy(1), /既不是字符串也不是 null/)

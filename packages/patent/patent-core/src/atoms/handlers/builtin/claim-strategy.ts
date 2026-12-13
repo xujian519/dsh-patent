@@ -103,6 +103,11 @@ export type ClaimStrategy = {
   /** 该编号对应的文献标题/描述；无匹配时与编号相同或为空。 */
   prior_art_text: string
   /**
+   * 模型用自然语言表示"没有单篇覆盖"时的原话；已按 `prior_art_ref = null` 处理，
+   * 报告据此说明归一化，不把它写进权利要求前序。
+   */
+  prior_art_normalized?: string
+  /**
    * 多保护客体分组。存在时顶层的 essential/optional/tree 镜像第一组，
    * 供只读单组的消费者继续工作；撰写按组生成独立权利要求。
    */
@@ -505,6 +510,7 @@ function buildStrategy(
       dependent_tree: nodes,
       prior_art_ref: prior.ref,
       prior_art_text: prior.text,
+      ...(prior.normalizedFrom === undefined ? {} : { prior_art_normalized: prior.normalizedFrom }),
       ...(subjectGroups === undefined ? {} : { subject_groups: subjectGroups }),
     },
   }
@@ -590,24 +596,42 @@ function validateTreeNodes(nodes: readonly ClaimStrategyNode[], optionalIds: Rea
  * @param priorArt - 已过滤文献。
  * @returns 编号与描述，或失败原因。
  */
+/** 表示「没有单篇文献覆盖」的常见措辞；它们的语义是 null，不是文献编号。 */
+const NO_REFERENCE_PHRASES: ReadonlySet<string> = new Set([
+  '无',
+  '无单篇覆盖',
+  '未发现',
+  '未发现单篇覆盖',
+  '未检索到',
+  '没有',
+  'none',
+  'null',
+  'n/a',
+  'not found',
+])
+
 function resolvePriorArtReference(
   raw: Record<string, unknown>,
   novelty: string,
   priorArt: unknown[],
-): { ok: true; ref: string | null; text: string } | { ok: false; reason: string } {
+): { ok: true; ref: string | null; text: string; normalizedFrom?: string } | { ok: false; reason: string } {
   const priorArtValue = raw['prior_art_ref']
   if (priorArtValue !== null && priorArtValue !== undefined && typeof priorArtValue !== 'string') {
     return { ok: false, reason: 'prior_art_ref 既不是字符串也不是 null' }
   }
   const priorArtRef = typeof priorArtValue === 'string' ? priorArtValue.trim() : ''
+  if (priorArtRef.length === 0) return { ok: true, ref: null, text: '' }
+  if (NO_REFERENCE_PHRASES.has(priorArtRef.toLowerCase())) {
+    // 语义就是「没有单篇覆盖」；按未点名处理，既不编造编号，也不让一个短语毁掉整条链。
+    return { ok: true, ref: null, text: '', normalizedFrom: priorArtRef }
+  }
   const priorArtText = JSON.stringify(priorArt)
-  if (priorArtRef.length > 0 && !mentionsReference(novelty, priorArtRef) && !mentionsReference(priorArtText, priorArtRef)) {
+  if (!mentionsReference(novelty, priorArtRef) && !mentionsReference(priorArtText, priorArtRef)) {
     return {
       ok: false,
       reason: `prior_art_ref ${priorArtRef} 不在 novelty_conclusion 或已过滤文献中：不得编造文献编号`,
     }
   }
-  if (priorArtRef.length === 0) return { ok: true, ref: null, text: '' }
   return { ok: true, ref: priorArtRef, text: resolvePriorArtText(priorArtRef, priorArt) }
 }
 
@@ -687,6 +711,9 @@ export function renderClaimStrategyReport(
       const parents = typeof node.parent === 'number' ? String(node.parent) : node.parent.join(' 或 ')
       lines.push(`- 权利要求${String(node.number)} → 引用${parents}（${node.feature_id}）`)
     }
+  }
+  if (strategy.prior_art_normalized !== undefined) {
+    lines.push(`现有技术编号：模型输出「${strategy.prior_art_normalized}」，按未点名处理（null）。`)
   }
   lines.push(strategy.prior_art_ref === null
     ? '最接近现有技术：未点名（prior_art_ref = null）'

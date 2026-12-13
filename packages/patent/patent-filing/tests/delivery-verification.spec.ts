@@ -19,6 +19,7 @@ import {
 import {
   buildFigureDeliveryManifest,
   figureDeliveryManifestPath,
+  readFigureDeliveryManifest,
   serializeFigureDeliveryManifest,
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
@@ -635,6 +636,65 @@ describe('verifyFigureDelivery', () => {
       const result = await verifyFigureDelivery(value.input, signal)
       expect(result.status).toBe('not_assessed')
       expect(result.issues).toEqual([{ code: 'not-assessed', message: '附图证据门禁已关闭，未核验交付记录' }])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('verifies a version 1 record without a figure number', async () => {
+    const value = await setup()
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
+      const first = manifest.version === 2 ? manifest.figures[0] : undefined
+      if (first === undefined) throw new Error('fixture is missing the figure binding')
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
+        version: 1,
+        caseId: manifest.caseId,
+        ...first,
+        docxSha256: manifest.docxSha256,
+        media: manifest.media,
+        generatedBy: manifest.generatedBy,
+      })
+      const input: FigureDeliveryVerificationInput = { ...value.input, expectedDeliveryRef: undefined }
+      const result = await verifyFigureDelivery(input, signal)
+      expect(result.status).toBe('verified')
+      expect(result.issues).toEqual([])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a version 1 record that lacks the requested figure number', async () => {
+    const value = await setup()
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
+      const first = manifest.version === 2 ? manifest.figures[0] : undefined
+      if (first === undefined) throw new Error('fixture is missing the figure binding')
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
+        version: 1,
+        caseId: manifest.caseId,
+        ...first,
+        docxSha256: manifest.docxSha256,
+        media: manifest.media,
+        generatedBy: manifest.generatedBy,
+      })
+      const input: FigureDeliveryVerificationInput = {
+        ...value.input,
+        expectedDeliveryRef: undefined,
+        figureNumber: 2,
+      }
+      const result = await verifyFigureDelivery(input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'reference-mismatch' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a version 2 record that lacks the requested figure number', async () => {
+    const value = await setup({ input: { figureNumber: 2 } })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'reference-mismatch' }))
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

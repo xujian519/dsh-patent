@@ -14,7 +14,7 @@ import {
   type LegacyDrawingArtifact,
   type VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
-import { resolveFigureEvidence } from '../src/filing/figure-evidence.ts'
+import { evaluateFigureEvidence, resolveFigureEvidence } from '../src/filing/figure-evidence.ts'
 import type { BuildEngineOptions, BuildFilingInput } from '../src/filing/engine.ts'
 
 /** 成文证据复核的门禁档位、能力缺口、审批分支与案卷目录解析。 */
@@ -214,6 +214,59 @@ describe('resolveFigureEvidence gate', () => {
       '/tmp/work',
       signal,
     ), 'figure_evidence_rejected')
+  })
+
+  it('rejects a draft with figures but no acceptance ref under the default gate', async () => {
+    const noRef = input()
+    delete noRef.acceptanceRef
+    await expectCode(resolveFigureEvidence(
+      noRef,
+      options(),
+      '/tmp/work',
+      signal,
+    ), 'figure_evidence_rejected')
+    const warned = await resolveFigureEvidence(
+      noRef,
+      options({ figureEvidenceGate: 'warning' }),
+      '/tmp/work',
+      signal,
+    )
+    expect(warned.warnings[0]).toContain('必须给出案件级 acceptance_ref')
+  })
+
+  it('evaluates a single figure without an explicit figure number', async () => {
+    const value = formalV2()
+    try {
+      const outcome = await evaluateFigureEvidence({
+        caseDir: value.dir,
+        acceptanceRef,
+        sourcePaths: [value.svgPath],
+        gate: 'warning',
+        providers: providers({
+          read: () => Promise.resolve(readResult(record({ status: 'pending' }), value.v2)),
+        }),
+        signal,
+      })
+      expect(outcome.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
+    } finally {
+      rmSync(value.dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports an accepted figure number that the draft does not carry', async () => {
+    const warned = await resolveFigureEvidence(
+      input(),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult(record({ status: 'pending' }), { ...artifact(), figureNumber: 2 })),
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(warned.warnings.join('\n')).toContain('在草案中没有对应附图')
   })
 
   it('reports an unresolved case directory and rejects it under error', async () => {

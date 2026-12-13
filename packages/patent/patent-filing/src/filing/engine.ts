@@ -504,7 +504,7 @@ export async function buildFiling(
     const delivery = input.acceptanceRef === undefined
       ? undefined
       : await readBackDelivery(docxPath, prepared.figures)
-    const bindings = evidence.bindings ?? (evidence.binding === undefined ? [] : [evidence.binding])
+    const bindings = evidence.bindings ?? []
     const firstBinding = bindings[0]
     if (delivery !== undefined && firstBinding !== undefined) {
       const figures = []
@@ -850,6 +850,7 @@ async function verifyFigureDeliveries(
     }
   }
   const first = results[0]
+  /* v8 ignore if -- v2 记录要求非空 figures、v1 恒一项、显式图号恒一项，results 至少一项。 */
   if (first === undefined) {
     return { status: 'mismatch', acceptanceRef: input.acceptanceRef as string, issues: [{ code: 'reference-missing', message: '交付记录没有可核验的图' }] }
   }
@@ -869,7 +870,7 @@ async function verifyFigureDeliveries(
     figureNumbers: numbers.filter((number): number is number => number !== undefined),
     issues: results.flatMap((result, index) => result.issues.map((issue: FigureDeliveryIssue) => ({
       ...issue,
-      message: `图 ${String(numbers[index] ?? 1)}：${issue.message}`,
+      message: `图 ${String(numbers[index])}：${issue.message}`,
     }))),
   }
 }

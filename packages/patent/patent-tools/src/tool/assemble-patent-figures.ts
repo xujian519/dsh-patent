@@ -18,7 +18,7 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
-import { evaluateFigureEvidence, PatentFilingError, resolveCaseDir } from '@deepseek-ai/dsh-patent-filing'
+import { evaluateFigureEvidence, resolveCaseDir } from '@deepseek-ai/dsh-patent-filing'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
@@ -376,11 +376,8 @@ async function checkAssembleEvidence(
     } catch (error) {
       const message = `图 ${String(index + 1)} 验收未通过：${errorMessage(error)}。补验收：verify_patent_figure 写 acceptance_out → record_figure_review 签发 → 重新拼版`
       if (gate === 'require') {
-        throw new PatentToolError(
-          error instanceof PatentFilingError && error.code === 'setup_required' ? 'setup_required' : 'figure_evidence_rejected',
-          message,
-          { tool: 'assemble_patent_figures' },
-        )
+        // 单图评估把缺提供方之外的失败都归到证据拒绝；提供方缺失已在本函数前面单独报 setup_required。
+        throw new PatentToolError('figure_evidence_rejected', message, { tool: 'assemble_patent_figures' })
       }
       warnings.push(`${message}（figureAssembleGate=warn，本次为降级产出）`)
       return true

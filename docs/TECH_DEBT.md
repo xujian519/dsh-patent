@@ -358,11 +358,11 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 <!-- tech-debt-counters:start -->
 | 计数 | 值 |
 | --- | --- |
-| `structure.long-functions` | 238 |
+| `structure.long-functions` | 239 |
 | `structure.large-files` | 126 |
 | `structure.patent-large-files` | 20 |
-| `lint.v8-ignore` | 1505 |
-| `lint.patent-v8-ignore` | 454 |
+| `lint.v8-ignore` | 1506 |
+| `lint.patent-v8-ignore` | 455 |
 | `lint.patent-require-await` | 59 |
 | `lint.ts-expect-error` | 262 |
 | `packages.patent-directories` | 16 |
@@ -403,7 +403,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-deadline/src/statutes.ts` | 拆分 | 800 | D10 已拆为 `types.ts`（词表）、`statutes-data.ts`（法规表）、`deadline-entries.ts`（期限计算）与查询层 `statutes.ts`；四个文件均 ≤ 800 行，最大 737 行 |
 | `packages/document/document-deliver/src/checks.ts` | 接受 | 934 | 纯文本检查集合：占位符、锚点、空章节、禁用词与篇幅五类判据共享同一份行表与引用区间，无 I/O、无第二消费方。2026-11-28 修 F-DOC-011 时新增 `draftCollector`（每检查最多保留 `maxFindingsPerCheck` 条，超限只计数）与单趟 HTML 开闭标签配对，文件由 740 升到 862 行；同日修 F-DOC-012 让未闭合引用元素不产生引用区间、F-DOC-016 让标题与正文判定按文档格式取口径（`visibleText`），并抽出 `lineOrderedBatch` 收掉锚点与禁用词两处相同的收尾排序，最终 934 行。拆分会把同一份扫描与区间口径分到两个文件 |
 | `packages/patent/patent-tools/src/figure/pdir/electrical-mechanical.ts` | 接受 | 1025 | 电气与机械四图型的 payload 登记：`circuit`、`plot`、`section`、`structure` 各自成段，共用点、多边形、剖面线与 CAD 来源读取器。四段遵循同一份数值清洗与 `projectLegacy` 投影约定，拆开会把共享读取器复制四份或再抽一层；无 I/O、无第二消费方。2026-12-05 M1-2 新增时为 1001 行；2026-12-09 W2-02 增加编号范围校验（与 payload schema 同源）后为 1006 行；同日 Wave 3 让命中零件标号的剖视标号挂到该零件（打通标注移动路径），到 1014 行；2026-12-10 拒绝重复视图名后为 1025 行 |
-| `packages/patent/patent-filing/src/filing/engine.ts` | 接受 | 829 | 成文与验收的单一入口：草案内容校验、输出目录解析、DOCX 写盘、交付记录与写盘后验收共享同一份内容模型与结果契约；拆分会把同一组输入校验与输出字段分到两个文件。2026-12-06 代码审查增加交付 PDF 同目录校验，文件到 808 行；2026-12-09 W2-26 把引擎失败消息的 stdout/stderr 截到诊断尾部，文件到 819 行；2026-12-12 案号默认限单段透传 `allowCasePath`，到 824 行；2026-12-13 把附图交付核验的条件表达式改为语句（嵌套三元门禁），到 826 行 |
+| `packages/patent/patent-filing/src/filing/engine.ts` | 接受 | 915 | 成文与验收的单一入口：草案内容校验、输出目录解析、DOCX 写盘、交付记录与写盘后验收共享同一份内容模型与结果契约；拆分会把同一组输入校验与输出字段分到两个文件。2026-12-06 代码审查增加交付 PDF 同目录校验，文件到 808 行；2026-12-09 W2-26 把引擎失败消息的 stdout/stderr 截到诊断尾部，文件到 819 行；2026-12-12 案号默认限单段透传 `allowCasePath`，到 824 行；2026-12-13 把附图交付核验的条件表达式改为语句（嵌套三元门禁），到 826 行；2026-12-13 附图证据门新增 `verifyFigureDeliveries` 逐图核验与交付记录 v2 的逐图绑定，到 914 行；2026-12-13 补 `verifyFigureDeliveries` 结果集非空的不可达判定说明，到 915 行 |
 | `packages/patent/patent-core/src/index.ts` | 接受 | 860 | 纯再导出清单：按附图、草案、权项、证据等领域分段列出公共入口，不含逻辑。2026-12-05 M1-6 与 M1-7 增加 PDIR 期望类型与 artifact 摘要导出后越过 800 行，M2-1 又把 `sectionBodies`、`SpecSectionBody` 与 `specPartOfHeading` 并入草案入口到 808 行；2026-12-06 M4-4a 增加 `AnnotationCheckEntry` 与 `AnnotationCheckReport` 再导出，到 810 行；2026-12-06 M5-1 增加 `AnnotationPatch`、`AnnotationSpace`、`SpecLinkFinding` 与 `UnresolvedAnnotation` 再导出，到 821 行；同日代码审查增加审批签名函数与类型再导出，到 825 行；2026-12-10 Wave 4 导出共享的 `lookupCaseRoot`（案卷目录解析，成文与工具共用），到 827 行；2026-12-10 P0-2 增加 `ClaimSubject`、`SubjectClaimGroup` 与 `inferClaimSubjects` 再导出；同日第 7 组把媒体类型单源化，再导出 `SourceMediaType` 与 `SOURCE_MEDIA_TYPES` 供 payload schema 复用，到 840 行；同日 OA 答复篇幅预算移入 `oa-response-budget.ts` 并再导出，到 843 行；随后说明书链增加 `disclosure-text` 四个解析函数与类型再导出，两侧合并后到 852 行；2026-12-13 导出共享的会话目录解析器 `toolCwdResolver`/`callCwd`，到 860 行；拆分会改变既有公共入口路径，且没有第二个消费方 |
 <!-- structure-baseline:end -->
 

@@ -143,9 +143,10 @@ export async function verifyFigureDelivery(
         const loaded = await loadManifest(input.docxPath, issues)
         const binding = loaded === undefined ? undefined : selectDeliveryBinding(loaded.manifest, input.figureNumber)
         if (loaded !== undefined && binding === undefined) {
+          // v1 记录图号固定、v2 记录至少一张图，寻不到绑定必然带显式图号。
           issues.push({
             code: 'reference-mismatch',
-            message: `交付记录没有图号 ${String(input.figureNumber ?? 1)} 的绑定`,
+            message: `交付记录没有图号 ${String(input.figureNumber)} 的绑定`,
           })
         }
         if (loaded !== undefined && binding !== undefined) {

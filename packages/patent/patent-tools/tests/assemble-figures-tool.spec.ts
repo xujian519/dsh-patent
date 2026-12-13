@@ -341,6 +341,30 @@ describe('assemble_patent_figures', () => {
     }
   })
 
+  it('案号不是单段目录名时拒绝', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-bad-case'),
+        name: 'assemble_patent_figures',
+        arguments: {
+          figures: figures(['fig1.svg']),
+          output_dir: 'out',
+          acceptance_ref: `figure_acceptance@${'a'.repeat(64)}`,
+          case_id: '../evil',
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('案号')
+      expect(text(result)).toContain('不可用')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('require 门禁下无法定位案卷目录时拒绝', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
     const ctx = await ctxWith(cwd, { figureAssembleGate: 'require' })

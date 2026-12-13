@@ -107,15 +107,18 @@ const DRAFT_DESCRIPTION = [
  */
 export function renderBuildResult(value: FilingBuildResult): string {
   const style = value.templateStyle
+  const pdfSuffix = value.pdfSha256 === undefined ? '' : `（PDF ${value.pdfSha256.slice(0, 16)}…）`
+  const deliveryLines: string[] = []
+  if (value.figureDeliveryRefs !== undefined) {
+    deliveryLines.push(`附图交付引用：${value.figureDeliveryRefs.join('、')}${pdfSuffix}`)
+  } else if (value.figureDeliveryRef !== undefined) {
+    deliveryLines.push(`附图交付引用：${value.figureDeliveryRef}${pdfSuffix}`)
+  }
   const lines = [
     `成品：${value.docxPath}`,
     ...renderVerification(value.verification),
     ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
-    ...(value.figureDeliveryRefs === undefined
-      ? value.figureDeliveryRef === undefined
-        ? []
-        : [`附图交付引用：${value.figureDeliveryRef}${value.pdfSha256 === undefined ? '' : `（PDF ${value.pdfSha256.slice(0, 16)}…）`}`]
-      : [`附图交付引用：${value.figureDeliveryRefs.join('、')}${value.pdfSha256 === undefined ? '' : `（PDF ${value.pdfSha256.slice(0, 16)}…）`}`]),
+    ...deliveryLines,
     ...value.warnings.map(warning => `提示：${warning}`),
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,

@@ -165,12 +165,10 @@ function fixture(manifestOverrides: ManifestOverrides = {}): {
     delivery,
   })
   const first = base.figures[0]
-  const manifest = {
-    ...base,
-    ...(manifestOverrides.caseId === undefined ? {} : { caseId: manifestOverrides.caseId }),
-    ...(manifestOverrides.pdfSha256 === undefined ? {} : { pdfSha256: manifestOverrides.pdfSha256 }),
-    ...(manifestOverrides.media === undefined ? {} : { media: manifestOverrides.media }),
-    figures: first === undefined ? [] : [{
+  let figures = base.figures
+  /* v8 ignore if -- buildFigureDeliveryManifest 要求至少一个绑定，base.figures 不会为空。 */
+  if (first !== undefined) {
+    const overridden = {
       ...first,
       ...(manifestOverrides.figureNumber === undefined ? {} : { figureNumber: manifestOverrides.figureNumber }),
       ...(manifestOverrides.acceptanceRef === undefined ? {} : { acceptanceRef: manifestOverrides.acceptanceRef }),
@@ -179,7 +177,15 @@ function fixture(manifestOverrides: ManifestOverrides = {}): {
       ...(manifestOverrides.sourceFigureKind === undefined ? {} : { sourceFigureKind: manifestOverrides.sourceFigureKind }),
       ...(manifestOverrides.sourceFigureSha256 === undefined ? {} : { sourceFigureSha256: manifestOverrides.sourceFigureSha256 }),
       ...(manifestOverrides.preparedRasterSha256 === undefined ? {} : { preparedRasterSha256: manifestOverrides.preparedRasterSha256 }),
-    }, ...base.figures.slice(1)],
+    }
+    figures = [overridden, ...base.figures.slice(1)]
+  }
+  const manifest = {
+    ...base,
+    ...(manifestOverrides.caseId === undefined ? {} : { caseId: manifestOverrides.caseId }),
+    ...(manifestOverrides.pdfSha256 === undefined ? {} : { pdfSha256: manifestOverrides.pdfSha256 }),
+    ...(manifestOverrides.media === undefined ? {} : { media: manifestOverrides.media }),
+    figures,
   }
   return { work, docxPath, manifest }
 }

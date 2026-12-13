@@ -855,9 +855,12 @@ async function verifyFigureDeliveries(
     return { status: 'mismatch', acceptanceRef: input.acceptanceRef as string, issues: [{ code: 'reference-missing', message: '交付记录没有可核验的图' }] }
   }
   if (results.length === 1) return first
-  const status = results.some(result => result.status === 'mismatch')
-    ? 'mismatch'
-    : results.some(result => result.status === 'not_assessed') ? 'not_assessed' : 'verified'
+  let status: FigureDeliveryVerification['status'] = 'verified'
+  if (results.some(result => result.status === 'mismatch')) {
+    status = 'mismatch'
+  } else if (results.some(result => result.status === 'not_assessed')) {
+    status = 'not_assessed'
+  }
   return {
     status,
     acceptanceRef: first.acceptanceRef,

@@ -17,8 +17,9 @@ import { relative, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { lookupCaseRoot } from '@deepseek-ai/dsh-patent-core'
 import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
-import { evaluateFigureEvidence, resolveCaseDir } from '@deepseek-ai/dsh-patent-filing'
+import { evaluateFigureEvidence } from '@deepseek-ai/dsh-patent-filing'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
@@ -347,7 +348,13 @@ async function checkAssembleEvidence(
     warnings.push(`${message}（figureAssembleGate=warn，本次为降级产出）`)
     return true
   }
-  const caseDir = resolveCaseDir({ caseId: args.case_id }, deps.workRoot, cwd)
+  const found = lookupCaseRoot({
+    caseId: args.case_id,
+    workRoot: deps.workRoot,
+    cwd,
+    createNameError: message => new PatentToolError('invalid_tool_input', message, { tool: 'assemble_patent_figures' }),
+  })
+  const caseDir = found.kind === 'unresolved' ? undefined : found.dir
   if (caseDir === undefined) {
     const message = '给出 acceptance_ref 时必须能解析案卷目录：请传 case_id 并配置工作根，或在案卷目录内调用'
     if (gate === 'require') throw new PatentToolError('invalid_tool_input', message, { tool: 'assemble_patent_figures' })

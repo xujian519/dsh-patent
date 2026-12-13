@@ -9280,7 +9280,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateTaskArgs',
-    declaration: 'export interface CreateTaskArgs {\n    subject: string;\n    description?: string;\n    dependencies?: string[];\n    assignee?: string;\n    worker?: string;\n}',
+    declaration: 'export interface CreateTaskArgs {\n    subject: string;\n    description?: string;\n    dependencies?: string[];\n    assignee?: string;\n    worker?: string;\n    contractFields?: string[];\n}',
   },
   {
     name: 'CreateTaskResult',
@@ -12108,7 +12108,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentTeamsStatus',
-    declaration: 'export interface PatentTeamsStatus {\n    team_id: string;\n    team_name: string;\n    description: string;\n    viewer: string;\n    members: PatentTeamsStatusMember[];\n    tasks: PatentTeamsStatusTask[];\n    captain_inbox: PatentTeamsStatusMessage[];\n    captain_inbox_omitted: number;\n    captain_inbox_leased: number;\n    member_inboxes: Record<string, PatentTeamsMemberInbox>;\n    mailbox_warnings: string[];\n    mailbox_warning_count: number;\n}',
+    declaration: 'export interface PatentTeamsStatus {\n    team_id: string;\n    team_name: string;\n    description: string;\n    viewer: string;\n    members: PatentTeamsStatusMember[];\n    tasks: PatentTeamsStatusTask[];\n    captain_inbox: PatentTeamsStatusMessage[];\n    captain_inbox_omitted: number;\n    captain_inbox_leased: number;\n    member_inboxes: Record<string, PatentTeamsMemberInbox>;\n    mailbox_warnings: string[];\n    mailbox_warning_count: number;\n    lifecycle_warnings: string[];\n}',
   },
   {
     name: 'PatentTeamsStatusMember',
@@ -12120,7 +12120,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentTeamsStatusTask',
-    declaration: 'export interface PatentTeamsStatusTask {\n    id: string;\n    subject: string;\n    status: string;\n    assignee: string;\n    dependencies: string[];\n    attempt: number;\n    attempt_id: string;\n    reassigning: boolean;\n    output?: string;\n    worker?: string;\n    contract_validation?: {\n        valid: boolean;\n        missing_hard_fields: string[];\n        degraded: boolean;\n    };\n    gate_feedback?: {\n        score: number;\n        satisfied: boolean;\n        failures: string[];\n        feedback: string;\n    };\n    gate_rejections?: number;\n}',
+    declaration: 'export interface PatentTeamsStatusTask {\n    id: string;\n    subject: string;\n    status: string;\n    assignee: string;\n    dependencies: string[];\n    attempt: number;\n    attempt_id: string;\n    reassigning: boolean;\n    output?: string;\n    worker?: string;\n    contract_fields?: string[];\n    contract_validation?: {\n        valid: boolean;\n        missing_hard_fields: string[];\n        degraded: boolean;\n    };\n    gate_feedback?: {\n        score: number;\n        satisfied: boolean;\n        failures: string[];\n        feedback: string;\n    };\n    gate_rejections?: number;\n}',
   },
   {
     name: 'PatsnapCallOptions',

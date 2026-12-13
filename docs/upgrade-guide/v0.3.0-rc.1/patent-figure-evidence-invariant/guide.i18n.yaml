@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.5/patent-figure-evidence-invariant/guide.md
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.1/patent-figure-evidence-invariant/guide.md
 /:
   en: e248b5fd8020fdee
   zh: aee108733ba2c27b
 /figure-evidence-is-required-before-filing-and-assembly:
-  en: 5ea8ce7ce7a878ba
-  zh: 70398a8ba7ffb87f
+  en: f1e33a53768d13db
+  zh: 4e2d2b6f02719c64
 /figure-evidence-is-required-before-filing-and-assembly/change:
   en: 0f4853c43c4682cb
   zh: 2e9fef04d51d05ba

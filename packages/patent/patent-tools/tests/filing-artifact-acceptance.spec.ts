@@ -217,6 +217,7 @@ function filingOptions(subprocess: ChannelSubprocess, workRoot?: string): BuildE
     specPath: defaultSpecPath(),
     templatePath: defaultTemplatePath(),
     figureScale: 3,
+    figureEvidenceGate: 'off',
     timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     ...(workRoot === undefined ? {} : { workRoot }),
   }

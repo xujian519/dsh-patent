@@ -203,6 +203,9 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     // filingTextsFromDraft：2026-11-27 领域所有者确认的例外（#964）——交付门禁与形式预检
     // 共用 contentFromDraft 同源的规范文本投影，与 contentFromDraft 同模块同形态。
     'filingTextsFromDraft',
+    // evaluateFigureEvidence：2026-12-13 例外——ADR-010 要求成文与拼版共用同一份单图
+    // 证据判据；复制实现会让两条交付路径的门禁分叉，故作为跨包只读判据导出。
+    'evaluateFigureEvidence',
     'getAssetRoot', 'getEngineDir', 'interpreterRel', 'pathNames', 'renderBuildResult', 'renderVerifyResult',
     'requirePython', 'resolveAssetRoot', 'resolveOutputDir', 'unpackedFsPath', 'validateContent', 'verifyFiling',
   ],

@@ -90,7 +90,7 @@
 
 该服务组合四个提供方：`dsh-patent-tools` 的 `FigureVerification`，以及 `dsh-patent-workflow` 的 `AcceptanceArtifactReader`、`ApprovalReceiptVerifier` 与交付记录器。`FigureVerification` 在把证据记为 `approved` 前，按 `caseSemanticDigest` 校验 artifact 的 `semanticConfirmation` receipt；没有审批提供方时证据检查保持 `not_assessed`。`Config.provideFigureCapabilities`（默认 `false`）发布它；随包的 `patent` preset 把 `patent-tools` 与 `patent-filing` 放在同一个 isolate 领域内，消费方才解析得到提供方。成文结果在 `figureEvidence` 里报告重算状态与差异。
 
-带 `acceptance_ref` 时，成文还会按验收图号对草案附图取哈希：SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`。`figureEvidenceGate: error`（默认 `warning`）下，未评估的检查、待定或被拒的人工复核、重算差异、任一文件哈希不符、审批凭证未通过校验或提供方缺失都会以 `figure_evidence_rejected` 拒绝成文。
+带 `acceptance_ref` 时，成文还会按验收图号对草案附图取哈希：SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`。`figureEvidenceGate` 默认 `error`。有附图的成文必须给出案件级 `acceptance_ref`，并逐图 1..N 套用同一判据；未评估的检查、待定或被拒的人工复核、重算差异、任一文件哈希不符、审批凭证未通过校验或提供方缺失都会以 `figure_evidence_rejected` 拒绝成文。`assemble_patent_figures` 通过 `figureAssembleGate` 复用同一案件级引用（默认 `require`；`warn` 把结果标记为 `degraded`）。交付记录为版本 2，保存全部逐图绑定；`verify_patent_filing` 遍历全部绑定。
 
 DOCX 写盘后，成文会重新打开它，把每一项 `word/media` 与准备入文的位图比对，并在 DOCX 旁写出 `<文件名>.figure-delivery.json`。交付 PDF 必须是同目录同主干的 `<outputName>.pdf`；成文拒绝其他路径，因为核验只读该位置。`verify_patent_filing` 接受 `acceptance_ref`、`case_id`、可选 `figure_number` 与 `figure_delivery_ref`，重读 artifact 与检查，再把交付记录、整份 DOCX 摘要和每一项内嵌媒体与盘上文件对照。`error` 门禁要求给出 `figure_delivery_ref`，并拒绝当前 DOCX、交付记录与 PDF 组合无法重算的引用，因此整体替换无法通过；`figureDelivery` 报告 `verified`、`mismatch` 或 `not_assessed`。
 

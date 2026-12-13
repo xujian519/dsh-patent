@@ -272,7 +272,7 @@ async function boot(options: BootOptions = {}): Promise<Context> {
     `    pythonPath: ${interpreter}`,
     `    outputRoot: ${outDir}`,
     `    workbenchCaseRoot: ${root}`,
-    ...(options.evidenceGate === undefined ? [] : [`    figureEvidenceGate: ${options.evidenceGate}`]),
+    `    figureEvidenceGate: ${options.evidenceGate ?? 'off'}`,
     '',
   )
   await writeFile(configPath, rows.join('\n'))

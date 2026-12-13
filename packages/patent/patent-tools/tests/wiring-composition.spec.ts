@@ -1051,6 +1051,7 @@ describe('figure capability wiring', () => {
 
     expect(mock.verifyFigure.at(-1)?.approvals?.()).toBe(verifier)
     expect(mock.buildArtifact.at(-1)?.approvals?.()).toBe(verifier)
+    expect(mock.assembly.at(-1)?.figureCapabilities?.()?.approvals).toBe(verifier)
     expect(mock.recordReview.at(-1)?.approval?.()).toBe(approval)
   })
 

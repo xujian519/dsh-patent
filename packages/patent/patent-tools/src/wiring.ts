@@ -828,6 +828,9 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...(exportFigure === undefined ? {} : { exportFigure }),
     ...defined('defaultOutputDir', wiring.figureOutputDir),
     ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
+    ...defined('figureAssembleGate', wiring.config.figureAssembleGate),
+    figureCapabilities: () => wiring.ctx.get('patentFigureCapabilities'),
+    ...(wiring.workspaceRoot === undefined ? {} : { workRoot: wiring.workspaceRoot }),
     // 所级 leader.paperGapMinMm 由体例文件提供；拼版时按目标法域解析，缺省不判定。
     resolvePaperGapMinMm: office => resolveConfiguredPaperGapMinMm({
       config: wiring.config,

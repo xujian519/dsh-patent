@@ -175,6 +175,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       provider: {},
       caseId: dir,
       cwd: dir,
+      allowCasePath: true,
     })
     expect(first.result.persistWarning).toBeUndefined()
     expect(first.persistTarget?.runId).toBe('2026-UM-006_有机肥发酵尾气冷凝回收装置__artifact-test')
@@ -187,6 +188,7 @@ describe('runWorkflowWithPersist — artifact collection', () => {
       provider: {},
       caseId: dir,
       cwd: dir,
+      allowCasePath: true,
       approvalGrants: ['gate'],
     })
     expect(second.result.persistWarning).toBeUndefined()

@@ -933,7 +933,7 @@ describe('输出路径锚定部署工作区根', () => {
     expect(mock.structures.at(-1)?.workRoot).toBe(join(root, 'matters'))
   })
 
-  it('未配置 workbenchCaseRoot 时图工具以部署工作区根为案卷工作根', async () => {
+  it('未配置 workbenchCaseRoot 时不把部署工作区根当作案卷工作根', async () => {
     const root = workspace()
     await mount({
       noteDir: join(root, 'notes'),
@@ -941,8 +941,8 @@ describe('输出路径锚定部署工作区根', () => {
       figureNumeralsFile: join(root, 'figure-numerals.json'),
       chemistryIndexFile: join(root, 'chemistry-index.json'),
     }, { workspaceRoot: root })
-    expect(mock.figures.at(-1)?.workRoot).toBe(root)
-    expect(mock.structures.at(-1)?.workRoot).toBe(root)
+    expect(mock.figures.at(-1)?.workRoot).toBeUndefined()
+    expect(mock.structures.at(-1)?.workRoot).toBeUndefined()
   })
 
   it('provider 与 model 只配置一个时加载失败，不静默改用宿主默认模型', async () => {

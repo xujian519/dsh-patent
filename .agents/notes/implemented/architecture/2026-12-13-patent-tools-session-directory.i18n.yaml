@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-13-patent-tools-session-directory.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-13-patent-tools-session-directory.md
+/agent-note-patent-tools-resolve-relative-paths-against-the-session-working-directory:
+  en: 60bc8ea3cb94f440
+  zh: 98229e6fc9ecfd9b
+/agent-note-patent-tools-resolve-relative-paths-against-the-session-working-directory/problem:
+  en: 3bb6ab3dc66886f4
+  zh: 6c72697a9849f2dc
+/agent-note-patent-tools-resolve-relative-paths-against-the-session-working-directory/decision:
+  en: c750c4afa48fc908
+  zh: 42189219812edd19
+/agent-note-patent-tools-resolve-relative-paths-against-the-session-working-directory/alternatives-considered:
+  en: 426b664fda4660fa
+  zh: ce9723c519e3cd5b
+/agent-note-patent-tools-resolve-relative-paths-against-the-session-working-directory/consequences:
+  en: 88ec7aed23a0d4e7
+  zh: bf96614967317783

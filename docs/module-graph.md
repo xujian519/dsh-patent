@@ -1345,6 +1345,7 @@ flowchart TD
   pkg_patent_filing --> pkg_subprocess
   pkg_patent_filing --> pkg_tools
   pkg_patent_filing --> pkg_util_values
+  pkg_patent_filing --> pkg_working_directory
   pkg_patent_law --> pkg_error
   pkg_patent_law --> pkg_tools
   pkg_tool_literature --> pkg_error
@@ -1733,6 +1734,7 @@ flowchart TD
   pkg_patent_tools --> pkg_subprocess
   pkg_patent_tools --> pkg_tools
   pkg_patent_tools --> pkg_user_approval
+  pkg_patent_tools --> pkg_working_directory
   pkg_goal_round_driver --> pkg_agent
   pkg_goal_round_driver --> pkg_goal
   pkg_goal_round_driver --> pkg_llm
@@ -2422,7 +2424,7 @@ flowchart TD
 | [`patent-deadline`](../packages/patent/patent-deadline) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`patent-document`](../packages/patent/patent-document) | `patent` | [`error`](../packages/util/error), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`working-directory`](../packages/session/working-directory) |
 | [`patent-fees`](../packages/patent/patent-fees) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
-| [`patent-filing`](../packages/patent/patent-filing) | `patent` | [`error`](../packages/util/error), [`home-paths`](../packages/util/home-paths), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`util-values`](../packages/util/values) |
+| [`patent-filing`](../packages/patent/patent-filing) | `patent` | [`error`](../packages/util/error), [`home-paths`](../packages/util/home-paths), [`patent-core`](../packages/patent/patent-core), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`util-values`](../packages/util/values), [`working-directory`](../packages/session/working-directory) |
 | [`patent-law`](../packages/patent/patent-law) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`tool-literature`](../packages/patent/tool-literature) | `patent` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`writing-patterns`](../packages/patent/writing-patterns) | `patent` | [`error`](../packages/util/error), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
@@ -2480,7 +2482,7 @@ flowchart TD
 | [`webhook-github`](../packages/experimental/webhook-github) | `experimental` | [`credentials`](../packages/credentials/credentials), [`host-webserver`](../packages/host/webserver), [`session`](../packages/core/session), [`webhook`](../packages/experimental/webhook) |
 | [`mcp-manager`](../packages/mcp/mcp-manager) | `mcp` | [`credentials`](../packages/credentials/credentials), [`mcp-client`](../packages/mcp/mcp-client), [`tools`](../packages/core/tools), [`typert-protocol`](../packages/typert/protocol), [`util-values`](../packages/util/values) |
 | [`openviking`](../packages/memory/openviking) | `memory` | [`agent`](../packages/core/agent), [`commands`](../packages/interaction/commands), [`host-webserver`](../packages/host/webserver), [`llm`](../packages/llm/llm), [`mcp-client`](../packages/mcp/mcp-client), [`session`](../packages/core/session), [`settings`](../packages/settings/settings), [`skill`](../packages/skill/skill), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
-| [`patent-tools`](../packages/patent/patent-tools) | `patent` | [`attachment`](../packages/attachment/attachment), [`error`](../packages/util/error), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-data`](../packages/patent/patent-data), [`patent-deadline`](../packages/patent/patent-deadline), [`patent-document`](../packages/patent/patent-document), [`patent-filing`](../packages/patent/patent-filing), [`patent-knowledge`](../packages/patent/patent-knowledge), [`patent-rule`](../packages/patent/patent-rule), [`patent-workflow`](../packages/patent/patent-workflow), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
+| [`patent-tools`](../packages/patent/patent-tools) | `patent` | [`attachment`](../packages/attachment/attachment), [`error`](../packages/util/error), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`patent-core`](../packages/patent/patent-core), [`patent-data`](../packages/patent/patent-data), [`patent-deadline`](../packages/patent/patent-deadline), [`patent-document`](../packages/patent/patent-document), [`patent-filing`](../packages/patent/patent-filing), [`patent-knowledge`](../packages/patent/patent-knowledge), [`patent-rule`](../packages/patent/patent-rule), [`patent-workflow`](../packages/patent/patent-workflow), [`subprocess`](../packages/subprocess/subprocess), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval), [`working-directory`](../packages/session/working-directory) |
 | [`goal-round-driver`](../packages/goal/goal-round-driver) | `goal` | [`agent`](../packages/core/agent), [`goal`](../packages/goal/goal), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent) |
 | [`subagent-acp`](../packages/subagent/subagent-acp) | `subagent` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |
 | [`subagent-claude-code`](../packages/subagent/subagent-claude-code) | `subagent` | [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |

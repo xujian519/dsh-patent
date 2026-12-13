@@ -444,8 +444,9 @@ interface PatentToolWiring {
   /** 部署工作区根；解析相对体例目录。 */
   workspaceRoot: string | undefined
   /**
-   * 图工具的案卷工作根：`Config.workbenchCaseRoot`，未配置时取部署工作区根。
-   * 附图因此默认落到 `<案卷工作根>/<案号>/04-撰写/`。
+   * 图工具的案卷工作根：`Config.workbenchCaseRoot`；未配置时按会话工作目录解析。
+   * 不回退部署工作区根——打包应用里那是应用 profile，不是案卷所在目录。
+   * 附图因此默认落到 `<案卷目录>/04-撰写/`。
    */
   caseWorkRoot: string | undefined
 }
@@ -956,8 +957,8 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   registerBuiltinAtoms()
   // 标号表路径在原子注册前解析：figure-consistency 直接读这份作用域级权威源，
   // 不在状态里另存一份标号表。
-  // 图工具把未配置的 workbenchCaseRoot 当作部署工作区根：附图因此默认落到
-  // <工作区根>/<案号>/04-撰写/，不必每个案卷配置 figureOutputDir。
+  // 知识索引与标号表的缺省路径锚定部署工作区根；案卷工作根不继承它：
+  // 未配置 workbenchCaseRoot 时 figure 工具按会话工作目录解析相对路径。
   const workspaceRoot = outputPathsNeedWorkspace(config) || config.workbenchCaseRoot === undefined
     ? deploymentWorkspaceRoot(ctx)
     : undefined
@@ -1018,7 +1019,7 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     noteDir: resolveOutputPath(config.noteDir, '99-知识库', workspaceRoot, 'noteDir'),
     knowledge: ctx.get('patentKnowledge'),
     workspaceRoot,
-    caseWorkRoot: config.workbenchCaseRoot ?? workspaceRoot,
+    caseWorkRoot: config.workbenchCaseRoot,
   }
   registerKnowledgeTools(wiring)
   registerWorkflowTools(wiring)

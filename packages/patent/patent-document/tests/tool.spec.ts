@@ -167,6 +167,40 @@ describe('render_patent_document tool', () => {
     }
   })
 
+  it('resolves relative outputs against the supplied session directory', async () => {
+    const subprocess = fakeSubprocess(() => successHandle()).runtime
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-tool-cwd-'))
+    try {
+      const tool = createRenderPatentDocumentTool({ subprocess, resolveCwd: async () => dir })
+      const value = (await tool.execute(
+        {
+          template: 'claims-spec',
+          outputName: 'session-dir',
+          outputDir: 'out',
+          format: 'html',
+          draft: {
+            meta: { caseNumber: 'CN2026-0002', title: '一种装置', applicant: '示例申请人', inventor: '示例发明人', agent: '示例代理', date: '2026-10-09' },
+            claims: ['一种装置，其特征在于，包括示例部件。'],
+            abstract: ['本发明公开一种装置。'],
+            figureFiles: ['fig1.svg'],
+            sections: {
+              technicalField: [{ kind: 'paragraph', text: '本发明属于示例领域。' }],
+              background: [{ kind: 'paragraph', text: '现有技术存在不足。' }],
+              summary: [{ kind: 'paragraph', text: '本发明提供一种装置。' }],
+              drawingDescriptions: [{ kind: 'list', items: ['整体结构示意图'] }],
+              embodiment: [{ kind: 'paragraph', text: '下面结合附图说明。' }],
+            },
+          },
+        },
+        { signal: new AbortController().signal } as never,
+      )) as { htmlPath: string }
+      expect(value.htmlPath.startsWith(dir)).toBe(true)
+      expect(existsSync(value.htmlPath)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('rejects an invalid draft with the slot-listing validation message', async () => {
     const subprocess = fakeSubprocess(() => successHandle()).runtime
     const tool = createRenderPatentDocumentTool({ subprocess })

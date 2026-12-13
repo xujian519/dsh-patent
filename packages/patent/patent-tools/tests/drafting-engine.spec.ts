@@ -397,7 +397,7 @@ describe('draft_specification deeper paths', () => {
   })
 
   it('warns for a utility model without drawings and auto-detects the domain', () => {
-    const out = draftSpecification({ title: '装置', patent_type: 'utility_model', technical_solution: '包含电路' })
+    const out = draftSpecification({ title: '装置', patent_type: 'utility_model', features: ['包含电路'] })
     expect(out.warnings.some(w => w.includes('附图'))).toBe(true)
     expect(out.tech_domain).toBe('electrical')
   })

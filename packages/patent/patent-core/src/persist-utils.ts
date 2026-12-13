@@ -70,7 +70,7 @@ export const SAFE_ID_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]*$/u
  */
 export function assertSafeId(id: string, what: string): void {
   if (!SAFE_ID_PATTERN.test(id)) {
-    throw new RangeError(
+    throw /* plain-error: an invalid path-segment id is caller input, reported the way Node's path APIs report it */ new RangeError(
       `Invalid ${what} ${JSON.stringify(id)}: only Unicode letters/numbers plus [._-] are allowed, and the id must not start with "."`,
     )
   }

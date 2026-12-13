@@ -112,6 +112,7 @@ function hasCaseEvidence(dir: string): boolean {
 function caseDirectoryIn(base: string, caseId: string): string | undefined {
   const exact = join(base, caseId)
   if (hasCaseEvidence(exact)) return exact
+  /* v8 ignore next -- public callers reject a separated case id before lookup */
   if (isAbsolute(caseId) || caseId.includes('/') || caseId.includes('\\')) return undefined
   let names: string[]
   try {

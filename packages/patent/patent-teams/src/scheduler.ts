@@ -156,12 +156,18 @@ function hasDispatchCandidate(team: TeamState, memberName: string): boolean {
     || nextReadyTask(team.tasks, memberName) !== undefined
 }
 
+/** The fields one worker output declares; the registry verifies every shipped output has them. */
+function declaredFields(output: { readonly requiredFields?: readonly string[] }): readonly string[] {
+  /* v8 ignore next -- WorkerRegistry.verify() requires requiredFields on every shipped output */
+  return output.requiredFields ?? []
+}
+
 function assignmentPrompt(ticket: DispatchTicket, stateDir: string, teamId: string): string {
   const description = ticket.description === undefined ? '' : `\n\n${ticket.description}`
   const contractFields = ticket.contractFields
     ?? (ticket.worker === undefined
       ? undefined
-      : workerContract(ticket.worker)?.outputs?.flatMap(output => output.requiredFields ?? []))
+      : workerContract(ticket.worker)?.outputs?.flatMap(declaredFields))
   const contractLine = contractFields === undefined || contractFields.length === 0
     ? ''
     : `\n\nContract gate: the completed output must contain these literal fields: ${contractFields.join('、')}. If this task cannot produce one of them, state under that heading why it is out of scope this round.`

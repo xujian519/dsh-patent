@@ -366,7 +366,7 @@ export function createMatterLogAppendTool(options: { readonly resolveCwd?: ToolC
     name: 'matter_log_append',
     description: DESCRIPTION,
     parameters: {
-      case_dir: { type: 'string', required: true, description: '案件目录（内含 _matter-log.md；相对当前工作目录或绝对路径）' },
+      case_dir: { type: 'string', required: true, description: '案件目录（内含 _matter-log.md；相对路径按会话工作目录解析，与 read/write 一致；也可给绝对路径）' },
       action: { type: 'string', required: true, enum: [...MATTER_ACTIONS], description: '本轮动作' },
       artifacts: { type: 'array', required: true, items: { type: 'string' }, description: '本轮产物文件路径（须已存在）' },
       changes: { type: 'string', required: true, description: '本轮改了什么、为什么、是否影响保护点（留档段正文）' },

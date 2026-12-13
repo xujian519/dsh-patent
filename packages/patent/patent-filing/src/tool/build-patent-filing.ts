@@ -92,7 +92,11 @@ const RESULT_SCHEMA = {
 } as const
 
 /** 受控草案参数。JSON 类型在 SPEC_DRAFT_SCHEMA；体例由 validateSpecDraft 补足。 */
-const DRAFT_DESCRIPTION = '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。'
+const DRAFT_DESCRIPTION = [
+  '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。',
+  '交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。',
+  '若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:"paragraph",text}、{kind:"list",items:[...]} 或 {kind:"table",name,header,rows} 之一。',
+].join(' ')
 
 /**
  * 把成文结果渲染为模型可读文本。

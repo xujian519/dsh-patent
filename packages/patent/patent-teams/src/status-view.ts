@@ -20,6 +20,7 @@ import { taskBase } from './task-view.ts'
 import { freshParticipant, participantTeam } from './team-access.ts'
 import { teamLockKey, withTeamLock } from './team-lock.ts'
 import type { PatentTeamsMemberInbox, PatentTeamsStatus } from './service.ts'
+import type { TeamTask } from './types.ts'
 
 /** Dependencies the status projection reads from the owning service. */
 interface StatusViewHost {
@@ -43,6 +44,26 @@ function contractSummary(role: string): { stance: string; deliverables: string }
   const contract = roleContract(role)
   if (contract === undefined) return undefined
   return { stance: contract.stance, deliverables: workerDeliverables(role) }
+}
+
+/**
+ * Tasks whose lifecycle state hides that they can move: a captain-owned claim
+ * with complete dependencies blocks its dependents, and a ready pending task is
+ * waiting for a scheduler dispatch that may never come if the captain moved on.
+ * @param tasks - the team's current tasks.
+ * @returns one human-readable warning per stuck task.
+ */
+function lifecycleWarningsFor(tasks: readonly TeamTask[]): string[] {
+  const warnings: string[] = []
+  for (const task of tasks) {
+    if (task.reassigning === true || unsatisfiedDependencies([...tasks], task.dependencies).length > 0) continue
+    if (task.status === 'claimed' && task.assignee === 'captain') {
+      warnings.push(`${task.id} (${task.subject}) is claimed by captain with its dependencies complete; complete it or reassign it.`)
+    } else if (task.status === 'pending') {
+      warnings.push(`${task.id} (${task.subject}) is ready but still pending.`)
+    }
+  }
+  return warnings
 }
 
 /**
@@ -108,15 +129,7 @@ export async function buildTeamStatus(
       ? { gate_rejections: task.gateRejections }
       : {},
   }))
-  const lifecycleWarnings: string[] = []
-  for (const task of fresh.tasks) {
-    if (task.reassigning === true || unsatisfiedDependencies(fresh.tasks, task.dependencies).length > 0) continue
-    if (task.status === 'claimed' && task.assignee === 'captain') {
-      lifecycleWarnings.push(`${task.id} (${task.subject}) is claimed by captain with its dependencies complete; complete it or reassign it.`)
-    } else if (task.status === 'pending') {
-      lifecycleWarnings.push(`${task.id} (${task.subject}) is ready but still pending.`)
-    }
-  }
+  const lifecycleWarnings = lifecycleWarningsFor(fresh.tasks)
   const mailboxWarnings: string[] = []
   let mailboxWarningCount = 0
   const reportMalformed = (agentKey: string) => (lineNumber: number): void => {

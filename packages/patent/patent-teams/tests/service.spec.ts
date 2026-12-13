@@ -1778,6 +1778,19 @@ describe('role contract and quality gate', () => {
     expect(team?.tasks[0]?.gateRejections).toBeUndefined()
   })
 
+  it('trims contract fields and rejects duplicates or blanks', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await h.ctx.patentTeams.createTask(captain, { subject: 'search', contractFields: [' 公开日 '] })
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.tasks[0]?.contractFields).toEqual(['公开日'])
+    await expect(h.ctx.patentTeams.createTask(captain, { subject: 'dup', contractFields: ['公开日', ' 公开日 '] }))
+      .rejects.toThrow('contract_fields must contain unique, non-empty strings')
+    await expect(h.ctx.patentTeams.createTask(captain, { subject: 'blank', contractFields: ['公开日', '  '] }))
+      .rejects.toThrow('contract_fields must contain unique, non-empty strings')
+  })
+
   it('includes role contract summaries and worker validation in status', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
@@ -1806,13 +1819,16 @@ describe('role contract and quality gate', () => {
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
     await h.ctx.patentTeams.createTask(captain, { subject: 'gate' })
-    await h.ctx.patentTeams.reassignTask(captain, { task_id: 't1', assignee: 'captain' })
-    await h.ctx.patentTeams.createTask(captain, { subject: 'ready' })
+    await h.ctx.patentTeams.reassignTask(captain, { task_id: 't1', assignee: 'captain' }, new AbortController().signal)
+    await h.ctx.patentTeams.createTask(captain, { subject: 'ready', contractFields: ['公开日'] })
+    // A task waiting on an unfinished dependency is not stuck: the scheduler owes it a dispatch.
+    await h.ctx.patentTeams.createTask(captain, { subject: 'blocked', dependencies: ['t1'] })
     const status = await h.ctx.patentTeams.status(captain)
     expect(status.lifecycle_warnings).toEqual([
       expect.stringContaining('t1 (gate) is claimed by captain'),
       expect.stringContaining('t2 (ready) is ready but still pending'),
     ])
+    expect(status.tasks.find(task => task.id === 't2')?.contract_fields).toEqual(['公开日'])
   })
 
   // Contract-complete, content-sufficient, section-less work product. A search

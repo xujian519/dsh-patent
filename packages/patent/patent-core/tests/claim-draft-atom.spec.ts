@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DraftedClaim, PipelineState, StageProvider } from '@deepseek-ai/dsh-patent-core'
-import { validateClaims } from '@deepseek-ai/dsh-patent-core'
+import { resolveDomain, validateClaims } from '@deepseek-ai/dsh-patent-core'
 import { DraftClaimsHandler } from '../src/atoms/handlers/builtin/draft.ts'
 
 /** 一份可渲染的策略表 JSON。 */
@@ -467,5 +467,15 @@ describe('validateClaims: 多项从属的引用基础', () => {
       claim(4, 'dependent', 3),
     ])
     expect(violations).toEqual([])
+  })
+})
+
+describe('resolveDomain', () => {
+  it('keeps the earlier domain on a keyword-count tie', () => {
+    expect(resolveDomain(undefined, '装置', ['控制模块', '传感器'])).toBe('electrical')
+  })
+
+  it('falls back to general without a hint or keyword', () => {
+    expect(resolveDomain(undefined, '装置', ['连接关系'])).toBe('general')
   })
 })

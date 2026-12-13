@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-13-patent-team-contract-fields.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-13-patent-team-contract-fields.md
+/agent-note-team-quality-gates-name-their-contract-fields-and-accept-a-task-level-override:
+  en: 649bd540c36a349d
+  zh: 09424bf83ce0df42
+/agent-note-team-quality-gates-name-their-contract-fields-and-accept-a-task-level-override/problem:
+  en: f0ec064b22436fdb
+  zh: ca78fa343d39ab37
+/agent-note-team-quality-gates-name-their-contract-fields-and-accept-a-task-level-override/decision:
+  en: 3530ef380569947e
+  zh: a52dffb0cfb7039f
+/agent-note-team-quality-gates-name-their-contract-fields-and-accept-a-task-level-override/alternatives-considered:
+  en: 07adf27bcb9124af
+  zh: 8db96d0e958bcb48
+/agent-note-team-quality-gates-name-their-contract-fields-and-accept-a-task-level-override/consequences:
+  en: 0c19d8a0a79e71f7
+  zh: 647b3da222b69678

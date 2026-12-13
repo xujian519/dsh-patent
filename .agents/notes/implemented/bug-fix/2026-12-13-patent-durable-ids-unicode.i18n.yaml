@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-13-patent-durable-ids-unicode.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-12-13-patent-durable-ids-unicode.md
+/agent-note-durable-patent-records-accept-unicode-ids:
+  en: a79326523c24bd3a
+  zh: 29fe2936ab7ce195
+/agent-note-durable-patent-records-accept-unicode-ids/problem:
+  en: 72f90c8af5c66ff7
+  zh: 92e040f8cdefc4b1
+/agent-note-durable-patent-records-accept-unicode-ids/decision:
+  en: 4abdcf9889de7af0
+  zh: 7113271499ae33ba
+/agent-note-durable-patent-records-accept-unicode-ids/alternatives-considered:
+  en: cc392160a3955013
+  zh: 92e540234e560944
+/agent-note-durable-patent-records-accept-unicode-ids/consequences:
+  en: 1a2d382b9f1a54c5
+  zh: 01141359b72b8111

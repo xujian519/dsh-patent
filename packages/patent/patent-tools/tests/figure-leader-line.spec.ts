@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { annotateSvgWithLeaderLines } from '../src/figure/leader-line.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { resolveLeaderOptions } from '../src/tool/figure-render-plan.ts'
 
 type AnnotateOptions = NonNullable<Parameters<typeof annotateSvgWithLeaderLines>[2]>
@@ -819,6 +820,16 @@ describe('annotateSvgWithLeaderLines 折线与基准线', () => {
     expect(report.labelGaps[0]?.gapMm).toBeCloseTo(1, 6)
   })
 
+  it('折线引线重复标注只保留一份引线组', () => {
+    const svg = `${MM_ROOT}
+<g id="node-a" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text text-anchor="middle" x="50" y="52" font-size="10.00">主板</text></g>
+</svg>`
+    const first = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], { bend: 'single' })
+    const second = annotateSvgWithLeaderLines(first.svg, [{ label: '主板', numeral: '10' }], { bend: 'single' })
+    expect(second.svg.match(/data-dsh-leader-part="point"/g)).toHaveLength(1)
+    expect(second.svg.match(/data-dsh-leader-part="run"/g)).toHaveLength(1)
+  })
+
   it('baseline: column 把同组标号对齐到同一 x，并沿基准线折返', () => {
     const svg = `${MM_ROOT}
 <g id="node-a" class="node"><title>a</title><polygon fill="none" stroke="black" points="30,40 30,60 70,60 70,40"/><text text-anchor="middle" x="50" y="52" font-size="10.00">主板</text></g>
@@ -850,7 +861,7 @@ describe('annotateSvgWithLeaderLines 折线与基准线', () => {
     const { svg: out, warnings } = annotateSvgWithLeaderLines(svg, [{ label: '主板', numeral: '10' }], {
       baseline: 'column',
     })
-    expect(warnings).toEqual(['引线基准线：1/1 个标号未能排入共享基准线，已回退单目标候选'])
+    expect(warnings).toEqual(['引线基准线：1 个标号未能排入共享基准线，已回退单目标候选'])
     expect(out).toContain('data-dsh-role="leader"')
     expect(out).not.toContain('data-dsh-leader-baseline="true"')
   })
@@ -953,6 +964,18 @@ describe('resolveLeaderOptions', () => {
       geometry: 'diagonal-first',
       bend: 'none',
       baseline: 'none',
+    })
+  })
+
+  it('传入的所级体例把折线与基准线策略带入放置选项', () => {
+    const base = resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' })
+    const style = {
+      ...base,
+      style: { ...base.style, leader: { ...base.style.leader, bend: 'single' as const, baseline: 'column' as const } },
+    }
+    expect(resolveLeaderOptions({}, 'block_diagram', style)).toMatchObject({
+      bend: 'single',
+      baseline: 'column',
     })
   })
 })

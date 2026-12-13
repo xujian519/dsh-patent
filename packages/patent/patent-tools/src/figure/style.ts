@@ -45,6 +45,16 @@ export type DrawingStyleRequest = {
   readonly typeDefaults?: DrawingTypeDefaults
 }
 
+/** 只解析所级引线策略的请求；用于没有图型上下文的手动标注。 */
+export type OfficeLeaderStyleRequest = {
+  /** 目标法域；所级体例的 `office` 必须与它一致。 */
+  readonly office: TargetOffice
+  /** 所级体例文件；缺省只用内置基线。 */
+  readonly officeLayer?: StyleLayer
+  /** `extends` 可命中的其他所级体例文件；所级文件自身可重复给出。 */
+  readonly catalog?: readonly StyleLayer[]
+}
+
 /** 体例解析失败的错误码。 */
 export type StyleErrorCode =
   | 'style_invalid_document'
@@ -121,6 +131,8 @@ type ResolveContext = {
   readonly typeDefaults: DrawingTypeDefaults
   readonly catalog: ReadonlyMap<string, OfficeLayer & { readonly raw: unknown }>
   readonly stack: readonly string[]
+  /** 跳过所级 `types` 的单图型覆盖；没有图型上下文时使用。 */
+  readonly skipTypePatch?: boolean
 }
 
 /** 一层解析结果：合并后的体例与继承链。 */
@@ -284,6 +296,37 @@ function assertLeaderStrategyPair(style: DrawingStyle, file: string): void {
   }
 }
 
+/**
+ * 解析所级引线策略；没有图型上下文的手动标注使用。
+ *
+ * 所级 `types` 里的单图型覆盖会被跳过：调用方没有图型可声明，任意挑一个图型会把
+ * 该图型的覆盖误当成全所策略。图型默认层只贡献线宽与字号，引线字段取自内置基线
+ * 和所级文件。
+ * @param request - 目标法域、所级体例文件与继承目录。
+ * @returns 该法域的引线放置策略。
+ * @throws StyleError 体例文件未知字段、非法取值、跨法域或循环继承时。
+ */
+export function resolveOfficeLeaderStyle(request: OfficeLeaderStyleRequest): DrawingStyle['leader'] {
+  const typeDefaults = drawingTypeDefaults('software.flow')
+  /* v8 ignore next 3 -- software.flow 是内置图型；守卫拦住注册表漂移 */
+  if (typeDefaults === undefined) {
+    throw new StyleError('style_unknown_type', '<type>', 'typeId', '没有图型默认值：software.flow')
+  }
+  const catalog = buildCatalog(request.officeLayer, request.catalog ?? [])
+  const officeStyle = request.officeLayer === undefined
+    ? builtinResolution(request.office, typeDefaults)
+    : resolveOfficeLayer(request.officeLayer, {
+      office: request.office,
+      typeId: 'software.flow',
+      typeDefaults,
+      catalog,
+      stack: [],
+      skipTypePatch: true,
+    })
+  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
+  return officeStyle.style.leader
+}
+
 /** 内置基线 + 图型默认。 */
 function builtinResolution(office: TargetOffice, typeDefaults: DrawingTypeDefaults): LayerResolution {
   const style = BUILTIN_STYLES[office]
@@ -324,7 +367,7 @@ function resolveOfficeLayer(layer: StyleLayer, context: ResolveContext): LayerRe
   }
   const base = resolveBase(parsed, layer, context, key)
   const withTopLevel = mergePatch(base.style, parsed.patch)
-  const typePatch = parsed.patch.types?.[context.typeId]
+  const typePatch = context.skipTypePatch === true ? undefined : parsed.patch.types?.[context.typeId]
   const style = typePatch === undefined ? withTopLevel : mergePatch(withTopLevel, typePatch)
   validateMinimums(style, context.office, layer.file, typePatch ?? parsed.patch)
   return {

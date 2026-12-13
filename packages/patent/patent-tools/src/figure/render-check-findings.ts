@@ -72,9 +72,10 @@ export type LabelGapMeasurement = {
   readonly text: string
   /** 引线端到该文字占位框边的最短距离（毫米，源图口径）。 */
   readonly gapMm: number
-  /** 标号与引线共享的标注组；折线引线的两段按它合并为一条量测。 */
-  readonly annotationId: string
 }
+
+/** 内部量测：带标注组，用于折线两段合并；不进入公开报告。 */
+type MeasuredLabelGap = LabelGapMeasurement & { readonly annotationId: string }
 
 /** 复核报告：量测值 + 发现的问题。 */
 export type RenderCheckReport = {
@@ -426,13 +427,13 @@ function labelGapMeasurements(
     else bucket.push(text)
   }
   // 折线引线的指向段与运行段共享标注组：按 annotationId 合并，取离文字框最近的一端。
-  const measurements = new Map<string, LabelGapMeasurement>()
+  const measurements = new Map<string, MeasuredLabelGap>()
   for (const item of drawn) {
     if (!item.leader || item.annotationId === undefined) continue
     const group = textsByAnnotation.get(item.annotationId)
     if (group === undefined) continue
     const { x1, y1, x2, y2 } = item.segment
-    const measure = (text: ScannedText): LabelGapMeasurement => {
+    const measure = (text: ScannedText): MeasuredLabelGap => {
       const quad = textQuad(text)
       return {
         text: text.content,
@@ -449,7 +450,7 @@ function labelGapMeasurements(
     const existing = measurements.get(item.annotationId)
     if (existing === undefined || nearest.gapMm < existing.gapMm) measurements.set(item.annotationId, nearest)
   }
-  return [...measurements.values()]
+  return [...measurements.values()].map(({ text, gapMm }) => ({ text, gapMm }))
 }
 
 /**
@@ -1142,7 +1143,7 @@ function collinearRuns(a: Segment, b: Segment): boolean {
  * 共线重叠的两条收尾段不报：它们画在同一条线上，相邻槽位与同一行的水平尾段都是正常形态。
  * 不带角色的引线（客户来图、旧图）不参与，也不广播 `not-measured`：角色是生成侧
  * 的承诺，缺角色只说明这张图不在自动判定范围内。超过 {@link LEADER_CROSSING_LIMIT}
- * 条时改报 `not-measured` 并跳过，避免大图把复核拖住。
+ * 条引线段时改报 `not-measured` 并跳过，避免大图把复核拖住。
  * @param drawn - 图元线段及其来源。
  * @returns 交叉或未量测的发现。
  */
@@ -1152,7 +1153,7 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
   if (leaders.length > LEADER_CROSSING_LIMIT) {
     return [{
       check: 'not-measured',
-      message: `引线 ${String(leaders.length)} 条，超过 ${String(LEADER_CROSSING_LIMIT)} 条的复核上限：未做引线交叉判定，请人工复核`,
+      message: `引线段 ${String(leaders.length)} 条，超过 ${String(LEADER_CROSSING_LIMIT)} 条引线段的复核上限：未做引线交叉判定，请人工复核`,
     }]
   }
   const findings: RenderCheckFinding[] = []

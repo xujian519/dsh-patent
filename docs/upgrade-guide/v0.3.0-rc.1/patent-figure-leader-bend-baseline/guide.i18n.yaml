@@ -1,16 +1,16 @@
 # Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.5/patent-figure-leader-bend-baseline/guide.md
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.1/patent-figure-leader-bend-baseline/guide.md
 /:
-  en: 2565bc8170dc1ec4
-  zh: c6075bfe286c7120
+  en: fa6b61bb5df97244
+  zh: 1af4c7997240735e
 /leader-bend-and-baseline-strategies:
-  en: 7209c1ab6828d6f0
-  zh: d6ca8175fac0313c
+  en: 8f34d4b86b19e7e0
+  zh: 6a7440348941d40c
 /leader-bend-and-baseline-strategies/change:
-  en: 94edce913a1fed16
-  zh: 6b7a166740f38d7a
+  en: 17ffe7294d2b0758
+  zh: f7abf1fda58de2f2
 /leader-bend-and-baseline-strategies/migration:
-  en: f3afedde5353f014
-  zh: 21aff841f3c79382
+  en: 1e5f4fbac835ad3e
+  zh: 021716e5d0ca75a1

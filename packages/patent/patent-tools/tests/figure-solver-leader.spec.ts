@@ -297,10 +297,6 @@ describe('solveLeaderPlacements 组身份', () => {
       () => solveLeaderPlacements([target('g', BOX), target('g', BOX)], options()),
       'duplicate-group',
     )
-    expectSolveError(
-      () => solveLeaderPlacements([target('g', BOX, { clusterId: '' })], options()),
-      'empty-cluster',
-    )
   })
 })
 
@@ -483,16 +479,22 @@ describe('solveLeaderPlacements 共享基准线（L4）', () => {
     }
   })
 
-  it('部分目标给出 clusterId 时缺省者各自成组', () => {
+  it('相距很远的标号自动分到不同基准线', () => {
+    const far = polygon([
+      { x: 200, y: 200 },
+      { x: 240, y: 200 },
+      { x: 240, y: 220 },
+      { x: 200, y: 220 },
+    ])
     const results = solveLeaderPlacements(
-      [target('g-1', BOX, { clusterId: 'c' }), target('g-2', LOWER)],
+      [target('g-1', BOX), target('g-2', far)],
       options({ baseline: 'column' }),
     )
-    expect(results.map(result => result.status)).toEqual(['placed', 'placed'])
-    for (const result of results) {
-      if (result.status !== 'placed') continue
-      expect(result.placement.baseline).toBe(true)
-    }
+    const first = results[0]
+    const second = results[1]
+    if (first?.status !== 'placed' || second?.status !== 'placed') throw new Error('预期放置成功')
+    expect(first.placement.textBox.minX).toBeCloseTo(83, 10)
+    expect(second.placement.textBox.minX).toBeCloseTo(253, 10)
   })
 
   it('同基准线上多个运行段重叠时按共用基准线放行', () => {
@@ -533,28 +535,6 @@ describe('solveLeaderPlacements 共享基准线（L4）', () => {
       if (result.status !== 'placed') continue
       expect(result.placement.baseline).toBe(true)
     }
-  })
-
-  it('clusterId 把相距很远的标号并入同一基准线', () => {
-    const far = polygon([
-      { x: 200, y: 200 },
-      { x: 240, y: 200 },
-      { x: 240, y: 220 },
-      { x: 200, y: 220 },
-    ])
-    const shared = solveLeaderPlacements(
-      [target('g-1', BOX, { clusterId: 'c' }), target('g-2', far, { clusterId: 'c' })],
-      options({ baseline: 'column' }),
-    )
-    const separate = solveLeaderPlacements(
-      [target('g-1', BOX), target('g-2', far)],
-      options({ baseline: 'column' }),
-    )
-    const sharedFirst = shared[0]
-    const separateFirst = separate[0]
-    if (sharedFirst?.status !== 'placed' || separateFirst?.status !== 'placed') throw new Error('预期放置成功')
-    expect(sharedFirst.placement.textBox.minX).toBeCloseTo(253, 10)
-    expect(separateFirst.placement.textBox.minX).toBeCloseTo(83, 10)
   })
 })
 

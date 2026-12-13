@@ -2866,9 +2866,6 @@
   "packages/patent/patent-tools/src/figure/vector-figure-build.ts": {
     "ae2cf923925b1d146e81abf203c7b7ac9418d87715a450bc39b1a28274df168b": 1
   },
-  "packages/patent/patent-tools/src/tool/add-patent-figure-references.ts": {
-    "caa4e9a0d73fc1db20d90c9aa5af9d90561c1ddcb65dc30ba80f7b1489b0a900": 1
-  },
   "packages/patent/patent-tools/src/tool/check-patent-figure-consistency.ts": {
     "2ac15cd355f1799efaa7876578efa0e86fe7caa5eda8520392d34d1f06a2c434": 1,
     "5eb14e07f1000a74b246519be490f8cd0331456aa3831bf2425351e7fc5d2d47": 1

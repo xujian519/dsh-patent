@@ -18,9 +18,12 @@ export { solveGraphvizFigure } from './graphviz.ts'
 export type { GraphvizLayoutRenderer } from './graphviz.ts'
 export { LeaderSolveError, leaderTextRect, leaderTextWidth, solveLeaderPlacements } from './leader.ts'
 export type {
+  LeaderBaselineStrategy,
+  LeaderBendStrategy,
   LeaderGeometry,
   LeaderObstacles,
   LeaderOutline,
+  LeaderPath,
   LeaderPlacement,
   LeaderPoint,
   LeaderRect,

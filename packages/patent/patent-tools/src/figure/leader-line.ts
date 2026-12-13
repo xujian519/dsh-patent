@@ -82,9 +82,9 @@ export type LeaderLineOptions = {
   pushLimitMm?: number
   /** 候选尝试顺序（Config.figureLeaderGeometry），缺省 {@link DEFAULT_LEADER_GEOMETRY}。 */
   geometry?: LeaderGeometry
-  /** 单次曲折策略（L3）；缺省 {@link DEFAULT_LEADER_BEND}。 */
+  /** 单次曲折策略；缺省 {@link DEFAULT_LEADER_BEND}。 */
   bend?: LeaderBendStrategy
-  /** 共享基准线策略（L4，自带沿基准线的收尾段）；缺省 {@link DEFAULT_LEADER_BASELINE}。 */
+  /** 共享基准线策略；缺省 {@link DEFAULT_LEADER_BASELINE}。 */
   baseline?: LeaderBaselineStrategy
   /**
    * 标号 `<text>` 的 `font-family`（部署解析出的 DOT 字体）。省略时不写该属性，
@@ -933,7 +933,7 @@ export function annotateSvgWithLeaderLines(
     targetIndexes.map((groupIndex, position) => [groupIndex, results[position] as LeaderSolveResult]),
   )
   let orthogonalFallbacks = 0
-  let baselinePlacements = 0
+  let baselineFallbacks = 0
   /** 内嵌标号并记录原因；仅用于求解结果为无空间或锚点不可用的目标。 */
   const embedFallback = (index: number, group: ParsedNodeGroup, numeral: string, warning: string): void => {
     embedded.set(index, embedNumeralInGroup(stripEmbeddedNumeralsInGroup(group.raw), numeral))
@@ -955,8 +955,8 @@ export function annotateSvgWithLeaderLines(
       placedCorridors.push(...result.placement.corridors)
       placedLabels.push(result.placement.textBox)
       fragments.push(leaderLineFragment(result.placement, options.fontFamily))
-      if (result.placement.baseline === true) baselinePlacements += 1
-      if (baseline === 'none' && geometry === 'diagonal-first' && result.placement.direction === 'orthogonal') {
+      if (result.placement.baseline !== true && baseline === 'column') baselineFallbacks += 1
+      if (result.placement.baseline !== true && geometry === 'diagonal-first' && result.placement.direction === 'orthogonal') {
         orthogonalFallbacks += 1
       }
       return
@@ -990,8 +990,8 @@ export function annotateSvgWithLeaderLines(
   if (orthogonalFallbacks > 0) {
     warnings.push(`引线几何：${String(orthogonalFallbacks)} 个节点的斜向位置均被占用，已回退为正交引线`)
   }
-  if (baseline === 'column' && baselinePlacements < targets.length) {
-    warnings.push(`引线基准线：${String(targets.length - baselinePlacements)}/${String(targets.length)} 个标号未能排入共享基准线，已回退单目标候选`)
+  if (baselineFallbacks > 0) {
+    warnings.push(`引线基准线：${String(baselineFallbacks)} 个标号未能排入共享基准线，已回退单目标候选`)
   }
   let matchedReferences = 0
   references.forEach((ref, index) => {

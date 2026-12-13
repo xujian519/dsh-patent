@@ -13,9 +13,9 @@ import { parse as parseYaml } from 'yaml'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
-import { resolveDrawingStyle, StyleError } from './style.ts'
+import { resolveDrawingStyle, resolveOfficeLeaderStyle, StyleError } from './style.ts'
 import type { StyleLayer } from './style.ts'
-import type { ResolvedStyle } from './drawing-style.ts'
+import type { DrawingStyle, ResolvedStyle } from './drawing-style.ts'
 import type { TargetOffice } from './office-profile.ts'
 import type { Config } from '../config.ts'
 
@@ -168,6 +168,32 @@ export async function resolveConfiguredFigureStyle(request: ConfiguredFigureStyl
     typeId: request.typeId,
     ...(officeLayer === undefined ? {} : { officeLayer }),
     ...(caseLayer === undefined ? {} : { caseLayer }),
+    catalog: layers,
+  })
+}
+
+/**
+ * 读取所级体例并只解析引线策略。
+ *
+ * 供没有图型上下文的手动标注使用；所级 `types` 的单图型覆盖不参与解析。
+ * @param request - 配置、工作区根与目标法域。
+ * @returns 该法域的引线放置策略。
+ * @throws PatentToolError `setup_required` 当相对体例目录没有工作区根时。
+ * @throws StyleError 体例文件不可读、字段非法或跨法域时。
+ */
+export async function resolveConfiguredLeaderStyle(request: {
+  readonly config: Config
+  readonly workspaceRoot: string | undefined
+  readonly office: TargetOffice
+}): Promise<DrawingStyle['leader']> {
+  const dir = resolveFigureStyleDir(request.config, request.workspaceRoot)
+  const layers = dir === undefined
+    ? []
+    : await loadFigureStyleLayers(dir, { required: request.config.figureStyleDir !== undefined })
+  const officeLayer = selectOfficeLayer(layers, request.office)
+  return resolveOfficeLeaderStyle({
+    office: request.office,
+    ...(officeLayer === undefined ? {} : { officeLayer }),
     catalog: layers,
   })
 }

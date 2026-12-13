@@ -446,6 +446,9 @@ describe('registerPatentTools 缺省配置', () => {
     expect(figure?.leaderLabelGapMm).toBeUndefined()
     expect(figure?.leaderLabelGapToleranceMm).toBeUndefined()
     expect(mock.addReferences.at(-1)?.leaderLabelGapMm).toBeUndefined()
+    expect(mock.addReferences.at(-1)?.targetOffice).toBe('cnipa')
+    await expect(mock.addReferences.at(-1)?.resolveLeaderStyle?.('cnipa'))
+      .resolves.toMatchObject({ bend: 'none', baseline: 'none' })
 
     const structure = mock.structures.at(-1)
     expect(structure).toBeDefined()

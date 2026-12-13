@@ -15,7 +15,7 @@ import { roleContract, workerDeliverables } from '@deepseek-ai/dsh-patent-workfl
 import { acknowledgeMailbox, readMailboxSnapshot, withMailboxLease } from './mailbox.ts'
 import { memberActivity } from './members.ts'
 import type { TeamScheduler } from './scheduler.ts'
-import { CAPTAIN_KEY } from './state.ts'
+import { CAPTAIN_KEY, unsatisfiedDependencies } from './state.ts'
 import { taskBase } from './task-view.ts'
 import { freshParticipant, participantTeam } from './team-access.ts'
 import { teamLockKey, withTeamLock } from './team-lock.ts'
@@ -91,6 +91,7 @@ export async function buildTeamStatus(
     reassigning: task.reassigning === true,
     ...task.output !== undefined ? { output: task.output } : {},
     ...task.worker !== undefined ? { worker: task.worker } : {},
+    ...task.contractFields !== undefined ? { contract_fields: task.contractFields } : {},
     ...task.contractValidation !== undefined
       ? {
         contract_validation: {
@@ -107,6 +108,15 @@ export async function buildTeamStatus(
       ? { gate_rejections: task.gateRejections }
       : {},
   }))
+  const lifecycleWarnings: string[] = []
+  for (const task of fresh.tasks) {
+    if (task.reassigning === true || unsatisfiedDependencies(fresh.tasks, task.dependencies).length > 0) continue
+    if (task.status === 'claimed' && task.assignee === 'captain') {
+      lifecycleWarnings.push(`${task.id} (${task.subject}) is claimed by captain with its dependencies complete; complete it or reassign it.`)
+    } else if (task.status === 'pending') {
+      lifecycleWarnings.push(`${task.id} (${task.subject}) is ready but still pending.`)
+    }
+  }
   const mailboxWarnings: string[] = []
   let mailboxWarningCount = 0
   const reportMalformed = (agentKey: string) => (lineNumber: number): void => {
@@ -183,6 +193,7 @@ export async function buildTeamStatus(
     member_inboxes: memberInboxes,
     mailbox_warnings: mailboxWarnings,
     mailbox_warning_count: mailboxWarningCount,
+    lifecycle_warnings: lifecycleWarnings,
   }
   const acknowledged = identity.kind === 'captain'
     ? visibleCaptainInbox.map(message => message.id)

@@ -15,7 +15,7 @@ import { evaluatePatentContent } from '@deepseek-ai/dsh-patent-core'
 // Loads patent-rule's `Context.patentRuleGate` augmentation; the service itself
 // stays optional and is read through `ctx.get`.
 import type {} from '@deepseek-ai/dsh-patent-rule'
-import { validateWorkerOutput, workerContract } from '@deepseek-ai/dsh-patent-workflow'
+import { defaultPatentWorkers, validateWorkerOutput, workerContract } from '@deepseek-ai/dsh-patent-workflow'
 import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import { appendTeamEvent, captainSessionOf } from './events.ts'
 import { PatentTeamsAttemptId, PatentTeamsTaskId, PatentTeamsTeamId } from './ids.ts'
@@ -96,6 +96,8 @@ export interface CreateTaskArgs {
   dependencies?: string[]
   assignee?: string
   worker?: string
+  /** Optional task-level override of the worker's hard required fields. */
+  contractFields?: string[]
 }
 
 /** The created task's identity row. */
@@ -298,7 +300,14 @@ export async function createTask(
     }
     if (args.assignee !== undefined) requireMember(fresh, args.assignee)
     if (args.worker !== undefined && workerContract(args.worker) === undefined) {
-      throw new Error(`patent_teams_create_task: worker "${args.worker}" is not in the patent worker catalog`)
+      const available = defaultPatentWorkers().map(worker => worker.name).join('、')
+      throw new Error(`patent_teams_create_task: worker "${args.worker}" is not in the patent worker catalog; available: ${available}`)
+    }
+    const contractFields = args.contractFields === undefined
+      ? undefined
+      : [...new Set(args.contractFields.map(field => field.trim()).filter(Boolean))]
+    if (args.contractFields !== undefined && contractFields !== undefined && contractFields.length !== args.contractFields.length) {
+      throw new Error('patent_teams_create_task: contract_fields must contain unique, non-empty strings')
     }
     const seq = nextTaskSeq(fresh.tasks, fresh.taskSeq)
     const task: TeamTask = {
@@ -308,6 +317,7 @@ export async function createTask(
       status: 'pending',
       ...args.assignee === undefined ? {} : { assignee: args.assignee },
       ...args.worker === undefined ? {} : { worker: args.worker },
+      ...(contractFields === undefined ? {} : { contractFields }),
       dependencies,
       attempt: 0,
       createdAt: Date.now(),
@@ -620,7 +630,7 @@ export async function updateTask(
         if (submittedOutput === undefined) {
           throw new PatentTeamsError('WORKER_OUTPUT_REQUIRED', `task ${task.id} uses worker "${task.worker}" and cannot complete without output; submit the work product as output`)
         }
-        const gate = runQualityGate(host.ctx, task.worker, submittedOutput, host.passThreshold)
+        const gate = runQualityGate(host.ctx, task.worker, submittedOutput, host.passThreshold, task.contractFields)
         if (!gate.satisfied) {
           // A bounced submission must fall back to in_progress: leaving a
           // claimed task claimed would make the revised completed submission
@@ -667,7 +677,7 @@ export async function updateTask(
     if (args.output !== undefined) task.output = args.output
     let validated: TaskContractValidation | undefined
     if (task.status === 'completed' && task.worker !== undefined && task.output !== undefined) {
-      validated = validateTaskContract(task.worker, task.output)
+      validated = validateTaskContract(task.worker, task.output, task.contractFields)
       task.contractValidation = validated
     }
     task.updatedAt = Date.now()
@@ -709,17 +719,25 @@ function requireWorkerContract(workerName: string): NonNullable<ReturnType<typeo
  * Validate one task's completed output against its worker contract (soft, never blocks).
  * @param workerName - the catalog worker the task was created with.
  * @param output - the completed output to validate.
+ * @param contractFields - task-level override of the worker's hard fields.
  * @returns the recorded contract verdict.
  * @throws PatentTeamsError with `WORKER_CONTRACT_UNKNOWN` when the recorded
  * worker is not in the catalog.
  */
-function validateTaskContract(workerName: string, output: string): TaskContractValidation {
+function validateTaskContract(
+  workerName: string,
+  output: string,
+  contractFields?: readonly string[],
+): TaskContractValidation {
   const worker = requireWorkerContract(workerName)
   const validation = validateWorkerOutput(worker, output)
+  const missingHardFields = contractFields === undefined
+    ? validation.missingHardFields
+    : contractFields.filter(field => !output.includes(field))
   return {
     worker: workerName,
-    valid: validation.valid,
-    missingHardFields: validation.missingHardFields,
+    valid: missingHardFields.length === 0,
+    missingHardFields,
     degraded: validation.degraded,
   }
 }
@@ -743,15 +761,25 @@ function validateTaskContract(workerName: string, output: string): TaskContractV
  * @param workerName - the catalog worker the task was created with.
  * @param output - the submitted completion to gate.
  * @param passThreshold - score below which the advisory line is appended.
+ * @param contractFields - task-level override of the worker's hard fields.
  * @returns the gate verdict recorded on the task.
  * @throws PatentTeamsError with `WORKER_CONTRACT_UNKNOWN` when the recorded
  * worker is not in the catalog.
  */
-function runQualityGate(ctx: Context, workerName: string, output: string, passThreshold: number): TaskGateFeedback {
+function runQualityGate(
+  ctx: Context,
+  workerName: string,
+  output: string,
+  passThreshold: number,
+  contractFields?: readonly string[],
+): TaskGateFeedback {
   const failures: string[] = []
   const validation = validateWorkerOutput(requireWorkerContract(workerName), output)
-  if (validation.missingHardFields.length > 0) {
-    failures.push(`契约缺字段:${validation.missingHardFields.join('、')}（${workerName}）`)
+  const missingHardFields = contractFields === undefined
+    ? validation.missingHardFields
+    : contractFields.filter(field => !output.includes(field))
+  if (missingHardFields.length > 0) {
+    failures.push(`契约缺字段:${missingHardFields.join('、')}（${workerName}）`)
   }
   const evaluation = evaluatePatentContent('comprehensive', output, [])
   const sufficiency = evaluation.details['内容充分性']

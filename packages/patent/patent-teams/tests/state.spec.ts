@@ -164,7 +164,7 @@ describe('task transitions', () => {
       cancelled: [...TASK_TRANSITIONS.cancelled],
     }).toEqual({
       pending: ['claimed', 'cancelled'],
-      claimed: ['in_progress', 'failed', 'cancelled'],
+      claimed: ['in_progress', 'completed', 'failed', 'cancelled'],
       in_progress: ['completed', 'failed', 'cancelled'],
       completed: [],
       failed: [],
@@ -176,6 +176,7 @@ describe('task transitions', () => {
     expect(transitionError('pending', 'pending')).toBeUndefined()
     expect(transitionError('pending', 'claimed')).toBeUndefined()
     expect(transitionError('claimed', 'in_progress')).toBeUndefined()
+    expect(transitionError('claimed', 'completed')).toBeUndefined()
     expect(transitionError('in_progress', 'completed')).toBeUndefined()
     expect(transitionError('in_progress', 'failed')).toBeUndefined()
     expect(transitionError('pending', 'cancelled')).toBeUndefined()
@@ -183,7 +184,7 @@ describe('task transitions', () => {
 
   it('rejects undeclared and terminal-outgoing transitions', () => {
     expect(transitionError('pending', 'in_progress')).toBe('task status cannot move from "pending" to "in_progress" (allowed next: "claimed", "cancelled")')
-    expect(transitionError('claimed', 'completed')).toBe('task status cannot move from "claimed" to "completed" (allowed next: "in_progress", "failed", "cancelled")')
+    expect(transitionError('claimed', 'pending')).toBe('task status cannot move from "claimed" to "pending" (allowed next: "in_progress", "completed", "failed", "cancelled")')
     expect(transitionError('completed', 'pending')).toBe('task status cannot move from "completed" to "pending" ("completed" is terminal — retry or reassign the task instead)')
     expect(transitionError('failed', 'claimed')).toBe('task status cannot move from "failed" to "claimed" ("failed" is terminal — retry or reassign the task instead)')
     expect(transitionError('cancelled', 'in_progress')).toBe('task status cannot move from "cancelled" to "in_progress" ("cancelled" is terminal — retry or reassign the task instead)')

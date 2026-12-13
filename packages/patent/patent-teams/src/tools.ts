@@ -335,6 +335,11 @@ function registerTaskOwnershipTools(ctx: Context, teams: PatentTeamsService): vo
       },
       assignee: { type: 'string', description: 'Optional member name this task is intended for. Member names only: the captain is not a member, so never pass "captain" here — use reassign_task(assignee="captain") to move a task to the captain.' },
       worker: { type: 'string', description: 'Optional worker contract the task output is validated against on completion (e.g. patent-search-commander, patent-oa-writer).' },
+      contract_fields: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional task-level override of the worker hard fields the quality gate requires literally. Omit to keep the worker contract; pass [] when this task does not produce that worker’s canonical deliverable (the gate then skips the literal-field check for this task).',
+      },
     },
     output: {
       schema: {
@@ -354,7 +359,11 @@ function registerTaskOwnershipTools(ctx: Context, teams: PatentTeamsService): vo
       }],
     },
     async execute(args, exec) {
-      return teams.createTask(callingAgent(exec), args, exec.signal)
+      const { contract_fields: contractFields, ...rest } = args
+      return teams.createTask(callingAgent(exec), {
+        ...rest,
+        ...(contractFields === undefined ? {} : { contractFields }),
+      }, exec.signal)
     },
   }))
 

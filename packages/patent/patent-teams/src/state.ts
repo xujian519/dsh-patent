@@ -46,7 +46,8 @@ export function unsatisfiedDependencies(tasks: TeamTask[], dependencies: string[
  */
 export const TASK_TRANSITIONS: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   pending: ['claimed', 'cancelled'],
-  claimed: ['in_progress', 'failed', 'cancelled'],
+  // 成员领到任务后常常直接完成；`in_progress` 仍用于展示“已开工”，不是完成的前置条件。
+  claimed: ['in_progress', 'completed', 'failed', 'cancelled'],
   in_progress: ['completed', 'failed', 'cancelled'],
   completed: [],
   failed: [],
@@ -387,6 +388,9 @@ function isTeamTask(value: unknown): value is TeamTask {
     && isOptionalString(value['handoffId'])
     && (value['reassigning'] === undefined || typeof value['reassigning'] === 'boolean')
     && isOptionalString(value['worker'])
+    && (value['contractFields'] === undefined
+      || (Array.isArray(value['contractFields'])
+        && value['contractFields'].every(field => typeof field === 'string' && field.trim() !== '')))
     && (value['contractValidation'] === undefined || isTaskContractValidation(value['contractValidation']))
     && (value['gateFeedback'] === undefined || isTaskGateFeedback(value['gateFeedback']))
     && (value['gateRejections'] === undefined || isNonNegativeInteger(value['gateRejections']))

@@ -120,6 +120,25 @@ function selectOfficeLayer(layers: readonly StyleLayer[], office: TargetOffice):
   return candidates[0]
 }
 
+/** 按部署配置读取到的所级体例。 */
+type ConfiguredOfficeLayers = {
+  readonly layers: readonly StyleLayer[]
+  readonly officeLayer: StyleLayer | undefined
+}
+
+/** 读取所级体例目录并选出目标法域；配置化解析的入口共用。 */
+async function loadConfiguredOfficeLayers(
+  config: Config,
+  workspaceRoot: string | undefined,
+  office: TargetOffice,
+): Promise<ConfiguredOfficeLayers> {
+  const dir = resolveFigureStyleDir(config, workspaceRoot)
+  const layers = dir === undefined
+    ? []
+    : await loadFigureStyleLayers(dir, { required: config.figureStyleDir !== undefined })
+  return { layers, officeLayer: selectOfficeLayer(layers, office) }
+}
+
 /** 按部署配置解析一幅图的体例。 */
 export type ConfiguredFigureStyleRequest = {
   readonly config: Config
@@ -155,11 +174,11 @@ export async function resolveConfiguredPaperGapMinMm(
  * @throws PatentToolError `setup_required` 当相对体例目录没有工作区根时。
  */
 export async function resolveConfiguredFigureStyle(request: ConfiguredFigureStyleRequest): Promise<ResolvedStyle> {
-  const dir = resolveFigureStyleDir(request.config, request.workspaceRoot)
-  const layers = dir === undefined
-    ? []
-    : await loadFigureStyleLayers(dir, { required: request.config.figureStyleDir !== undefined })
-  const officeLayer = selectOfficeLayer(layers, request.office)
+  const { layers, officeLayer } = await loadConfiguredOfficeLayers(
+    request.config,
+    request.workspaceRoot,
+    request.office,
+  )
   const caseLayer = request.caseStyleFile === undefined
     ? undefined
     : await readStyleLayerFile(request.caseStyleFile)
@@ -186,11 +205,11 @@ export async function resolveConfiguredLeaderStyle(request: {
   readonly workspaceRoot: string | undefined
   readonly office: TargetOffice
 }): Promise<DrawingStyle['leader']> {
-  const dir = resolveFigureStyleDir(request.config, request.workspaceRoot)
-  const layers = dir === undefined
-    ? []
-    : await loadFigureStyleLayers(dir, { required: request.config.figureStyleDir !== undefined })
-  const officeLayer = selectOfficeLayer(layers, request.office)
+  const { layers, officeLayer } = await loadConfiguredOfficeLayers(
+    request.config,
+    request.workspaceRoot,
+    request.office,
+  )
   return resolveOfficeLeaderStyle({
     office: request.office,
     ...(officeLayer === undefined ? {} : { officeLayer }),

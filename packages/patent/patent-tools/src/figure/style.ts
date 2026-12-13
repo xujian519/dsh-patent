@@ -234,6 +234,30 @@ const BUILTIN_BY_ID = new Map<string, DrawingStyle>(
   Object.values(BUILTIN_STYLES).map(style => [`${style.id}@${String(style.version)}`, style]),
 )
 
+/** 解析所级层并校验成对策略；绘制与引线两条入口共用。 */
+function resolveValidatedOfficeStyle(request: {
+  readonly office: TargetOffice
+  readonly typeId: DrawingTypeId
+  readonly typeDefaults: DrawingTypeDefaults
+  readonly officeLayer: StyleLayer | undefined
+  readonly catalog: readonly StyleLayer[] | undefined
+  readonly skipTypePatch?: boolean
+}): LayerResolution {
+  const catalog = buildCatalog(request.officeLayer, request.catalog ?? [])
+  const officeStyle = request.officeLayer === undefined
+    ? builtinResolution(request.office, request.typeDefaults)
+    : resolveOfficeLayer(request.officeLayer, {
+      office: request.office,
+      typeId: request.typeId,
+      typeDefaults: request.typeDefaults,
+      catalog,
+      stack: [],
+      ...(request.skipTypePatch === true ? { skipTypePatch: true } : {}),
+    })
+  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
+  return officeStyle
+}
+
 /**
  * 解析一份体例并返回有效体例、继承链、摘要与案级覆盖项。
  *
@@ -248,17 +272,13 @@ export function resolveDrawingStyle(request: DrawingStyleRequest): ResolvedStyle
   if (typeDefaults === undefined) {
     throw new StyleError('style_unknown_type', '<type>', 'typeId', `没有图型默认值：${request.typeId}`)
   }
-  const catalog = buildCatalog(request.officeLayer, request.catalog ?? [])
-  const officeStyle = request.officeLayer === undefined
-    ? builtinResolution(request.office, typeDefaults)
-    : resolveOfficeLayer(request.officeLayer, {
-      office: request.office,
-      typeId: request.typeId,
-      typeDefaults,
-      catalog,
-      stack: [],
-    })
-  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
+  const officeStyle = resolveValidatedOfficeStyle({
+    office: request.office,
+    typeId: request.typeId,
+    typeDefaults,
+    officeLayer: request.officeLayer,
+    catalog: request.catalog,
+  })
   if (request.caseLayer === undefined) {
     return {
       style: officeStyle.style,
@@ -312,18 +332,14 @@ export function resolveOfficeLeaderStyle(request: OfficeLeaderStyleRequest): Dra
   if (typeDefaults === undefined) {
     throw new StyleError('style_unknown_type', '<type>', 'typeId', '没有图型默认值：software.flow')
   }
-  const catalog = buildCatalog(request.officeLayer, request.catalog ?? [])
-  const officeStyle = request.officeLayer === undefined
-    ? builtinResolution(request.office, typeDefaults)
-    : resolveOfficeLayer(request.officeLayer, {
-      office: request.office,
-      typeId: 'software.flow',
-      typeDefaults,
-      catalog,
-      stack: [],
-      skipTypePatch: true,
-    })
-  assertLeaderStrategyPair(officeStyle.style, request.officeLayer?.file ?? '<builtin>')
+  const officeStyle = resolveValidatedOfficeStyle({
+    office: request.office,
+    typeId: 'software.flow',
+    typeDefaults,
+    officeLayer: request.officeLayer,
+    catalog: request.catalog,
+    skipTypePatch: true,
+  })
   return officeStyle.style.leader
 }
 

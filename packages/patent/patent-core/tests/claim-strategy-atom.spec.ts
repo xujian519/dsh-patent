@@ -145,6 +145,28 @@ describe('ClaimStrategyHandler', () => {
     expect(String(badJson._error)).toMatch(/不是 JSON 对象/)
   })
 
+  it('把权项上限写进提示词，约束从权树规模', async () => {
+    let prompt = ''
+    const provider: StageProvider = {
+      callLLM: async (text) => {
+        prompt = text
+        return modelStrategy()
+      },
+    }
+    const out = await new ClaimStrategyHandler().execute({
+      state: {
+        source_text: SOURCE,
+        novelty_conclusion: NOVELTY,
+        prior_art: PRIOR_ART,
+        max_claims: 3,
+      },
+      provider,
+    })
+    expect(prompt).toContain('权项上限为 3 项')
+    expect(prompt).toContain('至多 2 项从权')
+    expect(out.resolved_tech_domain).toBeDefined()
+  })
+
   it('标题与领域：显式标题优先，过长首行退回技术方案，领域从状态读取', async () => {
     const titled = await run({
       title: '灌溉装置',

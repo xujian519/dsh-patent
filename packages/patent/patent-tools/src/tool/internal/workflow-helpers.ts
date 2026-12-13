@@ -586,6 +586,8 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, Search
   priorityDate?: string
   /** Max prior-art search results (default 5). */
   maxResults?: number
+  /** Claim-count ceiling from the drafting instruction; read by claim-strategy and draft-claims. */
+  maxClaims?: number
   /** claim-chart target objects JSON (default empty). */
   chartTargets?: string
   /** Existing prior-art evidence entries (mapped to the prior_art state the search/filter/citation-check stages read). */
@@ -660,6 +662,7 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
     ...(opts.filingDate !== undefined ? { filing_date: opts.filingDate } : {}),
     ...(opts.priorityDate !== undefined ? { priority_date: opts.priorityDate } : {}),
     chart_targets: opts.chartTargets ?? '',
+    ...(opts.maxClaims === undefined ? {} : { max_claims: opts.maxClaims }),
     max_results: String(opts.maxResults ?? 5),
     search_max_rounds: String(opts.maxSearchRounds ?? 1),
     coverage_threshold: String(opts.coverageThreshold ?? 0),

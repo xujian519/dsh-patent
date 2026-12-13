@@ -720,6 +720,8 @@ export class ClaimStrategyHandler implements StageHandler {
     const novelty = getStateString(state, 'novelty_conclusion')
     const priorArt = getStateArray(state, 'prior_art')
     const name = resolveInventionName(state, source)
+    const maxClaims = state['max_claims']
+    const maxClaimCount = typeof maxClaims === 'number' && Number.isInteger(maxClaims) && maxClaims > 0 ? maxClaims : undefined
     const domain = getStateString(state, 'tech_domain')
     const confirmed = readConfirmed(state['confirmed_features'])
     if (typeof confirmed === 'string') return degraded('claim-strategy', confirmed)
@@ -749,6 +751,9 @@ export class ClaimStrategyHandler implements StageHandler {
         '- essential_features 与 optional_features 的每一项都是对象，必须含 id（如 F1、F2，全表唯一）、text、anchor；可选特征另加 kind（fallback/preferred/range 之一）；',
         '- dependent_tree 的每一项都是对象，必须含 number（从权序号，整数，2 起连续）、parent（被引用的权项号，或表示择一引用的数组）、feature_id；',
         '- dependent_tree 的 feature_id 必须引用上面给出的 id，不得引用 PFIE 编号或数组序号；',
+        ...(maxClaimCount === undefined
+          ? []
+          : [`- 本次撰写指令的权项上限为 ${maxClaimCount} 项：dependent_tree 至多 ${maxClaimCount - 1} 项从权；优先保留与独立权利要求有结构关系的从权，其余特征不列或写入 notes。`]),
         '- PFIE 条目带 parentId 时表示它是该上位条目的下位拆解：独权的必要特征必须覆盖每一个顶层条目（无 parentId）的问题与发明认知；下位条目的特征进可选特征（kind 取 fallback 或 preferred），其从权项挂在承接该上位条目特征的那一项下；',
         '- 出现两个以上顶层条目时，先判断它们是否共享同一特定技术特征（第31条第1款）：共享则写一个独权并把各顶层特征归入必要特征，不共享则只为主构思写独权，其余在 notes 里说明应分案；',
         '- anchor 必须逐字摘录技术交底书原文，用于程序复核；摘录不得改写、拼接或转述；',

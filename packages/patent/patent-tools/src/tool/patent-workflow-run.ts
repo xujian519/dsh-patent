@@ -153,6 +153,8 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   chartTargets?: JsonValue[] | string
   /** Max prior-art search results (default 5). */
   maxResults?: number
+  /** Claim-count ceiling from the drafting instruction; the claim chain renders within it and overruns fail the draft. */
+  maxClaims?: number
   /**
    * Existing prior-art evidence entries as a JSON array. Entries may carry
    * `publicationDate` (the prior-art cutoff input), `a24Exception`
@@ -576,6 +578,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         description: 'claim-chart target objects (default empty).',
       },
       maxResults: { type: 'number', description: 'Max prior-art search results (default 5).' },
+      maxClaims: { type: 'integer', description: 'Claim-count ceiling from the drafting instruction (optional). claim-strategy builds the dependent tree within it; a rendered draft that still exceeds it fails with claim-count instead of silently dropping claims.' },
       priorArt: {
         ...OBJECT_ARRAY_PARAMETER,
         description: 'Existing prior-art evidence entries as an array. citation-check grounds citations against these; prior-art-filter reads publicationDate (yyyy-MM-dd), a24Exception (A24.1–A24.4), and a24DisclosureSource (applicant|derived-from-applicant|unauthorized-disclosure) when the entries reach its stage, and measures the grace period from the earliest priorityDate.' },
@@ -1395,6 +1398,7 @@ function buildRunContext(
     ...(filingDate !== undefined ? { filingDate } : {}),
     ...(priorityDate !== undefined ? { priorityDate } : {}),
     ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),
+    ...(input.maxClaims !== undefined ? { maxClaims: positiveInteger(input.maxClaims, 'maxClaims') } : {}),
     ...(searchCoverage?.maxSearchRounds !== undefined
       ? { maxSearchRounds: searchCoverage.maxSearchRounds }
       : {}),

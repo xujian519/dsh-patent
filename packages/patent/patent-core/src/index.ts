@@ -22,6 +22,7 @@ export type {
   StageProvider,
 } from './types.ts'
 export { collectPortText, createLlmModelPort } from './model-port.ts'
+export { callCwd, toolCwdResolver, type ToolCwdResolver } from './session-cwd.ts'
 
 // LLM JSON tolerant parsing + the shared JSON-value narrowing guards.
 export {

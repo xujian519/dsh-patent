@@ -18,9 +18,6 @@
       "path": "../../core/tools"
     },
     {
-      "path": "../../session/working-directory"
-    },
-    {
       "path": "../../subprocess/subprocess"
     },
     {

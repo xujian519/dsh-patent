@@ -236,7 +236,8 @@ export function composeAbstract(input: DraftSpecificationInput): string {
 function resolveDomain(hint: TechDomain | undefined, title: string, input: DraftSpecificationInput): TechDomain {
   // 用特征/权项判断，不用整段技术方案：背景与参数段落里的“接口/数据”会让
   // 机械装置先命中 software；特征表直接反映本发明所属领域。
-  const features = input.features ?? (input.claims === undefined ? [] : [input.claims])
+  const features = input.features ?? []
+  if (features.length === 0 && input.claims !== undefined) features.push(input.claims)
   return resolveClaimDomain(hint, title, features)
 }
 

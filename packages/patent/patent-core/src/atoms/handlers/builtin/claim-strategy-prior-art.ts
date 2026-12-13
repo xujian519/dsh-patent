@@ -13,6 +13,12 @@ import { isRecord } from './state-keys.ts'
 /** D 类文献编号（如 `D1`）；其余文献号按普通子串比对。 */
 const D_REFERENCE = /^D\d+$/i
 
+/**
+ * 否定词直接落在覆盖/文献类名词上的短语。只认这种构词，避免把「无线通信文献管理方法」
+ * 这类以「无」开头的真实标题当成无引用。
+ */
+const NO_REFERENCE_SHAPE = /^(?:无|未|没有)(?:任何|一篇|单篇|单一|相关|适当|明显|的)*(?:发现|检索到|找到|命中|覆盖|文献|对比文件|现有技术)/u
+
 /** 表示「没有单篇文献覆盖」的常见措辞；它们的语义是 null，不是文献编号。 */
 const NO_REFERENCE_PHRASES: ReadonlySet<string> = new Set([
   '无',
@@ -74,7 +80,7 @@ export function resolvePriorArtReference(
   }
   const priorArtRef = typeof priorArtValue === 'string' ? priorArtValue.trim() : ''
   if (priorArtRef.length === 0) return { ok: true, ref: null, text: '' }
-  if (NO_REFERENCE_PHRASES.has(priorArtRef.toLowerCase())) {
+  if (NO_REFERENCE_PHRASES.has(priorArtRef.toLowerCase()) || NO_REFERENCE_SHAPE.test(priorArtRef)) {
     // 语义就是「没有单篇覆盖」；按未点名处理，既不编造编号，也不让一个短语毁掉整条链。
     return { ok: true, ref: null, text: '', normalizedFrom: priorArtRef }
   }

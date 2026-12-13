@@ -402,6 +402,15 @@ describe('draft_specification deeper paths', () => {
     expect(out.tech_domain).toBe('electrical')
   })
 
+  it('falls back to the claims text for domain detection when features is empty', () => {
+    const out = draftSpecification({
+      title: '装置',
+      features: [],
+      claims: '一种装置，其特征在于，包括电路。',
+    })
+    expect(out.tech_domain).toBe('electrical')
+  })
+
   it('rejects a blank title instead of drafting a complete nameless specification', async () => {
     const ctx = await ctxWith(createDraftSpecificationTool())
     const result = await execute(ctx, 'draft_specification', {

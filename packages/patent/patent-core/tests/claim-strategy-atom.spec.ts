@@ -302,6 +302,18 @@ describe('ClaimStrategyHandler', () => {
     expect(String(out.claim_strategy_report)).toContain('按未点名处理（null）')
   })
 
+  it('按构词识别其他无引用说法，同时保留以「无」开头的真实标题', async () => {
+    const absent = await run({}, modelStrategy({ prior_art_ref: '无任何单篇文献能够覆盖' }))
+    expect(absent._error).toBeUndefined()
+    expect(JSON.parse(String(absent.claim_strategy)).prior_art_ref).toBeNull()
+    const titled = await run(
+      { novelty_conclusion: '最接近的现有技术为无线通信文献管理方法' },
+      modelStrategy({ prior_art_ref: '无线通信文献管理方法' }),
+    )
+    expect(titled._error).toBeUndefined()
+    expect(JSON.parse(String(titled.claim_strategy)).prior_art_ref).toBe('无线通信文献管理方法')
+  })
+
   it('prior_art_ref 只接受结论或已过滤文献中出现的编号', async () => {
     const strategy = (ref: unknown): string => modelStrategy({ prior_art_ref: ref })
     await expectDegraded({}, strategy(1), /既不是字符串也不是 null/)

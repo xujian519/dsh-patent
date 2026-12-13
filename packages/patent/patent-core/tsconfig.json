@@ -30,6 +30,12 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../core/tools"
+    },
+    {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../../llm/llm"
     }
   ]

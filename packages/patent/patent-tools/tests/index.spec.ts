@@ -14,12 +14,27 @@ import { resolveNodeTypes } from '@deepseek-ai/dsh-patent-knowledge'
 import * as tool from '../src/index.ts'
 import { buildImageGateResolver } from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import type { ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
-function exec(ctx: Context, name: string, args: unknown, label: string) {
-  return executeToolFixture(ctx, { signal, callId: ToolCallId(label), name, arguments: args })
+function exec(ctx: Context, name: string, args: unknown, label: string, agent?: ToolExecutionInput['agent']) {
+  return executeToolFixture(ctx, {
+    signal,
+    callId: ToolCallId(label),
+    name,
+    arguments: args,
+    ...agent === undefined ? {} : { agent },
+  })
+}
+
+/** A call whose session working directory is the given case. */
+function agentAt(cwd: string): ToolExecutionInput['agent'] {
+  return {
+    model: { current: () => undefined },
+    session: { id: 'test-session', header: { cwd }, append: () => undefined },
+  } as never
 }
 
 /** The catalog harness publishes a workspace root; production no longer guesses the process directory. */
@@ -226,8 +241,10 @@ describe('patent-tools plugin wiring', () => {
   it('serves search_patent_figure from the default (absent) figure index', async () => {
     // Config.figureIndexFile is unset, so the index is <workspace>/.sati/figures-index.json.
     // This mount publishes the process directory as that workspace, and the file is absent.
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-case-'))
+    await writeFile(join(temp, '_matter-log.md'), '')
     const ctx = await mounted({})
-    const result = await exec(ctx, 'search_patent_figure', { query: 'x' }, 'w-6')
+    const result = await exec(ctx, 'search_patent_figure', { query: 'x' }, 'w-6', agentAt(temp))
     expect(result.isError).toBe(false)
   })
 
@@ -257,11 +274,12 @@ describe('patent-tools plugin wiring', () => {
     })
     ctx.provide('sandboxPolicy', { workspaceRoot: temp })
     await ctx.plugin(tool, { workflowStageBudget: 32, figureIndexFile: indexFile, provider: 'p', model: 'm' })
+    await writeFile(join(temp, '_matter-log.md'), '')
     const imagePath = join(temp, 'fig1.png')
     await writeFile(imagePath, 'fake-image')
-    const analyzeResult = await exec(ctx, 'analyze_patent_figure', { image_path: imagePath, figure_number: 1 }, 'w-6a')
+    const analyzeResult = await exec(ctx, 'analyze_patent_figure', { image_path: imagePath, figure_number: 1 }, 'w-6a', agentAt(temp))
     expect(analyzeResult.isError).toBe(false)
-    const searchResult = await exec(ctx, 'search_patent_figure', { query: '壳体' }, 'w-6b')
+    const searchResult = await exec(ctx, 'search_patent_figure', { query: '壳体' }, 'w-6b', agentAt(temp))
     expect(searchResult.isError).toBe(false)
     if (searchResult.isError) throw new Error('expected success')
     expect(JSON.stringify(searchResult.content)).toContain('壳体')

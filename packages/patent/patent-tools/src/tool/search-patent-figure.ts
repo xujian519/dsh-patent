@@ -13,6 +13,8 @@ import { basename } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
+import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { findMatterRoot } from './internal/matter-root.ts'
 import { isDataRecord, namedLabel } from './internal/json-read.ts'
 import { COMPONENT_SCHEMA, FIGURE_COMPONENT_KINDS } from './internal/figure-schemas.ts'
 import type { FigureComponentKind } from './internal/figure-schemas.ts'
@@ -20,6 +22,8 @@ import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
 import { FIGURE_TYPE_NAMES, FIGURE_TYPES } from './analyze-patent-figure.ts'
 import type { FigureComponent } from './analyze-patent-figure.ts'
 import type { FigureIndexEntry, LoadFigureIndexResult } from '../figure/index-store.ts'
+
+/** 附图索引工作区级共享，检索只返回当前案卷目录（含 `_matter-log.md` 的最近祖先）下的条目。 */
 
 /** Input for the search_patent_figure tool. */
 export type SearchPatentFigureInput = {
@@ -56,7 +60,7 @@ const SEARCH_PATENT_FIGURE_OUTPUT_SCHEMA = {
     query: { type: 'string', required: true },
     /** 返回条数。 */
     total: { type: 'integer', required: true },
-    /** 索引内附图总数。 */
+    /** 当前案卷索引内的附图总数；其他案卷的条目已排除。 */
     indexedCount: { type: 'integer', required: true },
     /** 检索方式（当前仅 keyword；向量/混合检索未接入）。 */
     method: { type: 'string', required: true, enum: ['keyword'] },
@@ -78,6 +82,10 @@ type SearchPatentFigureResultItem = SearchPatentFigureOutput['results'][number]
 export type SearchPatentFigureDeps = {
   /** Load the analyzed figure index (empty entries when absent). */
   loadIndex: () => Promise<LoadFigureIndexResult>
+  /** Working directory used to locate the current case. */
+  cwd?: string
+  /** Per-call working-directory resolver; the composition uses the session directory. */
+  resolveCwd?: ToolCwdResolver
 }
 
 /** Whether a disk value is a known figure-component kind. */
@@ -353,13 +361,10 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
       schema: SEARCH_PATENT_FIGURE_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderSearchFigure(value) }],
     },
-    async execute(args) {
-      let loaded: LoadFigureIndexResult
-      let indexedCount: number
+    async execute(args, exec) {
+      let rawIndex: LoadFigureIndexResult
       try {
-        const raw = await deps.loadIndex()
-        indexedCount = raw.entries.length
-        loaded = normalizeLoadedIndex(raw)
+        rawIndex = await deps.loadIndex()
       } catch (error) {
         // 配置类失败（未接线的 fail-loud 桩）保留 setup_required 码，供按码路由的调用方判别。
         if (error instanceof PatentToolError && error.code === 'setup_required') throw error
@@ -369,6 +374,18 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
           { tool: 'search_patent_figure' },
         )
       }
+      const caseDir = findMatterRoot(await callCwd(deps, exec))
+      if (caseDir === undefined) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'search_patent_figure: 当前工作目录不在任何案卷内（未找到 _matter-log.md）。附图索引工作区级共享，检索必须按案卷隔离；请在案卷目录内调用。',
+          { tool: 'search_patent_figure' },
+        )
+      }
+      const own = rawIndex.entries.filter(entry => entry.caseDir === caseDir)
+      const otherCaseCount = rawIndex.entries.length - own.length
+      const indexedCount = own.length
+      const loaded = normalizeLoadedIndex({ ...rawIndex, entries: own })
       const limit = Math.min(Math.max(args.limit ?? DEFAULT_RESULT_LIMIT, 1), MAX_RESULT_LIMIT)
       const query = args.query
       const hits = retrieveFiguresKeyword(loaded.entries, query, limit)
@@ -391,7 +408,9 @@ export function createSearchPatentFigureTool(deps: SearchPatentFigureDeps): Tool
       if (loaded.warning !== undefined) {
         hint = loaded.warning
       } else if (indexedCount === 0) {
-        hint = '附图索引为空：尚未分析任何附图，先调用 analyze_patent_figure 写入索引。'
+        hint = otherCaseCount === 0
+          ? '附图索引为空：尚未分析任何附图，先调用 analyze_patent_figure 写入索引。'
+          : `索引含 ${String(otherCaseCount)} 张其他案卷或无案卷记录的附图，已排除；先在本案卷调用 analyze_patent_figure 写入索引。`
       } else if (results.length === 0 && query.trim() !== '') {
         hint = '未检索到匹配附图，可尝试更换关键词，或先分析更多附图。'
       }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -418,9 +418,30 @@ describe('retrieveFiguresKeyword', () => {
 })
 
 describe('search_patent_figure execute', () => {
+  let matterDir: string
+
+  beforeAll(async () => {
+    matterDir = await mkdtemp(join(tmpdir(), 'dsh-search-matter-'))
+    await writeFile(join(matterDir, '_matter-log.md'), '')
+  })
+
+  afterAll(async () => {
+    await rm(matterDir, { recursive: true, force: true })
+  })
+
+  /** A search tool whose index entries belong to the test case. */
+  function scopedTool(entries: FigureIndexEntry[], warning?: string) {
+    return createSearchPatentFigureTool({
+      cwd: matterDir,
+      loadIndex: async () => ({
+        entries: entries.map(entry => ({ ...entry, caseDir: matterDir })),
+        ...(warning === undefined ? {} : { warning }),
+      }),
+    })
+  }
   it('searches the loaded index and renders hits', async () => {
     const entries = [makeEntry({ imagePath: 'a.png', figureNumber: 1, overallDescription: '带壳体与电机' })]
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries }) })
+    const tool = scopedTool(entries)
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-1')
     expect(result.isError).toBe(false)
@@ -439,7 +460,7 @@ describe('search_patent_figure execute', () => {
     })
     const unknownType = makeEntry({ imagePath: 'unknown.png' })
     Object.assign(unknownType.analysis, { figureType: 'legacy-unknown' })
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries: [valid, unknownType] }) })
+    const tool = scopedTool([valid, unknownType])
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-legacy')
     expect(result.isError).toBe(false)
@@ -460,7 +481,7 @@ describe('search_patent_figure execute', () => {
       Object.assign(entry.analysis, { figureType: 'legacy-unknown' })
       return entry
     })
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries }) })
+    const tool = scopedTool(entries)
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-cap')
     expect(result.isError).toBe(false)
@@ -476,7 +497,7 @@ describe('search_patent_figure execute', () => {
     const entries = [
       makeEntry({ imagePath: 'b.png', figureNumber: 1, usable: false, components: [], overallDescription: '电路板' }),
     ]
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries }) })
+    const tool = scopedTool(entries)
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: '电路板' }, 'sf-1b')
     expect(result.isError).toBe(false)
@@ -485,7 +506,7 @@ describe('search_patent_figure execute', () => {
   })
 
   it('hints on an empty index and renders a zero-hit result', async () => {
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries: [] }) })
+    const tool = scopedTool([])
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-2')
     expect(result.isError).toBe(false)
@@ -495,9 +516,7 @@ describe('search_patent_figure execute', () => {
   })
 
   it('surfaces a load warning as the hint', async () => {
-    const tool = createSearchPatentFigureTool({
-      loadIndex: async () => ({ entries: [makeEntry({ imagePath: 'a.png' })], warning: '索引文件版本过旧，已忽略 2 条' }),
-    })
+    const tool = scopedTool([makeEntry({ imagePath: 'a.png' })], '索引文件版本过旧，已忽略 2 条')
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: 'nomatchzz' }, 'sf-3')
     expect(result.isError).toBe(false)
@@ -506,7 +525,7 @@ describe('search_patent_figure execute', () => {
   })
 
   it('hints when a keyword query matches nothing', async () => {
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries: [makeEntry({ imagePath: 'a.png' })] }) })
+    const tool = scopedTool([makeEntry({ imagePath: 'a.png' })])
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'search_patent_figure', { query: '无此词' }, 'sf-4')
     expect(result.isError).toBe(false)
@@ -544,7 +563,7 @@ describe('search_patent_figure execute', () => {
   it('caps the argument-free listing at limit and states that cap in the parameter descriptions', async () => {
     const entries = Array.from({ length: 12 }, (_, index) =>
       makeEntry({ imagePath: `figure-${String(index)}.png`, figureNumber: index + 1 }))
-    const tool = createSearchPatentFigureTool({ loadIndex: async () => ({ entries }) })
+    const tool = scopedTool(entries)
     const ctx = await ctxWith(tool)
     const properties = (ctx.tools.get('search_patent_figure')?.parameters as {
       properties: Record<string, { description: string }>
@@ -559,5 +578,58 @@ describe('search_patent_figure execute', () => {
     const aboveMax = await execute(ctx, 'search_patent_figure', { query: '', limit: 50 }, 'sf-cap-2')
     if (aboveMax.isError) throw new Error('expected success')
     expect((aboveMax.value as SearchPatentFigureOutput).results).toHaveLength(10)
+  })
+
+  it('excludes entries from other cases and entries without a case', async () => {
+    const own = { ...makeEntry({ imagePath: 'own.png', overallDescription: '带壳体' }), caseDir: matterDir }
+    const other = { ...makeEntry({ imagePath: 'own.png', overallDescription: '带壳体' }), caseDir: '/other/case' }
+    const legacy = makeEntry({ imagePath: 'legacy.png', overallDescription: '带壳体' })
+    const tool = createSearchPatentFigureTool({
+      cwd: matterDir,
+      loadIndex: async () => ({ entries: [own, other, legacy] }),
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-scope')
+    if (result.isError) throw new Error('expected success')
+    const output = result.value as SearchPatentFigureOutput
+    expect(output.indexedCount).toBe(1)
+    expect(output.results.map(item => item.imagePath)).toEqual(['own.png'])
+  })
+
+  it('reports how many entries belong to other cases when none match', async () => {
+    const own = { ...makeEntry({ imagePath: 'own.png' }), caseDir: matterDir }
+    const other = { ...makeEntry({ imagePath: 'other.png' }), caseDir: '/other/case' }
+    const tool = createSearchPatentFigureTool({
+      cwd: matterDir,
+      loadIndex: async () => ({ entries: [own, other] }),
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'search_patent_figure', { query: '' }, 'sf-other')
+    if (result.isError) throw new Error('expected success')
+    const output = result.value as SearchPatentFigureOutput
+    expect(output.indexedCount).toBe(1)
+    expect(output.results.map(item => item.imagePath)).toEqual(['own.png'])
+
+    const empty = createSearchPatentFigureTool({
+      cwd: matterDir,
+      loadIndex: async () => ({ entries: [other, makeEntry({ imagePath: 'legacy.png' })] }),
+    })
+    const emptyCtx = await ctxWith(empty)
+    const emptyResult = await execute(emptyCtx, 'search_patent_figure', { query: '' }, 'sf-other-empty')
+    if (emptyResult.isError) throw new Error('expected success')
+    expect((emptyResult.value as SearchPatentFigureOutput).hint).toContain('2 张其他案卷或无案卷记录的附图')
+  })
+
+  it('fails loud outside a case directory', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'dsh-no-matter-'))
+    try {
+      const tool = createSearchPatentFigureTool({ cwd: outside, loadIndex: async () => ({ entries: [] }) })
+      const ctx = await ctxWith(tool)
+      const result = await execute(ctx, 'search_patent_figure', { query: '壳体' }, 'sf-outside')
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('不在任何案卷内')
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
   })
 })

@@ -553,6 +553,7 @@ describe('generate_patent_figure tool', () => {
 
   it('生成 → 索引 → search 检索全链路闭环', async () => {
     const dir = tempDir()
+    writeFileSync(join(dir, '_matter-log.md'), '')
     const outDir = join(dir, 'figs')
     const indexPath = join(dir, 'figures-index.json')
     const { render } = okRenderer(outDir)
@@ -562,7 +563,7 @@ describe('generate_patent_figure tool', () => {
       cwd: dir,
       upsertIndex: entry => figureIndexStore.upsert(indexPath, entry),
     })
-    const search = createSearchPatentFigureTool({ loadIndex: () => figureIndexStore.load(indexPath) })
+    const search = createSearchPatentFigureTool({ cwd: dir, loadIndex: () => figureIndexStore.load(indexPath) })
     const ctx = await ctxWith(generate, search)
     try {
       const gen = await execute(ctx, 'generate_patent_figure', {
@@ -1991,6 +1992,7 @@ describe('generate_patent_figure：面板与非 SVG 全链', () => {
 
   it('面板非 SVG + 落版：走全链导出，并写索引', async () => {
     const dir = tempDir()
+    writeFileSync(join(dir, '_matter-log.md'), '')
     const { render } = sizedRenderer()
     const { exportFigure, calls } = exportPort({ ok: true })
     const upserted: FigureIndexEntry[] = []
@@ -2029,6 +2031,7 @@ describe('generate_patent_figure：面板与非 SVG 全链', () => {
       }
       expect(value.indexed).toBe(true)
       expect(upserted).toHaveLength(2)
+      expect(upserted[0]?.caseDir).toBe(dir)
       expect(calls.map(call => call.dpi)).toEqual([150, 150])
       expect(calls[0]?.format).toBe('png')
     } finally {

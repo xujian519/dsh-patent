@@ -259,7 +259,7 @@
 | S4-11 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
 | S9-03 | preset/技能 | `skills/patent/patent-quality-gate/SKILL.md:16` | 即使补 `completed`，也不证明 `spec_check`/`enablement_report`/`claim_breadth` 通过（它们只写 state 键、不置 degraded） | 待裁决 |
 | S9-04 | preset/技能 | `patent-quality-gate/SKILL.md:19` | 「不传 `min_font_mm` 则不判字高」与本部署 `figureMinFontMm: 4.23` 兜底相反 | fixed |
-| S9-05 | preset/技能 | `patent-document-polish/SKILL.md:50` | 附图索引被写成按案件隔离，实为工作区根一份且检索不按案件过滤（跨案取证风险） | fixed |
+| S9-05 | preset/技能 | `patent-document-polish/SKILL.md:50` | 附图索引被写成按案件隔离，实为工作区根一份且检索不按案件过滤（跨案取证风险） | fixed（2026-12-14：索引留在工作区根，条目记录所属案卷目录；`search_patent_figure` 只返回当前案卷条目，案卷外调用拒绝，旧条目与其他案卷条目排除并提示；技能与 README 已改为该口径） |
 | S9-06 | preset/技能 | `三个期限技能` | `patent_deadlines`/`patent_fees` 的 `patentType` 是连字符，同提示词其他工具用下划线，技能不写枚举值 | fixed |
 | S9-07 | preset/技能 | `presets/patent.zh.md:77` | 中文指南「15 个预设内技能」与 16 不符，且计数守卫正则漏掉该写法 | fixed |
 | S9-08 | preset/技能 | `patent-fact-check/SKILL.md:21；persona` | `law_verify` 是 6 种判定，技能与 persona 都写「五种」 | fixed |

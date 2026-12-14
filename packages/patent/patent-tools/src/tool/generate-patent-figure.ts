@@ -69,6 +69,7 @@ import { deliverDotFigure, finishDirectRender, finishSvgChain, needsSvgChain, st
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
 import { resolveOffice } from '../figure/office-profile.ts'
 import { callCwd } from './internal/cwd.ts'
+import { findMatterRoot } from './internal/matter-root.ts'
 
 const DESCRIPTION = [
   '生成专利风格附图：流程图（方法步骤）、状态图（状态+转移条件）、系统框图（组件+连接）、组件层级图，以及直接绘制 SVG 的电路图、曲线图/坐标图、剖视图（含剖面线与剖切符号）、时序图、外观设计六面视图排布；另有内置模板与原始 DOT。未配置 figureOutputDir 时，输出 SVG/PNG/PDF 到案卷目录的 04-撰写/；显式 figureOutputDir 按其路径写出。返回参考标号映射表与「图N是…；图中：…」格式的附图说明文字。撰写权利要求/说明书需要配图时使用。',
@@ -376,10 +377,12 @@ async function generateSingleFigure(
   if (leaderLinesActive && !leadersDelivered) {
     result.warnings.push(`引线标号未进入 ${format} 交付物：导出失败后直绘产物已恢复内嵌标号`)
   }
+  const caseDir = findMatterRoot(context.cwd)
   const analysis = indexAnalysis(result, context.style, normalized.figure_family)
   const indexed = (normalized.persist_index ?? true) && deps.upsertIndex !== undefined
     && await upsertFigureIndex({
       upsertIndex: deps.upsertIndex, imagePath: result.path, analysis, warnings: result.warnings, label: '',
+      ...(caseDir === undefined ? {} : { caseDir }),
     })
   await registerFigureNumerals(deps.upsertNumerals, normalized.figure_family, result)
   return { ...result, indexed }

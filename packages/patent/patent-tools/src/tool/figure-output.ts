@@ -95,12 +95,15 @@ export async function upsertFigureIndex(args: {
   analysis: FigureAnalysisResult
   warnings: string[]
   label: string
+  /** 当前案卷目录；给出时记入条目，供检索按案过滤。 */
+  caseDir?: string
 }): Promise<boolean> {
   try {
     await args.upsertIndex({
       imagePath: args.imagePath,
       analyzedAt: new Date().toISOString(),
       analysis: args.analysis,
+      ...(args.caseDir === undefined ? {} : { caseDir: args.caseDir }),
     })
     return true
   } catch (error) {

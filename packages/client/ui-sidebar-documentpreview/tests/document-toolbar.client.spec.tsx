@@ -372,6 +372,14 @@ describe('document toolbar', () => {
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.rendererId).toBe(CODE_BODY_ID)
     expect(view.getByRole('button', { name: 'viewer.read' }).getAttribute('aria-pressed')).toBe('false')
     expect(view.getByRole('button', { name: 'viewer.source' }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(view.getByRole('button', { name: 'viewer.read' }))
+    await settle()
+    expect(selected).toHaveBeenCalledTimes(2)
+    expect(selected).toHaveBeenLastCalledWith(TAB_ID, MARKDOWN_BODY_ID)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.rendererId).toBe(MARKDOWN_BODY_ID)
+    expect(view.getByRole('button', { name: 'viewer.read' }).getAttribute('aria-pressed')).toBe('true')
+    expect(view.getByRole('button', { name: 'viewer.source' }).getAttribute('aria-pressed')).toBe('false')
     h.controller.abort()
   })
 

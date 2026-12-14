@@ -509,6 +509,7 @@ it('引用完整性：行引用了不存在的 elementId/targetId → 打回重�
   expect(calls).toBe(2)
   expect(prompts[1]!).toMatch(/不存在的要素 9z/)
   expect(prompts[1]!).toMatch(/不存在的目标 D9/)
+  expect(prompts[1]!).not.toMatch(/未提供可核对正文/) // 未知目标只报引用完整性错误
   expect(typeof state.claim_chart_doc).toBe('string') // 第二次好输出成功
 })
 
@@ -1014,7 +1015,7 @@ it('未提供正文的目标不能判覆盖：literal 留空 quote → 打回重
   expect(calls).toBe(2)
   expect(prompts[0]!).toMatch(/D1（对比文件：未提供正文的对比文件，未提供正文）/) // 目标清单标注无正文
   expect(prompts[0]!).toMatch(/只能输出 not-found \/ needs-evidence/) // 空【目标正文】段说明覆盖不可用
-  expect(prompts[1]!).toMatch(/计入覆盖，必须提供非空 quote/)
+  expect(prompts[1]!).toMatch(/只能取 not-found 或 needs-evidence/)
   const doc = JSON.parse(state.claim_chart_doc as string) as ClaimChart
   expect(doc.rows.map(row => row.mapping)).toEqual(['needs-evidence', 'needs-evidence', 'needs-evidence'])
 })
@@ -1101,6 +1102,205 @@ it('evidence_char_limit 截断正文，并在数据块内标注 truncated', asyn
   expect(prompt).toContain('[0032') // 前 5 个码点
   expect(prompt).not.toContain('活性炭滤芯') // 超出预算的正文不进入提示词
   expect(state._error).toBeUndefined()
+})
+
+it('截断片段外的 quote 不能判覆盖（校验与提示词用同一片段）', async () => {
+  const prompts: string[] = []
+  let calls = 0
+  const needsEvidence = {
+    elements: (goodChart() as { elements: unknown[] }).elements,
+    rows: ['1a', '1b', '1c'].map(elementId => ({
+      elementId, targetId: 'D1', quote: '', pinCite: '', mapping: 'needs-evidence',
+    })),
+  }
+  const provider: StageProvider = {
+    callLLM: async (prompt: string) => {
+      calls += 1
+      prompts.push(prompt)
+      return calls === 1 ? JSON.stringify(goodChart()) : JSON.stringify(needsEvidence)
+    },
+  }
+  const state = await new ClaimChartHandler().execute({
+    state: {
+      claim: CLAIM,
+      chart_targets: JSON.stringify([D1_TARGET]),
+      chart_mode: 'invalidity',
+      evidence_char_limit: 5,
+    },
+    provider,
+  })
+  expect(calls).toBe(2)
+  expect(prompts[0]).toContain('"truncated":true')
+  // goodChart 的 quote 落在被截掉的段落后：提示词没给出的部分，校验也不认。
+  expect(prompts[1]!).toMatch(/引用文本在源文中不存在/)
+  const doc = JSON.parse(state.claim_chart_doc as string) as ClaimChart
+  expect(doc.rows.map(row => row.mapping)).toEqual(['needs-evidence', 'needs-evidence', 'needs-evidence'])
+})
+
+it('未提供正文的目标不能判 construction-dependent（依赖解释的映射同样 fail-closed）', async () => {
+  const prompts: string[] = []
+  let calls = 0
+  const construction = {
+    elements: (goodChart() as { elements: unknown[] }).elements,
+    rows: ['1a', '1b', '1c'].map(elementId => ({
+      elementId, targetId: 'D1', quote: '', pinCite: '', mapping: 'construction-dependent',
+    })),
+  }
+  const needsEvidence = {
+    elements: (goodChart() as { elements: unknown[] }).elements,
+    rows: ['1a', '1b', '1c'].map(elementId => ({
+      elementId, targetId: 'D1', quote: '', pinCite: '', mapping: 'needs-evidence',
+    })),
+  }
+  const provider: StageProvider = {
+    callLLM: async (prompt: string) => {
+      calls += 1
+      prompts.push(prompt)
+      return calls === 1 ? JSON.stringify(construction) : JSON.stringify(needsEvidence)
+    },
+  }
+  const state = await new ClaimChartHandler().execute({
+    state: {
+      claim: CLAIM,
+      chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', title: '未提供正文的对比文件' }]),
+      chart_mode: 'invalidity',
+    },
+    provider,
+  })
+  expect(calls).toBe(2)
+  expect(prompts[1]!).toMatch(/mapping "construction-dependent" 只能取 not-found 或 needs-evidence/)
+  const doc = JSON.parse(state.claim_chart_doc as string) as ClaimChart
+  expect(doc.rows.map(row => row.mapping)).toEqual(['needs-evidence', 'needs-evidence', 'needs-evidence'])
+})
+
+it('未提供正文的被控产品目标不能判 doe（等同结论必须有可核对正文）', async () => {
+  const prompts: string[] = []
+  let calls = 0
+  const doe = {
+    elements: (goodChart() as { elements: unknown[] }).elements,
+    rows: ['1a', '1b', '1c'].map(elementId => ({
+      elementId, targetId: 'P1', quote: '', pinCite: '', mapping: 'doe',
+    })),
+  }
+  const needsEvidence = {
+    elements: (goodChart() as { elements: unknown[] }).elements,
+    rows: ['1a', '1b', '1c'].map(elementId => ({
+      elementId, targetId: 'P1', quote: '', pinCite: '', mapping: 'needs-evidence',
+    })),
+  }
+  const provider: StageProvider = {
+    callLLM: async (prompt: string) => {
+      calls += 1
+      prompts.push(prompt)
+      return calls === 1 ? JSON.stringify(doe) : JSON.stringify(needsEvidence)
+    },
+  }
+  const state = await new ClaimChartHandler().execute({
+    state: {
+      claim: CLAIM,
+      chart_targets: JSON.stringify([{ id: 'P1', kind: 'product', title: '未提供正文的被控产品' }]),
+      chart_mode: 'infringement',
+    },
+    provider,
+  })
+  expect(calls).toBe(2)
+  expect(prompts[1]!).toMatch(/mapping "doe" 只能取 not-found 或 needs-evidence/)
+  const doc = JSON.parse(state.claim_chart_doc as string) as ClaimChart
+  expect(doc.rows.map(row => row.mapping)).toEqual(['needs-evidence', 'needs-evidence', 'needs-evidence'])
+})
+
+it('source_path 与内联 text 同时给出时文件优先', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cc-src-priority-'))
+  const sourcePath = join(dir, 'd1.txt')
+  writeFileSync(sourcePath, SOURCE_TEXT, 'utf8')
+  const prompts: string[] = []
+  try {
+    const state = await new ClaimChartHandler().execute({
+      state: {
+        claim: CLAIM,
+        chart_source_roots: [dir],
+        chart_targets: JSON.stringify([
+          { id: 'D1', kind: 'prior-art', sourcePath, text: '内联正文：过滤器。' },
+        ]),
+        chart_mode: 'invalidity',
+      },
+      provider: {
+        callLLM: async (prompt) => {
+          prompts.push(prompt)
+          return JSON.stringify(goodChart())
+        },
+      },
+    })
+    expect(state._error).toBeUndefined()
+    expect(prompts[0]).toContain('壳体与滤芯') // 文件正文进入提示词
+    expect(prompts[0]).not.toContain('内联正文：过滤器')
+    const doc = JSON.parse(state.claim_chart_doc as string) as ClaimChart
+    expect(doc.rows.map(row => row.mapping)).toEqual(['literal', 'literal', 'not-found'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('内联正文超过 chart_source_max_bytes → 调用模型前中止', async () => {
+  let calls = 0
+  const state = await new ClaimChartHandler().execute({
+    state: {
+      claim: CLAIM,
+      chart_source_max_bytes: 10,
+      chart_targets: JSON.stringify([D1_TARGET]),
+      chart_mode: 'invalidity',
+    },
+    provider: {
+      callLLM: async () => {
+        calls += 1
+        return JSON.stringify(goodChart())
+      },
+    },
+  })
+  expect(calls).toBe(0)
+  expect(state[DEGRADED_CODE_KEY]).toBe('invalid_tool_input')
+  expect(state._error as string).toContain('内联正文超过大小上限')
+})
+
+it('evidence_char_limit 非法值 → 调用模型前降级', async () => {
+  for (const value of [0, 240_001]) {
+    let calls = 0
+    const state = await new ClaimChartHandler().execute({
+      state: {
+        claim: CLAIM,
+        chart_targets: JSON.stringify([D1_TARGET]),
+        chart_mode: 'invalidity',
+        evidence_char_limit: value,
+      },
+      provider: {
+        callLLM: async () => {
+          calls += 1
+          return JSON.stringify(goodChart())
+        },
+      },
+    })
+    expect(calls).toBe(0)
+    expect(state._error as string).toContain('1-240000 的整数')
+  }
+})
+
+it('chart_targets 的 text 非字符串 → 调用模型前降级', async () => {
+  let calls = 0
+  const state = await new ClaimChartHandler().execute({
+    state: {
+      claim: CLAIM,
+      chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', text: 42 }]),
+      chart_mode: 'invalidity',
+    },
+    provider: {
+      callLLM: async () => {
+        calls += 1
+        return JSON.stringify(goodChart())
+      },
+    },
+  })
+  expect(calls).toBe(0)
+  expect(state._error as string).toContain('text 必须是字符串')
 })
 
 it('oa-response 模式：未手传 chart_targets 时由 office_action 派生对比文件目标', async () => {

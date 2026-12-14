@@ -54,6 +54,9 @@ export const DEFAULT_CHART_SOURCE_MAX_BYTES = 1024 * 1024
 /** Default total character budget for claim-chart target evidence embedded in one prompt. */
 export const DEFAULT_EVIDENCE_CHAR_LIMIT = 24_000
 
+/** Hard ceiling for a configured claim-chart evidence budget (ten times the default). */
+export const MAX_EVIDENCE_CHAR_LIMIT = 240_000
+
 /** Hard ceiling for a configured claim-chart source size limit. */
 export const MAX_CHART_SOURCE_MAX_BYTES = 16 * 1024 * 1024
 
@@ -239,16 +242,18 @@ export function readChartSourceCwd(state: PipelineState): ChartSourceCwdResult {
  * The budget is shared evenly by the targets that carry evidence, so one long
  * comparison document cannot crowd the claim or the mapping rules out of the
  * request. A target over its share is truncated and flagged in the data block.
+ * The ceiling keeps a mistyped value from pushing an oversized prompt at the
+ * model; validation fails loud before any call.
  * @param state - stage state, including merged params.
- * @returns the configured budget or {@link DEFAULT_EVIDENCE_CHAR_LIMIT}, or a degradation reason.
+ * @returns the configured budget up to {@link MAX_EVIDENCE_CHAR_LIMIT}, or a degradation reason.
  */
 export function readEvidenceCharLimit(state: PipelineState): TunableResult {
   return readTunable(
     state,
     'evidence_char_limit',
     DEFAULT_EVIDENCE_CHAR_LIMIT,
-    value => Number.isInteger(value) && value >= 1,
-    '正整数',
+    value => Number.isInteger(value) && value >= 1 && value <= MAX_EVIDENCE_CHAR_LIMIT,
+    `1-${MAX_EVIDENCE_CHAR_LIMIT} 的整数`,
   )
 }
 

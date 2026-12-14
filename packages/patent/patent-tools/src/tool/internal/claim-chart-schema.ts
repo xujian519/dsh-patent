@@ -51,6 +51,7 @@ const CHART_TARGET_SCHEMA = {
     id: { type: 'string', required: true },
     kind: { type: 'string', required: true, enum: TARGET_KINDS },
     sourcePath: { type: 'string' },
+    text: { type: 'string' },
     title: { type: 'string' },
   },
 } as const

@@ -523,7 +523,7 @@ export const patentPatentabilityManifest: WorkflowManifest = {
     {
       id: 'claim-chart',
       strategy: 'chain',
-      description: '权利要求要素级映射到最接近现有技术（mode=patentability；未显式传 chart_targets 时取过滤后的 prior_art）',
+      description: '权利要求要素级映射到最接近现有技术（mode=patentability；未显式传 chart_targets 时取过滤后的 prior_art，派生目标无正文，只能判 not-found/needs-evidence）',
       atom: 'claim-chart',
       params: { chart_mode: 'patentability' },
     },
@@ -586,7 +586,7 @@ export const patentOaResponseManifest: WorkflowManifest = {
     {
       id: 'claim-chart',
       strategy: 'chain',
-      description: '权利要求要素级映射到审查员引用对比文件（mode=oa-response；目标由解析产出自动派生）',
+      description: '权利要求要素级映射到审查员引用对比文件（mode=oa-response；目标由解析产出自动派生，无正文，只能判 not-found/needs-evidence）',
       atom: 'claim-chart',
       params: { chart_mode: 'oa-response' },
     },

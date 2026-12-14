@@ -7,7 +7,9 @@
  * caseId 可用时落盘 json+md。
  *
  * 覆盖判定 fail-closed：计入覆盖的 mapping 必须给出非空 quote，且目标须有可核对
- * 正文（文件或内联 text）；没有正文的目标只能落 not-found / needs-evidence。
+ * 正文（文件或内联 text）；没有正文的目标只能落 not-found / needs-evidence。quote 与
+ * pin-cite 按提示词实际给出的片段核对（`evidence_char_limit` 截断后）；内联正文与
+ * 文件同受 `chart_source_max_bytes` 上限约束。
  *
  * OA 答复（mode=oa-response）未手传 `chart_targets` 时，目标由解析产出（state 的
  * `office_action`）确定性派生：映射对象即审查员引用的对比文件，不再依赖调用方手工构造。
@@ -122,7 +124,8 @@ type TargetsParseResult = { targets: ChartTarget[]; error: string | null }
  * （sourcePath）与 kind=accused-product。不归一化会让 sourcePath 恒为
  * undefined → pin-cite/引用校验静默跳过（fail-open），防幻觉引用失效。
  * 同时只产出 ChartTarget 形状（source_path 等冗余键不残留）。内联 `text` 原样进入
- * ChartTarget.text（空串按未提供处理），与 sourcePath 同为可核对正文。
+ * ChartTarget.text（空串按未提供处理），与 sourcePath 同为可核对正文；非字符串的
+ * `text` 直接报错，避免静默丢字段。
  */
 function parseTargets(raw: string): TargetsParseResult {
   if (raw.trim().length === 0) return { targets: [], error: null }
@@ -149,6 +152,9 @@ function parseTargets(raw: string): TargetsParseResult {
         sourcePath = t.sourcePath
       } else if (typeof t.source_path === 'string') {
         sourcePath = t.source_path
+      }
+      if (t.text !== undefined && typeof t.text !== 'string') {
+        return { targets: [], error: `目标 ${JSON.stringify(id)} 的 text 必须是字符串（不提供正文时省略该字段）` }
       }
       targets.push({
         id,
@@ -282,16 +288,25 @@ function checkChartShape(elements: unknown[], rows: unknown[]): string[] {
 }
 
 /**
- * 三关校验：返回错误列表（空 = 全部通过）。sources 由 execute 预读一次并在重做
- * attempt 间复用（见 {@link readTargetSources}）；文件不可读在进入本函数前就已中止。
+ * 三关校验：返回错误列表（空 = 全部通过）。正文由 execute 预读一次并在重做
+ * attempt 间复用（见 {@link readTargetSources}）；不可读或超限在进入本函数前就已中止。
  *
  * 覆盖判定 fail-closed：计入覆盖的行必须带非空 quote，且目标须有可核对正文；没有
- * 正文时无法复核引用，该行按打回重做处理，而不是跳过校验（fail-open）。
+ * 正文的目标除 not-found / needs-evidence 外一律打回。quote 与 pin-cite 按提示词
+ * 实际给出的片段核对，截断后的部分视为未核对（与提示词的承诺一致）。
+ * @param elements - 模型拆出的权利要求要素。
+ * @param rows - 模型给出的逐要素映射行。
+ * @param sources - 目标及其全文正文（用于建立目标表）。
+ * @param evidenceById - 目标 id 到提示词片段（截断后正文）的映射。
+ * @param mode - 图表场景模式。
+ * @param claim - 权利要求原文。
+ * @returns 校验错误列表；空数组表示通过。
  */
 function validateChart(
   elements: ClaimElement[],
   rows: ChartRow[],
   sources: readonly SourcedTarget[],
+  evidenceById: ReadonlyMap<string, string>,
   mode: ChartMode,
   claim: string,
 ): string[] {
@@ -332,22 +347,31 @@ function validateChart(
       row.pinCite.trim().length > 0 ? validatePinCiteFormat(row.pinCite) : { ok: true }
     if (!pinFormat.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${pinFormat.reason}`)
     const target = targetById.get(row.targetId)
-    errors.push(...validateRowMapping(row, target?.target, mode))
-    const evidenceText = target?.evidenceText
-    const requiresQuote = mappingRequiresQuote(row.mapping)
-    if (requiresQuote && row.quote.trim().length === 0) {
+    // 未知目标已在上方按引用完整性归因；这里跳过映射与证据校验，避免同一根因再报"缺正文"。
+    if (target === undefined) continue
+    errors.push(...validateRowMapping(row, target.target, mode))
+    const fragment = evidenceById.get(row.targetId)
+    if (fragment === undefined) {
+      // 没有正文时 quote 无法核对：除 not-found / needs-evidence 外一律打回
+      // （construction-dependent / doe / partial 同样会进入确定性结论）。
+      if (row.mapping !== 'not-found' && row.mapping !== 'needs-evidence') {
+        errors.push(
+          `行 [${row.elementId}→${row.targetId}] 的目标 ${row.targetId} 未提供可核对正文（source_path 或 text），`
+          + `mapping "${row.mapping}" 只能取 not-found 或 needs-evidence`,
+        )
+      }
+      continue
+    }
+    if (mappingRequiresQuote(row.mapping) && row.quote.trim().length === 0) {
       errors.push(`行 [${row.elementId}→${row.targetId}] 的 mapping "${row.mapping}" 计入覆盖，必须提供非空 quote（目标正文的逐字引用）`)
-    } else if (requiresQuote && evidenceText === undefined) {
-      errors.push(`行 [${row.elementId}→${row.targetId}] 的 mapping "${row.mapping}" 计入覆盖，但目标 ${row.targetId} 未提供可核对正文（source_path 或 text）`)
-    } else if (evidenceText !== undefined) {
-      if (row.pinCite.trim().length > 0) {
-        const pin = validatePinCite(row.pinCite, evidenceText)
-        if (!pin.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${pin.reason}`)
-      }
-      if (row.quote.trim().length > 0) {
-        const quote = verifyQuoteInSource(row.quote, evidenceText)
-        if (!quote.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${quote.reason}`)
-      }
+    }
+    if (row.pinCite.trim().length > 0) {
+      const pin = validatePinCite(row.pinCite, fragment)
+      if (!pin.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${pin.reason}`)
+    }
+    if (row.quote.trim().length > 0) {
+      const quote = verifyQuoteInSource(row.quote, fragment)
+      if (!quote.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${quote.reason}`)
     }
   }
   return errors
@@ -359,7 +383,7 @@ type SourcedTarget = {
   evidenceText?: string
 }
 
-/** 预读结果：任一目标源文不可读即整体失败，失败原因按路径归因。 */
+/** 预读结果：任一目标正文不可用即整体失败，失败原因按路径或目标归因。 */
 type TargetSourcesResult =
   | { ok: true; sources: readonly SourcedTarget[] }
   | { ok: false; failures: readonly { path: string; reason: string }[] }
@@ -373,11 +397,12 @@ function deriveModeTargets(mode: ChartMode, state: PipelineState): ChartTarget[]
 
 /**
  * 解析目标正文一次（重做 attempt 间复用）：同一文件路径只读一次、不同路径并行读取，
- * 内联 `text` 直接采用；两者都给时文件优先。
+ * 内联 `text` 直接采用；两者都给时文件优先。内联正文与文件共用
+ * `chart_source_max_bytes` 上限，超限在进入模型前中止。
  *
- * 任一源文不可读即整体失败：模型无法通过改写输出来修复读不到的文件，继续生成只会
- * 静默跳过该目标的引用校验（fail-open），并让重做循环空转。调用方据此在进入模型
- * 循环前中止，把失败归因到具体路径。
+ * 任一目标正文不可用即整体失败：模型无法通过改写输出来修复读不到或超限的正文，
+ * 继续生成只会静默跳过该目标的引用校验（fail-open），并让重做循环空转。调用方
+ * 据此在进入模型循环前中止，把失败归因到具体路径或目标。
  */
 async function readTargetSources(
   targets: readonly ChartTarget[],
@@ -386,7 +411,15 @@ async function readTargetSources(
   const reads = new Map<string, Promise<ChartSourceReadResult>>()
   const entries = await Promise.all(targets.map(async (target) => {
     if (target.sourcePath === undefined) {
-      return target.text === undefined ? { target } as const : { target, evidenceText: target.text } as const
+      if (target.text === undefined) return { target } as const
+      const bytes = Buffer.byteLength(target.text, 'utf8')
+      if (bytes > policy.maxBytes) {
+        return {
+          target,
+          failure: { path: `目标 ${target.id}`, reason: `内联正文超过大小上限（${policy.maxBytes} 字节）` },
+        } as const
+      }
+      return { target, evidenceText: target.text } as const
     }
     let read = reads.get(target.sourcePath)
     if (read === undefined) {
@@ -409,8 +442,8 @@ async function readTargetSources(
 }
 
 /**
- * 源文预读失败的降级片段：进入模型循环前中止，避免把读不到的文件当成模型输出问题重做。
- * @param failures - 读取失败的目标路径与原因。
+ * 目标正文读取失败的降级片段：进入模型循环前中止，避免把不可用的正文当成模型输出问题重做。
+ * @param failures - 不可用的目标路径或目标与原因。
  * @param cwd - 相对路径的解析基准，写进消息供调用方修正。
  * @returns 归因为 `invalid_tool_input` 的降级状态。
  */
@@ -421,7 +454,7 @@ function unreadableSources(
   const detail = failures.map(f => `${f.path}（${f.reason}）`).join('；')
   return degraded(
     'claim-chart',
-    `源文不可读，已中止且未调用模型: ${detail}。`
+    `目标正文不可用，已中止且未调用模型: ${detail}。`
     + `相对路径按 ${cwd} 解析；路径、扩展名、允许目录与大小上限均可修正后重试。`,
     { code: 'invalid_tool_input' },
   )
@@ -458,8 +491,8 @@ function renderTargetLines(sources: readonly SourcedTarget[]): string {
     .join('\n')
 }
 
-/** 提示词中的目标正文条目；`truncated` 标记只提供了前段正文。 */
-type PromptEvidence = {
+/** 提示词中一个目标的正文片段；`truncated` 标记只提供了前段正文。 */
+type EvidenceSlice = {
   id: string
   text: string
   truncated?: true
@@ -483,27 +516,34 @@ function takeChars(text: string, limit: number): { text: string; truncated: bool
 }
 
 /**
- * 渲染目标正文数据块：预算均分给带正文的目标，超预算的目标截断并在数据内标注。
+ * 按码点截取每个有正文目标的片段：全部目标均分预算，超出份额的截断并标注。
  *
- * 正文是外部文本，整块经 {@link dataBlock} 序列化；`truncated`/`totalChars` 由截取
- * 确定性派生，让模型知道引用只能落在给定片段内。没有正文的目标不进入数据块。
+ * 片段同时用于提示词渲染与 quote/pin-cite 核对，保证"引用必须落在给出的片段内"
+ * 与校验口径一致；`truncated`/`totalChars` 由截取确定性派生。
  * @param sources - 目标与其正文。
  * @param limit - 全部目标正文共用的字符预算。
- * @returns 数据块；没有任何正文时返回空串。
+ * @returns 每个有正文目标的片段（按目标顺序）；没有正文时为空数组。
  */
-function renderEvidenceBlock(sources: readonly SourcedTarget[], limit: number): string {
+function sliceEvidence(sources: readonly SourcedTarget[], limit: number): EvidenceSlice[] {
   const withText = sources.filter(
     (entry): entry is SourcedTarget & { evidenceText: string } => entry.evidenceText !== undefined,
   )
-  if (withText.length === 0) return ''
-  const perTarget = Math.max(1, Math.floor(limit / withText.length))
-  const entries: PromptEvidence[] = withText.map(({ target, evidenceText }) => {
+  const perTarget = withText.length === 0 ? 0 : Math.max(1, Math.floor(limit / withText.length))
+  return withText.map(({ target, evidenceText }) => {
     const taken = takeChars(evidenceText, perTarget)
     return taken.truncated
       ? { id: target.id, text: taken.text, truncated: true, totalChars: taken.totalChars }
       : { id: target.id, text: taken.text }
   })
-  return dataBlock(entries)
+}
+
+/**
+ * 渲染目标正文数据块。
+ * @param slices - 每个目标的正文片段。
+ * @returns 数据块；没有片段时返回空串。
+ */
+function renderEvidenceBlock(slices: readonly EvidenceSlice[]): string {
+  return slices.length === 0 ? '' : dataBlock(slices)
 }
 
 /**
@@ -568,7 +608,9 @@ export class ClaimChartHandler implements StageHandler {
     if (!sourcesResult.ok) return unreadableSources(sourcesResult.failures, policyResult.policy.cwd)
     const sources = sourcesResult.sources
     const targetLines = renderTargetLines(sources)
-    const evidenceBlock = renderEvidenceBlock(sources, evidenceLimit.value)
+    const evidenceSlices = sliceEvidence(sources, evidenceLimit.value)
+    const fragments = new Map(evidenceSlices.map(slice => [slice.id, slice.text]))
+    const evidenceBlock = renderEvidenceBlock(evidenceSlices)
     const evidenceSection = evidenceBlock === ''
       ? ['【目标正文】', '（未提供目标正文 —— 计入覆盖的 mapping 不可用，只能输出 not-found / needs-evidence）']
       : ['【目标正文】', evidenceBlock]
@@ -623,56 +665,9 @@ export class ClaimChartHandler implements StageHandler {
       )
       const elements = parsed.elements as ClaimElement[]
       const rows = parsed.rows as ChartRow[]
-      const errors = validateChart(elements, rows, sources, mode, claim)
+      const errors = validateChart(elements, rows, sources, fragments, mode, claim)
       if (errors.length === 0) {
-        const gaps = detectGaps(rows, elements, targets)
-        // 落盘/核验按 mode 区分 chartId：同一 caseId 下不同场景（invalidity /
-        // patentability / oa-response…）互不覆盖，verified 标记也不跨 mode 串扰。
-        const chartId = `chart-${mode}`
-        const existing = provider?.caseId ? loadClaimChart(provider.caseId, chartId) : null
-        // HITL 核验标记只迁移到内容完全一致的行（mapping/quote/pinCite 指纹）：
-        // 重跑产出变化后旧核验作废，不得静默迁移到未复核的新内容上。
-        const verifiedByContent = new Map(
-          (existing?.rows ?? [])
-            .filter(r => r.verified)
-            .map(r => [`${r.elementId}→${r.targetId}|${r.mapping}|${r.quote}|${r.pinCite}`, true]),
-        )
-        for (const row of rows) {
-          row.state = row.mapping
-          row.verified = verifiedByContent.has(
-            `${row.elementId}→${row.targetId}|${row.mapping}|${row.quote}|${row.pinCite}`,
-          )
-        }
-        const chart: ClaimChart = {
-          chartId,
-          mode,
-          caseId: provider?.caseId ?? '',
-          elements,
-          claimNos: [...new Set(elements.map(el => el.claimNo))].sort((a, b) => a - b),
-          // 引用关系由权利要求原文推出（不由模型填报）：从属权项的比对对象是所引用权项的
-          // 全部技术特征与附加技术特征的组合，覆盖判定要用它。
-          claims: deriveClaimRefs(claim),
-          targets,
-          rows,
-          gaps,
-          draftNotice: DRAFT_NOTICE,
-        }
-        // 无效与复审另出确定性结论并随图表落盘：单篇全覆盖是"单篇对比文件是否公开权利要求
-        // 全部技术特征"的直接答案，由行级映射算出，不收模型给的结论（口径归
-        // invalidity-conclusion.ts）。结论作为图表的派生字段而不是独立阶段，见协议层注解。
-        if (mode === 'invalidity' || mode === 'reexamination') {
-          chart.invalidityConclusion = deriveInvalidityConclusion(chart)
-        }
-        const state: PipelineState = {
-          claim_chart_doc: JSON.stringify(chart, null, 2),
-          gap_list: JSON.stringify(chart.gaps),
-        }
-        // 落盘路径透出：saveClaimChart 返回 { jsonPath, mdPath }，供工具层
-        // 透传给用户（无 caseId 时不写该键，避免空路径噪音）。
-        if (provider?.caseId) {
-          state.claim_chart_paths = JSON.stringify(await saveClaimChart(chart, provider.caseId))
-        }
-        return state
+        return this.completeChart(provider, mode, claim, elements, rows, targets)
       }
       if (attempt >= maxRetries) {
         return degraded(
@@ -684,5 +679,73 @@ export class ClaimChartHandler implements StageHandler {
     }
     // 理论上不可达（循环内每个 attempt 均已 return），保留作防御性兜底
     return degraded('claim-chart', '重做循环异常退出')
+  }
+
+  /**
+   * 把通过校验的要素与映射行落成图表文档与管线状态。
+   * @param provider - 阶段 provider；`caseId` 可用时迁移核验标记并落盘。
+   * @param mode - 图表场景模式。
+   * @param claim - 权利要求原文。
+   * @param elements - 已通过校验的要素。
+   * @param rows - 已通过校验的映射行。
+   * @param targets - 本次映射目标。
+   * @returns 下一管线状态。
+   */
+  private async completeChart(
+    provider: StageExecuteInput['provider'],
+    mode: ChartMode,
+    claim: string,
+    elements: ClaimElement[],
+    rows: ChartRow[],
+    targets: ChartTarget[],
+  ): Promise<PipelineState> {
+    const gaps = detectGaps(rows, elements, targets)
+    // 落盘/核验按 mode 区分 chartId：同一 caseId 下不同场景（invalidity /
+    // patentability / oa-response…）互不覆盖，verified 标记也不跨 mode 串扰。
+    const chartId = `chart-${mode}`
+    const existing = provider?.caseId ? loadClaimChart(provider.caseId, chartId) : null
+    // HITL 核验标记只迁移到内容完全一致的行（mapping/quote/pinCite 指纹）：
+    // 重跑产出变化后旧核验作废，不得静默迁移到未复核的新内容上。
+    const verifiedByContent = new Map(
+      (existing?.rows ?? [])
+        .filter(r => r.verified)
+        .map(r => [`${r.elementId}→${r.targetId}|${r.mapping}|${r.quote}|${r.pinCite}`, true]),
+    )
+    for (const row of rows) {
+      row.state = row.mapping
+      row.verified = verifiedByContent.has(
+        `${row.elementId}→${row.targetId}|${row.mapping}|${row.quote}|${row.pinCite}`,
+      )
+    }
+    const chart: ClaimChart = {
+      chartId,
+      mode,
+      caseId: provider?.caseId ?? '',
+      elements,
+      claimNos: [...new Set(elements.map(el => el.claimNo))].sort((a, b) => a - b),
+      // 引用关系由权利要求原文推出（不由模型填报）：从属权项的比对对象是所引用权项的
+      // 全部技术特征与附加技术特征的组合，覆盖判定要用它。
+      claims: deriveClaimRefs(claim),
+      targets,
+      rows,
+      gaps,
+      draftNotice: DRAFT_NOTICE,
+    }
+    // 无效与复审另出确定性结论并随图表落盘：单篇全覆盖是"单篇对比文件是否公开权利要求
+    // 全部技术特征"的直接答案，由行级映射算出，不收模型给的结论（口径归
+    // invalidity-conclusion.ts）。结论作为图表的派生字段而不是独立阶段，见协议层注解。
+    if (mode === 'invalidity' || mode === 'reexamination') {
+      chart.invalidityConclusion = deriveInvalidityConclusion(chart)
+    }
+    const state: PipelineState = {
+      claim_chart_doc: JSON.stringify(chart, null, 2),
+      gap_list: JSON.stringify(chart.gaps),
+    }
+    // 落盘路径透出：saveClaimChart 返回 { jsonPath, mdPath }，供工具层
+    // 透传给用户（无 caseId 时不写该键，避免空路径噪音）。
+    if (provider?.caseId) {
+      state.claim_chart_paths = JSON.stringify(await saveClaimChart(chart, provider.caseId))
+    }
+    return state
   }
 }

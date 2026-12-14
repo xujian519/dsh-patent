@@ -67,6 +67,11 @@ type SectionSegment = {
 /** 被剖切的零件：闭合轮廓 + 剖面线；`hatch: 'none'` 表示该轮廓不打剖面线。 */
 type SectionPart = {
   /**
+   * 同一零件的多个轮廓共用的分组标识：同组轮廓与孔环共用同一个 `data-dsh-hatch-group`，
+   * 渲染复核不比较组内剖面线取向、不判组内叠压。省略时本 `parts` 项与其孔环自成一件。
+   */
+  partGroup?: string
+  /**
    * 图面标号（阿拉伯数字）：数字落在该轮廓包围盒右上角之外，自轮廓重心引一条细实线
    * 到数字外框 —— 剖面线与沿中线的中心线因此都不穿过数字（《专利审查指南》第一部分
    * 第一章 4.3）。本字段是图面槽位，不是零件名槽位：非标号文本由工具输入边界剔除，
@@ -85,8 +90,8 @@ type SectionPart = {
   holes?: readonly (readonly (readonly [number, number])[])[]
   /**
    * 已算好的剖面线段（毫米，视图帧）：给出时直接落图，不再按 {@link SectionPart.outline} 裁剪。
-   * 必须与 {@link SectionPart.hatch} 同时给出且不是 `'none'` —— 只有显式给出 `hatch` 的零件
-   * 才进入剖面线分组（轮廓与孔环同组）；不给 `hatch` 时本零件与其孔环会被当成各自独立的一件。
+   * 必须与 {@link SectionPart.hatch} 同时给出且不是 `'none'` —— `hatch` 没有值或为 `'none'` 时
+   * 无法说明这些线段属于哪种剖面，剖面线分组与渲染复核也无法把它和轮廓/孔环归为一件。
    */
   hatchSegments?: readonly SectionSegment[]
   /**
@@ -581,7 +586,7 @@ function readProvidedHatchSegments(part: SectionPart, subject: string): SectionS
   if (part.hatch === undefined || part.hatch === 'none') {
     throw new VectorFigureError(
       'invalid_input',
-      `${subject}给了 hatchSegments 就必须同时给出 hatch（本零件的轮廓与孔环据此同组参加剖面线判据；不能是 "none"）：`
+      `${subject}给了 hatchSegments 就必须同时给出 hatch（说明这些线段属于哪种剖面线；不能是 "none"）：`
       + '不给 hatch 时本零件不能进入剖面线分组，相邻零件判据也无法把它与孔环归为一件',
     )
   }
@@ -933,6 +938,7 @@ function polygonElement(draw: PolygonDraw, offset: Point): VectorPrimitive {
     points: draw.points.map(point => ({ x: point[0] + offset[0], y: point[1] + offset[1] })),
     extra: `stroke-width="${fmt(draw.strokeMm)}"${group}`,
     ...(draw.owner === undefined ? {} : { owner: draw.owner }),
+    ...(draw.hatchGroup === undefined ? {} : { hatchGroup: draw.hatchGroup }),
     role: 'outline',
   }
 }
@@ -1102,11 +1108,25 @@ export function layoutSectionDiagram(
   const fontSizeMm = resolveLabelFontSize(input.labelFontSizeMm, defaultFontMm)
   const thickMm = resolveStrokeWidth(input.strokeWidthMm, resolved.style.lineWidthsMm.outline, '轮廓线宽')
   const thinMm = resolveStrokeWidth(input.thinStrokeWidthMm, resolved.style.lineWidthsMm.thin, '细实线线宽')
-  // 分组号按零件下标分配，只把同一零件的轮廓与孔环归为一件：不能按 hatch 参数分组，
-  // 否则相邻的两个独立零件只要参数相同就被当成同一零件、跳过「剖面线不可区分」判据。
-  // 未给 hatch 的轮廓不标记分组：缺省值可能只是漏写，标记反而会把相邻零件或孔环关系说死。
-  const hatchGroupOf = (hatch: HatchSpec | 'none' | undefined, index: number): number | undefined =>
-    hatch === undefined || hatch === 'none' ? undefined : index
+  // 分组号只按显式 partGroup 归并同一零件的多段轮廓；没有 partGroup 时每个带 hatch 的
+  // parts 项自成一组（不能按 hatch 参数分组，否则相邻独立零件同参数会被当成同一零件）。
+  // 未给 hatch 的空组保持不标记，避免漏写 hatch 时掩盖相邻零件的剖面线缺陷。
+  const namedGroups = new Map<string, number>()
+  let nextGroupId = 0
+  const hatchGroupOf = (partGroup: string | undefined, hatch: HatchSpec | 'none' | undefined): number | undefined => {
+    if (partGroup !== undefined) {
+      const known = namedGroups.get(partGroup)
+      if (known !== undefined) return known
+      const assigned = nextGroupId
+      nextGroupId += 1
+      namedGroups.set(partGroup, assigned)
+      return assigned
+    }
+    if (hatch === undefined || hatch === 'none') return undefined
+    const assigned = nextGroupId
+    nextGroupId += 1
+    return assigned
+  }
 
   const outline = input.outline !== undefined && input.outline.length > 0 ? input.outline : undefined
   if (outline !== undefined) {
@@ -1118,15 +1138,18 @@ export function layoutSectionDiagram(
   input.parts.forEach((part, index) => {
     const subject = `零件 #${index + 1} `
     assertPolygon(part.outline, `${subject}轮廓`)
+    if (part.partGroup !== undefined && part.partGroup.trim() === '') {
+      throw new VectorFigureError('invalid_input', `${subject}part_group 不能为空字符串`)
+    }
     const hatch = resolveHatch(part.hatch, subject, defaultHatch)
     const holes = part.holes ?? []
     holes.forEach((hole, holeIndex) => { assertPolygon(hole, `${subject}孔 #${holeIndex + 1} `) })
     const provided = readProvidedHatchSegments(part, subject)
     const strokeMm = resolveStrokeWidth(part.strokeWidthMm, thickMm, `${subject}线宽`)
-    const hatchGroup = hatchGroupOf(part.hatch, index)
+    const hatchGroup = hatchGroupOf(part.partGroup, part.hatch)
     const owner = componentOwner(index)
     polygons.push({ points: part.outline, strokeMm, hatchGroup, ...owner })
-    // 孔环与轮廓同一线宽、同一剖面线分组（按零件下标）：它们是同一个零件的边界，不是另一个件。
+    // 孔环与轮廓同一线宽、同一剖面线分组：它们是同一个零件的边界，不是另一个件。
     for (const hole of holes) polygons.push({ points: hole, strokeMm, hatchGroup, ...owner })
     extents.push(...part.outline, ...holes.flat())
     if (provided !== undefined) hatches.push(...provided.map(segment => ({ ...segment, ...owner })))

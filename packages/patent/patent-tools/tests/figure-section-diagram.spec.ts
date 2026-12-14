@@ -626,6 +626,23 @@ describe('buildSectionDiagram 剖面线分组标记', () => {
     expect(groups(spec.body)).toEqual(['0', '1', '2'])
   })
 
+  it('显式 partGroup 让同一零件的多段轮廓共用分组号，不同组仍分开', () => {
+    const spec = buildSectionDiagram({
+      parts: [
+        { partGroup: 'shell', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { partGroup: 'shell', outline: [[10, 0], [20, 0], [20, 10], [10, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { partGroup: 'base', outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+      ],
+    })
+    expect(groups(spec.body)).toEqual(['0', '0', '1'])
+  })
+
+  it('partGroup 为空白字符串时拒绝', () => {
+    expect(() => buildSectionDiagram({
+      parts: [{ partGroup: ' ', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: { angleDeg: 45 } }],
+    })).toThrow(/part_group 不能为空/)
+  })
+
   it('同一零件的轮廓与孔环共用一个分组号', () => {
     const spec = buildSectionDiagram({
       parts: [{

@@ -57,6 +57,7 @@ export const SECTION_LAYOUT_PROVIDER: FigureLayoutProvider = {
         const label = component.name.trim()
         return {
           ...(label === '' ? {} : { label }),
+          ...(part.partGroup === undefined ? {} : { partGroup: part.partGroup }),
           outline: part.outline,
           ...(part.holes === undefined ? {} : { holes: part.holes }),
           ...(part.hatchSegments === undefined

@@ -64,7 +64,7 @@ const SECTION_KEYS = ([
   'outline', 'parts', 'source', 'labels', 'centerlines', 'cutting_marks', 'break_lines',
   'label_font_size_mm', 'stroke_width_mm', 'thin_stroke_width_mm', 'padding_mm',
 ] as const) satisfies readonly (keyof SectionFigureJson)[]
-const SECTION_PART_KEYS = (['label', 'outline', 'anchor', 'holes', 'hatch_segments', 'hatch', 'stroke_width_mm'] as const) satisfies readonly (keyof SectionPartJson)[]
+const SECTION_PART_KEYS = (['label', 'part_group', 'outline', 'anchor', 'holes', 'hatch_segments', 'hatch', 'stroke_width_mm'] as const) satisfies readonly (keyof SectionPartJson)[]
 const SECTION_SOURCE_KEYS = (['model_path', 'plane', 'scale', 'part_size_mm'] as const) satisfies readonly (keyof SectionSourceJson)[]
 const SECTION_PLANE_KEYS = (['origin', 'normal', 'reference'] as const) satisfies readonly (keyof SectionSourceJson['plane'])[]
 const SECTION_LABEL_KEYS = ['text', 'at', 'from'] as const satisfies readonly (keyof SectionLabelJson)[]

@@ -341,6 +341,8 @@ export type Geometry = {
     | 'axis'
     | 'data'
     | 'decoration'
+  /** 同一零件轮廓分组号；渲染时写成 `data-dsh-hatch-group`，供渲染复核跳过组内比较。 */
+  readonly hatchGroup?: number
   readonly shape: Shape
   /** 指向 `DrawingStyle` 的档位；渲染前解析。 */
   readonly appearance: AppearanceRef

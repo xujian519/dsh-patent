@@ -20,7 +20,7 @@ import {
   replayCase,
   verifyLegacyBaselines,
 } from './figure-baseline-harness.ts'
-import type { BaselineCoverage, BaselineEntry } from './figure-baseline-harness.ts'
+import type { BaselineCoverage, BaselineEntry, BaselineRequires } from './figure-baseline-harness.ts'
 
 /** 图型覆盖登记：每个规范图型落在哪个 baseline 用例，或为何没有用例。 */
 type TypeCoverage = {
@@ -256,16 +256,44 @@ if (RECORDING) {
     expect(currentEnvironment().graphvizWasm).toBe(recorded.graphvizWasm)
   })
 
+  /** 实际跳过的用例与原因：汇总测试与 CI 日志需要看到它们，不能静默消失。 */
+  const skippedCases: { id: string; requires: BaselineRequires; reason: string }[] = []
+
+  /** `skipReason` 只允许产出缺失工具或版本不匹配两类说明。 */
+  const allowedSkipReason = (requires: BaselineRequires, reason: string): boolean => {
+    const tool = requires === 'graphviz-cli' ? 'graphviz' : 'Inkscape'
+    const missing = requires === 'graphviz-cli' ? '宿主没有 graphviz dot' : '宿主没有 Inkscape'
+    return reason === missing || new RegExp(`^${tool} .+ 与录制版本 .+ 不同$`).test(reason)
+  }
+
   for (const testCase of manifest.cases) {
     it(`${testCase.entry}/${testCase.coverage}：${testCase.id}`, async (context) => {
       const result = await replayCase(testCase, recorded)
       if (result.status === 'not_applicable') {
-        // 只有登记了宿主外部工具依赖的用例允许因版本/缺失跳过；其余用例返回不适用是缺陷，不得静默跳过。
-        expect(testCase.requires, `${testCase.id} 未声明 requires 却返回 not_applicable：${result.reason}`).toBeDefined()
+        const requires = testCase.requires
+        if (requires === undefined) {
+          throw new Error(`${testCase.id} 未声明 requires 却返回 not_applicable：${result.reason}`)
+        }
+        expect(allowedSkipReason(requires, result.reason), `${testCase.id} 的跳过原因不在外部工具门禁口径内：${result.reason}`)
+          .toBe(true)
+        skippedCases.push({ id: testCase.id, requires, reason: result.reason })
         context.skip(result.reason)
         return
       }
       expect(result.status).toBe('passed')
     }, 120_000)
   }
+
+  it('外部工具不适用时输出跳过清单，且只允许已登记 requires 的用例跳过', () => {
+    for (const item of skippedCases) {
+      const declared = manifest.cases.find(testCase => testCase.id === item.id)
+      expect(declared?.requires, `${item.id} 未登记 requires 却被跳过`).toBe(item.requires)
+    }
+    if (skippedCases.length > 0) {
+      console.warn(
+        `figure-baseline: ${String(skippedCases.length)} 个外部工具用例因版本或缺失跳过，未与录制基线比较：\n`
+        + skippedCases.map(item => `- ${item.id}（${item.requires}）：${item.reason}`).join('\n'),
+      )
+    }
+  })
 }

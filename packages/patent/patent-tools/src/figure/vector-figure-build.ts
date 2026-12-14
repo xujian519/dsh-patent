@@ -95,6 +95,11 @@ export type SectionFigureJson = {
   outline?: readonly (readonly number[])[]
   parts: readonly {
     label?: string
+    /**
+     * 同一零件的多个轮廓共用的分组标识（非空字符串）。同组轮廓与孔环共用剖面线分组，
+     * 渲染复核不比较组内剖面线取向、不判组内叠压；省略时每个 `parts` 项各自成组。
+     */
+    part_group?: string
     /** 零件闭合轮廓（毫米）；给了 `source` 时由工具从模型切出，不要再给。 */
     outline?: readonly (readonly number[])[]
     /**
@@ -240,8 +245,9 @@ function missingHatchIndexes(section: SectionFigureJson): number[] {
  *
  * 不检查「多件剖面线取向相同」：镜像成对的上下两半、同一零件的多段轮廓都必须取向
  * 相同，输入里没有跨零件「哪些轮廓属于同一零件」的信息，据此报警会把正确图面判成缺陷。
- * 相邻零件取向是否可区分由渲染复核（`figure/render-check`）量测后判定；该复核按绘图侧
- * 标注的材料分组（`data-dsh-hatch-group`）把同一零件的轮廓与孔环归为一件，不同零件各自成组。
+ * 相邻零件取向是否可区分由渲染复核（`figure/render-check`）量测后判定；绘图侧按
+ * `part_group` 把同一零件的多个轮廓与孔环写入同一 `data-dsh-hatch-group`，未给 `part_group`
+ * 的零件各自成组，即使剖面线参数相同也照常比较。
  * @param section - 剖视图输入。
  * @returns 提示列表（无问题时为空数组）。
  */
@@ -370,8 +376,12 @@ function buildSectionSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): 
           `零件 #${index + 1} 缺少 outline：轮廓要么直接给出，要么由 sections.source 从模型切出`,
         )
       }
+      if (part.part_group !== undefined && part.part_group.trim() === '') {
+        throw new VectorFigureError('invalid_input', `零件 #${index + 1} 的 part_group 不能为空字符串`)
+      }
       return {
         ...defined('label', part.label),
+        ...defined('partGroup', part.part_group),
         outline: requireRing(part.outline, `零件 #${index + 1} outline`),
         ...(part.holes === undefined ? {} : { holes: part.holes.map(hole => requireRing(hole, `零件 #${index + 1} hole`)) }),
         ...(part.hatch_segments === undefined ? {} : {

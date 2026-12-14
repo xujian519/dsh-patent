@@ -135,6 +135,7 @@ export const SECTION_INPUT_SCHEMA = {
         additionalProperties: false,
         properties: {
           label: { type: 'string', description: '图面标号（阿拉伯数字，如 12）：落在轮廓包围盒右上角之外，自轮廓重心引细实线相连；非标号文本不落图并返回提示——部件名请写入标号表，同一零件的多个轮廓用 labels 指定唯一落点' },
+          part_group: { type: 'string', description: '同一零件的多个轮廓共用的分组标识（非空字符串，如 "part-1"）：同组轮廓与孔环共用剖面线分组，渲染复核不比较组内剖面线碰撞或叠压；不同零件即使剖面线参数相同也不要共用。省略时每个 parts 项各自成组' },
           outline: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: '零件闭合轮廓（[[x,y],…]，至少 3 点）；给了 source 时不要给本字段（轮廓由模型切出）' },
           anchor: { type: 'array', items: { type: 'number' }, description: '落在本零件所属材料区域内的图面坐标点（毫米，已含 scale）：给 source 时必填，用它把本项与模型切出的材料区域对上（区域顺序由 OCCT 决定，不能按序号对）' },
           hatch: {
@@ -155,7 +156,7 @@ export const SECTION_INPUT_SCHEMA = {
           stroke_width_mm: { type: 'number', description: '该零件轮廓的粗实线线宽（毫米），不小于 0.18（GB/T 4457.4）；缺省用顶层 stroke_width_mm' },
         },
       },
-      description: '被剖切零件轮廓（同一零件的多个轮廓各给一段）',
+      description: '被剖切零件轮廓（同一零件的多个轮廓各给一段，并用相同的 part_group 标识为同一零件）',
     },
     source: { ...SECTION_SOURCE_SCHEMA, description: '剖切来源：从 CAD 模型切出零件轮廓（含孔）与剖面线，代替手写坐标；给出时 parts 只给 label、hatch、stroke_width_mm 与 anchor，不要给 outline' },
     labels: {

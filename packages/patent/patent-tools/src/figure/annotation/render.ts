@@ -160,8 +160,9 @@ function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyl
       + `${escapeXmlAttribute(shape.text)}</text>`
   }
   const strokeWidth = resolveNumber(style, element.appearance.stylePointer)
+  const hatch = element.hatchGroup === undefined ? '' : ` data-dsh-hatch-group="${String(element.hatchGroup)}"`
   const attrs = ` fill="none" stroke="#000000" stroke-width="${fmt(strokeWidth)}"`
-    + ` data-dsh-role="${element.role}"${identity}`
+    + ` data-dsh-role="${element.role}"${hatch}${identity}`
   switch (shape.kind) {
     case 'line':
       return `<line x1="${fmt(shape.from.xMm)}" y1="${fmt(shape.from.yMm)}" x2="${fmt(shape.to.xMm)}" y2="${fmt(shape.to.yMm)}"${attrs}/>`

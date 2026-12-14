@@ -1233,6 +1233,7 @@ describe('矢量布局映射与提供方错误分支', () => {
         parts: [
           {
             label: '',
+            part_group: 'shell',
             outline: [[0, 0], [20, 0], [20, 10], [0, 10]],
             holes: [[[2, 2], [4, 2], [4, 4], [2, 4]]],
             hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' },
@@ -1254,6 +1255,9 @@ describe('矢量布局映射与提供方错误分支', () => {
     expect(geometry.elements.some(element => element.role === 'hatch')).toBe(true)
     expect(geometry.elements.some(element => element.role === 'outline')).toBe(true)
     expect(geometry.elements.some(element => element.role === 'leader')).toBe(true)
+    const outlineGroups = geometry.elements.filter(element => element.role === 'outline').map(element => element.hatchGroup)
+    expect(outlineGroups.filter(group => group === 0)).toHaveLength(2)
+    expect(outlineGroups).toContain(undefined)
   })
 
   it('剖视零件缺轮廓时 fail loud', () => {

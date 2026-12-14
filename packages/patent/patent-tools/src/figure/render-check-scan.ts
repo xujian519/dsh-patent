@@ -25,8 +25,9 @@ export type { Point, Poly, Segment, SubPath } from './render-check-element.ts'
 export { CIRCLE_GON_SEGMENTS } from './render-check-element.ts'
 
 /**
- * 绘图侧标注同一材料轮廓分组的属性名（见 `section-diagram.ts` 的 `polygonElement`）。
- * 同一零件的多个轮廓各给一段是输入约定；没有这个标注时复核只能把每段各自当成一件。
+ * 绘图侧标注同一零件轮廓分组的属性名（见 `primitives/section-layout.ts` 的 `polygonElement`）。
+ * 同一零件的轮廓、孔环与显式 `part_group` 多段轮廓共用此值；没有这个标注时复核把每个
+ * 闭合轮廓各自当成一件。
  */
 const HATCH_GROUP_ATTRIBUTE = 'data-dsh-hatch-group'
 /**

@@ -156,6 +156,18 @@ describe('checkFigureRendering 与直绘图型同源', () => {
     const report = checkFigureRendering(vectorFigureSvg(spec, '剖视图'))
     expect(report.findings.map(finding => finding.check)).toContain('hatch-orientation-collision')
   })
+
+  it('显式 partGroup 标记的同一零件多段轮廓不互判剖面线碰撞', () => {
+    const spec = buildSectionDiagram({
+      parts: [
+        { partGroup: 'shell', outline: [[0, 0], [20, 0], [20, 10], [0, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { partGroup: 'shell', outline: [[20, 0], [40, 0], [40, 10], [30, 10], [20, 6]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+      ],
+      paddingMm: 0,
+    })
+    const report = checkFigureRendering(vectorFigureSvg(spec, '剖视图'))
+    expect(report.findings.map(finding => finding.check)).not.toContain('hatch-orientation-collision')
+  })
 })
 
 describe('checkFigureRendering 视口换算', () => {

@@ -766,7 +766,7 @@ function segmentsByOutline(outlines: readonly Poly[], segments: readonly Segment
  * {@link hatchSignature}），避免「相邻零件剖面线可区分」与「引线是否压在剖面线上」
  * 两套判据对同一张图给出不同的剖面线集合。
  * @param outlines - 闭合轮廓。
- * @param segments - 开放子路径线段（不含引线：引线不是剖面线，也不该投进取向众数）。
+ * @param segments - 开放子路径线段（调用方已排除引线与中心线：它们不该投进取向众数）。
  * @returns 剖面线段集合（按对象身份比较）。
  */
 function hatchSegments(outlines: readonly Poly[], segments: readonly Segment[]): ReadonlySet<Segment> {
@@ -790,7 +790,7 @@ function hatchSegments(outlines: readonly Poly[], segments: readonly Segment[]):
  * 带同一分组号（{@link HATCH_GROUP_ATTRIBUTE}）的两个轮廓是同一零件的轮廓与孔环，不比较；
  * 不同零件各自成组，即使剖面线参数相同也照常比较（相邻零件必须方向相反或间距不等）。
  * @param outlines - 闭合轮廓。
- * @param segments - 线段（开放子路径：剖面线、引线、中心线；轮廓边不入内）。
+ * @param segments - 剖面线段集合（调用方传入 {@link hatchSegments} 结果，已排除引线与中心线）。
  * @param groups - 与 `outlines` 一一对应的分组号；undefined 表示该轮廓自成一组。
  * @returns 发现的问题。
  */

@@ -486,6 +486,7 @@ describe('math among other Markdown', () => {
       // sibling partitions measures several times that cost.
       expect(performance.now() - startedAt).toBeLessThan(6_000)
     }
-    // The bound is per opener; coverage instrumentation takes the whole loop past the default test timeout.
-  }, 30_000)
+    // The bound is per opener; fifteen openers may spend up to 90 s in the loop under coverage
+    // instrumentation, so the outer budget covers that sum on a shared CI runner.
+  }, 120_000)
 })

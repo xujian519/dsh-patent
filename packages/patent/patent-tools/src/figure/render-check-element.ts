@@ -56,6 +56,8 @@ export type Frame = {
   readonly skip: boolean
   /** 所属语义分组：`<g class="node|edge">` 建立，后代继承；无分组时为 undefined。 */
   readonly group?: ScanGroup
+  /** 绘图侧线段角色（`data-dsh-role`）：元素自身声明，后代 `<g>` 继承；无标记时为 undefined。 */
+  readonly role?: string
 }
 
 /** 图元的几何：认识的图形给出子路径，其余元素无几何。 */
@@ -703,7 +705,10 @@ export function geometryOf(
     }
     case 'path': {
       const d = attr(tag, 'd')
-      if (d === undefined) return NO_GEOMETRY
+      if (d === undefined) {
+        note('`<path>` 缺少 d，该路径的几何未量测')
+        return NO_GEOMETRY
+      }
       const parsed = parsePathData(d, toleranceUser)
       if (parsed === undefined) {
         note('路径 `d` 含无法解析的命令，该路径的几何未量测')
@@ -747,6 +752,7 @@ export function childFrame(
   if (transform === undefined) return undefined
   const groupKind = name === 'g' ? groupKindOf(attr(tag, 'class')) : undefined
   const group = groupKind === undefined ? parent.group : { id: nextGroupId(), kind: groupKind }
+  const role = attr(tag, 'data-dsh-role') ?? parent.role
   const stroke = styled(tag, 'stroke')
   const fill = styled(tag, 'fill')
   const regionFill = fill === undefined ? parent.regionFill : regionPaint(fill)
@@ -771,5 +777,6 @@ export function childFrame(
     // `display: none` 的子树不渲染：既不算墨迹，也不再逐元素记为未量测。
     skip: parent.skip || styled(tag, 'display') === 'none' || DEFINITION_CONTAINERS.has(name),
     ...(group === undefined ? {} : { group }),
+    ...(role === undefined ? {} : { role }),
   }
 }

@@ -85,8 +85,8 @@ type SectionPart = {
   holes?: readonly (readonly (readonly [number, number])[])[]
   /**
    * 已算好的剖面线段（毫米，视图帧）：给出时直接落图，不再按 {@link SectionPart.outline} 裁剪。
-   * 必须与 {@link SectionPart.hatch} 同时给出且不是 `'none'` —— 剖面线分组与渲染复核都按
-   * `hatch` 的参数把同一零件的多个轮廓归并成一件，只给线段会让它们各自成组。
+   * 必须与 {@link SectionPart.hatch} 同时给出且不是 `'none'` —— 只有显式给出 `hatch` 的零件
+   * 才进入剖面线分组（轮廓与孔环同组）；不给 `hatch` 时本零件与其孔环会被当成各自独立的一件。
    */
   hatchSegments?: readonly SectionSegment[]
   /**
@@ -233,12 +233,12 @@ type CuttingMarkGeometry = {
   readonly labelAnchor: TextAnchor
 }
 
-/** 一个待绘制的轮廓：顶点、线宽与（同一材料轮廓共用的）分组号。 */
+/** 一个待绘制的轮廓：顶点、线宽与（同一零件轮廓与孔环共用的）分组号。 */
 type PolygonDraw = {
   readonly points: readonly Point[]
   /** 该轮廓的线宽（毫米）。 */
   readonly strokeMm: number
-  /** 同一材料的轮廓分组号；undefined 时该轮廓自成一组。 */
+  /** 同一零件轮廓与孔环共用的分组号；undefined 时该轮廓自成一组。 */
   readonly hatchGroup: number | undefined
   /** 图元归属；旧 SVG 通路不填。 */
   readonly owner?: LayoutOwnerKey
@@ -581,8 +581,8 @@ function readProvidedHatchSegments(part: SectionPart, subject: string): SectionS
   if (part.hatch === undefined || part.hatch === 'none') {
     throw new VectorFigureError(
       'invalid_input',
-      `${subject}给了 hatchSegments 就必须同时给出 hatch（说明这些线段按哪组参数裁出；不能是 "none"）：`
-      + '剖面线分组与渲染复核按 hatch 参数把同一零件的多个轮廓归并成一件',
+      `${subject}给了 hatchSegments 就必须同时给出 hatch（本零件的轮廓与孔环据此同组参加剖面线判据；不能是 "none"）：`
+      + '不给 hatch 时本零件不能进入剖面线分组，相邻零件判据也无法把它与孔环归为一件',
     )
   }
   provided.forEach((segment, index) => {
@@ -974,7 +974,9 @@ function segmentElement(
   strokeMm: number,
   role: NonNullable<VectorPrimitive['role']> = 'decoration',
 ): VectorPrimitive {
-  const mark = role === 'leader' ? ' data-dsh-role="leader"' : ''
+  let mark = ''
+  if (role === 'leader') mark = ' data-dsh-role="leader"'
+  else if (role === 'centerline') mark = ' data-dsh-role="centerline"'
   return {
     kind: 'line',
     x1: segment.from[0] + offset[0],
@@ -1100,19 +1102,11 @@ export function layoutSectionDiagram(
   const fontSizeMm = resolveLabelFontSize(input.labelFontSizeMm, defaultFontMm)
   const thickMm = resolveStrokeWidth(input.strokeWidthMm, resolved.style.lineWidthsMm.outline, '轮廓线宽')
   const thinMm = resolveStrokeWidth(input.thinStrokeWidthMm, resolved.style.lineWidthsMm.thin, '细实线线宽')
-  // 同一材料的多个轮廓（同一零件被剖成的几段）用同一组剖面线参数；分组号按参数取值标注，
-  // 供渲染复核把它们当一件比较，而不是两条相邻轮廓。未给 hatch 的轮廓不并入任何分组：
-  // 缺省值可能只是漏写，合并会掩盖「相邻两件都落到同一个缺省剖面线」这一真缺陷。
-  const hatchGroupBySpec = new Map<string, number>()
-  const hatchGroupOf = (hatch: HatchSpec | 'none' | undefined): number | undefined => {
-    if (hatch === undefined || hatch === 'none') return undefined
-    const key = `${String(hatch.angleDeg ?? defaultHatch.angleDeg)}|${String(hatch.spacingMm ?? defaultHatch.spacingMm)}|${hatch.direction ?? 'forward'}`
-    const known = hatchGroupBySpec.get(key)
-    if (known !== undefined) return known
-    const assigned = hatchGroupBySpec.size
-    hatchGroupBySpec.set(key, assigned)
-    return assigned
-  }
+  // 分组号按零件下标分配，只把同一零件的轮廓与孔环归为一件：不能按 hatch 参数分组，
+  // 否则相邻的两个独立零件只要参数相同就被当成同一零件、跳过「剖面线不可区分」判据。
+  // 未给 hatch 的轮廓不标记分组：缺省值可能只是漏写，标记反而会把相邻零件或孔环关系说死。
+  const hatchGroupOf = (hatch: HatchSpec | 'none' | undefined, index: number): number | undefined =>
+    hatch === undefined || hatch === 'none' ? undefined : index
 
   const outline = input.outline !== undefined && input.outline.length > 0 ? input.outline : undefined
   if (outline !== undefined) {
@@ -1129,10 +1123,10 @@ export function layoutSectionDiagram(
     holes.forEach((hole, holeIndex) => { assertPolygon(hole, `${subject}孔 #${holeIndex + 1} `) })
     const provided = readProvidedHatchSegments(part, subject)
     const strokeMm = resolveStrokeWidth(part.strokeWidthMm, thickMm, `${subject}线宽`)
-    const hatchGroup = hatchGroupOf(part.hatch)
+    const hatchGroup = hatchGroupOf(part.hatch, index)
     const owner = componentOwner(index)
     polygons.push({ points: part.outline, strokeMm, hatchGroup, ...owner })
-    // 孔环与轮廓同一线宽、同一剖面线分组：它们是同一个零件的边界，不是另一个件。
+    // 孔环与轮廓同一线宽、同一剖面线分组（按零件下标）：它们是同一个零件的边界，不是另一个件。
     for (const hole of holes) polygons.push({ points: hole, strokeMm, hatchGroup, ...owner })
     extents.push(...part.outline, ...holes.flat())
     if (provided !== undefined) hatches.push(...provided.map(segment => ({ ...segment, ...owner })))

@@ -19,6 +19,7 @@ import { inflateQuad, quadCrossedBySegment } from './glyph-box.ts'
 import type { GlyphQuad } from './glyph-box.ts'
 import { DEFAULT_SVG_MAX_BYTES, assertSafeSvg } from './svg-annotate.ts'
 import {
+  CENTERLINE_ROLE,
   LEADER_ROLE,
   quadCorners,
   scanSvg,
@@ -786,8 +787,8 @@ function hatchSegments(outlines: readonly Poly[], segments: readonly Segment[]):
  * 都真的带剖面线（{@link hatchSignature} 判定）时才比较，且**方向与间距都分不清**才报：
  * GB/T 4457.5 的判据是「方向相反或间距不等」，两项有一项可区分即不报。
  *
- * 带同一分组号（{@link HATCH_GROUP_ATTRIBUTE}）的两个轮廓是同一材料的几段，不比较：
- * 输入约定就是「同一零件的多个轮廓各给一段」，按轮廓比较必然把它们报成相邻两件。
+ * 带同一分组号（{@link HATCH_GROUP_ATTRIBUTE}）的两个轮廓是同一零件的轮廓与孔环，不比较；
+ * 不同零件各自成组，即使剖面线参数相同也照常比较（相邻零件必须方向相反或间距不等）。
  * @param outlines - 闭合轮廓。
  * @param segments - 线段（开放子路径：剖面线、引线、中心线；轮廓边不入内）。
  * @param groups - 与 `outlines` 一一对应的分组号；undefined 表示该轮廓自成一组。
@@ -856,8 +857,8 @@ function strictlyContains(outer: BoundsBox, inner: BoundsBox): boolean {
  * 复核时按 SVG 坐标算的判据；包围盒已相交的两个图元在图上一定互相叠压。只擦边接触（相邻
  * 零件共边）与有意嵌套（型腔内画零件、模块内画子模块）都不报，后者是包含关系。
  *
- * 带同一 {@link HATCH_GROUP_ATTRIBUTE} 分组号的轮廓是同一材料的几段（输入约定即「同一
- * 零件的多个轮廓各给一段」），不互相判叠压。
+ * 带同一 {@link HATCH_GROUP_ATTRIBUTE} 分组号的轮廓是同一零件的轮廓与孔环，不互相判叠压；
+ * 不同零件各自成组。
  *
  * 两侧都不是描边图元（`stroke: none` 的纯填充）时也不判：纯填充图的轮廓不是画出来的线，
  * 两个实心色块叠放是「后来的盖住先前的」——把实心标记、符号画在已有着色区域上正是这样
@@ -1180,7 +1181,7 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
  * `not-measured` 而不是略过。本模块只读文本、不解析实体也不执行任何内容，输入仍过
  * {@link assertSafeSvg} 的实体/CDATA、体量与根元素检查，被拒时抛出。
  *
- * 同一材料的多个轮廓靠绘图侧写的 {@link HATCH_GROUP_ATTRIBUTE} 识别：带同一分组号的
+ * 同一零件的轮廓与孔环靠绘图侧写的 {@link HATCH_GROUP_ATTRIBUTE} 识别：带同一分组号的
  * 轮廓不互相比较剖面线取向（见 {@link hatchCollisions}）。没有该标注时每个闭合轮廓
  * 各自成组，与标注存在前的判定一致。
  * @param svg - 完整 SVG 文本。
@@ -1209,7 +1210,8 @@ export function checkFigureRendering(
   const outlineGroups: (number | undefined)[] = []
   const outlineStroked: boolean[] = []
   const openSegments: Segment[] = []
-  // 剖面线识别不把引线投进取向众数：引线方向由标号位置决定，与剖面线无关。
+  // 剖面线识别不把引线或中心线投进取向众数：引线方向由标号位置决定，中心线是点划线
+  // 且按长划/点切段，混进来会抢占取向众数或冒充剖面线。
   const openNonLeader: Segment[] = []
   const drawn: DrawnSegment[] = []
   const occluders: Occluder[] = []
@@ -1240,7 +1242,7 @@ export function checkFigureRendering(
         outlineStroked.push(shape.stroked)
       } else {
         openSegments.push(...segments)
-        if (shape.role !== LEADER_ROLE) openNonLeader.push(...segments)
+        if (shape.role !== LEADER_ROLE && shape.role !== CENTERLINE_ROLE) openNonLeader.push(...segments)
       }
       for (const segment of segments) {
         if (shape.dashPatternMm === undefined) pieces.push(segment)

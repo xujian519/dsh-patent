@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildPlotDiagram } from '../src/figure/plot-diagram.ts'
 import type { PlotDiagramInput } from '../src/figure/plot-diagram.ts'
 import { VectorFigureError, fmt } from '../src/figure/vector-figure.ts'
@@ -10,21 +10,6 @@ import type { VectorFigureErrorCode } from '../src/figure/vector-figure.ts'
  * 横轴下方 13（每行图例再加 5）；绘图区因此为 x∈[22,112]、y∈[6,67]。
  */
 
-/** 错误构造参数：本模块的校验约定是错误码，而接缝实例不保留 code，故在构造处记录。 */
-const raisedErrors: { code: string; message: string }[] = []
-
-vi.mock('../src/figure/primitives/vector-figure.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/figure/primitives/vector-figure.ts')>()
-  /** 记录构造参数后委托接缝实现。 */
-  class RecordingVectorFigureError extends actual.VectorFigureError {
-    constructor(code: VectorFigureErrorCode, message: string) {
-      raisedErrors.push({ code, message })
-      super(code, message)
-    }
-  }
-  return { ...actual, VectorFigureError: RecordingVectorFigureError }
-})
-
 /** 与默认布局一致的绘图区（几何断言据此推导，不用魔数）。 */
 const PLOT = { left: 22, right: 112, top: 6, bottom: 67, width: 90, height: 61 }
 
@@ -34,9 +19,8 @@ function legendTextYs(body: string): string[] {
     .map(match => match[1] ?? '')
 }
 
-/** 构建并返回本次抛出的错误构造参数；未抛错或抛错类型不符时失败。 */
-function raisedError(input: PlotDiagramInput): { code: string; message: string } {
-  raisedErrors.length = 0
+/** 构建并返回本次抛出的错误码与消息；未抛错或抛错类型不符时失败。 */
+function raisedError(input: PlotDiagramInput): { code: VectorFigureErrorCode; message: string } {
   let thrown: unknown
   try {
     buildPlotDiagram(input)
@@ -44,9 +28,8 @@ function raisedError(input: PlotDiagramInput): { code: string; message: string }
     thrown = error
   }
   expect(thrown).toBeInstanceOf(VectorFigureError)
-  const recorded = raisedErrors[0]
-  if (recorded === undefined) throw new Error('未记录到错误构造参数')
-  return recorded
+  const error = thrown as VectorFigureError
+  return { code: error.code, message: error.message }
 }
 
 describe('buildPlotDiagram 坐标范围与刻度', () => {

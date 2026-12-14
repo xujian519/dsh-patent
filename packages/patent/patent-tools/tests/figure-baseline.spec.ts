@@ -260,6 +260,8 @@ if (RECORDING) {
     it(`${testCase.entry}/${testCase.coverage}：${testCase.id}`, async (context) => {
       const result = await replayCase(testCase, recorded)
       if (result.status === 'not_applicable') {
+        // 只有登记了宿主外部工具依赖的用例允许因版本/缺失跳过；其余用例返回不适用是缺陷，不得静默跳过。
+        expect(testCase.requires, `${testCase.id} 未声明 requires 却返回 not_applicable：${result.reason}`).toBeDefined()
         context.skip(result.reason)
         return
       }

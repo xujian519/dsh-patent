@@ -23,14 +23,14 @@
     "checkedSvgs": [
       {
         "path": "<tmp>/out/fig1.svg",
-        "checkedSvgSha256": "1e36c2a03d117e888a5e4675a21e4ecf681137c58288ce52c971d8a58c7959ce"
+        "checkedSvgSha256": "784e3f76fbbc63150ca0b70ed98df912a8f29b68192efc2f28495a9452b295f2"
       }
     ]
   },
   "files": [
     {
       "path": "fig1.svg",
-      "sha256": "1e36c2a03d117e888a5e4675a21e4ecf681137c58288ce52c971d8a58c7959ce"
+      "sha256": "784e3f76fbbc63150ca0b70ed98df912a8f29b68192efc2f28495a9452b295f2"
     }
   ]
 }

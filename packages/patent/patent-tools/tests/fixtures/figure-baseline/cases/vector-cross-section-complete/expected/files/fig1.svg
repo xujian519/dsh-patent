@@ -33,21 +33,21 @@
 <line x1="81.651" y1="33.425" x2="92.313" y2="22.763" stroke-width="0.25"/>
 <line x1="85.893" y1="33.425" x2="92.313" y2="27.006" stroke-width="0.25"/>
 <line x1="90.136" y1="33.425" x2="92.313" y2="31.248" stroke-width="0.25"/>
-<line x1="6.313" y1="23.425" x2="14.313" y2="23.425" stroke-width="0.25"/>
-<line x1="16.313" y1="23.425" x2="16.713" y2="23.425" stroke-width="0.25"/>
-<line x1="18.713" y1="23.425" x2="26.713" y2="23.425" stroke-width="0.25"/>
-<line x1="28.713" y1="23.425" x2="29.112" y2="23.425" stroke-width="0.25"/>
-<line x1="31.112" y1="23.425" x2="39.113" y2="23.425" stroke-width="0.25"/>
-<line x1="41.113" y1="23.425" x2="41.512" y2="23.425" stroke-width="0.25"/>
-<line x1="43.512" y1="23.425" x2="51.512" y2="23.425" stroke-width="0.25"/>
-<line x1="53.512" y1="23.425" x2="53.912" y2="23.425" stroke-width="0.25"/>
-<line x1="55.912" y1="23.425" x2="63.912" y2="23.425" stroke-width="0.25"/>
-<line x1="65.913" y1="23.425" x2="66.313" y2="23.425" stroke-width="0.25"/>
-<line x1="68.313" y1="23.425" x2="76.313" y2="23.425" stroke-width="0.25"/>
-<line x1="78.313" y1="23.425" x2="78.713" y2="23.425" stroke-width="0.25"/>
-<line x1="80.713" y1="23.425" x2="88.713" y2="23.425" stroke-width="0.25"/>
-<line x1="90.713" y1="23.425" x2="91.113" y2="23.425" stroke-width="0.25"/>
-<line x1="93.113" y1="23.425" x2="94.313" y2="23.425" stroke-width="0.25"/>
+<line x1="6.313" y1="23.425" x2="14.313" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="16.313" y1="23.425" x2="16.713" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="18.713" y1="23.425" x2="26.713" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="28.713" y1="23.425" x2="29.112" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="31.112" y1="23.425" x2="39.113" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="41.113" y1="23.425" x2="41.512" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="43.512" y1="23.425" x2="51.512" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="53.512" y1="23.425" x2="53.912" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="55.912" y1="23.425" x2="63.912" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="65.913" y1="23.425" x2="66.313" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="68.313" y1="23.425" x2="76.313" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="78.313" y1="23.425" x2="78.713" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="80.713" y1="23.425" x2="88.713" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="90.713" y1="23.425" x2="91.113" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="93.113" y1="23.425" x2="94.313" y2="23.425" stroke-width="0.25" data-dsh-role="centerline"/>
 <line x1="28.313" y1="13.425" x2="28.313" y2="9.045" stroke-width="0.25" data-dsh-role="leader"/>
 <line x1="72.313" y1="13.425" x2="72.313" y2="9.045" stroke-width="0.25" data-dsh-role="leader"/>
 <circle cx="28.313" cy="13.425" r="0.5" fill="#000000" stroke="none" data-dsh-role="terminal"/>

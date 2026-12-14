@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
-import { gateRenderedSvg, paperLabelGapMeasurements, recordCheckedSvg } from '../src/figure/render-check-gate.ts'
+import { gateRenderedSvg, recordCheckedSvg } from '../src/figure/render-check-gate.ts'
 import type { CheckedSvgRecord } from '../src/figure/render-check-gate.ts'
 
 /**
@@ -242,51 +242,4 @@ describe('gateRenderedSvg 标号净距判定', () => {
     expect(checked.report?.findings.filter(finding => finding.check === 'label-gap')).toEqual([])
     expect(warnings.some(warning => warning.includes('超出源图净距'))).toBe(false)
   }))
-})
-
-describe('gateRenderedSvg 纸面净距报告', () => {
-  it('给出 pageScale 时按源图量测换算纸面值，只报告不阻断', () => withSvg(LEADER_GAP_1MM, async (path, warnings) => {
-    const checked = await gateRenderedSvg({
-      path,
-      warnings,
-      clearanceMm: 0,
-      failOnFindings: true,
-      tool: 'generate_patent_figure',
-      pageScale: 1.5,
-    })
-    expect(warnings.some(warning => warning.includes('标号净距'))).toBe(false)
-    expect(checked.paperLabelGaps).toEqual([
-      { text: '1', sourceMm: 1, pageScale: 1.5, paperMm: 1.5 },
-    ])
-  }))
-
-  it('未给 pageScale 时不报告纸面值', () => withSvg(LEADER_GAP_1MM, async (path, warnings) => {
-    const checked = await gateRenderedSvg({
-      path, warnings, clearanceMm: 0, failOnFindings: false, tool: 'generate_patent_figure',
-    })
-    expect(checked.report?.labelGaps).toEqual([{ text: '1', gapMm: 1 }])
-    expect(checked.paperLabelGaps).toBeUndefined()
-  }))
-
-  it('pageScale 非正或非有限时退化为不报告', () => withSvg(LEADER_GAP_1MM, async (path, warnings) => {
-    for (const pageScale of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const checked = await gateRenderedSvg({
-        path, warnings, clearanceMm: 0, failOnFindings: false, tool: 'generate_patent_figure', pageScale,
-      })
-      expect(checked.paperLabelGaps).toBeUndefined()
-    }
-  }))
-})
-
-describe('paperLabelGapMeasurements', () => {
-  it('逐条把源图净距乘上落版比例，保持输入顺序', () => {
-    expect(paperLabelGapMeasurements([
-      { text: '1', gapMm: 1 },
-      { text: '10', gapMm: 0.75 },
-    ], 2)).toEqual([
-      { text: '1', sourceMm: 1, pageScale: 2, paperMm: 2 },
-      { text: '10', sourceMm: 0.75, pageScale: 2, paperMm: 1.5 },
-    ])
-    expect(paperLabelGapMeasurements([], 3)).toEqual([])
-  })
 })

@@ -21,7 +21,7 @@
 1. **输入** —— 结构化块、矢量几何或原始 DOT；`panels` 生成共享标号系列的多张面板。
 2. **渲染** —— Graphviz 走内置 WASM 引擎或 `dot` 子进程；矢量图型直接构建 SVG 片段。
 3. **落版** —— `buildSubmissionPage` 把图形放到法域幅面、绘制图号，并返回 `pageScale`、占位尺寸与字高。
-4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉与可选的线宽代理。两个生成工具把每张复核过的落版 SVG 以 `{ path, checkedSvgSha256 }` 记进 `checkedSvgs`，哈希取落版之后、文字转路径之前；复核被跳过或未执行时不写条目，`checkedSvgs` 缺失或为空都不等于通过。
+4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉与可选的线宽代理。剖面线碰撞按 `data-dsh-hatch-group` 只归并同一零件的轮廓与孔环，不同零件即使剖面线参数相同也各自成组；标了 `data-dsh-role="centerline"` 的线段不参与剖面线识别。两个生成工具把每张复核过的落版 SVG 以 `{ path, checkedSvgSha256 }` 记进 `checkedSvgs`，哈希取落版之后、文字转路径之前；复核被跳过或未执行时不写条目，`checkedSvgs` 缺失或为空都不等于通过。
 5. **文字转路径** —— 开启 `figureTextToPath` 时由 Inkscape 把 `<text>` 换成轮廓，图号 metadata 随图保留。
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
 7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX；页码由文档层提供。

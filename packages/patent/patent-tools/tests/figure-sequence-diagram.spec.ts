@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ComponentId, FigureId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core'
 import { VectorFigureError } from '../src/figure/vector-figure.ts'
@@ -13,21 +13,6 @@ import type { SequenceDiagramInput, SequenceMessage } from '../src/figure/sequen
  * 断言里的毫米坐标按模块常量手算：盒宽 30、盒高 8、间距 10、留白 5、相邻盒
  * 净距 12、箭头长 3 半宽 1.2、字号 3.5、名字距箭线 1.2。
  */
-
-/** 错误构造参数：本模块的校验约定是错误码，而接缝实例不保留 code，故在构造处记录。 */
-const raisedErrors: { code: VectorFigureErrorCode; message: string }[] = []
-
-vi.mock('../src/figure/primitives/vector-figure.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/figure/primitives/vector-figure.ts')>()
-  /** 记录构造参数后委托接缝实现。 */
-  class RecordingVectorFigureError extends actual.VectorFigureError {
-    constructor(code: VectorFigureErrorCode, message: string) {
-      raisedErrors.push({ code, message })
-      super(code, message)
-    }
-  }
-  return { ...actual, VectorFigureError: RecordingVectorFigureError }
-})
 
 /** 生成 count 个参与者（p0…）。 */
 function participants(count: number): { id: string; label: string }[] {
@@ -49,9 +34,8 @@ function colorsOf(body: string): string[] {
   return body.match(/#[0-9a-fA-F]{6}/g) ?? []
 }
 
-/** 构建并返回本次抛出的错误构造参数；未抛错或抛错类型不符时失败。 */
+/** 构建并返回本次抛出的错误码与消息；未抛错或抛错类型不符时失败。 */
 function raisedError(input: SequenceDiagramInput): { code: VectorFigureErrorCode; message: string } {
-  raisedErrors.length = 0
   let thrown: unknown
   try {
     buildSequenceDiagram(input)
@@ -59,9 +43,8 @@ function raisedError(input: SequenceDiagramInput): { code: VectorFigureErrorCode
     thrown = error
   }
   expect(thrown).toBeInstanceOf(VectorFigureError)
-  const recorded = raisedErrors[0]
-  if (recorded === undefined) throw new Error('未记录到错误构造参数')
-  return recorded
+  const error = thrown as VectorFigureError
+  return { code: error.code, message: error.message }
 }
 
 describe('buildSequenceDiagram 图面结构', () => {

@@ -31,8 +31,9 @@ export { CIRCLE_GON_SEGMENTS } from './render-check-element.ts'
 const HATCH_GROUP_ATTRIBUTE = 'data-dsh-hatch-group'
 /**
  * 绘图侧标注线段角色的属性名（见 `section-diagram.ts` 的 `segmentElement`）：值为
- * {@link LEADER_ROLE} 的线段是引线。引线止于文字占位框外框，参与「贯穿」判定才有的
- * 可读性；「净距」判据必须排除它，否则工具自己画的每条引线都会被报成贴线。
+ * {@link LEADER_ROLE} 的线段是引线，值为 {@link CENTERLINE_ROLE} 的线段是中心线。
+ * 引线止于文字占位框外框，参与「贯穿」判定才有可读性，「净距」判据必须排除它；
+ * 中心线不是剖面线，剖面线识别与相邻零件判据必须排除它。
  */
 const ROLE_ATTRIBUTE = 'data-dsh-role'
 /** 标号与引线共享的标注组属性名（见 `leader-line.ts` 的 `leaderLineFragment`）。 */
@@ -43,6 +44,8 @@ const LEADER_PART_ATTRIBUTE = 'data-dsh-leader-part'
 const LEADER_BASELINE_ATTRIBUTE = 'data-dsh-leader-baseline'
 /** 引线的角色取值。 */
 export const LEADER_ROLE = 'leader'
+/** 中心线（细点划线）的角色取值；剖面线识别必须排除它。 */
+export const CENTERLINE_ROLE = 'centerline'
 
 /** 折线引线的段角色；`run` 是收尾段（水平尾段或沿基准线的运行段）。直线引线没有该属性。 */
 export type LeaderPart = 'point' | 'run'
@@ -71,7 +74,7 @@ type Shape = {
   readonly dashPatternMm?: readonly number[]
   /** `data-dsh-hatch-group`：同一材料的轮廓共用此值（绘图侧标注）；未标注时为 undefined。 */
   readonly hatchGroup?: number
-  /** `data-dsh-role`：绘图侧标注的线段角色；{@link LEADER_ROLE} 表示引线。 */
+  /** `data-dsh-role`：绘图侧标注的线段角色（自身声明或自祖先 `<g>` 继承）；{@link LEADER_ROLE} 表示引线，{@link CENTERLINE_ROLE} 表示中心线。 */
   readonly role?: string
   /** `data-dsh-leader-part`：折线引线的段角色；直线引线为 undefined。 */
   readonly leaderPart?: LeaderPart
@@ -367,7 +370,7 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
     const scale = scaleOf(frame.matrix)
     const dashPattern = dashPatternUser(styled(tag, 'stroke-dasharray'))
     const hatchGroup = hatchGroupValue(attr(tag, HATCH_GROUP_ATTRIBUTE))
-    const role = attr(tag, ROLE_ATTRIBUTE)
+    const role = frame.role
     const leaderPart = leaderPartValue(attr(tag, LEADER_PART_ATTRIBUTE))
     const leaderBaseline = attr(tag, LEADER_BASELINE_ATTRIBUTE) === 'true'
     const annotationId = attr(tag, ANNOTATION_ID_ATTRIBUTE)

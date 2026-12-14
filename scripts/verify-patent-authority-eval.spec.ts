@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { expectGateCli } from './gate-cli.fixture.ts'
+
 import {
   AUTHORITY_EVAL_REPORT_PATH,
   AUTHORITY_EVAL_TASKS_PATH,
@@ -63,4 +65,10 @@ describe('authority evaluation', () => {
     const report = readFileSync(join(root, AUTHORITY_EVAL_REPORT_PATH), 'utf8')
     expect(report).toBe(renderAuthorityEvalReport(score))
   })
+})
+
+describe('authority eval gate CLI', () => {
+  it('passes on the packaged tree and fails without inputs', () => {
+    expectGateCli(join(import.meta.dirname, 'verify-patent-authority-eval.ts'), { rootPrefix: 'dsh-authority-eval-', stderr: 'ENOENT' })
+  }, 120_000)
 })

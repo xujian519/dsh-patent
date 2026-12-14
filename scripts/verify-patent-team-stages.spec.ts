@@ -8,7 +8,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+
+import { expectGateCli } from './gate-cli.fixture.ts'
 import {
   SCENARIO_CONTRACTS,
   TEAM_SKILL_PATH,
@@ -147,4 +150,10 @@ describe('shipped skill', () => {
     expect(row).toContain('slop_gate')
     expect(row).not.toContain('slop_clean')
   })
+})
+
+describe('team-stages gate CLI', () => {
+  it('passes on the packaged tree and fails without inputs', () => {
+    expectGateCli(join(import.meta.dirname, 'verify-patent-team-stages.ts'), { rootPrefix: 'dsh-team-stages-', stderr: 'ENOENT' })
+  }, 120_000)
 })

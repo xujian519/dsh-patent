@@ -89,29 +89,35 @@ export function compareOverlaps(
 
 /**
  * 读取资产文件的规则映射。
+ * @param root - 仓库根目录。
  * @param dir - 规则包目录（仓库相对）。
  * @param file - 规则文件名。
  * @returns YAML key → 规则对象。
  */
-function loadRules(dir: string, file: string): Record<string, RuleRecord> {
-  const parsed = loadYaml(readFileSync(join(ROOT, dir, file), 'utf8')) as { rules?: Record<string, RuleRecord> }
+function loadRules(root: string, dir: string, file: string): Record<string, RuleRecord> {
+  const parsed = loadYaml(readFileSync(join(root, dir, file), 'utf8')) as { rules?: Record<string, RuleRecord> }
   return parsed.rules ?? {}
 }
 
 /**
  * 校验随包资产的跨层重复规则。
+ * @param repositoryRoot - 仓库根目录；缺省为本仓库。
  * @returns 不一致项；空数组表示通过。
  */
-export function rulePackOverlapProblems(): string[] {
+export function rulePackOverlapProblems(repositoryRoot: string = ROOT): string[] {
   return compareOverlaps(
-    loadRules(BASE_DIR, 'compliance.yaml'),
-    loadRules(PATENT_DIR, 'compliance.yaml'),
-    loadRules(BASE_DIR, 'citation.yaml'),
+    loadRules(repositoryRoot, BASE_DIR, 'compliance.yaml'),
+    loadRules(repositoryRoot, PATENT_DIR, 'compliance.yaml'),
+    loadRules(repositoryRoot, BASE_DIR, 'citation.yaml'),
   )
 }
 
-function main(): void {
-  const problems = rulePackOverlapProblems()
+/**
+ * Run the gate: report every inconsistency and set a non-zero exit code.
+ * @param repositoryRoot - repository root to read the rule packs from.
+ */
+export function main(repositoryRoot: string = ROOT): void {
+  const problems = rulePackOverlapProblems(repositoryRoot)
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exitCode = 1

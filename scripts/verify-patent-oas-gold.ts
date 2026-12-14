@@ -26,6 +26,8 @@
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+
+import { rootArg } from './gate-root-arg.ts'
 import {
   GATE_FILE,
   PATENT_OAS_EXAMPLE_DIR,
@@ -57,9 +59,6 @@ import { loadPublicGrantCorpus } from './patent-oas-corpus.ts'
 import { evaluationDigest } from './patent-oas-protocol.ts'
 
 const root = resolve(import.meta.dirname, '..')
-const exampleDir = resolve(root, PATENT_OAS_EXAMPLE_DIR)
-const gatePath = resolve(root, GATE_FILE)
-const problemSpacePath = resolve(root, PROBLEM_SPACE_FILE)
 
 /**
  * 用当前金标与测量协议重录 gate.yaml 的 goldDigest 与 evaluationDigest 行,保留文件
@@ -67,8 +66,9 @@ const problemSpacePath = resolve(root, PROBLEM_SPACE_FILE)
  *
  * @param cases 当前金标 case 集。
  * @param space 当前问题空间。
+ * @param gatePath 门禁配置文件的绝对路径。
  */
-async function writeGoldDigest(cases: readonly GoldCase[], space: ProblemSpace): Promise<void> {
+async function writeGoldDigest(cases: readonly GoldCase[], space: ProblemSpace, gatePath: string): Promise<void> {
   const digest = goldDigest(cases)
   const protocolDigest = evaluationDigest({ problemSpace: space })
   const text = await readFile(gatePath, 'utf8')
@@ -217,7 +217,10 @@ export async function acceptBaseline(
  * @param args 命令行参数(不含 `node` 与脚本路径)。
  * @returns 进程退出码;`--run` 的记录未过门槛,或基线未记录而无 `--accept` 时为 1。
  */
-export async function main(args: string[]): Promise<number> {
+export async function main(args: string[], repositoryRoot: string = root): Promise<number> {
+  const exampleDir = resolve(repositoryRoot, PATENT_OAS_EXAMPLE_DIR)
+  const gatePath = resolve(repositoryRoot, GATE_FILE)
+  const problemSpacePath = resolve(repositoryRoot, PROBLEM_SPACE_FILE)
   const corpus = await loadPublicGrantCorpus(resolve(exampleDir, 'corpus'))
   if (corpus.problems.length > 0) {
     for (const problem of corpus.problems) console.error(`verify-patent-oas-gold: ${problem}`)
@@ -232,7 +235,7 @@ export async function main(args: string[]): Promise<number> {
   const config = await loadGateConfig(gatePath)
 
   if (args.includes('--write')) {
-    await writeGoldDigest(gold, space)
+    await writeGoldDigest(gold, space, gatePath)
     return 0
   }
 
@@ -299,7 +302,7 @@ export async function main(args: string[]): Promise<number> {
 }
 
 if (import.meta.main) {
-  process.exitCode = await main(process.argv.slice(2)).catch((error: unknown) => {
+  process.exitCode = await main(process.argv.slice(2), rootArg(process.argv.slice(2), root)).catch((error: unknown) => {
     console.error(`verify-patent-oas-gold: ${error instanceof Error ? error.message : String(error)}`)
     return 1
   })

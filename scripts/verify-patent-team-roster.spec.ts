@@ -9,7 +9,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defaultRoleContracts } from '@deepseek-ai/dsh-patent-workflow'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+
+import { expectGateCli } from './gate-cli.fixture.ts'
 import {
   ROSTER_SKILL_PATH,
   parseRosterRoleIds,
@@ -163,4 +166,10 @@ describe('shipped roster', () => {
       expect(scenarioRosterDrift(scenario, roleIdByName)).toEqual([])
     }
   })
+})
+
+describe('team-roster gate CLI', () => {
+  it('passes on the packaged tree and fails without inputs', () => {
+    expectGateCli(join(import.meta.dirname, 'verify-patent-team-roster.ts'), { rootPrefix: 'dsh-team-roster-', stderr: 'ENOENT' })
+  }, 120_000)
 })

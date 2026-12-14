@@ -24,9 +24,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { checkDocumentCompliance, isInternalRecordTemplate } from '@deepseek-ai/dsh-patent-document'
+import { rootArg } from './gate-root-arg.ts'
 import type { ComplianceScope } from '@deepseek-ai/dsh-patent-document'
-
-const root = resolve(import.meta.dirname, '..')
 
 /** Shipped patent template root, relative to the repository root. */
 export const TEMPLATE_ROOT = 'packages/patent/patent-document/assets/templates/patent'
@@ -94,7 +93,9 @@ function scopeOf(file: string): ComplianceScope {
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2)
+  const argv = process.argv.slice(2)
+  const root = rootArg(argv, resolve(import.meta.dirname, '..'))
+  const args = argv.filter((arg, index) => arg !== '--root' && argv[index - 1] !== '--root')
   const templateRoot = resolve(root, TEMPLATE_ROOT)
   const corpus = args.length > 0 ? [] : templateCorpusProblems(templateRoot)
   if (corpus.length > 0) {

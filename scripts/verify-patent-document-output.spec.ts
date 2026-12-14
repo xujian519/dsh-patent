@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+
+import { expectGateCli } from './gate-cli.fixture.ts'
 import { checkDocumentCompliance } from '@deepseek-ai/dsh-patent-document'
 import {
   collectTemplateExamples,
@@ -122,4 +124,10 @@ describe('documentOutputProblems', () => {
     const missing = join(makeTempDir(), 'missing.html')
     expect(documentOutputProblems([missing])).toEqual([`文件不存在: ${missing}`])
   })
+})
+
+describe('document output gate CLI', () => {
+  it('passes on the packaged tree and fails without inputs', () => {
+    expectGateCli(join(import.meta.dirname, 'verify-patent-document-output.ts'), { rootPrefix: 'dsh-doc-output-', stderr: '缺样例' })
+  }, 120_000)
 })

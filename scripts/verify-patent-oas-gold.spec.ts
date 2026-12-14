@@ -3,9 +3,11 @@
 // 基线现在随仓提交，缺基线分支改由本条注入的读取结果驱动，不再依赖仓库当前状态。
 
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { expectGateCli } from './gate-cli.fixture.ts'
 
 import { main } from './verify-patent-oas-gold.ts'
 
@@ -49,4 +51,10 @@ describe('verify-patent-oas-gold', () => {
     expect(error.mock.calls.flat().join('\n')).toContain('基线未记录')
     expect(log.mock.calls.flat().join('\n')).not.toContain('回归层休眠')
   })
+})
+
+describe('oas gold gate CLI', () => {
+  it('passes on the packaged tree and fails without inputs', () => {
+    expectGateCli(join(import.meta.dirname, 'verify-patent-oas-gold.ts'), { rootPrefix: 'dsh-oas-gold-', stderr: 'verify-patent-oas-gold' })
+  }, 120_000)
 })

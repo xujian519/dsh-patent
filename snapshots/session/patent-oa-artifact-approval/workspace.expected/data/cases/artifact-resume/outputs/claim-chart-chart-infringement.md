@@ -4,28 +4,21 @@
 
 ## Gap List（优先处理）
 
-- [ ] `2d` 材质为不锈钢 → P1（not-found）：补充检索或论证等同替换
+- [ ] `2b` 所述伴热夹套的材质为不锈钢 → P1（not-found）：补充检索或论证等同替换
 
 ## 逐要素映射表
 
 | # | Element | 目标特征/证据 | Evidence (pin-cite) | Mapping | Verified |
 |---|---|---|---|---|---|
-| 1a | 一种阀体伴热夹套结构 |  |  | literal | ☐ |
-| 1b | 其特征在于，包括 |  |  | literal | ☐ |
-| 1c | 阀体 |  |  | literal | ☐ |
-| 1d | 伴热夹套 |  |  | literal | ☐ |
-| 1e | 设置在阀体外侧 |  |  | literal | ☐ |
-| 1f | 所述伴热夹套内设有 |  |  | literal | ☐ |
-| 1g | 螺旋形 |  |  | literal | ☐ |
-| 1h | 加热介质通道 |  |  | literal | ☐ |
-| 2a | 根据权利要求 1 所述的结构 |  |  | literal | ☐ |
-| 2b | 其特征在于 |  |  | literal | ☐ |
-| 2c | 所述伴热夹套 |  |  | literal | ☐ |
-| 2d | 材质为不锈钢 |  |  | not-found | ☐ |
-| 3a | 根据权利要求 1 所述的结构 |  |  | literal | ☐ |
-| 3b | 其特征在于 |  |  | literal | ☐ |
-| 3c | 所述伴热夹套与阀体之间 |  |  | literal | ☐ |
-| 3d | 设有适当间隙 |  |  | literal-construction-dependent | ☐ |
+| 1a | 一种阀体伴热夹套结构 | 被控产品为一种阀体伴热夹套 |  | literal | ☐ |
+| 1b | 包括 | 包括阀体 |  | literal | ☐ |
+| 1c | 阀体 | 包括阀体 |  | literal | ☐ |
+| 1d | 设置在阀体外侧的伴热夹套 | 焊接在阀体外侧的伴热夹套 |  | literal | ☐ |
+| 1e | 所述伴热夹套内设有螺旋形加热介质通道 | 伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽 |  | literal-construction-dependent | ☐ |
+| 2a | 根据权利要求 1 所述的结构 | 被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽 |  | literal-construction-dependent | ☐ |
+| 2b | 所述伴热夹套的材质为不锈钢 | 伴热夹套的材质为碳钢 |  | not-found | ☐ |
+| 3a | 根据权利要求 1 所述的结构 | 被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽 |  | literal-construction-dependent | ☐ |
+| 3b | 所述伴热夹套与阀体之间设有适当间隙 | 阀体外壁与伴热夹套内壁之间填充导热硅脂 |  | literal-construction-dependent | ☐ |
 
 ## 权利要求引用关系
 

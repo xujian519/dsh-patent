@@ -945,7 +945,7 @@ describe('claim_chart_build success paths', () => {
     expect(text(result)).toContain('单段路径名')
   })
 
-  it('rejects null and incomplete targets with a field-level input error', async () => {
+  it('rejects null, incomplete, and malformed targets with a field-level input error', async () => {
     const tool = createClaimChartBuildTool({ model: jsonModel(chartJson) })
     const ctx = await ctxWith(tool)
     const nullEntry = await execute(ctx, 'claim_chart_build', {
@@ -995,6 +995,14 @@ describe('claim_chart_build success paths', () => {
     }, 'cc-target-source')
     expect(badSource.isError).toBe(true)
     expect(text(badSource)).toContain('targets[0].source_path 必须是字符串')
+
+    const blankText = await execute(ctx, 'claim_chart_build', {
+      mode: 'invalidity',
+      claim_text: '1. 一种装置，包括壳体。',
+      targets: [{ id: 'D1', kind: 'prior-art', text: '   ' }],
+    }, 'cc-target-blank-text')
+    expect(blankText.isError).toBe(true)
+    expect(text(blankText)).toContain('targets[0].text 不能为空串')
   })
 
   it('builds a gap-free chart when no targets are mapped', async () => {
@@ -1019,14 +1027,14 @@ describe('claim_chart_build success paths', () => {
     const tool = createClaimChartBuildTool({
       model: jsonModel(JSON.stringify({
         elements: [{ id: '1a', claimNo: 1, kind: 'preamble', text: '一种装置' }],
-        rows: [{ elementId: '1a', targetId: 'P', quote: '', pinCite: '', mapping: 'literal' }],
+        rows: [{ elementId: '1a', targetId: 'P', quote: '一种装置', pinCite: '', mapping: 'literal' }],
       })),
     })
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: '1. 一种装置。',
-      targets: [{ id: 'P', kind: 'accused-product' }],
+      targets: [{ id: 'P', kind: 'accused-product', text: '一种装置。' }],
     }, 'cc-6')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
@@ -1085,7 +1093,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
     const result = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: claimText,
-      targets: [{ id: '产品A', kind: 'accused-product' }],
+      targets: [{ id: '产品A', kind: 'accused-product', text: '为一种装置，有壳体。' }],
     }, 'cc-18')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
@@ -1098,7 +1106,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
     const result = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: claimText,
-      targets: [{ id: '产品A', kind: 'accused-product' }],
+      targets: [{ id: '产品A', kind: 'accused-product', text: '为一种装置，有壳体。' }],
     }, 'cc-7')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
@@ -1130,7 +1138,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
     const result = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: multiClaimText,
-      targets: [{ id: '产品A', kind: 'accused-product' }],
+      targets: [{ id: '产品A', kind: 'accused-product', text: '一种装置，包括壳体。' }],
     }, 'cc-19')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
@@ -1144,7 +1152,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
     const result = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: claimText,
-      targets: [{ id: '产品A', kind: 'accused-product' }],
+      targets: [{ id: '产品A', kind: 'accused-product', text: '为一种装置，有壳体。' }],
       risk: { defenses: ['low'], remedyExposureRatio: 0.5, equivalents: [equivalentTriplet] },
     }, 'cc-8')
     expect(result.isError).toBe(false)
@@ -1160,7 +1168,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
     const result = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: claimText,
-      targets: [{ id: '产品A', kind: 'accused-product' }],
+      targets: [{ id: '产品A', kind: 'accused-product', text: '为一种装置，有壳体。' }],
       risk: {
         remedyExposureRatio: 0,
         estoppelApplied: true,
@@ -1181,7 +1189,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
       const outcome = await execute(ctx, 'claim_chart_build', {
         mode: 'infringement',
         claim_text: claimText,
-        targets: [{ id: '产品A', kind: 'accused-product' }],
+        targets: [{ id: '产品A', kind: 'accused-product', text: '为一种装置，有壳体。' }],
         risk,
       }, label)
       expect(outcome.isError).toBe(true)
@@ -1203,7 +1211,7 @@ describe('claim_chart_build 侵权确定性结论', () => {
     const outcome = await execute(ctx, 'claim_chart_build', {
       mode: 'infringement',
       claim_text: claimText,
-      targets: [{ id: '产品A', kind: 'accused-product' }],
+      targets: [{ id: '产品A', kind: 'accused-product', text: '为一种装置，有壳体。' }],
       risk: { remedyExposureRatio: 1.5 },
     }, 'cc-10-code')
     expect(outcome.isError).toBe(true)

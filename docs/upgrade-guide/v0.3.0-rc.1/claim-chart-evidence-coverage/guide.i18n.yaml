@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.1/claim-chart-evidence-coverage/guide.md
+/:
+  en: fe38c8e876da711d
+  zh: b5ed9f891b03e945
+/claim-chart-coverage-requires-evidence-text:
+  en: 29a783dd986eeeef
+  zh: 3c6b9c059fe7d7a9
+/claim-chart-coverage-requires-evidence-text/change:
+  en: 02fbed81a7f741ad
+  zh: 02529c3fab1b3cba
+/claim-chart-coverage-requires-evidence-text/migration:
+  en: 84ea8a6123572254
+  zh: 8c179d3613629993

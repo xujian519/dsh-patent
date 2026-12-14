@@ -10,7 +10,7 @@ const PRIOR_ART_ONLY = new Set(['anticipation', 'obviousness-combination'])
 const COVERED_MAPPINGS = new Set(['literal', 'anticipation', 'literal-construction-dependent'])
 
 /**
- * 该映射是否计入覆盖：计入覆盖的行在源文可读时必须给出逐字引用。
+ * 该映射是否计入覆盖：计入覆盖的行必须给出逐字引用，且目标须有可核对正文。
  * @param mapping - 映射类型。
  * @returns 是否计入覆盖。
  */

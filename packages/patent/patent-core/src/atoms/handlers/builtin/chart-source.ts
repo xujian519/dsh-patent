@@ -3,7 +3,8 @@
  *
  * 模型可控的 `sourcePath` 不直接交给文件系统：先按 cwd 解析并 realpath，再要求
  * 真实路径落在允许根内。符号链接因此按目标路径判定——指向根外即拒绝，指向根内
- * 仍可读取。读取失败返回原因，由调用方归因到引用该源的行，内容不进入提示词。
+ * 仍可读取。读取失败返回原因，由调用方在进入模型循环前中止；读取成功的正文作为
+ * 证据数据块进入提示词（受 `evidence_char_limit` 约束），并用于逐字引用校验。
  *
  * @module @deepseek-ai/dsh-patent-core/atoms/handlers/builtin/chart-source
  */

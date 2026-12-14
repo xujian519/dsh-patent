@@ -56,9 +56,10 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 | `max_retries` | 整数，0–10 | `2` | `claim-chart` 的校验重做 |
 | `groundedness_threshold` | 数字，0–1 | `0.6` | `groundedness` 低分过滤与提示词分数分界 |
 | `chart_source_roots` | 非空字符串组成的数组 | 工作目录 | `claim-chart` 源文件读取；显式列表替换默认值，`[]` 拒绝所有读取 |
-| `chart_source_max_bytes` | 整数，1–16 MiB | 1 MiB | `claim-chart` 单个源文件大小上限 |
+| `chart_source_max_bytes` | 整数，1–16 MiB | 1 MiB | `claim-chart` 单个源文件或内联目标正文大小上限 |
+| `evidence_char_limit` | 整数，1–240000 | `24000` | `claim-chart` 进入提示词的目标正文，按目标共享预算 |
 
-`claim-chart` 只读取目标行点名的源文件，但模型给出的路径不会原样交给文件系统。路径按工作目录解析后以真实路径与允许根比对：落在所有根之外、不是普通文件、扩展名不在文本白名单内，或超过 `chart_source_max_bytes` 的源，会在引用它的每一行上报错，源文内容不进入提示词。符号链接按目标判定——指向根外即拒绝，指向根内仍可读取——无扩展名的路径按文本接受。允许根不可解析或参数畸形时，整个阶段在调用模型前降级。
+`claim-chart` 读取每个目标点名的正文——`source_path` 文件（两者都给时优先）或内联 `text`——并把正文作为一个隔离的数据块放到提示词的【目标正文】段。多个目标均分 `evidence_char_limit` 预算，超出份额的正文按码点截断并在数据内标注 `"truncated": true` 与 `totalChars`，引用必须落在给出的片段内。quote 与 pin-cite 按同一片段核对；内联 `text` 与源文件同受 `chart_source_max_bytes` 上限约束，并会写入图表文档，随流水线状态与落盘 JSON 持久化。模型给出的路径不会原样交给文件系统：路径按工作目录解析后以真实路径与允许根比对——落在所有根之外、不是普通文件、扩展名不在文本白名单内，或超过 `chart_source_max_bytes` 的源，会在引用它的每一行上报错。符号链接按目标判定——指向根外即拒绝，指向根内仍可读取——无扩展名的路径按文本接受。覆盖判定 fail-closed：`literal`、`anticipation` 或 `literal-construction-dependent` 行必须给出逐字出现在目标正文中的非空 quote，没有正文的目标只能落 `not-found` 或 `needs-evidence`；工作流派生的目标（通知书引用文献或过滤后的检索命中）不带正文，调用方不显式传带正文的 `chart_targets` 时只能落这两种映射。允许根不可解析或参数畸形时，整个阶段在调用模型前降级。
 
 <a id="modelport"></a>
 ## ModelPort

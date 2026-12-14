@@ -2456,6 +2456,35 @@ describe('specification inputs', () => {
     expect(buildWorkflowRunContext({ input: '技术交底书' })).not.toHaveProperty('max_claims')
   })
 
+  it('attaches the run input as inline evidence to bare product chart targets', () => {
+    const attached = buildWorkflowRunContext({
+      input: '被控产品说明书：壳体与滤芯。',
+      chartTargets: JSON.stringify([
+        { id: 'P1', kind: 'product', title: '被控产品A' },
+        { id: 'D1', kind: 'prior-art', title: '对比文件1', source_path: 'compare.md' },
+      ]),
+    })
+    const targets = JSON.parse(String(attached.chart_targets)) as Array<Record<string, unknown>>
+    expect(targets[0]).toMatchObject({ id: 'P1', text: '被控产品说明书：壳体与滤芯。' })
+    // 对比文件正文来自 source_path：不得借用运行输入，否则引用会对照错文档。
+    expect(targets[1]).not.toHaveProperty('text')
+    // 非数组 JSON 与非对象条目原样保留：由原子给出可操作的错误，不在映射层静默重写。
+    const notArray = JSON.stringify({ id: 'P1', kind: 'product' })
+    expect(buildWorkflowRunContext({ input: '交底书', chartTargets: notArray }).chart_targets).toBe(notArray)
+    const mixed = buildWorkflowRunContext({
+      input: '被控产品说明书',
+      chartTargets: JSON.stringify([null, { id: 'P1', kind: 'product', title: 'A' }]),
+    })
+    const mixedTargets = JSON.parse(String(mixed.chart_targets)) as unknown[]
+    expect(mixedTargets[0]).toBeNull()
+    expect(mixedTargets[1]).toMatchObject({ id: 'P1', text: '被控产品说明书' })
+    const explicit = JSON.stringify([{ id: 'P1', kind: 'product', text: '自带正文' }])
+    expect(buildWorkflowRunContext({ input: '交底书', chartTargets: explicit }).chart_targets).toBe(explicit)
+    expect(buildWorkflowRunContext({ input: '交底书', chartTargets: '[]' }).chart_targets).toBe('[]')
+    // 非法 JSON 原样传递：由原子给出可操作的错误，不在映射层静默重写。
+    expect(buildWorkflowRunContext({ input: '交底书', chartTargets: '{bad json' }).chart_targets).toBe('{bad json')
+  })
+
   it('rejects a non-positive claim-count ceiling before the run starts', async () => {
     const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: async () => [] })
     await expect(tool.execute(

@@ -24,11 +24,17 @@
     {
       "id": "1d",
       "claimNo": 1,
-      "text": "设置在阀体外侧的伴热夹套",
+      "text": "设置在阀体外侧",
       "kind": "limitation"
     },
     {
       "id": "1e",
+      "claimNo": 1,
+      "text": "伴热夹套",
+      "kind": "limitation"
+    },
+    {
+      "id": "1f",
       "claimNo": 1,
       "text": "所述伴热夹套内设有螺旋形加热介质通道",
       "kind": "limitation"
@@ -66,7 +72,13 @@
     {
       "id": "3c",
       "claimNo": 3,
-      "text": "所述伴热夹套与阀体之间设有适当间隙",
+      "text": "所述伴热夹套与阀体之间",
+      "kind": "limitation"
+    },
+    {
+      "id": "3d",
+      "claimNo": 3,
+      "text": "设有适当间隙",
       "kind": "limitation"
     }
   ],
@@ -100,14 +112,15 @@
     {
       "id": "P1",
       "kind": "accused-product",
-      "title": "被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）"
+      "title": "被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）",
+      "text": "被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽；伴热夹套的材质为碳钢；阀体外壁与伴热夹套内壁之间填充导热硅脂。"
     }
   ],
   "rows": [
     {
       "elementId": "1a",
       "targetId": "P1",
-      "quote": "",
+      "quote": "被控产品为一种阀体伴热夹套",
       "pinCite": "",
       "mapping": "literal",
       "state": "literal",
@@ -125,25 +138,34 @@
     {
       "elementId": "1c",
       "targetId": "P1",
-      "quote": "",
+      "quote": "包括阀体",
       "pinCite": "",
-      "mapping": "needs-evidence",
-      "state": "needs-evidence",
+      "mapping": "literal",
+      "state": "literal",
       "verified": false
     },
     {
       "elementId": "1d",
       "targetId": "P1",
-      "quote": "",
+      "quote": "焊接在阀体外侧",
       "pinCite": "",
-      "mapping": "partial",
-      "state": "partial",
+      "mapping": "literal",
+      "state": "literal",
       "verified": false
     },
     {
       "elementId": "1e",
       "targetId": "P1",
-      "quote": "",
+      "quote": "伴热夹套",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1f",
+      "targetId": "P1",
+      "quote": "伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽",
       "pinCite": "",
       "mapping": "literal",
       "state": "literal",
@@ -170,7 +192,7 @@
     {
       "elementId": "2c",
       "targetId": "P1",
-      "quote": "",
+      "quote": "伴热夹套的材质为碳钢",
       "pinCite": "",
       "mapping": "not-found",
       "state": "not-found",
@@ -197,10 +219,19 @@
     {
       "elementId": "3c",
       "targetId": "P1",
-      "quote": "",
+      "quote": "阀体外壁与伴热夹套内壁之间",
       "pinCite": "",
-      "mapping": "partial",
-      "state": "partial",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "3d",
+      "targetId": "P1",
+      "quote": "填充导热硅脂",
+      "pinCite": "",
+      "mapping": "not-found",
+      "state": "not-found",
       "verified": false
     }
   ],
@@ -248,25 +279,11 @@
       "suggestion": "补充检索或论证等同替换"
     },
     {
-      "elementId": "1c",
+      "elementId": "3d",
       "targetId": "P1",
-      "kind": "needs-evidence",
-      "reason": "要素 1c 在 P1 上证据不足",
-      "suggestion": "证据固化（全文引用/附图标记）"
-    },
-    {
-      "elementId": "1d",
-      "targetId": "P1",
-      "kind": "partial",
-      "reason": "要素 1d 在 P1 上仅部分公开",
-      "suggestion": "补充公开部分的精确定位（pin-cite）"
-    },
-    {
-      "elementId": "3c",
-      "targetId": "P1",
-      "kind": "partial",
-      "reason": "要素 3c 在 P1 上仅部分公开",
-      "suggestion": "补充公开部分的精确定位（pin-cite）"
+      "kind": "not-found",
+      "reason": "要素 3d 在 P1 上未找到对应内容",
+      "suggestion": "补充检索或论证等同替换"
     }
   ],
   "draftNotice": "本表为分析草稿，供代理人与律师核验使用，不构成正式法律意见或诉讼主张。每一行映射均须对照源文件人工复核。"

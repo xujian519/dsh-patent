@@ -47,6 +47,8 @@ export type ClaimChartTargetInput = {
   kind: 'prior-art' | 'accused-product'
   title?: string
   source_path?: string
+  /** Inline evidence text used when the caller already holds the material (file wins when both are given). */
+  text?: string
 }
 
 /** Scoring facts the chart cannot produce (see InfringementScoringFacts). */
@@ -103,7 +105,7 @@ export type ClaimChartBuildDeps = {
   cwd?: string
 }
 
-const DESCRIPTION = '构建权利要求对照表（claim chart）：把权利要求拆分为编号要素，逐要素映射到对比文件或产品证据（每行 pin-cite 引用），并输出 gap list（证据薄弱的要素）。适用于撰写（可专利性布局）、OA 答复、无效/复审、侵权比对等场景。mode=infringement 时另给出确定性结论段：被控产品的全面覆盖判定（逐权项判定，整体取覆盖最佳权项）、等同认定与图表映射的矛盾；提供 risk（抗辩成立可能性与补救比例等可复核事实）时按五维权重给出风险等级。mode=invalidity/reexamination 时另给出确定性结论段：逐权项对比文件的单篇全覆盖判定（从属权项已按引用链并入所引用权项的全部要素）、相对主对比文件的区别特征、从属权项"仅附加特征被覆盖"的法条路径问题与引用关系缺陷。pin-cite 格式 [文档id 段[xxxx] 图n]，例如 [D1 段[0032] 图3]；文档 id 可含空格（如 [产品 A 段[0001]]），段号可写范围（如 [D1 段[0032]-[0034]]），多图写作 图3、图4；目标未提供源文时 pin-cite 留空串。'
+const DESCRIPTION = '构建权利要求对照表（claim chart）：把权利要求拆分为编号要素，逐要素映射到对比文件或产品证据（每行 pin-cite 引用），并输出 gap list（证据薄弱的要素）。适用于撰写（可专利性布局）、OA 答复、无效/复审、侵权比对等场景。mode=infringement 时另给出确定性结论段：被控产品的全面覆盖判定（逐权项判定，整体取覆盖最佳权项）、等同认定与图表映射的矛盾；提供 risk（抗辩成立可能性与补救比例等可复核事实）时按五维权重给出风险等级。mode=invalidity/reexamination 时另给出确定性结论段：逐权项对比文件的单篇全覆盖判定（从属权项已按引用链并入所引用权项的全部要素）、相对主对比文件的区别特征、从属权项"仅附加特征被覆盖"的法条路径问题与引用关系缺陷。pin-cite 格式 [文档id 段[xxxx] 图n]，例如 [D1 段[0032] 图3]；文档 id 可含空格（如 [产品 A 段[0001]]），段号可写范围（如 [D1 段[0032]-[0034]]），多图写作 图3、图4。targets[].source_path 指向文本文件、targets[].text 直接给正文，二者都进入提示词供逐要素比对（同时给出时文件优先）；计入覆盖的 mapping 必须给出非空 quote，未提供正文的目标只能映射为 not-found/needs-evidence。pin-cite 在正文没有 [xxxx] 段号标记时留空串。'
 
 /** 覆盖结论的中文说明（描述数据，不是法律结论）。 */
 const OUTCOME_LABELS: Record<AllElementsOutcome, string> = {
@@ -223,11 +225,16 @@ function parseTargets(raw: unknown): ClaimChartTargetInput[] {
     const sourcePath = record.source_path === undefined
       ? undefined
       : requireString(record.source_path, `targets[${index}].source_path`)
+    const text = record.text === undefined ? undefined : requireString(record.text, `targets[${index}].text`)
+    if (text !== undefined && text.trim() === '') {
+      throw invalidToolInput(`targets[${index}].text 不能为空串（不提供正文时省略该字段）`)
+    }
     return {
       id,
       kind: record.kind,
       ...(title === undefined ? {} : { title }),
       ...(sourcePath === undefined ? {} : { source_path: sourcePath }),
+      ...(text === undefined ? {} : { text }),
     }
   })
 }
@@ -312,7 +319,7 @@ export function createClaimChartBuildTool(deps: ClaimChartBuildDeps = {}): ToolD
     parameters: {
       mode: { type: 'string', required: true, enum: ['infringement', 'invalidity', 'oa-response', 'reexamination', 'patentability'], description: '场景模式：infringement=侵权（被控产品，支持 doe）/invalidity=无效/oa-response=审查意见答复/reexamination=复审/patentability=撰写前可专利性' },
       claim_text: { type: 'string', required: true, description: '权利要求原文（需拆分的权利要求，可含多条）' },
-      targets: { type: 'array', required: true, items: { type: 'json' }, description: '映射目标列表（对比文件/被控产品材料），每项 {id, kind: prior-art|accused-product, title?, source_path?}。id 原样出现在 pin-cite 里（格式 [文档id 段[xxxx] 图n]，如 [D1 段[0032] 图3]），可含空格如 "产品 A"；source_path 指向该目标的文本文件时按段号/逐字引用核对引用，源文无 [xxxx] 段号标记（如 Google Patents 转存文本）时只核对逐字引用。' },
+      targets: { type: 'array', required: true, items: { type: 'json' }, description: '映射目标列表（对比文件/被控产品材料），每项 {id, kind: prior-art|accused-product, title?, source_path?, text?}。id 原样出现在 pin-cite 里（格式 [文档id 段[xxxx] 图n]，如 [D1 段[0032] 图3]），可含空格如 "产品 A"；source_path 指向该目标的文本文件，text 直接给出正文，二者都进入提示词供模型逐要素比对（同时给出时文件优先），并按段号/逐字引用核对引用；源文无 [xxxx] 段号标记（如 Google Patents 转存文本）时只核对逐字引用。计入覆盖的 mapping 必须给出非空 quote，且目标须有 source_path 或 text，否则该行打回重做。' },
       case_id: { type: 'string', description: '案卷 ID（提供时结果落盘 data/cases/<case_id>/outputs/）' },
       risk: { type: 'json', description: '侵权模式的评分事实（可选）：{defenses: (high|medium|low)[], remedyExposureRatio: 0–1, estoppelApplied?, dedicationApplied?, equivalents?: 等同三要素认定记录[]}。不提供时不计算风险等级；评分只用这些可复核事实，工具不接受直接给出的分数或等级。' },
     },
@@ -342,6 +349,7 @@ export function createClaimChartBuildTool(deps: ClaimChartBuildDeps = {}): ToolD
         kind: t.kind,
         ...(t.title !== undefined ? { title: t.title } : {}),
         ...(t.source_path !== undefined ? { sourcePath: t.source_path } : {}),
+        ...(t.text !== undefined ? { text: t.text } : {}),
       }))
       const provider: StageProvider = { ...(args.case_id !== undefined ? { caseId: args.case_id } : {}), llm: model }
       const handler = new ClaimChartHandler()

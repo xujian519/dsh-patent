@@ -150,7 +150,10 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   filingDate?: string
   /** Earliest priority date; the earlier of it and filingDate becomes the prior-art cutoff. */
   priorityDate?: string
-  /** claim-chart target objects (default empty), or their JSON text. */
+  /**
+   * claim-chart target objects (default empty), or their JSON text. Product targets with neither
+   * `source_path` nor `text` inherit `input` as inline evidence.
+   */
   chartTargets?: JsonValue[] | string
   /** Max prior-art search results (default 5). */
   maxResults?: number
@@ -576,7 +579,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       priorityDate: { type: 'string', description: 'Earliest priority date. The earlier of it and filingDate becomes the prior-art cutoff.' },
       chartTargets: {
         ...OBJECT_ARRAY_PARAMETER,
-        description: 'claim-chart target objects (default empty).',
+        description: 'claim-chart target objects (default empty). Each entry is `{ id, kind, title?, source_path?, text? }`; a product target with neither source_path nor text inherits input as inline evidence, so its coverage rows stay verifiable.',
       },
       maxResults: { type: 'number', description: 'Max prior-art search results (default 5).' },
       maxClaims: { type: 'integer', description: 'Claim-count ceiling from the drafting instruction (optional). claim-strategy builds the dependent tree within it; a rendered draft that still exceeds it fails with claim-count instead of silently dropping claims.' },

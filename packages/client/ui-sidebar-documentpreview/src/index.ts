@@ -1,14 +1,19 @@
 /** Host Loader entry declaring the browser document preview limits; previews belong to the Client. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from './defaults.ts'
-import type { DocumentPreviewConfig, ExcelLimits, OfficeLimits } from './types.ts'
+import { EXCEL_DEFAULTS, OFFICE_DEFAULTS, RICH_MARKDOWN_DEFAULTS } from './defaults.ts'
+import type { DocumentPreviewConfig, ExcelLimits, OfficeLimits, RichMarkdownLimits } from './types.ts'
 
 /** Preview limits synced to the browser. */
 export type Config = DocumentPreviewConfig
 
 /** Deployment limits synced to the browser, which applies them when the plugin activates. */
-export const Config: z<{ office?: Partial<OfficeLimits>; excel?: Partial<ExcelLimits>; newFilePreview?: boolean }, Config> = z.object({
+export const Config: z<{
+  office?: Partial<OfficeLimits>
+  excel?: Partial<ExcelLimits>
+  newFilePreview?: boolean
+  richMarkdown?: Partial<RichMarkdownLimits>
+}, Config> = z.object({
   office: z.object({
     maxCachedEntries: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(OFFICE_DEFAULTS.maxCachedEntries),
     maxCachedBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(OFFICE_DEFAULTS.maxCachedBytes),
@@ -21,6 +26,10 @@ export const Config: z<{ office?: Partial<OfficeLimits>; excel?: Partial<ExcelLi
     timeoutMs: z.natural().min(1).max(2_147_483_647).default(EXCEL_DEFAULTS.timeoutMs),
   }).default({}).volatile(),
   newFilePreview: z.boolean().default(false).volatile(),
+  richMarkdown: z.object({
+    maxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(RICH_MARKDOWN_DEFAULTS.maxBytes),
+    maxOverrideBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(RICH_MARKDOWN_DEFAULTS.maxOverrideBytes),
+  }).default({}).volatile(),
 })
 
 /**

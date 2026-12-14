@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-api-workspace-files",
-  "description": "Workspace file service and Client resource provider: bounded reads, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles",
+  "description": "Workspace file service and Client resource provider: bounded reads, version-guarded complete-byte writes, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles",
   "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"

@@ -1,5 +1,5 @@
 ---
-description: "Document previews in the right Sidebar: shared file loading and controls, selectable Markdown, code, image, video, PDF, Office and HTML renderers, and plain-text fallback."
+description: "Document previews in the right Sidebar: shared file loading and controls, selectable Markdown, working Markdown rich-text editing, code, image, video, PDF, Office and HTML renderers, and plain-text fallback."
 kind: "package-reference"
 ---
 
@@ -9,13 +9,14 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Preview files in the right Sidebar and choose among registered renderers. Markdown and code support paged text; PDF, HTML, common images, and spreadsheets receive complete bytes; video streams from the authenticated file route; unknown extensions use plain text. Word and PowerPoint documents convert locally to PDF; spreadsheets open in the browser. The tab provides file status, renderer selection, wrap, and automatic or manual reload. Plugins can add local opening controls to the header and unsupported-preview empty state.
+Preview files in the right Sidebar and choose among registered renderers. Markdown and code support paged text; PDF, HTML, common images, and spreadsheets receive complete bytes; video streams from the authenticated file route; unknown extensions use plain text. Word and PowerPoint documents convert locally to PDF; spreadsheets open in the browser. The tab provides file status, renderer selection, wrap, and automatic or manual reload. Markdown files also open in a version-guarded Rich editor with fail-closed byte preservation, conflict handling, and close protection. Plugins can add local opening controls to the header and unsupported-preview empty state.
 
 ## Table of Contents
 
 - [What it registers](#what-it-registers)
 - [Addresses](#addresses)
 - [How it reads](#how-it-reads)
+- [Markdown rich editor](#markdown-rich-editor)
 - [Excel preview](#excel-preview)
 - [Office preview](#office-preview)
 - [Navigation](#navigation)
@@ -77,6 +78,22 @@ The **Enable new file preview** switch in General settings replaces the Code ren
 **Find in file**, or the primary modifier with F (Command on Apple platforms, Ctrl elsewhere) inside a code preview with the new file preview on, opens a search panel that floats over the top-right corner of the source without shifting it. While the setting is on, the whole page reserves the shortcut as a fixed keyboard-registry row, so no editable binding can use it; without the registry, the button shows no keycaps and only the focused source handles the shortcut. Enter and Shift+Enter move to the next and previous match with wraparound; Escape closes search and returns focus to the source. The panel also offers case-sensitive, whole-word, and regular-expression matching, and selects loaded matches on request, up to the first 100,000; a notice reports when more matches remain unselected. Search covers the loaded prefix, including lines outside the viewport; a notice identifies partial content until EOF. Scrolling to the end or **Load more** extends that prefix without resetting the query or selection. The source editor and its grammars load together in the self-contained `client.source-preview.js` chunk the first time the editor mounts; unsupported languages remain plain source, and a failed grammar load leaves search and copy available with a notice. A failed copy shows a notice until the next attempt.
 
 A leading YAML frontmatter block, opened by `---` on the first line and closed by `---` or `...`, renders above the Markdown body as a key/value list. String values show their resolved text, including folded and multiline strings; other scalars, lists, mappings, and aliases keep their authored YAML. Invalid YAML and non-mapping documents show the block verbatim, and a block without content shows nothing. An unterminated block remains Markdown. The YAML parser loads in the package-local `client.frontmatter-fields.js` chunk only when a document has frontmatter; the verbatim block stands in while it loads or if it fails to load. The source file is unchanged.
+
+<a id="markdown-rich-editor"></a>
+## Markdown rich editor
+
+Markdown files offer Preview (read-only rendered Markdown), Source (read-only source), and Rich (WYSIWYG editing) in the viewer menu, remembered per tab. Rich is a built-in `DocumentPreviewDefinition` with `loading: 'bytes-complete'` and `wrap: false`; its Tiptap editor loads from the separate lazy `client.rich.js` chunk, so other viewers do not load it. Rich keeps the read-only viewers and the YAML frontmatter block. The body reaches the shared text owner through `DocumentContent.bytes`, which carries the complete read's `version` and `absolutePath`, and reports draft state through `setRefreshHeld`, `adoptBytes`, and `reloadDocument`.
+
+Disk bytes are the only source of truth. A 300 ms debounce only serializes a candidate draft: Tiptap Markdown is syntax-gated, three-way reconciled onto untouched source lines, and round-trip proven by a headless editor before saving; any decode, merge, proof, or size failure fails closed, keeps the draft, and refuses to write canonical output. Only Cmd/Ctrl+S or the toolbar Save button writes, using the version-guarded `remote.workspaceFiles.writeBytes` with the last same-origin version. A successful write adopts the returned bytes and version so the echo does not reload the tab; an external version change while dirty, saving, or failed enters conflict. The document-wide `sidebar.right.tab.document.banner` slot shows serialization/save failures (with Copy draft), conflicts (reload and discard with confirmation, Copy draft, or Overwrite after a fresh stat and confirmation), and close protection: the close handler retains the tab and the banner offers Save and close, confirmed Discard and close, or Cancel. Blocking tabs also guard `beforeunload`.
+
+Configure `richMarkdown` on the `ui-sidebar-documentpreview` entry; both caps are independent of the Host's `maxWriteBytes`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `richMarkdown.maxBytes` | `614400` (600 KiB) | Soft byte cap; opening a larger file requires the per-tab Open anyway action |
+| `richMarkdown.maxOverrideBytes` | `1048576` (1 MiB) | Hard byte cap; larger files never open in Rich |
+
+The toolbar provides body, H1-H3, bold/italic/strike, lists, quote, link, image, an overflow menu (H4/H5, code block, table, divider), and Save; typing `/` opens a localized command menu filtered through `TextSearchIndex`, with Arrow keys, Enter, Escape, and IME composition guards. Link and image buttons prompt for a path or URL without evaluating document markup or uploading assets. Copy for the editor lives in `sidebarRichMarkdown` across the eight supported locales. Raw HTML/JSX, footnotes, and reference-style links fail closed instead of risking a lossy round trip.
 
 <a id="excel-preview"></a>
 ## Excel preview
@@ -152,7 +169,7 @@ No direct effect; what the user reads here never enters a model request.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-- **Preview, not editing.** The viewers provide no file editing or shared search interface; file-local search is available only in code previews with the new file preview on. A directory address inside this Session's workspace is handed to the `files` page rather than previewed; elsewhere — with no `files` page registered, a directory of another Session, a folder outside this Session's workspace tree, the workspace root itself (which `[Settings](.)` names), or a path carrying a `..` segment — the tab keeps the failure line that says the path is no regular file. Unknown extensions use the plain-text reader and remain subject to its UTF-8/NUL checks.
+- **Read-only viewers and Markdown rich editing.** Only Markdown files can be edited, in the Rich viewer; other viewers stay read-only. Rich refuses raw HTML/JSX, footnotes, reference-style links, invalid UTF-8, NUL bytes, and files above its soft or hard gates. Link and image actions insert a path or URL through `window.prompt` without evaluating markup or uploading assets; unsaved drafts live in memory and are lost on page reload or tab close without saving. The viewers provide no shared search interface; file-local search is available only in code previews with the new file preview on. A directory address inside this Session's workspace is handed to the `files` page rather than previewed; elsewhere — with no `files` page registered, a directory of another Session, a folder outside this Session's workspace tree, the workspace root itself (which `[Settings](.)` names), or a path carrying a `..` segment — the tab keeps the failure line that says the path is no regular file. Unknown extensions use the plain-text reader and remain subject to its UTF-8/NUL checks.
 - **Office conversion limits.** The preview does not launch native Office editors or download an engine. Binary `.doc` and `.ppt` files return no missing-font diagnostics. Conversion fidelity and resource limits belong to the [LibreOffice provider](../../document/office-kit/README.md).
 - **Sequential text and bounded complete files.** Deep source lines require the preceding pages; PDF, HTML, and images require a complete result within the Host's `maxFileBytes` cap.
 - **PDF raster allocation is bounded.** Each page bitmap is capped at 16,777,216 pixels; very large pages or high zoom on high-density displays can still render below device resolution.

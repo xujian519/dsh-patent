@@ -59,6 +59,8 @@ export interface TextTabState {
   scrollTop: number
   /** Whether long lines wrap instead of scrolling horizontally; on until the reader turns it off. */
   wrap: boolean
+  /** Whether automatic refresh is paused while an uncommitted editable draft exists. */
+  refreshHeld: boolean
   /** The `navigation.revision` the body already answered; absent before the first. */
   revision: number | undefined
 }
@@ -85,6 +87,7 @@ export function fresh(): TextTabState {
     failure: undefined,
     scrollTop: 0,
     wrap: true,
+    refreshHeld: false,
     revision: undefined,
   }
 }
@@ -108,6 +111,8 @@ type TextActions = {
   reset: (draft: TextState, tabId: TabId) => void
   scrolled: (draft: TextState, tabId: TabId, scrollTop: number) => void
   toggledWrap: (draft: TextState, tabId: TabId) => void
+  setRefreshHeld: (draft: TextState, tabId: TabId, held: boolean) => void
+  adopted: (draft: TextState, tabId: TabId, file: DocumentFileBytes) => void
   navigated: (draft: TextState, tabId: TabId, revision: number) => void
   forget: (draft: TextState, tabId: TabId) => void
 }
@@ -236,6 +241,30 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
       toggledWrap: (d, tabId: TabId) => {
         const state = bucket(d, tabId)
         state.wrap = !state.wrap
+      },
+      /**
+       * Hold or release automatic refresh for one tab.
+       * @param d - draft state.
+       * @param tabId - the tab being drawn.
+       * @param held - whether automatic reload must wait.
+       */
+      setRefreshHeld: (d, tabId: TabId, held: boolean) => {
+        bucket(d, tabId).refreshHeld = held
+      },
+      /**
+       * Adopt bytes just written by this tab without waiting for a watcher echo.
+       * @param d - draft state.
+       * @param tabId - the tab being drawn.
+       * @param file - written bytes with the version and absolute path returned by the write.
+       */
+      adopted: (d, tabId: TabId, file: DocumentFileBytes) => {
+        const state = bucket(d, tabId)
+        state.complete = file
+        state.version = file.version
+        state.observedVersion = file.version
+        state.eof = true
+        state.loading = false
+        state.failure = undefined
       },
       /**
        * Record that the body answered one navigation, so a remount restores the

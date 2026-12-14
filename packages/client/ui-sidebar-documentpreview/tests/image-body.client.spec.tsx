@@ -47,7 +47,7 @@ function props(path = 'asset.png', data: Uint8Array<ArrayBuffer> = new Uint8Arra
     fileDrag,
     useContextMenu: contextMenuHook(vi.fn()),
     resourceAddress: `dsh-resource://file/session/image/${path}`,
-    content: { kind: 'bytes', data },
+    content: { kind: 'bytes', data, version: 'v1', absolutePath: '/w/a.png' },
     wrap: false,
     sessionId: 'image' as SessionId,
     useTabInfo: () => ({ tab: { id: 'image-tab' as TabId, signal: controller.signal } }),

@@ -53,21 +53,26 @@ describe('published document preview licenses', () => {
       ], packageRoot, task.timeout)) as { filename: string; files: { path: string }[] }
       expect(packed.files.map(file => file.path)).toContain('lib/client.js')
       expect(packed.files.map(file => file.path)).toContain('lib/client.pdf.js')
+      expect(packed.files.map(file => file.path)).toContain('lib/client.RichBody.js')
+      expect(packed.files.map(file => file.path)).toContain('lib/client.rolldown-runtime.js')
       expect(packed.files.map(file => file.path)).toContain('lib/client.frontmatter-fields.js')
       expect(packed.files.some(file => file.path.endsWith('pdfjs-NOTICES.txt'))).toBe(false)
 
       const client = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.js'], packageRoot, task.timeout)
       const pdf = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.pdf.js'], packageRoot, task.timeout)
-      expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
-        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.source-preview.js', './client.excel.js'])
-      expect(client).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
+      expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1(?:,\{[^}]*\})?\)/gu)].map(match => match[2]))
+        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.source-preview.js', './client.excel.js', './client.RichBody.js'])
+      expect([...client.matchAll(/\brequire\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
+        .toEqual(['./client.RichMarkdown.module.css.js'])
       expect([...pdf.matchAll(/require\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
         .toEqual([])
       expect(client).not.toContain('//! Bundled PDF.js license notices')
       expect(client).not.toContain('/pdfjs-dist/')
       expect(pdf).toContain('//! Bundled PDF.js license notices')
       const excel = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.excel.js'], packageRoot, task.timeout)
-      expect(excel).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
+      expect([...excel.matchAll(/\brequire\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
+        .toEqual(['./client.rolldown-runtime.js'])
+      expect(excel).not.toContain('require.async(')
       const code = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.source-preview.js'], packageRoot, task.timeout)
       expect(code).not.toMatch(/\brequire(?:\.async)?\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
       expect(code).toContain('//! Bundled source preview license notices')
@@ -82,6 +87,14 @@ describe('published document preview licenses', () => {
         const license = readFileSync(join(root, 'LICENSE'), 'utf8').trimEnd()
         expect(code, dependency).toContain(license.split('\n').map(line => `// ${line}`).join('\n'))
       }
+      const rich = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.RichBody.js'], packageRoot, task.timeout)
+      expect(rich).toContain('//! Bundled Rich Markdown license notices')
+      expect(rich).toContain('Tiptap GmbH')
+      expect(rich).toContain('Lucide Contributors')
+      expect(rich).toContain('Marijn Haverbeke')
+      expect(rich).not.toContain('require.async(')
+      expect(client).not.toContain('//! Bundled Rich Markdown license notices')
+      expect(client).not.toContain('Tiptap GmbH')
       expect(client).not.toContain('class EditorView')
       expect(code).toContain('class EditorView')
       expect([...code.matchAll(/\bclass EditorState\b/gu)]).toHaveLength(1)
@@ -121,11 +134,22 @@ describe('published document preview licenses', () => {
         frontmatterInitialized = true
       } } } })
       expect(frontmatterInitialized).toBe(true)
+      const runtime = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.rolldown-runtime.js'], packageRoot, task.timeout)
+      let runtimeExports: Record<string, unknown> | undefined
+      runInNewContext(runtime, { window: { __ModuleLoader__: { load: (registration: {
+        factory: (resolve: (specifier: string) => unknown) => Record<string, unknown>
+      }) => {
+        runtimeExports = registration.factory((specifier) => {
+          throw new Error(`Unexpected runtime dependency: ${specifier}`)
+        })
+      } } } })
+      expect(runtimeExports).toBeDefined()
       let initialized = false
       runInNewContext(excel, { window: { __ModuleLoader__: { load: (registration: {
         factory: (resolve: (specifier: string) => unknown) => { ExcelBody: unknown }
       }) => {
         const loaded = registration.factory((specifier) => {
+          if (specifier === './client.rolldown-runtime.js') return runtimeExports
           if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
           if (specifier === 'react' || specifier === 'react/jsx-runtime' || specifier === 'react-dom') return require(specifier)
           throw new Error(`Unexpected browser dependency: ${specifier}`)

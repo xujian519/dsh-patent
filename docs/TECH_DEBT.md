@@ -358,7 +358,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 <!-- tech-debt-counters:start -->
 | 计数 | 值 |
 | --- | --- |
-| `structure.long-functions` | 238 |
+| `structure.long-functions` | 241 |
 | `structure.large-files` | 126 |
 | `structure.patent-large-files` | 20 |
 | `lint.v8-ignore` | 1505 |

@@ -74,6 +74,7 @@ export async function openWorkspace(prefix: string): Promise<Harness> {
       service = new WorkspaceFiles(ctx, {
         maxBytes: caps?.maxBytes ?? 1024 * 1024,
         maxFileBytes: caps?.maxFileBytes ?? 1024 * 1024,
+        maxWriteBytes: caps?.maxWriteBytes ?? 1024 * 1024,
         maxLines: caps?.maxLines ?? 5000,
         maxEntries: caps?.maxEntries ?? 2000,
         search: {

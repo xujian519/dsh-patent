@@ -23,6 +23,14 @@ export interface ExcelLimits {
   timeoutMs: number
 }
 
+/** Rich Markdown editor byte thresholds; separate from the Host write cap. */
+export interface RichMarkdownLimits {
+  /** Soft byte cap above which the editor requires an explicit override. */
+  maxBytes: number
+  /** Hard byte cap that never opens in the Rich editor. */
+  maxOverrideBytes: number
+}
+
 /** Preview limits; the browser receives each object through its synced Config and reads it once when the plugin activates. */
 export interface DocumentPreviewConfig {
   /** Transient Office conversion reuse within one Client connection. */
@@ -31,4 +39,6 @@ export interface DocumentPreviewConfig {
   excel: Volatile<ExcelLimits>
   /** Show code in the read-only CodeMirror editor instead of the default code body; the browser observes changes without reloading. */
   newFilePreview: Volatile<boolean>
+  /** Rich Markdown editor soft and hard byte caps. */
+  richMarkdown: Volatile<RichMarkdownLimits>
 }

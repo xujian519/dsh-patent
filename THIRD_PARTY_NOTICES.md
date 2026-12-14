@@ -91,6 +91,16 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`@standard-schema/spec`](https://github.com/standard-schema/standard-schema) | MIT |
 | [`@tanstack/react-virtual`](https://github.com/TanStack/virtual) | MIT |
 | [`@tencentcloud/tmeet`](https://github.com/TencentCloud/tencentmeeting-cli) | MIT |
+| [`@tiptap/core`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/extension-heading`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/extension-image`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/extension-list`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/extension-paragraph`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/extension-placeholder`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/extension-table`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/markdown`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/react`](https://github.com/ueberdosis/tiptap) | MIT |
+| [`@tiptap/starter-kit`](https://github.com/ueberdosis/tiptap) | MIT |
 | [`@trycua/cua-driver`](https://github.com/trycua/cua) | MIT |
 | [`@viz-js/viz`](https://github.com/mdaines/viz-js) | MIT |
 | [`@vscode/ripgrep`](https://github.com/microsoft/vscode-ripgrep) | MIT |
@@ -140,6 +150,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`katex`](https://github.com/KaTeX/KaTeX) | MIT |
 | [`koffi`](https://github.com/Koromix/koffi) | MIT |
 | [`lexical`](https://github.com/facebook/lexical) | MIT |
+| [`lucide-react`](https://github.com/lucide-icons/lucide) | ISC |
 | [`marked`](https://github.com/markedjs/marked) | MIT |
 | [`mdast-util-from-markdown`](https://github.com/syntax-tree/mdast-util-from-markdown) | MIT |
 | [`mdast-util-gfm`](https://github.com/syntax-tree/mdast-util-gfm) | MIT |
@@ -264,6 +275,7 @@ External packages **directly declared** for development, tests, types, or toolin
 | [`@stylistic/eslint-plugin`](https://github.com/eslint-stylistic/eslint-stylistic) | MIT |
 | [`@testing-library/dom`](https://github.com/testing-library/dom-testing-library) | MIT |
 | [`@testing-library/react`](https://github.com/testing-library/react-testing-library) | MIT |
+| [`@tiptap/pm`](https://github.com/ueberdosis/tiptap) | MIT |
 | [`@types/babel__code-frame`](https://github.com/DefinitelyTyped/DefinitelyTyped) | MIT |
 | [`@types/big.js`](https://github.com/DefinitelyTyped/DefinitelyTyped) | MIT |
 | [`@types/compression`](https://github.com/DefinitelyTyped/DefinitelyTyped) | MIT |

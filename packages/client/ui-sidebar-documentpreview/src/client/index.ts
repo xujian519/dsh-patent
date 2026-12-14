@@ -32,7 +32,7 @@ import { createReadPage } from './rpc.ts'
 import { createTextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './contract/registry.ts'
-import { documentTabInfoFactory } from './contract/document.ts'
+import { documentBannerTabInfoFactory, documentTabInfoFactory } from './contract/document.ts'
 import { apply as registerText } from './text/index.ts'
 import { apply as registerMarkdown } from './markdown/index.ts'
 import { apply as registerHtml } from './html/index.ts'
@@ -43,6 +43,7 @@ import { apply as registerCode } from './code/index.ts'
 import { apply as registerSource } from './source/index.ts'
 import { apply as registerOffice } from './office/index.ts'
 import { apply as registerExcel } from './excel/index.ts'
+import { apply as registerRich } from './rich/index.ts'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { DocumentPreviewConfig } from '../types.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../defaults.ts'
@@ -53,7 +54,7 @@ import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../defaults.ts'
 export type { SidebarDocumentPreviewKey } from './locales.ts'
 export type { TextPreviewProps } from './TextPreview.tsx'
 export type { TextInjected } from './face.ts'
-export type { ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
+export type { ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote, WorkspaceFilesWriteRemote, WriteWorkspaceFileBytes } from './rpc.ts'
 export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
 export type { DocumentContent, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage } from './contract/document.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './contract/registry.ts'
@@ -91,7 +92,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * Required browser services: the tab registry, the slot registry, copy, and the
  * workspace Remote for bytes and paged text reads.
  */
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote.workspaceFiles', 'configForms', 'resources', 'fileDrag']
+export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.workspaceFiles', 'configForms', 'resources', 'fileDrag']
 
 /**
  * Client plugin body: register the type, its dictionaries, its body, and its chip title.
@@ -125,6 +126,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
         'sidebar.right.tab.document.actions': { kind: 'list', scope: 'session' },
         'sidebar.right.tab.document.unpreviewable': { kind: 'list', scope: 'session' },
         'sidebar.right.tab.document.action': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
+        'sidebar.right.tab.document.banner': { kind: 'list', scope: 'session', inject: { hooks: { tabInfo: documentBannerTabInfoFactory } } },
       },
       inject: (sessionId, actions): TextPreviewInjected => ({
         ...face(sessionId, actions),
@@ -147,6 +149,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
   registerCode(ctx)
   registerSource(ctx, config.newFilePreview)
+  registerRich(ctx, config)
   const summaryId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction'
   const t = ctx.locale.bind('documentMarkdown')
   ctx.effect(() => ctx.sidebarRightTabs.register({

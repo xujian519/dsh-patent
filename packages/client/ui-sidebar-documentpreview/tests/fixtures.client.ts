@@ -176,15 +176,18 @@ export function harness(
   const useSessions: SnapshotSelectorHook<SessionListState> = select => select(sessionsAt())
   const definitions = [textBodyDefinition(() => t('viewer.text'))]
   // The document slot renders the plain body; other positions mark their input.
-  const renderSlot: TextPreviewProps['renderSlot'] = (key: string, owner: unknown, opts?: { hookContext?: unknown }) =>
-    key === 'sidebar.right.tab.document'
-      ? createElement(TextBody, {
+  const renderSlot: TextPreviewProps['renderSlot'] = (key: string, owner: unknown, opts?: { hookContext?: unknown }) => {
+    if (key === 'sidebar.right.tab.document') {
+      return createElement(TextBody, {
         ...owner as object, useTabInfo: opts?.hookContext, sessionId: SESSION, useResource,
       } as DocumentPreviewProps)
-      : key === 'sidebar.right.tab.document.action' ? null : createElement('div', {
-        'data-slot': key,
-        'data-slot-path': (owner as { absolutePath: string }).absolutePath,
-      })
+    }
+    if (key === 'sidebar.right.tab.document.action' || key === 'sidebar.right.tab.document.banner') return null
+    return createElement('div', {
+      'data-slot': key,
+      'data-slot-path': (owner as { absolutePath: string }).absolutePath,
+    })
+  }
   const props = (navigation: { params?: unknown; revision: number } = { revision: 1 }) => ({
     useTabInfo: () => ({
       sidebar: { expanded: true, fullscreen: false },

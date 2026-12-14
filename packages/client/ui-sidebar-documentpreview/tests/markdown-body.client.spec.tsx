@@ -194,7 +194,7 @@ describe('MarkdownBody', () => {
   it('renders empty text and leaves non-text deliveries to their selected implementation', () => {
     const view = render(<MarkdownBody {...props({ kind: 'text', text: '', pages: [], eof: true })} />)
     expect(view.container.querySelector('[data-document-markdown]')?.textContent).toBe('')
-    view.rerender(<MarkdownBody {...props({ kind: 'bytes', data: new TextEncoder().encode('text') })} />)
+    view.rerender(<MarkdownBody {...props({ kind: 'bytes', data: new TextEncoder().encode('text'), version: 'v1', absolutePath: '/w/a.md' })} />)
     expect(view.container.childElementCount).toBe(0)
   })
 

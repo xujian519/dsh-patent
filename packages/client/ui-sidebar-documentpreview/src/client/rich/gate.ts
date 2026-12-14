@@ -1,0 +1,124 @@
+/** Fail-closed eligibility gates for Rich Markdown editing: byte caps and unsupported syntax. */
+
+/** Syntax families the MVP schema cannot round-trip losslessly. */
+export type RichSyntaxReason = 'html-or-jsx' | 'footnotes' | 'reference-links'
+
+/** Result of the size gates. */
+export type RichSizeGate =
+  | { readonly kind: 'ok' }
+  | { readonly kind: 'soft-size'; readonly limit: number }
+  | { readonly kind: 'hard-size'; readonly limit: number }
+
+/** Result of the complete initial-or-save gate. */
+export type RichGateResult =
+  | { readonly kind: 'ok' }
+  | { readonly kind: 'soft-size'; readonly limit: number }
+  | { readonly kind: 'hard-size'; readonly limit: number }
+  | { readonly kind: 'unsupported'; readonly reason: RichSyntaxReason }
+
+/** Size gate thresholds; configured on the Host and synced to the Client. */
+export interface RichSizeLimits {
+  /** Soft cap above which opening requires an explicit override. */
+  readonly maxBytes: number
+  /** Hard cap that never opens in the rich editor. */
+  readonly maxOverrideBytes: number
+}
+
+/** Raw HTML/JSX tag or comment shape. */
+const HTML_TAG = /<\/?[A-Za-z][\w.:-]*(?:\s[^<>]*)?\/?>/u
+
+/** Footnote definition line. */
+const FOOTNOTE_DEFINITION = /^\[\^[^\]]+\]:\s+/mu
+
+/** Reference-style link definition line. */
+const REFERENCE_DEFINITION = /^\[[^\]]+\]:\s+\S+/mu
+
+/**
+ * Evaluate the soft and hard byte caps for one document.
+ * @param byteLength - exact UTF-8 byte length.
+ * @param limits - configured caps.
+ * @param sizeOverride - whether the user explicitly overrode the soft cap for this tab.
+ * @returns ok, soft-size, or hard-size.
+ */
+export function checkRichSize(byteLength: number, limits: RichSizeLimits, sizeOverride: boolean): RichSizeGate {
+  if (byteLength > limits.maxOverrideBytes) return { kind: 'hard-size', limit: limits.maxOverrideBytes }
+  if (byteLength > limits.maxBytes && !sizeOverride) return { kind: 'soft-size', limit: limits.maxBytes }
+  return { kind: 'ok' }
+}
+
+/**
+ * Detect Markdown syntax that the minimal schema cannot preserve.
+ * Code fences and inline code are ignored so examples never trigger the gate.
+ * @param body - Markdown body text (BOM and frontmatter already removed).
+ * @returns the first unsupported syntax family, or null when editable.
+ */
+export function checkRichSyntax(body: string): RichSyntaxReason | null {
+  const content = stripMarkdownCode(body)
+  if (FOOTNOTE_DEFINITION.test(content)) return 'footnotes'
+  if (REFERENCE_DEFINITION.test(content)) return 'reference-links'
+  if (hasRawHtml(content)) return 'html-or-jsx'
+  return null
+}
+
+/**
+ * Run the size and syntax gates together.
+ * @param byteLength - exact document byte length.
+ * @param body - Markdown body text.
+ * @param limits - configured size caps.
+ * @param sizeOverride - whether the soft cap is overridden for this tab.
+ * @returns the gate verdict.
+ */
+export function checkRichGate(
+  byteLength: number,
+  body: string,
+  limits: RichSizeLimits,
+  sizeOverride: boolean,
+): RichGateResult {
+  const size = checkRichSize(byteLength, limits, sizeOverride)
+  if (size.kind !== 'ok') return size
+  const syntax = checkRichSyntax(body)
+  return syntax === null ? { kind: 'ok' } : { kind: 'unsupported', reason: syntax }
+}
+
+/** Whether raw HTML/JSX remains outside autolinks and comments. */
+function hasRawHtml(content: string): boolean {
+  const commentStart = content.indexOf('<!--')
+  if (commentStart !== -1 && content.includes('-->', commentStart + 4)) return true
+  return new RegExp(HTML_TAG.source, 'gu').test(content)
+}
+
+/** Blank fenced blocks and inline code spans so their contents cannot trip syntax gates. */
+function stripMarkdownCode(content: string): string {
+  if (!content.includes('`') && !content.includes('~')) return content
+  const lines = content.split('\n')
+  let fence: { readonly char: string; readonly length: number } | undefined
+  const kept: string[] = []
+  for (const line of lines) {
+    const trimmed = line.replace(/\r$/u, '')
+    const match = /^ {0,3}(`{3,}|~{3,})/u.exec(trimmed)
+    if (fence === undefined) {
+      if (match !== null) {
+        const marker = match[1] as string
+        fence = { char: marker.charAt(0), length: marker.length }
+        kept.push('')
+      } else {
+        kept.push(stripInlineCode(trimmed))
+      }
+    } else {
+      if (match !== null) {
+        const marker = match[1] as string
+        if (marker.charAt(0) === fence.char && marker.length >= fence.length && trimmed.slice(match[0].length).trim() === '') {
+          fence = undefined
+        }
+      }
+      kept.push('')
+    }
+  }
+  return kept.join('\n')
+}
+
+/** Blank inline code spans, matching simple single-backtick spans. */
+function stripInlineCode(line: string): string {
+  if (!line.includes('`')) return line
+  return line.replace(/`+[^`]*`+/gu, '')
+}

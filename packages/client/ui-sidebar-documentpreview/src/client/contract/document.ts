@@ -1,6 +1,7 @@
 /** Document renderer slot: the owner supplies shared file state, renderers own their presentation. */
 import type { PropsRuntime, SlotHookFactory } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { DocumentFileBytes } from '../rpc.ts'
 
 /** One loaded text window, retaining source line positions. */
 export interface DocumentTextPage {
@@ -15,7 +16,14 @@ export interface DocumentTextPage {
  */
 export type DocumentContent =
   | { readonly kind: 'text'; readonly text: string; readonly pages: readonly DocumentTextPage[]; readonly eof: boolean }
-  | { readonly kind: 'bytes'; readonly data: Uint8Array<ArrayBuffer> }
+  | {
+    readonly kind: 'bytes'
+    readonly data: Uint8Array<ArrayBuffer>
+    /** Opaque file version captured with these exact bytes; never replaced with live metadata. */
+    readonly version: string
+    /** Absolute file path captured with the same read as these bytes. */
+    readonly absolutePath: string
+  }
   | {
     readonly kind: 'renderer'
     /** Changes on reload or implementation replacement; retained contents belong to one revision. */
@@ -41,11 +49,39 @@ export interface DocumentBodyOwner {
   /** The document toolbar's current wrapping preference. */
   readonly wrap: boolean
   /**
+   * Pause or release automatic reloads for this tab while an editable draft is uncommitted.
+   * @param held - true while the draft must not be overwritten by automatic refresh.
+   */
+  readonly setRefreshHeld: (held: boolean) => void
+  /**
+   * Adopt bytes and their version just written by this renderer without reloading from the Host.
+   * @param file - bytes and version returned by the successful write.
+   */
+  readonly adoptBytes: (file: DocumentFileBytes) => void
+  /** Re-read the document through the owner's normal reload path. */
+  readonly reloadDocument: () => void
+  /**
    * Report a renderer-owned scrollport; passing `null` restores the shared body.
    * @param scrollport - scrolling element, or null on unmount.
    * @param navigation - optional renderer-owned line reveal and scroll restoration; absent uses DOM rows and writes scrollTop directly.
    */
   readonly scrollportRef: (scrollport: HTMLElement | null, navigation?: DocumentScrollNavigation) => void
+}
+
+/** Owner inputs passed to banners that act on a document tab in any viewer. */
+export interface DocumentBannerOwner {
+  /** Re-read the document through the owner's normal reload path. */
+  readonly reloadDocument: () => void
+  /**
+   * Pause or release automatic reloads for this tab.
+   * @param held - true while the draft must not be overwritten.
+   */
+  readonly setRefreshHeld: (held: boolean) => void
+  /**
+   * Adopt bytes and their version just written by this renderer without reloading from the Host.
+   * @param file - bytes and version returned by the successful write.
+   */
+  readonly adoptBytes: (file: DocumentFileBytes) => void
 }
 
 /** Navigation a virtualized renderer performs itself because the owner cannot see its unmounted rows. */
@@ -102,6 +138,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       hookContext: UseSidebarRightTabInfo
       inject: { hooks: { tabInfo: SlotHookFactory<'sidebar.right.tab.document', UseSidebarRightTabInfo> } }
     }
+    /** Document-wide banners visible under every viewer, e.g. save failures, conflicts, and close requests. */
+    'sidebar.right.tab.document.banner': {
+      kind: 'list'
+      scope: 'session'
+      owner: DocumentBannerOwner
+      hookContext: UseSidebarRightTabInfo
+      inject: {
+        hooks: {
+          tabInfo: SlotHookFactory<'sidebar.right.tab.document.banner', UseSidebarRightTabInfo>
+        }
+      }
+    }
   }
 }
 
@@ -115,4 +163,13 @@ export type DocumentPreviewProps = PropsRuntime<'sidebar.right.tab.document'>
  * @returns the same reader, without another subscription adapter.
  */
 export const documentTabInfoFactory: SlotHookFactory<'sidebar.right.tab.document', UseSidebarRightTabInfo> =
+  (_standard, useTabInfo) => useTabInfo
+
+/**
+ * Forward the framework's tab reader to document-wide banner entries.
+ * @param _standard - framework standard props.
+ * @param useTabInfo - enclosing tab's bound reader.
+ * @returns the same reader, without another subscription adapter.
+ */
+export const documentBannerTabInfoFactory: SlotHookFactory<'sidebar.right.tab.document.banner', UseSidebarRightTabInfo> =
   (_standard, useTabInfo) => useTabInfo

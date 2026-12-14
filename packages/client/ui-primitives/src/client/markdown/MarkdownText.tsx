@@ -35,7 +35,10 @@ export type { MarkdownCodeLabels, MarkdownFileMentions, MarkdownLabels, Markdown
  * `MarkdownDelegateProvider` can delegate ordinary HTTP(S) activation while
  * modified clicks retain native behavior. `variant="compact"` uses secondary
  * text sizing, uniform bold headings, and tight block spacing; the default
- * `body` variant uses the full document typography. `omitHtml` renders raw
+ * `body` variant uses the full document typography. `variant="document"` applies
+ * the document preview's reading typography and spacing; it adds only the
+ * variant class to the existing root, leaving the rendered DOM unchanged.
+ * `omitHtml` renders raw
  * HTML as nothing instead of literal text, for documents written for HTML
  * renderers, such as package READMEs. `textInteractionSource` marks the
  * existing root as a source for text selection interactions.
@@ -57,7 +60,7 @@ export const MarkdownText = memo(function MarkdownText({
   labels: MarkdownLabels
   fileMentions?: MarkdownFileMentions | undefined
   pathImages?: MarkdownPathImages | undefined
-  variant?: 'body' | 'compact'
+  variant?: 'body' | 'compact' | 'document'
   omitHtml?: boolean
   textInteractionSource?: boolean
   /**
@@ -95,7 +98,7 @@ export const MarkdownText = memo(function MarkdownText({
     const timer = setTimeout(retryFrame, delay)
     return () => { clearTimeout(timer) }
   })
-  return <div className={clsx(css.markdown, variant === 'compact' && css.compact)}
+  return <div className={clsx(css.markdown, variant === 'compact' && css.compact, variant === 'document' && css.document)}
     data-text-interaction-source={textInteractionSource ? '' : undefined}
     data-markdown-variant={variant === 'compact' ? variant : undefined}
     onCopy={(event) => { copyKatexAsTex(event.nativeEvent, event.currentTarget) }}>{children}</div>

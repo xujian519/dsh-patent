@@ -2,11 +2,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '../index.ts'
 import type { DocumentPreviewDefinition } from '../contract/registry.ts'
+import { MARKDOWN_BODY_ID } from '../contract/ids.ts'
 import { MarkdownBody } from './MarkdownBody.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
-
-/** Implementation identity shared by metadata and the document slot. */
-export const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
 
 /**
  * Describe the Markdown implementation without taking ownership of loading.

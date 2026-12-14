@@ -7,7 +7,9 @@
  * the current preview while automatic refresh is enabled. A failed metadata frame — the file gone, its
  * workspace unknown — takes the same bar's place over the pages already loaded,
  * with the same reload. The type's controls, viewer choice, wrap and reload, sit at the end of
- * the path row; the Sidebar's strip carries none of them.
+ * the path row; the Sidebar's strip carries none of them. Built-in Markdown and Code candidates
+ * share a two-Pill mode group over the same `rendererId` choice, with a More menu for extra
+ * candidates; other candidate sets keep the viewer dropdown.
  *
  * A file address that names a directory is not a file at all: the tab hands
  * its place to the file browser, which shows that folder's contents.
@@ -25,7 +27,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   FileTypeIcon, IconNowrapFillRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
-  IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
+  IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Pill, Tooltip, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 // The `files` page type's parameters travel with an open of that kind.
@@ -42,7 +44,7 @@ import type { DocumentContent, DocumentScrollNavigation } from './contract/docum
 import { binaryDocumentPath, matchingDocumentPreviews } from './contract/registry.ts'
 import type { DocumentPreviewDefinition } from './contract/registry.ts'
 import { unviewableBinaryPath } from './contract/unviewable.ts'
-import { PLAIN_BODY_ID } from './contract/ids.ts'
+import { CODE_BODY_ID, MARKDOWN_BODY_ID, PLAIN_BODY_ID } from './contract/ids.ts'
 import { clearLineMark, loadedPages, lastLineLoaded, markLine, scrollToLine } from './lines.ts'
 import css from './TextPreview.module.css'
 
@@ -98,6 +100,11 @@ export function TextPreview({
     return fallback === undefined ? matched : [...matched, fallback]
   }, [definitions, file.path, unviewable])
   const selected = candidates.find(candidate => candidate.id === state?.rendererId) ?? candidates[0]
+  const markdownRenderer = candidates.find(candidate => candidate.id === MARKDOWN_BODY_ID)
+  const codeRenderer = candidates.find(candidate => candidate.id === CODE_BODY_ID)
+  const builtinModes = markdownRenderer === undefined || codeRenderer === undefined
+    ? undefined
+    : { read: markdownRenderer.id, source: codeRenderer.id }
   const mode = selected?.loading
   const contentRendererId = mode === 'renderer' ? selected?.id : undefined
   const current = (state?.mode ?? 'text-pages') === mode && state?.contentRendererId === contentRendererId ? state : undefined
@@ -226,6 +233,9 @@ export function TextPreview({
     setMenuOpen(false)
   }, [actions, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
+  const toggleViewerMenu = useCallback((): void => { setMenuOpen(value => !value) }, [])
+  const selectRead = useCallback((): void => { selectViewer(MARKDOWN_BODY_ID) }, [selectViewer])
+  const selectSource = useCallback((): void => { selectViewer(CODE_BODY_ID) }, [selectViewer])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
   // A link may name a directory, which the Host refuses to read as a file: the
   // tab hands its place to the file browser, which reveals that folder. When
@@ -317,6 +327,20 @@ export function TextPreview({
     if (!canRead || current?.loading || current?.eof) return
     loadPage(tab.id, file, next, signal, meta.value?.version)
   }
+  const viewerMenu = (anchor: ReactNode, className = ''): ReactNode => (
+    <Menu
+      className={className}
+      open={menuOpen}
+      anchor={anchor}
+      items={candidates.map(candidate => ({ id: candidate.id, label: candidate.title() }))}
+      selectedId={selected.id}
+      onSelect={selectViewer}
+      onClose={closeViewerMenu}
+      align="end"
+      portal
+      dense
+    />
+  )
   return (
     <PreviewFrame
       {...frame}
@@ -356,24 +380,43 @@ export function TextPreview({
         )}
       tools={(
         <>
-          {candidates.length > 1
-            && (
-              <Menu
-                open={menuOpen}
-                anchor={(
-                  <button type="button" className={clsx(css.tool, css.viewerTool)} aria-label={t('openWith')} title={selected.title()} data-document-viewer-menu onClick={() => { setMenuOpen(value => !value) }}>
-                    {selected.title()}
-                  </button>
-                )}
-                items={candidates.map(candidate => ({ id: candidate.id, label: candidate.title() }))}
-                selectedId={selected.id}
-                onSelect={selectViewer}
-                onClose={closeViewerMenu}
-                align="end"
-                portal
-                dense
-              />
-            )}
+          {builtinModes !== undefined ? (
+            <span className={css.modeControls}>
+              <span className={css.modeGroup} role="group" aria-label={t('viewer.modes')}>
+                <Pill
+                  active={selected.id === builtinModes.read}
+                  aria-pressed={selected.id === builtinModes.read}
+                  onClick={selectRead}
+                >
+                  {t('viewer.read')}
+                </Pill>
+                <Pill
+                  active={selected.id === builtinModes.source}
+                  aria-pressed={selected.id === builtinModes.source}
+                  onClick={selectSource}
+                >
+                  {t('viewer.source')}
+                </Pill>
+              </span>
+              {candidates.length > 2 && viewerMenu(
+                <Pill
+                  active={selected.id !== builtinModes.read && selected.id !== builtinModes.source}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  aria-label={t('viewer.more')}
+                  data-document-viewer-more
+                  onClick={toggleViewerMenu}
+                >
+                  {t('viewer.more')}
+                </Pill>,
+                css.modeMore,
+              )}
+            </span>
+          ) : candidates.length > 1 && viewerMenu(
+            <button type="button" className={clsx(css.tool, css.viewerTool)} aria-label={t('openWith')} title={selected.title()} data-document-viewer-menu onClick={toggleViewerMenu}>
+              {selected.title()}
+            </button>,
+          )}
           {selected.wrap === true && (
             // The tooltip names the action while the stable aria name and
             // `aria-pressed` expose the control and its current state.

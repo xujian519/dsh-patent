@@ -39,9 +39,9 @@
 - Viewer menu hidden: true
 - Worker: dsh-pdf
 - Continuous pages: 2
-- Zoom reveal: hidden -> bottom hover -> delayed hidden
+- Zoom reveal: hidden -> top hover -> delayed hidden
 - Zoom modes: fit width -> 100% -> 150% -> fit width
-- Paper layout: 12px page gaps and outer backdrop insets in both themes
+- Paper layout: 24px page gaps and 20px outer backdrop insets in both themes
 - Settled zoom redraws the page at device resolution
 - Horizontal overflow: false
 - Canvas fills: red -> blue -> blue

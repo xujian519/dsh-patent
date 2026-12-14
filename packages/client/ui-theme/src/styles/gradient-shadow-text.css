@@ -90,6 +90,57 @@ body {
   --dsw-font-markdown-h4-font-size: var(--dsh-content-font-size, 14px);
   --dsw-font-markdown-h4-font-style: normal;
 
+  /* Document reading typography: a 16px base outside the chat ladder, shifted
+     by the same content-size delta so the font-size setting still applies. */
+  --dsw-font-markdown-doc-h1: 700 calc(24px + var(--dsh-content-font-delta)) / calc(34px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-h1-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-h1-font-weight: 700;
+  --dsw-font-markdown-doc-h1-line-height: calc(34px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h1-font-size: calc(24px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h1-font-style: normal;
+
+  --dsw-font-markdown-doc-h2: 700 calc(20px + var(--dsh-content-font-delta)) / calc(30px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-h2-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-h2-font-weight: 700;
+  --dsw-font-markdown-doc-h2-line-height: calc(30px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h2-font-size: calc(20px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h2-font-style: normal;
+
+  --dsw-font-markdown-doc-h3: 600 calc(18px + var(--dsh-content-font-delta)) / calc(28px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-h3-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-h3-font-weight: 600;
+  --dsw-font-markdown-doc-h3-line-height: calc(28px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h3-font-size: calc(18px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h3-font-style: normal;
+
+  --dsw-font-markdown-doc-h4: 600 calc(16px + var(--dsh-content-font-delta)) / calc(26px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-h4-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-h4-font-weight: 600;
+  --dsw-font-markdown-doc-h4-line-height: calc(26px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h4-font-size: calc(16px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h4-font-style: normal;
+
+  --dsw-font-markdown-doc-h5: 600 calc(16px + var(--dsh-content-font-delta)) / calc(26px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-h5-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-h5-font-weight: 600;
+  --dsw-font-markdown-doc-h5-line-height: calc(26px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h5-font-size: calc(16px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h5-font-style: normal;
+
+  --dsw-font-markdown-doc-h6: 600 calc(16px + var(--dsh-content-font-delta)) / calc(26px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-h6-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-h6-font-weight: 600;
+  --dsw-font-markdown-doc-h6-line-height: calc(26px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h6-font-size: calc(16px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-h6-font-style: normal;
+
+  --dsw-font-markdown-doc-base: 400 calc(16px + var(--dsh-content-font-delta)) / calc(28px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-doc-base-font-family: var(--dsw-font-family);
+  --dsw-font-markdown-doc-base-font-weight: 400;
+  --dsw-font-markdown-doc-base-line-height: calc(28px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-base-font-size: calc(16px + var(--dsh-content-font-delta));
+  --dsw-font-markdown-doc-base-font-style: normal;
+
   --dsw-font-markdown-base: var(--dsh-content-font-size, 14px) / calc(24px + var(--dsh-content-font-delta)) var(--dsw-font-family);
   --dsw-font-markdown-base-font-family: var(--dsw-font-family);
   --dsw-font-markdown-base-font-weight: 400;

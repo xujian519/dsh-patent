@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 /** PDF controls and stale-completion guards with real tab view state and controlled document loads. */
 import { useMemo, useSyncExternalStore } from 'react'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -22,14 +25,18 @@ import { LoadingIndicator } from '../src/client/LoadingIndicator.tsx'
 import { PdfWorkerFailure } from '../src/client/pdf/errors.ts'
 import { ZoomViewport, zoomSurfaceClass } from '../src/client/zoom/ZoomViewport.tsx'
 
+const pdfCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/client/pdf/PdfBody.module.css'), 'utf8')
+
 const loads: Array<{
   deferred: ReturnType<typeof Promise.withResolvers<PdfDocument>>
   dispose: ReturnType<typeof vi.fn>
 }> = []
+let viewportWidth = 140
 
 beforeEach(() => {
-  // Keep the 100px fixture pages at actual size inside the document gutters.
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(124)
+  // A 140px viewport leaves 100px for the 100px fixture pages after the 20px gutters.
+  viewportWidth = 140
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => viewportWidth)
   const context: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage: () => {} }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
   loads.length = 0
@@ -454,5 +461,47 @@ describe('PDF body', () => {
     await act(async () => { h.instance.actions.zoom(h.tabId, { kind: 'fixed', scale: 2 }) })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(canvas.width).toBe(200)
+  })
+
+  it('uses one shared 20px page inset for body padding and fit-width', async () => {
+    viewportWidth = 124
+    const h = harness()
+    const view = render(<h.View />)
+    await act(async () => { loads[0]!.deferred.resolve(documentOf(2)) })
+    const body = view.container.querySelector('[data-pdf-preview]') as HTMLElement
+    expect(body.style.getPropertyValue('--pdf-body-padding')).toBe('20px')
+    expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('84%')
+    expect(view.container.querySelectorAll('[data-pdf-page-wider]')).toHaveLength(0)
+    expect(view.container.querySelector('[data-document-zoom-controls]')?.getAttribute('data-document-zoom-placement')).toBe('top-end')
+  })
+
+  it('keeps the first-page fit scale and marks wider pages for horizontal overflow', async () => {
+    viewportWidth = 124
+    engine.render.mockImplementation(async (_document, page, canvas, _signal, ratio) => {
+      const width = page === 2 ? 200 : 100
+      canvas.width = canvas.height = width * ratio
+      return { width, height: 100 }
+    })
+    const h = harness()
+    const view = render(<h.View />)
+    await act(async () => { loads[0]!.deferred.resolve(documentOf(3)) })
+    expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('84%')
+    const surfaces = [...view.container.querySelectorAll<HTMLElement>('[data-document-zoom-surface]')]
+    expect(surfaces).toHaveLength(3)
+    expect(surfaces[0]!.hasAttribute('data-pdf-page-wider')).toBe(false)
+    expect(surfaces[1]!.hasAttribute('data-pdf-page-wider')).toBe(true)
+    expect(surfaces[2]!.hasAttribute('data-pdf-page-wider')).toBe(false)
+    expect(surfaces[0]!.style.getPropertyValue('--document-zoom-width')).toBe('100px')
+    expect(surfaces[1]!.style.getPropertyValue('--document-zoom-width')).toBe('200px')
+  })
+
+  it('styles the page stage with rounded surfaces and an overflow rule for wider pages', () => {
+    expect(pdfCss).toMatch(/gap:\s*24px/)
+    expect(pdfCss).toMatch(/padding:\s*var\(--pdf-body-padding\)/)
+    expect(pdfCss).toMatch(/\.placeholder\s*\{[^}]*border-radius:\s*var\(--dsw-radius-md\)/s)
+    expect(pdfCss).toMatch(/\.surface\s*\{[^}]*border-radius:\s*var\(--dsw-radius-md\)/s)
+    expect(pdfCss).not.toMatch(/\.surface\s*\{[^}]*overflow:\s*clip/s)
+    expect(pdfCss).toContain(':global([data-document-zoom-mode="fit-width"]) .page .surface[data-pdf-page-wider]')
+    expect(pdfCss).toMatch(/width:\s*calc\(var\(--document-zoom-width\) \* var\(--document-zoom\)\);/)
   })
 })

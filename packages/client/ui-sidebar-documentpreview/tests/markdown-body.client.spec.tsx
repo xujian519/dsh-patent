@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 /** Markdown preview uses one accumulated document across page arrivals and EOF. */
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { MarkdownBody, type MarkdownBodyProps } from '../src/client/markdown/MarkdownBody.tsx'
 import { en, zh } from '../src/client/markdown/locales.ts'
 import type { DocumentContent } from '../src/client/contract/document.ts'
+import bodyCss from '../src/client/markdown/MarkdownBody.module.css'
+import markdownCss from '../../ui-primitives/src/client/markdown/MarkdownText.module.css'
+
+const bodyCssText = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/client/markdown/MarkdownBody.module.css'), 'utf8')
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -189,5 +196,22 @@ describe('MarkdownBody', () => {
     expect(view.container.querySelector('[data-document-markdown]')?.textContent).toBe('')
     view.rerender(<MarkdownBody {...props({ kind: 'bytes', data: new TextEncoder().encode('text') })} />)
     expect(view.container.childElementCount).toBe(0)
+  })
+
+  it('renders the Markdown body as the document reading variant inside the reading column', () => {
+    const view = render(<MarkdownBody {...props(content(['# Notes\n\nBody.'], true))} />)
+    const column = view.container.querySelector('[data-document-markdown]')
+    expect(column?.classList.contains(bodyCss.document ?? '')).toBe(true)
+    const markdown = column?.lastElementChild
+    expect(markdown?.classList.contains(markdownCss.markdown ?? '')).toBe(true)
+    expect(markdown?.classList.contains(markdownCss.document ?? '')).toBe(true)
+    expect(view.getByRole('heading', { name: 'Notes' })).toBeDefined()
+  })
+
+  it('sizes the reading column from the document font so the measured line stays 50em', () => {
+    const rule = /\.document\s*\{([^}]*)\}/s.exec(bodyCssText)?.[1] ?? ''
+    expect(rule).toContain('font-size: var(--dsw-font-markdown-doc-base-font-size);')
+    expect(rule).toMatch(/width:\s*min\(100%,\s*calc\(50em \+ 80px\)\);/)
+    expect(rule).not.toContain('880px')
   })
 })

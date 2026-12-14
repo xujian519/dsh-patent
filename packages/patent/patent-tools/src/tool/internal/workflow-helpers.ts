@@ -680,15 +680,26 @@ function withProductEvidence(chartTargets: string, input: string): string {
     return chartTargets
   }
   if (!Array.isArray(parsed)) return chartTargets
+  const rawEntries: unknown[] = parsed
+  const entries: unknown[] = []
   let attached = false
-  const entries = parsed.map((entry) => {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry
+  for (const entry of rawEntries) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      entries.push(entry)
+      continue
+    }
     const record = entry as Record<string, unknown>
-    if (record.kind !== 'product' && record.kind !== 'accused-product') return entry
-    if (record.source_path !== undefined || record.sourcePath !== undefined || record.text !== undefined) return entry
+    if (record.kind !== 'product' && record.kind !== 'accused-product') {
+      entries.push(entry)
+      continue
+    }
+    if (record.source_path !== undefined || record.sourcePath !== undefined || record.text !== undefined) {
+      entries.push(entry)
+      continue
+    }
     attached = true
-    return { ...record, text: input }
-  })
+    entries.push({ ...record, text: input })
+  }
   return attached ? JSON.stringify(entries) : chartTargets
 }
 

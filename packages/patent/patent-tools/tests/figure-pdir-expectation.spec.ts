@@ -15,6 +15,7 @@ import type {
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   caseSemanticDigest,
+  caseSourceDigest,
   compilePdir,
   figureSourceDigest,
   figureTypeRef,
@@ -404,6 +405,41 @@ describe('期望清单摘要', () => {
     const duplicateFigure = duplicate.figures[0]
     if (duplicateFigure === undefined) throw new Error('测试夹具缺少图节点')
     expect(figureSourceDigest(duplicate, duplicateFigure)).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('sorts and deduplicates the case source references', () => {
+    const semantic = compilePdir({
+      caseId: CASE_ID,
+      applicationType: 'invention',
+      figures: [{
+        figureId: 'fig-appearance' as FigureId,
+        figureNumber: 1,
+        typeId: 'appearance_view',
+        input: {
+          figure_type: 'appearance_view',
+          appearance_views: {
+            views: [
+              { name: '主视图', body: '<rect width="4" height="3"/>', width_mm: 4, height_mm: 3 },
+            ],
+          },
+        },
+      }],
+    })
+    const sources: SourceContentRef[] = [
+      { ref: 'b/说明.md', sha256: 'b'.repeat(64), mediaType: 'text/plain' },
+      { ref: 'a/交底书.md', sha256: 'a'.repeat(64), mediaType: 'text/plain' },
+    ]
+    const withSources = (list: readonly SourceContentRef[]): PdirSemantic => ({
+      ...semantic,
+      document: { ...semantic.document, sources: list },
+    })
+    const ordered = caseSourceDigest(withSources(sources))
+    // 清单顺序不进入摘要：反序必须得到同一个值。
+    expect(caseSourceDigest(withSources([...sources].reverse()))).toBe(ordered)
+    // 同一引用重复出现必须去重：结果与单份清单一致。
+    expect(caseSourceDigest(withSources([...sources, ...sources]))).toBe(ordered)
+    // 改动任一引用的摘要必须改变结果，证明上面的相等不是恒真。
+    expect(caseSourceDigest(withSources([{ ...sources[0]!, sha256: 'c'.repeat(64) }, sources[1]!]))).not.toBe(ordered)
   })
 
   it('rejects conflicting source references on the same figure', () => {

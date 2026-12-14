@@ -346,7 +346,7 @@
 |---|---|---|---|
 | Wave 1 | 26 项 | 26 项（#1107、#1109；W1-25 于 2026-12-12 复核闭合） | — |
 | Wave 2 | 34 项 | 34 项（#1110；W2-33 由事件类型提交补齐；W2-34 接受原样嵌入；XP-008/012/013 已修；XP-011 于 2026-12-14 落地） | — |
-| Wave 3 | 22 项 | 21 项（#1113；W3-22 由 `patent-oa-approval` 快照补齐） | W3-21 前提消失 |
+| Wave 3 | 22 项 | 22 项（#1113；W3-22 由 `patent-oa-approval` 快照补齐；W3-21 前提消失，2026-12-14 销号） | — |
 | Wave 4 | P2 480 条 | 具名批次至第二十三批；S3-13 已落地；S3-02/S5-03 随 #1143 落地 | #1143 已合并；未具名 P2 未立项 |
 
 ### Wave 1 —— 安全 / 法律结论 / 门禁 fail-open / 数据丢失 / 审计
@@ -443,7 +443,7 @@
 | W3-18 | W5-U4-04 | patent-tools | S | 全链成功/回退的 checkedSvgs 语义无断言 |
 | W3-19 | W5-U5-01 | patent-tools | S | 跨图恢复零用例 |
 | W3-20 | W5-U7-01 | patent-tools | S | patents: [] 参数校验冒充 PDF 通道已接线 |
-| W3-21 | W6-S12-02 | snapshots | M | 「暂停记录不被 recap 覆盖」在语料里零落点 |
+| W3-21 | W6-S12-02 | snapshots | M | 「暂停记录不被 recap 覆盖」在语料里零落点；前提消失（W1-19 裁决 recap 拒绝含审批门的 manifest，暂停记录与 recap 不再共存），2026-12-14 销号 |
 | W3-22 | W6-S12-03 | snapshots | M | 审批门只钉「开关关闭」一侧，出厂配置零覆盖 |
 
 ### 跨包线索（XP）的 Wave 归属
@@ -456,7 +456,7 @@
 | XP-001、XP-003、XP-004、XP-014 | 已修（Wave 4 收敛，见下节「Wave 4 进度」） |
 | XP-002 | Wave 4（仍开放） |
 | XP-005 | 维持现状（既有裁定） |
-| XP-006、XP-007 | 域外交接（覆盖率与 doc-sync 的既有红项） |
+| XP-006、XP-007 | 已闭合（2026-12-14 复核；见跨包线索表的关闭记录） |
 
 ### Wave 4 进度
 
@@ -487,8 +487,8 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | XP-003 | patent-fees ↔ patent-deadline | "已超期月数"口径两边各算，只有部分断言 | fixed（#1137） |
 | XP-004 | methodology ↔ patent-core | `TrizSeparationView` 两个权威；signals 可变性预期不一致 | fixed（#1136） |
 | XP-005 | writing-patterns ↔ patent-deadline | `asset-location.ts` 逐字同构（既有审阅已决定维持现状） | 已知 |
-| XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | open |
-| XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | open |
+| XP-006 | 全域 | 覆盖率门禁当前为红（域外 5 个失败文件），专利覆盖率需分片判定 | closed（2026-12-14：PR #1185、#1186 的 coverage 车道通过；旧的 5 个失败是负载型 5s 超时，单独运行通过） |
+| XP-007 | 全域 | 5 个 doc-sync 门既有失败（非专利域） | closed（2026-12-12 复核 doc-sync 54/54 通过；2026-12-14 PR #1185、#1186 的 docs 车道通过） |
 | XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | fixed（预算移入 `patent-core`，槽位配额改为推导） |
 | XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | fixed（W1-03） |
 | XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |

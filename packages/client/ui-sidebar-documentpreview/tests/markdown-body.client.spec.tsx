@@ -6,6 +6,8 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { MarkdownBody, type MarkdownBodyProps } from '../src/client/markdown/MarkdownBody.tsx'
 import { en, zh } from '../src/client/markdown/locales.ts'
 import type { DocumentContent } from '../src/client/contract/document.ts'
+import bodyCss from '../src/client/markdown/MarkdownBody.module.css'
+import markdownCss from '../../ui-primitives/src/client/markdown/MarkdownText.module.css'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -189,5 +191,15 @@ describe('MarkdownBody', () => {
     expect(view.container.querySelector('[data-document-markdown]')?.textContent).toBe('')
     view.rerender(<MarkdownBody {...props({ kind: 'bytes', data: new TextEncoder().encode('text') })} />)
     expect(view.container.childElementCount).toBe(0)
+  })
+
+  it('renders the Markdown body as the document reading variant inside the reading column', () => {
+    const view = render(<MarkdownBody {...props(content(['# Notes\n\nBody.'], true))} />)
+    const column = view.container.querySelector('[data-document-markdown]')
+    expect(column?.classList.contains(bodyCss.document ?? '')).toBe(true)
+    const markdown = column?.lastElementChild
+    expect(markdown?.classList.contains(markdownCss.markdown ?? '')).toBe(true)
+    expect(markdown?.classList.contains(markdownCss.document ?? '')).toBe(true)
+    expect(view.getByRole('heading', { name: 'Notes' })).toBeDefined()
   })
 })

@@ -21,6 +21,10 @@
   pointer-events: none;
 }
 
+.revealZoneTop {
+  inset: 0 0 auto;
+}
+
 .frame[data-document-zoom-mode="fit-width"] .surface {
   width: min(var(--document-zoom-width), 100%);
 }

@@ -1,7 +1,11 @@
-/* The owner supplies scrolling; Markdown uses prose whitespace inside its source-oriented container. */
+/* The owner supplies scrolling; this container is the document's single
+   centered reading column, shared by the frontmatter and the Markdown body. */
 .document {
+  box-sizing: border-box;
+  width: min(100%, 880px);
   min-width: 0;
-  padding: 10px 12px;
+  margin-inline: auto;
+  padding: 32px clamp(16px, 5%, 40px) 96px;
   font-family: var(--dsw-font, inherit);
   white-space: normal;
 }

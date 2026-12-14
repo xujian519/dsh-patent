@@ -1,4 +1,5 @@
 /** Shared zoom viewport, gesture handling, anchoring, and fit-width measurement. */
+import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent,
   type ReactNode, type RefCallback } from 'react'
 import { DOCUMENT_ZOOM, ZoomControls, type ZoomControlsHandle } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -37,7 +38,10 @@ export function fitWidthZoom(viewportWidth: number, intrinsicWidth: number | und
 export interface ZoomViewportProps {
   readonly preference: ZoomPreference
   readonly intrinsicWidth: number | undefined
+  /** Horizontal gutter reserved when computing fit-width; the owning renderer's left and right padding combined. */
   readonly horizontalInset?: number
+  /** Floating toolbar placement; defaults to `bottom-center`. `top-end` also reveals from the top 72px. */
+  readonly placement?: 'bottom-center' | 'top-end' | undefined
   readonly labels: ZoomLabels
   readonly signal: AbortSignal
   readonly scrollportRef: RefCallback<HTMLElement>
@@ -57,6 +61,7 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
   const [controlsVisible, setControlsVisible] = useState(false)
   const fitZoom = fitWidthZoom(viewportWidth, props.intrinsicWidth, props.horizontalInset)
   const zoom = props.preference.kind === 'fit-width' ? fitZoom : props.preference.scale
+  const topEnd = props.placement === 'top-end'
   const zoomRef = useRef(zoom)
   const modeRef = useRef(props.preference.kind)
   const frame = useRef<HTMLElement | null>(null)
@@ -88,12 +93,14 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
     else scheduleControlsHide()
   }, [scheduleControlsHide, showControls])
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
-    const inRevealZone = event.pointerType === 'mouse'
-      && event.clientY >= event.currentTarget.getBoundingClientRect().bottom - CONTROLS_REVEAL_HEIGHT_PX
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const inRevealZone = event.pointerType === 'mouse' && (topEnd
+      ? event.clientY <= bounds.top + CONTROLS_REVEAL_HEIGHT_PX
+      : event.clientY >= bounds.bottom - CONTROLS_REVEAL_HEIGHT_PX)
     pointerInRevealZone.current = inRevealZone
     if (inRevealZone) showControls()
     else scheduleControlsHide()
-  }, [scheduleControlsHide, showControls])
+  }, [scheduleControlsHide, showControls, topEnd])
   const handlePointerLeave = useCallback((): void => {
     pointerInRevealZone.current = false
     scheduleControlsHide()
@@ -200,14 +207,15 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
   }, [clearControlsHide, props.onPreference, props.signal, scheduleControlsHide, showControls, showZoom])
 
   return <section ref={attachFrame} className={css.frame} data-document-zoom-frame
-    data-document-zoom-mode={modeRef.current} style={{ '--document-zoom': zoomRef.current,
+    data-document-zoom-mode={modeRef.current} data-document-zoom-placement={topEnd ? 'top-end' : undefined}
+    style={{ '--document-zoom': zoomRef.current,
       '--document-zoom-reveal-height': `${String(CONTROLS_REVEAL_HEIGHT_PX)}px` } as CSSProperties}
     onPointerMove={handlePointerMove} onPointerLeave={handlePointerLeave}>
     <div ref={attachScrollport} className={css.scrollport} data-document-zoom-scrollport>{props.children}</div>
-    <div className={css.revealZone} data-document-zoom-reveal-zone aria-hidden="true" />
+    <div className={clsx(css.revealZone, topEnd && css.revealZoneTop)} data-document-zoom-reveal-zone aria-hidden="true" />
     {props.intrinsicWidth !== undefined && <ZoomControls ref={controls} zoom={zoomRef.current}
       fit={{ label: props.labels.fitWidth, selected: modeRef.current === 'fit-width', onSelect: fitWidth }}
-      labels={props.labels} visible={controlsVisible} onZoom={setZoom} onActiveChange={handleControlsActive} />}
+      placement={props.placement} labels={props.labels} visible={controlsVisible} onZoom={setZoom} onActiveChange={handleControlsActive} />}
   </section>
 }
 

@@ -37,6 +37,8 @@ type LoadState =
 
 const DEFAULT_PDF_VIEW: PdfView = { page: 1 }
 const FIT_WIDTH: ZoomPreference = { kind: 'fit-width' }
+/** Page inset shared by the PDF body padding and fit-width measurement. */
+const PDF_BODY_PADDING_PX = 20
 /**
  * Present a PDF with tab-local viewing preferences and component-owned rendering resources.
  * @param props - complete bytes, framework-owned tab/store/locale seats, and main-bundle loading content.
@@ -90,26 +92,29 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
       <Button size="sm" onClick={retry}>{t('retry')}</Button>
     </div>
   }
-  const pages = <section className={css.body} data-pdf-preview>
+  const pages = <section className={css.body} data-pdf-preview
+    style={{ '--pdf-body-padding': `${PDF_BODY_PADDING_PX}px` } as CSSProperties}>
     {Array.from({ length: load.document.numPages }, (_, index) => (
       <PdfPage key={index} document={load.document} page={index + 1}
         requested={index === 0 || view.page === index + 1} onVisible={pageVisible} signal={tab.signal}
-        onWidth={index === 0 ? setPageWidth : undefined} zoom={renderZoom} zoomSurfaceClass={zoomSurfaceClass} t={t} />
+        onWidth={index === 0 ? setPageWidth : undefined} firstPageWidth={pageWidth}
+        zoom={renderZoom} zoomSurfaceClass={zoomSurfaceClass} t={t} />
     ))}
   </section>
-  return <ZoomViewport preference={preference} intrinsicWidth={pageWidth} horizontalInset={24} labels={labels}
+  return <ZoomViewport preference={preference} intrinsicWidth={pageWidth} horizontalInset={PDF_BODY_PADDING_PX * 2} placement="top-end" labels={labels}
     signal={tab.signal} scrollportRef={props.scrollportRef} onPreference={setPreference} onRenderZoom={setRenderZoom}>
     {pages}
   </ZoomViewport>
 }
 
-function PdfPage({ document, page, requested: initiallyRequested, onVisible, signal, onWidth, zoom, zoomSurfaceClass, t }: {
+function PdfPage({ document, page, requested: initiallyRequested, onVisible, signal, onWidth, firstPageWidth, zoom, zoomSurfaceClass, t }: {
   readonly document: PdfDocument
   readonly page: number
   readonly requested: boolean
   readonly onVisible: (page: number) => void
   readonly signal: AbortSignal
   readonly onWidth: ((width: number) => void) | undefined
+  readonly firstPageWidth: number | undefined
   readonly zoom: number
   readonly zoomSurfaceClass: string
 } & PropsLocale<'sidebarPdf'>): ReactNode {
@@ -191,6 +196,9 @@ function PdfPage({ document, page, requested: initiallyRequested, onVisible, sig
     }).catch((error: unknown) => { if (!renderSignal.aborted) setFailure({ error }) })
     return () => { lifetime.abort(); newText?.cancel() }
   }, [document, page, requested, visible, zoom, signal, attempt, onWidth])
+  // Wider pages keep the first page's unified fit scale and scroll horizontally
+  // instead of being clamped to the reading column.
+  const wider = width !== undefined && firstPageWidth !== undefined && width > firstPageWidth
   return <div ref={host} className={css.page} data-pdf-page={page}>
     {failure === undefined && state !== 'ready' && (requested
       ? <div className={css.placeholder} role="status" aria-label={t('rendering')} />
@@ -200,6 +208,7 @@ function PdfPage({ document, page, requested: initiallyRequested, onVisible, sig
       <Button size="sm" onClick={retry}>{t('retry')}</Button>
     </div>}
     <div className={`${css.surface} ${zoomSurfaceClass}`} data-document-zoom-surface
+      data-pdf-page-wider={wider ? '' : undefined}
       style={{ '--document-zoom-width': `${width ?? 0}px` } as CSSProperties}
       hidden={state !== 'ready'}>
       <canvas ref={canvas} className={css.canvas} role="img" aria-label={t('pageImage', { page })} />

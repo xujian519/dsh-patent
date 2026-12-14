@@ -12,13 +12,11 @@
   gap: 2px;
   box-sizing: border-box;
   padding: 4px 6px;
-  /* TODO: replace this border and the literal shadow with `border: 0` and `--dsw-elevation-panel`
-   * (docs/web-styling.md#component-rules), with visual review of the document preview. */
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  border: 0;
   border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
-  box-shadow: 0 8px 24px light-dark(#0000001a, #00000060), 0 2px 5px light-dark(#00000009, #00000035);
+  box-shadow: var(--dsw-elevation-panel);
   font-size: 12px;
   line-height: 18px;
   opacity: 0;
@@ -35,6 +33,18 @@
   transition: opacity 140ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.panel.topEnd {
+  inset-block-start: 14px;
+  inset-inline-end: 14px;
+  inset-inline-start: auto;
+  bottom: auto;
+  transform: translateY(-16px) scale(0.98);
+}
+
+.panel.topEnd.visible {
+  transform: translateY(0) scale(1);
+}
+
 .controlAnchor { display: flex; }
 .zoomButton { width: 28px; padding: 0; flex: none; }
 .percent { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 58px; padding-inline: 6px; font-variant-numeric: tabular-nums; }
@@ -45,6 +55,10 @@
     opacity: 1;
     pointer-events: auto;
     transform: translate(-50%, 0) scale(1);
+  }
+
+  .panel.topEnd {
+    transform: translateY(0) scale(1);
   }
 }
 

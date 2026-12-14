@@ -82,6 +82,7 @@ describe('ImageBody', () => {
     Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 10 })
     fireEvent.load(image)
     expect(screen.getByRole('toolbar', { name: 'Zoom controls' })).toBeTruthy()
+    expect(screen.getByRole('toolbar', { name: 'Zoom controls' }).hasAttribute('data-document-zoom-placement')).toBe(false)
     view.unmount()
     expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:https://preview.invalid/1')
   })

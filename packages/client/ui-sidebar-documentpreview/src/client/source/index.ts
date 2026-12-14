@@ -5,14 +5,12 @@ import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '../index.ts'
+import { CODE_BODY_ID } from '../contract/ids.ts'
 import { SourceBody } from './SourceBody.tsx'
 import type { FindShortcut, SourceInjected } from './SourceBody.tsx'
 import { SettingsRow } from './SettingsRow.tsx'
 import type { NewFilePreviewSettings, SettingsRowInjected } from './SettingsRow.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
-
-/** The builtin Code renderer whose keyed body this module shadows; registered by `../code/index.ts`. */
-const CODE_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
 const NS = 'sidebarSourcePreview'
 /** Host entry whose `newFilePreview` field the settings switch edits. */
 const SETTINGS_ENTRY = 'ui-sidebar-documentpreview'

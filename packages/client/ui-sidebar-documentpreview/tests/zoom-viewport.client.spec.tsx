@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 /** Shared zoom fitting follows pane size until the reader selects a fixed scale. */
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { useState, type CSSProperties } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { fitWidthZoom, ZoomViewport, zoomSurfaceClass } from '../src/client/zoom/ZoomViewport.tsx'
 import { FIT_WIDTH, type ZoomPreference } from '../src/client/zoom/types.ts'
+
+const viewportCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/client/zoom/ZoomViewport.module.css'), 'utf8')
 
 let width = 500
 let resize: ResizeObserverCallback | undefined
@@ -205,4 +210,44 @@ it('reveals from the bottom zone and delays hiding while controls stay active', 
   expect(controls.hasAttribute('data-document-zoom-visible')).toBe(false)
   view.unmount()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('reveals top-end controls from the top zone and keeps interaction active', async () => {
+  vi.useFakeTimers()
+  const view = render(<ZoomViewport preference={FIT_WIDTH} intrinsicWidth={400} placement="top-end"
+    labels={{ controls: 'Zoom controls', menu: 'Choose zoom', out: 'Zoom out', into: 'Zoom in',
+      fitWidth: 'Fit width', value: percent => `${String(percent)}%` }} signal={new AbortController().signal}
+    scrollportRef={() => {}} onPreference={() => {}}>
+    <div className={zoomSurfaceClass} style={{ '--document-zoom-width': '400px' } as CSSProperties} />
+  </ZoomViewport>)
+  const frame = view.container.querySelector('[data-document-zoom-frame]') as HTMLElement
+  const controls = view.container.querySelector('[data-document-zoom-controls]') as HTMLElement
+  frame.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 500, bottom: 400,
+    width: 500, height: 400, toJSON: () => ({}) })
+  expect(frame.getAttribute('data-document-zoom-placement')).toBe('top-end')
+  expect(controls.getAttribute('data-document-zoom-placement')).toBe('top-end')
+  expect(controls.hasAttribute('data-document-zoom-visible')).toBe(false)
+
+  fireEvent.pointerMove(frame, { pointerType: 'mouse', clientY: 350 })
+  expect(controls.hasAttribute('data-document-zoom-visible')).toBe(false)
+  fireEvent.pointerMove(frame, { pointerType: 'mouse', clientY: 20 })
+  expect(controls.getAttribute('data-document-zoom-visible')).toBe('true')
+  fireEvent.pointerMove(frame, { pointerType: 'mouse', clientY: 200 })
+  await act(async () => { await vi.advanceTimersByTimeAsync(420) })
+  expect(controls.hasAttribute('data-document-zoom-visible')).toBe(false)
+
+  fireEvent.pointerMove(frame, { pointerType: 'mouse', clientY: 20 })
+  fireEvent.pointerEnter(controls)
+  fireEvent.pointerMove(frame, { pointerType: 'mouse', clientY: 200 })
+  await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+  expect(controls.getAttribute('data-document-zoom-visible')).toBe('true')
+  fireEvent.pointerLeave(controls)
+  await act(async () => { await vi.advanceTimersByTimeAsync(420) })
+  expect(controls.hasAttribute('data-document-zoom-visible')).toBe(false)
+  view.unmount()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('moves the reveal-zone stylesheet region to the top for top-end placement', () => {
+  expect(viewportCss).toMatch(/\.revealZoneTop\s*\{\s*inset:\s*0 0 auto;/s)
 })

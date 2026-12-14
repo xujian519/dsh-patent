@@ -7,10 +7,11 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { CODE_HIGHLIGHT_EXTENSIONS } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { apply } from '../src/client/code/index.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
+import { CODE_BODY_ID } from '../src/client/contract/ids.ts'
 import { DocumentPreviewRegistry } from '../src/client/contract/registry.ts'
 import { documentTabInfoFactory } from '../src/client/contract/document.ts'
 
-const ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
+const ID = CODE_BODY_ID
 const SLOT = 'sidebar.right.tab.document'
 const plugin = { inject: ['slots', 'locale', 'documentPreviews'], apply }
 let runtime: SlotTestRuntime | undefined

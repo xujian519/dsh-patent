@@ -54,12 +54,16 @@ export class PatchedArtifactError extends Error {
  * 构造补丁后的新 artifact（影子或待审批版本）。
  * @param input - 原 artifact、补丁后的 PDIR、PDIR-G 与交付链哈希。
  * @returns 带新 `artifactDigest` 与新 `artifactRef` 的 v2 artifact。
- * @throws PatchedArtifactError PDIR-G 摘要不符、PDIR 身份漂移或旧语义确认未清除时。
- * @throws FigureArtifactError 摘要链校验不通过时。
+ * @throws PatchedArtifactError PDIR-G 摘要不符、PDIR 案件或源图与源 artifact 不一致，
+ * 或 `supportingEvidence` 不包含交付 SVG 摘要时。
+ * @throws FigureArtifactError 摘要链校验不通过、语义确认已过期或源图缺失时。
  */
 export function buildPatchedDrawingArtifact(input: PatchedArtifactInput): DrawingArtifact {
   if (input.pdir.document.caseId !== input.source.caseId) {
     throw new PatchedArtifactError('补丁后的 PDIR 案件与源 artifact 不一致')
+  }
+  if (!input.pdir.figures.some(figure => figure.id === input.source.figureId)) {
+    throw new PatchedArtifactError(`补丁后的 PDIR 缺少源 artifact 的图 ${input.source.figureId}`)
   }
   if (sha256Hex(input.geometryText) !== input.geometryContent.sha256) {
     throw new PatchedArtifactError('geometryContent.sha256 与补丁后 PDIR-G 正文不符')
@@ -93,6 +97,7 @@ export function buildPatchedDrawingArtifact(input: PatchedArtifactInput): Drawin
  * @param input - 补丁后 artifact 输入。
  * @param request - 可信审批提供方、案件目录与 receipt 引用。
  * @returns 非影子 v2 artifact。
+ * @throws SemanticApprovalError 审批引用格式错误、已有语义确认冲突或提供方回传引用不一致时。
  * @throws FigureCapabilityError 审批不可读、签发方不可信或结论为拒绝时。
  * @throws FigureArtifactError 摘要链校验不通过时。
  */

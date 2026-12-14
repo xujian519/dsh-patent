@@ -36,18 +36,30 @@ describe('annotation coordinates', () => {
   it('round-trips pixels and millimeters with zoom and pan', () => {
     const coordinates = space({ zoom: 2, panPx: { x: 100, y: 50 } })
     const pixel = { x: 333, y: 222 }
+    const user = pxToUserUnit(coordinates, pixel)
+    // fit = 20 px/单位，originPx = (100, 50)；zoom 与 pan 后的绝对落点不是纯往返恒等式。
+    expect(user.x).toBeCloseTo(11.65, 9)
+    expect(user.y).toBeCloseTo(8.6, 9)
     const mm = pxToMm(coordinates, pixel)
+    expect(mm.xMm).toBeCloseTo(23.3, 9)
+    expect(mm.yMm).toBeCloseTo(17.2, 9)
     const back = mmToPx(coordinates, mm)
     expect(back.x).toBeCloseTo(pixel.x, 9)
     expect(back.y).toBeCloseTo(pixel.y, 9)
-    const user = pxToUserUnit(coordinates, pixel)
     expect(userUnitToPx(coordinates, user).x).toBeCloseTo(pixel.x, 9)
   })
 
-  it('round-trips with a quarter turn', () => {
+  it('round-trips with a quarter turn and follows the clockwise direction', () => {
     const coordinates = space({ rotationDeg: 90 })
     const pixel = { x: 700, y: 120 }
-    const back = mmToPx(coordinates, pxToMm(coordinates, pixel))
+    // 顺时针 90° 的逆变换绕中心 (500, 250) 转 -90°：偏移 (200, -130) 落到 (370, 50)。
+    const user = pxToUserUnit(coordinates, pixel)
+    expect(user.x).toBeCloseTo(37, 9)
+    expect(user.y).toBeCloseTo(5, 9)
+    const mm = pxToMm(coordinates, pixel)
+    expect(mm.xMm).toBeCloseTo(74, 9)
+    expect(mm.yMm).toBeCloseTo(10, 9)
+    const back = mmToPx(coordinates, mm)
     expect(back.x).toBeCloseTo(pixel.x, 9)
     expect(back.y).toBeCloseTo(pixel.y, 9)
   })

@@ -316,6 +316,56 @@ describe('annotation bridge', () => {
     assertAnnotationPatch(patch, artifact, geometry)
   })
 
+  it('renders a position hint end to end and clears an old anchorId', () => {
+    const style = styleFor()
+    const base = buildPdir()
+    const pdir: PdirSemantic = {
+      ...base,
+      figures: [{
+        ...base.figures[0]!,
+        annotations: [{
+          ...base.figures[0]!.annotations[0]!,
+          target: { kind: 'component', viewId: VIEW, componentId: COMPONENT, anchorId: 'anchor:1' as AnchorId },
+        }],
+      }],
+    }
+    const artifact = buildArtifact(style, pdir)
+    const geometry = buildGeometry()
+    const patch = bridgeAnnotationHints({
+      artifact,
+      geometry,
+      hints: [{ markId: 'p', svgSha256: hex('a'), annotationId: ANNOTATION, px: { x: 300, y: 50 } }],
+      space: {
+        viewBox: { x: 0, y: 0, width: 100, height: 60 },
+        widthMm: 100,
+        heightMm: 60,
+        surfacePx: { width: 500, height: 300 },
+      },
+    })
+    expect(patch.ops[0]).toMatchObject({
+      op: 'move-annotation',
+      to: { viewId: VIEW, positionHintMm: { xMm: 60, yMm: 10 } },
+    })
+    assertAnnotationPatch(patch, artifact, geometry)
+    const rendered = renderAnnotatedFigure({ artifact, base: geometry, patch, style })
+    expect(rendered.pdir.figures[0]?.annotations[0]?.target).toEqual({
+      kind: 'component',
+      viewId: VIEW,
+      componentId: COMPONENT,
+    })
+    expect(rendered.pdir.figures[0]?.annotations[0]?.anchorHintMm).toEqual({ xMm: 60, yMm: 10 })
+    expect(rendered.geometry.elements.find(element => element.role === 'numeral')?.shape).toMatchObject({
+      kind: 'text',
+      origin: { xMm: 60, yMm: 10 },
+    })
+    // 整组随文字原点 (30,5) → (60,10) 平移 (30,5)，旧 anchor:1 不参与定位。
+    expect(rendered.geometry.elements.find(element => element.role === 'leader')?.shape).toEqual({
+      kind: 'line',
+      from: { xMm: 40, yMm: 15 },
+      to: { xMm: 58, yMm: 11 },
+    })
+  })
+
   it('records unresolved hints instead of inventing targets', () => {
     const style = styleFor()
     const artifact = buildArtifact(style)
@@ -467,6 +517,11 @@ describe('annotation bridge', () => {
     expect(pdir.document.components.find(component => component.id === COMPONENT)?.name).toBe('上壳体')
     expect(pdir.figures[0]?.views[0]?.name).toBe('剖视图')
     expect(pdir.figures[0]?.annotations.some(annotation => annotation.kind === 'view-name')).toBe(true)
+    const renamedAgain = applyAnnotationPatch(pdir, FIGURE, {
+      ...patch,
+      ops: [{ op: 'set-view-name', viewId: VIEW, name: '又一个视图名' }],
+    })
+    expect(renamedAgain.figures[0]?.views[0]?.name).toBe('又一个视图名')
     const remove: AnnotationPatch = {
       ...patch,
       ops: [{ op: 'remove-numeral', groupId: GROUP }],
@@ -602,6 +657,47 @@ describe('annotation render and artifact', () => {
       checkedSvgSha256: rendered.svgSha256,
       deliveredSvgSha256: rendered.svgSha256,
     })).toThrow(/案件/)
+  })
+
+  it('rejects a missing source figure and a stale semantic confirmation', async () => {
+    const style = styleFor()
+    const artifact = buildArtifact(style, buildPdir({ confirmation: true }))
+    const geometry = buildGeometry()
+    const rendered = renderAnnotatedFigure({ artifact, base: geometry, patch: movePatch(artifact), style })
+    const confirmation = artifact.pdir.document.semanticConfirmation
+    if (confirmation === undefined) throw new Error('缺少语义确认')
+    const baseInput = {
+      source: artifact,
+      pdir: rendered.pdir,
+      geometryText: rendered.geometryText,
+      geometryContent: {
+        ref: 'x',
+        sha256: sha256Hex(rendered.geometryText),
+        mediaType: 'application/json' as const,
+      },
+      supportingEvidence: [{ ref: 'y', sha256: rendered.svgSha256, mediaType: 'image/svg+xml' as const }],
+      checkedSvgSha256: rendered.svgSha256,
+      deliveredSvgSha256: rendered.svgSha256,
+    }
+    expect(() => buildPatchedDrawingArtifact({
+      ...baseInput,
+      pdir: { ...rendered.pdir, figures: [] },
+    })).toThrow(PatchedArtifactError)
+    expect(() => buildPatchedDrawingArtifact({
+      ...baseInput,
+      pdir: {
+        ...rendered.pdir,
+        document: {
+          ...rendered.pdir.document,
+          semanticConfirmation: confirmation,
+        },
+      },
+    })).toThrow(/审批已过期/)
+    await expect(buildApprovedPatchedArtifact(baseInput, {
+      caseDir: '/tmp/case',
+      receiptRef: 'not-a-receipt',
+      approvals: { verify: () => Promise.resolve({ receiptRef: '', issuer: 'host', decision: 'approved' }) },
+    })).rejects.toThrow(/figure_review@/)
   })
 })
 
@@ -884,6 +980,80 @@ describe('annotation bridge edge cases', () => {
       .toEqual({ kind: 'figure', figureId: FIGURE })
   })
 
+  it('rejects a view-target anchor hint and a move giving both targets', () => {
+    const base = buildPdir()
+    const viewPdir = withAnnotations([{
+      ...base.figures[0]!.annotations[0]!,
+      target: { kind: 'view', viewId: VIEW },
+    }])
+    const viewArtifact = buildArtifact(styleFor(), viewPdir)
+    const geometry = buildGeometry()
+    const viewPatch = bridgeAnnotationHints({
+      artifact: viewArtifact,
+      geometry,
+      hints: [{ markId: 'v', svgSha256: hex('a'), annotationId: ANNOTATION, anchorId: 'anchor:2', px: { x: 300, y: 50 } }],
+      space,
+    })
+    expect(viewPatch.ops).toEqual([])
+    expect(viewPatch.unresolved).toEqual([{ markId: 'v', reason: 'anchor-unresolved' }])
+    const directViewPatch: AnnotationPatch = {
+      version: 1,
+      artifactRef: drawingArtifactRef(viewArtifact),
+      artifactDigest: viewArtifact.digests.artifactDigest,
+      ops: [{
+        op: 'move-annotation',
+        annotationId: ANNOTATION,
+        to: { viewId: VIEW, anchorId: 'anchor:2' },
+      }],
+      unresolved: [],
+    }
+    expectPatchRejected(directViewPatch, viewArtifact, geometry, /没有部件目标/)
+    expect(applyAnnotationPatch(viewPdir, FIGURE, directViewPatch).figures[0]?.annotations[0])
+      .toEqual(viewPdir.figures[0]?.annotations[0])
+
+    const artifact = buildArtifact(styleFor())
+    const bothPatch: AnnotationPatch = {
+      version: 1,
+      artifactRef: drawingArtifactRef(artifact),
+      artifactDigest: artifact.digests.artifactDigest,
+      ops: [{
+        op: 'move-annotation',
+        annotationId: ANNOTATION,
+        to: { viewId: VIEW, anchorId: 'anchor:2', positionHintMm: { xMm: 10, yMm: 10 } },
+      }],
+      unresolved: [],
+    }
+    expectPatchRejected(bothPatch, artifact, geometry, /只能给出 anchorId 或 positionHintMm 之一/)
+  })
+
+  it('replaces a previous position hint when moving by anchor', () => {
+    const artifact = buildArtifact(styleFor())
+    const hintPatch: AnnotationPatch = {
+      version: 1,
+      artifactRef: drawingArtifactRef(artifact),
+      artifactDigest: artifact.digests.artifactDigest,
+      ops: [{
+        op: 'move-annotation',
+        annotationId: ANNOTATION,
+        to: { viewId: VIEW, positionHintMm: { xMm: 50, yMm: 20 } },
+      }],
+      unresolved: [],
+    }
+    const hinted = applyAnnotationPatch(artifact.pdir, FIGURE, hintPatch)
+    expect(hinted.figures[0]?.annotations[0]?.anchorHintMm).toEqual({ xMm: 50, yMm: 20 })
+    const anchorPatch: AnnotationPatch = {
+      ...hintPatch,
+      ops: [{
+        op: 'move-annotation',
+        annotationId: ANNOTATION,
+        to: { viewId: VIEW, anchorId: 'anchor:2' },
+      }],
+    }
+    const moved = applyAnnotationPatch(hinted, FIGURE, anchorPatch)
+    expect(moved.figures[0]?.annotations[0]?.target).toMatchObject({ anchorId: 'anchor:2' })
+    expect(moved.figures[0]?.annotations[0]).not.toHaveProperty('anchorHintMm')
+  })
+
   it('rejects a relabel for a component absent from the document', () => {
     const artifact = buildArtifact(styleFor())
     const patch: AnnotationPatch = {
@@ -920,6 +1090,63 @@ describe('annotation bridge edge cases', () => {
     const applied = applyAnnotationPatch(artifact.pdir, FIGURE, patch)
     expect(applied.figures[0]?.annotations.find(annotation => annotation.kind === 'view-name')?.text)
       .toBe('右视图')
+    const renamedAgain = applyAnnotationPatch(applied, FIGURE, {
+      ...patch,
+      ops: [{ op: 'set-view-name', viewId: VIEW, name: '主视图' }],
+    })
+    expect(renamedAgain.figures[0]?.annotations.find(annotation => annotation.kind === 'view-name')?.text)
+      .toBe('主视图')
+  })
+
+  it('rejects a set-view-name whose generated id collides with another annotation', () => {
+    const base = buildPdir()
+    const pdir = withAnnotations([
+      ...base.figures[0]!.annotations,
+      {
+        id: 'annotation:fig-1:view-name:view:fig-1' as AnnotationId,
+        groupId: 'annotation-group:fig-1:conflict' as AnnotationGroupId,
+        kind: 'text',
+        target: { kind: 'figure', figureId: FIGURE },
+        text: 'x',
+        evidence: [],
+      },
+    ])
+    const artifact = buildArtifact(styleFor(), pdir)
+    const patch: AnnotationPatch = {
+      version: 1,
+      artifactRef: drawingArtifactRef(artifact),
+      artifactDigest: artifact.digests.artifactDigest,
+      ops: [{ op: 'set-view-name', viewId: VIEW, name: '右视图' }],
+      unresolved: [],
+    }
+    expectPatchRejected(patch, artifact, buildGeometry(), /已被其他标注占用/)
+    expect(() => applyAnnotationPatch(artifact.pdir, FIGURE, patch)).toThrow(/已被其他标注占用/)
+    const id = 'annotation:fig-1:view-name:view:fig-1' as AnnotationId
+    const variants = [
+      {
+        id,
+        groupId: 'annotation-group:fig-1:a' as AnnotationGroupId,
+        kind: 'view-name' as const,
+        target: { kind: 'figure' as const, figureId: FIGURE },
+        text: 'x',
+        evidence: [],
+      },
+      {
+        id,
+        groupId: 'annotation-group:fig-1:b' as AnnotationGroupId,
+        kind: 'view-name' as const,
+        target: { kind: 'view' as const, viewId: 'view:other' as ViewId },
+        text: 'x',
+        evidence: [],
+      },
+    ]
+    for (const variant of variants) {
+      const conflicting: PdirSemantic = {
+        ...base,
+        figures: [{ ...base.figures[0]!, annotations: [...base.figures[0]!.annotations, variant] }],
+      }
+      expect(() => applyAnnotationPatch(conflicting, FIGURE, patch)).toThrow(/已被其他标注占用/)
+    }
   })
 
   it('rejects a move without an existing annotation and non-finite hints', () => {
@@ -1079,6 +1306,35 @@ describe('annotation solver edges', () => {
       .toMatchObject({ origin: { xMm: 50, yMm: 20 } })
     expect(geometry.elements.find(element => element.role === 'leader')?.shape)
       .toMatchObject({ from: { xMm: 30, yMm: 25 } })
+  })
+
+  it('lands a position hint even when the stored target still carries an old anchorId', () => {
+    const artifact = buildArtifact(styleFor())
+    const base = buildPdir()
+    const pdir: PdirSemantic = {
+      ...artifact.pdir,
+      figures: [{
+        ...artifact.pdir.figures[0]!,
+        annotations: [{
+          ...base.figures[0]!.annotations[0]!,
+          target: { kind: 'component', viewId: VIEW, componentId: COMPONENT, anchorId: 'anchor:1' as AnchorId },
+        }],
+      }],
+    }
+    const patch = solverPatch(artifact, [{
+      op: 'move-annotation',
+      annotationId: ANNOTATION,
+      to: { viewId: VIEW, positionHintMm: { xMm: 50, yMm: 20 } },
+    }])
+    const geometry = solveAnnotationPatch({
+      sourcePdir: pdir,
+      pdir,
+      figureId: FIGURE,
+      base: buildGeometry(),
+      patch,
+    })
+    expect(geometry.elements.find(element => element.role === 'numeral')?.shape)
+      .toMatchObject({ origin: { xMm: 50, yMm: 20 } })
   })
 
   it('syncs changed annotation text without moving geometry', () => {

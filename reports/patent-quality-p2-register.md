@@ -338,14 +338,14 @@
 | G-W4R2-T3 | patent-tools | 测试质量 · 覆盖错觉 | 9 | figure-hierarchy 顺序号、wiring-composition 40/44、index.spec 恒真路由、figure-verification 默认值 | W4 R2 |
 | G-W4R2-T4 | patent-tools | 测试质量 · 资源泄漏 | 12 | 约 76 个 Context 不 dispose、figure-delivery 无 afterAll、FreeCAD 临时目录、skipIf suite 建目录 | W4 R2 |
 | G-W5R1-S1 | patent-tools | PDIR 与 figure 外围 | 10 | ready 不预言可交付、证据不更新 sources、视图 id 不去重、别名不接受、库边界未限根、环静默丢弃、advisory 无执行者、验收缺交付结论、回退冒充命中、checkedSvgSha256 未实跑；2026-12-14 回源：10/10 fixed | W5 src |
-| G-W5R1-S2 | patent-tools | solver 与 annotation | 11 | 锚点恒 visible、annotationIds kind 反推、leader 字高/字宽两套比例、移动标注不重跑、Graphviz 失败统一、6mm 最近标号误选、spec-link 覆盖/只比首次、validate 不校验画布 | W5 src |
+| G-W5R1-S2 | patent-tools | solver 与 annotation | 11 | 锚点恒 visible、annotationIds kind 反推、leader 字高/字宽两套比例、移动标注不重跑、Graphviz 失败统一、6mm 最近标号误选、spec-link 覆盖/只比首次、validate 不校验画布；2026-12-14 回源：11/11 fixed，含残余修复（见 `reports/patent-quality-w4-1b-recheck.md`） | W5 src |
 | G-W5R1-S3 | patent-tools | 图种/提交页/render-check | 8 | strict 放行 not_assessed、剖面线分组按参数、hatch 输入集不同、geometryOf 静默丢弃、O(n²) 无上限、plot 越界、单幅过小无警告、paperGap 无调用方 | W5 src |
 | G-W5R1-S4 | patent-tools | 工作流与图交付 | 11 | approveStageGates 防护不成立、flexible-plan 不传 workRoot、无放行入口、路径限制宽于共享实现、交付审批 12 位摘要、后台唯一性只查 owner、caseRoot 恒真、否定词、可写工作区外、family 计数、子串非最长 | W5 src |
 | G-W5R1-S5 | patent-tools | figure 生成与结构图 | 14 | 未命中组件占号、显式图型多余输入、figure_family 裸 TypeError、panels 校验顺序、build-pdir 绝对路径、sha256 无读取方、panels 不进 PDIR、四视图只返回最后一个、批量 centerlines、空 JSON、image_path 无限根、件号无词法、帧说明相反、schema 窄化 | W5 src |
 | G-W5R1-S6 | patent-tools | 说明书与权项 | 11 | 实施例计数、knownFigureNumbers、mentionedAsToken、三个 state 键无生产者、化学百分比、NFKC、实施例编号、发明名称重复、覆盖矩阵、占位符 deny-list、not_assessed（点名 12 处，总览去重后 11） | W5 src |
 | G-W5R1-S7 | patent-tools | 法律/数据/知识工具 | 10 | evaluate_evidence.language 死参、total 语义、court+case 零命中、level 透传、setup_required 塌缩、家族去重晚于截断、patents:[] 伪造失败、号码不归一、重查丢元数据、domain_check 忽略 manual | W5 src |
 | G-W5R2-U1 | patent-tools | 测试质量 · pdir | 4 | reader/schema 边界零覆盖、临时目录与固定 /tmp 不清理、expectation 只断格式、digest 无冻结值；2026-12-14 回源：1 fixed、3 open（见 `reports/patent-quality-w4-1a-recheck.md`） | W5 R2 |
-| G-W5R2-U2 | patent-tools | 测试质量 · solver/annotation | 7 | positionHint 无端到端几何断言、参照点两套语义、隐式遮挡无用例、view-target+anchorId 分裂、provider 锚点零断言、只测往返、同 id 冲突 | W5 R2 |
+| G-W5R2-U2 | patent-tools | 测试质量 · solver/annotation | 7 | positionHint 无端到端几何断言、参照点两套语义、隐式遮挡无用例、view-target+anchorId 分裂、provider 锚点零断言、只测往返、同 id 冲突；2026-12-14 回源：7/7 fixed（见 `reports/patent-quality-w4-1b-recheck.md`） | W5 R2 |
 | G-W5R2-U3 | patent-tools | 测试质量 · 图种/render-check | 7 | 剖面线同参数被钉成材料分组、四态优先级、plot 越界、单页缩放过小、spacing 下界、整模块 mock、baseline 静默 skip | W5 R2 |
 | G-W5R2-U4 | patent-tools | 测试质量 · 工作流/图交付 | 5 | 200 元素只测 199/201、ENOENT 裸码、审批 fake 未调用、Windows `/` 断言、错误码口径分裂 | W5 R2 |
 | G-W5R2-U5 | patent-tools | 测试质量 · 生成工具 | 11 | 审批门无 signal、硬编码 checkpoint、autoConfirm 恒真、唯一「跑完」不断言 completed、searchCoverage 只断 ok、畸形字典、固定 tmpdir、rule_gate 零覆盖、store 不读回、路由不记命中 | W5 R2 |
@@ -365,7 +365,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 
 | 批次 | 主题 | 组/条目 | 条数 | 验证重点 |
 |---|---|---|---:|---|
-| 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突。2026-12-14 回源：W4-1a 的 14 条中 11 条已 fixed，剩 3 条测试质量 |
+| 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突。2026-12-14 回源：W4-1a 的 14 条中 11 条已 fixed，剩 3 条测试质量；W4-1b 18 条已全部 fixed（见 `reports/patent-quality-w4-1b-recheck.md`） |
 | 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；剩 41 条测试组（G-W2R2-*）待排 |
 | 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | OAS rubric digest、work-dir 清理、哈希三态 |
 | 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录 |
@@ -389,6 +389,6 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 69 |
-| 仍 open（估算） | 411 |
+| 已修/已闭合 | 87 |
+| 仍 open（估算） | 393 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |

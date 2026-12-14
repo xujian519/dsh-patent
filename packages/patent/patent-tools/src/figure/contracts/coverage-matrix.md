@@ -170,7 +170,7 @@
 | `sections.source.part_size_mm` | `PDIR-S payload.cross_section.source.partSizeMm` | `preserve` | `preserve` | 模型包围盒核对 |
 | `sections.labels` | `PDIR-S annotation(numeral)` | `preserve` | `preserve` | 标号与引线；注释只承载标号语义 |
 | `sections.labels[].text` | `PDIR-S payload.cross_section.labels[].text` | `input` | `n/a` | 标号文字；同一值写入 `annotation.text` |
-| `sections.labels[].at` | `PDIR-S payload.cross_section.labels[].at` | `input` | `n/a` | 仅作定位提示，Solver 重解；同时写入 `annotation.anchorHintMm` |
+| `sections.labels[].at` | `PDIR-S payload.cross_section.labels[].at` | `input` | `n/a` | 仅作初始定位；标注补丁另写 `annotation.anchorHintMm` |
 | `sections.labels[].from` | `PDIR-S payload.cross_section.labels[].from` | `preserve` | `n/a` | 引线起点提示 |
 | `sections.centerlines` | `PDIR-S payload.cross_section.centerlines` | `preserve` | `preserve` | 中心线几何提示 |
 | `sections.centerlines[].from` | `PDIR-S payload.cross_section.centerlines[].from` | `input` | `n/a` | 中心线起点 |

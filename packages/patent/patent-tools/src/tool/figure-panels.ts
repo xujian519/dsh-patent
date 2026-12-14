@@ -15,6 +15,7 @@ import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { assertInputsMatchFigureType, collectComponents, collectFigureWording, dotDocumentTitle, figureViewName, inferFigureType, presentStructuralFields, presentVectorFields, readNumerals, resolveFamilySeeds, toFigureType } from './figure-input.ts'
 import type { DotFigureType, GeneratePatentFigureInput, GeneratePatentFigureOutput, GeneratePatentFigurePanelInput, StructuralFigureInput } from './figure-input.ts'
 import { buildOutput, indexAnalysis, registerFigureNumerals, upsertFigureIndex } from './figure-output.ts'
+import { findMatterRoot } from './internal/matter-root.ts'
 import { annotateRenderedSvg, buildFigureDot, resolveLeaderOptions } from './figure-render-plan.ts'
 import { assertRendered } from './internal/render-outcome.ts'
 import { deliverDotFigure, needsSvgChain, stampDotDocumentTitle } from './figure-delivery.ts'
@@ -416,6 +417,7 @@ async function mergePanelOutputs(args: {
     panelStructurals.flatMap(ps => collectFigureWording(ps.structural)),
     mergedNumerals.map(entry => entry.numeral),
   ))
+  const caseDir = findMatterRoot(context.cwd)
   let indexed = false
   if ((input.persist_index ?? true) && deps.upsertIndex !== undefined) {
     indexed = true
@@ -427,6 +429,7 @@ async function mergePanelOutputs(args: {
         analysis: indexAnalysis(po.output, style, input.figure_family),
         warnings,
         label: `面板 ${po.suffix} `,
+        ...(caseDir === undefined ? {} : { caseDir }),
       })) {
         indexed = false
       }

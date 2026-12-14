@@ -25,6 +25,11 @@ export type FigureIndexEntry = {
   analyzedAt: string
   /** 附图分析结果。 */
   analysis: FigureAnalysisResult
+  /**
+   * 产出该条目时所在案卷目录（绝对路径）；旧条目与案卷外分析缺席。
+   * `search_patent_figure` 只返回与当前案卷一致的条目。
+   */
+  caseDir?: string
 }
 
 /** 索引加载结果：条目列表 + 非致命异常提示。 */
@@ -71,6 +76,7 @@ function isFigureIndexEntry(value: unknown): value is FigureIndexEntry {
   return (
     typeof entry.imagePath === 'string' &&
     typeof entry.analyzedAt === 'string' &&
+    (entry.caseDir === undefined || typeof entry.caseDir === 'string') &&
     typeof analysis === 'object' &&
     analysis !== null &&
     typeof analysis.figureNumber === 'number' &&
@@ -92,7 +98,11 @@ function isFigureIndexEntry(value: unknown): value is FigureIndexEntry {
 export const figureIndexStore = createIndexStore<FigureIndexEntry>({
   version: FIGURE_INDEX_VERSION,
   validateEntry: isFigureIndexEntry,
-  entryKey: entry => entry.imagePath,
-  compare: (a, b) => a.analysis.figureNumber - b.analysis.figureNumber || a.imagePath.localeCompare(b.imagePath),
+  // 案卷也参与唯一键：不同案卷可能生成同名附图路径，只按 imagePath 判重会让后写入的案卷覆盖前一个。
+  entryKey: entry => `${entry.caseDir ?? ''}\n${entry.imagePath}`,
+  compare: (a, b) =>
+    a.analysis.figureNumber - b.analysis.figureNumber
+    || a.imagePath.localeCompare(b.imagePath)
+    || (a.caseDir ?? '').localeCompare(b.caseDir ?? ''),
   kindLabel: '附图',
 })

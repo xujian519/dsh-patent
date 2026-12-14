@@ -655,6 +655,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // figureIndexStore.upsert into the configured figureIndexFile, which the
   // search tool loads on each call.
   wiring.ctx.tools.register(createSearchPatentFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
     loadIndex: () => figureIndexStore.load(wiring.figureIndexFile),
   }))
 

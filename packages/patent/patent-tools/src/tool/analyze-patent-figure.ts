@@ -39,6 +39,7 @@ import { COMPONENT_SCHEMA, FIGURE_COMPONENT_KINDS } from './internal/figure-sche
 import type { FigureComponentKind } from './internal/figure-schemas.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { findMatterRoot } from './internal/matter-root.ts'
 
 /** 附图类型（PatentVision 分类 + 专利实务常见图型）。 */
 export const FIGURE_TYPES = [
@@ -746,11 +747,13 @@ export function createAnalyzePatentFigureTool(deps: AnalyzePatentFigureDeps): To
       }
       const proposal = { ...result, drawingStatus: 'proposal' as const }
       if (deps.upsertIndex !== undefined) {
+        const caseDir = findMatterRoot(cwd)
         try {
           await deps.upsertIndex({
             imagePath: proposal.imagePath,
             analyzedAt: new Date().toISOString(),
             analysis: proposal,
+            ...(caseDir === undefined ? {} : { caseDir }),
           })
         } catch (error) {
           // 索引写入是可选增强：写入失败静默降级，不阻断分析结果返回。

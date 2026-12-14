@@ -31,6 +31,7 @@ import { STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
 import { STRUCTURE_LINE_WIDTH_SERIES } from '../figure/structure-svg-postprocess.ts'
 import { TARGET_OFFICES } from '../figure/office-profile.ts'
 import { attachSiblingDxf } from './figure-delivery.ts'
+import { findMatterRoot } from './internal/matter-root.ts'
 import {
   STRUCTURE_REUSE_WARNING,
   hashModelFile,
@@ -264,6 +265,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         }
       }
       await outlineStructureViews({ run, figures, signal: exec.signal })
+      const caseDir = findMatterRoot(run.cwd)
       let indexed = false
       if ((run.input.persist_index ?? true) && deps.upsertIndex !== undefined) {
         indexed = true
@@ -275,6 +277,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
             analysis: structureAnalysis(figure, components, numeralText, warnings),
             warnings,
             label: `图${figure.figureNumber} `,
+            ...(caseDir === undefined ? {} : { caseDir }),
           })) {
             indexed = false
           }

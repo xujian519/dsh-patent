@@ -611,6 +611,7 @@ describe('generate_structure_figure 文字转路径', () => {
 describe('generate_structure_figure success', () => {
   it('单模型：路径/标号表/组件/附图说明/索引闭环', async () => {
     const dir = tempDir()
+    writeFileSync(join(dir, '_matter-log.md'), '')
     const outDir = join(dir, 'figs')
     const model = writeModel(dir, 'bracket.step')
     const upserted: FigureIndexEntry[] = []
@@ -651,6 +652,7 @@ describe('generate_structure_figure success', () => {
       expect(calls[0]?.outputDir).toBe(join(outDir, 'fig1'))
       // 索引条目
       expect(upserted).toHaveLength(1)
+      expect(upserted[0]?.caseDir).toBe(dir)
       expect(upserted[0]?.analysis.figureType).toBe('structure')
       expect(upserted[0]?.analysis.modelUsed).toBe(STRUCTURE_FIGURE_MODEL_USED)
       expect(upserted[0]?.analysis.confidence).toBe(1)

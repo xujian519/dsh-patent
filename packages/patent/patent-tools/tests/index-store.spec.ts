@@ -10,9 +10,12 @@ import type { ChemicalStructureResult } from '../src/tool/recognize-chemical-str
 import type { FigureIndexEntry } from '../src/figure/index-store.ts'
 import type { ChemistryIndexEntry } from '../src/chemistry/index-store.ts'
 
-function figureEntry(over: { imagePath: string } & Partial<{ figureNumber: number; figureFamily: string }>): FigureIndexEntry {
+function figureEntry(
+  over: { imagePath: string; caseDir?: string } & Partial<{ figureNumber: number; figureFamily: string }>,
+): FigureIndexEntry {
   return {
     imagePath: over.imagePath,
+    ...(over.caseDir === undefined ? {} : { caseDir: over.caseDir }),
     analyzedAt: '2024-01-01T00:00:00.000Z',
     analysis: {
       imagePath: over.imagePath,
@@ -85,6 +88,50 @@ describe('figureIndexStore.load', () => {
       const { entries, warning } = await figureIndexStore.load(file)
       expect(entries.map(e => e.imagePath)).toEqual(['a.png'])
       expect(warning).toContain('2 条无效条目')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the same image path when it belongs to different cases', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      await figureIndexStore.upsert(file, figureEntry({ imagePath: 'fig1.png', caseDir: '/case-a' }))
+      await figureIndexStore.upsert(file, figureEntry({ imagePath: 'fig1.png', caseDir: '/case-b' }))
+      const { entries } = await figureIndexStore.load(file)
+      expect(entries.map(e => e.caseDir)).toEqual(['/case-a', '/case-b'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('orders entries with and without a case directory', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      await figureIndexStore.upsert(file, figureEntry({ imagePath: 'fig1.png', caseDir: '/case-b' }))
+      await figureIndexStore.upsert(file, figureEntry({ imagePath: 'fig1.png' }))
+      await figureIndexStore.upsert(file, figureEntry({ imagePath: 'fig1.png', caseDir: '/case-a' }))
+      const { entries } = await figureIndexStore.load(file)
+      expect(entries.map(e => e.caseDir ?? null)).toEqual([null, '/case-a', '/case-b'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('drops an entry whose caseDir is not a string', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-fig-store-'))
+    try {
+      const file = join(dir, 'index.json')
+      const bad = { ...figureEntry({ imagePath: 'bad.png' }), caseDir: 7 }
+      await writeFile(
+        file,
+        JSON.stringify({ version: FIGURE_INDEX_VERSION, updatedAt: '', entries: [figureEntry({ imagePath: 'ok.png' }), bad] }),
+      )
+      const { entries, warning } = await figureIndexStore.load(file)
+      expect(entries.map(e => e.imagePath)).toEqual(['ok.png'])
+      expect(warning).toContain('1 条无效条目')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

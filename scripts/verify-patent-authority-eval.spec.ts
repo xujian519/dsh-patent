@@ -53,6 +53,18 @@ describe('authority evaluation', () => {
     expect(evalProblems(mutated, score, ctx).some(problem => problem.includes('错误口径'))).toBe(true)
   })
 
+  it('rejects a mismatched required probe instead of relying on an unreachable percentage threshold', () => {
+    const mutated = structuredClone(doc)
+    const task = mutated.tasks.find(candidate => candidate.id === 'drafting-01')
+    const probe = task?.probes.find(candidate => candidate.role === 'required')
+    if (probe === undefined) throw new Error('drafting-01 没有 required 探针')
+    probe.expect = 'mismatch'
+    const score = scoreAuthorityEval(mutated, ctx)
+    const problems = evalProblems(mutated, score, ctx)
+    expect(problems.some(problem => problem.includes('期望 mismatch，实际 valid'))).toBe(true)
+    expect(problems.some(problem => problem.includes('低于'))).toBe(false)
+  })
+
   it('rejects an inventory that drops a task', () => {
     const mutated = structuredClone(doc)
     mutated.tasks.pop()

@@ -406,6 +406,8 @@ export interface GateVerdict {
   cases: CaseOutcome[]
   /** 该被测面不评的节点;没有豁免时省略。 */
   notAssessed?: string[]
+  /** 该面的 case 没有观测到的问题空间节点,不参与本面判定;全部观测时省略。 */
+  unassessed?: string[]
 }
 
 /** rubric 维度标题行:`1. 区别特征认定(30 分):`。 */
@@ -729,10 +731,14 @@ export async function loadGold(exampleDir: string): Promise<GoldCase[]> {
       throw new Error(`cases/${caseId}: 目录必须含 statement、rubric,至多一个 rounds 子目录,实际为 [${listing}]`)
     }
     const rounds = dirs.includes('rounds') ? await loadGoldRounds(join(caseDir, 'rounds'), caseId) : undefined
+    const statement = await readFile(join(caseDir, 'statement'), 'utf8')
+    if (statement.trim() === '') throw new Error(`cases/${caseId}/statement: 不得为空`)
+    const rubric = await readFile(join(caseDir, 'rubric'), 'utf8')
+    if (rubric.trim() === '') throw new Error(`cases/${caseId}/rubric: 不得为空`)
     cases.push({
       caseId,
-      statement: await readFile(join(caseDir, 'statement'), 'utf8'),
-      rubric: await readFile(join(caseDir, 'rubric'), 'utf8'),
+      statement,
+      rubric,
       ...rounds === undefined ? {} : { rounds },
     })
   }
@@ -1348,25 +1354,7 @@ function validateRunRounds(
         problems.push(`${where}观测了 rubric 中不存在的维度 ${dimension.index}`)
         continue
       }
-      if (dimension.score < 0 || dimension.score > 100) {
-        problems.push(`${where}维度 ${dimension.index} 分数 ${dimension.score} 超出 0–100`)
-      }
-      if (dimension.scores === undefined) {
-        if (run.runsPerCase > 1) problems.push(`${where}维度 ${dimension.index} 缺少逐次分数`)
-      } else {
-        if (dimension.scores.length !== run.runsPerCase) {
-          problems.push(`${where}维度 ${dimension.index} 有 ${dimension.scores.length} 个逐次分数,应为 ${run.runsPerCase}`)
-        }
-        for (const [sampleIndex, sample] of dimension.scores.entries()) {
-          if (sample < 0 || sample > 100) {
-            problems.push(`${where}维度 ${dimension.index} 第 ${sampleIndex + 1} 次分数 ${sample} 超出 0–100`)
-          }
-        }
-        if (dimension.scores.length > 0
-          && Math.abs(roundScore(mean(dimension.scores)) - dimension.score) > 0.01) {
-          problems.push(`${where}维度 ${dimension.index} 的 score 与逐次分数均值不一致`)
-        }
-      }
+      problems.push(...dimensionScoreProblems(dimension, run.runsPerCase, where))
       if (offset === rounds.length - 1) {
         const terminalDimension = terminal.get(dimension.index)
         if (terminalDimension === undefined) {
@@ -1685,6 +1673,41 @@ function validateClaimChain(rounds: readonly RunRound[], run: RunRecord, where: 
 }
 
 /**
+ * 校验一条维度观测的分数范围、逐次观测与均值自洽性。
+ * @param dimension - 记录中的维度观测。
+ * @param runsPerCase - 记录声明的每 case 运行次数。
+ * @param prefix - 诊断前缀,如 `run.json: case "oa-answer" ` 或 `第 1 轮`。
+ * @returns 一条问题一条消息。
+ */
+function dimensionScoreProblems(
+  dimension: { index: number; score: number; scores?: readonly number[] },
+  runsPerCase: number,
+  prefix: string,
+): string[] {
+  const problems: string[] = []
+  if (dimension.score < 0 || dimension.score > 100) {
+    problems.push(`${prefix}维度 ${dimension.index} 分数 ${dimension.score} 超出 0–100`)
+  }
+  if (dimension.scores === undefined) {
+    if (runsPerCase > 1) problems.push(`${prefix}维度 ${dimension.index} 缺少逐次分数`)
+    return problems
+  }
+  if (dimension.scores.length !== runsPerCase) {
+    problems.push(`${prefix}维度 ${dimension.index} 有 ${dimension.scores.length} 个逐次分数,应为 ${runsPerCase}`)
+  }
+  for (const [sampleIndex, sample] of dimension.scores.entries()) {
+    if (sample < 0 || sample > 100) {
+      problems.push(`${prefix}维度 ${dimension.index} 第 ${sampleIndex + 1} 次分数 ${sample} 超出 0–100`)
+    }
+  }
+  if (dimension.scores.length > 0
+    && Math.abs(roundScore(mean(dimension.scores)) - dimension.score) > 0.01) {
+    problems.push(`${prefix}维度 ${dimension.index} 的 score ${dimension.score} 与逐次分数均值 ${roundScore(mean(dimension.scores))} 不一致`)
+  }
+  return problems
+}
+
+/**
  * 校验一次 run 记录的维度观测、被测面与权项版本是否与该金标和问题空间一致。
  *
  * @param run run 记录。
@@ -1749,11 +1772,17 @@ export function validateRunRecord(
       )
     }
     const dimensions = parseRubricDimensions(goldCase.rubric)
+    const dimensionPrefix = `${label}: case "${runCase.caseId}" `
+    const observed = new Set<number>()
     for (const runDimension of runCase.dimensions) {
       if (!Number.isInteger(runDimension.index)) {
         problems.push(`${label}: case "${runCase.caseId}" 存在非整数维度序号 ${runDimension.index}`)
         continue
       }
+      if (observed.has(runDimension.index)) {
+        problems.push(`${dimensionPrefix}重复观测维度 ${runDimension.index}`)
+      }
+      observed.add(runDimension.index)
       const expected = dimensions.find(dimension => dimension.index === runDimension.index)
       if (expected === undefined) {
         problems.push(`${label}: case "${runCase.caseId}" 观测了 rubric 中不存在的维度 ${runDimension.index}`)
@@ -1765,33 +1794,8 @@ export function validateRunRecord(
       if (expected.points !== runDimension.points) {
         problems.push(`${label}: case "${runCase.caseId}" 维度 ${runDimension.index} 满分 ${runDimension.points},rubric 为 ${expected.points}`)
       }
-      if (runDimension.score < 0 || runDimension.score > 100) {
-        problems.push(`${label}: case "${runCase.caseId}" 维度 ${runDimension.index} 分数 ${runDimension.score} 超出 0–100`)
-      }
-      if (runDimension.scores !== undefined) {
-        if (runDimension.scores.length !== run.runsPerCase) {
-          problems.push(
-            `${label}: case "${runCase.caseId}" 维度 ${runDimension.index} 有 ${runDimension.scores.length} 个逐次分数,`
-            + `应为 ${run.runsPerCase}`,
-          )
-        }
-        for (const [sampleIndex, sample] of runDimension.scores.entries()) {
-          if (sample < 0 || sample > 100) {
-            problems.push(
-              `${label}: case "${runCase.caseId}" 维度 ${runDimension.index} 第 ${sampleIndex + 1} 次分数 ${sample} 超出 0–100`,
-            )
-          }
-        }
-        if (runDimension.scores.length > 0
-          && Math.abs(roundScore(mean(runDimension.scores)) - runDimension.score) > 0.01) {
-          problems.push(
-            `${label}: case "${runCase.caseId}" 维度 ${runDimension.index} 的 score ${runDimension.score} `
-            + `与逐次分数均值 ${roundScore(mean(runDimension.scores))} 不一致`,
-          )
-        }
-      }
+      problems.push(...dimensionScoreProblems(runDimension, run.runsPerCase, dimensionPrefix))
     }
-    const observed = new Set(runCase.dimensions.map(dimension => dimension.index))
     for (const dimension of dimensions) {
       if (!observed.has(dimension.index)) problems.push(`${label}: case "${runCase.caseId}" 缺少维度 ${dimension.index} 的观测`)
     }
@@ -1948,9 +1952,12 @@ export function validateGateConfig(
   } else if (config.goldDigest !== digest) {
     problems.push(`gate: goldDigest 与当前金标不符(记录 ${config.goldDigest},实际 ${digest})`)
   }
-  const protocolDigest = evaluationDigest({ problemSpace: space })
+  const protocolDigest = evaluationDigest({
+    problemSpace: space,
+    rubrics: Object.fromEntries(gold.map(entry => [entry.caseId, entry.rubric])),
+  })
   if (config.evaluationDigest === null) {
-    problems.push(`gate: 未记录 evaluationDigest;测量协议(evaluator 模板、问题空间、协议版本)改动无法被察觉。用 --write 重录(${protocolDigest})`)
+    problems.push(`gate: 未记录 evaluationDigest;测量协议(evaluator 模板、rubric 正文、问题空间、协议版本)改动无法被察觉。用 --write 重录(${protocolDigest})`)
   } else if (config.evaluationDigest !== protocolDigest) {
     problems.push(`gate: evaluationDigest 与当前测量协议不符(记录 ${config.evaluationDigest},实际 ${protocolDigest});测量协议已变,用 --write 重记并重录基线`)
   }
@@ -2478,6 +2485,10 @@ export function evaluateRun(
     aggregateScoresByRun(scope.run),
     baselineScope === undefined ? [] : aggregateScoresByRun(baselineScope.run),
   )
+  const explicitlyNotAssessed = new Set(scope.notAssessed)
+  const unassessed = Object.keys(space.nodes)
+    .filter(nodeId => !scores.has(nodeId) && !explicitlyNotAssessed.has(nodeId))
+    .sort()
   return {
     aggregateScore,
     ...aggregateBaseline === undefined ? {} : { aggregateBaselineScore: aggregateBaseline },
@@ -2486,6 +2497,7 @@ export function evaluateRun(
     nodes,
     cases,
     ...scope.notAssessed.length === 0 ? {} : { notAssessed: scope.notAssessed },
+    ...unassessed.length === 0 ? {} : { unassessed },
   }
 }
 
@@ -2522,6 +2534,7 @@ export function formatVerdict(verdict: GateVerdict): string {
   }
   for (const node of verdict.nodes) lines.push(`[${node.verdict}] ${node.id} ${describeOutcome(node)}${describeSpread(node.spread)}`)
   if (verdict.notAssessed !== undefined) lines.push(`[not-assessed] ${verdict.notAssessed.join('、')} 由该被测面豁免,不参与 case 与聚合加权`)
+  if (verdict.unassessed !== undefined) lines.push(`[unassessed] ${verdict.unassessed.join('、')} 未被本面的 case 观测,不参与判定`)
   return lines.join('\n')
 }
 

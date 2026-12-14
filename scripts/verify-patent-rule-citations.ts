@@ -23,6 +23,9 @@ import { blockingCitationDecisions } from '../packages/patent/patent-rule/src/ru
 const ROOT = join(import.meta.dirname, '..')
 const RULES_RELATIVE = 'packages/patent/patent-rule/assets/rules'
 
+/** 随包规则语料的最少条数；低于它说明规则目录或解析已被改动。 */
+export const MIN_PACKAGED_RULES = 100
+
 /**
  * Packaged rules directory under a repository root.
  * @param root - absolute repository root.
@@ -246,6 +249,9 @@ export function checkPackagedRuleCitations(root: string = ROOT): string[] {
   const exempt = exemptions(root)
   const { rules, warnings } = loadRules(root)
   const failures = [...warnings, ...exemptionProblems(exempt, new Date().toISOString().slice(0, 10))]
+  if (rules.length < MIN_PACKAGED_RULES) {
+    failures.push(`随包规则语料只加载了 ${rules.length} 条（下限 ${MIN_PACKAGED_RULES}）：规则目录或解析可能已被改动`)
+  }
   const ids = new Set<string>()
   for (const { rule } of rules) {
     ids.add(rule.id)
@@ -313,7 +319,11 @@ function stampFile(text: string, missing: Map<string, BasisKind>, noBasis: Set<s
 export function writeMissingBasisKinds(root: string = ROOT): string[] {
   const changed: string[] = []
   const byFile = new Map<string, { missing: Map<string, BasisKind>; noBasis: Set<string> }>()
-  for (const { file, rule } of loadRules(root).rules) {
+  const loaded = loadRules(root).rules
+  if (loaded.length < MIN_PACKAGED_RULES) {
+    throw new Error(`随包规则语料只加载了 ${loaded.length} 条（下限 ${MIN_PACKAGED_RULES}）：拒绝写入 basisKind`)
+  }
+  for (const { file, rule } of loaded) {
     if (rule.basisKind !== undefined) continue
     const bucket = byFile.get(file) ?? { missing: new Map(), noBasis: new Set() }
     bucket.missing.set(rule.id, suggestBasisKind(rule.legalBasis))

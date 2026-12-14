@@ -86,7 +86,7 @@ export async function main(args: string[]): Promise<number> {
     space,
     gold,
     execution: options.execution,
-    ...(options.caseIds.length === 0 ? {} : { caseIds: options.caseIds }),
+    caseIds: options.caseIds,
     runsPerCase: options.runs,
   })
   console.log(formatRunPlan(plan, options.profile))
@@ -145,7 +145,7 @@ export async function main(args: string[]): Promise<number> {
     workDir: options.workDir,
     runAgents,
     execution: plan.execution,
-    ...(options.caseIds.length === 0 ? {} : { caseIds: options.caseIds }),
+    caseIds: options.caseIds,
     runsPerCase: options.runs,
     ...(options.provider === undefined ? {} : { provider: options.provider }),
     ...(options.modelId === undefined ? {} : { modelId: options.modelId }),

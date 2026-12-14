@@ -13,6 +13,7 @@ import { join, relative } from 'node:path'
 
 import { articleCitationFocus } from '@deepseek-ai/dsh-law-core'
 import { load as loadYaml } from 'js-yaml'
+import ts from 'typescript'
 
 import { extractLawReferences, loadLawBaselines, verifyCitation } from '@deepseek-ai/dsh-patent-law'
 import type { LawArticleReference, LawBaseline, LawName, LawReference, StatuteName } from '@deepseek-ai/dsh-patent-law'
@@ -62,7 +63,8 @@ const REQUIRED_LINES: ReadonlyArray<readonly [StatuteName, number, number, numbe
 
 const STATUTES = new Set<string>(['专利法', '专利法实施细则'])
 
-type Provision = {
+/** One indexed statute provision cited by the alignment inventory. */
+export type Provision = {
   law: StatuteName
   article: number
   paragraph?: number
@@ -571,6 +573,9 @@ function checkFamilies(
         const source = readText(root, link.rule.file)
         if (source === undefined) problems.push(`${family.id}：找不到 ${link.rule.file}`)
         else if (!source.includes(link.rule.anchor)) problems.push(`${family.id}：${link.rule.file} 没有锚点「${link.rule.anchor}」`)
+        else if (!anchorInCode(source, link.rule.file).includes(link.rule.anchor)) {
+          problems.push(`${family.id}：${link.rule.file} 的锚点「${link.rule.anchor}」只出现在注释里，不是实现`)
+        }
       }
       problems.push(...testProblems(family.id, link.test, needle, root))
     }
@@ -715,6 +720,10 @@ function checkCorrections(
   root: string,
 ): string[] {
   const problems: string[] = []
+  if (corrections.length === 0) {
+    problems.push('corrections 为空：条号勘误清单至少要有一条，空清单不能静默通过')
+    return problems
+  }
   for (const correction of corrections) {
     const focus = focusText(correction, baselines, problems, correction.id)
     if (focus !== undefined && !focus.includes(correction.contains)) {
@@ -808,15 +817,32 @@ function isArticle(reference: LawReference): reference is LawArticleReference {
  * @param provision - the provision the rule must cite.
  * @returns whether the basis cites that law and article, and the paragraph or item when it names one.
  */
-function cites(basis: string, provision: Provision): boolean {
+export function cites(basis: string, provision: Provision): boolean {
   const refs = extractLawReferences(basis).filter(isArticle).filter(reference =>
     reference.law === provision.law && reference.article === provision.article)
   if (refs.length === 0) return false
-  if (provision.paragraph !== undefined && refs.some(reference => reference.paragraph !== undefined)
-    && !refs.some(reference => reference.paragraph === provision.paragraph)) return false
-  if (provision.item !== undefined && refs.some(reference => reference.item !== undefined)
-    && !refs.some(reference => reference.item === provision.item)) return false
+  if (provision.paragraph !== undefined && !refs.some(reference => reference.paragraph === provision.paragraph)) return false
+  if (provision.item !== undefined && !refs.some(reference => reference.item === provision.item)) return false
   return true
+}
+
+/**
+ * Blank out TypeScript comments while keeping code and string literals intact.
+ * @param text - source text.
+ * @param fileName - path used to pick the script kind.
+ * @returns the text with comment characters replaced by spaces, preserving offsets.
+ */
+function anchorInCode(text: string, fileName: string): string {
+  if (!/\.(?:ts|tsx|mts|cts)$/.test(fileName)) return text
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text)
+  const chars = text.split('')
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    if (token !== ts.SyntaxKind.SingleLineCommentTrivia && token !== ts.SyntaxKind.MultiLineCommentTrivia) continue
+    for (let index = scanner.getTokenStart(); index < scanner.getTokenEnd(); index += 1) {
+      if (chars[index] !== '\n') chars[index] = ' '
+    }
+  }
+  return chars.join('')
 }
 
 /**

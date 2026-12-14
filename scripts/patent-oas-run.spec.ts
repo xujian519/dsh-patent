@@ -376,6 +376,14 @@ describe('选项解析', () => {
     expect(parseRunnerOptions(['--execution', 'prompt'], { root: '/repo', cwd: '/repo', stamp: 'T' }).runs).toBe(3)
   })
 
+  it('未知开关、--flag=value 写法与非选项参数一律拒绝,不回落为全量采集', () => {
+    const context = { root: '/repo', cwd: '/repo', stamp: 'T' }
+    expect(() => parseRunnerOptions(['--case=oa-answer'], context)).toThrow('未知参数 --case=oa-answer')
+    expect(() => parseRunnerOptions(['--wat', 'x'], context)).toThrow('未知参数 --wat')
+    expect(() => parseRunnerOptions(['oa-answer'], context)).toThrow('未知参数 oa-answer')
+    expect(() => parseRunnerOptions(['--case', '--dry-run'], context)).toThrow('--case 需要一个值')
+  })
+
   it('非法取值失败,而不是退回缺省', () => {
     expect(() => parseRunnerOptions(['--runs', '0'], { root: '/repo', cwd: '/repo', stamp: 'T' })).toThrow('--runs 必须是正整数')
     expect(() => parseRunnerOptions(['--timeout-ms', 'abc'], { root: '/repo', cwd: '/repo', stamp: 'T' })).toThrow('--timeout-ms 必须是正数')
@@ -412,7 +420,10 @@ describe('编排', () => {
     expect(record.benchmarkId).toBe('patent-oas')
     expect(record.runsPerCase).toBe(1)
     // 测量协议身份与采集时长:新记录必须带 evaluationDigest 与非负整数 durationMs。
-    expect(record.evaluationDigest).toBe(evaluationDigest({ problemSpace: space }))
+    expect(record.evaluationDigest).toBe(evaluationDigest({
+      problemSpace: space,
+      rubrics: Object.fromEntries(gold.map(entry => [entry.caseId, entry.rubric])),
+    }))
     expect(Number.isInteger(record.durationMs)).toBe(true)
     expect(record.durationMs).toBeGreaterThanOrEqual(0)
     expect(validateRunRecord(record, space, gold, 'collected')).toEqual([])
@@ -428,6 +439,10 @@ describe('编排', () => {
       expect(runCase.dimensions.every(entry => entry.score === 90)).toBe(true)
     }
     expect(caseScores(record).every(entry => entry.score === 90)).toBe(true)
+  })
+
+  it('caseIds 为空数组与缺省同义,都采集金标全集', () => {
+    expect(planRun({ space, gold, caseIds: [] })).toEqual(planRun({ space, gold }))
   })
 
   it('计划给出逐 case 维度数与调用总数,重复 case 被拒', () => {

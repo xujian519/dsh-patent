@@ -11,6 +11,7 @@ import { verifyCitation, loadLawBaselines } from '@deepseek-ai/dsh-patent-law'
 import {
   checkAlignmentDocument,
   checkRuleProcedureAlignment,
+  cites,
   loadAlignmentDocument,
   main,
 } from './verify-patent-rule-alignment.ts'
@@ -69,6 +70,34 @@ describe('rule and procedure alignment', () => {
     if (!isRecord(document) || !Array.isArray(document['templates'])) throw new Error('templates')
     document['templates'].pop()
     expect(checkAlignmentDocument(document).join('\n')).toMatch(/没有条文清单/)
+  })
+
+  it('rejects an empty corrections list', () => {
+    const document = loadAlignmentDocument()
+    if (!isRecord(document)) throw new Error('document')
+    document['corrections'] = []
+    expect(checkAlignmentDocument(document).join('\n')).toContain('corrections 为空')
+  })
+
+  it('requires a paragraph or item only when the rule cites it', () => {
+    expect(cites('专利法实施细则第48条', { law: '专利法实施细则', article: 48, paragraph: 1 })).toBe(false)
+    expect(cites('专利法实施细则第48条第1款', { law: '专利法实施细则', article: 48, paragraph: 1 })).toBe(true)
+    expect(cites('专利法第22条', { law: '专利法', article: 22, paragraph: 1 })).toBe(false)
+    expect(cites('专利法第22条第2款', { law: '专利法', article: 22, paragraph: 2 })).toBe(true)
+    expect(cites('专利法第25条第1款第（二）项', { law: '专利法', article: 25, paragraph: 1, item: 2 })).toBe(true)
+    expect(cites('专利法第25条', { law: '专利法', article: 25, paragraph: 1, item: 2 })).toBe(false)
+  })
+
+  it('rejects a source anchor that only appears in comments', () => {
+    const document = loadAlignmentDocument()
+    if (!isRecord(document) || !Array.isArray(document['families'])) throw new Error('families')
+    const families = document['families'].filter(isRecord)
+    const links = families.flatMap(family => Array.isArray(family['links']) ? family['links'].filter(isRecord) : [])
+    const link = links.find(entry => isRecord(entry['rule']) && entry['rule']['kind'] === 'source'
+      && entry['rule']['file'] === 'packages/patent/patent-deadline/src/period.ts')
+    if (!isRecord(link) || !isRecord(link['rule'])) throw new Error('period source link')
+    link['rule']['anchor'] = 'The start day itself is not counted'
+    expect(checkAlignmentDocument(document).join('\n')).toContain('只出现在注释里')
   })
 
   it('rejects a sourceAbsent directory that no longer exists', () => {

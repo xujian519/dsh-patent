@@ -19,9 +19,10 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import {
   extractLawReferences,
   findArticle,
@@ -401,19 +402,15 @@ export function buildCoverage(
     coverage: percent(sections.length, guidelineExtent.headings),
     source: `官方 PDF 编号标题数（guideline-extent.yaml：${guidelineExtent.headingsWithBody} 节带正文）`,
   })
-  /** The documents one recorded corpus contributes beyond the three core sources. */
-  const corpusDocuments = (kind: string): LawBaseline[] => {
-    const values = [...baselines.values()]
-    const core = ['专利法', '专利法实施细则', '专利审查指南']
-    if (kind === '司法解释') return values.filter(document => document.law.startsWith('最高人民法院'))
-    if (kind === '部门规章') {
-      return values.filter(document => !core.includes(document.law) && !document.law.startsWith('最高人民法院'))
-    }
-    return []
+  /** The documents named by one recorded extent's paths, matched against indexed law names. */
+  const corpusDocuments = (extent: AuthorityExtent): LawBaseline[] => {
+    const stems = extent.paths.map(path => basename(path).replace(/\.md$/i, ''))
+    return [...baselines.values()].filter(document =>
+      stems.some(stem => stem === document.law || stem.startsWith(document.law) || document.law.startsWith(stem)))
   }
   for (const extent of baseline.extents) {
-    // Each indexed document is one file, so the corpus row counts documents.
-    const indexed = corpusDocuments(extent.documentKind)
+    // Each indexed document is one file, so the corpus row counts documents listed by extent.paths.
+    const indexed = corpusDocuments(extent)
     const transcribed = indexed.filter(document =>
       document.articles.length > 0 && document.articles.every(article => article.text !== null))
     rows.push({
@@ -707,7 +704,7 @@ export function summarizeHashes(checks: readonly CarrierCheck[]): string {
  * @param root - repository root.
  * @returns the process exit code.
  */
-export function run(options: MetricsOptions, root: string): number {
+export async function run(options: MetricsOptions, root: string): Promise<number> {
   const sourceRoot = resolveSourceRoot(options.sourceRoot)
   const metrics = buildMetrics(root)
   const hashChecks = options.verifyHashes
@@ -738,8 +735,8 @@ export function run(options: MetricsOptions, root: string): number {
     return hashFailure ? 1 : 0
   }
   mkdirSync(outDir, { recursive: true })
-  writeFileSync(jsonPath, json)
-  writeFileSync(markdownPath, markdown)
+  await writeFileAtomic(jsonPath, json, { mode: 0o644 })
+  await writeFileAtomic(markdownPath, markdown, { mode: 0o644 })
   console.log(
     `patent-authority-metrics: ${metrics.coverage.length} 行覆盖矩阵，${metrics.unresolved.length} 处无法判定的引用，`
     + `${metrics.unstructured.length} 处无条号 legalBasis；${summarizeHashes(hashChecks)}；写入 ${relative(root, jsonPath)} 与 ${relative(root, markdownPath)}`,
@@ -749,11 +746,13 @@ export function run(options: MetricsOptions, root: string): number {
 
 const invokedDirectly = process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename)
 if (invokedDirectly) {
-  try {
-    const options = parseArgs(process.argv.slice(2))
-    process.exitCode = run(options, REPO_ROOT)
-  } catch (error) {
-    console.error(`patent-authority-metrics: ${error instanceof Error ? error.message : String(error)}`)
-    process.exitCode = 2
-  }
+  void (async () => {
+    try {
+      const options = parseArgs(process.argv.slice(2))
+      process.exitCode = await run(options, REPO_ROOT)
+    } catch (error) {
+      console.error(`patent-authority-metrics: ${error instanceof Error ? error.message : String(error)}`)
+      process.exitCode = 2
+    }
+  })()
 }

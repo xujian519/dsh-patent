@@ -68,6 +68,11 @@ const gold = await loadGold(exampleDir)
 const space = await loadProblemSpace(problemSpacePath)
 const config = await loadGateConfig(gatePath)
 
+/** 当前金标 rubric 表,供测量协议摘要使用。 */
+function rubrics(): Record<string, string> {
+  return Object.fromEntries(gold.map(entry => [entry.caseId, entry.rubric]))
+}
+
 const scratchDirs: string[] = []
 afterAll(() => {
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
@@ -126,7 +131,10 @@ function recordFrom(
       }),
     })),
     // 测量协议身份:与当前协议同版,比较路径才不把它当 legacy 拒绝。
-    evaluationDigest: evaluationDigest({ problemSpace: space }),
+    evaluationDigest: evaluationDigest({
+      problemSpace: space,
+      rubrics: rubrics(),
+    }),
   }
   return withGoldRounds(cases, record)
 }
@@ -456,6 +464,19 @@ describe('多轮金标布局', () => {
     })
     await expect(loadGold(dir)).rejects.toThrow('不得为空')
   })
+
+  it('第 1 轮 statement 或 rubric 为空即拒绝', async () => {
+    const blankStatement = writeGoldTree('blank-story', {
+      statement: '  \n',
+      rubric: first(gold).rubric,
+    })
+    await expect(loadGold(blankStatement)).rejects.toThrow('cases/blank-story/statement: 不得为空')
+    const blankRubric = writeGoldTree('blank-rubric', {
+      statement: '第 1 轮任务',
+      rubric: '\n',
+    })
+    await expect(loadGold(blankRubric)).rejects.toThrow('cases/blank-rubric/rubric: 不得为空')
+  })
 })
 
 describe('门槛策略', () => {
@@ -631,6 +652,21 @@ describe('run 记录校验', () => {
     expect(validateRunRecord(record, space, gold, 'run.json').join('\n')).toContain('与逐次分数均值 75 不一致')
   })
 
+  it('终局维度重复 index 即失败,不再双计权重', () => {
+    const record = recordFrom(gold, () => 90)
+    const target = record.cases.find(entry => entry.caseId === 'oa-answer')
+    if (target === undefined) throw new Error('fixture: 缺少 oa-answer')
+    const duplicated = first(target.dimensions)
+    target.dimensions.push({ ...duplicated })
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n')).toContain(`重复观测维度 ${duplicated.index}`)
+  })
+
+  it('多次运行缺逐次分数在终局维度也失败', () => {
+    const record = recordWithScores([70, 80])
+    delete first(first(record.cases).dimensions).scores
+    expect(validateRunRecord(record, space, gold, 'run.json').join('\n')).toContain('缺少逐次分数')
+  })
+
   it('记录的检索环境与问题空间声明不符即失败', () => {
     const record = recordFrom(gold, () => 90)
     const target = record.cases.find(entry => entry.caseId === 'oa-answer')
@@ -695,12 +731,12 @@ describe('检索设置的可比性', () => {
 
 describe('测量协议摘要(evaluationDigest)', () => {
   it('evaluator 模板改一个字符即变', () => {
-    const current = evaluationDigest({ problemSpace: space })
-    expect(evaluationDigest({ problemSpace: space, evaluatorTemplate: `${EVALUATOR_PROMPT_TEMPLATE} ` })).not.toBe(current)
+    const current = evaluationDigest({ problemSpace: space, rubrics: rubrics() })
+    expect(evaluationDigest({ problemSpace: space, rubrics: rubrics(), evaluatorTemplate: `${EVALUATOR_PROMPT_TEMPLATE} ` })).not.toBe(current)
   })
 
   it('问题空间增删节点或映射即变;键顺序不同而内容相同则不变', () => {
-    const current = evaluationDigest({ problemSpace: space })
+    const current = evaluationDigest({ problemSpace: space, rubrics: rubrics() })
     const added = cloneSpace()
     added.nodes['brand-new-node'] = {
       id: 'brand-new-node',
@@ -709,16 +745,24 @@ describe('测量协议摘要(evaluationDigest)', () => {
       observable: 'x',
       dependsOn: [],
     }
-    expect(evaluationDigest({ problemSpace: added })).not.toBe(current)
+    expect(evaluationDigest({ problemSpace: added, rubrics: rubrics() })).not.toBe(current)
     // 键顺序不同、内容相同:canonicalJson 排序后摘要一致(注释与格式本就不进解析结果)。
     const reordered = { nodes: space.nodes, cases: space.cases, benchmarkId: space.benchmarkId }
-    expect(evaluationDigest({ problemSpace: reordered })).toBe(current)
+    expect(evaluationDigest({ problemSpace: reordered, rubrics: rubrics() })).toBe(current)
   })
 
   it('evaluator 与 scorer 协议版本进入摘要', () => {
-    const current = evaluationDigest({ problemSpace: space })
-    expect(evaluationDigest({ problemSpace: space, evaluatorVersion: 99 })).not.toBe(current)
-    expect(evaluationDigest({ problemSpace: space, scorerVersion: 99 })).not.toBe(current)
+    const current = evaluationDigest({ problemSpace: space, rubrics: rubrics() })
+    expect(evaluationDigest({ problemSpace: space, rubrics: rubrics(), evaluatorVersion: 99 })).not.toBe(current)
+    expect(evaluationDigest({ problemSpace: space, rubrics: rubrics(), scorerVersion: 99 })).not.toBe(current)
+  })
+
+  it('rubric 正文进入摘要,改 rubric 即变;键顺序不影响', () => {
+    const current = evaluationDigest({ problemSpace: space, rubrics: rubrics() })
+    const changed = { ...rubrics(), 'oa-answer': `${rubrics()['oa-answer'] ?? ''} ` }
+    expect(evaluationDigest({ problemSpace: space, rubrics: changed })).not.toBe(current)
+    const reordered = Object.fromEntries(Object.entries(rubrics()).reverse())
+    expect(evaluationDigest({ problemSpace: space, rubrics: reordered })).toBe(current)
   })
 
   it('canonicalJson 递归排序键名、数组保持顺序、undefined 属性跳过', () => {
@@ -1216,8 +1260,17 @@ describe('逐被测面的评分范围', () => {
   it('判定输出把豁免说出来,读数口径不留暗账', () => {
     const scoped = evaluateRun(space, { ...config, surfaces: [workflowPolicy] }, weakSearchRecord(), undefined)
     expect(formatVerdict(scoped)).toContain('[not-assessed] deliverable-format、prior-art-search')
-    expect(formatVerdict(evaluateRun(space, { ...config, surfaces: [] }, weakSearchRecord(), undefined)))
-      .not.toContain('not-assessed')
+    expect(formatVerdict(evaluateRun(space, { ...config, surfaces: [workflowPolicy] }, weakSearchRecord(), undefined)))
+      .toContain('[unassessed]')
+  })
+
+  it('没有配置豁免时也报出该面未观测的节点', () => {
+    const verdict = evaluateRun(space, config, weakSearchRecord(), undefined)
+    expect(verdict.unassessed).toEqual(expect.arrayContaining(['claim-essential-features', 'infringement-all-elements']))
+    expect(verdict.unassessed).not.toContain('prior-art-search')
+    expect(formatVerdict(verdict)).toContain('[unassessed]')
+    expect(formatVerdict(verdict)).toContain('claim-essential-features')
+    expect(formatVerdict(verdict)).toContain('未被本面的 case 观测')
   })
 
   it('基线自身的可满足性也走同一豁免,换面就不豁免', () => {

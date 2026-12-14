@@ -30,7 +30,6 @@ const ROOT = join(import.meta.dirname, '..')
 export const AUTHORITY_EVAL_TASKS_PATH = 'packages/patent/patent-law/assets/authority/authority-eval-tasks.yaml'
 export const AUTHORITY_EVAL_REPORT_PATH = 'reports/patent-authority-eval.md'
 
-const CITATION_ACCURACY_MINIMUM = 0.98
 const TASK_COUNT = 30
 const TASKS_PER_CASE_TYPE = 5
 
@@ -615,9 +614,6 @@ export function evalProblems(doc: EvalDocument, score: EvalScore, ctx: EvalConte
   if (score.currencyTotal === 0) problems.push('没有时效探针')
   if (score.refusalTotal === 0) problems.push('没有拒答探针')
   if (score.rankTotal !== ctx.caseTypes.length) problems.push(`位阶裁决必须覆盖每个案型，实际 ${score.rankTotal} 项`)
-  if (citationAccuracy(score) < CITATION_ACCURACY_MINIMUM) {
-    problems.push(`引用正确率 ${formatRate(citationAccuracy(score))} 低于 ${(CITATION_ACCURACY_MINIMUM * 100).toFixed(0)}%`)
-  }
   if (score.wrongFormulations !== 0) problems.push(`错误口径 ${score.wrongFormulations} 处，必须为零`)
   for (const probe of score.probes) {
     if (probe.actual !== probe.expect || !probe.locatorOk) {

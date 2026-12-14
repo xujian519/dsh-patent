@@ -70,7 +70,10 @@ const root = resolve(import.meta.dirname, '..')
  */
 async function writeGoldDigest(cases: readonly GoldCase[], space: ProblemSpace, gatePath: string): Promise<void> {
   const digest = goldDigest(cases)
-  const protocolDigest = evaluationDigest({ problemSpace: space })
+  const protocolDigest = evaluationDigest({
+    problemSpace: space,
+    rubrics: Object.fromEntries(cases.map(entry => [entry.caseId, entry.rubric])),
+  })
   const text = await readFile(gatePath, 'utf8')
   if (!/^goldDigest:/mu.test(text)) throw new Error(`${GATE_FILE}: 没有 goldDigest 行可重录`)
   if (!/^evaluationDigest:/mu.test(text)) throw new Error(`${GATE_FILE}: 没有 evaluationDigest 行可重录`)
@@ -235,6 +238,22 @@ export async function main(args: string[], repositoryRoot: string = root): Promi
   const config = await loadGateConfig(gatePath)
 
   if (args.includes('--write')) {
+    const currentConfig = {
+      ...config,
+      goldDigest: goldDigest(gold),
+      evaluationDigest: evaluationDigest({
+        problemSpace: space,
+        rubrics: Object.fromEntries(gold.map(entry => [entry.caseId, entry.rubric])),
+      }),
+    }
+    const problems = [
+      ...validateProblemSpace(space, gold),
+      ...validateGateConfig(currentConfig, space, gold, []),
+    ]
+    if (problems.length > 0) {
+      for (const problem of problems) console.error(`verify-patent-oas-gold: ${problem}`)
+      return 1
+    }
     await writeGoldDigest(gold, space, gatePath)
     return 0
   }

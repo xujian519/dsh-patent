@@ -945,7 +945,7 @@ describe('claim_chart_build success paths', () => {
     expect(text(result)).toContain('单段路径名')
   })
 
-  it('rejects null and incomplete targets with a field-level input error', async () => {
+  it('rejects null, incomplete, and malformed targets with a field-level input error', async () => {
     const tool = createClaimChartBuildTool({ model: jsonModel(chartJson) })
     const ctx = await ctxWith(tool)
     const nullEntry = await execute(ctx, 'claim_chart_build', {
@@ -995,6 +995,14 @@ describe('claim_chart_build success paths', () => {
     }, 'cc-target-source')
     expect(badSource.isError).toBe(true)
     expect(text(badSource)).toContain('targets[0].source_path 必须是字符串')
+
+    const blankText = await execute(ctx, 'claim_chart_build', {
+      mode: 'invalidity',
+      claim_text: '1. 一种装置，包括壳体。',
+      targets: [{ id: 'D1', kind: 'prior-art', text: '   ' }],
+    }, 'cc-target-blank-text')
+    expect(blankText.isError).toBe(true)
+    expect(text(blankText)).toContain('targets[0].text 不能为空串')
   })
 
   it('builds a gap-free chart when no targets are mapped', async () => {

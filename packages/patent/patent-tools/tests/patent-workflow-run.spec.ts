@@ -2468,6 +2468,16 @@ describe('specification inputs', () => {
     expect(targets[0]).toMatchObject({ id: 'P1', text: '被控产品说明书：壳体与滤芯。' })
     // 对比文件正文来自 source_path：不得借用运行输入，否则引用会对照错文档。
     expect(targets[1]).not.toHaveProperty('text')
+    // 非数组 JSON 与非对象条目原样保留：由原子给出可操作的错误，不在映射层静默重写。
+    const notArray = JSON.stringify({ id: 'P1', kind: 'product' })
+    expect(buildWorkflowRunContext({ input: '交底书', chartTargets: notArray }).chart_targets).toBe(notArray)
+    const mixed = buildWorkflowRunContext({
+      input: '被控产品说明书',
+      chartTargets: JSON.stringify([null, { id: 'P1', kind: 'product', title: 'A' }]),
+    })
+    const mixedTargets = JSON.parse(String(mixed.chart_targets)) as unknown[]
+    expect(mixedTargets[0]).toBeNull()
+    expect(mixedTargets[1]).toMatchObject({ id: 'P1', text: '被控产品说明书' })
     const explicit = JSON.stringify([{ id: 'P1', kind: 'product', text: '自带正文' }])
     expect(buildWorkflowRunContext({ input: '交底书', chartTargets: explicit }).chart_targets).toBe(explicit)
     expect(buildWorkflowRunContext({ input: '交底书', chartTargets: '[]' }).chart_targets).toBe('[]')

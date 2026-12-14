@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -93,6 +93,19 @@ const approvals: ApprovalReceiptVerifier = {
     decision: 'approved' as const,
   }),
 }
+
+const tempDirs: string[] = []
+
+/** A fresh temp directory removed after each case, even when the case throws. */
+function makeTempDir(prefix = 'dsh-pdir-build-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 
 describe('PDIR artifact build', () => {
   it('reports solver readiness before a semantic receipt is requested', () => {
@@ -393,8 +406,8 @@ describe('PDIR artifact build', () => {
       figureNumber: 1,
       figureInput: SECTION_INPUT,
       typeId: 'electrical.circuit',
-      caseDir: '/tmp/unused',
-      outputDir: '/tmp/unused',
+      caseDir: makeTempDir(),
+      outputDir: makeTempDir(),
       filename: 'fig1',
       style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
       fontName: 'Helvetica',
@@ -421,8 +434,8 @@ describe('PDIR artifact build', () => {
       figureNumber: 1,
       figureInput: many,
       typeId: 'electrical.circuit',
-      caseDir: '/tmp/unused',
-      outputDir: '/tmp/unused',
+      caseDir: makeTempDir(),
+      outputDir: makeTempDir(),
       filename: 'fig1',
       style: resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' }),
       fontName: 'Helvetica',
@@ -521,8 +534,8 @@ describe('PDIR artifact build', () => {
       figureNumber: 1,
       figureInput: rawDot,
       typeId: 'dot.raw',
-      caseDir: mkdtempSync(join(tmpdir(), 'dsh-pdir-build-')),
-      outputDir: join(tmpdir(), 'dsh-pdir-build-out'),
+      caseDir: makeTempDir(),
+      outputDir: makeTempDir('dsh-pdir-build-out-'),
       filename: 'fig1',
       style,
       fontName: 'Helvetica',
@@ -545,8 +558,8 @@ describe('PDIR artifact build', () => {
       figureNumber: 1,
       figureInput: graphviz,
       typeId: 'software.flow',
-      caseDir: mkdtempSync(join(tmpdir(), 'dsh-pdir-build-')),
-      outputDir: join(tmpdir(), 'dsh-pdir-build-out'),
+      caseDir: makeTempDir(),
+      outputDir: makeTempDir('dsh-pdir-build-out-'),
       filename: 'fig1',
       style: resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' }),
       fontName: 'Helvetica',
@@ -561,8 +574,8 @@ describe('PDIR artifact build', () => {
       figureNumber: 1,
       figureInput: graphviz,
       typeId: 'software.flow',
-      caseDir: mkdtempSync(join(tmpdir(), 'dsh-pdir-build-')),
-      outputDir: join(tmpdir(), 'dsh-pdir-build-out'),
+      caseDir: makeTempDir(),
+      outputDir: makeTempDir('dsh-pdir-build-out-'),
       filename: 'fig1',
       style: resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' }),
       fontName: 'Helvetica',
@@ -589,8 +602,8 @@ describe('PDIR artifact build', () => {
       figureNumber: 1,
       figureInput: graphviz,
       typeId: 'software.flow',
-      caseDir: mkdtempSync(join(tmpdir(), 'dsh-pdir-build-')),
-      outputDir: join(tmpdir(), 'dsh-pdir-build-out'),
+      caseDir: makeTempDir(),
+      outputDir: makeTempDir('dsh-pdir-build-out-'),
       filename: 'fig1',
       style: resolveDrawingStyle({ office: 'cnipa', typeId: 'software.flow' }),
       fontName: 'Helvetica',

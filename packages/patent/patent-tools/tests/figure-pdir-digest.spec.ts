@@ -281,6 +281,39 @@ function numeralIndexText(updatedAt: string, numeral: string): string {
 }
 
 describe('PDIR 摘要稳定性', () => {
+  it('freezes the compiled case and per-type figure digests', () => {
+    const byType = compileAllTypes()
+    const semantic = byType.get('software.state')
+    if (semantic === undefined) throw new Error('缺少 software.state 夹具')
+    const digests = digestsOf(semantic)
+    expect(digests.caseSemantic).toBe('1d105401db23f4330568dfd893f552d4c07c0a4c355e7baf36db72573bd207eb')
+    expect(digests.caseSource).toBe('4e60a0deda7ee9d829904e581ebb31ee4b4a9ae1797281044a27ed0f698a9420')
+
+    // 冻结每个已登记图型的第一张图摘要：canonical 序列化有意变化时，更新本表并
+    // 在 PR 里说明原因；新增图型也要补一条，否则下面的 toEqual 会失败。
+    const actual: Record<string, string> = {}
+    for (const [typeId, entry] of byType) {
+      const figure = entry.figures.find(candidate => candidate.typeId === typeId)
+      if (figure === undefined) continue
+      const digest = digestsOf(entry).figures[entry.figures.indexOf(figure)]?.digest
+      if (digest !== undefined) actual[typeId] = digest
+    }
+    expect(actual).toEqual({
+      'appearance.view': '62edcc9cc5053edead069bd67d4204af651246ebc70b070f8ab0f06ceed9e278',
+      'dot.raw': '728b7e13892d39d4c1f39f92cfcb3fccd91ab56ab3d49d666f72ec3f3be18535',
+      'electrical.circuit': '073fdaca9fffef2dcc0039dc9c90ff2cd740db20c1a99f16e6d3b95b7696e6f6',
+      'mechanical.plot': '50419563544577e962d3cc2d3b5d1506d12b65d6d71120c7234213f2ef9db2a1',
+      'mechanical.section': '75ddd6ba51b2ddf4f2b5d3624d70ff6a5ebc3f14393dfd80ae35a5112220befa',
+      'mechanical.structure': 'b47584957b7071252dcd828df8660e85cb56f57f2c2496d7263c959854457a9f',
+      'software.flow': '77bf1ccdda6f59c89320ffd6c2bba08c1b32fcb83a564fee079e5965744d1e49',
+      'software.sequence': '99a78347a66273e349d7e9b5ceaf0d7c812b308908983c030db46ddb2fd3bbdf',
+      'software.state': 'fc247b4d09fdfc82f473e3654ec5eb2db79bd9abe0bc2b34e098ecc20a58f0f7',
+      'system.block': 'af8b982bba7341056bcf960c7a0c4fb1ef7bc44d5c149b7c0084f6a8c4107fa2',
+      'system.hierarchy': '21e735e648633e72e906ac726021acb409862030c44677288fab4add04932256',
+      'template.generic': '6edf8d02b0028d3d748a3edfc38c7dc519eec2c5ad532c0e96732012094a3453',
+    })
+  })
+
   it('重复编译同一 corpus 输入得到相同 PDIR 与摘要', () => {
     const rejected: string[] = []
     for (const testCase of manifest.cases) {

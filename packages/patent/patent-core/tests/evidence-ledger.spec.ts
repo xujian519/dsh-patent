@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildWorkflowEvidenceLedger, contentHash } from '@deepseek-ai/dsh-patent-core'
+import { buildWorkflowEvidenceLedger, contentHash, isWorkflowEvidenceSource } from '@deepseek-ai/dsh-patent-core'
 import { EVIDENCE_SNIPPET_LIMIT } from '../src/evidence/ledger.ts'
 
 const OPTIONS = { manifestId: 'patent_novelty_v1', runId: 'run-1' }
@@ -202,5 +202,14 @@ describe('buildWorkflowEvidenceLedger — digest', () => {
     expect(titleHash).toBeTruthy()
     expect(urlHash).toBeTruthy()
     expect(titleHash).not.toBe(urlHash)
+  })
+
+  it('isWorkflowEvidenceSource accepts declared sources and rejects unknown or prototype keys', () => {
+    expect(isWorkflowEvidenceSource('material')).toBe(true)
+    expect(isWorkflowEvidenceSource('prior-art-excluded')).toBe(true)
+    expect(isWorkflowEvidenceSource('unknown-source')).toBe(false)
+    expect(isWorkflowEvidenceSource('toString')).toBe(false)
+    expect(isWorkflowEvidenceSource(42)).toBe(false)
+    expect(isWorkflowEvidenceSource(null)).toBe(false)
   })
 })

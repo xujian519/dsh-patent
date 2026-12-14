@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   NetworkFetchError,
   isRetryableNetworkCode,
@@ -25,6 +25,26 @@ describe('networkFetch', () => {
     const res = await networkFetch('https://plain.test/a', {}, { fetchImpl })
     expect(res.ok).toBe(true)
     expect(JSON.parse(await res.text()) as { ok: number }).toEqual({ ok: 1 })
+  })
+
+  it('uses globalThis.fetch when no fetchImpl is injected', async () => {
+    const seen: Array<{ input: string | URL | Request; init: RequestInit | undefined }> = []
+    const stub: typeof fetch = async (input, init) => {
+      seen.push({ input, init })
+      return jsonResponse({ ok: true })
+    }
+    vi.stubGlobal('fetch', stub)
+    try {
+      const res = await networkFetch('https://global-fetch.test/a', { method: 'POST', body: 'x' })
+      expect(res.ok).toBe(true)
+      expect(seen).toHaveLength(1)
+      expect(seen[0]?.input).toBe('https://global-fetch.test/a')
+      expect(seen[0]?.init?.method).toBe('POST')
+      expect(seen[0]?.init?.body).toBe('x')
+      expect(seen[0]?.init?.signal).toBeInstanceOf(AbortSignal)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('uses init.signal as the parent signal when options.signal is absent', async () => {

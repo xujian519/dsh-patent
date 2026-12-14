@@ -84,6 +84,8 @@ describe('approval receipts', () => {
     const envelope = envelopeOf(receipt())
     const parse = (patch: Record<string, unknown>) =>
       parseApprovalReceiptEnvelopeJson(JSON.stringify({ ...envelope, receipt: { ...envelope.receipt, ...patch } }))
+    expect(() => parse({ caseId: '' })).toThrow(/caseId/)
+    expect(() => parse({ caseId: 42 })).toThrow(/caseId/)
     expect(() => parse({ semanticDigest: 'abc' })).toThrow(/semanticDigest/)
     expect(() => parse({ reviewer: '' })).toThrow(/reviewer/)
     expect(() => parse({ reviewedAt: 'not-a-time' })).toThrow(/reviewedAt/)

@@ -42,11 +42,18 @@ describe('draft-quality-ledger 判定折叠', () => {
   })
 
   it('布尔信号缺失与类型不符分别给出原因', () => {
-    const missing = reconcileDraftQuality(allPassed()).verdicts[0]
-    expect(missing?.status).toBe('passed')
-    const summary = reconcileDraftQuality({ ...allPassed(), spec_check_passed: 'yes' })
-    const row = summary.verdicts.find(verdict => verdict.key === 'spec_check_passed')
-    expect(row).toMatchObject({ status: 'unassessed', reason: '信号类型不是布尔（string）' })
+    const passedRow = reconcileDraftQuality(allPassed()).verdicts.find(verdict => verdict.key === 'spec_check_passed')
+    expect(passedRow?.status).toBe('passed')
+    const missing = reconcileDraftQuality({ ...allPassed(), spec_check_passed: undefined })
+    expect(missing.verdicts.find(verdict => verdict.key === 'spec_check_passed')).toMatchObject({
+      status: 'unassessed',
+      reason: '信号缺失：上游阶段未运行或已降级',
+    })
+    const wrongType = reconcileDraftQuality({ ...allPassed(), spec_check_passed: 'yes' })
+    expect(wrongType.verdicts.find(verdict => verdict.key === 'spec_check_passed')).toMatchObject({
+      status: 'unassessed',
+      reason: '信号类型不是布尔（string）',
+    })
   })
 
   it('未过行与已判定行参与标量：通过/已判定取整', () => {

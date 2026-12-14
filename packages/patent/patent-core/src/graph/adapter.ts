@@ -27,7 +27,7 @@ import {
 import type { EdgeRouter, GraphNode, GraphState, StateDelta } from './types.ts'
 import { GRAPH_END, GraphEngineError, GraphInterruptError } from './types.ts'
 import { GraphBuilder, type CompiledGraph } from './engine.ts'
-import { absorbHandlerDegradation } from './degradation.ts'
+import { absorbHandlerDegradation, markDegraded } from './degradation.ts'
 import { getStateString } from './state.ts'
 
 // ---------------------------------------------------------------------------
@@ -181,8 +181,8 @@ function makeStageNode(
     }
     delta[stage.id] = output
     if (output.trim().length === 0 && handler === undefined && deps.executor === undefined) {
-      // 无 handler 无 executor：降级标记（对齐 runWorkflow 的 degraded 阶段）。
-      delta[`${stage.id}__degraded`] = true
+      // 无 handler 无 executor：写入与节点失败同形、可进入 degraded 汇总的降级标记。
+      markDegraded(delta, stage.id, output, 'node_failed', '阶段执行未产生输出：缺少 handler 与 executor', 'critical')
     }
     return delta
   }

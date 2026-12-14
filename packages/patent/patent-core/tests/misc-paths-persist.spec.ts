@@ -10,13 +10,14 @@ it('caseWorkflowRunsDir：拼接工作流运行目录', () => {
 
 it('atomicWriteJson：写入失败时清理临时文件并重抛', async () => {
   // 目标路径为目录 → rename 失败 → 清理 + 重抛
-  const dir = mkdtempSync(join(tmpdir(), 'atomic-fail-'))
+  const base = mkdtempSync(join(tmpdir(), 'atomic-fail-'))
+  const dir = join(base, 'target')
+  mkdirSync(dir)
   try {
     await expect(atomicWriteJson(dir, 'x')).rejects.toThrow()
-    const leftovers = readdirSync(tmpdir()).filter(f => f.includes('atomic-fail'))
-    expect(leftovers).toEqual([dir.split('/').pop()])
+    expect(readdirSync(base)).toEqual(['target'])
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(base, { recursive: true, force: true })
   }
 })
 

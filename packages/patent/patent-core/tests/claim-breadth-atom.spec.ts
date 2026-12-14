@@ -354,13 +354,21 @@ describe('claim-breadth 原子', () => {
     })
     expect(String(badTemperature._error)).toContain('temperature')
 
+    const specTail = 'SPEC_TAIL_SHOULD_BE_TRUNCATED'
+    const claimsTail = 'CLAIMS_TAIL_SHOULD_BE_TRUNCATED'
     const captured: { prompt?: string } = {}
     const configured = await handler.execute({
-      state: { specification: SPEC, claims_draft: CLAIMS, prompt_char_limit: 100 },
+      state: {
+        specification: `${SPEC}\n${'说'.repeat(120)}${specTail}`,
+        claims_draft: `${CLAIMS}\n${'权'.repeat(120)}${claimsTail}`,
+        prompt_char_limit: 100,
+      },
       provider: providerFor(SUPPORTED_RECORD, captured),
     })
     expect(configured._error).toBeUndefined()
-    expect(captured.prompt).toBeDefined()
+    expect(captured.prompt).toContain('本实施例提供一种加热装置')
+    expect(captured.prompt).not.toContain(specTail)
+    expect(captured.prompt).not.toContain(claimsTail)
   })
 
   it('PFIE 参考特征优先取自四元组，其次特性数组', async () => {

@@ -71,6 +71,125 @@ describe('账本读取与折叠', () => {
     expect(readLedgerRounds([{ round: 1, findings: [] }])).toHaveLength(1)
   })
 
+  it('保留结构合法的轮次并去除未知字段', () => {
+    const finding = {
+      category: 'enablement',
+      provision: '专利法第26条第3款',
+      recommendation: 'add-embodiment',
+      claimNumber: 1,
+      featureId: 'C1F1',
+      anchor: '输出步骤由控制器完成。',
+    }
+    const rounds = readLedgerRounds([{
+      round: 1,
+      findings: [{ ...finding, extra: true }],
+      dispositions: [{
+        findingId: 'draft-review:enablement:claim1',
+        outcome: 'dismissed',
+        round: 2,
+        reason: 'not-a-defect',
+        note: '非缺陷',
+        extra: 1,
+      }, {
+        findingId: 'draft-review:enablement:doc',
+        outcome: 'resolved',
+        round: 2,
+      }],
+      ignored: 'x',
+    }, {
+      round: 2,
+      findings: [],
+    }])
+    expect(rounds).toEqual([
+      {
+        round: 1,
+        findings: [finding],
+        dispositions: [{
+          findingId: 'draft-review:enablement:claim1',
+          outcome: 'dismissed',
+          round: 2,
+          reason: 'not-a-defect',
+          note: '非缺陷',
+        }, {
+          findingId: 'draft-review:enablement:doc',
+          outcome: 'resolved',
+          round: 2,
+        }],
+      },
+      { round: 2, findings: [] },
+    ])
+  })
+
+  it('接受只含必填字段的争议点与空处置列表', () => {
+    expect(readLedgerRounds([{
+      round: 1,
+      findings: [{
+        category: 'unity',
+        provision: '专利法第31条第1款',
+        recommendation: 'split-unity',
+      }],
+      dispositions: [],
+    }])).toEqual([{
+      round: 1,
+      findings: [{
+        category: 'unity',
+        provision: '专利法第31条第1款',
+        recommendation: 'split-unity',
+      }],
+      dispositions: [],
+    }])
+  })
+
+  it('逐项拒绝结构损坏的轮次，不抛 TypeError 且保留合法轮次', () => {
+    const finding = {
+      category: 'enablement',
+      provision: '专利法第26条第3款',
+      recommendation: 'add-embodiment',
+    }
+    const disposition = {
+      findingId: 'draft-review:enablement:doc',
+      outcome: 'resolved',
+      round: 2,
+    }
+    const badRounds: unknown[] = [
+      null,
+      'round-1',
+      [],
+      { round: 0, findings: [] },
+      { round: 1.5, findings: [] },
+      { round: '1', findings: [] },
+      { round: 1 },
+      { round: 1, findings: 'not-an-array' },
+      { round: 1, findings: [null] },
+      { round: 1, findings: [{ ...finding, category: 'bogus' }] },
+      { round: 1, findings: [{ ...finding, category: 42 }] },
+      { round: 1, findings: [{ ...finding, recommendation: 'bogus' }] },
+      { round: 1, findings: [{ ...finding, recommendation: 42 }] },
+      { round: 1, findings: [{ ...finding, provision: '' }] },
+      { round: 1, findings: [{ ...finding, provision: 1 }] },
+      { round: 1, findings: [{ ...finding, claimNumber: 0 }] },
+      { round: 1, findings: [{ ...finding, claimNumber: 1.5 }] },
+      { round: 1, findings: [{ ...finding, claimNumber: '1' }] },
+      { round: 1, findings: [{ ...finding, featureId: '' }] },
+      { round: 1, findings: [{ ...finding, featureId: 1 }] },
+      { round: 1, findings: [{ ...finding, anchor: ' ' }] },
+      { round: 1, findings: [{ ...finding, anchor: 1 }] },
+      { round: 1, findings: [], dispositions: 'not-an-array' },
+      { round: 1, findings: [], dispositions: [null] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, findingId: '' }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, findingId: 1 }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, outcome: 'maybe' }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, round: 0 }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, round: 1.5 }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, round: '2' }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, reason: 'bogus' }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, reason: 42 }] },
+      { round: 1, findings: [], dispositions: [{ ...disposition, note: 42 }] },
+    ]
+    expect(readLedgerRounds(badRounds)).toEqual([])
+    expect(readLedgerRounds([null, { round: 2, findings: [] }])).toEqual([{ round: 2, findings: [] }])
+  })
+
   it('空账本折叠为零计数', () => {
     const summary = reconcileDraftReviewLedger([])
     expect(summary).toMatchObject({ roundCount: 0, lastRound: 0, resolved: 0, persisting: 0, introduced: 0 })
@@ -395,5 +514,9 @@ describe('revision-ledger 原子', () => {
       state: { [REVISION_LEDGER_ROUNDS_KEY]: 'corrupted' },
     })
     expect(out.revision_ledger_report).toContain('无 draft-review 轮次记录')
+    const malformed = await new RevisionLedgerHandler().execute({
+      state: { [REVISION_LEDGER_ROUNDS_KEY]: [null, { round: 1, findings: 'oops' }] },
+    })
+    expect(malformed.revision_ledger_report).toContain('无 draft-review 轮次记录')
   })
 })

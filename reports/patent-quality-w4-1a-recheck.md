@@ -37,21 +37,22 @@
 | W4-1a-13 | `expectation` 排序/去重只断格式 | open | `figure-pdir-expectation.spec.ts:395-396,406` 只断 64 位十六进制，未断言「交换视图顺序摘要不变」 |
 | W4-1a-14 | `digest` 13 处摘要无冻结值 | open | `figure-pdir-digest.spec.ts:167-174,298-337` 只有形状正则与自洽比较，无冻结摘要字面量 |
 
-## 3. W4-1a 剩余范围
+## 3. W4-1a 剩余范围（已由 W4-1a 测试 PR 完成）
 
 只做 W4-1a-12/13/14 三条，一个 PR：
 
-1. `figure-pdir-artifact-build.spec.ts`：临时目录统一 `afterEach` 清理；去掉固定 `/tmp/unused`，改为 `mkdtemp`。
-2. `figure-pdir-expectation.spec.ts`：增加「交换视图顺序后 `figureSourceDigest` 不变」「重复引用摘要等于单份」两条具体断言。
-3. `figure-pdir-digest.spec.ts`：为 `caseSemantic`、`caseSource` 与至少一张图冻结具体摘要值；写明算法有意演进时的更新方式。
+1. `figure-pdir-artifact-build.spec.ts`：未管理的 `mkdtempSync` 与固定 `/tmp/unused` 改为统一 `makeTempDir` + `afterEach` 清理。
+2. `figure-pdir-expectation.spec.ts`：用 `caseSourceDigest` 断言来源清单反序摘要相等、重复引用去重后与单份一致，并以改动摘要作反证（`figureSourceDigest` 含 payload，不能单独证明来源排序）。
+3. `figure-pdir-digest.spec.ts`：冻结案件语义、案件来源与 12 个已登记图型各自的单图摘要；`mechanical.structure` 改用相对路径的等价输入（见 §4 第 3 条）。
 
 ## 4. 相邻但不在本批
 
 - S1-12「未注册视图标注仍静默回退」是相邻的独立 P2，不在本次 10 条内，留在后续批次。
 - advisory 目前以 `PdirIssue` 侧信道表达，证据数组本身没有「借用」标记；这是 S1-09 修复的已知残余，未列入本批。
+- `mechanical.structure` 的 payload 原样保留输入的 `model_path`；corpus 输入在测试中展开为检出的绝对路径，导致 `figureSourceDigest` 随机器路径变化（CI 与本地不同）。冻结用例改用相对路径输入；该路径敏感行为登记为新的 P2，待并裁决按「输入路径不进入摘要」或「归一为相对路径」处理。
 
 ## 5. 对台账的影响
 
 - `G-W5R1-S1` 的 10 条从 open 转为 fixed。
-- `G-W5R2-U1` 的 1 条转 fixed，3 条保留 open。
-- p2-register §8：已修 58 → 69，仍 open 估算 422 → 411。
+- `G-W5R2-U1` 4 条全部闭合（回源 1 条 + W4-1a 测试 PR 3 条）。
+- p2-register §8：已修 58 → 69 → 72，仍 open 估算 422 → 411 → 408。

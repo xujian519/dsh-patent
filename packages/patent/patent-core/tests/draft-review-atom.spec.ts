@@ -534,6 +534,17 @@ describe('draft-review 修订账本轮次', () => {
     expect(out._error).toBeDefined()
     expect(out[REVISION_LEDGER_ROUNDS_KEY]).toBeUndefined()
   })
+
+  it('损坏的历史账本轮次被忽略，新轮从第 1 轮开始', async () => {
+    const out = await new DraftReviewHandler().execute({
+      state: stateWith({
+        [REVISION_LEDGER_ROUNDS_KEY]: [null, { round: 1, findings: [{ category: 'enablement' }] }],
+      }),
+      provider: providerFor({ disputes: [] }),
+    })
+    expect(out._error).toBeUndefined()
+    expect(out[REVISION_LEDGER_ROUNDS_KEY]).toEqual([{ round: 1, findings: [] }])
+  })
 })
 
 describe('draft-review 失败路径', () => {
@@ -605,9 +616,28 @@ describe('draft-review 失败路径', () => {
     const badTemperature = await run({ disputes: [] }, stateWith({ temperature: 5 }))
     expect(badTemperature._error).toContain('params.temperature')
 
-    const configured = await run({ disputes: [] }, stateWith({ prompt_char_limit: 4000 }))
+    let prompt = ''
+    const provider: StageProvider = {
+      callLLM: async (value) => {
+        prompt = value
+        return JSON.stringify({ disputes: [] })
+      },
+    }
+    const specTail = 'SPEC_TAIL_SHOULD_BE_TRUNCATED'
+    const claimsTail = 'CLAIMS_TAIL_SHOULD_BE_TRUNCATED'
+    const configured = await new DraftReviewHandler().execute({
+      state: stateWith({
+        specification: `${SPECIFICATION}\n${'说'.repeat(120)}${specTail}`,
+        claims_draft: `${CLAIMS}\n${'权'.repeat(120)}${claimsTail}`,
+        prompt_char_limit: 120,
+      }),
+      provider,
+    })
     expect(configured._error).toBeUndefined()
     expect(configured.draft_review_passed).toBe(true)
+    expect(prompt).toContain('## 具体实施方式')
+    expect(prompt).not.toContain(specTail)
+    expect(prompt).not.toContain(claimsTail)
   })
 
   it('LLM 调用抛错时降级并保留原因', async () => {

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { StageHandlerRegistry, manifestToGraph, registerBuiltinAtoms, type StageHandler, type StageProvider, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
 import { runStageHandler } from '../../src/graph/adapter.ts'
+import { isDegraded } from '../../src/graph/degradation.ts'
 
 registerBuiltinAtoms()
 
@@ -22,7 +23,10 @@ it('manifestToGraph：无 handler/executor 阶段降级 + executor-only', async 
   }
   const g = manifestToGraph(manifest)
   const r = await g.run({})
-  expect(r.state.s1__degraded).toBe(true)
+  expect(isDegraded(r.state, 's1')).toBe(true)
+  expect(r.degraded).toEqual([
+    { reason: 'node_failed', message: '阶段执行未产生输出：缺少 handler 与 executor', severity: 'critical' },
+  ])
   expect(r.completed).toBe(true)
 
   const withExec: WorkflowManifest = {

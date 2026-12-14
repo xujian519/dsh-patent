@@ -23,6 +23,7 @@ import {
 import { APPROVAL_GRANTED_NODES_KEY } from '../../src/atoms/handlers/builtin/gate.ts'
 import { GraphBuilder } from '../../src/graph/engine.ts'
 import { handlerNode } from '../../src/graph/domains/shared.ts'
+import { isDegraded } from '../../src/graph/degradation.ts'
 
 registerBuiltinAtoms()
 
@@ -157,7 +158,11 @@ it('manifestToGraph: params 与阶段 id 同名且非字符串时按缺失处理
   const gr = await manifestToGraph(manifest).run({})
   expect(gr.completed).toBe(true)
   expect(gr.state.s1).toBe('')
-  expect(gr.state.s1__degraded).toBe(true)
+  expect(isDegraded(gr.state, 's1')).toBe(true)
+  expect(gr.degraded).toEqual([
+    { reason: 'node_failed', message: '阶段执行未产生输出：缺少 handler 与 executor', severity: 'critical' },
+  ])
+  expect(gr.state.s1__degraded).toBeUndefined()
 
   // handler 无产出时，同名的字符串 params 仍作为既有产出兜底。
   const handlers = new StageHandlerRegistry()
@@ -176,7 +181,7 @@ it('manifestToGraph: params 与阶段 id 同名且非字符串时按缺失处理
   }
   const reused = await manifestToGraph(asText, { handlers, atoms }).run({})
   expect(reused.state.s1).toBe('既有产出')
-  expect(reused.state.s1__degraded).toBeUndefined()
+  expect(isDegraded(reused.state, 's1')).toBe(false)
 })
 
 it('manifestToGraph: handler 返回 _error → 节点级降级标记且不泄漏内部键', async () => {

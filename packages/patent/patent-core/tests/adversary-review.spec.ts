@@ -281,13 +281,18 @@ describe('reviewFinalDraft', () => {
       },
     }
     const report = reviewFinalDraft(input)
-    expect(report).toBeDefined()
-    expect(report.argumentStrength).toBeDefined()
-    expect(report.missedRejections).toBeDefined()
-    expect(report.evidenceGaps).toBeDefined()
-    expect(report.overallConfidence).toBeGreaterThanOrEqual(0)
-    expect(report.overallConfidence).toBeLessThanOrEqual(1)
-    expect(report.summary).toBeDefined()
+    expect(report.argumentStrength).toBe('weak')
+    expect(report.missedRejections).toEqual([])
+    expect(report.evidenceGaps).toEqual([
+      '最终产物未引用对比文件内容',
+      '最终产物未引用任何权利要求编号（共 1 项权项标记未覆盖）',
+    ])
+    expect(report.disputes.map(dispute => dispute.statute)).toEqual(['A22.3', 'A26.4'])
+    expect(report.overallConfidence).toBeCloseTo(0.4925, 4)
+    expect(report.deterministic).toBe(true)
+    expect(report.summary).toBe(
+      '论证强度：部分不足；存在 2 处证据缺口；关键词覆盖率：49.3%（确定性启发式，非实体论证评估）',
+    )
   })
 
   it('无输入时仍生成报告，但判为未评估而不是通过', () => {

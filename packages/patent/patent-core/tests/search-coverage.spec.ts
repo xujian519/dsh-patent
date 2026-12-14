@@ -99,11 +99,11 @@ describe('assessCoverage 四维覆盖度', () => {
   })
 
   it('URL 缺失或无法解析时来源维度未评估', () => {
-    const noUrl = assessCoverage([{ title: 'US123' }], 'ab')
-    expect(noUrl.notAssessed).not.toContain('source-diversity')
+    const titleOnly = assessCoverage([{ title: 'US123' }], 'ab')
+    expect(titleOnly.missing).toContain('source-diversity')
 
-    const emptyUrl = assessCoverage([{ title: '', url: '' }], 'ab')
-    expect(emptyUrl.notAssessed).toContain('source-diversity')
+    const emptyTitleAndUrl = assessCoverage([{ title: '', url: '' }], 'ab')
+    expect(emptyTitleAndUrl.notAssessed).toContain('source-diversity')
 
     const invalidUrl = assessCoverage([{ title: 'plain title', url: 'not a url' }], 'ab')
     expect(invalidUrl.notAssessed).toContain('source-diversity')

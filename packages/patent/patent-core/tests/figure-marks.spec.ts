@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractNameNumeralPairs, hasNumeralPrefix } from '../src/figure-marks.ts'
+import { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix } from '../src/figure-marks.ts'
 
 describe('hasNumeralPrefix', () => {
   it('专用编号词与图示引用词都判为编号', () => {
@@ -88,5 +88,23 @@ describe('extractNameNumeralPairs', () => {
 
   it('空文本返回空数组', () => {
     expect(extractNameNumeralPairs('')).toEqual([])
+  })
+})
+
+describe('extractNameNumeralPairMatches', () => {
+  it('returns each match with its source offset sorted by position across both forms', () => {
+    const text = '壳体1与底座（2）连接，转轴3位于壳体1。'
+    const matches = extractNameNumeralPairMatches(text)
+    expect(matches.map(({ name, numeral, form }) => ({ name, numeral, form }))).toEqual([
+      { name: '壳体', numeral: '1', form: 'bare' },
+      { name: '底座', numeral: '2', form: 'bracketed' },
+      { name: '转轴', numeral: '3', form: 'bare' },
+      { name: '壳体', numeral: '1', form: 'bare' },
+    ])
+    expect(matches[0]?.offset).toBe(0)
+    expect(matches[1]!.offset).toBeGreaterThan(matches[0]!.offset)
+    expect(matches[2]!.offset).toBeGreaterThan(matches[1]!.offset)
+    expect(matches[3]!.offset).toBeGreaterThan(matches[2]!.offset)
+    expect(extractNameNumeralPairMatches('')).toEqual([])
   })
 })

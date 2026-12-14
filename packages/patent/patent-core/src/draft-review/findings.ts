@@ -8,13 +8,18 @@
  * 每轮重新摘录的文本，措辞变动会让同一个问题在轮次间被误判成新问题。
  */
 
+import { isJsonRecord } from '../llm-json.ts'
 import {
+  DRAFT_REVIEW_CATEGORIES,
+  DRAFT_REVIEW_DISMISSAL_REASONS,
+  DRAFT_REVIEW_RECOMMENDATIONS,
   draftReviewGapId,
   type DraftReviewCategory,
   type DraftReviewDispute,
   type DraftReviewDisposition,
   type DraftReviewDispositionOutcome,
   type DraftReviewDismissalReason,
+  type DraftReviewRecommendation,
 } from './types.ts'
 
 /** 账本轮次记录的状态键；不在任何 outputSchema 中，故跨回退保留。 */
@@ -117,13 +122,122 @@ export type DraftReviewLedgerRound = {
   dispositions?: DraftReviewLedgerDisposition[]
 }
 
+/** 判定值是否为已登记的审查口径。 */
+function isReviewCategory(value: unknown): value is DraftReviewCategory {
+  return typeof value === 'string' && (DRAFT_REVIEW_CATEGORIES as readonly string[]).includes(value)
+}
+
+/** 判定值是否为已登记的审查建议。 */
+function isReviewRecommendation(value: unknown): value is DraftReviewRecommendation {
+  return typeof value === 'string' && (DRAFT_REVIEW_RECOMMENDATIONS as readonly string[]).includes(value)
+}
+
+/** 判定值是否为已登记的驳回理由。 */
+function isDismissalReason(value: unknown): value is DraftReviewDismissalReason {
+  return typeof value === 'string' && (DRAFT_REVIEW_DISMISSAL_REASONS as readonly string[]).includes(value)
+}
+
+/**
+ * 读取一条账本争议点；字段或取值不合法时返回 undefined。
+ * @param value - 账本中的候选争议点。
+ * @returns 收窄并去除未知字段后的争议点。
+ */
+function readLedgerDispute(value: unknown): DraftReviewDispute | undefined {
+  if (!isJsonRecord(value)) return undefined
+  const category = value['category']
+  const recommendation = value['recommendation']
+  const provision = value['provision']
+  if (!isReviewCategory(category) || !isReviewRecommendation(recommendation)) return undefined
+  if (typeof provision !== 'string' || provision.trim().length === 0) return undefined
+  const claimNumber = value['claimNumber']
+  if (claimNumber !== undefined && (typeof claimNumber !== 'number' || !Number.isInteger(claimNumber) || claimNumber < 1)) {
+    return undefined
+  }
+  const featureId = value['featureId']
+  if (featureId !== undefined && (typeof featureId !== 'string' || featureId.trim().length === 0)) return undefined
+  const anchor = value['anchor']
+  if (anchor !== undefined && (typeof anchor !== 'string' || anchor.trim().length === 0)) return undefined
+  return {
+    category,
+    provision,
+    recommendation,
+    ...(claimNumber !== undefined ? { claimNumber } : {}),
+    ...(featureId !== undefined ? { featureId } : {}),
+    ...(anchor !== undefined ? { anchor } : {}),
+  }
+}
+
+/**
+ * 读取一条账本处置；字段或取值不合法时返回 undefined。
+ * @param value - 账本中的候选处置。
+ * @returns 收窄并去除未知字段后的处置。
+ */
+function readLedgerDisposition(value: unknown): DraftReviewLedgerDisposition | undefined {
+  if (!isJsonRecord(value)) return undefined
+  const findingId = value['findingId']
+  const outcome = value['outcome']
+  const round = value['round']
+  if (typeof findingId !== 'string' || findingId.trim().length === 0) return undefined
+  if (outcome !== 'resolved' && outcome !== 'dismissed') return undefined
+  if (typeof round !== 'number' || !Number.isInteger(round) || round < 1) return undefined
+  const reason = value['reason']
+  if (reason !== undefined && !isDismissalReason(reason)) return undefined
+  const note = value['note']
+  if (note !== undefined && typeof note !== 'string') return undefined
+  return {
+    findingId,
+    outcome,
+    round,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(note !== undefined ? { note } : {}),
+  }
+}
+
+/**
+ * 读取一轮账本记录；任一字段或元素不合法时丢弃整轮。
+ * @param value - 账本中的候选轮次。
+ * @returns 合法轮次，或 undefined。
+ */
+function readLedgerRound(value: unknown): DraftReviewLedgerRound | undefined {
+  if (!isJsonRecord(value)) return undefined
+  const round = value['round']
+  if (typeof round !== 'number' || !Number.isInteger(round) || round < 1) return undefined
+  const rawFindings = value['findings']
+  if (!Array.isArray(rawFindings)) return undefined
+  const findings: DraftReviewDispute[] = []
+  for (const raw of rawFindings) {
+    const finding = readLedgerDispute(raw)
+    if (finding === undefined) return undefined
+    findings.push(finding)
+  }
+  const rawDispositions = value['dispositions']
+  if (rawDispositions === undefined) return { round, findings }
+  if (!Array.isArray(rawDispositions)) return undefined
+  const dispositions: DraftReviewLedgerDisposition[] = []
+  for (const raw of rawDispositions) {
+    const disposition = readLedgerDisposition(raw)
+    if (disposition === undefined) return undefined
+    dispositions.push(disposition)
+  }
+  return { round, findings, dispositions }
+}
+
 /**
  * 安全读取已累积的轮次记录。
+ *
+ * 非数组值返回空数组；元素逐项校验，字段、取值或嵌套结构不合法时只丢弃该轮，
+ * 避免损坏的记录在折叠时抛 TypeError 或伪造 finding 身份。
  * @param value - state 中 `_revision_ledger_rounds` 的原始值。
- * @returns 轮次数组；非数组时为空数组。
+ * @returns 合法轮次数组。
  */
 export function readLedgerRounds(value: unknown): DraftReviewLedgerRound[] {
-  return Array.isArray(value) ? (value as DraftReviewLedgerRound[]) : []
+  if (!Array.isArray(value)) return []
+  const rounds: DraftReviewLedgerRound[] = []
+  for (const entry of value) {
+    const round = readLedgerRound(entry)
+    if (round !== undefined) rounds.push(round)
+  }
+  return rounds
 }
 
 /**

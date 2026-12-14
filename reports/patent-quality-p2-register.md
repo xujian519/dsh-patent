@@ -313,11 +313,11 @@
 
 | 组 ID | 包 | 主题 | 条数 | 内容 | 来源 |
 |---|---|---|---:|---|---|
-| G-W2R2-S1 | patent-core | 测试质量 · atoms | 4 | R2 测试轮 S1 槽；源记录无逐条索引，需回源 `w2-core.md` 第二轮表 | W2 R2 |
-| G-W2R2-S2 | patent-core | 测试质量 · evidence/graph/reasoning | 10 | S2 槽；与 R1 生产问题交叉 10 组，已在 w2-core.md「跨两轮重复」点名 | W2 R2 |
-| G-W2R2-S3 | patent-core | 测试质量 · claim/draft | 6 | S3 槽 | W2 R2 |
-| G-W2R2-S4 | patent-core | 测试质量 · figure/ipc/workflow | 8 | S4 槽；figure/artifact legacy v1 与 graph 快照隔离已点名 | W2 R2 |
-| G-W2R2-S5 | patent-core | 测试质量 · 根层/小模块 | 13 | S5 槽 | W2 R2 |
+| G-W2R2-S1 | patent-core | 测试质量 · atoms | 4 | R2 测试轮 S1 槽；源记录无逐条索引，需回源 `w2-core.md` 第二轮表；2026-12-14 回源：1 fixed（atoms.spec 注册顺序依赖）、其余 3 条收益级名义计数未映射到独立缺陷（见 `reports/patent-quality-w4-4-recheck.md`） | W2 R2 |
+| G-W2R2-S2 | patent-core | 测试质量 · evidence/graph/reasoning | 10 | S2 槽；与 R1 生产问题交叉 10 组，已在 w2-core.md「跨两轮重复」点名；2026-12-14 回源：3 fixed（adapter 降级标记、evidence 类型守卫、adversary 弱断言）、其余 7 条未独立映射 | W2 R2 |
+| G-W2R2-S3 | patent-core | 测试质量 · claim/draft | 6 | S3 槽；2026-12-14 回源：4 fixed（账本元素校验、两处截断断言、质量账本折叠测试）、1 open（claim-breadth 重复权项号残留）、其余 1 条未独立映射 | W2 R2 |
+| G-W2R2-S4 | patent-core | 测试质量 · figure/ipc/workflow | 8 | S4 槽；figure/artifact legacy v1 与 graph 快照隔离已点名；2026-12-14 回源：4 fixed（legacy v1 测试、验收链、figure-marks 偏移、approval caseId）、其余 4 条未独立映射 | W2 R2 |
+| G-W2R2-S5 | patent-core | 测试质量 · 根层/小模块 | 13 | S5 槽；2026-12-14 回源：4 fixed（来源覆盖度断言、共享 tmpdir 竞态、写作模式提供者、默认 fetch 路径）、其余 9 条未独立映射 | W2 R2 |
 | G-W3R2-T1 | patent-document | 测试质量 · 已知缺陷零防线 | 7 | 空续页、表单双页码恒真 marker、citator supersededBy fail-open、docx-media 解压上限、generatedBy.tool 与非原子写、patent-cache 共享 in-flight、KgStore 无 FTS 降级 | W3 R2 |
 | G-W3R2-T2 | patent-rule | 测试质量 · 恒真/自指断言 | 3 | 配额表自比较、rule-parity 比较不相交词汇域、缓存复用三处只断「结果相同」 | W3 R2 |
 | G-W3R2-T3 | patent-filing | 测试质量 · 替身不检查入参 | 2 | delivery-verification 审批替身、figure-evidence figureNumber 转发断言 | W3 R2 |
@@ -366,7 +366,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 批次 | 主题 | 组/条目 | 条数 | 验证重点 |
 |---|---|---|---:|---|
 | 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突。2026-12-14 回源：W4-1a 的 14 条中 11 条已 fixed，剩 3 条测试质量；W4-1b 18 条已全部 fixed（见 `reports/patent-quality-w4-1b-recheck.md`） |
-| 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；剩 41 条测试组（G-W2R2-*）待排 |
+| 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；G-W2R2 测试组 2026-12-14 回源：16 fixed、1 open（claim-breadth 重复权项号）、24 条槽级名义计数未独立映射 |
 | 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | OAS rubric digest、work-dir 清理、哈希三态 |
 | 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录 |
 | 28 | 文书与规则资产 | W3 PR/DL/LAW/S3、G-W3R2 T1/T2/T4/T5 | 38 | 模板页数、规则来源、期限顺延 |
@@ -389,6 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 87 |
-| 仍 open（估算） | 393 |
+| 已修/已闭合 | 103 |
+| 仍 open（估算） | 377 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
+
+> 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 69/411 基线上累计扣减确认 fixed 的 16 条（叠加 W4-1b 的 18 条后为 103/377），明细见 `reports/patent-quality-w4-4-recheck.md`。

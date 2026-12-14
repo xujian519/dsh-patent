@@ -22,6 +22,8 @@ import {
 import { evidenceCoverage } from '../src/atoms/handlers/builtin/compare.ts'
 import { searchAtom } from '../src/atoms/handlers/builtin/search.ts'
 
+registerBuiltinAtoms()
+
 // ---------------------------------------------------------------------------
 // 注册表
 // ---------------------------------------------------------------------------

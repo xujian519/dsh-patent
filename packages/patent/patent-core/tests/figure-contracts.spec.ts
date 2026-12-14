@@ -14,6 +14,7 @@ import {
   assertFigureAcceptanceChain,
   assertFigureAcceptanceFile,
   FigureAcceptanceError,
+  evidenceDigest,
   parseFigureAcceptanceJson,
   readFigureAcceptanceVersion,
 } from '../src/figure/acceptance.ts'
@@ -288,11 +289,30 @@ describe('figure acceptance validation', () => {
   it('rejects non-object containers at the exported assert', () => {
     expect(() => { assertFigureAcceptanceFile(null as never) }).toThrow(/必须是 JSON 对象/)
     expect(() => parseFigureAcceptanceJson('[]')).toThrow(/必须是 JSON 对象/)
+    expect(() => parseFigureAcceptanceJson('{')).toThrow(/不是合法 JSON/)
+    expect(() => parseFigureAcceptanceJson(JSON.stringify({ version: 2, figures: [], case: { figures: [] } })))
+      .toThrow(/只接受 1/)
     expect(() => parseFigureAcceptanceJson(JSON.stringify({ version: 1, figures: [], case: { figures: [1] } })))
       .toThrow(/case.figures\[0\] 必须是对象/)
   })
 
-  it('walks an appended record with and without a parent pointer', () => {
+  it('evidenceDigest excludes the confirmation receipt and covers the other fields', () => {
+    const base = {
+      source: 'user-confirmed' as const,
+      quote: '壳体1为塑料',
+      documentDigest: 'a'.repeat(64),
+      sourceContent: { ref: 'spec.md', sha256: 'b'.repeat(64), mediaType: 'text/plain' as const },
+      confirmedBy: 'user',
+      confirmedAt: '2026-01-01T00:00:00.000Z',
+      basis: 'drawing review',
+    }
+    const first = { ...base, confirmationReceiptRef: `figure_review@${'c'.repeat(64)}` }
+    const second = { ...base, confirmationReceiptRef: `figure_review@${'d'.repeat(64)}` }
+    expect(evidenceDigest(first)).toBe(evidenceDigest(second))
+    expect(evidenceDigest({ ...first, quote: '壳体1为金属' })).not.toBe(evidenceDigest(first))
+  })
+
+  it('walks appended records and verifies a rewritten record parent pointer', () => {
     const parent = acceptanceFixture()
     const parentRecord = parent.figures[0]!
     const extraBase = {
@@ -300,19 +320,81 @@ describe('figure acceptance validation', () => {
       artifactDigest: 'c'.repeat(64),
     }
     const extra: FigureAcceptanceRecord = { ...extraBase, recordDigest: recordDigest(extraBase) }
+    const rewriteBase = {
+      ...recordBase,
+      artifactDigest: 'd'.repeat(64),
+      parentRecordDigest: parentRecord.recordDigest,
+    }
+    const rewrite: FigureAcceptanceRecord = { ...rewriteBase, recordDigest: recordDigest(rewriteBase) }
     const childBase = {
       ...parent,
       parentRecordDigest: parent.recordDigest,
-      figures: [parentRecord, extra],
+      figures: [parentRecord, extra, rewrite],
       case: {
         ...parent.case,
         figures: [
           ...parent.case.figures,
           { figureNumber: 2, artifactDigest: extra.artifactDigest, recordDigest: extra.recordDigest },
+          { figureNumber: 1, artifactDigest: rewrite.artifactDigest, recordDigest: rewrite.recordDigest },
         ],
       },
     }
     const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
     expect(() => { assertFigureAcceptanceChain(parent, child) }).not.toThrow()
+  })
+
+  it('rejects chain mismatches: parent digest, case, and record figure number', () => {
+    const parent = acceptanceFixture()
+    const parentRecord = parent.figures[0]!
+
+    const wrongParentBase = { ...parent, parentRecordDigest: '0'.repeat(64) }
+    const wrongParent: FigureAcceptanceFile = {
+      ...wrongParentBase,
+      recordDigest: recordDigest(wrongParentBase),
+    }
+    expect(() => { assertFigureAcceptanceChain(parent, wrongParent) })
+      .toThrow(/parentRecordDigest 0{64} 与上一版/)
+
+    const otherCaseBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      case: { ...parent.case, caseId: 'case-2' as CaseId },
+    }
+    const otherCase: FigureAcceptanceFile = {
+      ...otherCaseBase,
+      recordDigest: recordDigest(otherCaseBase),
+    }
+    expect(() => { assertFigureAcceptanceChain(parent, otherCase) }).toThrow(/另一案件/)
+
+    const secondBase = { ...recordBase, artifactDigest: 'e'.repeat(64) }
+    const second: FigureAcceptanceRecord = { ...secondBase, recordDigest: recordDigest(secondBase) }
+    const wrongFigureBase = {
+      ...recordBase,
+      artifactDigest: 'f'.repeat(64),
+      parentRecordDigest: second.recordDigest,
+    }
+    const wrongFigure: FigureAcceptanceRecord = {
+      ...wrongFigureBase,
+      recordDigest: recordDigest(wrongFigureBase),
+    }
+    const mismatchBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      figures: [parentRecord, second, wrongFigure],
+      case: {
+        ...parent.case,
+        figures: [
+          ...parent.case.figures,
+          { figureNumber: 2, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
+          { figureNumber: 1, artifactDigest: wrongFigure.artifactDigest, recordDigest: wrongFigure.recordDigest },
+        ],
+      },
+    }
+    const mismatch: FigureAcceptanceFile = {
+      ...mismatchBase,
+      recordDigest: recordDigest(mismatchBase),
+    }
+    expect(() => { assertFigureAcceptanceChain(parent, mismatch) })
+      .toThrow(/未指向上一版的同一图号/)
   })
 })

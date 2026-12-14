@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
   FigureArtifactError,
+  LegacyArtifactError,
+  assertLegacyArtifact,
+  environmentDigest,
+  fontDigestState,
+  isDrawingArtifactV2,
+  isLegacyDrawingArtifact,
   legacySemanticDigest,
   parseDrawingArtifactJson,
+  parseLegacyArtifactJson,
+  readDrawingArtifactVersion,
   recomputeDrawingArtifactDigest,
-  environmentDigest,
+  recomputeLegacyArtifactDigest,
 } from '@deepseek-ai/dsh-patent-core'
-import type { DrawingArtifact, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
+import type { DrawingArtifact, LegacyDrawingArtifact, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
 import { SOURCE_MEDIA_TYPES } from '../src/figure/pdir.ts'
+import type { CaseId, FigureId } from '../src/figure/pdir.ts'
 
-/** v2 制品的 JSON 边界：版本分派、身份、形状与摘要校验。 */
+/** v1/v2 制品的 JSON 边界：版本分派、身份、形状与摘要校验。 */
 
 function artifact(): DrawingArtifact {
   const engine = {
@@ -74,10 +83,61 @@ function mutated(change: (value: MutableRecord) => void): string {
   return JSON.stringify(value)
 }
 
+function legacyArtifact(): LegacyDrawingArtifact {
+  const engine = {
+    renderer: 'freecad-techdraw' as const,
+    version: '1.1.3',
+    environment: {
+      fontFiles: [{ family: 'Noto Sans CJK', sha256: 'f'.repeat(64) }],
+      platform: 'darwin',
+    },
+  }
+  const inputSha256 = '1'.repeat(64)
+  const base: LegacyDrawingArtifact = {
+    version: 1,
+    caseId: 'case-1' as CaseId,
+    figureId: 'fig-1' as FigureId,
+    figureNumber: 1,
+    inputContent: { ref: 'legacy-input.json', sha256: inputSha256, mediaType: 'application/json' },
+    supportingEvidence: [],
+    typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: '2'.repeat(64) },
+    styleRef: { id: 'cnipa', version: 1, digest: '3'.repeat(64), chain: [], overrides: [] },
+    engine,
+    digests: {
+      figureSourceDigest: '4'.repeat(64),
+      configDigest: '5'.repeat(64),
+      environmentDigest: environmentDigest(engine),
+      artifactDigest: '',
+      ruleVersion: '1',
+      legacySemanticDigest: legacySemanticDigest(inputSha256, [
+        { componentId: 'comp-1', numeral: '1' },
+      ]),
+    },
+    chain: { checkedSvgSha256: '6'.repeat(64), deliveredSvgSha256: '7'.repeat(64) },
+  }
+  return { ...base, digests: { ...base.digests, artifactDigest: recomputeLegacyArtifactDigest(base) } }
+}
+
+function mutatedLegacy(change: (value: MutableRecord) => void): string {
+  const value = JSON.parse(JSON.stringify(legacyArtifact())) as MutableRecord
+  change(value)
+  return JSON.stringify(value)
+}
+
 function expectCode(text: string, code: FigureArtifactError['code']): void {
   let failure: unknown
   try {
     parseDrawingArtifactJson(text)
+  } catch (error) {
+    failure = error
+  }
+  expect(failure).toMatchObject({ code })
+}
+
+function expectLegacyCode(text: string, code: LegacyArtifactError['code']): void {
+  let failure: unknown
+  try {
+    parseLegacyArtifactJson(text)
   } catch (error) {
     failure = error
   }
@@ -112,6 +172,126 @@ describe('legacySemanticDigest', () => {
     const base = legacySemanticDigest(inputSha256, [{ componentId: 'a', numeral: '1' }])
     expect(legacySemanticDigest(inputSha256, [{ componentId: 'a', numeral: '2' }])).not.toBe(base)
     expect(legacySemanticDigest('b'.repeat(64), [{ componentId: 'a', numeral: '1' }])).not.toBe(base)
+  })
+})
+
+describe('v1 legacy drawing artifact JSON', () => {
+  it('round-trips a legacy artifact and dispatches its version', () => {
+    const value = legacyArtifact()
+    const parsed = parseLegacyArtifactJson(JSON.stringify(value))
+    expect(parsed).toEqual(value)
+    expect(() => { assertLegacyArtifact(parsed) }).not.toThrow()
+    expect(readDrawingArtifactVersion(parsed)).toBe(1)
+    expect(isLegacyDrawingArtifact(parsed)).toBe(true)
+    expect(isDrawingArtifactV2(parsed)).toBe(false)
+  })
+
+  it('rejects malformed JSON, non-objects and unpublished versions', () => {
+    expectLegacyCode('{', 'shape-invalid')
+    expectLegacyCode('null', 'shape-invalid')
+    expectLegacyCode('[]', 'shape-invalid')
+    expectLegacyCode(JSON.stringify({ version: 3 }), 'unknown-version')
+    expectLegacyCode(JSON.stringify({}), 'unknown-version')
+    expect(() => parseLegacyArtifactJson(JSON.stringify({ ...legacyArtifact(), version: 2 })))
+      .toThrow(/只接受 version 1/)
+  })
+
+  it.each([
+    ['caseId', (value: MutableRecord) => { delete value['caseId'] }, /caseId/],
+    ['figureId', (value: MutableRecord) => { value['figureId'] = '' }, /figureId/],
+    ['figureNumber', (value: MutableRecord) => { value['figureNumber'] = 0 }, /figureNumber/],
+    ['inputContent', (value: MutableRecord) => { delete value['inputContent'] }, /inputContent/],
+    ['inputContent.sha256', (value: MutableRecord) => {
+      (value['inputContent'] as MutableRecord)['sha256'] = 'short'
+    }, /inputContent\.sha256/],
+    ['supportingEvidence', (value: MutableRecord) => { value['supportingEvidence'] = {} }, /supportingEvidence/],
+    ['typeRef.id', (value: MutableRecord) => { (value['typeRef'] as MutableRecord)['id'] = '' }, /typeRef\.id/],
+    ['styleRef.chain', (value: MutableRecord) => {
+      (value['styleRef'] as MutableRecord)['chain'] = [{ id: '', version: 1 }]
+    }, /styleRef\.chain/],
+    ['engine.renderer', (value: MutableRecord) => {
+      (value['engine'] as MutableRecord)['renderer'] = 'browser'
+    }, /engine\.renderer/],
+    ['chain.checkedSvgSha256', (value: MutableRecord) => {
+      (value['chain'] as MutableRecord)['checkedSvgSha256'] = 'short'
+    }, /chain\.checkedSvgSha256/],
+    ['digests', (value: MutableRecord) => { delete value['digests'] }, /digests/],
+    ['digests.legacySemanticDigest', (value: MutableRecord) => {
+      (value['digests'] as MutableRecord)['legacySemanticDigest'] = 'short'
+    }, /legacySemanticDigest/],
+  ])('rejects an invalid %s as a typed shape error', (_label, change, pattern) => {
+    const text = mutatedLegacy(change)
+    expect(() => parseLegacyArtifactJson(text)).toThrow(pattern)
+    expectLegacyCode(text, 'shape-invalid')
+  })
+
+  it('rejects a legacy artifact carrying pdir and tampered digests', () => {
+    expect(() => parseLegacyArtifactJson(JSON.stringify({ ...legacyArtifact(), pdir: {} })))
+      .toThrow(/不得包含 pdir/)
+    const value = legacyArtifact()
+    const badEnvironment = {
+      ...value,
+      digests: { ...value.digests, environmentDigest: '9'.repeat(64) },
+    }
+    expect(() => { assertLegacyArtifact(badEnvironment) }).toThrow(/environmentDigest/)
+    const badArtifact = {
+      ...value,
+      digests: { ...value.digests, artifactDigest: '9'.repeat(64) },
+    }
+    expect(() => { assertLegacyArtifact(badArtifact) }).toThrow(/artifactDigest/)
+    expectLegacyCode(JSON.stringify(badArtifact), 'digest-mismatch')
+    const badInput = {
+      ...value,
+      inputContent: { ...value.inputContent, sha256: 'short' },
+    }
+    expect(() => { assertLegacyArtifact(badInput) }).toThrow(/inputContent\.sha256/)
+    const badSemanticBase = {
+      ...value,
+      digests: { ...value.digests, legacySemanticDigest: 'short' },
+    }
+    const badSemantic = {
+      ...badSemanticBase,
+      digests: {
+        ...badSemanticBase.digests,
+        artifactDigest: recomputeLegacyArtifactDigest(badSemanticBase),
+      },
+    }
+    expect(() => { assertLegacyArtifact(badSemantic) }).toThrow(/legacySemanticDigest/)
+  })
+
+  it('recomputes the legacy artifact digest from its covered fields', () => {
+    const value = legacyArtifact()
+    expect(recomputeLegacyArtifactDigest(value)).toBe(value.digests.artifactDigest)
+    const changed = {
+      ...value,
+      styleRef: { ...value.styleRef, digest: '9'.repeat(64) },
+    }
+    expect(recomputeLegacyArtifactDigest(changed)).not.toBe(value.digests.artifactDigest)
+    const chainChanged = {
+      ...value,
+      chain: { ...value.chain, pdfSha256: '8'.repeat(64) },
+    }
+    expect(recomputeLegacyArtifactDigest(chainChanged)).toBe(value.digests.artifactDigest)
+  })
+
+  it('environmentDigest is font-order independent and fontDigestState reports completeness', () => {
+    const engine = legacyArtifact().engine
+    const fonts = [
+      { family: 'Noto Sans CJK', sha256: 'a'.repeat(64) },
+      { family: 'Source Han Sans', sha256: 'b'.repeat(64) },
+    ]
+    const forward = { ...engine, environment: { ...engine.environment, fontFiles: fonts } }
+    const reversed = {
+      ...engine,
+      environment: { ...engine.environment, fontFiles: [...fonts].reverse() },
+    }
+    expect(environmentDigest(forward)).toBe(environmentDigest(reversed))
+    expect(fontDigestState(forward)).toBe('recorded')
+    expect(fontDigestState({ ...engine, environment: { ...engine.environment, fontFiles: [] } })).toBe('missing')
+    expect(fontDigestState({
+      ...engine,
+      environment: { ...engine.environment, fontFiles: [{ family: 'Broken', sha256: 'short' }] },
+    })).toBe('missing')
   })
 })
 

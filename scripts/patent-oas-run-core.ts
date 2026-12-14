@@ -230,7 +230,7 @@ export interface RunPlanOptions {
   space: ProblemSpace
   /** 金标 case 集。 */
   gold: readonly GoldCase[]
-  /** 只跑这些 case;缺省为金标全集(按 case id 排序)。 */
+  /** 只跑这些 case;缺省或空数组为金标全集(按 case id 排序)。 */
   caseIds?: readonly string[]
   /** 每个 case 的运行次数;缺省 1。 */
   runsPerCase?: number
@@ -275,7 +275,9 @@ export function planRun(options: RunPlanOptions): RunPlan {
   const execution = options.execution ?? 'prompt'
   const runsPerCase = options.runsPerCase ?? 1
   if (!Number.isInteger(runsPerCase) || runsPerCase < 1) throw new Error(`runsPerCase 必须是正整数,得到 ${runsPerCase}`)
-  const selected = [...(options.caseIds ?? options.gold.map(entry => entry.caseId))].sort()
+  const selected = [...(options.caseIds === undefined || options.caseIds.length === 0
+    ? options.gold.map(entry => entry.caseId)
+    : options.caseIds)].sort()
   const seen = new Set<string>()
   for (const caseId of selected) {
     if (seen.has(caseId)) throw new Error(`case "${caseId}" 被选中多次`)
@@ -1368,7 +1370,10 @@ export async function collectRunRecord(options: CollectRunOptions): Promise<RunR
     ...(workflowId === undefined ? {} : { workflowId }),
     runsPerCase: plan.runsPerCase,
     cases,
-    evaluationDigest: evaluationDigest({ problemSpace: options.space }),
+    evaluationDigest: evaluationDigest({
+      problemSpace: options.space,
+      rubrics: Object.fromEntries(options.gold.map(entry => [entry.caseId, entry.rubric])),
+    }),
     durationMs: Math.round(performance.now() - startedAt),
   }
   if (options.provider !== undefined) record.provider = options.provider
@@ -1448,6 +1453,44 @@ function flagValues(args: readonly string[], flag: string): string[] {
   return values
 }
 
+/** 采集器的布尔开关:只出现键、不带取值。 */
+const RUNNER_BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--dry-run'])
+
+/** 采集器的取值开关:每个都必须跟一个非选项取值。 */
+const RUNNER_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '--profile',
+  '--execution',
+  '--case',
+  '--runs',
+  '--patch',
+  '--out',
+  '--work-dir',
+  '--timeout-ms',
+  '--budget-ms',
+  '--provider',
+  '--model',
+  '--input-usd-per-mtok',
+  '--output-usd-per-mtok',
+])
+
+/**
+ * 拒绝未知开关、缺少取值的开关和 `--flag=value` 写法,避免写错参数后静默回落为全量采集。
+ * @param args 命令行参数。
+ * @throws Error 参数不是已知开关或缺少取值时抛出。
+ */
+function validateRunnerArgs(args: readonly string[]): void {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? ''
+    if (!arg.startsWith('--')) throw new Error(`未知参数 ${arg}`)
+    if (RUNNER_BOOLEAN_FLAGS.has(arg)) continue
+    if (arg.includes('=')) throw new Error(`未知参数 ${arg}（选项与取值之间用空格分隔）`)
+    if (!RUNNER_VALUE_FLAGS.has(arg)) throw new Error(`未知参数 ${arg}`)
+    const value = args[index + 1]
+    if (value === undefined || value.startsWith('--')) throw new Error(`${arg} 需要一个值`)
+    index += 1
+  }
+}
+
 /**
  * 解析采集器命令行。
  *
@@ -1462,6 +1505,7 @@ function flagValues(args: readonly string[], flag: string): string[] {
  * @returns 归一化后的选项。
  */
 export function parseRunnerOptions(args: readonly string[], context: RunnerPathContext): RunnerOptions {
+  validateRunnerArgs(args)
   const runsText = flagValue(args, '--runs')
   const timeoutText = flagValue(args, '--timeout-ms')
   const budgetText = flagValue(args, '--budget-ms')

@@ -53,7 +53,7 @@ export {
 } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
-/** @public */
+/** @public return type of sectionBodies for downstream consumers; expires 2027-06-30 */
 export type { SpecSectionBody } from './draft/index.ts'
 export type {
   DraftBlock,
@@ -98,7 +98,7 @@ export {
   hasNegationContext,
   locateMatch,
   locationAt,
-  /** @public */
+  /** @public public text slicing helper used by external rule consumers; expires 2027-06-30 */
   runeSlice,
 } from './rule/text-utils.ts'
 
@@ -288,25 +288,20 @@ export type { ClaimDiffReport } from './claim-diff/index.ts'
 // Claim-section extraction shared by the amendment-basis atom and the response
 // benchmark runner; the heading grammar lives in the atom that owns it.
 export {
-  /** @public */
   extractClaimsSection,
 } from './atoms/handlers/builtin/amendment-basis.ts'
 
 // Search coverage: four deterministic dimensions over one or more search rounds.
+/** @public published search-coverage API and its report types; expires 2027-06-30 */
 export {
-  /** @public */
   SEARCH_DIMENSIONS,
-  /** @public */
   assessCoverage,
-  /** @public */
   formatSearchCoverage,
 } from './search/coverage.ts'
+/** @public published search-coverage API and its report types; expires 2027-06-30 */
 export type {
-  /** @public */
   SearchCoverageReport,
-  /** @public */
   SearchCoverageRound,
-  /** @public */
   SearchDimension,
 } from './search/coverage.ts'
 
@@ -419,28 +414,27 @@ export {
 // so its return type and the `status` value a caller compares against ship with
 // it; without them a caller can only infer both.
 export type {
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizCandidateBuild,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizCandidateSkip,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizCandidateStatus,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizCandidateUnit,
   TrizContradictionAnalysis,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizDirectionApplication,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizDirectionExtraction,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizDirectionOutcome,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizPhysicalContradiction,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizPhysicalDirection,
-  /** @public */
+  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
   TrizSeparationRef,
-  /** @public */
   TrizSeparationView,
 } from './triz/index.ts'
 export {
@@ -449,9 +443,8 @@ export {
   buildTrizCandidateUnits,
   extractTrizContradictions,
   extractTrizDirections,
-  /** @public */
   separationView,
-  /** @public */
+  /** @public status constant paired with the published TRIZ candidate types; expires 2027-06-30 */
   TRIZ_CANDIDATE_STATUS,
 } from './triz/index.ts'
 
@@ -495,7 +488,7 @@ export {
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
 export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix } from './figure-marks.ts'
-/** @public */
+/** @public published figure-mark parsing result types; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
 
 export {
@@ -578,25 +571,33 @@ export {
 
 // Deterministic parsers for procedure documents (office action, invalidation /
 // reexamination / design grounds).
-/** @public */
 export type {
+  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
   DesignInvalidationGround,
+  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
   GroundFinding,
+  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
   InvalidationGround,
   NoticeRejectionGround,
   ParsedOfficeAction,
+  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
   PatentSubject,
+  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
   ReexaminationGround,
+  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
   SharedGround,
 } from './notice/index.ts'
-/** @public */
 export {
   REJECTION_ORDER,
   REJECTION_SHORT_LABELS,
+  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
   detectPatentSubject,
   formatOfficeActionSummary,
+  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
   identifyDesignGrounds,
+  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
   identifyInvalidationGrounds,
+  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
   identifyReexaminationGrounds,
   parseOfficeAction,
 } from './notice/index.ts'
@@ -624,7 +625,7 @@ export { getStateString, getStateArray } from './atoms/handler.ts'
 export {
   readStateText,
   resolveKeyList,
-  /** @public */
+  /** @public published state-key trimming helper for external atom packages; expires 2027-06-30 */
   resolveTrimmedKey,
 } from './atoms/handlers/builtin/state-keys.ts'
 
@@ -644,39 +645,51 @@ export { compileSignal, digestText, parseRetrySignals, signalMatches } from './w
 export { clearStageOutputs } from './workflow/stage-outputs.ts'
 export { WorkflowError, isWorkflowStrategy } from './workflow/types.ts'
 export { validateRevisionLog } from './workflow/revision-log.ts'
-/** @public */
 export {
   coverageForProgram,
+  /** @public published plan coverage tables paired with coverageForProgram; expires 2027-06-30 */
   DESIGN_COVERAGE,
+  /** @public published plan coverage tables paired with coverageForProgram; expires 2027-06-30 */
   INVALIDATION_COVERAGE,
+  /** @public published plan coverage tables paired with coverageForProgram; expires 2027-06-30 */
   REEXAMINATION_COVERAGE,
 } from './workflow/plan-coverage.ts'
-/** @public */
 export { compilePlan } from './workflow/plan-compiler.ts'
-/** @public */
-export { digestPlan, digestSignal, makePlanId, parsePlanId } from './workflow/plan-digest.ts'
-/** @public */
+export {
+  /** @public published plan and signal digest helpers; expires 2027-06-30 */
+  digestPlan,
+  /** @public published plan and signal digest helpers; expires 2027-06-30 */
+  digestSignal,
+  makePlanId,
+  parsePlanId,
+} from './workflow/plan-digest.ts'
+/** @public published plan compiler error class; expires 2027-06-30 */
 export { PlanCompilationError } from './workflow/plan-types.ts'
-/** @public */
 export type {
   CompiledPlan,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   CompilePlanOptions,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   GroundCoverage,
   PatentPlanId,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   PlanFallback,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   PlanGroundDisposition,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   PlanGroundRecord,
   PlanSelection,
   PlanSignal,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   PlanSignalEntry,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   PlanSkipReason,
+  /** @public published plan-record and option types; expires 2027-06-30 */
   PlanSkippedStage,
 } from './workflow/plan-types.ts'
-/** @public */
 export { derivePlanSignal, resolvePlanProgram } from './workflow/plan-signal.ts'
-/** @public */
 export type { PlanProgram } from './workflow/plan-coverage.ts'
-/** @public */
+/** @public published workflow stage selection type; expires 2027-06-30 */
 export type { StageSelection } from './workflow/types.ts'
 export type {
   RetrySignal,
@@ -696,18 +709,20 @@ export type {
 } from './workflow/types.ts'
 
 // PDIR-S／PDIR-G 纯类型：案件级语义、全毫米几何与图型载荷扩展点。无运行时行为。
-/** @public */
 export type {
   AnchorId,
   Annotation,
   AnnotationGroupId,
   AnnotationId,
+  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
   AnnotationTarget,
+  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
   AppearanceRef,
   ApplicationType,
   CaseId,
   Component,
   ComponentId,
+  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
   Constraint,
   DrawingTypeId,
   DrawingView,
@@ -716,6 +731,7 @@ export type {
   FigureId,
   FigureTypePayload,
   FigureTypePayloadFor,
+  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
   FigureTypePayloadMap,
   Geometry,
   GeometryAnchor,
@@ -732,14 +748,13 @@ export type {
   RendererAdapterId,
   Shape,
   SourceContentRef,
+  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
   SourceMediaType,
   ViewId,
 } from './figure/pdir.ts'
-/** @public */
 export { SOURCE_MEDIA_TYPES } from './figure/pdir.ts'
 
 // 标注桥的受限补丁与说明书联动建议；只描述操作，不包含正文改写。
-/** @public */
 export type {
   AnnotationMoveTarget,
   AnnotationPatch,
@@ -750,14 +765,39 @@ export type {
 } from './figure/annotation-patch.ts'
 
 // 附图证据链的 canonical JSON 与内容摘要；读取方必须能从内容重算同一摘要。
-/** @public */
-export { artifactRef, canonicalJson, CanonicalJsonError, contentDigest, figureAcceptanceRef, receiptRef, recordDigest, sha256Hex } from './figure/digest.ts'
-/** @public */
+export {
+  artifactRef,
+  canonicalJson,
+  /** @public published canonical-JSON error raised by the digest helpers; expires 2027-06-30 */
+  CanonicalJsonError,
+  contentDigest,
+  figureAcceptanceRef,
+  receiptRef,
+  recordDigest,
+  sha256Hex,
+} from './figure/digest.ts'
+/** @public option type for the published canonicalJson helper; expires 2027-06-30 */
 export type { CanonicalJsonOptions } from './figure/digest.ts'
 
 // 版本化附图 artifact：v2 PDIR 通路与 T1b–M3 的 v1 legacy 通路。
-/** @public */
-export { assertDrawingArtifact, assertLegacyArtifact, environmentDigest, FigureArtifactError, fontDigestState, isDrawingArtifactV2, isLegacyDrawingArtifact, LegacyArtifactError, legacySemanticDigest, parseDrawingArtifactJson, parseLegacyArtifactJson, readDrawingArtifactVersion, recomputeDrawingArtifactDigest, recomputeLegacyArtifactDigest } from './figure/artifact.ts'
+export {
+  assertDrawingArtifact,
+  assertLegacyArtifact,
+  environmentDigest,
+  FigureArtifactError,
+  fontDigestState,
+  /** @public version guards paired with the published drawing artifact readers; expires 2027-06-30 */
+  isDrawingArtifactV2,
+  /** @public version guards paired with the published drawing artifact readers; expires 2027-06-30 */
+  isLegacyDrawingArtifact,
+  LegacyArtifactError,
+  legacySemanticDigest,
+  parseDrawingArtifactJson,
+  parseLegacyArtifactJson,
+  readDrawingArtifactVersion,
+  recomputeDrawingArtifactDigest,
+  recomputeLegacyArtifactDigest,
+} from './figure/artifact.ts'
 export type {
   DrawingArtifact,
   DrawingArtifactChain,
@@ -773,8 +813,17 @@ export type {
 } from './figure/artifact.ts'
 
 // 验收文件的纯类型与版本读取；记录不是权威，成文前必须重算。
-/** @public */
-export { assertFigureAcceptanceChain, assertFigureAcceptanceFile, evidenceDigest, FigureAcceptanceError, FigureAcceptanceRecordError, parseFigureAcceptanceJson, readFigureAcceptanceVersion } from './figure/acceptance.ts'
+export {
+  assertFigureAcceptanceChain,
+  assertFigureAcceptanceFile,
+  evidenceDigest,
+  /** @public error and version reader paired with the published acceptance API; expires 2027-06-30 */
+  FigureAcceptanceError,
+  FigureAcceptanceRecordError,
+  parseFigureAcceptanceJson,
+  /** @public error and version reader paired with the published acceptance API; expires 2027-06-30 */
+  readFigureAcceptanceVersion,
+} from './figure/acceptance.ts'
 export type {
   AnnotationCheckEntry,
   AnnotationCheckReport,
@@ -792,8 +841,21 @@ export type {
 } from './figure/acceptance.ts'
 
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
-/** @public */
-export { approvalCaseId, approvalReceiptSignature, ApprovalReceiptError, assertApprovalReceipt, assertApprovalReceiptEnvelope, parseApprovalReceiptEnvelopeJson, readApprovalReceiptVersion, signApprovalReceipt, verifyApprovalReceiptSignature } from './figure/approval.ts'
+export {
+  approvalCaseId,
+  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  approvalReceiptSignature,
+  ApprovalReceiptError,
+  assertApprovalReceipt,
+  assertApprovalReceiptEnvelope,
+  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  parseApprovalReceiptEnvelopeJson,
+  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  readApprovalReceiptVersion,
+  signApprovalReceipt,
+  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  verifyApprovalReceiptSignature,
+} from './figure/approval.ts'
 export type {
   ApprovalDecision,
   ApprovalExpectation,
@@ -807,7 +869,6 @@ export type {
 
 // 成文复核的三项能力 seam 与错误分类。
 export { FigureCapabilityError } from './figure/verification.ts'
-/** @public */
 export type {
   AcceptanceArtifactReader,
   AcceptanceArtifactRequest,
@@ -815,6 +876,7 @@ export type {
   ApprovalReceiptVerifier,
   ApprovalVerificationRequest,
   ApprovalVerificationResult,
+  /** @public error code type paired with FigureCapabilityError; expires 2027-06-30 */
   FigureCapabilityErrorCode,
   FigureCapabilityProviders,
   FigureDeliveryRecord,
@@ -827,7 +889,6 @@ export type {
 } from './figure/verification.ts'
 
 // 期望图面清单：PDIR-S 的检查视图，不维护第二份语义事实源。
-/** @public */
 export type {
   FigureExpectationComponent,
   FigureExpectationManifest,

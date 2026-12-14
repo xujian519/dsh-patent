@@ -1,11 +1,15 @@
 /**
  * Reject a `@deepseek-ai/dsh-patent-core` root-barrel name that no file outside
- * the package imports, unless the export is marked `@public`.
+ * the package imports, unless the export carries `@public <reason>; expires YYYY-MM-DD`
+ * within the export budget.
  *
  * The package entry is a published surface. A helper that only this package
  * calls stays on the module that defines it; re-exporting it makes every rename
  * an external break. `export *` is rejected because a star would publish names
- * this gate does not list.
+ * this gate does not list. A marker must state why the name is public and when
+ * the exception is reviewed; expired markers, markers on names already imported
+ * outside the package, and marker counts above {@link PUBLIC_EXPORT_BUDGET}
+ * fail.
  *
  * Discovery is syntax-aware. An import, an `export { … } from` re-export, an
  * `import('…').Name` type query, and a destructured dynamic `import()` count.
@@ -30,14 +34,29 @@ export const PATENT_CORE_ENTRY = 'packages/patent/patent-core/src/index.ts'
 /** Repository-relative prefix whose files are not outside consumers. */
 const PACKAGE_PREFIX = 'packages/patent/patent-core/'
 
+/** Structured justification carried by a `@public` marker. */
+export interface PublicMarker {
+  /** Why the name stays on the root barrel without an outside consumer. */
+  readonly reason: string
+  /** Last day the marker is accepted, as `YYYY-MM-DD`. */
+  readonly expiresOn: string
+}
+
+/** Maximum number of exports that may carry a `@public` marker. */
+export const PUBLIC_EXPORT_BUDGET = 63
+
 /** One name the root barrel exports. */
 export interface BarrelExport {
   /** The name importers bind. */
   readonly name: string
   /** One-based line of the export specifier. */
   readonly line: number
-  /** True when a comment on the specifier or its statement contains `@public`. */
+  /** True when a comment on the specifier or its statement carries a `@public` marker. */
   readonly documentedPublic: boolean
+  /** Parsed justification when the marker is well formed. */
+  readonly publicMarker?: PublicMarker
+  /** Why a present marker is malformed. */
+  readonly publicProblem?: string
 }
 
 /** A star re-export, which this gate does not resolve. */
@@ -63,12 +82,16 @@ export function readBarrelExports(text: string, fileName: string): { names: Barr
       stars.push({ line })
       continue
     }
-    const statementPublic = commentHasPublic(text, statement)
+    const statementMarker = publicMarkerOf(text, statement)
     for (const element of statement.exportClause.elements) {
+      const own = publicMarkerOf(text, element)
+      const chosen = own.present ? own : statementMarker
       names.push({
         name: element.name.text,
         line: source.getLineAndCharacterOfPosition(element.getStart(source)).line + 1,
-        documentedPublic: statementPublic || commentHasPublic(text, element),
+        documentedPublic: chosen.present,
+        ...(chosen.marker === undefined ? {} : { publicMarker: chosen.marker }),
+        ...(chosen.problem === undefined ? {} : { publicProblem: chosen.problem }),
       })
     }
   }
@@ -121,16 +144,43 @@ export function namesImportedFromPatentCore(text: string, fileName: string): rea
 export function barrelViolations(
   barrel: { names: readonly BarrelExport[]; stars: readonly StarExport[] },
   imported: ReadonlySet<string>,
+  options: { today?: string; budget?: number } = {},
 ): string[] {
+  const today = options.today ?? new Date().toISOString().slice(0, 10)
+  const budget = options.budget ?? PUBLIC_EXPORT_BUDGET
   const violations: string[] = []
   for (const star of barrel.stars) {
     violations.push(`${PATENT_CORE_ENTRY}:${String(star.line)} uses export *, which publishes names this gate does not list. Name each export.`)
   }
+  let marked = 0
   for (const item of barrel.names) {
     // A namespace importer or `export *` binds no name, so it cannot vouch for any export:
     // counting it as consumption would make this gate always pass.
-    if (item.documentedPublic || imported.has(item.name)) continue
-    violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}, which no file outside the package imports. Mark the specifier @public or stop exporting it.`)
+    if (!item.documentedPublic) {
+      if (!imported.has(item.name)) {
+        violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}, which no file outside the package imports. Mark it @public <reason>; expires YYYY-MM-DD or stop exporting it.`)
+      }
+      continue
+    }
+    marked += 1
+    if (item.publicProblem !== undefined) {
+      violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}: ${item.publicProblem}`)
+      continue
+    }
+    if (item.publicMarker === undefined) {
+      violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}: @public marker could not be parsed`)
+      continue
+    }
+    if (imported.has(item.name)) {
+      violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}, which a file outside the package imports; remove the redundant @public marker.`)
+      continue
+    }
+    if (item.publicMarker.expiresOn < today) {
+      violations.push(`${PATENT_CORE_ENTRY}:${String(item.line)} exports ${item.name}: @public expired on ${item.publicMarker.expiresOn}; renew the justification or stop exporting it.`)
+    }
+  }
+  if (marked > budget) {
+    violations.push(`${PATENT_CORE_ENTRY}: ${String(marked)} exports carry @public markers, above the budget of ${String(budget)}; remove one or raise PUBLIC_EXPORT_BUDGET deliberately.`)
   }
   return violations
 }
@@ -190,7 +240,7 @@ export function collectPatentCoreExportViolations(repositoryRoot: string = root)
 export function main(repositoryRoot: string = root): void {
   const violations = collectPatentCoreExportViolations(repositoryRoot)
   if (violations.length === 0) {
-    console.log(`${GATE}: every ${PATENT_CORE_SPECIFIER} export is imported outside the package or marked @public.`)
+    console.log(`${GATE}: every ${PATENT_CORE_SPECIFIER} export is imported outside the package or carries a justified @public marker.`)
     return
   }
   console.error(`${GATE}: ${String(violations.length)} violation(s):`)
@@ -198,15 +248,46 @@ export function main(repositoryRoot: string = root): void {
   process.exitCode = 1
 }
 
-/** True when a comment on the node contains the public-export marker. */
-function commentHasPublic(text: string, node: ts.Node): boolean {
-  const source = node.getSourceFile()
+/**
+ * Parse the structured `@public` marker attached to a statement or specifier.
+ * @param text - source text.
+ * @param node - statement or export specifier.
+ * @returns presence, parsed marker or the format problem.
+ */
+function publicMarkerOf(
+  text: string,
+  node: ts.Node,
+): { present: boolean; marker?: PublicMarker; problem?: string } {
   const ranges = [
     ...(ts.getLeadingCommentRanges(text, node.getFullStart()) ?? []),
     ...(ts.getTrailingCommentRanges(text, node.end) ?? []),
   ]
-  return ranges.some(range => text.slice(range.pos, range.end).includes('@public'))
-    || source.text.slice(node.getFullStart(), node.getStart(source)).includes('@public')
+  for (const range of ranges) {
+    const raw = text.slice(range.pos, range.end)
+    const body = raw
+      .replace(/^\/\*+/, '')
+      .replace(/\*+\/$/, '')
+      .split('\n')
+      .map(line => line.replace(/^\s*\*\s?/, ''))
+      .join(' ')
+      .trim()
+    const index = body.indexOf('@public')
+    if (index < 0) continue
+    const tail = body.slice(index + '@public'.length).trim()
+    const match = /^(.+?);\s*expires\s+(\d{4}-\d{2}-\d{2})$/.exec(tail)
+    if (match === null) {
+      return { present: true, problem: '@public must read "@public <reason>; expires YYYY-MM-DD"' }
+    }
+    const reason = (match[1] ?? '').trim()
+    const expiresOn = match[2] ?? ''
+    if (reason === '') return { present: true, problem: '@public requires a non-empty reason' }
+    const parsed = new Date(`${expiresOn}T00:00:00Z`)
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiresOn) {
+      return { present: true, problem: `@public expiry ${expiresOn} is not a valid calendar date` }
+    }
+    return { present: true, marker: { reason, expiresOn } }
+  }
+  return { present: false }
 }
 
 /** True for an import or export whose module specifier is the package. */

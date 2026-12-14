@@ -47,7 +47,7 @@
 | `packages/patent/patent-rule/assets/rules/patent/mady-gap-rules.yaml:426` | 最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释（禁止反悔原则） |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:13` | 执业规范：申请与答复文件不得使用占位或编造的专利号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-compliance-enforceable.yaml:43` | 执业规范：引用《专利审查指南》须给出可核验的部分、章或节号，不得编造指南内容 |
-| `packages/patent/patent-rule/assets/rules/patent/nuo-patent-core-rules.yaml:109` | 最高人民法院关于审理侵犯专利权纠纷案件应用法律若干问题的解释 |
+| `packages/patent/patent-rule/assets/rules/patent/nuo-patent-core-rules.yaml:109` | 专利代理执业规范：引证的案件编号须真实、可核验，不得编造或使用占位编号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:13` | 司法实践总结（2023）最高法知民终844号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:31` | 司法实践总结（2023）最高法知民终405号 |
 | `packages/patent/patent-rule/assets/rules/patent/nuo-patent-judgment-rules.yaml:48` | 司法实践总结（2024）最高法知民终370号、（2022）最高法知民终2302号 |

@@ -8,10 +8,10 @@
  * empty scan, and a citation counted as covered because the parser produced
  * some reference.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { loadLawBaselines } from '@deepseek-ai/dsh-patent-law'
 import {
   buildCoverage,
@@ -23,6 +23,7 @@ import {
   parseGuidelineExtent,
   renderMarkdown,
   resolveSourceRoot,
+  run,
   scanFiles,
   summarizeHashes,
   verifyCarriers,
@@ -119,6 +120,57 @@ describe('buildCoverage', () => {
     expect(rows[3]).toMatchObject({ document: '司法解释', extent: 7, indexed: 7, transcribed: 7, coverage: '100.0%' })
     expect(rows[4]).toMatchObject({ document: '部门规章', extent: 8, indexed: 8, transcribed: 8, coverage: '100.0%' })
   })
+
+  it('按 extent.paths 匹配语料文书，不把其余文书兜底进部门规章', () => {
+    const baseline = parseAuthorityBaseline(requireBaselineText())
+    const extent = parseGuidelineExtent(requireExtentText())
+    const narrowed = {
+      ...baseline,
+      extents: baseline.extents.map(entry => entry.id === 'departmental-regulations'
+        ? { ...entry, paths: entry.paths.slice(1) }
+        : entry),
+    }
+    expect(buildCoverage(loadLawBaselines(), narrowed, extent)[4]).toMatchObject({ document: '部门规章', indexed: 7 })
+    const unrelated = {
+      ...baseline,
+      extents: baseline.extents.map(entry => entry.id === 'departmental-regulations'
+        ? { ...entry, paths: ['规章/不存在的文书.md'] }
+        : entry),
+    }
+    expect(buildCoverage(loadLawBaselines(), unrelated, extent)[4]).toMatchObject({ document: '部门规章', indexed: 0 })
+  })
+})
+
+describe('run', () => {
+  it('写出生成物、--check 比对，并保证重复生成幂等', async () => {
+    const root = join(import.meta.dirname, '..')
+    const outDir = mkdtempSync(join(tmpdir(), 'patent-metrics-run-'))
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const base = { outDir, sourceRoot: null, verifyHashes: false }
+      expect(await run({ ...base, check: false }, root)).toBe(0)
+      const jsonPath = join(outDir, 'patent-authority-metrics.json')
+      const markdownPath = join(outDir, 'patent-authority-metrics.md')
+      expect(existsSync(jsonPath)).toBe(true)
+      expect(existsSync(markdownPath)).toBe(true)
+      const json = readFileSync(jsonPath, 'utf8')
+      const markdown = readFileSync(markdownPath, 'utf8')
+      const parsed: unknown = JSON.parse(json)
+      expect(parsed).toMatchObject({ version: 1 })
+      expect(await run({ ...base, check: true }, root)).toBe(0)
+      expect(await run({ ...base, check: false }, root)).toBe(0)
+      expect(readFileSync(jsonPath, 'utf8')).toBe(json)
+      expect(readFileSync(markdownPath, 'utf8')).toBe(markdown)
+      writeFileSync(jsonPath, '{"version":0}\n')
+      expect(await run({ ...base, check: true }, root)).toBe(1)
+      expect(error.mock.calls.flat().join('\n')).toContain('与重新生成的内容不一致')
+    } finally {
+      log.mockRestore()
+      error.mockRestore()
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  }, 120_000)
 })
 
 describe('parseGuidelineExtent', () => {

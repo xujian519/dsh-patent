@@ -13,7 +13,7 @@ Pure TypeScript library (no `ctx` dependency) holding the patent-domain engines 
 
 ## Package surface
 
-The package exports one entry point, `@deepseek-ai/dsh-patent-core`, resolving to `lib/index.js` with declarations in `lib/types/index.d.ts`; `./src/*` deep imports are not exported and fail with `ERR_PACKAGE_PATH_NOT_EXPORTED`. The root barrel re-exports a name only when another package imports it, or the specifier is marked `@public`. `verify-patent-core-exports` rejects any other root-barrel name. The sections below describe each module's behavior, including helpers that stay inside this package; reach builtin-atom behavior through `registerBuiltinAtoms()`, the graph builders, or the aggregate engine for the module. `tests/package-surface.spec.ts` checks that every export target ships in `files`.
+The package exports one entry point, `@deepseek-ai/dsh-patent-core`, resolving to `lib/index.js` with declarations in `lib/types/index.d.ts`; `./src/*` deep imports are not exported and fail with `ERR_PACKAGE_PATH_NOT_EXPORTED`. The root barrel re-exports a name only when another package imports it, or the specifier is marked `@public <reason>; expires YYYY-MM-DD` within the export budget. `verify-patent-core-exports` rejects any other root-barrel name, a marker without a reason or valid unexpired date, a redundant marker on an imported name, and a count above the budget. The sections below describe each module's behavior, including helpers that stay inside this package; reach builtin-atom behavior through `registerBuiltinAtoms()`, the graph builders, or the aggregate engine for the module. `tests/package-surface.spec.ts` checks that every export target ships in `files`.
 
 ## Table of Contents
 

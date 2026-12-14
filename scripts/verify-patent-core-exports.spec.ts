@@ -29,19 +29,40 @@ describe('readBarrelExports', () => {
     expect(barrel.stars).toEqual([{ line: 3 }])
   })
 
-  it('treats @public on the statement or the specifier as an explicit exception', () => {
+  it('parses a justified @public marker on the statement or the specifier', () => {
     const barrel = readBarrelExports([
-      '/** @public */',
+      '/** @public statement reason; expires 2027-06-30 */',
       'export { stated } from "./mod.ts"',
       'export {',
-      '  /** @public */',
+      '  /** @public element reason; expires 2027-06-30 */',
       '  marked,',
       '  plain,',
       '} from "./mod.ts"',
     ].join('\n'), entry)
     expect(barrel.names.find(item => item.name === 'stated')?.documentedPublic).toBe(true)
-    expect(barrel.names.find(item => item.name === 'marked')?.documentedPublic).toBe(true)
+    expect(barrel.names.find(item => item.name === 'stated')?.publicMarker).toEqual({
+      reason: 'statement reason',
+      expiresOn: '2027-06-30',
+    })
+    expect(barrel.names.find(item => item.name === 'marked')?.publicMarker).toEqual({
+      reason: 'element reason',
+      expiresOn: '2027-06-30',
+    })
     expect(barrel.names.find(item => item.name === 'plain')?.documentedPublic).toBe(false)
+  })
+
+  it('reports a bare @public without a reason or expiry as malformed', () => {
+    const barrel = readBarrelExports([
+      'export {',
+      '  /** @public */',
+      '  bare,',
+      '  /** @public missing expiry */',
+      '  noExpiry,',
+      '} from "./mod.ts"',
+    ].join('\n'), entry)
+    expect(barrel.names.find(item => item.name === 'bare')?.documentedPublic).toBe(true)
+    expect(barrel.names.find(item => item.name === 'bare')?.publicProblem).toContain('@public <reason>; expires YYYY-MM-DD')
+    expect(barrel.names.find(item => item.name === 'noExpiry')?.publicProblem).toContain('@public <reason>; expires YYYY-MM-DD')
   })
 })
 
@@ -84,7 +105,7 @@ describe('barrelViolations', () => {
     ].join('\n'), entry)
     expect(barrelViolations(barrel, new Set(['kept']))).toEqual([
       `${entry}:2 uses export *, which publishes names this gate does not list. Name each export.`,
-      `${entry}:1 exports dropped, which no file outside the package imports. Mark the specifier @public or stop exporting it.`,
+      `${entry}:1 exports dropped, which no file outside the package imports. Mark it @public <reason>; expires YYYY-MM-DD or stop exporting it.`,
     ])
   })
 
@@ -94,7 +115,7 @@ describe('barrelViolations', () => {
       'export { kept } from "./mod.ts"',
     ].join('\n'), entry)
     const expected = [
-      `${entry}:1 exports plain, which no file outside the package imports. Mark the specifier @public or stop exporting it.`,
+      `${entry}:1 exports plain, which no file outside the package imports. Mark it @public <reason>; expires YYYY-MM-DD or stop exporting it.`,
     ]
     expect(barrelViolations(barrel, new Set(['kept']))).toEqual(expected)
     // `export *` / `import * as` names no export, so it cannot vouch for `plain`.

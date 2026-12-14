@@ -2,9 +2,11 @@
  * 测量协议身份:evaluator 提示词模板、协议版本与 evaluationDigest。
  *
  * `goldDigest` 只覆盖金标文本(case 的 statement/rubric 与多轮审查意见);评分器本身的
- * 版本身份由本模块提供:evaluator 提示词模板、evaluator 协议版本、scorer 协议版本与
- * canonical 问题空间一起折成 `evaluationDigest`,写进 `gate.yaml` 与每条 run 记录。
- * 提示词改一个字符、问题空间增删节点或映射,摘要都变;注释、格式与 YAML 键顺序不变。
+ * 版本身份由本模块提供:evaluator 提示词模板、每个 case 的 rubric 正文、evaluator 协议
+ * 版本、scorer 协议版本与 canonical 问题空间一起折成 `evaluationDigest`,写进 `gate.yaml`
+ * 与每条 run 记录。rubric 正文直接进入评估提示词,所以改 rubric 即使 goldDigest 显式重录,
+ * 也会改变测量协议摘要。提示词改一个字符、问题空间增删节点或映射,摘要都变;注释、格式
+ * 与 YAML 键顺序不变。
  * 门槛(thresholds)不进入摘要:门槛是策略不是测量,改门槛不该强制重录基线——它由
  * gate.yaml 的 diff 审计。
  *
@@ -17,7 +19,7 @@ import { createHash } from 'node:crypto'
  * evaluator 协议版本:评估实现变化但模板文本不变时(如调用方式、分数解析)由人递增。
  * 模板文本本身的改动不需要递增——模板进入摘要,文本一变摘要即变。
  */
-export const EVALUATOR_PROTOCOL_VERSION = 1
+export const EVALUATOR_PROTOCOL_VERSION = 2
 
 /** scorer 协议版本:分数聚合与节点映射算法变化时由人递增。 */
 export const SCORER_PROTOCOL_VERSION = 1
@@ -78,6 +80,8 @@ export function canonicalJson(value: unknown): string {
 export interface EvaluationDigestInput {
   /** canonical 问题空间(`loadProblemSpace` 的解析结果)。 */
   problemSpace: unknown
+  /** 金标每个 case 的 rubric 原文,按 caseId 索引;评分提示词直接使用其中的评分维度。 */
+  rubrics: Readonly<Record<string, string>>
   /** evaluator 提示词模板;缺省为当前模板。 */
   evaluatorTemplate?: string
   /** evaluator 协议版本;缺省为当前版本。 */
@@ -87,8 +91,9 @@ export interface EvaluationDigestInput {
 }
 
 /**
- * 测量协议摘要:canonical 问题空间 + evaluator 模板 + 两个协议版本折成
- * `sha256:<hex>`。与 `goldDigest` 分工:goldDigest 钉金标文本,本摘要钉评分器。
+ * 测量协议摘要:canonical 问题空间 + 每个 case 的 rubric 正文 + evaluator 模板 + 两个协议
+ * 版本折成 `sha256:<hex>`。与 `goldDigest` 分工:goldDigest 钉金标文本,本摘要钉评分器与
+ * 评分标准口径。
  *
  * @param input 摘要输入。
  * @returns `sha256:<hex>` 形式的摘要。
@@ -96,6 +101,7 @@ export interface EvaluationDigestInput {
 export function evaluationDigest(input: EvaluationDigestInput): string {
   const canonical = canonicalJson({
     problemSpace: input.problemSpace,
+    rubrics: input.rubrics,
     evaluatorTemplate: input.evaluatorTemplate ?? EVALUATOR_PROMPT_TEMPLATE,
     evaluatorVersion: input.evaluatorVersion ?? EVALUATOR_PROTOCOL_VERSION,
     scorerVersion: input.scorerVersion ?? SCORER_PROTOCOL_VERSION,

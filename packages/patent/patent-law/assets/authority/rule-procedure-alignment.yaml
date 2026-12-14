@@ -46,19 +46,16 @@ families:
       - provision: { law: 专利法, article: 31, paragraph: 1, proposition: 应当限于一项发明或者实用新型 }
         rule: { kind: source, file: packages/patent/patent-tools/src/tool/spec-claim-coverage.ts, anchor: 专利法第31条第1款 }
         test: { file: packages/patent/patent-tools/tests/validate-specification.spec.ts, title: 技术主题无关的独立权利要求 → error，未通过 }
-      - provision: { law: 专利法, article: 31, paragraph: 2, proposition: 一件外观设计专利申请应当限于一项外观设计 }
-        rule: { kind: source, file: packages/patent/patent-core/src/claim-coverage/unity.ts, anchor: 专利法第31条第2款的外观设计合案不在本判定中 }
-        test: { file: packages/patent/patent-core/tests/claim-coverage/unity.spec.ts, title: 外观设计合案（专利法第31条第2款）不在本判定中 }
-      - provision: { law: 专利法实施细则, article: 48, paragraph: 1, proposition: 可以向国务院专利行政部门提出分案申请 }
+      - provision: { law: 专利法实施细则, article: 48, proposition: 可以向国务院专利行政部门提出分案申请 }
         rule: { kind: packaged, id: EX-PRC-002 }
         test: { file: packages/patent/patent-rule/tests/guideline-citations.spec.ts, title: cites the section the 2023 revision holds each subject in }
   - id: reexamination-invalidation
     label: 复审与无效
     links:
-      - provision: { law: 专利法, article: 41, paragraph: 1, proposition: 可以自收到通知之日起三个月内向国务院专利行政部门请求复审 }
+      - provision: { law: 专利法, article: 41, proposition: 可以自收到通知之日起三个月内向国务院专利行政部门请求复审 }
         rule: { kind: packaged, id: P-PRC-004 }
         test: { file: packages/patent/patent-rule/tests/guideline-citations.spec.ts, title: cites the section the 2023 revision holds each subject in }
-      - provision: { law: 专利法实施细则, article: 65, paragraph: 1, proposition: 应当提交复审请求书，说明理由 }
+      - provision: { law: 专利法实施细则, article: 65, proposition: 应当提交复审请求书，说明理由 }
         rule: { kind: packaged, id: P-PRC-004 }
         test: { file: packages/patent/patent-rule/tests/guideline-citations.spec.ts, title: cites the section the 2023 revision holds each subject in }
       - provision: { law: 专利法实施细则, article: 69, paragraph: 1, proposition: 应当向国务院专利行政部门提交专利权无效宣告请求书和必要的证据一式两份 }
@@ -95,7 +92,7 @@ families:
         rule: { kind: source, file: packages/patent/patent-deadline/src/delivery.ts, anchor: "addCalendarDays(request.dispatchDate, 15)" }
         test: { file: packages/patent/patent-deadline/tests/delivery.spec.ts, title: adds 15 days for postal delivery }
       - provision: { law: 专利法实施细则, article: 5, proposition: 开始的当日不计算在期限内 }
-        rule: { kind: source, file: packages/patent/patent-deadline/src/period.ts, anchor: The start day itself is not counted }
+        rule: { kind: source, file: packages/patent/patent-deadline/src/period.ts, anchor: return addCalendarDays(start, period.count) }
         test: { file: packages/patent/patent-deadline/tests/period.spec.ts, title: "ends a day period N days after the start, not counting the start day" }
       - provision: { law: 专利法实施细则, article: 6, paragraph: 1, proposition: 自障碍消除之日起2个月内且自期限届满之日起2年内 }
         rule: { kind: source, file: packages/patent/patent-deadline/src/report.ts, anchor: 自障碍消除之日起2个月内 }

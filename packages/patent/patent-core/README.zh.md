@@ -14,7 +14,7 @@ kind: "package-reference"
 <a id="package-surface"></a>
 ## 包入口与导出
 
-本包只导出根入口 `@deepseek-ai/dsh-patent-core`，解析到 `lib/index.js`，声明文件为 `lib/types/index.d.ts`；`./src/*` 深层导入不再导出，会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 失败。根 barrel 只再导出另一个包有导入的名字，或标了 `@public` 的说明符。`verify-patent-core-exports` 拒绝其余根 barrel 名字。下文记述各模块的行为，包括留在包内的助手；内建 atom 的行为经由 `registerBuiltinAtoms()`、图构造函数或对应模块的聚合引擎获得。`tests/package-surface.spec.ts` 校验每个导出目标都包含在 `files` 中。
+本包只导出根入口 `@deepseek-ai/dsh-patent-core`，解析到 `lib/index.js`，声明文件为 `lib/types/index.d.ts`；`./src/*` 深层导入不再导出，会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 失败。根 barrel 只再导出另一个包有导入的名字，或在导出预算内标了 `@public <reason>; expires YYYY-MM-DD` 的说明符。`verify-patent-core-exports` 拒绝其余根 barrel 名字、缺理由或日期无效/已过期的标记、已有包外导入的多余标记，以及超过预算的标记数。下文记述各模块的行为，包括留在包内的助手；内建 atom 的行为经由 `registerBuiltinAtoms()`、图构造函数或对应模块的聚合引擎获得。`tests/package-surface.spec.ts` 校验每个导出目标都包含在 `files` 中。
 
 ## 目录
 

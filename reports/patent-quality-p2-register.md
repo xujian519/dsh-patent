@@ -232,26 +232,26 @@
 | S7-12 | patent-teams | `src/task-ops.ts:667；status-view.ts:87-109` | 任务 `output` 无长度上限，状态文件与 status 载荷无界增长，每次完成同步全量评估 | 登记 |
 | S7-14 | patent-teams | `src/member-runtime.ts:247-275` | 变更已落盘后 quiescence 失败仍返回失败，重试得到二次错误 | 登记 |
 | S7-16 | patent-teams | `src/tools.ts:245-256；src/service.ts:190,470` | 审批门在工具层，`ctx.patentTeams.create/delete` 仍是公共方法；未来第二消费者会静默绕过审批 | 登记 |
-| S1-03 | scripts | `scripts/patent-oas-protocol.ts:96-103` | rubric 正文进入评估提示词却不进 `evaluationDigest`，改 rubric 后 `--write` 即绿，基线含义已变而无记录 | 登记 |
-| S1-04 | scripts | `scripts/patent-oas-gate-core.ts:2184,2059` | workflow 面判定只覆盖 33 个节点中的 7 个，且无配置豁免时连「未参评」都不打印 | 登记 |
-| S1-05 | scripts | `scripts/patent-oas-run-core.ts:1067-1113` | CLI 静默忽略未知/写错形式的开关（`--case=x` 等），回落为全量采集（159 次调用、约 1 小时预算） | 登记 |
-| S1-06 | scripts | `scripts/patent-oas-gate-core.ts:683-689` | `loadGold` 不校验 `statement` 非空（轮次 statement 校验了），空任务仍被评分 | 登记 |
-| S1-08 | scripts | `scripts/patent-oas-gate-core.ts:1504,1226` | 终局维度不查重复 index（逐轮查了），重复即双计权重；两份维度校验已漂移 | 登记 |
-| S1-09 | scripts | `scripts/patent-oas-run-core.ts:262,999` | `caseIds: []` 在 `planRun` 与 JSDoc 中语义相反，调用点各自补偿 | 登记 |
-| S2-04 | scripts | `verify-patent-rule-alignment.ts:805-814` | 链接声明「第 X 款」而规则只引到「条」时单向放宽；实测 `EX-PRC-002`、`P-PRC-004` 两处共 3 例处于该状态 | 登记 |
-| S2-05 | scripts | `verify-patent-rule-alignment.ts:570-573` | 13 条 `kind: source` 链接只证明字符串存在；一条锚点本身是「不在本判定中」的免责声明 | 登记 |
-| S2-07 | scripts | `verify-patent-core-exports.ts:129-134,199-207` | `@public` 无理由/预算/期限，585 个导出中 162 个带标记、62 个包外零消费者、100 个冗余 | 登记 |
-| S2-08 | scripts | `verify-patent-authority-eval.ts:617-625` | 逐探针严格相等 + 35 个 required 全 valid，0.98 阈值不可达（恒为 1.0） | 登记 |
-| S2-09 | scripts | `verify-patent-figure-renderers.ts:36-45` | 8 个硬编码路径的封闭清单，新增渲染器/适配器永不受检（spec 还把长度钉成 8） | 登记 |
-| S2-10 | scripts | `verify-patent-authority-closeout.ts:168` | 用 `problem.includes('rules')` 中文子串推断规则引用结果，自身从不调用 `checkPackagedRuleCitations()` | 登记 |
-| S2-12 | scripts | `verify-patent-authority-{eval,closeout}.ts` | 两条报告型门禁未进 `run-gates`，默认不比对已提交报告，只靠 spec 兜底 | 登记 |
-| S3-04 | scripts | `metrics.ts:718、:405-427、metrics.spec.ts` | 两次 `writeFileSync` 非原子；`部门规章` 用「其余全部」兜底且 `extent.paths` 解析后未用；`run()`/`--check`/幂等零覆盖 | 登记 |
-| S3-05 | scripts | `metrics.ts:718、:405-427、metrics.spec.ts` | 两次 `writeFileSync` 非原子；`部门规章` 用「其余全部」兜底且 `extent.paths` 解析后未用；`run()`/`--check`/幂等零覆盖 | 登记 |
-| S3-06 | scripts | `metrics.ts:718、:405-427、metrics.spec.ts` | 两次 `writeFileSync` 非原子；`部门规章` 用「其余全部」兜底且 `extent.paths` 解析后未用；`run()`/`--check`/幂等零覆盖 | 登记 |
-| S3-08 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | 登记 |
-| S3-09 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | 登记 |
-| S3-10 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | 登记 |
-| S3-11 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | 登记 |
+| S1-03 | scripts | `scripts/patent-oas-protocol.ts:96-103` | rubric 正文进入评估提示词却不进 `evaluationDigest`，改 rubric 后 `--write` 即绿，基线含义已变而无记录 | fixed（W4-2） |
+| S1-04 | scripts | `scripts/patent-oas-gate-core.ts:2184,2059` | workflow 面判定只覆盖 33 个节点中的 7 个，且无配置豁免时连「未参评」都不打印 | fixed（W4-2） |
+| S1-05 | scripts | `scripts/patent-oas-run-core.ts:1067-1113` | CLI 静默忽略未知/写错形式的开关（`--case=x` 等），回落为全量采集（159 次调用、约 1 小时预算） | fixed（W4-2） |
+| S1-06 | scripts | `scripts/patent-oas-gate-core.ts:683-689` | `loadGold` 不校验 `statement` 非空（轮次 statement 校验了），空任务仍被评分 | fixed（W4-2） |
+| S1-08 | scripts | `scripts/patent-oas-gate-core.ts:1504,1226` | 终局维度不查重复 index（逐轮查了），重复即双计权重；两份维度校验已漂移 | fixed（W4-2） |
+| S1-09 | scripts | `scripts/patent-oas-run-core.ts:262,999` | `caseIds: []` 在 `planRun` 与 JSDoc 中语义相反，调用点各自补偿 | fixed（W4-2） |
+| S2-04 | scripts | `verify-patent-rule-alignment.ts:805-814` | 链接声明「第 X 款」而规则只引到「条」时单向放宽；实测 `EX-PRC-002`、`P-PRC-004` 两处共 3 例处于该状态 | fixed（W4-2） |
+| S2-05 | scripts | `verify-patent-rule-alignment.ts:570-573` | 13 条 `kind: source` 链接只证明字符串存在；一条锚点本身是「不在本判定中」的免责声明 | fixed（W4-2） |
+| S2-07 | scripts | `verify-patent-core-exports.ts:129-134,199-207` | `@public` 无理由/预算/期限，585 个导出中 162 个带标记、62 个包外零消费者、100 个冗余 | fixed（W4-2） |
+| S2-08 | scripts | `verify-patent-authority-eval.ts:617-625` | 逐探针严格相等 + 35 个 required 全 valid，0.98 阈值不可达（恒为 1.0） | fixed（W4-2） |
+| S2-09 | scripts | `verify-patent-figure-renderers.ts:36-45` | 8 个硬编码路径的封闭清单，新增渲染器/适配器永不受检（spec 还把长度钉成 8） | fixed（W4-2） |
+| S2-10 | scripts | `verify-patent-authority-closeout.ts:168` | 用 `problem.includes('rules')` 中文子串推断规则引用结果，自身从不调用 `checkPackagedRuleCitations()` | fixed（W4-2） |
+| S2-12 | scripts | `verify-patent-authority-{eval,closeout}.ts` | 两条报告型门禁未进 `run-gates`，默认不比对已提交报告，只靠 spec 兜底 | fixed（W4-2） |
+| S3-04 | scripts | `metrics.ts:718、:405-427、metrics.spec.ts` | 两次 `writeFileSync` 非原子；`部门规章` 用「其余全部」兜底且 `extent.paths` 解析后未用；`run()`/`--check`/幂等零覆盖 | fixed（W4-2） |
+| S3-05 | scripts | `metrics.ts:718、:405-427、metrics.spec.ts` | 两次 `writeFileSync` 非原子；`部门规章` 用「其余全部」兜底且 `extent.paths` 解析后未用；`run()`/`--check`/幂等零覆盖 | fixed（W4-2） |
+| S3-06 | scripts | `metrics.ts:718、:405-427、metrics.spec.ts` | 两次 `writeFileSync` 非原子；`部门规章` 用「其余全部」兜底且 `extent.paths` 解析后未用；`run()`/`--check`/幂等零覆盖 | fixed（W4-2） |
+| S3-08 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
+| S3-09 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
+| S3-10 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
+| S3-11 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
 | S4-04 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
 | S4-08 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
 | S4-09 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
@@ -351,7 +351,7 @@
 | G-W5R2-U5 | patent-tools | 测试质量 · 生成工具 | 11 | 审批门无 signal、硬编码 checkpoint、autoConfirm 恒真、唯一「跑完」不断言 completed、searchCoverage 只断 ok、畸形字典、固定 tmpdir、rule_gate 零覆盖、store 不读回、路由不记命中 | W5 R2 |
 | G-W5R2-U6 | patent-tools | 测试质量 · 说明书/权项 | 9 | 治疗方法无误杀反例、并列图号、背景范围、实施方式正例、claim_units/coverage 测成生效、错误码只断 isError、setup_required、limit 钳制、revisionTarget 分支 | W5 R2 |
 | G-W5R2-U7 | patent-tools | 测试质量 · 法律/数据/知识 | 5 | dispose 8/11 atom、law-search 塌缩、level 只断回显、domain-check 忽略 manual 被固化、court+case/total 零断言 | W5 R2 |
-| G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 已按门禁 fail-open 判据归级（源表未逐条分级）：`S2-03`（`verify-patent-rule-alignment.ts:712`，`corrections` 无下限，空勘误静默通过）、`S2-06`（`verify-patent-rule-citations.ts:180`，规则语料无下限）、`S2-17`（`verify-patent-oas-gold.ts:225`，`--write` 先盖章后校验）；其余 `S2-11/13/14/15/16/18` 保留 P3 | W6 |
+| G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 已按门禁 fail-open 判据归级（源表未逐条分级）：`S2-03`、`S2-06`、`S2-17` 已于 W4-2 修复（`corrections` 下限、规则语料下限、`--write` 先校验后盖章，见 `reports/patent-quality-w4-2-recheck.md`）；其余 `S2-11/13/14/15/16/18` 保留 P3；状态 fixed（W4-2） | W6 |
 | G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 回填自 S8-12…18：`src/service.ts:322` 的 `claimTask` 是公共方法，captain 可经 service 把 pending 写成 claimed，绕过工具层审批；`tests/service-coverage-members.spec.ts:27` 把该路径钉为契约 | W6 |
 | G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 回填自 S11-05…10「验证证据未覆盖写入方」：`docs/persistence-changes/2026-10-22-patent-workflow-revisions.md` 的 Verification 只列读取方（`workflow-retry`、`flexible-plan`），未覆盖 `revision-log` 写入方 | W6 |
 
@@ -367,7 +367,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 |---|---|---|---:|---|
 | 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突。2026-12-14：W4-1a 的 14 条全部闭合（回源 11 条 + 3 条测试质量本次补齐）；W4-1b 18 条已全部 fixed（见 `reports/patent-quality-w4-1b-recheck.md`） |
 | 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；G-W2R2 测试组 2026-12-14 回源：16 fixed、1 open（claim-breadth 重复权项号）、24 条槽级名义计数未独立映射 |
-| 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | OAS rubric digest、work-dir 清理、哈希三态 |
+| 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | 2026-12-15 W4-2：24 条全部回源确认 fixed（23 条 W6 S1–S3 为本次/树上修复，W7-05 已在 W7 闭合），见 `reports/patent-quality-w4-2-recheck.md` |
 | 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录 |
 | 28 | 文书与规则资产 | W3 PR/DL/LAW/S3、G-W3R2 T1/T2/T4/T5 | 38 | 模板页数、规则来源、期限顺延 |
 | 29 | 数据与知识 | W3 S4/KN、G-W3R2 T3/T6/T7 | 32 | PDF 通道、FTS 降级、检索映射 |
@@ -389,8 +389,10 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 106 |
-| 仍 open（估算） | 374 |
+| 已修/已闭合 | 129 |
+| 仍 open（估算） | 351 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
+
+> 2026-12-15 W4-2 回源口径：W6 S1–S3 的 23 条 P2 与 W7-05 逐条核对；W7-05 已在 W7 闭合，不计入本次扣减；W6 23 条（含树上已修但仍标登记的 S2-09/S2-10/S2-12 3 条）全部 fixed，§8 在 master 106/374 基础上累计扣减 23 条（129/351），明细见 `reports/patent-quality-w4-2-recheck.md`。

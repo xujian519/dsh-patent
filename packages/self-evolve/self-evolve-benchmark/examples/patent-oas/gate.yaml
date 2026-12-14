@@ -24,11 +24,11 @@ benchmarkId: patent-oas
 
 goldDigest: "sha256:60f2a19cfa2980ef3ae48ca06ac5b188c1ceb16578a9f70cc4db80939f250d9e"
 
-# evaluationDigest 把测量协议(canonical 问题空间 + evaluator 提示词模板 + 协议版本)钉住:
-# 改 evaluator 措辞、增删节点或映射都必须显式重录摘要并重录基线;只改注释或键顺序摘要不变。
+# evaluationDigest 把测量协议(canonical 问题空间 + 每个 case 的 rubric 正文 + evaluator 提示词模板 + 协议版本)钉住:
+# 改 evaluator 措辞、rubric 正文、增删节点或映射都必须显式重录摘要并重录基线;只改注释或键顺序摘要不变。
 # 门槛不进入摘要——门槛是策略不是测量,其变更由本文件的 diff 审计。与 goldDigest 一样用
 # `pnpm run verify-patent-oas-gold -- --write` 重录。
-evaluationDigest: "sha256:2c399dd0945fbfce34eb0c6495386151f0f9a865e42d0121714e4ae36065830c"
+evaluationDigest: "sha256:07f2581173fd8b571e4760a1cabb3155123f8ced0a0c14faa420534e252a6213"
 
 # 基线按被测面各一条:提示词调用(`prompt`)与工作流调用(`workflow`)测的不是同一能力面,
 # 读数不能互比,所以 `--accept` 按记录自己的 `execution`/`workflowId` 找落点,找不到就拒绝。

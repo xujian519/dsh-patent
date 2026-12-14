@@ -13,7 +13,7 @@
  * (`case-root` defaults to `data/cases`).
  */
 
-import { globSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const REPORT = 'patent-plan-shadow-report'
@@ -23,7 +23,7 @@ type ShadowMode = 'shadow' | 'enforce'
 type ShadowDisposition = 'analyzed' | 'not-analyzed' | 'handled-by-draft' | 'handled-by-deterministic' | 'unknown'
 
 /** The fields this report reads from one persisted plan selection. */
-interface ShadowSelection {
+export interface ShadowSelection {
   planId: string
   mode: ShadowMode
   applied: boolean
@@ -61,7 +61,7 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value i
  * @param value - parsed JSON from a plan-selection file.
  * @returns the selection, or undefined when the file does not carry the contract.
  */
-function parseSelection(value: unknown): ShadowSelection | undefined {
+export function parseSelection(value: unknown): ShadowSelection | undefined {
   if (!isRecord(value)) return undefined
   const { planId, mode, applied, executed, skipped, grounds, fallback, signalSource } = value
   if (typeof planId !== 'string' || planId === '') return undefined
@@ -86,7 +86,7 @@ function parseSelection(value: unknown): ShadowSelection | undefined {
 }
 
 /** Aggregated counts for one report run. */
-interface Summary {
+export interface ShadowSummary {
   plans: number
   invalid: number
   fallbacks: Record<ShadowFallback, number>
@@ -101,7 +101,7 @@ interface Summary {
   unknownCases: number
 }
 
-function emptySummary(): Summary {
+function emptySummary(): ShadowSummary {
   return {
     plans: 0,
     invalid: 0,
@@ -128,7 +128,12 @@ function add(counts: Record<string, number>, key: string): void {
   counts[key] = (counts[key] ?? 0) + 1
 }
 
-function summarize(selections: readonly ShadowSelection[]): Summary {
+/**
+ * Aggregate parsed selections into the report counters.
+ * @param selections - valid plan selections.
+ * @returns the summary with `invalid` left at zero.
+ */
+export function summarizeSelections(selections: readonly ShadowSelection[]): ShadowSummary {
   const summary = emptySummary()
   for (const selection of selections) {
     summary.plans += 1
@@ -151,7 +156,13 @@ function rate(count: number, total: number): string {
   return total === 0 ? '0.0%' : `${((count / total) * 100).toFixed(1)}%`
 }
 
-function render(summary: Summary, root: string): string {
+/**
+ * Render the text report for one summary.
+ * @param summary - aggregated counters.
+ * @param root - case root the summary came from.
+ * @returns the multi-line report.
+ */
+export function renderShadowReport(summary: ShadowSummary, root: string): string {
   const lines = [`${REPORT}: ${String(summary.plans)} 个计划记录（${root}）`]
   const fallbackTotal = summary.fallbacks['all-unknown-ground'] + summary.fallbacks['empty-signal']
   lines.push(`  回退: ${String(fallbackTotal)} (${rate(fallbackTotal, summary.plans)})`
@@ -170,15 +181,27 @@ function render(summary: Summary, root: string): string {
 }
 
 /**
- * Read every plan selection under the case root and aggregate the shadow metrics.
- * @param root - case root containing `<caseId>/outputs/plan-selection.json`.
- * @param asJson - print the summary as JSON instead of text.
+ * List the selection files below a case root using a forward-slash glob relative to the root.
+ * @param root - absolute case root.
+ * @returns absolute selection file paths, sorted.
  */
-function main(root: string, asJson: boolean): void {
-  const files = globSync(join(root, '*', 'outputs', 'plan-selection.json')).sort()
+export function selectionFiles(root: string): string[] {
+  if (!existsSync(root)) throw new Error(`case 根不存在：${root}`)
+  if (!statSync(root).isDirectory()) throw new Error(`case 根不是目录：${root}`)
+  return globSync('*/outputs/plan-selection.json', { cwd: root })
+    .map(entry => join(root, ...entry.split(/[\\/]+/)))
+    .sort()
+}
+
+/**
+ * Read and aggregate every plan selection under a case root.
+ * @param root - absolute case root.
+ * @returns the summary with the invalid-file count filled in.
+ */
+export function collectShadowSummary(root: string): ShadowSummary {
   const selections: ShadowSelection[] = []
   let invalid = 0
-  for (const file of files) {
+  for (const file of selectionFiles(root)) {
     let parsed: unknown
     try {
       parsed = JSON.parse(readFileSync(file, 'utf8'))
@@ -195,20 +218,47 @@ function main(root: string, asJson: boolean): void {
     }
     selections.push(selection)
   }
-  const summary = summarize(selections)
+  const summary = summarizeSelections(selections)
   summary.invalid = invalid
+  return summary
+}
+
+/**
+ * Run the report for CLI arguments.
+ * @param args - arguments after the script name: optional case root and `--json`.
+ * @param cwd - base directory for a relative case root.
+ * @returns process exit code: 1 when the case root is missing or has no valid plan records.
+ */
+export function main(args: readonly string[] = process.argv.slice(2), cwd: string = process.cwd()): number {
+  const asJson = args.includes('--json')
+  const positional = args.filter(item => !item.startsWith('--'))
+  const unknown = args.filter(item => item.startsWith('--') && item !== '--json')
+  if (unknown.length > 0) {
+    console.error(`${REPORT}: 未知参数 ${unknown.join(', ')}`)
+    return 1
+  }
+  if (positional.length > 1) {
+    console.error(`${REPORT}: 只接受一个 case 根，得到 ${positional.join(', ')}`)
+    return 1
+  }
+  const root = resolve(cwd, positional[0] ?? join('data', 'cases'))
+  let summary: ShadowSummary
+  try {
+    summary = collectShadowSummary(root)
+  } catch (error) {
+    console.error(`${REPORT}: ${error instanceof Error ? error.message : String(error)}`)
+    return 1
+  }
   if (asJson) {
     console.log(JSON.stringify(summary, null, 2))
   } else {
-    console.log(render(summary, root))
+    console.log(renderShadowReport(summary, root))
   }
   if (summary.plans === 0) {
-    console.log(`${REPORT}: 没有计划记录；先运行一份带 caseId 的无效或复审案卷。`)
+    console.error(`${REPORT}: 没有计划记录；先运行一份带 caseId 的无效或复审案卷。`)
+    return 1
   }
-  if (invalid > 0) process.exitCode = 1
+  return summary.invalid > 0 ? 1 : 0
 }
 
-const args = process.argv.slice(2)
-const asJson = args.includes('--json')
-const root = resolve(args.find(item => !item.startsWith('--')) ?? join('data', 'cases'))
-main(root, asJson)
+if (import.meta.main) process.exitCode = main()

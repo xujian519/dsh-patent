@@ -26,7 +26,13 @@ import type {
   CaseId,
   SignedApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
-import { ArtifactError, getArtifact, parseArtifactRef, putContentAddressed } from './store.ts'
+import {
+  ArtifactError,
+  createUnconfinedArtifactStore,
+  getArtifact,
+  parseArtifactRef,
+  type ArtifactStore,
+} from './store.ts'
 
 /** 审批校验提供方的部署配置。 */
 export type ApprovalReceiptVerifierOptions = {
@@ -46,20 +52,22 @@ export type ApprovalReceiptVerifierOptions = {
  * @param caseDir - 案件根目录（绝对路径）。
  * @param receipt - 宿主审批服务放行后构造的 canonical receipt。
  * @param signatureKey - 部署签名密钥；给出时把签名一并写入存储。
+ * @param store - 制品存储；缺省不设根。写入生产调用点应传入绑定案卷根的受限实例。
  * @returns 可按 `figure_review@<64 位摘要>` 读取的信封。
  * @throws ApprovalReceiptError 内容不合法。
- * @throws ArtifactError 制品写入失败。
+ * @throws ArtifactError 案卷目录越界或制品写入失败。
  */
 export async function putApprovalReceipt(
   caseDir: string,
   receipt: ApprovalReceipt,
   signatureKey?: string,
+  store: ArtifactStore = createUnconfinedArtifactStore(),
 ): Promise<ApprovalReceiptEnvelope> {
   const storedReceipt: SignedApprovalReceipt = signatureKey === undefined
     ? receipt
     : signApprovalReceipt(receipt, signatureKey)
   assertApprovalReceipt(storedReceipt)
-  const stored = await putContentAddressed(caseDir, 'figure_review', canonicalJson(storedReceipt))
+  const stored = await store.putContentAddressed(caseDir, 'figure_review', canonicalJson(storedReceipt))
   const expected = receiptRef(storedReceipt)
   /* v8 ignore if -- canonicalJson and receiptRef hash the same payload; the branch guards a storage regression */
   if (stored.ref !== expected) {

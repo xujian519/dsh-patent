@@ -13,7 +13,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { approvalCaseId, canonicalJson, figureAcceptanceRef, parseFigureAcceptanceJson } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceipt, ApprovalScope } from '@deepseek-ai/dsh-patent-core'
-import { getArtifact, putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { putApprovalReceipt, type ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
@@ -22,7 +22,7 @@ import { figurePlanDigest, readFigurePlanDraft } from '../figure/plan.ts'
 import type { FigurePlanDraft } from '../figure/plan.ts'
 import type { ApprovalFace } from './internal/approval-gate.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
-import { resolveCaseDir } from './internal/workflow-helpers.ts'
+import { artifactStore, resolveCaseDir } from './internal/workflow-helpers.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
 /** 依赖注入；签发方与审批服务由宿主组合点提供。 */
@@ -371,13 +371,14 @@ async function recordFigureReview(
   if (outcome !== 'allowed-once') throw refusal(outcome, policy)
   const cwd = await callCwd(deps, exec)
   const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot, deps.allowCasePath === true)
+  const store = artifactStore(cwd, deps.workRoot, deps.allowCasePath === true)
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
   const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer
   const receipt = buildReceipt(args, prepared, issuer, reviewer, reviewedAt)
-  const envelope = await putApprovalReceipt(caseDir, receipt, deps.approvalKey)
+  const envelope = await putApprovalReceipt(caseDir, receipt, deps.approvalKey, store)
   const acceptance = prepared.scope === 'figure-delivery'
     && (prepared.acceptanceOut !== undefined || prepared.acceptanceRef !== undefined)
-    ? await updateAcceptance(args, prepared, cwd, caseDir, envelope.receiptRef, prepared.artifactDigest)
+    ? await updateAcceptance(args, prepared, cwd, caseDir, store, envelope.receiptRef, prepared.artifactDigest)
     : undefined
   return {
     case_id: args.case_id,
@@ -643,6 +644,7 @@ function refusal(outcome: ApprovalOutcome, policy: 'ask' | 'never'): PatentToolE
  * @param prepared - 已确认的交付审批请求，提供 acceptanceOut 或 acceptanceRef。
  * @param cwd - 路径基准。
  * @param caseDir - 案卷目录；内容寻址存储的根。
+ * @param store - 受限制品存储。
  * @param receiptRef - 已写入存储的引用。
  * @param expectedArtifactDigest - 交付 receipt 绑定的 artifact 摘要。
  * @returns 新验收文件引用与可选副本路径。
@@ -653,6 +655,7 @@ async function updateAcceptance(
   prepared: Extract<PreparedReview, { scope: 'figure-delivery' }>,
   cwd: string,
   caseDir: string,
+  store: ArtifactStore,
   receiptRef: string,
   expectedArtifactDigest: string,
 ): Promise<NonNullable<RecordFigureReviewOutput['acceptance']>> {
@@ -660,7 +663,7 @@ async function updateAcceptance(
   let path: string | undefined
   if (prepared.acceptanceRef !== undefined) {
     try {
-      text = (await getArtifact(caseDir, prepared.acceptanceRef)).text
+      text = (await store.getArtifact(caseDir, prepared.acceptanceRef)).text
     } catch (error) {
       throw new PatentToolError(
         'invalid_tool_input',
@@ -704,7 +707,7 @@ async function updateAcceptance(
   const ref = figureAcceptanceRef(updated)
   let stored
   try {
-    stored = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(updated))
+    stored = await store.putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(updated))
   } catch (error) {
     /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
     throw new PatentToolError(

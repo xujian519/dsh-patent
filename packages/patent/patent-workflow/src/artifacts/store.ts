@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto'
 import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 
 /** 允许写入与引用的具名制品。 */
 export type ArtifactName =
@@ -121,6 +122,7 @@ export type ArtifactErrorCode =
   | 'missing-artifact'
   | 'digest-mismatch'
   | 'index-unreadable'
+  | 'case-outside-root'
 
 /** 制品读写失败；消息面向调用方，说明具体制品与原因。 */
 export class ArtifactError extends Error {
@@ -311,6 +313,83 @@ export async function getArtifact(caseDir: string, ref: string): Promise<LoadedA
  */
 export async function listArtifacts(caseDir: string): Promise<ArtifactMeta[]> {
   return (await readIndex(caseDir)).artifacts
+}
+
+/** 制品读写入口；受限实例在每次读写前复核 `caseDir` 的真实位置在根内。 */
+export type ArtifactStore = {
+  /**
+   * 写入一份制品。
+   * @param caseDir - 案件根目录；必须在构造时给出的根内。
+   * @param write - 制品名、正文与来源元数据。
+   * @returns 写入后的元数据。
+   * @throws ArtifactError 案卷目录越界、名字不在白名单、正文为空，或同 digest 文件内容不一致。
+   */
+  putArtifact(caseDir: string, write: ArtifactWrite): Promise<ArtifactMeta>
+  /**
+   * 按内容寻址写入一份证据制品。
+   * @param caseDir - 案件根目录；必须在构造时给出的根内。
+   * @param name - 白名单内的制品名。
+   * @param text - 制品正文。
+   * @returns 内容引用与完整摘要。
+   * @throws ArtifactError 案卷目录越界、名字不在白名单、正文为空，或同 digest 文件内容不一致。
+   */
+  putContentAddressed(caseDir: string, name: ArtifactName, text: string): Promise<{ ref: string; digest: string }>
+  /**
+   * 按 ref 读取制品正文。
+   * @param caseDir - 案件根目录；必须在构造时给出的根内。
+   * @param ref - `<name>@<12 或 64 位十六进制>`。
+   * @returns 正文与索引中的元数据。
+   * @throws ArtifactError 案卷目录越界、ref 无效、文件不存在，或内容与 ref 的 digest 不符。
+   */
+  getArtifact(caseDir: string, ref: string): Promise<LoadedArtifact>
+  /**
+   * 列出案件索引中的制品。
+   * @param caseDir - 案件根目录；必须在构造时给出的根内。
+   * @returns 元数据列表。
+   * @throws ArtifactError 案卷目录越界。
+   */
+  listArtifacts(caseDir: string): Promise<ArtifactMeta[]>
+}
+
+/**
+ * 构造绑定案卷根的制品存储。
+ *
+ * 调用方持有实例后，制品读写的 `caseDir` 不再被无条件信任：越出 `rootDir` 的目录
+ * 在解析阶段就被拒绝。生产调用点应持有实例；只想校验一次而不传播实例的库函数
+ * 仍可用同名自由函数。相对 `caseDir` 按 `rootDir` 解析并返回绝对路径；自由函数
+ * 则按进程工作目录解析。
+ * @param rootDir - 允许的案卷根目录；必须是绝对路径。
+ * @returns 受限存储。
+ */
+export function createArtifactStore(rootDir: string): ArtifactStore {
+  return makeStore(caseDir => resolveConfinedPath(
+    caseDir,
+    rootDir,
+    '案卷目录',
+    message => new ArtifactError('case-outside-root', message),
+  ))
+}
+
+/**
+ * 构造不做根校验的制品存储。
+ *
+ * 只供无法确定案卷根的调用方使用：部署显式允许路径形式案号（`allowCasePath`），
+ * 或在插件加载期构造、没有会话工作目录的能力提供方。`caseDir` 的根内约束由这些
+ * 调用方的入口解析器负责。
+ * @returns 不设根的存储。
+ */
+export function createUnconfinedArtifactStore(): ArtifactStore {
+  return makeStore(caseDir => caseDir)
+}
+
+/** 用给定的案卷目录归一化函数装配四个读写操作。 */
+function makeStore(confine: (caseDir: string) => string): ArtifactStore {
+  return {
+    putArtifact: async (caseDir, write) => putArtifact(confine(caseDir), write),
+    putContentAddressed: async (caseDir, name, text) => putContentAddressed(confine(caseDir), name, text),
+    getArtifact: async (caseDir, ref) => getArtifact(confine(caseDir), ref),
+    listArtifacts: async caseDir => listArtifacts(confine(caseDir)),
+  }
 }
 
 /** 制品目录。 */

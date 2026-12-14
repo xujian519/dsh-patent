@@ -14,9 +14,9 @@ import {
   formatClaimDiffReport,
   type ClaimDiffReport,
 } from '@deepseek-ai/dsh-patent-core'
-import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { ArtifactError, type ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
-import { resolveCaseDir } from './internal/workflow-helpers.ts'
+import { artifactStore, resolveCaseDir } from './internal/workflow-helpers.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
 
@@ -69,9 +69,9 @@ function artifactFailure(error: unknown, field: string, ref: string): PatentTool
 }
 
 /** Read one exact artifact version. */
-async function loadArtifact(caseDir: string, ref: string, field: string): Promise<string> {
+async function loadArtifact(store: ArtifactStore, caseDir: string, ref: string, field: string): Promise<string> {
   try {
-    return (await getArtifact(caseDir, ref)).text
+    return (await store.getArtifact(caseDir, ref)).text
   } catch (error) {
     throw artifactFailure(error, field, ref)
   }
@@ -150,9 +150,10 @@ export function createResponseDiffTool(deps: ResponseDiffDeps = {}): ToolDefinit
       requireNonBlankText(args.previous, 'response_diff', 'response_diff: previous 为空（须为上一轮权项制品引用）')
       requireNonBlankText(args.current, 'response_diff', 'response_diff: current 为空（须为本轮权项制品引用）')
       const caseDir = resolveCaseDir(args.caseId, cwd, deps.workRoot, deps.allowCasePath === true)
+      const store = artifactStore(cwd, deps.workRoot, deps.allowCasePath === true)
       const [previous, current] = await Promise.all([
-        loadArtifact(caseDir, args.previous, 'previous'),
-        loadArtifact(caseDir, args.current, 'current'),
+        loadArtifact(store, caseDir, args.previous, 'previous'),
+        loadArtifact(store, caseDir, args.current, 'current'),
       ])
       return diffClaims(previous, current)
     },

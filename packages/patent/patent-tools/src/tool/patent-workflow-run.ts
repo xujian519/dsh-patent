@@ -65,6 +65,7 @@ import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
 import {
+  artifactStore,
   buildWorkflowProvider,
   buildWorkflowRunContext,
   type ArtifactResolutionReceipt,
@@ -756,6 +757,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         )
         resolvedArtifacts = await resolveWorkflowArtifactInputs(artifactCaseDir, artifactInputs, {
           claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
+          store: artifactStore(cwd, deps.workRoot, deps.allowCasePath === true),
         })
         if (manifest.caseType === 'oa_response'
           && resolvedArtifacts.resolved.some(artifact => artifact.name === 'oa_previous_claims')

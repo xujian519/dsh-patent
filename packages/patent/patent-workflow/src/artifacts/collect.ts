@@ -9,7 +9,7 @@
  */
 
 import type { PipelineState, WorkflowRunResult } from '@deepseek-ai/dsh-patent-core'
-import { putArtifact, type ArtifactName } from './store.ts'
+import { createUnconfinedArtifactStore, type ArtifactName, type ArtifactStore } from './store.ts'
 
 /** 一个阶段可能产出的制品：名字与按优先级尝试的 state 键。 */
 type ArtifactPlan = {
@@ -68,6 +68,8 @@ export type ArtifactCollector = {
 export type ArtifactCollectorOptions = {
   /** 案件根目录（绝对路径）。 */
   caseDir: string
+  /** 制品存储；缺省不设根。写入生产调用方应传入绑定案卷根的受限实例。 */
+  store?: ArtifactStore
   /** manifest id，写入制品元数据。 */
   manifestId: string
   /** run id，写入制品元数据。 */
@@ -105,13 +107,14 @@ export function createArtifactCollector(options: ArtifactCollectorOptions): Arti
   let queue: Promise<void> = Promise.resolve()
   let lastState: Readonly<PipelineState> | undefined
   const warnings: string[] = []
+  const store = options.store ?? createUnconfinedArtifactStore()
   return {
     onStageOutput(stageId, state) {
       lastState = state
       for (const artifact of collectStageArtifacts(stageId, state)) {
         queue = queue.then(async () => {
           try {
-            await putArtifact(options.caseDir, {
+            await store.putArtifact(options.caseDir, {
               name: artifact.name,
               text: artifact.text,
               stageId,
@@ -149,10 +152,11 @@ async function writeResponseCloseout(
   state: Readonly<PipelineState>,
 ): Promise<string[]> {
   const warnings: string[] = []
+  const store = options.store ?? createUnconfinedArtifactStore()
   const claims = firstStateText(state, ['claims_draft', 'claims'])
   if (claims !== undefined) {
     try {
-      await putArtifact(options.caseDir, {
+      await store.putArtifact(options.caseDir, {
         name: 'oa_previous_claims',
         text: claims,
         stageId: RESPONSE_CLOSEOUT_STAGE,
@@ -166,7 +170,7 @@ async function writeResponseCloseout(
   const strategy = firstStateText(state, ['claim_strategy', 'claim_strategy_report', 'previous_claim_strategy'])
   if (strategy !== undefined) {
     try {
-      await putArtifact(options.caseDir, {
+      await store.putArtifact(options.caseDir, {
         name: 'oa_previous_claim_strategy',
         text: strategy,
         stageId: RESPONSE_CLOSEOUT_STAGE,
@@ -184,6 +188,8 @@ async function writeResponseCloseout(
 export type BackfillArtifactsOptions = {
   /** 案件根目录（绝对路径）。 */
   caseDir: string
+  /** 制品存储；缺省不设根。写入生产调用方应传入绑定案卷根的受限实例。 */
+  store?: ArtifactStore
   /** manifest id，写入制品元数据。 */
   manifestId: string
   /** 源 run id：补采制品来自这份已持久化的运行结果。 */
@@ -203,12 +209,13 @@ export type BackfillArtifactsOptions = {
  */
 export async function backfillArtifacts(options: BackfillArtifactsOptions): Promise<string[]> {
   const warnings: string[] = []
+  const store = options.store ?? createUnconfinedArtifactStore()
   for (const stage of options.resumeFrom.stages) {
     const plan = STAGE_ARTIFACTS[stage.stageId]?.[0]
     if (plan === undefined) continue
     try {
       if (stage.output.trim().length === 0) continue
-      await putArtifact(options.caseDir, {
+      await store.putArtifact(options.caseDir, {
         name: plan.name,
         text: stage.output,
         stageId: stage.stageId,

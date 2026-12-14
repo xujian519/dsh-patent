@@ -56,7 +56,7 @@ kind: "package-reference"
 <a id="artifacts"></a>
 ## 制品
 
-带 `caseId` 的 manifest 运行会把具名中间产物收集到 `<caseDir>/artifacts/`（与 `workflow-runs/` 平级）：`<名称>@<12 位 sha256>.md` 存正文，`index.json` 存元数据。制品按案件聚合，因为后续运行只拿得到 `name@digest`，不知道产出 run id；run id 又是案件与 manifest 的确定值。输入白名单六类：`claims_draft`、`spec_draft`、`claim_strategy`、`feature_table`、`search_summary`、`response_plan`；store 另接受 `oa_previous_claims` 与 `oa_previous_claim_strategy`，供答复链写回。`spec_draft` 读取 state 键 `specification`。写入是原子的，同内容幂等，空值不落盘。
+带 `caseId` 的 manifest 运行会把具名中间产物收集到 `<caseDir>/artifacts/`（与 `workflow-runs/` 平级）：`<名称>@<12 位 sha256>.md` 存正文，`index.json` 存元数据。制品按案件聚合，因为后续运行只拿得到 `name@digest`，不知道产出 run id；run id 又是案件与 manifest 的确定值。输入白名单六类：`claims_draft`、`spec_draft`、`claim_strategy`、`feature_table`、`search_summary`、`response_plan`；store 另接受 `oa_previous_claims` 与 `oa_previous_claim_strategy`，供答复链写回。`spec_draft` 读取 state 键 `specification`。写入是原子的，同内容幂等，空值不落盘。`createArtifactStore(rootDir)` 返回限制在 `rootDir` 内的同一组四个操作：越出该根的 `caseDir` 以 `case-outside-root` 拒绝。`createUnconfinedArtifactStore()` 是显式关闭校验的入口，供允许路径形式案号的 `allowCasePath` 部署使用。
 
 `runWorkflow` 新增只读回调 `options.onStageOutput(stageId, state)`，在阶段输出合并进共享 state 后调用。回调抛错写入结果的 `warnings`，不改变阶段成败或完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。没有 `caseId` 的运行不写制品。
 

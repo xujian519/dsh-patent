@@ -74,6 +74,10 @@ function deliveredArtifact(request: FigureDeliveryRecordRequest): {
 
 /**
  * 交付记录器：把 DOCX、交付记录与可选 PDF 摘要追加到 artifact 交付链。
+ *
+ * 记录器在插件加载期构造，只有 `Config.workbenchCaseRoot`（可为相对路径），没有
+ * 会话工作目录，无法确定受限存储的根；`caseDir` 由 `patent-filing` 的
+ * `resolveCaseDir` 按同一配置解析，单段案号约束在那里成立，本提供方不做根内复核。
  * @returns 可发布为 `FigureCapabilityProviders.deliveries` 的记录器。
  */
 export function createFigureDeliveryRecorder(): FigureDeliveryRecorder {

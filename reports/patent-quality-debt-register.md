@@ -345,7 +345,7 @@
 | 波次 | 范围 | 已落地 | 遗留 |
 |---|---|---|---|
 | Wave 1 | 26 项 | 26 项（#1107、#1109；W1-25 于 2026-12-12 复核闭合） | — |
-| Wave 2 | 34 项 | 34 项（#1110；W2-33 由事件类型提交补齐；W2-34 接受原样嵌入；XP-008/012/013 已修） | XP-011 待存储层根校验 |
+| Wave 2 | 34 项 | 34 项（#1110；W2-33 由事件类型提交补齐；W2-34 接受原样嵌入；XP-008/012/013 已修；XP-011 于 2026-12-14 落地） | — |
 | Wave 3 | 22 项 | 21 项（#1113；W3-22 由 `patent-oa-approval` 快照补齐） | W3-21 前提消失 |
 | Wave 4 | P2 480 条 | 具名批次至第二十三批；S3-13 已落地；S3-02/S5-03 随 #1143 落地 | #1143 已合并；未具名 P2 未立项 |
 
@@ -492,11 +492,12 @@ Wave 4 的具名 P2 条目按包与主题逐批收敛，每批一个 PR：
 | XP-008 | patent-document ↔ patent-workflow | OA 答复篇幅配额双写（`draftSchema/generic.ts:131-137` ↔ `OA_RESPONSE_DRAFT_BUDGET`），注释自认需手工同步 | fixed（预算移入 `patent-core`，槽位配额改为推导） |
 | XP-009 | patent-data ↔ patent-tools | CNIPR 法律状态已产出 `item.error`，消费方 `patent-legal-status.ts:208` 只判 `records.length === 0` 就跳过 | fixed（W1-03） |
 | XP-010 | patent-rule ↔ patent-document | 输出门禁原以工具结果文本为判据，渲染工具结果无正文；已在 W3 P0 修复中改为同时判 `draft` 参数 | fixed |
-| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | open · 设计已定（2026-12-12）：新增 `createArtifactStore(rootDir)`，四个 artifact 函数经实例调用并校验 `caseDir` 在根内；调用点为 patent-tools 的 `figure/capabilities.ts`、`figure/pdir/artifact-build.ts`、`tool/verify-patent-figure.ts`、`tool/record-figure-review.ts` 与 patent-workflow 的 `artifacts/review.ts`，根从 `workRoot`/`caseWorkRoot` 注入 |
+| XP-011 | patent-workflow ↔ patent-filing | `artifacts.putContentAddressed(caseDir, …)` 信任调用方给的 `caseDir`；S4-001 只堵了生产方入口，存储层仍无根内校验 | fixed（2026-12-14）：`createArtifactStore(rootDir)` 返回限制在根内的四项读写操作，越界（含目录自身 symlink 指向根外）以 `case-outside-root` 拒绝；`createUnconfinedArtifactStore()` 是显式的关闭入口。写侧 `verify_patent_figure`、`record_figure_review`、`build_pdir_figure_artifact`、工作流制品采集与补采已走实例；读侧 `response_diff`、`patent_workflow_run` 的制品注入已走实例。`figure/capabilities.ts`（插件加载期无会话 cwd）与 `figure/verification.ts`、`figure/pdir-checks.ts`（纯函数库）保持自由函数，单段案号约束由 `patent-filing` 与工具层的 `resolveCaseDir` 保证。升级指南：`docs/upgrade-guide/v0.3.0-rc.1/patent-artifact-store-root/` |
 | XP-012 | patent-tools ↔ patent-knowledge | `law-search.ts` 把任何 `search()` 异常包装成 `setup_required`，抹掉 `KnowledgeDbVersionError` 的版本语义 | fixed（保留版本错误类型） |
 | XP-013 | patent-tools ↔ patent-knowledge | `patent-case-search` 的空结果没有「不得据此下结论」免责语（`law-search` 有）；与 KN-03 组合成假阴性链路 | fixed（空结果补免责语） |
 | XP-014 | patent-rule 资产 | `assets/rules/base/compliance.yaml` 与 `patent/compliance.yaml` 三条规则逐字相同，`BASE-CITE-001` 与 `PAT-CITE-001` 是同一核验两套 id；无机器校验 | fixed（#1134） |
 | XP-015 | scripts ↔ patent-document | `verify-patent-document-output.ts` 的 `collectTemplateExamples` 在模板缺 `example.html` 时静默跳过，门禁可空跑 | fixed（`templateCorpusProblems` 缺样例即失败） |
+| XP-016 | patent-core ↔ 全部路径工具 | `resolveConfinedPath` 的注释声称拦截根内指向根外的 symlink，但 `resolveRealPath` 只对已存在的**祖先目录**做 realpath，末端目录本身是 symlink 时回归一不到真实位置，校验放行 | fixed（2026-12-14）：`resolveRealPath` 对已存在的路径整体 realpath，末端 symlink 归一到目标；`real-path.spec.ts` 与 `paths.spec.ts` 各补一条末端 symlink 用例，`createArtifactStore` 的 symlink 用例同源验证 |
 
 ## P0 修复记录
 

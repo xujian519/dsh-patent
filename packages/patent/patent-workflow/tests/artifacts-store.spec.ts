@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -8,6 +8,8 @@ import {
   artifactDigest,
   artifactDigestFull,
   artifactRef,
+  createArtifactStore,
+  createUnconfinedArtifactStore,
   getArtifact,
   listArtifacts,
   parseArtifactRef,
@@ -51,10 +53,12 @@ async function writeIndex(dir: string, value: unknown): Promise<void> {
 
 describe('artifact subpath barrel', () => {
   it('re-exports the store and collector API', () => {
-    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(3)
+    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(4)
     expect(artifactBarrel.putArtifact).toBeTypeOf('function')
     expect(artifactBarrel.putContentAddressed).toBeTypeOf('function')
     expect(artifactBarrel.getArtifact).toBeTypeOf('function')
+    expect(artifactBarrel.createArtifactStore).toBeTypeOf('function')
+    expect(artifactBarrel.createUnconfinedArtifactStore).toBeTypeOf('function')
     expect(artifactBarrel.createArtifactCollector).toBeTypeOf('function')
     expect(artifactBarrel.backfillArtifacts).toBeTypeOf('function')
     expect(artifactBarrel.createAcceptanceArtifactReader).toBeTypeOf('function')
@@ -296,5 +300,57 @@ describe('artifact store', () => {
       artifacts: [{ ...valid, recoveredFromRun: 'source-run' }],
     })
     await expect(listArtifacts(dir)).resolves.toMatchObject([{ recoveredFromRun: 'source-run' }])
+  })
+})
+
+describe('confined artifact store', () => {
+  let root: string | undefined
+
+  afterEach(async () => {
+    if (root !== undefined) {
+      await rm(root, { recursive: true, force: true })
+      root = undefined
+    }
+  })
+
+  it('reads and writes a case directory inside the root', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const dir = join(root, '2026-UM-006')
+    const store = createArtifactStore(root)
+    const meta = await store.putArtifact(dir, write())
+    expect((await store.getArtifact(dir, meta.ref)).text).toBe('权利要求 1')
+    expect(await store.listArtifacts(dir)).toHaveLength(1)
+  })
+
+  it('rejects a case directory outside the root', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const outside = join(root, '..', 'dsh-artifact-outside')
+    const store = createArtifactStore(root)
+    await expect(store.putArtifact(outside, write())).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putContentAddressed(outside, 'claims_draft', '权利要求 1'))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.getArtifact(outside, 'claims_draft@abcdef123456'))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.listArtifacts(outside)).rejects.toMatchObject({ code: 'case-outside-root' })
+  })
+
+  it('rejects a root-internal symlink that points outside the root', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const outside = await mkdtemp(join(tmpdir(), 'dsh-artifact-target-'))
+    try {
+      await symlink(outside, join(root, '2026-UM-006'), 'dir')
+      const store = createArtifactStore(root)
+      await expect(store.putArtifact(join(root, '2026-UM-006'), write()))
+        .rejects.toMatchObject({ code: 'case-outside-root' })
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('skips the root check when constructed unconfined', async () => {
+    const dir = await makeCase()
+    const store = createUnconfinedArtifactStore()
+    const meta = await store.putArtifact(dir, write())
+    expect((await store.getArtifact(dir, meta.ref)).text).toBe('权利要求 1')
   })
 })

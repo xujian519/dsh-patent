@@ -112,7 +112,7 @@ function moveAnnotationElements(
   const destination = op.to.positionHintMm !== undefined || anchorId === undefined
     ? undefined
     : anchors.find(candidate => candidate.id === anchorId)
-  if (anchorId !== undefined && destination === undefined) {
+  if (anchorId !== undefined && op.to.positionHintMm === undefined && destination === undefined) {
     throw new AnnotationSolveError('target-missing', `标注 ${annotation.id} 的目标锚点 ${anchorId} 不在 PDIR-G 中`)
   }
   if (destination !== undefined && destination.visibility !== 'visible') {

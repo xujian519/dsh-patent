@@ -116,7 +116,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 标注桥
 
-`bridgeAnnotationHints` 把外部标注器的像素提示转换为绑定制品的 `AnnotationPatch`。`createCoordinateSpace` 先换算 surface 像素到 SVG 用户单位，再换算到毫米，缩放、平移与 90 度旋转都可逆。补丁携带精确的 `artifactRef` 与 `artifactDigest`、必填的 `unresolved` 数组，并且只允许四类操作：`move-annotation`、`relabel`、`remove-numeral` 与 `set-view-name`。移动不改变目标部件与视图；来自其他视图、其他部件或被遮挡的锚点会被拒绝。新增附图、增删零件与改变归属不进入补丁，仍回到规划与语义审批。
+`bridgeAnnotationHints` 把外部标注器的像素提示转换为绑定制品的 `AnnotationPatch`。`createCoordinateSpace` 先换算 surface 像素到 SVG 用户单位，再换算到毫米，缩放、平移与 90 度旋转都可逆。补丁携带精确的 `artifactRef` 与 `artifactDigest`、必填的 `unresolved` 数组，并且只允许四类操作：`move-annotation`、`relabel`、`remove-numeral` 与 `set-view-name`。移动不改变目标部件与视图；锚点要求部件目标且不得与位置提示同时给出，来自其他视图、其他部件或被遮挡的锚点会被拒绝。位置提示是画布毫米中的文字图元原点并取代旧目标锚点；提供方重建布局时对标注图元应用同一套锚点或提示落位，`set-view-name` 会拒绝标注 id 冲突。新增附图、增删零件与改变归属不进入补丁，仍回到规划与语义审批。
 
 `solveAnnotationPatch` 原样保留全部非标注图元，只平移或删除补丁涉及的标注组，并把结果交给 `assertFigureLayout` 重新校验。`renderAnnotatedFigure` 序列化新的 PDIR-G、清除旧语义确认；窄模式只接受 `relabel` 与 `set-view-name`，返回 `deliveryReceiptEligible: false`，明确不承诺几何稳定。`buildPatchedDrawingArtifact` 产生新 `artifactRef` 与新的 checked／delivered SVG 哈希；`buildApprovedPatchedArtifact` 重新取得语义审批。旧交付审批因 artifactDigest、caseSemanticDigest 与 SVG 哈希同时变化而失效。
 

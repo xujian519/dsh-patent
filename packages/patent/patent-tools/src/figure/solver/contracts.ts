@@ -21,7 +21,7 @@ export { GraphvizLayoutRenderError } from '../graphviz-render-error.ts'
 
 /** 图型布局请求：一张 PDIR-S 图及其案件级文档。 */
 export type FigureLayoutRequest = {
-  /** 待求解的图；`anchorHintMm` 是标注补丁写入的文字原点，剖视布局按标号文本采用它。 */
+  /** 待求解的图；`anchorHintMm` 是标注补丁写入的文字图元原点（画布毫米），布局按它平移对应标注图元。 */
   readonly figure: PdirFigure
   /** 案件级文档；部件、关系、视图与标注的归属来源。 */
   readonly document: PdirDocument

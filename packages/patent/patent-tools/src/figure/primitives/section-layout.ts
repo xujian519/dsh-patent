@@ -113,13 +113,6 @@ type SectionLabel = {
   /** 数字视觉中心落点（毫米）。 */
   at: readonly [number, number]
   /**
-   * 文字原点（左基线）落点（毫米）：标注补丁移动后写入，布局优先采用。
-   *
-   * 这里用原点而不是视觉中心，是因为补丁求解只知道文字原点；本模块按字号与
-   * 文本宽度把它换算回 {@link at} 的视觉中心口径。
-   */
-  anchorHintMm?: readonly [number, number]
-  /**
    * 引线起点：零件上的指称点（毫米）；给出时自该点画一条细实线到数字外框边。
    *
    * 起点必须唯一属于一个零件的材料区域：轮廓边与孔边算材料边界，孔内、全部区域之外
@@ -654,21 +647,6 @@ function textExtent(text: string, at: Point, anchor: TextAnchor, fontSizeMm: num
   const baseline: Point = [at[0], at[1] + baselineDrop(fontSizeMm)]
   const box = glyphBox(text, baseline, fontSizeMm, anchor)
   return [[box.minX, box.minY], [box.maxX, box.maxY]]
-}
-
-/**
- * 把标注补丁的文字原点换算为标号的视觉中心。
- *
- * 补丁按文字左基线落点；剖视图标号按视觉中心排版。两者共用 {@link glyphBox}
- * 的字宽，避免第二套字宽估算。
- * @param text - 标号文本。
- * @param origin - 文字左基线落点（毫米）。
- * @param fontSizeMm - 字号（毫米）。
- * @returns 视觉中心落点（毫米）。
- */
-function centerFromOrigin(text: string, origin: Point, fontSizeMm: number): Point {
-  const box = glyphBox(text, [origin[0], origin[1]], fontSizeMm, 'start')
-  return [(box.minX + box.maxX) / 2, origin[1] - baselineDrop(fontSizeMm)]
 }
 
 /**
@@ -1219,10 +1197,7 @@ export function layoutSectionDiagram(
     const subject = `标号 #${index + 1} `
     const text = label.text.trim()
     if (text === '') throw new VectorFigureError('invalid_input', `${subject}文本不能为空`)
-    if (label.anchorHintMm !== undefined) assertFinitePoint(label.anchorHintMm, `${subject}落点提示`)
-    const at = label.anchorHintMm === undefined
-      ? label.at
-      : centerFromOrigin(text, label.anchorHintMm, fontSizeMm)
+    const at = label.at
     assertFinitePoint(at, `${subject}落点`)
     const owner = annotationOwner(index)
     if (label.from !== undefined) {
@@ -1274,6 +1249,7 @@ export function layoutSectionDiagram(
 
   const bounds = boundsOfPoints(extents)
   const offset: Point = [paddingMm - bounds.minX, paddingMm - bounds.minY]
+  const drawnAnchors = anchors.map(anchor => ({ ...anchor, x: anchor.x + offset[0], y: anchor.y + offset[1] }))
   // 引线排布完成后才剔除走廊内的剖面线：引线落点依赖标号位置，剖面线必须在它们
   // 之间留出空白，否则缩印后引线与剖面线混成一片。
   const drawnHatches = clearHatchCorridor(hatches, leaders, input.leaderClearanceMm ?? DEFAULT_LEADER.clearanceMm)
@@ -1300,7 +1276,7 @@ export function layoutSectionDiagram(
     strokeWidthMm: resolved.style.lineWidthsMm.medium,
     primitives,
     labels,
-    ...(associations === undefined ? {} : { anchors }),
+    ...(associations === undefined ? {} : { anchors: drawnAnchors }),
     ...(terminalFindings.length === 0 ? {} : { terminalFindings }),
   }
 }

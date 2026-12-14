@@ -258,9 +258,12 @@ function resolveHint(
     return { ok: false, unresolved: { markId: hint.markId, reason: 'target-ambiguous' } }
   }
   if (hint.anchorId !== undefined) {
+    if (componentId === undefined) {
+      return { ok: false, unresolved: { markId: hint.markId, reason: 'anchor-unresolved' } }
+    }
     const anchor = geometry.anchors.find(candidate => candidate.id === hint.anchorId)
     if (anchor === undefined || anchor.viewId !== target.viewId
-      || (componentId !== undefined && anchor.componentId !== componentId)) {
+      || anchor.componentId !== componentId) {
       return { ok: false, unresolved: { markId: hint.markId, reason: 'anchor-unresolved' } }
     }
     if (anchor.visibility !== 'visible') {
@@ -352,7 +355,13 @@ function assertOp(op: AnnotationPatchOp, figure: PdirFigure, geometry: PdirGeome
       if (op.to.viewId !== target.viewId) {
         throw new AnnotationBridgeError('scope-forbidden', `标注 ${annotation.id} 不能改到其他视图 ${op.to.viewId}`)
       }
+      if (op.to.anchorId !== undefined && op.to.positionHintMm !== undefined) {
+        throw new AnnotationBridgeError('invalid-patch', '移动标注只能给出 anchorId 或 positionHintMm 之一')
+      }
       if (op.to.anchorId !== undefined) {
+        if (target.kind !== 'component') {
+          throw new AnnotationBridgeError('scope-forbidden', `标注 ${annotation.id} 没有部件目标，不能按部件锚点移动`)
+        }
         const anchor = geometry.anchors.find(candidate => candidate.id === op.to.anchorId)
         if (anchor === undefined) {
           throw new AnnotationBridgeError('scope-forbidden', `锚点 ${op.to.anchorId} 不在图的 PDIR-G 中`)
@@ -360,7 +369,7 @@ function assertOp(op: AnnotationPatchOp, figure: PdirFigure, geometry: PdirGeome
         if (anchor.viewId !== target.viewId) {
           throw new AnnotationBridgeError('scope-forbidden', `锚点 ${anchor.id} 属于其他视图；跨视图不得复用`)
         }
-        if (target.kind === 'component' && anchor.componentId !== target.componentId) {
+        if (anchor.componentId !== target.componentId) {
           throw new AnnotationBridgeError('scope-forbidden', `锚点 ${anchor.id} 不属于目标部件 ${target.componentId}`)
         }
         if (anchor.visibility !== 'visible') {
@@ -396,6 +405,7 @@ function assertOp(op: AnnotationPatchOp, figure: PdirFigure, geometry: PdirGeome
       if (!figure.views.some(view => view.id === op.viewId)) {
         throw new AnnotationBridgeError('scope-forbidden', `视图 ${op.viewId} 不在图 ${figure.id} 中`)
       }
+      assertViewNameIdAvailable(figure, op.viewId)
       requireText(op.name, 'set-view-name.name')
       return
   }
@@ -410,8 +420,9 @@ function moveAnnotation(figure: PdirFigure, op: Extract<AnnotationPatchOp, { op:
       const target = annotation.target
       if (target.kind === 'component') {
         const anchorId = op.to.anchorId === undefined ? undefined : brandString<AnchorId>(op.to.anchorId)
+        const { anchorHintMm: _previousHint, ...withoutHint } = annotation
         return {
-          ...annotation,
+          ...withoutHint,
           target: {
             kind: 'component',
             viewId: target.viewId,
@@ -421,6 +432,9 @@ function moveAnnotation(figure: PdirFigure, op: Extract<AnnotationPatchOp, { op:
           },
           ...(op.to.positionHintMm === undefined ? {} : { anchorHintMm: op.to.positionHintMm }),
         }
+      }
+      if (target.kind === 'view' && op.to.positionHintMm !== undefined) {
+        return { ...annotation, anchorHintMm: op.to.positionHintMm }
       }
       return annotation
     }),
@@ -435,8 +449,23 @@ function removeGroup(figure: PdirFigure, groupId: AnnotationGroupId): PdirFigure
   }
 }
 
+/** 视图名标注 id；与编译器 `viewAnnotations` 使用同一生成规则。 */
+function viewNameIdFor(figureId: FigureId, viewId: ViewId): AnnotationId {
+  return brandString<AnnotationId>(`annotation:${figureId}:view-name:${viewId}`)
+}
+
+/** 拒绝生成与现有其他标注冲突的视图名标注 id。 */
+function assertViewNameIdAvailable(figure: PdirFigure, viewId: ViewId): void {
+  const id = viewNameIdFor(figure.id, viewId)
+  const existing = figure.annotations.find(annotation => annotation.id === id)
+  if (existing === undefined
+    || (existing.kind === 'view-name' && existing.target.kind === 'view' && existing.target.viewId === viewId)) return
+  throw new AnnotationBridgeError('invalid-patch', `视图名标注 id ${id} 已被其他标注占用`)
+}
+
 /** 改视图名；同步已有的 view-name 标注，没有时补一条。 */
 function setViewName(figure: PdirFigure, viewId: ViewId, name: string): PdirFigure {
+  assertViewNameIdAvailable(figure, viewId)
   const views = figure.views.map(view => view.id === viewId ? { ...view, name } : view)
   const existing = figure.annotations.find(annotation =>
     annotation.kind === 'view-name' && annotation.target.kind === 'view' && annotation.target.viewId === viewId)
@@ -445,7 +474,7 @@ function setViewName(figure: PdirFigure, viewId: ViewId, name: string): PdirFigu
     : [
       ...figure.annotations,
       {
-        id: brandString<AnnotationId>(`annotation:${figure.id}:view-name:${viewId}`),
+        id: viewNameIdFor(figure.id, viewId),
         groupId: brandString<AnnotationGroupId>(`annotation-group:${figure.id}:view-name:${viewId}`),
         kind: 'view-name' as const,
         target: { kind: 'view' as const, viewId },

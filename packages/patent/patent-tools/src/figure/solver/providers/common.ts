@@ -388,11 +388,17 @@ function anchorVisibility(
   primitives: readonly VectorPrimitive[],
 ): GeometryAnchor['visibility'] {
   let lastOwn = -1
+  let lastOwnCovering = -1
   for (const [index, primitive] of primitives.entries()) {
-    if (primitive.owner?.kind === 'component' && primitive.owner.index === componentIndex) lastOwn = index
+    if (primitive.owner?.kind !== 'component' || primitive.owner.index !== componentIndex) continue
+    lastOwn = index
+    if (filledPrimitiveContains(primitive, point)) lastOwnCovering = index
   }
-  if (lastOwn < 0) return 'visible'
-  for (let index = lastOwn + 1; index < primitives.length; index += 1) {
+  // 本部件后画的文字、引线或端子不改变本体绘制顺序；以最后一个覆盖锚点的
+  // 本部件图元作为本体边界，之后其他部件的闭合图元才会遮住该锚点。
+  const boundary = lastOwnCovering >= 0 ? lastOwnCovering : lastOwn
+  if (boundary < 0) return 'visible'
+  for (let index = boundary + 1; index < primitives.length; index += 1) {
     // oxlint-disable-next-line typescript/no-non-null-assertion -- the loop bounds index inside primitives
     const primitive = primitives[index]!
     if (primitive.owner?.kind !== 'component' || primitive.owner.index === componentIndex) continue
@@ -652,6 +658,63 @@ function toTerminalFindings(
 }
 
 /**
+ * 按标注补丁写入的落点平移标注图元，使标注与 `solveAnnotationPatch` 的结果一致。
+ *
+ * `anchorHintMm` 是文字图元原点的画布毫米落点，优先于目标锚点；没有提示时，
+ * 目标部件带 `anchorId` 的标注让引线起点（无引线时为文字原点）落到该可见锚点。
+ * 非标注图元与画布尺寸保持不变；视图名页眉已先由 {@link attachViewNames} 加入，
+ * 因此这里平移的坐标就是最终画布坐标。
+ * @param primitivesInput - 含视图名页眉的布局图元。
+ * @param refs - 引用表；`annotationIds` 按布局 owner 序号排列。
+ * @param anchors - 已解析的逐视图锚点，供目标锚点落位使用。
+ * @returns 平移后的图元。
+ * @throws FigureSolverError 标注的目标锚点缺失或不可见时。
+ */
+function applyAnnotationPlacements(
+  primitivesInput: readonly VectorPrimitive[],
+  refs: LayoutRefs,
+  anchors: readonly GeometryAnchor[],
+): readonly VectorPrimitive[] {
+  const annotations = new Map(refs.figure.annotations.map(annotation => [annotation.id as string, annotation]))
+  let primitives = primitivesInput
+  for (const [index, id] of refs.annotationIds.entries()) {
+    const annotation = annotations.get(id)
+    if (annotation === undefined) continue
+    const hint = annotation.anchorHintMm
+    const targetAnchorId = annotation.target.kind === 'component' ? annotation.target.anchorId : undefined
+    if (hint === undefined && targetAnchorId === undefined) continue
+    let text: Extract<VectorPrimitive, { kind: 'text' }> | undefined
+    let leader: VectorPrimitive | undefined
+    for (const primitive of primitives) {
+      if (primitive.owner?.kind !== 'annotation' || primitive.owner.index !== index) continue
+      if (primitive.kind === 'text') text = primitive
+      if (primitive.role === 'leader') leader = primitive
+    }
+    const leaderStart = leader?.kind === 'line' ? { x: leader.x1, y: leader.y1 } : undefined
+    const textOrigin = text === undefined ? undefined : { x: text.x, y: text.y }
+    let destination: { readonly xMm: number; readonly yMm: number }
+    if (hint !== undefined) {
+      destination = hint
+    } else {
+      const anchor = anchors.find(candidate => candidate.id === targetAnchorId)
+      if (anchor === undefined || anchor.visibility !== 'visible') {
+        throw new FigureSolverError('layout-invalid', `标注 ${annotation.id} 的目标锚点 ${String(targetAnchorId)} 不可用`)
+      }
+      destination = anchor.point
+    }
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- 标注至少含文字或引线图元
+    const origin = (hint !== undefined ? (textOrigin ?? leaderStart) : (leaderStart ?? textOrigin))!
+    const dx = destination.xMm - origin.x
+    const dy = destination.yMm - origin.y
+    primitives = primitives.map(primitive =>
+      primitive.owner?.kind === 'annotation' && primitive.owner.index === index
+        ? translatePrimitive(primitive, dx, dy)
+        : primitive)
+  }
+  return primitives
+}
+
+/**
  * 把图型布局转换为 Solver 合同要求的 {@link FigureLayout}。
  * @param layout - 图型布局。
  * @param refs - 引用表。
@@ -659,11 +722,13 @@ function toTerminalFindings(
  */
 export function toFigureLayout(layout: VectorLayout, refs: LayoutRefs): FigureLayout {
   const attached = attachViewNames(layout, refs)
+  const anchors = toAnchors(attached.layout.anchors, attached.refs, attached.layout.primitives)
+  const primitives = applyAnnotationPlacements(attached.layout.primitives, attached.refs, anchors)
   return {
     widthMm: attached.layout.widthMm,
     heightMm: attached.layout.heightMm,
-    elements: toGeometry(attached.layout.primitives, attached.refs),
-    anchors: toAnchors(attached.layout.anchors, attached.refs, attached.layout.primitives),
+    elements: toGeometry(primitives, attached.refs),
+    anchors,
     ...(attached.layout.terminalFindings === undefined
       ? {}
       : { terminalFindings: toTerminalFindings(attached.layout.terminalFindings) }),

@@ -290,6 +290,14 @@ describe('M3-3 Graphviz 布局回写', () => {
     expect(relationShapes(geometry, 'polyline')).toHaveLength(3)
     expect(geometry.anchors.map(anchor => anchor.componentId)).toEqual(['start', 's1', 'd', 'done'])
     expect(geometry.anchors.every(anchor => anchor.visibility === 'visible' && anchor.source === 'auto')).toBe(true)
+    expect(geometry.anchors).toHaveLength(layout.nodes.length)
+    for (const anchor of geometry.anchors) {
+      const node = layout.nodes.find(candidate => candidate.id === String(anchor.componentId))
+      expect(node).toBeDefined()
+      if (node === undefined) continue
+      expect(anchor.point.xMm).toBeCloseTo((node.center.xPt - layout.bounds.x0Pt) * MM_PER_PT, 9)
+      expect(anchor.point.yMm).toBeCloseTo((layout.bounds.y1Pt - node.center.yPt) * MM_PER_PT, 9)
+    }
   })
 
   it('状态图：初态为圆、终态为两个圆、圆角框为路径', async () => {

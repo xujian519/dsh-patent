@@ -251,3 +251,12 @@ it('reveals top-end controls from the top zone and keeps interaction active', as
 it('moves the reveal-zone stylesheet region to the top for top-end placement', () => {
   expect(viewportCss).toMatch(/\.revealZoneTop\s*\{\s*inset:\s*0 0 auto;/s)
 })
+
+it('reserves a top lane for top-end controls in a narrow pane', () => {
+  expect(viewportCss).toContain('container: document-zoom / inline-size;')
+  expect(viewportCss).toContain('@container document-zoom (max-width: 480px)')
+  const narrow = viewportCss.slice(viewportCss.indexOf('@container document-zoom'))
+  expect(narrow).toContain('.frame[data-document-zoom-placement="top-end"] .scrollport')
+  expect(narrow).toContain('box-sizing: border-box;')
+  expect(narrow).toContain('padding-block-start: 40px;')
+})

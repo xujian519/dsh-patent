@@ -3,11 +3,20 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  container: document-zoom / inline-size;
 }
 
 .scrollport {
   height: 100%;
   overflow: auto;
+}
+
+/* A narrow pane keeps top-end controls in a reserved lane above the document. */
+@container document-zoom (max-width: 480px) {
+  .frame[data-document-zoom-placement="top-end"] .scrollport {
+    box-sizing: border-box;
+    padding-block-start: 40px;
+  }
 }
 
 .surface {

@@ -29,7 +29,7 @@ Status: proposed
 
 ### 应用级视图槽
 
-GUI 只有一个视图环形槽，即会话级 `'conversation.view'`；`workspace.*` RPC 是数据接口而非 UI 槽。工作台需要一个新应用级槽（暂定 `app.view`，workspace scope）加导航入口，按[槽系统标准](../../implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)设计。槽行及其宿主入口是跨包 SlotMap 变更，实现前先评审。
+GUI 只有一个视图环形槽，即会话级 `'conversation.view'`；`workspace.*` RPC 是数据接口而非 UI 槽。工作台需要一个新应用级槽（暂定 `app.view`，workspace scope）加导航入口，按[槽系统标准](../../archived/architecture/2026-07-22-slot-type-chain-implementation.md)设计。槽行及其宿主入口是跨包 SlotMap 变更，实现前先评审。
 
 ### 经 agent 修订
 

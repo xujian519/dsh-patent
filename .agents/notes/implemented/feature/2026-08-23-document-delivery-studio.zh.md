@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-**工作室是一个会话视图，经控制器切换。** `'conversation.view'` 环形槽（id `document`，order 20）是平台的增量视图面，因此工作室只是一个新标签，现有标签环免费提供手动切换。编程式自动跳转此前没有受认可的跨包通道——按设计，per-session chat store 句柄仅限 apply 局部，且对等视图只含内容。缺口以最小服务扩展补齐：`ctx.conversation.setActiveView(sessionId, view)`。会话主体把 store 支持的 setter 注册到控制器；该方法返回 setter 是否已挂载，以便调用方跨会话 seat 竞态重试。这是唯一不导出 store 句柄的通道（插槽组合标准：[2026-07-22-slot-type-chain-implementation](../architecture/2026-07-22-slot-type-chain-implementation.zh.md)）。
+**工作室是一个会话视图，经控制器切换。** `'conversation.view'` 环形槽（id `document`，order 20）是平台的增量视图面，因此工作室只是一个新标签，现有标签环免费提供手动切换。编程式自动跳转此前没有受认可的跨包通道——按设计，per-session chat store 句柄仅限 apply 局部，且对等视图只含内容。缺口以最小服务扩展补齐：`ctx.conversation.setActiveView(sessionId, view)`。会话主体把 store 支持的 setter 注册到控制器；该方法返回 setter 是否已挂载，以便调用方跨会话 seat 竞态重试。这是唯一不导出 store 句柄的通道（插槽组合标准：[2026-07-22-slot-type-chain-implementation](../../archived/architecture/2026-07-22-slot-type-chain-implementation.md)）。
 
 **工作室自持产物词汇。** `ui-deliverables` 经其私有 module augmentation 在自有 `deliverables` turn 数据键下发布逐轮产物——不导出则无法跨包访问，而导出被客户端导出纪律禁止。因此工作室自持一个并行的 turn 级定义（`documentDeliverables`），使用同一 `locations` 词汇，外加一个会话级视图目标，把窗口内所有 turn 折叠为一份按首次出现排序的去重列表。无论是否组合 `ui-deliverables`，工作室都能工作。
 

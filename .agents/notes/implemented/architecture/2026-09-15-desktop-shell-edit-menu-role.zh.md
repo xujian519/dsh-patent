@@ -42,4 +42,4 @@ macOS 上桌面菜单栏现在显示 Application、Edit、View、Window 四项�
 
 ## Related
 
-[Client UI copy is locale-owned](2026-08-23-locale-owned-client-ui-copy.zh.md) 解释了 role 条目为何绕过桌面 `messages` 字典：本地化标签由 Electron 而不是壳提供。[desktop-seam README](../../../../packages/desktop/desktop-seam/README.zh.md) 记录了本次未触及的、仍然延后的 `desktop/file-dropped` 发射方。
+[Client UI copy is locale-owned](../../archived/architecture/2026-08-23-locale-owned-client-ui-copy.md) 解释了 role 条目为何绕过桌面 `messages` 字典：本地化标签由 Electron 而不是壳提供。[desktop-seam README](../../../../packages/desktop/desktop-seam/README.zh.md) 记录了本次未触及的、仍然延后的 `desktop/file-dropped` 发射方。

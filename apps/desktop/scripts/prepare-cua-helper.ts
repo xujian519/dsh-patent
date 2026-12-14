@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { execa } from 'execa'
-import { nativeExecutablePath } from '../../../packages/experimental/cua-macos/src/native-build.ts'
+import { nativeExecutablePath } from '../../../packages/computer-use/cua-macos/src/native-build.ts'
 import { CUA_MANIFEST } from '../../../scripts/cua-helper/payload.ts'
 import { pnpmCommand } from '../../../scripts/release/process.ts'
 
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   const arch = values.arch
   if (arch !== 'arm64' && arch !== 'x64') throw new Error('desktop CUA helper: --arch must be arm64 or x64')
   const root = resolve(import.meta.dirname, '../../..')
-  const packageRoot = join(root, 'packages/experimental/cua-macos')
+  const packageRoot = join(root, 'packages/computer-use/cua-macos')
   const directory = join(packageRoot, 'native', 'bin', `darwin-${arch}`)
   const cli = JSON.parse(readFileSync(join(root, 'apps/cli/package.json'), 'utf8')) as {
     dependencies?: Record<string, string>

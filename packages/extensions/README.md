@@ -41,7 +41,7 @@ The extensions group provides read-only runtime API discovery for agents, proces
 - [Generated tool catalog](../../docs/tool-catalog.md) — the read-only inspection tool schema.
 - [Generated configuration catalog](../../docs/config-catalog.md#deepseek-aidsh-cordis-host-runner) — the runner's accepted config fields.
 - [Self-referential Cordis toolset reference](cordis-host-runner/README.md) — design home for sandbox semantics, lifecycle, and composition.
-- [Client shells and dynamic packages Agent Note](../../.agents/notes/implemented/architecture/2026-08-15-client-shells-and-dynamic-packages.md) — package placement and build faces for the client halves.
+- [Web client stack rules](../client/AGENTS.md) — package placement, dependency rules, and build faces for the client halves.
 
 -----
 

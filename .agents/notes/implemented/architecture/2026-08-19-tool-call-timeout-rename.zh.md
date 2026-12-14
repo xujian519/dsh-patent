@@ -14,7 +14,7 @@ Status: implemented
 
 插件改名为 `@deepseek-ai/dsh-timeout-guard`，目录为 `packages/guard/timeout-guard/`，Cordis 插件名与 id 为 `timeout-guard`，invariant 伴生插件为 `timeout-guard-invariant`。`guard` 命名了真实存在的角色：它监视 deadline 并拦截迟到结果，而不会宣称对预算拥有策略权威。
 
-本决策取代 [仓库命名契约](../../archived/architecture/2026-08-11-repository-naming-contract-and-rename-ledger.md) 中该包的改名表行（`@deepseek-ai/dsh-timeout-policy` → `@deepseek-ai/dsh-tool-call-timeout-policy`），以及 [工具调用超时策略](2026-07-07-tool-call-timeout-policy.zh.md) 中的包名理由——仅限名称。超时机制、`TOOL_TIMEOUT` 分类、`tools/execute` 包装语义、`guard/` 所在组以及 `@deepseek-ai/dsh-timeout` deadline 库均不变；2026-07-07 note 仍是机制的 owner。package-regrouping note 记录 `guard/` 组清单与旧 `timeout/` 组的合并作为历史。
+本决策取代 [仓库命名契约](../../archived/architecture/2026-08-11-repository-naming-contract-and-rename-ledger.md) 中该包的改名表行（`@deepseek-ai/dsh-timeout-policy` → `@deepseek-ai/dsh-tool-call-timeout-policy`），以及 [工具调用超时策略](../../archived/architecture/2026-07-07-tool-call-timeout-policy.md) 中的包名理由——仅限名称。超时机制、`TOOL_TIMEOUT` 分类、`tools/execute` 包装语义、`guard/` 所在组以及 `@deepseek-ai/dsh-timeout` deadline 库均不变；2026-07-07 note 仍是机制的 owner。package-regrouping note 记录 `guard/` 组清单与旧 `timeout/` 组的合并作为历史。
 
 所有当前引用均使用新名称：bundle `cordis.patch.yml`、示例与测试 fixture、生成目录（module graph、config catalog）、文档，以及 implemented Agent Notes 中的事实名称。不再保留别名、兼容包或回退 id，仓库拒绝旧名称。打包的桌面后端树在下次 `package:desktop:prepare` 时以新名称重建；`apps/desktop/resources/mac/backend/` 下改名前的树是 gitignored 构建产物。
 
@@ -30,4 +30,4 @@ Status: implemented
 
 - 收益：名称与真实角色一致——guard 执行策略决定的机制；release-blocking `FIXME` 移除；插件 id、包名与目录现在一致；`tool-*` 目录命名绕路从命名理由中消失。
 - 代价：旧名称保留在 git 历史以及 ledger、regroup 和备选记录的历史性表述中；五个 implemented notes 携带更新后的事实并交叉链接到本决策。
-- 已验证：`verify-translation-pairing`（988 对）、`verify-agent-note-format`（566 个 note）与 `verify-md-links` 全部通过；本次改名修复了[协作式工具取消](2026-07-19-cooperative-tool-cancellation.zh.md) note 中 `packages/guard/timeout-policy/...` 的断链。
+- 已验证：`verify-translation-pairing`（988 对）、`verify-agent-note-format`（566 个 note）与 `verify-md-links` 全部通过；本次改名修复了[协作式工具取消](../../archived/architecture/2026-07-19-cooperative-tool-cancellation.md) note 中 `packages/guard/timeout-policy/...` 的断链。

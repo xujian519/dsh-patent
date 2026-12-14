@@ -26,7 +26,7 @@ M3-T3 已从 M3 里程碑（#555）移出，成为 #585：在 M4 之后决定是
 
 ### 为什么不采用版本化受管 schema？
 
-该协议已经是公共 API 表面：`packages/patent/patent-core/src/index.ts` 整体再导出 `claim-chart` 模块，对外可感知的变更已走升级指南流程（`docs/upgrade-guide/v0.2.1-rc.2/patent-chart-source-confinement/`）。模型可见的输入与输出由 `defineTool` 与工具目录管理；`CHART_SCHEMA` 的枚举直接取自 `MAPPINGS` 与 `ELEMENT_KINDS`；落盘 JSON 刻意包含模型不产出的字段（`claims`、`gaps`、`invalidityConclusion`）。仓库已拒绝全仓运行时 schema 注册表（[typed-event-schemas](2026-06-16-typed-event-schemas.zh.md)），而 `loadClaimChart` 的两条同版本兼容路径（缺少 `claims`、`gaps[].mapping` → `kind`）是有意的读取器行为，不是漂移。版本化只会把这些义务移进格式版本，而不会消除它们。
+该协议已经是公共 API 表面：`packages/patent/patent-core/src/index.ts` 整体再导出 `claim-chart` 模块，对外可感知的变更已走升级指南流程（`docs/upgrade-guide/v0.2.1-rc.2/patent-chart-source-confinement/`）。模型可见的输入与输出由 `defineTool` 与工具目录管理；`CHART_SCHEMA` 的枚举直接取自 `MAPPINGS` 与 `ELEMENT_KINDS`；落盘 JSON 刻意包含模型不产出的字段（`claims`、`gaps`、`invalidityConclusion`）。仓库已拒绝全仓运行时 schema 注册表（已删除的 `typed-event-schemas` 笔记），而 `loadClaimChart` 的两条同版本兼容路径（缺少 `claims`、`gaps[].mapping` → `kind`）是有意的读取器行为，不是漂移。版本化只会把这些义务移进格式版本，而不会消除它们。
 
 ### 为什么不采用耐久持久化？
 

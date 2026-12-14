@@ -67,5 +67,5 @@ Status: implemented
 
 ## Related
 
-- [Capability seams](2026-06-13-capability-seams.zh.md) —— 本 note 沿用的接缝词汇（service definition / provider / consumer）。
+- [Capability seams](../../archived/architecture/2026-06-13-capability-seams.md) —— 本 note 沿用的接缝词汇（service definition / provider / consumer）。
 - `src/figure/graphviz-renderer.ts` —— `freecad-renderer.ts` 镜像的契约（发现、probe、结果形状、SIGTERM→SIGKILL 宽限）。

@@ -42,4 +42,4 @@ Backend plugins that previously reserved a letter editing binding (`Cmd+C`, `Cmd
 
 ## Related
 
-[Client UI copy is locale-owned](2026-08-23-locale-owned-client-ui-copy.md) explains why the role entries bypass the desktop `messages` dictionary: Electron, not the shell, supplies their localized labels. The [desktop-seam README](../../../../packages/desktop/desktop-seam/README.md) records the still-deferred `desktop/file-dropped` emitter that this change does not touch.
+[Client UI copy is locale-owned](../../archived/architecture/2026-08-23-locale-owned-client-ui-copy.md) explains why the role entries bypass the desktop `messages` dictionary: Electron, not the shell, supplies their localized labels. The [desktop-seam README](../../../../packages/desktop/desktop-seam/README.md) records the still-deferred `desktop/file-dropped` emitter that this change does not touch.

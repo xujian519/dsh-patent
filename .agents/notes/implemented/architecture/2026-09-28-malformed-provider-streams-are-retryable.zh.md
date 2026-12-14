@@ -7,7 +7,7 @@ Status: implemented
 
 提供方可能违反它自己流出的线上格式：SSE JSON 无法解析、块顺序错乱或重复、工具调用的 `arguments` JSON 被从中间截断。`dsh-llm-deepseek` 把每一种都归类为 `MALFORMED_RESPONSE`，并在终止 finish 之前抛出，因此该次 attempt 不会提交 Assistant message，也不会提交工具副作用。
 
-这一分类是对的；把它当作终局失败才是问题。2026-09-27，`deepseek-official` 路由在一个 `bash` 工具调用的第 3,971 个字符处收束该调用，同时报告的停止原因不是 `max-tokens`，于是翻译层去校验那段 JSON，而不是把被截断的调用留给装配器丢弃。会话日志保留了提供方发来的每一个 delta，失败可由日志复现——`JSON.parse` 报字符串未终止。在[有界恢复](2026-06-21-bounded-llm-request-recovery.zh.md)下，协议失败不属于暂时性失败，因此一次被截断的响应让第 38 步所在的轮次失败，并丢弃它之前的全部步骤——其中包括智能体已经写入磁盘的工作。
+这一分类是对的；把它当作终局失败才是问题。2026-09-27，`deepseek-official` 路由在一个 `bash` 工具调用的第 3,971 个字符处收束该调用，同时报告的停止原因不是 `max-tokens`，于是翻译层去校验那段 JSON，而不是把被截断的调用留给装配器丢弃。会话日志保留了提供方发来的每一个 delta，失败可由日志复现——`JSON.parse` 报字符串未终止。在[有界恢复](../../archived/architecture/2026-06-21-bounded-llm-request-recovery.md)下，协议失败不属于暂时性失败，因此一次被截断的响应让第 38 步所在的轮次失败，并丢弃它之前的全部步骤——其中包括智能体已经写入磁盘的工作。
 
 ## 决策
 

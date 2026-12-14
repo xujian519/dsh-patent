@@ -25,7 +25,7 @@ Node's resolution from a module inside the archive reaches that directory, becau
 
 **Unpack the whole engine beside the archive and keep it packed.** Rejected by measurement: the archive path still reports `0644`, and the spawned helper would still receive an archive path for `--program-directory`.
 
-**Map archive paths to `app.asar.unpacked` inside the kit.** Rejected for this change: engine resolution and engine paths are the kit's ownership, and the [kit ownership decision](2026-09-14-independent-libreoffice-kit.md) keeps engine fixes on its own release cycle, so a Desktop fix cannot wait for a kit release. The measured facts above are the input to such a kit change.
+**Map archive paths to `app.asar.unpacked` inside the kit.** Rejected for this change: engine resolution and engine paths are the kit's ownership, and the [kit ownership decision](../../archived/architecture/2026-09-14-independent-libreoffice-kit.md) keeps engine fixes on its own release cycle, so a Desktop fix cannot wait for a kit release. The measured facts above are the input to such a kit change.
 
 **Deliver the whole runtime beside the archive (`resources/dsh`).** Rejected: it removes the archive address space for every runtime file, which diverges from upstream's package layout far beyond the one package that needs it, and the archive's integrity check still covers the rest of the tree.
 
@@ -50,5 +50,5 @@ A packaged macOS arm64 directory build (unsigned, `electron-builder --dir` over 
 ## Related
 
 - [Node Office conversion with independently packaged engines](../../archived/architecture/2026-09-11-node-office-kit.md) — the kit boundary this placement serves.
-- [Independent LibreOffice kit ownership](2026-09-14-independent-libreoffice-kit.md) — why engine-path handling belongs to the kit.
-- [Electron desktop packaging and updates](2026-08-25-electron-desktop-packaging-and-updates.md) — the release layout this change extends.
+- [Independent LibreOffice kit ownership](../../archived/architecture/2026-09-14-independent-libreoffice-kit.md) — why engine-path handling belongs to the kit.
+- [Electron desktop packaging and updates](../../archived/architecture/2026-08-25-electron-desktop-packaging-and-updates.md) — the release layout this change extends.

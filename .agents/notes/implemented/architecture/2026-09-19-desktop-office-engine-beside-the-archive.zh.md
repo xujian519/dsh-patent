@@ -25,7 +25,7 @@ Status: implemented
 
 **把整个引擎解包到归档旁边但保留归档内的副本。** 实测否决：归档路径仍报告 `0644`，被启动的辅助程序仍会拿到归档路径作为 `--program-directory`。
 
-**在 kit 内部把归档路径映射到 `app.asar.unpacked`。** 本次改动否决：引擎解析与引擎路径属于 kit 的职责，[kit 归属决策](2026-09-14-independent-libreoffice-kit.zh.md)让引擎修复走它自己的发布周期，桌面侧的修复不能等一次 kit 发布。上面实测到的两条事实正是这类 kit 改动的输入。
+**在 kit 内部把归档路径映射到 `app.asar.unpacked`。** 本次改动否决：引擎解析与引擎路径属于 kit 的职责，[kit 归属决策](../../archived/architecture/2026-09-14-independent-libreoffice-kit.md)让引擎修复走它自己的发布周期，桌面侧的修复不能等一次 kit 发布。上面实测到的两条事实正是这类 kit 改动的输入。
 
 **把整个运行时交付到归档旁边（`resources/dsh`）。** 否决：这会让每个运行时文件都退出归档地址空间，对上游包布局的分叉远超那一个真正需要它的包，而归档的完整性检查仍覆盖其余部分。
 
@@ -50,5 +50,5 @@ fork 与上游的分叉体现在两处 `files` 过滤器、`resources/node_modul
 ## Related
 
 - [用独立打包的引擎做 Node Office 转换](../../archived/architecture/2026-09-11-node-office-kit.md)——本次放置所服务的 kit 边界。
-- [独立 LibreOffice kit 的归属](2026-09-14-independent-libreoffice-kit.zh.md)——引擎路径处理为何属于 kit。
-- [Electron 桌面打包与更新](2026-08-25-electron-desktop-packaging-and-updates.zh.md)——本次改动所扩展的发布布局。
+- [独立 LibreOffice kit 的归属](../../archived/architecture/2026-09-14-independent-libreoffice-kit.md)——引擎路径处理为何属于 kit。
+- [Electron 桌面打包与更新](../../archived/architecture/2026-08-25-electron-desktop-packaging-and-updates.md)——本次改动所扩展的发布布局。

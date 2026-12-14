@@ -6,6 +6,8 @@ recording: live
 header:
   class: bugfix-gates-block
   pin: true
+  systemPromptSource: bugfix-gates
+  toolSchemasSource: bugfix-gates
 input:
   task: |
     只做下面两步，不修改任何文件，也不重试失败的工具调用。

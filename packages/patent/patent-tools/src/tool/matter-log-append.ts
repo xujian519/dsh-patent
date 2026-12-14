@@ -359,6 +359,7 @@ export function toCasePath(caseDir: string, path: string): string {
 
 /**
  * Build the `matter_log_append` tool (atomic append; no injected services).
+ * @param options - optional cwd resolver for relative case paths.
  * @returns a registry-ready tool definition.
  */
 export function createMatterLogAppendTool(options: { readonly resolveCwd?: ToolCwdResolver } = {}): ToolDefinition {

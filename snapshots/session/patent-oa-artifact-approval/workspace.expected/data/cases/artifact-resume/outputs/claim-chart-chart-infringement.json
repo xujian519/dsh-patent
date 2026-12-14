@@ -12,7 +12,7 @@
     {
       "id": "1b",
       "claimNo": 1,
-      "text": "其特征在于，包括",
+      "text": "包括",
       "kind": "transitional"
     },
     {
@@ -24,31 +24,13 @@
     {
       "id": "1d",
       "claimNo": 1,
-      "text": "伴热夹套",
+      "text": "设置在阀体外侧的伴热夹套",
       "kind": "limitation"
     },
     {
       "id": "1e",
       "claimNo": 1,
-      "text": "设置在阀体外侧",
-      "kind": "limitation"
-    },
-    {
-      "id": "1f",
-      "claimNo": 1,
-      "text": "所述伴热夹套内设有",
-      "kind": "limitation"
-    },
-    {
-      "id": "1g",
-      "claimNo": 1,
-      "text": "螺旋形",
-      "kind": "limitation"
-    },
-    {
-      "id": "1h",
-      "claimNo": 1,
-      "text": "加热介质通道",
+      "text": "所述伴热夹套内设有螺旋形加热介质通道",
       "kind": "limitation"
     },
     {
@@ -60,19 +42,7 @@
     {
       "id": "2b",
       "claimNo": 2,
-      "text": "其特征在于",
-      "kind": "transitional"
-    },
-    {
-      "id": "2c",
-      "claimNo": 2,
-      "text": "所述伴热夹套",
-      "kind": "limitation"
-    },
-    {
-      "id": "2d",
-      "claimNo": 2,
-      "text": "材质为不锈钢",
+      "text": "所述伴热夹套的材质为不锈钢",
       "kind": "limitation"
     },
     {
@@ -84,19 +54,7 @@
     {
       "id": "3b",
       "claimNo": 3,
-      "text": "其特征在于",
-      "kind": "transitional"
-    },
-    {
-      "id": "3c",
-      "claimNo": 3,
-      "text": "所述伴热夹套与阀体之间",
-      "kind": "limitation"
-    },
-    {
-      "id": "3d",
-      "claimNo": 3,
-      "text": "设有适当间隙",
+      "text": "所述伴热夹套与阀体之间设有适当间隙",
       "kind": "limitation"
     }
   ],
@@ -130,14 +88,15 @@
     {
       "id": "P1",
       "kind": "accused-product",
-      "title": "被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）"
+      "title": "被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）",
+      "text": "被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽；伴热夹套的材质为碳钢；阀体外壁与伴热夹套内壁之间填充导热硅脂。"
     }
   ],
   "rows": [
     {
       "elementId": "1a",
       "targetId": "P1",
-      "quote": "",
+      "quote": "被控产品为一种阀体伴热夹套",
       "pinCite": "",
       "mapping": "literal",
       "state": "literal",
@@ -146,7 +105,7 @@
     {
       "elementId": "1b",
       "targetId": "P1",
-      "quote": "",
+      "quote": "包括阀体",
       "pinCite": "",
       "mapping": "literal",
       "state": "literal",
@@ -155,7 +114,7 @@
     {
       "elementId": "1c",
       "targetId": "P1",
-      "quote": "",
+      "quote": "包括阀体",
       "pinCite": "",
       "mapping": "literal",
       "state": "literal",
@@ -164,7 +123,7 @@
     {
       "elementId": "1d",
       "targetId": "P1",
-      "quote": "",
+      "quote": "焊接在阀体外侧的伴热夹套",
       "pinCite": "",
       "mapping": "literal",
       "state": "literal",
@@ -173,70 +132,25 @@
     {
       "elementId": "1e",
       "targetId": "P1",
-      "quote": "",
+      "quote": "伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽",
       "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "1f",
-      "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "1g",
-      "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "1h",
-      "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
+      "mapping": "literal-construction-dependent",
+      "state": "literal-construction-dependent",
       "verified": false
     },
     {
       "elementId": "2a",
       "targetId": "P1",
-      "quote": "",
+      "quote": "被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽",
       "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
+      "mapping": "literal-construction-dependent",
+      "state": "literal-construction-dependent",
       "verified": false
     },
     {
       "elementId": "2b",
       "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "2c",
-      "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "2d",
-      "targetId": "P1",
-      "quote": "",
+      "quote": "伴热夹套的材质为碳钢",
       "pinCite": "",
       "mapping": "not-found",
       "state": "not-found",
@@ -245,34 +159,16 @@
     {
       "elementId": "3a",
       "targetId": "P1",
-      "quote": "",
+      "quote": "被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽",
       "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
+      "mapping": "literal-construction-dependent",
+      "state": "literal-construction-dependent",
       "verified": false
     },
     {
       "elementId": "3b",
       "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "3c",
-      "targetId": "P1",
-      "quote": "",
-      "pinCite": "",
-      "mapping": "literal",
-      "state": "literal",
-      "verified": false
-    },
-    {
-      "elementId": "3d",
-      "targetId": "P1",
-      "quote": "",
+      "quote": "阀体外壁与伴热夹套内壁之间填充导热硅脂",
       "pinCite": "",
       "mapping": "literal-construction-dependent",
       "state": "literal-construction-dependent",
@@ -281,10 +177,10 @@
   ],
   "gaps": [
     {
-      "elementId": "2d",
+      "elementId": "2b",
       "targetId": "P1",
       "kind": "not-found",
-      "reason": "要素 2d 在 P1 上未找到对应内容",
+      "reason": "要素 2b 在 P1 上未找到对应内容",
       "suggestion": "补充检索或论证等同替换"
     }
   ],

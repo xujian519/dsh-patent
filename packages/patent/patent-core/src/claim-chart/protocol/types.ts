@@ -64,13 +64,15 @@ export const TARGET_KINDS = ['prior-art', 'accused-product'] as const
 /** 映射目标类型。 */
 export type TargetKind = (typeof TARGET_KINDS)[number]
 
-/** 映射目标（对比文件/产品证据）：id、类型与可选源文路径。 */
+/** 映射目标（对比文件/产品证据）：id、类型与可选正文来源。 */
 export interface ChartTarget {
   /** "D1"/"D2"/"产品A"。 */
   id: string
   kind: TargetKind
-  /** 对比文件 converted 全文 / 产品材料文件路径（pin-cite 校验数据源，可选）。 */
+  /** 对比文件 converted 全文 / 产品材料文件路径（可选；与 `text` 同时给出时文件优先）。 */
   sourcePath?: string
+  /** 内联正文（可选）：调用方已持有材料文本、不想先落盘时直接给出；与 `sourcePath` 同为引用校验数据源。 */
+  text?: string
   title?: string
 }
 

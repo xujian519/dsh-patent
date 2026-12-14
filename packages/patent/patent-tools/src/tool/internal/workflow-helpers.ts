@@ -656,6 +656,43 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, Search
 }
 
 /**
+ * Attach the run's initial material as inline evidence to product targets that
+ * carry neither a source path nor inline text.
+ *
+ * The infringement manifest passes the accused-product description as `input`
+ * and chart targets with only an id and title. A claim-chart coverage row needs
+ * verifiable evidence text, so handing product targets the material the run
+ * already holds keeps them mappable without a file. Comparison-document targets
+ * are untouched: their text comes from `source_path`, and borrowing the office
+ * action would verify quotes against the wrong document. Malformed target JSON
+ * is returned unchanged so the atom reports it.
+ * @param chartTargets - the caller's target JSON text.
+ * @param input - the run's initial material.
+ * @returns the target JSON text, with product targets carrying `text` when it applies.
+ */
+function withProductEvidence(chartTargets: string, input: string): string {
+  if (chartTargets.trim() === '' || input.trim() === '') return chartTargets
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(chartTargets)
+  } catch {
+    // Malformed JSON stays as written: the atom degrades with its own actionable error.
+    return chartTargets
+  }
+  if (!Array.isArray(parsed)) return chartTargets
+  let attached = false
+  const entries = parsed.map((entry) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry
+    const record = entry as Record<string, unknown>
+    if (record.kind !== 'product' && record.kind !== 'accused-product') return entry
+    if (record.source_path !== undefined || record.sourcePath !== undefined || record.text !== undefined) return entry
+    attached = true
+    return { ...record, text: input }
+  })
+  return attached ? JSON.stringify(entries) : chartTargets
+}
+
+/**
  * Map a tool's input into the workflow context, in two material roles:
  * `text`/`source_text`/`extraction_input`/`input` all point at the initial
  * material, and `claim`/`claim_text`/`claims` at the claims text — the first two
@@ -669,6 +706,9 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, Search
  * `search_max_rounds`, `coverage_threshold`, and `max_results_per_round`;
  * their defaults (1 / 0 / unset) keep the single-round behavior.
  * Shared by patent_workflow_run (manifest + graph) and flexible_plan (run).
+ * Product chart targets that carry neither `source_path` nor `text` inherit the
+ * run's initial material as inline evidence, so accused-product coverage rows
+ * stay verifiable without a file.
  * @param opts - the mapping options.
  * @returns the workflow context.
  */
@@ -696,7 +736,7 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
     ...(opts.abstractFigureNumber !== undefined ? { abstract_figure_number: opts.abstractFigureNumber } : {}),
     ...(opts.filingDate !== undefined ? { filing_date: opts.filingDate } : {}),
     ...(opts.priorityDate !== undefined ? { priority_date: opts.priorityDate } : {}),
-    chart_targets: opts.chartTargets ?? '',
+    chart_targets: withProductEvidence(opts.chartTargets ?? '', opts.input),
     ...(opts.maxClaims === undefined ? {} : { max_claims: opts.maxClaims }),
     max_results: String(opts.maxResults ?? 5),
     search_max_rounds: String(opts.maxSearchRounds ?? 1),

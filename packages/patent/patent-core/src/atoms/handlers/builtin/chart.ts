@@ -1,9 +1,13 @@
 /**
  * claim-chart 原子：权利要求要素级证据网格构建。
  *
- * 流程：LLM 产出要素拆分 + 逐行映射 → element-validator / mapping-machine /
- * pin-cite-validator（源文可读时）三关校验 → 非法打回重做（≤2 次，重做
- * prompt 附校验错误清单）→ gap 检测 → caseId 可用时落盘 json+md。
+ * 流程：读取目标正文（source_path 文件或内联 text）→ LLM 产出要素拆分 + 逐行映射
+ * （正文以数据块进入提示词）→ element-validator / mapping-machine / pin-cite-validator
+ * 三关校验 → 非法打回重做（≤2 次，重做 prompt 附校验错误清单）→ gap 检测 →
+ * caseId 可用时落盘 json+md。
+ *
+ * 覆盖判定 fail-closed：计入覆盖的 mapping 必须给出非空 quote，且目标须有可核对
+ * 正文（文件或内联 text）；没有正文的目标只能落 not-found / needs-evidence。
  *
  * OA 答复（mode=oa-response）未手传 `chart_targets` 时，目标由解析产出（state 的
  * `office_action`）确定性派生：映射对象即审查员引用的对比文件，不再依赖调用方手工构造。
@@ -44,6 +48,7 @@ import {
   readChartSourceCwd,
   readChartSourceMaxBytes,
   readChartSourceRoots,
+  readEvidenceCharLimit,
 } from '../../tunables.ts'
 import {
   readChartSource,
@@ -95,7 +100,7 @@ const CHART_SCHEMA = {
           elementId: { type: 'string' },
           targetId: { type: 'string' },
           quote: { type: 'string', description: '目标对象对应内容的逐字引用（未找到时为空串）' },
-          pinCite: { type: 'string', description: '位置引用，格式 [D1 段[0032] 图3]；目标未提供源文时留空串' },
+          pinCite: { type: 'string', description: '位置引用，格式 [D1 段[0032] 图3]；目标未提供正文或正文无 [xxxx] 段号标记时留空串' },
           mapping: { type: 'string', enum: MAPPINGS },
         },
         required: ['elementId', 'targetId', 'quote', 'pinCite', 'mapping'],
@@ -116,7 +121,8 @@ type TargetsParseResult = { targets: ChartTarget[]; error: string | null }
  * snake_case（source_path）与 kind=product；内核 ChartTarget 用 camelCase
  * （sourcePath）与 kind=accused-product。不归一化会让 sourcePath 恒为
  * undefined → pin-cite/引用校验静默跳过（fail-open），防幻觉引用失效。
- * 同时只产出 ChartTarget 形状（source_path 等冗余键不残留）。
+ * 同时只产出 ChartTarget 形状（source_path 等冗余键不残留）。内联 `text` 原样进入
+ * ChartTarget.text（空串按未提供处理），与 sourcePath 同为可核对正文。
  */
 function parseTargets(raw: string): TargetsParseResult {
   if (raw.trim().length === 0) return { targets: [], error: null }
@@ -149,6 +155,7 @@ function parseTargets(raw: string): TargetsParseResult {
         kind: rawKind,
         ...(typeof t.title === 'string' ? { title: t.title } : {}),
         ...(sourcePath === undefined ? {} : { sourcePath }),
+        ...(typeof t.text === 'string' && t.text.trim().length > 0 ? { text: t.text } : {}),
       })
     }
     return { targets, error: null }
@@ -161,7 +168,8 @@ function parseTargets(raw: string): TargetsParseResult {
  * 由通知书解析产出派生 claim-chart 目标：审查员引用的对比文件逐项成为 prior-art 目标。
  *
  * OA 答复的映射对象就是通知书引用的对比文件，来源即 parse 阶段的确定性产出；派生目标
- * 未提供文献正文（无 sourcePath），行内 quote/pinCite 留空串是既定的"未提供源文"语义。
+ * 没有正文（无 sourcePath/text），只能映射为 not-found / needs-evidence——覆盖判定
+ * 需要可核对正文，派生阶段不代造证据。
  * 解析产出不可读、不是对象或没有引用文献时返回空列表，回落"只拆要素"语义——缺目标由
  * 上游解析质量承担，不在此兜底造目标。引用条目缺文献号时跳过该条（无法成为映射目标）。
  * @param officeActionJson - parse 阶段写入 state 的 `office_action` JSON。
@@ -275,8 +283,10 @@ function checkChartShape(elements: unknown[], rows: unknown[]): string[] {
 
 /**
  * 三关校验：返回错误列表（空 = 全部通过）。sources 由 execute 预读一次并在重做
- * attempt 间复用；源文不可读在进入本函数前就已中止（见 {@link readTargetSources}），
- * 因此这里的每个 source 都携带已读到的文本。
+ * attempt 间复用（见 {@link readTargetSources}）；文件不可读在进入本函数前就已中止。
+ *
+ * 覆盖判定 fail-closed：计入覆盖的行必须带非空 quote，且目标须有可核对正文；没有
+ * 正文时无法复核引用，该行按打回重做处理，而不是跳过校验（fail-open）。
  */
 function validateChart(
   elements: ClaimElement[],
@@ -323,17 +333,19 @@ function validateChart(
     if (!pinFormat.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${pinFormat.reason}`)
     const target = targetById.get(row.targetId)
     errors.push(...validateRowMapping(row, target?.target, mode))
-    if (target?.sourceText !== undefined) {
-      const sourceText = target.sourceText
+    const evidenceText = target?.evidenceText
+    const requiresQuote = mappingRequiresQuote(row.mapping)
+    if (requiresQuote && row.quote.trim().length === 0) {
+      errors.push(`行 [${row.elementId}→${row.targetId}] 的 mapping "${row.mapping}" 计入覆盖，必须提供非空 quote（目标正文的逐字引用）`)
+    } else if (requiresQuote && evidenceText === undefined) {
+      errors.push(`行 [${row.elementId}→${row.targetId}] 的 mapping "${row.mapping}" 计入覆盖，但目标 ${row.targetId} 未提供可核对正文（source_path 或 text）`)
+    } else if (evidenceText !== undefined) {
       if (row.pinCite.trim().length > 0) {
-        const pin = validatePinCite(row.pinCite, sourceText)
+        const pin = validatePinCite(row.pinCite, evidenceText)
         if (!pin.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${pin.reason}`)
       }
-      // 计入覆盖的行必须给出逐字引用；空 quote 的 literal 行不得判覆盖（not-found 仍可留空）。
-      if (mappingRequiresQuote(row.mapping) && row.quote.trim().length === 0) {
-        errors.push(`行 [${row.elementId}→${row.targetId}] 的 mapping "${row.mapping}" 必须提供非空 quote`)
-      } else {
-        const quote = verifyQuoteInSource(row.quote, sourceText)
+      if (row.quote.trim().length > 0) {
+        const quote = verifyQuoteInSource(row.quote, evidenceText)
         if (!quote.ok) errors.push(`行 [${row.elementId}→${row.targetId}] ${quote.reason}`)
       }
     }
@@ -341,10 +353,10 @@ function validateChart(
   return errors
 }
 
-/** 目标及其已读到的源文；仅在目标声明 sourcePath 且读取成功时携带 sourceText。 */
+/** 目标及其可核对正文：来自 sourcePath 文件（优先）或内联 `text`。 */
 type SourcedTarget = {
   target: ChartTarget
-  sourceText?: string
+  evidenceText?: string
 }
 
 /** 预读结果：任一目标源文不可读即整体失败，失败原因按路径归因。 */
@@ -360,7 +372,8 @@ function deriveModeTargets(mode: ChartMode, state: PipelineState): ChartTarget[]
 }
 
 /**
- * 预读目标源文件一次（重做 attempt 间复用）：同一路径只读一次，不同路径并行读取。
+ * 解析目标正文一次（重做 attempt 间复用）：同一文件路径只读一次、不同路径并行读取，
+ * 内联 `text` 直接采用；两者都给时文件优先。
  *
  * 任一源文不可读即整体失败：模型无法通过改写输出来修复读不到的文件，继续生成只会
  * 静默跳过该目标的引用校验（fail-open），并让重做循环空转。调用方据此在进入模型
@@ -372,7 +385,9 @@ async function readTargetSources(
 ): Promise<TargetSourcesResult> {
   const reads = new Map<string, Promise<ChartSourceReadResult>>()
   const entries = await Promise.all(targets.map(async (target) => {
-    if (target.sourcePath === undefined) return { target } as const
+    if (target.sourcePath === undefined) {
+      return target.text === undefined ? { target } as const : { target, evidenceText: target.text } as const
+    }
     let read = reads.get(target.sourcePath)
     if (read === undefined) {
       read = readChartSource(target.sourcePath, policy)
@@ -380,15 +395,15 @@ async function readTargetSources(
     }
     const result = await read
     return result.ok
-      ? { target, sourceText: result.text } as const
+      ? { target, evidenceText: result.text } as const
       : { target, failure: { path: target.sourcePath, reason: result.reason } } as const
   }))
   const failures = entries.flatMap(entry => 'failure' in entry ? [entry.failure] : [])
   if (failures.length > 0) return { ok: false, failures }
   return {
     ok: true,
-    sources: entries.map(entry => ('sourceText' in entry
-      ? { target: entry.target, sourceText: entry.sourceText }
+    sources: entries.map(entry => ('evidenceText' in entry
+      ? { target: entry.target, evidenceText: entry.evidenceText }
       : { target: entry.target })),
   }
 }
@@ -430,17 +445,65 @@ async function resolveSourcePolicy(
   return resolveChartSourcePolicy(rootsResult.roots, maxBytes.value, cwdResult.cwd)
 }
 
-/** 渲染提示词中的目标清单。 */
-function renderTargetLines(targets: readonly ChartTarget[]): string {
-  if (targets.length === 0) return '（无目标对象 —— 只拆分要素，逐行映射留待后续补充）'
-  return targets
+/** 渲染提示词中的目标清单；标注正文是否随附。 */
+function renderTargetLines(sources: readonly SourcedTarget[]): string {
+  if (sources.length === 0) return '（无目标对象 —— 只拆分要素，逐行映射留待后续补充）'
+  return sources
     .map(
-      target =>
+      ({ target, evidenceText }) =>
         `- ${target.id}（${target.kind === 'prior-art' ? '对比文件' : '被控产品'}${
           target.title ? `：${target.title}` : ''
-        }${target.sourcePath === undefined ? '，未提供源文' : ''}）`,
+        }${evidenceText === undefined ? '，未提供正文' : '，正文随附'}）`,
     )
     .join('\n')
+}
+
+/** 提示词中的目标正文条目；`truncated` 标记只提供了前段正文。 */
+type PromptEvidence = {
+  id: string
+  text: string
+  truncated?: true
+  totalChars?: number
+}
+
+/**
+ * 按码点截取正文（不会切断代理对），同时返回原文总长。
+ * @param text - 原文。
+ * @param limit - 保留的最大字符数（码点）。
+ * @returns 截取后的文本、是否截断与原文总长。
+ */
+function takeChars(text: string, limit: number): { text: string; truncated: boolean; totalChars: number } {
+  let out = ''
+  let count = 0
+  for (const char of text) {
+    count += 1
+    if (count <= limit) out += char
+  }
+  return { text: out, truncated: count > limit, totalChars: count }
+}
+
+/**
+ * 渲染目标正文数据块：预算均分给带正文的目标，超预算的目标截断并在数据内标注。
+ *
+ * 正文是外部文本，整块经 {@link dataBlock} 序列化；`truncated`/`totalChars` 由截取
+ * 确定性派生，让模型知道引用只能落在给定片段内。没有正文的目标不进入数据块。
+ * @param sources - 目标与其正文。
+ * @param limit - 全部目标正文共用的字符预算。
+ * @returns 数据块；没有任何正文时返回空串。
+ */
+function renderEvidenceBlock(sources: readonly SourcedTarget[], limit: number): string {
+  const withText = sources.filter(
+    (entry): entry is SourcedTarget & { evidenceText: string } => entry.evidenceText !== undefined,
+  )
+  if (withText.length === 0) return ''
+  const perTarget = Math.max(1, Math.floor(limit / withText.length))
+  const entries: PromptEvidence[] = withText.map(({ target, evidenceText }) => {
+    const taken = takeChars(evidenceText, perTarget)
+    return taken.truncated
+      ? { id: target.id, text: taken.text, truncated: true, totalChars: taken.totalChars }
+      : { id: target.id, text: taken.text }
+  })
+  return dataBlock(entries)
 }
 
 /**
@@ -477,6 +540,8 @@ export class ClaimChartHandler implements StageHandler {
     })
     if (!tuned.ok) return degraded('claim-chart', tuned.reason)
     const { temperature, promptLimit, maxRetries } = tuned.tunables
+    const evidenceLimit = readEvidenceCharLimit(state)
+    if (!evidenceLimit.ok) return degraded('claim-chart', evidenceLimit.reason)
     const policyResult = await resolveSourcePolicy(state)
     if (!policyResult.ok) return degraded('claim-chart', policyResult.reason)
     const missing = requireLlm(provider, 'claim-chart')
@@ -502,7 +567,11 @@ export class ClaimChartHandler implements StageHandler {
     const sourcesResult = await readTargetSources(targets, policyResult.policy)
     if (!sourcesResult.ok) return unreadableSources(sourcesResult.failures, policyResult.policy.cwd)
     const sources = sourcesResult.sources
-    const targetLines = renderTargetLines(targets)
+    const targetLines = renderTargetLines(sources)
+    const evidenceBlock = renderEvidenceBlock(sources, evidenceLimit.value)
+    const evidenceSection = evidenceBlock === ''
+      ? ['【目标正文】', '（未提供目标正文 —— 计入覆盖的 mapping 不可用，只能输出 not-found / needs-evidence）']
+      : ['【目标正文】', evidenceBlock]
     const basePrompt = [
       '你是专利权利要求分析专家。把权利要求拆分为编号要素，并逐要素映射到目标对象。',
       '',
@@ -511,6 +580,8 @@ export class ClaimChartHandler implements StageHandler {
       '',
       '【目标对象】',
       dataBlock(targetLines),
+      '',
+      ...evidenceSection,
       '',
       '要求：',
       '- 要素拆分到最小技术单元（单一技术手段、单一技术效果、可独立比对），可再拆分的必须拆开',
@@ -521,9 +592,12 @@ export class ClaimChartHandler implements StageHandler {
       '- 要素 text 必须为所属权利要求原文的连续子串（逐字引用，不得改写）',
       '- 每个要素对每个目标产出一行，五个字段齐全：elementId、targetId、quote、pinCite、mapping',
       '- 只输出 elements 与 rows 两个字段；要素与映射行只含上面列出的字段，不要附加其它字段（额外字段会打回重做）',
-      '- quote 为目标对象对应内容的逐字引用（未找到/证据不足时为空串）',
+      '- quote 必须逐字复制自该目标的【目标正文】片段（剥离空白后须为正文子串，不得改写、拼接或跨段组合）',
+      '- 计入覆盖的 mapping（literal / anticipation / literal-construction-dependent）必须给出非空 quote；目标没有正文时不得判覆盖',
+      '- 标注"未提供正文"的目标：quote 与 pinCite 一律留空串，mapping 只能取 not-found 或 needs-evidence（不得拿标题或自造段号充数）',
+      '- 正文条目带 "truncated": true 时只提供了前段正文：引用必须落在给出的片段内，未提供的部分视为未核对，不得据此判覆盖',
+      '- pinCite 格式 [D1 段[0032] 图3]；正文没有 [xxxx] 段号标记时 pinCite 留空串（引用仍以 quote 逐字核对）；mapping 取值：literal（字面对应）/literal-construction-dependent/doe（等同，仅侵权）/anticipation（单篇公开，仅对比文件）/obviousness-combination（组合公开，仅对比文件）/partial/not-found/needs-evidence/construction-dependent',
       '- 无目标对象（【目标对象】为空）时只输出 elements，rows 必须为空数组 []',
-      '- pinCite 格式 [D1 段[0032] 图3]；标注"未提供源文"的目标没有段落编号可引，针对这类目标的 quote 与 pinCite 一律留空串（不得拿标题或自造段号充数）；mapping 取值：literal（字面对应）/literal-construction-dependent/doe（等同，仅侵权）/anticipation（单篇公开，仅对比文件）/obviousness-combination（组合公开，仅对比文件）/partial/not-found/needs-evidence/construction-dependent',
       `- 场景模式：${mode}`,
       '',
       '请严格输出 JSON。',

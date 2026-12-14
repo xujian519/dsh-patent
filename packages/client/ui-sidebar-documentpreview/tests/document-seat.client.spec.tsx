@@ -158,7 +158,7 @@ describe('document extension seat', () => {
     const tab = h.view.container.querySelector('[data-renderer-tab]')?.getAttribute('data-renderer-tab')
     expect(h.read).not.toHaveBeenCalled()
     expect(h.bytes).toHaveBeenCalledOnce()
-    fireEvent.click(h.view.container.querySelector('[data-document-viewer-menu]')!)
+    fireEvent.click(h.view.container.querySelector('[data-document-viewer-more]')!)
     fireEvent.click(screen.getByRole('menuitem', { name: 'builtin-reader' }))
     await waitFor(() => { expect(h.view.container.querySelector('[data-renderer="builtin-reader"]')?.textContent).toBe('first\nsecond') })
     expect(h.view.container.querySelector('[data-renderer-tab]')?.getAttribute('data-renderer-tab')).toBe(tab)

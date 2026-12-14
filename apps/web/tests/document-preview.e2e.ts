@@ -61,7 +61,7 @@ async function expectPdfPageSpacing(preview: Locator): Promise<void> {
     const last = pages.at(-1)!
     const inset = Math.min(first.top - body.top, body.bottom - last.bottom,
       ...pages.flatMap(page => [page.left - body.left, body.right - page.right]))
-    return Math.max(Math.abs(pages[1]!.top - first.bottom - 12), 12 - inset)
+    return Math.max(Math.abs(pages[1]!.top - first.bottom - 24), 20 - inset)
   })).toBeLessThanOrEqual(1)
 }
 
@@ -128,23 +128,25 @@ async function openPreviewFile(column: Locator, filesTab: Locator, preview: Loca
   await expect.poll(async () => (await preview.getAttribute('data-textpreview-url'))?.endsWith(`/${name}`)).toBe(true)
 }
 
-/** Move into the bottom reveal zone and wait for the shared zoom control. */
+/** Move into the renderer's reveal zone and wait for the shared zoom control. */
 async function revealDocumentZoom(page: Page, preview: Locator): Promise<Locator> {
   const frame = preview.locator('[data-document-zoom-frame]')
   const bounds = await frame.boundingBox()
   if (bounds === null) throw new Error('document zoom frame has no bounds')
-  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 8)
+  const topEnd = await preview.locator('[data-pdf-preview]').count() > 0
+  await page.mouse.move(bounds.x + (topEnd ? bounds.width - 8 : bounds.width / 2), bounds.y + (topEnd ? 8 : bounds.height - 8))
   const controls = preview.locator('[data-document-zoom-controls]')
   await expect.poll(() => controls.getAttribute('data-document-zoom-visible')).toBe('true')
   return preview.getByRole('button', { name: 'Choose zoom', exact: true })
 }
 
-/** Leave the bottom reveal zone and wait for the delayed dismissal. */
+/** Leave the reveal zone and wait for the delayed dismissal. */
 async function hideDocumentZoom(page: Page, preview: Locator): Promise<void> {
   const frame = preview.locator('[data-document-zoom-frame]')
   const bounds = await frame.boundingBox()
   if (bounds === null) throw new Error('document zoom frame has no bounds')
-  await page.mouse.move(bounds.x + 8, bounds.y + 8)
+  const topEnd = await preview.locator('[data-pdf-preview]').count() > 0
+  await page.mouse.move(bounds.x + (topEnd ? bounds.width / 2 : 8), bounds.y + (topEnd ? bounds.height - 8 : 8))
   await expect.poll(() => preview.locator('[data-document-zoom-controls]').getAttribute('data-document-zoom-visible')).toBeNull()
 }
 
@@ -753,7 +755,11 @@ else process.exit(1);
     ].join('\n'))
 
     await openFile('smoke.md')
-    await expect.poll(() => viewer.innerText()).toBe('Markdown')
+    const modeGroup = preview.getByRole('group', { name: 'View mode', exact: true })
+    const readPill = modeGroup.getByRole('button', { name: 'Read', exact: true })
+    const sourcePill = modeGroup.getByRole('button', { name: 'Source', exact: true })
+    const moreModes = preview.getByRole('button', { name: 'More', exact: true })
+    await expect.poll(() => readPill.getAttribute('aria-pressed')).toBe('true')
     await preview.getByRole('heading', { name: 'Markdown smoke', exact: true }).waitFor({ timeout: 15_000 })
     await preview.getByText('Rendered from the workspace.', { exact: true }).waitFor({ state: 'visible' })
     const heading = await preview.getByRole('heading', { name: 'Markdown smoke', exact: true }).innerText()
@@ -781,16 +787,17 @@ else process.exit(1);
     const markdownTabId = await markdownTab.getAttribute('data-dockkit-tab')
     expect(markdownTabId).not.toBeNull()
     const tabCount = await column.locator('[data-dockkit-tab]').count()
-    const markdownViewers = [await viewer.innerText()]
+    const markdownViewers = ['Markdown']
     const sourceFonts: Array<{ fontSize: string; lineHeight: string }> = []
     for (const label of ['Code', 'Plain text']) {
-      await viewer.click()
-      await page.getByRole('menuitem', { name: label, exact: true }).click()
-      await expect.poll(() => viewer.innerText()).toBe(label)
       if (label === 'Code') {
+        await sourcePill.click()
+        await expect.poll(() => sourcePill.getAttribute('aria-pressed')).toBe('true')
         await preview.locator('.shiki').waitFor({ timeout: 15_000 })
         expect(await preview.locator('.shiki').textContent()).toBe(markdownText)
       } else {
+        await moreModes.click()
+        await page.getByRole('menuitem', { name: label, exact: true }).click()
         await expect.poll(async () => (await preview.locator('[data-textpreview-line]').first().textContent())?.trim()).toBe('# Markdown smoke')
       }
       const source = label === 'Code' ? preview.locator('.shiki') : preview.locator('[data-textpreview-line]').first()
@@ -800,7 +807,7 @@ else process.exit(1);
       }))
       expect(await markdownTab.getAttribute('data-dockkit-tab')).toBe(markdownTabId)
       expect(await column.locator('[data-dockkit-tab]').count()).toBe(tabCount)
-      markdownViewers.push(await viewer.innerText())
+      markdownViewers.push(label)
     }
     expect(sourceFonts[1]).toEqual(sourceFonts[0])
     sections.push([
@@ -976,9 +983,9 @@ else process.exit(1);
       `- Viewer menu hidden: ${String(await viewer.count() === 0)}`,
       `- Worker: ${workerNames.find(name => name === 'dsh-pdf')}`,
       `- Continuous pages: ${await preview.locator('[data-pdf-page]').count()}`,
-      '- Zoom reveal: hidden -> bottom hover -> delayed hidden',
+      '- Zoom reveal: hidden -> top hover -> delayed hidden',
       '- Zoom modes: fit width -> 100% -> 150% -> fit width',
-      '- Paper layout: 12px page gaps and outer backdrop insets in both themes',
+      '- Paper layout: 24px page gaps and 20px outer backdrop insets in both themes',
       '- Settled zoom redraws the page at device resolution',
       `- Horizontal overflow: ${String(await body.evaluate(node => node.scrollWidth > node.clientWidth))}`,
       `- Canvas fills: ${[firstColor, secondColor, restoredColor].join(' -> ')}`,
@@ -1819,14 +1826,14 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
         const canvas = node.querySelector('canvas')!.getBoundingClientRect()
         return canvas.top - body.top
       })
-      expect(topInset).toBe(12)
+      expect(topInset).toBe(20)
       await expectPdfPageSpacing(preview)
       await compareOrRefreshGolden(fileURLToPath(new URL('./expected/office-font-notice.md', import.meta.url)), [
         '# Office font warning', '',
         '- Document preparation: centered 28px spinner with visible rendering status in both themes',
         '- Text selection: translucent blue with transparent overlay text in both themes; Chinese text copies unchanged',
         '- Document backdrop: cool light grey in light mode; matte black in dark mode',
-        '- Word and PowerPoint paper layout: 12px page gaps and outer backdrop insets',
+        '- Word and PowerPoint paper layout: 24px page gaps and 20px outer backdrop insets',
         '- Warning precedes reload in the same toolbar: true',
         '- Warning and reload share button geometry and icon size: true',
         '- Details open only on request: true',

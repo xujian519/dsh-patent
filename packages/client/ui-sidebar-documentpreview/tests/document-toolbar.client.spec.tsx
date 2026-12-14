@@ -8,7 +8,7 @@ import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import type { DocumentPreviewDefinition } from '../src/client/contract/registry.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { textBodyDefinition } from '../src/client/text/index.ts'
-import { PLAIN_BODY_ID } from '../src/client/contract/ids.ts'
+import { CODE_BODY_ID, MARKDOWN_BODY_ID, PLAIN_BODY_ID } from '../src/client/contract/ids.ts'
 import { pdfBodyDefinition } from '../src/client/pdf/index.ts'
 import { imageBodyDefinition } from '../src/client/image/index.ts'
 import { htmlBodyDefinition } from '../src/client/html/index.ts'
@@ -29,6 +29,26 @@ function codeProps(h: ReturnType<typeof harness>): TextPreviewProps {
     ...props,
     useDocumentPreviews: selector => selector([definition]),
     renderSlot: documentSlots((_key, owner) => <CodeBody {...props} {...owner as unknown as OwnerOf<'sidebar.right.tab.document'>} t={key => key} />),
+  }
+}
+
+const markdownRenderer: DocumentPreviewDefinition = {
+  id: MARKDOWN_BODY_ID, extensions: ['md', 'markdown'], priority: 'builtin',
+  title: () => 'Markdown', loading: 'text-pages', wrap: false,
+}
+
+const sourceRenderer: DocumentPreviewDefinition = {
+  id: CODE_BODY_ID, extensions: ['md', 'markdown'], priority: 'builtin',
+  title: () => 'Code', loading: 'text-pages', wrap: true, sourceLines: true,
+}
+
+function modeProps(
+  h: ReturnType<typeof harness>, definitions: readonly DocumentPreviewDefinition[],
+): TextPreviewProps {
+  return {
+    ...h.props(),
+    useDocumentPreviews: selector => selector(definitions),
+    renderSlot: vi.fn(() => null),
   }
 }
 
@@ -329,6 +349,87 @@ describe('document toolbar', () => {
     expect(view.container.querySelector('[data-textpreview-state="unsupported"]')).toBeNull()
     expect(h.read).toHaveBeenCalledTimes(1)
     expect(view.container.textContent).toContain('plain line')
+    h.controller.abort()
+  })
+
+  it('switches between built-in Markdown reading and source through the shared renderer selection', async () => {
+    const h = harness({ 1: page(1, ['# Notes'], true) })
+    const selected = vi.spyOn(h.instance.actions, 'selected')
+    const view = render(<TextPreview {...modeProps(h, [markdownRenderer, sourceRenderer])} />)
+    await settle()
+    expect(view.getByRole('group', { name: 'viewer.modes' })).toBeDefined()
+    const read = view.getByRole('button', { name: 'viewer.read' })
+    const source = view.getByRole('button', { name: 'viewer.source' })
+    expect(read.getAttribute('aria-pressed')).toBe('true')
+    expect(source.getAttribute('aria-pressed')).toBe('false')
+    expect(view.queryByRole('button', { name: 'viewer.more' })).toBeNull()
+    expect(view.container.querySelector('[data-document-viewer-menu]')).toBeNull()
+
+    fireEvent.click(source)
+    await settle()
+    expect(selected).toHaveBeenCalledTimes(1)
+    expect(selected).toHaveBeenCalledWith(TAB_ID, CODE_BODY_ID)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.rendererId).toBe(CODE_BODY_ID)
+    expect(view.getByRole('button', { name: 'viewer.read' }).getAttribute('aria-pressed')).toBe('false')
+    expect(view.getByRole('button', { name: 'viewer.source' }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(view.getByRole('button', { name: 'viewer.read' }))
+    await settle()
+    expect(selected).toHaveBeenCalledTimes(2)
+    expect(selected).toHaveBeenLastCalledWith(TAB_ID, MARKDOWN_BODY_ID)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.rendererId).toBe(MARKDOWN_BODY_ID)
+    expect(view.getByRole('button', { name: 'viewer.read' }).getAttribute('aria-pressed')).toBe('true')
+    expect(view.getByRole('button', { name: 'viewer.source' }).getAttribute('aria-pressed')).toBe('false')
+    h.controller.abort()
+  })
+
+  it('keeps extra renderers in a More menu and marks a third-party selection without activating either built-in Pill', async () => {
+    const h = harness({ 1: page(1, ['# Notes'], true) })
+    const extra: DocumentPreviewDefinition = {
+      id: 'outline', extensions: ['md'], priority: 'extension',
+      title: () => 'Outline', loading: 'text-pages',
+    }
+    const view = render(<TextPreview {...modeProps(h, [
+      markdownRenderer, sourceRenderer, textBodyDefinition(() => 'Plain text'), extra,
+    ])} />)
+    await settle()
+    const more = view.getByRole('button', { name: 'viewer.more' })
+    fireEvent.click(more)
+    for (const name of ['Markdown', 'Code', 'Plain text', 'Outline']) {
+      expect(screen.getByRole('menuitem', { name })).toBeDefined()
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Outline' }))
+    await settle()
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.rendererId).toBe('outline')
+    expect(view.getByRole('button', { name: 'viewer.read' }).getAttribute('aria-pressed')).toBe('false')
+    expect(view.getByRole('button', { name: 'viewer.source' }).getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(view.getByRole('button', { name: 'viewer.more' }))
+    const selected = screen.getByRole('menuitem', { name: 'Outline' })
+    expect(selected.querySelector('svg')).not.toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Markdown' }).querySelector('svg')).toBeNull()
+    h.controller.abort()
+  })
+
+  it('falls back to the viewer dropdown without both built-in renderers and follows registry changes', async () => {
+    const h = harness({ 1: page(1, ['held'], true) })
+    const plain = textBodyDefinition(() => 'Plain text')
+    const view = render(<TextPreview {...modeProps(h, [markdownRenderer, plain])} />)
+    await settle()
+    expect(view.queryByRole('group', { name: 'viewer.modes' })).toBeNull()
+    expect(view.getByRole('button', { name: 'openWith' })).toBeDefined()
+
+    view.rerender(<TextPreview {...modeProps(h, [markdownRenderer])} />)
+    expect(view.queryByRole('button', { name: 'openWith' })).toBeNull()
+    expect(view.queryByRole('group', { name: 'viewer.modes' })).toBeNull()
+
+    view.rerender(<TextPreview {...modeProps(h, [markdownRenderer, sourceRenderer])} />)
+    act(() => { h.instance.actions.selected(TAB_ID, CODE_BODY_ID) })
+    expect(view.getByRole('button', { name: 'viewer.source' }).getAttribute('aria-pressed')).toBe('true')
+
+    view.rerender(<TextPreview {...modeProps(h, [markdownRenderer])} />)
+    expect(view.queryByRole('group', { name: 'viewer.modes' })).toBeNull()
+    expect(view.queryByRole('button', { name: 'openWith' })).toBeNull()
     h.controller.abort()
   })
 })

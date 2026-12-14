@@ -604,3 +604,83 @@
 .markdown .fenceSeat :is(:global(.md-code-block), :global(.katex-display)) {
   margin-block: 0;
 }
+
+/* Document reading: a wider base size and looser block rhythm than chat.
+   Scoped to the document variant so every existing Markdown surface keeps
+   its body/compact metrics. */
+.markdown.document {
+  font: var(--dsw-font-markdown-doc-base);
+}
+
+.markdown.document h1 {
+  font: var(--dsw-font-markdown-doc-h1);
+  margin: 40px 0 20px;
+}
+
+.markdown.document h2 {
+  font: var(--dsw-font-markdown-doc-h2);
+  margin: 36px 0 16px;
+}
+
+.markdown.document h3 {
+  font: var(--dsw-font-markdown-doc-h3);
+  margin: 32px 0 12px;
+}
+
+.markdown.document h4 {
+  font: var(--dsw-font-markdown-doc-h4);
+  margin: 24px 0 12px;
+}
+
+.markdown.document h5 {
+  font: var(--dsw-font-markdown-doc-h5);
+  margin: 24px 0 12px;
+}
+
+.markdown.document h6 {
+  font: var(--dsw-font-markdown-doc-h6);
+  margin: 24px 0 12px;
+}
+
+.markdown.document p,
+.markdown.document :where(ul, ol),
+.markdown.document blockquote {
+  margin: 20px 0;
+}
+
+.markdown.document .tableScroll {
+  margin: 24px 0;
+}
+
+/* Nested lists and list-item paragraphs keep the default sheet's rhythm. */
+.markdown.document li > :where(ul, ol) {
+  margin-top: 4px;
+}
+
+.markdown.document li > p {
+  margin: 8px 0;
+}
+
+.markdown.document li > :where(p, ul, ol, blockquote):first-child {
+  margin-top: 0;
+}
+
+.markdown.document li > p:last-child,
+.markdown.document li > ul:last-child,
+.markdown.document li > ol:last-child,
+.markdown.document li > blockquote:last-child,
+.markdown.document li > .tableScroll:last-child {
+  margin-bottom: 0;
+}
+
+/* The document rhythm keeps a heading's full lower margin before a list
+   instead of the default sheet's 8px tightening for h4–h6. */
+.markdown.document :where(h4, h5, h6) + :where(ul, ol) {
+  margin-top: 20px;
+}
+
+.markdown.document h4:has(+ :where(ul, ol)),
+.markdown.document h5:has(+ :where(ul, ol)),
+.markdown.document h6:has(+ :where(ul, ol)) {
+  margin-bottom: 12px;
+}

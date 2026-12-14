@@ -22,7 +22,8 @@ export interface ZoomControlsHandle {
 /**
  * Present optional fitting, fixed presets, and incremental controls.
  * @param props - committed `zoom`, optional `fit` row (omitted: no fitting row), localized labels, `visible`, optional
- *   owner `className`, and zoom and activity callbacks.
+ *   `placement` (default `bottom-center`; `top-end` anchors the toolbar at the top-right and opens its menu and
+ *   tooltips downward), optional owner `className`, and zoom and activity callbacks.
  * @param ref - `showZoom` displays a transient scale until `zoom` changes.
  * @returns a localized zoom toolbar.
  */
@@ -30,12 +31,13 @@ export const ZoomControls = forwardRef<ZoomControlsHandle, {
   readonly zoom: number
   readonly fit?: { readonly label: string; readonly selected: boolean; readonly onSelect: () => void } | undefined
   readonly className?: string | undefined
+  readonly placement?: 'bottom-center' | 'top-end' | undefined
   readonly labels: DocumentZoomLabels
   readonly visible: boolean
   readonly onZoom: (zoom: number) => void
   readonly onActiveChange: (active: boolean) => void
 }>(function ZoomControls({
-  zoom, fit, className, labels, visible, onZoom, onActiveChange,
+  zoom, fit, className, placement = 'bottom-center', labels, visible, onZoom, onActiveChange,
 }, ref): ReactNode {
   const [committed, setCommitted] = useState(zoom)
   const [transient, setTransient] = useState<number>()
@@ -47,6 +49,8 @@ export const ZoomControls = forwardRef<ZoomControlsHandle, {
     setTransient(undefined)
   }
   const displayZoom = transient ?? zoom
+  const topEnd = placement === 'top-end'
+  const popupSide = topEnd ? 'bottom' : 'top'
   useImperativeHandle(ref, () => ({ showZoom: setTransient }), [])
   useEffect(() => { onActiveChange(open || hovered || focused) }, [focused, hovered, onActiveChange, open])
   const preventDefault = useCallback((event: MouseEvent<HTMLButtonElement>) => { event.preventDefault() }, [])
@@ -65,13 +69,14 @@ export const ZoomControls = forwardRef<ZoomControlsHandle, {
   ]
   const selectedId = fit?.selected === true ? 'fit'
     : DOCUMENT_ZOOM.presets.some(value => value === displayZoom) ? String(displayZoom) : undefined
-  return <div className={clsx(css.panel, visible && css.visible, className)} role="toolbar" aria-label={labels.controls}
+  return <div className={clsx(css.panel, visible && css.visible, topEnd && css.topEnd, className)} role="toolbar" aria-label={labels.controls}
     data-document-zoom-controls data-document-zoom-visible={visible || undefined}
+    data-document-zoom-placement={topEnd ? placement : undefined}
     onPointerEnter={(event) => { if (event.pointerType !== 'touch') setHovered(true) }} onPointerLeave={() => { setHovered(false) }}
     onFocusCapture={() => { setFocused(true) }} onBlurCapture={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
     }}>
-    <Tooltip label={labels.out} side="top">
+    <Tooltip label={labels.out} side={popupSide}>
       <span className={css.controlAnchor}><Button size="sm" className={css.zoomButton} aria-label={labels.out}
         disabled={displayZoom <= DOCUMENT_ZOOM.minimum} onMouseDown={preventDefault}
         onClick={zoomOut}>
@@ -80,14 +85,14 @@ export const ZoomControls = forwardRef<ZoomControlsHandle, {
         </svg>
       </Button></span>
     </Tooltip>
-    <Menu open={open} side="top" align="start" portal compact listClassName={css.zoomMenu}
+    <Menu open={open} side={popupSide} align="start" portal compact listClassName={css.zoomMenu}
       anchor={<Button size="sm" className={css.percent} aria-label={labels.menu} aria-expanded={open}
         onMouseDown={preventDefault} onClick={toggleOpen}>
         <span>{labels.value(Math.round(displayZoom * 100))}</span>
         <IconChevronDownOutlineRegular size={12} />
       </Button>}
       items={items} selectedId={selectedId} onClose={closeMenu} onSelect={selectEntry} />
-    <Tooltip label={labels.into} side="top">
+    <Tooltip label={labels.into} side={popupSide}>
       <span className={css.controlAnchor}><Button size="sm" className={css.zoomButton} aria-label={labels.into}
         disabled={displayZoom >= DOCUMENT_ZOOM.maximum} onMouseDown={preventDefault}
         onClick={zoomIn}>

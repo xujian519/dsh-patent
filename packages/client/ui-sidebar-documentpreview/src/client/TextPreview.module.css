@@ -374,3 +374,23 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* Built-in Markdown/Code mode switch: two fixed 24px Pills, with an optional
+   overflow menu. They stay fixed-width while the path label shrinks. */
+.modeControls {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+}
+
+.modeGroup {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+}
+
+.modeMore {
+  flex: none;
+}

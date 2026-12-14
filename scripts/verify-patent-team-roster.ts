@@ -17,6 +17,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { rootArg } from './gate-root-arg.ts'
 import { defaultRoleContracts } from '@deepseek-ai/dsh-patent-workflow'
 
 const root = resolve(import.meta.dirname, '..')
@@ -192,8 +193,12 @@ export function scenarioRosterDrift(
   return problems
 }
 
-if (import.meta.main) {
-  const markdown = readFileSync(resolve(root, ROSTER_SKILL_PATH), 'utf8')
+/**
+ * Run the gate: report every drift and set a non-zero exit code.
+ * @param repositoryRoot - repository root to read the skill from.
+ */
+export function main(repositoryRoot: string = root): void {
+  const markdown = readFileSync(resolve(repositoryRoot, ROSTER_SKILL_PATH), 'utf8')
   const catalog = defaultRoleContracts()
   const table = parseRosterRoleIds(markdown)
   const scenarios = parseScenarioRosters(markdown)
@@ -207,8 +212,11 @@ if (import.meta.main) {
     console.error('verify-patent-team-roster failed:\n')
     for (const problem of problems) console.error(`  ${problem}`)
     console.error(`\nUpdate ${ROSTER_SKILL_PATH} and packages/patent/patent-workflow/src/role-contracts.ts together.`)
-    process.exit(1)
+    process.exitCode = 1
+    return
   }
   const owners = scenarios.reduce((total, scenario) => total + scenario.assignees.length, 0)
   console.log(`verify-patent-team-roster: ${catalog.length} roles agree between role-contracts.ts and the skill table; ${scenarios.length} scenario rosters agree across ${owners} task owner(s).`)
 }
+
+if (import.meta.main) main(rootArg(process.argv.slice(2), root))

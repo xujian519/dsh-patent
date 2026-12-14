@@ -1,7 +1,10 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { captureGateOutput } from './process-gate.fixture.ts'
 
 import { verifyCitation, loadLawBaselines } from '@deepseek-ai/dsh-patent-law'
 
@@ -9,6 +12,7 @@ import {
   checkAlignmentDocument,
   checkRuleProcedureAlignment,
   loadAlignmentDocument,
+  main,
 } from './verify-patent-rule-alignment.ts'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -119,3 +123,25 @@ function walk(dir: string): string[] {
   }
   return texts
 }
+
+describe('rule alignment gate main', () => {
+  beforeEach(() => {
+    process.exitCode = 0
+  })
+
+  it('passes on the packaged tree', () => {
+    captureGateOutput()
+    main()
+    expect(process.exitCode).toBe(0)
+  })
+
+  it('fails loudly when the alignment asset is missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-rule-alignment-'))
+    captureGateOutput()
+    try {
+      expect(() => { main(root) }).toThrow(/ENOENT|no such file/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})

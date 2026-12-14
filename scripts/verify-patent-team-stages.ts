@@ -18,6 +18,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { rootArg } from './gate-root-arg.ts'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
 
 const root = resolve(import.meta.dirname, '..')
@@ -198,8 +199,12 @@ export function scenarioDrift(
   return problems
 }
 
-if (import.meta.main) {
-  const markdown = readFileSync(resolve(root, TEAM_SKILL_PATH), 'utf8')
+/**
+ * Run the gate: report every drift and set a non-zero exit code.
+ * @param repositoryRoot - repository root to read the skill from.
+ */
+export function main(repositoryRoot: string = root): void {
+  const markdown = readFileSync(resolve(repositoryRoot, TEAM_SKILL_PATH), 'utf8')
   const known = knownStageIds(builtinPatentManifests)
   const problems: string[] = []
   let checked = 0
@@ -233,7 +238,10 @@ if (import.meta.main) {
     console.error('verify-patent-team-stages failed:\n')
     for (const problem of problems) console.error(`  ${problem}`)
     console.error(`\nUpdate ${TEAM_SKILL_PATH} and packages/patent/patent-workflow/src/workflow/manifests.ts together.`)
-    process.exit(1)
+    process.exitCode = 1
+    return
   }
   console.log(`verify-patent-team-stages: ${checked} stage citation(s) agree with ${SCENARIO_CONTRACTS.length} manifest(s).`)
 }
+
+if (import.meta.main) main(rootArg(process.argv.slice(2), root))

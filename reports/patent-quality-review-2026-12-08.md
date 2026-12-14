@@ -218,7 +218,7 @@ W1 计划要求把未引用导出清单落盘为 `reports/patent-quality-dead-ex
 仍开放（2026-12-12 已裁决，按口径实施）：
 
 4. **`caseId` 威胁模型**：**裁决为默认限制单段案号，已实施（2026-12-12）**——`lookupCaseRoot` 与 `confinedCaseRoot` 在未配置工作根时也拒绝 `../`、绝对路径与含分隔符的案号；`dsh-patent-tools` 与 `dsh-patent-filing` 新增 `allowCasePath`（默认 false）供显式放开。升级指南见 `docs/upgrade-guide/v0.3.0-alpha.1/patent-case-path-default/`。`packages/patent` 541 文件 / 9,990 用例通过，相关文件覆盖率 100%。
-10. **S3-01 门禁取向**：**裁决为扩展到全部 12 条**——每条补进程级用例，空语料/缺文件必须 `exit 1`。待实施：11 个 `scripts/verify-patent-*.spec.ts`。
+10. **S3-01 门禁取向**：**裁决为扩展到全部 12 条**——每条补进程级用例，空语料/缺文件必须 `exit 1`。**已实施（2026-12-14）**：13 个 `scripts/verify-patent-*.ts` 全部有进程级用例（#1178 补 5 条；其余 8 条在同日补齐：authority-closeout、authority-eval、document-output、oas-gold、rule-alignment、rule-pack-overlaps、team-roster、team-stages），门禁 CLI 新增 `--root <dir>` 供临时树用例，用例以子进程运行真实 CLI。
 11. **S9-05 附图索引**：**裁决修正为工作区级 + 检索按案过滤（2026-12-14）**——索引仍在工作区根；`FigureIndexEntry` 记录产出时的案卷目录，`search_patent_figure` 只返回当前案卷（含 `_matter-log.md` 的最近祖先）的条目，案卷外调用报 `invalid_tool_input`，旧条目与其他案卷条目被排除并在提示中计数。技能与 README 已同步。
 12. **`retries` 语义**（W6 S6-01，P2）：**裁决为统一「已重试次数」**——**已实现（2026-12-12）**：`patent-workflow/src/workflow/executor.ts` 在每轮开头设 `retries = attempt`，成功、中断与耗尽路径统一返回该值；`executor.spec.ts` 的耗尽断言由 3 改为 2。`patent-workflow` 35 文件 / 451 用例通过。
 

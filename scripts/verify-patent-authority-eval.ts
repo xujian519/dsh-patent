@@ -22,6 +22,7 @@ import type { LegalLawBaseline, LegalLawName, LegalLawReference } from '@deepsee
 import { loadLawBaselines, parseLawReference, verifyCitation } from '@deepseek-ai/dsh-patent-law'
 import type { LawBaseline, LawName, LawReference } from '@deepseek-ai/dsh-patent-law'
 
+import { rootArg } from './gate-root-arg.ts'
 import { parseAuthorityBaseline, AUTHORITY_BASELINE_PATH, AUTHORITY_RANKS_PATH } from './patent-authority-metrics.ts'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -292,9 +293,9 @@ export function loadAuthorityEval(text: string): EvalDocument {
  * Load the indexes, the source ids, and the rank table.
  * @returns the scorer context.
  */
-export function loadEvalContext(): EvalContext {
-  const baseline = parseAuthorityBaseline(readFileSync(join(ROOT, AUTHORITY_BASELINE_PATH), 'utf8'))
-  const ranksText = readFileSync(join(ROOT, AUTHORITY_RANKS_PATH), 'utf8')
+export function loadEvalContext(repositoryRoot: string = ROOT): EvalContext {
+  const baseline = parseAuthorityBaseline(readFileSync(join(repositoryRoot, AUTHORITY_BASELINE_PATH), 'utf8'))
+  const ranksText = readFileSync(join(repositoryRoot, AUTHORITY_RANKS_PATH), 'utf8')
   const ranksRoot = loadYaml(ranksText)
   if (!isRecord(ranksRoot) || !Array.isArray(ranksRoot.caseTypes)) throw new Error(`${AUTHORITY_RANKS_PATH}: caseTypes 必须是数组`)
   const caseTypes = ranksRoot.caseTypes.map((entry, index) => {
@@ -702,9 +703,9 @@ export function renderAuthorityEvalReport(score: EvalScore): string {
  * Score the packaged inventory.
  * @returns the score and the problems.
  */
-export function checkPackagedAuthorityEval(): { score: EvalScore; problems: string[] } {
-  const doc = loadAuthorityEval(readFileSync(join(ROOT, AUTHORITY_EVAL_TASKS_PATH), 'utf8'))
-  const ctx = loadEvalContext()
+export function checkPackagedAuthorityEval(repositoryRoot: string = ROOT): { score: EvalScore; problems: string[] } {
+  const doc = loadAuthorityEval(readFileSync(join(repositoryRoot, AUTHORITY_EVAL_TASKS_PATH), 'utf8'))
+  const ctx = loadEvalContext(repositoryRoot)
   const score = scoreAuthorityEval(doc, ctx)
   return { score, problems: evalProblems(doc, score, ctx) }
 }
@@ -713,14 +714,14 @@ export function checkPackagedAuthorityEval(): { score: EvalScore; problems: stri
  * Print the report, and exit non-zero when the exit conditions fail.
  * `--check` compares the committed report. `--write` replaces it.
  */
-function main(): void {
+export function main(repositoryRoot: string = ROOT): void {
   const args = process.argv.slice(2)
-  const doc = loadAuthorityEval(readFileSync(join(ROOT, AUTHORITY_EVAL_TASKS_PATH), 'utf8'))
-  const ctx = loadEvalContext()
+  const doc = loadAuthorityEval(readFileSync(join(repositoryRoot, AUTHORITY_EVAL_TASKS_PATH), 'utf8'))
+  const ctx = loadEvalContext(repositoryRoot)
   const score = scoreAuthorityEval(doc, ctx)
   const problems = evalProblems(doc, score, ctx)
   const markdown = renderAuthorityEvalReport(score)
-  const reportPath = join(ROOT, AUTHORITY_EVAL_REPORT_PATH)
+  const reportPath = join(repositoryRoot, AUTHORITY_EVAL_REPORT_PATH)
   if (args.includes('--check')) {
     const existing = readFileSync(reportPath, 'utf8')
     if (existing !== markdown) problems.push(`${AUTHORITY_EVAL_REPORT_PATH} 与复跑结果不一致`)
@@ -734,4 +735,4 @@ function main(): void {
   console.log(markdown)
 }
 
-if (process.argv[1]?.endsWith('verify-patent-authority-eval.ts')) main()
+if (process.argv[1]?.endsWith('verify-patent-authority-eval.ts')) main(rootArg(process.argv.slice(2), ROOT))

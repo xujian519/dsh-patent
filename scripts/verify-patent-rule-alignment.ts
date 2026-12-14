@@ -876,9 +876,10 @@ function walkText(dir: string): Array<{ file: string; text: string }> {
 
 /**
  * Print the problems and exit non-zero when the inventory does not match.
+ * @param repositoryRoot - repository root to check; defaults to this repository.
  */
-function main(): void {
-  const problems = checkRuleProcedureAlignment()
+export function main(repositoryRoot: string = ROOT): void {
+  const problems = checkRuleProcedureAlignment(repositoryRoot)
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exitCode = 1

@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { rootArg } from './gate-root-arg.ts'
 import { buildMetrics } from './patent-authority-metrics.ts'
 import { amendmentRehearsalFailures, rehearsalProblems } from './rehearse-patent-amendment.ts'
 import { checkPackagedAuthorityEval } from './verify-patent-authority-eval.ts'
@@ -185,11 +186,12 @@ export function checkPatentAuthorityCloseout(root = ROOT): { report: string; pro
 
 /**
  * Print the report. `--check` compares the committed file. `--write` replaces it.
+ * @param repositoryRoot - repository root to measure; defaults to this repository.
  */
-function main(): void {
+export function main(repositoryRoot: string = ROOT): void {
   const args = process.argv.slice(2)
-  const { report, problems } = checkPatentAuthorityCloseout()
-  const reportPath = join(ROOT, AUTHORITY_CLOSEOUT_REPORT_PATH)
+  const { report, problems } = checkPatentAuthorityCloseout(repositoryRoot)
+  const reportPath = join(repositoryRoot, AUTHORITY_CLOSEOUT_REPORT_PATH)
   if (args.includes('--check')) {
     const existing = readFileSync(reportPath, 'utf8')
     if (existing !== report) problems.push(`${AUTHORITY_CLOSEOUT_REPORT_PATH} 与复跑结果不一致`)
@@ -203,4 +205,4 @@ function main(): void {
   console.log(report)
 }
 
-if (process.argv[1]?.endsWith('verify-patent-authority-closeout.ts')) main()
+if (process.argv[1]?.endsWith('verify-patent-authority-closeout.ts')) main(rootArg(process.argv.slice(2), ROOT))

@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { expectGateCli } from './gate-cli.fixture.ts'
+
 import type { CoverageRow } from './patent-authority-metrics.ts'
 import { rehearsalProblems } from './rehearse-patent-amendment.ts'
 import {
@@ -91,4 +93,10 @@ describe('authority closeout', () => {
     expect(problems).toEqual([])
     expect(readFileSync(join(root, AUTHORITY_CLOSEOUT_REPORT_PATH), 'utf8')).toBe(report)
   }, 420_000)
+})
+
+describe('authority closeout gate CLI', () => {
+  it('passes on the packaged tree and fails without inputs', () => {
+    expectGateCli(join(import.meta.dirname, 'verify-patent-authority-closeout.ts'), { rootPrefix: 'dsh-closeout-', stderr: 'ENOENT' })
+  }, 120_000)
 })

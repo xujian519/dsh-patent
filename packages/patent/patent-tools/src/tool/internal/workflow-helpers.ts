@@ -48,7 +48,13 @@ import {
   type WorkflowStageResult,
 } from '@deepseek-ai/dsh-patent-core'
 import { JsonFileWorkflowRunStore, runWorkflow, workflowManifestToMermaid } from '@deepseek-ai/dsh-patent-workflow'
-import { backfillArtifacts, createArtifactCollector } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import {
+  backfillArtifacts,
+  createArtifactCollector,
+  createArtifactStore,
+  createUnconfinedArtifactStore,
+  type ArtifactStore,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { PatentAgent } from '@deepseek-ai/dsh-patent-workflow'
 import { createNuoSearchProvider } from '@deepseek-ai/dsh-patent-data'
 import { PatentToolError } from '../../error.ts'
@@ -133,6 +139,28 @@ function confinedCaseRoot(
 }
 
 /**
+ * Build the artifact store for one tool call.
+ *
+ * Mirrors {@link confinedCaseRoot}: a configured work root confines cases to
+ * `<workRoot>/<caseId>`; without one the conventional `data/cases/<caseId>`
+ * tree lives under `cwd`. `allowCasePath` lets the case id carry a path form,
+ * so those deployments get the explicitly unconfined store.
+ * @param cwd - the working directory a relative work root resolves against.
+ * @param workRoot - the deployment's `workbenchCaseRoot`.
+ * @param allowCasePath - whether the deployment allows path-form case ids.
+ * @returns the store bound to the case root.
+ */
+export function artifactStore(
+  cwd: string,
+  workRoot: string | undefined,
+  allowCasePath = false,
+): ArtifactStore {
+  if (allowCasePath) return createUnconfinedArtifactStore()
+  const root = workRoot?.trim()
+  return createArtifactStore(root === undefined || root === '' ? cwd : resolve(cwd, root))
+}
+
+/**
  * Resolve the workflow-runs directory for a case id, mirroring Sati's
  * `caseWorkflowRunsDir` convention: an absolute path maps to
  * `<caseId>/workflow-runs`; a relative path containing a separator maps to
@@ -201,6 +229,8 @@ interface WorkflowRunPersistTarget {
 interface WorkflowRunArtifacts {
   /** Case persistence target the collector writes under. */
   target: WorkflowRunPersistTarget
+  /** Store the collector and backfill write through. */
+  store: ArtifactStore
   /** Collector whose callback receives every completed stage. */
   collector: ReturnType<typeof createArtifactCollector>
 }
@@ -422,17 +452,21 @@ export async function runWorkflowWithPersist(
       persistTarget = { ...baseTarget, runId: await allocateResumeRunId(store, baseTarget.runId) }
     }
   }
-  const artifactState = persistTarget === undefined
-    ? undefined
-    : {
+  let artifactState: WorkflowRunArtifacts | undefined
+  if (persistTarget !== undefined) {
+    const store = artifactStore(opts.cwd, opts.workRoot, opts.allowCasePath === true)
+    artifactState = {
       target: persistTarget,
+      store,
       collector: createArtifactCollector({
         caseDir: persistTarget.caseDir,
+        store,
         manifestId: manifest.id,
         runId: persistTarget.runId,
         caseType: manifest.caseType,
       }),
     }
+  }
   const options: WorkflowRunOptions = {
     handlers: opts.handlers,
     atoms: opts.atoms,
@@ -481,6 +515,7 @@ async function flushRunArtifacts(
   if (resumeFrom !== undefined && resume !== undefined) {
     warnings.push(...await backfillArtifacts({
       caseDir: artifacts.target.caseDir,
+      store: artifacts.store,
       manifestId,
       sourceRunId: resume.fromRunId,
       resumeFrom,

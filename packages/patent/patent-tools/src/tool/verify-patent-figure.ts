@@ -35,7 +35,7 @@ import {
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
 import { resolve } from 'node:path'
-import { ArtifactError, getArtifact, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
@@ -56,7 +56,7 @@ import { FIGURE_FINDING_CODES } from '../figure/render-finding.ts'
 import type { FigureFinding } from '../figure/render-finding.ts'
 import type { RenderCheckReport } from '../figure/render-check.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
-import { resolveCaseDir } from './internal/workflow-helpers.ts'
+import { artifactStore, resolveCaseDir } from './internal/workflow-helpers.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { SVG_PATH_PARAM, SVG_PATH_RESULT_FIELDS, readSvgInput } from './internal/svg-input.ts'
 
@@ -530,6 +530,7 @@ type WriteAcceptanceInput = {
  */
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
   const allowCasePath = input.allowCasePath === true
+  const store = artifactStore(input.cwd, input.workRoot, allowCasePath)
   const caseDir = input.workRoot === undefined || allowCasePath
     ? resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
     : ((): string => {
@@ -542,7 +543,7 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
     })()
   let text: string
   try {
-    text = (await getArtifact(caseDir, input.artifactRef)).text
+    text = (await store.getArtifact(caseDir, input.artifactRef)).text
   } catch (error) {
     /* v8 ignore next 6 -- getArtifact 只抛 ArtifactError；else 分支是运行时缺陷。 */
     if (error instanceof ArtifactError) {
@@ -591,7 +592,7 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   const ref = figureAcceptanceRef(file)
   let stored
   try {
-    stored = await putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(file))
+    stored = await store.putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(file))
   } catch (error) {
     /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
     throw new PatentToolError(

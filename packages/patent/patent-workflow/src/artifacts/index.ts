@@ -8,7 +8,7 @@
  */
 
 /** Version of the artifact subpath API; bump when its exported names or semantics change. */
-export const ARTIFACT_API_VERSION = 3
+export const ARTIFACT_API_VERSION = 4
 
 export {
   ARTIFACT_NAMES,
@@ -16,6 +16,8 @@ export {
   artifactDigest,
   artifactDigestFull,
   artifactRef,
+  createArtifactStore,
+  createUnconfinedArtifactStore,
   getArtifact,
   listArtifacts,
   parseArtifactRef,
@@ -26,6 +28,7 @@ export type {
   ArtifactErrorCode,
   ArtifactMeta,
   ArtifactName,
+  ArtifactStore,
   ArtifactWrite,
   LoadedArtifact,
 } from './store.ts'

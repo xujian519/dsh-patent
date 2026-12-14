@@ -11,9 +11,10 @@
 import {
   ARTIFACT_NAMES,
   ArtifactError,
-  getArtifact,
+  createUnconfinedArtifactStore,
   parseArtifactRef,
   type ArtifactName,
+  type ArtifactStore,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../../error.ts'
 
@@ -96,6 +97,8 @@ export type ResolvedWorkflowArtifacts = {
 export type ResolveWorkflowArtifactsOptions = {
   /** 调用方是否提供了非空 `claims`；提供时 claims 类制品不注入，只记回执。 */
   claimsProvided: boolean
+  /** 制品存储；缺省不设根。生产调用点应传入绑定案卷根的受限实例。 */
+  store?: ArtifactStore
 }
 
 /**
@@ -117,6 +120,7 @@ export async function resolveWorkflowArtifactInputs(
   const state: Record<string, string> = {}
   const resolved: ResolvedArtifactReceipt[] = []
   const overridden: OverriddenArtifactReceipt[] = []
+  const store = options.store ?? createUnconfinedArtifactStore()
   const seenNames = new Set<string>()
   const stateOwners = new Map<string, WorkflowArtifactName>()
   for (let index = 0; index < artifacts.length; index += 1) {
@@ -140,7 +144,7 @@ export async function resolveWorkflowArtifactInputs(
       }
       stateOwners.set(stateKey, parsed.name)
     }
-    const loaded = await loadReference(caseDir, ref, index, parsed.name)
+    const loaded = await loadReference(store, caseDir, ref, index, parsed.name)
     resolved.push({
       name: parsed.name,
       digest: parsed.digest,
@@ -197,13 +201,14 @@ function parseReference(ref: string, index: number, name: string): { name: Workf
 
 /** 按 ref 读取正文，并把存储层错误转换成工具错误。 */
 async function loadReference(
+  store: ArtifactStore,
   caseDir: string,
   ref: string,
   index: number,
   name: string,
-): Promise<Awaited<ReturnType<typeof getArtifact>>> {
+): Promise<Awaited<ReturnType<ArtifactStore['getArtifact']>>> {
   try {
-    return await getArtifact(caseDir, ref)
+    return await store.getArtifact(caseDir, ref)
   } catch (error) {
     throw artifactFailure(error, index, name, ref)
   }

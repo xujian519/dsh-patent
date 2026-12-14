@@ -30,7 +30,7 @@ import type {
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { createUnconfinedArtifactStore, type ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ResolvedStyle } from '../drawing-style.ts'
 import { buildApprovedDrawingArtifactV2 } from '../artifact.ts'
 import type { DrawingArtifactV2BuildInput } from '../artifact.ts'
@@ -283,6 +283,8 @@ export type BuildPdirFigureArtifactInput = PreparePdirFigureInput & {
   readonly approvals: ApprovalReceiptVerifier
   /** 把 DOT 渲染为 Graphviz `json` 布局文本；仅 Graphviz 图型需要。 */
   readonly renderLayout?: (dot: string, engine: string) => Promise<string>
+  /** 制品存储；缺省不设根。生产调用点应传入绑定案卷根的受限实例。 */
+  readonly store?: ArtifactStore
 }
 
 /** 构建结果；artifact 已写入案卷的内容寻址存储。 */
@@ -446,7 +448,8 @@ export async function buildPdirFigureArtifact(
   }
   const artifact = await buildApprovedDrawingArtifactV2(buildInput, approvals)
   const ref = artifactRef(artifact)
-  const stored = await putContentAddressed(input.caseDir, 'drawing_artifact', canonicalJson(artifact))
+  const store = input.store ?? createUnconfinedArtifactStore()
+  const stored = await store.putContentAddressed(input.caseDir, 'drawing_artifact', canonicalJson(artifact))
   /* v8 ignore next -- 内容寻址存储与 artifactRef 使用同一 canonical JSON 摘要。 */
   if (stored.ref !== ref) {
     throw new PatentToolError('tool_execution_failed', `artifact 引用不一致：${ref} / ${stored.ref}`, { tool: 'build_pdir_figure_artifact' })

@@ -12,11 +12,15 @@ import { basename, dirname, join, resolve } from 'node:path'
 
 /**
  * 解析文件路径的真实形态，允许文件本身尚不存在。
+ *
+ * 已存在的路径整体 realpath，末端是 symlink 时也归一到目标；不存在的路径对第一个
+ * 存在的祖先目录做 realpath，再拼回缺失段。
  * @param path - 待归一化的路径。
  * @returns 归一化后的绝对路径。
  */
 export function resolveRealPath(path: string): string {
   const abs = resolve(path)
+  if (existsSync(abs)) return realpathSync(abs)
   let dir = dirname(abs)
   let suffix = basename(abs)
   // 每轮上移一层，必然终止于存在的根目录。

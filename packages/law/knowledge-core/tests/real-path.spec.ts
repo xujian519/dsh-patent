@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -28,5 +28,12 @@ describe('resolveRealPath', () => {
   it('keeps missing trailing segments while normalizing the existing ancestor', () => {
     const root = tempDir('dsh-realpath-')
     expect(resolveRealPath(join(root, 'a/b/c'))).toBe(join(resolveRealPath(root), 'a/b/c'))
+  })
+
+  it('resolves an existing symlink at the path itself to its target', () => {
+    const root = tempDir('dsh-realpath-')
+    const target = tempDir('dsh-realpath-target-')
+    symlinkSync(target, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect(resolveRealPath(join(root, 'link'))).toBe(resolveRealPath(target))
   })
 })

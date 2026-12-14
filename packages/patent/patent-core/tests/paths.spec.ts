@@ -140,6 +140,13 @@ describe('resolveConfinedPath', () => {
     expect(() => resolveConfinedPath(join('link', 'file.txt'), root, '输出目录', fail)).toThrow(/越出工作目录/)
   })
 
+  it('rejects a target that is itself a symlink out of the root', () => {
+    const root = tempDir('dsh-confine-root-')
+    const outside = tempDir('dsh-confine-outside-')
+    symlinkSync(outside, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect(() => resolveConfinedPath(join(root, 'link'), root, '输出目录', fail)).toThrow(/越出工作目录/)
+  })
+
   it('rejects a not-yet-created path outside the root', () => {
     const outside = tempDir('dsh-confine-outside-')
     const root = tempDir('dsh-confine-root-')

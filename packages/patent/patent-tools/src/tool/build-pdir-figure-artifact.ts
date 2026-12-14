@@ -23,6 +23,7 @@ import { resolveDrawingStyle } from '../figure/style.ts'
 import { resolveConfiguredFigureStyle } from '../figure/style-io.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { artifactStore } from './internal/workflow-helpers.ts'
 import { resolveFontPt } from './figure-run.ts'
 import { DOT_ENGINES } from '../figure/dot-builder.ts'
 import type { DotEngine } from '../figure/dot-builder.ts'
@@ -444,6 +445,7 @@ export function createBuildPdirFigureArtifactTool(
         args, deps, cwd, office, typeId, figureNumber, panelSuffix, caseStyleFile,
       })
       exec.signal.throwIfAborted()
+      const store = artifactStore(cwd, deps.workRoot, deps.allowCasePath === true)
       const built = await buildPdirFigureArtifact({
         caseId: args.case_id as CaseId,
         figureNumber,
@@ -463,6 +465,7 @@ export function createBuildPdirFigureArtifactTool(
         fontFiles: deps.fontFiles ?? [],
         receiptRef: args.semantic_receipt_ref,
         approvals,
+        store,
         ...(deps.renderLayout === undefined ? {} : { renderLayout: deps.renderLayout }),
         ...(specification === undefined ? {} : { specification }),
       })

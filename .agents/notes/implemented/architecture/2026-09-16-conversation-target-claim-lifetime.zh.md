@@ -71,4 +71,4 @@ Status: implemented
 ## Related
 
 - [Client Conversation 业务节点组装](../../../../packages/client/ui-conversation/README.zh.md) —— 本包 README 中关于 View 选择与 target 组装的描述，本次改动对其做了修订。
-- [Client Conversation 组装决策](2026-08-09-client-conversation-node-assembly.zh.md) —— 本次认领生命周期所属的引擎。
+- [Client Conversation 组装决策](../../archived/architecture/2026-08-09-client-conversation-node-assembly.md) —— 本次认领生命周期所属的引擎。

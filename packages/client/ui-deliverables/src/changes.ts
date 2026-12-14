@@ -14,7 +14,7 @@ export const CHANGES_OPEN_PATH = '/api/changes.open'
 
 /**
  * Browser-relative form of {@link CHANGED_FILES_PATH}; see
- * .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md.
+ * scripts/verify-client-route-resolution.ts.
  */
 const CHANGED_FILES_ROUTE = CHANGED_FILES_PATH.slice(1)
 

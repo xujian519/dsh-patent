@@ -883,6 +883,7 @@ async function verifyFigureDeliveries(
  * @param input - 验收请求。
  * @param options - 引擎依赖与覆盖。
  * @param signal - 调用方取消信号。
+ * @param cwd - 解析相对路径与引擎工作目录所用的基准目录。
  * @returns 验收结果：`passed` 为假时 `errors` 逐条列出未通过的断言。
  */
 export async function verifyFiling(

@@ -6,6 +6,7 @@ recording: live
 header:
   class: document-deliver
   pin: true
+  systemPromptSource: office-skills
 workspace:
   setup: document-deliver-mtimes
 input:

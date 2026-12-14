@@ -28,18 +28,18 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 |---|---|---|
 | [`web/`](web/README.md) | Boots the browser shell | — |
 | [`modules/`](modules/README.md) | Loads browser-side client modules | `ctx.clientModules` / `ctx.modules` |
-| [`config/`](config/README.md) | Declares the types a browser plugin uses to read its live Host configuration | `ctx.config` |
+| [`config/`](config/README.md) | Types for reading live Host-synced plugin configuration in the browser | `ctx.config` |
 | [`connection/`](connection/README.md) | Maintains browser-host RPC communication and event delivery | `ctx.connection` |
-| [`remote-connection/`](remote-connection/README.md) | Signs another browser into the same Host through QR login, credential links, and owner-approved pairing | `ctx.remoteConnection` |
+| [`remote-connection/`](remote-connection/README.md) | QR login, private login links, and owner-approved browser pairing | `ctx.remoteConnection` |
+| [`product-analytics/`](product-analytics/README.md) | Desktop product event collection and authenticated Host reporting | `ctx.productAnalytics` |
+| [`script-realm/`](script-realm/README.md) | Named script-environment provider registry for caller-owned Realm instances | `ctx.scriptRealms` |
+| [`script-realm-iframe/`](script-realm-iframe/README.md) | Optional same-origin iframe script-environment provider | registers on `ctx.scriptRealms` |
 | [`file-upload/`](file-upload/README.md) | Sends raw Blob and byte-stream request bodies outside the page thread | `ctx.fileUpload` |
 | [`shortcuts/`](shortcuts/README.md) | Registers application keyboard commands | `ctx.shortcuts` |
 | [`ui-shortcuts/`](ui-shortcuts/README.md) | Presents the keyboard shortcut reference | — |
 | [`store/`](store/README.md) | Provides React-free observable and snapshot-store primitives | — |
 | [`hmr/`](hmr/README.md) | Refreshes client plugins during development | — |
-| [`script-realm/`](script-realm/README.md) | Registers optional script-environment providers and creates caller-owned Realm instances | `ctx.scriptRealms` |
-| [`script-realm-iframe/`](script-realm-iframe/README.md) | Provides an optional same-origin iframe script environment through the Realm registry | — |
 | [`locale/`](locale/README.md) | Provides localization preferences and message dictionaries | `ctx.locale` |
-| [`product-analytics/`](product-analytics/README.md) | Reports selected Desktop product events through the Host OTLP exporter | `ctx.productAnalytics` |
 | [`test-runtime/`](../test-support/client-runtime/README.md) | Shared repository test support for client feature packages | — |
 | [`ui-react/`](ui-react/README.md) | Provides React, React DOM, and TanStack Virtual to the browser module table | — |
 | [`ui-renderer/`](ui-renderer/README.md) | Binds slot data to React and mounts the assembled application | `ctx.uiRenderer` |
@@ -54,22 +54,18 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-responsive/`](ui-responsive/README.md) | Gives every Slot component the page's media-query answers and device class as `useMediaQuery` and `useMobile` | — |
 | [`ui-dockkit/`](ui-dockkit/README.md) | Provides docking layout operations and React components | — |
 | [`ui-sidebar/`](ui-sidebar/README.md) | Presents workspace and session navigation | — |
+| [`ui-sidebar-right/`](ui-sidebar-right/README.md) | Owns the right Sidebar and its tab types | `ctx.sidebarRight`, `ctx.sidebarRightTabs` |
+| [`ui-sidebar-documentpreview/`](ui-sidebar-documentpreview/README.md) | Displays documents in right Sidebar tabs | `ctx.documentPreviews` |
 | [`ui-sidebar-browser/`](ui-sidebar-browser/README.md) | Browses sandboxed HTTP(S) pages, including loopback services, in right-Sidebar tabs | — |
 | [`resources/`](resources/README.md) | Unified resource model: protocol providers behind the `useResource` session standard hook | `ctx.resources` |
 | [`ui-sidebar-files/`](ui-sidebar-files/README.md) | The workspace files page and one workspace tree per pane beside docked and floating previews | — |
-| [`ui-sidebar-documentpreview/`](ui-sidebar-documentpreview/README.md) | Previews readable files in the right Sidebar under the `text` tab kind | `ctx.documentPreviews` |
-| [`ui-sidebar-terminal/`](ui-sidebar-terminal/README.md) | Right-Sidebar interactive shell tab type, with recovery of retained Host terminals | — |
-| [`ui-sidebar-right/`](ui-sidebar-right/README.md) | Holds the right Sidebar: one docking surface per session, over the docking kit and the tab-type registry | `ctx.sidebarRight` / `ctx.sidebarRightTabs` |
-| [`ui-dockkit/`](ui-dockkit/README.md) | Provides the docking layout engine — a split tree of tabbed panes with invertible operations — and the components that render and drive it | — |
+| [`ui-sidebar-terminal/`](ui-sidebar-terminal/README.md) | Interactive shell tabs for the right Sidebar | — |
 | [`ui-brand-official/`](ui-brand-official/README.md) | Fills the generic browser-brand slots with the official name and marks | — |
-| [`ui-brand-patent/`](ui-brand-patent/README.md) | Fills the sidebar and hero brand slots with the DSH Patent name and mark | — |
 | [`ui-workspace/`](ui-workspace/README.md) | Provides workspace selection and creation surfaces | — |
+| [`ui-brand-patent/`](ui-brand-patent/README.md) | Fills the sidebar and hero brand slots with the DSH Patent name and mark | — |
 | [`ui-conversation/`](ui-conversation/README.md) | Presents the active conversation and its input surface | — |
 | [`ui-chat/`](ui-chat/README.md) | Projects and renders the Chat conversation target | — |
-| [`ui-context-menu/`](ui-context-menu/README.md) | Add actions to right-click menus without importing a React component | — |
-| [`ui-file-actions/`](ui-file-actions/README.md) | Download and save original files without changing their encoding | — |
 | [`ui-approval/`](ui-approval/README.md) | Presents approval requests and returns user decisions | — |
-| [`ui-account-notifications/`](ui-account-notifications/README.md) | Shows server-authored account notifications beside the account menu | — |
 | [`ui-tool/`](ui-tool/README.md) | Composes Tool call trees and keyed per-Tool views | — |
 | [`ui-workflow-run/`](ui-workflow-run/README.md) | Replays durable workflow runs as nested chat disclosures | — |
 | [`ui-goal/`](ui-goal/README.md) | Presents and manages the current goal | — |
@@ -91,29 +87,32 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-agent-preset/`](ui-agent-preset/README.md) | Selects a session's agent preset and authors preset compositions | — |
 | [`ui-settings/`](ui-settings/README.md) | Hosts the settings interface and its extension areas | — |
 | [`ui-settings-general/`](ui-settings-general/README.md) | Provides the general settings section | — |
+| [`ui-settings-account/`](ui-settings-account/README.md) | Account settings for DeepSeek sign-in, Platform sign-out, and billing links | `ctx.accountUi`, `ctx.accountSignIn` |
+| [`ui-account-notifications/`](ui-account-notifications/README.md) | Displays server-authored account notifications above the account menu and refreshes localized content | — |
 | [`ui-settings-models/`](ui-settings-models/README.md) | Provides model-provider configuration and DeepSeek onboarding | — |
 | [`ui-settings-shell/`](ui-settings-shell/README.md) | Provides the shell settings page on the Plugins page | — |
 | [`ui-settings-agent-loop/`](ui-settings-agent-loop/README.md) | Provides the agent-loop settings page on the Plugins page | — |
 | [`ui-settings-session-log/`](ui-settings-session-log/README.md) | Controls API Session-log upload in General settings | — |
 | [`ui-settings-subagent/`](ui-settings-subagent/README.md) | Provides the Subagent settings page on the Plugins page | — |
 | [`ui-settings-web-search/`](ui-settings-web-search/README.md) | Provides the web search and fetch settings page on the Plugins page | — |
-| [`ui-settings-account/`](ui-settings-account/README.md) | Provides the Desktop Account settings page: DeepSeek login state, browser authorization, and cancellation | — |
 | [`ui-plugin-manager/`](ui-plugin-manager/README.md) | Contributes the sidebar Plugins panel: install, enable, disable, retry, and compose installed packages | — |
 | [`ui-connector-account/`](ui-connector-account/README.md) | Holds the accounts connector plugins register on the Host and shows each bundle's account section, tag, activation prompt, confirmations, and notices on the Plugins page | `ctx.connectorAccounts` |
 | [`ui-entry-customization/`](ui-entry-customization/README.md) | Adds region-local More menus that pin or unpin plugin launchers and start a plugin draft | — |
 | [`ui-plugin-market/`](ui-plugin-market/README.md) | Contributes the Discover tab to the Plugins page: browse market indexes and install their bundles | — |
-| [`ui-plugin-catalog/`](ui-plugin-catalog/README.md) | Contributes the read-only Plugin catalog tab to the Plugins settings section | — |
 | [`ui-deliverables/`](ui-deliverables/README.md) | Produces the changed-files card with its comparison tabs, delivery cards, and clickable final-response file references | — |
+| [`ui-plugin-catalog/`](ui-plugin-catalog/README.md) | Contributes the read-only Plugin catalog tab to the Plugins settings section | — |
+| [`ui-action-cards/`](ui-action-cards/README.md) | Shows the card frame below completed answers, kind bodies and the layer that hides card blocks | — |
 | [`ui-document-studio/`](ui-document-studio/README.md) | Contributes the document studio: a produced-files conversation view tab with host preview and open / show-in-folder / print actions | — |
 | [`ui-video-studio/`](ui-video-studio/README.md) | Contributes the video production board: a conversation view tab that discovers video projects, shows shots, renders, pending tasks, and the CNY ledger, and previews media through the authenticated file route | — |
-| [`ui-action-cards/`](ui-action-cards/README.md) | Shows the card frame below completed answers, kind bodies and the layer that hides card blocks | — |
 | [`ui-creation-recommendations/`](ui-creation-recommendations/README.md) | Shows the personalized page card body with location selection and undo | — |
 | [`ui-plugin-recommendations/`](ui-plugin-recommendations/README.md) | Shows the official plugin card body with catalog text and enabling | — |
 | [`ui-message-feedback/`](ui-message-feedback/README.md) | Provides message ratings and feedback dialogs opened from ratings, `/feedback`, or the Session Header menu | `ctx.feedbackUi` |
 | [`ui-directory-picker-browse/`](ui-directory-picker-browse/README.md) | Provider of the `directory.browser.web` Factory: the in-app Select Workspace Directory dialog | — |
 | [`ui-directory-picker-native/`](ui-directory-picker-native/README.md) | Provider of the `directory.browser.native` Factory: the renderless desktop or Host OS chooser driver | — |
-| [`ui-file-drag/`](ui-file-drag/README.md) | Application-scoped file transfers and localized drag failure feedback | — |
 | [`ui-open-in-app/`](ui-open-in-app/README.md) | Session-header split button opening the workspace directory in an installed application, and the document preview's default-application controls for one file | — |
+| [`ui-context-menu/`](ui-context-menu/README.md) | Typed, plugin-extensible right-click context menus with captured targets | `ctx.contextMenus` |
+| [`ui-file-actions/`](ui-file-actions/README.md) | Original-file download/save and image clipboard actions for Web and Desktop | `ctx.fileActions` |
+| [`ui-file-drag/`](ui-file-drag/README.md) | Application-scoped file drag transfers and localized failure feedback | `ctx.fileDrag` |
 | [`ui-patent-teams/`](ui-patent-teams/README.md) | Restores the PatentTeams monitor to the Web UI: one durable team card and the fixed Teams conversation view | — |
 
 -----
@@ -121,10 +120,10 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference and the two notes that own the cross-package composition decisions, then the host half that serves this page.
+Start with the subsystem references that own cross-package composition, then the host half that serves this page.
 
 - [Client modules subsystem](../../docs/subsystems/client-modules.md) — the web plugin table: `dsh.client` declarations, the boot graph wire, and the bundle route.
-- [Slot system standard](../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md) — the definitive slot model: registration, props shares, and stores.
+- [Web Client Slots subsystem](../../docs/subsystems/slots.md) — the slot model: declarations, cardinality, component inputs, and framework hooks.
 - [Web client architecture reference](../../docs/subsystems/web-client.md) — the loading chain, object layer, and client services.
 - [Host group map](../host/README.md) — the host half that serves this browser half.
 

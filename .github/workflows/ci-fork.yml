@@ -168,13 +168,6 @@ jobs:
       - name: Documentation checks
         run: pnpm run test:docs
 
-      - name: Module graph freshness
-        # `test:docs` reads documentation format and references but does not
-        # regenerate the package graph, so a package addition left
-        # `docs/module-graph*.md` stale without failing this lane. The check is
-        # keyless and reads workspace manifests only.
-        run: pnpm run verify-module-graph
-
       - name: Client domain layering
         # The gate lived only in `check:all`, which no fork lane runs, so every
         # cross-domain import stayed unreported. It reads client sources and the

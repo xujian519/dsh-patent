@@ -71,4 +71,4 @@ The two runs are indistinguishable at this case's sample spread (stream `TaskDur
 ## Related
 
 - [Client Conversation business-node assembly](../../../../packages/client/ui-conversation/README.md) — the package README's description of View selection and target assembly this change revises.
-- [Client Conversation assembly decision](2026-08-09-client-conversation-node-assembly.md) — the engine this claim lifetime belongs to.
+- [Client Conversation assembly decision](../../archived/architecture/2026-08-09-client-conversation-node-assembly.md) — the engine this claim lifetime belongs to.

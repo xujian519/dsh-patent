@@ -29,7 +29,7 @@ Three sources, in order of authority:
 
 ### Application-level view slot
 
-The GUI has one view ring, the session-scoped `'conversation.view'`; `workspace.*` RPC is a data interface, not a UI slot. The workbench needs a new application-level slot (provisional `app.view`, workspace scope) plus a navigation entry, designed under the [slot system standard](../../implemented/architecture/2026-07-22-slot-type-chain-implementation.md). The slot row and its owner entry are a cross-package SlotMap change and are reviewed before implementation.
+The GUI has one view ring, the session-scoped `'conversation.view'`; `workspace.*` RPC is a data interface, not a UI slot. The workbench needs a new application-level slot (provisional `app.view`, workspace scope) plus a navigation entry, designed under the [slot system standard](../../archived/architecture/2026-07-22-slot-type-chain-implementation.md). The slot row and its owner entry are a cross-package SlotMap change and are reviewed before implementation.
 
 ### Agent-mediated revision
 

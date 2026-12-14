@@ -28,18 +28,18 @@ kind: "package-group"
 |---|---|---|
 | [`web/`](web/README.zh.md) | 启动浏览器外壳 | — |
 | [`modules/`](modules/README.zh.md) | 加载浏览器侧客户端模块 | `ctx.clientModules` / `ctx.modules` |
-| [`config/`](config/README.zh.md) | 声明浏览器插件读取其 Host 侧实时配置所用的类型 | `ctx.config` |
+| [`config/`](config/README.zh.md) | 浏览器插件读取实时同步的宿主配置所用类型 | `ctx.config` |
 | [`connection/`](connection/README.zh.md) | 维护浏览器与宿主之间的 RPC 通信与事件投递 | `ctx.connection` |
-| [`remote-connection/`](remote-connection/README.zh.md) | 通过二维码登录、凭据链接与所有者批准的配对，把另一个浏览器登录到同一 Host | `ctx.remoteConnection` |
+| [`remote-connection/`](remote-connection/README.zh.md) | 二维码登录、私密登录链接和 owner 审批的浏览器配对 | `ctx.remoteConnection` |
+| [`product-analytics/`](product-analytics/README.zh.md) | 桌面端产品事件采集与带认证的宿主上报 | `ctx.productAnalytics` |
+| [`script-realm/`](script-realm/README.zh.md) | 具名脚本环境提供方注册表，用于创建由调用方持有的 Realm 实例 | `ctx.scriptRealms` |
+| [`script-realm-iframe/`](script-realm-iframe/README.zh.md) | 可选同源 iframe 脚本环境提供方 | 注册到 `ctx.scriptRealms` |
 | [`file-upload/`](file-upload/README.zh.md) | 在页面线程之外发送原始 Blob 与字节流请求体 | `ctx.fileUpload` |
 | [`shortcuts/`](shortcuts/README.zh.md) | 注册应用键盘命令 | `ctx.shortcuts` |
 | [`ui-shortcuts/`](ui-shortcuts/README.zh.md) | 展示快捷键速查 | — |
 | [`store/`](store/README.zh.md) | 提供不依赖 React 的 observable 与快照存储原语 | — |
 | [`hmr/`](hmr/README.zh.md) | 在开发期间刷新客户端插件 | — |
-| [`script-realm/`](script-realm/README.zh.md) | 注册可选的脚本环境提供方，并创建调用方自有的 Realm 实例 | `ctx.scriptRealms` |
-| [`script-realm-iframe/`](script-realm-iframe/README.zh.md) | 通过 Realm 注册表提供可选的同源 iframe 脚本环境 | — |
 | [`locale/`](locale/README.zh.md) | 提供本地化偏好与消息词典 | `ctx.locale` |
-| [`product-analytics/`](product-analytics/README.zh.md) | 经 Host 的 OTLP 导出器上报选定的桌面端产品事件 | `ctx.productAnalytics` |
 | [`test-runtime/`](../test-support/client-runtime/README.zh.md) | 为客户端功能包提供共享的仓库测试支持 | — |
 | [`ui-react/`](ui-react/README.zh.md) | 向浏览器模块表提供 React、React DOM 和 TanStack Virtual | — |
 | [`ui-renderer/`](ui-renderer/README.zh.md) | 将 slot 数据绑定到 React，并挂载组装完成的应用 | `ctx.uiRenderer` |
@@ -54,22 +54,18 @@ kind: "package-group"
 | [`ui-responsive/`](ui-responsive/README.zh.md) | 以 `useMediaQuery` 与 `useMobile` 向每个 Slot 组件提供页面的媒体查询结果和设备类别 | — |
 | [`ui-dockkit/`](ui-dockkit/README.zh.md) | 提供停靠布局操作与 React 组件 | — |
 | [`ui-sidebar/`](ui-sidebar/README.zh.md) | 展示工作区与会话导航 | — |
+| [`ui-sidebar-right/`](ui-sidebar-right/README.zh.md) | 管理右侧 Sidebar 及其 tab 类型 | `ctx.sidebarRight`, `ctx.sidebarRightTabs` |
+| [`ui-sidebar-documentpreview/`](ui-sidebar-documentpreview/README.zh.md) | 在右侧 Sidebar 的 tab 中显示文档 | `ctx.documentPreviews` |
 | [`ui-sidebar-browser/`](ui-sidebar-browser/README.zh.md) | 在右侧 Sidebar tab 中浏览 sandboxed HTTP(S) 页面，包括 loopback 服务 | — |
 | [`resources/`](resources/README.zh.md) | 统一资源模型：`useResource` 会话标准钩子背后的协议提供方 | `ctx.resources` |
 | [`ui-sidebar-files/`](ui-sidebar-files/README.zh.md) | 工作区文件页，以及停靠与浮动文件预览旁每个分栏一棵的工作区目录树 | — |
-| [`ui-sidebar-documentpreview/`](ui-sidebar-documentpreview/README.zh.md) | 在右侧 Sidebar 按 `text` tab 类型预览可读文件 | `ctx.documentPreviews` |
-| [`ui-sidebar-terminal/`](ui-sidebar-terminal/README.zh.md) | 右侧 Sidebar 的交互式 shell tab 类型，并支持恢复保留的宿主终端 | — |
-| [`ui-sidebar-right/`](ui-sidebar-right/README.zh.md) | 承载右侧 Sidebar：每会话一块停靠面，架在停靠套件与 tab 类型注册表之上 | `ctx.sidebarRight` / `ctx.sidebarRightTabs` |
-| [`ui-dockkit/`](ui-dockkit/README.zh.md) | 提供停靠布局引擎——由可逆操作组成的标签格分裂树——以及渲染并驱动它的组件 | — |
+| [`ui-sidebar-terminal/`](ui-sidebar-terminal/README.zh.md) | 右侧栏中的交互式 shell 标签页 | — |
 | [`ui-brand-official/`](ui-brand-official/README.zh.md) | 用官方名称与标记填充通用浏览器品牌 slot | — |
-| [`ui-brand-patent/`](ui-brand-patent/README.zh.md) | 用 DSH Patent 名称与标记填充侧栏与首屏品牌 slot | — |
 | [`ui-workspace/`](ui-workspace/README.zh.md) | 提供工作区选择与创建界面 | — |
+| [`ui-brand-patent/`](ui-brand-patent/README.zh.md) | 用 DSH Patent 名称与标记填充侧栏与首屏品牌 slot | — |
 | [`ui-conversation/`](ui-conversation/README.zh.md) | 展示当前对话及其输入界面 | — |
 | [`ui-chat/`](ui-chat/README.zh.md) | 投影并渲染 Chat 对话 target | — |
-| [`ui-context-menu/`](ui-context-menu/README.zh.md) | 无需导入 React 组件即可向右键菜单添加操作 | — |
-| [`ui-file-actions/`](ui-file-actions/README.zh.md) | 下载和另存原始文件时保持编码不变 | — |
 | [`ui-approval/`](ui-approval/README.zh.md) | 展示批准请求并返回用户决策 | — |
-| [`ui-account-notifications/`](ui-account-notifications/README.zh.md) | 在账号菜单旁展示服务端撰写的账号通知 | — |
 | [`ui-tool/`](ui-tool/README.zh.md) | 编排工具调用树与按工具键控的视图 | — |
 | [`ui-workflow-run/`](ui-workflow-run/README.zh.md) | 把持久工作流运行回放为嵌套对话折叠项 | — |
 | [`ui-goal/`](ui-goal/README.zh.md) | 展示与管理当前目标 | — |
@@ -91,29 +87,32 @@ kind: "package-group"
 | [`ui-agent-preset/`](ui-agent-preset/README.zh.md) | 选择会话的 agent 预设并编写预设组合 | — |
 | [`ui-settings/`](ui-settings/README.zh.md) | 承载设置界面及其扩展区域 | — |
 | [`ui-settings-general/`](ui-settings-general/README.zh.md) | 提供常规设置分区 | — |
+| [`ui-settings-account/`](ui-settings-account/README.zh.md) | 账号设置页：DeepSeek 登录、Platform 退出与计费入口 | `ctx.accountUi`, `ctx.accountSignIn` |
+| [`ui-account-notifications/`](ui-account-notifications/README.zh.md) | 在账号菜单上方展示服务端下发的账号通知并刷新本地化内容 | — |
 | [`ui-settings-models/`](ui-settings-models/README.zh.md) | 提供模型提供方配置与 DeepSeek 引导 | — |
 | [`ui-settings-shell/`](ui-settings-shell/README.zh.md) | 在插件页提供终端设置页 | — |
 | [`ui-settings-agent-loop/`](ui-settings-agent-loop/README.zh.md) | 在插件页提供 Agent 循环设置页 | — |
 | [`ui-settings-session-log/`](ui-settings-session-log/README.zh.md) | 在通用设置中控制随 API 上传会话日志 | — |
 | [`ui-settings-subagent/`](ui-settings-subagent/README.zh.md) | 在插件页提供子智能体设置页 | — |
 | [`ui-settings-web-search/`](ui-settings-web-search/README.zh.md) | 在插件页提供网页搜索与获取设置页 | — |
-| [`ui-settings-account/`](ui-settings-account/README.zh.md) | 提供 Desktop 账号设置页：DeepSeek 登录状态、浏览器授权与取消 | — |
 | [`ui-plugin-manager/`](ui-plugin-manager/README.zh.md) | 贡献侧栏的“插件”面板：安装、启用、停用、重试与组合已安装的包 | — |
 | [`ui-connector-account/`](ui-connector-account/README.zh.md) | 保存连接器插件在 Host 上注册的账号，并在插件页显示每个插件包的账号区块、标签、开启引导、确认和提示 | `ctx.connectorAccounts` |
 | [`ui-entry-customization/`](ui-entry-customization/README.zh.md) | 添加分区域的“更多”菜单，固定或收起插件入口，并开始创建插件的草稿 | — |
 | [`ui-plugin-market/`](ui-plugin-market/README.zh.md) | 为“插件”页面贡献“发现”标签页：浏览市场索引并安装其中的组合包 | — |
-| [`ui-plugin-catalog/`](ui-plugin-catalog/README.zh.md) | 向「插件」设置分区贡献只读的插件目录标签页 | — |
 | [`ui-deliverables/`](ui-deliverables/README.zh.md) | 生成改动文件卡片及其对比 tab、交付文件卡片与可点击的最终响应文件引用 | — |
+| [`ui-plugin-catalog/`](ui-plugin-catalog/README.zh.md) | 向「插件」设置分区贡献只读的插件目录标签页 | — |
+| [`ui-action-cards/`](ui-action-cards/README.zh.md) | 展示已完成回答下方的卡片框架、种类正文，以及隐藏卡片代码块的层 | — |
 | [`ui-document-studio/`](ui-document-studio/README.zh.md) | 贡献文档工作台：列出已交付文件的对话视图标签页，含宿主预览与打开／在文件夹中显示／打印动作 | — |
 | [`ui-video-studio/`](ui-video-studio/README.zh.md) | 贡献视频制作看板：发现视频项目的对话视图标签页，展示分镜、成片、进行中任务与人民币账本，并经已鉴权文件路由预览媒体 | — |
-| [`ui-action-cards/`](ui-action-cards/README.zh.md) | 展示已完成回答下方的卡片框架、种类正文，以及隐藏卡片代码块的层 | — |
 | [`ui-creation-recommendations/`](ui-creation-recommendations/README.zh.md) | 展示个性化页面卡片正文、位置选择和撤销 | — |
 | [`ui-plugin-recommendations/`](ui-plugin-recommendations/README.zh.md) | 展示官方插件卡片正文：目录文本与启用 | — |
 | [`ui-message-feedback/`](ui-message-feedback/README.zh.md) | 提供消息赞踩，以及从赞踩、`/feedback` 或会话标题栏菜单打开的反馈弹窗 | `ctx.feedbackUi` |
 | [`ui-directory-picker-browse/`](ui-directory-picker-browse/README.zh.md) | `directory.browser.web` Factory 的提供者：应用内「选择工作区目录」对话框 | — |
 | [`ui-directory-picker-native/`](ui-directory-picker-native/README.zh.md) | `directory.browser.native` Factory 的提供者：无渲染的桌面或 Host OS 选择器驱动器 | — |
-| [`ui-file-drag/`](ui-file-drag/README.zh.md) | 应用级文件传输，并为拖拽失败提供本地化提示 | — |
 | [`ui-open-in-app/`](ui-open-in-app/README.zh.md) | 在已安装应用中打开工作区目录的会话标题栏拆分按钮，以及文档预览里用默认应用打开单个文件的控件 | — |
+| [`ui-context-menu/`](ui-context-menu/README.zh.md) | 带捕获目标的类型化、可由插件扩展的右键上下文菜单 | `ctx.contextMenus` |
+| [`ui-file-actions/`](ui-file-actions/README.zh.md) | Web 与 Desktop 的原始文件下载/另存及图片剪贴板操作 | `ctx.fileActions` |
+| [`ui-file-drag/`](ui-file-drag/README.zh.md) | 应用作用域内的文件拖放传递与本地化失败反馈 | `ctx.fileDrag` |
 | [`ui-patent-teams/`](ui-patent-teams/README.zh.md) | 把 PatentTeams 监视面带回 Web UI：一张持久团队卡片与固定的「团队」会话视图 | — |
 
 -----
@@ -121,10 +120,10 @@ kind: "package-group"
 <a id="related-documentation"></a>
 ## 相关文档
 
-先从子系统参考与两份拥有跨包组合决策的 Agent Note 读起，再看服务于本页的宿主半侧。
+先从负责跨包组合的子系统参考读起，再看服务于本页的宿主半侧。
 
 - [客户端模块子系统](../../docs/subsystems/client-modules.zh.md)——web 插件表：`dsh.client` 声明、启动图协议与 bundle 路由。
-- [slot 系统标准](../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)——权威 slot 模型：注册、props 份额与存储。
+- [Web Client Slots 子系统](../../docs/subsystems/slots.zh.md)——slot 模型：声明、cardinality（基数）、组件输入与框架钩子。
 - [web 客户端架构 reference](../../docs/subsystems/web-client.zh.md)——加载链、对象层与客户端服务。
 - [宿主组地图](../host/README.zh.md)——服务于本浏览器半侧的宿主半侧。
 

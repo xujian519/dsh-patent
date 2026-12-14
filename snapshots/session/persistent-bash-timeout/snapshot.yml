@@ -6,6 +6,7 @@ recording: live
 header:
   class: persistent-bash-timeout
   pin: true
+  systemPromptSource: persistent-pwsh-tool-turn
 platform: posix
 input:
   task: |

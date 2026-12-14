@@ -6,6 +6,7 @@ recording: live
 header:
   class: patent-jobs
   pin: true
+  toolSchemasSource: patent-oa-response
   systemPromptSource: text-turn
 input:
   task: |

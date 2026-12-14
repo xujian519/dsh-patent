@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-已安装的 provider 优先从 release 应用解析辅助应用，不存在时改用开发变体。`prepareNativeExecutable` 按变体名各读一次回执，两者都缺失时才报告目录缺失，因此源码检出已在使用的[开发版 bundle 身份](2026-10-29-cua-dev-signing-identity.zh.md)同样服务于本地打包的应用。载荷同时含两者时以 release 为准。
+已安装的 provider 优先从 release 应用解析辅助应用，不存在时改用开发变体。`prepareNativeExecutable` 按变体名各读一次回执，两者都缺失时才报告目录缺失，因此源码检出已在使用的[开发版 bundle 身份](../../archived/architecture/2026-10-29-cua-dev-signing-identity.md)同样服务于本地打包的应用。载荷同时含两者时以 release 为准。
 
 `apps/desktop/scripts/prepare-cua-helper.ts` 在 `package-target.ts` 中位于构建之后、`pack()` 之前，因为 provider manifest 的 `files` 字段在打包阶段决定 tarball 内容。它跳过非 macOS 目标以及 CLI 不依赖 `@deepseek-ai/dsh-cua-bundle` 的源码，复用已有回执，正式构建通过 `scripts/cua-helper/package.ts` 与 `stage.ts` 暂存公证产物，`--unsigned` 则直接把开发变体编译进 `native/bin/darwin-<arch>`。正式构建若无暂存的辅助应用就已到打包阶段，会带着两种补齐方式失败，而不是发布一个无法启用 Computer Use 的应用。
 

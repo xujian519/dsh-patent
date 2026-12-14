@@ -67,5 +67,5 @@ Ship an independent tool `generate_structure_figure` in `@deepseek-ai/dsh-patent
 
 ## Related
 
-- [Capability seams](2026-06-13-capability-seams.md) — the seam vocabulary (service definition / provider / consumer) this note follows.
+- [Capability seams](../../archived/architecture/2026-06-13-capability-seams.md) — the seam vocabulary (service definition / provider / consumer) this note follows.
 - `src/figure/graphviz-renderer.ts` — the contract `freecad-renderer.ts` mirrors (discovery, probe, outcome shape, SIGTERM→SIGKILL grace).

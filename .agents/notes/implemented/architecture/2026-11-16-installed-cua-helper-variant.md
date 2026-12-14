@@ -10,7 +10,7 @@ A Desktop package built on a machine without Apple Developer credentials is sign
 
 ## Decision
 
-An installed provider resolves its helper from the release application when one exists, and from the development variant otherwise. `prepareNativeExecutable` reads the receipt once per variant name and reports the missing directory only when both are absent, so the [development bundle identity](2026-10-29-cua-dev-signing-identity.md) that source checkouts already use also serves locally packaged applications. Release takes precedence wherever a payload carries both.
+An installed provider resolves its helper from the release application when one exists, and from the development variant otherwise. `prepareNativeExecutable` reads the receipt once per variant name and reports the missing directory only when both are absent, so the [development bundle identity](../../archived/architecture/2026-10-29-cua-dev-signing-identity.md) that source checkouts already use also serves locally packaged applications. Release takes precedence wherever a payload carries both.
 
 `apps/desktop/scripts/prepare-cua-helper.ts` runs in `package-target.ts` after the build and before `pack()`, because the provider manifest’s `files` field decides the tarball contents during packing. It skips non-macOS targets and sources whose CLI does not depend on `@deepseek-ai/dsh-cua-bundle`, reuses an existing receipt, stages the notarized artifact through `scripts/cua-helper/package.ts` and `stage.ts` for a release build, and compiles the development variant directly into `native/bin/darwin-<arch>` for `--unsigned`. A release build that reaches packing without a staged helper fails with the two ways to supply one, instead of publishing an application that cannot activate Computer Use.
 

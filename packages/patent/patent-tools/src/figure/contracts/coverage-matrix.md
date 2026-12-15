@@ -152,6 +152,7 @@
 | `sections.outline` | `PDIR-S payload.cross_section.outline` | `preserve` | `preserve` | 顶层轮廓点列 |
 | `sections.parts` | `PDIR-S payload.cross_section.parts` | `input` | `preserve` | 零件顺序是材料区域匹配顺序 |
 | `sections.parts[].label` | `PDIR-S component.name` | `preserve` | `n/a` | 零件名 |
+| `sections.parts[].part_group` | `PDIR-S payload.cross_section.parts[].partGroup` | `preserve` | `n/a` | 同一零件的多个轮廓共用分组标识 |
 | `sections.parts[].outline` | `PDIR-S payload.cross_section.parts[].outline` | `preserve` | `preserve` | 手写闭合轮廓 |
 | `sections.parts[].anchor` | `PDIR-S payload.cross_section.parts[].anchor` | `preserve` | `n/a` | 材料区域匹配点 |
 | `sections.parts[].holes` | `PDIR-S payload.cross_section.parts[].holes` | `preserve` | `preserve` | 模型切出的孔环 |

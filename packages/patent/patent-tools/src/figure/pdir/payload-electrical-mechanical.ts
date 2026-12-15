@@ -99,6 +99,7 @@ export type SectionHatch =
 /** 一个被剖切轮廓；`componentId` 指向案件级零件。 */
 export type SectionPartPayload = {
   readonly componentId: ComponentId
+  readonly partGroup?: string
   readonly outline?: readonly SectionPoint[]
   readonly anchor?: SectionPoint
   readonly holes?: readonly (readonly SectionPoint[])[]
@@ -357,6 +358,7 @@ export const SECTION_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
             required: ['componentId', 'hatch'],
             properties: {
               componentId: { type: 'string', minLength: 1 },
+              partGroup: { type: 'string', minLength: 1 },
               outline: POLYGON_SCHEMA,
               anchor: POINT_SCHEMA,
               holes: { type: 'array', items: POLYGON_SCHEMA },

@@ -5433,7 +5433,7 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
             },
             "parts": {
               "type": "array",
-              "description": "被剖切零件轮廓（同一零件的多个轮廓各给一段）",
+              "description": "被剖切零件轮廓（同一零件的多个轮廓各给一段，并用相同的 part_group 标识为同一零件）",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -5441,6 +5441,10 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                   "label": {
                     "type": "string",
                     "description": "图面标号（阿拉伯数字，如 12）：落在轮廓包围盒右上角之外，自轮廓重心引细实线相连；非标号文本不落图并返回提示——部件名请写入标号表，同一零件的多个轮廓用 labels 指定唯一落点"
+                  },
+                  "part_group": {
+                    "type": "string",
+                    "description": "同一零件的多个轮廓共用的分组标识（非空字符串，如 \"part-1\"）：同组轮廓与孔环共用剖面线分组，渲染复核不比较组内剖面线碰撞或叠压；不同零件即使剖面线参数相同也不要共用。省略时每个 parts 项各自成组"
                   },
                   "outline": {
                     "type": "array",

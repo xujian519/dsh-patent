@@ -8,8 +8,7 @@
  * {@link recordCheckedSvg} 记进工具结果的 `checkedSvgs`。复核位置由调用方决定：
  * 必须在落版之后、文字转路径之前——落版改写坐标与画布，转路径后图面已无 `<text>`。
  * 调用方给出源图标号净距时，门禁按容差判定 `label-gap`；未给出时只把量测值放进报告。
- * 调用方给出源图到纸面的 `pageScale` 时，门禁另按源图净距量测报告纸面值；
- * 这一项只报告，M3 之前不参与阻断。
+ * 纸面净距由拼版（`submission-sheet`）按各版式自己的 `pageScale` 换算并判定。
  * @module @deepseek-ai/dsh-patent-tools/figure/render-check-gate
  */
 
@@ -18,8 +17,6 @@ import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { FigureCheckStatus } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import { checkFigureRendering, renderCheckReport, type RenderCheckReport } from './render-check.ts'
-import { paperLabelGapMeasurements } from './submission-sheet.ts'
-import type { PaperLabelGap } from './submission-sheet.ts'
 import { SvgAnnotateError } from './svg-annotate.ts'
 
 /** 门禁参数：交付文件、净距档位、是否阻断与报告归属。 */
@@ -39,11 +36,6 @@ type RenderCheckGateArgs = {
   labelGapToleranceMm?: number
   /** 命中阻断级发现时是否抛错（Config.figureFailOnRenderFindings）。 */
   failOnFindings: boolean
-  /**
-   * 源图到纸面的落版缩放比。给出时结果附 `paperLabelGaps`（源图净距 × 该值）。
-   * 复核已落版的页时量测本身就是纸面值，不要再传。
-   */
-  pageScale?: number
   /**
    * 版面利用率下限（0–1，Config.figureMinSheetFillRatio）；缺省或 0 不判。
    * 命中只产出提示级发现，不参与 `failOnFindings` 的阻断判定。
@@ -70,12 +62,7 @@ export type RenderCheckGateResult = {
   readonly status: FigureCheckStatus | undefined
   /** 落版 SVG（文字转路径之前）的 SHA-256；图面未完成复核时为 undefined。 */
   readonly checkedSvgSha256: string | undefined
-  /** 源图净距按 `pageScale` 换算的纸面值；未给比例或未完成复核时缺省。 */
-  readonly paperLabelGaps?: readonly PaperLabelGap[]
 }
-
-export { paperLabelGapMeasurements } from './submission-sheet.ts'
-export type { PaperLabelGap } from './submission-sheet.ts'
 
 /**
  * 一张完成复核的落版 SVG 的哈希记录。
@@ -112,11 +99,9 @@ export function recordCheckedSvg(
  * 输入安全检查被拒时同样只记警告——写入路径已过同一检查，这里拒掉说明复核本身
  * 无法量测，而不是图面有缺陷。给出源图标号净距 `labelGapMm` 时按
  * `labelGapToleranceMm`（缺省 0.2 毫米）判定 `label-gap`；未给出时只量测不判定。
- * 给出 `pageScale` 时另按源图量测报告纸面净距，只报告、不参与 `failOnFindings`
- * 的阻断判定。
  * @param args - 门禁参数。
- * @returns 复核报告、四态结论、落版 SVG 哈希与可选的纸面净距；未完成复核时前三项为 undefined。
- * @throws PatentToolError 已开启 strict 且四态结论为 `failed` 时。
+ * @returns 复核报告、四态结论与落版 SVG 哈希；未完成复核时三项均为 undefined。
+ * @throws PatentToolError 已开启 strict 且四态结论为 `failed` 或 `not_assessed` 时。
  */
 export async function gateRenderedSvg(args: RenderCheckGateArgs): Promise<RenderCheckGateResult> {
   const where = args.label === undefined ? args.path : `${args.label}${args.path}`
@@ -163,14 +148,10 @@ export async function gateRenderedSvg(args: RenderCheckGateArgs): Promise<Render
       { tool: args.tool },
     )
   }
-  const paperLabelGaps = args.pageScale !== undefined && Number.isFinite(args.pageScale) && args.pageScale > 0
-    ? paperLabelGapMeasurements(report.labelGaps, args.pageScale)
-    : undefined
   return {
     report,
     status,
     // 未评估不等于已复核：没有结论时不能记录一个「已检查」的摘要。
     checkedSvgSha256: status === 'not_assessed' ? undefined : sha256Hex(svg),
-    ...(paperLabelGaps === undefined ? {} : { paperLabelGaps }),
   }
 }

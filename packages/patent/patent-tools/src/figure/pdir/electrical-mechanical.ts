@@ -400,6 +400,7 @@ function readHatch(value: unknown, subject: string): SectionHatch {
 /** 归一后的剖切零件。 */
 type SectionPartInput = {
   readonly label?: string
+  readonly partGroup?: string
   readonly outline?: readonly SectionPoint[]
   readonly anchor?: SectionPoint
   readonly holes?: readonly (readonly SectionPoint[])[]
@@ -432,8 +433,13 @@ function readSectionPart(value: unknown, index: number): SectionPartInput {
     })
   const anchor = optionalPoint(part.anchor, SECTION_TYPE, `${subject}的锚点`)
   const strokeWidthMm = optionalPositiveNumber(part, 'stroke_width_mm', SECTION_TYPE)
+  const partGroup = optionalString(part, 'part_group', SECTION_TYPE)
+  if (partGroup !== undefined && partGroup.trim() === '') {
+    throw new PdirCompileError('invalid-input', `${SECTION_TYPE} 的${subject} part_group 不能为空字符串`)
+  }
   return {
     ...(part.label === undefined ? {} : { label: requireString(part, 'label', SECTION_TYPE) }),
+    ...(partGroup === undefined ? {} : { partGroup }),
     ...(part.outline === undefined ? {} : { outline: readPolygon(part.outline, `${subject}的轮廓`) }),
     ...(anchor === undefined ? {} : { anchor }),
     ...(holes === undefined ? {} : { holes }),
@@ -588,6 +594,7 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
       ...(outline === undefined ? {} : { outline }),
       parts: parts.map((part, index): SectionPartPayload => ({
         componentId: ids[index] as ComponentId,
+        ...(part.partGroup === undefined ? {} : { partGroup: part.partGroup }),
         ...(part.outline === undefined ? {} : { outline: part.outline }),
         ...(part.anchor === undefined ? {} : { anchor: part.anchor }),
         ...(part.holes === undefined ? {} : { holes: part.holes }),
@@ -652,6 +659,7 @@ function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
     const component = requireComponent(components, part.componentId, SECTION_TYPE)
     return {
       ...(component.name === '' ? {} : { label: component.name }),
+      ...(part.partGroup === undefined ? {} : { part_group: part.partGroup }),
       ...(part.outline === undefined ? {} : { outline: polygonJson(part.outline) }),
       ...(part.anchor === undefined ? {} : { anchor: pointJson(part.anchor) }),
       ...(part.holes === undefined ? {} : { holes: part.holes.map(polygonJson) }),

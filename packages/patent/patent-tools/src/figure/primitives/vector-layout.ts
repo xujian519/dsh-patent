@@ -27,6 +27,8 @@ export type LayoutElementMeta = {
   readonly owner?: LayoutOwnerKey
   /** PDIR-G 图元角色；缺省时渲染器按形状推断。 */
   readonly role?: Geometry['role']
+  /** 同一零件轮廓分组号；供 PDIR 路径写出 `data-dsh-hatch-group`（剖视布局填写）。 */
+  readonly hatchGroup?: number
   /** 体例档位；缺省时按角色取向量图型默认档位。 */
   readonly stylePointer?: string
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { APPEARANCE_VIEW_NAMES, buildAppearanceViewSheet } from '../src/figure/appearance-view-sheet.ts'
 import type { AppearanceSheetInput, AppearanceSheetResult, AppearanceView, AppearanceViewName } from '../src/figure/appearance-view-sheet.ts'
 import { VectorFigureError, vectorFigureSvg } from '../src/figure/vector-figure.ts'
@@ -9,21 +9,6 @@ import type { VectorFigureErrorCode } from '../src/figure/vector-figure.ts'
  * 统一比例、视图名标注、extras 落位与全部校验分支。
  * 图面文本与变换都由模块自身生成，故测试直接解析这些元素核对落版坐标。
  */
-
-/** 抛出的错误构造参数：本模块的校验契约是错误码，而接缝实例不保留 code，故在构造处记录。 */
-const mockRaisedErrors: { code: string; message: string }[] = []
-
-vi.mock('../src/figure/primitives/vector-figure.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/figure/primitives/vector-figure.ts')>()
-  /** 记录构造参数后委托接缝实现。 */
-  class RecordingVectorFigureError extends actual.VectorFigureError {
-    constructor(code: VectorFigureErrorCode, message: string) {
-      mockRaisedErrors.push({ code, message })
-      super(code, message)
-    }
-  }
-  return { ...actual, VectorFigureError: RecordingVectorFigureError }
-})
 
 /** 所有基本视图共用的片段（40mm × 20mm，原点在左上）。 */
 const BODY = '<rect x="0" y="0" width="40" height="20"/>'
@@ -78,7 +63,6 @@ function uniformScale(sheet: AppearanceSheetResult): number {
 
 /** 断言调用抛出指定错误码的 VectorFigureError。 */
 function expectError(input: AppearanceSheetInput, code: VectorFigureErrorCode): void {
-  mockRaisedErrors.length = 0
   let thrown: unknown
   try {
     buildAppearanceViewSheet(input)
@@ -86,8 +70,7 @@ function expectError(input: AppearanceSheetInput, code: VectorFigureErrorCode): 
     thrown = error
   }
   expect(thrown).toBeInstanceOf(VectorFigureError)
-  expect(mockRaisedErrors).toHaveLength(1)
-  expect(mockRaisedErrors[0]!.code).toBe(code)
+  expect((thrown as VectorFigureError).code).toBe(code)
 }
 
 describe('buildAppearanceViewSheet 六面正投影排布', () => {

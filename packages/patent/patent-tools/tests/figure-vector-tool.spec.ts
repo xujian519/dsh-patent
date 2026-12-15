@@ -382,7 +382,9 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
       const svg = readFileSync(join(outDir, 'fig1.svg'), 'utf8')
       expect(svg).toContain('font-size="5"')
       // 中心线：至少 3 个「点」（≤1 毫米）与 2 个长划，且带 0.25 线宽。
-      const thin = [...svg.matchAll(/<line x1="(-?[\d.]+)" y1="(-?[\d.]+)" x2="(-?[\d.]+)" y2="(-?[\d.]+)" stroke-width="0\.25"\/>/g)]
+      const thin = [...svg.matchAll(new RegExp(
+        '<line x1="(-?[\\d.]+)" y1="(-?[\\d.]+)" x2="(-?[\\d.]+)" y2="(-?[\\d.]+)"'
+        + ' stroke-width="0\\.25"(?: data-dsh-role="centerline")?/>', 'g'))]
       expect(thin.length).toBeGreaterThan(4)
       const payload = result.value as { warnings: string[]; absolutePath: string }
       // 引线标号已由输入给出，引用渲染复核通过：只有水平引线的提示级 leader-angle，不该有阻断级发现。

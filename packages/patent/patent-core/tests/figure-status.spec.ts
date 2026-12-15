@@ -57,6 +57,23 @@ describe('aggregateFigureStatus', () => {
     ])).toBe('passed')
   })
 
+  it('优先级 failed > not_assessed > not_applicable > passed：混合检查结果按最高优先档计', () => {
+    expect(aggregateFigureStatus([
+      { check: 'claim-alignment', status: 'failed' },
+      { check: 'figure-numbering', status: 'not_assessed' },
+    ])).toBe('failed')
+    expect(aggregateFigureStatus([
+      { check: 'claim-alignment', status: 'not_assessed' },
+      { check: 'figure-numbering', status: 'not_applicable' },
+    ])).toBe('not_assessed')
+    expect(aggregateFigureStatus([
+      { check: 'claim-alignment', status: 'failed' },
+    ], [finding('advisory')])).toBe('failed')
+    expect(aggregateFigureStatus([
+      passed,
+    ], [finding('blocking'), finding('advisory'), finding('manual')])).toBe('failed')
+  })
+
   it('没有声明任何检查时为未评估，空发现不等于通过', () => {
     expect(aggregateFigureStatus([])).toBe('not_assessed')
   })

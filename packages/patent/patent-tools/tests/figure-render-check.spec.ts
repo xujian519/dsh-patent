@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blockingFindings, checkFigureRendering, clearanceMmForFigure } from '../src/figure/render-check.ts'
+import { blockingFindings, checkFigureRendering, clearanceMmForFigure, renderCheckReport } from '../src/figure/render-check.ts'
+import type { RenderCheckReport } from '../src/figure/render-check.ts'
 import { clearanceMmForDrawingType } from '../src/figure/render-check-findings.ts'
 import { scanSvg } from '../src/figure/render-check-scan.ts'
 import { buildSectionDiagram } from '../src/figure/section-diagram.ts'
@@ -142,6 +143,30 @@ describe('checkFigureRendering 与直绘图型同源', () => {
       parts: [{ outline: [[0, 0], [40, 0], [40, 25], [0, 25]], label: '上盖板组件' }],
     })
     expect(checkFigureRendering(vectorFigureSvg(spec, '剖视图')).findings).toEqual([])
+  })
+
+  it('两个独立零件剖面线参数相同时仍由复核报出碰撞（生成侧按零件分组，不按参数合并）', () => {
+    const spec = buildSectionDiagram({
+      parts: [
+        { outline: [[0, 0], [20, 0], [20, 10], [0, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { outline: [[20, 0], [40, 0], [40, 10], [30, 10], [20, 6]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+      ],
+      paddingMm: 0,
+    })
+    const report = checkFigureRendering(vectorFigureSvg(spec, '剖视图'))
+    expect(report.findings.map(finding => finding.check)).toContain('hatch-orientation-collision')
+  })
+
+  it('显式 partGroup 标记的同一零件多段轮廓不互判剖面线碰撞', () => {
+    const spec = buildSectionDiagram({
+      parts: [
+        { partGroup: 'shell', outline: [[0, 0], [20, 0], [20, 10], [0, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { partGroup: 'shell', outline: [[20, 0], [40, 0], [40, 10], [30, 10], [20, 6]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+      ],
+      paddingMm: 0,
+    })
+    const report = checkFigureRendering(vectorFigureSvg(spec, '剖视图'))
+    expect(report.findings.map(finding => finding.check)).not.toContain('hatch-orientation-collision')
   })
 })
 
@@ -619,6 +644,13 @@ describe('checkFigureRendering 解析边界', () => {
       finding.check === 'not-measured' && finding.message.includes('两两比较上限'))).toBe(true)
   })
 
+  it('缺少 d 的 path 记为未量测，不静默丢弃', () => {
+    const report = checkFigureRendering(svg('<path stroke-width="0.25"/>'))
+    expect(report.findings).toHaveLength(1)
+    expect(report.findings[0]?.check).toBe('not-measured')
+    expect(report.findings[0]?.message).toContain('缺少 d')
+  })
+
   it('非数字数值属性按未声明处理，继承祖先取值', () => {
     const report = checkFigureRendering(svg([
       '<polygon points="0,0 10,0 10,10 0,10" stroke-width="abc"/>',
@@ -978,6 +1010,30 @@ describe('checkFigureRendering 引线与剖面线', () => {
     expect(report.findings.map(finding => finding.check)).not.toContain('leader-over-hatch')
   })
 
+  it('中心线不参与剖面线识别：带角色的竖线被引线穿过不报 leader-over-hatch', () => {
+    const report = checkFigureRendering(svg([
+      '<polygon points="10,10 50,10 50,50 10,50" stroke-width="0.5"/>',
+      '<line x1="20" y1="12" x2="20" y2="48" stroke-width="0.25" data-dsh-role="centerline"/>',
+      '<line x1="30" y1="12" x2="30" y2="48" stroke-width="0.25" data-dsh-role="centerline"/>',
+      '<line x1="40" y1="12" x2="40" y2="48" stroke-width="0.25" data-dsh-role="centerline"/>',
+      leader(12, 30, 48, 30),
+    ].join('\n'), 'width="120mm" height="60mm" viewBox="0 0 120 60"'))
+    expect(report.findings.map(finding => finding.check)).not.toContain('leader-over-hatch')
+  })
+
+  it('祖先 <g> 声明 centerline 角色时其后代线段继承角色，同样不参与剖面线识别', () => {
+    const report = checkFigureRendering(svg([
+      '<polygon points="10,10 50,10 50,50 10,50" stroke-width="0.5"/>',
+      '<g data-dsh-role="centerline">',
+      '<line x1="20" y1="12" x2="20" y2="48" stroke-width="0.25"/>',
+      '<line x1="30" y1="12" x2="30" y2="48" stroke-width="0.25"/>',
+      '<line x1="40" y1="12" x2="40" y2="48" stroke-width="0.25"/>',
+      '</g>',
+      leader(12, 30, 48, 30),
+    ].join('\n'), 'width="120mm" height="60mm" viewBox="0 0 120 60"'))
+    expect(report.findings.map(finding => finding.check)).not.toContain('leader-over-hatch')
+  })
+
   it('没有剖面线时普通邻线仍报 leader-angle', () => {
     const report = checkFigureRendering(svg([
       leader(20, 10, 50, 27.32),
@@ -1291,6 +1347,30 @@ describe('图型净距分档与阻断判定', () => {
       '<text x="60" y="22" text-anchor="middle">条件</text>',
     ].join('\n')))
     expect(blockingFindings(report).map(finding => finding.check)).toContain('text-crossed-by-line')
+  })
+})
+
+describe('renderCheckReport 四态优先级', () => {
+  const base: RenderCheckReport = {
+    textCount: 0,
+    strokeWidthMm: [],
+    orientationDeg: [],
+    labelGaps: [],
+    findings: [],
+  }
+  const notMeasured = { check: 'not-measured' as const, message: '未量测' }
+  const advisory = { check: 'leader-angle' as const, message: '提示', advisory: true }
+  const blocking = { check: 'text-crossed-by-line' as const, message: '阻断' }
+
+  it('无发现为通过；只有提示级仍为通过；提示级与未量测并存为未评估', () => {
+    expect(renderCheckReport(base).status).toBe('passed')
+    expect(renderCheckReport({ ...base, findings: [advisory] }).status).toBe('passed')
+    expect(renderCheckReport({ ...base, findings: [advisory, notMeasured] }).status).toBe('not_assessed')
+  })
+
+  it('阻断级发现优先于未量测与提示级：三种并存仍判失败', () => {
+    expect(renderCheckReport({ ...base, findings: [notMeasured, blocking] }).status).toBe('failed')
+    expect(renderCheckReport({ ...base, findings: [advisory, notMeasured, blocking] }).status).toBe('failed')
   })
 })
 

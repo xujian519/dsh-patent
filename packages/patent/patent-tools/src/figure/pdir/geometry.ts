@@ -169,11 +169,16 @@ function requireGeometry(value: unknown, path: string, seen: Set<string>): Geome
   const viewId = optionalText(value['viewId'], `${path}.viewId`)
   const appearance = value['appearance']
   if (!isRecord(appearance)) throw new PdirGeometryError('shape-invalid', `${path}.appearance 必须是 JSON 对象`)
+  const hatchGroup = value['hatchGroup']
+  if (hatchGroup !== undefined && (typeof hatchGroup !== 'number' || !Number.isInteger(hatchGroup) || hatchGroup < 0)) {
+    throw new PdirGeometryError('shape-invalid', `${path}.hatchGroup 必须是非负整数`)
+  }
   return {
     id,
     owner: requireOwner(value['owner'], `${path}.owner`),
     ...(viewId === undefined ? {} : { viewId: viewId as ViewId }),
     role: requireEnum(value['role'], ROLES, `${path}.role`) as Geometry['role'],
+    ...(hatchGroup === undefined ? {} : { hatchGroup }),
     shape: requireShape(value['shape'], `${path}.shape`),
     appearance: { stylePointer: requireText(appearance['stylePointer'], `${path}.appearance.stylePointer`) },
   }

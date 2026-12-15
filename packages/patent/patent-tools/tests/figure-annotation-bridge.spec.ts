@@ -1574,6 +1574,7 @@ describe('annotation render edges', () => {
           id: 'e2',
           owner: { kind: 'figure', id: FIGURE },
           role: 'decoration',
+          hatchGroup: 0,
           shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 1, yMm: 1 }], closed: false },
           appearance: { stylePointer: '/lineWidthsMm/thin' },
         },
@@ -1603,6 +1604,7 @@ describe('annotation render edges', () => {
     }, renderFigure(), styleFor().style)
     expect(svgText).toContain('<line')
     expect(svgText).toContain('<polyline')
+    expect(svgText).toContain('data-dsh-hatch-group="0"')
     expect(svgText).toContain('<circle')
     expect(svgText).toContain('<path')
     expect(svgText).toContain('<rect width="1" height="1"/>')

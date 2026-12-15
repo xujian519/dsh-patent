@@ -159,6 +159,7 @@ const SECTION_INPUT = {
     parts: [
       {
         label: '1',
+        part_group: 'shell',
         outline: [[1, 1], [9, 1], [9, 9], [1, 9]],
         anchor: [5, 5],
         holes: [[[4, 4], [6, 4], [6, 6], [4, 6]]],
@@ -400,6 +401,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
 
     expect(result.components.map(component => component.name)).toEqual(['1', '2', '3'])
     expect(payload.cross_section.parts[0]?.hatch).toEqual({ angleDeg: 30, spacingMm: 2, direction: 'backward' })
+    expect(payload.cross_section.parts[0]?.partGroup).toBe('shell')
     expect(payload.cross_section.parts[1]?.hatch).toEqual({ angleDeg: 45, spacingMm: 3, direction: 'forward' })
     expect(payload.cross_section.parts[2]?.hatch).toBe('none')
     expect(payload.cross_section.source).toEqual({
@@ -436,6 +438,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     })
     expect(arrayOf(sections.parts)[0]).toMatchObject({
       label: '1',
+      part_group: 'shell',
       anchor: [5, 5],
       holes: [[[4, 4], [6, 4], [6, 6], [4, 6]]],
       hatch_segments: [{ from: [1, 5], to: [9, 5] }],
@@ -565,6 +568,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       [MECHANICAL_SECTION_PLUGIN, {}, 'sections'],
       [MECHANICAL_SECTION_PLUGIN, { sections: { parts: [] } }, '至少需要一个被剖切零件'],
       [MECHANICAL_SECTION_PLUGIN, { sections: { parts: [{ outline: [[0, 0], [1, 1]] }] } }, '至少需要 3 个点'],
+      [MECHANICAL_SECTION_PLUGIN, { sections: { parts: [{ outline: [[0, 0], [10, 0], [10, 10]], part_group: ' ', hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' } }] } }, 'part_group 不能为空'],
       [MECHANICAL_SECTION_PLUGIN, { sections: { parts: [{ outline: [[0, 0], [1, 1], [2, 2]] }], source: { model_path: '/tmp/a.txt', plane: { origin: [0, 0, 0], normal: [1, 0, 0] } } } }, '不是受支持的模型文件'],
       [MECHANICAL_STRUCTURE_PLUGIN, {}, '需要 model_path 或 model_paths'],
       [MECHANICAL_STRUCTURE_PLUGIN, { model_path: '/tmp/a.step', model_paths: ['/tmp/b.step'] }, '只能给一个'],

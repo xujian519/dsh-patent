@@ -135,6 +135,21 @@ describe('buildVectorFigure 剖视图', () => {
     expect(build.warnings.join('')).not.toContain('未指定剖面线')
   })
 
+  it('part_group 让同一零件的多段轮廓共用剖面线分组，空白字符串拒绝', () => {
+    const build = buildVectorFigure('cross_section', {
+      sections: {
+        parts: [
+          { outline: SQUARE, hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' }, part_group: 'shell' },
+          { outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' }, part_group: 'shell' },
+        ],
+      },
+    })
+    expect([...build.spec.body.matchAll(/data-dsh-hatch-group="(\d+)"/g)].map(match => match[1])).toEqual(['0', '0'])
+    expect(() => buildVectorFigure('cross_section', {
+      sections: { parts: [{ outline: SQUARE, part_group: '  ', hatch: 'none' }] },
+    })).toThrow(/part_group 不能为空/)
+  })
+
   it('标号省略引线起点时只画文字，不画引线', () => {
     const sections = { parts: [{ outline: SQUARE, hatch: 'none' as const }] }
     const withLeader = buildVectorFigure('cross_section', {

@@ -9,6 +9,7 @@ import {
   buildAbstractFigure,
   buildFigureSheet,
   judgePaperLabelGaps,
+  paperLabelGapMeasurements,
 } from '../src/figure/submission-sheet.ts'
 
 const CNIPA = officeProfile('cnipa')
@@ -367,5 +368,18 @@ describe('纸面净距下限', () => {
     expect(sheet.layoutArtifact.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(abstract.layoutArtifact.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(sheet.layoutArtifact.sha256).not.toBe(abstract.layoutArtifact.sha256)
+  })
+})
+
+describe('paperLabelGapMeasurements', () => {
+  it('逐条把源图净距乘上落版比例，保持输入顺序', () => {
+    expect(paperLabelGapMeasurements([
+      { text: '1', gapMm: 1 },
+      { text: '10', gapMm: 0.75 },
+    ], 2)).toEqual([
+      { text: '1', sourceMm: 1, pageScale: 2, paperMm: 2 },
+      { text: '10', sourceMm: 0.75, pageScale: 2, paperMm: 1.5 },
+    ])
+    expect(paperLabelGapMeasurements([], 3)).toEqual([])
   })
 })

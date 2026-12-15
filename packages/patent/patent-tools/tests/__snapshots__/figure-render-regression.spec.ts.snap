@@ -157,13 +157,13 @@ exports[`D12 渲染回归快照：矢量直绘图型 > 剖视图：外轮廓、�
 <line x1="54.68" y1="45.425" x2="62.313" y2="37.793" stroke-width="0.25"/>
 <line x1="57.508" y1="45.425" x2="62.312" y2="40.621" stroke-width="0.25"/>
 <line x1="60.337" y1="45.425" x2="62.313" y2="43.449" stroke-width="0.25"/>
-<line x1="38.313" y1="11.425" x2="38.313" y2="19.425" stroke-width="0.25"/>
-<line x1="38.313" y1="21.425" x2="38.313" y2="21.825" stroke-width="0.25"/>
-<line x1="38.313" y1="23.825" x2="38.313" y2="31.825" stroke-width="0.25"/>
-<line x1="38.313" y1="33.825" x2="38.313" y2="34.225" stroke-width="0.25"/>
-<line x1="38.313" y1="36.225" x2="38.313" y2="44.225" stroke-width="0.25"/>
-<line x1="38.313" y1="46.225" x2="38.313" y2="46.625" stroke-width="0.25"/>
-<line x1="38.313" y1="48.625" x2="38.313" y2="55.425" stroke-width="0.25"/>
+<line x1="38.313" y1="11.425" x2="38.313" y2="19.425" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="38.313" y1="21.425" x2="38.313" y2="21.825" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="38.313" y1="23.825" x2="38.313" y2="31.825" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="38.313" y1="33.825" x2="38.313" y2="34.225" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="38.313" y1="36.225" x2="38.313" y2="44.225" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="38.313" y1="46.225" x2="38.313" y2="46.625" stroke-width="0.25" data-dsh-role="centerline"/>
+<line x1="38.313" y1="48.625" x2="38.313" y2="55.425" stroke-width="0.25" data-dsh-role="centerline"/>
 <polyline points="8.313,33.425 8.813,34.925 9.313,31.925 9.813,34.925 10.313,31.925 10.813,34.925 11.313,31.925 11.813,34.925 12.313,33.425" stroke-width="0.25"/>
 <line x1="28.313" y1="33.425" x2="47.621" y2="16.045" stroke-width="0.25" data-dsh-role="leader"/>
 <line x1="55.313" y1="33.425" x2="68.185" y2="16.045" stroke-width="0.25" data-dsh-role="leader"/>

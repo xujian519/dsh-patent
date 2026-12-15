@@ -66,7 +66,7 @@ function coordinates(body: string): number[] {
 
 /**
  * 运行并返回 VectorFigureError 的消息文本，同时把抛错类型钉在接缝类上。
- * 接缝的 VectorFigureError 目前未把构造参数回填到实例的 `code` 字段，错误分支只能按消息区分。
+ * 用例按消息核验具体诊断，`code` 由专项断言覆盖。
  * @param run - 待执行调用。
  * @returns 抛出错误的 message。
  */
@@ -444,6 +444,7 @@ describe('buildSectionDiagram 引线标号、中心线、字号与非剖切轮�
       [0, 8], [10, 10.4], [12.4, 20.4], [22.4, 22.8], [24.8, 25],
     ])
     expect(centerline.every(line => line.y1 === 5 && line.y2 === 5)).toBe(true)
+    expect(centerline.every(line => line.role === 'centerline')).toBe(true)
     expect(spec.widthMm).toBe(25)
     expect(spec.heightMm).toBe(10)
   })
@@ -614,7 +615,7 @@ describe('buildSectionDiagram 剖面线分组标记', () => {
   const groups = (body: string): string[] =>
     [...body.matchAll(/data-dsh-hatch-group="([^"]*)"/g)].map(match => match[1] as string)
 
-  it('同一材料的分段共用一个分组号，不同材料各占一号', () => {
+  it('不同零件即使剖面线参数相同也各占一号：相邻碰撞判据不能被同参数分组跳过', () => {
     const spec = buildSectionDiagram({
       parts: [
         { outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
@@ -622,16 +623,36 @@ describe('buildSectionDiagram 剖面线分组标记', () => {
         { outline: [[40, 0], [50, 0], [50, 10], [40, 10]], hatch: { angleDeg: 75, spacingMm: 4 } },
       ],
     })
+    expect(groups(spec.body)).toEqual(['0', '1', '2'])
+  })
+
+  it('显式 partGroup 让同一零件的多段轮廓共用分组号，不同组仍分开', () => {
+    const spec = buildSectionDiagram({
+      parts: [
+        { partGroup: 'shell', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { partGroup: 'shell', outline: [[10, 0], [20, 0], [20, 10], [10, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+        { partGroup: 'base', outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
+      ],
+    })
     expect(groups(spec.body)).toEqual(['0', '0', '1'])
   })
 
-  it('缺省值与等价显式写法同组：缺省角度/间距/方向按解析后的值比较', () => {
+  it('partGroup 为空白字符串时拒绝', () => {
+    expect(() => buildSectionDiagram({
+      parts: [{ partGroup: ' ', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: { angleDeg: 45 } }],
+    })).toThrow(/part_group 不能为空/)
+  })
+
+  it('同一零件的轮廓与孔环共用一个分组号', () => {
     const spec = buildSectionDiagram({
-      parts: [
-        { outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: {} },
-        { outline: [[20, 0], [30, 0], [30, 10], [20, 10]], hatch: { angleDeg: 45, spacingMm: 3, direction: 'forward' } },
-      ],
+      parts: [{
+        outline: [[0, 0], [20, 0], [20, 20], [0, 20]],
+        holes: [[[5, 5], [15, 5], [15, 15], [5, 15]]],
+        hatch: { angleDeg: 45, spacingMm: 3 },
+        hatchSegments: [],
+      }],
     })
+    expect(spec.body.match(/<polygon /g) ?? []).toHaveLength(2)
     expect(groups(spec.body)).toEqual(['0', '0'])
   })
 
@@ -772,7 +793,7 @@ describe('buildSectionDiagram 线宽（T-07）', () => {
     expect(widths).toEqual(new Set([0.35]))
   })
 
-  it('引线用细线且带 data-dsh-role="leader"，中心线不带该标记', () => {
+  it('引线用细线且带 data-dsh-role="leader"，中心线带 data-dsh-role="centerline"', () => {
     const spec = buildSectionDiagram({
       parts: [{ outline: SQUARE, hatch: 'none' }],
       centerlines: [{ from: [0, 5], to: [25, 5] }],
@@ -782,10 +803,10 @@ describe('buildSectionDiagram 线宽（T-07）', () => {
     const roles = [...spec.body.matchAll(/<line [^>]*data-dsh-role="leader"[^>]*\/>/g)]
     expect(roles).toHaveLength(1)
     expect(roles[0]?.[0]).toContain('stroke-width="0.25"')
-    // 中心线沿用同线宽但不带 role：净距判据只排除引线。
-    const plain = lineElements(spec.body).filter(line => line.role === undefined)
-    expect(plain.every(line => line.width === 0.25)).toBe(true)
-    expect(plain.length).toBeGreaterThan(1)
+    // 中心线与引线同为细线，但角色是 centerline：净距判据只排除引线，剖面线识别排除中心线。
+    const centerline = lineElements(spec.body).filter(line => line.role === 'centerline')
+    expect(centerline.length).toBeGreaterThan(1)
+    expect(centerline.every(line => line.width === 0.25)).toBe(true)
   })
 
   it('低于 0.18 毫米、零、负数与非有限数一律拒绝并指明主体', () => {

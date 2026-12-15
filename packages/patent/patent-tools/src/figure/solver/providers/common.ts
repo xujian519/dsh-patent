@@ -203,10 +203,15 @@ type InheritedMeta = {
 function metaOf(
   primitive: VectorPrimitive,
   inherited: InheritedMeta,
-): { owner: LayoutOwnerKey; role: Geometry['role']; stylePointer?: string } {
+): { owner: LayoutOwnerKey; role: Geometry['role']; stylePointer?: string; hatchGroup?: number } {
   const owner = primitive.owner ?? inherited.owner ?? { kind: 'figure' }
   const role = primitive.role ?? inherited.role ?? 'decoration'
-  return { owner, role, ...(primitive.stylePointer === undefined ? {} : { stylePointer: primitive.stylePointer }) }
+  return {
+    owner,
+    role,
+    ...(primitive.stylePointer === undefined ? {} : { stylePointer: primitive.stylePointer }),
+    ...(primitive.hatchGroup === undefined ? {} : { hatchGroup: primitive.hatchGroup }),
+  }
 }
 
 /** 合并容器的继承标记。 */
@@ -238,6 +243,7 @@ function geometryOf(
     owner,
     ...(viewId === undefined ? {} : { viewId }),
     role: meta.role,
+    ...(meta.hatchGroup === undefined ? {} : { hatchGroup: meta.hatchGroup }),
     appearance: { stylePointer: meta.stylePointer ?? STYLE_BY_ROLE[meta.role] },
   }
   const rotate = (point: LayoutPoint): LayoutPoint =>

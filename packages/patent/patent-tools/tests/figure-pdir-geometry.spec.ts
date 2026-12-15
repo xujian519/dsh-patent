@@ -90,7 +90,7 @@ describe('PDIR-G shape validation', () => {
     value['elements'] = [
       textElement(),
       { id: 'e2', owner: { kind: 'figure', id: FIGURE }, role: 'outline', shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } }, appearance: { stylePointer: '#/l' } },
-      { id: 'e3', owner: { kind: 'figure', id: FIGURE }, role: 'outline', shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 1, yMm: 0 }, { xMm: 1, yMm: 1 }], closed: true }, appearance: { stylePointer: '#/p' } },
+      { id: 'e3', owner: { kind: 'figure', id: FIGURE }, role: 'outline', hatchGroup: 0, shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 1, yMm: 0 }, { xMm: 1, yMm: 1 }], closed: true }, appearance: { stylePointer: '#/p' } },
       { id: 'e4', owner: { kind: 'figure', id: FIGURE }, role: 'symbol', shape: { kind: 'circle', center: { xMm: 5, yMm: 5 }, radiusMm: 2 }, appearance: { stylePointer: '#/c' } },
       { id: 'e5', owner: { kind: 'figure', id: FIGURE }, role: 'decoration', shape: { kind: 'path', d: 'M 0 0 L 1 1' }, appearance: { stylePointer: '#/d' } },
       { id: 'e6', owner: { kind: 'figure', id: FIGURE }, role: 'decoration', shape: { kind: 'raw', svg: '<rect width="1" height="1"/>' }, appearance: { stylePointer: '#/d' } },
@@ -98,6 +98,7 @@ describe('PDIR-G shape validation', () => {
     value['anchors'] = [anchor(), anchor({ id: 'a2', viewId: 'v2' })]
     const parsed = parse(value)
     expect(parsed.elements).toHaveLength(6)
+    expect(parsed.elements[2]?.hatchGroup).toBe(0)
     expect(parsed.anchors).toHaveLength(2)
   })
 
@@ -121,6 +122,9 @@ describe('PDIR-G shape validation', () => {
     expectShape((value) => { value['elements'] = [textElement({ appearance: 1 })] }, /appearance/)
     expectShape((value) => { value['elements'] = [textElement({ appearance: { stylePointer: '' } })] }, /stylePointer/)
     expectShape((value) => { value['elements'] = [textElement({ viewId: '' })] }, /viewId/)
+    expectShape((value) => { value['elements'] = [textElement({ hatchGroup: -1 })] }, /hatchGroup/)
+    expectShape((value) => { value['elements'] = [textElement({ hatchGroup: 1.5 })] }, /hatchGroup/)
+    expectShape((value) => { value['elements'] = [textElement({ hatchGroup: '0' })] }, /hatchGroup/)
   })
 
   it('rejects invalid shapes', () => {

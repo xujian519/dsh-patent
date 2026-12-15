@@ -759,6 +759,9 @@ else process.exit(1);
     const readPill = modeGroup.getByRole('button', { name: 'Read', exact: true })
     const sourcePill = modeGroup.getByRole('button', { name: 'Source', exact: true })
     const moreModes = preview.getByRole('button', { name: 'More', exact: true })
+    await expect.poll(() => preview.getAttribute('data-document-preview')).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/rich')
+    await expect.poll(() => readPill.getAttribute('aria-pressed')).toBe('false')
+    await readPill.click()
     await expect.poll(() => readPill.getAttribute('aria-pressed')).toBe('true')
     await preview.getByRole('heading', { name: 'Markdown smoke', exact: true }).waitFor({ timeout: 15_000 })
     await preview.getByText('Rendered from the workspace.', { exact: true }).waitFor({ state: 'visible' })
@@ -812,6 +815,7 @@ else process.exit(1);
     expect(sourceFonts[1]).toEqual(sourceFonts[0])
     sections.push([
       '## Markdown', '',
+      '- Default viewer: Rich',
       `- Heading: ${heading}`,
       `- Tail loaded by scrolling: ${tailHeading}`,
       `- Loaded images: ${markdownImages.join(' | ')}`,
@@ -1595,6 +1599,10 @@ else process.exit(1);
     await column.locator('[data-files-reload]').click()
     const preview = column.locator('[data-textpreview-url]')
     await openPreviewFile(column, filesTab, preview, 'refresh-scroll.md')
+    await expect.poll(() => preview.getAttribute('data-document-preview')).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/rich')
+    const readPill = preview.getByRole('group', { name: 'View mode', exact: true }).getByRole('button', { name: 'Read', exact: true })
+    await readPill.click()
+    await expect.poll(() => readPill.getAttribute('aria-pressed')).toBe('true')
     const body = preview.locator('[data-textpreview-body]')
     const heading = body.getByRole('heading', { level: 1 })
     await expect.poll(() => heading.textContent()).toBe('Before refresh')
@@ -1626,7 +1634,7 @@ else process.exit(1);
     await rendered!.dispose()
     expect(tripwire.pageErrors).toEqual([])
   })
-  it('edits and saves Markdown in Rich view with conflict handling and close protection', async () => {
+  it('opens Markdown in Rich view by default and edits and saves with conflict handling and close protection', async () => {
     onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/rich-${process.pid}`))
     if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
       const settled = scaffold.whenTurnSettled()
@@ -1649,9 +1657,7 @@ else process.exit(1);
     await column.locator('[data-files-reload]').click()
     const preview = column.locator('[data-textpreview-url]')
     await openPreviewFile(column, filesTab, preview, 'rich-edit.md')
-    await preview.getByRole('heading', { name: 'Rich smoke', exact: true }).waitFor({ timeout: 15_000 })
-    await preview.getByRole('button', { name: 'More', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Rich', exact: true }).click()
+    await expect.poll(() => preview.getAttribute('data-document-preview')).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/rich')
     const rich = preview.locator('[data-rich-body]')
     await rich.locator('.ProseMirror').waitFor({ timeout: 15_000 })
     const pm = rich.locator('.ProseMirror')

@@ -15,7 +15,7 @@ import { apply, inject } from '../src/client/index.ts'
 import type { DocumentPreviewProps } from '../src/client/contract/document.ts'
 import type { DocumentLoadMode } from '../src/client/contract/registry.ts'
 import type { WorkspaceFilesReadRemote } from '../src/client/rpc.ts'
-import { PLAIN_BODY_ID } from '../src/client/contract/ids.ts'
+import { PLAIN_BODY_ID, RICH_MARKDOWN_BODY_ID } from '../src/client/contract/ids.ts'
 
 const SESSION = 'documents' as SessionId
 const SHORTCUT_CATALOG: readonly never[] = []
@@ -173,12 +173,10 @@ describe('document extension seat', () => {
     expect(h.view.container.querySelector('[data-renderer="builtin-reader"]')).not.toBeNull()
   })
 
-  it('mounts the lazy Rich editor through the viewer menu and the real slot runtime', async () => {
+  it('mounts the lazy Rich editor by default through the real slot runtime', async () => {
     const h = await boot()
     h.open('notes.md')
-    await waitFor(() => { expect(h.view.container.querySelector('[data-document-preview]')?.getAttribute('data-document-preview')).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown') })
-    fireEvent.click(h.view.container.querySelector('[data-document-viewer-more]')!)
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rich' }))
+    await waitFor(() => { expect(h.view.container.querySelector('[data-document-preview]')?.getAttribute('data-document-preview')).toBe(RICH_MARKDOWN_BODY_ID) })
     await waitFor(() => { expect(h.view.container.querySelector('[data-rich-body]')).not.toBeNull() }, { timeout: 5000 })
     expect(h.view.container.querySelector('[data-rich-toolbar="bold"]')).not.toBeNull()
     expect(h.view.container.querySelector('[data-rich-toolbar="save"]')).not.toBeNull()
@@ -196,7 +194,9 @@ describe('document extension seat', () => {
       expect(h.view.container.querySelector('[data-renderer="extension-reader"]')?.getAttribute('data-renderer-version')).toBe('v1')
     })
     await act(async () => { await remove!() })
-    await waitFor(() => { expect(h.view.container.querySelector('[data-document-markdown]')).not.toBeNull() })
+    await waitFor(() => {
+      expect(h.view.container.querySelector('[data-document-preview]')?.getAttribute('data-document-preview')).toBe(RICH_MARKDOWN_BODY_ID)
+    })
     expect(h.read).toHaveBeenCalledOnce()
   })
 })

@@ -111,6 +111,8 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.pane.tab', TEXTPREVIEW_ID, 'sidebarDocumentPreview', TextPreview],
       ['sidebar.right.pane.tab.title', TEXTPREVIEW_ID, undefined, TextTitle],
       ['sidebar.right.tab.document', PLAIN_BODY_ID, undefined, TextBody],
+      ['sidebar.right.tab.document', RICH_MARKDOWN_BODY_ID, 'sidebarRichMarkdown', LazyRichBody],
+      ['sidebar.right.tab.document.banner', undefined, 'sidebarRichMarkdown', Banner],
       ['sidebar.right.tab.document', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownBody],
       ['sidebar.right.tab.document', HTML_BODY_ID, 'documentHtml', HtmlBody],
       ['sidebar.right.tab.document', IMAGE_BODY_ID, 'sidebarImage', ImageBody],
@@ -122,8 +124,6 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel', 'sidebarExcel', LazyExcelBody],
       ['sidebar.right.tab.document.office.spreadsheet', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarExcel', LazyExcelBody],
       ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code', 'sidebarCodePreview', CodeBody],
-      ['sidebar.right.tab.document', RICH_MARKDOWN_BODY_ID, 'sidebarRichMarkdown', LazyRichBody],
-      ['sidebar.right.tab.document.banner', undefined, 'sidebarRichMarkdown', Banner],
       ['sidebar.right.pane.tab', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryPreview],
       ['sidebar.right.pane.tab.title', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryTitle],
     ])
@@ -194,12 +194,15 @@ describe('ui-sidebar-documentpreview apply', () => {
           expect(winner?.id, `${definition.id} declares .${extension}`).toBe(definition.id)
         } else {
           expect(winner?.id, `.${extension} must stay with the earlier ${earlier}`).toBe(earlier)
-          expect([sharedHighlighter, RICH_MARKDOWN_BODY_ID], `later body ${definition.id} must not collide on .${extension}`)
+          expect([sharedHighlighter, MARKDOWN_BODY_ID], `later body ${definition.id} must not collide on .${extension}`)
             .toContain(definition.id)
         }
         owners.set(extension, earlier ?? definition.id)
       }
     }
+    expect(previews.candidates('notes.md').map(candidate => candidate.id).slice(0, 2))
+      .toEqual([RICH_MARKDOWN_BODY_ID, MARKDOWN_BODY_ID])
+    expect(previews.candidates('notes.markdown')[0]?.id).toBe(RICH_MARKDOWN_BODY_ID)
     const excel = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel'
     expect(previews.candidates('table.csv').map(candidate => candidate.id)).toEqual([excel, sharedHighlighter])
     expect(previews.candidates('table.tsv')[0]?.id).toBe(excel)

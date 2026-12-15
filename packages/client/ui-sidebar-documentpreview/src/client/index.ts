@@ -140,6 +140,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     TextTitle,
   )), 'ui-sidebar-documentpreview: text title')
   registerText(ctx)
+  registerRich(ctx, config)
   registerMarkdown(ctx)
   registerHtml(ctx)
   registerImage(ctx)
@@ -149,7 +150,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
   registerCode(ctx)
   registerSource(ctx, config.newFilePreview)
-  registerRich(ctx, config)
   const summaryId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction'
   const t = ctx.locale.bind('documentMarkdown')
   ctx.effect(() => ctx.sidebarRightTabs.register({

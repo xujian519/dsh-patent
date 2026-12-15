@@ -1,9 +1,9 @@
 /**
  * Workspace file service: read-only file previews, workspace directory
- * listings, workspace-wide name and path search, and the
- * filesystem-observation change feed, exposed as `workspaceFiles`.
- * The plugin also mounts `desktopFiles`, which hands verified Host paths to
- * native desktop applications; `workspaceFiles` itself exposes no mutations.
+ * listings, workspace-wide name and path search, bounded version-guarded whole-file
+ * byte replacement, and the filesystem-observation change feed, exposed as
+ * `workspaceFiles`. The plugin also mounts `desktopFiles`, which hands verified
+ * Host paths to native desktop applications.
  *
  * File reads follow the composed filesystem's read access, including paths
  * outside the workspace. The selected Session's workspace root supplies the
@@ -16,6 +16,12 @@
  * inside the root and report workspace-relative paths. File-kind checks and
  * configured read caps apply to every preview.
  *
+ * Byte replacement requires a live Session and re-resolves its sandbox policy
+ * for each call; stored Sessions cannot write. It replaces existing regular
+ * files only, guards freshness with `replaceIfVersion`, and delegates atomic
+ * publication, locking, execution-host forwarding, and sandbox enforcement to
+ * the composed filesystem.
+ *
  * A page is cut from `streamText`, which decodes and rejects non-UTF-8 as it
  * goes, so the file is read only up to the first character past the page and
  * never held whole in memory; the NUL scan runs on the page itself.
@@ -24,7 +30,7 @@
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { FsVersion } from '@deepseek-ai/dsh-fs'
 import type { FsDirEntry, FsInfo, FsPathInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-session'
@@ -49,6 +55,7 @@ import type {
   WorkspaceFileStat,
   WorkspaceFileText,
   WorkspaceFileWatchFrame,
+  WorkspaceFileWriteResult,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -113,6 +120,8 @@ export interface Config {
   readonly maxBytes: number
   /** Inclusive byte cap on a complete-file read; larger files are refused, never truncated. */
   readonly maxFileBytes: number
+  /** Inclusive byte cap on one complete-file byte replacement; larger writes are refused. */
+  readonly maxWriteBytes: number
   /** Default and largest page size in lines; a request asking for more is refused. */
   readonly maxLines: number
   /** Cap on returned directory entries; the rest is dropped and reported cut. */
@@ -224,6 +233,7 @@ export class WorkspaceFiles extends TypertRemoteService {
     nativeOpen: z.boolean(),
     maxBytes: z.number().step(1).min(1).default(2 * 1024 * 1024),
     maxFileBytes: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER - 1).default(32 * 1024 * 1024),
+    maxWriteBytes: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER - 1).default(32 * 1024 * 1024),
     maxLines: z.number().step(1).min(1).default(5000),
     maxEntries: z.number().step(1).min(1).default(2000),
     search: z.object({
@@ -324,6 +334,97 @@ export class WorkspaceFiles extends TypertRemoteService {
       throw cause
     })
     return { ...this.statOf(target, info), offset: 0, data, eof: true }
+  }
+
+  /**
+   * Replace one existing regular file's complete bytes when its current version
+   * matches the caller's expected version. Only a live Session may write, and
+   * its sandbox policy is resolved again for each call. Gateway request
+   * arguments are JSON-only, so bytes arrive as canonical base64 and are
+   * decoded after Session authorization and before the filesystem is touched.
+   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+   * @param dataBase64 - canonical base64 encoding of the exact bytes to store.
+   * @param expectedVersion - opaque version token the file must still carry.
+   * @param signal - caller cancellation.
+   * @returns the file's absolute path, new opaque version, and written byte length.
+   */
+  @Remote('writeBytes')
+  async writeBytes(
+    workspaceFileScope: WorkspaceFileScope,
+    path: string,
+    dataBase64: string,
+    expectedVersion: string,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileWriteResult> {
+    const live = this.ctx.get('sessions')?.get(workspaceFileScope.sessionId)
+    if (live === undefined) {
+      throw new RemoteError(
+        'workspace-file/permission-denied',
+        `Session "${workspaceFileScope.sessionId}" is not live; a stored Session cannot write files`,
+        { path },
+      )
+    }
+    const limit = this.config.maxWriteBytes
+    const data = decodeCanonicalBase64(dataBase64, path, limit)
+    const policy = this.ctx.sandboxPolicy.resolve({ session: live })
+    let target: FsTarget
+    try {
+      ({ target } = await this.locateFile(workspaceFileScope, path, signal))
+    } catch (error: unknown) {
+      if (error instanceof RemoteError && error.code === 'workspace-file/not-found') {
+        throw new RemoteError('workspace-file/conflict', `"${path}" no longer exists`, { path }, { cause: error })
+      }
+      throw error
+    }
+    let outcome
+    try {
+      outcome = await this.ctx.fs.writeBytes(
+        target,
+        data,
+        { kind: 'replaceIfVersion', version: expectedVersion as FsVersion },
+        signal,
+        policy,
+      )
+    } catch (error: unknown) {
+      throw this.writeFailure(error, path, limit)
+    }
+    this.ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, undefined)
+    return {
+      absolutePath: this.ctx.fs.processPath(target),
+      version: outcome.version,
+      bytes: data.byteLength,
+    }
+  }
+
+  /**
+   * Map a filesystem write failure to the declared Remote error code without
+   * crossing package boundaries by class identity.
+   * @param error - the provider failure.
+   * @param path - requested path for diagnostics.
+   * @param limit - configured byte cap for too-large failures.
+   * @returns the Remote error to throw.
+   */
+  private writeFailure(error: unknown, path: string, limit: number): RemoteError {
+    const code = typeof error === 'object' && error !== null && 'code' in error
+      && typeof error.code === 'string' ? error.code : undefined
+    const message = error instanceof Error ? error.message : String(error)
+    switch (code) {
+      case 'FS_STALE_VERSION':
+        return new RemoteError('workspace-file/conflict', message, { path }, { cause: error })
+      case 'FS_NOT_FOUND':
+        return new RemoteError('workspace-file/conflict', message, { path }, { cause: error })
+      case 'FS_TOO_LARGE':
+        return new RemoteError('workspace-file/too-large', message, { path, limit }, { cause: error })
+      case 'FS_PERMISSION_DENIED':
+        return new RemoteError('workspace-file/permission-denied', message, { path }, { cause: error })
+      case 'FS_SANDBOX_DENIED':
+        return new RemoteError('workspace-file/sandbox-denied', message, { path }, { cause: error })
+      case 'FS_NOT_REGULAR_FILE':
+        return new RemoteError('workspace-file/not-regular-file', message, { path, kind: 'other' }, { cause: error })
+      default:
+        return new RemoteError('workspace-file/write-failed', message, { path }, { cause: error })
+    }
   }
 
   /**
@@ -569,6 +670,37 @@ export class WorkspaceFiles extends TypertRemoteService {
  */
 function isNotTextRefusal(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'FS_NOT_TEXT'
+}
+
+/**
+ * Decode canonical base64 bytes for a write, rejecting malformed input and
+ * sizes above the configured limit before the filesystem is touched.
+ * @param text - canonical base64 wire value.
+ * @param path - requested path for diagnostics.
+ * @param limit - configured byte cap.
+ * @returns the decoded bytes backed by a plain ArrayBuffer.
+ */
+function decodeCanonicalBase64(text: string, path: string, limit: number): Uint8Array<ArrayBuffer> {
+  // Reject obviously oversized encodings before allocating their decoded bytes.
+  if (text.length > Math.ceil(limit / 3) * 4) {
+    throw new RemoteError(
+      'workspace-file/too-large',
+      `"${path}" write exceeds the ${limit} byte cap`,
+      { path, limit },
+    )
+  }
+  const decoded = Buffer.from(text, 'base64')
+  if (decoded.toString('base64') !== text) {
+    throw new RemoteError('gateway/bad-request', 'dataBase64 must be canonical base64', {})
+  }
+  if (decoded.byteLength > limit) {
+    throw new RemoteError(
+      'workspace-file/too-large',
+      `"${path}" write of ${decoded.byteLength} bytes exceeds the ${limit} byte cap`,
+      { path, limit },
+    )
+  }
+  return new Uint8Array(decoded)
 }
 
 export default WorkspaceFiles

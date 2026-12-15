@@ -93,6 +93,12 @@ export interface WorkspaceFileBytes<Data extends Uint8Array = Uint8Array> extend
   readonly eof: boolean
 }
 
+/** Result of replacing one workspace file's complete bytes under a version guard. */
+export interface WorkspaceFileWriteResult extends WorkspaceFileStat {
+  /** Exact number of bytes written. */
+  readonly bytes: number
+}
+
 /** One direct child of a listed workspace directory. */
 export interface WorkspaceDirectoryEntry {
   /** Basename inside the listed directory. */
@@ -226,6 +232,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly path: string
       readonly kind: 'directory' | 'symlink' | 'other'
     }
+    /** The file changed or disappeared since the caller's expected version. */
+    'workspace-file/conflict': { readonly path: string }
+    /** The Session may not write this file, or it has no running Session. */
+    'workspace-file/permission-denied': { readonly path: string }
+    /** The Session's current sandbox policy denies writing this path. */
+    'workspace-file/sandbox-denied': { readonly path: string }
+    /** The filesystem failed to write the file for another reason. */
+    'workspace-file/write-failed': { readonly path: string }
     /** The path is not a directory, so it has no children to list. */
     'workspace-file/not-directory': {
       readonly path: string

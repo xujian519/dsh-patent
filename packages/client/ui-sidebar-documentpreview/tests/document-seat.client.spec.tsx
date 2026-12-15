@@ -25,6 +25,13 @@ let animations: PropertyDescriptor | undefined
 beforeEach(() => {
   animations = Object.getOwnPropertyDescriptor(Element.prototype, 'getAnimations')
   Object.defineProperty(Element.prototype, 'getAnimations', { configurable: true, value: () => [] })
+  const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }
+  if (typeof Range.prototype.getClientRects !== 'function') {
+    Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [rect] })
+  }
+  if (typeof Range.prototype.getBoundingClientRect !== 'function') {
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => rect })
+  }
 })
 
 afterEach(async () => {
@@ -164,6 +171,17 @@ describe('document extension seat', () => {
     expect(h.view.container.querySelector('[data-renderer-tab]')?.getAttribute('data-renderer-tab')).toBe(tab)
     await act(async () => { h.register('later-reader', 'text-pages', 'extension') })
     expect(h.view.container.querySelector('[data-renderer="builtin-reader"]')).not.toBeNull()
+  })
+
+  it('mounts the lazy Rich editor through the viewer menu and the real slot runtime', async () => {
+    const h = await boot()
+    h.open('notes.md')
+    await waitFor(() => { expect(h.view.container.querySelector('[data-document-preview]')?.getAttribute('data-document-preview')).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown') })
+    fireEvent.click(h.view.container.querySelector('[data-document-viewer-more]')!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rich' }))
+    await waitFor(() => { expect(h.view.container.querySelector('[data-rich-body]')).not.toBeNull() }, { timeout: 5000 })
+    expect(h.view.container.querySelector('[data-rich-toolbar="bold"]')).not.toBeNull()
+    expect(h.view.container.querySelector('[data-rich-toolbar="save"]')).not.toBeNull()
   })
 
   it('returns to the matching builtin when the selected implementation is unregistered', async () => {

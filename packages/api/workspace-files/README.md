@@ -1,5 +1,5 @@
 ---
-description: "Workspace file and native desktop opener service for the web GUI: bounded reads, target-scoped filesystem watches, directory listing rooted at the Session workspace root, name or path search inside it, and verified desktop opening of Host paths."
+description: "Workspace file and native desktop opener service for the web GUI: bounded reads, version-guarded complete-byte replacement, target-scoped filesystem watches, directory listing rooted at the Session workspace root, name or path search inside it, and verified desktop opening of Host paths."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to preview files readable through a Session's filesystem from the web client. `workspaceFiles` reads UTF-8 text by page, bounded byte windows, or complete files, resolves related files from a base file's directory, reports metadata, follows file and directory changes, and searches the workspace by name or relative path. Reads and watches may target paths outside the workspace; listings and directory watches start at its root, and search stays inside it. `workspaceFiles` never mutates files. `desktopFiles` opens or reveals a verified Host path in a native desktop application and lists that file's registered applications.
+Use this package to preview files readable through a Session's filesystem from the web client. `workspaceFiles` reads UTF-8 text by page, bounded byte windows, or complete files; replaces existing live-Session files with version-guarded byte writes; resolves related files; reports metadata; follows file and directory changes; and searches the workspace by name or path. Reads and watches may target paths outside the workspace; listings, directory watches, and search stay inside its root. Writes replace existing files only, never creating, deleting, or renaming. `desktopFiles` opens or reveals a verified Host path and lists registered applications.
 
 ## Table of Contents
 
@@ -25,13 +25,14 @@ Use this package to preview files readable through a Session's filesystem from t
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and the Typert Gateway; the bundle does so right after the Session Controller. Every `workspaceFiles` method takes the Session identity on the wire, so a Client calls `remote.workspaceFiles.read(sessionId, path, range, signal)`, `stat(sessionId, path, signal)`, `readBytes(sessionId, path, options, signal)`, `list(sessionId, path, signal)`, `search(sessionId, request, signal)`, or `changes(sessionId, path, signal)` and never names a root itself. The Host uses the workspace root the sandbox policy resolves for a live Session, or a cold Session's recorded directory from the projection cache beside its persisted header, falling back to the header directory; it does not activate an Agent, read the event body, or borrow a parent Session's root. `workspaceFiles.scopeOf(sessionId, signal)` offers that resolution to other Host services that open the same `session/<id>/<path>` addresses. Session persistence is optional for live reads, but without it a cold Session cannot resolve and the Gateway returns `gateway/lookup-not-found`.
+Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and the Typert Gateway; the bundle does so right after the Session Controller. Every `workspaceFiles` method takes the Session identity on the wire, so a Client calls `remote.workspaceFiles.read(sessionId, path, range, signal)`, `stat(sessionId, path, signal)`, `readBytes(sessionId, path, options, signal)`, `writeBytes(sessionId, path, dataBase64, expectedVersion, signal)`, `list(sessionId, path, signal)`, `search(sessionId, request, signal)`, or `changes(sessionId, path, signal)` and never names a root itself. The Host uses the workspace root the sandbox policy resolves for a live Session, or a cold Session's recorded directory from the projection cache beside its persisted header, falling back to the header directory; it does not activate an Agent, read the event body, or borrow a parent Session's root. `workspaceFiles.scopeOf(sessionId, signal)` offers that resolution to other Host services that open the same `session/<id>/<path>` addresses. Session persistence is optional for live reads, but without it a cold Session cannot resolve and the Gateway returns `gateway/lookup-not-found`.
 
 | Method | Returns | Purpose |
 |---|---|---|
 | `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | Identity, version, and size of one regular file, without content |
 | `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | One window of lines from a UTF-8 text file; `lines` counts them, so one empty line and a page past the end read differently |
 | `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | Complete file or bounded byte range as `Uint8Array`; optionally resolve from another file's directory |
+| `writeBytes(path, expectedVersion, dataBase64)` | `WorkspaceFileWriteResult { absolutePath, version, bytes }` | Version-guarded replacement of an existing regular file from canonical base64 bytes with the live Session's current sandbox policy |
 | `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | Direct children of one directory |
 | `search({ query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | Entries anywhere in the workspace whose name or relative path contains the query |
 | `changes(path)` | stream of `WorkspaceFileWatchFrame` | Subscription readiness, then invalidations of one file or a directory's direct entries |
@@ -51,6 +52,10 @@ The Host’s `ctx.desktopFiles.hostDesktop()` reports desktop availability, name
 `read` pages by lines and never by bytes; a byte window is `readBytes(path, { range: { offset?, length? } })`. `options.range.offset` is the 0-based first byte and defaults to 0; `options.range.length` is the largest number of bytes in the window and defaults to `maxBytes`, which it may not exceed — a longer window fails with `too-large` instead of arriving shortened, and an offset or length that is not an integer in range is a `gateway/bad-request`. The window comes back as `Uint8Array` data, shorter than `length` at the end of the file and empty at or past it; `eof` is true when the window includes the file's last byte. Nothing is decoded and nothing is refused as binary, so an image or a NUL-laden file reads where `read` fails with `not-text`. The same `version` and `bytes` ride along as on a page.
 
 Pass the required options object as `{}` for a complete file under `maxFileBytes`, or `{ range: {} }` for the default byte window under `maxBytes`. Oversized complete files fail rather than arriving truncated. `baseFile` and `range` can be combined, and windows remain independent of the complete-file cap. The binary Remote uses Connection's multipart response with JSON metadata and raw bytes; the generated Client returns `Uint8Array<ArrayBuffer>` without base64 decoding. Caller cancellation reaches the filesystem. The endpoint returns data, not a navigable document.
+
+### Guarded byte writes
+
+`writeBytes` replaces the complete contents of an existing regular file and returns its new `version`, `absolutePath`, and written `bytes` count. The Host re-reads the live Session and resolves the current sandbox policy on every call, refusing stored or ended Sessions with `workspace-file/permission-denied` before touching the filesystem. Paths use the same resolution as reads; an existing stale version or a vanished target fails with `workspace-file/conflict`, non-regular targets with `workspace-file/not-regular-file`, sandbox refusal with `workspace-file/sandbox-denied`, and payloads over `maxWriteBytes` with `workspace-file/too-large`. Successful writes emit `fs/observed` so open change feeds invalidate; failures store nothing and emit nothing. Typert Gateway request arguments are JSON-only, so the Remote method accepts a canonical base64 string, authorizes the live Session, then validates and decodes it strictly to bytes before enforcing the cap; the document preview Client exposes a `writeBytes(sessionId, path, Uint8Array, expectedVersion, signal)` wrapper. Other provider failures map to `workspace-file/write-failed`. The service never creates, deletes, renames, or moves files.
 
 ### File-read and directory checks
 
@@ -76,6 +81,7 @@ Each call obtains `subprocess` on demand and runs packaged `rg --files` without 
 | `nativeOpen` | platform-detected | Whether Session workspace paths can be handed to a native desktop opener |
 | `maxBytes` | `2097152` (2 MiB) | Inclusive byte cap on one page's text and on one byte window; a larger page or window fails |
 | `maxFileBytes` | `33554432` (32 MiB) | Inclusive complete-file cap for `readBytes` without `range`; larger files fail with `too-large` |
+| `maxWriteBytes` | `33554432` (32 MiB) | Inclusive complete-payload cap for `writeBytes`; larger payloads fail with `too-large` |
 | `maxLines` | `5000` | Default and largest page size in lines; a larger `limit` is refused |
 | `maxEntries` | `2000` | Cap on returned directory entries; the rest is dropped and reported cut |
 | `search.maxResults` | `512` | Returned match cap; additional matches set `truncated` |
@@ -88,7 +94,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 ### Failures
 
-Each failure is one `RemoteError` code with typed details, declared in [`src/types.ts`](src/types.ts): `workspace-file/not-found`, `workspace-file/outside-workspace` (directory listing or watching), `workspace-file/watch-unsupported` (watch initialization failed), `workspace-file/too-large` (with `limit`, the applicable page, window, or complete-file cap), `workspace-file/not-text`, `workspace-file/not-regular-file` (`kind`: `directory`, `symlink`, or `other`), and `workspace-file/not-directory` (`kind`: `file`, `symlink`, or `other`). Callers branch on the code, never on message text.
+Each failure is one `RemoteError` code with typed details, declared in [`src/types.ts`](src/types.ts): `workspace-file/not-found`, `workspace-file/outside-workspace` (directory listing or watching), `workspace-file/watch-unsupported` (watch initialization failed), `workspace-file/too-large` (with `limit`, the applicable page, window, or complete-file cap), `workspace-file/not-text`, `workspace-file/not-regular-file` (`kind`: `directory`, `symlink`, or `other`), and `workspace-file/not-directory` (`kind`: `file`, `symlink`, or `other`), `workspace-file/conflict` (stale expected version or missing target), `workspace-file/permission-denied` (no live Session), `workspace-file/sandbox-denied`, and `workspace-file/write-failed`. Write failures declare `{ path }` details; `workspace-file/too-large` also carries the applicable `limit`. Callers branch on the code, never on message text.
 
 ### Client file resources
 
@@ -112,13 +118,13 @@ One supervised `changes` stream serves each Session and requested path; consumer
 
 Reads through `ctx.fs` use the backend's read authority; the sandboxing backend fences writes and edits, not reads. A Typert lookup derives `WorkspaceFileScope` from a live Session's sandbox workspace root or a stored Session's cached directory beside the persistence service's header-only `stat`, so cold subagent Sessions need neither Agent activation nor event-body reads. The service adds regular-file checks and bounded transfer, while the workspace check belongs only to directory listing and directory watching. A page is cut from `streamText`, which decodes and rejects non-UTF-8 chunk by chunk: the cutter counts lines before the window without keeping them, admits each in-window segment against the byte cap before buffering it, and returns at the first character past the window. One `stat` before the stream names the version and size the page reports.
 
-Complete-file reads delegate size enforcement to `fs.readBytes` and return raw bytes through the binary Remote.
+Complete-file reads delegate size enforcement to `fs.readBytes` and return raw bytes through the binary Remote. Writes require a live Session, resolve `ctx.sandboxPolicy.resolve({ session })` per call, delegate `replaceIfVersion` to `ctx.fs.writeBytes`, map provider failures by error `code`, and emit `fs/observed` only after a successful write.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`: the `workspaceFiles` service and Remote namespace, `Config`, the gates, the page cutter, `read`, `readBytes`, `stat`, `list`, `search` |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`: the `workspaceFiles` service and Remote namespace, `Config`, the gates, the page cutter, `read`, `readBytes`, `writeBytes`, `stat`, `list`, `search` |
 | [`src/search.ts`](src/search.ts) | rg arguments, file-ancestor inference, sorting and bounded search |
 | [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`: target watchers, matching `fs/observed` notifications, and one queue per generation |
 | [`src/descent.ts`](src/descent.ts) | `workspaceDescent`: whether the backend's spelling of a directory is the root's spelling followed by child names |
@@ -168,6 +174,7 @@ None; this package neither assembles nor sends a provider request.
 - **`maxEntries` bounds the answer, not the listing** — `list` asks `ctx.fs.listDir` for every child and cuts the array afterwards, so a directory far above the cap still costs the Host the whole listing (on `fs-local`, one stat per child); bounding that work needs a limit on the filesystem seam's `listDir`.
 - **Search execution world** — each search starts rg without an index. The subprocess provider must execute the Host-packaged binary and share the filesystem workspace; otherwise search fails, including SSH profiles missing that path. The path prefix read before the file cap can omit shallower matches; `incomplete` reports that limitation.
 - **Dead feeds retain metadata** — after the Host ends `changes` or the stream fails terminally, open values retain their last state until reopened.
+- **Writes replace existing files only** — `writeBytes` cannot create, delete, rename, or move files, and offers no server-side merge: callers must reconcile concurrent edits and retry with the latest `version`.
 
 <a id="dev-note"></a>
 ### Dev Note

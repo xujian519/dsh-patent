@@ -96,6 +96,7 @@ async function ownedEndpoint() {
     service = new WorkspaceFiles(ctx, {
       maxBytes: 1024,
       maxFileBytes: 1024,
+      maxWriteBytes: 1024,
       maxLines: 10,
       maxEntries: 10,
       search: { maxResults: 100, maxEntries: 1000, graceMs: 3000, timeoutMs: 30000, stderrMaxBytes: 65536 },

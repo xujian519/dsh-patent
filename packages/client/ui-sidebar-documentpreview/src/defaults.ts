@@ -1,5 +1,5 @@
 /** Default preview limits, shared by the Host schema and the browser's fallback for an absent synced value. */
-import type { ExcelLimits, OfficeLimits } from './types.ts'
+import type { ExcelLimits, OfficeLimits, RichMarkdownLimits } from './types.ts'
 
 /** Office cache limits a Config without `office` keys resolves to. */
 export const OFFICE_DEFAULTS: Readonly<OfficeLimits> = Object.freeze({
@@ -14,4 +14,10 @@ export const EXCEL_DEFAULTS: Readonly<ExcelLimits> = Object.freeze({
   maxBytes: 16 * 1024 * 1024,
   maxCells: 250_000,
   timeoutMs: 15_000,
+})
+
+/** Rich Markdown editor thresholds a Config without `richMarkdown` keys resolves to. */
+export const RICH_MARKDOWN_DEFAULTS: Readonly<RichMarkdownLimits> = Object.freeze({
+  maxBytes: 600 * 1024,
+  maxOverrideBytes: 1024 * 1024,
 })

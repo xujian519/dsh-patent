@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-sidebar-documentpreview/README.md
 /:
-  en: cc031e754f3b32c1
-  zh: bf4a0c6c4492008e
+  en: 533092ae8fc46583
+  zh: 5804728eff830dbd
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview:
   en: 5168e03d461318f5
   zh: 7ad97d70ee331bfd
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/summary:
-  en: 51cb210b82160931
-  zh: 22519b8fb59f78ba
+  en: 19da37729d1b9605
+  zh: 9b6765eb14c61a07
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/table-of-contents:
-  en: 0dd8c3a22e28aacf
-  zh: c27c11bf4b5cceba
+  en: af6c283444a85f3e
+  zh: c90794379f6b1a8c
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/what-it-registers:
   en: 6dd9263dcc4407af
   zh: f7b82d589e5b268f
@@ -21,8 +21,11 @@
   en: 5606257f9546d57e
   zh: 96aa4781484b68b0
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/how-it-reads:
-  en: 9b80908227bd3435
-  zh: 4d6c321805f6e7f1
+  en: 528aabfc2f99b06a
+  zh: 7e6d402648c26e50
+/deepseek-ai-dsh-client-ui-sidebar-documentpreview/markdown-rich-editor:
+  en: 5fe60a23f97068fe
+  zh: 980f1d08340be9f4
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/excel-preview:
   en: becd094851bc29fe
   zh: b3576b3bc8d01633
@@ -39,8 +42,8 @@
   en: 7edb4c0bb5f13847
   zh: ae5d0bbebe4aa563
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/known-limitations-and-deferred-work:
-  en: 6f4162a053857889
-  zh: 3762ccedcddba097
+  en: 7a0863e446aea26e
+  zh: e2699c30ffa33b55
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

@@ -56,7 +56,7 @@ describe('SourceBody', () => {
   it('rejects malformed file addresses and ignores non-text content', async () => {
     expect(() => SourceBody(props('plain', { resourceAddress: 'not-a-file-address' }))).toThrow('not a file address')
     const view = await renderSource(props('plain'))
-    view.rerender(<SourceBody {...props('', { content: { kind: 'bytes', data: new Uint8Array() } })} />)
+    view.rerender(<SourceBody {...props('', { content: { kind: 'bytes', data: new Uint8Array(), version: 'v1', absolutePath: '/w/a.md' } })} />)
     expect(view.container.textContent).toBe('')
   })
 

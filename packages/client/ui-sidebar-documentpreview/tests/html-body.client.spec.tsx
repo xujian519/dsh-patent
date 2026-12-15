@@ -47,7 +47,7 @@ function props(text = '<p>hello</p>'): HtmlBodyProps {
   return {
     useInteractivePreview: select => select(true),
     resourceAddress: 'dsh-resource://file/session/html/index.html',
-    content: { kind: 'bytes', data: utf8(text) },
+    content: { kind: 'bytes', data: utf8(text), version: 'v1', absolutePath: '/w/a.html' },
     wrap: false,
     sessionId: 'html' as SessionId,
     useTabInfo: () => ({ tab: { id: TAB_ID, signal } }),
@@ -154,7 +154,7 @@ describe('HtmlBody', () => {
     view.rerender(<HtmlBody {...basic} />)
     expect(advanced.isConnected).toBe(false)
     expect(revoke).toHaveBeenCalledOnce()
-    view.rerender(<HtmlBody {...basic} content={{ kind: 'bytes', data: new Uint8Array([255]) }} />)
+    view.rerender(<HtmlBody {...basic} content={{ kind: 'bytes', data: new Uint8Array([255]), version: 'v1', absolutePath: '/w/a.html' }} />)
     expect(screen.getByRole('alert').textContent).toBe(en.failed)
   })
 
@@ -216,7 +216,7 @@ describe('HtmlBody', () => {
   it('reports invalid bytes and Blob creation failures without leaving a previous frame running', async () => {
     const view = render(<HtmlBody {...props()} />)
     await screen.findByTitle(en.frame)
-    view.rerender(<HtmlBody {...props()} content={{ kind: 'bytes', data: new Uint8Array([255]) }} />)
+    view.rerender(<HtmlBody {...props()} content={{ kind: 'bytes', data: new Uint8Array([255]), version: 'v1', absolutePath: '/w/a.html' }} />)
     expect((await screen.findByRole('alert')).textContent).toBe(en.failed)
     expect(screen.queryByTitle(en.frame)).toBeNull()
     expect(revoke).toHaveBeenCalledWith('blob:https://preview.invalid/1')

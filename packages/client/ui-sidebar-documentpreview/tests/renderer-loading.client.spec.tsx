@@ -257,7 +257,8 @@ it.each(['declared', 'exception', 'foreign'] as const)('shows %s conversion fail
 
 it('starts no conversion when a body receives ordinary shared content', () => {
   const h = setup()
-  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Uint8Array() },
+  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Uint8Array(), version: 'v1', absolutePath: '/w/a.md' },
+    setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
     resourceAddress: ADDRESS, wrap: false, scrollportRef: vi.fn(),
     addResource: vi.fn(), setResources: vi.fn(),
     renderSlot: (_name: string, _owner: unknown, options?: { fallback?: ReactNode }) => options?.fallback,
@@ -479,7 +480,8 @@ it('renders the format fallback when no native preview is registered', () => {
 it('offers native rendering for ordinary shared content without recording unavailability', () => {
   const h = setup()
   const owners: NativeOwner[] = []
-  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Uint8Array() },
+  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Uint8Array(), version: 'v1', absolutePath: '/w/a.md' },
+    setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
     resourceAddress: 'dsh-resource://file/session/s1/book.docx', wrap: false, scrollportRef: vi.fn(),
     addResource: vi.fn(), setResources: vi.fn(),
     renderSlot: (_name: string, owner: NativeOwner) => { owners.push(owner); return <p>Native bytes</p> },

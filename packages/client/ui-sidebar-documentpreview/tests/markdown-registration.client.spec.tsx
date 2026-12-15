@@ -72,6 +72,7 @@ describe('Markdown implementation registration', () => {
           wrap: false,
           scrollportRef: vi.fn(),
           addResource: vi.fn(), setResources: vi.fn(),
+          setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
         }, {
           entryKey: MARKDOWN_BODY_ID,
           hookContext: useTabInfo,

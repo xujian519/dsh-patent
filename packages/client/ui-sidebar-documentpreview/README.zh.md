@@ -1,5 +1,5 @@
 ---
-description: "右侧 Sidebar 的文档预览：共享文件加载与控件，可选 Markdown、代码、图片、视频、PDF、Office 和 HTML 渲染器，并以纯文本兜底。"
+description: "右侧 Sidebar 的文档预览：共享文件加载与控件，可选 Markdown、可编辑的 Markdown 富文本、代码、图片、视频、PDF、Office 和 HTML 渲染器，并以纯文本兜底。"
 kind: "package-reference"
 ---
 
@@ -9,13 +9,14 @@ kind: "package-reference"
 
 ## 概述
 
-在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 和代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；视频经已鉴权的文件路由流式播放；未知扩展名使用纯文本。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。插件可在头部和不支持预览的空态中添加本地打开控件。
+在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 和代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；视频经已鉴权的文件路由流式播放；未知扩展名使用纯文本。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。Markdown 文件还可在版本守卫的富文本编辑器中打开，带 fail-closed 字节保真、冲突处理与关闭保护。插件可在头部和不支持预览的空态中添加本地打开控件。
 
 ## 目录
 
 - [注册了什么](#what-it-registers)
 - [地址](#addresses)
 - [怎么读](#how-it-reads)
+- [Markdown 富文本编辑器](#markdown-rich-editor)
 - [Excel 预览](#excel-preview)
 - [Office 预览](#office-preview)
 - [导航](#navigation)
@@ -77,6 +78,22 @@ MP4、WebM、MOV、M4V 与 OGV 容器在原生 `<video>` 元素中播放，使�
 在开启新版文件预览的代码预览中点击 **在文件中查找**，或按主修饰键加 F（Apple 平台为 Command，其他平台为 Ctrl），会打开悬浮在源码右上角的搜索面板，源码位置不会移动。设置开启时，整个页面将该快捷键保留为键盘注册表中的固定行，任何可编辑的绑定都不能使用它；没有注册表时，按钮不显示按键提示，只有获得焦点的源码处理该快捷键。Enter 和 Shift+Enter 循环跳到下一处和上一处匹配；Escape 关闭搜索并把焦点交回源码。面板还提供区分大小写、整词匹配和正则表达式匹配，并可按需选中已加载的匹配项，最多选中前 100,000 个；仍有匹配项未选中时显示提示。搜索覆盖已加载的前缀，包括视口之外的行；到达 EOF 前，提示会标明内容不完整。滚动到末尾或点击 **加载更多** 会扩展该前缀，不重置查询或选区。源码编辑器及其语法在编辑器首次挂载时一起从自包含的 `client.source-preview.js` chunk 加载；不支持的语言保持为纯源码，语法加载失败时显示提示，搜索和复制仍可用。复制失败时显示提示，直到下一次尝试。
 
 文档开头的 YAML frontmatter（首行 `---` 开始，以 `---` 或 `...` 结束）在 Markdown 正文上方显示为键值列表。字符串值显示解析后的文本，包括折叠与多行字符串；其他标量、列表、映射与别名保留原始 YAML 写法。无效 YAML 或非映射文档原样显示整个块，没有内容的块不显示。未闭合的块仍按 Markdown 渲染。YAML 解析器位于包内 `client.frontmatter-fields.js` 分块，仅在文档含 frontmatter 时加载；加载期间或加载失败时显示原样块。源文件不会被修改。
+
+<a id="markdown-rich-editor"></a>
+## Markdown 富文本编辑器
+
+Markdown 文件在查看器菜单中提供预览（只读渲染的 Markdown）、源码（只读源码）与富文本（所见即所得编辑），并按标签页记忆选择。富文本是内置的 `DocumentPreviewDefinition`，`loading: 'bytes-complete'` 且 `wrap: false`；其 Tiptap 编辑器位于独立的惰性 `client.RichBody.js` chunk，其他查看器不会加载它。富文本保留只读查看器与 YAML frontmatter 块。正文通过携带完整读取的 `version` 与 `absolutePath` 的 `DocumentContent.bytes` 使用共享文本 owner，并通过 `setRefreshHeld`、`adoptBytes` 与 `reloadDocument` 报告草稿状态。
+
+磁盘字节是唯一事实源。300ms 防抖只序列化候选草稿：Tiptap Markdown 先经语法门，再按未触碰的源码行做三路合并，并由 headless 编辑器完成往返证明后才可保存；任何解码、合并、证明或大小失败都 fail-closed，保留草稿且拒绝写入 canonical 输出。只有显式保存操作（Cmd/Ctrl+S、工具栏保存按钮或保存并关闭）会写入，使用同源最后版本调用带版本守卫的 `remote.workspaceFiles.writeBytes`。写入成功后采用返回的字节与版本，使自身回声不触发重载；草稿脏、保存中或失败时收到外部版本变化则进入冲突。文档级 `sidebar.right.tab.document.banner` slot 显示序列化/保存失败（含复制草稿）、冲突（确认后重新加载并放弃、复制草稿，或重新 stat 并确认后覆盖）与关闭保护：close handler 保留标签页，banner 提供保存并关闭、确认后放弃并关闭或取消。阻塞状态还会挂载 `beforeunload` 保护。
+
+在 `ui-sidebar-documentpreview` 条目上配置 `richMarkdown`；两个上限独立于 Host 的 `maxWriteBytes`。
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `richMarkdown.maxBytes` | `614400`（600 KiB） | 软字节上限；打开或保存更大文件需要该标签页的“仍要打开”操作 |
+| `richMarkdown.maxOverrideBytes` | `1048576`（1 MiB） | 硬字节上限；更大文件不会在富文本中打开 |
+
+工具栏提供正文、H1-H3、加粗/斜体/删除线、列表、引用、链接、图片、溢出菜单（H4/H5、代码块、表格、分割线）与保存；输入 `/` 打开按 `TextSearchIndex` 过滤的本地化命令菜单，支持方向键、Enter、Escape 与 IME 组合输入守卫。链接和图片按钮提示输入路径或 URL，不执行文档标记也不上传资源。编辑器文案位于八种支持语言的 `sidebarRichMarkdown` 中。原始 HTML/JSX、脚注与引用式链接一律 fail-closed，避免有损往返。
 
 <a id="excel-preview"></a>
 ## Excel 预览
@@ -152,7 +169,7 @@ Office Remote 通过 Connection 的 multipart 二进制传输返回原生 `Uint8
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-- **预览而非编辑。** 查看器不提供文件编辑或共享搜索接口；只有开启新版文件预览的代码预览提供文件内搜索。属于本会话工作区的目录地址会交给 `files` 页，而不是在这里预览；其他情况下——没有注册 `files` 页、地址属于另一个会话的目录、目录落在本会话工作区树之外、地址就是工作区根自身（如 `[配置](.)`）、路径含 `..` 段——该标签页保留说明「该路径不是普通文件」的失败提示。未知扩展名使用纯文本读取，仍受其 UTF-8/NUL 检查限制。
+- **只读查看器与 Markdown 富文本编辑。** 只有 Markdown 文件可在富文本查看器中编辑；其他查看器保持只读。富文本会拒绝原始 HTML/JSX、脚注、引用式链接、非法 UTF-8、NUL 字节以及超过软硬阈值的文件。链接和图片操作通过 `window.prompt` 插入路径或 URL，不执行文档标记也不上传资源；未保存草稿只存在内存中，页面重新加载或未保存关闭标签会丢失。查看器不提供共享搜索接口；只有开启新版文件预览的代码预览提供文件内搜索。属于本会话工作区的目录地址会交给 `files` 页，而不是在这里预览；其他情况下——没有注册 `files` 页、地址属于另一个会话的目录、目录落在本会话工作区树之外、地址就是工作区根自身（如 `[配置](.)`）、路径含 `..` 段——该标签页保留说明「该路径不是普通文件」的失败提示。未知扩展名使用纯文本读取，仍受其 UTF-8/NUL 检查限制。
 - **Office 转换限制。** 预览不启动原生 Office 编辑器，也不下载引擎。二进制 `.doc` 和 `.ppt` 文件不返回缺失字体诊断。转换保真度与资源限制由 [LibreOffice 提供方](../../document/office-kit/README.zh.md)负责。
 - **文本顺序分页，完整文件受限。** 定位到较深处的源码行需要先加载此前各页；PDF、HTML 和图片必须取得 Host `maxFileBytes` 上限内的完整结果。
 - **PDF 栅格分配有上限。** 每页位图最多为 16,777,216 像素；超大页面或高像素密度屏幕上的高比例缩放仍可能低于设备分辨率。

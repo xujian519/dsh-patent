@@ -112,8 +112,9 @@ function OfficeFallbackBody(props: OfficeBodyProps): ReactNode {
   return <div className={css.body}>
     {props.renderSlot(officeFallback(hostFileOf(resourceAddress).path) === 'spreadsheet'
       ? 'sidebar.right.tab.document.office.spreadsheet' : 'sidebar.right.tab.document.office.pdf', {
-      resourceAddress, content: { kind: 'bytes', data: file.data }, wrap: props.wrap, scrollportRef: props.scrollportRef,
+      resourceAddress, content: { kind: 'bytes', data: file.data, version: file.version, absolutePath: file.absolutePath }, wrap: props.wrap, scrollportRef: props.scrollportRef,
       addResource: props.addResource, setResources: props.setResources,
+      setRefreshHeld: props.setRefreshHeld, adoptBytes: props.adoptBytes, reloadDocument: props.reloadDocument,
     }, { entryKey: '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', hookContext: props.useTabInfo })}
   </div>
 }

@@ -21,7 +21,7 @@ import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { TextTitle } from '../src/client/TextTitle.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
-import { MARKDOWN_BODY_ID, PLAIN_BODY_ID } from '../src/client/contract/ids.ts'
+import { MARKDOWN_BODY_ID, PLAIN_BODY_ID, RICH_MARKDOWN_BODY_ID } from '../src/client/contract/ids.ts'
 import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
 import { HtmlBody } from '../src/client/html/HtmlBody.tsx'
 import { HTML_BODY_ID } from '../src/client/html/index.ts'
@@ -33,6 +33,8 @@ import { LazyPdfBody } from '../src/client/pdf/LazyPdfBody.tsx'
 import { LazyExcelBody } from '../src/client/excel/LazyExcelBody.tsx'
 import { PDF_BODY_ID } from '../src/client/pdf/index.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
+import { LazyRichBody } from '../src/client/rich/LazyRichBody.tsx'
+import { Banner } from '../src/client/rich/Banner.tsx'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/locales.ts'
 import type { textFace } from '../src/client/face.ts'
 import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
@@ -78,15 +80,22 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   }
   const read = vi.fn().mockResolvedValue(page(1, ['first'], true))
   const readBytes = vi.fn<ClientRemote['workspaceFiles']['readBytes']>(async () => byteResult())
+  const writeBytes = vi.fn<ClientRemote['workspaceFiles']['writeBytes']>(async () => ({ ok: true, value: { absolutePath: '/w/notes.md', version: 'v2', bytes: 1 } }))
+  const stat = vi.fn(async () => ({ ok: true, value: { absolutePath: '/w/notes.md', version: 'v9' } }))
+  const closeHandlers = new Map<string, (sessionId: SessionId, tab: { id: import('@deepseek-ai/dsh-client-ui-dockkit/client').TabId; kind: string }) => void>()
+  ctx.provide('sidebarRight', { registerCloseHandler: vi.fn((kind: string, handler: (sessionId: SessionId, tab: { id: import('@deepseek-ai/dsh-client-ui-dockkit/client').TabId; kind: string }) => void) => {
+    closeHandlers.set(kind, handler)
+    return () => { closeHandlers.delete(kind) }
+  }) } as never)
   ctx.provide('sidebarRightTabs', tabs as never)
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
-  ctx.provide('remote', { workspaceFiles: { read, readBytes } } as never)
-  ctx.provide('remote.workspaceFiles', { read, readBytes } as never)
+  ctx.provide('remote', { workspaceFiles: { read, readBytes, writeBytes, stat } } as never)
+  ctx.provide('remote.workspaceFiles', { read, readBytes, writeBytes, stat } as never)
   const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber.await()
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes }
+  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, closeHandlers, writeBytes, stat }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -113,12 +122,15 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel', 'sidebarExcel', LazyExcelBody],
       ['sidebar.right.tab.document.office.spreadsheet', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarExcel', LazyExcelBody],
       ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code', 'sidebarCodePreview', CodeBody],
+      ['sidebar.right.tab.document', RICH_MARKDOWN_BODY_ID, 'sidebarRichMarkdown', LazyRichBody],
+      ['sidebar.right.tab.document.banner', undefined, 'sidebarRichMarkdown', Banner],
       ['sidebar.right.pane.tab', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryPreview],
       ['sidebar.right.pane.tab.title', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryTitle],
     ])
     expect(Object.keys(registered[0]!.children!)).toEqual([
       'sidebar.right.tab.document', 'sidebar.right.tab.document.actions',
       'sidebar.right.tab.document.unpreviewable', 'sidebar.right.tab.document.action',
+      'sidebar.right.tab.document.banner',
     ])
     expect(registered[0]?.store).toBeDefined()
     expect(typeof registered[0]?.inject).toBe('function')
@@ -182,7 +194,8 @@ describe('ui-sidebar-documentpreview apply', () => {
           expect(winner?.id, `${definition.id} declares .${extension}`).toBe(definition.id)
         } else {
           expect(winner?.id, `.${extension} must stay with the earlier ${earlier}`).toBe(earlier)
-          expect(definition.id, `later body ${definition.id} must not collide on .${extension}`).toBe(sharedHighlighter)
+          expect([sharedHighlighter, RICH_MARKDOWN_BODY_ID], `later body ${definition.id} must not collide on .${extension}`)
+            .toContain(definition.id)
         }
         owners.set(extension, earlier ?? definition.id)
       }
@@ -190,6 +203,42 @@ describe('ui-sidebar-documentpreview apply', () => {
     const excel = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel'
     expect(previews.candidates('table.csv').map(candidate => candidate.id)).toEqual([excel, sharedHighlighter])
     expect(previews.candidates('table.tsv')[0]?.id).toBe(excel)
+  })
+
+  it('injects the synced Rich thresholds and blocks closing while a draft is dirty', async () => {
+    const { registered, closeHandlers, writeBytes, stat } = await boot({
+      office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS,
+      richMarkdown: { maxBytes: 1234, maxOverrideBytes: 5678 },
+    })
+    const entry = registered.find(item => item.component === LazyRichBody)
+    if (entry === undefined) throw new Error('missing rich registration')
+    const store = entry.store as import('../src/client/rich/store.ts').RichStore
+    const instance = store.create()
+    const injected = (entry.inject as (sessionId: SessionId, actions: typeof instance.actions) => { controller: import('../src/client/rich/controller.ts').RichController; limits: { maxBytes: number; maxOverrideBytes: number } })(SESSION, instance.actions)
+    expect(injected.limits).toEqual({ maxBytes: 1234, maxOverrideBytes: 5678 })
+    const tabId = 'rich-tab' as import('@deepseek-ai/dsh-client-ui-dockkit/client').TabId
+    const file = { data: new TextEncoder().encode('# Title\n'), version: 'v1', absolutePath: '/w/notes.md' }
+    const document = (await import('../src/client/rich/codec.ts')).decodeMarkdown(file.data)
+    injected.controller.openDocument(tabId, FILE, file, document, '# Title')
+    const edited = new TextEncoder().encode('x')
+    injected.controller.registerSerializer(tabId, { serialize: () => ({ ok: true, bytes: edited, canonical: 'x' }) })
+    injected.controller.editStarted(tabId)
+    await expect(injected.controller.save(tabId)).resolves.toEqual({ kind: 'saved', version: 'v2' })
+    expect(writeBytes).toHaveBeenCalledWith(SESSION, FILE.path, 'eA==', 'v1', expect.any(AbortSignal))
+    // A stale write enters conflict; overwrite uses the fresh stat version.
+    injected.controller.editStarted(tabId)
+    writeBytes.mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/conflict', 'stale', { path: FILE.path }) })
+    await expect(injected.controller.save(tabId)).resolves.toEqual({ kind: 'conflict' })
+    await expect(injected.controller.overwriteConflict(tabId)).resolves.toEqual({ kind: 'saved', version: 'v2' })
+    expect(stat).toHaveBeenCalledWith(SESSION, FILE.path, undefined)
+    expect(writeBytes).toHaveBeenLastCalledWith(SESSION, FILE.path, 'eA==', 'v9', expect.any(AbortSignal))
+    injected.controller.editStarted(tabId)
+    const handler = closeHandlers.get(TEXTPREVIEW_KIND)
+    if (handler === undefined) throw new Error('missing close handler')
+    expect(() => { handler(SESSION, { id: tabId, kind: TEXTPREVIEW_KIND }) }).toThrow(/unsaved changes/)
+    expect(instance.getSnapshot().byTab[tabId]?.closeRequested).toBe(true)
+    injected.controller.discardDraft(tabId)
+    expect(() => { handler(SESSION, { id: tabId, kind: TEXTPREVIEW_KIND }) }).not.toThrow()
   })
 
   it('injects paged and byte Remote reads independently of resource metadata', async () => {

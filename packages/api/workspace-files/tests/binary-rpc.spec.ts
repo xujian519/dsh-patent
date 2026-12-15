@@ -27,6 +27,7 @@ beforeEach(async () => {
   await ctx.plugin(WorkspaceFiles, {
     maxBytes: 8,
     maxFileBytes: 4,
+    maxWriteBytes: 4,
     maxLines: 100,
     maxEntries: 100,
     search: { maxResults: 100, maxEntries: 1000, graceMs: 3000, timeoutMs: 30000, stderrMaxBytes: 65536 },

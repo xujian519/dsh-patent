@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { Rolldown, type UserConfig } from 'tsdown'
@@ -47,6 +47,55 @@ function pdfAssets(): string {
     readdirSync(join(root, directory!)).filter(name => !name.startsWith('LICENSE')).sort()
       .map(name => [name, readFileSync(join(root, directory!, name)).toString('base64')]),
   )])))
+}
+
+
+/** Runtime packages bundled only into the lazy Rich Markdown editor chunk. */
+const richRuntimeRoots = [
+  '@tiptap/core', '@tiptap/markdown', '@tiptap/react', '@tiptap/starter-kit',
+  '@tiptap/extension-heading', '@tiptap/extension-image', '@tiptap/extension-list',
+  '@tiptap/extension-paragraph', '@tiptap/extension-placeholder', '@tiptap/extension-table',
+  '@tiptap/pm', 'lucide-react',
+]
+
+/** Locate one installed package directory from a dependent package directory. */
+function locatePackage(name: string, from: string): string | undefined {
+  let directory = from
+  while (true) {
+    const candidate = join(directory, 'node_modules', ...name.split('/'))
+    try {
+      const real = realpathSync(candidate)
+      const manifest = JSON.parse(readFileSync(join(real, 'package.json'), 'utf8')) as { name?: string }
+      if (manifest.name === name) return real
+    } catch (error: unknown) {
+      if (!(error instanceof Error)) throw error
+    }
+    const parent = dirname(directory)
+    if (parent === directory) return undefined
+    directory = parent
+  }
+}
+
+/** License notices for every runtime package bundled into the lazy Rich Markdown chunk. */
+function richLicenseBanner(): string {
+  const notices = new Set<string>()
+  const seen = new Set<string>()
+  const visit = (name: string, from: string): void => {
+    if (seen.has(name)) return
+    seen.add(name)
+    const directory = locatePackage(name, from)
+    if (directory === undefined) throw new Error(`tsdown: Rich Markdown dependency ${name} is not installed`)
+    const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
+      readonly dependencies?: Record<string, string>
+    }
+    if (!name.startsWith('@types/')) {
+      const files = readdirSync(directory).filter(entry => /^(?:LICENSE|NOTICE)/iu.test(entry)).sort()
+      for (const file of files) notices.add(`${name}\n\n${readFileSync(join(directory, file), 'utf8').trimEnd()}`)
+    }
+    for (const dependency of Object.keys(manifest.dependencies ?? {})) visit(dependency, directory)
+  }
+  for (const root of richRuntimeRoots) visit(root, import.meta.dirname)
+  return ['//! Bundled Rich Markdown license notices', ...[...notices].join('\n\n').split('\n').map(line => `// ${line}`)].join('\n')
 }
 
 /** The dynamic client factory has no module URL from which to resolve a Worker file. */
@@ -199,11 +248,13 @@ function sourcePreview(config: UserConfig, onLicenses: (banner: string) => void)
 
 export default (options: Parameters<ReturnType<typeof clientBundle>>[0]): UserConfig[] => {
   let sourceLicenses = ''
+  const richLicenses = richLicenseBanner()
   const bundle = clientBundle(import.meta.dirname, ['lib/types/index.js'], {
     clientBanner: (fileName) => {
       if (fileName.endsWith('client.pdf.js')) return pdfLicenseBanner()
       if (fileName.endsWith('client.excel.js')) return excelLicenseBanner()
       if (fileName.endsWith('client.source-preview.js')) return sourceLicenses
+      if (fileName.endsWith('client.RichBody.js')) return richLicenses
       return undefined
     },
   })

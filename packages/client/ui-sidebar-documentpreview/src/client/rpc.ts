@@ -8,7 +8,8 @@
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceFileBytes, WorkspaceFileRange, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
+import { bytesToBase64 } from '@deepseek-ai/dsh-util-crypto'
+import type { WorkspaceFileBytes, WorkspaceFileRange, WorkspaceFileText, WorkspaceFileWriteResult } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
 /** The slice of the Client Remote this package calls. */
@@ -91,3 +92,50 @@ export type DocumentFileBytes = WorkspaceFileBytes<Uint8Array<ArrayBuffer>>
  * @returns complete native bytes, including declared failures.
  */
 export type ReadDocumentBytes = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<DocumentFileBytes>>
+
+/** The slice of the Client Remote that performs version-guarded byte replacement. */
+export interface WorkspaceFilesWriteRemote {
+  readonly workspaceFiles: {
+    /**
+     * Replace one file's complete bytes when its current version matches.
+     * @param sessionId - Session whose workspace resolves `path` and authorizes the write.
+     * @param path - workspace path, absolute or relative to the session root.
+     * @param dataBase64 - canonical base64 encoding of the exact bytes to store.
+     * @param expectedVersion - opaque version token the file must still carry.
+     * @param signal - cancels the call.
+     * @returns the new version and path, or the failure the Host declares.
+     */
+    writeBytes(
+      sessionId: SessionId,
+      path: string,
+      dataBase64: string,
+      expectedVersion: string,
+      signal?: AbortSignal,
+    ): Promise<RemoteResult<WorkspaceFileWriteResult>>
+  }
+}
+
+/**
+ * Replace a complete file's bytes through the Host endpoint.
+ * @param file - Session and path decoded from the tab address.
+ * @param data - exact bytes to store.
+ * @param expectedVersion - opaque version token the file must still carry.
+ * @param signal - cancels the call.
+ * @returns the accepted write result, or the declared Remote failure.
+ */
+export type WriteWorkspaceFileBytes = (
+  file: SessionFile,
+  data: Uint8Array<ArrayBuffer>,
+  expectedVersion: string,
+  signal?: AbortSignal,
+) => Promise<RemoteResult<WorkspaceFileWriteResult>>
+
+/**
+ * Bind the version-guarded byte write to one Remote face.
+ * @param remote - the Client Remote carrying the `workspaceFiles` namespace.
+ * @returns the write the editing face performs.
+ */
+export function createWriteBytes(remote: WorkspaceFilesWriteRemote): WriteWorkspaceFileBytes {
+  return (file, data, expectedVersion, signal) =>
+    remote.workspaceFiles.writeBytes(file.sessionId, file.path, bytesToBase64(data), expectedVersion, signal)
+}

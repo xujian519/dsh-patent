@@ -39,6 +39,7 @@ import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { hostFileOf } from './rpc.ts'
+import type { DocumentFileBytes } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentContent, DocumentScrollNavigation } from './contract/document.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './contract/registry.ts'
@@ -66,7 +67,7 @@ export type TextPreviewProps =
   & PropsRuntime<'sidebar.right.pane.tab'>
   & PropsRenderSlots<
     | 'sidebar.right.tab.document' | 'sidebar.right.tab.document.action' | 'sidebar.right.tab.document.actions'
-    | 'sidebar.right.tab.document.unpreviewable'
+    | 'sidebar.right.tab.document.unpreviewable' | 'sidebar.right.tab.document.banner'
   >
   & PropsRenderFactories
   & PropsStore<TextStore>
@@ -219,6 +220,8 @@ export function TextPreview({
     if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
   }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
   const observedVersion = meta.value?.version
+  const metaVersionRef = useRef(observedVersion)
+  metaVersionRef.current = observedVersion
   const changed = (current?.version !== undefined && observedVersion !== undefined
     && observedVersion !== current.version && observedVersion !== current.observedVersion)
     || state?.resourcesDirty === true
@@ -228,6 +231,12 @@ export function TextPreview({
     else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
     else rendererReload()
   }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
+  const setRefreshHeld = useCallback((held: boolean): void => {
+    actions.setRefreshHeld(tab.id, held)
+  }, [actions, tab.id])
+  const adoptBytes = useCallback((file: DocumentFileBytes): void => {
+    actions.adopted(tab.id, file, metaVersionRef.current)
+  }, [actions, tab.id])
   const selectViewer = useCallback((id: string): void => {
     actions.selected(tab.id, id)
     setMenuOpen(false)
@@ -254,8 +263,8 @@ export function TextPreview({
     tab.actions.close()
   }, [handOver, tab.actions, file])
   useEffect(() => {
-    if (state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
-  }, [state?.autoRefresh, changed, current?.loading, meta.status, reload])
+    if (state?.autoRefresh && !state.refreshHeld && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
+  }, [state?.autoRefresh, state?.refreshHeld, changed, current?.loading, meta.status, reload])
   const content = useMemo((): DocumentContent | undefined => {
     if (mode === 'renderer') {
       if (current === undefined) return undefined
@@ -267,6 +276,7 @@ export function TextPreview({
     if (mode === 'bytes-complete') {
       return current?.complete === undefined ? undefined : {
         kind: 'bytes', data: current.complete.data,
+        version: current.complete.version, absolutePath: current.complete.absolutePath,
       }
     }
     if (current === undefined || loaded.length === 0) return undefined
@@ -341,43 +351,50 @@ export function TextPreview({
       dense
     />
   )
+  const documentBanner = renderSlot('sidebar.right.tab.document.banner', {
+    reloadDocument: reload, setRefreshHeld, adoptBytes,
+  }, { hookContext: useTabInfo })
+  const metaBanner = meta.failure !== undefined && hasContent
+    ? (
+      // The file's metadata failed — gone, or its workspace unknown — which
+      // outranks a pending change; the pages already read stay under it.
+      // With nothing read the body's own failure already says it, so the
+      // bar would only repeat the same line.
+      <p className={css.changed} data-textpreview-meta-failed={meta.failure.code}>
+        <span>{failureLine(t, meta.failure)}</span>
+        <button
+          type="button"
+          className={css.action}
+          data-textpreview-reload-now
+          onClick={reload}
+        >
+          {t('reloadNow')}
+        </button>
+      </p>
+    )
+    : changed && (
+      <p className={css.changed} data-textpreview-changed>
+        <span>{t('changed')}</span>
+        <button
+          type="button"
+          className={css.action}
+          data-textpreview-reload-now
+          onClick={reload}
+        >
+          {t('reloadNow')}
+        </button>
+      </p>
+    )
+  const banner = metaBanner === false && (documentBanner === null || documentBanner === undefined)
+    ? undefined
+    : <>{metaBanner}{documentBanner}</>
   return (
     <PreviewFrame
       {...frame}
       data-textpreview-state="text"
       data-textpreview-url={tab.contentId}
       data-document-preview={selected.id}
-      banner={meta.failure !== undefined && hasContent
-        ? (
-          // The file's metadata failed — gone, or its workspace unknown — which
-          // outranks a pending change; the pages already read stay under it.
-          // With nothing read the body's own failure already says it, so the
-          // bar would only repeat the same line.
-          <p className={css.changed} data-textpreview-meta-failed={meta.failure.code}>
-            <span>{failureLine(t, meta.failure)}</span>
-            <button
-              type="button"
-              className={css.action}
-              data-textpreview-reload-now
-              onClick={reload}
-            >
-              {t('reloadNow')}
-            </button>
-          </p>
-        )
-        : changed && (
-          <p className={css.changed} data-textpreview-changed>
-            <span>{t('changed')}</span>
-            <button
-              type="button"
-              className={css.action}
-              data-textpreview-reload-now
-              onClick={reload}
-            >
-              {t('reloadNow')}
-            </button>
-          </p>
-        )}
+      banner={banner}
       tools={(
         <>
           {builtinModes !== undefined ? (
@@ -492,7 +509,7 @@ export function TextPreview({
         )}
         {content !== undefined && renderSlot('sidebar.right.tab.document', {
           resourceAddress: tab.contentId, content, wrap: state.wrap, scrollportRef: bindScrollport,
-          addResource: add, setResources: set,
+          addResource: add, setResources: set, setRefreshHeld, adoptBytes, reloadDocument: reload,
         }, {
           entryKey: selected.id, hookContext: useTabInfo,
           fallback: <p className={css.statusLine}>{t('rendererUnavailable', { name: selected.title() })}</p>,

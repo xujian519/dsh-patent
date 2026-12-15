@@ -1392,8 +1392,7 @@
     "388e9ba3b4375902b88214d333997447faac63894d04fe73b93f6ab7ca26254c": 1
   },
   "packages/client/ui-sidebar-documentpreview/tests/fixtures.client.ts": {
-    "19f84f0304bdeeef5f5d63b75564b1a1f8f34f97c0626ca2ea8d29566660aa71": 1,
-    "244663c108b48a160b715e55fd5c5ffa71b0bc4667432da7fb25250ddef3c33e": 1
+    "19f84f0304bdeeef5f5d63b75564b1a1f8f34f97c0626ca2ea8d29566660aa71": 1
   },
   "packages/client/ui-sidebar-documentpreview/tests/fuzz/run.client.ts": {
     "5e88a9abc55a4922690bcc578ca94b32fc60f1cbe22dd9bcd6f2c4eee656a148": 1,

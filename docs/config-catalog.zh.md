@@ -398,6 +398,8 @@ export interface Config {
   readonly maxBytes: number
   /** Inclusive byte cap on a complete-file read; larger files are refused, never truncated. */
   readonly maxFileBytes: number
+  /** Inclusive byte cap on one complete-file byte replacement; larger writes are refused. */
+  readonly maxWriteBytes: number
   /** Default and largest page size in lines; a request asking for more is refused. */
   readonly maxLines: number
   /** Cap on returned directory entries; the rest is dropped and reported cut. */
@@ -954,6 +956,8 @@ export interface DocumentPreviewConfig {
   excel: Volatile<ExcelLimits>
   /** Show code in the read-only CodeMirror editor instead of the default code body; the browser observes changes without reloading. */
   newFilePreview: Volatile<boolean>
+  /** Rich Markdown editor soft and hard byte caps. */
+  richMarkdown: Volatile<RichMarkdownLimits>
 }
 
 /** Retained PDF limits; pending conversions share cancellation by reader lifetime. */
@@ -976,6 +980,14 @@ export interface ExcelLimits {
   maxCells: number
   /** Maximum parser Worker lifetime in milliseconds. */
   timeoutMs: number
+}
+
+/** Rich Markdown editor byte thresholds; separate from the Host write cap. */
+export interface RichMarkdownLimits {
+  /** Soft byte cap above which the editor requires an explicit override. */
+  maxBytes: number
+  /** Hard byte cap that never opens in the Rich editor. */
+  maxOverrideBytes: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-sidebar-documentpreview -->

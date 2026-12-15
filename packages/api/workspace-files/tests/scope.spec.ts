@@ -12,6 +12,7 @@ import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-ag
 const CAPS = {
   maxBytes: 1024,
   maxFileBytes: 1024,
+  maxWriteBytes: 1024,
   maxLines: 100,
   maxEntries: 100,
   search: { maxResults: 100, maxEntries: 1000, graceMs: 3000, timeoutMs: 30000, stderrMaxBytes: 65536 },

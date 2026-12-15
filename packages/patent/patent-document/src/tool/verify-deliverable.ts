@@ -18,6 +18,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { checkDocumentCompliance, type ComplianceScope } from '../document/documentCompliance.ts'
 
 /** One artifact as it exists in two places: the case main path and the delivered copy. */
 export interface DeliverableArtifactInput {
@@ -49,6 +50,11 @@ export interface VerifyDeliverableInput {
   figures?: string[]
   /** Rendered deliverable (html/pdf) of this delivery, when one was produced. */
   rendered?: string
+  /**
+   * 渲染件为 HTML 时的文书合规检查范围：缺省 `external-filing`（对外文书，禁止内部工作记录）；
+   * 内部记录模板（如内部无效分析意见）传 `internal-record`，只检查章节编号与证据编号。
+   */
+  compliance_scope?: ComplianceScope
   /** Requirements this delivery must account for, each with the files that evidence it. */
   requirements?: DeliverableRequirementInput[]
 }
@@ -79,14 +85,20 @@ interface DeliverableRequirementResult {
   requirement: string
   /** Evidence files, as given. */
   evidence: string[]
-  /** Whether every evidence file exists and at least one was given. */
-  satisfied: boolean
+  /**
+   * 证据是否齐备：至少给出一份证据，且每个证据文件都存在。
+   * 只核对文件存在性，不判断证据在语义上是否满足要求。
+   */
+  evidence_complete: boolean
 }
 
 /** Result of the deliverable check. */
 export interface VerifyDeliverableOutput {
   passed: boolean
-  /** Every file the check read, with its hash and mtime. */
+  /**
+   * 交付清单：逐项记录交付版、附图、渲染件与证据文件的路径、SHA-256 与 mtime；
+   * 案卷主路径只参与逐字节比对，不重复登记。
+   */
   manifest: DeliverableFileRecord[]
   violations: DeliverableViolation[]
   /** One row per given requirement; absent when the caller gave none. */
@@ -200,6 +212,16 @@ export async function deliverableSessionDirectory(ctx: Context | undefined, exec
 }
 
 /**
+ * 渲染件路径是否为 HTML（扩展名 `.html` 或 `.htm`，忽略大小写）。
+ * @param path - 渲染件路径。
+ * @returns 扩展名为 HTML 时为 true。
+ */
+function isHtmlPath(path: string): boolean {
+  const lower = path.toLowerCase()
+  return lower.endsWith('.html') || lower.endsWith('.htm')
+}
+
+/**
  * Reconcile the artifacts, then order the rendered deliverable against its inputs.
  * @param input - the artifact pairs, drawings, and rendered deliverable to check.
  * @param cwd - directory relative paths resolve against. Defaults to the process directory.
@@ -292,6 +314,17 @@ export function verifyDeliverable(input: VerifyDeliverableInput, cwd: string = p
           suggestion: '输入件定稿并冻结后再重新渲染，交付报告写明渲染晚于全部输入件',
         })
       }
+      if (isHtmlPath(located.resolved)) {
+        const html = readFileSync(located.resolved, 'utf8')
+        for (const issue of checkDocumentCompliance(html, input.compliance_scope ?? 'external-filing')) {
+          violations.push({
+            rule: 'document_compliance',
+            severity: 'error',
+            message: `文书合规（${issue.rule}）：${issue.message}`,
+            suggestion: '按合规问题修正草案或模板后重新渲染，再交付',
+          })
+        }
+      }
     }
   }
 
@@ -322,20 +355,20 @@ function checkRequirements(
 ): DeliverableRequirementResult[] {
   const recorded = new Set(manifest.map(record => record.path))
   return given.map((entry) => {
-    let satisfied = entry.evidence.length > 0
+    let evidenceComplete = entry.evidence.length > 0
     if (entry.evidence.length === 0) {
       violations.push({
         rule: 'requirement_without_evidence',
         severity: 'error',
         message: `要求「${entry.requirement}」没有给出任何证据文件`,
-        suggestion: '为每条要求给出可复查的证据（校验工具输出的结论、成品文件、报告小节）；拿不出证据的要求按未满足处理，不得用「已按要求复核」这类概括句替代',
+        suggestion: '为每条要求给出可复查的证据（校验工具输出的结论、成品文件、报告小节）；拿不出证据的要求按证据不齐处理，不得用「已按要求复核」这类概括句替代',
       })
     }
     for (const path of entry.evidence) {
       const located = locate(path, cwd)
       const record = readFileRecord(located.resolved)
       if (!record.ok) {
-        satisfied = false
+        evidenceComplete = false
         violations.push({
           rule: 'requirement_evidence_missing',
           severity: 'error',
@@ -348,7 +381,7 @@ function checkRequirements(
       recorded.add(located.resolved)
       manifest.push({ role: '证据', path: located.resolved, sha256: record.sha256, mtimeMs: record.mtimeMs })
     }
-    return { requirement: entry.requirement, evidence: [...entry.evidence], satisfied }
+    return { requirement: entry.requirement, evidence: [...entry.evidence], evidence_complete: evidenceComplete }
   })
 }
 
@@ -367,7 +400,7 @@ export function renderDeliverableResult(value: VerifyDeliverableOutput): string 
       '',
       '## 用户要求逐条核对',
       ...value.requirements.map(row =>
-        `- [${row.satisfied ? '满足' : '未满足'}] ${row.requirement}${row.evidence.length === 0 ? '（无证据）' : ` → 证据：${row.evidence.join('、')}`}`),
+        `- [${row.evidence_complete ? '证据齐备' : '证据不齐'}] ${row.requirement}${row.evidence.length === 0 ? '（无证据）' : ` → 证据：${row.evidence.join('、')}`}`),
     )
   }
   if (value.violations.length > 0) {
@@ -384,10 +417,11 @@ const DESCRIPTION = [
   '- 逐字节比对每件申请文件的案卷主路径与交付版：不一致即报错——读者打开主路径必须看到本次交付版，旧版要先归档',
   '- 记录每件的 SHA-256 与 mtime，供交付报告引用',
   '- 给定渲染件时，核对渲染晚于全部输入件（文本与附图），交付时序倒挂即报错',
-  '- 给定 requirements 时逐条核对：每条要求必须给出证据文件，缺证据或证据文件不存在即报错，并把核对表随结果返回（交付报告直接引用它，不要用「已按要求复核」这类概括句代替）',
+  '- 给定 rendered 为 HTML 时，按 compliance_scope 做文书合规检查（章节编号、内部工作记录、证据与修改对照、空表），命中即计为违规；缺省 external-filing，内部记录模板传 internal-record',
+  '- 给定 requirements 时逐条核对证据是否齐备：每条要求必须给出证据文件，缺证据或证据文件不存在即报错，并把证据清单随结果返回（只核对证据文件存在性，不判断证据在语义上是否满足要求；交付报告直接引用核对表，不要用「已按要求复核」这类概括句代替）',
   '- 相对路径按当前会话工作目录解析（与 read、write 相同）；绝对路径按原样读取。相对路径读不到时，违规项写明本次使用的会话目录',
   '',
-  '用法：交付前调用。传 artifacts（role + canonical_path + delivered_path 一组或多组），有附图传 figures，有渲染件传 rendered，有用户或案卷要求时传 requirements（requirement 用指令原话 + evidence 文件路径）；返回 passed、manifest、requirements 核对表与 violations，未通过不得交付。',
+  '用法：交付前调用。传 artifacts（role + canonical_path + delivered_path 一组或多组），有附图传 figures，有渲染件传 rendered（HTML 渲染件按 compliance_scope 检查文书合规，缺省 external-filing），有用户或案卷要求时传 requirements（requirement 用指令原话 + evidence 文件路径）；返回 passed、manifest、requirements 核对表与 violations，未通过不得交付。',
 ].join('\n')
 
 const VIOLATION_SCHEMA = {
@@ -431,7 +465,12 @@ export function createVerifyDeliverableTool(ctx?: Context): ToolDefinition {
         description: '待核对的一组或多组申请文件（主路径 ↔ 交付版）',
       },
       figures: { type: 'array', items: { type: 'string' }, description: '本次交付的附图文件路径（可选）' },
-      rendered: { type: 'string', description: '本次交付的渲染件路径（可选；给定后核对渲染晚于全部输入件）' },
+      rendered: { type: 'string', description: '本次交付的渲染件路径（可选；给定后核对渲染晚于全部输入件，HTML 渲染件另按合规范围检查文书合规）' },
+      compliance_scope: {
+        type: 'string',
+        enum: ['external-filing', 'internal-record'] as const,
+        description: 'rendered 为 HTML 时的文书合规检查范围：external-filing（缺省，禁止内部工作记录）；内部记录模板传 internal-record（只查章节编号与证据编号）',
+      },
       requirements: {
         type: 'array',
         items: {
@@ -439,10 +478,10 @@ export function createVerifyDeliverableTool(ctx?: Context): ToolDefinition {
           additionalProperties: false,
           properties: {
             requirement: { type: 'string', required: true, description: '用户或案卷要求的原话（不要转述）' },
-            evidence: { type: 'array', required: true, items: { type: 'string' }, description: '该要求的证据文件路径（工具结论、成品文件等）；留空即按未满足报错' },
+            evidence: { type: 'array', required: true, items: { type: 'string' }, description: '该要求的证据文件路径（工具结论、成品文件等）；留空即按证据不齐报错' },
           },
         },
-        description: '本次交付必须交代的每条要求及其证据（可选）；给出后随结果返回逐条核对表',
+        description: '本次交付必须交代的每条要求及其证据（可选）；给出后随结果返回逐条核对表（只核对证据文件存在性，不判断语义满足）',
       },
     },
     output: {
@@ -474,7 +513,7 @@ export function createVerifyDeliverableTool(ctx?: Context): ToolDefinition {
               properties: {
                 requirement: { type: 'string', required: true },
                 evidence: { type: 'array', required: true, items: { type: 'string' } },
-                satisfied: { type: 'boolean', required: true },
+                evidence_complete: { type: 'boolean', required: true },
               },
             },
           },

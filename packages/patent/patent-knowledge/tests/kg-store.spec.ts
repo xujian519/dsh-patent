@@ -132,6 +132,13 @@ function makeLegacyDb(dir: string, ftsTable: 'trigram' | 'unicode61' | 'broken' 
   return dbPath
 }
 
+/** 在 store 打开后删除 FTS 表，模拟运行期索引丢失（引用的 prepared statement 已缓存）。 */
+function dropFtsTable(dbPath: string, table: string): void {
+  const db = new DatabaseSync(dbPath)
+  db.exec(`DROP TABLE ${table}`)
+  db.close()
+}
+
 describe('KgStore unified schema', () => {
   it('reports the schema kind and trigram FTS mode', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-unified-'))
@@ -289,6 +296,41 @@ describe('KgStore unified schema', () => {
     const store = withStore(makeContentFtsDb(dir, { emptyContent: true }))
     expect(store.searchByKeyword('创造性', 10).map(n => n.id)).toEqual(['n1'])
     expect(store.searchByKeyword('判断标准应当', 10)).toEqual([])
+  })
+
+  it('degrades to LIKE at runtime when the phrase FTS index disappears', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-runtime-phrase-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const dbPath = makeContentFtsDb(dir)
+    const store = withStore(dbPath)
+    dropFtsTable(dbPath, 'kg_nodes_fts')
+    expect(store.searchByKeyword('实质性特点', 10).map(n => n.id)).toContain('n1')
+    expect(store.ftsMode()).toBe('none')
+    // 降级后后续查询直接走 LIKE，不再尝试已失效的 FTS 语句。
+    expect(store.searchByKeyword('实质性特点', 10).map(n => n.id)).toContain('n1')
+  })
+
+  it('degrades to LIKE at runtime when the OR whole-phrase FTS index disappears', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-runtime-or-phrase-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const dbPath = makeContentFtsDb(dir)
+    const store = withStore(dbPath)
+    dropFtsTable(dbPath, 'kg_nodes_fts')
+    const first = store.searchByKeyword('判断标准', 10, { mode: 'or' }).map(node => node.id)
+    expect(first).toContain('n1')
+    expect(first).toContain('n6')
+    expect(store.ftsMode()).toBe('none')
+    expect(store.searchByKeyword('判断标准', 10, { mode: 'or' }).map(node => node.id)).toContain('n1')
+  })
+
+  it('degrades to LIKE at runtime when the OR term FTS index disappears', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-runtime-or-terms-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const dbPath = makeUnifiedDb(dir, true)
+    const store = withStore(dbPath)
+    dropFtsTable(dbPath, 'kg_nodes_fts')
+    expect(store.searchByKeyword('创造性 新颖性', 10, { mode: 'or' }).map(node => node.id).sort()).toEqual(['n1', 'n2'])
+    expect(store.ftsMode()).toBe('none')
   })
 
   it('traverses neighbors, lists by type, and expands to depth', () => {

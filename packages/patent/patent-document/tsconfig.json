@@ -27,6 +27,15 @@
       "path": "../../util/atomic-write"
     },
     {
+      "path": "../../util/value"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../util/values"
+    },
+    {
       "path": "../../session/working-directory"
     }
   ]

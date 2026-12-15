@@ -45,6 +45,13 @@ describe('injectTemplateDraft', () => {
     expect(html).toContain('<span class="cb"></span><span class="txt">说明书不符合专利法第 26 条第 3 款的规定。')
   })
 
+  it('重复的 choice 选项去重后只勾选一次，不误报模板缺选项', () => {
+    const draft = exampleDraft('right-evaluation-report')
+    draft.fields = { ...draft.fields, evalTarget: ['granted', 'granted'] }
+    const html = injectTemplateDraft(readTemplateHtml('right-evaluation-report'), 'right-evaluation-report', draft)
+    expect(html).toContain('<span class="cb on"></span><span class="txt">与授权公告一并公布的专利文件')
+  })
+
   it('blocks 槽逐块克隆行包装并移除多余占位行', () => {
     const html = injectTemplateDraft(readTemplateHtml('search-report-form'), 'search-report-form', exampleDraft('search-report-form'))
     // databases 两个草案段落 → 两行 part-value，模板第二个 tight 占位被移除。
@@ -174,6 +181,12 @@ describe('injectTemplateDraft 模板资产损坏路径（fail-loud 或安全跳�
     draft.fields = { ...draft.fields, reportNo: ['A', 'B'] }
     expect(() => injectTemplateDraft(readTemplateHtml('search-report-form'), 'search-report-form', draft))
       .toThrow(/槽位 reportNo 不是多选 choice 槽位/)
+  })
+
+  it('缺失 text 槽位时报错，而不是静默丢弃字段值', () => {
+    const draft: TemplateDraft = { fields: { reportNo: 'X' }, sections: [] }
+    expect(() => injectTemplateDraft('<div></div>', 'search-report-form', draft))
+      .toThrow(/模板缺少文本槽位 data-slot="reportNo"/)
   })
 
   it('槽位元素完全无闭合标签时安全跳过（模板损坏不抛、值不落位）', () => {

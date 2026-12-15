@@ -32,7 +32,10 @@ export type RuleOutputGateOptions = {
   synonyms?: SynonymMap
 }
 
-/** 规则驱动的输出门禁。一个实例持有一份 RuleSet（启动时加载一次）。 */
+/**
+ * 规则驱动的输出门禁。一个实例持有一份 RuleSet（启动时加载一次）。
+ * 空规则集在构造时抛错：门禁不能没有规则却静默放行全部文本。
+ */
 export class RuleOutputGate implements RuleOutputGateInterface {
   private readonly warnTitle: string
   private readonly blockMessage: string
@@ -42,6 +45,11 @@ export class RuleOutputGate implements RuleOutputGateInterface {
     private readonly ruleSet: RuleSet,
     options?: RuleOutputGateOptions,
   ) {
+    if (ruleSet.rules.length === 0) {
+      throw /* plain-error: 空规则集会让输出门禁静默放行所有文本，构造时即失败。 */ new Error(
+        'RuleOutputGate 需要至少一条规则：空规则集不得静默放行输出',
+      )
+    }
     this.warnTitle = options?.warnTitle ?? '合规提示'
     this.blockMessage = options?.blockMessage ?? '输出命中强制拦截规则，须经人工审批后发布。'
     this.synonyms = options?.synonyms ?? new Map()

@@ -36,12 +36,22 @@ interface SlotElementHit {
   end: number
 }
 
+/** 构造匹配开标签上指定 data-slot 属性的正则。 */
+function slotOpenTagRe(slotRef: string): RegExp {
+  return new RegExp(`<([A-Za-z][A-Za-z0-9]*)((?:(?!data-slot=)[^>])*)data-slot="${escapeRegExp(slotRef)}"((?:(?!data-slot=)[^>])*)>`, 'i')
+}
+
+/** HTML 中是否存在指定 data-slot 的开标签（区分模板缺槽位与槽位缺闭合标签）。 */
+function hasSlotOpenTag(html: string, slotRef: string): boolean {
+  return slotOpenTagRe(slotRef).test(html)
+}
+
 /**
  * 找到 HTML 中首个携带指定 data-slot 的元素，返回开标签文本、内容区间与闭合位置。
- * @returns 命中信息；未命中返回 undefined。
+ * @returns 命中信息；未命中（无开标签或开标签无闭合标签）返回 undefined。
  */
 function findSlotElement(html: string, slotRef: string): SlotElementHit | undefined {
-  const openRe = new RegExp(`<([A-Za-z][A-Za-z0-9]*)((?:(?!data-slot=)[^>])*)data-slot="${escapeRegExp(slotRef)}"((?:(?!data-slot=)[^>])*)>`, 'i')
+  const openRe = slotOpenTagRe(slotRef)
   const match = openRe.exec(html)
   if (match === null) return undefined
   const openTag = match[0]
@@ -137,8 +147,16 @@ function assertBlocksSlotWrapper(html: string, slotId: string): void {
   )
 }
 
-/** 填充 text 槽：所有 `data-slot=id` 的元素内容设置为转义后的值（填充时即剥离槽位标记）。 */
+/**
+ * 填充 text 槽：所有 `data-slot=id` 的元素内容设置为转义后的值（填充时即剥离槽位标记）。
+ * 模板没有任何同名开标签时抛错（注册表与资产不一致，静默丢值会让字段凭空消失）；
+ * 开标签存在但缺闭合标签仍安全跳过，由成品清理剥离槽位标记。
+ * @throws DocumentRenderError 模板缺少文本槽位时。
+ */
 function injectTextSlot(html: string, id: string, value: string): string {
+  if (!hasSlotOpenTag(html, id)) {
+    throw new DocumentRenderError(`模板缺少文本槽位 data-slot="${id}"`)
+  }
   const escaped = escapeHtmlText(value)
   let result = html
   for (let guard = 0; guard < 100; guard += 1) {
@@ -252,7 +270,8 @@ export function injectTemplateDraft(html: string, template: FormTemplateId, draf
     const slot = schema.fields?.[id]
     if (slot?.kind === 'choice') {
       const selected = Array.isArray(value) ? value : [value]
-      for (const optionId of selected) {
+      // 同一选项重复出现只勾选一次；第二次匹配会因已带 on 类而误报缺选项。
+      for (const optionId of new Set(selected)) {
         result = checkChoiceOption(result, id, optionId)
       }
       continue

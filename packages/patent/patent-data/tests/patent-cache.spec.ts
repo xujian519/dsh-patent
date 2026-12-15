@@ -212,10 +212,18 @@ describe('AsyncResultCache', () => {
     expect((await fresh).value).toBe('new')
   })
 
-  it('stops evicting when the cache holds no entries (zero-capacity config)', async () => {
-    const cache = new AsyncResultCache<string>({ maxEntries: 0, ttlMs: 60_000 })
-    expect((await cache.getOrLoad('k', async () => 'v')).value).toBe('v')
+  it('rejects invalid maxEntries configs at construction', () => {
+    for (const maxEntries of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new AsyncResultCache<string>({ maxEntries })).toThrow(RangeError)
+    }
+  })
+
+  it('keeps one live entry at capacity one', async () => {
+    const cache = new AsyncResultCache<string>({ maxEntries: 1, ttlMs: 60_000 })
+    await cache.getOrLoad('a', async () => 'va')
+    await cache.getOrLoad('b', async () => 'vb')
     expect(cache.size).toBe(1)
+    expect((await cache.getOrLoad('a', async () => 'va2')).value).toBe('va2')
   })
 })
 

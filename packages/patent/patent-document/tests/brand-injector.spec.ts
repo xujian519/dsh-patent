@@ -40,10 +40,16 @@ describe('brandInjector', () => {
     expect(unquoted).toContain('\\3C ')
   })
 
-  it('skips unknown keys and blank values', () => {
-    const css = buildBrandStyle({ notAKey: 'x', firm: '   ' })
-    expect(css).not.toContain('notAKey')
+  it('skips blank values and rejects unknown keys', () => {
+    const css = buildBrandStyle({ firm: '   ' })
     expect(css).not.toContain('--sati-doc-firm:')
+    expect(() => buildBrandStyle({ notAKey: 'x' })).toThrow(/未知品牌键 "notAKey"/)
+  })
+
+  it('skips an own key whose value is undefined', () => {
+    const brand = {}
+    Object.defineProperty(brand, 'firm', { value: undefined, enumerable: true })
+    expect(buildBrandStyle(brand)).toBe(':root {\n}')
   })
 
   it('loads documents.patent brand from a theme.json path', () => {
@@ -81,6 +87,10 @@ describe('brandInjector', () => {
       const notString = join(dir, 'not-string.json')
       writeFileSync(notString, JSON.stringify({ documents: { patent: { firm: 1 } } }))
       expect(() => loadBrandFromPath(notString)).toThrow(/documents.patent.firm 必须是字符串/)
+
+      const unknownKey = join(dir, 'unknown-key.json')
+      writeFileSync(unknownKey, JSON.stringify({ documents: { patent: { notAKey: 'x' } } }))
+      expect(() => loadBrandFromPath(unknownKey)).toThrow(/含未知键 "notAKey"/)
 
       const noPatent = join(dir, 'no-patent.json')
       writeFileSync(noPatent, JSON.stringify({ documents: { other: { firm: 'x' } } }))

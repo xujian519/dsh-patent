@@ -162,13 +162,16 @@ interface NumberingScope {
  * 连续；`h1`–`h6` 标题、`table`/`figure` 内的内容，以及只有图片或空白的段落都不编号，
  * 也不占用序号。函数对已编号内容幂等（既有编号先剥后写）。
  * @param html - 已注入 sections 的 HTML。
- * @returns 编号后的 HTML、写入的编号段数与命中的声明区数量。
+ * @returns 编号后的 HTML、写入的编号段数、命中的声明区数量与文档中声明属性的出现次数
+ *   （含嵌套、形态非法与未配对的声明；声明次数大于 0 而编号段数为 0 时调用方据此告警）。
  */
-export function applyParagraphNumbering(html: string): { html: string; numbered: number; scopes: number } {
+export function applyParagraphNumbering(html: string): { html: string; numbered: number; scopes: number; declarations: number } {
   const scopes: NumberingScope[] = []
   const attrRe = new RegExp(`<([A-Za-z][A-Za-z0-9]*)\\b[^>]*\\s${ATTR_PAIR}[^>]*>`, 'gi')
+  let declarations = 0
   let match: RegExpExecArray | null
   while ((match = attrRe.exec(html)) !== null) {
+    declarations += 1
     const openStart = match.index
     const openEnd = openStart + match[0].length
     const owner = scopes.find(scope => openStart >= scope.openEnd && openStart < scope.closeStart)
@@ -181,7 +184,7 @@ export function applyParagraphNumbering(html: string): { html: string; numbered:
     if (closeStart === undefined) continue
     scopes.push({ openEnd, closeStart, exemplar })
   }
-  if (scopes.length === 0) return { html, numbered: 0, scopes: 0 }
+  if (scopes.length === 0) return { html, numbered: 0, scopes: 0, declarations }
 
   let result = html
   let numbered = 0
@@ -191,5 +194,5 @@ export function applyParagraphNumbering(html: string): { html: string; numbered:
     numbered += applied.count
     result = result.slice(0, scope.openEnd) + applied.html + result.slice(scope.closeStart)
   }
-  return { html: result, numbered, scopes: scopes.length }
+  return { html: result, numbered, scopes: scopes.length, declarations }
 }

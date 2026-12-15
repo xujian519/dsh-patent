@@ -23,12 +23,12 @@
   /* ---------- 页面外壳 ---------- */
   .page {
     position: relative; display: flex; flex-direction: column;
-    width: 210mm; min-height: 297mm;
+    width: 210mm; height: 297mm; overflow: hidden;
     margin: 0 auto 5mm; padding: 17mm 15.5mm 0;
     background: #fff; box-shadow: 0 1mm 3mm rgba(0, 0, 0, .16);
   }
   .page.first { padding-top: 12mm; }
-  .page-body { flex: 1; }
+  .page-body { flex: 1; min-height: 0; overflow: hidden; }
 
   /* ---------- 抬头（抬头区留空，此处仅标题） ---------- */
   .form-title { text-align: center; font-size: 15.5pt; font-weight: 700; letter-spacing: .30em; text-indent: .30em; margin: 20mm 0 2mm; }

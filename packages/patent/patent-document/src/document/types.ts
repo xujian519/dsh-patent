@@ -24,7 +24,11 @@ export type DocumentTemplateId =
 /** 渲染输出格式。 */
 export type RenderFormat = 'html' | 'pdf' | 'both'
 
-/** 品牌覆盖：键名对应 assets/templates/patent/tokens.css 中的 --sati-doc-* 变量。 */
+/**
+ * 品牌覆盖：键名必须是 brandInjector 的 BRAND_KEY_TO_CSS_VAR 已登记键（对应
+ * assets/templates/patent/tokens.css 中的 --sati-doc-* 变量）；未知键在读取与
+ * 编译时均抛 DocumentRenderError。
+ */
 export type DocumentBrand = Partial<Record<string, string>>
 
 /** 渲染请求输入。 */
@@ -44,7 +48,8 @@ export type DocumentRenderInput = {
   format?: RenderFormat
   /**
    * claims-spec 受控草案（已通过 validateSpecDraft）：标题、权项编号与表题由
-   * 转换器生成。仅 claims-spec 接受；与 templateDraft 互斥。
+   * 转换器生成。仅 claims-spec 接受；与 templateDraft 互斥。figureFiles 只用于
+   * 校验附图说明条数与摘要附图号，不嵌入渲染件。
    */
   draft?: SpecDraft
   /**

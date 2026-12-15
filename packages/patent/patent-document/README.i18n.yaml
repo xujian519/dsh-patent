@@ -15,14 +15,14 @@
   en: dead3f3f44289d2b
   zh: 8654f9553c8c63a0
 /deepseek-ai-dsh-patent-document/render-patent-document-tool:
-  en: 57f10ff2e544220a
-  zh: 71b14812c00b6892
+  en: a352edcae100e1ff
+  zh: 21b0dcb4b40d8039
 /deepseek-ai-dsh-patent-document/controlled-drafts:
   en: 9affa822f0410669
   zh: 37f668df225f737f
 /deepseek-ai-dsh-patent-document/verify-deliverable-tool:
-  en: eb7441c439ab4baf
-  zh: bb7b2824a4041289
+  en: a6a06345e258bd58
+  zh: bb0a453f492ef6ab
 /deepseek-ai-dsh-patent-document/document-engine-library-api:
   en: 5372e6ad87ec5b06
   zh: bdda03de5f52d19f
@@ -48,8 +48,8 @@
   en: c8b35e89fe66f9af
   zh: c0eec2cf0bcfd7ad
 /deepseek-ai-dsh-patent-document/model-experience/verify-deliverable-tool/what-the-model-sees:
-  en: bb306a6be44186a1
-  zh: 1441f411d1a090b2
+  en: 61cb8af68690bdd7
+  zh: ae96ae2116dd5eb6
 /deepseek-ai-dsh-patent-document/model-experience/verify-deliverable-tool/token-effect:
   en: 3871d9e3fd75b378
   zh: eb0cbdcba0432d73

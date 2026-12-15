@@ -54,7 +54,13 @@ export class AsyncResultCache<T> {
 
   constructor(options: PatentCacheOptions = {}) {
     this.ttlMs = options.ttlMs ?? DEFAULT_CACHE_TTL_MS
-    this.maxEntries = options.maxEntries ?? DEFAULT_CACHE_MAX_ENTRIES
+    const maxEntries = options.maxEntries ?? DEFAULT_CACHE_MAX_ENTRIES
+    if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) {
+      throw /* plain-error: 非法容量是调用方配置错误，构造时即报 RangeError。 */ new RangeError(
+        `AsyncResultCache maxEntries must be a positive safe integer, got ${String(maxEntries)}`,
+      )
+    }
+    this.maxEntries = maxEntries
   }
 
   /**
@@ -155,9 +161,8 @@ export class AsyncResultCache<T> {
       this.map.delete(key)
     }
     while (this.map.size >= this.maxEntries) {
-      const oldestKey = this.map.keys().next().value
-      if (oldestKey === undefined) break
-      this.map.delete(oldestKey)
+      // 构造器保证 maxEntries ≥ 1，size ≥ maxEntries 时 map 非空，首键必然存在。
+      this.map.delete(this.map.keys().next().value as string)
     }
     this.map.set(key, { value, expiresAt: Date.now() + this.ttlMs, retrievedAt })
   }

@@ -37,12 +37,14 @@ export function getTemplateRoot(): string {
  * 没有消费者，不再声明。字段不再全可选，结构不对在解析处就报错。
  */
 type TemplateManifest = {
-  templates: string[]
+  /** 已声明模板 id（冻结只读，防止调用方改动共享缓存）。 */
+  readonly templates: readonly string[]
   /**
    * 记录内部工作内容的模板：成功概率分档、缺口汇总、引用核验记录等只在此类模板中出现，
    * 对外文书的合规检查因此按模板分流（见 documentCompliance 的检查范围）。
+   * 冻结只读，防止调用方改动共享缓存。
    */
-  internalRecords: string[]
+  readonly internalRecords: readonly string[]
 }
 
 let manifestCache: TemplateManifest | undefined
@@ -50,7 +52,8 @@ let manifestCachePath: string | undefined
 
 /**
  * 读取并缓存模板系统 manifest.json。
- * @returns 解析后的 manifest 对象。
+ * 同一路径复用同一个冻结实例，调用方无法通过返回值改动共享缓存。
+ * @returns 解析后的只读 manifest 对象。
  */
 export function readTemplateManifest(): TemplateManifest {
   const root = getTemplateRoot()
@@ -95,7 +98,10 @@ function parseTemplateManifest(raw: string, path: string): TemplateManifest {
       `${path}: manifest.json 的 internalRecords 含未声明的模板 ${unknown.join('、')}`,
     )
   }
-  return { templates, internalRecords }
+  return Object.freeze({
+    templates: Object.freeze([...templates]),
+    internalRecords: Object.freeze([...internalRecords]),
+  })
 }
 
 /**

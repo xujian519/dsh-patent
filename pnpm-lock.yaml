@@ -21095,6 +21095,9 @@ importers:
 
   packages/patent/patent-filing:
     dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values

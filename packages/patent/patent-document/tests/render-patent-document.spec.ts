@@ -98,7 +98,18 @@ async function makePdf(pages: number): Promise<Uint8Array> {
 }
 
 const ONE_PAGE_PDF = await makePdf(1)
+const TWO_PAGE_PDF = await makePdf(2)
 const THREE_PAGE_PDF = await makePdf(3)
+const FOUR_PAGE_PDF = await makePdf(4)
+
+/** 读取表单示例草案并通过注册表校验。 */
+function exampleDraft(template: 'right-evaluation-report' | 'search-report-form'): TemplateDraft {
+  const raw: unknown = JSON.parse(readFileSync(
+    `packages/patent/patent-document/assets/templates/patent/${template}/assets/example-draft.json`,
+    'utf8',
+  ))
+  return validateTemplateDraft(raw, FORM_TEMPLATE_SCHEMAS[template])
+}
 
 describe('renderPatentDocument', () => {
   it('renders HTML with injected content and brand', async () => {
@@ -383,25 +394,76 @@ describe('renderPatentDocument', () => {
     const dir = makeTempDir()
     try {
       writeFileSync(join(dir, 'chrome'), '')
-      const raw: unknown = JSON.parse(readFileSync(
-        'packages/patent/patent-document/assets/templates/patent/search-report-form/assets/example-draft.json',
-        'utf8',
-      ))
-      const draft = validateTemplateDraft(raw, FORM_TEMPLATE_SCHEMAS['search-report-form'])
       const result = await renderPatentDocument(
         {
           template: 'search-report-form',
           outputName: 'form-pdf',
           outputDir: dir,
           format: 'pdf',
-          templateDraft: draft,
+          templateDraft: exampleDraft('search-report-form'),
         },
         dir,
-        { subprocess: pdfWritingSubprocess(), chromePath: join(dir, 'chrome') },
+        { subprocess: pdfWritingSubprocess(TWO_PAGE_PDF), chromePath: join(dir, 'chrome') },
       )
-      expect(result.pageCount).toBe(1)
+      expect(result.pageCount).toBe(2)
+      expect(result.warnings.join(' ')).not.toContain('模板页数')
       const html = readFileSync(result.htmlPath, 'utf8')
       expect(html).toContain('data-doc-page-index>1</span>')
+      expect(html).toContain('data-doc-page-index>2</span>')
+      expect(html).toContain('data-doc-page-total>2</span>')
+      // 表单模板不盖章：PDF 字节与伪 Chrome 写出的一致。
+      expect(readFileSync(result.pdfPath as string)).toEqual(Buffer.from(TWO_PAGE_PDF))
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('keeps every page of a multi-page form template and backfills all footer page numbers', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'chrome'), '')
+      const result = await renderPatentDocument(
+        {
+          template: 'right-evaluation-report',
+          outputName: 'eval-pdf',
+          outputDir: dir,
+          format: 'pdf',
+          templateDraft: exampleDraft('right-evaluation-report'),
+        },
+        dir,
+        { subprocess: pdfWritingSubprocess(FOUR_PAGE_PDF), chromePath: join(dir, 'chrome') },
+      )
+      expect(result.pageCount).toBe(4)
+      expect(result.warnings.join(' ')).not.toContain('模板页数')
+      const html = readFileSync(result.htmlPath, 'utf8')
+      for (const index of [1, 2, 3, 4]) {
+        expect(html).toContain(`data-doc-page-index>${String(index)}</span>`)
+      }
+      expect(html).toContain('data-doc-page-total>4</span>')
+      expect(readFileSync(result.pdfPath as string)).toEqual(Buffer.from(FOUR_PAGE_PDF))
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('warns when the form template page shells and the PDF page count disagree', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'chrome'), '')
+      const result = await renderPatentDocument(
+        {
+          template: 'search-report-form',
+          outputName: 'form-mismatch',
+          outputDir: dir,
+          format: 'pdf',
+          templateDraft: exampleDraft('search-report-form'),
+        },
+        dir,
+        { subprocess: pdfWritingSubprocess(ONE_PAGE_PDF), chromePath: join(dir, 'chrome') },
+      )
+      expect(result.pageCount).toBe(1)
+      expect(result.warnings.join(' ')).toContain('模板页数（2）与 PDF 页数（1）不一致')
+      const html = readFileSync(result.htmlPath, 'utf8')
       expect(html).toContain('data-doc-page-total>1</span>')
     } finally {
       cleanup(dir)
@@ -516,6 +578,54 @@ describe('renderPatentDocument', () => {
       // 未命中的槽位不注入：meta/claims 等槽位在模板中不存在，其内容整体被跳过。
       expect(html).not.toContain('示例科技有限公司')
       expect(html).not.toContain('claim-num')
+    } finally {
+      renderMocks.craftedTemplate = undefined
+      cleanup(dir)
+    }
+  })
+
+  it('warns when a template declares paragraph numbering but no paragraph gets a number', async () => {
+    const dir = makeTempDir()
+    try {
+      renderMocks.craftedTemplate = '<html><head></head><body><section id="s" data-paragraph-numbering="[0001]"></section></body></html>'
+      const result = await renderPatentDocument(
+        {
+          template: 'patentability-opinion',
+          outputName: 'numbering-declared-no-paragraph',
+          outputDir: dir,
+          format: 'html',
+          templateDraft: { sections: [] },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const warnings = result.warnings.join(' ')
+      expect(warnings).toContain('段落编号未生效')
+      expect(warnings).toContain('声明了 1 处段落编号')
+    } finally {
+      renderMocks.craftedTemplate = undefined
+      cleanup(dir)
+    }
+  })
+
+  it('applies paragraph numbering when the declared scope has numbered paragraphs', async () => {
+    const dir = makeTempDir()
+    try {
+      renderMocks.craftedTemplate = '<html><head></head><body><section id="s" data-paragraph-numbering="[0001]"><p>甲</p></section></body></html>'
+      const result = await renderPatentDocument(
+        {
+          template: 'patentability-opinion',
+          outputName: 'numbering-applied',
+          outputDir: dir,
+          format: 'html',
+          templateDraft: { sections: [] },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      expect(html).toContain('<p>[0001] 甲</p>')
+      expect(result.warnings.join(' ')).not.toContain('段落编号未生效')
     } finally {
       renderMocks.craftedTemplate = undefined
       cleanup(dir)
@@ -1050,14 +1160,6 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
 })
 
 describe('renderPatentDocument 表单模板受控草案', () => {
-  function exampleDraft(template: 'right-evaluation-report' | 'search-report-form'): TemplateDraft {
-    const raw: unknown = JSON.parse(readFileSync(
-      `packages/patent/patent-document/assets/templates/patent/${template}/assets/example-draft.json`,
-      'utf8',
-    ))
-    return validateTemplateDraft(raw, FORM_TEMPLATE_SCHEMAS[template])
-  }
-
   it('search-report-form 用 templateDraft 渲染并填充槽位', async () => {
     const dir = makeTempDir()
     try {

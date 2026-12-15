@@ -63,7 +63,7 @@ describe('published document preview licenses', () => {
       expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1(?:,\{[^}]*\})?\)/gu)].map(match => match[2]))
         .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.source-preview.js', './client.excel.js', './client.RichBody.js'])
       expect([...client.matchAll(/\brequire\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
-        .toEqual(['./client.RichMarkdown.module.css.js'])
+        .toEqual(['./client.useTabBinding.js'])
       expect([...pdf.matchAll(/require\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
         .toEqual([])
       expect(client).not.toContain('//! Bundled PDF.js license notices')

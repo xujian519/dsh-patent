@@ -10,7 +10,7 @@
  * @module @deepseek-ai/dsh-patent-data/cnipr-channel
  */
 
-import { CNIPR_LEGAL_TAG, CNIPR_PDF_TAG, CNIPR_SEARCH_TAG, DEFAULT_CNIPR_PAGE_BUDGETS, buildCniprLegalScript, buildCniprPdfLinksScript, buildCniprSearchScript } from './cnipr-script.ts'
+import { CNIPR_LEGAL_TAG, CNIPR_PDF_TAG, CNIPR_SEARCH_TAG, DEFAULT_CNIPR_PAGE_BUDGETS, buildCniprLegalScript, buildCniprPdfLinksScript, buildCniprSearchScript, validateCniprPageBudgets } from './cnipr-script.ts'
 import { SerialQueue } from './serial-queue.ts'
 import {
   alignCniprResults,
@@ -98,12 +98,14 @@ export class CniprChannel {
 
   /**
    * @param options - 注入的 ego 会话、共享串行队列、单次运行的期限、页面等待预算与工作目录。
+   * @throws {RangeError} 任一页面等待预算不是正整数时。
    */
   constructor(options: CniprChannelOptions) {
     this.session = options.session
     this.queue = options.queue ?? new SerialQueue()
     this.timeoutMs = options.timeoutMs
     this.pageBudgets = { ...DEFAULT_CNIPR_PAGE_BUDGETS, ...options.pageBudgets }
+    validateCniprPageBudgets(this.pageBudgets)
     this.cwd = options.cwd ?? process.cwd()
   }
 

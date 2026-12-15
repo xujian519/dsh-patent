@@ -10,7 +10,6 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import PatentData, {
   CniprChannel,
   cachedSearchPatents,
-  DEFAULT_CNIPR_PAGE_BUDGETS,
   DEFAULT_EGO_COMMAND_NAME,
   DEFAULT_EGO_MAX_OUTPUT_BYTES,
   DEFAULT_EGO_MAX_TIMEOUT_MS,
@@ -19,6 +18,7 @@ import PatentData, {
   EgoBrowserSession,
 } from '@deepseek-ai/dsh-patent-data'
 import type { EgoSpawnRunner, EgoSpawnSpec } from '@deepseek-ai/dsh-patent-data'
+import { DEFAULT_CNIPR_PAGE_BUDGETS } from '../src/cnipr-script.ts'
 import { PatsnapChannel } from '../src/patsnap-channel.ts'
 import type { PatentSearchResult } from '@deepseek-ai/nuo-patent'
 

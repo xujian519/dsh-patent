@@ -43,6 +43,35 @@ export const DEFAULT_CNIPR_PAGE_BUDGETS: CniprPageBudgets = {
   detailTimeoutMs: 20_000,
 }
 
+/** 页面等待预算的字段列表。 */
+const CNIPR_PAGE_BUDGET_KEYS = [
+  'loginPollMs',
+  'loginAttempts',
+  'loginRounds',
+  'navigationTimeoutMs',
+  'actionTimeoutMs',
+  'resultTimeoutMs',
+  'renderTimeoutMs',
+  'detailTimeoutMs',
+] as const satisfies readonly (keyof CniprPageBudgets)[]
+
+/**
+ * 校验页面等待预算的每个字段都是正安全整数。预算会以字面量嵌入脚本体，
+ * 非整数或非正数会生成无效脚本或不可预期的等待。
+ * @param budgets - 页面等待预算。
+ * @throws {RangeError} 任一字段不是正整数时，消息点名该字段与非法值。
+ */
+export function validateCniprPageBudgets(budgets: CniprPageBudgets): void {
+  for (const key of CNIPR_PAGE_BUDGET_KEYS) {
+    const value = budgets[key]
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw /* plain-error: 预算来自部署配置或调用方覆盖，构造/生成时立即指出非法字段。 */ new RangeError(
+        `CNIPR 页面等待预算 ${key} 必须是正整数，收到 ${String(value)}`,
+      )
+    }
+  }
+}
+
 /**
  * 脚本回传一行载荷：`console.log` 的输出在 ego 里走 stderr，会话把两路合并后再解析。
  * @param tag - 回传标签。
@@ -66,16 +95,17 @@ function emit(tag: string, extras: readonly string[] = []): string {
  * @returns 脚本体前缀。
  */
 function sharedPreamble(budgets: CniprPageBudgets): string {
+  validateCniprPageBudgets(budgets)
   return `const BASE = ${JSON.stringify(CNIPR_BASE_URL)}
 const LOGIN_HINT = ${JSON.stringify(CNIPR_LOGIN_HINT_PATTERN)}
-const LOGIN_POLL_MS = ${budgets.loginPollMs}
-const LOGIN_ATTEMPTS = ${budgets.loginAttempts}
-const LOGIN_ROUNDS = ${budgets.loginRounds}
-const NAVIGATION_TIMEOUT_MS = ${budgets.navigationTimeoutMs}
-const ACTION_TIMEOUT_MS = ${budgets.actionTimeoutMs}
-const RESULT_TIMEOUT_MS = ${budgets.resultTimeoutMs}
-const RENDER_TIMEOUT_MS = ${budgets.renderTimeoutMs}
-const DETAIL_TIMEOUT_MS = ${budgets.detailTimeoutMs}
+const LOGIN_POLL_MS = ${JSON.stringify(budgets.loginPollMs)}
+const LOGIN_ATTEMPTS = ${JSON.stringify(budgets.loginAttempts)}
+const LOGIN_ROUNDS = ${JSON.stringify(budgets.loginRounds)}
+const NAVIGATION_TIMEOUT_MS = ${JSON.stringify(budgets.navigationTimeoutMs)}
+const ACTION_TIMEOUT_MS = ${JSON.stringify(budgets.actionTimeoutMs)}
+const RESULT_TIMEOUT_MS = ${JSON.stringify(budgets.resultTimeoutMs)}
+const RENDER_TIMEOUT_MS = ${JSON.stringify(budgets.renderTimeoutMs)}
+const DETAIL_TIMEOUT_MS = ${JSON.stringify(budgets.detailTimeoutMs)}
 const readBodyText = () => (document.body ? document.body.innerText : '')
 const pageText = async (page) => await page.evaluate(readBodyText)
 const failureOf = (error, fallback) => ({
@@ -168,7 +198,7 @@ try {
       await page.click('#search-btn', { timeout: ACTION_TIMEOUT_MS })
       await waitForState(page, () => page.waitForURL(/doOverviewSearch4Index/, { timeout: NAVIGATION_TIMEOUT_MS }), '检索结果页')
       await waitForState(page, () => page.waitForSelector('#detailSearch', { timeout: RESULT_TIMEOUT_MS }), '结果页详情表单')
-      const found = await page.evaluate(extractLinks, { cursor: 0, pattern: ${JSON.stringify(CNIPR_PDF_URL_PATTERN)}, detailTimeoutMs: ${budgets.detailTimeoutMs} })
+      const found = await page.evaluate(extractLinks, { cursor: 0, pattern: ${JSON.stringify(CNIPR_PDF_URL_PATTERN)}, detailTimeoutMs: ${JSON.stringify(budgets.detailTimeoutMs)} })
       items.push({ number, ...found })
     } catch (error) {
       items.push({ number, error: failureOf(error, 'page_state') })

@@ -16,7 +16,7 @@ import {
   readCniprPdfLinksPayload,
   readCniprScriptFailure,
   readCniprSearchPayload,
-} from '@deepseek-ai/dsh-patent-data'
+} from '../src/cnipr-receipt.ts'
 
 describe('normalizeCniprAppNumber', () => {
   it('puts the dot back before the check digit', () => {

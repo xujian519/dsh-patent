@@ -582,11 +582,37 @@ describe('CI workflow', () => {
     // The sandbox fixtures name `os.tmpdir()` and `/tmp` as two writable roots.
     // A hosted Linux image leaves TMPDIR unset, so both resolve to `/tmp` and a
     // case that expects the workspace's parent to refuse a write sees it allowed.
-    for (const job of ['node-checks', 'node-cad-render', 'node-built-suites', 'node-snapshots', 'node-web-snapshots', 'node-hygiene', 'node-coverage', 'benchmarks']) {
+    for (const job of ['node-checks', 'node-cad-render', 'node-patent-engine', 'node-built-suites', 'node-snapshots', 'node-web-snapshots', 'node-hygiene', 'node-coverage', 'benchmarks']) {
       const steps = workflowJob(workflow, job).steps
       if (!Array.isArray(steps)) throw new TypeError(`${job} must define steps`)
       expect(steps[0]).toEqual(step)
     }
+  })
+
+  it('runs the real filing engine suites in a blocking fork lane', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
+    const job = workflowJob(workflow, 'node-patent-engine')
+    if (!Array.isArray(job.steps)) throw new TypeError('node-patent-engine must define steps')
+    expect(job).toMatchObject({
+      if: "github.repository_owner == 'xujian519'",
+      'runs-on': 'ubuntu-latest',
+    })
+    expect(job.steps).toContainEqual({
+      uses: 'actions/setup-python@v6.3.0',
+      with: { 'python-version': '3.10', cache: 'pip' },
+    })
+    const runs: string[] = []
+    for (const step of job.steps) {
+      if (isRecord(step) && typeof step.run === 'string') runs.push(step.run)
+    }
+    expect(runs).toContain('python -m pip install python-docx==1.2.0')
+    const suites = runs.find(run => run.includes('filing-engine.e2e.ts'))
+    if (suites === undefined) throw new Error('node-patent-engine must run filing-engine.e2e.ts')
+    expect(suites).toContain('--config vitest.e2e.config.ts')
+    expect(suites).toContain('packages/patent/patent-filing/tests/figureless-filing-real-engine.e2e.ts')
+    expect(suites).toContain('--retry=0')
+    expect(suites).toContain('--outputFile=patent-engine-report.json')
+    expect(runs).toContain('pnpm run verify-test-skips --report patent-engine-report.json --require-zero')
   })
 
   it('isolates the python SDK exe pnpm setup destination per job', () => {

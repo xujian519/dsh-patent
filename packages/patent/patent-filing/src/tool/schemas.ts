@@ -72,6 +72,7 @@ export const VERIFY_RESULT_SCHEMA = {
         template: {
           type: 'object',
           additionalProperties: false,
+          required: true,
           properties: {
             sections: { type: 'number', required: true },
             sizes_pt: { type: 'array', required: true, items: { type: 'number' } },

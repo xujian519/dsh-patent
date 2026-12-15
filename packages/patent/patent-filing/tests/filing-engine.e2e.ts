@@ -70,7 +70,8 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
   })
 
   it('builds a filing document and verifies it against the packaged template', async () => {
-    work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-'))
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-'))
+    work = dir
     const subprocess = new LocalSubprocessRuntime(new Context())
     const signal = new AbortController().signal
     const common = {
@@ -78,10 +79,11 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+      figureEvidenceGate: 'off' as const,
     }
     const buildOptions: BuildEngineOptions = {
       ...common,
-      outputRoot: work,
+      outputRoot: dir,
       figureScale: 1,
     }
     const content = {
@@ -105,13 +107,13 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         { kind: 'p', text: '表 1 · 部位标记表' },
         { kind: 'table', rows: [['部位', '标记'], ['本体', '1'], ['控制器', '2']] },
       ] as { kind: 'h3' | 'p' | 'table'; text?: string; rows?: string[][] }[],
-      figures: [join(work, 'fig1.png'), join(work, 'fig2.png')],
+      figures: [join(dir, 'fig1.png'), join(dir, 'fig2.png')],
     }
     // 最小合法位图，避免依赖 Chrome 栅格化。
     const png = Buffer.from(SQUARE_PNG_BASE64, 'base64')
     for (const path of content.figures) await writeFile(path, png)
 
-    const built = await buildFiling({ content, outputName: '链路校验', outputDir: work }, buildOptions, process.cwd(), signal)
+    const built = await buildFiling({ content, outputName: '链路校验', outputDir: dir }, buildOptions, dir, signal)
     expect(built.sections.map(tally => tally.key)).toEqual([
       'abstract', 'abstract_figure', 'claims', 'specification', 'figures',
     ])
@@ -124,13 +126,13 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
     await expect(readFile(built.docxPath)).resolves.toBeInstanceOf(Buffer)
 
     const verifyOptions: VerifyEngineOptions = { ...common }
-    const verified = await verifyFiling({ docxPath: built.docxPath }, verifyOptions, signal)
+    const verified = await verifyFiling({ docxPath: built.docxPath }, verifyOptions, signal, dir)
     expect(verified.errors).toEqual([])
     expect(verified.passed).toBe(true)
     expect(verified.info.sections).toBe(5)
     // 附图在两节各出现一次：摘要附图 1 张 + 说明书附图 2 张。
     expect(verified.info.figures).toBe(3)
-    expect(verified.info.template?.sections).toBe(5)
+    expect(verified.info.template.sections).toBe(5)
   }, 120_000)
 
   it('checks font size, color, and internal marks inside table cells', async () => {
@@ -147,6 +149,7 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
         timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off' as const,
       }
       const built = await buildFiling({
         content: {
@@ -169,7 +172,7 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         },
         outputName: '表格验收',
         outputDir: dir,
-      }, { ...common, outputRoot: dir, figureScale: 1 }, process.cwd(), signal)
+      }, { ...common, outputRoot: dir, figureScale: 1 }, dir, signal)
 
       // Mutate only the table cell: a passing document with one defective cell must fail.
       const mutate = [
@@ -186,7 +189,7 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       const mutated = spawnSync(python, ['-c', mutate, built.docxPath], { encoding: 'utf8' })
       expect(mutated.status).toBe(0)
 
-      const verified = await verifyFiling({ docxPath: built.docxPath }, common, signal)
+      const verified = await verifyFiling({ docxPath: built.docxPath }, common, signal, dir)
       expect(verified.passed).toBe(false)
       expect(verified.errors.join('\n')).toContain('内部复核稿')
       expect(verified.errors.join('\n')).toContain('字号 10')
@@ -234,8 +237,9 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
           timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
           outputRoot: dir,
           figureScale: 1,
+          figureEvidenceGate: 'off',
         },
-        process.cwd(),
+        dir,
         new AbortController().signal,
       )
       // 「摘要附图」节 1 张 + 「说明书附图」节 2 张。
@@ -255,6 +259,7 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
         timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off' as const,
       }
       const built = await buildFiling({
         content: {
@@ -274,11 +279,11 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         },
         outputName: '无附图',
         outputDir: dir,
-      }, { ...common, outputRoot: dir, figureScale: 1 }, process.cwd(), new AbortController().signal)
+      }, { ...common, outputRoot: dir, figureScale: 1 }, dir, new AbortController().signal)
       expect(built.sections.map(tally => tally.key)).toEqual(['abstract', 'claims', 'specification'])
       expect(built.figures).toEqual([])
 
-      const verified = await verifyFiling({ docxPath: built.docxPath }, common, new AbortController().signal)
+      const verified = await verifyFiling({ docxPath: built.docxPath }, common, new AbortController().signal, dir)
       expect(verified.errors).toEqual([])
       expect(verified.passed).toBe(true)
       expect(verified.info.sections).toBe(3)

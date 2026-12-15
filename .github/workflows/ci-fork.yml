@@ -224,6 +224,59 @@ jobs:
       - name: Reject skipped CAD suites
         run: pnpm run verify-test-skips --report cad-report.json --require-zero
 
+  node-patent-engine:
+    # The filing engine suites need a Python with python-docx and otherwise skip
+    # themselves whole, so the DOCX build and verify paths shipped no PR signal:
+    # a skipped suite reads green. This lane provisions the interpreter and then
+    # requires every case to run — the skip gate turns a suite that starts
+    # skipping again red.
+    if: github.repository_owner == 'xujian519'
+    runs-on: ubuntu-latest
+    name: node 24 / patent engine
+    timeout-minutes: 30
+    steps:
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+
+      # Runs before pnpm install: setup-python's pip cache scan follows the
+      # workspace's node_modules symlinks into a loop and fails with ELOOP.
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: '3.10'
+          cache: pip
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install python-docx
+        # Pinned to the version recorded in THIRD_PARTY_NOTICES.md.
+        run: python -m pip install python-docx==1.2.0
+
+      - name: Real filing engine suites
+        # vitest.e2e.config.ts retries provider failures; the filing engine is local
+        # and must fail on the first run instead of masking a flaky case.
+        run: >-
+          pnpm exec vitest run --config vitest.e2e.config.ts
+          packages/patent/patent-filing/tests/filing-engine.e2e.ts
+          packages/patent/patent-filing/tests/figureless-filing-real-engine.e2e.ts
+          --retry=0
+          --reporter=default --reporter=json --outputFile=patent-engine-report.json
+
+      - name: Reject skipped filing engine suites
+        run: pnpm run verify-test-skips --report patent-engine-report.json --require-zero
+
   node-built-suites:
     # The unit lane deliberately runs an unbuilt tree, so every suite that needs a
     # `pnpm run build` product self-skipped: the published entry paths (built bin,

@@ -480,6 +480,7 @@ describe('build_patent_filing tool', () => {
         tables: 0,
         figures: 2,
         layout: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+        template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
       },
       ...overrides,
     }
@@ -561,6 +562,7 @@ describe('verify_patent_filing tool', () => {
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       const value = await tool.execute({ docx }, { signal: new AbortController().signal } as never) as FilingVerifyResult
       expect(value.passed).toBe(false)
@@ -583,10 +585,33 @@ describe('verify_patent_filing tool', () => {
         specPath: defaultSpecPath(),
         templatePath: defaultTemplatePath(),
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       const value = await tool.execute({ docx }, { signal: new AbortController().signal } as never) as FilingVerifyResult
       expect(value.passed).toBe(false)
       expect(value.errors).toContain('分节数 4 ≠ 期望 5')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('confines the docx path to the resolved working directory', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-verifyconfine-'))
+    const docx = join(work, 'a.docx')
+    writeFileSync(docx, 'x')
+    try {
+      const tool = createVerifyPatentFilingTool({
+        subprocess: fakeSubprocess(() => stdoutHandle(VERIFY_FAIL_REPORT)).spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        timeoutMs: 1_000,
+        resolveCwd: async () => work,
+      })
+      const value = await tool.execute({ docx: 'a.docx' }, { signal: new AbortController().signal } as never) as FilingVerifyResult
+      expect(value.docxPath).toBe(docx)
+      await expect(tool.execute({ docx: '../escape.docx' }, { signal: new AbortController().signal } as never))
+        .rejects.toMatchObject({ name: 'PatentFilingError', code: 'invalid_tool_input' })
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -607,6 +632,7 @@ describe('verify_patent_filing tool', () => {
         tables: 1,
         figures: 6,
         layout: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+        template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
       },
     }
     const passing = renderVerifyResult(base)
@@ -738,6 +764,7 @@ describe('verify_patent_filing tool', () => {
         figureEvidenceGate: 'error',
         figureCapabilities: () => figureProviders(drawing),
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       const value = await tool.execute({
         docx,
@@ -793,6 +820,7 @@ describe('verify_patent_filing tool', () => {
         tables: 0,
         figures: 1,
         layout: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+        template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
       },
     }
     const verified = renderVerifyResult({

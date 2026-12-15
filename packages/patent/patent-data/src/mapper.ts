@@ -37,6 +37,23 @@ function extractNames(raw: string, key: 'inventor_name' | 'assignee_name'): stri
 }
 
 /**
+ * Parse one citation field's JSON-array string. The engine's JSON is a wire
+ * boundary: entries without the three required string fields are dropped
+ * instead of being asserted as citations.
+ * @param raw - the citation JSON-array string to parse.
+ * @returns citation records carrying `patent_number`, `priority_date` and `pub_date`.
+ */
+function parseCitations(raw: string): Citation[] {
+  return parseJsonArray<unknown>(raw).filter((item): item is Citation => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return false
+    const record = item as Record<string, unknown>
+    return typeof record['patent_number'] === 'string'
+      && typeof record['priority_date'] === 'string'
+      && typeof record['pub_date'] === 'string'
+  })
+}
+
+/**
  * Map one nuo PatentData (JSON-string fields) into structured metadata.
  * @param data - the nuo patent record with JSON-string array fields.
  * @param patent - the normalized patent number to stamp.
@@ -45,12 +62,12 @@ function extractNames(raw: string, key: 'inventor_name' | 'assignee_name'): stri
  */
 export function mapPatentData(data: PatentData, patent: string, url: string): StructuredPatentData {
   const backwardCites = [
-    ...parseJsonArray<Citation>(data.backward_cite_no_family),
-    ...parseJsonArray<Citation>(data.backward_cite_yes_family),
+    ...parseCitations(data.backward_cite_no_family),
+    ...parseCitations(data.backward_cite_yes_family),
   ]
   const forwardCites = [
-    ...parseJsonArray<Citation>(data.forward_cite_no_family),
-    ...parseJsonArray<Citation>(data.forward_cite_yes_family),
+    ...parseCitations(data.forward_cite_no_family),
+    ...parseCitations(data.forward_cite_yes_family),
   ]
 
   return {

@@ -171,7 +171,7 @@ export interface FilingVerifyResult {
   docxPath: string
   /** 本次所用模板的 sha256。 */
   templateFingerprint: string
-  /** 引擎实测摘要（分节、页眉、段落数、权项数、编号区间、表格数、图片数、各节归属）。 */
+  /** 引擎实测摘要（分节、页眉、段落数、权项数、编号区间、表格数、图片数、各节归属与模板体例）。 */
   info: FilingVerifyInfo
   /** 给出 `acceptance_ref` 时的最终交付核验；门禁关闭或未给引用时缺省。 */
   figureDelivery?: FigureDeliveryVerification
@@ -232,8 +232,8 @@ export interface FilingVerifyInfo {
   figures: number
   /** 各节实测归属，顺序与 spec 的节序一致。 */
   layout: SectionTally[]
-  /** 模板体例实测；引擎未读到模板体例时缺省。 */
-  template?: { sections: number; sizes_pt: number[]; line_spacings: number[] }
+  /** 模板体例实测：分节数、字号集合与行距集合。 */
+  template: { sections: number; sizes_pt: number[]; line_spacings: number[] }
 }
 
 /**

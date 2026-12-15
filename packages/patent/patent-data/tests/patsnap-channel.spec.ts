@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PatsnapChannel, PatsnapChannelError } from '../src/patsnap-channel.ts'
+import { MAX_PATSNAP_RESPONSE_BYTES, PatsnapChannel, PatsnapChannelError } from '../src/patsnap-channel.ts'
 import { classifyPatsnapErrorCode, isPatsnapNumber, readPatsnapPdfPayload } from '../src/patsnap-receipt.ts'
 
 /** The URL a fetch stub received, whatever input form the caller used. */
@@ -298,6 +298,74 @@ describe('PatsnapChannel edge cases', () => {
     const result = await channel.pdfLinks(['CN115690481A'])
     expect(calls).toBe(2)
     expect(result.items[0]?.pdfUrl).toBeDefined()
+  })
+})
+
+describe('PatsnapChannel response size limit', () => {
+  it('rejects a response whose Content-Length exceeds the cap', async () => {
+    const channel = new PatsnapChannel({
+      apiKey: 'sk-test',
+      fetchImpl: async () => new Response('{}', {
+        status: 200,
+        headers: { 'content-length': String(MAX_PATSNAP_RESPONSE_BYTES + 1) },
+      }),
+    })
+    await expect(channel.pdfLinks(['CN115690481A'])).rejects.toMatchObject({
+      code: 'invalid_response',
+      detail: `PatSnap 响应体超过上限（${String(MAX_PATSNAP_RESPONSE_BYTES)} 字节）`,
+    })
+  })
+
+  it('accepts a response whose Content-Length fits under the cap', async () => {
+    const payload = JSON.stringify(OK_PAYLOAD)
+    const channel = new PatsnapChannel({
+      apiKey: 'sk-test',
+      fetchImpl: async () => new Response(payload, {
+        status: 200,
+        headers: { 'content-length': String(payload.length) },
+      }),
+    })
+    const result = await channel.pdfLinks(['CN115690481A'])
+    expect(result.items[0]?.pdfUrl).toContain('CN/115690481A.pdf')
+  })
+
+  it('rejects a streamed response that crosses the cap without Content-Length', async () => {
+    const channel = new PatsnapChannel({
+      apiKey: 'sk-test',
+      fetchImpl: async () => new Response(new Uint8Array(MAX_PATSNAP_RESPONSE_BYTES + 1), { status: 200 }),
+    })
+    await expect(channel.pdfLinks(['CN115690481A'])).rejects.toMatchObject({
+      code: 'invalid_response',
+      detail: `PatSnap 响应体超过上限（${String(MAX_PATSNAP_RESPONSE_BYTES)} 字节）`,
+    })
+  })
+
+  it('wraps a body read failure with its cause', async () => {
+    const causes: unknown[] = [new Error('broken pipe'), 'gone']
+    for (const cause of causes) {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) { controller.error(cause) },
+      })
+      const channel = new PatsnapChannel({
+        apiKey: 'sk-test',
+        fetchImpl: async () => new Response(stream, { status: 200 }),
+      })
+      await expect(channel.pdfLinks(['CN115690481A'])).rejects.toMatchObject({
+        code: 'invalid_response',
+        detail: `PatSnap 响应体读取失败：${cause instanceof Error ? cause.message : String(cause)}`,
+      })
+    }
+  })
+
+  it('reports an empty body as invalid JSON', async () => {
+    const channel = new PatsnapChannel({
+      apiKey: 'sk-test',
+      fetchImpl: async () => new Response(null, { status: 200 }),
+    })
+    await expect(channel.pdfLinks(['CN115690481A'])).rejects.toMatchObject({
+      code: 'invalid_response',
+      detail: 'PatSnap 响应不是合法 JSON',
+    })
   })
 })
 

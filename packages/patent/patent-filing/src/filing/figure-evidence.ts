@@ -55,7 +55,7 @@ export type FigureEvidenceOutcome = {
   readonly summaries?: readonly FigureEvidenceSummary[]
   /** 全部附图的源图绑定，按图号顺序。 */
   readonly bindings?: readonly FigureEvidenceBinding[]
-  /** 门禁为 `warning` 时记录的问题。 */
+  /** 门禁为 `warning` 时记录的全部问题（含未评估项）。 */
   readonly warnings: string[]
 }
 
@@ -82,7 +82,7 @@ export type FigureEvidenceRequest = {
  *
  * `error` 门禁要求正式 PDIR artifact、五项检查重算一致、`consistent=true`、
  * 无阻断或未评估事项、人工复核已批准且审批 receipt 验证成功、源图字节匹配；
- * `warning` 只阻断重算差异与审批失败之外的问题记入提示。
+ * `warning` 不拒绝，把全部问题（含未评估项）记入提示。
  * @param request - 案卷目录、验收引用、图号、草案附图、门禁档位、能力提供方与取消信号。
  * @returns 证据摘要、门禁提示与源图绑定。
  * @throws PatentFilingError 门禁为 `error` 且存在阻断问题时。
@@ -159,11 +159,9 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       : { approvalReceiptRef: read.record.manualReview.approvalReceiptRef }),
     issues,
   }
-  // 正式门禁下未评估项同样阻断；warning 下只有重算差异与审批失败进入提示。
-  const blocking = gate === 'error' ? issues : issues.filter(issue => issue.code !== 'not-assessed')
-  if (gate === 'error' && (blocking.length > 0 || !verified.consistent)) {
+  if (gate === 'error' && (issues.length > 0 || !verified.consistent)) {
     throw new PatentFilingError(
-      `附图证据未通过复核（${acceptanceRef}）：${(blocking.length > 0 ? blocking : issues)
+      `附图证据未通过复核（${acceptanceRef}）：${issues
         .map(issue => `${issue.check}: ${issue.message}`)
         .join('；') || '复核结果不一致'}`,
       'figure_evidence_rejected',
@@ -171,9 +169,7 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   }
   return {
     summary,
-    warnings: issues
-      .filter(issue => issue.code !== 'not-assessed')
-      .map(issue => `附图证据：${issue.check}：${issue.message}`),
+    warnings: issues.map(issue => `附图证据：${issue.check}：${issue.message}`),
     ...(bound.binding === undefined
       ? {}
       : {

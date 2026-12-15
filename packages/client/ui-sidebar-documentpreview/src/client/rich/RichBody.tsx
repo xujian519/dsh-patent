@@ -6,6 +6,7 @@ import { fileSizeText, observeComposition } from '@deepseek-ai/dsh-client-ui-pri
 import type { DocumentPreviewProps } from '../contract/document.ts'
 import type { RichInjected } from './index.ts'
 import type { RichStore, RichTabState } from './store.ts'
+import { useRichTabBinding } from './useTabBinding.ts'
 import {
   composeMarkdownBytes,
   decodeMarkdown,
@@ -148,10 +149,7 @@ export function RichBody({
   preparedRef.current = prepared
   const generationRef = useRef(0)
 
-  useEffect(() => controller.attachBridge(tab.id, { adoptBytes, setRefreshHeld, reloadDocument }),
-    [controller, tab.id, adoptBytes, setRefreshHeld, reloadDocument])
-  useEffect(() => { controller.retain(tab.id, tab.signal) }, [controller, tab.id, tab.signal])
-  useEffect(() => { controller.observeMeta(tab.id, metaVersion) }, [controller, tab.id, metaVersion])
+  useRichTabBinding(controller, tab, metaVersion, { adoptBytes, setRefreshHeld, reloadDocument })
 
   useEffect(() => {
     if (content.kind !== 'bytes') return

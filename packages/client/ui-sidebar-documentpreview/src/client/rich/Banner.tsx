@@ -4,6 +4,7 @@ import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-cli
 import { fileSizeText, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RichInjected } from './index.ts'
 import type { RichStore } from './store.ts'
+import { useRichTabBinding } from './useTabBinding.ts'
 import type {} from './locales.ts'
 import css from './RichMarkdown.module.css'
 
@@ -31,10 +32,7 @@ export function Banner({
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null)
   const [copied, setCopied] = useState(false)
 
-  useEffect(() => controller.attachBridge(tab.id, { adoptBytes, setRefreshHeld, reloadDocument }),
-    [controller, tab.id, adoptBytes, setRefreshHeld, reloadDocument])
-  useEffect(() => { controller.retain(tab.id, tab.signal) }, [controller, tab.id, tab.signal])
-  useEffect(() => { controller.observeMeta(tab.id, metaVersion) }, [controller, tab.id, metaVersion])
+  useRichTabBinding(controller, tab, metaVersion, { adoptBytes, setRefreshHeld, reloadDocument })
 
   const blocking = state?.ready === true
     && (state.dirty || state.saving || state.serializationFailure !== null || state.conflict !== null || state.closeRequested)

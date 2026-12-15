@@ -9,7 +9,7 @@ import type { WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/typ
 import type { DecodedMarkdown } from './codec.ts'
 import { decodeMarkdown, ownBytes } from './codec.ts'
 import type { RichSizeLimits } from './gate.ts'
-import type { RichConflict, RichSaveFailure, RichStore } from './store.ts'
+import { emptyRichTabState, type RichConflict, type RichSaveFailure, type RichStore } from './store.ts'
 import type { DocumentFileBytes, SessionFile, WriteWorkspaceFileBytes } from '../rpc.ts'
 
 /** Serializer input for one dirty revision. */
@@ -423,27 +423,7 @@ export class RichController {
     if (runtime !== undefined) this.cleanupRuntime(tabId, runtime)
     this.tabs.delete(tabId)
     this.syncHold(tabId)
-    this.patch(tabId, {
-      ready: false,
-      baseBytes: null,
-      baseCanonical: '',
-      baseVersion: '',
-      baseAbsolutePath: '',
-      draftBytes: null,
-      draftCanonical: '',
-      draftRevision: 0,
-      serializedRevision: 0,
-      savedRevision: 0,
-      dirty: false,
-      saving: false,
-      serializing: false,
-      serializationFailure: null,
-      serializationSoftLimit: null,
-      saveFailure: null,
-      conflict: null,
-      closeRequested: false,
-      resetEpoch: epoch,
-    })
+    this.patch(tabId, { ...emptyRichTabState(), resetEpoch: epoch })
   }
 
   /**

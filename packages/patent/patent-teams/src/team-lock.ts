@@ -155,10 +155,11 @@ const ATOMIC_RENAME_RETRIES = 3
 /** Pause between rename attempts, giving a briefly-locking owner time to finish. */
 const ATOMIC_RENAME_RETRY_DELAY_MS = 50
 /**
- * Rename error codes worth retrying before the direct-write fallback. On
- * Windows, replacing an existing file whose target is momentarily held open
- * without FILE_SHARE_DELETE surfaces as EPERM (or EACCES/EBUSY variants);
- * EEXIST/ENOTEMPTY cover other "target busy" edge shapes.
+ * Rename error codes worth retrying. On Windows, replacing an existing file
+ * whose target is momentarily held open without FILE_SHARE_DELETE surfaces as
+ * EPERM (or EACCES/EBUSY variants); EEXIST/ENOTEMPTY cover other "target busy"
+ * edge shapes. A target still held after every retry fails the write instead
+ * of degrading to a non-atomic overwrite that readers could observe half-written.
  */
 const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY', 'EEXIST', 'ENOTEMPTY'])
 
@@ -177,9 +178,9 @@ function sleep(ms: number): Promise<void> {
  *
  * The parent directory must already exist: the state layer creates the team
  * tree first, and requiring it keeps a mistyped path from creating a second
- * tree. The Windows direct-write fallback stays enabled for the reason the
- * shared option documents — a target briefly held open by an editor or indexer
- * would otherwise stall every team mutation.
+ * tree. The direct-write fallback stays off: a reader must never observe a
+ * partially written `team.json`; a persistently locked target fails after the
+ * retry budget instead.
  * @param file - the target file to replace.
  * @param content - the full replacement content.
  */
@@ -187,7 +188,7 @@ export async function atomicWriteText(file: string, content: string): Promise<vo
   await writeFileAtomic(file, content, {
     mode: 0o644,
     createParentDirectories: false,
-    directWriteFallback: true,
+    directWriteFallback: false,
   })
 }
 

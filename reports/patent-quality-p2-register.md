@@ -222,16 +222,16 @@
 
 | ID | 包 | 位置 | 症状 | 状态 |
 |---|---|---|---|---|
-| S7-02 | patent-teams | `src/members.ts:430-433` | `spawnMember` 用 `restrictableNames()` 过滤 deny，而 `deny` 本接受任意名；captain scope 自有工具可能被静默放过 | 登记 |
-| S7-03 | patent-teams | `src/team-lock.ts:183-189` | `team.json` 开 `directWriteFallback`，Windows 上可退化为非原子直写，读到半截文件即整队不可用 | 登记 |
-| S7-04 | patent-teams | `src/state.ts:256-271` | `scanTeams` 无逐条容错，一个坏 `team.json` 让 workspace 全部团队工具失败 | 登记 |
-| S7-05 | patent-teams | `presets/patent.patch.yml:375-379` | preset 硬开审批开关，与 base 的 `danger-full-access → approval: never` 冲突，该模式下建队/收口 100% 失败且未声明 | 登记 |
-| S7-06 | patent-teams | `src/mailbox.ts:279-289,318-333` | 投递成功即 ack；turn 被中断时消息从邮箱消失；崩溃窗口重投无按 id 去重 | 登记 |
-| S7-07 | patent-teams | `src/service.ts:472-511` | `delete` 的 retired 快照与归档分属两把锁，期间新增成员逃过 retired 名单 | 登记 |
-| S7-08 | patent-teams | `src/status-view.ts:61-63` | `patent_teams_status` 不是只读：captain 视角会 kick 调度并冷启动成员；该调用未包 `kickAfterPersist` | 登记 |
-| S7-12 | patent-teams | `src/task-ops.ts:667；status-view.ts:87-109` | 任务 `output` 无长度上限，状态文件与 status 载荷无界增长，每次完成同步全量评估 | 登记 |
-| S7-14 | patent-teams | `src/member-runtime.ts:247-275` | 变更已落盘后 quiescence 失败仍返回失败，重试得到二次错误 | 登记 |
-| S7-16 | patent-teams | `src/tools.ts:245-256；src/service.ts:190,470` | 审批门在工具层，`ctx.patentTeams.create/delete` 仍是公共方法；未来第二消费者会静默绕过审批 | 登记 |
+| S7-02 | patent-teams | `src/members.ts:430-433` | `spawnMember` 用 `restrictableNames()` 过滤 deny，而 `deny` 本接受任意名；captain scope 自有工具可能被静默放过 | fixed（W4-3b：spawnMember 始终传完整 `MEMBER_DENIED_TOOLS`；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-03 | patent-teams | `src/team-lock.ts:183-189` | `team.json` 开 `directWriteFallback`，Windows 上可退化为非原子直写，读到半截文件即整队不可用 | fixed（W4-3b：`atomicWriteText` 关闭 `directWriteFallback`，阻塞目标写入失败；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-04 | patent-teams | `src/state.ts:256-271` | `scanTeams` 无逐条容错，一个坏 `team.json` 让 workspace 全部团队工具失败 | fixed（W4-3b：`scanTeams` 逐条容错跳过损坏 `team.json`；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-05 | patent-teams | `presets/patent.patch.yml:375-379` | preset 硬开审批开关，与 base 的 `danger-full-access → approval: never` 冲突，该模式下建队/收口 100% 失败且未声明 | fixed（W4-3b：回源确认 preset 与 README 双语已声明 `never`/`danger-full-access` 拒绝建队与收口；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-06 | patent-teams | `src/mailbox.ts:279-289,318-333` | 投递成功即 ack；turn 被中断时消息从邮箱消失；崩溃窗口重投无按 id 去重 | fixed（W4-3b：投递只记 `deliveredAt`，`readAt` 归 status 读取；回退与实时会话按消息 id 去重；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-07 | patent-teams | `src/service.ts:472-511` | `delete` 的 retired 快照与归档分属两把锁，期间新增成员逃过 retired 名单 | fixed（W4-3b：`delete` 归档前循环收口并发新增成员并退休；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-08 | patent-teams | `src/status-view.ts:61-63` | `patent_teams_status` 不是只读：captain 视角会 kick 调度并冷启动成员；该调用未包 `kickAfterPersist` | fixed（W4-3b：`status` 移除 captain kick，改为只读快照；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-12 | patent-teams | `src/task-ops.ts:667；status-view.ts:87-109` | 任务 `output` 无长度上限，状态文件与 status 载荷无界增长，每次完成同步全量评估 | fixed（W4-3b：新增 `maxTaskOutputChars`（默认 100000）拒绝超长输出，status 载荷输出截断 300 字符；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-14 | patent-teams | `src/member-runtime.ts:247-275` | 变更已落盘后 quiescence 失败仍返回失败，重试得到二次错误 | fixed（W4-3b：`removeMember` 落盘后 quiescence/退休索引失败改为告警仍返回成功；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S7-16 | patent-teams | `src/tools.ts:245-256；src/service.ts:190,470` | 审批门在工具层，`ctx.patentTeams.create/delete` 仍是公共方法；未来第二消费者会静默绕过审批 | fixed（W4-3b：create/delete 审批门下沉到服务，工具转发 callId/signal；见 `reports/patent-quality-w4-3b-recheck.md`） |
 | S1-03 | scripts | `scripts/patent-oas-protocol.ts:96-103` | rubric 正文进入评估提示词却不进 `evaluationDigest`，改 rubric 后 `--write` 即绿，基线含义已变而无记录 | fixed（W4-2） |
 | S1-04 | scripts | `scripts/patent-oas-gate-core.ts:2184,2059` | workflow 面判定只覆盖 33 个节点中的 7 个，且无配置豁免时连「未参评」都不打印 | fixed（W4-2） |
 | S1-05 | scripts | `scripts/patent-oas-run-core.ts:1067-1113` | CLI 静默忽略未知/写错形式的开关（`--case=x` 等），回落为全量采集（159 次调用、约 1 小时预算） | fixed（W4-2） |
@@ -273,16 +273,16 @@
 | S5-08 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：67 处 `toThrow(FlexiblePlanError)` 全部经 `expectPlanError` 断言具体错因） |
 | S5-09 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：并行洞用例补 `completed=false` 与 summary「1 个阶段未执行」） |
 | S5-10 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：`||` 真值断言改为 `features` 与 `merge_result` 具体内容断言） |
-| S8-02 | patent-teams | `tools.spec.ts:494-561；approval.spec.ts:106-111` | 审批 fail-closed 只有 seam 单测；工具层缺 `unavailable`、组合层零用例（出厂 preset 两开关均开） | 登记 |
-| S8-03 | patent-teams | `state.ts:256-271；team-lock.ts:183-189` | `scanTeams` 坏文件无用例（一个坏 `team.json` 使全部团队工具失效）；`directWriteFallback` 只外包给共享库，本包不钉调用选项 | 登记 |
-| S8-04 | patent-teams | `state.ts:256-271；team-lock.ts:183-189` | `scanTeams` 坏文件无用例（一个坏 `team.json` 使全部团队工具失效）；`directWriteFallback` 只外包给共享库，本包不钉调用选项 | 登记 |
-| S8-05 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
-| S8-06 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
-| S8-07 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
-| S8-08 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
-| S8-09 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
-| S8-10 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
-| S8-11 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | 登记 |
+| S8-02 | patent-teams | `tools.spec.ts:494-561；approval.spec.ts:106-111` | 审批 fail-closed 只有 seam 单测；工具层缺 `unavailable`、组合层零用例（出厂 preset 两开关均开） | fixed（W4-3b：补服务/工具层 `unavailable` fail-closed 测试与 preset 两开关既有断言；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-03 | patent-teams | `state.ts:256-271；team-lock.ts:183-189` | `scanTeams` 坏文件无用例（一个坏 `team.json` 使全部团队工具失效）；`directWriteFallback` 只外包给共享库，本包不钉调用选项 | fixed（W4-3b：补损坏 `team.json` 逐条容错查找与隔离行为测试；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-04 | patent-teams | `state.ts:256-271；team-lock.ts:183-189` | `scanTeams` 坏文件无用例（一个坏 `team.json` 使全部团队工具失效）；`directWriteFallback` 只外包给共享库，本包不钉调用选项 | fixed（W4-3b：新增 `team-lock-atomic.spec.ts` 钉住原子写调用选项；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-05 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：补 `removeMember`/`delete` 提交后失败告警与成功语义用例；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-06 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：`delete`/工具新增可选 `team_id` 用于一队长多队收口并补测试；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-07 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：status 读即 ack 与只读语义写入 README 双语并补行为测试；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-08 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：补 `untrackMember` 重新扫描用例与 status 零派发副作用断言；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-09 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：补 9 类 `patent-teams/*` 事件发射点与载荷断言；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-10 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：`tool-contract.spec.ts` 覆盖全部 12 工具真实运行；见 `reports/patent-quality-w4-3b-recheck.md`） |
+| S8-11 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：`tool-contract.spec.ts` 参数化 12 工具非法参数拒绝用例；见 `reports/patent-quality-w4-3b-recheck.md`） |
 | S11-02 | 持久化记录 | `docs/persistence-schema.json:831 等 4 文件` | 生成物因 alpha.4 合并后未重生成而 stale（实测仅 1 行源码行号差异，patent 根 digest 零变化） | fixed |
 | S10-006 | docs/快照 | `同文 :10；docs/patent-workbench-plan.md:85；docs/patent-workbench-tasks.md:184` | 传播 `fetch: false`、13 技能、9 模板三项过期事实 | 设计稿 `:10` 已随本轮修正（`fetch` 2026-10-12 反转、16 技能、13 模板）；另两份文档登记 |
 | S10-003 | docs/快照 | `snapshots/session/patent-{infringement,invalidation,reexamination}/snapshot.yml` | 3 组 recap 快照输入只给 manifest 阶段子集（6/8、9/14、9/14），把 `完成状态: incomplete` 与降级阶段钉成期望；prompt 还要求审批门写「已人工确认」，与「recap 不执行阶段」相反 | 登记（需 key 重录） |
@@ -352,7 +352,7 @@
 | G-W5R2-U6 | patent-tools | 测试质量 · 说明书/权项 | 9 | 治疗方法无误杀反例、并列图号、背景范围、实施方式正例、claim_units/coverage 测成生效、错误码只断 isError、setup_required、limit 钳制、revisionTarget 分支 | W5 R2 |
 | G-W5R2-U7 | patent-tools | 测试质量 · 法律/数据/知识 | 5 | dispose 8/11 atom、law-search 塌缩、level 只断回显、domain-check 忽略 manual 被固化、court+case/total 零断言 | W5 R2 |
 | G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 已按门禁 fail-open 判据归级（源表未逐条分级）：`S2-03`、`S2-06`、`S2-17` 已于 W4-2 修复（`corrections` 下限、规则语料下限、`--write` 先校验后盖章，见 `reports/patent-quality-w4-2-recheck.md`）；其余 `S2-11/13/14/15/16/18` 保留 P3；状态 fixed（W4-2） | W6 |
-| G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 回填自 S8-12…18：`src/service.ts:322` 的 `claimTask` 是公共方法，captain 可经 service 把 pending 写成 claimed，绕过工具层审批；`tests/service-coverage-members.spec.ts:27` 把该路径钉为契约 | W6 |
+| G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 回填自 S8-12…18：`src/service.ts:322` 的 `claimTask` 是公共方法，captain 可经 service 把 pending 写成 claimed，绕过工具层审批；`tests/service-coverage-members.spec.ts:27` 把该路径钉为契约；状态 fixed（W4-3b：回源确认 captain 代认领为工具公开能力，服务审批路径在 S7-16 已收口；见 `reports/patent-quality-w4-3b-recheck.md`） | W6 |
 | G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 回填自 S11-05…10「验证证据未覆盖写入方」：`docs/persistence-changes/2026-10-22-patent-workflow-revisions.md` 的 Verification 只列读取方（`workflow-retry`、`flexible-plan`），未覆盖 `revision-log` 写入方 | W6 |
 
 ## 6. 第 24 批起的排期建议
@@ -368,7 +368,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突。2026-12-14：W4-1a 的 14 条全部闭合（回源 11 条 + 3 条测试质量本次补齐）；W4-1b 18 条已全部 fixed（见 `reports/patent-quality-w4-1b-recheck.md`）；2026-12-15：W4-1c 15 条全部闭合（见 `reports/patent-quality-w4-1c-recheck.md`）；W4-1d 14 条回源全部 fixed（见 `reports/patent-quality-w4-1d-recheck.md`） |
 | 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；G-W2R2 测试组 2026-12-14 回源：16 fixed、1 open（claim-breadth 重复权项号）、24 条槽级名义计数未独立映射 |
 | 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | 2026-12-15 W4-2：24 条全部回源确认 fixed（23 条 W6 S1–S3 为本次/树上修复，W7-05 已在 W7 闭合），见 `reports/patent-quality-w4-2-recheck.md` |
-| 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录。2026-12-15 W4-3a：patent-workflow 18 条全部闭合（见 `reports/patent-quality-w4-3a-recheck.md`） |
+| 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录。2026-12-15 W4-3a：patent-workflow 18 条全部闭合（见 `reports/patent-quality-w4-3a-recheck.md`）；W4-3b：patent-teams 21 条全部闭合（见 `reports/patent-quality-w4-3b-recheck.md`） |
 | 28 | 文书与规则资产 | W3 PR/DL/LAW/S3、G-W3R2 T1/T2/T4/T5 | 38 | 模板页数、规则来源、期限顺延 |
 | 29 | 数据与知识 | W3 S4/KN、G-W3R2 T3/T6/T7 | 32 | PDF 通道、FTS 降级、检索映射 |
 | 30 | 技能、文档、快照、持久化 | W6 S9–S12、G-W6-GAP-S11、W7-04 | 21 | 参数枚举、文档漂移、快照落点 |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 176 |
-| 仍 open（估算） | 304 |
+| 已修/已闭合 | 197 |
+| 仍 open（估算） | 283 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -402,3 +402,4 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-15 W4-1d 回源口径：`G-W5R1-S5` 14 条全部为当前树既有修复，§8 在 144/336 基础上再扣减 14 条（158/322），明细见 `reports/patent-quality-w4-1d-recheck.md`。
 
 > 2026-12-15 W4-3a 回源口径：W6 S4 5 条、S5 8 条、S6 5 条共 18 条全部 fixed（4 条树上已修回源确认，1 条已有语义补文档，13 条本次修复/补测试），§8 在 158/322 基础上扣减 18 条（176/304），明细见 `reports/patent-quality-w4-3a-recheck.md`。
+> 2026-12-15 W4-3b 回源口径：W6 S7 10 条、S8 10 条与 `G-W6-GAP-S8` 1 条共 21 条全部闭合（1 条既有文档声明回源确认，1 条公开能力路径回源确认，其余本次修复/补测试），§8 在 W4-1d 后 158/322 基础上与本批 21 条一并扣减，合并 W4-3a 后累计 197/283，明细见 `reports/patent-quality-w4-3b-recheck.md`。

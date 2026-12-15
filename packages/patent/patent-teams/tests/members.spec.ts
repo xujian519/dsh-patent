@@ -438,7 +438,7 @@ describe('spawnMember', () => {
     expect(captured?.toolFilter.deny).toContain('patent_teams_create')
   })
 
-  it('drops denied names the composition does not carry', async () => {
+  it('keeps every denied name even when the captain scope does not list it yet', async () => {
     const ctx = new Context()
     const filters: { allow?: string[]; deny: string[] }[] = []
     ctx.provide('subagents', makeSubagentsStub({
@@ -457,7 +457,7 @@ describe('spawnMember', () => {
 
     expect(member.id).toBe('child-1')
     expect(filters).toHaveLength(1)
-    expect(filters[0]?.deny).toEqual(['patent_teams_create'])
+    expect(filters[0]?.deny).toEqual([...MEMBER_DENIED_TOOLS])
     expect(filters[0]?.allow).toContain('read')
   })
 

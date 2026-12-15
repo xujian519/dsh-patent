@@ -48,6 +48,10 @@ export async function makeService(options: {
   memberMaxDepth?: number
   qualityGate?: boolean
   passThreshold?: number
+  mailboxDeliveryLeaseMs?: number
+  maxTaskOutputChars?: number
+  approveCreation?: boolean
+  approveClosure?: boolean
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = '.patent-teams'
@@ -82,7 +86,10 @@ export async function makeService(options: {
     ...options.memberMaxDepth === undefined ? {} : { memberMaxDepth: options.memberMaxDepth },
     qualityGate: options.qualityGate ?? false,
     passThreshold: options.passThreshold ?? 0.7,
-    mailboxDeliveryLeaseMs: 60_000,
+    mailboxDeliveryLeaseMs: options.mailboxDeliveryLeaseMs ?? 60_000,
+    ...options.maxTaskOutputChars === undefined ? {} : { maxTaskOutputChars: options.maxTaskOutputChars },
+    ...options.approveCreation === undefined ? {} : { approveCreation: options.approveCreation },
+    ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
   })
   return { ctx, workspace, stateDir, agents, sendMessage }
 }

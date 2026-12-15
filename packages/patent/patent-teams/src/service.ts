@@ -14,10 +14,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { join } from 'node:path'
+import { requireTeamApproval } from './approval.ts'
 import { appendTeamEvent, captainSessionOf } from './events.ts'
 import { PatentTeamsMessageId, PatentTeamsTeamId } from './ids.ts'
 import {
@@ -95,6 +96,12 @@ export interface PatentTeamsConfig {
   passThreshold: number
   /** Live-delivery lease before a claimed mailbox message is retried (ms). */
   mailboxDeliveryLeaseMs: number
+  /** Maximum accepted task output length in characters. */
+  maxTaskOutputChars?: number
+  /** Ask the approval answerers before creating a team. */
+  approveCreation?: boolean
+  /** Ask the approval answerers before archiving a team. */
+  approveClosure?: boolean
 }
 
 /** The caller agent, or a loud failure for non-agent callers. */
@@ -165,6 +172,7 @@ export class PatentTeamsService extends Service {
       activity: this.activity,
       qualityGate: config.qualityGate,
       passThreshold: config.passThreshold,
+      maxTaskOutputChars: config.maxTaskOutputChars ?? 100_000,
     }
     this.members = {
       ctx,
@@ -185,13 +193,28 @@ export class PatentTeamsService extends Service {
    * @param agent - the calling agent (the new captain).
    * @param name - team name, sanitized into the stable team id.
    * @param description - team purpose / goal.
+   * @param approval - tool call identity and cancellation for the approval gate.
    * @returns the created team's id, name, and state directory.
    */
-  async create(agent: Agent, name: string, description?: string): Promise<{
+  async create(
+    agent: Agent,
+    name: string,
+    description?: string,
+    approval?: { callId?: ToolCallId; signal?: AbortSignal },
+  ): Promise<{
     team_id: string
     team_name: string
     state_dir: string
   }> {
+    if (this.config.approveCreation === true) {
+      await requireTeamApproval(this.ctx, {
+        agent,
+        toolName: 'patent_teams_create',
+        callId: approval?.callId ?? ToolCallId('patent-teams-create-service'),
+        reason: `创建专利团队「${name}」${description === undefined ? '' : `（目标：${description}）`}：团队方案（成员与任务分工）需用户确认后建队`,
+        signal: approval?.signal ?? new AbortController().signal,
+      })
+    }
     const stateRoot = stateRootFor(agent, this.config.stateDir)
     const teamName = name.trim()
     if (teamName === '') throw new Error('team name must not be empty')
@@ -410,7 +433,7 @@ export class PatentTeamsService extends Service {
       const senderText = prepared.from === CAPTAIN_KEY
         ? args.content
         : `Message from team member ${prepared.from}:\n\n${args.content}`
-      const text = `PatentTeams state policy: inspect ${this.config.stateDir}/${prepared.fresh.id}/ read-only; never edit team.json or inbox files directly. Use patent_teams_* tools for team state.\n\n${senderText}`
+      const text = `PatentTeams state policy: inspect ${this.config.stateDir}/${prepared.fresh.id}/ read-only; never edit team.json or inbox files directly. Use patent_teams_* tools for team state.\n\n[message id=${prepared.message.id}]\n${senderText}`
       accepted = await deliverToMember(this.ctx, captain, prepared.recipient.id, text, signal)
       delivered = accepted ? 'wake' : 'mailbox'
     }
@@ -445,17 +468,16 @@ export class PatentTeamsService extends Service {
   /**
    * Team snapshot: members with live activity and tasks with status, assignee,
    * dependencies, and output. Captains also see every team mailbox; members
-   * see only their own inbox. Reading as captain acknowledges the captain
-   * inbox and schedules idle members.
+   * see only their own inbox. Reading is a snapshot: it acknowledges only the
+   * inbox page it shows and never schedules or wakes a member.
    * @param agent - the calling captain or member.
-   * @param signal - caller cancellation, forwarded to scheduling and the team lock.
+   * @param signal - caller cancellation, checked while building the snapshot.
    * @returns the full team status payload.
    */
   async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus> {
     return buildTeamStatus({
       ctx: this.ctx,
       stateDir: this.config.stateDir,
-      scheduler: this.scheduler,
       deliveryLeaseMs: this.config.mailboxDeliveryLeaseMs,
     }, agent, signal)
   }
@@ -464,12 +486,29 @@ export class PatentTeamsService extends Service {
    * End the team: interrupt all members (best effort), archive the team's
    * state directory (team file, tasks, mailboxes) under `archive/`.
    * @param agent - the calling captain.
-   * @param signal - caller cancellation, forwarded to quiescence waits.
+   * @param signal - caller cancellation, forwarded to approval and quiescence waits.
+   * @param options - exact tool call identity and optional team id for multi-team resolution.
    * @returns whether the team was archived.
    */
-  async delete(agent: Agent, signal: AbortSignal): Promise<{ deleted: boolean; team_name: string }> {
-    const { stateRoot, team } = await captainTeam(agent, this.config.stateDir)
-    const members = await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
+  async delete(
+    agent: Agent,
+    signal: AbortSignal,
+    options?: { callId?: ToolCallId; teamId?: string },
+  ): Promise<{ deleted: boolean; team_name: string }> {
+    if (this.config.approveClosure === true) {
+      await requireTeamApproval(this.ctx, {
+        agent,
+        toolName: 'patent_teams_delete',
+        callId: options?.callId ?? ToolCallId('patent-teams-delete-service'),
+        reason: '收口并归档当前专利团队：案件交付需用户放行，队长不得单方收口',
+        signal,
+      })
+    }
+    const located = options?.teamId === undefined
+      ? await captainTeam(agent, this.config.stateDir)
+      : await this.captainTeamById(agent, options.teamId)
+    const { stateRoot, team } = located
+    let members = await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
       const fresh = await freshCaptainTeam(stateRoot, team.id, agent.id)
       // Include previously removed members so deleting a pre-fix team also
       // retires durable catalog entries left behind by removeMember.
@@ -484,32 +523,71 @@ export class PatentTeamsService extends Service {
       await writeTeam(stateRoot, fresh)
       return roster
     })
-    await recordRetiredMemberIds(stateRoot, members.map(member => member.id))
-    for (const member of members) {
-      this.scheduler.untrackMember(member.id)
-    }
-    // v8 ignore start -- every persisted member was spawned, so ids are never empty
-    for (const member of members) {
-      if (member.id === '') continue
-      interruptMember(this.ctx, agent, member.id)
-    }
-    // v8 ignore stop
-    const quiescence = await Promise.allSettled(members.map(member => waitForMemberIdle(this.ctx, member, signal)))
-    for (const result of quiescence) {
-      if (result.status === 'rejected') {
-        this.ctx.logger.warn(`patent-teams: member did not quiesce cleanly before team archive: ${String(result.reason)}`)
+    for (;;) {
+      try {
+        await recordRetiredMemberIds(stateRoot, members.map(member => member.id))
+      } catch (error: unknown) {
+        this.ctx.logger.warn(`patent-teams: failed to retire members before archive: ${String(error)}`)
       }
-    }
-    await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
-      const fresh = await freshCaptainTeam(stateRoot, team.id, agent.id)
-      appendTeamEvent(this.ctx, captainSessionOf(this.ctx, SessionId(fresh.captainSessionId), agent.session), 'patent-teams/team-deleted', {
-        teamId: PatentTeamsTeamId(fresh.id),
+      for (const member of members) {
+        this.scheduler.untrackMember(member.id)
+      }
+      // v8 ignore start -- every persisted member was spawned, so ids are never empty
+      for (const member of members) {
+        if (member.id === '') continue
+        interruptMember(this.ctx, agent, member.id)
+      }
+      // v8 ignore stop
+      const quiescence = await Promise.allSettled(members.map(member => waitForMemberIdle(this.ctx, member, signal)))
+      for (const result of quiescence) {
+        if (result.status === 'rejected') {
+          this.ctx.logger.warn(`patent-teams: member did not quiesce cleanly before team archive: ${String(result.reason)}`)
+        }
+      }
+      const extra = await withTeamLock(teamLockKey(stateRoot, team.id), async () => {
+        const fresh = await freshCaptainTeam(stateRoot, team.id, agent.id)
+        const added = fresh.members.filter(member => member.status !== 'removed')
+        if (added.length > 0) {
+          // A concurrent add_member landed between the first roster lock and
+          // archiving; retire it too before closing the team.
+          for (const member of added) member.status = 'removed'
+          for (const task of fresh.tasks) revokeTaskAttempt(task)
+          await writeTeam(stateRoot, fresh)
+          return added.map(member => ({ ...member }))
+        }
+        appendTeamEvent(this.ctx, captainSessionOf(this.ctx, SessionId(fresh.captainSessionId), agent.session), 'patent-teams/team-deleted', {
+          teamId: PatentTeamsTeamId(fresh.id),
+        })
+        // Archive, not delete: tasks (with their dependency graph) and the
+        // mailboxes stay on disk for later review and dependency rebuilds.
+        await archiveTeamDir(stateRoot, fresh.id)
+        return undefined
       })
-      // Archive, not delete: tasks (with their dependency graph) and the
-      // mailboxes stay on disk for later review and dependency rebuilds.
-      await archiveTeamDir(stateRoot, fresh.id)
-    })
+      if (extra === undefined) break
+      members = extra
+    }
     return { deleted: true, team_name: team.name }
+  }
+
+  /**
+   * Resolve one named team the caller captains, supporting recovery when a
+   * captain session is recorded against more than one active team.
+   * @param agent - the calling captain.
+   * @param teamId - exact active team id.
+   * @returns the workspace, state root, and team record.
+   */
+  private async captainTeamById(agent: Agent, teamId: string): Promise<{
+    stateRoot: string
+    team: TeamState
+  }> {
+    const stateRoot = stateRootFor(agent, this.config.stateDir)
+    const id = teamId.trim()
+    const team = await readTeam(stateRoot, id)
+    if (team === undefined) throw new Error(`team "${id}" is no longer active`)
+    if (team.captainSessionId !== agent.id) {
+      throw new Error(`only the captain of team "${team.name}" may perform this operation`)
+    }
+    return { stateRoot, team }
   }
 
   /**

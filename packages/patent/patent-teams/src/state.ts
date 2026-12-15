@@ -265,8 +265,15 @@ async function scanTeams(stateRoot: string): Promise<TeamState[]> {
   const teams: TeamState[] = []
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    const team = await readTeam(stateRoot, entry.name)
-    if (team !== undefined) teams.push(team)
+    try {
+      const team = await readTeam(stateRoot, entry.name)
+      if (team !== undefined) teams.push(team)
+    } catch (error: unknown) {
+      // One damaged team file must not hide every other readable team in the
+      // workspace; lookups that target a healthy team continue past it.
+      void error
+      continue
+    }
   }
   return teams
 }

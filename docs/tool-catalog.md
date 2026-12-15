@@ -11154,12 +11154,17 @@ Source: [`packages/patent/patent-teams/src/index.ts`](../packages/patent/patent-
 
 ### `patent_teams_delete`
 
-End your team: interrupts all members (best effort) and archives the team's state directory (team file, tasks, mailboxes). Use when the team's work is done or abandoned.
+End your team: interrupts all members (best effort) and archives the team's state directory (team file, tasks, mailboxes). Use when the team's work is done or abandoned. Pass team_id only to resolve a captain session recorded against multiple active teams.
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "team_id": {
+      "type": "string",
+      "description": "Optional exact team id to close when the calling captain session leads multiple active teams."
+    }
+  }
 }
 ```
 

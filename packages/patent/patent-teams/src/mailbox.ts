@@ -262,14 +262,42 @@ export async function claimMailboxDelivery(
 }
 
 /**
- * Settle one delivery attempt: acknowledge the messages when the recipient took
- * them, otherwise release the lease so the scheduler can retry.
+ * Record that the recipient's live path accepted a message without marking it
+ * read: an interrupted turn still leaves the message visible in the mailbox
+ * until the recipient explicitly reads it through status.
+ * @param stateRoot - resolved absolute state root directory.
+ * @param teamId - the team id.
+ * @param agentKey - `captain` or a member name.
+ * @param messageIds - the message ids accepted by the recipient.
+ */
+export async function markMailboxDelivered(
+  stateRoot: string,
+  teamId: string,
+  agentKey: string,
+  messageIds: readonly string[],
+): Promise<void> {
+  const now = Date.now()
+  await mutateMailbox(stateRoot, teamId, agentKey, messageIds, message => markDelivered(message, now))
+}
+
+/** Clear a delivery lease while stamping the first delivery time. */
+function markDelivered(message: TeamMessage, now: number): TeamMessage {
+  const { deliveryClaimedAt: _claimed, ...rest } = message
+  return {
+    ...rest,
+    deliveredAt: message.deliveredAt ?? now,
+  }
+}
+
+/**
+ * Settle one delivery attempt: mark the messages delivered when the recipient
+ * took them (leaving them unread), otherwise release the lease so the
+ * scheduler can retry.
  *
  * Delivery paths differ in how they decide acceptance (a live steer, a live
  * wake, a fallback kick), but the durable consequence is always this pair of
- * writes. Keeping the pair here prevents the two existing degradations:
- * an accepted message left leased for retry, and a rejected one acknowledged as
- * read.
+ * writes. Accepted messages keep `readAt` unset; only a recipient status read
+ * acknowledges them as read.
  * @param stateRoot - resolved absolute state root directory.
  * @param teamId - the team id.
  * @param agentKey - `captain` or a member name.
@@ -284,7 +312,7 @@ export async function settleMailboxDelivery(
   accepted: boolean,
 ): Promise<void> {
   await withMailboxLease(stateRoot, teamId, agentKey, key => (accepted
-    ? acknowledgeMailbox(stateRoot, teamId, key, messageIds)
+    ? markMailboxDelivered(stateRoot, teamId, key, messageIds)
     : releaseMailboxDelivery(stateRoot, teamId, key, messageIds)))
 }
 
@@ -322,14 +350,10 @@ export async function acknowledgeMailbox(
   messageIds: readonly string[],
 ): Promise<void> {
   const now = Date.now()
-  await mutateMailbox(stateRoot, teamId, agentKey, messageIds, (message) => {
-    const { deliveryClaimedAt: _claimed, ...rest } = message
-    return {
-      ...rest,
-      deliveredAt: message.deliveredAt ?? now,
-      readAt: message.readAt ?? now,
-    }
-  })
+  await mutateMailbox(stateRoot, teamId, agentKey, messageIds, message => ({
+    ...markDelivered(message, now),
+    readAt: message.readAt ?? now,
+  }))
 }
 
 /** Validate a mailbox record so later rendering cannot crash on `{}`/`null`. */

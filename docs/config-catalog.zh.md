@@ -4590,6 +4590,11 @@ export interface Config {
    */
   mailboxDeliveryLeaseMs: number
   /**
+   * Maximum accepted task output length in characters (default `100000`).
+   * Oversized outputs are refused before reaching the quality gate or state file.
+   */
+  maxTaskOutputChars: number
+  /**
    * Ask the deployment's approval answerers for a decision on the team plan before
    * `patent_teams_create` creates the team (deployment choice; default `false`). A
    * deployment that turns it on without an answerer refuses the create instead of

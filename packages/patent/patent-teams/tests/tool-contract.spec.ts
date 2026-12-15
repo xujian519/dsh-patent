@@ -73,15 +73,27 @@ function fakeCaptain(id: string, cwd: string): Agent {
   return agent
 }
 
-async function mount(): Promise<Context> {
+async function mount(options: {
+  approveCreation?: boolean
+  approveClosure?: boolean
+} = {}): Promise<Context> {
   const ctx = new Context()
   context = ctx
+  let childSeq = 0
   ctx.provide('agents', { get: () => undefined })
   ctx.provide('llm', { resolveCallConfig: async (config: unknown) => config })
   ctx.provide('subagents', {
-    getProvider: () => undefined,
-    list: () => [],
-    startActivation: async () => { throw new Error('unused') },
+    getProvider: (name: string) => name === 'spawn'
+      ? {
+        name: 'spawn',
+        capabilities: { persona: true, toolFilter: true },
+        continuable: true,
+        inheritsParentContext: false,
+        start: async () => { throw new Error('unused') },
+      }
+      : undefined,
+    list: () => ['spawn'],
+    startActivation: async () => ({ childId: SessionId(`contract-member-${++childSeq}`), messageId: 'msg-1' }),
     listChildren: async () => [],
     listDescendants: async () => [],
     sendMessage: async () => 'msg',
@@ -95,7 +107,13 @@ async function mount(): Promise<Context> {
     name,
     inject,
     Config,
-    apply: (c: Context) => { apply(c, Config({ stateDir: '.patent-teams' })) },
+    apply: (c: Context) => {
+      apply(c, Config({
+        stateDir: '.patent-teams',
+        ...options.approveCreation === undefined ? {} : { approveCreation: options.approveCreation },
+        ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
+      }))
+    },
   })
   return ctx
 }
@@ -221,5 +239,87 @@ describe('patent-teams tool output contracts', () => {
       .rejects.toThrow(/not leading any team/)
     await expect(captainTeam(captain, '.patent-teams'))
       .rejects.toThrow(/not leading any team/)
+  })
+})
+
+describe('patent-teams full tool runtime coverage', () => {
+  it('executes all twelve tools successfully through the real tool runtime', async () => {
+    const workspace = await tmpWorkspace()
+    const ctx = await mount()
+    const captain = fakeCaptain('captain-all', workspace)
+    const execCall = (name: string, args: unknown) => call(ctx, captain, name, args)
+
+    expect((await execCall('patent_teams_create', { name: 'Alpha', description: 'goal' })).isError).toBe(false)
+    const added = await execCall('patent_teams_add_member', { name: 'alice' })
+    expect(added.isError).toBe(false)
+    if (added.isError) return
+    expect(added.value).toMatchObject({ member_name: 'alice', status: 'idle' })
+    expect((await execCall('patent_teams_create_task', { subject: 'work', assignee: 'alice' })).isError).toBe(false)
+    const claimed = await execCall('patent_teams_claim_task', { task_id: 't1', assignee: 'alice' })
+    expect(claimed.isError).toBe(false)
+    if (claimed.isError) return
+    expect(claimed.value).toMatchObject({ status: 'claimed', assignee: 'alice' })
+    const reassigned = await execCall('patent_teams_reassign_task', { task_id: 't1', assignee: 'captain' })
+    expect(reassigned.isError).toBe(false)
+    const selfClaim = await execCall('patent_teams_claim_task', { task_id: 't1' })
+    expect(selfClaim.isError).toBe(false)
+    if (selfClaim.isError) return
+    const attemptId = (selfClaim.value as { attempt_id?: string }).attempt_id
+    expect(attemptId).toBeTruthy()
+    const updated = await execCall('patent_teams_update_task', {
+      task_id: 't1',
+      status: 'completed',
+      output: 'done',
+      attempt_id: attemptId,
+    })
+    expect(updated.isError).toBe(false)
+    if (updated.isError) return
+    expect(updated.value).toMatchObject({ status: 'completed', output: 'done' })
+    expect((await execCall('patent_teams_send_message', { to: 'alice', content: 'hello' })).isError).toBe(false)
+    const waiting = execCall('patent_teams_wait', { timeout_ms: 10_000 })
+    await new Promise(resolve => setTimeout(resolve, 5))
+    expect((await execCall('patent_teams_send_message', { to: 'alice', content: 'wake' })).isError).toBe(false)
+    expect((await waiting).isError).toBe(false)
+    expect((await execCall('patent_teams_status', {})).isError).toBe(false)
+    expect((await execCall('patent_teams_archive', {})).isError).toBe(false)
+    const removed = await execCall('patent_teams_remove_member', { name: 'alice' })
+    expect(removed.isError).toBe(false)
+    if (removed.isError) return
+    expect(removed.value).toMatchObject({ member_name: 'alice', status: 'removed' })
+    const deleted = await execCall('patent_teams_delete', {})
+    expect(deleted.isError).toBe(false)
+    if (deleted.isError) return
+    expect(deleted.value).toEqual({ deleted: true, team_name: 'Alpha' })
+  })
+
+  it.each([
+    ['patent_teams_create', {}],
+    ['patent_teams_add_member', { name: 42 }],
+    ['patent_teams_remove_member', {}],
+    ['patent_teams_create_task', {}],
+    ['patent_teams_reassign_task', { task_id: 't1' }],
+    ['patent_teams_claim_task', {}],
+    ['patent_teams_update_task', {}],
+    ['patent_teams_send_message', { to: 42, content: 'x' }],
+    ['patent_teams_wait', { timeout_ms: 'soon' }],
+    ['patent_teams_status', 'not-an-object'],
+    ['patent_teams_archive', { team_id: 42 }],
+    ['patent_teams_delete', 'not-an-object'],
+  ])('rejects invalid arguments for %s through the real tool runtime', async (tool, args) => {
+    const workspace = await tmpWorkspace()
+    const ctx = await mount()
+    const captain = fakeCaptain('captain-invalid', workspace)
+    const result = await call(ctx, captain, tool, args)
+    expect(result.isError).toBe(true)
+  })
+
+  it('fails closed at the tool layer when approval is enabled and no answerer is mounted', async () => {
+    const workspace = await tmpWorkspace()
+    const ctx = await mount({ approveCreation: true, approveClosure: true })
+    const captain = fakeCaptain('captain-approval', workspace)
+    const created = await call(ctx, captain, 'patent_teams_create', { name: 'Alpha' })
+    expect(created.isError).toBe(true)
+    const deleted = await call(ctx, captain, 'patent_teams_delete', {})
+    expect(deleted.isError).toBe(true)
   })
 })

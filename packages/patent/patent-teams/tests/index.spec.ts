@@ -27,6 +27,7 @@ describe('Config schema', () => {
       qualityGate: false,
       passThreshold: 0.7,
       mailboxDeliveryLeaseMs: 60_000,
+      maxTaskOutputChars: 100_000,
       approveCreation: false,
       approveClosure: false,
     })
@@ -42,6 +43,7 @@ describe('Config schema', () => {
       promptSectionOrder: 5,
       qualityGate: true,
       passThreshold: 0.9,
+      maxTaskOutputChars: 2_000,
       approveCreation: true,
       approveClosure: true,
     })).toEqual({
@@ -54,12 +56,14 @@ describe('Config schema', () => {
       qualityGate: true,
       passThreshold: 0.9,
       mailboxDeliveryLeaseMs: 60_000,
+      maxTaskOutputChars: 2_000,
       approveCreation: true,
       approveClosure: true,
     })
     expect(() => Config({ maxMembers: 0 })).toThrow()
     expect(() => Config({ memberMaxDepth: -1 })).toThrow()
     expect(() => Config({ mailboxDeliveryLeaseMs: 0 })).toThrow()
+    expect(() => Config({ maxTaskOutputChars: 0 })).toThrow()
   })
 })
 

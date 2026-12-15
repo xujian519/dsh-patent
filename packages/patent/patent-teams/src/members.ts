@@ -39,10 +39,10 @@ import type { TeamMember, TeamState } from './types.ts'
  * that steering is needed — the runtime's background-delegation guidance names
  * `subagent_fork` in every member prompt, so the pressure is live even unused.
  *
- * A composition may not carry every name: {@link spawnMember} drops the names
- * absent from the captain's restrictable set before starting the member, so a
- * missing tool never fails member creation and the deny stays in force wherever
- * the tool exists. An unknown allowed name stays fatal at `restrict()`.
+ * The complete list reaches every member start: `deny` accepts tool names that
+ * are not currently registered, so a name the captain's own scope does not yet
+ * expose stays denied if the composition later provides it. An unknown allowed
+ * name stays fatal at `restrict()`.
  */
 export const MEMBER_DENIED_TOOLS = [
   'patent_teams_create',
@@ -427,14 +427,10 @@ export async function spawnMember(
   // Resolve against the captain, not this plugin context: the child inherits the
   // captain's preset layer, which the registration context cannot see.
   const grantedTools = memberToolAllowList(captain.ctx, member.role)
-  // The child inherits the captain's preset layer, so a deny name the captain
-  // cannot restrict is absent for the child too. Dropping it keeps a missing
-  // `send_message` from failing member creation while the deny stays in force
-  // wherever the tool exists.
-  const restrictable = captain.ctx.get('tools')?.restrictableNames()
-  const deny = restrictable === undefined
-    ? [...MEMBER_DENIED_TOOLS]
-    : MEMBER_DENIED_TOOLS.filter(name => restrictable.has(name))
+  // Send the complete deny list: `deny` accepts names outside the inherited
+  // scope, so filtering by `restrictableNames()` would silently let a captain
+  // tool registered later through the preset layer reach the member.
+  const deny = [...MEMBER_DENIED_TOOLS]
   const toolFilter: { allow?: string[]; deny: string[] } = grantedTools === undefined
     ? { deny }
     : { allow: grantedTools, deny }

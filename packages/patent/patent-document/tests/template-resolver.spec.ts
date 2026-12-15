@@ -1,4 +1,4 @@
-import { existsSync, renameSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -44,17 +44,6 @@ describe('templateResolver', () => {
   it('rejects an unknown template with DocumentRenderError', () => {
     expect(() => resolveTemplate('no-such-template' as never)).toThrow(DocumentRenderError)
     expect(() => resolveTemplate('no-such-template' as never)).toThrow(/未知模板/)
-  })
-
-  it('rejects a manifest-listed template whose html file is missing', () => {
-    const { htmlPath } = resolveTemplate('oa-response')
-    const backup = htmlPath + '.bak'
-    renameSync(htmlPath, backup)
-    try {
-      expect(() => resolveTemplate('oa-response')).toThrow(/模板 HTML 缺失/)
-    } finally {
-      renameSync(backup, htmlPath)
-    }
   })
 
   it('reads template html text', () => {

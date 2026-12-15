@@ -52,7 +52,7 @@ export interface StructuredPatentData {
 export interface PatentCacheOptions {
   /** Entry TTL in milliseconds (default 10 minutes). */
   ttlMs?: number
-  /** Maximum LRU entries (default 100). */
+  /** Maximum LRU entries (default 100); must be a positive safe integer or construction throws RangeError. */
   maxEntries?: number
 }
 

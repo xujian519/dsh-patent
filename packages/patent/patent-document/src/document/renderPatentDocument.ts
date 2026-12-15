@@ -214,6 +214,15 @@ function hasPageTotalPlaceholder(html: string): boolean {
 }
 
 /**
+ * 统计表单模板的分页外壳数量（class 含 `page` token 的元素）。
+ * @param html - 表单模板 HTML。
+ * @returns 分页外壳数量。
+ */
+function countTemplatePages(html: string): number {
+  return [...html.matchAll(/<[a-z][a-z0-9]*\b[^>]*\sclass="(?:[^"]*\s)?page(?:\s[^"]*)?"[^>]*>/gi)].length
+}
+
+/**
  * 把 PDF 页数回填到 HTML 页脚，并去掉占位的 `hidden` 属性。
  * @param html - 待回填的 HTML。
  * @param pageCount - PDF 页数。
@@ -287,7 +296,11 @@ export async function renderPatentDocument(
   html = foldDraftSections(html, input, warnings)
   // 段落编号由模板通过 data-paragraph-numbering 声明；引擎把编号写成字面文本，
   // 使 PDF 与下游 HTML→docx 转制读到同一串字符。
-  html = applyParagraphNumbering(html).html
+  const numbering = applyParagraphNumbering(html)
+  html = numbering.html
+  if (numbering.declarations > 0 && numbering.numbered === 0) {
+    warnings.push(`段落编号未生效：模板声明了 ${numbering.declarations} 处段落编号，但没有写入任何编号（检查 data-paragraph-numbering 的形态、闭合标签与可编号段落）`)
+  }
   // 内部记录模板（内部无效分析意见）正是内部评估与待办的存放处，只做章节编号检查。
   const complianceScope = isInternalRecordTemplate(input.template) ? 'internal-record' : 'external-filing'
   for (const issue of checkDocumentCompliance(html, complianceScope)) {
@@ -318,6 +331,12 @@ export async function renderPatentDocument(
         const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
         if (stamped.ok) {
           pageCount = stamped.pageCount
+          if (isFormTemplateId(input.template)) {
+            const templatePages = countTemplatePages(html)
+            if (templatePages !== stamped.pageCount) {
+              warnings.push(`模板页数（${templatePages}）与 PDF 页数（${stamped.pageCount}）不一致：表单模板每页固定 297mm 高，内容超出会被裁切或产生额外页，检查内容长度与模板分页`)
+            }
+          }
           const updated = backfillPageCount(html, stamped.pageCount)
           if (updated !== html) {
             html = updated

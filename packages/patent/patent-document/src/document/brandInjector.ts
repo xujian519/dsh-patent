@@ -44,10 +44,11 @@ const QUOTED_VARS = new Set(['--sati-doc-firm', '--sati-doc-confidential', '--sa
  *
  * 未配置路径是合法默认，返回空覆盖；配置了却读不到、不是合法 JSON，或
  * documents.patent 不是「字符串值对象」时失败关闭——静默使用默认品牌会让
- * 事务所署名与免责声明在交付件里错成默认值，且没有任何提示。
+ * 事务所署名与免责声明在交付件里错成默认值，且没有任何提示。含未知品牌键
+ * 同样报错：拼错键名会让覆盖静默失效。
  * @param path - theme.json 路径；缺省时返回空覆盖。
  * @returns documents.patent 命名空间下的品牌键值；没有该命名空间时为空对象。
- * @throws DocumentRenderError when the configured file is absent, unreadable, malformed, or not a string map.
+ * @throws DocumentRenderError when the configured file is absent, unreadable, malformed, holds an unknown key, or is not a string map.
  */
 export function loadBrandFromPath(path?: string): DocumentBrand {
   if (path === undefined) return {}
@@ -74,6 +75,11 @@ export function loadBrandFromPath(path?: string): DocumentBrand {
   }
   const brand: DocumentBrand = {}
   for (const [key, value] of Object.entries(patent)) {
+    if (!Object.hasOwn(BRAND_KEY_TO_CSS_VAR, key)) {
+      throw new DocumentRenderError(
+        `品牌配置 documents.patent 含未知键 "${key}"（可用键：${Object.keys(BRAND_KEY_TO_CSS_VAR).join('、')}）：${abs}`,
+      )
+    }
     if (typeof value !== 'string') {
       throw new DocumentRenderError(`品牌配置 documents.patent.${key} 必须是字符串：${abs}`)
     }
@@ -94,15 +100,21 @@ export function mergeBrand(explicit?: DocumentBrand, fromConfig?: DocumentBrand)
 
 /**
  * 将品牌对象编译为一段可注入 HTML <style> 的 CSS 文本。
- * @param brand - 品牌键值对象。
- * @returns :root 作用域的 CSS 规则文本。
+ * @param brand - 品牌键值对象；键名必须在 BRAND_KEY_TO_CSS_VAR 中。
+ * @returns :root 作用域的 CSS 规则文本（空值键跳过，未知键抛错）。
+ * @throws DocumentRenderError 含未知品牌键时。
  */
 export function buildBrandStyle(brand: DocumentBrand): string {
   const lines: string[] = [':root {']
   for (const [key, value] of Object.entries(brand)) {
-    const cssVar = BRAND_KEY_TO_CSS_VAR[key]
-    // 跳过未知键与空值（空串/纯空白会生成 `--x: ;` 无效声明）。
-    if (cssVar === undefined || value === undefined || value.trim() === '') continue
+    const cssVar = Object.hasOwn(BRAND_KEY_TO_CSS_VAR, key) ? BRAND_KEY_TO_CSS_VAR[key] : undefined
+    if (cssVar === undefined) {
+      throw new DocumentRenderError(
+        `未知品牌键 "${key}"（可用键：${Object.keys(BRAND_KEY_TO_CSS_VAR).join('、')}）`,
+      )
+    }
+    // 跳过空值（空串/纯空白会生成 `--x: ;` 无效声明）。
+    if (value === undefined || value.trim() === '') continue
     const formatted = QUOTED_VARS.has(cssVar) ? `"${cssValueEscape(value)}"` : cssValueEscape(value)
     lines.push(`  ${cssVar}: ${formatted};`)
   }

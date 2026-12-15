@@ -12,7 +12,7 @@ import type { SubprocessHandle, SubprocessRuntime, SubprocessSpawnSpec } from '@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import {
   createBuildPatentFilingTool,
@@ -126,9 +126,10 @@ function figurelessDraft(): SpecDraft {
 
 const runtime = realSubprocess()
 const pythonPath = pythonWithDocx()
-const work = mkdtempSync(join(tmpdir(), 'dsh-patent-filing-e2e-'))
+let work = ''
 
 describe.skipIf(pythonPath === undefined)('real figureless filing end to end (needs python-docx)', () => {
+  beforeAll(() => { work = mkdtempSync(join(tmpdir(), 'dsh-patent-filing-e2e-')) })
   afterAll(() => { rmSync(work, { recursive: true, force: true }) })
 
   it('builds a 3-section .docx and passes verification', async () => {

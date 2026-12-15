@@ -8,8 +8,9 @@
  * @module @deepseek-ai/dsh-patent-filing/filing/delivery-manifest
  */
 
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { asRecord } from '@deepseek-ai/dsh-value'
 import { PatentFilingError } from '../types.ts'
 import type { DocxDelivery } from './docx-media.ts'
@@ -117,12 +118,12 @@ export function serializeFigureDeliveryManifest(manifest: FigureDeliveryManifest
 }
 
 /**
- * 写出交付记录；同路径覆盖写，新的成文替换旧的记录。
+ * 写出交付记录；原子替换同路径旧记录，避免并发读取方看到截半的 JSON。
  * @param path - 记录路径。
  * @param manifest - 已构造的记录。
  */
 export async function writeFigureDeliveryManifest(path: string, manifest: FigureDeliveryManifest): Promise<void> {
-  await writeFile(path, serializeFigureDeliveryManifest(manifest), { mode: 0o644 })
+  await writeFileAtomic(path, serializeFigureDeliveryManifest(manifest), { mode: 0o644 })
 }
 
 /**
@@ -232,11 +233,15 @@ function parseMedia(value: unknown, where: string): FigureDeliveryManifestV2['me
   })
 }
 
-/** 解析生成者标识。 */
+/** 解析生成者标识；tool 必须匹配当前写入者，拒绝其他工具伪造或误标的记录。 */
 function parseGeneratedBy(value: unknown, where: string): FigureDeliveryManifestV2['generatedBy'] {
   const record = requireRecord(value, `${where} generatedBy`)
+  const tool = requireString(record, 'tool', `${where} generatedBy`)
+  if (tool !== 'build_patent_filing') {
+    throw invalid(where, 'generatedBy.tool 必须是 build_patent_filing')
+  }
   return {
-    tool: 'build_patent_filing',
+    tool,
     version: requireString(record, 'version', `${where} generatedBy`),
   }
 }

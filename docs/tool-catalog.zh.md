@@ -8754,7 +8754,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
 
 ### `render_patent_document`
 
-从内置的中文 HTML 模板把专利代理交付物（可专利性意见、检索报告、审查意见答复、权利要求书与说明书、无效宣告请求、内部无效分析、无效宣告答辩、补正答复、复审请求、侵权意见、诉讼文书、专利权评价报告或检索报告表）渲染为磁盘文件。选择模板 id 与 outputName；十三个模板都接受受控草案（draft 参数）。claims-spec 申请文件使用 SpecDraft：著录项 meta、不带项号的 claims、多段 abstract、figureFiles、摘要附图号，以及五部分的 paragraph/list/table 块；附图说明部分每幅附图一条列表条目，条数须等于 figureFiles 项数；每条只写图名与描述文字，不含图号前缀与句末标点（渲染器补上「图N为」和 。/；）。十个文书模板使用按 id 键控的草案：fields 填叶级文本槽（meta、footer），sections 承载 blocks（paragraph/list/table，表题由渲染器生成）、rows（等宽字符串数组，克隆进模板表体）或 grounds（理由条目：法条、理由名称、争议权项号和四段正文；节标题用模板自己的关系词把争议权项和理由连起来——请求人侧为「权利要求 1 不具备创造性」，专利权人侧为「权利要求 1 的创造性」——四段小标题由渲染器生成，草案不写理由标题）。invalidation-opinion 渲染对外请求；invalidation-analysis 渲染可含引证日志、结果分层和缺口公开的内部意见；invalidation-defense 渲染专利权人答复，其逐条答复复用该生成骨架和模板关系词。两个表单模板使用带文本槽、勾选槽以及 blocks/rows 章节的表单草案。草案驱动的模板从结构生成标题、权项编号、图号、表题和勾选状态，不要撰写标记。每个模板都必填 draft；旧的 sections innerHTML 参数已删除，传入会被参数校验拒绝。写出 HTML 文件，默认再经 headless Chrome 生成 PDF（format 为 html、pdf 或 both，默认 both）。返回写出的文件路径，以及告警或 PDF 失败原因（PDF 失败时 HTML 仍在）。
+从内置的中文 HTML 模板把专利代理交付物（可专利性意见、检索报告、审查意见答复、权利要求书与说明书、无效宣告请求、内部无效分析、无效宣告答辩、补正答复、复审请求、侵权意见、诉讼文书、专利权评价报告或检索报告表）渲染为磁盘文件。选择模板 id 与 outputName；十三个模板都接受受控草案（draft 参数）。claims-spec 申请文件使用 SpecDraft：著录项 meta、不带项号的 claims、多段 abstract、figureFiles、摘要附图号，以及五部分的 paragraph/list/table 块；附图说明部分每幅附图一条列表条目，条数须等于 figureFiles 项数；每条只写图名与描述文字，不含图号前缀与句末标点（渲染器补上「图N为」和 。/；）。figureFiles 只用于校验附图说明条数与摘要附图号，不嵌入渲染件。十个文书模板使用按 id 键控的草案：fields 填叶级文本槽（meta、footer），sections 承载 blocks（paragraph/list/table，表题由渲染器生成）、rows（等宽字符串数组，克隆进模板表体）或 grounds（理由条目：法条、理由名称、争议权项号和四段正文；节标题用模板自己的关系词把争议权项和理由连起来——请求人侧为「权利要求 1 不具备创造性」，专利权人侧为「权利要求 1 的创造性」——四段小标题由渲染器生成，草案不写理由标题）。invalidation-opinion 渲染对外请求；invalidation-analysis 渲染可含引证日志、结果分层和缺口公开的内部意见；invalidation-defense 渲染专利权人答复，其逐条答复复用该生成骨架和模板关系词。两个表单模板使用带文本槽、勾选槽以及 blocks/rows 章节的表单草案。草案驱动的模板从结构生成标题、权项编号、图号、表题和勾选状态，不要撰写标记。每个模板都必填 draft；旧的 sections innerHTML 参数已删除，传入会被参数校验拒绝。写出 HTML 文件，默认再经 headless Chrome 生成 PDF（format 为 html、pdf 或 both，默认 both）。返回写出的文件路径，以及告警或 PDF 失败原因（PDF 失败时 HTML 仍在）。
 
 ```json
 {
@@ -9515,7 +9515,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
           ]
         }
       ],
-      "description": "Controlled draft. Exactly one branch: SpecDraft when template is claims-spec (meta, claims, abstract, figureFiles, optional abstractFigure, and sections as an object of five JSON arrays of blocks), or a template draft for every other template (optional fields object, sections as a JSON array of blocks, rows, or grounds entries). List fields are JSON arrays. Submit each array itself. If validation reports that the draft matched 0 oneOf branches, remove any object wrapper whose key is item. Claims stay unnumbered. The drawing-description part lists one entry per figure, with no 图N为 prefix and no terminal punctuation. Tables are allowed only in embodiment. For a drawing-free invention pass empty figureFiles and drawingDescriptions arrays and omit abstractFigure. Unknown or missing slots still fail with the slot list."
+      "description": "Controlled draft. Exactly one branch: SpecDraft when template is claims-spec (meta, claims, abstract, figureFiles, optional abstractFigure, and sections as an object of five JSON arrays of blocks), or a template draft for every other template (optional fields object, sections as a JSON array of blocks, rows, or grounds entries). List fields are JSON arrays. Submit each array itself. If validation reports that the draft matched 0 oneOf branches, remove any object wrapper whose key is item. Claims stay unnumbered. The drawing-description part lists one entry per figure, with no 图N为 prefix and no terminal punctuation. Tables are allowed only in embodiment. For a drawing-free invention pass empty figureFiles and drawingDescriptions arrays and omit abstractFigure. figureFiles only validates the drawing-description count and abstract figure number; the files are not embedded in the rendered document. Unknown or missing slots still fail with the slot list."
     },
     "brand": {
       "type": "object",
@@ -9545,10 +9545,11 @@ render_patent_document 从内置 HTML 模板渲染专利交付物（权利要求
 - 逐字节比对每件申请文件的案卷主路径与交付版：不一致即报错——读者打开主路径必须看到本次交付版，旧版要先归档
 - 记录每件的 SHA-256 与 mtime，供交付报告引用
 - 给定渲染件时，核对渲染晚于全部输入件（文本与附图），交付时序倒挂即报错
-- 给定 requirements 时逐条核对：每条要求必须给出证据文件，缺证据或证据文件不存在即报错，并把核对表随结果返回（交付报告直接引用它，不要用「已按要求复核」这类概括句代替）
+- 给定 rendered 为 HTML 时，按 compliance_scope 做文书合规检查（章节编号、内部工作记录、证据与修改对照、空表），命中即计为违规；缺省 external-filing，内部记录模板传 internal-record
+- 给定 requirements 时逐条核对证据是否齐备：每条要求必须给出证据文件，缺证据或证据文件不存在即报错，并把证据清单随结果返回（只核对证据文件存在性，不判断证据在语义上是否满足要求；交付报告直接引用核对表，不要用「已按要求复核」这类概括句代替）
 - 相对路径按当前会话工作目录解析（与 read、write 相同）；绝对路径按原样读取。相对路径读不到时，违规项写明本次使用的会话目录
 
-用法：交付前调用。传 artifacts（role + canonical_path + delivered_path 一组或多组），有附图传 figures，有渲染件传 rendered，有用户或案卷要求时传 requirements（requirement 用指令原话 + evidence 文件路径）；返回 passed、manifest、requirements 核对表与 violations，未通过不得交付。
+用法：交付前调用。传 artifacts（role + canonical_path + delivered_path 一组或多组），有附图传 figures，有渲染件传 rendered（HTML 渲染件按 compliance_scope 检查文书合规，缺省 external-filing），有用户或案卷要求时传 requirements（requirement 用指令原话 + evidence 文件路径）；返回 passed、manifest、requirements 核对表与 violations，未通过不得交付。
 
 ```json
 {
@@ -9590,11 +9591,19 @@ render_patent_document 从内置 HTML 模板渲染专利交付物（权利要求
     },
     "rendered": {
       "type": "string",
-      "description": "本次交付的渲染件路径（可选；给定后核对渲染晚于全部输入件）"
+      "description": "本次交付的渲染件路径（可选；给定后核对渲染晚于全部输入件，HTML 渲染件另按合规范围检查文书合规）"
+    },
+    "compliance_scope": {
+      "type": "string",
+      "description": "rendered 为 HTML 时的文书合规检查范围：external-filing（缺省，禁止内部工作记录）；内部记录模板传 internal-record（只查章节编号与证据编号）",
+      "enum": [
+        "external-filing",
+        "internal-record"
+      ]
     },
     "requirements": {
       "type": "array",
-      "description": "本次交付必须交代的每条要求及其证据（可选）；给出后随结果返回逐条核对表",
+      "description": "本次交付必须交代的每条要求及其证据（可选）；给出后随结果返回逐条核对表（只核对证据文件存在性，不判断语义满足）",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -9605,7 +9614,7 @@ render_patent_document 从内置 HTML 模板渲染专利交付物（权利要求
           },
           "evidence": {
             "type": "array",
-            "description": "该要求的证据文件路径（工具结论、成品文件等）；留空即按未满足报错",
+            "description": "该要求的证据文件路径（工具结论、成品文件等）；留空即按证据不齐报错",
             "items": {
               "type": "string"
             }

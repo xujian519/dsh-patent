@@ -91,29 +91,30 @@ describe('applyParagraphNumbering', () => {
   })
 
   it('嵌套声明时外层已覆盖本区，内层不再单独编号', () => {
-    const { html, numbered, scopes } = applyParagraphNumbering(
+    const { html, numbered, scopes, declarations } = applyParagraphNumbering(
       '<body><section id="outer" data-paragraph-numbering="[0001]">'
       + '<div id="inner" data-paragraph-numbering="[1]"><p>甲</p></div>'
       + '</section></body>',
     )
     expect(scopes).toBe(1)
     expect(numbered).toBe(1)
+    expect(declarations).toBe(2)
     expect(html).toContain('<p>[0001] 甲</p>')
   })
 
   it('声明元素没有配对闭合标签时按未声明处理', () => {
     const source = '<section data-paragraph-numbering="[0001]"><p>甲</p>'
-    expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0 })
+    expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0, declarations: 1 })
   })
 
   it('未声明编号的 HTML 原样返回', () => {
     const source = '<body><section id="s"><p>甲</p></section></body>'
-    expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0 })
+    expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0, declarations: 0 })
   })
 
   it('形态无法解析时按未声明处理', () => {
     const source = wrap('<p>甲</p>', 'data-paragraph-numbering="段落"')
-    expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0 })
+    expect(applyParagraphNumbering(source)).toEqual({ html: source, numbered: 0, scopes: 0, declarations: 1 })
   })
 
   it('注释与 script/style 中的段落不参与编号，也不打断配对', () => {

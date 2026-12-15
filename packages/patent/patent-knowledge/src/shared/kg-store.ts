@@ -68,6 +68,8 @@ export class KgStore {
    * 内容原地更新仍需数据管道重建索引。
    */
   private readonly contentIndexComplete: boolean
+  /** 运行期 FTS 查询失败（索引被删或损坏）后置 true，后续查询直接降级 LIKE。 */
+  private ftsDegraded = false
 
   /**
    * @param dbPath - 知识图谱数据库路径。
@@ -122,7 +124,7 @@ export class KgStore {
    * @returns 生效的 FTS 模式。
    */
   ftsMode(): 'trigram' | 'unicode61' | 'none' {
-    if (this.stmtFtsSearch === null) return 'none'
+    if (this.stmtFtsSearch === null || this.ftsDegraded) return 'none'
     // unified schema（kg_nodes_fts）恒为 trigram。
     if (this.schema === 'unified') return 'trigram'
     return this.ftsTable === 'nodes_fts_trigram' ? 'trigram' : 'unicode61'
@@ -169,6 +171,21 @@ export class KgStore {
   }
 
   /**
+   * 运行一次 FTS 查询；运行期索引缺失或损坏时置降级标志并返回 null。
+   * @param run - 执行 FTS 语句并返回命中行。
+   * @returns 命中行；SQLite 报错时 null，调用方改走 LIKE。
+   */
+  private ftsQuery(run: () => FtsHit[]): FtsHit[] | null {
+    try {
+      return run()
+    } catch {
+      // FTS5 索引在打开后被删除或损坏时 SQLite 抛错：降级为 LIKE 并保持查询可用。
+      this.ftsDegraded = true
+      return null
+    }
+  }
+
+  /**
    * 按关键词搜索节点（FTS5 MATCH；短查询或缺失 FTS 时降级 LIKE）。
    * @param keyword 搜索关键词。
    * @param limit 返回数量上限（默认 10；小数截断、非有限值回退默认、下限 1）。
@@ -187,15 +204,19 @@ export class KgStore {
 
     let ids: string[]
     const ftsSearch = this.stmtFtsSearch
-    if (ftsSearch !== null && runes.length >= FTS_MIN_RUNES) {
-      const rows = ftsSearch.all(escapeFtsPhrase(trimmed), capped) as FtsHit[]
-      ids = rows.map(r => r.id)
-      // FTS 词级匹配未命中且无分隔符时降级 LIKE 子串：unicode61 下长句/短语常无完整 token，
-      // 子串匹配比 token 完全匹配宽松（如 "以说明书为依据" 作为 token 不存在时仍可命中正文）。
-      // 带分隔符短语的 LIKE（%创造性 三步法%）召回率趋近于零，跳过以避免无谓全表扫描。
-      // trigram 索引覆盖正文时整句 MATCH 已具备子串语义，未命中直接返回，跳过 66 ms 级全表扫描。
-      if (ids.length === 0 && !this.contentIndexComplete && !OR_SEPARATOR_RE.test(trimmed)) {
+    if (ftsSearch !== null && !this.ftsDegraded && runes.length >= FTS_MIN_RUNES) {
+      const rows = this.ftsQuery(() => ftsSearch.all(escapeFtsPhrase(trimmed), capped) as FtsHit[])
+      if (rows === null) {
         ids = this.likeSearch(trimmed, capped).map(row => row.id)
+      } else {
+        ids = rows.map(r => r.id)
+        // FTS 词级匹配未命中且无分隔符时降级 LIKE 子串：unicode61 下长句/短语常无完整 token，
+        // 子串匹配比 token 完全匹配宽松（如 "以说明书为依据" 作为 token 不存在时仍可命中正文）。
+        // 带分隔符短语的 LIKE（%创造性 三步法%）召回率趋近于零，跳过以避免无谓全表扫描。
+        // trigram 索引覆盖正文时整句 MATCH 已具备子串语义，未命中直接返回，跳过 66 ms 级全表扫描。
+        if (ids.length === 0 && !this.contentIndexComplete && !OR_SEPARATOR_RE.test(trimmed)) {
+          ids = this.likeSearch(trimmed, capped).map(row => row.id)
+        }
       }
     } else {
       ids = this.likeSearch(trimmed, capped).map(row => row.id)
@@ -266,7 +287,7 @@ export class KgStore {
     const chars = Array.from(trimmed)
     const hasSeparators = OR_SEPARATOR_RE.test(trimmed)
     /** trigram 整句语句；非 null 表示整句 MATCH 可替代整句 LIKE。 */
-    const trigramPhrase = this.contentIndexComplete ? this.stmtFtsPhraseOrdered : null
+    const trigramPhrase = this.contentIndexComplete && !this.ftsDegraded ? this.stmtFtsPhraseOrdered : null
 
     const ids = new Set<string>()
     const ftsTerms: string[] = []
@@ -275,7 +296,7 @@ export class KgStore {
     /** 词归入 FTS（≥3 字）或 LIKE（2 字）候选；1 字词丢弃。 */
     const collect = (term: string): void => {
       const runes = Array.from(term.trim())
-      if (this.stmtFtsSearch !== null && runes.length >= FTS_MIN_RUNES) ftsTerms.push(term.trim())
+      if (this.stmtFtsSearch !== null && !this.ftsDegraded && runes.length >= FTS_MIN_RUNES) ftsTerms.push(term.trim())
       else if (runes.length >= 2) likeTerms.push(term.trim())
     }
 
@@ -286,7 +307,12 @@ export class KgStore {
     } else {
       // 无分隔长词：trigram 用整句 MATCH（子串语义与 LIKE 一致），unicode61 用整体 LIKE。
       if (trigramPhrase !== null) {
-        for (const row of trigramPhrase.all(escapeFtsPhrase(trimmed), limit) as FtsHit[]) ids.add(row.id)
+        const rows = this.ftsQuery(() => trigramPhrase.all(escapeFtsPhrase(trimmed), limit) as FtsHit[])
+        if (rows === null) {
+          for (const row of this.likeSearch(trimmed, limit)) ids.add(row.id)
+        } else {
+          for (const row of rows) ids.add(row.id)
+        }
       } else {
         for (const row of this.likeSearch(trimmed, limit)) ids.add(row.id)
       }
@@ -304,8 +330,12 @@ export class KgStore {
       const ftsSearch = this.stmtFtsSearch
       /* v8 ignore next 2 -- collect() only fills ftsTerms when stmtFtsSearch is non-null */
       if (ftsSearch !== null) {
-        const rows = ftsSearch.all(match, limit) as FtsHit[]
-        for (const row of rows) ids.add(row.id)
+        const rows = this.ftsQuery(() => ftsSearch.all(match, limit) as FtsHit[])
+        if (rows === null) {
+          for (const row of this.likeSearchTerms(ftsTerms.slice(0, MAX_OR_TERMS), limit)) ids.add(row.id)
+        } else {
+          for (const row of rows) ids.add(row.id)
+        }
       }
     }
 

@@ -131,6 +131,15 @@ describe('templateResolver fallback edges', () => {
     expect(readTemplateManifest()).toBe(readTemplateManifest())
   })
 
+  it('freezes the cached manifest and its lists so callers cannot mutate shared state', () => {
+    const manifest = readTemplateManifest()
+    expect(Object.isFrozen(manifest)).toBe(true)
+    expect(Object.isFrozen(manifest.templates)).toBe(true)
+    expect(Object.isFrozen(manifest.internalRecords)).toBe(true)
+    expect(() => { Array.prototype.push.call(manifest.templates, 'oops') }).toThrow(TypeError)
+    expect(manifest.templates).not.toContain('oops')
+  })
+
   it('marks the internal records template and no other', () => {
     const manifest = readTemplateManifest()
     expect(manifest.internalRecords).toEqual(['invalidation-analysis'])

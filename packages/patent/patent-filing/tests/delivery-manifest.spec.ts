@@ -135,7 +135,7 @@ describe('parseFigureDeliveryManifest rejects', () => {
     ['invalid JSON', '{'],
     ['a non-object root', []],
     ['an unknown version', { ...manifest(), version: 3 }],
-    ['a version 2 record without figures', { version: 2, caseId: 'case-1', docxSha256: sha('f'), media: [], generatedBy: { tool: 'x', version: '1' } }],
+    ['a version 2 record without figures', { version: 2, caseId: 'case-1', docxSha256: sha('f'), media: [], generatedBy: { tool: 'build_patent_filing', version: '1' } }],
     ['a non-string caseId', { ...manifest(), caseId: 1 }],
     ['an empty caseId', { ...manifest(), caseId: '' }],
     ['a zero figure number', { ...manifest(), figureNumber: 0 }],
@@ -149,6 +149,8 @@ describe('parseFigureDeliveryManifest rejects', () => {
     ['a short artifact digest', { ...manifest(), artifactDigest: 'abc' }],
     ['a non-object generatedBy', { ...manifest(), generatedBy: null }],
     ['generatedBy without a version', { ...manifest(), generatedBy: {} }],
+    ['generatedBy without a tool', { ...manifest(), generatedBy: { version: '1' } }],
+    ['generatedBy with an unknown tool', { ...manifest(), generatedBy: { tool: 'other_tool', version: '1' } }],
   ]
 
   it.each(cases)('rejects %s', (_label, value) => {

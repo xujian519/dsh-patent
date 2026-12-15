@@ -61,10 +61,7 @@ describe('RuleOutputGate', () => {
     expect(result.text).toBe(clean)
   })
 
-  it('empty rule set → degrade to pass-through (load-failure semantics)', () => {
-    const gate = new RuleOutputGate({ rules: [] })
-    const result = gate.process('现有技术 CNXXXXXX 公开了一种方法。')
-    expect(result.needsApproval).toBe(false)
-    expect(result.text).toBe('现有技术 CNXXXXXX 公开了一种方法。')
+  it('empty rule set → constructor rejects instead of silently passing all output', () => {
+    expect(() => new RuleOutputGate({ rules: [] })).toThrow(/至少一条规则/)
   })
 })

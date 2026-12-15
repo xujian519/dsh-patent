@@ -185,7 +185,7 @@ describe('verifyDeliverable', () => {
     expect(out.requirements?.[0]).toEqual({
       requirement: '台账已核对',
       evidence: ['check.log'],
-      satisfied: true,
+      evidence_complete: true,
     })
   })
 
@@ -205,7 +205,7 @@ describe('verifyDeliverable', () => {
     }
     expect(out.violations[0]?.message).toContain('missing.md')
     expect(out.violations[0]?.message).toContain(resolve(sessionDir, 'missing.md'))
-    expect(out.requirements?.[0]?.satisfied).toBe(false)
+    expect(out.requirements?.[0]?.evidence_complete).toBe(false)
   })
 
   it('renders a violation without a suggestion', () => {
@@ -218,6 +218,43 @@ describe('verifyDeliverable', () => {
     expect(text).not.toContain('→')
     expect(text).not.toContain('## 交付清单')
   })
+
+  it('checks a rendered HTML document for internal working records by default', () => {
+    const dir = join(ROOT, 'compliance-html')
+    const canonical = write(join(dir, 'main/意见书.html'), '<html><body><h2>一、总体立场</h2></body></html>', 1_000)
+    const delivered = write(join(dir, 'batch/意见书.html'), '<html><body><h2>一、总体立场</h2></body></html>', 1_000)
+    const rendered = write(join(dir, 'out.html'), '<html><body><h2>待办清单</h2></body></html>', 2_000)
+    const out = verifyDeliverable({
+      artifacts: [{ role: '意见书', canonical_path: canonical, delivered_path: delivered }],
+      rendered,
+    })
+    expect(out.passed).toBe(false)
+    expect(out.violations.map(violation => violation.rule)).toEqual(['document_compliance'])
+    expect(out.violations[0]?.message).toContain('文书合规（internal-section）')
+    expect(out.violations[0]?.suggestion).toContain('修正草案或模板')
+  })
+
+  it('treats .htm rendered files as HTML for the compliance check', () => {
+    const dir = join(ROOT, 'compliance-htm')
+    const rendered = write(join(dir, 'out.HTM'), '<html><body><h2>一、总体立场</h2><p>成功概率分档：高。</p></body></html>', 2_000)
+    const out = verifyDeliverable({ artifacts: [], rendered })
+    expect(out.violations.map(violation => violation.rule)).toEqual(['no_artifacts', 'document_compliance'])
+    expect(out.violations[1]?.message).toContain('文书合规（internal-body）')
+  })
+
+  it('skips internal working-record rules for internal-record compliance scope', () => {
+    const dir = join(ROOT, 'compliance-internal')
+    const canonical = write(join(dir, 'main/分析.html'), '<html><body><h2>待办清单</h2></body></html>', 1_000)
+    const delivered = write(join(dir, 'batch/分析.html'), '<html><body><h2>待办清单</h2></body></html>', 1_000)
+    const rendered = write(join(dir, 'note.html'), '<html><body><h2>待办清单</h2><p>成功概率分档：高。</p></body></html>', 2_000)
+    const out = verifyDeliverable({
+      artifacts: [{ role: '分析', canonical_path: canonical, delivered_path: delivered }],
+      rendered,
+      compliance_scope: 'internal-record',
+    })
+    expect(out.passed).toBe(true)
+    expect(out.violations).toEqual([])
+  })
 })
 
 describe('createVerifyDeliverableTool', () => {
@@ -229,6 +266,7 @@ describe('createVerifyDeliverableTool', () => {
     expect(parameters.properties).toHaveProperty('artifacts')
     expect(parameters.properties).toHaveProperty('figures')
     expect(parameters.properties).toHaveProperty('rendered')
+    expect(parameters.properties).toHaveProperty('compliance_scope')
     expect(typeof tool.output.render).toBe('function')
     expect(typeof tool.execute).toBe('function')
   })
@@ -338,18 +376,18 @@ describe('verify_deliverable 用户要求逐条核对表', () => {
       })
       expect(value.passed).toBe(true)
       expect(value.requirements).toEqual([
-        { requirement: '权利要求不超过 10 项', evidence: [join(dir, 'check.log')], satisfied: true },
+        { requirement: '权利要求不超过 10 项', evidence: [join(dir, 'check.log')], evidence_complete: true },
       ])
       const rendered = renderDeliverableResult(value)
       expect(rendered).toContain('## 用户要求逐条核对')
-      expect(rendered).toContain('- [满足] 权利要求不超过 10 项 → 证据：')
+      expect(rendered).toContain('- [证据齐备] 权利要求不超过 10 项 → 证据：')
       expect(rendered).toContain('[证据]')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('没有证据的要求报错并按未满足处理', () => {
+  it('没有证据的要求报错并按证据不齐处理', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-deliv-req-'))
     try {
       writeFileSync(join(dir, 'claims.md'), '权利要求书')
@@ -359,8 +397,9 @@ describe('verify_deliverable 用户要求逐条核对表', () => {
       })
       expect(value.passed).toBe(false)
       expect(value.violations.map(v => v.rule)).toContain('requirement_without_evidence')
-      expect(value.requirements?.[0]?.satisfied).toBe(false)
+      expect(value.requirements?.[0]?.evidence_complete).toBe(false)
       expect(renderDeliverableResult(value)).toContain('（无证据）')
+      expect(renderDeliverableResult(value)).toContain('- [证据不齐]')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -380,7 +419,7 @@ describe('verify_deliverable 用户要求逐条核对表', () => {
         ],
       })
       expect(value.violations.map(v => v.rule)).toContain('requirement_evidence_missing')
-      expect(value.requirements?.map(row => row.satisfied)).toEqual([false, true, true])
+      expect(value.requirements?.map(row => row.evidence_complete)).toEqual([false, true, true])
       expect(value.manifest.filter(record => record.role === '证据')).toHaveLength(1)
     } finally {
       rmSync(dir, { recursive: true, force: true })

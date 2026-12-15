@@ -551,6 +551,21 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async readBytes( workspaceFileScope: WorkspaceFileScope, path: string, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>
 
 /**
+ * Replace one existing regular file's complete bytes when its current version
+ * matches the caller's expected version. Only a live Session may write, and
+ * its sandbox policy is resolved again for each call. Gateway request
+ * arguments are JSON-only, so bytes arrive as canonical base64 and are
+ * decoded after Session authorization and before the filesystem is touched.
+ * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+ * @param dataBase64 - canonical base64 encoding of the exact bytes to store.
+ * @param expectedVersion - opaque version token the file must still carry.
+ * @param signal - caller cancellation.
+ * @returns the file's absolute path, new opaque version, and written byte length.
+ */
+@Remote('writeBytes') async writeBytes( workspaceFileScope: WorkspaceFileScope, path: string, dataBase64: string, expectedVersion: string, signal: AbortSignal, ): Promise<WorkspaceFileWriteResult>
+
+/**
  * Report one regular file's identity, version, and size without its content.
  * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
  * @param path - absolute path or path relative to the workspace root; files outside it are allowed.

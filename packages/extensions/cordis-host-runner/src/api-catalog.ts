@@ -6976,6 +6976,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'native bytes with the file\'s version and size at the preceding stat, byte offset, and EOF marker.',
       },
       {
+        signature: '@Remote(\'writeBytes\') async writeBytes( workspaceFileScope: WorkspaceFileScope, path: string, dataBase64: string, expectedVersion: string, signal: AbortSignal, ): Promise<WorkspaceFileWriteResult>',
+        description: 'Replace one existing regular file\'s complete bytes when its current version matches the caller\'s expected version. Only a live Session may write, and its sandbox policy is resolved again for each call. Gateway request arguments are JSON-only, so bytes arrive as canonical base64 and are decoded after Session authorization and before the filesystem is touched.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute path or path relative to the workspace root; files outside it are allowed.' }, { name: 'dataBase64', description: 'canonical base64 encoding of the exact bytes to store.' }, { name: 'expectedVersion', description: 'opaque version token the file must still carry.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the file\'s absolute path, new opaque version, and written byte length.',
+      },
+      {
         signature: '@Remote async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat>',
         description: 'Report one regular file\'s identity, version, and size without its content.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute path or path relative to the workspace root; files outside it are allowed.' }, { name: 'signal', description: 'caller cancellation.' }],
@@ -15697,6 +15703,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileWatchFrame',
     declaration: 'export type WorkspaceFileWatchFrame = {\n    readonly kind: \'ready\';\n} | {\n    readonly kind: \'change\';\n    readonly change: WorkspaceFileChange;\n};',
+  },
+  {
+    name: 'WorkspaceFileWriteResult',
+    declaration: 'export interface WorkspaceFileWriteResult extends WorkspaceFileStat {\n    readonly bytes: number;\n}',
   },
   {
     name: 'WorkspaceFollowFrame',

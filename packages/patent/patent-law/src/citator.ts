@@ -13,8 +13,8 @@
  */
 
 import { articleCitationFocus } from '@deepseek-ai/dsh-patent-core'
-import { findArticle, findSection } from './baseline.ts'
-import { isSuccessorTranscribed, resolveGuidelineView, staleSectionFor } from './guideline-view.ts'
+import { findArticle } from './baseline.ts'
+import { lookUpGuidelineSection, resolveGuidelineView } from './guideline-view.ts'
 import { parseLawReference } from './reference.ts'
 import { queryArticleLineage } from './lineage.ts'
 import type {
@@ -245,12 +245,11 @@ function decideSectionValidity(
       reason: `索引中没有《专利审查指南》${query.revision} 的节正文，无法按该版本核验`,
     }
   }
-  const entry = findSection(view, reference.path)
+  const { entry, stale, untranscribedReason } = lookUpGuidelineSection(baseline, view, reference.path)
 
   // A section covered by staleSections is an old path: the current revision
   // renumbered or deleted it, so its 2023 text cannot be verified against the
   // current numbering.
-  const stale = staleSectionFor(view, reference.path)
   if (stale !== undefined) {
     return {
       reference,
@@ -264,11 +263,11 @@ function decideSectionValidity(
 
   // A declared successor without transcribed changes leaves the scope of the
   // revision unknown; fail closed instead of treating every section as current.
-  if (view.supersededBy !== null && !isSuccessorTranscribed(baseline)) {
+  if (untranscribedReason !== null) {
     return {
       reference,
       state: 'unverified',
-      reason: `《专利审查指南》已声明被${view.supersededBy}取代，但索引没有该版本的节修订记录，无法判断哪些节未修改`,
+      reason: untranscribedReason,
       ...(entry !== undefined ? { entry } : {}),
       ...historyRecord(baseline),
     }

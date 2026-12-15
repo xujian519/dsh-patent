@@ -96,7 +96,9 @@ describe('authority closeout', () => {
 })
 
 describe('authority closeout gate CLI', () => {
+  // The CLI repeats the corpus check in a child process; the four-partition coverage lane measured
+  // over 120 s on the slower hosted CPU, so the outer budget covers that cost with headroom.
   it('passes on the packaged tree and fails without inputs', () => {
     expectGateCli(join(import.meta.dirname, 'verify-patent-authority-closeout.ts'), { rootPrefix: 'dsh-closeout-', stderr: 'ENOENT' })
-  }, 120_000)
+  }, 420_000)
 })

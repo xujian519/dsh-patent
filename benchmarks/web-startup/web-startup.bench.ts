@@ -15,13 +15,14 @@ const WORKER = join(import.meta.dirname, '..', '.dsh-build', 'web-startup', 'web
 const SAMPLES = 5
 const WORKER_TIMEOUT_MS = 180_000
 /**
- * Startup time the records add on the Blacksmith 4-vCPU CI runner, each a difference of medians: the lowest of three
- * runs with deep checkpoint validation and indented documents (`before`), and the highest of two runs with the
- * row-only validation and compact documents that replaced them (`after`).
+ * Startup time the records add on CI runners, each a difference of medians: the highest before-fix
+ * calibration run with deep checkpoint validation and indented documents (`before`, 3,149 ms; the three
+ * calibration runs measured 2,255–3,149 ms), and the highest after-fix run on standard GitHub-hosted
+ * `ubuntu-latest` runners (`after`, 1,962 ms; the Blacksmith 4-vCPU calibration runner measured 914–1,181 ms).
  */
-const RECORDED_CI_MS = { before: 2_255, after: 1_181 } as const
-/** CI expectation, rounded above the recorded value after the fix, before variance headroom. */
-const EXPECTED_CI_MS = 1_300
+const RECORDED_CI_MS = { before: 3_149, after: 1_962 } as const
+/** CI expectation, rounded above the slowest measured after-fix value, before variance headroom. */
+const EXPECTED_CI_MS = 2_000
 const BUDGET_MS = Math.ceil(EXPECTED_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
 /**
  * The launched process reads documents that seeding has just written, so they come from the page cache; reading and

@@ -105,6 +105,27 @@ describe('mapPatentData', () => {
     expect(mapped.classifications).toEqual(['H04L9/40'])
   })
 
+  it('drops malformed citation entries instead of asserting them as Citation', () => {
+    const data = makePatentData()
+    data.backward_cite_no_family = JSON.stringify([
+      null,
+      'CN123',
+      [],
+      { patent_number: 'CN000', priority_date: '2020-01-01' },
+      { patent_number: 'CN001', priority_date: null, pub_date: '2020-01-01' },
+      { patent_number: 42, priority_date: '2020-01-01', pub_date: '2021-01-01' },
+      { patent_number: 'US10123456B2', priority_date: '2010-05-05', pub_date: '2012-01-01' },
+    ])
+    data.forward_cite_no_family = JSON.stringify([
+      { patent_number: 'US11563056B2', priority_date: '2023-01-01', pub_date: 2023 },
+    ])
+    const mapped = mapPatentData(data, 'US11452699B2', 'url')
+    expect(mapped.backwardCites).toEqual([
+      { patent_number: 'US10123456B2', priority_date: '2010-05-05', pub_date: '2012-01-01' },
+    ])
+    expect(mapped.forwardCites).toEqual([])
+  })
+
   it('uses explicit patent/url params and tolerates extra keys', () => {
     const data = makePatentData()
     const withExtras = data as PatentData & { url?: string; patent?: string }

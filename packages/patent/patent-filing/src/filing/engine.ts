@@ -265,6 +265,7 @@ function missingModuleHint(stderr: string, pythonPath: string): string {
  * @param options - 引擎依赖与覆盖。
  * @param script - 引擎脚本绝对路径（也是诊断里的脚本名）。
  * @param args - 传给脚本的参数。
+ * @param cwd - 子进程工作目录。
  * @param signal - 调用方取消信号。
  * @returns 解析后的 JSON 值（无论退出码）。
  * @throws PatentFilingError 本机没有可用解释器，或标准输出不是 JSON 时。
@@ -273,6 +274,7 @@ async function runEngine(
   options: EngineInvocation,
   script: string,
   args: readonly string[],
+  cwd: string,
   signal: AbortSignal,
 ): Promise<JsonValue> {
   // 已取消的调用不起进程：provider 对已中止的信号会同步抛错，那条错误既不是本包的领域
@@ -287,7 +289,7 @@ async function runEngine(
   try {
     const handle = options.subprocess.spawn({
       argv: [pythonPath, script, ...args],
-      cwd: process.cwd(),
+      cwd,
       stdio: {
         stdin: 'ignore',
         stdout: { maxBytes: MAX_OUTPUT_BYTES },
@@ -430,15 +432,13 @@ function parseVerifyInfo(value: JsonValue): FilingVerifyResult['info'] {
     figures: num(source, 'figures', 'info'),
     layout,
   }
-  const template = source.template
-  if (template === null || template === undefined) return base
-  const node = obj(template, 'info.template')
+  const templateNode = obj(source.template ?? null, 'info.template')
   return {
     ...base,
     template: {
-      sections: num(node, 'sections', 'info.template'),
-      sizes_pt: numbers(node.sizes_pt ?? null, 'info.template.sizes_pt'),
-      line_spacings: numbers(node.line_spacings ?? null, 'info.template.line_spacings'),
+      sections: num(templateNode, 'sections', 'info.template'),
+      sizes_pt: numbers(templateNode.sizes_pt ?? null, 'info.template.sizes_pt'),
+      line_spacings: numbers(templateNode.line_spacings ?? null, 'info.template.line_spacings'),
     },
   }
 }
@@ -498,7 +498,7 @@ export async function buildFiling(
       '--content', contentPath,
       '--template', options.templatePath,
       '--out', docxPath,
-    ], signal), 'build 报告')
+    ], cwd, signal), 'build 报告')
     // 给出验收引用时，写盘后重新打开实际 DOCX：引擎报告的是“打算写什么”，这里核对
     // “盘上实际有什么”，并把结果固化成交付记录供最终核验重读。
     const delivery = input.acceptanceRef === undefined
@@ -587,7 +587,7 @@ export async function buildFiling(
     // 只有引擎读得出，等模型记得再调 verify_patent_filing 就会漏出。
     let verification: FilingVerifyResult
     try {
-      verification = await verifyFiling({ docxPath }, options, signal)
+      verification = await verifyFiling({ docxPath }, options, signal, cwd)
     } catch (error) {
       // 成品已落盘；验收无法完成时调用方必须知道盘上有这份文件，否则会当成没写成。
       const reason = error instanceof Error ? error.message : String(error)
@@ -698,7 +698,7 @@ async function prepareFigures(
   argv.push('--out-dir', outDir, '--scale', String(options.figureScale))
   if (options.chromePath !== undefined) argv.push('--chrome', options.chromePath)
   const report = obj(
-    await runEngine(options, join(getEngineDir(), 'render_figures.py'), argv, signal),
+    await runEngine(options, join(getEngineDir(), 'render_figures.py'), argv, cwd, signal),
     'render_figures 报告',
   )
   const written = report.figures
@@ -815,6 +815,7 @@ async function deliveryFigureNumbers(docxPath: string): Promise<(number | undefi
  * 逐图核验交付路径并合并结论。
  * @param input - 验收输入。
  * @param options - 引擎设置与门禁。
+ * @param cwd - 解析相对路径所用的基准目录。
  * @param signal - 调用方取消信号。
  * @returns 合并后的三态结论与逐条问题。
  * @throws PatentFilingError 门禁为 `error` 且任一图存在阻断问题时。
@@ -822,6 +823,7 @@ async function deliveryFigureNumbers(docxPath: string): Promise<(number | undefi
 async function verifyFigureDeliveries(
   input: VerifyFilingInput,
   options: VerifyEngineOptions,
+  cwd: string,
   signal: AbortSignal,
 ): Promise<FigureDeliveryVerification> {
   const numbers = input.figureNumber === undefined
@@ -837,7 +839,7 @@ async function verifyFigureDeliveries(
         ...(refs[index] === undefined ? {} : { expectedDeliveryRef: refs[index] }),
         ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
         ...(figureNumber === undefined ? {} : { figureNumber }),
-        cwd: process.cwd(),
+        cwd,
         ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
         gate: options.figureEvidenceGate ?? 'error',
         ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
@@ -900,14 +902,14 @@ export async function verifyFiling(
     '--spec', options.specPath,
     '--docx', docxPath,
     '--template', options.templatePath,
-  ], signal), 'verify 报告')
+  ], cwd, signal), 'verify 报告')
   const errors = report.errors
   if (!Array.isArray(errors) || errors.some(entry => typeof entry !== 'string')) {
     throw new PatentFilingError('verify 报告的 errors 不是字符串数组')
   }
   const figureDelivery = input.acceptanceRef === undefined
     ? undefined
-    : await verifyFigureDeliveries(input, options, signal)
+    : await verifyFigureDeliveries(input, options, cwd, signal)
   return {
     passed: report.passed === true,
     errors: errors as string[],

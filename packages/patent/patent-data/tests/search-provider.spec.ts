@@ -5,6 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { createNuoSearchProvider } from '@deepseek-ai/dsh-patent-data'
 import type { PatentSearchResult } from '@deepseek-ai/nuo-patent'
 
+const searchPatentsMock = vi.hoisted(() => vi.fn<(query: string, options?: unknown) => Promise<PatentSearchResult>>())
+
+vi.mock('@deepseek-ai/nuo-patent', () => ({ searchPatents: searchPatentsMock }))
+
 describe('createNuoSearchProvider', () => {
   it('maps source hits to the stage vocabulary, falling back to the patent number', async () => {
     const search = vi.fn(async (): Promise<PatentSearchResult> => ({
@@ -80,5 +84,39 @@ describe('createNuoSearchProvider', () => {
     })
     const provider = createNuoSearchProvider({ search })
     await expect(provider.search!('thermal')).rejects.toThrow('timeout')
+  })
+
+  it('shares the default LRU cache across provider instances', async () => {
+    searchPatentsMock.mockResolvedValue({
+      query: 'shared cache query',
+      total: 1,
+      hits: [
+        {
+          patent: 'CN115690481A',
+          title: 'Shared cache hit',
+          assignee: '',
+          publication_date: '',
+          priority_date: '',
+          abstract: 'A cooling structure.',
+          url: 'https://patents.google.com/patent/CN115690481A',
+        },
+      ],
+      warnings: [],
+    })
+
+    const first = createNuoSearchProvider()
+    const second = createNuoSearchProvider()
+    const firstHits = await first.search!('shared cache query', { maxResults: 2 })
+    const secondHits = await second.search!('shared cache query', { maxResults: 2 })
+
+    expect(searchPatentsMock).toHaveBeenCalledTimes(1)
+    expect(secondHits).toEqual(firstHits)
+    expect(firstHits).toEqual([
+      {
+        title: 'Shared cache hit',
+        snippet: 'A cooling structure.',
+        url: 'https://patents.google.com/patent/CN115690481A',
+      },
+    ])
   })
 })

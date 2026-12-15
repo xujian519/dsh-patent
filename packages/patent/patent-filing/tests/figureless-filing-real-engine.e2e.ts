@@ -160,6 +160,7 @@ describe.skipIf(pythonPath === undefined)('real figureless filing end to end (ne
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
       timeoutMs: 60_000,
+      resolveCwd: async () => work,
     })
     const checked = await verify.execute(
       { docx: result.docxPath },
@@ -221,6 +222,7 @@ describe.skipIf(pythonPath === undefined)('real figureless filing end to end (ne
       specPath: defaultSpecPath(),
       templatePath: defaultTemplatePath(),
       timeoutMs: 60_000,
+      resolveCwd: async () => work,
     })
     const checked = await verify.execute(
       { docx: broken },

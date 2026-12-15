@@ -318,6 +318,36 @@ describe('buildFiling', () => {
     }
   })
 
+  it('spawns every engine stage in the supplied cwd', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-buildcwd-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>')
+    const outDir = join(work, 'out')
+    mkdirSync(outDir)
+    const { spawner, calls } = answering({
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: [join(work, 'figures', 'out.png')] }),
+      'build.py': buildReport(),
+    })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [svg] }, outputName: 'cwd', outputDir: outDir },
+        buildOptions(spawner),
+        work,
+        new AbortController().signal,
+      )
+      expect(result.docxPath).toBe(join(outDir, 'cwd.docx'))
+      expect(calls.map(spec => argvOf(spec)[1])).toEqual([
+        join(getEngineDir(), 'render_figures.py'),
+        join(getEngineDir(), 'build.py'),
+        join(getEngineDir(), 'verify.py'),
+      ])
+      expect(calls.every(spec => spec.cwd === work)).toBe(true)
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
   it('reports a missing figure source before reaching the engine', async () => {
     const { spawner, calls } = answering({ 'build.py': buildReport() })
     const input = { content: { ...CONTENT, figures: ['/nope/missing.png'] }, outputName: 'x', outputDir: '/tmp' }
@@ -416,7 +446,30 @@ describe('verifyFiling', () => {
     }
   })
 
-  it('keeps failed assertions as a domain result and omits a missing template summary', async () => {
+  it('keeps failed assertions as a domain result', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-verify-'))
+    const docx = join(work, 'a.docx')
+    writeFileSync(docx, 'x')
+    const { spawner } = answering({ 'verify.py': verifyReport({ passed: false, errors: ['分节数 4 ≠ 期望 5'] }) })
+    const options: VerifyEngineOptions = {
+      subprocess: spawner,
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
+      timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+    }
+    try {
+      const result = await verifyFiling({ docxPath: docx }, options, new AbortController().signal)
+      expect(result.passed).toBe(false)
+      expect(result.errors).toEqual(['分节数 4 ≠ 期望 5'])
+      expect(result.info.template).toEqual({ sections: 5, sizes_pt: [12], line_spacings: [1.5] })
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a verify report without a template summary', async () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-filing-verify-'))
     const docx = join(work, 'a.docx')
     writeFileSync(docx, 'x')
@@ -432,10 +485,31 @@ describe('verifyFiling', () => {
       timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     }
     try {
-      const result = await verifyFiling({ docxPath: docx }, options, new AbortController().signal)
-      expect(result.passed).toBe(false)
-      expect(result.errors).toEqual(['分节数 4 ≠ 期望 5'])
-      expect(result.info.template).toBeUndefined()
+      await expect(verifyFiling({ docxPath: docx }, options, new AbortController().signal))
+        .rejects.toThrow(/info\.template 不是 JSON 对象/)
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves relative paths and spawns the engine in the supplied cwd', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-verifycwd-'))
+    writeFileSync(join(work, 'a.docx'), 'x')
+    const { spawner, calls } = answering({ 'verify.py': verifyReport() })
+    const options: VerifyEngineOptions = {
+      subprocess: spawner,
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      figureEvidenceGate: 'warning',
+      timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+    }
+    try {
+      const result = await verifyFiling({ docxPath: 'a.docx' }, options, new AbortController().signal, work)
+      expect(result.docxPath).toBe(join(work, 'a.docx'))
+      expect(calls[0]?.cwd).toBe(work)
+      const argv = argvOf(calls[0] as SubprocessSpawnSpec)
+      expect(argv[argv.indexOf('--docx') + 1]).toBe(join(work, 'a.docx'))
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -522,7 +596,7 @@ describe('engine output parsing', () => {
 
   it('rejects a verify report missing any declared info field', async () => {
     const stub = docxStub()
-    const fields = ['sections', 'headers', 'paragraphs', 'claims', 'numbering', 'tables', 'figures', 'layout']
+    const fields = ['sections', 'headers', 'paragraphs', 'claims', 'numbering', 'tables', 'figures', 'layout', 'template']
     try {
       for (const field of fields) {
         const info = (JSON.parse(verifyReport()) as { info: Record<string, unknown> }).info
@@ -549,6 +623,9 @@ describe('engine output parsing', () => {
     const layout = brokenLayout.layout as Record<string, Record<string, unknown>>
     layout.abstract = { paragraphs: 1 }
     cases.push(brokenLayout)
+    cases.push({ ...base(), template: null })
+    cases.push({ ...base(), template: [] })
+    cases.push({ ...base(), template: { sections: 'nope', sizes_pt: [12], line_spacings: [1.5] } })
     cases.push({ ...base(), template: { sections: 5, sizes_pt: 'nope', line_spacings: [1.5] } })
     cases.push({ ...base(), template: { sections: 5, sizes_pt: [1], line_spacings: ['nope'] } })
     try {

@@ -9,14 +9,13 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 import {
-  CNIPR_TASK_SPACE,
   CniprChannel,
   CniprChannelError,
   EgoBrowserSession,
-  buildCniprLegalScript,
-  readCniprLegalPayload,
 } from '@deepseek-ai/dsh-patent-data'
 import type { EgoSpawnResult, EgoSpawnRunner, EgoSpawnSpec } from '@deepseek-ai/dsh-patent-data'
+import { CNIPR_TASK_SPACE, buildCniprLegalScript } from '../src/cnipr-script.ts'
+import { readCniprLegalPayload } from '../src/cnipr-receipt.ts'
 
 /** Opt-in switch for driving the live site. */
 const LIVE_ENV = 'DSH_CNIPR_LIVE'

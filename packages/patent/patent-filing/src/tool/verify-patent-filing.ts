@@ -3,6 +3,7 @@
  * @module @deepseek-ai/dsh-patent-filing/tool/verify-patent-filing
  */
 
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'
@@ -122,8 +123,14 @@ export function createVerifyPatentFilingTool(options: VerifyPatentFilingToolOpti
         )
       }
       const cwd = await callCwd(options, exec)
+      const docxPath = resolveConfinedPath(
+        args.docx,
+        cwd,
+        '待验收文件',
+        message => new PatentFilingError(message, 'invalid_tool_input'),
+      )
       return verifyFiling({
-        docxPath: args.docx,
+        docxPath,
         ...(args.acceptance_ref === undefined ? {} : { acceptanceRef: args.acceptance_ref }),
         ...(args.figure_delivery_ref === undefined ? {} : { figureDeliveryRef: args.figure_delivery_ref }),
         ...(args.figure_delivery_refs === undefined ? {} : { figureDeliveryRefs: args.figure_delivery_refs }),

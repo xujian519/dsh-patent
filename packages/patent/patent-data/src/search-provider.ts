@@ -10,16 +10,22 @@ import type { CreateNuoSearchProviderOptions } from './types.ts'
 import { cachedSearchPatents } from './patent-cache.ts'
 
 /**
+ * Default search implementation shared by every provider built in this process:
+ * the cache lives here, so separate provider instances reuse recent results
+ * instead of each starting with an empty map.
+ */
+const defaultSearch = cachedSearchPatents(searchPatentsImpl)
+
+/**
  * Build a nuo-backed search provider. `options.search` injects the underlying
- * search function (default: the LRU-cached nuo `searchPatents`); the returned
- * `search` maps source hits to the { title, snippet, url, publicationDate }
- * stage vocabulary.
+ * search function (default: the process-wide LRU-cached nuo `searchPatents`);
+ * the returned `search` maps source hits to the { title, snippet, url,
+ * publicationDate } stage vocabulary.
  * @param options - optional search-function injection.
  * @returns the StageProvider whose search drives the workflow search stage.
  */
 export function createNuoSearchProvider(options?: CreateNuoSearchProviderOptions): StageProvider {
-  const cached = cachedSearchPatents(searchPatentsImpl)
-  const search = options?.search ?? (async (query, opts) => (await cached(query, opts)).value)
+  const search = options?.search ?? (async (query, opts) => (await defaultSearch(query, opts)).value)
   return {
     search: async (query, opts) => {
       const result = await search(query, { limit: opts?.maxResults ?? 5 })

@@ -452,8 +452,9 @@ describe('patent-filing verification through the tool runtime', () => {
       signal: new AbortController().signal,
       callId: ToolCallId('patent-filing-verify'),
       name: 'verify_patent_filing',
-      // 引擎是替身，验收只检查文件存在；用本场景已写入的桩文件。
+      // 引擎是替身，验收只检查文件存在；用本场景已写入的桩文件。验收工具按会话工作目录限定 docx。
       arguments: { docx: join(outDir ?? '', 'fig1.png') },
+      agent: { session: { header: { cwd: outDir ?? '' } } } as never,
     })
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')

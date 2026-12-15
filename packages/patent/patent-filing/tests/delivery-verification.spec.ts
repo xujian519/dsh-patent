@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import {
   FigureCapabilityError,
+  approvalCaseId,
   artifactRef as drawingArtifactRef,
   sha256Hex,
   type AcceptanceArtifactResult,
@@ -26,6 +27,7 @@ import {
 import type { FigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
 import { verifyFigureDelivery } from '../src/filing/delivery-verification.ts'
 import type { FigureDeliveryVerificationInput } from '../src/filing/delivery-verification.ts'
+import { deliveryExpectation } from '../src/filing/figure-evidence.ts'
 
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
@@ -114,7 +116,21 @@ function providers(overrides: {
       } satisfies FigureVerificationResult)),
     },
     approvals: overrides.approvals ?? {
-      verify: () => Promise.resolve({ receiptRef: `figure_review@${sha('receipt')}`, issuer: 'host', decision: 'approved' as const }),
+      verify: (request) => {
+        const expected = deliveryExpectation(artifact())
+        const matches = request.caseDir === '/abs/case-1'
+          && request.receiptRef === `figure_review@${sha('receipt')}`
+          && request.caseId === 'case-1'
+          && expected.scope === 'figure-delivery'
+          && request.expected.scope === 'figure-delivery'
+          && request.expected.artifactDigest === expected.artifactDigest
+          && request.expected.semanticDigest === expected.semanticDigest
+          && request.expected.deliveredSvgSha256 === expected.deliveredSvgSha256
+        if (!matches) {
+          return Promise.reject(new FigureCapabilityError('approval-rejected', '审批请求与当前 artifact 不匹配'))
+        }
+        return Promise.resolve({ receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' as const })
+      },
     },
   }
 }
@@ -248,6 +264,57 @@ describe('verifyFigureDelivery', () => {
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
+  })
+
+  it('passes the resolved case, receipt, and delivery expectation to approvals', async () => {
+    const requests: Parameters<FigureCapabilityProviders['approvals']['verify']>[0][] = []
+    const value = await setup({
+      input: {
+        figureCapabilities: () => providers({
+          approvals: {
+            verify: (request) => {
+              requests.push(request)
+              return Promise.resolve({
+                receiptRef: request.receiptRef,
+                issuer: 'host',
+                decision: 'approved' as const,
+              })
+            },
+          },
+        }),
+      },
+    })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('verified')
+      expect(requests).toEqual([{
+        caseDir: '/abs/case-1',
+        receiptRef: `figure_review@${sha('receipt')}`,
+        caseId: 'case-1',
+        expected: {
+          scope: 'figure-delivery',
+          artifactDigest: artifact().digests.artifactDigest,
+          semanticDigest: sha('semantic'),
+          deliveredSvgSha256: sha('svg'),
+        },
+      }])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an approval request whose expectation drifts from the artifact', async () => {
+    await expect(providers().approvals.verify({
+      caseDir: '/abs/case-1',
+      receiptRef: `figure_review@${sha('receipt')}`,
+      caseId: approvalCaseId('case-1'),
+      expected: {
+        scope: 'figure-delivery',
+        artifactDigest: sha('other'),
+        semanticDigest: sha('semantic'),
+        deliveredSvgSha256: sha('svg'),
+      },
+    })).rejects.toMatchObject({ code: 'approval-rejected' })
   })
 
   it('records recomputation issues and reports not assessed under the warning gate', async () => {

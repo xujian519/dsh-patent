@@ -194,17 +194,17 @@
 | S3-010 | patent-document | `paragraphNumbering.ts:167-194,50-54` | 声明了编号却零编号时静默；`numbered/scopes` 被管线丢弃 | fixed（W4-5b：返回 `declarations`，声明编号却零编号时渲染告警；见 `reports/patent-quality-w4-5b-recheck.md`） |
 | S3-011 | patent-document | `templateResolver.ts:48-62` | 模块级 manifest 缓存以可变引用返回，调用方可污染白名单 | fixed（W4-5b：manifest 缓存对象与数组 `Object.freeze` 只读；见 `reports/patent-quality-w4-5b-recheck.md`） |
 | S3-012 | patent-document | `types.ts:45-55；tool/render-patent-document.ts:36` | claims-spec 的 `figureFiles` 不嵌入渲染件，工具描述未说明 | fixed（W4-5b：JSDoc、工具描述、README 与工具目录说明 figureFiles 不嵌入渲染件；见 `reports/patent-quality-w4-5b-recheck.md`） |
-| S4-007 | patent-filing | `docx-media.ts:48-57；verify-patent-filing.ts:81-85,115` | `unzipSync` 无条目数/单条/总解压上限；docx 路径不受 cwd 约束 | open |
-| S4-008 | patent-filing | `patsnap-channel.ts:239-245` | 响应体无大小上限，直接 `response.json()` | open |
-| S4-009 | patent-filing | `figure-evidence.ts:170-174` | `warnings` 过滤掉全部 `not-assessed`，与门禁语义相反 | open |
-| S4-010 | patent-filing | `search-provider.ts:20-22；wiring.ts:535-536` | 搜索缓存随每次 provider 构建重建，跨 run 永不命中 | open |
-| S4-011 | patent-filing | `engine.ts:278,795 vs :448-451` | 子进程 cwd 与输出/验收 cwd 两个来源，当前恰好相同 | open |
-| S4-012 | patent-data | `patent-data/src/index.ts:56-89` | 入口导出 25 个无生产消费者的 CNIPR 符号 | open |
-| S4-013 | patent-data | `mapper.ts:16-24,47-54` | 外部 JSON 数组直接断言为 `Citation[]`，不校验元素 | open |
-| S4-014 | patent-filing | `delivery-manifest.ts:112-114` | 交付记录非原子覆盖写；core 已有 `atomicWriteJson` 未复用 | open |
-| S4-015 | patent-filing | `engine.ts:483-486；README:83` | 读回核对与交付记录只在给了 `acceptance_ref` 时执行，README 无条件描述 | open |
-| S4-016 | patent-filing | `cnipr-script.ts:69-78,296-298；index.ts:318-327` | budgets 经 overrides 透传时无校验，以 `${}` 插值进脚本体（同文件其余处用 `JSON.stringify`） | open |
-| S4-017 | patent-filing | `engine.ts:394,413-423` | `info.layout` 必需而 `info.template` 可选，同一报告字段严格度不一致 | open |
+| S4-007 | patent-filing | `docx-media.ts:48-57；verify-patent-filing.ts:81-85,115` | `unzipSync` 无条目数/单条/总解压上限；docx 路径不受 cwd 约束 | fixed（W4-6a：解压上限由 W4-5b T1-4 已加，本批在 verify_patent_filing 工具用 `resolveConfinedPath` 约束 docx 到工作目录；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-008 | patent-filing | `patsnap-channel.ts:239-245` | 响应体无大小上限，直接 `response.json()` | fixed（W4-6a：`readResponseText` 按 Content-Length 与流式累计限制响应体为 `MAX_PATSNAP_RESPONSE_BYTES`（4 MiB），超限取消流并报 `invalid_response`；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-009 | patent-filing | `figure-evidence.ts:170-174` | `warnings` 过滤掉全部 `not-assessed`，与门禁语义相反 | fixed（W4-6a：移除 not-assessed 过滤，error 门禁拒绝全部 issues，warning 记录含未评估项的全部问题；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-010 | patent-filing | `search-provider.ts:20-22；wiring.ts:535-536` | 搜索缓存随每次 provider 构建重建，跨 run 永不命中 | fixed（W4-6a：默认搜索在模块级共享同一 LRU 缓存，跨 provider 实例复用；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-011 | patent-filing | `engine.ts:278,795 vs :448-451` | 子进程 cwd 与输出/验收 cwd 两个来源，当前恰好相同 | fixed（W4-6a：`runEngine`、写盘后验收与 `verifyFigureDeliveries` 统一透传调用方 `cwd`；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-012 | patent-data | `patent-data/src/index.ts:56-89` | 入口导出 25 个无生产消费者的 CNIPR 符号 | fixed（W4-6a：入口移除 27 个无消费者 CNIPR 导出并同步历史导出登记；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-013 | patent-data | `mapper.ts:16-24,47-54` | 外部 JSON 数组直接断言为 `Citation[]`，不校验元素 | fixed（W4-6a：`parseCitations` 对引用数组元素做类型守卫，滤掉畸形项；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-014 | patent-filing | `delivery-manifest.ts:112-114` | 交付记录非原子覆盖写；core 已有 `atomicWriteJson` 未复用 | fixed（W4-6a：回源确认 W4-5b T1-5 已改原子写并校验 generatedBy.tool，本批不改代码；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-015 | patent-filing | `engine.ts:483-486；README:83` | 读回核对与交付记录只在给了 `acceptance_ref` 时执行，README 无条件描述 | fixed（W4-6a：patent-filing README 双语改为仅带 `acceptance_ref` 时走源图哈希与交付记录门禁；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-016 | patent-filing | `cnipr-script.ts:69-78,296-298；index.ts:318-327` | budgets 经 overrides 透传时无校验，以 `${}` 插值进脚本体（同文件其余处用 `JSON.stringify`） | fixed（W4-6a：`validateCniprPageBudgets` 校验 8 个预算为正安全整数并以 `JSON.stringify` 嵌入脚本，构造器同样校验；见 `reports/patent-quality-w4-6a-recheck.md`） |
+| S4-017 | patent-filing | `engine.ts:394,413-423` | `info.layout` 必需而 `info.template` 可选，同一报告字段严格度不一致 | fixed（W4-6a：verify 报告 `info.template` 必解析并必填，类型与输出 schema 同步；见 `reports/patent-quality-w4-6a-recheck.md`） |
 | KN-01 | patent-knowledge | `db-version.ts:124-137；三处 readOnly: true` | 版本戳只在非只读时写入，真实语料恒走 `version===0` 宽容分支，README 的 fail-loud 不成立 | open |
 | KN-02 | patent-knowledge | `index.ts:200-202；corpus-info.ts:55-56；knowledge-fts.ts:38` | `corpusInfo()` 每次新开连接，引擎长期持旧 inode；重装后同一次响应可混两代数据 | open |
 | KN-03 | patent-knowledge | `case-law-search.ts:216-218,343-352` | FTS 正常执行但未命中时不再回退 LIKE，前提「标题已索引」无法自证；仅标题命中会静默 0 条 | open |
@@ -320,10 +320,10 @@
 | G-W2R2-S5 | patent-core | 测试质量 · 根层/小模块 | 13 | S5 槽；2026-12-14 回源：4 fixed（来源覆盖度断言、共享 tmpdir 竞态、写作模式提供者、默认 fetch 路径）、其余 9 条未独立映射 | W2 R2 |
 | G-W3R2-T1 | patent-document | 测试质量 · 已知缺陷零防线 | 7 | 空续页、表单双页码恒真 marker、citator supersededBy fail-open、docx-media 解压上限、generatedBy.tool 与非原子写、patent-cache 共享 in-flight、KgStore 无 FTS 降级；2026-12-15 回源：7/7 fixed（空续页与 in-flight 取消树上已修，citator supersededBy 由 W4-5a 修复；docx-media 上限、generatedBy.tool 与原子写、KgStore FTS 降级本次修复，见 `reports/patent-quality-w4-5b-recheck.md`） | W3 R2 |
 | G-W3R2-T2 | patent-rule | 测试质量 · 恒真/自指断言 | 3 | 配额表自比较、rule-parity 比较不相交词汇域、缓存复用三处只断「结果相同」；2026-12-15 回源：3/3 fixed（配额表改独立冻结字面量、rule-parity 改结构性不变量、KgStore/CaseLawSearch/WikiCardLoader 改外部改写、prepare spy 与 FIFO 淘汰验证，见 `reports/patent-quality-w4-5a-recheck.md`） | W3 R2 |
-| G-W3R2-T3 | patent-filing | 测试质量 · 替身不检查入参 | 2 | delivery-verification 审批替身、figure-evidence figureNumber 转发断言 | W3 R2 |
+| G-W3R2-T3 | patent-filing | 测试质量 · 替身不检查入参 | 2 | delivery-verification 审批替身、figure-evidence figureNumber 转发断言；2026-12-15 回源：2/2 fixed（审批替身校验 case/receipt/expectation，figureNumber 转发改为捕获 read 请求与多图摘要，见 `reports/patent-quality-w4-6a-recheck.md`） | W3 R2 |
 | G-W3R2-T4 | patent-document | 测试质量 · 弱判据固化 | 4 | verify-deliverable「文件存在即满足」、output-gate/rule-pack 零规则放行、patent-cache maxEntries:0；2026-12-15 回源：4/4 fixed（verify-deliverable 改 `evidence_complete`、output-gate 空规则构造拒绝、patent-cache 非法容量构造拒绝；rule-pack 零规则已由 W4-5a 修复，见 `reports/patent-quality-w4-5b-recheck.md`） | W3 R2 |
 | G-W3R2-T5 | patent-document | 测试质量 · 并发/资源 | 2 | template-resolver 资产改名窗口、figureless-filing 顶层 mkdtemp 与 skipIf 清理；2026-12-15 回源：2/2 fixed（移除资产改名窗口用例并改隔离文件系统用例覆盖；figureless-filing 临时目录移入 beforeAll，见 `reports/patent-quality-w4-5b-recheck.md`） | W3 R2 |
-| G-W3R2-T6 | patent-filing | 测试质量 · 真实 seam 无车道 | 5 | filing-engine、figureless-filing-real-engine、cnipr-live、patsnap-live 只在 disabled/非阻塞车道 | W3 R2 |
+| G-W3R2-T6 | patent-filing | 测试质量 · 真实 seam 无车道 | 5 | filing-engine、figureless-filing-real-engine、cnipr-live、patsnap-live 只在 disabled/非阻塞车道；2026-12-15 回源：filing-engine 与 figureless-filing-real-engine 新增阻塞 fork 车道 `node-patent-engine` 并拒绝 skip，`SubprocessEgoSpawnRunner × LocalSubprocessRuntime` 补真实子进程测试，cnipr-live 与 patsnap-live 保持 opt-in 并在 `docs/testing` 声明理由；见 `reports/patent-quality-w4-6a-recheck.md` | W3 R2 |
 | G-W3R2-T7 | patent-knowledge | 测试质量 · 死亡代码由测试维持 | 2 | legal-row-mapper 唯一消费者、kg-search.perf 不被收集 | W3 R2 |
 | G-W4R1-T1 | patent-tools | 门禁与未评估 | 3 | filing-form-audit 缺 patent_type、evidence-check 零对象、legal_gaps_passed 语义 | W4 src |
 | G-W4R1-T2 | patent-tools | 路径与生命周期 | 4 | wiring 可选服务加载序冻结、空路径回落工作区根、裸案号两棵树、registerPackageAtoms 进程全局表 | W4 src |
@@ -370,7 +370,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | 2026-12-15 W4-2：24 条全部回源确认 fixed（23 条 W6 S1–S3 为本次/树上修复，W7-05 已在 W7 闭合），见 `reports/patent-quality-w4-2-recheck.md` |
 | 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录。2026-12-15 W4-3a：patent-workflow 18 条全部闭合（见 `reports/patent-quality-w4-3a-recheck.md`）；W4-3b：patent-teams 21 条全部闭合（见 `reports/patent-quality-w4-3b-recheck.md`） |
 | 28 | 文书与规则资产 | W3 PR/DL/LAW/S3、G-W3R2 T1/T2/T4/T5 | 38 | 模板页数、规则来源、期限顺延。2026-12-15 W4-5a：W3 源码轮 12 条与 `G-W3R2-T2` 3 条全部闭合（DL-03 树上已修），见 `reports/patent-quality-w4-5a-recheck.md`；2026-12-15 W4-5b：S3 系列 10 条与 `G-W3R2-T1/T4/T5` 13 条共 23 条全部闭合（6 子项树上已有修复回源确认），见 `reports/patent-quality-w4-5b-recheck.md` |
-| 29 | 数据与知识 | W3 S4/KN、G-W3R2 T3/T6/T7 | 32 | PDF 通道、FTS 降级、检索映射 |
+| 29 | 数据与知识 | W3 S4/KN、G-W3R2 T3/T6/T7 | 32 | PDF 通道、FTS 降级、检索映射。2026-12-15 W4-6a：S4 系列 11 条与 `G-W3R2-T3` 2 条、`G-W3R2-T6` 5 条共 18 条全部闭合（S4-007 解压上限部分与 S4-014 为树上已有修复回源确认），见 `reports/patent-quality-w4-6a-recheck.md`；KN 系列与 `G-W3R2-T7` 留给 W4-6b |
 | 30 | 技能、文档、快照、持久化 | W6 S9–S12、G-W6-GAP-S11、W7-04 | 21 | 参数枚举、文档漂移、快照落点 |
 | 31 | W1 小包与 patent-tools 非附图尾量 | W1 31、G-W4R1-*、G-W4R2-*、G-W5R1-S4/S6/S7、G-W5R2-U4–U7 | 170 | 先做 fail-open/路径类，再补测试防线 |
 
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 235 |
-| 仍 open（估算） | 245 |
+| 已修/已闭合 | 253 |
+| 仍 open（估算） | 227 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -407,3 +407,4 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-15 W4-5a 回源口径：W3 源码轮 12 条（`PR-02`..`PR-10`、`DL-02`、`LAW-01`、`DL-03`）与 `G-W3R2-T2` 3 条共 15 条全部闭合（DL-03 树上已修不改代码，其余本次修复/补测试），§8 在 W4-3b 后 197/283 基础上扣减 15 条（212/268），明细见 `reports/patent-quality-w4-5a-recheck.md`。
 
 > 2026-12-15 W4-5b 回源口径：W3 `S3-003`..`S3-012` 10 条与 `G-W3R2-T1/T4/T5` 13 条（7+4+2）共 23 条全部闭合（`S3-004`、`T1-1`、`T1-2`、`T1-3`、`T1-6` 与 `T4-3` rule-pack 共 6 子项为当前树既有修复回源确认，其余 17 条本次修复/补测试），§8 在 W4-5a 后 212/268 基础上扣减 23 条（235/245），明细见 `reports/patent-quality-w4-5b-recheck.md`。
+> 2026-12-15 W4-6a 回源口径：`S4-007`..`S4-017` 11 条与 `G-W3R2-T3/T6` 7 条（2+5）共 18 条全部闭合（`S4-007` 的解压上限部分与 `S4-014` 为当前树既有修复回源确认；`G-W3R2-T6` 的 cnipr-live 与 patsnap-live 保持 opt-in 并在 `docs/testing` 声明理由），§8 在 W4-5b 后 235/245 基础上扣减 18 条（253/227），明细见 `reports/patent-quality-w4-6a-recheck.md`。

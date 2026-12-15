@@ -11,7 +11,8 @@ import {
   buildCniprLegalScript,
   buildCniprPdfLinksScript,
   buildCniprSearchScript,
-} from '@deepseek-ai/dsh-patent-data'
+  validateCniprPageBudgets,
+} from '../src/cnipr-script.ts'
 import type { CniprPageBudgets } from '@deepseek-ai/dsh-patent-data'
 
 /** Constructor shape for compiling a script body that contains top-level await. */
@@ -68,6 +69,19 @@ describe('page budgets', () => {
       expect(script).toContain(`const RENDER_TIMEOUT_MS = ${DEFAULT_CNIPR_PAGE_BUDGETS.renderTimeoutMs}`)
       expect(script).toContain(`const DETAIL_TIMEOUT_MS = ${DEFAULT_CNIPR_PAGE_BUDGETS.detailTimeoutMs}`)
     }
+  })
+
+  it('rejects invalid waits before they reach the script body', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => buildCniprSearchScript('x', 1, { ...DEFAULT_CNIPR_PAGE_BUDGETS, loginPollMs: bad }))
+        .toThrow(/loginPollMs/)
+    }
+    expect(() => {
+      validateCniprPageBudgets({ ...DEFAULT_CNIPR_PAGE_BUDGETS, detailTimeoutMs: '1' as never })
+    }).toThrow(RangeError)
+    expect(() => {
+      validateCniprPageBudgets(budgets)
+    }).not.toThrow()
   })
 
   it('embeds non-default waits in every generated script', () => {

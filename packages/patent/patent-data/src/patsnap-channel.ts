@@ -31,6 +31,9 @@ const DEFAULT_BATCH_SIZE = 20
 /** 限流重试的一次等待上限。 */
 const MAX_RETRY_DELAY_MS = 5_000
 
+/** 单次响应体读取上限（字节）；正常批量回执远小于此值，超限按协议漂移失败。 */
+export const MAX_PATSNAP_RESPONSE_BYTES = 4 * 1024 * 1024
+
 /**
  * PatSnap 通道的失败。`code` 供调用方路由（缺 Key、余额不足、限流各自处理），
  * `detail` 保留原样原因；错误消息不包含 Key 或带签名的下载地址。
@@ -90,6 +93,51 @@ async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void>
     const timer = setTimeout(finish, ms)
     signal?.addEventListener('abort', finish, { once: true })
   })
+}
+
+/**
+ * 读取响应体并限制字节数：先按 `Content-Length` 预检，再逐块累计，超限即取消流。
+ * @param response - 已通过状态码检查的响应。
+ * @returns 响应体文本；没有响应体时为空串。
+ * @throws {PatsnapChannelError} 响应体超过 {@link MAX_PATSNAP_RESPONSE_BYTES} 或读取失败时。
+ */
+async function readResponseText(response: Response): Promise<string> {
+  const declared = response.headers.get('content-length')
+  if (declared !== null && Number(declared) > MAX_PATSNAP_RESPONSE_BYTES) {
+    await response.body?.cancel()
+    throw new PatsnapChannelError(
+      'invalid_response',
+      `PatSnap 响应体超过上限（${String(MAX_PATSNAP_RESPONSE_BYTES)} 字节）`,
+    )
+  }
+  const body = response.body
+  if (body === null) return ''
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > MAX_PATSNAP_RESPONSE_BYTES) {
+        await reader.cancel()
+        throw new PatsnapChannelError(
+          'invalid_response',
+          `PatSnap 响应体超过上限（${String(MAX_PATSNAP_RESPONSE_BYTES)} 字节）`,
+        )
+      }
+      chunks.push(value)
+    }
+  } catch (error) {
+    if (error instanceof PatsnapChannelError) throw error
+    throw new PatsnapChannelError(
+      'invalid_response',
+      `PatSnap 响应体读取失败：${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    )
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 /**
@@ -238,8 +286,9 @@ export class PatsnapChannel {
 
     let payload: unknown
     try {
-      payload = await response.json()
+      payload = JSON.parse(await readResponseText(response))
     } catch (error) {
+      if (error instanceof PatsnapChannelError) throw error
       throw new PatsnapChannelError('invalid_response', 'PatSnap 响应不是合法 JSON', { cause: error })
     }
     return { payload, amount }

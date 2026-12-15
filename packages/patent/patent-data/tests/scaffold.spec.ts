@@ -33,4 +33,17 @@ describe('@deepseek-ai/dsh-patent-data surface', () => {
     expect(typeof Pkg.caseOutputsDir).toBe('function')
     expect(typeof Pkg.caseWorkflowRunsDir).toBe('function')
   })
+
+  it('keeps CNIPR script and receipt internals off the plugin entry', () => {
+    const internalExports = [
+      'CNIPR_BASE_URL', 'CNIPR_LEGAL_TAG', 'CNIPR_LOGIN_HINT_PATTERN', 'CNIPR_NUMBER_KINDS', 'CNIPR_PDF_TAG',
+      'CNIPR_PDF_URL_PATTERN', 'CNIPR_RESULT_APP_NUMBER_PATTERN', 'CNIPR_SEARCH_TAG', 'CNIPR_TASK_SPACE',
+      'DEFAULT_CNIPR_PAGE_BUDGETS', 'alignCniprResults', 'buildCniprLegalScript', 'buildCniprPdfLinksScript',
+      'buildCniprSearchScript', 'classifyCniprNumber', 'normalizeCniprAppNumber', 'normalizeCniprDate',
+      'normalizeCniprPdfUrls', 'parseCniprLegalRecords', 'parseCniprSearchTotal', 'planCniprLegalQueries',
+      'planCniprPdfRequests', 'planCniprSearchRequest', 'readCniprLegalPayload', 'readCniprPdfLinksPayload',
+      'readCniprScriptFailure', 'readCniprSearchPayload',
+    ]
+    for (const name of internalExports) expect(Pkg).not.toHaveProperty(name)
+  })
 })

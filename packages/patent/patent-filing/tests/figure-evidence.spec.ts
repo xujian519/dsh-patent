@@ -378,8 +378,8 @@ describe('resolveFigureEvidence review and approval', () => {
       signal,
     )
     expect(pending.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
-    // 待复核本身只记 not_assessed；草案缺少对应附图是另一条提示，不在这里断言。
-    expect(pending.warnings.some(warning => warning.includes('人工复核'))).toBe(false)
+    // 待复核本身记 not_assessed，warning 下同样进入提示；草案缺少对应附图是另一条提示，不在这里断言。
+    expect(pending.warnings.some(warning => warning.includes('人工复核尚未完成'))).toBe(true)
 
     const noReceipt = await resolveFigureEvidence(
       input(),
@@ -656,6 +656,65 @@ describe('resolveFigureEvidence review and approval', () => {
   })
 })
 
+describe('evaluateFigureEvidence figure number forwarding', () => {
+  it('forwards an explicit figure number and omits it when absent', async () => {
+    const requests: { caseDir: string; acceptanceRef: string; figureNumber?: number }[] = []
+    const capture = providers({
+      read: (request) => {
+        requests.push(request)
+        return Promise.resolve(readResult(
+          record({ status: 'pending' }),
+          { ...artifact(), figureNumber: request.figureNumber ?? 1 },
+        ))
+      },
+    })
+    const explicit = await evaluateFigureEvidence({
+      caseDir: '/abs/case-1',
+      acceptanceRef,
+      figureNumber: 2,
+      sourcePaths: ['placeholder.svg'],
+      gate: 'warning',
+      providers: capture,
+      signal,
+    })
+    expect(requests.at(-1)).toEqual({ caseDir: '/abs/case-1', acceptanceRef, figureNumber: 2 })
+    expect(explicit.summary?.figureNumber).toBe(2)
+
+    const implicit = await evaluateFigureEvidence({
+      caseDir: '/abs/case-1',
+      acceptanceRef,
+      sourcePaths: ['placeholder.svg'],
+      gate: 'warning',
+      providers: capture,
+      signal,
+    })
+    expect(requests.at(-1)).toEqual({ caseDir: '/abs/case-1', acceptanceRef })
+    expect(implicit.summary?.figureNumber).toBe(1)
+  })
+
+  it('evaluates every draft figure with its explicit figure number', async () => {
+    const seen: number[] = []
+    const outcome = await resolveFigureEvidence(
+      input({ content: { abstract: [], claims: [], specification: [], figures: ['a.svg', 'b.svg'] } }),
+      options({
+        figureEvidenceGate: 'warning',
+        workRoot: '/tmp',
+        figureCapabilities: () => providers({
+          read: (request) => {
+            const figureNumber = request.figureNumber ?? 1
+            seen.push(figureNumber)
+            return Promise.resolve(readResult(record({ status: 'pending' }), { ...artifact(), figureNumber }))
+          },
+        }),
+      }),
+      '/tmp/work',
+      signal,
+    )
+    expect(seen).toEqual([1, 2])
+    expect(outcome.summaries?.map(summary => summary.figureNumber)).toEqual([1, 2])
+  })
+})
+
 describe('resolveFigureEvidence case directory', () => {
   it('resolves workRoot, absolute, nested, cwd, and unresolved paths', async () => {
     const seen: string[] = []
@@ -853,7 +912,8 @@ describe('resolveFigureEvidence source binding', () => {
       )
       expect(result.binding).toBeUndefined()
       expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'figure-source' }))
-      expect(result.warnings).toEqual([])
+      expect(result.warnings).toContainEqual(expect.stringContaining('figure-source：草案附图'))
+      expect(result.warnings.join('\n')).toContain('无法核对源图')
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

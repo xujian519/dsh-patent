@@ -1,8 +1,9 @@
 // CNIPR 通道：可用性与期限的分类、收据缺失的收敛、号码级结果的对齐，以及
 // 会话选项（cwd / 期限 / 取消信号）的透传。
 import { describe, expect, it } from 'vitest'
-import { CniprChannel, CniprChannelError, DEFAULT_CNIPR_PAGE_BUDGETS, SerialQueue } from '@deepseek-ai/dsh-patent-data'
+import { CniprChannel, CniprChannelError, SerialQueue } from '@deepseek-ai/dsh-patent-data'
 import type { CniprEgoSession } from '@deepseek-ai/dsh-patent-data'
+import { DEFAULT_CNIPR_PAGE_BUDGETS } from '../src/cnipr-script.ts'
 
 /** 一次脚本运行的记录：断言通道传给会话的脚本体与选项。 */
 type ScriptRun = { script: string; options: { cwd: string; timeoutMs?: number; signal?: AbortSignal } }
@@ -329,6 +330,12 @@ describe('CniprChannel run gating', () => {
     expect(overrideScript).toContain('const NAVIGATION_TIMEOUT_MS = 9999')
     // 只换一个字段：其余步骤仍用默认预算。
     expect(overrideScript).toContain(`const RESULT_TIMEOUT_MS = ${DEFAULT_CNIPR_PAGE_BUDGETS.resultTimeoutMs}`)
+  })
+
+  it('rejects an invalid page-budget override when the channel is built', () => {
+    const { session } = fakeSession('')
+    expect(() => new CniprChannel({ session, pageBudgets: { navigationTimeoutMs: 0 } }))
+      .toThrow(/navigationTimeoutMs/)
   })
 
   it('recovers a receipt from the raw stderr when the merged output was truncated', async () => {

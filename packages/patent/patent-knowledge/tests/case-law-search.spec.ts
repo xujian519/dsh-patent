@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CaseLawSearchEngine, KnowledgeRuntimeStats } from '@deepseek-ai/dsh-patent-knowledge'
 import type { CaseLawHit } from '@deepseek-ai/dsh-patent-knowledge'
 
@@ -244,19 +244,32 @@ describe('CaseLawSearchEngine', () => {
   it('reuses the prepared FTS statement across repeated calls', () => {
     const engine = withEngine()
     expect(engine.ftsAvailable).toBe(true)
-    const first = engine.search('创造性')
-    const second = engine.search('创造性')
-    expect(first.map(h => h.documentId)).toEqual(second.map(h => h.documentId))
-    expect(first.length).toBeGreaterThanOrEqual(1)
+    const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    try {
+      const first = engine.search('创造性')
+      const second = engine.search('创造性')
+      expect(first.length).toBeGreaterThanOrEqual(1)
+      expect(first.every(h => h.via === 'fts')).toBe(true)
+      expect(first.map(h => h.documentId)).toEqual(second.map(h => h.documentId))
+      expect(prepare).not.toHaveBeenCalled()
+    } finally {
+      prepare.mockRestore()
+    }
   })
 
   it('reuses the prepared LIKE statement across repeated calls', () => {
     const engine = withEngine()
-    const first = engine.search('认为')
-    const second = engine.search('认为')
-    expect(first.length).toBeGreaterThanOrEqual(1)
-    expect(first.map(h => h.documentId).sort()).toEqual(second.map(h => h.documentId).sort())
-    expect(first.every(h => h.via === 'like')).toBe(true)
+    const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    try {
+      const first = engine.search('认为')
+      const second = engine.search('认为')
+      expect(first.length).toBeGreaterThanOrEqual(1)
+      expect(first.every(h => h.via === 'like')).toBe(true)
+      expect(first.map(h => h.documentId).sort()).toEqual(second.map(h => h.documentId).sort())
+      expect(prepare).not.toHaveBeenCalled()
+    } finally {
+      prepare.mockRestore()
+    }
   })
 })
 

@@ -4,7 +4,8 @@
  * 从 YAML 资产加载并校验规则集。兼容两种 rules 形态：
  *   1) 数组：rules: [{ id, name, ... }, ...]
  *   2) 映射：rules: { 内部名: { id, name, ... }, ... }（BCIP constitutional YAML 形态）
- * 单文件解析失败不阻塞目录加载（跳过并告警），保证一条坏规则不拖垮整个引擎。
+ * 单文件解析失败不阻塞目录加载（跳过并告警），保证一条坏规则不拖垮整个引擎；单文件内
+ * 一条非法规则只跳过该条，文件级问题（解析失败、结构缺失、零有效规则）标 fatal 并拒绝该文件。
  * @module @deepseek-ai/dsh-patent-rule/runtime/RuleLoader
  */
 
@@ -104,7 +105,7 @@ function validateRegexPatterns(
       case null:
         continue
       case 'blank':
-        issues.push({ ruleId, message: `rule ${ruleId}: ${label}为空串（匹配任意文本，判据恒成立），已忽略` })
+        issues.push({ ruleId, message: `rule ${ruleId}: ${label}为空串（匹配任意文本，判据恒成立），规则未加载` })
         return false
       case 'syntax':
         issues.push({ ruleId, message: `rule ${ruleId}: 非法${label} "${pattern}"` })
@@ -213,20 +214,23 @@ export function readRuleValidity(raw: unknown): { validity?: RuleValidity; probl
   return Object.keys(validity).length === 0 ? { problems } : { validity, problems }
 }
 
-/** 解析规则级适用前提（premise）：非空字符串数组 + 逐条正则校验；非法返回 undefined 并收集问题。 */
+/**
+ * 解析规则级适用前提（premise）：非空字符串数组 + 逐条正则校验。
+ * 非法时收集问题并指示整条规则不加载——丢弃前提会让规则退化为全局规则。
+ */
 function parsePremise(
   raw: unknown,
   ruleId: string,
   issues: RuleSetValidationIssue[],
-): string[] | undefined {
-  if (raw === undefined) return undefined
+): { ok: true; premise?: string[] } | { ok: false } {
+  if (raw === undefined) return { ok: true }
   const premise = asStringArray(raw)
   if (premise === null || premise.length === 0) {
-    issues.push({ ruleId, message: `rule ${ruleId}: premise 必须是非空字符串数组，已忽略` })
-    return undefined
+    issues.push({ ruleId, message: `rule ${ruleId}: premise 必须是非空字符串数组，规则未加载` })
+    return { ok: false }
   }
-  if (!validateRegexPatterns(premise, ruleId, issues, '适用前提正则')) return undefined
-  return premise
+  if (!validateRegexPatterns(premise, ruleId, issues, '适用前提正则')) return { ok: false }
+  return { ok: true, premise }
 }
 
 /**
@@ -431,8 +435,17 @@ function parseSynonymMatchCheck(
   for (const item of record.requirements) {
     const el = asRecord(item)
     const keywords = el !== null ? asStringArray(el.keywords) : null
-    if (el === null || typeof el.element !== 'string' || keywords === null || !hasNonEmptyWord(keywords)) {
-      issues.push({ ruleId, message: `rule ${ruleId}: requirements 元素需要 element + 至少一个非空 keyword` })
+    if (
+      el === null ||
+      typeof el.element !== 'string' ||
+      keywords === null ||
+      !hasNonEmptyWord(keywords) ||
+      keywords.some(word => word.trim().length === 0)
+    ) {
+      issues.push({
+        ruleId,
+        message: `rule ${ruleId}: requirements 元素需要 element + 至少一个非空 keyword，且 keyword 不得为空白串`,
+      })
       return null
     }
     requirements.push({
@@ -610,6 +623,7 @@ function parseRule(raw: unknown, issues: RuleSetValidationIssue[], where: string
   const check = parseCheck(record.check, issues, id)
   if (check === null) return null
   const premise = parsePremise(record.premise, id, issues)
+  if (!premise.ok) return null
   const validity = parseValidity(record.validity, id, issues)
   const basisKind = parseBasisKind(record.basisKind, id, issues)
   if (basisKind === null) return null
@@ -623,7 +637,7 @@ function parseRule(raw: unknown, issues: RuleSetValidationIssue[], where: string
     action,
     ...(typeof record.legalBasis === 'string' ? { legalBasis: record.legalBasis } : {}),
     ...(basisKind === undefined ? {} : { basisKind }),
-    ...(premise !== undefined ? { premise } : {}),
+    ...(premise.premise !== undefined ? { premise: premise.premise } : {}),
     ...(validity !== undefined ? { validity } : {}),
     check,
   }
@@ -661,11 +675,11 @@ export function parseRuleSetFromYaml(
 ): { ruleSet: RuleSet; issues: RuleSetValidationIssue[] } {
   const parsed = readYamlRecord(yamlText)
   if (parsed.kind === 'parse-error') {
-    return { ruleSet: { rules: [] }, issues: [{ source, message: `YAML 解析失败: ${parsed.message}` }] }
+    return { ruleSet: { rules: [] }, issues: [{ source, message: `YAML 解析失败: ${parsed.message}`, fatal: true }] }
   }
   const issues: RuleSetValidationIssue[] = []
   if (parsed.kind === 'not-record') {
-    return { ruleSet: { rules: [] }, issues: [{ source, message: '规则文件顶层必须是对象' }] }
+    return { ruleSet: { rules: [] }, issues: [{ source, message: '规则文件顶层必须是对象', fatal: true }] }
   }
   const root = parsed.record
   const rulesRaw = root.rules
@@ -691,7 +705,10 @@ export function parseRuleSetFromYaml(
       if (rule !== null) adoptRule(rule)
     }
   } else {
-    issues.push({ source, message: '规则文件缺少 rules 字段（数组或映射）' })
+    issues.push({ source, message: '规则文件缺少 rules 字段（数组或映射）', fatal: true })
+  }
+  if (rules.length === 0 && (Array.isArray(rulesRaw) || asRecord(rulesRaw) !== null)) {
+    issues.push({ source, message: '规则文件未解析出任何有效规则', fatal: true })
   }
   const ruleSet: RuleSet = {
     ...(typeof root.version === 'string' ? { version: root.version } : {}),
@@ -709,9 +726,9 @@ export function parseRuleSetFromYaml(
 export function loadRuleSetFromFile(path: string): LoadedRuleSet {
   const yamlText = readFileSync(path, 'utf8')
   const { ruleSet, issues } = parseRuleSetFromYaml(yamlText, path)
-  // 文件级 fatal：无 ruleId 且非规则级前缀（"rule"）。规则级问题（含缺 id）不
-  // 拖垮整个文件——跳过问题规则，保留其余可用规则。
-  const fatal = issues.filter(i => i.ruleId === undefined && !i.message.startsWith('rule'))
+  // 文件级 fatal 由解析器显式标记（解析失败、结构缺失、零有效规则）；规则级问题
+  // （含缺 id）不拖垮整个文件——跳过问题规则，保留其余可用规则。
+  const fatal = issues.filter(i => i.fatal === true)
   if (fatal.length > 0) {
     throw new Error(`规则文件加载失败 ${path}: ${fatal.map(i => i.message).join('; ')}`)
   }

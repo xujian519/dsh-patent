@@ -12,6 +12,7 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import {
   EVIDENCE_COMPLIANCE_TOOL,
   createEvidenceComplianceGuards,
+  createOverseasNotarizationGuard,
   evi011GuardConditionFields,
   patentAssetDir,
 } from '@deepseek-ai/dsh-patent-rule'
@@ -44,7 +45,7 @@ describe('EVI-011 evidence-compliance guards', () => {
     expect([...conditions].sort()).toEqual(['legalized', 'notarized', 'translated'])
   })
 
-  it('ignores EVI-011 conditions outside the guard field mapping', () => {
+  it('fails loud when EVI-011 declares a condition outside the guard mapping', () => {
     const dir = mkdtempSync(join(tmpdir(), 'evidence-rule-'))
     const patentDir = join(dir, 'patent')
     mkdirSync(patentDir)
@@ -64,8 +65,7 @@ describe('EVI-011 evidence-compliance guards', () => {
       'utf8',
     )
     try {
-      const conditions = evi011GuardConditionFields([patentDir])
-      expect([...conditions]).toEqual(['notarized'])
+      expect(() => evi011GuardConditionFields([patentDir])).toThrow(/evidence_custom_unknown/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -82,6 +82,18 @@ describe('EVI-011 evidence-compliance guards', () => {
     const denial = notarizationGuard!(exec(EVIDENCE_COMPLIANCE_TOOL, { evidenceType: 'overseas', notarized: false, legalized: false }))
     expect(denial).toMatch(/EVI-011-notarization/)
     expect(notarizationGuard!(exec(EVIDENCE_COMPLIANCE_TOOL, { evidenceType: 'overseas', notarized: true, legalized: true }))).toBeUndefined()
+  })
+
+  it('names only the missing overseas declarations in the denial', () => {
+    const notarizationGuard = createOverseasNotarizationGuard(new Set(['notarized', 'legalized']))
+    const missingLegalized = notarizationGuard(exec(EVIDENCE_COMPLIANCE_TOOL, { evidenceType: 'overseas', notarized: true, legalized: false }))
+    expect(missingLegalized).toContain('已认证（legalized）')
+    expect(missingLegalized).not.toContain('已公证')
+    const missingNotarized = notarizationGuard(exec(EVIDENCE_COMPLIANCE_TOOL, { evidenceType: 'overseas', notarized: false, legalized: true }))
+    expect(missingNotarized).toContain('已公证（notarized）')
+    expect(missingNotarized).not.toContain('已认证')
+    const notarizedOnly = createOverseasNotarizationGuard(new Set(['notarized']))
+    expect(notarizedOnly(exec(EVIDENCE_COMPLIANCE_TOOL, { evidenceType: 'overseas', notarized: true, legalized: false }))).toBeUndefined()
   })
 
   it('denies foreign-language evidence missing a translation', () => {

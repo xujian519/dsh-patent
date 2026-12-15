@@ -306,6 +306,11 @@ export type RuleSetValidationIssue = {
   source?: string
   ruleId?: string
   message: string
+  /**
+   * 文件级致命问题：为 true 时 `loadRuleSetFromFile` 拒绝整份文件（解析失败、结构缺失或
+   * 未解析出任何有效规则）。缺省表示规则级问题，可跳过该条并保留其余规则。
+   */
+  fatal?: boolean
 }
 
 /** 加载器结果：规则集 + 跳过文件警告。 */

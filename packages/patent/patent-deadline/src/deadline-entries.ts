@@ -127,11 +127,14 @@ function priorityItems(ctx: EntryContext): DeadlineItem[] {
   const items: DeadlineItem[] = []
 
   // ── 专利法第29条 — the window for a later application on the same subject.
+  // Both paragraphs cover every patent kind: paragraph 1 is foreign priority
+  // and paragraph 2 domestic priority, and each carries the same 6-month
+  // design / 12-month invention-or-utility-model window in the 2020 amendment.
   const priorityMonths = ctx.query.kind === 'design' ? 6 : 12
   items.push(periodEntry(ctx, {
     id: PRIORITY_WINDOW_ENTRY_ID,
     label: `优先权期限（可就相同主题提出后续申请并主张优先权，${String(priorityMonths)}个月自本申请日起算）`,
-    legalBasis: ctx.query.kind === 'design' ? '专利法第29条第2款' : '专利法第29条第1款',
+    legalBasis: '专利法第29条第1款、第2款',
   }, filing, { unit: 'month', count: priorityMonths }))
 
   // ── 细则第36条 — restoration is limited to an invention or utility model.

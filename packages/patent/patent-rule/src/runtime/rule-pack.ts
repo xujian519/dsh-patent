@@ -166,9 +166,11 @@ function checkPackManifest(dir: string, layerName: string, warnings: string[]): 
  * 加载分层规则包。
  *
  * 同名 id 的覆盖一律记 warning：同一层内两个文件、跨层的 domain/overrides 覆盖 base，
- * 都只保留后加载的那条，静默覆盖会让一条规则从未生效而无人察觉。
+ * 都只保留后加载的那条，静默覆盖会让一条规则从未生效而无人察觉。base 层缺失或
+ * 解析不出任何规则时抛错：零规则包会让门禁空转放行，不能降级注册。
  * @param options - 显式清单路径与可选规则根目录覆盖；缺省按打包 base 包加载。
  * @returns 分层规则包加载结果。
+ * @throws Error when the manifest is unreadable, or the base layer is missing or yields no rules.
  */
 export function loadRulePack(options: { manifestPath?: string; rulesDir?: string } = {}): RulePackLoadResult {
   const warnings: string[] = []
@@ -198,6 +200,9 @@ export function loadRulePack(options: { manifestPath?: string; rulesDir?: string
   const loadLayer = (layerName: string, dirOrPath: string, refType: 'builtin' | 'path'): void => {
     const dir = refType === 'builtin' ? resolvePackDir(dirOrPath, options.rulesDir) : resolve(manifestDir, dirOrPath)
     if (dir === null) {
+      if (layerName === 'base') {
+        throw new Error(`规则包 base 未找到（引用: ${dirOrPath}）；base 缺失时不能注册零规则门禁`)
+      }
       warnings.push(`规则包 ${layerName} 未找到（引用: ${dirOrPath}），跳过`)
       return
     }
@@ -209,7 +214,11 @@ export function loadRulePack(options: { manifestPath?: string; rulesDir?: string
     const { ruleSets, sources: layerSources, warnings: layerWarnings } = loadRuleSetDir(dir)
     warnings.push(...layerWarnings.map(w => w.message))
     if (layerSources.length === 0 && layerName !== 'overrides') {
-      warnings.push(`规则包 ${layerName} 无可加载规则文件（${dir}）`)
+      const message = `规则包 ${layerName} 无可加载规则文件（${dir}）`
+      if (layerName === 'base') {
+        throw new Error(`${message}；base 缺失时不能注册零规则门禁`)
+      }
+      warnings.push(message)
     }
     sources.push(...layerSources)
     // 跨层覆盖在下面逐层记录；同一层内两个文件定义同一 id 时同样会后加载覆盖先前的，

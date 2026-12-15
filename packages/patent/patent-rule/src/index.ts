@@ -10,8 +10,9 @@
  *   draft_specification / validate_specification, overridable via
  *   {@link Config.gateToolNames}) run through the RuleOutputGate on the
  *   check families selected by {@link Config.gateCheckTypes} (default: the
- *   keyword_blocklist subset; an absence-based family is rejected with a
- *   warning). The judged text is the tool result plus, when the call carries
+ *   keyword_blocklist subset; an unknown or absence-based family, an empty
+ *   selection, or a rule set that yields no gate rule fails plugin load). The
+ *   judged text is the tool result plus, when the call carries
  *   one, its `draft` argument: a rendering tool's result holds only paths and
  *   counts, so its document body is reachable only through the argument. A
  *   block-level violation returns
@@ -67,6 +68,7 @@ import {
   DEFAULT_GATE_CHECK_TYPES,
   GATE_CHECK_TYPES,
   isGateCheckType,
+  loadActivationOverrides,
   loadPatentFullRuleSet,
   selectGateRules,
   type GateCheckType,
@@ -74,7 +76,7 @@ import {
 import { formatViolation, RuleOutputGate } from './runtime/output-gate.ts'
 import { loadSynonymsAsset } from './runtime/synonym-engine.ts'
 import { loadRulePack, resolvePackDir } from './runtime/rule-pack.ts'
-import { loadRuleSetDir, mergeRuleSets } from './runtime/RuleLoader.ts'
+import { loadRuleSetDir, mergeRuleSets, applyRuleOverrides } from './runtime/RuleLoader.ts'
 import {
   caseKeyOfArguments,
   deliveryEvidence,
@@ -276,9 +278,10 @@ export interface Config {
    * Check families the result gate keeps. Defaults to `keyword_blocklist`
    * (incident: a hit is a violation). Widening to
    * `pattern_analysis` / `citation_analysis` / `quote_repetition` is a
-   * deployment choice; the absence-based families (`structural_analysis` /
-   * `synonym_match`) are rejected with a warning, because a tool result's prose
-   * is always "missing" most expected elements — they run through
+   * deployment choice; an unknown family, an absence-based family
+   * (`structural_analysis` / `synonym_match`), an empty selection, or a rule set
+   * that yields no rule for the selected families fails plugin load, because a
+   * zero-rule gate would pass every result: absence-based rules run through
    * {@link Config.structuralGate} instead. Widening adds log lines only while
    * the shipped incident-family rules are `action: warn`.
    */
@@ -307,18 +310,22 @@ export interface Config {
    * template's closure cannot stand in for the run this delivery owes. A
    * requirement's `matchesDraftTexts` binds the check to content: the
    * prerequisite's recorded digests must cover the named projections of the
-   * draft being delivered, so a run over an older revision does not count
-   * (see {@link Config.deliveryGateDigestMode} for shadow observation). No
+   * draft being delivered, so a run over an older revision does not count.
+   * Only a claims-spec SpecDraft projects to those texts: `enforce` denies a
+   * template draft as unverifiable and `shadow` observes it, while an absent
+   * or malformed draft stays with the delivery tool's own structural report
+   * (see {@link Config.deliveryGateDigestMode}). No
    * entry ships: the prerequisites a deployment requires are its delivery
    * policy, not this package's.
    */
   deliveryGate: DeliveryGateEntry[]
   /**
    * Digest check mode for `matchesDraftTexts` evidence: `enforce` denies a
-   * delivery whose prerequisite read different text than the submitted draft;
-   * `shadow` only logs the mismatch (and the unverifiable-draft case) so a
-   * deployment can measure false rejections before enforcing. Defaults to
-   * `enforce` so an unset mode never silently downgrades the gate.
+   * delivery whose prerequisite read different text than the submitted draft,
+   * and denies a template draft whose texts cannot be projected; `shadow` only
+   * logs the mismatch (and the unverifiable-draft case) so a deployment can
+   * measure false rejections before enforcing. Defaults to `enforce` so an
+   * unset mode never silently downgrades the gate.
    */
   deliveryGateDigestMode: 'shadow' | 'enforce'
   /**
@@ -326,9 +333,11 @@ export interface Config {
    * text arguments must pass the shipped patent index and, for the four civil
    * statutes the legal-law extractor recognizes unconditionally (民法典,
    * 民事诉讼法, 劳动合同法, 公司法), the legal-law index. A civil statute
-   * outside that index is skipped rather than denied. A citation that is out of
-   * range, absent from the index, unverified, or narrowed to a missing
-   * paragraph or item denies the call.
+   * outside that index is skipped rather than denied. Only an out-of-range
+   * citation or a proposition mismatch denies the call; not-indexed, unverified,
+   * and unmatched findings match patent-law's default policy and stay
+   * non-blocking. An unreadable or missing index becomes a denial reason rather
+   * than a pass.
    */
   citationGate: CitationGateEntry[]
   /** When true, review-level violations block without an approval round-trip (unattended fail-closed). */
@@ -368,19 +377,25 @@ export const Config: z<Partial<Config>, Config> = z.object({
   approvalDisabled: z.boolean().default(false),
 })
 
-/** 解析门禁检查族：未知取值与「缺失即违规」族都告警并跳过，其余按声明顺序保留。 */
-function resolveGateCheckTypes(declared: readonly string[], warnings: string[]): GateCheckType[] {
+/** 解析门禁检查族：未知取值、缺失即违规族与空结果都是配置错误，加载期失败。 */
+function resolveGateCheckTypes(declared: readonly string[]): GateCheckType[] {
   const resolved: GateCheckType[] = []
   for (const value of declared) {
     if (!isGateCheckType(value)) {
-      warnings.push(`未知的门禁检查类型 "${value}"（可用：${GATE_CHECK_TYPES.join(' / ')}），已忽略`)
-      continue
+      throw new Error(
+        `未知的门禁检查类型 "${value}"（可用：${GATE_CHECK_TYPES.join(' / ')}）；请修正 patent-rule 的 gateCheckTypes 配置`,
+      )
     }
     if ((ARTIFACT_GATE_CHECK_TYPES as readonly string[]).includes(value)) {
-      warnings.push(`门禁检查类型 "${value}" 是「缺失即违规」族，对工具结果全文评测会海量误报；该族只经制品结构门禁（structuralGate，按声明的入参取制品文本）执行，已忽略`)
-      continue
+      throw new Error(
+        `门禁检查类型 "${value}" 是「缺失即违规」族，对工具结果全文评测会海量误报；`
+        + '该族只经制品结构门禁（structuralGate，按声明的入参取制品文本）执行；请从 gateCheckTypes 移除',
+      )
     }
     resolved.push(value)
+  }
+  if (resolved.length === 0) {
+    throw new Error('门禁检查类型为空：至少声明一个检查类型，不能注册零规则输出门禁')
   }
   return resolved
 }
@@ -497,8 +512,16 @@ export function apply(ctx: Context, config: Config): void {
       manifestPath: config.manifestPath,
       ...(config.rulesDir !== undefined ? { rulesDir: config.rulesDir } : {}),
     })
-    ruleSet = result.ruleSet
-    warnings = result.warnings
+    // 与 loadPatentFullRuleSet 同一口径：规则包合入前应用激活评审覆盖，否则同一条
+    // 规则在 manifest 路径与默认路径下 action 不同（评审降级只在一条路径生效）。
+    const overrides = loadActivationOverrides(config.rulesDir)
+    const patchIssues: RuleSetValidationIssue[] = []
+    ruleSet = applyRuleOverrides(result.ruleSet, overrides.byId, patchIssues)
+    warnings = [
+      ...result.warnings,
+      ...overrides.warnings,
+      ...patchIssues.map(issue => issue.message),
+    ]
   } else {
     const base = loadPatentFullRuleSet(config.rulesDir)
     ruleSet = base.ruleSet
@@ -519,7 +542,7 @@ export function apply(ctx: Context, config: Config): void {
       }
     }
   }
-  const gateCheckTypes = resolveGateCheckTypes(config.gateCheckTypes, warnings)
+  const gateCheckTypes = resolveGateCheckTypes(config.gateCheckTypes)
   // 门禁声明与工具入参的核对在加载期完成；工具尚未注册时留给运行期（调用前必有一份
   // 已注册的定义），避免插件加载顺序决定 strict 是否误报。
   const toolParameters = (tool: string): Record<string, unknown> | undefined => {
@@ -543,7 +566,14 @@ export function apply(ctx: Context, config: Config): void {
   const synonyms = loadSynonymsAsset(config.rulesDir)
   warnings.push(...synonyms.warnings)
   for (const warning of warnings) ctx.logger.warn('patent-rule: ' + warning)
-  const gate = new RuleOutputGate(selectGateRules(ruleSet, gateCheckTypes), { synonyms: synonyms.synonyms })
+  const gateRules = selectGateRules(ruleSet, gateCheckTypes)
+  if (gateRules.rules.length === 0) {
+    throw new Error(
+      `输出门禁规则为零：规则集中没有检查类型为 ${gateCheckTypes.join(' / ')} 的规则；`
+      + '请检查规则资产或 gateCheckTypes 配置，门禁不能以零规则运行',
+    )
+  }
+  const gate = new RuleOutputGate(gateRules, { synonyms: synonyms.synonyms })
   // Expose the same gate to team-consumers (e.g. patent-teams) so a task
   // completion can be rule-gated consistently with the tools/post-execute path.
   ctx.provide('patentRuleGate', gate)

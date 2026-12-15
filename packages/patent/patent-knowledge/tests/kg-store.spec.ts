@@ -144,22 +144,34 @@ describe('KgStore unified schema', () => {
   it('caches getNode hits and misses', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-cache-'))
     cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
-    const store = withStore(makeUnifiedDb(dir, true))
+    const dbPath = makeUnifiedDb(dir, true)
+    const store = withStore(dbPath)
     expect(store.getNode('n1')?.name).toBe('创造性')
-    expect(store.getNode('n1')?.name).toBe('创造性') // cache hit
     expect(store.getNode('nope')).toBeUndefined()
+    // Out-of-band SQLite writes prove both entries come from the cache, not a re-query.
+    const db = new DatabaseSync(dbPath)
+    db.prepare("UPDATE kg_nodes SET name = '外部修改' WHERE id = 'n1'").run()
+    db.prepare("INSERT INTO kg_nodes (id, node_type, name, content) VALUES ('nope', 'Concept', '新增', '外部新增')").run()
+    db.close()
+    expect(store.getNode('n1')?.name).toBe('创造性') // cache hit
     expect(store.getNode('nope')).toBeUndefined() // cached miss
   })
 
-  it('keeps getNode semantics under a one-entry bound', () => {
+  it('evicts the least recently used node when the cache bound is exceeded', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kg-cache-bound-'))
     cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
-    const store = new KgStore(makeUnifiedDb(dir, true), { nodeCacheMaxEntries: 1 })
+    const dbPath = makeUnifiedDb(dir, true)
+    const store = new KgStore(dbPath, { nodeCacheMaxEntries: 1 })
     cleanups.push(() => { store.close() })
     expect(store.getNode('n1')?.name).toBe('创造性')
-    expect(store.getNode('n1')?.name).toBe('创造性') // the bound only decides what stays cached
-    expect(store.getNode('nope')).toBeUndefined()
-    expect(store.getNode('n1')?.id).toBe('n1')
+    expect(store.getNode('n2')?.name).toBe('新颖性') // evicts n1
+    const db = new DatabaseSync(dbPath)
+    db.prepare("UPDATE kg_nodes SET name = '外部修改' WHERE id = 'n1'").run()
+    db.prepare("UPDATE kg_nodes SET name = '外部修改2' WHERE id = 'n2'").run()
+    db.close()
+    expect(store.getNode('n2')?.name).toBe('新颖性') // n2 stayed cached
+    expect(store.getNode('n1')?.name).toBe('外部修改') // evicted n1 re-reads the store
+    expect(store.getNode('n2')?.name).toBe('外部修改2') // n1's reload evicted n2
   })
 
   it('searches via FTS, falls back to LIKE on FTS miss, and rejects blank queries', () => {

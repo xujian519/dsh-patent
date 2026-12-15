@@ -14,7 +14,7 @@
 
 import { articleCitationFocus } from '@deepseek-ai/dsh-patent-core'
 import { findArticle, findSection } from './baseline.ts'
-import { resolveGuidelineView, staleSectionFor } from './guideline-view.ts'
+import { isSuccessorTranscribed, resolveGuidelineView, staleSectionFor } from './guideline-view.ts'
 import { parseLawReference } from './reference.ts'
 import { queryArticleLineage } from './lineage.ts'
 import type {
@@ -66,7 +66,7 @@ export function queryValidity(
  * | `active`    | Entry found, transcribed, not a stale old path, and its paragraphs contain the cited one. |
  * | `revised`   | Statute lineage records a revision. |
  * | `repealed`  | Explicit repeal record (reserved; no current data path). |
- * | `unverified`| Entry missing, untranscribed, out of range, unknown law or revision, or a stale old path. |
+ * | `unverified` | Missing/untranscribed entry, out of range, unknown law/revision, stale path, or successor with no transcribed changes. |
  *
  * A guideline section outside `versions` and `staleSections` was not modified by the successor
  * revision and keeps its 2023 text as current. A successor without transcribed change records
@@ -226,8 +226,9 @@ function paragraphGap(
  * their 2023 text cannot be cited under the current numbering, so they are
  * `unverified`. `versions` replace the text of the sections the revision
  * changed; a section outside both lists was not modified and keeps its 2023
- * text as current. A baseline that declares `supersededBy` without any version
- * record cannot tell which sections changed and is reported `unverified`.
+ * text as current. A baseline whose declared `supersededBy` revision is absent
+ * from `versions` cannot tell which sections changed and is reported
+ * `unverified`.
  */
 function decideSectionValidity(
   reference: Extract<LawReference, { kind: 'guideline-section' }>,
@@ -263,7 +264,7 @@ function decideSectionValidity(
 
   // A declared successor without transcribed changes leaves the scope of the
   // revision unknown; fail closed instead of treating every section as current.
-  if (view.supersededBy !== null && baseline.versions.length === 0) {
+  if (view.supersededBy !== null && !isSuccessorTranscribed(baseline)) {
     return {
       reference,
       state: 'unverified',

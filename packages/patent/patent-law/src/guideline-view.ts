@@ -12,6 +12,21 @@ import { coversSection } from './section-path.ts'
 import type { LawBaseline, SectionEntry, StaleSection } from './types.ts'
 
 /**
+ * Whether the guideline baseline's declared successor revision has transcribed
+ * section changes in the index.
+ *
+ * When `supersededBy` names a revision absent from `versions`, the index cannot
+ * tell which sections the revision changed, so the verifier and the citator
+ * fail closed instead of treating untouched sections as current.
+ * @param baseline - the loaded guideline baseline.
+ * @returns true when no successor is declared or its revision is transcribed.
+ */
+export function isSuccessorTranscribed(baseline: LawBaseline): boolean {
+  const successor = baseline.supersededBy
+  return successor === null || baseline.versions.some(version => version.revision === successor)
+}
+
+/**
  * Resolve the guideline baseline view for a revision.
  *
  * Without a revision, the latest transcribed override is applied
@@ -26,7 +41,7 @@ import type { LawBaseline, SectionEntry, StaleSection } from './types.ts'
  */
 export function resolveGuidelineView(baseline: LawBaseline, revision: string | undefined): LawBaseline | null {
   const current = baseline.supersededBy
-  const transcribed = current === null || baseline.versions.some(version => version.revision === current)
+  const transcribed = isSuccessorTranscribed(baseline)
   const target = revision ?? (transcribed ? baseline.versions.at(-1)?.revision : current) ?? null
   if (target === null || target === baseline.revision) return baseline
   const targetIndex = baseline.versions.findIndex(version => version.revision === target)

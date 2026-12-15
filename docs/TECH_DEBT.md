@@ -395,7 +395,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-core/src/atoms/handlers/builtin/evidence-check.ts` | 接受 | 872 | 单个 atom handler 的五阶段，最大函数 123 行，超阈值 8%；S-PAT-011 保留原始片段文本用于完整性比对（`firstTextRaw`），文件由 842 推到 864 行；2026-12-09 Wave 4 把「未提供证据清单」落成一条结构化待核项（`EVID-NOT-RUN`），到 866 行；2026-12-12 日期读取改用共享分类器后到 872 行 |
 | `packages/patent/patent-tools/src/figure/primitives/dot-builder.ts` | 接受 | 877 | 单一 DOT 词汇表：五个 builder 各 <60 行，共享头部/标号/转义契约；2026-11-29 规范化 id 去重把文件从 839 推到 873；2026-12-10 未命中组件的显式标号不再占用自动分配序列后为 877 行 |
 | `packages/patent/patent-core/src/ipc/ipc-classifier.ts` | 接受 | 807 | 数据表为主：`IPC_DOMAINS` 409 行 + 明细表 260 行，分类函数 <30 行 |
-| `packages/patent/patent-rule/src/runtime/RuleLoader.ts` | 接受 | 899 | 规则资产加载与校验：两种 rules 形态、10 类 check 解析器、正则 ReDoS 防护与诊断聚合同处一个加载入口。2026-11-29 技术债 W3 把 `parseCheck` 的 202 行 switch 拆成按类型的解析器表并补分派注释，文件由 807 升到 840 行；增长来自 10 个解析器的独立函数边界与 JSDoc，单函数最大 58 行，拆文件只会把资产校验的判据与诊断消息分到两处 |
+| `packages/patent/patent-rule/src/runtime/RuleLoader.ts` | 接受 | 916 | 规则资产加载与校验：两种 rules 形态、10 类 check 解析器、正则 ReDoS 防护与诊断聚合同处一个加载入口。2026-11-29 技术债 W3 把 `parseCheck` 的 202 行 switch 拆成按类型的解析器表并补分派注释，文件由 807 升到 840 行；增长来自 10 个解析器的独立函数边界与 JSDoc，单函数最大 58 行，拆文件只会把资产校验的判据与诊断消息分到两处。2026-12-09 Wave 2 的规则有效期读取与补丁解析推到 899 行；2026-12-15 W4-5a 把 premise 改为结构化解析结果并给文件级校验问题加 `fatal` 标记，推到 916 行 |
 | `packages/patent/patent-core/src/draft/validate.ts` | 接受 | 835 | 受控草案校验入口：按部分聚合违规。附图说明列表项禁图号/句末标点把文件从 776 推到 811；非数组且带 item 键时的改写说明再推到 823；2026-11-29 可选 patentType 的枚举校验推到 834。新增函数不足 20 行，拆分会把 SpecDraft 窄化与违规聚合拆散 |
 | `packages/patent/patent-tools/src/tool/generate-patent-figure.ts` | 拆分 | 800 | 多面板路径与交付链已分拆；入口保留 schema 与单图编排 |
 | `packages/patent/patent-core/src/evidence/engine.ts` | 拆分 | 800 | 三性、类型特定、使用公开、证明标准已分模块；类只保留编排 |
@@ -419,6 +419,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 
+- **2026-12-15 W4-5a 规则门禁修复计入结构债**:`RuleLoader.ts` 899 → **916**（PR-05 的 premise 结构化解析、PR-08 的文件级 `fatal` 标记），按上表接受；其余计数不变。
 - **2026-12-14 附图索引按案检索计入结构债**:`search_patent_figure` 注入会话目录解析，按条目的案卷归属过滤；`wiring.ts` 1045 → **1046**，按上表接受。新增 `tool/internal/matter-root.ts`（30 行）未越阈值；其余计数不变。
 - **2026-12-14 XP-011 制品存储根内校验计入结构债**:新增 `createArtifactStore(rootDir)` 后，`workflow-helpers.ts` 增加 `artifactStore` 并给制品采集与补采传受限实例，874 → **909**；`patent-workflow-run.ts` 的制品注入走受限实例，1539 → **1541**；两处均按上表接受。`lint.v8-ignore` 计数不变。
 - **2026-12-12 第 25 批日期与文本判定单源计入结构债**:`evidence-check.ts` 866 → **872**（日期读取改用共享的 `readDateText`/`readPresentDateText` 分类）、`draft/validate.ts` 834 → **835**（槽位计数改名 `slotVisibleChars`），均按上表接受；`lint.v8-ignore` 与 `lint.patent-v8-ignore` 不变（日期读取处撤 1 条、抵触申请处补 1 条）。

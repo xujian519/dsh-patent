@@ -2,8 +2,11 @@
  * 交付物引用门禁：交付入参里的每一处已识别引用都要能按随包索引核验。
  *
  * 交付前置门禁只证明本会话跑过 `law_verify`。本模块在渲染前再读制品文本本身，
- * 用与 `law_verify` 相同的解析器和索引判定。条号超出范围、索引没有这部法、
- * 条文未转录，或款、项不存在，都拒绝这次调用。
+ * 用与 `law_verify` 相同的解析器和索引判定。条号超出范围（out-of-range）与
+ * 命题与条文冲突（mismatch）拒绝这次调用；未索引、未转录与命题无对应条目
+ * 不阻断——与 `patent-law` 的默认引用策略一致，索引缺口应显示而不应劝模型
+ * 删掉合法引用。索引资产缺失或损坏属于部署故障，捕获后转成拒绝理由而不是
+ * 未处理异常，门禁不以缺索引放行。
  * @module @deepseek-ai/dsh-patent-rule/runtime/citation-gate
  */
 
@@ -15,6 +18,7 @@ import {
   legalLawBaselineDir,
   parseLegalLawBaseline,
   verifyLegalCitation,
+  type LegalCitationDecision,
   type LegalLawBaseline,
   type LegalLawName,
 } from '@deepseek-ai/dsh-legal-law'
@@ -34,14 +38,46 @@ export type CitationGateEntry = {
   whenArgs?: Record<string, DeclaredArgValue>
 }
 
-const BLOCKING = new Set(['not-indexed', 'unverified', 'out-of-range', 'mismatch'])
+/** 引用门禁的索引目录覆盖；缺省使用随包资产，测试可注入夹具目录。 */
+export type CitationGateIndexOptions = {
+  /** 专利法条索引目录；缺省为随包索引。 */
+  patentLawDir?: string
+  /** 民事法条索引目录；缺省为随包索引。 */
+  civilLawDir?: string
+}
 
-let patentBaselines: Map<LawName, LawBaseline> | undefined
-let civilBaselines: Map<LegalLawName, LegalLawBaseline> | undefined
+/** 民事法条索引加载结果：解析成功的基线与逐文件失败原因。 */
+export type CivilCitationIndex = {
+  /** 按法律名称索引的基线。 */
+  baselines: Map<LegalLawName, LegalLawBaseline>
+  /** 每个不可读或无法解析的文件一条原因，不抛出。 */
+  issues: string[]
+}
 
-function patentIndex(): Map<LawName, LawBaseline> {
-  patentBaselines ??= loadLawBaselines()
-  return patentBaselines
+const BLOCKING_DECISIONS = new Set<string>(['out-of-range', 'mismatch'])
+
+const patentIndexes = new Map<string, Map<LawName, LawBaseline>>()
+const civilIndexes = new Map<string, CivilCitationIndex>()
+
+/**
+ * Whether a citation decision blocks delivery through the citation gate.
+ * Out-of-range citations and proposition mismatches block; not-indexed,
+ * unverified, and unmatched findings stay visible without blocking, matching
+ * patent-law's default citation policy.
+ * @param decision - the decision produced by the patent or legal-law verifier.
+ * @returns true when the gate denies the delivery.
+ */
+export function isBlockingCitationDecision(decision: LegalCitationDecision): boolean {
+  return BLOCKING_DECISIONS.has(decision)
+}
+
+function patentIndex(dir?: string): Map<LawName, LawBaseline> {
+  const key = dir ?? ''
+  const cached = patentIndexes.get(key)
+  if (cached !== undefined) return cached
+  const loaded = loadLawBaselines(dir)
+  patentIndexes.set(key, loaded)
+  return loaded
 }
 
 /**
@@ -58,41 +94,69 @@ const CIVIL_LAW_INDEX_FILES = [
 ]
 
 /**
- * Baselines for the statutes the patent rules cite.
- * @returns baselines keyed by law name.
+ * Load the civil statute baselines a deliverable may cite, collecting
+ * unreadable or malformed files as issues instead of throwing.
+ * @param dir - directory holding the four civil statute baseline files.
+ * @returns the parsed baselines and one issue per failed file.
  */
-function civilIndex(): Map<LegalLawName, LegalLawBaseline> {
-  if (civilBaselines !== undefined) return civilBaselines
-  civilBaselines = new Map()
-  const dir = legalLawBaselineDir()
+export function loadCivilCitationIndex(dir: string): CivilCitationIndex {
+  const baselines = new Map<LegalLawName, LegalLawBaseline>()
+  const issues: string[] = []
   for (const file of CIVIL_LAW_INDEX_FILES) {
     const path = join(dir, file)
-    const baseline = parseLegalLawBaseline(readFileSync(path, 'utf8'), path)
-    civilBaselines.set(baseline.law, baseline)
+    try {
+      const baseline = parseLegalLawBaseline(readFileSync(path, 'utf8'), path)
+      baselines.set(baseline.law, baseline)
+    } catch (error) {
+      issues.push(`无法加载民事法条索引 ${path}：${(error as Error).message}`)
+    }
   }
-  return civilBaselines
+  return { baselines, issues }
+}
+
+function civilIndex(dir?: string): CivilCitationIndex {
+  const resolved = dir ?? legalLawBaselineDir()
+  const cached = civilIndexes.get(resolved)
+  if (cached !== undefined) return cached
+  const loaded = loadCivilCitationIndex(resolved)
+  civilIndexes.set(resolved, loaded)
+  return loaded
 }
 
 /**
  * Citations in `text` that the shipped indexes do not accept.
  * @param text - deliverable text.
- * @returns one reason per blocking citation, in order of appearance.
+ * @param options - optional baseline directory overrides.
+ * @returns one reason per blocking citation or unusable index, in order of appearance.
  */
-export function blockingCitationDecisions(text: string): string[] {
+export function blockingCitationDecisions(text: string, options: CitationGateIndexOptions = {}): string[] {
   if (text.trim() === '') return []
   const reasons: string[] = []
-  const patent = patentIndex()
-  for (const reference of extractLawReferences(text)) {
-    const finding = verifyCitation(reference, patent)
-    if (BLOCKING.has(finding.decision)) reasons.push(`${reference.raw}：${finding.reason}`)
+  const patentReferences = extractLawReferences(text)
+  if (patentReferences.length > 0) {
+    try {
+      const patent = patentIndex(options.patentLawDir)
+      for (const reference of patentReferences) {
+        const finding = verifyCitation(reference, patent)
+        if (isBlockingCitationDecision(finding.decision)) reasons.push(`${reference.raw}：${finding.reason}`)
+      }
+    } catch (error) {
+      reasons.push(`随包专利法条索引不可用，无法核验引用：${(error as Error).message}`)
+    }
   }
-  const civil = civilIndex()
-  for (const reference of extractLegalLawReferences(text)) {
-    // 本索引只随包了常引的几部法；其余法名（刑法、著作权法…）不在这里核验，
-    // 不能把「没索引」报成核验失败——那会拒掉合法交付并劝模型删掉正确引用。
-    if (!civil.has(reference.law)) continue
-    const finding = verifyLegalCitation(reference, civil)
-    if (BLOCKING.has(finding.decision)) reasons.push(`${reference.raw}：${finding.reason}`)
+  const civilReferences = extractLegalLawReferences(text)
+  if (civilReferences.length > 0) {
+    const civil = civilIndex(options.civilLawDir)
+    for (const issue of civil.issues) {
+      reasons.push(`随包民事法条索引不可用，无法核验引用：${issue}`)
+    }
+    for (const reference of civilReferences) {
+      // 本索引只随包了常引的几部法；其余法名（刑法、著作权法…）不在这里核验，
+      // 不能把「没索引」报成核验失败——那会拒掉合法交付并劝模型删掉正确引用。
+      if (!civil.baselines.has(reference.law)) continue
+      const finding = verifyLegalCitation(reference, civil.baselines)
+      if (isBlockingCitationDecision(finding.decision)) reasons.push(`${reference.raw}：${finding.reason}`)
+    }
   }
   return reasons
 }
@@ -143,5 +207,6 @@ export function citationGateUnresolved(
 export function renderCitationGateDenial(tool: string, reasons: readonly string[]): string {
   const listed = reasons.slice(0, 8).join('\n')
   const more = reasons.length > 8 ? `\n另有 ${String(reasons.length - 8)} 处。` : ''
-  return `交付物引用门禁拒绝 ${tool}：制品中的引用未能按随包索引核验。\n${listed}${more}\n请改成现行索引里的条、款或项，或删去无法核验的引用后再调用。`
+  return `交付物引用门禁拒绝 ${tool}：制品中的引用未通过随包索引核验。\n${listed}${more}\n`
+    + '请按现行索引修正条号超出范围或与条文冲突的引用后再调用；未转录、未索引或索引资产不可用的提示请核对 law_verify 结果与安装状态，不要删除合法引用。'
 }

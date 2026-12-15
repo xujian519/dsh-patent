@@ -1,11 +1,14 @@
 // installKnowledgeDb test: trims a fixture source db (compress chunks + drop
 // embeddings) and verifies the output database structure.
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, StatementSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SOURCE_DB_PATH, decompressChunk, installKnowledgeDb } from '@deepseek-ai/dsh-patent-knowledge'
+import { KnowledgeDbVersionError, installKnowledgeDb } from '@deepseek-ai/dsh-patent-knowledge'
+import { DEFAULT_SOURCE_DB_PATH } from '../src/config.ts'
+import { decompressChunk } from '../src/shared/chunk-compression.ts'
+import { KNOWLEDGE_DB } from '../src/shared/schema-versions.ts'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -25,6 +28,21 @@ function makeSourceDb(dir: string): string {
   db.prepare('INSERT INTO embeddings (vector) VALUES (?)').run(new Uint8Array(16))
   db.close()
   return dbPath
+}
+
+/** Read a SQLite integer header pragma (user_version / application_id). */
+function readPragma(db: DatabaseSync, name: 'user_version' | 'application_id'): number {
+  return name === 'user_version'
+    ? (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+    : (db.prepare('PRAGMA application_id').get() as { application_id: number }).application_id
+}
+
+/** Write database version headers without opening through the product helper. */
+function stampDb(dbPath: string, version: number, applicationId: number): void {
+  const db = new DatabaseSync(dbPath)
+  db.exec(`PRAGMA user_version = ${version}`)
+  db.exec(`PRAGMA application_id = ${applicationId}`)
+  db.close()
 }
 
 describe('installKnowledgeDb', () => {
@@ -88,6 +106,89 @@ describe('installKnowledgeDb', () => {
       outDb.close()
     }
     expect(log.some(l => l.includes('VACUUM'))).toBe(true)
+  })
+
+  it('stamps the trimmed output and preserves the stamp across reinstalls', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-install-stamp-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const input = makeSourceDb(dir)
+    const first = join(dir, 'first.db')
+    const second = join(dir, 'second.db')
+    await installKnowledgeDb({ sourceDbPath: input, output: first, skipVerify: true })
+    withOutDb(first, (db) => {
+      expect(readPragma(db, 'user_version')).toBe(KNOWLEDGE_DB.version)
+      expect(readPragma(db, 'application_id')).toBe(KNOWLEDGE_DB.applicationId)
+    })
+
+    // VACUUM INTO 继承已打戳的 header；再次安装不得降版本或丢应用标识。
+    await installKnowledgeDb({ sourceDbPath: first, output: second, skipVerify: true })
+    withOutDb(second, (db) => {
+      expect(readPragma(db, 'user_version')).toBe(KNOWLEDGE_DB.version)
+      expect(readPragma(db, 'application_id')).toBe(KNOWLEDGE_DB.applicationId)
+    })
+  })
+
+  it('rejects a future-version or wrong-application source without touching the previous output', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-install-reject-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const input = makeSourceDb(dir)
+    const output = join(dir, 'knowledge-lite.db')
+    await installKnowledgeDb({ sourceDbPath: input, output, skipVerify: true })
+    const before = readFileSync(output)
+
+    const futureDir = join(dir, 'future')
+    mkdirSync(futureDir)
+    const futureInput = makeSourceDb(futureDir)
+    stampDb(futureInput, KNOWLEDGE_DB.version + 1, KNOWLEDGE_DB.applicationId)
+    await expect(installKnowledgeDb({ sourceDbPath: futureInput, output, skipVerify: true }))
+      .rejects.toThrow(KnowledgeDbVersionError)
+
+    const wrongAppDir = join(dir, 'wrong-app')
+    mkdirSync(wrongAppDir)
+    const wrongAppInput = makeSourceDb(wrongAppDir)
+    stampDb(wrongAppInput, KNOWLEDGE_DB.version, 0x4c415753)
+    await expect(installKnowledgeDb({ sourceDbPath: wrongAppInput, output, skipVerify: true }))
+      .rejects.toThrow(KnowledgeDbVersionError)
+
+    expect(readFileSync(output).equals(before)).toBe(true)
+    expect(readdirSync(dir).filter(name => name.includes('.tmp-'))).toEqual([])
+  })
+
+  it('compresses chunks in one transaction before dropping tables and vacuuming', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-install-tx-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const input = makeSourceDb(dir)
+    const output = join(dir, 'knowledge-lite.db')
+    const events: string[] = []
+    const updateStatements = new WeakSet<object>()
+    const originalExec = Reflect.get(DatabaseSync.prototype, 'exec')
+    const originalPrepare = Reflect.get(DatabaseSync.prototype, 'prepare')
+    const originalRun = Reflect.get(StatementSync.prototype, 'run')
+    const execSpy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'VACUUM') events.push(sql)
+      else if (sql.startsWith('DROP TABLE')) events.push('DROP')
+      originalExec.call(this, sql)
+    })
+    const prepareSpy = vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+      const statement = originalPrepare.call(this, sql)
+      if (sql === 'UPDATE chunks SET content = ? WHERE id = ?') updateStatements.add(statement)
+      return statement
+    })
+    const runSpy = vi.spyOn(StatementSync.prototype, 'run').mockImplementation(function (
+      this: StatementSync,
+      ...args: Parameters<StatementSync['run']>
+    ) {
+      if (updateStatements.has(this)) events.push('COMPRESS_UPDATE')
+      return originalRun.apply(this, args)
+    })
+    try {
+      await installKnowledgeDb({ sourceDbPath: input, output, skipVerify: true })
+    } finally {
+      runSpy.mockRestore()
+      prepareSpy.mockRestore()
+      execSpy.mockRestore()
+    }
+    expect(events).toEqual(['BEGIN', 'COMPRESS_UPDATE', 'COMMIT', 'DROP', 'VACUUM'])
   })
 
   it('compresses long bodies past the first id window', async () => {

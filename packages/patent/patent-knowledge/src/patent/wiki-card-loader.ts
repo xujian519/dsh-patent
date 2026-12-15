@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { parseDocument } from 'yaml'
 import { errorMessage } from '@deepseek-ai/dsh-value'
@@ -9,6 +9,7 @@ import { errorMessage } from '@deepseek-ai/dsh-value'
  * - 扫描 wiki 目录下全部 .md 卡片（约 1548 张，不含商标目录）
  * - 加载 patent-cards/card-index.json 增强元数据（concept/domain/quality）
  * - 惰性按需读取正文（内存只存元数据，正文读后缓存）
+ * - 只读语义：不向 wiki 目录写任何缓存或元数据文件
  */
 
 export type WikiCardMeta = {
@@ -51,38 +52,20 @@ type CardIndexJson = {
 
 const CARD_INDEX_NAME = 'card-index.json'
 const MAX_CACHE_ENTRIES = 64
-/** 扫描结果缓存文件（wiki 根目录下）。 */
-const SCAN_CACHE_NAME = '.wiki-meta.json'
-const SCAN_CACHE_VERSION = 2
-
-/** 目录结构摘要（缓存失效验证用：逐目录 readdir 对比条目，无 stat 调用）。 */
-type ScanDirSummary = { dir: string; entries: string[] }
-/**
- * 扫描结果缓存（文件元数据 + 目录摘要）。
- * `mtimeMs` 仅 patent-cards/ 卡片记录（其头部元数据来自文件内容，需感知
- * 内容变更）；其余目录的元数据由文件名推导，不受内容影响，无需验证。
- */
-type ScanCache = {
-  version: number
-  files: Array<{ path: string; meta: WikiCardMeta; mtimeMs?: number | undefined }>
-  dirs: ScanDirSummary[]
-}
 
 /** WikiCardLoader 构造选项。 */
 export type WikiCardLoaderOptions = {
-  /** 降级日志（可选；不传则静默降级，保持向后兼容）。 */
-  logger?: { warn?: (...args: unknown[]) => void }
+  /** 降级日志（可选；不传则静默降级）。 */
+  logger?: { warn: (message: string) => void }
 }
 
-/** Wiki 卡片加载器（扫描 wiki 目录，惰性读取正文）。 */
+/** Wiki 卡片加载器（扫描 wiki 目录，惰性读取正文；不写入 wiki 目录）。 */
 export class WikiCardLoader {
   private readonly wikiPath: string
-  private readonly logger?: { warn?: (...args: unknown[]) => void } | undefined
+  private readonly logger?: { warn: (message: string) => void } | undefined
   private readonly cards: WikiCardMeta[] = []
   private readonly byId = new Map<string, WikiCardMeta>()
   private readonly contentCache = new Map<string, string>()
-  /** patent-cards/ 卡片的 mtime 摘要（写入扫描缓存，供下次启动验证内容变更）。 */
-  private readonly scanMtimes = new Map<string, number>()
   private loaded = false
 
   constructor(wikiPath: string, options: WikiCardLoaderOptions = {}) {
@@ -96,60 +79,37 @@ export class WikiCardLoader {
 
     // 1. 扫描全部 .md 文件（loaded 在成功后置位：扫描抛错（坏符号链接/
     // 不可读目录）时保持未加载，后续调用可重试，避免永久污染加载器）
-    // 优先复用 .wiki-meta.json 扫描缓存（含目录结构摘要验证），命中时跳过
-    // 递归扫描与卡片头部元数据提取（约 1548 次 readFileSync）。
-    let fromCache = false
+    let files: string[]
     try {
-      const cachedFiles = this.tryLoadScanCache()
-      if (cachedFiles) {
-        for (const entry of cachedFiles) {
-          this.byId.set(entry.meta.id, entry.meta)
-        }
-        fromCache = true
-      }
+      files = this.scanMarkdownFiles(this.wikiPath)
     } catch (error) {
-      this.logger?.warn?.(
-        `[wiki-card-loader] 扫描缓存校验失败: ${errorMessage(error)}`,
-      )
+      this.logger?.warn(`[wiki-card-loader] 扫描 wiki 目录失败: ${errorMessage(error)}`)
+      this.loaded = false
+      return
     }
-    if (!fromCache) {
-      let files: string[]
-      try {
-        files = this.scanMarkdownFiles(this.wikiPath)
-      } catch (error) {
-        this.logger?.warn?.(
-          `[wiki-card-loader] 扫描 wiki 目录失败: ${errorMessage(error)}`,
-        )
-        this.loaded = false
-        return
-      }
-      for (const file of files) {
-        const rel = relative(this.wikiPath, file)
-        const id = rel.replace(/\.md$/, '')
-        const title = this.titleFromFileName(id)
-        const meta: WikiCardMeta = { id, title, relativePath: rel }
+    for (const file of files) {
+      const rel = relative(this.wikiPath, file)
+      const id = rel.replace(/\.md$/, '')
+      const title = this.titleFromFileName(id)
+      const meta: WikiCardMeta = { id, title, relativePath: rel }
 
-        // patent-cards 卡片头部含 `- 概念: X` 元数据行，提取增强索引；
-        // 同时记录 mtime，缓存验证时据此感知内容原地修改（文件名不变）。
-        if (rel.startsWith('patent-cards/')) {
-          try {
-            const head = readFileSync(file, 'utf8').split('\n').slice(0, 20).join('\n')
-            const metadata = this.extractMetadata(head)
-            if (metadata['概念']) meta.concept = metadata['概念']
-            if (metadata['领域']) meta.domain = metadata['领域']
-            const quality = Number.parseFloat(metadata['质量分'] ?? '')
-            if (Number.isFinite(quality)) meta.quality = quality
-            this.scanMtimes.set(id, statSync(file).mtimeMs)
-          } catch (error) {
-            // 读取失败仅保留文件名标题
-            this.logger?.warn?.(
-              `[wiki-card-loader] 读取卡片头部元数据失败 ${file}: ${errorMessage(error)}`,
-            )
-          }
+      // patent-cards 卡片头部含 `- 概念: X` 元数据行，提取增强索引。
+      if (rel.startsWith('patent-cards/')) {
+        try {
+          const head = readFileSync(file, 'utf8').split('\n').slice(0, 20).join('\n')
+          const metadata = this.extractMetadata(head)
+          if (metadata['概念']) meta.concept = metadata['概念']
+          if (metadata['领域']) meta.domain = metadata['领域']
+          const quality = Number.parseFloat(metadata['质量分'] ?? '')
+          if (Number.isFinite(quality)) meta.quality = quality
+        } catch (error) {
+          // 读取失败仅保留文件名标题
+          this.logger?.warn(
+            `[wiki-card-loader] 读取卡片头部元数据失败 ${file}: ${errorMessage(error)}`,
+          )
         }
-        this.byId.set(id, meta)
       }
-      this.writeScanCache()
+      this.byId.set(id, meta)
     }
     this.loaded = true
 
@@ -179,7 +139,7 @@ export class WikiCardLoader {
         }
       } catch (error) {
         // card-index.json 损坏时仅用文件扫描结果
-        this.logger?.warn?.(
+        this.logger?.warn(
           `[wiki-card-loader] card-index.json 解析失败（仅用文件扫描结果）: ${errorMessage(error)}`,
         )
       }
@@ -352,91 +312,6 @@ export class WikiCardLoader {
       }
     }
     return results
-  }
-
-  /**
-   * 尝试从 .wiki-meta.json 恢复扫描结果。失效判定：
-   * 1. 目录结构摘要逐目录 readdir 对比（新增/删除/重命名卡片）；
-   * 2. patent-cards/ 卡片 mtime 对比（内容原地修改，文件名不变）。
-   * 两者任一失配即失效，需全量重建。目录摘要与 mtime 均排除缓存文件自身。
-   */
-  private tryLoadScanCache(): ScanCache['files'] | null {
-    const cachePath = join(this.wikiPath, SCAN_CACHE_NAME)
-    if (!existsSync(cachePath)) return null
-    let cache: ScanCache
-    try {
-      cache = JSON.parse(readFileSync(cachePath, 'utf8')) as ScanCache
-    } catch {
-      return null
-    }
-    if (cache.version !== SCAN_CACHE_VERSION || !Array.isArray(cache.files) || !Array.isArray(cache.dirs)) {
-      return null
-    }
-    for (const summary of cache.dirs) {
-      let entries: string[]
-      try {
-        entries = readdirSync(join(this.wikiPath, summary.dir))
-          .filter(name => name !== SCAN_CACHE_NAME)
-          .sort()
-      } catch {
-        return null // 目录缺失/不可读 → 失效
-      }
-      if (entries.length !== summary.entries.length || !summary.entries.every((entry, i) => entry === entries[i])) {
-        return null
-      }
-    }
-    for (const entry of cache.files) {
-      if (typeof entry.mtimeMs !== 'number') continue // 非 patent-cards：无内容依赖
-      try {
-        if (statSync(join(this.wikiPath, entry.path)).mtimeMs !== entry.mtimeMs) return null
-      } catch {
-        return null // 文件缺失/不可读 → 失效
-      }
-    }
-    return cache.files
-  }
-
-  /** 扫描完成后写入缓存（目录结构摘要 + 卡片元数据 + mtime）。失败仅告警，不影响加载。 */
-  private writeScanCache(): void {
-    try {
-      const dirs: ScanDirSummary[] = []
-      const collectDirs = (dir: string): void => {
-        const entries = readdirSync(dir, { withFileTypes: true })
-        const rel = relative(this.wikiPath, dir)
-        // 排除缓存文件自身：否则下次启动 readdir 多出 .wiki-meta.json
-        // 必然与摘要失配，触发一次无谓的全量重扫。
-        dirs.push({
-          dir: rel === '' ? '.' : rel,
-          entries: entries
-            .map(entry => entry.name)
-            .filter(name => name !== SCAN_CACHE_NAME)
-            .sort(),
-        })
-        for (const entry of entries) {
-          if (entry.name.startsWith('.')) continue
-          const isDir =
-            entry.isDirectory() || (entry.isSymbolicLink() && statSync(join(dir, entry.name)).isDirectory())
-          if (isDir) {
-            collectDirs(join(dir, entry.name))
-          }
-        }
-      }
-      collectDirs(this.wikiPath)
-      const cache: ScanCache = {
-        version: SCAN_CACHE_VERSION,
-        files: [...this.byId.values()].map(meta => ({
-          path: meta.relativePath,
-          meta,
-          mtimeMs: this.scanMtimes.get(meta.id),
-        })),
-        dirs,
-      }
-      writeFileSync(join(this.wikiPath, SCAN_CACHE_NAME), JSON.stringify(cache))
-    } catch (error) {
-      this.logger?.warn?.(
-        `[wiki-card-loader] 写入扫描缓存失败（不影响加载）: ${errorMessage(error)}`,
-      )
-    }
   }
 
   /** 从相对路径推断标题（文件名去掉扩展名，路径分隔符换空格）。 */

@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KgStore, PatentKgAdapter, resolveNodeTypes } from '@deepseek-ai/dsh-patent-knowledge'
+import { KgStore } from '../src/shared/kg-store.ts'
+import { PatentKgAdapter, resolveNodeTypes } from '../src/patent/patent-kg-adapter.ts'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -11,7 +12,7 @@ afterEach(() => {
 })
 
 /** Small knowledge.db graph: keyword hit + similar/cite relations incl. missing targets. */
-function makeStore(): { adapter: PatentKgAdapter; dir: string } {
+function makeStore(): { adapter: PatentKgAdapter; store: KgStore; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'patent-kg-adapter-'))
   const dbPath = join(dir, 'knowledge.db')
   const db = new DatabaseSync(dbPath)
@@ -29,6 +30,7 @@ function makeStore(): { adapter: PatentKgAdapter; dir: string } {
   insNode.run('n3', 'SupremeCourtJudgment', '判决', '判决书正文。')
   // 真库（knowledge-lite.db）里这类节点的 node_type 就是 Judgment，不带法院前缀。
   insNode.run('n5', 'Judgment', '某判决', '判决书正文。')
+  insNode.run('n6', 'ConceptDetail', '细则', '判断标准应当结合本领域技术人员的认知水平。')
   const insFts = db.prepare('INSERT INTO kg_nodes_fts (rowid, name, title) VALUES (?, ?, NULL)')
   insFts.run(1, '创造性')
   insFts.run(2, '新颖性')
@@ -41,13 +43,15 @@ function makeStore(): { adapter: PatentKgAdapter; dir: string } {
   insEdge.run('n1', 'n3', 'CITES')
   insEdge.run('n1', 'n3', 'REFERENCES')  // duplicate target: skipped
   insEdge.run('n1', 'n4', 'REFERENCES')  // missing target: skipped
+  insEdge.run('n2', 'n6', 'RELATED_TO')  // second hop: only multi-hop traversal reaches n6
   db.close()
-  const adapter = new PatentKgAdapter(new KgStore(dbPath))
+  const store = new KgStore(dbPath)
+  const adapter = new PatentKgAdapter(store)
   cleanups.push(() => {
     adapter.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { adapter, dir }
+  return { adapter, store, dir }
 }
 
 describe('resolveNodeTypes', () => {
@@ -108,5 +112,13 @@ describe('PatentKgAdapter', () => {
     expect(neighbors.some(n => n.targetId === 'n3')).toBe(true)
     const cites = adapter.getNeighbors('n1', 'CITES')
     expect(cites.some(n => n.targetId === 'n3')).toBe(true)
+  })
+
+  it('expands similar nodes one hop while GraphTraversal expands multi-hop', () => {
+    const { adapter, store } = makeStore()
+    // n1 -RELATED_TO-> n2 -RELATED_TO-> n6: adapter 的相似扩展只取一跳。
+    expect(adapter.getSimilarNodes('n1').map(entry => entry.node.id)).toEqual(['n2'])
+    const expanded = store.expandNeighbors('n1', 'RELATED_TO', 2, 20)
+    expect(expanded.map(entry => entry.node.id)).toEqual(['n2', 'n6'])
   })
 })

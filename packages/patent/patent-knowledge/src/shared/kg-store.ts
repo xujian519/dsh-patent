@@ -30,6 +30,8 @@ export type { KgNeighbor }
 const OR_SEPARATOR_RE = /[\s，。？！、；：,.;!?]+/
 /** 候选词数上限（防超长 query 构造超大 FTS SQL / 多次 LIKE 扫描）。 */
 const MAX_OR_TERMS = 8
+/** 关键词搜索的 limit 上限（防止调用方传入极大 limit 让 SQLite 无界物化）。 */
+const MAX_KEYWORD_LIMIT = 100
 
 /**
  * 节点缓存默认上限。图谱有 11 万级节点，而一个长会话查询过的不同 id 没有自然上界，
@@ -188,7 +190,7 @@ export class KgStore {
   /**
    * 按关键词搜索节点（FTS5 MATCH；短查询或缺失 FTS 时降级 LIKE）。
    * @param keyword 搜索关键词。
-   * @param limit 返回数量上限（默认 10；小数截断、非有限值回退默认、下限 1）。
+   * @param limit 返回数量上限（默认 10；上限 100；小数截断、非有限值回退默认、下限 1）。
    * @param options 关键词搜索选项（phrase/or 模式）。
    * @returns 匹配的节点列表。
    */
@@ -197,7 +199,7 @@ export class KgStore {
     // 不可预期；先去 NUL 再限定条数，避免原始 SQLite 错误与无界扫描。
     const trimmed = sanitizeSearchText(keyword).trim()
     if (!trimmed) return []
-    const capped = resolveResultLimit(limit, 10, Number.MAX_SAFE_INTEGER)
+    const capped = resolveResultLimit(limit, 10, MAX_KEYWORD_LIMIT)
     if (options.mode === 'or') return this.searchByKeywordOr(trimmed, capped)
 
     const runes = Array.from(trimmed)
@@ -357,7 +359,7 @@ export class KgStore {
    * 查询节点的出向邻居（按 relation 过滤可选）。
    * @param nodeId 节点 id。
    * @param relation 关系类型过滤，省略时不限关系。
-   * @param limit 返回邻居数量上限。
+   * @param limit 返回邻居数量上限（默认 20；非有限值回退默认、截断并限定在 1–200）。
    * @returns 邻居节点列表。
    */
   getNeighbors(nodeId: string, relation?: string, limit = 20): KgNeighbor[] {
@@ -367,7 +369,7 @@ export class KgStore {
   /**
    * 按类型列出节点（用于图谱浏览/过滤）。
    * @param nodeType 节点类型。
-   * @param limit 返回数量上限。
+   * @param limit 返回数量上限（默认 50；非有限值回退默认、截断并限定在 1–200）。
    * @returns 该类型的节点列表。
    */
   listByType(nodeType: string, limit = 50): KgNode[] {
@@ -378,8 +380,8 @@ export class KgStore {
    * 展开某个节点的邻居（去重后），附带节点详情。
    * @param nodeId 节点 id。
    * @param relation 关系类型过滤，省略时不限关系。
-   * @param depth 展开深度。
-   * @param limit 每层返回数量上限。
+   * @param depth 展开深度（默认 2；非有限值回退默认、截断并限定在 1–5）。
+   * @param limit 每层返回数量上限（默认 20；非有限值回退默认、截断并限定在 1–200）。
    * @returns 展开得到的邻居节点及其关系列表。
    */
   expandNeighbors(nodeId: string, relation?: string, depth = 2, limit = 20): Array<{ node: KgNode; relation: string }> {

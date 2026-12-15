@@ -516,30 +516,14 @@ export {
 } from './pdf-download.ts'
 export type { PdfBodyFault } from './pdf-download.ts'
 
-// IPC classification + examination-standard lookup.
+// IPC classification; the standards loader stays internal until a patent package imports it.
 export {
-  DEFAULT_IPC_CONFIDENCE,
-  DEFAULT_IPC_SECTION,
   HIGH_CONFIDENCE_THRESHOLD,
-  IPC_DETAIL_DOMAINS,
-  IPC_DETAIL_MIN_CONFIDENCE,
-  IPC_DOMAINS,
   classifyIpc,
   classifyIpcTop,
   getIpcDomain,
-  isHighConfidence,
 } from './ipc/ipc-classifier.ts'
-export type { IpcDetailDomainMeta, IpcDomainMeta } from './ipc/ipc-classifier.ts'
-export {
-  formatStandardsAsContext,
-  loadIpcStandards,
-  queryByArticle,
-  queryIpcDetail,
-  queryIpcStandards,
-  searchStandards,
-} from './ipc/ipc-standards-loader.ts'
-export type { IpcStandardsIndex } from './ipc/ipc-standards-loader.ts'
-export type { IpcClassification, IpcStandardCard } from './ipc/types.ts'
+export type { IpcClassification } from './ipc/types.ts'
 // Graph engine (Pregel-style superstep) + the three patentability subgraphs.
 export type {
   ManifestToGraphDeps,

@@ -204,16 +204,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'requirePython', 'resolveAssetRoot', 'resolveOutputDir', 'unpackedFsPath', 'validateContent', 'verifyFiling',
   ],
   '@deepseek-ai/dsh-patent-knowledge': [
-    'CaseLawSearchEngine', 'DEFAULT_IPC_CONFIDENCE', 'DEFAULT_IPC_SECTION', 'DEFAULT_KNOWLEDGE_DIR',
-    'DEFAULT_SOURCE_DB_PATH', 'FTS_MIN_RUNES', 'GraphTraversal', 'HIGH_CONFIDENCE_THRESHOLD', 'IPC_DETAIL_DOMAINS',
-    'IPC_DETAIL_MIN_CONFIDENCE', 'IPC_DOMAINS', 'KNOWLEDGE_DB', 'KNOWLEDGE_DOC_TYPES', 'KgStore', 'KnowledgeLawSearch',
-    'KnowledgeRuntimeStats', 'LAWS_DB', 'MIN_COMPRESS_CHARS', 'PatentKgAdapter', 'VECTORS_DB', 'WikiCardLoader',
-    'classifyIpc', 'classifyIpcTop', 'compressChunk', 'compressIfSmaller', 'decompressChunk', 'escapeFtsPhrase',
-    'extractLawKeywords', 'formatStandardsAsContext', 'getIpcDomain', 'installKnowledgeDb', 'introspectKgStore',
-    'isHighConfidence', 'isLawVisible', 'joinFtsOrTerms', 'loadIpcStandards', 'openKnowledgeDb', 'parseLawRefsCount',
-    'queryByArticle', 'queryIpcDetail', 'queryIpcStandards', 'registerChunkUncompress', 'resolveAsOf',
-    'resolveKnowledgePaths', 'resolveLawValidity', 'resolveNodeTypes', 'searchStandards', 'shouldCompress',
-    'sqliteHasFts5', 'toNode', 'toRecord', 'toSearchResult', 'todayIsoDate',
+    'installKnowledgeDb', 'resolveAsOf', 'resolveNodeTypes',
   ],
   '@deepseek-ai/dsh-patent-law': [
     'CNLAW_DECLARATION_SECTION', 'CNLAW_DECLARATION_SECTION_ORDER', 'DEFAULT_CITATION_POLICY',

@@ -1,14 +1,12 @@
 /**
- * 知识库数据库版本管理（真源 fail-loud、派生索引可重建）。
+ * 知识库数据库版本管理（fail-loud 打开协议）。
  *
  * 背景：knowledge 相关数据库此前裸打开（无 PRAGMA user_version /
- * application_id），schema 漂移时会被静默当作新库使用。本工具为所有
- * knowledge 库引入统一打开协议：
+ * application_id），schema 漂移时会被静默当作新库使用。本工具为
+ * knowledge.db 引入统一打开协议：
  *
- * - 真源（source，随产品发布，如 knowledge.db）：版本不符 → 抛
- *   KnowledgeDbVersionError，拒绝打开，绝不静默降级；
- * - 派生（derived，可从真源重灌，如 embeddings/FTS 索引）：版本过旧 →
- *   返回 needsRebuild，由调用方执行重建。
+ * - 版本或 application_id 不符 → 抛 KnowledgeDbVersionError，拒绝打开，
+ *   绝不静默降级；
  * - 版本大于当前支持的库（来自未来版本）一律 fail-loud；
  * - 存量库（user_version = 0，升级前已存在）宽容处理：写路径打上版本戳，
  *   读路径视同当前版本，避免存量用户升级即报错。
@@ -32,15 +30,10 @@ export class KnowledgeDbVersionError extends Error {
   }
 }
 
-/** 数据库角色：真源（不可重建）或派生索引（可从真源重灌）。 */
-export type KnowledgeDbKind = 'source' | 'derived'
-
-/** 知识库打开规格（版本号/角色/魔数）。 */
+/** 知识库打开规格（版本号/魔数）。 */
 export type OpenKnowledgeDbSpec = {
   /** 当前版本号（schema-versions.ts 集中声明）。 */
   version: number
-  /** 真源 / 派生索引。 */
-  kind: KnowledgeDbKind
   /** 库身份魔数（防误开他库）；存量库为 0 时宽容跳过。 */
   applicationId?: number
 }
@@ -49,15 +42,10 @@ export type OpenKnowledgeDbSpec = {
 export type OpenKnowledgeDbOptions = {
   /** 只读打开（默认 false）。读路径对存量库打不了版本戳，宽容放行。 */
   readOnly?: boolean
-  /**
-   * 派生库专用：version = 0（从未打戳，含构建中断的半成品）视为需重建，
-   * 而非存量宽容放行。vectors.db 读端使用——中断构建的库不能静默当空库读。
-   */
-  treatZeroAsStale?: boolean
 }
 
-/** 打开结果：数据库连接 + 是否需要重建标记。 */
-export type OpenKnowledgeDbResult = { db: DatabaseSync; needsRebuild: boolean; version: number }
+/** 打开结果：数据库连接 + 读取到的版本号（存量库为 0）。 */
+export type OpenKnowledgeDbResult = { db: DatabaseSync; version: number }
 
 /**
  * 打开知识库并校验/写入版本戳。
@@ -65,13 +53,13 @@ export type OpenKnowledgeDbResult = { db: DatabaseSync; needsRebuild: boolean; v
  * 版本语义：
  * - user_version = 0（存量库）：宽容。写路径打戳；读路径视同当前版本。
  * - user_version === expectedVersion：正常。
- * - user_version < expectedVersion：source → 抛错；derived → needsRebuild。
+ * - user_version < expectedVersion（且非 0）：抛错（真源无法原地升级）。
  * - user_version > expectedVersion：一律抛错（来自未来版本，宁拒绝不残缺）。
  * - application_id 已设置且不等于 spec.applicationId：抛错（打开的是别的库）。
  * @param dbPath 数据库文件路径。
- * @param spec 打开规格（版本号/角色/魔数）。
- * @param options 打开选项（只读/派生库 version=0 语义）。
- * @returns 打开的数据库连接与是否需要重建标记。
+ * @param spec 打开规格（版本号/魔数）。
+ * @param options 打开选项（只读）。
+ * @returns 打开的数据库连接与读取到的版本号。
  */
 export function openKnowledgeDb(
   dbPath: string,
@@ -96,7 +84,7 @@ export function openKnowledgeDb(
 
       const verRow = db.prepare('PRAGMA user_version').get() as { user_version: number }
       const version = verRow.user_version
-      return evaluateVersion(dbPath, spec, readOnly, options.treatZeroAsStale ?? false, version, db)
+      return evaluateVersion(dbPath, spec, readOnly, version, db)
     } catch (error) {
       db.close()
       throw error
@@ -117,15 +105,10 @@ function evaluateVersion(
   dbPath: string,
   spec: OpenKnowledgeDbSpec,
   readOnly: boolean,
-  treatZeroAsStale: boolean,
   version: number,
   db: DatabaseSync,
 ): OpenKnowledgeDbResult {
   if (version === 0) {
-    // 派生库显式要求：version=0 视为未就绪（重建/构建），不静默放行。
-    if (spec.kind === 'derived' && treatZeroAsStale) {
-      return { db, needsRebuild: true, version: 0 }
-    }
     // 存量库（升级前已存在，无版本戳）：宽容。写路径补打戳。
     if (!readOnly) {
       db.exec(`PRAGMA user_version = ${spec.version}`)
@@ -133,11 +116,11 @@ function evaluateVersion(
         db.exec(`PRAGMA application_id = ${spec.applicationId}`)
       }
     }
-    return { db, needsRebuild: false, version: 0 }
+    return { db, version: 0 }
   }
 
   if (version === spec.version) {
-    return { db, needsRebuild: false, version }
+    return { db, version }
   }
 
   if (version > spec.version) {
@@ -147,12 +130,9 @@ function evaluateVersion(
     })
   }
 
-  // version < spec.version
-  if (spec.kind === 'source') {
-    throw new KnowledgeDbVersionError(dbPath, '数据库版本过旧且为真源数据，无法原地升级；请重新安装或更新数据文件', {
-      currentVersion: version,
-      expectedVersion: spec.version,
-    })
-  }
-  return { db, needsRebuild: true, version }
+  // version < spec.version（且非 0）
+  throw new KnowledgeDbVersionError(dbPath, '数据库版本过旧且为真源数据，无法原地升级；请重新安装或更新数据文件', {
+    currentVersion: version,
+    expectedVersion: spec.version,
+  })
 }

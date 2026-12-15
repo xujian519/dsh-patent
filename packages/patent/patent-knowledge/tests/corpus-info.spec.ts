@@ -88,4 +88,10 @@ describe('readCorpusInfo', () => {
   it('refuses a database from a future schema version', () => {
     expect(() => readCorpusInfo(makeDb({ userVersion: 99 }))).toThrow(KnowledgeDbVersionError)
   })
+
+  it('fails loud with KnowledgeDbVersionError when the database file is missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-corpus-info-missing-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    expect(() => readCorpusInfo(join(dir, 'missing.db'))).toThrow(KnowledgeDbVersionError)
+  })
 })

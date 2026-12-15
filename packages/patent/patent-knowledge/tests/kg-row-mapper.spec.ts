@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLawRefsCount, toNode } from '@deepseek-ai/dsh-patent-knowledge'
+import { parseLawRefsCount, toNode } from '../src/shared/kg/row-mapper.ts'
 
 describe('kg row-mapper', () => {
   it('parses unified-schema law_refs JSON into lawRefsCount', () => {

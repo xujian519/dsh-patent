@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractLawKeywords } from '@deepseek-ai/dsh-patent-knowledge'
+import { extractLawKeywords } from '../src/legal/keywords.ts'
 
 describe('extractLawKeywords', () => {
   it('splits long queries into >=3 char fragments on stop words', () => {

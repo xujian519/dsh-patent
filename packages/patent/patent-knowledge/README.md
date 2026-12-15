@@ -1,5 +1,5 @@
 ---
-description: "Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, case-anchor lookup over the shipped decision index, wiki-card keyword lookup, IPC classification, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries."
+description: "Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, case-anchor lookup over the shipped decision index, wiki-card keyword lookup, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, case-anchor lookup over the shipped decision index, wiki-card keyword lookup, IPC classification, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries.
+Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case-law full-text search, legal full-text search, case-anchor lookup over the shipped decision index, wiki-card keyword lookup, and knowledge-graph queries over `node:sqlite`, plus the `patent-knowledge:install` data bootstrap ported from Sati. Consumers own every model-facing surface; this package resolves and serves read-only knowledge queries.
 
 ## Table of Contents
 
@@ -21,11 +21,11 @@ Service Definition for the knowledge.db query seam (`ctx.patentKnowledge`): case
 
 ## Service
 
-The `PatentKnowledge` service opens the resolved `knowledge.db` read-only (fail-loud via `KnowledgeDbVersionError` on a missing or version-mismatched database) and delegates to the ported engines. Engines are opened lazily and closed when the owning fiber unloads.
+The `PatentKnowledge` service opens the resolved `knowledge.db` read-only (fail-loud via `KnowledgeDbVersionError` on a missing, unreadable, or version-mismatched database) and delegates to the ported engines. Engines are opened lazily, reopened when the database file is replaced on disk, and closed when the owning fiber unloads; FTS5 degradations and wiki-scan warnings go through the Cordis logger. The wiki directory is read-only: no cache or metadata file is written into it.
 
 ### caseLawSearch(query, options?)
 
-Full-text search over the `documents`/`chunks`/`docs_fts` tables (FTS5 BM25 first, LIKE fallback for short queries, a missing FTS index, or an FTS error). A 3+ rune query that the trigram index answers with no hits returns nothing instead of scanning every chunk through LIKE. Returns `CaseLawHit[]`; options filter by `docType`, `court`, and `excludeSource`. When `documents.search_prefix` exists (written by install with `--search-prefix`), the LIKE fallback scans each document's title and plaintext prefix instead of decompressing every chunk; a database without that column keeps the full decompression path for those queries.
+Full-text search over the `documents`/`chunks`/`docs_fts` tables (FTS5 BM25 first, LIKE fallback for short queries, a missing FTS index, an FTS error, or an FTS miss). Filtered queries prepare each distinct SQL statement once and reuse the compiled statement for the engine's lifetime. Returns `CaseLawHit[]`; options filter by `docType`, `court`, and `excludeSource`. When `documents.search_prefix` exists (written by install with `--search-prefix`), the LIKE fallback scans each document's title and plaintext prefix instead of decompressing every chunk; a database without that column keeps the full decompression path for those queries.
 
 ### legalSearch(query, options?)
 
@@ -39,25 +39,17 @@ Full-text search over the `guideline_rule` documents of `knowledge.db` (the 《�
 
 Reads the resolved database's freshness without running a query: `lastIndexedAt` (the upstream pipeline's build time, from `index_meta.last_indexed_at` when present), the latest `version_history` row's `version` and `versionCreatedAt`, document/chunk counts (index metadata first, then the latest version row), and `fileModifiedAt` for the local copy. A field the database does not record is omitted rather than defaulted; the build time and the local copy time stay separate because an index can be built months before it is installed.
 
-### wikiCards(query, limit?) / wikiCardsIn(prefix, keyword, limit?)
+### wikiCardsIn(prefix, keyword, limit?)
 
-Keyword lookup over the wiki-card directory (title/concept/domain), either across every directory or under one prefix; in the prefix form an empty keyword lists that directory. Keyword-only in P1: the semantic/vector wiki index is deferred, so an absent wiki directory degrades to an empty result.
+Keyword lookup over the wiki-card directory (title/concept/domain) under one directory prefix; an empty prefix searches every directory and an empty keyword lists the prefix. The scan reads the directory read-only and writes no cache file. Keyword-only in P1: the semantic/vector wiki index is deferred, so an absent wiki directory degrades to an empty result.
 
 ### wikiContext(id, maxChars?)
 
 Renders one card's body fragment for model context, truncated at `maxChars`, or an empty string when the card is absent.
 
-### ipcClassify(text)
-
-IPC classification of a patent-domain text via the ported keyword classifier. Returns `IpcClassification[]` in confidence order.
-
 ### kgSearch / kgGetNode / kgListByType / kgSimilarNodes / kgNeighbors
 
-Knowledge-graph keyword search with relation expansion, node lookup by id, node listing by type, similar-node lookup, and outgoing-neighbor lookup over the `kg_nodes`/`kg_edges` tables (unified schema, with legacy `nodes`/`edges` fallback). Whole-phrase matches use the bundled trigram `kg_nodes_fts` index (which includes node content) when its row count matches `kg_nodes`; short queries and legacy unicode61 schemas fall back to LIKE, and a row-count mismatch disables the fast path.
-
-### ipcStandards / ipcStandardsByArticle / ipcStandardsSearch
-
-Examination-standard card queries over the shipped `ipc-standards.yaml` (by IPC section, by law article, and by keyword).
+Knowledge-graph keyword search with relation expansion, node lookup by id, node listing by type, similar-node lookup (one hop over similarity relations), and outgoing-neighbor lookup over the `kg_nodes`/`kg_edges` tables (unified schema, with legacy `nodes`/`edges` fallback). Result limits and expand depth are clamped (neighbor and list limits to 1–200, multi-hop expand depth to 1–5). Whole-phrase matches use the bundled trigram `kg_nodes_fts` index (which includes node content) when its row count matches `kg_nodes`; short queries and legacy unicode61 schemas fall back to LIKE, and a row-count mismatch disables the fast path.
 
 ## Configuration
 
@@ -71,7 +63,7 @@ The query database resolves as `knowledgeDir/knowledge.db`, then `knowledgeDir/k
 
 ## patent-knowledge:install
 
-The install logic is an exported `installKnowledgeDb(options)` function plus the `patent-knowledge-install` bin; it never runs on plugin load. It trims the local source `knowledge.db` into `knowledgeDir/knowledge-lite.db` by vacuuming into a fresh copy, gzip-compressing `chunks.content` long bodies (readers decompress transparently), and dropping the embedding tables (`index_meta` is kept because it records the corpus build time and size for `corpusInfo()`). It also writes `documents.search_prefix` when you pass `--search-prefix`: the first 512 code points (configurable) of each document's longest chunk, stored as plaintext. The prefix makes two-character case-law queries scan a compact column instead of decompressing all 81K documents, at the cost of bounding recall to those prefixes; it adds about 120 MB for the bundled corpus. The default keeps full-body matching, and an install without the option drops a column inherited from a prefixed lite source. Run it once to prepare the data:
+The install logic is an exported `installKnowledgeDb(options)` function plus the `patent-knowledge-install` bin; it never runs on plugin load. It trims the local source `knowledge.db` into `knowledgeDir/knowledge-lite.db` by vacuuming into a fresh copy, gzip-compressing `chunks.content` long bodies in one transaction (readers decompress transparently), and dropping the embedding tables (`index_meta` is kept because it records the corpus build time and size for `corpusInfo()`). The trimmed output is stamped with the knowledge schema version and application id (`KNOWLEDGE_DB`), inheriting a stamp already present in the source; a source carrying a future version or a foreign application id fails with `KnowledgeDbVersionError` before the previous output is replaced. It also writes `documents.search_prefix` when you pass `--search-prefix`: the first 512 code points (configurable) of each document's longest chunk, stored as plaintext. The prefix makes two-character case-law queries scan a compact column instead of decompressing all 81K documents, at the cost of bounding recall to those prefixes; it adds about 120 MB for the bundled corpus. The default keeps full-body matching, and an install without the option drops a column inherited from a prefixed lite source. Run it once to prepare the data:
 
 ```sh
 pnpm --filter @deepseek-ai/dsh-patent-knowledge exec patent-knowledge-install
@@ -94,7 +86,7 @@ Independent; the knowledge seam registers no prompt, tool schema, or result of i
 - **No vector or semantic retrieval in P1** — the embedding/vector paths (`knowledge-embeddings`, `wiki-card-vector-index`, the three memory providers) are not ported; wiki-card lookup is keyword-only, and case-law/legal/knowledge-graph search is FTS5/LIKE only.
 - **Case-anchor selection is generated, not verified** — `assets/case-anchors.json` is produced by `scripts/generate-case-anchors.py` from the cnlaw decision sidecar (`data/vector_meta/patent_decisions.json`). Selection keeps decision summaries of 50–300 characters, groups them by keyword-matched topic and statute, and caps each topic; duplicates collapse on a 24-character prefix. The file records its corpus, selection rule, and the note that the anchors are not human-verified; neither the index nor a consumer may treat an anchor as a rule's `legalBasis`.
 - **Knowledge-graph index freshness is assumed** — the trigram fast path treats a row-aligned `kg_nodes_fts` as complete and skips the LIKE fallback; rebuild the index after editing node content in place.
-- **Case-law LIKE fallback stops at FTS misses** — a 3+ rune query that the trigram index misses does not trigger the whole-table decompressing LIKE scan (about 4.6 s on the current corpus), so a chunk absent from `docs_fts` is reachable only through a shorter query or with `--search-prefix`; rebuild the index after installing content.
+- **Case-law FTS misses fall back to a full LIKE scan** — a 3+ rune query that the trigram index misses triggers the whole-table decompressing LIKE scan (about 4.6 s on the current corpus); `--search-prefix` bounds that scan to titles and plaintext prefixes. Rebuild `docs_fts` after changing content so misses do not fall through.
 - **Case-law prefix recall is bounded when enabled** — with `--search-prefix`, the short-query LIKE path matches only the first `searchPrefixChars` code points of each document's longest chunk; matches further into the body are not returned. The default install keeps full-body matching.
 - **Source database is not bundled** — the data must be prepared locally via `patent-knowledge:install` or pointed at directly through `sourceDbPath`/`knowledgeDir`; no public download is provided.
 - **`node:sqlite` is experimental** — the engines run on Node's built-in SQLite, which is experimental in the supported Node line and may change between releases.

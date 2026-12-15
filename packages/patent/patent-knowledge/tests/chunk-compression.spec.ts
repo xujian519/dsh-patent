@@ -7,7 +7,7 @@ import {
   decompressChunk,
   registerChunkUncompress,
   shouldCompress,
-} from '@deepseek-ai/dsh-patent-knowledge'
+} from '../src/shared/chunk-compression.ts'
 
 describe('chunk-compression', () => {
   it('round-trips a long Chinese text through compress/decompress', () => {

@@ -31,7 +31,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-api-settings-controller` | yes | Remote owner for the configuration surfaces over the settings-domain seams |
 | `@deepseek-ai/dsh-api-terminal-controller` | yes | Session-owned interactive terminals with shell discovery, screen recovery and typed Remote control |
 | `@deepseek-ai/dsh-api-workspace-controller` | yes | Workspace Remote commands and reconnect-safe state transport |
-| `@deepseek-ai/dsh-api-workspace-files` | yes | Workspace file service and Client resource provider: bounded reads, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles |
+| `@deepseek-ai/dsh-api-workspace-files` | yes | Workspace file service and Client resource provider: bounded reads, version-guarded complete-byte writes, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles |
 
 ## attachment
 
@@ -140,7 +140,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-client-ui-shortcuts` | no | Keyboard shortcut reference, recording, and local preference editing |
 | `@deepseek-ai/dsh-client-ui-sidebar` | no | Sidebar plugin: session multi-level tree, search, grouping, state dots |
 | `@deepseek-ai/dsh-client-ui-sidebar-browser` | no | Sandboxed Web browser tabs for the right Sidebar |
-| `@deepseek-ai/dsh-client-ui-sidebar-documentpreview` | yes | Extensible Sidebar previews for Office documents, spreadsheets, Markdown, code, images, PDF, HTML, and plain text |
+| `@deepseek-ai/dsh-client-ui-sidebar-documentpreview` | yes | Extensible Sidebar previews for Office documents, spreadsheets, Markdown with rich editing, code, images, PDF, HTML, and plain text |
 | `@deepseek-ai/dsh-client-ui-sidebar-files` | no | The workspace files page and one workspace directory tree per pane beside docked and floating file previews, listed lazily over the workspaceFiles Remote namespace |
 | `@deepseek-ai/dsh-client-ui-sidebar-right` | no | Right Sidebar: the docking surface's session-bound state, its panel and header expand control, and the navigation service over it |
 | `@deepseek-ai/dsh-client-ui-sidebar-terminal` | no | Interactive shell tabs for the right Sidebar |
@@ -452,7 +452,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-patent-document` | yes | Patent document rendering for the DeepSeek Harness: template resolution, brand injection, and headless-Chrome PDF rendering via ctx.subprocess |
 | `@deepseek-ai/dsh-patent-fees` | yes | Shipped Chinese patent fee index for the DeepSeek Harness: the fee items an application, a grant, or a procedure owes with each one's countable basis, a per-item record of the amount's official source and verification date, the fee-reduction and surcharge rules, and the patent_fees tool, which never presents an unverified amount as the total |
 | `@deepseek-ai/dsh-patent-filing` | yes | Patent filing document assembly for the DeepSeek Harness: renders a CNIPA application document (abstract, abstract drawing, claims, specification, drawings) into DOCX from a shipped template whose formatting is the single source of truth, and asserts the result against that template |
-| `@deepseek-ai/dsh-patent-knowledge` | yes | knowledge.db query seam: case-law, legal, wiki-card, IPC, and knowledge-graph lookups plus the patent-knowledge:install data bootstrap for the DeepSeek Harness |
+| `@deepseek-ai/dsh-patent-knowledge` | yes | knowledge.db query seam: case-law, legal, wiki-card, and knowledge-graph lookups plus the patent-knowledge:install data bootstrap for the DeepSeek Harness |
 | `@deepseek-ai/dsh-patent-law` | yes | Shipped Chinese patent-law index for the DeepSeek Harness: law-article and guideline-section reference parsing, a per-law index recording each entry's source and verification date, citation verification that never silently passes an unverified article, and the law_verify tool |
 | `@deepseek-ai/dsh-patent-rule` | yes | Patent compliance rule engine and output gates for the DeepSeek Harness: YAML rule packs, evaluation, EVI-011 evidence guards, and post-execute gating |
 | `@deepseek-ai/dsh-patent-teams` | yes | Durable multi-agent team capability for patent workflow: captain-led teams, dependency-aware tasks, mailbox messaging, and an event-driven shared-task scheduler, surfaced as the patent_teams_* tools. |

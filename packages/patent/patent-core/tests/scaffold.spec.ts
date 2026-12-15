@@ -31,11 +31,11 @@ describe('@deepseek-ai/dsh-patent-core surface', () => {
     expect(Pkg.TEMPLATE_DRAFT_SCHEMA.type).toBe('object')
   })
 
-  it('exports the IPC classifier + standards loader', () => {
+  it('exports the IPC classifier', () => {
     expect(typeof Pkg.classifyIpc).toBe('function')
     expect(typeof Pkg.classifyIpcTop).toBe('function')
-    expect(typeof Pkg.loadIpcStandards).toBe('function')
-    expect(typeof Pkg.queryIpcStandards).toBe('function')
+    expect(typeof Pkg.getIpcDomain).toBe('function')
+    expect(typeof Pkg.HIGH_CONFIDENCE_THRESHOLD).toBe('number')
   })
 
   it('exports the claim-chart + persistence helpers', () => {

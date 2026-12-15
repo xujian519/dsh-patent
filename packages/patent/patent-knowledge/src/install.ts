@@ -18,6 +18,8 @@ import { existsSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { commitTempSibling, countTableRows, formatGigabytes, prepareTempSibling, resolveRealPath } from '@deepseek-ai/dsh-knowledge-core'
 import { compressIfSmaller, decompressChunk } from './shared/chunk-compression.ts'
+import { openKnowledgeDb } from './shared/db-version.ts'
+import { KNOWLEDGE_DB } from './shared/schema-versions.ts'
 import { KgStore } from './shared/kg-store.ts'
 import { KnowledgeLawSearch } from './legal/knowledge-law-search.ts'
 import { CaseLawSearchEngine } from './case-law/case-law-search.ts'
@@ -38,6 +40,9 @@ function compressChunksTable(db: DatabaseSync): number {
   const selectPage = db.prepare('SELECT id, content FROM chunks ORDER BY id LIMIT ? OFFSET ?')
   const update = db.prepare('UPDATE chunks SET content = ? WHERE id = ?')
   let compressed = 0
+  // 单事务写入：逐行自动提交会在每条压缩记录上产生一次 fsync。
+  // 失败时异常向上抛出，连接关闭时 SQLite 回滚未提交事务。
+  db.exec('BEGIN')
   for (let offset = 0; ; offset += COMPRESS_PAGE_SIZE) {
     const rows = selectPage.all(COMPRESS_PAGE_SIZE, offset)
     if (rows.length === 0) break
@@ -52,6 +57,7 @@ function compressChunksTable(db: DatabaseSync): number {
       }
     }
   }
+  db.exec('COMMIT')
   return compressed
 }
 
@@ -224,7 +230,9 @@ export async function installKnowledgeDb(options: InstallKnowledgeDbOptions = {}
   // 不会留下「search_prefix 全为 NULL」一类的半裁剪产物。
   let compressedChunks = 0
   try {
-    const db = new DatabaseSync(tmpOutput)
+    // VACUUM INTO 继承源库 header；openKnowledgeDb 校验版本与 application_id，
+    // 并为未打戳（user_version = 0）的旧源库盖上当前版本戳。
+    const { db } = openKnowledgeDb(tmpOutput, KNOWLEDGE_DB)
     try {
       log('[2/3] 裁剪副本（检索辅助列 / 压缩 / 删表）…')
       if (searchPrefix) {

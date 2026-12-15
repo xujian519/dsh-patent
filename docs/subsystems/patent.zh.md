@@ -69,7 +69,7 @@ Source: [`packages/patent/patent-data/src/index.ts`](../../packages/patent/paten
 
 ### `ctx.patentKnowledge` — `PatentKnowledge`
 
-PatentKnowledge service: the knowledge.db query seam (ctx.patentKnowledge). It lazily opens the resolved knowledge.db read-only and delegates to the ported engines; the engines close when the owning fiber unloads. `ipcClassify` and the `ipcStandards*` lookups read the shipped classification and standard tables instead of the database, and serve plugins that hold only the service reference; code with a package import uses the same-named pure exports.
+PatentKnowledge service: the knowledge.db query seam (ctx.patentKnowledge). It lazily opens the resolved knowledge.db read-only and delegates to the ported engines; the engines close when the owning fiber unloads. Lazy DB engines reopen after the database file is replaced on disk, and engine warnings reach the Cordis logger. `wikiCardsIn`/`wikiContext` read the wiki directory read-only without creating cache files.
 
 ```ts cordis-catalog
 /**
@@ -117,14 +117,6 @@ guidelineSearch(query: string, options?: KnowledgeLawSearchOptions): LawSearchRe
 corpusInfo(): CorpusInfo
 
 /**
- * Keyword lookup over the wiki-card directory (title/concept/domain).
- * @param query - the keyword.
- * @param limit - result cap.
- * @returns matching card metadata.
- */
-wikiCards(query: string, limit: number = 10): WikiCardMeta[]
-
-/**
  * Wiki-card lookup under one directory prefix. An empty keyword lists the
  * prefix, which serves directory browsing.
  * @param prefix - directory prefix relative to the wiki root; empty searches all.
@@ -141,13 +133,6 @@ wikiCardsIn(prefix: string, keyword: string, limit: number = 10): WikiCardMeta[]
  * @returns the rendered fragment, or an empty string when the card is absent.
  */
 wikiContext(id: string, maxChars: number = 1200): string
-
-/**
- * IPC classification of a patent-domain text.
- * @param text - the patent-domain text to classify.
- * @returns classification results in confidence order.
- */
-ipcClassify(text: string): IpcClassification[]
 
 /**
  * Knowledge-graph keyword search with relation expansion.
@@ -188,28 +173,6 @@ kgSimilarNodes(id: string, limit: number = 10): Array<{ node: KgNode; relation: 
  * @returns the outgoing neighbors.
  */
 kgNeighbors(id: string, relation?: string, limit: number = 20): Array<{ targetId: string; relation: string }>
-
-/**
- * IPC examination-standard cards for one section.
- * @param section - the IPC section (A-H).
- * @returns the matching cards.
- */
-ipcStandards(section: string): IpcStandardCard[]
-
-/**
- * IPC examination-standard cards for one law article.
- * @param article - the law article id (e.g. patent-law-a22.3).
- * @returns the matching cards.
- */
-ipcStandardsByArticle(article: string): IpcStandardCard[]
-
-/**
- * Keyword search over the shipped IPC examination-standard cards.
- * @param keyword - the search keyword.
- * @param limit - result cap.
- * @returns the matching cards.
- */
-ipcStandardsSearch(keyword: string, limit: number = 10): IpcStandardCard[]
 ```
 
 Source: [`packages/patent/patent-knowledge/src/index.ts`](../../packages/patent/patent-knowledge/src/index.ts)

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KnowledgeLawSearch, KnowledgeRuntimeStats } from '@deepseek-ai/dsh-patent-knowledge'
+import { KnowledgeLawSearch } from '../src/legal/knowledge-law-search.ts'
 
 /** Fixture mirrors knowledge.db: documents(doc_type='law_article') + chunks + contentless trigram docs_fts. */
 
@@ -190,9 +190,8 @@ describe('KnowledgeLawSearch edge paths', () => {
     return { search: new KnowledgeLawSearch(dbPath), dir }
   }
 
-  it('degrades to LIKE when the FTS statement preparation fails, with stats and logger', () => {
+  it('degrades to LIKE when the FTS statement preparation fails, logging a warning', () => {
     const warns: string[] = []
-    const stats = new KnowledgeRuntimeStats()
     const dir = mkdtempSync(join(tmpdir(), 'knowledge-law-degrade-'))
     const dbPath = join(dir, 'knowledge.db')
     const db = new DatabaseSync(dbPath)
@@ -204,7 +203,7 @@ describe('KnowledgeLawSearch edge paths', () => {
     db.prepare("INSERT INTO documents (id, source, doc_type, title, indexed_at, level) VALUES ('law:专利法', 'raw', 'law_article', '中华人民共和国专利法', '2026-01-01', '法律')").run()
     db.prepare("INSERT INTO chunks (document_id, chunk_index, chunk_type, content, char_count) VALUES ('law:专利法', 0, 'text', '第一条 发明应当具备新颖性。', 20)").run()
     db.close()
-    const search = new KnowledgeLawSearch(dbPath, { logger: { warn: m => warns.push(m) }, stats })
+    const search = new KnowledgeLawSearch(dbPath, { logger: { warn: m => warns.push(m) } })
     cleanups.push(() => {
       search.close()
       rmSync(dir, { recursive: true, force: true })
@@ -212,7 +211,6 @@ describe('KnowledgeLawSearch edge paths', () => {
     expect(search.ftsAvailable).toBe(false)
     expect(warns).toHaveLength(1)
     expect(warns[0]).toMatch(/^\[patent-knowledge\] 法规 FTS5 不可用，已降级 LIKE:/)
-    expect(stats.snapshot().legalFtsDegraded).toBe(true)
     const hits = search.search('新颖性')
     expect(hits.some(h => h.name === '中华人民共和国专利法')).toBe(true)
   })
@@ -586,6 +584,7 @@ describe('KnowledgeLawSearch query input', () => {
     expect(s.search('专利法', { limit: 0 })).toHaveLength(1)
     expect(s.search('专利法', { limit: -1 })).toHaveLength(1)
     expect(s.search('专利法', { limit: Number.NaN })).toHaveLength(2)
+    expect(s.search('专利法', { limit: Number.POSITIVE_INFINITY })).toHaveLength(2)
     // A rejected LIMIT used to escape the ladder as a sticky FTS degradation.
     expect(s.ftsAvailable).toBe(true)
   })

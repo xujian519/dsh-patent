@@ -2,7 +2,7 @@
  * 判例全文检索引擎（基于外接 knowledge.db）。
  *
  * 与 LegalSearchEngine（法条检索）同策略：FTS5（trigram tokenizer，BM25 排序）优先，
- * 短查询（< 3 个 CJK 字符）或缺失 FTS 表时降级 LIKE 匹配。
+ * 短查询（< 3 个 CJK 字符）、FTS 未命中或缺失 FTS 表时降级 LIKE 匹配。
  * 降级路径在 documents.search_prefix 存在时只扫标题与前缀列（install 生成，
  * 每文档最长 chunk 的前 N 个码点），无需解压全部 chunks；缺列时回退整表解压。
  *
@@ -34,7 +34,7 @@ const FETCH_MULTIPLIER = 5
 /** 引擎层单次检索返回的判例上限（工具层另有更严格的 1-10 限制）。 */
 const MAX_LIMIT = 50
 
-/** 是否存在会改变 SQL 形状的过滤条件（有过滤时走动态 SQL，低频）。 */
+/** 是否存在会改变 SQL 形状的过滤条件（有过滤时走按 SQL 文本缓存的动态语句）。 */
 function hasCaseLawFilters(options: CaseLawSearchOptions): boolean {
   return Boolean(options.docType || options.court || options.excludeSource)
 }
@@ -104,7 +104,7 @@ const LIKE_QUERY_SEARCH_PREFIX: CaseLawLikeQuery = {
 
 /** 判例全文检索引擎（knowledge.db docs_fts/chunks/documents，FTS5 优先，LIKE 降级）。 */
 export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOptions, CaseLawHit> {
-  // 热路径 prepared statements（固定 SQL；带过滤的查询走动态 SQL）
+  // 热路径 prepared statements（固定 SQL；带过滤的查询走动态语句缓存）
   private readonly stmtSearchLike: StatementSync
   private readonly stmtSearchFts: StatementSync | null
   private readonly stmtGetById: StatementSync
@@ -113,6 +113,8 @@ export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOpt
   /** install 生成的 documents.search_prefix 检索资源；缺列时为 null（整表解压路径）。 */
   private readonly prefixStatements: CaseLawPrefixStatements | null
   private readonly stmtCount: StatementSync
+  /** 动态过滤 SQL 的预编译语句缓存（键为完整 SQL 文本，随引擎生命周期释放）。 */
+  private readonly dynamicStatements = new Map<string, StatementSync>()
 
   constructor(dbPath: string, options: CaseLawSearchEngineOptions = {}) {
     super(dbPath, options)
@@ -213,11 +215,14 @@ export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOpt
   }
 
   protected readonly degradeLabel = 'case-law'
-  // 判例库的 LIKE 兜底要解压全表 chunk（整库约 4.6 秒），而 docs_fts 已覆盖
-  // 标题与正文，三码点以上的未命中意味着检索词不在任何已索引 chunk 中。
-  protected override readonly likeOnFtsMiss = false
-  protected markFtsDegraded(): void {
-    this.stats?.setCaseLawFtsDegraded(true)
+
+  /** 按 SQL 文本复用动态 prepare 的语句，避免同一过滤组合反复编译。 */
+  private prepareDynamic(sql: string): StatementSync {
+    const cached = this.dynamicStatements.get(sql)
+    if (cached !== undefined) return cached
+    const statement = this.db.prepare(sql)
+    this.dynamicStatements.set(sql, statement)
+    return statement
   }
 
   /**
@@ -346,7 +351,7 @@ export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOpt
       rows = this.stmtSearchFts.all(query, limit * FETCH_MULTIPLIER) as CaseLawRow[]
     } else {
       const { sql, filterParams } = this.buildFtsQuery(options)
-      rows = this.db.prepare(sql).all(query, ...filterParams, limit * FETCH_MULTIPLIER) as CaseLawRow[]
+      rows = this.prepareDynamic(sql).all(query, ...filterParams, limit * FETCH_MULTIPLIER) as CaseLawRow[]
     }
     return this.backfillContent(this.dedupeByDocument(rows, limit))
   }
@@ -366,8 +371,7 @@ export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOpt
   }
 
   protected searchLike(keyword: string, options: CaseLawSearchOptions, limit: number): CaseLawHit[] {
-    // LIKE 回退计数（设计内降级路径：短词/未命中/FTS 降级；不 warn 避免噪音）。
-    this.stats?.recordLikeFallback()
+    // 设计内降级路径（短词/未命中/FTS 降级）：不逐次 warn，避免正常查询产生日志噪音。
     const pattern = `%${keyword.replace(/[%_\\]/g, m => `\\${m}`)}%`
     if (this.prefixStatements !== null) return this.searchLikePrefix(this.prefixStatements, pattern, options, limit)
     let rows: CaseLawRow[]
@@ -375,7 +379,7 @@ export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOpt
       rows = this.stmtSearchLike.all(pattern, pattern, limit) as CaseLawRow[]
     } else {
       const { sql, params } = this.buildLikeQuery(LIKE_QUERY_LONGEST_CHUNK, pattern, options, limit)
-      rows = this.db.prepare(sql).all(...params) as CaseLawRow[]
+      rows = this.prepareDynamic(sql).all(...params) as CaseLawRow[]
     }
     return rows.map(row => this.toHit(row, null, 'like'))
   }
@@ -408,7 +412,7 @@ export class CaseLawSearchEngine extends KnowledgeFtsSearchBase<CaseLawSearchOpt
         options,
         limit * FETCH_MULTIPLIER,
       )
-      rows = this.db.prepare(sql).all(...params) as CaseLawPrefixRow[]
+      rows = this.prepareDynamic(sql).all(...params) as CaseLawPrefixRow[]
     }
     const hits: CaseLawHit[] = []
     for (const row of rows) {

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { FTS_MIN_RUNES, joinFtsOrTerms, sqliteHasFts5 } from '@deepseek-ai/dsh-patent-knowledge'
+import { FTS_MIN_RUNES, joinFtsOrTerms, sqliteHasFts5 } from '@deepseek-ai/dsh-patent-knowledge/src/shared/fts.ts'
 import { meanReciprocalRank, ndcgAtK, rankOfFirstRelevant, type RankedQuery } from '@deepseek-ai/dsh-patent-tools'
 
 const corpusDir = join(import.meta.dirname, 'fixtures', 'retrieval-corpus')

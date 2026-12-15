@@ -388,6 +388,10 @@ describe('workflow retry validation', () => {
     expect(revisions[0]?.before).toBe(digestText('附图1'))
     expect(revisions[1]?.before).toBe(digestText('权项1'))
     expect(revisions[2]?.before).toBe(digestText('说明书1'))
+    // 每条留痕的 after 来自它自己的回退目标，而不是重跑起点 claims 的产出。
+    expect(revisions[0]?.after).toBe(digestText('附图2'))
+    expect(revisions[1]?.after).toBe(digestText('权项2'))
+    expect(revisions[2]?.after).toBe(digestText('说明书2'))
   })
 
   it('validate: retry 跨过审批门被拒绝（回退会重做已确认产出）', () => {

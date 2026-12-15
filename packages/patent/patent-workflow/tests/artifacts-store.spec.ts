@@ -301,6 +301,29 @@ describe('artifact store', () => {
     })
     await expect(listArtifacts(dir)).resolves.toMatchObject([{ recoveredFromRun: 'source-run' }])
   })
+
+  it('refuses to overwrite a corrupt or malformed index on write and keeps its bytes', async () => {
+    const dir = await makeCase()
+    const valid = await putArtifact(dir, write('claims_draft', '旧权项'))
+    const indexPath = join(dir, 'artifacts', 'index.json')
+    const corrupt = '{"version":1,"caseId":"broken","artifacts":["unfinished"'
+    await writeFile(indexPath, corrupt)
+    await expect(putArtifact(dir, write('spec_draft', '新说明书'))).rejects.toMatchObject({ code: 'index-unreadable' })
+    expect(await readFile(indexPath, 'utf8')).toBe(corrupt)
+    await expect(listArtifacts(dir)).resolves.toEqual([])
+
+    for (const malformed of [null, [], { version: 2 }, { version: 1, caseId: 'x', artifacts: {} }]) {
+      const raw = JSON.stringify(malformed)
+      await writeFile(indexPath, raw)
+      await expect(putArtifact(dir, write('spec_draft', '新说明书'))).rejects.toMatchObject({ code: 'index-unreadable' })
+      expect(await readFile(indexPath, 'utf8')).toBe(raw)
+    }
+
+    // 修复索引后旧条目与新增条目都在，未丢历史元数据。
+    await writeIndex(dir, { version: 1, caseId: 'x', artifacts: [valid] })
+    const added = await putArtifact(dir, write('spec_draft', '新说明书'))
+    expect((await listArtifacts(dir)).map(meta => meta.ref)).toEqual([valid.ref, added.ref])
+  })
 })
 
 describe('confined artifact store', () => {

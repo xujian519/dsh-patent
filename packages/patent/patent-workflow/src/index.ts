@@ -50,8 +50,8 @@ export type * from './types.ts'
 export interface Config {
   /**
    * 一个案卷允许的规划轮次上限。达到上限后反馈不再驱动重规划，计划只能收在
-   * 终态（finished）。轮次按 caseId 累计，计划收到终态时清零；0 表示一次重规划
-   * 都不允许。
+   * 终态（finished）。轮次按 caseId 累计，计划获批进入 executing 或收到终态时
+   * 清零；0 表示一次重规划都不允许。
    */
   maxRounds?: number
   /**
@@ -170,7 +170,7 @@ export class PatentWorkflow extends Service {
   readonly config: ResolvedConfig
 
   private readonly pending = new Map<string, PendingPlantask>()
-  /** 案卷 → 已完成的规划轮次；计划收到终态时删除登记。 */
+  /** 案卷 → 已完成的规划轮次；计划获批进入 executing 或封顶进入 finished 时删除登记。 */
   private readonly rounds = new Map<string, number>()
 
   constructor(ctx: Context, config: Config = {}) {
@@ -304,6 +304,8 @@ export class PatentWorkflow extends Service {
     let roundCapExhausted = false
     if (outcome === 'allowed-once') {
       pending.machine.transition('executing', { tasks: pending.tasks })
+      // 获批进入执行即本计划规划周期的终点：后续同案新计划从头计轮次。
+      this.rounds.delete(caseId)
     } else if (roundCapReached(rounds, maxRounds)) {
       // 轮次封顶：反馈不再驱动重规划，计划直接收在终态；耗尽事实随结果回报。
       pending.machine.transition('finished')

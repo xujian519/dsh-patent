@@ -201,6 +201,54 @@ describe('patent-search-commander 检索完备性门禁', () => {
     expect(result.degraded).toBe(false)
     expect(result.missingHardFields).toEqual([])
   })
+
+  it('占位声明不算已交付：本轮未做 / 标题下空节 / 待补都判缺失', () => {
+    const base = '## 检索式\nC3 = 脱液\n## 对比文件\nCN216629177U\n## 公开日\n2022-04-29'
+    const cases: Array<[string, string[]]> = [
+      ['命名族清单：本轮未做\n正交维度：IPC A47J', ['命名族清单']],
+      ['## 命名族清单\n本轮未做\n## 正交维度\nIPC A47J', ['命名族清单']],
+      ['## 命名族清单\n## 正交维度\nIPC A47J', ['命名族清单']],
+      ['命名族清单：无\n正交维度：不适用', ['命名族清单', '正交维度']],
+      ['命名族清单：待补\n正交维度：TODO', ['命名族清单', '正交维度']],
+      ['无命名族清单；正交维度：IPC A47J', ['命名族清单']],
+    ]
+    for (const [anchors, expectedMissing] of cases) {
+      const result = validateWorkerOutput(commander, `${anchors}\n${base}`)
+      expect(result.valid, anchors).toBe(false)
+      expect(result.degraded, anchors).toBe(true)
+      expect(result.missingHardFields, anchors).toEqual(expectedMissing)
+    }
+  })
+
+  it('占位提及与真实声明并存时，真实出现仍算已交付', () => {
+    const report = [
+      '命名族清单：本轮未做',
+      '## 命名族清单',
+      '| 功能 | 族 A | 族 B | 族 C |',
+      '## 正交维度',
+      'IPC A47J 31/44；申请人反查；引证扩展',
+      '## 检索式',
+      'C3 = 脱液',
+      '## 对比文件',
+      'CN216629177U',
+      '## 公开日',
+      '2022-04-29',
+    ].join('\n')
+    const result = validateWorkerOutput(commander, report)
+    expect(result.valid).toBe(true)
+    expect(result.missingHardFields).toEqual([])
+  })
+
+  it('空标题、空冒号值与空行后的内容：标题必须跟随实质内容', () => {
+    const field = worker('w', { outputs: [output({ requiredFields: ['命名族清单'] })] })
+    expect(validateWorkerOutput(field, '## 命名族清单').valid).toBe(false)
+    expect(validateWorkerOutput(field, '命名族清单：').valid).toBe(false)
+    expect(validateWorkerOutput(field, '## 命名族清单\n\n\n| 功能 | 族 A | 族 B | 族 C |').valid).toBe(true)
+    // 无冒号的独立行沿用原有子串契约，句内提及也不算占位。
+    expect(validateWorkerOutput(field, '命名族清单').valid).toBe(true)
+    expect(validateWorkerOutput(field, '见命名族清单。').valid).toBe(true)
+    expect(validateWorkerOutput(field, '缺少命名族清单').valid).toBe(false)
+  })
 })
 
 describe('defaultPatentWorkers', () => {

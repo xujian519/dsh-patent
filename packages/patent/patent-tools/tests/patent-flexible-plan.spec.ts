@@ -163,6 +163,24 @@ describe('flexible_plan', () => {
     expect(run.run?.stages).toHaveLength(2)
   })
 
+  it('keeps stage consumes on create and passes it through to manifest execution', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-'))
+    const store = new MemoryPlanStore()
+    const tool = createFlexiblePlanTool({ store, model: fakeModel(), cwd: temp })
+    const created = (await tool.execute({
+      action: 'create',
+      caseId: 'c',
+      caseType: 'drafting',
+      inputText: '交底书',
+      stages: [STAGES[0], { ...STAGES[1]!, consumes: ['extract'] }],
+    }, exec)) as FlexiblePlanOutput
+    expect(created.plan?.stages[1]?.consumes).toEqual(['extract'])
+    const got = (await tool.execute({ action: 'get', caseId: 'c' }, exec)) as FlexiblePlanOutput
+    expect(got.plan?.stages[1]?.consumes).toEqual(['extract'])
+    const run = (await tool.execute({ action: 'run', caseId: 'c' }, exec)) as FlexiblePlanOutput
+    expect(run.run?.completed).toBe(true)
+  })
+
   it('rejects a blank caseId', async () => {
     const tool = createFlexiblePlanTool({ store: new MemoryPlanStore() })
     await expect(tool.execute({ action: 'get', caseId: '  ' }, exec)).rejects.toThrow(/caseId 不能为空/)

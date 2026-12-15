@@ -4949,6 +4949,13 @@ Flexible plan for patent cases (stage-level HITL). create: build a plan (optiona
             "description": "Static params passed to the stage handler.",
             "additionalProperties": true
           },
+          "consumes": {
+            "type": "array",
+            "description": "Upstream stage ids (or projection refs) consumed by this stage; must reference earlier stages.",
+            "items": {
+              "type": "string"
+            }
+          },
           "artifacts": {
             "type": "array",
             "items": {
@@ -5006,6 +5013,13 @@ Flexible plan for patent cases (stage-level HITL). create: build a plan (optiona
           "type": "object",
           "description": "Static params passed to the stage handler.",
           "additionalProperties": true
+        },
+        "consumes": {
+          "type": "array",
+          "description": "Upstream stage ids (or projection refs) consumed by this stage; must reference earlier stages.",
+          "items": {
+            "type": "string"
+          }
         },
         "artifacts": {
           "type": "array",

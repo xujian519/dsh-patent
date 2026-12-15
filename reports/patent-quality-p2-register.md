@@ -252,11 +252,11 @@
 | S3-09 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
 | S3-10 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
 | S3-11 | scripts | `patent-plan-shadow-report.ts:178-214` | 214 行零测试、无入口守卫、`--json` 空集输出非法 JSON、Windows glob 分隔符未归一、空 case 根 exit 0 | fixed（W4-2） |
-| S4-04 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
-| S4-08 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
-| S4-09 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
-| S4-10 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
-| S4-11 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | 登记 |
+| S4-04 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：recap 移除 + approval-gate 强制 handler，回源确认；`pushStageResult` 按 `rewindTo` 补 `after`；获批进入 executing 清零轮次并说明服务/无状态工具分工；`flexible_plan` 透传 `consumes`；`allowedTools` 注释改为实际成员工具面授予；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S4-08 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：`pushStageResult` 按 `rewindTo` 匹配补 `after`；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S4-09 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：`applyDecision` 在进入 executing/封顶时清零轮次；plantask 双 owner 回源为服务内存挂起态与无状态 `patent_plan_task` 的分工；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S4-10 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：`FlexibleStage`/工具 schema/`toManifest`/`fromJSON` 透传 `consumes`；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S4-11 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：注释改为实际 `workerToolList`→`memberToolAllowList` 工具面授予；见 `reports/patent-quality-w4-3a-recheck.md`） |
 | S9-03 | preset/技能 | `skills/patent/patent-quality-gate/SKILL.md:16` | 即使补 `completed`，也不证明 `spec_check`/`enablement_report`/`claim_breadth` 通过（它们只写 state 键、不置 degraded） | 待裁决 |
 | S9-04 | preset/技能 | `patent-quality-gate/SKILL.md:19` | 「不传 `min_font_mm` 则不判字高」与本部署 `figureMinFontMm: 4.23` 兜底相反 | fixed |
 | S9-05 | preset/技能 | `patent-document-polish/SKILL.md:50` | 附图索引被写成按案件隔离，实为工作区根一份且检索不按案件过滤（跨案取证风险） | fixed（2026-12-14：索引留在工作区根，条目记录所属案卷目录；`search_patent_figure` 只返回当前案卷条目，案卷外调用拒绝，旧条目与其他案卷条目排除并提示；技能与 README 已改为该口径） |
@@ -265,14 +265,14 @@
 | S9-08 | preset/技能 | `patent-fact-check/SKILL.md:21；persona` | `law_verify` 是 6 种判定，技能与 persona 都写「五种」 | fixed |
 | S9-09 | preset/技能 | `presets/patent.patch.yml` | 技能反复引用的 6 个配置键（`approveStageGates`、字号两键、`qualityGate`、`coverageThreshold`、`structureFigureEnabled`）零测试断言 | 登记 |
 | S9-10 | preset/技能 | `apps/web/tests/patent-teams-panel.e2e.ts` | CI 的 web 作业只跑 `test:web:built snapshot`（文件名过滤），该 e2e 永不在 CI 执行 | 登记（见 2.2） |
-| S5-03 | patent-workflow | `workflow-retry.spec.ts:610-688` | 回退耗尽（`outcome: exhausted`）被钉成 `completed=true` + `degradedSteps=[]`，下游会把 completed 读成「无未闭合缺口」 | 登记 |
-| S5-04 | patent-workflow | `workflow.spec.ts:53-61` | recap 由 executor 填门 → `completed=true` 被钉住，测试不区分「已审批」与「已收口」 | 登记 |
-| S5-05 | patent-workflow | `patent-core/src/graph/checkpoint.ts:191-231` | 跨图恢复无 `graphId` 校验（与 S4-02 同源），本包无图入口，登记给 patent-core | 登记 |
-| S5-06 | patent-workflow | `manifest-atoms.spec.ts:122-136` | 把 11 个 stub 原子注册进全局注册表且无 disposer；`--sequence.shuffle` 6 次 3 红（`expected [] to deeply equal [...]`），顺序依赖可复现 | 登记 |
-| S5-07 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、` | 登记 |
-| S5-08 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、` | 登记 |
-| S5-09 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、` | 登记 |
-| S5-10 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、` | 登记 |
+| S5-03 | patent-workflow | `workflow-retry.spec.ts:610-688` | 回退耗尽（`outcome: exhausted`）被钉成 `completed=true` + `degradedSteps=[]`，下游会把 completed 读成「无未闭合缺口」 | fixed（W4-3a：树上既有修复有意保持 completed 并记 `revisions[].outcome='exhausted'` 与输出前缀；本次 README 双语补契约说明，明确未闭合缺口查 revisions；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S5-04 | patent-workflow | `workflow.spec.ts:53-61` | recap 由 executor 填门 → `completed=true` 被钉住，测试不区分「已审批」与「已收口」 | fixed（W4-3a：回源确认，recap 已删除，测试现断言无 handler 的 approval-gate 拒绝） |
+| S5-05 | patent-workflow | `patent-core/src/graph/checkpoint.ts:191-231` | 跨图恢复无 `graphId` 校验（与 S4-02 同源），本包无图入口，登记给 patent-core | fixed（W4-3a：回源确认，checkpoint 已比较 `resumeFrom.graphId` 并有跨图恢复拒绝用例） |
+| S5-06 | patent-workflow | `manifest-atoms.spec.ts:122-136` | 把 11 个 stub 原子注册进全局注册表且无 disposer；`--sequence.shuffle` 6 次 3 红（`expected [] to deeply equal [...]`），顺序依赖可复现 | fixed（W4-3a：预算用例改用局部 `AtomRegistry`，不再写全局注册表；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S5-07 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：稀疏用例去掉读取次数依赖，改为确定性稀疏行为断言） |
+| S5-08 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：67 处 `toThrow(FlexiblePlanError)` 全部经 `expectPlanError` 断言具体错因） |
+| S5-09 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：并行洞用例补 `completed=false` 与 summary「1 个阶段未执行」） |
+| S5-10 | patent-workflow | `workflow.spec.ts:64-157、flexible-plan.spec.ts:64-576` | Proxy 读取次数钉死稀疏数组（类型上不可达的防御分支）、`toThrow(FlexiblePlanError)` 不验错因、并行组「洞」用例只断 `stages.length`、`||` 真值断言 | fixed（W4-3a：`||` 真值断言改为 `features` 与 `merge_result` 具体内容断言） |
 | S8-02 | patent-teams | `tools.spec.ts:494-561；approval.spec.ts:106-111` | 审批 fail-closed 只有 seam 单测；工具层缺 `unavailable`、组合层零用例（出厂 preset 两开关均开） | 登记 |
 | S8-03 | patent-teams | `state.ts:256-271；team-lock.ts:183-189` | `scanTeams` 坏文件无用例（一个坏 `team.json` 使全部团队工具失效）；`directWriteFallback` 只外包给共享库，本包不钉调用选项 | 登记 |
 | S8-04 | patent-teams | `state.ts:256-271；team-lock.ts:183-189` | `scanTeams` 坏文件无用例（一个坏 `team.json` 使全部团队工具失效）；`directWriteFallback` 只外包给共享库，本包不钉调用选项 | 登记 |
@@ -290,11 +290,11 @@
 | S10-005 | docs/快照 | `snapshots/session/patent-writing-patterns/cordis.yml` | 快照组合未带 `sectionCategories`，pin 下 8 类 24 条，而 preset 只注入 5 类 | 登记 |
 | S10-007 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | 登记 |
 | S10-008 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | 登记 |
-| S6-01 | patent-workflow | `tests/workflow/executor.spec.ts:251-256` | 空输出/缺 handler 路径把 `retries` 记成「尝试数」（maxRetries=2 时报 3）并钉死；成功路径同一字段表示「重试数」。**W7 必须先由 S4 定语义再改测试**，否则修一处红一处 | 登记 |
-| S6-03 | patent-workflow | `tests/artifacts-store.spec.ts:267-299` | 索引损坏只测读侧；损坏后下一次 `putArtifact` 会把索引整体覆盖为 1 条，旧条目永久消失且无告警 | 登记 |
-| S6-04 | patent-workflow | `src/worker-contract.ts:6,21-31` | 模块头声称输入契约被校验，实际 `contentSchema`/`qualityGate`/`optional` 零读取零测试 | 登记 |
-| S6-05 | patent-workflow | `tests/worker-contract.spec.ts:171-203` | 检索完备性门禁是整篇子串匹配，「命名族清单：本轮未做」即可通过；无对抗用例 | 登记 |
-| S6-06 | patent-workflow | `tests/workflow/signal.spec.ts:16-19` | 回退信号句界不认换行、不处理后置否定，且与 `rule/text-utils.ts:45` 的边界集合不一致；无用例 | 登记 |
+| S6-01 | patent-workflow | `tests/workflow/executor.spec.ts:251-256` | 空输出/缺 handler 路径把 `retries` 记成「尝试数」（maxRetries=2 时报 3）并钉死；成功路径同一字段表示「重试数」。**W7 必须先由 S4 定语义再改测试**，否则修一处红一处 | fixed（W4-3a：回源确认，executor 已统一为已重试次数，maxRetries=2 耗尽返回 2 且测试断言） |
+| S6-03 | patent-workflow | `tests/artifacts-store.spec.ts:267-299` | 索引损坏只测读侧；损坏后下一次 `putArtifact` 会把索引整体覆盖为 1 条，旧条目永久消失且无告警 | fixed（W4-3a：`putArtifact` 遇损坏/畸形索引抛 `index-unreadable` 且保留旧索引字节；见 `reports/patent-quality-w4-3a-recheck.md`） |
+| S6-04 | patent-workflow | `src/worker-contract.ts:6,21-31` | 模块头声称输入契约被校验，实际 `contentSchema`/`qualityGate`/`optional` 零读取零测试 | fixed（W4-3a：删除零读取字段并修正模块头与 JSDoc；Agent Note 双语同步） |
+| S6-05 | patent-workflow | `tests/worker-contract.spec.ts:171-203` | 检索完备性门禁是整篇子串匹配，「命名族清单：本轮未做」即可通过；无对抗用例 | fixed（W4-3a：`validateWorkerOutput` 改为字段声明解析，拒绝占位/否定/空标题并补对抗测试） |
+| S6-06 | patent-workflow | `tests/workflow/signal.spec.ts:16-19` | 回退信号句界不认换行、不处理后置否定，且与 `rule/text-utils.ts:45` 的边界集合不一致；无用例 | fixed（W4-3a：signal 复用共享句界集合并处理后置否定，补句界/否定用例） |
 | S12-05 | docs/快照 | `patent-deadline/cordis.yml、patent-claim-chart、patent-oa-response、patent-oa-chain` | `patent_deadlines` 全语料零调用（工具结果面零覆盖，排除理由成立）；`claim_chart_build` 只钉 not-covered/high 一种分支且不传 `case_id`；`caseId` 落点只钉住「未配置工作根」形态；`response_check`/`legal_gaps` 只钉失败分支 | 登记 |
 | S12-07 | docs/快照 | `patent-deadline/cordis.yml、patent-claim-chart、patent-oa-response、patent-oa-chain` | `patent_deadlines` 全语料零调用（工具结果面零覆盖，排除理由成立）；`claim_chart_build` 只钉 not-covered/high 一种分支且不传 `case_id`；`caseId` 落点只钉住「未配置工作根」形态；`response_check`/`legal_gaps` 只钉失败分支 | 登记 |
 | S12-08 | docs/快照 | `patent-deadline/cordis.yml、patent-claim-chart、patent-oa-response、patent-oa-chain` | `patent_deadlines` 全语料零调用（工具结果面零覆盖，排除理由成立）；`claim_chart_build` 只钉 not-covered/high 一种分支且不传 `case_id`；`caseId` 落点只钉住「未配置工作根」形态；`response_check`/`legal_gaps` 只钉失败分支 | 登记 |
@@ -368,7 +368,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 24 | 附图交付件正确性（**与 ADR-009/010 A/B 批合并执行**） | G-W5R1-S1/S2/S3/S5、G-W5R2-U1/U2/U3 | 61 | PDIR 证据账本、锚点/画布、strict not_assessed；体例单一源与拼版证据门同改 `figure/*` 与 `wiring.ts`，分两次改会重复冲突。2026-12-14：W4-1a 的 14 条全部闭合（回源 11 条 + 3 条测试质量本次补齐）；W4-1b 18 条已全部 fixed（见 `reports/patent-quality-w4-1b-recheck.md`）；2026-12-15：W4-1c 15 条全部闭合（见 `reports/patent-quality-w4-1c-recheck.md`）；W4-1d 14 条回源全部 fixed（见 `reports/patent-quality-w4-1d-recheck.md`） |
 | 25 | patent-core 契约 | W2-S1-*、W2-S2-*、W2-S3-*、G-W2R2-* | 95 | **具名 54 条已闭合**（48 fixed + 2 wontfix + 4 deferred）；G-W2R2 测试组 2026-12-14 回源：16 fixed、1 open（claim-breadth 重复权项号）、24 条槽级名义计数未独立映射 |
 | 26 | 脚本门禁与评测 | W6 S1–S3、W7-05 | 24 | 2026-12-15 W4-2：24 条全部回源确认 fixed（23 条 W6 S1–S3 为本次/树上修复，W7-05 已在 W7 闭合），见 `reports/patent-quality-w4-2-recheck.md` |
-| 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录 |
+| 27 | 工作流与团队 | W6 S4–S8、G-W6-GAP-S8 | 39 | 写侧身份、审批门、成员状态目录。2026-12-15 W4-3a：patent-workflow 18 条全部闭合（见 `reports/patent-quality-w4-3a-recheck.md`） |
 | 28 | 文书与规则资产 | W3 PR/DL/LAW/S3、G-W3R2 T1/T2/T4/T5 | 38 | 模板页数、规则来源、期限顺延 |
 | 29 | 数据与知识 | W3 S4/KN、G-W3R2 T3/T6/T7 | 32 | PDF 通道、FTS 降级、检索映射 |
 | 30 | 技能、文档、快照、持久化 | W6 S9–S12、G-W6-GAP-S11、W7-04 | 21 | 参数枚举、文档漂移、快照落点 |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 158 |
-| 仍 open（估算） | 322 |
+| 已修/已闭合 | 176 |
+| 仍 open（估算） | 304 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -400,3 +400,5 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-15 W4-1c 回源口径：`G-W5R1-S3` 8 条与 `G-W5R2-U3` 7 条共 15 条全部 fixed（含 3 条测试质量本次补齐），§8 在 129/351 基础上再扣减 15 条（144/336），明细见 `reports/patent-quality-w4-1c-recheck.md`。
 
 > 2026-12-15 W4-1d 回源口径：`G-W5R1-S5` 14 条全部为当前树既有修复，§8 在 144/336 基础上再扣减 14 条（158/322），明细见 `reports/patent-quality-w4-1d-recheck.md`。
+
+> 2026-12-15 W4-3a 回源口径：W6 S4 5 条、S5 8 条、S6 5 条共 18 条全部 fixed（4 条树上已修回源确认，1 条已有语义补文档，13 条本次修复/补测试），§8 在 158/322 基础上扣减 18 条（176/304），明细见 `reports/patent-quality-w4-3a-recheck.md`。

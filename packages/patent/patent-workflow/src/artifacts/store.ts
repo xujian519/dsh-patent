@@ -207,11 +207,13 @@ export function parseArtifactRef(ref: string): { name: ArtifactName; digest: str
 }
 
 /**
- * 写入一份制品；同内容重复写入是幂等的。
+ * 写入一份制品；同内容重复写入是幂等的。索引损坏或格式不符时拒绝写入，
+ * 不覆盖旧索引（旧条目保留供修复）。
  * @param caseDir - 案件根目录（绝对路径）。
  * @param write - 制品名、正文与来源元数据。
  * @returns 写入后的元数据。
- * @throws ArtifactError 名字不在白名单、正文为空，或同 digest 文件内容不一致。
+ * @throws ArtifactError 名字不在白名单、正文为空、同 digest 文件内容不一致，
+ *   或现有索引损坏/不可读。
  */
 export async function putArtifact(caseDir: string, write: ArtifactWrite): Promise<ArtifactMeta> {
   if (!ARTIFACT_NAME_SET.has(write.name)) {
@@ -226,9 +228,9 @@ export async function putArtifact(caseDir: string, write: ArtifactWrite): Promis
   return withIndexLock(caseDir, async () => {
     const dir = artifactDir(caseDir)
     await mkdir(dir, { recursive: true })
+    const index = await readWritableIndex(caseDir)
     const path = artifactPath(caseDir, write.name, digest)
     await ensureContent(path, ref, write.text)
-    const index = await readIndex(caseDir)
     const existing = index.artifacts.find(artifact => artifact.ref === ref)
     if (existing !== undefined) return existing
     const meta: ArtifactMeta = {
@@ -427,27 +429,56 @@ function emptyIndex(caseDir: string): ArtifactIndex {
   return { version: 1, caseId: basename(caseDir), artifacts: [] }
 }
 
+/** 索引读取结果：usable=false 表示文件存在但 JSON 损坏或形状不符。 */
+type IndexRead = { index: ArtifactIndex; usable: boolean }
+
 /**
- * 读取索引；文件缺失、JSON 损坏或形状不符时返回空索引。
+ * 读取索引；文件缺失返回可用空索引，JSON 损坏或形状不符返回 usable=false 的空索引。
  * 读文件本身失败（权限等）向上抛出，交由采集器记为告警。
  * @param caseDir - 案件根目录。
- * @returns 索引。
+ * @returns 索引与是否可安全改写。
  */
-async function readIndex(caseDir: string): Promise<ArtifactIndex> {
+async function readIndexState(caseDir: string): Promise<IndexRead> {
   let text: string
   try {
     text = await readFile(indexFile(caseDir), 'utf8')
   } catch (error) {
-    if (isErrno(error, 'ENOENT')) return emptyIndex(caseDir)
+    if (isErrno(error, 'ENOENT')) return { index: emptyIndex(caseDir), usable: true }
     throw new ArtifactError('index-unreadable', `制品索引 ${indexFile(caseDir)} 不可读: ${errorMessage(error)}`)
   }
   try {
     const parsed: unknown = JSON.parse(text)
-    if (!isArtifactIndex(parsed)) return emptyIndex(caseDir)
-    return parsed
+    if (!isArtifactIndex(parsed)) return { index: emptyIndex(caseDir), usable: false }
+    return { index: parsed, usable: true }
   } catch {
-    return emptyIndex(caseDir)
+    return { index: emptyIndex(caseDir), usable: false }
   }
+}
+
+/**
+ * 读取索引供只读查询：文件缺失、JSON 损坏或形状不符时返回空索引。
+ * @param caseDir - 案件根目录。
+ * @returns 索引。
+ */
+async function readIndex(caseDir: string): Promise<ArtifactIndex> {
+  return (await readIndexState(caseDir)).index
+}
+
+/**
+ * 读取索引供写入：损坏或形状不符时拒绝覆盖，保留旧索引。
+ * @param caseDir - 案件根目录。
+ * @returns 可安全追加的索引。
+ * @throws ArtifactError 索引存在但内容损坏或格式不符。
+ */
+async function readWritableIndex(caseDir: string): Promise<ArtifactIndex> {
+  const read = await readIndexState(caseDir)
+  if (!read.usable) {
+    throw new ArtifactError(
+      'index-unreadable',
+      `制品索引 ${indexFile(caseDir)} 内容损坏或格式不符，拒绝覆盖以保留旧条目`,
+    )
+  }
+  return read.index
 }
 
 /** 写入索引；调用方已持有案件锁。 */

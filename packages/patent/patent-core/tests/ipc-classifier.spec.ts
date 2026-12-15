@@ -5,7 +5,7 @@ import {
   getIpcDomain,
   IPC_DETAIL_MIN_CONFIDENCE,
   isHighConfidence,
-} from '@deepseek-ai/dsh-patent-core'
+} from '../src/ipc/ipc-classifier.ts'
 
 describe('ipc-classifier', () => {
   it('classifies image-recognition text to G with detail G06', () => {

@@ -419,6 +419,106 @@ describe('rich controller defensive branches', () => {
   })
 })
 
+describe('rich controller recovery, single-flight, and retention', () => {
+  it('retains unverified draft text for copy and remount after serialization failures', () => {
+    const h = setup()
+    open(h.controller, TAB_A, '---\ntitle: x\n---\nbody\n')
+    let blocked = true
+    h.controller.registerSerializer(TAB_A, {
+      serialize: () => blocked
+        ? { ok: false, message: 'blocked', draftBody: 'edited body' }
+        : { ok: true, bytes: ownBytes(encoder.encode('---\ntitle: x\n---\nverified\n')), canonical: 'verified' },
+    })
+    h.controller.editStarted(TAB_A)
+    expect(h.controller.flushSerialization(TAB_A)).toBe(false)
+    expect(h.controller.draftBody(TAB_A)).toBe('edited body')
+    expect(h.controller.draftText(TAB_A)).toContain('---\ntitle: x\n---\nedited body')
+    // A conflict raised before debounce flushes still copies the latest editor revision.
+    blocked = false
+    h.controller.editStarted(TAB_A)
+    expect(h.controller.draftText(TAB_A)).toContain('---\ntitle: x\n---\nverified')
+    expect(h.controller.draftBody(TAB_A)).toBe('verified\n')
+    expect(h.instance.getSnapshot().byTab[TAB_A]?.serializationFailure).toBeNull()
+    const plain = setup()
+    open(plain.controller, TAB_A, 'body\n')
+    plain.controller.registerSerializer(TAB_A, {
+      serialize: () => ({ ok: false, message: 'blocked', draftBody: 'plain draft' }),
+    })
+    plain.controller.editStarted(TAB_A)
+    expect(plain.controller.draftText(TAB_A)).toBe('plain draft')
+  })
+
+  it('retries a soft-size save refusal after the tab override', () => {
+    const h = setup()
+    open(h.controller, TAB_A, '# Title\n')
+    let soft = true
+    h.controller.registerSerializer(TAB_A, {
+      serialize: () => soft
+        ? { ok: false, message: 'soft', softLimit: 10, draftBody: 'draft' }
+        : { ok: true, bytes: ownBytes(encoder.encode('draft')), canonical: 'draft' },
+    })
+    h.controller.editStarted(TAB_A)
+    expect(h.controller.flushSerialization(TAB_A)).toBe(false)
+    expect(h.instance.getSnapshot().byTab[TAB_A]).toMatchObject({ serializationSoftLimit: 10, serializationFailure: 'soft' })
+    soft = false
+    h.controller.setSizeOverride(TAB_A)
+    expect(h.instance.getSnapshot().byTab[TAB_A]).toMatchObject({
+      sizeOverride: true, serializationFailure: null, serializationSoftLimit: null,
+    })
+    expect(h.instance.getSnapshot().byTab[TAB_A]?.dirty).toBe(true)
+  })
+
+  it('keeps overwriteConflict single-flight across stat and cancels on discard', async () => {
+    const h = setup()
+    open(h.controller, TAB_A, '# Title\n')
+    h.controller.registerSerializer(TAB_A, { serialize: () => ({ ok: true, bytes: ownBytes(encoder.encode('x')), canonical: 'x' }) })
+    h.controller.editStarted(TAB_A)
+    h.write.mockResolvedValueOnce({ ok: false, error: { code: 'workspace-file/conflict', message: 'stale', details: { path: 'notes.md' } } as never })
+    await h.controller.save(TAB_A)
+    const stat = Promise.withResolvers<RemoteResult<WorkspaceFileStat>>()
+    h.stat.mockReturnValueOnce(stat.promise)
+    h.write.mockResolvedValueOnce(ok({ absolutePath: '/w/notes.md', version: 'v10', bytes: 1 }))
+    const first = h.controller.overwriteConflict(TAB_A)
+    const second = h.controller.overwriteConflict(TAB_A)
+    expect(h.stat).toHaveBeenCalledTimes(1)
+    stat.resolve({ ok: true, value: { absolutePath: '/w/notes.md', version: 'v9' } })
+    expect(await first).toEqual({ kind: 'saved', version: 'v10' })
+    expect(await second).toEqual({ kind: 'saved', version: 'v10' })
+    expect(h.write).toHaveBeenCalledTimes(2)
+    const h2 = setup()
+    open(h2.controller, TAB_A, '# Title\n')
+    h2.controller.registerSerializer(TAB_A, { serialize: () => ({ ok: true, bytes: ownBytes(encoder.encode('x')), canonical: 'x' }) })
+    h2.controller.editStarted(TAB_A)
+    h2.write.mockResolvedValueOnce({ ok: false, error: { code: 'workspace-file/conflict', message: 'stale', details: { path: 'notes.md' } } as never })
+    await h2.controller.save(TAB_A)
+    const pendingStat = Promise.withResolvers<RemoteResult<WorkspaceFileStat>>()
+    h2.stat.mockReturnValueOnce(pendingStat.promise)
+    const pendingOverwrite = h2.controller.overwriteConflict(TAB_A)
+    h2.controller.discardDraft(TAB_A)
+    pendingStat.resolve({ ok: true, value: { absolutePath: '/w/notes.md', version: 'v9' } })
+    expect(await pendingOverwrite).toEqual({ kind: 'no-document' })
+    expect(h2.write).toHaveBeenCalledTimes(1)
+  })
+
+  it('dedupes retention listeners and releases them on abort and disposal', () => {
+    const h = setup()
+    open(h.controller, TAB_A, '# Title\n')
+    const forget = vi.spyOn(h.instance.actions, 'forget')
+    const abort = new AbortController()
+    h.controller.retain(TAB_A, abort.signal)
+    h.controller.retain(TAB_A, abort.signal)
+    abort.abort()
+    expect(forget).toHaveBeenCalledTimes(1)
+    open(h.controller, TAB_A, '# Title\n')
+    const abortAfterDispose = new AbortController()
+    h.controller.retain(TAB_A, abortAfterDispose.signal)
+    h.controller.dispose()
+    const beforeAbort = forget.mock.calls.length
+    abortAfterDispose.abort()
+    expect(forget).toHaveBeenCalledTimes(beforeAbort)
+  })
+})
+
 describe('rich controller close protection and reload', () => {
   it('blocks closing a dirty tab until saved, discarded, or cancelled', async () => {
     const h = setup()

@@ -337,8 +337,11 @@ export class WorkspaceFiles extends TypertRemoteService {
   }
 
   /**
-   * Remote wire adapter for {@link writeBytes}: Gateway request arguments are
-   * JSON-safe, so bytes travel as canonical base64 and are decoded here.
+   * Replace one existing regular file's complete bytes when its current version
+   * matches the caller's expected version. Only a live Session may write, and
+   * its sandbox policy is resolved again for each call. Gateway request
+   * arguments are JSON-only, so bytes arrive as canonical base64 and are
+   * decoded after Session authorization and before the filesystem is touched.
    * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
    * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
    * @param dataBase64 - canonical base64 encoding of the exact bytes to store.
@@ -347,43 +350,13 @@ export class WorkspaceFiles extends TypertRemoteService {
    * @returns the file's absolute path, new opaque version, and written byte length.
    */
   @Remote('writeBytes')
-  async remoteExportWriteBytes(
+  async writeBytes(
     workspaceFileScope: WorkspaceFileScope,
     path: string,
     dataBase64: string,
     expectedVersion: string,
     signal: AbortSignal,
   ): Promise<WorkspaceFileWriteResult> {
-    const data = decodeCanonicalBase64(dataBase64, path, this.config.maxWriteBytes)
-    return this.writeBytes(workspaceFileScope, path, data, expectedVersion, signal)
-  }
-
-  /**
-   * Replace one existing regular file's complete bytes when its current version
-   * matches the caller's expected version. Only a live Session may write, and
-   * its sandbox policy is resolved again for each call.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
-   * @param data - exact bytes to store, without decoding or newline normalization.
-   * @param expectedVersion - opaque version token the file must still carry.
-   * @param signal - caller cancellation.
-   * @returns the file's absolute path, new opaque version, and written byte length.
-   */
-  async writeBytes(
-    workspaceFileScope: WorkspaceFileScope,
-    path: string,
-    data: Uint8Array,
-    expectedVersion: string,
-    signal: AbortSignal,
-  ): Promise<WorkspaceFileWriteResult> {
-    const limit = this.config.maxWriteBytes
-    if (data.byteLength > limit) {
-      throw new RemoteError(
-        'workspace-file/too-large',
-        `"${path}" write of ${data.byteLength} bytes exceeds the ${limit} byte cap`,
-        { path, limit },
-      )
-    }
     const live = this.ctx.get('sessions')?.get(workspaceFileScope.sessionId)
     if (live === undefined) {
       throw new RemoteError(
@@ -392,6 +365,8 @@ export class WorkspaceFiles extends TypertRemoteService {
         { path },
       )
     }
+    const limit = this.config.maxWriteBytes
+    const data = decodeCanonicalBase64(dataBase64, path, limit)
     const policy = this.ctx.sandboxPolicy.resolve({ session: live })
     let target: FsTarget
     try {

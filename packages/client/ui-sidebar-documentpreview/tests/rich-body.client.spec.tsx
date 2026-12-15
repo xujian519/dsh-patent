@@ -100,28 +100,53 @@ describe('serializeRichDraft', () => {
       const spy = vi.spyOn(editor, 'getMarkdown')
       spy.mockReturnValueOnce('<div>raw</div>')
       expect(serializeRichDraft(editor, inputFor('safe'), t)).toEqual({
-        ok: false, message: en['gate.unsupported.html'],
+        ok: false, message: en['gate.unsupported.html'], draftBody: '<div>raw</div>',
       })
       spy.mockReturnValueOnce('a[^1]\n\n[^1]: note')
       expect(serializeRichDraft(editor, inputFor('safe'), t)).toEqual({
-        ok: false, message: en['gate.unsupported.footnotes'],
+        ok: false, message: en['gate.unsupported.footnotes'], draftBody: 'a[^1]\n\n[^1]: note',
       })
       spy.mockReturnValueOnce('[a][1]\n\n[1]: https://x')
       expect(serializeRichDraft(editor, inputFor('safe'), t)).toEqual({
-        ok: false, message: en['gate.unsupported.referenceLinks'],
+        ok: false, message: en['gate.unsupported.referenceLinks'], draftBody: '[a][1]\n\n[1]: https://x',
       })
       spy.mockRestore()
       expect(serializeRichDraft(editor, inputFor('safe', { maxOverrideBytes: 1 }), t)).toMatchObject({ ok: false })
       expect(serializeRichDraft(editor, { ...inputFor('safe'), baseBytes: new Uint8Array([0, 1]) }, t)).toEqual({
-        ok: false, message: en['gate.nulByte'],
+        ok: false, message: en['gate.nulByte'], draftBody: 'safe',
       })
       expect(serializeRichDraft(editor, { ...inputFor('safe'), baseBytes: new Uint8Array([0xff]) }, t)).toEqual({
-        ok: false, message: en['gate.invalidUtf8'],
+        ok: false, message: en['gate.invalidUtf8'], draftBody: 'safe',
       })
       const failed = vi.spyOn(editor, 'getMarkdown').mockImplementationOnce(() => { throw new Error('serialize failed') })
       expect(serializeRichDraft(editor, inputFor('safe'), t)).toEqual({ ok: false, message: 'serialize failed' })
       failed.mockRestore()
       expect(serializeRichDraft({ getMarkdown: () => { throw 'plain failure' } } as never, inputFor('safe'), t)).toEqual({ ok: false, message: 'plain failure' })
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('enforces soft and hard save gates with retained draft bodies', () => {
+    const editor = makeEditor('safe')
+    try {
+      const soft = serializeRichDraft(editor, {
+        ...inputFor('safe', { maxBytes: 1, maxOverrideBytes: 1000 }),
+        sizeOverride: false,
+      }, t)
+      expect(soft).toEqual({
+        ok: false, message: en['gate.softSize'].replace('{limit}', '1B'), draftBody: 'safe', softLimit: 1,
+      })
+      expect(serializeRichDraft(editor, {
+        ...inputFor('safe', { maxBytes: 1, maxOverrideBytes: 1000 }),
+        sizeOverride: true,
+      }, t).ok).toBe(true)
+      const hard = serializeRichDraft(editor, {
+        ...inputFor('safe', { maxBytes: 1, maxOverrideBytes: 2 }),
+        sizeOverride: true,
+      }, t)
+      expect(hard).toEqual({ ok: false, message: en['error.tooLarge'].replace('{limit}', '2B'), draftBody: 'safe' })
+      expect(hard).not.toHaveProperty('softLimit')
     } finally {
       editor.destroy()
     }
@@ -323,7 +348,7 @@ describe('RichBody mount and gates', () => {
         ...inputFor('safe'),
         baseCanonical: 'a'.repeat(RECONCILE_MAX_CODE_UNITS + 1),
       }, t)
-      expect(reconcileFail).toEqual({ ok: false, message: 'merge-too-large' })
+      expect(reconcileFail).toEqual({ ok: false, message: en['error.mergeFailed'], draftBody: 'safe' })
       const spy = vi.spyOn(editor, 'getMarkdown').mockReturnValue('# Heading')
       const proofFail = serializeRichDraft(editor, {
         baseBytes: encoder.encode('# Original\n'),
@@ -331,7 +356,7 @@ describe('RichBody mount and gates', () => {
         limits: { maxBytes: 1000, maxOverrideBytes: 10_000 },
         sizeOverride: false,
       }, t)
-      expect(proofFail).toEqual({ ok: false, message: 'proof-failed' })
+      expect(proofFail).toEqual({ ok: false, message: en['error.proofFailed'], draftBody: '# Heading' })
       spy.mockRestore()
     } finally {
       editor.destroy()
@@ -405,12 +430,8 @@ describe('RichBody mount and gates', () => {
       expect(save).toHaveBeenCalledTimes(1)
       if (ua === undefined) Reflect.deleteProperty(navigator, 'userAgent')
       else Object.defineProperty(navigator, 'userAgent', ua)
-      // Dirty editor warns before unload.
       fireEvent.click(h.container.querySelector('[data-rich-toolbar="h2"]')!)
       await waitFor(() => { expect(h.store.getSnapshot().byTab[h.tabId]?.dirty).toBe(true) })
-      const event = new Event('beforeunload', { cancelable: true })
-      window.dispatchEvent(event)
-      expect(event.defaultPrevented).toBe(true)
       prompt.mockRestore()
     } finally {
       h.unmount()
@@ -454,6 +475,31 @@ describe('RichBody mount and gates', () => {
     } finally {
       fallback.unmount()
       controller.dispose()
+    }
+  })
+
+  it('keeps the mounted editor when an adopted save version returns restored', async () => {
+    const h = renderBody({ source: '# Title\n\nOriginal body\n' })
+    try {
+      await waitFor(() => { expect(h.container.querySelector('.ProseMirror')).not.toBeNull() })
+      const pm = h.container.querySelector<HTMLElement & { editor?: Editor }>('.ProseMirror')!
+      const editor = pm.editor!
+      editor.commands.setContent('Changed body', { contentType: 'markdown' })
+      await waitFor(() => { expect(h.store.getSnapshot().byTab[h.tabId]?.dirty).toBe(true) })
+      await h.controller.save(h.tabId)
+      expect(h.store.getSnapshot().byTab[h.tabId]?.baseVersion).toBe('v2')
+      const adoptedProps = {
+        ...h.props,
+        content: { kind: 'bytes' as const, data: encoder.encode('Changed body'), version: 'v2', absolutePath: '/w/notes.md' },
+      }
+      h.rerender(<BodyView {...adoptedProps} />)
+      await waitFor(() => {
+        expect(h.container.querySelector<HTMLElement & { editor?: Editor }>('.ProseMirror')?.editor).toBe(editor)
+      })
+      expect(h.container.querySelector('.ProseMirror')).toBe(pm)
+    } finally {
+      h.unmount()
+      h.controller.dispose()
     }
   })
 

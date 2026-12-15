@@ -31,6 +31,8 @@ export interface RichTabState {
   readonly saving: boolean
   readonly serializing: boolean
   readonly serializationFailure: string | null
+  /** Soft byte limit for a save refused only because maxBytes has no explicit override. */
+  readonly serializationSoftLimit: number | null
   readonly saveFailure: RichSaveFailure | null
   readonly conflict: RichConflict | null
   readonly closeRequested: boolean
@@ -59,6 +61,7 @@ export function emptyRichTabState(): RichTabState {
     saving: false,
     serializing: false,
     serializationFailure: null,
+    serializationSoftLimit: null,
     saveFailure: null,
     conflict: null,
     closeRequested: false,

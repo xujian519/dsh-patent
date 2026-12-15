@@ -68,14 +68,18 @@ describe('document editing bridge', () => {
     })
     await settle()
     expect(h.instance.getSnapshot().byTab[TAB_ID]).toMatchObject({
-      complete: { version: 'v3' }, version: 'v3', observedVersion: 'v3',
+      complete: { version: 'v3' }, version: 'v3', observedVersion: 'v2',
     })
     expect(view.container.querySelector('[data-body-version="v3"]')).not.toBeNull()
-    // Own-written metadata echo does not reload, and releasing the hold lets a later change refresh.
-    act(() => { h.setVersion('v3') })
+    // Releasing the hold while metadata still reports the pre-write v2 does not reload.
     act(() => { owner.current!.setRefreshHeld(false) })
     await settle()
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.refreshHeld).toBe(false)
+    expect(h.bytes).toHaveBeenCalledTimes(1)
+    // The own-write metadata echo does not reload, and a later external version does.
+    act(() => { h.setVersion('v3') })
+    view.rerender(<TextPreview {...props as TextPreviewProps} />)
+    await settle()
     expect(h.bytes).toHaveBeenCalledTimes(1)
     h.bytes.mockResolvedValueOnce(byteResult(new TextEncoder().encode('v4')))
     act(() => { h.setVersion('v4') })

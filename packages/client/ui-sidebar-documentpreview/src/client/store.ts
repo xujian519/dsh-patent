@@ -112,7 +112,7 @@ type TextActions = {
   scrolled: (draft: TextState, tabId: TabId, scrollTop: number) => void
   toggledWrap: (draft: TextState, tabId: TabId) => void
   setRefreshHeld: (draft: TextState, tabId: TabId, held: boolean) => void
-  adopted: (draft: TextState, tabId: TabId, file: DocumentFileBytes) => void
+  adopted: (draft: TextState, tabId: TabId, file: DocumentFileBytes, observedVersion?: string) => void
   navigated: (draft: TextState, tabId: TabId, revision: number) => void
   forget: (draft: TextState, tabId: TabId) => void
 }
@@ -256,12 +256,13 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
        * @param d - draft state.
        * @param tabId - the tab being drawn.
        * @param file - written bytes with the version and absolute path returned by the write.
+       * @param observedVersion - metadata version observed when the write was adopted.
        */
-      adopted: (d, tabId: TabId, file: DocumentFileBytes) => {
+      adopted: (d, tabId: TabId, file: DocumentFileBytes, observedVersion?: string) => {
         const state = bucket(d, tabId)
         state.complete = file
         state.version = file.version
-        state.observedVersion = file.version
+        state.observedVersion = observedVersion
         state.eof = true
         state.loading = false
         state.failure = undefined

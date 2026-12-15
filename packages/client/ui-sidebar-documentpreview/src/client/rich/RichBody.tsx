@@ -16,7 +16,7 @@ import {
   type MarkdownCodecFailure,
 } from './codec.ts'
 import type {} from '@tiptap/markdown'
-import { checkRichGate, checkRichSyntax, type RichGateResult, type RichSyntaxReason } from './gate.ts'
+import { checkRichGate, checkRichSize, checkRichSyntax, type RichGateResult, type RichSyntaxReason } from './gate.ts'
 import { reconcileBody } from './reconcile.ts'
 import { canonicalizeMarkdown, proveRichMarkdown } from './proof.ts'
 import { createRichExtensions } from './extensions.ts'
@@ -85,7 +85,7 @@ export function serializeRichDraft(
   }
   const syntax = checkRichSyntax(editedCanonical)
   if (syntax !== null) {
-    return { ok: false, message: syntaxMessage(syntax, t) }
+    return { ok: false, message: syntaxMessage(syntax, t), draftBody: editedCanonical }
   }
   let document: DecodedMarkdown
   try {
@@ -93,6 +93,7 @@ export function serializeRichDraft(
   } catch (error: unknown) {
     return {
       ok: false,
+      draftBody: editedCanonical,
       message: error instanceof MarkdownCodecError && error.code === 'nul-byte'
         ? t('gate.nulByte')
         : t('gate.invalidUtf8'),
@@ -104,15 +105,25 @@ export function serializeRichDraft(
     editedCanonical,
   })
   if (!reconciled.ok) {
-    const failureReason = `merge-${reconciled.reason}`
-    return { ok: false, message: failureReason }
+    return { ok: false, message: t('error.mergeFailed'), draftBody: editedCanonical }
   }
   const body = restoreOriginalLineEndings(reconciled.bodyLf, document)
   const bytes = composeMarkdownBytes(document, body)
-  if (bytes.byteLength > input.limits.maxOverrideBytes) {
-    return { ok: false, message: t('error.tooLarge', { limit: fileSizeText(input.limits.maxOverrideBytes) }) }
+  const size = checkRichSize(bytes.byteLength, input.limits, input.sizeOverride)
+  if (size.kind !== 'ok') {
+    const message = size.kind === 'soft-size'
+      ? t('gate.softSize', { limit: fileSizeText(size.limit) })
+      : t('error.tooLarge', { limit: fileSizeText(size.limit) })
+    return {
+      ok: false,
+      message,
+      draftBody: editedCanonical,
+      ...(size.kind === 'soft-size' ? { softLimit: size.limit } : {}),
+    }
   }
-  if (!proveRichMarkdown(body, editedCanonical)) return { ok: false, message: 'proof-failed' }
+  if (!proveRichMarkdown(body, editedCanonical)) {
+    return { ok: false, message: t('error.proofFailed'), draftBody: editedCanonical }
+  }
   return { ok: true, bytes, canonical: editedCanonical }
 }
 
@@ -132,26 +143,15 @@ export function RichBody({
   const meta = useResource<'file'>(resourceAddress)
   const metaVersion = meta.value?.version
   const [prepared, setPrepared] = useState<Prepared | null>(null)
+  const preparedRef = useRef<Prepared | null>(null)
   const lastKeyRef = useRef<string | null>(null)
+  preparedRef.current = prepared
   const generationRef = useRef(0)
 
   useEffect(() => controller.attachBridge(tab.id, { adoptBytes, setRefreshHeld, reloadDocument }),
     [controller, tab.id, adoptBytes, setRefreshHeld, reloadDocument])
   useEffect(() => { controller.retain(tab.id, tab.signal) }, [controller, tab.id, tab.signal])
   useEffect(() => { controller.observeMeta(tab.id, metaVersion) }, [controller, tab.id, metaVersion])
-
-  const blocking = state?.ready === true
-    && (state.dirty || state.saving || state.serializationFailure !== null || state.conflict !== null || state.closeRequested)
-  useEffect(() => {
-    if (!blocking) return
-    const handler = (event: BeforeUnloadEvent): void => {
-      event.preventDefault()
-      // oxlint-disable-next-line typescript/no-deprecated -- legacy browsers require returnValue for beforeunload prompts.
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handler)
-    return () => { window.removeEventListener('beforeunload', handler) }
-  }, [blocking])
 
   useEffect(() => {
     if (content.kind !== 'bytes') return
@@ -185,6 +185,7 @@ export function RichBody({
       setPrepared({ kind: 'conflict' })
       return
     }
+    if (result === 'restored' && preparedRef.current?.kind === 'editor') return
     const initialBody = result === 'restored' ? (controller.draftBody(tab.id) ?? document.body) : document.body
     generationRef.current += 1
     setPrepared({ kind: 'editor', document, baseCanonical, initialBody, generation: generationRef.current })

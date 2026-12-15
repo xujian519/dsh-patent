@@ -36,6 +36,19 @@ export function Banner({
   useEffect(() => { controller.retain(tab.id, tab.signal) }, [controller, tab.id, tab.signal])
   useEffect(() => { controller.observeMeta(tab.id, metaVersion) }, [controller, tab.id, metaVersion])
 
+  const blocking = state?.ready === true
+    && (state.dirty || state.saving || state.serializationFailure !== null || state.conflict !== null || state.closeRequested)
+  useEffect(() => {
+    if (!blocking) return
+    const handler = (event: BeforeUnloadEvent): void => {
+      event.preventDefault()
+      // oxlint-disable-next-line typescript/no-deprecated -- legacy browsers require returnValue for beforeunload prompts.
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => { window.removeEventListener('beforeunload', handler) }
+  }, [blocking])
+
   const copyDraft = useCallback((): void => {
     void writeClipboard(controller.draftText(tab.id)).then((ok) => {
       if (ok) {
@@ -70,6 +83,13 @@ export function Banner({
   }
 
   const copyLabel = copied ? t('banner.copied') : t('banner.copyDraft')
+  const overrideSizeButton = state.serializationSoftLimit !== null
+    ? (
+      <button type="button" className={css.bannerButton} onClick={() => { controller.setSizeOverride(tab.id) }} data-rich-override-size>
+        {t('gate.openAnyway')}
+      </button>
+    )
+    : null
   let closeActions: ReactNode
   if (confirm === 'discard') {
     closeActions = (
@@ -151,6 +171,7 @@ export function Banner({
         <div className={css.banner} role="alert" data-rich-banner-error>
           <span className={css.bannerText}>{failureMessage}</span>
           <span className={css.bannerActions}>
+            {overrideSizeButton}
             <button type="button" className={css.bannerButton} onClick={copyDraft}>
               {copyLabel}
             </button>

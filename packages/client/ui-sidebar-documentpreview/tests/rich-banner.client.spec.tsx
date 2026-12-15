@@ -194,6 +194,37 @@ describe('Rich Markdown banner', () => {
     view.unmount()
   })
 
+  it('guards browser unload while blocking and offers the soft-size override', async () => {
+    const clean = setup()
+    const cleanView = clean.renderBanner()
+    const cleanEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(cleanEvent)
+    expect(cleanEvent.defaultPrevented).toBe(false)
+    cleanView.unmount()
+    const h = setup()
+    h.open()
+    h.controller.registerSerializer(TAB, {
+      serialize: () => ({ ok: false, message: 'soft', softLimit: 10, draftBody: 'draft' }),
+    })
+    h.controller.editStarted(TAB)
+    h.controller.flushSerialization(TAB)
+    const view = h.renderBanner()
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => { expect(view.container.querySelector('[data-rich-override-size]')).not.toBeNull() })
+    h.controller.registerSerializer(TAB, {
+      serialize: () => ({ ok: true, bytes: ownBytes(encoder.encode('draft')), canonical: 'draft' }),
+    })
+    fireEvent.click(view.getByRole('button', { name: en['gate.openAnyway'] }))
+    await waitFor(() => { expect(view.container.querySelector('[data-rich-banner-error]')).toBeNull() })
+    expect(h.store.getSnapshot().byTab[TAB]?.sizeOverride).toBe(true)
+    view.unmount()
+    const afterUnmount = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(afterUnmount)
+    expect(afterUnmount.defaultPrevented).toBe(false)
+  })
+
   it('confirms overwrite and keeps the conflict when the overwrite fails again', async () => {
     const h = setup()
     h.open()

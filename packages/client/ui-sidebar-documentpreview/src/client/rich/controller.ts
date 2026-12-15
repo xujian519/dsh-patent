@@ -23,7 +23,14 @@ export interface RichSerializeInput {
 /** Serializer outcome for one dirty revision. */
 export type RichSerializeResult =
   | { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer>; readonly canonical: string }
-  | { readonly ok: false; readonly message: string }
+  | {
+    readonly ok: false
+    readonly message: string
+    /** Edited canonical body retained even when verification refused the bytes. */
+    readonly draftBody?: string
+    /** Soft byte cap that blocked saving unless the tab overrides it. */
+    readonly softLimit?: number
+  }
 
 /** A mounted editor's synchronous serialization surface. */
 export interface RichSerializer {
@@ -89,6 +96,8 @@ interface TabRuntime {
   dirty: boolean
   saving: boolean
   serializationFailure: string | null
+  serializationSoftLimit: number | null
+  unverifiedBody: string | null
   saveFailure: RichSaveFailure | null
   conflict: RichConflict | null
   closeRequested: boolean
@@ -112,6 +121,7 @@ export class RichController {
   private readonly holds = new Map<TabId, boolean>()
   private readonly overrides = new Map<TabId, boolean>()
   private readonly resetEpochs = new Map<TabId, number>()
+  private readonly retained = new Map<TabId, { readonly signal: AbortSignal; readonly listener: () => void }>()
   private disposed = false
 
   /** @param deps - store actions, Host calls, and thresholds. */
@@ -191,7 +201,10 @@ export class RichController {
    */
   retain(tabId: TabId, signal: AbortSignal): void {
     if (signal.aborted) { this.forget(tabId); return }
-    signal.addEventListener('abort', () => { this.forget(tabId) }, { once: true })
+    if (this.retained.has(tabId)) return
+    const listener = (): void => { this.forget(tabId) }
+    this.retained.set(tabId, { signal, listener })
+    signal.addEventListener('abort', listener, { once: true })
   }
 
   /**
@@ -204,10 +217,12 @@ export class RichController {
     runtime.draftRevision += 1
     runtime.dirty = runtime.draftRevision > runtime.savedRevision
     runtime.serializationFailure = null
+    runtime.serializationSoftLimit = null
     this.patch(tabId, {
       draftRevision: runtime.draftRevision,
       dirty: runtime.dirty,
       serializationFailure: null,
+      serializationSoftLimit: null,
     })
     this.syncHold(tabId)
     this.scheduleSerialization(tabId, runtime)
@@ -240,7 +255,11 @@ export class RichController {
     if (runtime.serializedRevision === runtime.draftRevision && runtime.serializationFailure === null) return true
     if (runtime.serializer === null) {
       runtime.serializationFailure = 'serializer-unavailable'
-      this.patch(tabId, { serializationFailure: runtime.serializationFailure })
+      runtime.serializationSoftLimit = null
+      this.patch(tabId, {
+        serializationFailure: runtime.serializationFailure,
+        serializationSoftLimit: null,
+      })
       this.syncHold(tabId)
       return false
     }
@@ -263,7 +282,13 @@ export class RichController {
     }
     if (!result.ok) {
       runtime.serializationFailure = result.message
-      this.patch(tabId, { serializing: false, serializationFailure: result.message })
+      runtime.serializationSoftLimit = result.softLimit ?? null
+      if (result.draftBody !== undefined) runtime.unverifiedBody = result.draftBody
+      this.patch(tabId, {
+        serializing: false,
+        serializationFailure: result.message,
+        serializationSoftLimit: runtime.serializationSoftLimit,
+      })
       this.syncHold(tabId)
       return false
     }
@@ -271,10 +296,13 @@ export class RichController {
     runtime.draftCanonical = result.canonical
     runtime.serializedRevision = revision
     runtime.serializationFailure = null
+    runtime.serializationSoftLimit = null
+    runtime.unverifiedBody = null
     runtime.dirty = runtime.draftRevision > runtime.savedRevision
     this.patch(tabId, {
       serializing: false,
       serializationFailure: null,
+      serializationSoftLimit: null,
       draftBytes: runtime.draftBytes,
       draftCanonical: runtime.draftCanonical,
       serializedRevision: revision,
@@ -335,7 +363,12 @@ export class RichController {
   setSizeOverride(tabId: TabId): void {
     this.overrides.set(tabId, true)
     const runtime = this.tabs.get(tabId)
-    if (runtime !== undefined) runtime.sizeOverride = true
+    if (runtime !== undefined) {
+      runtime.sizeOverride = true
+      this.patch(tabId, { sizeOverride: true })
+      if (runtime.serializationSoftLimit !== null) this.flushSerialization(tabId)
+      return
+    }
     this.patch(tabId, { sizeOverride: true })
   }
 
@@ -405,6 +438,7 @@ export class RichController {
       saving: false,
       serializing: false,
       serializationFailure: null,
+      serializationSoftLimit: null,
       saveFailure: null,
       conflict: null,
       closeRequested: false,
@@ -430,6 +464,17 @@ export class RichController {
     const runtime = this.tabs.get(tabId)
     if (runtime === undefined) return { kind: 'no-document' }
     if (runtime.savePromise !== null) return runtime.savePromise
+    const promise = this.runOverwrite(tabId, runtime)
+    runtime.savePromise = promise
+    try {
+      return await promise
+    } finally {
+      runtime.savePromise = null
+    }
+  }
+
+  /** Run the stat and save of one confirmed overwrite under the tab's single-flight promise. */
+  private async runOverwrite(tabId: TabId, runtime: TabRuntime): Promise<RichSaveOutcome> {
     const stat = await this.deps.stat(runtime.target)
     if (!stat.ok) {
       const failure: RichSaveFailure = { code: stat.error.code, message: stat.error.message }
@@ -437,13 +482,7 @@ export class RichController {
       this.patch(tabId, { saveFailure: failure })
       return { kind: 'failed', failure }
     }
-    const promise = this.performSave(tabId, runtime, stat.value.version, true)
-    runtime.savePromise = promise
-    try {
-      return await promise
-    } finally {
-      runtime.savePromise = null
-    }
+    return this.performSave(tabId, runtime, stat.value.version, true)
   }
 
   /**
@@ -454,6 +493,10 @@ export class RichController {
   draftText(tabId: TabId): string {
     const runtime = this.tabs.get(tabId)
     if (runtime === undefined) return ''
+    this.flushSerialization(tabId)
+    if (runtime.unverifiedBody !== null) {
+      return `${runtime.document.frontmatter ?? ''}${runtime.unverifiedBody}`
+    }
     return new TextDecoder().decode(runtime.draftBytes)
   }
 
@@ -465,6 +508,7 @@ export class RichController {
   draftBody(tabId: TabId): string | null {
     const runtime = this.tabs.get(tabId)
     if (runtime === undefined) return null
+    if (runtime.unverifiedBody !== null) return runtime.unverifiedBody
     try {
       return decodeMarkdown(runtime.draftBytes).body
     } catch {
@@ -479,6 +523,8 @@ export class RichController {
       this.cleanupRuntime(tabId, runtime)
       this.deps.actions.forget(tabId)
     }
+    for (const retained of this.retained.values()) retained.signal.removeEventListener('abort', retained.listener)
+    this.retained.clear()
     this.tabs.clear()
     this.bridges.clear()
     this.holds.clear()
@@ -491,6 +537,11 @@ export class RichController {
    * @param tabId - ended tab.
    */
   forget(tabId: TabId): void {
+    const retained = this.retained.get(tabId)
+    if (retained !== undefined) {
+      retained.signal.removeEventListener('abort', retained.listener)
+      this.retained.delete(tabId)
+    }
     const runtime = this.tabs.get(tabId)
     if (runtime !== undefined) this.cleanupRuntime(tabId, runtime)
     this.tabs.delete(tabId)
@@ -524,6 +575,8 @@ export class RichController {
       dirty: false,
       saving: false,
       serializationFailure: null,
+      serializationSoftLimit: null,
+      unverifiedBody: null,
       saveFailure: null,
       conflict: null,
       closeRequested: false,
@@ -545,10 +598,10 @@ export class RichController {
     expectedVersionOverride?: string,
     overwrite = false,
   ): Promise<RichSaveOutcome> {
+    if (this.tabs.get(tabId) !== runtime) return { kind: 'no-document' }
     if (!this.flushSerialization(tabId)) {
       return { kind: 'serialization-failed', message: runtime.serializationFailure ?? 'serialization failed' }
     }
-    if (this.tabs.get(tabId) !== runtime) return { kind: 'no-document' }
     if (runtime.conflict !== null && !overwrite) return { kind: 'conflict' }
     const snapshot = {
       revision: runtime.draftRevision,
@@ -660,6 +713,7 @@ export class RichController {
       dirty: runtime.dirty,
       saving: runtime.saving,
       serializationFailure: runtime.serializationFailure,
+      serializationSoftLimit: runtime.serializationSoftLimit,
       saveFailure: runtime.saveFailure,
       conflict: runtime.conflict,
       closeRequested: runtime.closeRequested,

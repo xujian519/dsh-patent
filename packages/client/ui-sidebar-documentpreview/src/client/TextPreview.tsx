@@ -220,6 +220,8 @@ export function TextPreview({
     if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
   }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
   const observedVersion = meta.value?.version
+  const metaVersionRef = useRef(observedVersion)
+  metaVersionRef.current = observedVersion
   const changed = (current?.version !== undefined && observedVersion !== undefined
     && observedVersion !== current.version && observedVersion !== current.observedVersion)
     || state?.resourcesDirty === true
@@ -233,7 +235,7 @@ export function TextPreview({
     actions.setRefreshHeld(tab.id, held)
   }, [actions, tab.id])
   const adoptBytes = useCallback((file: DocumentFileBytes): void => {
-    actions.adopted(tab.id, file)
+    actions.adopted(tab.id, file, metaVersionRef.current)
   }, [actions, tab.id])
   const selectViewer = useCallback((id: string): void => {
     actions.selected(tab.id, id)

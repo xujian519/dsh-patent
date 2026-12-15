@@ -32,7 +32,7 @@ kind: "package-reference"
 | `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 一个普通文件的身份、版本与大小，不含内容 |
 | `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
 | `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；可从另一个文件所在目录解析目标 |
-| `writeBytes(path, expectedVersion, data)` | `WorkspaceFileWriteResult { absolutePath, version, bytes }` | 以 live Session 当前沙箱策略对已有普通文件做版本守卫替换 |
+| `writeBytes(path, expectedVersion, dataBase64)` | `WorkspaceFileWriteResult { absolutePath, version, bytes }` | 从规范 base64 字节出发，以 live Session 当前沙箱策略对已有普通文件做版本守卫替换 |
 | `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 一个目录的直接子项 |
 | `search({ query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | 工作区任意位置中名称或相对路径包含查询的条目 |
 | `changes(path)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或目录直接子项的失效通知 |
@@ -55,7 +55,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 带守卫的字节写入
 
-`writeBytes` 替换已有普通文件的完整内容，并返回新的 `version`、`absolutePath` 与写入的 `bytes` 数。Host 每次写入都重新读取 live Session 并解析当前沙箱策略；stored 或已结束的 Session 在触碰文件系统前以 `workspace-file/permission-denied` 拒绝。路径解析与读取一致；过期版本或已消失的目标以 `workspace-file/conflict` 失败，非普通文件为 `workspace-file/not-regular-file`，沙箱拒绝为 `workspace-file/sandbox-denied`，超过 `maxWriteBytes` 的载荷为 `workspace-file/too-large`。成功写入会发出 `fs/observed` 以使打开的变更流失效；失败不写入也不发出事件。Typert Gateway 请求参数仅支持 JSON，因此该 Remote 接受规范 base64 字符串，在限制大小之前严格校验并解码为字节，并返回与 Uint8Array 方法相同的结果；文档预览 Client 提供 `writeBytes(sessionId, path, Uint8Array, expectedVersion, signal)` 包装。其他提供方错误映射为 `workspace-file/write-failed`。本服务不创建、删除、重命名或移动文件。
+`writeBytes` 替换已有普通文件的完整内容，并返回新的 `version`、`absolutePath` 与写入的 `bytes` 数。Host 每次写入都重新读取 live Session 并解析当前沙箱策略；stored 或已结束的 Session 在触碰文件系统前以 `workspace-file/permission-denied` 拒绝。路径解析与读取一致；过期版本或已消失的目标以 `workspace-file/conflict` 失败，非普通文件为 `workspace-file/not-regular-file`，沙箱拒绝为 `workspace-file/sandbox-denied`，超过 `maxWriteBytes` 的载荷为 `workspace-file/too-large`。成功写入会发出 `fs/observed` 以使打开的变更流失效；失败不写入也不发出事件。Typert Gateway 请求参数仅支持 JSON，因此该 Remote 方法接受规范 base64 字符串，先授权 live Session，再在限制大小之前严格校验并解码为字节；文档预览 Client 提供 `writeBytes(sessionId, path, Uint8Array, expectedVersion, signal)` 包装。其他提供方错误映射为 `workspace-file/write-failed`。本服务不创建、删除、重命名或移动文件。
 
 ### 文件读取与目录检查
 

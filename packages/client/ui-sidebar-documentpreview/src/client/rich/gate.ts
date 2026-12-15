@@ -80,10 +80,10 @@ export function checkRichGate(
   return syntax === null ? { kind: 'ok' } : { kind: 'unsupported', reason: syntax }
 }
 
-/** Whether raw HTML/JSX remains outside autolinks and comments. */
+/** Whether raw HTML, JSX fragments, MDX expressions, or comments remain outside code. */
 function hasRawHtml(content: string): boolean {
-  const commentStart = content.indexOf('<!--')
-  if (commentStart !== -1 && content.includes('-->', commentStart + 4)) return true
+  if (content.includes('<!--')) return true
+  if (/<\/?>/u.test(content) || /\{[^{}\n]*\}/u.test(content)) return true
   return new RegExp(HTML_TAG.source, 'gu').test(content)
 }
 

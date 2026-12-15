@@ -261,25 +261,6 @@ export async function claimMailboxDelivery(
   return claimed
 }
 
-/**
- * Record that the recipient's live path accepted a message without marking it
- * read: an interrupted turn still leaves the message visible in the mailbox
- * until the recipient explicitly reads it through status.
- * @param stateRoot - resolved absolute state root directory.
- * @param teamId - the team id.
- * @param agentKey - `captain` or a member name.
- * @param messageIds - the message ids accepted by the recipient.
- */
-export async function markMailboxDelivered(
-  stateRoot: string,
-  teamId: string,
-  agentKey: string,
-  messageIds: readonly string[],
-): Promise<void> {
-  const now = Date.now()
-  await mutateMailbox(stateRoot, teamId, agentKey, messageIds, message => markDelivered(message, now))
-}
-
 /** Clear a delivery lease while stamping the first delivery time. */
 function markDelivered(message: TeamMessage, now: number): TeamMessage {
   const { deliveryClaimedAt: _claimed, ...rest } = message
@@ -312,7 +293,7 @@ export async function settleMailboxDelivery(
   accepted: boolean,
 ): Promise<void> {
   await withMailboxLease(stateRoot, teamId, agentKey, key => (accepted
-    ? markMailboxDelivered(stateRoot, teamId, key, messageIds)
+    ? mutateMailbox(stateRoot, teamId, key, messageIds, message => markDelivered(message, Date.now()))
     : releaseMailboxDelivery(stateRoot, teamId, key, messageIds)))
 }
 

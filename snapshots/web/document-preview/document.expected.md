@@ -9,6 +9,7 @@
 
 ## Markdown
 
+- Default viewer: Rich
 - Heading: Markdown smoke
 - Tail loaded by scrolling: Markdown tail
 - Loaded images: relative image | absolute image | reference image

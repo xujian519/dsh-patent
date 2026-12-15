@@ -82,7 +82,7 @@ MP4、WebM、MOV、M4V 与 OGV 容器在原生 `<video>` 元素中播放，使�
 <a id="markdown-rich-editor"></a>
 ## Markdown 富文本编辑器
 
-Markdown 文件在查看器菜单中提供预览（只读渲染的 Markdown）、源码（只读源码）与富文本（所见即所得编辑），并按标签页记忆选择。富文本是内置的 `DocumentPreviewDefinition`，`loading: 'bytes-complete'` 且 `wrap: false`；其 Tiptap 编辑器位于独立的惰性 `client.RichBody.js` chunk，其他查看器不会加载它。富文本保留只读查看器与 YAML frontmatter 块。正文通过携带完整读取的 `version` 与 `absolutePath` 的 `DocumentContent.bytes` 使用共享文本 owner，并通过 `setRefreshHeld`、`adoptBytes` 与 `reloadDocument` 报告草稿状态。
+Markdown 文件默认以富文本（所见即所得编辑）打开；查看器菜单仍提供预览（只读渲染的 Markdown）与源码（只读源码），并按标签页记忆选择。富文本是内置的 `DocumentPreviewDefinition`，`loading: 'bytes-complete'` 且 `wrap: false`；其 Tiptap 编辑器位于独立的惰性 `client.RichBody.js` chunk，其他查看器不会加载它。富文本保留只读查看器与 YAML frontmatter 块。正文通过携带完整读取的 `version` 与 `absolutePath` 的 `DocumentContent.bytes` 使用共享文本 owner，并通过 `setRefreshHeld`、`adoptBytes` 与 `reloadDocument` 报告草稿状态。
 
 磁盘字节是唯一事实源。300ms 防抖只序列化候选草稿：Tiptap Markdown 先经语法门，再按未触碰的源码行做三路合并，并由 headless 编辑器完成往返证明后才可保存；任何解码、合并、证明或大小失败都 fail-closed，保留草稿且拒绝写入 canonical 输出。只有显式保存操作（Cmd/Ctrl+S、工具栏保存按钮或保存并关闭）会写入，使用同源最后版本调用带版本守卫的 `remote.workspaceFiles.writeBytes`。写入成功后采用返回的字节与版本，使自身回声不触发重载；草稿脏、保存中或失败时收到外部版本变化则进入冲突。文档级 `sidebar.right.tab.document.banner` slot 显示序列化/保存失败（含复制草稿）、冲突（确认后重新加载并放弃、复制草稿，或重新 stat 并确认后覆盖）与关闭保护：close handler 保留标签页，banner 提供保存并关闭、确认后放弃并关闭或取消。阻塞状态还会挂载 `beforeunload` 保护。
 

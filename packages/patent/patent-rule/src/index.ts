@@ -382,12 +382,12 @@ function resolveGateCheckTypes(declared: readonly string[]): GateCheckType[] {
   const resolved: GateCheckType[] = []
   for (const value of declared) {
     if (!isGateCheckType(value)) {
-      throw new Error(
+      throw /* plain-error: invalid gate config fails startup. */ new Error(
         `未知的门禁检查类型 "${value}"（可用：${GATE_CHECK_TYPES.join(' / ')}）；请修正 patent-rule 的 gateCheckTypes 配置`,
       )
     }
     if ((ARTIFACT_GATE_CHECK_TYPES as readonly string[]).includes(value)) {
-      throw new Error(
+      throw /* plain-error: invalid gate config fails startup. */ new Error(
         `门禁检查类型 "${value}" 是「缺失即违规」族，对工具结果全文评测会海量误报；`
         + '该族只经制品结构门禁（structuralGate，按声明的入参取制品文本）执行；请从 gateCheckTypes 移除',
       )
@@ -395,7 +395,9 @@ function resolveGateCheckTypes(declared: readonly string[]): GateCheckType[] {
     resolved.push(value)
   }
   if (resolved.length === 0) {
-    throw new Error('门禁检查类型为空：至少声明一个检查类型，不能注册零规则输出门禁')
+    throw /* plain-error: empty gate config fails startup. */ new Error(
+      '门禁检查类型为空：至少声明一个检查类型，不能注册零规则输出门禁',
+    )
   }
   return resolved
 }
@@ -568,7 +570,7 @@ export function apply(ctx: Context, config: Config): void {
   for (const warning of warnings) ctx.logger.warn('patent-rule: ' + warning)
   const gateRules = selectGateRules(ruleSet, gateCheckTypes)
   if (gateRules.rules.length === 0) {
-    throw new Error(
+    throw /* plain-error: empty gate selection fails mount. */ new Error(
       `输出门禁规则为零：规则集中没有检查类型为 ${gateCheckTypes.join(' / ')} 的规则；`
       + '请检查规则资产或 gateCheckTypes 配置，门禁不能以零规则运行',
     )

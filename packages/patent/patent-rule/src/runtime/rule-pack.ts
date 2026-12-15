@@ -201,7 +201,9 @@ export function loadRulePack(options: { manifestPath?: string; rulesDir?: string
     const dir = refType === 'builtin' ? resolvePackDir(dirOrPath, options.rulesDir) : resolve(manifestDir, dirOrPath)
     if (dir === null) {
       if (layerName === 'base') {
-        throw new Error(`规则包 base 未找到（引用: ${dirOrPath}）；base 缺失时不能注册零规则门禁`)
+        throw /* plain-error: missing pack base fails load. */ new Error(
+          `规则包 base 未找到（引用: ${dirOrPath}）；base 缺失时不能注册零规则门禁`,
+        )
       }
       warnings.push(`规则包 ${layerName} 未找到（引用: ${dirOrPath}），跳过`)
       return
@@ -216,7 +218,9 @@ export function loadRulePack(options: { manifestPath?: string; rulesDir?: string
     if (layerSources.length === 0 && layerName !== 'overrides') {
       const message = `规则包 ${layerName} 无可加载规则文件（${dir}）`
       if (layerName === 'base') {
-        throw new Error(`${message}；base 缺失时不能注册零规则门禁`)
+        throw /* plain-error: empty pack base fails load. */ new Error(
+          `${message}；base 缺失时不能注册零规则门禁`,
+        )
       }
       warnings.push(message)
     }

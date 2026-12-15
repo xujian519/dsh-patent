@@ -47,7 +47,7 @@ export function evi011GuardConditionFields(ruleDirs: readonly string[] = []): Re
     else derived.add(field)
   }
   if (unknown.length > 0) {
-    throw new Error(
+    throw /* plain-error: unmapped EVI-011 condition fails guard setup. */ new Error(
       `EVI-011 规则声明了 Guard 未映射的条件：${unknown.join('、')}；`
       + `请补充 evidenceComplianceGuards 的条件映射（当前支持：${Object.keys(EVI_011_CONDITION_FIELDS).join('、')}）`,
     )

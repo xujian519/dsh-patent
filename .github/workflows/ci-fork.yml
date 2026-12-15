@@ -250,13 +250,15 @@ jobs:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
+      # Runs before pnpm install: setup-python's pip cache scan follows the
+      # workspace's node_modules symlinks into a loop and fails with ELOOP.
       - uses: actions/setup-python@v6.3.0
         with:
           python-version: '3.10'
           cache: pip
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Install python-docx
         # Pinned to the version recorded in THIRD_PARTY_NOTICES.md.

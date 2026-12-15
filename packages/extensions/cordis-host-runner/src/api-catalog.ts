@@ -3949,9 +3949,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'The durable team capability service.\n\nOne captain leads one active team at a time; every mutation runs inside the per-team in-process lock and is persisted atomically before any notification fires. Members are continuable subagents whose durable session ids are recorded in the team file, so a team survives harness restarts.',
     methods: [
       {
-        signature: 'async create(agent: Agent, name: string, description?: string): Promise<{ team_id: string team_name: string state_dir: string }>',
+        signature: 'async create( agent: Agent, name: string, description?: string, approval?: { callId?: ToolCallId; signal?: AbortSignal }, ): Promise<{ team_id: string team_name: string state_dir: string }>',
         description: 'Create a team: the calling agent becomes its captain. A captain leads one team at a time.',
-        parameters: [{ name: 'agent', description: 'the calling agent (the new captain).' }, { name: 'name', description: 'team name, sanitized into the stable team id.' }, { name: 'description', description: 'team purpose / goal.' }],
+        parameters: [{ name: 'agent', description: 'the calling agent (the new captain).' }, { name: 'name', description: 'team name, sanitized into the stable team id.' }, { name: 'description', description: 'team purpose / goal.' }, { name: 'approval', description: 'tool call identity and cancellation for the approval gate.' }],
         returns: 'the created team\'s id, name, and state directory.',
       },
       {
@@ -4004,14 +4004,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus>',
-        description: 'Team snapshot: members with live activity and tasks with status, assignee, dependencies, and output. Captains also see every team mailbox; members see only their own inbox. Reading as captain acknowledges the captain inbox and schedules idle members.',
-        parameters: [{ name: 'agent', description: 'the calling captain or member.' }, { name: 'signal', description: 'caller cancellation, forwarded to scheduling and the team lock.' }],
+        description: 'Team snapshot: members with live activity and tasks with status, assignee, dependencies, and output. Captains also see every team mailbox; members see only their own inbox. Reading is a snapshot: it acknowledges only the inbox page it shows and never schedules or wakes a member.',
+        parameters: [{ name: 'agent', description: 'the calling captain or member.' }, { name: 'signal', description: 'caller cancellation, checked while building the snapshot.' }],
         returns: 'the full team status payload.',
       },
       {
-        signature: 'async delete(agent: Agent, signal: AbortSignal): Promise<{ deleted: boolean; team_name: string }>',
+        signature: 'async delete( agent: Agent, signal: AbortSignal, options?: { callId?: ToolCallId; teamId?: string }, ): Promise<{ deleted: boolean; team_name: string }>',
         description: 'End the team: interrupt all members (best effort), archive the team\'s state directory (team file, tasks, mailboxes) under `archive/`.',
-        parameters: [{ name: 'agent', description: 'the calling captain.' }, { name: 'signal', description: 'caller cancellation, forwarded to quiescence waits.' }],
+        parameters: [{ name: 'agent', description: 'the calling captain.' }, { name: 'signal', description: 'caller cancellation, forwarded to approval and quiescence waits.' }, { name: 'options', description: 'exact tool call identity and optional team id for multi-team resolution.' }],
         returns: 'whether the team was archived.',
       },
       {

@@ -583,9 +583,11 @@ export class PatentTeamsService extends Service {
     const stateRoot = stateRootFor(agent, this.config.stateDir)
     const id = teamId.trim()
     const team = await readTeam(stateRoot, id)
-    if (team === undefined) throw new Error(`team "${id}" is no longer active`)
+    if (team === undefined) {
+      throw /* plain-error: team_id is caller input naming an inactive team, reported like other absent-team errors in this service. */ new Error(`team "${id}" is no longer active`)
+    }
     if (team.captainSessionId !== agent.id) {
-      throw new Error(`only the captain of team "${team.name}" may perform this operation`)
+      throw /* plain-error: non-captain direct service call, reported like other captain authorization errors in this service. */ new Error(`only the captain of team "${team.name}" may perform this operation`)
     }
     return { stateRoot, team }
   }

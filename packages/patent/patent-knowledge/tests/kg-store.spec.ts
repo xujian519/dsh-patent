@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KgStore } from '@deepseek-ai/dsh-patent-knowledge'
+import { KgStore } from '../src/shared/kg-store.ts'
 
 /**
  * KgStore tests over small fixture graphs. The unified fixture mirrors
@@ -350,6 +350,53 @@ describe('KgStore unified schema', () => {
     const expanded = store.expandNeighbors('n1')
     expect(expanded.map(e => e.node.id).sort()).toEqual(['n2', 'n3'])
     expect(store.expandNeighbors('n1', 'RELATED_TO', 1, 5).map(e => e.node.id)).toEqual(['n2'])
+  })
+
+  it('normalizes graph traversal limits and depth before binding them', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-graph-limits-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const store = withStore(makeUnifiedDb(dir, true))
+    // 下限 1：0 / 负数 / 分数都收紧到 1 条。
+    expect(store.getNeighbors('n1', 'CITES', 0)).toHaveLength(1)
+    expect(store.getNeighbors('n1', 'CITES', -1)).toHaveLength(1)
+    expect(store.getNeighbors('n1', 'CITES', 1.5)).toHaveLength(1)
+    expect(store.listByType('Concept', 0)).toHaveLength(1)
+    expect(store.listByType('Concept', -1)).toHaveLength(1)
+    // 非有限值回退默认（夹具数据少于默认上限，均完整返回）。
+    expect(store.listByType('Concept', Number.NaN)).toHaveLength(4)
+    expect(store.getNeighbors('n1', 'CITES', Number.NaN).map(n => n.targetId).sort()).toEqual(['n1', 'n3'])
+    expect(store.expandNeighbors('n1', undefined, Number.NaN).map(e => e.node.id).sort()).toEqual(['n2', 'n3'])
+    expect(store.searchByKeyword('现有技术', Number.POSITIVE_INFINITY)).toHaveLength(2)
+    // depth 下限 1：只展开一层。
+    expect(store.expandNeighbors('n1', 'RELATED_TO', 0).map(e => e.node.id)).toEqual(['n2'])
+    expect(store.expandNeighbors('n1', 'RELATED_TO', -1).map(e => e.node.id)).toEqual(['n2'])
+  })
+
+  it('caps list, neighbor, and expansion bounds at 200 rows and 5 hops', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kg-graph-caps-'))
+    cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+    const dbPath = join(dir, 'knowledge.db')
+    const db = new DatabaseSync(dbPath)
+    createUnifiedSchema(db)
+    const insNode = db.prepare('INSERT INTO kg_nodes (id, node_type, name) VALUES (?, ?, ?)')
+    const insEdge = db.prepare('INSERT INTO kg_edges (source_id, target_id, relation) VALUES (?, ?, ?)')
+    db.exec('BEGIN')
+    insNode.run('hub', 'Hub', '中心')
+    for (let i = 0; i < 210; i += 1) {
+      insNode.run(`c${i}`, 'Concept', `概念${i}`)
+      insEdge.run('hub', `c${i}`, 'RELATED_TO')
+    }
+    for (let i = 0; i < 7; i += 1) {
+      insNode.run(`chain${i}`, 'Chain', `链${i}`)
+      if (i > 0) insEdge.run(`chain${i - 1}`, `chain${i}`, 'NEXT')
+    }
+    db.exec('COMMIT')
+    db.close()
+    const store = withStore(dbPath)
+    expect(store.listByType('Concept', 1000)).toHaveLength(200)
+    expect(store.getNeighbors('hub', 'RELATED_TO', 1000)).toHaveLength(200)
+    expect(store.expandNeighbors('chain0', 'NEXT', 100, 100).map(e => e.node.id))
+      .toEqual(['chain1', 'chain2', 'chain3', 'chain4', 'chain5'])
   })
 
   it('closes the underlying database', () => {

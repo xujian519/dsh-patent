@@ -4,7 +4,7 @@ import {
   resolveAsOf,
   resolveLawValidity,
   todayIsoDate,
-} from '@deepseek-ai/dsh-patent-knowledge'
+} from '../src/legal/validity.ts'
 
 describe('法规时间效力判定', () => {
   it('显式废止标记优先于日期', () => {

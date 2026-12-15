@@ -3832,7 +3832,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'patentKnowledge',
     summary: 'PatentKnowledge service: the knowledge.db query seam (ctx.patentKnowledge).',
-    description: 'PatentKnowledge service: the knowledge.db query seam (ctx.patentKnowledge). It lazily opens the resolved knowledge.db read-only and delegates to the ported engines; the engines close when the owning fiber unloads. `ipcClassify` and the `ipcStandards*` lookups read the shipped classification and standard tables instead of the database, and serve plugins that hold only the service reference; code with a package import uses the same-named pure exports.',
+    description: 'PatentKnowledge service: the knowledge.db query seam (ctx.patentKnowledge). It lazily opens the resolved knowledge.db read-only and delegates to the ported engines; the engines close when the owning fiber unloads. Lazy DB engines reopen after the database file is replaced on disk, and engine warnings reach the Cordis logger. `wikiCardsIn`/`wikiContext` read the wiki directory read-only without creating cache files.',
     methods: [
       {
         signature: 'readonly paths: KnowledgePaths',
@@ -3870,12 +3870,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the corpus facts; fields the database does not record are omitted.',
       },
       {
-        signature: 'wikiCards(query: string, limit: number = 10): WikiCardMeta[]',
-        description: 'Keyword lookup over the wiki-card directory (title/concept/domain).',
-        parameters: [{ name: 'query', description: 'the keyword.' }, { name: 'limit', description: 'result cap.' }],
-        returns: 'matching card metadata.',
-      },
-      {
         signature: 'wikiCardsIn(prefix: string, keyword: string, limit: number = 10): WikiCardMeta[]',
         description: 'Wiki-card lookup under one directory prefix. An empty keyword lists the prefix, which serves directory browsing.',
         parameters: [{ name: 'prefix', description: 'directory prefix relative to the wiki root; empty searches all.' }, { name: 'keyword', description: 'the keyword; empty lists the prefix.' }, { name: 'limit', description: 'result cap.' }],
@@ -3886,12 +3880,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Render one wiki card\'s body fragment for model context.',
         parameters: [{ name: 'id', description: 'card id (relative path without `.md`).' }, { name: 'maxChars', description: 'body cap before truncation.' }],
         returns: 'the rendered fragment, or an empty string when the card is absent.',
-      },
-      {
-        signature: 'ipcClassify(text: string): IpcClassification[]',
-        description: 'IPC classification of a patent-domain text.',
-        parameters: [{ name: 'text', description: 'the patent-domain text to classify.' }],
-        returns: 'classification results in confidence order.',
       },
       {
         signature: 'kgSearch(query: string, options?: PatentKgSearchOptions): RelevantHit[]',
@@ -3922,24 +3910,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Knowledge-graph outgoing neighbors of one node.',
         parameters: [{ name: 'id', description: 'the node id.' }, { name: 'relation', description: 'optional relation filter.' }, { name: 'limit', description: 'result cap.' }],
         returns: 'the outgoing neighbors.',
-      },
-      {
-        signature: 'ipcStandards(section: string): IpcStandardCard[]',
-        description: 'IPC examination-standard cards for one section.',
-        parameters: [{ name: 'section', description: 'the IPC section (A-H).' }],
-        returns: 'the matching cards.',
-      },
-      {
-        signature: 'ipcStandardsByArticle(article: string): IpcStandardCard[]',
-        description: 'IPC examination-standard cards for one law article.',
-        parameters: [{ name: 'article', description: 'the law article id (e.g. patent-law-a22.3).' }],
-        returns: 'the matching cards.',
-      },
-      {
-        signature: 'ipcStandardsSearch(keyword: string, limit: number = 10): IpcStandardCard[]',
-        description: 'Keyword search over the shipped IPC examination-standard cards.',
-        parameters: [{ name: 'keyword', description: 'the search keyword.' }, { name: 'limit', description: 'result cap.' }],
-        returns: 'the matching cards.',
       },
     ],
   },
@@ -11063,14 +11033,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'InvokeRemoteRequest',
     declaration: 'export interface InvokeRemoteRequest {\n    readonly namespace: string;\n    readonly method: string;\n    readonly args: Readonly<Record<string, unknown>>;\n    readonly uplink?: AsyncIterable<unknown>;\n    readonly uplinkWindow?: RemoteUplinkWindow | undefined;\n    readonly peer: PeerScope;\n    readonly signal?: AbortSignal;\n}',
-  },
-  {
-    name: 'IpcClassification',
-    declaration: 'export type IpcClassification = {\n    section: string;\n    confidence: number;\n    matchedKeywords: string[];\n    detail?: string;\n    detailConfidence?: number;\n    noveltyImplications?: string[];\n};',
-  },
-  {
-    name: 'IpcStandardCard',
-    declaration: 'export type IpcStandardCard = {\n    id: string;\n    article: string;\n    ipcSection: string;\n    ipcDetail?: string | undefined;\n    name: string;\n    keyPoints: string[];\n    tips: string[];\n    source: string;\n};',
   },
   {
     name: 'JobAppendOptions',

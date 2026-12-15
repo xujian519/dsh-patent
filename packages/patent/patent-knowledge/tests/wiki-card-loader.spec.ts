@@ -1,13 +1,14 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { WikiCardLoader } from '@deepseek-ai/dsh-patent-knowledge'
+import { WikiCardLoader } from '../src/patent/wiki-card-loader.ts'
 
 /**
- * WikiCardLoader tests: real on-disk wiki fixtures covering the scan, the
- * .wiki-meta.json scan cache (valid/invalid), card-index.json merging, lazy
- * content reads with cache eviction, and the failure/degradation paths.
+ * WikiCardLoader tests: real on-disk wiki fixtures covering the scan,
+ * card-index.json merging, lazy content reads with cache eviction, the
+ * read-only contract (no cache files written to the wiki directory), and the
+ * failure/degradation paths.
  */
 
 const cleanups: Array<() => void> = []
@@ -54,7 +55,18 @@ function makeWiki(dir: string): void {
 }
 
 function makeLoader(dir: string, warns: string[] = []): WikiCardLoader {
-  return new WikiCardLoader(dir, { logger: { warn: (...args: unknown[]) => warns.push(String(args)) } })
+  return new WikiCardLoader(dir, { logger: { warn: (message: string) => warns.push(message) } })
+}
+
+/** Recursively list every file and directory under root, in stable order. */
+function listTree(root: string, prefix = ''): string[] {
+  const entries: string[] = []
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+    entries.push(rel)
+    if (entry.isDirectory()) entries.push(...listTree(join(root, entry.name), rel))
+  }
+  return entries.sort()
 }
 
 describe('WikiCardLoader scan and lookup', () => {
@@ -244,98 +256,21 @@ describe('WikiCardLoader scan and lookup', () => {
     expect(loader.count()).toBe(5)
     expect(warns).toEqual([])
   })
-})
 
-describe('WikiCardLoader scan cache (.wiki-meta.json)', () => {
-  it('reuses a valid scan cache across loader instances', () => {
-    const dir = makeDir('wiki-cache-valid-')
+  it('reads the wiki directory read-only and never writes cache files', () => {
+    const dir = makeDir('wiki-readonly-')
     makeWiki(dir)
-    makeLoader(dir).count() // first load writes .wiki-meta.json
-    const warns: string[] = []
-    const second = makeLoader(dir, warns)
-    expect(second.count()).toBe(5)
-    expect(warns).toEqual([])
-    expect(second.getById('patent-cards/bolar')?.title).toBe('Bolar 例外审查')
-  })
-
-  it('treats a cache-validation throw as a cache miss with a warning', () => {
-    const dir = makeDir('wiki-cache-throw-')
-    makeWiki(dir)
-    writeFileSync(join(dir, '.wiki-meta.json'), 'null')
-    const warns: string[] = []
-    const loader = makeLoader(dir, warns)
-    expect(loader.count()).toBe(5)
-    expect(warns.some(w => w.includes('扫描缓存校验失败'))).toBe(true)
-  })
-
-  it('invalidates caches with a wrong version or malformed arrays', () => {
-    const variants = [
-      { version: 1, files: [], dirs: [] },
-      { version: 2, files: 'x', dirs: [] },
-      { version: 2, files: [], dirs: 'x' },
-    ]
-    for (const cache of variants) {
-      const dir = makeDir('wiki-cache-bad-')
-      makeWiki(dir)
-      writeFileSync(join(dir, '.wiki-meta.json'), JSON.stringify(cache))
-      const loader = makeLoader(dir)
-      expect(loader.count()).toBe(5)
-    }
-  })
-
-  it('invalidates caches whose directory summary diverges', () => {
-    const dir = makeDir('wiki-cache-dirs-')
-    makeWiki(dir)
-    writeFileSync(join(dir, '.wiki-meta.json'), JSON.stringify({
-      version: 2,
-      files: [],
-      dirs: [{ dir: '.', entries: ['patent-cards'] }],
-    }))
+    const before = listTree(dir)
     const loader = makeLoader(dir)
     expect(loader.count()).toBe(5)
-  })
+    expect(loader.search('创造性')).toHaveLength(1)
+    expect(loader.searchIn('patent-cards', 'bolar')).toHaveLength(1)
+    expect(loader.readCard('patent-cards/bolar')?.content).toContain('Bolar 例外允许')
+    expect(loader.formatAsContext('patent-cards/bolar')).toContain('### Bolar 例外审查')
 
-  it('invalidates caches whose summary directory cannot be read', () => {
-    const dir = makeDir('wiki-cache-gone-dir-')
-    makeWiki(dir)
-    writeFileSync(join(dir, '.wiki-meta.json'), JSON.stringify({
-      version: 2,
-      files: [],
-      dirs: [{ dir: 'deleted-dir', entries: [] }],
-    }))
-    const loader = makeLoader(dir)
-    expect(loader.count()).toBe(5)
-  })
-
-  it('invalidates caches whose patent-cards mtime or file diverges', () => {
-    const dir = makeDir('wiki-cache-mtime-')
-    makeWiki(dir)
-    writeFileSync(join(dir, '.wiki-meta.json'), JSON.stringify({
-      version: 2,
-      files: [{ path: 'patent-cards/bolar.md', meta: { id: 'x' }, mtimeMs: 1 }],
-      dirs: [],
-    }))
-    const loader = makeLoader(dir)
-    expect(loader.count()).toBe(5)
-
-    const dir2 = makeDir('wiki-cache-stat-')
-    makeWiki(dir2)
-    writeFileSync(join(dir2, '.wiki-meta.json'), JSON.stringify({
-      version: 2,
-      files: [{ path: 'patent-cards/gone.md', meta: { id: 'x' }, mtimeMs: 1 }],
-      dirs: [],
-    }))
-    const loader2 = makeLoader(dir2)
-    expect(loader2.count()).toBe(5)
-  })
-
-  it('warns without failing when the scan cache cannot be written', () => {
-    const dir = makeDir('wiki-cache-writefail-')
-    makeWiki(dir)
-    mkdirSync(join(dir, '.wiki-meta.json')) // a directory blocks writeFileSync
-    const warns: string[] = []
-    const loader = makeLoader(dir, warns)
-    expect(loader.count()).toBe(5)
-    expect(warns.some(w => w.includes('写入扫描缓存失败'))).toBe(true)
+    const after = listTree(dir)
+    expect(after).toEqual(before)
+    expect(after).not.toContain('.wiki-meta.json')
+    expect(after).not.toContain('patent-cards/.wiki-meta.json')
   })
 })

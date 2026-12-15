@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CaseLawSearchEngine, KnowledgeRuntimeStats } from '@deepseek-ai/dsh-patent-knowledge'
-import type { CaseLawHit } from '@deepseek-ai/dsh-patent-knowledge'
+import { CaseLawSearchEngine } from '../src/case-law/case-law-search.ts'
+import type { CaseLawHit } from '../src/case-law/types.ts'
 
 /**
  * CaseLawSearchEngine tests. The fixture mirrors the real knowledge.db:
@@ -20,7 +20,7 @@ afterEach(() => {
 function createEngine(
   includeFts = true,
   includePrefix = false,
-  stats?: KnowledgeRuntimeStats,
+  logger?: { warn: (message: string) => void },
 ): { engine: CaseLawSearchEngine; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'case-law-test-'))
   const dbPath = join(dir, 'test.db')
@@ -90,7 +90,7 @@ function createEngine(
     insertFts.run(6, '专利法第二十二条 创造性', '创造性，是指与现有技术相比，该发明具有突出的实质性特点和显著的进步。')
   }
   db.close()
-  return { engine: new CaseLawSearchEngine(dbPath, stats === undefined ? undefined : { stats }), dir }
+  return { engine: new CaseLawSearchEngine(dbPath, logger === undefined ? undefined : { logger }), dir }
 }
 
 function withEngine(includeFts = true, includePrefix = false): CaseLawSearchEngine {
@@ -183,9 +183,8 @@ describe('CaseLawSearchEngine', () => {
     expect(hits.every(h => h.via === 'like')).toBe(true)
   })
 
-  it('skips the whole-table LIKE scan when a 3+ rune FTS query misses', () => {
-    const stats = new KnowledgeRuntimeStats()
-    const { engine, dir } = createEngine(true, false, stats)
+  it('falls back to LIKE when a 3+ rune FTS query misses', () => {
+    const { engine, dir } = createEngine(true, false)
     cleanups.push(() => {
       engine.close()
       rmSync(dir, { recursive: true, force: true })
@@ -203,13 +202,13 @@ describe('CaseLawSearchEngine', () => {
     ).run()
     db.close()
 
-    expect(engine.search('锆钚合金')).toEqual([])
-    expect(stats.snapshot().likeFallbacks).toBe(0)
+    const long = engine.search('锆钚合金')
+    expect(long.map(hit => hit.documentId)).toEqual(['d5'])
+    expect(long.every(hit => hit.via === 'like')).toBe(true)
     // Short queries keep the LIKE path: trigram FTS cannot match under 3 runes.
     const short = engine.search('锆钚')
     expect(short.map(hit => hit.documentId)).toEqual(['d5'])
     expect(short.every(hit => hit.via === 'like')).toBe(true)
-    expect(stats.snapshot().likeFallbacks).toBe(1)
   })
 
   it('getById returns chunks ordered by chunk_index', () => {
@@ -267,6 +266,49 @@ describe('CaseLawSearchEngine', () => {
       expect(first.every(h => h.via === 'like')).toBe(true)
       expect(first.map(h => h.documentId).sort()).toEqual(second.map(h => h.documentId).sort())
       expect(prepare).not.toHaveBeenCalled()
+    } finally {
+      prepare.mockRestore()
+    }
+  })
+
+  it('caches dynamic filtered FTS statements across repeated calls', () => {
+    const engine = withEngine()
+    const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    try {
+      const first = engine.search('创造性', { excludeSource: 'wiki' })
+      const second = engine.search('创造性', { excludeSource: 'wiki' })
+      expect(first.length).toBeGreaterThanOrEqual(1)
+      expect(first.every(h => h.via === 'fts')).toBe(true)
+      expect(second.map(h => h.documentId)).toEqual(first.map(h => h.documentId))
+      expect(prepare).toHaveBeenCalledTimes(1)
+    } finally {
+      prepare.mockRestore()
+    }
+  })
+
+  it('caches dynamic filtered whole-table LIKE statements across repeated calls', () => {
+    const engine = withEngine(false)
+    const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    try {
+      const first = engine.search('认为', { docType: 'case' })
+      const second = engine.search('认为', { docType: 'case' })
+      expect(first.some(h => h.documentId === 'd1')).toBe(true)
+      expect(second.map(h => h.documentId)).toEqual(first.map(h => h.documentId))
+      expect(prepare).toHaveBeenCalledTimes(1)
+    } finally {
+      prepare.mockRestore()
+    }
+  })
+
+  it('caches dynamic filtered prefix LIKE statements across repeated calls', () => {
+    const engine = withEngine(false, true)
+    const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    try {
+      const first = engine.search('认为', { docType: 'case' })
+      const second = engine.search('认为', { docType: 'case' })
+      expect(first.some(h => h.documentId === 'd1')).toBe(true)
+      expect(second.map(h => h.documentId)).toEqual(first.map(h => h.documentId))
+      expect(prepare).toHaveBeenCalledTimes(1)
     } finally {
       prepare.mockRestore()
     }
@@ -411,9 +453,8 @@ function asInternals(engine: CaseLawSearchEngine): {
 }
 
 describe('CaseLawSearchEngine edge paths', () => {
-  it('degrades to LIKE when FTS statement preparation fails, with stats and logger', () => {
+  it('degrades to LIKE when FTS statement preparation fails, logging a warning', () => {
     const warns: string[] = []
-    const stats = new KnowledgeRuntimeStats()
     const dir = mkdtempSync(join(tmpdir(), 'case-law-degrade-'))
     const dbPath = join(dir, 'test.db')
     const db = new DatabaseSync(dbPath)
@@ -433,7 +474,7 @@ describe('CaseLawSearchEngine edge paths', () => {
     db.prepare("INSERT INTO documents (id, source, doc_type, title, char_count, chunk_count, indexed_at) VALUES ('d1', 'raw', 'case', '无效决定', 100, 1, '2026-01-01')").run()
     db.prepare("INSERT INTO chunks (document_id, chunk_index, chunk_type, content, char_count) VALUES ('d1', 0, 'p', '认为审查员认定正确', 10)").run()
     db.close()
-    const engine = new CaseLawSearchEngine(dbPath, { logger: { warn: m => warns.push(m) }, stats })
+    const engine = new CaseLawSearchEngine(dbPath, { logger: { warn: m => warns.push(m) } })
     cleanups.push(() => {
       engine.close()
       rmSync(dir, { recursive: true, force: true })
@@ -441,7 +482,6 @@ describe('CaseLawSearchEngine edge paths', () => {
     expect(engine.ftsAvailable).toBe(false)
     expect(warns).toHaveLength(1)
     expect(warns[0]).toMatch(/^\[patent-knowledge\] case-law FTS5 不可用，已降级 LIKE:/)
-    expect(stats.snapshot().caseLawFtsDegraded).toBe(true)
     const hits = engine.search('认为')
     expect(hits.some(h => h.documentId === 'd1')).toBe(true)
     expect(hits.every(h => h.via === 'like')).toBe(true)

@@ -2,7 +2,8 @@
  * 本地知识库的语料新鲜度读取：把 `index_meta`（上游索引构建时间与规模）、
  * `version_history`（最新版本行）与数据库文件的修改时间组装成 {@link CorpusInfo}。
  *
- * 只读打开；版本不符按 `openKnowledgeDb` 的协议 fail-loud，绝不把陌生库当作本库读。
+ * 先只读打开再采样文件时间：缺失或版本不符按 `openKnowledgeDb` 的协议 fail-loud，
+ * 读取期间文件被替换时也不会把上一代的修改时间配到下一代内容上。
  * @module @deepseek-ai/dsh-patent-knowledge/shared/corpus-info
  */
 
@@ -52,9 +53,9 @@ function readLatestVersion(
  * @returns the corpus facts; fields the database does not record are omitted.
  */
 export function readCorpusInfo(dbPath: string): CorpusInfo {
-  const fileModifiedAt = statSync(dbPath).mtime.toISOString()
   const { db } = openKnowledgeDb(dbPath, KNOWLEDGE_DB, { readOnly: true })
   try {
+    const fileModifiedAt = statSync(dbPath).mtime.toISOString()
     const meta = readIndexMeta(db)
     const latest = readLatestVersion(db)
     const documents = toCount(meta.total_docs) ?? latest?.documents

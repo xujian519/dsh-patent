@@ -67,7 +67,10 @@ export function resolveNodeTypes(raw: string): string[] {
 }
 
 /**
- * 展开一个节点的出向邻居：按关系顺序查询，跳过已见与缺失节点。
+ * 按关系顺序做单跳展开一个节点的出向邻居，跳过已见与缺失节点。
+ *
+ * 与 GraphTraversal.expandNeighbors 的多跳 BFS 不同，这里只做一跳扩展：
+ * 按 relations 的迭代顺序逐个查询并就地并入 seen。
  *
  * 三个调用点只在关系集合与上限上不同，节点组装口径（以目标 id 去重、
  * 取不到节点时跳过）必须一致，否则同一邻居在不同入口会出现或消失。
@@ -78,7 +81,7 @@ export function resolveNodeTypes(raw: string): string[] {
  * @param seen 已收集的节点 id；命中即跳过，新邻居就地追加。
  * @returns 本次新出现的邻居节点及其关系。
  */
-function expandNeighbors(
+function expandByRelations(
   store: KgStore,
   nodeId: string,
   relations: ReadonlySet<string>,
@@ -133,10 +136,10 @@ export class PatentKgAdapter {
 
     // 扩展：相似节点 + 引用关系（取优先类型，避免重复）
     for (const hit of hits) {
-      for (const { node, relation } of expandNeighbors(this.store, hit.id, SIMILAR_RELATIONS, expandLimit, seen)) {
+      for (const { node, relation } of expandByRelations(this.store, hit.id, SIMILAR_RELATIONS, expandLimit, seen)) {
         results.push({ node, via: 'similar', relation })
       }
-      for (const { node, relation } of expandNeighbors(this.store, hit.id, CITE_RELATIONS, 4, seen)) {
+      for (const { node, relation } of expandByRelations(this.store, hit.id, CITE_RELATIONS, 4, seen)) {
         results.push({ node, via: 'cites', relation })
       }
     }
@@ -151,7 +154,7 @@ export class PatentKgAdapter {
    * @returns 邻居节点及其关系列表。
    */
   getSimilarNodes(nodeId: string, limit = 10): Array<{ node: KgNode; relation: string }> {
-    return expandNeighbors(this.store, nodeId, SIMILAR_RELATIONS, limit, new Set<string>([nodeId]))
+    return expandByRelations(this.store, nodeId, SIMILAR_RELATIONS, limit, new Set<string>([nodeId]))
   }
 
   /**

@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { KNOWLEDGE_DB, KnowledgeDbVersionError, LAWS_DB, VECTORS_DB, openKnowledgeDb } from '@deepseek-ai/dsh-patent-knowledge'
+import { openKnowledgeDb } from '../src/shared/db-version.ts'
+import { KNOWLEDGE_DB } from '../src/shared/schema-versions.ts'
+import { KnowledgeDbVersionError } from '@deepseek-ai/dsh-patent-knowledge'
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix))
@@ -33,7 +35,6 @@ describe('openKnowledgeDb', () => {
     try {
       const dbPath = join(dir, 'test.db')
       const opened = openKnowledgeDb(dbPath, KNOWLEDGE_DB)
-      expect(opened.needsRebuild).toBe(false)
       expect(opened.version).toBe(0)
       opened.db.close()
       const stamp = readVersion(dbPath)
@@ -44,19 +45,18 @@ describe('openKnowledgeDb', () => {
     }
   })
 
-  it('opens normally when the version matches', () => {
+  it('opens normally when the version matches, writable and read-only', () => {
     const dir = makeTempDir('dbv-match-')
     try {
       const dbPath = join(dir, 'test.db')
       new DatabaseSync(dbPath).close()
       setVersion(dbPath, KNOWLEDGE_DB.version, KNOWLEDGE_DB.applicationId)
-      const source = openKnowledgeDb(dbPath, KNOWLEDGE_DB)
-      expect(source.needsRebuild).toBe(false)
-      expect(source.version).toBe(KNOWLEDGE_DB.version)
-      source.db.close()
-      const derived = openKnowledgeDb(dbPath, { ...KNOWLEDGE_DB, kind: 'derived' })
-      expect(derived.needsRebuild).toBe(false)
-      derived.db.close()
+      const writable = openKnowledgeDb(dbPath, KNOWLEDGE_DB)
+      expect(writable.version).toBe(KNOWLEDGE_DB.version)
+      writable.db.close()
+      const readOnly = openKnowledgeDb(dbPath, KNOWLEDGE_DB, { readOnly: true })
+      expect(readOnly.version).toBe(KNOWLEDGE_DB.version)
+      readOnly.db.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -68,25 +68,29 @@ describe('openKnowledgeDb', () => {
       const dbPath = join(dir, 'test.db')
       new DatabaseSync(dbPath).close()
       const readOnly = openKnowledgeDb(dbPath, KNOWLEDGE_DB, { readOnly: true })
-      expect(readOnly.needsRebuild).toBe(false)
+      expect(readOnly.version).toBe(0)
       readOnly.db.close()
-      expect(readVersion(dbPath).version).toBe(0)
+      expect(readVersion(dbPath)).toEqual({ version: 0, applicationId: 0 })
       const writable = openKnowledgeDb(dbPath, KNOWLEDGE_DB)
+      expect(writable.version).toBe(0)
       writable.db.close()
-      expect(readVersion(dbPath).version).toBe(KNOWLEDGE_DB.version)
+      expect(readVersion(dbPath)).toEqual({
+        version: KNOWLEDGE_DB.version,
+        applicationId: KNOWLEDGE_DB.applicationId,
+      })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('fails loud on an outdated source db and leaves it unchanged', () => {
+  it('fails loud on an outdated non-zero source db and leaves it unchanged', () => {
     const dir = makeTempDir('dbv-source-old-')
     try {
       const dbPath = join(dir, 'test.db')
       new DatabaseSync(dbPath).close()
       setVersion(dbPath, 1, KNOWLEDGE_DB.applicationId)
       expect(() =>
-        openKnowledgeDb(dbPath, { version: 3, kind: 'source', applicationId: KNOWLEDGE_DB.applicationId }),
+        openKnowledgeDb(dbPath, { version: 2, applicationId: KNOWLEDGE_DB.applicationId }),
       ).toThrow(KnowledgeDbVersionError)
       expect(readVersion(dbPath).version).toBe(1)
     } finally {
@@ -94,65 +98,16 @@ describe('openKnowledgeDb', () => {
     }
   })
 
-  it('returns needsRebuild for an outdated derived db', () => {
-    const dir = makeTempDir('dbv-derived-old-')
-    try {
-      const dbPath = join(dir, 'test.db')
-      new DatabaseSync(dbPath).close()
-      setVersion(dbPath, 1, VECTORS_DB.applicationId)
-      const opened = openKnowledgeDb(dbPath, { version: 3, kind: 'derived', applicationId: VECTORS_DB.applicationId })
-      expect(opened.needsRebuild).toBe(true)
-      opened.db.close()
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('treatZeroAsStale flags a version-0 derived db for rebuild', () => {
-    const dir = makeTempDir('dbv-zero-stale-')
-    try {
-      const dbPath = join(dir, 'test.db')
-      new DatabaseSync(dbPath).close()
-      const lenient = openKnowledgeDb(
-        dbPath,
-        { version: 1, kind: 'derived', applicationId: VECTORS_DB.applicationId },
-        { readOnly: true },
-      )
-      expect(lenient.needsRebuild).toBe(false)
-      lenient.db.close()
-      const strict = openKnowledgeDb(
-        dbPath,
-        { version: 1, kind: 'derived', applicationId: VECTORS_DB.applicationId },
-        { readOnly: true, treatZeroAsStale: true },
-      )
-      expect(strict.needsRebuild).toBe(true)
-      strict.db.close()
-
-      const sourcePath = join(dir, 'source.db')
-      new DatabaseSync(sourcePath).close()
-      const sourceOpened = openKnowledgeDb(
-        sourcePath,
-        { version: 1, kind: 'source', applicationId: KNOWLEDGE_DB.applicationId },
-        { readOnly: true, treatZeroAsStale: true },
-      )
-      expect(sourceOpened.needsRebuild).toBe(false)
-      sourceOpened.db.close()
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('rejects a future-version db for both kinds', () => {
+  it('fails loud on a future-version db', () => {
     const dir = makeTempDir('dbv-future-')
     try {
-      for (const kind of ['source', 'derived'] as const) {
-        const dbPath = join(dir, `${kind}.db`)
-        new DatabaseSync(dbPath).close()
-        setVersion(dbPath, KNOWLEDGE_DB.version + 1, KNOWLEDGE_DB.applicationId)
-        expect(() =>
-          openKnowledgeDb(dbPath, { version: KNOWLEDGE_DB.version, kind, applicationId: KNOWLEDGE_DB.applicationId }),
-        ).toThrow(KnowledgeDbVersionError)
-      }
+      const dbPath = join(dir, 'test.db')
+      new DatabaseSync(dbPath).close()
+      setVersion(dbPath, KNOWLEDGE_DB.version + 1, KNOWLEDGE_DB.applicationId)
+      expect(() =>
+        openKnowledgeDb(dbPath, { version: KNOWLEDGE_DB.version, applicationId: KNOWLEDGE_DB.applicationId }),
+      ).toThrow(KnowledgeDbVersionError)
+      expect(readVersion(dbPath).version).toBe(KNOWLEDGE_DB.version + 1)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -163,21 +118,13 @@ describe('openKnowledgeDb', () => {
     try {
       const dbPath = join(dir, 'test.db')
       new DatabaseSync(dbPath).close()
-      setVersion(dbPath, KNOWLEDGE_DB.version, LAWS_DB.applicationId)
+      // 0x4c415753 = "LAWS"：需要打开的确实是 knowledge.db。
+      setVersion(dbPath, KNOWLEDGE_DB.version, 0x4c415753)
       expect(() =>
-        openKnowledgeDb(dbPath, { version: KNOWLEDGE_DB.version, kind: 'source', applicationId: KNOWLEDGE_DB.applicationId }),
+        openKnowledgeDb(dbPath, { version: KNOWLEDGE_DB.version, applicationId: KNOWLEDGE_DB.applicationId }),
       ).toThrow(KnowledgeDbVersionError)
     } finally {
       rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('uses distinct application_id magic numbers for the three dbs', () => {
-    const ids = new Set([KNOWLEDGE_DB.applicationId, LAWS_DB.applicationId, VECTORS_DB.applicationId])
-    expect(ids.size).toBe(3)
-    for (const id of ids) {
-      expect(id).toBeGreaterThan(0)
-      expect(Number.isInteger(id)).toBe(true)
     }
   })
 
@@ -188,7 +135,14 @@ describe('openKnowledgeDb', () => {
       // file, opening it cannot silently create it).
       const notADb = join(dir, 'subdir')
       mkdirSync(notADb)
-      expect(() => openKnowledgeDb(notADb, KNOWLEDGE_DB)).toThrow(KnowledgeDbVersionError)
+      let caught: unknown
+      try {
+        openKnowledgeDb(notADb, KNOWLEDGE_DB)
+      } catch (error) {
+        caught = error
+      }
+      expect(caught).toBeInstanceOf(KnowledgeDbVersionError)
+      expect((caught as Error).cause).toBeInstanceOf(Error)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -199,7 +153,7 @@ describe('openKnowledgeDb', () => {
     try {
       const dbPath = join(dir, 'test.db')
       new DatabaseSync(dbPath).close()
-      const opened = openKnowledgeDb(dbPath, { version: 3, kind: 'source' })
+      const opened = openKnowledgeDb(dbPath, { version: 3 })
       opened.db.close()
       const stamp = readVersion(dbPath)
       expect(stamp.version).toBe(3)

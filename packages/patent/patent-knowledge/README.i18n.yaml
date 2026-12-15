@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-knowledge/README.md
 /:
-  en: fe39ca58cbedc898
-  zh: 10f666a73a18908a
+  en: c64e016db4d399f6
+  zh: c710b58fd61eac1f
 /deepseek-ai-dsh-patent-knowledge:
   en: 24629faa0326a2e7
   zh: a81b1de23922ddff
 /deepseek-ai-dsh-patent-knowledge/summary:
-  en: 8ab2b9a9e95097f4
-  zh: ec62cba67a9daf77
+  en: a050420cd3bd36da
+  zh: b839e8a501e7978b
 /deepseek-ai-dsh-patent-knowledge/table-of-contents:
   en: 88aaf902c6ad65d9
   zh: fd33b85a2ae65c35
 /deepseek-ai-dsh-patent-knowledge/service:
-  en: c29ac6cfdc704bfe
-  zh: 50cd2d1ef7652ef4
+  en: 490a1329f294c418
+  zh: 7f0aea6f95eeafe3
 /deepseek-ai-dsh-patent-knowledge/service/caselawsearch-query-options:
-  en: 12a8cc4c1f5354aa
-  zh: 4dbc238f52662117
+  en: 9a3cd35e67de24ad
+  zh: 00fd76290c318603
 /deepseek-ai-dsh-patent-knowledge/service/legalsearch-query-options:
   en: 920adf23a5eafa50
   zh: 5a6bfb879c0241ff
@@ -29,27 +29,21 @@
 /deepseek-ai-dsh-patent-knowledge/service/corpusinfo:
   en: 6a61d4f170da55c2
   zh: a1f68656a59c4787
-/deepseek-ai-dsh-patent-knowledge/service/wikicards-query-limit-wikicardsin-prefix-keyword-limit:
-  en: c7d0ed16e9a28efc
-  zh: 11fec3a868cb0214
+/deepseek-ai-dsh-patent-knowledge/service/wikicardsin-prefix-keyword-limit:
+  en: 8901407cf986b789
+  zh: 37708c083e2bd739
 /deepseek-ai-dsh-patent-knowledge/service/wikicontext-id-maxchars:
   en: 5f35553d61b7e998
   zh: 32ac59542dbbb3dd
-/deepseek-ai-dsh-patent-knowledge/service/ipcclassify-text:
-  en: 2dc9f7841a90ac27
-  zh: 0d034f4ccc80dc6d
 /deepseek-ai-dsh-patent-knowledge/service/kgsearch-kggetnode-kglistbytype-kgsimilarnodes-kgneighbors:
-  en: dabd0fc8756c90b2
-  zh: eadd67aef3bcb90f
-/deepseek-ai-dsh-patent-knowledge/service/ipcstandards-ipcstandardsbyarticle-ipcstandardssearch:
-  en: f6d093dae74b558c
-  zh: 7086ea0647d2eb10
+  en: 5dc545cf223d5242
+  zh: 485770f045491c07
 /deepseek-ai-dsh-patent-knowledge/configuration:
   en: 327c81fd47c20b5e
   zh: 57173c4fdce36cee
 /deepseek-ai-dsh-patent-knowledge/patent-knowledge-install:
-  en: 1d5956b484108d55
-  zh: 92d67d74eb2879f7
+  en: 662679a621099d1e
+  zh: 10b35852f862413f
 /deepseek-ai-dsh-patent-knowledge/model-experience:
   en: ad2798b1e52c4d75
   zh: ad2798b1e52c4d75
@@ -57,8 +51,8 @@
   en: 3cab5d6554a15ac4
   zh: 27461486d950abe4
 /deepseek-ai-dsh-patent-knowledge/known-limitations-and-deferred-work:
-  en: 017b7c3c9aa0a7b4
-  zh: 85f2c9076645dbd2
+  en: 7849d398f97d4d87
+  zh: 4b447813fa868e45
 /deepseek-ai-dsh-patent-knowledge/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 801a737e28147d64

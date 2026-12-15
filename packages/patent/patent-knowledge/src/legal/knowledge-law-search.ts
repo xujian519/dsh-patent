@@ -41,7 +41,7 @@ export type KnowledgeLawSearchEngineOptions = KnowledgeSearchEngineOptions & {
 
 /** 法规全文搜索选项。 */
 export type KnowledgeLawSearchOptions = {
-  /** 返回条数上限（默认 10；小数截断、非有限值回退默认、下限 1）。 */
+  /** 返回条数上限（默认 10；上限 100；小数截断、非有限值回退默认、下限 1）。 */
   limit?: number
   /** 按法律层级过滤（法律/行政法规/司法解释/部门规章…）。 */
   level?: string
@@ -85,6 +85,9 @@ type DocChunkRow = {
 }
 
 const FETCH_MULTIPLIER = 3
+
+/** 引擎层单次检索返回的文档上限（防止调用方传入极大 limit 让 SQLite 无界物化）。 */
+const MAX_LIMIT = 100
 
 /** 每个文档取最长 chunk 作为正文片段（LIKE/按名/按 id 路径共用）。 */
 const LONGEST_CHUNK_JOIN = `JOIN chunks c ON c.id = (
@@ -242,9 +245,6 @@ export class KnowledgeLawSearch extends KnowledgeFtsSearchBase<KnowledgeLawSearc
   }
 
   protected readonly degradeLabel = '法规'
-  protected markFtsDegraded(): void {
-    this.stats?.setLegalFtsDegraded(true)
-  }
 
   /**
    * 所有检索路径共用的时间效力选项：缺省按今天判定并放行未核验记录。
@@ -271,7 +271,7 @@ export class KnowledgeLawSearch extends KnowledgeFtsSearchBase<KnowledgeLawSearc
 
   /** 法规全文搜索：FTS5 BM25 优先，短查询/无 FTS 时降级 LIKE；按文档去重。 */
   search(keyword: string, options: KnowledgeLawSearchOptions = {}): LawSearchResult[] {
-    const limit = resolveResultLimit(options.limit, 10, Number.MAX_SAFE_INTEGER)
+    const limit = resolveResultLimit(options.limit, 10, MAX_LIMIT)
     const { asOf, includeUnverified } = this.visibility(options)
     // SQL 已按时间效力过滤（在 LIMIT 之前），JS 再按规范化日期兜底：SQL 日期函数
     // 会把部分非法日期归一化，最终可见性以 resolveLawValidity 为准。
@@ -403,8 +403,7 @@ export class KnowledgeLawSearch extends KnowledgeFtsSearchBase<KnowledgeLawSearc
   }
 
   protected searchLike(keyword: string, options: KnowledgeLawSearchOptions, limit: number): DocChunkRow[] {
-    // LIKE 回退计数（设计内降级路径：短词/未命中/FTS 降级；不 warn 避免噪音）。
-    this.stats?.recordLikeFallback()
+    // 设计内降级路径（短词/未命中/FTS 降级）：不逐次 warn，避免正常查询产生日志噪音。
     const pattern = `%${keyword.replace(/[%_\\]/g, m => `\\${m}`)}%`
     const { asOf, includeUnverified } = this.visibility(options)
     const validityParams = this.validityParams(asOf, includeUnverified)

@@ -679,6 +679,38 @@ describe('deliveryGateMissing digest 核对', () => {
     expect(missing).toEqual([])
   })
 
+  it('enforce：模板草案无法投影，按无法核对拒绝并点名 claims-spec 与 matchesDraftTexts', () => {
+    const missing = PatentRule.deliveryGateMissing(
+      plan,
+      ledgerWith(specDraft()),
+      AGENT,
+      'build_patent_filing',
+      { draft: { sections: [] } },
+    )
+    expect(missing).toHaveLength(2)
+    expect(missing[0]).toMatch(/^rule_check（/)
+    expect(missing[0]).toContain('模板草案')
+    expect(missing[0]).toContain('claims-spec')
+    expect(missing[0]).toContain('matchesDraftTexts')
+    expect(missing[1]).toMatch(/^validate_specification（/)
+    expect(missing[1]).toContain('模板草案')
+  })
+
+  it('模板草案校验抛出非校验错误时继续抛出，不静默跳过 digest 核对', () => {
+    const draft: Record<string, unknown> = { sections: [] }
+    Object.defineProperty(draft, 'fields', {
+      get(): never { throw new Error('template draft getter failed') },
+    })
+    expect(() => PatentRule.deliveryGateMissing(
+      plan,
+      ledgerWith(specDraft()),
+      AGENT,
+      'build_patent_filing',
+      { draft },
+      { mode: 'enforce' },
+    )).toThrow('template draft getter failed')
+  })
+
   it('shadow：仅 digest 不符时放行并上报观测，观测含投影、期望与实际 digest', () => {
     const observations: PatentRule.DeliveryDigestObservation[] = []
     const draft = changedClaimsDraft()
@@ -699,6 +731,22 @@ describe('deliveryGateMissing digest 核对', () => {
     expect(mismatch.projections).toEqual(['claims'])
     expect(mismatch.expected).toEqual({ claims: projectionDigests(draft).claims })
     expect(mismatch.actual).toContain(projectionDigests(specDraft()).claims)
+  })
+
+  it('shadow：模板草案上报「无法核对」，digest 条件不生效', () => {
+    const observations: PatentRule.DeliveryDigestObservation[] = []
+    const missing = PatentRule.deliveryGateMissing(plan, ledgerWith(specDraft()), AGENT, 'build_patent_filing', {
+      draft: { sections: [] },
+      caseId: 'case-A',
+    }, {
+      mode: 'shadow',
+      onObservation: observation => observations.push(observation),
+    })
+    expect(missing).toEqual([])
+    expect(observations).toEqual([
+      { kind: 'unverifiable', tool: 'build_patent_filing', prerequisite: 'rule_check', caseKey: 'case-A' },
+      { kind: 'unverifiable', tool: 'build_patent_filing', prerequisite: 'validate_specification', caseKey: 'case-A' },
+    ])
   })
 
   it('shadow：草案非法时上报「无法核对」，digest 条件不生效', () => {
@@ -807,6 +855,7 @@ describe('renderDeliveryDigestObservation', () => {
     })
     expect(text).toContain('无法核对')
     expect(text).toContain('rule_check')
+    expect(text).toContain('claims-spec')
   })
 })
 
@@ -1017,6 +1066,28 @@ describe('tools/guard 交付前置门禁', () => {
     expect((await call(ctx, 'rule_check', { caseId: 'case-B' }, AGENT)).isError).toBe(false)
     expect((await call(ctx, 'render_patent_document', { template: 'claims-spec', caseId: 'case-B' }, AGENT)).isError)
       .toBe(false)
+  })
+
+  it('rule_check 的 caseId 把自检归到案卷：目录名归一到案号，他案交付不认', async () => {
+    const ctx = await mount({ deliveryGate: [{ tool: 'render_patent_document', requires: ['rule_check'] }] })
+    ctx.tools.register(documentTool())
+    ctx.tools.register(defineTool({
+      name: 'rule_check',
+      description: 'rule_check',
+      parameters: { text: { type: 'string' }, caseId: { type: 'string' } },
+      output: {
+        schema: { type: 'json' },
+        render: () => [{ type: 'text', text: 'rule_check result' }],
+      },
+      execute: () => Promise.resolve({ blocked: false, evaluated: [{ field: 'text', chars: 3, digest: 'sha256:x' }] }),
+    }))
+
+    expect((await call(ctx, 'rule_check', { text: '权利要求', caseId: '2026-UM-006_保温杯' }, AGENT)).isError).toBe(false)
+    expect((await call(ctx, 'render_patent_document', { template: 'claims-spec', caseId: '2026-UM-006' }, AGENT)).isError)
+      .toBe(false)
+    const denied = await call(ctx, 'render_patent_document', { template: 'claims-spec', caseId: '2026-UM-007' }, AGENT)
+    expect(denied.isError).toBe(true)
+    expect(denied.error?.message).toMatch(/属于其他案卷：2026-UM-006/)
   })
 
   it('被输出门禁拦住的前置调用不算跑过', async () => {
@@ -1247,6 +1318,29 @@ describe('tools/guard 交付前置门禁', () => {
     expect(allowed.isError).toBe(false)
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('交付前置门禁 digest 观测'))
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('claims'))
+  })
+
+  it('模板草案：enforce 拒绝并点名 claims-spec，不静默放行', async () => {
+    const ctx = await mount({
+      deliveryGate: [{
+        tool: 'render_patent_document',
+        requires: ['rule_check'],
+        evidence: { rule_check: [{ field: 'evaluated', minItems: 1, matchesDraftTexts: ['text'] }] },
+      }],
+    })
+    ctx.tools.register(documentTool())
+    ctx.tools.register(resultTool('rule_check', {
+      blocked: false,
+      evaluated: [{ field: 'text', chars: 120, digest: projectionDigests(specDraft()).text }],
+    }))
+
+    expect((await call(ctx, 'rule_check', { text: '权利要求' }, AGENT)).isError).toBe(false)
+    const denied = await call(ctx, 'render_patent_document', { template: 'oa-response', draft: { sections: [] } }, AGENT)
+    expect(denied.isError).toBe(true)
+    expect(denied.error?.message).toMatch(/交付前置门禁拒绝 render_patent_document/)
+    expect(denied.error?.message).toMatch(/模板草案/)
+    expect(denied.error?.message).toMatch(/claims-spec/)
+    expect(denied.error?.message).toMatch(/matchesDraftTexts/)
   })
 
   it('草案结构非法：门禁不拿 digest 拦，由成文工具报结构错误', async () => {

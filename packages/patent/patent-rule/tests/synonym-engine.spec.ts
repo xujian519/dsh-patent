@@ -57,6 +57,38 @@ synonyms:
     expect(matchKeyword('本方案具有新颖性', '新颖性', synonyms)).toBe('新颖性')
   })
 
+  it('matchKeyword ignores blank keywords and blank synonym variants', () => {
+    const synonyms = new Map<string, string[]>([['新颖性', ['', '  ', '新创性']]])
+    expect(matchKeyword('任意文本', '', synonyms)).toBeNull()
+    expect(matchKeyword('任意文本', '   ', synonyms)).toBeNull()
+    expect(matchKeyword('任意文本', '新颖性', synonyms)).toBeNull()
+    expect(matchKeyword('本方案具有新创性', '新颖性', synonyms)).toBe('新创性')
+  })
+
+  it('parseSynonyms drops a blank key and blank variants with warnings', () => {
+    const { synonyms, warnings } = parseSynonyms(
+      `
+synonyms:
+  "":
+    - 空键
+  "  ":
+    - 空白键
+  新颖性:
+    - ""
+    - 新创性
+  创造性:
+    - "  "
+`,
+      'test.yaml',
+    )
+    expect(synonyms.has('')).toBe(false)
+    expect(synonyms.has('  ')).toBe(false)
+    expect(synonyms.get('新颖性')).toEqual(['新创性'])
+    expect(synonyms.has('创造性')).toBe(false)
+    expect(warnings.filter(w => w.includes('key 不能为空白串'))).toHaveLength(2)
+    expect(warnings.filter(w => w.includes('含空白词'))).toHaveLength(2)
+  })
+
   it('matchKeyword exempts negation context (不具有)', () => {
     const { synonyms } = parseSynonyms('synonyms:\n  新颖性:\n    - 新创性\n')
     expect(matchKeyword('本方案不具有新颖性', '新颖性', synonyms)).toBeNull()
@@ -212,6 +244,37 @@ rules:
     expect(result.confidence).toBe(1)
     expect(result.missing).toEqual([])
     expect(result.matched).toEqual([])
+  })
+
+  it('checkSynonymRequirements does not let a blank keyword satisfy an element', () => {
+    const result = checkSynonymRequirements('任意文本', [{ element: 'novelty', keywords: ['', '   '] }], new Map())
+    expect(result.confidence).toBe(0)
+    expect(result.missing).toEqual(['novelty'])
+    expect(result.matched).toEqual([null])
+    const mixed = checkSynonymRequirements('本方案具有新颖性', [{ element: 'novelty', keywords: ['', '新颖性'] }], new Map())
+    expect(mixed.confidence).toBe(1)
+    expect(mixed.matched).toEqual(['新颖性'])
+  })
+
+  it('structural_analysis does not let a blank synonym variant satisfy an element', () => {
+    const { ruleSet } = parseRuleSetFromYaml(
+      `
+rules:
+  - id: SYN-BLANK
+    name: 空变体
+    severity: major
+    action: warn
+    check:
+      type: structural_analysis
+      minConfidence: 1
+      requiresAll:
+        - element: novelty_term
+          patterns: [新颖性]
+`,
+    )
+    const synonyms = new Map<string, string[]>([['新颖性', ['', '  ']]])
+    expect(evaluateText('本方案具有创造性。', ruleSet, synonyms).violations.length).toBe(1)
+    expect(evaluateText('本方案具有新创性。', ruleSet, new Map([['新颖性', ['新创性']]])).violations.length).toBe(0)
   })
 
   it('loadSynonymsAsset degrades to an empty table when assets are missing', () => {

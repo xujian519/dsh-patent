@@ -9,7 +9,8 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { loadLegalLawBaselines } from '@deepseek-ai/dsh-legal-law'
+import { legalLawBaselineDir, loadLegalLawBaselines } from '@deepseek-ai/dsh-legal-law'
+import { lawBaselineDir } from '@deepseek-ai/dsh-patent-law'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -17,6 +18,8 @@ import {
   blockingCitationDecisions,
   citationGateBlocking,
   citationGateUnresolved,
+  isBlockingCitationDecision,
+  loadCivilCitationIndex,
   renderCitationGateDenial,
 } from '../src/runtime/citation-gate.ts'
 
@@ -73,6 +76,45 @@ function call(ctx: Context, draft: string) {
   })
 }
 
+describe('isBlockingCitationDecision', () => {
+  it('blocks only out-of-range and mismatch decisions', () => {
+    expect(isBlockingCitationDecision('out-of-range')).toBe(true)
+    expect(isBlockingCitationDecision('mismatch')).toBe(true)
+    expect(isBlockingCitationDecision('valid')).toBe(false)
+    expect(isBlockingCitationDecision('unmatched')).toBe(false)
+    expect(isBlockingCitationDecision('not-indexed')).toBe(false)
+    expect(isBlockingCitationDecision('unverified')).toBe(false)
+  })
+})
+
+describe('loadCivilCitationIndex', () => {
+  it('reports every missing file without throwing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'civil-index-missing-'))
+    const index = loadCivilCitationIndex(dir)
+    expect(index.baselines.size).toBe(0)
+    expect(index.issues).toHaveLength(4)
+    for (const issue of index.issues) expect(issue).toContain('无法加载民事法条索引')
+  })
+
+  it('keeps parsed statutes while reporting a malformed file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'civil-index-partial-'))
+    writeFileSync(join(dir, 'civil-code.yaml'), [
+      'law: 民法典',
+      'document: 中华人民共和国民法典',
+      'articles:',
+      '  - article: 1',
+      '    topics:',
+      '      - 民法典',
+    ].join('\n'))
+    writeFileSync(join(dir, 'civil-procedure-law.yaml'), 'law: 民事诉讼法\ndocument: 中华人民共和国民事诉讼法\n')
+    const index = loadCivilCitationIndex(dir)
+    expect([...index.baselines.keys()]).toEqual(['民法典'])
+    expect(index.issues).toHaveLength(3)
+    expect(index.issues.some(issue => issue.includes('civil-procedure-law.yaml'))).toBe(true)
+    expect(index.issues.some(issue => issue.includes('必须声明至少一个 article'))).toBe(true)
+  })
+})
+
 describe('blockingCitationDecisions', () => {
   it('ignores blank text and accepts a civil-procedure article', () => {
     expect(blockingCitationDecisions('   ')).toEqual([])
@@ -83,6 +125,44 @@ describe('blockingCitationDecisions', () => {
     const reasons = blockingCitationDecisions('民事诉讼法第999条')
     expect(reasons[0]).toContain('第999条')
     expect(blockingCitationDecisions('民事诉讼法第66条')).toEqual([])
+  })
+
+  it('blocks a patent citation narrowed to a missing paragraph', () => {
+    const reasons = blockingCitationDecisions('依据专利法第22条第9款。')
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0]).toContain('专利法第22条第9款')
+    expect(reasons[0]).toContain('不含第 9 款')
+  })
+
+  it('turns an unusable shipped patent index into a blocking reason', () => {
+    const empty = mkdtempSync(join(tmpdir(), 'patent-index-missing-'))
+    const reasons = blockingCitationDecisions('依照专利法第22条。', { patentLawDir: empty })
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0]).toContain('随包专利法条索引不可用')
+    expect(blockingCitationDecisions('依照专利法第22条第3款。', { patentLawDir: lawBaselineDir() })).toEqual([])
+    expect(blockingCitationDecisions('依照专利法第22条第3款。', { patentLawDir: lawBaselineDir() })).toEqual([])
+  })
+
+  it('turns missing or malformed civil index files into blocking reasons', () => {
+    const empty = mkdtempSync(join(tmpdir(), 'civil-index-empty-'))
+    const missing = blockingCitationDecisions('依照民事诉讼法第66条。', { civilLawDir: empty })
+    expect(missing).toHaveLength(4)
+    for (const reason of missing) expect(reason).toContain('随包民事法条索引不可用')
+    expect(blockingCitationDecisions('依照民事诉讼法第66条。', { civilLawDir: empty })).toEqual(missing)
+    expect(blockingCitationDecisions('依照民事诉讼法第66条。', { civilLawDir: legalLawBaselineDir() })).toEqual([])
+
+    const partial = mkdtempSync(join(tmpdir(), 'civil-index-partial-gate-'))
+    writeFileSync(join(partial, 'civil-code.yaml'), [
+      'law: 民法典',
+      'document: 中华人民共和国民法典',
+      'articles:',
+      '  - article: 1',
+      '    topics:',
+      '      - 民法典',
+    ].join('\n'))
+    const partialReasons = blockingCitationDecisions('依照民事诉讼法第66条。', { civilLawDir: partial })
+    expect(partialReasons).toHaveLength(3)
+    expect(partialReasons.every(reason => reason.includes('随包民事法条索引不可用'))).toBe(true)
   })
 
   it('verifies every statute the extractor recognizes unconditionally', () => {

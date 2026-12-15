@@ -61,6 +61,7 @@ export function hasNegationContext(text: string, matchStart: number): boolean {
  *
  * 遍历全部出现位置：首个命中处于否定语境时不阻断——同词后续的肯定出现
  * （"不具有新颖性，但…方案具有新颖性"）仍算命中。同义词表 key 统一小写存储/查找。
+ * 空白候选（空串/纯空白）不参与匹配：空串 `indexOf` 恒为 0，会让要素恒命中。
  * @param text - 待匹配文本。
  * @param keyword - 关键词。
  * @param synonyms - 同义词表。
@@ -71,6 +72,7 @@ export function matchKeyword(text: string, keyword: string, synonyms: SynonymMap
   const lower = text.toLowerCase()
   for (const candidate of candidates) {
     const needle = candidate.toLowerCase()
+    if (needle.trim().length === 0) continue
     let searchFrom = 0
     while (true) {
       const idx = lower.indexOf(needle, searchFrom)
@@ -156,12 +158,21 @@ export function parseSynonyms(yamlText: string, source = '<inline>'): { synonyms
     return { synonyms, warnings }
   }
   for (const [keyword, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (keyword.trim().length === 0) {
+      warnings.push(`同义词条目 key 不能为空白串，跳过 ${source}`)
+      continue
+    }
     if (!Array.isArray(value) || !value.every(v => typeof v === 'string')) {
       warnings.push(`同义词条目 ${keyword} 需为字符串数组，跳过`)
       continue
     }
+    const usable = value.filter(v => v.trim().length > 0)
+    if (usable.length !== value.length) {
+      warnings.push(`同义词条目 ${keyword} 含空白词，已丢弃 ${source}`)
+    }
+    if (usable.length === 0) continue
     // key 统一小写存储，与 matchKeyword 的小写查找一致（拉丁词如 "US"/"inventive step"）
-    synonyms.set(keyword.toLowerCase(), value)
+    synonyms.set(keyword.toLowerCase(), usable)
   }
   return { synonyms, warnings }
 }

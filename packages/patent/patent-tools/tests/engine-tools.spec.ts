@@ -56,6 +56,20 @@ describe('rule_check', () => {
     }
   })
 
+  it('declares an optional caseId and rejects a blank value', async () => {
+    const tool = createRuleCheckTool({ loader: () => ({ rules: [{ id: 'r1', name: '禁止词', severity: 'critical', action: 'block', check: { type: 'keyword_blocklist', keywords: ['禁止词'] } }] }), synonyms: () => new Map() })
+    const parameters = tool.parameters as { properties?: Record<string, { type?: string; description?: string }>; required?: string[] }
+    expect(parameters.properties?.caseId?.type).toBe('string')
+    expect(parameters.properties?.caseId?.description).toContain('案卷')
+    expect(parameters.required ?? []).not.toContain('caseId')
+    const ctx = await ctxWith(tool)
+    const accepted = await execute(ctx, 'rule_check', { text: '干净文本', scope: 'patent', caseId: '2026-UM-006_保温杯' }, 'r-case-1')
+    expect(accepted.isError).toBe(false)
+    const blank = await execute(ctx, 'rule_check', { text: '干净文本', scope: 'patent', caseId: '  ' }, 'r-case-2')
+    expect(blank.isError).toBe(true)
+    expect(JSON.stringify(blank.content)).toContain('caseId 不能为空白')
+  })
+
   it('reports a degraded synonym asset instead of silently matching keywords', async () => {
     const warning = '未找到同义词资产（assets/rules/patent/synonyms.yaml），降级为纯关键词匹配'
     const tool = createRuleCheckTool({

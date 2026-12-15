@@ -20,8 +20,8 @@ import {
   transcribedText,
   truncateProposition,
 } from '@deepseek-ai/dsh-patent-core'
-import { findArticle, findSection } from './baseline.ts'
-import { resolveGuidelineView, staleSectionFor } from './guideline-view.ts'
+import { findArticle } from './baseline.ts'
+import { lookUpGuidelineSection, resolveGuidelineView } from './guideline-view.ts'
 import { coversSection } from './section-path.ts'
 import { extractLawReferences, formatLawReference } from './reference.ts'
 import {
@@ -69,8 +69,9 @@ export type VerifyOptions = {
    * Guideline revision to decide against, e.g. `2026 年修订版（2026-01-01 施行）`.
    * Defaults to the last transcribed override when the current revision is
    * transcribed; when `supersededBy` names a revision the index has not
-   * transcribed, the base text and its stale marks decide. Naming the base
-   * revision decides against that base text.
+   * transcribed, every guideline section is reported unverified because the
+   * index cannot tell which sections the revision changed. Naming the base
+   * revision decides against that base text when the successor is transcribed.
    */
   revision?: string
 }
@@ -259,14 +260,10 @@ function verifySection(
       `索引中没有《专利审查指南》${options.revision} 的节正文，无法按该版本核验`,
     )
   }
-  const entry = findSection(view, reference.path)
-  if (entry === undefined) {
-    return finding(reference, 'not-indexed', `《专利审查指南》${reference.path} 不在索引中`)
-  }
+  const { entry, stale, untranscribedReason } = lookUpGuidelineSection(baseline, view, reference.path)
   // A citation covering a section whose shipped text predates the current
   // revision cannot be verified against current law, even when its wording
   // matches the old text.
-  const stale = staleSectionFor(view, reference.path)
   if (stale !== undefined) {
     const current = view.supersededBy ?? '新版《专利审查指南》'
     return finding(
@@ -275,6 +272,15 @@ function verifySection(
       `《专利审查指南》${reference.path} 涉及已被${current}修改的 ${stale.path}（${stale.reason}），随包文本不能按现行条文核验`,
       entry,
     )
+  }
+  // A declared successor whose revision has no transcribed changes leaves the
+  // scope of the revision unknown; fail closed as the validity citator does
+  // instead of deciding untouched sections against the base text.
+  if (untranscribedReason !== null) {
+    return finding(reference, 'unverified', untranscribedReason, entry)
+  }
+  if (entry === undefined) {
+    return finding(reference, 'not-indexed', `《专利审查指南》${reference.path} 不在索引中`)
   }
   const candidates = sectionTexts(view, reference.path)
   if (candidates.length === 0) {

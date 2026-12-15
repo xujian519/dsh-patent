@@ -488,7 +488,7 @@ describe('stale guideline sections', () => {
     revision: '2023 年修订版（2024-01-20 施行）',
     supersededBy: '2026 年修订版（2026-01-01 施行）',
     staleSections: [{ path: '第四部分第三章2.1', reason: '2026 年修订版已修改本节' }],
-    versions: [],
+    versions: [{ revision: '2026 年修订版（2026-01-01 施行）', sections: [] }],
     maxArticle: null,
     maxVerifiedOn: null,
     maxSource: null,
@@ -517,6 +517,24 @@ describe('stale guideline sections', () => {
 
   it('leaves an unaffected section verifiable', () => {
     expect(verifyCitation(sectionRef('第二部分第一章1.1'), index).decision).toBe('valid')
+  })
+
+  it('fails closed on an unaffected section when no version records the successor revision', () => {
+    const untranscribed = new Map<LawName, LawBaseline>([['专利审查指南', { ...baseline, versions: [] }]])
+    const finding = verifyCitation(sectionRef('第二部分第一章1.1'), untranscribed)
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('2026 年修订版')
+    expect(finding.reason).toContain('节修订记录')
+  })
+
+  it('fails closed when versions exist but none matches the declared successor', () => {
+    const otherRevision = new Map<LawName, LawBaseline>([['专利审查指南', {
+      ...baseline,
+      versions: [{ revision: '2025 年修订版', sections: [] }],
+    }]])
+    const finding = verifyCitation(sectionRef('第二部分第一章1.1'), otherRevision)
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('节修订记录')
   })
 })
 
@@ -629,14 +647,26 @@ describe('versioned guideline sections', () => {
     expect(finding.reason).toContain('2026 修改对照表')
   })
 
-  it('keeps the base text and stale marks when the current revision is not transcribed', () => {
+  it('fails closed when the declared successor revision is not transcribed', () => {
+    const unaffected: SectionEntry = {
+      path: '第二部分第一章1.1',
+      topics: ['主题'],
+      text: '现行正文',
+      sourceDoc: 'fixture',
+      verifiedOn: '2026-01-01',
+    }
     const future = new Map<LawName, LawBaseline>([['专利审查指南', {
       ...baseline,
       supersededBy: '2027 年修订版',
+      sections: [...baseline.sections, unaffected],
     }]])
-    const finding = verifyCitation(sectionRef('第四部分第三章2.1'), future)
-    expect(finding.decision).toBe('unverified')
-    expect(finding.reason).toContain('2027 年修订版')
+    const staleFinding = verifyCitation(sectionRef('第四部分第三章2.1'), future)
+    expect(staleFinding.decision).toBe('unverified')
+    expect(staleFinding.reason).toContain('2027 年修订版')
+    const untouched = verifyCitation(sectionRef('第二部分第一章1.1'), future)
+    expect(untouched.decision).toBe('unverified')
+    expect(untouched.reason).toContain('2027 年修订版')
+    expect(untouched.reason).toContain('节修订记录')
   })
 
   it('decides a section a version adds', () => {

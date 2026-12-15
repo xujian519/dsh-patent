@@ -99,6 +99,45 @@ describe('queryValidity — stale old paths', () => {
     expect(result.state).toBe('unverified')
     expect(result.reason).toContain('节修订记录')
   })
+
+  it('fails closed when versions exist but none records the successor revision', () => {
+    const index = new Map<LawName, LawBaseline>([
+      ['专利法', statute()],
+      ['专利法实施细则', statute({
+        law: '专利法实施细则',
+        maxArticle: null,
+        maxVerifiedOn: null,
+        articles: [UNVERIFIED_ARTICLE_5],
+      })],
+      ['专利审查指南', {
+        law: '专利审查指南',
+        document: '专利审查指南',
+        revision: '2023 年版',
+        supersededBy: '2027 年修订版',
+        staleSections: [],
+        versions: [{
+          revision: '2026 年修订版',
+          sections: [],
+        }],
+        maxArticle: null,
+        maxVerifiedOn: null,
+        maxSource: null,
+        articles: [],
+        sections: [
+          {
+            path: '第一部分第一章4.2',
+            topics: ['发明专利申请'],
+            text: '旧版正文',
+            sourceDoc: '审查指南 2023',
+            verifiedOn: '2026-01-01',
+          },
+        ],
+      }],
+    ])
+    const result = queryValidity({ provision: '审查指南第一部分第一章4.2' }, index)
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('节修订记录')
+  })
 })
 
 describe('queryValidity — unverified', () => {

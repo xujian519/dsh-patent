@@ -43,6 +43,11 @@ export type RuleCheckInput = {
    * 覆盖、PR-OA-009 未提条款引用）；未提供时这些规则不评估，结果中显式列出。
    */
   notice?: string
+  /**
+   * 案卷标识（可选，案号或案卷目录）：提供时交付前置门禁把本次自检归到该案卷，
+   * 其他案卷的交付不能拿它作证；省略时记为会话级记录。
+   */
+  caseId?: string
 }
 
 /** One rule violation rendered for the tool output; the canonical fields are owned by patent-core. */
@@ -115,6 +120,7 @@ const DESCRIPTION = [
   'Most rules declare an applicability premise: a rule whose premise does not match the text reports nothing, so a document is only checked against the subjects it actually discusses',
   '(an answer that never touches novelty draws no novelty-completeness findings).',
   'Use before publishing compliance-sensitive output (e.g. patent conclusions, legal opinions).',
+  'Pass caseId (a case number or case directory) when the check belongs to a matter so the delivery gate attributes the run to that case; omit it to record a session-level run, which only stands in for deliveries without a record for their own case.',
   "Scopes: 'patent' (general patent compliance), 'patent-electrical' (the full assets plus the H-section electrical pack),",
   "'patent-full' (every bundled asset: general compliance + nuo mirrors + hand-written merged rules, activation-reviewed),",
   "a job scope 'patent-drafting' (claim/spec drafting) / 'patent-analysis' (patentability, novelty, inventiveness) / 'patent-oa-response' / 'patent-invalidation' / 'patent-invalidation-defense' / 'patent-reexamination' / 'patent-infringement'",
@@ -313,6 +319,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
       text: { type: 'string', required: true, description: 'The text to check.' },
       scope: { type: 'string', description: "Rule set scope. Defaults to 'patent' (4 general compliance rules only; choose a job scope for substantive checks). 'patent-drafting' / 'patent-analysis' cover claim/spec drafting and patentability analysis; 'patent-oa-response' / 'patent-invalidation' / 'patent-invalidation-defense' / 'patent-reexamination' / 'patent-infringement' evaluate the full assets filtered to that job's rule domains; 'patent-mechanical' adds the mechanical domain pack (structural-equivalence argument completeness), 'patent-chemical' the chemistry pack (Markush inventiveness argument and biological-deposit completeness), 'patent-software' the software/AI pack (subject-matter argument completeness) and 'patent-medical' the medical-device pack (a use feature's contribution to the product itself) on top of the full assets. 'pack' loads the layered rule pack declared by .sati/rules.yaml." },
       notice: { type: 'string', description: '通知书正文（可选）：提供时就地确定性解析，并评估双输入规则 PR-OA-008/009；未提供时结果中显式列出未评估项。' },
+      caseId: { type: 'string', description: '案卷标识（可选，案号或案卷目录）：提供时交付前置门禁把本次自检归到该案卷，其他案卷的交付不能拿它作证；省略时记为会话级记录（仅在该案卷没有专属记录时被采用）。' },
     },
     output: {
       schema: {
@@ -340,6 +347,13 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
         'rule_check',
         'rule_check: text 不能为空白；请传入本次要判定的文本，零字节调用不能作为交付前置证据。',
       )
+      if (args.caseId !== undefined && args.caseId.trim() === '') {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'rule_check: caseId 不能为空白；省略该参数按会话级记录，传案号或案卷目录可归属案卷。',
+          { tool: 'rule_check' },
+        )
+      }
       const scope = args.scope ?? 'patent'
       const { ruleSet, pack, warnings: loadWarnings } = resolve(scope)
       if (ruleSet.rules.length === 0) {

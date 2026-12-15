@@ -373,6 +373,37 @@ rules:
     expect(() => loadRuleSetFromFile(path)).toThrow(/加载失败/)
   })
 
+  it('loadRuleSetFromFile throws when a file parses to zero valid rules', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rule-test-'))
+    const path = join(dir, 'zero.yaml')
+    writeFileSync(path, 'rules:\n  - id: BAD\n    name: bad\n    severity: minor\n    action: warn\n    check: { type: keyword_blocklist, keywords: [] }\n', 'utf8')
+    expect(() => loadRuleSetFromFile(path)).toThrow(/未解析出任何有效规则/)
+    const emptyPath = join(dir, 'empty.yaml')
+    writeFileSync(emptyPath, 'rules: []\n', 'utf8')
+    expect(() => loadRuleSetFromFile(emptyPath)).toThrow(/未解析出任何有效规则/)
+  })
+
+  it('loadRuleSetFromFile throws when the rules field is missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rule-test-'))
+    const path = join(dir, 'norules.yaml')
+    writeFileSync(path, 'version: "1.0"\n', 'utf8')
+    expect(() => loadRuleSetFromFile(path)).toThrow(/缺少 rules 字段/)
+  })
+
+  it('parseRuleSetFromYaml marks file-level problems fatal and rule-level ones non-fatal', () => {
+    const parseError = parseRuleSetFromYaml('rules: [')
+    expect(parseError.issues.every(i => i.fatal === true)).toBe(true)
+    const notRecord = parseRuleSetFromYaml('- a')
+    expect(notRecord.issues.every(i => i.fatal === true)).toBe(true)
+    const missing = parseRuleSetFromYaml('version: "1"')
+    expect(missing.issues.every(i => i.fatal === true)).toBe(true)
+    const ruleLevel = parseRuleSetFromYaml(
+      'rules:\n  - id: OK\n    name: ok\n    severity: minor\n    action: warn\n    check: { type: keyword_blocklist, keywords: ["x"] }\n  - id: BAD\n    name: bad\n    severity: minor\n    action: warn\n    check: { type: keyword_blocklist, keywords: [] }\n',
+    )
+    expect(ruleLevel.ruleSet.rules).toHaveLength(1)
+    expect(ruleLevel.issues.some(i => i.fatal === true)).toBe(false)
+  })
+
   it('loadRuleSetDir skips broken files with warnings', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rule-test-'))
     writeFileSync(join(dir, 'a.yaml'), ARRAY_YAML, 'utf8')
@@ -531,6 +562,14 @@ rules:
       'rules:\n  - id: Y-EMPTY\n    name: n\n    severity: minor\n    action: warn\n    check: { type: synonym_match, requirements: [{ element: e, keywords: [""] }] }\n',
     )
     expect(issues.some(i => i.message.includes('至少一个非空 keyword'))).toBe(true)
+  })
+
+  it('synonym_match rejects a requirement mixing a blank keyword with a real one', () => {
+    const { ruleSet, issues } = parseRuleSetFromYaml(
+      'rules:\n  - id: Y-MIX\n    name: n\n    severity: minor\n    action: warn\n    check: { type: synonym_match, requirements: [{ element: e, keywords: ["", "新颖性"] }] }\n',
+    )
+    expect(issues.some(i => i.message.includes('keyword 不得为空白串'))).toBe(true)
+    expect(ruleSet.rules).toHaveLength(0)
   })
 
   it('keyword_blocklist keeps a valid severityIfFound override', () => {
@@ -797,22 +836,22 @@ describe('RuleLoader premise', () => {
     expect(ruleSet.rules[0]?.premise).toBeUndefined()
   })
 
-  it('reports a non-array premise and evaluates the rule always', () => {
+  it('rejects a non-array premise instead of loading a global rule', () => {
     const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml('    premise: 创造性\n'))
     expect(issues.some(i => i.ruleId === 'A1' && i.message.includes('premise'))).toBe(true)
-    expect(ruleSet.rules[0]?.premise).toBeUndefined()
+    expect(ruleSet.rules).toHaveLength(0)
   })
 
-  it('reports a blank-only premise list instead of accepting a premise that can never match', () => {
+  it('rejects a blank-only premise list instead of loading a rule that can never match', () => {
     const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml('    premise: ["  "]\n'))
     expect(issues.some(i => i.ruleId === 'A1' && i.message.includes('适用前提正则'))).toBe(true)
-    expect(ruleSet.rules[0]?.premise).toBeUndefined()
+    expect(ruleSet.rules).toHaveLength(0)
   })
 
-  it('reports an invalid premise regex and evaluates the rule always', () => {
+  it('rejects an invalid premise regex instead of loading a global rule', () => {
     const { ruleSet, issues } = parseRuleSetFromYaml(ruleYaml('    premise: ["(未闭合"]\n'))
     expect(issues.some(i => i.ruleId === 'A1' && i.message.includes('适用前提正则'))).toBe(true)
-    expect(ruleSet.rules[0]?.premise).toBeUndefined()
+    expect(ruleSet.rules).toHaveLength(0)
   })
 
   it('applyRuleOverrides replaces the whole premise field', () => {

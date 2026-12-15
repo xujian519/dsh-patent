@@ -22,8 +22,8 @@ import {
 const signal = new AbortController().signal
 
 /**
- * A rulesDir fixture: one block-level layout rule, one block-level effect rule,
- * and one warn-level rule (all structural_analysis = absence-based).
+ * A rulesDir fixture: one keyword rule, one block-level layout rule, one
+ * block-level effect rule, and one warn-level rule (the last three structural).
  */
 function makeRulesFixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'patent-rule-structural-'))
@@ -33,6 +33,13 @@ function makeRulesFixture(): string {
     join(patentDir, 'compliance.yaml'),
     [
       'rules:',
+      '  - id: TEST-KEYWORD',
+      '    name: 测试关键词禁令',
+      '    severity: major',
+      '    action: block',
+      '    check:',
+      '      type: keyword_blocklist',
+      '      keywords: ["禁止词"]',
       '  - id: TEST-LAYOUT',
       '    name: 测试独权布局',
       '    severity: critical',
@@ -442,7 +449,7 @@ describe('structural gate apply', () => {
 describe('selectGateRules 检查族', () => {
   it('默认只保留 keyword_blocklist，选中结构族时保留结构规则', () => {
     const ruleSet = PatentRule.loadPatentFullRuleSet(makeRulesFixture()).ruleSet
-    expect(PatentRule.selectGateRules(ruleSet).rules).toEqual([])
+    expect(PatentRule.selectGateRules(ruleSet).rules.map(rule => rule.id)).toEqual(['TEST-KEYWORD'])
     expect(
       PatentRule.selectGateRules(ruleSet, ['structural_analysis']).rules.map(rule => rule.id),
     ).toEqual(['TEST-LAYOUT', 'TEST-EFFECT', 'TEST-SOFT'])
@@ -550,7 +557,7 @@ describe('tools/pre-execute 制品结构门禁', () => {
     })).rejects.toThrow(PatentRule.StructuralGateConfigError)
   })
 
-  it('未知规则 id、未知门禁检查族与「缺失即违规」族都告警但不阻塞挂载', async () => {
+  it('未知规则 id 告警但不阻塞挂载', async () => {
     const ctx = new Context()
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
@@ -560,20 +567,67 @@ describe('tools/pre-execute 制品结构门禁', () => {
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
     await ctx.plugin(PatentRule, {
       rulesDir: makeRulesFixture(),
-      gateCheckTypes: ['keyword_blocklist', 'not_a_check_type', 'structural_analysis'],
       structuralGate: [
         { tool: 'render_patent_document', textArgs: ['sections'], ruleIds: ['NO-SUCH-RULE'] },
         { tool: 'render_patent_document', textArgs: ['sections'], ruleIds: ['TEST-LAYOUT'] },
       ],
     })
     ctx.tools.register(documentTool())
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('未知的门禁检查类型 "not_a_check_type"'))
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"structural_analysis" 是「缺失即违规」族'))
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('规则集内不存在规则 NO-SUCH-RULE'))
     const result = await call(ctx, { template: 'claims-spec', sections: { claims: '一种装置。' } })
     expect(result.isError).toBe(true)
     expect(result.error?.message).toMatch(/TEST-LAYOUT/)
     warnSpy.mockRestore()
+  })
+
+  it('未知门禁检查族加载失败，而不是降级成默认族', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await expect(ctx.plugin(PatentRule, {
+      rulesDir: makeRulesFixture(),
+      gateCheckTypes: ['keyword_blocklist', 'not_a_check_type'],
+    })).rejects.toThrow(/未知的门禁检查类型 "not_a_check_type"/)
+  })
+
+  it('「缺失即违规」族加载失败，只能经制品结构门禁执行', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await expect(ctx.plugin(PatentRule, {
+      rulesDir: makeRulesFixture(),
+      gateCheckTypes: ['keyword_blocklist', 'structural_analysis'],
+    })).rejects.toThrow(/"structural_analysis" 是「缺失即违规」族/)
+  })
+
+  it('空门禁检查族与选不出任何规则都加载失败，不注册零规则门禁', async () => {
+    const base = new Context()
+    await base.plugin(MemorySessionDataService)
+    await base.plugin(SessionProjectionRegistry)
+    await base.plugin(SystemPrompt)
+    await base.plugin(ToolRuntime)
+    await base.plugin(NativeToolRegistry)
+    await expect(base.plugin(PatentRule, {
+      rulesDir: makeRulesFixture(),
+      gateCheckTypes: [],
+    })).rejects.toThrow(/门禁检查类型为空/)
+
+    const emptySelection = new Context()
+    await emptySelection.plugin(MemorySessionDataService)
+    await emptySelection.plugin(SessionProjectionRegistry)
+    await emptySelection.plugin(SystemPrompt)
+    await emptySelection.plugin(ToolRuntime)
+    await emptySelection.plugin(NativeToolRegistry)
+    await expect(emptySelection.plugin(PatentRule, {
+      rulesDir: makeRulesFixture(),
+      gateCheckTypes: ['pattern_analysis'],
+    })).rejects.toThrow(/输出门禁规则为零/)
   })
 })
 

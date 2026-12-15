@@ -6,7 +6,7 @@ import {
 } from '@deepseek-ai/dsh-patent-rule'
 
 /**
- * checker 规则（71 条，随本包发布）与宪法资产（123 条）的主题重叠矩阵。
+ * checker 规则（71 条，随本包发布）与宪法资产（125 条）的主题重叠矩阵。
  *
  * 没有任何一对是等价实现：资产规则以 structural_analysis（缺失即违规）为主，
  * checker 规则以关键词/步骤/维度检查为主，故 `parity` 只有 `partial`（同主题、不同实现）
@@ -126,9 +126,35 @@ describe('core checker ↔ patent-rule asset parity', () => {
     }
   })
 
-  it('两套规则没有共用检查类型：不存在等价实现', () => {
-    const coreTypes = new Set<string>(defaultPatentRules().map(rule => rule.checkType))
-    const assetTypes = new Set<string>(loadPatentFullRuleSet().ruleSet.rules.map(rule => rule.check.type))
+  it('两套规则使用互不重叠的检查类型与匹配字段：不存在等价实现', () => {
+    const coreRules = defaultPatentRules()
+    const assetRules = loadPatentFullRuleSet().ruleSet.rules
+    const assetIds = new Set(assetRules.map(rule => rule.id))
+    expect([...new Set(coreRules.map(rule => rule.id))].filter(id => assetIds.has(id))).toEqual([])
+    const coreMatchFields = [
+      'requiredElements',
+      'stepElements',
+      'requiredAspects',
+      'dimensions',
+      'pathElements',
+      'banPhrases',
+      'singleComparison',
+      'customCheck',
+    ] as const
+    for (const rule of coreRules) {
+      expect(rule.checkType.startsWith('patent_'), rule.id).toBe(true)
+      expect(coreMatchFields.some(field => rule[field] !== undefined), rule.id).toBe(true)
+      expect('check' in rule, rule.id).toBe(false)
+    }
+    const coreTypes = new Set<string>(coreRules.map(rule => rule.checkType))
+    const assetTypes = new Set<string>()
+    const checkerOnlyFields = ['checkType', ...coreMatchFields] as const
+    for (const rule of assetRules) {
+      assetTypes.add(rule.check.type)
+      for (const field of checkerOnlyFields) {
+        expect(field in rule, `${rule.id} declares checker field ${field}`).toBe(false)
+      }
+    }
     expect([...coreTypes].filter(type => assetTypes.has(type))).toEqual([])
   })
 })

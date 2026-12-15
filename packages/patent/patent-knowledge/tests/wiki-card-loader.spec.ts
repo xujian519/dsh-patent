@@ -137,7 +137,12 @@ describe('WikiCardLoader scan and lookup', () => {
     expect(first?.content).toContain('Bolar 例外允许')
     expect(first?.metadata['概念']).toBe('Bolar例外')
     expect(first?.metadata['质量分']).toBe('8')
-    expect(loader.readCard('patent-cards/bolar')?.content).toBe(first!.content) // cache hit
+    // Rewriting the file must not leak through the content cache.
+    writeFileSync(join(dir, 'patent-cards', 'bolar.md'), '- 概念: 改写\n\n改写后的正文。')
+    const cached = loader.readCard('patent-cards/bolar')
+    expect(cached?.content).toBe(first!.content) // cache hit
+    expect(cached?.content).not.toContain('改写后的正文')
+    expect(cached?.metadata['概念']).toBe('Bolar例外')
     expect(loader.readCard('missing')).toBeNull()
 
     // A card file removed after the scan reports null on read.
@@ -155,12 +160,19 @@ describe('WikiCardLoader scan and lookup', () => {
     }
     const loader = makeLoader(dir)
     expect(loader.count()).toBe(75)
-    for (let i = 0; i < 70; i += 1) {
+    expect(loader.readCard('mass/card-00')?.content).toBe('第 0 张卡片正文。')
+
+    // A cached card keeps serving its first read after the file changes.
+    writeFileSync(join(mass, 'card-00.md'), '改写后的第 0 张卡片正文。')
+    expect(loader.readCard('mass/card-00')?.content).toBe('第 0 张卡片正文。')
+
+    // Reading 69 more cards pushes card-00 out of the 64-entry cache.
+    for (let i = 1; i < 70; i += 1) {
       const card = loader.readCard(`mass/card-${i.toString().padStart(2, '0')}`)
-      expect(card?.content).toContain('正文')
+      expect(card?.content).toBe(`第 ${i} 张卡片正文。`)
     }
-    // Eviction keeps the map bounded: re-reading an early card still works.
-    expect(loader.readCard('mass/card-00')?.content).toContain('正文')
+    // The evicted card is re-read from disk and sees the rewritten body.
+    expect(loader.readCard('mass/card-00')?.content).toBe('改写后的第 0 张卡片正文。')
   })
 
   it('formats cards as context and truncates long bodies', () => {

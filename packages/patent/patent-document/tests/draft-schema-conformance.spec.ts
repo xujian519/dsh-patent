@@ -9,7 +9,21 @@ import {
   GENERIC_TEMPLATE_IDS,
   GENERIC_TEMPLATE_SCHEMAS,
 } from '../src/document/draftSchema/index.ts'
-import { OA_RESPONSE_SLOT_QUOTAS } from '../src/document/draftSchema/generic.ts'
+
+/**
+ * oa-response 槽位配额的独立期望（与注册表的推导实现不共享来源）：
+ * 事实 maxChars = ceil(5 × 2 × 80 × 1.25) = 1000、maxItems = ceil(5 × 1.25) = 7；
+ * 论证 maxChars = ceil(1200 × 1.25) = 1500；表格行数为体例定档。
+ */
+const OA_RESPONSE_EXPECTED_QUOTAS = {
+  'facts-application': { maxChars: 1000, maxItems: 7 },
+  'facts-prior-art': { maxChars: 1000, maxItems: 7 },
+  'argument-novelty': { maxChars: 1500 },
+  'argument-inventiveness': { maxChars: 1500 },
+  'amendment-table': { maxRows: 20 },
+  'evidence-table': { maxRows: 15 },
+  'citation-table': { maxRows: 30 },
+} as const
 
 /** 从模板 HTML 机械提取全部 data-slot 引用（元素槽位与 choice 选项）。 */
 function extractSlotRefs(html: string): { elements: string[]; choices: Map<string, string[]> } {
@@ -144,7 +158,7 @@ describe('generic draft schema conformance（通用模板注册表 ↔ 模板 id
         }
       })
 
-      it('槽位配额只落在 oa-response 的七个小节，取值与配额表逐项一致', () => {
+      it('槽位配额只落在 oa-response 的七个小节，取值与预期配额逐项一致', () => {
         const declared: Record<string, Record<string, number>> = {}
         for (const [id, slot] of Object.entries(schema.sections)) {
           const quota: Record<string, number> = {}
@@ -153,7 +167,7 @@ describe('generic draft schema conformance（通用模板注册表 ↔ 模板 id
           if ('maxRows' in slot && slot.maxRows !== undefined) quota.maxRows = slot.maxRows
           if (Object.keys(quota).length > 0) declared[id] = quota
         }
-        expect(declared).toEqual(template === 'oa-response' ? OA_RESPONSE_SLOT_QUOTAS : {})
+        expect(declared).toEqual(template === 'oa-response' ? OA_RESPONSE_EXPECTED_QUOTAS : {})
       })
 
       it('包装元素（含嵌套 id）全部登记为 staticElements', () => {

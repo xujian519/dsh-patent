@@ -410,7 +410,11 @@ function patternMatches(pattern: string, text: string, synonyms: SynonymMap): bo
   const variants = synonyms.get(pattern.toLowerCase())
   if (variants === undefined) return false
   const lower = text.toLowerCase()
-  return variants.some(variant => lower.includes(variant.toLowerCase()))
+  // 空白变体不参与：`includes('')` 恒为真，会让要素恒命中。
+  return variants.some((variant) => {
+    const needle = variant.toLowerCase()
+    return needle.trim().length > 0 && lower.includes(needle)
+  })
 }
 
 function checkStructuralAnalysis(

@@ -14,10 +14,12 @@
  * 证据条件除字段存在、数组长度与精确值外，还可声明 `matchesDraftTexts`：把交付入参
  * `draft` 经 `filingTextsFromDraft` 投影后的 digest 与前置结果 `evaluated` 里的 digest
  * 比对，证明前置检查读过的文本就是本次交付的文本。`shadow` 模式下不符只观测不拒绝。
+ * 只有 claims-spec 的 SpecDraft 可投影；模板草案在 enforce 下按无法核对拒绝，在
+ * shadow 下按无法核对观测，未传或未通过草案校验时仍由成文工具自己报结构错误。
  * @module @deepseek-ai/dsh-patent-rule/runtime/delivery-gate
  */
 
-import { contentHash, DraftValidationError, validateSpecDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { contentHash, DraftValidationError, validateSpecDraft, validateTemplateDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import { declaredArgsMatch, jsonRecord, type DeclaredArgValue } from './args-match.ts'
 
@@ -39,9 +41,11 @@ export type DeliveryEvidenceRequirement = {
    * 要求该字段（`evaluated` 形态的 `{ digest }` 条目数组）里为每个列出的草案投影
    * 找到 digest 相同的条目：前置检查读过的文本与本次交付的 draft 必须一致。
    * 按 digest 值匹配，不看条目的 `field` 名——`rule_check` 的字段名只有 `text`，
-   * 内容可能是权项文本，字段名不可靠。草案缺失或未通过 validateSpecDraft 时无法
-   * 核对，该条件不生效（成文工具自己会报结构错误）。空数组与未声明同义
-   * （Config 解析给未声明的数组补 `[]`）。
+   * 内容可能是权项文本，字段名不可靠。只有 claims-spec 的 SpecDraft 有可投影的
+   * 规范文本：模板草案在 enforce 下按无法核对拒绝（不能静默放行用错模板的交付），
+   * 在 shadow 下按无法核对观测；草案缺失或未通过 validateSpecDraft 与
+   * validateTemplateDraft 时无法核对，该条件不生效（成文工具自己会报结构错误）。
+   * 空数组与未声明同义（Config 解析给未声明的数组补 `[]`）。
    */
   matchesDraftTexts?: string[]
 }
@@ -65,7 +69,7 @@ export type DeliveryDigestMismatch = {
   actual: string[]
 }
 
-/** 门禁 digest 核对的一次观测：shadow 下的不符，或草案非法导致的无法核对。 */
+/** 门禁 digest 核对的一次观测：shadow 下的不符，或草案不是可投影的 SpecDraft 导致的无法核对。 */
 export type DeliveryDigestObservation =
   | ({ kind: 'mismatch'; tool: string; prerequisite: string; caseKey?: string } & DeliveryDigestMismatch)
   | { kind: 'unverifiable'; tool: string; prerequisite: string; caseKey?: string }
@@ -518,30 +522,51 @@ export function deliveryEvidence(
   return evidence
 }
 
+/** 本次交付 draft 的投影结果：可投影的 SpecDraft、模板草案，或无法投影（缺失/非法）。 */
+type DraftDigestProjection =
+  | { kind: 'spec'; digests: ReadonlyMap<string, DraftTextIdentity> }
+  | { kind: 'template' }
+  | { kind: 'unprojectable' }
+
 /**
- * 本次交付 draft 的投影 digest；无法核对（未传 draft 或未通过 validateSpecDraft）时为 null。
+ * 本次交付 draft 的投影结果。
  *
- * 草案非法不在这里拦：成文工具自己会给出逐条结构错误，门禁把 digest 条件整组跳过，
- * 由调用方按模式决定观测（shadow）还是放行给工具报错（enforce）。
+ * 只有 claims-spec 的 SpecDraft 有规范纯文本投影可供 digest 比对；模板草案没有
+ * 对应投影，单独标成 `template` 供调用方在 enforce 下拒绝、shadow 下观测。草案
+ * 非法不在这里拦：成文工具自己会给出逐条结构错误。
  */
-function projectDraftDigests(args: unknown): ReadonlyMap<string, DraftTextIdentity> | null {
+function projectDraftDigests(args: unknown): DraftDigestProjection {
   const record = jsonRecord(args)
-  if (record === null || record.draft === undefined) return null
+  if (record === null || record.draft === undefined) return { kind: 'unprojectable' }
   let draft: SpecDraft
   try {
     draft = validateSpecDraft(record.draft)
   } catch (error) {
-    if (error instanceof DraftValidationError) return null
-    throw error
+    if (!(error instanceof DraftValidationError)) throw error
+    return templateOrUnprojectable(record.draft)
   }
   const texts = filingTextsFromDraft(draft)
   const identity = (value: string): DraftTextIdentity => ({ digest: contentHash(value), chars: value.length })
-  return new Map<string, DraftTextIdentity>([
-    ['text', identity(texts.text)],
-    ['claims', identity(texts.claims)],
-    ['abstract', identity(texts.abstract)],
-    ['title', identity(texts.title)],
-  ])
+  return {
+    kind: 'spec',
+    digests: new Map<string, DraftTextIdentity>([
+      ['text', identity(texts.text)],
+      ['claims', identity(texts.claims)],
+      ['abstract', identity(texts.abstract)],
+      ['title', identity(texts.title)],
+    ]),
+  }
+}
+
+/** 未通过 SpecDraft 校验的 draft 是否至少是结构合法的模板草案。 */
+function templateOrUnprojectable(value: unknown): DraftDigestProjection {
+  try {
+    validateTemplateDraft(value)
+    return { kind: 'template' }
+  } catch (error) {
+    if (!(error instanceof DraftValidationError)) throw error
+    return { kind: 'unprojectable' }
+  }
 }
 
 /**
@@ -566,8 +591,8 @@ export function deliveryGateMissing(
   const caseKey = caseKeyOfArguments(args)
   const mode = digestOptions?.mode ?? 'enforce'
   // 投影一次调用只算一次：多条门禁条目命中同一交付工具时共用。
-  let projected: ReadonlyMap<string, DraftTextIdentity> | null | undefined
-  const draftDigests = (): ReadonlyMap<string, DraftTextIdentity> | null => {
+  let projected: DraftDigestProjection | undefined
+  const draftProjection = (): DraftDigestProjection => {
     if (projected === undefined) projected = projectDraftDigests(args)
     return projected
   }
@@ -590,8 +615,12 @@ export function deliveryGateMissing(
       // Config 解析给未声明的 matchesDraftTexts 补 []（schemastery 的数组缺省），
       // 空数组与未声明同义：不做 digest 核对，也不算「无法核对」。
       const expectsDigests = requirements.some(requirement => (requirement.matchesDraftTexts?.length ?? 0) > 0)
-      const expected = expectsDigests ? draftDigests() : null
-      if (expectsDigests && expected === null && mode === 'shadow') {
+      const projection = expectsDigests ? draftProjection() : null
+      if (projection?.kind === 'template' && mode === 'enforce') {
+        missing.set(required, `${required}（本次 draft 是模板草案，matchesDraftTexts 内容绑定只支持 claims-spec 的 SpecDraft，无法核对 ${required} 读过的文本与本次交付一致）`)
+        continue
+      }
+      if (expectsDigests && projection?.kind !== 'spec' && mode === 'shadow') {
         digestOptions?.onObservation?.({
           kind: 'unverifiable',
           tool,
@@ -599,6 +628,7 @@ export function deliveryGateMissing(
           ...(caseKey !== undefined ? { caseKey } : {}),
         })
       }
+      const expected = projection?.kind === 'spec' ? projection.digests : null
       const failure = ledger.evidenceFailure(agent, required, caseKey, requirements, {
         ...(expected !== null ? { expected } : {}),
         mode,
@@ -638,7 +668,7 @@ export function renderDeliveryGateDenial(tool: string, missing: readonly string[
 export function renderDeliveryDigestObservation(observation: DeliveryDigestObservation): string {
   const scope = observation.caseKey === undefined ? '' : `（案卷 ${observation.caseKey}）`
   if (observation.kind === 'unverifiable') {
-    return `交付前置门禁 digest 观测${scope}：${observation.tool} 的草案未通过结构校验，${observation.prerequisite} 的文本一致性无法核对，按无法核对放行`
+    return `交付前置门禁 digest 观测${scope}：${observation.tool} 的草案不是可投影的 claims-spec SpecDraft（未通过结构校验或为模板草案），${observation.prerequisite} 的文本一致性无法核对，按无法核对放行`
   }
   const expected = Object.entries(observation.expected).map(([name, digest]) => `${name}=${digest}`).join('，')
   return [

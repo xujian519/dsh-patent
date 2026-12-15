@@ -21,7 +21,7 @@ import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core'
 /** 适用工具名（与 evaluate_evidence 工具注册名一致）。 */
 export const EVIDENCE_COMPLIANCE_TOOL = 'evaluate_evidence'
 
-/** YAML 条件名 → guard 输入字段名（EVI-011 契约映射；未知条件名索引为 undefined）。 */
+/** YAML 条件名 → guard 输入字段名（EVI-011 映射）；未映射的条件名在派生时显式报错。 */
 const EVI_011_CONDITION_FIELDS: Record<string, string | undefined> = {
   evidence_notarized: 'notarized',
   evidence_legalized: 'legalized',
@@ -33,21 +33,37 @@ const EVI_011_CONDITION_FIELDS: Record<string, string | undefined> = {
  * 硬编码集合，保证合规 guard 在无规则资产环境下仍可 fail-closed。
  * @param ruleDirs - evidence-rules.yaml 资产目录候选（含专利平铺资产目录）。
  * @returns 强制声明的输入字段集合。
+ * @throws Error 当 EVI-011 声明了映射表外的条件名，避免 guard 静默漏掉约束。
  */
 export function evi011GuardConditionFields(ruleDirs: readonly string[] = []): ReadonlySet<string> {
   const rule = loadEvidenceRulesEngine(ruleDirs)
     .engine.getRules()
     .find(r => r.ruleId === 'EVI-011')
-  const derived: string[] = []
+  const derived = new Set<string>()
+  const unknown: string[] = []
   for (const condition of rule?.check?.conditions ?? []) {
     const field = EVI_011_CONDITION_FIELDS[condition]
-    if (field !== undefined) derived.push(field)
+    if (field === undefined) unknown.push(condition)
+    else derived.add(field)
   }
-  return new Set(derived.length > 0 ? derived : ['notarized', 'legalized', 'translated'])
+  if (unknown.length > 0) {
+    throw /* plain-error: unmapped EVI-011 condition fails guard setup. */ new Error(
+      `EVI-011 规则声明了 Guard 未映射的条件：${unknown.join('、')}；`
+      + `请补充 evidenceComplianceGuards 的条件映射（当前支持：${Object.keys(EVI_011_CONDITION_FIELDS).join('、')}）`,
+    )
+  }
+  return derived.size > 0 ? derived : new Set(['notarized', 'legalized', 'translated'])
 }
 
 /** 域外证据类型（需公证 + 认证）。 */
 const OVERSEAS_EVIDENCE_TYPES = new Set(['overseas'])
+
+/** 域外证据 guard 强制的字段与拒绝文案标签。 */
+const OVERSEAS_FIELDS = ['notarized', 'legalized'] as const
+const OVERSEAS_FIELD_LABELS: Record<(typeof OVERSEAS_FIELDS)[number], string> = {
+  notarized: '已公证（notarized）',
+  legalized: '已认证（legalized）',
+}
 
 /** 外文证据类型（需附中文译本）。域外（overseas）是来源地分类而非语言分类——
  * 中文原件不要求译本，误拒会阻断合法证据；语言属性由 foreign_language 或
@@ -100,13 +116,14 @@ export function createOverseasNotarizationGuard(conditions: ReadonlySet<string>)
     const evidence = readEvidenceInput(execution.arguments)
     const evidenceType = evidence?.evidenceType
     if (typeof evidenceType !== 'string' || !OVERSEAS_EVIDENCE_TYPES.has(evidenceType)) return undefined
-    const missing = ['notarized', 'legalized'].filter(
+    const missing = OVERSEAS_FIELDS.filter(
       field => conditions.has(field) && !isTrue((evidence as Record<string, unknown>)[field]),
     )
     if (missing.length > 0) {
+      const required = missing.map(field => OVERSEAS_FIELD_LABELS[field]).join('、')
       return formatDenial(
         'EVI-011-notarization',
-        `域外证据（evidenceType=${evidenceType}）必须声明已公证（notarized）且已认证（legalized），否则无法采信。`,
+        `域外证据（evidenceType=${evidenceType}）必须声明${required}，否则无法采信。`,
       )
     }
     return undefined

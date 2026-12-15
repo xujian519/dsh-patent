@@ -358,14 +358,17 @@ describe('rule pack', () => {
     expect(badDomain.some(i => i.field === 'domain')).toBe(true)
   })
 
-  it('loadRulePack warns on a missing builtin pack, a broken manifest, and a missing builtin domain', () => {
+  it('loadRulePack fails when the base pack is missing or has no loadable rule file', () => {
     const root = mkdtempSync(join(tmpdir(), 'sati-rule-pack-missing-base-'))
     const manifestPath = join(root, 'rules.yaml')
 
     writeFileSync(manifestPath, 'base: definitely-missing-pack\n', 'utf8')
-    const missingBase = loadRulePack({ manifestPath })
-    expect(missingBase.warnings.some(w => w.includes('规则包 base 未找到'))).toBe(true)
-    expect(missingBase.ruleSet.rules.length).toBe(0)
+    expect(() => loadRulePack({ manifestPath })).toThrow('规则包 base 未找到')
+
+    const emptyBase = join(root, 'empty-base')
+    mkdirSync(emptyBase)
+    writeFileSync(manifestPath, `base: ${emptyBase}\n`, 'utf8')
+    expect(() => loadRulePack({ manifestPath })).toThrow('规则包 base 无可加载规则文件')
 
     writeFileSync(manifestPath, 'base: [unclosed\n', 'utf8')
     expect(() => loadRulePack({ manifestPath })).toThrow('规则包清单加载失败')

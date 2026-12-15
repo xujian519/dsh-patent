@@ -201,6 +201,30 @@ describe('citator branches', () => {
     expect(result.entry).toBeUndefined()
   })
 
+  it('fails closed on an indexed section when versions exist but none matches supersededBy', () => {
+    const index = new Map<LawName, LawBaseline>([
+      ['专利审查指南', guideline({
+        staleSections: [],
+        supersededBy: '2027 年修订版',
+        sections: [{
+          path: '第一部分第一章4.2', topics: ['发明'], text: '旧版正文',
+          sourceDoc: '审查指南 2023', verifiedOn: '2023-01-01',
+        }],
+        versions: [{
+          revision: '2026 年修订版',
+          sections: [{
+            path: '第二部分第九章1.1', topics: ['其他'], text: '其他正文',
+            sourceDoc: '审查指南 2026', verifiedOn: '2026-01-01',
+          }],
+        }],
+      })],
+    ])
+    const result = queryValidity({ provision: '审查指南第一部分第一章4.2' }, index)
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('节修订记录')
+    expect(result.entry).toBeDefined()
+  })
+
   it('reports an indexed guideline section that is not transcribed', () => {
     const result = queryValidity({ provision: '审查指南第五部分第七章2.1' }, testBaselines())
     expect(result.state).toBe('unverified')

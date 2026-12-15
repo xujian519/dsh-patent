@@ -43,7 +43,7 @@ describe('statutory deadline set', () => {
       dueDate: '2021-01-15',
       rawDueDate: '2021-01-15',
       status: 'overdue',
-      legalBasis: '专利法第29条第1款',
+      legalBasis: '专利法第29条第1款、第2款',
     })
     expect(find(invention, 'priority-restoration')).toMatchObject({
       dueDate: '2021-03-15',
@@ -303,7 +303,10 @@ describe('statutory deadline set', () => {
       claimsPriority: false,
       today: date('2026-09-20'),
     }
-    expect(find(query, 'priority-window')).toMatchObject({ dueDate: '2024-09-10' })
+    expect(find(query, 'priority-window')).toMatchObject({
+      dueDate: '2024-09-10',
+      legalBasis: '专利法第29条第1款、第2款',
+    })
     expect(find(query, 'patent-term')).toMatchObject({ dueDate: '2039-03-10' })
     expect(find(query, 'voluntary-amendment-utility-design')).toMatchObject({ dueDate: '2024-05-10' })
     expect(find(query, 'substantive-exam-request')).toBeUndefined()
@@ -316,6 +319,10 @@ describe('statutory deadline set', () => {
       claimsPriority: false,
       today: date('2026-09-20'),
     }
+    expect(find(utility, 'priority-window')).toMatchObject({
+      dueDate: '2025-01-10',
+      legalBasis: '专利法第29条第1款、第2款',
+    })
     expect(find(utility, 'patent-term')).toMatchObject({
       rawDueDate: '2034-01-10',
       legalBasis: '专利法第42条第1款',

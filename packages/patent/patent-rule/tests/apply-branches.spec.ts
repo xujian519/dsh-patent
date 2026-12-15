@@ -1,14 +1,17 @@
 /** Rule-loading branches of the plugin entry: no manifest, extra domains, and a manifest override. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as PatentRule from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -93,6 +96,62 @@ describe('patent-rule apply rule loading', () => {
     await expect(mount({
       manifestPath: join(tempDir(), 'missing.yaml'),
     })).rejects.toThrow('显式配置的清单必须可读')
+  })
+
+  it('applies activation-overrides.yaml on the manifest path too', async () => {
+    const root = tempDir()
+    const baseDir = join(root, 'base-pack')
+    mkdirSync(baseDir)
+    writeFileSync(join(baseDir, 'rules.yaml'), [
+      'version: "1.0"',
+      'rules:',
+      '  - id: ACT-TEST-1',
+      '    name: 激活覆盖测试',
+      '    severity: minor',
+      '    action: warn',
+      '    check:',
+      '      type: keyword_blocklist',
+      '      keywords: ["OVERWORD"]',
+    ].join('\n'))
+    const manifestPath = join(root, 'rules.yaml')
+    writeFileSync(manifestPath, `base: ${baseDir}\n`)
+
+    const tool = defineContentToolFixture({
+      name: 'rule_check',
+      description: 'rule_check',
+      parameters: {},
+      async execute(): Promise<ContentBlock[]> { return [{ type: 'text', text: '包含 OVERWORD 的产出' }] },
+    })
+    const run = async (rulesDir?: string): Promise<Awaited<ReturnType<typeof executeToolFixture>>> => {
+      const ctx = await mount({
+        manifestPath,
+        gateToolNames: ['rule_check'],
+        ...(rulesDir !== undefined ? { rulesDir } : {}),
+      })
+      ctx.tools.register(tool)
+      return executeToolFixture(ctx, {
+        name: 'rule_check',
+        callId: ToolCallId('activation-override'),
+        arguments: {},
+        signal: new AbortController().signal,
+      })
+    }
+
+    // 无补丁时规则为 warn：输出门禁不拦截。
+    const withoutOverride = await run()
+    expect(withoutOverride.isError).toBe(false)
+
+    const rulesDir = tempDir()
+    mkdirSync(join(rulesDir, 'patent'))
+    writeFileSync(join(rulesDir, 'patent', 'activation-overrides.yaml'), [
+      'version: 1',
+      'overrides:',
+      '  ACT-TEST-1:',
+      '    action: block',
+    ].join('\n'))
+    const withOverride = await run(rulesDir)
+    expect(withOverride.isError).toBe(true)
+    expect(withOverride.error?.message).toMatch(/专利输出门禁拦截/)
   })
 })
 

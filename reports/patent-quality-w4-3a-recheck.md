@@ -42,5 +42,5 @@
 
 - `pnpm run typecheck`：通过（5 gates，0 failed）。
 - 受影响测试：`packages/patent/patent-workflow` 全包、`packages/patent/patent-teams/tests`、`packages/patent/patent-core/tests/{pfe-consistency,misc-workflow-manifest,text-utils}.spec.ts`、`packages/patent/patent-tools/tests/{patent-flexible-plan,patent-worker-validate,patent-plan-task}.spec.ts` 全部通过；改动源码文件（`patent-workflow/src/**`、`signal.ts`、`patent-flexible-plan.ts`）覆盖率 100%（statements/branches/functions/lines）。
-- 快照：`pnpm vitest run --config vitest.snapshot.config.ts -t 'replays patent-oa-response'` 通过（`tool-schemas.expected.json` 已同步 `consumes`）。
+- 快照：`pnpm vitest run --config vitest.snapshot.config.ts -t 'replays patent-oa-response'` 通过（`tool-schemas.expected.json` 已同步 `consumes`）；`patent-disclosure-quality` 刷新 `revisions[].after` 快照（每条留痕取自身回退目标摘要）并回退 `durationMs` 噪声，回放通过。
 - 门禁：`pnpm run lint`（含 contracts-ready）、`pnpm run duplication`（0 clones）、`pnpm run test:docs`（31/31）、`pnpm run verify-tool-catalog`、`pnpm run verify-config-catalog` 通过；`verify-translation-pairing --write` 已重录 `patent-workflow/README` 与 Agent Note 配对。

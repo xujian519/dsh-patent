@@ -8,7 +8,7 @@ import {
   Strikethrough,
 } from 'lucide-react'
 import clsx from 'clsx'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { MenuSurface, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './locales.ts'
 import css from './RichMarkdown.module.css'
@@ -201,7 +201,7 @@ export function Toolbar({ editor, t, saving, onToggleLink, onImagePick, onSave }
           <MoreHorizontal size={14} />
         </button>
         {moreOpen ? (
-          <div className={css.toolbarMenu} role="menu" aria-label={t('toolbar.more')}>
+          <MenuSurface className={css.toolbarMenu} role="menu" aria-label={t('toolbar.more')}>
             {overflow('h4', t('toolbar.h4'), <Heading4 size={14} />, () => { run(chain => chain.toggleHeading({ level: 4 })) })}
             {overflow('h5', t('toolbar.h5'), <Heading5 size={14} />, () => { run(chain => chain.toggleHeading({ level: 5 })) })}
             {overflow('code', t('toolbar.codeBlock'), <Code size={14} />, () => { run(chain => chain.toggleCodeBlock()) })}
@@ -209,7 +209,7 @@ export function Toolbar({ editor, t, saving, onToggleLink, onImagePick, onSave }
               run(chain => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))
             })}
             {overflow('divider', t('toolbar.divider'), <Minus size={14} />, () => { run(chain => chain.setHorizontalRule()) })}
-          </div>
+          </MenuSurface>
         ) : null}
       </span>
       <span className={css.toolbarSpacer} />

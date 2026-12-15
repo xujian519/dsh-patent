@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import type { Editor } from '@tiptap/react'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import clsx from 'clsx'
 import type {} from './locales.ts'
@@ -91,7 +92,7 @@ export function SlashMenu({ commands, selectedIndex, state, t, onSelect, onHover
   }
   let previousGroup: SlashCommand['group'] | null = null
   return (
-    <div
+    <MenuSurface
       className={css.slashMenu}
       role="listbox"
       aria-label={t('slash.filterPlaceholder')}
@@ -121,6 +122,6 @@ export function SlashMenu({ commands, selectedIndex, state, t, onSelect, onHover
           </div>
         )
       })}
-    </div>
+    </MenuSurface>
   )
 }

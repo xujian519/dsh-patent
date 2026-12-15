@@ -77,6 +77,11 @@ export interface Config {
    */
   mailboxDeliveryLeaseMs: number
   /**
+   * Maximum accepted task output length in characters (default `100000`).
+   * Oversized outputs are refused before reaching the quality gate or state file.
+   */
+  maxTaskOutputChars: number
+  /**
    * Ask the deployment's approval answerers for a decision on the team plan before
    * `patent_teams_create` creates the team (deployment choice; default `false`). A
    * deployment that turns it on without an answerer refuses the create instead of
@@ -100,6 +105,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   qualityGate: z.boolean().default(false),
   passThreshold: z.number().min(0.01).max(1).default(0.7),
   mailboxDeliveryLeaseMs: z.natural().min(1).default(DEFAULT_MAILBOX_DELIVERY_LEASE_MS),
+  maxTaskOutputChars: z.natural().min(1).default(100_000),
   approveCreation: z.boolean().default(false),
   approveClosure: z.boolean().default(false),
 })
@@ -128,6 +134,9 @@ export function apply(ctx: Context, config: Config): void {
     qualityGate: config.qualityGate,
     passThreshold: config.passThreshold,
     mailboxDeliveryLeaseMs: config.mailboxDeliveryLeaseMs,
+    maxTaskOutputChars: config.maxTaskOutputChars,
+    approveCreation: config.approveCreation,
+    approveClosure: config.approveClosure,
   }
 
   // Provider registration is a sibling plugin's effect (`subagent-spawn` /
@@ -154,8 +163,5 @@ export function apply(ctx: Context, config: Config): void {
     text: usageSectionText(toolNames),
   })
 
-  registerPatentTeamsTools(ctx, {
-    approveCreation: config.approveCreation,
-    approveClosure: config.approveClosure,
-  })
+  registerPatentTeamsTools(ctx)
 }

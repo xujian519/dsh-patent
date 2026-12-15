@@ -67,6 +67,8 @@ export interface TaskOpsHost {
   readonly qualityGate: boolean
   /** Comprehensive-eval score below which the gate reports the composite score as advisory. */
   readonly passThreshold: number
+  /** Maximum accepted task output length in characters. */
+  readonly maxTaskOutputChars: number
 }
 
 /**
@@ -676,7 +678,15 @@ export async function updateTask(
       // 事件里，gateRejections 仍记录返工次数。
       if (args.status === 'completed') delete task.gateFeedback
     }
-    if (args.output !== undefined) task.output = args.output
+    if (args.output !== undefined) {
+      if (args.output.length > host.maxTaskOutputChars) {
+        throw new PatentTeamsError(
+          'OUTPUT_TOO_LARGE',
+          `patent_teams_update_task: output is ${args.output.length} characters, exceeding the ${host.maxTaskOutputChars}-character limit; shorten the result or split the work`,
+        )
+      }
+      task.output = args.output
+    }
     let validated: TaskContractValidation | undefined
     if (task.status === 'completed' && task.worker !== undefined && task.output !== undefined) {
       validated = validateTaskContract(task.worker, task.output, task.contractFields)

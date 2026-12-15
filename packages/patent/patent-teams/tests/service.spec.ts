@@ -5,6 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,9 +16,11 @@ import { PatentTeamsService, callingAgent } from '../src/service.ts'
 import {
   appendMailbox,
   createMessage,
+  readMailbox,
   readUnreadMailbox,
 } from '../src/mailbox.ts'
 import {
+  createTeamDir,
   readArchivedTeam,
   readTeam,
   writeTeam,
@@ -76,6 +79,9 @@ async function makeService(options: {
   qualityGate?: boolean
   passThreshold?: number
   mailboxDeliveryLeaseMs?: number
+  maxTaskOutputChars?: number
+  approveCreation?: boolean
+  approveClosure?: boolean
 } = {}): Promise<Harness> {
   const ctx = new Context()
   const stateDir = '.patent-teams'
@@ -116,6 +122,9 @@ async function makeService(options: {
     qualityGate: options.qualityGate ?? false,
     passThreshold: options.passThreshold ?? 0.7,
     mailboxDeliveryLeaseMs: options.mailboxDeliveryLeaseMs ?? 60_000,
+    ...options.maxTaskOutputChars === undefined ? {} : { maxTaskOutputChars: options.maxTaskOutputChars },
+    ...options.approveCreation === undefined ? {} : { approveCreation: options.approveCreation },
+    ...options.approveClosure === undefined ? {} : { approveClosure: options.approveClosure },
   })
   return {
     ctx,
@@ -1012,7 +1021,7 @@ describe('updateTask', () => {
 })
 
 describe('sendMessage', () => {
-  it('delivers a member report to the live captain and acknowledges it', async () => {
+  it('delivers a member report to the live captain and keeps it unread until status', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     const steered: unknown[] = []
@@ -1030,7 +1039,9 @@ describe('sendMessage', () => {
       senderSessionId: 'member-1',
     })
     const unread = await readUnreadMailbox(join(h.workspace, h.stateDir), 'alpha', 'captain')
-    expect(unread).toHaveLength(0)
+    expect(unread).toHaveLength(1)
+    expect(unread[0]?.deliveredAt).toBeGreaterThan(0)
+    expect(unread[0]?.readAt).toBeUndefined()
   })
 
   it('falls back to the durable mailbox when live delivery is unavailable', async () => {
@@ -1055,7 +1066,7 @@ describe('sendMessage', () => {
     expect(result.delivered).toBe('mailbox')
   })
 
-  it('wakes a member recipient through the captain and acknowledges on acceptance', async () => {
+  it('wakes a member recipient through the captain and keeps the message unread on acceptance', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     h.agents.set('captain-1', captain)
@@ -1065,7 +1076,9 @@ describe('sendMessage', () => {
     expect(result.delivered).toBe('wake')
     expect(h.sendMessage).toHaveBeenCalled()
     const unread = await readUnreadMailbox(join(h.workspace, h.stateDir), 'alpha', 'alice')
-    expect(unread).toHaveLength(0)
+    expect(unread).toHaveLength(1)
+    expect(unread[0]?.deliveredAt).toBeGreaterThan(0)
+    expect(unread[0]?.readAt).toBeUndefined()
   })
 
   it('keeps the mailbox when waking the member is rejected', async () => {
@@ -1529,7 +1542,7 @@ describe('authorization and edge branches', () => {
     expect(member.model).toBe('model-x')
   })
 
-  it('rejects with a cancelled signal before waiting for the member', async () => {
+  it('returns the durable removal when the caller signal is already aborted', async () => {
     const h = await makeService()
     const captain = fakeAgent('captain-1', h.workspace)
     await createTeam(h, captain)
@@ -1537,9 +1550,13 @@ describe('authorization and edge branches', () => {
     await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
     await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
     h.agents.set('member-1', fakeAgent('member-1', h.workspace))
+    const warn = vi.spyOn(h.ctx.logger, 'warn')
     const signal = AbortSignal.abort(new Error('cancelled'))
     await expect(h.ctx.patentTeams.removeMember(captain, 'alice', signal))
-      .rejects.toThrow('cancelled')
+      .resolves.toMatchObject({ member_name: 'alice', status: 'removed', requeued_tasks: ['t1'] })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('did not quiesce cleanly after removal'))
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(team?.members[0]?.status).toBe('removed')
   })
 
   it.each([
@@ -2073,5 +2090,254 @@ describe('wait', () => {
     await addMember(h, captain, 'alice')
     await expect(h.ctx.patentTeams.wait(fakeAgent('member-1', h.workspace), 10_000, new AbortController().signal))
       .rejects.toThrow()
+  })
+})
+
+describe('W4-3b review findings', () => {
+  it('does not kick or wake a member when reading status', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, { status: 'running' }))
+    await h.ctx.patentTeams.createTask(captain, { subject: 'waiting', assignee: 'alice' })
+    const team = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    team!.members[0]!.status = 'idle'
+    await writeTeam(join(h.workspace, h.stateDir), team!)
+    h.sendMessage.mockClear()
+    const status = await h.ctx.patentTeams.status(captain)
+    expect(status.tasks[0]?.status).toBe('pending')
+    expect(h.sendMessage).not.toHaveBeenCalled()
+    expect((await readTeam(join(h.workspace, h.stateDir), 'alpha'))?.members[0]?.status).toBe('idle')
+  })
+
+  it('keeps a delivered-but-unread message visible until the recipient reads status', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    h.agents.set('captain-1', captain)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.sendMessage(captain, { to: 'alice', content: 'start' }, new AbortController().signal)
+    const root = join(h.workspace, h.stateDir)
+    const unread = await readUnreadMailbox(root, 'alpha', 'alice')
+    expect(unread).toHaveLength(1)
+    expect(unread[0]?.deliveredAt).toBeGreaterThan(0)
+    const alice = fakeAgent('member-1', h.workspace)
+    const status = await h.ctx.patentTeams.status(alice)
+    expect(status.member_inboxes.alice?.messages?.[0]?.content).toBe('start')
+    const after = await readMailbox(root, 'alpha', 'alice')
+    expect(after[0]?.readAt).toBeGreaterThan(0)
+  })
+
+  it('enforces task output bounds before writing state', async () => {
+    const h = await makeService({ maxTaskOutputChars: 8 })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    await expect(h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1',
+      status: 'completed',
+      output: '123456789',
+      attempt_id: claimed.attempt_id!,
+    })).rejects.toMatchObject({ code: 'OUTPUT_TOO_LARGE' })
+    const stored = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(stored?.tasks[0]?.output).toBeUndefined()
+    expect(stored?.tasks[0]?.status).toBe('claimed')
+  })
+
+  it('truncates task output in the status payload consistently with renders', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await h.ctx.patentTeams.createTask(captain, { subject: 'done' })
+    const taken = await h.ctx.patentTeams.reassignTask(captain, { task_id: 't1', assignee: 'captain' }, new AbortController().signal)
+    await h.ctx.patentTeams.updateTask(captain, {
+      task_id: 't1',
+      status: 'completed',
+      output: 'x'.repeat(400),
+      attempt_id: taken.attempt_id!,
+    })
+    const status = await h.ctx.patentTeams.status(captain)
+    expect(status.tasks[0]?.output).toBe('x'.repeat(300))
+    expect(status.tasks[0]?.output?.length).toBe(300)
+  })
+
+  it('logs a quiescence failure after removal without failing the committed removal', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, {
+      whenIdle: () => Promise.reject(new Error('never idle')),
+    }))
+    const warn = vi.spyOn(h.ctx.logger, 'warn')
+    await expect(h.ctx.patentTeams.removeMember(captain, 'alice', new AbortController().signal))
+      .resolves.toMatchObject({ member_name: 'alice', status: 'removed' })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('never idle'))
+  })
+
+  it('retires a member added while delete is waiting for the original roster to quiesce', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'work', assignee: 'alice' })
+    const gate = Promise.withResolvers<undefined>()
+    const entered = Promise.withResolvers<undefined>()
+    h.agents.set('member-1', fakeAgent('member-1', h.workspace, {
+      whenIdle: () => {
+        entered.resolve(undefined)
+        return gate.promise
+      },
+    }))
+    const deleting = h.ctx.patentTeams.delete(captain, new AbortController().signal)
+    await entered.promise
+    const added = await h.ctx.patentTeams.addMember(captain, { name: 'bob' }, new AbortController().signal)
+    expect(added.member_id).toBe('member-2')
+    gate.resolve(undefined)
+    await expect(deleting).resolves.toEqual({ deleted: true, team_name: 'Alpha' })
+    const retired = JSON.parse(await readFile(join(h.workspace, h.stateDir, 'retired-members.json'), 'utf8')) as string[]
+    expect(retired).toEqual(expect.arrayContaining(['member-1', 'member-2']))
+    const archived = await readArchivedTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(archived?.members.every(member => member.status === 'removed')).toBe(true)
+  })
+
+  it('allows a captain recorded on two teams to close one by team_id', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    const root = join(h.workspace, h.stateDir)
+    const alpha = await readTeam(root, 'alpha')
+    await createTeamDir(root, { ...alpha!, id: 'beta', name: 'Beta' })
+    const signal = new AbortController().signal
+    await expect(h.ctx.patentTeams.delete(captain, signal)).rejects.toThrow('multiple active teams')
+    await expect(h.ctx.patentTeams.delete(captain, signal, { teamId: 'beta' })).resolves.toEqual({ deleted: true, team_name: 'Beta' })
+    expect(await readArchivedTeam(root, 'beta')).toBeDefined()
+    await expect(h.ctx.patentTeams.delete(captain, signal)).resolves.toEqual({ deleted: true, team_name: 'Alpha' })
+  })
+
+  it('enforces approval gates on direct service create/delete calls', async () => {
+    const h = await makeService({ approveCreation: true, approveClosure: true })
+    const captain = fakeAgent('captain-1', h.workspace)
+    const request = vi.fn(async (_ask: { reason: string }) => 'allowed-once' as const)
+    h.ctx.provide('approval', { request, policyOf: () => 'ask' } as never)
+    const created = await h.ctx.patentTeams.create(captain, 'Alpha', 'goal', {
+      callId: ToolCallId('service-call-1'),
+      signal: AbortSignal.timeout(60_000),
+    })
+    expect(created.team_id).toBe('alpha')
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      toolName: 'patent_teams_create',
+      callId: ToolCallId('service-call-1'),
+    }))
+    expect(request.mock.calls[0]![0].reason).toContain('（目标：goal）')
+    await h.ctx.patentTeams.delete(captain, new AbortController().signal)
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'patent_teams_delete' }))
+  })
+
+  it('fails closed on direct service create without an approval answerer', async () => {
+    const h = await makeService({ approveCreation: true })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await expect(h.ctx.patentTeams.create(captain, 'Alpha')).rejects.toMatchObject({ outcome: 'unavailable' })
+  })
+})
+
+describe('team event emission', () => {
+  it('emits all nine patent-teams session event types from their mutation points', async () => {
+    const h = await makeService({ qualityGate: true })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, {
+      subject: 'evented',
+      assignee: 'alice',
+      worker: 'patent-search-commander',
+    })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    const gated = await h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1',
+      status: 'completed',
+      output: 'too short',
+      attempt_id: claimed.attempt_id!,
+    })
+    expect(gated.gated).toBe(true)
+    await h.ctx.patentTeams.sendMessage(captain, { to: 'alice', content: 'ping' }, new AbortController().signal)
+    await h.ctx.patentTeams.removeMember(captain, 'alice', new AbortController().signal)
+    await h.ctx.patentTeams.delete(captain, new AbortController().signal)
+    const recordedSessions = [captain.session, alice.session]
+
+    const h2 = await makeService()
+    const captain2 = fakeAgent('captain-2', h2.workspace)
+    await createTeam(h2, captain2)
+    await addMember(h2, captain2, 'bob')
+    await h2.ctx.patentTeams.createTask(captain2, {
+      subject: 'validated',
+      assignee: 'bob',
+      worker: 'patent-search-commander',
+    })
+    const claim2 = await h2.ctx.patentTeams.claimTask(captain2, { task_id: 't1', assignee: 'bob' })
+    const bob = fakeAgent('member-1', h2.workspace)
+    await h2.ctx.patentTeams.updateTask(bob, {
+      task_id: 't1',
+      status: 'completed',
+      output: '检索式：A；对比文件：D1；公开日：2024-01-01；命名族清单：X；正交维度：IPC A47J',
+      attempt_id: claim2.attempt_id!,
+    })
+
+    const events = [...recordedSessions, captain2.session, bob.session]
+      .flatMap(session => session.snapshotEvents())
+    const emitted = new Set(events.map(event => event.type))
+    for (const type of [
+      'patent-teams/team-created',
+      'patent-teams/member-added',
+      'patent-teams/member-removed',
+      'patent-teams/task-created',
+      'patent-teams/task-updated',
+      'patent-teams/task-validated',
+      'patent-teams/task-gated',
+      'patent-teams/message-sent',
+      'patent-teams/team-deleted',
+    ]) {
+      expect(emitted).toContain(type)
+    }
+    const gatedEvent = events.find(event => event.type === 'patent-teams/task-gated')
+    expect(gatedEvent?.data).toMatchObject({ taskId: 't1', status: 'in_progress' })
+    const validatedEvent = events.find(event => event.type === 'patent-teams/task-validated')
+    expect(validatedEvent?.data).toMatchObject({ taskId: 't1', worker: 'patent-search-commander' })
+  })
+})
+
+describe('delete recovery and warning paths', () => {
+  it('rejects close-by-team-id for a team led by another captain', async () => {
+    const h = await makeService()
+    const owner = fakeAgent('captain-1', h.workspace)
+    const stranger = fakeAgent('captain-2', h.workspace)
+    await createTeam(h, owner)
+    await expect(h.ctx.patentTeams.delete(stranger, new AbortController().signal, { teamId: 'alpha' }))
+      .rejects.toThrow('only the captain of team "Alpha"')
+  })
+
+  it('rejects close-by-team-id for an unknown team', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await expect(h.ctx.patentTeams.delete(captain, new AbortController().signal, { teamId: 'ghost' }))
+      .rejects.toThrow('team "ghost" is no longer active')
+  })
+
+  it('warns and still archives when the retired index cannot be written', async () => {
+    const h = await makeService()
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(h.workspace, h.stateDir, 'retired-members.json'), { recursive: true })
+    const warn = vi.spyOn(h.ctx.logger, 'warn')
+    await expect(h.ctx.patentTeams.delete(captain, new AbortController().signal))
+      .resolves.toEqual({ deleted: true, team_name: 'Alpha' })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to retire members before archive'))
   })
 })

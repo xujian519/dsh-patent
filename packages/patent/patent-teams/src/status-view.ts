@@ -5,7 +5,8 @@
  * the service keeps the delegations and this module owns the mailbox paging
  * and task/member shaping. A captain sees a latest-message preview per member
  * and consumes only its own inbox; a member sees whole messages from its own
- * inbox in pages of ten, and only the page it was shown is acknowledged.
+ * inbox in pages of ten, and only the page it was shown is acknowledged. Status
+ * is a read: it never kicks the scheduler or wakes a member.
  * @module dsh-patent-teams/status-view
  */
 
@@ -14,7 +15,6 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { roleContract, workerDeliverables } from '@deepseek-ai/dsh-patent-workflow'
 import { acknowledgeMailbox, readMailboxSnapshot, withMailboxLease } from './mailbox.ts'
 import { memberActivity } from './members.ts'
-import type { TeamScheduler } from './scheduler.ts'
 import { CAPTAIN_KEY, unsatisfiedDependencies } from './state.ts'
 import { taskBase } from './task-view.ts'
 import { freshParticipant, participantTeam } from './team-access.ts'
@@ -28,8 +28,6 @@ interface StatusViewHost {
   readonly ctx: Context
   /** State directory name under the captain's workspace. */
   readonly stateDir: string
-  /** Scheduler that may wake idle members before the snapshot is read. */
-  readonly scheduler: TeamScheduler
   /** Live-delivery lease before a claimed mailbox message is retried. */
   readonly deliveryLeaseMs: number
 }
@@ -68,9 +66,9 @@ function lifecycleWarningsFor(tasks: readonly TeamTask[]): string[] {
 
 /**
  * Build the viewer-scoped team snapshot.
- * @param host - the owning service's context, state directory, and scheduler.
+ * @param host - the owning service's context, state directory, and lease.
  * @param agent - the calling captain or member.
- * @param signal - caller cancellation, forwarded to scheduling and the team lock.
+ * @param signal - caller cancellation, checked before reading and before acknowledgement.
  * @returns the full status payload.
  */
 export async function buildTeamStatus(
@@ -78,10 +76,9 @@ export async function buildTeamStatus(
   agent: Agent,
   signal?: AbortSignal,
 ): Promise<PatentTeamsStatus> {
-  const { workspace, stateRoot, team } = await participantTeam(agent, host.stateDir)
-  if (team.captainSessionId === agent.id) {
-    await host.scheduler.kickTeam(workspace, team.id, agent, signal, team)
-  }
+  signal?.throwIfAborted()
+  const { stateRoot, team } = await participantTeam(agent, host.stateDir)
+  signal?.throwIfAborted()
   const { team: fresh, identity } = await withTeamLock(
     teamLockKey(stateRoot, team.id),
     () => freshParticipant(stateRoot, team.id, agent.id),
@@ -110,7 +107,7 @@ export async function buildTeamStatus(
     attempt: task.attempt ?? 0,
     attempt_id: task.attemptId ?? '',
     reassigning: task.reassigning === true,
-    ...task.output !== undefined ? { output: task.output } : {},
+    ...task.output !== undefined ? { output: task.output.slice(0, 300) } : {},
     ...task.worker !== undefined ? { worker: task.worker } : {},
     ...task.contractFields !== undefined ? { contract_fields: task.contractFields } : {},
     ...task.contractValidation !== undefined
@@ -212,6 +209,7 @@ export async function buildTeamStatus(
     ? visibleCaptainInbox.map(message => message.id)
     : memberAcknowledged
   if (acknowledged.length > 0) {
+    signal?.throwIfAborted()
     await withMailboxLease(
       stateRoot,
       team.id,

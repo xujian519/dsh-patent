@@ -184,8 +184,8 @@ State policy: ${stateDir}/${teamId}/ is read-only diagnostics; mutate team state
 
 function fallbackMailboxPrompt(messages: Awaited<ReturnType<typeof readUnreadMailbox>>): string {
   return [
-    'PatentTeams delivered messages that were persisted while live delivery was unavailable:',
-    ...messages.map(message => `\nFrom ${message.from}:\n${message.content}`),
+    'PatentTeams delivered messages that were persisted while live delivery was unavailable. Each message carries its durable id: if the same id was already handled, treat it as a retry and do not act on it twice.',
+    ...messages.map(message => `\n[message id=${message.id}]\nFrom ${message.from}:\n${message.content}`),
     '\nHandle these messages in this turn. Task assignments still require patent_teams_claim_task and the current attempt_id.',
   ].join('\n')
 }
@@ -209,13 +209,17 @@ async function deliverMailboxFallback(ctx: Context, args: {
   deliveryLeaseMs: number
 }): Promise<boolean> {
   const { stateRoot, teamId, member, captain, signal, deliveryLeaseMs } = args
-  const unread = await readUnreadMailbox(
+  const candidates = (await readUnreadMailbox(
     stateRoot,
     teamId,
     member.name,
     undefined,
     deliveryLeaseMs,
-  )
+  )).filter(message => message.deliveredAt === undefined)
+  const unread: Awaited<ReturnType<typeof readUnreadMailbox>> = []
+  for (const message of candidates) {
+    if (!await memberSessionHasMessage(ctx, member.id, message.id)) unread.push(message)
+  }
   if (unread.length === 0) return false
   // The caller may hold a pre-removal team snapshot. Revalidate membership
   // under the same lock that claims the lease, so a member removed after the
@@ -242,6 +246,15 @@ async function deliverMailboxFallback(ctx: Context, args: {
   )
   await settleMailboxDelivery(stateRoot, teamId, member.name, claimedIds, accepted)
   return true
+}
+
+/** Whether the member's live session already carries the durable message marker. */
+async function memberSessionHasMessage(ctx: Context, memberId: string, messageId: string): Promise<boolean> {
+  const live = ctx.get('agents')?.get(memberId as SessionId)
+  if (live === undefined) return false
+  const marker = `[message id=${messageId}]`
+  const events = await live.session.readEvents()
+  return events.some(event => JSON.stringify(event).includes(marker))
 }
 
 /**

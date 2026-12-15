@@ -197,16 +197,56 @@ describe('installTeamScheduler kickMember', () => {
     expect(team?.members[0]?.status).toBe('working')
   })
 
-  it('delivers mailbox fallback messages and acknowledges accepted deliveries', async () => {
-    const { workspace, stateDir, scheduler } = await makeHarness()
+  it('delivers mailbox fallback messages as delivered but unread', async () => {
+    let delivered = ''
+    const { workspace, stateDir, scheduler } = await makeHarness({
+      sendMessage: async (..._args: unknown[]) => {
+        delivered = JSON.stringify(_args[2])
+        return 'msg'
+      },
+    })
     await createTeamDir(join(workspace, stateDir), makeState())
     const message = createMessage('captain', 'alice', 'please respond')
     await appendMailbox(join(workspace, stateDir), 'team1', 'alice', message)
     await scheduler.kickMember(workspace, 'team1', 'alice', fakeAgent('captain-1', workspace))
-    // The delivery was accepted, so the durable message is acknowledged.
+    // Acceptance records delivery only; an interrupted turn leaves the message
+    // visible in the mailbox until the recipient reads status.
     const mailbox = await readMailbox(join(workspace, stateDir), 'team1', 'alice')
-    expect(mailbox[0]!.readAt).toBeGreaterThan(0)
     expect(mailbox[0]!.deliveredAt).toBeGreaterThan(0)
+    expect(mailbox[0]!.readAt).toBeUndefined()
+    expect(mailbox[0]!.deliveryClaimedAt).toBeUndefined()
+    expect(delivered).toContain(`[message id=${message.id}]`)
+  })
+
+  it('does not redeliver a message already accepted by the live path', async () => {
+    const sendMessage = vi.fn(async () => 'msg')
+    const { workspace, stateDir, scheduler } = await makeHarness({ sendMessage })
+    await createTeamDir(join(workspace, stateDir), makeState())
+    const message = { ...createMessage('captain', 'alice', 'already sent'), deliveredAt: Date.now() }
+    await appendMailbox(join(workspace, stateDir), 'team1', 'alice', message)
+    await scheduler.kickMember(workspace, 'team1', 'alice', fakeAgent('captain-1', workspace))
+    expect(sendMessage).not.toHaveBeenCalled()
+    const mailbox = await readMailbox(join(workspace, stateDir), 'team1', 'alice')
+    expect(mailbox[0]!.deliveredAt).toBe(message.deliveredAt)
+    expect(mailbox[0]!.readAt).toBeUndefined()
+  })
+
+  it('deduplicates a crash-window retry by durable message id in the live session', async () => {
+    const sendMessage = vi.fn(async () => 'msg')
+    const { workspace, stateDir, scheduler, live } = await makeHarness({ sendMessage })
+    await createTeamDir(join(workspace, stateDir), makeState())
+    const message = createMessage('captain', 'alice', 'already delivered')
+    await appendMailbox(join(workspace, stateDir), 'team1', 'alice', message)
+    const member = fakeAgent('member-1', workspace)
+    vi.spyOn(member.session, 'readEvents').mockResolvedValue([
+      { type: 'message/created', data: { text: `[message id=${message.id}]` } },
+    ] as never)
+    live.set('member-1', member)
+    await scheduler.kickMember(workspace, 'team1', 'alice', fakeAgent('captain-1', workspace))
+    expect(sendMessage).not.toHaveBeenCalled()
+    const mailbox = await readMailbox(join(workspace, stateDir), 'team1', 'alice')
+    expect(mailbox[0]!.deliveryClaimedAt).toBeUndefined()
+    expect(mailbox[0]!.readAt).toBeUndefined()
   })
 
   it('releases the lease when mailbox delivery is rejected', async () => {
@@ -482,6 +522,23 @@ describe('installTeamScheduler kickMember', () => {
 })
 
 describe('member status observer', () => {
+  it('rescans membership after untrackMember drops a stale fast-path entry', async () => {
+    const { ctx, workspace, stateDir, scheduler } = await makeHarness()
+    await createTeamDir(join(workspace, stateDir), makeState({
+      members: [{ id: 'member-1', name: 'alice', joinedAt: 1, status: 'idle' }],
+    }))
+    scheduler.trackMember('member-1', 'wrong-team', 'bob')
+    const alice = fakeAgent('member-1', workspace)
+    ctx.emit('agent/status', { agent: alice, status: 'running' })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect((await readTeam(join(workspace, stateDir), 'team1'))?.members[0]?.status).toBe('idle')
+    scheduler.untrackMember('member-1')
+    ctx.emit('agent/status', { agent: alice, status: 'running' })
+    await vi.waitFor(async () => {
+      expect((await readTeam(join(workspace, stateDir), 'team1'))?.members[0]?.status).toBe('working')
+    })
+  })
+
   it('mirrors agent status into the durable member record', async () => {
     const { ctx, workspace, stateDir } = await makeHarness()
     await createTeamDir(join(workspace, stateDir), makeState({

@@ -34,6 +34,7 @@ type PatentTeamsErrorCode =
   | 'INVALID_CONTRACT_FIELDS'
   | 'TEAM_RESERVED_ID'
   | 'TEAM_NAME_ARCHIVED'
+  | 'OUTPUT_TOO_LARGE'
 
 /**
  * A PatentTeams operation failure with a stable machine-readable code.

@@ -269,9 +269,20 @@ export async function removeMember(
   // v8 ignore next -- every persisted member was spawned, so the id is never empty
   if (revoked.member.id !== '') {
     host.scheduler.untrackMember(revoked.member.id)
-    await recordRetiredMemberIds(stateRoot, [revoked.member.id])
+    try {
+      await recordRetiredMemberIds(stateRoot, [revoked.member.id])
+    } catch (error: unknown) {
+      host.ctx.logger.warn(`patent-teams: failed to retire member ${revoked.member.id} after removal: ${String(error)}`)
+    }
     interruptMember(host.ctx, agent, revoked.member.id)
-    await waitForMemberIdle(host.ctx, revoked.member, signal)
+    try {
+      await waitForMemberIdle(host.ctx, revoked.member, signal)
+    } catch (error: unknown) {
+      // The removal is already durable and cannot be undone by a retry; surface
+      // the wait failure as a warning so the caller does not get a misleading
+      // second error ("no active member") on retry.
+      host.ctx.logger.warn(`patent-teams: member ${revoked.member.name} did not quiesce cleanly after removal: ${String(error)}`)
+    }
   }
   await kickAfterPersist(host.ctx, `dispatch after removing member ${revoked.member.name}`, () =>
     host.scheduler.kickTeam(workspace, team.id, agent, signal))

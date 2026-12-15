@@ -326,15 +326,14 @@ describe('team directory persistence', () => {
     }
   })
 
-  it('writeTeam degrades to a direct write when the target blocks the atomic rename', async () => {
+  it('fails the write instead of degrading to a direct write when the atomic rename is blocked', async () => {
     const root = await tmpRoot()
     await createTeamDir(root, makeState())
-    // team.json is now a directory: rename(tmp, team.json) fails and the
-    // direct-write fallback (also into a directory) fails, so the combined
-    // error surfaces as an AggregateError.
+    // team.json is now a directory: rename(tmp, team.json) fails and no
+    // non-atomic overwrite is attempted, so the rename error surfaces.
     await rm(join(root, 'alpha', 'team.json'))
     await mkdir(join(root, 'alpha', 'team.json'))
-    await expect(writeTeam(root, makeState())).rejects.toThrow(AggregateError)
+    await expect(writeTeam(root, makeState())).rejects.toMatchObject({ code: 'EISDIR' })
   })
 })
 
@@ -524,6 +523,18 @@ describe('team lookup', () => {
     await createTeamDir(root, makeState({ captainSessionId: 'c1' }))
     const team = await findTeamByCaptain(root, 'c1')
     expect(team?.id).toBe('alpha')
+    expect(await findTeamByCaptain(root, 'nobody')).toBeUndefined()
+  })
+
+  it('findTeamByCaptain skips a corrupted team directory instead of failing every lookup', async () => {
+    const root = await tmpRoot()
+    await createTeamDir(root, makeState({ id: 'alpha', captainSessionId: 'c1' }))
+    await mkdir(join(root, 'broken'), { recursive: true })
+    await writeFile(join(root, 'broken', 'team.json'), '{not-json')
+    await mkdir(join(root, 'invalid'), { recursive: true })
+    await writeFile(join(root, 'invalid', 'team.json'), JSON.stringify({ id: 'wrong' }))
+    expect((await findTeamByCaptain(root, 'c1'))?.id).toBe('alpha')
+    expect((await findTeamByParticipant(root, 'c1'))?.id).toBe('alpha')
     expect(await findTeamByCaptain(root, 'nobody')).toBeUndefined()
   })
 

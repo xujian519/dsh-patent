@@ -229,9 +229,10 @@ One captain leads one active team at a time; every mutation runs inside the per-
  * @param agent - the calling agent (the new captain).
  * @param name - team name, sanitized into the stable team id.
  * @param description - team purpose / goal.
+ * @param approval - tool call identity and cancellation for the approval gate.
  * @returns the created team's id, name, and state directory.
  */
-async create(agent: Agent, name: string, description?: string): Promise<{ team_id: string team_name: string state_dir: string }>
+async create( agent: Agent, name: string, description?: string, approval?: { callId?: ToolCallId; signal?: AbortSignal }, ): Promise<{ team_id: string team_name: string state_dir: string }>
 
 /**
  * Add a durable continuable member. By default it snapshots the captain's
@@ -328,10 +329,10 @@ async wait(agent: Agent, timeoutMs: number, signal: AbortSignal): Promise<{ time
 /**
  * Team snapshot: members with live activity and tasks with status, assignee,
  * dependencies, and output. Captains also see every team mailbox; members
- * see only their own inbox. Reading as captain acknowledges the captain
- * inbox and schedules idle members.
+ * see only their own inbox. Reading is a snapshot: it acknowledges only the
+ * inbox page it shows and never schedules or wakes a member.
  * @param agent - the calling captain or member.
- * @param signal - caller cancellation, forwarded to scheduling and the team lock.
+ * @param signal - caller cancellation, checked while building the snapshot.
  * @returns the full team status payload.
  */
 async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus>
@@ -340,10 +341,11 @@ async status(agent: Agent, signal?: AbortSignal): Promise<PatentTeamsStatus>
  * End the team: interrupt all members (best effort), archive the team's
  * state directory (team file, tasks, mailboxes) under `archive/`.
  * @param agent - the calling captain.
- * @param signal - caller cancellation, forwarded to quiescence waits.
+ * @param signal - caller cancellation, forwarded to approval and quiescence waits.
+ * @param options - exact tool call identity and optional team id for multi-team resolution.
  * @returns whether the team was archived.
  */
-async delete(agent: Agent, signal: AbortSignal): Promise<{ deleted: boolean; team_name: string }>
+async delete( agent: Agent, signal: AbortSignal, options?: { callId?: ToolCallId; teamId?: string }, ): Promise<{ deleted: boolean; team_name: string }>
 
 /**
  * Read this workspace's archived teams: one team's full record in detail,
@@ -356,7 +358,7 @@ async delete(agent: Agent, signal: AbortSignal): Promise<{ deleted: boolean; tea
 async archive(agent: Agent, teamId?: string): Promise<PatentTeamsArchive>
 ```
 
-Types: [Agent](core.md)
+Types: [Agent](core.md) · [ToolCallId](core.md)
 
 Source: [`packages/patent/patent-teams/src/service.ts`](../../packages/patent/patent-teams/src/service.ts)
 

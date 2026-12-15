@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### runWorkflow(manifest, ctx, executor?, options?, agent?)
 
-经移植的执行器运行工作流 manifest，并在传入 agent 时把 `patent/workflow-run` 事件写入 `agent.session`。阶段声明 atom 或回退到 `executor`；阶段在 `consumes` 中列出上游阶段 id 时，这些阶段的产出会交给 executor（manifest 与图两条路径都把每个已执行阶段的产出存在该阶段 id 下），原子阶段则直接读共享 state；审批门 `InterruptStageError` 暂停运行并返回 `interrupted` 而非失败，宿主以 `options.approvalGrants` 续接。中断结果携带 `recovery` 恢复点，记录下一阶段索引、管线状态、回退次数、待处理修订与初始材料摘要。把该结果作为 `options.resumeFrom` 传入会恢复已完成阶段的产出并从该索引继续；本次调用上下文不会覆盖已完成阶段的产出，即使阶段 id 与 `input` 这类材料键同名；材料摘要保持首次运行的记录，续跑因此能区分本次材料与初始材料。恢复点缺失或不一致、manifest 或案件类型不同都会在执行下一阶段前失败。不传 `resumeFrom` 时，审批授权仍保持整次重跑行为。审批门不会进入并行窗口，宿主一次只取一个人工决策；`options.approvalGrants` 只接受本 manifest 的审批门阶段 id，其它 id 在执行前被拒绝。审批门 handler 自行取得决策时返回 `APPROVAL_GRANTED_KEY`，执行器按预批准门同样消费该标记、写入相同的 `APPROVED` 占位，且绝不把标记并入共享 state，因此现场放行无需重跑。审批门阶段的 `params.review_keys` 指定现场询问用户时引用的状态键，询问文本只带这些产出的限长摘要；暂停路径仍在运行结果里给出完整阶段产出。取消是类型化的：阶段边界前已中止的信号以 `WorkflowError` 拒绝运行；阶段执行中到达 handler 或 executor 的中止以 `StageCancelledError` 拒绝；executor 会收到该阶段的取消信号，两条路径都不重试、不写降级阶段输出。运行终态包含证据来源时，结果同时携带 `evidenceLedger`，并追加 `patent/evidence-ledger` 事件，按来源逐条给出收据；执行了 `legal-gaps` 阶段的运行还会追加 `patent/legal-gaps` 事件，携带该阶段的报告。回退可由阶段输出文本（`whenOutputMatches`）或阶段经 `_revision_signals` 返回的结构化 `RetrySignal` 触发；`retry.routes` 把 `RetrySignal.gapId` 映射到各自的回退目标，未命中的信号回落到 `retry.rewindTo`。一次评估请求多个目标时，执行器以最早的目标作为重跑起点，较晚的目标随其下游阶段一并重做，每条信号各自记录自己的 `rewindTo`；每次回退向运行结果的 `revisions` 追加一条 `RevisionRecord`（缺口编号、回退目标、前后产出摘要、原因、结果），上限 64 条，超出时以 `revisionsTruncated` 标记。
+经移植的执行器运行工作流 manifest，并在传入 agent 时把 `patent/workflow-run` 事件写入 `agent.session`。阶段声明 atom 或回退到 `executor`；阶段在 `consumes` 中列出上游阶段 id 时，这些阶段的产出会交给 executor（manifest 与图两条路径都把每个已执行阶段的产出存在该阶段 id 下），原子阶段则直接读共享 state；审批门 `InterruptStageError` 暂停运行并返回 `interrupted` 而非失败，宿主以 `options.approvalGrants` 续接。中断结果携带 `recovery` 恢复点，记录下一阶段索引、管线状态、回退次数、待处理修订与初始材料摘要。把该结果作为 `options.resumeFrom` 传入会恢复已完成阶段的产出并从该索引继续；本次调用上下文不会覆盖已完成阶段的产出，即使阶段 id 与 `input` 这类材料键同名；材料摘要保持首次运行的记录，续跑因此能区分本次材料与初始材料。恢复点缺失或不一致、manifest 或案件类型不同都会在执行下一阶段前失败。不传 `resumeFrom` 时，审批授权仍保持整次重跑行为。审批门不会进入并行窗口，宿主一次只取一个人工决策；`options.approvalGrants` 只接受本 manifest 的审批门阶段 id，其它 id 在执行前被拒绝。审批门 handler 自行取得决策时返回 `APPROVAL_GRANTED_KEY`，执行器按预批准门同样消费该标记、写入相同的 `APPROVED` 占位，且绝不把标记并入共享 state，因此现场放行无需重跑。审批门阶段的 `params.review_keys` 指定现场询问用户时引用的状态键，询问文本只带这些产出的限长摘要；暂停路径仍在运行结果里给出完整阶段产出。取消是类型化的：阶段边界前已中止的信号以 `WorkflowError` 拒绝运行；阶段执行中到达 handler 或 executor 的中止以 `StageCancelledError` 拒绝；executor 会收到该阶段的取消信号，两条路径都不重试、不写降级阶段输出。运行终态包含证据来源时，结果同时携带 `evidenceLedger`，并追加 `patent/evidence-ledger` 事件，按来源逐条给出收据；执行了 `legal-gaps` 阶段的运行还会追加 `patent/legal-gaps` 事件，携带该阶段的报告。回退可由阶段输出文本（`whenOutputMatches`）或阶段经 `_revision_signals` 返回的结构化 `RetrySignal` 触发；`retry.routes` 把 `RetrySignal.gapId` 映射到各自的回退目标，未命中的信号回落到 `retry.rewindTo`。一次评估请求多个目标时，执行器以最早的目标作为重跑起点，较晚的目标随其下游阶段一并重做，每条信号各自记录自己的 `rewindTo`；每次回退向运行结果的 `revisions` 追加一条 `RevisionRecord`（缺口编号、回退目标、前后产出摘要、原因、结果），上限 64 条，超出时以 `revisionsTruncated` 标记。每条记录的 `before` 与 `after` 摘要都取自它自己的回退目标阶段。结构化缺口耗尽记录 `outcome: 'exhausted'` 并在阶段产出前加 `[WORKFLOW_REVISION_EXHAUSTED]`，不把阶段标成降级；运行仍可能报 `completed: true`，因此未闭合缺口须查看 `revisions`。
 
 `patent_disclosure_v1` 与 `patent_patentability_v1` 在撰写前运行 `figure_analysis`（sub_agent，对 `figure_files` 中每个文件调用一次 `analyze_patent_figure`）与 `figure_analysis_parse`（确定性 `figure-analysis` 原子）；收口阶段按声明的 schema 校验 sub_agent 的 JSON 数组，不匹配即降级，默认 `requireAllSteps` 的运行判为未完成，不会带着未校验的分析继续。无附图、无视觉能力或未产出结果时写 `figure_analysis_skipped`，使说明书门禁能区分“未核”与“已核且一致”。两条链在 `spec_check` 之后运行 `figure_consistency`（确定性 `figure-consistency` 原子），读取 `Config.figureNumeralsFile`，把标号表与说明书正文双向核对，并检查附图说明的图号跳号、顺序、重复与声明数量。`patent_disclosure_v1` 现有 30 个阶段；仓库默认 `workflowStageBudget` 仍为 29，运行该链的部署提高到 32（随包 preset 已配置）。
 
@@ -56,7 +56,7 @@ kind: "package-reference"
 <a id="artifacts"></a>
 ## 制品
 
-带 `caseId` 的 manifest 运行会把具名中间产物收集到 `<caseDir>/artifacts/`（与 `workflow-runs/` 平级）：`<名称>@<12 位 sha256>.md` 存正文，`index.json` 存元数据。制品按案件聚合，因为后续运行只拿得到 `name@digest`，不知道产出 run id；run id 又是案件与 manifest 的确定值。输入白名单六类：`claims_draft`、`spec_draft`、`claim_strategy`、`feature_table`、`search_summary`、`response_plan`；store 另接受 `oa_previous_claims` 与 `oa_previous_claim_strategy`，供答复链写回。`spec_draft` 读取 state 键 `specification`。写入是原子的，同内容幂等，空值不落盘。`createArtifactStore(rootDir)` 返回限制在 `rootDir` 内的同一组四个操作：越出该根的 `caseDir` 以 `case-outside-root` 拒绝。`createUnconfinedArtifactStore()` 是显式关闭校验的入口，供允许路径形式案号的 `allowCasePath` 部署使用。
+带 `caseId` 的 manifest 运行会把具名中间产物收集到 `<caseDir>/artifacts/`（与 `workflow-runs/` 平级）：`<名称>@<12 位 sha256>.md` 存正文，`index.json` 存元数据。制品按案件聚合，因为后续运行只拿得到 `name@digest`，不知道产出 run id；run id 又是案件与 manifest 的确定值。输入白名单六类：`claims_draft`、`spec_draft`、`claim_strategy`、`feature_table`、`search_summary`、`response_plan`；store 另接受 `oa_previous_claims` 与 `oa_previous_claim_strategy`，供答复链写回。`spec_draft` 读取 state 键 `specification`。写入是原子的，同内容幂等，空值不落盘。`index.json` 损坏或格式不符时，`listArtifacts`/`getArtifact` 的元数据读取按空索引处理，而 `putArtifact` 以 `index-unreadable` 拒绝并保留旧索引字节，不覆盖已有条目。`createArtifactStore(rootDir)` 返回限制在 `rootDir` 内的同一组四个操作：越出该根的 `caseDir` 以 `case-outside-root` 拒绝。`createUnconfinedArtifactStore()` 是显式关闭校验的入口，供允许路径形式案号的 `allowCasePath` 部署使用。
 
 `runWorkflow` 新增只读回调 `options.onStageOutput(stageId, state)`，在阶段输出合并进共享 state 后调用。回调抛错写入结果的 `warnings`，不改变阶段成败或完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。没有 `caseId` 的运行不写制品。
 
@@ -88,7 +88,7 @@ Sati 的 `approval_pending` 事件加 `approvalDecide` 命令映射为 `approval
 | `maxRounds` | `3` | 一个案卷可用于重规划的规划轮次。达上限后，拒绝反馈不再能驱动 `replanning`：计划转至 `finished`，结果带 `roundCapExhausted: true`。`0` 表示一次重规划都不允许。 |
 | `planCompilation` | `'off'` | `off` 执行基础 manifest；`shadow` 编译并记录计划但不生效；`enforce` 执行编译后的 manifest。 |
 
-轮次按 `caseId` 累计，计划收到 `finished` 时该登记清零，故同一案卷可从头再规划一轮。计数器在服务里，不入库，进程重启即重新计数。
+轮次按 `caseId` 累计，计划获批进入 `executing` 或达上限进入 `finished` 时该登记清零，故同一案卷可从头再规划一轮。计数器在服务里，不入库，进程重启即重新计数。
 
 | 方法 | 键 | 默认 | 含义 |
 | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ Independent; the pipeline registers no prompt, tool schema, or result of its own
 - **无答案者时审批 fail-closed** — 无审批服务挂载（或未组合答案者）时，`runPlantask` 拒绝计划转至 replanning 而非自动放行。
 - **库调用方须显式传入恢复点** — `runWorkflow` 仅在 `options.resumeFrom` 提供中断结果，且其 `recovery` 与 manifest、案件类型、阶段前缀和中断阶段相符时才续跑。只传 `approvalGrants` 仍从第一阶段开始；自动恢复与续跑 runId 由工具层负责。
 - **挂起的 plantask 决策只在内存** — 停等的计划与轮次计数器都在服务实例里；重启即丢失，`patent/plantask` 会话事件不会回读进服务。
-- **轮次计数器按进程** — `maxRounds` 计在服务里而非会话日志里：重启即清零，计划收到 `finished` 也清零该登记。
+- **轮次计数器按进程** — `maxRounds` 计在服务里而非会话日志里：重启即清零，计划获批进入 `executing` 或收到 `finished` 也清零该登记。
 
 ### 开发备注
 

@@ -4,6 +4,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { SENTENCE_BOUNDARIES } from '../rule/text-utils.ts'
 import type { RetrySignal } from './types.ts'
 
 /** 单条 RevisionRecord 字段的长度上限：缺口编号、理由与证据引用。 */
@@ -51,19 +52,44 @@ export function digestText(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16)
 }
 
-/** 否定词窗口：命中位置前 12 字符内出现 [不未无没] 且无句界分隔 → 否定表述，不触发回退。
+/** 否定词窗口：命中位置前 12 字符内出现 [不未无没] 且无句界分隔 → 否定表述，不触发回退。 */
+const NEGATION_WORD = /[不未无没]/
+
+/** 后置否定：命中位置后 12 字符内（同一句内）出现这些表述 → 否定表述，不触发回退。 */
+const POST_NEGATION = /(?:不存在|未发现|未见|未出现|未检出|没有发现|没有出现|不成立|不能成立|已排除|已消除|可排除|被排除|已解决|为零)/
+
+/** 文本是否跨过句界（与 rule/text-utils 共享同一组边界）。 */
+function hasSentenceBoundary(text: string): boolean {
+  return SENTENCE_BOUNDARIES.some(boundary => text.includes(boundary))
+}
+
+/** 截取第一个句界之前的文本。 */
+function beforeFirstBoundary(text: string): string {
+  let end = text.length
+  for (const boundary of SENTENCE_BOUNDARIES) {
+    const idx = text.indexOf(boundary)
+    if (idx >= 0 && idx < end) end = idx
+  }
+  return text.slice(0, end)
+}
+
+/**
+ * 否定词窗口：命中位置前 12 字符内出现 [不未无没] 且无句界分隔，或命中位置后
+ * 12 字符内（同一句内）出现后置否定 → 否定表述，不触发回退。句界集合与
+ * `rule/text-utils.ts` 的 SENTENCE_BOUNDARIES 一致（含换行、省略号、破折号）。
  * @param text - 待判定文本。
  * @param signal - 已编译的信号正则（带 g 标志）。
  * @returns 是否触发回退（命中且非否定语境）。
  */
 export function signalMatches(text: string, signal: RegExp): boolean {
   let match: RegExpExecArray | null
-  const RE = /[不未无没]/
   signal.lastIndex = 0 // 带 g 标志的正则跨调用保留 lastIndex：回退重入前必须重置，否则 exec 直接返回 null
   while ((match = signal.exec(text)) !== null) {
     const start = Math.max(0, match.index - 12)
     const before = text.slice(start, match.index)
-    if (!before.includes('。') && !before.includes('；') && !before.includes(';') && !RE.test(before)) {
+    const matchEnd = match.index + match[0].length
+    const after = beforeFirstBoundary(text.slice(matchEnd, matchEnd + 12))
+    if (!hasSentenceBoundary(before) && !NEGATION_WORD.test(before) && !POST_NEGATION.test(after)) {
       return true
     }
     if (match[0].length === 0) signal.lastIndex += 1

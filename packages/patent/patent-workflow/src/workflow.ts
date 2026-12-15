@@ -420,13 +420,16 @@ function pushStageResult(
   stage: WorkflowStage,
   outcome: { output: string; retries: number; degraded?: boolean },
 ): void {
-  // 回退后第一个落地的阶段就是回退目标：用它的产出补 before/after 里的 after。
+  // 每条留痕的 after 只由它自己的回退目标产出补齐：一次多目标回退会重跑多个阶段，
+  // 最早目标的产出不能充当其余目标阶段的 after。
   if (run.pendingRevisions.length > 0) {
     const digest = digestText(outcome.output)
+    const remaining: RevisionRecord[] = []
     for (const record of run.pendingRevisions) {
-      record.after = digest
+      if (record.rewindTo === stage.id) record.after = digest
+      else remaining.push(record)
     }
-    run.pendingRevisions = []
+    run.pendingRevisions = remaining
   }
   run.results.push(stageResult(run, stage, {
     output: outcome.output,

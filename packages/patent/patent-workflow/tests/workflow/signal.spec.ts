@@ -18,6 +18,29 @@ describe('workflow retry signal', () => {
     expect(signalMatches('特征完整。不一致的情况不存在', signal)).toBe(false)
   })
 
+  it('signalMatches: newline, ellipsis and dash are sentence boundaries like rule/text-utils', () => {
+    const signal = compileSignal('不一致')
+    expect(signalMatches('特征完整\n不一致的情况', signal)).toBe(false)
+    expect(signalMatches('特征完整…不一致的情况', signal)).toBe(false)
+    expect(signalMatches('特征完整—不一致的情况', signal)).toBe(false)
+    expect(signalMatches('特征完整！不一致的情况', signal)).toBe(false)
+  })
+
+  it('signalMatches: postposed negation in the same sentence does not trigger', () => {
+    const signal = compileSignal('不一致')
+    expect(signalMatches('特征与效果不一致的情况不存在', signal)).toBe(false)
+    expect(signalMatches('特征与效果不一致未发现', signal)).toBe(false)
+    expect(signalMatches('特征与效果不一致已排除', signal)).toBe(false)
+    expect(signalMatches('特征与效果不一致并不成立', signal)).toBe(false)
+    expect(signalMatches('特征与效果不一致，需补充因果链', signal)).toBe(true)
+  })
+
+  it('signalMatches: negation after a sentence boundary belongs to the next sentence', () => {
+    const signal = compileSignal('不一致')
+    expect(signalMatches('不一致。不存在其他问题', signal)).toBe(true)
+    expect(signalMatches('不一致\n未发现其他问题', signal)).toBe(true)
+  })
+
   it('signalMatches: g-flag lastIndex resets across calls', () => {
     const signal = compileSignal('不一致')
     expect(signalMatches('甲 不一致 乙', signal)).toBe(true)

@@ -4957,6 +4957,13 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "description": "Static params passed to the stage handler.",
             "additionalProperties": true
           },
+          "consumes": {
+            "type": "array",
+            "description": "Upstream stage ids (or projection refs) consumed by this stage; must reference earlier stages.",
+            "items": {
+              "type": "string"
+            }
+          },
           "artifacts": {
             "type": "array",
             "items": {
@@ -5014,6 +5021,13 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
           "type": "object",
           "description": "Static params passed to the stage handler.",
           "additionalProperties": true
+        },
+        "consumes": {
+          "type": "array",
+          "description": "Upstream stage ids (or projection refs) consumed by this stage; must reference earlier stages.",
+          "items": {
+            "type": "string"
+          }
         },
         "artifacts": {
           "type": "array",

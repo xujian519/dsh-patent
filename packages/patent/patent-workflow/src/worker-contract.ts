@@ -3,7 +3,7 @@
  *
  * Worker 是带显式 Input/Output 契约的专利专业子任务单元：
  *   - 五层 tier 分类（work/provision/reasoning/domain/checker）
- *   - Input/Output 契约声明（contentSchema 字段必须出现）
+ *   - Input/Output 契约声明（输入仅声明路径与说明；输出 requiredFields 由 validateWorkerOutput 校验）
  *   - ContractLevel（hard 必须满足 / soft 可协商 / structured 结构化格式）
  *   - 校验失败写降级标记（DegradationMark）而非中断执行
  *   - Registry 注册完备性校验 + 懒激活
@@ -17,16 +17,10 @@ export type WorkerTier = 'work' | 'provision' | 'reasoning' | 'domain' | 'checke
 /** 契约严格度：hard 必须满足 / soft 可协商 / structured 结构化格式。 */
 export type ContractLevel = 'hard' | 'soft' | 'structured'
 
-/** Worker 输入契约（路径/内容模式/质量检查/可选性）。 */
+/** Worker 输入声明（路径与说明；不参与运行时校验）。 */
 export type WorkerInputContract = {
   /** 期望输入（路径或描述，可含 {caseId} 占位） */
   path: string
-  /** 输入中必须出现的字段/内容模式 */
-  contentSchema?: string[]
-  /** 关联质量检查 ID */
-  qualityGate?: string
-  /** 是否可选输入（默认 false） */
-  optional?: boolean
   description?: string
 }
 
@@ -36,7 +30,7 @@ export type WorkerOutputContract = {
   path: string
   /** 输出格式："markdown" | "json"；JSON 附件由专用读取器校验，不参与输出文本的字段子串校验 */
   format?: 'markdown' | 'json'
-  /** 输出中必须出现的字段（contentSchema 的硬性版本）；JSON 附件列出其根对象键 */
+  /** 输出中必须出现的字段；JSON 附件列出其根对象键 */
   requiredFields?: string[]
   /** 契约严格度 */
   contractLevel?: ContractLevel
@@ -47,7 +41,7 @@ export type WorkerContract = {
   name: string
   tier: WorkerTier
   description: string
-  /** 允许调用的工具（空 = 不限制） */
+  /** 角色声明的工具：供团队成员工具面授予（缺省时不追加角色工具，成员走 deny-only 基线） */
   allowedTools?: string[]
   inputs?: WorkerInputContract[]
   outputs?: WorkerOutputContract[]
@@ -185,8 +179,86 @@ export class WorkerRegistry {
   }
 }
 
+/** 占位/未实施的声明值（整值或以句读结尾的前缀）：出现这些词不算字段已交付。 */
+const PLACEHOLDER_DECLARATION = new RegExp(
+  '^(?:本轮\\s*)?(?:未做|未完成|未开展|未执行|未检索|未进行|待补|待定|待完成|'
+    + '暂缺|暂无|暂未|不适用|无|略|N/A|TODO|TBD|not\\s+done|skipped|none)'
+    + '(?:$|[\\s。.;；,，、)）\\]|:：])',
+  'i',
+)
+
 /**
- * 校验 worker 输出：按契约检查 requiredFields 是否以子串形式出现在输出文本中。
+ * 取当前行之后的第一条非空行（去掉行尾空白）；没有时返回空串。
+ * @param text - 输出文本。
+ * @param lineEnd - 当前行末尾（`\n` 位置或文本长度）。
+ * @returns 下一条非空行。
+ */
+function nextNonEmptyLine(text: string, lineEnd: number): string {
+  let cursor = lineEnd
+  while (cursor < text.length) {
+    cursor += 1
+    const nextEnd = text.indexOf('\n', cursor)
+    const end = nextEnd < 0 ? text.length : nextEnd
+    const line = text.slice(cursor, end).trim()
+    if (line !== '') return line
+    cursor = end
+  }
+  return ''
+}
+
+/**
+ * 一次字段出现是否是占位/否定声明（而非实际交付该字段）。
+ * @param text - 输出文本。
+ * @param index - 字段起始位置。
+ * @param length - 字段长度。
+ * @returns 是否为占位声明。
+ */
+function isPlaceholderFieldOccurrence(text: string, index: number, length: number): boolean {
+  const prefix = text.slice(Math.max(0, index - 4), index)
+  if (/(?:无|未提供|缺少|没有|不含|缺)$/.test(prefix)) return true
+  const lineStart = text.lastIndexOf('\n', index - 1) + 1
+  const beforeOnLine = text.slice(lineStart, index)
+  let lineEnd = text.indexOf('\n', index + length)
+  if (lineEnd < 0) lineEnd = text.length
+  const rest = text.slice(index + length, lineEnd)
+  const colon = /^\s*[：:]\s*/.exec(rest)
+  let value: string
+  if (colon !== null) {
+    value = rest.slice(colon[0].length)
+  } else if (rest.replace(/[#*\s]+$/u, '').trim() !== '') {
+    // 句内直接提及（如「只有技术问题。」）不是带占位值的字段声明。
+    return false
+  } else {
+    const next = nextNonEmptyLine(text, lineEnd)
+    if (next === '') return /^\s*#{1,6}\s*$/.test(beforeOnLine)
+    value = next
+  }
+  const rawValue = value.trim()
+  if (/^#{1,6}\s/.test(rawValue)) return true
+  const normalized = rawValue.replace(/^[>\-*+|\s]+/, '').replace(/^[#*_`]+/, '').trim()
+  if (normalized === '') return colon !== null
+  return PLACEHOLDER_DECLARATION.test(normalized)
+}
+
+/**
+ * 输出是否实际声明了字段：出现位置至少有一处不是占位/否定声明。
+ * @param text - 输出文本。
+ * @param field - 必需字段名。
+ * @returns 字段是否已声明。
+ */
+function declaresField(text: string, field: string): boolean {
+  let from = 0
+  for (;;) {
+    const index = text.indexOf(field, from)
+    if (index < 0) return false
+    if (!isPlaceholderFieldOccurrence(text, index, field.length)) return true
+    from = index + field.length
+  }
+}
+
+/**
+ * 校验 worker 输出：按契约检查 requiredFields 是否以字段声明形式出现在输出文本中
+ * （占位或否定声明如「命名族清单：本轮未做」不算已交付）。
  * JSON 附件（`format: 'json'`）由写出工具与专用读取器保证结构，子串检查无法
  * 验证其嵌套字段，因此只校验人类可读输出。硬性缺失 → 降级标记（degraded），
  * 不抛错不中断。
@@ -207,11 +279,11 @@ export function validateWorkerOutput(
     if (out.format === 'json') continue
     const fields = out.requiredFields ?? []
     if (out.contractLevel === 'soft') {
-      missingSoft.push(...fields.filter(f => !outputText.includes(f)))
+      missingSoft.push(...fields.filter(f => !declaresField(outputText, f)))
       continue
     }
     // hard / structured（默认）都必须出现
-    missingHard.push(...fields.filter(f => !outputText.includes(f)))
+    missingHard.push(...fields.filter(f => !declaresField(outputText, f)))
   }
 
   const degraded = missingHard.length > 0
@@ -344,8 +416,10 @@ function prosecutionWorkers(): WorkerContract[] {
        * `patent-oa-writer`＝团队组装面作业角色（产出按 requiredFields 校验）。
        * 两者并行、互不派发：worker 不派发 manifest，manifest 不派发 worker。
        * 因此团队派工时成员只读该次运行产出的 `parse`/`claim-chart`/`response-plan`/
-       * `draft`/`tighten` 等阶段结果做复核与解释，不得声称执行过其中任一阶段，
-       * 也不得用 `allowedTools` 表达这类限制（该字段只进 persona，无运行时消费者）。
+       * `draft`/`tighten` 等阶段结果做复核与解释，不得声称执行过其中任一阶段。
+       * 这项口径约束的是阶段归属而非工具名：`allowedTools` 经 role-contracts 的
+       * workerToolList 进入团队成员工具面授予（memberToolAllowList），不能用来表达
+       * “不得声称执行过某阶段”这类限制。
        */
       name: 'patent-oa-writer',
       tier: 'work',

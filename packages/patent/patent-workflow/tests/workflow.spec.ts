@@ -102,15 +102,13 @@ describe('runWorkflow — fail-fast and cancellation', () => {
 describe('runWorkflow — sparse stages defensive guards', () => {
   it('stops cleanly on sparse stages (current/candidate/stage undefined)', async () => {
     // 构造一个"遍历合法、索引稀疏"的阶段数组：validateWorkflowManifest 经自定义迭代器
-    // 看到 [A, B]，而执行循环按索引读取时在第 2 位遇到空洞、在第 1 位三次读取后消失，
-    // 覆盖 current/candidate/stage 三条 noUncheckedIndexedAccess 防御分支。
+    // 看到 [A, B]，而执行循环按索引读取时在第 2 位遇到空洞，覆盖 current/candidate/stage
+    // 三条 noUncheckedIndexedAccess 防御分支；不依赖内部读取次数。
     const stageA = stage('a', { atom: 'extract' })
     const stageB = stage('b', { atom: 'merge' })
     const sparse = new Array<WorkflowStage>(3)
     sparse[0] = stageA
     sparse[1] = stageB
-    const readsA = { n: 0 }
-    const readsB = { n: 0 }
     const proxy = new Proxy(sparse, {
       get(target, prop, receiver) {
         if (prop === Symbol.iterator) {
@@ -129,14 +127,6 @@ describe('runWorkflow — sparse stages defensive guards', () => {
             return out
           }
         }
-        if (prop === '0') {
-          readsA.n += 1
-          return readsA.n <= 2 ? stageA : undefined
-        }
-        if (prop === '1') {
-          readsB.n += 1
-          return readsB.n <= 2 ? stageB : undefined
-        }
         return Reflect.get(target, prop, receiver) as unknown
       },
     })
@@ -145,13 +135,12 @@ describe('runWorkflow — sparse stages defensive guards', () => {
       called.push(s.id)
       return `${s.id} 完成`
     }, { atoms: atomRegistry(['extract', 'merge']) })
-    // 第 0 位正常执行；第 1 位的 current 读两次后消失 → stage 防御分支提前收尾；
-    // 再入循环时 current 为 undefined → 第三条防御分支收尾。
-    expect(called).toEqual(['a'])
-    expect(result.stages.map(s => s.stageId)).toEqual(['a'])
-    // 提前收尾不等于完成：manifest 还有两个阶段没有执行。
+    // A、B 都执行；第 3 个槽位缺失使 current/stage 查不到阶段，循环提前收尾。
+    expect(called).toEqual(['a', 'b'])
+    expect(result.stages.map(s => s.stageId)).toEqual(['a', 'b'])
+    // 提前收尾不等于完成：manifest 还有 1 个阶段没有执行。
     expect(result.completed).toBe(false)
-    expect(result.summary).toContain('2 个阶段未执行')
+    expect(result.summary).toContain('1 个阶段未执行')
   })
 
   it('a hole after a parallel group stops the run at the next current lookup', async () => {
@@ -267,6 +256,8 @@ describe('runWorkflow — parallel windows', () => {
     )
     expect(result.stages).toHaveLength(1)
     expect(result.stages[0]!.stageId).toBe('a')
+    expect(result.completed).toBe(false)
+    expect(result.summary).toContain('1 个阶段未执行')
   })
 
   it('a group whose stage slot vanishes between run and review breaks without crashing', async () => {
@@ -300,6 +291,8 @@ describe('runWorkflow — parallel windows', () => {
     )
     expect(result.stages).toHaveLength(1)
     expect(result.stages[0]!.stageId).toBe('a')
+    expect(result.completed).toBe(false)
+    expect(result.summary).toContain('1 个阶段未执行')
   })
 })
 

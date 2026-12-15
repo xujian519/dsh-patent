@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AtomRegistry,
   LookupStageHandler,
   compileSignal,
   countWorkflowLlmStages,
@@ -26,6 +27,29 @@ const stageOf = (manifestId: string, stageId: string): WorkflowStage | undefined
 /** 阶段 id → 在 manifest 中的位次（同 id 只出现一次，由 manifest 校验保证）。 */
 const indexOf = (manifestId: string, stageId: string): number =>
   manifestOf(manifestId).stages.findIndex(s => s.id === stageId)
+
+/**
+ * 预算测试专用的局部原子注册表：复制核心内置原子后再登记 patent-tools 的
+ * 契约 stub，不污染进程级 globalAtomRegistry（避免 shuffle 下测试相互影响）。
+ * @param extra - 额外登记的 stub 原子名与是否调用模型。
+ * @returns 隔离的局部注册表。
+ */
+function budgetAtoms(extra: readonly { name: string; usesModel?: boolean }[]): AtomRegistry {
+  registerBuiltinAtoms()
+  const atoms = new AtomRegistry()
+  for (const atom of globalAtomRegistry.list()) atoms.register(atom)
+  for (const item of extra) {
+    atoms.register({
+      name: item.name,
+      category: 'gate',
+      description: 'test stub',
+      inputSchema: [],
+      outputSchema: [],
+      ...(item.usesModel === true ? { usesModel: true } : {}),
+    })
+  }
+  return atoms
+}
 
 describe('内置 manifest 的跨包原子归属', () => {
   it('声明的原子与核心注册表的差集恰好是 patent-tools 提供的十一个（本文件不导入 patent-tools，避免依赖倒置）', () => {
@@ -120,20 +144,13 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
   })
 
   it('预设预留预算（32/14）下全部内置 manifest 通过，模型阶段数不因确定性定位增加', () => {
-    registerBuiltinAtoms()
-    // patent-tools 的确定性原子在预算统计里只需契约（usesModel 标记），此处注册同名 stub。
-    for (const name of ['admissibility', 'draft-specification', 'eligibility', 'figure-analysis', 'figure-consistency', 'legal-gaps', 'response-check', 'response-ledger', 'slop-gate', 'spec-check']) {
-      globalAtomRegistry.register({ name, category: 'gate', description: 'test stub', inputSchema: [], outputSchema: [] })
-    }
-    // tighten 是模型阶段：stub 必须带 usesModel，否则预算统计会漏计它的模型调用。
-    globalAtomRegistry.register({
-      name: 'tighten',
-      category: 'extract',
-      description: 'test stub',
-      inputSchema: [],
-      outputSchema: [],
-      usesModel: true,
-    })
+    // patent-tools 的确定性原子在预算统计里只需契约（usesModel 标记），此处登记同名 stub。
+    const atoms = budgetAtoms([
+      ...['admissibility', 'draft-specification', 'eligibility', 'figure-analysis', 'figure-consistency', 'legal-gaps', 'response-check', 'response-ledger', 'slop-gate', 'spec-check']
+        .map(name => ({ name })),
+      // tighten 是模型阶段：stub 必须带 usesModel，否则预算统计会漏计它的模型调用。
+      { name: 'tighten', usesModel: true },
+    ])
     const expectedLlmStages: Record<string, number> = {
       patent_novelty_v1: 4,
       patent_disclosure_v1: 14,
@@ -145,20 +162,19 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
       patent_infringement_v1: 3,
     }
     for (const manifest of builtinPatentManifests) {
-      expect(countWorkflowLlmStages(manifest, globalAtomRegistry), manifest.id)
+      expect(countWorkflowLlmStages(manifest, atoms), manifest.id)
         .toBe(expectedLlmStages[manifest.id])
       expect(() => {
         // 32 = 仓库默认哨兵 29 + preset 为图检预留的 3 个阶段。
-        validateWorkflowBudget(manifest, { maxStages: 32, maxLlmStages: 14 }, globalAtomRegistry)
+        validateWorkflowBudget(manifest, { maxStages: 32, maxLlmStages: 14 }, atoms)
       }, manifest.id).not.toThrow()
     }
   })
 
   it('默认预算 29 仍拒绝 30 阶段的披露链：哨兵未被放宽', () => {
-    registerBuiltinAtoms()
-    globalAtomRegistry.register({ name: 'figure-consistency', category: 'gate', description: 'test stub', inputSchema: [], outputSchema: [] })
+    const atoms = budgetAtoms([{ name: 'figure-consistency' }])
     expect(() => {
-      validateWorkflowBudget(manifestOf('patent_disclosure_v1'), { maxStages: 29, maxLlmStages: 14 }, globalAtomRegistry)
+      validateWorkflowBudget(manifestOf('patent_disclosure_v1'), { maxStages: 29, maxLlmStages: 14 }, atoms)
     }).toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 29/)
   })
 

@@ -4921,8 +4921,8 @@ export type TargetOffice = (typeof TARGET_OFFICES)[number]
 export interface Config {
   /**
    * 一个案卷允许的规划轮次上限。达到上限后反馈不再驱动重规划，计划只能收在
-   * 终态（finished）。轮次按 caseId 累计，计划收到终态时清零；0 表示一次重规划
-   * 都不允许。
+   * 终态（finished）。轮次按 caseId 累计，计划获批进入 executing 或收到终态时
+   * 清零；0 表示一次重规划都不允许。
    */
   maxRounds?: number
   /**

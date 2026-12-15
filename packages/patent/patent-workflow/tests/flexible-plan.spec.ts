@@ -43,6 +43,18 @@ function judgment(articleId = 'A22.2') {
   }
 }
 
+/** 断言守卫抛出 FlexiblePlanError 且错因匹配，避免任意 FlexiblePlanError 冒充目标原因。 */
+function expectPlanError(fn: () => unknown, pattern: RegExp): void {
+  let error: unknown
+  try {
+    fn()
+  } catch (caught) {
+    error = caught
+  }
+  expect(error).toBeInstanceOf(FlexiblePlanError)
+  expect((error as Error).message).toMatch(pattern)
+}
+
 describe('createFlexiblePlan', () => {
   it('creates an empty plan', () => {
     const plan = createFlexiblePlan('case-1', 'invalidation')
@@ -61,21 +73,21 @@ describe('createFlexiblePlan', () => {
   })
 
   it('empty caseId/caseType throws', () => {
-    expect(() => createFlexiblePlan('', 'invalidation')).toThrow(FlexiblePlanError)
-    expect(() => createFlexiblePlan('case-1', '')).toThrow(FlexiblePlanError)
+    expectPlanError(() => createFlexiblePlan('', 'invalidation'), /caseId 不能为空/)
+    expectPlanError(() => createFlexiblePlan('case-1', ''), /caseType 不能为空/)
   })
 
   it('path-traversal caseId throws (fail-closed)', () => {
-    expect(() => createFlexiblePlan('../evil', 'invalidation')).toThrow(FlexiblePlanError)
-    expect(() => createFlexiblePlan('.hidden', 'invalidation')).toThrow(FlexiblePlanError)
-    expect(() => createFlexiblePlan('case/1', 'invalidation')).toThrow(FlexiblePlanError)
-    expect(() => createFlexiblePlan('case 1', 'invalidation')).toThrow(FlexiblePlanError)
+    expectPlanError(() => createFlexiblePlan('../evil', 'invalidation'), /含非法字符/)
+    expectPlanError(() => createFlexiblePlan('.hidden', 'invalidation'), /含非法字符/)
+    expectPlanError(() => createFlexiblePlan('case/1', 'invalidation'), /含非法字符/)
+    expectPlanError(() => createFlexiblePlan('case 1', 'invalidation'), /含非法字符/)
     expect(() => createFlexiblePlan('case-1.v2_ok', 'invalidation')).not.toThrow()
   })
 
   it('duplicate or empty stage id throws', () => {
-    expect(() => createFlexiblePlan('c', 'invalidation', { stages: [stage('s1'), stage('s1')] })).toThrow(FlexiblePlanError)
-    expect(() => createFlexiblePlan('c', 'invalidation', { stages: [{ ...stage('s1'), id: ' ' }] })).toThrow(FlexiblePlanError)
+    expectPlanError(() => createFlexiblePlan('c', 'invalidation', { stages: [stage('s1'), stage('s1')] }), /重复的阶段 id: s1/)
+    expectPlanError(() => createFlexiblePlan('c', 'invalidation', { stages: [{ ...stage('s1'), id: ' ' }] }), /stage\.id 不能为空/)
   })
 })
 
@@ -93,10 +105,10 @@ describe('addStage / removeStage / reorderStages', () => {
 
   it('addStage duplicate / empty id / non-active throws', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
-    expect(() => addStage(plan, stage('s1'))).toThrow(FlexiblePlanError)
-    expect(() => addStage(plan, { ...stage('s2'), id: ' ' })).toThrow(FlexiblePlanError)
+    expectPlanError(() => addStage(plan, stage('s1')), /重复的阶段 id: s1/)
+    expectPlanError(() => addStage(plan, { ...stage('s2'), id: ' ' }), /stage\.id 不能为空/)
     const done = complete(plan)
-    expect(() => addStage(done, stage('s2'))).toThrow(FlexiblePlanError)
+    expectPlanError(() => addStage(done, stage('s2')), /仅 active 可变更/)
   })
 
   it('removeStage deletes and currentStageId falls back to the next pending stage', () => {
@@ -109,9 +121,9 @@ describe('addStage / removeStage / reorderStages', () => {
 
   it('removeStage unknown stage / non-active throws', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
-    expect(() => removeStage(plan, 'nope')).toThrow(FlexiblePlanError)
+    expectPlanError(() => removeStage(plan, 'nope'), /阶段 "nope" 不存在/)
     const done = complete(plan)
-    expect(() => removeStage(done, 's1')).toThrow(FlexiblePlanError)
+    expectPlanError(() => removeStage(done, 's1'), /仅 active 可变更/)
   })
 
   it('removeStage of a non-current stage keeps the currentStageId', () => {
@@ -129,9 +141,9 @@ describe('addStage / removeStage / reorderStages', () => {
 
   it('reorderStages illegal order throws (missing / duplicate / unknown)', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1'), stage('s2')] })
-    expect(() => reorderStages(plan, ['s1'])).toThrow(FlexiblePlanError)
-    expect(() => reorderStages(plan, ['s1', 's1'])).toThrow(FlexiblePlanError)
-    expect(() => reorderStages(plan, ['s1', 'nope'])).toThrow(FlexiblePlanError)
+    expectPlanError(() => reorderStages(plan, ['s1']), /新顺序必须包含全部阶段/)
+    expectPlanError(() => reorderStages(plan, ['s1', 's1']), /顺序列表不能包含重复 id/)
+    expectPlanError(() => reorderStages(plan, ['s1', 'nope']), /未知阶段 "nope"/)
   })
 
   it('reorderStages on an empty plan falls back to firstUnconfirmed (undefined)', () => {
@@ -169,9 +181,9 @@ describe('confirmStage / rollbackStage', () => {
 
   it('confirmStage unknown stage / non-active throws', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
-    expect(() => confirmStage(plan, 'nope')).toThrow(FlexiblePlanError)
+    expectPlanError(() => confirmStage(plan, 'nope'), /阶段 "nope" 不存在/)
     const done = complete(plan)
-    expect(() => confirmStage(done, 's1')).toThrow(FlexiblePlanError)
+    expectPlanError(() => confirmStage(done, 's1'), /仅 active 可变更/)
   })
 
   it('rollbackStage rolls back the target and later confirmed stages, keeping earlier ones', () => {
@@ -201,9 +213,9 @@ describe('confirmStage / rollbackStage', () => {
 
   it('rollbackStage unknown stage / non-active throws', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
-    expect(() => rollbackStage(plan, 'nope')).toThrow(FlexiblePlanError)
+    expectPlanError(() => rollbackStage(plan, 'nope'), /阶段 "nope" 不存在/)
     const done = complete(plan)
-    expect(() => rollbackStage(done, 's1')).toThrow(FlexiblePlanError)
+    expectPlanError(() => rollbackStage(done, 's1'), /仅 active 可变更/)
   })
 
   it('rollbackStage records a bounded revision with the gap and rationale', () => {
@@ -281,7 +293,7 @@ describe('attachArticleJudgment', () => {
     const lockedBb = new FactBlackboard({ caseId: 'c', caseType: 'invalidation' })
     lockedBb.lock()
     expect(() => attachArticleJudgment(plan, 's1', judgment(), lockedBb)).toThrow(/locked/i)
-    expect(() => attachArticleJudgment(plan, 'nope', judgment(), bb)).toThrow(FlexiblePlanError)
+    expectPlanError(() => attachArticleJudgment(plan, 'nope', judgment(), bb), /阶段 "nope" 不存在/)
   })
 
   it('a multi-stage plan leaves untouched stages as-is (i !== idx return)', () => {
@@ -295,7 +307,7 @@ describe('attachArticleJudgment', () => {
   it('a blackboard sharing the caseId but not the caseType is rejected', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
     const mismatchedBb = new FactBlackboard({ caseId: 'c', caseType: 'infringement' })
-    expect(() => attachArticleJudgment(plan, 's1', judgment(), mismatchedBb)).toThrow(FlexiblePlanError)
+    expectPlanError(() => attachArticleJudgment(plan, 's1', judgment(), mismatchedBb), /黑板属于/)
   })
 
   it('a vanished target stage between lookup and access fails closed', () => {
@@ -314,13 +326,13 @@ describe('attachArticleJudgment', () => {
       },
     })
     const weird = { ...plan, stages: vanishing }
-    expect(() => attachArticleJudgment(weird, 's1', judgment(), bb)).toThrow(FlexiblePlanError)
+    expectPlanError(() => attachArticleJudgment(weird, 's1', judgment(), bb), /阶段 "s1" 不存在/)
   })
 
   it('throws when the blackboard belongs to another case', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
     const foreignBb = new FactBlackboard({ caseId: 'other-case', caseType: 'infringement' })
-    expect(() => attachArticleJudgment(plan, 's1', judgment(), foreignBb)).toThrow(FlexiblePlanError)
+    expectPlanError(() => attachArticleJudgment(plan, 's1', judgment(), foreignBb), /黑板属于/)
     expect(foreignBb.getArticleJudgment('A22.2')).toBeUndefined()
   })
 
@@ -329,7 +341,7 @@ describe('attachArticleJudgment', () => {
     const bb = new FactBlackboard({ caseId: 'c', caseType: 'invalidation' })
     const confirmed = confirmStage(plan, 's1')
     const rolled = rollbackStage(confirmed, 's1')
-    expect(() => attachArticleJudgment(rolled, 's1', judgment(), bb)).toThrow(FlexiblePlanError)
+    expectPlanError(() => attachArticleJudgment(rolled, 's1', judgment(), bb), /已回退作废/)
     expect(bb.getArticleJudgment('A22.2')).toBeUndefined()
   })
 })
@@ -351,23 +363,28 @@ describe('toManifest', () => {
   it('throws when all stages are confirmed', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1'), stage('s2')] })
     const all = confirmStage(confirmStage(plan, 's1'), 's2')
-    expect(() => toManifest(all)).toThrow(FlexiblePlanError)
+    expectPlanError(() => toManifest(all), /没有待执行阶段/)
   })
 
   it('completed/abandoned plans throw (assertActive)', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
-    expect(() => toManifest(complete(plan))).toThrow(FlexiblePlanError)
-    expect(() => toManifest(abandon(plan, '用户取消'))).toThrow(FlexiblePlanError)
+    expectPlanError(() => toManifest(complete(plan)), /状态为 "completed"/)
+    expectPlanError(() => toManifest(abandon(plan, '用户取消')), /状态为 "abandoned"/)
   })
 
-  it('passes through strategy/atom/params', () => {
+  it('passes through strategy/atom/params/consumes', () => {
     const plan = createFlexiblePlan('c', 'invalidation', {
-      stages: [{ ...stage('s1'), strategy: 'sub_agent', atom: 'reasoning', params: { mode: 'novelty' } }],
+      stages: [
+        stage('s1'),
+        { ...stage('s2'), strategy: 'sub_agent', atom: 'reasoning', params: { mode: 'novelty' }, consumes: ['s1'] },
+      ],
     })
     const manifest = toManifest(plan)
-    expect(manifest.stages[0]!.strategy).toBe('sub_agent')
-    expect(manifest.stages[0]!.atom).toBe('reasoning')
-    expect(manifest.stages[0]!.params).toEqual({ mode: 'novelty' })
+    expect(manifest.stages[1]!.strategy).toBe('sub_agent')
+    expect(manifest.stages[1]!.atom).toBe('reasoning')
+    expect(manifest.stages[1]!.params).toEqual({ mode: 'novelty' })
+    expect(manifest.stages[1]!.consumes).toEqual(['s1'])
+    expect(manifest.stages[0]!.consumes).toBeUndefined()
   })
 })
 
@@ -379,9 +396,12 @@ describe('toJSON / fromJSON', () => {
     expect(restored).toEqual(confirmed)
   })
 
-  it('roundtrips a stage carrying an atom and params', () => {
+  it('roundtrips a stage carrying an atom, params, and consumes', () => {
     const plan = createFlexiblePlan('c', 'invalidation', {
-      stages: [{ ...stage('s1'), atom: 'reasoning', params: { mode: 'novelty' } }],
+      stages: [
+        stage('s1'),
+        { ...stage('s2'), atom: 'reasoning', params: { mode: 'novelty' }, consumes: ['s1', 's1#rows'] },
+      ],
     })
     expect(fromJSON(toJSON(plan))).toEqual(plan)
   })
@@ -397,16 +417,16 @@ describe('toJSON / fromJSON', () => {
   })
 
   it('fromJSON rejects invalid snapshots', () => {
-    expect(() => fromJSON('{}')).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ caseId: 'c', caseType: 'x' }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({
+    expectPlanError(() => fromJSON('{}'), /caseId 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({ caseId: 'c', caseType: 'x' })), /createdAt\/updatedAt 必须是字符串/)
+    expectPlanError(() => fromJSON(JSON.stringify({
       caseId: 'c',
       caseType: 'x',
       stages: [],
       status: 'weird',
       createdAt: 'now',
       updatedAt: 'now',
-    }))).toThrow(FlexiblePlanError)
+    })), /未知计划状态 "weird"/)
     expect(() => fromJSON('{not-json')).toThrow(SyntaxError)
   })
 
@@ -419,13 +439,13 @@ describe('toJSON / fromJSON', () => {
       createdAt: 'now',
       updatedAt: 'now',
     }
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), goal: '' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), strategy: 'bogus' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), status: 'weird' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), artifacts: 'x' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [stage('s1'), stage('s1')] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, currentStageId: 'ghost' }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, caseId: '../evil' }))).toThrow(FlexiblePlanError)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), goal: '' }] })), /缺少 goal/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), strategy: 'bogus' }] })), /strategy 非法/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), status: 'weird' }] })), /status 非法/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), artifacts: 'x' }] })), /artifacts 必须是字符串数组/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [stage('s1'), stage('s1')] })), /重复的阶段 id: s1/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, currentStageId: 'ghost' })), /不属于任何阶段/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, caseId: '../evil' })), /含非法字符/)
   })
 
   it('fromJSON rejects header-level type errors beyond the existing cases', () => {
@@ -437,33 +457,33 @@ describe('toJSON / fromJSON', () => {
       createdAt: 'now',
       updatedAt: 'now',
     }
-    expect(() => fromJSON(JSON.stringify({ ...base, caseType: 42 }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, caseType: '' }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: 'nope' }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [null] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [42] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), id: 42 }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), id: ' ' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), name: 42 }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), constraintIds: 'x' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), articleJudgments: 'x' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, revisions: 'x' }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, revisions: [null] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({ ...base, revisions: [{ gapId: 'g' }] }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, caseType: 42 })), /caseType 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, caseType: '' })), /caseType 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: 'nope' })), /stages 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [null] })), /stages 含非对象元素/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [42] })), /stages 含非对象元素/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), id: 42 }] })), /stage.id 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), id: ' ' }] })), /stage.id 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), name: 42 }] })), /name 非法/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), constraintIds: 'x' }] })), /constraintIds 必须是字符串数组/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), articleJudgments: 'x' }] })), /articleJudgments 必须是字符串数组/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, revisions: 'x' })), /revisions 必须是数组/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, revisions: [null] })), /revisions 含非对象元素/)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, revisions: [{ gapId: 'g' }] })), /revision\.rewindTo 缺失/)
+    expectPlanError(() => fromJSON(JSON.stringify({
       ...base,
       revisions: [{ gapId: 'g', rewindTo: 's1', requestedBy: 's1', round: 0, before: 'x', rationale: 'r', outcome: 'applied', at: 'now' }],
-    }))).toThrow(FlexiblePlanError)
-    expect(() => fromJSON(JSON.stringify({
+    })), /revision\.round 必须是正整数/)
+    expectPlanError(() => fromJSON(JSON.stringify({
       ...base,
       revisions: [{ gapId: 'g', rewindTo: 's1', requestedBy: 's1', round: 1, before: 'x', rationale: 'r', outcome: 'unknown' }],
-    }))).toThrow(/outcome/)
+    })), /revision\.outcome 必须是 applied \/ exhausted/)
     // at 可选；给出时必须是字符串。
     const withoutAt = { gapId: 'g', rewindTo: 's1', requestedBy: 's1', round: 1, before: 'x', rationale: 'r', outcome: 'applied' }
     expect(fromJSON(JSON.stringify({ ...base, revisions: [withoutAt] })).revisions).toHaveLength(1)
     const withOptionals = { ...withoutAt, after: 'y', evidence: 'state.x', at: '2026-10-22T00:00:00.000Z' }
     expect(fromJSON(JSON.stringify({ ...base, revisions: [withOptionals] })).revisions?.[0]).toMatchObject(withOptionals)
-    expect(() => fromJSON(JSON.stringify({ ...base, revisions: [{ ...withoutAt, at: 42 }] }))).toThrow(FlexiblePlanError)
+    expectPlanError(() => fromJSON(JSON.stringify({ ...base, revisions: [{ ...withoutAt, at: 42 }] })), /revision\.at 必须是非空字符串/)
   })
 
   it('fromJSON rejects malformed optional fields and stage collections', () => {
@@ -475,26 +495,34 @@ describe('toJSON / fromJSON', () => {
       createdAt: 'now',
       updatedAt: 'now',
     }
-    for (const [field, value] of [
-      ['technicalField', 42],
-      ['inputText', {}],
-      ['abandonReason', false],
-      ['createdAt', 42],
-      ['updatedAt', null],
-      ['currentStageId', 42],
-    ] as const) {
-      expect(() => fromJSON(JSON.stringify({ ...base, [field]: value }))).toThrow(FlexiblePlanError)
+    const fieldCases: Array<[string, unknown, RegExp]> = [
+      ['technicalField', 42, /technicalField 必须是字符串/],
+      ['inputText', {}, /inputText 必须是字符串/],
+      ['abandonReason', false, /abandonReason 必须是字符串/],
+      ['createdAt', 42, /createdAt\/updatedAt 必须是字符串/],
+      ['updatedAt', null, /createdAt\/updatedAt 必须是字符串/],
+      ['currentStageId', 42, /currentStageId 必须是字符串/],
+    ]
+    for (const [field, value, reason] of fieldCases) {
+      expectPlanError(() => fromJSON(JSON.stringify({ ...base, [field]: value })), reason)
     }
-    for (const overrides of [
-      { artifacts: [42] },
-      { constraintIds: [null] },
-      { articleJudgments: [false] },
-      { atom: 42 },
-      { atom: ' ' },
-      { params: [] },
-      { params: 'mode' },
-    ]) {
-      expect(() => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), ...overrides }] }))).toThrow(FlexiblePlanError)
+    const overrideCases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ artifacts: [42] }, /artifacts 必须是字符串数组/],
+      [{ constraintIds: [null] }, /constraintIds 必须是字符串数组/],
+      [{ articleJudgments: [false] }, /articleJudgments 必须是字符串数组/],
+      [{ atom: 42 }, /atom 非法/],
+      [{ atom: ' ' }, /atom 非法/],
+      [{ params: [] }, /params 必须是对象/],
+      [{ params: 'mode' }, /params 必须是对象/],
+      [{ consumes: 's1' }, /consumes 必须是字符串数组且条目非空/],
+      [{ consumes: [42] }, /consumes 必须是字符串数组且条目非空/],
+      [{ consumes: [' '] }, /consumes 必须是字符串数组且条目非空/],
+    ]
+    for (const [overrides, reason] of overrideCases) {
+      expectPlanError(
+        () => fromJSON(JSON.stringify({ ...base, stages: [{ ...stage('s1'), ...overrides }] })),
+        reason,
+      )
     }
   })
 })
@@ -528,25 +556,25 @@ describe('complete / abandon / terminal guards', () => {
 
   it('abandon empty reason throws (audit fail-closed)', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
-    expect(() => abandon(plan, '')).toThrow(FlexiblePlanError)
-    expect(() => abandon(plan, '   ')).toThrow(FlexiblePlanError)
-    expect(() => abandon(plan, '\t')).toThrow(FlexiblePlanError)
+    expectPlanError(() => abandon(plan, ''), /abandon: reason 不能为空/)
+    expectPlanError(() => abandon(plan, '   '), /abandon: reason 不能为空/)
+    expectPlanError(() => abandon(plan, '\t'), /abandon: reason 不能为空/)
   })
 
   it('completed/abandoned plans reject all mutations', () => {
     const plan = createFlexiblePlan('c', 'invalidation', { stages: [stage('s1')] })
     const done = complete(plan)
-    expect(() => addStage(done, stage('s2'))).toThrow(FlexiblePlanError)
-    expect(() => removeStage(done, 's1')).toThrow(FlexiblePlanError)
-    expect(() => reorderStages(done, ['s1'])).toThrow(FlexiblePlanError)
-    expect(() => confirmStage(done, 's1')).toThrow(FlexiblePlanError)
-    expect(() => rollbackStage(done, 's1')).toThrow(FlexiblePlanError)
-    expect(() => complete(done)).toThrow(FlexiblePlanError)
+    expectPlanError(() => addStage(done, stage('s2')), /仅 active 可变更/)
+    expectPlanError(() => removeStage(done, 's1'), /仅 active 可变更/)
+    expectPlanError(() => reorderStages(done, ['s1']), /仅 active 可变更/)
+    expectPlanError(() => confirmStage(done, 's1'), /仅 active 可变更/)
+    expectPlanError(() => rollbackStage(done, 's1'), /仅 active 可变更/)
+    expectPlanError(() => complete(done), /仅 active 可变更/)
 
     const ab = abandon(plan, 'r')
-    expect(() => addStage(ab, stage('s2'))).toThrow(FlexiblePlanError)
-    expect(() => complete(ab)).toThrow(FlexiblePlanError)
-    expect(() => abandon(ab, 'again')).toThrow(FlexiblePlanError)
+    expectPlanError(() => addStage(ab, stage('s2')), /仅 active 可变更/)
+    expectPlanError(() => complete(ab), /仅 active 可变更/)
+    expectPlanError(() => abandon(ab, 'again'), /仅 active 可变更/)
   })
 })
 
@@ -570,7 +598,7 @@ describe('toCompiledGraph (flexible plan → graph engine)', () => {
     })
     const result = await graph.run({ text: '一种装置' })
     expect(result.completed).toBe(true)
-    expect(Array.isArray(result.state.features)).toBe(true)
-    expect(result.state.pfe_triples || result.state.merge_result).toBeTruthy()
+    expect(result.state.features).toEqual(['特征A', '特征B'])
+    expect(result.state.merge_result).toContain('2 个特征')
   })
 })

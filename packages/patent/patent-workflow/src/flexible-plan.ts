@@ -42,6 +42,8 @@ export type FlexibleStage = {
   atom?: string
   /** 可选：传递给 StageHandler 的静态参数。 */
   params?: Record<string, unknown>
+  /** 可选：上游阶段 id（或投影引用），toManifest 原样写入工作流阶段。 */
+  consumes?: string[]
   status: FlexibleStageStatus
   /** 阶段产物清单（供审计/展示）。 */
   artifacts: string[]
@@ -359,6 +361,7 @@ export function toManifest(state: FlexiblePlanState): WorkflowManifest {
       description: s.goal,
       ...(s.atom !== undefined ? { atom: s.atom } : {}),
       ...(s.params !== undefined ? { params: s.params } : {}),
+      ...(s.consumes !== undefined ? { consumes: [...s.consumes] } : {}),
     }))
   if (stages.length === 0) {
     throw new FlexiblePlanError(`计划 ${state.caseId} 没有待执行阶段（全部已确认）`)
@@ -446,6 +449,7 @@ type LoosePlanState = {
     articleJudgments: unknown
     atom?: unknown
     params?: unknown
+    consumes?: unknown
   } | null>
   currentStageId?: unknown
   revisions: unknown
@@ -527,6 +531,9 @@ export function fromJSON(text: string): FlexiblePlanState {
     }
     if (stage.params !== undefined && !isParamsRecord(stage.params)) {
       throw new FlexiblePlanError(`fromJSON: 阶段 ${stage.id} 的 params 必须是对象`)
+    }
+    if (stage.consumes !== undefined && (!isStringArray(stage.consumes) || stage.consumes.some(entry => entry.trim() === ''))) {
+      throw new FlexiblePlanError(`fromJSON: 阶段 ${stage.id} 的 consumes 必须是字符串数组且条目非空`)
     }
     if (!isStringArray(stage.artifacts)) {
       throw new FlexiblePlanError(`fromJSON: 阶段 ${stage.id} 的 artifacts 必须是字符串数组`)

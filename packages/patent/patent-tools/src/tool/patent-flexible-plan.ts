@@ -77,6 +77,8 @@ export type FlexiblePlanStageInput = {
   atom?: string
   /** Optional static params passed to the stage handler. */
   params?: Record<string, unknown>
+  /** Optional upstream stage ids or projection refs consumed by this stage. */
+  consumes?: string[]
   /** Optional artifact list (default empty). */
   artifacts?: string[]
   /** Optional fact-blackboard constraint ids. */
@@ -185,6 +187,7 @@ const STAGE_SCHEMA = {
     strategy: { type: 'string', required: true, enum: ['chain', 'react', 'sub_agent'] },
     atom: { type: 'string', description: ATOM_PARAM_DESCRIPTION },
     params: { type: 'object', additionalProperties: true, description: 'Static params passed to the stage handler.' },
+    consumes: { type: 'array', items: { type: 'string' }, description: 'Upstream stage ids (or projection refs) consumed by this stage; must reference earlier stages.' },
     artifacts: { type: 'array', items: { type: 'string' } },
     constraintIds: { type: 'array', items: { type: 'string' } },
     articleJudgments: { type: 'array', items: { type: 'string' } },
@@ -203,6 +206,7 @@ function toFlexibleStage(stage: {
   strategy: 'chain' | 'react' | 'sub_agent'
   atom?: string
   params?: object
+  consumes?: readonly string[]
   artifacts?: readonly string[]
   constraintIds?: readonly string[]
   articleJudgments?: readonly string[]
@@ -215,6 +219,7 @@ function toFlexibleStage(stage: {
     strategy: stage.strategy,
     ...(stage.atom !== undefined ? { atom: stage.atom } : {}),
     ...(params !== undefined ? { params } : {}),
+    ...(stage.consumes !== undefined ? { consumes: [...stage.consumes] } : {}),
     status: 'pending',
     artifacts: [...(stage.artifacts ?? [])],
     constraintIds: [...(stage.constraintIds ?? [])],

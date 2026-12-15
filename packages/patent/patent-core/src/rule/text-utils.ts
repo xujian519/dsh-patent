@@ -42,7 +42,7 @@ const NEGATION_COMPOUNDS = ['无可避免', '不可避免']
  * （含中英文句号/分号、叹号、问号、换行、省略号、破折号；不含逗号——中文逗号
  * 连接的两个子句否定语境可跨逗号延续，如"本方案避免侵权，因而不构成侵权"。）
  */
-const SENTENCE_BOUNDARIES = ['。', '；', ';', '！', '？', '?', '!', '\n', '…', '—']
+export const SENTENCE_BOUNDARIES: readonly string[] = ['。', '；', ';', '！', '？', '?', '!', '\n', '…', '—']
 
 /** 否定语境检查选项：窗口大小、否定词表与紧邻前缀词表。 */
 export type NegationContextOptions = {

@@ -480,6 +480,29 @@ describe('PatentWorkflow service', () => {
     }
   })
 
+  it('获批进入 executing 后轮次登记清零：同一案卷的新计划重新计满 maxRounds', async () => {
+    const ctx = new Context()
+    await ctx.plugin(PatentWorkflow, { maxRounds: 1 })
+    try {
+      const agent = makeAgent('plantask-round-reset')
+      await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤A'], { autoApprove: false })
+      const firstReject = ctx.patentWorkflow.reject('case-reset', '先改一版')
+      expect(firstReject.state).toBe('replanning')
+
+      await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤B'], { autoApprove: false })
+      const approved = ctx.patentWorkflow.approve('case-reset')
+      expect(approved.state).toBe('executing')
+
+      // 新计划从 0 轮开始：拒绝一次仍可重规划，而不是继承上一计划的已用轮次。
+      await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤C'], { autoApprove: false })
+      const secondReject = ctx.patentWorkflow.reject('case-reset', '新计划再改')
+      expect(secondReject.state).toBe('replanning')
+      expect(secondReject.roundCapExhausted).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('approve 不受轮次上限影响', async () => {
     const ctx = new Context()
     await ctx.plugin(PatentWorkflow, { maxRounds: 0 })

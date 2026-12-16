@@ -164,6 +164,38 @@ describe('verify_patent_figure', () => {
     }
   })
 
+  it('textCount=0 且无元数据时补充 advisory not-measured 发现', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
+    const ctx = await ctxWith(dir)
+    try {
+      writeFileSync(join(dir, 'fig1.svg'), svg('<path d="M10 10 L30 30" stroke-width="0.25"/>'))
+      const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-nm'), name: 'verify_patent_figure', arguments: { svg_path: 'fig1.svg' } })
+      expect(result.isError).toBe(false)
+      const value = result as { value: { findings: { check: string; advisory?: boolean; message: string }[] } }
+      const unmeasured = value.value.findings.find(finding => finding.check === 'not-measured')
+      expect(unmeasured?.advisory).toBe(true)
+      expect(unmeasured?.message).toContain('Q3a shadow')
+      expect(text(result)).toContain('（提示级：报告但不阻断交付）')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('textCount=0 但旁有生成侧字号元数据时不报未量测', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
+    const ctx = await ctxWith(dir)
+    try {
+      writeFileSync(join(dir, 'fig1.svg'), svg('<path d="M10 10 L30 30" stroke-width="0.25"/>'))
+      writeFileSync(join(dir, 'fig1.figure-input.json'), JSON.stringify({ sections: { label_font_size_mm: 4 } }))
+      const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-meta'), name: 'verify_patent_figure', arguments: { svg_path: 'fig1.svg' } })
+      expect(result.isError).toBe(false)
+      const value = result as { value: { findings: { check: string; advisory?: boolean }[] } }
+      expect(value.value.findings.filter(finding => finding.check === 'not-measured')).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('两条引线交叉时在 findings 里报出', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
     const ctx = await ctxWith(dir)
@@ -174,8 +206,8 @@ describe('verify_patent_figure', () => {
       ].join('\n')))
       const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-leader'), name: 'verify_patent_figure', arguments: { svg_path: 'fig1.svg' } })
       expect(result.isError).toBe(false)
-      const value = result as { value: { findings: { check: string }[] } }
-      expect(value.value.findings.map(finding => finding.check)).toEqual(['leader-crossing'])
+      const value = result as { value: { findings: { check: string; advisory?: boolean }[] } }
+      expect(value.value.findings.filter(finding => finding.advisory !== true).map(finding => finding.check)).toEqual(['leader-crossing'])
       expect(text(result)).toContain('[leader-crossing]')
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -217,6 +249,44 @@ describe('verify_patent_figure', () => {
       expect(value.value.findings.find(finding => finding.check === 'figure-photo')?.advisory).toBeUndefined()
       expect(value.value.findings.find(finding => finding.check === 'figure-orientation')?.advisory).toBe(true)
       expect(text(result)).toContain('（提示级：报告但不阻断交付）')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('检查源旁生成侧字号元数据的多种形态', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-verify-'))
+    const ctx = await ctxWith(dir)
+    try {
+      writeFileSync(join(dir, 'fig1.svg'), svg('<path d="M10 10 L30 30" stroke-width="0.25"/>'))
+      const valid = [
+        JSON.stringify({ sections: { label_font_size_mm: 4 } }),
+        JSON.stringify({ label_font_size_mm: 4 }),
+        JSON.stringify({ generation_metrics: { font_size_mm: 4 } }),
+      ]
+      for (const content of valid) {
+        writeFileSync(join(dir, 'fig1.figure-input.json'), content)
+        const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-meta-ok'), name: 'verify_patent_figure', arguments: { svg_path: 'fig1.svg' } })
+        const findings = (result as { value: { findings: { check: string; advisory?: boolean }[] } }).value.findings
+        expect(findings.some(finding => finding.check === 'not-measured' && finding.advisory === true)).toBe(false)
+      }
+      const invalid = [
+        '{',
+        '[]',
+        'null',
+        '"x"',
+        '{}',
+        JSON.stringify({ sections: [] }),
+        JSON.stringify({ sections: { label_font_size_mm: 0 } }),
+        JSON.stringify({ generation_metrics: [] }),
+        JSON.stringify({ label_font_size_mm: 'x' }),
+      ]
+      for (const content of invalid) {
+        writeFileSync(join(dir, 'fig1.figure-input.json'), content)
+        const result = await executeToolFixture(ctx, { signal, callId: ToolCallId('vf-meta-bad'), name: 'verify_patent_figure', arguments: { svg_path: 'fig1.svg' } })
+        const findings = (result as { value: { findings: { check: string; advisory?: boolean }[] } }).value.findings
+        expect(findings.some(finding => finding.check === 'not-measured' && finding.advisory === true)).toBe(true)
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -492,9 +562,9 @@ describe('verify_patent_figure 图内层级 ↔ 权项', () => {
         },
       }))
       expect(result.isError).toBe(false)
-      const findings = (result as { value: { findings: { check: string; message: string }[] } }).value.findings
-      expect(findings.map(finding => finding.check)).toEqual(['figure-hierarchy'])
-      expect(findings[0]?.message).toContain('把 311 画在 3 之下')
+      const findings = (result as { value: { findings: { check: string; message: string; advisory?: boolean }[] } }).value.findings
+      expect(findings.filter(finding => finding.advisory !== true).map(finding => finding.check)).toEqual(['figure-hierarchy'])
+      expect(findings.find(finding => finding.check === 'figure-hierarchy')?.message).toContain('把 311 画在 3 之下')
       expect(text(result)).toContain('[figure-hierarchy]')
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -513,7 +583,8 @@ describe('verify_patent_figure 图内层级 ↔ 权项', () => {
         arguments: { svg_path: 'fig1.svg', hierarchy: [{ parent: '3', child: '311' }] },
       })
       expect(onlyHierarchy.isError).toBe(false)
-      expect((onlyHierarchy as { value: { findings: unknown[] } }).value.findings).toEqual([])
+      const hierarchyFindings = (onlyHierarchy as { value: { findings: { advisory?: boolean }[] } }).value.findings
+      expect(hierarchyFindings.filter(finding => finding.advisory !== true)).toEqual([])
       const onlyClaims = await executeToolFixture(ctx, {
         signal,
         callId: ToolCallId('vh3'),
@@ -521,7 +592,8 @@ describe('verify_patent_figure 图内层级 ↔ 权项', () => {
         arguments: { svg_path: 'fig1.svg', claims: '所述恒电位控制单元31的输入端311，其特征在于……' },
       })
       expect(onlyClaims.isError).toBe(false)
-      expect((onlyClaims as { value: { findings: unknown[] } }).value.findings).toEqual([])
+      const claimsFindings = (onlyClaims as { value: { findings: { advisory?: boolean }[] } }).value.findings
+      expect(claimsFindings.filter(finding => finding.advisory !== true)).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

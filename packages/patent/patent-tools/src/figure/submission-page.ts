@@ -70,7 +70,7 @@ const CHAR_HEIGHT_RATIO = 0.7
  * 图号与页码由落版/文档层按毫米给定，视图名是独立的一行标题；三者都不参与
  * 「图面数字与字母的最小实测字高」。
  */
-const NON_BODY_TEXT_ROLES: ReadonlySet<string> = new Set(['caption', 'sheet-number', 'view-name'])
+export const NON_BODY_TEXT_ROLES: ReadonlySet<string> = new Set(['caption', 'sheet-number', 'view-name'])
 
 /**
  * 一个 `<text>` 的字号换算成毫米。
@@ -429,6 +429,15 @@ export type CharHeightInput = {
 }
 
 /**
+ * 字号（毫米）折成数字与字母字高（毫米）：按 0.7 的大写字母高度比。
+ * @param fontSizeMm - 字号（毫米）。
+ * @returns 字高（毫米）。
+ */
+export function charHeightFromFontSizeMm(fontSizeMm: number): number {
+  return fontSizeMm * CHAR_HEIGHT_RATIO
+}
+
+/**
  * 字高指标：取「声明正文字号」与「图内最小实测字号」的较小值。
  *
  * 声明字号是调用方的口径（DOT 图的 fontsize、直绘图型的默认毫米），实测字号反映
@@ -441,7 +450,7 @@ export function measureCharHeightMm(input: CharHeightInput): { charHeightMm: num
   const declaredMm = input.bodyFontSize * input.userUnitToMmY
   const measuredMm = measureMinFontSizeMm(input.inner, input.userUnitToMmY)
   const fontMm = measuredMm === undefined ? declaredMm : Math.min(measuredMm, declaredMm)
-  const charHeightMm = fontMm * CHAR_HEIGHT_RATIO * input.pageScale
+  const charHeightMm = charHeightFromFontSizeMm(fontMm) * input.pageScale
   return { charHeightMm, reducedCharHeightMm: charHeightMm * input.reductionRatio }
 }
 

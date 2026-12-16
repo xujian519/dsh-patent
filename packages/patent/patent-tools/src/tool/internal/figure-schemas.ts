@@ -132,9 +132,10 @@ export const FIGURE_FORM_EVIDENCE_SCHEMA = {
       },
       has_caption: { type: 'boolean', required: true, description: '落版页上是否已标注图号' },
       abstract_figure: { type: 'boolean', description: '本幅是否为请求书指定的摘要附图' },
-      char_height_mm: { type: 'number', description: '落版后正文数字与字母的字高（毫米）' },
-      placed_width_mm: { type: 'number', description: '落版后图形占用的宽（毫米）' },
-      placed_height_mm: { type: 'number', description: '落版后图形占用的高（毫米）' },
+      svg_path: {
+        type: 'string',
+        description: '实际 SVG artifact 路径（工作区相对或绝对）；给出时由本工具直接量测画布与图面文字字号，不采用调用方填写的尺寸或字高',
+      },
       render_findings: checkFindingsSchema('`verify_patent_figure` 的 findings（check 与 message 原样给出）'),
       delivery_findings: checkFindingsSchema('交付复核（`delivery_review=true`）的 findings'),
     },

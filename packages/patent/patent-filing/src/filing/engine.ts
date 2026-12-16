@@ -21,7 +21,7 @@ import {
 import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
 import type { FigureCapabilityProviders, PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { PatentFilingError } from '../types.ts'
+import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from '../types.ts'
 import type {
   FilingBuildResult,
   FilingContent,
@@ -50,6 +50,7 @@ import { resolveFigureEvidence } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
 import { svgHasCaptionEvidence } from './svg-caption.ts'
 import { validateContent } from './content.ts'
+import { parseFigureMetrics } from './figure-metrics.ts'
 
 /**
  * 历史输出目录 `.dsh/documents`。
@@ -114,6 +115,8 @@ export interface BuildEngineOptions extends EngineInvocation {
   figureCapabilities?: () => FigureCapabilityProviders | undefined
   /** 附图证据门禁档位；缺省 `warning`。 */
   figureEvidenceGate?: FigureEvidenceGate
+  /** 摘要附图纸面字号部署阈值（毫米）；缺省 1.0。 */
+  figureAbstractMinFontSizeMm?: number
 }
 
 /** 验收需要的引擎设置。 */
@@ -492,12 +495,17 @@ export async function buildFiling(
   try {
     const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage, content.patentType, cwd)
     const contentPath = join(work, 'content.json')
-    await writeFile(contentPath, JSON.stringify({ ...content, figures: prepared.figures }, null, 2), 'utf8')
+    await writeFile(contentPath, JSON.stringify({
+      ...content,
+      figures: prepared.figures,
+      source_figures: content.figures.map(path => resolve(cwd, path)),
+    }, null, 2), 'utf8')
     const report = obj(await runEngine(options, join(getEngineDir(), 'build.py'), [
       '--spec', options.specPath,
       '--content', contentPath,
       '--template', options.templatePath,
       '--out', docxPath,
+      '--abstract-min-font-size-mm', String(options.figureAbstractMinFontSizeMm ?? DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM),
     ], cwd, signal), 'build 报告')
     // 给出验收引用时，写盘后重新打开实际 DOCX：引擎报告的是“打算写什么”，这里核对
     // “盘上实际有什么”，并把结果固化成交付记录供最终核验重读。
@@ -603,6 +611,7 @@ export async function buildFiling(
       // 验收已经算过同一份模板的指纹，不再读第二遍。
       templateFingerprint: verification.templateFingerprint,
       warnings: [...prepared.warnings, ...evidence.warnings],
+      ...(report.figure_metrics === undefined ? {} : { figureMetrics: parseFigureMetrics(report.figure_metrics) }),
       ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),
       ...(evidence.summaries === undefined ? {} : { figureEvidenceSummaries: [...evidence.summaries] }),
       ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),

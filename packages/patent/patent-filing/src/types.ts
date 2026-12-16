@@ -101,6 +101,83 @@ export interface SectionTally {
   figures: number
 }
 
+/** Q3a shadow 度量阈值（毫米）：摘要附图纸面字号的部署内控下限。 */
+export const DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM = 1.0
+
+/** 附图源件摘要：源视口/位图尺寸与可量测的文字元数据。 */
+export interface FigureSourceSummary {
+  /** 源件类别。 */
+  kind: 'svg' | 'raster'
+  /** 源件路径。 */
+  path: string
+  /** 源视口宽或位图物理宽（毫米）。 */
+  widthMm: number
+  /** 源视口高或位图物理高（毫米）。 */
+  heightMm: number
+  /** 准备入文位图的像素宽。 */
+  pixelWidth?: number
+  /** 准备入文位图的像素高。 */
+  pixelHeight?: number
+  /** 准备入文位图的水平 DPI。 */
+  dpiX?: number
+  /** 准备入文位图的垂直 DPI。 */
+  dpiY?: number
+  /** 源 SVG 的 `<text>` 元素数。 */
+  textCount?: number
+  /** 源旁存在生成侧 `figure-input.json`。 */
+  hasGenerationMetadata: boolean
+}
+
+/** 纸面字号来源。 */
+export type FigureFontSizeSource = 'figure-input-json' | 'svg-text' | 'not-measured'
+
+/** 纸面字高来源；Q3a 不实现轮廓测量，无法量测时固定为 `not-measured`。 */
+export type FigureCharHeightSource = 'not-measured' | 'text-outline' | 'path-outline'
+
+/** 摘要附图 shadow 判定。 */
+export interface FigureMetricShadow {
+  /** 被判定指标。 */
+  metric: 'paper_font_size_mm'
+  /** 部署阈值（毫米）。 */
+  thresholdMm: number
+  /** 相对阈值的阴影状态。 */
+  status: 'below-minimum' | 'ok' | 'not-measured'
+}
+
+/** 一幅附图的落版度量与来源。 */
+export interface FigurePlacementMetric {
+  /** 承载该图的节键。 */
+  section: string
+  /** 图在 `content.figures` 中的 0 起下标。 */
+  figureIndex: number
+  /** 图号（下标 + 1）。 */
+  figureNumber: number
+  /** 落版宽依据：节级 box 或模板图宽。 */
+  widthBasis: 'section-box' | 'template-width'
+  /** 节级 box 宽高（毫米）；仅节级 box 模式给出。 */
+  boxMm?: number[]
+  /** 实际入文宽（毫米）。 */
+  placedWidthMm: number
+  /** 实际入文高（毫米）。 */
+  placedHeightMm: number
+  /** 入文宽 ÷ 源宽。 */
+  placedScale: number
+  /** 缩放比的分母来源。 */
+  scaleSource: 'svg-viewport' | 'raster-dpi'
+  /** 源件摘要。 */
+  source: FigureSourceSummary
+  /** 纸面字号（毫米）；未量测时缺省。 */
+  paperFontSizeMm?: number
+  /** 纸面字号来源。 */
+  fontSizeSource: FigureFontSizeSource
+  /** 纸面字高（毫米）；只在实际测量文字/路径轮廓时给出。 */
+  paperCharHeightMm?: number
+  /** 纸面字高来源。 */
+  charHeightSource: FigureCharHeightSource
+  /** 摘要附图 shadow 判定；只对摘要附图节给出。 */
+  shadow?: FigureMetricShadow
+}
+
 /** 模板反解出的体例。 */
 export interface TemplateStyle {
   /** 模板分节数。 */
@@ -151,6 +228,8 @@ export interface FilingBuildResult {
   figureDeliveryRefs?: string[]
   /** 交付记录正文的完整 sha256；与 `figureDeliveryRef` 同时给出。 */
   figureDeliveryManifestSha256?: string
+  /** Q3a 落版度量（逐图，按出现顺序）；旧引擎报告缺该字段时缺省。 */
+  figureMetrics?: FigurePlacementMetric[]
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
   pdfSha256?: string
   /**

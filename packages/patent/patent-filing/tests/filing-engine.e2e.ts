@@ -5,6 +5,7 @@
 // has none: an early `return` inside the case would report a pass for a run that
 // never happened.
 import { spawnSync } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +14,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { DEFAULT_ENGINE_TIMEOUT_MS, buildFiling, defaultSpecPath, defaultTemplatePath, findPython, verifyFiling } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
+import { inspectFinalDocx } from './final-artifact.ts'
 
 /**
  * The interpreter that can run the engine, or undefined when this host has none.
@@ -38,6 +40,46 @@ const SQUARE_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
 const MARKED_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=='
+
+/** CRC-32（PNG 块校验）。 */
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff
+  for (const byte of data) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1))
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+/** PNG 块：长度 + 类型 + 数据 + CRC。 */
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typeBuffer = Buffer.from(type, 'ascii')
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])))
+  return Buffer.concat([length, typeBuffer, data, checksum])
+}
+
+/** 生成指定像素尺寸的纯白 RGB PNG（用于非方形落版比例断言）。 */
+function solidPng(width: number, height: number): Buffer {
+  const row = Buffer.alloc(1 + width * 3, 255)
+  row[0] = 0
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
 
 /**
  * The raster the engine actually embedded first in the document, read back from the
@@ -245,6 +287,92 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       // 「摘要附图」节 1 张 + 「说明书附图」节 2 张。
       expect(built.sections.map(tally => tally.figures)).toEqual([0, 1, 0, 0, 2])
       expect(firstEmbeddedImage(python, built.docxPath)).toEqual(await readFile(secondFigure))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it('摘要附图按 40×60 毫米版心等比落版并输出度量', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-metrics-'))
+    try {
+      const tall = join(dir, 'fig1.png')
+      const wide = join(dir, 'fig2.png')
+      await writeFile(tall, solidPng(100, 150))
+      await writeFile(wide, solidPng(150, 100))
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const common = {
+        subprocess,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off' as const,
+      }
+      const built = await buildFiling({
+        content: {
+          abstract: ['本发明公开了一种用于校验摘要附图落版的装置。'],
+          claims: ['1. 一种用于校验摘要附图落版的装置，其特征在于，包括本体。'],
+          specification: [
+            { kind: 'h3', text: '技术领域' },
+            { kind: 'p', text: '本发明属于机械领域。' },
+            { kind: 'h3', text: '背景技术' },
+            { kind: 'p', text: '现有装置缺少摘要附图落版度量。' },
+            { kind: 'h3', text: '发明内容' },
+            { kind: 'p', text: '本发明提供一种装置。' },
+            { kind: 'h3', text: '附图说明' },
+            { kind: 'p', text: '图1为装置的立体图；图2为装置的剖视图。' },
+            { kind: 'h3', text: '具体实施方式' },
+            { kind: 'p', text: '下面结合附图对本发明作进一步说明。' },
+          ] as { kind: 'h3' | 'p'; text: string }[],
+          figures: [tall, wide],
+        },
+        outputName: '摘要附图落版',
+        outputDir: dir,
+      }, { ...common, outputRoot: dir, figureScale: 1 }, dir, new AbortController().signal)
+
+      const metrics = built.figureMetrics ?? []
+      expect(metrics).toHaveLength(3)
+      expect(metrics[0]).toMatchObject({
+        section: 'abstract_figure',
+        figureIndex: 0,
+        figureNumber: 1,
+        widthBasis: 'section-box',
+        boxMm: [40, 60],
+        scaleSource: 'raster-dpi',
+        fontSizeSource: 'not-measured',
+        charHeightSource: 'not-measured',
+        shadow: { metric: 'paper_font_size_mm', thresholdMm: 1, status: 'not-measured' },
+        source: { kind: 'raster', pixelWidth: 100, pixelHeight: 150, hasGenerationMetadata: false },
+      })
+      expect(metrics[0]?.placedWidthMm).toBeCloseTo(40, 2)
+      expect(metrics[0]?.placedHeightMm).toBeCloseTo(60, 2)
+      expect(metrics[0]?.paperFontSizeMm).toBeUndefined()
+      expect(metrics[0]?.paperCharHeightMm).toBeUndefined()
+      expect(metrics[1]).toMatchObject({
+        section: 'figures',
+        figureIndex: 0,
+        widthBasis: 'template-width',
+        source: { kind: 'raster', pixelWidth: 100, pixelHeight: 150 },
+      })
+      expect(metrics[1]?.boxMm).toBeUndefined()
+      expect(metrics[1]?.placedWidthMm).toBeCloseTo(145, 2)
+      expect(metrics[1]?.placedHeightMm).toBeCloseTo(217.5, 2)
+      expect(metrics[2]).toMatchObject({
+        section: 'figures',
+        figureIndex: 1,
+        widthBasis: 'template-width',
+        source: { kind: 'raster', pixelWidth: 150, pixelHeight: 100 },
+      })
+      expect(metrics[2]?.placedWidthMm).toBeCloseTo(145, 2)
+      expect(metrics[2]?.placedHeightMm).toBeCloseTo(96.67, 1)
+
+      const facts = await inspectFinalDocx(built.docxPath)
+      expect(facts.drawingExtents).toHaveLength(3)
+      expect(facts.drawingExtents[0]?.widthMm).toBeCloseTo(40, 1)
+      expect(facts.drawingExtents[0]?.heightMm).toBeCloseTo(60, 1)
+      expect(facts.drawingExtents[1]?.widthMm).toBeCloseTo(145, 1)
+      expect(facts.drawingExtents[1]?.heightMm).toBeCloseTo(217.5, 1)
+      expect(facts.drawingExtents[2]?.widthMm).toBeCloseTo(145, 1)
+      expect(facts.drawingExtents[2]?.heightMm).toBeCloseTo(96.67, 1)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

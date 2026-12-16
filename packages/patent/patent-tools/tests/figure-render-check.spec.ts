@@ -1372,6 +1372,14 @@ describe('renderCheckReport 四态优先级', () => {
     expect(renderCheckReport({ ...base, findings: [notMeasured, blocking] }).status).toBe('failed')
     expect(renderCheckReport({ ...base, findings: [advisory, notMeasured, blocking] }).status).toBe('failed')
   })
+
+  it('advisory not-measured 只作提示，不进入评估缺口也不改变状态', () => {
+    const advisoryNotMeasured = { ...notMeasured, advisory: true }
+    const projected = renderCheckReport({ ...base, findings: [advisoryNotMeasured] })
+    expect(projected.status).toBe('passed')
+    expect(projected.assessmentIssues).toEqual([])
+    expect(projected.findings).toEqual([{ check: 'not-measured', severity: 'advisory', message: '未量测' }])
+  })
 })
 
 describe('节点/边语义分组', () => {

@@ -152,6 +152,51 @@ describe('buildFigureDeliveryManifest', () => {
       delivery: { docxSha256: sha('f'), media: [] },
     })).toThrow(/图号重复/)
   })
+  it('validates optional review fields, figure numbers and pending fields like the parser', () => {
+    const binding = {
+      figureNumber: 1,
+      acceptanceRef: `figure_acceptance@${sha('a')}`,
+      artifactRef: `drawing_artifact@${sha('b')}`,
+      artifactDigest: sha('c'),
+      sourceFigureSha256: sha('d'),
+      sourceFigureKind: 'svg' as const,
+      preparedRasterSha256: sha('e'),
+    }
+    const delivery = { docxSha256: sha('f'), media: [] }
+    const review = { caseId: 'case-1', figures: [binding], delivery }
+    expect(() => buildFigureDeliveryManifest({ ...review, draftDigest: 'sha256:bad' })).toThrow(/draftDigest/)
+    expect(() => buildFigureDeliveryManifest({ ...review, filingReviewRef: 'filing_review@bad' })).toThrow(/filingReviewRef/)
+    expect(() => buildFigureDeliveryManifest({ ...review, signingReceiptRef: 'figure_review@bad' })).toThrow(/signingReceiptRef/)
+    expect(() => buildFigureDeliveryManifest({
+      ...review,
+      signingReceiptRef: `figure_review@${sha('3')}`,
+    })).toThrow(/不得携带 signingReceiptRef/)
+    expect(() => buildFigureDeliveryManifest({
+      ...review,
+      figures: [{ ...binding, figureNumber: 0 }],
+    })).toThrow(/正整数/)
+    expect(() => buildFigureDeliveryManifest({
+      ...review,
+      pendingBibliographic: [{ field: '', value: 'x' }],
+    })).toThrow(/pendingBibliographic/)
+    expect(() => buildFigureDeliveryManifest({
+      ...review,
+      pendingBibliographic: [{ field: 'applicant', value: '' }],
+    })).toThrow(/pendingBibliographic/)
+    const valid = buildFigureDeliveryManifest({
+      ...review,
+      draftDigest: `sha256:${sha('1')}`,
+      filingReviewRef: `filing_review@${sha('2')}`,
+      pendingBibliographic: [{ field: 'applicant', value: '待补录' }],
+    })
+    expect(valid).toMatchObject({
+      deliveryProfile: 'review',
+      draftDigest: `sha256:${sha('1')}`,
+      filingReviewRef: `filing_review@${sha('2')}`,
+      pendingBibliographic: [{ field: 'applicant', value: '待补录' }],
+    })
+    expect(parseFigureDeliveryManifest(`${JSON.stringify(valid)}\n`, 'x')).toEqual(valid)
+  })
 })
 
 describe('write and read', () => {

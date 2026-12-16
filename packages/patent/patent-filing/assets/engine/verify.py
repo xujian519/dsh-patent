@@ -59,13 +59,28 @@ def _load_policy(path: Path | None, expected_digest: str | None) -> tuple[dict, 
         policy = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SystemExit(f"内容卫生策略不是合法 JSON：{exc}") from exc
-    if not isinstance(policy, dict) or policy.get("version") != 1:
+    if not isinstance(policy, dict):
+        raise SystemExit("内容卫生策略必须是 JSON 对象")
+    unknown = sorted(set(policy) - {"version", *HYGIENE_CATEGORIES})
+    if unknown:
+        raise SystemExit(f"内容卫生策略含未知字段：{', '.join(unknown)}")
+    version = policy.get("version")
+    if type(version) is not int or version != 1:
         raise SystemExit("内容卫生策略版本不受支持；只接受 version=1")
+    normalized = {"version": 1}
     for category in HYGIENE_CATEGORIES:
         terms = policy.get(category)
-        if not isinstance(terms, list) or any(not isinstance(term, str) or not term for term in terms):
+        if not isinstance(terms, list):
             raise SystemExit(f"内容卫生策略的 {category} 必须是非空字符串数组")
-    return policy, f"sha256:{actual}"
+        cleaned = []
+        for term in terms:
+            if not isinstance(term, str) or not term.strip():
+                raise SystemExit(f"内容卫生策略的 {category} 含空词条或非字符串项")
+            trimmed = term.strip()
+            if trimmed not in cleaned:
+                cleaned.append(trimmed)
+        normalized[category] = cleaned
+    return normalized, f"sha256:{actual}"
 
 
 def _scan_hygiene(body_text: str, policy: dict) -> dict:

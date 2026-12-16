@@ -298,14 +298,6 @@ export function renderBuildResult(value: FilingBuildResult): string {
 }
 
 /**
- * 把成文后自动验收的结论渲染为模型可读行。
- *
- * 未通过时写明成品已在盘上：调用方既要知道该修正哪几条断言，也要知道盘上已有一份
- * 待替换的成品，不必把它当成成文失败。
- * @param verification - 成文后立刻跑出的验收结论。
- * @returns 一行结论，或结论加逐条未通过断言。
- */
-/**
  * 把附图证据复核摘要渲染为模型可读行。
  * @param evidence - 按验收引用重算的摘要。
  * @returns 复核结论与逐条差异。
@@ -321,13 +313,18 @@ function renderFigureEvidence(evidence: FigureEvidenceSummary): string[] {
   ]
 }
 
+/**
+ * 把成文后自动验收的结论渲染为模型可读行。
+ * @param verification - 成文后立刻跑出的验收结论。
+ * @returns 一行结论，或结论加逐条未通过断言。
+ */
 function renderVerification(verification: FilingVerifyResult): string[] {
   const { info } = verification
   if (verification.passed) {
     return [`验收：✅ 断言全部通过（分节 ${info.sections} · 权项 ${info.claims} · 附图 ${info.figures}）`]
   }
   return [
-    `验收：❌ ${verification.errors.length} 项未通过——成品已写出，修正草案后重新成文：`,
+    `验收：❌ ${verification.errors.length} 项未通过——成品未交付，修正草案后重新成文：`,
     ...verification.errors.map(error => `  - ${error}`),
   ]
 }

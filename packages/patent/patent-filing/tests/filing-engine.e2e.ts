@@ -37,6 +37,7 @@ import {
 } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
 import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
+import { getEngineDir } from '../src/filing/assets.ts'
 import { inspectFinalDocx, inspectFinalPdf } from './final-artifact.ts'
 
 /**
@@ -509,7 +510,7 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         verify: async (request) => {
           const receipt: FilingReviewReceipt = buildFilingReviewReceipt({
             caseId: request.caseId,
-            draftDigest: 'd'.repeat(64),
+            draftDigest: request.draftDigest,
             projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
             completed: true,
             degradedSteps: [],
@@ -669,6 +670,70 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       }, formalOptions, dir, signal)).rejects.toMatchObject({ code: 'filing_verification_failed' })
       expect(await readFile(oldFormal, 'utf8')).toBe('old-formal')
       expect(existsSync(join(dir, `正式件.formal-${digest.slice(7)}.figure-delivery.json`))).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it('rejects malformed content hygiene policies and formal digests in the Python engine', async () => {
+    const python = enginePython()
+    if (python === undefined) throw new Error('本机缺少可运行引擎的解释器')
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-python-guard-'))
+    try {
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const signal = new AbortController().signal
+      const draft = formalDraft('检测精度按估算值给出')
+      const options: BuildEngineOptions = {
+        subprocess,
+        pythonPath: python,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: dir,
+        workRoot: dir,
+        figureScale: 1,
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off',
+      }
+      const built = await buildFiling({
+        content: contentFromDraft(draft),
+        draft,
+        outputName: 'guard',
+        outputDir: dir,
+      }, options, dir, signal)
+      const engineDir = getEngineDir()
+      const basePolicy = JSON.parse(resolveContentHygienePolicy().text) as Record<string, unknown>
+      const badPolicies: [Record<string, unknown>, string][] = [
+        [{ ...basePolicy, version: true }, '版本不受支持'],
+        [{ ...basePolicy, unexpected: [] }, '未知字段'],
+        [{ ...basePolicy, internalTraces: ['  '] }, '空词条'],
+      ]
+      for (const [index, [policy, message]] of badPolicies.entries()) {
+        const policyPath = join(dir, `bad-policy-${String(index)}.json`)
+        await writeFile(policyPath, JSON.stringify(policy))
+        const result = spawnSync(python, [
+          join(engineDir, 'verify.py'),
+          '--spec', defaultSpecPath(),
+          '--docx', built.docxPath,
+          '--template', defaultTemplatePath(),
+          '--content-policy', policyPath,
+          '--delivery-profile', 'review',
+        ], { encoding: 'utf8' })
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain(message)
+      }
+      const contentPath = join(dir, 'content.json')
+      await writeFile(contentPath, JSON.stringify(contentFromDraft(draft)))
+      const build = spawnSync(python, [
+        join(engineDir, 'build.py'),
+        '--spec', defaultSpecPath(),
+        '--content', contentPath,
+        '--template', defaultTemplatePath(),
+        '--out', join(dir, 'bad-formal.docx'),
+        '--delivery-profile', 'formal',
+        '--draft-digest', `sha256:${'A'.repeat(64)}`,
+      ], { encoding: 'utf8' })
+      expect(build.status).not.toBe(0)
+      expect(build.stderr).toContain('小写十六进制')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

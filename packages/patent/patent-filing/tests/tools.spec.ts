@@ -610,9 +610,9 @@ describe('build_patent_filing tool', () => {
     expect(text).toContain('提示：位图无法核验图号：/out/f1.png')
   })
 
-  it('says a failing acceptance run left the filing on disk', () => {
+  it('says a failing acceptance run delivered no filing', () => {
     const text = renderBuildResult(buildResult(verifyResult({ passed: false, errors: ['分节数 4 ≠ 期望 5'] })))
-    expect(text).toContain('验收：❌ 1 项未通过——成品已写出，修正草案后重新成文：')
+    expect(text).toContain('验收：❌ 1 项未通过——成品未交付，修正草案后重新成文：')
     expect(text).toContain('  - 分节数 4 ≠ 期望 5')
   })
 

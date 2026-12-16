@@ -380,28 +380,23 @@ export async function renderPatentDocument(
         },
       )
       if (pdfResult.ok) {
-        let pdfValid = true
+        let stampedCount: number | undefined
         if (complianceScope === 'external-filing') {
           // 表单模板自带「第 N 页 共 M 页」页脚：只读页数回填 HTML，不再叠加 N/M。
           const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
           if (stamped.ok) {
-            pageCount = stamped.pageCount
+            stampedCount = stamped.pageCount
             if (isFormTemplateId(input.template)) {
               const templatePages = countTemplatePages(html)
               if (templatePages !== stamped.pageCount) {
                 warnings.push(`模板页数（${templatePages}）与 PDF 页数（${stamped.pageCount}）不一致：表单模板每页固定 297mm 高，内容超出会被裁切或产生额外页，检查内容长度与模板分页`)
               }
             }
-            const updated = backfillPageCount(html, stamped.pageCount)
-            if (updated !== html) {
-              html = updated
-              await writeFileAtomic(stagedHtmlPath, html, { mode: 0o644 })
-            }
           } else {
             warnings.push(`PDF 页码未写入，HTML 总页数未回填：${stamped.error}`)
           }
         }
-        // 读取实际暂存 PDF，确认文件非空且带 PDF 头后再发布。
+        // 读取实际暂存 PDF，确认文件非空且带 PDF 头后再回填 HTML 并发布。
         try {
           const bytes = await readFile(pdfResult.path)
           if (bytes.byteLength === 0 || Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-') {
@@ -409,13 +404,16 @@ export async function renderPatentDocument(
           }
           pdfBytes = bytes
           renderedPdfPath = pdfPath
+          if (stampedCount !== undefined) {
+            pageCount = stampedCount
+            const updated = backfillPageCount(html, stampedCount)
+            if (updated !== html) {
+              html = updated
+              await writeFileAtomic(stagedHtmlPath, html, { mode: 0o644 })
+            }
+          }
         } catch (error) {
-          pdfValid = false
           pdfError = `PDF 暂存文件验证失败：${String(error)}`
-        }
-        if (!pdfValid) {
-          renderedPdfPath = undefined
-          pageCount = undefined
         }
       } else {
         pdfError = pdfResult.error
@@ -430,8 +428,11 @@ export async function renderPatentDocument(
       throw new DocumentRenderError('HTML 暂存文件读回与回填后内容不一致')
     }
     // 发布顺序：先 PDF 后 HTML（HTML 作为主交付最后原子替换）；全部使用同目录临时件原子替换。
+    // PDF 未产出时移除同名旧 PDF，避免新 HTML 与上一轮 PDF 混配。
     if (pdfBytes !== undefined) {
       await writeFileAtomic(pdfPath, pdfBytes, { mode: 0o644 })
+    } else if (format === 'pdf' || format === 'both') {
+      await rm(pdfPath, { force: true })
     }
     await writeFileAtomic(htmlPath, finalHtml, { mode: 0o644 })
 

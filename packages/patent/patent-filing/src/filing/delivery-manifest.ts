@@ -2,9 +2,9 @@
  * 成文交付记录：把 DOCX 与内嵌媒体的实际摘要写在成品旁边。
  *
  * 记录绑定成文所用的验收引用、artifact 与准备入文的源图／位图摘要；最终核验重读
- * 实际 DOCX 与记录比对。v2 记录逐图保存同一案件级验收文件下的全部绑定；v1 只保存
- * 一张图，读取时保留以核对既有成品。记录只保存摘要与标识，不保存绝对路径或时间，
- * 因此同一输入重写得到同一份正文。
+ * 实际 DOCX 与记录比对。v3 记录交付档、草案摘要、逐图证据等级、审核/签认引用、
+ * 待补录著录项与验证摘要；v2 只记录逐图绑定；v1 只保存一张图，读取时保留以核对既有成品。
+ * 记录只保存摘要与标识，不保存绝对路径或时间，因此同一输入重写得到同一份正文。
  * @module @deepseek-ai/dsh-patent-filing/filing/delivery-manifest
  */
 
@@ -117,14 +117,23 @@ export function figureDeliveryManifestPath(docxPath: string): string {
  */
 export function buildFigureDeliveryManifest(input: FigureDeliveryManifestInput): FigureDeliveryManifestV3 {
   const profile = input.deliveryProfile ?? 'review'
+  if (input.draftDigest !== undefined && !/^sha256:[0-9a-f]{64}$/u.test(input.draftDigest)) {
+    throw new PatentFilingError('交付记录的 draftDigest 必须是 sha256:<64 位小写十六进制>', 'filing_delivery_manifest_invalid')
+  }
+  if (input.filingReviewRef !== undefined && !/^filing_review@[0-9a-f]{64}$/u.test(input.filingReviewRef)) {
+    throw new PatentFilingError('交付记录的 filingReviewRef 必须是 filing_review@<64 位小写十六进制>', 'filing_delivery_manifest_invalid')
+  }
+  if (input.signingReceiptRef !== undefined && !/^figure_review@[0-9a-f]{64}$/u.test(input.signingReceiptRef)) {
+    throw new PatentFilingError('交付记录的 signingReceiptRef 必须是 figure_review@<64 位小写十六进制>', 'filing_delivery_manifest_invalid')
+  }
   if (profile === 'formal') {
-    if (input.draftDigest === undefined || !/^sha256:[0-9a-f]{64}$/u.test(input.draftDigest)) {
+    if (input.draftDigest === undefined) {
       throw new PatentFilingError('formal 交付记录需要当前草案的版本化 draftDigest', 'filing_delivery_manifest_invalid')
     }
-    if (input.filingReviewRef === undefined || !/^filing_review@[0-9a-f]{64}$/u.test(input.filingReviewRef)) {
+    if (input.filingReviewRef === undefined) {
       throw new PatentFilingError('formal 交付记录需要 filing_review@ 引用的提交前审核 receipt', 'filing_delivery_manifest_invalid')
     }
-    if (input.signingReceiptRef === undefined || !/^figure_review@[0-9a-f]{64}$/u.test(input.signingReceiptRef)) {
+    if (input.signingReceiptRef === undefined) {
       throw new PatentFilingError('formal 交付记录需要 figure_review@ 引用的签认 receipt', 'filing_delivery_manifest_invalid')
     }
     for (const figure of input.figures) {
@@ -135,13 +144,29 @@ export function buildFigureDeliveryManifest(input: FigureDeliveryManifestInput):
         )
       }
     }
+  } else if (input.signingReceiptRef !== undefined) {
+    throw new PatentFilingError('review 交付记录不得携带 signingReceiptRef', 'filing_delivery_manifest_invalid')
   }
   const numbers = new Set<number>()
   for (const figure of input.figures) {
+    if (!Number.isInteger(figure.figureNumber) || figure.figureNumber < 1) {
+      throw new PatentFilingError(
+        `交付记录图号必须是正整数：${String(figure.figureNumber)}`,
+        'filing_delivery_manifest_invalid',
+      )
+    }
     if (numbers.has(figure.figureNumber)) {
       throw new PatentFilingError(`交付记录图号重复：${String(figure.figureNumber)}`, 'filing_delivery_manifest_invalid')
     }
     numbers.add(figure.figureNumber)
+  }
+  for (const [index, entry] of (input.pendingBibliographic ?? []).entries()) {
+    if (entry.field.length === 0 || entry.value.length === 0) {
+      throw new PatentFilingError(
+        `交付记录 pendingBibliographic[${String(index)}] 的 field 与 value 必须是非空字符串`,
+        'filing_delivery_manifest_invalid',
+      )
+    }
   }
   const verification = input.verification ?? { passed: true, errors: [] }
   return {

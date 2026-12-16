@@ -532,6 +532,7 @@ describe('render_patent_document tool', () => {
     try {
       process.chdir(dir)
       writeFileSync(join(dir, 'chrome'), '')
+      writeFileSync(join(dir, 'pdf-bad.pdf'), 'stale pdf')
       const subprocess = fakeSubprocess((spec) => {
         const pdfArg = spec.argv.find(a => a.startsWith('--print-to-pdf='))
         if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), 'not-a-pdf')

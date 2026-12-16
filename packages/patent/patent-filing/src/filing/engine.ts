@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import {
@@ -613,8 +614,29 @@ async function verifyBuildFilingReview(
       draftDigest,
       projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
     })
+    const bindingProblems: string[] = []
+    if (report.receiptRef !== receiptRef) {
+      bindingProblems.push(`receiptRef ${report.receiptRef} 与请求的 ${receiptRef} 不一致`)
+    }
+    if (report.receipt.caseId !== input.caseId) {
+      bindingProblems.push(`caseId ${report.receipt.caseId} 与请求的 ${input.caseId} 不一致`)
+    }
+    if (report.receipt.draftDigest !== draftDigest) {
+      bindingProblems.push(`draftDigest ${report.receipt.draftDigest} 与当前草案 ${draftDigest} 不一致`)
+    }
+    const projectionVersion: number = report.receipt.projectionVersion
+    if (projectionVersion !== FILING_DRAFT_PROJECTION_VERSION) {
+      bindingProblems.push(`projectionVersion ${String(projectionVersion)} 与当前版本 ${String(FILING_DRAFT_PROJECTION_VERSION)} 不一致`)
+    }
+    if (bindingProblems.length > 0) {
+      throw new PatentFilingError(
+        `申请文件审核 receipt 与当前请求不匹配（${receiptRef}）：${bindingProblems.join('；')}`,
+        'filing_review_rejected',
+      )
+    }
     return { report, caseDir }
   } catch (error) {
+    if (error instanceof PatentFilingError) throw error
     if (error instanceof FigureCapabilityError) {
       throw new PatentFilingError(
         `申请文件审核 receipt 校验未通过（${receiptRef}）：${error.message}`,
@@ -694,14 +716,21 @@ async function verifyFormalSigningReceipt(
     )
   }
   try {
-    await approvals.verify({
+    const result = await approvals.verify({
       caseDir,
       receiptRef,
       caseId: approvalCaseId(caseId),
       expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest },
     })
+    if (result.receiptRef !== receiptRef || result.decision !== 'approved') {
+      throw new PatentFilingError(
+        `formal 签认 receipt 校验结果不匹配（${receiptRef}）：receiptRef=${result.receiptRef}，decision=${result.decision}`,
+        'filing_signoff_rejected',
+      )
+    }
     return receiptRef
   } catch (error) {
+    if (error instanceof PatentFilingError) throw error
     if (error instanceof FigureCapabilityError) {
       throw new PatentFilingError(
         `formal 签认 receipt 校验未通过（${receiptRef}）：${error.message}`,
@@ -931,6 +960,28 @@ export async function buildFiling(
         'filing_verification_failed',
       )
     }
+    const hygieneReport = verification.info.contentHygiene
+    if (hygieneReport === undefined) {
+      if (profile === 'formal') {
+        throw new PatentFilingError(
+          '成文产物验收报告缺少内容卫生扫描结果（info.contentHygiene），不能作为正式提交件交付',
+          'filing_verification_failed',
+        )
+      }
+    } else {
+      if (hygieneReport.deliveryProfile !== profile) {
+        throw new PatentFilingError(
+          `成文产物验收报告的内容卫生档位为 ${hygieneReport.deliveryProfile}，与请求的 ${profile} 不一致`,
+          'filing_verification_failed',
+        )
+      }
+      if (hygieneReport.policyDigest !== policy.digest) {
+        throw new PatentFilingError(
+          `成文产物验收报告的内容卫生策略摘要为 ${hygieneReport.policyDigest}，与本次成文策略 ${policy.digest} 不一致`,
+          'filing_verification_failed',
+        )
+      }
+    }
     if (deliveryPdf !== undefined) {
       const currentPdfSha = await optionalFileFingerprint(deliveryPdf.path, '同时交付的 PDF')
       if (currentPdfSha !== deliveryPdf.sha256) {
@@ -1019,26 +1070,40 @@ export async function buildFiling(
         }
       }
     }
-    const existedBefore = existsSync(docxPath)
+    const previousDocx = existsSync(docxPath) ? await readFile(docxPath) : undefined
     await rename(stagedDocx, docxPath)
     try {
       await writeFigureDeliveryManifest(manifestPath, manifest)
     } catch (error) {
-      if (!existedBefore) await rm(docxPath, { force: true })
+      const reason = error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)
+      try {
+        if (previousDocx === undefined) {
+          await rm(docxPath, { force: true })
+        } else {
+          await writeFileAtomic(docxPath, previousDocx, { mode: 0o644 })
+        }
+      } catch (restoreError) {
+        throw new PatentFilingError(
+          `交付记录无法写入 ${manifestPath}，且旧成品无法恢复（${docxPath}）：${reason}；恢复失败：${String(restoreError)}`,
+          'filing_delivery_manifest_write_failed',
+          { cause: error },
+        )
+      }
       throw new PatentFilingError(
-        `成品已写出（${docxPath}），但交付记录无法写入 ${manifestPath}：${error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)}`,
+        previousDocx === undefined
+          ? `交付记录无法写入 ${manifestPath}，已删除本次成品（${docxPath}）：${reason}`
+          : `交付记录无法写入 ${manifestPath}，已恢复旧成品（${docxPath}）：${reason}`,
         'filing_delivery_manifest_write_failed',
         { cause: error },
       )
     }
     const hygieneWarnings: string[] = []
-    const hygiene = verification.info.contentHygiene
-    if (hygiene !== undefined) {
+    if (hygieneReport !== undefined) {
       if (profile === 'review') {
-        for (const term of hygiene.internalTraces) hygieneWarnings.push(`内容卫生（review 待确认稿）：内部痕迹未清除：${term}`)
-        for (const term of hygiene.bodyPlaceholders) hygieneWarnings.push(`内容卫生（review 待确认稿）：正文占位未清除：${term}`)
+        for (const term of hygieneReport.internalTraces) hygieneWarnings.push(`内容卫生（review 待确认稿）：内部痕迹未清除：${term}`)
+        for (const term of hygieneReport.bodyPlaceholders) hygieneWarnings.push(`内容卫生（review 待确认稿）：正文占位未清除：${term}`)
       }
-      for (const term of hygiene.effectSourceHints) hygieneWarnings.push(`效果来源提示：${term}`)
+      for (const term of hygieneReport.effectSourceHints) hygieneWarnings.push(`效果来源提示：${term}`)
     }
     return {
       docxPath,

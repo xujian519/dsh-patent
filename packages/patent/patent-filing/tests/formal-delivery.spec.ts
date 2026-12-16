@@ -10,9 +10,11 @@ import {
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
   type ApprovalVerificationRequest,
+  type ApprovalVerificationResult,
   type FilingPreflightAuditRequest,
   type FilingPreflightReport,
   type FilingReviewReceipt,
+  type FilingReviewReport,
   type FilingReviewVerificationRequest,
   type FigureCapabilityProviders,
   type SpecDraft,
@@ -125,6 +127,11 @@ type ProviderOptions = {
   readonly passed?: boolean
   readonly errors?: readonly string[]
   readonly onBuild?: () => void
+  readonly hygieneProfile?: 'review' | 'formal'
+  readonly hygieneDigest?: string
+  readonly omitHygiene?: boolean
+  readonly reviewReport?: (report: FilingReviewReport) => FilingReviewReport
+  readonly approvalResult?: (result: ApprovalVerificationResult) => ApprovalVerificationResult
 }
 
 const CLEAN_PREFLIGHT: FilingPreflightReport = {
@@ -153,29 +160,6 @@ function buildSpawner(options: ProviderOptions) {
       line_spacings: [1.5],
     },
   })
-  const verifyReport = JSON.stringify({
-    passed: options.passed ?? true,
-    errors: [...(options.errors ?? [])],
-    info: {
-      sections: 5,
-      headers: ['说明书摘要'],
-      paragraphs: 10,
-      claims: 1,
-      numbering: '无',
-      tables: 0,
-      figures: 0,
-      layout: { abstract: { paragraphs: 1, figures: 0 } },
-      template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
-      content_hygiene: {
-        delivery_profile: 'review',
-        policy_digest: `sha256:${'e'.repeat(64)}`,
-        internalTraces: [...(options.internalTraces ?? [])],
-        bodyPlaceholders: [...(options.bodyPlaceholders ?? [])],
-        bibliographicPlaceholders: [],
-        effectSourceHints: [...(options.effectSourceHints ?? [])],
-      },
-    },
-  })
   return fakeSubprocess((spec) => {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
@@ -185,7 +169,38 @@ function buildSpawner(options: ProviderOptions) {
       if (out !== undefined) writeFileSync(out, zipSync({ '[Content_Types].xml': strToU8('<Types/>') }))
       return stdoutHandle(buildReport)
     }
-    if (script.endsWith('verify.py')) return stdoutHandle(verifyReport)
+    if (script.endsWith('verify.py')) {
+      const profile = argv[argv.indexOf('--delivery-profile') + 1] ?? 'review'
+      const policyDigest = argv[argv.indexOf('--content-policy-sha256') + 1] ?? `sha256:${'e'.repeat(64)}`
+      const report = {
+        passed: options.passed ?? true,
+        errors: [...(options.errors ?? [])],
+        info: {
+          sections: 5,
+          headers: ['说明书摘要'],
+          paragraphs: 10,
+          claims: 1,
+          numbering: '无',
+          tables: 0,
+          figures: 0,
+          layout: { abstract: { paragraphs: 1, figures: 0 } },
+          template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
+          ...(options.omitHygiene === true
+            ? {}
+            : {
+              content_hygiene: {
+                delivery_profile: options.hygieneProfile ?? profile,
+                policy_digest: options.hygieneDigest ?? policyDigest,
+                internalTraces: [...(options.internalTraces ?? [])],
+                bodyPlaceholders: [...(options.bodyPlaceholders ?? [])],
+                bibliographicPlaceholders: [],
+                effectSourceHints: [...(options.effectSourceHints ?? [])],
+              },
+            }),
+        },
+      }
+      return stdoutHandle(JSON.stringify(report))
+    }
     throw new Error(`unexpected engine script: ${script}`)
   }).spawner
 }
@@ -198,7 +213,8 @@ function providerOptions(options: ProviderOptions = {}) {
     verify: async (request) => {
       approvalRequests.push(request)
       if (options.approvalError !== undefined) throw options.approvalError
-      return { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' }
+      const result: ApprovalVerificationResult = { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' }
+      return options.approvalResult?.(result) ?? result
     },
   }
   const providers: FigureCapabilityProviders = {
@@ -231,7 +247,8 @@ function providerOptions(options: ProviderOptions = {}) {
               degradedSteps: [...(options.degradedSteps ?? [])],
               state: options.state ?? reviewState(),
             })
-            return { receiptRef: request.receiptRef, receipt }
+            const report: FilingReviewReport = { receiptRef: request.receiptRef, receipt }
+            return options.reviewReport?.(report) ?? report
           },
         },
       }),
@@ -442,6 +459,82 @@ describe('formal filing delivery', () => {
     }
   })
 
+  it('rejects review reports whose receipt bindings do not match the request', async () => {
+    const mismatches: [string, (report: FilingReviewReport) => FilingReviewReport][] = [
+      ['receiptRef', report => ({ ...report, receiptRef: `filing_review@${'f'.repeat(64)}` })],
+      ['caseId', report => ({ ...report, receipt: { ...report.receipt, caseId: 'OTHER-CASE' } })],
+      ['draftDigest', report => ({ ...report, receipt: { ...report.receipt, draftDigest: `sha256:${'f'.repeat(64)}` } })],
+      ['projectionVersion', report => ({ ...report, receipt: { ...report.receipt, projectionVersion: 2 as never } })],
+    ]
+    for (const [field, mutate] of mismatches) {
+      const value = setup({ reviewReport: mutate })
+      try {
+        const failure = await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'filing_review_rejected',
+        )
+        expect(failure.message).toContain(field)
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects signing results that do not confirm the requested approved receipt', async () => {
+    const mismatches: [ApprovalVerificationResult, string][] = [
+      [{ receiptRef: `figure_review@${'f'.repeat(64)}`, issuer: 'host', decision: 'approved' }, 'receiptRef'],
+      [{ receiptRef: SIGN_REF, issuer: 'host', decision: 'rejected' }, 'decision'],
+    ]
+    for (const [result, field] of mismatches) {
+      const value = setup({ approvalResult: () => result })
+      try {
+        const failure = await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'filing_signoff_rejected',
+        )
+        expect(failure.message).toContain(field)
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects formal verification reports that omit or mismatch content hygiene', async () => {
+    for (const [options, message] of [
+      [{ omitHygiene: true }, '缺少内容卫生扫描结果'],
+      [{ hygieneProfile: 'review' }, '内容卫生档位'],
+      [{ hygieneDigest: `sha256:${'f'.repeat(64)}` }, '内容卫生策略摘要'],
+    ] as const) {
+      const value = setup(options)
+      try {
+        const failure = await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'filing_verification_failed',
+        )
+        expect(failure.message).toContain(message)
+        expect(existsSync(join(value.work, `申请文件.formal-${digestOf().slice(7)}.docx`))).toBe(false)
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+    for (const options of [{ hygieneProfile: 'formal' }, { hygieneDigest: `sha256:${'f'.repeat(64)}` }] as const) {
+      const value = setup(options)
+      try {
+        await expectCode(
+          buildFiling(formalInput({
+            deliveryProfile: undefined,
+            outputDir: value.work,
+            filingReviewRef: undefined,
+            signingReceiptRef: undefined,
+          }), value.engineOptions, value.work, SIGNAL),
+          'filing_verification_failed',
+        )
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
   it('maps signing receipt verifier failures to stable codes', async () => {
     for (const [error, code] of [
       [new FigureCapabilityError('scope-mismatch', 'scope wrong'), 'scope-mismatch'],
@@ -483,10 +576,11 @@ describe('formal filing delivery', () => {
     try {
       const docxPath = join(value.work, `申请文件.formal-${digestOf().slice(7)}.docx`)
       mkdirSync(`${docxPath.slice(0, -'.docx'.length)}.figure-delivery.json`, { recursive: true })
-      await expectCode(
+      const failure = await expectCode(
         buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
         'filing_delivery_manifest_write_failed',
       )
+      expect(failure.message).toContain('已删除本次成品')
       expect(existsSync(docxPath)).toBe(false)
     } finally {
       rmSync(value.work, { recursive: true, force: true })
@@ -558,7 +652,7 @@ describe('formal filing delivery', () => {
       const docxPath = join(value.work, '申请文件（待确认稿，非提交件）.docx')
       writeFileSync(docxPath, 'old-review')
       mkdirSync(join(value.work, '申请文件（待确认稿，非提交件）.figure-delivery.json'))
-      await expectCode(
+      const failure = await expectCode(
         buildFiling(formalInput({
           deliveryProfile: undefined,
           outputDir: value.work,
@@ -567,7 +661,8 @@ describe('formal filing delivery', () => {
         }), value.engineOptions, value.work, SIGNAL),
         'filing_delivery_manifest_write_failed',
       )
-      expect(existsSync(docxPath)).toBe(true)
+      expect(failure.message).toContain('已恢复旧成品')
+      expect(readFileSync(docxPath, 'utf8')).toBe('old-review')
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

@@ -470,9 +470,10 @@ describe('renderPatentDocument', () => {
     }
   })
 
-  it('degrades to HTML-only when no Chrome is discoverable', async () => {
+  it('degrades to HTML-only when no Chrome is discoverable and removes a stale PDF', async () => {
     const dir = makeTempDir()
     try {
+      writeFileSync(join(dir, 'no-chrome.pdf'), 'stale pdf')
       const result = await renderPatentDocument(
         {
           template: 'patentability-opinion',
@@ -488,6 +489,7 @@ describe('renderPatentDocument', () => {
       expect(result.pdfPath).toBeUndefined()
       expect(result.pdfError).toBeDefined()
       expect(result.pdfError).toContain('未找到 Chrome')
+      expect(existsSync(join(dir, 'no-chrome.pdf'))).toBe(false)
     } finally {
       cleanup(dir)
     }

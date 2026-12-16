@@ -873,11 +873,9 @@ def build(
     if delivery_profile not in ("review", "formal"):
         raise SystemExit(f"delivery_profile 必须是 review 或 formal：{delivery_profile!r}")
     if delivery_profile == "formal" and not (
-        isinstance(draft_digest, str)
-        and draft_digest.startswith("sha256:")
-        and len(draft_digest) == 71
+        isinstance(draft_digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", draft_digest)
     ):
-        raise SystemExit("formal 成文需要 sha256:<64 位> 的 draft_digest")
+        raise SystemExit("formal 成文需要 sha256:<64 位小写十六进制> 的 draft_digest")
     if not math.isfinite(abstract_min_font_size_mm) or abstract_min_font_size_mm <= 0:
         raise SystemExit(
             f"abstract_min_font_size_mm 必须是正的有限数（毫米）：{abstract_min_font_size_mm!r}"

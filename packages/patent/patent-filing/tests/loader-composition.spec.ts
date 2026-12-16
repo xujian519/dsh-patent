@@ -329,7 +329,20 @@ async function boot(options: BootOptions = {}): Promise<Context> {
   ctx.provide('subprocess', fakeSubprocess((spec: SubprocessSpawnSpec) => {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
-    if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
+    if (script.endsWith('verify.py')) {
+      const profile = argv[argv.indexOf('--delivery-profile') + 1] ?? 'review'
+      const policyDigest = argv[argv.indexOf('--content-policy-sha256') + 1] ?? `sha256:${'0'.repeat(64)}`
+      const report = JSON.parse(VERIFY_REPORT) as { info: Record<string, unknown> }
+      report.info['content_hygiene'] = {
+        delivery_profile: profile,
+        policy_digest: policyDigest,
+        internalTraces: [],
+        bodyPlaceholders: [],
+        bibliographicPlaceholders: [],
+        effectSourceHints: [],
+      }
+      return stdoutHandle(JSON.stringify(report))
+    }
     // 成文成功后立刻验收：验收读的是 build.py 按 --out 写出的文件。
     const out = argv[argv.indexOf('--out') + 1]
     const contentPath = argv[argv.indexOf('--content') + 1]

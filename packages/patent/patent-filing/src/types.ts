@@ -277,7 +277,7 @@ export interface FilingBuildResult {
   figureDeliveryRef?: string
   /** 全部图的内容寻址交付引用，按图号顺序；未接线时缺省。 */
   figureDeliveryRefs?: string[]
-  /** 交付记录正文的完整 sha256；与 `figureDeliveryRef` 同时给出。 */
+  /** 交付记录正文的完整 sha256；成文结果始终给出。 */
   figureDeliveryManifestSha256?: string
   /** 交付记录（v3）路径；所有成文都写出。 */
   deliveryManifestPath: string

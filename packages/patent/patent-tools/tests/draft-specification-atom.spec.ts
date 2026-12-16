@@ -10,6 +10,8 @@ describe('DraftSpecificationHandler', () => {
     const out = await run({
       title: '一种检测装置',
       source_text: '本实施例提供一种检测装置，包括壳体和设置在壳体内的弹簧。',
+      technical_field: '机械技术领域',
+      main_use: '工业检测',
       problems: ['检测精度不足', 42, ''],
       effects: ['提高检测精度，误差由 2 毫米降至 1 毫米。'],
       embodiments: ['本实施例提供一种检测装置，包括壳体和设置在壳体内的弹簧。'],

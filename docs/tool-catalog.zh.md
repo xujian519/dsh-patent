@@ -4634,7 +4634,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `draft_specification`
 
-根据技术交底书或技术方案撰写符合要求的专利说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式五部分，无附图发明省略附图说明），具体实施方式按实施例标题分块并复核原文锚点，标注命中的 PFIE 特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的实施例块整块丢弃，两项都未命中时记为未命中特征，标题前的总述段不要求这些引用。给出权利要求书时，把交底原文里按「权利要求N」与「结构等同 / 步骤替换 / 数值上下界」写明的替代抄入实施例索引；定位不到的只记缺口，不补写。同时生成不超过 300 字、不含关键词行的确定性摘要。当用户要求撰写说明书、写专利申请文件时使用，避免自行手写说明书文本。
+根据技术交底书或技术方案撰写符合要求的专利说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式五部分，无附图发明省略附图说明），具体实施方式按实施例标题分块并复核原文锚点，标注命中的 PFIE 特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的实施例块整块丢弃，两项都未命中时记为未命中特征，标题前的总述段不要求这些引用。给出权利要求书时，把交底原文里按「权利要求N」与「结构等同 / 步骤替换 / 数值上下界」写明的替代抄入实施例索引；定位不到的只记缺口，不补写。同时生成不超过 300 字、不含关键词行的确定性摘要：按名称、所属技术领域（technical_field）、技术问题、技术方案要点、主要用途（main_use）组织；缺少技术领域或主要用途时只给提示，不从 tech_domain 枚举标签或有益效果猜测；超长时先按完整句压缩或省略有益效果与修饰，必要要素本身超限则返回可操作的校验错误，不在句中截断或删除必要要素。当用户要求撰写说明书、写专利申请文件时使用，避免自行手写说明书文本。
 
 ```json
 {
@@ -4663,17 +4663,25 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
         "utility_model"
       ]
     },
+    "technical_field": {
+      "type": "string",
+      "description": "所属技术领域（可选，摘要直接引用的显式来源；缺省时摘要不写技术领域并提示，不从 tech_domain 枚举推断）"
+    },
     "technical_problem": {
       "type": "string",
-      "description": "要解决的技术问题（可选）"
+      "description": "要解决的技术问题（可选，摘要与发明内容使用）"
     },
     "technical_solution": {
       "type": "string",
-      "description": "技术方案描述（可选）"
+      "description": "技术方案描述（可选，摘要与发明内容使用）"
     },
     "beneficial_effects": {
       "type": "string",
-      "description": "有益效果（可选）"
+      "description": "有益效果（可选，摘要超长时优先按完整句压缩或省略）"
+    },
+    "main_use": {
+      "type": "string",
+      "description": "主要用途（可选，摘要直接引用的显式来源；缺省时摘要不写主要用途并提示，不从有益效果推断）"
     },
     "background": {
       "type": "string",
@@ -8849,7 +8857,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 - 标题集合：说明书只允许规定章节标题（正文内的「要解决的技术问题／技术方案／有益效果／实施例一」等一律不是标题）
 - 发明内容三要素：必须写明要解决的技术问题、技术方案与有益效果，缺一报 error
 - 附图引用形式：说明书记载标记不加括号（指南第二部分第二章 §2.2.6）、图号写作图1、图号连续且不重复、附图说明有图名、正文引用可解析、段落编号提示
-- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要附图号、摘要不得引用权利要求或使用宣传语
+- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要五要素（名称、所属技术领域、技术问题、方案要点、主要用途；首期 warning，显式 technical_field/main_use 优先，缺少来源时提示不推断）、摘要附图号、摘要不得引用权利要求或使用宣传语
 - 禁止性条款：说明书不得引用权利要求编号，不得使用商业宣传用语或残留内部流程标记（细则第二十条第三款）
 - 模糊表述（按上下文匹配「约 10%」「10% 左右」，不误伤「约束」「左右两侧」）、附图说明与图引用一致性、实施例存在性
 - 权利要求-说明书特征覆盖（A26.4）、数值范围端点与中间值实施例
@@ -8860,7 +8868,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 - 化学领域（tech_domain=chemical 时）：产物表征数据缺失、参数缺单位、实施例编号断裂或重复、马库什「任选取代」未限定取代基、组合物百分含量无法配平（下限合计超过 100%，或封闭式组合物上限合计不足 100%）、药物权项缺适应症、中药缺基源、生物材料缺保藏信息、协同效果缺对比例；权利要求主题写成疾病的治疗/诊断方法报 error，第二医药用途未采用制备药物的用途形式报 warning
 - 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）、实用新型附图内容（均为 warning，启发式）
 
-用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。
+用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。
 
 patent_type 未传时按发明检查并给出 warning；has_drawings 未传时从图号与附图分析推断。
 
@@ -8886,7 +8894,15 @@ formalBlockingPassed 按逐规则 blocking 元数据与阻断的 not_assessed �
     },
     "abstract": {
       "type": "string",
-      "description": "摘要（可选，校验长度/关键词行/附图标记括号/宣传语）"
+      "description": "摘要（可选，校验长度/关键词行/五要素/附图标记括号/宣传语）"
+    },
+    "technical_field": {
+      "type": "string",
+      "description": "摘要五要素核对用的所属技术领域（可选，显式来源；不从 tech_domain 推断）"
+    },
+    "main_use": {
+      "type": "string",
+      "description": "摘要五要素核对用的主要用途（可选，显式来源；不从效果句推断）"
     },
     "claims": {
       "type": "string",

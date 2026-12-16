@@ -34,7 +34,7 @@ import { firstStateString, resolvePatentType, resolveTechDomain } from './state-
 /** draft-specification 原子：从工作流状态生成五部分说明书草案。 */
 export const draftSpecificationAtom: Atom = {
   name: 'draft-specification',
-  description: '生成说明书草案与摘要（技术领域/背景技术/发明内容/具体实施方式，有附图时含附图说明，确定性）：读取技术方案、问题、效果、实施例、PFIE 特征与附图分析，按实施例标题切分具体实施方式并复核每块原文锚点，标注命中的特征编号（F1、F2…）与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的块整块丢弃并报告，标题前的总述段不要求这些引用。读取权利要求书，把交底原文里写明的结构等同、步骤替换、数值上下界抄入实施例索引，定位不到的记缺口且不补写。输出 ≤300 字摘要、完整度与缺失章节，供 spec-check 的 spec 模式检查 A26.3/A26.4',
+  description: '生成说明书草案与摘要（技术领域/背景技术/发明内容/具体实施方式，有附图时含附图说明，确定性）：读取技术方案、技术领域、主要用途、问题、效果、实施例、PFIE 特征与附图分析，按实施例标题切分具体实施方式并复核每块原文锚点，标注命中的特征编号（F1、F2…）与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的块整块丢弃并报告，标题前的总述段不要求这些引用。读取权利要求书，把交底原文里写明的结构等同、步骤替换、数值上下界抄入实施例索引，定位不到的记缺口且不补写。输出 ≤300 字摘要、完整度与缺失章节，供 spec-check 的 spec 模式检查 A26.3/A26.4',
   category: 'extract',
   inputSchema: [
     'title',
@@ -44,8 +44,10 @@ export const draftSpecificationAtom: Atom = {
     'input',
     'problems',
     'effects',
+    'technical_field',
     'technical_problem',
     'beneficial_effects',
+    'main_use',
     'background',
     'embodiments',
     'features',
@@ -160,6 +162,8 @@ export class DraftSpecificationHandler implements StageHandler {
     const features = stringList(state, 'features')
     const figureMarks = readFigureMarks(state)
     const drawingDescriptions = stringList(state, 'drawing_descriptions')
+    const technicalField = firstStateString(state, ['technical_field'])
+    const mainUse = firstStateString(state, ['main_use'])
     const problem = firstStateString(state, ['technical_problem', 'problem']) || problems.join('；')
     const beneficialEffects = firstStateString(state, ['beneficial_effects', 'effects']) || effects.join('；')
     const background = firstStateString(state, ['background'])
@@ -186,8 +190,10 @@ export class DraftSpecificationHandler implements StageHandler {
       // 派生块来自技术方案小节原文；特征表按逐字匹配会整块丢弃它，因此这条路径不传特征表。
       ...(features.length > 0 && !derivedEmbodimentsUsed ? { features } : {}),
       ...(figureMarks.length > 0 && !derivedEmbodimentsUsed ? { figure_marks: figureMarks } : {}),
+      ...(technicalField.length > 0 ? { technical_field: technicalField } : {}),
       ...(problem.length > 0 ? { technical_problem: problem } : {}),
       ...(beneficialEffects.length > 0 ? { beneficial_effects: beneficialEffects } : {}),
+      ...(mainUse.length > 0 ? { main_use: mainUse } : {}),
       ...(derivedBackground.length > 0 ? { background: derivedBackground } : {}),
       ...(drawingDescriptions.length > 0 ? { drawing_descriptions: drawingDescriptions } : {}),
       ...(techDomain !== undefined ? { tech_domain: techDomain } : {}),

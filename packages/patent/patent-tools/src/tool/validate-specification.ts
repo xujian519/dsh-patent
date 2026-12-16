@@ -456,7 +456,7 @@ const DESCRIPTION = [
   '- 标题集合：说明书只允许规定章节标题（正文内的「要解决的技术问题／技术方案／有益效果／实施例一」等一律不是标题）',
   '- 发明内容三要素：必须写明要解决的技术问题、技术方案与有益效果，缺一报 error',
   '- 附图引用形式：说明书记载标记不加括号（指南第二部分第二章 §2.2.6）、图号写作图1、图号连续且不重复、附图说明有图名、正文引用可解析、段落编号提示',
-  '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要附图号、摘要不得引用权利要求或使用宣传语',
+  '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要五要素（名称、所属技术领域、技术问题、方案要点、主要用途；首期 warning，显式 technical_field/main_use 优先，缺少来源时提示不推断）、摘要附图号、摘要不得引用权利要求或使用宣传语',
   '- 禁止性条款：说明书不得引用权利要求编号，不得使用商业宣传用语或残留内部流程标记（细则第二十条第三款）',
   '- 模糊表述（按上下文匹配「约 10%」「10% 左右」，不误伤「约束」「左右两侧」）、附图说明与图引用一致性、实施例存在性',
   '- 权利要求-说明书特征覆盖（A26.4）、数值范围端点与中间值实施例',
@@ -467,7 +467,7 @@ const DESCRIPTION = [
   '- 化学领域（tech_domain=chemical 时）：产物表征数据缺失、参数缺单位、实施例编号断裂或重复、马库什「任选取代」未限定取代基、组合物百分含量无法配平（下限合计超过 100%，或封闭式组合物上限合计不足 100%）、药物权项缺适应症、中药缺基源、生物材料缺保藏信息、协同效果缺对比例；权利要求主题写成疾病的治疗/诊断方法报 error，第二医药用途未采用制备药物的用途形式报 warning',
   '- 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）、实用新型附图内容（均为 warning，启发式）',
   '',
-  '用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。',
+  '用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。',
   '',
   'patent_type 未传时按发明检查并给出 warning；has_drawings 未传时从图号与附图分析推断。',
   '',
@@ -543,7 +543,9 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
     parameters: {
       text: { type: 'string', required: true, description: '说明书全文（markdown，含章节标题）' },
       title: { type: 'string', description: '发明名称（可选，单独校验长度）' },
-      abstract: { type: 'string', description: '摘要（可选，校验长度/关键词行/附图标记括号/宣传语）' },
+      abstract: { type: 'string', description: '摘要（可选，校验长度/关键词行/五要素/附图标记括号/宣传语）' },
+      technical_field: { type: 'string', description: '摘要五要素核对用的所属技术领域（可选，显式来源；不从 tech_domain 推断）' },
+      main_use: { type: 'string', description: '摘要五要素核对用的主要用途（可选，显式来源；不从效果句推断）' },
       claims: { type: 'string', description: '权利要求书全文（可选，用于特征覆盖比对）' },
       tech_domain: {
         type: 'string',

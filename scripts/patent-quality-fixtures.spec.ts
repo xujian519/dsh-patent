@@ -92,7 +92,7 @@ describe('patent quality case-derived fixtures (Q0)', () => {
     expect(clean).not.toMatch(/^(?:关键词|关键字)\s*[:：]/m)
     expect(clean.length).toBeGreaterThan(100)
     expect(checkAbstract({ abstract: hit }, false).find(v => v.rule === 'abstract_keyword_line')?.severity).toBe('error')
-    expect(checkAbstract({ abstract: clean }, false)).toEqual([])
+    expect(checkAbstract({ abstract: clean }, false).some(v => v.rule === 'abstract_keyword_line')).toBe(false)
   })
 
   it('provides outlined-path and text-element SVG controls', () => {

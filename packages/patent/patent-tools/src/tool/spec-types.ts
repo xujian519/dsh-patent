@@ -36,8 +36,12 @@ export type ValidateSpecificationInput = {
   text?: string
   /** Invention title (optional; length checked separately). */
   title?: string
-  /** Abstract (optional; length / keywords / drawing checked). */
+  /** Abstract (optional; length / keyword line / five elements / drawing checked). */
   abstract?: string
+  /** Explicit technical field for the abstract five-element check (optional; never inferred from tech_domain). */
+  technical_field?: string
+  /** Explicit main use for the abstract five-element check (optional; never inferred from effects). */
+  main_use?: string
   /** Claims full text (optional; used for feature-coverage comparison). */
   claims?: string
   /** Technical domain; "chemical" enables the characterization-data check. */

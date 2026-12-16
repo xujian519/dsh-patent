@@ -32,16 +32,72 @@ describe('checkAbstract', () => {
     expect(withQuantity).toContain('长度为2')
   })
 
-  it('composed abstract carries no keyword line', () => {
+  it('composed abstract carries five elements and no keyword line', () => {
     const abstract = composeAbstract({
       title: '一种智能门锁',
+      technical_field: '智能锁具技术领域',
       technical_problem: '现有门锁无法远程授权',
       technical_solution: '采用蓝牙模块与控制器',
+      main_use: '家庭安防',
       beneficial_effects: '授权响应时间缩短',
     })
     expect(abstract).not.toMatch(/^(?:关键词|关键字)\s*[:：]/m)
     expect(abstract).not.toContain('关键词：')
-    expect(checkAbstract({ abstract }, false)).toEqual([])
+    expect(checkAbstract({
+      title: '一种智能门锁',
+      technical_field: '智能锁具技术领域',
+      main_use: '家庭安防',
+      abstract,
+    }, false)).toEqual([])
+  })
+
+  it('摘要五要素齐全时不报 warning，缺技术领域或主要用途时给出 warning', () => {
+    const complete = '本发明公开了一种智能门锁，属于智能锁具技术领域，要解决的技术问题是如何远程授权。技术方案：采用蓝牙模块与控制器。主要用途：家庭安防。'
+    expect(checkAbstract({
+      title: '一种智能门锁',
+      technical_field: '智能锁具技术领域',
+      main_use: '家庭安防',
+      abstract: complete,
+    }, false)).toEqual([])
+    const missingField = checkAbstract({
+      title: '一种智能门锁',
+      main_use: '家庭安防',
+      abstract: '本发明公开了一种智能门锁，要解决的技术问题是如何远程授权。技术方案：采用蓝牙模块与控制器。主要用途：家庭安防。',
+    }, false).find(violation => violation.rule === 'abstract_five_elements')
+    expect(missingField).toMatchObject({ family: 'abstract', severity: 'warning' })
+    expect(missingField?.message).toContain('所属技术领域')
+    const missingUse = checkAbstract({
+      title: '一种智能门锁',
+      technical_field: '智能锁具技术领域',
+      abstract: '本发明公开了一种智能门锁，属于智能锁具技术领域，要解决的技术问题是如何远程授权。技术方案：采用蓝牙模块与控制器。',
+    }, false).find(violation => violation.rule === 'abstract_five_elements')
+    expect(missingUse?.message).toContain('主要用途')
+    const mismatch = checkAbstract({
+      title: '智能门锁',
+      technical_field: '智能锁具技术领域',
+      main_use: '家庭安防',
+      abstract: complete.replace('家庭安防', '办公门禁'),
+    }, false).find(violation => violation.rule === 'abstract_five_elements')
+    expect(mismatch?.message).toContain('发明名称')
+    expect(mismatch?.message).toContain('主要用途')
+  })
+
+  it('显式技术领域与摘要不匹配时报所属技术领域；无显式来源但文本含领域线索时不误报', () => {
+    const complete = '本发明公开了一种智能门锁，属于智能锁具技术领域，要解决的技术问题是如何远程授权。技术方案：采用蓝牙模块与控制器。主要用途：家庭安防。'
+    const fieldMismatch = checkAbstract({
+      title: '一种智能门锁',
+      technical_field: '机械技术领域',
+      main_use: '家庭安防',
+      abstract: complete,
+    }, false).find(violation => violation.rule === 'abstract_five_elements')
+    expect(fieldMismatch?.message).toContain('所属技术领域')
+    expect(fieldMismatch?.message).not.toContain('未提供 technical_field 来源')
+    const textual = checkAbstract({
+      title: '一种智能门锁',
+      main_use: '家庭安防',
+      abstract: complete.replace('智能锁具技术领域', '锁具技术领域'),
+    }, false)
+    expect(textual).toEqual([])
   })
 
   it('图号与数量词不当作未加括号的附图标记', () => {
@@ -84,9 +140,12 @@ describe('checkAbstract', () => {
   })
 
   it('普通摘要不因没有关键词行或句中提到关键词而报错', () => {
-    expect(checkAbstract({ abstract: '本发明公开了一种检测装置，包括壳体。' }, false)).toEqual([])
-    expect(checkAbstract({ abstract: '本发明公开了一种关键词检索装置，包括壳体。' }, false)).toEqual([])
-    expect(checkAbstract({ abstract: '本发明公开了一种检测装置。关键词：检测；壳体。' }, false)).toEqual([])
+    const complete = '本发明公开了一种检测装置，属于检测装置技术领域，要解决的技术问题是精度不足。技术方案：采用双传感器结构，包括壳体。主要用途：工业检测。'
+    expect(checkAbstract({ title: '一种检测装置', technical_field: '检测装置技术领域', main_use: '工业检测', abstract: complete }, false)).toEqual([])
+    expect(checkAbstract({ abstract: '本发明公开了一种关键词检索装置，包括壳体。' }, false)
+      .some(violation => violation.rule === 'abstract_keyword_line')).toBe(false)
+    expect(checkAbstract({ abstract: '本发明公开了一种检测装置。关键词：检测；壳体。' }, false)
+      .some(violation => violation.rule === 'abstract_keyword_line')).toBe(false)
   })
 
   it('摘要文本在 300 字边界内通过、超限报 error', () => {

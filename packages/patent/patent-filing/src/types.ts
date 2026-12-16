@@ -9,6 +9,7 @@ import type {
   FigureEvidenceGrade,
   FilingPreflightNotAssessed,
   FilingPreflightViolation,
+  FilingReviewReport,
   PatentType,
 } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -257,6 +258,8 @@ export interface FilingBuildResult {
   pdfSha256?: string
   /** 成文预检摘要；调用方带 draft 且提供预检能力时给出。 */
   filingPreflight?: FilingPreflightSummary
+  /** 调用方给出 `filing_review_ref` 并通过内容寻址重读校验的提交前审核 receipt。 */
+  filingReview?: FilingReviewReport
   /**
    * 成品写出后立刻跑的验收结论。
    *

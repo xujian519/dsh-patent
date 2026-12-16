@@ -7469,7 +7469,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `patent_workflow_run`
 
-Automatically execute a declarative patent workflow (atom stages) or a domain graph. Manifest path: 8 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report). Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array). Provide the material as the input argument; pass the claims text separately as claims when it should not be mixed into that material. For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed. Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them. Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim. Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest. A manifest approval gate either asks the deployment's approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId; with approveStageGates on, a graph approval gate asks the approval service in a foreground call and approveCheckpointId is refused, because the decision cannot be self-declared there either. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port. Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round's named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only. A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.
+Automatically execute a declarative patent workflow (atom stages) or a domain graph. Manifest path: 9 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report), patent_filing_review_v1 (fixed 8-stage filing preflight: spec check → figure consistency → enablement → claim breadth → draft review → revision ledger → filing legal gaps → quality ledger; no rewinds; produces a content-addressed filing_review receipt). Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array). Provide the material as the input argument; pass the claims text separately as claims when it should not be mixed into that material. For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed. Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them. Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim. Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest. A manifest approval gate either asks the deployment's approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId; with approveStageGates on, a graph approval gate asks the approval service in a foreground call and approveCheckpointId is refused, because the decision cannot be self-declared there either. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port. Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round's named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only. For patent_filing_review_v1 pass caseId and draft (SpecDraft); pass figureAnalysis, numeralTable and figureEvidenceRefs for structural audit inputs. The manifest runs the eight gates without rewinding, writes a content-addressed filing_review receipt under &lt;caseDir&gt;/artifacts/, and reports evaluated, filingReview, per-gate verdicts, failed/unassessed counts, degradedSteps, revision ledger state and readiness. review quality failures do not replace the receipt; a later draft requires a new run and digest. A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.
 
 ```json
 {
@@ -7626,6 +7626,554 @@ Automatically execute a declarative patent workflow (atom stages) or a domain gr
     "abstractFigureNumber": {
       "type": "integer",
       "description": "Abstract figure number from the request form; checked against the existing figure numbers."
+    },
+    "draft": {
+      "type": "object",
+      "description": "Controlled SpecDraft for patent_filing_review_v1. Text, title, patentType, figureFiles count and abstractFigure are derived from the draft and audited directly; do not also pass claims/title/abstract/patentType/hasDrawings/figureFiles/drawingCount/abstractFigureNumber.",
+      "additionalProperties": false,
+      "properties": {
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caseNumber": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "applicant": {
+              "type": "string"
+            },
+            "inventor": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "caseNumber",
+            "title",
+            "applicant",
+            "inventor",
+            "agent",
+            "date"
+          ]
+        },
+        "claims": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstract": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "figureFiles": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstractFigure": {
+          "type": "string",
+          "description": "Optional decimal figure number. Omit it when figureFiles is empty."
+        },
+        "patentType": {
+          "type": "string",
+          "description": "Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.",
+          "enum": [
+            "invention",
+            "utility_model"
+          ]
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "technicalField": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "background": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "summary": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "drawingDescriptions": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "embodiment": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "technicalField",
+            "background",
+            "summary",
+            "drawingDescriptions",
+            "embodiment"
+          ]
+        }
+      },
+      "required": [
+        "meta",
+        "claims",
+        "abstract",
+        "figureFiles",
+        "sections"
+      ]
+    },
+    "numeralTable": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "numeral": {
+                "type": "string",
+                "description": "Registered figure reference number."
+              }
+            },
+            "required": [
+              "numeral"
+            ]
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Figure numeral table entries `{ numeral }` for patent_filing_review_v1, or their JSON text. Missing entries leave figure checks unassessed."
+    },
+    "figureEvidenceRefs": {
+      "type": "array",
+      "description": "Content-addressed figure evidence refs audited by patent_filing_review_v1 (e.g. `figure_acceptance@<64 hex>`); included in the versioned draft digest.",
+      "items": {
+        "type": "string"
+      }
     },
     "filingDate": {
       "type": "string",
@@ -9635,7 +10183,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
 
 ### `build_patent_filing`
 
-把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。预检结论由操作内部重新计算，不信任外部证据。
+把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。校验失败直接拒绝成文；review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness。
 
 ```json
 {
@@ -10188,6 +10736,10 @@ render_patent_document renders patent deliverables (claims/specification/search 
     "delivery_pdf": {
       "type": "string",
       "description": "同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录，未给出时不登记 PDF"
+    },
+    "filing_review_ref": {
+      "type": "string",
+      "description": "申请文件提交前审核 receipt 引用 `filing_review@<64 位摘要>`；给出时按引用重读并校验当前草案 digest 与案件一致性，结论展示在 filingReview"
     }
   },
   "required": [

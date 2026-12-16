@@ -994,7 +994,7 @@ describe('figure capability providers', () => {
     })
     expect(withFont.verification).toBeDefined()
     expect(withSignature.approvals).toBeDefined()
-    expect(Object.keys(providers).sort()).toEqual(['approvals', 'artifacts', 'deliveries', 'filingPreflight', 'verification'])
+    expect(Object.keys(providers).sort()).toEqual(['approvals', 'artifacts', 'deliveries', 'filingPreflight', 'filingReview', 'verification'])
     expect(Object.keys(providers.approvals)).toEqual(['verify'])
     expect(Object.keys(providers.artifacts)).toEqual(['read'])
     expect(Object.keys(providers.verification)).toEqual(['verify'])

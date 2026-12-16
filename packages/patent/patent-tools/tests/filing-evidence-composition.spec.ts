@@ -14,8 +14,13 @@ import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
+  FILING_DRAFT_PROJECTION_VERSION,
   approvalCaseId,
+  buildFilingReviewReceipt,
   canonicalJson,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  filingReviewReceiptRef,
   recordDigest,
   sha256Hex,
   validateSpecDraft,
@@ -23,6 +28,7 @@ import {
 import type {
   CaseId,
   FigureAcceptanceFileV2,
+  FilingReviewReceipt,
   FigureAcceptanceRecordV2,
   FigureId,
   SpecDraft,
@@ -30,6 +36,7 @@ import type {
 import { putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import {
   buildFiling,
+  filingTextsFromDraft,
   defaultSpecPath,
   defaultTemplatePath,
   verifyFiling,
@@ -269,7 +276,11 @@ async function build(
   seeded: SeededCase,
   stub: EngineStub,
   acceptanceRef = seeded.acceptanceRef,
-  extra: { readonly draft?: SpecDraft; readonly filingPreflightGate?: 'warning' | 'error' } = {},
+  extra: {
+    readonly draft?: SpecDraft
+    readonly filingPreflightGate?: 'warning' | 'error'
+    readonly filingReviewRef?: string
+  } = {},
 ) {
   const options: BuildEngineOptions = {
     subprocess: stub,
@@ -291,6 +302,7 @@ async function build(
       figures: [seeded.svgPath],
     },
     ...(extra.draft === undefined ? {} : { draft: extra.draft }),
+    ...(extra.filingReviewRef === undefined ? {} : { filingReviewRef: extra.filingReviewRef }),
     outputName: '证据成文',
     caseId: basename(seeded.caseDir),
     acceptanceRef,
@@ -321,6 +333,33 @@ function filingDraft(svgPath: string, bad = false): SpecDraft {
         kind: 'paragraph',
         text: bad ? '如图 1 所示，本体与盖体连接。' : '实施例1：如图1所示，本体与盖体连接。',
       }],
+    },
+  })
+}
+
+/** 为成文草案构建一份通过态提交前审核 receipt。 */
+function filingReviewReceipt(caseId: string, draft: SpecDraft, acceptanceRef: string): FilingReviewReceipt {
+  const projection = filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), {
+    figureAnalysis: [{ figureNumber: 1, usable: true, components: [] }],
+    numeralTable: [],
+    figureEvidenceRefs: [acceptanceRef],
+  })
+  return buildFilingReviewReceipt({
+    caseId,
+    draftDigest: filingDraftProjectionDigest(projection),
+    projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+    completed: true,
+    degradedSteps: [],
+    state: {
+      profile: 'filing',
+      spec_check_passed: true,
+      figure_consistency_status: 'passed',
+      enablement_passed: true,
+      claim_breadth_passed: true,
+      draft_review_passed: true,
+      revision_ledger_reconciliation: { roundCount: 1, persisting: 0, dismissed: 0, unclassified: 0 },
+      legal_gaps_passed: true,
+      draft_quality_matrix: { passedAll: true, failed: 0, unassessed: 0 },
     },
   })
 }
@@ -530,4 +569,41 @@ describe('成文证据的真实组合', () => {
       evidenceGrade: 'basic',
     })
   })
+
+  it('按内容寻址引用重读提交前审核 receipt 并拒绝旧稿、跨案与伪造 receipt', async () => {
+    const seeded = await seedCase(makeCase())
+    const caseId = basename(seeded.caseDir)
+    const draft = filingDraft(seeded.svgPath)
+    const receipt = filingReviewReceipt(caseId, draft, seeded.acceptanceRef)
+    const ref = filingReviewReceiptRef(receipt)
+    await putContentAddressed(seeded.caseDir, 'filing_review', canonicalJson(receipt))
+    const accepted = await build(seeded, makeEngine(), seeded.acceptanceRef, {
+      draft,
+      filingReviewRef: ref,
+    })
+    expect(accepted.filingReview).toEqual({ receiptRef: ref, receipt })
+
+    const changedDraft: SpecDraft = { ...draft, meta: { ...draft.meta, title: '一种检测装置改进' } }
+    await expect(build(seeded, makeEngine(), seeded.acceptanceRef, {
+      draft: changedDraft,
+      filingReviewRef: ref,
+    })).rejects.toMatchObject({ code: 'digest-mismatch' })
+
+    const otherReceipt = filingReviewReceipt('OTHER-CASE', draft, seeded.acceptanceRef)
+    const otherRef = filingReviewReceiptRef(otherReceipt)
+    await putContentAddressed(seeded.caseDir, 'filing_review', canonicalJson(otherReceipt))
+    await expect(build(seeded, makeEngine(), seeded.acceptanceRef, {
+      draft,
+      filingReviewRef: otherRef,
+    })).rejects.toMatchObject({ code: 'case-mismatch' })
+
+    const forged = { ...receipt, failed: 1 }
+    const forgedRef = filingReviewReceiptRef(forged)
+    await putContentAddressed(seeded.caseDir, 'filing_review', canonicalJson(forged))
+    await expect(build(seeded, makeEngine(), seeded.acceptanceRef, {
+      draft,
+      filingReviewRef: forgedRef,
+    })).rejects.toMatchObject({ code: 'invalid-input' })
+  })
+
 })

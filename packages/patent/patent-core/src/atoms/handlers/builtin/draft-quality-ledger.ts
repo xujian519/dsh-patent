@@ -8,23 +8,27 @@
  */
 
 import { type Atom } from '../../atom.ts'
-import { type PipelineState, type StageExecuteInput, type StageHandler } from '../../handler.ts'
+import { getStateString, type PipelineState, type StageExecuteInput, type StageHandler } from '../../handler.ts'
 import {
   reconcileDraftQuality,
   renderDraftQualityHeadline,
   renderDraftQualityReadiness,
   renderDraftQualityReport,
 } from '../../../quality/index.ts'
+import { reconcileFilingDraftQuality } from '../../../filing-review/quality.ts'
 
 /** draft-quality-ledger 原子：下游门判定的确定性合成。 */
 export const draftQualityLedgerAtom: Atom = {
   name: 'draft-quality-ledger',
-  description: '稿件质量账本：折叠形式合规、充分公开、概括支撑、修订销账、法条缺口五门判定为逐条矩阵与 0–100 标量，并给出四档处置结论；反套话分作信息行（纯函数，不调用模型）',
+  description: '稿件质量账本：折叠形式合规、充分公开、概括支撑、修订销账、法条缺口五门判定为逐条矩阵与 0–100 标量，并给出四档处置结论；profile=filing 时按提交前审核七门折叠；反套话分作信息行（纯函数，不调用模型）',
   category: 'gate',
   inputSchema: [
+    'profile',
     'spec_check_passed',
+    'figure_consistency_status',
     'enablement_passed',
     'claim_breadth_passed',
+    'draft_review_passed',
     'revision_ledger_reconciliation',
     'legal_gaps_passed',
     'slop_score',
@@ -44,10 +48,15 @@ export class DraftQualityLedgerHandler implements StageHandler {
    */
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
-    const summary = reconcileDraftQuality(input.state)
+    const filing = getStateString(input.state, 'profile', '') === 'filing'
+    const summary = filing ? reconcileFilingDraftQuality(input.state) : reconcileDraftQuality(input.state)
     return {
       draft_quality_summary: `${renderDraftQualityHeadline(summary)}\n${renderDraftQualityReadiness(summary)}`,
-      draft_quality_report: renderDraftQualityReport(input.state, summary),
+      draft_quality_report: renderDraftQualityReport(
+        input.state,
+        summary,
+        filing ? '申请文件提交前审核质量账本（确定性汇总，不调用模型）：' : undefined,
+      ),
       draft_quality_matrix: summary,
     }
   }

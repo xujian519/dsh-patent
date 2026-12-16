@@ -14,7 +14,7 @@ import type {
   FigureDeliveryRecordRequest,
   FigureDeliveryRecorder,
 } from '@deepseek-ai/dsh-patent-core'
-import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, createFilingReviewReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendArtifactChain } from './artifact.ts'
 import { createFilingPreflightProvider } from './filing-preflight.ts'
 import { createFigureVerification } from './verification.ts'
@@ -123,5 +123,6 @@ export function createFigureCapabilityProviders(
     approvals,
     deliveries: createFigureDeliveryRecorder(),
     filingPreflight: createFilingPreflightProvider(),
+    filingReview: createFilingReviewReceiptVerifier(),
   }
 }

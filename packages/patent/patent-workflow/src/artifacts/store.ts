@@ -34,6 +34,7 @@ export type ArtifactName =
   | 'drawing_artifact'
   | 'figure_acceptance'
   | 'figure_review'
+  | 'filing_review'
 
 /** 每个制品名的正文扩展名与摘要长度。 */
 type ArtifactNameSpec = {
@@ -56,6 +57,7 @@ const ARTIFACT_SPECS: Readonly<Record<ArtifactName, ArtifactNameSpec>> = {
   drawing_artifact: { extension: 'json', digestLength: 64 },
   figure_acceptance: { extension: 'json', digestLength: 64 },
   figure_review: { extension: 'json', digestLength: 64 },
+  filing_review: { extension: 'json', digestLength: 64 },
 }
 
 /** 全部具名制品；白名单外的名字在写入与解析时拒绝。 */

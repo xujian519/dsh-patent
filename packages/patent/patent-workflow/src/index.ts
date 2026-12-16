@@ -11,6 +11,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {
+  FilingReviewReport,
   PlanSelection,
   StageExecutor,
   WorkflowContext,
@@ -140,6 +141,26 @@ export function appendWorkflowRunEvents(
 }
 
 /**
+ * Append one filing-review receipt to an agent session as an ignorable record.
+ * @param agent - session-owning agent; when absent nothing is logged.
+ * @param report - verified receipt report with its content-addressed ref.
+ * @param runId - caller-supplied run identity, when any.
+ */
+export function appendFilingReviewEvent(
+  agent: PatentAgent | undefined,
+  report: FilingReviewReport,
+  runId?: string,
+): void {
+  if (agent === undefined) return
+  agent.session.append('patent/filing-review', {
+    manifestId: report.receipt.manifestId,
+    ...(runId !== undefined ? { runId } : {}),
+    receiptRef: report.receiptRef,
+    receipt: report.receipt,
+  }, { ignorable: true })
+}
+
+/**
  * PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow),
  * which runs workflow manifests, drives the plantask HITL state machine, and
  * holds the case-docket issue schema whose blocking and terminal grades the
@@ -157,8 +178,10 @@ export function appendWorkflowRunEvents(
  *
  * The built-in `draft-quality-ledger` folds the five gate verdicts into a matrix
  * with a 0–100 scalar and a four-level readiness (`checks-clear`,
- * `revision-required`, `blocking-follow-up`, `undetermined`); the readiness line
- * is the summary's second line and mirrors the `legal-gaps` block/warn
+ * `revision-required`, `blocking-follow-up`, `undetermined`); with
+ * `profile: filing` it folds the seven filing-review gates into the same
+ * summary fields, including figure consistency and draft review. The readiness
+ * line is the summary's second line and mirrors the `legal-gaps` block/warn
  * severities, not a legal filing conclusion. A revision-ledger entry clears only
  * when the model marks it resolved; dismissed and unclassified entries keep the
  * revision gate open for human review.

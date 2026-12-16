@@ -30,6 +30,8 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 
 调用给出 `draft` 时，成文操作内部还会在启动引擎工作目录前运行正式提交预检：部署的 `patentFigureCapabilities.filingPreflight` 从引用与 `artifactDigest` 均匹配验收绑定的同案制品中异步解析 `figure_analysis` 与 `numeral_table`，再调用纯函数同步预检。`filingPreflightGate: warning`（缺省）下，阻断违规与阻断的未评估项写入 `filingPreflight` 与 `warnings`，同时继续写出非提交审阅件；`error` 下，这些阻断项或缺失的图面输入在写出任何 DOCX 前以 `filing_preflight_rejected` 拒绝成文，缺少提供方报 `setup_required`，缺少 draft 报 `invalid_tool_input`。成文操作不信任门面或预置结论，始终按草案与解析输入重新计算权威结果。
 
+调用给出 `filing_review_ref`（来自 `patent_filing_review_v1` 的 `filing_review@<64 位摘要>`）时，成文操作通过 `patentFigureCapabilities.filingReview` 从 `<caseDir>/artifacts/` 重读 receipt，按当前草案文本、预检解析的附图输入与 `acceptance_ref` 重算版本化草案投影，并在写出任何 DOCX 前拒绝案件、投影版本、摘要、结构或内部一致性不符的 receipt。通过校验的 receipt 在 `filingReview` 中报告各门 verdict、计数、降级阶段、修订账本状态与 readiness；当前只提供 review 档，有效但质量失败或未评估的 receipt 只展示结果，不会单独打开正式提交路径。review 成文不强制运行该 manifest，但调用方给出引用时必须校验。
+
 五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节并在 40×60 毫米版心内等比适配，说明书附图节保持模板图宽（14.5 厘米）且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
 
 节标题、权项项号、附图说明图号与表题全部由草案结构生成、不由模型撰写：`contentFromDraft` 把五部分映射为法定 `h3` 标题、给权项加项号前缀、把附图说明列表项改写为「图N为……；/。」正文段，并在每个表格前生成「表 N · 名称」表题段——与 HTML 通道同一算法，两通道成文不可能分叉。段落编号按 spec 的节声明处理：声明 `paragraph` 时引擎写入 `[0001]` 形态的编号、剥掉正文里残留的源稿编号，编号与段落顺序不一致会报错（表题段既不计数也不占号）；随包 spec 的说明书节声明 `none`——没有法条要求段落编号——引擎既不写也不剥，段落原样入文。
@@ -97,7 +99,7 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir`、`captionInImage`（逐图一个布尔值），以及附图证据门禁用的 `acceptance_ref`/`figure_number`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、给出验收引用时的附图证据结论、存在 `filingPreflight` 时的正式提交预检摘要、反解出的体例、各节段落与图片数、每幅已落版附图一行度量（来源摘要、入文尺寸与缩放比、纸面字号来源、`not-measured` 纸面字高与摘要附图 shadow 状态）、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示或预检阻断项一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言；strict 预检拒绝时返回阻断规则、命中句、修法、缺失输入，并说明未写出 DOCX。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
+一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir`、`captionInImage`（逐图一个布尔值），、附图证据门禁用的 `acceptance_ref`/`figure_number`，以及可选的 `filing_review_ref`（已校验的提交前审核 receipt）。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、给出验收引用时的附图证据结论、存在 `filingPreflight` 时的正式提交预检摘要、存在 `filingReview` 时的提交前审核摘要（引用、草案摘要前缀、readiness、计数、修订账本与逐门 verdict）、反解出的体例、各节段落与图片数、每幅已落版附图一行度量（来源摘要、入文尺寸与缩放比、纸面字号来源、`not-measured` 纸面字高与摘要附图 shadow 状态）、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示或预检阻断项一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言；strict 预检拒绝时返回阻断规则、命中句、修法、缺失输入，并说明未写出 DOCX。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
 
 #### Token effect
 

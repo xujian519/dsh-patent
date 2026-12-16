@@ -31,6 +31,7 @@ export const LEGAL_GAP_PROFILES = [
   'invalidation',
   'reexamination',
   'infringement',
+  'filing',
 ] as const
 
 /** 法条缺口清单类型。 */
@@ -507,6 +508,14 @@ export const LEGAL_GAP_CHECKS: Record<LegalGapProfile, readonly LegalGapCheckpoi
       assessKeys: ['prior_art_defense_report'],
     },
   ],
+  filing: [
+    SPEC_FORM_CHECK,
+    CLAIM_SUPPORT_CHECK,
+    FIGURE_CONSISTENCY_CHECK,
+    ENABLEMENT_CHECK,
+    CLAIM_SUPPORT_BREADTH_CHECK,
+    DRAFT_REVIEW_CHECK,
+  ],
 }
 
 /** 各案件类型在报告标题中的中文名称。 */
@@ -519,6 +528,7 @@ const PROFILE_LABELS: Record<LegalGapProfile, string> = {
   invalidation: '无效宣告',
   reexamination: '复审',
   infringement: '侵权比对',
+  filing: '申请文件提交前审核',
 }
 
 /** 状态的中文标签。 */

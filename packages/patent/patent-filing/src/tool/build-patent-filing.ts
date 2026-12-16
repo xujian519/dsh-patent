@@ -6,7 +6,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'
-import { SPEC_DRAFT_SCHEMA, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { FILING_REVIEW_REPORT_SCHEMA, SPEC_DRAFT_SCHEMA, renderFilingReviewReport, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary, FigurePlacementMetric } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
 import type { BuildEngineOptions } from '../filing/engine.ts'
@@ -24,6 +24,7 @@ const DESCRIPTION = [
   '成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。',
   '给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。',
   '成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。预检结论由操作内部重新计算，不信任外部证据。',
+  '给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。校验失败直接拒绝成文；review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness。',
 ].join(' ')
 
 /** 模板反解体例的 JSON schema。 */
@@ -190,6 +191,7 @@ const RESULT_SCHEMA = {
     figureDeliveryManifestSha256: { type: 'string' },
     pdfSha256: { type: 'string' },
     filingPreflight: FILING_PREFLIGHT_SCHEMA,
+    filingReview: FILING_REVIEW_REPORT_SCHEMA,
     verification: { ...VERIFY_RESULT_SCHEMA, required: true },
   },
 } as const
@@ -256,6 +258,7 @@ export function renderBuildResult(value: FilingBuildResult): string {
     ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
     ...deliveryLines,
     ...(value.filingPreflight === undefined ? [] : [renderFilingPreflight(value.filingPreflight)]),
+    ...(value.filingReview === undefined ? [] : renderFilingReviewReport(value.filingReview)),
     ...value.warnings.map(warning => `提示：${warning}`),
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
@@ -349,6 +352,10 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
         type: 'string',
         description: '同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录，未给出时不登记 PDF',
       },
+      filing_review_ref: {
+        type: 'string',
+        description: '申请文件提交前审核 receipt 引用 `filing_review@<64 位摘要>`；给出时按引用重读并校验当前草案 digest 与案件一致性，结论展示在 filingReview',
+      },
     },
     output: {
       schema: RESULT_SCHEMA,
@@ -370,6 +377,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           ...(args.acceptance_ref !== undefined ? { acceptanceRef: args.acceptance_ref } : {}),
           ...(args.figure_number !== undefined ? { figureNumber: args.figure_number } : {}),
           ...(args.delivery_pdf !== undefined ? { deliveryPdf: args.delivery_pdf } : {}),
+          ...(args.filing_review_ref !== undefined ? { filingReviewRef: args.filing_review_ref } : {}),
         },
         options,
         cwd,

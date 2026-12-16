@@ -900,6 +900,54 @@ export type {
   FilingPreflightViolation,
 } from './figure/filing-preflight.ts'
 
+// 申请文件提交前审核：版本化草案投影、固定八门判定、质量账本与 receipt。
+export {
+  FILING_DRAFT_PROJECTION_VERSION,
+  FILING_REVIEW_GATES,
+  FILING_REVIEW_GATE_META,
+  FILING_REVIEW_MANIFEST_ID,
+  FILING_REVIEW_RECEIPT_SCHEMA,
+  FILING_REVIEW_RECEIPT_VERSION,
+  FILING_REVIEW_REPORT_SCHEMA,
+  FilingReviewReceiptError,
+  assertFilingReviewReceiptExpectation,
+  buildFilingDraftProjection,
+  buildFilingReviewReceipt,
+  evaluateDraftQualityGate,
+  evaluateFilingGateSignals,
+  evaluateFilingReviewGates,
+  filingDraftDigest,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  filingReviewReceiptRef,
+  parseFilingReviewReceiptJson,
+  readFilingRevisionLedger,
+  reconcileFilingDraftQuality,
+  renderFilingReviewReport,
+  resolveFilingReviewReadiness,
+  validateFilingReviewReceipt,
+} from './filing-review/index.ts'
+export type {
+  FilingDraftFigureAnalysis,
+  FilingDraftNumeral,
+  FilingDraftProjection,
+  FilingDraftProjectionInput,
+  FilingReviewGate,
+  FilingReviewGateMeta,
+  FilingReviewGateStatus,
+  FilingReviewGateVerdict,
+  FilingReviewReadiness,
+  FilingReviewReceipt,
+  FilingReviewReceiptBuildInput,
+  FilingReviewReceiptErrorCode,
+  FilingReviewReceiptExpectation,
+  FilingReviewReport,
+  FilingReviewRevisionLedger,
+  FilingReviewReceiptVerifier,
+  FilingReviewSeverity,
+  FilingReviewVerificationRequest,
+} from './filing-review/index.ts'
+
 // 期望图面清单：PDIR-S 的检查视图，不维护第二份语义事实源。
 export type {
   FigureExpectationComponent,

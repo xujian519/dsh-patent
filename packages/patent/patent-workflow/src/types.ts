@@ -7,6 +7,7 @@
 
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {
+  FilingReviewReceipt,
   PatentModelUsage,
   PlanSelection,
   WorkflowEvidenceLedger,
@@ -55,6 +56,13 @@ declare module '@deepseek-ai/dsh-session/types' {
      * @param event - the evidence ledger appended to the session log.
      */
     'patent/evidence-ledger': PatentEvidenceLedgerEvent
+    /**
+     * A filing review run produced its content-addressed receipt. Carries the
+     * evaluated receipt and its ref, so the model-visible filing-review report
+     * is reconstructable from the log without replaying the stages. Ignorable.
+     * @param event - the filing review receipt appended to the session log.
+     */
+    'patent/filing-review': PatentFilingReviewEvent
     /**
      * One model call the patent pipeline made through the harness LLM seam
      * outside the agent loop (stage closure text, claim-chart element mapping,
@@ -160,6 +168,18 @@ export interface PatentEvidenceLedgerEvent {
   runId?: string
   /** One receipt per evidence source the run consumed. */
   ledger: WorkflowEvidenceLedger
+}
+
+/** Durable filing-review receipt appended to the session log. */
+export interface PatentFilingReviewEvent {
+  /** Manifest whose run produced the receipt. */
+  manifestId: string
+  /** Run identity when the caller supplied one. */
+  runId?: string
+  /** Content-addressed reference `filing_review@<64 hex>`. */
+  receiptRef: string
+  /** Evaluated receipt with gate verdicts, counts, and readiness. */
+  receipt: FilingReviewReceipt
 }
 
 /** Durable legal-gaps report appended to the session log. */

@@ -18,8 +18,20 @@ import {
   resolvePatentOutputDir,
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
-import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
-import type { FigureCapabilityProviders, FilingPreflightReport, PatentType, SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import {
+  FILING_DRAFT_PROJECTION_VERSION,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  FigureCapabilityError,
+} from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureCapabilityProviders,
+  FilingPreflightInputs,
+  FilingPreflightReport,
+  FilingReviewReport,
+  PatentType,
+  SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from '../types.ts'
 import type {
@@ -52,6 +64,7 @@ import { resolveFigureEvidence } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
 import { svgHasCaptionEvidence } from './svg-caption.ts'
 import { validateContent } from './content.ts'
+import { filingTextsFromDraft } from './fromDraft.ts'
 import { parseFigureMetrics } from './figure-metrics.ts'
 
 /**
@@ -167,6 +180,8 @@ export interface BuildFilingInput {
   deliveryPdf?: string
   /** 成文预检使用的受控草案；给出时在操作内部解析同案附图输入并执行正式阻断预检。 */
   draft?: SpecDraft
+  /** `filing_review@<64 位摘要>`；给出时按引用重读 receipt 并核对当前草案摘要。 */
+  filingReviewRef?: string
 }
 
 /** 一次验收请求。 */
@@ -481,6 +496,70 @@ function renderPreflightWarnings(report: FilingPreflightReport): string[] {
   ]
 }
 
+/** 校验调用方给出的提交前审核 receipt 是否绑定当前草案与案卷。 */
+async function verifyBuildFilingReview(
+  input: BuildFilingInput,
+  options: BuildEngineOptions,
+  cwd: string,
+  preflightInputs: FilingPreflightInputs | undefined,
+  receiptRef: string,
+): Promise<FilingReviewReport> {
+  if (input.draft === undefined) {
+    throw new PatentFilingError('给出 filing_review_ref 时必须同时提供 draft 受控草案', 'invalid_tool_input')
+  }
+  if (input.caseId === undefined) {
+    throw new PatentFilingError('给出 filing_review_ref 时必须提供 caseId 才能定位案卷制品目录', 'invalid_tool_input')
+  }
+  const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
+  if (caseDir === undefined) {
+    throw new PatentFilingError(
+      '给出 filing_review_ref 时必须能解析案卷目录：请传 caseId 并配置 workbenchCaseRoot，或在案卷目录内调用',
+      'invalid_tool_input',
+    )
+  }
+  const providers = options.figureCapabilities?.()
+  if (providers === undefined) {
+    throw new PatentFilingError(
+      `申请文件审核 receipt 校验：部署未发布 patentFigureCapabilities，${receiptRef} 无法重读`,
+      'setup_required',
+    )
+  }
+  const verifier = providers.filingReview
+  if (verifier === undefined) {
+    throw new PatentFilingError(
+      `申请文件审核 receipt 校验：部署未接线 patentFigureCapabilities.filingReview，${receiptRef} 无法重读`,
+      'setup_required',
+    )
+  }
+  const projection = filingDraftProjectionFromDraft(input.draft, filingTextsFromDraft(input.draft), {
+    ...(preflightInputs?.figureAnalysis === undefined ? {} : { figureAnalysis: preflightInputs.figureAnalysis }),
+    ...(preflightInputs?.numeralTable === undefined ? {} : { numeralTable: preflightInputs.numeralTable }),
+    figureEvidenceRefs: input.acceptanceRef === undefined ? [] : [input.acceptanceRef],
+  })
+  try {
+    return await verifier.verify({
+      caseDir,
+      receiptRef,
+      caseId: input.caseId,
+      draftDigest: filingDraftProjectionDigest(projection),
+      projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+    })
+  } catch (error) {
+    if (error instanceof FigureCapabilityError) {
+      throw new PatentFilingError(
+        `申请文件审核 receipt 校验未通过（${receiptRef}）：${error.message}`,
+        error.code,
+        { cause: error },
+      )
+    }
+    throw new PatentFilingError(
+      `申请文件审核 receipt 校验失败（${receiptRef}）：${error instanceof Error ? error.message : /* v8 ignore next -- receipt verifier rejects with Error values */ String(error)}`,
+      'filing_review_rejected',
+      { cause: error },
+    )
+  }
+}
+
 /**
  * 把内容模型成文为申请文件 .docx。
  * @param input - 成文请求。
@@ -524,6 +603,7 @@ export async function buildFiling(
   const evidence = await resolveFigureEvidence(input, options, cwd, signal)
   let preflight: FilingPreflightSummary | undefined
   let preflightWarnings: string[] = []
+  let preflightInputs: FilingPreflightInputs | undefined
   if (input.draft !== undefined) {
     const gate = options.filingPreflightGate ?? 'warning'
     const provider = options.figureCapabilities?.()?.filingPreflight
@@ -547,6 +627,7 @@ export async function buildFiling(
           figureCount: input.content.figures.length,
           bindings,
         })
+        preflightInputs = inputs
         const report = provider.auditDraft({ draft: input.draft, inputs })
         preflight = {
           formalBlockingPassed: report.formalBlockingPassed,
@@ -572,6 +653,9 @@ export async function buildFiling(
   } else if (options.filingPreflightGate === 'error') {
     throw new PatentFilingError('严格成文预检需要提供 draft 受控草案', 'invalid_tool_input')
   }
+  const filingReview = input.filingReviewRef === undefined
+    ? undefined
+    : await verifyBuildFilingReview(input, options, cwd, preflightInputs, input.filingReviewRef)
   let figureDeliveryRef: string | undefined
   let figureDeliveryRefs: string[] | undefined
   let figureDeliveryManifestSha256: string | undefined
@@ -698,6 +782,7 @@ export async function buildFiling(
       warnings: [...prepared.warnings, ...evidence.warnings, ...preflightWarnings],
       ...(report.figure_metrics === undefined ? {} : { figureMetrics: parseFigureMetrics(report.figure_metrics) }),
       ...(preflight === undefined ? {} : { filingPreflight: preflight }),
+      ...(filingReview === undefined ? {} : { filingReview }),
       ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),
       ...(evidence.summaries === undefined ? {} : { figureEvidenceSummaries: [...evidence.summaries] }),
       ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),

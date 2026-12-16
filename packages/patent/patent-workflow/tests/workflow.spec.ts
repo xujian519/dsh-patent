@@ -774,3 +774,40 @@ describe('runWorkflow — onStageOutput', () => {
     expect(seen.sort()).toEqual(['a', 'b'])
   })
 })
+
+describe('runWorkflow — completion hook', () => {
+  it('exposes final result and state and records callback failures as warnings', async () => {
+    const seen: Array<{ completed: boolean; input: unknown }> = []
+    const result = await runWorkflow(
+      manifest('complete-hook', [stage('a')]),
+      { input: 'x' },
+      okExecutor,
+      {
+        onComplete: ({ result: done, state }) => {
+          seen.push({ completed: done.completed, input: state['input'] })
+        },
+      },
+    )
+    expect(result.completed).toBe(true)
+    expect(seen).toEqual([{ completed: true, input: 'x' }])
+
+    const failed = await runWorkflow(
+      manifest('complete-hook-error', [stage('a')]),
+      { input: 'x' },
+      okExecutor,
+      {
+        onComplete: () => {
+          throw new Error('hook down')
+        },
+      },
+    )
+    expect(failed.warnings).toEqual(['完成回调失败: hook down'])
+    const nonError = await runWorkflow(
+      manifest('complete-hook-non-error', [stage('a')]),
+      { input: 'x' },
+      okExecutor,
+      { onComplete: () => { throw 42 } },
+    )
+    expect(nonError.warnings).toEqual(['完成回调失败: 42'])
+  })
+})

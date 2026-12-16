@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import {
+  filingTextsFromDraft,
   buildFiling,
   createBuildPatentFilingTool,
   DEFAULT_ENGINE_TIMEOUT_MS,
@@ -21,6 +22,9 @@ import type { BuildEngineOptions, FilingBuildResult, FilingContent } from '@deep
 import type {
   AcceptanceArtifactResult,
   CaseId,
+  FilingReviewReceipt,
+  FilingReviewReceiptVerifier,
+  FilingReviewReport,
   FigureAcceptanceRecord,
   FigureCapabilityProviders,
   FigureCheckReport,
@@ -34,7 +38,15 @@ import type {
   LegacyDrawingArtifact,
   SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
-import { validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import {
+  FILING_DRAFT_PROJECTION_VERSION,
+  FigureCapabilityError,
+  buildFilingReviewReceipt,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  filingReviewReceiptRef,
+  validateSpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 
 function buildReport(): string {
@@ -627,3 +639,225 @@ describe('build_patent_filing 工具预检接线', () => {
     expect(captured.auditRequests).toHaveLength(1)
   }))
 })
+
+
+/** 提交前审核 receipt 的通过态执行态（仅测试使用）。 */
+function passingReviewState(): Record<string, unknown> {
+  return {
+    profile: 'filing',
+    spec_check_passed: true,
+    figure_consistency_status: 'passed',
+    figure_consistency_findings: [],
+    enablement_passed: true,
+    claim_breadth_passed: true,
+    draft_review_passed: true,
+    revision_ledger_reconciliation: { roundCount: 1, persisting: 0, dismissed: 0, unclassified: 0 },
+    legal_gaps_passed: true,
+    draft_quality_matrix: { passedAll: true, failed: 0, unassessed: 0 },
+  }
+}
+
+function reviewReceiptFor(
+  draft: SpecDraft,
+  caseId: string,
+  figureEvidenceRefs: string[] = [],
+  emptyFigureInputs = false,
+): FilingReviewReceipt {
+  const projection = filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), {
+    ...(emptyFigureInputs
+      ? {}
+      : { figureAnalysis: [{ figureNumber: 1, usable: true, components: [] }], numeralTable: [] }),
+    figureEvidenceRefs,
+  })
+  return buildFilingReviewReceipt({
+    caseId,
+    draftDigest: filingDraftProjectionDigest(projection),
+    projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+    completed: true,
+    degradedSteps: [],
+    state: passingReviewState(),
+  })
+}
+
+describe('buildFiling 提交前审核 receipt 重读', () => {
+  it('按引用校验 receipt，核对案件与当前草案摘要并渲染结果', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const draft = draftFixture(figure)
+    const receipt = reviewReceiptFor(draft, 'CN-1')
+    const ref = filingReviewReceiptRef(receipt)
+    const requests: Parameters<FilingReviewReceiptVerifier['verify']>[0][] = []
+    const verifier: FilingReviewReceiptVerifier = {
+      async verify(request) {
+        requests.push(request)
+        return { receiptRef: ref, receipt }
+      },
+    }
+    const { spawner } = answering()
+    const captured = captureProvider(CLEAN_REPORT)
+    const result = await buildFiling(
+      {
+        content,
+        draft,
+        outputName: 'reviewed',
+        outputDir: dir,
+        caseId: 'CN-1',
+        filingReviewRef: ref,
+      },
+      buildOptions(spawner, {
+        workRoot: dir,
+        figureCapabilities: () => ({ ...providersWith(captured.provider), filingReview: verifier }),
+      }),
+      dir,
+      new AbortController().signal,
+    )
+    expect(result.filingReview).toEqual({ receiptRef: ref, receipt })
+    expect(requests).toEqual([{
+      caseDir: join(dir, 'CN-1'),
+      receiptRef: ref,
+      caseId: 'CN-1',
+      draftDigest: receipt.draftDigest,
+      projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+    }])
+    expect(renderBuildResult(result)).toContain('申请文件审核：')
+    expect(renderBuildResult(result)).toContain('处置 checks-clear')
+  }))
+
+  it('拒绝缺少草案、案号、目录、提供方或校验结果不匹配的请求', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const draft = draftFixture(figure)
+    const receipt = reviewReceiptFor(draft, 'CN-1')
+    const ref = filingReviewReceiptRef(receipt)
+    const { spawner } = answering()
+    const captured = captureProvider(CLEAN_REPORT)
+    const provider = { ...providersWith(captured.provider), filingReview: createVerifier(receipt, ref) }
+    const base = {
+      content,
+      outputName: 'x',
+      outputDir: dir,
+      caseId: 'CN-1',
+      filingReviewRef: ref,
+      draft,
+    }
+    const options = buildOptions(spawner, {
+      workRoot: dir,
+      figureCapabilities: () => provider,
+    })
+    const signal = new AbortController().signal
+    const noDraft = { content, outputName: 'x', outputDir: dir, caseId: 'CN-1', filingReviewRef: ref }
+    await expectCode(buildFiling(noDraft, options, dir, signal), 'invalid_tool_input')
+    const noCaseId = { content, outputName: 'x', outputDir: dir, filingReviewRef: ref, draft }
+    await expectCode(buildFiling(noCaseId, options, dir, signal), 'invalid_tool_input')
+    await expectCode(buildFiling(
+      { ...base, caseId: 'NO-SUCH-CASE' },
+      buildOptions(spawner, { figureCapabilities: () => provider }),
+      dir,
+      signal,
+    ), 'invalid_tool_input')
+    await expectCode(buildFiling(
+      base,
+      buildOptions(spawner, { workRoot: dir, figureCapabilities: () => undefined }),
+      dir,
+      signal,
+    ), 'setup_required')
+    await expectCode(buildFiling(
+      base,
+      buildOptions(spawner, { workRoot: dir, figureCapabilities: () => providersWith(captured.provider) }),
+      dir,
+      signal,
+    ), 'setup_required')
+    await expectCode(buildFiling(
+      base,
+      buildOptions(spawner, {
+        workRoot: dir,
+        figureCapabilities: () => ({
+          ...providersWith(captured.provider),
+          filingReview: { verify: () => Promise.reject(new FigureCapabilityError('digest-mismatch', '旧稿据')) },
+        }),
+      }),
+      dir,
+      signal,
+    ), 'digest-mismatch')
+    const generic = await expectCode(buildFiling(
+      base,
+      buildOptions(spawner, {
+        workRoot: dir,
+        figureCapabilities: () => ({
+          ...providersWith(captured.provider),
+          filingReview: { verify: () => Promise.reject(new Error('boom')) },
+        }),
+      }),
+      dir,
+      signal,
+    ), 'filing_review_rejected')
+    expect(generic.message).toContain('boom')
+  }))
+
+  it('预检未解析出附图输入时按空数组计算投影摘要', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const draft = draftFixture(figure)
+    const { spawner } = answering()
+    const provider: FilingPreflightProvider = {
+      resolveFigureInputs: () => Promise.resolve({ missing: [] }),
+      auditDraft: () => CLEAN_REPORT,
+    }
+    const receipt = reviewReceiptFor(draft, 'CN-1', [], true)
+    const ref = filingReviewReceiptRef(receipt)
+    const result = await buildFiling(
+      { content, draft, outputName: 'empty-inputs', outputDir: dir, caseId: 'CN-1', filingReviewRef: ref },
+      buildOptions(spawner, {
+        workRoot: dir,
+        figureCapabilities: () => ({
+          ...providersWith(provider),
+          filingReview: createVerifier(receipt, ref),
+        }),
+      }),
+      dir,
+      new AbortController().signal,
+    )
+    expect(result.filingReview?.receiptRef).toBe(ref)
+  }))
+
+  it('build_patent_filing 工具透传 filing_review_ref 并输出 filingReview', () => withTemp(async (dir) => {
+    const { figure } = contentFor(dir)
+    const draft = draftFixture(figure)
+    const receipt = reviewReceiptFor(draft, 'CN-1')
+    const ref = filingReviewReceiptRef(receipt)
+    const { spawner } = answering()
+    const captured = captureProvider(CLEAN_REPORT)
+    const providers = {
+      ...providersWith(captured.provider),
+      filingReview: createVerifier(receipt, ref),
+    }
+    const tool = createBuildPatentFilingTool({
+      ...buildOptions(spawner, {
+        workRoot: dir,
+        figureCapabilities: () => providers,
+      }),
+      outputRoot: dir,
+    })
+    const value = await tool.execute({
+      draft,
+      outputName: 'tool-reviewed',
+      caseId: 'CN-1',
+      filing_review_ref: ref,
+    }, { signal: new AbortController().signal } as never) as FilingBuildResult
+    expect(value.filingReview).toEqual({ receiptRef: ref, receipt })
+    const blocks = tool.output.render({}, value as never)
+    const text = (blocks[0] as { text: string }).text
+    expect(text).toContain('申请文件审核：')
+    expect(text).toContain(ref)
+  }))
+})
+
+/** 构造与 receipt 精确匹配的校验器替身。 */
+function createVerifier(receipt: FilingReviewReceipt, ref: string): FilingReviewReceiptVerifier {
+  return {
+    async verify(request): Promise<FilingReviewReport> {
+      if (request.receiptRef !== ref || request.caseId !== receipt.caseId
+        || request.draftDigest !== receipt.draftDigest || request.projectionVersion !== receipt.projectionVersion) {
+        throw new FigureCapabilityError('digest-mismatch', 'receipt 与请求不一致')
+      }
+      return { receiptRef: ref, receipt }
+    },
+  }
+}

@@ -20,6 +20,9 @@
 /patent-deterministic-rule-regression-corpus/corpus-composition:
   en: 13a300db8c4a5184
   zh: a7b738b8e0b7e85d
+/patent-deterministic-rule-regression-corpus/case-derived-fixtures-q0:
+  en: 80eca952604f8be5
+  zh: f1a9f94805149522
 /patent-deterministic-rule-regression-corpus/commands:
   en: 36cd3f2bb454f575
   zh: a7897921911d1d21

@@ -44,6 +44,12 @@ Only declared gates run, so a figure case cannot be polluted by `spec-check` fin
 
 Clean baselines must not declare `expected`. Any real finding on a clean baseline is FP and belongs in the known-issue list, never in `expected`; turning a known false positive into an expectation would turn an FP into a TP.
 
+## Case-derived fixtures (Q0)
+
+`cases/` holds sanitized, read-only fixtures derived from three drafting cases: a utility model, a second utility model whose figures were outlined to paths, and an invention. `cases/manifest.json` records each draft, figure set, matter-log excerpt and defect pair. Applicant, inventor and agent fields are replaced with `待补录`; case numbers use `fixture-*` ids; absolute figure paths are replaced with local basenames; only the listed minimal artifacts are copied.
+
+The defect pairs provide a hit and a clean control for the quality-gate work: an abstract with and without a keyword line, an outlined SVG (no `<text>`) against a text-bearing SVG, and a claims-spec excerpt with review-version markers against a clean excerpt. These fixtures are not scored by `patent-defect-eval.ts` yet; the tasks named in each defect entry consume them when their rules arrive. `scripts/patent-quality-fixtures.spec.ts` validates the manifest, sanitization and controls.
+
 ## Commands
 
 ```sh

@@ -39,46 +39,224 @@
     max-width: var(--doc-body-max-width);
     margin: 0 auto;
   }
-  .doc-header { display: flex; justify-content: space-between; align-items: baseline; padding: 7mm 0 3mm; border-bottom: 2px solid var(--doc-accent); font-family: var(--doc-font-sans); font-size: 9.5pt; color: var(--doc-muted); }
+  .doc-cover { padding-bottom: 4mm; break-after: page; page-break-after: always; }
+  .doc-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 7mm 0 3mm;
+    border-bottom: 2px solid var(--doc-accent);
+    font-family: var(--doc-font-sans);
+    font-size: 9.5pt;
+    color: var(--doc-muted);
+  }
   .doc-header .firm { font-weight: 600; color: var(--doc-accent); }
   .doc-header .firm::before { content: var(--doc-firm); }
   .doc-header .confidential { letter-spacing: 0.08em; }
   .doc-header .confidential::before { content: var(--doc-confidential); }
-  .review-banner { margin: 4mm 0 0; padding: 2mm 4mm; border: 2px solid var(--doc-badge-high); color: var(--doc-badge-high); font-family: var(--doc-font-sans); font-size: 11pt; font-weight: 700; letter-spacing: 0.18em; text-align: center; }
+  .review-banner {
+    margin: 4mm 0 0;
+    padding: 2mm 4mm;
+    border: 2px solid var(--doc-badge-high);
+    color: var(--doc-badge-high);
+    font-family: var(--doc-font-sans);
+    font-size: 11pt;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-align: center;
+  }
   .doc-masthead { text-align: center; padding: 8mm 0 4mm; }
-  .doc-masthead .doc-type { display: inline-block; font-family: var(--doc-font-sans); font-size: 9pt; letter-spacing: 0.4em; color: var(--doc-accent); border: 1px solid var(--doc-accent); padding: 1px 10px; margin-bottom: 4mm; }
-  .doc-masthead h1 { font-family: var(--doc-font-sans); font-size: 16pt; font-weight: 700; letter-spacing: 0.12em; color: var(--doc-accent-strong); }
+  .doc-masthead .doc-type {
+    display: inline-block;
+    font-family: var(--doc-font-sans);
+    font-size: 9pt;
+    letter-spacing: 0.4em;
+    color: var(--doc-accent);
+    border: 1px solid var(--doc-accent);
+    padding: 1px 10px;
+    margin-bottom: 4mm;
+  }
+  .doc-masthead h1 {
+    font-family: var(--doc-font-sans);
+    font-size: 16pt;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--doc-accent-strong);
+  }
   .doc-masthead .doc-number { font-family: var(--doc-font-sans); font-size: 9.5pt; color: var(--doc-muted); margin-top: 2.5mm; }
-  .doc-meta { display: grid; grid-template-columns: auto 1fr; gap: 0.6mm 6mm; width: 100%; margin: 5mm 0 6mm; border: 1px solid var(--doc-border); font-size: 11pt; }
-  .doc-meta dt { font-family: var(--doc-font-sans); font-weight: 600; color: var(--doc-accent); background: var(--doc-header-bg); padding: 1.2mm 4mm; white-space: nowrap; }
+  .doc-meta {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.6mm 6mm;
+    width: 100%;
+    margin: 5mm 0 6mm;
+    border: 1px solid var(--doc-border);
+    font-size: 11pt;
+  }
+  .doc-meta dt {
+    font-family: var(--doc-font-sans);
+    font-weight: 600;
+    color: var(--doc-accent);
+    background: var(--doc-header-bg);
+    padding: 1.2mm 4mm;
+    white-space: nowrap;
+  }
   .doc-meta dd { padding: 1.2mm 4mm; }
-  section { margin: 5mm 0; }
-  h2 { font-family: var(--doc-font-sans); font-size: 13pt; font-weight: 700; color: var(--doc-accent-strong); padding-bottom: 1mm; margin: 6mm 0 3mm; border-bottom: 1px solid var(--doc-border); }
-  h3 { font-family: var(--doc-font-sans); font-size: 11.5pt; font-weight: 600; color: var(--doc-accent); margin: 4mm 0 2mm; }
-  h4 { font-family: var(--doc-font-sans); font-size: 11pt; font-weight: 600; color: var(--doc-body); margin: 3mm 0 1.5mm; }
-  p { margin: 1.5mm 0; text-align: justify; }
+  section { margin: 0; }
+  .app-section { margin: 0; }
+  .app-section + .app-section { break-before: page; page-break-before: always; }
+  .app-section:empty { display: none; }
+  h2 {
+    font-family: var(--doc-font-serif);
+    font-size: 16pt;
+    font-weight: 700;
+    color: #000;
+    text-align: center;
+    padding: 0;
+    margin: 0 0 6mm;
+  }
+  h3 {
+    font-family: var(--doc-font-serif);
+    font-size: 12pt;
+    font-weight: 700;
+    color: #000;
+    margin: 4mm 0 2mm;
+  }
+  h4 {
+    font-family: var(--doc-font-serif);
+    font-size: 12pt;
+    font-weight: 600;
+    color: #000;
+    margin: 3mm 0 1.5mm;
+  }
+  p { margin: 0 0 2mm; text-align: justify; text-indent: 2em; }
   ol, ul { margin: 1.5mm 0 1.5mm 7mm; }
   li { margin: 0.8mm 0; }
-  .claims-section { margin: 5mm 0; }
-  .claim-item { margin: 2mm 0; padding-left: 7mm; text-indent: -7mm; text-align: justify; }
-  .claim-num { font-family: var(--doc-font-sans); font-weight: 700; color: var(--doc-accent-strong); margin-right: 2mm; }
-  .figure-list { margin: 2mm 0; padding-left: 7mm; }
-  .figure-list li { margin: 0.5mm 0; }
-  .abstract-box { border: 1px solid var(--doc-border); padding: 3mm 4mm; margin: 4mm 0; background: var(--doc-header-bg); }
-  .abstract-box h3 { margin-top: 0; border-bottom: none; }
-  table { width: 100%; border-collapse: collapse; font-size: 10.5pt; margin: 2.5mm 0; font-variant-numeric: tabular-nums; }
-  caption { font-family: var(--doc-font-sans); font-size: 9.5pt; color: var(--doc-muted); text-align: left; margin-bottom: 1mm; }
-  th, td { border: 1px solid var(--doc-border); padding: 1.5mm 2.5mm; vertical-align: top; }
-  th { font-family: var(--doc-font-sans); font-weight: 600; background: var(--doc-header-bg); color: var(--doc-accent-strong); white-space: nowrap; }
+  .claims-section { margin: 0; }
+  .claim-item {
+    margin: 0 0 2mm;
+    padding-left: 7mm;
+    text-indent: -7mm;
+    text-align: justify;
+  }
+  .claim-num {
+    font-family: inherit;
+    font-weight: 400;
+    color: #000;
+    margin-right: 2mm;
+  }
+  .figure-list {
+    margin: 2mm 0;
+    padding-left: 7mm;
+  }
+  .figure-list li {
+    margin: 0.5mm 0;
+  }
+  .figure-pages { margin: 0; }
+  .patent-figure {
+    margin: 0 0 6mm;
+    text-align: center;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .patent-figure + .patent-figure { break-before: page; page-break-before: always; }
+  .patent-figure img, .patent-figure svg { display: block; max-width: 100%; max-height: 200mm; margin: 0 auto; }
+  .figure-placeholder {
+    border: 1px dashed var(--doc-border);
+    padding: 40mm 0;
+    color: var(--doc-muted);
+    font-family: var(--doc-font-sans);
+  }
+  .abstract-box {
+    border: none;
+    padding: 0;
+    margin: 0;
+    background: none;
+  }
+  .abstract-box h2 { margin-top: 0; }
+  .callout {
+    border: 1px solid var(--doc-border);
+    border-left: 3px solid var(--doc-accent);
+    padding: 3mm 4mm;
+    margin: 3mm 0;
+    font-size: 11pt;
+  }
+  .callout .callout-title {
+    font-family: var(--doc-font-sans);
+    font-weight: 700;
+    font-size: 10.5pt;
+    color: var(--doc-accent);
+    margin-bottom: 1mm;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.5pt;
+    margin: 2.5mm 0;
+    font-variant-numeric: tabular-nums;
+  }
+  caption {
+    font-family: var(--doc-font-sans);
+    font-size: 9.5pt;
+    color: var(--doc-muted);
+    text-align: left;
+    margin-bottom: 1mm;
+  }
+  th, td {
+    border: 1px solid var(--doc-border);
+    padding: 1.5mm 2.5mm;
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--doc-font-sans);
+    font-weight: 600;
+    background: var(--doc-header-bg);
+    color: var(--doc-accent-strong);
+    white-space: nowrap;
+  }
   thead { display: table-header-group; }
   tbody tr:nth-child(even) { background: var(--doc-zebra); }
   .num { text-align: right; }
   .mono { font-family: var(--doc-font-mono); font-size: 9.5pt; }
+  .badge {
+    display: inline-block;
+    font-family: var(--doc-font-sans);
+    font-size: 9pt;
+    line-height: 1.4;
+    padding: 0 5px;
+    border-radius: 2px;
+    white-space: nowrap;
+  }
+  .badge-evidence { border: 1px solid var(--doc-accent); color: var(--doc-accent); }
+  .badge-client { border: 1px solid var(--doc-muted); color: var(--doc-muted); }
+  .badge-model { border: 1px dashed var(--doc-muted); color: var(--doc-muted); }
+  .badge-assumption { border: 1px dashed var(--doc-muted); color: var(--doc-muted); font-style: italic; }
   .doc-closing { margin-top: 8mm; }
-  .disclaimer { border: 1px solid var(--doc-border); background: var(--doc-header-bg); padding: 3mm 4mm; font-size: 9.5pt; color: var(--doc-muted); margin: 3mm 0; }
-  .disclaimer::before { content: "免责声明："; font-weight: 700; color: var(--doc-body); }
+  .disclaimer {
+    border: 1px solid var(--doc-border);
+    background: var(--doc-header-bg);
+    padding: 3mm 4mm;
+    font-size: 9.5pt;
+    color: var(--doc-muted);
+    margin: 3mm 0;
+  }
+  .disclaimer::before {
+    content: "免责声明：";
+    font-weight: 700;
+    color: var(--doc-body);
+  }
   .disclaimer::after { content: var(--doc-disclaimer); }
-  .doc-footer { margin: 6mm 0 4mm; padding-top: 2mm; border-top: 1px solid var(--doc-border); display: flex; justify-content: space-between; font-family: var(--doc-font-sans); font-size: 8.5pt; color: var(--doc-muted); }
+  .doc-footer {
+    margin: 6mm 0 4mm;
+    padding-top: 2mm;
+    border-top: 1px solid var(--doc-border);
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--doc-font-sans);
+    font-size: 8.5pt;
+    color: var(--doc-muted);
+  }
+  .doc-footer [data-doc-page-total] { margin-left: auto; }
   .signature { margin-top: 6mm; display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
   .signature .sign-block { border-top: 1px solid var(--doc-body); padding-top: 1.5mm; font-family: var(--doc-font-sans); font-size: 10pt; }
   @page { size: A4; margin: var(--doc-page-margin, 16mm 18mm 18mm 18mm); }
@@ -88,38 +266,45 @@
     section { page-break-inside: auto; }
     h2 { page-break-after: avoid; }
     .claim-item { page-break-inside: avoid; }
+    .doc-cover { break-after: page; page-break-after: always; }
+    .app-section + .app-section { break-before: page; page-break-before: always; }
+    .patent-figure { break-inside: avoid; page-break-inside: avoid; }
+    .patent-figure + .patent-figure { break-before: page; page-break-before: always; }
     /* 收尾块（落款／免责声明／页脚）在打印时收紧纵向留白：页脚只占一行，一旦被挤到
        下一页就会留下一个只有页脚的末页。页脚的 margin-top 与前一段的 margin-bottom
        相邻折叠，改成多少都不起作用；真正买得到空间的是页脚的 padding 与
        .doc-closing 的上边距，故只调这两处。 */
     .doc-closing { margin-top: 4mm; }
     .doc-footer { margin: 3mm 0 0; padding-top: 1mm; break-inside: avoid; page-break-inside: avoid; }
+    .doc-footer [data-doc-page-total] { display: none; }
   }
 </style>
 </head>
 <body>
 
-  <header class="doc-header">
-    <span class="firm"></span>
-    <span class="confidential"></span>
-  </header>
-  <div class="review-banner" role="note">审阅稿·非提交件</div>
+  <div class="doc-cover">
+    <header class="doc-header">
+      <span class="firm"></span>
+      <span class="confidential"></span>
+    </header>
+    <div class="review-banner" role="note">审阅稿·非提交件</div>
 
-  <div class="doc-masthead">
-    <span class="doc-type">专利申请文件</span>
-    <h1>权利要求书与说明书</h1>
-    <div class="doc-number">案卷号：CS-2026-0715 · 版本 V1.0</div>
+    <div class="doc-masthead">
+      <span class="doc-type">专利申请文件</span>
+      <h1>权利要求书与说明书</h1>
+      <div class="doc-number">案卷号：CS-2026-0715 · 版本 V1.0</div>
+    </div>
+
+    <dl class="doc-meta">
+      <dt>发明名称</dt><dd>一种智能保温杯</dd>
+      <dt>申请人</dt><dd>华新科技有限公司</dd>
+      <dt>发明人</dt><dd>李明、王芳</dd>
+      <dt>代理人 / 代理机构</dt><dd>张代理 / XX 知识产权代理事务所</dd>
+      <dt>撰写日期</dt><dd>2026-08-14</dd>
+    </dl>
   </div>
 
-  <dl class="doc-meta">
-    <dt>发明名称</dt><dd>一种智能保温杯</dd>
-    <dt>申请人</dt><dd>华新科技有限公司</dd>
-    <dt>发明人</dt><dd>李明、王芳</dd>
-    <dt>代理人 / 代理机构</dt><dd>张代理 / XX 知识产权代理事务所</dd>
-    <dt>撰写日期</dt><dd>2026-08-14</dd>
-  </dl>
-
-  <section class="claims-section" id="claims" aria-label="权利要求书">
+  <section class="app-section claims-section" id="claims" aria-label="权利要求书">
     <h2>权利要求书</h2>
 
     <div class="claim-item">
@@ -143,7 +328,7 @@
     </div>
   </section>
 
-  <section id="specification" aria-label="说明书">
+  <section class="app-section" id="specification" aria-label="说明书">
     <h2>说明书</h2>
 
     <h3>技术领域</h3>
@@ -175,27 +360,52 @@
 
     <p>参照图2，控制模块5 分别与温度显示模块3 和加热单元4 电连接。控制模块5 读取温度显示模块3 的温度信号，当实测温度低于预设阈值（例如 50℃）时，控制加热单元4 启动；当实测温度达到或高于预设阈值时，控制加热单元4 停止。预设阈值可由用户通过设置在杯盖2 上的按键调节。</p>
 
-    <table>
-      <caption>表 1 · 附图标记说明</caption>
-      <thead>
-        <tr><th style="width:15%">标记</th><th>名称</th></tr>
-      </thead>
-      <tbody>
-        <tr><td class="mono">1</td><td>杯体</td></tr>
-        <tr><td class="mono">11</td><td>内胆</td></tr>
-        <tr><td class="mono">12</td><td>外壳</td></tr>
-        <tr><td class="mono">13</td><td>真空夹层</td></tr>
-        <tr><td class="mono">2</td><td>杯盖</td></tr>
-        <tr><td class="mono">3</td><td>温度显示模块</td></tr>
-        <tr><td class="mono">4</td><td>加热单元</td></tr>
-        <tr><td class="mono">5</td><td>控制模块</td></tr>
-      </tbody>
-    </table>
+    <p>附图标记说明：1—杯体；11—内胆；12—外壳；13—真空夹层；2—杯盖；3—温度显示模块；4—加热单元；5—控制模块。</p>
   </section>
 
-  <section id="abstract" aria-label="摘要">
+  <section class="app-section" id="figures" aria-label="说明书附图">
+    <h2>说明书附图</h2>
+    <div class="figure-pages">
+      <figure class="patent-figure">
+        <svg viewBox="0 0 180 260" role="img" aria-label="图1 智能保温杯整体结构示意图" xmlns="http://www.w3.org/2000/svg">
+          <g fill="none" stroke="#000" stroke-width="2">
+            <rect x="52" y="28" width="76" height="22" rx="4"/>
+            <rect x="44" y="50" width="92" height="180" rx="6"/>
+            <rect x="54" y="60" width="72" height="160" rx="4"/>
+            <path d="M62 90h56M62 110h56M62 130h56M62 150h56M62 170h56M62 190h56"/>
+            <rect x="64" y="38" width="34" height="10"/>
+            <rect x="112" y="70" width="20" height="24"/>
+            <rect x="120" y="160" width="24" height="32"/>
+          </g>
+          <g font-family="Times New Roman, serif" font-size="12" fill="#000">
+            <text x="136" y="45">2</text><text x="158" y="88">3</text>
+            <text x="136" y="118">1</text><text x="150" y="145">11</text>
+            <text x="24" y="147">12</text><text x="24" y="177">13</text>
+            <text x="150" y="182">4</text><text x="150" y="205">5</text>
+          </g>
+        </svg>
+      </figure>
+      <figure class="patent-figure">
+        <svg viewBox="0 0 280 180" role="img" aria-label="图2 加热控制逻辑的模块框图" xmlns="http://www.w3.org/2000/svg">
+          <g fill="none" stroke="#000" stroke-width="2">
+            <rect x="16" y="60" width="72" height="44"/>
+            <rect x="104" y="60" width="72" height="44"/>
+            <rect x="192" y="60" width="72" height="44"/>
+            <path d="M88 82h16M176 82h16"/>
+          </g>
+          <g font-family="Noto Serif CJK SC, SimSun, serif" font-size="11" fill="#000" text-anchor="middle">
+            <text x="52" y="87">温度显示模块3</text>
+            <text x="140" y="87">控制模块5</text>
+            <text x="228" y="87">加热单元4</text>
+          </g>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="app-section" id="abstract" aria-label="说明书摘要">
     <div class="abstract-box">
-      <h3>摘要</h3>
+      <h2>说明书摘要</h2>
       <p>本发明公开一种智能保温杯，包括杯体、杯盖、温度显示模块和加热单元，所述杯体为双层真空结构，所述杯盖设有温度显示模块，所述杯体内部设有加热单元，所述加热单元根据所述温度显示模块测得的水温自动启停。本发明实现水温可视化并主动补热，延长保温时长。</p>
       <p><strong>摘要附图：</strong>图 <span class="mono">1</span></p>
     </div>

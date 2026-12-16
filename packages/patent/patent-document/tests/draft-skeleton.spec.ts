@@ -235,4 +235,26 @@ describe('草案模板骨架契约', () => {
     expect(output).toContain('案卷号：<span class="mono" id="meta-case">CN2026-0001</span> · 版本 V1.0')
     expect(output).toContain('<span id="footer-case">CN2026-0001</span>')
   })
+
+  it('claims-spec 模板与示例采用正式申请文件版式：封面分页、四节顺序、附图标记段落', () => {
+    const example = readFileSync(
+      join(import.meta.dirname, '../assets/templates/patent/claims-spec/example.html'),
+      'utf8',
+    )
+    const template = readTemplateHtml('claims-spec')
+    for (const html of [example, template]) {
+      expect(html).toContain('.doc-cover { padding-bottom: 4mm; break-after: page; page-break-after: always; }')
+      expect(html).not.toContain('<caption>表 1 · 附图标记说明</caption>')
+      expect(html).toContain('附图标记说明：1—杯体')
+      const claimsAt = html.indexOf('<h2>权利要求书</h2>')
+      const specAt = html.indexOf('<h2>说明书</h2>')
+      const figuresAt = html.indexOf('id="figures"')
+      const abstractAt = html.indexOf('<h2>说明书摘要</h2>')
+      expect(claimsAt).toBeGreaterThan(-1)
+      expect(specAt).toBeGreaterThan(claimsAt)
+      expect(figuresAt).toBeGreaterThan(specAt)
+      expect(abstractAt).toBeGreaterThan(figuresAt)
+    }
+    expect(example).toContain('<figure class="patent-figure">')
+  })
 })

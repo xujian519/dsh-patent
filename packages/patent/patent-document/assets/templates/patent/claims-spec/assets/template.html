@@ -39,6 +39,7 @@
     max-width: var(--doc-body-max-width);
     margin: 0 auto;
   }
+  .doc-cover { padding-bottom: 4mm; break-after: page; page-break-after: always; }
   .doc-header {
     display: flex;
     justify-content: space-between;
@@ -101,44 +102,47 @@
     white-space: nowrap;
   }
   .doc-meta dd { padding: 1.2mm 4mm; }
-  section { margin: 5mm 0; }
+  section { margin: 0; }
+  .app-section { margin: 0; }
+  .app-section + .app-section { break-before: page; page-break-before: always; }
+  .app-section:empty { display: none; }
   h2 {
-    font-family: var(--doc-font-sans);
-    font-size: 13pt;
+    font-family: var(--doc-font-serif);
+    font-size: 16pt;
     font-weight: 700;
-    color: var(--doc-accent-strong);
-    padding-bottom: 1mm;
-    margin: 6mm 0 3mm;
-    border-bottom: 1px solid var(--doc-border);
+    color: #000;
+    text-align: center;
+    padding: 0;
+    margin: 0 0 6mm;
   }
   h3 {
-    font-family: var(--doc-font-sans);
-    font-size: 11.5pt;
-    font-weight: 600;
-    color: var(--doc-accent);
+    font-family: var(--doc-font-serif);
+    font-size: 12pt;
+    font-weight: 700;
+    color: #000;
     margin: 4mm 0 2mm;
   }
   h4 {
-    font-family: var(--doc-font-sans);
-    font-size: 11pt;
+    font-family: var(--doc-font-serif);
+    font-size: 12pt;
     font-weight: 600;
-    color: var(--doc-body);
+    color: #000;
     margin: 3mm 0 1.5mm;
   }
-  p { margin: 1.5mm 0; text-align: justify; }
+  p { margin: 0 0 2mm; text-align: justify; text-indent: 2em; }
   ol, ul { margin: 1.5mm 0 1.5mm 7mm; }
   li { margin: 0.8mm 0; }
-  .claims-section { margin: 5mm 0; }
+  .claims-section { margin: 0; }
   .claim-item {
-    margin: 2mm 0;
+    margin: 0 0 2mm;
     padding-left: 7mm;
     text-indent: -7mm;
     text-align: justify;
   }
   .claim-num {
-    font-family: var(--doc-font-sans);
-    font-weight: 700;
-    color: var(--doc-accent-strong);
+    font-family: inherit;
+    font-weight: 400;
+    color: #000;
     margin-right: 2mm;
   }
   .figure-list {
@@ -148,16 +152,28 @@
   .figure-list li {
     margin: 0.5mm 0;
   }
+  .figure-pages { margin: 0; }
+  .patent-figure {
+    margin: 0 0 6mm;
+    text-align: center;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .patent-figure + .patent-figure { break-before: page; page-break-before: always; }
+  .patent-figure img, .patent-figure svg { display: block; max-width: 100%; max-height: 200mm; margin: 0 auto; }
+  .figure-placeholder {
+    border: 1px dashed var(--doc-border);
+    padding: 40mm 0;
+    color: var(--doc-muted);
+    font-family: var(--doc-font-sans);
+  }
   .abstract-box {
-    border: 1px solid var(--doc-border);
-    padding: 3mm 4mm;
-    margin: 4mm 0;
-    background: var(--doc-header-bg);
+    border: none;
+    padding: 0;
+    margin: 0;
+    background: none;
   }
-  .abstract-box h3 {
-    margin-top: 0;
-    border-bottom: none;
-  }
+  .abstract-box h2 { margin-top: 0; }
   .callout {
     border: 1px solid var(--doc-border);
     border-left: 3px solid var(--doc-accent);
@@ -250,6 +266,10 @@
     section { page-break-inside: auto; }
     h2 { page-break-after: avoid; }
     .claim-item { page-break-inside: avoid; }
+    .doc-cover { break-after: page; page-break-after: always; }
+    .app-section + .app-section { break-before: page; page-break-before: always; }
+    .patent-figure { break-inside: avoid; page-break-inside: avoid; }
+    .patent-figure + .patent-figure { break-before: page; page-break-before: always; }
     /* 收尾块（落款／免责声明／页脚）在打印时收紧纵向留白：页脚只占一行，一旦被挤到
        下一页就会留下一个只有页脚的末页。页脚的 margin-top 与前一段的 margin-bottom
        相邻折叠，改成多少都不起作用；真正买得到空间的是页脚的 padding 与
@@ -262,28 +282,30 @@
 </head>
 <body>
 
-  <header class="doc-header">
-    <span class="firm"></span>
-    <span class="confidential"></span>
-  </header>
-  <div class="review-banner" role="note">审阅稿·非提交件</div>
+  <div class="doc-cover">
+    <header class="doc-header">
+      <span class="firm"></span>
+      <span class="confidential"></span>
+    </header>
+    <div class="review-banner" role="note">审阅稿·非提交件</div>
 
-  <div class="doc-masthead">
-    <span class="doc-type">专利申请文件</span>
-    <h1>权利要求书与说明书</h1>
-    <div class="doc-number">案卷号：<span class="mono" id="meta-case">________</span> · 版本 V1.0</div>
+    <div class="doc-masthead">
+      <span class="doc-type">专利申请文件</span>
+      <h1>权利要求书与说明书</h1>
+      <div class="doc-number">案卷号：<span class="mono" id="meta-case">________</span> · 版本 V1.0</div>
+    </div>
+
+    <dl class="doc-meta">
+      <dt>发明名称</dt><dd id="meta-title">________</dd>
+      <dt>申请人</dt><dd id="meta-applicant">________</dd>
+      <dt>发明人</dt><dd id="meta-inventor">________</dd>
+      <dt>代理人 / 代理机构</dt><dd id="meta-agent">________</dd>
+      <dt>撰写日期</dt><dd id="meta-date">________</dd>
+    </dl>
   </div>
 
-  <dl class="doc-meta">
-    <dt>发明名称</dt><dd id="meta-title">________</dd>
-    <dt>申请人</dt><dd id="meta-applicant">________</dd>
-    <dt>发明人</dt><dd id="meta-inventor">________</dd>
-    <dt>代理人 / 代理机构</dt><dd id="meta-agent">________</dd>
-    <dt>撰写日期</dt><dd id="meta-date">________</dd>
-  </dl>
-
   <!-- 权利要求书：draft.claims 每项一个 claim-item，项号由转换器自动连续生成 -->
-  <section class="claims-section" id="claims" aria-label="权利要求书">
+  <section class="app-section claims-section" id="claims" aria-label="权利要求书">
     <h2>权利要求书</h2>
     <div id="claims-body">
 
@@ -300,7 +322,7 @@
        每个 <p>/<li> 写入口号（[0001]、[0002]……），h1–h6 标题、表格内容与纯图片段落不编号也不占号。
        《专利法》《专利法实施细则》与《专利审查指南》均未要求段落编号，是否编号取决于提交体例，
        因此模板默认不声明。权利要求书与摘要不编号。 -->
-  <section id="specification" aria-label="说明书">
+  <section class="app-section" id="specification" aria-label="说明书">
     <h2>说明书</h2>
     <div id="specification-body">
 
@@ -327,24 +349,22 @@
       <p>下面结合附图对本发明作进一步说明。</p>
       <p>参照图1，本实施例的智能保温杯包括杯体1、杯盖2、温度显示模块3和加热单元4。杯体1为双层真空结构，杯盖2上嵌设有温度显示模块3，杯体1内部设有加热单元4，加热单元4根据温度显示模块3测得的水温自动启停。</p>
       <p>参照图2，控制模块5分别与温度显示模块3和加热单元4电连接，控制模块5根据预设温度阈值控制加热单元4的启停。</p>
-      <table>
-        <caption>表 1 · 附图标记说明</caption>
-        <thead>
-          <tr><th style="width:15%">标记</th><th>名称</th></tr>
-        </thead>
-        <tbody>
-          <tr><td class="mono">1</td><td>杯体</td></tr>
-          <tr><td class="mono">2</td><td>杯盖</td></tr>
-          <tr><td class="mono">3</td><td>温度显示模块</td></tr>
-        </tbody>
-      </table>
+      <p>附图标记说明：1—杯体；2—杯盖；3—温度显示模块；4—加热单元；5—控制模块。</p>
     </div>
   </section>
 
-  <!-- 摘要：draft.abstract 每段一个 <p>，摘要附图号取 draft.abstractFigure（缺省 1） -->
-  <section id="abstract" aria-label="摘要">
+  <!-- 说明书附图：draft.figureFiles 逐图渲染，每图单独一页；无附图时整节隐藏 -->
+  <section class="app-section" id="figures" aria-label="说明书附图">
+    <h2>说明书附图</h2>
+    <div class="figure-pages">
+      <figure class="patent-figure"><div class="figure-placeholder">图 1</div></figure>
+    </div>
+  </section>
+
+  <!-- 说明书摘要：draft.abstract 每段一个 <p>，摘要附图号取 draft.abstractFigure（缺省 1） -->
+  <section class="app-section" id="abstract" aria-label="说明书摘要">
     <div class="abstract-box">
-      <h3>摘要</h3>
+      <h2>说明书摘要</h2>
       <p>本发明公开一种智能保温杯，包括杯体、杯盖、温度显示模块和加热单元，加热单元根据温度显示模块测得的水温自动启停，实现水温可视化并主动补热，延长保温时长。</p>
       <p><strong>摘要附图：</strong>图 <span class="mono">1</span></p>
     </div>

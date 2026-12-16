@@ -4,9 +4,9 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir } from '@deepseek-ai/dsh-patent-core'
+import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { buildBrandStyle, loadBrandFromPath, mergeBrand } from './brandInjector.ts'
 import { checkDocumentCompliance } from './documentCompliance.ts'
@@ -149,15 +149,60 @@ function injectSections(
   return { html: result, skippedIds }
 }
 
+/** 说明书附图支持的图片扩展名与 MIME 类型。 */
+const SPEC_FIGURE_MIME: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+}
+
+/**
+ * 读取 claims-spec 草案的附图并转成内嵌 data URI；不可读或格式不支持时保留原路径并告警。
+ * @param draft - 受控草案。
+ * @param cwd - 解析相对附图路径的基准目录。
+ * @param warnings - 告警收集数组。
+ * @returns 与 draft.figureFiles 等长的 img src 列表。
+ */
+async function loadSpecFigureSources(
+  draft: SpecDraft,
+  cwd: string,
+  warnings: string[],
+): Promise<string[]> {
+  const sources: string[] = []
+  for (const file of draft.figureFiles) {
+    try {
+      const path = resolve(cwd, file)
+      const mime = SPEC_FIGURE_MIME[extname(path).toLowerCase()]
+      if (mime === undefined) throw new Error('不支持的附图格式')
+      const bytes = await readFile(path)
+      sources.push(`data:${mime};base64,${bytes.toString('base64')}`)
+    } catch (error) {
+      warnings.push(`附图未嵌入：${file}（${String(error)}）`)
+      sources.push(file)
+    }
+  }
+  return sources
+}
+
 /**
  * 解析本次渲染的受控草案注入：claims-spec 走 SpecDraft（转换器生成结构），
  * 其余十二个模板走 templateDraft（表单按 data-slot 注入，通用文档按元素 id 注入）。
  * 两种草案互斥；都不传时按模板骨架原样渲染。
  * @param html - 模板 HTML（品牌注入后）。
  * @param input - 渲染输入。
+ * @param cwd - 解析附图路径的基准目录。
+ * @param warnings - 告警收集数组。
  * @returns 注入后的 HTML，以及未命中模板的草稿 section id。
  */
-function resolveDraft(html: string, input: DocumentRenderInput): { html: string; skippedIds: string[] } {
+async function resolveDraft(
+  html: string,
+  input: DocumentRenderInput,
+  cwd: string,
+  warnings: string[],
+): Promise<{ html: string; skippedIds: string[] }> {
   if (input.draft !== undefined) {
     if (input.templateDraft !== undefined) {
       throw new DocumentRenderError('draft 与 templateDraft 互斥：一次渲染只传一份草案')
@@ -165,7 +210,8 @@ function resolveDraft(html: string, input: DocumentRenderInput): { html: string;
     if (input.template !== 'claims-spec') {
       throw new DocumentRenderError(`模板 ${input.template} 不接受 SpecDraft 草案：draft 的 claims-spec 结构仅用于 claims-spec；其余模板用表单/通用草案结构（同样走 draft 参数）`)
     }
-    return injectSections(html, { ...renderSpecDraftSections(input.draft) })
+    const figureSrcs = await loadSpecFigureSources(input.draft, cwd, warnings)
+    return injectSections(html, { ...renderSpecDraftSections(input.draft, figureSrcs) })
   }
   if (input.templateDraft !== undefined) {
     if (input.template === 'claims-spec') {
@@ -288,7 +334,7 @@ export async function renderPatentDocument(
 
   let html = readTemplateHtml(input.template)
   html = injectBrandCss(html, buildBrandStyle(brand))
-  const drafted = resolveDraft(html, input)
+  const drafted = await resolveDraft(html, input, cwd, warnings)
   html = drafted.html
   if (drafted.skippedIds.length > 0) {
     warnings.push(`以下 section id 未命中模板，内容已忽略: ${drafted.skippedIds.join(', ')}`)

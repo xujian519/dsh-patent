@@ -21,8 +21,8 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseId,
-  FigureAcceptanceFile,
-  FigureAcceptanceRecord,
+  FigureAcceptanceFileV2,
+  FigureAcceptanceRecordV2,
   FigureId,
 } from '@deepseek-ai/dsh-patent-core'
 import { putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
@@ -171,7 +171,7 @@ type SeededCase = {
   readonly artifactRef: string
   readonly artifactText: string
   readonly acceptanceRef: string
-  readonly acceptance: FigureAcceptanceFile
+  readonly acceptance: FigureAcceptanceFileV2
 }
 
 /**
@@ -239,13 +239,13 @@ async function seedCase(caseDir: string): Promise<SeededCase> {
  * @returns 摘要自洽的新验收文件。
  */
 function rewriteRecord(
-  file: FigureAcceptanceFile,
-  patch: Partial<FigureAcceptanceRecord>,
-): FigureAcceptanceFile {
+  file: FigureAcceptanceFileV2,
+  patch: Partial<FigureAcceptanceRecordV2>,
+): FigureAcceptanceFileV2 {
   const original = file.figures[0]
   if (original === undefined) throw new Error('夹具必须含一条记录')
   const recordBase = { ...original, ...patch }
-  const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const record: FigureAcceptanceRecordV2 = { ...recordBase, recordDigest: recordDigest(recordBase) }
   const figures = [record]
   const nextCase = {
     ...file.case,
@@ -418,6 +418,8 @@ describe('成文证据的真实组合', () => {
       file: draftAcceptance,
       approvalReceiptRef: receipt.receiptRef,
     })
+    expect(acceptance.version).toBe(2)
+    if (acceptance.version !== 2) throw new Error('expected version 2 acceptance file')
     expect(acceptance.figures[0]?.evidenceGrade).toBe('basic')
     const acceptanceRef = (await putContentAddressed(
       caseDir,

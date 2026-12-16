@@ -1,9 +1,9 @@
 /**
  * `figure-acceptance.json` 的构造与写出。
  *
- * 类型、版本分派与读取校验在 `@deepseek-ai/dsh-patent-core`；本模块只负责把一次
- * 渲染复核写成验收文件。T1b 只记录旧通路已有的渲染检查；标注、比对、可复现性与
- * 证据检查在 T2/M4 前保持 `not_assessed`，因此该文件只能支撑草稿证据链。
+ * 类型、版本分派与读取校验在 `@deepseek-ai/dsh-patent-core`；本模块把一次复核
+ * 写成版本化验收文件，v2 记录携带逐图 `evidenceGrade` 与可选 `reviewCriteria`，
+ * 并把交付复核与形式合规报告并入检查集合。
  * @module @deepseek-ai/dsh-patent-tools/figure/acceptance
  */
 
@@ -16,14 +16,21 @@ import {
   recordDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  CaseAcceptanceRecordV1,
+  CaseAcceptanceRecordV2,
   CaseCheckName,
   DrawingArtifact,
   FigureAcceptanceFile,
+  FigureAcceptanceFileV1,
+  FigureAcceptanceFileV2,
   FigureAcceptanceRecord,
+  FigureAcceptanceRecordV1,
+  FigureAcceptanceRecordV2,
   FigureCheckReport,
   FigureChecks,
   FigureEvidenceGrade,
   FigureFinding,
+  FigureReviewCriteria,
   LegacyDrawingArtifact,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
@@ -52,6 +59,8 @@ type FigureAcceptanceBuildBase = {
    * `parentRecordDigest` 指向父文件摘要，图记录的 `parentRecordDigest` 指向父记录摘要。
    */
   readonly parent?: FigureAcceptanceFile
+  /** 验收写盘时使用的复核判据；给出时写入记录并参与摘要。 */
+  readonly reviewCriteria?: FigureReviewCriteria
 }
 
 /** 验收记录中不属于五项重算检查的形式结论。 */
@@ -92,7 +101,7 @@ export type FigureAcceptanceBuildInput = FigureAcceptanceBuildBase & (
  * @param input - artifact、渲染报告与产出工具。
  * @returns 带完整 `recordDigest` 的验收文件。
  */
-export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): FigureAcceptanceFile {
+export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): FigureAcceptanceFileV2 {
   if (input.parent !== undefined && input.parent.case.caseId !== input.artifact.caseId) {
     throw new FigureAcceptanceRecordError(
       'chain-mismatch',
@@ -117,8 +126,9 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     artifactDigest: input.artifact.digests.artifactDigest,
     checks,
     manualReview: { status: 'pending' as const },
+    ...(input.reviewCriteria === undefined ? {} : { reviewCriteria: input.reviewCriteria }),
   }
-  const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const record: FigureAcceptanceRecordV2 = { ...recordBase, recordDigest: recordDigest(recordBase) }
   const caseRecord = {
     version: 2 as const,
     scope: 'case' as const,
@@ -144,7 +154,7 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     figures: [record],
     case: caseRecord,
   }
-  const file: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  const file: FigureAcceptanceFileV2 = { ...fileBase, recordDigest: recordDigest(fileBase) }
   if (input.parent !== undefined) assertFigureAcceptanceChain(input.parent, file)
   return file
 }
@@ -164,28 +174,53 @@ export function appendFigureAcceptanceVersion(input: {
   readonly artifact: VersionedDrawingArtifact
   readonly generatedBy: { readonly tool: string; readonly version: string }
 }): FigureAcceptanceFile {
-  const parentRecord = parentFigureRecord(input.parent, input.artifact.figureNumber)
   const nextRef = artifactRef(input.artifact)
-  const recordBase = {
+  if (input.parent.version === 1) {
+    const parentRecord = parentFigureRecord(input.parent, input.artifact.figureNumber)
+    const recordBase: FigureAcceptanceRecordV1 = {
+      ...parentRecord,
+      artifactRef: nextRef,
+      artifactDigest: input.artifact.digests.artifactDigest,
+      parentRecordDigest: parentRecord.recordDigest,
+    }
+    const record: FigureAcceptanceRecordV1 = { ...recordBase, recordDigest: recordDigest(recordBase) }
+    const figures = input.parent.figures.map(candidate =>
+      candidate.recordDigest === parentRecord.recordDigest ? record : candidate)
+    const caseFigures = input.parent.case.figures.map(entry =>
+      entry.recordDigest === parentRecord.recordDigest ? { ...entry, recordDigest: record.recordDigest } : entry)
+    const nextCase: CaseAcceptanceRecordV1 = { ...input.parent.case, figures: caseFigures }
+    const fileBase = {
+      version: 1 as const,
+      parentRecordDigest: input.parent.recordDigest,
+      generatedBy: input.generatedBy,
+      figures,
+      case: nextCase,
+    }
+    const file: FigureAcceptanceFileV1 = { ...fileBase, recordDigest: recordDigest(fileBase) }
+    assertFigureAcceptanceChain(input.parent, file)
+    return file
+  }
+  const parentRecord = parentFigureRecord(input.parent, input.artifact.figureNumber)
+  const recordBase: FigureAcceptanceRecordV2 = {
     ...parentRecord,
     artifactRef: nextRef,
     artifactDigest: input.artifact.digests.artifactDigest,
     parentRecordDigest: parentRecord.recordDigest,
   }
-  const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const record: FigureAcceptanceRecordV2 = { ...recordBase, recordDigest: recordDigest(recordBase) }
   const figures = input.parent.figures.map(candidate =>
     candidate.recordDigest === parentRecord.recordDigest ? record : candidate)
   const caseFigures = input.parent.case.figures.map(entry =>
     entry.recordDigest === parentRecord.recordDigest ? { ...entry, recordDigest: record.recordDigest } : entry)
-  const nextCase = { ...input.parent.case, figures: caseFigures }
+  const nextCase: CaseAcceptanceRecordV2 = { ...input.parent.case, figures: caseFigures }
   const fileBase = {
-    version: input.parent.version,
+    version: 2 as const,
     parentRecordDigest: input.parent.recordDigest,
     generatedBy: input.generatedBy,
     figures,
     case: nextCase,
   }
-  const file: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  const file: FigureAcceptanceFileV2 = { ...fileBase, recordDigest: recordDigest(fileBase) }
   assertFigureAcceptanceChain(input.parent, file)
   return file
 }
@@ -197,6 +232,9 @@ export function appendFigureAcceptanceVersion(input: {
  * @returns 该图号的图记录。
  * @throws FigureAcceptanceRecordError 父文件没有该图号，或图号表指向不存在的记录。
  */
+function parentFigureRecord(parent: FigureAcceptanceFileV1, figureNumber: number): FigureAcceptanceRecordV1
+function parentFigureRecord(parent: FigureAcceptanceFileV2, figureNumber: number): FigureAcceptanceRecordV2
+function parentFigureRecord(parent: FigureAcceptanceFile, figureNumber: number): FigureAcceptanceRecord
 function parentFigureRecord(parent: FigureAcceptanceFile, figureNumber: number): FigureAcceptanceRecord {
   const digest = parent.case.figures.find(entry => entry.figureNumber === figureNumber)?.recordDigest
   const record = parent.figures.find(candidate => candidate.recordDigest === digest)
@@ -233,48 +271,128 @@ export type FigureApprovalApplication = {
  * @throws FigureAcceptanceRecordError 找不到唯一目标记录，或记录摘要已损坏。
  */
 export function applyApprovalReceipt(input: FigureApprovalApplication): FigureAcceptanceFile {
-  const target = selectRecord(input.file, input.figureNumber)
-  if (input.expectedArtifactDigest !== undefined && target.record.artifactDigest !== input.expectedArtifactDigest) {
+  if (input.file.version === 1) return applyApprovalV1(input, input.file)
+  return applyApprovalV2(input, input.file)
+}
+
+/**
+ * 把审批引用写回 v1 验收文件。
+ * @param input - 审批回填输入。
+ * @param file - 版本 1 验收文件。
+ * @returns 新的版本 1 验收文件。
+ */
+function applyApprovalV1(input: FigureApprovalApplication, file: FigureAcceptanceFileV1): FigureAcceptanceFileV1 {
+  const target = selectRecord(file, input.figureNumber)
+  assertApprovalArtifactDigest(input, target.record)
+  const recordBase: FigureAcceptanceRecordV1 = {
+    ...target.record,
+    manualReview: approvedReview(input),
+    parentRecordDigest: target.record.recordDigest,
+  }
+  const nextRecord: FigureAcceptanceRecordV1 = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const figures = file.figures.map(record => record === target.record ? nextRecord : record)
+  const caseFigures = updatedCaseFigures(file.case.figures, target, nextRecord, input.approvalReceiptRef)
+  const nextCase: CaseAcceptanceRecordV1 = { ...file.case, figures: caseFigures }
+  const fileBase = {
+    ...file,
+    parentRecordDigest: file.recordDigest,
+    figures,
+    case: nextCase,
+  }
+  const next: FigureAcceptanceFileV1 = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  assertFigureAcceptanceChain(file, next)
+  return next
+}
+
+/**
+ * 把审批引用写回 v2 验收文件，保留记录的证据等级与复核判据。
+ * @param input - 审批回填输入。
+ * @param file - 版本 2 验收文件。
+ * @returns 新的版本 2 验收文件。
+ */
+function applyApprovalV2(input: FigureApprovalApplication, file: FigureAcceptanceFileV2): FigureAcceptanceFileV2 {
+  const target = selectRecord(file, input.figureNumber)
+  assertApprovalArtifactDigest(input, target.record)
+  const recordBase: FigureAcceptanceRecordV2 = {
+    ...target.record,
+    manualReview: approvedReview(input),
+    parentRecordDigest: target.record.recordDigest,
+  }
+  const nextRecord: FigureAcceptanceRecordV2 = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const figures = file.figures.map(record => record === target.record ? nextRecord : record)
+  const caseFigures = updatedCaseFigures(file.case.figures, target, nextRecord, input.approvalReceiptRef)
+  const nextCase: CaseAcceptanceRecordV2 = { ...file.case, figures: caseFigures }
+  const fileBase = {
+    ...file,
+    parentRecordDigest: file.recordDigest,
+    figures,
+    case: nextCase,
+  }
+  const next: FigureAcceptanceFileV2 = { ...fileBase, recordDigest: recordDigest(fileBase) }
+  assertFigureAcceptanceChain(file, next)
+  return next
+}
+
+/**
+ * 校验审批绑定的 artifact 摘要与选定记录一致。
+ * @param input - 审批回填输入。
+ * @param record - 选定图记录。
+ * @throws FigureAcceptanceRecordError 期望摘要与记录不符时。
+ */
+function assertApprovalArtifactDigest(
+  input: FigureApprovalApplication,
+  record: FigureAcceptanceRecord,
+): void {
+  if (input.expectedArtifactDigest !== undefined && record.artifactDigest !== input.expectedArtifactDigest) {
     throw new FigureAcceptanceRecordError(
       'digest-mismatch',
-      `验收记录的 artifactDigest ${target.record.artifactDigest} 与审批绑定的 ${input.expectedArtifactDigest} 不符`,
+      `验收记录的 artifactDigest ${record.artifactDigest} 与审批绑定的 ${input.expectedArtifactDigest} 不符`,
     )
   }
-  const nextReview = {
-    status: 'approved' as const,
+}
+
+/**
+ * 构造人工复核结论。
+ * @param input - 审批回填输入。
+ * @returns 已批准的 manualReview 字段。
+ */
+function approvedReview(input: FigureApprovalApplication): FigureAcceptanceRecord['manualReview'] {
+  return {
+    status: 'approved',
     approvalReceiptRef: input.approvalReceiptRef,
     ...(input.note === undefined ? {} : { note: input.note }),
   }
-  const recordBase = {
-    ...target.record,
-    manualReview: nextReview,
-    parentRecordDigest: target.record.recordDigest,
-  }
-  const nextRecord: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
-  const figures = input.file.figures.map(record => record === target.record ? nextRecord : record)
-  const caseFigures = input.file.case.figures.map((entry, index) =>
+}
+
+/**
+ * 同步案件图号表中选定记录的摘要。
+ * @param entries - 原案件图号表。
+ * @param target - 选定记录及索引。
+ * @param nextRecord - 新图记录。
+ * @param approvalReceiptRef - 审批引用，仅用于不可达分支的诊断。
+ * @returns 更新后的案件图号表。
+ * @throws FigureAcceptanceRecordError 选中项与记录摘要不一致时。
+ */
+function updatedCaseFigures<TRecord extends FigureAcceptanceRecord>(
+  entries: FigureAcceptanceFile['case']['figures'],
+  target: SelectedRecord<TRecord>,
+  nextRecord: TRecord,
+  approvalReceiptRef: string,
+): FigureAcceptanceFile['case']['figures'] {
+  const caseFigures = entries.map((entry, index) =>
     index === target.index && entry.recordDigest === target.record.recordDigest
       ? { ...entry, recordDigest: nextRecord.recordDigest }
       : entry)
   /* v8 ignore next 3 -- selectRecord 选中的 case 条目与 figures 记录同摘要，替换后必然相等。 */
   if (caseFigures[target.index]?.recordDigest !== nextRecord.recordDigest) {
-    throw new FigureAcceptanceRecordError('shape-invalid', `验收文件缺少 ${input.approvalReceiptRef} 对应的案件图号记录`)
+    throw new FigureAcceptanceRecordError('shape-invalid', `验收文件缺少 ${approvalReceiptRef} 对应的案件图号记录`)
   }
-  const nextCase = { ...input.file.case, figures: caseFigures }
-  const fileBase = {
-    ...input.file,
-    parentRecordDigest: input.file.recordDigest,
-    figures,
-    case: nextCase,
-  }
-  const next: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
-  assertFigureAcceptanceChain(input.file, next)
-  return next
+  return caseFigures
 }
 
 /** 选定的验收记录及其在案件图号表中的位置。 */
-type SelectedRecord = {
-  readonly record: FigureAcceptanceRecord
+type SelectedRecord<TRecord extends FigureAcceptanceRecord = FigureAcceptanceRecord> = {
+  readonly record: TRecord
   readonly index: number
 }
 
@@ -285,6 +403,9 @@ type SelectedRecord = {
  * @returns 记录与其在 `case.figures` 中的位置。
  * @throws FigureAcceptanceRecordError 文件含多图但未给图号，或图号找不到记录。
  */
+function selectRecord(file: FigureAcceptanceFileV1, figureNumber: number | undefined): SelectedRecord<FigureAcceptanceRecordV1>
+function selectRecord(file: FigureAcceptanceFileV2, figureNumber: number | undefined): SelectedRecord<FigureAcceptanceRecordV2>
+function selectRecord(file: FigureAcceptanceFile, figureNumber: number | undefined): SelectedRecord
 function selectRecord(file: FigureAcceptanceFile, figureNumber: number | undefined): SelectedRecord {
   if (file.figures.length === 1 && figureNumber === undefined) {
     const record = file.figures[0]

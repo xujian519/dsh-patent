@@ -872,10 +872,14 @@ async function verifyFigureDeliveries(
   } else if (results.some(result => result.status === 'not_assessed')) {
     status = 'not_assessed'
   }
+  const grades = new Set(
+    results.flatMap(result => result.evidenceGrade === undefined ? [] : [result.evidenceGrade]),
+  )
+  const onlyGrade = grades.size === 1 ? [...grades][0] : undefined
   return {
     status,
     acceptanceRef: first.acceptanceRef,
-    ...(first.evidenceGrade === undefined ? {} : { evidenceGrade: first.evidenceGrade }),
+    ...(onlyGrade === undefined ? {} : { evidenceGrade: onlyGrade }),
     ...(first.artifactRef === undefined ? {} : { artifactRef: first.artifactRef }),
     ...(first.docxSha256 === undefined ? {} : { docxSha256: first.docxSha256 }),
     ...(first.mediaCount === undefined ? {} : { mediaCount: first.mediaCount }),

@@ -472,6 +472,37 @@ describe('basic figure evidence verification', () => {
     }
   })
 
+  it('recomputes basic checks with the stored review criteria', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-'))
+    try {
+      const landscape = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
+  <rect x="5" y="5" width="20" height="15" fill="none" stroke="#000" stroke-width="0.35"/>
+  <text x="10" y="15" font-size="5">1</text>
+</svg>`
+      const seeded = await seed(caseDir, { svgText: landscape })
+      const checks = buildLegacyFigureChecks(
+        checkFigureRendering(landscape, { textClearanceMm: 0 }),
+        seeded.artifact,
+        undefined,
+        buildFigureFormChecks(checkFigureDelivery(landscape, { office: 'pct' }), true),
+      )
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        version: 2,
+        evidenceGrade: 'basic',
+        checks,
+        reviewCriteria: { render: { textClearanceMm: 0 }, delivery: { office: 'pct' } },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(true)
+      expect(result.issues).toEqual([])
+      expect(result.checks.deliveryReview?.status).toBe('passed')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('recomputes basic checks for a v2 artifact with and without a supporting SVG', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-'))
     try {
@@ -482,11 +513,32 @@ describe('basic figure evidence verification', () => {
         version: 2,
         evidenceGrade: 'basic',
         checks: { ...seeded.record.checks, ...delivery },
+        reviewCriteria: {
+          render: { minFontMm: 1 },
+          delivery: { patentType: 'invention' },
+        },
       }
       const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
       expect(result.consistent).toBe(true)
       expect(result.issues).toEqual([])
       expect(result.checks.deliveryReview?.status).toBe('passed')
+      const defaultFont: FigureAcceptanceRecord = {
+        ...record,
+        reviewCriteria: { render: {}, delivery: { patentType: 'invention' } },
+      }
+      const defaultFontResult = await verification().verify({
+        caseDir,
+        artifact: seeded.artifact,
+        record: defaultFont,
+      })
+      expect(defaultFontResult.consistent).toBe(true)
+      expect(defaultFontResult.issues).toEqual([])
+      const withoutApprovals = await createFigureVerification().verify({
+        caseDir,
+        artifact: seeded.artifact,
+        record,
+      })
+      expect(withoutApprovals.consistent).toBe(false)
 
       const missing = await seedPdir(caseDir, { svgText: BASIC_SVG, withSvg: false })
       const missingDelivery = buildFigureFormChecks([], false)

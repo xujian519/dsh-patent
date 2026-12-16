@@ -38,8 +38,8 @@ export interface FigureEvidenceSummary {
   figureNumber: number
   /** 记录指向的 `drawing_artifact@<64 位摘要>`。 */
   artifactRef: string
-  /** 验收记录给出的图证据等级；v1 记录只在通过完整 PDIR 校验时按 pdir 处理。 */
-  evidenceGrade: FigureEvidenceGrade
+  /** 验收记录给出的图证据等级；v1 记录只有通过完整 PDIR 校验时才报告为 pdir。 */
+  evidenceGrade?: FigureEvidenceGrade
   /** 重算结果与验收记录逐项一致时为 true。 */
   consistent: boolean
   /** 五项检查聚合后的四态。 */

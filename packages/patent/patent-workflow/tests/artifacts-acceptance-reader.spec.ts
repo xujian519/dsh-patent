@@ -16,7 +16,8 @@ import type {
   CaseId,
   DrawingArtifact,
   FigureAcceptanceFile,
-  FigureAcceptanceRecord,
+  FigureAcceptanceFileV1,
+  FigureAcceptanceRecordV1,
   FigureCheckReport,
   FigureChecks,
   FigureId,
@@ -136,11 +137,11 @@ function pdirArtifact(): DrawingArtifact {
   return { ...base, digests: { ...base.digests, artifactDigest: recomputeDrawingArtifactDigest(base) } }
 }
 
-function acceptanceFor(artifact: VersionedDrawingArtifact): FigureAcceptanceFile {
+function acceptanceFor(artifact: VersionedDrawingArtifact): FigureAcceptanceFileV1 {
   return acceptanceForRef(artifactRef(artifact), artifact.digests.artifactDigest, artifact.caseId)
 }
 
-function acceptanceForRef(ref: string, digest: string, caseId = 'case-1' as CaseId): FigureAcceptanceFile {
+function acceptanceForRef(ref: string, digest: string, caseId = 'case-1' as CaseId): FigureAcceptanceFileV1 {
   const recordBase = {
     version: 1 as const,
     scope: 'figure' as const,
@@ -150,7 +151,7 @@ function acceptanceForRef(ref: string, digest: string, caseId = 'case-1' as Case
     checks,
     manualReview: { status: 'pending' as const },
   }
-  const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const record: FigureAcceptanceRecordV1 = { ...recordBase, recordDigest: recordDigest(recordBase) }
   const caseRecord = {
     version: 1 as const,
     scope: 'case' as const,
@@ -204,7 +205,7 @@ async function setup(): Promise<{
 
 
 /** 重算文件摘要，用于构造结构合法但引用不一致的验收文件。 */
-function resign(file: FigureAcceptanceFile): FigureAcceptanceFile {
+function resign(file: FigureAcceptanceFileV1): FigureAcceptanceFileV1 {
   const { recordDigest: _recordDigest, ...base } = file
   return { ...base, recordDigest: recordDigest(base) }
 }

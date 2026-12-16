@@ -142,8 +142,9 @@ export async function verifyFigureDelivery(
       }
       if (read !== undefined) {
         artifactRef = read.artifactRef
-        const grade = figureAcceptanceEvidenceGrade(read.record)
-        evidenceGrade = grade
+        const declaredGrade = figureAcceptanceEvidenceGrade(read.record)
+        const grade = declaredGrade ?? 'pdir'
+        if (declaredGrade !== undefined) evidenceGrade = declaredGrade
         const loaded = await loadManifest(input.docxPath, issues)
         const binding = loaded === undefined ? undefined : selectDeliveryBinding(loaded.manifest, input.figureNumber)
         if (loaded !== undefined && binding === undefined) {
@@ -197,6 +198,10 @@ export async function verifyFigureDelivery(
             issues.push({ code: issue.code, message: `${issue.check}: ${issue.message}` })
           }
           const aggregate = aggregateEvidenceChecks(verified.checks, grade)
+          if (declaredGrade === undefined && aggregate === 'passed'
+            && verified.consistent && verified.issues.length === 0) {
+            evidenceGrade = 'pdir'
+          }
           if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
             issues.push({ code: 'not-assessed', message: '存在未评估的检查，不能作为正式交付依据' })
           }

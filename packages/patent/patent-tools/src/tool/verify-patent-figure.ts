@@ -21,6 +21,7 @@ import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
   FigureChecks,
+  FigureReviewCriteria,
   PatentType,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
@@ -437,6 +438,12 @@ async function verifyFigure(
   const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
     ? checkFigureHierarchy(args.hierarchy, args.claims)
     : []
+  const deliveryCriteria: FigureReviewCriteria['delivery'] | undefined = args.delivery_review === true
+    ? {
+      ...(args.target_office === undefined ? {} : { office: args.target_office }),
+      ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
+    }
+    : undefined
   const deliveryFindings = args.delivery_review === true
     ? checkFigureDelivery(svg, {
       ...(args.target_office === undefined ? {} : { office: args.target_office }),
@@ -455,7 +462,9 @@ async function verifyFigure(
       svg,
       report,
       toolVersion: deps.toolVersion ?? '1',
+      ...(clearanceMm === undefined ? {} : { clearanceMm }),
       ...(minFontMm === undefined ? {} : { minFontMm }),
+      ...(deliveryCriteria === undefined ? {} : { deliveryReview: deliveryCriteria }),
       ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
       formChecks: buildFigureFormChecks(deliveryFindings, args.delivery_review === true),
     })
@@ -504,8 +513,12 @@ type WriteAcceptanceInput = {
   readonly svg: string
   readonly report: RenderCheckReport
   readonly toolVersion: string
+  /** 本次渲染复核传入的文字净距；legacy 验收记录保存它以便 basic 重算。 */
+  readonly clearanceMm?: number
   /** 与渲染复核相同的字高下限；v2 重算必须使用同一判据。 */
   readonly minFontMm?: number
+  /** 本次交付复核的法域与申请类型；记录保存以便 basic 重算。 */
+  readonly deliveryReview?: FigureReviewCriteria['delivery']
   /** 审批校验能力；给出时校验 v2 的语义确认。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
   /** 交付复核与形式合规结论；写盘时总要给出（未启用时是 `not_assessed`）。 */
@@ -557,18 +570,29 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       { tool: 'verify_patent_figure', artifact: input.artifactRef },
     )
   }
+  const reviewCriteria: FigureReviewCriteria = {
+    render: {
+      ...(artifact.version === 1 && input.clearanceMm !== undefined
+        ? { textClearanceMm: input.clearanceMm }
+        : {}),
+      ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
+    },
+    ...(input.deliveryReview === undefined ? {} : { delivery: input.deliveryReview }),
+  }
   const file = artifact.version === 1
     ? buildFigureAcceptanceFile({
       artifact,
       renderReport: input.report,
       generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
       formChecks: input.formChecks,
+      reviewCriteria,
     })
     : buildFigureAcceptanceFile({
       artifact,
       checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
       generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
       formChecks: input.formChecks,
+      reviewCriteria,
     })
   const ref = figureAcceptanceRef(file)
   let stored

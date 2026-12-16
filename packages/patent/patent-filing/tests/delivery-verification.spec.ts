@@ -10,7 +10,8 @@ import {
   artifactRef as drawingArtifactRef,
   sha256Hex,
   type AcceptanceArtifactResult,
-  type FigureAcceptanceRecord,
+  type FigureAcceptanceRecordV1,
+  type FigureAcceptanceRecordV2,
   type FigureCapabilityProviders,
   type FigureCheckReport,
   type FigureChecks,
@@ -76,7 +77,7 @@ function artifact(overrides: Partial<LegacyDrawingArtifact> = {}): LegacyDrawing
   }
 }
 
-function record(overrides: Partial<FigureAcceptanceRecord> = {}): FigureAcceptanceRecord {
+function record(overrides: Partial<FigureAcceptanceRecordV1> = {}): FigureAcceptanceRecordV1 {
   return {
     version: 1,
     scope: 'figure',
@@ -244,7 +245,7 @@ describe('verifyFigureDelivery basic grade', () => {
   const deliveryReview = report('passed')
   const basicChecks = (): FigureChecks => ({ ...checks(), deliveryReview })
 
-  function basicRecord(overrides: Partial<FigureAcceptanceRecord> = {}): FigureAcceptanceRecord {
+  function basicRecord(overrides: Partial<FigureAcceptanceRecordV2> = {}): FigureAcceptanceRecordV2 {
     return {
       ...record(),
       version: 2,
@@ -254,14 +255,14 @@ describe('verifyFigureDelivery basic grade', () => {
     }
   }
 
-  function basicResult(overrides: Partial<FigureAcceptanceRecord> = {}): AcceptanceArtifactResult {
+  function basicResult(overrides: Partial<FigureAcceptanceRecordV2> = {}): AcceptanceArtifactResult {
     return { ...readResult(), record: basicRecord(overrides) }
   }
 
   function basicProviders(
     options: {
       checks?: FigureChecks
-      overrides?: Partial<FigureAcceptanceRecord>
+      overrides?: Partial<FigureAcceptanceRecordV2>
       issues?: FigureVerificationResult['issues']
     } = {},
   ): FigureCapabilityProviders {

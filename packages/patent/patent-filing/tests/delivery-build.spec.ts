@@ -458,6 +458,45 @@ describe('build delivery read-back', () => {
       }, SIGNAL)
       expect(verified.figureDelivery?.status).toBe('verified')
       expect(verified.figureDelivery?.evidenceGrade).toBe('basic')
+
+      const mixed: FigureCapabilityProviders = {
+        ...base,
+        artifacts: {
+          read: (request) => {
+            const number = request.figureNumber ?? 1
+            const figureArtifact = { ...drawing, figureNumber: number }
+            return Promise.resolve({
+              acceptanceRef,
+              acceptance: {} as never,
+              record: {
+                ...basicRecord,
+                ...(number === 1 ? {} : { evidenceGrade: 'pdir' as const }),
+                artifactDigest: figureArtifact.digests.artifactDigest,
+              },
+              artifactRef,
+              artifact: figureArtifact,
+            })
+          },
+        },
+        verification: {
+          verify: () => Promise.resolve({
+            checks: basicChecks,
+            consistent: true,
+            issues: [],
+          } satisfies FigureVerificationResult),
+        },
+      }
+      const mixedResult = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => mixed,
+      }, SIGNAL)
+      expect(mixedResult.figureDelivery?.status).toBe('verified')
+      expect(mixedResult.figureDelivery?.evidenceGrade).toBeUndefined()
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

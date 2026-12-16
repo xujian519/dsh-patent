@@ -28,12 +28,14 @@ import type {
   FigureVerificationIssue,
   FigureVerificationRequest,
   FigureVerificationResult,
+  FigureReviewCriteria,
   LegacyDrawingArtifact,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureFormChecks, buildLegacyFigureChecks } from './acceptance.ts'
 import { checkFigureDelivery } from './delivery-review.ts'
+import type { DeliveryReviewOptions } from './delivery-review.ts'
 import { buildPdirFigureChecks, readPdirCheckedSvg } from './pdir-checks.ts'
 import { checkFigureRendering } from './render-check.ts'
 
@@ -82,54 +84,92 @@ export type FigureVerificationOptions = {
 export function createFigureVerification(options: FigureVerificationOptions = {}): FigureVerification {
   return {
     async verify(request: FigureVerificationRequest): Promise<FigureVerificationResult> {
+      const criteria = request.record.reviewCriteria
       if (request.record.version === 2 && request.record.evidenceGrade === 'basic') {
-        const checks = await verifyBasic(request.caseDir, request.artifact, options)
+        const checks = await verifyBasic(request.caseDir, request.artifact, criteria, options)
         return compareBasicChecks(request.record.checks, checks)
       }
       const checks = request.artifact.version === 1
         ? await verifyLegacy(request.caseDir, request.artifact)
-        : await verifyPdir(request.caseDir, request.artifact, options)
+        : await verifyPdir(request.caseDir, request.artifact, pdirOptionsFor(criteria, options))
       return compareChecks(request.record.checks, checks)
     },
   }
 }
 
 /**
+ * 按记录保存的复核判据解析 PDIR 验证选项。
+ * @param criteria - 验收记录的复核判据。
+ * @param options - 部署配置的默认选项。
+ * @returns 使用记录判据的验证选项；记录没有判据时沿用部署选项。
+ */
+function pdirOptionsFor(
+  criteria: FigureReviewCriteria | undefined,
+  options: FigureVerificationOptions,
+): FigureVerificationOptions {
+  if (criteria?.render === undefined) return options
+  return {
+    ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
+    ...(criteria.render.minFontMm === undefined ? {} : { minFontMm: criteria.render.minFontMm }),
+  }
+}
+
+/**
+ * 按记录保存的交付复核判据解析交付复核选项。
+ * @param criteria - 验收记录的交付复核判据。
+ * @returns 交付复核选项；记录没有该判据时 undefined（按工具默认口径）。
+ */
+function deliveryOptionsFor(
+  criteria: FigureReviewCriteria['delivery'] | undefined,
+): DeliveryReviewOptions | undefined {
+  if (criteria === undefined) return undefined
+  return {
+    ...(criteria.office === undefined ? {} : { office: criteria.office }),
+    ...(criteria.patentType === undefined ? {} : { patentType: criteria.patentType }),
+  }
+}
+
+/** basic 等级重算结果；保证包含 deliveryReview。 */
+type BasicFigureChecks = FigureChecks & { readonly deliveryReview: FigureCheckReport }
+
+/**
  * 重算 basic 等级要求的检查：渲染复核与交付复核。
  *
  * v1 legacy 从可重读旧输入取 SVG；v2 从与交付链一致的 supportingEvidence 取 SVG。
- * 其余三项在 basic 下允许保持未评估，但记录中出现篡改仍由一致性比对暴露。
+ * 记录保存了写盘判据时按同一组判据重算；旧记录没有判据时按 legacy 输入与默认口径。
  * @param caseDir - 案件根目录。
  * @param artifact - 版本化 artifact。
+ * @param criteria - 验收记录保存的复核判据。
  * @param options - 部署内控判据。
  * @returns 含 renderCheck 与 deliveryReview 的检查集合。
  */
-type BasicFigureChecks = FigureChecks & { readonly deliveryReview: FigureCheckReport }
-
 async function verifyBasic(
   caseDir: string,
   artifact: VersionedDrawingArtifact,
+  criteria: FigureReviewCriteria | undefined,
   options: FigureVerificationOptions,
 ): Promise<BasicFigureChecks> {
   if (artifact.version === 1) {
     const input = await readLegacyInput(caseDir, artifact)
     assertSemanticDigest(artifact, input)
-    const renderReport = recomputeRenderCheck(artifact, input)
+    const renderReport = recomputeRenderCheck(artifact, input, criteria?.render)
+    const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
     const delivery = input.svg === undefined
       ? buildFigureFormChecks([], false)
-      : buildFigureFormChecks(checkFigureDelivery(input.svg), true)
+      : buildFigureFormChecks(checkFigureDelivery(input.svg, deliveryOptions), true)
     return {
       ...buildLegacyFigureChecks(renderReport, artifact, undefined, delivery),
       deliveryReview: delivery.deliveryReview,
     }
   }
-  const checks = await verifyPdir(caseDir, artifact, options)
+  const checks = await verifyPdir(caseDir, artifact, pdirOptionsFor(criteria, options))
   const svg = await readPdirCheckedSvg(caseDir, artifact)
+  const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
   return {
     ...checks,
     ...(svg === undefined
       ? buildFigureFormChecks([], false)
-      : buildFigureFormChecks(checkFigureDelivery(svg), true)),
+      : buildFigureFormChecks(checkFigureDelivery(svg, deliveryOptions), true)),
   }
 }
 
@@ -337,6 +377,7 @@ function assertSemanticDigest(artifact: LegacyDrawingArtifact, input: LegacyFigu
 function recomputeRenderCheck(
   artifact: LegacyDrawingArtifact,
   input: LegacyFigureInput,
+  renderCriteria?: FigureReviewCriteria['render'],
 ): ReturnType<typeof checkFigureRendering> | undefined {
   if (input.svg === undefined) return undefined
   const svgSha256 = sha256Hex(input.svg)
@@ -346,9 +387,11 @@ function recomputeRenderCheck(
       `inputContent 的 SVG 哈希 ${svgSha256} 与 artifact 的 checked/delivered 哈希都不一致`,
     )
   }
+  const textClearanceMm = renderCriteria === undefined ? input.textClearanceMm : renderCriteria.textClearanceMm
+  const minFontMm = renderCriteria === undefined ? input.minFontMm : renderCriteria.minFontMm
   return checkFigureRendering(input.svg, {
-    ...(input.textClearanceMm === undefined ? {} : { textClearanceMm: input.textClearanceMm }),
-    ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
+    ...(textClearanceMm === undefined ? {} : { textClearanceMm }),
+    ...(minFontMm === undefined ? {} : { minFontMm }),
   })
 }
 

@@ -432,7 +432,7 @@ describe('patent-filing figure capability composition', () => {
     expect(value.figureEvidence.status).toBe('failed')
     expect(value.figureEvidence.consistent).toBe(false)
     const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
-    expect(text).toContain('复核：不一致 · 证据等级 pdir · 检查状态 failed')
+    expect(text).toContain('复核：不一致 · 检查状态 failed')
   }, 30_000)
 
   it('reports setup_required in the error gate when no provider is composed', async () => {

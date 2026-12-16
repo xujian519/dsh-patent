@@ -4,7 +4,13 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { FigureCheckStatus, FigureEvidenceGrade, PatentType } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureCheckStatus,
+  FigureEvidenceGrade,
+  FilingPreflightNotAssessed,
+  FilingPreflightViolation,
+  PatentType,
+} from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 /**
@@ -29,6 +35,21 @@ export type FigureCaptionGate = 'off' | 'warning' | 'error'
  * `error` 在缺少能力提供方、证据不一致或审批不成立时拒绝成文。
  */
 export type FigureEvidenceGate = 'off' | 'warning' | 'error'
+
+/** 成文预检档位：review 记提示继续成文，strict 拒绝成文。 */
+export type FilingPreflightGate = 'warning' | 'error'
+
+/** 成文预检的结构化摘要：正式阻断结论、草案摘要与阻断项。 */
+export interface FilingPreflightSummary {
+  /** 逐规则正式阻断预检是否通过。 */
+  formalBlockingPassed: boolean
+  /** 规范草案文本投影的摘要。 */
+  draftDigest: string
+  /** 阻断正式提交的规则违规。 */
+  blockingViolations: FilingPreflightViolation[]
+  /** 阻断正式提交的未评估项（如缺失图面分析或标号表）。 */
+  blockingNotAssessed: FilingPreflightNotAssessed[]
+}
 
 /** 成文前按验收引用重算附图证据的摘要。 */
 export interface FigureEvidenceSummary {
@@ -234,6 +255,8 @@ export interface FilingBuildResult {
   figureMetrics?: FigurePlacementMetric[]
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
   pdfSha256?: string
+  /** 成文预检摘要；调用方带 draft 且提供预检能力时给出。 */
+  filingPreflight?: FilingPreflightSummary
   /**
    * 成品写出后立刻跑的验收结论。
    *

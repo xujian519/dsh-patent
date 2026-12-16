@@ -23,6 +23,7 @@ const DESCRIPTION = [
   'draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。',
   '成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。',
   '给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。',
+  '成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。预检结论由操作内部重新计算，不信任外部证据。',
 ].join(' ')
 
 /** 模板反解体例的 JSON schema。 */
@@ -123,6 +124,51 @@ const FIGURE_METRIC_SCHEMA = {
   },
 } as const
 
+/** 预检阻断违规的 JSON schema。 */
+const PREFLIGHT_VIOLATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    rule: { type: 'string', required: true },
+    family: {
+      type: 'string',
+      required: true,
+      enum: ['structure', 'title', 'abstract', 'description', 'prohibitions', 'figures', 'claims'],
+    },
+    severity: { type: 'string', required: true, enum: ['error', 'warning'] },
+    blocking: { type: 'boolean', required: true },
+    section: { type: 'string' },
+    message: { type: 'string', required: true },
+    suggestion: { type: 'string' },
+    line: { type: 'number' },
+    matchedSentence: { type: 'string' },
+  },
+} as const
+
+/** 预检未评估阻断项的 JSON schema。 */
+const PREFLIGHT_NOT_ASSESSED_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    id: { type: 'string', required: true },
+    label: { type: 'string', required: true },
+    reason: { type: 'string', required: true },
+    blocking: { type: 'boolean', required: true },
+  },
+} as const
+
+/** 成文预检摘要 schema。 */
+const FILING_PREFLIGHT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    formalBlockingPassed: { type: 'boolean', required: true },
+    draftDigest: { type: 'string', required: true },
+    blockingViolations: { type: 'array', required: true, items: PREFLIGHT_VIOLATION_SCHEMA },
+    blockingNotAssessed: { type: 'array', required: true, items: PREFLIGHT_NOT_ASSESSED_SCHEMA },
+  },
+} as const
+
 /** 输出 canonical 值的 JSON schema。 */
 const RESULT_SCHEMA = {
   type: 'object',
@@ -143,6 +189,7 @@ const RESULT_SCHEMA = {
     figureDeliveryRefs: { type: 'array', items: { type: 'string' } },
     figureDeliveryManifestSha256: { type: 'string' },
     pdfSha256: { type: 'string' },
+    filingPreflight: FILING_PREFLIGHT_SCHEMA,
     verification: { ...VERIFY_RESULT_SCHEMA, required: true },
   },
 } as const
@@ -182,6 +229,13 @@ function renderFigureMetrics(metrics: readonly FigurePlacementMetric[]): string[
   })
 }
 
+/** 把成文预检摘要渲染为模型可读行。 */
+function renderFilingPreflight(summary: NonNullable<FilingBuildResult['filingPreflight']>): string {
+  const blocked = summary.blockingViolations.length + summary.blockingNotAssessed.length
+  const status = summary.formalBlockingPassed ? '通过' : `未通过（${String(blocked)} 项阻断）`
+  return `正式提交预检：${status} · draft ${summary.draftDigest.slice(0, 23)}…`
+}
+
 /**
  * 把成文结果渲染为模型可读文本。
  * @param value - 成文结果。
@@ -201,6 +255,7 @@ export function renderBuildResult(value: FilingBuildResult): string {
     ...renderVerification(value.verification),
     ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
     ...deliveryLines,
+    ...(value.filingPreflight === undefined ? [] : [renderFilingPreflight(value.filingPreflight)]),
     ...value.warnings.map(warning => `提示：${warning}`),
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
@@ -301,11 +356,13 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
     },
     async execute(args, exec) {
       // 旧 content 参数已从 schema 删除：执行器的参数校验会以防缺 draft 拒绝，到不了这里。
-      const content = contentFromDraft(validateSpecDraft(args.draft))
+      const draft = validateSpecDraft(args.draft)
+      const content = contentFromDraft(draft)
       const cwd = await callCwd(options, exec)
       return buildFiling(
         {
           content,
+          draft,
           outputName: args.outputName,
           ...(args.caseId !== undefined ? { caseId: args.caseId } : {}),
           ...(args.outputDir !== undefined ? { outputDir: args.outputDir } : {}),

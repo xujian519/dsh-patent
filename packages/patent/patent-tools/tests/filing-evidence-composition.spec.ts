@@ -7,7 +7,7 @@
  * 本文件的成文用例会失败。
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -18,12 +18,14 @@ import {
   canonicalJson,
   recordDigest,
   sha256Hex,
+  validateSpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseId,
   FigureAcceptanceFileV2,
   FigureAcceptanceRecordV2,
   FigureId,
+  SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import { putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import {
@@ -260,9 +262,15 @@ function rewriteRecord(
  * @param seeded - 夹具。
  * @param stub - 引擎替身。
  * @param acceptanceRef - 验收引用，缺省用夹具写出的那一条。
+ * @param extra - 成文预检的草案与门禁档位。
  * @returns 成文结果。
  */
-async function build(seeded: SeededCase, stub: EngineStub, acceptanceRef = seeded.acceptanceRef) {
+async function build(
+  seeded: SeededCase,
+  stub: EngineStub,
+  acceptanceRef = seeded.acceptanceRef,
+  extra: { readonly draft?: SpecDraft; readonly filingPreflightGate?: 'warning' | 'error' } = {},
+) {
   const options: BuildEngineOptions = {
     subprocess: stub,
     pythonPath: '/usr/bin/python3',
@@ -273,6 +281,7 @@ async function build(seeded: SeededCase, stub: EngineStub, acceptanceRef = seede
     workRoot: dirname(seeded.caseDir),
     figureCapabilities: () => createFigureCapabilityProviders({ trustedIssuers: ['host'] }),
     figureEvidenceGate: 'warning',
+    ...(extra.filingPreflightGate === undefined ? {} : { filingPreflightGate: extra.filingPreflightGate }),
   }
   return buildFiling({
     content: {
@@ -281,11 +290,39 @@ async function build(seeded: SeededCase, stub: EngineStub, acceptanceRef = seede
       specification: [{ kind: 'p', text: '本发明属于机械领域。' }],
       figures: [seeded.svgPath],
     },
+    ...(extra.draft === undefined ? {} : { draft: extra.draft }),
     outputName: '证据成文',
     caseId: basename(seeded.caseDir),
     acceptanceRef,
     figureNumber: 1,
   }, options, process.cwd(), new AbortController().signal)
+}
+
+/** 与夹具附图配套的受控草案；`bad` 时图号留空格触发阻断规则。 */
+function filingDraft(svgPath: string, bad = false): SpecDraft {
+  return validateSpecDraft({
+    meta: {
+      caseNumber: 'CN2026-0001',
+      title: '一种检测装置',
+      applicant: '示例申请人',
+      inventor: '示例发明人',
+      agent: '示例代理',
+      date: '2026-12-16',
+    },
+    claims: ['一种检测装置，其特征在于，包括本体。'],
+    abstract: ['本发明公开一种检测装置，包括本体。'],
+    figureFiles: [svgPath],
+    sections: {
+      technicalField: [{ kind: 'paragraph', text: '本发明属于机械领域。' }],
+      background: [{ kind: 'paragraph', text: '现有技术存在不足。' }],
+      summary: [{ kind: 'paragraph', text: '本发明提供一种检测装置。' }],
+      drawingDescriptions: [{ kind: 'list', items: ['检测装置示意图'] }],
+      embodiment: [{
+        kind: 'paragraph',
+        text: bad ? '如图 1 所示，本体与盖体连接。' : '实施例1：如图1所示，本体与盖体连接。',
+      }],
+    },
+  })
 }
 
 /** 临时案卷在用例结束后清理。 */
@@ -311,6 +348,25 @@ afterEach(async () => {
 })
 
 describe('成文证据的真实组合', () => {
+  it('成文预检经真实提供方解析同案 artifact 输入：strict 拒绝坏稿并放行合法稿', async () => {
+    const seeded = await seedCase(makeCase())
+    const output = join(seeded.caseDir, '04-撰写', '证据成文.docx')
+    await expect(build(seeded, makeEngine(), seeded.acceptanceRef, {
+      draft: filingDraft(seeded.svgPath, true),
+      filingPreflightGate: 'error',
+    })).rejects.toMatchObject({ code: 'filing_preflight_rejected' })
+    expect(existsSync(output)).toBe(false)
+
+    const result = await build(seeded, makeEngine(), seeded.acceptanceRef, {
+      draft: filingDraft(seeded.svgPath),
+      filingPreflightGate: 'error',
+    })
+    expect(result.filingPreflight?.formalBlockingPassed).toBe(true)
+    expect(result.filingPreflight?.blockingViolations).toEqual([])
+    expect(result.filingPreflight?.blockingNotAssessed).toEqual([])
+    expect(result.filingPreflight?.draftDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+  })
+
   it('真实读取器与重算提供方把验收文件接入成文结果', async () => {
     const seeded = await seedCase(makeCase())
     const result = await build(seeded, makeEngine())

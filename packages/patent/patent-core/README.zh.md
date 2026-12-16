@@ -156,7 +156,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 
 `figure-marks` 模块持有正文附图标号的共享抽取：`hasNumeralPrefix` 判定编号词前缀，`extractNameNumeralPairs` 同时识别括号形（`壳体（1）`）与裸形（`壳体1`），并排除单位、小数、程序性编号、数量词与标准件件号；`@deepseek-ai/dsh-patent-tools` 的跨图一致性与术语/标号一致检查共用它。
 
-`draft` 模块定义了受控草案契约，取代专利交付工具中由模型产出的 HTML：`SpecDraft` 用于 claims-spec 申请文件（著录项 `meta`（含抬头编号行与页脚印出的案卷号）、不带项号的 `claims`、多段 `abstract`、`figureFiles`、摘要附图号 `abstractFigure`（1 起，缺省 1）、可选 `patentType`（`invention` 或 `utility_model`，成文通道据此拒绝实用新型的位图附图），以及按 `SPEC_PART_HEADINGS` 五部分 keyed 的 `sections`（附图说明部分恰每幅附图一条列表项，条数等于 `figureFiles` 项数，且每项只写图名与描述文字，不含图号前缀与句末标点））；`TemplateDraft` 用于其余文书模板：`fields` 承载 `text` 文本槽（填入 `.fill` 值位）与 `choice` 选项槽（选中项的选项 id，多选组为 id 数组），`sections` 承载 `blocks` 正文块（paragraph/list，每段或每项一行）或 `rows` 数据行（等宽字符串数组，供表单数据行克隆）。块仅有 `paragraph`/`list`/`table` 三种；表题与权项编号由下游转换器生成，因此合法草案不会携带标题或任意表格标记。两通道共享的词汇——`SPEC_PART_ORDER` 与生成「图N为……；/。」附图说明的 `numberedFigureDescriptions`——也在这里持有，HTML 与 DOCX 转换器不可能分叉。`validateSpecDraft`/`validateTemplateDraft` 把无类型的工具 JSON 窄化为上述类型，并把全部违规聚合进一次抛出的 `DraftValidationError`，消息中对每个未知键列出可用项。`SPEC_DRAFT_SCHEMA` 与 `TEMPLATE_DRAFT_SCHEMA` 是封闭的参数 schema；`claims`、`abstract`、`figureFiles` 和说明书各部分都是 JSON 数组。支撑 `TemplateDraft` 校验的槽位注册表随 `dsh-patent-document` 分发。
+`draft` 模块定义了受控草案契约，取代专利交付工具中由模型产出的 HTML：`SpecDraft` 用于 claims-spec 申请文件（著录项 `meta`（含抬头编号行与页脚印出的案卷号）、不带项号的 `claims`、多段 `abstract`、`figureFiles`、摘要附图号 `abstractFigure`（1 起，缺省 1）、可选 `patentType`（`invention` 或 `utility_model`，成文通道据此拒绝实用新型的位图附图），以及按 `SPEC_PART_HEADINGS` 五部分 keyed 的 `sections`（附图说明部分恰每幅附图一条列表项，条数等于 `figureFiles` 项数，且每项只写图名与描述文字，不含图号前缀与句末标点））；`TemplateDraft` 用于其余文书模板：`fields` 承载 `text` 文本槽（填入 `.fill` 值位）与 `choice` 选项槽（选中项的选项 id，多选组为 id 数组），`sections` 承载 `blocks` 正文块（paragraph/list，每段或每项一行）或 `rows` 数据行（等宽字符串数组，供表单数据行克隆）。块仅有 `paragraph`/`list`/`table` 三种；表题与权项编号由下游转换器生成，因此合法草案不会携带标题或任意表格标记。两通道共享的词汇——`SPEC_PART_ORDER` 与生成「图N为……；/。」附图说明的 `numberedFigureDescriptions`——也在这里持有，HTML 与 DOCX 转换器不可能分叉。`validateSpecDraft`/`validateTemplateDraft` 把无类型的工具 JSON 窄化为上述类型，并把全部违规聚合进一次抛出的 `DraftValidationError`，消息中对每个未知键列出可用项。`SPEC_DRAFT_SCHEMA` 与 `TEMPLATE_DRAFT_SCHEMA` 是封闭的参数 schema；`claims`、`abstract`、`figureFiles` 和说明书各部分都是 JSON 数组。支撑 `TemplateDraft` 校验的槽位注册表随 `dsh-patent-document` 分发。`draftTextsDigest` 与 `draftTextsChars` 为规范文本投影（说明书正文、权项、摘要、标题）提供 digest 与字数，由 `validate_specification`、交付门禁的 `draft` 投影与成文预检共用。
 
 <a id="workflow-plan-compilation"></a>
 ## 计划编译
@@ -169,6 +169,8 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 `figure/` 模块保存附图流转过程中产生的记录。`pdir.ts` 声明 PDIR-S（案件级语义）与 PDIR-G（带归属的毫米几何）；`artifact.ts` 声明版本化附图制品，v2 承载语义、几何与证据链，v1 仅为迁移保留可读；`approval.ts` 为四类审批范围签发凭证并各自绑定摘要；`acceptance.ts` 记录单图的五项检查与交付复核、形式合规结论；`status.ts` 提供各门禁共用的四态词汇与排序规则；`verification.ts` 声明验收读取、检查复核与审批校验三项能力 seam，由 `patent-filing` 注入。
 
 身份始终是重算出的摘要。`digest.ts` 固定 canonical JSON，`recordDigest`、`receiptRef` 与 `artifactRef` 各自在省略该自引用字段后对载荷计算。存储的记录从不自证：读取方必须沿 `artifactRef` 读取制品并重跑检查，验收记录才具权威，因此陈旧或手写的记录不能把未检查的附图变成可交付件。记录格式也把「未检查」与「已检查且干净」分开：检查没有产出结果时 `aggregateFigureStatus` 报 `not_assessed`，写入方未提供的可选报告保持缺省并按未评估读取，空签名密钥被拒绝而不会产生任何调用方都能重算的签名，部署配置密钥后未签名的 receipt 一律校验失败。验收文件使用记录版本 2，逐图带 `evidenceGrade`（`pdir` 或 `basic`）与可选 `reviewCriteria`；版本 1 仍可读取，但只路由到完整 PDIR 校验，不会默认降级为 `basic`。
+
+`filing-preflight.ts` 声明跨包的正式提交预检能力接缝：`FilingPreflightProvider` 暴露异步 `resolveFigureInputs` 与同步 `auditDraft`，结果含类型化违规、阻断的未评估项、`formalBlockingPassed` 与 `draftDigest`；`FigureCapabilityProviders` 以可选字段 `filingPreflight` 携带它，使 `patent-filing` 无需反向依赖即可消费 `patent-tools`。
 
 <a id="model-experience"></a>
 ## Model Experience

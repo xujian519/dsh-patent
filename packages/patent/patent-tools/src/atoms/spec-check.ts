@@ -372,7 +372,15 @@ export class SpecCheckHandler implements StageHandler {
     const violations = checkClaimViolations(validationInput, text)
     const scored = computeSpecScore(violations)
     const report = renderSpecification(
-      { passed: scored.passed, score: scored.score, violations, not_assessed: [], evaluated: [] },
+      {
+        passed: scored.passed,
+        score: scored.score,
+        formalBlockingPassed: scored.passed,
+        draftDigest: '',
+        violations,
+        not_assessed: [],
+        evaluated: [],
+      },
       '权利要求合规检查（A26.4/A31.1）',
     )
     return {

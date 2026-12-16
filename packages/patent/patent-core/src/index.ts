@@ -50,7 +50,10 @@ export {
   specPartOfHeading,
   validateSpecDraft,
   validateTemplateDraft,
+  draftTextsChars,
+  draftTextsDigest,
 } from './draft/index.ts'
+export type { DraftTextsForDigest } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
 /** @public return type of sectionBodies for downstream consumers; expires 2027-06-30 */
@@ -882,6 +885,20 @@ export type {
   FigureVerificationRequest,
   FigureVerificationResult,
 } from './figure/verification.ts'
+export type {
+  FilingPreflightAuditRequest,
+  FilingPreflightBinding,
+  FilingPreflightFamily,
+  FilingPreflightFigureAnalysis,
+  FilingPreflightInputs,
+  FilingPreflightMissingInput,
+  FilingPreflightNotAssessed,
+  FilingPreflightNumeral,
+  FilingPreflightProvider,
+  FilingPreflightReport,
+  FilingPreflightResolveRequest,
+  FilingPreflightViolation,
+} from './figure/filing-preflight.ts'
 
 // 期望图面清单：PDIR-S 的检查视图，不维护第二份语义事实源。
 export type {

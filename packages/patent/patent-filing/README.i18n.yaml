@@ -15,11 +15,11 @@
   en: 378124a9e1b94e21
   zh: 16af4ff062a54470
 /deepseek-ai-dsh-patent-filing/build-patent-filing-tool:
-  en: 819fdc4680500d42
-  zh: 5ea3df8464abcd60
+  en: bf33071bc161f054
+  zh: 665f2a4ccaa3ecca
 /deepseek-ai-dsh-patent-filing/draft-mapping:
-  en: e9f5b0a5d07dda5e
-  zh: 16dfd6f23be77d0a
+  en: b9fa574fc48a9418
+  zh: 11e3b184a4fe3a16
 /deepseek-ai-dsh-patent-filing/verify-patent-filing-tool:
   en: 25969202046bd3ce
   zh: aaa935c86adcc9d0
@@ -27,8 +27,8 @@
   en: e9167b7fee50723c
   zh: 5348d7ef51120128
 /deepseek-ai-dsh-patent-filing/configuration:
-  en: b03b69cacee42926
-  zh: cbdff248d8d2dffd
+  en: 25ba46553c97ff7d
+  zh: 974e25b5dc101687
 /deepseek-ai-dsh-patent-filing/model-experience:
   en: 215e7ba838619b7b
   zh: a2b031367304cae4
@@ -36,11 +36,11 @@
   en: bc7451dbebc0dcfc
   zh: b3d11395f9cefd24
 /deepseek-ai-dsh-patent-filing/model-experience/build-patent-filing-tool/what-the-model-sees:
-  en: c8a948f9f80ec727
-  zh: 434988cfb78bce5d
+  en: fa8baf9da12705a7
+  zh: 82a0c9c283204ccc
 /deepseek-ai-dsh-patent-filing/model-experience/build-patent-filing-tool/token-effect:
-  en: 04833efbd13c6c23
-  zh: 97d76e65c31359c5
+  en: f8ba296206d61cc3
+  zh: d748297d424d39ca
 /deepseek-ai-dsh-patent-filing/model-experience/build-patent-filing-tool/kv-cache-effect:
   en: 037822c61c0c57f5
   zh: 4e72d4b06519ad63

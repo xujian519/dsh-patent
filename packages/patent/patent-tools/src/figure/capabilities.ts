@@ -16,6 +16,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendArtifactChain } from './artifact.ts'
+import { createFilingPreflightProvider } from './filing-preflight.ts'
 import { createFigureVerification } from './verification.ts'
 
 /** 组合三项能力的部署配置。 */
@@ -121,5 +122,6 @@ export function createFigureCapabilityProviders(
     artifacts: createAcceptanceArtifactReader(),
     approvals,
     deliveries: createFigureDeliveryRecorder(),
+    filingPreflight: createFilingPreflightProvider(),
   }
 }

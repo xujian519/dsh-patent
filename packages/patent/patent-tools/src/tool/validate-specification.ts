@@ -21,7 +21,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { locateMatch } from '@deepseek-ai/dsh-patent-core'
+import { draftTextsChars, draftTextsDigest, locateMatch } from '@deepseek-ai/dsh-patent-core'
 import { evaluatedTexts, EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'
 import { FIGURE_ANALYSIS_INPUT_SCHEMA } from './internal/figure-schemas.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
@@ -57,6 +57,7 @@ import { checkSpecProhibitions, checkTitle } from './spec-prohibitions.ts'
 import { checkSoftwareClaimSubjectMatter, checkSoftwareDisclosure, looksLikeComputerProgram } from './spec-software.ts'
 import { checkSpecStyle } from './spec-style.ts'
 import { checkStructure, requiredSections } from './spec-structure.ts'
+import { isFormalBlockingViolation } from './spec-blocking.ts'
 import {
   CHEM_CHARACTERIZATION_TERMS,
   checkChemicalCharacterization,
@@ -126,19 +127,37 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
     ...checkClaimViolations(input, text),
   ]
   const scored = computeSpecScore(violations)
+  const marked = violations.map(violation => ({
+    ...violation,
+    blocking: isFormalBlockingViolation(violation),
+  }))
+  const notAssessed = notAssessedItems(input, structure.hasDrawings)
+  const draftTexts = {
+    text: input.text ?? '',
+    claims: input.claims ?? '',
+    abstract: input.abstract ?? '',
+    title: input.title ?? '',
+  }
+  const draftDigest = draftTextsDigest(draftTexts)
   return {
     passed: scored.passed,
     score: scored.score,
-    violations,
-    not_assessed: notAssessedItems(input, structure.hasDrawings),
-    evaluated: evaluatedTexts({
-      text: input.text,
-      title: input.title,
-      abstract: input.abstract,
-      claims: input.claims,
-      enablement_report: input.enablement_report,
-      claim_breadth_report: input.claim_breadth_report,
-    }),
+    violations: marked,
+    formalBlockingPassed: !marked.some(violation => violation.blocking)
+      && !notAssessed.some(item => item.blocking === true),
+    draftDigest,
+    not_assessed: notAssessed,
+    evaluated: [
+      ...evaluatedTexts({
+        text: input.text,
+        title: input.title,
+        abstract: input.abstract,
+        claims: input.claims,
+        enablement_report: input.enablement_report,
+        claim_breadth_report: input.claim_breadth_report,
+      }),
+      { field: 'draft', chars: draftTextsChars(draftTexts), digest: draftDigest },
+    ],
   }
 }
 
@@ -181,7 +200,20 @@ function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolea
       { id: 'photo-suitability', label: '照片是否属于特殊情况', reason: '照片适用性需要审查判断' },
     )
     if (input.figure_analysis === undefined || input.figure_analysis.length === 0) {
-      items.push({ id: 'figure-analysis', label: '图面标号一致性', reason: '未提供附图分析结果，图面标号未核' })
+      items.push({
+        id: 'figure-analysis',
+        label: '图面标号一致性',
+        reason: '未提供附图分析结果，图面标号未核',
+        blocking: true,
+      })
+    }
+    if (input.numeral_table === undefined) {
+      items.push({
+        id: 'numeral-table',
+        label: '附图标记表',
+        reason: '未提供当前作用域的附图标记表，图面标号登记未核',
+        blocking: true,
+      })
     }
     if (input.abstract_figure_number === undefined) {
       items.push({ id: 'abstract-drawing-designation', label: '摘要附图指定', reason: '未提供请求书中的摘要附图号' })
@@ -393,17 +425,22 @@ export function renderSpecification(value: ValidateSpecificationOutput, heading 
     : ['未评估项（确定性规则不能判断，需人工或实体审查）：', ...value.not_assessed.map(item => `- ${item.id}：${item.label}——${item.reason}`)].join('\n')
   // `passed` 只表示已运行的确定性规则未发现 error，不表示符合专利法。
   const head = `${heading}：${value.passed ? '通过（确定性规则未发现 error）' : '未通过'}（得分 ${value.score}）`
+  const blockingCount = value.violations.filter(v => v.blocking === true).length
+    + value.not_assessed.filter(item => item.blocking === true).length
+  const blocking = `正式提交阻断：${value.formalBlockingPassed ? '通过' : `未通过（${blockingCount} 项阻断）`}`
   if (value.violations.length === 0) {
-    return `${head}\n共 0 项违规（error 0、warning 0）\n\n${open}${trailer}`
+    return `${head}\n${blocking}\n共 0 项违规（error 0、warning 0）\n\n${open}${trailer}`
   }
   const rows = value.violations.map((v) => {
     const where = v.section === undefined ? '' : `（${v.section}）`
     const at = v.line !== undefined && v.matchedSentence !== undefined ? `（第 ${v.line} 行「${v.matchedSentence}」）` : ''
-    const line = `- [${v.severity}]${where} ${v.message}${at}`
+    const blockingMark = v.blocking === true ? '[阻断]' : ''
+    const line = `- [${v.severity}]${blockingMark}${where} ${v.message}${at}`
     return v.suggestion === undefined ? line : `${line}\n  → ${v.suggestion}`
   })
   return [
     head,
+    blocking,
     '',
     `共 ${value.violations.length} 项违规（error ${errors.length}、warning ${warnings.length}）：`,
     '',
@@ -436,10 +473,63 @@ const DESCRIPTION = [
   '',
   'passed 只表示已运行的确定性规则未发现 error，不表示符合专利法；not_assessed 列出确定性规则不能判断的事项，需人工或实体审查。',
   '',
+  'formalBlockingPassed 按逐规则 blocking 元数据与阻断的 not_assessed 项判定正式提交预检，不直接等同 passed：部分阻断规则在 warning 级生效，非阻断的实质撰写 error 不影响该摘要。有附图时缺少 figure_analysis 或 numeral_table 会以阻断的 not_assessed 项使 formalBlockingPassed 为 false。violations 与 not_assessed 的每项都带 blocking；draftDigest 是 text / claims / abstract / title 规范投影的整体摘要，并同步写入 evaluated 的 draft 条目。',
+  '',
   '注意：SMILES 合法性抽检依赖 RDKit（本环境未内置），自动跳过并列入 not_assessed，不影响其余规则。',
   '',
   '结果末尾的「评估输入」给出本次实际读到的各文本字段的字数与指纹：转述结果时请一并保留，便于与另一次运行对照是否读的是同一份文本。',
 ].join('\n')
+
+const VALIDATE_SPEC_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    passed: { type: 'boolean', required: true },
+    score: { type: 'number', required: true },
+    formalBlockingPassed: { type: 'boolean', required: true, description: '规则级正式提交阻断预检是否通过' },
+    draftDigest: { type: 'string', required: true, description: '规范草案文本投影的摘要' },
+    violations: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          rule: { type: 'string', required: true },
+          family: {
+            type: 'string',
+            required: true,
+            enum: ['structure', 'title', 'abstract', 'description', 'prohibitions', 'figures', 'claims'],
+          },
+          severity: { type: 'string', required: true, enum: ['error', 'warning'] },
+          blocking: { type: 'boolean', description: '该规则违规是否阻断正式提交' },
+          section: { type: 'string' },
+          message: { type: 'string', required: true },
+          suggestion: { type: 'string' },
+          line: { type: 'number' },
+          matchedSentence: { type: 'string' },
+        },
+      },
+    },
+    not_assessed: {
+      type: 'array',
+      required: true,
+      description: '确定性规则不能判断、需要人工或实体审查的事项',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', required: true, description: '稳定标识，与工作流状态及 legal-gaps 共用' },
+          label: { type: 'string', required: true, description: '未评估项名称' },
+          reason: { type: 'string', required: true, description: '确定性规则不能判断的原因' },
+          blocking: { type: 'boolean', description: '必需数据缺失是否阻断正式提交' },
+        },
+      },
+    },
+    evaluated: { type: 'array', required: true, items: EVALUATED_TEXT_SCHEMA },
+  },
+} as const
+
 /**
  * Build the `validate_specification` tool.
  * @param deps - optional injected `isRdkitAvailable` probe (defaults to false).
@@ -527,51 +617,7 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
       },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          passed: { type: 'boolean', required: true },
-          score: { type: 'number', required: true },
-          violations: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                rule: { type: 'string', required: true },
-                family: {
-                  type: 'string',
-                  required: true,
-                  enum: ['structure', 'title', 'abstract', 'description', 'prohibitions', 'figures', 'claims'],
-                },
-                severity: { type: 'string', required: true, enum: ['error', 'warning'] },
-                section: { type: 'string' },
-                message: { type: 'string', required: true },
-                suggestion: { type: 'string' },
-                line: { type: 'number' },
-                matchedSentence: { type: 'string' },
-              },
-            },
-          },
-          not_assessed: {
-            type: 'array',
-            required: true,
-            description: '确定性规则不能判断、需要人工或实体审查的事项',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                id: { type: 'string', required: true, description: '稳定标识，与工作流状态及 legal-gaps 共用' },
-                label: { type: 'string', required: true, description: '未评估项名称' },
-                reason: { type: 'string', required: true, description: '确定性规则不能判断的原因' },
-              },
-            },
-          },
-          evaluated: { type: 'array', required: true, items: EVALUATED_TEXT_SCHEMA },
-        },
-      },
+      schema: VALIDATE_SPEC_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderSpecification(value) }],
     },
     execute: (args) => {
@@ -583,7 +629,10 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
       /* v8 ignore start -- checkSmilesValidity always returns [] in dsh (RDKit unbundled). */
       const smileChecks = checkSmilesValidity(input.text, isRdkitAvailable)
       if (smileChecks.length > 0) {
-        output.violations.push(...smileChecks)
+        output.violations.push(...smileChecks.map(violation => ({
+          ...violation,
+          blocking: isFormalBlockingViolation(violation),
+        })))
         const scored = computeSpecScore(output.violations)
         output.passed = scored.passed
         output.score = scored.score

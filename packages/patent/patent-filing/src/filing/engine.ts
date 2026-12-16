@@ -19,7 +19,7 @@ import {
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
 import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
-import type { FigureCapabilityProviders, PatentType } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCapabilityProviders, FilingPreflightReport, PatentType, SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from '../types.ts'
 import type {
@@ -30,6 +30,8 @@ import type {
   FigureDeliveryIssue,
   FigureDeliveryVerification,
   FigureEvidenceGate,
+  FilingPreflightGate,
+  FilingPreflightSummary,
   SectionTally,
   SubprocessSpawner,
   TemplateStyle,
@@ -115,6 +117,8 @@ export interface BuildEngineOptions extends EngineInvocation {
   figureCapabilities?: () => FigureCapabilityProviders | undefined
   /** 附图证据门禁档位；缺省 `warning`。 */
   figureEvidenceGate?: FigureEvidenceGate
+  /** 成文预检档位；缺省 `warning`（记录阻断项并继续成文）。 */
+  filingPreflightGate?: FilingPreflightGate
   /** 摘要附图纸面字号部署阈值（毫米）；缺省 1.0。 */
   figureAbstractMinFontSizeMm?: number
 }
@@ -161,6 +165,8 @@ export interface BuildFilingInput {
   figureNumber?: number
   /** 同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录。 */
   deliveryPdf?: string
+  /** 成文预检使用的受控草案；给出时在操作内部解析同案附图输入并执行正式阻断预检。 */
+  draft?: SpecDraft
 }
 
 /** 一次验收请求。 */
@@ -446,6 +452,35 @@ function parseVerifyInfo(value: JsonValue): FilingVerifyResult['info'] {
   }
 }
 
+/** 把预检阻断项渲染成模型可据此修改草案的拒绝理由。 */
+function renderPreflightDenial(report: FilingPreflightReport): string {
+  const violations = report.violations.filter(violation => violation.blocking)
+  const notAssessed = report.notAssessed.filter(item => item.blocking)
+  const lines = [`申请文件正式提交预检未通过，成文已拒绝（${String(violations.length + notAssessed.length)} 项阻断）：`]
+  for (const violation of violations) {
+    lines.push(`- ${violation.rule}：${violation.message}`)
+    if (violation.matchedSentence !== undefined) lines.push(`  命中句：${violation.matchedSentence}`)
+    if (violation.suggestion !== undefined) lines.push(`  修法：${violation.suggestion}`)
+  }
+  for (const item of notAssessed) {
+    lines.push(`- 未评估 ${item.id}：${item.label}——${item.reason}`)
+  }
+  lines.push('修改 draft 后重新调用；被拒绝的调用不会写出 docx。')
+  return lines.join('\n')
+}
+
+/** 把预检阻断项渲染成 review 模式的提示文本。 */
+function renderPreflightWarnings(report: FilingPreflightReport): string[] {
+  return [
+    ...report.violations
+      .filter(violation => violation.blocking)
+      .map(violation => `正式提交预检：${violation.rule}：${violation.message}`),
+    ...report.notAssessed
+      .filter(item => item.blocking)
+      .map(item => `正式提交预检未评估：${item.label}——${item.reason}`),
+  ]
+}
+
 /**
  * 把内容模型成文为申请文件 .docx。
  * @param input - 成文请求。
@@ -487,6 +522,56 @@ export async function buildFiling(
     ? undefined
     : await optionalFileFingerprint(input.deliveryPdf, '同时交付的 PDF')
   const evidence = await resolveFigureEvidence(input, options, cwd, signal)
+  let preflight: FilingPreflightSummary | undefined
+  let preflightWarnings: string[] = []
+  if (input.draft !== undefined) {
+    const gate = options.filingPreflightGate ?? 'warning'
+    const provider = options.figureCapabilities?.()?.filingPreflight
+    if (provider === undefined) {
+      if (gate === 'error') {
+        throw new PatentFilingError(
+          '正式提交预检需要 patentFigureCapabilities.filingPreflight 提供方；部署未接线。',
+          'setup_required',
+        )
+      }
+    } else {
+      try {
+        const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
+        const bindings = (evidence.bindings ?? []).map(binding => ({
+          figureNumber: binding.artifact.figureNumber,
+          artifactRef: binding.artifactRef,
+          artifactDigest: binding.artifact.digests.artifactDigest,
+        }))
+        const inputs = await provider.resolveFigureInputs({
+          ...(caseDir === undefined ? {} : { caseDir }),
+          figureCount: input.content.figures.length,
+          bindings,
+        })
+        const report = provider.auditDraft({ draft: input.draft, inputs })
+        preflight = {
+          formalBlockingPassed: report.formalBlockingPassed,
+          draftDigest: report.draftDigest,
+          blockingViolations: report.violations.filter(violation => violation.blocking),
+          blockingNotAssessed: report.notAssessed.filter(item => item.blocking),
+        }
+        if (!report.formalBlockingPassed) {
+          if (gate === 'error') {
+            throw new PatentFilingError(renderPreflightDenial(report), 'filing_preflight_rejected')
+          }
+          preflightWarnings = renderPreflightWarnings(report)
+        }
+      } catch (error) {
+        if (error instanceof PatentFilingError) throw error
+        throw new PatentFilingError(
+          `成文预检失败：${error instanceof Error ? error.message : /* v8 ignore next -- 预检提供方只以 Error 拒绝 */ String(error)}`,
+          'filing_preflight_failed',
+          { cause: error },
+        )
+      }
+    }
+  } else if (options.filingPreflightGate === 'error') {
+    throw new PatentFilingError('严格成文预检需要提供 draft 受控草案', 'invalid_tool_input')
+  }
   let figureDeliveryRef: string | undefined
   let figureDeliveryRefs: string[] | undefined
   let figureDeliveryManifestSha256: string | undefined
@@ -610,8 +695,9 @@ export async function buildFiling(
       templateStyle: parseTemplateStyle(report.template_style ?? null),
       // 验收已经算过同一份模板的指纹，不再读第二遍。
       templateFingerprint: verification.templateFingerprint,
-      warnings: [...prepared.warnings, ...evidence.warnings],
+      warnings: [...prepared.warnings, ...evidence.warnings, ...preflightWarnings],
       ...(report.figure_metrics === undefined ? {} : { figureMetrics: parseFigureMetrics(report.figure_metrics) }),
+      ...(preflight === undefined ? {} : { filingPreflight: preflight }),
       ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),
       ...(evidence.summaries === undefined ? {} : { figureEvidenceSummaries: [...evidence.summaries] }),
       ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),

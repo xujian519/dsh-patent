@@ -55,13 +55,16 @@ describe('validateSpecification', () => {
     expect(out).toMatchObject({ passed: true, score: 1, violations: [] })
     // vitest asymmetric matcher is typed any; the field holds the matcher object
     const anyDigest = expect.any(String) as string
-    expect(out.evaluated).toEqual([{ field: 'text', chars: VALID_SPEC.length, digest: anyDigest }])
+    expect(out.evaluated).toEqual([
+      { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
+      { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
+    ])
   })
 
   it('records the identity of every text field it read, so another run can be compared', () => {
     const first = validateSpecification({ text: VALID_SPEC, abstract: '摘要。' })
     const second = validateSpecification({ text: `${VALID_SPEC}约` , abstract: '摘要。' })
-    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract'])
+    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract', 'draft'])
     expect(second.evaluated[0]?.chars).toBe(first.evaluated[0]!.chars + 1)
     expect(second.evaluated[0]?.digest).not.toBe(first.evaluated[0]!.digest)
     // A field the caller did not supply is not reported at all.
@@ -572,16 +575,43 @@ describe('computeSpecScore', () => {
 
 describe('renderSpecification', () => {
   it('renders pass and violation prose', () => {
-    expect(renderSpecification({ passed: true, score: 1, violations: [], not_assessed: [], evaluated: [] })).toContain('通过')
-    const fail = { passed: false, score: 0.75, violations: [{ rule: 'sections', family: 'structure' as const, severity: 'error' as const, message: '缺少必要章节', suggestion: '请补充' }], not_assessed: [], evaluated: [] }
+    expect(renderSpecification({
+      passed: true,
+      score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
+      violations: [],
+      not_assessed: [],
+      evaluated: [],
+    })).toContain('通过')
+    const fail = {
+      passed: false,
+      score: 0.75,
+      formalBlockingPassed: false,
+      draftDigest: 'draft-digest',
+      violations: [{
+        rule: 'sections',
+        family: 'structure' as const,
+        severity: 'error' as const,
+        blocking: true,
+        message: '缺少必要章节',
+        suggestion: '请补充',
+      }],
+      not_assessed: [],
+      evaluated: [],
+    }
     expect(renderSpecification(fail)).toContain('未通过')
     expect(renderSpecification(fail)).toContain('请补充')
+    expect(renderSpecification(fail)).toContain('正式提交阻断：未通过（1 项阻断）')
+    expect(renderSpecification(fail)).toContain('[阻断]')
   })
 
   it('renders the evaluated-input identity', () => {
     const out = renderSpecification({
       passed: true,
       score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
       violations: [],
       not_assessed: [],
       evaluated: [{ field: 'text', chars: 12164, digest: '3f9a2c1b' }],
@@ -603,7 +633,10 @@ describe('createValidateSpecificationTool', () => {
       passed: true,
       score: 1,
       violations: [],
-      evaluated: [{ field: 'text', chars: VALID_SPEC.length, digest: anyDigest }],
+      evaluated: [
+        { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
+        { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
+      ],
     })
     const output = value as { not_assessed: unknown[] }
     expect(output.not_assessed.length).toBeGreaterThan(0)
@@ -611,7 +644,15 @@ describe('createValidateSpecificationTool', () => {
 
   it('renders model-facing text', () => {
     const tool = createValidateSpecificationTool()
-    const blocks = tool.output.render({}, { passed: true, score: 1, violations: [], not_assessed: [], evaluated: [] })
+    const blocks = tool.output.render({}, {
+      passed: true,
+      score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
+      violations: [],
+      not_assessed: [],
+      evaluated: [],
+    })
     // vitest asymmetric matcher is typed any; the literal text field holds the matcher object
     const textMatcher = expect.stringContaining('通过') as string
     expect(blocks).toEqual([{ type: 'text', text: textMatcher }])
@@ -1053,6 +1094,8 @@ describe('renderSpecification with section and no suggestion', () => {
     const out = renderSpecification({
       passed: false,
       score: 0.9,
+      formalBlockingPassed: false,
+      draftDigest: 'draft-digest',
       violations: [
         { rule: 'sections', family: 'structure' as const, severity: 'error' as const, section: '摘要', message: '摘要过长', suggestion: '压缩' },
         { rule: 'clarity', family: 'description' as const, severity: 'warning' as const, message: '模糊表述' },
@@ -1069,6 +1112,8 @@ describe('renderSpecification with section and no suggestion', () => {
     const out = renderSpecification({
       passed: false,
       score: 0.9,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
       violations: [
         { rule: 'clarity', family: 'description' as const, severity: 'warning' as const, message: '模糊表述：约', line: 12, matchedSentence: '本实施例中温度约为 60℃。' },
       ],

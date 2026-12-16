@@ -52,7 +52,7 @@ const CHECK_NAMES: readonly FigureCheckName[] = [
 ]
 
 /** legacy 旧输入的可重读字段；未知字段不参与重算。 */
-type LegacyFigureInput = {
+export type LegacyFigureInput = {
   /** 生成时参与渲染检查的最终 SVG；缺省表示该图没有可重算的渲染输入。 */
   readonly svg?: string
   /** 已提交标号分配；与 `legacySemanticDigest` 的计算输入一致。 */
@@ -150,7 +150,7 @@ async function verifyBasic(
   options: FigureVerificationOptions,
 ): Promise<BasicFigureChecks> {
   if (artifact.version === 1) {
-    const input = await readLegacyInput(caseDir, artifact)
+    const input = await readLegacyFigureInput(caseDir, artifact)
     assertSemanticDigest(artifact, input)
     const renderReport = recomputeRenderCheck(artifact, input, criteria?.render)
     const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
@@ -180,7 +180,7 @@ async function verifyBasic(
  * @returns 五项检查；只有渲染检查可重算。
  */
 async function verifyLegacy(caseDir: string, artifact: LegacyDrawingArtifact): Promise<FigureChecks> {
-  const input = await readLegacyInput(caseDir, artifact)
+  const input = await readLegacyFigureInput(caseDir, artifact)
   assertSemanticDigest(artifact, input)
   return buildLegacyFigureChecks(recomputeRenderCheck(artifact, input), artifact)
 }
@@ -217,7 +217,7 @@ async function verifyPdir(
  * @returns 已校验的旧输入。
  * @throws FigureCapabilityError 引用不可读、字节摘要不符或 JSON 形状不合法。
  */
-async function readLegacyInput(caseDir: string, artifact: LegacyDrawingArtifact): Promise<LegacyFigureInput> {
+export async function readLegacyFigureInput(caseDir: string, artifact: LegacyDrawingArtifact): Promise<LegacyFigureInput> {
   const text = await readInputText(caseDir, artifact.inputContent.ref)
   const actual = sha256Hex(text)
   if (actual !== artifact.inputContent.sha256) {

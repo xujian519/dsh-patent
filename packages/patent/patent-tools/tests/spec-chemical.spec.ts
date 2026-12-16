@@ -156,6 +156,15 @@ describe('checkChemicalDisclosure', () => {
 
     const crossReference = checkChemicalDisclosure('实施例1：方案甲。如实施例1所述，方案甲可行。', undefined, 'chemical')
     expect(crossReference).toEqual([])
+
+    const markdownGap = checkChemicalDisclosure('实施例1：方案甲。\n### 实施例3\n方案丙。', undefined, 'chemical')
+    expect(markdownGap[0]?.message).toContain('缺号：2')
+
+    const colonlessGap = checkChemicalDisclosure('实施例1 方案甲。\n实施方式三 方案乙。', undefined, 'chemical')
+    expect(colonlessGap[0]?.message).toContain('缺号：2')
+
+    const colonlessSequential = checkChemicalDisclosure('## 实施例 1\n方案甲。\n## 实施例 2\n方案乙。', undefined, 'chemical')
+    expect(colonlessSequential).toEqual([])
   })
 
   it('中文编号支持十位，无法解析或不在 1–99 的编号不检查', () => {

@@ -152,10 +152,10 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
 function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolean): SpecNotAssessed[] {
   const items: SpecNotAssessed[] = []
   if (input.enablement_report === undefined || input.enablement_report.trim() === '') {
-    items.push({ id: 'enablement', label: '充分公开（A26.3）', reason: '未提供 enablement_report，能否实现需要所属领域技术人员作技术判断' })
+    items.push({ id: 'enablement', label: '充分公开（A26.3）', reason: '未提供充分公开的实体判断结论，能否实现需要所属领域技术人员作技术判断' })
   }
   if (input.claim_breadth_report === undefined || input.claim_breadth_report.trim() === '') {
-    items.push({ id: 'claim-support-breadth', label: '权利要求概括范围（A26.4）', reason: '未提供 claim_breadth_report，概括是否超出实施例支持需要实体判断' })
+    items.push({ id: 'claim-support-breadth', label: '权利要求概括范围（A26.4）', reason: '未提供权利要求概括范围的实体判断结论，概括是否超出实施例支持需要实体判断' })
   }
   if (input.title !== undefined && input.title.trim().length > 0) {
     items.push({ id: 'title-name-place', label: '发明名称中的人名、地名', reason: '名称是否属于非技术词语需要语义判断' })

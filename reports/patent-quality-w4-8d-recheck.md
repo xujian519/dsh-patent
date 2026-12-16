@@ -57,3 +57,17 @@
 - `pnpm exec oxlint`（patent-core 证据文件、patent-tools src/tests）：0 warnings / 0 errors（490 文件）。
 - `pnpm run duplication`：0 clones。
 - `git diff --check`：通过。
+
+## 审阅修复补记（2026-12-16）
+
+审阅发现后补充修复：
+
+- 后台运行唯一性状态移入 `createPatentWorkflowRunTool` 实例闭包，跨会话冲突文案不再建议读取其他会话无法访问的 job；补工具实例隔离测试。
+- graph 审批门中断提示按 `approveStageGates` 生成：开启时提示重新前台运行或使用 `resumeCheckpointId`，不再指向被拒绝的 `approveCheckpointId`；审批服务不可用文案同步修正。
+- `flexible_plan` 接入 `approveStageGates` 与审批服务惰性查询闭包，开启时拒绝 `approveStageIds` 并复用 live approval gate；wiring 与测试同步。
+- `validate_specification` 未评估原因改为领域表述并同步 README；证据中文语言判断收敛到共享 `isChineseEvidenceLanguage`，EVI-011 守卫复用。
+- 化学实施例标题同时支持行首无冒号标题（`## 实施例 2`、`实施方式三`），保留交叉引用排除。
+- 图渲染写回失败包装为 `tool_execution_failed`，`v8 ignore` 仅保留不可达不变量分支并补写回失败测试；删除 `CniprSearchAttempt.total` 死字段。
+- 重新生成 `docs/tool-catalog.md`/`.zh.md`，刷新 `patent-oa-response` 工具 schema 侧车与 `patent-disclosure-quality` 快照。
+
+再次验证：`patent-tools`/`patent-core`/`patent-rule` 全量测试 346 文件 / 7151 用例通过；改动源码 V8 覆盖率 100%；`typecheck`、`test:docs`、`verify-tool-catalog`、`verify-tech-debt-counters`、`verify-patent-core-exports`、`verify-export-jsdoc`、`oxlint`、`duplication` 通过；全部 15 个 `patent-*` headless 快照回放通过。

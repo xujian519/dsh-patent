@@ -89,6 +89,7 @@ export function resolveLeaderOptions(
  * @param references - 标号与组件名，供引线选择落点。
  * @param warnings - 收集提示的警告数组。
  * @param options - 引线净距与外推（毫米）；缺省用模块默认。
+ * @throws PatentToolError('tool_execution_failed') 产物无法读回或标注结果写回失败时。
  */
 export async function annotateRenderedSvg(
   outcomePath: string,
@@ -106,15 +107,27 @@ export async function annotateRenderedSvg(
       { tool: 'generate_patent_figure' },
     )
   }
+  let annotated: ReturnType<typeof annotateSvgWithLeaderLines>
   try {
-    const annotated = annotateSvgWithLeaderLines(rendered, references, options)
-    if (annotated.svg !== rendered) await writeFile(outcomePath, annotated.svg, 'utf8')
-    warnings.push(...annotated.warnings.map(w => `引线标注：${w}`))
+    annotated = annotateSvgWithLeaderLines(rendered, references, options)
   } catch (error) {
-    /* v8 ignore next 2 -- annotateSvgWithLeaderLines only throws SvgAnnotateError; other throws are writeFile I/O or invariant drift */
+    /* v8 ignore next -- annotateSvgWithLeaderLines only throws SvgAnnotateError; other throws are invariant drift */
     if (!(error instanceof SvgAnnotateError)) throw error
     warnings.push(`引线标注被跳过：${error.message}`)
+    return
   }
+  if (annotated.svg !== rendered) {
+    try {
+      await writeFile(outcomePath, annotated.svg, 'utf8')
+    } catch (error) {
+      throw new PatentToolError(
+        'tool_execution_failed',
+        `渲染已成功，但引线标注写回 ${outcomePath} 失败：${errorMessage(error)}`,
+        { tool: 'generate_patent_figure' },
+      )
+    }
+  }
+  warnings.push(...annotated.warnings.map(w => `引线标注：${w}`))
 }
 
 /** 单图 DOT 构建参数（主路径与面板路径共用）。 */

@@ -748,10 +748,11 @@ describe('abstract and claim coverage edge cases', () => {
     const ids = out.not_assessed.map(item => item.id)
     expect(ids).toContain('abstract-drawing-designation')
     expect(ids).toContain('drawing-legibility')
-    // 未提供 enablement_report / claim_breadth_report 时，A26.3 与 A26.4 概括范围
-    // 仍由确定性规则之外的实体判断决定，必须列入未评估。
+    // 缺少充分公开/概括范围实体报告时，A26.3 与 A26.4 概括范围必须列入未评估。
     expect(ids).toContain('enablement')
     expect(ids).toContain('claim-support-breadth')
+    expect(out.not_assessed.find(item => item.id === 'enablement')?.reason).not.toContain('enablement_report')
+    expect(out.not_assessed.find(item => item.id === 'claim-support-breadth')?.reason).not.toContain('claim_breadth_report')
   })
 
   it('lists SMILES validity as not assessed because RDKit is not bundled', () => {

@@ -175,7 +175,7 @@ const GOOGLE_FIELD_SYNTAX = /(?:^|[\s(])(assignee|inventor|after|before|country|
 
 /** 第二通道服务这次检索的结果：命中、零命中、失败，或未被咨询。 */
 type CniprSearchAttempt =
-  | { outcome: 'served'; total: number; hits: PatentSearchHitItem[]; warnings: string[] }
+  | { outcome: 'served'; hits: PatentSearchHitItem[]; warnings: string[] }
   | { outcome: 'empty' | 'failed' | 'skipped'; reason: string; warnings: string[] }
 
 /** CNIPR 命中映射成工具的命中；该通道不发布 URL 与优先权，两者留空而不编造。 */
@@ -238,7 +238,7 @@ async function searchThroughCnipr(
   if (result.hits.length === 0) {
     return { outcome: 'empty', reason: '未命中', warnings: [`${CNIPR_CHANNEL}也未命中`, ...truncation] }
   }
-  return { outcome: 'served', total: result.total, hits: result.hits.map(toCniprItem), warnings: truncation }
+  return { outcome: 'served', hits: result.hits.map(toCniprItem), warnings: truncation }
 }
 
 const DESCRIPTION = [

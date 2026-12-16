@@ -622,6 +622,8 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
+    approveStageGates: wiring.config.approveStageGates === true,
+    approval: () => wiring.ctx.get('approval'),
     model: wiring.model,
     searchProvider,
     searchCoverage,

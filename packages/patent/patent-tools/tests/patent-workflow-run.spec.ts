@@ -676,10 +676,33 @@ describe('patent_workflow_run', () => {
       run_in_background: true,
     }
     await tool.execute(args, toolExec(true, undefined, 'sess-1'))
-    await expect(tool.execute(args, toolExec(true, undefined, 'sess-2'))).rejects.toThrow('已有一个后台运行')
+    await expect(tool.execute(args, toolExec(true, undefined, 'sess-2'))).rejects.toThrow(/在启动它的会话中运行/)
     expect(started).toHaveLength(1)
     release()
     await hooks[0]!.done
+  })
+
+  it('keeps live background run tracking per tool instance', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const first = gatedModel()
+    const second = gatedModel()
+    const firstJobs = fakeJobRegistry()
+    const secondJobs = fakeJobRegistry()
+    const firstTool = createPatentWorkflowRunTool({ model: first.port, search: fakeSearch, jobs: () => firstJobs.jobs, cwd: temp })
+    const secondTool = createPatentWorkflowRunTool({ model: second.port, search: fakeSearch, jobs: () => secondJobs.jobs, cwd: temp })
+    const args = {
+      manifestId: 'patent_disclosure_v1',
+      input: 'technical disclosure',
+      caseId: 'CN2024-INSTANCE',
+      run_in_background: true,
+    }
+    await firstTool.execute(args, toolExec(true, undefined, 'sess-1'))
+    const started = (await secondTool.execute(args, toolExec(true, undefined, 'sess-2'))) as PatentWorkflowRunOutput
+    expect(started.background).toBe(true)
+    expect(secondJobs.started).toHaveLength(1)
+    first.release()
+    second.release()
+    await Promise.all([firstJobs.hooks[0]!.done, secondJobs.hooks[0]!.done])
   })
 
   it('refuses a new run while a previous job for the same case is stopping', async () => {
@@ -1838,6 +1861,46 @@ describe('patent_workflow_run', () => {
     expect(requests[0]?.toolName).toBe('patent_workflow_run')
     expect(requests[0]?.callId).toBe(ToolCallId('graph-live-call'))
     expect(requests[0]?.reason).toContain('patent_novelty')
+  })
+
+  it('guides a refused live graph gate through resumeCheckpointId instead of the refused approveCheckpointId', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const tool = createPatentWorkflowRunTool({
+      model: noveltyGraphModel(),
+      search: fakeSearch,
+      cwd: temp,
+      ruleEvaluator: stubRuleEvaluator,
+      approveStageGates: true,
+      approval: () => ({
+        policyOf: () => 'ask',
+        request: async () => 'rejected',
+      }),
+    })
+    const liveExec = {
+      ...toolExec(true),
+      callId: ToolCallId('graph-live-rejected'),
+    } as unknown as Parameters<ToolDefinition['execute']>[1]
+    const value = (await tool.execute({ graph: 'novelty', input: 'x', caseId: 'graph-rejected' }, liveExec)) as PatentWorkflowRunOutput
+    expect(value.completed).toBe(false)
+    expect(value.interruptNote).toContain('审批门未放行（rejected）')
+    expect(value.interruptNote).toContain('approveCheckpointId 已被拒绝')
+    expect(value.interruptNote).toContain('resumeCheckpointId')
+    expect(value.interruptNote).not.toContain('用 approveCheckpointId 授权')
+  })
+
+  it('guides an unavailable live graph gate without suggesting the refused approveCheckpointId', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const tool = createPatentWorkflowRunTool({
+      model: noveltyGraphModel(),
+      search: fakeSearch,
+      cwd: temp,
+      ruleEvaluator: stubRuleEvaluator,
+      approveStageGates: true,
+    })
+    const value = (await tool.execute({ graph: 'novelty', input: 'x', caseId: 'graph-unavailable' }, toolExec(true))) as PatentWorkflowRunOutput
+    expect(value.completed).toBe(false)
+    expect(value.interruptNote).toContain('approveCheckpointId 已被拒绝')
+    expect(value.interruptNote).not.toContain('用 approveCheckpointId 授权')
   })
 
   it('reports a failing graph rule gate in state and rendered prose', async () => {

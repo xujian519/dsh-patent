@@ -79,8 +79,10 @@ const CLOSED_FORM = /(?:由|基本上由)[^。；]{0,60}(?:组成|构成)/
 /** A Markush or generic-structure mention. */
 const MARKUSH_TERM = /(?:通式|马库什|Markush)/
 
-/** An embodiment heading number, Arabic or Chinese; cross-references such as 「如实施例1所述」 are not headings. */
-const EMBODIMENT = /(?:^|[\n。；;])\s*(?:#{1,6}\s*)?实施例\s*([0-9]+|[一二三四五六七八九十百零〇两]+)\s*[：:]/g
+/** Line-start embodiment heading: 实施例1：…, ## 实施例 2, 实施方式三 …. */
+const EMBODIMENT_HEADING = /^[ \t]*(?:#{1,6}[ \t]*)?(?:实施例|实施方式)[ \t]*([0-9]+|[一二三四五六七八九十百零〇两]+)(?=[：:\s]|$)/gm
+/** Inline embodiment heading after sentence punctuation; requires a colon so prose cross-references do not match. */
+const EMBODIMENT_INLINE = /[。；;][ \t]*(?:实施例|实施方式)[ \t]*([0-9]+|[一二三四五六七八九十百零〇两]+)[ \t]*[：:]/g
 
 /** A Chinese numeral from 1 to 99; `undefined` for anything the parser does not own. */
 const CHINESE_DIGITS: Readonly<Record<string, number>> = {
@@ -284,7 +286,7 @@ function unitViolations(text: string): SpecViolation[] {
  */
 function embodimentNumberingViolations(text: string): SpecViolation[] {
   const numbers: number[] = []
-  for (const match of text.matchAll(EMBODIMENT)) {
+  for (const match of [...text.matchAll(EMBODIMENT_HEADING), ...text.matchAll(EMBODIMENT_INLINE)]) {
     // oxlint-disable-next-line typescript/no-non-null-assertion -- the pattern's only capture group always participates
     const value = parseEmbodimentNumber(match[1]!)
     if (value === undefined) return []

@@ -27,6 +27,7 @@ import { chemistryIndexStore, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH } from '../s
 import { figureIndexStore, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from '../src/figure/index-store.ts'
 import { registerPatentTools, resolveDotFont } from '../src/wiring.ts'
 import type { PatentWorkflowRunDeps } from '../src/tool/patent-workflow-run.ts'
+import type { FlexiblePlanToolDeps } from '../src/tool/patent-flexible-plan.ts'
 import type { VerifyPatentFigureDeps } from '../src/tool/verify-patent-figure.ts'
 import type { BuildPdirFigureArtifactDeps } from '../src/tool/build-pdir-figure-artifact.ts'
 import type { RecordFigureReviewDeps } from '../src/tool/record-figure-review.ts'
@@ -72,6 +73,7 @@ const mock = vi.hoisted(() => ({
   structures: [] as GenerateStructureFigureDeps[],
   assembly: [] as AssemblePatentFiguresDeps[],
   workflowRun: [] as PatentWorkflowRunDeps[],
+  flexiblePlan: [] as FlexiblePlanToolDeps[],
   verifyFigure: [] as VerifyPatentFigureDeps[],
   buildArtifact: [] as BuildPdirFigureArtifactDeps[],
   recordReview: [] as RecordFigureReviewDeps[],
@@ -264,6 +266,17 @@ vi.mock('../src/tool/patent-workflow-run.ts', async (importOriginal) => {
     createPatentWorkflowRunTool: (deps: PatentWorkflowRunDeps = {}) => {
       mock.workflowRun.push(deps)
       return actual.createPatentWorkflowRunTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/patent-flexible-plan.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/patent-flexible-plan.ts')>()
+  return {
+    ...actual,
+    createFlexiblePlanTool: (deps: FlexiblePlanToolDeps = {}) => {
+      mock.flexiblePlan.push(deps)
+      return actual.createFlexiblePlanTool(deps)
     },
   }
 })
@@ -655,14 +668,17 @@ describe('registerPatentTools 显式部署配置', () => {
     const ctx = await mount(explicitConfig())
     const deps = mock.workflowRun.at(-1)
     expect(deps?.approveStageGates).toBe(true)
+    expect(mock.flexiblePlan.at(-1)?.approveStageGates).toBe(true)
     const service = { policyOf: () => 'ask', request: async () => 'allowed-once' }
     ctx.provide('approval', service as never)
     expect(deps?.approval?.()).toBe(service)
+    expect(mock.flexiblePlan.at(-1)?.approval?.()).toBe(service)
   })
 
   it('approveStageGates 缺省时保持暂停后 approveStageIds 的契约', async () => {
     await mount({})
     expect(mock.workflowRun.at(-1)?.approveStageGates).toBe(false)
+    expect(mock.flexiblePlan.at(-1)?.approveStageGates).toBe(false)
   })
 
   it('显式配置进入各渲染端口，依赖闭包按配置透传', async () => {

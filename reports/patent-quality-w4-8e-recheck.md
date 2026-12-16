@@ -59,3 +59,10 @@
 - `pnpm exec oxlint`（patent-core 证据文件、patent-tools src/tests）：0 warnings / 0 errors（490 文件）。
 - `pnpm run duplication`：0 clones。
 - `git diff --check`：通过。
+
+## 审阅修复补记（2026-12-16）
+
+- 门禁复跑发现工具目录与快照侧车未随工具描述同步，已重新生成 `docs/tool-catalog.md`/`.zh.md`、刷新 `patent-oa-response` 工具 schema 侧车与 `patent-disclosure-quality` 快照。
+- 新增 `figure-io-errors.spec.ts`，覆盖引线标注与文档标题写回失败的类型化 `tool_execution_failed`。
+- 补充 graph 审批拒绝/不可用中断提示、`flexible_plan` 活审批门与拒绝自报放行、跨工具实例后台隔离等测试。
+- 再次验证结果见 `reports/patent-quality-w4-8d-recheck.md` 的审阅修复补记。

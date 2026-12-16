@@ -462,6 +462,43 @@ describe('flexible_plan', () => {
     expect(granted.run?.stages.map(stage => stage.stageId)).toEqual(['extract', 'gate'])
   })
 
+  it('refuses approveStageIds and asks the approval service when approveStageGates is on', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-'))
+    const store = new MemoryPlanStore()
+    const requests: Array<{ callId?: unknown; reason?: string }> = []
+    const tool = createFlexiblePlanTool({
+      store,
+      model: fakeModel(),
+      cwd: temp,
+      approveStageGates: true,
+      approval: () => ({
+        policyOf: () => 'ask',
+        request: async (request) => {
+          requests.push(request)
+          return 'allowed-once'
+        },
+      }),
+    })
+    const gateStages = [
+      STAGES[0]!,
+      { id: 'gate', name: '审批', goal: '确认提取结果', strategy: 'chain' as const, atom: 'approval-gate', params: { review_context: '确认提取结果' } },
+    ]
+    await tool.execute({ action: 'create', caseId: 'live', caseType: 'drafting', inputText: '交底书', stages: gateStages }, exec)
+    const liveExec = {
+      signal: new AbortController().signal,
+      callId: ToolCallId('flex-live-call'),
+      agent: { id: 'sess-1', session: { id: 'sess-1', append: () => {} } },
+    } as unknown as Parameters<ToolDefinition['execute']>[1]
+    await expect(tool.execute({ action: 'run', caseId: 'live', approveStageIds: ['gate'] }, liveExec))
+      .rejects.toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+    const value = (await tool.execute({ action: 'run', caseId: 'live' }, liveExec)) as FlexiblePlanOutput
+    expect(value.run?.completed).toBe(true)
+    expect(value.run?.interrupted).toBeUndefined()
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.callId).toBe(ToolCallId('flex-live-call'))
+    expect(requests[0]?.reason).toContain('flexible_live')
+  })
+
   it('renders through the registered tool', async () => {
     const store = new MemoryPlanStore()
     const tool = createFlexiblePlanTool({ store })

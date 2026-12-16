@@ -60,7 +60,7 @@ import {
   type PatentAgent,
 } from '@deepseek-ai/dsh-patent-workflow'
 import { PatentToolError } from '../error.ts'
-import { LiveApprovalGateHandler, type ApprovalFace } from './internal/approval-gate.ts'
+import { withLiveApprovalGate, type ApprovalFace } from './internal/approval-gate.ts'
 import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
@@ -96,9 +96,6 @@ declare module '@deepseek-ai/dsh-jobs' {
     'patent-workflow': 'patent-workflow'
   }
 }
-
-/** Live background runs keyed by resolved case directory and manifest id, across owners. */
-const liveBackgroundRuns = new Map<string, JobId>()
 
 /** The earlier invalidation decision a request may repeat. */
 type PriorInvalidationDecisionInput = {
@@ -521,6 +518,8 @@ const ADMISSIBILITY_PARAMETERS = {
  */
 export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): ToolDefinition {
   const manifests = new Map(builtinPatentManifests.map(manifest => [manifest.id, manifest]))
+  /** Live background runs keyed by resolved case directory and manifest id, owned by this tool instance. */
+  const liveBackgroundRuns = new Map<string, JobId>()
 
   return defineTool({
     name: 'patent_workflow_run',
@@ -806,7 +805,7 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
           { tool: 'patent_workflow_run' },
         )
       }
-      return startBackgroundManifestRun(jobs, exec.agent?.id, runInput)
+      return startBackgroundManifestRun(jobs, exec.agent?.id, runInput, liveBackgroundRuns)
     },
   })
 }
@@ -906,29 +905,13 @@ function runHandlerRegistry(run: ManifestRunInput, signal: AbortSignal): StageHa
   const base = run.deps.handlers ?? globalStageHandlerRegistry
   const target = liveGateTarget(run.deps, run.input, run.agent)
   if (target === undefined) return base
-  return withLiveApprovalGate(base, target, {
+  return withLiveApprovalGate(base, {
+    agent: target.agent,
     callId: run.callId,
     manifestId: run.manifest.id,
+    service: target.lookup,
     signal,
   })
-}
-
-/** Copy a handler registry and replace `approval-gate` with the live approval handler. */
-function withLiveApprovalGate(
-  base: StageHandlerRegistry,
-  target: NonNullable<ReturnType<typeof liveGateTarget>>,
-  options: { callId: ToolCallId; manifestId: string; signal: AbortSignal },
-): StageHandlerRegistry {
-  const handlers = new StageHandlerRegistry()
-  for (const handler of base.list()) handlers.register(handler)
-  handlers.register(new LiveApprovalGateHandler({
-    agent: target.agent,
-    callId: options.callId,
-    manifestId: options.manifestId,
-    service: target.lookup,
-    signal: options.signal,
-  }))
-  return handlers
 }
 
 /**
@@ -1001,6 +984,24 @@ function renderInterruptNote(result: WorkflowRunResult, totalStages: number): st
     return `⏸ 审批门未放行（${outcome}）: "${interrupted.stageId}"（${interrupted.message}）——后续阶段未执行；不要用 approveStageIds 绕过本次决定`
   }
   return `⏸ 审批门暂停: "${interrupted.stageId}"（${interrupted.message}）——等待人工确认；带 resumePaused 重跑可从本阶段继续并让门重新询问（开关关闭时也可带 approveStageIds 放行）`
+}
+
+/**
+ * Render the model-facing line for a paused graph run.
+ * @param interrupted - graph interrupt node, message, and handler data.
+ * @param approveStageGates - whether the deployment refuses self-declared checkpoint grants.
+ * @returns the interrupt note.
+ */
+function renderGraphInterruptNote(
+  interrupted: { node: string; message: string; data: Record<string, unknown> },
+  approveStageGates: boolean,
+): string {
+  const outcome = interrupted.data['outcome']
+  if (approveStageGates) {
+    const heading = typeof outcome === 'string' ? `审批门未放行（${outcome}）` : '审批门暂停'
+    return `⏸ ${heading}: "${interrupted.node}"（${interrupted.message}）——本部署的审批门直接询问 approval 服务（approveStageGates），approveCheckpointId 已被拒绝；重新前台运行或用 resumeCheckpointId 续跑可让审批门再次询问`
+  }
+  return `⏸ 审批门暂停: "${interrupted.node}"（${interrupted.message}）——用 approveCheckpointId 授权并续跑（resumeCheckpointId 不授权）`
 }
 
 /**
@@ -1123,12 +1124,16 @@ function startBackgroundManifestRun(
   jobs: WorkflowRunJobRegistry,
   owner: JobSpec['owner'],
   run: ManifestRunInput,
+  liveBackgroundRuns: Map<string, JobId>,
 ): PatentWorkflowRunOutput {
   const label = `${run.manifest.id}${run.input.caseId !== undefined ? ` (${run.input.caseId})` : ''}`
-  const conflictBefore = (jobId: string): never => {
+  const conflictBefore = (jobId: string, crossOwner: boolean): never => {
+    const next = crossOwner
+      ? '它在启动它的会话中运行，当前调用无法读取或停止它；等待它结束后再启动新的。'
+      : '先 job_output 收集它、或 job_kill 停止它，再启动新的。'
     throw new PatentToolError(
       'file_conflict',
-      `patent_workflow_run: 案卷 ${run.input.caseId} 的 ${run.manifest.id} 已有一个后台运行（job ${jobId}）在跑，两者会写同一份运行记录与图；先 job_output 收集它、或 job_kill 停止它，再启动新的。`,
+      `patent_workflow_run: 案卷 ${run.input.caseId} 的 ${run.manifest.id} 已有一个后台运行（job ${jobId}）在跑，两者会写同一份运行记录与图；${next}`,
       { tool: 'patent_workflow_run', jobId },
     )
   }
@@ -1139,9 +1144,9 @@ function startBackgroundManifestRun(
     const live = jobs.list(owner).find(job => job.kind === 'patent-workflow'
       && job.label === label
       && (job.status === 'running' || job.status === 'stopping'))
-    if (live !== undefined) conflictBefore(live.id)
+    if (live !== undefined) conflictBefore(live.id, false)
     const active = liveBackgroundRuns.get(caseKey)
-    if (active !== undefined) conflictBefore(active)
+    if (active !== undefined) conflictBefore(active, true)
   }
   const startedId = jobs.start({
     kind: 'patent-workflow',
@@ -1502,7 +1507,13 @@ async function executeGraphRun(
   const liveGate = liveGateTarget(deps, input, exec.agent)
   const handlers = liveGate === undefined
     ? baseHandlers
-    : withLiveApprovalGate(baseHandlers, liveGate, { callId: exec.callId, manifestId: graphId, signal: exec.signal })
+    : withLiveApprovalGate(baseHandlers, {
+      agent: liveGate.agent,
+      callId: exec.callId,
+      manifestId: graphId,
+      service: liveGate.lookup,
+      signal: exec.signal,
+    })
 
   const graph = def.build({
     handlers,
@@ -1551,9 +1562,9 @@ async function executeGraphRun(
   const checkpointNote = checkpointId
     ? `检查点: ${checkpointId}${result.interrupted !== undefined ? '（中断可续跑）' : ''}`
     : /* v8 ignore next -- every graph run starts at least one superstep, so a checkpoint id is always produced. */ '检查点: 无'
-  const interruptNote = result.interrupted !== undefined
-    ? `⏸ 审批门暂停: "${result.interrupted.node}"（${result.interrupted.message}）——用 approveCheckpointId 授权并续跑（resumeCheckpointId 不授权）`
-    : undefined
+  const interruptNote = result.interrupted === undefined
+    ? undefined
+    : renderGraphInterruptNote(result.interrupted, deps.approveStageGates === true)
   // A degraded node left a missing output behind, exactly like a degraded
   // manifest stage; the manifest path reports such a run as incomplete, so the
   // graph path must not call it completed just because the last edge was reached.

@@ -34,7 +34,7 @@ type SubmissionPlanFields = Omit<SubmissionPlanInput, 'target_office'>
  * @param path - 渲染器写出的文件。
  * @param format - 该文件的格式；只有 svg 会写入。
  * @param title - 文档标题；未传时不写。
- * @throws PatentToolError('tool_execution_failed') 文件没有根 `<svg>` 开标签时。
+ * @throws PatentToolError('tool_execution_failed') 产物无法读回、写回失败或文件没有根 `<svg>` 开标签时。
  */
 export async function stampDotDocumentTitle(path: string, format: DotFormat, title: string | undefined): Promise<void> {
   if (title === undefined || format !== 'svg') return
@@ -57,7 +57,15 @@ export async function stampDotDocumentTitle(path: string, format: DotFormat, tit
     }
     throw error
   }
-  await writeFile(path, next, 'utf8')
+  try {
+    await writeFile(path, next, 'utf8')
+  } catch (error) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `渲染已成功，但文档标题写回 ${path} 失败：${errorMessage(error)}`,
+      { tool: 'generate_patent_figure' },
+    )
+  }
 }
 
 /**

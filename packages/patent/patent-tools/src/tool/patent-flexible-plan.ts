@@ -35,6 +35,7 @@ import {
   type FlexibleStage,
 } from '@deepseek-ai/dsh-patent-workflow'
 import { PatentToolError } from '../error.ts'
+import { withLiveApprovalGate, type ApprovalFace } from './internal/approval-gate.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import {
@@ -151,6 +152,10 @@ export interface FlexiblePlanToolDeps extends WorkflowProviderDeps {
   workRoot?: string
   /** 是否允许案号携带路径形式；缺省 false。 */
   allowCasePath?: boolean
+  /** 部署的 `approveStageGates` 开关；开启时审批门询问 approval 服务并拒绝 `approveStageIds`。 */
+  approveStageGates?: boolean
+  /** 审批服务惰性查询；仅 `approveStageGates` 开启时使用。 */
+  approval?: () => ApprovalFace | undefined
   /** Injectable clock (tests). */
   now?: () => string
 }
@@ -196,9 +201,37 @@ const STAGE_SCHEMA = {
   },
 } as const
 
+/** Reject self-declared approval grants when the deployment asks the approval service instead. */
+function assertCanGrantApprovals(deps: FlexiblePlanToolDeps, input: FlexiblePlanToolInput): void {
+  if (deps.approveStageGates === true && input.approveStageIds !== undefined && input.approveStageIds.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'flexible_plan: 本部署的审批门直接询问 approval 服务（approveStageGates），approveStageIds 不再作为放行依据；去掉该参数后重跑，让每个审批门自行取用户决策。关闭 approveStageGates 才接受该参数。',
+      { tool: 'flexible_plan' },
+    )
+  }
+}
+
+/** Build the run handler registry, substituting the live approval gate when the deployment opted in. */
+function resolveRunHandlers(deps: FlexiblePlanToolDeps, exec: ToolRunContext, manifestId: string): StageHandlerRegistry {
+  const base = deps.handlers ?? globalStageHandlerRegistry
+  const approval = deps.approval
+  const agent = exec.agent
+  if (deps.approveStageGates !== true || approval === undefined || agent === undefined || approval() === undefined) {
+    return base
+  }
+  return withLiveApprovalGate(base, {
+    agent,
+    callId: exec.callId,
+    manifestId,
+    service: approval,
+    signal: exec.signal,
+  })
+}
+
 const ACTIONS_LABEL = 'create / get / run / confirm / rollback / add / remove / reorder / complete / abandon'
 const DESCRIPTION = [
-  'Flexible plan for patent cases (stage-level HITL). create: build a plan (optional IPC technical-field inference from the disclosure text). run: execute unconfirmed stages (pending + rolled_back) via the atom registry with LLM + prior-art search, exactly like patent_workflow_run; approveStageIds grants already-approved approval-gate stage ids for that run. confirm / rollback: freeze or redo one stage; add / remove / reorder: edit stages at runtime; complete / abandon: finish the plan. Plans persist by caseId across calls (unlike patent_plan_task, which is stateless). confirmed stages are frozen, so confirm fixes the output; autoConfirm=true confirms all successful stages at the end of a run.',
+  'Flexible plan for patent cases (stage-level HITL). create: build a plan (optional IPC technical-field inference from the disclosure text). run: execute unconfirmed stages (pending + rolled_back) via the atom registry with LLM + prior-art search, exactly like patent_workflow_run; approveStageIds grants already-approved approval-gate stage ids for that run, and is refused when this deployment\'s approveStageGates is on because the gate asks the approval service instead. confirm / rollback: freeze or redo one stage; add / remove / reorder: edit stages at runtime; complete / abandon: finish the plan. Plans persist by caseId across calls (unlike patent_plan_task, which is stateless). confirmed stages are frozen, so confirm fixes the output; autoConfirm=true confirms all successful stages at the end of a run.',
 ].join('\n')
 /** Convert a caller-supplied stage into the state-machine stage (status pending). */
 function toFlexibleStage(stage: {
@@ -418,7 +451,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
       rationale: { type: 'string', description: 'Rollback reason, kept in the revision record (rollback).' },
       before: { type: 'string', description: 'Digest or short summary of the output being replaced (rollback).' },
       maxResults: { type: 'number', description: 'Max prior-art search results for run (default 5).' },
-      approveStageIds: { type: 'array', items: { type: 'string' }, description: 'Manifest stage ids of already-approved approval gates for this run; resumes a persisted pause and continues past those gates.' },
+      approveStageIds: { type: 'array', items: { type: 'string' }, description: 'Manifest stage ids of already-approved approval gates for this run; resumes a persisted pause and continues past those gates. Refused when this deployment\'s approveStageGates is on, because the gate asks the approval service instead.' },
       autoConfirm: { type: 'boolean', description: 'When true, run confirms all successful (non-degraded) stages at the end.' },
     },
     output: {
@@ -442,6 +475,7 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
       if (input.caseId.trim() === '') {
         throw new PatentToolError('invalid_tool_input', 'flexible_plan: caseId 不能为空（计划按 caseId 持久化，跨调用状态）')
       }
+      assertCanGrantApprovals(deps, input)
       const store = deps.store ?? defaultPlanStore(input.caseId, cwd, deps.workRoot, deps.allowCasePath === true)
       try {
         const mutation = MUTATIONS[input.action as keyof typeof MUTATIONS]
@@ -493,8 +527,9 @@ export function createFlexiblePlanTool(deps: FlexiblePlanToolDeps = {}): ToolDef
               ...(deps.searchCoverage ?? {}),
             })
             const executor = createChainStageExecutor(provider, 'flexible_plan')
+            const handlers = resolveRunHandlers(deps, exec, manifest.id)
             const { result, persistTarget } = await runWorkflowWithPersist(manifest, workflowCtx, executor, {
-              handlers: deps.handlers ?? globalStageHandlerRegistry,
+              handlers,
               atoms: globalAtomRegistry,
               provider,
               signal: exec.signal,

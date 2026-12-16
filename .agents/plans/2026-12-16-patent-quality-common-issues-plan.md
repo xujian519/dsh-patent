@@ -156,11 +156,11 @@ v3 坚持以下顺序：**先补回归证据和只读度量，先恢复 basic �
 - 前置：Q4、Q5、Q6 已合并。此 PR 完成前只提供 review；此 PR 合并时才接受 formal。
 - 在 `build_patent_filing` 增加默认 review 的 deliveryProfile；formal 同时验证 Q4 strict 预检、Q5 filing review receipt、D1 签认 receipt 和当前 draft digest。claims-spec 按 D5 固定 review。
 - 按 D6 改造 render/build 的临时文件、实际产物验证、原子替换和 delivery manifest v3；删除任何“verify_deliverable 必须先于本次成文运行”的设计。
-- 内容卫生分为内部痕迹、正文占位、著录项允许占位和 provenance 提示四类。TS 与 Python 共用版本化策略：默认清单放在共享 JSON，部署覆盖经 Config 验证；build 将解析后的策略及 digest 传给 `verify.py`，不维护第二份手写词表。
-- formal 禁止内部痕迹和未允许的正文占位；著录项允许占位按 D1 处理。`未试制/未仿真/估算/须另行核定` 等不是全局禁词，作为 provenance 信号交 Q7b 判断，不能全局 substring 拒绝。
+- 内容卫生分为内部痕迹、正文占位、著录项允许占位和效果来源提示四类。TS 与 Python 共用版本化策略：默认清单放在共享 JSON，部署覆盖经 Config 验证；build 将解析后的策略及 digest 传给 `verify.py`，不维护第二份手写词表。
+- formal 禁止内部痕迹和未允许的正文占位；著录项允许占位按 D1 处理。`未试制/未仿真/估算/须另行核定` 等不是全局禁词，作为效果来源信号交 Q7b 判断，不能全局 substring 拒绝。
 - `verify.py` 的 forbid_text 消费同一策略；只有实际 DOCX/PDF 验收通过才写正式交付记录。review 输出必须醒目标识非提交件。
 - `verify_deliverable` 保留交付后的独立字节、mtime、HTML 合规和证据文件核对；正式件身份由 build formal receipt 决定，不由模型是否调用过该工具决定。
-- 验收覆盖：formal 缺签认/缺审核/审核失败/摘要不符均拒绝；review 可迭代且标识清楚；formal 无内部痕迹；著录项待补录放行；provenance 合法表述不被误杀；验证失败不产生新 formal 文件或 receipt，旧交付件保持完整。
+- 验收覆盖：formal 缺签认/缺审核/审核失败/摘要不符均拒绝；review 可迭代且标识清楚；formal 无内部痕迹；著录项待补录放行；效果来源合法表述不被误杀；验证失败不产生新 formal 文件或 receipt，旧交付件保持完整。
 
 ## 五、P1/P2 后续工作
 
@@ -168,7 +168,7 @@ v3 坚持以下顺序：**先补回归证据和只读度量，先恢复 basic �
 
 以 `review_patent_application` 可选结构化输入或独立只读工具实现 `{claimNo, featureId, quote, anchor, embodimentId, figureMarks, problemRef, effectRef}`；模型抽取后用 `locateQuote` 复核，确定性检查覆盖、悬空、术语和标号对应。验证误报后再决定是否进入正式 SpecDraft/workflow 状态或审批。
 
-### Q7b 效果数据 provenance
+### Q7b 效果数据来源
 
 扩展 `enablement-report` 的结构化记录：来源 measured/simulated/design/estimated、方法、条件、样本和原文锚点。只有关键效果缺乏必要方法与支撑时进入修订或阻断；不得把 estimated 等来源标签本身当成正文禁词。化学对比例复算纳入现有化学检查。
 
@@ -233,6 +233,6 @@ P0/P0.5 合计约 **20–24 人日**，不含外部案卷授权、打印样张�
 - 明确验收记录 v2、delivery manifest v3、逐图 evidenceGrade 和旧版本读取兼容。
 - 将 Q6 提前到所有新增收紧行为之前，消除中间版本绕行。
 - 将摘要禁关键词与五要素补全拆分；五要素缺来源时不得编造。
-- 将 provenance 词从全局禁词移至实质审核；著录项允许占位保持字段级例外。
+- 将效果来源词从全局禁词移至实质审核；著录项允许占位保持字段级例外。
 - 区分纸面字号与实际字符高度，阈值先 shadow、校准后再 enforce。
 - 把真实夹具、真实 Loader、最终文件断言和必要快照前移为每个 PR 的合并条件，并将 P0 估算调整为 20–24 人日。

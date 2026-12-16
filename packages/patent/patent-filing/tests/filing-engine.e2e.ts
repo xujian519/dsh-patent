@@ -33,12 +33,12 @@ import {
   defaultTemplatePath,
   filingTextsFromDraft,
   findPython,
-  resolveContentHygienePolicy,
   verifyFiling,
 } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
 import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
 import { getEngineDir } from '../src/filing/assets.ts'
+import { resolveContentHygienePolicy } from '../src/filing/content-hygiene.ts'
 import { inspectFinalDocx, inspectFinalPdf } from './final-artifact.ts'
 
 /**

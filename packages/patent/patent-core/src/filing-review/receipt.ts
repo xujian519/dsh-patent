@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-patent-core/filing-review/receipt
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import { contentDigest } from '../figure/digest.ts'
 import {
@@ -90,18 +91,16 @@ export type FilingReviewReceiptErrorCode =
   | 'projection-version-mismatch'
 
 /** receipt 不可用、结构非法、自相矛盾或与预期不符。 */
-export class FilingReviewReceiptError extends Error {
+export class FilingReviewReceiptError extends HarnessError {
   /** 稳定错误分类。 */
-  readonly code: FilingReviewReceiptErrorCode
+  declare readonly code: FilingReviewReceiptErrorCode
 
   /**
    * @param code - 稳定错误分类。
    * @param message - 面向调用方的具体原因。
    */
   constructor(code: FilingReviewReceiptErrorCode, message: string) {
-    super(message)
-    this.name = 'FilingReviewReceiptError'
-    this.code = code
+    super(message, code)
   }
 }
 

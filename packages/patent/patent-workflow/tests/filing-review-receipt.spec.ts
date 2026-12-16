@@ -17,8 +17,7 @@ import {
   createFilingReviewReceiptVerifier,
   putContentAddressed,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import { appendFilingReviewEvent } from '../src/index.ts'
-import { verifyFilingReviewReceipt } from '../src/artifacts/filing-review.ts'
+import { appendFilingReviewEvent, verifyFilingReviewReceipt } from '../src/artifacts/filing-review.ts'
 
 const DIGEST = `sha256:${'a'.repeat(64)}`
 
@@ -162,9 +161,13 @@ describe('filing review session event', () => {
     const value = receipt()
     const report = { receiptRef: filingReviewReceiptRef(value), receipt: value }
     expect(() => { appendFilingReviewEvent(undefined, report) }).not.toThrow()
+    appendFilingReviewEvent({ session }, report)
     appendFilingReviewEvent({ session }, report, 'run-1')
-    const event = session.snapshotEvents().find(item => item.type === 'patent/filing-review')
-    expect(event?.ignorable).toBe(true)
-    expect(event?.data).toMatchObject({ manifestId: 'patent_filing_review_v1', runId: 'run-1', receiptRef: report.receiptRef })
+    const events = session.snapshotEvents().filter(item => item.type === 'patent/filing-review')
+    expect(events).toHaveLength(2)
+    expect(events[0]?.ignorable).toBe(true)
+    expect(events[0]?.data).toMatchObject({ manifestId: 'patent_filing_review_v1', receiptRef: report.receiptRef })
+    expect(events[0]?.data).not.toHaveProperty('runId')
+    expect(events[1]?.data).toMatchObject({ manifestId: 'patent_filing_review_v1', runId: 'run-1', receiptRef: report.receiptRef })
   })
 })

@@ -438,18 +438,18 @@ async function verifyFigure(
   const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
     ? checkFigureHierarchy(args.hierarchy, args.claims)
     : []
-  const deliveryCriteria: FigureReviewCriteria['delivery'] | undefined = args.delivery_review === true
-    ? {
+  let deliveryCriteria: FigureReviewCriteria['delivery'] | undefined
+  let deliveryFindings: ReturnType<typeof checkFigureDelivery> = []
+  if (args.delivery_review === true) {
+    deliveryCriteria = {
       ...(args.target_office === undefined ? {} : { office: args.target_office }),
       ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
     }
-    : undefined
-  const deliveryFindings = args.delivery_review === true
-    ? checkFigureDelivery(svg, {
+    deliveryFindings = checkFigureDelivery(svg, {
       ...(args.target_office === undefined ? {} : { office: args.target_office }),
       ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
     })
-    : []
+  }
   let acceptance: FigureAcceptanceReceipt | undefined
   if (artifactRefArg !== undefined && caseId !== undefined) {
     acceptance = await writeAcceptanceRecord({

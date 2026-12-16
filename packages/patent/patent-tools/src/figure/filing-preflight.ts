@@ -9,6 +9,7 @@
  */
 
 import {
+  FigureCapabilityError,
   artifactRef,
   parseDrawingArtifactJson,
   parseLegacyArtifactJson,
@@ -28,6 +29,11 @@ import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { auditFilingDraft } from '../tool/internal/filing-form-audit.ts'
 import { readLegacyFigureInput } from './verification.ts'
 
+/** 预检输入解析失败：由 resolveFigureInputs 捕获并转为缺失原因。 */
+function preflightInputError(message: string): FigureCapabilityError {
+  return new FigureCapabilityError('invalid-input', message)
+}
+
 /** 解析后的同案 artifact 输入的缺失提示。 */
 function missingInputs(reason: string): FilingPreflightInputs {
   return {
@@ -44,16 +50,16 @@ function parseArtifact(text: string, ref: string): VersionedDrawingArtifact {
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error(`artifact ${ref} 不是合法 JSON`)
+    throw preflightInputError(`artifact ${ref} 不是合法 JSON`)
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`artifact ${ref} 必须是 JSON 对象`)
+    throw preflightInputError(`artifact ${ref} 必须是 JSON 对象`)
   }
   const version = readDrawingArtifactVersion(parsed)
   try {
     return version === 2 ? parseDrawingArtifactJson(text) : parseLegacyArtifactJson(text)
   } catch (error) {
-    throw new Error(`artifact ${ref} 校验失败：${error instanceof Error ? error.message : /* v8 ignore next -- 核心 artifact 解析器只抛 Error */ String(error)}`)
+    throw preflightInputError(`artifact ${ref} 校验失败：${error instanceof Error ? error.message : /* v8 ignore next -- 核心 artifact 解析器只抛 Error */ String(error)}`)
   }
 }
 
@@ -64,7 +70,7 @@ function derivePdirInputs(artifact: Extract<VersionedDrawingArtifact, { version:
 } {
   const figure = artifact.pdir.figures.find(candidate => candidate.id === artifact.figureId)
   /* v8 ignore next -- parseDrawingArtifactJson 已校验 artifact.figureId 存在于 pdir.figures */
-  if (figure === undefined) throw new Error(`artifact 的 PDIR 中没有图 ${artifact.figureId}`)
+  if (figure === undefined) throw preflightInputError(`artifact 的 PDIR 中没有图 ${artifact.figureId}`)
   const componentById = new Map(artifact.pdir.document.components.map(component => [component.id, component]))
   const refs: { refNumber: string }[] = []
   const seen = new Set<string>()
@@ -147,16 +153,16 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
           const stored = await getArtifact(caseDir, binding.artifactRef)
           const artifact = parseArtifact(stored.text, binding.artifactRef)
           if (artifactRef(artifact) !== binding.artifactRef) {
-            throw new Error(`artifact 的完整摘要与绑定 ${binding.artifactRef} 不一致`)
+            throw preflightInputError(`artifact 的完整摘要与绑定 ${binding.artifactRef} 不一致`)
           }
           if (artifact.digests.artifactDigest !== binding.artifactDigest) {
-            throw new Error(`artifactDigest ${artifact.digests.artifactDigest} 与验收绑定 ${binding.artifactDigest} 不一致`)
+            throw preflightInputError(`artifactDigest ${artifact.digests.artifactDigest} 与验收绑定 ${binding.artifactDigest} 不一致`)
           }
           if (artifact.figureNumber !== binding.figureNumber) {
-            throw new Error(`artifact 图号 ${String(artifact.figureNumber)} 与绑定图号 ${String(binding.figureNumber)} 不一致`)
+            throw preflightInputError(`artifact 图号 ${String(artifact.figureNumber)} 与绑定图号 ${String(binding.figureNumber)} 不一致`)
           }
           if (caseId !== undefined && artifact.caseId !== caseId) {
-            throw new Error(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${caseId} 不一致`)
+            throw preflightInputError(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${caseId} 不一致`)
           }
           caseId = artifact.caseId
           if (artifact.version === 1) {

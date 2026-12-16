@@ -53,7 +53,6 @@ export {
   draftTextsChars,
   draftTextsDigest,
 } from './draft/index.ts'
-export type { DraftTextsForDigest } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
 /** @public return type of sectionBodies for downstream consumers; expires 2027-06-30 */
@@ -835,7 +834,6 @@ export type {
   FigureChecks,
   FigureEvidenceGrade,
   FigureReviewCriteria,
-  FigureReviewOffice,
 } from './figure/acceptance.ts'
 
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
@@ -887,8 +885,6 @@ export type {
 } from './figure/verification.ts'
 export type {
   FilingPreflightAuditRequest,
-  FilingPreflightBinding,
-  FilingPreflightFamily,
   FilingPreflightFigureAnalysis,
   FilingPreflightInputs,
   FilingPreflightMissingInput,
@@ -900,51 +896,26 @@ export type {
   FilingPreflightViolation,
 } from './figure/filing-preflight.ts'
 
-// 申请文件提交前审核：版本化草案投影、固定八门判定、质量账本与 receipt。
+// 申请文件提交前审核：版本化草案投影与 receipt 的跨包消费面。
 export {
   FILING_DRAFT_PROJECTION_VERSION,
-  FILING_REVIEW_GATES,
-  FILING_REVIEW_GATE_META,
   FILING_REVIEW_MANIFEST_ID,
-  FILING_REVIEW_RECEIPT_SCHEMA,
-  FILING_REVIEW_RECEIPT_VERSION,
   FILING_REVIEW_REPORT_SCHEMA,
   FilingReviewReceiptError,
   assertFilingReviewReceiptExpectation,
-  buildFilingDraftProjection,
   buildFilingReviewReceipt,
-  evaluateDraftQualityGate,
-  evaluateFilingGateSignals,
-  evaluateFilingReviewGates,
-  filingDraftDigest,
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
   filingReviewReceiptRef,
   parseFilingReviewReceiptJson,
-  readFilingRevisionLedger,
-  reconcileFilingDraftQuality,
   renderFilingReviewReport,
-  resolveFilingReviewReadiness,
   validateFilingReviewReceipt,
 } from './filing-review/index.ts'
 export type {
-  FilingDraftFigureAnalysis,
-  FilingDraftNumeral,
   FilingDraftProjection,
-  FilingDraftProjectionInput,
-  FilingReviewGate,
-  FilingReviewGateMeta,
-  FilingReviewGateStatus,
-  FilingReviewGateVerdict,
-  FilingReviewReadiness,
   FilingReviewReceipt,
-  FilingReviewReceiptBuildInput,
-  FilingReviewReceiptErrorCode,
-  FilingReviewReceiptExpectation,
   FilingReviewReport,
-  FilingReviewRevisionLedger,
   FilingReviewReceiptVerifier,
-  FilingReviewSeverity,
   FilingReviewVerificationRequest,
 } from './filing-review/index.ts'
 

@@ -59,7 +59,6 @@ export {
   builtinPatentManifests,
   OA_RESPONSE_DRAFT_BUDGET,
   patentDisclosureManifest,
-  patentFilingReviewManifest,
   patentInfringementManifest,
   patentInventivenessManifest,
   patentInvalidationManifest,

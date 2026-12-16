@@ -181,21 +181,19 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       'figure_evidence_rejected',
     )
   }
+  const warnings = issues.map(issue => `附图证据：${issue.check}：${issue.message}`)
+  if (bound.binding === undefined) return { summary, warnings }
   return {
     summary,
-    warnings: issues.map(issue => `附图证据：${issue.check}：${issue.message}`),
-    ...(bound.binding === undefined
-      ? {}
-      : {
-        binding: {
-          acceptanceRef,
-          artifactRef: read.artifactRef,
-          artifact: read.artifact,
-          recordDigest: read.record.recordDigest,
-          ...bound.binding,
-          ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
-        },
-      }),
+    warnings,
+    binding: {
+      acceptanceRef,
+      artifactRef: read.artifactRef,
+      artifact: read.artifact,
+      recordDigest: read.record.recordDigest,
+      ...bound.binding,
+      ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
+    },
   }
 }
 

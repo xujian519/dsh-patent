@@ -20,10 +20,27 @@ import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
 import type { FigureCaptionGate, FigureEvidenceGate, FilingPreflightGate } from './types.ts'
 
 // Public library API: the engine runner, the tool factories, and the asset resolvers.
-export * from './filing/assets.ts'
+export {
+  SPEC_FILENAME,
+  TEMPLATE_FILENAME,
+  defaultSpecPath,
+  defaultTemplatePath,
+  getAssetRoot,
+  getEngineDir,
+  resolveAssetRoot,
+  unpackedFsPath,
+} from './filing/assets.ts'
 export * from './filing/content.ts'
-export * from './filing/content-hygiene.ts'
-export * from './filing/engine.ts'
+export {
+  DEFAULT_ENGINE_TIMEOUT_MS,
+  DEFAULT_OUTPUT_DIR,
+  assertSafeOutputName,
+  buildFiling,
+  fileFingerprint,
+  resolveOutputDir,
+  verifyFiling,
+} from './filing/engine.ts'
+export type * from './filing/engine.ts'
 export { evaluateFigureEvidence } from './filing/figure-evidence.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
@@ -32,7 +49,7 @@ export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-pat
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
-export { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from './types.ts'
+export { PatentFilingError } from './types.ts'
 export type * from './types.ts'
 
 /** Cordis plugin name. */

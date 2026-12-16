@@ -11,7 +11,6 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {
-  FilingReviewReport,
   PlanSelection,
   StageExecutor,
   WorkflowContext,
@@ -138,26 +137,6 @@ export function appendWorkflowRunEvents(
       ...(runId !== undefined ? { runId } : {}),
     })
   }
-}
-
-/**
- * Append one filing-review receipt to an agent session as an ignorable record.
- * @param agent - session-owning agent; when absent nothing is logged.
- * @param report - verified receipt report with its content-addressed ref.
- * @param runId - caller-supplied run identity, when any.
- */
-export function appendFilingReviewEvent(
-  agent: PatentAgent | undefined,
-  report: FilingReviewReport,
-  runId?: string,
-): void {
-  if (agent === undefined) return
-  agent.session.append('patent/filing-review', {
-    manifestId: report.receipt.manifestId,
-    ...(runId !== undefined ? { runId } : {}),
-    receiptRef: report.receiptRef,
-    receipt: report.receipt,
-  }, { ignorable: true })
 }
 
 /**

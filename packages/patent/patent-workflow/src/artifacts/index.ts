@@ -8,7 +8,7 @@
  */
 
 /** Version of the artifact subpath API; bump when its exported names or semantics change. */
-export const ARTIFACT_API_VERSION = 5
+export const ARTIFACT_API_VERSION = 6
 
 export {
   ARTIFACT_NAMES,
@@ -38,7 +38,7 @@ export {
   createArtifactCollector,
 } from './collect.ts'
 export { createAcceptanceArtifactReader } from './acceptance-reader.ts'
-export { createFilingReviewReceiptVerifier, verifyFilingReviewReceipt } from './filing-review.ts'
+export { appendFilingReviewEvent, createFilingReviewReceiptVerifier, verifyFilingReviewReceipt } from './filing-review.ts'
 export {
   createApprovalReceiptVerifier,
   putApprovalReceipt,

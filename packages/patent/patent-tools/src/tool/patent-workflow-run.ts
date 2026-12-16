@@ -72,11 +72,11 @@ import {
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
-  appendFilingReviewEvent,
   appendWorkflowRunEvents,
   builtinPatentManifests,
   type PatentAgent,
 } from '@deepseek-ai/dsh-patent-workflow'
+import { appendFilingReviewEvent } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { withLiveApprovalGate, type ApprovalFace } from './internal/approval-gate.ts'
 import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
@@ -1249,7 +1249,11 @@ async function persistFilingReviewReceipt(
     const stored = await artifactStore(run.cwd, run.deps.workRoot, run.deps.allowCasePath === true)
       .putContentAddressed(persistTarget.caseDir, 'filing_review', canonicalJson(receipt))
     if (stored.ref !== expectedRef) {
-      throw new Error(`内容寻址存储返回引用 ${stored.ref}，与 receipt 内容摘要 ${expectedRef} 不一致`)
+      throw new PatentToolError(
+        'tool_execution_failed',
+        `内容寻址存储返回引用 ${stored.ref}，与 receipt 内容摘要 ${expectedRef} 不一致`,
+        { tool: 'patent_workflow_run' },
+      )
     }
     return { receiptRef: stored.ref, receipt }
   } catch (error) {
@@ -1672,18 +1676,19 @@ function buildRunContext(
   const abstract = filing === undefined ? input.abstract : filing.texts.abstract
   const patentType = filing === undefined ? input.patentType : filing.draft.patentType
   const hasDrawings = filing === undefined ? input.hasDrawings : filing.draft.figureFiles.length > 0
-  const figureAnalysis = filing === undefined
-    ? (input.figureAnalysis === undefined ? undefined : parseFigureAnalysis(input.figureAnalysis))
-    : filing.figureAnalysis
+  let figureAnalysis: ParsedFigureAnalysis[] | undefined
+  if (filing !== undefined) figureAnalysis = filing.figureAnalysis
+  else if (input.figureAnalysis !== undefined) figureAnalysis = parseFigureAnalysis(input.figureAnalysis)
   const figureFiles = filing === undefined ? input.figureFiles : [...filing.draft.figureFiles]
-  const drawingCount = filing === undefined
-    ? (input.drawingCount === undefined ? undefined : positiveInteger(input.drawingCount, 'drawingCount'))
-    : filing.draft.figureFiles.length
-  const abstractFigureNumber = filing === undefined
-    ? (input.abstractFigureNumber === undefined
-      ? undefined
-      : positiveInteger(input.abstractFigureNumber, 'abstractFigureNumber'))
-    : filing.draft.abstractFigure === undefined ? undefined : Number(filing.draft.abstractFigure)
+  let drawingCount: number | undefined
+  if (filing !== undefined) drawingCount = filing.draft.figureFiles.length
+  else if (input.drawingCount !== undefined) drawingCount = positiveInteger(input.drawingCount, 'drawingCount')
+  let abstractFigureNumber: number | undefined
+  if (filing !== undefined) {
+    if (filing.draft.abstractFigure !== undefined) abstractFigureNumber = Number(filing.draft.abstractFigure)
+  } else if (input.abstractFigureNumber !== undefined) {
+    abstractFigureNumber = positiveInteger(input.abstractFigureNumber, 'abstractFigureNumber')
+  }
   const ctx = buildWorkflowRunContext({
     ...(input.caseId !== undefined ? { caseId: input.caseId } : {}),
     input: input.input,

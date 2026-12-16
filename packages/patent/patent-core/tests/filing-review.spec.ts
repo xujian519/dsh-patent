@@ -21,7 +21,7 @@ import {
   resolveFilingReviewReadiness,
   validateFilingReviewReceipt,
   type FilingReviewReceipt,
-} from '../src/index.ts'
+} from '../src/filing-review/index.ts'
 import { DraftQualityLedgerHandler } from '../src/atoms/handlers/builtin/draft-quality-ledger.ts'
 import type { SpecDraft } from '../src/draft/index.ts'
 

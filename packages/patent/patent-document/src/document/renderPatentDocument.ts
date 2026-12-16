@@ -176,7 +176,7 @@ async function loadSpecFigureSources(
     try {
       const path = resolve(cwd, file)
       const mime = SPEC_FIGURE_MIME[extname(path).toLowerCase()]
-      if (mime === undefined) throw new Error('不支持的附图格式')
+      if (mime === undefined) throw new DocumentRenderError('不支持的附图格式')
       const bytes = await readFile(path)
       sources.push(`data:${mime};base64,${bytes.toString('base64')}`)
     } catch (error) {

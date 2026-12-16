@@ -25,13 +25,13 @@ import {
   contentFromDraft,
   defaultSpecPath,
   defaultTemplatePath,
-  filingOutputStem,
   filingTextsFromDraft,
   verifyFiling,
   renderBuildResult,
 } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions } from '@deepseek-ai/dsh-patent-filing'
 import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
+import { filingOutputStem } from '../src/filing/engine.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 
 const SIGNAL = new AbortController().signal

@@ -46,7 +46,7 @@ const FILING_QUALITY_GATES: readonly FilingReviewGate[] = [
 function toVerdict(gate: FilingReviewGateVerdict, index: number): DraftQualityVerdict {
   const key = FILING_QUALITY_KEYS[index]
   /* v8 ignore next -- 两数组同长且按固定门顺序映射 */
-  if (key === undefined) throw new Error('filing quality key missing')
+  if (key === undefined) throw /* plain-error: 固定七门表与质量键表在构造上等长，此守卫只满足索引检查 */ new Error('filing quality key missing')
   const meta = FILING_REVIEW_GATE_META[gate.gate]
   return {
     key,

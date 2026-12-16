@@ -29,36 +29,54 @@ import { dataList, isDataRecord, jsonPreview, listOrEmpty, recordText, textOrEmp
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
 import {
   DOMAIN_GRAPHS,
+  FILING_DRAFT_PROJECTION_VERSION,
+  FILING_REVIEW_MANIFEST_ID,
+  FILING_REVIEW_REPORT_SCHEMA,
   InMemoryCheckpointStore,
   JsonFileCheckpointStore,
+  SPEC_DRAFT_SCHEMA,
   StageHandlerRegistry,
-  grantApproval,
+  buildFilingReviewReceipt,
+  canonicalJson,
+  compilePlan,
+  coverageForProgram,
+  derivePlanSignal,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  filingReviewReceiptRef,
   globalAtomRegistry,
   globalStageHandlerRegistry,
+  grantApproval,
   parseDateFlexible,
+  renderFilingReviewReport,
+  resolvePlanProgram,
   runGraphWithCheckpoints,
+  validateSpecDraft,
   validateWorkflowManifest,
   type CheckpointStore,
+  type CompiledPlan,
   type DomainGraphName,
+  type FilingDraftProjection,
+  type FilingReviewReport,
   type GraphCheckpoint,
   type GraphState,
+  type PipelineState,
+  type PlanSelection,
   type RuleEvaluator,
+  type SpecDraft,
   type StageProvider,
   type WorkflowContext,
   type WorkflowManifest,
   type WorkflowRunResult,
-  compilePlan,
-  coverageForProgram,
-  derivePlanSignal,
-  resolvePlanProgram,
-  type CompiledPlan,
-  type PlanSelection,
 } from '@deepseek-ai/dsh-patent-core'
+import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   appendWorkflowRunEvents,
   builtinPatentManifests,
   type PatentAgent,
 } from '@deepseek-ai/dsh-patent-workflow'
+import { appendFilingReviewEvent } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { withLiveApprovalGate, type ApprovalFace } from './internal/approval-gate.ts'
 import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
@@ -146,6 +164,12 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   figureAnalysis?: JsonValue[] | string
   /** Drawing file paths; the figure-analysis stage calls `analyze_patent_figure` for each. */
   figureFiles?: string[]
+  /** Controlled draft for `patent_filing_review_v1`; its text and metadata are audited directly. */
+  draft?: SpecDraft
+  /** Figure numeral table entries (`{ numeral }`), or their JSON text, for the filing review. */
+  numeralTable?: JsonValue[] | string
+  /** Content-addressed figure evidence refs audited by the filing review (e.g. `figure_acceptance@…`). */
+  figureEvidenceRefs?: string[]
   /** Application filing date; the time-baseline stage uses it for the prior-art cutoff. */
   filingDate?: string
   /** Earliest priority date; the earlier of it and filingDate becomes the prior-art cutoff. */
@@ -274,6 +298,10 @@ export type PatentWorkflowRunOutput = {
   planId?: string
   /** One-line plan summary rendered next to the run summary. */
   planNote?: string
+  /** Whether the filing-review manifest evaluated the draft and produced a receipt. */
+  evaluated?: boolean
+  /** Content-addressed filing-review receipt report (`patent_filing_review_v1` only). */
+  filingReview?: FilingReviewReport
 }
 
 /** Tool dependencies: model port + search (inherited) plus cwd and handlers. */
@@ -348,7 +376,7 @@ export type WorkflowRunJobRegistry = Pick<JobRegistry, 'start' | 'list'>
 
 const DESCRIPTION = [
   'Automatically execute a declarative patent workflow (atom stages) or a domain graph.',
-  'Manifest path: 8 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report).',
+  'Manifest path: 9 built-in manifests — patent_disclosure_v1 (PFE extraction → prior-art search → per-feature novelty → claim strategy → deterministic claims → specification and form checks → examiner review with per-category rewinds → legal gaps → approval gate), patent_novelty_v1, patent_inventiveness_v1 (three-step method), patent_patentability_v1, patent_oa_response_v1 (office-action parsing → claim chart → response plan → draft → tighten to the length budget → slop gate → adversarial review → response check → approval), patent_invalidation_v1 (invalidation grounds → claim chart → novelty + inventiveness), patent_reexamination_v1 (rejection grounds → claim chart → novelty + inventiveness), patent_infringement_v1 (claim chart → all-elements/equivalence check → report), patent_filing_review_v1 (fixed 8-stage filing preflight: spec check → figure consistency → enablement → claim breadth → draft review → revision ledger → filing legal gaps → quality ledger; no rewinds; produces a content-addressed filing_review receipt).',
   'Graph path (graph=novelty|inventiveness|enablement|citation-check): runs a full domain graph (LLM nodes + patent search + deterministic rule gate) in one call; citation-check is a deterministic pure-function graph that verifies every `D<id>`/patent-number citation in the conclusion (inventiveness_conclusion/novelty_report/text) appears in priorArt (pass the entries as an array).',
   'Provide the material as the input argument; pass the claims text separately as claims when it should not be mixed into that material.',
   'For the specification stages, pass title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber; a utility model without drawings fails the form check, an unfinished draft (placeholder sections) fails spec-check, and omitted items appear in spec_not_assessed.',
@@ -357,6 +385,7 @@ const DESCRIPTION = [
   'Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
   'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId; with approveStageGates on, a graph approval gate asks the approval service in a foreground call and approveCheckpointId is refused, because the decision cannot be self-declared there either. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port.',
   'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
+  'For patent_filing_review_v1 pass caseId and draft (SpecDraft); pass figureAnalysis, numeralTable and figureEvidenceRefs for structural audit inputs. The manifest runs the eight gates without rewinding, writes a content-addressed filing_review receipt under <caseDir>/artifacts/, and reports evaluated, filingReview, per-gate verdicts, failed/unassessed counts, degradedSteps, revision ledger state and readiness. review quality failures do not replace the receipt; a later draft requires a new run and digest.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
 /** Rule-gate status from the structured `rule_gate` state entry. */
@@ -415,6 +444,7 @@ export function renderWorkflowRun(value: PatentWorkflowRunOutput): string {
       completed: value.completed,
     },
     stageLines: renderWorkflowStageLines({ stages: listOrEmpty(value.stages) }),
+    ...(value.filingReview === undefined ? {} : { filingReviewLines: renderFilingReviewReport(value.filingReview) }),
     ...(value.artifactsResolved !== undefined
       ? {
         artifactNote: artifactReceiptNote({
@@ -577,6 +607,31 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       figureFiles: { type: 'array', items: { type: 'string' }, description: 'Drawing file paths (optional): the figure-analysis stage runs analyze_patent_figure on each; empty means no drawings and the stage skips explicitly.' },
       drawingCount: { type: 'integer', description: 'Declared drawing count; compared with the drawing-description entries.' },
       abstractFigureNumber: { type: 'integer', description: 'Abstract figure number from the request form; checked against the existing figure numbers.' },
+      draft: {
+        ...SPEC_DRAFT_SCHEMA,
+        description: 'Controlled SpecDraft for patent_filing_review_v1. Text, title, patentType, figureFiles count and abstractFigure are derived from the draft and audited directly; do not also pass claims/title/abstract/patentType/hasDrawings/figureFiles/drawingCount/abstractFigureNumber.',
+      },
+      numeralTable: {
+        oneOf: [
+          {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                numeral: { type: 'string', required: true, description: 'Registered figure reference number.' },
+              },
+            },
+          },
+          { type: 'string' },
+        ],
+        description: 'Figure numeral table entries `{ numeral }` for patent_filing_review_v1, or their JSON text. Missing entries leave figure checks unassessed.',
+      },
+      figureEvidenceRefs: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Content-addressed figure evidence refs audited by patent_filing_review_v1 (e.g. `figure_acceptance@<64 hex>`); included in the versioned draft digest.',
+      },
       filingDate: { type: 'string', description: 'Application filing date (e.g. 2024-06-01 or 2024年6月1日). The time-baseline stage uses it for the prior-art cutoff; without it or priorityDate that stage degrades.' },
       priorityDate: { type: 'string', description: 'Earliest priority date. The earlier of it and filingDate becomes the prior-art cutoff.' },
       chartTargets: {
@@ -654,64 +709,17 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
           plan: { type: 'json' },
           planId: { type: 'string' },
           planNote: { type: 'string' },
+          evaluated: { type: 'boolean' },
+          filingReview: FILING_REVIEW_REPORT_SCHEMA,
         },
       },
       render: (_args, value) => [{ type: 'text', text: renderWorkflowRun(value) }],
     },
     async execute(input, exec) {
       const cwd = await callCwd(deps, exec)
-      if (input.resumePaused === true) {
-        if (input.graph !== undefined) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: resumePaused 仅支持 manifest 路径；graph 路径用 resumeCheckpointId 续跑。去掉 resumePaused 或改用 manifest 路径。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-        if (input.caseId === undefined) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: resumePaused 需要 caseId 才能定位已保存的中断记录；补上 caseId 或去掉 resumePaused。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-        if (input.approveStageIds !== undefined && input.approveStageIds.length > 0) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: resumePaused 与 approveStageIds 不能同时使用；resumePaused 让门重新询问，approveStageIds 直接放行，两者语义相反。只保留一项。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-        if (input.artifacts !== undefined && input.artifacts.length > 0) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: resumePaused 与 artifacts 不能同时使用；续跑会从恢复点补采阶段产出，显式注入会与补采争同一批 state 键。去掉其中一项后重试。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-      }
+      assertResumePausedInput(input)
       if (input.graph !== undefined) {
-        if (deps.approveStageGates === true && input.approveCheckpointId !== undefined) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: 本部署的审批门直接询问 approval 服务（approveStageGates），approveCheckpointId 不再作为放行依据；去掉该参数后重跑，让审批门自行取用户决策。关闭 approveStageGates 才接受该参数。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-        if (input.artifacts !== undefined && input.artifacts.length > 0) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: artifacts 仅支持 manifest 路径；graph 路径没有 manifest 阶段与制品 state 键。去掉 artifacts 或改用 manifest 路径。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-        if (input.run_in_background === true) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: run_in_background 仅支持 manifest 路径，graph 路径只有前台执行一种方式；需要后台化时改用 manifest 路径。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
+        assertGraphRunInput(input, deps)
         return executeGraphRun(input, deps, cwd, exec)
       }
 
@@ -739,6 +747,9 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         }
       }
 
+      assertManifestInput(manifest, input)
+      const filing = manifest.id === FILING_REVIEW_MANIFEST_ID ? prepareFilingInputs(input) : undefined
+
       if (deps.approveStageGates === true
         && input.approveStageIds !== undefined
         && input.approveStageIds.length > 0) {
@@ -751,46 +762,18 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         )
       }
       const provider = buildManifestProvider(deps, exec, manifestId, input.caseId)
-      const artifactInputs = input.artifacts ?? []
-      let resolvedArtifacts: ResolvedWorkflowArtifacts | undefined
-      if (artifactInputs.length > 0) {
-        if (input.caseId === undefined) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: artifacts 需要 caseId 才能定位案件级制品目录 <caseDir>/artifacts/；补上 caseId 或去掉 artifacts。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-        const artifactCaseDir = resolveCaseDir(
-          input.caseId,
-          cwd,
-          deps.workRoot,
-          deps.allowCasePath === true,
-        )
-        resolvedArtifacts = await resolveWorkflowArtifactInputs(artifactCaseDir, artifactInputs, {
-          claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
-          store: artifactStore(cwd, deps.workRoot, deps.allowCasePath === true),
-        })
-        if (manifest.caseType === 'oa_response'
-          && resolvedArtifacts.resolved.some(artifact => artifact.name === 'oa_previous_claims')
-          && (input.claims === undefined || input.claims.trim().length === 0)) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            'patent_workflow_run: 答复轮注入 oa_previous_claims 时必须同时传本轮 claims；否则该制品会同时填 previous_claims 与 claims，形成自身与自身的 diff。补上 claims，或去掉 oa_previous_claims。',
-            { tool: 'patent_workflow_run' },
-          )
-        }
-      }
+      const resolvedArtifacts = await resolveManifestArtifacts(input, manifest, deps, cwd)
       // Input parsing happens here, not inside the run: malformed arguments must
       // fail the call, never register a job that then reports its own failure.
       const runInput: ManifestRunInput = {
         manifest,
         deps,
         provider,
-        ctx: buildRunContext(input, resolvedArtifacts, deps.searchCoverage),
+        ctx: buildRunContext(input, resolvedArtifacts, deps.searchCoverage, filing),
         input,
         cwd,
         callId: exec.callId,
+        ...(filing !== undefined ? { filing } : {}),
         ...(resolvedArtifacts !== undefined ? { artifacts: resolvedArtifacts } : {}),
         ...(exec.agent !== undefined ? { agent: exec.agent } : {}),
       }
@@ -810,6 +793,135 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
   })
 }
 
+/** 拒绝与 resumePaused 语义冲突的参数组合。 */
+function assertResumePausedInput(input: PatentWorkflowRunInput): void {
+  if (input.resumePaused !== true) return
+  if (input.graph !== undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: resumePaused 仅支持 manifest 路径；graph 路径用 resumeCheckpointId 续跑。去掉 resumePaused 或改用 manifest 路径。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.caseId === undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: resumePaused 需要 caseId 才能定位已保存的中断记录；补上 caseId 或去掉 resumePaused。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.approveStageIds !== undefined && input.approveStageIds.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: resumePaused 与 approveStageIds 不能同时使用；resumePaused 让门重新询问，approveStageIds 直接放行，两者语义相反。只保留一项。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.artifacts !== undefined && input.artifacts.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: resumePaused 与 artifacts 不能同时使用；续跑会从恢复点补采阶段产出，显式注入会与补采争同一批 state 键。去掉其中一项后重试。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+}
+
+/** 拒绝 graph 路径不支持的 manifest 参数与审批开关组合。 */
+function assertGraphRunInput(input: PatentWorkflowRunInput, deps: PatentWorkflowRunDeps): void {
+  if (input.draft !== undefined || input.numeralTable !== undefined || input.figureEvidenceRefs !== undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: draft / numeralTable / figureEvidenceRefs 仅支持 patent_filing_review_v1 manifest；graph 路径不能使用。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (deps.approveStageGates === true && input.approveCheckpointId !== undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: 本部署的审批门直接询问 approval 服务（approveStageGates），approveCheckpointId 不再作为放行依据；去掉该参数后重跑，让审批门自行取用户决策。关闭 approveStageGates 才接受该参数。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.artifacts !== undefined && input.artifacts.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: artifacts 仅支持 manifest 路径；graph 路径没有 manifest 阶段与制品 state 键。去掉 artifacts 或改用 manifest 路径。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.run_in_background === true) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: run_in_background 仅支持 manifest 路径，graph 路径只有前台执行一种方式；需要后台化时改用 manifest 路径。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+}
+
+/** 拒绝 filing 专用字段与 manifest 错配或向 filing manifest 传入续跑参数。 */
+function assertManifestInput(manifest: WorkflowManifest, input: PatentWorkflowRunInput): void {
+  if (manifest.id === FILING_REVIEW_MANIFEST_ID) {
+    if (input.caseId === undefined) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        'patent_workflow_run: patent_filing_review_v1 需要 caseId：审核 receipt 写入 <caseDir>/artifacts/，供成文按内容寻址引用重读。',
+        { tool: 'patent_workflow_run' },
+      )
+    }
+    if (input.resumePaused === true || (input.approveStageIds !== undefined && input.approveStageIds.length > 0)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        'patent_workflow_run: patent_filing_review_v1 不做回退改写或续跑；修改草案后请用新 run 与新 draftDigest 重跑，不要带 resumePaused / approveStageIds。',
+        { tool: 'patent_workflow_run' },
+      )
+    }
+  } else if (input.draft !== undefined || input.numeralTable !== undefined || input.figureEvidenceRefs !== undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: draft / numeralTable / figureEvidenceRefs 仅支持 patent_filing_review_v1 manifest；其他 manifest 请使用对应的 claims/title/abstract/figureAnalysis 参数。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+}
+
+/** 解析 manifest 路径的显式制品输入并校验答复轮权项覆盖约束。 */
+async function resolveManifestArtifacts(
+  input: PatentWorkflowRunInput,
+  manifest: WorkflowManifest,
+  deps: PatentWorkflowRunDeps,
+  cwd: string,
+): Promise<ResolvedWorkflowArtifacts | undefined> {
+  const artifactInputs = input.artifacts ?? []
+  if (artifactInputs.length === 0) return undefined
+  if (input.caseId === undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: artifacts 需要 caseId 才能定位案件级制品目录 <caseDir>/artifacts/；补上 caseId 或去掉 artifacts。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  const artifactCaseDir = resolveCaseDir(
+    input.caseId,
+    cwd,
+    deps.workRoot,
+    deps.allowCasePath === true,
+  )
+  const resolvedArtifacts = await resolveWorkflowArtifactInputs(artifactCaseDir, artifactInputs, {
+    claimsProvided: input.claims !== undefined && input.claims.trim().length > 0,
+    store: artifactStore(cwd, deps.workRoot, deps.allowCasePath === true),
+  })
+  if (manifest.caseType === 'oa_response'
+    && resolvedArtifacts.resolved.some(artifact => artifact.name === 'oa_previous_claims')
+    && (input.claims === undefined || input.claims.trim().length === 0)) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: 答复轮注入 oa_previous_claims 时必须同时传本轮 claims；否则该制品会同时填 previous_claims 与 claims，形成自身与自身的 diff。补上 claims，或去掉 oa_previous_claims。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  return resolvedArtifacts
+}
+
 /** 一次 manifest 运行的全部输入；前台调用与后台 job 走同一条执行路径。 */
 interface ManifestRunInput {
   /** The manifest to run. */
@@ -822,6 +934,8 @@ interface ManifestRunInput {
   ctx: WorkflowContext
   /** The tool call arguments. */
   input: PatentWorkflowRunInput
+  /** Prepared filing-review draft inputs and digest projection (`patent_filing_review_v1` only). */
+  filing?: PreparedFilingInputs
   /** Resolved previous-round artifacts injected into the run context, when supplied. */
   artifacts?: ResolvedWorkflowArtifacts
   /** Working directory the run paths resolve against. */
@@ -1027,7 +1141,9 @@ async function runManifest(
     if (plan.selection.applied) workflowCtx.plan_selection = plan.selection
   }
   const effectiveManifest = plan?.selection.applied === true ? plan.manifest : manifest
+  let finalState: Readonly<PipelineState> = {}
   const { result, persistTarget, resume } = await runWorkflowWithPersist(effectiveManifest, workflowCtx, executor, {
+    onComplete: ({ state }) => { finalState = state },
     handlers: runHandlerRegistry(run, signal),
     atoms: globalAtomRegistry,
     provider,
@@ -1070,6 +1186,8 @@ async function runManifest(
   // The service records the run's events on its own path; the library path has
   // no session side effect, so the tool appends them there.
   if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, persistTarget?.runId)
+  const filingReview = await persistFilingReviewReceipt(run, result, finalState, persistTarget)
+  if (filingReview !== undefined) appendFilingReviewEvent(run.agent, filingReview, persistTarget?.runId)
 
   return {
     ok: true,
@@ -1100,6 +1218,50 @@ async function runManifest(
         planNote: renderPlanNote(plan),
       }
       : {}),
+    ...(filingReview === undefined ? {} : { evaluated: filingReview.receipt.evaluated, filingReview }),
+  }
+}
+
+/** 构建、内容寻址写入并返回申请文件审核 receipt；非 filing manifest 返回 undefined。 */
+async function persistFilingReviewReceipt(
+  run: ManifestRunInput,
+  result: WorkflowRunResult,
+  finalState: Readonly<PipelineState>,
+  persistTarget: Awaited<ReturnType<typeof runWorkflowWithPersist>>['persistTarget'],
+): Promise<FilingReviewReport | undefined> {
+  if (run.manifest.id !== FILING_REVIEW_MANIFEST_ID) return undefined
+  if (result.interrupted !== undefined) return undefined
+  /* v8 ignore next 4 -- execute 已要求 filing manifest 提供 caseId 与 draft，persistTarget 因 caseId 必然存在 */
+  if (run.filing === undefined || run.input.caseId === undefined || persistTarget === undefined) {
+    throw new PatentToolError('invalid_tool_input', 'patent_workflow_run: patent_filing_review_v1 需要 caseId 与 draft 才能生成 receipt', { tool: 'patent_workflow_run' })
+  }
+  const receipt = buildFilingReviewReceipt({
+    caseId: run.input.caseId,
+    runId: persistTarget.runId,
+    draftDigest: filingDraftProjectionDigest(run.filing.projection),
+    projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+    completed: result.completed,
+    degradedSteps: result.degradedSteps,
+    state: finalState,
+  })
+  const expectedRef = filingReviewReceiptRef(receipt)
+  try {
+    const stored = await artifactStore(run.cwd, run.deps.workRoot, run.deps.allowCasePath === true)
+      .putContentAddressed(persistTarget.caseDir, 'filing_review', canonicalJson(receipt))
+    if (stored.ref !== expectedRef) {
+      throw new PatentToolError(
+        'tool_execution_failed',
+        `内容寻址存储返回引用 ${stored.ref}，与 receipt 内容摘要 ${expectedRef} 不一致`,
+        { tool: 'patent_workflow_run' },
+      )
+    }
+    return { receiptRef: stored.ref, receipt }
+  } catch (error) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `patent_workflow_run: 申请文件审核 receipt ${expectedRef} 写入失败：${errorMessage(error)}`,
+      { tool: 'patent_workflow_run' },
+    )
   }
 }
 
@@ -1323,7 +1485,9 @@ function isEmptyPriorInvalidationDecision(value: PriorInvalidationDecisionInput 
  * @param raw - the figure-analysis array or its JSON text.
  * @returns the validated entries.
  */
-function parseFigureAnalysis(raw: JsonValue[] | string): unknown[] {
+type ParsedFigureAnalysis = { usable: boolean; components: { refNumber: string }[]; figureNumber?: number }
+
+function parseFigureAnalysis(raw: JsonValue[] | string): ParsedFigureAnalysis[] {
   const entries = typeof raw === 'string' ? parseJsonArray(raw, 'figureAnalysis', '附图分析条目') : raw
   return entries.map((entry, index) => {
     const field = `figureAnalysis[${index}]`
@@ -1334,7 +1498,8 @@ function parseFigureAnalysis(raw: JsonValue[] | string): unknown[] {
     if (typeof record['usable'] !== 'boolean') {
       throw new PatentToolError('invalid_tool_input', `${field}.usable 必须是布尔值`, { tool: 'patent_workflow_run' })
     }
-    if (record['figureNumber'] !== undefined && !isPositiveInteger(record['figureNumber'])) {
+    const figureNumber = record['figureNumber']
+    if (figureNumber !== undefined && !isPositiveInteger(figureNumber)) {
       throw new PatentToolError('invalid_tool_input', `${field}.figureNumber 必须是正整数`, { tool: 'patent_workflow_run' })
     }
     if (!Array.isArray(record['components'])) {
@@ -1354,7 +1519,7 @@ function parseFigureAnalysis(raw: JsonValue[] | string): unknown[] {
     return {
       usable: record['usable'],
       components,
-      ...(record['figureNumber'] !== undefined ? { figureNumber: record['figureNumber'] } : {}),
+      ...(figureNumber === undefined ? {} : { figureNumber: figureNumber as number }),
     }
   })
 }
@@ -1404,11 +1569,97 @@ function positiveInteger(value: number, field: string): number {
   return value
 }
 
+/** 解析附图标记表条目（结构化或 JSON 文本）。 */
+function parseNumeralTable(raw: JsonValue[] | string): { numeral: string }[] {
+  const entries = typeof raw === 'string' ? parseJsonArray(raw, 'numeralTable', '附图标记表条目') : raw
+  return entries.map((entry, index) => {
+    const field = `numeralTable[${index}]`
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new PatentToolError('invalid_tool_input', `${field} 必须是对象`, { tool: 'patent_workflow_run' })
+    }
+    const numeral = (entry as Record<string, unknown>)['numeral']
+    if (typeof numeral !== 'string' || numeral.trim() === '') {
+      throw new PatentToolError('invalid_tool_input', `${field}.numeral 必须是非空字符串`, { tool: 'patent_workflow_run' })
+    }
+    return { numeral: numeral.trim() }
+  })
+}
+
+/** 图证据引用必须是 `<name>@<64 位小写十六进制摘要>` 的内容寻址引用。 */
+const FIGURE_EVIDENCE_REF_PATTERN = /^[a-z][a-z0-9_]*@[0-9a-f]{64}$/
+
+/** 校验图证据引用列表：拒绝空项与非内容寻址格式；去重、排序由投影负责。 */
+function parseFigureEvidenceRefs(raw: string[]): string[] {
+  return raw.map((ref, index) => {
+    if (typeof ref !== 'string' || ref.trim() === '') {
+      throw new PatentToolError('invalid_tool_input', `figureEvidenceRefs[${index}] 必须是非空字符串`, { tool: 'patent_workflow_run' })
+    }
+    const trimmed = ref.trim()
+    if (!FIGURE_EVIDENCE_REF_PATTERN.test(trimmed)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `figureEvidenceRefs[${index}] 必须是 <name>@<64 位小写十六进制摘要> 的内容寻址引用`,
+        { tool: 'patent_workflow_run' },
+      )
+    }
+    return trimmed
+  })
+}
+
+/** 申请文件提交前审核在工具边界准备好的草案与结构化输入。 */
+type PreparedFilingInputs = {
+  draft: SpecDraft
+  texts: { text: string; claims: string; abstract: string }
+  figureAnalysis?: ParsedFigureAnalysis[]
+  numeralTable?: { numeral: string }[]
+  figureEvidenceRefs?: string[]
+  projection: FilingDraftProjection
+}
+
+/** 解析并校验 filing review 的 draft 与结构输入，构建与 receipt 同源的投影。 */
+function prepareFilingInputs(input: PatentWorkflowRunInput): PreparedFilingInputs {
+  if (input.draft === undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: patent_filing_review_v1 需要 draft 受控草案（SpecDraft）；不能只传文本参数。',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  const conflicts = (['claims', 'title', 'abstract', 'patentType', 'hasDrawings', 'figureFiles', 'drawingCount', 'abstractFigureNumber'] as const)
+    .filter(key => input[key] !== undefined)
+  if (conflicts.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `patent_workflow_run: patent_filing_review_v1 的 draft 与 ${conflicts.join('、')} 不能同时提供；文本、附图数量、摘要附图号与专利类型以 draft 为准，去掉冲突参数。`,
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  const draft = validateSpecDraft(input.draft)
+  const texts = filingTextsFromDraft(draft)
+  const figureAnalysis = input.figureAnalysis === undefined ? undefined : parseFigureAnalysis(input.figureAnalysis)
+  const numeralTable = input.numeralTable === undefined ? undefined : parseNumeralTable(input.numeralTable)
+  const figureEvidenceRefs = input.figureEvidenceRefs === undefined ? undefined : parseFigureEvidenceRefs(input.figureEvidenceRefs)
+  const projection = filingDraftProjectionFromDraft(draft, texts, {
+    ...(figureAnalysis === undefined ? {} : { figureAnalysis }),
+    ...(numeralTable === undefined ? {} : { numeralTable }),
+    ...(figureEvidenceRefs === undefined ? {} : { figureEvidenceRefs }),
+  })
+  return {
+    draft,
+    texts,
+    ...(figureAnalysis === undefined ? {} : { figureAnalysis }),
+    ...(numeralTable === undefined ? {} : { numeralTable }),
+    ...(figureEvidenceRefs === undefined ? {} : { figureEvidenceRefs }),
+    projection,
+  }
+}
+
 /** 装配工作流上下文（manifest 与 graph 两条路径共用同一输入映射）。 */
 function buildRunContext(
   input: PatentWorkflowRunInput,
   artifacts?: ResolvedWorkflowArtifacts,
   searchCoverage?: SearchCoverageOptions,
+  filing?: PreparedFilingInputs,
 ): WorkflowContext {
   const filingDate = parseOptionalDate(input.filingDate, 'filingDate')
   const priorityDate = parseOptionalDate(input.priorityDate, 'priorityDate')
@@ -1420,22 +1671,41 @@ function buildRunContext(
   const chartTargets = input.chartTargets === undefined
     ? undefined
     : chartTargetsStateValue(input.chartTargets)
+  const title = filing === undefined ? input.title : filing.draft.meta.title
+  const claims = filing === undefined ? input.claims : filing.texts.claims
+  const abstract = filing === undefined ? input.abstract : filing.texts.abstract
+  const patentType = filing === undefined ? input.patentType : filing.draft.patentType
+  const hasDrawings = filing === undefined ? input.hasDrawings : filing.draft.figureFiles.length > 0
+  let figureAnalysis: ParsedFigureAnalysis[] | undefined
+  if (filing !== undefined) figureAnalysis = filing.figureAnalysis
+  else if (input.figureAnalysis !== undefined) figureAnalysis = parseFigureAnalysis(input.figureAnalysis)
+  const figureFiles = filing === undefined ? input.figureFiles : [...filing.draft.figureFiles]
+  let drawingCount: number | undefined
+  if (filing !== undefined) drawingCount = filing.draft.figureFiles.length
+  else if (input.drawingCount !== undefined) drawingCount = positiveInteger(input.drawingCount, 'drawingCount')
+  let abstractFigureNumber: number | undefined
+  if (filing !== undefined) {
+    if (filing.draft.abstractFigure !== undefined) abstractFigureNumber = Number(filing.draft.abstractFigure)
+  } else if (input.abstractFigureNumber !== undefined) {
+    abstractFigureNumber = positiveInteger(input.abstractFigureNumber, 'abstractFigureNumber')
+  }
   const ctx = buildWorkflowRunContext({
     ...(input.caseId !== undefined ? { caseId: input.caseId } : {}),
     input: input.input,
     ...(input.groundsText !== undefined ? { groundsText: input.groundsText } : {}),
-    ...(input.claims !== undefined ? { claims: input.claims } : {}),
-    ...(input.title !== undefined ? { title: input.title } : {}),
-    ...(input.abstract !== undefined ? { abstract: input.abstract } : {}),
+    ...(claims !== undefined ? { claims } : {}),
+    ...(filing === undefined ? {} : { claimsDraft: filing.texts.claims, specification: filing.texts.text }),
+    ...(title !== undefined ? { title } : {}),
+    ...(abstract !== undefined ? { abstract } : {}),
     ...(input.background !== undefined ? { background: input.background } : {}),
-    ...(input.patentType !== undefined ? { patentType: input.patentType } : {}),
-    ...(input.hasDrawings !== undefined ? { hasDrawings: input.hasDrawings } : {}),
-    ...(input.figureAnalysis !== undefined ? { figureAnalysis: parseFigureAnalysis(input.figureAnalysis) } : {}),
-    ...(input.figureFiles !== undefined ? { figureFiles: input.figureFiles } : {}),
-    ...(input.drawingCount !== undefined ? { drawingCount: positiveInteger(input.drawingCount, 'drawingCount') } : {}),
-    ...(input.abstractFigureNumber !== undefined
-      ? { abstractFigureNumber: positiveInteger(input.abstractFigureNumber, 'abstractFigureNumber') }
-      : {}),
+    ...(patentType !== undefined ? { patentType } : {}),
+    ...(hasDrawings !== undefined ? { hasDrawings } : {}),
+    ...(figureAnalysis !== undefined ? { figureAnalysis } : {}),
+    ...(filing?.numeralTable === undefined ? {} : { numeralTable: filing.numeralTable }),
+    ...(filing?.figureEvidenceRefs === undefined ? {} : { figureEvidenceRefs: filing.figureEvidenceRefs }),
+    ...(figureFiles !== undefined ? { figureFiles } : {}),
+    ...(drawingCount !== undefined ? { drawingCount } : {}),
+    ...(abstractFigureNumber !== undefined ? { abstractFigureNumber } : {}),
     ...(filingDate !== undefined ? { filingDate } : {}),
     ...(priorityDate !== undefined ? { priorityDate } : {}),
     ...(input.maxResults !== undefined ? { maxResults: input.maxResults } : {}),

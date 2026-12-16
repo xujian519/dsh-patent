@@ -243,6 +243,9 @@ function digestsMatch(receipt: ApprovalReceipt, expected: ApprovalExpectation): 
         && receipt.deliveredSvgSha256 === expected.deliveredSvgSha256
     case 'evidence-confirmation':
       return receipt.scope === 'evidence-confirmation' && receipt.evidenceDigest === expected.evidenceDigest
+    case 'filing-formal':
+      return receipt.scope === 'filing-formal'
+        && receipt.draftDigest === expected.draftDigest
   }
 }
 

@@ -4,7 +4,7 @@
 # 这里只登记顺序与案件类型的映射，不复制条文；法源本身由
 # authority-baseline.yaml 的 source id 引用。
 #
-# 六类案型是本案型的工作分类，覆盖 patent-workflow 的八个内置 manifest。
+# 六类案型是本案型的工作分类，覆盖 patent-workflow 的九个内置 manifest。
 # manifest 的 caseType 值见 packages/patent/patent-workflow/src/workflow/manifests.ts。
 version: "1.0"
 verifiedOn: 2026-11-13
@@ -12,7 +12,7 @@ verifiedOn: 2026-11-13
 caseTypes:
   - id: drafting
     label: 撰写
-    manifests: [patent_disclosure_v1]
+    manifests: [patent_disclosure_v1, patent_filing_review_v1]
     order: [patent-law, implementing-regulations, examination-guidelines]
     note: 撰写以专利法关于说明书与权利要求的规定为授权基础，细则给出提交与撰写形式，指南给出审查口径。
 

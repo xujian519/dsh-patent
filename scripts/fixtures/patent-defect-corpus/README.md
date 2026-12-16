@@ -38,7 +38,7 @@ Only declared gates run, so a figure case cannot be polluted by `spec-check` fin
 ## Corpus composition
 
 - 10 clean baselines, one without drawings whose figure gate is `not_applicable`.
-- 17 `spec-check` defect cases with 21 expectations.
+- 17 `spec-check` defect cases with 20 expectations.
 - 9 `figure-consistency` defect cases with 9 expectations.
 - Total: 36 cases, 30 expectations.
 
@@ -48,7 +48,7 @@ Clean baselines must not declare `expected`. Any real finding on a clean baselin
 
 `cases/` holds sanitized, read-only fixtures derived from three drafting cases: a utility model, a second utility model whose figures were outlined to paths, and an invention. `cases/manifest.json` records each draft, figure set, matter-log excerpt and defect pair. Applicant, inventor and agent fields are replaced with `待补录`; case numbers use `fixture-*` ids; absolute figure paths are replaced with local basenames; only the listed minimal artifacts are copied.
 
-The defect pairs provide a hit and a clean control for the quality-gate work: an abstract with and without a keyword line, an outlined SVG (no `<text>`) against a text-bearing SVG, and a claims-spec excerpt with review-version markers against a clean excerpt. These fixtures are not scored by `patent-defect-eval.ts` yet; the tasks named in each defect entry consume them when their rules arrive. `scripts/patent-quality-fixtures.spec.ts` validates the manifest, sanitization and controls.
+The defect pairs provide a hit and a clean control for the quality-gate work: an abstract with and without a keyword line, an outlined SVG (no `<text>`) against a text-bearing SVG, and a claims-spec excerpt with review-version markers against a clean excerpt. The Q1a checks consume the abstract keyword-line pair; the remaining pairs are not scored by `patent-defect-eval.ts` and await their named tasks. `scripts/patent-quality-fixtures.spec.ts` validates the manifest, sanitization and controls.
 
 ## Commands
 

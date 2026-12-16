@@ -13,7 +13,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
-import { contentHash, validateSpecDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { contentHash, draftTextsChars, draftTextsDigest, validateSpecDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -515,6 +515,39 @@ describe('deliveryGateMissing digest 核对', () => {
   it('同一 draft：前置检查读过的文本与交付文本一致，放行', () => {
     const draft = specDraft()
     expect(PatentRule.deliveryGateMissing(plan, ledgerWith(draft), AGENT, 'build_patent_filing', { draft })).toEqual([])
+  })
+
+  it('draft 投影证据覆盖全文、权项、摘要与标题的整体摘要', () => {
+    const draftPlan = PatentRule.resolveDeliveryGate([
+      {
+        tool: 'build_patent_filing',
+        requires: ['validate_specification'],
+        evidence: {
+          validate_specification: [{
+            field: 'evaluated',
+            minItems: 1,
+            matchesDraftTexts: ['draft'],
+          }],
+        },
+      },
+    ])
+    const draft = specDraft()
+    const texts = filingTextsFromDraft(validateSpecDraft(draft))
+    const digest = draftTextsDigest(texts)
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'validate_specification', undefined, {
+      evaluated: [{
+        field: 'draft',
+        chars: draftTextsChars(texts),
+        digest,
+      }],
+    })
+    expect(PatentRule.deliveryGateMissing(draftPlan, ledger, AGENT, 'build_patent_filing', { draft })).toEqual([])
+
+    const changed = changedClaimsDraft()
+    const denied = PatentRule.deliveryGateMissing(draftPlan, ledger, AGENT, 'build_patent_filing', { draft: changed })
+    expect(denied).toHaveLength(1)
+    expect(denied[0]).toContain('draft')
   })
 
   it('交付用案号、留档用案卷目录：末段归一后同一案卷的记录可用', () => {

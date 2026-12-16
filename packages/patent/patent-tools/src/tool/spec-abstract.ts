@@ -1,6 +1,7 @@
 /**
- * Abstract checks: length, keywords, claim references, reference-mark
- * parentheses, commercial advertising, and the requested abstract figure.
+ * Abstract checks: length, keyword line, five elements, claim references,
+ * reference-mark parentheses, commercial advertising, and the requested
+ * abstract figure.
  *
  * The abstract figure number comes from the request form
  * (`abstract_figure_number`); it is never inferred from a phrase in the abstract
@@ -66,6 +67,58 @@ export function parenthesizeMarks(text: string): string {
 }
 
 /**
+ * 关键词行：行首（允许缩进、列表或强调标记）出现 `关键词:`/`关键字：`。
+ * 句中出现关键词不算；文档口径只禁止独立的关键词行。
+ */
+const KEYWORD_LINE = /^[ \t\u3000]*(?:[-*+][ \t]+|>[ \t]+)?(?:\*\*|__)?[ \t\u3000]*(?:关键词|关键字)[ \t\u3000]*(?:\*\*|__)?[ \t\u3000]*[:：]/mu
+
+/** 摘要五要素的文本线索（名称与显式来源另按结构化字段核对）。 */
+const ABSTRACT_ELEMENT_PATTERNS = {
+  '所属技术领域': /(?:技术领域|领域)/u,
+  '所要解决的技术问题': /(?:技术问题|要解决|解决[^。；;]{0,12}问题|缺陷|不足|难以|无法)/u,
+  '技术方案的要点': /(?:技术方案|方案要点|包括|采用|设置|通过|由[^。；;]{1,16}组成)/u,
+  '主要用途': /(?:用途|用于|应用于|适用于|用作|用来)/u,
+} as const
+
+/** 去掉字段末尾标点，供显式来源与摘要文本比对。 */
+function elementSource(text: string): string {
+  return text.trim().replace(/[。；;，,]+$/u, '').trim()
+}
+
+/**
+ * 找出摘要五要素中未能确认的要素。
+ *
+ * 显式提供的 title / technical_field / main_use 作为可靠来源；缺少显式来源时
+ * 按文本线索提示，不推断或补写内容。
+ * @param input - 校验输入中的名称与显式来源。
+ * @param abstract - 摘要正文。
+ * @returns 未能确认的要素标签。
+ */
+function missingAbstractElements(input: ValidateSpecificationInput, abstract: string): string[] {
+  const missing: string[] = []
+  const title = elementSource(input.title ?? '')
+  if (title.length === 0) missing.push('发明名称（未提供 title 来源）')
+  else if (!abstract.includes(title)) missing.push('发明名称')
+
+  const field = elementSource(input.technical_field ?? '')
+  if (field.length > 0) {
+    if (!abstract.includes(field)) missing.push('所属技术领域')
+  } else if (!ABSTRACT_ELEMENT_PATTERNS['所属技术领域'].test(abstract)) {
+    missing.push('所属技术领域（未提供 technical_field 来源）')
+  }
+  if (!ABSTRACT_ELEMENT_PATTERNS['所要解决的技术问题'].test(abstract)) missing.push('所要解决的技术问题')
+  if (!ABSTRACT_ELEMENT_PATTERNS['技术方案的要点'].test(abstract)) missing.push('技术方案的要点')
+
+  const mainUse = elementSource(input.main_use ?? '')
+  if (mainUse.length > 0) {
+    if (!abstract.includes(mainUse)) missing.push('主要用途')
+  } else if (!ABSTRACT_ELEMENT_PATTERNS['主要用途'].test(abstract)) {
+    missing.push('主要用途（未提供 main_use 来源）')
+  }
+  return missing
+}
+
+/**
  * Check the abstract against the formal requirements that deterministic rules
  * can decide.
  * @param input - the specification input under validation.
@@ -94,17 +147,28 @@ export function checkAbstract(input: ValidateSpecificationInput, hasDrawings: bo
       severity: 'warning',
       section: '摘要',
       message: `摘要 ${chars} 字，接近 300 字上限`,
-      suggestion: '压缩至 280 字以内，为关键词行留出余量',
+      suggestion: '压缩至 280 字以内',
     })
   }
-  if (!/关键词|关键字/.test(abstract)) {
+  if (KEYWORD_LINE.test(abstract)) {
     violations.push({
-      rule: 'abstract_keywords',
+      rule: 'abstract_keyword_line',
+      family: 'abstract',
+      severity: 'error',
+      section: '摘要',
+      message: '摘要出现关键词行，关键词行不属于摘要正文',
+      suggestion: '删除摘要中的关键词/关键字行，将技术要点写入摘要正文',
+    })
+  }
+  const missingElements = missingAbstractElements(input, abstract)
+  if (missingElements.length > 0) {
+    violations.push({
+      rule: 'abstract_five_elements',
       family: 'abstract',
       severity: 'warning',
       section: '摘要',
-      message: '摘要未包含关键词',
-      suggestion: '在摘要末尾添加关键词，如“关键词：…；…”，便于检索分类',
+      message: `摘要五要素检查未确认：${missingElements.join('、')}（《专利审查指南》第一部分第一章 4.5.1、第二部分第二章 2.4：摘要应写明发明名称、所属技术领域、所要解决的技术问题、技术方案要点与主要用途；首期 warning，缺少可靠来源时不推断补写）`,
+      suggestion: '在摘要中补全上述要素；生成摘要时提供 technical_field 与 main_use 等显式来源，不要用枚举标签或效果句猜测',
     })
   }
   const claimReference = /权利要求\s*[\d一二三四五六七八九十百]+/.exec(abstract)

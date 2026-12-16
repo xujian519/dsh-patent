@@ -26,6 +26,8 @@ export type SpecNotAssessed = {
   label: string
   /** Why deterministic rules cannot decide it. */
   reason: string
+  /** Whether this missing assessment blocks formal submission. */
+  blocking?: boolean
 }
 
 /** Tool input: the specification fields to validate. */
@@ -34,8 +36,12 @@ export type ValidateSpecificationInput = {
   text?: string
   /** Invention title (optional; length checked separately). */
   title?: string
-  /** Abstract (optional; length / keywords / drawing checked). */
+  /** Abstract (optional; length / keyword line / five elements / drawing checked). */
   abstract?: string
+  /** Explicit technical field for the abstract five-element check (optional; never inferred from tech_domain). */
+  technical_field?: string
+  /** Explicit main use for the abstract five-element check (optional; never inferred from effects). */
+  main_use?: string
   /** Claims full text (optional; used for feature-coverage comparison). */
   claims?: string
   /** Technical domain; "chemical" enables the characterization-data check. */
@@ -106,6 +112,8 @@ export type SpecViolation = {
   /** Rule family; `spec-check` derives per-family verdicts from it. */
   family: SpecFamily
   severity: 'error' | 'warning'
+  /** Whether this rule violation blocks formal submission (independent of severity). */
+  blocking?: boolean
   section?: string
   message: string
   suggestion?: string
@@ -125,6 +133,10 @@ export type ValidateSpecificationOutput = {
   passed: boolean
   score: number
   violations: SpecViolation[]
+  /** 逐规则正式阻断结论；缺件、未评估阻断项和阻断违规任意一项存在即为 false。 */
+  formalBlockingPassed: boolean
+  /** 规范草案文本投影的摘要；与交付门禁的 draft 投影同源。 */
+  draftDigest: string
   /** Items deterministic rules cannot decide; callers must surface these rather than read `passed` as full compliance. */
   not_assessed: SpecNotAssessed[]
   /** Identity of the text inputs this run read, so another run can be compared with it. */

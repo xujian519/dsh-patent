@@ -12,16 +12,35 @@ import z from '@deepseek-ai/schemastery'
 import { toolCwdResolver } from './cwd.ts'
 import { DEFAULT_ENGINE_TIMEOUT_MS } from './filing/engine.ts'
 import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
+import { resolveContentHygienePolicy } from './filing/content-hygiene.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
-import type { FigureCaptionGate, FigureEvidenceGate } from './types.ts'
+import type { FigureCaptionGate, FigureEvidenceGate, FilingPreflightGate } from './types.ts'
 
 // Public library API: the engine runner, the tool factories, and the asset resolvers.
-export * from './filing/assets.ts'
+export {
+  SPEC_FILENAME,
+  TEMPLATE_FILENAME,
+  defaultSpecPath,
+  defaultTemplatePath,
+  getAssetRoot,
+  getEngineDir,
+  resolveAssetRoot,
+  unpackedFsPath,
+} from './filing/assets.ts'
 export * from './filing/content.ts'
-export * from './filing/engine.ts'
+export {
+  DEFAULT_ENGINE_TIMEOUT_MS,
+  DEFAULT_OUTPUT_DIR,
+  assertSafeOutputName,
+  buildFiling,
+  fileFingerprint,
+  resolveOutputDir,
+  verifyFiling,
+} from './filing/engine.ts'
+export type * from './filing/engine.ts'
 export { evaluateFigureEvidence } from './filing/figure-evidence.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
@@ -70,10 +89,20 @@ export interface Config {
    */
   figureEvidenceGate: FigureEvidenceGate
   /**
+   * 成文预检档位：`warning`（缺省）把正式阻断项记入结果提示并继续成文；
+   * `error` 在写出 DOCX 前拒绝正式提交阻断项或缺失的图面标号输入。
+   */
+  filingPreflightGate: FilingPreflightGate
+  /**
    * 摘要附图纸面字号的 shadow 阈值（毫米）：Q3a 只记录相对阈值的结果，不拒绝成文。
    * 默认 1.0 毫米，仅作部署内控口径，不是法条结论。
    */
   figureAbstractMinFontSizeMm: number
+  /**
+   * 内容卫生策略覆盖：四类词表按类别完整替换随包默认清单（internalTraces / bodyPlaceholders /
+   * bibliographicPlaceholders / effectSourceHints）；未知类别或空词条在插件加载时拒绝。
+   */
+  contentHygienePolicy?: Record<string, string[]>
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
   /**
@@ -94,7 +123,9 @@ export const Config: z<Partial<Config>, Config> = z.object({
   figureScale: z.number().step(1).min(1).default(3),
   figureCaptionGate: z.union(['off', 'warning', 'error']).default('warning'),
   figureEvidenceGate: z.union(['off', 'warning', 'error']).default('error'),
+  filingPreflightGate: z.union(['warning', 'error']).default('warning'),
   figureAbstractMinFontSizeMm: z.number().min(0.001).default(DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM),
+  contentHygienePolicy: z.dict(z.array(z.string())),
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_ENGINE_TIMEOUT_MS),
   allowCasePath: z.boolean().default(false),
 })
@@ -118,6 +149,7 @@ export function apply(ctx: Context, config: Config): void {
   const outputRoot = config.outputRoot
   const figureScale = config.figureScale
   const timeoutMs = config.timeoutMs
+  const contentHygienePolicy = resolveContentHygienePolicy(config.contentHygienePolicy)
   // 两个工具共用同一查取函数：提供方行可能在本插件 apply 之后才激活。
   const figureCapabilities = () => ctx.get('patentFigureCapabilities')
   const resolveCwd = toolCwdResolver(ctx)
@@ -132,7 +164,9 @@ export function apply(ctx: Context, config: Config): void {
     allowCasePath: config.allowCasePath,
     timeoutMs,
     figureEvidenceGate: config.figureEvidenceGate,
+    filingPreflightGate: config.filingPreflightGate,
     figureAbstractMinFontSizeMm: config.figureAbstractMinFontSizeMm,
+    contentHygienePolicy,
     figureCapabilities,
   }
   ctx.tools.register(createBuildPatentFilingTool({

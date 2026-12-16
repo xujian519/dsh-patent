@@ -326,6 +326,10 @@ manifests:
     provisions: [{ law: 专利法, article: 41, paragraph: 1, proposition: 请求复审 }]
   - id: patent_infringement_v1
     provisions: [{ law: 专利法, article: 64, paragraph: 1, proposition: 以其权利要求的内容为准 }]
+  - id: patent_filing_review_v1
+    provisions:
+      - { law: 专利法, article: 26, paragraph: 3, proposition: 清楚、完整的说明 }
+      - { law: 专利法, article: 26, paragraph: 4, proposition: 清楚、简要地限定要求专利保护的范围 }
 
 corrections:
   - id: rule-41-withdrawal

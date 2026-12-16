@@ -12,13 +12,15 @@
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { isRecord } from '@deepseek-ai/dsh-value'
 
-/** 五个固定质量信号的 state 键。 */
+/** 质量账本行 id：通用五门与 filing 七门共用同一类型。 */
 export type DraftQualitySignalKey =
   | 'spec_check_passed'
   | 'enablement_passed'
   | 'claim_breadth_passed'
   | 'revision_ledger_cleared'
   | 'legal_gaps_passed'
+  | 'figure_consistency_status'
+  | 'draft_review_passed'
 
 /** 门级处置严重级；不是单条缺陷的法律严重度。 */
 export type DraftQualitySeverity = 'blocking' | 'revision'
@@ -79,6 +81,8 @@ const DRAFT_QUALITY_SEVERITY: Readonly<Record<DraftQualitySignalKey, DraftQualit
   claim_breadth_passed: 'revision',
   revision_ledger_cleared: 'revision',
   legal_gaps_passed: 'blocking',
+  figure_consistency_status: 'blocking',
+  draft_review_passed: 'revision',
 }
 
 const SPEC_CHECK_SIGNAL: DraftQualitySignal = { key: 'spec_check_passed', label: '说明书/权利要求形式合规', provision: 'A26.3/A26.4（spec-check）' }
@@ -230,9 +234,13 @@ export function renderDraftQualityReadiness(summary: DraftQualitySummary): strin
  * @param summary - 折叠后的汇总。
  * @returns 中文报告：首行标量，随后逐条判定与信息行。
  */
-export function renderDraftQualityReport(state: Record<string, unknown>, summary: DraftQualitySummary): string {
+export function renderDraftQualityReport(
+  state: Record<string, unknown>,
+  summary: DraftQualitySummary,
+  heading = '稿件质量账本（确定性汇总，不调用模型）：',
+): string {
   const lines: string[] = [
-    '稿件质量账本（确定性汇总，不调用模型）：',
+    heading,
     renderDraftQualityHeadline(summary),
     renderDraftQualityReadiness(summary),
   ]

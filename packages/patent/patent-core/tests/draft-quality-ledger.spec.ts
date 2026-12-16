@@ -221,9 +221,12 @@ describe('draft-quality-ledger 原子契约与执行', () => {
     expect(draftQualityLedgerAtom.category).toBe('gate')
     expect(draftQualityLedgerAtom.usesModel).toBeUndefined()
     expect(draftQualityLedgerAtom.inputSchema).toEqual([
+      'profile',
       'spec_check_passed',
+      'figure_consistency_status',
       'enablement_passed',
       'claim_breadth_passed',
+      'draft_review_passed',
       'revision_ledger_reconciliation',
       'legal_gaps_passed',
       'slop_score',

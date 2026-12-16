@@ -8,21 +8,39 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
-import { extname, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import {
+  approvalCaseId,
   assertDeliverableName,
   isJsonRecord,
   resolvePatentOutputDir,
+  sha256Hex,
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
-import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
-import type { FigureCapabilityProviders, PatentType } from '@deepseek-ai/dsh-patent-core'
+import {
+  draftTextsDigest,
+  FILING_DRAFT_PROJECTION_VERSION,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  FigureCapabilityError,
+} from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureCapabilityProviders,
+  FilingPreflightInputs,
+  FilingPreflightReport,
+  FilingReviewReport,
+  PatentType,
+  SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from '../types.ts'
 import type {
+  ContentHygieneReport,
+  DeliveryProfile,
   FilingBuildResult,
   FilingContent,
   FilingVerifyResult,
@@ -30,6 +48,9 @@ import type {
   FigureDeliveryIssue,
   FigureDeliveryVerification,
   FigureEvidenceGate,
+  FilingPreflightGate,
+  FilingPreflightSummary,
+  PendingBibliographicField,
   SectionTally,
   SubprocessSpawner,
   TemplateStyle,
@@ -50,7 +71,13 @@ import { resolveFigureEvidence } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
 import { svgHasCaptionEvidence } from './svg-caption.ts'
 import { validateContent } from './content.ts'
+import { filingTextsFromDraft } from './fromDraft.ts'
 import { parseFigureMetrics } from './figure-metrics.ts'
+import {
+  isBibliographicPlaceholder,
+  resolveContentHygienePolicy,
+  type ResolvedContentHygienePolicy,
+} from './content-hygiene.ts'
 
 /**
  * 历史输出目录 `.dsh/documents`。
@@ -115,8 +142,12 @@ export interface BuildEngineOptions extends EngineInvocation {
   figureCapabilities?: () => FigureCapabilityProviders | undefined
   /** 附图证据门禁档位；缺省 `warning`。 */
   figureEvidenceGate?: FigureEvidenceGate
+  /** 成文预检档位；缺省 `warning`（记录阻断项并继续成文）。 */
+  filingPreflightGate?: FilingPreflightGate
   /** 摘要附图纸面字号部署阈值（毫米）；缺省 1.0。 */
   figureAbstractMinFontSizeMm?: number
+  /** 已解析的内容卫生策略；缺省读随包默认清单。 */
+  contentHygienePolicy?: ResolvedContentHygienePolicy
 }
 
 /** 验收需要的引擎设置。 */
@@ -136,6 +167,10 @@ export interface VerifyEngineOptions extends EngineInvocation {
   figureCapabilities?: () => FigureCapabilityProviders | undefined
   /** 附图证据门禁档位；缺省 `warning`。 */
   figureEvidenceGate?: FigureEvidenceGate
+  /** 已解析的内容卫生策略；缺省读随包默认清单。 */
+  contentHygienePolicy?: ResolvedContentHygienePolicy
+  /** 验收档位：`formal` 拒绝内部痕迹与正文占位，`review` 只记录；缺省 `formal`。 */
+  deliveryProfile?: DeliveryProfile
 }
 
 /** 一次成文请求。 */
@@ -144,6 +179,8 @@ export interface BuildFilingInput {
   content: FilingContent
   /** 输出文件名主干（不含扩展名）。 */
   outputName: string
+  /** 交付档；缺省 `review`（待确认稿，非提交件）。 */
+  deliveryProfile?: DeliveryProfile
   /**
    * 案号。与 `workRoot` 一起选定案卷目录。未传 `outputDir` 时，成品写在该案卷目录的 `04-撰写/`。
    */
@@ -161,6 +198,12 @@ export interface BuildFilingInput {
   figureNumber?: number
   /** 同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录。 */
   deliveryPdf?: string
+  /** 成文预检使用的受控草案；给出时在操作内部解析同案附图输入并执行正式阻断预检。 */
+  draft?: SpecDraft
+  /** `filing_review@<64 位摘要>`；给出时按引用重读 receipt 并核对当前草案摘要。 */
+  filingReviewRef?: string
+  /** `figure_review@<64 位摘要>`（scope=filing-formal）；formal 必填。 */
+  signingReceiptRef?: string
 }
 
 /** 一次验收请求。 */
@@ -190,6 +233,32 @@ export interface VerifyFilingInput {
 export function assertSafeOutputName(name: string): string {
   assertDeliverableName(name, '输出文件名', message => new PatentFilingError(message))
   return name
+}
+
+/** review 档文件名标记。 */
+export const REVIEW_FILENAME_MARK = '（待确认稿，非提交件）'
+
+/**
+ * 由输出名、交付档与草案摘要派生文件名主干。
+ *
+ * review 附「（待确认稿，非提交件）」；formal 附 `.formal-<draftDigest hex>`，
+ * 不同草案得到不同文件名，不覆盖上一份 formal 成品。
+ * @param outputName - 调用方给出的输出名。
+ * @param profile - 交付档。
+ * @param draftDigest - 当前草案版本化投影摘要；formal 必填。
+ * @returns 文件名主干（不含扩展名）。
+ * @throws PatentFilingError formal 缺少合法 draftDigest 时。
+ */
+export function filingOutputStem(
+  outputName: string,
+  profile: DeliveryProfile = 'review',
+  draftDigest?: string,
+): string {
+  if (profile === 'review') return `${outputName}${REVIEW_FILENAME_MARK}`
+  if (draftDigest === undefined || !/^sha256:[0-9a-f]{64}$/u.test(draftDigest)) {
+    throw new PatentFilingError('formal 成文需要当前草案的版本化 draftDigest 才能派生正式文件名', 'invalid_tool_input')
+  }
+  return `${outputName}.formal-${draftDigest.slice('sha256:'.length)}`
 }
 
 /**
@@ -436,6 +505,10 @@ function parseVerifyInfo(value: JsonValue): FilingVerifyResult['info'] {
     layout,
   }
   const templateNode = obj(source.template ?? null, 'info.template')
+  const hygieneNode = source['content_hygiene']
+  const contentHygiene = hygieneNode === undefined
+    ? undefined
+    : parseContentHygiene(obj(hygieneNode, 'info.content_hygiene'))
   return {
     ...base,
     template: {
@@ -443,7 +516,279 @@ function parseVerifyInfo(value: JsonValue): FilingVerifyResult['info'] {
       sizes_pt: numbers(templateNode.sizes_pt ?? null, 'info.template.sizes_pt'),
       line_spacings: numbers(templateNode.line_spacings ?? null, 'info.template.line_spacings'),
     },
+    ...(contentHygiene === undefined ? {} : { contentHygiene }),
   }
+}
+
+/** 解析 verify.py 报告中的内容卫生扫描摘要。 */
+function parseContentHygiene(source: Record<string, JsonValue>): ContentHygieneReport {
+  const profile = source['delivery_profile']
+  if (profile !== 'review' && profile !== 'formal') {
+    throw new PatentFilingError('info.content_hygiene.delivery_profile 必须是 review 或 formal')
+  }
+  const list = (key: string): string[] => {
+    const value = source[key]
+    if (!Array.isArray(value) || value.some(entry => typeof entry !== 'string')) {
+      throw new PatentFilingError(`info.content_hygiene.${key} 必须是字符串数组`)
+    }
+    return value as string[]
+  }
+  return {
+    deliveryProfile: profile,
+    policyDigest: str(source, 'policy_digest', 'info.content_hygiene'),
+    internalTraces: list('internalTraces'),
+    bodyPlaceholders: list('bodyPlaceholders'),
+    bibliographicPlaceholders: list('bibliographicPlaceholders'),
+    effectSourceHints: list('effectSourceHints'),
+  }
+}
+
+/** 把预检阻断项渲染成模型可据此修改草案的拒绝理由。 */
+function renderPreflightDenial(report: FilingPreflightReport): string {
+  const violations = report.violations.filter(violation => violation.blocking)
+  const notAssessed = report.notAssessed.filter(item => item.blocking)
+  const lines = [`申请文件正式提交预检未通过，成文已拒绝（${String(violations.length + notAssessed.length)} 项阻断）：`]
+  for (const violation of violations) {
+    lines.push(`- ${violation.rule}：${violation.message}`)
+    if (violation.matchedSentence !== undefined) lines.push(`  命中句：${violation.matchedSentence}`)
+    if (violation.suggestion !== undefined) lines.push(`  修法：${violation.suggestion}`)
+  }
+  for (const item of notAssessed) {
+    lines.push(`- 未评估 ${item.id}：${item.label}——${item.reason}`)
+  }
+  lines.push('修改 draft 后重新调用；被拒绝的调用不会写出 docx。')
+  return lines.join('\n')
+}
+
+/** 把预检阻断项渲染成 review 模式的提示文本。 */
+function renderPreflightWarnings(report: FilingPreflightReport): string[] {
+  return [
+    ...report.violations
+      .filter(violation => violation.blocking)
+      .map(violation => `正式提交预检：${violation.rule}：${violation.message}`),
+    ...report.notAssessed
+      .filter(item => item.blocking)
+      .map(item => `正式提交预检未评估：${item.label}——${item.reason}`),
+  ]
+}
+
+/** 校验调用方给出的提交前审核 receipt 是否绑定当前草案与案卷。 */
+async function verifyBuildFilingReview(
+  input: BuildFilingInput,
+  options: BuildEngineOptions,
+  cwd: string,
+  receiptRef: string,
+  draftDigest: string,
+): Promise<{ report: FilingReviewReport; caseDir: string }> {
+  if (input.draft === undefined) {
+    throw new PatentFilingError('给出 filing_review_ref 时必须同时提供 draft 受控草案', 'invalid_tool_input')
+  }
+  if (input.caseId === undefined) {
+    throw new PatentFilingError('给出 filing_review_ref 时必须提供 caseId 才能定位案卷制品目录', 'invalid_tool_input')
+  }
+  const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
+  if (caseDir === undefined) {
+    throw new PatentFilingError(
+      '给出 filing_review_ref 时必须能解析案卷目录：请传 caseId 并配置 workbenchCaseRoot，或在案卷目录内调用',
+      'invalid_tool_input',
+    )
+  }
+  const providers = options.figureCapabilities?.()
+  if (providers === undefined) {
+    throw new PatentFilingError(
+      `申请文件审核 receipt 校验：部署未发布 patentFigureCapabilities，${receiptRef} 无法重读`,
+      'setup_required',
+    )
+  }
+  const verifier = providers.filingReview
+  if (verifier === undefined) {
+    throw new PatentFilingError(
+      `申请文件审核 receipt 校验：部署未接线 patentFigureCapabilities.filingReview，${receiptRef} 无法重读`,
+      'setup_required',
+    )
+  }
+  try {
+    const report = await verifier.verify({
+      caseDir,
+      receiptRef,
+      caseId: input.caseId,
+      draftDigest,
+      projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+    })
+    const bindingProblems: string[] = []
+    if (report.receiptRef !== receiptRef) {
+      bindingProblems.push(`receiptRef ${report.receiptRef} 与请求的 ${receiptRef} 不一致`)
+    }
+    if (report.receipt.caseId !== input.caseId) {
+      bindingProblems.push(`caseId ${report.receipt.caseId} 与请求的 ${input.caseId} 不一致`)
+    }
+    if (report.receipt.draftDigest !== draftDigest) {
+      bindingProblems.push(`draftDigest ${report.receipt.draftDigest} 与当前草案 ${draftDigest} 不一致`)
+    }
+    const projectionVersion: number = report.receipt.projectionVersion
+    if (projectionVersion !== FILING_DRAFT_PROJECTION_VERSION) {
+      bindingProblems.push(`projectionVersion ${String(projectionVersion)} 与当前版本 ${String(FILING_DRAFT_PROJECTION_VERSION)} 不一致`)
+    }
+    if (bindingProblems.length > 0) {
+      throw new PatentFilingError(
+        `申请文件审核 receipt 与当前请求不匹配（${receiptRef}）：${bindingProblems.join('；')}`,
+        'filing_review_rejected',
+      )
+    }
+    return { report, caseDir }
+  } catch (error) {
+    if (error instanceof PatentFilingError) throw error
+    if (error instanceof FigureCapabilityError) {
+      throw new PatentFilingError(
+        `申请文件审核 receipt 校验未通过（${receiptRef}）：${error.message}`,
+        error.code,
+        { cause: error },
+      )
+    }
+    throw new PatentFilingError(
+      `申请文件审核 receipt 校验失败（${receiptRef}）：${error instanceof Error ? error.message : /* v8 ignore next -- receipt verifier rejects with Error values */ String(error)}`,
+      'filing_review_rejected',
+      { cause: error },
+    )
+  }
+}
+
+/** formal 档要求审核 receipt 的全部质量门通过，而不是只要求运行完成。 */
+function assertFormalFilingReview(report: FilingReviewReport): void {
+  const receipt = report.receipt
+  const problems: string[] = []
+  if (!receipt.completed) problems.push('completed 不为 true')
+  if (receipt.degradedSteps.length > 0) problems.push(`存在降级阶段 ${receipt.degradedSteps.join('、')}`)
+  if (receipt.failed > 0) problems.push(`存在 ${String(receipt.failed)} 个失败门`)
+  if (receipt.unassessed > 0) problems.push(`存在 ${String(receipt.unassessed)} 个未评估门`)
+  if (receipt.revisionLedger.status !== 'cleared') problems.push(`修订账本状态为 ${receipt.revisionLedger.status}`)
+  if (receipt.readiness !== 'checks-clear') problems.push(`readiness 为 ${receipt.readiness}`)
+  if (problems.length > 0) {
+    throw new PatentFilingError(
+      `申请文件提交前审核未通过，不能以 formal 成文（${report.receiptRef}）：${problems.join('；')}`,
+      'filing_review_rejected',
+    )
+  }
+}
+
+/** formal 成文的必需输入；在进入成文流程前一次性校验并收窄类型。 */
+type FormalBuildInput = {
+  readonly draft: SpecDraft
+  readonly caseId: string
+  readonly filingReviewRef: string
+  readonly signingReceiptRef: string
+}
+
+/** 校验 formal 成文的四个必需输入，缺失时给出各自的处置提示。 */
+function requireFormalBuildInput(input: BuildFilingInput): FormalBuildInput {
+  if (input.draft === undefined) {
+    throw new PatentFilingError('formal 成文必须提供 draft 受控草案', 'invalid_tool_input')
+  }
+  if (input.caseId === undefined) {
+    throw new PatentFilingError('formal 成文必须提供 caseId 才能核验签认与审核 receipt', 'invalid_tool_input')
+  }
+  if (input.filingReviewRef === undefined) {
+    throw new PatentFilingError('formal 成文必须提供 filing_review_ref（patent_filing_review_v1 生成的审核 receipt）', 'invalid_tool_input')
+  }
+  if (input.signingReceiptRef === undefined) {
+    throw new PatentFilingError('formal 成文必须提供 signing_receipt_ref（record_figure_review scope=filing-formal 签发）', 'invalid_tool_input')
+  }
+  return {
+    draft: input.draft,
+    caseId: input.caseId,
+    filingReviewRef: input.filingReviewRef,
+    signingReceiptRef: input.signingReceiptRef,
+  }
+}
+
+/** 校验 formal 签认 receipt：绑定案件、当前草案摘要与 deliveryProfile=formal。 */
+async function verifyFormalSigningReceipt(
+  caseId: string,
+  receiptRef: string,
+  caseDir: string,
+  options: BuildEngineOptions,
+  draftDigest: string,
+): Promise<string> {
+  const approvals = options.figureCapabilities?.()?.approvals
+  if (approvals === undefined) {
+    throw new PatentFilingError(
+      `formal 签认校验：部署未发布 patentFigureCapabilities.approvals，${receiptRef} 无法重读`,
+      'setup_required',
+    )
+  }
+  try {
+    const result = await approvals.verify({
+      caseDir,
+      receiptRef,
+      caseId: approvalCaseId(caseId),
+      expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest },
+    })
+    if (result.receiptRef !== receiptRef || result.decision !== 'approved') {
+      throw new PatentFilingError(
+        `formal 签认 receipt 校验结果不匹配（${receiptRef}）：receiptRef=${result.receiptRef}，decision=${result.decision}`,
+        'filing_signoff_rejected',
+      )
+    }
+    return receiptRef
+  } catch (error) {
+    if (error instanceof PatentFilingError) throw error
+    if (error instanceof FigureCapabilityError) {
+      throw new PatentFilingError(
+        `formal 签认 receipt 校验未通过（${receiptRef}）：${error.message}`,
+        error.code,
+        { cause: error },
+      )
+    }
+    throw new PatentFilingError(
+      `formal 签认 receipt 校验失败（${receiptRef}）：${error instanceof Error ? error.message : /* v8 ignore next -- approval verifier rejects with Error values */ String(error)}`,
+      'filing_signoff_rejected',
+      { cause: error },
+    )
+  }
+}
+
+/** 找出草案著录项中仍使用允许占位的字段。 */
+function pendingBibliographicFields(
+  draft: SpecDraft | undefined,
+  policy: ResolvedContentHygienePolicy['policy'],
+): PendingBibliographicField[] {
+  if (draft === undefined) return []
+  const meta = draft.meta
+  const fields: readonly [string, string | undefined][] = [
+    ['caseNumber', meta.caseNumber],
+    ['title', meta.title],
+    ['applicant', meta.applicant],
+    ['inventor', meta.inventor],
+    ['agent', meta.agent],
+    ['date', meta.date],
+  ]
+  return fields.flatMap(([field, value]) => (
+    value !== undefined && isBibliographicPlaceholder(value, policy) ? [{ field, value }] : []
+  ))
+}
+
+/** 把 verify.py 报告按配置交付档解析；策略文件同步落盘以保持取消前的时序不变。 */
+function runVerifyEngine(
+  options: VerifyEngineOptions,
+  args: readonly string[],
+  cwd: string,
+  signal: AbortSignal,
+): Promise<Record<string, JsonValue>> {
+  const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
+  const profile = options.deliveryProfile ?? 'formal'
+  const policyDir = mkdtempSync(join(tmpdir(), 'dsh-filing-policy-'))
+  const policyPath = join(policyDir, 'content-hygiene.json')
+  writeFileSync(policyPath, policy.text, 'utf8')
+  return runEngine(options, join(getEngineDir(), 'verify.py'), [
+    ...args,
+    '--content-policy', policyPath,
+    '--content-policy-sha256', policy.digest,
+    '--delivery-profile', profile,
+  ], cwd, signal)
+    .then(report => obj(report, 'verify 报告'))
+    .finally(() => {
+      rmSync(policyDir, { recursive: true, force: true })
+    })
 }
 
 /**
@@ -460,6 +805,7 @@ export async function buildFiling(
   cwd: string,
   signal: AbortSignal,
 ): Promise<FilingBuildResult> {
+  const profile: DeliveryProfile = input.deliveryProfile ?? 'review'
   const content = validateContent(input.content)
   assertSafeOutputName(input.outputName)
   if (input.captionInImage !== undefined && input.captionInImage.length !== content.figures.length) {
@@ -468,14 +814,121 @@ export async function buildFiling(
       'filing_figure_caption_mismatch',
     )
   }
+  const formalInput = profile === 'formal' ? requireFormalBuildInput(input) : undefined
+  const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
+  const figureGate: FigureEvidenceGate = profile === 'formal' ? 'error' : (options.figureEvidenceGate ?? 'error')
+  const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : (options.filingPreflightGate ?? 'warning')
+  const evidence = await resolveFigureEvidence(input, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
+  let preflight: FilingPreflightSummary | undefined
+  let preflightWarnings: string[] = []
+  let preflightInputs: FilingPreflightInputs | undefined
+  if (input.draft !== undefined) {
+    const provider = options.figureCapabilities?.()?.filingPreflight
+    if (provider === undefined) {
+      if (preflightGate === 'error') {
+        throw new PatentFilingError(
+          '正式提交预检需要 patentFigureCapabilities.filingPreflight 提供方；部署未接线。',
+          'setup_required',
+        )
+      }
+    } else {
+      try {
+        const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
+        const bindings = (evidence.bindings ?? []).map(binding => ({
+          figureNumber: binding.artifact.figureNumber,
+          artifactRef: binding.artifactRef,
+          artifactDigest: binding.artifact.digests.artifactDigest,
+        }))
+        const inputs = await provider.resolveFigureInputs({
+          ...(caseDir === undefined ? {} : { caseDir }),
+          figureCount: input.content.figures.length,
+          bindings,
+        })
+        preflightInputs = inputs
+        const report = provider.auditDraft({ draft: input.draft, inputs })
+        const blockingViolations = report.violations.filter(violation => violation.blocking)
+        const blockingNotAssessed = report.notAssessed.filter(item => item.blocking)
+        const formalBlockingPassed = blockingViolations.length === 0 && blockingNotAssessed.length === 0
+        if (report.formalBlockingPassed !== formalBlockingPassed) {
+          throw new PatentFilingError(
+            `成文预检报告的 formalBlockingPassed=${String(report.formalBlockingPassed)} 与逐项阻断结论（${String(blockingViolations.length + blockingNotAssessed.length)} 项）不一致`,
+            'filing_preflight_failed',
+          )
+        }
+        const texts = filingTextsFromDraft(input.draft)
+        const expectedDraftDigest = draftTextsDigest({
+          text: texts.text,
+          claims: texts.claims,
+          abstract: texts.abstract,
+          title: input.draft.meta.title,
+        })
+        if (report.draftDigest !== expectedDraftDigest) {
+          throw new PatentFilingError(
+            `成文预检报告的草案摘要 ${report.draftDigest} 与当前草案文本投影 ${expectedDraftDigest} 不一致`,
+            'filing_preflight_failed',
+          )
+        }
+        preflight = {
+          formalBlockingPassed,
+          draftDigest: report.draftDigest,
+          blockingViolations,
+          blockingNotAssessed,
+        }
+        if (!formalBlockingPassed) {
+          if (preflightGate === 'error') {
+            throw new PatentFilingError(renderPreflightDenial(report), 'filing_preflight_rejected')
+          }
+          preflightWarnings = renderPreflightWarnings(report)
+        }
+      } catch (error) {
+        if (error instanceof PatentFilingError) throw error
+        throw new PatentFilingError(
+          `成文预检失败：${error instanceof Error ? error.message : /* v8 ignore next -- 预检提供方只以 Error 拒绝 */ String(error)}`,
+          'filing_preflight_failed',
+          { cause: error },
+        )
+      }
+    }
+  } else if (preflightGate === 'error') {
+    throw new PatentFilingError('严格成文预检需要提供 draft 受控草案', 'invalid_tool_input')
+  }
+  const draftDigestFor = (draft: SpecDraft): string => filingDraftProjectionDigest(
+    filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), {
+      ...(preflightInputs?.figureAnalysis === undefined ? {} : { figureAnalysis: preflightInputs.figureAnalysis }),
+      ...(preflightInputs?.numeralTable === undefined ? {} : { numeralTable: preflightInputs.numeralTable }),
+      figureEvidenceRefs: input.acceptanceRef === undefined ? [] : [input.acceptanceRef],
+    }),
+  )
+  let draftDigest: string | undefined
+  let filingReview: FilingReviewReport | undefined
+  let signingReceiptRef: string | undefined
+  if (formalInput !== undefined) {
+    draftDigest = draftDigestFor(formalInput.draft)
+    const verified = await verifyBuildFilingReview(input, options, cwd, formalInput.filingReviewRef, draftDigest)
+    filingReview = verified.report
+    assertFormalFilingReview(filingReview)
+    signingReceiptRef = await verifyFormalSigningReceipt(
+      formalInput.caseId,
+      formalInput.signingReceiptRef,
+      verified.caseDir,
+      options,
+      draftDigest,
+    )
+  } else {
+    if (input.draft !== undefined) draftDigest = draftDigestFor(input.draft)
+    if (input.filingReviewRef !== undefined) {
+      filingReview = (await verifyBuildFilingReview(input, options, cwd, input.filingReviewRef, draftDigest ?? '')).report
+    }
+  }
+  const pendingBibliographic = pendingBibliographicFields(input.draft, policy.policy)
   const outputDir = resolveOutputDir(input, cwd, {
     ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
     ...(options.outputRoot === undefined ? {} : { outputRoot: options.outputRoot }),
   })
-  await mkdir(outputDir, { recursive: true })
-  const docxPath = join(outputDir, `${input.outputName}.docx`)
+  const stem = filingOutputStem(input.outputName, profile, draftDigest)
+  const docxPath = join(outputDir, `${stem}.docx`)
   if (input.deliveryPdf !== undefined) {
-    const expectedPdf = join(outputDir, `${input.outputName}.pdf`)
+    const expectedPdf = join(outputDir, `${stem}.pdf`)
     if (resolve(input.deliveryPdf) !== resolve(expectedPdf)) {
       throw new PatentFilingError(
         `同时交付的 PDF 必须与成品同目录同主干：期望 ${expectedPdf}，收到 ${input.deliveryPdf}；verify_patent_filing 只按同目录 PDF 复核`,
@@ -483,15 +936,15 @@ export async function buildFiling(
       )
     }
   }
-  const pdfSha256 = input.deliveryPdf === undefined
+  const deliveryPdf = input.deliveryPdf === undefined
     ? undefined
-    : await optionalFileFingerprint(input.deliveryPdf, '同时交付的 PDF')
-  const evidence = await resolveFigureEvidence(input, options, cwd, signal)
-  let figureDeliveryRef: string | undefined
-  let figureDeliveryRefs: string[] | undefined
-  let figureDeliveryManifestSha256: string | undefined
-
+    : {
+      path: input.deliveryPdf,
+      sha256: await optionalFileFingerprint(input.deliveryPdf, '同时交付的 PDF'),
+    }
+  await mkdir(outputDir, { recursive: true })
   const work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-'))
+  let stageDir: string | undefined
   try {
     const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage, content.patentType, cwd)
     const contentPath = join(work, 'content.json')
@@ -500,66 +953,116 @@ export async function buildFiling(
       figures: prepared.figures,
       source_figures: content.figures.map(path => resolve(cwd, path)),
     }, null, 2), 'utf8')
+    stageDir = await mkdtemp(join(outputDir, '.dsh-filing-stage-'))
+    const stagedDocx = join(stageDir, `${stem}.docx`)
     const report = obj(await runEngine(options, join(getEngineDir(), 'build.py'), [
       '--spec', options.specPath,
       '--content', contentPath,
       '--template', options.templatePath,
-      '--out', docxPath,
+      '--out', stagedDocx,
       '--abstract-min-font-size-mm', String(options.figureAbstractMinFontSizeMm ?? DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM),
+      '--delivery-profile', profile,
+      ...(draftDigest === undefined ? [] : ['--draft-digest', draftDigest]),
     ], cwd, signal), 'build 报告')
-    // 给出验收引用时，写盘后重新打开实际 DOCX：引擎报告的是“打算写什么”，这里核对
-    // “盘上实际有什么”，并把结果固化成交付记录供最终核验重读。
-    const delivery = input.acceptanceRef === undefined
-      ? undefined
-      : await readBackDelivery(docxPath, prepared.figures)
-    const bindings = evidence.bindings ?? []
-    const firstBinding = bindings[0]
-    if (delivery !== undefined && firstBinding !== undefined) {
-      const figures = []
-      for (const binding of bindings) {
-        const preparedFigure = prepared.figures[binding.figureIndex]
-        /* v8 ignore if -- 绑定存在即草案同一下标有附图，prepareFigures 按同一顺序出件；类型系统看不出这条不变量。 */
-        if (preparedFigure === undefined) {
-          throw new PatentFilingError(
-            `成品已写出（${docxPath}），但找不到图 ${String(binding.artifact.figureNumber)} 的入文位图`,
-            'filing_figure_binding_failed',
-          )
-        }
-        figures.push({
-          figureNumber: binding.artifact.figureNumber,
-          acceptanceRef: binding.acceptanceRef,
-          artifactRef: binding.artifactRef,
-          artifactDigest: binding.artifact.digests.artifactDigest,
-          sourceFigureSha256: binding.sourceSha256,
-          sourceFigureKind: binding.sourceKind,
-          preparedRasterSha256: await fileFingerprint(preparedFigure),
-        })
-      }
-      const manifestPath = figureDeliveryManifestPath(docxPath)
-      const manifest = buildFigureDeliveryManifest({
-        caseId: firstBinding.artifact.caseId,
-        figures,
-        delivery,
-        ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
-      })
-      const manifestText = serializeFigureDeliveryManifest(manifest)
-      try {
-        await writeFigureDeliveryManifest(manifestPath, manifest)
-      } catch (error) {
+    const stagedDelivery = await readBackDelivery(stagedDocx, prepared.figures)
+    // 验证实际暂存产物；全部通过后才把暂存文件改名为目标文件。
+    let verification: FilingVerifyResult
+    try {
+      verification = await verifyFiling({ docxPath: stagedDocx }, {
+        ...options,
+        deliveryProfile: profile,
+        contentHygienePolicy: policy,
+      }, signal, cwd)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new PatentFilingError(`成文产物验收无法完成：${reason}`, 'filing_verification_failed', { cause: error })
+    }
+    if (!verification.passed) {
+      throw new PatentFilingError(
+        `成文产物验收未通过（${verification.errors.length} 项）：${verification.errors.join('；')}`,
+        'filing_verification_failed',
+      )
+    }
+    const hygieneReport = verification.info.contentHygiene
+    if (hygieneReport === undefined) {
+      if (profile === 'formal') {
         throw new PatentFilingError(
-          `成品已写出（${docxPath}），但交付记录无法写入 ${manifestPath}：${error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)}`,
-          'filing_delivery_manifest_write_failed',
-          { cause: error },
+          '成文产物验收报告缺少内容卫生扫描结果（info.contentHygiene），不能作为正式提交件交付',
+          'filing_verification_failed',
         )
       }
+    } else {
+      if (hygieneReport.deliveryProfile !== profile) {
+        throw new PatentFilingError(
+          `成文产物验收报告的内容卫生档位为 ${hygieneReport.deliveryProfile}，与请求的 ${profile} 不一致`,
+          'filing_verification_failed',
+        )
+      }
+      if (hygieneReport.policyDigest !== policy.digest) {
+        throw new PatentFilingError(
+          `成文产物验收报告的内容卫生策略摘要为 ${hygieneReport.policyDigest}，与本次成文策略 ${policy.digest} 不一致`,
+          'filing_verification_failed',
+        )
+      }
+    }
+    if (deliveryPdf !== undefined) {
+      const currentPdfSha = await optionalFileFingerprint(deliveryPdf.path, '同时交付的 PDF')
+      if (currentPdfSha !== deliveryPdf.sha256) {
+        throw new PatentFilingError(
+          `同时交付的 PDF 在成文期间发生变化：开始时 ${deliveryPdf.sha256}，验证时 ${currentPdfSha}`,
+          'filing_verification_failed',
+        )
+      }
+    }
+    const bindings = evidence.bindings ?? []
+    const figures = []
+    for (const binding of bindings) {
+      const preparedFigure = prepared.figures[binding.figureIndex]
+      /* v8 ignore if -- 绑定存在即草案同一下标有附图，prepareFigures 按同一顺序出件；类型系统看不出这条不变量。 */
+      if (preparedFigure === undefined) {
+        throw new PatentFilingError(
+          `找不到图 ${String(binding.artifact.figureNumber)} 的入文位图`,
+          'filing_figure_binding_failed',
+        )
+      }
+      figures.push({
+        figureNumber: binding.artifact.figureNumber,
+        acceptanceRef: binding.acceptanceRef,
+        artifactRef: binding.artifactRef,
+        artifactDigest: binding.artifact.digests.artifactDigest,
+        sourceFigureSha256: binding.sourceSha256,
+        sourceFigureKind: binding.sourceKind,
+        preparedRasterSha256: await fileFingerprint(preparedFigure),
+        ...(binding.evidenceGrade === undefined ? {} : { evidenceGrade: binding.evidenceGrade }),
+      })
+    }
+    const firstBinding = bindings[0]
+    const manifest = buildFigureDeliveryManifest({
+      caseId: input.caseId ?? firstBinding?.artifact.caseId ?? basename(outputDir),
+      deliveryProfile: profile,
+      figures,
+      delivery: stagedDelivery,
+      ...(deliveryPdf === undefined ? {} : { pdfSha256: deliveryPdf.sha256 }),
+      ...(draftDigest === undefined ? {} : { draftDigest }),
+      ...(input.filingReviewRef === undefined ? {} : { filingReviewRef: input.filingReviewRef }),
+      ...(signingReceiptRef === undefined ? {} : { signingReceiptRef }),
+      ...(pendingBibliographic.length === 0 ? {} : { pendingBibliographic }),
+      verification: { passed: verification.passed, errors: verification.errors },
+    })
+    const manifestPath = figureDeliveryManifestPath(docxPath)
+    const manifestText = serializeFigureDeliveryManifest(manifest)
+    const manifestSha256 = sha256Hex(manifestText)
+    let figureDeliveryRef: string | undefined
+    let figureDeliveryRefs: string[] | undefined
+    if (bindings.length > 0) {
       const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
-      /* v8 ignore next -- 验收引用可读时案卷目录已经解析成功；这里只防两个入口分叉。 */
+      /* v8 ignore next -- 绑定存在时验收引用可读，案卷目录已经解析成功；这里只防两个入口分叉。 */
       if (caseDir === undefined) {
         throw new PatentFilingError('无法解析案卷目录，不能写入内容寻址交付引用', 'filing_delivery_manifest_write_failed')
       }
       const deliveries = options.figureCapabilities?.()?.deliveries
       if (deliveries === undefined) {
-        if ((options.figureEvidenceGate ?? 'error') === 'error') {
+        if (figureGate === 'error') {
           throw new PatentFilingError(
             '正式成文需要交付记录器来输出内容寻址交付引用；部署未接线 patentFigureCapabilities.deliveries。',
             'setup_required',
@@ -572,56 +1075,87 @@ export async function buildFiling(
             const recorded = await deliveries.record({
               caseDir,
               artifact: binding.artifact,
-              docxSha256: delivery.docxSha256,
+              docxSha256: stagedDelivery.docxSha256,
               manifestText,
-              ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
+              ...(deliveryPdf === undefined ? {} : { pdfSha256: deliveryPdf.sha256 }),
             })
             refs.push(recorded.artifactRef)
-            figureDeliveryManifestSha256 ??= recorded.manifestSha256
           }
           figureDeliveryRefs = refs
           figureDeliveryRef = refs[0]
         } catch (error) {
           throw new PatentFilingError(
             /* v8 ignore next -- 交付记录器只以 Error 拒绝。 */
-            `成品已写出（${docxPath}），但内容寻址交付引用无法写入：${error instanceof Error ? error.message : String(error)}`,
+            `内容寻址交付引用无法写入：${error instanceof Error ? error.message : String(error)}`,
             error instanceof FigureCapabilityError ? error.code : 'filing_delivery_manifest_write_failed',
             { cause: error },
           )
         }
       }
     }
-    // 成品写好后立刻验收：分节是否承载内容、页眉、编号连续性、图序这些静默缺陷
-    // 只有引擎读得出，等模型记得再调 verify_patent_filing 就会漏出。
-    let verification: FilingVerifyResult
+    const previousDocx = existsSync(docxPath) ? await readFile(docxPath) : undefined
+    await rename(stagedDocx, docxPath)
     try {
-      verification = await verifyFiling({ docxPath }, options, signal, cwd)
+      await writeFigureDeliveryManifest(manifestPath, manifest)
     } catch (error) {
-      // 成品已落盘；验收无法完成时调用方必须知道盘上有这份文件，否则会当成没写成。
-      const reason = error instanceof Error ? error.message : String(error)
-      throw new PatentFilingError(`成品已写出（${docxPath}），但验收无法完成：${reason}`, 'filing_verification_failed', { cause: error })
+      const reason = error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)
+      try {
+        if (previousDocx === undefined) {
+          await rm(docxPath, { force: true })
+        } else {
+          await writeFileAtomic(docxPath, previousDocx, { mode: 0o644 })
+        }
+      } catch (restoreError) {
+        throw new PatentFilingError(
+          `交付记录无法写入 ${manifestPath}，且旧成品无法恢复（${docxPath}）：${reason}；恢复失败：${String(restoreError)}`,
+          'filing_delivery_manifest_write_failed',
+          { cause: error },
+        )
+      }
+      throw new PatentFilingError(
+        previousDocx === undefined
+          ? `交付记录无法写入 ${manifestPath}，已删除本次成品（${docxPath}）：${reason}`
+          : `交付记录无法写入 ${manifestPath}，已恢复旧成品（${docxPath}）：${reason}`,
+        'filing_delivery_manifest_write_failed',
+        { cause: error },
+      )
+    }
+    const hygieneWarnings: string[] = []
+    if (hygieneReport !== undefined) {
+      if (profile === 'review') {
+        for (const term of hygieneReport.internalTraces) hygieneWarnings.push(`内容卫生（review 待确认稿）：内部痕迹未清除：${term}`)
+        for (const term of hygieneReport.bodyPlaceholders) hygieneWarnings.push(`内容卫生（review 待确认稿）：正文占位未清除：${term}`)
+      }
+      for (const term of hygieneReport.effectSourceHints) hygieneWarnings.push(`效果来源提示：${term}`)
     }
     return {
       docxPath,
       figures: prepared.figures,
+      deliveryProfile: profile,
+      deliveryManifestPath: manifestPath,
+      ...(draftDigest === undefined ? {} : { draftDigest }),
+      ...(signingReceiptRef === undefined ? {} : { signingReceiptRef }),
+      ...(pendingBibliographic.length === 0 ? {} : { pendingBibliographic }),
       sections: parseSections(report.sections ?? null),
       numberingTotal: num(report, 'numbering_total', 'build 报告'),
       upstreamNumberingSeen: num(report, 'upstream_numbering_seen', 'build 报告'),
       templateStyle: parseTemplateStyle(report.template_style ?? null),
-      // 验收已经算过同一份模板的指纹，不再读第二遍。
       templateFingerprint: verification.templateFingerprint,
-      warnings: [...prepared.warnings, ...evidence.warnings],
+      warnings: [...prepared.warnings, ...evidence.warnings, ...preflightWarnings, ...hygieneWarnings],
       ...(report.figure_metrics === undefined ? {} : { figureMetrics: parseFigureMetrics(report.figure_metrics) }),
+      ...(preflight === undefined ? {} : { filingPreflight: preflight }),
+      ...(filingReview === undefined ? {} : { filingReview }),
       ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),
       ...(evidence.summaries === undefined ? {} : { figureEvidenceSummaries: [...evidence.summaries] }),
       ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),
       ...(figureDeliveryRefs === undefined ? {} : { figureDeliveryRefs }),
-      ...(figureDeliveryManifestSha256 === undefined ? {} : { figureDeliveryManifestSha256 }),
-      ...(pdfSha256 === undefined ? {} : { pdfSha256 }),
-      verification,
+      figureDeliveryManifestSha256: manifestSha256,
+      ...(deliveryPdf === undefined ? {} : { pdfSha256: deliveryPdf.sha256 }),
+      verification: { ...verification, docxPath },
     }
   } finally {
     await rm(work, { recursive: true, force: true })
+    if (stageDir !== undefined) await rm(stageDir, { recursive: true, force: true })
   }
 }
 
@@ -814,7 +1348,9 @@ async function checkFigureCaptions(
 async function deliveryFigureNumbers(docxPath: string): Promise<(number | undefined)[]> {
   try {
     const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(docxPath))
-    return manifest.version === 2 ? manifest.figures.map(figure => figure.figureNumber) : [manifest.figureNumber]
+    return manifest.version === 1
+      ? [manifest.figureNumber]
+      : manifest.figures.map(figure => figure.figureNumber)
   } catch {
     return [undefined]
   }
@@ -872,9 +1408,14 @@ async function verifyFigureDeliveries(
   } else if (results.some(result => result.status === 'not_assessed')) {
     status = 'not_assessed'
   }
+  const grades = new Set(
+    results.flatMap(result => result.evidenceGrade === undefined ? [] : [result.evidenceGrade]),
+  )
+  const onlyGrade = grades.size === 1 ? [...grades][0] : undefined
   return {
     status,
     acceptanceRef: first.acceptanceRef,
+    ...(onlyGrade === undefined ? {} : { evidenceGrade: onlyGrade }),
     ...(first.artifactRef === undefined ? {} : { artifactRef: first.artifactRef }),
     ...(first.docxSha256 === undefined ? {} : { docxSha256: first.docxSha256 }),
     ...(first.mediaCount === undefined ? {} : { mediaCount: first.mediaCount }),
@@ -907,11 +1448,11 @@ export async function verifyFiling(
   if (!existsSync(docxPath)) {
     throw new PatentFilingError(`待验收文件不存在：${docxPath}`)
   }
-  const report = obj(await runEngine(options, join(getEngineDir(), 'verify.py'), [
+  const report = await runVerifyEngine(options, [
     '--spec', options.specPath,
     '--docx', docxPath,
     '--template', options.templatePath,
-  ], cwd, signal), 'verify 报告')
+  ], cwd, signal)
   const errors = report.errors
   if (!Array.isArray(errors) || errors.some(entry => typeof entry !== 'string')) {
     throw new PatentFilingError('verify 报告的 errors 不是字符串数组')

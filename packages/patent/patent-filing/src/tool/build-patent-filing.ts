@@ -6,7 +6,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'
-import { SPEC_DRAFT_SCHEMA, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { FILING_REVIEW_REPORT_SCHEMA, SPEC_DRAFT_SCHEMA, renderFilingReviewReport, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary, FigurePlacementMetric } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
 import type { BuildEngineOptions } from '../filing/engine.ts'
@@ -21,8 +21,12 @@ const DESCRIPTION = [
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
   '成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。',
   'draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。',
-  '成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。',
+  'deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。',
+  '成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。',
   '给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。',
+  '成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。',
+  '给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。',
+  '内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。',
 ].join(' ')
 
 /** 模板反解体例的 JSON schema。 */
@@ -50,6 +54,7 @@ const FIGURE_EVIDENCE_SCHEMA = {
     acceptanceRef: { type: 'string', required: true },
     figureNumber: { type: 'integer', required: true },
     artifactRef: { type: 'string', required: true },
+    evidenceGrade: { type: 'string', enum: ['pdir', 'basic'] },
     consistent: { type: 'boolean', required: true },
     status: { type: 'string', required: true, enum: ['passed', 'failed', 'not_assessed', 'not_applicable'] },
     manualReview: { type: 'string', required: true, enum: ['pending', 'approved', 'rejected'] },
@@ -122,12 +127,74 @@ const FIGURE_METRIC_SCHEMA = {
   },
 } as const
 
+/* jscpd:ignore-start -- 预检报告是公开工具输出的一部分，重复列出与 validate_specification 相同的违规字段；patent-filing 不依赖 patent-tools，避免为一个 schema 引入跨包依赖。 */
+/** 预检阻断违规的 JSON schema。 */
+const PREFLIGHT_VIOLATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    rule: { type: 'string', required: true },
+    family: {
+      type: 'string',
+      required: true,
+      enum: ['structure', 'title', 'abstract', 'description', 'prohibitions', 'figures', 'claims'],
+    },
+    severity: { type: 'string', required: true, enum: ['error', 'warning'] },
+    blocking: { type: 'boolean', required: true },
+    section: { type: 'string' },
+    message: { type: 'string', required: true },
+    suggestion: { type: 'string' },
+    line: { type: 'number' },
+    matchedSentence: { type: 'string' },
+  },
+} as const
+/* jscpd:ignore-end */
+
+/** 预检未评估阻断项的 JSON schema。 */
+const PREFLIGHT_NOT_ASSESSED_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    id: { type: 'string', required: true },
+    label: { type: 'string', required: true },
+    reason: { type: 'string', required: true },
+    blocking: { type: 'boolean', required: true },
+  },
+} as const
+
+/** 成文预检摘要 schema。 */
+const FILING_PREFLIGHT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    formalBlockingPassed: { type: 'boolean', required: true },
+    draftDigest: { type: 'string', required: true },
+    blockingViolations: { type: 'array', required: true, items: PREFLIGHT_VIOLATION_SCHEMA },
+    blockingNotAssessed: { type: 'array', required: true, items: PREFLIGHT_NOT_ASSESSED_SCHEMA },
+  },
+} as const
+
 /** 输出 canonical 值的 JSON schema。 */
 const RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
     docxPath: { type: 'string', required: true },
+    deliveryProfile: { type: 'string', required: true, enum: ['review', 'formal'] },
+    deliveryManifestPath: { type: 'string', required: true },
+    draftDigest: { type: 'string' },
+    signingReceiptRef: { type: 'string' },
+    pendingBibliographic: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          field: { type: 'string', required: true },
+          value: { type: 'string', required: true },
+        },
+      },
+    },
     figures: { type: 'array', required: true, items: { type: 'string' } },
     sections: { type: 'array', required: true, items: SECTION_TALLY_SCHEMA },
     numberingTotal: { type: 'number', required: true },
@@ -142,6 +209,8 @@ const RESULT_SCHEMA = {
     figureDeliveryRefs: { type: 'array', items: { type: 'string' } },
     figureDeliveryManifestSha256: { type: 'string' },
     pdfSha256: { type: 'string' },
+    filingPreflight: FILING_PREFLIGHT_SCHEMA,
+    filingReview: FILING_REVIEW_REPORT_SCHEMA,
     verification: { ...VERIFY_RESULT_SCHEMA, required: true },
   },
 } as const
@@ -181,6 +250,13 @@ function renderFigureMetrics(metrics: readonly FigurePlacementMetric[]): string[
   })
 }
 
+/** 把成文预检摘要渲染为模型可读行。 */
+function renderFilingPreflight(summary: NonNullable<FilingBuildResult['filingPreflight']>): string {
+  const blocked = summary.blockingViolations.length + summary.blockingNotAssessed.length
+  const status = summary.formalBlockingPassed ? '通过' : `未通过（${String(blocked)} 项阻断）`
+  return `正式提交预检：${status} · draft ${summary.draftDigest.slice(0, 23)}…`
+}
+
 /**
  * 把成文结果渲染为模型可读文本。
  * @param value - 成文结果。
@@ -195,12 +271,24 @@ export function renderBuildResult(value: FilingBuildResult): string {
   } else if (value.figureDeliveryRef !== undefined) {
     deliveryLines.push(`附图交付引用：${value.figureDeliveryRef}${pdfSuffix}`)
   }
+  const profileLine = value.deliveryProfile === 'formal'
+    ? '交付档：formal（正式提交件）'
+    : '交付档：review（待确认稿，非提交件）'
   const lines = [
     `成品：${value.docxPath}`,
+    profileLine,
+    ...(value.draftDigest === undefined ? [] : [`草案摘要：${value.draftDigest}`]),
+    ...(value.signingReceiptRef === undefined ? [] : [`签认 receipt：${value.signingReceiptRef}`]),
+    ...(value.pendingBibliographic === undefined || value.pendingBibliographic.length === 0
+      ? []
+      : [`待补录著录项：${value.pendingBibliographic.map(entry => `${entry.field}=${entry.value}`).join('、')}`]),
     ...renderVerification(value.verification),
     ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
     ...deliveryLines,
+    ...(value.filingPreflight === undefined ? [] : [renderFilingPreflight(value.filingPreflight)]),
+    ...(value.filingReview === undefined ? [] : renderFilingReviewReport(value.filingReview)),
     ...value.warnings.map(warning => `提示：${warning}`),
+    `交付记录：${value.deliveryManifestPath}（sha256 ${value.figureDeliveryManifestSha256?.slice(0, 16) ?? ''}…）`,
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
     ...(value.figureMetrics === undefined ? [] : renderFigureMetrics(value.figureMetrics)),
@@ -212,21 +300,14 @@ export function renderBuildResult(value: FilingBuildResult): string {
 }
 
 /**
- * 把成文后自动验收的结论渲染为模型可读行。
- *
- * 未通过时写明成品已在盘上：调用方既要知道该修正哪几条断言，也要知道盘上已有一份
- * 待替换的成品，不必把它当成成文失败。
- * @param verification - 成文后立刻跑出的验收结论。
- * @returns 一行结论，或结论加逐条未通过断言。
- */
-/**
  * 把附图证据复核摘要渲染为模型可读行。
  * @param evidence - 按验收引用重算的摘要。
  * @returns 复核结论与逐条差异。
  */
 function renderFigureEvidence(evidence: FigureEvidenceSummary): string[] {
   const headline = `附图证据：${evidence.acceptanceRef} → 图 ${String(evidence.figureNumber)}（${evidence.artifactRef}）`
-  const status = `复核：${evidence.consistent ? '一致' : '不一致'} · 检查状态 ${evidence.status} · 人工复核 ${evidence.manualReview}`
+  const grade = evidence.evidenceGrade === undefined ? '' : ` · 证据等级 ${evidence.evidenceGrade}`
+  const status = `复核：${evidence.consistent ? '一致' : '不一致'}${grade} · 检查状态 ${evidence.status} · 人工复核 ${evidence.manualReview}`
   return [
     headline,
     status,
@@ -234,13 +315,18 @@ function renderFigureEvidence(evidence: FigureEvidenceSummary): string[] {
   ]
 }
 
+/**
+ * 把成文后自动验收的结论渲染为模型可读行。
+ * @param verification - 成文后立刻跑出的验收结论。
+ * @returns 一行结论，或结论加逐条未通过断言。
+ */
 function renderVerification(verification: FilingVerifyResult): string[] {
   const { info } = verification
   if (verification.passed) {
     return [`验收：✅ 断言全部通过（分节 ${info.sections} · 权项 ${info.claims} · 附图 ${info.figures}）`]
   }
   return [
-    `验收：❌ ${verification.errors.length} 项未通过——成品已写出，修正草案后重新成文：`,
+    `验收：❌ ${verification.errors.length} 项未通过——成品未交付，修正草案后重新成文：`,
     ...verification.errors.map(error => `  - ${error}`),
   ]
 }
@@ -265,7 +351,16 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       outputName: {
         type: 'string',
         required: true,
-        description: '输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白',
+        description: '输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白。实际文件名按交付档派生：review 附「（待确认稿，非提交件）」，formal 附 .formal-<draftDigest>',
+      },
+      deliveryProfile: {
+        type: 'string',
+        enum: ['review', 'formal'] as const,
+        description: '交付档：缺省 review（待确认稿，非提交件）；formal 需要 draft、caseId、filing_review_ref 与 signing_receipt_ref，并通过严格预检与质量审核',
+      },
+      signing_receipt_ref: {
+        type: 'string',
+        description: 'formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填',
       },
       caseId: {
         type: 'string',
@@ -290,7 +385,11 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       },
       delivery_pdf: {
         type: 'string',
-        description: '同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录，未给出时不登记 PDF',
+        description: '同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录',
+      },
+      filing_review_ref: {
+        type: 'string',
+        description: '申请文件提交前审核 receipt 引用 `filing_review@<64 位摘要>`；给出时按引用重读并校验当前草案 digest 与案件一致性，结论展示在 filingReview',
       },
     },
     output: {
@@ -299,18 +398,23 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
     },
     async execute(args, exec) {
       // 旧 content 参数已从 schema 删除：执行器的参数校验会以防缺 draft 拒绝，到不了这里。
-      const content = contentFromDraft(validateSpecDraft(args.draft))
+      const draft = validateSpecDraft(args.draft)
+      const content = contentFromDraft(draft)
       const cwd = await callCwd(options, exec)
       return buildFiling(
         {
           content,
+          draft,
           outputName: args.outputName,
+          ...(args.deliveryProfile !== undefined ? { deliveryProfile: args.deliveryProfile } : {}),
           ...(args.caseId !== undefined ? { caseId: args.caseId } : {}),
           ...(args.outputDir !== undefined ? { outputDir: args.outputDir } : {}),
           ...(args.captionInImage !== undefined ? { captionInImage: args.captionInImage } : {}),
           ...(args.acceptance_ref !== undefined ? { acceptanceRef: args.acceptance_ref } : {}),
           ...(args.figure_number !== undefined ? { figureNumber: args.figure_number } : {}),
           ...(args.delivery_pdf !== undefined ? { deliveryPdf: args.delivery_pdf } : {}),
+          ...(args.filing_review_ref !== undefined ? { filingReviewRef: args.filing_review_ref } : {}),
+          ...(args.signing_receipt_ref !== undefined ? { signingReceiptRef: args.signing_receipt_ref } : {}),
         },
         options,
         cwd,

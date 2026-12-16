@@ -459,8 +459,8 @@
   en: 0fcc80c7ee440ec3
   zh: 0fcc80c7ee440ec3
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/draft-specification:
-  en: a4e40c41aba92520
-  zh: ac1b1c1da4895599
+  en: f1b6da31cce0a270
+  zh: 941914099cb02529
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/evaluate-evidence:
   en: be703a5e63e53a4b
   zh: a30cf4126c7dbbd6
@@ -522,14 +522,14 @@
   en: 8a0a48b6997e8c82
   zh: 51f4701c4efe0076
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/patent-workflow-run:
-  en: aa20ec5c78ee5f11
-  zh: 29afaf6129c74061
+  en: cb9985860be90ee4
+  zh: 2d240aa469022eef
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/recognize-chemical-structure:
   en: d23cf293a4051b66
   zh: 1d8fbb3adc4c7be1
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/record-figure-review:
-  en: 3e4bfa3f8b65749b
-  zh: 7a17e6d0c8a9794a
+  en: 153d5f35bfb62118
+  zh: ae5a8e12653c0c06
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/response-diff:
   en: 7a9e4199539e4603
   zh: 7a9e4199539e4603
@@ -546,8 +546,8 @@
   en: 1033463f28be6a70
   zh: ea1c7439878e65cd
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/validate-specification:
-  en: 9d629a818aab04d7
-  zh: 6dd3ad13565be6b6
+  en: eec7398f36718ecd
+  zh: b1712e054f92e3f7
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/verify-patent-figure:
   en: ef824d7c881a0f24
   zh: 059891869d467c1e
@@ -558,8 +558,8 @@
   en: 5ad102b013042c68
   zh: 5ad102b013042c68
 /tool-schema-catalog/deepseek-ai-dsh-patent-document/render-patent-document:
-  en: 012474250cd81699
-  zh: 089829832352e034
+  en: 47e9d5f3b997ed4a
+  zh: 1f24281a3f99314b
 /tool-schema-catalog/deepseek-ai-dsh-patent-document/verify-deliverable:
   en: 29e25efb3b6090d4
   zh: 06ea185b81ff4c99
@@ -567,11 +567,11 @@
   en: b4acc0441e4efa93
   zh: b4acc0441e4efa93
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/build-patent-filing:
-  en: 8b0709dee52166d5
-  zh: 8b0709dee52166d5
+  en: cf7902c983a211a1
+  zh: cf7902c983a211a1
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/verify-patent-filing:
-  en: 9c4e1b58aa005f98
-  zh: 9c4e1b58aa005f98
+  en: b996da71fafb52c5
+  zh: b996da71fafb52c5
 /tool-schema-catalog/deepseek-ai-dsh-patent-deadline:
   en: ba0d1ad10812e2db
   zh: ba0d1ad10812e2db

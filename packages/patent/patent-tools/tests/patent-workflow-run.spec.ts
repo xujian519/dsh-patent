@@ -2531,7 +2531,7 @@ describe('specification workflow gates', () => {
         input: `本实施例提供一种检测装置，${quotedFeature}。`,
         approveStageIds: ['review_gate'],
         title: '一种检测装置',
-        abstract: '摘要内容。关键词：检测。',
+        abstract: '摘要内容。',
         background: '现有检测装置的检测精度不足。',
         patentType: 'invention',
         hasDrawings: false,

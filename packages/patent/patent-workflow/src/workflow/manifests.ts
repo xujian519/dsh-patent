@@ -1,5 +1,5 @@
 /**
- * src/patent/workflow — 内置 manifest 数据（8 个 + 目录）。
+ * src/patent/workflow — 内置 manifest 数据（9 个 + 目录）。
  *
  * 纯数据常量，零执行依赖。类型契约（WorkflowManifest）来自 dsh-patent-core。
  *
@@ -103,6 +103,39 @@ const DRAFT_SPECIFICATION_STAGE: WorkflowStage = {
   strategy: 'chain',
   description: '生成五部分说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式，确定性）：具体实施方式按实施例标题分块，复核每块原文锚点并标注特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的块整块丢弃，标题前的总述段除外；交底原文中已写明的三条替代抄入实施例索引，定位不到的记缺口且不补写',
   atom: 'draft-specification',
+}
+
+/** 披露链与提交前审核共用的说明书与权项形式检查阶段。 */
+const SPEC_CHECK_DISCLOSURE_STAGE: WorkflowStage = {
+  id: 'spec_check',
+  strategy: 'chain',
+  description: '说明书与权利要求合规检查（A26.3/A26.4）：五部分章节、充分公开与权项特征支持',
+  atom: 'spec-check',
+  params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
+}
+
+/** 附图标记双向一致性阶段：披露链、可专利性链与提交前审核共用。 */
+const FIGURE_CONSISTENCY_STAGE: WorkflowStage = {
+  id: 'figure_consistency',
+  strategy: 'chain',
+  description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
+  atom: 'figure-consistency',
+}
+
+/** 充分公开实体判定阶段：披露链与提交前审核共用。 */
+const ENABLEMENT_REPORT_STAGE: WorkflowStage = {
+  id: 'enablement_report',
+  strategy: 'chain',
+  description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
+  atom: 'enablement-report',
+}
+
+/** 概括范围实体判定阶段：披露链与提交前审核共用。 */
+const CLAIM_BREADTH_STAGE: WorkflowStage = {
+  id: 'claim_breadth',
+  strategy: 'chain',
+  description: '概括范围实体判定（A26.4，warn 级）：逐条列出上位概括，复核说明书支撑摘录的原文锚点与并列下位效果',
+  atom: 'claim-breadth',
 }
 
 /** 引用真实性校验阶段：新颖性与创造性共用。 */
@@ -291,31 +324,10 @@ export const patentDisclosureManifest: WorkflowManifest = {
     },
     ...FIGURE_ANALYSIS_STAGES,
     DRAFT_SPECIFICATION_STAGE,
-    {
-      id: 'spec_check',
-      strategy: 'chain',
-      description: '说明书与权利要求合规检查（A26.3/A26.4）：五部分章节、充分公开与权项特征支持',
-      atom: 'spec-check',
-      params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
-    },
-    {
-      id: 'figure_consistency',
-      strategy: 'chain',
-      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
-      atom: 'figure-consistency',
-    },
-    {
-      id: 'enablement_report',
-      strategy: 'chain',
-      description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
-      atom: 'enablement-report',
-    },
-    {
-      id: 'claim_breadth',
-      strategy: 'chain',
-      description: '概括范围实体判定（A26.4，warn 级）：逐条列出上位概括，复核说明书支撑摘录的原文锚点与并列下位效果',
-      atom: 'claim-breadth',
-    },
+    SPEC_CHECK_DISCLOSURE_STAGE,
+    FIGURE_CONSISTENCY_STAGE,
+    ENABLEMENT_REPORT_STAGE,
+    CLAIM_BREADTH_STAGE,
     {
       id: 'slop_clean',
       // 披露链的权利要求由 `draft_claims` 确定性渲染，文件格式（"其特征在于"、分号特征串）
@@ -542,12 +554,7 @@ export const patentPatentabilityManifest: WorkflowManifest = {
       atom: 'spec-check',
       params: { mode: 'spec', text_key: 'specification', claims_key: 'draft' },
     },
-    {
-      id: 'figure_consistency',
-      strategy: 'chain',
-      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
-      atom: 'figure-consistency',
-    },
+    FIGURE_CONSISTENCY_STAGE,
     {
       id: 'legal_gaps',
       strategy: 'chain',
@@ -983,6 +990,53 @@ export const patentInfringementManifest: WorkflowManifest = {
   validation: { requireAllSteps: true, maxRetries: 2 },
 }
 
+/**
+ * 内置：申请文件提交前审核 manifest（轻量审核：只接收当前草案与审核所需结构）。
+ *
+ * 阶段固定为八步，不做回退改写；draft_review 只留下争议点，由 revision_ledger
+ * 对账后交人工处理。`legal_gaps` 使用 filing 专用 profile，只汇总实际覆盖的
+ * 撰写质量义务。最终由工具层按运行结束时的状态生成 `filing_review@<digest>` receipt。
+ */
+export const patentFilingReviewManifest: WorkflowManifest = {
+  id: 'patent_filing_review_v1',
+  guidelineRevision: SHIPPED_GUIDELINE_REVISION,
+  name: '申请文件提交前审核',
+  caseType: 'filing_review',
+  stages: [
+    SPEC_CHECK_DISCLOSURE_STAGE,
+    FIGURE_CONSISTENCY_STAGE,
+    ENABLEMENT_REPORT_STAGE,
+    CLAIM_BREADTH_STAGE,
+    {
+      id: 'draft_review',
+      strategy: 'chain',
+      description: '撰写链换位审查：只读说明书、权利要求、PFIE 特征与检索文献，按 26.3/26.4/清楚性/单一性/33 条列出争议点；本 manifest 不做回退改写，由修订账本对账后交人工复核',
+      atom: 'draft-review',
+    },
+    {
+      id: 'revision_ledger',
+      strategy: 'chain',
+      description: '修订逐条对账（确定性）：按稳定 finding id 折叠 draft-review 争议点，输出仍存在、新增与清账状态',
+      atom: 'revision-ledger',
+    },
+    {
+      id: 'legal_gaps',
+      strategy: 'chain',
+      description: '法条缺口汇总（filing profile）：只汇总本次审核实际覆盖的撰写质量义务，缺少必需输入记未评估；不冒充已完成检索、新颖性或程序期限审核',
+      atom: 'legal-gaps',
+      params: { profile: 'filing' },
+    },
+    {
+      id: 'draft_quality',
+      strategy: 'chain',
+      description: '提交前审核质量账本（确定性）：按七门逐条判定与 0–100 标量，并给出四档处置结论',
+      atom: 'draft-quality-ledger',
+      params: { profile: 'filing' },
+    },
+  ],
+  validation: { requireAllSteps: true, maxRetries: 0 },
+}
+
 /** 内置 patent workflow manifest 实例清单（单一数据源）。 */
 export const builtinPatentManifests: readonly WorkflowManifest[] = [
   patentNoveltyManifest,
@@ -993,4 +1047,5 @@ export const builtinPatentManifests: readonly WorkflowManifest[] = [
   patentInvalidationManifest,
   patentReexaminationManifest,
   patentInfringementManifest,
+  patentFilingReviewManifest,
 ]

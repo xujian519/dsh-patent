@@ -39,16 +39,6 @@
     "numbering_pattern": "^\\[(\\d{4})\\]",
     "continuity": true,
     "page_numbers": true,
-    "forbid_text": [
-      "内部复核稿",
-      "待补案卷号",
-      "待签",
-      "AI 辅助生成",
-      "不构成正式法律意见",
-      "（摘要正文实测",
-      "待代理师复核",
-      "HITL"
-    ],
     "forbid_colors": true,
     "max_sizes_pt": [12]
   }

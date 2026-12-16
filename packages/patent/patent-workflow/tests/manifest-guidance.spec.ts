@@ -13,6 +13,7 @@ import {
 /** 内置 manifest 目录的完整 id 集（新增作业须在此显式登记）。 */
 const EXPECTED_MANIFEST_IDS = [
   'patent_disclosure_v1',
+  'patent_filing_review_v1',
   'patent_infringement_v1',
   'patent_invalidation_v1',
   'patent_inventiveness_v1',
@@ -144,7 +145,7 @@ describe('内置 manifest 的阶段法律指引（guidance）', () => {
     }
   })
 
-  it('目录覆盖八个作业且 id 唯一', () => {
+  it('目录覆盖九个作业且 id 唯一', () => {
     const ids = builtinPatentManifests.map(manifest => manifest.id)
     expect([...ids].sort()).toEqual(EXPECTED_MANIFEST_IDS)
     expect(new Set(ids).size).toBe(ids.length)

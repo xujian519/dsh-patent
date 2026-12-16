@@ -68,7 +68,7 @@ describe('SpecCheckHandler', () => {
       mode: 'spec',
       text: VALID_SPEC,
       title: '一种检测装置',
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       patent_type: 'invention',
       has_drawings: true,
       figure_analysis: [{ usable: true, components: [{ refNumber: '1' }] }],

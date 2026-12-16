@@ -4,8 +4,8 @@
   "metrics": {
     "caseCount": 36,
     "cleanCaseCount": 10,
-    "expectationCount": 31,
-    "tp": 31,
+    "expectationCount": 30,
+    "tp": 30,
     "fp": 0,
     "fn": 0,
     "unassessedExpectations": 0,
@@ -23,7 +23,7 @@
     {
       "gate": "spec-check",
       "cases": 27,
-      "tp": 22,
+      "tp": 21,
       "fp": 0,
       "fn": 0,
       "unassessedExpectations": 0
@@ -376,13 +376,13 @@
         {
           "gate": "spec-check",
           "status": "assessed",
-          "tp": 2,
+          "tp": 1,
           "fp": 0,
           "fn": 0,
           "unassessedExpectations": 0
         }
       ],
-      "tp": 2,
+      "tp": 1,
       "fp": 0,
       "fn": 0,
       "unassessedExpectations": 0,

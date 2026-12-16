@@ -59,6 +59,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'patent-teams/team-created',
   'patent-teams/team-deleted',
   'patent/evidence-ledger',
+  'patent/filing-review',
   'patent/legal-gaps',
   'patent/model-call',
   'patent/plan-compiled',

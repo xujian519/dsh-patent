@@ -784,12 +784,17 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(text(result)).toContain('验收文件')
       expect(text(result)).toContain('草稿证据链')
       const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      expect(file.version).toBe(2)
+      if (file.version !== 2) throw new Error('expected version 2 acceptance file')
       const record = file.figures[0]!
+      expect(record.version).toBe(2)
+      expect(record.evidenceGrade).toBe('basic')
       expect(record.artifactRef).toBe(meta.ref)
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_assessed')
       expect(record.checks.deliveryReview?.status).toBe('not_assessed')
       expect(record.checks.compliance?.status).toBe('not_assessed')
+      expect(record.reviewCriteria).toEqual({ render: {} })
       expect(record.manualReview.status).toBe('pending')
       const acceptance = (result as { value: { acceptance: { ref: string; path?: string; artifactRef: string } } }).value.acceptance
       expect(acceptance.artifactRef).toBe(meta.ref)
@@ -797,6 +802,43 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
       const stored = await getArtifact(caseDir, acceptance.ref)
       expect(parseFigureAcceptanceJson(stored.text).recordDigest).toBe(file.recordDigest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('把写盘复核判据写入验收记录', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-criteria-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('<text x="10" y="15" font-size="5">1</text>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-criteria'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          delivery_review: true,
+          target_office: 'pct',
+          patent_type: 'invention',
+          text_clearance_mm: 0,
+          min_font_mm: 1,
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      expect(file.version).toBe(2)
+      if (file.version !== 2) throw new Error('expected v2 acceptance file')
+      expect(file.figures[0]?.reviewCriteria).toEqual({
+        render: { textClearanceMm: 0, minFontMm: 1 },
+        delivery: { office: 'pct', patentType: 'invention' },
+      })
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -1095,12 +1137,17 @@ describe('verify_patent_figure acceptance_out', () => {
         expected: { scope: 'figure-semantic', semanticDigest },
       }])
       const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      expect(file.version).toBe(2)
+      if (file.version !== 2) throw new Error('expected version 2 acceptance file')
       const record = file.figures[0]!
+      expect(record.version).toBe(2)
+      expect(record.evidenceGrade).toBe('pdir')
       expect(record.artifactRef).toBe(meta.ref)
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_applicable')
       expect(record.checks.analysisComparison.status).toBe('not_assessed')
       expect(record.checks.evidenceCheck.status).toBe('not_applicable')
+      expect(record.reviewCriteria).toEqual({ render: { minFontMm: 1 } })
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

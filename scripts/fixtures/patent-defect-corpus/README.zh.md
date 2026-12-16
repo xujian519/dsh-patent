@@ -38,7 +38,7 @@
 ## 语料构成
 
 - 10 份干净基线，其中一份无附图，其附图 gate 为 `not_applicable`。
-- 17 个 `spec-check` 缺陷 case，共 21 条期望。
+- 17 个 `spec-check` 缺陷 case，共 20 条期望。
 - 9 个 `figure-consistency` 缺陷 case，共 9 条期望。
 - 合计：36 个 case，30 条期望。
 
@@ -48,7 +48,7 @@
 
 `cases/` 保存三件撰写案（一件实用新型、一件图形已转路径的实用新型、一件发明）脱敏后的只读夹具。`cases/manifest.json` 记录每案的草案、附图、案卷日志摘录与缺陷对。申请人、发明人、代理机构统一替换为 `待补录`；案号使用 `fixture-*` 标识；绝对附图路径替换为本地文件名；只复制列出的最小产物。
 
-缺陷对为质量门任务提供命中与干净对照：带与不带关键词行的摘要、无 `<text>` 的转路径 SVG 与带文字元素的 SVG、带审阅版标记的 claims-spec 摘录与干净摘录。这些夹具尚未纳入 `patent-defect-eval.ts` 评分；各缺陷条目写明的后续任务在规则落地时消费它们。`scripts/patent-quality-fixtures.spec.ts` 校验清单、脱敏与对照。
+缺陷对为质量门任务提供命中与干净对照：带与不带关键词行的摘要、无 `<text>` 的转路径 SVG 与带文字元素的 SVG、带审阅版标记的 claims-spec 摘录与干净摘录。摘要关键词行对由 Q1a 规则消费；其余缺陷对尚未纳入 `patent-defect-eval.ts` 评分，等待各自列明的后续任务。`scripts/patent-quality-fixtures.spec.ts` 校验清单、脱敏与对照。
 
 ## 命令
 

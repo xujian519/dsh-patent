@@ -1,32 +1,33 @@
 /**
- * 申请文件成文前的形式预检。
+ * 申请文件成文前的预检：校验文本与成文草案同源，输入由 `buildFiling` 提供。
  *
- * `build_patent_filing` 只做草案结构校验（`validateSpecDraft`），不跑形式规则；
- * 交付门禁里的 `validate_specification` 又只按会话记账，无法证明模型交给它的
- * 文本就是这次要成文的草案。正式稿的形式错误（附图标记括号、图号空格、摘要
- * 篇幅、禁止性表述、发明名称）因此可能整批漏出。
- *
- * 本模块用 docx 通道同一份 `contentFromDraft` 映射重建说明书全文，再跑
- * `validateSpecification` 的确定性规则。校验的文本与成文的文本出自同一次映射，
- * 所以两者的标题、项号与图号必然同源。章节标题由映射按 `SPEC_PART_ORDER` 生成，
- * 集合与顺序不可能错；`structure` 族里能命中的只剩与草案内容有关的项
- * （实用新型缺附图、声明无附图却引用图号）。
+ * `auditFilingDraft()` 保持纯函数/同步：调用方先异步解析同案、同 artifact digest
+ * 的 `figure_analysis` 与 `numeral_table`，再把结果和缺失项传进来。结果带逐规则
+ * `blocking` 元数据与 `formalBlockingPassed` 摘要，供 strict/review 两档按需拒绝或提示。
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/filing-form-audit
  */
 
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
-import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FilingPreflightFigureAnalysis,
+  FilingPreflightMissingInput,
+  FilingPreflightNumeral,
+  FilingPreflightReport,
+  FilingPreflightViolation,
+  SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
 import { validateSpecification } from '../validate-specification.ts'
-import type { SpecFamily, SpecViolation } from '../spec-types.ts'
+import type { FigureAnalysisResult, NumeralTableItem, SpecNotAssessed } from '../spec-types.ts'
 
-/**
- * 阻断成文的规则族：章节结构、附图形式、摘要、禁止性条款与发明名称。
- *
- * `description` 与 `claims` 族是实质撰写判断（实施例存在性、数值范围端点、
- * 特征覆盖），一份没写「实施例」字样的合法说明书也会命中；它们属于审查意见
- * 阶段的质量项，不构成形式退案理由，交给 `validate_specification` 的完整报告。
- */
-const FORM_FAMILIES: ReadonlySet<SpecFamily> = new Set(['structure', 'figures', 'abstract', 'prohibitions', 'title'])
+/** 预检附带的附图输入与缺失项。 */
+export type FilingDraftAuditOptions = {
+  /** 同案、同 artifact digest 解析出的图面分析结果。 */
+  readonly figureAnalysis?: readonly FilingPreflightFigureAnalysis[]
+  /** 同案解析出的附图标记表。 */
+  readonly numeralTable?: readonly FilingPreflightNumeral[]
+  /** 未能解析的必需输入；在预检中一律视为正式提交阻断的未评估项。 */
+  readonly missing?: readonly FilingPreflightMissingInput[]
+}
 
 /**
  * 说明书正文按 docx 通道的节点顺序摊平为带 Markdown 标题的全文。
@@ -43,15 +44,41 @@ export function formTextFromDraft(draft: SpecDraft): { text: string; claims: str
   return { text, claims, abstract }
 }
 
+/** 把只读解析结果收窄为校验器接受的可变输入。 */
+function normalizeFigureInputs(options: FilingDraftAuditOptions): {
+  readonly figure_analysis?: FigureAnalysisResult[]
+  readonly numeral_table?: NumeralTableItem[]
+} {
+  return {
+    ...(options.figureAnalysis === undefined
+      ? {}
+      : {
+        figure_analysis: options.figureAnalysis.map(figure => ({
+          ...(figure.figureNumber === undefined ? {} : { figureNumber: figure.figureNumber }),
+          usable: figure.usable,
+          ...(figure.components === undefined
+            ? {}
+            : { components: figure.components.map(component => ({ refNumber: component.refNumber })) }),
+        })),
+      }),
+    ...(options.numeralTable === undefined
+      ? {}
+      : { numeral_table: options.numeralTable.map(item => ({ numeral: item.numeral })) }),
+  }
+}
+
 /**
- * 对一份草案跑形式规则，只返回阻断成文的违规。
+ * 对一份草案跑正式提交预检；保持纯函数、同步，不访问文件或服务。
  *
- * warning 不阻断成文：体例项中以本部署的模板为准的部分（段落编号）在模板里已经决定，
- * 而启发式告警（附图引用、有益效果对比）不足以拒绝一份申请文件。
+ * 校验文本由 docx 通道同一份 `contentFromDraft` 映射重建；`figure_analysis` 与
+ * `numeral_table` 由调用方异步解析后传入。缺失输入在结果中保留为阻断的
+ * `not_assessed` 项；`formalBlockingPassed` 只看逐规则 `blocking` 元数据与阻断的
+ * 未评估项，不以总体 `passed` 代替。
  * @param draft - 已通过 `validateSpecDraft` 的草案。
- * @returns 阻断成文的 error 级形式违规；无违规时为空数组。
+ * @param options - 解析出的附图输入与缺失项。
+ * @returns 违规、未评估项、正式阻断摘要与草案摘要。
  */
-export function auditFilingDraft(draft: SpecDraft): SpecViolation[] {
+export function auditFilingDraft(draft: SpecDraft, options: FilingDraftAuditOptions = {}): FilingPreflightReport {
   const { text, claims, abstract } = formTextFromDraft(draft)
   const report = validateSpecification({
     text,
@@ -61,29 +88,34 @@ export function auditFilingDraft(draft: SpecDraft): SpecViolation[] {
     ...(draft.patentType === undefined ? {} : { patent_type: draft.patentType }),
     has_drawings: draft.figureFiles.length > 0,
     drawing_count: draft.figureFiles.length,
+    ...normalizeFigureInputs(options),
   })
-  return report.violations.filter(
-    violation => violation.severity === 'error' && FORM_FAMILIES.has(violation.family),
+  const violations: FilingPreflightViolation[] = report.violations.map(violation => ({
+    ...violation,
+    blocking: violation.blocking === true,
+  }))
+  const notAssessed = new Map<string, SpecNotAssessed>(
+    report.not_assessed.map(item => [item.id, item]),
   )
-}
-
-/**
- * 把阻断项渲染成模型可据此修改草案的拒绝理由。
- *
- * 行号指向本模块重建的全文，模型手上没有这份文本，指不到自己该改的那句；
- * 因此给出规则命中的原句。
- * @param violations - 形式规则报出的 error 级违规。
- * @returns 逐条列出规则、命中句与修法的多行文本。
- */
-export function renderFilingFormDenial(violations: readonly SpecViolation[]): string {
-  const lines = [
-    `申请文件形式预检未通过，成文已拒绝（${violations.length} 项）：`,
-  ]
-  for (const violation of violations) {
-    lines.push(`- ${violation.rule}：${violation.message}`)
-    if (violation.matchedSentence !== undefined) lines.push(`  命中句：${violation.matchedSentence}`)
-    if (violation.suggestion !== undefined) lines.push(`  修法：${violation.suggestion}`)
+  for (const missing of options.missing ?? []) {
+    notAssessed.set(missing.id, {
+      id: missing.id,
+      label: missing.label,
+      reason: missing.reason,
+      blocking: true,
+    })
   }
-  lines.push('修改 draft 后重新调用；被拒绝的调用不会写出 docx。')
-  return lines.join('\n')
+  const notAssessedList = [...notAssessed.values()]
+  return {
+    violations,
+    notAssessed: notAssessedList.map(item => ({
+      id: item.id,
+      label: item.label,
+      reason: item.reason,
+      blocking: item.blocking === true,
+    })),
+    formalBlockingPassed: !violations.some(violation => violation.blocking)
+      && !notAssessedList.some(item => item.blocking === true),
+    draftDigest: report.draftDigest,
+  }
 }

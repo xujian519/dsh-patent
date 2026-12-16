@@ -106,6 +106,20 @@ export async function buildPdirFigureChecks(input: PdirFigureChecksInput): Promi
 }
 
 /**
+ * 读取 v2 artifact 中与交付链哈希一致的 SVG 正文。
+ * @param caseDir - 案件根目录。
+ * @param artifact - v2 artifact。
+ * @returns SVG 正文；来源不可读或哈希不一致时 undefined。
+ */
+export async function readPdirCheckedSvg(
+  caseDir: string,
+  artifact: DrawingArtifact,
+): Promise<string | undefined> {
+  const sources = await readPdirSources(caseDir, artifact)
+  return findCheckedSvg(artifact, sources)
+}
+
+/**
  * 校验 artifact 的语义确认 receipt。
  *
  * 只有审批提供方确认 receipt 的签发方、案件与 `caseSemanticDigest` 后，逐条证据

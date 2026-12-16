@@ -137,10 +137,32 @@ describe('renderSpecDraftSections', () => {
     expect(map['specification-body']).toContain('<td>&lt;v&gt;</td>')
   })
 
+  it('说明书附图按图序生成图片页，无附图时为空串', () => {
+    const map = renderSpecDraftSections(specDraft())
+    expect(map.figures).toBe(
+      '<h2>说明书附图</h2><div class="figure-pages">'
+      + '<figure class="patent-figure"><img src="fig1.svg" alt="图1"></figure>'
+      + '<figure class="patent-figure"><img src="fig2.svg" alt="图2"></figure></div>',
+    )
+    const imageFree = renderSpecDraftSections(specDraft({
+      figureFiles: [],
+      sections: { ...specDraft().sections, drawingDescriptions: [] },
+    }))
+    expect(imageFree.figures).toBe('')
+  })
+
+  it('渲染器传入的图片 src 覆盖草案路径，缺项回退原路径并转义', () => {
+    const map = renderSpecDraftSections(specDraft(), ['data:image/png;base64,AAA'])
+    expect(map.figures).toContain('<img src="data:image/png;base64,AAA" alt="图1">')
+    expect(map.figures).toContain('<img src="fig2.svg" alt="图2">')
+    const escaped = renderSpecDraftSections(specDraft({ figureFiles: ['a"b.png'] }), [])
+    expect(escaped.figures).toContain('src="a&quot;b.png"')
+  })
+
   it('摘要包含段落与摘要附图号（缺省 1）', () => {
     const map = renderSpecDraftSections(specDraft())
     expect(map.abstract).toBe(
-      '<div class="abstract-box"><h3>摘要</h3>'
+      '<div class="abstract-box"><h2>说明书摘要</h2>'
       + '<p>本发明公开一种智能保温杯，主要用途是恒温饮水。</p>'
       + '<p><strong>摘要附图：</strong>图 <span class="mono">1</span></p></div>',
     )
@@ -159,7 +181,7 @@ describe('renderSpecDraftSections', () => {
     expect(map['specification-body']).not.toContain('<h3>附图说明</h3>')
     expect(map['specification-body']).toContain('<h3>具体实施方式</h3>')
     expect(map.abstract).toBe(
-      '<div class="abstract-box"><h3>摘要</h3>'
+      '<div class="abstract-box"><h2>说明书摘要</h2>'
       + '<p>本发明公开一种智能保温杯，主要用途是恒温饮水。</p></div>',
     )
   })

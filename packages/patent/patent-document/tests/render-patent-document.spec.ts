@@ -470,9 +470,10 @@ describe('renderPatentDocument', () => {
     }
   })
 
-  it('degrades to HTML-only when no Chrome is discoverable', async () => {
+  it('degrades to HTML-only when no Chrome is discoverable and removes a stale PDF', async () => {
     const dir = makeTempDir()
     try {
+      writeFileSync(join(dir, 'no-chrome.pdf'), 'stale pdf')
       const result = await renderPatentDocument(
         {
           template: 'patentability-opinion',
@@ -488,6 +489,7 @@ describe('renderPatentDocument', () => {
       expect(result.pdfPath).toBeUndefined()
       expect(result.pdfError).toBeDefined()
       expect(result.pdfError).toContain('未找到 Chrome')
+      expect(existsSync(join(dir, 'no-chrome.pdf'))).toBe(false)
     } finally {
       cleanup(dir)
     }
@@ -1046,6 +1048,50 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
       expect(body).not.toContain('________')
       expect(body).not.toContain('<h4')
       expect(result.warnings.join(' ')).toContain('HTML 总页数未回填')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('embeds readable claims-spec figures as data URIs and warns for unreadable or unsupported files', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'fig1.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+      writeFileSync(join(dir, 'fig2.bmp'), 'bmp')
+      const draftValue: SpecDraft = {
+        ...draft(),
+        figureFiles: ['fig1.png', 'missing.svg', 'fig2.bmp'],
+        sections: {
+          ...draft().sections,
+          drawingDescriptions: [{ kind: 'list', items: ['整体结构示意图', '剖视图', '模块框图'] }],
+        },
+      }
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-figures',
+          outputDir: dir,
+          format: 'html',
+          draft: draftValue,
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      expect(html).toContain(`src="data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}"`)
+      expect(html).toContain('src="missing.svg"')
+      expect(html).toContain('src="fig2.bmp"')
+      expect(html).toContain('<h2>说明书附图</h2>')
+      expect(html).toContain('<h2>说明书摘要</h2>')
+      const claimsAt = html.indexOf('<h2>权利要求书</h2>')
+      const specAt = html.indexOf('<h2>说明书</h2>')
+      const figuresAt = html.indexOf('<h2>说明书附图</h2>')
+      const abstractAt = html.indexOf('<h2>说明书摘要</h2>')
+      expect(claimsAt).toBeLessThan(specAt)
+      expect(specAt).toBeLessThan(figuresAt)
+      expect(figuresAt).toBeLessThan(abstractAt)
+      expect(result.warnings.join('\n')).toContain('附图未嵌入：missing.svg')
+      expect(result.warnings.join('\n')).toContain('附图未嵌入：fig2.bmp')
     } finally {
       cleanup(dir)
     }

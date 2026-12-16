@@ -380,9 +380,13 @@ describe('render_patent_document tool', () => {
     const savedCwd = process.cwd()
     try {
       process.chdir(dir)
+      const pdfBytes = await PDFDocument.create().then(async (document) => {
+        document.addPage([595.28, 841.89])
+        return document.save()
+      })
       const subprocess = fakeSubprocess((spec) => {
         const pdfArgument = spec.argv.find(argument => argument.startsWith('--print-to-pdf='))
-        if (pdfArgument !== undefined) writeFileSync(pdfArgument.slice('--print-to-pdf='.length), '%PDF-1.4')
+        if (pdfArgument !== undefined) writeFileSync(pdfArgument.slice('--print-to-pdf='.length), pdfBytes)
         return successHandle()
       }).runtime
       const tool = createRenderPatentDocumentTool({ subprocess, chromePath: chrome, pdfTimeoutMs: 1_500 })
@@ -522,15 +526,54 @@ describe('render_patent_document tool', () => {
     }
   })
 
+  it('withholds a staged PDF that fails byte verification', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-tool-'))
+    const savedCwd = process.cwd()
+    try {
+      process.chdir(dir)
+      writeFileSync(join(dir, 'chrome'), '')
+      writeFileSync(join(dir, 'pdf-bad.pdf'), 'stale pdf')
+      const subprocess = fakeSubprocess((spec) => {
+        const pdfArg = spec.argv.find(a => a.startsWith('--print-to-pdf='))
+        if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), 'not-a-pdf')
+        return successHandle()
+      }).runtime
+      const tool = createRenderPatentDocumentTool({ subprocess, chromePath: join(dir, 'chrome') })
+      const value = (await tool.execute(
+        {
+          template: 'patentability-opinion',
+          outputName: 'pdf-bad',
+          outputDir: dir,
+          format: 'pdf',
+          draft: opinionDraft('坏 PDF'),
+        },
+        { signal: new AbortController().signal } as never,
+      )) as { htmlPath: string; pdfPath?: string; pdfError?: string; warnings: string[] }
+
+      expect(value.pdfPath).toBeUndefined()
+      expect(value.pdfError).toContain('PDF 暂存文件验证失败')
+      expect(value.warnings.join('\n')).toContain('PDF 页码未写入')
+      expect(existsSync(value.htmlPath)).toBe(true)
+      expect(existsSync(join(dir, 'pdf-bad.pdf'))).toBe(false)
+    } finally {
+      process.chdir(savedCwd)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('executes a PDF render and reports the written pdf path', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-tool-'))
     const savedCwd = process.cwd()
     try {
       process.chdir(dir)
       writeFileSync(join(dir, 'chrome'), '')
+      const pdfBytes = await PDFDocument.create().then(async (document) => {
+        document.addPage([595.28, 841.89])
+        return document.save()
+      })
       const subprocess = fakeSubprocess((spec) => {
         const pdfArg = spec.argv.find(a => a.startsWith('--print-to-pdf='))
-        if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), '%PDF-1.4')
+        if (pdfArg !== undefined) writeFileSync(pdfArg.slice('--print-to-pdf='.length), pdfBytes)
         return successHandle()
       }).runtime
       const tool = createRenderPatentDocumentTool({ subprocess, chromePath: join(dir, 'chrome') })

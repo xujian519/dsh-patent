@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-patent-core/figure/acceptance
  */
 
+import type { PatentType } from '../claim-draft/index.ts'
 import type {
   AnnotationId,
   CaseId,
@@ -118,9 +119,34 @@ export type FigureChecks = {
   readonly compliance?: FigureCheckReport
 }
 
-/** 一张附图的验收记录。 */
-export type FigureAcceptanceRecord = {
-  readonly version: 1
+/** 图证据等级：`pdir` 为完整五项检查，`basic` 为受控基础证据链。 */
+export type FigureEvidenceGrade = 'pdir' | 'basic'
+
+/** 交付复核目标法域。 */
+export type FigureReviewOffice = 'cnipa' | 'pct' | 'uspto'
+
+/**
+ * 验收写盘时使用的复核判据；缺省字段按工具缺省口径重算。
+ *
+ * 记录这些判据并在成文复核中复用同一组值，使 `basic` 检查能够按写盘口径重算。
+ */
+export type FigureReviewCriteria = {
+  readonly render?: {
+    /** 文字与图线净距（毫米）；缺省为工具默认值。 */
+    readonly textClearanceMm?: number
+    /** 字高下限（毫米）；缺省不判该判据。 */
+    readonly minFontMm?: number
+  }
+  readonly delivery?: {
+    /** 目标法域；缺省按中国口径。 */
+    readonly office?: FigureReviewOffice
+    /** 申请类型；缺省按发明口径。 */
+    readonly patentType?: PatentType
+  }
+}
+
+/** 逐图验收记录的公共字段。 */
+type FigureAcceptanceRecordBase = {
   readonly scope: 'figure'
   /** 对排除本字段后的 canonical JSON 计算的完整 SHA-256。 */
   readonly recordDigest: string
@@ -137,11 +163,26 @@ export type FigureAcceptanceRecord = {
     readonly approvalReceiptRef?: string
     readonly note?: string
   }
+  /** 验收写盘时使用的复核判据；旧记录没有该字段。 */
+  readonly reviewCriteria?: FigureReviewCriteria
 }
 
-/** 案件级汇总记录。 */
-export type CaseAcceptanceRecord = {
+/** 版本 1 的逐图验收记录；没有证据等级。 */
+export type FigureAcceptanceRecordV1 = FigureAcceptanceRecordBase & {
   readonly version: 1
+}
+
+/** 版本 2 的逐图验收记录；必须显式给出证据等级。 */
+export type FigureAcceptanceRecordV2 = FigureAcceptanceRecordBase & {
+  readonly version: 2
+  readonly evidenceGrade: FigureEvidenceGrade
+}
+
+/** 一张附图的验收记录。 */
+export type FigureAcceptanceRecord = FigureAcceptanceRecordV1 | FigureAcceptanceRecordV2
+
+/** 案件级汇总记录的公共字段。 */
+type CaseAcceptanceRecordBase = {
   readonly scope: 'case'
   readonly caseId: CaseId
   readonly figures: readonly {
@@ -153,16 +194,43 @@ export type CaseAcceptanceRecord = {
   readonly summary: string
 }
 
-/** `figure-acceptance.json` 的根对象。 */
-export type FigureAcceptanceFile = {
+/** 版本 1 的案件汇总记录。 */
+export type CaseAcceptanceRecordV1 = CaseAcceptanceRecordBase & {
   readonly version: 1
+}
+
+/** 版本 2 的案件汇总记录。 */
+export type CaseAcceptanceRecordV2 = CaseAcceptanceRecordBase & {
+  readonly version: 2
+}
+
+/** 案件级汇总记录。 */
+export type CaseAcceptanceRecord = CaseAcceptanceRecordV1 | CaseAcceptanceRecordV2
+
+/** 验收文件的公共字段。 */
+type FigureAcceptanceFileBase = {
   /** 对排除本字段、包含 `parentRecordDigest` 的 canonical JSON 计算的完整 SHA-256。 */
   readonly recordDigest: string
   readonly parentRecordDigest?: string
   readonly generatedBy: { readonly tool: string; readonly version: string }
-  readonly figures: readonly FigureAcceptanceRecord[]
-  readonly case: CaseAcceptanceRecord
 }
+
+/** 版本 1 的验收文件。 */
+export type FigureAcceptanceFileV1 = FigureAcceptanceFileBase & {
+  readonly version: 1
+  readonly figures: readonly FigureAcceptanceRecordV1[]
+  readonly case: CaseAcceptanceRecordV1
+}
+
+/** 版本 2 的验收文件。 */
+export type FigureAcceptanceFileV2 = FigureAcceptanceFileBase & {
+  readonly version: 2
+  readonly figures: readonly FigureAcceptanceRecordV2[]
+  readonly case: CaseAcceptanceRecordV2
+}
+
+/** `figure-acceptance.json` 的根对象。 */
+export type FigureAcceptanceFile = FigureAcceptanceFileV1 | FigureAcceptanceFileV2
 
 /** 已发布的验收文件版本。 */
 export type FigureAcceptanceVersion = FigureAcceptanceFile['version']
@@ -189,10 +257,22 @@ export class FigureAcceptanceError extends Error {
  * @throws FigureAcceptanceError 版本缺失或未发布。
  */
 export function readFigureAcceptanceVersion(value: { readonly version?: unknown }): FigureAcceptanceVersion {
-  if (value.version === 1) return 1
+  if (value.version === 1 || value.version === 2) return value.version
   throw new FigureAcceptanceError(
-    `不支持的附图验收文件版本 ${String(value.version)}；只接受 1`,
+    `不支持的附图验收文件版本 ${String(value.version)}；只接受 1 或 2`,
   )
+}
+
+/**
+ * 读取图记录声明的证据等级。
+ *
+ * v2 记录返回自身 `evidenceGrade`；v1 记录没有等级，返回 undefined，调用方只按
+ * pdir 路由并在完整 PDIR 校验通过后才可把它报告为 pdir，缺失等级不会降级成 basic。
+ * @param record - 已通过版本与形状校验的图记录。
+ * @returns 声明的等级；v1 记录为 undefined。
+ */
+export function figureAcceptanceEvidenceGrade(record: FigureAcceptanceRecord): FigureEvidenceGrade | undefined {
+  return record.version === 2 ? record.evidenceGrade : undefined
 }
 
 /** 验收文件内容或摘要不一致。 */
@@ -248,12 +328,32 @@ function assertFigureAcceptanceShape(value: unknown): void {
     throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 必须是 JSON 对象')
   }
   const record = value as Record<string, unknown>
+  const version = record['version']
   const figures = record['figures']
   if (!Array.isArray(figures)) {
     throw new FigureAcceptanceRecordError('shape-invalid', 'figure-acceptance.json 的 figures 必须是数组')
   }
   for (const [index, entry] of figures.entries()) {
-    assertFigureRecordShape(entry, `figures[${String(index)}]`)
+    const where = `figures[${String(index)}]`
+    assertFigureRecordShape(entry, where)
+    const figureRecord = entry as Record<string, unknown>
+    assertReviewCriteriaShape(figureRecord['reviewCriteria'], `${where}.reviewCriteria`)
+    if (version === 1 || version === 2) {
+      if (figureRecord['version'] !== version) {
+        throw new FigureAcceptanceRecordError(
+          'shape-invalid',
+          `${where}.version 必须是 ${String(version)}，收到 ${String(figureRecord['version'])}`,
+        )
+      }
+      if (version === 2
+        && figureRecord['evidenceGrade'] !== 'pdir'
+        && figureRecord['evidenceGrade'] !== 'basic') {
+        throw new FigureAcceptanceRecordError(
+          'shape-invalid',
+          `${where}.evidenceGrade 必须是 pdir 或 basic`,
+        )
+      }
+    }
   }
   const acceptanceCase = record['case']
   if (typeof acceptanceCase !== 'object' || acceptanceCase === null || Array.isArray(acceptanceCase)) {
@@ -273,6 +373,67 @@ function assertFigureAcceptanceShape(value: unknown): void {
       throw new FigureAcceptanceRecordError(
         'shape-invalid',
         `case.figures[${String(index)}] 必须含 figureNumber 与 recordDigest`,
+      )
+    }
+  }
+  if ((version === 1 || version === 2) && caseRecord['version'] !== version) {
+    throw new FigureAcceptanceRecordError(
+      'shape-invalid',
+      `验收文件 version ${String(version)} 与 case.version ${String(caseRecord['version'])} 不一致`,
+    )
+  }
+}
+
+/**
+ * 校验可选的复核判据字段。
+ * @param value - 已解析的 `reviewCriteria` 值。
+ * @param where - 面向消息的位置。
+ * @throws FigureAcceptanceRecordError 对象、数值、法域或申请类型不合法。
+ */
+function assertReviewCriteriaShape(value: unknown, where: string): void {
+  if (value === undefined) return
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where} 必须是对象`)
+  }
+  const criteria = value as Record<string, unknown>
+  const render = criteria['render']
+  if (render !== undefined) {
+    if (typeof render !== 'object' || render === null || Array.isArray(render)) {
+      throw new FigureAcceptanceRecordError('shape-invalid', `${where}.render 必须是对象`)
+    }
+    const renderRecord = render as Record<string, unknown>
+    const textClearance = renderRecord['textClearanceMm']
+    if (textClearance !== undefined
+      && (typeof textClearance !== 'number' || !Number.isFinite(textClearance) || textClearance < 0)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.render.textClearanceMm 必须是非负有限数字`,
+      )
+    }
+    const minFont = renderRecord['minFontMm']
+    if (minFont !== undefined
+      && (typeof minFont !== 'number' || !Number.isFinite(minFont) || minFont <= 0)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.render.minFontMm 必须是正有限数字`,
+      )
+    }
+  }
+  const delivery = criteria['delivery']
+  if (delivery !== undefined) {
+    if (typeof delivery !== 'object' || delivery === null || Array.isArray(delivery)) {
+      throw new FigureAcceptanceRecordError('shape-invalid', `${where}.delivery 必须是对象`)
+    }
+    const deliveryRecord = delivery as Record<string, unknown>
+    const office = deliveryRecord['office']
+    if (office !== undefined && office !== 'cnipa' && office !== 'pct' && office !== 'uspto') {
+      throw new FigureAcceptanceRecordError('shape-invalid', `${where}.delivery.office 非法：${JSON.stringify(office)}`)
+    }
+    const patentType = deliveryRecord['patentType']
+    if (patentType !== undefined && patentType !== 'invention' && patentType !== 'utility_model') {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.delivery.patentType 非法：${JSON.stringify(patentType)}`,
       )
     }
   }

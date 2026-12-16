@@ -764,5 +764,15 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
   } catch (error) {
     result.persistWarning = `持久化失败（不影响执行结果）: ${error instanceof Error ? error.message : String(error)}`
   }
+  if (run.options.onComplete !== undefined) {
+    try {
+      run.options.onComplete({ result, state: run.state })
+    } catch (error) {
+      result.warnings = [
+        ...(result.warnings ?? []),
+        `完成回调失败: ${error instanceof Error ? error.message : String(error)}`,
+      ]
+    }
+  }
   return result
 }

@@ -137,7 +137,7 @@ const CLAIM_REPAIR_RULES = new Set([
 
 /** Specification rules worth repairing in the P0 loop. */
 const SPEC_REPAIR_RULES = new Set([
-  'invention_content_elements', 'title_length', 'abstract_length', 'abstract_keywords',
+  'invention_content_elements', 'title_length', 'abstract_length', 'abstract_keyword_line',
 ])
 
 /**
@@ -170,19 +170,6 @@ function sectionBodyAfter(lines: readonly string[], headingIndex: number): strin
 }
 
 /**
- * First non-empty paragraph that is not a bold label.
- * @param body - Section body.
- * @returns The abstract paragraph.
- */
-function firstParagraph(body: string): string {
-  for (const paragraph of body.split(/\n{2,}/u)) {
-    const trimmed = paragraph.trim()
-    if (trimmed !== '' && !BOLD.test(trimmed)) return trimmed
-  }
-  return ''
-}
-
-/**
  * Split a delivered application into the fields the deterministic checks read.
  * @param text - Deliverable Markdown.
  * @returns Title, abstract and claims when present.
@@ -204,7 +191,7 @@ export function extractDeliverableParts(text: string): DeliverableParts {
       continue
     }
     if (abstract === undefined && (lower === '说明书摘要' || lower === '摘要' || lower === 'abstract')) {
-      abstract = firstParagraph(sectionBodyAfter(lines, index))
+      abstract = sectionBodyAfter(lines, index)
       continue
     }
     if (title === undefined && heading !== null && !SECTION_HEADINGS.has(lower) && !isDocumentLabel(lower)) {
@@ -298,7 +285,7 @@ export function buildRepairPrompt(file: string, issues: readonly RepairIssue[]):
     '- 只修改与上述问题相关的段落，其余内容保持原样，不要重写整篇文件。',
     '- 权利要求首次引入部件时用「一个/一种/一只」等不定指，后续才用「所述」；不得让「所述 X」缺少在先引入的 X。',
     '- 发明内容必须同时写明要解决的技术问题、技术方案和有益效果。',
-    '- 发明名称不超过 25 字；摘要在 300 字以内，并在末尾加「关键词：…」行。',
+    '- 发明名称不超过 25 字；摘要不超过 300 字，不写关键词行。',
     '- 修改后仍写回同一文件；不要输出解释或前言。',
   ].join('\n')
 }

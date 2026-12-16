@@ -17,9 +17,10 @@ const APPROVAL_SCOPE_NAMES = [
   'figure-semantic',
   'figure-delivery',
   'evidence-confirmation',
+  'filing-formal',
 ] as const
 
-/** 四类审批范围：规划、语义、交付与单条证据确认。 */
+/** 五类审批范围：规划、语义、交付、单条证据确认与申请文件正式提交签认。 */
 export type ApprovalScope = (typeof APPROVAL_SCOPE_NAMES)[number]
 
 /** 审批结论。 */
@@ -36,6 +37,12 @@ export type ApprovalScopeDigest =
     readonly deliveredSvgSha256: string
   }
   | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
+  | {
+    readonly scope: 'filing-formal'
+    readonly deliveryProfile: 'formal'
+    /** 当前草案的版本化投影摘要（`sha256:<64 hex>`）。 */
+    readonly draftDigest: string
+  }
 
 /** 不含 `receiptRef` 的待签发内容；receiptRef 只覆盖这份 payload。 */
 export type ApprovalReceiptBase = {
@@ -91,6 +98,7 @@ const APPROVAL_SCOPE_DIGEST_FIELDS: Readonly<Record<ApprovalScope, readonly stri
   'figure-semantic': ['semanticDigest'],
   'figure-delivery': ['artifactDigest', 'semanticDigest', 'deliveredSvgSha256'],
   'evidence-confirmation': ['evidenceDigest'],
+  'filing-formal': ['draftDigest'],
 }
 
 /** 审批信封版本或内容不可用。 */
@@ -170,7 +178,17 @@ function validateApprovalReceipt(value: unknown): void {
   if (typeof reviewedAt !== 'string' || Number.isNaN(Date.parse(reviewedAt))) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 reviewedAt 必须是 ISO 8601 时间')
   }
-  for (const field of APPROVAL_SCOPE_DIGEST_FIELDS[scope]) assertDigest(record[field], field)
+  if (scope === 'filing-formal') {
+    if (record['deliveryProfile'] !== 'formal') {
+      throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 deliveryProfile 必须为 formal')
+    }
+    const draftDigest = record['draftDigest']
+    if (typeof draftDigest !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(draftDigest)) {
+      throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 draftDigest 必须是 sha256:<64 位摘要>')
+    }
+  } else {
+    for (const field of APPROVAL_SCOPE_DIGEST_FIELDS[scope]) assertDigest(record[field], field)
+  }
   const signature = record['signature']
   if (signature !== undefined && (typeof signature !== 'string' || !SHA256_PATTERN.test(signature))) {
     throw new ApprovalReceiptError('shape-invalid', '审批 receipt 的 signature 必须是完整 64 位摘要')

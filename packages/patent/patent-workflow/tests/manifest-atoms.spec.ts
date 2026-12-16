@@ -134,6 +134,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
       patent_invalidation_v1: 14,
       patent_reexamination_v1: 14,
       patent_infringement_v1: 8,
+      patent_filing_review_v1: 8,
     }
     for (const manifest of builtinPatentManifests) {
       expect(manifest.stages.length, manifest.id).toBe(expectedCounts[manifest.id])
@@ -160,6 +161,7 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
       patent_invalidation_v1: 5,
       patent_reexamination_v1: 5,
       patent_infringement_v1: 3,
+      patent_filing_review_v1: 3,
     }
     for (const manifest of builtinPatentManifests) {
       expect(countWorkflowLlmStages(manifest, atoms), manifest.id)
@@ -214,6 +216,19 @@ describe('争议定位接线范围（6 必须 / 1 可选 / 1 排除）', () => {
     ])
     expect(ids.indexOf('spec_check')).toBeLessThan(ids.indexOf('figure_consistency'))
     expect(ids.indexOf('figure_consistency')).toBeLessThan(ids.indexOf('enablement_report'))
+  })
+
+  it('申请文件提交前审核固定为八阶段，不回退改写、无审批门', () => {
+    const manifest = manifestOf('patent_filing_review_v1')
+    expect(manifest.caseType).toBe('filing_review')
+    expect(manifest.stages.map(stage => stage.id)).toEqual([
+      'spec_check', 'figure_consistency', 'enablement_report', 'claim_breadth',
+      'draft_review', 'revision_ledger', 'legal_gaps', 'draft_quality',
+    ])
+    expect(manifest.stages.every(stage => stage.retry === undefined && stage.consumes === undefined)).toBe(true)
+    expect(manifest.stages.some(stage => stage.atom === 'approval-gate')).toBe(false)
+    expect(manifest.stages.find(stage => stage.id === 'legal_gaps')?.params).toEqual({ profile: 'filing' })
+    expect(manifest.stages.find(stage => stage.id === 'draft_quality')?.params).toEqual({ profile: 'filing' })
   })
 
   it('披露链在 slop_clean 与 legal_gaps 之间插入换位审查，并按类别路由回退', () => {
@@ -935,9 +950,13 @@ describe('PFIE 一致性阶段：确定性原子与回退信号闭环', () => {
 })
 
 describe('manifests 状态机：审批门位置', () => {
-  it('每个内置 manifest 恰好一个审批门，且是最后一个阶段、不声明 consumes/retry', () => {
+  it('每个内置 manifest 恰好一个审批门，且是最后一个阶段、不声明 consumes/retry（申请文件提交前审核无审批门）', () => {
     for (const manifest of builtinPatentManifests) {
       const gates = manifest.stages.filter(stage => stage.atom === 'approval-gate')
+      if (manifest.id === 'patent_filing_review_v1') {
+        expect(gates, manifest.id).toHaveLength(0)
+        continue
+      }
       expect(gates).toHaveLength(1)
       const gate = gates[0]!
       expect(manifest.stages.at(-1)?.id).toBe(gate.id)

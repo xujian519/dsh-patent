@@ -657,6 +657,175 @@ describe('resolveFigureEvidence review and approval', () => {
   })
 })
 
+describe('basic figure evidence grade', () => {
+  const deliveryReview: FigureCheckReport = {
+    status: 'passed',
+    findings: [],
+    assessmentIssues: [],
+    summary: '交付复核无阻断项。',
+  }
+  const basicChecks: FigureChecks = { ...checks(), deliveryReview }
+
+  function basicRecord(
+    overrides: Partial<FigureAcceptanceRecord> = {},
+  ): FigureAcceptanceRecord {
+    return {
+      ...record({ status: 'approved', approvalReceiptRef: receiptRef }),
+      version: 2,
+      evidenceGrade: 'basic',
+      checks: basicChecks,
+      ...overrides,
+    }
+  }
+
+  it('accepts a basic legacy artifact under the error gate and exposes its grade', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-grade-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const sha = createHash('sha256').update('<svg/>').digest('hex')
+    const drawing: LegacyDrawingArtifact = {
+      ...artifact(1),
+      chain: { checkedSvgSha256: sha, deliveredSvgSha256: sha },
+    }
+    try {
+      const result = await resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svg] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(basicRecord(), drawing)),
+            verify: () => Promise.resolve({ checks: basicChecks, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(result.summary).toMatchObject({
+        evidenceGrade: 'basic',
+        status: 'passed',
+        consistent: true,
+        manualReview: 'approved',
+        issues: [],
+      })
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a basic record missing deliveryReview and one whose checks failed', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-grade-'))
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const sha = createHash('sha256').update('<svg/>').digest('hex')
+    const drawing: LegacyDrawingArtifact = {
+      ...artifact(1),
+      chain: { checkedSvgSha256: sha, deliveredSvgSha256: sha },
+    }
+    const content = { abstract: [], claims: [], specification: [], figures: [svg] }
+    try {
+      const missingChecks: FigureChecks = checks()
+      const missing = await resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(basicRecord({ checks: missingChecks }), drawing)),
+            verify: () => Promise.resolve({ checks: missingChecks, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(missing.summary?.evidenceGrade).toBe('basic')
+      expect(missing.summary?.status).toBe('not_assessed')
+      expect(missing.summary?.issues).toContainEqual(expect.objectContaining({
+        code: 'not-assessed',
+        check: 'aggregate',
+      }))
+
+      const failedChecks: FigureChecks = {
+        ...basicChecks,
+        renderCheck: report('failed'),
+      }
+      await expectCode(resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(basicRecord({ checks: failedChecks }), drawing)),
+            verify: () => Promise.resolve({
+              checks: failedChecks,
+              consistent: true,
+              issues: [{ code: 'not-assessed', check: 'renderCheck', message: '未评估' }],
+            }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+
+      const pending = await resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              basicRecord({ manualReview: { status: 'pending' } }),
+              drawing,
+            )),
+            verify: () => Promise.resolve({ checks: basicChecks, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(pending.warnings).toContainEqual(expect.stringContaining('人工复核尚未完成'))
+
+      const rejected = await resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              basicRecord({ manualReview: { status: 'rejected' } }),
+              drawing,
+            )),
+            verify: () => Promise.resolve({ checks: basicChecks, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(rejected.warnings).toContainEqual(expect.stringContaining('结论为 rejected'))
+
+      const missingReceipt = await resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(
+              basicRecord({ manualReview: { status: 'approved' } }),
+              drawing,
+            )),
+            verify: () => Promise.resolve({ checks: basicChecks, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(missingReceipt.warnings).toContainEqual(expect.stringContaining('没有 approvalReceiptRef'))
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('evaluateFigureEvidence figure number forwarding', () => {
   it('forwards an explicit figure number and omits it when absent', async () => {
     const requests: { caseDir: string; acceptanceRef: string; figureNumber?: number }[] = []

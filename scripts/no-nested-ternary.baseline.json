@@ -2909,8 +2909,7 @@
     "b775e8bd51a557aa5e28b060daeadc97e1b76b568e815daf7861dd3c61c50f3a": 1
   },
   "packages/patent/patent-tools/src/tool/verify-patent-figure.ts": {
-    "65161b377d3e8ee188eb9a958384d0274e02c92d5a9cc62619bd2664a9705cce": 1,
-    "7701dcbffff4a49c31e0b5361e3c55b33e6666241d4102d4ffd4cca0c398189f": 1
+    "65161b377d3e8ee188eb9a958384d0274e02c92d5a9cc62619bd2664a9705cce": 1
   },
   "packages/patent/patent-tools/tests/data-knowledge.spec.ts": {
     "92cb12ab458eadb935a1893a8e59525454ccb31fcc3f8cf0be7275eb410a637b": 1

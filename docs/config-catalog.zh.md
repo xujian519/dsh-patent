@@ -4282,10 +4282,20 @@ export interface Config {
    */
   figureEvidenceGate: FigureEvidenceGate
   /**
+   * 成文预检档位：`warning`（缺省）把正式阻断项记入结果提示并继续成文；
+   * `error` 在写出 DOCX 前拒绝正式提交阻断项或缺失的图面标号输入。
+   */
+  filingPreflightGate: FilingPreflightGate
+  /**
    * 摘要附图纸面字号的 shadow 阈值（毫米）：Q3a 只记录相对阈值的结果，不拒绝成文。
    * 默认 1.0 毫米，仅作部署内控口径，不是法条结论。
    */
   figureAbstractMinFontSizeMm: number
+  /**
+   * 内容卫生策略覆盖：四类词表按类别完整替换随包默认清单（internalTraces / bodyPlaceholders /
+   * bibliographicPlaceholders / effectSourceHints）；未知类别或空词条在插件加载时拒绝。
+   */
+  contentHygienePolicy?: Record<string, string[]>
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
   /**
@@ -4306,6 +4316,9 @@ export type FigureCaptionGate = 'off' | 'warning' | 'error'
  * `error` 在缺少能力提供方、证据不一致或审批不成立时拒绝成文。
  */
 export type FigureEvidenceGate = 'off' | 'warning' | 'error'
+
+/** 成文预检档位：review 记提示继续成文，strict 拒绝成文。 */
+export type FilingPreflightGate = 'warning' | 'error'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-filing -->
 

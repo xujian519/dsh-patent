@@ -356,7 +356,7 @@ describe('P0 acceptance through validateSpecification', () => {
       has_drawings: true,
       figure_analysis: [],
       abstract_figure_number: 2,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
     })
     expect(out.violations.find(v => v.rule === 'sections')).toBeDefined()
     expect(out.not_assessed.map(item => item.id)).toContain('figure-analysis')
@@ -380,7 +380,7 @@ describe('P0 acceptance through validateSpecification', () => {
       text: `${FOUR_PARTS}\n## 附图说明\n图1为整体图。`,
       patent_type: 'invention',
       has_drawings: true,
-      abstract: '根据权利要求1所述的装置，壳体1，世界领先。关键词：检测。',
+      abstract: '根据权利要求1所述的装置，壳体1，世界领先。',
       abstract_figure_number: 9,
     })
     const rules = out.violations.map(v => v.rule)

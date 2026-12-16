@@ -55,13 +55,16 @@ describe('validateSpecification', () => {
     expect(out).toMatchObject({ passed: true, score: 1, violations: [] })
     // vitest asymmetric matcher is typed any; the field holds the matcher object
     const anyDigest = expect.any(String) as string
-    expect(out.evaluated).toEqual([{ field: 'text', chars: VALID_SPEC.length, digest: anyDigest }])
+    expect(out.evaluated).toEqual([
+      { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
+      { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
+    ])
   })
 
   it('records the identity of every text field it read, so another run can be compared', () => {
     const first = validateSpecification({ text: VALID_SPEC, abstract: '摘要。' })
     const second = validateSpecification({ text: `${VALID_SPEC}约` , abstract: '摘要。' })
-    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract'])
+    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract', 'draft'])
     expect(second.evaluated[0]?.chars).toBe(first.evaluated[0]!.chars + 1)
     expect(second.evaluated[0]?.digest).not.toBe(first.evaluated[0]!.digest)
     // A field the caller did not supply is not reported at all.
@@ -139,19 +142,32 @@ describe('validateSpecification', () => {
     expect(v?.message).toContain('281')
   })
 
+  it('accepts an abstract at the 300-character limit', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(300) })
+    const v = out.violations.find(x => x.rule === 'abstract_length')
+    expect(v?.severity).toBe('warning')
+    expect(out.violations.some(x => x.rule === 'abstract_length' && x.severity === 'error')).toBe(false)
+  })
+
   it('does not warn at 280 characters', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(280) })
     expect(out.violations.find(x => x.rule === 'abstract_length')).toBeUndefined()
   })
 
-  it('reports an abstract without keywords', () => {
+  it('does not require a keyword line in an ordinary abstract', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '一种检测装置的摘要。' })
-    const v = out.violations.find(x => x.rule === 'abstract_keywords')
-    expect(v?.severity).toBe('warning')
+    expect(out.violations.some(x => x.rule === 'abstract_keyword_line')).toBe(false)
+    expect(out.violations.some(x => x.rule === 'abstract_keywords')).toBe(false)
+  })
+
+  it('reports an abstract keyword line as an error', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '一种检测装置的摘要。\n关键词：检测' })
+    const v = out.violations.find(x => x.rule === 'abstract_keyword_line')
+    expect(v?.severity).toBe('error')
   })
 
   it('reports the abstract figure designation as not assessed when the request form omits it', () => {
-    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。关键词：检测。' })
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。' })
     expect(out.violations.find(x => x.rule === 'abstract_drawing')).toBeUndefined()
     expect(out.not_assessed.map(item => item.id)).toContain('abstract-drawing-designation')
   })
@@ -559,16 +575,43 @@ describe('computeSpecScore', () => {
 
 describe('renderSpecification', () => {
   it('renders pass and violation prose', () => {
-    expect(renderSpecification({ passed: true, score: 1, violations: [], not_assessed: [], evaluated: [] })).toContain('通过')
-    const fail = { passed: false, score: 0.75, violations: [{ rule: 'sections', family: 'structure' as const, severity: 'error' as const, message: '缺少必要章节', suggestion: '请补充' }], not_assessed: [], evaluated: [] }
+    expect(renderSpecification({
+      passed: true,
+      score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
+      violations: [],
+      not_assessed: [],
+      evaluated: [],
+    })).toContain('通过')
+    const fail = {
+      passed: false,
+      score: 0.75,
+      formalBlockingPassed: false,
+      draftDigest: 'draft-digest',
+      violations: [{
+        rule: 'sections',
+        family: 'structure' as const,
+        severity: 'error' as const,
+        blocking: true,
+        message: '缺少必要章节',
+        suggestion: '请补充',
+      }],
+      not_assessed: [],
+      evaluated: [],
+    }
     expect(renderSpecification(fail)).toContain('未通过')
     expect(renderSpecification(fail)).toContain('请补充')
+    expect(renderSpecification(fail)).toContain('正式提交阻断：未通过（1 项阻断）')
+    expect(renderSpecification(fail)).toContain('[阻断]')
   })
 
   it('renders the evaluated-input identity', () => {
     const out = renderSpecification({
       passed: true,
       score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
       violations: [],
       not_assessed: [],
       evaluated: [{ field: 'text', chars: 12164, digest: '3f9a2c1b' }],
@@ -590,7 +633,10 @@ describe('createValidateSpecificationTool', () => {
       passed: true,
       score: 1,
       violations: [],
-      evaluated: [{ field: 'text', chars: VALID_SPEC.length, digest: anyDigest }],
+      evaluated: [
+        { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
+        { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
+      ],
     })
     const output = value as { not_assessed: unknown[] }
     expect(output.not_assessed.length).toBeGreaterThan(0)
@@ -598,7 +644,15 @@ describe('createValidateSpecificationTool', () => {
 
   it('renders model-facing text', () => {
     const tool = createValidateSpecificationTool()
-    const blocks = tool.output.render({}, { passed: true, score: 1, violations: [], not_assessed: [], evaluated: [] })
+    const blocks = tool.output.render({}, {
+      passed: true,
+      score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
+      violations: [],
+      not_assessed: [],
+      evaluated: [],
+    })
     // vitest asymmetric matcher is typed any; the literal text field holds the matcher object
     const textMatcher = expect.stringContaining('通过') as string
     expect(blocks).toEqual([{ type: 'text', text: textMatcher }])
@@ -708,7 +762,7 @@ describe('abstract and claim coverage edge cases', () => {
   it('accepts a requested summary figure that exists', () => {
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       abstract_figure_number: 1,
     })
     expect(out.violations.find(x => x.rule === 'abstract_drawing_number')).toBeUndefined()
@@ -717,7 +771,7 @@ describe('abstract and claim coverage edge cases', () => {
   it('reports a requested summary figure that does not exist', () => {
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       abstract_figure_number: 9,
     })
     const v = out.violations.find(x => x.rule === 'abstract_drawing_number')
@@ -737,14 +791,14 @@ describe('abstract and claim coverage edge cases', () => {
     expect(knownFigureNumbers('## 技术领域\n本发明涉及一种装置。')).toEqual([])
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。摘要附图为图2。关键词：检测。',
+      abstract: '摘要内容。摘要附图为图2。',
       figure_analysis: figures,
     })
     expect(out.violations.filter(x => x.rule === 'abstract_drawing')).toEqual([])
   })
 
   it('keeps summary-figure readability and designation as not assessed', () => {
-    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。关键词：检测。' })
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。' })
     const ids = out.not_assessed.map(item => item.id)
     expect(ids).toContain('abstract-drawing-designation')
     expect(ids).toContain('drawing-legibility')
@@ -1040,6 +1094,8 @@ describe('renderSpecification with section and no suggestion', () => {
     const out = renderSpecification({
       passed: false,
       score: 0.9,
+      formalBlockingPassed: false,
+      draftDigest: 'draft-digest',
       violations: [
         { rule: 'sections', family: 'structure' as const, severity: 'error' as const, section: '摘要', message: '摘要过长', suggestion: '压缩' },
         { rule: 'clarity', family: 'description' as const, severity: 'warning' as const, message: '模糊表述' },
@@ -1056,6 +1112,8 @@ describe('renderSpecification with section and no suggestion', () => {
     const out = renderSpecification({
       passed: false,
       score: 0.9,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
       violations: [
         { rule: 'clarity', family: 'description' as const, severity: 'warning' as const, message: '模糊表述：约', line: 12, matchedSentence: '本实施例中温度约为 60℃。' },
       ],

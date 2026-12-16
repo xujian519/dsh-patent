@@ -854,6 +854,8 @@ def build(
     template_path: Path,
     out_path: Path,
     abstract_min_font_size_mm: float = DEFAULT_ABSTRACT_MIN_FONT_SIZE_MM,
+    delivery_profile: str = "review",
+    draft_digest: str | None = None,
 ) -> dict:
     """按模板体例成文。
 
@@ -862,10 +864,18 @@ def build(
         content: 结构化内容模型。
         template_path: 模板 .docx 路径（体例真相源）。
         out_path: 产物 .docx 路径。
+        delivery_profile: ``review`` 或 ``formal``；写入交付档元数据。
+        draft_digest: formal 成文的草案版本化摘要；写入元数据。
 
     Returns:
         报告：各节承载的段落/图片数、段落编号总数、从源件读到的上游编号数、模板体例。
     """
+    if delivery_profile not in ("review", "formal"):
+        raise SystemExit(f"delivery_profile 必须是 review 或 formal：{delivery_profile!r}")
+    if delivery_profile == "formal" and not (
+        isinstance(draft_digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", draft_digest)
+    ):
+        raise SystemExit("formal 成文需要 sha256:<64 位小写十六进制> 的 draft_digest")
     if not math.isfinite(abstract_min_font_size_mm) or abstract_min_font_size_mm <= 0:
         raise SystemExit(
             f"abstract_min_font_size_mm 必须是正的有限数（毫米）：{abstract_min_font_size_mm!r}"
@@ -982,6 +992,16 @@ def build(
     for index in sorted(omitted, reverse=True):
         tpl.remove_section(index)
 
+    core = tpl.doc.core_properties
+    if delivery_profile == "review":
+        core.category = "review"
+        core.subject = "待确认稿，非提交件"
+        core.comments = "待确认稿，非提交件"
+    else:
+        core.category = "formal"
+        core.subject = f"正式提交件 draftDigest={draft_digest}"
+        core.comments = f"正式提交件 draftDigest={draft_digest}"
+
     if upstream_mismatch:
         raise SystemExit(
             "上游 HTML 的段落编号与本引擎序号不一致，HTML 与 docx 会分叉：\n  "
@@ -1025,6 +1045,8 @@ def main(argv=None):
         type=float,
         default=DEFAULT_ABSTRACT_MIN_FONT_SIZE_MM,
     )
+    ap.add_argument("--delivery-profile", choices=("review", "formal"), default="review")
+    ap.add_argument("--draft-digest")
     args = ap.parse_args(argv)
 
     spec = json.loads(args.spec.read_text(encoding="utf-8"))
@@ -1035,6 +1057,8 @@ def main(argv=None):
         args.template,
         args.out,
         args.abstract_min_font_size_mm,
+        args.delivery_profile,
+        args.draft_digest,
     )
     print(json.dumps({"status": "ok", "out": str(args.out), **report},
                      ensure_ascii=False, indent=2))

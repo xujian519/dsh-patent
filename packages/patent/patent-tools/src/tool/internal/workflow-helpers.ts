@@ -382,6 +382,8 @@ interface RunWorkflowWithPersistOptions {
   agent?: PatentAgent
   /** Plan identity; when set, the run key includes a short plan suffix. */
   planId?: PatentPlanId
+  /** End-of-run hook receiving the final result and shared state. */
+  onComplete?: WorkflowRunOptions['onComplete']
 }
 
 /** Automatic resume source for a persisted workflow run. */
@@ -482,6 +484,7 @@ export async function runWorkflowWithPersist(
       ? { approvalGrants: opts.approvalGrants }
       : {}),
     ...(opts.planId !== undefined ? { planId: opts.planId } : {}),
+    ...(opts.onComplete !== undefined ? { onComplete: opts.onComplete } : {}),
     ...(resumeFrom !== undefined ? { resumeFrom } : {}),
   }
   const result = opts.run === undefined
@@ -544,6 +547,8 @@ interface RenderWorkflowResultTextOptions {
   checkSection: string
   /** Optional approval-gate interrupt note. */
   interruptNote?: string
+  /** Optional filing-review receipt lines. */
+  filingReviewLines?: string[]
 }
 
 /**
@@ -561,6 +566,7 @@ export function renderWorkflowResultText(opts: RenderWorkflowResultTextOptions):
     ...(opts.planNote !== undefined ? [opts.planNote] : []),
     ...(opts.artifactNote !== undefined ? [opts.artifactNote] : []),
     ...opts.stageLines,
+    ...(opts.filingReviewLines ?? []),
     ...(opts.interruptNote !== undefined ? [opts.interruptNote] : []),
     ...(opts.resumeNote !== undefined ? [opts.resumeNote] : []),
     `完成状态: ${completion}`,
@@ -611,8 +617,16 @@ interface BuildWorkflowRunContextOptions extends SpecificationRunOptions, Search
    * material (e.g. an office action as `input` plus the claims under review).
    */
   claims?: string
+  /** Specification text for the specification checker (e.g. derived from a controlled draft). */
+  specification?: string
+  /** Claims draft text for the specification checker and review atoms. */
+  claimsDraft?: string
   /** Figure-analysis entries, mapped to the state the specification checker reads. */
   figureAnalysis?: unknown[]
+  /** Figure numeral table entries read by the specification checker. */
+  numeralTable?: unknown[]
+  /** Content-addressed figure evidence refs audited by the filing review. */
+  figureEvidenceRefs?: string[]
   /** Drawing file paths, read by the figure-analysis stage before drafting. */
   figureFiles?: string[]
   /** Application filing date, read by the time-baseline atom. */
@@ -741,7 +755,11 @@ export function buildWorkflowRunContext(opts: BuildWorkflowRunContextOptions): W
     ...(opts.background !== undefined ? { background: opts.background } : {}),
     ...(opts.patentType !== undefined ? { patent_type: opts.patentType } : {}),
     ...(opts.hasDrawings !== undefined ? { has_drawings: opts.hasDrawings } : {}),
+    ...(opts.specification !== undefined ? { specification: opts.specification } : {}),
+    ...(opts.claimsDraft !== undefined ? { claims_draft: opts.claimsDraft } : {}),
     ...(opts.figureAnalysis !== undefined ? { figure_analysis: opts.figureAnalysis } : {}),
+    ...(opts.numeralTable !== undefined ? { numeral_table: opts.numeralTable } : {}),
+    ...(opts.figureEvidenceRefs !== undefined ? { figure_evidence_refs: opts.figureEvidenceRefs } : {}),
     ...(opts.figureFiles !== undefined ? { figure_files: opts.figureFiles } : {}),
     ...(opts.drawingCount !== undefined ? { drawing_count: opts.drawingCount } : {}),
     ...(opts.abstractFigureNumber !== undefined ? { abstract_figure_number: opts.abstractFigureNumber } : {}),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
@@ -230,6 +230,97 @@ describe('buildFiling', () => {
       const contentPath = argv[argv.indexOf('--content') + 1] ?? ''
       expect(contentPath).toMatch(/content\.json$/)
       expect(existsSync(contentPath)).toBe(false)
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes source figure paths and the abstract threshold, and parses figure_metrics', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-metrics-'))
+    const figure = join(outDir, 'fig1.png')
+    writeFileSync(figure, 'png')
+    let capturedContent: Record<string, unknown> | undefined
+    let buildArgv: string[] = []
+    const metrics = [{
+      section: 'abstract_figure',
+      figure_index: 0,
+      figure_number: 1,
+      width_basis: 'section-box',
+      box_mm: [40, 60],
+      placed_width_mm: 40,
+      placed_height_mm: 60,
+      placed_scale: 0.190476,
+      scale_source: 'svg-viewport',
+      source: {
+        kind: 'svg',
+        path: '/in/fig1.svg',
+        width_mm: 210,
+        height_mm: 297,
+        pixel_width: 1260,
+        pixel_height: 1782,
+        dpi_x: 72,
+        dpi_y: 72,
+        text_count: 5,
+        has_generation_metadata: false,
+      },
+      paper_font_size_mm: 1.23,
+      font_size_source: 'svg-text',
+      paper_char_height_mm: null,
+      char_height_source: 'not-measured',
+      shadow: { metric: 'paper_font_size_mm', threshold_mm: 1.25, status: 'below-minimum' },
+    }]
+    const spawner = fakeSubprocess((spec) => {
+      const argv = argvOf(spec)
+      const script = argv[1] ?? ''
+      if (script.endsWith('build.py')) {
+        buildArgv = argv
+        const contentPath = argv[argv.indexOf('--content') + 1]
+        if (contentPath !== undefined) {
+          capturedContent = JSON.parse(readFileSync(contentPath, 'utf8')) as Record<string, unknown>
+        }
+        const out = argv[argv.indexOf('--out') + 1]
+        if (out !== undefined) writeFileSync(out, 'docx')
+        return stdoutHandle(buildReport({ figure_metrics: metrics }))
+      }
+      if (script.endsWith('verify.py')) return stdoutHandle(verifyReport())
+      throw new Error(`unexpected engine script: ${script}`)
+    }).spawner
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'metrics', outputDir: outDir },
+        { ...buildOptions(spawner), figureAbstractMinFontSizeMm: 1.25 },
+        outDir,
+        new AbortController().signal,
+      )
+      expect(buildArgv[buildArgv.indexOf('--abstract-min-font-size-mm') + 1]).toBe('1.25')
+      expect(capturedContent?.['source_figures']).toEqual([figure])
+      expect(result.figureMetrics).toEqual([{
+        section: 'abstract_figure',
+        figureIndex: 0,
+        figureNumber: 1,
+        widthBasis: 'section-box',
+        boxMm: [40, 60],
+        placedWidthMm: 40,
+        placedHeightMm: 60,
+        placedScale: 0.190476,
+        scaleSource: 'svg-viewport',
+        source: {
+          kind: 'svg',
+          path: '/in/fig1.svg',
+          widthMm: 210,
+          heightMm: 297,
+          pixelWidth: 1260,
+          pixelHeight: 1782,
+          dpiX: 72,
+          dpiY: 72,
+          textCount: 5,
+          hasGenerationMetadata: false,
+        },
+        paperFontSizeMm: 1.23,
+        fontSizeSource: 'svg-text',
+        charHeightSource: 'not-measured',
+        shadow: { metric: 'paper_font_size_mm', thresholdMm: 1.25, status: 'below-minimum' },
+      }])
     } finally {
       rmSync(outDir, { recursive: true, force: true })
     }

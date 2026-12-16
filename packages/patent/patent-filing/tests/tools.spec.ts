@@ -497,6 +497,71 @@ describe('build_patent_filing tool', () => {
     expect(text).toContain(`模板指纹：sha256 ${'a'.repeat(16)}…`)
   })
 
+  it('renders figure placement metrics with source and threshold status', () => {
+    const base = buildResult(verifyResult({}))
+    const withMetrics = renderBuildResult({
+      ...base,
+      figureMetrics: [{
+        section: 'abstract_figure',
+        figureIndex: 0,
+        figureNumber: 1,
+        widthBasis: 'section-box',
+        boxMm: [40, 60],
+        placedWidthMm: 40,
+        placedHeightMm: 56.57,
+        placedScale: 0.190476,
+        scaleSource: 'svg-viewport',
+        source: {
+          kind: 'svg',
+          path: '/in/fig1.svg',
+          widthMm: 210,
+          heightMm: 297,
+          textCount: 11,
+          hasGenerationMetadata: false,
+        },
+        paperFontSizeMm: 1.03,
+        fontSizeSource: 'svg-text',
+        charHeightSource: 'not-measured',
+        shadow: { metric: 'paper_font_size_mm', thresholdMm: 1.0, status: 'ok' },
+      }],
+    })
+    expect(withMetrics).toContain(
+      '落版度量：abstract_figure 图1 40×56.57 mm（section-box，缩放 0.190476，svg-viewport，源 SVG 210×297 mm）'
+      + ' · 纸面字号 1.03 mm（svg-text） · 纸面字高未量测（not-measured） · shadow ok（阈值 1 mm）',
+    )
+  })
+
+  it('renders raster and unmeasured figure metric variants', () => {
+    const base = buildResult(verifyResult({}))
+    const text = renderBuildResult({
+      ...base,
+      figureMetrics: [{
+        section: 'figures',
+        figureIndex: 1,
+        figureNumber: 2,
+        widthBasis: 'template-width',
+        placedWidthMm: 145,
+        placedHeightMm: 96.67,
+        placedScale: 0.4,
+        scaleSource: 'raster-dpi',
+        source: {
+          kind: 'raster',
+          path: '/in/fig2.png',
+          widthMm: 100,
+          heightMm: 66.67,
+          hasGenerationMetadata: false,
+        },
+        fontSizeSource: 'not-measured',
+        paperCharHeightMm: 0.5,
+        charHeightSource: 'text-outline',
+      }],
+    })
+    expect(text).toContain('源 位图 100×66.67 mm')
+    expect(text).toContain('纸面字号未量测（not-measured）')
+    expect(text).toContain('纸面字高 0.5 mm（text-outline）')
+    expect(text).not.toContain('shadow')
+  })
+
   it('renders caption gate warnings as hint lines', () => {
     const text = renderBuildResult({
       ...buildResult(verifyResult({})),

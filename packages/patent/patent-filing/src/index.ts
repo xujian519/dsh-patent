@@ -15,6 +15,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
+import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
 import type { FigureCaptionGate, FigureEvidenceGate } from './types.ts'
 
 // Public library API: the engine runner, the tool factories, and the asset resolvers.
@@ -68,6 +69,11 @@ export interface Config {
    * 试点、排障或有名有期的存量豁免，产物按降级处理。
    */
   figureEvidenceGate: FigureEvidenceGate
+  /**
+   * 摘要附图纸面字号的 shadow 阈值（毫米）：Q3a 只记录相对阈值的结果，不拒绝成文。
+   * 默认 1.0 毫米，仅作部署内控口径，不是法条结论。
+   */
+  figureAbstractMinFontSizeMm: number
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
   /**
@@ -88,6 +94,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   figureScale: z.number().step(1).min(1).default(3),
   figureCaptionGate: z.union(['off', 'warning', 'error']).default('warning'),
   figureEvidenceGate: z.union(['off', 'warning', 'error']).default('error'),
+  figureAbstractMinFontSizeMm: z.number().min(0.001).default(DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM),
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_ENGINE_TIMEOUT_MS),
   allowCasePath: z.boolean().default(false),
 })
@@ -125,6 +132,7 @@ export function apply(ctx: Context, config: Config): void {
     allowCasePath: config.allowCasePath,
     timeoutMs,
     figureEvidenceGate: config.figureEvidenceGate,
+    figureAbstractMinFontSizeMm: config.figureAbstractMinFontSizeMm,
     figureCapabilities,
   }
   ctx.tools.register(createBuildPatentFilingTool({

@@ -13,6 +13,8 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/verify-patent-figure
  */
 
+import { readFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {
@@ -343,6 +345,38 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
 }
 
 /**
+ * 判断源图旁是否有可用的生成侧字号元数据（`figure-input.json`）。
+ *
+ * 元数据存在时，`textCount=0`（文字已转路径）可从中得到字号；否则字高与标号净距
+ * 未量测。读取失败或字段非法按无元数据处理，不抛错。
+ * @param svgPath - 被复核 SVG 的绝对路径。
+ * @returns 存在有效字号元数据时 true。
+ */
+async function hasFigureGenerationMetadata(svgPath: string): Promise<boolean> {
+  const stem = basename(svgPath).replace(/\.[^.]*$/, '')
+  const sidecar = join(dirname(svgPath), `${stem}.figure-input.json`)
+  try {
+    const parsed: unknown = JSON.parse(await readFile(sidecar, 'utf8'))
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false
+    const data = parsed as Record<string, unknown>
+    const candidates: unknown[] = []
+    const sections = data['sections']
+    if (typeof sections === 'object' && sections !== null && !Array.isArray(sections)) {
+      candidates.push((sections as Record<string, unknown>)['label_font_size_mm'])
+    }
+    candidates.push(data['label_font_size_mm'], data['font_size_mm'])
+    const generation = data['generation_metrics']
+    if (typeof generation === 'object' && generation !== null && !Array.isArray(generation)) {
+      candidates.push((generation as Record<string, unknown>)['font_size_mm'])
+    }
+    return candidates.some(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
+  } catch {
+    // 元数据缺失或不可读：按未量测处理，不阻断交付。
+    return false
+  }
+}
+
+/**
  * 执行一次图面量测，并在给出验收三项参数时写出验收文件。
  * @param args - 工具入参。
  * @param deps - 路径基准、字高下限与验收文件版本。
@@ -427,6 +461,14 @@ async function verifyFigure(
       formChecks: figureFormChecks(deliveryFindings, args.delivery_review === true),
     })
   }
+  const unmeasuredFindings: FigureFinding[] = report.textCount === 0
+    && !(await hasFigureGenerationMetadata(absPath))
+    ? [{
+      check: 'not-measured',
+      advisory: true,
+      message: '图面没有 <text> 元素（可能已转路径），且无生成侧字号元数据或路径轮廓度量：字高与标号净距未量测；本项为 Q3a shadow 提示，不阻断交付',
+    }]
+    : []
   return {
     path,
     absolutePath: absPath,
@@ -439,7 +481,7 @@ async function verifyFigure(
     ...(report.labelGaps.length === 0
       ? {}
       : { labelGaps: report.labelGaps.map(entry => ({ text: entry.text, gapMm: entry.gapMm })) }),
-    findings: [...report.findings, ...hierarchyFindings, ...deliveryFindings]
+    findings: [...report.findings, ...unmeasuredFindings, ...hierarchyFindings, ...deliveryFindings]
       .map(finding => ({
         check: finding.check,
         message: finding.message,

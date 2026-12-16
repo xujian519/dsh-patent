@@ -26,9 +26,9 @@ kind: "package-reference"
 <a id="build_patent_filing-tool"></a>
 ## build_patent_filing 工具
 
-build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`，以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按调用会话的工作目录解析（与 `read`/`write` 相同），真实位置落在工作目录之外时在写入之前即被拒绝；相对 `caseId` 也按该目录解析，裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。结果返回成品路径、真正入文的位图、各节承载的段落与图片数、段落编号总数、从源稿读到并核对过的编号数、从模板反解出的体例、模板的 SHA-256，以及成品一落盘就自动跑出的验收结论。这次验收用的是 `verify_patent_filing` 的同一套断言，因此静默缺陷——某节没承载内容、页眉、编号断档、图序错位——在成文这一步就暴露，不必等模型记得再调一次。断言不通过是成功的领域结果：调用正常返回，`verification.passed` 为 false，成品留在盘上供调用方修正。只有验收根本产不出报告时调用才失败，且错误里点名已经写出的路径。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
+build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`，以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按调用会话的工作目录解析（与 `read`/`write` 相同），真实位置落在工作目录之外时在写入之前即被拒绝；相对 `caseId` 也按该目录解析，裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。结果返回成品路径、真正入文的位图、各节承载的段落与图片数、逐图落版度量（`figureMetrics`：来源摘要、入文宽高与缩放比、纸面字号及其来源、固定为 `not-measured` 的纸面字高，以及摘要附图的 shadow 状态）、段落编号总数、从源稿读到并核对过的编号数、从模板反解出的体例、模板的 SHA-256，以及成品一落盘就自动跑出的验收结论。这次验收用的是 `verify_patent_filing` 的同一套断言，因此静默缺陷——某节没承载内容、页眉、编号断档、图序错位——在成文这一步就暴露，不必等模型记得再调一次。断言不通过是成功的领域结果：调用正常返回，`verification.passed` 为 false，成品留在盘上供调用方修正。只有验收根本产不出报告时调用才失败，且错误里点名已经写出的路径。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
 
-五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节，全部进说明书附图节且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
+五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节并在 40×60 毫米版心内等比适配，说明书附图节保持模板图宽（14.5 厘米）且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
 
 节标题、权项项号、附图说明图号与表题全部由草案结构生成、不由模型撰写：`contentFromDraft` 把五部分映射为法定 `h3` 标题、给权项加项号前缀、把附图说明列表项改写为「图N为……；/。」正文段，并在每个表格前生成「表 N · 名称」表题段——与 HTML 通道同一算法，两通道成文不可能分叉。段落编号按 spec 的节声明处理：声明 `paragraph` 时引擎写入 `[0001]` 形态的编号、剥掉正文里残留的源稿编号，编号与段落顺序不一致会报错（表题段既不计数也不占号）；随包 spec 的说明书节声明 `none`——没有法条要求段落编号——引擎既不写也不剥，段落原样入文。
 
@@ -75,6 +75,7 @@ Schemastery 配置，全部字段可选。
 | figureScale | number | 3 | 栅格化倍率，作用于附图自身的宽高。 |
 | figureCaptionGate | `off` \| `warning` \| `error` | warning | 成文前的附图图号门禁：`warning` 把提示记入结果，`error` 拒绝成文。下一版本缺省改为 `error`。 |
 | figureEvidenceGate | `off` \| `warning` \| `error` | warning | 带 `acceptance_ref` 的成文或最终核验的证据门禁：`off` 不重算，`warning` 报告复核结论与缺口，`error` 还会在缺少 `patentFigureCapabilities` 提供方、检查未评估、人工复核未完成、源图或 DOCX 哈希不符、或复核不一致时拒绝。 |
+| figureAbstractMinFontSizeMm | number | 1 | 摘要附图纸面字号的部署 shadow 阈值（毫米）：Q3a 只记录相对阈值的结果，不拒绝成文；这是部署内控口径，不是法条结论。 |
 | timeoutMs | number | 120000 | 单次引擎调用超时；SIGTERM→SIGKILL 宽限（3 秒）与单流输出上限固定不变。 |
 
 引擎需要 `python-docx`，随包运行时载荷已带；解释器探测只判存在性、不预跑导入，因此应把它指向自带该库的解释器——第一次调用若撞上缺库的解释器，报错会点名是哪个解释器，而不是给一句看不出所以然的失败。`.svg` 栅格化需要可探测到的 Chrome，且只有 `figures` 里以 `.svg` 结尾的条目会走这条路。
@@ -93,11 +94,11 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir`、`captionInImage`（逐图一个布尔值），以及附图证据门禁用的 `acceptance_ref`/`figure_number`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、给出验收引用时的附图证据结论、反解出的体例、各节段落与图片数、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
+一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir`、`captionInImage`（逐图一个布尔值），以及附图证据门禁用的 `acceptance_ref`/`figure_number`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、给出验收引用时的附图证据结论、反解出的体例、各节段落与图片数、每幅已落版附图一行度量（来源摘要、入文尺寸与缩放比、纸面字号来源、`not-measured` 纸面字高与摘要附图 shadow 状态）、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
 
 #### Token effect
 
-工具启用期间每个请求都有固定的定义成本；每次结果约七行短文本、外加每个未通过断言一行，只在压缩之前重发。
+工具启用期间每个请求都有固定的定义成本；每次结果约七行短文本、外加每幅已落版附图一行与每个未通过断言一行，只在压缩之前重发。
 
 #### KV Cache effect
 

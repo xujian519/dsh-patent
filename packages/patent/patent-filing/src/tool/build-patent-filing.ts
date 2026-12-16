@@ -7,7 +7,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'
 import { SPEC_DRAFT_SCHEMA, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
-import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary } from '../types.ts'
+import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary, FigurePlacementMetric } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
 import type { BuildEngineOptions } from '../filing/engine.ts'
 import { contentFromDraft } from '../filing/fromDraft.ts'
@@ -70,6 +70,58 @@ const FIGURE_EVIDENCE_SCHEMA = {
   },
 } as const
 
+/** 附图源件摘要 schema。 */
+const FIGURE_SOURCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    kind: { type: 'string', required: true, enum: ['svg', 'raster'] },
+    path: { type: 'string', required: true },
+    widthMm: { type: 'number', required: true },
+    heightMm: { type: 'number', required: true },
+    pixelWidth: { type: 'number' },
+    pixelHeight: { type: 'number' },
+    dpiX: { type: 'number' },
+    dpiY: { type: 'number' },
+    textCount: { type: 'number' },
+    hasGenerationMetadata: { type: 'boolean', required: true },
+  },
+} as const
+
+/** 摘要附图 shadow 判定 schema。 */
+const FIGURE_SHADOW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    metric: { type: 'string', required: true, enum: ['paper_font_size_mm'] },
+    thresholdMm: { type: 'number', required: true },
+    status: { type: 'string', required: true, enum: ['below-minimum', 'ok', 'not-measured'] },
+  },
+} as const
+
+/** 单幅附图的落版度量 schema。 */
+const FIGURE_METRIC_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    section: { type: 'string', required: true },
+    figureIndex: { type: 'number', required: true },
+    figureNumber: { type: 'number', required: true },
+    widthBasis: { type: 'string', required: true, enum: ['section-box', 'template-width'] },
+    boxMm: { type: 'array', items: { type: 'number' } },
+    placedWidthMm: { type: 'number', required: true },
+    placedHeightMm: { type: 'number', required: true },
+    placedScale: { type: 'number', required: true },
+    scaleSource: { type: 'string', required: true, enum: ['svg-viewport', 'raster-dpi'] },
+    source: { ...FIGURE_SOURCE_SCHEMA, required: true },
+    paperFontSizeMm: { type: 'number' },
+    fontSizeSource: { type: 'string', required: true, enum: ['figure-input-json', 'svg-text', 'not-measured'] },
+    paperCharHeightMm: { type: 'number' },
+    charHeightSource: { type: 'string', required: true, enum: ['not-measured', 'text-outline', 'path-outline'] },
+    shadow: FIGURE_SHADOW_SCHEMA,
+  },
+} as const
+
 /** 输出 canonical 值的 JSON schema。 */
 const RESULT_SCHEMA = {
   type: 'object',
@@ -83,6 +135,7 @@ const RESULT_SCHEMA = {
     templateStyle: { ...TEMPLATE_STYLE_SCHEMA, required: true },
     templateFingerprint: { type: 'string', required: true },
     warnings: { type: 'array', required: true, items: { type: 'string' } },
+    figureMetrics: { type: 'array', items: FIGURE_METRIC_SCHEMA },
     figureEvidence: FIGURE_EVIDENCE_SCHEMA,
     figureEvidenceSummaries: { type: 'array', items: FIGURE_EVIDENCE_SCHEMA },
     figureDeliveryRef: { type: 'string' },
@@ -99,6 +152,34 @@ const DRAFT_DESCRIPTION = [
   '交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。',
   '若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:"paragraph",text}、{kind:"list",items:[...]} 或 {kind:"table",name,header,rows} 之一。',
 ].join(' ')
+
+/** 毫米数值的可读文本（最多两位小数，去掉尾随零）。 */
+function formatMetricMm(value: number): string {
+  return String(Math.round(value * 100) / 100)
+}
+
+/**
+ * 把落版度量渲染为模型可读行。
+ * @param metrics - 逐图度量。
+ * @returns 每幅一行度量摘要。
+ */
+function renderFigureMetrics(metrics: readonly FigurePlacementMetric[]): string[] {
+  return metrics.map((metric) => {
+    const sourceKind = metric.source.kind === 'svg' ? 'SVG' : '位图'
+    const font = metric.paperFontSizeMm === undefined
+      ? `纸面字号未量测（${metric.fontSizeSource}）`
+      : `纸面字号 ${formatMetricMm(metric.paperFontSizeMm)} mm（${metric.fontSizeSource}）`
+    const charHeight = metric.paperCharHeightMm === undefined
+      ? `纸面字高未量测（${metric.charHeightSource}）`
+      : `纸面字高 ${formatMetricMm(metric.paperCharHeightMm)} mm（${metric.charHeightSource}）`
+    const shadow = metric.shadow === undefined
+      ? ''
+      : ` · shadow ${metric.shadow.status}（阈值 ${formatMetricMm(metric.shadow.thresholdMm)} mm）`
+    return `落版度量：${metric.section} 图${String(metric.figureNumber)} ${formatMetricMm(metric.placedWidthMm)}×${formatMetricMm(metric.placedHeightMm)} mm`
+      + `（${metric.widthBasis}，缩放 ${String(metric.placedScale)}，${metric.scaleSource}，源 ${sourceKind} ${formatMetricMm(metric.source.widthMm)}×${formatMetricMm(metric.source.heightMm)} mm）`
+      + ` · ${font} · ${charHeight}${shadow}`
+  })
+}
 
 /**
  * 把成文结果渲染为模型可读文本。
@@ -122,6 +203,7 @@ export function renderBuildResult(value: FilingBuildResult): string {
     ...value.warnings.map(warning => `提示：${warning}`),
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
+    ...(value.figureMetrics === undefined ? [] : renderFigureMetrics(value.figureMetrics)),
     `段落编号：${value.numberingTotal} 条（源件已带编号 ${value.upstreamNumberingSeen} 条）`,
     `附图：${value.figures.length} 张`,
     `模板指纹：sha256 ${value.templateFingerprint.slice(0, 16)}…`,

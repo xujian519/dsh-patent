@@ -551,7 +551,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
   }))
-  wiring.ctx.tools.register(createReviewPatentApplicationTool())
+  wiring.ctx.tools.register(createReviewPatentApplicationTool({ resolveCwd: toolCwdResolver(wiring.ctx) }))
   wiring.ctx.tools.register(createDomainCheckTool())
   wiring.ctx.tools.register(createParseOfficeActionTool())
   wiring.ctx.tools.register(createPatentWorkerValidateTool())

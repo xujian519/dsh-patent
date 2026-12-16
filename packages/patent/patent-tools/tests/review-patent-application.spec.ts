@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   createReviewPatentApplicationTool,
@@ -102,37 +105,103 @@ describe('review_patent_application: 工具边界', () => {
     expect(text).toContain('附图 1｜figure-color-policy')
   })
 
-  it('附图证据的落版度量与复核 findings 并入同一报告', async () => {
-    const value = await run({
-      claims: CLAIMS,
-      has_drawings: true,
-      figures: [{
-        figure_number: 1,
-        office: 'pct',
-        style: 'grayscale',
-        has_caption: true,
-        abstract_figure: true,
-        char_height_mm: 2.5,
-        placed_width_mm: 120,
-        placed_height_mm: 80,
-        render_findings: [{ check: 'text-clearance', message: '标号与轮廓净距不足' }],
-        delivery_findings: [{ check: 'figure-photo', message: '交付件含照片影调' }],
-      }],
-    })
-    expect(value.reviewed_scope).toEqual({ claims: true, specification: false, figures: true })
-    const figureRules = value.findings
-      .filter(finding => finding.source === 'figure_check')
-      .map(finding => finding.rule)
-      .sort()
-    expect(figureRules).toEqual([
-      'figure-abstract-figure-legibility',
-      'figure-char-height',
-      'figure-delivery-photo',
-      'figure-render-text-clearance',
-    ])
-    expect(value.findings.every(
-      finding => finding.locator.kind !== 'figure' || finding.locator.figure === 1,
-    )).toBe(true)
+  it('附图证据的落版度量从实际 SVG 量测并并入同一报告', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-review-figure-'))
+    try {
+      const svgPath = join(dir, 'fig1.svg')
+      writeFileSync(svgPath, '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><g><text x="10" y="20" font-size="4">1</text><text x="10" y="40" font-size="1" data-dsh-role="caption">图1</text><text x="50" y="20" font-size="4" data-dsh-role="note">2</text></g></svg>')
+      const value = await run({
+        claims: CLAIMS,
+        has_drawings: true,
+        figures: [{
+          figure_number: 1,
+          office: 'pct',
+          style: 'grayscale',
+          has_caption: true,
+          abstract_figure: true,
+          svg_path: svgPath,
+          render_findings: [{ check: 'text-clearance', message: '标号与轮廓净距不足' }],
+          delivery_findings: [{ check: 'figure-photo', message: '交付件含照片影调' }],
+        }],
+      })
+      expect(value.reviewed_scope).toEqual({ claims: true, specification: false, figures: true })
+      const figureRules = value.findings
+        .filter(finding => finding.source === 'figure_check')
+        .map(finding => finding.rule)
+        .sort()
+      expect(figureRules).toEqual([
+        'figure-abstract-figure-legibility',
+        'figure-char-height',
+        'figure-delivery-photo',
+        'figure-render-text-clearance',
+      ])
+      const charHeight = value.findings.find(finding => finding.rule === 'figure-char-height')
+      expect(charHeight?.message).toContain('2.8 毫米')
+      const abstract = value.findings.find(finding => finding.rule === 'figure-abstract-figure-legibility')
+      expect(abstract?.message).toContain('1.12 毫米')
+      expect(value.findings.every(
+        finding => finding.locator.kind !== 'figure' || finding.locator.figure === 1,
+      )).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('转路径 SVG 没有可量测文字时不报字高与摘要缩放结论', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-review-figure-'))
+    try {
+      const svgPath = join(dir, 'fig1.svg')
+      writeFileSync(svgPath, '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><path d="M10 10 L30 30" fill="none" stroke="#000"/></svg>')
+      const value = await run({
+        claims: CLAIMS,
+        has_drawings: true,
+        drawing_count: 1,
+        figures: [{
+          figure_number: 1,
+          office: 'pct',
+          style: 'grayscale',
+          has_caption: true,
+          abstract_figure: true,
+          svg_path: svgPath,
+        }],
+      })
+      expect(value.findings.filter(finding => finding.source === 'figure_check')).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('svg_path 不可读、不安全或无数值尺寸时给出对应结果', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-review-figure-'))
+    try {
+      const missing = join(dir, 'missing.svg')
+      await expect(run({
+        claims: CLAIMS,
+        has_drawings: true,
+        figures: [{ figure_number: 1, office: 'cnipa', has_caption: true, svg_path: missing }],
+      })).rejects.toThrow(/SVG 文件不存在/)
+
+      const unsafe = join(dir, 'unsafe.svg')
+      writeFileSync(unsafe, '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><![CDATA[x]]></svg>')
+      await expect(run({
+        claims: CLAIMS,
+        has_drawings: true,
+        figures: [{ figure_number: 1, office: 'cnipa', has_caption: true, svg_path: unsafe }],
+      })).rejects.toThrow(/SVG 量测被拒/)
+
+      const dimensionless = join(dir, 'dimensionless.svg')
+      writeFileSync(dimensionless, '<svg xmlns="http://www.w3.org/2000/svg"><text x="10" y="20" font-size="4">1</text></svg>')
+      const value = await run({
+        claims: CLAIMS,
+        has_drawings: true,
+        figures: [{ figure_number: 1, office: 'pct', has_caption: true, abstract_figure: true, svg_path: dimensionless }],
+      })
+      const rules = value.findings.filter(finding => finding.source === 'figure_check').map(finding => finding.rule)
+      expect(rules).toContain('figure-char-height')
+      expect(rules).not.toContain('figure-abstract-figure-legibility')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('附图证据与 has_drawings=false 矛盾时拒绝调用', async () => {
@@ -192,6 +261,13 @@ describe('review_patent_application: 工具边界', () => {
     }
     expect(schema.properties['findings']).toBeDefined()
     expect(schema.properties['reviewed_scope']).toBeDefined()
+    const figuresSchema = parameterSchema.properties['figures'] as {
+      items: { properties: Record<string, unknown> }
+    }
+    expect(Object.keys(figuresSchema.items.properties)).toContain('svg_path')
+    expect(Object.keys(figuresSchema.items.properties)).not.toContain('char_height_mm')
+    expect(Object.keys(figuresSchema.items.properties)).not.toContain('placed_width_mm')
+    expect(Object.keys(figuresSchema.items.properties)).not.toContain('placed_height_mm')
     const blocks = tool.output.render({}, {
       passed: true,
       findings: [],

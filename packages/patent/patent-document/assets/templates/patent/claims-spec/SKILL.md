@@ -1,8 +1,9 @@
 ---
 name: patent-claims-specification
 description: |
-  权利要求书与说明书模板（专利律师场景交付物）。将技术交底书转化为符合中国专利法
-  及专利审查指南格式的权利要求书、说明书、摘要，支持内部审稿版与正式提交版切换。
+  权利要求书与说明书模板（专利律师场景交付物，固定为审阅稿·非提交件）。将技术交底书转化为
+  符合中国专利法及专利审查指南格式的权利要求书、说明书、摘要；正式提交件只由
+  build_patent_filing deliveryProfile=formal 产生。
 triggers:
   - "权利要求书"
   - "说明书"
@@ -20,7 +21,7 @@ template:
 
 # 权利要求书与说明书模板
 
-将技术交底书转化为**符合中国专利法及专利审查指南格式的权利要求书、说明书与摘要**。本模板同时输出内部审稿版（带密级/免责声明）与正式提交版（去除内部标识）。
+将技术交底书转化为**符合中国专利法及专利审查指南格式的权利要求书、说明书与摘要**。本模板固定输出审阅稿（页面显著标注「审阅稿·非提交件」，保留密级、免责声明与落款），不提供正式提交版；正式提交件只认 `build_patent_filing` 的 `deliveryProfile: formal` 正式交付记录，不能用本模板 HTML/PDF 或自写脚本替代。
 
 ## 输入要求
 
@@ -51,9 +52,10 @@ template:
 可选：claims-spec.pdf（A4 打印）
      claims-spec.md（源稿）
 
-模式切换：
-- 内部审稿版：默认渲染，保留抬头密级与免责声明。
-- 正式提交版：渲染前覆盖 `--sati-doc-confidential` 为空字符串，并删除页脚 disclaimer 区块。
+交付档：
+- 固定为 review：页面显著标注「审阅稿·非提交件」，保留抬头密级、免责声明与落款。
+- 不提供 claims-spec formal 分支；正式申请文件用 `build_patent_filing(deliveryProfile=formal)` 成文，
+  并同时满足正式提交预检、filing review receipt、正式签认 receipt 与产物内验收。
 ```
 
 品牌变量由 `assets/templates/patent/tokens.css` 注入；agent 不修改样式。

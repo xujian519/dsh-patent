@@ -4824,7 +4824,7 @@
     },
     {
       "name": "record_figure_review",
-      "description": "为一张附图或一份附图规划记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。\n\nscope 决定绑定什么：\n- figure-plan：直接给出 plan（canonical FigurePlan 内容），工具校验后计算 plan_digest 并绑定审批。规划审批只确认图号、图型与表达目的，不等于语义或交付获批；规划项的空目的、空理由与排除项的空理由都会被拒绝。\n- figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。\n- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。\n- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。\n\n非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。\n\n签发方由部署配置决定，模型不能指定；手写 JSON 或普通文件写入不构成审批证据。审批被拒、取消或没有可用的审批服务时，本工具失败，不产生 receipt。",
+      "description": "为一张附图、一份附图规划或申请文件正式提交记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。\n\nscope 决定绑定什么：\n- figure-plan：直接给出 plan（canonical FigurePlan 内容），工具校验后计算 plan_digest 并绑定审批。规划审批只确认图号、图型与表达目的，不等于语义或交付获批；规划项的空目的、空理由与排除项的空理由都会被拒绝。\n- figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。\n- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。\n- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。\n- filing-formal：draft_digest（`sha256:<64 位摘要>`），申请文件正式提交签认；绑定 caseId、当前草案摘要与 deliveryProfile=formal，只有用户放行后才签发。\n\n非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。\n\n签发方由部署配置决定，模型不能指定；手写 JSON 或普通文件写入不构成审批证据。审批被拒、取消或没有可用的审批服务时，本工具失败，不产生 receipt。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4834,12 +4834,13 @@
           },
           "scope": {
             "type": "string",
-            "description": "审批范围：规划 / 语义 / 交付 / 单条证据确认",
+            "description": "审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认",
             "enum": [
               "figure-plan",
               "figure-semantic",
               "figure-delivery",
-              "evidence-confirmation"
+              "evidence-confirmation",
+              "filing-formal"
             ]
           },
           "reviewer": {
@@ -4981,6 +4982,10 @@
             "type": "string",
             "description": "scope=evidence-confirmation 时必填：canonical EvidenceRef 的完整摘要"
           },
+          "draft_digest": {
+            "type": "string",
+            "description": "scope=filing-formal 时必填：当前草案的版本化投影摘要 `sha256:<64 位摘要>`"
+          },
           "acceptance_out": {
             "type": "string",
             "description": "验收文件路径；给出时把 receiptRef 写回选定图记录"
@@ -5002,7 +5007,7 @@
     },
     {
       "name": "render_patent_document",
-      "description": "Render a patent-attorney deliverable (patentability opinion, search report, OA response, claims-spec chart, invalidation request, internal invalidation analysis, invalidation defense, rectification response, re-examination request, infringement opinion, litigation pleading, right-evaluation report, or search report form) from a shipped Chinese HTML template into files on disk. Pick a template id and an outputName; all thirteen templates accept a controlled draft (the draft parameter). The claims-spec filing document takes the SpecDraft structure: bibliographic meta, unnumbered claims, multi-paragraph abstract, figureFiles, the abstract figure number, and the five specification parts as paragraph/list/table blocks; the drawing-description part lists one entry per figure, and that entry count must equal the figureFiles count; each entry carries only the figure name and description text, with no figure number prefix or terminal punctuation (the renderer adds 「图N为」 and 。/；). The figureFiles list is not embedded in the rendered document: it only validates the drawing-description entry count and the abstract figure number. The ten document templates take id-keyed drafts: fields fill leaf text slots (meta, footer), and sections carry blocks (paragraph/list/table, table captions generated), rows (equal-width string arrays cloned into the template table body), or grounds (reason entries: article, ground name, contested claim numbers, and the four-part body; the section heading joins the contested claims and the reason with the template's own relation word — the requester side reads \"权利要求 1 不具备创造性\", the patentee side \"权利要求 1 的创造性\" — and the four-part sub-headings are generated, so the draft never authors a reason heading). invalidation-opinion renders the external request; invalidation-analysis renders the internal opinion that may carry the citation log, outcome tiers, and gap disclosure; invalidation-defense renders the patentee-side reply, whose per-reason answers reuse that generated section skeleton with the template's relation word. The two form templates take form drafts with text and checkbox choice slots plus blocks/rows sections. Draft-driven templates generate headings, claim numbers, figure numbers, table captions, and checkbox states from the structure — never author markup. draft is required for every template; the legacy sections innerHTML parameter is gone, and callers passing it are rejected at the argument gate. Writes an HTML file, and by default also a PDF through headless Chrome (format: html, pdf, or both; default both). Returns the written file paths plus any warnings or the PDF failure reason (the HTML still exists when the PDF fails).",
+      "description": "Render a patent-attorney deliverable (patentability opinion, search report, OA response, claims-spec chart, invalidation request, internal invalidation analysis, invalidation defense, rectification response, re-examination request, infringement opinion, litigation pleading, right-evaluation report, or search report form) from a shipped Chinese HTML template into files on disk. Pick a template id and an outputName; all thirteen templates accept a controlled draft (the draft parameter). The claims-spec filing document takes the SpecDraft structure: bibliographic meta, unnumbered claims, multi-paragraph abstract, figureFiles, the abstract figure number, and the five specification parts as paragraph/list/table blocks; the drawing-description part lists one entry per figure, and that entry count must equal the figureFiles count; each entry carries only the figure name and description text, with no figure number prefix or terminal punctuation (the renderer adds 「图N为」 and 。/；). The figureFiles list is not embedded in the rendered document: it only validates the drawing-description entry count and the abstract figure number. The ten document templates take id-keyed drafts: fields fill leaf text slots (meta, footer), and sections carry blocks (paragraph/list/table, table captions generated), rows (equal-width string arrays cloned into the template table body), or grounds (reason entries: article, ground name, contested claim numbers, and the four-part body; the section heading joins the contested claims and the reason with the template's own relation word — the requester side reads \"权利要求 1 不具备创造性\", the patentee side \"权利要求 1 的创造性\" — and the four-part sub-headings are generated, so the draft never authors a reason heading). invalidation-opinion renders the external request; invalidation-analysis renders the internal opinion that may carry the citation log, outcome tiers, and gap disclosure; invalidation-defense renders the patentee-side reply, whose per-reason answers reuse that generated section skeleton with the template's relation word. The two form templates take form drafts with text and checkbox choice slots plus blocks/rows sections. Draft-driven templates generate headings, claim numbers, figure numbers, table captions, and checkbox states from the structure — never author markup. draft is required for every template; the legacy sections innerHTML parameter is gone, and callers passing it are rejected at the argument gate. The claims-spec template is fixed to the review profile and always shows 「审阅稿·非提交件」; formal filing documents come only from build_patent_filing deliveryProfile=formal. Writes an HTML file, and by default also a PDF through headless Chrome (format: html, pdf, or both; default both), then atomically publishes the verified files. Returns the written file paths plus any warnings or the PDF failure reason (the HTML still exists when the PDF fails).",
       "parameters": {
         "type": "object",
         "properties": {

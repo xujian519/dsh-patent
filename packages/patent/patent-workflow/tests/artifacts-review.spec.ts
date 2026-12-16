@@ -294,6 +294,36 @@ describe('approval receipt verifier', () => {
     })
   })
 
+  it('verifies filing-formal receipts against delivery profile and draft digest', async () => {
+    const value: ApprovalReceipt = {
+      version: 1,
+      caseId,
+      scope: 'filing-formal',
+      deliveryProfile: 'formal',
+      draftDigest: `sha256:${digest('f')}`,
+      decision: 'approved',
+      reviewer: 'user',
+      reviewedAt: '2026-12-05T00:00:00.000Z',
+      issuer: 'dsh-host',
+    }
+    await withCase(async (caseDir) => {
+      const envelope = await putApprovalReceipt(caseDir, value)
+      const verifier = createApprovalReceiptVerifier({ trustedIssuers: TRUSTED })
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: envelope.receiptRef,
+        caseId,
+        expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest: `sha256:${digest('f')}` },
+      })).resolves.toMatchObject({ decision: 'approved' })
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: envelope.receiptRef,
+        caseId,
+        expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest: `sha256:${digest('0')}` },
+      })).rejects.toMatchObject({ code: 'digest-mismatch' })
+    })
+  })
+
   it('rejects a rejected decision even when every digest matches', async () => {
     await withCase(async (caseDir) => {
       const envelope = await putApprovalReceipt(caseDir, receipt({ decision: 'rejected' }))

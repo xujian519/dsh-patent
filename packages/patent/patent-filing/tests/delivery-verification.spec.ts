@@ -836,7 +836,7 @@ describe('verifyFigureDelivery', () => {
     const value = await setup()
     try {
       const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
-      const first = manifest.version === 2 ? manifest.figures[0] : undefined
+      const first = manifest.version !== 1 ? manifest.figures[0] : undefined
       if (first === undefined) throw new Error('fixture is missing the figure binding')
       await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
         version: 1,
@@ -859,7 +859,7 @@ describe('verifyFigureDelivery', () => {
     const value = await setup()
     try {
       const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
-      const first = manifest.version === 2 ? manifest.figures[0] : undefined
+      const first = manifest.version !== 1 ? manifest.figures[0] : undefined
       if (first === undefined) throw new Error('fixture is missing the figure binding')
       await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
         version: 1,

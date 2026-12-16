@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { strToU8, zipSync } from 'fflate'
 import { Context } from '@deepseek-ai/cordis'
 import {
   isJsonRecord,
@@ -100,7 +101,12 @@ class ChannelSubprocess extends SubprocessRuntime {
         throw new Error('build.py 缺少 --content 或 --out')
       }
       this.contentJson = readFileSync(contentPath, 'utf8')
-      writeFileSync(outPath, 'docx')
+      const content = JSON.parse(this.contentJson) as { figures: string[] }
+      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+      content.figures.forEach((figure, index) => {
+        entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+      })
+      writeFileSync(outPath, zipSync(entries))
       return stdoutHandle(BUILD_REPORT)
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
@@ -378,7 +384,7 @@ describe('ADR-002 申请文件产物验收', () => {
       cwd,
       signal,
     )
-    expect(filed.docxPath).toBe(join(matterDir, '申请文件.docx'))
+    expect(filed.docxPath).toBe(join(matterDir, '申请文件（待确认稿，非提交件）.docx'))
     expect(existsSync(filed.docxPath)).toBe(true)
     if (subprocess.contentJson === undefined) throw new Error('docx 通道没有把内容交给成文引擎')
 
@@ -443,7 +449,7 @@ describe('ADR-002 申请文件产物验收', () => {
       persist_index: false,
     }, exec))
     expect(rendered.htmlPath).toBe(join(matterDir, '权利要求书与说明书.html'))
-    expect(filed.docxPath).toBe(join(matterDir, '申请文件.docx'))
+    expect(filed.docxPath).toBe(join(matterDir, '申请文件（待确认稿，非提交件）.docx'))
     expect(figurePath).toBe(join(matterDir, 'fig-flow.svg'))
     expect(existsSync(rendered.htmlPath)).toBe(true)
     expect(existsSync(filed.docxPath)).toBe(true)
@@ -494,7 +500,7 @@ describe('ADR-002 申请文件产物验收', () => {
       persist_index: false,
     }, exec))
     expect(rendered.htmlPath).toBe(join(cwd, '.dsh', 'documents', '权利要求书与说明书.html'))
-    expect(filed.docxPath).toBe(join(cwd, 'data', 'cases', 'CN2026-0001', 'outputs', '申请文件.docx'))
+    expect(filed.docxPath).toBe(join(cwd, 'data', 'cases', 'CN2026-0001', 'outputs', '申请文件（待确认稿，非提交件）.docx'))
     expect(figurePath).toBe(join(explicitFigures, 'fig-flow.svg'))
     expect(existsSync(rendered.htmlPath)).toBe(true)
     expect(existsSync(filed.docxPath)).toBe(true)

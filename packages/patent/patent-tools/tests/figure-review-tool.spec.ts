@@ -589,6 +589,72 @@ describe('record_figure_review', () => {
     }
   })
 
+  it('signs a filing-formal receipt bound to the draft digest', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+    const reasons: string[] = []
+    const ctx = await ctxWith({
+      cwd: caseDir,
+      issuer: 'dsh-host',
+      approval: () => ({
+        policyOf: () => 'ask' as const,
+        request: async (request) => {
+          reasons.push(request.reason ?? '')
+          return 'allowed-once'
+        },
+      }),
+    })
+    try {
+      const digest = `sha256:${hex('f')}`
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf33'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal', draft_digest: digest },
+      })
+      expect(result.isError).toBe(false)
+      expect(reasons[0]).toContain('deliveryProfile=formal')
+      expect(reasons[0]).toContain(`draftDigest=${digest}`)
+      expect(text(result)).toContain(`草案摘要：${digest}`)
+      expect(text(result)).toContain('申请文件正式提交签认')
+      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir), TEST_KEY)
+      expect(envelope.receipt).toMatchObject({
+        scope: 'filing-formal',
+        deliveryProfile: 'formal',
+        draftDigest: digest,
+      })
+
+      const malformed = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf34'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal', draft_digest: hex('f') },
+      })
+      expect(text(malformed)).toContain('sha256:')
+
+      const missing = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf35'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal' },
+      })
+      expect(text(missing)).toContain('必须提供 draft_digest')
+
+      const foreign = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf36'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal', draft_digest: digest, semantic_digest: hex('a') },
+      })
+      expect(text(foreign)).toContain('不接受 semantic_digest')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('signs receipts with the deployment key and rejects unsigned envelopes', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = await ctxWith({

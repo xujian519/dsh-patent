@@ -47,6 +47,20 @@ export const FIGURE_DELIVERY_SCHEMA = {
   },
 } as const
 
+/** 内容卫生扫描摘要（`ContentHygieneReport`）的 JSON schema。 */
+export const CONTENT_HYGIENE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    deliveryProfile: { type: 'string', required: true, enum: ['review', 'formal'] },
+    policyDigest: { type: 'string', required: true },
+    internalTraces: { type: 'array', required: true, items: { type: 'string' } },
+    bodyPlaceholders: { type: 'array', required: true, items: { type: 'string' } },
+    bibliographicPlaceholders: { type: 'array', required: true, items: { type: 'string' } },
+    effectSourceHints: { type: 'array', required: true, items: { type: 'string' } },
+  },
+} as const
+
 /** 验收结论（`FilingVerifyResult`）的 JSON schema；独立验收与成文后自动验收共用。 */
 export const VERIFY_RESULT_SCHEMA = {
   type: 'object',
@@ -80,6 +94,7 @@ export const VERIFY_RESULT_SCHEMA = {
             line_spacings: { type: 'array', required: true, items: { type: 'number' } },
           },
         },
+        contentHygiene: CONTENT_HYGIENE_SCHEMA,
       },
     },
   },

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import {
   DEFAULT_ENGINE_TIMEOUT_MS,
@@ -97,7 +98,17 @@ function answering(byScript: Record<string, string | (() => string)>): {
         // 成文成功后立刻验收，验收读的是 build.py 写出的文件。
         if (name === 'build.py') {
           const out = argv[argv.indexOf('--out') + 1]
-          if (out !== undefined) writeFileSync(out, 'docx')
+          const contentPath = argv[argv.indexOf('--content') + 1]
+          if (out !== undefined) {
+            const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+            if (contentPath !== undefined) {
+              const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+              content.figures.forEach((figure, index) => {
+                entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+              })
+            }
+            writeFileSync(out, zipSync(entries))
+          }
         }
         return stdoutHandle(typeof answer === 'function' ? answer() : answer)
       }
@@ -191,7 +202,7 @@ describe('buildFiling', () => {
         cwd,
         new AbortController().signal,
       )
-      expect(result.docxPath).toBe(join(workRoot, 'CN-1', '04-撰写', '申请文件.docx'))
+      expect(result.docxPath).toBe(join(workRoot, 'CN-1', '04-撰写', '申请文件（待确认稿，非提交件）.docx'))
       expect(existsSync(result.docxPath)).toBe(true)
       expect(existsSync(join(cwd, '.dsh', 'documents'))).toBe(false)
       expect(existsSync(join(cwd, 'data', 'cases'))).toBe(false)
@@ -209,7 +220,7 @@ describe('buildFiling', () => {
     const input = { content: { ...CONTENT, figures: [figure] }, outputName: '案卷_申请文件', outputDir: outDir }
     try {
       const result = await buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal)
-      expect(result.docxPath).toBe(join(outDir, '案卷_申请文件.docx'))
+      expect(result.docxPath).toBe(join(outDir, '案卷_申请文件（待确认稿，非提交件）.docx'))
       expect(result.numberingTotal).toBe(7)
       expect(result.upstreamNumberingSeen).toBe(0)
       expect(result.sections).toEqual([{ key: 'abstract', paragraphs: 1, figures: 0 }])
@@ -279,7 +290,13 @@ describe('buildFiling', () => {
           capturedContent = JSON.parse(readFileSync(contentPath, 'utf8')) as Record<string, unknown>
         }
         const out = argv[argv.indexOf('--out') + 1]
-        if (out !== undefined) writeFileSync(out, 'docx')
+        if (out !== undefined) {
+          const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+          for (const [index, figurePath] of ((capturedContent?.['figures'] as string[] | undefined) ?? []).entries()) {
+            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figurePath))
+          }
+          writeFileSync(out, zipSync(entries))
+        }
         return stdoutHandle(buildReport({ figure_metrics: metrics }))
       }
       if (script.endsWith('verify.py')) return stdoutHandle(verifyReport())
@@ -326,7 +343,7 @@ describe('buildFiling', () => {
     }
   })
 
-  it('keeps the written filing and reports a failing acceptance run as its result', async () => {
+  it('rejects a failing acceptance run without replacing the previous filing', async () => {
     const { spawner } = answering({
       'build.py': buildReport(),
       'verify.py': verifyReport({ passed: false, errors: ['分节数 4 ≠ 期望 5'] }),
@@ -334,19 +351,20 @@ describe('buildFiling', () => {
     const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-verify-fail-'))
     const figure = join(outDir, 'fig1.png')
     writeFileSync(figure, 'png')
+    const finalPath = join(outDir, 'failed（待确认稿，非提交件）.docx')
+    writeFileSync(finalPath, 'old-filing')
     const input = { content: { ...CONTENT, figures: [figure] }, outputName: 'failed', outputDir: outDir }
     try {
-      // 断言不通过是成功的领域结果：成品留在盘上，结论随结果返回，不抛错。
-      const result = await buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal)
-      expect(result.verification.passed).toBe(false)
-      expect(result.verification.errors).toEqual(['分节数 4 ≠ 期望 5'])
-      expect(existsSync(result.docxPath)).toBe(true)
+      await expect(buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal))
+        .rejects.toMatchObject({ code: 'filing_verification_failed' })
+      expect(readFileSync(finalPath, 'utf8')).toBe('old-filing')
+      expect(existsSync(join(outDir, 'failed（待确认稿，非提交件）.figure-delivery.json'))).toBe(false)
     } finally {
       rmSync(outDir, { recursive: true, force: true })
     }
   })
 
-  it('names the written filing when the acceptance run cannot produce a report', async () => {
+  it('reports the staging failure when the acceptance run cannot produce a report', async () => {
     const { spawner } = answering({ 'build.py': buildReport(), 'verify.py': 'not json' })
     const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-verify-broken-'))
     const figure = join(outDir, 'fig1.png')
@@ -354,7 +372,8 @@ describe('buildFiling', () => {
     const input = { content: { ...CONTENT, figures: [figure] }, outputName: 'broken', outputDir: outDir }
     try {
       await expect(buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal))
-        .rejects.toThrow(/成品已写出（.*broken\.docx），但验收无法完成：/)
+        .rejects.toMatchObject({ code: 'filing_verification_failed' })
+      expect(existsSync(join(outDir, 'broken（待确认稿，非提交件）.docx'))).toBe(false)
     } finally {
       rmSync(outDir, { recursive: true, force: true })
     }
@@ -369,7 +388,11 @@ describe('buildFiling', () => {
         return { ...stdoutHandle(''), done: Promise.reject('acceptance double crashed') }
       }
       const out = argv[argv.indexOf('--out') + 1]
-      if (out !== undefined) writeFileSync(out, 'docx')
+      if (out !== undefined) {
+        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+        entries['word/media/image1.png'] = new Uint8Array(readFileSync(figure))
+        writeFileSync(out, zipSync(entries))
+      }
       return stdoutHandle(buildReport())
     })
     const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-verify-thrown-'))
@@ -378,7 +401,7 @@ describe('buildFiling', () => {
     const input = { content: { ...CONTENT, figures: [figure] }, outputName: 'thrown', outputDir: outDir }
     try {
       await expect(buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal))
-        .rejects.toThrow(/但验收无法完成：acceptance double crashed/)
+        .rejects.toThrow(/成文产物验收无法完成：acceptance double crashed/)
     } finally {
       rmSync(outDir, { recursive: true, force: true })
     }
@@ -390,8 +413,12 @@ describe('buildFiling', () => {
     const second = join(work, 'fig2.svg')
     const png = join(work, 'fig3.png')
     for (const path of [first, second, png]) writeFileSync(path, '<svg width="10" height="10"/>')
+    const firstRaster = join(work, 'fig1-raster.png')
+    const secondRaster = join(work, 'fig2-raster.png')
+    writeFileSync(firstRaster, 'raster1')
+    writeFileSync(secondRaster, 'raster2')
     const { spawner, calls } = answering({
-      'render_figures.py': () => JSON.stringify({ status: 'ok', figures: ['/work/figures/fig1.png', '/work/figures/fig2.png'] }),
+      'render_figures.py': () => JSON.stringify({ status: 'ok', figures: [firstRaster, secondRaster] }),
       'build.py': buildReport(),
     })
     const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-out-'))
@@ -399,7 +426,7 @@ describe('buildFiling', () => {
     try {
       const result = await buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal)
       // 输入顺序 [fig2.svg, fig3.png, fig1.svg] → 栅格化产物按 .svg 出现顺序插回原位。
-      expect(result.figures).toEqual(['/work/figures/fig1.png', png, '/work/figures/fig2.png'])
+      expect(result.figures).toEqual([firstRaster, png, secondRaster])
       const rasterArgv = argvOf(calls[0] as SubprocessSpawnSpec)
       expect(rasterArgv.filter(arg => arg === '--svg-file')).toHaveLength(2)
       expect(rasterArgv[rasterArgv.indexOf('--scale') + 1]).toBe('3')
@@ -415,8 +442,10 @@ describe('buildFiling', () => {
     writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>')
     const outDir = join(work, 'out')
     mkdirSync(outDir)
+    const raster = join(work, 'out.png')
+    writeFileSync(raster, 'raster')
     const { spawner, calls } = answering({
-      'render_figures.py': JSON.stringify({ status: 'ok', figures: [join(work, 'figures', 'out.png')] }),
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: [raster] }),
       'build.py': buildReport(),
     })
     try {
@@ -426,7 +455,7 @@ describe('buildFiling', () => {
         work,
         new AbortController().signal,
       )
-      expect(result.docxPath).toBe(join(outDir, 'cwd.docx'))
+      expect(result.docxPath).toBe(join(outDir, 'cwd（待确认稿，非提交件）.docx'))
       expect(calls.map(spec => argvOf(spec)[1])).toEqual([
         join(getEngineDir(), 'render_figures.py'),
         join(getEngineDir(), 'build.py'),
@@ -937,8 +966,11 @@ describe('engine invocation edge branches', () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-filing-chrome-'))
     const svg = join(work, 'a.svg')
     writeFileSync(svg, '<svg width="10" height="10"/>')
+    const raster = join(work, 'figures', 'fig1.png')
+    mkdirSync(join(work, 'figures'), { recursive: true })
+    writeFileSync(raster, 'raster')
     const { spawner, calls } = answering({
-      'render_figures.py': JSON.stringify({ status: 'ok', figures: [join(work, 'figures', 'fig1.png')] }),
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: [raster] }),
       'build.py': buildReport(),
     })
     const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-out-'))
@@ -1076,12 +1108,11 @@ describe('figure caption gate', () => {
   const BARE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><rect width="1" height="1"/></svg>'
   const METADATA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><metadata data-dsh-caption="图1"/></svg>'
 
-  /** 栅格化报告：按 `.svg` 张数给足产物路径。 */
-  function rasterReport(count: number): string {
-    return JSON.stringify({
-      status: 'ok',
-      figures: Array.from({ length: count }, (_, index) => `/work/figures/out${String(index)}.png`),
-    })
+  /** 栅格化报告：在测试目录写出产物并返回其路径。 */
+  function rasterReport(count: number, dir: string): string {
+    const figures = Array.from({ length: count }, (_, index) => join(dir, `out${String(index)}.png`))
+    for (const path of figures) writeFileSync(path, 'raster')
+    return JSON.stringify({ status: 'ok', figures })
   }
 
   /** 在临时目录写一张附图，并给出成文输入。 */
@@ -1112,7 +1143,7 @@ describe('figure caption gate', () => {
   it('accepts a visible caption role or metadata at the error gate', async () => {
     for (const body of [CAPTIONED_SVG, METADATA_SVG]) {
       const { dir, figure } = scene(body)
-      const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+      const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
       try {
         const result = await buildFiling(
           { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
@@ -1129,7 +1160,7 @@ describe('figure caption gate', () => {
 
   it('warns by default and still writes the filing', async () => {
     const { dir, figure } = scene(BARE_SVG)
-    const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
     try {
       const result = await buildFiling(
         { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
@@ -1147,7 +1178,7 @@ describe('figure caption gate', () => {
 
   it('skips the check when the gate is off', async () => {
     const { dir, figure } = scene(BARE_SVG)
-    const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
     try {
       const result = await buildFiling(
         { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
@@ -1189,7 +1220,7 @@ describe('figure caption gate', () => {
 
   it('treats a declared svg as evidential without reading it', async () => {
     const { dir, figure } = scene(BARE_SVG)
-    const { spawner } = answering({ 'render_figures.py': rasterReport(1), 'build.py': buildReport() })
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
     try {
       const result = await buildFiling(
         { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir, captionInImage: [true] },
@@ -1276,8 +1307,10 @@ describe('utility model photo gate', () => {
 
   it('accepts a utility model with svg line art', async () => {
     const { dir, figure } = figureFile(CAPTIONED_SVG, 'fig.svg')
+    const raster = join(dir, 'out.png')
+    writeFileSync(raster, 'raster')
     const { spawner } = answering({
-      'render_figures.py': JSON.stringify({ status: 'ok', figures: ['/work/figures/out.png'] }),
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: [raster] }),
       'build.py': buildReport(),
     })
     try {

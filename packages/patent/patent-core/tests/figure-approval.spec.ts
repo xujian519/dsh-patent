@@ -13,7 +13,7 @@ import {
 import { receiptRef } from '../src/figure/digest.ts'
 import type { ApprovalReceipt, ApprovalReceiptEnvelope } from '../src/figure/approval.ts'
 
-/** 审批 receipt：四类 scope 的摘要绑定、版本分派与信封自校验。 */
+/** 审批 receipt：五类 scope 的摘要绑定、版本分派与信封自校验。 */
 
 const caseId = approvalCaseId('case-1')
 const digest = (char: string) => char.repeat(64)
@@ -42,6 +42,8 @@ function receipt(scope: ApprovalReceipt['scope'] = 'figure-semantic'): ApprovalR
       }
     case 'evidence-confirmation':
       return { ...base, scope, evidenceDigest: digest('e') }
+    case 'filing-formal':
+      return { ...base, scope, deliveryProfile: 'formal', draftDigest: `sha256:${digest('f')}` }
   }
 }
 
@@ -51,7 +53,7 @@ function envelopeOf(value: ApprovalReceipt): ApprovalReceiptEnvelope {
 
 describe('approval receipts', () => {
   it('computes a canonical ref over the receipt payload for every scope', () => {
-    for (const scope of ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation'] as const) {
+    for (const scope of ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal'] as const) {
       const envelope = envelopeOf(receipt(scope))
       expect(envelope.receiptRef).toMatch(/^figure_review@[0-9a-f]{64}$/)
       expect(() => { assertApprovalReceiptEnvelope(envelope) }).not.toThrow()
@@ -89,6 +91,15 @@ describe('approval receipts', () => {
     expect(() => parse({ semanticDigest: 'abc' })).toThrow(/semanticDigest/)
     expect(() => parse({ reviewer: '' })).toThrow(/reviewer/)
     expect(() => parse({ reviewedAt: 'not-a-time' })).toThrow(/reviewedAt/)
+  })
+
+  it('validates filing-formal profile and prefixed draft digest', () => {
+    const envelope = envelopeOf(receipt('filing-formal'))
+    const parse = (patch: Record<string, unknown>) =>
+      parseApprovalReceiptEnvelopeJson(JSON.stringify({ ...envelope, receipt: { ...envelope.receipt, ...patch } }))
+    expect(() => parse({ deliveryProfile: 'review' })).toThrow(/deliveryProfile/)
+    expect(() => parse({ draftDigest: digest('f') })).toThrow(/draftDigest/)
+    expect(() => parse({ draftDigest: `sha256:${'A'.repeat(64)}` })).toThrow(/draftDigest/)
   })
 
   it('rejects non-object JSON instead of guessing', () => {

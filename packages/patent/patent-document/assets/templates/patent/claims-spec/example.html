@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>权利要求书与说明书 — 示例</title>
+<meta name="dsh-delivery-profile" content="review">
+<title>权利要求书与说明书（审阅稿·非提交件）— 示例</title>
 <style>
   :root {
     --doc-firm: var(--sati-doc-firm, "XX 知识产权代理事务所");
@@ -43,6 +44,7 @@
   .doc-header .firm::before { content: var(--doc-firm); }
   .doc-header .confidential { letter-spacing: 0.08em; }
   .doc-header .confidential::before { content: var(--doc-confidential); }
+  .review-banner { margin: 4mm 0 0; padding: 2mm 4mm; border: 2px solid var(--doc-badge-high); color: var(--doc-badge-high); font-family: var(--doc-font-sans); font-size: 11pt; font-weight: 700; letter-spacing: 0.18em; text-align: center; }
   .doc-masthead { text-align: center; padding: 8mm 0 4mm; }
   .doc-masthead .doc-type { display: inline-block; font-family: var(--doc-font-sans); font-size: 9pt; letter-spacing: 0.4em; color: var(--doc-accent); border: 1px solid var(--doc-accent); padding: 1px 10px; margin-bottom: 4mm; }
   .doc-masthead h1 { font-family: var(--doc-font-sans); font-size: 16pt; font-weight: 700; letter-spacing: 0.12em; color: var(--doc-accent-strong); }
@@ -101,6 +103,7 @@
     <span class="firm"></span>
     <span class="confidential"></span>
   </header>
+  <div class="review-banner" role="note">审阅稿·非提交件</div>
 
   <div class="doc-masthead">
     <span class="doc-type">专利申请文件</span>

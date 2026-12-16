@@ -40,6 +40,33 @@ export type FigureEvidenceGate = 'off' | 'warning' | 'error'
 /** 成文预检档位：review 记提示继续成文，strict 拒绝成文。 */
 export type FilingPreflightGate = 'warning' | 'error'
 
+/** 成文交付档：review 输出待确认稿，formal 只由 build_patent_filing 产生正式提交件。 */
+export type DeliveryProfile = 'review' | 'formal'
+
+/** 成品验收读回的内容卫生扫描结果。 */
+export interface ContentHygieneReport {
+  /** 验收所用的交付档。 */
+  deliveryProfile: DeliveryProfile
+  /** 共享策略正文摘要。 */
+  policyDigest: string
+  /** 命中的内部痕迹。 */
+  internalTraces: string[]
+  /** 命中的正文占位。 */
+  bodyPlaceholders: string[]
+  /** 命中的著录项允许占位。 */
+  bibliographicPlaceholders: string[]
+  /** 命中的效果来源提示（不阻断）。 */
+  effectSourceHints: string[]
+}
+
+/** 著录项中仍为允许占位的字段。 */
+export interface PendingBibliographicField {
+  /** 草案著录项字段名。 */
+  field: string
+  /** 实际占位值。 */
+  value: string
+}
+
 /** 成文预检的结构化摘要：正式阻断结论、草案摘要与阻断项。 */
 export interface FilingPreflightSummary {
   /** 逐规则正式阻断预检是否通过。 */
@@ -252,6 +279,16 @@ export interface FilingBuildResult {
   figureDeliveryRefs?: string[]
   /** 交付记录正文的完整 sha256；与 `figureDeliveryRef` 同时给出。 */
   figureDeliveryManifestSha256?: string
+  /** 交付记录（v3）路径；所有成文都写出。 */
+  deliveryManifestPath: string
+  /** 本次成文的交付档。 */
+  deliveryProfile: DeliveryProfile
+  /** 当前草案的版本化投影摘要；给出 draft 时存在。 */
+  draftDigest?: string
+  /** formal 签认 receipt 引用；仅 formal 成文给出。 */
+  signingReceiptRef?: string
+  /** 著录项中仍使用允许占位（待补录/____）的字段。 */
+  pendingBibliographic?: PendingBibliographicField[]
   /** Q3a 落版度量（逐图，按出现顺序）；旧引擎报告缺该字段时缺省。 */
   figureMetrics?: FigurePlacementMetric[]
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
@@ -343,6 +380,8 @@ export interface FilingVerifyInfo {
   layout: SectionTally[]
   /** 模板体例实测：分节数、字号集合与行距集合。 */
   template: { sections: number; sizes_pt: number[]; line_spacings: number[] }
+  /** 按共享内容卫生策略扫描的结果；旧引擎报告缺该字段时缺省。 */
+  contentHygiene?: ContentHygieneReport
 }
 
 /**

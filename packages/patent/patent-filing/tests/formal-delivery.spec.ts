@@ -1,0 +1,600 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
+import {
+  FILING_DRAFT_PROJECTION_VERSION,
+  FigureCapabilityError,
+  buildFilingReviewReceipt,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  type ApprovalVerificationRequest,
+  type FilingPreflightAuditRequest,
+  type FilingPreflightReport,
+  type FilingReviewReceipt,
+  type FilingReviewVerificationRequest,
+  type FigureCapabilityProviders,
+  type SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  buildFiling,
+  contentFromDraft,
+  defaultSpecPath,
+  defaultTemplatePath,
+  filingOutputStem,
+  filingTextsFromDraft,
+  verifyFiling,
+  renderBuildResult,
+} from '@deepseek-ai/dsh-patent-filing'
+import type { BuildEngineOptions } from '@deepseek-ai/dsh-patent-filing'
+import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
+import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+
+const SIGNAL = new AbortController().signal
+const REVIEW_REF = `filing_review@${'a'.repeat(64)}`
+const SIGN_REF = `figure_review@${'b'.repeat(64)}`
+
+function passingState(): Record<string, unknown> {
+  return {
+    profile: 'filing',
+    spec_check_passed: true,
+    figure_consistency_status: 'pending-state',
+    figure_consistency_findings: [],
+    enablement_passed: true,
+    claim_breadth_passed: true,
+    draft_review_passed: true,
+    revision_ledger_reconciliation: { roundCount: 1, persisting: 0, dismissed: 0, unclassified: 0 },
+    legal_gaps_passed: true,
+    draft_quality_matrix: {
+      verdicts: [],
+      passed: 7,
+      failed: 0,
+      unassessed: 0,
+      assessed: 7,
+      score: 100,
+      passedAll: true,
+      readiness: 'checks-clear',
+    },
+  }
+}
+
+function reviewState(): Record<string, unknown> {
+  return {
+    profile: 'filing',
+    spec_check_passed: true,
+    figure_consistency_status: 'not_applicable',
+    figure_consistency_findings: [],
+    enablement_passed: true,
+    claim_breadth_passed: true,
+    draft_review_passed: true,
+    revision_ledger_reconciliation: { roundCount: 1, persisting: 0, dismissed: 0, unclassified: 0 },
+    legal_gaps_passed: true,
+    draft_quality_matrix: {
+      verdicts: [],
+      passed: 7,
+      failed: 0,
+      unassessed: 0,
+      assessed: 7,
+      score: 100,
+      passedAll: true,
+      readiness: 'checks-clear',
+    },
+  }
+}
+
+const DRAFT: SpecDraft = {
+  meta: {
+    caseNumber: 'CN-1',
+    title: '一种检测装置',
+    applicant: '待补录',
+    inventor: '示例发明人',
+    agent: '____',
+    date: '2026-12-16',
+  },
+  claims: ['一种检测装置，其特征在于，包括壳体。'],
+  abstract: ['本发明公开一种检测装置，包括壳体。'],
+  figureFiles: [],
+  sections: {
+    technicalField: [{ kind: 'paragraph', text: '本发明涉及检测装置技术领域。' }],
+    background: [{ kind: 'paragraph', text: '现有检测装置精度不足。' }],
+    summary: [{ kind: 'paragraph', text: '本发明要解决的技术问题是现有检测装置精度不足。本发明提供一种检测装置，包括壳体。本发明的有益效果是：检测精度提高。' }],
+    drawingDescriptions: [],
+    embodiment: [{ kind: 'paragraph', text: '实施例1：包括壳体，检测精度提高。' }],
+  },
+}
+
+function digestOf(draft: SpecDraft = DRAFT): string {
+  const projection = filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), { figureEvidenceRefs: [] })
+  return filingDraftProjectionDigest(projection)
+}
+
+type ProviderOptions = {
+  readonly state?: Record<string, unknown>
+  readonly completed?: boolean
+  readonly degradedSteps?: readonly string[]
+  readonly preflightReport?: FilingPreflightReport
+  readonly reviewError?: Error
+  readonly approvalError?: Error
+  readonly missingApprovals?: boolean
+  readonly missingPreflight?: boolean
+  readonly missingFilingReview?: boolean
+  readonly internalTraces?: readonly string[]
+  readonly bodyPlaceholders?: readonly string[]
+  readonly effectSourceHints?: readonly string[]
+  readonly passed?: boolean
+  readonly errors?: readonly string[]
+  readonly onBuild?: () => void
+}
+
+const CLEAN_PREFLIGHT: FilingPreflightReport = {
+  violations: [],
+  notAssessed: [],
+  formalBlockingPassed: true,
+  draftDigest: 'd'.repeat(64),
+}
+
+function buildSpawner(options: ProviderOptions) {
+  const buildReport = JSON.stringify({
+    status: 'ok',
+    out: '/out/a.docx',
+    sections: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+    numbering_total: 0,
+    upstream_numbering_seen: 0,
+    template_style: {
+      section_count: 5,
+      eastAsia: '宋体',
+      ascii: 'Times New Roman',
+      cs: 'Times New Roman',
+      size_pt: 12,
+      line_spacing: 1.5,
+      first_line_indent: 0,
+      sizes_pt: [12],
+      line_spacings: [1.5],
+    },
+  })
+  const verifyReport = JSON.stringify({
+    passed: options.passed ?? true,
+    errors: [...(options.errors ?? [])],
+    info: {
+      sections: 5,
+      headers: ['说明书摘要'],
+      paragraphs: 10,
+      claims: 1,
+      numbering: '无',
+      tables: 0,
+      figures: 0,
+      layout: { abstract: { paragraphs: 1, figures: 0 } },
+      template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
+      content_hygiene: {
+        delivery_profile: 'review',
+        policy_digest: `sha256:${'e'.repeat(64)}`,
+        internalTraces: [...(options.internalTraces ?? [])],
+        bodyPlaceholders: [...(options.bodyPlaceholders ?? [])],
+        bibliographicPlaceholders: [],
+        effectSourceHints: [...(options.effectSourceHints ?? [])],
+      },
+    },
+  })
+  return fakeSubprocess((spec) => {
+    const argv = argvOf(spec)
+    const script = argv[1] ?? ''
+    if (script.endsWith('build.py')) {
+      options.onBuild?.()
+      const out = argv[argv.indexOf('--out') + 1]
+      if (out !== undefined) writeFileSync(out, zipSync({ '[Content_Types].xml': strToU8('<Types/>') }))
+      return stdoutHandle(buildReport)
+    }
+    if (script.endsWith('verify.py')) return stdoutHandle(verifyReport)
+    throw new Error(`unexpected engine script: ${script}`)
+  }).spawner
+}
+
+function providerOptions(options: ProviderOptions = {}) {
+  const reviewRequests: FilingReviewVerificationRequest[] = []
+  const approvalRequests: ApprovalVerificationRequest[] = []
+  const preflightRequests: FilingPreflightAuditRequest[] = []
+  const approvals: NonNullable<FigureCapabilityProviders['approvals']> = {
+    verify: async (request) => {
+      approvalRequests.push(request)
+      if (options.approvalError !== undefined) throw options.approvalError
+      return { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' }
+    },
+  }
+  const providers: FigureCapabilityProviders = {
+    verification: { verify: () => Promise.reject(new Error('unused')) },
+    artifacts: { read: () => Promise.reject(new Error('unused')) },
+    approvals,
+    ...(options.missingPreflight === true
+      ? {}
+      : {
+        filingPreflight: {
+          resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
+          auditDraft: (request) => {
+            preflightRequests.push(request)
+            return options.preflightReport ?? CLEAN_PREFLIGHT
+          },
+        },
+      }),
+    ...(options.missingFilingReview === true
+      ? {}
+      : {
+        filingReview: {
+          verify: async (request) => {
+            reviewRequests.push(request)
+            if (options.reviewError !== undefined) throw options.reviewError
+            const receipt: FilingReviewReceipt = buildFilingReviewReceipt({
+              caseId: request.caseId,
+              draftDigest: request.draftDigest,
+              projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+              completed: options.completed ?? true,
+              degradedSteps: [...(options.degradedSteps ?? [])],
+              state: options.state ?? reviewState(),
+            })
+            return { receiptRef: request.receiptRef, receipt }
+          },
+        },
+      }),
+  }
+  if (options.missingApprovals === true) {
+    delete (providers as { -readonly [K in keyof FigureCapabilityProviders]?: FigureCapabilityProviders[K] }).approvals
+  }
+  return { providers, reviewRequests, approvalRequests, preflightRequests }
+}
+
+function setup(options: ProviderOptions = {}) {
+  const work = mkdtempSync(join(tmpdir(), 'dsh-formal-delivery-'))
+  const caseDir = join(work, 'CN-1')
+  mkdirSync(caseDir, { recursive: true })
+  const fixture = providerOptions(options)
+  const engineOptions: BuildEngineOptions = {
+    subprocess: buildSpawner(options),
+    pythonPath: '/usr/bin/python3',
+    specPath: defaultSpecPath(),
+    templatePath: defaultTemplatePath(),
+    outputRoot: work,
+    workRoot: work,
+    figureScale: 1,
+    timeoutMs: 1_000,
+    figureEvidenceGate: 'off',
+    figureCapabilities: () => fixture.providers,
+  }
+  return { work, caseDir, fixture, engineOptions }
+}
+
+function formalInput(overrides: Record<string, unknown> = {}): Parameters<typeof buildFiling>[0] {
+  return {
+    content: contentFromDraft(DRAFT),
+    draft: DRAFT,
+    outputName: '申请文件',
+    outputDir: '/placeholder',
+    deliveryProfile: 'formal',
+    caseId: 'CN-1',
+    filingReviewRef: REVIEW_REF,
+    signingReceiptRef: SIGN_REF,
+    ...overrides,
+  }
+}
+
+async function expectCode(run: Promise<unknown>, code: string): Promise<Error> {
+  let failure: unknown
+  try {
+    await run
+  } catch (error) {
+    failure = error
+  }
+  expect(failure).toBeInstanceOf(Error)
+  expect(failure).toMatchObject({ code })
+  return failure as Error
+}
+
+describe('formal filing delivery', () => {
+  it('builds a formal filing with verified review, signoff, digest filename and v3 manifest', async () => {
+    const value = setup()
+    try {
+      const digest = digestOf()
+      const result = await buildFiling(
+        formalInput({ outputDir: value.work }),
+        value.engineOptions,
+        value.work,
+        SIGNAL,
+      )
+      expect(result.deliveryProfile).toBe('formal')
+      expect(result.docxPath).toBe(join(value.work, `申请文件.formal-${digest.slice(7)}.docx`))
+      expect(result.draftDigest).toBe(digest)
+      expect(result.signingReceiptRef).toBe(SIGN_REF)
+      expect(result.pendingBibliographic).toEqual([
+        { field: 'applicant', value: '待补录' },
+        { field: 'agent', value: '____' },
+      ])
+      expect(value.fixture.reviewRequests[0]).toMatchObject({
+        caseId: 'CN-1', receiptRef: REVIEW_REF, draftDigest: digest, projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+      })
+      expect(value.fixture.approvalRequests[0]).toMatchObject({
+        caseId: 'CN-1',
+        receiptRef: SIGN_REF,
+        expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest: digest },
+      })
+      expect(value.fixture.preflightRequests).toHaveLength(1)
+      const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
+      expect(manifest).toMatchObject({
+        version: 3,
+        caseId: 'CN-1',
+        deliveryProfile: 'formal',
+        draftDigest: digest,
+        filingReviewRef: REVIEW_REF,
+        signingReceiptRef: SIGN_REF,
+        figures: [],
+        pendingBibliographic: [
+          { field: 'applicant', value: '待补录' },
+          { field: 'agent', value: '____' },
+        ],
+        verification: { passed: true, errors: [] },
+      })
+      const prose = renderBuildResult(result)
+      expect(prose).toContain('交付档：formal（正式提交件）')
+      expect(prose).toContain(`草案摘要：${digest}`)
+      expect(prose).toContain(`签认 receipt：${SIGN_REF}`)
+      expect(prose).toContain('待补录著录项：applicant=待补录、agent=____')
+      expect(prose).toContain(result.deliveryManifestPath)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('defaults to review and marks filename, report and warnings', async () => {
+    const value = setup({ internalTraces: ['内部复核稿'], bodyPlaceholders: ['待补录'], effectSourceHints: ['估算'] })
+    try {
+      const result = await buildFiling(
+        formalInput({
+          deliveryProfile: undefined,
+          outputDir: value.work,
+          filingReviewRef: undefined,
+          signingReceiptRef: undefined,
+        }),
+        value.engineOptions,
+        value.work,
+        SIGNAL,
+      )
+      expect(result.deliveryProfile).toBe('review')
+      expect(result.docxPath).toBe(join(value.work, '申请文件（待确认稿，非提交件）.docx'))
+      expect(result.warnings).toEqual([
+        '内容卫生（review 待确认稿）：内部痕迹未清除：内部复核稿',
+        '内容卫生（review 待确认稿）：正文占位未清除：待补录',
+        '效果来源提示：估算',
+      ])
+      const prose = renderBuildResult(result)
+      expect(prose).toContain('交付档：review（待确认稿，非提交件）')
+      const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
+      expect(manifest).toMatchObject({ version: 3, deliveryProfile: 'review' })
+      expect(manifest.version === 3 && manifest.signingReceiptRef).toBeUndefined()
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('requires draft, caseId, filing_review_ref and signing_receipt_ref for formal', async () => {
+    const value = setup()
+    try {
+      const base = formalInput({ outputDir: value.work })
+      await expectCode(buildFiling({ ...base, draft: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
+      await expectCode(buildFiling({ ...base, caseId: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
+      await expectCode(buildFiling({ ...base, filingReviewRef: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
+      await expectCode(buildFiling({ ...base, signingReceiptRef: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['failed gates', { state: { ...passingState(), figure_consistency_status: 'failed' } }, '失败门'],
+    ['unassessed gates', { state: { ...passingState(), figure_consistency_status: 'not_assessed' } }, '未评估门'],
+    ['degraded stages', { completed: false, degradedSteps: ['enablement_report'], state: { ...passingState(), enablement_passed: null, figure_consistency_status: 'not_applicable' } }, '降级阶段'],
+    ['uncleared revision ledger', { state: { ...passingState(), figure_consistency_status: 'not_applicable', revision_ledger_reconciliation: { roundCount: 1, persisting: 1, dismissed: 0, unclassified: 0 } } }, '修订账本'],
+  ] as const)('rejects formal when the review receipt has %s', async (_label, receiptOptions, message) => {
+    const value = setup(receiptOptions)
+    try {
+      const failure = await expectCode(
+        buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+        'filing_review_rejected',
+      )
+      expect(failure.message).toContain(message)
+      expect(existsSync(join(value.work, `申请文件.formal-${digestOf().slice(7)}.docx`))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects formal when preflight fails or providers are missing', async () => {
+    const bad = setup({
+      preflightReport: {
+        violations: [{
+          rule: 'figure_number_spacing',
+          family: 'figures',
+          severity: 'error',
+          blocking: true,
+          message: '图号不得留空格',
+        }],
+        notAssessed: [],
+        formalBlockingPassed: false,
+        draftDigest: 'd'.repeat(64),
+      },
+    })
+    try {
+      const failure = await expectCode(
+        buildFiling(formalInput({ outputDir: bad.work }), bad.engineOptions, bad.work, SIGNAL),
+        'filing_preflight_rejected',
+      )
+      expect(failure.message).toContain('figure_number_spacing')
+    } finally {
+      rmSync(bad.work, { recursive: true, force: true })
+    }
+    for (const key of ['missingPreflight', 'missingFilingReview', 'missingApprovals'] as const) {
+      const value = setup({ [key]: true })
+      try {
+        await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'setup_required',
+        )
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('maps signing receipt verifier failures to stable codes', async () => {
+    for (const [error, code] of [
+      [new FigureCapabilityError('scope-mismatch', 'scope wrong'), 'scope-mismatch'],
+      [new Error('store down'), 'filing_signoff_rejected'],
+    ] as const) {
+      const value = setup({ approvalError: error })
+      try {
+        await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          code,
+        )
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects formal when the actual DOCX verification reports hygiene errors and keeps old artifacts', async () => {
+    const value = setup({
+      passed: false,
+      errors: ["内部痕迹未清除：'内部复核稿'"],
+    })
+    try {
+      const oldPath = join(value.work, `申请文件.formal-${'0'.repeat(64)}.docx`)
+      writeFileSync(oldPath, 'old-formal')
+      await expectCode(
+        buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+        'filing_verification_failed',
+      )
+      expect(readFileSync(oldPath, 'utf8')).toBe('old-formal')
+      expect(existsSync(join(value.work, `申请文件.formal-${digestOf().slice(7)}.docx`))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('removes the new formal DOCX when the delivery manifest cannot be written', async () => {
+    const value = setup()
+    try {
+      const docxPath = join(value.work, `申请文件.formal-${digestOf().slice(7)}.docx`)
+      mkdirSync(`${docxPath.slice(0, -'.docx'.length)}.figure-delivery.json`, { recursive: true })
+      await expectCode(
+        buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+        'filing_delivery_manifest_write_failed',
+      )
+      expect(existsSync(docxPath)).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('validates formal output stems, signing case resolution and content hygiene reports', async () => {
+    const value = setup()
+    try {
+      expect(() => filingOutputStem('x', 'formal')).toThrow(/draftDigest/)
+      expect(() => filingOutputStem('x', 'formal', 'sha256:abc')).toThrow(/draftDigest/)
+      expect(filingOutputStem('x', 'formal', `sha256:${'a'.repeat(64)}`)).toBe(`x.formal-${'a'.repeat(64)}`)
+      expect(filingOutputStem('x')).toBe('x（待确认稿，非提交件）')
+
+      const { workRoot: _workRoot, ...withoutWorkRoot } = value.engineOptions
+      const missingCase = await expectCode(
+        buildFiling(formalInput({ outputDir: value.work, caseId: 'MISSING-CASE' }), withoutWorkRoot, value.work, SIGNAL),
+        'invalid_tool_input',
+      )
+      expect(missingCase.message).toContain('案卷目录')
+
+      const docxPath = join(value.work, 'a.docx')
+      writeFileSync(docxPath, 'docx')
+      const hygiene = {
+        delivery_profile: 'review',
+        policy_digest: `sha256:${'a'.repeat(64)}`,
+        internalTraces: [],
+        bodyPlaceholders: [],
+        bibliographicPlaceholders: [],
+        effectSourceHints: [],
+      }
+      const verifyWith = (contentHygiene: Record<string, unknown>) => verifyFiling(
+        { docxPath },
+        {
+          subprocess: fakeSubprocess(() => stdoutHandle(JSON.stringify({
+            passed: true,
+            errors: [],
+            info: {
+              sections: 5,
+              headers: [],
+              paragraphs: 1,
+              claims: 1,
+              numbering: '无',
+              tables: 0,
+              figures: 0,
+              layout: {},
+              template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
+              content_hygiene: contentHygiene,
+            },
+          }))).spawner,
+          pythonPath: '/usr/bin/python3',
+          specPath: defaultSpecPath(),
+          templatePath: defaultTemplatePath(),
+          timeoutMs: 1_000,
+        },
+        SIGNAL,
+        value.work,
+      )
+      await expect(verifyWith({ ...hygiene, delivery_profile: 'draft' })).rejects.toThrow(/delivery_profile/)
+      await expect(verifyWith({ ...hygiene, internalTraces: [1] })).rejects.toThrow(/internalTraces/)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps an existing artifact when a review manifest write fails', async () => {
+    const value = setup()
+    try {
+      const docxPath = join(value.work, '申请文件（待确认稿，非提交件）.docx')
+      writeFileSync(docxPath, 'old-review')
+      mkdirSync(join(value.work, '申请文件（待确认稿，非提交件）.figure-delivery.json'))
+      await expectCode(
+        buildFiling(formalInput({
+          deliveryProfile: undefined,
+          outputDir: value.work,
+          filingReviewRef: undefined,
+          signingReceiptRef: undefined,
+        }), value.engineOptions, value.work, SIGNAL),
+        'filing_delivery_manifest_write_failed',
+      )
+      expect(existsSync(docxPath)).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a delivered PDF that changes while the build runs', async () => {
+    const value = setup()
+    try {
+      const pdfPath = join(value.work, '申请文件（待确认稿，非提交件）.pdf')
+      writeFileSync(pdfPath, 'pdf-1')
+      const engineOptions: BuildEngineOptions = {
+        ...value.engineOptions,
+        subprocess: buildSpawner({ onBuild: () => { writeFileSync(pdfPath, 'pdf-2') } }),
+        figureCapabilities: () => providerOptions().providers,
+      }
+      await expectCode(
+        buildFiling(formalInput({
+          deliveryProfile: undefined,
+          outputDir: value.work,
+          deliveryPdf: pdfPath,
+          filingReviewRef: undefined,
+          signingReceiptRef: undefined,
+        }), engineOptions, value.work, SIGNAL),
+        'filing_verification_failed',
+      )
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+})

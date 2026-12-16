@@ -8378,13 +8378,14 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `record_figure_review`
 
-为一张附图或一份附图规划记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。
+为一张附图、一份附图规划或申请文件正式提交记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。
 
 scope 决定绑定什么：
 - figure-plan：直接给出 plan（canonical FigurePlan 内容），工具校验后计算 plan_digest 并绑定审批。规划审批只确认图号、图型与表达目的，不等于语义或交付获批；规划项的空目的、空理由与排除项的空理由都会被拒绝。
 - figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。
 - figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。
 - evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。
+- filing-formal：draft_digest（`sha256:<64 位摘要>`），申请文件正式提交签认；绑定 caseId、当前草案摘要与 deliveryProfile=formal，只有用户放行后才签发。
 
 非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，并重算记录与文件摘要；多图文件用 figure_number 选图。规划、语义与证据审批都不接受 acceptance_out，其引用应与对应对象一起保存。验收文件路径位于工作区。
 
@@ -8400,12 +8401,13 @@ scope 决定绑定什么：
     },
     "scope": {
       "type": "string",
-      "description": "审批范围：规划 / 语义 / 交付 / 单条证据确认",
+      "description": "审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认",
       "enum": [
         "figure-plan",
         "figure-semantic",
         "figure-delivery",
-        "evidence-confirmation"
+        "evidence-confirmation",
+        "filing-formal"
       ]
     },
     "reviewer": {
@@ -8546,6 +8548,10 @@ scope 决定绑定什么：
     "evidence_digest": {
       "type": "string",
       "description": "scope=evidence-confirmation 时必填：canonical EvidenceRef 的完整摘要"
+    },
+    "draft_digest": {
+      "type": "string",
+      "description": "scope=filing-formal 时必填：当前草案的版本化投影摘要 `sha256:<64 位摘要>`"
     },
     "acceptance_out": {
       "type": "string",
@@ -9304,7 +9310,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
 
 ### `render_patent_document`
 
-从内置的中文 HTML 模板把专利代理交付物（可专利性意见、检索报告、审查意见答复、权利要求书与说明书、无效宣告请求、内部无效分析、无效宣告答辩、补正答复、复审请求、侵权意见、诉讼文书、专利权评价报告或检索报告表）渲染为磁盘文件。选择模板 id 与 outputName；十三个模板都接受受控草案（draft 参数）。claims-spec 申请文件使用 SpecDraft：著录项 meta、不带项号的 claims、多段 abstract、figureFiles、摘要附图号，以及五部分的 paragraph/list/table 块；附图说明部分每幅附图一条列表条目，条数须等于 figureFiles 项数；每条只写图名与描述文字，不含图号前缀与句末标点（渲染器补上「图N为」和 。/；）。figureFiles 只用于校验附图说明条数与摘要附图号，不嵌入渲染件。十个文书模板使用按 id 键控的草案：fields 填叶级文本槽（meta、footer），sections 承载 blocks（paragraph/list/table，表题由渲染器生成）、rows（等宽字符串数组，克隆进模板表体）或 grounds（理由条目：法条、理由名称、争议权项号和四段正文；节标题用模板自己的关系词把争议权项和理由连起来——请求人侧为「权利要求 1 不具备创造性」，专利权人侧为「权利要求 1 的创造性」——四段小标题由渲染器生成，草案不写理由标题）。invalidation-opinion 渲染对外请求；invalidation-analysis 渲染可含引证日志、结果分层和缺口公开的内部意见；invalidation-defense 渲染专利权人答复，其逐条答复复用该生成骨架和模板关系词。两个表单模板使用带文本槽、勾选槽以及 blocks/rows 章节的表单草案。草案驱动的模板从结构生成标题、权项编号、图号、表题和勾选状态，不要撰写标记。每个模板都必填 draft；旧的 sections innerHTML 参数已删除，传入会被参数校验拒绝。写出 HTML 文件，默认再经 headless Chrome 生成 PDF（format 为 html、pdf 或 both，默认 both）。返回写出的文件路径，以及告警或 PDF 失败原因（PDF 失败时 HTML 仍在）。
+从内置的中文 HTML 模板把专利代理交付物（可专利性意见、检索报告、审查意见答复、权利要求书与说明书、无效宣告请求、内部无效分析、无效宣告答辩、补正答复、复审请求、侵权意见、诉讼文书、专利权评价报告或检索报告表）渲染为磁盘文件。选择模板 id 与 outputName；十三个模板都接受受控草案（draft 参数）。claims-spec 申请文件使用 SpecDraft：著录项 meta、不带项号的 claims、多段 abstract、figureFiles、摘要附图号，以及五部分的 paragraph/list/table 块；附图说明部分每幅附图一条列表条目，条数须等于 figureFiles 项数；每条只写图名与描述文字，不含图号前缀与句末标点（渲染器补上「图N为」和 。/；）。figureFiles 只用于校验附图说明条数与摘要附图号，不嵌入渲染件。十个文书模板使用按 id 键控的草案：fields 填叶级文本槽（meta、footer），sections 承载 blocks（paragraph/list/table，表题由渲染器生成）、rows（等宽字符串数组，克隆进模板表体）或 grounds（理由条目：法条、理由名称、争议权项号和四段正文；节标题用模板自己的关系词把争议权项和理由连起来——请求人侧为「权利要求 1 不具备创造性」，专利权人侧为「权利要求 1 的创造性」——四段小标题由渲染器生成，草案不写理由标题）。invalidation-opinion 渲染对外请求；invalidation-analysis 渲染可含引证日志、结果分层和缺口公开的内部意见；invalidation-defense 渲染专利权人答复，其逐条答复复用该生成骨架和模板关系词。两个表单模板使用带文本槽、勾选槽以及 blocks/rows 章节的表单草案。草案驱动的模板从结构生成标题、权项编号、图号、表题和勾选状态，不要撰写标记。每个模板都必填 draft；旧的 sections innerHTML 参数已删除，传入会被参数校验拒绝。claims-spec 模板固定为 review 档并始终显示「审阅稿·非提交件」；正式申请文件只能由 build_patent_filing 的 deliveryProfile=formal 产生。写出 HTML 文件，默认再经 headless Chrome 生成 PDF（format 为 html、pdf 或 both，默认 both），验证后原子发布写出的文件。返回写出的文件路径，以及告警或 PDF 失败原因（PDF 失败时 HTML 仍在）。
 
 ```json
 {
@@ -10193,7 +10199,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
 
 ### `build_patent_filing`
 
-把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。校验失败直接拒绝成文；review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness。
+把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
 
 ```json
 {
@@ -10718,7 +10724,19 @@ render_patent_document renders patent deliverables (claims/specification/search 
     },
     "outputName": {
       "type": "string",
-      "description": "输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白"
+      "description": "输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白。实际文件名按交付档派生：review 附「（待确认稿，非提交件）」，formal 附 .formal-<draftDigest>"
+    },
+    "deliveryProfile": {
+      "type": "string",
+      "description": "交付档：缺省 review（待确认稿，非提交件）；formal 需要 draft、caseId、filing_review_ref 与 signing_receipt_ref，并通过严格预检与质量审核",
+      "enum": [
+        "review",
+        "formal"
+      ]
+    },
+    "signing_receipt_ref": {
+      "type": "string",
+      "description": "formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填"
     },
     "caseId": {
       "type": "string",
@@ -10745,7 +10763,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
     },
     "delivery_pdf": {
       "type": "string",
-      "description": "同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录，未给出时不登记 PDF"
+      "description": "同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录"
     },
     "filing_review_ref": {
       "type": "string",
@@ -10763,7 +10781,7 @@ Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent
 
 ### `verify_patent_filing`
 
-对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；核验不一致或缺少引用直接拒绝。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
+对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；核验不一致或缺少引用直接拒绝。 内容卫生按部署解析的版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；默认按 formal 档把内部痕迹与正文占位列为错误，内容卫生结果在 info.contentHygiene 中给出。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
 
 ```json
 {

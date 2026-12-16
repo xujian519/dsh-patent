@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-patent-document/document/renderPatentDocument
  */
 
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir } from '@deepseek-ai/dsh-patent-core'
@@ -307,56 +307,97 @@ export async function renderPatentDocument(
     warnings.push(issue.message)
   }
 
-  await writeFileAtomic(htmlPath, html, { mode: 0o644 })
-
-  const format: RenderFormat = input.format ?? 'both'
-  let renderedPdfPath: string | undefined
-  let pdfError: string | undefined
-  let pageCount: number | undefined
-  if (format === 'pdf' || format === 'both') {
-    const pdfResult = await renderPdf(
-      options.subprocess,
-      htmlPath,
-      pdfPath,
-      {
-        ...(options.chromePath !== undefined ? { chromePath: options.chromePath } : {}),
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        pdfTimeoutMs: options.pdfTimeoutMs ?? DEFAULT_PDF_TIMEOUT_MS,
-      },
-    )
-    if (pdfResult.ok) {
-      renderedPdfPath = pdfResult.path
-      if (complianceScope === 'external-filing') {
-        // 表单模板自带「第 N 页 共 M 页」页脚：只读页数回填 HTML，不再叠加 N/M。
-        const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
-        if (stamped.ok) {
-          pageCount = stamped.pageCount
-          if (isFormTemplateId(input.template)) {
-            const templatePages = countTemplatePages(html)
-            if (templatePages !== stamped.pageCount) {
-              warnings.push(`模板页数（${templatePages}）与 PDF 页数（${stamped.pageCount}）不一致：表单模板每页固定 297mm 高，内容超出会被裁切或产生额外页，检查内容长度与模板分页`)
-            }
-          }
-          const updated = backfillPageCount(html, stamped.pageCount)
-          if (updated !== html) {
-            html = updated
-            await writeFileAtomic(htmlPath, html, { mode: 0o644 })
-          }
-        } else {
-          warnings.push(`PDF 页码未写入，HTML 总页数未回填：${stamped.error}`)
-        }
-      }
-    } else {
-      pdfError = pdfResult.error
-      if (hasPageTotalPlaceholder(html)) warnings.push('HTML 总页数未回填：未生成 PDF')
+  const stageDir = await mkdtemp(join(outputDir, '.dsh-render-stage-'))
+  const stagedHtmlPath = join(stageDir, `${name}.html`)
+  const stagedPdfPath = join(stageDir, `${name}.pdf`)
+  try {
+    await writeFileAtomic(stagedHtmlPath, html, { mode: 0o644 })
+    const stagedHtml = await readFile(stagedHtmlPath, 'utf8')
+    if (stagedHtml !== html) {
+      throw new DocumentRenderError('HTML 暂存文件读回与渲染内容不一致')
     }
-  } else if (hasPageTotalPlaceholder(html)) {
-    warnings.push('HTML 总页数未回填：未生成 PDF')
-  }
 
-  const result: DocumentRenderResult = { htmlPath, warnings }
-  if (renderedPdfPath !== undefined) result.pdfPath = renderedPdfPath
-  if (pageCount !== undefined) result.pageCount = pageCount
-  if (pdfError !== undefined) result.pdfError = pdfError
-  return result
+    const format: RenderFormat = input.format ?? 'both'
+    let renderedPdfPath: string | undefined
+    let pdfBytes: Uint8Array | undefined
+    let pdfError: string | undefined
+    let pageCount: number | undefined
+    if (format === 'pdf' || format === 'both') {
+      const pdfResult = await renderPdf(
+        options.subprocess,
+        stagedHtmlPath,
+        stagedPdfPath,
+        {
+          ...(options.chromePath !== undefined ? { chromePath: options.chromePath } : {}),
+          ...(options.signal !== undefined ? { signal: options.signal } : {}),
+          pdfTimeoutMs: options.pdfTimeoutMs ?? DEFAULT_PDF_TIMEOUT_MS,
+        },
+      )
+      if (pdfResult.ok) {
+        let pdfValid = true
+        if (complianceScope === 'external-filing') {
+          // 表单模板自带「第 N 页 共 M 页」页脚：只读页数回填 HTML，不再叠加 N/M。
+          const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
+          if (stamped.ok) {
+            pageCount = stamped.pageCount
+            if (isFormTemplateId(input.template)) {
+              const templatePages = countTemplatePages(html)
+              if (templatePages !== stamped.pageCount) {
+                warnings.push(`模板页数（${templatePages}）与 PDF 页数（${stamped.pageCount}）不一致：表单模板每页固定 297mm 高，内容超出会被裁切或产生额外页，检查内容长度与模板分页`)
+              }
+            }
+            const updated = backfillPageCount(html, stamped.pageCount)
+            if (updated !== html) {
+              html = updated
+              await writeFileAtomic(stagedHtmlPath, html, { mode: 0o644 })
+            }
+          } else {
+            warnings.push(`PDF 页码未写入，HTML 总页数未回填：${stamped.error}`)
+          }
+        }
+        // 读取实际暂存 PDF，确认文件非空且带 PDF 头后再发布。
+        try {
+          const bytes = await readFile(pdfResult.path)
+          if (bytes.byteLength === 0 || Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-') {
+            throw new DocumentRenderError('PDF 暂存文件缺少 PDF 文件头或为空')
+          }
+          pdfBytes = bytes
+          renderedPdfPath = pdfPath
+        } catch (error) {
+          pdfValid = false
+          pdfError = `PDF 暂存文件验证失败：${String(error)}`
+        }
+        if (!pdfValid) {
+          renderedPdfPath = undefined
+          pageCount = undefined
+        }
+      } else {
+        pdfError = pdfResult.error
+        if (hasPageTotalPlaceholder(html)) warnings.push('HTML 总页数未回填：未生成 PDF')
+      }
+    } else if (hasPageTotalPlaceholder(html)) {
+      warnings.push('HTML 总页数未回填：未生成 PDF')
+    }
+    // 读取回填后的实际暂存 HTML；确认与即将提交的正文一致。
+    const finalHtml = await readFile(stagedHtmlPath, 'utf8')
+    if (finalHtml !== html) {
+      throw new DocumentRenderError('HTML 暂存文件读回与回填后内容不一致')
+    }
+    // 发布顺序：先 PDF 后 HTML（HTML 作为主交付最后原子替换）；全部使用同目录临时件原子替换。
+    if (pdfBytes !== undefined) {
+      await writeFileAtomic(pdfPath, pdfBytes, { mode: 0o644 })
+    }
+    await writeFileAtomic(htmlPath, finalHtml, { mode: 0o644 })
+
+    const result: DocumentRenderResult = { htmlPath, warnings }
+    if (renderedPdfPath !== undefined) result.pdfPath = renderedPdfPath
+    if (pageCount !== undefined) result.pageCount = pageCount
+    if (pdfError !== undefined) result.pdfError = pdfError
+    return result
+  } finally {
+    await rm(stageDir, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+      // 渲染结果的错误优先；清理失败不掩盖主结果。
+      void cleanupError
+    })
+  }
 }

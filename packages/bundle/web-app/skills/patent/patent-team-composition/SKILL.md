@@ -83,7 +83,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 | t7 | 技术真实性核验：实施例、效果数据、参数合理性（与 t6 并行，输入不同） | 团队 | 技术专家 | t4 |
 | t8 | `draft_review` 结果处置：按回退类别定位返工面（`draft-review:enablement`/`support`/`amendment`→说明书，`clarity`→权项，`unity`→策略），由 captain 重跑 manifest 对应段；`revision_ledger` 按 finding 逐条给出已销账／仍存在／修订新增，未清账即返工依据，三轮后仍有争议交人工复核 | 团队判定 + manifest 执行 | captain | t5, t6, t7 |
 | t9 | 过 `review_gate`（HITL 确认权项布局与说明书）并重跑收口 | manifest | captain | t8 |
-| t10 | 正式文档输出：权利要求书+说明书（claims-spec 渲染），矫正 + 美化 | 团队 | 文档专员 | t9 |
+| t10 | 文档输出：权利要求书+说明书审阅稿（claims-spec 渲染）矫正 + 美化；正式提交件由 `build_patent_filing(deliveryProfile=formal)` 过预检、审核与签认后成文 | 团队 | 文档专员 | t9 |
 | t11 | 交付收口：产物登记 + HITL 放行 | 团队 | captain | t10 |
 
 返工纪律：t8 的返工**只能重跑 manifest**（重跑时审批门再次询问用户；`approveStageIds` 只在关闭 `approveStageGates` 的部署使用，本部署传入会被拒绝），成员不得手写替换说明书或权利要求。成员的职责是判断「缺哪一类、由谁解释」，不是代写。

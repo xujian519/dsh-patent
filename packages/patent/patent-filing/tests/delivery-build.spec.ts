@@ -309,8 +309,9 @@ describe('build delivery read-back', () => {
       expect(result.figureEvidence?.status).toBe('passed')
       const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
       expect(manifest).toMatchObject({
-        version: 2,
+        version: 3,
         caseId: 'case-1',
+        deliveryProfile: 'review',
         figures: [{
           figureNumber: 1,
           acceptanceRef,
@@ -334,7 +335,7 @@ describe('build delivery read-back', () => {
   it('records a delivered PDF in the manifest, artifact chain and final verification', async () => {
     const value = setup()
     try {
-      const pdfPath = join(value.outDir, '案卷_申请文件.pdf')
+      const pdfPath = join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, '%PDF-1.4 delivery')
       const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
       expect(result.pdfSha256).toBe(sha('%PDF-1.4 delivery'))
@@ -359,7 +360,7 @@ describe('build delivery read-back', () => {
   it('rejects a PDF whose bytes no longer match the manifest', async () => {
     const value = setup()
     try {
-      const pdfPath = join(value.outDir, '案卷_申请文件.pdf')
+      const pdfPath = join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, '%PDF-1.4 delivery')
       const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
       writeFileSync(result.docxPath.replace(/\.docx$/u, '.pdf'), '%PDF-1.4 replaced')
@@ -381,7 +382,7 @@ describe('build delivery read-back', () => {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
       if (first === undefined) throw new Error('expected one figure binding')
       await writeFigureDeliveryManifest(path, {
@@ -407,7 +408,7 @@ describe('build delivery read-back', () => {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
       if (first === undefined) throw new Error('expected one figure binding')
       await writeFigureDeliveryManifest(path, {
@@ -508,7 +509,7 @@ describe('build delivery read-back', () => {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
       if (first === undefined) throw new Error('expected one figure binding')
       await writeFigureDeliveryManifest(path, {
@@ -537,7 +538,7 @@ describe('build delivery read-back', () => {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
       if (first === undefined) throw new Error('expected one figure binding')
       await writeFigureDeliveryManifest(path, {
@@ -563,12 +564,12 @@ describe('build delivery read-back', () => {
   it('verifies every figure and carries the PDF digest across the manifest', async () => {
     const value = setup()
     try {
-      const pdfPath = join(value.outDir, '案卷_申请文件.pdf')
+      const pdfPath = join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, '%PDF-1.4 delivery')
       const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
       if (first === undefined) throw new Error('expected one figure binding')
       await writeFigureDeliveryManifest(path, {
@@ -627,7 +628,7 @@ describe('build delivery read-back', () => {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
       if (first === undefined) throw new Error('expected one figure binding')
       await writeFigureDeliveryManifest(path, {
@@ -671,7 +672,7 @@ describe('build delivery read-back', () => {
         ...value.input,
         deliveryPdf: join(value.work, 'missing.pdf'),
       }, value.options, value.work, SIGNAL)).rejects.toMatchObject({ code: 'invalid_tool_input' })
-      expect(existsSync(join(value.outDir, '案卷_申请文件.docx'))).toBe(false)
+      expect(existsSync(join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.docx'))).toBe(false)
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
@@ -761,7 +762,8 @@ describe('build delivery read-back', () => {
         }),
       }, value.work, SIGNAL)
       expect(result.figureEvidence).toBeUndefined()
-      expect(existsSync(figureDeliveryManifestPath(result.docxPath))).toBe(false)
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
+      expect(manifest).toMatchObject({ version: 3, figures: [], deliveryProfile: 'review' })
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
@@ -772,7 +774,7 @@ describe('build delivery read-back', () => {
     try {
       await expect(buildFiling(value.input, value.options, value.work, SIGNAL))
         .rejects.toMatchObject({ code: 'filing_docx_media_mismatch' })
-      expect(existsSync(join(value.outDir, '案卷_申请文件.docx'))).toBe(true)
+      expect(existsSync(join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.docx'))).toBe(false)
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
@@ -791,9 +793,10 @@ describe('build delivery read-back', () => {
   it('reports a delivery manifest that cannot be written', async () => {
     const value = setup()
     try {
-      mkdirSync(figureDeliveryManifestPath(join(value.outDir, '案卷_申请文件.docx')), { recursive: true })
+      mkdirSync(figureDeliveryManifestPath(join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.docx')), { recursive: true })
       await expect(buildFiling(value.input, value.options, value.work, SIGNAL))
         .rejects.toMatchObject({ code: 'filing_delivery_manifest_write_failed' })
+      expect(existsSync(join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.docx'))).toBe(false)
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

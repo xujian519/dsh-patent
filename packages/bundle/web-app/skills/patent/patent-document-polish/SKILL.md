@@ -9,14 +9,14 @@ description: 专利正式文档输出规范（文档专员/单会话通用）：
 
 ## 场景 → 模板映射
 
-正式文书一律优先用 `render_patent_document` 的场景模板渲染；无对应模板的简单函件走 md 起草 + docx/HTML 公文式输出。
+正式文书一律优先用 `render_patent_document` 的场景模板渲染；无对应模板的简单函件走 md 起草 + docx/HTML 公文式输出。`claims-spec` 固定为审阅稿·非提交件，正式申请文件只认 `build_patent_filing` 的 formal 交付记录。
 
 | 场景 | 模板 id | 说明 |
 |---|---|---|
 | 立案 / 可专利性初判 | `patentability-opinion` | 可专利性分析意见书 |
 | 检索 | `search-report` | 检索报告 |
 | 检索（表格式记录） | `search-report-form` | 表格式检索报告（复刻《表格 220701》检索记录版式） |
-| 撰写 | `claims-spec` | 权利要求书 + 说明书 + 摘要 |
+| 撰写 | `claims-spec` | 权利要求书 + 说明书 + 摘要（审阅稿·非提交件；正式提交件走 `build_patent_filing deliveryProfile=formal`） |
 | 答复审查意见 | `oa-response` | 意见陈述书 + 修改对照 |
 | 补正 | `rectification-response` | 补正书（对补正通知书答复 + 替换页清单） |
 | 复审 | `re-examination-request` | 复审请求书 |

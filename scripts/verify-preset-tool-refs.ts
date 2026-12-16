@@ -90,6 +90,7 @@ const EXEMPT_REFERENCES: ReadonlyMap<string, string> = new Map([
   ['figure_mark_parentheses', 'validate_specification result key'],
   ['figure_number_spacing', 'validate_specification result key'],
   ['filing_review_ref', 'build_patent_filing tool parameter'],
+  ['signing_receipt_ref', 'build_patent_filing tool parameter'],
   ['full_name', 'cnlaw REST response field'],
   ['gate_feedback', 'patent worker contract field'],
   ['heading_set', 'validate_specification result key'],

@@ -48,6 +48,8 @@ export type FigureEvidenceBinding = {
   readonly sourceSha256: string
   /** 源图类别。 */
   readonly sourceKind: 'svg' | 'raster'
+  /** 验收记录给出的图证据等级；无法确定时缺省。 */
+  readonly evidenceGrade?: FigureEvidenceGrade
 }
 
 /** 附图证据解析的返回值；门禁关闭或未给引用时都为空。 */
@@ -191,6 +193,7 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
           artifact: read.artifact,
           recordDigest: read.record.recordDigest,
           ...bound.binding,
+          ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
         },
       }),
   }

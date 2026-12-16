@@ -107,7 +107,17 @@ function filingSpawner() {
     const script = argv[1] ?? ''
     if (script.endsWith('build.py')) {
       const out = argv[argv.indexOf('--out') + 1]
-      if (out !== undefined) writeFileSync(out, 'docx')
+      const contentPath = argv[argv.indexOf('--content') + 1]
+      if (out !== undefined) {
+        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+        if (contentPath !== undefined) {
+          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+          content.figures.forEach((figure, index) => {
+            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+          })
+        }
+        writeFileSync(out, zipSync(entries))
+      }
       return stdoutHandle(BUILD_REPORT)
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_OK_REPORT)
@@ -181,9 +191,37 @@ describe('build_patent_filing tool', () => {
 
       expect(value.numberingTotal).toBe(100)
       expect(value.upstreamNumberingSeen).toBe(100)
-      expect(value.docxPath).toBe(join(work, '案卷_申请文件.docx'))
+      expect(value.docxPath).toBe(join(work, '案卷_申请文件（待确认稿，非提交件）.docx'))
       expect(value.templateFingerprint).toMatch(/^[0-9a-f]{64}$/)
       expect(argvOf(calls[0]!)).toContain('--out')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('forwards formal delivery profile and signing receipt ref through the tool boundary', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-formal-tool-'))
+    const figure = join(work, 'fig1.png')
+    writeFileSync(figure, 'png')
+    try {
+      const tool = createBuildPatentFilingTool({
+        subprocess: filingSpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: work,
+        figureScale: 3,
+        figureEvidenceGate: 'off',
+        timeoutMs: 1_000,
+      })
+      await expect(tool.execute({
+        draft: draftFixture(figure),
+        outputName: 'formal',
+        deliveryProfile: 'formal',
+        caseId: 'CN-FORMAL',
+        filing_review_ref: `filing_review@${'a'.repeat(64)}`,
+        signing_receipt_ref: `figure_review@${'b'.repeat(64)}`,
+      }, { signal: new AbortController().signal } as never)).rejects.toMatchObject({ code: 'figure_evidence_rejected' })
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -213,7 +251,7 @@ describe('build_patent_filing tool', () => {
         caseId: '2026-UM-006',
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
 
-      expect(value.docxPath).toBe(join(caseDir, '04-撰写', '案卷_申请文件.docx'))
+      expect(value.docxPath).toBe(join(caseDir, '04-撰写', '案卷_申请文件（待确认稿，非提交件）.docx'))
       expect(existsSync(value.docxPath)).toBe(true)
     } finally {
       rmSync(session, { recursive: true, force: true })
@@ -235,7 +273,7 @@ describe('build_patent_filing tool', () => {
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       })
-      const pdfPath = join(work, 'with-pdf.pdf')
+      const pdfPath = join(work, 'with-pdf（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, 'pdf')
       const value = await tool.execute({
         draft: draftFixture(figure),
@@ -247,7 +285,7 @@ describe('build_patent_filing tool', () => {
       await expect(tool.execute({
         draft: draftFixture(figure),
         outputName: 'missing-pdf',
-        delivery_pdf: join(work, 'missing-pdf.pdf'),
+        delivery_pdf: join(work, 'missing-pdf（待确认稿，非提交件）.pdf'),
       }, { signal: new AbortController().signal } as never)).rejects.toThrow(/同时交付的 PDF不可读/)
     } finally {
       rmSync(work, { recursive: true, force: true })
@@ -310,7 +348,7 @@ describe('build_patent_filing tool', () => {
         caseId: 'A-1',
         outputDir: explicit,
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
-      expect(value.docxPath).toBe(join(explicit, 'out.docx'))
+      expect(value.docxPath).toBe(join(explicit, 'out（待确认稿，非提交件）.docx'))
     } finally {
       process.chdir(savedCwd)
       rmSync(work, { recursive: true, force: true })
@@ -337,7 +375,7 @@ describe('build_patent_filing tool', () => {
         draft: draftFixture(figure),
         outputName: 'default-dir',
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
-      expect(value.docxPath).toBe(join(work, 'default-dir.docx'))
+      expect(value.docxPath).toBe(join(work, 'default-dir（待确认稿，非提交件）.docx'))
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -443,6 +481,8 @@ describe('build_patent_filing tool', () => {
   function buildResult(verification: FilingVerifyResult): FilingBuildResult {
     return {
       docxPath: '/out/a.docx',
+      deliveryProfile: 'review',
+      deliveryManifestPath: '/out/a.figure-delivery.json',
       figures: ['/out/f1.png', '/out/f2.png'],
       sections: [{ key: 'abstract', paragraphs: 1, figures: 0 }, { key: 'figures', paragraphs: 0, figures: 2 }],
       numberingTotal: 100,

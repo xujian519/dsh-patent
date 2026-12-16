@@ -16,6 +16,9 @@ import { PatentFilingError } from '../types.ts'
 /** 随包模板文件名。 */
 export const TEMPLATE_FILENAME = '申请文件模板.docx'
 
+/** 随包内容卫生策略文件名。 */
+export const CONTENT_HYGIENE_FILENAME = 'content-hygiene.json'
+
 /** 随包 spec 文件名。 */
 export const SPEC_FILENAME = '申请文件.json'
 
@@ -75,6 +78,14 @@ export function getEngineDir(): string {
  */
 export function defaultSpecPath(): string {
   return join(getAssetRoot(), 'spec', SPEC_FILENAME)
+}
+
+/**
+ * 随包内容卫生策略路径。
+ * @returns `assets/spec/content-hygiene.json` 的绝对路径。
+ */
+export function defaultContentHygienePath(): string {
+  return join(getAssetRoot(), 'spec', CONTENT_HYGIENE_FILENAME)
 }
 
 /**

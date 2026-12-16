@@ -21,10 +21,12 @@ const DESCRIPTION = [
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
   '成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。',
   'draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。',
-  '成品写好后立即按 verify_patent_filing 的同一套断言验收，结论在 verification 里：分节是否承载内容、页眉、编号连续性、图序这些模型看不出的静默缺陷在成文这一步就暴露。verification.passed 为 false 表示成品已在盘上但未通过断言，修正草案后重新成文，不必再单独调用 verify_patent_filing。',
+  'deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。',
+  '成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。',
   '给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。',
-  '成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。预检结论由操作内部重新计算，不信任外部证据。',
-  '给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。校验失败直接拒绝成文；review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness。',
+  '成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与 draftDigest，结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。',
+  '给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。',
+  '内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。',
 ].join(' ')
 
 /** 模板反解体例的 JSON schema。 */
@@ -176,6 +178,21 @@ const RESULT_SCHEMA = {
   additionalProperties: false,
   properties: {
     docxPath: { type: 'string', required: true },
+    deliveryProfile: { type: 'string', required: true, enum: ['review', 'formal'] },
+    deliveryManifestPath: { type: 'string', required: true },
+    draftDigest: { type: 'string' },
+    signingReceiptRef: { type: 'string' },
+    pendingBibliographic: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          field: { type: 'string', required: true },
+          value: { type: 'string', required: true },
+        },
+      },
+    },
     figures: { type: 'array', required: true, items: { type: 'string' } },
     sections: { type: 'array', required: true, items: SECTION_TALLY_SCHEMA },
     numberingTotal: { type: 'number', required: true },
@@ -252,14 +269,24 @@ export function renderBuildResult(value: FilingBuildResult): string {
   } else if (value.figureDeliveryRef !== undefined) {
     deliveryLines.push(`附图交付引用：${value.figureDeliveryRef}${pdfSuffix}`)
   }
+  const profileLine = value.deliveryProfile === 'formal'
+    ? '交付档：formal（正式提交件）'
+    : '交付档：review（待确认稿，非提交件）'
   const lines = [
     `成品：${value.docxPath}`,
+    profileLine,
+    ...(value.draftDigest === undefined ? [] : [`草案摘要：${value.draftDigest}`]),
+    ...(value.signingReceiptRef === undefined ? [] : [`签认 receipt：${value.signingReceiptRef}`]),
+    ...(value.pendingBibliographic === undefined || value.pendingBibliographic.length === 0
+      ? []
+      : [`待补录著录项：${value.pendingBibliographic.map(entry => `${entry.field}=${entry.value}`).join('、')}`]),
     ...renderVerification(value.verification),
     ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
     ...deliveryLines,
     ...(value.filingPreflight === undefined ? [] : [renderFilingPreflight(value.filingPreflight)]),
     ...(value.filingReview === undefined ? [] : renderFilingReviewReport(value.filingReview)),
     ...value.warnings.map(warning => `提示：${warning}`),
+    `交付记录：${value.deliveryManifestPath}（sha256 ${value.figureDeliveryManifestSha256?.slice(0, 16) ?? ''}…）`,
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
     ...(value.figureMetrics === undefined ? [] : renderFigureMetrics(value.figureMetrics)),
@@ -325,7 +352,16 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       outputName: {
         type: 'string',
         required: true,
-        description: '输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白',
+        description: '输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白。实际文件名按交付档派生：review 附「（待确认稿，非提交件）」，formal 附 .formal-<draftDigest>',
+      },
+      deliveryProfile: {
+        type: 'string',
+        enum: ['review', 'formal'] as const,
+        description: '交付档：缺省 review（待确认稿，非提交件）；formal 需要 draft、caseId、filing_review_ref 与 signing_receipt_ref，并通过严格预检与质量审核',
+      },
+      signing_receipt_ref: {
+        type: 'string',
+        description: 'formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填',
       },
       caseId: {
         type: 'string',
@@ -350,7 +386,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       },
       delivery_pdf: {
         type: 'string',
-        description: '同时交付的 PDF 路径；给出时其摘要进入 artifact 交付链与交付记录，未给出时不登记 PDF',
+        description: '同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录',
       },
       filing_review_ref: {
         type: 'string',
@@ -371,6 +407,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           content,
           draft,
           outputName: args.outputName,
+          ...(args.deliveryProfile !== undefined ? { deliveryProfile: args.deliveryProfile } : {}),
           ...(args.caseId !== undefined ? { caseId: args.caseId } : {}),
           ...(args.outputDir !== undefined ? { outputDir: args.outputDir } : {}),
           ...(args.captionInImage !== undefined ? { captionInImage: args.captionInImage } : {}),
@@ -378,6 +415,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           ...(args.figure_number !== undefined ? { figureNumber: args.figure_number } : {}),
           ...(args.delivery_pdf !== undefined ? { deliveryPdf: args.delivery_pdf } : {}),
           ...(args.filing_review_ref !== undefined ? { filingReviewRef: args.filing_review_ref } : {}),
+          ...(args.signing_receipt_ref !== undefined ? { signingReceiptRef: args.signing_receipt_ref } : {}),
         },
         options,
         cwd,

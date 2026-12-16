@@ -4289,6 +4289,11 @@ export interface Config {
    * 默认 1.0 毫米，仅作部署内控口径，不是法条结论。
    */
   figureAbstractMinFontSizeMm: number
+  /**
+   * 内容卫生策略覆盖：四类词表按类别完整替换随包默认清单（internalTraces / bodyPlaceholders /
+   * bibliographicPlaceholders / effectSourceHints）；未知类别或空词条在插件加载时拒绝。
+   */
+  contentHygienePolicy?: Record<string, string[]>
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
   /**

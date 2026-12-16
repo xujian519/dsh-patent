@@ -70,6 +70,9 @@ describe('checkAbstract', () => {
     for (const abstract of [
       '本发明公开了一种检测装置。\n关键词：检测装置',
       '本发明公开了一种检测装置。\n关键字: 检测；装置',
+      '本发明公开了一种检测装置。\n  关键词：检测装置',
+      '本发明公开了一种检测装置。\n- 关键词：检测装置',
+      '本发明公开了一种检测装置。\n**关键词**：检测装置',
     ]) {
       const violations = checkAbstract({ abstract }, false)
       expect(violations.find(violation => violation.rule === 'abstract_keyword_line')).toMatchObject({
@@ -83,6 +86,7 @@ describe('checkAbstract', () => {
   it('普通摘要不因没有关键词行或句中提到关键词而报错', () => {
     expect(checkAbstract({ abstract: '本发明公开了一种检测装置，包括壳体。' }, false)).toEqual([])
     expect(checkAbstract({ abstract: '本发明公开了一种关键词检索装置，包括壳体。' }, false)).toEqual([])
+    expect(checkAbstract({ abstract: '本发明公开了一种检测装置。关键词：检测；壳体。' }, false)).toEqual([])
   })
 
   it('摘要文本在 300 字边界内通过、超限报 error', () => {

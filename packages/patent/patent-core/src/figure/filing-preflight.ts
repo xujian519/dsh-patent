@@ -77,6 +77,7 @@ export type FilingPreflightReport = {
   readonly violations: readonly FilingPreflightViolation[]
   readonly notAssessed: readonly FilingPreflightNotAssessed[]
   readonly formalBlockingPassed: boolean
+  /** 预检校验文本的四字段规范摘要（`draftTextsDigest`）；与 filing review receipt 的版本化草案投影摘要相互独立。 */
   readonly draftDigest: string
 }
 

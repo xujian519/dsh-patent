@@ -21,6 +21,7 @@ import {
 import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
+  FigureAcceptanceRecord,
   FigureCheckReport,
   FigureChecks,
   FigureCheckName,
@@ -86,12 +87,22 @@ export function createFigureVerification(options: FigureVerificationOptions = {}
     async verify(request: FigureVerificationRequest): Promise<FigureVerificationResult> {
       const criteria = request.record.reviewCriteria
       if (request.record.version === 2 && request.record.evidenceGrade === 'basic') {
-        const checks = await verifyBasic(request.caseDir, request.artifact, criteria, options)
+        const checks = await verifyBasic(request.caseDir, request.artifact, criteria, options, deliveryReviewed(request.record))
         return compareBasicChecks(request.record.checks, checks)
       }
       const checks = request.artifact.version === 1
         ? await verifyLegacy(request.caseDir, request.artifact)
         : await verifyPdir(request.caseDir, request.artifact, pdirOptionsFor(criteria, options))
+      if (request.artifact.version === 2
+        && (request.record.checks.deliveryReview !== undefined || request.record.checks.compliance !== undefined)) {
+        const svg = await readPdirCheckedSvg(request.caseDir, request.artifact)
+        Object.assign(
+          checks,
+          svg === undefined || !deliveryReviewed(request.record)
+            ? buildFigureFormChecks([], false)
+            : buildFigureFormChecks(checkFigureDelivery(svg, deliveryOptionsFor(criteria?.delivery)), true),
+        )
+      }
       return compareChecks(request.record.checks, checks)
     },
   }
@@ -129,8 +140,22 @@ function deliveryOptionsFor(
   }
 }
 
-/** basic 等级重算结果；保证包含 deliveryReview。 */
-type BasicFigureChecks = FigureChecks & { readonly deliveryReview: FigureCheckReport }
+/** basic 等级重算结果；保证包含 deliveryReview 与 compliance。 */
+type BasicFigureChecks = FigureChecks & {
+  readonly deliveryReview: FigureCheckReport
+  readonly compliance: FigureCheckReport
+}
+
+/**
+ * 交付复核是否实际执行过：记录中 deliveryReview 存在且不是未评估。
+ * 写盘时 delivery_review 未启用会留下 not_assessed，重算不能按默认启用处理。
+ * @param record - 验收记录。
+ * @returns 启用了交付复核时为 true。
+ */
+function deliveryReviewed(record: FigureAcceptanceRecord): boolean {
+  const report = record.checks.deliveryReview
+  return report !== undefined && report.status !== 'not_assessed'
+}
 
 /**
  * 重算 basic 等级要求的检查：渲染复核与交付复核。
@@ -148,29 +173,29 @@ async function verifyBasic(
   artifact: VersionedDrawingArtifact,
   criteria: FigureReviewCriteria | undefined,
   options: FigureVerificationOptions,
+  reviewed: boolean,
 ): Promise<BasicFigureChecks> {
   if (artifact.version === 1) {
     const input = await readLegacyFigureInput(caseDir, artifact)
     assertSemanticDigest(artifact, input)
     const renderReport = recomputeRenderCheck(artifact, input, criteria?.render)
     const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
-    const delivery = input.svg === undefined
+    const delivery = input.svg === undefined || !reviewed
       ? buildFigureFormChecks([], false)
       : buildFigureFormChecks(checkFigureDelivery(input.svg, deliveryOptions), true)
     return {
       ...buildLegacyFigureChecks(renderReport, artifact, undefined, delivery),
       deliveryReview: delivery.deliveryReview,
+      compliance: delivery.compliance,
     }
   }
   const checks = await verifyPdir(caseDir, artifact, pdirOptionsFor(criteria, options))
   const svg = await readPdirCheckedSvg(caseDir, artifact)
   const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
-  return {
-    ...checks,
-    ...(svg === undefined
-      ? buildFigureFormChecks([], false)
-      : buildFigureFormChecks(checkFigureDelivery(svg, deliveryOptions), true)),
-  }
+  const delivery = svg === undefined || !reviewed
+    ? buildFigureFormChecks([], false)
+    : buildFigureFormChecks(checkFigureDelivery(svg, deliveryOptions), true)
+  return { ...checks, ...delivery }
 }
 
 /**
@@ -428,6 +453,13 @@ function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureCheck
       message: '验收记录的 deliveryReview 与按 artifact 重算的结果不一致',
     })
   }
+  if (recorded.compliance !== undefined && canonicalJson(recorded.compliance) !== canonicalJson(recomputed.compliance)) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'compliance',
+      message: '验收记录的 compliance 与按 artifact 重算的结果不一致',
+    })
+  }
   const required: readonly (readonly [string, FigureCheckReport])[] = [
     ['renderCheck', recomputed.renderCheck],
     ['deliveryReview', recomputed.deliveryReview],
@@ -476,6 +508,17 @@ function compareChecks(recorded: FigureChecks, recomputed: FigureChecks): Figure
         code: 'check-failed',
         check: name,
         message: recomputed[name].summary,
+      })
+    }
+  }
+  for (const name of ['deliveryReview', 'compliance'] as const) {
+    const expected = recomputed[name]
+    const actual = recorded[name]
+    if (actual !== undefined && (expected === undefined || canonicalJson(actual) !== canonicalJson(expected))) {
+      issues.push({
+        code: 'content-mismatch',
+        check: name,
+        message: `验收记录的 ${name} 与按 artifact 重算的结果不一致`,
       })
     }
   }

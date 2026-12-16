@@ -17,6 +17,30 @@ import {
 } from '../../../quality/index.ts'
 import { reconcileFilingDraftQuality } from '../../../filing-review/quality.ts'
 
+/** filing 审核前七门的阶段 id，顺序与审核门一致。 */
+const FILING_GATE_STAGE_IDS = [
+  'spec_check',
+  'figure_consistency',
+  'enablement_report',
+  'claim_breadth',
+  'draft_review',
+  'revision_ledger',
+  'legal_gaps',
+] as const
+
+/**
+ * 从前七门的阶段输出识别降级阶段。执行器把降级阶段输出记为
+ * `[WORKFLOW_DEGRADED] …`，即使 handler 同时写入了判定键，也从账本里剔除该门。
+ * @param state - 共享执行态。
+ * @returns 降级阶段 id 列表。
+ */
+function degradedFilingStages(state: Readonly<PipelineState>): string[] {
+  return FILING_GATE_STAGE_IDS.filter((stageId) => {
+    const output = state[stageId]
+    return typeof output === 'string' && output.startsWith('[WORKFLOW_DEGRADED]')
+  })
+}
+
 /** draft-quality-ledger 原子：下游门判定的确定性合成。 */
 export const draftQualityLedgerAtom: Atom = {
   name: 'draft-quality-ledger',
@@ -49,7 +73,9 @@ export class DraftQualityLedgerHandler implements StageHandler {
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
     const filing = getStateString(input.state, 'profile', '') === 'filing'
-    const summary = filing ? reconcileFilingDraftQuality(input.state) : reconcileDraftQuality(input.state)
+    const summary = filing
+      ? reconcileFilingDraftQuality(input.state, degradedFilingStages(input.state))
+      : reconcileDraftQuality(input.state)
     return {
       draft_quality_summary: `${renderDraftQualityHeadline(summary)}\n${renderDraftQualityReadiness(summary)}`,
       draft_quality_report: renderDraftQualityReport(

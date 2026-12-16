@@ -1230,6 +1230,7 @@ async function persistFilingReviewReceipt(
   persistTarget: Awaited<ReturnType<typeof runWorkflowWithPersist>>['persistTarget'],
 ): Promise<FilingReviewReport | undefined> {
   if (run.manifest.id !== FILING_REVIEW_MANIFEST_ID) return undefined
+  if (result.interrupted !== undefined) return undefined
   /* v8 ignore next 4 -- execute 已要求 filing manifest 提供 caseId 与 draft，persistTarget 因 caseId 必然存在 */
   if (run.filing === undefined || run.input.caseId === undefined || persistTarget === undefined) {
     throw new PatentToolError('invalid_tool_input', 'patent_workflow_run: patent_filing_review_v1 需要 caseId 与 draft 才能生成 receipt', { tool: 'patent_workflow_run' })
@@ -1247,6 +1248,9 @@ async function persistFilingReviewReceipt(
   try {
     const stored = await artifactStore(run.cwd, run.deps.workRoot, run.deps.allowCasePath === true)
       .putContentAddressed(persistTarget.caseDir, 'filing_review', canonicalJson(receipt))
+    if (stored.ref !== expectedRef) {
+      throw new Error(`内容寻址存储返回引用 ${stored.ref}，与 receipt 内容摘要 ${expectedRef} 不一致`)
+    }
     return { receiptRef: stored.ref, receipt }
   } catch (error) {
     throw new PatentToolError(
@@ -1577,13 +1581,24 @@ function parseNumeralTable(raw: JsonValue[] | string): { numeral: string }[] {
   })
 }
 
-/** 校验图证据引用列表：去空、去重、排序由投影负责，边界只拒绝空项。 */
+/** 图证据引用必须是 `<name>@<64 位小写十六进制摘要>` 的内容寻址引用。 */
+const FIGURE_EVIDENCE_REF_PATTERN = /^[a-z][a-z0-9_]*@[0-9a-f]{64}$/
+
+/** 校验图证据引用列表：拒绝空项与非内容寻址格式；去重、排序由投影负责。 */
 function parseFigureEvidenceRefs(raw: string[]): string[] {
   return raw.map((ref, index) => {
     if (typeof ref !== 'string' || ref.trim() === '') {
       throw new PatentToolError('invalid_tool_input', `figureEvidenceRefs[${index}] 必须是非空字符串`, { tool: 'patent_workflow_run' })
     }
-    return ref.trim()
+    const trimmed = ref.trim()
+    if (!FIGURE_EVIDENCE_REF_PATTERN.test(trimmed)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `figureEvidenceRefs[${index}] 必须是 <name>@<64 位小写十六进制摘要> 的内容寻址引用`,
+        { tool: 'patent_workflow_run' },
+      )
+    }
+    return trimmed
   })
 }
 

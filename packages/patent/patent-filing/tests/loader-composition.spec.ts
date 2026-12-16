@@ -18,6 +18,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import {
   FILING_DRAFT_PROJECTION_VERSION,
   buildFilingReviewReceipt,
+  draftTextsDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseId,
@@ -224,12 +225,20 @@ function capabilityModule(consistent: boolean): { name: string; apply(ctx: Cordi
     },
     filingPreflight: {
       resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
-      auditDraft: () => ({
-        violations: [],
-        notAssessed: [],
-        formalBlockingPassed: true,
-        draftDigest: hex('9'),
-      }),
+      auditDraft: (request) => {
+        const texts = PatentFiling.filingTextsFromDraft(request.draft)
+        return {
+          violations: [],
+          notAssessed: [],
+          formalBlockingPassed: true,
+          draftDigest: draftTextsDigest({
+            text: texts.text,
+            claims: texts.claims,
+            abstract: texts.abstract,
+            title: request.draft.meta.title,
+          }),
+        }
+      },
     },
     filingReview: {
       verify: async (request) => {

@@ -156,7 +156,12 @@ async function storeDerivedPdir(
 
 async function storeLegacy(
   dir: string,
-  options: { readonly input?: Record<string, unknown>; readonly caseId?: CaseId; readonly figureNumber?: number } = {},
+  options: {
+    readonly input?: Record<string, unknown>
+    readonly caseId?: CaseId
+    readonly figureNumber?: number
+    readonly inputRef?: string
+  } = {},
 ): Promise<{
   readonly artifact: ReturnType<typeof buildLegacyDrawingArtifact>
   readonly ref: string
@@ -165,8 +170,9 @@ async function storeLegacy(
     svg: '<svg/>',
     numerals: [{ componentId: 'c1', numeral: '1' }],
   }
+  const inputRef = options.inputRef ?? 'figure-input.json'
   const inputText = JSON.stringify(input)
-  await writeFile(join(dir, 'figure-input.json'), inputText)
+  await writeFile(join(dir, inputRef), inputText)
   const svgText = typeof input['svg'] === 'string' ? input['svg'] : ''
   const svgSha = sha256Hex(svgText)
   const numerals = Array.isArray(input['numerals'])
@@ -177,7 +183,7 @@ async function storeLegacy(
     figureId: 'fig-1' as FigureId,
     figureNumber: options.figureNumber ?? 1,
     inputContent: {
-      ref: 'figure-input.json',
+      ref: inputRef,
       sha256: sha256Hex(inputText),
       mediaType: 'application/json',
     },
@@ -274,6 +280,94 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
     expect(wrongCount.missing[0]?.reason).toContain('只有 1 项')
   })
 
+  it('绑定图号必须恰为 1..N 且不重复', async () => {
+    const dir = await makeDir()
+    const provider = createFilingPreflightProvider()
+    const wrongNumber = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 1,
+      bindings: [{
+        figureNumber: 2,
+        artifactRef: `drawing_artifact@${HEX('a')}`,
+        artifactDigest: HEX('b'),
+      }],
+    })
+    expect(wrongNumber.missing[0]?.reason).toContain('图号必须恰为 1..1')
+    const duplicate = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 2,
+      bindings: [
+        {
+          figureNumber: 1,
+          artifactRef: `drawing_artifact@${HEX('a')}`,
+          artifactDigest: HEX('b'),
+        },
+        {
+          figureNumber: 1,
+          artifactRef: `drawing_artifact@${HEX('c')}`,
+          artifactDigest: HEX('d'),
+        },
+      ],
+    })
+    expect(duplicate.missing[0]?.reason).toContain('图号必须恰为 1..2')
+  })
+
+  it('artifact 图号与绑定图号不一致或 legacy 标号重复时按规则处理', async () => {
+    const dir = await makeDir()
+    const caseId = 'case-numbers' as CaseId
+    const stored = await storeV2(dir, pdirFor(caseId))
+    const provider = createFilingPreflightProvider()
+    const wrongArtifactNumber = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 2,
+      bindings: [
+        {
+          figureNumber: 1,
+          artifactRef: stored.ref,
+          artifactDigest: stored.artifact.digests.artifactDigest,
+        },
+        {
+          figureNumber: 2,
+          artifactRef: stored.ref,
+          artifactDigest: stored.artifact.digests.artifactDigest,
+        },
+      ],
+    })
+    expect(wrongArtifactNumber.missing[0]?.reason).toContain('artifact 图号')
+
+    const first = await storeLegacy(dir, {
+      caseId,
+      figureNumber: 1,
+      inputRef: 'figure-input-1.json',
+      input: { svg: '<svg/>', numerals: [{ componentId: 'c1', numeral: '1' }, { componentId: 'c2', numeral: '2' }] },
+    })
+    const second = await storeLegacy(dir, {
+      caseId,
+      figureNumber: 2,
+      inputRef: 'figure-input-2.json',
+      input: { svg: '<svg/>', numerals: [{ componentId: 'c1', numeral: '1' }, { componentId: 'c3', numeral: '3' }] },
+    })
+    const bothLegacy = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 2,
+      bindings: [
+        {
+          figureNumber: 1,
+          artifactRef: first.ref,
+          artifactDigest: first.artifact.digests.artifactDigest,
+        },
+        {
+          figureNumber: 2,
+          artifactRef: second.ref,
+          artifactDigest: second.artifact.digests.artifactDigest,
+        },
+      ],
+    })
+    expect(bothLegacy.missing).toHaveLength(1)
+    expect(bothLegacy.missing[0]?.reason).toContain('图 1、2')
+    expect(bothLegacy.numeralTable).toEqual([{ numeral: '1' }, { numeral: '2' }, { numeral: '3' }])
+  })
+
   it('从 v2 PDIR artifact 解析图面标号与标号表', async () => {
     const dir = await makeDir()
     const caseId = 'case-v2' as CaseId
@@ -353,16 +447,14 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
         artifactDigest: stored.artifact.digests.artifactDigest,
       }],
     })
-    expect(inputs.missing).toEqual([])
-    expect(inputs.figureAnalysis).toEqual([{
-      figureNumber: 1,
-      usable: true,
-      components: [{ refNumber: '1' }, { refNumber: '2' }],
-    }])
+    expect(inputs.missing).toHaveLength(1)
+    expect(inputs.missing[0]).toMatchObject({ id: 'figure-analysis', label: '图面标号一致性' })
+    expect(inputs.missing[0]?.reason).toContain('legacy v1 制品')
+    expect(inputs.figureAnalysis).toBeUndefined()
     expect(inputs.numeralTable).toEqual([{ numeral: '1' }, { numeral: '2' }])
   })
 
-  it('legacy inputContent 缺少 numerals 时图面与标号表为空', async () => {
+  it('legacy inputContent 缺少 numerals 时标号表为空且图面分析记为缺失', async () => {
     const dir = await makeDir()
     const stored = await storeLegacy(dir, { input: { svg: '<svg/>' } })
     const provider = createFilingPreflightProvider()
@@ -375,8 +467,9 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
         artifactDigest: stored.artifact.digests.artifactDigest,
       }],
     })
-    expect(inputs.figureAnalysis).toEqual([{ figureNumber: 1, usable: true, components: [] }])
+    expect(inputs.figureAnalysis).toBeUndefined()
     expect(inputs.numeralTable).toEqual([])
+    expect(inputs.missing.map(item => item.id)).toEqual(['figure-analysis'])
   })
 
   it.each([

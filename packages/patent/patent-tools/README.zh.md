@@ -61,7 +61,7 @@ kind: "package-reference"
 | `patent_pdf_download` | 文档 | 先走 Google Patents：ego-browser CDP 响应体取回，失败后无浏览器抓取 CDN 链接 + fetch；仍拿不到有效 PDF 时用 PatSnap P020 兜底（Config.patsnapEnabled） |
 | `recognize_chemical_structure` | 分析 | 可选（rdkit 未随包）；索引写入已接线（Config.chemistryIndexFile） |
 | `flexible_plan` | 工作流 | `@deepseek-ai/dsh-patent-workflow` flexible-plan；`run` 接受 `approveStageIds` 放行已确认的审批门阶段（开启 `approveStageGates` 时拒绝该参数） |
-| `patent_workflow_run` | 工作流 | `@deepseek-ai/dsh-patent-workflow` + ModelPort；`approveStageIds` 对同一案卷与 manifest 的中断记录按持久化恢复点续跑，使用新的 runId 并保留原中断记录；`resumePaused` 从同一恢复点续跑但不携带放行名单，门会重新询问（要求 `caseId`，与 `approveStageIds`、`artifacts` 互斥）；没有可用恢复点时两者都从第一阶段整次重跑，结果会说明实际走了哪条路径；`artifacts` 按 `name@digest` 注入已存储的上一轮产物；`patent_filing_review_v1` 需要 `caseId` 与 `draft` 及可选 `figureAnalysis`/`numeralTable`/`figureEvidenceRefs`，运行固定八门且不回退，写入内容寻址 `filing_review` receipt，并以 `evaluated` 与 `filingReview` 报告结果 |
+| `patent_workflow_run` | 工作流 | `@deepseek-ai/dsh-patent-workflow` + ModelPort；`approveStageIds` 对同一案卷与 manifest 的中断记录按持久化恢复点续跑，使用新的 runId 并保留原中断记录；`resumePaused` 从同一恢复点续跑但不携带放行名单，门会重新询问（要求 `caseId`，与 `approveStageIds`、`artifacts` 互斥）；没有可用恢复点时两者都从第一阶段整次重跑，结果会说明实际走了哪条路径；`artifacts` 按 `name@digest` 注入已存储的上一轮产物；`patent_filing_review_v1` 需要 `caseId` 与 `draft` 及可选 `figureAnalysis`/`numeralTable`/`figureEvidenceRefs`（每项为 `<名称>@<64 位小写十六进制摘要>`），运行固定八门且不回退，写入内容寻址 `filing_review` receipt，并以 `evaluated` 与 `filingReview` 报告结果 |
 | `patent_plan_task` | 工作流 | `@deepseek-ai/dsh-patent-workflow` plantask 状态机；`transition` 接受案卷条目（`issues` + 规划轮次 `round`），用随包处置表补全默认值、回显解析后的条目并交给阻塞/终态/轮次上限守卫 |
 | `patent_worker_validate` | 质量 | `@deepseek-ai/dsh-patent-workflow` worker 契约 |
 | `knowledge_note_save` | 知识 | Config.noteDir 下的文件写入器（默认 `<workspace>/99-知识库`） |
@@ -82,7 +82,7 @@ kind: "package-reference"
 
 每个读取方都从存储内容重算摘要，验收记录本身不构成权威。strict 交付拒绝 `failed` 或 `not_assessed` 的渲染复核；跨图借用的证据记为提示级 PDIR 事项，而不是本图命中；配置了 `Config.figureApprovalKey` 的部署拒绝未签名或不匹配的 receipt，空密钥在签发阶段即被拒绝。
 
-同一能力对象还发布 `filingPreflight`：`resolveFigureInputs` 读取完整引用与 `artifactDigest` 均匹配验收绑定的同案制品，从 v2 PDIR 快照或 legacy v1 `inputContent` 推导图面标号与标号表；`auditDraft` 委托给纯函数同步的 `auditFilingDraft()`。`validate_specification` 为每条违规与未评估项标注规则级 `blocking`，独立于 `passed` 报告 `formalBlockingPassed`，并在 `evaluated` 追加规范 `draft` 摘要条目；阻断规则清单只在 `spec-blocking.ts` 维护。
+同一能力对象还发布 `filingPreflight`：`resolveFigureInputs` 读取完整引用与 `artifactDigest` 均匹配验收绑定、且图号恰为 `1..N` 的同案制品，从 v2 PDIR 快照推导图面标号与标号表，从 legacy v1 `inputContent` 只推导标号表并把缺失的图面分析报为缺失；`auditDraft` 委托给纯函数同步的 `auditFilingDraft()`。`validate_specification` 为每条违规与未评估项标注规则级 `blocking`，独立于 `passed` 报告 `formalBlockingPassed`，并在 `evaluated` 追加规范 `draft` 摘要条目；阻断规则清单只在 `spec-blocking.ts` 维护。
 
 同一能力对象还发布 `filingReview`：`verify` 从案卷制品存储重读 `filing_review@<64 位摘要>` receipt，重算内容寻址引用，校验结构自洽性，并核对案件身份、投影版本与当前草案摘要后返回 receipt 报告。`createFigureCapabilityProviders` 为随包的成文与工作流工具接通这六项能力。
 

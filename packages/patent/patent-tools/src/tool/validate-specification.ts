@@ -636,6 +636,8 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
         const scored = computeSpecScore(output.violations)
         output.passed = scored.passed
         output.score = scored.score
+        output.formalBlockingPassed = !output.violations.some(violation => violation.blocking)
+          && !output.not_assessed.some(item => item.blocking === true)
       }
       /* v8 ignore stop */
       return Promise.resolve(output)

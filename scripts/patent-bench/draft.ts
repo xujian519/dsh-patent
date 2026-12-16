@@ -170,19 +170,6 @@ function sectionBodyAfter(lines: readonly string[], headingIndex: number): strin
 }
 
 /**
- * First non-empty paragraph that is not a bold label.
- * @param body - Section body.
- * @returns The abstract paragraph.
- */
-function firstParagraph(body: string): string {
-  for (const paragraph of body.split(/\n{2,}/u)) {
-    const trimmed = paragraph.trim()
-    if (trimmed !== '' && !BOLD.test(trimmed)) return trimmed
-  }
-  return ''
-}
-
-/**
  * Split a delivered application into the fields the deterministic checks read.
  * @param text - Deliverable Markdown.
  * @returns Title, abstract and claims when present.
@@ -204,7 +191,7 @@ export function extractDeliverableParts(text: string): DeliverableParts {
       continue
     }
     if (abstract === undefined && (lower === '说明书摘要' || lower === '摘要' || lower === 'abstract')) {
-      abstract = firstParagraph(sectionBodyAfter(lines, index))
+      abstract = sectionBodyAfter(lines, index)
       continue
     }
     if (title === undefined && heading !== null && !SECTION_HEADINGS.has(lower) && !isDocumentLabel(lower)) {

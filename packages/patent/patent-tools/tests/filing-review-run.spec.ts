@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,6 +7,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
   FILING_DRAFT_PROJECTION_VERSION,
+  InterruptStageError,
   degraded,
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
@@ -14,6 +16,7 @@ import {
   globalStageHandlerRegistry,
   registerBuiltinAtoms,
   StageHandlerRegistry,
+  validateFilingReviewReceipt,
   type PatentModelPort,
   type SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
@@ -48,6 +51,28 @@ globalStageHandlerRegistry.register({
       figure_consistency_coverage: { status: drawings ? 'complete' : 'not_applicable', figures: [], unassignedNumerals: [], limitations: [] },
     }
   },
+})
+
+const artifactControl = vi.hoisted(() => ({ mismatchRef: false }))
+
+vi.mock('../src/tool/internal/workflow-helpers.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/internal/workflow-helpers.ts')>()
+  return {
+    ...actual,
+    artifactStore: (...args: Parameters<typeof actual.artifactStore>) => {
+      const store = actual.artifactStore(...args)
+      if (!artifactControl.mismatchRef) return store
+      return {
+        ...store,
+        putContentAddressed: async (...writeArgs: Parameters<typeof store.putContentAddressed>) => {
+          const result = await store.putContentAddressed(...writeArgs)
+          return writeArgs[1] === 'filing_review'
+            ? { ...result, ref: `filing_review@${'0'.repeat(64)}` }
+            : result
+        },
+      }
+    },
+  }
 })
 
 const dirs: string[] = []
@@ -176,7 +201,7 @@ async function runFiling(
 
 describe('patent_filing_review_v1', () => {
   it('runs the fixed eight stages, persists a passing receipt, renders it and logs the event', async () => {
-    const { value, events, cwd } = await runFiling({ figureEvidenceRefs: ['figure_acceptance@x'] })
+    const { value, events, cwd } = await runFiling({ figureEvidenceRefs: [`figure_acceptance@${'d'.repeat(64)}`] })
     expect(value.ok).toBe(true)
     expect(value.evaluated).toBe(true)
     expect(value.completed).toBe(true)
@@ -266,22 +291,77 @@ describe('patent_filing_review_v1', () => {
       draft: draftWithFigure,
       figureAnalysis,
       numeralTable: JSON.stringify(numeralTable),
-      figureEvidenceRefs: [' figure_acceptance@d '],
+      figureEvidenceRefs: [` figure_acceptance@${'d'.repeat(64)} `],
     })
     expect(value.ok).toBe(true)
     const receipt = value.filingReview!.receipt
     const projection = filingDraftProjectionFromDraft(draftWithFigure, filingTextsFromDraft(draftWithFigure), {
       figureAnalysis,
       numeralTable,
-      figureEvidenceRefs: ['figure_acceptance@d'],
+      figureEvidenceRefs: [`figure_acceptance@${'d'.repeat(64)}`],
     })
     expect(receipt.draftDigest).toBe(filingDraftProjectionDigest(projection))
     const paddedProjection = filingDraftProjectionFromDraft(draftWithFigure, filingTextsFromDraft(draftWithFigure), {
       figureAnalysis,
       numeralTable,
-      figureEvidenceRefs: [' figure_acceptance@d '],
+      figureEvidenceRefs: [` figure_acceptance@${'d'.repeat(64)} `],
     })
     expect(receipt.draftDigest).toBe(filingDraftProjectionDigest(paddedProjection))
+  })
+
+  it('does not write a receipt or event for an interrupted run', async () => {
+    const handlers = new StageHandlerRegistry()
+    for (const handler of globalStageHandlerRegistry.list()) handlers.register(handler)
+    handlers.register({
+      name: 'spec-check',
+      category: 'gate',
+      async execute() {
+        throw new InterruptStageError('spec_check', '等待人工确认', { outcome: 'paused' })
+      },
+    })
+    const { value, events, cwd } = await runFiling({}, { handlers })
+    expect(value.ok).toBe(true)
+    expect(value.interruptNote).toBeDefined()
+    expect(value.filingReview).toBeUndefined()
+    expect(value.evaluated).toBeUndefined()
+    expect(events.some(event => event.type === 'patent/filing-review')).toBe(false)
+    expect(existsSync(join(cwd, 'data', 'cases', 'CN-Q5-0001', 'artifacts'))).toBe(false)
+  })
+
+  it('folds a degraded gate as unassessed even when its handler also wrote a verdict key', async () => {
+    const handlers = new StageHandlerRegistry()
+    for (const handler of globalStageHandlerRegistry.list()) handlers.register(handler)
+    handlers.register({
+      name: 'legal-gaps',
+      category: 'gate',
+      async execute() {
+        return {
+          ...degraded('legal-gaps', '部分输入缺失'),
+          legal_gaps_passed: true,
+          legal_gaps_report: '部分通过',
+          legal_gaps_items: [],
+          legal_gaps_unassessed: [],
+        }
+      },
+    })
+    const { value } = await runFiling({}, { handlers })
+    expect(value.ok).toBe(true)
+    expect(value.degradedSteps).toContain('legal_gaps')
+    const receipt = value.filingReview!.receipt
+    expect(validateFilingReviewReceipt(receipt)).toEqual(receipt)
+    expect(receipt.verdicts.find(verdict => verdict.gate === 'legal_gaps')?.status).toBe('unassessed')
+    expect(receipt.verdicts.find(verdict => verdict.gate === 'draft_quality')?.status).toBe('unassessed')
+  })
+
+  it('rejects a stored receipt whose reference differs from its content digest', async () => {
+    artifactControl.mismatchRef = true
+    try {
+      const failure = await runFiling({}).then(() => undefined, (error: unknown) => error)
+      expect(failure).toMatchObject({ code: 'tool_execution_failed' })
+      expect(String(failure)).toContain('内容摘要')
+    } finally {
+      artifactControl.mismatchRef = false
+    }
   })
 
   it('reports a receipt write failure instead of returning an unpersisted receipt', async () => {
@@ -306,6 +386,8 @@ describe('patent_filing_review_v1', () => {
     await expect(tool.execute({ ...base, caseId: 'CN-Q5-0001', numeralTable: [{ numeral: '' }] }, toolExec())).rejects.toMatchObject({ code: 'invalid_tool_input' })
     await expect(tool.execute({ ...base, caseId: 'CN-Q5-0001', numeralTable: '[1]' }, toolExec())).rejects.toMatchObject({ code: 'invalid_tool_input' })
     await expect(tool.execute({ ...base, caseId: 'CN-Q5-0001', figureEvidenceRefs: [' '] }, toolExec())).rejects.toMatchObject({ code: 'invalid_tool_input' })
+    await expect(tool.execute({ ...base, caseId: 'CN-Q5-0001', figureEvidenceRefs: ['figure_acceptance@short'] }, toolExec())).rejects.toMatchObject({ code: 'invalid_tool_input' })
+    await expect(tool.execute({ ...base, caseId: 'CN-Q5-0001', figureEvidenceRefs: [`figure_acceptance@${'D'.repeat(64)}`] }, toolExec())).rejects.toMatchObject({ code: 'invalid_tool_input' })
     await expect(tool.execute({
       manifestId: 'patent_novelty_v1', input: 'x', draft: draft(),
     }, toolExec())).rejects.toMatchObject({ code: 'invalid_tool_input' })

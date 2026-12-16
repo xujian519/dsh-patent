@@ -66,6 +66,12 @@ export function parenthesizeMarks(text: string): string {
 }
 
 /**
+ * 关键词行：行首（允许缩进、列表或强调标记）出现 `关键词:`/`关键字：`。
+ * 句中出现关键词不算；文档口径只禁止独立的关键词行。
+ */
+const KEYWORD_LINE = /^[ \t\u3000]*(?:[-*+][ \t]+|>[ \t]+)?(?:\*\*|__)?[ \t\u3000]*(?:关键词|关键字)[ \t\u3000]*(?:\*\*|__)?[ \t\u3000]*[:：]/mu
+
+/**
  * Check the abstract against the formal requirements that deterministic rules
  * can decide.
  * @param input - the specification input under validation.
@@ -97,7 +103,7 @@ export function checkAbstract(input: ValidateSpecificationInput, hasDrawings: bo
       suggestion: '压缩至 280 字以内',
     })
   }
-  if (/^(?:关键词|关键字)\s*[:：]/m.test(abstract)) {
+  if (KEYWORD_LINE.test(abstract)) {
     violations.push({
       rule: 'abstract_keyword_line',
       family: 'abstract',

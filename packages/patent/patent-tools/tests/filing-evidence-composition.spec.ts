@@ -340,7 +340,6 @@ function filingDraft(svgPath: string, bad = false): SpecDraft {
 /** 为成文草案构建一份通过态提交前审核 receipt。 */
 function filingReviewReceipt(caseId: string, draft: SpecDraft, acceptanceRef: string): FilingReviewReceipt {
   const projection = filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), {
-    figureAnalysis: [{ figureNumber: 1, usable: true, components: [] }],
     numeralTable: [],
     figureEvidenceRefs: [acceptanceRef],
   })
@@ -387,7 +386,7 @@ afterEach(async () => {
 })
 
 describe('成文证据的真实组合', () => {
-  it('成文预检经真实提供方解析同案 artifact 输入：strict 拒绝坏稿并放行合法稿', async () => {
+  it('成文预检经真实提供方解析同案 artifact 输入：strict 拒绝缺图面分析的 legacy 制品，review 放行合法稿', async () => {
     const seeded = await seedCase(makeCase())
     const output = join(seeded.caseDir, '04-撰写', '证据成文.docx')
     await expect(build(seeded, makeEngine(), seeded.acceptanceRef, {
@@ -396,13 +395,42 @@ describe('成文证据的真实组合', () => {
     })).rejects.toMatchObject({ code: 'filing_preflight_rejected' })
     expect(existsSync(output)).toBe(false)
 
+    const missingAnalysis = await buildFiling({
+      content: {
+        abstract: ['摘要正文。'],
+        claims: ['一种装置，其特征在于，包括本体。'],
+        specification: [{ kind: 'p', text: '本发明属于机械领域。' }],
+        figures: [seeded.svgPath],
+      },
+      draft: filingDraft(seeded.svgPath),
+      outputName: '严格预检',
+      caseId: basename(seeded.caseDir),
+      acceptanceRef: seeded.acceptanceRef,
+      figureNumber: 1,
+    }, {
+      subprocess: makeEngine(),
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      figureScale: 3,
+      timeoutMs: 10_000,
+      workRoot: dirname(seeded.caseDir),
+      figureCapabilities: () => createFigureCapabilityProviders({ trustedIssuers: ['host'] }),
+      figureEvidenceGate: 'warning',
+      filingPreflightGate: 'error',
+    }, process.cwd(), new AbortController().signal).then(() => undefined, (error: unknown) => error)
+    expect(missingAnalysis).toMatchObject({ code: 'filing_preflight_rejected' })
+    expect(String(missingAnalysis)).toContain('legacy v1 制品')
+
     const result = await build(seeded, makeEngine(), seeded.acceptanceRef, {
       draft: filingDraft(seeded.svgPath),
-      filingPreflightGate: 'error',
+      filingPreflightGate: 'warning',
     })
-    expect(result.filingPreflight?.formalBlockingPassed).toBe(true)
+    expect(result.filingPreflight?.formalBlockingPassed).toBe(false)
     expect(result.filingPreflight?.blockingViolations).toEqual([])
-    expect(result.filingPreflight?.blockingNotAssessed).toEqual([])
+    expect(result.filingPreflight?.blockingNotAssessed).toEqual([
+      expect.objectContaining({ id: 'figure-analysis' }),
+    ])
     expect(result.filingPreflight?.draftDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
   })
 

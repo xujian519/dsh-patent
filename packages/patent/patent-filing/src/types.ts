@@ -340,7 +340,7 @@ export interface FigureDeliveryVerification {
   status: 'verified' | 'mismatch' | 'not_assessed'
   /** 本次核验使用的验收引用。 */
   acceptanceRef: string
-  /** 验收记录给出的图证据等级；读取成功时给出。 */
+  /** 验收记录给出的图证据等级；v2 记录读取成功时给出，v1 记录仅在完整 PDIR 核验通过后按 pdir 报告。 */
   evidenceGrade?: FigureEvidenceGrade
   /** 验收记录指向的 artifact 引用；读取成功时给出。 */
   artifactRef?: string

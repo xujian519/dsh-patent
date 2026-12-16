@@ -308,10 +308,10 @@ export function specRules(): CheckRule[] {
     {
       id: 'SPEC-ABSTRACT',
       name: '摘要撰写',
-      description: '摘要应写明发明内容概述',
+      description: '说明书应包含摘要部分',
       level: LevelQuality,
       severity: 'minor',
-      message: '摘要缺少发明内容概述',
+      message: '说明书缺少摘要部分',
       checkType: 'patent_spec',
       requiredAspects: ['摘要'],
       domain: DOMAIN_SPEC,

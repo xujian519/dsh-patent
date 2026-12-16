@@ -503,6 +503,56 @@ describe('basic figure evidence verification', () => {
     }
   })
 
+  it('keeps an unperformed delivery review consistent as not_assessed for a basic record', async () => {
+    for (const variant of ['legacy', 'pdir'] as const) {
+      const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-'))
+      try {
+        const form = buildFigureFormChecks([], false)
+        const seeded = variant === 'legacy'
+          ? await seed(caseDir, {
+            svgText: BASIC_SVG,
+            checks: artifact => buildLegacyFigureChecks(checkFigureRendering(BASIC_SVG), artifact, undefined, form),
+          })
+          : await seedPdir(caseDir, { svgText: BASIC_SVG })
+        const checks = variant === 'legacy'
+          ? seeded.record.checks
+          : { ...seeded.record.checks, ...form }
+        const record: FigureAcceptanceRecord = { ...seeded.record, version: 2, evidenceGrade: 'basic', checks }
+        const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+        expect(result.consistent).toBe(true)
+        expect(result.issues).not.toContainEqual(expect.objectContaining({ code: 'content-mismatch' }))
+        expect(result.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'deliveryReview' }))
+      } finally {
+        rmSync(caseDir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects a tampered compliance report on a basic record', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-'))
+    try {
+      const form = buildFigureFormChecks(checkFigureDelivery(BASIC_SVG), true)
+      const seeded = await seed(caseDir, {
+        svgText: BASIC_SVG,
+        checks: artifact => buildLegacyFigureChecks(checkFigureRendering(BASIC_SVG), artifact, undefined, form),
+      })
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        version: 2,
+        evidenceGrade: 'basic',
+        checks: {
+          ...seeded.record.checks,
+          compliance: { status: 'passed', findings: [], assessmentIssues: [], summary: '手写合规通过' },
+        },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(false)
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch', check: 'compliance' }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('recomputes basic checks for a v2 artifact with and without a supporting SVG', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-basic-'))
     try {
@@ -555,6 +605,50 @@ describe('basic figure evidence verification', () => {
         expect.objectContaining({ code: 'not-assessed', check: 'renderCheck' }),
         expect.objectContaining({ code: 'not-assessed', check: 'deliveryReview' }),
       ]))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('pdir optional form reports', () => {
+  it('recomputes recorded deliveryReview and compliance and flags tampering', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-pdir-form-'))
+    try {
+      const seeded = await seedPdir(caseDir, { svgText: BASIC_SVG })
+      const delivery = buildFigureFormChecks(checkFigureDelivery(BASIC_SVG), true)
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        checks: { ...seeded.record.checks, ...delivery },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(true)
+      const tampered: FigureAcceptanceRecord = {
+        ...record,
+        checks: {
+          ...record.checks,
+          compliance: { status: 'passed', findings: [], assessmentIssues: [], summary: '手写合规通过' },
+        },
+      }
+      const mismatch = await verification().verify({ caseDir, artifact: seeded.artifact, record: tampered })
+      expect(mismatch.consistent).toBe(false)
+      expect(mismatch.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch', check: 'compliance' }))
+
+      const disabled = buildFigureFormChecks([], false)
+      const disabledRecord: FigureAcceptanceRecord = {
+        ...seeded.record,
+        checks: { ...seeded.record.checks, ...disabled },
+      }
+      const disabledResult = await verification().verify({ caseDir, artifact: seeded.artifact, record: disabledRecord })
+      expect(disabledResult.consistent).toBe(true)
+
+      const noSvg = await seedPdir(caseDir, { svgText: BASIC_SVG, withSvg: false })
+      const noSvgRecord: FigureAcceptanceRecord = {
+        ...noSvg.record,
+        checks: { ...noSvg.record.checks, ...disabled },
+      }
+      const noSvgResult = await verification().verify({ caseDir, artifact: noSvg.artifact, record: noSvgRecord })
+      expect(noSvgResult.consistent).toBe(true)
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

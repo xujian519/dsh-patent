@@ -92,14 +92,11 @@ function derivePdirInputs(artifact: Extract<VersionedDrawingArtifact, { version:
   }
 }
 
-/** 从 legacy artifact 的规范化输入解析标号分配。 */
-async function deriveLegacyInputs(
+/** 从 legacy artifact 的规范化输入解析标号分配；legacy 没有图面分析证据。 */
+async function deriveLegacyNumerals(
   caseDir: string,
   artifact: LegacyDrawingArtifact,
-): Promise<{
-  readonly analysis: FilingPreflightFigureAnalysis
-  readonly numerals: readonly FilingPreflightNumeral[]
-}> {
+): Promise<readonly FilingPreflightNumeral[]> {
   const input = await readLegacyFigureInput(caseDir, artifact)
   const numerals: FilingPreflightNumeral[] = []
   const seen = new Set<string>()
@@ -109,14 +106,7 @@ async function deriveLegacyInputs(
     seen.add(numeral)
     numerals.push({ numeral })
   }
-  return {
-    analysis: {
-      figureNumber: artifact.figureNumber,
-      usable: true,
-      components: numerals.map(item => ({ refNumber: item.numeral })),
-    },
-    numerals,
-  }
+  return numerals
 }
 
 /**
@@ -140,9 +130,17 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
           `验收附图绑定只有 ${String(bindings.length)} 项，草案有 ${String(request.figureCount)} 幅图；无法覆盖全部图号`,
         )
       }
+      for (const [index, binding] of bindings.entries()) {
+        if (binding.figureNumber !== index + 1) {
+          return missingInputs(
+            `验收附图绑定的图号必须恰为 1..${String(request.figureCount)} 且不重复；第 ${String(index + 1)} 项图号为 ${String(binding.figureNumber)}`,
+          )
+        }
+      }
       const analyses: FilingPreflightFigureAnalysis[] = []
       const numerals: FilingPreflightNumeral[] = []
       const numeralSeen = new Set<string>()
+      const legacyFigures: number[] = []
       let caseId: CaseId | undefined
       for (const binding of bindings) {
         try {
@@ -161,14 +159,21 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
             throw new Error(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${caseId} 不一致`)
           }
           caseId = artifact.caseId
-          const derived = artifact.version === 1
-            ? await deriveLegacyInputs(caseDir, artifact)
-            : derivePdirInputs(artifact)
-          analyses.push(derived.analysis)
-          for (const item of derived.numerals) {
-            if (numeralSeen.has(item.numeral)) continue
-            numeralSeen.add(item.numeral)
-            numerals.push(item)
+          if (artifact.version === 1) {
+            legacyFigures.push(binding.figureNumber)
+            for (const item of await deriveLegacyNumerals(caseDir, artifact)) {
+              if (numeralSeen.has(item.numeral)) continue
+              numeralSeen.add(item.numeral)
+              numerals.push(item)
+            }
+          } else {
+            const derived = derivePdirInputs(artifact)
+            analyses.push(derived.analysis)
+            for (const item of derived.numerals) {
+              if (numeralSeen.has(item.numeral)) continue
+              numeralSeen.add(item.numeral)
+              numerals.push(item)
+            }
           }
         } catch (error) {
           return missingInputs(
@@ -176,7 +181,17 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
           )
         }
       }
-      return { figureAnalysis: analyses, numeralTable: numerals, missing: [] }
+      return {
+        ...(analyses.length === 0 ? {} : { figureAnalysis: analyses }),
+        numeralTable: numerals,
+        missing: legacyFigures.length === 0
+          ? []
+          : [{
+            id: 'figure-analysis',
+            label: '图面标号一致性',
+            reason: `图 ${legacyFigures.join('、')} 的 legacy v1 制品只有标号分配表，没有图面标号分析结果，无法核验图面标号一致性；请改用 v2 PDIR 制品`,
+          }],
+      }
     },
     auditDraft(request): FilingPreflightReport {
       return auditFilingDraft(request.draft, {

@@ -42,6 +42,7 @@ import {
   FILING_DRAFT_PROJECTION_VERSION,
   FigureCapabilityError,
   buildFilingReviewReceipt,
+  draftTextsDigest,
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
   filingReviewReceiptRef,
@@ -118,6 +119,11 @@ function draftFixture(figure: string, withFigure = true): SpecDraft {
   })
 }
 
+function preflightDigestOf(draft: SpecDraft): string {
+  const texts = filingTextsFromDraft(draft)
+  return draftTextsDigest({ text: texts.text, claims: texts.claims, abstract: texts.abstract, title: draft.meta.title })
+}
+
 function buildOptions(
   spawner: BuildEngineOptions['subprocess'],
   overrides: Partial<BuildEngineOptions> = {},
@@ -175,7 +181,7 @@ const CLEAN_REPORT: FilingPreflightReport = {
     { id: 'enablement', label: '充分公开', reason: '待实体判断', blocking: false },
   ],
   formalBlockingPassed: true,
-  draftDigest: 'd'.repeat(64),
+  draftDigest: preflightDigestOf(draftFixture('fig1.png')),
 }
 
 const BAD_REPORT: FilingPreflightReport = {
@@ -202,7 +208,7 @@ const BAD_REPORT: FilingPreflightReport = {
     { id: 'enablement', label: '充分公开', reason: '待实体判断', blocking: false },
   ],
   formalBlockingPassed: false,
-  draftDigest: 'e'.repeat(64),
+  draftDigest: preflightDigestOf(draftFixture('fig1.png')),
 }
 
 function captureProvider(
@@ -225,7 +231,7 @@ function captureProvider(
     },
     auditDraft(request) {
       auditRequests.push(request)
-      return report
+      return { ...report, draftDigest: preflightDigestOf(request.draft) }
     },
   }
   return { provider, resolveRequests, auditRequests }
@@ -296,7 +302,7 @@ describe('buildFiling 成文预检', () => {
     expect(result.warnings.join('\n')).not.toContain('待实体判断')
     const rendered = renderBuildResult(result)
     expect(rendered).toContain('正式提交预检：未通过（2 项阻断）')
-    expect(rendered).toContain(`draft ${'e'.repeat(23)}…`)
+    expect(rendered).toContain(`draft ${preflightDigestOf(draftFixture(figure)).slice(0, 23)}…`)
     expect(captured.resolveRequests).toHaveLength(1)
     expect(captured.resolveRequests[0]).toMatchObject({
       caseDir: join(dir, 'CN-1'),

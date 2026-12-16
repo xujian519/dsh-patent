@@ -18,6 +18,7 @@ import {
   FILING_DRAFT_PROJECTION_VERSION,
   buildFilingReviewReceipt,
   contentDigest,
+  draftTextsDigest,
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
   type FilingReviewReceipt,
@@ -499,12 +500,20 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       },
       filingPreflight: {
         resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
-        auditDraft: () => ({
-          violations: [],
-          notAssessed: [],
-          formalBlockingPassed: true,
-          draftDigest: 'd'.repeat(64),
-        }),
+        auditDraft: (request) => {
+          const texts = filingTextsFromDraft(request.draft)
+          return {
+            violations: [],
+            notAssessed: [],
+            formalBlockingPassed: true,
+            draftDigest: draftTextsDigest({
+              text: texts.text,
+              claims: texts.claims,
+              abstract: texts.abstract,
+              title: request.draft.meta.title,
+            }),
+          }
+        },
       },
       filingReview: {
         verify: async (request) => {

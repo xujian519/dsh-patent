@@ -58,7 +58,10 @@ export type DeliveryEvidenceRequirement = {
   matchesDraftTexts?: string[]
 }
 
-/** 可参与 digest 核对的草案投影名，与 `filingTextsFromDraft` 的返回字段一一对应。 */
+/**
+ * 可参与 digest 核对的草案投影名。前四项与 `filingTextsFromDraft` 的返回字段对应；
+ * `draft` 不是单独字段，而是这四个规范文本投影整体的 `draftTextsDigest`。
+ */
 export const DRAFT_TEXT_PROJECTIONS = ['text', 'claims', 'abstract', 'title', 'draft'] as const
 
 /** 草案投影名。 */

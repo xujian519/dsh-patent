@@ -7,6 +7,7 @@ import {
   FILING_DRAFT_PROJECTION_VERSION,
   FigureCapabilityError,
   buildFilingReviewReceipt,
+  draftTextsDigest,
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
   type ApprovalVerificationRequest,
@@ -132,6 +133,8 @@ type ProviderOptions = {
   readonly omitHygiene?: boolean
   readonly reviewReport?: (report: FilingReviewReport) => FilingReviewReport
   readonly approvalResult?: (result: ApprovalVerificationResult) => ApprovalVerificationResult
+  readonly preflightDigest?: string
+  readonly preflightBlockingPassed?: boolean
 }
 
 const CLEAN_PREFLIGHT: FilingPreflightReport = {
@@ -228,7 +231,20 @@ function providerOptions(options: ProviderOptions = {}) {
           resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
           auditDraft: (request) => {
             preflightRequests.push(request)
-            return options.preflightReport ?? CLEAN_PREFLIGHT
+            const base = options.preflightReport ?? CLEAN_PREFLIGHT
+            const texts = filingTextsFromDraft(request.draft)
+            return {
+              ...base,
+              draftDigest: options.preflightDigest ?? draftTextsDigest({
+                text: texts.text,
+                claims: texts.claims,
+                abstract: texts.abstract,
+                title: request.draft.meta.title,
+              }),
+              ...(options.preflightBlockingPassed === undefined
+                ? {}
+                : { formalBlockingPassed: options.preflightBlockingPassed }),
+            }
           },
         },
       }),
@@ -453,6 +469,24 @@ describe('formal filing delivery', () => {
           buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
           'setup_required',
         )
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects preflight reports whose digest or blocking summary contradicts the draft', async () => {
+    for (const [options, message] of [
+      [{ preflightDigest: `sha256:${'f'.repeat(64)}` }, '草案摘要'],
+      [{ preflightBlockingPassed: false }, 'formalBlockingPassed'],
+    ] as const) {
+      const value = setup(options)
+      try {
+        const failure = await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'filing_preflight_failed',
+        )
+        expect(failure.message).toContain(message)
       } finally {
         rmSync(value.work, { recursive: true, force: true })
       }

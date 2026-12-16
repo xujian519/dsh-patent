@@ -60,10 +60,12 @@ describe('collectRepairIssues', () => {
     expect(collectRepairIssues(text)).toEqual([])
   })
 
-  it('reports an abstract keyword line for repair', () => {
-    const text = DELIVERABLE.replace('本发明公开一种检测装置。', '本发明公开一种检测装置。\n关键词：检测')
-    const issues = collectRepairIssues(text)
-    expect(issues.some(issue => issue.rule === 'abstract_keyword_line')).toBe(true)
+  it('reports an abstract keyword line for repair even after a blank line', () => {
+    for (const inserted of ['本发明公开一种检测装置。\n关键词：检测', '本发明公开一种检测装置。\n\n关键词：检测']) {
+      const text = DELIVERABLE.replace('本发明公开一种检测装置。', inserted)
+      const issues = collectRepairIssues(text)
+      expect(issues.some(issue => issue.rule === 'abstract_keyword_line')).toBe(true)
+    }
   })
 
   it('skips an English deliverable because the P0 checks are Chinese-only', () => {

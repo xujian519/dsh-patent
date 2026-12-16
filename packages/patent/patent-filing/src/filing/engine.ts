@@ -22,6 +22,7 @@ import {
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
 import {
+  draftTextsDigest,
   FILING_DRAFT_PROJECTION_VERSION,
   filingDraftProjectionDigest,
   filingDraftProjectionFromDraft,
@@ -845,13 +846,35 @@ export async function buildFiling(
         })
         preflightInputs = inputs
         const report = provider.auditDraft({ draft: input.draft, inputs })
-        preflight = {
-          formalBlockingPassed: report.formalBlockingPassed,
-          draftDigest: report.draftDigest,
-          blockingViolations: report.violations.filter(violation => violation.blocking),
-          blockingNotAssessed: report.notAssessed.filter(item => item.blocking),
+        const blockingViolations = report.violations.filter(violation => violation.blocking)
+        const blockingNotAssessed = report.notAssessed.filter(item => item.blocking)
+        const formalBlockingPassed = blockingViolations.length === 0 && blockingNotAssessed.length === 0
+        if (report.formalBlockingPassed !== formalBlockingPassed) {
+          throw new PatentFilingError(
+            `成文预检报告的 formalBlockingPassed=${String(report.formalBlockingPassed)} 与逐项阻断结论（${String(blockingViolations.length + blockingNotAssessed.length)} 项）不一致`,
+            'filing_preflight_failed',
+          )
         }
-        if (!report.formalBlockingPassed) {
+        const texts = filingTextsFromDraft(input.draft)
+        const expectedDraftDigest = draftTextsDigest({
+          text: texts.text,
+          claims: texts.claims,
+          abstract: texts.abstract,
+          title: input.draft.meta.title,
+        })
+        if (report.draftDigest !== expectedDraftDigest) {
+          throw new PatentFilingError(
+            `成文预检报告的草案摘要 ${report.draftDigest} 与当前草案文本投影 ${expectedDraftDigest} 不一致`,
+            'filing_preflight_failed',
+          )
+        }
+        preflight = {
+          formalBlockingPassed,
+          draftDigest: report.draftDigest,
+          blockingViolations,
+          blockingNotAssessed,
+        }
+        if (!formalBlockingPassed) {
           if (preflightGate === 'error') {
             throw new PatentFilingError(renderPreflightDenial(report), 'filing_preflight_rejected')
           }

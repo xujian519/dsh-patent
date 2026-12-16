@@ -21,7 +21,10 @@ function publishWorkspace(ctx: Context): void {
 /** 专利部署显式放宽到 32：披露链 30 阶段，默认哨兵 29 会拒绝加载。 */
 const PLUGIN_CONFIG = { workflowStageBudget: 32 } as const
 
-/** The 44 tools registered by patent-tools (render_patent_document is owned by dsh-patent-document). */
+/**
+ * The 43 always-registered tools (render_patent_document is owned by dsh-patent-document;
+ * patent_case_anchors is added only while patentKnowledge is mounted).
+ */
 const EXPECTED_TOOLS = [
   'patent_search',
   'patent_metadata',
@@ -134,7 +137,7 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
     expect(typeof tool.apply).toBe('function')
   })
 
-  it('registers all 44 tools via ctx.plugin (direct mount)', async () => {
+  it('registers all 43 always-on tools via ctx.plugin (direct mount)', async () => {
     const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)

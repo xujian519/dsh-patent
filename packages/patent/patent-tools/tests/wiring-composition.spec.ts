@@ -508,25 +508,25 @@ describe('registerPatentTools 缺省配置', () => {
     expect(mock.assembly.at(-1)?.defaultOffice).toBe('cnipa')
   })
 
-  it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {    const ctx = await mount({})
+  it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {
+    const ctx = await mount({})
     // 与服务接线无关的分支（知识库缺席、渲染端口缺省）都必须仍注册同名工具：
-    // 计数写进模块 JSDoc 与目录，任何一侧少一个都要在这里变红。
+    // 无知识服务时精确集合为 43 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
     const expected = [
-      'add_patent_figure_references', 'analyze_patent_figure', 'assemble_patent_figures', 'check_patent_figure_consistency',
-      'claim_chart_build', 'claim_lint', 'compare_patent_figure_analysis', 'domain_check',
-      'draft_claims', 'draft_specification', 'evaluate_evidence', 'flexible_plan',
-      'generate_patent_figure', 'generate_structure_figure', 'knowledge_note_save', 'law_search',
-      'matter_log_append', 'parse_office_action', 'patent_analysis_report', 'patent_case_search',
-      'patent_corpus_status', 'patent_eval', 'patent_kg_query', 'patent_legal_status',
-      'patent_metadata', 'patent_pdf_download', 'patent_plan_task', 'patent_search',
-      'patent_wiki_search', 'patent_worker_validate', 'patent_workflow_run',
-      'recognize_chemical_structure', 'review_patent_application', 'rule_check',
-      'search_patent_figure', 'triz_contradiction_analysis', 'validate_specification',
-      'verify_patent_figure', 'workbench_link_patent_case',
+      'add_patent_figure_references', 'analyze_patent_figure', 'assemble_patent_figures', 'build_pdir_figure_artifact',
+      'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint',
+      'compare_patent_figure_analysis', 'domain_check', 'draft_claims', 'draft_specification',
+      'evaluate_evidence', 'flexible_plan', 'generate_patent_figure', 'generate_structure_figure',
+      'knowledge_note_save', 'law_search', 'matter_log_append', 'parse_office_action',
+      'patent_analysis_report', 'patent_case_search', 'patent_corpus_status', 'patent_eval',
+      'patent_kg_query', 'patent_legal_status', 'patent_metadata', 'patent_pdf_download',
+      'patent_plan_task', 'patent_search', 'patent_wiki_search', 'patent_worker_validate',
+      'patent_workflow_run', 'recognize_chemical_structure', 'record_figure_review', 'response_diff',
+      'review_patent_application', 'rule_check', 'search_patent_figure', 'triz_contradiction_analysis',
+      'validate_specification', 'verify_patent_figure', 'workbench_link_patent_case',
     ]
-    expect(expected).toHaveLength(39)
-    const missing = expected.filter(name => ctx.tools.get(name) === undefined)
-    expect(missing).toEqual([])
+    expect(expected).toHaveLength(43)
+    expect(ctx.tools.getAll().map(schema => schema.name).sort()).toEqual([...expected].sort())
     expect(ctx.tools.get('render_patent_document')).toBeUndefined()
   })
 
@@ -858,6 +858,10 @@ describe('registerPatentTools 知识服务接线', () => {
     const hits = anchors.search?.({ topic: '创造性', limit: 2 })
     expect(hits).toHaveLength(2)
     expect(hits?.every(hit => hit.topic === '创造性')).toBe(true)
+    await expect.poll(() => ctx.tools.get('patent_case_anchors')).toBeDefined()
+    const names = ctx.tools.getAll().map(schema => schema.name).sort()
+    expect(names).toHaveLength(44)
+    expect(names).toContain('patent_case_anchors')
     await ctx.fiber.dispose()
   })
 })
@@ -893,14 +897,27 @@ describe('registerPatentTools 可选择服务晚绑定', () => {
     const withRoute = await mount({ provider: 'p', model: 'm', maxTokens: 32 })
     expect(mock.analyze.at(-1)?.imageModel).toBeUndefined()
     const llmKey: string = 'llm'
+    const seen: { provider: string; model: string; maxTokens?: number }[] = []
     withRoute.provide(llmKey, {
-      stream: async function* () { yield { type: 'done' } },
+      stream: async function* (options: { provider: string; model: string; maxTokens?: number }) {
+        seen.push({
+          provider: options.provider,
+          model: options.model,
+          ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+        })
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
       resolveModelInfo: async () => ({ inputModalities: ['image'] }),
     } as never)
     const imageModel = mock.analyze.at(-1)?.imageModel
     expect(imageModel?.route).toEqual({ provider: 'p', model: 'm' })
     expect(mock.analyze.at(-1)?.resolveImageInputModalities).toBeDefined()
     await expect(mock.analyze.at(-1)?.resolveImageInputModalities?.('p', 'm')).resolves.toEqual(['image'])
+    const events: unknown[] = []
+    if (imageModel === undefined) throw new Error('缺少 imageModel 端口')
+    for await (const event of imageModel.stream({ messages: [{ role: 'user', content: 'ping' }] })) events.push(event)
+    expect(events.at(-1)).toEqual({ type: 'done' })
+    expect(seen.at(-1)).toEqual({ provider: 'p', model: 'm', maxTokens: 32 })
     await withRoute.fiber.dispose()
 
     const noCap = await mount({ provider: 'p', model: 'm' })

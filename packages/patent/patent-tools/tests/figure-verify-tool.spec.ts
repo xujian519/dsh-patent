@@ -995,7 +995,7 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_applicable')
       expect(record.checks.analysisComparison.status).toBe('not_assessed')
-      expect(record.checks.evidenceCheck.status).toBe('not_assessed')
+      expect(record.checks.evidenceCheck.status).toBe('not_applicable')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

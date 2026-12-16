@@ -2,7 +2,7 @@
 
 - 创建日期：2026-08-19
 - 状态：**已实施（阶段 1–4）**——2026-08-19 评审通过「可落地」后落地；团队机制定为 `dsh-patent-teams` + `patent-team-composition`；阶段 5（打磨与验证）待完成。
-- 追加落地（2026-09-04）：专利团队新增**文档专员**角色（`document-specialist`）——按场景输出正式交付文档、矫正与美化，不改实体结论；角色契约注册于 `patent-workflow`（13 角色），新增技能 `patent-document-polish`，`render_patent_document` 模板扩至 9 个（新增补正书 / 复审请求书 / 侵权比对意见 / 诉讼文书），七场景包均纳入文档专员并在质量门禁后、收口前安排「正式文档输出」任务。
+- 追加落地（2026-09-04）：专利团队新增**文档专员**角色（`document-specialist`）——按场景输出正式交付文档、矫正与美化，不改实体结论；角色契约注册于 `patent-workflow`（13 角色），新增技能 `patent-document-polish`，`render_patent_document` 模板当下为 13 个（该次新增补正书 / 复审请求书 / 侵权比对意见 / 诉讼文书，后续继续扩展），七场景包均纳入文档专员并在质量门禁后、收口前安排「正式文档输出」任务。
 - 收敛记录（2026-08-25）：两套 patent 预设已收敛为一套。**正本 = 仓库 `packages/preset/agent-presets/presets/patent/`**（git 跟踪；桌面打包把它部署进 `apps/desktop/resources/**`，该目录 gitignore）。原 `~/.dsh/.agent-presets/patent/`（含 `patent-matter` / `patent-fact-check` / `patent-compliance-review`、docx 交付与 HITL 放行规则）已并入正本并归档到 `~/.dsh/.agent-presets-archive/patent-*`。团队机制统一为 `dsh-patent-teams` + `patent-team-composition`；废弃泛化 agent-teams + `patent-team-workflow` 路线。
 - 同步记录（2026-09-22，上游 v0.1.7-alpha.1）：preset 随上游改为声明式。**正本 = `packages/bundle/web-app/presets/patent.patch.yml`**（`dsh-web-app` bundle 内 id `patent` 的 `dsh-agent-preset` 声明，随应用安装交付），`packages/preset/agent-presets/presets/patent/` 与 `$DSH_HOME/.agent-presets` 用户根均不再存在。下文凡写这两处路径，均指该声明。
 - 前置文档：`docs/patent-mode-design.md`（预设设计）、`docs/sati-as-dsh-plugins-plan.md`（插件移植计划，已实施完毕，本计划的插件层即其产物）
@@ -61,7 +61,7 @@
 │ ④ 编排层  workflow / plantask HITL · subagent_fork 专家角色    │ ✅ 已有 + 阶段4 增强
 │           （可选：agent-teams 持久团队）                       │
 ├─────────────────────────────────────────────────────────────┤
-│ ③ 技能层  preset 内 7 技能 + 用户级 patent-legal 包 +          │ ✅ 已有 + 补案件管理/门禁
+│ ③ 技能层  preset 内 16 技能 + 用户级 patent-legal 包 +         │ ✅ 已有 + 补案件管理/门禁
 │           案件管理技能（新）                                   │
 ├─────────────────────────────────────────────────────────────┤
 │ ② 插件层  dsh-patent-* 9 包（23 工具 + 规则门禁 + 文书渲染）    │ ✅ 已有（阶段3 增 docx）
@@ -82,9 +82,9 @@
 
 **关键动作**：
 1. `preset.yml`：name「专利模式」，description，order 5（字段与语法照 `packages/preset/agent-presets/src/metadata.ts` 与 `liangshen/preset.yml` 样板）；
-2. `agent.cordis.yml`：standard 为底 + `@deepseek-ai/dsh-patent-tools`、`dsh-patent-workflow`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-data`、`dsh-patent-knowledge` 挂载行（参考各插件 README 的装配说明；`patent-core` 是纯库，经 `patent-tools` 依赖引入，不需要挂载行）；所有发布服务的行必须在 `cordis:group` + `isolate` 领域内（mount 强制，见 standard/liangshen 文件头注释）；`tool-web` 保持 `fetch: false`（有已提交的 fix）；
+2. `agent.cordis.yml`：standard 为底 + `@deepseek-ai/dsh-patent-tools`、`dsh-patent-workflow`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-data`、`dsh-patent-knowledge` 挂载行（参考各插件 README 的装配说明；`patent-core` 是纯库，经 `patent-tools` 依赖引入，不需要挂载行）；所有发布服务的行必须在 `cordis:group` + `isolate` 领域内（mount 强制，见 standard/liangshen 文件头注释）；`tool-web` 使用 `fetch: true`（2026-10-12 已反转，现行 shipped preset 与 `patent.patch.yml` 注释为准；早期 `fetch: false` 决策保留在阶段 1 历史记录中）；
 3. persona 全文（设计文档 §6）+ plan-mode 定制段落（§8.2）；
-4. preset 内 7 技能（§7.2）落盘到 `~/.dsh/.agent-presets/patent/skills/`，**并**在 `agent.cordis.yml` 里补技能 provider 接线——技能发现不是自动的：仿 `liangshen` 的 `skill-filesystem` 行（本地目录 provider）与 `skill-search`（按需注入的 skill_search/skill_load 两个工具）让技能进入会话；
+4. preset 内技能（设计稿 §7.2 起，现为 16 个）落盘到 `~/.dsh/.agent-presets/patent/skills/`，**并**在 `agent.cordis.yml` 里补技能 provider 接线——技能发现不是自动的：仿 `liangshen` 的 `skill-filesystem` 行（本地目录 provider）与 `skill-search`（按需注入的 skill_search/skill_load 两个工具）让技能进入会话；
 5. 新会话选「专利模式」验证：技能可列出、专利工具可调用、人设生效。
 
 **参考**：`dsh-legal-work-bench` 的 `preset/preset.yml + agent.cordis.yml + skills/` 三段式；`~/.dsh/.agent-presets/liangshen/`（本机用户级 preset 样板：persona/instructions/skill 接线/plan 段落全齐）；`packages/preset/agent-presets/`（standard preset 源码）作接线语法蓝本。

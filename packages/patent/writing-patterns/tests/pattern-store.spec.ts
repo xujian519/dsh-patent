@@ -113,12 +113,11 @@ describe('packaged pattern corpus', () => {
     expect(store.byCategory('claim_drafting')).toHaveLength(1)
   })
 
-  it('keeps the last record for a duplicate id, which the file boundary forbids', () => {
-    const store = new PatternStore([
+  it('rejects duplicate ids in the store instead of keeping two records', () => {
+    expect(() => new PatternStore([
       makePattern({ id: 'dup', name: 'first' }),
       makePattern({ id: 'dup', name: 'second' }),
-    ])
-    expect(store.get('dup')?.name).toBe('second')
+    ])).toThrow(/PatternStore: 模式 id 重复：dup/)
   })
 
   it('extracts a sub-category and tolerates a pattern without authored keywords', () => {

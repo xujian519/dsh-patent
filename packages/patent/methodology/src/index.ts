@@ -17,6 +17,7 @@ export {
   lookupMatrixCell,
   loadPrinciples,
   loadSeparations,
+  validateTrizAssets,
   ENGINEERING_PARAMS,
   paramLabel,
   principleById,

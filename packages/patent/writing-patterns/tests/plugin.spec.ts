@@ -136,7 +136,7 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
     const { ctx } = await install({ sectionCategories: [] })
     const section = (await ctx.systemPrompt.assemble()).sections
       .find(candidate => candidate.name === WRITING_PATTERNS_SECTION_NAME)
-    expect(section?.text).toBe(Pkg.WRITING_PATTERNS_PROMPT_TEXT)
+    expect(section?.text).toBe(Pkg.WRITING_PATTERNS_EMPTY_PROMPT_TEXT)
   })
 
   it('places the section at the configured order', async () => {

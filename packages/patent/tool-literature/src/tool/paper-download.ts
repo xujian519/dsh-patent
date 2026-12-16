@@ -12,12 +12,15 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
   datedOutputDir,
   inspectPdfBody,
   isHtmlContentType,
+  networkFetch,
+  NetworkFetchError,
   resolveConfinedPath,
   type PdfBodyFault,
 } from '@deepseek-ai/dsh-patent-core'
@@ -34,6 +37,10 @@ const PAPER_DOWNLOAD_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 /** Whole-call timeout default (ms). */
 const DEFAULT_TIMEOUT_MS = 60_000
+/** Maximum PDF body bytes accepted from one response. */
+const MAX_PDF_BYTES = 100 * 1024 * 1024
+/** Per-attempt retry policy for PDF transfers. */
+const PDF_FETCH_RETRY = { maxRetries: 2, baseDelayMs: 250, maxDelayMs: 10_000 }
 /** JS expression yielding the first PDF link on a paper record page. */
 const PDF_LINK_EXPR = '(() => { const a = document.querySelector(\'a[href$=".pdf"], a[href*="/pdf/"], a[href*=".pdf?"]\'); return a ? a.href : null })()'
 
@@ -60,6 +67,8 @@ export type PaperDownloadResult = {
   pdfUrl?: string
   /** 失败原因。 */
   error?: string
+  /** Machine-routable network failure code when the transfer failed at the network layer. */
+  errorCode?: string
   /** 落盘方式：direct=直链 fetch，browser=browser-use 提取链接后 fetch。 */
   method?: 'direct' | 'browser'
 }
@@ -86,6 +95,8 @@ export type PaperDownloadDeps = {
   cwd?: string
   /** Resolve the output directory (defaults to <cwd>/论文原文/YYYY-MM-DD). */
   resolveOutputDir?: (outputDir: string | undefined, cwd: string) => string
+  /** Maximum PDF body bytes accepted by this deployment (default 100 MiB). */
+  maxPdfBytes?: number
 }
 
 /** 三检失败文案（与 patent_pdf_download 同措辞；魔数失配不回报实际前缀）。 */
@@ -116,6 +127,29 @@ function defaultResolveOutputDir(outputDir: string | undefined, cwd: string): st
 /** A fetched PDF body with the download duration. */
 export type FetchedPdf = { ok: true; body: Buffer; durationMs: number }
 
+/** Read a response body with a byte cap so a mislabeled stream cannot exhaust memory. */
+async function readPdfBody(res: Response, maxBytes: number): Promise<Buffer> {
+  const reader = res.body?.getReader()
+  if (reader === undefined) {
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.byteLength > maxBytes) throw new Error(`PDF response exceeds ${String(maxBytes)} bytes`)
+    return buf
+  }
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel()
+      throw new Error(`PDF response exceeds ${String(maxBytes)} bytes`)
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
+
 /** Download a URL and verify it is a real PDF (magic + minimum size + not an HTML shell). */
 async function fetchPdfBody(
   url: string,
@@ -123,30 +157,38 @@ async function fetchPdfBody(
     signal: AbortSignal
     callerSignal: AbortSignal
     timeoutMs: number
-    fetchImpl?: typeof fetch
-    resolveHost?: DownloadHostResolver
+    fetchImpl?: typeof fetch | undefined
+    resolveHost?: DownloadHostResolver | undefined
+    maxPdfBytes: number
   },
-): Promise<FetchedPdf | { ok: false; error: string; durationMs: number }> {
+): Promise<FetchedPdf | { ok: false; error: string; errorCode?: string; durationMs: number }> {
   const start = Date.now()
   try {
+    const retryingFetch: typeof fetch = (input, init) => networkFetch(input, init, {
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      retry: PDF_FETCH_RETRY,
+    })
     const res = await fetchFollowingSafeRedirects(url, {
       headers: { 'User-Agent': PAPER_DOWNLOAD_USER_AGENT, Accept: 'application/pdf' },
       signal: options.signal,
-    }, options.resolveHost ?? defaultResolveHost, options.fetchImpl)
+    }, options.resolveHost ?? defaultResolveHost, retryingFetch)
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
     const contentType = res.headers.get('content-type') ?? ''
     if (isHtmlContentType(contentType)) throw new Error(`unexpected Content-Type: ${contentType}`)
-    const buf = Buffer.from(await res.arrayBuffer())
+    const buf = await readPdfBody(res, options.maxPdfBytes)
     const fault = inspectPdfBody(buf)
     if (fault !== undefined) throw new Error(pdfBodyFaultMessage(fault))
     return { ok: true, body: buf, durationMs: Date.now() - start }
   } catch (error) {
     // A caller cancellation is not a download fault; the whole-call deadline is.
-    if (isAborted(options.callerSignal)) throw error
+    if (isAborted(options.callerSignal)) throw abortReason(options.callerSignal.reason)
     if (isAborted(options.signal)) return { ok: false, error: timeoutMessage(options.timeoutMs), durationMs: Date.now() - start }
     return {
       ok: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
+      ...(error instanceof NetworkFetchError ? { errorCode: error.code } : {}),
       durationMs: Date.now() - start,
     }
   }
@@ -250,17 +292,23 @@ type DownloadInput = {
   timeoutMs: number
   fetchImpl: typeof fetch | undefined
   resolveHost: DownloadHostResolver | undefined
+  maxPdfBytes: number
   extractor: PageExtractor
 }
 
 /** A verified PDF body plus the link it came from. */
 type DownloadOutcome =
   | { ok: true; body: Buffer; pdfUrl: string; method: 'direct' | 'browser' }
-  | { ok: false; error: string; pdfUrl?: string }
+  | { ok: false; error: string; pdfUrl?: string; errorCode?: string }
 
 /** Build a failed outcome without carrying an absent retry link. */
-function failed(error: string, pdfUrl: string | undefined): DownloadOutcome {
-  return pdfUrl === undefined ? { ok: false, error } : { ok: false, error, pdfUrl }
+function failed(error: string, pdfUrl: string | undefined, errorCode?: string): DownloadOutcome {
+  return {
+    ok: false,
+    error,
+    ...(pdfUrl === undefined ? {} : { pdfUrl }),
+    ...(errorCode === undefined ? {} : { errorCode }),
+  }
 }
 
 /** Message for a call that exhausted its whole-call budget. */
@@ -310,12 +358,14 @@ async function fetchRecord(
 async function downloadPdf(input: DownloadInput): Promise<DownloadOutcome> {
   const direct = pdfUrlFrom(input.record, input.override)
   let directError: string
+  let directErrorCode: string | undefined
   let directPdfUrl: string | undefined
   if ('pdfUrl' in direct) {
     directPdfUrl = direct.pdfUrl
     const body = await fetchPdfBody(direct.pdfUrl, input)
     if (body.ok) return { ok: true, body: body.body, pdfUrl: direct.pdfUrl, method: 'direct' }
     directError = body.error
+    directErrorCode = body.errorCode
   } else {
     directError = direct.error
   }
@@ -330,7 +380,7 @@ async function downloadPdf(input: DownloadInput): Promise<DownloadOutcome> {
     const fallback = input.override?.trim()
       ? 'record-page fallback skipped for the pdfUrl override'
       : 'no record page for browser extraction'
-    return failed(`${directError}; ${fallback}`, directPdfUrl)
+    return failed(`${directError}; ${fallback}`, directPdfUrl, directErrorCode)
   }
   const extracted = await input.extractor.extract(pageUrl, PDF_LINK_EXPR, {
     timeoutMs: input.timeoutMs,
@@ -343,7 +393,7 @@ async function downloadPdf(input: DownloadInput): Promise<DownloadOutcome> {
     return failed(`${directError}; browser extraction failed: ${reason}`, directPdfUrl)
   }
   const viaBrowser = await fetchPdfBody(extracted.value, input)
-  if (!viaBrowser.ok) return failed(viaBrowser.error, extracted.value)
+  if (!viaBrowser.ok) return failed(viaBrowser.error, extracted.value, viaBrowser.errorCode)
   return { ok: true, body: viaBrowser.body, pdfUrl: extracted.value, method: 'browser' }
 }
 
@@ -382,6 +432,7 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
               path: { type: 'string' },
               pdfUrl: { type: 'string' },
               error: { type: 'string' },
+              errorCode: { type: 'string' },
               method: { type: 'string', enum: ['direct', 'browser'] },
             },
           },
@@ -434,6 +485,7 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
         timeoutMs: effectiveTimeout,
         fetchImpl: deps.fetchImpl,
         resolveHost: deps.resolveHost,
+        maxPdfBytes: deps.maxPdfBytes ?? MAX_PDF_BYTES,
         extractor,
       })
       if (!outcome.ok) {
@@ -444,6 +496,7 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
             status: 'failed' as const,
             ...(outcome.pdfUrl === undefined ? {} : { pdfUrl: outcome.pdfUrl }),
             error: outcome.error,
+            ...(outcome.errorCode === undefined ? {} : { errorCode: outcome.errorCode }),
           },
           outputDir,
         }

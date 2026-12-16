@@ -17,8 +17,8 @@ export class IndexAssetError extends Error {
    * @param message - what is wrong with the asset.
    * @param origin - the file the error came from.
    */
-  constructor(message: string, origin: string | null) {
-    super(message)
+  constructor(message: string, origin: string | null, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'IndexAssetError'
     this.origin = origin
   }

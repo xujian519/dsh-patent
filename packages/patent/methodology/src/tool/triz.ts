@@ -174,10 +174,11 @@ function renderCatalog(value: CatalogOutput): string {
 /** Render one matrix-cell lookup as Markdown. */
 function renderLookup(value: LookupOutput): string {
   const header = `Contradiction matrix: improving ${value.improving.label} (${value.improving.number}) → worsening ${value.worsening.label} (${value.worsening.number})`
+  const diagonal = value.improving.number === value.worsening.number
   if (value.recommended.length === 0) {
     // 空单元有两种：对角线（同一参数即物理矛盾）与转写本身就留空的非对角线格。
     // 只有前者是物理矛盾；把 234 个非对角线空格也说成物理矛盾会把结论引向错误方向。
-    if (value.improving.number === value.worsening.number) {
+    if (diagonal) {
       return [
         header,
         '',
@@ -197,6 +198,13 @@ function renderLookup(value: LookupOutput): string {
     '',
     ...value.recommended.map(principle => `- ${principle.number}. ${principle.name} — ${principle.description}`),
   ]
+  if (diagonal) {
+    lines.push(
+      '',
+      'Separation principles:',
+      ...value.separations.map(separation => `- ${separation.name} — ${separation.description} Signals: ${separation.signals.join('; ')}`),
+    )
+  }
   return lines.join('\n')
 }
 
@@ -260,14 +268,19 @@ export function createTrizTool(): ToolDefinition {
         throw new TrizToolError('invalid_parameter', 'triz worsening must be an integer 1-39')
       }
       const ids = lookupMatrixCell(improving, worsening)
+      const resolved = ids.map(id => principleById(id))
+      const missing = ids.filter((_id, index) => resolved[index] === undefined)
+      if (missing.length > 0) {
+        throw new TrizToolError(
+          'triz_data_invalid',
+          `triz matrix references unknown inventive principles: ${missing.join(', ')}; the shipped asset is inconsistent`,
+        )
+      }
       return Promise.resolve({
         mode: 'lookup',
         improving: parameterView(improving),
         worsening: parameterView(worsening),
-        recommended: ids.flatMap((id) => {
-          const principle = principleById(id)
-          return principle === undefined ? [] : [principleView(principle)]
-        }),
+        recommended: resolved.filter((principle): principle is TrizPrinciple => principle !== undefined).map(principleView),
         separations: improving === worsening ? allSeparations() : [],
       } as const)
     },

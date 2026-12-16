@@ -111,7 +111,22 @@ export function createPaperSearchTool(registry: ConnectorRegistry): ToolDefiniti
         properties: {
           db: { type: 'string', required: true },
           query: { type: 'string', required: true },
-          hits: { type: 'array', required: true },
+          hits: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: true,
+              properties: {
+                id: { type: 'string', required: true },
+                title: { type: 'string', required: true },
+                summary: { type: 'string' },
+                url: { type: 'string' },
+                score: { type: 'number' },
+                extra: { type: 'json' },
+              },
+            },
+          },
         },
       },
       render: (_args, value) => {
@@ -143,7 +158,14 @@ export function createPaperSearchTool(registry: ConnectorRegistry): ToolDefiniti
         })
       }
 
-      const hitsJson = hits.map(hit => toJsonValue(hit))
+      const hitsJson = hits.map(hit => ({
+        id: hit.id,
+        title: hit.title,
+        ...(hit.summary === undefined ? {} : { summary: hit.summary }),
+        ...(hit.url === undefined ? {} : { url: hit.url }),
+        ...(hit.score === undefined ? {} : { score: hit.score }),
+        ...(hit.extra === undefined ? {} : { extra: toJsonValue(hit.extra) }),
+      }))
       return { db: args.db, query, hits: hitsJson }
     },
   })

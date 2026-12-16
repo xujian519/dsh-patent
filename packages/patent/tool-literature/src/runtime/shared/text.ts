@@ -96,15 +96,6 @@ export function nonEmpty(value: string): string | undefined {
 
 
 /**
- * Pass through a source API record verbatim as an opaque `extra` payload.
- * @param value - the source API record.
- * @returns the record as an opaque object.
- */
-export function raw(value: unknown): Record<string, unknown> {
-  return value as Record<string, unknown>
-}
-
-/**
  * Rebuild plain-text abstract from OpenAlex's `abstract_inverted_index` (word → positions).
  *
  * Positions are sparse offsets, not a dense token array: gaps collapse and a

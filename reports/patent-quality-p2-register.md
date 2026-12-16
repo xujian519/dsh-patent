@@ -77,37 +77,37 @@
 
 | ID | 文件:行 | 主题 | 症状 | 状态 |
 |---|---|---|---|---|
-| CAL-S1-001 | `patent-index-asset/src/fields.ts:29` | 错误处理 | `error as Error` 断言且丢失原始错误链 | open |
-| CAL-S2-001 | `methodology/src/data.ts:26-42` | 状态/契约 | 模块级缓存返回可变实例，消费者可污染全进程 | open |
-| CAL-S2-002 | `methodology/src/data.ts:29,198-210` | 错误处理 | `JSON.parse as T` 完全信任磁盘；校验器未从入口导出 | open |
-| CAL-S2-003 | `methodology/src/data.ts:44-56` | 契约 | 非法参数返回 `[]`，与"矩阵空格"同值且未文档化 | open |
-| CAL-S2-008 | `methodology/src/tool/triz.ts:175-192` | 正确性(潜在) | 对角格有条目时 separations 被渲染隐藏 | open |
-| CAL-S2-009 | `methodology/src/tool/triz.ts:267-270` | 静默降级 | 解析不到的原理编号被丢弃，误报为矩阵缺口 | open |
-| CAL-S2-010 | `methodology/src/tool/triz.ts:228-237` | 输入契约 | schema 缺 `minimum`/`maximum`，只靠运行时校验 | open |
-| CAL-S2-013 | `methodology/src/prompt.ts:7-12` | 重复/成本 | 提示区段与工具描述重复且默认常驻 | open |
-| CAL-S2-014 | `methodology/tsconfig.json:10-23` | 构建 | 缺 `util/error` 的 project reference | open |
-| CAL-S2-015 | `methodology/package.json:43-52` | 依赖 | 测试 import 的 `session-projection`、`tool-registry-native` 未声明 | open |
-| CAL-S2-016 | `methodology/README.zh.md:89-93` | 文档 | 中文 README 多出一段，双语不对等 | open |
-| CAL-S2-018 | `methodology/assets/README.md:73` | 文档可执行性 | 计数命令引用未定义变量 `i`，运行即 ReferenceError | open |
-| CAL-S3-001 | `writing-patterns/src/pattern-store.ts:75-122` | 契约 | 重复 id 时 `all` 保留两条而 `byId` 只留一条 | open |
-| CAL-S3-002 | `writing-patterns/package.json:46-56` | 依赖 | 测试依赖 `session-projection`、`tool-registry-native` 未声明 | open |
-| CAL-S3-003 | `writing-patterns/src/prompt.ts:14-17` | 提示契约 | 空索引时仍称"The `<pattern_index>` block below" | open |
-| CAL-S3-004 | `writing-patterns/src/tool/query-writing-patterns.ts:147,175-186` | 信息完整性 | 截断后不报命中总数，模型不知还有多少条 | open |
-| CAL-S4-001 | `patent-fees/src/compute.ts:7` | 文档 | 模块注释称所有金额未转录，实际 18/20 有金额 | open |
-| CAL-S4-003 | `patent-fees/src/tool/patent-fees.ts:129,138-149` | 重复/权威 | 枚举在 Schema 与常量表两处，无测试对齐 | open |
-| CAL-S4-004 | `patent-fees/src/tool/patent-fees.ts:105` | 契约漂移 | 工具描述硬编码可配置索引的内容事实 | open |
-| CAL-S4-005 | `patent-fees/src/compute.ts:243, src/money.ts:45` | 金额边界 | 乘积与求和无安全整数检查 | open |
-| CAL-S4-007 | `patent-fees/assets/fees/cn-fees.yaml` | 功能缺口 | `grant-registration` 无条目，授权环节永远无合计 | open |
-| CAL-S5-002 | `tool-literature/src/network-fetch.ts:74-83,109-112` | 超时/生命周期 | 超时不覆盖 body 读取，可永久挂起 | open |
-| CAL-S5-004 | `tool-literature/src/tool/paper-download.ts:131` | 边界 | 响应体无上限，可 OOM | open |
-| CAL-S5-005 | `tool-literature/src/runtime/connectors/semantic-scholar.ts:85-92` | 安全/URL | id 未编码即拼入路径，其他连接器都编码 | open |
-| CAL-S5-006 | `tool-literature/src/runtime/connectors/semantic-scholar.ts:88` | 性能 | 每次请求都拉全部 references/citations 标题 | open |
-| CAL-S5-007 | `tool-literature/src/tool/paper-download.ts:117-145` | 重复/错误处理 | PDF 取回与三检两处实现，论文侧无重试与结构化错误 | open |
-| CAL-S5-008 | `tool-literature/src/network-fetch.ts:1-271` | 职责边界 | 通用网络层住在文献包，专利工具反向依赖 | open |
-| CAL-S5-009 | `tool-literature/tsconfig.json:6-8` | 类型安全 | 关闭三项严格选项（专利域唯一） | open |
-| CAL-S5-010 | `tool-literature/src/tool/paper-search.ts:107-121` | 契约完整性 | 强契约下数组无 `items`，校验形同虚设 | open |
-| CAL-S5-011 | `tool-literature/tests/paper-download.spec.ts:26 等` | 类型安全 | 多处 `as unknown as typeof fetch`，违反仓库规则 | open |
-| CAL-S5-012 | `tool-literature/src/runtime/connectors/*.ts` | 边界/存储 | `extra` 携带整条原始记录并进入持久化日志 | open |
+| CAL-S1-001 | `patent-index-asset/src/fields.ts:29` | 错误处理 | `error as Error` 断言且丢失原始错误链 | fixed（W4-8a：parseYamlMapping 不再强转并挂载原始 cause） |
+| CAL-S2-001 | `methodology/src/data.ts:26-42` | 状态/契约 | 模块级缓存返回可变实例，消费者可污染全进程 | fixed（W4-8a：资产深度冻结，调用方无法污染缓存） |
+| CAL-S2-002 | `methodology/src/data.ts:29,198-210` | 错误处理 | `JSON.parse as T` 完全信任磁盘；校验器未从入口导出 | fixed（W4-8a：加载即校验并导出 validateTrizAssets） |
+| CAL-S2-003 | `methodology/src/data.ts:44-56` | 契约 | 非法参数返回 `[]`，与"矩阵空格"同值且未文档化 | fixed（W4-8a：非法参数抛 TrizDataError，不再与空格同值） |
+| CAL-S2-008 | `methodology/src/tool/triz.ts:175-192` | 正确性(潜在) | 对角格有条目时 separations 被渲染隐藏 | fixed（W4-8a：对角格同时保留推荐原理与分离原理） |
+| CAL-S2-009 | `methodology/src/tool/triz.ts:267-270` | 静默降级 | 解析不到的原理编号被丢弃，误报为矩阵缺口 | fixed（W4-8a：未知原理编号抛 triz_data_invalid） |
+| CAL-S2-010 | `methodology/src/tool/triz.ts:228-237` | 输入契约 | schema 缺 `minimum`/`maximum`，只靠运行时校验 | deferred（W4-8a：工具 schema DSL 尚不支持 minimum/maximum；运行时边界校验保留） |
+| CAL-S2-013 | `methodology/src/prompt.ts:7-12` | 重复/成本 | 提示区段与工具描述重复且默认常驻 | fixed（W4-8a：提示压缩为一行，移除与工具描述重复） |
+| CAL-S2-014 | `methodology/tsconfig.json:10-23` | 构建 | 缺 `util/error` 的 project reference | fixed（W4-8a：methodology tsconfig 补 util/error reference） |
+| CAL-S2-015 | `methodology/package.json:43-52` | 依赖 | 测试 import 的 `session-projection`、`tool-registry-native` 未声明 | fixed（W4-8a：补 session-projection、tool-registry-native 测试依赖） |
+| CAL-S2-016 | `methodology/README.zh.md:89-93` | 文档 | 中文 README 多出一段，双语不对等 | fixed（W4-8a：删除中文 README 多出段落） |
+| CAL-S2-018 | `methodology/assets/README.md:73` | 文档可执行性 | 计数命令引用未定义变量 `i`，运行即 ReferenceError | fixed（W4-8a：修正 assets/README 计数命令未定义 i） |
+| CAL-S3-001 | `writing-patterns/src/pattern-store.ts:75-122` | 契约 | 重复 id 时 `all` 保留两条而 `byId` 只留一条 | fixed（W4-8a：PatternStore 构造器拒绝重复 id） |
+| CAL-S3-002 | `writing-patterns/package.json:46-56` | 依赖 | 测试依赖 `session-projection`、`tool-registry-native` 未声明 | fixed（W4-8a：补 session-projection、tool-registry-native 测试依赖） |
+| CAL-S3-003 | `writing-patterns/src/prompt.ts:14-17` | 提示契约 | 空索引时仍称"The `<pattern_index>` block below" | fixed（W4-8a：空索引使用独立提示文本） |
+| CAL-S3-004 | `writing-patterns/src/tool/query-writing-patterns.ts:147,175-186` | 信息完整性 | 截断后不报命中总数，模型不知还有多少条 | fixed（W4-8a：输出 totalMatches 并在截断时报告总命中数） |
+| CAL-S4-001 | `patent-fees/src/compute.ts:7` | 文档 | 模块注释称所有金额未转录，实际 18/20 有金额 | fixed（W4-8a：更新模块注释与现行索引一致） |
+| CAL-S4-003 | `patent-fees/src/tool/patent-fees.ts:129,138-149` | 重复/权威 | 枚举在 Schema 与常量表两处，无测试对齐 | fixed（W4-8a：schema enum 改用常量并补对齐测试） |
+| CAL-S4-004 | `patent-fees/src/tool/patent-fees.ts:105` | 契约漂移 | 工具描述硬编码可配置索引的内容事实 | fixed（W4-8a：工具描述移除硬编码索引事实） |
+| CAL-S4-005 | `patent-fees/src/compute.ts:243, src/money.ts:45` | 金额边界 | 乘积与求和无安全整数检查 | fixed（W4-8a：金额乘加做安全整数检查并抛 FeeArithmeticError） |
+| CAL-S4-007 | `patent-fees/assets/fees/cn-fees.yaml` | 功能缺口 | `grant-registration` 无条目，授权环节永远无合计 | wontfix（W4-8a：索引无独立授权登记收费条目；授权当年年费需授权年度，README 已声明扣合计） |
+| CAL-S5-002 | `tool-literature/src/network-fetch.ts:74-83,109-112` | 超时/生命周期 | 超时不覆盖 body 读取，可永久挂起 | fixed（W4-8a：networkFetch 超时覆盖响应体读取） |
+| CAL-S5-004 | `tool-literature/src/tool/paper-download.ts:131` | 边界 | 响应体无上限，可 OOM | fixed（W4-8a：paper-download 响应体流式读取并设字节上限） |
+| CAL-S5-005 | `tool-literature/src/runtime/connectors/semantic-scholar.ts:85-92` | 安全/URL | id 未编码即拼入路径，其他连接器都编码 | fixed（W4-8a：Semantic Scholar id 整段编码，移除费用过高的 references/citations 字段） |
+| CAL-S5-006 | `tool-literature/src/runtime/connectors/semantic-scholar.ts:88` | 性能 | 每次请求都拉全部 references/citations 标题 | fixed（W4-8a：fetch 只请求基础字段，不再拉 references/citations） |
+| CAL-S5-007 | `tool-literature/src/tool/paper-download.ts:117-145` | 重复/错误处理 | PDF 取回与三检两处实现，论文侧无重试与结构化错误 | fixed（W4-8a：paper-download 复用 networkFetch 重试并带结构化 errorCode） |
+| CAL-S5-008 | `tool-literature/src/network-fetch.ts:1-271` | 职责边界 | 通用网络层住在文献包，专利工具反向依赖 | fixed（XP-002 已将 networkFetch 迁至 patent-core） |
+| CAL-S5-009 | `tool-literature/tsconfig.json:6-8` | 类型安全 | 关闭三项严格选项（专利域唯一） | fixed（W4-8a：移除三项放宽，恢复继承严格配置） |
+| CAL-S5-010 | `tool-literature/src/tool/paper-search.ts:107-121` | 契约完整性 | 强契约下数组无 `items`，校验形同虚设 | fixed（W4-8a：paper_search hits 数组声明 items schema） |
+| CAL-S5-011 | `tool-literature/tests/paper-download.spec.ts:26 等` | 类型安全 | 多处 `as unknown as typeof fetch`，违反仓库规则 | fixed（W4-8a：测试改用真实 Response，移除 as unknown as typeof fetch） |
+| CAL-S5-012 | `tool-literature/src/runtime/connectors/*.ts` | 边界/存储 | `extra` 携带整条原始记录并进入持久化日志 | fixed（W4-8a：连接器 extra 改为白名单字段，不再写入整条原始记录） |
 
 ### 4.2 patent-core（W2 源码轮，54 条）
 
@@ -257,13 +257,13 @@
 | S4-09 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：`applyDecision` 在进入 executing/封顶时清零轮次；plantask 双 owner 回源为服务内存挂起态与无状态 `patent_plan_task` 的分工；见 `reports/patent-quality-w4-3a-recheck.md`） |
 | S4-10 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：`FlexibleStage`/工具 schema/`toManifest`/`fromJSON` 透传 `consumes`；见 `reports/patent-quality-w4-3a-recheck.md`） |
 | S4-11 | patent-workflow | `workflow.ts:98,302,400-406、index.ts:289-320、flexible-plan.ts:352-372、worker-contract.ts:341-349` | recap 审批门由 executor 代填且不可区分；`revisions.after` 跨阶段串味；轮次计数不清零 + plantask 双 owner；`flexible_plan` 生成的 manifest 不带 `consumes`；`allowedTools` 注释与运行时相反 | fixed（W4-3a：注释改为实际 `workerToolList`→`memberToolAllowList` 工具面授予；见 `reports/patent-quality-w4-3a-recheck.md`） |
-| S9-03 | preset/技能 | `skills/patent/patent-quality-gate/SKILL.md:16` | 即使补 `completed`，也不证明 `spec_check`/`enablement_report`/`claim_breadth` 通过（它们只写 state 键、不置 degraded） | 待裁决 |
+| S9-03 | preset/技能 | `skills/patent/patent-quality-gate/SKILL.md:16` | 即使补 `completed`，也不证明 `spec_check`/`enablement_report`/`claim_breadth` 通过（它们只写 state 键、不置 degraded） | fixed（W4-7：技能明确 completed 不等于实体阶段通过） |
 | S9-04 | preset/技能 | `patent-quality-gate/SKILL.md:19` | 「不传 `min_font_mm` 则不判字高」与本部署 `figureMinFontMm: 4.23` 兜底相反 | fixed |
 | S9-05 | preset/技能 | `patent-document-polish/SKILL.md:50` | 附图索引被写成按案件隔离，实为工作区根一份且检索不按案件过滤（跨案取证风险） | fixed（2026-12-14：索引留在工作区根，条目记录所属案卷目录；`search_patent_figure` 只返回当前案卷条目，案卷外调用拒绝，旧条目与其他案卷条目排除并提示；技能与 README 已改为该口径） |
 | S9-06 | preset/技能 | `三个期限技能` | `patent_deadlines`/`patent_fees` 的 `patentType` 是连字符，同提示词其他工具用下划线，技能不写枚举值 | fixed |
 | S9-07 | preset/技能 | `presets/patent.zh.md:77` | 中文指南「15 个预设内技能」与 16 不符，且计数守卫正则漏掉该写法 | fixed |
 | S9-08 | preset/技能 | `patent-fact-check/SKILL.md:21；persona` | `law_verify` 是 6 种判定，技能与 persona 都写「五种」 | fixed |
-| S9-09 | preset/技能 | `presets/patent.patch.yml` | 技能反复引用的 6 个配置键（`approveStageGates`、字号两键、`qualityGate`、`coverageThreshold`、`structureFigureEnabled`）零测试断言 | 登记 |
+| S9-09 | preset/技能 | `presets/patent.patch.yml` | 技能反复引用的 6 个配置键（`approveStageGates`、字号两键、`qualityGate`、`coverageThreshold`、`structureFigureEnabled`）零测试断言 | fixed（W4-7：preset spec 断言六个配置键） |
 | S9-10 | preset/技能 | `apps/web/tests/patent-teams-panel.e2e.ts` | CI 的 web 作业只跑 `test:web:built snapshot`（文件名过滤），该 e2e 永不在 CI 执行 | 登记（见 2.2） |
 | S5-03 | patent-workflow | `workflow-retry.spec.ts:610-688` | 回退耗尽（`outcome: exhausted`）被钉成 `completed=true` + `degradedSteps=[]`，下游会把 completed 读成「无未闭合缺口」 | fixed（W4-3a：树上既有修复有意保持 completed 并记 `revisions[].outcome='exhausted'` 与输出前缀；本次 README 双语补契约说明，明确未闭合缺口查 revisions；见 `reports/patent-quality-w4-3a-recheck.md`） |
 | S5-04 | patent-workflow | `workflow.spec.ts:53-61` | recap 由 executor 填门 → `completed=true` 被钉住，测试不区分「已审批」与「已收口」 | fixed（W4-3a：回源确认，recap 已删除，测试现断言无 handler 的 approval-gate 拒绝） |
@@ -284,12 +284,12 @@
 | S8-10 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：`tool-contract.spec.ts` 覆盖全部 12 工具真实运行；见 `reports/patent-quality-w4-3b-recheck.md`） |
 | S8-11 | patent-teams | `member-runtime.ts:247-275、state.ts:294-303、status-view.ts:61-197、scheduler.ts:397、events 发射点、tools.ts:433-560` | 提交后失败语义无用例；一队长多队歧义不可收口；`status` 读即 ack 被钉但未入文档、派发副作用零断言；`untrackMember` 无用例；9 类事件 7 类零断言；`tool-contract` 只覆盖 6/12 工具且无非法参数用例 | fixed（W4-3b：`tool-contract.spec.ts` 参数化 12 工具非法参数拒绝用例；见 `reports/patent-quality-w4-3b-recheck.md`） |
 | S11-02 | 持久化记录 | `docs/persistence-schema.json:831 等 4 文件` | 生成物因 alpha.4 合并后未重生成而 stale（实测仅 1 行源码行号差异，patent 根 digest 零变化） | fixed |
-| S10-006 | docs/快照 | `同文 :10；docs/patent-workbench-plan.md:85；docs/patent-workbench-tasks.md:184` | 传播 `fetch: false`、13 技能、9 模板三项过期事实 | 设计稿 `:10` 已随本轮修正（`fetch` 2026-10-12 反转、16 技能、13 模板）；另两份文档登记 |
-| S10-003 | docs/快照 | `snapshots/session/patent-{infringement,invalidation,reexamination}/snapshot.yml` | 3 组 recap 快照输入只给 manifest 阶段子集（6/8、9/14、9/14），把 `完成状态: incomplete` 与降级阶段钉成期望；prompt 还要求审批门写「已人工确认」，与「recap 不执行阶段」相反 | 登记（需 key 重录） |
+| S10-006 | docs/快照 | `同文 :10；docs/patent-workbench-plan.md:85；docs/patent-workbench-tasks.md:184` | 传播 `fetch: false`、13 技能、9 模板三项过期事实 | fixed（W4-7：两份工作台文档更新 fetch/技能/模板事实） |
+| S10-003 | docs/快照 | `snapshots/session/patent-{infringement,invalidation,reexamination}/snapshot.yml` | 3 组 recap 快照输入只给 manifest 阶段子集（6/8、9/14、9/14），把 `完成状态: incomplete` 与降级阶段钉成期望；prompt 还要求审批门写「已人工确认」，与「recap 不执行阶段」相反 | fixed（W4-7 回源：v4 已按取消 recap 后重录，不再钉旧提示） |
 | S10-004 | docs/快照 | `snapshots/session/patent-*-chain/snapshot.yml` | 3 组 chain 钉的是 `approveStageGates` 关闭时的审批契约（教模型传 `approveStageIds`），而 shipped preset 直接拒绝该参数；第二次运行实为整链重跑 | 登记 |
-| S10-005 | docs/快照 | `snapshots/session/patent-writing-patterns/cordis.yml` | 快照组合未带 `sectionCategories`，pin 下 8 类 24 条，而 preset 只注入 5 类 | 登记 |
-| S10-007 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | 登记 |
-| S10-008 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | 登记 |
+| S10-005 | docs/快照 | `snapshots/session/patent-writing-patterns/cordis.yml` | 快照组合未带 `sectionCategories`，pin 下 8 类 24 条，而 preset 只注入 5 类 | fixed（W4-7：snapshot 组合补齐 sectionCategories 并刷新 system prompt） |
+| S10-007 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | fixed（W4-7：设计稿知识基线改为随包 patent-law 索引） |
+| S10-008 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | fixed（W4-7：ADR-002 记录装配器条款已被取代并更新遗留风险） |
 | S6-01 | patent-workflow | `tests/workflow/executor.spec.ts:251-256` | 空输出/缺 handler 路径把 `retries` 记成「尝试数」（maxRetries=2 时报 3）并钉死；成功路径同一字段表示「重试数」。**W7 必须先由 S4 定语义再改测试**，否则修一处红一处 | fixed（W4-3a：回源确认，executor 已统一为已重试次数，maxRetries=2 耗尽返回 2 且测试断言） |
 | S6-03 | patent-workflow | `tests/artifacts-store.spec.ts:267-299` | 索引损坏只测读侧；损坏后下一次 `putArtifact` 会把索引整体覆盖为 1 条，旧条目永久消失且无告警 | fixed（W4-3a：`putArtifact` 遇损坏/畸形索引抛 `index-unreadable` 且保留旧索引字节；见 `reports/patent-quality-w4-3a-recheck.md`） |
 | S6-04 | patent-workflow | `src/worker-contract.ts:6,21-31` | 模块头声称输入契约被校验，实际 `contentSchema`/`qualityGate`/`optional` 零读取零测试 | fixed（W4-3a：删除零读取字段并修正模块头与 JSDoc；Agent Note 双语同步） |
@@ -353,7 +353,7 @@
 | G-W5R2-U7 | patent-tools | 测试质量 · 法律/数据/知识 | 5 | dispose 8/11 atom、law-search 塌缩、level 只断回显、domain-check 忽略 manual 被固化、court+case/total 零断言 | W5 R2 |
 | G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 已按门禁 fail-open 判据归级（源表未逐条分级）：`S2-03`、`S2-06`、`S2-17` 已于 W4-2 修复（`corrections` 下限、规则语料下限、`--write` 先校验后盖章，见 `reports/patent-quality-w4-2-recheck.md`）；其余 `S2-11/13/14/15/16/18` 保留 P3；状态 fixed（W4-2） | W6 |
 | G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 回填自 S8-12…18：`src/service.ts:322` 的 `claimTask` 是公共方法，captain 可经 service 把 pending 写成 claimed，绕过工具层审批；`tests/service-coverage-members.spec.ts:27` 把该路径钉为契约；状态 fixed（W4-3b：回源确认 captain 代认领为工具公开能力，服务审批路径在 S7-16 已收口；见 `reports/patent-quality-w4-3b-recheck.md`） | W6 |
-| G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 回填自 S11-05…10「验证证据未覆盖写入方」：`docs/persistence-changes/2026-10-22-patent-workflow-revisions.md` 的 Verification 只列读取方（`workflow-retry`、`flexible-plan`），未覆盖 `revision-log` 写入方 | W6 |
+| G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 回填自 S11-05…10「验证证据未覆盖写入方」：`docs/persistence-changes/2026-10-22-patent-workflow-revisions.md` 的 Verification 只列读取方（`workflow-retry`、`flexible-plan`），未覆盖 `revision-log` 写入方 | fixed（W4-7：持久化记录 Verification 补齐 revision-log 写入方） |
 
 ## 6. 第 24 批起的排期建议
 
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 267 |
-| 仍 open（估算） | 213 |
+| 已修/已闭合 | 304 |
+| 仍 open（估算） | 176 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -409,3 +409,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-15 W4-5b 回源口径：W3 `S3-003`..`S3-012` 10 条与 `G-W3R2-T1/T4/T5` 13 条（7+4+2）共 23 条全部闭合（`S3-004`、`T1-1`、`T1-2`、`T1-3`、`T1-6` 与 `T4-3` rule-pack 共 6 子项为当前树既有修复回源确认，其余 17 条本次修复/补测试），§8 在 W4-5a 后 212/268 基础上扣减 23 条（235/245），明细见 `reports/patent-quality-w4-5b-recheck.md`。
 > 2026-12-15 W4-6a 回源口径：`S4-007`..`S4-017` 11 条与 `G-W3R2-T3/T6` 7 条（2+5）共 18 条全部闭合（`S4-007` 的解压上限部分与 `S4-014` 为当前树既有修复回源确认；`G-W3R2-T6` 的 cnipr-live 与 patsnap-live 保持 opt-in 并在 `docs/testing` 声明理由），§8 在 W4-5b 后 235/245 基础上扣减 18 条（253/227），明细见 `reports/patent-quality-w4-6a-recheck.md`。
 > 2026-12-15 W4-6b 回源口径：`KN-01`..`KN-08`、`KN-10`、`KN-11`、`KN-12`、`KN-15` 12 条与 `G-W3R2-T7` 2 子项共 14 条全部闭合（均为本次修复源码与测试），§8 在 W4-6a 后 253/227 基础上扣减 14 条（267/213），明细见 `reports/patent-quality-w4-6b-recheck.md`。
+
+> 2026-12-16 W4-8a 回源口径：W1 小包 31 条中 28 条本次修复、1 条既有修复（CAL-S5-008）、1 条 deferred（CAL-S2-010 受 schema DSL 限制）、1 条 wontfix（CAL-S4-007 已文档化限制），共扣减 29 条（267→296/184，按 W4-7 前口径）。
+
+> 2026-12-16 W4-7 回源口径：技能/文档/快照配置/持久化 8 条闭合（S9-03、S9-09、S10-003、S10-005/006/007/008、G-W6-GAP-S11），§8 在 296/184 基础上再扣减 8 条，最终 304/176；S9-10、S10-004、S12-05/07/08/11 仍需 CI/快照重录跟进。

@@ -2,7 +2,9 @@
 
 English | [中文](ADR-002-filing-artifact-contract.zh.md)
 
-Status: Accepted. Date: 2026-11-24.
+Status: Accepted. Date: 2026-11-24. Updated: 2026-12-15.
+
+> **Implementation update (2026-12-15)**: The deterministic assembler clause is superseded. The public assembly surface (`assembleDisclosureSpecDraft`, `DisclosureAssemblyError`, the workflow wrapper, and its tests) was removed on 2026-12-12 because the terminal-state required keys had no producer and the workflow still carried text keys internally; disclosure-chain outputs remain text drafts validated by their stages and `validateSpecDraft`. The write-root decision and the `SpecDraft` validation requirement below remain active, and the default-root migration is implemented with the explicit override rules.
 
 ## Summary
 
@@ -27,20 +29,16 @@ HTML and PDF live in `packages/patent/patent-document/`. DOCX lives in `packages
 
 ## Consequences
 
-This batch covers the assembler and `validateSpecDraft`, changing the default write root to the matter directory, using old paths only when they are passed explicitly, tests for the acceptance criteria below, and landing this Accepted record. The assembler, the default root, and the tests are later tickets.
+This batch covers the write-root decision and `validateSpecDraft` requirements; the deterministic assembler clause was superseded by the 2026-12-15 implementation update. The remaining acceptance criteria are:
 
-Acceptance criteria for later tickets:
-
-1. Calling the assembler with a disclosure-chain success terminal-state fixture must yield a result that passes `validateSpecDraft`. Changing a required field, or dropping a key text key, must fail and name the gap. The call must not emit silently.
-2. When a matter directory is resolved and no output directory is passed, artifacts must be written inside that matter directory, not under `<cwd>/.dsh/documents` and not under `<cwd>/data/cases/<案号>/outputs`.
-3. Explicitly passing an old path may still write to that old location.
-4. If the matter directory cannot be resolved and there is no override, the write must fail. It must not fall back to the old defaults.
-5. The same `SpecDraft` through the HTML channel and the DOCX channel must not diverge on claim item numbers, figure numbers, or table titles.
+1. When a matter directory is resolved and no output directory is passed, artifacts must be written inside that matter directory, not under `<cwd>/.dsh/documents` and not under `<cwd>/data/cases/<案号>/outputs`.
+2. Explicitly passing an old path may still write to that old location.
+3. If the matter directory cannot be resolved and there is no override, the write must fail. It must not fall back to the old defaults.
+4. The same `SpecDraft` through the HTML channel and the DOCX channel must not diverge on claim item numbers, figure numbers, or table titles.
 
 The following are forbidden:
 
 - Making `data/cases` or `.dsh/documents` an implicit default again.
-- Using a model rewrite instead of the assembler.
 - Writing matter file bodies to the cloud or into `knowledge.db`.
 - Creating a parallel `data/cases` or `.dsh/documents` tree beside the matter directory.
 - Putting an out-of-scope item into this batch.
@@ -59,5 +57,5 @@ The following stay open. This record does not expand the product to close them.
 
 - Whether the workbench session working directory already equals the matter directory when a matter is opened has not been read through in the workbench.
 - Subdirectory names follow the existing layout skill. This record adds no directory name.
-- Which terminal-state fields are needed to pass `validateSpecDraft` has not been shown with a fixture. That proof is T2.
-- Scripts and tests that depend on the old default paths must switch to an explicit override or to the matter directory. That switch is T3.
+- The deterministic assembler was removed rather than wired; a future assembler decision needs a new record with a producer for the required terminal-state keys.
+- Scripts and tests that depend on the old default paths must switch to an explicit override or to the matter directory.

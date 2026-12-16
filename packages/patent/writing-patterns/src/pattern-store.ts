@@ -78,7 +78,16 @@ export class PatternStore {
    */
   constructor(patterns: readonly WritingPattern[]) {
     this.patterns = [...patterns].sort(compareIds)
-    this.byId = new Map(this.patterns.map(pattern => [pattern.id, pattern]))
+    const byId = new Map<string, WritingPattern>()
+    const duplicates = new Set<string>()
+    for (const pattern of this.patterns) {
+      if (byId.has(pattern.id)) duplicates.add(pattern.id)
+      else byId.set(pattern.id, pattern)
+    }
+    if (duplicates.size > 0) {
+      throw new PatternAssetError('PatternStore', `模式 id 重复：${[...duplicates].sort().join('、')}`)
+    }
+    this.byId = byId
     const byTag = new Map<string, WritingPattern[]>()
     for (const pattern of this.patterns) {
       for (const tag of applicableTags(pattern)) {

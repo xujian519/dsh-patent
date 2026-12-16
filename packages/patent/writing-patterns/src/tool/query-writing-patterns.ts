@@ -46,6 +46,8 @@ export type QueryWritingPatternsOutput = {
   patterns: WritingPatternView[]
   /** Patterns in the loaded corpus, so a narrow hit is distinguishable from a small library. */
   librarySize: number
+  /** Patterns matching the selection before `limit` truncated it. */
+  totalMatches: number
   /** Compiled block for `patterns`; `''` when nothing matched. */
   skills: string
 }
@@ -137,6 +139,7 @@ export function createQueryWritingPatternsTool(options: QueryWritingPatternsTool
           mode: { type: 'string', required: true, enum: ['search', 'match', 'category', 'catalog'] },
           patterns: { type: 'array', required: true, items: PATTERN_VIEW_SCHEMA },
           librarySize: { type: 'integer', required: true },
+          totalMatches: { type: 'integer', required: true },
           skills: { type: 'string', required: true },
         },
       },
@@ -146,10 +149,12 @@ export function createQueryWritingPatternsTool(options: QueryWritingPatternsTool
       const mode = selectMode(args)
       const limit = resolveLimit(args.limit, mode === 'catalog' ? options.store.size : options.matchLimit)
       const patterns = selectPatterns(options.store, mode, args, limit)
+      const totalMatches = countMatches(options.store, mode, args, patterns.length)
       return Promise.resolve({
         mode,
         patterns: patterns.map(toView),
         librarySize: options.store.size,
+        totalMatches,
         skills: compileWritingSkills(patterns),
       })
     },
@@ -172,8 +177,10 @@ export function renderQueryWritingPatterns(
     return `写作模式库：没有匹配的模式（库中共 ${String(value.librarySize)} 个）。`
       + '改用其他关键词或类目，或省略全部参数以列举库中的模式。'
   }
+  const returned = value.patterns.length
+  const truncation = value.totalMatches > returned ? `；共匹配 ${String(value.totalMatches)} 个` : ''
   const lines = [
-    `写作模式库：返回 ${String(value.patterns.length)} 个模式（库中共 ${String(value.librarySize)} 个，${label}）。`,
+    `写作模式库：返回 ${String(returned)} 个模式（库中共 ${String(value.librarySize)} 个，${label}${truncation}）。`,
     '',
     '匹配到的模式：',
     ...value.patterns.map(pattern =>
@@ -235,6 +242,34 @@ function selectPatterns(
     default:
       return unreachableMode(mode)
     /* v8 ignore stop */
+  }
+}
+
+/** Number of patterns matching the selection before the result cap. */
+function countMatches(
+  store: PatternStore,
+  mode: QueryWritingPatternsMode,
+  args: QueryWritingPatternsInput,
+  returned: number,
+): number {
+  switch (mode) {
+    case 'search':
+      /* v8 ignore next -- selectMode chooses search only for a non-blank query */
+      return store.search(args.query ?? '', {
+        ...(args.category !== undefined ? { category: args.category } : {}),
+        limit: store.size,
+      }).length
+    case 'match':
+      return store.match({
+        ...(args.category !== undefined ? { caseType: args.category } : {}),
+        /* v8 ignore next -- selectMode chooses match only when a non-blank feature is present */
+        features: (args.features ?? []).filter(feature => feature.trim() !== ''),
+        limit: store.size,
+      }).length
+    case 'category':
+      return returned
+    case 'catalog':
+      return returned
   }
 }
 

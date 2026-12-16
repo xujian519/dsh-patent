@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { renderWritingSkillsSection, WRITING_PATTERNS_PROMPT_TEXT } from '../src/prompt.ts'
+import { renderWritingSkillsSection, WRITING_PATTERNS_EMPTY_PROMPT_TEXT, WRITING_PATTERNS_PROMPT_TEXT } from '../src/prompt.ts'
 
 describe('renderWritingSkillsSection', () => {
-  it('returns the instruction prose alone without a compiled block', () => {
-    expect(renderWritingSkillsSection('')).toBe(WRITING_PATTERNS_PROMPT_TEXT)
+  it('returns the empty-index prose without referring to a missing block', () => {
+    expect(renderWritingSkillsSection('')).toBe(WRITING_PATTERNS_EMPTY_PROMPT_TEXT)
+    expect(renderWritingSkillsSection('')).not.toContain('block below')
   })
 
   it('fences a block without backticks with three backticks', () => {

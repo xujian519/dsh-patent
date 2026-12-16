@@ -81,6 +81,70 @@ describe('networkFetch', () => {
     })).rejects.toMatchObject({ name: 'NetworkFetchError', code: 'network_timeout' })
   })
 
+  it('returns a response with no body and cleans up immediately', async () => {
+    const fetchImpl: typeof fetch = async () => new Response(null, { status: 204 })
+    const response = await networkFetch('https://no-body.test/a', {}, { timeoutMs: 30, fetchImpl })
+    expect(response.status).toBe(204)
+    expect(response.body).toBeNull()
+  })
+
+  it('ignores a source stream cancel failure while releasing the wrapper', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode('chunk'))
+      },
+      cancel() {
+        throw new Error('cancel failed')
+      },
+    })
+    const fetchImpl: typeof fetch = async () => new Response(stream, { status: 200 })
+    const response = await networkFetch('https://body-cancel-fail.test/a', {}, { timeoutMs: 1000, fetchImpl })
+    await expect(response.body?.cancel()).resolves.toBeUndefined()
+  })
+
+  it('cancels the wrapped response stream and releases the request cleanup', async () => {
+    let cancelled = false
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode('chunk'))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const fetchImpl: typeof fetch = async () => new Response(stream, { status: 200 })
+    const response = await networkFetch('https://body-cancel.test/a', {}, { timeoutMs: 1000, fetchImpl })
+    await response.body?.cancel()
+    expect(cancelled).toBe(true)
+  })
+
+  it('keeps the timeout active while the response body is being read', async () => {
+    let aborted = false
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const signal = init?.signal
+      signal?.addEventListener('abort', () => {
+        aborted = true
+      }, { once: true })
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('partial'))
+        },
+        pull(controller) {
+          return new Promise<void>((_resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+            }, { once: true })
+            void controller
+          })
+        },
+      })
+      return new Response(stream, { status: 200 })
+    }
+    const response = await networkFetch('https://body-timeout.test/a', {}, { timeoutMs: 30, fetchImpl })
+    await expect(response.text()).rejects.toThrow()
+    expect(aborted).toBe(true)
+  })
+
   it('retries retryable network errors with backoff then succeeds', async () => {
     let calls = 0
     const fetchImpl: typeof fetch = async () => {

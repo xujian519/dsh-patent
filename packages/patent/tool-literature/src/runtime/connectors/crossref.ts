@@ -6,7 +6,7 @@
  */
 import type { Connector, ConnectorHit } from '../../protocol/types.ts'
 import { connectorHttp, type ConnectorHttpOptions } from './connector-http.ts'
-import { clampLimit, formatAuthors, nonEmpty, raw, snippet } from '../shared/text.ts'
+import { clampLimit, formatAuthors, nonEmpty, snippet } from '../shared/text.ts'
 
 const BASE = 'https://api.crossref.org/works'
 const MAILTO = 'mailto=sati@users.noreply.github.com'
@@ -59,7 +59,6 @@ function toHit(w: Work): ConnectorHit {
     summary: snippet(w.abstract) ?? nonEmpty(meta),
     url: w.URL ?? (w.DOI ? `https://doi.org/${w.DOI}` : undefined),
     score: typeof w.score === 'number' ? w.score : undefined,
-    extra: raw(w),
   }
 }
 

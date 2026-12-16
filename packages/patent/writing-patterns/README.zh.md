@@ -85,7 +85,7 @@ Call query_writing_patterns with the case category, the case features, or search
 
 #### Token 影响
 
-每次请求承担两行指令的固定成本，加上注入类目的紧凑索引，该索引仅在压缩前重复占用上下文；`sectionCategories` 为空时只剩两行指令，`registerSection: false` 则整个 section 消失。随包语料下索引为 2,467 字符，而把原先十条模式全量编译为 17,461 字符。
+每次请求承担两行指令的固定成本，加上注入类目的紧凑索引，该索引仅在压缩前重复占用上下文；`sectionCategories` 为空时只剩一行空索引提示并指向工具，`registerSection: false` 则整个 section 消失。随包语料下索引为 2,467 字符，而把原先十条模式全量编译为 17,461 字符。
 
 #### KV Cache 影响
 

@@ -152,7 +152,7 @@ export interface SectionTally {
   figures: number
 }
 
-/** Q3a shadow 度量阈值（毫米）：摘要附图纸面字号的部署内控下限。 */
+/** 摘要附图纸面字号下限（毫米）：formal 档的部署内控下限，review 档只用于提示。 */
 export const DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM = 1.0
 
 /** 附图源件摘要：源视口/位图尺寸与可量测的文字元数据。 */
@@ -185,7 +185,7 @@ export type FigureFontSizeSource = 'figure-input-json' | 'svg-text' | 'not-measu
 /** 纸面字高来源；Q3a 不实现轮廓测量，无法量测时固定为 `not-measured`。 */
 export type FigureCharHeightSource = 'not-measured' | 'text-outline' | 'path-outline'
 
-/** 摘要附图 shadow 判定。 */
+/** 摘要附图 shadow 判定（引擎报告）；成文门禁按实际字号重新评估，不直接信任该状态。 */
 export interface FigureMetricShadow {
   /** 被判定指标。 */
   metric: 'paper_font_size_mm'
@@ -289,7 +289,7 @@ export interface FilingBuildResult {
   signingReceiptRef?: string
   /** 著录项中仍使用允许占位（待补录/____）的字段。 */
   pendingBibliographic?: PendingBibliographicField[]
-  /** Q3a 落版度量（逐图，按出现顺序）；旧引擎报告缺该字段时缺省。 */
+  /** 逐图落版度量（按出现顺序）；旧引擎报告缺该字段时缺省。 */
   figureMetrics?: FigurePlacementMetric[]
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
   pdfSha256?: string

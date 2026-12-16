@@ -79,7 +79,7 @@ function parseFigureSource(value: JsonValue, where: string): FigureSourceSummary
   }
 }
 
-/** 解析摘要附图 shadow 判定。 */
+/** 解析摘要附图 shadow 判定（引擎报告字段，成文门禁按实际字号重新评估）。 */
 function parseFigureMetricShadow(value: JsonValue, where: string): FigureMetricShadow {
   const source = asObject(value, where)
   const metric = asString(source, 'metric', where)
@@ -95,7 +95,89 @@ function parseFigureMetricShadow(value: JsonValue, where: string): FigureMetricS
   }
 }
 
-/** 解析 build.py 报告的落版度量。 */
+/** 摘要附图字号评估结果；只有不通过的状态携带可读原因。 */
+export type AbstractFigureFontEvaluation =
+  | {
+    /** 无附图，或摘要附图纸面字号达到下限。 */
+    readonly status: 'not-applicable' | 'ok'
+    /** 本次成文采用的部署阈值（毫米）。 */
+    readonly thresholdMm: number
+  }
+  | {
+    /** 摘要附图纸面字号低于下限或无法量测。 */
+    readonly status: 'below-minimum' | 'not-measured'
+    /** 本次成文采用的部署阈值（毫米）。 */
+    readonly thresholdMm: number
+    /** 面向调用方的原因，含实际值、阈值与度量来源。 */
+    readonly message: string
+  }
+
+/** 毫米数值的稳定文本：保留至四位小数并去掉尾随零。 */
+function formatMm(value: number): string {
+  return String(Math.round(value * 10000) / 10000)
+}
+
+/** 描述摘要附图源件类别与可量测线索。 */
+function describeFigureSource(metric: FigurePlacementMetric): string {
+  const kind = metric.source.kind === 'svg' ? 'SVG' : '位图'
+  const details: string[] = []
+  if (metric.source.kind === 'svg') {
+    if (metric.source.textCount !== undefined) details.push(`textCount=${String(metric.source.textCount)}`)
+    details.push(`hasGenerationMetadata=${String(metric.source.hasGenerationMetadata)}`)
+  }
+  const suffix = details.length === 0 ? '' : `（${details.join('，')}）`
+  return `${kind} ${metric.source.path}${suffix}`
+}
+
+/** 组装未量测原因，写明来源与当前阈值。 */
+function unmeasuredFontMessage(metric: FigurePlacementMetric | undefined, thresholdMm: number): string {
+  if (metric === undefined) {
+    return `成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 ${formatMm(thresholdMm)} mm（度量来源 not-measured）`
+  }
+  const font = metric.paperFontSizeMm === undefined
+    ? `fontSizeSource=${metric.fontSizeSource}`
+    : `paperFontSizeMm=${formatMm(metric.paperFontSizeMm)}，fontSizeSource=${metric.fontSizeSource}`
+  return `摘要附图纸面字号未量测（图${String(metric.figureNumber)}，${font}，源 ${describeFigureSource(metric)}），下限 ${formatMm(thresholdMm)} mm`
+}
+
+/**
+ * 按部署阈值评估摘要附图纸面字号。
+ *
+ * 只对 `section=abstract_figure` 的度量取实际字号，不信任 `shadow.status`：有附图
+ * 但缺少度量、来源为 `not-measured` 或字号低于阈值都返回未通过；等于阈值视为达标。
+ * @param metrics - 已解析的逐图落版度量；旧引擎报告未提供时为 undefined。
+ * @param hasFigures - 本次成文是否包含附图；无附图不评估。
+ * @param thresholdMm - 纸面字号下限（毫米）。
+ * @returns 评估状态；未通过时附带写明实际值、阈值与度量来源的原因。
+ */
+export function evaluateAbstractFigureFont(
+  metrics: readonly FigurePlacementMetric[] | undefined,
+  hasFigures: boolean,
+  thresholdMm: number,
+): AbstractFigureFontEvaluation {
+  if (!hasFigures) return { status: 'not-applicable', thresholdMm }
+  const metric = metrics?.find(entry => entry.section === 'abstract_figure')
+  if (metric === undefined) {
+    return { status: 'not-measured', thresholdMm, message: unmeasuredFontMessage(undefined, thresholdMm) }
+  }
+  if (metric.fontSizeSource === 'not-measured' || metric.paperFontSizeMm === undefined) {
+    return { status: 'not-measured', thresholdMm, message: unmeasuredFontMessage(metric, thresholdMm) }
+  }
+  if (metric.paperFontSizeMm < thresholdMm) {
+    return {
+      status: 'below-minimum',
+      thresholdMm,
+      message: `摘要附图纸面字号 ${formatMm(metric.paperFontSizeMm)} mm 低于下限 ${formatMm(thresholdMm)} mm（图${String(metric.figureNumber)}，度量来源 ${metric.fontSizeSource}，源 ${describeFigureSource(metric)}）`,
+    }
+  }
+  return { status: 'ok', thresholdMm }
+}
+
+/**
+ * 解析 build.py 报告的落版度量。
+ * @param value - 引擎报告中的 `figure_metrics` JSON 值。
+ * @returns 已校验的逐图落版度量。
+ */
 export function parseFigureMetrics(value: JsonValue): FigurePlacementMetric[] {
   if (!Array.isArray(value)) throw new PatentFilingError('figure_metrics 不是数组')
   return value.map((entry, index) => {

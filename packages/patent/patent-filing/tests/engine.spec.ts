@@ -338,6 +338,79 @@ describe('buildFiling', () => {
         charHeightSource: 'not-measured',
         shadow: { metric: 'paper_font_size_mm', thresholdMm: 1.25, status: 'below-minimum' },
       }])
+      expect(result.warnings).toContain(
+        '摘要附图字号（review 待确认稿）：摘要附图纸面字号 1.23 mm 低于下限 1.25 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））',
+      )
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
+  it('warns in review for an unmeasured abstract font and stays quiet for an acceptable one', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-review-font-'))
+    const figure = join(outDir, 'fig1.png')
+    writeFileSync(figure, 'png')
+    const metric = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+      section: 'abstract_figure',
+      figure_index: 0,
+      figure_number: 1,
+      width_basis: 'section-box',
+      box_mm: [40, 60],
+      placed_width_mm: 40,
+      placed_height_mm: 60,
+      placed_scale: 0.4,
+      scale_source: 'raster-dpi',
+      source: {
+        kind: 'raster',
+        path: '/in/fig1.png',
+        width_mm: 100,
+        height_mm: 150,
+        has_generation_metadata: false,
+      },
+      paper_font_size_mm: null,
+      font_size_source: 'not-measured',
+      paper_char_height_mm: null,
+      char_height_source: 'not-measured',
+      shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'not-measured' },
+      ...overrides,
+    })
+    try {
+      const unmeasured = await buildFiling(
+        {
+          content: { ...CONTENT, figures: [figure] },
+          outputName: 'review-unmeasured',
+          outputDir: outDir,
+          captionInImage: [true],
+        },
+        buildOptions(answering({ 'build.py': buildReport({ figure_metrics: [metric()] }) }).spawner),
+        outDir,
+        new AbortController().signal,
+      )
+      expect(unmeasured.verification.passed).toBe(true)
+      expect(unmeasured.warnings).toContain(
+        '摘要附图字号（review 待确认稿）：摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 /in/fig1.png），下限 1 mm',
+      )
+      const acceptable = await buildFiling(
+        {
+          content: { ...CONTENT, figures: [figure] },
+          outputName: 'review-ok',
+          outputDir: outDir,
+          captionInImage: [true],
+        },
+        buildOptions(answering({
+          'build.py': buildReport({
+            figure_metrics: [metric({
+              paper_font_size_mm: 1.3333,
+              font_size_source: 'figure-input-json',
+              shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' },
+            })],
+          }),
+        }).spawner),
+        outDir,
+        new AbortController().signal,
+      )
+      expect(acceptable.verification.passed).toBe(true)
+      expect(acceptable.warnings.some(warning => warning.includes('摘要附图字号'))).toBe(false)
     } finally {
       rmSync(outDir, { recursive: true, force: true })
     }

@@ -346,7 +346,7 @@ describe('draft_specification deeper paths', () => {
     expect(embodiments?.content).toContain('实施例1：结构细节')
   })
 
-  it('composes a ≤300-character abstract with a keyword line and no claim citation', () => {
+  it('composes a ≤300-character abstract without a keyword line or claim citation', () => {
     const abstract = composeAbstract({
       title: '一种智能门锁',
       technical_problem: '现有门锁无法远程授权',
@@ -354,11 +354,13 @@ describe('draft_specification deeper paths', () => {
       beneficial_effects: '授权响应时间缩短',
     })
     expect(Array.from(abstract).length).toBeLessThanOrEqual(300)
-    expect(abstract).toContain('关键词：智能门锁')
+    expect(abstract).not.toContain('关键词：')
+    expect(abstract).not.toMatch(/^(?:关键词|关键字)\s*[:：]/m)
     expect(abstract).not.toMatch(/权利要求\s*\d/)
     const clipped = composeAbstract({ title: '装置', technical_solution: '长'.repeat(400) })
-    expect(Array.from(clipped).length).toBeLessThanOrEqual(300)
-    expect(clipped).toContain('关键词：装置')
+    expect(Array.from(clipped).length).toBe(300)
+    expect(clipped.endsWith('。')).toBe(true)
+    expect(clipped).not.toContain('关键词：')
   })
 
   it('placeholder-flagged sections and drawing/embodiment hints', () => {

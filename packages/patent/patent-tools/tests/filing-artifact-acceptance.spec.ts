@@ -176,7 +176,7 @@ function disclosureDraft(figureFiles: readonly string[]): SpecDraft {
       '一种检测装置，其特征在于，包括壳体和传感器。',
       '根据权利要求1所述的检测装置，其特征在于，所述传感器为光学传感器。',
     ],
-    abstract: ['本发明公开了一种检测装置。关键词：检测装置'],
+    abstract: ['本发明公开了一种检测装置。'],
     figureFiles: [...figureFiles],
     abstractFigure: '2',
     sections: {

@@ -249,7 +249,7 @@ export function createReviewPatentApplicationTool(deps: ReviewPatentApplicationT
     parameters: {
       claims: { type: 'string', description: '权利要求书全文（可选，但与 specification 至少提供一项）。' },
       specification: { type: 'string', description: '说明书全文（可选，但与 claims 至少提供一项）。' },
-      abstract: { type: 'string', description: '摘要（可选）；提供时检查篇幅、关键词、附图号与宣传语。' },
+      abstract: { type: 'string', description: '摘要（可选）；提供时检查篇幅、关键词行、附图号与宣传语。' },
       title: { type: 'string', description: '发明名称（可选）；提供时检查长度与禁用词。' },
       patent_type: {
         type: 'string',

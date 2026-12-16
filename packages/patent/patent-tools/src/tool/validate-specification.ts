@@ -4,7 +4,7 @@
  *
  * Deterministic rules: five-part structure completeness and order, the heading
  * set, the invention-summary problem/solution/effect elements, invention-title
- * length, abstract length / keywords / drawing / headings,
+ * length, abstract length / keyword line / drawing / headings,
  * specification figure-reference form (parentheses, figure-number spacing,
  * paragraph numbering), vague wording, drawing-description and figure-mark
  * consistency, embodiment presence, numeric-range endpoints and midpoints,
@@ -419,7 +419,7 @@ const DESCRIPTION = [
   '- 标题集合：说明书只允许规定章节标题（正文内的「要解决的技术问题／技术方案／有益效果／实施例一」等一律不是标题）',
   '- 发明内容三要素：必须写明要解决的技术问题、技术方案与有益效果，缺一报 error',
   '- 附图引用形式：说明书记载标记不加括号（指南第二部分第二章 §2.2.6）、图号写作图1、图号连续且不重复、附图说明有图名、正文引用可解析、段落编号提示',
-  '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词、摘要附图号、摘要不得引用权利要求或使用宣传语',
+  '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要附图号、摘要不得引用权利要求或使用宣传语',
   '- 禁止性条款：说明书不得引用权利要求编号，不得使用商业宣传用语或残留内部流程标记（细则第二十条第三款）',
   '- 模糊表述（按上下文匹配「约 10%」「10% 左右」，不误伤「约束」「左右两侧」）、附图说明与图引用一致性、实施例存在性',
   '- 权利要求-说明书特征覆盖（A26.4）、数值范围端点与中间值实施例',
@@ -453,7 +453,7 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
     parameters: {
       text: { type: 'string', required: true, description: '说明书全文（markdown，含章节标题）' },
       title: { type: 'string', description: '发明名称（可选，单独校验长度）' },
-      abstract: { type: 'string', description: '摘要（可选，校验长度/关键词/附图标记括号/宣传语）' },
+      abstract: { type: 'string', description: '摘要（可选，校验长度/关键词行/附图标记括号/宣传语）' },
       claims: { type: 'string', description: '权利要求书全文（可选，用于特征覆盖比对）' },
       tech_domain: {
         type: 'string',

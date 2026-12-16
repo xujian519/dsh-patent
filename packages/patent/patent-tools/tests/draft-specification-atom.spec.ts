@@ -29,7 +29,8 @@ describe('DraftSpecificationHandler', () => {
     expect(specification).toContain('图1为整体结构示意图')
     expect(specification).toContain('实施例1：本实施例提供一种检测装置')
     expect(out.draft_specification_warnings).toEqual([])
-    expect(String(out.abstract)).toContain('关键词：检测装置')
+    expect(String(out.abstract)).toContain('检测装置')
+    expect(String(out.abstract)).not.toContain('关键词：')
     expect(Array.from(String(out.abstract)).length).toBeLessThanOrEqual(300)
   })
 

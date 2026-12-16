@@ -307,15 +307,15 @@ export function specRules(): CheckRule[] {
     },
     {
       id: 'SPEC-ABSTRACT',
-      name: '摘要关键词',
-      description: '摘要应附关键词',
+      name: '摘要撰写',
+      description: '摘要应写明发明内容概述',
       level: LevelQuality,
       severity: 'minor',
-      message: '摘要缺少关键词',
+      message: '摘要缺少发明内容概述',
       checkType: 'patent_spec',
-      requiredAspects: ['摘要', '关键词'],
+      requiredAspects: ['摘要'],
       domain: DOMAIN_SPEC,
-      fixSuggestion: "在摘要末尾添加关键词，如'关键词：…；…'",
+      fixSuggestion: '补充说明书摘要，概述发明名称、技术方案要点与主要用途，不写关键词行',
     },
   ]
 }

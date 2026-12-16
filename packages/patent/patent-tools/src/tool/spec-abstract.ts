@@ -1,5 +1,5 @@
 /**
- * Abstract checks: length, keywords, claim references, reference-mark
+ * Abstract checks: length, keyword line, claim references, reference-mark
  * parentheses, commercial advertising, and the requested abstract figure.
  *
  * The abstract figure number comes from the request form
@@ -94,17 +94,17 @@ export function checkAbstract(input: ValidateSpecificationInput, hasDrawings: bo
       severity: 'warning',
       section: '摘要',
       message: `摘要 ${chars} 字，接近 300 字上限`,
-      suggestion: '压缩至 280 字以内，为关键词行留出余量',
+      suggestion: '压缩至 280 字以内',
     })
   }
-  if (!/关键词|关键字/.test(abstract)) {
+  if (/^(?:关键词|关键字)\s*[:：]/m.test(abstract)) {
     violations.push({
-      rule: 'abstract_keywords',
+      rule: 'abstract_keyword_line',
       family: 'abstract',
-      severity: 'warning',
+      severity: 'error',
       section: '摘要',
-      message: '摘要未包含关键词',
-      suggestion: '在摘要末尾添加关键词，如“关键词：…；…”，便于检索分类',
+      message: '摘要出现关键词行，关键词行不属于摘要正文',
+      suggestion: '删除摘要中的关键词/关键字行，将技术要点写入摘要正文',
     })
   }
   const claimReference = /权利要求\s*[\d一二三四五六七八九十百]+/.exec(abstract)

@@ -100,7 +100,7 @@ export type DraftSpecificationOutput = {
   amendment_reserve: AmendmentReserveResult
 }
 
-const DESCRIPTION = '根据技术交底书或技术方案撰写符合要求的专利说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式五部分，无附图发明省略附图说明），具体实施方式按实施例标题分块并复核原文锚点，标注命中的 PFIE 特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的实施例块整块丢弃，两项都未命中时记为未命中特征，标题前的总述段不要求这些引用。给出权利要求书时，把交底原文里按「权利要求N」与「结构等同 / 步骤替换 / 数值上下界」写明的替代抄入实施例索引；定位不到的只记缺口，不补写。同时生成不超过 300 字、含关键词行的确定性摘要。当用户要求撰写说明书、写专利申请文件时使用，避免自行手写说明书文本。'
+const DESCRIPTION = '根据技术交底书或技术方案撰写符合要求的专利说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式五部分，无附图发明省略附图说明），具体实施方式按实施例标题分块并复核原文锚点，标注命中的 PFIE 特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的实施例块整块丢弃，两项都未命中时记为未命中特征，标题前的总述段不要求这些引用。给出权利要求书时，把交底原文里按「权利要求N」与「结构等同 / 步骤替换 / 数值上下界」写明的替代抄入实施例索引；定位不到的只记缺口，不补写。同时生成不超过 300 字、不含关键词行的确定性摘要。当用户要求撰写说明书、写专利申请文件时使用，避免自行手写说明书文本。'
 
 /**
  * Render the canonical draft into model-facing Markdown.
@@ -208,7 +208,7 @@ function clip(text: string, limit: number): string {
 /**
  * Compose a deterministic abstract from the same fields the draft uses.
  *
- * The abstract never cites a claim number and always ends with a keyword line;
+ * The abstract never cites a claim number and carries no keyword line;
  * bare component marks are parenthesized so the result passes `checkAbstract`,
  * and the body is clipped so the whole text stays within the 300-character limit.
  * @param input - the specification-drafting request.
@@ -221,16 +221,13 @@ export function composeAbstract(input: DraftSpecificationInput): string {
   const problem = parenthesizeMarks(input.technical_problem?.trim() ?? '')
   const solution = parenthesizeMarks(input.technical_solution?.trim() ?? '')
   const effects = parenthesizeMarks(input.beneficial_effects?.trim() ?? '')
-  const keywordSource = subject.replace(/^一种/, '').replace(/[，。；、：:,.;\s]/g, '')
-  const keywords = `关键词：${clip(keywordSource, 20)}`
   const subjectTerm = input.patent_type === 'utility_model' ? '本实用新型' : '本发明'
   const parts = [`${subjectTerm}公开了${subject}`]
   if (problem.length > 0) parts.push(`，要解决的技术问题是${problem}`)
   if (solution.length > 0) parts.push(`。技术方案：${solution}`)
   if (effects.length > 0) parts.push(`。有益效果：${effects}`)
   const body = parts.join('').replace(/[。；]+$/, '')
-  const budget = 300 - Array.from(keywords).length - 1
-  return `${clip(body, budget)}。${keywords}`
+  return `${clip(body, 299)}。`
 }
 
 function resolveDomain(hint: TechDomain | undefined, title: string, input: DraftSpecificationInput): TechDomain {
@@ -461,7 +458,7 @@ export function createDraftSpecificationTool(): ToolDefinition {
           title: { type: 'string', required: true },
           tech_domain: { type: 'string', required: true, enum: ['mechanical', 'electrical', 'chemical', 'software', 'general'] },
           patent_type: { type: 'string', required: true, enum: ['invention', 'utility_model'] },
-          abstract: { type: 'string', required: true, description: '确定性摘要（≤300 字，含关键词行，不引用权利要求编号）' },
+          abstract: { type: 'string', required: true, description: '确定性摘要（≤300 字，不含关键词行，不引用权利要求编号）' },
           sections: { type: 'array', required: true, items: SECTION_SCHEMA },
           embodiment_blocks: { type: 'array', required: true, items: EMBODIMENT_BLOCK_SCHEMA, description: '保留的实施例块及其特征/附图引用' },
           dropped_embodiment_blocks: { type: 'array', required: true, items: DROPPED_EMBODIMENT_BLOCK_SCHEMA, description: '未进入说明书的实施例块：空块、摘录未命中原文、有特征表却未命中特征、有附图标记表却未命中标记' },

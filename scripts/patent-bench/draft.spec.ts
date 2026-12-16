@@ -5,7 +5,7 @@ import { buildRepairPrompt, collectRepairIssues, extractDeliverableParts } from 
 /** A Chinese deliverable with all three invention-summary elements. */
 const DELIVERABLE = [
   '# 说明书摘要',
-  '本发明公开一种检测装置。关键词：检测。',
+  '本发明公开一种检测装置。',
   '',
   '# 权利要求书',
   '1. 一种检测装置，其特征在于，包括壳体。',
@@ -60,6 +60,12 @@ describe('collectRepairIssues', () => {
     expect(collectRepairIssues(text)).toEqual([])
   })
 
+  it('reports an abstract keyword line for repair', () => {
+    const text = DELIVERABLE.replace('本发明公开一种检测装置。', '本发明公开一种检测装置。\n关键词：检测')
+    const issues = collectRepairIssues(text)
+    expect(issues.some(issue => issue.rule === 'abstract_keyword_line')).toBe(true)
+  })
+
   it('skips an English deliverable because the P0 checks are Chinese-only', () => {
     const english = [
       '# TRAINING PANT WITH CONTROLLED-OPENING SIDE SEAM',
@@ -82,6 +88,6 @@ describe('buildRepairPrompt', () => {
     expect(prompt).toContain('antecedent-basis')
     expect(prompt).toContain('「所述盖体」缺少在先引入')
     expect(prompt).toContain('发明内容')
-    expect(prompt).toContain('关键词')
+    expect(prompt).toContain('不写关键词行')
   })
 })

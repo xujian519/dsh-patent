@@ -221,7 +221,7 @@ it('spec: 说明书缺少章节 → 阻断', () => {
   expect(sections!.level).toBe(1)
 })
 
-it('spec: 五部分齐全 + 三段式 + 实施例 + 摘要关键词 → 通过', () => {
+it('spec: 五部分齐全 + 三段式 + 实施例 + 普通摘要 → 通过', () => {
   const local = new RuleEngine()
   local.registerMany(specRules())
   const text = [
@@ -236,7 +236,7 @@ it('spec: 五部分齐全 + 三段式 + 实施例 + 摘要关键词 → 通过',
     '# 具体实施方式',
     '实施例1：驱动单元采用伺服电机，转速为1000rpm。',
     '# 摘要',
-    '本发明公开了一种分拣装置。关键词：分拣；驱动。',
+    '本发明公开了一种分拣装置。',
   ].join('\n')
   const failures = local.evaluate(text, { domain: 'patent_spec' })
   expect(failures).toEqual([])

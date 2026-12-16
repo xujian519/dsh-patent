@@ -3,6 +3,7 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 import { validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { checkAbstract } from '@deepseek-ai/dsh-patent-tools/src/tool/spec-abstract.ts'
 
 const ROOT = join(import.meta.dirname, '..')
 const CASES_DIR = join(ROOT, 'scripts/fixtures/patent-defect-corpus/cases')
@@ -90,6 +91,8 @@ describe('patent quality case-derived fixtures (Q0)', () => {
     expect(hit).toMatch(/^(?:关键词|关键字)\s*[:：]/m)
     expect(clean).not.toMatch(/^(?:关键词|关键字)\s*[:：]/m)
     expect(clean.length).toBeGreaterThan(100)
+    expect(checkAbstract({ abstract: hit }, false).find(v => v.rule === 'abstract_keyword_line')?.severity).toBe('error')
+    expect(checkAbstract({ abstract: clean }, false)).toEqual([])
   })
 
   it('provides outlined-path and text-element SVG controls', () => {

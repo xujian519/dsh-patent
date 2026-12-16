@@ -139,19 +139,32 @@ describe('validateSpecification', () => {
     expect(v?.message).toContain('281')
   })
 
+  it('accepts an abstract at the 300-character limit', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(300) })
+    const v = out.violations.find(x => x.rule === 'abstract_length')
+    expect(v?.severity).toBe('warning')
+    expect(out.violations.some(x => x.rule === 'abstract_length' && x.severity === 'error')).toBe(false)
+  })
+
   it('does not warn at 280 characters', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(280) })
     expect(out.violations.find(x => x.rule === 'abstract_length')).toBeUndefined()
   })
 
-  it('reports an abstract without keywords', () => {
+  it('does not require a keyword line in an ordinary abstract', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '一种检测装置的摘要。' })
-    const v = out.violations.find(x => x.rule === 'abstract_keywords')
-    expect(v?.severity).toBe('warning')
+    expect(out.violations.some(x => x.rule === 'abstract_keyword_line')).toBe(false)
+    expect(out.violations.some(x => x.rule === 'abstract_keywords')).toBe(false)
+  })
+
+  it('reports an abstract keyword line as an error', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '一种检测装置的摘要。\n关键词：检测' })
+    const v = out.violations.find(x => x.rule === 'abstract_keyword_line')
+    expect(v?.severity).toBe('error')
   })
 
   it('reports the abstract figure designation as not assessed when the request form omits it', () => {
-    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。关键词：检测。' })
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。' })
     expect(out.violations.find(x => x.rule === 'abstract_drawing')).toBeUndefined()
     expect(out.not_assessed.map(item => item.id)).toContain('abstract-drawing-designation')
   })
@@ -708,7 +721,7 @@ describe('abstract and claim coverage edge cases', () => {
   it('accepts a requested summary figure that exists', () => {
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       abstract_figure_number: 1,
     })
     expect(out.violations.find(x => x.rule === 'abstract_drawing_number')).toBeUndefined()
@@ -717,7 +730,7 @@ describe('abstract and claim coverage edge cases', () => {
   it('reports a requested summary figure that does not exist', () => {
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       abstract_figure_number: 9,
     })
     const v = out.violations.find(x => x.rule === 'abstract_drawing_number')
@@ -737,14 +750,14 @@ describe('abstract and claim coverage edge cases', () => {
     expect(knownFigureNumbers('## 技术领域\n本发明涉及一种装置。')).toEqual([])
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。摘要附图为图2。关键词：检测。',
+      abstract: '摘要内容。摘要附图为图2。',
       figure_analysis: figures,
     })
     expect(out.violations.filter(x => x.rule === 'abstract_drawing')).toEqual([])
   })
 
   it('keeps summary-figure readability and designation as not assessed', () => {
-    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。关键词：检测。' })
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。' })
     const ids = out.not_assessed.map(item => item.id)
     expect(ids).toContain('abstract-drawing-designation')
     expect(ids).toContain('drawing-legibility')

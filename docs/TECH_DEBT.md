@@ -358,7 +358,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 <!-- tech-debt-counters:start -->
 | 计数 | 值 |
 | --- | --- |
-| `structure.long-functions` | 242 |
+| `structure.long-functions` | 243 |
 | `structure.large-files` | 126 |
 | `structure.patent-large-files` | 20 |
 | `lint.v8-ignore` | 1524 |
@@ -418,6 +418,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx` | 1579 | 接受 | 1579 | 工作区/会话浏览区的组合根：行渲染在 `Rows.tsx`（813 行），树投影在 `tree.ts`，持久化在 `stores.ts`，目录流在 `WorkspacePicker.tsx`。`WorkspaceBrowser`（671 行）与 `SessionTree`（375 行）共享同一组 store 选择器、会话状态与搜索请求；拆成兄弟文件要把三十余个选择器与回调逐层传递 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-17 上游 v0.3.0-rc.3 同步计入结构债**:上游在 `packages/computer-use/cua/src/application-access.ts` 新增首用提示 `confirmFirstUse`，`select` 内部回调增至 151 行后越过阈值；`structure.long-functions` 242 → **243**，其余计数不变。
 
 - **2026-12-16 Q3a 落版度量计入结构债**:`patent-filing` 新增节级摘要附图 40×60 mm 版心与逐图落版度量（`filing/figure-metrics.ts` 承载 JSON 解析，152 行未越阈值）；`engine.ts` 透传源图路径与 shadow 阈值后 921 → **930**，按上表接受；`render-check-findings.ts` 与 `wiring.ts` 保持原上限；其余计数不变。
 - **2026-12-16 Q4 成文预检计入结构债**:`patent-filing` 在 `buildFiling` 内解析同案 artifact 输入并执行正式提交预检（review 写提示、strict 写出前拒绝），`engine.ts` 935 → **1021**，按上表接受；`patent-core/src/index.ts` 920 → **932**（`FilingPreflightProvider` 类型与 `draftTextsDigest`/`draftTextsChars` 再导出），按上表接受；预检提供方新增 1 条带理由的 `v8 ignore`（核心解析器只抛 Error 等不可达分支），`lint.v8-ignore` 1511 → **1512**、`lint.patent-v8-ignore` 459 → **460**；`validate_specification` 的 schema 抽为模块常量后 `structure.long-functions` 保持 **242**。

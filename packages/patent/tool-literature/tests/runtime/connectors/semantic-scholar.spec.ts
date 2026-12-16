@@ -104,7 +104,7 @@ describe('semantic scholar connector', () => {
     await expect(connector.search('none')).resolves.toEqual([])
   })
 
-  it('fetch resolves papers and null records, preserving external id segments', async () => {
+  it('fetch resolves papers and null records, encoding the id path segment', async () => {
     let url = ''
     let calls = 0
     const connector = makeConnector(async (input: RequestInfo | URL) => {
@@ -116,8 +116,12 @@ describe('semantic scholar connector', () => {
     const paper = await connector.fetch!('DOI:10.1111/test')
     expect((paper as { paperId: string }).paperId).toBe('p1')
     expect(url.includes('/paper/DOI:10.1111/test?fields=')).toBe(true)
+    expect(url).not.toContain('references.title')
+    expect(url).not.toContain('citations.title')
 
     await expect(connector.fetch!('ARXIV:1706.03762')).resolves.toBeNull()
+    await connector.fetch!('DOI:10.1/x?y=1')
+    expect(url).toContain('/paper/DOI:10.1/x%3Fy%3D1?fields=')
   })
 
   it('applies the default keyless rate limit when none configured', async () => {

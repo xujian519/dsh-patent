@@ -12,7 +12,6 @@
     "packages/legal/legal-knowledge/src/case-law/search.ts|packages/legal/legal-knowledge/src/judicial-interpretation/search.ts",
     "packages/legal/legal-knowledge/src/case-law/search.ts|packages/legal/legal-knowledge/src/legal/search.ts",
     "packages/legal/legal-knowledge/src/types.ts|packages/legal/legal-knowledge/src/types.ts",
-    "packages/patent/methodology/src/tool/triz.ts|packages/patent/methodology/src/tool/triz.ts",
     "packages/patent/methodology/src/tool/triz.ts|packages/patent/patent-tools/src/tool/law-search.ts",
     "packages/patent/methodology/src/tool/triz.ts|packages/patent/patent-tools/src/tool/patent-flexible-plan.ts",
     "packages/patent/methodology/src/tool/triz.ts|packages/patent/writing-patterns/src/tool/query-writing-patterns.ts",
@@ -142,7 +141,8 @@
     "packages/patent/patent-tools/src/tool/verify-patent-figure.ts|packages/patent/patent-workflow/src/artifacts/acceptance-reader.ts",
     "packages/patent/patent-tools/src/wiring.ts|packages/patent/patent-tools/src/wiring.ts",
     "packages/patent/tool-literature/src/tool/paper-download.ts|packages/patent/tool-literature/src/tool/paper-search.ts",
-    "packages/patent/writing-patterns/src/pattern-store.ts|packages/patent/writing-patterns/src/pattern-store.ts"
+    "packages/patent/writing-patterns/src/pattern-store.ts|packages/patent/writing-patterns/src/pattern-store.ts",
+    "packages/patent/writing-patterns/src/tool/query-writing-patterns.ts|packages/patent/writing-patterns/src/tool/query-writing-patterns.ts"
   ],
   "crossDomainPairs": [
     "packages/document/document-deliver/src/tool.ts|packages/patent/patent-tools/src/tool/assemble-patent-figures.ts",

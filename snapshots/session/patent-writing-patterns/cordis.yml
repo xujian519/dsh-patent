@@ -14,3 +14,10 @@
 - insert:
     - id: writing-patterns
       name: '@deepseek-ai/dsh-writing-patterns'
+      config:
+        sectionCategories:
+          - claim_drafting
+          - spec_drafting
+          - oa_inventiveness
+          - oa_novelty
+          - oa_clarity

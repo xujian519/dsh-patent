@@ -40,7 +40,7 @@ changes:
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/patent/patent-workflow/tests/workflow-retry.spec.ts packages/patent/patent-workflow/tests/flexible-plan.spec.ts：65 个测试通过。pnpm exec vitest run --config vitest.snapshot.config.ts -t patent：11 个场景通过。
+pnpm exec vitest run packages/patent/patent-workflow/tests/workflow-retry.spec.ts packages/patent/patent-workflow/tests/flexible-plan.spec.ts：65 个测试通过；写入方 `packages/patent/patent-workflow/src/workflow/revision-log.ts` 由 `workflow-retry.spec.ts` 的回退用例覆盖。pnpm exec vitest run --config vitest.snapshot.config.ts -t patent：11 个场景通过。
 
 <a id="dev-note"></a>
 ## 开发备注

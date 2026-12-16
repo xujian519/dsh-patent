@@ -79,6 +79,14 @@ describe('TRIZ asset validation at plugin start', () => {
     expect(validationMessage(entry)).toMatch(/principle entry 1 is not an object/)
   })
 
+  it('rejects a principle entry without a numeric number', () => {
+    const assets = shippedAssets()
+    assets.principles[0] = { name: '缺编号', description: 'x' } as never
+    const message = validationMessage(assets)
+    expect(message).toMatch(/principle undefined is outside the integers 1-40/)
+    expect(message).toMatch(/principles is missing numbers 1/)
+  })
+
   it('rejects principle numbers outside 1-40 and reports the gaps', () => {
     const assets = shippedAssets()
     assets.principles = assets.principles.map((principle, index) => ({ ...principle, no: index + 41 }))

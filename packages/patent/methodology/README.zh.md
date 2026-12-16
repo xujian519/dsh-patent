@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="data-api"></a>
 ## 数据 API
 
-包重新导出基于随包资产的只读、无需密钥 API：`loadMatrix`、`lookupMatrixCell`、`loadPrinciples`、`loadSeparations`、`ENGINEERING_PARAMS`、`paramLabel`、`principleById`、`principleNames` 与 `createTrizTool`。`lookupMatrixCell(improving, worsening)` 会对唯一一个重复源格去重。包内没有任何逻辑会把方法论匹配到任务并自动注入提示词。
+包重新导出基于随包资产的只读、无需密钥 API：`loadMatrix`、`lookupMatrixCell`、`loadPrinciples`、`loadSeparations`、`validateTrizAssets`、`ENGINEERING_PARAMS`、`paramLabel`、`principleById`、`principleNames` 与 `createTrizTool`。已加载的资产数组会被深度冻结。`lookupMatrixCell(improving, worsening)` 会对唯一一个重复源格去重，并对 1-39 之外的参数抛出 `invalid_parameter`。包内没有任何逻辑会把方法论匹配到任务并自动注入提示词。
 
 <a id="configuration"></a>
 ## 配置
@@ -50,15 +50,12 @@ Schemastery 配置，所有字段均可选。
 ##### 区段逐字文本
 
 ```markdown
-For patent innovation, design-around, and trade-off analysis, use the triz tool when a task names a technical contradiction or conflict between two engineering parameters.
-Call triz with no arguments to list the 39 classic engineering parameters and the 40 inventive principles.
-Call triz with an improving and a worsening parameter number (1-39) to read that contradiction-matrix cell and its recommended inventive principles.
-triz only reads a matrix cell for two explicit parameter numbers; identifying parameters or contradictions from a disclosure is outside its scope.
+For patent innovation, design-around, and trade-off analysis, call triz when a task names a technical contradiction between two engineering parameters: pass an explicit improving/worsening pair (1-39) for one cell, or no arguments for the catalog. Identifying the parameters or contradictions from prose is outside the tool.
 ```
 
 #### Token 影响
 
-区段启用期间，每次请求承担固定的四行成本；禁用 `registerSection` 会移除这四行。
+区段启用期间，每次请求承担固定的一行成本；禁用 `registerSection` 会移除这一行。
 
 #### KV Cache 影响
 
@@ -89,5 +86,3 @@ triz only reads a matrix cell for two explicit parameter numbers; identifying pa
 ### 开发备注
 
 无。
-
-本包不发布 invariant 伴生组件：triz 工具除常规 tools/result 日志外不写入任何包属的持久会话事件；执行关系归它调用的工具注册表所有。

@@ -7,7 +7,7 @@
  */
 import type { Connector, ConnectorHit } from '../../protocol/types.ts'
 import { connectorHttp, type ConnectorHttpOptions } from './connector-http.ts'
-import { clampLimit, formatAuthors, fromInverted, nonEmpty, raw, snippet } from '../shared/text.ts'
+import { clampLimit, formatAuthors, fromInverted, nonEmpty, snippet } from '../shared/text.ts'
 
 const BASE = 'https://api.openalex.org/works'
 const DEFAULT_MAILTO = 'sati@users.noreply.github.com'
@@ -15,7 +15,7 @@ const DEFAULT_MAILTO = 'sati@users.noreply.github.com'
 /** 创建 OpenAlex 连接器的选项（polite pool 邮箱等）。 */
 interface CreateOpenAlexConnectorOptions extends ConnectorHttpOptions {
   /** polite pool 标识邮箱；默认回退 OPENALEX_MAILTO 环境变量。 */
-  mailto?: string
+  mailto?: string | undefined
 }
 
 interface Authorship {
@@ -69,7 +69,7 @@ function toHit(w: Work): ConnectorHit {
     summary: snippet(fromInverted(w.abstract_inverted_index)) ?? nonEmpty(meta),
     url: w.id ?? w.primary_location?.landing_page_url ?? w.doi ?? undefined,
     score: typeof w.relevance_score === 'number' ? w.relevance_score : w.cited_by_count,
-    extra: { ...raw(w), ...(pdfUrlOf(w) === undefined ? {} : { pdf_url: pdfUrlOf(w) }) },
+    extra: pdfUrlOf(w) === undefined ? {} : { pdf_url: pdfUrlOf(w) },
   }
 }
 

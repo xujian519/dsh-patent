@@ -2,7 +2,9 @@
 
 [English](ADR-002-filing-artifact-contract.md) | 中文
 
-状态：Accepted。日期：2026-11-24。
+状态：Accepted。日期：2026-11-24。更新：2026-12-15。
+
+> **实现更新（2026-12-15）**：确定性装配器条款已被取代。公开装配面（`assembleDisclosureSpecDraft`、`DisclosureAssemblyError`、工作流包装及其测试）于 2026-12-12 删除，原因是终态必填键没有生产者，工作流内部仍保留文本键；披露链产物仍由各阶段与 `validateSpecDraft` 约束。下文写入根决定与 `SpecDraft` 校验要求继续有效，默认根迁移已按显式覆盖规则实现。
 
 ## 摘要
 
@@ -27,20 +29,16 @@ HTML 与 PDF 在 `packages/patent/patent-document/`。DOCX 在 `packages/patent/
 
 ## 后果
 
-本批范围是装配器与 `validateSpecDraft`、把默认写入根改为案卷目录、仅在显式传入时使用旧路径、按下述验收补测试，以及落盘本 Accepted 记录。装配器、默认根与测试由后续票实现。
+本批范围是写入根决定与 `validateSpecDraft` 要求；确定性装配器条款已由 2026-12-15 的实现更新取代。剩余验收条件为：
 
-验收由后续票实现：
-
-1. 用披露链成功终态 fixture（测试前置数据）调用装配器，结果必须通过 `validateSpecDraft`。改必填字段或丢掉关键文本键必须失败并点名缺口，不得静默出件。
-2. 已解析案卷目录且不传输出目录时，成品必须写在该案卷目录内，不得落到 `<cwd>/.dsh/documents`，也不得落到 `<cwd>/data/cases/<案号>/outputs`。
-3. 显式传入旧路径时仍可写到旧位置。
-4. 无法解析案卷目录且无覆盖时必须失败，不得回落旧默认。
-5. 同一份 `SpecDraft` 经 HTML 与 DOCX 通道，权项项号、图号与表题不得分叉。
+1. 已解析案卷目录且不传输出目录时，成品必须写在该案卷目录内，不得落到 `<cwd>/.dsh/documents`，也不得落到 `<cwd>/data/cases/<案号>/outputs`。
+2. 显式传入旧路径时仍可写到旧位置。
+3. 无法解析案卷目录且无覆盖时必须失败，不得回落旧默认。
+4. 同一份 `SpecDraft` 经 HTML 与 DOCX 通道，权项项号、图号与表题不得分叉。
 
 下列做法被禁止：
 
 - 把 `data/cases` 或 `.dsh/documents` 重新变成隐含默认。
-- 用模型再写代替装配器。
 - 把案卷正文写入云端或 `knowledge.db`。
 - 另建与案卷并列的 `data/cases` 或 `.dsh/documents` 树。
 - 把范围外事项塞进本批。
@@ -59,5 +57,5 @@ HTML 与 PDF 在 `packages/patent/patent-document/`。DOCX 在 `packages/patent/
 
 - 工作台打开案卷时，会话工作目录是否已等于案卷目录，尚未深读工作台。
 - 子目录名沿用现有布局 skill。本文不新造目录名。
-- 终态要补哪些字段才能通过 `validateSpecDraft`，尚未用 fixture 跑通。该证明是 T2。
-- 现有依赖旧默认路径的脚本和测试，须改为显式覆盖或改用案卷目录。该切换是 T3。
+- 确定性装配器已删除而未接线；后续如恢复装配器，需要另立记录并先为终态必填键提供生产者。
+- 现有依赖旧默认路径的脚本和测试，须改为显式覆盖或改用案卷目录。

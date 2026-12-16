@@ -18,34 +18,34 @@ import { networkFetch, type NetworkRetryOptions } from '@deepseek-ai/dsh-patent-
 /** per-host 礼貌限速（最小间隔与最大并发）。 */
 export interface LiteratureRateLimit {
   /** 同一 host 两次请求开始之间的最小间隔（ms）。 */
-  minIntervalMs?: number
+  minIntervalMs?: number | undefined
   /** 同一 host 最大并发在途请求数。 */
-  maxConcurrent?: number
+  maxConcurrent?: number | undefined
 }
 
 /** LiteratureHttpClient 请求选项（超时、缓存、限速、重试等）。 */
 export interface LiteratureFetchOptions {
   /** 请求超时（默认 30s）。 */
-  timeoutMs?: number
+  timeoutMs?: number | undefined
   /** 外部取消信号；已中止的信号在发起网络请求前即拒绝。 */
-  signal?: AbortSignal
+  signal?: AbortSignal | undefined
   /** GET 缓存 TTL（ms）；0 禁用（默认 5 分钟）。 */
-  cacheTtlMs?: number
+  cacheTtlMs?: number | undefined
   /**
    * 缓存门：返回 `false` 阻止 2xx body 进缓存（如源返回了 HTML/空内容而非
    * 预期负载）。空 body 一律不缓存。
    */
-  looksValid?: (body: string) => boolean
+  looksValid?: (body: string) => boolean | undefined
   /** 内容协商 Accept 头（默认 "* / *"）。 */
-  accept?: string
+  accept?: string | undefined
   /** 额外请求头（如 Semantic Scholar 的 x-api-key）。 */
-  headers?: Record<string, string>
+  headers?: Record<string, string> | undefined
   /** 可选 per-host 礼貌限速。 */
-  rateLimit?: LiteratureRateLimit
+  rateLimit?: LiteratureRateLimit | undefined
   /** 重试配置（默认 3 次指数退避）。 */
-  retry?: NetworkRetryOptions
+  retry?: NetworkRetryOptions | undefined
   /** 覆盖 fetch（测试注入）。 */
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch | undefined
 }
 
 /** 文献 HTTP 响应（ok、状态码、body）。 */
@@ -103,11 +103,11 @@ function isJsonBody(body: string): boolean {
  */
 export interface LiteratureBudgetOptions {
   /** 单次请求超时（ms）；省略用 {@link DEFAULT_TIMEOUT_MS}。 */
-  timeoutMs?: number
+  timeoutMs?: number | undefined
   /** GET 缓存 TTL（ms）；0 禁用；省略用 {@link DEFAULT_CACHE_TTL_MS}。 */
-  cacheTtlMs?: number
+  cacheTtlMs?: number | undefined
   /** 重试预算；省略用 {@link DEFAULT_RETRY}。 */
-  retry?: NetworkRetryOptions
+  retry?: NetworkRetryOptions | undefined
 }
 
 /** 一条 GET 缓存条目。 */
@@ -216,11 +216,11 @@ export class LiteratureHttpClient {
     try {
       const res = await networkFetch(
         url,
-        { headers, signal: opts.signal },
+        { headers, ...(opts.signal === undefined ? {} : { signal: opts.signal }) },
         {
           timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-          signal: opts.signal,
-          fetchImpl: opts.fetchImpl,
+          ...(opts.signal === undefined ? {} : { signal: opts.signal }),
+          ...(opts.fetchImpl === undefined ? {} : { fetchImpl: opts.fetchImpl }),
           retry: opts.retry ?? DEFAULT_RETRY,
         },
       )

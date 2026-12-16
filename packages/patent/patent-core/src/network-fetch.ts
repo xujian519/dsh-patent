@@ -51,7 +51,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
  * @param input - 请求 URL/Request。
  * @param init - 请求初始化参数（方法、头、body、signal 等）。
  * @param options - 超时、重试与 fetch 注入选项。
- * @returns fetch 响应。
+ * @returns fetch 响应。调用方必须消费或取消 `response.body`，否则本次请求的超时计时器与中止监听会保留到超时到期。
  */
 export async function networkFetch(
   input: string | URL | Request,
@@ -81,6 +81,11 @@ export async function networkFetch(
           options.timeoutMs,
         )
         : undefined
+    const cleanup = (): void => {
+      if (timeout) clearTimeout(timeout)
+      detachAbort?.()
+    }
+    let handedOff = false
 
     try {
       const response = await performFetch(
@@ -98,7 +103,8 @@ export async function networkFetch(
         continue
       }
 
-      return response
+      handedOff = true
+      return withBodyCleanup(response, cleanup)
     } catch (error) {
       lastError = error
       const normalized = normalizeNetworkError(error, controller.signal, parentSignal)
@@ -107,12 +113,57 @@ export async function networkFetch(
       }
       await delay(resolveRetryDelay(attempt, retry), parentSignal)
     } finally {
-      if (timeout) clearTimeout(timeout)
-      detachAbort?.()
+      if (!handedOff) cleanup()
     }
   }
 
   throw normalizeNetworkError(lastError)
+}
+
+/** Wrap a response body so the timeout/abort cleanup runs when reading ends. */
+function withBodyCleanup(response: Response, cleanup: () => void): Response {
+  if (response.body == null) {
+    cleanup()
+    return response
+  }
+  const reader = response.body.getReader()
+  let finished = false
+  const finish = (): void => {
+    if (finished) return
+    finished = true
+    cleanup()
+  }
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          finish()
+          controller.close()
+          return
+        }
+        controller.enqueue(value)
+      } catch (error) {
+        finish()
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      finish()
+      await reader.cancel(reason).catch(() => undefined)
+    },
+  })
+  const wrapped = new Response(stream, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  })
+  Object.defineProperties(wrapped, {
+    url: { value: response.url, configurable: true, enumerable: true },
+    redirected: { value: response.redirected, configurable: true, enumerable: true },
+    type: { value: response.type, configurable: true, enumerable: true },
+  })
+  return wrapped
 }
 
 /**

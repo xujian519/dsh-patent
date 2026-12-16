@@ -19,26 +19,26 @@ export interface ConnectorHit {
   /** Human-readable title. */
   title: string
   /** Abstract or citation snippet. */
-  summary?: string
+  summary?: string | undefined
   /** Canonical record URL at the source. */
-  url?: string
+  url?: string | undefined
   /** Source-provided relevance score (0-1 or source-native). */
-  score?: number
+  score?: number | undefined
   /** Source-specific structured fields passed through verbatim (e.g. arXiv pdf link). */
-  extra?: Record<string, unknown>
+  extra?: Record<string, unknown> | undefined
 }
 
 /** Options accepted by `search`; connectors ignore unsupported fields. */
 export interface SearchOptions {
   /** Max hits; connectors clamp to their own cap (1-50). */
-  limit?: number
+  limit?: number | undefined
   /** Pass-through cancellation signal. */
-  signal?: AbortSignal
+  signal?: AbortSignal | undefined
 }
 
 /** Options accepted by `fetch`. */
 export interface FetchOptions {
-  signal?: AbortSignal
+  signal?: AbortSignal | undefined
 }
 
 /** The uniform contract every academic data source implements. */
@@ -52,7 +52,7 @@ export interface Connector {
   /** One-line description shown by `paper_list_sources`. */
   description: string
   /** Homepage / documentation URL. */
-  homepage?: string
+  homepage?: string | undefined
   /** Search; returns normalized hits. */
   search(query: string, opts?: SearchOptions): Promise<ConnectorHit[]>
   /** Read one source record by id; `paper_download` resolves its PDF link from it. */
@@ -65,5 +65,5 @@ export interface CatalogEntry {
   name: string
   domain: LiteratureDomain
   description: string
-  homepage?: string
+  homepage?: string | undefined
 }

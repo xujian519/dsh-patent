@@ -58,7 +58,7 @@ describe('query_writing_patterns schema', () => {
       required: string[]
       properties: Record<string, { enum?: string[]; items?: { properties: Record<string, unknown> } }>
     }
-    expect(schema.required.sort()).toEqual(['librarySize', 'mode', 'patterns', 'skills'])
+    expect(schema.required.sort()).toEqual(['librarySize', 'mode', 'patterns', 'skills', 'totalMatches'])
     expect(schema.properties['mode']?.enum).toEqual(['search', 'match', 'category', 'catalog'])
     expect(Object.keys(schema.properties['patterns']?.items?.properties ?? {}).sort())
       .toEqual(['category', 'id', 'name'])
@@ -79,6 +79,7 @@ describe('query_writing_patterns output.render', () => {
       category: 'oa_inventiveness',
     }],
     librarySize: 10,
+    totalMatches: 1,
     skills: '<writing_skills>\n</writing_skills>',
   }
 
@@ -174,6 +175,19 @@ describe('query_writing_patterns execution', () => {
     expect(value.mode).toBe('catalog')
     expect(value.patterns).toHaveLength(2)
     expect(value.librarySize).toBeGreaterThan(2)
+    expect(value.totalMatches).toBe(value.librarySize)
+    expect(textOf(result)).toContain(`共匹配 ${String(value.librarySize)} 个`)
+  })
+
+  it('reports the category total before limit truncation', async () => {
+    const ctx = await host()
+    const result = await execute(ctx, { category: 'claim_drafting', limit: 2 })
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as QueryWritingPatternsOutput
+    expect(value.mode).toBe('category')
+    expect(value.patterns).toHaveLength(2)
+    expect(value.totalMatches).toBe(11)
+    expect(textOf(result)).toContain('共匹配 11 个')
   })
 
   it('searches by keyword and honours a per-call limit', async () => {
@@ -184,7 +198,9 @@ describe('query_writing_patterns execution', () => {
     expect(value.mode).toBe('search')
     expect(value.patterns.map(pattern => pattern.id)).toEqual(['wp-oa-inventiveness-3step'])
     expect(Object.keys(value.patterns[0] ?? {}).sort()).toEqual(['category', 'id', 'name'])
-    expect(textOf(result)).toContain('，按关键词检索）')
+    expect(textOf(result)).toContain('，按关键词检索')
+    expect(value.totalMatches).toBeGreaterThan(1)
+    expect(textOf(result)).toContain(`共匹配 ${String(value.totalMatches)} 个`)
   })
 
   it('finds patterns from a natural-language Chinese query', async () => {

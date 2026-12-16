@@ -4,12 +4,13 @@
  * Applicability is structural and always reported: which items the case owes,
  * how many units of each, and the statutory basis. Money is not: a line carries
  * a status, and a line whose amount is not recorded contributes nothing to a
- * total. With the shipped index every amount is unrecorded, so the honest report
- * is the item checklist plus an explicit refusal to state what it costs.
+ * total. The shipped index transcribes most amounts; the items whose tiered
+ * pricing does not fit one unit amount stay unrecorded, and the report withholds
+ * the total instead of presenting a partial figure as the case price.
  * @module @deepseek-ai/dsh-patent-fees/compute
  */
 
-import { applyPercent, formatFen, parseYuan, sumFen } from './money.ts'
+import { applyPercent, checkedMultiply, formatFen, parseYuan, sumFen } from './money.ts'
 import type {
   AmountStatus,
   FeeBasis,
@@ -252,7 +253,7 @@ function pricedLine(
   const notes: string[] = []
   if (item.note !== null) notes.push(item.note)
   const unitFen = amountFen(amount)
-  const subtotalFen = unitFen === null ? null : unitFen * quantity
+  const subtotalFen = unitFen === null ? null : checkedMultiply(unitFen, quantity)
   const reduced = applyReduction({
     item,
     subtotalFen,
@@ -353,7 +354,7 @@ function latePaymentLine(item: FeeItem, year: number, lateMonths: number | undef
   }
   const monthly = amount === null ? null : applyPercent(amount, rule.monthlyPercent)
   const withinWindow = lateMonths <= rule.maxMonths
-  const surchargeFen = monthly === null || !withinWindow ? null : monthly * lateMonths
+  const surchargeFen = monthly === null || !withinWindow ? null : checkedMultiply(monthly, lateMonths)
   return [{
     line: {
       ...latePaymentBase(item, year, lateMonths, `超期 ${String(lateMonths)} 个月，每月加收当年全额年费的 ${String(rule.monthlyPercent)}%`),

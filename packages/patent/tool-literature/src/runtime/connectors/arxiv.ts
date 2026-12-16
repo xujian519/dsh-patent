@@ -11,7 +11,7 @@
 import type { Connector, ConnectorHit } from '../../protocol/types.ts'
 import type { LiteratureFetchOptions, LiteratureHttpClient } from '../http.ts'
 import { connectorHttp, type ConnectorHttpOptions } from './connector-http.ts'
-import { clampLimit, formatAuthors, nonEmpty, raw, snippet } from '../shared/text.ts'
+import { clampLimit, formatAuthors, nonEmpty, snippet } from '../shared/text.ts'
 import { xmlAttr, xmlBlocks, xmlSelfClosing, xmlText } from '../shared/xml.ts'
 
 const BASE = 'https://export.arxiv.org/api/query'
@@ -25,12 +25,12 @@ type CreateArxivConnectorOptions = ConnectorHttpOptions
 
 interface Entry {
   id: string
-  title?: string
-  summary?: string
-  published?: string
+  title?: string | undefined
+  summary?: string | undefined
+  published?: string | undefined
   authors: string[]
-  primaryCategory?: string
-  pdf?: string
+  primaryCategory?: string | undefined
+  pdf?: string | undefined
   raw: string
 }
 
@@ -119,8 +119,7 @@ function toHit(e: Entry): ConnectorHit {
     title: snippet(e.title, 300) ?? id,
     summary: snippet(e.summary) ?? nonEmpty(meta),
     url: e.id || `https://arxiv.org/abs/${id}`,
-    // Entry.pdf（自闭合 link 解析结果）随 raw(e) 原样进入 extra，工具层读 extra.pdf。
-    extra: raw(e),
+    extra: e.pdf === undefined ? {} : { pdf: e.pdf },
   }
 }
 

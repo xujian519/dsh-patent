@@ -333,6 +333,20 @@ describe('patent preset composition', () => {
     expect(toolWeb?.config?.fetch).toBe(true)
   })
 
+  it('keeps the quality-gate and figure configuration keys the shipped skills cite', async () => {
+    const rows = await patentRows()
+    const tools = rows.find(row => row.id === 'patent-tools')
+    const teams = rows.find(row => row.id === 'patent-teams')
+    expect(tools?.config).toMatchObject({
+      approveStageGates: true,
+      coverageThreshold: 2,
+      structureFigureEnabled: true,
+      figureFontMm: 4.25,
+      figureMinFontMm: 4.23,
+    })
+    expect(teams?.config).toMatchObject({ qualityGate: true })
+  })
+
   it('routes the team flow through the approval seam the persona names', async () => {
     // The persona and the team skill state the two decisions the user keeps (a team is
     // created and a case is closed only with the user); these two rows are what turns

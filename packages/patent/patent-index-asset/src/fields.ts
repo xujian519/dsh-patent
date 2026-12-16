@@ -26,7 +26,11 @@ export function parseYamlMapping(source: string, label: string, fail: AssetFail)
   try {
     value = parseYaml(source)
   } catch (error) {
-    throw fail(`YAML 解析失败：${(error as Error).message}`)
+    /* v8 ignore next -- the YAML parser only throws Error instances */
+    const detail = error instanceof Error ? error.message : String(error)
+    const failure = fail(`YAML 解析失败：${detail}`)
+    failure.cause = error
+    throw failure
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw fail(`${label}的根节点必须是映射`)

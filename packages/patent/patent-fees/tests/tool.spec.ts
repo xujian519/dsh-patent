@@ -7,7 +7,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { DEFAULT_FEE_POLICY } from '../src/compute.ts'
 import type { FeePolicy } from '../src/compute.ts'
-import { loadFeeTable } from '../src/fees.ts'
+import { FEE_TRIGGERS, loadFeeTable, PATENT_TYPES, RECORD_CHANGE_TYPES } from '../src/fees.ts'
 import { createPatentFeesTool, type PatentFeesOutput } from '../src/tool/patent-fees.ts'
 import type { FeeTable } from '../src/types.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -93,6 +93,23 @@ async function run(ctx: Context, args: unknown): Promise<PatentFeesOutput> {
 const rendered = (result: { content: unknown }): string => JSON.stringify(result.content)
 
 describe('patent_fees tool', () => {
+  it('derives schema enums from the shared constants and keeps index facts out of the description', async () => {
+    const ctx = await host()
+    const tool = ctx.tools.get('patent_fees')
+    const schema = tool?.parameters as {
+      properties: {
+        patentType: { enum: string[] }
+        triggers: { items: { enum: string[] } }
+        changeType: { enum: string[] }
+      }
+    }
+    expect(schema.properties.patentType.enum).toEqual([...PATENT_TYPES])
+    expect(schema.properties.triggers.items.enum).toEqual([...FEE_TRIGGERS])
+    expect(schema.properties.changeType.enum).toEqual([...RECORD_CHANGE_TYPES])
+    expect(tool?.description).not.toContain('18 of 20')
+    expect(tool?.description).not.toContain('200 CNY')
+  })
+
   it('prices the shipped index and refuses a total while one item has no amount', async () => {
     const result = await execute(await host(), {
       patentType: 'invention',

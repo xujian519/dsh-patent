@@ -27,7 +27,7 @@ Selection order is fixed and reaches no model. A call that sets `query` searches
 
 Scoring is term containment over the authored fields. A keyword search splits Latin words, adds adjacent-character bigrams for Chinese runs, then adds 3 for a hit in the name, 2.5 for an authored keyword, 2 for the summary, 1.5 for the context, 1 for a step name, 0.5 for a step instruction, a do-rule, or a do-not-rule, and multiplies the total by the pattern's quality. A feature match adds 5 when the category or its Chinese label contains the case type, 3 for a hit in the name, 2.5 for an authored keyword, 2 for the summary, and 1.5 for a step name, then multiplies by quality. Equal scores are ordered by ascending pattern id, so a repeated call returns the same list.
 
-The result carries the selection mode, each matched pattern with its id, category, and name, the library size, and the compiled block; `quality` stays internal as the score multiplier and never reaches the model. A call that matches nothing returns an empty pattern list, an empty `skills`, and a line naming the library size and the way to widen the call.
+The result carries the selection mode, each matched pattern with its id, category, and name, the library size, the total match count before `limit`, and the compiled block; `quality` stays internal as the score multiplier and never reaches the model. A call that matches nothing returns an empty pattern list, an empty `skills`, and a line naming the library size and the way to widen the call.
 
 ## Pattern corpus and library API
 
@@ -81,7 +81,7 @@ Call query_writing_patterns with the case category, the case features, or search
 
 #### Token effect
 
-Fixed cost of the two instruction lines on every request, plus the compact index of the injected categories, which is resent only until compaction; an empty `sectionCategories` leaves the two lines alone, and `registerSection: false` removes the section entirely. At the shipped corpus the index is 2,467 characters against 17,461 characters for compiling the former ten-pattern library in full.
+Fixed cost of the two instruction lines on every request, plus the compact index of the injected categories, which is resent only until compaction; an empty `sectionCategories` leaves one empty-index line that points at the tool, and `registerSection: false` removes the section entirely. At the shipped corpus the index is 2,467 characters against 17,461 characters for compiling the former ten-pattern library in full.
 
 #### KV Cache effect
 

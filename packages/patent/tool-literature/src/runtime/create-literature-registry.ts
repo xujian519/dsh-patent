@@ -17,19 +17,19 @@ import { LiteratureHttpClient, type LiteratureBudgetOptions } from './http.ts'
 /** 默认文献注册表装配选项（各源开关、可选凭据与部署网络预算）。 */
 export type CreateLiteratureRegistryOptions = LiteratureBudgetOptions & {
   /** arXiv 开关（默认 true）。 */
-  arxiv?: boolean
+  arxiv?: boolean | undefined
   /** OpenAlex 开关（默认 true）。 */
-  openalex?: boolean
+  openalex?: boolean | undefined
   /** Semantic Scholar 开关（默认 true）。 */
-  semanticScholar?: boolean
+  semanticScholar?: boolean | undefined
   /** Crossref 开关（默认 true）。 */
-  crossref?: boolean
+  crossref?: boolean | undefined
   /** OpenAlex polite pool 标识邮箱（可选）。 */
-  openalexMailto?: string
+  openalexMailto?: string | undefined
   /** Semantic Scholar 提额 key（可选）。 */
-  semanticScholarApiKey?: string
+  semanticScholarApiKey?: string | undefined
   /** 覆盖 fetch（测试注入）。 */
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch | undefined
 }
 
 /**

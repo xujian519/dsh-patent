@@ -146,6 +146,9 @@ export async function fetchFollowingSafeRedirects(
     if (response.status < 300 || response.status >= 400) return response
     const location = response.headers.get('location')
     if (location === null || location.length === 0) return response
+    if (response.body !== null) {
+      await response.body.cancel().catch(() => undefined)
+    }
     current = new URL(location, checked).toString()
   }
   throw new Error(`重定向超过 ${MAX_REDIRECTS} 次`)

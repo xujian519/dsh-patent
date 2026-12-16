@@ -149,7 +149,7 @@ export function createQueryWritingPatternsTool(options: QueryWritingPatternsTool
       const mode = selectMode(args)
       const limit = resolveLimit(args.limit, mode === 'catalog' ? options.store.size : options.matchLimit)
       const patterns = selectPatterns(options.store, mode, args, limit)
-      const totalMatches = countMatches(options.store, mode, args, patterns.length)
+      const totalMatches = countMatches(options.store, mode, args)
       return Promise.resolve({
         mode,
         patterns: patterns.map(toView),
@@ -250,7 +250,6 @@ function countMatches(
   store: PatternStore,
   mode: QueryWritingPatternsMode,
   args: QueryWritingPatternsInput,
-  returned: number,
 ): number {
   switch (mode) {
     case 'search':
@@ -267,9 +266,9 @@ function countMatches(
         limit: store.size,
       }).length
     case 'category':
-      return returned
+      return store.byCategory(String(args.category)).length
     case 'catalog':
-      return returned
+      return store.size
   }
 }
 

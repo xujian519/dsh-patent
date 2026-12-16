@@ -51,7 +51,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
  * @param input - 请求 URL/Request。
  * @param init - 请求初始化参数（方法、头、body、signal 等）。
  * @param options - 超时、重试与 fetch 注入选项。
- * @returns fetch 响应。
+ * @returns fetch 响应。调用方必须消费或取消 `response.body`，否则本次请求的超时计时器与中止监听会保留到超时到期。
  */
 export async function networkFetch(
   input: string | URL | Request,
@@ -153,11 +153,17 @@ function withBodyCleanup(response: Response, cleanup: () => void): Response {
       await reader.cancel(reason).catch(() => undefined)
     },
   })
-  return new Response(stream, {
+  const wrapped = new Response(stream, {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,
   })
+  Object.defineProperties(wrapped, {
+    url: { value: response.url, configurable: true, enumerable: true },
+    redirected: { value: response.redirected, configurable: true, enumerable: true },
+    type: { value: response.type, configurable: true, enumerable: true },
+  })
+  return wrapped
 }
 
 /**

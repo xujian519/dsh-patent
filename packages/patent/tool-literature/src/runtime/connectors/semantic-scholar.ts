@@ -83,10 +83,11 @@ export function createSemanticScholarConnector(options: CreateSemanticScholarCon
       return (data.data ?? []).map(toHit)
     },
     async fetch(id, opts) {
-      // Encode the whole id as one path segment so a model-supplied id cannot
-      // inject path or query text; Semantic Scholar resolves the encoded DOI/ARXIV id.
+      // Preserve the DOI/ARXIV colon and slash that Semantic Scholar's path
+      // expects while encoding query/fragment/percent characters.
+      const encoded = encodeURIComponent(id.trim()).replace(/%3A/gi, ':').replace(/%2F/gi, '/')
       const data = await client.getJSON<Paper | null>(
-        `${BASE}/${encodeURIComponent(id.trim())}?fields=${FIELDS}`,
+        `${BASE}/${encoded}?fields=${FIELDS}`,
         { ...http, signal: opts?.signal, headers: apiHeaders() },
       )
       return data ?? null

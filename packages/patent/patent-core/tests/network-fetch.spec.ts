@@ -141,8 +141,23 @@ describe('networkFetch', () => {
       return new Response(stream, { status: 200 })
     }
     const response = await networkFetch('https://body-timeout.test/a', {}, { timeoutMs: 30, fetchImpl })
-    await expect(response.text()).rejects.toThrow()
+    await expect(response.text()).rejects.toMatchObject({ name: 'NetworkFetchError', code: 'network_timeout' })
     expect(aborted).toBe(true)
+  })
+
+  it('preserves Response metadata on the wrapped body response', async () => {
+    const original = new Response('ok', { status: 200 })
+    Object.defineProperties(original, {
+      url: { value: 'https://meta.test/final.txt', configurable: true },
+      redirected: { value: true, configurable: true },
+      type: { value: 'cors', configurable: true },
+    })
+    const fetchImpl: typeof fetch = async () => original
+    const response = await networkFetch('https://meta.test/a', {}, { timeoutMs: 1000, fetchImpl })
+    expect(response.url).toBe('https://meta.test/final.txt')
+    expect(response.redirected).toBe(true)
+    expect(response.type).toBe('cors')
+    expect(await response.text()).toBe('ok')
   })
 
   it('retries retryable network errors with backoff then succeeds', async () => {

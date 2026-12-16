@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkFigureHierarchy } from '../src/figure/hierarchy-check.ts'
+import { attributionCandidates, checkFigureHierarchy } from '../src/figure/hierarchy-check.ts'
 
 /** 声明层级：系统 1 → 控制单元 3 → 恒电位控制单元 31 → 输入端 311。 */
 const CHAIN = [
@@ -55,6 +55,8 @@ describe('checkFigureHierarchy', () => {
     const edges = [{ parent: '1', child: '2' }, { parent: '5', child: '10' }]
     expect(checkFigureHierarchy(edges, '根据权利要求1所述的装置10，其特征在于……')).toEqual([])
     expect(checkFigureHierarchy(edges, '根据权利要求1或2所述的装置10，其特征在于……')).toEqual([])
+    // 序号 1、2 都是声明节点：若缺前方前缀过滤，「2…的…10」会生成一对矛盾归属。
+    expect(attributionCandidates('根据权利要求1或2所述的装置10，其特征在于……', new Set(['1', '2', '5', '10']))).toEqual([])
   })
 
   it('父子标记相同时跳过', () => {

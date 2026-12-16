@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -28,6 +28,9 @@ import {
   renderSpecification,
   validateSpecification,
 } from '../src/tool/validate-specification.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 /** A specification text that passes every deterministic rule. */
 const VALID_SPEC = [
@@ -608,7 +611,7 @@ describe('createValidateSpecificationTool', () => {
   })
 
   it('rejects a call with no text and a blank text as argument errors instead of reporting a pass', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

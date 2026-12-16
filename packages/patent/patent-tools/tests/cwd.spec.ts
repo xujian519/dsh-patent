@@ -2,9 +2,12 @@
  * Path base resolution for patent tools: an explicit directory wins, then the
  * session working directory, then the process directory.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { callCwd, toolCwdResolver } from '../src/tool/internal/cwd.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -38,11 +41,11 @@ describe('callCwd', () => {
 
 describe('toolCwdResolver', () => {
   it('uses the process directory for a call without an agent', async () => {
-    expect(await toolCwdResolver(new Context())(execution())).toBe(process.cwd())
+    expect(await toolCwdResolver(trackContext(new Context()))(execution())).toBe(process.cwd())
   })
 
   it('reads the working-directory service when the deployment provides it', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     ctx.provide('workingDirectory', {
       ensure: async () => '/service',
     } as never)
@@ -51,7 +54,7 @@ describe('toolCwdResolver', () => {
   })
 
   it('falls back to the session header and then the process directory', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     expect(await toolCwdResolver(ctx)(execution({ session: { header: { cwd: '/header' } } })))
       .toBe('/header')
     expect(await toolCwdResolver(ctx)(execution({ session: { header: {} } })))

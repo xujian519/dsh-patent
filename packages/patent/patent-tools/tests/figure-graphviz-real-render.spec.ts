@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SubprocessHandle, SubprocessRuntime, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { buildBlockDiagramDOT, buildFlowchartDOT, getDiagramTemplate } from '../src/figure/dot-builder.ts'
 import { DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS, findDot, renderWithGraphviz } from '../src/figure/graphviz-renderer.ts'
@@ -63,7 +63,6 @@ function realSubprocess(): SubprocessRuntime {
 }
 
 const runtime = realSubprocess()
-const outDir = mkdtempSync(join(tmpdir(), 'dsh-figreal-'))
 
 /**
  * 中文字体：本文件只断言 SVG 结构与标签文本，字体族是输入而非断言目标，所以这里
@@ -74,6 +73,9 @@ const outDir = mkdtempSync(join(tmpdir(), 'dsh-figreal-'))
 const CJK_FONT = process.platform === 'darwin' ? 'PingFang SC' : 'Noto Sans CJK SC'
 
 describe.skipIf(!hasDot)('real Graphviz rendering (needs `dot` installed)', () => {
+  let outDir = ''
+  beforeAll(() => { outDir = mkdtempSync(join(tmpdir(), 'dsh-figreal-')) })
+
   it('renders a CJK block diagram to SVG in grayscale mode', async () => {
     const result = await renderWithGraphviz(runtime, {
       dot: buildBlockDiagramDOT(
@@ -195,7 +197,7 @@ describe.skipIf(!hasDot)('real Graphviz rendering (needs `dot` installed)', () =
   }, 20_000)
 
   afterAll(() => {
-    rmSync(outDir, { recursive: true, force: true })
+    if (outDir !== '') rmSync(outDir, { recursive: true, force: true })
   })
 })
 
@@ -206,7 +208,9 @@ const vizAvailable = await import('@viz-js/viz')
 
 describe.skipIf(!vizAvailable)('real WASM rendering (bundled @viz-js/viz, no `dot` binary needed)', () => {
   // 独立临时目录：上方 CLI describe 的 afterAll 会删除它自己的 outDir。
-  const wasmOutDir = mkdtempSync(join(tmpdir(), 'dsh-figwasm-'))
+  let wasmOutDir = ''
+  beforeAll(() => { wasmOutDir = mkdtempSync(join(tmpdir(), 'dsh-figwasm-')) })
+
   it('renders a CJK block diagram to SVG through the bundled engine and annotates it', async () => {
     const outcome = await renderWithVizWasm({
       dot: buildBlockDiagramDOT(
@@ -276,6 +280,6 @@ describe.skipIf(!vizAvailable)('real WASM rendering (bundled @viz-js/viz, no `do
   })
 
   afterAll(() => {
-    rmSync(wasmOutDir, { recursive: true, force: true })
+    if (wasmOutDir !== '') rmSync(wasmOutDir, { recursive: true, force: true })
   })
 })

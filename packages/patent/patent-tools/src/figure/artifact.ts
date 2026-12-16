@@ -10,12 +10,12 @@
 import {
   artifactRef,
   canonicalJson,
-  contentDigest,
   environmentDigest,
   FigureArtifactError,
   LegacyArtifactError,
   legacySemanticDigest,
   recomputeDrawingArtifactDigest,
+  recomputeLegacyArtifactDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseId,
@@ -86,23 +86,7 @@ export function buildLegacyDrawingArtifact(input: LegacyArtifactBuildInput): Leg
   assertInputSha256(input.checkedSvgSha256, 'checkedSvgSha256')
   assertInputSha256(input.deliveredSvgSha256, 'deliveredSvgSha256')
   const semanticDigest = legacySemanticDigest(input.inputContent.sha256, input.numerals ?? [])
-  const environmentSha256 = environmentDigest(input.engine)
-  const artifactDigest = contentDigest({
-    legacySemanticDigest: semanticDigest,
-    figureSourceDigest: input.figureSourceDigest,
-    typeRef: input.typeRef,
-    styleRef: input.styleRef,
-    configDigest: input.configDigest,
-    environmentDigest: environmentSha256,
-    engine: {
-      renderer: input.engine.renderer,
-      ...(input.engine.flavor === undefined ? {} : { flavor: input.engine.flavor }),
-      version: input.engine.version,
-      ...(input.engine.postProcessors === undefined ? {} : { postProcessors: input.engine.postProcessors }),
-    },
-    ruleVersion: input.ruleVersion,
-  })
-  return {
+  const draft: LegacyDrawingArtifact = {
     version: 1,
     caseId: input.caseId,
     figureId: input.figureId,
@@ -116,8 +100,8 @@ export function buildLegacyDrawingArtifact(input: LegacyArtifactBuildInput): Leg
       legacySemanticDigest: semanticDigest,
       figureSourceDigest: input.figureSourceDigest,
       configDigest: input.configDigest,
-      environmentDigest: environmentSha256,
-      artifactDigest,
+      environmentDigest: environmentDigest(input.engine),
+      artifactDigest: '',
       ruleVersion: input.ruleVersion,
     },
     chain: {
@@ -125,6 +109,7 @@ export function buildLegacyDrawingArtifact(input: LegacyArtifactBuildInput): Leg
       deliveredSvgSha256: input.deliveredSvgSha256,
     },
   }
+  return { ...draft, digests: { ...draft.digests, artifactDigest: recomputeLegacyArtifactDigest(draft) } }
 }
 
 /**

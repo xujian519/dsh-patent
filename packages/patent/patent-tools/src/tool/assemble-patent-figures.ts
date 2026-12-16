@@ -43,7 +43,7 @@ export type AssemblePatentFiguresDeps = {
   /** 未传 `output_dir` 时的部署默认输出目录；仍缺省时写到工作目录。 */
   defaultOutputDir?: string
   /** Inkscape 导出端口；缺省时 `export_pdf: true` 报 setup_required。 */
-  exportFigure?: ExportFigurePort
+  exportFigure?: ExportFigurePort | undefined
   /** 摘要附图的字高内控下限（毫米，Config.figureMinCharHeightMm）；缺省只量测。 */
   minCharHeightMm?: number
   /** 所级体例的纸面净距下限（`leader.paperGapMinMm`）；缺省不做纸面净距判定。 */

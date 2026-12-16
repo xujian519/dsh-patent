@@ -618,6 +618,7 @@ describe('resolveFigureEvidence review and approval', () => {
         signal,
       )
       expect(result.summary?.status).toBe('passed')
+      expect(result.summary?.issues).not.toContainEqual(expect.objectContaining({ check: 'evidenceCheck' }))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

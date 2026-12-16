@@ -96,11 +96,11 @@ export type PatentCaseSearchOutput = InferValue<typeof PATENT_CASE_SEARCH_OUTPUT
 
 /** Injected case-law search (tests override; production wires ctx.patentKnowledge.caseLawSearch). */
 export type PatentCaseSearchDeps = {
-  search?: (query: string, options?: CaseLawSearchOptions) => CaseLawHit[]
+  search?: ((query: string, options?: CaseLawSearchOptions) => CaseLawHit[]) | undefined
   /** Resolved knowledge.db path, used for the setup-required check and surfaced as the output's `dbPath` field. */
-  dbPath?: string
+  dbPath?: string | undefined
   /** Corpus freshness reader (production: ctx.patentKnowledge.corpusInfo). */
-  corpusInfo?: () => CorpusInfo
+  corpusInfo?: (() => CorpusInfo) | undefined
 }
 
 const INSTALL_GUIDANCE = knowledgeInstallGuidance('判例库')

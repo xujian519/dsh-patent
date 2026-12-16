@@ -68,6 +68,7 @@
     "packages/patent/patent-tools/src/figure/annotation-check.ts|packages/patent/patent-tools/src/figure/solver/annotation.ts",
     "packages/patent/patent-tools/src/figure/annotation/bridge.ts|packages/patent/patent-tools/src/figure/annotation/bridge.ts",
     "packages/patent/patent-tools/src/figure/annotation/spec-link.ts|packages/patent/patent-tools/src/figure/annotation/spec-link.ts",
+    "packages/patent/patent-tools/src/figure/artifact.ts|packages/patent/patent-tools/src/figure/artifact.ts",
     "packages/patent/patent-tools/src/figure/engine.ts|packages/patent/patent-tools/src/figure/solver/index.ts",
     "packages/patent/patent-tools/src/figure/freecad-hatch-script.ts|packages/patent/patent-tools/src/figure/freecad-section-script.ts",
     "packages/patent/patent-tools/src/figure/freecad-renderer.ts|packages/patent/patent-tools/src/figure/freecad-renderer.ts",

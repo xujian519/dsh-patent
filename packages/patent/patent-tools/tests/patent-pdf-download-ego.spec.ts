@@ -73,6 +73,13 @@ describe('buildDownloadScript', () => {
     expect(script).toContain('fs.mkdirSync(evidenceDir, { recursive: true })')
     expect(script).toContain('const evidencePath = evidenceDir + \'/evidence-\' + patent + \'.png\'')
     expect(script).toContain('payload.recorded = outputDir + \'/evidence\'')
+    // 截图拍的是专利页，必须在跳转到 PDF 地址之前执行。
+    const patentPage = script.indexOf("page.goto('https://patents.google.com/patent/'")
+    const screenshot = script.indexOf('Page.captureScreenshot')
+    const pdfPage = script.indexOf('await page.goto(pdfUrl')
+    expect(patentPage).toBeGreaterThan(-1)
+    expect(screenshot).toBeGreaterThan(patentPage)
+    expect(screenshot).toBeLessThan(pdfPage)
   })
 })
 

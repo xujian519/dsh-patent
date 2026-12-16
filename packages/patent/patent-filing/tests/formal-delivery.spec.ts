@@ -148,6 +148,7 @@ type ProviderOptions = {
     readonly svgSha256: string
   }
   readonly figureMetrics?: readonly Record<string, unknown>[]
+  readonly figures?: number
 }
 
 const CLEAN_PREFLIGHT: FilingPreflightReport = {
@@ -181,12 +182,29 @@ function buildSpawner(options: ProviderOptions) {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
     if (script.endsWith('render_figures.py')) {
+      const outDir = argv[argv.indexOf('--out-dir') + 1]
+      if (outDir !== undefined) {
+        mkdirSync(outDir, { recursive: true })
+        const rendered = join(outDir, 'rendered.png')
+        writeFileSync(rendered, 'rendered')
+        return stdoutHandle(JSON.stringify({ status: 'ok', figures: [rendered] }))
+      }
       return stdoutHandle(JSON.stringify({ status: 'ok', figures: ['/tmp/rendered.png'] }))
     }
     if (script.endsWith('build.py')) {
       options.onBuild?.()
       const out = argv[argv.indexOf('--out') + 1]
-      if (out !== undefined) writeFileSync(out, zipSync({ '[Content_Types].xml': strToU8('<Types/>') }))
+      if (out !== undefined) {
+        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+        const contentPath = argv[argv.indexOf('--content') + 1]
+        if (contentPath !== undefined) {
+          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures?: string[] }
+          for (const [index, figure] of (content.figures ?? []).entries()) {
+            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+          }
+        }
+        writeFileSync(out, zipSync(entries))
+      }
       return stdoutHandle(buildReport)
     }
     if (script.endsWith('verify.py')) {
@@ -202,7 +220,7 @@ function buildSpawner(options: ProviderOptions) {
           claims: 1,
           numbering: '无',
           tables: 0,
-          figures: 0,
+          figures: options.figures ?? 0,
           layout: { abstract: { paragraphs: 1, figures: 0 } },
           template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
           ...(options.omitHygiene === true
@@ -228,7 +246,7 @@ function buildSpawner(options: ProviderOptions) {
 function evidenceFixture(
   caseId: CaseId,
   svgSha256: string,
-): Pick<FigureCapabilityProviders, 'artifacts' | 'verification'> {
+): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries'> {
   const report: FigureCheckReport = { status: 'passed', findings: [], assessmentIssues: [], summary: 'passed' }
   const checks: FigureChecks = {
     renderCheck: report,
@@ -284,6 +302,18 @@ function evidenceFixture(
     verification: {
       verify: async () => ({ checks, consistent: true, issues: [] }),
     },
+    deliveries: {
+      record: async () => ({
+        artifactRef: `drawing_artifact@${'9'.repeat(64)}`,
+        artifactDigest,
+        manifestSha256: '8'.repeat(64),
+      }),
+      preview: () => ({
+        artifactRef: `drawing_artifact@${'9'.repeat(64)}`,
+        artifactDigest,
+        manifestSha256: '8'.repeat(64),
+      }),
+    },
   }
 }
 
@@ -306,6 +336,7 @@ function providerOptions(options: ProviderOptions = {}) {
     verification: evidence?.verification ?? { verify: () => Promise.reject(new Error('unused')) },
     artifacts: evidence?.artifacts ?? { read: () => Promise.reject(new Error('unused')) },
     approvals,
+    ...(evidence === undefined ? {} : { deliveries: evidence.deliveries }),
     ...(options.missingPreflight === true
       ? {}
       : {
@@ -451,7 +482,7 @@ describe('formal filing delivery', () => {
     [
       'below-minimum',
       (path: string) => abstractMetric(path),
-      ['0.8571 mm', '低于下限 1 mm', '度量来源 svg-text', '源 SVG /in/fig1.svg'],
+      ['0.8571 mm', '低于下限 1 mm', '度量来源 svg-text', '源 SVG /in/fig1.svg', '请增大摘要附图中文字号'],
     ],
     [
       'not-measured',
@@ -468,7 +499,7 @@ describe('formal filing delivery', () => {
         font_size_source: 'not-measured',
         shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'not-measured' },
       }),
-      ['未量测', 'fontSizeSource=not-measured', 'textCount=0', '下限 1 mm'],
+      ['未量测', 'fontSizeSource=not-measured', 'textCount=0', '下限 1 mm', '请改用带可量测 <text> 字号的 SVG'],
     ],
   ] as const)('rejects formal when the abstract figure font is %s before publishing', async (_label, metricFor, snippets) => {
     const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
@@ -497,6 +528,61 @@ describe('formal filing delivery', () => {
       )
       for (const snippet of snippets) expect(failure.message).toContain(snippet)
       expect(existsSync(join(value.work, `申请文件.formal-${digest.slice(7)}.docx`))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('builds a formal filing with figures when the abstract font meets the threshold', async () => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha },
+      figureMetrics: [abstractMetric('/in/fig1.svg', {
+        paper_font_size_mm: 1.3333,
+        shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' },
+      })],
+      figures: 1,
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      const digest = digestOf(draft, [ACCEPTANCE_REF])
+      const result = await buildFiling(
+        formalInput({
+          content: contentFromDraft(draft),
+          draft,
+          outputDir: value.work,
+          acceptanceRef: ACCEPTANCE_REF,
+          captionInImage: [true],
+        }),
+        value.engineOptions,
+        value.work,
+        SIGNAL,
+      )
+      expect(result.docxPath).toBe(join(value.work, `申请文件.formal-${digest.slice(7)}.docx`))
+      expect(result.deliveryProfile).toBe('formal')
+      expect(result.figureMetrics).toMatchObject([{
+        section: 'abstract_figure',
+        paperFontSizeMm: 1.3333,
+        fontSizeSource: 'svg-text',
+      }])
+      expect(result.warnings.some(warning => warning.includes('摘要附图字号'))).toBe(false)
+      const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
+      expect(manifest).toMatchObject({
+        version: 3,
+        deliveryProfile: 'formal',
+        draftDigest: digest,
+        figures: [{
+          figureNumber: 1,
+          acceptanceRef: ACCEPTANCE_REF,
+          artifactRef: `drawing_artifact@${'7'.repeat(64)}`,
+          sourceFigureKind: 'svg',
+          evidenceGrade: 'basic',
+        }],
+        verification: { passed: true, errors: [] },
+      })
+      expect(existsSync(result.docxPath)).toBe(true)
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

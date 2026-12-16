@@ -109,7 +109,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(evaluateAbstractFigureFont(undefined, true, 1.25)).toEqual({
       status: 'not-measured',
       thresholdMm: 1.25,
-      message: '成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 1.25 mm（度量来源 not-measured）',
+      message: '成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 1.25 mm（度量来源 not-measured）；请确认成文引擎输出 figure_metrics 后重试',
     })
     const nonAbstract = metric({
       section: 'figures',
@@ -121,7 +121,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(evaluateAbstractFigureFont([nonAbstract], true, 1)).toEqual({
       status: 'not-measured',
       thresholdMm: 1,
-      message: '成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 1 mm（度量来源 not-measured）',
+      message: '成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 1 mm（度量来源 not-measured）；请确认成文引擎输出 figure_metrics 后重试',
     })
   })
 
@@ -130,7 +130,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(result).toEqual({
       status: 'below-minimum',
       thresholdMm: 1,
-      message: '摘要附图纸面字号 0.8571 mm 低于下限 1 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））',
+      message: '摘要附图纸面字号 0.8571 mm 低于下限 1 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））；请增大摘要附图中文字号，或经复核调整 figureAbstractMinFontSizeMm',
     })
   })
 
@@ -148,11 +148,19 @@ describe('evaluateAbstractFigureFont', () => {
     )).toEqual({ status: 'ok', thresholdMm })
   })
 
+  it('reports the configured threshold without rounding it to the displayed measurement precision', () => {
+    expect(evaluateAbstractFigureFont([metric({ paperFontSizeMm: 1.2345 })], true, 1.234567)).toEqual({
+      status: 'below-minimum',
+      thresholdMm: 1.234567,
+      message: '摘要附图纸面字号 1.2345 mm 低于下限 1.234567 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））；请增大摘要附图中文字号，或经复核调整 figureAbstractMinFontSizeMm',
+    })
+  })
+
   it('compares against a configured threshold above the 1.0 mm default', () => {
     expect(evaluateAbstractFigureFont([metric({ paperFontSizeMm: 1.3333 })], true, 1.5)).toEqual({
       status: 'below-minimum',
       thresholdMm: 1.5,
-      message: '摘要附图纸面字号 1.3333 mm 低于下限 1.5 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））',
+      message: '摘要附图纸面字号 1.3333 mm 低于下限 1.5 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））；请增大摘要附图中文字号，或经复核调整 figureAbstractMinFontSizeMm',
     })
   })
 
@@ -167,7 +175,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(result).toEqual({
       status: 'not-measured',
       thresholdMm: 1,
-      message: '摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 /in/fig1.png），下限 1 mm',
+      message: '摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 /in/fig1.png），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm',
     })
   })
 
@@ -182,7 +190,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(result).toEqual({
       status: 'not-measured',
       thresholdMm: 1,
-      message: '摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 SVG /in/outlined.svg（textCount=0，hasGenerationMetadata=false）），下限 1 mm',
+      message: '摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 SVG /in/outlined.svg（textCount=0，hasGenerationMetadata=false）），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm',
     })
   })
 
@@ -197,7 +205,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(result).toEqual({
       status: 'not-measured',
       thresholdMm: 1,
-      message: '摘要附图纸面字号未量测（图1，paperFontSizeMm=1.2，fontSizeSource=not-measured，源 SVG /in/fig1.svg（hasGenerationMetadata=true）），下限 1 mm',
+      message: '摘要附图纸面字号未量测（图1，paperFontSizeMm=1.2，fontSizeSource=not-measured，源 SVG /in/fig1.svg（hasGenerationMetadata=true）），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm',
     })
   })
 
@@ -218,7 +226,7 @@ describe('evaluateAbstractFigureFont', () => {
     expect(evaluateAbstractFigureFont([other, abstract], true, 1)).toEqual({
       status: 'below-minimum',
       thresholdMm: 1,
-      message: '摘要附图纸面字号 0.9 mm 低于下限 1 mm（图1，度量来源 figure-input-json，源 SVG /in/outlined.svg（textCount=4，hasGenerationMetadata=true））',
+      message: '摘要附图纸面字号 0.9 mm 低于下限 1 mm（图1，度量来源 figure-input-json，源 SVG /in/outlined.svg（textCount=4，hasGenerationMetadata=true））；请增大摘要附图中文字号，或经复核调整 figureAbstractMinFontSizeMm',
     })
   })
 })

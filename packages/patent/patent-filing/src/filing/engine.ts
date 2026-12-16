@@ -144,7 +144,7 @@ export interface BuildEngineOptions extends EngineInvocation {
   figureEvidenceGate?: FigureEvidenceGate
   /** 成文预检档位；缺省 `warning`（记录阻断项并继续成文）。 */
   filingPreflightGate?: FilingPreflightGate
-  /** 摘要附图纸面字号部署阈值（毫米）；缺省 1.0。 */
+  /** 摘要附图纸面字号下限（毫米）；缺省 1.0。formal 档拒绝低于下限或未量测，review 档只写入 warnings。 */
   figureAbstractMinFontSizeMm?: number
   /** 已解析的内容卫生策略；缺省读随包默认清单。 */
   contentHygienePolicy?: ResolvedContentHygienePolicy

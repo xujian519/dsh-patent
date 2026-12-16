@@ -339,7 +339,7 @@ describe('buildFiling', () => {
         shadow: { metric: 'paper_font_size_mm', thresholdMm: 1.25, status: 'below-minimum' },
       }])
       expect(result.warnings).toContain(
-        '摘要附图字号（review 待确认稿）：摘要附图纸面字号 1.23 mm 低于下限 1.25 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））',
+        '摘要附图字号（review 待确认稿）：摘要附图纸面字号 1.23 mm 低于下限 1.25 mm（图1，度量来源 svg-text，源 SVG /in/fig1.svg（textCount=5，hasGenerationMetadata=false））；请增大摘要附图中文字号，或经复核调整 figureAbstractMinFontSizeMm',
       )
     } finally {
       rmSync(outDir, { recursive: true, force: true })
@@ -388,7 +388,7 @@ describe('buildFiling', () => {
       )
       expect(unmeasured.verification.passed).toBe(true)
       expect(unmeasured.warnings).toContain(
-        '摘要附图字号（review 待确认稿）：摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 /in/fig1.png），下限 1 mm',
+        '摘要附图字号（review 待确认稿）：摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 /in/fig1.png），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm',
       )
       const acceptable = await buildFiling(
         {

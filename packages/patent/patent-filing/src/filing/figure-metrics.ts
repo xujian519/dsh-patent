@@ -112,9 +112,9 @@ export type AbstractFigureFontEvaluation =
     readonly message: string
   }
 
-/** 毫米数值的稳定文本：保留至四位小数并去掉尾随零。 */
+/** 毫米数值的稳定文本。 */
 function formatMm(value: number): string {
-  return String(Math.round(value * 10000) / 10000)
+  return String(value)
 }
 
 /** 描述摘要附图源件类别与可量测线索。 */
@@ -129,15 +129,15 @@ function describeFigureSource(metric: FigurePlacementMetric): string {
   return `${kind} ${metric.source.path}${suffix}`
 }
 
-/** 组装未量测原因，写明来源与当前阈值。 */
+/** 组装未量测原因，写明来源、当前阈值与可执行修改建议。 */
 function unmeasuredFontMessage(metric: FigurePlacementMetric | undefined, thresholdMm: number): string {
   if (metric === undefined) {
-    return `成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 ${formatMm(thresholdMm)} mm（度量来源 not-measured）`
+    return `成文报告缺少摘要附图落版度量（figure_metrics.abstract_figure），无法确认纸面字号达到下限 ${formatMm(thresholdMm)} mm（度量来源 not-measured）；请确认成文引擎输出 figure_metrics 后重试`
   }
   const font = metric.paperFontSizeMm === undefined
     ? `fontSizeSource=${metric.fontSizeSource}`
     : `paperFontSizeMm=${formatMm(metric.paperFontSizeMm)}，fontSizeSource=${metric.fontSizeSource}`
-  return `摘要附图纸面字号未量测（图${String(metric.figureNumber)}，${font}，源 ${describeFigureSource(metric)}），下限 ${formatMm(thresholdMm)} mm`
+  return `摘要附图纸面字号未量测（图${String(metric.figureNumber)}，${font}，源 ${describeFigureSource(metric)}），下限 ${formatMm(thresholdMm)} mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm`
 }
 
 /**
@@ -167,7 +167,7 @@ export function evaluateAbstractFigureFont(
     return {
       status: 'below-minimum',
       thresholdMm,
-      message: `摘要附图纸面字号 ${formatMm(metric.paperFontSizeMm)} mm 低于下限 ${formatMm(thresholdMm)} mm（图${String(metric.figureNumber)}，度量来源 ${metric.fontSizeSource}，源 ${describeFigureSource(metric)}）`,
+      message: `摘要附图纸面字号 ${formatMm(metric.paperFontSizeMm)} mm 低于下限 ${formatMm(thresholdMm)} mm（图${String(metric.figureNumber)}，度量来源 ${metric.fontSizeSource}，源 ${describeFigureSource(metric)}）；请增大摘要附图中文字号，或经复核调整 figureAbstractMinFontSizeMm`,
     }
   }
   return { status: 'ok', thresholdMm }

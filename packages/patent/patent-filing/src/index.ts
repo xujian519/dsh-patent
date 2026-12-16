@@ -30,7 +30,7 @@ export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-pat
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
-export { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from './types.ts'
+export { PatentFilingError } from './types.ts'
 export type * from './types.ts'
 
 /** Cordis plugin name. */

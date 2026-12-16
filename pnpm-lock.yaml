@@ -21153,6 +21153,9 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
 
   packages/patent/patent-index-asset:
     dependencies:

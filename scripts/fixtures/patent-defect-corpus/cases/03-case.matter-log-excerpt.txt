@@ -1,0 +1,5 @@
+# Sanitized excerpt from the 03-utility-model case matter log
+- Final text was built with build_patent_filing (5 sections, 9 claims, 3 figures) and passed verify_patent_filing.
+- render_patent_document(claims-spec) was rejected by the delivery gate for missing a completed patent_workflow_run record for patent_disclosure_v1;
+  the session did not rerun the manifest, while build_patent_filing still succeeded because its delivery gate did not require that manifest.
+- A review version of the split abstract had carried a keyword line; it was removed in a later revision.

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "purpose": "Sanitized, read-only case-derived regression fixtures for the patent filing quality gates (v3 plan Q0).",
+  "sanitization": {
+    "meta": "Applicant, inventor, and agent are replaced with 待补录; case numbers use fixture-* ids; dates are fixed to 2026-01-01.",
+    "paths": "Absolute figure paths are replaced with local fixture basenames; unrelated case files are not copied.",
+    "technicalText": "Claims, specification, abstract, and SVG geometry are preserved; figureFiles and abstractFigure are trimmed only where noted."
+  },
+  "cases": [
+    {
+      "id": "case-03-utility-model",
+      "draft": "03-case.draft.json",
+      "figures": [
+        "03-fig1.svg",
+        "03-fig2.svg",
+        "03-fig3.svg"
+      ],
+      "matterLogExcerpt": "03-case.matter-log-excerpt.txt",
+      "notes": "All three figures and abstractFigure 1 are preserved."
+    },
+    {
+      "id": "case-um005-utility-model",
+      "draft": "um005-case.draft.json",
+      "figures": [
+        "um005-fig1.svg"
+      ],
+      "matterLogExcerpt": "um005-case.matter-log-excerpt.txt",
+      "notes": "Only fig1 is kept; figureFiles and drawingDescriptions are trimmed to one entry and abstractFigure is set to 1. The SVG was generated with text converted to paths."
+    },
+    {
+      "id": "case-invention-01",
+      "draft": "hongjiang-case.draft.json",
+      "figures": [
+        "hongjiang-fig1.svg"
+      ],
+      "matterLogExcerpt": "hongjiang-case.matter-log-excerpt.txt",
+      "notes": "Only fig1 is kept; figureFiles and drawingDescriptions are trimmed to one entry and abstractFigure is set to 1. The SVG keeps text elements."
+    }
+  ],
+  "defects": [
+    {
+      "id": "abstract-keyword-line",
+      "plannedTask": "Q1a",
+      "hit": "03-abstract-keyword.hit.txt",
+      "clean": "03-abstract-keyword.clean.txt",
+      "observation": "The hit text contains a line-start 关键词： line; the clean text is the later revision without it."
+    },
+    {
+      "id": "figure-text-outlined",
+      "plannedTask": "Q3a",
+      "hit": "um005-fig1.svg",
+      "clean": "hongjiang-fig1.svg",
+      "observation": "The hit SVG has 0 text elements (labels are paths); the clean SVG has text elements with font-size."
+    },
+    {
+      "id": "content-hygiene",
+      "plannedTask": "Q2",
+      "hit": "hongjiang-claims-spec-excerpt.hit.txt",
+      "clean": "hongjiang-claims-spec-excerpt.clean.txt",
+      "observation": "The hit excerpt carries the rendered claims-spec review markers (XX firm, 待补充, 免责声明, 关键词 line, 落款); the clean excerpt is the same excerpt with those markers removed."
+    }
+  ]
+}

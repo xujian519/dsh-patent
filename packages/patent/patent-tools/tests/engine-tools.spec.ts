@@ -10,7 +10,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { RuleSet } from '@deepseek-ai/dsh-patent-core'
-import type { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
+import { EvidenceEngine, type EvidenceExternalInputs } from '@deepseek-ai/dsh-patent-core'
 import { createRuleCheckTool, ruleWarningMessages, type RuleCheckOutput } from '../src/tool/rule-check.ts'
 import { createEvaluateEvidenceTool } from '../src/tool/evaluate-evidence.ts'
 import { createClaimChartBuildTool } from '../src/tool/claim-chart-build.ts'
@@ -335,9 +335,12 @@ describe('rule_check', () => {
 })
 
 describe('evaluate_evidence', () => {
-  const engine = {
-    judge: (span: { id: string }) => ({
-      spanId: span.id, overallScore: 0.85, confidence: 0.9,
+  let seenExternal: EvidenceExternalInputs | undefined
+  const engine = new EvidenceEngine()
+  engine.judge = (span, _basis, _evidenceType, external) => {
+    seenExternal = external
+    return {
+      spanId: span.id, direction: span.direction, overallScore: 0.85, confidence: 0.9,
       relevanceJudgment: { dimension: 'relevance', score: 0.9, level: 'high', reasoning: 'r' },
       legalityJudgment: { dimension: 'legality', score: 0.8, level: 'high', reasoning: 'r' },
       authenticityJudgment: { dimension: 'authenticity', score: 0.7, level: 'medium', reasoning: 'r' },
@@ -345,18 +348,21 @@ describe('evaluate_evidence', () => {
         { ruleId: 'EVI-001', name: 'n', action: 'block', severity: 'error', satisfied: true, pendingInputs: [], failedConditions: [] },
         { ruleId: 'EVI-011', name: 'm', action: 'block', severity: 'error', satisfied: false, pendingInputs: ['notarized'], failedConditions: [] },
       ],
-    }),
-    assessBurdenOfProof: (_caseType: string) => ({ burdenHolder: 'h', standard: 's', hasShifted: false, reasoning: 'r' }),
-  } as unknown as EvidenceEngine
+    }
+  }
+  engine.assessBurdenOfProof = () => ({ burdenHolder: 'h', standard: 's', hasShifted: false, reasoning: 'r' })
 
   it('judges a snippet and carries EVI-011 guard fields', async () => {
     const tool = createEvaluateEvidenceTool({ engine })
     const ctx = await ctxWith(tool)
-    const result = await execute(ctx, 'evaluate_evidence', { snippet: 's', caseType: 'invalidation', notarized: true, translated: true }, 'ev-1')
+    const result = await execute(ctx, 'evaluate_evidence', {
+      snippet: 's', caseType: 'invalidation', notarized: true, translated: true, language: 'zh',
+    }, 'ev-1')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
     expect(text(result)).toContain('0.85')
     expect(text(result)).toContain('EVI-011')
+    expect(seenExternal).toMatchObject({ notarized: true, translated: true, language: 'zh' })
   })
 })
 

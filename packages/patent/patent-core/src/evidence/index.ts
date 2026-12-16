@@ -33,6 +33,7 @@ export {
 export { ClaimBinding } from './claimBinding.ts'
 export { ConflictDetector, type EvidenceConflict } from './conflict.ts'
 export { EvidenceEngine } from './engine.ts'
+export { isChineseEvidenceLanguage } from './conditions.ts'
 export { inferEvidenceType } from './judgment.ts'
 export { evaluateFourElements } from './public-use.ts'
 export { STANDARD_PREPONDERANCE, STANDARD_CLEAR_CONVINCING } from './proof-standard.ts'

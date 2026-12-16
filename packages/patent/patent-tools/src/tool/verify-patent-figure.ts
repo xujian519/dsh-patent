@@ -31,10 +31,8 @@ import {
   figureAcceptanceRef,
   parseDrawingArtifactJson,
   readDrawingArtifactVersion,
-  resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
-import { resolve } from 'node:path'
 import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.ts'
@@ -531,16 +529,7 @@ type WriteAcceptanceInput = {
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
   const allowCasePath = input.allowCasePath === true
   const store = artifactStore(input.cwd, input.workRoot, allowCasePath)
-  const caseDir = input.workRoot === undefined || allowCasePath
-    ? resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
-    : ((): string => {
-      const workRoot = resolve(input.cwd, input.workRoot)
-      return resolveConfinedPath(resolve(workRoot, input.caseId), workRoot, '案卷目录', message => new PatentToolError(
-        'invalid_tool_input',
-        message,
-        { tool: 'verify_patent_figure' },
-      ))
-    })()
+  const caseDir = resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
   let text: string
   try {
     text = (await store.getArtifact(caseDir, input.artifactRef)).text

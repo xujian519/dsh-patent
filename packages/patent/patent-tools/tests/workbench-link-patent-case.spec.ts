@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -123,6 +123,23 @@ describe('parseMatterLogStages', () => {
 
   it('marks a mentioned stage without progress or completion words as todo and skips blank lines', () => {
     expect(parseMatterLogStages('\n\nL4 等待补充材料\n')).toEqual({ l4: 'todo' })
+  })
+
+  it('does not treat negated completion or progress words as done or doing', () => {
+    const log = [
+      'L1 交底书理解未完成',
+      'L2 检索尚未通过',
+      'L3 撰写无法归档',
+      'L4 答复没有开始',
+      'L5 未完成，目前进行中',
+    ].join('\n')
+    expect(parseMatterLogStages(log)).toEqual({
+      l1: 'todo',
+      l2: 'todo',
+      l3: 'todo',
+      l4: 'todo',
+      l5: 'doing',
+    })
   })
 })
 
@@ -302,10 +319,30 @@ describe('workbench_link_patent_case', () => {
   it('rejects a case number that is not a single directory name, before any HTTP call', async () => {
     const sim = new WorkbenchSim()
     const tool = makeTool(sim, null)
-    for (const caseNumber of ['../x', 'a/b', '..', '.', 'a\\b']) {
+    for (const caseNumber of ['../x', 'a/b', '..', '.', 'a\\b', '/etc/passwd', 'C:CN1']) {
       await expect(tool.execute({ caseNumber }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
     }
     expect(sim.calls).toHaveLength(0)
+  })
+
+  it.skipIf(process.platform === 'win32')('rejects a case directory symlink that escapes the case root', async () => {
+    const sim = new WorkbenchSim()
+    const root = mkdtempSync(join(tmpdir(), 'dsh-workbench-root-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dsh-workbench-outside-'))
+    try {
+      symlinkSync(outside, join(root, 'CN-EVIL'), 'dir')
+      const tool = createWorkbenchLinkPatentCaseTool({
+        baseUrl: 'http://127.0.0.1:3180',
+        caseRoot: root,
+        fetchJson: sim.fetchJson,
+        readMatterLog: async () => null,
+      })
+      await expect(tool.execute({ caseNumber: 'CN-EVIL' }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      expect(sim.calls).toHaveLength(0)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 
   it('bounds every workbench request with a signal composed from exec.signal', async () => {
@@ -430,7 +467,7 @@ describe('workbench_link_patent_case', () => {
     }
   })
 
-  it('rejects a malformed dictionary or task payload at the wire boundary', async () => {
+  it('ignores malformed dictionary entries and rejects malformed task rows at the wire boundary', async () => {
     const fetchJson: FetchJson = async (url, init) => {
       if (init?.method !== undefined) {
         return { status: 201, json: { ok: true, task: { id: 't1', parentId: null, title: 'CN1', typeCode: 'patent_case', statusCode: 'todo', source: 'patent' } } }
@@ -441,6 +478,7 @@ describe('workbench_link_patent_case', () => {
     const tool = createWorkbenchLinkPatentCaseTool({ baseUrl: 'http://127.0.0.1:3180', caseRoot: '/cases', fetchJson, readMatterLog: async () => null })
     const value = await tool.execute({ caseNumber: 'CN1' }, exec) as WorkbenchLinkPatentCaseOutput
     expect(value.ok).toBe(true)
+    // 非字符串 code 的字典项按不存在处理，六个 patent_* 字典项都要补建。
     expect(value.dictionariesEnsured).toHaveLength(6)
 
     const badTasks = createWorkbenchLinkPatentCaseTool({

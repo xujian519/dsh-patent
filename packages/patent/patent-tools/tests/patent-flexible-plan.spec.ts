@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -20,6 +21,7 @@ import {
 } from '../src/tool/patent-flexible-plan.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
 
 afterEach(disposeTrackedContexts)
@@ -342,7 +344,8 @@ describe('flexible_plan', () => {
     await noModelTool.execute({ action: 'create', caseId: 'c', caseType: 'drafting', stages: STAGES }, exec)
     await expect(noModelTool.execute({ action: 'run', caseId: 'c' }, exec)).rejects.toThrow('未提供模型客户端')
 
-    const toolWithModel = createFlexiblePlanTool({ store: new MemoryPlanStore(), model: fakeModel(), cwd: join(tmpdir(), 'dsh-patent-tools-plan-run-') })
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-plan-run-'))
+    const toolWithModel = createFlexiblePlanTool({ store: new MemoryPlanStore(), model: fakeModel(), cwd: temp })
     await toolWithModel.execute({ action: 'create', caseId: 'c2', caseType: 'drafting', stages: STAGES }, exec)
     const run = (await toolWithModel.execute({ action: 'run', caseId: 'c2' }, exec)) as FlexiblePlanOutput
     expect(run.run?.manifestId).toBe('flexible_c2')
@@ -397,6 +400,15 @@ describe('flexible_plan', () => {
     expect(created.plan?.technicalField).toBe('软件')
     expect(created.plan?.stages[0]?.atom).toBe('extract')
     expect(created.plan?.stages[0]?.params).toEqual({ p: 1 })
+    // 换一个工具实例从磁盘读回，确认不是仅存于首调用的返回对象。
+    const reader = createFlexiblePlanTool({ cwd: temp })
+    const loaded = (await reader.execute({ action: 'get', caseId: 'disk-case' }, exec)) as FlexiblePlanOutput
+    expect(loaded.plan).toMatchObject({
+      caseId: 'disk-case',
+      caseType: 'drafting',
+      technicalField: '软件',
+    })
+    expect(loaded.plan?.stages.map(stage => stage.id)).toEqual(['extract'])
   })
 
   it('keeps the default plan store under the configured case root', async () => {
@@ -406,6 +418,9 @@ describe('flexible_plan', () => {
       .rejects.toThrow(PatentToolError)
     await expect(access(join(temp, 'escape'))).rejects.toThrow()
     await expect(access(join(temp, 'cases'))).rejects.toThrow()
+    await tool.execute({ action: 'create', caseId: 'CN-1', caseType: 'drafting' }, exec)
+    await expect(access(join(temp, 'cases', 'CN-1', 'workflow-runs', 'flexible-plans', 'CN-1.json')))
+      .resolves.toBeUndefined()
   })
 
   it('runs with a configured case root', async () => {
@@ -427,7 +442,65 @@ describe('flexible_plan', () => {
       action: 'run', caseId: 'c', inputText: '新交底书', maxResults: 3, autoConfirm: true,
     }, exec)) as FlexiblePlanOutput
     expect(run.run?.completed).toBe(true)
-    expect(run.plan?.stages.every(s => s.status === 'confirmed' || s.status === 'pending')).toBe(true)
+    expect(run.plan?.stages.map(stage => stage.status)).toEqual(['confirmed', 'confirmed'])
+  })
+
+  it('passes approveStageIds through run so a plan approval gate can be granted', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-'))
+    const store = new MemoryPlanStore()
+    const tool = createFlexiblePlanTool({ store, model: fakeModel(), cwd: temp })
+    const gateStages = [
+      STAGES[0]!,
+      { id: 'gate', name: '审批', goal: '确认提取结果', strategy: 'chain' as const, atom: 'approval-gate', params: { review_context: '确认提取结果' } },
+    ]
+    await tool.execute({ action: 'create', caseId: 'g', caseType: 'drafting', inputText: '交底书', stages: gateStages }, exec)
+    const paused = (await tool.execute({ action: 'run', caseId: 'g' }, exec)) as FlexiblePlanOutput
+    expect(paused.run?.completed).toBe(false)
+    expect(paused.run?.interrupted?.stageId).toBe('gate')
+
+    const granted = (await tool.execute({ action: 'run', caseId: 'g', approveStageIds: ['gate'] }, exec)) as FlexiblePlanOutput
+    expect(granted.run?.interrupted).toBeUndefined()
+    expect(granted.run?.completed).toBe(true)
+    expect(granted.run?.stages.map(stage => stage.stageId)).toEqual(['extract', 'gate'])
+  })
+
+  it('refuses approveStageIds and asks the approval service when approveStageGates is on', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-'))
+    const store = new MemoryPlanStore()
+    const requests: Array<{ callId?: unknown; reason?: string }> = []
+    const tool = createFlexiblePlanTool({
+      store,
+      model: fakeModel(),
+      cwd: temp,
+      approveStageGates: true,
+      approval: () => ({
+        policyOf: () => 'ask',
+        request: async (request) => {
+          requests.push(request)
+          return 'allowed-once'
+        },
+      }),
+    })
+    const gateStages = [
+      STAGES[0]!,
+      { id: 'gate', name: '审批', goal: '确认提取结果', strategy: 'chain' as const, atom: 'approval-gate', params: { review_context: '确认提取结果' } },
+    ]
+    await tool.execute({ action: 'create', caseId: 'live', caseType: 'drafting', inputText: '交底书', stages: gateStages }, exec)
+    const liveExec: Parameters<ToolDefinition['execute']>[1] = {
+      ...exec,
+      callId: ToolCallId('flex-live-call'),
+      agent: Object.assign({ id: SessionId('sess-1') } as Agent, {
+        session: { id: SessionId('sess-1'), append: () => {} },
+      }),
+    }
+    await expect(tool.execute({ action: 'run', caseId: 'live', approveStageIds: ['gate'] }, liveExec))
+      .rejects.toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+    const value = (await tool.execute({ action: 'run', caseId: 'live' }, liveExec)) as FlexiblePlanOutput
+    expect(value.run?.completed).toBe(true)
+    expect(value.run?.interrupted).toBeUndefined()
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.callId).toBe(ToolCallId('flex-live-call'))
+    expect(requests[0]?.reason).toContain('flexible_live')
   })
 
   it('renders through the registered tool', async () => {

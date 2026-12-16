@@ -9,6 +9,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { LegalStatusChecker } from '@deepseek-ai/nuo-patent'
 import { PatentToolError } from '../error.ts'
+import { normalizePatentNumber } from '@deepseek-ai/dsh-patent-data'
 import type { CniprChannel, CniprLegalRecord, CniprLegalStatusItem } from '@deepseek-ai/dsh-patent-data'
 import {
   CHANNEL_CONSULT_SCHEMA,
@@ -54,7 +55,7 @@ export type PatentLegalStatusOutput = {
   retrievedAt: string
   /** Every channel this call consulted: who served it, who was skipped, and why. */
   channelsConsulted: ChannelConsult[]
-  /** Number of patent numbers silently dropped over the 20-item cap. */
+  /** Number of patent numbers over the 20-item cap that were not queried. */
   truncatedCount?: number
   /** 通道级告警（某通道被咨询过但未能服务），例如 CNIPR 登录态失效。 */
   warnings: string[]
@@ -80,13 +81,13 @@ const MAX_CONCURRENCY = 20
 
 const DESCRIPTION = [
   '- Queries patent legal status (Active / Expired / Abandoned) and estimated expiration from Google Patents',
-  '- Batch: pass 1-20 patent numbers; individual failures are reported per-patent without aborting the batch',
+  '- Batch: pass 1-20 patent numbers (normalized to upper case with spaces, dashes and colons removed; a batch with no non-blank number is rejected with invalid_tool_input); individual failures are reported per-patent without aborting the batch',
   '- Returns title, status, estimated expiration, filing/grant dates, applicant, inventor, and status event history',
   '',
   'Usage notes:',
   '  - Read-only; makes one network request per patent (concurrency 4 by default, 1-20)',
   '  - retrievedAt is when this batch was fetched, and channelsConsulted records every channel this call queried, skipped, or failed on, so a report states when and from where the statuses came',
-  '  - 每个结果点名服务它的 channel。中国申请号/公开(公告)号在 Google Patents 通道查不到时，部署启用 CNIPR 通道重查一次：该通道只出法律状态公告记录（announce_date / status / status_info），其余字段为空，status 取其中公告日最新的一条',
+  '  - 每个结果点名服务它的 channel。中国申请号/公开(公告)号在 Google Patents 通道查不到时，部署启用 CNIPR 通道重查一次：该通道只出法律状态公告记录（announce_date / status / status_info）；重查成后保留首通道已有的标题、申请人、日期等元数据，只替换 status、events 与 channel，status 取其中公告日最新的一条',
   '  - 通道失败不是整批失败：失败的号保留 nuo 通道的原因，被咨询过但未能服务的通道写在 warnings 里',
 ].join('\n')
 
@@ -131,22 +132,21 @@ function latestCniprRecord(records: readonly CniprLegalRecord[]): CniprLegalReco
   return latest
 }
 
-/** CNIPR 通道能服务的那一篇：状态与事件来自该通道，其余字段为空（它不发布这些）。 */
-function cniprLegalStatusItem(patentNumber: string, records: readonly CniprLegalRecord[]): PatentLegalStatusItem {
+/** CNIPR 通道能服务的那一篇：只覆盖法律状态与事件，保留第一通道已有的元数据。 */
+function mergeCniprLegalStatus(
+  original: PatentLegalStatusItem,
+  patentNumber: string,
+  records: readonly CniprLegalRecord[],
+): PatentLegalStatusItem {
   const latest = latestCniprRecord(records)
+  const { error: _error, ...metadata } = original
+  void _error
   return {
+    ...metadata,
     patentNumber,
-    title: '',
     /* v8 ignore next -- callers only build this item from a non-empty record list */
-    status: latest?.status ?? 'UNKNOWN',
-    ifiStatus: '',
-    estimatedExpiration: '',
-    filingDate: '',
-    grantDate: '',
-    applicant: '',
-    inventor: '',
+    status: latest?.status ?? original.status,
     events: records.map(cniprEvent),
-    url: '',
     channel: CNIPR_CHANNEL,
   }
 }
@@ -207,9 +207,11 @@ async function retryThroughCnipr(
   let served = 0
   for (const item of reported) {
     if (item.records.length === 0) continue
-    const index = items.findIndex(existing => existing.patentNumber === item.number)
+    const normalized = normalizePatentNumber(item.number)
+    const index = items.findIndex(existing => normalizePatentNumber(existing.patentNumber) === normalized)
     if (index >= 0) {
-      items[index] = cniprLegalStatusItem(item.number, item.records)
+      const original = items[index] as PatentLegalStatusItem
+      items[index] = mergeCniprLegalStatus(original, original.patentNumber, item.records)
       served += 1
     }
   }
@@ -282,8 +284,12 @@ export function createPatentLegalStatusTool(deps: PatentLegalStatusDeps = {}): T
       render: (_args, value) => [{ type: 'text', text: renderLegalStatus(value) }],
     },
     async execute(args, exec) {
-      const dropped = args.patents.length - Math.min(args.patents.length, MAX_PATENTS)
-      const patents = args.patents.slice(0, MAX_PATENTS)
+      const normalized = args.patents.map(normalizePatentNumber).filter(value => value.length > 0)
+      if (normalized.length === 0) {
+        throw new PatentToolError('invalid_tool_input', 'patents 至少需要一个非空专利号', { tool: 'patent_legal_status' })
+      }
+      const dropped = normalized.length - Math.min(normalized.length, MAX_PATENTS)
+      const patents = normalized.slice(0, MAX_PATENTS)
       const maxConcurrency = Math.min(Math.max(Math.floor(args.maxConcurrency ?? 4), 1), MAX_CONCURRENCY)
       const results = await checker.checkBatch(patents, {
         signal: exec.signal,

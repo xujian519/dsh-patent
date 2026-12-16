@@ -687,6 +687,17 @@ describe('legal-gaps 原子', () => {
     )
   })
 
+  it('披露清单：revisionTarget=false 的未评估项不进反哺清单，默认项仍进入', async () => {
+    const out = await new LegalGapsHandler().execute({ state: { profile: 'disclosure' } })
+    const targets = (out['revision_targets'] as Array<{ checkId: string }>).map(target => target.checkId)
+    const signals = (out['_revision_signals'] as Array<{ gapId: string }>).map(signal => signal.gapId)
+    // 默认项 search-coverage 未评估时进入反哺；标了 revisionTarget:false 的 figure-consistency 不进入。
+    expect(targets).toContain('search-coverage')
+    expect(targets).not.toContain('figure-consistency')
+    expect(signals).toContain('search-coverage')
+    expect(signals).not.toContain('figure-consistency')
+  })
+
   it('披露清单：覆盖度门槛未配置时记不适用，不产生补检信号', async () => {
     const out = await new LegalGapsHandler().execute({
       state: { profile: 'disclosure', search_coverage_assessed: false },

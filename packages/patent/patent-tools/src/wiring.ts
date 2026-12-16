@@ -622,6 +622,8 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
+    approveStageGates: wiring.config.approveStageGates === true,
+    approval: () => wiring.ctx.get('approval'),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -783,6 +785,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
+    ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,

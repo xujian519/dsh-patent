@@ -29,6 +29,19 @@ type ConditionContext = {
   external: EvidenceExternalInputs
 }
 
+/** 中文语言标识；其余非空标识按外文处理。 */
+const CHINESE_LANGUAGE = /^(?:zh(?:[-_].*)?|cn|中文|汉语|简体中文|中文简体)$/iu
+
+/**
+ * 判断证据原文语言是否声明为中文。
+ * @param language - 原文语言标识（zh/中文/en/ja 等）。
+ * @returns 语言非空且为中文标识时为 true。
+ */
+export function isChineseEvidenceLanguage(language: string | undefined): boolean {
+  const normalized = language?.trim()
+  return normalized !== undefined && normalized !== '' && CHINESE_LANGUAGE.test(normalized)
+}
+
 /**
  * 使用公开四要件条件名 → 对应要件的判定。条件名与 `evidence-rules.yaml` 的 EVI-015 一致。
  */
@@ -72,8 +85,14 @@ function evaluateCondition(name: string, ctx: ConditionContext): boolean | undef
       return ctx.external.notarized
     case 'evidence_legalized':
       return ctx.external.legalized
-    case 'evidence_translated':
-      return ctx.external.translated
+    case 'evidence_translated': {
+      if (ctx.external.translated === true) return true
+      if (isChineseEvidenceLanguage(ctx.external.language)) return true
+      if (ctx.external.translated === false) return false
+      const language = ctx.external.language?.trim()
+      if (language !== undefined && language !== '') return false
+      return undefined
+    }
     case 'evidence_witness_disclosed':
       return ctx.external.witnessDisclosed
     case 'fact_is_well_known':

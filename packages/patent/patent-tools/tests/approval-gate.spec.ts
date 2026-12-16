@@ -67,6 +67,19 @@ describe('LiveApprovalGateHandler', () => {
     expect(request.reason).toContain('权利要求布局需人工确认')
   })
 
+  it('forwards the run signal to the approval request', async () => {
+    const controller = new AbortController()
+    const service = face('allowed-once')
+    await new LiveApprovalGateHandler({
+      agent,
+      callId: ToolCallId('call-1'),
+      manifestId: 'patent_patentability_v1',
+      service: () => service,
+      signal: controller.signal,
+    }).execute({ state: { review_context: '权利要求布局需人工确认' } })
+    expect(service.requests[0]?.signal).toBe(controller.signal)
+  })
+
   it('falls back to a generic review context when the stage carries none', async () => {
     const service = face('allowed-once')
     await runGate(() => service, {})

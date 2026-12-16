@@ -461,6 +461,7 @@ export {
   buildWorkflowEvidenceLedger,
   contentHash,
   createSpan,
+  isChineseEvidenceLanguage,
   isMonthOnlyDate,
   isWorkflowEvidenceSource,
   loadEvidenceRulesEngine,

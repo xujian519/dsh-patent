@@ -1436,9 +1436,6 @@
     "4f98033bd7a4c368486ffd04d7d564d0bc7dc31166f72eee1786491cf8685258": 1,
     "523655feeee4214aee3a97b0e75e894ddcfe5a891a6e9094b07e0ea155c64d9e": 1
   },
-  "packages/patent/patent-tools/tests/engine-tools.spec.ts": {
-    "8b791f0a0cedc7d4a74380b60475151e13d2bac243a2d135c052d688323e836e": 1
-  },
   "packages/patent/patent-tools/tests/figure-circuit-diagram.spec.ts": {
     "0a702c7495277beb0abd25d034ee9aad656114b61c45e4ea8fae45e7521ded27": 1
   },
@@ -1519,15 +1516,6 @@
   },
   "packages/patent/tool-literature/tests/loader-composition.spec.ts": {
     "59c63f734e8bba862325f776e3fcbebd78a84cfb4161f8df41c216950d9bf351": 1
-  },
-  "packages/patent/tool-literature/tests/paper-download.spec.ts": {
-    "1c665035cb06c196a850aeeeb30bbf1b0706bc498f18839a3c0632dcc64e750a": 1,
-    "2e2405f8f6ec53d082bce7659175ac2f03915f5034e3a42929b84b5341899d68": 1,
-    "3704106f035db3e267770ca644973bcb52851be29f7215cfb116b3751d560788": 1,
-    "4ca56b4a6eb26e48b07b75b9fcc2587f52ad1173ae3d6547154847e51e1d2cc4": 1,
-    "5510eefca6b6e4e6fbce7647b292ab58ca9ced4050e9e09aad3d7e04e2fc1235": 1,
-    "d1b9dfde1e58767f058f6bbc5e17c4f3f3535844040e90bc3008e9c83c894274": 1,
-    "d2c44e8e3c9eb241e50092eebf9c1874784651609211b002b8b28d90b5d39d4f": 1
   },
   "packages/patent/writing-patterns/tests/loader-composition.spec.ts": {
     "2577e96b1bb379e2262039c566722773b3830ee1af7e028347c4b2c66eed0c08": 1

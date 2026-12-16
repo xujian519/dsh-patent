@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
-import type { ApprovalReceiptVerifier, CaseId, FigureId, PdirSemantic, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
+import type { ApprovalReceiptVerifier, ApprovalVerificationRequest, CaseId, FigureId, PdirSemantic, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -20,6 +20,7 @@ import {
   serializeLegacyArtifact,
 } from '../src/figure/artifact.ts'
 import { parseFigureAcceptanceJson } from '../src/figure/acceptance.ts'
+import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
@@ -886,7 +887,20 @@ describe('verify_patent_figure acceptance_out', () => {
         },
       })
       expect(result.isError).toBe(true)
-      expect(text(result)).toContain('越出工作目录')
+      expect(text(result)).toContain('必须是单段路径名')
+
+      const nested = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-accept-nested'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: 'case/nested',
+        },
+      })
+      expect(nested.isError).toBe(true)
+      expect(text(nested)).toContain('必须是单段路径名')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -896,12 +910,16 @@ describe('verify_patent_figure acceptance_out', () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-v2-'))
     const caseDir = join(root, 'case')
     mkdirSync(caseDir)
+    const verificationRequests: ApprovalVerificationRequest[] = []
     const ctx = await ctxWith(root, root, () => ({
-      verify: request => Promise.resolve({
-        receiptRef: request.receiptRef,
-        issuer: 'host',
-        decision: 'approved' as const,
-      }),
+      verify: (request) => {
+        verificationRequests.push(request)
+        return Promise.resolve({
+          receiptRef: request.receiptRef,
+          issuer: 'host',
+          decision: 'approved' as const,
+        })
+      },
     }))
     try {
       const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
@@ -935,7 +953,7 @@ describe('verify_patent_figure acceptance_out', () => {
         sha256: sha256Hex(geometryText),
         mediaType: 'application/json',
       }
-      const pdirValue: PdirSemantic = {
+      const basePdir: PdirSemantic = {
         document: {
           version: 1,
           caseId: caseDir as CaseId,
@@ -956,6 +974,15 @@ describe('verify_patent_figure acceptance_out', () => {
           constraints: [],
           issues: [],
         }],
+      }
+      const semanticDigest = caseSemanticDigest(basePdir)
+      const receiptRef = `figure_review@${'d'.repeat(64)}`
+      const pdirValue: PdirSemantic = {
+        ...basePdir,
+        document: {
+          ...basePdir.document,
+          semanticConfirmation: { status: 'approved', semanticDigest, approvalReceiptRef: receiptRef },
+        },
       }
       const artifact = buildDrawingArtifactV2({
         pdir: pdirValue,
@@ -989,6 +1016,12 @@ describe('verify_patent_figure acceptance_out', () => {
         },
       })
       expect(result.isError).toBe(false)
+      expect(verificationRequests).toEqual([{
+        caseDir,
+        receiptRef,
+        caseId: caseDir as CaseId,
+        expected: { scope: 'figure-semantic', semanticDigest },
+      }])
       const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
       const record = file.figures[0]!
       expect(record.artifactRef).toBe(meta.ref)

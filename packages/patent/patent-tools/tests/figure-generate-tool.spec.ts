@@ -80,6 +80,21 @@ const flowSteps = [
 /** 直接驱动 tool.execute 的最小执行上下文；错误码断言走抛出的 PatentToolError。 */
 const exec = { signal } as never
 
+/** Assert one rejected tool call carries a PatentToolError code and message match. */
+async function expectPatentRejection(promise: Promise<unknown>, code: string, pattern: RegExp): Promise<void> {
+  try {
+    await promise
+  } catch (error) {
+    expect(error).toBeInstanceOf(Error)
+    const detail = error as { name?: unknown; code?: unknown; message?: unknown }
+    expect(detail.name).toBe('PatentToolError')
+    expect(detail.code).toBe(code)
+    expect(String(detail.message)).toMatch(pattern)
+    return
+  }
+  throw new Error('expected the tool call to reject')
+}
+
 describe('generate_patent_figure tool', () => {
   it('生成流程图：标号表/附图说明/索引 upsert 闭环', async () => {
     const dir = tempDir()
@@ -417,18 +432,23 @@ describe('generate_patent_figure tool', () => {
         numerals: { a: '100', b: '100' },
       }, 'e5')
       expect(conflict.isError).toBe(true)
+      expect(conflict.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
       expect(text(conflict)).toContain('标号分配失败')
       const noBlocks = await execute(ctx, 'generate_patent_figure', { figure_type: 'block_diagram' }, 'e6')
       expect(noBlocks.isError).toBe(true)
+      expect(noBlocks.error?.info).toMatchObject({ code: 'invalid_tool_input' })
       expect(text(noBlocks)).toContain('block_diagram 需要 blocks')
       const emptyTree = await execute(ctx, 'generate_patent_figure', { figure_type: 'component_hierarchy' }, 'e6b')
       expect(emptyTree.isError).toBe(true)
+      expect(emptyTree.error?.info).toMatchObject({ code: 'invalid_tool_input' })
       expect(text(emptyTree)).toContain('component_hierarchy 需要 tree')
       const emptyDot = await execute(ctx, 'generate_patent_figure', { figure_type: 'raw_dot' }, 'e6c')
       expect(emptyDot.isError).toBe(true)
+      expect(emptyDot.error?.info).toMatchObject({ code: 'invalid_tool_input' })
       expect(text(emptyDot)).toContain('raw_dot 需要 dot 内容')
       const unknown = await execute(ctx, 'generate_patent_figure', { figure_type: 'nonexistent' }, 'e7')
       expect(unknown.isError).toBe(true)
+      expect(unknown.error?.info).toMatchObject({ code: 'INVALID_ARGS' })
       // schema enum 在 execute 前拦截未知图型
       expect(text(unknown)).toContain('must be one of')
     } finally {
@@ -449,12 +469,12 @@ describe('generate_patent_figure tool', () => {
       },
     })
     try {
-      await expect(tool.execute({
+      await expectPatentRejection(tool.execute({
         panels: [
           { suffix: 'A', figure_type: 'flowchart', steps: [{ id: 'a', label: '开始', next: [] }] },
           { suffix: 'B', figure_type: 'flowchart', steps: [] },
         ],
-      }, exec)).rejects.toThrow(/附图内容校验失败（面板 B）：flowchart 需要 steps/)
+      }, exec), 'invalid_tool_input', /附图内容校验失败（面板 B）：flowchart 需要 steps/)
       expect(allocated).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -490,23 +510,26 @@ describe('generate_patent_figure tool', () => {
     const steps = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, label: `步骤 ${i + 1}`, next: [] as string[] }))
     // 上限以「节点 + 边」计：流程图每加一条 next 边就多一个元素。
     const chained = (n: number) => steps(n).map((step, index) => ({ ...step, next: index + 1 < n ? [`s${index + 1}`] : [] }))
+    // 100 节点 + 100 条边（末尾回边）：恰好等于上限 200。
+    const atLimitSteps = steps(100).map((step, index) => ({ ...step, next: index + 1 < 100 ? [`s${index + 1}`] : ['s0'] }))
     try {
-      const atLimit = await execute(ctx, 'generate_patent_figure', { figure_type: 'flowchart', steps: chained(100) }, 'cap1')
+      const atLimit = await execute(ctx, 'generate_patent_figure', { figure_type: 'flowchart', steps: atLimitSteps }, 'cap1')
       expect(atLimit.isError).toBe(false)
-      await expect(tool.execute({ figure_type: 'flowchart', steps: chained(101) }, exec)).rejects.toThrow(/图元素过多/)
+      if (atLimit.isError) throw new Error('expected success')
+      await expectPatentRejection(tool.execute({ figure_type: 'flowchart', steps: chained(101) }, exec), 'invalid_tool_input', /图元素过多/)
       // 层级树递归计入深层节点
       const nested = [{
         id: 'root',
         label: '根',
         children: Array.from({ length: 120 }, (_, i) => ({ id: `c${i}`, label: `子 ${i}`, children: [{ id: `g${i}`, label: `孙 ${i}` }] })),
       }]
-      await expect(tool.execute({ figure_type: 'component_hierarchy', tree: nested }, exec)).rejects.toThrow(/图元素过多/)
+      await expectPatentRejection(tool.execute({ figure_type: 'component_hierarchy', tree: nested }, exec), 'invalid_tool_input', /图元素过多/)
       // 状态图按状态 + 转移计数
-      await expect(tool.execute({
+      await expectPatentRejection(tool.execute({
         figure_type: 'state_diagram',
         states: steps(120).map(step => ({ id: step.id, label: step.label })),
         transitions: Array.from({ length: 120 }, (_, i) => ({ from: `s${i}`, to: `s${(i + 1) % 120}` })),
-      }, exec)).rejects.toThrow(/图元素过多/)
+      }, exec), 'invalid_tool_input', /图元素过多/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -651,6 +674,28 @@ describe('add_patent_figure_references tool', () => {
     }
   })
 
+  it('figure_family 补全项不计入调用方请求数', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'fig.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Input Sensor</text></svg>')
+    const tool = createAddPatentFigureReferencesTool({
+      cwd: dir,
+      loadNumerals: async () => [{ componentId: 'other', label: 'Other', numeral: '30' }],
+    })
+    const ctx = await ctxWith(tool)
+    try {
+      const result = await execute(ctx, 'add_patent_figure_references', {
+        svg_path: 'fig.svg',
+        references: [{ label: 'Input Sensor', numeral: '20' }],
+        figure_family: 'acme',
+      }, 'a-family-count')
+      expect(result.isError).toBe(false)
+      const value = valueOf(result) as { numReferences: number }
+      expect(value.numReferences).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('部署给定引线候选顺序时按该顺序放置（leader_lines）', async () => {
     const dir = tempDir()
     writeFileSync(join(dir, 'leader.svg'), [
@@ -703,22 +748,32 @@ describe('add_patent_figure_references tool', () => {
     }
   })
 
-  it('全部命中时无警告；未传 cwd 时用 process.cwd 基准', async () => {
+  it('workspaceRoot 限根输入输出并拒绝根外路径', async () => {
     const dir = tempDir()
-    const svg = join(dir, 'hit.svg')
-    writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg"><text>Sensor</text></svg>')
-    const tool = createAddPatentFigureReferencesTool()
+    writeFileSync(join(dir, 'hit.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Sensor</text></svg>')
+    const outside = tempDir()
+    const outsideSvg = join(outside, 'outside.svg')
+    writeFileSync(outsideSvg, '<svg xmlns="http://www.w3.org/2000/svg"><text>Sensor</text></svg>')
+    const tool = createAddPatentFigureReferencesTool({ workspaceRoot: dir })
     const ctx = await ctxWith(tool)
     try {
       const result = await execute(ctx, 'add_patent_figure_references', {
-        svg_path: svg, // 绝对路径在无 cwd 实例下仍可解析
+        svg_path: 'hit.svg',
         references: [{ label: 'Sensor', numeral: '10' }],
       }, 'a4')
       expect(result.isError).toBe(false)
       const value = (valueOf(result) as { warnings: string[] })
       expect(value.warnings).toEqual([])
+      const escaped = await execute(ctx, 'add_patent_figure_references', {
+        svg_path: outsideSvg,
+        references: [{ label: 'Sensor', numeral: '10' }],
+      }, 'a4-escape')
+      expect(escaped.isError).toBe(true)
+      expect(escaped.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+      expect(text(escaped)).toContain('越出工作目录')
     } finally {
       rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
     }
   })
 
@@ -1376,7 +1431,24 @@ describe('generate_patent_figure leader lines', () => {
       const render = (spec: GraphvizRenderSpec) =>
         Promise.resolve({ ok: true, path: join(spec.outputDir, `${spec.filename}.${spec.format}`) } as const)
       const tool = createGeneratePatentFigureTool({ render, outputDir: dir, cwd: dir })
-      await expect(tool.execute({ ...blockInput, leader_lines: true }, exec)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expectPatentRejection(tool.execute({ ...blockInput, leader_lines: true }, exec), 'tool_execution_failed', /无法读回/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('渲染产物缺失（写文档标题读回）时同样转 tool_execution_failed', async () => {
+    const dir = tempDir()
+    try {
+      const render = (spec: GraphvizRenderSpec) =>
+        Promise.resolve({ ok: true, path: join(spec.outputDir, `${spec.filename}.${spec.format}`) } as const)
+      const tool = createGeneratePatentFigureTool({ render, outputDir: dir, cwd: dir })
+      await expectPatentRejection(tool.execute({
+        ...blockInput,
+        leader_lines: false,
+        invention_name: '一种装置',
+        view_name: '主视图',
+      }, exec), 'tool_execution_failed', /无法读回/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1411,8 +1483,8 @@ describe('generate_patent_figure figure type inference', () => {
     const dir = tempDir()
     const tool = createGeneratePatentFigureTool({ render: okRenderer(dir).render, outputDir: dir, cwd: dir })
     try {
-      await expect(tool.execute({ steps: flowSteps, blocks: [{ id: 'a', label: 'A' }] }, exec)).rejects.toThrow('请显式传入 figure_type')
-      await expect(tool.execute({}, exec)).rejects.toThrow('请显式传入 figure_type')
+      await expectPatentRejection(tool.execute({ steps: flowSteps, blocks: [{ id: 'a', label: 'A' }] }, exec), 'invalid_tool_input', /请显式传入 figure_type/)
+      await expectPatentRejection(tool.execute({}, exec), 'invalid_tool_input', /请显式传入 figure_type/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1542,33 +1614,33 @@ describe('generate_patent_figure panels', () => {
     const dir = tempDir()
     const tool = createGeneratePatentFigureTool({ render: okRenderer(dir).render, outputDir: dir, cwd: dir })
     try {
-      await expect(tool.execute({ ...twoPanels, steps: flowSteps }, exec)).rejects.toThrow('顶层结构输入')
-      await expect(tool.execute({
+      await expectPatentRejection(tool.execute({ ...twoPanels, steps: flowSteps }, exec), 'invalid_tool_input', /顶层结构输入/)
+      await expectPatentRejection(tool.execute({
         ...twoPanels,
         circuit: { components: [], connections: [] },
-      }, exec)).rejects.toThrow('顶层结构输入')
-      await expect(tool.execute({ panels: [] }, exec)).rejects.toThrow('不能为空列表')
-      await expect(tool.execute({ panels: [{ suffix: '../x', blocks: [{ id: 'a', label: 'A' }] }] }, exec)).rejects.toThrow('面板后缀')
-      await expect(tool.execute({
+      }, exec), 'invalid_tool_input', /顶层结构输入/)
+      await expectPatentRejection(tool.execute({ panels: [] }, exec), 'invalid_tool_input', /不能为空列表/)
+      await expectPatentRejection(tool.execute({ panels: [{ suffix: '../x', blocks: [{ id: 'a', label: 'A' }] }] }, exec), 'invalid_tool_input', /面板后缀/)
+      await expectPatentRejection(tool.execute({
         panels: [{ suffix: '1A', blocks: [{ id: 'a', label: 'A' }] }],
-      }, exec)).rejects.toThrow('必须以字母开头')
-      await expect(tool.execute({
+      }, exec), 'invalid_tool_input', /必须以字母开头/)
+      await expectPatentRejection(tool.execute({
         panels: [
           { suffix: 'A', blocks: [{ id: 'a', label: 'A' }] },
           { suffix: 'A', blocks: [{ id: 'b', label: 'B' }] },
         ],
-      }, exec)).rejects.toThrow('面板后缀重复')
-      await expect(tool.execute({ ...twoPanels, filename: 'custom' }, exec)).rejects.toThrow('filename')
-      await expect(tool.execute({
+      }, exec), 'invalid_tool_input', /面板后缀重复/)
+      await expectPatentRejection(tool.execute({ ...twoPanels, filename: 'custom' }, exec), 'invalid_tool_input', /filename/)
+      await expectPatentRejection(tool.execute({
         panels: [{ suffix: 'A', steps: flowSteps, blocks: [{ id: 'a', label: 'A' }] }],
-      }, exec)).rejects.toThrow('面板 A')
+      }, exec), 'invalid_tool_input', /面板 A/)
       // 两个面板给不同组件同一个显式标号：与单图路径同一条分配与报错路径。
-      await expect(tool.execute({
+      await expectPatentRejection(tool.execute({
         panels: [
           { suffix: 'A', blocks: [{ id: 'a', label: 'A' }], numerals: { a: '100' } },
           { suffix: 'B', blocks: [{ id: 'b', label: 'B' }], numerals: { b: '100' } },
         ],
-      }, exec)).rejects.toThrow('标号分配失败')
+      }, exec), 'invalid_tool_input', /标号分配失败/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1701,10 +1773,10 @@ describe('generate_patent_figure figure family continuation', () => {
     const dir = tempDir()
     const tool = createGeneratePatentFigureTool({ render: okRenderer(dir).render, outputDir: dir, cwd: dir })
     try {
-      await expect(tool.execute({
+      await expectPatentRejection(tool.execute({
         ...blocksOf({ id: 'sensor', label: '温度传感器' }),
         figure_family: 'acme',
-      }, exec)).rejects.toThrow('loadIndex')
+      }, exec), 'invalid_tool_input', /loadIndex/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -2248,6 +2320,7 @@ describe('generate_patent_figure input bounds', () => {
           persist_index: false,
         }, `n-${String(figure_number)}`)
         expect(result.isError).toBe(true)
+        expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
         expect(text(result)).toContain('figure_number 必须是正整数')
       }
       // 小数由 schema 的 integer 拒绝。
@@ -2258,6 +2331,7 @@ describe('generate_patent_figure input bounds', () => {
         persist_index: false,
       }, 'n-decimal')
       expect(decimal.isError).toBe(true)
+      expect(decimal.error?.info).toMatchObject({ code: 'INVALID_ARGS' })
       expect(calls).toHaveLength(0)
       expect(existsSync(join(outDir, 'fig0.svg'))).toBe(false)
     } finally {
@@ -2348,6 +2422,7 @@ describe('渲染复核门禁（strict）', () => {
         persist_index: false,
       }, 'strict1')
       expect(result.isError).toBe(true)
+      expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'tool_execution_failed' })
       const text = resultText(result)
       expect(text).toContain('渲染复核未通过')
       expect(text).toContain('图面文字「条件」被线条贯穿')
@@ -2377,6 +2452,7 @@ describe('渲染复核门禁（strict）', () => {
         persist_index: false,
       }, 'strict-panels')
       expect(result.isError).toBe(true)
+      expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'tool_execution_failed' })
       const text = resultText(result)
       expect(text).toContain('渲染复核未通过')
       expect(text).toContain('面板 A')

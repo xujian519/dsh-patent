@@ -662,7 +662,11 @@ describe('add_patent_figure_references 标号表补全', () => {
         figure_family: 'CN2024-0001',
       }, 'annotate-table')
 
-      expect((result as { value: { numReferences: number } }).value.numReferences).toBe(2)
+      // numReferences 只统计调用方请求的参考数；标号表补全的盖板仍落到图面。
+      expect((result as { value: { numReferences: number; annotatedReferences: number } }).value).toMatchObject({
+        numReferences: 1,
+        annotatedReferences: 2,
+      })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

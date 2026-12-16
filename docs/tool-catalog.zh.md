@@ -4296,7 +4296,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `domain_check`
 
-按专利领域缺陷清单对一份申请文件跑确定性自检（不调用模型）。当前支持 mechanical（机械域 30 项）、software（软件/AI 域 28 项）与 chemical（化学域 33 项）。它把 claim_lint（权利要求形式）与 validate_specification（说明书）的结论按清单项汇总：每项给出 pass（已核干净）、hit（命中，附规则与说明）或 manual（须人工判断，不得视为通过）。manual 有两种来源：判据本身不可机械判定；或规则只覆盖该缺陷的一部分（未命中不等于通过，reason 会说明覆盖到哪）。输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。passed 只表示已运行的确定性规则未发现 error，不表示符合专利法；manual 项必须由人复核。
+按专利领域缺陷清单对一份申请文件跑确定性自检（不调用模型）。当前支持 mechanical（机械域 30 项）、software（软件/AI 域 28 项）与 chemical（化学域 33 项）。它把 claim_lint（权利要求形式）与 validate_specification（说明书）的结论按清单项汇总：每项给出 pass（已核干净）、hit（命中，附规则与说明）或 manual（须人工判断，不得视为通过）。manual 有两种来源：判据本身不可机械判定；或规则只覆盖该缺陷的一部分（未命中不等于通过，reason 会说明覆盖到哪）。输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。passed 只在已运行的确定性规则未发现 error 且清单没有 manual 项时为 true；manual 项必须由人复核，不得视为通过。
 
 ```json
 {
@@ -4886,7 +4886,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `flexible_plan`
 
-专利案件的灵活计划（阶段级 HITL）。create：构建计划（可选根据交底书文本推断 IPC 技术领域）。run：通过原子注册表以 LLM + 在先技术检索执行未确认阶段（pending + rolled_back），与 patent_workflow_run 完全一致。confirm / rollback：冻结或重做某一阶段；add / remove / reorder：运行期编辑阶段；complete / abandon：结束计划。计划按 caseId 跨调用持久化（区别于无状态的 patent_plan_task）。已确认阶段被冻结，因此 confirm 固定输出；autoConfirm=true 在一次运行结束时确认全部成功阶段。
+专利案件的灵活计划（阶段级 HITL）。create：构建计划（可选根据交底书文本推断 IPC 技术领域）。run：通过原子注册表以 LLM + 在先技术检索执行未确认阶段（pending + rolled_back），与 patent_workflow_run 完全一致；approveStageIds 放行本次运行中已确认的审批门阶段，开启本部署的 approveStageGates 时拒绝该参数，因为审批门改为询问审批服务。confirm / rollback：冻结或重做某一阶段；add / remove / reorder：运行期编辑阶段；complete / abandon：结束计划。计划按 caseId 跨调用持久化（区别于无状态的 patent_plan_task）。已确认阶段被冻结，因此 confirm 固定输出；autoConfirm=true 在一次运行结束时确认全部成功阶段。
 
 ```json
 {
@@ -5081,6 +5081,13 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     "maxResults": {
       "type": "number",
       "description": "Max prior-art search results for run (default 5)."
+    },
+    "approveStageIds": {
+      "type": "array",
+      "description": "Manifest stage ids of already-approved approval gates for this run; resumes a persisted pause and continues past those gates. Refused when this deployment's approveStageGates is on, because the gate asks the approval service instead.",
+      "items": {
+        "type": "string"
+      }
     },
     "autoConfirm": {
       "type": "boolean",
@@ -6779,7 +6786,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 ### `law_search`
 
-检索部署的外接 IP 知识库（knowledge.db 全文索引）里的规范原文：scope=law 取法律法规条文，scope=guideline 取《专利审查指南》全文。 这是**规则**的检索通道：`law_verify` 只按随包索引判定引用形式与是否转录（指南的节级条目已随包转录，其下各节都没有转录的条目才判「未核验」），指南条文要在这里取原文并把 sourcePath（语料内路径）记为引文来源；判例全文另有 patent_case_search。 命中为空不得下任何结论；引用格式：`<名称>` + `<条号/节号>` + `<sourcePath>`。 输出另带 `corpus`：上游索引构建时间、schema 版本与本机副本时间——报告要写明所引条文出自哪一版语料时用它，不要用调用时间代替。
+检索部署的外接 IP 知识库（knowledge.db 全文索引）里的规范原文：scope=law 取法律法规条文，scope=guideline 取《专利审查指南》全文。 这是**规则**的检索通道：`law_verify` 只按随包索引判定引用形式与是否转录（指南的节级条目已随包转录，其下各节都没有转录的条目才判「未核验」），指南条文要在这里取原文并把 sourcePath（语料内路径）记为引文来源；判例全文另有 patent_case_search。 命中为空不得下任何结论；引用格式：`<名称>` + `<条号/节号>` + `<sourcePath>`。 每条命中带 `时间效力`：已废止与尚未生效的条文不会返回；标为「未核验」表示库里缺少施行/失效时间，引用前须另行核对版本。 输出另带 `corpus`：上游索引构建时间、schema 版本与本机副本时间——报告要写明所引条文出自哪一版语料时用它，不要用调用时间代替。 level 只对 scope=law 生效，scope=guideline 忽略它；检索端口缺失或库路径不存在报 setup_required，检索执行异常报 tool_execution_failed。
 
 ```json
 {
@@ -6952,7 +6959,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 ### `patent_case_search`
 
-检索本地专利判例全文（无效复审决定/专利判决，knowledge.db，FTS5 BM25 优先）。用于无效宣告分析、OA 答复时检索相似在先决定的理由论证与证据认定。支持 doc_type（case=无效决定/judgment=判决）与 court（法院）过滤。默认排除 wiki 审查标准卡片（审查标准请用 patent_wiki_search）。输出另带 corpus（上游索引时间、schema 版本、规模与本机副本时间），报告要写明所引判例出自哪一版语料时用它，不要用调用时间代替。
+检索本地专利判例全文（无效复审决定/专利判决，knowledge.db，FTS5 BM25 优先）。用于无效宣告分析、OA 答复时检索相似在先决定的理由论证与证据认定。支持 doc_type（case=无效决定/judgment=判决）与 court（法院，仅适用于判决；doc_type=case 与 court 同时给出按 invalid_tool_input 拒绝）过滤。默认排除 wiki 审查标准卡片（审查标准请用 patent_wiki_search）。检索端口缺失或库路径不存在报 setup_required，检索执行异常报 tool_execution_failed。输出另带 corpus（上游索引时间、schema 版本、规模与本机副本时间），报告要写明所引判例出自哪一版语料时用它，不要用调用时间代替。
 
 ```json
 {
@@ -7084,13 +7091,13 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 ### `patent_legal_status`
 
 - 查询专利法律状态（有效 Active / 失效 Expired / 放弃 Abandoned）与预计到期日，数据来自 Google Patents
-- 批量：一次传入 1-20 个专利号；单个失败按专利逐个报告，不中断整批
+- 批量：一次传入 1-20 个专利号（规范化为大写并去除空格、连字符与冒号；没有非空号码的批次按 invalid_tool_input 拒绝）；单个失败按专利逐个报告，不中断整批
 - 返回标题、状态、预计到期日、申请/授权日、申请人、发明人及状态事件历史
 
 使用说明：
   - 只读；每篇专利发起一次网络请求（默认并发 4，范围 1-20）
   - retrievedAt 是本批的取数时间；channelsConsulted 记录本次调用咨询、跳过或失败的每个通道，报告据此写明状态是何时、从哪取得的
-  - 每个结果点名服务它的 channel。中国申请号/公开(公告)号在 Google Patents 通道查不到时，部署启用 CNIPR 通道重查一次：该通道只出法律状态公告记录（announce_date / status / status_info），其余字段为空，status 取其中公告日最新的一条
+  - 每个结果点名服务它的 channel。中国申请号/公开(公告)号在 Google Patents 通道查不到时，部署启用 CNIPR 通道重查一次：该通道只出法律状态公告记录（announce_date / status / status_info）；重查成后保留首通道已有的标题、申请人、日期等元数据，只替换 status、events 与 channel，status 取其中公告日最新的一条
   - 通道失败不是整批失败：失败的号保留 nuo 通道的原因，被咨询过但未能服务的通道写在 warnings 里
 
 ```json
@@ -7376,6 +7383,7 @@ Usage notes:
   - 网络失败以错误报告并点名该通道；真正的零结果检索返回空命中
   - 瞬时上游失败（超时、连接断开）会退避重试两次；退避耗尽仍失败的消息点名通道、上游错误与已尝试次数
   - 非致命告警（家族去重、页面结构变化留下的空字段）列在渲染结果的「警告」段
+  - `total` 是本次调用经家族去重与 limit 截断后实际返回的命中数，与其他检索工具口径一致
 
 ```json
 {
@@ -7469,7 +7477,7 @@ Usage notes:
 
 ### `patent_workflow_run`
 
-自动执行声明式专利工作流（原子阶段）或领域图。Manifest 路径：8 个内置 manifest——patent_disclosure_v1（PFE 抽取 → 在先技术检索 → 逐特征新颖性 → 权利要求策略 → 确定性权利要求草稿 → 说明书与形式检查 → 换位审查（按缺口回退） → 法条缺口 → 审批门）、patent_novelty_v1、patent_inventiveness_v1（三步法）、patent_patentability_v1、patent_oa_response_v1（通知书解析 → 权利要求对照表 → 答复计划 → 草稿撰写 → 按篇幅预算删减 → 反套话门 → 对立复核 → 答复自检 → 审批）、patent_invalidation_v1（无效理由 → 对照表 → 新颖性与创造性）、patent_reexamination_v1（驳回理由 → 对照表 → 新颖性与创造性）、patent_infringement_v1（对照表 → 全面覆盖/等同核验 → 报告）。图路径（graph=novelty|inventiveness|enablement|citation-check）：一次调用运行完整领域图（LLM 节点 + 专利检索 + 确定性规则门）；citation-check 为确定性纯函数图，校验结论文本（inventiveness_conclusion/novelty_report/text）中的每个 `D<id>`/专利号引用均出现在 priorArt（以数组传入）中。以 input 提供材料；当权利要求文本不应混入该材料时，另以 claims 单独传入。为说明书阶段传入 title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber；实用新型无附图会使形式检查失败，未完成草案（含占位章节）会使 spec-check 失败，未传项出现在 spec_not_assessed。传 conflictingApplications（数组）运行 A22.2 第二句的抵触申请排查；条目需提供 filingDate/publicationDate 与调用方判定的 sameInvention 布尔值。抵触申请在目标申请日以前提出、在申请日以后公布，现有技术检索按定义找不到它们。传 evidence（数组）与 evidenceDeadline 运行无效/复审的 evidence-check 阶段；它报告形式缺陷、无正当理由的逾期提交、不早于截止日的公开日，以及未关联理由或权项的证据。manifest 审批门有两种走向：部署打开 approveStageGates 时，前台运行在门前向审批服务取用户决策，放行即继续，拒绝则带结果名暂停（此类调用拒绝 approveStageIds，模型无法自行声明已放行）；未打开时暂停，等待再次调用并以 approveStageIds 续跑；有 caseId 与已保存恢复点时从审批门继续并复用门前产出，否则整次重跑。暂停的运行也可以用 resumePaused 继续：要求 caseId，复用门前产出但不携带放行名单，门会重新询问（打开开关时问审批服务，未打开时再次暂停）；与 approveStageIds、artifacts 互斥。打开开关时后台运行仍在门前暂停，因为审批服务只在开着的回合内应答；需在前台重跑让门询问。图路径在检查点暂停，再次调用时以 resumeCheckpointId 继续。提供 caseId 时，运行结果、Mermaid 图与图检查点持久化于 `<caseDir>/workflow-runs/`。需要模型端口。传 artifacts（`[{ name, ref }]`，ref 形如 `<名称>@<12 位 digest>`）可注入 `<caseDir>/artifacts/` 中上一轮的具名产物；该入参要求 caseId，拒绝重复名字与两个名字映射到同一 state 键，引用缺失或 digest 不符时直接失败且不回退到最新版本，只有实际从已保存的恢复点续跑时才与 approveStageIds 互斥；新 run 可以同时使用两者。被显式 claims 完全覆盖的制品不写 state 键，也不阻止续跑。在 oa_response manifest 中，oa_previous_claims 必须同时传显式 claims，否则它会同时填 claims，把同一版权项与自身比较。graph 路径拒绝该字段。claims_draft 注入 claims；在 oa_response 之外的 manifest 中，oa_previous_claims 注入 previous_claims，调用方没有显式传 claims 时同时注入 claims。显式 claims 在 claims 键上优先，被完全跳过的 claims_draft 进入 artifactsOverridden。spec_draft 注入 previous_specification，claim_strategy/oa_previous_claim_strategy 注入 previous_claim_strategy，feature_table 注入 previous_feature_table，search_summary 注入 previous_search_summary，response_plan 注入 previous_response_plan；结果以 artifactsResolved 回执。manifest 运行会占用当前回合直到跑完或在审批门暂停；需要立即拿到 job id 并继续其它工作（用 job_output 收集；job_kill 在下一个阶段边界停止它）时传 run_in_background: true；图路径仅支持前台执行。
+自动执行声明式专利工作流（原子阶段）或领域图。Manifest 路径：8 个内置 manifest——patent_disclosure_v1（PFE 抽取 → 在先技术检索 → 逐特征新颖性 → 权利要求策略 → 确定性权利要求草稿 → 说明书与形式检查 → 换位审查（按缺口回退） → 法条缺口 → 审批门）、patent_novelty_v1、patent_inventiveness_v1（三步法）、patent_patentability_v1、patent_oa_response_v1（通知书解析 → 权利要求对照表 → 答复计划 → 草稿撰写 → 按篇幅预算删减 → 反套话门 → 对立复核 → 答复自检 → 审批）、patent_invalidation_v1（无效理由 → 对照表 → 新颖性与创造性）、patent_reexamination_v1（驳回理由 → 对照表 → 新颖性与创造性）、patent_infringement_v1（对照表 → 全面覆盖/等同核验 → 报告）。图路径（graph=novelty|inventiveness|enablement|citation-check）：一次调用运行完整领域图（LLM 节点 + 专利检索 + 确定性规则门）；citation-check 为确定性纯函数图，校验结论文本（inventiveness_conclusion/novelty_report/text）中的每个 `D<id>`/专利号引用均出现在 priorArt（以数组传入）中。以 input 提供材料；当权利要求文本不应混入该材料时，另以 claims 单独传入。为说明书阶段传入 title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber；实用新型无附图会使形式检查失败，未完成草案（含占位章节）会使 spec-check 失败，未传项出现在 spec_not_assessed。传 conflictingApplications（数组）运行 A22.2 第二句的抵触申请排查；条目需提供 filingDate/publicationDate 与调用方判定的 sameInvention 布尔值。抵触申请在目标申请日以前提出、在申请日以后公布，现有技术检索按定义找不到它们。传 evidence（数组）与 evidenceDeadline 运行无效/复审的 evidence-check 阶段；它报告形式缺陷、无正当理由的逾期提交、不早于截止日的公开日，以及未关联理由或权项的证据。manifest 审批门有两种走向：部署打开 approveStageGates 时，前台运行在门前向审批服务取用户决策，放行即继续，拒绝则带结果名暂停（此类调用拒绝 approveStageIds，模型无法自行声明已放行）；未打开时暂停，等待再次调用并以 approveStageIds 续跑；有 caseId 与已保存恢复点时从审批门继续并复用门前产出，否则整次重跑。暂停的运行也可以用 resumePaused 继续：要求 caseId，复用门前产出但不携带放行名单，门会重新询问（打开开关时问审批服务，未打开时再次暂停）；与 approveStageIds、artifacts 互斥。打开开关时后台运行仍在门前暂停，因为审批服务只在开着的回合内应答；需在前台重跑让门询问。图路径在检查点暂停，再次调用时以 resumeCheckpointId 继续；打开 approveStageGates 时，图路径审批门在前台调用中询问审批服务，approveCheckpointId 被拒绝，因为该处同样不能自报决策。提供 caseId 时，运行结果、Mermaid 图与图检查点持久化于 `<caseDir>/workflow-runs/`。需要模型端口。传 artifacts（`[{ name, ref }]`，ref 形如 `<名称>@<12 位 digest>`）可注入 `<caseDir>/artifacts/` 中上一轮的具名产物；该入参要求 caseId，拒绝重复名字与两个名字映射到同一 state 键，引用缺失或 digest 不符时直接失败且不回退到最新版本，只有实际从已保存的恢复点续跑时才与 approveStageIds 互斥；新 run 可以同时使用两者。被显式 claims 完全覆盖的制品不写 state 键，也不阻止续跑。在 oa_response manifest 中，oa_previous_claims 必须同时传显式 claims，否则它会同时填 claims，把同一版权项与自身比较。graph 路径拒绝该字段。claims_draft 注入 claims；在 oa_response 之外的 manifest 中，oa_previous_claims 注入 previous_claims，调用方没有显式传 claims 时同时注入 claims。显式 claims 在 claims 键上优先，被完全跳过的 claims_draft 进入 artifactsOverridden。spec_draft 注入 previous_specification，claim_strategy/oa_previous_claim_strategy 注入 previous_claim_strategy，feature_table 注入 previous_feature_table，search_summary 注入 previous_search_summary，response_plan 注入 previous_response_plan；结果以 artifactsResolved 回执。manifest 运行会占用当前回合直到跑完或在审批门暂停；需要立即拿到 job id 并继续其它工作（用 job_output 收集；job_kill 在下一个阶段边界停止它）时传 run_in_background: true；图路径仅支持前台执行。
 
 ```json
 {
@@ -8685,7 +8693,7 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
 
 ### `workbench_link_patent_case`
 
-把专利案件目录桥接进个人工作台任务树（幂等）：确保 patent_* 类型字典项；找到或创建根任务（标题=案号，source=patent，workspace_path=案件目录）与 L1–L5 五个阶段子任务；读取案件目录的 _matter-log.md，把阶段进展投影为子任务状态。投影优先级：显式 stages 入参 > _matter-log 解析 > 保持现状。_matter-log 解析为行级启发式：一行同时含 L1–L5 阶段码与完成词（完成/通过/✅/已交付/归档）记 done，含进行词（进行/开始/推进/启动）记 doing，后行覆盖前行；一行多阶段共用该行判定。只经工作台 HTTP API 写任务；不写案件目录任何文件；不修改根任务状态（避免级联完成子任务）。工作台插件未挂载或 web 服务不可用时失败（setup_required）。dryRun 只算投影不写。
+把专利案件目录桥接进个人工作台任务树（幂等）：确保 patent_* 类型字典项；找到或创建根任务（标题=案号，source=patent，workspace_path=案件目录）与 L1–L5 五个阶段子任务；读取案件目录的 _matter-log.md，把阶段进展投影为子任务状态。投影优先级：显式 stages 入参 > _matter-log 解析 > 保持现状。_matter-log 解析为行级启发式：一行同时含 L1–L5 阶段码与未被否定的完成词（完成/通过/✅/已交付/归档）记 done，含未被否定的进行词（进行/开始/推进/启动）记 doing，后行覆盖前行；一行多阶段共用该行判定；「未完成」「尚未通过」等否定表述不计为完成或进行。只经工作台 HTTP API 写任务；不写案件目录任何文件；不修改根任务状态（避免级联完成子任务）。工作台插件未挂载或 web 服务不可用时失败（setup_required）。dryRun 只算投影不写。
 
 ```json
 {

@@ -63,12 +63,14 @@ export type ValidateSpecificationInput = {
    * Upstream `enablement-report` atom output (optional). The deterministic rules
    * do not re-judge A26.3; the report is recorded as an evaluated input so a
    * later run can compare which upstream verdict this check was paired with.
+   * When omitted or blank, the result lists `enablement` as not assessed.
    */
   enablement_report?: string
   /**
    * Upstream `claim-breadth` atom output (optional). The deterministic rules do
    * not re-judge A26.4 breadth; the report is recorded as an evaluated input so
    * a later run can compare which upstream verdict this check was paired with.
+   * When omitted or blank, the result lists `claim-support-breadth` as not assessed.
    */
   claim_breadth_report?: string
 }

@@ -580,16 +580,7 @@ function requiredDigest(args: RecordFigureReviewInput, field: ReviewDigestField)
 }
 
 /**
- * 摘要的短前缀，用于审批提示。
- * @param value - 已校验的完整摘要。
- * @returns 前 12 位。
- */
-function shortDigest(value: string): string {
-  return value.slice(0, 12)
-}
-
-/**
- * 审阅问题：规划列出图号、图型、目的与排除理由；其他 scope 列出绑定的短摘要。
+ * 审阅问题：规划列出图号、图型、目的与排除理由；其他 scope 列出绑定的完整摘要。
  * @param args - 工具入参。
  * @param prepared - 已通过校验的审批请求。
  * @returns 中文审批问题。
@@ -597,7 +588,7 @@ function shortDigest(value: string): string {
 function reviewQuestion(args: RecordFigureReviewInput, prepared: PreparedReview): string {
   if (prepared.scope === 'figure-plan') return planQuestion(args, prepared.plan, prepared.planDigest)
   const parts = SCOPE_DIGESTS[prepared.scope]
-    .map(field => `${field.replace(/_digest|_sha256/u, '')}=${shortDigest(requiredDigest(args, field))}`)
+    .map(field => `${field.replace(/_digest|_sha256/u, '')}=${requiredDigest(args, field)}`)
   return `为案件 ${args.case_id} 记录${SCOPE_LABELS[prepared.scope]}审批：${parts.join('、')}。是否确认并签发审批凭证？`
 }
 

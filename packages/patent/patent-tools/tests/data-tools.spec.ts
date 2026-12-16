@@ -180,6 +180,23 @@ describe('patent_search', () => {
     expect(out).toContain('5 result(s)')
     expect(out).toContain('US0005A')
     expect(out).not.toContain('US0006A')
+    expect((result.value as { total: number }).total).toBe(5)
+  })
+
+  it('deduplicates families before applying the requested limit', async () => {
+    const page = [
+      { patent: 'CN115690481A', title: 'old', assignee: '', publication_date: '2023-01-01', priority_date: '', abstract: '', url: 'u' },
+      { patent: 'CN115690481B', title: 'new', assignee: '', publication_date: '2024-01-01', priority_date: '', abstract: '', url: 'u' },
+      { patent: 'US1A', title: 'other', assignee: '', publication_date: '2023-01-01', priority_date: '', abstract: '', url: 'u' },
+    ]
+    const tool = createPatentSearchTool({ search: async () => ({ query: 'q', total: 3, hits: page, warnings: [] }) })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_search', { query: 'q', limit: 2 }, 's-family-limit')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as { total: number; hits: Array<{ patent: string }> }
+    expect(value.total).toBe(2)
+    expect(value.hits.map(hit => hit.patent)).toEqual(['CN115690481B', 'US1A'])
   })
 
   it('renders the non-fatal warnings alongside the hits', async () => {
@@ -366,6 +383,7 @@ describe('patent_search through the CNIPR channel', () => {
     expect(out).toContain('2 result(s)')
     expect(out).toContain('CN211350730U')
     expect(out).not.toContain('CN211350733U')
+    expect((result.value as { total: number }).total).toBe(2)
   })
 
   it('warns that CNIPR truncates above its per-call ceiling', async () => {
@@ -995,6 +1013,79 @@ describe('patent_legal_status', () => {
     expect(out).toMatch(/取数：\d{4}-\d{2}-\d{2}T/u)
     expect(out).toContain(`${GOOGLE_PATENTS_CHANNEL}（served）`)
     expect(out).toContain(`${CNIPR_CHANNEL}（skipped：本部署未启用该通道）`)
+  })
+
+  it('normalizes patent numbers before querying and rejects an empty normalized batch', async () => {
+    const seen: string[][] = []
+    const tool = createPatentLegalStatusTool({
+      checker: {
+        checkBatch: async (patents) => {
+          seen.push([...patents])
+          return { CN2023113560975: { ...activeRecord, patent_number: 'CN2023113560975' } }
+        },
+      },
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_legal_status', { patents: [' cn 2023-113560975 '] }, 'l-normalize')
+    expect(result.isError).toBe(false)
+    expect(seen).toEqual([['CN2023113560975']])
+    expect((result.value as { results: Array<{ patentNumber: string }> }).results[0]?.patentNumber).toBe('CN2023113560975')
+
+    for (const [index, patents] of [[0, [' ', '---']], [1, []]] as const) {
+      const empty = await execute(ctx, 'patent_legal_status', { patents }, `l-empty-${String(index)}`)
+      expect(empty.isError).toBe(true)
+      expect(empty.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+    }
+    expect(seen).toHaveLength(1)
+  })
+
+  it('keeps first-channel metadata when a CNIPR recheck fills the status', async () => {
+    const tool = createPatentLegalStatusTool({
+      checker: {
+        checkBatch: async () => ({
+          CN2023113560975: {
+            ...activeRecord,
+            patent_number: 'CN2023113560975',
+            title: '原通道标题',
+            status: 'UNKNOWN',
+            ifi_status: 'IFI',
+            estimated_expiration: '2030',
+            filing_date: '2010',
+            grant_date: '2012',
+            applicant: '申请人甲',
+            inventor: '发明人乙',
+            error: 'HTTP 503',
+          },
+        }),
+      },
+      cnipr: () => ({
+        legalStatus: async () => [{
+          number: ' cn2023113560975 ',
+          appNumber: '202311356097.5',
+          total: 1,
+          records: [{ app_number: '202311356097.5', announce_date: '2023.12.29', status: '实质审查的生效', status_info: '实质审查' }],
+        }],
+      }),
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_legal_status', { patents: ['CN2023113560975'] }, 'l-merge')
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const item = (result.value as { results: Array<Record<string, unknown>> }).results[0]!
+    expect(item).toMatchObject({
+      patentNumber: 'CN2023113560975',
+      title: '原通道标题',
+      status: '实质审查的生效',
+      ifiStatus: 'IFI',
+      estimatedExpiration: '2030',
+      filingDate: '2010',
+      grantDate: '2012',
+      applicant: '申请人甲',
+      inventor: '发明人乙',
+      channel: CNIPR_CHANNEL,
+    })
+    expect(item.error).toBeUndefined()
+    expect(text(result)).not.toContain('HTTP 503')
   })
 
   it('clamps maxConcurrency into [1, 20]', async () => {

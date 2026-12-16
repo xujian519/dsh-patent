@@ -14,13 +14,16 @@ afterEach(disposeTrackedContexts)
 /** Atoms this package owns; patent-core's built-ins are shared infrastructure. */
 const PACKAGE_ATOMS = [
   'slop-gate',
+  'tighten',
   'draft-specification',
+  'figure-analysis',
   'figure-consistency',
   'spec-check',
   'response-check',
   'response-ledger',
   'eligibility',
   'legal-gaps',
+  'admissibility',
 ]
 
 describe('patent-tools atom effects', () => {

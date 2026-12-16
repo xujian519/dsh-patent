@@ -138,11 +138,9 @@ export function parseMatterLogStages(content: string): Partial<Record<WorkbenchS
     const codes = new Set<WorkbenchStage>()
     for (const match of line.matchAll(/\bL([1-5])\b/g)) codes.add(`l${match[1]}` as WorkbenchStage)
     if (codes.size === 0) continue
-    const status: WorkbenchTaskStatusCode = hasUnnegated(line, /完成|通过|✅|已交付|归档/g)
-      ? 'done'
-      : hasUnnegated(line, /进行|开始|推进|启动/g)
-        ? 'doing'
-        : 'todo'
+    let status: WorkbenchTaskStatusCode = 'todo'
+    if (hasUnnegated(line, /完成|通过|✅|已交付|归档/g)) status = 'done'
+    else if (hasUnnegated(line, /进行|开始|推进|启动/g)) status = 'doing'
     for (const code of codes) result[code] = status
   }
   return result

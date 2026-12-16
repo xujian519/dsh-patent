@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -20,6 +21,7 @@ import {
 } from '../src/tool/patent-flexible-plan.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
 
 afterEach(disposeTrackedContexts)
@@ -484,11 +486,13 @@ describe('flexible_plan', () => {
       { id: 'gate', name: '审批', goal: '确认提取结果', strategy: 'chain' as const, atom: 'approval-gate', params: { review_context: '确认提取结果' } },
     ]
     await tool.execute({ action: 'create', caseId: 'live', caseType: 'drafting', inputText: '交底书', stages: gateStages }, exec)
-    const liveExec = {
-      signal: new AbortController().signal,
+    const liveExec: Parameters<ToolDefinition['execute']>[1] = {
+      ...exec,
       callId: ToolCallId('flex-live-call'),
-      agent: { id: 'sess-1', session: { id: 'sess-1', append: () => {} } },
-    } as unknown as Parameters<ToolDefinition['execute']>[1]
+      agent: Object.assign({ id: SessionId('sess-1') } as Agent, {
+        session: { id: SessionId('sess-1'), append: () => {} },
+      }),
+    }
     await expect(tool.execute({ action: 'run', caseId: 'live', approveStageIds: ['gate'] }, liveExec))
       .rejects.toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
     const value = (await tool.execute({ action: 'run', caseId: 'live' }, liveExec)) as FlexiblePlanOutput

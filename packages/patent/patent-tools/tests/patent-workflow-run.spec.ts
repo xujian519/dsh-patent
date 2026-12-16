@@ -1840,7 +1840,7 @@ describe('patent_workflow_run', () => {
     const liveExec = {
       ...toolExec(true),
       callId: ToolCallId('graph-live-call'),
-    } as unknown as Parameters<ToolDefinition['execute']>[1]
+    } as Parameters<ToolDefinition['execute']>[1]
     await expect(tool.execute(
       { graph: 'novelty', input: 'x', caseId: 'graph-live', approveCheckpointId: 'cp-1' },
       liveExec,
@@ -1879,7 +1879,7 @@ describe('patent_workflow_run', () => {
     const liveExec = {
       ...toolExec(true),
       callId: ToolCallId('graph-live-rejected'),
-    } as unknown as Parameters<ToolDefinition['execute']>[1]
+    } as Parameters<ToolDefinition['execute']>[1]
     const value = (await tool.execute({ graph: 'novelty', input: 'x', caseId: 'graph-rejected' }, liveExec)) as PatentWorkflowRunOutput
     expect(value.completed).toBe(false)
     expect(value.interruptNote).toContain('审批门未放行（rejected）')
@@ -2697,13 +2697,10 @@ describe('specification inputs', () => {
     const model: PatentModelPort = {
       stream: async function* (request) {
         const prompt = request.messages.map(m => m.content).join('\n')
-        const text = prompt.includes('problem_insight')
-          ? '{"problem_insight": [{"id": "P1", "problem": "p1", "insight": "i1"}]}'
-          : prompt.includes('检索关键词')
-            ? '{"keywords":["阀体","伴热夹套"]}'
-            : prompt.includes('生成新颖性分析结论')
-              ? '对比文件 D1 公开了全部技术特征。'
-              : '{"features":["阀体"],"problems":["p1"],"effects":["e1"]}'
+        let text = '{"features":["阀体"],"problems":["p1"],"effects":["e1"]}'
+        if (prompt.includes('problem_insight')) text = '{"problem_insight": [{"id": "P1", "problem": "p1", "insight": "i1"}]}'
+        else if (prompt.includes('检索关键词')) text = '{"keywords":["阀体","伴热夹套"]}'
+        else if (prompt.includes('生成新颖性分析结论')) text = '对比文件 D1 公开了全部技术特征。'
         yield { type: 'delta', text }
         yield { type: 'done' }
       },

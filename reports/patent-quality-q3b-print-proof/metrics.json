@@ -1,0 +1,642 @@
+{
+  "below-1.0": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/below-1.0.svg",
+    "status": "below-minimum",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/below-1.0.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 0.8571,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "below-minimum"
+      }
+    }
+  },
+  "at-1.0": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/at-1.0.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/at-1.0.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "band-1.0-to-1.5": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/band-1.0-to-1.5.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/band-1.0-to-1.5.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.3333,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "at-1.5": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/at-1.5.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/at-1.5.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.5,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "above-1.5": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/above-1.5.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/above-1.5.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.619,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "scaled-text-at-1.0": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/scaled-text-at-1.0.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/scaled-text-at-1.0.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "wide-page-297x420": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/wide-page-297x420.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5628,
+      "placedScale": 0.13468,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/wide-page-297x420.svg",
+        "widthMm": 297,
+        "heightMm": 420,
+        "pixelWidth": 1123,
+        "pixelHeight": 1588,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.2121,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "rotated-text": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/rotated-text.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/rotated-text.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 3,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.2,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "outlined-with-metadata": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/outlined-with-metadata.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/outlined-with-metadata.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 0,
+        "hasGenerationMetadata": true
+      },
+      "paperFontSizeMm": 1,
+      "fontSizeSource": "figure-input-json",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "outlined-no-metadata": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/outlined-no-metadata.svg",
+    "status": "not-measured",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "reports/patent-quality-q3b-print-proof/samples/outlined-no-metadata.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 0,
+        "hasGenerationMetadata": false
+      },
+      "fontSizeSource": "not-measured",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "not-measured"
+      }
+    }
+  },
+  "raster-72dpi": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/raster-72dpi.png",
+    "status": "not-measured",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 60,
+      "placedScale": 1.133858,
+      "scaleSource": "raster-dpi",
+      "source": {
+        "kind": "raster",
+        "path": "reports/patent-quality-q3b-print-proof/samples/raster-72dpi.png",
+        "widthMm": 35.27777777777778,
+        "heightMm": 52.916666666666664,
+        "pixelWidth": 100,
+        "pixelHeight": 150,
+        "dpiX": 72,
+        "dpiY": 72,
+        "hasGenerationMetadata": false
+      },
+      "fontSizeSource": "not-measured",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "not-measured"
+      }
+    }
+  },
+  "raster-150dpi": {
+    "path": "reports/patent-quality-q3b-print-proof/samples/raster-150dpi.png",
+    "status": "not-measured",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 60,
+      "placedScale": 0.787402,
+      "scaleSource": "raster-dpi",
+      "source": {
+        "kind": "raster",
+        "path": "reports/patent-quality-q3b-print-proof/samples/raster-150dpi.png",
+        "widthMm": 50.8,
+        "heightMm": 76.2,
+        "pixelWidth": 300,
+        "pixelHeight": 450,
+        "dpiX": 150,
+        "dpiY": 150,
+        "hasGenerationMetadata": false
+      },
+      "fontSizeSource": "not-measured",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "not-measured"
+      }
+    }
+  },
+  "real-03-fig1": {
+    "path": "scripts/fixtures/patent-defect-corpus/cases/03-fig1.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "scripts/fixtures/patent-defect-corpus/cases/03-fig1.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 10,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.1429,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "real-03-fig2": {
+    "path": "scripts/fixtures/patent-defect-corpus/cases/03-fig2.svg",
+    "status": "below-minimum",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "scripts/fixtures/patent-defect-corpus/cases/03-fig2.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 13,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 0.8571,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "below-minimum"
+      }
+    }
+  },
+  "real-03-fig3": {
+    "path": "scripts/fixtures/patent-defect-corpus/cases/03-fig3.svg",
+    "status": "below-minimum",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "scripts/fixtures/patent-defect-corpus/cases/03-fig3.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 7,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 0.8571,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "below-minimum"
+      }
+    }
+  },
+  "real-hongjiang-fig1": {
+    "path": "scripts/fixtures/patent-defect-corpus/cases/hongjiang-fig1.svg",
+    "status": "ok",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "scripts/fixtures/patent-defect-corpus/cases/hongjiang-fig1.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 11,
+        "hasGenerationMetadata": false
+      },
+      "paperFontSizeMm": 1.0269,
+      "fontSizeSource": "svg-text",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "ok"
+      }
+    }
+  },
+  "real-um005-fig1": {
+    "path": "scripts/fixtures/patent-defect-corpus/cases/um005-fig1.svg",
+    "status": "not-measured",
+    "metric": {
+      "section": "abstract_figure",
+      "figureIndex": 0,
+      "figureNumber": 1,
+      "widthBasis": "section-box",
+      "boxMm": [
+        40,
+        60
+      ],
+      "placedWidthMm": 40,
+      "placedHeightMm": 56.5743,
+      "placedScale": 0.190476,
+      "scaleSource": "svg-viewport",
+      "source": {
+        "kind": "svg",
+        "path": "scripts/fixtures/patent-defect-corpus/cases/um005-fig1.svg",
+        "widthMm": 210,
+        "heightMm": 297,
+        "pixelWidth": 794,
+        "pixelHeight": 1123,
+        "dpiX": 72,
+        "dpiY": 72,
+        "textCount": 0,
+        "hasGenerationMetadata": false
+      },
+      "fontSizeSource": "not-measured",
+      "charHeightSource": "not-measured",
+      "shadow": {
+        "metric": "paper_font_size_mm",
+        "thresholdMm": 1,
+        "status": "not-measured"
+      }
+    }
+  }
+}

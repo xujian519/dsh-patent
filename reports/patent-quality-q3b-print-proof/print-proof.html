@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Q3b 摘要附图纸面字号打印样张评审</title>
+<style>
+  @page { size: A4; margin: 8mm; }
+  * { box-sizing: content-box; }
+  html, body { margin: 0; padding: 0; font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: #111; }
+  .page { width: 194mm; page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 5.2mm; margin: 0 0 2mm; }
+  h2 { font-size: 4mm; margin: 0 0 2mm; }
+  .intro { font-size: 2.9mm; line-height: 1.45; margin: 0 0 2.5mm; }
+  .ruler-row { display: flex; align-items: center; gap: 5mm; margin: 0 0 3mm; }
+  .ruler { width: 50mm; height: 6mm; border: 0.25mm solid #111; position: relative; }
+  .ruler:before, .ruler:after { content: ""; position: absolute; top: 0; bottom: 0; width: 0.25mm; background: #111; }
+  .ruler:before { left: 0; } .ruler:after { right: 0; }
+  .ruler-label { font-size: 2.8mm; }
+  .grid { display: grid; grid-template-columns: repeat(3, 60mm); column-gap: 5mm; row-gap: 2mm; }
+  .card { page-break-inside: avoid; }
+  .card-title { font-size: 2.9mm; font-weight: 600; height: 5mm; line-height: 5mm; white-space: nowrap; }
+  .frame { width: 40mm; height: 60mm; border: 0.18mm solid #888; padding: 0; overflow: hidden; }
+  .frame img { width: 40mm; height: auto; display: block; }
+  .meta { font-size: 2.35mm; line-height: 1.35; color: #222; white-space: nowrap; }
+  .review { font-size: 2.6mm; margin-top: 0.8mm; }
+  .note { font-size: 2.6mm; line-height: 1.4; margin-top: 2.5mm; }
+</style>
+</head>
+<body>
+  <section class="page">
+    <h1>Q3b 摘要附图纸面字号打印样张评审 · 第 1 页（合成字号边界）</h1>
+    <p class="intro">打印设置：A4、缩放选择「100% / 实际大小」，关闭「适合页面」。打印后用尺量下方校验条应为 50 mm；若偏差明显，请重新调整打印缩放。每个样张的黑色图框是 40×60 mm 摘要附图版心，图内文字大小就是正式成文后的纸面大小。请按自然阅读距离逐张判断图内标号数字是否可辨，并勾选本页结果。</p>
+    <div class="ruler-row"><div class="ruler"></div><div class="ruler-label">50 mm 校验条（打印后量取，应为 50 mm）</div></div>
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">低于 1.0 mm（0.8571）</div>
+        <div class="frame"><img src="./samples/below-1.0.svg" alt="below-1.0"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 0.8571 mm · svg-text · shadow below-minimum</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">恰好 1.0 mm</div>
+        <div class="frame"><img src="./samples/at-1.0.svg" alt="at-1.0"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">1.0–1.5 mm 提示带（1.3333）</div>
+        <div class="frame"><img src="./samples/band-1.0-to-1.5.svg" alt="band-1.0-to-1.5"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1.3333 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">恰好 1.5 mm</div>
+        <div class="frame"><img src="./samples/at-1.5.svg" alt="at-1.5"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1.5 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">高于 1.5 mm（1.6190）</div>
+        <div class="frame"><img src="./samples/above-1.5.svg" alt="above-1.5"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1.619 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">scale(0.5) 文本（1.0）</div>
+        <div class="frame"><img src="./samples/scaled-text-at-1.0.svg" alt="scaled-text-at-1.0"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">页幅 297×420 mm（1.2121）</div>
+        <div class="frame"><img src="./samples/wide-page-297x420.svg" alt="wide-page-297x420"></div>
+        <div class="meta">源 SVG · 297×420 mm</div>
+        <div class="meta">字号 1.2121 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">rotate 变换文本（1.2）</div>
+        <div class="frame"><img src="./samples/rotated-text.svg" alt="rotated-text"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1.2 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">路径轮廓 + 元数据（1.0）</div>
+        <div class="frame"><img src="./samples/outlined-with-metadata.svg" alt="outlined-with-metadata"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1 mm · figure-input-json · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+    </div>
+  </section>
+  <section class="page">
+    <h1>Q3b 摘要附图纸面字号打印样张评审 · 第 2 页（来源变体与真实夹具）</h1>
+    <p class="intro">同样按 100% / 实际大小打印。第 1 行是路径轮廓与位图来源，第 2–3 行是仓库真实夹具（03-fig1/2/3、hongjiang-fig1、um005-fig1）。请特别记录路径轮廓 + 元数据与无元数据、以及位图在 40 mm 宽下的可辨性。</p>
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">路径轮廓无元数据</div>
+        <div class="frame"><img src="./samples/outlined-no-metadata.svg" alt="outlined-no-metadata"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 未量测 · not-measured · shadow not-measured</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">位图 72 dpi</div>
+        <div class="frame"><img src="./samples/raster-72dpi.png" alt="raster-72dpi"></div>
+        <div class="meta">源 位图 · 35.28×52.92 mm · 72 dpi</div>
+        <div class="meta">字号 未量测 · not-measured · shadow not-measured</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">位图 150 dpi</div>
+        <div class="frame"><img src="./samples/raster-150dpi.png" alt="raster-150dpi"></div>
+        <div class="meta">源 位图 · 50.80×76.20 mm · 150 dpi</div>
+        <div class="meta">字号 未量测 · not-measured · shadow not-measured</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">真实 03-fig1.svg（1.1429）</div>
+        <div class="frame"><img src="../../scripts/fixtures/patent-defect-corpus/cases/03-fig1.svg" alt="real-03-fig1"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1.1429 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">真实 03-fig2.svg（0.8571）</div>
+        <div class="frame"><img src="../../scripts/fixtures/patent-defect-corpus/cases/03-fig2.svg" alt="real-03-fig2"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 0.8571 mm · svg-text · shadow below-minimum</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">真实 03-fig3.svg（0.8571）</div>
+        <div class="frame"><img src="../../scripts/fixtures/patent-defect-corpus/cases/03-fig3.svg" alt="real-03-fig3"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 0.8571 mm · svg-text · shadow below-minimum</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">真实 hongjiang-fig1.svg（1.0269）</div>
+        <div class="frame"><img src="../../scripts/fixtures/patent-defect-corpus/cases/hongjiang-fig1.svg" alt="real-hongjiang-fig1"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 1.0269 mm · svg-text · shadow ok</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+      <div class="card">
+        <div class="card-title">真实 um005-fig1.svg（路径轮廓）</div>
+        <div class="frame"><img src="../../scripts/fixtures/patent-defect-corpus/cases/um005-fig1.svg" alt="real-um005-fig1"></div>
+        <div class="meta">源 SVG · 210×297 mm</div>
+        <div class="meta">字号 未量测 · not-measured · shadow not-measured</div>
+        <div class="review">□ 可辨　□ 勉强　□ 不可辨</div>
+      </div>
+    </div>
+    <div class="note">结论记录：请将每张的「□ 可辨 / □ 勉强 / □ 不可辨」结果与备注填入 <code>review-checklist.md</code>，并给出 1.0 mm 阈值与 1.0–1.5 mm 提示带是否合理的意见。打印样张评审完成并记录前，Q3b 的 formal enforce 不应合并。</div>
+  </section>
+</body>
+</html>

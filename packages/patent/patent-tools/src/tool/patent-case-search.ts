@@ -121,7 +121,7 @@ function toResult(hit: CaseLawHit, includeContent: boolean): PatentCaseSearchOut
   }
 }
 
-const DESCRIPTION = '检索本地专利判例全文（无效复审决定/专利判决，knowledge.db，FTS5 BM25 优先）。用于无效宣告分析、OA 答复时检索相似在先决定的理由论证与证据认定。支持 doc_type（case=无效决定/judgment=判决）与 court（法院）过滤。默认排除 wiki 审查标准卡片（审查标准请用 patent_wiki_search）。输出另带 corpus（上游索引时间、schema 版本、规模与本机副本时间），报告要写明所引判例出自哪一版语料时用它，不要用调用时间代替。'
+const DESCRIPTION = '检索本地专利判例全文（无效复审决定/专利判决，knowledge.db，FTS5 BM25 优先）。用于无效宣告分析、OA 答复时检索相似在先决定的理由论证与证据认定。支持 doc_type（case=无效决定/judgment=判决）与 court（法院，仅适用于判决；doc_type=case 与 court 同时给出按 invalid_tool_input 拒绝）过滤。默认排除 wiki 审查标准卡片（审查标准请用 patent_wiki_search）。检索端口缺失或库路径不存在报 setup_required，检索执行异常报 tool_execution_failed。输出另带 corpus（上游索引时间、schema 版本、规模与本机副本时间），报告要写明所引判例出自哪一版语料时用它，不要用调用时间代替。'
 
 /** Render the canonical case-search value into model-facing prose. */
 function renderCaseSearch(value: Pick<PatentCaseSearchOutput, 'results' | 'searchStrategy' | 'corpus'>): string {
@@ -178,13 +178,20 @@ export function createPatentCaseSearchTool(deps: PatentCaseSearchDeps): ToolDefi
       if (deps.dbPath !== undefined && !existsSync(deps.dbPath)) {
         throw new PatentToolError('setup_required', INSTALL_GUIDANCE, { tool: 'patent_case_search' })
       }
+      if (args.doc_type === 'case' && args.court !== undefined && args.court.trim() !== '') {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'patent_case_search: doc_type=case 是无效复审决定，没有审理法院；court 只适用于判决（doc_type=judgment）。去掉 doc_type 或改查 judgment。',
+          { tool: 'patent_case_search' },
+        )
+      }
       const limit = resolveResultLimit(args.limit, 5, 10)
       const includeContent = args.include_content ?? true
       let hits: CaseLawHit[]
       try {
         hits = deps.search(args.query, { limit, ...(args.doc_type !== undefined ? { docType: args.doc_type } : {}), ...(args.court !== undefined ? { court: args.court } : {}), excludeSource: 'wiki' })
       } catch (err) {
-        throw new PatentToolError('setup_required', INSTALL_GUIDANCE, {
+        throw new PatentToolError('tool_execution_failed', `判例检索失败：${errorMessage(err)}`, {
           tool: 'patent_case_search',
           cause: errorMessage(err),
         })

@@ -5,6 +5,7 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import {
   buildBlockDiagramDOT,
@@ -25,6 +26,7 @@ import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { resolveDrawingStyle } from '../figure/style.ts'
 import { resolveDrawingType } from '../figure/registry.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
+import { PatentToolError } from '../error.ts'
 import { RAW_DOT_MAX_BYTES, STRUCTURAL_MAX_ITEMS } from './figure-input.ts'
 import type { DotFigureType, StructuralFigureInput } from './figure-input.ts'
 
@@ -94,17 +96,24 @@ export async function annotateRenderedSvg(
   warnings: string[],
   options: LeaderOptions = {},
 ): Promise<void> {
+  let rendered: string
   try {
-    const rendered = await readFile(outcomePath, 'utf8')
+    rendered = await readFile(outcomePath, 'utf8')
+  } catch (error) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `渲染已报告成功，但产物 ${outcomePath} 无法读回：${errorMessage(error)}`,
+      { tool: 'generate_patent_figure' },
+    )
+  }
+  try {
     const annotated = annotateSvgWithLeaderLines(rendered, references, options)
     if (annotated.svg !== rendered) await writeFile(outcomePath, annotated.svg, 'utf8')
     warnings.push(...annotated.warnings.map(w => `引线标注：${w}`))
   } catch (error) {
-    if (error instanceof SvgAnnotateError) {
-      warnings.push(`引线标注被跳过：${error.message}`)
-    } else {
-      throw error
-    }
+    /* v8 ignore next 2 -- annotateSvgWithLeaderLines only throws SvgAnnotateError; other throws are writeFile I/O or invariant drift */
+    if (!(error instanceof SvgAnnotateError)) throw error
+    warnings.push(`引线标注被跳过：${error.message}`)
   }
 }
 

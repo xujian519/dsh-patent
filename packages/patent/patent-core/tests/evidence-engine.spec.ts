@@ -680,6 +680,41 @@ rules:
   const e011ok = withInputs.rulesApplied.find(r => r.ruleId === 'EVI-011')!
   expect(e011ok.satisfied).toBe(true)
   expect(e011ok.pendingInputs).toEqual([])
+
+  // 中文原件不需要译本：只给原文语言也满足 evidence_translated。
+  const chineseOriginal = engine.judge(span({ snippet: '域外证据' }), undefined, 'overseas', {
+    notarized: true,
+    language: 'zh-CN',
+  })
+  const e011Chinese = chineseOriginal.rulesApplied.find(r => r.ruleId === 'EVI-011')!
+  expect(e011Chinese.satisfied).toBe(true)
+
+  const foreignOriginal = engine.judge(span({ snippet: '域外证据' }), undefined, 'overseas', {
+    notarized: true,
+    translated: false,
+    language: 'en',
+  })
+  const e011Foreign = foreignOriginal.rulesApplied.find(r => r.ruleId === 'EVI-011')!
+  expect(e011Foreign.satisfied).toBe(false)
+  expect(e011Foreign.failedConditions).toContain('evidence_translated')
+
+  // 空白语言按未提供处理，不因语言字段为空而把译本判成已知失败。
+  const blankLanguage = engine.judge(span({ snippet: '域外证据' }), undefined, 'overseas', {
+    notarized: true,
+    language: '   ',
+  })
+  const e011Blank = blankLanguage.rulesApplied.find(r => r.ruleId === 'EVI-011')!
+  expect(e011Blank.satisfied).toBe(false)
+  expect(e011Blank.pendingInputs).toEqual(['evidence_translated'])
+
+  // 声明了非中文原文且未声明译本：译本条件直接失败，而不是无限等待输入。
+  const foreignLanguage = engine.judge(span({ snippet: '域外证据' }), undefined, 'overseas', {
+    notarized: true,
+    language: 'en',
+  })
+  const e011ForeignLanguage = foreignLanguage.rulesApplied.find(r => r.ruleId === 'EVI-011')!
+  expect(e011ForeignLanguage.satisfied).toBe(false)
+  expect(e011ForeignLanguage.failedConditions).toContain('evidence_translated')
 })
 
 // ---------------------------------------------------------------------------

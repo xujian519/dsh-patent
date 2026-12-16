@@ -23,7 +23,7 @@ import { join } from 'node:path'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import type { JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
+import type { JobId, JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { dataList, isDataRecord, jsonPreview, listOrEmpty, recordText, textOrEmpty } from './internal/json-read.ts'
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
@@ -96,6 +96,9 @@ declare module '@deepseek-ai/dsh-jobs' {
     'patent-workflow': 'patent-workflow'
   }
 }
+
+/** Live background runs keyed by resolved case directory and manifest id, across owners. */
+const liveBackgroundRuns = new Map<string, JobId>()
 
 /** The earlier invalidation decision a request may repeat. */
 type PriorInvalidationDecisionInput = {
@@ -355,7 +358,7 @@ const DESCRIPTION = [
   'Pass conflictingApplications (an array) to run the A22.2 second-sentence conflicting-application check; entries need filingDate/publicationDate and a caller-judged sameInvention boolean. Conflicting applications are filed before but published on or after the target date, so the prior-art search cannot find them.',
   'Pass evidence (an array) and evidenceDeadline to run the invalidation/reexamination evidence-check stage; it reports form defects, late submissions without a justification, prior-art dates at or after the cutoff, and evidence not linked to a ground or claim.',
   'Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
-  'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port.',
+  'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId; with approveStageGates on, a graph approval gate asks the approval service in a foreground call and approveCheckpointId is refused, because the decision cannot be self-declared there either. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port.',
   'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
@@ -689,6 +692,13 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         }
       }
       if (input.graph !== undefined) {
+        if (deps.approveStageGates === true && input.approveCheckpointId !== undefined) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'patent_workflow_run: 本部署的审批门直接询问 approval 服务（approveStageGates），approveCheckpointId 不再作为放行依据；去掉该参数后重跑，让审批门自行取用户决策。关闭 approveStageGates 才接受该参数。',
+            { tool: 'patent_workflow_run' },
+          )
+        }
         if (input.artifacts !== undefined && input.artifacts.length > 0) {
           throw new PatentToolError(
             'invalid_tool_input',
@@ -896,14 +906,27 @@ function runHandlerRegistry(run: ManifestRunInput, signal: AbortSignal): StageHa
   const base = run.deps.handlers ?? globalStageHandlerRegistry
   const target = liveGateTarget(run.deps, run.input, run.agent)
   if (target === undefined) return base
+  return withLiveApprovalGate(base, target, {
+    callId: run.callId,
+    manifestId: run.manifest.id,
+    signal,
+  })
+}
+
+/** Copy a handler registry and replace `approval-gate` with the live approval handler. */
+function withLiveApprovalGate(
+  base: StageHandlerRegistry,
+  target: NonNullable<ReturnType<typeof liveGateTarget>>,
+  options: { callId: ToolCallId; manifestId: string; signal: AbortSignal },
+): StageHandlerRegistry {
   const handlers = new StageHandlerRegistry()
   for (const handler of base.list()) handlers.register(handler)
   handlers.register(new LiveApprovalGateHandler({
     agent: target.agent,
-    callId: run.callId,
-    manifestId: run.manifest.id,
+    callId: options.callId,
+    manifestId: options.manifestId,
     service: target.lookup,
-    signal,
+    signal: options.signal,
   }))
   return handlers
 }
@@ -1102,19 +1125,25 @@ function startBackgroundManifestRun(
   run: ManifestRunInput,
 ): PatentWorkflowRunOutput {
   const label = `${run.manifest.id}${run.input.caseId !== undefined ? ` (${run.input.caseId})` : ''}`
-  if (run.input.caseId !== undefined) {
+  const conflictBefore = (jobId: string): never => {
+    throw new PatentToolError(
+      'file_conflict',
+      `patent_workflow_run: 案卷 ${run.input.caseId} 的 ${run.manifest.id} 已有一个后台运行（job ${jobId}）在跑，两者会写同一份运行记录与图；先 job_output 收集它、或 job_kill 停止它，再启动新的。`,
+      { tool: 'patent_workflow_run', jobId },
+    )
+  }
+  const caseKey = run.input.caseId === undefined
+    ? undefined
+    : `${resolveCaseDir(run.input.caseId, run.cwd, run.deps.workRoot, run.deps.allowCasePath === true)}\0${run.manifest.id}`
+  if (caseKey !== undefined) {
     const live = jobs.list(owner).find(job => job.kind === 'patent-workflow'
       && job.label === label
       && (job.status === 'running' || job.status === 'stopping'))
-    if (live !== undefined) {
-      throw new PatentToolError(
-        'file_conflict',
-        `patent_workflow_run: 案卷 ${run.input.caseId} 的 ${run.manifest.id} 已有一个后台运行（job ${live.id}）在跑，两者会写同一份运行记录与图；先 job_output 收集它、或 job_kill 停止它，再启动新的。`,
-        { tool: 'patent_workflow_run', jobId: live.id },
-      )
-    }
+    if (live !== undefined) conflictBefore(live.id)
+    const active = liveBackgroundRuns.get(caseKey)
+    if (active !== undefined) conflictBefore(active)
   }
-  const jobId = jobs.start({
+  const startedId = jobs.start({
     kind: 'patent-workflow',
     label,
     ...(owner !== undefined ? { owner } : {}),
@@ -1142,6 +1171,8 @@ function startBackgroundManifestRun(
             /* v8 ignore next -- a failed run surfaces Error values; stage failures are degraded rather than thrown */
             detail: error instanceof Error ? error.message : String(error),
           }
+        } finally {
+          if (caseKey !== undefined) liveBackgroundRuns.delete(caseKey)
         }
       })()
       return {
@@ -1150,7 +1181,8 @@ function startBackgroundManifestRun(
       }
     },
   })
-  return { ok: true, mode: 'manifest', manifestId: run.manifest.id, background: true, jobId }
+  if (caseKey !== undefined) liveBackgroundRuns.set(caseKey, startedId)
+  return { ok: true, mode: 'manifest', manifestId: run.manifest.id, background: true, jobId: startedId }
 }
 
 /** 解析工具输入的 JSON 数组（校验失败在输入边界报错，不静默降级）。 */
@@ -1449,7 +1481,7 @@ async function executeGraphRun(
   input: PatentWorkflowRunInput,
   deps: PatentWorkflowRunDeps,
   cwd: string,
-  exec: Pick<ToolRunContext, 'agent' | 'signal'>,
+  exec: Pick<ToolRunContext, 'agent' | 'signal' | 'callId'>,
 ): Promise<PatentWorkflowRunOutput> {
   const graphName = input.graph as DomainGraphName
   const def = DOMAIN_GRAPHS[graphName]
@@ -1466,9 +1498,14 @@ async function executeGraphRun(
   }
 
   const workflowCtx = buildRunContext(input, undefined, deps.searchCoverage)
+  const baseHandlers = deps.handlers ?? globalStageHandlerRegistry
+  const liveGate = liveGateTarget(deps, input, exec.agent)
+  const handlers = liveGate === undefined
+    ? baseHandlers
+    : withLiveApprovalGate(baseHandlers, liveGate, { callId: exec.callId, manifestId: graphId, signal: exec.signal })
 
   const graph = def.build({
-    handlers: deps.handlers ?? globalStageHandlerRegistry,
+    handlers,
     ...(deps.ruleEvaluator !== undefined ? { ruleEvaluator: deps.ruleEvaluator } : {}),
   }).compile(def.entry)
   let store: CheckpointStore | undefined

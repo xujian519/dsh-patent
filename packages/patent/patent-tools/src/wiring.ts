@@ -783,6 +783,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
+    ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,

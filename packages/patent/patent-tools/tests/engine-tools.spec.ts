@@ -335,28 +335,35 @@ describe('rule_check', () => {
 })
 
 describe('evaluate_evidence', () => {
+  let seenExternal: Record<string, unknown> | undefined
   const engine = {
-    judge: (span: { id: string }) => ({
-      spanId: span.id, overallScore: 0.85, confidence: 0.9,
-      relevanceJudgment: { dimension: 'relevance', score: 0.9, level: 'high', reasoning: 'r' },
-      legalityJudgment: { dimension: 'legality', score: 0.8, level: 'high', reasoning: 'r' },
-      authenticityJudgment: { dimension: 'authenticity', score: 0.7, level: 'medium', reasoning: 'r' },
-      reasoning: 'reasoning', flaggedIssues: [], rulesApplied: [
-        { ruleId: 'EVI-001', name: 'n', action: 'block', severity: 'error', satisfied: true, pendingInputs: [], failedConditions: [] },
-        { ruleId: 'EVI-011', name: 'm', action: 'block', severity: 'error', satisfied: false, pendingInputs: ['notarized'], failedConditions: [] },
-      ],
-    }),
+    judge: (span: { id: string }, _caseType?: string, _evidenceType?: string, external?: Record<string, unknown>) => {
+      seenExternal = external
+      return {
+        spanId: span.id, overallScore: 0.85, confidence: 0.9,
+        relevanceJudgment: { dimension: 'relevance', score: 0.9, level: 'high', reasoning: 'r' },
+        legalityJudgment: { dimension: 'legality', score: 0.8, level: 'high', reasoning: 'r' },
+        authenticityJudgment: { dimension: 'authenticity', score: 0.7, level: 'medium', reasoning: 'r' },
+        reasoning: 'reasoning', flaggedIssues: [], rulesApplied: [
+          { ruleId: 'EVI-001', name: 'n', action: 'block', severity: 'error', satisfied: true, pendingInputs: [], failedConditions: [] },
+          { ruleId: 'EVI-011', name: 'm', action: 'block', severity: 'error', satisfied: false, pendingInputs: ['notarized'], failedConditions: [] },
+        ],
+      }
+    },
     assessBurdenOfProof: (_caseType: string) => ({ burdenHolder: 'h', standard: 's', hasShifted: false, reasoning: 'r' }),
   } as unknown as EvidenceEngine
 
   it('judges a snippet and carries EVI-011 guard fields', async () => {
     const tool = createEvaluateEvidenceTool({ engine })
     const ctx = await ctxWith(tool)
-    const result = await execute(ctx, 'evaluate_evidence', { snippet: 's', caseType: 'invalidation', notarized: true, translated: true }, 'ev-1')
+    const result = await execute(ctx, 'evaluate_evidence', {
+      snippet: 's', caseType: 'invalidation', notarized: true, translated: true, language: 'zh',
+    }, 'ev-1')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
     expect(text(result)).toContain('0.85')
     expect(text(result)).toContain('EVI-011')
+    expect(seenExternal).toMatchObject({ notarized: true, translated: true, language: 'zh' })
   })
 })
 

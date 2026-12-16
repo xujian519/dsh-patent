@@ -669,9 +669,20 @@ describe('record_figure_review', () => {
     }
   })
 
-  it('signs semantic and evidence receipts with the bound digests', async () => {    const semanticDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+  it('signs semantic and evidence receipts with the bound digests', async () => {
+    const semanticDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const evidenceDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
-    const ctx = await ctxWith({ issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })
+    const reasons: string[] = []
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => ({
+        policyOf: () => 'ask' as const,
+        request: async (request) => {
+          reasons.push(request.reason ?? '')
+          return 'allowed-once'
+        },
+      }),
+    })
     try {
       const semantic = await executeToolFixture(ctx, {
         signal,
@@ -681,6 +692,8 @@ describe('record_figure_review', () => {
         arguments: { case_id: semanticDir, scope: 'figure-semantic', semantic_digest: hex('a') },
       })
       expect(semantic.isError).toBe(false)
+      // 审批问题带完整摘要，用户核对的是被签发的那个值而不是可碰撞的前缀。
+      expect(reasons[0]).toContain(`semantic=${hex('a')}`)
       const semanticReceipt = await readApprovalReceipt(semanticDir, storedReceiptRef(semanticDir), TEST_KEY)
       expect(semanticReceipt.receipt).toMatchObject({ scope: 'figure-semantic', semanticDigest: hex('a') })
 
@@ -692,6 +705,7 @@ describe('record_figure_review', () => {
         arguments: { case_id: evidenceDir, scope: 'evidence-confirmation', evidence_digest: hex('b') },
       })
       expect(evidence.isError).toBe(false)
+      expect(reasons[1]).toContain(`evidence=${hex('b')}`)
       const evidenceReceipt = await readApprovalReceipt(evidenceDir, storedReceiptRef(evidenceDir), TEST_KEY)
       expect(evidenceReceipt.receipt).toMatchObject({ scope: 'evidence-confirmation', evidenceDigest: hex('b') })
     } finally {

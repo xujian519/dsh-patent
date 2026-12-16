@@ -206,13 +206,18 @@ export function checkClaimSet(input: ValidateSpecificationInput): SpecViolation[
 
   const entries = input.coverage_entries
   if (entries === undefined || entries.length === 0) return violations
+  const claimCount = units === undefined
+    ? undefined
+    : units.length === 0
+      ? 0
+      : Math.max(...units.map(unit => unit.number))
   const matrix = checkEmbodimentCoverage(
     entries.map(entry => ({
       claimId: entry.claim_id,
       features: entry.features,
       embodimentRefs: entry.embodiment_refs,
     })),
-    units?.length,
+    claimCount,
   )
   for (const item of matrix.items) {
     if (!item.valid) {

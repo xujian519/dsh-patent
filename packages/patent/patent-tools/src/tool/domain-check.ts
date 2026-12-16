@@ -398,7 +398,7 @@ export function createDomainCheckTool(): ToolDefinition {
       '它把 claim_lint（权利要求形式）与 validate_specification（说明书）的结论按清单项汇总：每项给出 pass（已核干净）、hit（命中，附规则与说明）或 manual（须人工判断，不得视为通过）。',
       'manual 有两种来源：判据本身不可机械判定；或规则只覆盖该缺陷的一部分（未命中不等于通过，reason 会说明覆盖到哪）。',
       '输入 text 为说明书全文；传 claims 才能跑权项相关项；传 abstract 才能跑摘要项；传 patent_type 才能跑实用新型客体项。software 域会自动按 tech_domain=software 运行软件客体与模型公开规则；chemical 域会自动按 tech_domain=chemical 运行化学撰写与公开规则。',
-      'passed 只表示已运行的确定性规则未发现 error，不表示符合专利法；manual 项必须由人复核。',
+      'passed 只在已运行的确定性规则未发现 error 且清单没有 manual 项时为 true；manual 项必须由人复核，不得视为通过。',
     ].join(''),
     parameters: {
       domain: { type: 'string', required: true, enum: [...DOMAIN_CHECK_DOMAINS], description: '领域：mechanical（机械）/ software（软件与 AI）/ chemical（化学）。' },
@@ -435,9 +435,10 @@ export function createDomainCheckTool(): ToolDefinition {
       if (args.figure_analysis?.some(figure => figure.usable) === true) available.add('figure_analysis')
       if (args.patent_type !== undefined) available.add('patent_type')
       const items = evaluateItems(checklist, findings, available)
+      const hasManual = items.some(item => item.status === 'manual')
       return Promise.resolve({
         domain,
-        passed: !findings.some(finding => finding.severity === 'error'),
+        passed: !findings.some(finding => finding.severity === 'error') && !hasManual,
         error_count: findings.filter(finding => finding.severity === 'error').length,
         warning_count: findings.filter(finding => finding.severity === 'warning').length,
         items,

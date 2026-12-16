@@ -10,7 +10,8 @@
  */
 
 import { readFile } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
@@ -120,7 +121,7 @@ export interface WorkbenchLinkPatentCaseDeps {
 
 const DESCRIPTION = [
   '把专利案件目录桥接进个人工作台任务树（幂等）：确保 patent_* 类型字典项；找到或创建根任务（标题=案号，source=patent，workspace_path=案件目录）与 L1–L5 五个阶段子任务；读取案件目录的 _matter-log.md，把阶段进展投影为子任务状态。',
-  '投影优先级：显式 stages 入参 > _matter-log 解析 > 保持现状。_matter-log 解析为行级启发式：一行同时含 L1–L5 阶段码与完成词（完成/通过/✅/已交付/归档）记 done，含进行词（进行/开始/推进/启动）记 doing，后行覆盖前行；一行多阶段共用该行判定。',
+  '投影优先级：显式 stages 入参 > _matter-log 解析 > 保持现状。_matter-log 解析为行级启发式：一行同时含 L1–L5 阶段码与未被否定的完成词（完成/通过/✅/已交付/归档）记 done，含未被否定的进行词（进行/开始/推进/启动）记 doing，后行覆盖前行；一行多阶段共用该行判定；「未完成」「尚未通过」等否定表述不计为完成或进行。',
   '只经工作台 HTTP API 写任务；不写案件目录任何文件；不修改根任务状态（避免级联完成子任务）。工作台插件未挂载或 web 服务不可用时失败（setup_required）。dryRun 只算投影不写。',
 ].join('')
 
@@ -137,14 +138,24 @@ export function parseMatterLogStages(content: string): Partial<Record<WorkbenchS
     const codes = new Set<WorkbenchStage>()
     for (const match of line.matchAll(/\bL([1-5])\b/g)) codes.add(`l${match[1]}` as WorkbenchStage)
     if (codes.size === 0) continue
-    const status: WorkbenchTaskStatusCode = /完成|通过|✅|已交付|归档/.test(line)
+    const status: WorkbenchTaskStatusCode = hasUnnegated(line, /完成|通过|✅|已交付|归档/g)
       ? 'done'
-      : /进行|开始|推进|启动/.test(line)
+      : hasUnnegated(line, /进行|开始|推进|启动/g)
         ? 'doing'
         : 'todo'
     for (const code of codes) result[code] = status
   }
   return result
+}
+
+/** Whether one of the progress/completion words appears without a preceding negation. */
+function hasUnnegated(line: string, pattern: RegExp): boolean {
+  for (const match of line.matchAll(pattern)) {
+    const before = line.slice(Math.max(0, match.index - 4), match.index)
+    if (/(?:未|没|没有|尚未|还未|无法|不能|未能|不)\s*$/u.test(before)) continue
+    return true
+  }
+  return false
 }
 
 interface WireTask {
@@ -231,25 +242,24 @@ function resolveLinkRun(args: unknown, exec: Pick<ToolRunContext, 'signal'>, sea
     throw new PatentToolError('invalid_tool_input', 'caseNumber 不能为空')
   }
   // caseNumber 同时是案件目录名（也作为工作台 workspacePath）：必须是单段目录名。
-  // 名称检查挡分隔符与 `.`/`..`；包含性检查是最终不变量，同时覆盖 Windows 盘符相对名（`C:案号`）。
+  // 名称检查挡分隔符与 `.`/`..`；解析后的目录还必须确实以 caseRoot 为父目录。
   if (basename(input.caseNumber) !== input.caseNumber || input.caseNumber === '.' || input.caseNumber === '..'
+    || isAbsolute(input.caseNumber) || /^[A-Za-z]:/.test(input.caseNumber)
     || input.caseNumber.includes('\\') || input.caseNumber.includes('\0')) {
     throw new PatentToolError('invalid_tool_input', `caseNumber 必须是单个案件目录名（不含路径分隔符）：${input.caseNumber}`)
   }
   if (resolveBaseUrl(seams) === undefined) {
     throw new PatentToolError('setup_required', '工作台 API 基址不可用：web 服务未运行或未配置 workbenchBaseUrl（dsh web profile 内自动取本进程端口）')
   }
-  const caseRoot = (input.caseRoot ?? seams.caseRoot).trim()
-  if (caseRoot === '') {
+  const rawCaseRoot = (input.caseRoot ?? seams.caseRoot).trim()
+  if (rawCaseRoot === '') {
     throw new PatentToolError('invalid_tool_input', 'caseRoot 不能为空（入参或插件配置 workbenchCaseRoot）')
   }
-  const caseDir = join(caseRoot, input.caseNumber)
-  const escaped = relative(caseRoot, caseDir)
-  /* v8 ignore start -- caseNumber is a single directory name, so the join always stays under caseRoot */
-  if (escaped.startsWith('..') || isAbsolute(escaped)) {
-    throw new PatentToolError('invalid_tool_input', `caseNumber 越出案件根目录：${input.caseNumber}`)
-  }
-  /* v8 ignore stop */
+  const caseRoot = resolve(rawCaseRoot)
+  const caseDir = resolveConfinedPath(input.caseNumber, caseRoot, 'caseNumber', message => new PatentToolError(
+    'invalid_tool_input',
+    `caseNumber 越出案件根目录：${input.caseNumber}（${message}）`,
+  ))
   return {
     input,
     signal: exec.signal,

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -392,7 +392,7 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
       const payload = result.value as { warnings: string[]; absolutePath: string }
       // 引线标号已由输入给出，引用渲染复核通过：只有水平引线的提示级 leader-angle，不该有阻断级发现。
       expect(payload.warnings.filter(warning => !warning.includes('引线接近水平或垂直方向'))).toEqual([])
-      expect(payload.absolutePath.startsWith('/')).toBe(true)
+      expect(isAbsolute(payload.absolutePath)).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

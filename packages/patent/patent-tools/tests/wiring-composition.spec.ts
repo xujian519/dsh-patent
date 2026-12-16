@@ -1144,6 +1144,11 @@ describe('figure capability wiring', () => {
       .rejects.toThrow(/字体文件不可读/)
   })
 
+  it('passes the deployment workspace root to add_patent_figure_references', async () => {
+    await mount({})
+    expect(mock.addReferences.at(-1)?.workspaceRoot).toBe(workspace())
+  })
+
   it('resolves the capability and approval services lazily for the figure tools', async () => {
     const ctx = await mount({})
     const capabilitiesKey: string = 'patentFigureCapabilities'

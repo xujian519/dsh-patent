@@ -68,7 +68,7 @@ const PREPARATION_USE = /在制备[^。；]{0,40}药物[^。；]{0,20}(?:中|中
 
 /** A percentage, optionally a range, as written in a composition claim. */
 // oxlint-disable-next-line @stylistic/max-len -- one alternation keeps the range and single-value forms visibly parallel
-const PERCENTAGE = /(\d+(?:\.\d+)?)\s*(?:(?:%|％|wt\s*%|重量\s*%)(?:\s*(?:-|~|～|至|到)\s*(\d+(?:\.\d+)?)\s*(?:%|％|wt\s*%|重量\s*%))?|(?:-|~|～|至|到)\s*(\d+(?:\.\d+)?)\s*(?:%|％|wt\s*%|重量\s*%))/g
+const PERCENTAGE = /(\d+(?:\.\d+)?)\s*(?:(?:%|％|wt\s*%|重量\s*%)(?:\s*[-–—~～至到]\s*(\d+(?:\.\d+)?)\s*(?:%|％|wt\s*%|重量\s*%))?|[-–—~～至到]\s*(\d+(?:\.\d+)?)\s*(?:%|％|wt\s*%|重量\s*%))/g
 
 /** Wording that gives the balance of a composition, so range maxima may legitimately exceed 100. */
 const BALANCE_TERM = /(?:余量|余下|补足|加至|加水至)/
@@ -79,8 +79,8 @@ const CLOSED_FORM = /(?:由|基本上由)[^。；]{0,60}(?:组成|构成)/
 /** A Markush or generic-structure mention. */
 const MARKUSH_TERM = /(?:通式|马库什|Markush)/
 
-/** An embodiment number, Arabic or Chinese. */
-const EMBODIMENT = /实施例\s*([0-9]+|[一二三四五六七八九十百零〇两]+)/g
+/** An embodiment heading number, Arabic or Chinese; cross-references such as 「如实施例1所述」 are not headings. */
+const EMBODIMENT = /(?:^|[\n。；;])\s*(?:#{1,6}\s*)?实施例\s*([0-9]+|[一二三四五六七八九十百零〇两]+)\s*[：:]/g
 
 /** A Chinese numeral from 1 to 99; `undefined` for anything the parser does not own. */
 const CHINESE_DIGITS: Readonly<Record<string, number>> = {

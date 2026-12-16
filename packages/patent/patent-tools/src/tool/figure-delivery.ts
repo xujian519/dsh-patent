@@ -10,6 +10,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join, parse } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { SvgDxfError, svgToDxf } from '../figure/svg-to-dxf.ts'
 import { clearanceMmForFigure } from '../figure/render-check.ts'
@@ -37,7 +38,16 @@ type SubmissionPlanFields = Omit<SubmissionPlanInput, 'target_office'>
  */
 export async function stampDotDocumentTitle(path: string, format: DotFormat, title: string | undefined): Promise<void> {
   if (title === undefined || format !== 'svg') return
-  const svg = await readFile(path, 'utf8')
+  let svg: string
+  try {
+    svg = await readFile(path, 'utf8')
+  } catch (error) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `渲染已报告成功，但产物 ${path} 无法读回：${errorMessage(error)}`,
+      { tool: 'generate_patent_figure' },
+    )
+  }
   let next: string
   try {
     next = insertSvgDocumentTitle(svg, title)

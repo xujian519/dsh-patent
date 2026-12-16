@@ -150,9 +150,13 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
  * @returns the not-assessed items.
  */
 function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolean): SpecNotAssessed[] {
-  // A26.3 与 A26.4 概括范围分别由 enablement-report、claim-breadth 原子判定，
-  // 确定性规则不再把它们列为未评估。
   const items: SpecNotAssessed[] = []
+  if (input.enablement_report === undefined || input.enablement_report.trim() === '') {
+    items.push({ id: 'enablement', label: '充分公开（A26.3）', reason: '未提供 enablement_report，能否实现需要所属领域技术人员作技术判断' })
+  }
+  if (input.claim_breadth_report === undefined || input.claim_breadth_report.trim() === '') {
+    items.push({ id: 'claim-support-breadth', label: '权利要求概括范围（A26.4）', reason: '未提供 claim_breadth_report，概括是否超出实施例支持需要实体判断' })
+  }
   if (input.title !== undefined && input.title.trim().length > 0) {
     items.push({ id: 'title-name-place', label: '发明名称中的人名、地名', reason: '名称是否属于非技术词语需要语义判断' })
   }
@@ -246,7 +250,7 @@ function drawingViolations(input: ValidateSpecificationInput, text: string): Spe
  */
 function embodimentViolations(text: string): SpecViolation[] {
   const violations: SpecViolation[] = []
-  const embodimentCount = (text.match(/(?:本|该)?实施例(?:\s*[一二三四五六七八九十\d]+)?/g) ?? []).length
+  const embodimentCount = (text.match(/(?<!具体)(?:本|该)?(?:实施例|实施方式)(?:\s*[一二三四五六七八九十百\d]+)?/g) ?? []).length
   if (text.trim().length > 0 && embodimentCount === 0) {
     violations.push({
       rule: 'embodiments',

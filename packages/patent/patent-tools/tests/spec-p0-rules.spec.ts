@@ -18,6 +18,7 @@ import {
   parseFigureNumber,
   withoutDrawingSection,
 } from '../src/tool/spec-figure-marks.ts'
+import { mentionedAsToken } from '../src/figure/figure-text.ts'
 import { checkEmptySections, checkPlaceholderContent, sectionBodies } from '../src/tool/spec-placeholder.ts'
 import { checkSpecProhibitions, checkTitle, COMMERCIAL_ADVERTISING_TERMS } from '../src/tool/spec-prohibitions.ts'
 import { checkStructure, inferHasDrawings, requiredSections } from '../src/tool/spec-structure.ts'
@@ -66,10 +67,16 @@ describe('figure number parsing', () => {
     expect(drawingEntries('图1至图3分别为结构图、剖视图和放大图。').map(entry => entry.number)).toEqual([1, 2, 3])
     expect(drawingEntries('图2为图1中A处的放大图。')).toEqual([{ number: 2, name: '图1中A处的放大图' }])
     // 并列图号共享一条描述：两个号都进入条目，图名从最后一个号之后开始。
-    for (const text of ['图1、图2均为结构示意图。', '图1和图2均为结构示意图。']) {
+    for (const text of [
+      '图1、图2均为结构示意图。',
+      '图1和图2均为结构示意图。',
+      '图1与图2均为结构示意图。',
+      '图1及图2均为结构示意图。',
+      '图1、图2分别为结构示意图和剖视图。',
+    ]) {
       const listed = drawingEntries(text)
-      expect(listed.map(entry => entry.number)).toEqual([1, 2])
-      expect(listed.every(entry => entry.name.length > 0)).toBe(true)
+      expect(listed.map(entry => entry.number), text).toEqual([1, 2])
+      expect(listed.every(entry => entry.name.length > 0), text).toBe(true)
     }
     expect(drawingEntries('图1、图1、图2均为结构示意图。').map(entry => entry.number)).toEqual([1, 2])
   })
@@ -133,6 +140,22 @@ describe('figure sequence checks', () => {
     expect(missing[0]?.message).toContain('图1未写明图名')
   })
 
+  it('does not report parallel figure numbers that share one description', () => {
+    for (const text of [
+      '## 附图说明\n图1、图2均为结构示意图。',
+      '## 附图说明\n图1和图2均为结构示意图。',
+      '## 附图说明\n图1与图2分别为结构示意图和剖视图。',
+    ]) {
+      expect(checkFigureDescriptionName(text), text).toEqual([])
+    }
+  })
+
+  it('normalizes full-width digits when checking whether a mark is mentioned', () => {
+    expect(mentionedAsToken('壳体１０固定连接', '10')).toBe(true)
+    expect(mentionedAsToken('第1步，加热至10℃', '1')).toBe(false)
+    expect(mentionedAsToken('第1步，加热至10℃', '10')).toBe(false)
+  })
+
   it('compares the declared drawing count with the entries', () => {
     const text = '## 附图说明\n图1为A。\n图2为B。'
     expect(checkDrawingCount(text, undefined)).toEqual([])
@@ -166,9 +189,9 @@ describe('section bodies and placeholders', () => {
   })
 
   it('reports every placeholder marker', () => {
-    const text = '【撰写指引】内容\n待补充\nTODO\nTBD'
+    const text = '【撰写指引】内容\n待补充\n待完善\n待填写\n待撰写\n此处填写\n此处补充\nTODO\nTBD\nFIXME\nXXX'
     const violations = checkPlaceholderContent(text)
-    expect(violations.map(v => v.rule)).toEqual(['placeholder_content', 'placeholder_content', 'placeholder_content', 'placeholder_content'])
+    expect(violations.map(v => v.rule)).toEqual(Array(11).fill('placeholder_content'))
     expect(checkPlaceholderContent('完整文本')).toEqual([])
   })
 
@@ -303,7 +326,8 @@ describe('P0 acceptance through validateSpecification', () => {
     const out = validateSpecification({ text: FOUR_PARTS, patent_type: 'invention' })
     expect(out.violations.find(v => v.rule === 'sections')).toBeUndefined()
     expect(out.passed).toBe(true)
-    expect(out.not_assessed.map(item => item.id)).not.toContain('enablement')
+    expect(out.not_assessed.map(item => item.id)).toContain('enablement')
+    expect(out.not_assessed.map(item => item.id)).toContain('claim-support-breadth')
     expect(out.not_assessed.map(item => item.id)).not.toContain('figure-analysis')
   })
 

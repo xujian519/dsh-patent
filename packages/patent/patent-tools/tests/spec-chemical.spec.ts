@@ -75,6 +75,11 @@ describe('checkChemicalClaimSubjectMatter', () => {
 
     const overlapping = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 10-60% 和组分 B 40-80%。'), 'chemical')
     expect(rulesOf(overlapping)).not.toContain('chem_composition_total')
+
+    const enDash = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 10–60% 和组分 B 50–80%。'), 'chemical')
+    expect(rulesOf(enDash)).not.toContain('chem_composition_total')
+    const emDashImpossible = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 60—80% 和组分 B 50—70%。'), 'chemical')
+    expect(emDashImpossible[0]?.message).toContain('下限合计 110%')
   })
 
   it('封闭式组合物上限合计不足 100% 时报 warning，开放式组合物不报', () => {
@@ -148,6 +153,9 @@ describe('checkChemicalDisclosure', () => {
 
     const single = checkChemicalDisclosure('实施例1：方案甲。', undefined, 'chemical')
     expect(single).toEqual([])
+
+    const crossReference = checkChemicalDisclosure('实施例1：方案甲。如实施例1所述，方案甲可行。', undefined, 'chemical')
+    expect(crossReference).toEqual([])
   })
 
   it('中文编号支持十位，无法解析或不在 1–99 的编号不检查', () => {

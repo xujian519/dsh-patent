@@ -537,7 +537,7 @@ describe('patent-tools plugin wiring', () => {
       figureOutputDir: join(temp, 'figs'),
       figureIndexFile: join(temp, 'figures-index.json'),
       figureNumeralsFile: join(temp, 'figure-numerals.json'),
-    })
+    }, temp)
     const svg = join(temp, 'src.svg')
     await writeFile(svg, '<svg xmlns="http://www.w3.org/2000/svg"><text>壳体</text></svg>')
     const result = await exec(ctx, 'add_patent_figure_references', {

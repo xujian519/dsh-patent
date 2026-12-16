@@ -340,17 +340,17 @@
 | G-W5R1-S1 | patent-tools | PDIR 与 figure 外围 | 10 | ready 不预言可交付、证据不更新 sources、视图 id 不去重、别名不接受、库边界未限根、环静默丢弃、advisory 无执行者、验收缺交付结论、回退冒充命中、checkedSvgSha256 未实跑；2026-12-14 回源：10/10 fixed | W5 src |
 | G-W5R1-S2 | patent-tools | solver 与 annotation | 11 | 锚点恒 visible、annotationIds kind 反推、leader 字高/字宽两套比例、移动标注不重跑、Graphviz 失败统一、6mm 最近标号误选、spec-link 覆盖/只比首次、validate 不校验画布；2026-12-14 回源：11/11 fixed，含残余修复（见 `reports/patent-quality-w4-1b-recheck.md`） | W5 src |
 | G-W5R1-S3 | patent-tools | 图种/提交页/render-check | 8 | strict 放行 not_assessed、剖面线分组按参数、hatch 输入集不同、geometryOf 静默丢弃、O(n²) 无上限、plot 越界、单幅过小无警告、paperGap 无调用方；2026-12-15 回源：8/8 fixed，本批补显式 part_group 分组透传、中心线角色排除、path 缺 d 记账与移除 gate 未接线 pageScale 分支（见 `reports/patent-quality-w4-1c-recheck.md`） | W5 src |
-| G-W5R1-S4 | patent-tools | 工作流与图交付 | 11 | approveStageGates 防护不成立、flexible-plan 不传 workRoot、无放行入口、路径限制宽于共享实现、交付审批 12 位摘要、后台唯一性只查 owner、caseRoot 恒真、否定词、可写工作区外、family 计数、子串非最长 | W5 src |
+| G-W5R1-S4 | patent-tools | 工作流与图交付 | 11 | approveStageGates 防护不成立、flexible-plan 不传 workRoot、无放行入口、路径限制宽于共享实现、交付审批 12 位摘要、后台唯一性只查 owner、caseRoot 恒真、否定词、可写工作区外、family 计数、子串非最长；2026-12-16 回源/修复：11/11 fixed（graph live 审批门与 approveCheckpointId 拒绝、flexible-plan approveStageIds、共享路径限制、完整摘要、跨 owner 后台唯一性、工作台根限制与否定词、标注工作区限制与计数，见 `reports/patent-quality-w4-8d-recheck.md`） | W5 src |
 | G-W5R1-S5 | patent-tools | figure 生成与结构图 | 14 | 未命中组件占号、显式图型多余输入、figure_family 裸 TypeError、panels 校验顺序、build-pdir 绝对路径、sha256 无读取方、panels 不进 PDIR、四视图只返回最后一个、批量 centerlines、空 JSON、image_path 无限根、件号无词法、帧说明相反、schema 窄化；2026-12-15 回源：14/14 fixed（均为既有修复，见 `reports/patent-quality-w4-1d-recheck.md`） | W5 src |
-| G-W5R1-S6 | patent-tools | 说明书与权项 | 11 | 实施例计数、knownFigureNumbers、mentionedAsToken、三个 state 键无生产者、化学百分比、NFKC、实施例编号、发明名称重复、覆盖矩阵、占位符 deny-list、not_assessed（点名 12 处，总览去重后 11） | W5 src |
-| G-W5R1-S7 | patent-tools | 法律/数据/知识工具 | 10 | evaluate_evidence.language 死参、total 语义、court+case 零命中、level 透传、setup_required 塌缩、家族去重晚于截断、patents:[] 伪造失败、号码不归一、重查丢元数据、domain_check 忽略 manual | W5 src |
+| G-W5R1-S6 | patent-tools | 说明书与权项 | 11 | 实施例计数、knownFigureNumbers、mentionedAsToken、三个 state 键无生产者、化学百分比、NFKC、实施例编号、发明名称重复、覆盖矩阵、占位符 deny-list、not_assessed（点名 12 处，总览去重后 11）；2026-12-16 回源/修复：11/11 fixed（实施方式计数与实施例标题锚定、化学破折号范围、附图说明 NFKC、最大权项号、占位符扩表、enablement/claim-breadth 未评估，其余既有防线确认，见 `reports/patent-quality-w4-8d-recheck.md`） | W5 src |
+| G-W5R1-S7 | patent-tools | 法律/数据/知识工具 | 10 | evaluate_evidence.language 死参、total 语义、court+case 零命中、level 透传、setup_required 塌缩、家族去重晚于截断、patents:[] 伪造失败、号码不归一、重查丢元数据、domain_check 忽略 manual；2026-12-16 回源/修复：10/10 fixed（language 三态、total 改返回条数、court+case 拒绝、level 仅 law、检索异常改 tool_execution_failed、号码归一与 CNIPR 合并、domain_check manual 判 false，家族去重与空批既有防线确认，见 `reports/patent-quality-w4-8d-recheck.md`） | W5 src |
 | G-W5R2-U1 | patent-tools | 测试质量 · pdir | 4 | reader/schema 边界零覆盖、临时目录与固定 /tmp 不清理、expectation 只断格式、digest 无冻结值；2026-12-14：4/4 fixed（回源确认 1 条已修，其余 3 条测试质量已闭合；另见 `reports/patent-quality-w4-1a-recheck.md` §4） | W5 R2 |
 | G-W5R2-U2 | patent-tools | 测试质量 · solver/annotation | 7 | positionHint 无端到端几何断言、参照点两套语义、隐式遮挡无用例、view-target+anchorId 分裂、provider 锚点零断言、只测往返、同 id 冲突；2026-12-14 回源：7/7 fixed（见 `reports/patent-quality-w4-1b-recheck.md`） | W5 R2 |
 | G-W5R2-U3 | patent-tools | 测试质量 · 图种/render-check | 7 | 剖面线同参数被钉成材料分组、四态优先级、plot 越界、单页缩放过小、spacing 下界、整模块 mock、baseline 静默 skip；2026-12-15 回源：7/7 fixed（见 `reports/patent-quality-w4-1c-recheck.md`） | W5 R2 |
-| G-W5R2-U4 | patent-tools | 测试质量 · 工作流/图交付 | 5 | 200 元素只测 199/201、ENOENT 裸码、审批 fake 未调用、Windows `/` 断言、错误码口径分裂 | W5 R2 |
-| G-W5R2-U5 | patent-tools | 测试质量 · 生成工具 | 11 | 审批门无 signal、硬编码 checkpoint、autoConfirm 恒真、唯一「跑完」不断言 completed、searchCoverage 只断 ok、畸形字典、固定 tmpdir、rule_gate 零覆盖、store 不读回、路由不记命中 | W5 R2 |
-| G-W5R2-U6 | patent-tools | 测试质量 · 说明书/权项 | 9 | 治疗方法无误杀反例、并列图号、背景范围、实施方式正例、claim_units/coverage 测成生效、错误码只断 isError、setup_required、limit 钳制、revisionTarget 分支 | W5 R2 |
-| G-W5R2-U7 | patent-tools | 测试质量 · 法律/数据/知识 | 5 | dispose 8/11 atom、law-search 塌缩、level 只断回显、domain-check 忽略 manual 被固化、court+case/total 零断言 | W5 R2 |
+| G-W5R2-U4 | patent-tools | 测试质量 · 工作流/图交付 | 5 | 200 元素只测 199/201、ENOENT 裸码、审批 fake 未调用、Windows `/` 断言、错误码口径分裂；2026-12-16 修复：5/5 fixed（补 200/201 边界、读回失败包装并测 ENOENT、v2 审批确认断言、isAbsolute、精确错误码断言，见 `reports/patent-quality-w4-8e-recheck.md`） | W5 R2 |
+| G-W5R2-U5 | patent-tools | 测试质量 · 生成工具 | 11 | 审批门无 signal、硬编码 checkpoint、autoConfirm 恒真、唯一「跑完」不断言 completed、searchCoverage 只断 ok、畸形字典、固定 tmpdir、rule_gate 零覆盖、store 不读回、路由不记命中；2026-12-16 回源/修复：11/11 fixed（signal 透传、动态 checkpoint、精确 autoConfirm、完成状态夹具、搜索轮次/规则门/路由行为断言、畸形字典纠正、tmpdir 清理、store 读回与工作根对照，见 `reports/patent-quality-w4-8e-recheck.md`） | W5 R2 |
+| G-W5R2-U6 | patent-tools | 测试质量 · 说明书/权项 | 9 | 治疗方法无误杀反例、并列图号、背景范围、实施方式正例、claim_units/coverage 测成生效、错误码只断 isError、setup_required、limit 钳制、revisionTarget 分支；2026-12-16 修复：9/9 fixed（补治疗方法/并列图号/背景范围/实施方式反例正例、真实派生权项集成、精确错误码与 setup_required、limit 观测、revisionTarget:false 分支，见 `reports/patent-quality-w4-8e-recheck.md`） | W5 R2 |
+| G-W5R2-U7 | patent-tools | 测试质量 · 法律/数据/知识 | 5 | dispose 8/11 atom、law-search 塌缩、level 只断回显、domain-check 忽略 manual 被固化、court+case/total 零断言；2026-12-16 回源/修复：5/5 fixed（dispose 补齐 11 atom、law-search 精确错误码与 level 作用域、domain-check manual 与渲染断言、court+case 拒绝与截断 total 断言，见 `reports/patent-quality-w4-8e-recheck.md`） | W5 R2 |
 | G-W6-S2-MIX | scripts | 门禁脚本 P2/P3 混合行 | 3 | 已按门禁 fail-open 判据归级（源表未逐条分级）：`S2-03`、`S2-06`、`S2-17` 已于 W4-2 修复（`corrections` 下限、规则语料下限、`--write` 先校验后盖章，见 `reports/patent-quality-w4-2-recheck.md`）；其余 `S2-11/13/14/15/16/18` 保留 P3；状态 fixed（W4-2） | W6 |
 | G-W6-GAP-S8 | patent-teams | 总览与明细差 | 1 | 回填自 S8-12…18：`src/service.ts:322` 的 `claimTask` 是公共方法，captain 可经 service 把 pending 写成 claimed，绕过工具层审批；`tests/service-coverage-members.spec.ts:27` 把该路径钉为契约；状态 fixed（W4-3b：回源确认 captain 代认领为工具公开能力，服务审批路径在 S7-16 已收口；见 `reports/patent-quality-w4-3b-recheck.md`） | W6 |
 | G-W6-GAP-S11 | 持久化记录 | 总览与明细差 | 1 | 回填自 S11-05…10「验证证据未覆盖写入方」：`docs/persistence-changes/2026-10-22-patent-workflow-revisions.md` 的 Verification 只列读取方（`workflow-retry`、`flexible-plan`），未覆盖 `revision-log` 写入方 | fixed（W4-7：持久化记录 Verification 补齐 revision-log 写入方） |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 381 |
-| 仍 open（估算） | 99 |
+| 已修/已闭合 | 443 |
+| 仍 open（估算） | 37 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -417,3 +417,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-16 W4-8b 回源口径：G-W4R1-T1..T8 共 36 条全部闭合（既有修复 30 条、本次修复 6 条：wiring 可选服务晚绑定、evidence-check 零对象改 not_assessed、PDF 截图改抓专利页、v1 摘要组合复用 core 重算、截图/证据测试防线），§8 在 304/176 基础上扣减 36 条，最终 340/140；明细见 `reports/patent-quality-w4-8b-recheck.md`。
 
 > 2026-12-16 W4-8c 回源口径：G-W4R2-T1..T4 共 41 条全部闭合（T1/T2/T3 既有防线回源确认，本次修复 claim-figure-coverage 空绑定 fail-closed、index.spec 路由/化学改行为断言、hierarchy 顺序号直接断言；T4 统一释放测试 Context 并补齐临时目录清理），§8 在 340/140 基础上扣减 41 条，最终 381/99；明细见 `reports/patent-quality-w4-8c-recheck.md`。
+
+> 2026-12-16 W4-8d 回源口径：G-W5R1-S4/S6/S7 共 32 条全部闭合（既有防线回源确认 10 条，其余本次修复并补测试：graph live 审批门与 approveCheckpointId 拒绝、flexible-plan approveStageIds、共享路径限制、完整审批摘要、跨 owner 后台唯一性、工作台根限制与否定词、附图标注工作区限制与计数；实施方式计数与实施例标题锚定、化学破折号范围、附图说明 NFKC、最大权项号、占位符扩表、enablement/claim-breadth 未评估；evaluate_evidence.language 三态、total 语义、court+case 拒绝、level 仅 law、检索异常错误码、号码归一与 CNIPR 合并、domain_check manual 判 false），§8 在 381/99 基础上扣减 32 条，至 413/67；明细见 `reports/patent-quality-w4-8d-recheck.md`。
+
+> 2026-12-16 W4-8e 回源口径：G-W5R2-U4–U7 共 30 条全部闭合（逐条补齐边界、错误码、行为断言与夹具清理：200/201 边界、ENOENT 错误码、v2 审批确认、isAbsolute、精确错误码、审批 signal、动态 checkpoint、精确 autoConfirm、完成状态断言、搜索轮次/规则门/路由行为、畸形字典、tmpdir 清理、store 读回、治疗方法与并列图号等反例、真实派生的 claim_units/coverage_entries、limit 观测、revisionTarget:false、11 atom dispose、law-search 错误码与 level 作用域、domain-check manual 渲染、court+case 与 total 断言），§8 在 413/67 基础上扣减 30 条，最终 443/37；明细见 `reports/patent-quality-w4-8e-recheck.md`。

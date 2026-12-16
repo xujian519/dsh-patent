@@ -72,8 +72,14 @@ function evaluateCondition(name: string, ctx: ConditionContext): boolean | undef
       return ctx.external.notarized
     case 'evidence_legalized':
       return ctx.external.legalized
-    case 'evidence_translated':
-      return ctx.external.translated
+    case 'evidence_translated': {
+      if (ctx.external.translated === true) return true
+      const language = ctx.external.language?.trim()
+      if (language !== undefined && language !== '' && /^(?:zh(?:[-_].*)?|cn|中文|汉语|简体中文|中文简体)$/iu.test(language)) return true
+      if (ctx.external.translated === false) return false
+      if (language !== undefined && language !== '') return false
+      return undefined
+    }
     case 'evidence_witness_disclosed':
       return ctx.external.witnessDisclosed
     case 'fact_is_well_known':

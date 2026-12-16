@@ -8,6 +8,7 @@ import { FIGURE_ANALYSIS_INPUT_SCHEMA } from '../src/tool/internal/figure-schema
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
+import { deriveClaimUnits, deriveCoverageEntries } from '../src/tool/claim-inputs.ts'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
 import {
@@ -201,6 +202,12 @@ describe('validateSpecification', () => {
     const out = validateSpecification({ text })
     const v = out.violations.find(x => x.rule === 'embodiments')
     expect(v?.severity).toBe('error')
+  })
+
+  it('counts 实施方式 wording as an embodiment while ignoring the 具体实施方式 heading', () => {
+    const text = VALID_SPEC.replace('实施例1：', '实施方式1：').replace('本实施例', '本实施方式')
+    const out = validateSpecification({ text })
+    expect(out.violations.find(x => x.rule === 'embodiments')).toBeUndefined()
   })
 
   it('reports numeric-range endpoint and midpoint gaps', () => {
@@ -689,6 +696,12 @@ describe('figure mark consistency edge cases', () => {
     const out = checkFigureMarkConsistency('## 附图说明\n图中：1-壳体；', figures)
     expect(out[0]?.severity).toBe('warning')
   })
+
+  it('normalizes full-width marks listed in the drawing description', () => {
+    const text = '## 附图说明\n图1是结构示意图；图中：１０-壳体；\n## 具体实施方式\n实施例1：壳体10。'
+    const out = checkFigureMarkConsistency(text, [{ usable: true, components: [{ refNumber: '10' }] }])
+    expect(out).toEqual([])
+  })
 })
 
 describe('abstract and claim coverage edge cases', () => {
@@ -735,10 +748,10 @@ describe('abstract and claim coverage edge cases', () => {
     const ids = out.not_assessed.map(item => item.id)
     expect(ids).toContain('abstract-drawing-designation')
     expect(ids).toContain('drawing-legibility')
-    // A26.3 与 A26.4 概括范围分别由 enablement-report、claim-breadth 原子判定，
-    // 确定性规则不再列为未评估。
-    expect(ids).not.toContain('enablement')
-    expect(ids).not.toContain('claim-support-breadth')
+    // 未提供 enablement_report / claim_breadth_report 时，A26.3 与 A26.4 概括范围
+    // 仍由确定性规则之外的实体判断决定，必须列入未评估。
+    expect(ids).toContain('enablement')
+    expect(ids).toContain('claim-support-breadth')
   })
 
   it('lists SMILES validity as not assessed because RDKit is not bundled', () => {
@@ -786,6 +799,8 @@ describe('abstract and claim coverage edge cases', () => {
       field: 'claim_breadth_report',
       chars: breadth.length,
     })
+    expect(out.not_assessed.map(item => item.id)).not.toContain('enablement')
+    expect(out.not_assessed.map(item => item.id)).not.toContain('claim-support-breadth')
   })
 
   it('warns at 50% claim coverage and passes when fully covered', () => {
@@ -866,6 +881,40 @@ describe('validateSpecification: 结构化权利要求（单一性 A31.1）', ()
     const out = validateSpecification({ text: VALID_SPEC, claim_units: [] })
     expect(out.violations.find(v => v.rule === 'claim_unity')).toBeUndefined()
   })
+
+  it('consumes derived claim_units and coverage_entries produced from a drafted claim set', () => {
+    const drafted = draftClaims({
+      invention_name: '检测装置',
+      technical_features: ['壳体', '弹簧'],
+      optional_features: ['所述壳体为矩形'],
+    })
+    const claims = drafted.claims.map(claim => `${String(claim.number)}. ${claim.text}`).join('\n')
+    const spec = [
+      '## 技术领域',
+      '本发明涉及一种检测装置。',
+      '## 背景技术',
+      '现有检测装置存在精度不足的问题。',
+      '## 发明内容',
+      '本发明要解决现有检测装置精度不足的技术问题。',
+      '本发明提供一种高精度检测装置。',
+      '本发明的有益效果是：与现有技术相比，检测精度提高20%。',
+      '## 具体实施方式',
+      '实施例1：本实施例提供一种检测装置，包括壳体和弹簧，所述壳体为矩形。',
+    ].join('\n')
+    const claimUnits = deriveClaimUnits(claims)
+    const coverageEntries = deriveCoverageEntries(claims, spec)
+    expect(claimUnits).toHaveLength(2)
+    expect(coverageEntries).toHaveLength(2)
+    const out = validateSpecification({
+      text: spec,
+      claims,
+      claim_units: claimUnits,
+      coverage_entries: coverageEntries,
+    })
+    expect(out.violations.find(v => v.rule === 'claim_coverage_gap')).toBeUndefined()
+    expect(out.violations.find(v => v.rule === 'claim_unity')).toBeUndefined()
+    expect(out.violations.find(v => v.rule === 'claim_embodiment_coverage')?.severity).not.toBe('error')
+  })
 })
 
 describe('validateSpecification: 权项—实施例覆盖矩阵', () => {
@@ -916,7 +965,14 @@ describe('validateSpecification: 权项—实施例覆盖矩阵', () => {
     expect(out.violations.find(v => v.rule === 'claim_embodiment_coverage')).toBeUndefined()
   })
 
-  it('claim_units 提供时按权利要求总数约束覆盖条目编号', () => {
+  it('claim_units 提供时按最大权利要求编号约束覆盖条目编号', () => {
+    const emptyUnits = validateSpecification({
+      text: VALID_SPEC,
+      claim_units: [],
+      coverage_entries: [{ claim_id: 'claim_1', features: ['壳体'], embodiment_refs: ['壳体'] }],
+    })
+    expect(emptyUnits.violations.find(v => v.rule === 'claim_coverage_entry')?.message).toContain('claim 编号超出权利要求数量')
+
     const out = validateSpecification({
       text: VALID_SPEC,
       claim_units: [{ number: 1, kind: 'independent', preamble: '一种装置' }],
@@ -924,6 +980,16 @@ describe('validateSpecification: 权项—实施例覆盖矩阵', () => {
     })
     const entry = out.violations.find(v => v.rule === 'claim_coverage_entry')
     expect(entry?.message).toContain('claim 编号超出权利要求数量')
+
+    const sparse = validateSpecification({
+      text: VALID_SPEC,
+      claim_units: [
+        { number: 1, kind: 'independent', preamble: '一种装置' },
+        { number: 3, kind: 'dependent', preamble: '根据权利要求 1 所述' },
+      ],
+      coverage_entries: [{ claim_id: 'claim_3', features: ['壳体'], embodiment_refs: ['壳体'] }],
+    })
+    expect(sparse.violations.find(v => v.rule === 'claim_coverage_entry')).toBeUndefined()
   })
 
   it('单一性取相似度最低的一对，三份独立权利要求逐个比较', () => {

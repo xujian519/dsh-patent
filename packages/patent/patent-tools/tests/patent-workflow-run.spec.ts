@@ -107,10 +107,11 @@ const stubRuleEvaluator: RuleEvaluator = {
 function toolExec(
   withAgent = false,
   onAppend: (type: string, data: unknown) => void = () => {},
+  sessionId = 'sess-1',
 ): Parameters<ToolDefinition['execute']>[1] {
   const agent = {
-    id: 'sess-1',
-    session: { id: 'sess-1', append: (type: string, data: unknown) => { onAppend(type, data) } },
+    id: sessionId,
+    session: { id: sessionId, append: (type: string, data: unknown) => { onAppend(type, data) } },
   }
   const context = { signal: new AbortController().signal, ...(withAgent ? { agent } : {}) }
   return context as unknown as Parameters<ToolDefinition['execute']>[1]
@@ -174,7 +175,7 @@ function fakeJobRegistry(): {
     hooks,
     progress,
     jobs: {
-      list: () => [...live.values()],
+      list: caller => [...live.values()].filter(job => caller === undefined || job.owner === undefined || job.owner === caller),
       start: (spec) => {
         started.push(spec)
         const id = JobId(`patent-workflow-${started.length}`)
@@ -182,6 +183,7 @@ function fakeJobRegistry(): {
           id,
           kind: spec.kind,
           label: spec.label,
+          ...(spec.owner === undefined ? {} : { owner: spec.owner }),
           status: 'running',
           startedAt: 0,
           output: { total: 0, earliest: 0 },
@@ -443,9 +445,11 @@ describe('patent_workflow_run', () => {
   })
 
   it('disclosure manifest: prior-art filtering drops post-cutoff hits before novelty', async () => {
+    const prompts: string[] = []
     const model: PatentModelPort = {
       stream: async function* (request) {
         const prompt = request.messages.map(m => m.content).join('\n')
+        prompts.push(prompt)
         yield {
           type: 'delta',
           text: prompt.includes('检索关键词')
@@ -465,8 +469,10 @@ describe('patent_workflow_run', () => {
       exec,
     )) as PatentWorkflowRunOutput
     expect(value.ok).toBe(true)
+    expect(prompts.some(prompt => prompt.includes('检索关键词'))).toBe(true)
     const stages = (value.stages ?? []) as WorkflowStageResult[]
     expect(stages.find(s => s.stageId === 'time_baseline')?.degraded).toBe(false)
+    expect(stages.find(s => s.stageId === 'generate_keywords')?.degraded).toBe(false)
     const filter = stages.find(s => s.stageId === 'prior_art_filter')
     expect(filter?.degraded).toBe(false)
     expect(filter?.output).toContain('保留 1 篇')
@@ -656,6 +662,24 @@ describe('patent_workflow_run', () => {
     await tool.execute(args, exec)
     await expect(tool.execute(args, exec)).rejects.toThrow('已有一个后台运行')
     expect(started).toHaveLength(1)
+  })
+
+  it('refuses a second background run for the same case from another owner session', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const { port, release } = gatedModel()
+    const { jobs, started, hooks } = fakeJobRegistry()
+    const tool = createPatentWorkflowRunTool({ model: port, search: fakeSearch, jobs: () => jobs, cwd: temp })
+    const args = {
+      manifestId: 'patent_disclosure_v1',
+      input: 'technical disclosure',
+      caseId: 'CN2024-OWNER',
+      run_in_background: true,
+    }
+    await tool.execute(args, toolExec(true, undefined, 'sess-1'))
+    await expect(tool.execute(args, toolExec(true, undefined, 'sess-2'))).rejects.toThrow('已有一个后台运行')
+    expect(started).toHaveLength(1)
+    release()
+    await hooks[0]!.done
   })
 
   it('refuses a new run while a previous job for the same case is stopping', async () => {
@@ -909,6 +933,7 @@ describe('patent_workflow_run', () => {
     )) as PatentWorkflowRunOutput
     expect(value.ok).toBe(true)
     expect(value.completed).toBe(true)
+    expect(value.degradedSteps ?? []).toEqual([])
     const stages = (value.stages ?? []) as WorkflowStageResult[]
     const searchStage = stages.find(s => s.stageId === 'search')
     expect(searchStage?.atom).toBe('search')
@@ -930,9 +955,11 @@ describe('patent_workflow_run', () => {
   })
 
   it('novelty manifest: citation-check rejects a citation to a filtered-out document', async () => {
+    const prompts: string[] = []
     const model: PatentModelPort = {
       stream: async function* (request) {
         const prompt = request.messages.map(m => m.content).join('\n')
+        prompts.push(prompt)
         const text = prompt.includes('检索关键词')
           ? '{"keywords":["阀体"]}'
           : prompt.includes('生成新颖性分析结论')
@@ -956,6 +983,8 @@ describe('patent_workflow_run', () => {
       },
       exec,
     )) as PatentWorkflowRunOutput
+    expect(prompts.some(prompt => prompt.includes('检索关键词'))).toBe(true)
+    expect(prompts.some(prompt => prompt.includes('生成新颖性分析结论'))).toBe(true)
     const citation = ((value.stages ?? []) as WorkflowStageResult[])
       .find(s => s.stageId === 'citation_check')
     expect(citation?.degraded).toBe(false)
@@ -1748,6 +1777,7 @@ describe('patent_workflow_run', () => {
     expect(value.mode).toBe('graph')
     expect(value.checkpointNote).toBeDefined()
     expect(value.interruptNote).toBeDefined()
+    expect(value.checkpointId).toBeDefined()
 
     // approveCheckpointId on an unknown checkpoint → soft error.
     const approve = (await tool.execute(
@@ -1759,12 +1789,95 @@ describe('patent_workflow_run', () => {
 
     // Granting the checkpoint the interrupted run left behind resumes past the gate.
     const granted = (await tool.execute(
-      { graph: 'novelty', input: 'x', caseId: 'case-1', approveCheckpointId: 'patent_novelty-6' },
+      { graph: 'novelty', input: 'x', caseId: 'case-1', approveCheckpointId: value.checkpointId ?? '' },
       exec,
     )) as PatentWorkflowRunOutput
     expect(granted.ok).toBe(true)
     expect(granted.completed).toBe(true)
     expect(granted.interruptNote).toBeUndefined()
+  })
+
+  it('asks the approval service at a graph approval gate and refuses approveCheckpointId', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const requests: ApprovalRequest[] = []
+    const tool = createPatentWorkflowRunTool({
+      model: noveltyGraphModel(),
+      search: fakeSearch,
+      cwd: temp,
+      ruleEvaluator: stubRuleEvaluator,
+      approveStageGates: true,
+      approval: () => ({
+        policyOf: () => 'ask',
+        request: async (request) => {
+          requests.push(request)
+          return 'allowed-once'
+        },
+      }),
+    })
+    const liveExec = {
+      ...toolExec(true),
+      callId: ToolCallId('graph-live-call'),
+    } as unknown as Parameters<ToolDefinition['execute']>[1]
+    await expect(tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'graph-live', approveCheckpointId: 'cp-1' },
+      liveExec,
+    )).rejects.toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+    await expect(tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'graph-live', approveCheckpointId: 'cp-1' },
+      liveExec,
+    )).rejects.toThrow(/approveCheckpointId 不再作为放行依据/)
+
+    const value = (await tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'graph-live' },
+      liveExec,
+    )) as PatentWorkflowRunOutput
+    expect(value.ok).toBe(true)
+    expect(value.interruptNote).toBeUndefined()
+    expect(value.completed).toBe(true)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.toolName).toBe('patent_workflow_run')
+    expect(requests[0]?.callId).toBe(ToolCallId('graph-live-call'))
+    expect(requests[0]?.reason).toContain('patent_novelty')
+  })
+
+  it('reports a failing graph rule gate in state and rendered prose', async () => {
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
+    const failingEvaluator: RuleEvaluator = {
+      id: 'test:failing',
+      evaluate: () => ({
+        verdict: 'needs_revision',
+        failures: [{
+          ruleId: 'RULE-FAIL',
+          ruleName: '测试规则',
+          passed: false,
+          level: 2,
+          severity: 'minor',
+          message: '测试失败',
+          fixSuggestion: '测试建议',
+        }],
+        evaluatedRules: 1,
+      }),
+    }
+    const tool = createPatentWorkflowRunTool({
+      model: noveltyGraphModel(),
+      search: fakeSearch,
+      cwd: temp,
+      ruleEvaluator: failingEvaluator,
+    })
+    const paused = (await tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'rule-gate-fail' },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(paused.interruptNote).toBeDefined()
+    const resumed = (await tool.execute(
+      { graph: 'novelty', input: 'x', caseId: 'rule-gate-fail', approveCheckpointId: paused.checkpointId },
+      exec,
+    )) as PatentWorkflowRunOutput
+    expect(resumed.ok).toBe(true)
+    const state = resumed.graphState as { rule_gate?: { status?: string; verdict?: string; failures?: Array<{ ruleId?: string }> } }
+    expect(state.rule_gate).toMatchObject({ status: 'fail', verdict: 'needs_revision' })
+    expect(state.rule_gate?.failures?.[0]?.ruleId).toBe('RULE-FAIL')
+    expect(renderWorkflowRun(resumed)).toContain('规则门 status: fail')
   })
 
   it('rejects a corrupted persisted checkpoint instead of silently resuming from the initial state', async () => {
@@ -2082,7 +2195,7 @@ describe('patent_workflow_run', () => {
     expect(modelCalls).toBeGreaterThan(callsAfterPause)
   })
 
-  it('runs the manifest to completion with approved gates and persistence', async () => {
+  it('runs the disclosure manifest past approved gates with persistence and reports degraded stages', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-wf-'))
     const tool = createPatentWorkflowRunTool({ model: fakeModel(), search: fakeSearch, cwd: temp })
     const value = (await tool.execute(
@@ -2097,12 +2210,14 @@ describe('patent_workflow_run', () => {
       exec,
     )) as PatentWorkflowRunOutput
     expect(value.ok).toBe(true)
-    // 审批门被放行且在回退范围之外：不中断，继续执行到收口。
+    // 审批门被放行且在回退范围之外：不中断，继续执行到收口；夹具缺多阶段输入，
+    // 因此这次运行必须如实报未完成，而不能把降级阶段读成完成。
     expect(value.interruptNote).toBeUndefined()
     expect(value.persistNote).toContain('持久化:')
     expect(value.runId).toBe('case-2__patent_disclosure_v1')
     expect(value.resumeNote).toBe('续跑: 未找到可恢复的中断记录，本次整次重跑')
     expect((value.degradedSteps ?? []).length).toBeGreaterThan(0)
+    expect(value.completed).toBe(false)
   })
 
   it('disclosure manifest: a failing slop gate reports without rewinding deterministic claims', async () => {
@@ -2515,16 +2630,41 @@ describe('specification inputs', () => {
   })
 
   it('passes the deployment search-coverage knobs through the tool run', async () => {
+    const searches: Array<{ query: string; maxResults: number | undefined }> = []
+    const model: PatentModelPort = {
+      stream: async function* (request) {
+        const prompt = request.messages.map(m => m.content).join('\n')
+        const text = prompt.includes('problem_insight')
+          ? '{"problem_insight": [{"id": "P1", "problem": "p1", "insight": "i1"}]}'
+          : prompt.includes('检索关键词')
+            ? '{"keywords":["阀体","伴热夹套"]}'
+            : prompt.includes('生成新颖性分析结论')
+              ? '对比文件 D1 公开了全部技术特征。'
+              : '{"features":["阀体"],"problems":["p1"],"effects":["e1"]}'
+        yield { type: 'delta', text }
+        yield { type: 'done' }
+      },
+    }
     const tool = createPatentWorkflowRunTool({
-      model: fakeModel(),
-      search: async () => [],
-      searchCoverage: { maxSearchRounds: 3, coverageThreshold: 2, maxResultsPerRound: 4 },
+      model,
+      search: async (query, options) => {
+        searches.push({ query, maxResults: options?.maxResults })
+        return [{ title: 'D1', publicationDate: '2023-01-01', url: 'https://example.com/d1', snippet: '阀体' }]
+      },
+      searchCoverage: { maxSearchRounds: 3, coverageThreshold: 4, maxResultsPerRound: 4 },
     })
     const value = (await tool.execute(
-      { manifestId: 'patent_novelty_v1', input: '交底书正文', claims: '1. 一种装置，其特征在于，包括壳体。' },
+      { manifestId: 'patent_novelty_v1', input: '交底书正文', claims: '1. 一种装置，其特征在于，包括壳体。', approveStageIds: ['approval'] },
       exec,
     )) as PatentWorkflowRunOutput
     expect(value.ok).toBe(true)
+    // 三轮上限与每轮条数上限都真正传到检索端口，而不是只把配置读进上下文。
+    expect(searches).toHaveLength(3)
+    expect(searches.every(entry => entry.maxResults === 4)).toBe(true)
+    const searchStage = ((value.stages ?? []) as WorkflowStageResult[]).find(stage => stage.stageId === 'search')
+    expect(searchStage?.degraded).toBe(false)
+    expect(searchStage?.output).toContain('检索覆盖度')
+    expect(searchStage?.output).toContain('第 3 轮')
   })
 
   it('rejects malformed figure-analysis entries at the tool input boundary', async () => {

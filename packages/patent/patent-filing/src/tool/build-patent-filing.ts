@@ -127,6 +127,7 @@ const FIGURE_METRIC_SCHEMA = {
   },
 } as const
 
+/* jscpd:ignore-start -- 预检报告是公开工具输出的一部分，重复列出与 validate_specification 相同的违规字段；patent-filing 不依赖 patent-tools，避免为一个 schema 引入跨包依赖。 */
 /** 预检阻断违规的 JSON schema。 */
 const PREFLIGHT_VIOLATION_SCHEMA = {
   type: 'object',
@@ -147,6 +148,7 @@ const PREFLIGHT_VIOLATION_SCHEMA = {
     matchedSentence: { type: 'string' },
   },
 } as const
+/* jscpd:ignore-end */
 
 /** 预检未评估阻断项的 JSON schema。 */
 const PREFLIGHT_NOT_ASSESSED_SCHEMA = {

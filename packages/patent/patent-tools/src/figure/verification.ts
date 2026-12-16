@@ -421,15 +421,12 @@ function recomputeRenderCheck(
 }
 
 /**
- * 逐项比对 basic 等级的重算结果与验收记录。
- *
- * 五项检查都要求记录与重算一致以防篡改；只有 renderCheck 与 deliveryReview 要求
- * 评估通过，其余三项允许保持未评估。缺 deliveryReview 直接判不一致。
+ * 比对五项固定检查的验收记录与重算结果，返回内容不一致项。
  * @param recorded - 验收记录中的检查。
  * @param recomputed - 本次重算的检查。
- * @returns 重算结果、一致性结论与差异/未评估事项。
+ * @returns 内容不一致问题列表。
  */
-function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureChecks): FigureVerificationResult {
+function mismatchIssues(recorded: FigureChecks, recomputed: FigureChecks): FigureVerificationIssue[] {
   const issues: FigureVerificationIssue[] = []
   for (const name of CHECK_NAMES) {
     if (canonicalJson(recorded[name]) !== canonicalJson(recomputed[name])) {
@@ -440,6 +437,20 @@ function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureCheck
       })
     }
   }
+  return issues
+}
+
+/**
+ * 逐项比对 basic 等级的重算结果与验收记录。
+ *
+ * 五项检查都要求记录与重算一致以防篡改；只有 renderCheck 与 deliveryReview 要求
+ * 评估通过，其余三项允许保持未评估。缺 deliveryReview 直接判不一致。
+ * @param recorded - 验收记录中的检查。
+ * @param recomputed - 本次重算的检查。
+ * @returns 重算结果、一致性结论与差异/未评估事项。
+ */
+function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureChecks): FigureVerificationResult {
+  const issues = mismatchIssues(recorded, recomputed)
   if (recorded.deliveryReview === undefined) {
     issues.push({
       code: 'content-mismatch',
@@ -485,15 +496,8 @@ function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureCheck
  * @returns 重算结果、一致性结论与差异/未评估事项。
  */
 function compareChecks(recorded: FigureChecks, recomputed: FigureChecks): FigureVerificationResult {
-  const issues: FigureVerificationIssue[] = []
+  const issues = mismatchIssues(recorded, recomputed)
   for (const name of CHECK_NAMES) {
-    if (canonicalJson(recorded[name]) !== canonicalJson(recomputed[name])) {
-      issues.push({
-        code: 'content-mismatch',
-        check: name,
-        message: `验收记录的 ${name} 与按 artifact 重算的结果不一致`,
-      })
-    }
     if (recomputed[name].status === 'not_assessed') {
       issues.push({
         code: 'not-assessed',

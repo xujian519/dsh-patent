@@ -105,6 +105,39 @@ const DRAFT_SPECIFICATION_STAGE: WorkflowStage = {
   atom: 'draft-specification',
 }
 
+/** 披露链与提交前审核共用的说明书与权项形式检查阶段。 */
+const SPEC_CHECK_DISCLOSURE_STAGE: WorkflowStage = {
+  id: 'spec_check',
+  strategy: 'chain',
+  description: '说明书与权利要求合规检查（A26.3/A26.4）：五部分章节、充分公开与权项特征支持',
+  atom: 'spec-check',
+  params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
+}
+
+/** 附图标记双向一致性阶段：披露链、可专利性链与提交前审核共用。 */
+const FIGURE_CONSISTENCY_STAGE: WorkflowStage = {
+  id: 'figure_consistency',
+  strategy: 'chain',
+  description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
+  atom: 'figure-consistency',
+}
+
+/** 充分公开实体判定阶段：披露链与提交前审核共用。 */
+const ENABLEMENT_REPORT_STAGE: WorkflowStage = {
+  id: 'enablement_report',
+  strategy: 'chain',
+  description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
+  atom: 'enablement-report',
+}
+
+/** 概括范围实体判定阶段：披露链与提交前审核共用。 */
+const CLAIM_BREADTH_STAGE: WorkflowStage = {
+  id: 'claim_breadth',
+  strategy: 'chain',
+  description: '概括范围实体判定（A26.4，warn 级）：逐条列出上位概括，复核说明书支撑摘录的原文锚点与并列下位效果',
+  atom: 'claim-breadth',
+}
+
 /** 引用真实性校验阶段：新颖性与创造性共用。 */
 const CITATION_CHECK_STAGE: WorkflowStage = {
   id: 'citation_check',
@@ -291,31 +324,10 @@ export const patentDisclosureManifest: WorkflowManifest = {
     },
     ...FIGURE_ANALYSIS_STAGES,
     DRAFT_SPECIFICATION_STAGE,
-    {
-      id: 'spec_check',
-      strategy: 'chain',
-      description: '说明书与权利要求合规检查（A26.3/A26.4）：五部分章节、充分公开与权项特征支持',
-      atom: 'spec-check',
-      params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
-    },
-    {
-      id: 'figure_consistency',
-      strategy: 'chain',
-      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
-      atom: 'figure-consistency',
-    },
-    {
-      id: 'enablement_report',
-      strategy: 'chain',
-      description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
-      atom: 'enablement-report',
-    },
-    {
-      id: 'claim_breadth',
-      strategy: 'chain',
-      description: '概括范围实体判定（A26.4，warn 级）：逐条列出上位概括，复核说明书支撑摘录的原文锚点与并列下位效果',
-      atom: 'claim-breadth',
-    },
+    SPEC_CHECK_DISCLOSURE_STAGE,
+    FIGURE_CONSISTENCY_STAGE,
+    ENABLEMENT_REPORT_STAGE,
+    CLAIM_BREADTH_STAGE,
     {
       id: 'slop_clean',
       // 披露链的权利要求由 `draft_claims` 确定性渲染，文件格式（"其特征在于"、分号特征串）
@@ -542,12 +554,7 @@ export const patentPatentabilityManifest: WorkflowManifest = {
       atom: 'spec-check',
       params: { mode: 'spec', text_key: 'specification', claims_key: 'draft' },
     },
-    {
-      id: 'figure_consistency',
-      strategy: 'chain',
-      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
-      atom: 'figure-consistency',
-    },
+    FIGURE_CONSISTENCY_STAGE,
     {
       id: 'legal_gaps',
       strategy: 'chain',
@@ -996,31 +1003,10 @@ export const patentFilingReviewManifest: WorkflowManifest = {
   name: '申请文件提交前审核',
   caseType: 'filing_review',
   stages: [
-    {
-      id: 'spec_check',
-      strategy: 'chain',
-      description: '说明书与权利要求合规检查（A26.3/A26.4）：五部分章节、充分公开与权项特征支持',
-      atom: 'spec-check',
-      params: { mode: 'spec', text_key: 'specification', claims_key: 'claims_draft' },
-    },
-    {
-      id: 'figure_consistency',
-      strategy: 'chain',
-      description: '附图标记双向一致性（确定性）：正文标号须在附图标记表登记，标记表标号须在正文出现；图号须连续、按顺序且不超出附图说明与声明的附图数量',
-      atom: 'figure-consistency',
-    },
-    {
-      id: 'enablement_report',
-      strategy: 'chain',
-      description: '充分公开实体判定（A26.3）：逐独权特征在说明书中定位实施例摘录，并复核原文锚点',
-      atom: 'enablement-report',
-    },
-    {
-      id: 'claim_breadth',
-      strategy: 'chain',
-      description: '概括范围实体判定（A26.4）：逐条列出上位概括，复核说明书支撑摘录的原文锚点与并列下位效果',
-      atom: 'claim-breadth',
-    },
+    SPEC_CHECK_DISCLOSURE_STAGE,
+    FIGURE_CONSISTENCY_STAGE,
+    ENABLEMENT_REPORT_STAGE,
+    CLAIM_BREADTH_STAGE,
     {
       id: 'draft_review',
       strategy: 'chain',

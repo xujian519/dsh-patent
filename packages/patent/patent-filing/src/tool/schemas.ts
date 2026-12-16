@@ -24,6 +24,7 @@ export const FIGURE_DELIVERY_SCHEMA = {
   properties: {
     status: { type: 'string', required: true, enum: ['verified', 'mismatch', 'not_assessed'] },
     acceptanceRef: { type: 'string', required: true },
+    evidenceGrade: { type: 'string', enum: ['pdir', 'basic'] },
     artifactRef: { type: 'string' },
     docxSha256: { type: 'string' },
     mediaCount: { type: 'number' },

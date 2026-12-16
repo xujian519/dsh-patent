@@ -4,7 +4,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { FigureCheckStatus, PatentType } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCheckStatus, FigureEvidenceGrade, PatentType } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 /**
@@ -38,6 +38,8 @@ export interface FigureEvidenceSummary {
   figureNumber: number
   /** 记录指向的 `drawing_artifact@<64 位摘要>`。 */
   artifactRef: string
+  /** 验收记录给出的图证据等级；v1 记录只在通过完整 PDIR 校验时按 pdir 处理。 */
+  evidenceGrade: FigureEvidenceGrade
   /** 重算结果与验收记录逐项一致时为 true。 */
   consistent: boolean
   /** 五项检查聚合后的四态。 */
@@ -275,6 +277,8 @@ export interface FigureDeliveryVerification {
   status: 'verified' | 'mismatch' | 'not_assessed'
   /** 本次核验使用的验收引用。 */
   acceptanceRef: string
+  /** 验收记录给出的图证据等级；读取成功时给出。 */
+  evidenceGrade?: FigureEvidenceGrade
   /** 验收记录指向的 artifact 引用；读取成功时给出。 */
   artifactRef?: string
   /** 实际 DOCX 的完整 sha256；读回成功时给出。 */

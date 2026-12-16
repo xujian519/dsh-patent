@@ -14,6 +14,8 @@ import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
+  approvalCaseId,
+  canonicalJson,
   recordDigest,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
@@ -23,11 +25,12 @@ import type {
   FigureAcceptanceRecord,
   FigureId,
 } from '@deepseek-ai/dsh-patent-core'
-import { putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import {
   buildFiling,
   defaultSpecPath,
   defaultTemplatePath,
+  verifyFiling,
   type BuildEngineOptions,
 } from '@deepseek-ai/dsh-patent-filing'
 import SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
@@ -40,8 +43,9 @@ import type {
   SubprocessTerminalSpawnSpec,
 } from '@deepseek-ai/dsh-subprocess'
 import { buildLegacyDrawingArtifact, serializeLegacyArtifact } from '../src/figure/artifact.ts'
-import { buildFigureAcceptanceFile, writeFigureAcceptanceFile } from '../src/figure/acceptance.ts'
+import { buildFigureAcceptanceFile, buildFigureFormChecks, applyApprovalReceipt, writeFigureAcceptanceFile } from '../src/figure/acceptance.ts'
 import { createFigureCapabilityProviders } from '../src/figure/capabilities.ts'
+import { checkFigureDelivery } from '../src/figure/delivery-review.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
 
 /** 成文引擎的替身报告；字段与真实引擎输出一致。 */
@@ -84,11 +88,11 @@ const VERIFY_REPORT = JSON.stringify({
 /** 入文位图的字节；读回 DOCX 时按同一份字节核对媒体。 */
 const RASTER_BYTES = 'png'
 
-/** 一组合法 SVG；渲染检查把它当最终图面。 */
+/** 一组合法 SVG；渲染检查与交付复核把它当最终图面。 */
 function svgText(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
-  <rect x="1" y="1" width="58" height="28" fill="none" stroke="#000" stroke-width="0.35"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="60mm" viewBox="0 0 30 60">
+  <rect x="5" y="5" width="20" height="30" fill="none" stroke="#000" stroke-width="0.35"/>
   <text x="10" y="15" font-size="5">1</text>
 </svg>`
 }
@@ -209,6 +213,7 @@ async function seedCase(caseDir: string): Promise<SeededCase> {
     artifact,
     renderReport: checkFigureRendering(svg),
     generatedBy: { tool: 'verify_patent_figure', version: '1' },
+    formChecks: buildFigureFormChecks(checkFigureDelivery(svg), true),
   })
   const acceptancePath = join(caseDir, 'figure-acceptance.json')
   await writeFigureAcceptanceFile(acceptancePath, acceptance)
@@ -312,9 +317,10 @@ describe('成文证据的真实组合', () => {
     expect(result.figureEvidence).toMatchObject({
       acceptanceRef: seeded.acceptanceRef,
       artifactRef: seeded.artifactRef,
+      evidenceGrade: 'basic',
       consistent: true,
       manualReview: 'pending',
-      status: 'not_assessed',
+      status: 'passed',
     })
     expect(result.warnings.some(warning => warning.includes('验收记录不可读'))).toBe(false)
   })
@@ -352,5 +358,118 @@ describe('成文证据的真实组合', () => {
     const result = await build(seeded, makeEngine(), acceptanceRef)
     expect(result.figureEvidence).toBeUndefined()
     expect(result.warnings.some(entry => entry.includes('artifactDigest'))).toBe(true)
+  })
+
+  it('真实案卷同构 SVG 的 basic 路径在 error 门禁下成文并公开证据等级', async () => {
+    const caseDir = makeCase()
+    const caseId = basename(caseDir)
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="60mm" viewBox="0 0 30 60">
+  <rect x="5" y="5" width="20" height="30" fill="none" stroke="#000" stroke-width="0.35"/>
+  <text x="10" y="15" font-size="5">1</text>
+</svg>`
+    const svgPath = join(caseDir, 'fig1.svg')
+    writeFileSync(svgPath, svg)
+    const inputText = JSON.stringify({ svg, numerals: [] })
+    writeFileSync(join(caseDir, 'figure-input.json'), inputText)
+    const artifact = buildLegacyDrawingArtifact({
+      caseId: approvalCaseId(caseId),
+      figureId: 'fig-1' as FigureId,
+      figureNumber: 1,
+      inputContent: {
+        ref: 'figure-input.json',
+        sha256: sha256Hex(inputText),
+        mediaType: 'application/json',
+      },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: hex('b') },
+      styleRef: { id: 'cnipa', version: 1, digest: hex('c'), chain: [], overrides: [] },
+      engine: {
+        renderer: 'svg-emitter',
+        version: '1',
+        environment: { fontFiles: [], platform: 'darwin' },
+      },
+      figureSourceDigest: sha256Hex(svg),
+      configDigest: hex('e'),
+      ruleVersion: '1',
+      checkedSvgSha256: sha256Hex(svg),
+      deliveredSvgSha256: sha256Hex(svg),
+    })
+    await putContentAddressed(caseDir, 'drawing_artifact', serializeLegacyArtifact(artifact).text)
+    const formChecks = buildFigureFormChecks(checkFigureDelivery(svg), true)
+    const draftAcceptance = buildFigureAcceptanceFile({
+      artifact,
+      renderReport: checkFigureRendering(svg),
+      generatedBy: { tool: 'verify_patent_figure', version: '1' },
+      formChecks,
+    })
+    const receipt = await putApprovalReceipt(caseDir, {
+      version: 1,
+      caseId: approvalCaseId(caseId),
+      scope: 'figure-delivery',
+      decision: 'approved',
+      reviewer: 'tester',
+      reviewedAt: '2026-12-16T00:00:00.000Z',
+      issuer: 'host',
+      artifactDigest: artifact.digests.artifactDigest,
+      semanticDigest: artifact.digests.legacySemanticDigest,
+      deliveredSvgSha256: artifact.chain.deliveredSvgSha256,
+    })
+    const acceptance = applyApprovalReceipt({
+      file: draftAcceptance,
+      approvalReceiptRef: receipt.receiptRef,
+    })
+    expect(acceptance.figures[0]?.evidenceGrade).toBe('basic')
+    const acceptanceRef = (await putContentAddressed(
+      caseDir,
+      'figure_acceptance',
+      canonicalJson(acceptance),
+    )).ref
+    const options: BuildEngineOptions = {
+      subprocess: makeEngine(),
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      figureScale: 3,
+      timeoutMs: 10_000,
+      workRoot: dirname(caseDir),
+      figureCapabilities: () => createFigureCapabilityProviders({ trustedIssuers: ['host'] }),
+      figureEvidenceGate: 'error',
+    }
+    const signal = new AbortController().signal
+    const result = await buildFiling({
+      content: {
+        abstract: ['摘要正文。'],
+        claims: ['一种装置，其特征在于，包括本体。'],
+        specification: [{ kind: 'p', text: '本发明属于机械领域。' }],
+        figures: [svgPath],
+      },
+      outputName: '基础证据成文',
+      caseId,
+      acceptanceRef,
+      figureNumber: 1,
+    }, options, process.cwd(), signal)
+    expect(result.figureEvidenceSummaries).toEqual([
+      expect.objectContaining({
+        acceptanceRef,
+        evidenceGrade: 'basic',
+        status: 'passed',
+        consistent: true,
+        manualReview: 'approved',
+        issues: [],
+      }),
+    ])
+    expect(result.figureEvidence?.evidenceGrade).toBe('basic')
+    expect(result.figureDeliveryRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+    const verified = await verifyFiling({
+      docxPath: result.docxPath,
+      acceptanceRef,
+      caseId,
+      figureNumber: 1,
+      ...(result.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: result.figureDeliveryRef }),
+    }, options, signal, process.cwd())
+    expect(verified.figureDelivery).toMatchObject({
+      status: 'verified',
+      evidenceGrade: 'basic',
+    })
   })
 })

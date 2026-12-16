@@ -240,6 +240,123 @@ async function setup(overrides: {
   }
 }
 
+describe('verifyFigureDelivery basic grade', () => {
+  const deliveryReview = report('passed')
+  const basicChecks = (): FigureChecks => ({ ...checks(), deliveryReview })
+
+  function basicRecord(overrides: Partial<FigureAcceptanceRecord> = {}): FigureAcceptanceRecord {
+    return {
+      ...record(),
+      version: 2,
+      evidenceGrade: 'basic',
+      checks: basicChecks(),
+      ...overrides,
+    }
+  }
+
+  function basicResult(overrides: Partial<FigureAcceptanceRecord> = {}): AcceptanceArtifactResult {
+    return { ...readResult(), record: basicRecord(overrides) }
+  }
+
+  function basicProviders(
+    options: {
+      checks?: FigureChecks
+      overrides?: Partial<FigureAcceptanceRecord>
+      issues?: FigureVerificationResult['issues']
+    } = {},
+  ): FigureCapabilityProviders {
+    const value = options.checks ?? basicChecks()
+    return providers({
+      read: () => Promise.resolve(basicResult(options.overrides)),
+      verify: () => Promise.resolve({
+        checks: value,
+        consistent: true,
+        issues: options.issues ?? [],
+      }),
+    })
+  }
+
+  it('verifies a basic-grade delivery and reports its evidence grade', async () => {
+    const value = await setup({
+      input: { gate: 'error', figureCapabilities: () => basicProviders() },
+    })
+    try {
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('verified')
+      expect(result.evidenceGrade).toBe('basic')
+      expect(result.issues).toEqual([])
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a basic record missing deliveryReview and one with failed checks', async () => {
+    const missingChecks = checks()
+    const missing = await setup({
+      input: {
+        gate: 'error',
+        figureCapabilities: () => basicProviders({ checks: missingChecks }),
+      },
+    })
+    try {
+      await expect(verifyFigureDelivery(missing.input, signal)).rejects.toThrow(/存在未评估的检查/)
+    } finally {
+      rmSync(missing.work, { recursive: true, force: true })
+    }
+
+    const failedChecks: FigureChecks = { ...basicChecks(), renderCheck: report('failed') }
+    const failed = await setup({
+      input: {
+        gate: 'error',
+        figureCapabilities: () => basicProviders({
+          checks: failedChecks,
+          issues: [{ code: 'not-assessed', check: 'renderCheck', message: '未评估' }],
+        }),
+      },
+    })
+    try {
+      await expect(verifyFigureDelivery(failed.input, signal)).rejects.toThrow(/基础图证据检查未通过/)
+    } finally {
+      rmSync(failed.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects replaced media and a cross-case approval under the basic grade', async () => {
+    const replaced = await setup({
+      input: { gate: 'error', figureCapabilities: () => basicProviders() },
+    })
+    try {
+      writeFileSync(replaced.docxPath, zipSync({
+        '[Content_Types].xml': strToU8('<Types/>'),
+        'word/media/image1.png': strToU8('replaced'),
+      }))
+      await expect(verifyFigureDelivery(replaced.input, signal))
+        .rejects.toMatchObject({ code: 'content-mismatch' })
+    } finally {
+      rmSync(replaced.work, { recursive: true, force: true })
+    }
+
+    const crossCase = await setup({
+      input: {
+        gate: 'error',
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(basicResult()),
+          verify: () => Promise.resolve({ checks: basicChecks(), consistent: true, issues: [] }),
+          approvals: {
+            verify: () => Promise.reject(new FigureCapabilityError('case-mismatch', '审批 receipt 属于案件 other')),
+          },
+        }),
+      },
+    })
+    try {
+      await expect(verifyFigureDelivery(crossCase.input, signal))
+        .rejects.toThrow(/审批 receipt 属于案件 other/)
+    } finally {
+      rmSync(crossCase.work, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('verifyFigureDelivery', () => {
   it('resolves a single-segment case id under a work root without allowCasePath', async () => {
     const value = await setup()

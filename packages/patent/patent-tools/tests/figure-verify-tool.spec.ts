@@ -785,6 +785,9 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(text(result)).toContain('草稿证据链')
       const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
       const record = file.figures[0]!
+      expect(file.version).toBe(2)
+      expect(record.version).toBe(2)
+      expect(record.evidenceGrade).toBe('basic')
       expect(record.artifactRef).toBe(meta.ref)
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_assessed')
@@ -1096,6 +1099,9 @@ describe('verify_patent_figure acceptance_out', () => {
       }])
       const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
       const record = file.figures[0]!
+      expect(file.version).toBe(2)
+      expect(record.version).toBe(2)
+      expect(record.evidenceGrade).toBe('pdir')
       expect(record.artifactRef).toBe(meta.ref)
       expect(record.checks.renderCheck.status).toBe('passed')
       expect(record.checks.annotationCheck.status).toBe('not_applicable')

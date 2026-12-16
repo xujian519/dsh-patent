@@ -50,6 +50,7 @@ const FIGURE_EVIDENCE_SCHEMA = {
     acceptanceRef: { type: 'string', required: true },
     figureNumber: { type: 'integer', required: true },
     artifactRef: { type: 'string', required: true },
+    evidenceGrade: { type: 'string', required: true, enum: ['pdir', 'basic'] },
     consistent: { type: 'boolean', required: true },
     status: { type: 'string', required: true, enum: ['passed', 'failed', 'not_assessed', 'not_applicable'] },
     manualReview: { type: 'string', required: true, enum: ['pending', 'approved', 'rejected'] },
@@ -226,7 +227,7 @@ export function renderBuildResult(value: FilingBuildResult): string {
  */
 function renderFigureEvidence(evidence: FigureEvidenceSummary): string[] {
   const headline = `附图证据：${evidence.acceptanceRef} → 图 ${String(evidence.figureNumber)}（${evidence.artifactRef}）`
-  const status = `复核：${evidence.consistent ? '一致' : '不一致'} · 检查状态 ${evidence.status} · 人工复核 ${evidence.manualReview}`
+  const status = `复核：${evidence.consistent ? '一致' : '不一致'} · 证据等级 ${evidence.evidenceGrade} · 检查状态 ${evidence.status} · 人工复核 ${evidence.manualReview}`
   return [
     headline,
     status,

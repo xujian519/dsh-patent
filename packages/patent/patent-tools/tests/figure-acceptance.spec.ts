@@ -71,7 +71,7 @@ function multiFigureAcceptance(): FigureAcceptanceFile {
   const firstRecord = first.figures[0]!
   const secondRecord = second.figures[0]!
   const base = {
-    version: 1 as const,
+    version: 2 as const,
     generatedBy,
     figures: [firstRecord, secondRecord],
     case: {
@@ -489,7 +489,7 @@ describe('figure acceptance file', () => {
     const shortFileBase = { ...file, figures: [shortRecord] }
     const shortFile = { ...shortFileBase, recordDigest: recordDigest(shortFileBase) }
     expect(() => { assertFigureAcceptanceFile(shortFile) }).toThrow(/64 位/)
-    expect(() => { parseFigureAcceptanceJson(JSON.stringify({ version: 2 })) }).toThrow(/只接受 1/)
+    expect(() => { parseFigureAcceptanceJson(JSON.stringify({ version: 3 })) }).toThrow(/只接受 1 或 2/)
   })
 
   it('applies a receipt to the selected figure of a multi-figure file', () => {

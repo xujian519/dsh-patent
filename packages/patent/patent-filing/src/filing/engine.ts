@@ -875,6 +875,7 @@ async function verifyFigureDeliveries(
   return {
     status,
     acceptanceRef: first.acceptanceRef,
+    ...(first.evidenceGrade === undefined ? {} : { evidenceGrade: first.evidenceGrade }),
     ...(first.artifactRef === undefined ? {} : { artifactRef: first.artifactRef }),
     ...(first.docxSha256 === undefined ? {} : { docxSha256: first.docxSha256 }),
     ...(first.mediaCount === undefined ? {} : { mediaCount: first.mediaCount }),

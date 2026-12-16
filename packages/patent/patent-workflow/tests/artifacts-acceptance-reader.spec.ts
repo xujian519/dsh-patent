@@ -586,7 +586,7 @@ describe('acceptance artifact reader', () => {
 
   it('rejects unpublished acceptance versions and corrupted acceptance digests', async () => {
     for (const item of [
-      { text: '{"version":2}', code: 'acceptance-version-unsupported' },
+      { text: '{"version":3}', code: 'acceptance-version-unsupported' },
       { text: '{"version":1}', code: 'content-mismatch' },
     ] as const) {
       const caseDir = mkdtempSync(join(tmpdir(), 'dsh-acceptance-reader-'))

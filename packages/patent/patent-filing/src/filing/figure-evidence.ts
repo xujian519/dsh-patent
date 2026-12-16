@@ -11,11 +11,16 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import {
   aggregateFigureStatus,
+  figureAcceptanceEvidenceGrade,
   FigureCapabilityError,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalExpectation,
   FigureCapabilityProviders,
+  FigureCheckReport,
+  FigureCheckStatus,
+  FigureChecks,
+  FigureEvidenceGrade,
   FigureVerificationIssue,
   FigureVerificationResult,
   VersionedDrawingArtifact,
@@ -100,7 +105,8 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   } catch (error) {
     return evidenceFailure(gate, '验收记录不可读', error)
   }
-  if (gate === 'error') requireFormalPdirArtifact(read.artifact)
+  const evidenceGrade = figureAcceptanceEvidenceGrade(read.record)
+  if (gate === 'error' && evidenceGrade === 'pdir') requireFormalPdirArtifact(read.artifact)
   let verified: FigureVerificationResult
   try {
     verified = await providers.verification.verify({
@@ -140,17 +146,19 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   }
   const bound = await bindSourceFigure(request.sourcePaths[read.artifact.figureNumber - 1], read.artifact)
   if (bound.issue !== undefined) issues.push(bound.issue)
-  const aggregate = aggregateFigureStatus(
-    CHECK_NAMES.map(name => ({ check: name, status: verified.checks[name].status })),
-    CHECK_NAMES.flatMap(name => verified.checks[name].findings),
-  )
+  const aggregate = aggregateEvidenceChecks(verified.checks, evidenceGrade)
   if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
     issues.push({ code: 'not-assessed', check: 'aggregate', message: '存在未评估的检查，不能作为正式交付依据' })
+  }
+  if (evidenceGrade === 'basic' && aggregate === 'failed'
+    && !issues.some(issue => issue.code === 'check-failed')) {
+    issues.push({ code: 'check-failed', check: 'aggregate', message: '基础图证据检查未通过，不能作为交付依据' })
   }
   const summary: FigureEvidenceSummary = {
     acceptanceRef,
     figureNumber: read.artifact.figureNumber,
     artifactRef: read.artifactRef,
+    evidenceGrade,
     consistent: verified.consistent,
     status: aggregate,
     manualReview,
@@ -258,6 +266,35 @@ export const CHECK_NAMES = [
   'reproducibilityCheck',
   'evidenceCheck',
 ] as const
+
+/** basic 等级要求通过的检查名。 */
+export const BASIC_CHECK_NAMES = ['renderCheck', 'deliveryReview'] as const
+
+/**
+ * 按图证据等级聚合检查状态。
+ *
+ * pdir 聚合五项检查；basic 只要求 renderCheck 与 deliveryReview 通过，其余三项允许
+ * 未评估。缺 deliveryReview 按未评估处理，不能冒充通过。
+ * @param checks - 重算后的检查集合。
+ * @param grade - 图证据等级。
+ * @returns 聚合后的四态。
+ */
+export function aggregateEvidenceChecks(checks: FigureChecks, grade: FigureEvidenceGrade): FigureCheckStatus {
+  if (grade === 'basic') {
+    const reports: (FigureCheckReport | undefined)[] = BASIC_CHECK_NAMES.map(name => checks[name])
+    return aggregateFigureStatus(
+      BASIC_CHECK_NAMES.map((name, index) => ({
+        check: name,
+        status: reports[index]?.status ?? 'not_assessed',
+      })),
+      reports.flatMap(report => report?.findings ?? []),
+    )
+  }
+  return aggregateFigureStatus(
+    CHECK_NAMES.map(name => ({ check: name, status: checks[name].status })),
+    CHECK_NAMES.flatMap(name => checks[name].findings),
+  )
+}
 
 /**
  * 按 artifact 图号定位源图并核对字节哈希。

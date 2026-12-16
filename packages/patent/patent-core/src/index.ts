@@ -802,6 +802,7 @@ export {
   assertFigureAcceptanceChain,
   assertFigureAcceptanceFile,
   evidenceDigest,
+  figureAcceptanceEvidenceGrade,
   /** @public error and version reader paired with the published acceptance API; expires 2027-06-30 */
   FigureAcceptanceError,
   FigureAcceptanceRecordError,
@@ -823,6 +824,7 @@ export type {
   FigureAcceptanceVersion,
   FigureCheckName,
   FigureChecks,
+  FigureEvidenceGrade,
 } from './figure/acceptance.ts'
 
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。

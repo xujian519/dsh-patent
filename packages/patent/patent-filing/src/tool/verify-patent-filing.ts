@@ -57,6 +57,7 @@ function renderFigureDelivery(delivery: FigureDeliveryVerification): string[] {
       : '附图交付：⚠️ 未评估'
   const details: string[] = []
   if (delivery.figureNumbers !== undefined) details.push(`图号 ${delivery.figureNumbers.join('、')}`)
+  if (delivery.evidenceGrade !== undefined) details.push(`证据等级 ${delivery.evidenceGrade}`)
   if (delivery.artifactRef !== undefined) details.push(delivery.artifactRef)
   if (delivery.deliveryArtifactRef !== undefined) details.push(`交付 ${delivery.deliveryArtifactRef}`)
   if (delivery.pdfSha256 !== undefined) details.push(`PDF sha256 ${delivery.pdfSha256.slice(0, 16)}…`)

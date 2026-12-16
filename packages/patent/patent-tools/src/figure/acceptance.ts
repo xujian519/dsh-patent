@@ -22,10 +22,12 @@ import type {
   FigureAcceptanceRecord,
   FigureCheckReport,
   FigureChecks,
+  FigureEvidenceGrade,
   FigureFinding,
   LegacyDrawingArtifact,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
+import type { DeliveryFinding } from './delivery-review.ts'
 import { renderCheckReport } from './render-check.ts'
 import type { RenderCheckReport } from './render-check.ts'
 import type { PaperGapCheck } from './submission-sheet.ts'
@@ -104,9 +106,11 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
   const parentRecord = input.parent === undefined
     ? undefined
     : parentFigureRecord(input.parent, input.artifact.figureNumber)
+  const evidenceGrade: FigureEvidenceGrade = input.artifact.version === 2 ? 'pdir' : 'basic'
   const recordBase = {
-    version: 1 as const,
+    version: 2 as const,
     scope: 'figure' as const,
+    evidenceGrade,
     ...(parentRecord === undefined ? {} : { parentRecordDigest: parentRecord.recordDigest }),
     generatedBy: input.generatedBy,
     artifactRef: nextArtifactRef,
@@ -116,7 +120,7 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
   }
   const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
   const caseRecord = {
-    version: 1 as const,
+    version: 2 as const,
     scope: 'case' as const,
     caseId: input.artifact.caseId,
     figures: [{
@@ -131,10 +135,10 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     } satisfies Readonly<Record<CaseCheckName, FigureCheckReport>>,
     summary: input.artifact.version === 2
       ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。`
-      : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。`,
+      : `图 ${String(input.artifact.figureNumber)} 的基础证据链（basic）；完整 PDIR 检查尚未评估。`,
   }
   const fileBase = {
-    version: 1 as const,
+    version: 2 as const,
     ...(input.parent === undefined ? {} : { parentRecordDigest: input.parent.recordDigest }),
     generatedBy: input.generatedBy,
     figures: [record],
@@ -175,7 +179,7 @@ export function appendFigureAcceptanceVersion(input: {
     entry.recordDigest === parentRecord.recordDigest ? { ...entry, recordDigest: record.recordDigest } : entry)
   const nextCase = { ...input.parent.case, figures: caseFigures }
   const fileBase = {
-    version: 1 as const,
+    version: input.parent.version,
     parentRecordDigest: input.parent.recordDigest,
     generatedBy: input.generatedBy,
     figures,
@@ -374,6 +378,55 @@ function reproducibilityCheckReport(artifact: LegacyDrawingArtifact | undefined)
   return fontDigestState(artifact.engine) === 'missing'
     ? notAssessedCheckReport('reproducibility-check', '环境未记录实际字体文件摘要，不能承诺字节级可复现。')
     : notAssessedCheckReport('reproducibility-check', '验收写盘阶段不重跑渲染；环境摘要已记录实际字体文件。')
+}
+
+/**
+ * 把交付复核发现与形式合规口径写成验收记录里的两份报告。
+ *
+ * 交付复核未启用时写 `not_assessed`，而不是省略：验收记录必须能区分「没有阻断项」
+ * 与「没有复核」。形式合规的输入（色彩策略、图号、摘要附图）不经过本工具，因此
+ * 始终记为 `not_assessed`，并写明缺的是哪组证据。
+ * @param findings - 本次交付复核发现。
+ * @param reviewed - 本次是否启用了交付复核。
+ * @returns 交付复核与形式合规报告。
+ */
+export function buildFigureFormChecks(
+  findings: readonly DeliveryFinding[],
+  reviewed: boolean,
+): { readonly deliveryReview: FigureCheckReport; readonly compliance: FigureCheckReport } {
+  const mapped = findings.map(finding => ({
+    check: finding.check,
+    severity: finding.advisory === true ? 'advisory' as const : 'blocking' as const,
+    message: finding.message,
+  }))
+  const blocking = mapped.filter(finding => finding.severity === 'blocking').length
+  const advisory = mapped.length - blocking
+  let summary = '交付复核无阻断项。'
+  if (blocking > 0 && advisory > 0) {
+    summary = `交付复核有 ${String(blocking)} 条阻断项、${String(advisory)} 条提示。`
+  } else if (blocking > 0) {
+    summary = `交付复核有 ${String(blocking)} 条阻断项。`
+  } else if (advisory > 0) {
+    summary = `交付复核无阻断项，${String(advisory)} 条提示。`
+  }
+  let deliveryReview: FigureCheckReport
+  if (reviewed) {
+    deliveryReview = {
+      status: blocking > 0 ? 'failed' : 'passed',
+      findings: mapped,
+      assessmentIssues: [],
+      summary,
+    }
+  } else {
+    deliveryReview = notAssessedCheckReport('delivery-review', '本次复核未启用交付复核。')
+  }
+  return {
+    deliveryReview,
+    compliance: notAssessedCheckReport(
+      'compliance',
+      '本次复核未提供色彩策略、图号与摘要附图证据；形式合规未评估。',
+    ),
+  }
 }
 
 /**

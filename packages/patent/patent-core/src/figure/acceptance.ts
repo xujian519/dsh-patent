@@ -118,10 +118,15 @@ export type FigureChecks = {
   readonly compliance?: FigureCheckReport
 }
 
-/** 一张附图的验收记录。 */
+/** 图证据等级：`pdir` 为完整五项检查，`basic` 为受控基础证据链。 */
+export type FigureEvidenceGrade = 'pdir' | 'basic'
+
+/** 一张附图的验收记录；v2 起必须给出 `evidenceGrade`。 */
 export type FigureAcceptanceRecord = {
-  readonly version: 1
+  readonly version: 1 | 2
   readonly scope: 'figure'
+  /** v2 的图证据等级；v1 记录没有该字段。 */
+  readonly evidenceGrade?: FigureEvidenceGrade
   /** 对排除本字段后的 canonical JSON 计算的完整 SHA-256。 */
   readonly recordDigest: string
   /** 同一图的前一版本记录摘要；首次记录省略。 */
@@ -141,7 +146,7 @@ export type FigureAcceptanceRecord = {
 
 /** 案件级汇总记录。 */
 export type CaseAcceptanceRecord = {
-  readonly version: 1
+  readonly version: 1 | 2
   readonly scope: 'case'
   readonly caseId: CaseId
   readonly figures: readonly {
@@ -155,7 +160,7 @@ export type CaseAcceptanceRecord = {
 
 /** `figure-acceptance.json` 的根对象。 */
 export type FigureAcceptanceFile = {
-  readonly version: 1
+  readonly version: 1 | 2
   /** 对排除本字段、包含 `parentRecordDigest` 的 canonical JSON 计算的完整 SHA-256。 */
   readonly recordDigest: string
   readonly parentRecordDigest?: string
@@ -189,10 +194,22 @@ export class FigureAcceptanceError extends Error {
  * @throws FigureAcceptanceError 版本缺失或未发布。
  */
 export function readFigureAcceptanceVersion(value: { readonly version?: unknown }): FigureAcceptanceVersion {
-  if (value.version === 1) return 1
+  if (value.version === 1 || value.version === 2) return value.version
   throw new FigureAcceptanceError(
-    `不支持的附图验收文件版本 ${String(value.version)}；只接受 1`,
+    `不支持的附图验收文件版本 ${String(value.version)}；只接受 1 或 2`,
   )
+}
+
+/**
+ * 读取图记录的等级口径。
+ *
+ * v2 记录按自身 `evidenceGrade`；v1 记录没有等级，只按 pdir 路由并在完整 PDIR 校验
+ * 下判定，缺失等级不会降级成 basic。
+ * @param record - 已通过版本与形状校验的图记录。
+ * @returns `pdir` 或 `basic`。
+ */
+export function figureAcceptanceEvidenceGrade(record: FigureAcceptanceRecord): FigureEvidenceGrade {
+  return record.version === 2 && record.evidenceGrade === 'basic' ? 'basic' : 'pdir'
 }
 
 /** 验收文件内容或摘要不一致。 */
@@ -218,7 +235,7 @@ export class FigureAcceptanceRecordError extends Error {
  */
 export function assertFigureAcceptanceFile(file: FigureAcceptanceFile): void {
   assertFigureAcceptanceShape(file)
-  readFigureAcceptanceVersion(file)
+  assertAcceptanceVersionMembers(file, readFigureAcceptanceVersion(file))
   if (recordDigest(file) !== file.recordDigest) {
     throw new FigureAcceptanceRecordError('digest-mismatch', 'figure-acceptance.json 的 recordDigest 与内容不符')
   }
@@ -273,6 +290,38 @@ function assertFigureAcceptanceShape(value: unknown): void {
       throw new FigureAcceptanceRecordError(
         'shape-invalid',
         `case.figures[${String(index)}] 必须含 figureNumber 与 recordDigest`,
+      )
+    }
+  }
+}
+
+/**
+ * 校验文件、案件汇总与逐图记录的版本和等级字段彼此一致。
+ *
+ * v1 保持旧记录无等级；v2 必须显式写入 `evidenceGrade`，不接受缺失等级的猜测。
+ * @param file - 已通过容器形状校验的验收文件。
+ * @param version - 顶层已发布版本。
+ * @throws FigureAcceptanceRecordError 版本组合不一致或 v2 缺少合法等级。
+ */
+function assertAcceptanceVersionMembers(file: FigureAcceptanceFile, version: FigureAcceptanceVersion): void {
+  if (file.case.version !== version) {
+    throw new FigureAcceptanceRecordError(
+      'shape-invalid',
+      `验收文件 version ${String(version)} 与 case.version ${String(file.case.version)} 不一致`,
+    )
+  }
+  for (const [index, record] of file.figures.entries()) {
+    const where = `figures[${String(index)}]`
+    if (record.version !== version) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.version 必须是 ${String(version)}，收到 ${String(record.version)}`,
+      )
+    }
+    if (version === 2 && record.evidenceGrade !== 'pdir' && record.evidenceGrade !== 'basic') {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `${where}.evidenceGrade 必须是 pdir 或 basic`,
       )
     }
   }

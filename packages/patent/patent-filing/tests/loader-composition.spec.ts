@@ -421,7 +421,7 @@ describe('patent-filing figure capability composition', () => {
     expect(value.figureEvidence.artifactRef).toBe(`drawing_artifact@${hex('4')}`)
     const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
     expect(text).toContain(`附图证据：figure_acceptance@${hex('7')} → 图 1`)
-    expect(text).toContain('复核：一致 · 检查状态 passed')
+    expect(text).toContain('复核：一致 · 证据等级 pdir · 检查状态 passed')
   }, 30_000)
 
   it('changes the build result when the verification provider is replaced', async () => {
@@ -432,7 +432,7 @@ describe('patent-filing figure capability composition', () => {
     expect(value.figureEvidence.status).toBe('failed')
     expect(value.figureEvidence.consistent).toBe(false)
     const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
-    expect(text).toContain('复核：不一致 · 检查状态 failed')
+    expect(text).toContain('复核：不一致 · 证据等级 pdir · 检查状态 failed')
   }, 30_000)
 
   it('reports setup_required in the error gate when no provider is composed', async () => {

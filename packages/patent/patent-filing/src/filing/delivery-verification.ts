@@ -11,10 +11,11 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
-  aggregateFigureStatus,
   artifactRef,
+  figureAcceptanceEvidenceGrade,
   FigureCapabilityError,
   sha256Hex,
+  type FigureEvidenceGrade,
   type FigureCapabilityProviders,
   type VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
@@ -26,7 +27,7 @@ import type {
   FigureEvidenceGate,
 } from '../types.ts'
 import { resolveCaseDir } from './case-dir.ts'
-import { approvalIssue, CHECK_NAMES, deliveryExpectation } from './figure-evidence.ts'
+import { aggregateEvidenceChecks, approvalIssue, deliveryExpectation } from './figure-evidence.ts'
 import {
   figureDeliveryManifestPath,
   readFigureDeliveryManifestWithText,
@@ -109,6 +110,7 @@ export async function verifyFigureDelivery(
   const issues: FigureDeliveryIssue[] = []
   const caseDir = resolveCaseDir({ caseId: input.caseId }, input.workRoot, input.cwd, input.allowCasePath === true)
   let artifactRef: string | undefined
+  let evidenceGrade: FigureEvidenceGrade | undefined
   let docxSha256: string | undefined
   let mediaCount: number | undefined
   let deliveryArtifactRef: string | undefined
@@ -140,6 +142,8 @@ export async function verifyFigureDelivery(
       }
       if (read !== undefined) {
         artifactRef = read.artifactRef
+        const grade = figureAcceptanceEvidenceGrade(read.record)
+        evidenceGrade = grade
         const loaded = await loadManifest(input.docxPath, issues)
         const binding = loaded === undefined ? undefined : selectDeliveryBinding(loaded.manifest, input.figureNumber)
         if (loaded !== undefined && binding === undefined) {
@@ -192,12 +196,13 @@ export async function verifyFigureDelivery(
           for (const issue of verified.issues) {
             issues.push({ code: issue.code, message: `${issue.check}: ${issue.message}` })
           }
-          const aggregate = aggregateFigureStatus(
-            CHECK_NAMES.map(name => ({ check: name, status: verified.checks[name].status })),
-            CHECK_NAMES.flatMap(name => verified.checks[name].findings),
-          )
+          const aggregate = aggregateEvidenceChecks(verified.checks, grade)
           if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
             issues.push({ code: 'not-assessed', message: '存在未评估的检查，不能作为正式交付依据' })
+          }
+          if (grade === 'basic' && aggregate === 'failed'
+            && !issues.some(issue => issue.code === 'check-failed')) {
+            issues.push({ code: 'check-failed', message: '基础图证据检查未通过，不能作为交付依据' })
           }
           await appendManualReviewIssues({
             providers,
@@ -224,6 +229,7 @@ export async function verifyFigureDelivery(
   return {
     status,
     acceptanceRef: input.acceptanceRef,
+    ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
     ...(artifactRef === undefined ? {} : { artifactRef }),
     ...(docxSha256 === undefined ? {} : { docxSha256 }),
     ...(mediaCount === undefined ? {} : { mediaCount }),

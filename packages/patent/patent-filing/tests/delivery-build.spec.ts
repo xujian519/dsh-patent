@@ -401,6 +401,68 @@ describe('build delivery read-back', () => {
     }
   })
 
+  it('aggregates a basic evidence grade across the manifest', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 2) throw new Error('expected a version 2 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        figures: [first, { ...first, figureNumber: 2 }],
+      })
+      const drawing = artifact(sha('<svg/>'))
+      const deliveryReview = report('passed')
+      const basicChecks: FigureChecks = { ...checks(), deliveryReview }
+      const basicRecord = {
+        ...record(drawing),
+        version: 2 as const,
+        evidenceGrade: 'basic' as const,
+        checks: basicChecks,
+      }
+      const base = providers(drawing)
+      const capabilities: FigureCapabilityProviders = {
+        ...base,
+        artifacts: {
+          read: (request) => {
+            const number = request.figureNumber ?? 1
+            const figureArtifact = { ...drawing, figureNumber: number }
+            return Promise.resolve({
+              acceptanceRef,
+              acceptance: {} as never,
+              record: { ...basicRecord, artifactDigest: figureArtifact.digests.artifactDigest },
+              artifactRef,
+              artifact: figureArtifact,
+            })
+          },
+        },
+        verification: {
+          verify: () => Promise.resolve({
+            checks: basicChecks,
+            consistent: true,
+            issues: [],
+          } satisfies FigureVerificationResult),
+        },
+      }
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => capabilities,
+      }, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('verified')
+      expect(verified.figureDelivery?.evidenceGrade).toBe('basic')
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('aggregates a not assessed figure across the manifest', async () => {
     const value = setup()
     try {

@@ -21,6 +21,7 @@ import {
 import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
+  FigureCheckReport,
   FigureChecks,
   FigureCheckName,
   FigureVerification,
@@ -28,10 +29,12 @@ import type {
   FigureVerificationRequest,
   FigureVerificationResult,
   LegacyDrawingArtifact,
+  VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import { buildLegacyFigureChecks } from './acceptance.ts'
-import { buildPdirFigureChecks } from './pdir-checks.ts'
+import { buildFigureFormChecks, buildLegacyFigureChecks } from './acceptance.ts'
+import { checkFigureDelivery } from './delivery-review.ts'
+import { buildPdirFigureChecks, readPdirCheckedSvg } from './pdir-checks.ts'
 import { checkFigureRendering } from './render-check.ts'
 
 /** 内容寻址存储中的 artifact 引用；其余引用按案卷内文件读取。 */
@@ -79,11 +82,54 @@ export type FigureVerificationOptions = {
 export function createFigureVerification(options: FigureVerificationOptions = {}): FigureVerification {
   return {
     async verify(request: FigureVerificationRequest): Promise<FigureVerificationResult> {
+      if (request.record.version === 2 && request.record.evidenceGrade === 'basic') {
+        const checks = await verifyBasic(request.caseDir, request.artifact, options)
+        return compareBasicChecks(request.record.checks, checks)
+      }
       const checks = request.artifact.version === 1
         ? await verifyLegacy(request.caseDir, request.artifact)
         : await verifyPdir(request.caseDir, request.artifact, options)
       return compareChecks(request.record.checks, checks)
     },
+  }
+}
+
+/**
+ * 重算 basic 等级要求的检查：渲染复核与交付复核。
+ *
+ * v1 legacy 从可重读旧输入取 SVG；v2 从与交付链一致的 supportingEvidence 取 SVG。
+ * 其余三项在 basic 下允许保持未评估，但记录中出现篡改仍由一致性比对暴露。
+ * @param caseDir - 案件根目录。
+ * @param artifact - 版本化 artifact。
+ * @param options - 部署内控判据。
+ * @returns 含 renderCheck 与 deliveryReview 的检查集合。
+ */
+type BasicFigureChecks = FigureChecks & { readonly deliveryReview: FigureCheckReport }
+
+async function verifyBasic(
+  caseDir: string,
+  artifact: VersionedDrawingArtifact,
+  options: FigureVerificationOptions,
+): Promise<BasicFigureChecks> {
+  if (artifact.version === 1) {
+    const input = await readLegacyInput(caseDir, artifact)
+    assertSemanticDigest(artifact, input)
+    const renderReport = recomputeRenderCheck(artifact, input)
+    const delivery = input.svg === undefined
+      ? buildFigureFormChecks([], false)
+      : buildFigureFormChecks(checkFigureDelivery(input.svg), true)
+    return {
+      ...buildLegacyFigureChecks(renderReport, artifact, undefined, delivery),
+      deliveryReview: delivery.deliveryReview,
+    }
+  }
+  const checks = await verifyPdir(caseDir, artifact, options)
+  const svg = await readPdirCheckedSvg(caseDir, artifact)
+  return {
+    ...checks,
+    ...(svg === undefined
+      ? buildFigureFormChecks([], false)
+      : buildFigureFormChecks(checkFigureDelivery(svg), true)),
   }
 }
 
@@ -304,6 +350,57 @@ function recomputeRenderCheck(
     ...(input.textClearanceMm === undefined ? {} : { textClearanceMm: input.textClearanceMm }),
     ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
   })
+}
+
+/**
+ * 逐项比对 basic 等级的重算结果与验收记录。
+ *
+ * 五项检查都要求记录与重算一致以防篡改；只有 renderCheck 与 deliveryReview 要求
+ * 评估通过，其余三项允许保持未评估。缺 deliveryReview 直接判不一致。
+ * @param recorded - 验收记录中的检查。
+ * @param recomputed - 本次重算的检查。
+ * @returns 重算结果、一致性结论与差异/未评估事项。
+ */
+function compareBasicChecks(recorded: FigureChecks, recomputed: BasicFigureChecks): FigureVerificationResult {
+  const issues: FigureVerificationIssue[] = []
+  for (const name of CHECK_NAMES) {
+    if (canonicalJson(recorded[name]) !== canonicalJson(recomputed[name])) {
+      issues.push({
+        code: 'content-mismatch',
+        check: name,
+        message: `验收记录的 ${name} 与按 artifact 重算的结果不一致`,
+      })
+    }
+  }
+  if (recorded.deliveryReview === undefined) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'deliveryReview',
+      message: '验收记录缺少 deliveryReview：basic 等级必须交付复核结论',
+    })
+  } else if (canonicalJson(recorded.deliveryReview) !== canonicalJson(recomputed.deliveryReview)) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'deliveryReview',
+      message: '验收记录的 deliveryReview 与按 artifact 重算的结果不一致',
+    })
+  }
+  const required: readonly (readonly [string, FigureCheckReport])[] = [
+    ['renderCheck', recomputed.renderCheck],
+    ['deliveryReview', recomputed.deliveryReview],
+  ]
+  for (const [name, report] of required) {
+    if (report.status === 'failed') {
+      issues.push({ code: 'check-failed', check: name, message: report.summary })
+    } else if (report.status !== 'passed') {
+      issues.push({ code: 'not-assessed', check: name, message: report.summary })
+    }
+  }
+  return {
+    checks: recomputed,
+    consistent: issues.every(issue => issue.code !== 'content-mismatch'),
+    issues,
+  }
 }
 
 /**

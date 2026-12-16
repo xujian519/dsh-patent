@@ -132,7 +132,7 @@ async function readPdfBody(res: Response, maxBytes: number): Promise<Buffer> {
   const reader = res.body?.getReader()
   if (reader === undefined) {
     const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.byteLength > maxBytes) throw new Error(`PDF response exceeds ${String(maxBytes)} bytes`)
+    if (buf.byteLength > maxBytes) throw new LiteratureToolError('tool_execution_failed', `PDF response exceeds ${String(maxBytes)} bytes`)
     return buf
   }
   const chunks: Uint8Array[] = []
@@ -143,7 +143,7 @@ async function readPdfBody(res: Response, maxBytes: number): Promise<Buffer> {
     total += value.byteLength
     if (total > maxBytes) {
       await reader.cancel()
-      throw new Error(`PDF response exceeds ${String(maxBytes)} bytes`)
+      throw new LiteratureToolError('tool_execution_failed', `PDF response exceeds ${String(maxBytes)} bytes`)
     }
     chunks.push(value)
   }

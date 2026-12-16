@@ -256,7 +256,7 @@ export function validateTrizAssets(assets: TrizAssets = {
   collectPrincipleViolations(assets.principles, violations)
   collectSeparationViolations(assets.separations, violations)
   if (violations.length > 0) {
-    throw new Error('@deepseek-ai/dsh-methodology: invalid TRIZ assets: ' + violations.join('; '))
+    throw new TrizDataError('@deepseek-ai/dsh-methodology: invalid TRIZ assets: ' + violations.join('; '))
   }
 }
 

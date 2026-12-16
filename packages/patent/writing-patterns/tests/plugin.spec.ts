@@ -8,7 +8,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as Pkg from '../src/index.ts'
-import { WRITING_PATTERNS_SECTION_NAME } from '../src/prompt.ts'
+import { WRITING_PATTERNS_EMPTY_PROMPT_TEXT, WRITING_PATTERNS_SECTION_NAME } from '../src/prompt.ts'
 import type { QueryWritingPatternsOutput } from '../src/tool/query-writing-patterns.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
@@ -136,7 +136,7 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
     const { ctx } = await install({ sectionCategories: [] })
     const section = (await ctx.systemPrompt.assemble()).sections
       .find(candidate => candidate.name === WRITING_PATTERNS_SECTION_NAME)
-    expect(section?.text).toBe(Pkg.WRITING_PATTERNS_EMPTY_PROMPT_TEXT)
+    expect(section?.text).toBe(WRITING_PATTERNS_EMPTY_PROMPT_TEXT)
   })
 
   it('places the section at the configured order', async () => {

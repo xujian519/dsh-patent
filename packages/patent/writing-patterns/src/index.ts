@@ -31,7 +31,6 @@ export {
 export { compileWritingPatternIndex, compileWritingSkills, escapeXmlText } from './skill-compiler.ts'
 export {
   renderWritingSkillsSection,
-  WRITING_PATTERNS_EMPTY_PROMPT_TEXT,
   WRITING_PATTERNS_PROMPT_TEXT,
   WRITING_PATTERNS_SECTION_NAME,
 } from './prompt.ts'

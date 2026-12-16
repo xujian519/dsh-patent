@@ -111,8 +111,12 @@ function cleanEnv(): void {
   mockFs.existing.clear()
 }
 
+const tempDirs: string[] = []
+
 function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), 'dsh-freecad-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-freecad-'))
+  tempDirs.push(dir)
+  return dir
 }
 
 /** 写一个假的 freecadcmd 可执行文件，作为 override 路径（走真实 existsSync）。 */
@@ -140,6 +144,7 @@ afterEach(() => {
   cleanEnv()
   vi.restoreAllMocks()
   vi.useRealTimers()
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
 describe('findFreeCadCmd', () => {

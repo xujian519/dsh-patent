@@ -84,9 +84,9 @@ export type KgAdapter = {
 
 /** Injected knowledge-graph adapter (tests override; production wires a PatentKgAdapter over knowledge.db). */
 export type PatentKgQueryDeps = {
-  adapter?: KgAdapter
+  adapter?: KgAdapter | undefined
   /** Resolved knowledge.db path, used for the setup-required check and surfaced as the output's `dbPath` field. */
-  dbPath?: string
+  dbPath?: string | undefined
 }
 
 const INSTALL_GUIDANCE = knowledgeInstallGuidance('知识图谱')

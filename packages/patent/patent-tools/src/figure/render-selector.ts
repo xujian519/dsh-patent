@@ -26,7 +26,7 @@ export type FigureRendererMode = 'wasm' | 'cli'
 /** 选择器依赖（仅 cli 与 png/pdf 回退路径需要）。 */
 type FigureRendererSelectorDeps = {
   /** Cordis subprocess 服务；未挂载时 cli 路径返回 not_installed。 */
-  subprocess?: SubprocessRuntime
+  subprocess?: SubprocessRuntime | undefined
   /** dot 可执行路径覆盖（与 Config.graphvizExecutable 同源）。 */
   graphvizExecutable?: string
   /** dot CLI 单次渲染超时（毫秒；与 Config.graphvizRenderTimeoutMs 同源）。 */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,6 +22,9 @@ import { createAssemblePatentFiguresTool } from '../src/tool/assemble-patent-fig
 import type { AssemblePatentFiguresDeps, AssemblePatentFiguresOutput } from '../src/tool/assemble-patent-figures.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -37,7 +40,7 @@ function figures(paths: readonly string[]): { path: string; figure_number: numbe
 
 /** 建一个只挂了拼版工具的运行时。 */
 async function ctxWith(cwd: string, deps: AssemblePatentFiguresDeps = {}, useDefaultGate = false): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -741,7 +744,7 @@ describe('assemble_patent_figures', () => {
     const tool = createAssemblePatentFiguresTool({ figureAssembleGate: 'warn' })
     try {
       writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
-      const ctx = new Context()
+      const ctx = trackContext(new Context())
       await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)

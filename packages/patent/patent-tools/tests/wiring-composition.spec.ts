@@ -34,6 +34,7 @@ import type { RecordFigureReviewDeps } from '../src/tool/record-figure-review.ts
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { normalizeFigureAnalysis } from '../src/tool/analyze-patent-figure.ts'
+import type { AnalyzePatentFigureDeps } from '../src/tool/analyze-patent-figure.ts'
 import type { GeneratePatentFigureDeps } from '../src/tool/figure-input.ts'
 import type { GenerateStructureFigureDeps } from '../src/tool/generate-structure-figure.ts'
 import type { AddPatentFigureReferencesDeps } from '../src/tool/add-patent-figure-references.ts'
@@ -47,6 +48,7 @@ import type { PatentWikiSearchDeps } from '../src/tool/patent-wiki-search.ts'
 import type { PatentLegalStatusDeps } from '../src/tool/patent-legal-status.ts'
 import type { PatentMetadataDeps } from '../src/tool/patent-metadata.ts'
 import type { PatentSearchDeps } from '../src/tool/patent-search.ts'
+import type { PatentCaseSearchDeps } from '../src/tool/patent-case-search.ts'
 import type { WorkbenchLinkPatentCaseDeps } from '../src/tool/workbench-link-patent-case.ts'
 import type { FigureIndexEntry } from '../src/figure/index-store.ts'
 
@@ -58,6 +60,7 @@ import type { FigureIndexEntry } from '../src/figure/index-store.ts'
 
 const mock = vi.hoisted(() => ({
   search: [] as PatentSearchDeps[],
+  caseSearch: [] as PatentCaseSearchDeps[],
   metadata: [] as PatentMetadataDeps[],
   legal: [] as PatentLegalStatusDeps[],
   law: [] as LawSearchDeps[],
@@ -74,6 +77,7 @@ const mock = vi.hoisted(() => ({
   recordReview: [] as RecordFigureReviewDeps[],
   noteDirs: [] as string[],
   chemistry: [] as RecognizeChemicalStructureDeps[],
+  analyze: [] as AnalyzePatentFigureDeps[],
   workbench: [] as WorkbenchLinkPatentCaseDeps[],
 }))
 
@@ -106,6 +110,17 @@ vi.mock('../src/tool/patent-metadata.ts', async (importOriginal) => {
     createPatentMetadataTool: (deps: PatentMetadataDeps = {}) => {
       mock.metadata.push(deps)
       return actual.createPatentMetadataTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/patent-case-search.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/patent-case-search.ts')>()
+  return {
+    ...actual,
+    createPatentCaseSearchTool: (deps: PatentCaseSearchDeps) => {
+      mock.caseSearch.push(deps)
+      return actual.createPatentCaseSearchTool(deps)
     },
   }
 })
@@ -150,6 +165,17 @@ vi.mock('../src/tool/patent-wiki-search.ts', async (importOriginal) => {
     createPatentWikiSearchTool: (deps: PatentWikiSearchDeps = {}) => {
       mock.wiki.push(deps)
       return actual.createPatentWikiSearchTool(deps)
+    },
+  }
+})
+
+vi.mock('../src/tool/analyze-patent-figure.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/analyze-patent-figure.ts')>()
+  return {
+    ...actual,
+    createAnalyzePatentFigureTool: (deps: AnalyzePatentFigureDeps = {}) => {
+      mock.analyze.push(deps)
+      return actual.createAnalyzePatentFigureTool(deps)
     },
   }
 })
@@ -403,7 +429,7 @@ async function mount(
     ? config
     : Object.assign({ workflowStageBudget: 32 }, config)
   await ctx.plugin({ name: 'patent-tools-wiring-test', inject: ['tools'], apply: (child) => { registerPatentTools(child, pluginConfig) } })
-  cleanups.push(() => { void ctx.fiber.dispose() })
+  cleanups.push(() => ctx.fiber.dispose())
   return ctx
 }
 
@@ -832,6 +858,67 @@ describe('registerPatentTools 知识服务接线', () => {
     const hits = anchors.search?.({ topic: '创造性', limit: 2 })
     expect(hits).toHaveLength(2)
     expect(hits?.every(hit => hit.topic === '创造性')).toBe(true)
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('registerPatentTools 可选择服务晚绑定', () => {
+  it('knowledge 在插件挂载后才激活时，检索工具仍解析到该服务', async () => {
+    const ctx = await mount({})
+    expect(mock.law.at(-1)?.dbPath).toBeUndefined()
+    expect(mock.law.at(-1)?.corpusInfo).toBeUndefined()
+    expect(mock.caseSearch.at(-1)?.search).toBeUndefined()
+    expect(mock.caseSearch.at(-1)?.corpusInfo).toBeUndefined()
+    expect(mock.corpusStatus.at(-1)?.corpusInfo).toBeUndefined()
+    expect(mock.corpusStatus.at(-1)?.dbPath).toBeUndefined()
+    const dir = join(workspace(), 'knowledge-late')
+    createKgDb(dir)
+    new PatentKnowledge(ctx, { knowledgeDir: dir, sourceDbPath: join(dir, 'knowledge.db') })
+    expect(mock.law.at(-1)?.dbPath).toBe(join(dir, 'knowledge.db'))
+    expect(mock.law.at(-1)?.corpusInfo?.().dbPath).toBe(join(dir, 'knowledge.db'))
+    expect(mock.caseSearch.at(-1)?.search).toBeDefined()
+    expect(mock.caseSearch.at(-1)?.corpusInfo?.().dbPath).toBe(join(dir, 'knowledge.db'))
+    expect(mock.corpusStatus.at(-1)?.dbPath).toBe(join(dir, 'knowledge.db'))
+    expect(mock.corpusStatus.at(-1)?.corpusInfo?.().dbPath).toBe(join(dir, 'knowledge.db'))
+    await expect.poll(() => ctx.tools.get('patent_case_anchors')).toBeDefined()
+    await ctx.fiber.dispose()
+  })
+
+  it('imageModel 与图片能力解析器在 llm 晚挂载后仍可用，且 maxTokens 随配置生效', async () => {
+    const noRoute = await mount({})
+    expect(mock.analyze.at(-1)?.imageModel).toBeUndefined()
+    expect(mock.analyze.at(-1)?.resolveImageInputModalities).toBeUndefined()
+    await noRoute.fiber.dispose()
+
+    const withRoute = await mount({ provider: 'p', model: 'm', maxTokens: 32 })
+    expect(mock.analyze.at(-1)?.imageModel).toBeUndefined()
+    const llmKey: string = 'llm'
+    withRoute.provide(llmKey, {
+      stream: async function* () { yield { type: 'done' } },
+      resolveModelInfo: async () => ({ inputModalities: ['image'] }),
+    } as never)
+    const imageModel = mock.analyze.at(-1)?.imageModel
+    expect(imageModel?.route).toEqual({ provider: 'p', model: 'm' })
+    expect(mock.analyze.at(-1)?.resolveImageInputModalities).toBeDefined()
+    await expect(mock.analyze.at(-1)?.resolveImageInputModalities?.('p', 'm')).resolves.toEqual(['image'])
+    await withRoute.fiber.dispose()
+
+    const noCap = await mount({ provider: 'p', model: 'm' })
+    noCap.provide(llmKey, { stream: async function* () { yield { type: 'done' } } } as never)
+    expect(mock.analyze.at(-1)?.imageModel?.route).toEqual({ provider: 'p', model: 'm' })
+    await noCap.fiber.dispose()
+  })
+
+  it('attachments 在插件挂载后才激活时，saveImage 闭包仍解析到该服务', async () => {
+    const ctx = await mount({})
+    const deps = mock.analyze.at(-1)
+    await expect(deps?.saveImage?.({ data: Buffer.from('x'), mediaType: 'image/png', name: 'x.png' }))
+      .rejects.toMatchObject({ code: 'setup_required' })
+    const key: string = 'attachments'
+    const ref = { id: 'att-late', mediaType: 'image/png', size: 1 }
+    ctx.provide(key, { saveImage: async () => ref })
+    await expect(deps?.saveImage?.({ data: Buffer.from('x'), mediaType: 'image/png', name: 'x.png' }))
+      .resolves.toEqual(ref)
     await ctx.fiber.dispose()
   })
 })

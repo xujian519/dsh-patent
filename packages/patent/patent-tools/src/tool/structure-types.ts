@@ -478,7 +478,7 @@ export type GenerateStructureFigureDeps = {
    * 可选文字转路径（Config.figureTextToPath 注入的 port）：把每个视图 SVG 的 `<text>`
    * 换成轮廓路径。Config 未开启时缺省，视为不转换。
    */
-  outlineText?: OutlineTextPort
+  outlineText?: OutlineTextPort | undefined
   /** 附图落版的部署默认法域（Config.figureTargetOffice）；单次调用覆盖。 */
   targetOffice?: FigureTargetOffice
   /**

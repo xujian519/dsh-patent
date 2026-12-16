@@ -199,7 +199,7 @@ describe('逐对象证据检查', () => {
     expect(report.objects[0]?.assessments).toEqual([])
   })
 
-  it('空 PDIR 为 not_applicable', async () => {
+  it('空 PDIR 为 not_assessed', async () => {
     const report = await buildEvidenceCheck({
       pdir: {
         document: {
@@ -215,7 +215,7 @@ describe('逐对象证据检查', () => {
       read: readSpec,
       assessSemantics: approveAll,
     })
-    expect(report.status).toBe('not_applicable')
+    expect(report.status).toBe('not_assessed')
     expect(report.objects).toEqual([])
     expect(report.summary).toContain('0 个对象、0 条证据')
   })

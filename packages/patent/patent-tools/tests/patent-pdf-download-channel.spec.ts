@@ -182,27 +182,30 @@ describe('patent-data activation order', () => {
 
   it('resolves the service in a consumer that reads it after activation', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeTools)
-    ctx.plugin(FakeSubprocess)
-    ctx.plugin(PatentData)
+    try {
+      await ctx.plugin(FakeTools)
+      ctx.plugin(FakeSubprocess)
+      ctx.plugin(PatentData)
 
-    const seen: Array<PatentData | undefined> = []
-    ctx.plugin({
-      name: 'channel-probe',
-      inject: ['tools'],
-      apply(scope) {
-        seen.push(scope.get('patentData'))
-        // The preset's row order activates patent-data one dependency hop later.
-        setTimeout(() => seen.push(scope.get('patentData')), 0)
-      },
-    })
-    // 等条件而不是等固定时长：慢机或 CI 负载下 20ms 不保证第二次读取已发生。
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(2)
-    }, { timeout: 5_000 })
+      const seen: Array<PatentData | undefined> = []
+      ctx.plugin({
+        name: 'channel-probe',
+        inject: ['tools'],
+        apply(scope) {
+          seen.push(scope.get('patentData'))
+          // The preset's row order activates patent-data one dependency hop later.
+          setTimeout(() => seen.push(scope.get('patentData')), 0)
+        },
+      })
+      // 等条件而不是等固定时长：慢机或 CI 负载下 20ms 不保证第二次读取已发生。
+      await vi.waitFor(() => {
+        expect(seen).toHaveLength(2)
+      }, { timeout: 5_000 })
 
-    expect(seen[0]).toBeUndefined()
-    expect(seen[1]).toBeInstanceOf(PatentData)
-    await ctx.fiber.dispose()
+      expect(seen[0]).toBeUndefined()
+      expect(seen[1]).toBeInstanceOf(PatentData)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })

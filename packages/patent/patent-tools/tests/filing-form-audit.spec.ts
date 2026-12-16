@@ -2,7 +2,7 @@
  * 申请文件成文前形式预检：校验的文本必须由成文通道同一份映射产出。
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -15,6 +15,9 @@ import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as patentTools from '../src/index.ts'
 import { auditFilingDraft, formTextFromDraft, renderFilingFormDenial } from '../src/tool/internal/filing-form-audit.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 /** 一份按交付要求写完的草案：五部分齐全、权项不带项号、附图说明每条一幅图。 */
 function specDraft(overrides: Partial<SpecDraft> = {}): SpecDraft {
@@ -121,7 +124,7 @@ describe('build_patent_filing 的成文前预检（真实插件注册路径）',
   })
 
   async function mount(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

@@ -14,6 +14,9 @@ import { asJsonRecord, readJsonNumber } from '@deepseek-ai/dsh-patent-core'
 import { artifactRef, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createResponseDiffTool } from '../src/tool/response-diff.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -32,7 +35,7 @@ async function makeCase(): Promise<string> {
 }
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)

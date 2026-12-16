@@ -20,6 +20,9 @@ import {
 } from '../src/tool/patent-flexible-plan.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 type WorkflowRunResultLike = Pick<WorkflowRunResult, 'manifestId' | 'caseType' | 'summary' | 'completed' | 'stages' | 'degradedSteps'> & { interrupted?: { stageId: string; message: string } }
 
@@ -431,7 +434,7 @@ describe('flexible_plan', () => {
     const store = new MemoryPlanStore()
     const tool = createFlexiblePlanTool({ store })
     await tool.execute({ action: 'create', caseId: 'c', caseType: 'drafting', stages: STAGES }, exec)
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

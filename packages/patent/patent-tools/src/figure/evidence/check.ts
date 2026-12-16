@@ -211,6 +211,6 @@ function evidenceStatus(input: {
   readonly incomplete: boolean
 }): FigureCheckStatus {
   if (input.failed) return 'failed'
-  if (input.objectCount === 0) return 'not_applicable'
+  if (input.objectCount === 0) return 'not_assessed'
   return input.incomplete ? 'not_assessed' : 'passed'
 }

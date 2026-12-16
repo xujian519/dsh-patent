@@ -325,18 +325,18 @@
 | G-W3R2-T5 | patent-document | 测试质量 · 并发/资源 | 2 | template-resolver 资产改名窗口、figureless-filing 顶层 mkdtemp 与 skipIf 清理；2026-12-15 回源：2/2 fixed（移除资产改名窗口用例并改隔离文件系统用例覆盖；figureless-filing 临时目录移入 beforeAll，见 `reports/patent-quality-w4-5b-recheck.md`） | W3 R2 |
 | G-W3R2-T6 | patent-filing | 测试质量 · 真实 seam 无车道 | 5 | filing-engine、figureless-filing-real-engine、cnipr-live、patsnap-live 只在 disabled/非阻塞车道；2026-12-15 回源：filing-engine 与 figureless-filing-real-engine 新增阻塞 fork 车道 `node-patent-engine` 并拒绝 skip，`SubprocessEgoSpawnRunner × LocalSubprocessRuntime` 补真实子进程测试，cnipr-live 与 patsnap-live 保持 opt-in 并在 `docs/testing` 声明理由；见 `reports/patent-quality-w4-6a-recheck.md` | W3 R2 |
 | G-W3R2-T7 | patent-knowledge | 测试质量 · 死亡代码由测试维持 | 2 | legal-row-mapper 唯一消费者、kg-search.perf 不被收集；2026-12-15 回源：2/2 fixed（`legal-row-mapper` 与其唯一消费者测试随 KN-05 删除，`kg-search.perf.ts` 删除，见 `reports/patent-quality-w4-6b-recheck.md`） | W3 R2 |
-| G-W4R1-T1 | patent-tools | 门禁与未评估 | 3 | filing-form-audit 缺 patent_type、evidence-check 零对象、legal_gaps_passed 语义 | W4 src |
-| G-W4R1-T2 | patent-tools | 路径与生命周期 | 4 | wiring 可选服务加载序冻结、空路径回落工作区根、裸案号两棵树、registerPackageAtoms 进程全局表 | W4 src |
-| G-W4R1-T3 | patent-tools | 模型输入边界 | 3 | figure_analysis schema 拒绝自家输出、MARK_COMPONENT snake/camel、附图索引嵌套元素 | W4 src |
-| G-W4R1-T4 | patent-tools | PDF 通道 | 6 | 兜底原因编造、MANIFEST sha1、body 无期限、record 无证据、截图对象错误、ego 探针泄漏 | W4 src |
-| G-W4R1-T5 | patent-tools | figure 契约 | 4 | 复用键漏 rotate_deg/figure_count、style.types 图型 id、svg-viewport 正则、v1 摘要双写 | W4 src |
-| G-W4R1-T6 | patent-tools | figure 检查与渲染 | 5 | 标号首命中、布局无规模分档、FreeCAD 固定临时名、净距判据不同源、括号剥离 | W4 src |
-| G-W4R1-T7 | patent-tools | 规则资产 | 7 | 判例来源不可定位、依据错配、X-REF-003、override 理由、citation-exemptions 无审批、侵权时效、图号标号两套权威 | W4 src |
-| G-W4R1-T8 | patent-tools | atoms 与 review | 4 | response_ledger、中文子串 gate、tighten 载体、review 附图映射、决定日/送达日、发明名称截断（点名 5 处，去重后 4） | W4 src |
-| G-W4R2-T1 | patent-tools | 测试质量 · 已知缺陷零防线 | 12 | PDF 四条 P2 无测试；兜底原因被 transfer.spec 精确断言成期望 | W4 R2 |
-| G-W4R2-T2 | patent-tools | 测试质量 · fail-open 被钉成契约 | 8 | legal_gaps_passed 三处、tighten、figure-description、claim-figure-coverage 空集、evidence-check 零对象 | W4 R2 |
-| G-W4R2-T3 | patent-tools | 测试质量 · 覆盖错觉 | 9 | figure-hierarchy 顺序号、wiring-composition 40/44、index.spec 恒真路由、figure-verification 默认值 | W4 R2 |
-| G-W4R2-T4 | patent-tools | 测试质量 · 资源泄漏 | 12 | 约 76 个 Context 不 dispose、figure-delivery 无 afterAll、FreeCAD 临时目录、skipIf suite 建目录 | W4 R2 |
+| G-W4R1-T1 | patent-tools | 门禁与未评估 | 3 | filing-form-audit 缺 patent_type、evidence-check 零对象、legal_gaps_passed 语义；2026-12-16 回源/修复：3/3 fixed（见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T2 | patent-tools | 路径与生命周期 | 4 | wiring 可选服务加载序冻结、空路径回落工作区根、裸案号两棵树、registerPackageAtoms 进程全局表；2026-12-16 回源/修复：4/4 fixed（见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T3 | patent-tools | 模型输入边界 | 3 | figure_analysis schema 拒绝自家输出、MARK_COMPONENT snake/camel、附图索引嵌套元素；2026-12-16 回源：3/3 fixed（既有修复，见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T4 | patent-tools | PDF 通道 | 6 | 兜底原因编造、MANIFEST sha1、body 无期限、record 无证据、截图对象错误、ego 探针泄漏；2026-12-16 回源/修复：6/6 fixed（截图改在专利页抓取，见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T5 | patent-tools | figure 契约 | 4 | 复用键漏 rotate_deg/figure_count、style.types 图型 id、svg-viewport 正则、v1 摘要双写；2026-12-16 回源/修复：4/4 fixed（v1 摘要改为复用 core 重算，见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T6 | patent-tools | figure 检查与渲染 | 5 | 标号首命中、布局无规模分档、FreeCAD 固定临时名、净距判据不同源、括号剥离；2026-12-16 回源：5/5 fixed（既有修复，见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T7 | patent-tools | 规则资产 | 7 | 判例来源不可定位、依据错配、X-REF-003、override 理由、citation-exemptions 无审批、侵权时效、图号标号两套权威；2026-12-16 回源：7/7 fixed（既有修复，见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R1-T8 | patent-tools | atoms 与 review | 4 | response_ledger、中文子串 gate、tighten 载体、review 附图映射、决定日/送达日、发明名称截断（点名 5 处，去重后 4）；2026-12-16 回源：4/4 fixed（既有修复，见 `reports/patent-quality-w4-8b-recheck.md`） | W4 src |
+| G-W4R2-T1 | patent-tools | 测试质量 · 已知缺陷零防线 | 12 | PDF 四条 P2 无测试；兜底原因被 transfer.spec 精确断言成期望；2026-12-16 回源：12/12 fixed（PDF 四条防线与截图顺序已补齐，见 `reports/patent-quality-w4-8c-recheck.md`） | W4 R2 |
+| G-W4R2-T2 | patent-tools | 测试质量 · fail-open 被钉成契约 | 8 | legal_gaps_passed 三处、tighten、figure-description、claim-figure-coverage 空集、evidence-check 零对象；2026-12-16 回源/修复：8/8 fixed（claim-figure-coverage 空集改 covered=false，其余既有防线回源确认，见 `reports/patent-quality-w4-8c-recheck.md`） | W4 R2 |
+| G-W4R2-T3 | patent-tools | 测试质量 · 覆盖错觉 | 9 | figure-hierarchy 顺序号、wiring-composition 40/44、index.spec 恒真路由、figure-verification 默认值；2026-12-16 回源/修复：9/9 fixed（index.spec 路由/化学改行为断言、hierarchy 补直接候选断言，44 清单与净距默认值既有防线回源确认，见 `reports/patent-quality-w4-8c-recheck.md`） | W4 R2 |
+| G-W4R2-T4 | patent-tools | 测试质量 · 资源泄漏 | 12 | 约 76 个 Context 不 dispose、figure-delivery 无 afterAll、FreeCAD 临时目录、skipIf suite 建目录；2026-12-16 修复：12/12 fixed（37 文件统一 afterEach 释放 Context、figure-delivery afterAll、FreeCAD 临时目录跟踪、skipIf 套件目录移入 beforeAll，见 `reports/patent-quality-w4-8c-recheck.md`） | W4 R2 |
 | G-W5R1-S1 | patent-tools | PDIR 与 figure 外围 | 10 | ready 不预言可交付、证据不更新 sources、视图 id 不去重、别名不接受、库边界未限根、环静默丢弃、advisory 无执行者、验收缺交付结论、回退冒充命中、checkedSvgSha256 未实跑；2026-12-14 回源：10/10 fixed | W5 src |
 | G-W5R1-S2 | patent-tools | solver 与 annotation | 11 | 锚点恒 visible、annotationIds kind 反推、leader 字高/字宽两套比例、移动标注不重跑、Graphviz 失败统一、6mm 最近标号误选、spec-link 覆盖/只比首次、validate 不校验画布；2026-12-14 回源：11/11 fixed，含残余修复（见 `reports/patent-quality-w4-1b-recheck.md`） | W5 src |
 | G-W5R1-S3 | patent-tools | 图种/提交页/render-check | 8 | strict 放行 not_assessed、剖面线分组按参数、hatch 输入集不同、geometryOf 静默丢弃、O(n²) 无上限、plot 越界、单幅过小无警告、paperGap 无调用方；2026-12-15 回源：8/8 fixed，本批补显式 part_group 分组透传、中心线角色排除、path 缺 d 记账与移除 gate 未接线 pageScale 分支（见 `reports/patent-quality-w4-1c-recheck.md`） | W5 src |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 304 |
-| 仍 open（估算） | 176 |
+| 已修/已闭合 | 381 |
+| 仍 open（估算） | 99 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -413,3 +413,7 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-16 W4-8a 回源口径：W1 小包 31 条中 28 条本次修复、1 条既有修复（CAL-S5-008）、1 条 deferred（CAL-S2-010 受 schema DSL 限制）、1 条 wontfix（CAL-S4-007 已文档化限制），共扣减 29 条（267→296/184，按 W4-7 前口径）。
 
 > 2026-12-16 W4-7 回源口径：技能/文档/快照配置/持久化 8 条闭合（S9-03、S9-09、S10-003、S10-005/006/007/008、G-W6-GAP-S11），§8 在 296/184 基础上再扣减 8 条，最终 304/176；S9-10、S10-004、S12-05/07/08/11 仍需 CI/快照重录跟进。
+
+> 2026-12-16 W4-8b 回源口径：G-W4R1-T1..T8 共 36 条全部闭合（既有修复 30 条、本次修复 6 条：wiring 可选服务晚绑定、evidence-check 零对象改 not_assessed、PDF 截图改抓专利页、v1 摘要组合复用 core 重算、截图/证据测试防线），§8 在 304/176 基础上扣减 36 条，最终 340/140；明细见 `reports/patent-quality-w4-8b-recheck.md`。
+
+> 2026-12-16 W4-8c 回源口径：G-W4R2-T1..T4 共 41 条全部闭合（T1/T2/T3 既有防线回源确认，本次修复 claim-figure-coverage 空绑定 fail-closed、index.spec 路由/化学改行为断言、hierarchy 顺序号直接断言；T4 统一释放测试 Context 并补齐临时目录清理），§8 在 340/140 基础上扣减 41 条，最终 381/99；明细见 `reports/patent-quality-w4-8c-recheck.md`。

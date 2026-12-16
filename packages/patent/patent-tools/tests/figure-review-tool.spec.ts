@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,6 +25,9 @@ import { buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import { figurePlanDigest } from '../src/figure/plan.ts'
 import type { FigurePlanDraft } from '../src/figure/plan.ts'
 import { createRecordFigureReviewTool } from '../src/tool/record-figure-review.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 /** 审批签发工具：宿主审批、部署签发方、验收回填与拒绝路径。 */
 
@@ -43,7 +46,7 @@ async function ctxWith(rawOptions: Parameters<typeof createRecordFigureReviewToo
   const options = rawOptions.issuer === undefined || rawOptions.approvalKey !== undefined
     ? base
     : { ...base, approvalKey: TEST_KEY }
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -237,7 +240,7 @@ describe('record_figure_review', () => {
 
   it('refuses to issue an unsigned receipt without a deployment signing key', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

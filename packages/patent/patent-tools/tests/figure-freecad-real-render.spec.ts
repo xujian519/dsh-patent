@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SubprocessHandle, SubprocessRuntime, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import {
   DEFAULT_FREECAD_PROBE_TIMEOUT_MS,
@@ -155,7 +155,8 @@ describe('STEP fixture 头部签名（与 generate-structure-fixture.py 生成�
 
 describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcmd` installed)', () => {
   const runtime = realSubprocess()
-  const outDir = mkdtempSync(join(tmpdir(), 'dsh-freecadreal-'))
+  let outDir = ''
+  beforeAll(() => { outDir = mkdtempSync(join(tmpdir(), 'dsh-freecadreal-')) })
 
   it('probe 报告就绪与版本号', async () => {
     const result = await probeFreeCad(runtime, { probeTimeoutMs: TEST_PROBE_TIMEOUT_MS })
@@ -662,7 +663,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
   }, 180_000)
 
   afterAll(() => {
-    rmSync(outDir, { recursive: true, force: true })
+    if (outDir !== '') rmSync(outDir, { recursive: true, force: true })
   })
 })
 
@@ -680,7 +681,8 @@ describe('SECTION fixture 头部签名（与 generate-section-fixture.py 生成�
 
 describe.skipIf(!hasFreeCad)('real FreeCAD section geometry (needs `freecadcmd` installed)', () => {
   const runtime = realSubprocess()
-  const outDir = mkdtempSync(join(tmpdir(), 'dsh-freecadsection-'))
+  let outDir = ''
+  beforeAll(() => { outDir = mkdtempSync(join(tmpdir(), 'dsh-freecadsection-')) })
   const renderOptions = { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }
 
   /** 按外环/孔环分组（环序不是契约，按深度与包围盒归类）。 */
@@ -884,13 +886,14 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section geometry (needs `freecadcmd` 
   }, 180_000)
 
   afterAll(() => {
-    rmSync(outDir, { recursive: true, force: true })
+    if (outDir !== '') rmSync(outDir, { recursive: true, force: true })
   })
 })
 
 describe.skipIf(!hasFreeCad)('real FreeCAD section hatching (needs `freecadcmd` installed)', () => {
   const runtime = realSubprocess()
-  const outDir = mkdtempSync(join(tmpdir(), 'dsh-freecadhatch-'))
+  let outDir = ''
+  beforeAll(() => { outDir = mkdtempSync(join(tmpdir(), 'dsh-freecadhatch-')) })
   const renderOptions = { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }
 
   /** 打剖面线的板：40×20（与 hatch 探针同一形状，便于对照实测的条纹数）。 */
@@ -1069,14 +1072,15 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section hatching (needs `freecadcmd` 
   }, 180_000)
 
   afterAll(() => {
-    rmSync(outDir, { recursive: true, force: true })
+    if (outDir !== '') rmSync(outDir, { recursive: true, force: true })
   })
 })
 
 
 describe.skipIf(!hasFreeCad)('real FreeCAD section source (needs `freecadcmd` installed)', () => {
   const runtime = realSubprocess()
-  const outDir = mkdtempSync(join(tmpdir(), 'dsh-sectionsource-real-'))
+  let outDir = ''
+  beforeAll(() => { outDir = mkdtempSync(join(tmpdir(), 'dsh-sectionsource-real-')) })
   const renderOptions = { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }
   const ports: SectionSourcePorts = {
     sectionGeometry: spec => renderSectionGeometry(runtime, spec, renderOptions),
@@ -1210,7 +1214,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section source (needs `freecadcmd` in
   }, 180_000)
 
   afterAll(() => {
-    rmSync(outDir, { recursive: true, force: true })
+    if (outDir !== '') rmSync(outDir, { recursive: true, force: true })
   })
 })
 

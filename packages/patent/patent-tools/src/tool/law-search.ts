@@ -80,13 +80,13 @@ type LawSearchPortOptions = {
 /** Injected normative-corpus search (tests override; production wires ctx.patentKnowledge). */
 export type LawSearchDeps = {
   /** Statute-text search (production: ctx.patentKnowledge.legalSearch). */
-  searchLaw?: (query: string, options?: LawSearchPortOptions) => LawSearchResult[]
+  searchLaw?: ((query: string, options?: LawSearchPortOptions) => LawSearchResult[]) | undefined
   /** Guideline-text search (production: ctx.patentKnowledge.guidelineSearch). */
-  searchGuideline?: (query: string, options?: LawSearchPortOptions) => LawSearchResult[]
+  searchGuideline?: ((query: string, options?: LawSearchPortOptions) => LawSearchResult[]) | undefined
   /** Resolved knowledge.db path, used for the setup-required check and surfaced as the output's `dbPath` field. */
-  dbPath?: string
+  dbPath?: string | undefined
   /** Corpus freshness reader (production: ctx.patentKnowledge.corpusInfo). */
-  corpusInfo?: () => CorpusInfo
+  corpusInfo?: (() => CorpusInfo) | undefined
 }
 
 const INSTALL_GUIDANCE = knowledgeInstallGuidance('本地规范库', '（Config.knowledgeDir）')

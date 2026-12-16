@@ -56,7 +56,7 @@ export type ClaimFigureCoverageReport = {
   findings: ClaimFigureCoverageFinding[]
   /** 文本摘要。 */
   summary: string
-  /** 无任何发现。 */
+  /** 至少一条特征且无任何发现；空绑定不算覆盖通过。 */
   covered: boolean
 }
 
@@ -68,7 +68,8 @@ export type ClaimFigureCoverageReport = {
  * 部件由 `analyze_patent_figure` 以 `U1/U2…` 表示。
  * @param bindings - 特征到标号的指认清单。
  * @param figures - 各图的标号清单。
- * @returns 覆盖报告；每个特征至少有一个标号且全部标号都在图面时计入已指认。
+ * @returns 覆盖报告；每个特征至少有一个标号且全部标号都在图面时计入已指认，
+ * 绑定清单为空时 `covered` 为 false。
  */
 export function checkClaimFigureCoverage(
   bindings: readonly ClaimFeatureBinding[],
@@ -126,7 +127,7 @@ export function checkClaimFigureCoverage(
     unboundFeatureCount: bindings.length - boundFeatureCount,
     findings,
     summary: buildSummary(bindings.length, findings),
-    covered: findings.length === 0,
+    covered: bindings.length > 0 && findings.length === 0,
   }
 }
 
@@ -135,6 +136,7 @@ function buildSummary(
   total: number,
   findings: readonly ClaimFigureCoverageFinding[],
 ): string {
+  if (total === 0) return '未提供任何权利要求技术特征，无法核对图面覆盖。'
   const parts = [`共 ${String(total)} 条权利要求技术特征。`]
   const empty = findings.filter(finding => finding.check === 'feature-empty').length
   const unbound = findings.filter(finding => finding.check === 'feature-unbound').length

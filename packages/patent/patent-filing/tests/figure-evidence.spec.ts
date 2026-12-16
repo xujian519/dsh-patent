@@ -597,10 +597,10 @@ describe('resolveFigureEvidence review and approval', () => {
     }
   })
 
-  it('does not block a v2 artifact whose figure has no evidence objects', async () => {
+  it('rejects a v2 artifact whose figure has no evidence objects', async () => {
     const { dir, svgPath, v2 } = formalV2()
     try {
-      const result = await resolveFigureEvidence(
+      await expectCode(resolveFigureEvidence(
         input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
         options({
           figureEvidenceGate: 'error',
@@ -608,7 +608,7 @@ describe('resolveFigureEvidence review and approval', () => {
           figureCapabilities: () => providers({
             read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), v2)),
             verify: () => Promise.resolve({
-              checks: { ...checks(), evidenceCheck: { ...report('not_applicable'), objects: [] } },
+              checks: { ...checks(), evidenceCheck: { ...report('not_assessed'), objects: [] } },
               consistent: true,
               issues: [],
             }),
@@ -616,8 +616,7 @@ describe('resolveFigureEvidence review and approval', () => {
         }),
         '/tmp/work',
         signal,
-      )
-      expect(result.summary?.status).toBe('passed')
+      ), 'figure_evidence_rejected')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

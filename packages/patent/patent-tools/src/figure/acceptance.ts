@@ -50,6 +50,8 @@ type FigureAcceptanceBuildBase = {
    * `parentRecordDigest` 指向父文件摘要，图记录的 `parentRecordDigest` 指向父记录摘要。
    */
   readonly parent?: FigureAcceptanceFile
+  /** 案级检查结论；缺省时三项保持 `not_assessed`（写盘阶段没有全案输入）。 */
+  readonly caseChecks?: Readonly<Record<CaseCheckName, FigureCheckReport>>
 }
 
 /** 验收记录中不属于五项重算检查的形式结论。 */
@@ -103,7 +105,7 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
   const nextArtifactRef = artifactRef(input.artifact)
   const parentRecord = input.parent === undefined
     ? undefined
-    : parentFigureRecord(input.parent, input.artifact.figureNumber)
+    : findParentFigureRecord(input.parent, input.artifact.figureNumber)
   const recordBase = {
     version: 1 as const,
     scope: 'figure' as const,
@@ -115,34 +117,94 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     manualReview: { status: 'pending' as const },
   }
   const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const caseFigures = mergeCaseFigures(input.parent, {
+    figureNumber: input.artifact.figureNumber,
+    artifactDigest: input.artifact.digests.artifactDigest,
+    recordDigest: record.recordDigest,
+  })
   const caseRecord = {
     version: 1 as const,
     scope: 'case' as const,
     caseId: input.artifact.caseId,
-    figures: [{
-      figureNumber: input.artifact.figureNumber,
-      artifactDigest: input.artifact.digests.artifactDigest,
-      recordDigest: record.recordDigest,
-    }],
-    checks: {
+    figures: caseFigures,
+    checks: input.caseChecks ?? {
       setConsistency: notAssessedCheckReport('set-consistency', '验收写盘阶段不重新核对整案图集。'),
       claimReferenceCheck: notAssessedCheckReport('claim-reference-check', '验收写盘阶段不重新核对权项引用。'),
       claimRelationCheck: notAssessedCheckReport('claim-relation-check', '验收写盘阶段不重新核对权项关系。'),
-    } satisfies Readonly<Record<CaseCheckName, FigureCheckReport>>,
+    },
     summary: input.artifact.version === 2
-      ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。`
-      : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。`,
+      ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。${caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''}`
+      : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。${caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''}`,
   }
+  const figures = input.parent === undefined
+    ? [record]
+    : mergeFigureRecords(input.parent, record, parentRecord, caseFigures)
   const fileBase = {
     version: 1 as const,
     ...(input.parent === undefined ? {} : { parentRecordDigest: input.parent.recordDigest }),
     generatedBy: input.generatedBy,
-    figures: [record],
+    figures,
     case: caseRecord,
   }
   const file: FigureAcceptanceFile = { ...fileBase, recordDigest: recordDigest(fileBase) }
   if (input.parent !== undefined) assertFigureAcceptanceChain(input.parent, file)
   return file
+}
+
+/**
+ * 在父文件中查找同图号记录；没有该图号时返回 undefined（允许把新图加入案级文件）。
+ * @param parent - 上一版验收文件。
+ * @param figureNumber - 目标图号。
+ * @returns 父文件中的同图记录；不存在时 undefined。
+ */
+function findParentFigureRecord(parent: FigureAcceptanceFile, figureNumber: number): FigureAcceptanceRecord | undefined {
+  const digest = parent.case.figures.find(entry => entry.figureNumber === figureNumber)?.recordDigest
+  if (digest === undefined) return undefined
+  const record = parent.figures.find(candidate => candidate.recordDigest === digest)
+  if (record === undefined) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `上一版验收文件缺少图 ${String(figureNumber)} 的记录`)
+  }
+  return record
+}
+
+/**
+ * 合并图记录：同图号替换，新图号追加，其它图记录原样保留。
+ * @param parent - 上一版验收文件。
+ * @param record - 本次写出的图记录。
+ * @param parentRecord - 父文件中同图号记录；新图号时为 undefined。
+ * @param caseFigures - 合并后的案级图号表，用于按图号排序。
+ * @returns 合并后的图记录列表，按图号升序。
+ */
+function mergeFigureRecords(
+  parent: FigureAcceptanceFile,
+  record: FigureAcceptanceRecord,
+  parentRecord: FigureAcceptanceRecord | undefined,
+  caseFigures: FigureAcceptanceFile['case']['figures'],
+): readonly FigureAcceptanceRecord[] {
+  const merged = parentRecord === undefined
+    ? [...parent.figures, record]
+    : parent.figures.map(candidate => candidate.recordDigest === parentRecord.recordDigest ? record : candidate)
+  const numberByDigest = new Map(caseFigures.map(entry => [entry.recordDigest, entry.figureNumber]))
+  return [...merged].sort((left, right) =>
+    (numberByDigest.get(left.recordDigest) ?? 0) - (numberByDigest.get(right.recordDigest) ?? 0))
+}
+
+/**
+ * 合并案级图号表：同图号更新摘要，新图号追加，按图号排序。
+ * @param parent - 上一版验收文件；首版省略。
+ * @param entry - 本次图记录的汇总条目。
+ * @returns 合并后的案级图号表。
+ */
+function mergeCaseFigures(
+  parent: FigureAcceptanceFile | undefined,
+  entry: FigureAcceptanceFile['case']['figures'][number],
+): readonly FigureAcceptanceFile['case']['figures'][number][] {
+  if (parent === undefined) return [entry]
+  const exists = parent.case.figures.some(candidate => candidate.figureNumber === entry.figureNumber)
+  const merged = exists
+    ? parent.case.figures.map(candidate => candidate.figureNumber === entry.figureNumber ? entry : candidate)
+    : [...parent.case.figures, entry]
+  return [...merged].sort((left, right) => left.figureNumber - right.figureNumber)
 }
 
 /**

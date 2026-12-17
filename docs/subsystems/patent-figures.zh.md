@@ -70,7 +70,7 @@
 
 ## 四态检查状态
 
-`compare_patent_figure_analysis` 与 `check_patent_figure_consistency` 在旧的 `consistent` 布尔之外返回 `status`。`passed` 表示每个检查都执行且没有阻断缺陷；`failed` 表示至少有一项阻断缺陷；`not_assessed` 表示输入不足以支持该检查（两侧都没有标号，或没有提供 `claim_context`）；`not_applicable` 表示该检查不适用。`consistent` 等于 `status === 'passed'`，保留一个发布周期。明确缺陷与未量测并存时总为 `failed`；空的发现数组本身不构成通过。`figure-consistency` 原子写出 `figure_consistency_status`，`legal-gaps` 优先读它，其次才回退旧布尔。工具边界仍以 `invalid_tool_input` 拒绝空 `figures` 或空 `bindings`。
+`compare_patent_figure_analysis` 与 `check_patent_figure_consistency` 在旧的 `consistent` 布尔之外返回 `status`。`passed` 表示每个检查都执行且没有阻断缺陷；`failed` 表示至少有一项阻断缺陷；`not_assessed` 表示输入不足以支持该检查（两侧都没有标号，或没有提供 `claim_context`）；`not_applicable` 表示该检查不适用。`consistent` 等于 `status === 'passed'`，保留一个发布周期。明确缺陷与未量测并存时总为 `failed`；空的发现数组本身不构成通过。`figure-consistency` 原子写出 `figure_consistency_status`，`legal-gaps` 优先读它，其次才回退旧布尔。关系使用 `figure/relations.ts` 的统一 12 种词汇。`compare_patent_figure_analysis` 两侧接受可选 `relations` 与 `figureNumber`，报告 `missing-relation`、`unexpected-relation`、`reversed-relation`、`relation-kind-mismatch`、`relation-figure-mismatch`，并单独返回 `relationStatus`；缺方向或类型为 `unknown` 时记 `not_assessed`。`check_claim_figure_coverage` 的 binding 支持可选 `figure_number` 与 `relation`，各图支持可选 `relations`，在保留一个发布周期的 `covered` 之外返回 `referenceStatus`、`relationStatus` 与 `semanticReviewStatus`。`projectExpectation` 输出 `relationsStatus`（`available`、`not_assessed` 或 `not_applicable`）；未提供 `sections.relations` 的剖视图为 `not_assessed`。工具边界仍以 `invalid_tool_input` 拒绝空 `figures` 或空 `bindings`。
 
 所有一致性判据只有一个实现：`figure/figure-consistency.ts` 把图面、说明书、权利要求、标号表与声明附图数量整理成一份发现列表；`check_patent_figure_consistency`、`validate_specification` 与 `figure-consistency` 原子只做输入整形和发现投影。原差异逐条裁决如下：跨图同号异名只在跨图报告中阻断，因为说明书校验与原子没有逐图名称来源；图号连续性用不同发现码区分（`figure-number-gap` 表示输入图号，`drawing-figure-number-gap` 表示附图说明的图 N 条目）；引用检查保留原来源（`claimContext` 对跨图标记，`claims` 对括号标号，说明书正文对标号表登记）。任何消费者都不再新增第二套判据；规则变化落在共享求值器。
 
@@ -80,7 +80,7 @@
 
 ## 附图证据
 
-附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 把它写入案卷的内容寻址存储并返回 `acceptance.ref`（`figure_acceptance@…`）；`acceptance_out` 只写可选的人工可读副本。`record_figure_review` 再写入宿主审批回执，接受 `acceptance_out` 或 `acceptance_ref`，并返回新的存储引用。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查、校验语义确认回执并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
+附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 把它写入案卷的内容寻址存储并返回 `acceptance.ref`（`figure_acceptance@…`）；`acceptance_out` 只写可选的人工可读副本。传 `parent_acceptance_ref` 会把本次图合并进该案件级文件：已有图号写新记录版本并指向上一版记录，新图号追加，其它图保持不变，工具返回新的 `figure_acceptance@` 引用。`record_figure_review` 再写入宿主审批回执，接受 `acceptance_out` 或 `acceptance_ref`，并返回新的存储引用。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查、校验语义确认回执并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
 
 验收文件与 artifact 都带版本。`drawing_artifact` v1 是 legacy 形态：按案件绑定，带可重读的 `inputContent` 与 `legacySemanticDigest`，不含 PDIR；v2 增加 PDIR-S/G 与案件摘要。`figure-acceptance.json` v1 为每张图保存一条记录、五项四态检查与 `manualReview`。`recordDigest` 不覆盖自身，文件摘要还覆盖 `parentRecordDigest`；读取方拒绝未知版本、短摘要与摘要不符。`generatedBy` 与 `approvalSource` 只作展示。
 

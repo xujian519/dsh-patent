@@ -41,6 +41,8 @@ import {
   type StateKind,
 } from './payload.ts'
 import { assertPayloadMatchesSchema } from './schema.ts'
+import { BLOCK_CONNECTION_KINDS, defaultRelationDirection } from '../relations.ts'
+import type { BlockConnectionKind } from '../relations.ts'
 import {
   buildComponents,
   buildFigure,
@@ -289,7 +291,7 @@ function projectStateDiagram(figure: PdirFigure, document: PdirDocument): JsonVa
 type Block = { readonly id: string; readonly label: string; readonly type: BlockKind }
 
 /** 归一后的框图连接。 */
-type Connection = { readonly from: string; readonly to: string; readonly label?: string }
+type Connection = { readonly from: string; readonly to: string; readonly kind: BlockConnectionKind; readonly label?: string }
 
 /** 读取框图的块与连接。 */
 function readBlocks(record: Record<string, unknown>): { blocks: readonly Block[]; connections: readonly Connection[] } {
@@ -306,9 +308,11 @@ function readBlocks(record: Record<string, unknown>): { blocks: readonly Block[]
   const connections = optionalArray(record, 'connections', 'system.block').map((entry, index) => {
     const connection = requireRecord(entry, 'system.block', `第 ${String(index + 1)} 条连接`)
     const label = optionalString(connection, 'label', 'system.block')
+    const kind = optionalEnum(connection.kind, BLOCK_CONNECTION_KINDS, 'kind', 'system.block', 'data_flow')
     return {
       from: requireString(connection, 'from', 'system.block'),
       to: requireString(connection, 'to', 'system.block'),
+      kind,
       ...(label === undefined ? {} : { label }),
     }
   })
@@ -331,7 +335,8 @@ function compileBlockDiagram(request: FigureTypeCompileRequest): FigureTypeCompi
     connections.map(connection => ({
       source: connection.from,
       target: connection.to,
-      kind: 'data_flow',
+      kind: connection.kind,
+      direction: defaultRelationDirection(connection.kind),
       ...(connection.label === undefined ? {} : { label: connection.label }),
     })),
     known,
@@ -380,9 +385,17 @@ function projectBlockDiagram(figure: PdirFigure, document: PdirDocument): JsonVa
   })
   const connections = figure.relations.map((id) => {
     const relation = requireRelation(relations, id, 'system.block')
+    if (!(BLOCK_CONNECTION_KINDS as readonly string[]).includes(relation.kind)) {
+      throw new PdirCompileError('invalid-pdir', `system.block 的关系类型不受支持：${relation.kind}`)
+    }
+    const kind = relation.kind as BlockConnectionKind
+    if (relation.direction !== defaultRelationDirection(kind)) {
+      throw new PdirCompileError('invalid-pdir', `system.block 的关系方向与类型默认值不符：${kind}=${relation.direction}`)
+    }
     return {
       from: String(relation.source),
       to: String(relation.target),
+      ...(kind === 'data_flow' ? {} : { kind }),
       ...(relation.label === undefined ? {} : { label: relation.label }),
     }
   })

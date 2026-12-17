@@ -17,6 +17,8 @@ import type {
   DrawingView,
   FigureId,
   PdirDocument,
+  Relation,
+  RelationId,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -62,6 +64,8 @@ import {
   type StructurePayload,
 } from './payload-electrical-mechanical.ts'
 import { assertPayloadMatchesSchema } from './schema.ts'
+import { defaultRelationDirection, RELATION_DIRECTIONS, SECTION_RELATION_KINDS } from '../relations.ts'
+import type { RelationDirection, SectionRelationKind } from '../relations.ts'
 import {
   buildComponents,
   buildFigure,
@@ -580,6 +584,7 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
     SECTION_TYPE,
   )
   const source = sections.source === undefined ? undefined : readSectionSource(sections.source)
+  const relationInputs = readSectionRelations(sections, parts, ids, request.figureId)
   const annotationInput = readSectionAnnotations(sections)
   const outline = sections.outline === undefined ? undefined : readPolygon(sections.outline, '外轮廓')
   const defaults = drawingTypeDefaults(SECTION_TYPE)
@@ -623,7 +628,7 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
       typeId: SECTION_TYPE,
       view,
       componentIds: ids,
-      relationIds: [],
+      relationIds: relationInputs.relationIds,
       payload,
       annotations: [
         ...viewAnnotations(request.figureId, record, SECTION_TYPE),
@@ -632,9 +637,76 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
       issues,
     }),
     components,
-    relations: [],
+    relations: relationInputs.relations,
     issues,
   }
+}
+
+/** 剖视装配关系读取结果。 */
+type SectionRelations = {
+  readonly relations: readonly Relation[]
+  readonly relationIds: readonly RelationId[]
+}
+
+/**
+ * 读取剖视装配关系并把零件标签解析为本图组件 id。
+ * @param sections - 剖视图输入对象。
+ * @param parts - 已归一零件列表。
+ * @param ids - 与零件顺序对齐的组件 id。
+ * @param figureId - 本图 id，用于生成关系 id 与错误定位。
+ * @returns 案件级关系与关系 id；未给 `relations` 时两者为空数组。
+ */
+function readSectionRelations(
+  sections: Record<string, unknown>,
+  parts: readonly { readonly label?: string }[],
+  ids: readonly string[],
+  figureId: FigureId,
+): SectionRelations {
+  const raw = optionalArray(sections, 'relations', SECTION_TYPE)
+  if (raw.length === 0) return { relations: [], relationIds: [] }
+  const labelToId = new Map<string, string>()
+  parts.forEach((part, index) => {
+    const label = part.label?.trim() ?? ''
+    if (label === '') return
+    if (labelToId.has(label)) {
+      throw new PdirCompileError('invalid-input', `${SECTION_TYPE} 的零件标签重复：${label}，无法解析装配关系端点`)
+    }
+    labelToId.set(label, ids[index] as string)
+  })
+  const inputs: RelationInput[] = raw.map((entry, index) => {
+    const relation = requireRecord(entry, SECTION_TYPE, `relations 第 ${String(index + 1)} 条`)
+    const kind = requireEnum(relation.kind, SECTION_RELATION_KINDS, 'relations.kind', SECTION_TYPE)
+    const direction: RelationDirection = optionalEnum(
+      relation.direction,
+      RELATION_DIRECTIONS,
+      'relations.direction',
+      SECTION_TYPE,
+      defaultRelationDirection(kind),
+    )
+    const label = optionalString(relation, 'label', SECTION_TYPE)
+    const endpoint = (field: 'from' | 'to'): string => {
+      const value = requireString(relation, field, SECTION_TYPE).trim()
+      const id = labelToId.get(value)
+      if (id === undefined) {
+        throw new PdirCompileError('invalid-input', `${SECTION_TYPE} 的 relations.${field} 指向不存在的零件标签：${value}`)
+      }
+      return id
+    }
+    return {
+      source: endpoint('from'),
+      target: endpoint('to'),
+      kind,
+      direction,
+      ...(label === undefined ? {} : { label }),
+    }
+  })
+  const { relations, ids: relationIds } = buildRelations(
+    figureId,
+    inputs,
+    new Set(ids),
+    SECTION_TYPE,
+  )
+  return { relations, relationIds }
 }
 
 /** 把图面点转成 JSON 数组。 */
@@ -680,11 +752,35 @@ function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
     }
   })
   const source = payload.cross_section.source
+  const relationIndexById = relationIndex(document)
+  const relations = figure.relations.map((id) => {
+    const relation = requireRelation(relationIndexById, id, SECTION_TYPE)
+    if (!(SECTION_RELATION_KINDS as readonly string[]).includes(relation.kind)) {
+      throw new PdirCompileError('invalid-pdir', `${SECTION_TYPE} 的关系类型不受支持：${relation.kind}`)
+    }
+    const kind = relation.kind as SectionRelationKind
+    const endpointLabel = (componentId: ComponentId): string => {
+      const component = requireComponent(components, componentId, SECTION_TYPE)
+      if (component.name === '') {
+        throw new PdirCompileError('invalid-pdir', `${SECTION_TYPE} 的关系端点缺少零件标签：${componentId}`)
+      }
+      return component.name
+    }
+    const direction = relation.direction === defaultRelationDirection(kind) ? undefined : relation.direction
+    return {
+      from: endpointLabel(relation.source),
+      to: endpointLabel(relation.target),
+      kind,
+      ...(direction === undefined ? {} : { direction }),
+      ...(relation.label === undefined ? {} : { label: relation.label }),
+    }
+  })
   return {
     figure_type: 'cross_section',
     sections: {
       ...(payload.cross_section.outline === undefined ? {} : { outline: polygonJson(payload.cross_section.outline) }),
       parts,
+      ...(relations.length === 0 ? {} : { relations }),
       ...(source === undefined ? {} : {
         source: {
           model_path: source.modelPath,

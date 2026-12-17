@@ -499,7 +499,7 @@ describe('analyze_patent_figure two-step mode', () => {
       expect(seen).toHaveLength(2)
       expect(seen[1]?.messages[0]?.content).toContain('螺栓连接')
       expect(result.connections).toHaveLength(1)
-      expect(result.connections[0]).toMatchObject({ source: '1', target: '2', description: '螺栓连接' })
+      expect(result.connections[0]).toMatchObject({ source: '1', target: '2', kind: 'connects', description: '螺栓连接' })
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

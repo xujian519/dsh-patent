@@ -10,7 +10,22 @@
 
 import { PatentToolError } from '../../error.ts'
 import { MARK_COMPONENT_SCHEMA } from './analysis-schemas.ts'
+import { RELATION_INPUT_SCHEMA } from './relation-schemas.ts'
 import { assertUniqueFigureNumbers } from './tool-input.ts'
+
+/** 模型给出的一条图内关系。 */
+export type FigureListRelationInput = {
+  /** 源部件标号。 */
+  source: string
+  /** 目标部件标号。 */
+  target: string
+  /** 关系类型（权威词汇或 unknown）。 */
+  kind: string
+  /** 关系方向；缺省视为无法判断。 */
+  direction?: string | undefined
+  /** 关系说明。 */
+  description?: string | undefined
+}
 
 /** 模型给出的逐图标号条目。 */
 export type FigureListInput = readonly {
@@ -18,6 +33,8 @@ export type FigureListInput = readonly {
   figure_number: number
   /** 本图识别出的标号与名称（字段名与 `analyze_patent_figure` 的输出一致）。 */
   components: readonly { refNumber: string; name?: string | undefined }[]
+  /** 本图识别出的关系；缺省表示本次没有关系数据。 */
+  relations?: readonly FigureListRelationInput[] | undefined
 }[]
 
 /** 还原后的逐图条目（内部口径）。 */
@@ -26,6 +43,8 @@ export type FigureMarkListEntry = {
   figureNumber: number
   /** 本图的标号与名称。 */
   components: { refNumber: string; name: string }[]
+  /** 本图的关系；缺省表示本次没有关系数据。 */
+  relations?: readonly FigureListRelationInput[] | undefined
 }
 
 /** `figureMarkListParameter` 的输出形状：附图数组，条目含图号与标号清单。 */
@@ -47,6 +66,11 @@ type FigureMarkListParameter = {
         readonly items: typeof MARK_COMPONENT_SCHEMA
         readonly description: string
       }
+      readonly relations?: {
+        readonly type: 'array'
+        readonly description: string
+        readonly items: typeof RELATION_INPUT_SCHEMA
+      }
     }
   }
   readonly description: string
@@ -57,9 +81,14 @@ type FigureMarkListParameter = {
  * 定义，只把描述文案留给调用方。
  * @param componentsDescription - `components` 字段的模型可见描述。
  * @param listDescription - `figures` 字段自身的模型可见描述。
+ * @param includeRelations - 是否接受可选 `relations`；默认关闭，保持既有调用工具的模型可见输入不变。
  * @returns 可直接放进 `parameters` 的 schema 片段。
  */
-export function figureMarkListParameter(componentsDescription: string, listDescription: string): FigureMarkListParameter {
+export function figureMarkListParameter(
+  componentsDescription: string,
+  listDescription: string,
+  includeRelations = false,
+): FigureMarkListParameter {
   return {
     type: 'array',
     required: true,
@@ -74,6 +103,15 @@ export function figureMarkListParameter(componentsDescription: string, listDescr
           items: MARK_COMPONENT_SCHEMA,
           description: componentsDescription,
         },
+        ...(includeRelations
+          ? {
+            relations: {
+              type: 'array',
+              description: '本图识别出的关系（可选）；缺省时关系检查无法评估',
+              items: RELATION_INPUT_SCHEMA,
+            },
+          }
+          : {}),
       },
     },
     description: listDescription,
@@ -105,5 +143,15 @@ export function toFigureMarkEntries(figures: FigureListInput): FigureMarkListEnt
       refNumber: component.refNumber,
       name: component.name ?? '',
     })),
+    ...(figure.relations === undefined
+      ? {}
+      : {
+        relations: figure.relations.map(relation => ({
+          source: relation.source,
+          target: relation.target,
+          kind: relation.kind,
+          ...(relation.direction === undefined ? {} : { direction: relation.direction }),
+        })),
+      }),
   }))
 }

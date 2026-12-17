@@ -3962,7 +3962,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `check_claim_figure_coverage`
 
-核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」，figures 给出各图识别到的标号。工具检查 ① 是否有特征没指定任何标号；② 指定的标号是否真的出现在某张附图中。它不判断标号是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。全部指认且标号都在图面时返回 covered=true。
+核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）；covered 是旧布尔，保留一个发布周期仅作展示。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。
 
 ```json
 {
@@ -3989,6 +3989,61 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "items": {
               "type": "string"
             }
+          },
+          "figure_number": {
+            "type": "integer",
+            "description": "图号；给出时标号与关系只在该图核对"
+          },
+          "relation": {
+            "type": "object",
+            "description": "该特征声明的图内关系（可选）",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "源部件标号"
+              },
+              "target": {
+                "type": "string",
+                "description": "目标部件标号"
+              },
+              "kind": {
+                "type": "string",
+                "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                "enum": [
+                  "contains",
+                  "supports",
+                  "connects",
+                  "drives",
+                  "slides",
+                  "rotates",
+                  "coaxial",
+                  "adjacent",
+                  "data_flow",
+                  "control_flow",
+                  "electrical",
+                  "message",
+                  "unknown"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                "enum": [
+                  "directed",
+                  "undirected"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "description": "关系说明（可选）"
+              }
+            },
+            "required": [
+              "source",
+              "target",
+              "kind"
+            ]
           }
         },
         "required": [
@@ -4000,7 +4055,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     },
     "figures": {
       "type": "array",
-      "description": "各图的标号清单；至少一张，图号不得重复",
+      "description": "各图的标号与可选关系清单；至少一张，图号不得重复",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -4011,7 +4066,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
           },
           "components": {
             "type": "array",
-            "description": "本图识别出的标号清单",
+            "description": "本图识别出的标号与可选关系清单",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -4035,6 +4090,60 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               },
               "required": [
                 "refNumber"
+              ]
+            }
+          },
+          "relations": {
+            "type": "array",
+            "description": "本图识别出的关系（可选）；缺省时关系检查无法评估",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "description": "源部件标号"
+                },
+                "target": {
+                  "type": "string",
+                  "description": "目标部件标号"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                  "enum": [
+                    "contains",
+                    "supports",
+                    "connects",
+                    "drives",
+                    "slides",
+                    "rotates",
+                    "coaxial",
+                    "adjacent",
+                    "data_flow",
+                    "control_flow",
+                    "electrical",
+                    "message",
+                    "unknown"
+                  ]
+                },
+                "direction": {
+                  "type": "string",
+                  "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                  "enum": [
+                    "directed",
+                    "undirected"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "description": "关系说明（可选）"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
               ]
             }
           }
@@ -4194,7 +4303,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `compare_patent_figure_analysis`
 
-比对出图期望与识图结果：expected 给出生成附图时声明的图型与标号清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标（期望有、识图无）、多标（识图有、期望无）、名称不符（两侧名称都非空且不同）与图型不符。纯确定性比对，不调用模型；连接关系暂不比对。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有缺标/多标/名称或图型不符为 failed；两侧都没有标号时为 not_assessed，不得当作通过。consistent 保留一个发布周期，等于 status === "passed"。
+比对出图期望与识图结果：expected 给出生成附图时声明的图型、标号与关系清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标、多标、名称不符、图型不符与关系差异（missing-relation、unexpected-relation、reversed-relation、relation-kind-mismatch、relation-figure-mismatch）。关系比对按 source+target+kind+direction+figureNumber；识图侧关系类型为 unknown 或缺方向时记未评估，不按无关系处理。纯确定性比对，不调用模型。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有阻断发现为 failed；两侧都没有可比对标号与关系，或关系无法可靠判断时为 not_assessed，不得当作通过；relationStatus 单独给出关系比对结论。consistent 保留一个发布周期，等于 status === "passed"。
 
 ```json
 {
@@ -4207,6 +4316,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
         "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
+        },
+        "figureNumber": {
+          "type": "integer",
+          "description": "图号；该侧关系未单独声明 figureNumber 时用它比对跨图关系"
         },
         "components": {
           "type": "array",
@@ -4236,6 +4349,64 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               "refNumber"
             ]
           }
+        },
+        "relations": {
+          "type": "array",
+          "description": "该侧的关系清单；两侧都给出时比对缺关系、多关系、反接或方向不符、类型不符与跨图错配",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "源部件标号"
+              },
+              "target": {
+                "type": "string",
+                "description": "目标部件标号"
+              },
+              "kind": {
+                "type": "string",
+                "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                "enum": [
+                  "contains",
+                  "supports",
+                  "connects",
+                  "drives",
+                  "slides",
+                  "rotates",
+                  "coaxial",
+                  "adjacent",
+                  "data_flow",
+                  "control_flow",
+                  "electrical",
+                  "message",
+                  "unknown"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                "enum": [
+                  "directed",
+                  "undirected"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "description": "关系说明（可选）"
+              },
+              "figureNumber": {
+                "type": "integer",
+                "description": "图号；缺省取所在侧的 figureNumber"
+              }
+            },
+            "required": [
+              "source",
+              "target",
+              "kind"
+            ]
+          }
         }
       },
       "required": [
@@ -4249,6 +4420,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
         "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
+        },
+        "figureNumber": {
+          "type": "integer",
+          "description": "图号；该侧关系未单独声明 figureNumber 时用它比对跨图关系"
         },
         "components": {
           "type": "array",
@@ -4276,6 +4451,64 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             },
             "required": [
               "refNumber"
+            ]
+          }
+        },
+        "relations": {
+          "type": "array",
+          "description": "该侧的关系清单；两侧都给出时比对缺关系、多关系、反接或方向不符、类型不符与跨图错配",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "源部件标号"
+              },
+              "target": {
+                "type": "string",
+                "description": "目标部件标号"
+              },
+              "kind": {
+                "type": "string",
+                "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                "enum": [
+                  "contains",
+                  "supports",
+                  "connects",
+                  "drives",
+                  "slides",
+                  "rotates",
+                  "coaxial",
+                  "adjacent",
+                  "data_flow",
+                  "control_flow",
+                  "electrical",
+                  "message",
+                  "unknown"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                "enum": [
+                  "directed",
+                  "undirected"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "description": "关系说明（可选）"
+              },
+              "figureNumber": {
+                "type": "integer",
+                "description": "图号；缺省取所在侧的 figureNumber"
+              }
+            },
+            "required": [
+              "source",
+              "target",
+              "kind"
             ]
           }
         }
@@ -5582,6 +5815,51 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                 "plane"
               ]
             },
+            "relations": {
+              "type": "array",
+              "description": "装配关系（可选）：端点用 parts[].label 的标号文本指称零件；缺省时关系检查为 not_assessed",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "源零件标签（parts[].label，须唯一存在）"
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "目标零件标签（parts[].label，须唯一存在）"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "装配关系类型",
+                    "enum": [
+                      "supports",
+                      "connects",
+                      "coaxial",
+                      "adjacent"
+                    ]
+                  },
+                  "direction": {
+                    "type": "string",
+                    "description": "关系方向；缺省按关系类型取默认方向（connects/coaxial/adjacent 无向，supports 有向）",
+                    "enum": [
+                      "directed",
+                      "undirected"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "关系说明（可选）"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "kind"
+                ]
+              }
+            },
             "labels": {
               "type": "array",
               "description": "引线标号：数字置于零件轮廓之外并以引线相连（一个零件由多个轮廓拼成时用本字段，避免每个轮廓各画一处标号）",
@@ -5978,7 +6256,17 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
           },
           "label": {
             "type": "string",
-            "description": "数据流说明（可选）"
+            "description": "说明（可选）"
+          },
+          "kind": {
+            "type": "string",
+            "description": "关系类型；缺省为 data_flow（有向）",
+            "enum": [
+              "data_flow",
+              "control_flow",
+              "supports",
+              "connects"
+            ]
           }
         },
         "required": [
@@ -6215,7 +6503,17 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                 },
                 "label": {
                   "type": "string",
-                  "description": "数据流说明（可选）"
+                  "description": "说明（可选）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "关系类型；缺省为 data_flow（有向）",
+                  "enum": [
+                    "data_flow",
+                    "control_flow",
+                    "supports",
+                    "connects"
+                  ]
                 }
               },
               "required": [
@@ -8673,6 +8971,10 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     "case_id": {
       "type": "string",
       "description": "案件 id，用于定位 <caseDir>/artifacts/；验收写盘时必填"
+    },
+    "parent_acceptance_ref": {
+      "type": "string",
+      "description": "上一版案件级验收文件引用 figure_acceptance@<64 位摘要>；给出时合并本次图记录（同图号替换、新图号追加、其它图保留）并返回新的 figure_acceptance@"
     }
   },
   "required": [

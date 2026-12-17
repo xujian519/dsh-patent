@@ -18,6 +18,7 @@ import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools
 import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
+  FigureAcceptanceFile,
   FigureCheckReport,
   FigureChecks,
   PatentType,
@@ -26,16 +27,20 @@ import type {
 import {
   artifactRef,
   canonicalJson,
+  FigureAcceptanceError,
+  FigureAcceptanceRecordError,
   FigureCapabilityError,
   FigureArtifactError,
   figureAcceptanceRef,
   parseDrawingArtifactJson,
+  parseFigureAcceptanceJson,
   readDrawingArtifactVersion,
   resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
 import { resolve } from 'node:path'
 import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import type { ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
@@ -117,6 +122,11 @@ export type VerifyPatentFigureInput = {
   artifact_ref?: string
   /** 案件 id，用于定位 `<caseDir>/artifacts/`；验收写盘时必填。 */
   case_id?: string
+  /**
+   * 上一版案件级验收文件的 `figure_acceptance@<64 位摘要>`；给出时把本次图记录合并进该文件：
+   * 同图号写新版本，新图号追加，保留其它图记录，返回新的 `figure_acceptance@` 引用。
+   */
+  parent_acceptance_ref?: string
 }
 
 /** 验收文件写出回执。 */
@@ -234,6 +244,10 @@ const PARAMETERS = {
   case_id: {
     type: 'string',
     description: '案件 id，用于定位 <caseDir>/artifacts/；验收写盘时必填',
+  },
+  parent_acceptance_ref: {
+    type: 'string',
+    description: '上一版案件级验收文件引用 figure_acceptance@<64 位摘要>；给出时合并本次图记录（同图号替换、新图号追加、其它图保留）并返回新的 figure_acceptance@',
   },
 } satisfies ParameterSchemaSpec
 
@@ -358,11 +372,12 @@ async function verifyFigure(
   const acceptanceOut = args.acceptance_out
   const artifactRefArg = args.artifact_ref
   const caseId = args.case_id
-  if (acceptanceOut !== undefined || artifactRefArg !== undefined || caseId !== undefined) {
+  const parentAcceptanceRef = args.parent_acceptance_ref
+  if (acceptanceOut !== undefined || artifactRefArg !== undefined || caseId !== undefined || parentAcceptanceRef !== undefined) {
     if (artifactRefArg === undefined || caseId === undefined) {
       throw new PatentToolError(
         'invalid_tool_input',
-        'artifact_ref 与 case_id 必须同时给出；缺一项就无法把验收记录绑定到唯一 artifact。acceptance_out 只是可选的写盘副本。',
+        'artifact_ref 与 case_id 必须同时给出；缺一项就无法把验收记录绑定到唯一 artifact。acceptance_out 与 parent_acceptance_ref 只是可选的写盘与合并选项。',
         { tool: 'verify_patent_figure' },
       )
     }
@@ -421,6 +436,7 @@ async function verifyFigure(
       caseId,
       artifactRef: artifactRefArg,
       ...(acceptanceOut === undefined ? {} : { acceptanceOut }),
+      ...(parentAcceptanceRef === undefined ? {} : { parentAcceptanceRef }),
       svg,
       report,
       toolVersion: deps.toolVersion ?? '1',
@@ -511,6 +527,8 @@ type WriteAcceptanceInput = {
   readonly artifactRef: string
   /** 可选的验收文件副本；未给出时只写内容寻址存储。 */
   readonly acceptanceOut?: string
+  /** 可选的上一版案件级验收文件引用；给出时合并图记录。 */
+  readonly parentAcceptanceRef?: string
   readonly svg: string
   readonly report: RenderCheckReport
   readonly toolVersion: string
@@ -576,19 +594,35 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       { tool: 'verify_patent_figure', artifact: input.artifactRef },
     )
   }
-  const file = artifact.version === 1
-    ? buildFigureAcceptanceFile({
-      artifact,
-      renderReport: input.report,
-      generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
-      formChecks: input.formChecks,
-    })
-    : buildFigureAcceptanceFile({
-      artifact,
-      checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
-      generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
-      formChecks: input.formChecks,
-    })
+  const parent = input.parentAcceptanceRef === undefined
+    ? undefined
+    : await readParentAcceptance(store, caseDir, input.parentAcceptanceRef)
+  let file: FigureAcceptanceFile
+  try {
+    file = artifact.version === 1
+      ? buildFigureAcceptanceFile({
+        artifact,
+        renderReport: input.report,
+        generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
+        formChecks: input.formChecks,
+        ...(parent === undefined ? {} : { parent }),
+      })
+      : buildFigureAcceptanceFile({
+        artifact,
+        checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
+        generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
+        formChecks: input.formChecks,
+        ...(parent === undefined ? {} : { parent }),
+      })
+  } catch (error) {
+    /* v8 ignore next 2 -- buildFigureAcceptanceFile 只抛 FigureAcceptanceRecordError；其余异常是运行时缺陷。 */
+    if (!(error instanceof FigureAcceptanceRecordError)) throw error
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `验收记录无法合并到上一版：${error.message}`,
+      { tool: 'verify_patent_figure', artifact: input.artifactRef },
+    )
+  }
   const ref = figureAcceptanceRef(file)
   let stored
   try {
@@ -619,6 +653,46 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
     ...(target === undefined ? {} : { path: target }),
     recordDigest: file.recordDigest,
     artifactRef: input.artifactRef,
+  }
+}
+
+/**
+ * 读取并校验上一版案件级验收文件，供本次图记录合并。
+ * @param store - 案卷制品存储。
+ * @param caseDir - 案件根目录。
+ * @param ref - `figure_acceptance@<64 位摘要>`。
+ * @returns 已校验的上一版验收文件。
+ * @throws PatentToolError 读取失败或文件不可用于合并。
+ */
+async function readParentAcceptance(
+  store: ArtifactStore,
+  caseDir: string,
+  ref: string,
+): Promise<FigureAcceptanceFile> {
+  let text: string
+  try {
+    text = (await store.getArtifact(caseDir, ref)).text
+  } catch (error) {
+    /* v8 ignore next 6 -- getArtifact 只抛 ArtifactError；else 分支是运行时缺陷。 */
+    if (error instanceof ArtifactError) {
+      throw new PatentToolError(
+        error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input',
+        `验收写盘读取上一版验收文件 ${ref} 失败：${error.message}`,
+        { tool: 'verify_patent_figure', artifact: ref },
+      )
+    }
+    throw error
+  }
+  try {
+    return parseFigureAcceptanceJson(text)
+  } catch (error) {
+    /* v8 ignore next 2 -- parseFigureAcceptanceJson 只抛验收记录错误；其余异常是运行时缺陷。 */
+    if (!(error instanceof FigureAcceptanceRecordError) && !(error instanceof FigureAcceptanceError)) throw error
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `上一版验收文件 ${ref} 不可用于合并：${error.message}`,
+      { tool: 'verify_patent_figure', artifact: ref },
+    )
   }
 }
 

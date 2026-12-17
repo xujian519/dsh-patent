@@ -84,9 +84,10 @@
 | `blocks[].id` | `PDIR-S component.id` | `input` | `preserve` | 清洗后作为品牌化 `ComponentId` |
 | `blocks[].label` | `PDIR-S component.name` | `input` | `n/a` | 单行显示文本 |
 | `blocks[].type` | `PDIR-S payload.block_diagram.blocks[].type` | `expand` | `n/a` | 缺省 default |
-| `connections[].from` | `PDIR-S relation(kind=data_flow).source` | `input` | `preserve` | 端点必须存在 |
+| `connections[].from` | `PDIR-S relation.source` | `input` | `preserve` | 端点必须存在 |
 | `connections[].to` | `PDIR-S relation.target` | `input` | `n/a` | 端点必须存在 |
-| `connections[].label` | `PDIR-S relation.label` | `preserve` | `n/a` | 数据流说明 |
+| `connections[].label` | `PDIR-S relation.label` | `preserve` | `n/a` | 连线说明 |
+| `connections[].kind` | `PDIR-S relation.kind` | `expand` | `n/a` | 缺省 `data_flow`；`connects` 无向，其余有向；方向由类型默认值决定 |
 
 ## component_hierarchy
 
@@ -169,6 +170,12 @@
 | `sections.source.plane.reference` | `PDIR-S payload.cross_section.source.plane.reference` | `preserve` | `preserve` | 图面右向参考 |
 | `sections.source.scale` | `PDIR-S payload.cross_section.source.scale` | `expand` | `n/a` | 缺省 1 |
 | `sections.source.part_size_mm` | `PDIR-S payload.cross_section.source.partSizeMm` | `preserve` | `preserve` | 模型包围盒核对 |
+| `sections.relations` | `PDIR-S figure.relations` | `input` | `preserve` | 装配关系；缺省时关系检查为 `not_assessed` |
+| `sections.relations[].from` | `PDIR-S relation.source` | `input` | `preserve` | 引用 `parts[].label` 的零件标签；须唯一存在 |
+| `sections.relations[].to` | `PDIR-S relation.target` | `input` | `n/a` | 引用 `parts[].label` 的零件标签；须唯一存在 |
+| `sections.relations[].kind` | `PDIR-S relation.kind` | `input` | `n/a` | `supports`、`connects`、`coaxial`、`adjacent` |
+| `sections.relations[].direction` | `PDIR-S relation.direction` | `expand` | `n/a` | 缺省按关系类型默认方向（`connects`、`coaxial`、`adjacent` 无向） |
+| `sections.relations[].label` | `PDIR-S relation.label` | `preserve` | `n/a` | 关系说明 |
 | `sections.labels` | `PDIR-S annotation(numeral)` | `preserve` | `preserve` | 标号与引线；注释只承载标号语义 |
 | `sections.labels[].text` | `PDIR-S payload.cross_section.labels[].text` | `input` | `n/a` | 标号文字；同一值写入 `annotation.text` |
 | `sections.labels[].at` | `PDIR-S payload.cross_section.labels[].at` | `input` | `n/a` | 仅作初始定位；标注补丁另写 `annotation.anchorHintMm` |

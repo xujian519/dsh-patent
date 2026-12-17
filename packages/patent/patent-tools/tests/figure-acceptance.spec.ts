@@ -323,9 +323,10 @@ describe('figure acceptance file', () => {
       .toThrow(/未指向上一版的同一图号/)
   })
 
-  it('rejects a broken parent link or a parent without the figure', () => {
+  it('rejects a broken parent link and merges a new figure into the parent file', () => {
     const generatedBy = { tool: 'verify_patent_figure', version: '1' }
-    const parent = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
+    const firstArtifact = artifact()
+    const parent = buildFigureAcceptanceFile({ artifact: firstArtifact, renderReport: cleanReport, generatedBy })
     const delivered = appendArtifactChain(artifact(), { docxSha256: hex('9') })
     const child = buildFigureAcceptanceFile({ artifact: delivered, renderReport: cleanReport, generatedBy, parent })
 
@@ -338,11 +339,62 @@ describe('figure acceptance file', () => {
       artifact: otherCase, renderReport: cleanReport, generatedBy, parent,
     })).toThrow(/属于案件/)
 
-    const secondFigure = buildLegacyDrawingArtifact(buildInput({ figureNumber: 2 }))
+    const secondFigure = buildLegacyDrawingArtifact(buildInput({
+      figureId: 'fig-2' as FigureId,
+      figureNumber: 2,
+    }))
     const secondParent = buildFigureAcceptanceFile({ artifact: secondFigure, renderReport: cleanReport, generatedBy })
-    expect(() => buildFigureAcceptanceFile({
-      artifact: artifact(), renderReport: cleanReport, generatedBy, parent: secondParent,
-    })).toThrow(/没有图 1/)
+    const merged = buildFigureAcceptanceFile({
+      artifact: firstArtifact, renderReport: cleanReport, generatedBy, parent: secondParent,
+    })
+    expect(merged.figures).toHaveLength(2)
+    expect(merged.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2])
+    expect(merged.figures[0]!.artifactRef).toBe(legacyArtifactRef(firstArtifact))
+    expect(merged.figures[1]!.artifactRef).toBe(legacyArtifactRef(secondFigure))
+    expect(merged.figures[0]!.parentRecordDigest).toBeUndefined()
+    expect(merged.parentRecordDigest).toBe(secondParent.recordDigest)
+    expect(() => { assertFigureAcceptanceChain(secondParent, merged) }).not.toThrow()
+  })
+
+  it('rejects dropping a parent figure or replacing a figure without a record parent link', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const first = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
+    const secondArtifact = buildLegacyDrawingArtifact(buildInput({
+      figureId: 'fig-2' as FigureId,
+      figureNumber: 2,
+    }))
+    const twoFigures = buildFigureAcceptanceFile({
+      artifact: secondArtifact, renderReport: cleanReport, generatedBy, parent: first,
+    })
+
+    const droppedBase = {
+      ...twoFigures,
+      figures: [twoFigures.figures[1]!],
+      case: {
+        ...twoFigures.case,
+        figures: twoFigures.case.figures.filter(entry => entry.figureNumber === 2),
+      },
+    }
+    const dropped = { ...droppedBase, recordDigest: recordDigest(droppedBase) }
+    expect(() => { assertFigureAcceptanceChain(first, dropped) }).toThrow(/缺少上一版已有图 1/)
+
+    const replacement = buildLegacyDrawingArtifact(buildInput({ deliveredSvgSha256: hex('3') }))
+    const orphan = buildFigureAcceptanceFile({
+      artifact: replacement, renderReport: cleanReport, generatedBy,
+    }).figures[0]!
+    const forgedBase = {
+      ...twoFigures,
+      figures: [orphan, twoFigures.figures[1]!],
+      case: {
+        ...twoFigures.case,
+        figures: [
+          { figureNumber: 1, artifactDigest: orphan.artifactDigest, recordDigest: orphan.recordDigest },
+          twoFigures.case.figures[1]!,
+        ],
+      },
+    }
+    const forged = { ...forgedBase, recordDigest: recordDigest(forgedBase) }
+    expect(() => { assertFigureAcceptanceChain(first, forged) }).toThrow(/缺少 parentRecordDigest/)
   })
 
   it('maps blocking findings to failed and keeps advisory findings out of the status', () => {

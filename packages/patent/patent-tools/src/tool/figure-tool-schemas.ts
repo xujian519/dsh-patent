@@ -9,6 +9,7 @@
 
 import { DIAGRAM_TEMPLATE_NAMES } from '../figure/dot-builder.ts'
 import { TARGET_OFFICES } from '../figure/office-profile.ts'
+import { BLOCK_CONNECTION_KINDS, RELATION_DIRECTIONS, SECTION_RELATION_KINDS } from '../figure/relations.ts'
 import { APPEARANCE_VIEW_NAMES_ALL, CIRCUIT_SYMBOL_KIND_NAMES } from '../figure/vector-figure-build.ts'
 
 /** 落版结果 schema（单图与 panels 共用）。 */
@@ -159,6 +160,21 @@ export const SECTION_INPUT_SCHEMA = {
       description: '被剖切零件轮廓（同一零件的多个轮廓各给一段，并用相同的 part_group 标识为同一零件）',
     },
     source: { ...SECTION_SOURCE_SCHEMA, description: '剖切来源：从 CAD 模型切出零件轮廓（含孔）与剖面线，代替手写坐标；给出时 parts 只给 label、hatch、stroke_width_mm 与 anchor，不要给 outline' },
+    relations: {
+      type: 'array',
+      description: '装配关系（可选）：端点用 parts[].label 的标号文本指称零件；缺省时关系检查为 not_assessed',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          from: { type: 'string', required: true, description: '源零件标签（parts[].label，须唯一存在）' },
+          to: { type: 'string', required: true, description: '目标零件标签（parts[].label，须唯一存在）' },
+          kind: { type: 'string', required: true, enum: SECTION_RELATION_KINDS, description: '装配关系类型' },
+          direction: { type: 'string', enum: RELATION_DIRECTIONS, description: '关系方向；缺省按关系类型取默认方向（connects/coaxial/adjacent 无向，supports 有向）' },
+          label: { type: 'string', description: '关系说明（可选）' },
+        },
+      },
+    },
     labels: {
       type: 'array',
       items: {
@@ -361,7 +377,8 @@ export const CONNECTION_SCHEMA = {
   properties: {
     from: { type: 'string', required: true },
     to: { type: 'string', required: true },
-    label: { type: 'string', description: '数据流说明（可选）' },
+    label: { type: 'string', description: '说明（可选）' },
+    kind: { type: 'string', enum: BLOCK_CONNECTION_KINDS, description: '关系类型；缺省为 data_flow（有向）' },
   },
 } as const
 

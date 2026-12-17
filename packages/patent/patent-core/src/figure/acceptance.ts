@@ -329,16 +329,44 @@ export function assertFigureAcceptanceChain(parent: FigureAcceptanceFile, child:
   const childFigures = new Map(
     child.case.figures.map(entry => [entry.recordDigest, entry.figureNumber]),
   )
+  const parentFigureNumbers = new Map(
+    parent.case.figures.map(entry => [entry.figureNumber, entry.recordDigest]),
+  )
   for (const record of child.figures) {
     // 原样带入的记录仍指向前几版的记录，只有本版改写的记录才需要指向直接父记录。
     if (parentRecords.has(record.recordDigest)) continue
-    if (record.parentRecordDigest === undefined) continue
-    const previousFigure = previousFigures.get(record.parentRecordDigest)
     const figureNumber = childFigures.get(record.recordDigest)
+    if (record.parentRecordDigest === undefined) {
+      if (figureNumber === undefined || parentFigureNumbers.has(figureNumber)) {
+        throw new FigureAcceptanceRecordError(
+          'chain-mismatch',
+          `记录 ${record.recordDigest} 缺少 parentRecordDigest，且不是新增图号`,
+        )
+      }
+      continue
+    }
+    const previousFigure = previousFigures.get(record.parentRecordDigest)
     if (previousFigure === undefined || previousFigure !== figureNumber) {
       throw new FigureAcceptanceRecordError(
         'chain-mismatch',
         `记录 ${record.recordDigest} 的 parentRecordDigest ${record.parentRecordDigest} 未指向上一版的同一图号`,
+      )
+    }
+  }
+  for (const [figureNumber, parentDigest] of parentFigureNumbers) {
+    const childEntry = child.case.figures.find(entry => entry.figureNumber === figureNumber)
+    if (childEntry === undefined) {
+      throw new FigureAcceptanceRecordError(
+        'chain-mismatch',
+        `子文件缺少上一版已有图 ${String(figureNumber)} 的记录`,
+      )
+    }
+    if (childEntry.recordDigest === parentDigest) continue
+    const updated = child.figures.find(record => record.recordDigest === childEntry.recordDigest)
+    if (updated === undefined || updated.parentRecordDigest !== parentDigest) {
+      throw new FigureAcceptanceRecordError(
+        'chain-mismatch',
+        `图 ${String(figureNumber)} 的新记录未指向上一版记录 ${parentDigest}`,
       )
     }
   }

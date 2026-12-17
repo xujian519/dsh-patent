@@ -463,6 +463,54 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(sections.thin_stroke_width_mm).toBe(0.25)
   })
 
+  it('compiles section assembly relations and projects them back', () => {
+    const { result, projected } = roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [
+          { label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' },
+          { label: '2', outline: [[11, 0], [20, 0], [20, 10], [11, 10]], hatch: 'none' },
+        ],
+        relations: [
+          { from: '1', to: '2', kind: 'supports' },
+          { from: '2', to: '1', kind: 'connects', label: '贴合' },
+        ],
+      },
+    })
+    expect(result.relations.map(relation => [
+      relation.source,
+      relation.target,
+      relation.kind,
+      relation.direction,
+      relation.label,
+    ])).toEqual([
+      ['section_part_fig-2_0', 'section_part_fig-2_1', 'supports', 'directed', undefined],
+      ['section_part_fig-2_1', 'section_part_fig-2_0', 'connects', 'undirected', '贴合'],
+    ])
+    const sections = sectionsOf(projected)
+    expect(sections.relations).toEqual([
+      { from: '1', to: '2', kind: 'supports' },
+      { from: '2', to: '1', kind: 'connects', label: '贴合' },
+    ])
+  })
+
+  it('rejects section relations with unknown endpoints or unsupported kinds', () => {
+    expect(() => roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [{ label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' }],
+        relations: [{ from: '1', to: '9', kind: 'connects' }],
+      },
+    })).toThrow(/不存在的零件标签/)
+    expect(() => roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [{ label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' }],
+        relations: [{ from: '1', to: '1', kind: 'electrical' }],
+      },
+    })).toThrow(/relations\.kind/)
+  })
+
   it('compiles structure model references, view requirements and callouts', () => {
     const { result, projected } = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, STRUCTURE_INPUT)
 

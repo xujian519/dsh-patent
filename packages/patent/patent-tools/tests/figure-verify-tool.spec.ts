@@ -726,6 +726,73 @@ describe('verify_patent_figure acceptance_out', () => {
     }
   })
 
+  it('merges parent_acceptance_ref into a case-level file with multiple figures', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-merge-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta: firstMeta } = await seed(caseDir, root, svgText)
+      const firstResult = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-merge-first'),
+        name: 'verify_patent_figure',
+        arguments: { svg_path: 'fig1.svg', artifact_ref: firstMeta.ref, case_id: caseDir },
+      })
+      const firstRef = (firstResult as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+
+      writeFileSync(join(root, 'fig2.svg'), svgText)
+      const deps = {
+        caseId: caseDir as CaseId,
+        typeRef: { id: 'mechanical.section' as const, version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+        styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+        engine: { renderer: 'svg-emitter' as const, version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+        configDigest: 'e'.repeat(64),
+        ruleVersion: '1',
+      }
+      const secondArtifact = buildLegacyDrawingArtifact({
+        ...deps,
+        figureId: 'fig-2' as FigureId,
+        figureNumber: 2,
+        inputContent: { ref: 'artifact://figure-input/2', sha256: sha256Hex(svgText), mediaType: 'application/json' },
+        figureSourceDigest: sha256Hex(svgText),
+        checkedSvgSha256: sha256Hex(svgText),
+        deliveredSvgSha256: sha256Hex(svgText),
+      })
+      const secondMeta = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: serializeLegacyArtifact(secondArtifact).text,
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'figure-run-2',
+      })
+      const secondResult = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-merge-second'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig2.svg',
+          acceptance_out: 'merged.json',
+          parent_acceptance_ref: firstRef,
+          artifact_ref: secondMeta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(secondResult.isError).toBe(false)
+      const mergedRef = (secondResult as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      expect(mergedRef).not.toBe(firstRef)
+      const merged = parseFigureAcceptanceJson((await getArtifact(caseDir, mergedRef)).text)
+      const first = parseFigureAcceptanceJson((await getArtifact(caseDir, firstRef)).text)
+      expect(merged.figures.map(record => record.artifactRef)).toEqual([firstMeta.ref, secondMeta.ref])
+      expect(merged.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2])
+      expect(merged.parentRecordDigest).toBe(first.recordDigest)
+      expect(merged.figures[0]!.parentRecordDigest).toBeUndefined()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('把交付复核的阻断结论写进验收记录', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-delivery-'))
     const caseDir = join(root, 'case')

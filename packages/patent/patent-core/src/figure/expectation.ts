@@ -54,6 +54,8 @@ export type FigureExpectationManifest = {
   readonly extractionStatus: 'complete' | 'partial' | 'unavailable'
   readonly components: readonly FigureExpectationComponent[]
   readonly relations: readonly FigureExpectationRelation[]
+  /** 关系清单的可用性：`available` 可核对；`not_assessed` 无可核对来源（如剖视图未给 `sections.relations`）；`not_applicable` 本图型无关系来源。 */
+  readonly relationsStatus: 'available' | 'not_assessed' | 'not_applicable'
   /** 图注文字；取图节点上的 `caption` 注解，按注解顺序。 */
   readonly captions: readonly string[]
   readonly assessmentIssues: readonly FigureAssessmentIssue[]

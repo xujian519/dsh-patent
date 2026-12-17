@@ -4287,7 +4287,8 @@ export interface Config {
    */
   filingPreflightGate: FilingPreflightGate
   /**
-   * 摘要附图纸面字号的 shadow 阈值（毫米）：Q3a 只记录相对阈值的结果，不拒绝成文。
+   * 摘要附图纸面字号下限（毫米）：formal 档在写出成品前拒绝低于下限或未量测的
+   * 摘要附图（含位图、无生成元数据的路径图与缺失度量）；review 档只写入提示。
    * 默认 1.0 毫米，仅作部署内控口径，不是法条结论。
    */
   figureAbstractMinFontSizeMm: number

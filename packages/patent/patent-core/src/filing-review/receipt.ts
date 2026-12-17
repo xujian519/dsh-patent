@@ -109,7 +109,11 @@ function fail(code: FilingReviewReceiptErrorCode, message: string): never {
   throw new FilingReviewReceiptError(code, message)
 }
 
-/** 从共享执行态构建审核 receipt。 */
+/**
+ * 从共享执行态构建审核 receipt。
+ * @param input - 案件、草案摘要、投影版本、完成标记、降级阶段与审核状态。
+ * @returns 按审核门与修订账本计算出的不可变 receipt。
+ */
 export function buildFilingReviewReceipt(input: FilingReviewReceiptBuildInput): FilingReviewReceipt {
   const degradedSteps = [...new Set(input.degradedSteps)]
   const verdicts = evaluateFilingReviewGates(input.state, degradedSteps)

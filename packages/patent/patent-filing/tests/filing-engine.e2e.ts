@@ -372,6 +372,9 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       expect(metrics[0]?.placedHeightMm).toBeCloseTo(60, 2)
       expect(metrics[0]?.paperFontSizeMm).toBeUndefined()
       expect(metrics[0]?.paperCharHeightMm).toBeUndefined()
+      expect(built.warnings).toContain(
+        `摘要附图字号（review 待确认稿）：摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 ${tall}），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm`,
+      )
       expect(metrics[1]).toMatchObject({
         section: 'figures',
         figureIndex: 0,

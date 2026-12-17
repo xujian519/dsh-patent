@@ -156,13 +156,16 @@ describe('build_patent_filing tool', () => {
     })
     expect(tool.name).toBe('build_patent_filing')
     expect(tool.description).toContain('申请文件')
-    const parameters = tool.parameters as { properties?: Record<string, unknown> }
+    expect(tool.description).toContain('filing_figure_font_rejected')
+    expect(tool.description).toContain('可执行修改建议')
+    const parameters = tool.parameters as { properties?: Record<string, { description?: string }> }
     expect(parameters.properties).toBeDefined()
     expect(parameters.properties).toHaveProperty('draft')
     expect(parameters.properties).toHaveProperty('outputName')
     expect(parameters.properties).toHaveProperty('caseId')
     expect(parameters.properties).toHaveProperty('outputDir')
     expect(parameters.properties).toHaveProperty('captionInImage')
+    expect(parameters.properties?.['deliveryProfile']?.description).toContain('摘要附图纸面字号下限')
     expect(typeof tool.output.render).toBe('function')
     expect(typeof tool.execute).toBe('function')
   })

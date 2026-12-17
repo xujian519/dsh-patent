@@ -72,7 +72,7 @@ import { requirePython } from './python.ts'
 import { svgHasCaptionEvidence } from './svg-caption.ts'
 import { validateContent } from './content.ts'
 import { filingTextsFromDraft } from './fromDraft.ts'
-import { parseFigureMetrics } from './figure-metrics.ts'
+import { evaluateAbstractFigureFont, parseFigureMetrics } from './figure-metrics.ts'
 import {
   isBibliographicPlaceholder,
   resolveContentHygienePolicy,
@@ -144,7 +144,7 @@ export interface BuildEngineOptions extends EngineInvocation {
   figureEvidenceGate?: FigureEvidenceGate
   /** 成文预检档位；缺省 `warning`（记录阻断项并继续成文）。 */
   filingPreflightGate?: FilingPreflightGate
-  /** 摘要附图纸面字号部署阈值（毫米）；缺省 1.0。 */
+  /** 摘要附图纸面字号下限（毫米）；缺省 1.0。formal 档拒绝低于下限或未量测，review 档只写入 warnings。 */
   figureAbstractMinFontSizeMm?: number
   /** 已解析的内容卫生策略；缺省读随包默认清单。 */
   contentHygienePolicy?: ResolvedContentHygienePolicy
@@ -964,6 +964,17 @@ export async function buildFiling(
       '--delivery-profile', profile,
       ...(draftDigest === undefined ? [] : ['--draft-digest', draftDigest]),
     ], cwd, signal), 'build 报告')
+    const figureMetrics = report.figure_metrics === undefined ? undefined : parseFigureMetrics(report.figure_metrics)
+    const fontThreshold = options.figureAbstractMinFontSizeMm ?? DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM
+    const fontEvaluation = evaluateAbstractFigureFont(figureMetrics, content.figures.length > 0, fontThreshold)
+    if (profile === 'formal' && (fontEvaluation.status === 'below-minimum' || fontEvaluation.status === 'not-measured')) {
+      throw new PatentFilingError(fontEvaluation.message, 'filing_figure_font_rejected')
+    }
+    const fontWarnings: string[] = []
+    if (profile === 'review' && figureMetrics !== undefined
+      && (fontEvaluation.status === 'below-minimum' || fontEvaluation.status === 'not-measured')) {
+      fontWarnings.push(`摘要附图字号（review 待确认稿）：${fontEvaluation.message}`)
+    }
     const stagedDelivery = await readBackDelivery(stagedDocx, prepared.figures)
     // 验证实际暂存产物；全部通过后才把暂存文件改名为目标文件。
     let verification: FilingVerifyResult
@@ -1141,8 +1152,8 @@ export async function buildFiling(
       upstreamNumberingSeen: num(report, 'upstream_numbering_seen', 'build 报告'),
       templateStyle: parseTemplateStyle(report.template_style ?? null),
       templateFingerprint: verification.templateFingerprint,
-      warnings: [...prepared.warnings, ...evidence.warnings, ...preflightWarnings, ...hygieneWarnings],
-      ...(report.figure_metrics === undefined ? {} : { figureMetrics: parseFigureMetrics(report.figure_metrics) }),
+      warnings: [...prepared.warnings, ...evidence.warnings, ...preflightWarnings, ...fontWarnings, ...hygieneWarnings],
+      ...(figureMetrics === undefined ? {} : { figureMetrics }),
       ...(preflight === undefined ? {} : { filingPreflight: preflight }),
       ...(filingReview === undefined ? {} : { filingReview }),
       ...(evidence.summary === undefined ? {} : { figureEvidence: evidence.summary }),

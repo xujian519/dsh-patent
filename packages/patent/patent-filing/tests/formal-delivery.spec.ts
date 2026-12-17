@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,12 +13,17 @@ import {
   filingDraftProjectionFromDraft,
   type ApprovalVerificationRequest,
   type ApprovalVerificationResult,
+  type CaseId,
   type FilingPreflightAuditRequest,
   type FilingPreflightReport,
   type FilingReviewReceipt,
   type FilingReviewReport,
   type FilingReviewVerificationRequest,
+  type FigureAcceptanceRecord,
   type FigureCapabilityProviders,
+  type FigureCheckReport,
+  type FigureChecks,
+  type LegacyDrawingArtifact,
   type SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import {
@@ -37,6 +43,8 @@ import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 const SIGNAL = new AbortController().signal
 const REVIEW_REF = `filing_review@${'a'.repeat(64)}`
 const SIGN_REF = `figure_review@${'b'.repeat(64)}`
+const ACCEPTANCE_REF = `figure_acceptance@${'c'.repeat(64)}`
+const FIGURE_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><text font-size="4.5">1</text></svg>'
 
 function passingState(): Record<string, unknown> {
   return {
@@ -107,8 +115,8 @@ const DRAFT: SpecDraft = {
   },
 }
 
-function digestOf(draft: SpecDraft = DRAFT): string {
-  const projection = filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), { figureEvidenceRefs: [] })
+function digestOf(draft: SpecDraft = DRAFT, figureEvidenceRefs: readonly string[] = []): string {
+  const projection = filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), { figureEvidenceRefs })
   return filingDraftProjectionDigest(projection)
 }
 
@@ -135,6 +143,12 @@ type ProviderOptions = {
   readonly approvalResult?: (result: ApprovalVerificationResult) => ApprovalVerificationResult
   readonly preflightDigest?: string
   readonly preflightBlockingPassed?: boolean
+  readonly figureEvidence?: {
+    readonly caseId: CaseId
+    readonly svgSha256: string
+  }
+  readonly figureMetrics?: readonly Record<string, unknown>[]
+  readonly figures?: number
 }
 
 const CLEAN_PREFLIGHT: FilingPreflightReport = {
@@ -162,14 +176,35 @@ function buildSpawner(options: ProviderOptions) {
       sizes_pt: [12],
       line_spacings: [1.5],
     },
+    ...(options.figureMetrics === undefined ? {} : { figure_metrics: options.figureMetrics }),
   })
   return fakeSubprocess((spec) => {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
+    if (script.endsWith('render_figures.py')) {
+      const outDir = argv[argv.indexOf('--out-dir') + 1]
+      if (outDir !== undefined) {
+        mkdirSync(outDir, { recursive: true })
+        const rendered = join(outDir, 'rendered.png')
+        writeFileSync(rendered, 'rendered')
+        return stdoutHandle(JSON.stringify({ status: 'ok', figures: [rendered] }))
+      }
+      return stdoutHandle(JSON.stringify({ status: 'ok', figures: ['/tmp/rendered.png'] }))
+    }
     if (script.endsWith('build.py')) {
       options.onBuild?.()
       const out = argv[argv.indexOf('--out') + 1]
-      if (out !== undefined) writeFileSync(out, zipSync({ '[Content_Types].xml': strToU8('<Types/>') }))
+      if (out !== undefined) {
+        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+        const contentPath = argv[argv.indexOf('--content') + 1]
+        if (contentPath !== undefined) {
+          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures?: string[] }
+          for (const [index, figure] of (content.figures ?? []).entries()) {
+            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+          }
+        }
+        writeFileSync(out, zipSync(entries))
+      }
       return stdoutHandle(buildReport)
     }
     if (script.endsWith('verify.py')) {
@@ -185,7 +220,7 @@ function buildSpawner(options: ProviderOptions) {
           claims: 1,
           numbering: '无',
           tables: 0,
-          figures: 0,
+          figures: options.figures ?? 0,
           layout: { abstract: { paragraphs: 1, figures: 0 } },
           template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
           ...(options.omitHygiene === true
@@ -208,6 +243,80 @@ function buildSpawner(options: ProviderOptions) {
   }).spawner
 }
 
+function evidenceFixture(
+  caseId: CaseId,
+  svgSha256: string,
+): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries'> {
+  const report: FigureCheckReport = { status: 'passed', findings: [], assessmentIssues: [], summary: 'passed' }
+  const checks: FigureChecks = {
+    renderCheck: report,
+    annotationCheck: report,
+    analysisComparison: report,
+    reproducibilityCheck: report,
+    evidenceCheck: { ...report, objects: [] },
+    deliveryReview: report,
+  }
+  const artifactDigest = '3'.repeat(64)
+  const artifactRef = `drawing_artifact@${'7'.repeat(64)}`
+  const artifact: LegacyDrawingArtifact = {
+    version: 1,
+    caseId,
+    figureId: 'fig-1' as never,
+    figureNumber: 1,
+    inputContent: { ref: 'input.json', sha256: 'c'.repeat(64), mediaType: 'application/json' },
+    supportingEvidence: [],
+    typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'd'.repeat(64) },
+    styleRef: { id: 'cnipa', version: 1, digest: 'e'.repeat(64), chain: [], overrides: [] },
+    engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+    digests: {
+      legacySemanticDigest: 'f'.repeat(64),
+      figureSourceDigest: '0'.repeat(64),
+      configDigest: '1'.repeat(64),
+      environmentDigest: '2'.repeat(64),
+      artifactDigest,
+      ruleVersion: '1',
+    },
+    chain: { checkedSvgSha256: svgSha256, deliveredSvgSha256: svgSha256 },
+  }
+  const record: FigureAcceptanceRecord = {
+    version: 2,
+    scope: 'figure',
+    recordDigest: '6'.repeat(64),
+    generatedBy: { tool: 'fixture', version: '1' },
+    artifactRef,
+    artifactDigest,
+    checks,
+    evidenceGrade: 'basic',
+    manualReview: { status: 'approved', approvalReceiptRef: SIGN_REF },
+  }
+  return {
+    artifacts: {
+      read: async request => ({
+        acceptanceRef: request.acceptanceRef,
+        acceptance: {} as never,
+        record,
+        artifactRef,
+        artifact,
+      }),
+    },
+    verification: {
+      verify: async () => ({ checks, consistent: true, issues: [] }),
+    },
+    deliveries: {
+      record: async () => ({
+        artifactRef: `drawing_artifact@${'9'.repeat(64)}`,
+        artifactDigest,
+        manifestSha256: '8'.repeat(64),
+      }),
+      preview: () => ({
+        artifactRef: `drawing_artifact@${'9'.repeat(64)}`,
+        artifactDigest,
+        manifestSha256: '8'.repeat(64),
+      }),
+    },
+  }
+}
+
 function providerOptions(options: ProviderOptions = {}) {
   const reviewRequests: FilingReviewVerificationRequest[] = []
   const approvalRequests: ApprovalVerificationRequest[] = []
@@ -220,10 +329,14 @@ function providerOptions(options: ProviderOptions = {}) {
       return options.approvalResult?.(result) ?? result
     },
   }
+  const evidence = options.figureEvidence === undefined
+    ? undefined
+    : evidenceFixture(options.figureEvidence.caseId, options.figureEvidence.svgSha256)
   const providers: FigureCapabilityProviders = {
-    verification: { verify: () => Promise.reject(new Error('unused')) },
-    artifacts: { read: () => Promise.reject(new Error('unused')) },
+    verification: evidence?.verification ?? { verify: () => Promise.reject(new Error('unused')) },
+    artifacts: evidence?.artifacts ?? { read: () => Promise.reject(new Error('unused')) },
     approvals,
+    ...(evidence === undefined ? {} : { deliveries: evidence.deliveries }),
     ...(options.missingPreflight === true
       ? {}
       : {
@@ -309,6 +422,49 @@ function formalInput(overrides: Record<string, unknown> = {}): Parameters<typeof
   }
 }
 
+function figureDraft(figurePath: string): SpecDraft {
+  return {
+    ...DRAFT,
+    figureFiles: [figurePath],
+    sections: {
+      ...DRAFT.sections,
+      drawingDescriptions: [{ kind: 'list', items: ['整体结构示意图'] }],
+    },
+  }
+}
+
+function abstractMetric(figurePath: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    section: 'abstract_figure',
+    figure_index: 0,
+    figure_number: 1,
+    width_basis: 'section-box',
+    box_mm: [40, 60],
+    placed_width_mm: 40,
+    placed_height_mm: 56.57,
+    placed_scale: 0.190476,
+    scale_source: 'svg-viewport',
+    source: {
+      kind: 'svg',
+      path: figurePath,
+      width_mm: 210,
+      height_mm: 297,
+      pixel_width: 1260,
+      pixel_height: 1782,
+      dpi_x: 72,
+      dpi_y: 72,
+      text_count: 5,
+      has_generation_metadata: false,
+    },
+    paper_font_size_mm: 0.8571,
+    font_size_source: 'svg-text',
+    paper_char_height_mm: null,
+    char_height_source: 'not-measured',
+    shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'below-minimum' },
+    ...overrides,
+  }
+}
+
 async function expectCode(run: Promise<unknown>, code: string): Promise<Error> {
   let failure: unknown
   try {
@@ -322,6 +478,116 @@ async function expectCode(run: Promise<unknown>, code: string): Promise<Error> {
 }
 
 describe('formal filing delivery', () => {
+  it.each([
+    [
+      'below-minimum',
+      (path: string) => abstractMetric(path),
+      ['0.8571 mm', '低于下限 1 mm', '度量来源 svg-text', '源 SVG /in/fig1.svg', '请增大摘要附图中文字号'],
+    ],
+    [
+      'not-measured',
+      (path: string) => abstractMetric(path, {
+        source: {
+          kind: 'svg',
+          path,
+          width_mm: 210,
+          height_mm: 297,
+          text_count: 0,
+          has_generation_metadata: false,
+        },
+        paper_font_size_mm: null,
+        font_size_source: 'not-measured',
+        shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'not-measured' },
+      }),
+      ['未量测', 'fontSizeSource=not-measured', 'textCount=0', '下限 1 mm', '请改用带可量测 <text> 字号的 SVG'],
+    ],
+  ] as const)('rejects formal when the abstract figure font is %s before publishing', async (_label, metricFor, snippets) => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha },
+      figureMetrics: [metricFor('/in/fig1.svg')],
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      const digest = digestOf(draft, [ACCEPTANCE_REF])
+      const failure = await expectCode(
+        buildFiling(
+          formalInput({
+            content: contentFromDraft(draft),
+            draft,
+            outputDir: value.work,
+            acceptanceRef: ACCEPTANCE_REF,
+          }),
+          value.engineOptions,
+          value.work,
+          SIGNAL,
+        ),
+        'filing_figure_font_rejected',
+      )
+      for (const snippet of snippets) expect(failure.message).toContain(snippet)
+      expect(existsSync(join(value.work, `申请文件.formal-${digest.slice(7)}.docx`))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('builds a formal filing with figures when the abstract font meets the threshold', async () => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha },
+      figureMetrics: [abstractMetric('/in/fig1.svg', {
+        paper_font_size_mm: 1.3333,
+        shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' },
+      })],
+      figures: 1,
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      const digest = digestOf(draft, [ACCEPTANCE_REF])
+      const result = await buildFiling(
+        formalInput({
+          content: contentFromDraft(draft),
+          draft,
+          outputDir: value.work,
+          acceptanceRef: ACCEPTANCE_REF,
+          captionInImage: [true],
+        }),
+        value.engineOptions,
+        value.work,
+        SIGNAL,
+      )
+      expect(result.docxPath).toBe(join(value.work, `申请文件.formal-${digest.slice(7)}.docx`))
+      expect(result.deliveryProfile).toBe('formal')
+      expect(result.figureMetrics).toMatchObject([{
+        section: 'abstract_figure',
+        paperFontSizeMm: 1.3333,
+        fontSizeSource: 'svg-text',
+      }])
+      expect(result.warnings.some(warning => warning.includes('摘要附图字号'))).toBe(false)
+      const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
+      expect(manifest).toMatchObject({
+        version: 3,
+        deliveryProfile: 'formal',
+        draftDigest: digest,
+        figures: [{
+          figureNumber: 1,
+          acceptanceRef: ACCEPTANCE_REF,
+          artifactRef: `drawing_artifact@${'7'.repeat(64)}`,
+          sourceFigureKind: 'svg',
+          evidenceGrade: 'basic',
+        }],
+        verification: { passed: true, errors: [] },
+      })
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('builds a formal filing with verified review, signoff, digest filename and v3 manifest', async () => {
     const value = setup()
     try {

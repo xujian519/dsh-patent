@@ -94,7 +94,7 @@
 
 成文在同目录临时目录暂存 DOCX，重新打开实际文件，把每一项 `word/media` 与准备入文的位图比对，验证 PDF 与内容卫生，全部通过后才原子替换目标文件，并把 v3 `<文件名>.figure-delivery.json` 作为唯一提交点最后写出。交付 PDF 必须是派生主干同目录的 `.pdf`（含 review 标记或 formal 草案摘要）；成文拒绝其他路径，因为核验只读该位置。`verify_patent_filing` 接受 `acceptance_ref`、`case_id`、可选 `figure_number` 与 `figure_delivery_ref`，重读 artifact 与检查，再把交付记录、整份 DOCX 摘要和每一项内嵌媒体与盘上文件对照。`error` 门禁要求给出 `figure_delivery_ref`，并拒绝当前 DOCX、交付记录与 PDF 组合无法重算的引用，因此整体替换无法通过；`figureDelivery` 报告 `verified`、`mismatch` 或 `not_assessed`。
 
-PDIR 通路是唯一正式生成通路。原 `Config.figurePlanning` 开关与 `enforceFigureEvidence` 辅助模块已删除；预览渲染保持原有行为，正式生成始终要求逐对象证据与语义回执；成文证据还允许 legacy v1 制品走受控的 `basic` 路径。
+PDIR 通路是唯一正式生成通路。原 `Config.figurePlanning` 开关与 `enforceFigureEvidence` 辅助模块已删除；预览渲染保持原有行为，正式生成始终要求逐对象证据与语义回执；成文证据还允许 legacy v1 制品走受控的 `basic` 路径。带附图时，formal 成文还会按落版度量与 `Config.figureAbstractMinFontSizeMm` 评估摘要附图纸面字号；低于下限或未量测的摘要附图以 `filing_figure_font_rejected` 拒绝并写明实际值、阈值与度量来源，review 成文把同一发现报告为提示。
 
 ## PDIR 影子阶段
 

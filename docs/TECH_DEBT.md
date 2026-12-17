@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 244 |
 | `structure.large-files` | 127 |
 | `structure.patent-large-files` | 21 |
-| `lint.v8-ignore` | 1536 |
-| `lint.patent-v8-ignore` | 484 |
+| `lint.v8-ignore` | 1533 |
+| `lint.patent-v8-ignore` | 481 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 261 |
 | `packages.patent-directories` | 16 |
@@ -421,7 +421,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 - **2026-12-17 上游 v0.3.0-rc.3 同步计入结构债**:上游在 `packages/computer-use/cua/src/application-access.ts` 新增首用提示 `confirmFirstUse`，`select` 内部回调增至 151 行后越过阈值；`structure.long-functions` 242 → **243**，其余计数不变。
 - **2026-12-17 附图 R-1–R-4 合并计入结构债**:`patent-tools/src/tool/verify-patent-figure.ts` 增至 **880**（新增 `parent_acceptance_ref` 多图验收合并与权项绑定案级检查），新增接受行；`structure.long-functions` 242 → **244**、`render-check-findings.ts` 1370 → **1371**、`dot-builder.ts` 877 → **881**、`pdir/electrical-mechanical.ts` 1030 → **1219**、`patent-filing/src/filing/engine.ts` 1482 → **1581**（案级检查门禁与交付合并），均按上表接受；`lint.v8-ignore`/`lint.patent-v8-ignore` 1524/472 → **1530/478**（R-1–R-4 新增分支）
-- **2026-12-17 附图 R-1–R-4 覆盖率补齐**:为 R-1–R-4 的 17 个专利源文件补定向测试；`case-checks.ts`、`figure-comparison.ts` 与 `pdir/compile.ts` 新增 6 条带理由的 `v8 ignore`（不可达的防御回退），`lint.v8-ignore`/`lint.patent-v8-ignore` 1530/478 → **1536/484**；`engine.ts` 的案级检查问题收集改写后为 1579 行（未越上表上限），其余结构计数不变。
+- **2026-12-17 附图 R-1–R-4 覆盖率补齐**:为 R-1–R-4 的 17 个专利源文件补定向测试；`case-checks.ts`、`figure-comparison.ts` 与 `pdir/compile.ts` 新增 6 条带理由的 `v8 ignore`（不可达的防御回退），并把 `verify-patent-figure.ts` 三处相同的制品读取失败映射收进共享辅助函数、删除 3 条重复豁免，净增 3 条：`lint.v8-ignore`/`lint.patent-v8-ignore` 1530/478 → **1533/481**；`engine.ts` 改写后为 1579 行、`verify-patent-figure.ts` 为 875 行，均未越上表上限，其余结构计数不变。
 
 - **2026-12-16 Q3a 落版度量计入结构债**:`patent-filing` 新增节级摘要附图 40×60 mm 版心与逐图落版度量（`filing/figure-metrics.ts` 承载 JSON 解析，152 行未越阈值）；`engine.ts` 透传源图路径与 shadow 阈值后 921 → **930**，按上表接受；`render-check-findings.ts` 与 `wiring.ts` 保持原上限；其余计数不变。
 - **2026-12-16 Q4 成文预检计入结构债**:`patent-filing` 在 `buildFiling` 内解析同案 artifact 输入并执行正式提交预检（review 写提示、strict 写出前拒绝），`engine.ts` 935 → **1021**，按上表接受；`patent-core/src/index.ts` 920 → **932**（`FilingPreflightProvider` 类型与 `draftTextsDigest`/`draftTextsChars` 再导出），按上表接受；预检提供方新增 1 条带理由的 `v8 ignore`（核心解析器只抛 Error 等不可达分支），`lint.v8-ignore` 1511 → **1512**、`lint.patent-v8-ignore` 459 → **460**；`validate_specification` 的 schema 抽为模块常量后 `structure.long-functions` 保持 **242**。

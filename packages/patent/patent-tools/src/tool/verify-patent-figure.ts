@@ -551,6 +551,22 @@ type WriteAcceptanceInput = {
 }
 
 /**
+ * 把案卷制品读取失败映射为工具错误。
+ * @param error - `getArtifact` 的拒绝值。
+ * @param ref - 读取失败的 artifact 引用。
+ * @param message - 由 `ArtifactError` 生成的消息。
+ */
+function throwArtifactReadFailure(error: unknown, ref: string, message: (failure: ArtifactError) => string): never {
+  /* v8 ignore next -- getArtifact 只抛 ArtifactError；其余异常是运行时缺陷。 */
+  if (!(error instanceof ArtifactError)) throw error
+  throw new PatentToolError(
+    error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input',
+    message(error),
+    { tool: 'verify_patent_figure', artifact: ref },
+  )
+}
+
+/**
  * 读取并校验 v1/v2 artifact，然后写出由同一组判据重算的验收文件。
  * @param input - 案件、artifact 引用、SVG 与复核结果。
  * @returns 验收文件回执。
@@ -564,17 +580,8 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   try {
     text = (await store.getArtifact(caseDir, input.artifactRef)).text
   } catch (error) {
-    /* v8 ignore next 6 -- getArtifact 只抛 ArtifactError；else 分支是运行时缺陷。 */
-    if (error instanceof ArtifactError) {
-      const code = error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input'
-      throw new PatentToolError(
-        code,
-        `验收写盘读取 artifact ${input.artifactRef} 失败：${error.message}`,
-        { tool: 'verify_patent_figure', artifact: input.artifactRef },
-      )
-    }
-    /* v8 ignore next -- getArtifact 只抛 ArtifactError；其余异常是运行时缺陷。 */
-    throw error
+    throwArtifactReadFailure(error, input.artifactRef, failure =>
+      `验收写盘读取 artifact ${input.artifactRef} 失败：${failure.message}`)
   }
   const artifact = parseAcceptanceArtifact(text, input.artifactRef)
   if (artifactRef(artifact) !== input.artifactRef) {
@@ -736,13 +743,8 @@ async function readCaseArtifactsForChecks(input: {
     try {
       text = (await input.store.getArtifact(input.caseDir, ref)).text
     } catch (error) {
-      /* v8 ignore next 2 -- getArtifact 只抛 ArtifactError；其余异常是运行时缺陷。 */
-      if (!(error instanceof ArtifactError)) throw error
-      throw new PatentToolError(
-        error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input',
-        `案级检查读取图 ${String(figureNumber)} 的 artifact ${ref} 失败：${error.message}`,
-        { tool: 'verify_patent_figure', artifact: ref },
-      )
+      throwArtifactReadFailure(error, ref, failure =>
+        `案级检查读取图 ${String(figureNumber)} 的 artifact ${ref} 失败：${failure.message}`)
     }
     const parsed = parseAcceptanceArtifact(text, ref)
     /* v8 ignore next 5 -- parseAcceptanceArtifact 校验摘要；分支是运行时缺陷或存储损坏。 */
@@ -775,13 +777,8 @@ async function readParentAcceptance(
   try {
     text = (await store.getArtifact(caseDir, ref)).text
   } catch (error) {
-    /* v8 ignore next -- getArtifact 只抛 ArtifactError；其余异常是运行时缺陷。 */
-    if (!(error instanceof ArtifactError)) throw error
-    throw new PatentToolError(
-      error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input',
-      `验收写盘读取上一版验收文件 ${ref} 失败：${error.message}`,
-      { tool: 'verify_patent_figure', artifact: ref },
-    )
+    throwArtifactReadFailure(error, ref, failure =>
+      `验收写盘读取上一版验收文件 ${ref} 失败：${failure.message}`)
   }
   try {
     return parseFigureAcceptanceJson(text)

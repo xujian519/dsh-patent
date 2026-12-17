@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
 import type { PatentModelPort, PatentModelRequest } from '@deepseek-ai/dsh-patent-core'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { FigureAnalysisResult } from '../src/tool/analyze-patent-figure.ts'
@@ -193,6 +194,7 @@ describe('analyze_patent_figure vision path', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fig-gate-'))
     try {
       await writeFile(join(dir, 'fig1.png'), 'fake-image!')
+      await writeFile(join(dir, MATTER_LOG_FILENAME), '# log\n')
       const seen: PatentModelRequest[] = []
       const saved: unknown[] = []
       const upserts: unknown[] = []
@@ -240,6 +242,7 @@ describe('analyze_patent_figure vision path', () => {
       expect(upserts).toHaveLength(1)
       const entry = upserts[0] as FigureIndexEntry
       expect(entry.imagePath).toBe('fig1.png')
+      expect(entry.caseDir).toBe(dir)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -490,7 +493,7 @@ describe('analyze_patent_figure two-step mode', () => {
           { ref_number: '1', name: '壳体', kind: 'mechanical', description: '外壳' },
           { ref_number: '2', name: '盖板', kind: 'mechanical', description: '顶盖' },
         ],
-        connections: [{ source: '1', target: '2', kind: 'mechanical', description: '螺栓连接' }],
+        connections: [{ source: '1', target: '2', kind: 'mechanical', description: '螺栓连接', direction: 'undirected' }],
         warnings: [],
       })
       const seen: PatentModelRequest[] = []
@@ -499,7 +502,7 @@ describe('analyze_patent_figure two-step mode', () => {
       expect(seen).toHaveLength(2)
       expect(seen[1]?.messages[0]?.content).toContain('螺栓连接')
       expect(result.connections).toHaveLength(1)
-      expect(result.connections[0]).toMatchObject({ source: '1', target: '2', kind: 'connects', description: '螺栓连接' })
+      expect(result.connections[0]).toMatchObject({ source: '1', target: '2', kind: 'connects', direction: 'undirected', description: '螺栓连接' })
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

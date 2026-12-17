@@ -770,4 +770,102 @@ describe('figure acceptance file', () => {
     expect(withNone.figures[0]?.checks.compliance).toBeUndefined()
   })
 
+  it('rejects a version 1 parent and a parent pointing at a missing record', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    expect(() => buildFigureAcceptanceFile({
+      artifact: artifact(),
+      renderReport: cleanReport,
+      generatedBy,
+      parent: v1Acceptance(),
+    })).toThrow(/版本 1/)
+
+    const parent = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
+    const brokenBase = {
+      ...parent,
+      case: {
+        ...parent.case,
+        figures: parent.case.figures.map(entry => ({ ...entry, recordDigest: hex('9') })),
+      },
+    }
+    const broken = { ...brokenBase, recordDigest: recordDigest(brokenBase) }
+    expect(() => buildFigureAcceptanceFile({
+      artifact: appendArtifactChain(artifact(), { docxSha256: hex('9') }),
+      renderReport: cleanReport,
+      generatedBy,
+      parent: broken,
+    })).toThrow(/缺少图 1 的记录/)
+  })
+
+  it('rejects appending when the parent case table lacks the figure record', () => {
+    const file = multiFigureAcceptance()
+    const brokenCase = {
+      ...file.case,
+      figures: file.case.figures.map((entry, index) =>
+        index === 0 ? { ...entry, recordDigest: hex('9') } : entry),
+    }
+    const brokenBase = { ...file, case: brokenCase }
+    const broken = { ...brokenBase, recordDigest: recordDigest(brokenBase) }
+    expect(() => appendFigureAcceptanceVersion({
+      parent: broken,
+      artifact: appendArtifactChain(artifact(), { docxSha256: hex('9') }),
+      generatedBy: { tool: 'verify_patent_figure', version: '1' },
+    })).toThrow(/没有图 1 的记录/)
+  })
+
+  it('replaces one figure record while carrying the others and adding a new figure', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const parent = multiFigureAcceptance()
+    const child = buildFigureAcceptanceFile({
+      artifact: appendArtifactChain(artifact(), { docxSha256: hex('9') }),
+      renderReport: cleanReport,
+      generatedBy,
+      parent,
+    })
+    expect(child.figures).toHaveLength(2)
+    expect(child.figures[1]).toBe(parent.figures[1])
+    expect(child.case.figures[0]!.recordDigest).toBe(child.figures[0]!.recordDigest)
+
+    const third = buildLegacyDrawingArtifact(buildInput({
+      figureId: 'fig-3' as FigureId,
+      figureNumber: 3,
+    }))
+    const added = buildFigureAcceptanceFile({
+      artifact: third,
+      renderReport: cleanReport,
+      generatedBy,
+      parent: child,
+    })
+    expect(added.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2, 3])
+  })
+
+  it('sorts carried records whose digests are absent from the case table', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const first = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
+    const extra = (figureNumber: number) => buildLegacyDrawingArtifact(buildInput({
+      figureId: `fig-${String(figureNumber)}` as FigureId,
+      figureNumber,
+      inputContent: {
+        ref: `artifact://figure-input/${String(figureNumber)}`,
+        sha256: hex(String(figureNumber)),
+        mediaType: 'application/json',
+      },
+      deliveredSvgSha256: hex(String(figureNumber)),
+    }))
+    const second = buildFigureAcceptanceFile({ artifact: extra(2), renderReport: cleanReport, generatedBy })
+    const third = buildFigureAcceptanceFile({ artifact: extra(3), renderReport: cleanReport, generatedBy })
+    const orphanBase = {
+      ...first,
+      figures: [first.figures[0]!, second.figures[0]!, third.figures[0]!],
+    }
+    const orphanParent = { ...orphanBase, recordDigest: recordDigest(orphanBase) }
+    const child = buildFigureAcceptanceFile({
+      artifact: extra(4),
+      renderReport: cleanReport,
+      generatedBy,
+      parent: orphanParent,
+    })
+    expect(child.figures).toHaveLength(4)
+    expect(child.case.figures.map(entry => entry.figureNumber)).toEqual([1, 4])
+  })
+
 })

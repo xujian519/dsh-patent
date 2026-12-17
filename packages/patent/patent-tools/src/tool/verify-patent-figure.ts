@@ -775,15 +775,13 @@ async function readParentAcceptance(
   try {
     text = (await store.getArtifact(caseDir, ref)).text
   } catch (error) {
-    /* v8 ignore next 6 -- getArtifact 只抛 ArtifactError；else 分支是运行时缺陷。 */
-    if (error instanceof ArtifactError) {
-      throw new PatentToolError(
-        error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input',
-        `验收写盘读取上一版验收文件 ${ref} 失败：${error.message}`,
-        { tool: 'verify_patent_figure', artifact: ref },
-      )
-    }
-    throw error
+    /* v8 ignore next -- getArtifact 只抛 ArtifactError；其余异常是运行时缺陷。 */
+    if (!(error instanceof ArtifactError)) throw error
+    throw new PatentToolError(
+      error.code === 'missing-artifact' ? 'file_not_found' : 'invalid_tool_input',
+      `验收写盘读取上一版验收文件 ${ref} 失败：${error.message}`,
+      { tool: 'verify_patent_figure', artifact: ref },
+    )
   }
   try {
     return parseFigureAcceptanceJson(text)

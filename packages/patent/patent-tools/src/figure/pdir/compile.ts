@@ -104,6 +104,7 @@ export function requirePdirPlugin(typeId: DrawingTypeId): RegisteredPdirPlugin {
   const resolution = resolveDrawingType(typeId)
   if (!resolution.ok) throw new PdirCompileError('invalid-input', resolution.message)
   const plugin = PLUGINS.get(resolution.type.id)
+  /* v8 ignore next -- every registered drawing type ships a compile plugin; unknown types fail above. */
   if (plugin === undefined) throw new PdirCompileError('invalid-input', `图型没有登记插件：${typeId}`)
   return plugin
 }

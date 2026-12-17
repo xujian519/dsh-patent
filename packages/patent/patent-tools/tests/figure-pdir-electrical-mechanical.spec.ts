@@ -939,6 +939,62 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       .toThrow('件号缺少组件标号')
   })
 
+  it('compiles and projects section relations with explicit direction and rejects duplicate labels', () => {
+    const input = {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [
+          { label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+          { label: '2', outline: [[11, 0], [21, 0], [21, 10], [11, 10]] },
+          { outline: [[22, 0], [32, 0], [32, 10], [22, 10]] },
+        ],
+        relations: [
+          { from: '1', to: '2', kind: 'connects', direction: 'directed', label: '固定' },
+        ],
+      },
+    }
+    const { result, projected } = roundTrip(MECHANICAL_SECTION_PLUGIN, input)
+    expect(result.relations[0]).toMatchObject({ kind: 'connects', direction: 'directed', label: '固定' })
+    expect(sectionsOf(projected).relations).toEqual([
+      { from: '1', to: '2', kind: 'connects', direction: 'directed', label: '固定' },
+    ])
+
+    expectCompileFailure(MECHANICAL_SECTION_PLUGIN, {
+      sections: {
+        parts: [
+          { label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+          { label: '1', outline: [[11, 0], [21, 0], [21, 10], [11, 10]] },
+        ],
+        relations: [{ from: '1', to: '1', kind: 'connects' }],
+      },
+    }, '零件标签重复')
+  })
+
+  it('rejects unsupported section relation kinds and unlabeled endpoints when projecting', () => {
+    const input = {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [
+          { label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+          { label: '2', outline: [[11, 0], [21, 0], [21, 10], [11, 10]] },
+        ],
+        relations: [{ from: '1', to: '2', kind: 'connects' }],
+      },
+    }
+    const { result } = roundTrip(MECHANICAL_SECTION_PLUGIN, input)
+    const document = documentOf(result)
+    const badKind = {
+      ...document,
+      relations: document.relations.map(relation => ({ ...relation, kind: 'data_flow' as const })),
+    }
+    expect(() => MECHANICAL_SECTION_PLUGIN.projectLegacy(result.figure, badKind)).toThrow('关系类型不受支持')
+    const unlabeled = {
+      ...document,
+      components: document.components.map((component, index) => index === 0 ? { ...component, name: '' } : component),
+    }
+    expect(() => MECHANICAL_SECTION_PLUGIN.projectLegacy(result.figure, unlabeled)).toThrow('缺少零件标签')
+  })
+
   it('rejects malformed optional section and structure fields', () => {
     const failures: readonly [ElectricalMechanicalPlugin, JsonValue, string][] = [
       [ELECTRICAL_CIRCUIT_PLUGIN, { circuit: { components: [{ id: 'a', kind: 'lamp', col: 0, row: -1 }], connections: [] } }, 'row 必须是非负整数'],

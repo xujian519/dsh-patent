@@ -103,6 +103,31 @@ describe('compare_patent_figure_analysis', () => {
     expect(valueOf(result).status).toBe('passed')
   })
 
+  it('carries figureNumber and relation fields through comparison', async () => {
+    const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
+    const relations = [
+      { source: '10', target: '20', kind: 'connects', direction: 'undirected' },
+      { source: '10', target: '30', kind: 'connects', direction: 'undirected', figureNumber: 2 },
+    ]
+    const result = await execute(ctx, 'compare_patent_figure_analysis', {
+      expected: {
+        figureType: 'flowchart',
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }, { refNumber: '30', name: '底座' }],
+        relations,
+      },
+      analysis: {
+        figureType: 'flowchart',
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }, { refNumber: '30', name: '底座' }],
+        relations,
+      },
+    }, 'm-relations')
+    const value = valueOf(result)
+    expect(value.status).toBe('passed')
+    expect(JSON.stringify(value)).toContain('relationStatus')
+  })
+
   it('两侧都空时返回未评估，不渲染通过结论', async () => {
     const ctx = await ctxWith(createComparePatentFigureAnalysisTool())
     const result = await execute(ctx, 'compare_patent_figure_analysis', {

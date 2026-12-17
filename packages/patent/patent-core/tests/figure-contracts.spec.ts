@@ -499,4 +499,19 @@ describe('figure acceptance validation', () => {
     expect(() => { assertFigureAcceptanceChain(parent, mismatch) })
       .toThrow(/未指向上一版的同一图号/)
   })
+
+  it('rejects a child case entry whose updated record is missing from the file', () => {
+    const parent = acceptanceFixture()
+    const childBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      case: {
+        ...parent.case,
+        figures: [{ ...parent.case.figures[0]!, recordDigest: '9'.repeat(64) }],
+      },
+    }
+    const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
+    expect(() => { assertFigureAcceptanceChain(parent, child) })
+      .toThrow(/新记录未指向上一版记录/)
+  })
 })

@@ -837,6 +837,21 @@ describe('软件与系统图型 payload', () => {
     expect(recordOf(recordOf(projected).sequence)).not.toHaveProperty('message_spacing_mm')
   })
 
+  it('rejects unsupported block relation kinds and non-default directions when projecting', () => {
+    const { result } = roundTrip(SYSTEM_BLOCK_PLUGIN, BLOCK_INPUT)
+    const document = documentOf(result)
+    const badKind = {
+      ...document,
+      relations: document.relations.map(relation => ({ ...relation, kind: 'contains' as const })),
+    }
+    expect(() => SYSTEM_BLOCK_PLUGIN.projectLegacy(result.figure, badKind)).toThrow('关系类型不受支持')
+    const badDirection = {
+      ...document,
+      relations: document.relations.map(relation => ({ ...relation, direction: 'undirected' as const })),
+    }
+    expect(() => SYSTEM_BLOCK_PLUGIN.projectLegacy(result.figure, badDirection)).toThrow('关系方向与类型默认值不符')
+  })
+
   it('fails loud on invalid legacy input', () => {
     const cases: readonly [SoftwareSystemPlugin, JsonValue, string][] = [
       [SOFTWARE_FLOW_PLUGIN, { steps: [{ id: 'a', label: 'A', next: ['missing'] }] }, '关系终点不存在'],

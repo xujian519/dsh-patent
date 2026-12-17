@@ -1507,7 +1507,7 @@ async function caseCheckIssuesForVerify(args: {
   if (basicEvidence) return []
   const verifier = providers.caseChecks
   if (verifier === undefined) {
-    const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${args.input.acceptanceRef ?? ''} 无法重算案级检查`
+    const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${args.input.acceptanceRef as string} 无法重算案级检查`
     if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
     return [{ code: 'setup_required', message }]
   }
@@ -1531,11 +1531,9 @@ async function caseCheckIssuesForVerify(args: {
     code: issue.code,
     message: `案级检查 ${issue.check}：${issue.message}`,
   }))
-  if (issues.length > 0 && gate === 'error') {
-    throw new PatentFilingError(
-      `附图案级检查未通过核验：${issues.map(issue => issue.message).join('；')}`,
-      issues[0]?.code ?? 'figure_evidence_rejected',
-    )
+  const [rejection] = issues
+  if (rejection !== undefined && gate === 'error') {
+    throw new PatentFilingError(`附图案级检查未通过核验：${issues.map(issue => issue.message).join('；')}`, rejection.code)
   }
   return issues
 }

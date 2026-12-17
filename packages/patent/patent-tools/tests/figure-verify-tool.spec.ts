@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import { recordDigest, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceiptVerifier, ApprovalVerificationRequest, CaseId, ComponentId, FigureId, PdirSemantic, RelationId, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { Context } from '@deepseek-ai/cordis'
@@ -760,6 +760,294 @@ describe('verify_patent_figure acceptance_out', () => {
     expect(meta.ref).toBe(serializeLegacyArtifact(artifact).ref)
     return { artifact, meta }
   }
+
+  /** 建两张 legacy 图 artifact 并合并出含两图记录的案件级验收文件。 */
+  async function seedTwoFigureParent(
+    ctx: Context,
+    caseDir: string,
+    root: string,
+    svgText: string,
+  ): Promise<{ meta1: { ref: string }; meta2: { ref: string }; mergedRef: string }> {
+    const { meta: meta1 } = await seed(caseDir, root, svgText)
+    writeFileSync(join(root, 'fig2.svg'), svgText)
+    const digest = sha256Hex(svgText)
+    const artifact2 = buildLegacyDrawingArtifact({
+      caseId: caseDir as CaseId,
+      figureId: 'fig-2' as FigureId,
+      figureNumber: 2,
+      inputContent: { ref: 'artifact://figure-input/2', sha256: digest, mediaType: 'application/json' },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      figureSourceDigest: digest,
+      configDigest: 'e'.repeat(64),
+      ruleVersion: '1',
+      checkedSvgSha256: digest,
+      deliveredSvgSha256: digest,
+    })
+    const meta2 = await putArtifact(caseDir, {
+      name: 'drawing_artifact',
+      text: serializeLegacyArtifact(artifact2).text,
+      stageId: 'generate_patent_figure',
+      manifestId: 'patent_figure',
+      runId: 'figure-run-2',
+    })
+    const first = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('vf-two-first'),
+      name: 'verify_patent_figure',
+      arguments: { svg_path: 'fig1.svg', artifact_ref: meta1.ref, case_id: caseDir },
+    })
+    const firstRef = (first as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+    const second = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('vf-two-second'),
+      name: 'verify_patent_figure',
+      arguments: { svg_path: 'fig2.svg', artifact_ref: meta2.ref, parent_acceptance_ref: firstRef, case_id: caseDir },
+    })
+    const mergedRef = (second as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+    return { meta1, meta2, mergedRef }
+  }
+
+  it('rejects merging a parent acceptance file from another case', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-parent-case-'))
+    const caseDir = join(root, 'case')
+    const otherDir = join(root, 'other')
+    mkdirSync(caseDir)
+    mkdirSync(otherDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const { meta: otherMeta } = await seed(otherDir, root, svgText)
+      const otherResult = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-other-case-accept'),
+        name: 'verify_patent_figure',
+        arguments: { svg_path: 'fig1.svg', artifact_ref: otherMeta.ref, case_id: otherDir },
+      })
+      expect(otherResult.isError).toBe(false)
+      const otherRef = (otherResult as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      const stored = await getArtifact(otherDir, otherRef)
+      const copied = await putArtifact(caseDir, {
+        name: 'figure_acceptance',
+        text: stored.text,
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'copy-parent',
+      })
+      expect(copied.ref).toBe(otherRef)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-parent-other-case'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+          parent_acceptance_ref: copied.ref,
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('验收记录无法合并到上一版')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a parent acceptance whose case figure index references a missing record', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-parent-index-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<text x="10" y="20" font-size="3.5">1</text>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const first = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-index-first'),
+        name: 'verify_patent_figure',
+        arguments: { svg_path: 'fig1.svg', artifact_ref: meta.ref, case_id: caseDir },
+      })
+      const firstRef = (first as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      const parent = parseFigureAcceptanceJson((await getArtifact(caseDir, firstRef)).text)
+      const tamperedBase = {
+        ...parent,
+        case: {
+          ...parent.case,
+          figures: [
+            ...parent.case.figures,
+            { figureNumber: 2, artifactDigest: 'b'.repeat(64), recordDigest: 'c'.repeat(64) },
+          ],
+        },
+      }
+      const tampered = { ...tamperedBase, recordDigest: recordDigest(tamperedBase) }
+      const badParent = await putArtifact(caseDir, {
+        name: 'figure_acceptance',
+        text: JSON.stringify(tampered),
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'bad-parent-index',
+      })
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-parent-missing-record'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+          parent_acceptance_ref: badParent.ref,
+          claims: '1. 一种装置，其特征在于，包括壳体（1）。',
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('上一版验收文件缺少图 2 的记录')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reads every figure artifact for case checks and sorts figure entries', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-multi-artifacts-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<text x="10" y="20" font-size="3.5">1</text>')
+      const { meta1, mergedRef } = await seedTwoFigureParent(ctx, caseDir, root, svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-multi-case-checks'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta1.ref,
+          case_id: caseDir,
+          parent_acceptance_ref: mergedRef,
+          claims: '1. 一种装置，其特征在于，包括壳体（1）。',
+        },
+      })
+      expect(result.isError).toBe(false)
+      const ref = (result as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      const file = parseFigureAcceptanceJson((await getArtifact(caseDir, ref)).text)
+      expect(file.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('maps missing and corrupt other-figure artifacts to tool errors', async () => {
+    for (const mode of ['missing', 'corrupt'] as const) {
+      const root = mkdtempSync(join(tmpdir(), `dsh-verify-artifact-${mode}-`))
+      const caseDir = join(root, 'case')
+      mkdirSync(caseDir)
+      const ctx = await ctxWith(root, null)
+      try {
+        const svgText = svg('<text x="10" y="20" font-size="3.5">1</text>')
+        const { meta1, meta2, mergedRef } = await seedTwoFigureParent(ctx, caseDir, root, svgText)
+        const path = join(caseDir, 'artifacts', `${meta2.ref}.json`)
+        if (mode === 'missing') rmSync(path)
+        else {
+          rmSync(path)
+          writeFileSync(path, 'tampered')
+        }
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(`vf-artifact-${mode}`),
+          name: 'verify_patent_figure',
+          arguments: {
+            svg_path: 'fig1.svg',
+            artifact_ref: meta1.ref,
+            case_id: caseDir,
+            parent_acceptance_ref: mergedRef,
+            claims: '1. 一种装置，其特征在于，包括壳体（1）。',
+          },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('案级检查读取图 2 的 artifact')
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('maps missing and corrupt parent acceptance reads to tool errors', async () => {
+    for (const mode of ['missing', 'corrupt'] as const) {
+      const root = mkdtempSync(join(tmpdir(), `dsh-verify-parent-read-${mode}-`))
+      const caseDir = join(root, 'case')
+      mkdirSync(caseDir)
+      const ctx = await ctxWith(root, null)
+      try {
+        const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+        const { meta } = await seed(caseDir, root, svgText)
+        let parentRef: string
+        if (mode === 'missing') {
+          parentRef = `figure_acceptance@${'a'.repeat(64)}`
+        } else {
+          const parent = await putArtifact(caseDir, {
+            name: 'figure_acceptance',
+            text: '{}',
+            stageId: 'generate_patent_figure',
+            manifestId: 'patent_figure',
+            runId: 'corrupt-parent',
+          })
+          const path = join(caseDir, 'artifacts', `${parent.ref}.json`)
+          rmSync(path)
+          writeFileSync(path, 'tampered')
+          parentRef = parent.ref
+        }
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(`vf-parent-read-${mode}`),
+          name: 'verify_patent_figure',
+          arguments: {
+            svg_path: 'fig1.svg',
+            artifact_ref: meta.ref,
+            case_id: caseDir,
+            parent_acceptance_ref: parentRef,
+          },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('验收写盘读取上一版验收文件')
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects an unparsable parent acceptance file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-parent-bad-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta } = await seed(caseDir, root, svgText)
+      const badParent = await putArtifact(caseDir, {
+        name: 'figure_acceptance',
+        text: '{',
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'bad-parent-json',
+      })
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-parent-bad-json'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+          parent_acceptance_ref: badParent.ref,
+        },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('不可用于合并')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 
   it('写出与 artifact 绑定的验收文件，其余检查为 not_assessed', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-'))

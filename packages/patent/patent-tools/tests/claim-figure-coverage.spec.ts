@@ -283,4 +283,142 @@ describe('checkClaimFigureCoverage', () => {
     expect(report.relationStatus).toBe('failed')
     expect(report.findings.map(finding => finding.check)).toEqual(['missing-relation'])
   })
+
+  it('skips figure relations with empty endpoints and treats empty or unknown declared relations as unassessed', () => {
+    const report = checkClaimFigureCoverage(
+      [
+        {
+          claimId: 'claim_1',
+          feature: '壳体与盖板连接',
+          refNumbers: ['10', '20'],
+          figureNumber: 1,
+          relation: { source: '10', target: '20', kind: 'unknown', direction: 'directed' },
+        },
+        {
+          claimId: 'claim_2',
+          feature: '壳体与盖板连接',
+          refNumbers: ['10', '20'],
+          figureNumber: 1,
+          relation: { source: '  ', target: '20', kind: 'connects' },
+        },
+      ],
+      [{
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [{ source: ' ', target: '20', kind: 'connects', direction: 'directed' }],
+      }],
+    )
+    expect(report.relationStatus).toBe('not_assessed')
+    expect(report.findings).toEqual([])
+  })
+
+  it('reports kind-mismatch and summarizes the count', () => {
+    const report = checkClaimFigureCoverage(
+      [{
+        claimId: 'claim_1',
+        feature: '壳体支撑盖板',
+        refNumbers: ['10', '20'],
+        figureNumber: 1,
+        relation: { source: '10', target: '20', kind: 'supports', direction: 'directed' },
+      }],
+      [{
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'directed' }],
+      }],
+    )
+    expect(report.relationStatus).toBe('failed')
+    expect(report.findings.map(finding => finding.check)).toEqual(['relation-kind-mismatch'])
+    expect(report.findings[0]?.message).toContain('图面为 connects')
+    expect(report.summary).toContain('关系类型不符 1 条')
+
+    const swapped = checkClaimFigureCoverage(
+      [{
+        claimId: 'claim_1',
+        feature: '壳体支撑盖板',
+        refNumbers: ['10', '20'],
+        figureNumber: 1,
+        relation: { source: '10', target: '20', kind: 'supports', direction: 'directed' },
+      }],
+      [{
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [{ source: '20', target: '10', kind: 'connects', direction: 'directed' }],
+      }],
+    )
+    expect(swapped.findings.map(finding => finding.check)).toEqual(['relation-kind-mismatch'])
+  })
+
+  it('reports figure-mismatch when the relation exists only on another figure', () => {
+    const report = checkClaimFigureCoverage(
+      [{
+        claimId: 'claim_1',
+        feature: '壳体与盖板连接',
+        refNumbers: ['10', '20'],
+        figureNumber: 1,
+        relation: { source: '10', target: '20', kind: 'connects' },
+      }],
+      [
+        {
+          figureNumber: 1,
+          components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+          relations: [
+            { source: '10', target: '99', kind: 'connects', direction: 'undirected' },
+          ],
+        },
+        {
+          figureNumber: 2,
+          components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+          relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+        },
+      ],
+    )
+    expect(report.relationStatus).toBe('failed')
+    expect(report.findings.map(finding => finding.check)).toEqual(['relation-figure-mismatch'])
+    expect(report.findings[0]?.message).toContain('只在图 2 中找到')
+    expect(report.summary).toContain('关系图号不符 1 条')
+  })
+
+  it('detects reversed directed relations and reversed undirected endpoints', () => {
+    const directed = checkClaimFigureCoverage(
+      [{
+        claimId: 'claim_1',
+        feature: '底座支撑壳体',
+        refNumbers: ['10', '20'],
+        figureNumber: 1,
+        relation: { source: '10', target: '20', kind: 'supports', direction: 'directed' },
+      }],
+      [{
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '底座' }, { refNumber: '20', name: '壳体' }],
+        relations: [{ source: '20', target: '10', kind: 'supports', direction: 'directed' }],
+      }],
+    )
+    expect(directed.findings.map(finding => finding.check)).toEqual(['reversed-relation'])
+
+    const undirected = checkClaimFigureCoverage(
+      [{
+        claimId: 'claim_1',
+        feature: '底座与壳体连接',
+        refNumbers: ['10', '20'],
+        figureNumber: 1,
+        relation: { source: '10', target: '20', kind: 'connects', direction: 'undirected' },
+      }],
+      [{
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '底座' }, { refNumber: '20', name: '壳体' }],
+        relations: [{ source: '20', target: '10', kind: 'connects', direction: 'directed' }],
+      }],
+    )
+    expect(undirected.findings.map(finding => finding.check)).toEqual(['reversed-relation'])
+  })
+
+  it('reports references against a figure number missing from the figure list', () => {
+    const report = checkClaimFigureCoverage(
+      [{ claimId: 'claim_1', feature: '壳体', refNumbers: ['10'], figureNumber: 99 }],
+      [{ figureNumber: 1, components: [{ refNumber: '10', name: '壳体' }], relations: [] }],
+    )
+    expect(report.findings[0]).toMatchObject({ check: 'ref-not-on-figure', figureNumber: 99 })
+    expect(report.findings[0]?.message).toContain('不在图 99 中')
+  })
 })

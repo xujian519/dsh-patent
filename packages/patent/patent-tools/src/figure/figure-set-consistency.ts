@@ -53,6 +53,40 @@ export type FigureSetReport = {
 }
 
 /**
+ * 把跨图一致性报告映射为阻断级发现。
+ * @param report - 跨图一致性报告或其中的事实子集。
+ * @param refContext - 缺失标号的正文来源描述。
+ * @returns 阻断级发现。
+ */
+export function setConsistencyFindings(
+  report: Pick<FigureSetReport, 'conflicts' | 'missingFigureNumbers' | 'duplicateFigureNumbers' | 'missingRefs'>,
+  refContext = '权利要求/说明书',
+): FigureFinding[] {
+  return [
+    ...report.conflicts.map(conflict => ({
+      check: 'name-conflict',
+      severity: 'blocking' as const,
+      message: conflict.message,
+    })),
+    ...report.missingFigureNumbers.map(number => ({
+      check: 'figure-number-gap',
+      severity: 'blocking' as const,
+      message: `缺失图号 ${String(number)}`,
+    })),
+    ...report.duplicateFigureNumbers.map(number => ({
+      check: 'figure-number-duplicate',
+      severity: 'blocking' as const,
+      message: `重复图号 ${String(number)}`,
+    })),
+    ...report.missingRefs.map(ref => ({
+      check: 'claim-mark-missing',
+      severity: 'blocking' as const,
+      message: `标记 ${ref} 在${refContext}中出现，但任何附图都未识别`,
+    })),
+  ]
+}
+
+/**
  * 检查多个附图分析结果的一致性。
  *
  * 名称冲突只在两侧名称都非空时报告：空名称是识别缺口，不是「名称不同」。
@@ -97,24 +131,12 @@ export function checkFigureSetConsistency(
     { check: 'figure-numbering', status: sorted.length === 0 ? 'not_applicable' : 'passed' },
     { check: 'claim-alignment', status: claimAlignment },
   ]
-  const blockingFindings: FigureFinding[] = [
-    ...conflicts.map(conflict => ({ check: 'name-conflict', severity: 'blocking' as const, message: conflict.message })),
-    ...evaluation.missingFigureNumbers.map(number => ({
-      check: 'figure-number-gap',
-      severity: 'blocking' as const,
-      message: `缺失图号 ${String(number)}`,
-    })),
-    ...evaluation.duplicateFigureNumbers.map(number => ({
-      check: 'figure-number-duplicate',
-      severity: 'blocking' as const,
-      message: `重复图号 ${String(number)}`,
-    })),
-    ...missingRefs.map(ref => ({
-      check: 'claim-mark-missing',
-      severity: 'blocking' as const,
-      message: `标记 ${ref} 在权利要求/说明书中出现，但任何附图都未识别`,
-    })),
-  ]
+  const blockingFindings = setConsistencyFindings({
+    conflicts,
+    missingFigureNumbers: evaluation.missingFigureNumbers,
+    duplicateFigureNumbers: evaluation.duplicateFigureNumbers,
+    missingRefs,
+  })
   const status = aggregateFigureStatus(outcomes, blockingFindings)
   const summary = buildSummary({
     figureCount: sorted.length,

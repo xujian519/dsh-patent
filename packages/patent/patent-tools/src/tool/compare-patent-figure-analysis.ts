@@ -10,6 +10,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { compareFigureAnalysis } from '../figure/figure-comparison.ts'
 import type { FigureComparisonReport, FigureMark } from '../figure/figure-comparison.ts'
+import { copyRelationFields } from '../figure/relations.ts'
 import type { AnalysisRelationKind, RelationDirection } from '../figure/relations.ts'
 import { FINDING_FIELDS, MARK_COMPONENT_SCHEMA, REPORT_TAIL_FIELDS } from './internal/analysis-schemas.ts'
 import { RELATION_FIGURE_INPUT_SCHEMA } from './internal/relation-schemas.ts'
@@ -25,21 +26,23 @@ type CompareRelationInput = {
   description?: string | undefined
 }
 
+/** 比对一侧的输入字段。 */
+type CompareSideInput = {
+  /** 图型名称。 */
+  figureType?: string | undefined
+  /** 图号。 */
+  figureNumber?: number | undefined
+  /** 该侧的标号清单。 */
+  components: readonly { refNumber: string; name?: string | undefined }[]
+  /** 该侧的关系清单。 */
+  relations?: readonly CompareRelationInput[] | undefined
+}
+
 export type ComparePatentFigureAnalysisInput = {
   /** 出图时声明的期望。 */
-  expected: {
-    figureType?: string | undefined
-    figureNumber?: number | undefined
-    components: readonly { refNumber: string; name?: string | undefined }[]
-    relations?: readonly CompareRelationInput[] | undefined
-  }
+  expected: CompareSideInput
   /** analyze_patent_figure 的识别结果。 */
-  analysis: {
-    figureType?: string | undefined
-    figureNumber?: number | undefined
-    components: readonly { refNumber: string; name?: string | undefined }[]
-    relations?: readonly CompareRelationInput[] | undefined
-  }
+  analysis: CompareSideInput
 }
 
 
@@ -150,12 +153,7 @@ function toMarks(components: readonly { refNumber: string; name?: string | undef
 }
 
 /** 把一侧输入映射为比对模块的侧对象；关系只保留比对所需字段。 */
-function toSide(side: {
-  figureType?: string | undefined
-  figureNumber?: number | undefined
-  components: readonly { refNumber: string; name?: string | undefined }[]
-  relations?: readonly CompareRelationInput[] | undefined
-}): {
+function toSide(side: CompareSideInput): {
   figureType?: string | undefined
   figureNumber?: number | undefined
   components: FigureMark[]
@@ -175,10 +173,7 @@ function toSide(side: {
       ? {}
       : {
         relations: side.relations.map(relation => ({
-          source: relation.source,
-          target: relation.target,
-          kind: relation.kind,
-          ...(relation.direction === undefined ? {} : { direction: relation.direction }),
+          ...copyRelationFields(relation),
           ...(relation.figureNumber === undefined ? {} : { figureNumber: relation.figureNumber }),
         })),
       }),

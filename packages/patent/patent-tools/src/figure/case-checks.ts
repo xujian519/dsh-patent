@@ -19,9 +19,9 @@ import type {
   FigureVerificationIssue,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
-import { checkClaimFigureCoverage } from './claim-figure-coverage.ts'
+import { checkClaimFigureCoverage, isRelationCoverageFinding } from './claim-figure-coverage.ts'
 import type { ClaimFigureCoverageFinding, ClaimFigureCoverageReport, FigureMarkEntry } from './claim-figure-coverage.ts'
-import { checkFigureSetConsistency } from './figure-set-consistency.ts'
+import { checkFigureSetConsistency, setConsistencyFindings } from './figure-set-consistency.ts'
 import type { FigureSetReport } from './figure-set-consistency.ts'
 import { extractClaimNumeralRefs } from './figure-text.ts'
 import { resolveDrawingType } from './registry.ts'
@@ -276,28 +276,7 @@ export function computeCaseChecks(input: CaseCheckInput): CaseCheckComputation {
  * @returns 案级检查报告。
  */
 function setConsistencyReport(report: FigureSetReport): FigureCheckReport {
-  const findings: FigureFinding[] = [
-    ...report.conflicts.map(conflict => ({
-      check: 'name-conflict',
-      severity: 'blocking' as const,
-      message: conflict.message,
-    })),
-    ...report.missingFigureNumbers.map(number => ({
-      check: 'figure-number-gap',
-      severity: 'blocking' as const,
-      message: `缺失图号 ${String(number)}`,
-    })),
-    ...report.duplicateFigureNumbers.map(number => ({
-      check: 'figure-number-duplicate',
-      severity: 'blocking' as const,
-      message: `重复图号 ${String(number)}`,
-    })),
-    ...report.missingRefs.map(ref => ({
-      check: 'claim-mark-missing',
-      severity: 'blocking' as const,
-      message: `标记 ${ref} 在权利要求中出现，但任何附图都未识别`,
-    })),
-  ]
+  const findings = setConsistencyFindings(report, '权利要求')
   const assessmentIssues: FigureAssessmentIssue[] = report.status === 'not_assessed'
     ? [{ code: 'not-assessed', check: 'claim-alignment', message: '未提供权项正文或图面无数字标号，跨图权项对齐未评估' }]
     : []
@@ -364,12 +343,7 @@ function claimReferenceReport(coverage: ClaimFigureCoverageReport, bindingCount:
  */
 function claimRelationReport(coverage: ClaimFigureCoverageReport, hasRelationBinding: boolean): FigureCheckReport {
   const findings = coverage.findings
-    .filter(finding =>
-      finding.check === 'missing-relation'
-      || finding.check === 'unexpected-relation'
-      || finding.check === 'reversed-relation'
-      || finding.check === 'relation-kind-mismatch'
-      || finding.check === 'relation-figure-mismatch')
+    .filter(finding => isRelationCoverageFinding(finding.check))
     .map(blockingCoverageFinding)
   const assessmentIssues: FigureAssessmentIssue[] = coverage.relationStatus === 'not_assessed' && hasRelationBinding
     ? [{

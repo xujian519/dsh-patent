@@ -12,11 +12,7 @@
 
 import { aggregateFigureStatus } from '@deepseek-ai/dsh-patent-core'
 import type { FigureCheckOutcome, FigureCheckStatus, FigureFinding } from '@deepseek-ai/dsh-patent-core'
-import {
-  defaultRelationDirection,
-  normalizeRelationDirection,
-  normalizeRelationKind,
-} from './relations.ts'
+import { defaultRelationDirection, normalizeRelationCore } from './relations.ts'
 import type { AnalysisRelationKind, RelationDirection } from './relations.ts'
 
 /** 参与比对的一个标号。 */
@@ -151,12 +147,10 @@ function normalizeRelations(
   const seen = new Set<string>()
   const normalized: NormalizedRelation[] = []
   for (const relation of relations) {
-    const source = relation.source.trim()
-    const target = relation.target.trim()
-    if (source === '' || target === '') continue
-    const kind = normalizeRelationKind(relation.kind)
-    const given = normalizeRelationDirection(relation.direction)
-    let direction = given
+    const core = normalizeRelationCore(relation)
+    if (core === undefined) continue
+    const { source, target, kind } = core
+    let direction = core.direction
     if (kind !== 'unknown' && direction === undefined && inferDirection) {
       direction = defaultRelationDirection(kind)
     }
@@ -242,11 +236,13 @@ function compareRelations(
       if (candidate >= 0) used.add(candidate)
       continue
     }
-    const exact = actual.findIndex((candidate, index) =>
-      !used.has(index)
-      && candidate.assessable
+    const matchesKindAndDirection = (candidate: NormalizedRelation): boolean =>
+      candidate.assessable
       && candidate.kind === wanted.kind
       && candidate.direction === wanted.direction
+    const exact = actual.findIndex((candidate, index) =>
+      !used.has(index)
+      && matchesKindAndDirection(candidate)
       && sameFigure(wanted, candidate)
       && sameEndpoints(wanted, candidate, wanted.direction === 'undirected'))
     if (exact >= 0) {
@@ -256,9 +252,7 @@ function compareRelations(
 
     const figureMismatch = actual.findIndex((candidate, index) =>
       !used.has(index)
-      && candidate.assessable
-      && candidate.kind === wanted.kind
-      && candidate.direction === wanted.direction
+      && matchesKindAndDirection(candidate)
       && sameEndpoints(wanted, candidate, wanted.direction === 'undirected')
       && wanted.figureNumber !== undefined
       && candidate.figureNumber !== undefined

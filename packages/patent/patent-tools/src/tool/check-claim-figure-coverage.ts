@@ -17,7 +17,7 @@ import type { ClaimFigureCoverageFinding, ClaimFigureCoverageReport, FigureMarkE
 import type { AnalysisRelationKind, RelationDirection } from '../figure/relations.ts'
 import { findingListSchema } from './internal/analysis-schemas.ts'
 import { figureMarkListParameter, requireFigureList, toFigureMarkEntries } from './internal/figure-mark-list.ts'
-import type { FigureListRelationInput } from './internal/figure-mark-list.ts'
+import type { FigureListInput } from './internal/figure-mark-list.ts'
 import { RELATION_INPUT_SCHEMA } from './internal/relation-schemas.ts'
 import { reportSection, textReport } from './internal/tool-output.ts'
 
@@ -42,11 +42,7 @@ export type CheckClaimFigureCoverageInput = {
     } | undefined
   }[]
   /** 各图的标号与可选关系清单（`analyze_patent_figure` 的结果）。 */
-  figures: readonly {
-    figure_number: number
-    components: readonly { refNumber: string; name?: string | undefined }[]
-    relations?: readonly FigureListRelationInput[] | undefined
-  }[]
+  figures: FigureListInput
 }
 
 const DESCRIPTION = '核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。'

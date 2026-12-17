@@ -17,11 +17,7 @@
  */
 
 import type { FigureCheckStatus } from '@deepseek-ai/dsh-patent-core'
-import {
-  defaultRelationDirection,
-  normalizeRelationDirection,
-  normalizeRelationKind,
-} from './relations.ts'
+import { defaultRelationDirection, normalizeRelationCore } from './relations.ts'
 import type { AnalysisRelationKind, RelationDirection } from './relations.ts'
 
 /** 权项中声明的一条关系。 */
@@ -141,27 +137,53 @@ type RelationLookup =
   | { readonly result: 'unassessed' }
   | { readonly result: 'missing' }
 
+/** 判断发现类型是否属于关系比对。 */
+export function isRelationCoverageFinding(check: ClaimFigureCoverageFinding['check']): boolean {
+  switch (check) {
+    case 'missing-relation':
+    case 'unexpected-relation':
+    case 'reversed-relation':
+    case 'relation-kind-mismatch':
+    case 'relation-figure-mismatch':
+      return true
+    default:
+      return false
+  }
+}
+
 /** 归一图面关系：保留无法判断方向/类型的条目，供未评估判定。 */
 function normalizeActualRelations(figures: readonly FigureMarkEntry[]): NormalizedActualRelation[] {
   const normalized: NormalizedActualRelation[] = []
   for (const figure of figures) {
     for (const relation of figure.relations ?? []) {
-      const source = relation.source.trim()
-      const target = relation.target.trim()
-      if (source === '' || target === '') continue
-      const kind = normalizeRelationKind(relation.kind)
-      const direction = normalizeRelationDirection(relation.direction)
+      const core = normalizeRelationCore(relation)
+      if (core === undefined) continue
       normalized.push({
         figureNumber: figure.figureNumber,
-        source,
-        target,
-        kind,
-        direction,
-        assessable: kind !== 'unknown' && direction !== undefined,
+        ...core,
+        assessable: core.kind !== 'unknown' && core.direction !== undefined,
       })
     }
   }
   return normalized
+}
+
+/** 组装一条覆盖发现：只写出存在的 ref 与图号。 */
+function coverageFinding(
+  binding: Pick<ClaimFeatureBinding, 'claimId' | 'figureNumber'>,
+  check: ClaimFigureCoverageFinding['check'],
+  feature: string,
+  ref: string | undefined,
+  message: string,
+): ClaimFigureCoverageFinding {
+  return {
+    check,
+    claimId: binding.claimId,
+    feature,
+    ...(ref === undefined ? {} : { ref }),
+    ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
+    message,
+  }
 }
 
 /** 端点相同（无向关系不区分先后）。 */
@@ -182,11 +204,10 @@ function lookupRelation(
   actuals: readonly NormalizedActualRelation[],
   figures: readonly FigureMarkEntry[],
 ): RelationLookup {
-  const source = relation.source.trim()
-  const target = relation.target.trim()
-  const kind = normalizeRelationKind(relation.kind)
-  if (source === '' || target === '' || kind === 'unknown') return { result: 'unassessed' }
-  const direction = normalizeRelationDirection(relation.direction) ?? defaultRelationDirection(kind)
+  const core = normalizeRelationCore(relation)
+  if (core === undefined || core.kind === 'unknown') return { result: 'unassessed' }
+  const { source, target, kind } = core
+  const direction = core.direction ?? defaultRelationDirection(kind)
   const scoped = bindingFigure === undefined
     ? actuals
     : actuals.filter(actual => actual.figureNumber === bindingFigure)
@@ -276,25 +297,13 @@ export function checkClaimFigureCoverage(
   for (const binding of featureBindings) {
     const feature = binding.feature.trim()
     if (feature === '') {
-      findings.push({
-        check: 'feature-empty',
-        claimId: binding.claimId,
-        feature: '',
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: `${binding.claimId} 有一条技术特征为空，无法核对图面覆盖`,
-      })
+      findings.push(coverageFinding(binding, 'feature-empty', '', undefined, `${binding.claimId} 有一条技术特征为空，无法核对图面覆盖`))
       continue
     }
 
     const refs = binding.refNumbers.map(ref => ref.trim()).filter(ref => ref !== '')
     if (refs.length === 0) {
-      findings.push({
-        check: 'feature-unbound',
-        claimId: binding.claimId,
-        feature,
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: `${binding.claimId} 的技术特征「${feature}」未指定任何附图标记`,
-      })
+      findings.push(coverageFinding(binding, 'feature-unbound', feature, undefined, `${binding.claimId} 的技术特征「${feature}」未指定任何附图标记`))
       continue
     }
 
@@ -303,16 +312,10 @@ export function checkClaimFigureCoverage(
       : refsByFigure.get(binding.figureNumber) ?? new Set<string>()
     const missing = refs.filter(ref => !scopedRefs.has(ref))
     for (const ref of missing) {
-      findings.push({
-        check: 'ref-not-on-figure',
-        claimId: binding.claimId,
-        feature,
-        ref,
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: binding.figureNumber === undefined
-          ? `${binding.claimId} 的技术特征「${feature}」指向标号 ${ref}，但该标号不在任何附图中`
-          : `${binding.claimId} 的技术特征「${feature}」指向标号 ${ref}，但该标号不在图 ${String(binding.figureNumber)} 中`,
-      })
+      const message = binding.figureNumber === undefined
+        ? `${binding.claimId} 的技术特征「${feature}」指向标号 ${ref}，但该标号不在任何附图中`
+        : `${binding.claimId} 的技术特征「${feature}」指向标号 ${ref}，但该标号不在图 ${String(binding.figureNumber)} 中`
+      findings.push(coverageFinding(binding, 'ref-not-on-figure', feature, ref, message))
     }
     if (missing.length === 0) boundFeatureCount += 1
   }
@@ -332,52 +335,43 @@ export function checkClaimFigureCoverage(
     }
     const ref = `${relation.source.trim()}→${relation.target.trim()}`
     if (lookup.result === 'reversed') {
-      findings.push({
-        check: 'reversed-relation',
-        claimId: binding.claimId,
+      findings.push(coverageFinding(
+        binding,
+        'reversed-relation',
         feature,
         ref,
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），图面方向或端点顺序相反`,
-      })
+        `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），图面方向或端点顺序相反`,
+      ))
     } else if (lookup.result === 'kind-mismatch') {
-      findings.push({
-        check: 'relation-kind-mismatch',
-        claimId: binding.claimId,
+      findings.push(coverageFinding(
+        binding,
+        'relation-kind-mismatch',
         feature,
         ref,
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: `${binding.claimId} 的特征「${feature}」声明关系 ${ref} 为 ${relation.kind}，图面为 ${lookup.found.kind}`,
-      })
+        `${binding.claimId} 的特征「${feature}」声明关系 ${ref} 为 ${relation.kind}，图面为 ${lookup.found.kind}`,
+      ))
     } else if (lookup.result === 'figure-mismatch') {
-      findings.push({
-        check: 'relation-figure-mismatch',
-        claimId: binding.claimId,
+      findings.push(coverageFinding(
+        binding,
+        'relation-figure-mismatch',
         feature,
         ref,
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: `${binding.claimId} 的特征「${feature}」声明关系 ${ref}，只在图 ${String(lookup.found.figureNumber)} 中找到，与指定图号不符`,
-      })
+        `${binding.claimId} 的特征「${feature}」声明关系 ${ref}，只在图 ${String(lookup.found.figureNumber)} 中找到，与指定图号不符`,
+      ))
     } else {
-      findings.push({
-        check: 'missing-relation',
-        claimId: binding.claimId,
+      findings.push(coverageFinding(
+        binding,
+        'missing-relation',
         feature,
         ref,
-        ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
-        message: `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），但图面未识别到该关系`,
-      })
+        `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），但图面未识别到该关系`,
+      ))
     }
   }
 
   const referenceFindings = findings.filter(finding =>
     finding.check === 'feature-empty' || finding.check === 'feature-unbound' || finding.check === 'ref-not-on-figure')
-  const relationFindings = findings.filter(finding =>
-    finding.check === 'missing-relation'
-    || finding.check === 'unexpected-relation'
-    || finding.check === 'reversed-relation'
-    || finding.check === 'relation-kind-mismatch'
-    || finding.check === 'relation-figure-mismatch')
+  const relationFindings = findings.filter(finding => isRelationCoverageFinding(finding.check))
 
   let referenceStatus: FigureCheckStatus
   if (featureBindings.length === 0) {

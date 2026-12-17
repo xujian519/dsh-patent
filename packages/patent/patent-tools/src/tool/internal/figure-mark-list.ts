@@ -9,6 +9,7 @@
  */
 
 import { PatentToolError } from '../../error.ts'
+import { copyRelationFields } from '../../figure/relations.ts'
 import { MARK_COMPONENT_SCHEMA } from './analysis-schemas.ts'
 import { RELATION_INPUT_SCHEMA } from './relation-schemas.ts'
 import { assertUniqueFigureNumbers } from './tool-input.ts'
@@ -146,12 +147,7 @@ export function toFigureMarkEntries(figures: FigureListInput): FigureMarkListEnt
     ...(figure.relations === undefined
       ? {}
       : {
-        relations: figure.relations.map(relation => ({
-          source: relation.source,
-          target: relation.target,
-          kind: relation.kind,
-          ...(relation.direction === undefined ? {} : { direction: relation.direction }),
-        })),
+        relations: figure.relations.map(relation => copyRelationFields(relation)),
       }),
   }))
 }

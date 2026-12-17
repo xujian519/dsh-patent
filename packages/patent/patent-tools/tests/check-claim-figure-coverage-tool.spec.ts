@@ -191,4 +191,40 @@ describe('check_claim_figure_coverage tool', () => {
 
     expect(result.isError).toBe(true)
   })
+
+  it('保留 figure_number 与 relation direction 并按指定图核对', async () => {
+    const ctx = await ctxWith(createCheckClaimFigureCoverageTool())
+    const result = await execute(ctx, 'check_claim_figure_coverage', {
+      bindings: [{
+        claim_id: 'claim_1',
+        feature: '壳体与盖板连接',
+        ref_numbers: ['10', '20'],
+        figure_number: 1,
+        relation: { source: '10', target: '20', kind: 'connects', direction: 'directed' },
+      }],
+      figures: [{
+        ...figures[0],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'directed' }],
+      }],
+    }, 'coverage-figure-and-direction')
+
+    const value = valueOf(result)
+    expect(value.findings).toEqual([])
+    expect(text(result)).toContain('权项要素图面覆盖检查通过')
+  })
+
+  it('渲染空发现且状态既未通过也未评估时省略结论段', () => {
+    const tool = createCheckClaimFigureCoverageTool()
+    const blocks = tool.output.render({}, {
+      boundFeatureCount: 0,
+      unboundFeatureCount: 0,
+      findings: [],
+      summary: '无结论',
+      referenceStatus: 'failed',
+      relationStatus: 'not_applicable',
+      semanticReviewStatus: 'not_assessed',
+    })
+    const rendered = blocks.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+    expect(rendered).not.toContain('## 结论')
+  })
 })

@@ -140,10 +140,10 @@ export function deriveClaimBindings(claims: readonly string[]): CaseClaimBinding
  * @returns 关系声明，按出现顺序去重。
  */
 function extractClaimRelations(text: string): ClaimRelation[] {
-  const pairs = extractNameNumeralPairMatches(text).map((pair) => {
-    const numeralAt = text.indexOf(pair.numeral, pair.offset)
-    return { pair, numeralAt: numeralAt >= 0 ? numeralAt : pair.offset }
-  })
+  const pairs = extractNameNumeralPairMatches(text).map(pair => ({
+    pair,
+    numeralAt: text.indexOf(pair.numeral, pair.offset),
+  }))
   if (pairs.length < 2) return []
   const relations: ClaimRelation[] = []
   const seen = new Set<string>()
@@ -411,12 +411,14 @@ export function verifyCaseChecksForAcceptance(input: {
       issues.push({
         code: 'check-failed',
         check: name,
+        /* v8 ignore next -- failed reports always carry at least one finding. */
         message: report.findings[0]?.message ?? `${name} 未通过`,
       })
     } else if (report.status === 'not_assessed') {
       issues.push({
         code: 'not-assessed',
         check: name,
+        /* v8 ignore next -- not-assessed reports always explain their assessment issue. */
         message: report.assessmentIssues[0]?.message ?? `${name} 未评估`,
       })
     }

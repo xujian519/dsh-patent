@@ -7,13 +7,14 @@ import type {
   RelationId,
   RelationKind,
 } from '@deepseek-ai/dsh-patent-core'
-import { buildDrawingArtifactV2 } from '../src/figure/artifact.ts'
+import { buildDrawingArtifactV2, buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import { buildFigureAcceptanceFile } from '../src/figure/acceptance.ts'
 import type { FigureChecks } from '@deepseek-ai/dsh-patent-core'
 import {
   computeCaseChecks,
   deriveClaimBindings,
   figureMarkEntriesFromArtifacts,
+  splitClaimTexts,
   verifyCaseChecksForAcceptance,
 } from '../src/figure/case-checks.ts'
 import { defaultRelationDirection } from '../src/figure/relations.ts'
@@ -258,5 +259,180 @@ describe('case-checks', () => {
     })
     expect(mismatch.consistent).toBe(false)
     expect(mismatch.issues[0]?.code).toBe('content-mismatch')
+  })
+
+  it('splits unnumbered claim text by line and skips blank lines', () => {
+    expect(splitClaimTexts(['壳体\n\n  \n盖板'])).toEqual(['壳体', '盖板'])
+  })
+
+  it('omits bindings for claims without numeral references', () => {
+    expect(deriveClaimBindings(['1. 一种装置，其特征在于，包括壳体。'])).toEqual([])
+  })
+
+  it('does not create relations from a single mark pair, non-verb clauses, repeated marks, or duplicates', () => {
+    expect(deriveClaimBindings(['1. 一种装置，其特征在于，包括壳体（1）。'])).toHaveLength(1)
+    expect(deriveClaimBindings(['1. 壳体（1）与盖板（2）贴合。']).some(binding => binding.relation !== undefined)).toBe(false)
+    expect(deriveClaimBindings(['1. 壳体（1）与壳体（1）连接。']).some(binding => binding.relation !== undefined)).toBe(false)
+    const duplicated = deriveClaimBindings(['1. 壳体（1）与盖板（2）连接，壳体（1）与盖板（2）连接。'])
+    expect(duplicated.filter(binding => binding.relation !== undefined)).toHaveLength(1)
+  })
+
+  it('projects legacy artifacts and skips missing figures, components, and relations', () => {
+    const legacy = buildLegacyDrawingArtifact({
+      caseId: CASE_ID,
+      figureId: 'legacy-1' as FigureId,
+      figureNumber: 1,
+      inputContent: { ref: 'figure-input.json', sha256: 'a'.repeat(64), mediaType: 'application/json' },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      figureSourceDigest: 'd'.repeat(64),
+      configDigest: 'e'.repeat(64),
+      ruleVersion: '1',
+      checkedSvgSha256: 'f'.repeat(64),
+      deliveredSvgSha256: 'f'.repeat(64),
+    })
+    expect(figureMarkEntriesFromArtifacts([legacy])).toEqual([{ figureNumber: 1, components: [] }])
+
+    const base = artifactFor(1, [{ id: 'c1', name: '壳体', numeral: '1' }], [])
+    expect(figureMarkEntriesFromArtifacts([{ ...base, figureNumber: 99 }])).toEqual([{ figureNumber: 99, components: [] }])
+
+    const malformedPdir: PdirSemantic = {
+      document: {
+        version: 1,
+        caseId: CASE_ID,
+        applicationType: 'invention',
+        components: [
+          { id: 'c1' as ComponentId, name: '壳体', numeral: '1', kind: 'structure', evidence: [] },
+          { id: 'c2' as ComponentId, name: '未编号件', kind: 'structure', evidence: [] },
+        ],
+        relations: [
+          {
+            id: 'r1' as RelationId,
+            source: 'c1' as ComponentId,
+            target: 'c1' as ComponentId,
+            kind: 'connects',
+            direction: 'directed',
+            evidence: [],
+          },
+        ],
+        sources: [],
+      },
+      figures: [{
+        id: 'fig-1' as FigureId,
+        number: 1,
+        typeId: 'software.flow',
+        views: [],
+        components: ['c1', 'missing', 'c2'].map(id => id as ComponentId),
+        relations: ['r1', 'r-missing', 'r-no-numeral', 'r-no-target'].map(id => id as RelationId),
+        payload: { version: 1, dot: 'digraph {}' },
+        annotations: [],
+        constraints: [],
+        issues: [],
+      }],
+    }
+    const malformed: DrawingArtifact = { ...base, pdir: malformedPdir }
+    expect(figureMarkEntriesFromArtifacts([malformed])).toEqual([{
+      figureNumber: 1,
+      components: [{ refNumber: '1', name: '壳体' }],
+      relations: [{ source: '1', target: '1', kind: 'connects', direction: 'directed' }],
+    }])
+
+    const malformedPdirWithRelations: PdirSemantic = {
+      ...malformedPdir,
+      document: {
+        ...malformedPdir.document,
+        relations: [
+          ...malformedPdir.document.relations,
+          {
+            id: 'r-no-numeral' as RelationId,
+            source: 'c2' as ComponentId,
+            target: 'c1' as ComponentId,
+            kind: 'connects',
+            direction: 'directed',
+            evidence: [],
+          },
+          {
+            id: 'r-no-target' as RelationId,
+            source: 'c1' as ComponentId,
+            target: 'c-missing' as ComponentId,
+            kind: 'connects',
+            direction: 'directed',
+            evidence: [],
+          },
+        ],
+      },
+    }
+    const withRelations: DrawingArtifact = { ...base, pdir: malformedPdirWithRelations }
+    expect(figureMarkEntriesFromArtifacts([withRelations])).toEqual([{
+      figureNumber: 1,
+      components: [{ refNumber: '1', name: '壳体' }],
+      relations: [{ source: '1', target: '1', kind: 'connects', direction: 'directed' }],
+    }])
+  })
+
+  it('computes checks from stored bindings and treats empty input as unassessed', () => {
+    const fromBindings = computeCaseChecks({
+      bindings: [{ claimId: 'claim_1', feature: '壳体', refNumbers: ['1'] }],
+      figures: [{ figureNumber: 1, components: [{ refNumber: '1', name: '壳体' }], relations: [] }],
+    })
+    expect(fromBindings.checks.claimReferenceCheck.status).toBe('passed')
+
+    const unassessed = computeCaseChecks({
+      figures: [{ figureNumber: 1, components: [{ refNumber: '1', name: '壳体' }], relations: [] }],
+    })
+    expect(unassessed.checks.setConsistency.status).toBe('not_assessed')
+    expect(unassessed.checks.claimReferenceCheck.status).toBe('not_assessed')
+    expect(unassessed.checks.claimReferenceCheck.assessmentIssues[0]?.code).toBe('not-assessed')
+
+    const scoped = computeCaseChecks({
+      bindings: [{ claimId: 'claim_1', feature: '壳体', refNumbers: ['9'], figureNumber: 1 }],
+      figures: [{ figureNumber: 1, components: [{ refNumber: '1', name: '壳体' }], relations: [] }],
+    })
+    expect(scoped.checks.claimReferenceCheck.status).toBe('failed')
+    expect(scoped.checks.claimReferenceCheck.findings[0]?.locator).toEqual({ figureNumber: 1 })
+  })
+
+  it('verifies acceptance from stored bindings and reports failed and unassessed checks', () => {
+    const bindings = [{
+      claimId: 'claim_1',
+      feature: '壳体（1）与盖板（2）连接',
+      refNumbers: ['1', '2'],
+      relation: { source: '1', target: '2', kind: 'connects' as const, direction: 'undirected' as const },
+    }]
+    const artifacts = [
+      artifactFor(1, [
+        { id: 'c1', name: '壳体', numeral: '1' },
+        { id: 'c2', name: '盖板', numeral: '2' },
+      ], [{ id: 'r1', source: 'c1', target: 'c2', kind: 'connects' }]),
+    ]
+    const computed = computeCaseChecks({ bindings, figures: figureMarkEntriesFromArtifacts(artifacts) })
+    const acceptance = buildFigureAcceptanceFile({
+      artifact: artifacts[0]!,
+      checks: checksFixture(),
+      generatedBy: { tool: 'verify_patent_figure', version: '1' },
+      caseChecks: computed.checks,
+      claimBindings: bindings,
+    })
+    const fromBindings = verifyCaseChecksForAcceptance({ acceptance, artifacts })
+    expect(fromBindings.consistent).toBe(true)
+
+    const failed = verifyCaseChecksForAcceptance({
+      acceptance,
+      artifacts,
+      claims: ['1. 一种装置，其特征在于，包括壳体（9）。'],
+    })
+    expect(failed.consistent).toBe(false)
+    expect(failed.issues.some(issue => issue.code === 'check-failed')).toBe(true)
+
+    const emptyAcceptance = buildFigureAcceptanceFile({
+      artifact: artifacts[0]!,
+      checks: checksFixture(),
+      generatedBy: { tool: 'verify_patent_figure', version: '1' },
+      caseChecks: computeCaseChecks({ bindings: [], figures: [] }).checks,
+      claimBindings: [],
+    })
+    const unassessed = verifyCaseChecksForAcceptance({ acceptance: emptyAcceptance, artifacts: [] })
+    expect(unassessed.issues.some(issue => issue.code === 'not-assessed')).toBe(true)
   })
 })

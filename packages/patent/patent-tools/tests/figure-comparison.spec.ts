@@ -227,4 +227,151 @@ describe('compareFigureAnalysis', () => {
     expect(report.findings).toEqual([])
     expect(report.relationStatus).toBe('not_assessed')
   })
+
+  it('drops empty-endpoint relations, infers expected directions, and deduplicates', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [
+          { source: ' ', target: '20', kind: 'connects' },
+          { source: '10', target: '20', kind: 'connects' },
+          { source: '10', target: '20', kind: 'connects', direction: 'undirected' },
+        ],
+      },
+      actual: {
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [{ source: '20', target: '10', kind: 'connects', direction: 'undirected' }],
+      },
+    })
+    expect(report.relationStatus).toBe('passed')
+    expect(report.expectedRelationCount).toBe(1)
+    expect(report.actualRelationCount).toBe(1)
+  })
+
+  it('marks an unknown expected relation without a matching actual as not assessed', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'unknown' }],
+      },
+      actual: { components: [], relations: [] },
+    })
+    expect(report.findings).toEqual([])
+    expect(report.relationStatus).toBe('not_assessed')
+  })
+
+  it('reports direction mismatches for direct and crossed endpoints', () => {
+    const direct = compareFigureAnalysis({
+      expected: {
+        figureNumber: 1,
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'data_flow', direction: 'directed' }],
+      },
+      actual: {
+        figureNumber: 1,
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'data_flow', direction: 'undirected' }],
+      },
+    })
+    expect(direct.findings[0]).toMatchObject({ check: 'reversed-relation', ref: '10→20' })
+    expect(direct.findings[0]?.message).toContain('关系方向不符')
+    expect(direct.findings[0]?.message).toContain('为 directed，识图为 undirected')
+
+    const crossed = compareFigureAnalysis({
+      expected: {
+        figureNumber: 1,
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'data_flow', direction: 'directed' }],
+      },
+      actual: {
+        figureNumber: 1,
+        components: [],
+        relations: [{ source: '20', target: '10', kind: 'data_flow', direction: 'undirected' }],
+      },
+    })
+    expect(crossed.findings[0]).toMatchObject({ check: 'reversed-relation', ref: '10→20' })
+  })
+
+  it('does not match a direction mismatch across different figure numbers', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        figureNumber: 1,
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'data_flow', direction: 'directed' }],
+      },
+      actual: {
+        figureNumber: 2,
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'data_flow', direction: 'undirected' }],
+      },
+    })
+    expect(report.findings.map(finding => finding.check)).toEqual(['missing-relation', 'unexpected-relation'])
+  })
+
+  it('treats a reversed unknown actual relation as covering the expected relation', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'directed' }],
+      },
+      actual: {
+        components: [],
+        relations: [{ source: '20', target: '10', kind: 'unknown' }],
+      },
+    })
+    expect(report.findings).toEqual([])
+    expect(report.relationStatus).toBe('not_assessed')
+  })
+
+  it('marks relation comparison not assessed when only one side provides relations', () => {
+    const expectedOnly = compareFigureAnalysis({
+      expected: {
+        components: [{ refNumber: '10', name: '壳体' }],
+        relations: [{ source: '10', target: '20', kind: 'connects' }],
+      },
+      actual: { components: [{ refNumber: '10', name: '壳体' }] },
+    })
+    expect(expectedOnly.relationStatus).toBe('not_assessed')
+    expect(expectedOnly.expectedRelationCount).toBe(1)
+    expect(expectedOnly.actualRelationCount).toBe(0)
+    expect(expectedOnly.summary).toContain('未评估')
+
+    const actualOnly = compareFigureAnalysis({
+      expected: { components: [] },
+      actual: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      },
+    })
+    expect(actualOnly.relationStatus).toBe('not_assessed')
+    expect(actualOnly.expectedRelationCount).toBe(0)
+    expect(actualOnly.actualRelationCount).toBe(1)
+  })
+
+  it('marks empty relation lists on both sides as not assessed', () => {
+    const report = compareFigureAnalysis({
+      expected: { components: [], relations: [] },
+      actual: { components: [], relations: [] },
+    })
+    expect(report.relationStatus).toBe('not_assessed')
+    expect(report.status).toBe('not_assessed')
+    expect(report.summary).toContain('两侧都没有可比对的标号与关系')
+  })
+
+  it('marks unreadable relations with no marks as not assessed', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      },
+      actual: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'connects' }],
+      },
+    })
+    expect(report.findings).toEqual([])
+    expect(report.relationStatus).toBe('not_assessed')
+    expect(report.status).toBe('not_assessed')
+    expect(report.summary).toContain('关系清单缺失或无法可靠判断')
+  })
 })

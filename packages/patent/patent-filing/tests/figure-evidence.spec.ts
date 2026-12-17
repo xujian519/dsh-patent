@@ -1350,3 +1350,108 @@ describe('resolveFigureEvidence source binding', () => {
     }
   })
 })
+
+describe('resolveFigureEvidence case-check gate', () => {
+  function formalContent(svgPath: string): BuildFilingInput['content'] {
+    return { abstract: [], claims: [], specification: [], figures: [svgPath] }
+  }
+
+  it('reports a missing caseChecks provider under warning and rejects it under error', async () => {
+    const value = formalV2()
+    try {
+      const { caseChecks: _omitted, ...withoutCaseChecks } = providers({
+        read: () => Promise.resolve(readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), value.v2)),
+      })
+      const warned = await resolveFigureEvidence(
+        input({ content: formalContent(value.svgPath) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => withoutCaseChecks,
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(warned.warnings).toContainEqual(expect.stringContaining('caseChecks'))
+      await expectCode(resolveFigureEvidence(
+        input({ content: formalContent(value.svgPath) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => withoutCaseChecks,
+        }),
+        '/tmp/work',
+        signal,
+      ), 'setup_required')
+    } finally {
+      rmSync(value.dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports case-check verifier failures and rejects failed case-check issues', async () => {
+    const value = formalV2()
+    try {
+      const baseRead = () => Promise.resolve(
+        readResult(record({ status: 'approved', approvalReceiptRef: receiptRef }), value.v2),
+      )
+      const failed = await resolveFigureEvidence(
+        input({ content: formalContent(value.svgPath) }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: baseRead,
+            caseChecks: {
+              verify: () => Promise.reject(new FigureCapabilityError('digest-mismatch', 'case-stale')),
+            },
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(failed.warnings).toContainEqual(expect.stringContaining('附图案级检查重算失败：case-stale'))
+
+      await expectCode(resolveFigureEvidence(
+        input({ content: formalContent(value.svgPath) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: baseRead,
+            caseChecks: {
+              verify: () => Promise.reject(new FigureCapabilityError('digest-mismatch', 'case-stale')),
+            },
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'digest-mismatch')
+
+      await expectCode(resolveFigureEvidence(
+        input({ content: formalContent(value.svgPath) }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: baseRead,
+            caseChecks: {
+              verify: () => Promise.resolve({
+                checks: caseChecks(),
+                consistent: true,
+                issues: [{
+                  code: 'content-mismatch',
+                  check: 'setConsistency',
+                  message: '跨图不一致',
+                }],
+              }),
+            },
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(value.dir, { recursive: true, force: true })
+    }
+  })
+})

@@ -224,8 +224,11 @@ function compareRelations(
   const used = new Set<number>()
   let unassessed = false
   const relationRef = (relation: NormalizedRelation): string => `${relation.source}→${relation.target}`
-  const describe = (relation: NormalizedRelation): string =>
-    `${relationRef(relation)}（${relation.kind}${relation.direction === undefined ? '' : `/${relation.direction}`}${relation.figureNumber === undefined ? '' : `，图 ${String(relation.figureNumber)}`}）`
+  const describe = (relation: NormalizedRelation): string => {
+    /* v8 ignore next -- describe is only called for assessable relations, which always have a resolved direction. */
+    const direction = relation.direction === undefined ? '' : `/${relation.direction}`
+    return `${relationRef(relation)}（${relation.kind}${direction}${relation.figureNumber === undefined ? '' : `，图 ${String(relation.figureNumber)}`}）`
+  }
 
   for (const wanted of expected) {
     if (!wanted.assessable) {
@@ -299,10 +302,14 @@ function compareRelations(
     if (directionMismatch >= 0) {
       used.add(directionMismatch)
       const found = actual[directionMismatch] as NormalizedRelation
+      /* v8 ignore next -- assessable expected relations always have a resolved direction. */
+      const wantedDirection = wanted.direction ?? '未知'
+      /* v8 ignore next -- direction mismatches only match candidates with a concrete direction. */
+      const foundDirection = found.direction ?? '未知'
       findings.push({
         check: 'reversed-relation',
         ref: relationRef(wanted),
-        message: `关系方向不符：期望 ${wanted.source}→${wanted.target} 为 ${wanted.direction ?? '未知'}，识图为 ${found.direction ?? '未知'}`,
+        message: `关系方向不符：期望 ${wanted.source}→${wanted.target} 为 ${wantedDirection}，识图为 ${foundDirection}`,
       })
       continue
     }

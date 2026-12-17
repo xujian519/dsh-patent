@@ -25,7 +25,7 @@ export const MARK_COMPONENT_SCHEMA = {
   },
 } as const
 
-/** 报告尾部共用字段：四态结论、摘要与一个发布周期的旧布尔结论。 */
+/** 报告尾部共用字段：四态结论与摘要。 */
 export const REPORT_TAIL_FIELDS = {
   status: {
     type: 'string',
@@ -34,11 +34,6 @@ export const REPORT_TAIL_FIELDS = {
     description: '四态结论：passed 通过；failed 有阻断缺陷；not_assessed 未评估（输入不足或检查未执行）；not_applicable 本图/本程序不适用',
   },
   summary: { type: 'string', required: true },
-  consistent: {
-    type: 'boolean',
-    required: true,
-    description: '旧布尔结论，等于 status === "passed"；保留一个发布周期，门禁请改读 status',
-  },
 } as const
 
 /** 发现条目的通用字段：检查名与说明，可选提示级标记。 */

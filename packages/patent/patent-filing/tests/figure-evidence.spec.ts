@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import {
   FigureCapabilityError,
   type AcceptanceArtifactResult,
+  type CaseCheckName,
   type FigureAcceptanceRecord,
   type FigureCapabilityProviders,
   type FigureCheckReport,
@@ -26,6 +27,14 @@ const signal = new AbortController().signal
 
 function report(status: FigureCheckReport['status']): FigureCheckReport {
   return { status, findings: [], assessmentIssues: [], summary: status }
+}
+
+function caseChecks(status: FigureCheckReport['status'] = 'passed'): Record<CaseCheckName, FigureCheckReport> {
+  return {
+    setConsistency: report(status),
+    claimReferenceCheck: report(status),
+    claimRelationCheck: report(status),
+  }
 }
 
 function checks(status: FigureCheckReport['status'] = 'passed'): FigureChecks {
@@ -91,6 +100,7 @@ function providers(overrides: {
   read?: FigureCapabilityProviders['artifacts']['read']
   verify?: FigureCapabilityProviders['verification']['verify']
   approvals?: FigureCapabilityProviders['approvals']['verify']
+  caseChecks?: FigureCapabilityProviders['caseChecks']
 } = {}): FigureCapabilityProviders {
   return {
     artifacts: { read: overrides.read ?? (() => Promise.resolve(readResult())) },
@@ -107,6 +117,13 @@ function providers(overrides: {
         issuer: 'host',
         decision: 'approved' as const,
       })),
+    },
+    caseChecks: overrides.caseChecks ?? {
+      verify: () => Promise.resolve({
+        checks: caseChecks(),
+        consistent: true,
+        issues: [],
+      }),
     },
   }
 }
@@ -214,6 +231,31 @@ describe('resolveFigureEvidence gate', () => {
       '/tmp/work',
       signal,
     ), 'figure_evidence_rejected')
+  })
+
+  it('rejects failed or unassessed case checks under the error gate and reports them under warning', async () => {
+    const failing = providers({
+      caseChecks: {
+        verify: () => Promise.resolve({
+          checks: caseChecks('failed'),
+          consistent: true,
+          issues: [{ code: 'check-failed', check: 'setConsistency', message: '跨图一致性未通过' }],
+        }),
+      },
+    })
+    await expectCode(resolveFigureEvidence(
+      input(),
+      options({ workRoot: '/tmp', figureCapabilities: () => failing }),
+      '/tmp/work',
+      signal,
+    ), 'figure_evidence_rejected')
+    const warned = await resolveFigureEvidence(
+      input(),
+      options({ workRoot: '/tmp', figureCapabilities: () => failing, figureEvidenceGate: 'warning' }),
+      '/tmp/work',
+      signal,
+    )
+    expect(warned.warnings.some(warning => warning.includes('附图案级检查'))).toBe(true)
   })
 
   it('rejects a draft with figures but no acceptance ref under the default gate', async () => {

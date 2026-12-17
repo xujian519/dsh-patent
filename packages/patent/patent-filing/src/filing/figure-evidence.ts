@@ -16,6 +16,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalExpectation,
+  FigureAcceptanceFile,
   FigureCapabilityProviders,
   FigureCheckReport,
   FigureCheckStatus,
@@ -64,6 +65,8 @@ export type FigureEvidenceOutcome = {
   readonly bindings?: readonly FigureEvidenceBinding[]
   /** 门禁为 `warning` 时记录的全部问题（含未评估项）。 */
   readonly warnings: string[]
+  /** 已读取的验收文件；读取成功时给出，供案级检查复核。 */
+  readonly acceptance?: FigureAcceptanceFile
 }
 
 /** 单图证据评估的输入；拼版与成文共用同一份判据。 */
@@ -182,10 +185,11 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
     )
   }
   const warnings = issues.map(issue => `附图证据：${issue.check}：${issue.message}`)
-  if (bound.binding === undefined) return { summary, warnings }
+  if (bound.binding === undefined) return { summary, warnings, acceptance: read.acceptance }
   return {
     summary,
     warnings,
+    acceptance: read.acceptance,
     binding: {
       acceptanceRef,
       artifactRef: read.artifactRef,
@@ -240,6 +244,7 @@ export async function resolveFigureEvidence(
   const summaries: FigureEvidenceSummary[] = []
   const bindings: FigureEvidenceBinding[] = []
   const warnings: string[] = []
+  let acceptance: FigureAcceptanceFile | undefined
   for (let figureNumber = 1; figureNumber <= figureCount; figureNumber += 1) {
     const outcome = await evaluateFigureEvidence({
       caseDir,
@@ -253,10 +258,46 @@ export async function resolveFigureEvidence(
     if (outcome.summary !== undefined) summaries.push(outcome.summary)
     if (outcome.binding !== undefined) bindings.push(outcome.binding)
     warnings.push(...outcome.warnings)
+    if (acceptance === undefined && outcome.acceptance !== undefined) acceptance = outcome.acceptance
+  }
+  // basic 降级门只保证 renderCheck+deliveryReview；legacy v1 无结构化图面标号，无法评估案级检查。
+  const basicEvidence = summaries.some(summary => summary.evidenceGrade === 'basic')
+  if (!basicEvidence) {
+    const caseVerifier = providers.caseChecks
+    if (caseVerifier === undefined) {
+      const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
+      if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
+      warnings.push(message)
+    } else if (acceptance !== undefined) {
+      signal.throwIfAborted()
+      let caseResult
+      try {
+        caseResult = await caseVerifier.verify({
+          caseDir,
+          acceptanceRef,
+          acceptance,
+          claims: input.content.claims,
+        })
+      } catch (error) {
+        return evidenceFailure(gate, '附图案级检查重算失败', error)
+      }
+      for (const issue of caseResult.issues) {
+        warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
+      }
+      if (gate === 'error' && caseResult.issues.length > 0) {
+        throw new PatentFilingError(
+          `附图案级检查未通过复核（${acceptanceRef}）：${caseResult.issues
+            .map(issue => `${issue.check}: ${issue.message}`)
+            .join('；')}`,
+          'figure_evidence_rejected',
+        )
+      }
+    }
   }
   return {
     ...(summaries[0] === undefined ? {} : { summary: summaries[0] }),
     ...(bindings[0] === undefined ? {} : { binding: bindings[0] }),
+    ...(acceptance === undefined ? {} : { acceptance }),
     summaries,
     bindings,
     warnings,

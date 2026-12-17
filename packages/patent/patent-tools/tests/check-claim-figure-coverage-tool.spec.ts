@@ -45,7 +45,6 @@ type ToolValue = {
   unboundFeatureCount: number
   findings: { check: string; claimId: string; feature: string; ref?: string; message: string }[]
   summary: string
-  covered: boolean
 }
 
 const figures = [
@@ -56,7 +55,7 @@ const figures = [
 ]
 
 describe('check_claim_figure_coverage tool', () => {
-  it('特征与标号全部对上时返回 covered', async () => {
+  it('特征与标号全部对上时通过并渲染结论', async () => {
     const ctx = await ctxWith(createCheckClaimFigureCoverageTool())
     const result = await execute(ctx, 'check_claim_figure_coverage', {
       bindings: [
@@ -67,7 +66,6 @@ describe('check_claim_figure_coverage tool', () => {
     }, 'coverage-ok')
 
     const value = valueOf(result)
-    expect(value.covered).toBe(true)
     expect(value.boundFeatureCount).toBe(2)
     expect(value.unboundFeatureCount).toBe(0)
     expect(value.findings).toEqual([])
@@ -85,7 +83,6 @@ describe('check_claim_figure_coverage tool', () => {
     }, 'coverage-findings')
 
     const value = valueOf(result)
-    expect(value.covered).toBe(false)
     expect(value.findings.map(finding => finding.check)).toEqual(['feature-unbound', 'ref-not-on-figure'])
     const rendered = text(result)
     expect(rendered).toContain('## 未指定标号')
@@ -102,6 +99,43 @@ describe('check_claim_figure_coverage tool', () => {
 
     expect(valueOf(result).findings[0]).toMatchObject({ check: 'feature-empty' })
     expect(text(result)).toContain('## 空特征')
+  })
+
+  it('声明关系但图面缺关系数据时渲染未评估结论', async () => {
+    const ctx = await ctxWith(createCheckClaimFigureCoverageTool())
+    const result = await execute(ctx, 'check_claim_figure_coverage', {
+      bindings: [{
+        claim_id: 'claim_1',
+        feature: '壳体与盖板连接',
+        ref_numbers: ['10', '20'],
+        relation: { source: '10', target: '20', kind: 'connects' },
+      }],
+      figures,
+    }, 'coverage-relation-unassessed')
+
+    const value = valueOf(result)
+    expect(value.findings).toEqual([])
+    expect(text(result)).toContain('未评估')
+  })
+
+  it('声明关系且图面关系匹配时渲染通过结论', async () => {
+    const ctx = await ctxWith(createCheckClaimFigureCoverageTool())
+    const result = await execute(ctx, 'check_claim_figure_coverage', {
+      bindings: [{
+        claim_id: 'claim_1',
+        feature: '壳体与盖板连接',
+        ref_numbers: ['10', '20'],
+        relation: { source: '10', target: '20', kind: 'connects' },
+      }],
+      figures: [{
+        ...figures[0],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      }],
+    }, 'coverage-relation-passed')
+
+    const value = valueOf(result)
+    expect(value.findings).toEqual([])
+    expect(text(result)).toContain('权项要素图面覆盖检查通过')
   })
 
   it('bindings 为空时报 invalid_tool_input', async () => {

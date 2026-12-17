@@ -20,6 +20,7 @@ import { renderVectorLayout } from './vector-layout.ts'
 import { withViewName } from './vector-view-name.ts'
 import { APPEARANCE_VIEW_NAMES, buildAppearanceViewSheet } from './appearance-view-sheet.ts'
 import type { AppearanceViewName } from './appearance-view-sheet.ts'
+import type { RelationDirection, SectionRelationKind } from './relations.ts'
 
 /** 直接绘制 SVG 的图型（不经 Graphviz）。 */
 const VECTOR_FIGURE_TYPES = ['circuit', 'plot', 'cross_section', 'sequence_diagram', 'appearance_view'] as const
@@ -90,6 +91,20 @@ export type SectionSourceJson = {
   part_size_mm?: readonly number[]
 }
 
+/** 剖视图装配关系（`sections.relations`）；端点引用 `parts[].label` 的标号文本。 */
+export type SectionRelationJson = {
+  /** 源零件标签（`parts[].label`，须在零件中唯一存在）。 */
+  from: string
+  /** 目标零件标签（`parts[].label`，须在零件中唯一存在）。 */
+  to: string
+  /** 装配关系类型。 */
+  kind: SectionRelationKind
+  /** 关系方向；缺省按关系类型取默认方向。 */
+  direction?: RelationDirection
+  /** 关系说明。 */
+  label?: string
+}
+
 /** 剖视图输入（与工具 schema 同形）。 */
 export type SectionFigureJson = {
   outline?: readonly (readonly number[])[]
@@ -131,6 +146,8 @@ export type SectionFigureJson = {
   }[]
   /** 剖切来源：给出时零件轮廓（含孔）与剖面线由模型切出，`parts` 只给标号、剖面线参数与线宽。 */
   source?: SectionSourceJson
+  /** 装配关系（可选）；缺省时剖视图关系检查为 `not_assessed`，不按“无关系”处理。 */
+  relations?: readonly SectionRelationJson[]
   labels?: readonly {
     text: string
     at: readonly number[]

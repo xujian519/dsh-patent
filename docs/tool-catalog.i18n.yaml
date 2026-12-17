@@ -438,11 +438,11 @@
   en: fc27eeedc8668da7
   zh: fc27eeedc8668da7
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/check-claim-figure-coverage:
-  en: a7bc5dcde2284ca8
-  zh: 633ee61679caaff9
+  en: 444d09eba4a8fca0
+  zh: 659b86b0885f8b83
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/check-patent-figure-consistency:
-  en: 199114c78c590201
-  zh: 9ae07dad61eb260b
+  en: 225688820e1da0ef
+  zh: 3afcad8b2566c9c8
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/claim-chart-build:
   en: 3373487b54fdba9b
   zh: d6385de3e26fc44b
@@ -450,8 +450,8 @@
   en: 891ef761021c4b85
   zh: 8852984985c580a7
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/compare-patent-figure-analysis:
-  en: 9fce35bccc77e399
-  zh: fc800a3b5ffb19b5
+  en: 0419a76f2f38b217
+  zh: 185649170027c643
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/domain-check:
   en: a4e228f23c743a9d
   zh: de2baaa911cb048c
@@ -471,8 +471,8 @@
   en: e643e83700972978
   zh: e643e83700972978
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/generate-structure-figure:
-  en: f4836e309e1278bf
-  zh: 93e8d1c5c60a5868
+  en: 8470e35aa601ee44
+  zh: 90fb1c874d63ca12
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/knowledge-note-save:
   en: 1b6d123015df161f
   zh: cfc5be2cab864355
@@ -549,8 +549,8 @@
   en: eec7398f36718ecd
   zh: b1712e054f92e3f7
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/verify-patent-figure:
-  en: ef824d7c881a0f24
-  zh: 059891869d467c1e
+  en: 9794ed944c50a241
+  zh: ec65a5749176acaa
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/workbench-link-patent-case:
   en: 741d1b343fdd9a5d
   zh: c7bedff341d7faae
@@ -567,11 +567,11 @@
   en: b4acc0441e4efa93
   zh: b4acc0441e4efa93
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/build-patent-filing:
-  en: c467285bdb2f2dd5
-  zh: c467285bdb2f2dd5
+  en: 65353adf4131f1d7
+  zh: 65353adf4131f1d7
 /tool-schema-catalog/deepseek-ai-dsh-patent-filing/verify-patent-filing:
-  en: b996da71fafb52c5
-  zh: b996da71fafb52c5
+  en: 406d8cdada682387
+  zh: 406d8cdada682387
 /tool-schema-catalog/deepseek-ai-dsh-patent-deadline:
   en: ba0d1ad10812e2db
   zh: ba0d1ad10812e2db

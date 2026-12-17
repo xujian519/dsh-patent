@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/patent-figure-legacy-booleans-removal/guide.md
+/:
+  en: 9666668506378691
+  zh: a41cb2a69d4964a3
+/legacy-consistent-and-covered-figure-booleans-removed:
+  en: e3355b6cb9fb1508
+  zh: f36323555feaac96
+/legacy-consistent-and-covered-figure-booleans-removed/change:
+  en: f327ab597a435cb7
+  zh: f22ee19d1d8158a9
+/legacy-consistent-and-covered-figure-booleans-removed/migration:
+  en: ba339aae0a12f416
+  zh: 3ad145769ed1882c

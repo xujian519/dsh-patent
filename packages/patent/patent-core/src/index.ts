@@ -805,7 +805,6 @@ export {
   assertFigureAcceptanceFile,
   evidenceDigest,
   figureAcceptanceEvidenceGrade,
-  /** @public error and version reader paired with the published acceptance API; expires 2027-06-30 */
   FigureAcceptanceError,
   FigureAcceptanceRecordError,
   parseFigureAcceptanceJson,
@@ -819,6 +818,8 @@ export type {
   CaseAcceptanceRecordV1,
   CaseAcceptanceRecordV2,
   CaseCheckName,
+  CaseClaimBinding,
+  CaseClaimRelationBinding,
   EvidenceAssessment,
   EvidenceCheckReport,
   EvidenceObject,

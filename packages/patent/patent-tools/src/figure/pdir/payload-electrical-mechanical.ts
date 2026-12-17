@@ -198,21 +198,30 @@ export type StructureCenterlinePayload = {
 /** 结构线稿隐藏线线型白名单。 */
 export const STRUCTURE_HIDDEN_LINE_STYLES = (['solid', 'dashed'] as const) satisfies readonly StructureHiddenLineStyle[]
 
+/** 结构线稿与装配图共用的投影语义：模型引用、视图需求与件号锚点。 */
+export type ProjectionPayloadSemantics = {
+  readonly modelPaths: readonly string[]
+  readonly views?: readonly StructureViewName[]
+  readonly scale?: number
+  readonly showHidden?: boolean
+  readonly lineWidthMm?: number
+  readonly hiddenLineStyle?: StructureHiddenLineStyle
+  readonly exploded?: boolean
+  readonly callouts: readonly StructureCalloutPayload[]
+  readonly details: readonly StructureDetailPayload[]
+  readonly centerlines: readonly StructureCenterlinePayload[]
+}
+
 /** 结构线稿 payload：模型引用、视图需求与件号锚点。 */
 export type StructurePayload = {
   readonly version: 1
-  readonly structure: {
-    readonly modelPaths: readonly string[]
-    readonly views?: readonly StructureViewName[]
-    readonly scale?: number
-    readonly showHidden?: boolean
-    readonly lineWidthMm?: number
-    readonly hiddenLineStyle?: StructureHiddenLineStyle
-    readonly exploded?: boolean
-    readonly callouts: readonly StructureCalloutPayload[]
-    readonly details: readonly StructureDetailPayload[]
-    readonly centerlines: readonly StructureCenterlinePayload[]
-  }
+  readonly structure: ProjectionPayloadSemantics
+}
+
+/** 装配图 payload：多零件模型投影、视图需求与件号锚点。 */
+export type AssemblyPayload = {
+  readonly version: 1
+  readonly assembly: ProjectionPayloadSemantics
 }
 
 /** 电路图 payload schema。 */
@@ -440,76 +449,95 @@ export const SECTION_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
   },
 }
 
-/** 结构线稿 payload schema。 */
-export const STRUCTURE_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['version', 'structure'],
-  properties: {
-    version: { const: 1 },
-    structure: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['modelPaths', 'callouts', 'details', 'centerlines'],
-      properties: {
-        modelPaths: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } },
-        views: { type: 'array', minItems: 1, items: { enum: [...STRUCTURE_VIEWS] } },
-        scale: { type: 'number', exclusiveMinimum: 0 },
-        showHidden: { type: 'boolean' },
-        lineWidthMm: { enum: [...STRUCTURE_LINE_WIDTH_SERIES] },
-        hiddenLineStyle: { enum: [...STRUCTURE_HIDDEN_LINE_STYLES] },
-        exploded: { type: 'boolean' },
-        callouts: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['componentId'],
-            properties: {
-              componentId: { type: 'string', minLength: 1 },
-              point3d: VEC3_SCHEMA,
-              model: { type: 'integer', minimum: 0 },
+/**
+ * 构造结构线稿/装配图的 payload schema。
+ * @param key - 语义载荷键（`structure` 或 `assembly`）。
+ * @param minModels - 模型路径最少项数；装配图至少两个零件。
+ * @param requireCalloutModel - 件号是否必须声明所属零件下标。
+ * @returns 版本化 payload schema。
+ */
+function projectionPayloadSchema(
+  key: 'structure' | 'assembly',
+  minModels: number,
+  requireCalloutModel: boolean,
+): FigureTypePayloadSchema {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['version', key],
+    properties: {
+      version: { const: 1 },
+      [key]: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['modelPaths', 'callouts', 'details', 'centerlines'],
+        properties: {
+          modelPaths: { type: 'array', minItems: minModels, items: { type: 'string', minLength: 1 } },
+          views: { type: 'array', minItems: 1, items: { enum: [...STRUCTURE_VIEWS] } },
+          scale: { type: 'number', exclusiveMinimum: 0 },
+          showHidden: { type: 'boolean' },
+          lineWidthMm: { enum: [...STRUCTURE_LINE_WIDTH_SERIES] },
+          hiddenLineStyle: { enum: [...STRUCTURE_HIDDEN_LINE_STYLES] },
+          exploded: { type: 'boolean' },
+          callouts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: requireCalloutModel ? ['componentId', 'model'] : ['componentId'],
+              properties: {
+                componentId: { type: 'string', minLength: 1 },
+                point3d: VEC3_SCHEMA,
+                model: { type: 'integer', minimum: 0 },
+              },
             },
           },
-        },
-        details: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['base', 'center', 'radiusMm'],
-            properties: {
-              base: { enum: [...STRUCTURE_VIEWS] },
-              center: VEC3_SCHEMA,
-              radiusMm: { type: 'number', exclusiveMinimum: 0 },
-              scale: { type: 'number', exclusiveMinimum: 0 },
-              reference: { type: 'string' },
+          details: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['base', 'center', 'radiusMm'],
+              properties: {
+                base: { enum: [...STRUCTURE_VIEWS] },
+                center: VEC3_SCHEMA,
+                radiusMm: { type: 'number', exclusiveMinimum: 0 },
+                scale: { type: 'number', exclusiveMinimum: 0 },
+                reference: { type: 'string' },
+              },
             },
           },
-        },
-        centerlines: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['view', 'from', 'to'],
-            properties: {
-              view: { enum: [...STRUCTURE_VIEWS] },
-              from: POINT_SCHEMA,
-              to: POINT_SCHEMA,
+          centerlines: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['view', 'from', 'to'],
+              properties: {
+                view: { enum: [...STRUCTURE_VIEWS] },
+                from: POINT_SCHEMA,
+                to: POINT_SCHEMA,
+              },
             },
           },
         },
       },
     },
-  },
+  }
 }
+
+/** 结构线稿 payload schema。 */
+export const STRUCTURE_PAYLOAD_SCHEMA: FigureTypePayloadSchema = projectionPayloadSchema('structure', 1, false)
+
+/** 装配图 payload schema；要求至少两个零件且件号写明所属零件。 */
+export const ASSEMBLY_PAYLOAD_SCHEMA: FigureTypePayloadSchema = projectionPayloadSchema('assembly', 2, true)
 
 declare module '@deepseek-ai/dsh-patent-core' {
   interface FigureTypePayloadMap {
     'electrical.circuit': CircuitPayload
     'mechanical.plot': PlotPayload
     'mechanical.section': SectionPayload
+    'mechanical.assembly': AssemblyPayload
     'mechanical.structure': StructurePayload
   }
 }
@@ -519,6 +547,7 @@ declare module '../pdir.ts' {
     'electrical.circuit': typeof CIRCUIT_PAYLOAD_SCHEMA
     'mechanical.plot': typeof PLOT_PAYLOAD_SCHEMA
     'mechanical.section': typeof SECTION_PAYLOAD_SCHEMA
+    'mechanical.assembly': typeof ASSEMBLY_PAYLOAD_SCHEMA
     'mechanical.structure': typeof STRUCTURE_PAYLOAD_SCHEMA
   }
 }

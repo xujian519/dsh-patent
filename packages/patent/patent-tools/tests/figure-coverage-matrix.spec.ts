@@ -27,6 +27,7 @@ type SectionSourceJson = NonNullable<SectionFigureJson['source']>
 type SectionLabelJson = NonNullable<SectionFigureJson['labels']>[number]
 type SectionCuttingMarkJson = NonNullable<SectionFigureJson['cutting_marks']>[number]
 type SectionBreakLineJson = NonNullable<SectionFigureJson['break_lines']>[number]
+type SectionRelationJson = NonNullable<SectionFigureJson['relations']>[number]
 type SequenceParticipantJson = SequenceFigureJson['participants'][number]
 type SequenceMessageJson = SequenceFigureJson['messages'][number]
 type AppearanceViewJson = AppearanceFigureJson['views'][number]
@@ -50,7 +51,7 @@ const FLOWCHART_NEXT_KEYS = ['id', 'label'] as const satisfies readonly (keyof F
 const STATE_KEYS = ['id', 'label', 'kind'] as const satisfies readonly (keyof StateNode)[]
 const TRANSITION_KEYS = ['from', 'to', 'label'] as const satisfies readonly (keyof StateTransition)[]
 const BLOCK_KEYS = ['id', 'label', 'type'] as const satisfies readonly (keyof BlockDiagramBlock)[]
-const CONNECTION_KEYS = ['from', 'to', 'label'] as const satisfies readonly (keyof BlockDiagramConnection)[]
+const CONNECTION_KEYS = ['from', 'to', 'label', 'kind'] as const satisfies readonly (keyof BlockDiagramConnection)[]
 const TREE_KEYS = ['id', 'label', 'children'] as const satisfies readonly (keyof HierarchyNode)[]
 const CIRCUIT_KEYS = (['components', 'connections', 'cell_width_mm', 'cell_height_mm'] as const) satisfies readonly (keyof CircuitFigureJson)[]
 const CIRCUIT_COMPONENT_KEYS = (['id', 'kind', 'label', 'col', 'row'] as const) satisfies readonly (keyof CircuitComponentJson)[]
@@ -61,7 +62,7 @@ const PLOT_KEYS = ([
 ] as const) satisfies readonly (keyof PlotFigureJson)[]
 const PLOT_SERIES_KEYS = ['name', 'points', 'marker'] as const satisfies readonly (keyof PlotSeriesJson)[]
 const SECTION_KEYS = ([
-  'outline', 'parts', 'source', 'labels', 'centerlines', 'cutting_marks', 'break_lines',
+  'outline', 'parts', 'source', 'relations', 'labels', 'centerlines', 'cutting_marks', 'break_lines',
   'label_font_size_mm', 'stroke_width_mm', 'thin_stroke_width_mm', 'padding_mm',
 ] as const) satisfies readonly (keyof SectionFigureJson)[]
 const SECTION_PART_KEYS = (['label', 'part_group', 'outline', 'anchor', 'holes', 'hatch_segments', 'hatch', 'stroke_width_mm'] as const) satisfies readonly (keyof SectionPartJson)[]
@@ -70,6 +71,7 @@ const SECTION_PLANE_KEYS = (['origin', 'normal', 'reference'] as const) satisfie
 const SECTION_LABEL_KEYS = ['text', 'at', 'from'] as const satisfies readonly (keyof SectionLabelJson)[]
 const SECTION_MARK_KEYS = ['id', 'from', 'to', 'arrow'] as const satisfies readonly (keyof SectionCuttingMarkJson)[]
 const SECTION_BREAK_KEYS = (['from', 'to', 'style', 'amplitude_mm', 'teeth'] as const) satisfies readonly (keyof SectionBreakLineJson)[]
+const SECTION_RELATION_KEYS = (['from', 'to', 'kind', 'direction', 'label'] as const) satisfies readonly (keyof SectionRelationJson)[]
 const SEQUENCE_KEYS = (['participants', 'messages', 'box_width_mm', 'message_spacing_mm', 'padding_mm'] as const) satisfies readonly (keyof SequenceFigureJson)[]
 const SEQUENCE_PARTICIPANT_KEYS = ['id', 'label'] as const satisfies readonly (keyof SequenceParticipantJson)[]
 const SEQUENCE_MESSAGE_KEYS = (['from', 'to', 'label', 'kind', 'activate'] as const) satisfies readonly (keyof SequenceMessageJson)[]
@@ -140,6 +142,7 @@ describe('附图输入覆盖矩阵', () => {
     expectKeys('sections.labels[]', SECTION_LABEL_KEYS)
     expectKeys('sections.cutting_marks[]', SECTION_MARK_KEYS)
     expectKeys('sections.break_lines[]', SECTION_BREAK_KEYS)
+    expectKeys('sections.relations[]', SECTION_RELATION_KEYS)
     expectKeys('sequence', SEQUENCE_KEYS)
     expectKeys('sequence.participants[]', SEQUENCE_PARTICIPANT_KEYS)
     expectKeys('sequence.messages[]', SEQUENCE_MESSAGE_KEYS)

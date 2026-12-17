@@ -200,11 +200,15 @@ async function resolveModelPaths(modelPath: string, cwd: string): Promise<string
  * @param paths - the model-supplied file paths.
  * @param cwd - the working directory for relative paths.
  * @returns 绝对路径列表（与入参同序）。
- * @throws PatentToolError when the list is empty, a path is missing/not a file/unsupported, or repeats.
+ * @throws PatentToolError when the list has fewer than two paths, a path is missing/not a file/unsupported, or repeats.
  */
 async function resolveAssemblyPaths(paths: readonly string[], cwd: string): Promise<string[]> {
-  if (paths.length === 0) {
-    throw new PatentToolError('invalid_tool_input', 'model_paths 不能为空：装配体至少要有一个模型文件', { tool: 'generate_structure_figure' })
+  if (paths.length < 2) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'model_paths 至少需要两个模型文件：装配体把多个零件投影成一张图，单模型请用 model_path',
+      { tool: 'generate_structure_figure' },
+    )
   }
   const resolved: string[] = []
   for (const [index, modelPath] of paths.entries()) {

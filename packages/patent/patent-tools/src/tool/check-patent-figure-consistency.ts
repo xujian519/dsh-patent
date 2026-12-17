@@ -28,7 +28,7 @@ export type CheckPatentFigureConsistencyInput = {
   claim_context?: string | undefined
 }
 
-const DESCRIPTION = '校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。consistent 保留一个发布周期，等于 status === "passed"。'
+const DESCRIPTION = '校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。'
 
 /** 输出条目共用的图号字段。 */
 const FIGURE_NUMBER_FIELD = { type: 'integer', required: true } as const
@@ -147,7 +147,6 @@ function toOutput(report: FigureSetReport): {
   warnings: string[]
   status: FigureSetReport['status']
   summary: string
-  consistent: boolean
 } {
   const numericComponents = Object.entries(report.numericComponents)
     .map(([refNumber, value]) => ({ refNumber, name: value.name, figureNumbers: [...value.figureNumbers] }))
@@ -161,6 +160,5 @@ function toOutput(report: FigureSetReport): {
     warnings: [...report.warnings],
     status: report.status,
     summary: report.summary,
-    consistent: report.consistent,
   }
 }

@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 import type { CaseId, FigureId, PdirDocument } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
+  ASSEMBLY_PAYLOAD_SCHEMA,
   CIRCUIT_PAYLOAD_SCHEMA,
   ELECTRICAL_CIRCUIT_PLUGIN,
   ELECTRICAL_MECHANICAL_PLUGINS,
+  MECHANICAL_ASSEMBLY_PLUGIN,
   MECHANICAL_PLOT_PLUGIN,
   MECHANICAL_SECTION_PLUGIN,
   MECHANICAL_STRUCTURE_PLUGIN,
@@ -17,6 +19,7 @@ import {
   assertPayloadMatchesSchema,
 } from '../src/figure/pdir/index.ts'
 import type { CircuitPayload, SectionPayload, StructurePayload } from '../src/figure/pdir/index.ts'
+import type { AssemblyPayload } from '../src/figure/pdir/index.ts'
 import type { FigureTypeCompileResult } from '../src/figure/pdir.ts'
 import { buildCircuitDiagram } from '../src/figure/circuit-diagram.ts'
 import type { CircuitSymbolKind } from '../src/figure/circuit-diagram.ts'
@@ -463,6 +466,54 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(sections.thin_stroke_width_mm).toBe(0.25)
   })
 
+  it('compiles section assembly relations and projects them back', () => {
+    const { result, projected } = roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [
+          { label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' },
+          { label: '2', outline: [[11, 0], [20, 0], [20, 10], [11, 10]], hatch: 'none' },
+        ],
+        relations: [
+          { from: '1', to: '2', kind: 'supports' },
+          { from: '2', to: '1', kind: 'connects', label: '贴合' },
+        ],
+      },
+    })
+    expect(result.relations.map(relation => [
+      relation.source,
+      relation.target,
+      relation.kind,
+      relation.direction,
+      relation.label,
+    ])).toEqual([
+      ['section_part_fig-2_0', 'section_part_fig-2_1', 'supports', 'directed', undefined],
+      ['section_part_fig-2_1', 'section_part_fig-2_0', 'connects', 'undirected', '贴合'],
+    ])
+    const sections = sectionsOf(projected)
+    expect(sections.relations).toEqual([
+      { from: '1', to: '2', kind: 'supports' },
+      { from: '2', to: '1', kind: 'connects', label: '贴合' },
+    ])
+  })
+
+  it('rejects section relations with unknown endpoints or unsupported kinds', () => {
+    expect(() => roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [{ label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' }],
+        relations: [{ from: '1', to: '9', kind: 'connects' }],
+      },
+    })).toThrow(/不存在的零件标签/)
+    expect(() => roundTrip(MECHANICAL_SECTION_PLUGIN, {
+      figure_type: 'cross_section',
+      sections: {
+        parts: [{ label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' }],
+        relations: [{ from: '1', to: '1', kind: 'electrical' }],
+      },
+    })).toThrow(/relations\.kind/)
+  })
+
   it('compiles structure model references, view requirements and callouts', () => {
     const { result, projected } = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, STRUCTURE_INPUT)
 
@@ -511,6 +562,29 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       { base: 'front', center: [0, 0, 0], radius_mm: 2, scale: 3, reference: 'Ⅰ' },
     ])
     expect(projectedRecord.centerlines).toEqual([{ view: 'top', from: [0, 0], to: [10, 0] }])
+  })
+
+  it('compiles assemblies with multi-part model paths and required part ownership', () => {
+    const { result, projected } = roundTrip(MECHANICAL_ASSEMBLY_PLUGIN, {
+      model_paths: ['/tmp/a.step', '/tmp/b.step'],
+      callouts: [
+        { numeral: '1', label: '壳体', point3d: [0, 0, 0], model: 0 },
+        { numeral: '2', point3d: [1, 1, 1], model: 1 },
+      ],
+      exploded: true,
+    })
+    const payload = result.figure.payload as AssemblyPayload
+    expect(payload.assembly.modelPaths).toEqual(['/tmp/a.step', '/tmp/b.step'])
+    expect(payload.assembly.exploded).toBe(true)
+    expect(result.figure.typeId).toBe('mechanical.assembly')
+    expect(result.figure.views[0]?.name).toBe('装配图')
+    const projectedRecord = recordOf(projected)
+    expect(projectedRecord.model_paths).toEqual(['/tmp/a.step', '/tmp/b.step'])
+    expect(projectedRecord.model_path).toBeUndefined()
+    expect(projectedRecord.callouts).toEqual([
+      { numeral: '1', label: '壳体', point3d: [0, 0, 0], model: 0 },
+      { numeral: '2', point3d: [1, 1, 1], model: 1 },
+    ])
   })
 
   it('rejects duplicate structure view names', () => {
@@ -629,6 +703,12 @@ describe('figure PDIR electrical and mechanical payloads', () => {
         structure: { modelPaths: [], callouts: [], details: [], centerlines: [] },
       }, 'mechanical.structure')
     }).toThrow(PdirPayloadSchemaError)
+    expect(() => {
+      assertPayloadMatchesSchema(ASSEMBLY_PAYLOAD_SCHEMA, {
+        version: 1,
+        assembly: { modelPaths: ['/tmp/a.step'], callouts: [], details: [], centerlines: [] },
+      }, 'mechanical.assembly')
+    }).toThrow(PdirPayloadSchemaError)
   })
 
   it('matches the coverage matrix payload targets', () => {
@@ -680,6 +760,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(schemaFields(PLOT_PAYLOAD_SCHEMA)).toEqual(matrixPayloadFields('plot'))
     expect(schemaFields(SECTION_PAYLOAD_SCHEMA)).toEqual(matrixPayloadFields('cross_section'))
     expect(schemaFields(STRUCTURE_PAYLOAD_SCHEMA)).toEqual(matrixPayloadFields('structure'))
+    expect(schemaFields(ASSEMBLY_PAYLOAD_SCHEMA)).toEqual(matrixPayloadFields('assembly'))
   })
 
   it('validates shared numeric and point helpers', () => {
@@ -876,6 +957,11 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       [MECHANICAL_STRUCTURE_PLUGIN, { model_paths: ['/tmp/a.step', ''] }, 'model_paths[1] 必须是非空字符串'],
       [MECHANICAL_STRUCTURE_PLUGIN, { model_paths: ['/tmp/a.step'], callouts: [{ numeral: '1', model: -1 }] }, '件号 model 必须是非负整数'],
       [MECHANICAL_STRUCTURE_PLUGIN, { model_paths: ['/tmp/a.step'], callouts: [{ numeral: '1', point3d: [0, 0] }] }, '必须是 3 个有限数'],
+      [MECHANICAL_ASSEMBLY_PLUGIN, { model_path: '/tmp/a.step' }, '只接受 model_paths'],
+      [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step'] }, '至少两个零件'],
+      [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step', '/tmp/b.step'], callouts: [{ numeral: '1' }] }, '件号 model 必填'],
+      [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step', '/tmp/b.step'], callouts: [{ numeral: '1', model: 2 }] }, '件号 model 超出零件范围'],
+      [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step', '/tmp/b.step'], exploded: true, details: [{ base: 'front', center: [0, 0, 0], radius_mm: 2 }] }, 'exploded 与 details 不能同时使用'],
     ]
     for (const [plugin, input, message] of failures) {
       expectCompileFailure(plugin, input, message)

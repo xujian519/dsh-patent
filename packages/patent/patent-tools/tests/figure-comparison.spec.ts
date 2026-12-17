@@ -18,7 +18,6 @@ describe('compareFigureAnalysis', () => {
       actual: side('flowchart', [['20', '盖板'], ['10', '壳体']]),
     })
     expect(report.status).toBe('passed')
-    expect(report.consistent).toBe(true)
     expect(report.findings).toEqual([])
     expect(report.expectedCount).toBe(2)
     expect(report.actualCount).toBe(2)
@@ -30,7 +29,7 @@ describe('compareFigureAnalysis', () => {
       expected: side(undefined, [['10', '壳体'], ['2', '底座'], ['', '']]),
       actual: side(undefined, [['2', '底座'], ['30', '转轴']]),
     })
-    expect(report.consistent).toBe(false)
+    expect(report.status).toBe('failed')
     expect(report.findings.map(finding => [finding.check, finding.ref])).toEqual([
       ['missing-mark', '10'],
       ['unexpected-mark', '30'],
@@ -93,7 +92,7 @@ describe('compareFigureAnalysis', () => {
       expected: side(undefined, [['10', ''], ['10', '壳体'], ['10', '另一个壳体']]),
       actual: side(undefined, [['10', '壳体']]),
     })
-    expect(report.consistent).toBe(true)
+    expect(report.status).toBe('passed')
     expect(report.expectedCount).toBe(1)
   })
 
@@ -111,7 +110,6 @@ describe('compareFigureAnalysis', () => {
       actual: side(undefined, []),
     })
     expect(report.status).toBe('not_assessed')
-    expect(report.consistent).toBe(false)
     expect(report.summary).toContain('未评估')
   })
 
@@ -121,7 +119,112 @@ describe('compareFigureAnalysis', () => {
       actual: side(undefined, []),
     })
     expect(report.status).toBe('failed')
-    expect(report.consistent).toBe(false)
     expect(report.findings[0]?.check).toBe('missing-mark')
+  })
+
+  it('relations report missing, unexpected, reversed, kind and figure mismatches', () => {
+    const relation = (source: string, target: string, kind: string, extra: Record<string, unknown> = {}) => ({
+      source, target, kind, ...extra,
+    })
+    const report = compareFigureAnalysis({
+      expected: {
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }],
+        relations: [
+          relation('10', '20', 'connects', { direction: 'undirected' }),
+          relation('10', '30', 'data_flow', { direction: 'directed' }),
+          relation('10', '40', 'supports', { direction: 'directed' }),
+          relation('10', '50', 'electrical', { direction: 'undirected' }),
+          relation('10', '60', 'coaxial', { direction: 'undirected' }),
+        ],
+      },
+      actual: {
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }],
+        relations: [
+          relation('20', '10', 'connects', { direction: 'undirected' }),
+          relation('30', '10', 'data_flow', { direction: 'directed' }),
+          relation('10', '40', 'drives', { direction: 'directed' }),
+          relation('10', '50', 'electrical', { direction: 'undirected', figureNumber: 2 }),
+          relation('70', '80', 'message', { direction: 'directed' }),
+        ],
+      },
+    })
+    expect(report.status).toBe('failed')
+    expect(report.relationStatus).toBe('failed')
+    expect(report.expectedRelationCount).toBe(5)
+    expect(report.actualRelationCount).toBe(5)
+    expect(report.findings.map(finding => finding.check)).toEqual([
+      'reversed-relation',
+      'relation-kind-mismatch',
+      'relation-figure-mismatch',
+      'missing-relation',
+      'unexpected-relation',
+    ])
+  })
+
+  it('marks relation comparison not assessed when direction or kind is unreadable', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      },
+      actual: {
+        figureNumber: 1,
+        components: [{ refNumber: '10', name: '壳体' }],
+        relations: [{ source: '10', target: '20', kind: 'connects' }],
+      },
+    })
+    expect(report.findings).toEqual([])
+    expect(report.relationStatus).toBe('not_assessed')
+    expect(report.status).toBe('not_assessed')
+  })
+
+  it('treats undirected endpoints as order-insensitive and passes matching relations', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      },
+      actual: {
+        components: [{ refNumber: '10', name: '壳体' }, { refNumber: '20', name: '盖板' }],
+        relations: [{ source: '20', target: '10', kind: 'connected_to', direction: 'undirected' }],
+      },
+    })
+    expect(report.relationStatus).toBe('passed')
+    expect(report.status).toBe('passed')
+    expect(report.findings).toEqual([])
+  })
+
+  it('does not let an unrelated unknown actual relation suppress missing relations', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      },
+      actual: {
+        components: [],
+        relations: [{ source: '90', target: '99', kind: 'unknown' }],
+      },
+    })
+    expect(report.findings.map(finding => finding.check)).toEqual(['missing-relation'])
+    expect(report.relationStatus).toBe('failed')
+    expect(report.status).toBe('failed')
+  })
+
+  it('marks expected unknown relation with a matching actual relation as not assessed', () => {
+    const report = compareFigureAnalysis({
+      expected: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'unknown' }],
+      },
+      actual: {
+        components: [],
+        relations: [{ source: '10', target: '20', kind: 'connects', direction: 'undirected' }],
+      },
+    })
+    expect(report.findings).toEqual([])
+    expect(report.relationStatus).toBe('not_assessed')
   })
 })

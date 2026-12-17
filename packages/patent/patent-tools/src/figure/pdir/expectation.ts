@@ -27,6 +27,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { requirePdirPlugin } from './compile.ts'
 import { DRAWING_TYPE_REGISTRY_VERSION } from '../registry.ts'
+import { relationDataStatus } from '../relations.ts'
 import { addSourceRef, componentIndex, PdirCompileError, relationIndex } from './shared.ts'
 
 /** 期望清单评估事项的稳定检查标识。 */
@@ -66,6 +67,7 @@ export function projectExpectation(pdir: PdirSemantic, figureNumber: number): Fi
       : extractionIncomplete(figure) ? 'partial' : 'complete',
     components,
     relations,
+    relationsStatus: relationDataStatus(figure.typeId, relations.length, plugin.escapeHatch === true),
     captions: projectCaptions(figure),
     assessmentIssues: projectAssessmentIssues(figure),
   }

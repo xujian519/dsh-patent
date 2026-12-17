@@ -81,7 +81,7 @@ Schemastery 配置，全部字段可选。
 | workbenchCaseRoot | string | 未设置 | 工作根目录。一个案卷是 `<根>/<案号>/`。DOCX 写在该目录的 `04-撰写/`。 |
 | figureScale | number | 3 | 栅格化倍率，作用于附图自身的宽高。 |
 | figureCaptionGate | `off` \| `warning` \| `error` | warning | 成文前的附图图号门禁：`warning` 把提示记入结果，`error` 拒绝成文。下一版本缺省改为 `error`。 |
-| figureEvidenceGate | `off` \| `warning` \| `error` | error | 带 `acceptance_ref` 的成文或最终核验的证据门禁：`off` 不重算，`warning` 报告复核结论与缺口，`error` 还会在缺少 `patentFigureCapabilities` 提供方、检查未评估、人工复核未完成、源图或 DOCX 哈希不符、或复核不一致时拒绝。 |
+| figureEvidenceGate | `off` \| `warning` \| `error` | error | 带 `acceptance_ref` 的成文或最终核验的证据门禁：`off` 不重算，`warning` 报告复核结论与缺口，`error` 还会在缺少 `patentFigureCapabilities` 提供方、案级检查失败或未评估、检查未评估、人工复核未完成、源图或 DOCX 哈希不符、或复核不一致时拒绝。 |
 | filingPreflightGate | `warning` \| `error` | warning | 带 `draft` 的成文正式提交预检档位：`warning` 把阻断违规与阻断的未评估项写入 `warnings` 与 `filingPreflight` 并继续写出非提交审阅件；`error` 在写出任何 DOCX 前拒绝这些阻断项、缺失的图面输入或缺少提供方。 |
 | figureAbstractMinFontSizeMm | number | 1 | 摘要附图纸面字号下限（毫米）：formal 成文拒绝低于该阈值或无法量测（位图、无生成元数据的转路径 SVG、缺失落版度量）的摘要附图，原因写明实际值、阈值与度量来源；review 成文只提示。默认 1.0；这是部署内控口径，不是法条结论。 |
 | contentHygienePolicy | object | 随包策略 | 按类别完整替换 `internalTraces`、`bodyPlaceholders`、`bibliographicPlaceholders`、`effectSourceHints` 词表；未知类别或空词条在插件加载时拒绝。 |
@@ -94,6 +94,8 @@ Schemastery 配置，全部字段可选。
 带 `acceptance_ref`（`figure_acceptance@<64 位摘要>`；验收文件含多图记录时再给 `figure_number`）的调用会解析部署的 `patentFigureCapabilities` 服务，重新读取验收文件及其 `drawing_artifact@…` 目标、重算检查并校验交付审批回执。结果里的 `figureEvidence` 报告重算后的四态、是否与记录一致、人工复核状态与每一处差异。手写验收文件、换图或改字节都会在这里暴露；部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 记录缺口。验收记录为版本 2，逐图带 `evidenceGrade` 与可选 `reviewCriteria`：`pdir` 保持完整五项检查的 PDIR 路径，要求带 `geometryContent` 或 `supportingEvidence` 的 v2 制品；`basic` 允许 legacy v1 制品或 v2 制品走受控降级门，但须 `renderCheck` 与 `deliveryReview` 通过、交付审批 receipt 校验为 `approved`，且案件、artifact、源图与检查保持一致；记录的判据让核验复现写盘时的渲染与交付复核口径。`figureEvidence`、`figureEvidenceSummaries` 与交付核验都会报告等级；v1 验收记录只有在通过完整 PDIR 校验时才按 pdir 处理，绝不默认降级为 basic。
 
 带 `acceptance_ref` 时，同一门禁按验收图号对草案附图取哈希（SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`）。DOCX 暂存后，成文重新打开实际文件，把每一项 `word/media` 与准备入文的位图比对，并始终在最终 DOCX 旁把 v3 `<输出名>.figure-delivery.json` 作为最后一个原子提交点写出；未带 `acceptance_ref` 的成文记录空的逐图绑定。`error`（以及 formal 档始终）下，未评估的检查、人工复核未完成、源图哈希不符、媒体不符、暂存验收失败或 DOCX 不可读都会拒绝成文，且不替换旧成品。
+
+`figureEvidenceGate: error` 下，成文与最终核验还会按草案 claims 与全部图 artifact 重算案级三项检查；结论为 `failed`、`not_assessed` 或与验收记录不一致时拒绝调用。
 
 <a id="model-experience"></a>
 ## 模型体验

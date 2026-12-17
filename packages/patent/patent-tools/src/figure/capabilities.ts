@@ -16,6 +16,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, createFilingReviewReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendArtifactChain } from './artifact.ts'
+import { verifyCaseChecksForAcceptance } from './case-checks.ts'
 import { createFilingPreflightProvider } from './filing-preflight.ts'
 import { createFigureVerification } from './verification.ts'
 
@@ -114,14 +115,34 @@ export function createFigureCapabilityProviders(
     trustedIssuers: options.trustedIssuers,
     ...(options.signatureKey === undefined ? {} : { signatureKey: options.signatureKey }),
   })
+  const artifacts = createAcceptanceArtifactReader()
   return {
     verification: createFigureVerification({
       ...(options.minFontMm === undefined ? {} : { minFontMm: options.minFontMm }),
       approvals,
     }),
-    artifacts: createAcceptanceArtifactReader(),
+    artifacts,
     approvals,
     deliveries: createFigureDeliveryRecorder(),
+    caseChecks: {
+      async verify(request) {
+        const drawings = []
+        for (const entry of request.acceptance.case.figures) {
+          const read = await artifacts.read({
+            caseDir: request.caseDir,
+            acceptanceRef: request.acceptanceRef,
+            figureNumber: entry.figureNumber,
+          })
+          drawings.push(read.artifact)
+        }
+        const result = verifyCaseChecksForAcceptance({
+          acceptance: request.acceptance,
+          artifacts: drawings,
+          ...(request.claims === undefined ? {} : { claims: request.claims }),
+        })
+        return { checks: result.checks, consistent: result.consistent, issues: result.issues }
+      },
+    },
     filingPreflight: createFilingPreflightProvider(),
     filingReview: createFilingReviewReceiptVerifier(),
   }

@@ -201,6 +201,7 @@ export function clearanceMmForFigure(figureType: string): number {
 /** 规范图型 id 到净距下限的映射；与 {@link RENDER_CLEARANCE_MM} 同一口径。 */
 const DRAWING_TYPE_CLEARANCE_MM: Readonly<Record<string, number>> = {
   'mechanical.section': 1.5,
+  'mechanical.assembly': 1.5,
   'mechanical.structure': 1.5,
   'software.flow': 1.5,
   'software.state': 1.5,

@@ -17,6 +17,8 @@ import type {
   DrawingView,
   FigureId,
   PdirDocument,
+  Relation,
+  RelationId,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -36,6 +38,7 @@ import type {
   PdirFigure,
 } from '../pdir.ts'
 import {
+  ASSEMBLY_PAYLOAD_SCHEMA,
   CIRCUIT_PAYLOAD_SCHEMA,
   CUTTING_MARK_ARROWS,
   PLOT_MARKERS,
@@ -48,7 +51,9 @@ import {
   SECTION_TEETH_MIN,
   STRUCTURE_HIDDEN_LINE_STYLES,
   STRUCTURE_PAYLOAD_SCHEMA,
+  type AssemblyPayload,
   type CircuitPayload,
+  type ProjectionPayloadSemantics,
   type PlotMarker,
   type PlotPayload,
   type SectionHatch,
@@ -62,6 +67,8 @@ import {
   type StructurePayload,
 } from './payload-electrical-mechanical.ts'
 import { assertPayloadMatchesSchema } from './schema.ts'
+import { defaultRelationDirection, RELATION_DIRECTIONS, SECTION_RELATION_KINDS } from '../relations.ts'
+import type { RelationDirection, SectionRelationKind } from '../relations.ts'
 import {
   buildComponents,
   buildFigure,
@@ -104,6 +111,7 @@ const TYPE_TITLES = {
   'electrical.circuit': '电路图',
   'mechanical.plot': '曲线图',
   'mechanical.section': '剖视图',
+  'mechanical.assembly': '装配图',
   'mechanical.structure': '结构示意图',
 } as const
 
@@ -118,6 +126,12 @@ const SECTION_TYPE = 'mechanical.section'
 
 /** 结构线稿类型 id。 */
 const STRUCTURE_TYPE = 'mechanical.structure'
+
+/** 装配图类型 id：多零件模型共用 TechDraw 投影与件号锚定。 */
+const ASSEMBLY_TYPE = 'mechanical.assembly'
+
+/** 结构线稿与装配图的图型 id 联合。 */
+type ProjectionTypeId = typeof STRUCTURE_TYPE | typeof ASSEMBLY_TYPE
 
 /** 归一后的电路元件。 */
 type CircuitComponentInput = {
@@ -580,6 +594,7 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
     SECTION_TYPE,
   )
   const source = sections.source === undefined ? undefined : readSectionSource(sections.source)
+  const relationInputs = readSectionRelations(sections, parts, ids, request.figureId)
   const annotationInput = readSectionAnnotations(sections)
   const outline = sections.outline === undefined ? undefined : readPolygon(sections.outline, '外轮廓')
   const defaults = drawingTypeDefaults(SECTION_TYPE)
@@ -623,7 +638,7 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
       typeId: SECTION_TYPE,
       view,
       componentIds: ids,
-      relationIds: [],
+      relationIds: relationInputs.relationIds,
       payload,
       annotations: [
         ...viewAnnotations(request.figureId, record, SECTION_TYPE),
@@ -632,9 +647,76 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
       issues,
     }),
     components,
-    relations: [],
+    relations: relationInputs.relations,
     issues,
   }
+}
+
+/** 剖视装配关系读取结果。 */
+type SectionRelations = {
+  readonly relations: readonly Relation[]
+  readonly relationIds: readonly RelationId[]
+}
+
+/**
+ * 读取剖视装配关系并把零件标签解析为本图组件 id。
+ * @param sections - 剖视图输入对象。
+ * @param parts - 已归一零件列表。
+ * @param ids - 与零件顺序对齐的组件 id。
+ * @param figureId - 本图 id，用于生成关系 id 与错误定位。
+ * @returns 案件级关系与关系 id；未给 `relations` 时两者为空数组。
+ */
+function readSectionRelations(
+  sections: Record<string, unknown>,
+  parts: readonly { readonly label?: string }[],
+  ids: readonly string[],
+  figureId: FigureId,
+): SectionRelations {
+  const raw = optionalArray(sections, 'relations', SECTION_TYPE)
+  if (raw.length === 0) return { relations: [], relationIds: [] }
+  const labelToId = new Map<string, string>()
+  parts.forEach((part, index) => {
+    const label = part.label?.trim() ?? ''
+    if (label === '') return
+    if (labelToId.has(label)) {
+      throw new PdirCompileError('invalid-input', `${SECTION_TYPE} 的零件标签重复：${label}，无法解析装配关系端点`)
+    }
+    labelToId.set(label, ids[index] as string)
+  })
+  const inputs: RelationInput[] = raw.map((entry, index) => {
+    const relation = requireRecord(entry, SECTION_TYPE, `relations 第 ${String(index + 1)} 条`)
+    const kind = requireEnum(relation.kind, SECTION_RELATION_KINDS, 'relations.kind', SECTION_TYPE)
+    const direction: RelationDirection = optionalEnum(
+      relation.direction,
+      RELATION_DIRECTIONS,
+      'relations.direction',
+      SECTION_TYPE,
+      defaultRelationDirection(kind),
+    )
+    const label = optionalString(relation, 'label', SECTION_TYPE)
+    const endpoint = (field: 'from' | 'to'): string => {
+      const value = requireString(relation, field, SECTION_TYPE).trim()
+      const id = labelToId.get(value)
+      if (id === undefined) {
+        throw new PdirCompileError('invalid-input', `${SECTION_TYPE} 的 relations.${field} 指向不存在的零件标签：${value}`)
+      }
+      return id
+    }
+    return {
+      source: endpoint('from'),
+      target: endpoint('to'),
+      kind,
+      direction,
+      ...(label === undefined ? {} : { label }),
+    }
+  })
+  const { relations, ids: relationIds } = buildRelations(
+    figureId,
+    inputs,
+    new Set(ids),
+    SECTION_TYPE,
+  )
+  return { relations, relationIds }
 }
 
 /** 把图面点转成 JSON 数组。 */
@@ -680,11 +762,35 @@ function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
     }
   })
   const source = payload.cross_section.source
+  const relationIndexById = relationIndex(document)
+  const relations = figure.relations.map((id) => {
+    const relation = requireRelation(relationIndexById, id, SECTION_TYPE)
+    if (!(SECTION_RELATION_KINDS as readonly string[]).includes(relation.kind)) {
+      throw new PdirCompileError('invalid-pdir', `${SECTION_TYPE} 的关系类型不受支持：${relation.kind}`)
+    }
+    const kind = relation.kind as SectionRelationKind
+    const endpointLabel = (componentId: ComponentId): string => {
+      const component = requireComponent(components, componentId, SECTION_TYPE)
+      if (component.name === '') {
+        throw new PdirCompileError('invalid-pdir', `${SECTION_TYPE} 的关系端点缺少零件标签：${componentId}`)
+      }
+      return component.name
+    }
+    const direction = relation.direction === defaultRelationDirection(kind) ? undefined : relation.direction
+    return {
+      from: endpointLabel(relation.source),
+      to: endpointLabel(relation.target),
+      kind,
+      ...(direction === undefined ? {} : { direction }),
+      ...(relation.label === undefined ? {} : { label: relation.label }),
+    }
+  })
   return {
     figure_type: 'cross_section',
     sections: {
       ...(payload.cross_section.outline === undefined ? {} : { outline: polygonJson(payload.cross_section.outline) }),
       parts,
+      ...(relations.length === 0 ? {} : { relations }),
       ...(source === undefined ? {} : {
         source: {
           model_path: source.modelPath,
@@ -736,8 +842,8 @@ type StructureCalloutInput = {
   readonly model?: number
 }
 
-/** 读取结构线稿输入。 */
-function readStructure(record: Record<string, unknown>): {
+/** 结构线稿与装配图共用的读取结果。 */
+type ProjectionInput = {
   readonly modelPaths: readonly string[]
   readonly views?: readonly StructureViewName[]
   readonly scale?: number
@@ -746,94 +852,125 @@ function readStructure(record: Record<string, unknown>): {
   readonly hiddenLineStyle?: StructureHiddenLineStyle
   readonly exploded?: boolean
   readonly callouts: readonly StructureCalloutInput[]
-  readonly details: StructurePayload['structure']['details']
-  readonly centerlines: StructurePayload['structure']['centerlines']
-} {
-  const single = optionalString(record, 'model_path', STRUCTURE_TYPE)
-  const many = optionalArray(record, 'model_paths', STRUCTURE_TYPE)
+  readonly details: ProjectionPayloadSemantics['details']
+  readonly centerlines: ProjectionPayloadSemantics['centerlines']
+}
+
+/**
+ * 读取结构线稿或装配图输入。
+ * @param record - 旧工具输入 JSON 对象。
+ * @param typeId - 规范图型 id，用于错误定位。
+ * @param assembly - 是否按装配图规则校验（仅 model_paths，至少两个零件，件号写明零件下标）。
+ * @returns 归一化后的投影输入。
+ * @throws PdirCompileError 输入非法时。
+ */
+function readProjection(
+  record: Record<string, unknown>,
+  typeId: ProjectionTypeId,
+  assembly: boolean,
+): ProjectionInput {
+  const single = optionalString(record, 'model_path', typeId)
+  const many = optionalArray(record, 'model_paths', typeId)
   if (single !== undefined && record.model_paths !== undefined) {
-    throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的 model_path 与 model_paths 只能给一个`)
+    throw new PdirCompileError('invalid-input', `${typeId} 的 model_path 与 model_paths 只能给一个`)
   }
   if (single !== undefined && single.trim() === '') {
-    throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的 model_path 必须是非空字符串`)
+    throw new PdirCompileError('invalid-input', `${typeId} 的 model_path 必须是非空字符串`)
+  }
+  if (assembly && single !== undefined) {
+    throw new PdirCompileError('invalid-input', `${typeId} 只接受 model_paths：装配图需要多个零件模型`)
   }
   const modelPaths = single === undefined
     ? many.map((entry, index) => {
       if (typeof entry !== 'string' || entry.trim() === '') {
-        throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的 model_paths[${String(index)}] 必须是非空字符串`)
+        throw new PdirCompileError('invalid-input', `${typeId} 的 model_paths[${String(index)}] 必须是非空字符串`)
       }
       return entry
     })
     : [single]
-  if (modelPaths.length === 0) throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 需要 model_path 或 model_paths`)
-  const rawViews = optionalArray(record, 'views', STRUCTURE_TYPE)
+  if (assembly && modelPaths.length < 2) {
+    throw new PdirCompileError('invalid-input', `${typeId} 需要 model_paths 传至少两个零件`)
+  }
+  if (modelPaths.length === 0) throw new PdirCompileError('invalid-input', `${typeId} 需要 model_path 或 model_paths`)
+  const rawViews = optionalArray(record, 'views', typeId)
   const views = rawViews.length === 0
     ? undefined
-    : rawViews.map((entry, index) => requireEnum(entry, STRUCTURE_VIEWS, `views[${String(index)}]`, STRUCTURE_TYPE))
+    : rawViews.map((entry, index) => requireEnum(entry, STRUCTURE_VIEWS, `views[${String(index)}]`, typeId))
   if (views !== undefined) {
     // 每个视图名对应一个稳定 id；重复名会编译出两个同 id 的视图，后续按 id 引用
     // 时无法区分，因此在输入阶段拒绝。
     const seen = new Set<string>()
     for (const name of views) {
       if (seen.has(name)) {
-        throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的 views 重复：${name}`)
+        throw new PdirCompileError('invalid-input', `${typeId} 的 views 重复：${name}`)
       }
       seen.add(name)
     }
   }
-  const callouts = optionalArray(record, 'callouts', STRUCTURE_TYPE).map((entry, index) => {
-    const callout = requireRecord(entry, STRUCTURE_TYPE, `第 ${String(index + 1)} 个件号`)
-    const point3d = optionalVector(callout.point3d, 3, STRUCTURE_TYPE, `第 ${String(index + 1)} 个件号的 3D 锚点`)
-    const model = optionalInteger(callout, 'model', STRUCTURE_TYPE)
+  const callouts = optionalArray(record, 'callouts', typeId).map((entry, index) => {
+    const callout = requireRecord(entry, typeId, `第 ${String(index + 1)} 个件号`)
+    const point3d = optionalVector(callout.point3d, 3, typeId, `第 ${String(index + 1)} 个件号的 3D 锚点`)
+    const model = optionalInteger(callout, 'model', typeId)
     if (model !== undefined && model < 0) {
-      throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的件号 model 必须是非负整数`)
+      throw new PdirCompileError('invalid-input', `${typeId} 的件号 model 必须是非负整数`)
     }
-    const numeral = requireString(callout, 'numeral', STRUCTURE_TYPE)
-    if (numeral.trim() === '') throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的件号不能为空`)
+    if (assembly) {
+      if (model === undefined) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的件号 model 必填：装配体每个件号都要写明所属零件下标`)
+      }
+      if (model >= modelPaths.length) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的件号 model 超出零件范围：${String(model)}`)
+      }
+    }
+    const numeral = requireString(callout, 'numeral', typeId)
+    if (numeral.trim() === '') throw new PdirCompileError('invalid-input', `${typeId} 的件号不能为空`)
     return {
       numeral,
-      ...(callout.label === undefined ? {} : { label: requireString(callout, 'label', STRUCTURE_TYPE) }),
+      ...(callout.label === undefined ? {} : { label: requireString(callout, 'label', typeId) }),
       ...(point3d === undefined ? {} : { point3d }),
       ...(model === undefined ? {} : { model }),
     }
   })
-  const details = optionalArray(record, 'details', STRUCTURE_TYPE).map((entry, index) => {
-    const detail = requireRecord(entry, STRUCTURE_TYPE, `第 ${String(index + 1)} 个放大视图`)
-    const scale = optionalPositiveNumber(detail, 'scale', STRUCTURE_TYPE)
-    const radiusMm = optionalPositiveNumber(detail, 'radius_mm', STRUCTURE_TYPE)
+  const details = optionalArray(record, 'details', typeId).map((entry, index) => {
+    const detail = requireRecord(entry, typeId, `第 ${String(index + 1)} 个放大视图`)
+    const scale = optionalPositiveNumber(detail, 'scale', typeId)
+    const radiusMm = optionalPositiveNumber(detail, 'radius_mm', typeId)
     if (radiusMm === undefined) {
-      throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的第 ${String(index + 1)} 个放大视图缺少 radius_mm`)
+      throw new PdirCompileError('invalid-input', `${typeId} 的第 ${String(index + 1)} 个放大视图缺少 radius_mm`)
     }
     return {
-      base: requireEnum(detail.base, STRUCTURE_VIEWS, 'base', STRUCTURE_TYPE),
-      center: readVector(detail.center, 3, STRUCTURE_TYPE, `第 ${String(index + 1)} 个放大视图的圆心`),
+      base: requireEnum(detail.base, STRUCTURE_VIEWS, 'base', typeId),
+      center: readVector(detail.center, 3, typeId, `第 ${String(index + 1)} 个放大视图的圆心`),
       radiusMm,
       ...(scale === undefined ? {} : { scale }),
-      ...(detail.reference === undefined ? {} : { reference: requireString(detail, 'reference', STRUCTURE_TYPE) }),
+      ...(detail.reference === undefined ? {} : { reference: requireString(detail, 'reference', typeId) }),
     }
   })
-  const centerlines = optionalArray(record, 'centerlines', STRUCTURE_TYPE).map((entry, index) => {
-    const line = requireRecord(entry, STRUCTURE_TYPE, `第 ${String(index + 1)} 条中心线`)
+  const centerlines = optionalArray(record, 'centerlines', typeId).map((entry, index) => {
+    const line = requireRecord(entry, typeId, `第 ${String(index + 1)} 条中心线`)
     return {
-      view: requireEnum(line.view, STRUCTURE_VIEWS, 'view', STRUCTURE_TYPE),
-      from: readPoint(line.from, STRUCTURE_TYPE, `第 ${String(index + 1)} 条中心线起点`),
-      to: readPoint(line.to, STRUCTURE_TYPE, `第 ${String(index + 1)} 条中心线终点`),
+      view: requireEnum(line.view, STRUCTURE_VIEWS, 'view', typeId),
+      from: readPoint(line.from, typeId, `第 ${String(index + 1)} 条中心线起点`),
+      to: readPoint(line.to, typeId, `第 ${String(index + 1)} 条中心线终点`),
     }
   })
   const hiddenLineStyle = record.hidden_line_style === undefined
     ? undefined
-    : requireEnum(record.hidden_line_style, STRUCTURE_HIDDEN_LINE_STYLES, 'hidden_line_style', STRUCTURE_TYPE)
-  const scale = optionalPositiveNumber(record, 'scale', STRUCTURE_TYPE)
-  const showHidden = optionalBoolean(record, 'show_hidden', STRUCTURE_TYPE)
+    : requireEnum(record.hidden_line_style, STRUCTURE_HIDDEN_LINE_STYLES, 'hidden_line_style', typeId)
+  const scale = optionalPositiveNumber(record, 'scale', typeId)
+  const showHidden = optionalBoolean(record, 'show_hidden', typeId)
   let lineWidthMm: number | undefined
   const rawLineWidth = record.line_width_mm
   if (rawLineWidth !== undefined) {
     if (typeof rawLineWidth !== 'number' || !(STRUCTURE_LINE_WIDTH_SERIES as readonly number[]).includes(rawLineWidth)) {
-      throw new PdirCompileError('invalid-input', `${STRUCTURE_TYPE} 的 line_width_mm 非法：${JSON.stringify(rawLineWidth)}`)
+      throw new PdirCompileError('invalid-input', `${typeId} 的 line_width_mm 非法：${JSON.stringify(rawLineWidth)}`)
     }
     lineWidthMm = rawLineWidth
   }
-  const exploded = optionalBoolean(record, 'exploded', STRUCTURE_TYPE)
+  const exploded = optionalBoolean(record, 'exploded', typeId)
+  if (assembly && exploded === true && details.length > 0) {
+    throw new PdirCompileError('invalid-input', `${typeId} 的 exploded 与 details 不能同时使用`)
+  }
   return {
     modelPaths,
     ...(views === undefined ? {} : { views }),
@@ -848,22 +985,32 @@ function readStructure(record: Record<string, unknown>): {
   }
 }
 
-/** 把结构线稿旧输入编译为 PDIR-S。 */
-function compileStructure(request: FigureTypeCompileRequest): FigureTypeCompileResult {
-  const record = inputRecord(request.input, STRUCTURE_TYPE)
-  const structure = readStructure(record)
-  const prefix = `structure_part_${sanitizedId(String(request.figureId), STRUCTURE_TYPE)}`
+/**
+ * 把结构线稿或装配图旧输入编译为 PDIR-S。
+ * @param request - 图身份与旧输入。
+ * @param typeId - 规范图型 id。
+ * @param assembly - 是否按装配图规则读取与承载载荷。
+ * @returns 单图编译结果。
+ */
+function compileProjection(
+  request: FigureTypeCompileRequest,
+  typeId: ProjectionTypeId,
+  assembly: boolean,
+): FigureTypeCompileResult {
+  const record = inputRecord(request.input, typeId)
+  const structure = readProjection(record, typeId, assembly)
+  const prefix = `${assembly ? 'assembly' : 'structure'}_part_${sanitizedId(String(request.figureId), typeId)}`
   const numerals = new Map<string, string>()
   const calloutInputs = structure.callouts.map((callout, index) => {
     const id = `${prefix}_${String(index)}`
     numerals.set(id, callout.numeral)
     return { id, name: callout.label ?? '', kind: 'structure' as const }
   })
-  const { components, ids } = buildComponents(calloutInputs, numerals, STRUCTURE_TYPE)
+  const { components, ids } = buildComponents(calloutInputs, numerals, typeId)
   const views: DrawingView[] = []
   const viewIds = new Map<string, ViewId>()
   if (structure.views === undefined) {
-    views.push(primaryView(request.figureId, TYPE_TITLES[STRUCTURE_TYPE]))
+    views.push(primaryView(request.figureId, TYPE_TITLES[typeId]))
   } else {
     for (const [index, name] of structure.views.entries()) {
       const id = brandString<ViewId>(`view:${request.figureId}:${name}`)
@@ -890,37 +1037,37 @@ function compileStructure(request: FigureTypeCompileRequest): FigureTypeCompileR
       ...(detail.scale === undefined ? {} : { scale: detail.scale }),
     })
   })
-  const payload: StructurePayload = {
-    version: 1,
-    structure: {
-      modelPaths: structure.modelPaths,
-      ...(structure.views === undefined ? {} : { views: structure.views }),
-      ...(structure.scale === undefined ? {} : { scale: structure.scale }),
-      ...(structure.showHidden === undefined ? {} : { showHidden: structure.showHidden }),
-      ...(structure.lineWidthMm === undefined ? {} : { lineWidthMm: structure.lineWidthMm }),
-      ...(structure.hiddenLineStyle === undefined ? {} : { hiddenLineStyle: structure.hiddenLineStyle }),
-      ...(structure.exploded === undefined ? {} : { exploded: structure.exploded }),
-      callouts: structure.callouts.map((callout, index): StructureCalloutPayload => ({
-        componentId: ids[index] as ComponentId,
-        ...(callout.point3d === undefined ? {} : { point3d: callout.point3d }),
-        ...(callout.model === undefined ? {} : { model: callout.model }),
-      })),
-      details: structure.details.map(detail => ({
-        base: detail.base,
-        center: detail.center,
-        radiusMm: detail.radiusMm,
-        ...(detail.scale === undefined ? {} : { scale: detail.scale }),
-        ...(detail.reference === undefined ? {} : { reference: detail.reference }),
-      })),
-      centerlines: structure.centerlines,
-    },
+  const semantics: ProjectionPayloadSemantics = {
+    modelPaths: structure.modelPaths,
+    ...(structure.views === undefined ? {} : { views: structure.views }),
+    ...(structure.scale === undefined ? {} : { scale: structure.scale }),
+    ...(structure.showHidden === undefined ? {} : { showHidden: structure.showHidden }),
+    ...(structure.lineWidthMm === undefined ? {} : { lineWidthMm: structure.lineWidthMm }),
+    ...(structure.hiddenLineStyle === undefined ? {} : { hiddenLineStyle: structure.hiddenLineStyle }),
+    ...(structure.exploded === undefined ? {} : { exploded: structure.exploded }),
+    callouts: structure.callouts.map((callout, index): StructureCalloutPayload => ({
+      componentId: ids[index] as ComponentId,
+      ...(callout.point3d === undefined ? {} : { point3d: callout.point3d }),
+      ...(callout.model === undefined ? {} : { model: callout.model }),
+    })),
+    details: structure.details.map(detail => ({
+      base: detail.base,
+      center: detail.center,
+      radiusMm: detail.radiusMm,
+      ...(detail.scale === undefined ? {} : { scale: detail.scale }),
+      ...(detail.reference === undefined ? {} : { reference: detail.reference }),
+    })),
+    centerlines: structure.centerlines,
   }
+  const payload: StructurePayload | AssemblyPayload = assembly
+    ? { version: 1, assembly: semantics }
+    : { version: 1, structure: semantics }
   const issues = [evidenceIssue(request.figureId)]
   return {
     figure: buildFigure({
       figureId: request.figureId,
       figureNumber: request.figureNumber,
-      typeId: STRUCTURE_TYPE,
+      typeId,
       view: views[0] as DrawingView,
       views,
       componentIds: ids,
@@ -934,18 +1081,33 @@ function compileStructure(request: FigureTypeCompileRequest): FigureTypeCompileR
   }
 }
 
-/** 把 PDIR-S 结构线稿节点投影回旧工具输入。 */
-function projectStructure(figure: PdirFigure, document: PdirDocument): JsonValue {
-  assertPayloadMatchesSchema(STRUCTURE_PAYLOAD_SCHEMA, figure.payload, STRUCTURE_TYPE)
-  const payload = figure.payload as StructurePayload
-  if (payload.structure.callouts.length !== figure.components.length) {
-    throw new PdirCompileError('invalid-pdir', `${STRUCTURE_TYPE} 的 payload 件号数与图组件数不符`)
+/**
+ * 把 PDIR-S 结构线稿或装配图节点投影回旧工具输入。
+ * @param figure - PDIR-S 图节点。
+ * @param document - 案件级文档。
+ * @param typeId - 规范图型 id。
+ * @param assembly - 是否读取装配图载荷。
+ * @returns 旧工具输入。
+ * @throws PdirCompileError 载荷或组件引用不一致时。
+ */
+function projectProjection(
+  figure: PdirFigure,
+  document: PdirDocument,
+  typeId: ProjectionTypeId,
+  assembly: boolean,
+): JsonValue {
+  assertPayloadMatchesSchema(assembly ? ASSEMBLY_PAYLOAD_SCHEMA : STRUCTURE_PAYLOAD_SCHEMA, figure.payload, typeId)
+  const projection = assembly
+    ? (figure.payload as AssemblyPayload).assembly
+    : (figure.payload as StructurePayload).structure
+  if (projection.callouts.length !== figure.components.length) {
+    throw new PdirCompileError('invalid-pdir', `${typeId} 的 payload 件号数与图组件数不符`)
   }
   const components = componentIndex(document)
-  const callouts = payload.structure.callouts.map((callout) => {
-    const component = requireComponent(components, callout.componentId, STRUCTURE_TYPE)
+  const callouts = projection.callouts.map((callout) => {
+    const component = requireComponent(components, callout.componentId, typeId)
     if (component.numeral === undefined) {
-      throw new PdirCompileError('invalid-pdir', `${STRUCTURE_TYPE} 的件号缺少组件标号：${component.id}`)
+      throw new PdirCompileError('invalid-pdir', `${typeId} 的件号缺少组件标号：${component.id}`)
     }
     return {
       numeral: component.numeral,
@@ -954,34 +1116,55 @@ function projectStructure(figure: PdirFigure, document: PdirDocument): JsonValue
       ...(callout.model === undefined ? {} : { model: callout.model }),
     }
   })
-  const onlyModel = payload.structure.modelPaths[0]
+  const onlyModel = projection.modelPaths[0]
   /* v8 ignore next 3 -- schema 要求 modelPaths 至少一项；保留防御分支防止 schema 漂移。 */
   if (onlyModel === undefined) {
-    throw new PdirCompileError('invalid-pdir', `${STRUCTURE_TYPE} 的 payload 没有模型路径`)
+    throw new PdirCompileError('invalid-pdir', `${typeId} 的 payload 没有模型路径`)
   }
   return {
-    ...(payload.structure.modelPaths.length === 1
+    ...(projection.modelPaths.length === 1
       ? { model_path: onlyModel }
-      : { model_paths: [...payload.structure.modelPaths] }),
-    ...(payload.structure.views === undefined ? {} : { views: [...payload.structure.views] }),
-    ...(payload.structure.scale === undefined ? {} : { scale: payload.structure.scale }),
-    ...(payload.structure.showHidden === undefined ? {} : { show_hidden: payload.structure.showHidden }),
-    ...(payload.structure.lineWidthMm === undefined ? {} : { line_width_mm: payload.structure.lineWidthMm }),
-    ...(payload.structure.hiddenLineStyle === undefined ? {} : { hidden_line_style: payload.structure.hiddenLineStyle }),
-    ...(payload.structure.exploded === undefined ? {} : { exploded: payload.structure.exploded }),
+      : { model_paths: [...projection.modelPaths] }),
+    ...(projection.views === undefined ? {} : { views: [...projection.views] }),
+    ...(projection.scale === undefined ? {} : { scale: projection.scale }),
+    ...(projection.showHidden === undefined ? {} : { show_hidden: projection.showHidden }),
+    ...(projection.lineWidthMm === undefined ? {} : { line_width_mm: projection.lineWidthMm }),
+    ...(projection.hiddenLineStyle === undefined ? {} : { hidden_line_style: projection.hiddenLineStyle }),
+    ...(projection.exploded === undefined ? {} : { exploded: projection.exploded }),
     callouts,
-    details: payload.structure.details.map(detail => ({
+    details: projection.details.map(detail => ({
       base: detail.base,
       center: [...detail.center],
       radius_mm: detail.radiusMm,
       ...(detail.scale === undefined ? {} : { scale: detail.scale }),
       ...(detail.reference === undefined ? {} : { reference: detail.reference }),
     })),
-    centerlines: payload.structure.centerlines.map(line => ({
+    centerlines: projection.centerlines.map(line => ({
       view: line.view,
       from: pointJson(line.from),
       to: pointJson(line.to),
     })),
+  }
+}
+
+/**
+ * 创建结构/装配共用的图型插件。
+ * @param typeId - 规范图型 id。
+ * @param assembly - 是否按装配图规则编译与承载载荷。
+ * @param payloadSchema - 该图型的版本化 payload schema。
+ * @returns 图型插件。
+ */
+function createProjectionPlugin<T extends ProjectionTypeId>(
+  typeId: T,
+  assembly: boolean,
+  payloadSchema: FigureTypePlugin<T>['payloadSchema'],
+): FigureTypePlugin<T> {
+  return {
+    typeId,
+    version: 1,
+    payloadSchema,
+    compile: request => compileProjection(request, typeId, assembly),
+    projectLegacy: (figure, document) => projectProjection(figure, document, typeId, assembly),
   }
 }
 
@@ -1013,18 +1196,24 @@ export const MECHANICAL_SECTION_PLUGIN: FigureTypePlugin<typeof SECTION_TYPE> = 
 }
 
 /** 结构线稿插件。 */
-export const MECHANICAL_STRUCTURE_PLUGIN: FigureTypePlugin<typeof STRUCTURE_TYPE> = {
-  typeId: STRUCTURE_TYPE,
-  version: 1,
-  payloadSchema: STRUCTURE_PAYLOAD_SCHEMA,
-  compile: compileStructure,
-  projectLegacy: projectStructure,
-}
+export const MECHANICAL_STRUCTURE_PLUGIN: FigureTypePlugin<typeof STRUCTURE_TYPE> = createProjectionPlugin(
+  STRUCTURE_TYPE,
+  false,
+  STRUCTURE_PAYLOAD_SCHEMA,
+)
+
+/** 装配图插件。 */
+export const MECHANICAL_ASSEMBLY_PLUGIN: FigureTypePlugin<typeof ASSEMBLY_TYPE> = createProjectionPlugin(
+  ASSEMBLY_TYPE,
+  true,
+  ASSEMBLY_PAYLOAD_SCHEMA,
+)
 
 /** M1-2 登记的全部图型插件。 */
 export const ELECTRICAL_MECHANICAL_PLUGINS = [
   ELECTRICAL_CIRCUIT_PLUGIN,
   MECHANICAL_PLOT_PLUGIN,
   MECHANICAL_SECTION_PLUGIN,
+  MECHANICAL_ASSEMBLY_PLUGIN,
   MECHANICAL_STRUCTURE_PLUGIN,
 ] as const

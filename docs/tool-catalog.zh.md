@@ -3962,7 +3962,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `check_claim_figure_coverage`
 
-核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」，figures 给出各图识别到的标号。工具检查 ① 是否有特征没指定任何标号；② 指定的标号是否真的出现在某张附图中。它不判断标号是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。全部指认且标号都在图面时返回 covered=true。
+核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。
 
 ```json
 {
@@ -3989,6 +3989,61 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             "items": {
               "type": "string"
             }
+          },
+          "figure_number": {
+            "type": "integer",
+            "description": "图号；给出时标号与关系只在该图核对"
+          },
+          "relation": {
+            "type": "object",
+            "description": "该特征声明的图内关系（可选）",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "源部件标号"
+              },
+              "target": {
+                "type": "string",
+                "description": "目标部件标号"
+              },
+              "kind": {
+                "type": "string",
+                "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                "enum": [
+                  "contains",
+                  "supports",
+                  "connects",
+                  "drives",
+                  "slides",
+                  "rotates",
+                  "coaxial",
+                  "adjacent",
+                  "data_flow",
+                  "control_flow",
+                  "electrical",
+                  "message",
+                  "unknown"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                "enum": [
+                  "directed",
+                  "undirected"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "description": "关系说明（可选）"
+              }
+            },
+            "required": [
+              "source",
+              "target",
+              "kind"
+            ]
           }
         },
         "required": [
@@ -4000,7 +4055,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     },
     "figures": {
       "type": "array",
-      "description": "各图的标号清单；至少一张，图号不得重复",
+      "description": "各图的标号与可选关系清单；至少一张，图号不得重复",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -4011,7 +4066,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
           },
           "components": {
             "type": "array",
-            "description": "本图识别出的标号清单",
+            "description": "本图识别出的标号与可选关系清单",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -4037,6 +4092,60 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
                 "refNumber"
               ]
             }
+          },
+          "relations": {
+            "type": "array",
+            "description": "本图识别出的关系（可选）；缺省时关系检查无法评估",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "description": "源部件标号"
+                },
+                "target": {
+                  "type": "string",
+                  "description": "目标部件标号"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                  "enum": [
+                    "contains",
+                    "supports",
+                    "connects",
+                    "drives",
+                    "slides",
+                    "rotates",
+                    "coaxial",
+                    "adjacent",
+                    "data_flow",
+                    "control_flow",
+                    "electrical",
+                    "message",
+                    "unknown"
+                  ]
+                },
+                "direction": {
+                  "type": "string",
+                  "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                  "enum": [
+                    "directed",
+                    "undirected"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "description": "关系说明（可选）"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind"
+              ]
+            }
           }
         },
         "required": [
@@ -4055,7 +4164,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `check_patent_figure_consistency`
 
-校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。consistent 保留一个发布周期，等于 status === "passed"。
+校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。
 
 ```json
 {
@@ -4194,7 +4303,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `compare_patent_figure_analysis`
 
-比对出图期望与识图结果：expected 给出生成附图时声明的图型与标号清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标（期望有、识图无）、多标（识图有、期望无）、名称不符（两侧名称都非空且不同）与图型不符。纯确定性比对，不调用模型；连接关系暂不比对。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有缺标/多标/名称或图型不符为 failed；两侧都没有标号时为 not_assessed，不得当作通过。consistent 保留一个发布周期，等于 status === "passed"。
+比对出图期望与识图结果：expected 给出生成附图时声明的图型、标号与关系清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标、多标、名称不符、图型不符与关系差异（missing-relation、unexpected-relation、reversed-relation、relation-kind-mismatch、relation-figure-mismatch）。关系比对按 source+target+kind+direction+figureNumber；识图侧关系类型为 unknown 或缺方向时记未评估，不按无关系处理。纯确定性比对，不调用模型。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有阻断发现为 failed；两侧都没有可比对标号与关系，或关系无法可靠判断时为 not_assessed，不得当作通过；relationStatus 单独给出关系比对结论。
 
 ```json
 {
@@ -4207,6 +4316,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
         "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
+        },
+        "figureNumber": {
+          "type": "integer",
+          "description": "图号；该侧关系未单独声明 figureNumber 时用它比对跨图关系"
         },
         "components": {
           "type": "array",
@@ -4236,6 +4349,64 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
               "refNumber"
             ]
           }
+        },
+        "relations": {
+          "type": "array",
+          "description": "该侧的关系清单；两侧都给出时比对缺关系、多关系、反接或方向不符、类型不符与跨图错配",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "源部件标号"
+              },
+              "target": {
+                "type": "string",
+                "description": "目标部件标号"
+              },
+              "kind": {
+                "type": "string",
+                "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                "enum": [
+                  "contains",
+                  "supports",
+                  "connects",
+                  "drives",
+                  "slides",
+                  "rotates",
+                  "coaxial",
+                  "adjacent",
+                  "data_flow",
+                  "control_flow",
+                  "electrical",
+                  "message",
+                  "unknown"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                "enum": [
+                  "directed",
+                  "undirected"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "description": "关系说明（可选）"
+              },
+              "figureNumber": {
+                "type": "integer",
+                "description": "图号；缺省取所在侧的 figureNumber"
+              }
+            },
+            "required": [
+              "source",
+              "target",
+              "kind"
+            ]
+          }
         }
       },
       "required": [
@@ -4249,6 +4420,10 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
         "figureType": {
           "type": "string",
           "description": "图型名称（如 flowchart、cross_section）；两侧都给出时比对，缺省不判"
+        },
+        "figureNumber": {
+          "type": "integer",
+          "description": "图号；该侧关系未单独声明 figureNumber 时用它比对跨图关系"
         },
         "components": {
           "type": "array",
@@ -4276,6 +4451,64 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
             },
             "required": [
               "refNumber"
+            ]
+          }
+        },
+        "relations": {
+          "type": "array",
+          "description": "该侧的关系清单；两侧都给出时比对缺关系、多关系、反接或方向不符、类型不符与跨图错配",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "源部件标号"
+              },
+              "target": {
+                "type": "string",
+                "description": "目标部件标号"
+              },
+              "kind": {
+                "type": "string",
+                "description": "关系类型：权威 12 种 relation 词汇，无法判断用 unknown",
+                "enum": [
+                  "contains",
+                  "supports",
+                  "connects",
+                  "drives",
+                  "slides",
+                  "rotates",
+                  "coaxial",
+                  "adjacent",
+                  "data_flow",
+                  "control_flow",
+                  "electrical",
+                  "message",
+                  "unknown"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "关系方向；识图侧缺省视为无法判断，声明侧缺省按关系类型取默认方向",
+                "enum": [
+                  "directed",
+                  "undirected"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "description": "关系说明（可选）"
+              },
+              "figureNumber": {
+                "type": "integer",
+                "description": "图号；缺省取所在侧的 figureNumber"
+              }
+            },
+            "required": [
+              "source",
+              "target",
+              "kind"
             ]
           }
         }
@@ -5597,6 +5830,51 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                 "plane"
               ]
             },
+            "relations": {
+              "type": "array",
+              "description": "装配关系（可选）：端点用 parts[].label 的标号文本指称零件；缺省时关系检查为 not_assessed",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "源零件标签（parts[].label，须唯一存在）"
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "目标零件标签（parts[].label，须唯一存在）"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "装配关系类型",
+                    "enum": [
+                      "supports",
+                      "connects",
+                      "coaxial",
+                      "adjacent"
+                    ]
+                  },
+                  "direction": {
+                    "type": "string",
+                    "description": "关系方向；缺省按关系类型取默认方向（connects/coaxial/adjacent 无向，supports 有向）",
+                    "enum": [
+                      "directed",
+                      "undirected"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "关系说明（可选）"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "kind"
+                ]
+              }
+            },
             "labels": {
               "type": "array",
               "description": "引线标号：数字置于零件轮廓之外并以引线相连（一个零件由多个轮廓拼成时用本字段，避免每个轮廓各画一处标号）",
@@ -5993,7 +6271,17 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
           },
           "label": {
             "type": "string",
-            "description": "数据流说明（可选）"
+            "description": "说明（可选）"
+          },
+          "kind": {
+            "type": "string",
+            "description": "关系类型；缺省为 data_flow（有向）",
+            "enum": [
+              "data_flow",
+              "control_flow",
+              "supports",
+              "connects"
+            ]
           }
         },
         "required": [
@@ -6230,7 +6518,17 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                 },
                 "label": {
                   "type": "string",
-                  "description": "数据流说明（可选）"
+                  "description": "说明（可选）"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "关系类型；缺省为 data_flow（有向）",
+                  "enum": [
+                    "data_flow",
+                    "control_flow",
+                    "supports",
+                    "connects"
+                  ]
                 }
               },
               "required": [
@@ -6487,7 +6785,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。
 
-装配体：model_paths 传多个模型文件时，所有零件投影到同一张图（TechDraw 一次投影处理零件之间的遮挡），callouts[].model 指明该件号属于第几个零件（0 起，对应 model_paths 的顺序），脚本按该零件的真实几何核对锚点确实落在它上面，偏离超过 0.5 毫米即报错；装配体下每个件号都必须写明归属，以免标号指错零件。
+装配体：model_paths 传至少两个模型文件时，所有零件投影到同一张图（TechDraw 一次投影处理零件之间的遮挡），callouts[].model 指明该件号属于第几个零件（0 起，对应 model_paths 的顺序），脚本按该零件的真实几何核对锚点确实落在它上面，偏离超过 0.5 毫米即报错；装配体下每个件号都必须写明归属，以免标号指错零件。传入 model_paths 的调用按装配图（mechanical.assembly）取体例，单模型或目录批量按结构线稿（mechanical.structure）取体例。
 
 几何事实：结果附带 assembly——每零件在 model_paths 中的下标与路径、3D 包围盒 [x,y,z,xLength,yLength,zLength] 与体积，以及各视图下该零件的投影占位 [x,y,width,height]（画布帧，与该视图件号落点同帧；该朝向看不见的零件为 null）。用它判断「哪个零件叫什么、该标几号」，并按占位避开标号压到别的零件。目录批量（一个 model_path 出多图）不给出 assembly：摘要只描述其中一张，会给错印象。
 
@@ -6509,7 +6807,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
     },
     "model_paths": {
       "type": "array",
-      "description": "装配体：多个模型文件一起投影成一张图（每个文件一个零件）；与 model_path 二选一",
+      "description": "装配体：至少两个模型文件一起投影成一张图（每个文件一个零件）；与 model_path 二选一",
       "items": {
         "type": "string"
       }
@@ -9173,6 +9471,8 @@ delivery_review=true 时加查交付前四项：图面词语（非必需注释�
 
 analyze_patent_figure 的结果不是 SVG，不能代替本工具。
 
+给出 claims 并写验收时，还会按权项正文与案件全部图 artifact 计算案级三项检查（跨图一致性、权项标号引用、权项关系覆盖），写入案件汇总的 case.checks 并持久化权项绑定，供成文门禁复核。
+
 ```json
 {
   "type": "object",
@@ -9211,7 +9511,7 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     },
     "claims": {
       "type": "string",
-      "description": "权利要求书正文：与 hierarchy 同时给出时，核对其中的归属表述（如「控制单元31的输入端311」）与声明的图内层级是否一致"
+      "description": "权利要求书正文：与 hierarchy 同时给出时核对其中的归属表述（如「控制单元31的输入端311」）与声明的图内层级是否一致；验收写盘时还按它推导标号与关系绑定，计算案级三项检查并持久化"
     },
     "delivery_review": {
       "type": "boolean",
@@ -9245,6 +9545,10 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     "case_id": {
       "type": "string",
       "description": "案件 id，用于定位 <caseDir>/artifacts/；验收写盘时必填"
+    },
+    "parent_acceptance_ref": {
+      "type": "string",
+      "description": "上一版案件级验收文件引用 figure_acceptance@<64 位摘要>；给出时合并本次图记录（同图号替换、新图号追加、其它图保留）并返回新的 figure_acceptance@"
     }
   },
   "required": [
@@ -10215,7 +10519,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
 
 ### `build_patent_filing`
 
-把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。paperCharHeightMm 当前只记录，不参与判定。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
+把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。paperCharHeightMm 当前只记录，不参与判定。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）同样按草案 claims 与全部图 artifact 重算，failed 或 not_assessed 在 error 下拒绝。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
 
 ```json
 {
@@ -10797,7 +11101,7 @@ Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent
 
 ### `verify_patent_filing`
 
-对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；核验不一致或缺少引用直接拒绝。 内容卫生按部署解析的版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；默认按 formal 档把内部痕迹与正文占位列为错误，内容卫生结果在 info.contentHygiene 中给出。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
+对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）按验收文件持久化的权项绑定重算，失败、未评估或与记录不一致时同样拒绝。 内容卫生按部署解析的版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；默认按 formal 档把内部痕迹与正文占位列为错误，内容卫生结果在 info.contentHygiene 中给出。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
 
 ```json
 {

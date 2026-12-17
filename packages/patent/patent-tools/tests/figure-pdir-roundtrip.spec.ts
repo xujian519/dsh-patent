@@ -78,9 +78,11 @@ function figureNumberOf(input: Record<string, JsonValue>): number {
   return typeof value === 'number' ? value : 1
 }
 
-/** 解析图型；结构工具没有 `figure_type`，直接落到结构线稿插件。 */
+/** 解析图型；结构工具没有 `figure_type`：多零件 model_paths 为装配图，其余为结构线稿。 */
 function drawingTypeOf(testCase: BaselineCase, input: Record<string, JsonValue>): string {
-  if (testCase.tool === 'generate_structure_figure') return 'mechanical.structure'
+  if (testCase.tool === 'generate_structure_figure') {
+    return Array.isArray(input.model_paths) ? 'mechanical.assembly' : 'mechanical.structure'
+  }
   return inferFigureType(input)
 }
 

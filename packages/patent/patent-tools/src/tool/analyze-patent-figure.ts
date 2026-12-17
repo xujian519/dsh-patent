@@ -31,12 +31,20 @@ import type { ModelModality } from '@deepseek-ai/dsh-llm'
 import { checkImageCapability } from '../figure/image-capability.ts'
 import { figureSentence } from '../figure/figure-description.ts'
 import { isNumeralToken } from '../figure/numeral-token.ts'
+import {
+  ANALYSIS_RELATION_KINDS,
+  normalizeRelationDirection,
+  normalizeRelationKind,
+  RELATION_DIRECTIONS,
+} from '../figure/relations.ts'
+import type { AnalysisRelationKind, RelationDirection } from '../figure/relations.ts'
 import type { FigureAnalysisEngine } from '../figure/analysis-engine.ts'
 import { PatentToolError } from '../error.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
 import type { FigureIndexEntry } from '../figure/index-store.ts'
 import { COMPONENT_SCHEMA, FIGURE_COMPONENT_KINDS } from './internal/figure-schemas.ts'
 import type { FigureComponentKind } from './internal/figure-schemas.ts'
+import { RELATION_OUTPUT_SCHEMA } from './internal/relation-schemas.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { findMatterRoot } from './internal/matter-root.ts'
@@ -82,11 +90,8 @@ export { FIGURE_COMPONENT_KINDS }
 /** Component kind (mechanical / electrical / software / ... / unknown). */
 export type { FigureComponentKind }
 
-/** 组件连接关系类型。 */
-const FIGURE_CONNECTION_KINDS = ['electrical', 'mechanical', 'data_flow', 'unknown'] as const
-
-/** Connection kind (electrical / mechanical / data_flow / unknown). */
-type FigureConnectionKind = (typeof FIGURE_CONNECTION_KINDS)[number]
+/** 连接关系类型：权威 12 种关系词汇或 unknown。 */
+export type FigureConnectionKind = AnalysisRelationKind
 
 /** 附图中的技术组件（对应附图标记号）。 */
 export type FigureComponent = {
@@ -106,8 +111,10 @@ export type FigureConnection = {
   source: string
   /** 目标组件标号。 */
   target: string
-  /** 连接类型。 */
+  /** 关系类型；无法可靠判断时为 unknown。 */
   kind: FigureConnectionKind
+  /** 关系方向；无法可靠判断时省略。 */
+  direction?: RelationDirection
   /** 连接关系描述。 */
   description: string
 }
@@ -290,8 +297,6 @@ const normalizeFigureType = makeNormalizer(FIGURE_TYPES, 'unknown')
 /** 组件类型枚举值校验：非合法值返回 "unknown"。 */
 const normalizeComponentKind = makeNormalizer(FIGURE_COMPONENT_KINDS, 'unknown')
 
-/** 连接类型枚举值校验：非合法值返回 "unknown"。 */
-const normalizeConnectionKind = makeNormalizer(FIGURE_CONNECTION_KINDS, 'unknown')
 
 function buildFigureDescription(
   figureNumber: number,
@@ -364,7 +369,8 @@ export const FIGURE_SCHEMA_CORE = {
       properties: {
         source: { type: 'string', description: '源组件标号' },
         target: { type: 'string', description: '目标组件标号' },
-        kind: { type: 'string', enum: FIGURE_CONNECTION_KINDS, description: '连接类型' },
+        kind: { type: 'string', enum: ANALYSIS_RELATION_KINDS, description: '关系类型：权威 12 种 relation 词汇，无法判断用 unknown' },
+        direction: { type: 'string', enum: RELATION_DIRECTIONS, description: '关系方向；无法可靠判断时省略' },
         description: { type: 'string', description: '连接关系描述' },
       },
     },
@@ -458,10 +464,12 @@ function normalizeConnections(raw: unknown, refNumbers: Set<string>): FigureConn
     const source = typeof c.source === 'string' ? c.source.trim() : ''
     const target = typeof c.target === 'string' ? c.target.trim() : ''
     if (!source || !target || !refNumbers.has(source) || !refNumbers.has(target)) continue
+    const direction = normalizeRelationDirection(c.direction)
     connections.push({
       source,
       target,
-      kind: normalizeConnectionKind(c.kind),
+      kind: normalizeRelationKind(c.kind),
+      ...(direction === undefined ? {} : { direction }),
       description: typeof c.description === 'string' ? c.description.trim() : '',
     })
   }
@@ -584,17 +592,6 @@ const DESCRIPTION = [
   '结果是读图提案（drawingStatus 恒为 proposal），没有毫米坐标，不能落版。用户确认前不要把 refNumber 抄进 generate_patent_figure 或 generate_structure_figure 的绘制输入。',
 ].join('\n')
 
-const CONNECTION_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    source: { type: 'string', required: true },
-    target: { type: 'string', required: true },
-    kind: { type: 'string', required: true, enum: FIGURE_CONNECTION_KINDS },
-    description: { type: 'string', required: true },
-  },
-} as const
-
 /**
  * Build the `analyze_patent_figure` tool over the injected figure route, its
  * port, and the attachment-admission seam.
@@ -621,7 +618,7 @@ export function createAnalyzePatentFigureTool(deps: AnalyzePatentFigureDeps): To
           figureType: { type: 'string', required: true, enum: FIGURE_TYPES },
           overallDescription: { type: 'string', required: true },
           components: { type: 'array', required: true, items: COMPONENT_SCHEMA },
-          connections: { type: 'array', required: true, items: CONNECTION_SCHEMA },
+          connections: { type: 'array', required: true, items: RELATION_OUTPUT_SCHEMA },
           figureDescription: { type: 'string', required: true },
           confidence: { type: 'number', required: true },
           warnings: WARNINGS_SCHEMA,

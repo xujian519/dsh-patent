@@ -1,7 +1,7 @@
 # 专利附图总方案 — 实施任务清单与验收检查清单
 
 - 日期：2026-12-05
-- 版本：5.28（2026-12-07 回写清单状态：M4-7 完成、§3.9 复核、M4-8 遗留明确）
+- 版本：5.34（2026-12-17 R-3 与 R-4 完成：删除工具输出与报告类型的旧布尔 `consistent`／`covered` 并新增升级指南；完成全部外部可感知变化的最终复核记录，并核对别名与审批回执由 `v0.2.3-alpha.3` 文档承载；`M4-8` ①② 关闭，清单 88 项全部完成）
 - 上位方案：[2026-12-05-patent-figure-program-plan.md](2026-12-05-patent-figure-program-plan.md)（下称「总方案」）
 - 配套文档：专利附图架构级重新设计（`.design/patent-figure-architecture-redesign.md`，仓外设计稿）、[专利附图标注优化方案](2026-12-05-patent-figure-annotation-optimization.md)
 - 用途：把总方案 §6 的阶段、§7 的专项落点和 §8 的验收矩阵，拆成可派工、可独立验证、可回滚的任务；每项任务给出改动面、依赖和可观测的完成定义，每项验收给出命令或断言。
@@ -210,7 +210,7 @@ git diff --check
 | M4-5 | 最终核验与内容寻址交付引用 | `verify_patent_filing`、交付清单 | M4-4 | 已完成（2026-12-06）：`FigureCapabilityProviders.deliveries` 增加交付记录器，`preview` 重算新 `drawing_artifact` 引用、`record` 写入内容寻址存储；`build_patent_filing` 接受 `delivery_pdf`，把 DOCX、交付记录与可选 PDF 摘要追加到 artifact 链并报告 `figureDeliveryRef`／`figureDeliveryManifestSha256`；`verify_patent_filing` 重算同一引用、核对同目录 PDF 与交付记录，报告 `deliveryArtifactRef`／`deliveryManifestSha256`／`pdfSha256`，`error` 门禁下缺少记录器为 `setup_required`。`figure-delivery-recorder.spec.ts` 覆盖 preview/record、幂等、PDF 与链冲突；`delivery-build.spec.ts` 覆盖 PDF 入链、替换 PDF、记录器缺失与写入失败；`delivery-verification.spec.ts` 覆盖交付引用、PDF 不可读/不符与链冲突。 |
 | M4-6 | 工作流证据供给进入条件 | 制图员路径、证据供给接口 | M2 | 已完成（2026-12-06）：新增 `figure/pdir/evidence-supply.ts`，按标号匹配部件、按端点与关系类别匹配关系，并把证据传播到视图与标注；新增 `preparePdirFigure`／`buildPdirFigureArtifact` 与模型面工具 `build_pdir_figure_artifact`，`prepare` 返回 `semanticDigest` 与缺口，`build` 要求证据完整、`figure-semantic` receipt 通过、经 Solver 出 PDIR-G 并只从 PDIR-G 序列化 SVG。制图员 worker 的工具白名单加入 `build_pdir_figure_artifact`、`verify_patent_figure` 与 `record_figure_review`。`figure-pdir-evidence-supply.spec.ts`、`figure-pdir-artifact-build.spec.ts`、`figure-pdir-artifact-tool.spec.ts` 覆盖匹配、缺口、审批拒绝与两条构建通路；缺证据时拒绝正式构建，旧预览通路保留。 |
 | M4-7 | 删除临时开关 | `figurePlanning`、`figureLayoutSolver` | M4-4 | 已完成（2026-12-07 回写）：`figureLayoutSolver` 从未加入代码；`Config.figurePlanning` 与 `figure/evidence/enforce.ts` 已由修复附图正式交付链路审查问题的提交删除，`patent-figure-formal-delivery`／`patent-figure-shadow-artifact` 升级指南与子系统文档已改为「PDIR 通路是唯一正式通路」。当前 master 对 `figurePlanning`／`enforceFigureEvidence` 的命中只剩文档说明，无代码引用。 |
-| M4-8 | 快照、文档与升级指南 | `snapshots/`、`docs/`、`docs/upgrade-guide/` | M4-1 至 M4-7 | 部分完成（2026-12-07 回写）：工具 schema 快照、配置目录、工具目录、子系统文档与 `patent-figure-formal-delivery`／`patent-figure-shadow-artifact` 升级指南已更新；重复代码门禁 0 克隆并重录基线。仍待：① 旧布尔 `consistent`／`covered` 仍与四态 `status` 并存（`figure-comparison.ts`、`figure-set-consistency.ts` 注释写明保留一个发布周期），仅作展示；② 全部外部可感知变化的最终复核尚未留下记录。 |
+| M4-8 | 快照、文档与升级指南 | `snapshots/`、`docs/`、`docs/upgrade-guide/` | M4-1 至 M4-7 | 已完成（2026-12-17 回写）：工具 schema 快照、配置目录、工具目录、子系统文档与相关升级指南已更新；重复代码门禁 0 克隆；① 旧布尔 `consistent`／`covered` 已从工具输出与报告类型删除（升级指南 `patent-figure-legacy-booleans-removal`）；② 全部外部可感知变化的最终复核记录见 `.agents/audits/2026-12-17-patent-figure-final-review.md`。 |
 
 ### 2.10 M5 标注桥
 
@@ -224,6 +224,56 @@ git diff --check
 | M5-6 | 说明书联动建议 | `src/figure/annotation/spec-link.ts` | M5-4 | 已完成（2026-12-06）：新增 `findSpecLinkFindings`。按五部分段落抽取名称／标号对，报告 `numeral-missing-in-spec`、`numeral-missing-in-figure`、`name-mismatch` 与 `figure-ref-mismatch`；定位串为 `章节#段落`，严重度按阻断／提示分级。函数只读正文并返回发现；用例断言正文对象与字符串未被改写。 |
 | M5-7 | 窄 patch 演示模式 | 工具参数与文档 | M5-4 | 已完成（2026-12-06）：`renderAnnotatedFigure` 接受 `mode: full | narrow`。窄模式拒绝 `move-annotation` 与 `remove-numeral`，只允许 `relabel` 与 `set-view-name`，返回 `deliveryReceiptEligible: false`，并在 JSDoc、README 与升级指南中明确不承诺几何稳定、不产生正式交付凭证。标注界面仍不在本期。 |
 | M5-8 | 标注桥用例与文档 | 新增 `figure-annotation-bridge.spec.ts` | M5-1 至 M5-7 | 已完成（2026-12-06）：新增 `figure-annotation-bridge.spec.ts` 48 项与 `figure-annotation-coordinates.spec.ts` 7 项，覆盖移动（锚点与位置提示）、改名、删除标号、改视图名、窄模式、未解析提示、跨视图／错部件／遮挡拒绝、旧 artifactRef／digest 与旧 receipt 拒绝、PDIR-G 非标注图元逐字节不变、新 artifact 引用、说明书段落定位与正文不改写。新增源文件定向覆盖率 100%；双语子系统文档、README 与新升级指南同步。 |
+
+### 2.11 复核回写（2026-12-17）
+
+对照当前 `master` 代码、git 历史与聚焦测试回写；本节是 2026-12-07 之后的现行状态，与前面任务行的历史记载冲突时以本节为准。
+
+任务计数：88 项全部完成（`M4-8` ①② 已关闭）；`R-1`、`R-2`、`R-3`、`R-4` 全部关闭。
+
+| ID | 项目 | 现状 | 判定与证据 |
+| --- | --- | --- | --- |
+| R-1 | A3 关系比对与案级检查（总方案 §4.4 `CaseCheckName`、§6.4；标注方案 §6.5） | 已完成（2026-12-17：§2.12 的 R1-0 至 R1-6 全部完成）：关系词汇与输入、A3 比对、权项三状态、多图验收聚合、案级三项检查与门禁、升级指南与文档均已落地；`verify_patent_figure` 写验收时计算并持久化 `case.checks` 与 `case.claimBindings`，`build_patent_filing`／`verify_patent_filing` 重算并在 error 门禁下拒绝 `failed`/`not_assessed`/不一致 | 已关闭；任务与证据见 §2.12 |
+| R-2 | `mechanical.assembly` 正式通路 | 已完成（2026-12-17）：新增 `MECHANICAL_ASSEMBLY_PLUGIN` 与 `ASSEMBLY_PAYLOAD_SCHEMA`（`assembly` 载荷，至少两个 `model_paths`、件号必须带 `model`、拒绝 `exploded` 与 `details` 并用）；生产侧 `generate_structure_figure` 拒绝少于两个文件的 `model_paths`，并对 `model_paths` 调用解析 `mechanical.assembly` 体例与净距；PDIR 投影排除结构/装配的 `numerals` 还原键；`coverage.json` 将装配图标为 covered（用例 `structure-complete`）并补覆盖矩阵 `assembly` 段；新增升级指南 `patent-figure-assembly-type`；全量专利包测试 370 文件 7269 项通过（6 跳过） | 已关闭；无求解器与 `mechanical.structure` 一致，`pdirSolverReadiness` 保持拒绝正式构建 |
+| R-3 | `M4-8` ① 旧布尔保留 | 已完成（2026-12-17）：`compare_patent_figure_analysis`、`check_patent_figure_consistency` 删除 `consistent`，`check_claim_figure_coverage` 删除 `covered`，报告类型与输出 schema 同步；新增升级指南 `patent-figure-legacy-booleans-removal`（双语及配对），README、子系统文档、tool-catalog 与快照同步 | 已关闭 |
+| R-4 | `M4-8` ② 最终复核记录 | 已完成（2026-12-17）：`.agents/audits/2026-12-17-patent-figure-final-review.md` 逐项核对总方案 §4.5 升级指南覆盖并记录验证结果；别名策略与审批回执引用核对为由 `v0.2.3-alpha.3` 指南与子系统文档承载，不在 rc.2 重复写指南 | 已关闭 |
+| R-5 | 清单/方案文字漂移 | T1b-9 的 `figureEvidenceGate` 自 2026-12-12 起默认 `error`（`patent-filing/src/index.ts:90`）；M4-1 的 strict 复核对 `not_assessed` 也抛错（`render-check-gate.ts:141`）；M2-7 的 `evidence/enforce.ts` 与 `figurePlanning` 开关已删除（见 M4-7） | 本节与 §5／§7 已修正；旧任务行保留当时实施记录 |
+| R-6 | 聚焦验证（2026-12-17） | `patent-tools/tests/figure-*.spec.ts` 100 文件 2228 项通过（6 项跳过：2 项非法输入编译拒绝、4 项仅 CI 的 CAD/Graphviz 信号）；三包聚焦 27 文件 636 通过（2 跳过）；`patent-core`/`patent-workflow`/`patent-filing` 18 文件 375 通过；真实渲染 3 文件 44 通过；`test:snapshot -t patent-oa-response` 通过；`verify-patent-figure-renderers` 8 个渲染器通过 | 主体已落地；R-1 至 R-4 已全部闭环（见各行） |
+
+### 2.12 R-1 补拆任务（2026-12-17）
+
+状态：R1-0 至 R1-6 全部完成（2026-12-17），R-1 关闭。R-1 分两条线：A3 关系比对（R1-1 至 R1-3）与案级检查落地（R1-4 至 R1-5）；R1-4 多图验收聚合是案级检查的硬前置（现行 `buildFigureAcceptanceFile` 恒写单图，`parent` 只支持已有图号，文件级多图只在测试中手工拼装）。
+
+已完成记录（2026-12-17）：
+
+- `R1-0`：D1–D4 按推荐项定案，见本节末尾“已定案”。
+- `R1-1`：新增 `figure/relations.ts`（12 种权威词汇、旧连接词别名、默认方向、框图/剖视允许子集）；`connections[].kind` 与 `sections.relations` 进入输入 schema、PDIR 编译/投影与覆盖矩阵；`analyze_patent_figure` 关系输出统一为 12 种 `RelationKind` + `unknown`，方向可选；`projectExpectation` 增加 `relationsStatus`（剖视无关系为 `not_assessed`，不按无关系处理）。
+- `R1-2`：`figure-comparison.ts` 扩关系比对与五类发现；`compare_patent_figure_analysis` 接 `relations`/`figureNumber` 并单独输出 `relationStatus`；识图缺方向或类型 unknown 记未评估。
+- `R1-3`：`claim-figure-coverage.ts` 与工具输出 `referenceStatus`/`relationStatus`/`semanticReviewStatus`；binding 支持 `figure_number` 与 `relation`；`figures[].relations` 仅通过 `figureMarkListParameter(..., true)` 进入 `check_claim_figure_coverage`，`check_patent_figure_consistency` 输入 schema 保持不变；`semanticReviewStatus` 由调用方注入已校验结论，工具缺省 `not_assessed`。
+- `R1-4`：`buildFigureAcceptanceFile` 支持合并父文件（同图号替换并写记录级 parent、新图号追加、其它图保留、按图号排序）；`assertFigureAcceptanceChain` 校验新增图与防丢图；`verify_patent_figure` 新增 `parent_acceptance_ref` 并返回新的 `figure_acceptance@` 引用；单图路径兼容。
+- 验证（R1-0 至 R1-4 阶段记录）：`patent-tools` 194 文件 4135 项通过（6 跳过）；`patent-core`/`patent-workflow`/`patent-filing` 175 文件 3123 项通过；`patent-oa-response` 快照通过；`typecheck` 5 项门禁通过；`lint` 0 警告 0 错误；`duplication` 0 克隆。
+- `R1-5`：新增 `figure/case-checks.ts`（权项正文推导 `claimBindings`、`computeCaseChecks`、`figureMarkEntriesFromArtifacts`、`verifyCaseChecksForAcceptance`）；`CaseAcceptanceRecord` 增加可选 `claimBindings`；`verify_patent_figure` 带 `claims` 写验收时计算 `setConsistency`/`claimReferenceCheck`/`claimRelationCheck` 并持久化绑定，后续合并沿用父文件绑定；`FigureCapabilityProviders` 增加 `caseChecks`，`createFigureCapabilityProviders` 发布真实实现；`build_patent_filing` 的 `resolveFigureEvidence` 与 `verify_patent_filing` 重算案级检查，`figureEvidenceGate: error` 下拒绝 `failed`/`not_assessed`/与记录不一致；`semanticReviewStatus` 仍由确定性层记为 `not_assessed`，`figure-semantic` 审批校验继续由单图 `evidenceCheck` 承担。
+- `R1-6`：新增升级指南 `docs/upgrade-guide/v0.3.0-rc.2/patent-figure-case-checks/`（中英与配对）；更新 `docs/subsystems/patent-figures.*`、`packages/patent/patent-tools/README.*`、`packages/patent/patent-filing/README.*`、`docs/tool-catalog.*` 与双语配对；刷新 `snapshots/session/patent-oa-response/tool-schemas.expected.json`；关闭 R-1 与 §2.11 对应行。
+- 验证：`patent-tools`/`patent-core`/`patent-workflow`/`patent-filing` 全量测试 370 文件 7267 项通过（6 跳过，另 2 文件仅 CI）；`pnpm run typecheck`、`pnpm run lint`、`pnpm run duplication`、`pnpm run test:snapshot -t patent-oa-response`、`verify-upgrade-guides`、`verify-tool-catalog`、双语配对校验与 `git diff --check` 通过。
+
+| ID | 任务 | 依赖 | 主要改动面 | 完成定义（可观测） |
+| --- | --- | --- | --- | --- |
+| R1-0 | 冻结 R-1 契约与四个待拍板项（S0） | 无 | 本清单、升级指南草案 | 四项决策有记录：D1 案级检查计算位置；D2 多图聚合入口形态；D3 `analyze_patent_figure` 关系输出是否升级模型可见 schema；D4 `semanticReviewStatus` 数据源。同时冻结旧 4 类连接词到 12 种 `RelationKind` 的映射、`sections.relations` 与 `connections[].kind` 字段语义；未拍板不开 R1-1 |
+| R1-1 | 关系输入与词汇统一（S1） | R1-0 | `figure-input.ts`、`dot-builder.ts`、`vector-figure-build.ts`、`pdir/payload-electrical-mechanical.ts`、`pdir/compile.ts`、`analyze-patent-figure.ts`、`contracts/coverage-matrix.md`、baseline corpus | 新增可选 `sections.relations`（缺省时剖视关系检查为 `not_assessed`，不得当无关系）与 `connections[].kind`（缺省 `data_flow`）；`analyze_patent_figure` 关系输出按统一词汇规范化；coverage matrix 无 `unmapped`；roundtrip、coverage-matrix、analyze spec 通过；工具 schema 快照刷新 |
+| R1-2 | A3 关系比对引擎（S2） | R1-1 | `figure-comparison.ts`、`compare-patent-figure-analysis.ts` | `FigureComparisonSide` 扩 relations；新增 `missing-relation`、`unexpected-relation`、`reversed-relation`、`relation-kind-mismatch`、`relation-figure-mismatch` 五类发现；比对键为 `figureNumber + source + target + kind + direction`；方向或类型无法判断记 `not_assessed`；单测与工具 schema 快照通过 |
+| R1-3 | 权项三状态（S3） | R1-1 | `claim-figure-coverage.ts`、`check-claim-figure-coverage.ts` | binding 增可选 `figure_number` 与 `relation`；输出拆出 `referenceStatus`、`relationStatus`、`semanticReviewStatus`；`covered` 保留一个发布周期仅展示；无关系来源的图型记 `not_applicable` 或 `not_assessed`；单测、工具 schema 快照与升级指南通过 |
+| R1-4 | 多图验收文件聚合与链校验（S4-P，案级检查前置） | R1-0 | `patent-tools/src/figure/acceptance.ts`、`verify-patent-figure.ts`、`patent-core/src/figure/acceptance.ts`、`figure-acceptance.spec.ts` | 扩展 `buildFigureAcceptanceFile` 或新增 upsert：已有图号写新版本并保留其它图与 `case.figures` 条目，新图号追加记录且记录级 `parentRecordDigest` 留空；重算文件级 `parentRecordDigest` 与 `recordDigest`；`verify_patent_figure` 接收上一版验收引用并返回新的 `figure_acceptance@` 引用；单图路径兼容；修复 `resolveFigureEvidence` 按 1..figureCount 读取多图文件失败的路径；用例覆盖两图聚合、追加第 2 图后第 1 图字节不变、替换保留其它图、`record_figure_review` 选图；快照与升级指南同步 |
+| R1-5 | 案级检查落地与门禁（S4） | R1-2、R1-3、R1-4 | `patent-tools/src/figure/acceptance.ts`、`capabilities.ts`、`patent-filing/src/filing/figure-evidence.ts`、`verify-patent-filing.ts` | `setConsistency` 复用 `checkFigureSetConsistency`，`claimReferenceCheck` 用 R1-3 的 `referenceStatus`，`claimRelationCheck` 用 R1-3 的 `relationStatus`；写入 `CaseAcceptanceRecord.checks`，不再固定 `not_assessed`；`figure-evidence` 与 `verify_patent_filing` 重算并拒绝 `failed`/`not_assessed`（`figureEvidenceGate: error`）；明确全案权项输入来源（persist `bindings` 或从 claims 正文推导，随 D1 一并记录）；三图 + 权项组合用例与门禁阻断用例通过 |
+| R1-6 | R-1 收尾（S5） | R1-1 至 R1-5 | `docs/upgrade-guide/`、`docs/subsystems/patent-figures.*`、`snapshots/session/patent-oa-response/`、本清单 R-1 | 三个模型可见工具 schema 变化与 `verify_patent_figure` 新参数各有升级指南；子系统文档同步；`test:snapshot -t patent-oa-response` 通过；`test:docs` 与 `git diff --check` 通过；关闭 R-1/§2.11 对应行并回写状态 |
+
+顺序：`R1-0 → R1-1 → R1-2 ∥ R1-3 → R1-4 → R1-5 → R1-6`（R1-4 只依赖 R1-0，可与 R1-1 至 R1-3 并行推进）。
+
+已定案（2026-12-17，按推荐项）：
+
+- **D1 案级检查在哪算、写在哪**：成文前 `build_patent_filing` 的 `resolveFigureEvidence`（figure-evidence 阶段）用草案 claims 与全部图 artifact 重算并复核（`FilingContent.claims` 是 `string[]`，含权项正文；`engine.ts:429` 的 `claims` 数字只是报告计数）；`verify_patent_filing` 以同判据复核；`failed` 或 `not_assessed` 在 `figureEvidenceGate: error` 下拒绝，验收记录与重算不一致也拒绝。成文层不写验收文件，`case.checks` 生产者候选是 `verify_patent_figure` 聚合写盘或独立案级验收写盘步骤。R1-5 开工前还需定死三处：① 案级检查生产者及 `verify_patent_figure` 的 claims/bindings 入参；② `claimRelationCheck` 的关系声明来源（持久化 `claim_bindings` 或从 claims 抽取）；③ `setConsistency` 跨图读取全部 artifact（含 v1/v2 混合）组件与关系的路径及可用性信号。R1-5 实施。
+- **D2 多图聚合入口形态**：扩展 `verify_patent_figure` 新增 `parent_acceptance_ref` 入参，合并写出案级多图文件并返回新的 `figure_acceptance@` 引用；不新增独立聚合工具。R1-4 已实施。
+- **D3 `analyze_patent_figure` 关系输出**：升级为模型可见 schema，统一到 12 种 `RelationKind`（无法判断用 `unknown`），旧连接词作为迁移别名；`connections[].direction` 可选，缺省按未评估处理。R1-1 已实施。
+- **D4 `semanticReviewStatus` 数据源**：绑定 `figure-semantic` 审批 receipt 与 `caseSemanticDigest`，不得与确定性覆盖结果混写。R1-3 保留注入点且工具缺省 `not_assessed`；R1-5 明确暂缓案级引用该状态：`CaseCheckName` 三项均为确定性检查，单图的 `figure-semantic` receipt 校验已由 `buildPdirFigureChecks`/`evidenceCheck` 与 `evaluateFigureEvidence` 承担，案级检查不重复签发、也不从确定性结果推定语义通过；若后续新增案级语义复核，再落地由验收记录持久化的校验结论。
 
 ## 3. 可验证检查清单
 
@@ -404,14 +454,14 @@ git diff --check
 | PR-10 图型 payload A | M1-1 | 3.8 | 删除对应图型双写 |
 | PR-11 图型 payload B | M1-2 | 3.8 | 同上 |
 | PR-12 图型 payload C | M1-3、M1-8、M1-9 | 3.8 | 同上 |
-| PR-13 语义与证据 | M2-1 至 M2-3、M2-7 | 3.9 | `figurePlanning: legacy` |
-| PR-14 注册表与规划 | M2-4 至 M2-6、M2-8、M2-9 | 3.9 | 开关回退 |
-| PR-15 Solver 基础与直绘 | M3-1、M3-2、M3-9 | 3.10 | `figureLayoutSolver` 回退 |
-| PR-16 LeaderSolver 与锚点 | M3-4、M3-5 | 3.10 | 开关回退 |
-| PR-17 端子与净距 | M3-6、M3-7 | 3.10 | 开关回退 |
-| PR-18 Graphviz 与清理 | M3-3、M3-8、M3-10 | 3.10 | 保留 T 轨道几何代码一个版本 |
+| PR-13 语义与证据 | M2-1 至 M2-3、M2-7 | 3.9 | 无（`figurePlanning` 已删除，见 M4-7） |
+| PR-14 注册表与规划 | M2-4 至 M2-6、M2-8、M2-9 | 3.9 | 无（无运行时开关） |
+| PR-15 Solver 基础与直绘 | M3-1、M3-2、M3-9 | 3.10 | 无（`figureLayoutSolver` 从未加入，见 M4-7） |
+| PR-16 LeaderSolver 与锚点 | M3-4、M3-5 | 3.10 | 无（无开关，见 M4-7） |
+| PR-17 端子与净距 | M3-6、M3-7 | 3.10 | 无（无开关，见 M4-7） |
+| PR-18 Graphviz 与清理 | M3-3、M3-8、M3-10 | 3.10 | 回退到 M3 提交（T2/T3 临时几何已随 M3-8 删除） |
 | PR-19 审计与证据 | M4-1 至 M4-3 | 3.11 | 保留旧验收字段一个版本 |
-| PR-20 成文切换 | M4-4 至 M4-8 | 3.11 | 回退到 M3 构建恢复旧通路 |
+| PR-20 成文切换 | M4-4 至 M4-8 | 3.11 | 回退 M4 提交（旧 JSON 通路已删除，见 M4-4／M4-7） |
 | PR-21 标注桥 | M5-1 至 M5-5 | 3.12 | 删除 bridge 调用 |
 | PR-22 联动与窄模式 | M5-6 至 M5-8 | 3.12 | 删除联动建议 |
 
@@ -432,12 +482,12 @@ git diff --check
 
 | 参数 | 归属 | 冻结时点 | 当前建议 |
 | --- | --- | --- | --- |
-| M3 逐图型等价容差 | 制图负责人与工程负责人 | M3 开工前 | 由 corpus 样图量测后写入清单，失败后不得放宽 |
-| 源图净距 `labelGapMm` | 制图负责人 | T3 开工前 | `1.0 ± 0.2 mm`，先用样图确认 |
-| 端子尺寸 `dotDiameterMm`、`arrowLengthMm`、`arrowWidthMm` | 制图负责人 | M0-4 前 | 按目标法域与图型样图量测后写入内置基线 |
+| M3 逐图型等价容差 | 制图负责人与工程负责人 | M3 开工前 | 已冻结（P0-6，2026-12-06）：vector 1e-9 mm／dot 0.01 pt／structureAnchor 0.5 mm／sectionSource 0 mm，登记于 manifest.json 的 tolerances 段 |
+| 源图净距 `labelGapMm` | 制图负责人 | T3 开工前 | 已冻结：容差 0.2 mm（`render-check-findings.ts:134`）与 12 项按图型净距下限；`labelGapMm` 由 `Config.figureLeaderLabelGapMm` 给出，缺省只量测 |
+| 端子尺寸 `dotDiameterMm`、`arrowLengthMm`、`arrowWidthMm` | 制图负责人 | M0-4 前 | 已冻结：圆点 1.0／箭头长 3.0／宽 1.0 mm（M0-4，`manifest.json` 的 `tolerances.terminal`） |
 | 薄壁阈值 `thinWallMaxMm` | 制图负责人 | M3-6 前 | 已冻结：3.0 毫米（2026-12-06 确认） |
-| 字体文件清单与平台 | 部署负责人 | M0-6 前 | 记录实际字体文件摘要；缺摘要时只承诺重算 |
-| corpus 入口清单 | 工程负责人 | M0 开工前 | 四类入口各最小、完整、边界、非法四项 |
+| 字体文件清单与平台 | 部署负责人 | M0-6 前 | 已落地：`Config.figureFontFiles` 进入 `environmentDigest`；缺摘要时 `reproducibilityCheck` 为 `not_assessed`（M0-6） |
+| corpus 入口清单 | 工程负责人 | M0 开工前 | 已建立：四类入口各最小、完整、边界、非法四项（P0-1；manifest 现 26 例） |
 
 ## 8. 勾选记录模板
 

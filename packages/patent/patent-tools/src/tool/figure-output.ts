@@ -221,7 +221,12 @@ export function buildOutput(
     const target = params.numeralBy.get(sanitizeId(conn.to))
     if (source === undefined || target === undefined) continue
     /* v8 ignore stop */
-    connections.push({ source, target, kind: 'data_flow', description: conn.label === undefined ? '' : singleLine(conn.label) })
+    connections.push({
+      source,
+      target,
+      kind: conn.kind ?? 'data_flow',
+      description: conn.label === undefined ? '' : singleLine(conn.label),
+    })
   }
 
   const description = buildFigureDescription({

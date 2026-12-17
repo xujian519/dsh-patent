@@ -46,7 +46,6 @@ type ToolValue = {
   findings: { check: string; ref: string; message: string }[]
   status: 'passed' | 'failed' | 'not_assessed' | 'not_applicable'
   summary: string
-  consistent: boolean
 }
 
 describe('compare_patent_figure_analysis', () => {
@@ -58,7 +57,6 @@ describe('compare_patent_figure_analysis', () => {
     }, 'm1')
     const value = valueOf(result)
     expect(value.status).toBe('passed')
-    expect(value.consistent).toBe(true)
     expect(value.expectedCount).toBe(1)
     const rendered = text(result)
     expect(rendered).toContain('图文比对：期望 vs 识图')
@@ -73,7 +71,6 @@ describe('compare_patent_figure_analysis', () => {
     }, 'm2')
     const value = valueOf(result)
     expect(value.status).toBe('failed')
-    expect(value.consistent).toBe(false)
     expect(value.findings.map(finding => finding.check)).toEqual(['name-mismatch', 'unexpected-mark'])
     const rendered = text(result)
     expect(rendered).toContain('## 发现的问题')
@@ -114,7 +111,6 @@ describe('compare_patent_figure_analysis', () => {
     }, 'm4')
     const value = valueOf(result)
     expect(value.status).toBe('not_assessed')
-    expect(value.consistent).toBe(false)
     expect(value.findings).toEqual([])
     const rendered = text(result)
     expect(rendered).toContain('未评估')

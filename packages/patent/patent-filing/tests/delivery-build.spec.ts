@@ -7,6 +7,7 @@ import { strToU8, zipSync } from 'fflate'
 import { FigureCapabilityError, artifactRef as computeArtifactRef, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type {
   AcceptanceArtifactResult,
+  CaseCheckName,
   DrawingArtifact,
   FigureAcceptanceRecord,
   FigureCapabilityProviders,
@@ -44,6 +45,14 @@ const SIGNAL = new AbortController().signal
 
 function report(status: FigureCheckReport['status']): FigureCheckReport {
   return { status, findings: [], assessmentIssues: [], summary: status }
+}
+
+function caseChecks(status: FigureCheckReport['status'] = 'passed'): Record<CaseCheckName, FigureCheckReport> {
+  return {
+    setConsistency: report(status),
+    claimReferenceCheck: report(status),
+    claimRelationCheck: report(status),
+  }
 }
 
 function checks(): FigureChecks {
@@ -155,6 +164,13 @@ function providers(drawing: DrawingArtifact): FigureCapabilityProviders {
     deliveries: {
       preview: delivered,
       record: request => Promise.resolve(delivered(request)),
+    },
+    caseChecks: {
+      verify: () => Promise.resolve({
+        checks: caseChecks(),
+        consistent: true,
+        issues: [],
+      }),
     },
   }
 }
@@ -872,6 +888,62 @@ describe('verify final delivery path', () => {
         status: 'mismatch',
         issues: [expect.objectContaining({ code: 'invalid-input' })],
       })
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects verify_patent_filing when case checks fail under the error gate', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-case-check-'))
+    const root = join(work, 'cases')
+    const outDir = join(work, 'out')
+    mkdirSync(root, { recursive: true })
+    mkdirSync(outDir, { recursive: true })
+    const svg = join(work, 'fig1.svg')
+    writeFileSync(svg, '<svg/>')
+    const drawing = artifact(sha('<svg/>'))
+    const options: BuildEngineOptions = {
+      subprocess: deliverySpawner().spawner,
+      pythonPath: '/usr/bin/python3',
+      specPath: defaultSpecPath(),
+      templatePath: defaultTemplatePath(),
+      outputRoot: outDir,
+      workRoot: root,
+      figureScale: 1,
+      timeoutMs: 1_000,
+      figureEvidenceGate: 'error',
+      figureCapabilities: () => providers(drawing),
+    }
+    try {
+      const built = await buildFiling({
+        content: {
+          abstract: ['摘要正文。'],
+          claims: ['1. 一种装置，其特征在于，包括本体。'],
+          specification: [{ kind: 'p', text: '本发明属于机械领域。' }],
+          figures: [svg],
+        },
+        outputName: '案卷_申请文件',
+        caseId: 'case-1',
+        acceptanceRef,
+        figureNumber: 1,
+      }, options, work, SIGNAL)
+      const failing = {
+        ...providers(drawing),
+        caseChecks: {
+          verify: () => Promise.resolve({
+            checks: caseChecks('failed'),
+            consistent: true,
+            issues: [{ code: 'check-failed' as const, check: 'setConsistency', message: '跨图一致性未通过' }],
+          }),
+        },
+      }
+      await expect(verifyFiling({
+        docxPath: built.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureNumber: 1,
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
+      }, { ...options, figureCapabilities: () => failing }, SIGNAL)).rejects.toMatchObject({ code: 'check-failed' })
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

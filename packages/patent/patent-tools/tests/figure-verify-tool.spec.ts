@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
-import type { ApprovalReceiptVerifier, ApprovalVerificationRequest, CaseId, FigureId, PdirSemantic, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
+import type { ApprovalReceiptVerifier, ApprovalVerificationRequest, CaseId, ComponentId, FigureId, PdirSemantic, RelationId, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -802,6 +802,176 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(acceptance.ref).toMatch(/^figure_acceptance@[0-9a-f]{64}$/)
       const stored = await getArtifact(caseDir, acceptance.ref)
       expect(parseFigureAcceptanceJson(stored.text).recordDigest).toBe(file.recordDigest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('merges parent_acceptance_ref into a case-level file with multiple figures', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-merge-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<polygon points="10,10 50,10 50,30 10,30" stroke-width="0.5"/>')
+      const { meta: firstMeta } = await seed(caseDir, root, svgText)
+      const firstResult = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-merge-first'),
+        name: 'verify_patent_figure',
+        arguments: { svg_path: 'fig1.svg', artifact_ref: firstMeta.ref, case_id: caseDir },
+      })
+      const firstRef = (firstResult as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+
+      writeFileSync(join(root, 'fig2.svg'), svgText)
+      const deps = {
+        caseId: caseDir as CaseId,
+        typeRef: { id: 'mechanical.section' as const, version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+        styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+        engine: { renderer: 'svg-emitter' as const, version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+        configDigest: 'e'.repeat(64),
+        ruleVersion: '1',
+      }
+      const secondArtifact = buildLegacyDrawingArtifact({
+        ...deps,
+        figureId: 'fig-2' as FigureId,
+        figureNumber: 2,
+        inputContent: { ref: 'artifact://figure-input/2', sha256: sha256Hex(svgText), mediaType: 'application/json' },
+        figureSourceDigest: sha256Hex(svgText),
+        checkedSvgSha256: sha256Hex(svgText),
+        deliveredSvgSha256: sha256Hex(svgText),
+      })
+      const secondMeta = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: serializeLegacyArtifact(secondArtifact).text,
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'figure-run-2',
+      })
+      const secondResult = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-merge-second'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig2.svg',
+          acceptance_out: 'merged.json',
+          parent_acceptance_ref: firstRef,
+          artifact_ref: secondMeta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(secondResult.isError).toBe(false)
+      const mergedRef = (secondResult as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      expect(mergedRef).not.toBe(firstRef)
+      const merged = parseFigureAcceptanceJson((await getArtifact(caseDir, mergedRef)).text)
+      const first = parseFigureAcceptanceJson((await getArtifact(caseDir, firstRef)).text)
+      expect(merged.figures.map(record => record.artifactRef)).toEqual([firstMeta.ref, secondMeta.ref])
+      expect(merged.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2])
+      expect(merged.parentRecordDigest).toBe(first.recordDigest)
+      expect(merged.figures[0]!.parentRecordDigest).toBeUndefined()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('writes computed case checks and claim bindings when claims are supplied', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-accept-case-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root, null)
+    try {
+      const svgText = svg('<text x="10" y="20" font-size="3.5">1</text>')
+      const svgRef: SourceContentRef = {
+        ref: (await putArtifact(caseDir, {
+          name: 'drawing_artifact',
+          text: svgText,
+          stageId: 'generate_patent_figure',
+          manifestId: 'patent_figure',
+          runId: 'v2-svg-case',
+        })).ref,
+        sha256: sha256Hex(svgText),
+        mediaType: 'image/svg+xml',
+      }
+      const pdir: PdirSemantic = {
+        document: {
+          version: 1,
+          caseId: caseDir as CaseId,
+          applicationType: 'invention',
+          components: [
+            { id: 'c1' as ComponentId, name: '壳体', numeral: '1', kind: 'structure', evidence: [] },
+            { id: 'c2' as ComponentId, name: '盖板', numeral: '2', kind: 'structure', evidence: [] },
+          ],
+          relations: [
+            { id: 'r1' as RelationId, source: 'c1' as ComponentId, target: 'c2' as ComponentId, kind: 'connects', direction: 'undirected', evidence: [] },
+          ],
+          sources: [],
+        },
+        figures: [{
+          id: 'fig-1' as FigureId,
+          number: 1,
+          typeId: 'software.flow',
+          views: [],
+          components: ['c1' as ComponentId, 'c2' as ComponentId],
+          relations: ['r1' as RelationId],
+          payload: { version: 1, dot: 'digraph {}' },
+          annotations: [],
+          constraints: [],
+          issues: [],
+        }],
+      }
+      const artifact = buildDrawingArtifactV2({
+        pdir,
+        figureId: 'fig-1' as FigureId,
+        styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+        engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+        configDigest: 'e'.repeat(64),
+        ruleVersion: '1',
+        chain: { checkedSvgSha256: sha256Hex(svgText), deliveredSvgSha256: sha256Hex(svgText) },
+        supportingEvidence: [svgRef],
+      })
+      const meta = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: serializeDrawingArtifactV2(artifact).text,
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'v2-case-artifact',
+      })
+      writeFileSync(join(root, 'fig1.svg'), svgText)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-case-checks'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          claims: '1. 一种装置，其特征在于，壳体（1）与盖板（2）连接。',
+          acceptance_out: 'figure-acceptance.json',
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const file = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance.json'), 'utf8'))
+      expect(file.case.checks.setConsistency.status).toBe('passed')
+      expect(file.case.checks.claimReferenceCheck.status).toBe('passed')
+      expect(file.case.checks.claimRelationCheck.status).toBe('passed')
+      expect(file.case.claimBindings?.some(binding => binding.relation?.kind === 'connects')).toBe(true)
+      const firstRef = (result as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      const inherited = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-case-checks-inherited'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance-inherited.json',
+          parent_acceptance_ref: firstRef,
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(inherited.isError).toBe(false)
+      const inheritedFile = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance-inherited.json'), 'utf8'))
+      expect(inheritedFile.case.checks.claimRelationCheck.status).toBe('passed')
+      expect(inheritedFile.case.claimBindings).toEqual(file.case.claimBindings)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

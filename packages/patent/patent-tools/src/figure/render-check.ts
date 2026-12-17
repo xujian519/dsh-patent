@@ -68,6 +68,7 @@
 export {
   checkFigureRendering,
   measureInkBounds,
+  clearanceMmForDrawingType,
   clearanceMmForFigure,
   blockingFindings,
   renderCheckReport,

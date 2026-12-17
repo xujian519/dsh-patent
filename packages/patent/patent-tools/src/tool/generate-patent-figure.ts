@@ -59,6 +59,7 @@ import {
   TREE_SCHEMA,
 } from './figure-tool-schemas.ts'
 import { COMPONENT_SCHEMA, NUMERAL_MAP_SCHEMA } from './internal/figure-schemas.ts'
+import { RELATION_OUTPUT_SCHEMA } from './internal/relation-schemas.ts'
 import { assertRendered, sectionSourceError } from './internal/render-outcome.ts'
 import { CHECKED_SVGS_SCHEMA, WARNINGS_SCHEMA } from './internal/tool-output.ts'
 import { allocateFigureNumerals, resolveFigureNumber, resolveFigureStyle, resolveFontPt } from './figure-run.ts'
@@ -664,16 +665,7 @@ export function createGeneratePatentFigureTool(deps: GeneratePatentFigureDeps): 
           connections: {
             type: 'array',
             required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                source: { type: 'string', required: true },
-                target: { type: 'string', required: true },
-                kind: { type: 'string', required: true, enum: ['electrical', 'mechanical', 'data_flow', 'unknown'] },
-                description: { type: 'string', required: true },
-              },
-            },
+            items: RELATION_OUTPUT_SCHEMA,
           },
           warnings: WARNINGS_SCHEMA,
           indexed: { type: 'boolean', required: true },

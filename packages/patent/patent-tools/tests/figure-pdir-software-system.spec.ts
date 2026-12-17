@@ -355,6 +355,32 @@ describe('软件与系统图型 payload', () => {
     )
   })
 
+  it('carries block connection kinds into PDIR relations and back', () => {
+    const { result, projected } = roundTrip(SYSTEM_BLOCK_PLUGIN, {
+      ...BLOCK_INPUT,
+      connections: [
+        { from: 'input', to: 'core', label: '数据' },
+        { from: 'core', to: 'out', kind: 'connects' },
+        { from: 'input', to: 'out', kind: 'control_flow' },
+      ],
+    })
+    expect(result.relations.map(relation => [
+      relation.source,
+      relation.target,
+      relation.kind,
+      relation.direction,
+    ])).toEqual([
+      ['input', 'core', 'data_flow', 'directed'],
+      ['core', 'out', 'connects', 'undirected'],
+      ['input', 'out', 'control_flow', 'directed'],
+    ])
+    expect(recordOf(projected).connections).toEqual([
+      { from: 'input', to: 'core', label: '数据' },
+      { from: 'core', to: 'out', kind: 'connects' },
+      { from: 'input', to: 'out', kind: 'control_flow' },
+    ])
+  })
+
   it('compiles hierarchy parents and reconstructs the tree', () => {
     const { result, projected } = roundTrip(SYSTEM_HIERARCHY_PLUGIN, HIERARCHY_INPUT)
     expect(result.figure.views[0]?.name).toBe('结构示意图')

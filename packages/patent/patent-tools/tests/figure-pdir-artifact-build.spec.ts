@@ -645,7 +645,7 @@ describe('PDIR artifact build', () => {
       })
       await expect(readFigureInputJson(valid, 'a'.repeat(64))).rejects.toThrow(/生成后被修改/)
       expect(() => resolveFigureInputType({})).toThrow(/缺少 figure_type/u)
-      expect(() => resolveFigureInputType({ figure_type: 'mechanical.assembly' })).toThrow(/没有 PDIR 编译插件/u)
+      expect(resolveFigureInputType({ figure_type: 'mechanical.assembly' })).toBe('mechanical.assembly')
       expect(resolveFigureInputType({ figure_type: 'cross_section' })).toBe('mechanical.section')
     } finally {
       rmSync(dir, { recursive: true, force: true })

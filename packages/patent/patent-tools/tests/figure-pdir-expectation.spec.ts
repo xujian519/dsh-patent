@@ -87,6 +87,64 @@ function withCaption(semantic: PdirSemantic, text: string): PdirSemantic {
 }
 
 describe('期望清单投影', () => {
+  it('marks section relation availability from the compiled relations', () => {
+    const sectionInput = (relations?: { from: string; to: string; kind: string }[]) => ({
+      figure_type: 'cross_section',
+      sections: {
+        parts: [
+          { label: '1', outline: [[0, 0], [10, 0], [10, 10], [0, 10]], hatch: 'none' },
+          { label: '2', outline: [[11, 0], [20, 0], [20, 10], [11, 10]], hatch: 'none' },
+        ],
+        ...(relations === undefined ? {} : { relations }),
+      },
+    })
+    const pdirWithout = compilePdir({
+      caseId: CASE_ID,
+      applicationType: 'invention',
+      figures: [{ figureId: 'fig-2' as FigureId, figureNumber: 1, typeId: 'mechanical.section', input: sectionInput() }],
+    })
+    expect(projectExpectation(pdirWithout, 1).relations).toEqual([])
+    expect(projectExpectation(pdirWithout, 1).relationsStatus).toBe('not_assessed')
+
+    const pdirWith = compilePdir({
+      caseId: CASE_ID,
+      applicationType: 'invention',
+      figures: [{
+        figureId: 'fig-2' as FigureId,
+        figureNumber: 1,
+        typeId: 'mechanical.section',
+        input: sectionInput([{ from: '1', to: '2', kind: 'supports' }]),
+      }],
+    })
+    expect(projectExpectation(pdirWith, 1).relationsStatus).toBe('available')
+    expect(projectExpectation(pdirWith, 1).relations.map(relation => relation.kind)).toEqual(['supports'])
+  })
+
+  it('marks structure and assembly relation status as not assessed', () => {
+    const structurePdir = compilePdir({
+      caseId: CASE_ID,
+      applicationType: 'invention',
+      figures: [{
+        figureId: 'fig-structure' as FigureId,
+        figureNumber: 1,
+        typeId: 'mechanical.structure',
+        input: { model_path: '/tmp/a.step' },
+      }],
+    })
+    expect(projectExpectation(structurePdir, 1).relationsStatus).toBe('not_assessed')
+    const assemblyPdir = compilePdir({
+      caseId: CASE_ID,
+      applicationType: 'invention',
+      figures: [{
+        figureId: 'fig-assembly' as FigureId,
+        figureNumber: 1,
+        typeId: 'mechanical.assembly',
+        input: { model_paths: ['/tmp/a.step', '/tmp/b.step'] },
+      }],
+    })
+    expect(projectExpectation(assemblyPdir, 1).relationsStatus).toBe('not_assessed')
+  })
+
   it('projects components, relations and numerals from PDIR', () => {
     const manifest = projectExpectation(compileFlow(), 1)
     expect(manifest.version).toBe(1)
@@ -229,6 +287,7 @@ describe('期望清单投影', () => {
     expect(manifest.extractionStatus).toBe('unavailable')
     expect(manifest.components).toEqual([])
     expect(manifest.relations).toEqual([])
+    expect(manifest.relationsStatus).toBe('not_assessed')
     expect(manifest.assessmentIssues.map(issue => issue.code)).toEqual(['not-assessed'])
   })
 

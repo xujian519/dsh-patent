@@ -20,6 +20,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/dot-builder
  */
 
+import type { BlockConnectionKind } from '../relations.ts'
+
 /** 附图色彩策略：grayscale=黑白线条（默认，指南 4.3 一般情形）；semantic=必要时彩色（色彩承载技术内容）。 */
 type DotStyle = 'grayscale' | 'semantic'
 
@@ -117,6 +119,8 @@ export type BlockDiagramConnection = {
   to: string
   /** 边标签（数据流说明），可选。 */
   label?: string
+  /** 关系类型；缺省按 `data_flow` 有向关系处理。 */
+  kind?: BlockConnectionKind
 }
 
 /** 层级图节点（任意深度树）。 */

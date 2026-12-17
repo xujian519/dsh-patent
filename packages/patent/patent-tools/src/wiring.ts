@@ -10,12 +10,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 // Declaration merge only: makes ctx.get('approval') resolve to the approval service.
 import type {} from '@deepseek-ai/dsh-user-approval'
-import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateSpecDraft, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
-import type { Atom, PatentModelPort, SpecDraft, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
-import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
-import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
+import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
+import type { Atom, PatentModelPort, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests, SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
 import { candidateRuleDirs, createCheckerRuleEvaluator } from '@deepseek-ai/dsh-patent-rule'
 import type { GenerateOptions, LlmResolvedModelInfo, ModelModality, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -32,7 +31,6 @@ import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from '
 import { pickRenderer } from './figure/render-selector.ts'
 import { PatentToolError } from './error.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
-import { auditFilingDraft, renderFilingFormDenial } from './tool/internal/filing-form-audit.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
 import { toolCwdResolver } from './tool/internal/cwd.ts'
 import { createPatentSearchTool } from './tool/patent-search.ts'
@@ -184,71 +182,59 @@ function createRouteModelPort(
 }
 
 /**
- * Build a port that resolves the deployment default route when each call
- * starts. Resolving at call time keeps a default changed after plugin load
- * (or a provider mounted later) effective instead of frozen at apply.
- * @param routeOf - reads the deployment default route, undefined when absent.
- * @param initialRoute - the route resolved at load; reported when the default
- *   disappears before a call starts.
- * @param llm - the llm service.
- * @param maxTokens - the configured cap, if any.
- * @param sessionId - session identity to stamp on each harness call, when bound.
- * @returns the deployment-default port.
+ * Build a ModelPort whose llm service and route are resolved on each call.
+ * An explicit Config route stays fixed; the deployment-default route follows
+ * the calling Agent's live selection and the current default.
+ * @param ctx - plugin context.
+ * @param config - plugin config.
+ * @param fixedRoute - explicit Config route, or undefined for the deployment default.
+ * @param sessionId - optional session identity for logged calls.
+ * @returns a model port that fails loud while llm or the route is unavailable.
  */
-function createDeploymentDefaultModelPort(
-  routeOf: () => { provider: string; model: string } | undefined,
-  initialRoute: { provider: string; model: string },
-  llm: { stream: (o: GenerateOptions) => AsyncIterable<StreamChunk> },
-  maxTokens: number | undefined,
+function createLateModelPort(
+  ctx: Context,
+  config: Config,
+  fixedRoute?: { provider: string; model: string },
   sessionId?: NonNullable<GenerateOptions['sessionId']>,
+  fallbackRoute?: { provider: string; model: string },
 ): PatentModelPort {
-  const requireRoute = (): { provider: string; model: string } => {
-    const route = routeOf()
-    if (route === undefined) {
-      throw new PatentToolError('setup_required', '未配置 LLM provider/model（Config.provider/model 或部署默认路由不可用），无法执行 LLM 工具。', {})
-    }
-    return route
-  }
-  return {
-    get route() { return routeOf() ?? initialRoute },
+  const routeOf = () => fixedRoute ?? resolveModelRoute(ctx, config)
+  const port: PatentModelPort = {
     stream(request, signal) {
-      const route = requireRoute()
+      const route = routeOf()
+      const llm = resolveLlm(ctx)
+      if (route === undefined || llm === undefined) {
+        throw new PatentToolError('setup_required', '未配置 LLM provider/model（Config.provider/model 或部署默认路由不可用），无法执行 LLM 工具。', {})
+      }
       return createLlmModelPort(o => llm.stream(o), {
         provider: route.provider,
         model: route.model,
-        ...(maxTokens === undefined ? {} : { maxTokens }),
+        ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
         ...(sessionId === undefined ? {} : { sessionId }),
       }).stream(request, signal)
     },
-    bindSession(id) { return createDeploymentDefaultModelPort(routeOf, initialRoute, llm, maxTokens, id) },
-    withRoute(route) { return createRouteModelPort(llm, route, maxTokens) },
+    bindSession(id) { return createLateModelPort(ctx, config, fixedRoute, id, fallbackRoute) },
   }
+  if (fixedRoute === undefined) {
+    port.withRoute = route => createLateModelPort(ctx, config, route)
+    Object.defineProperty(port, 'route', { enumerable: true, get: () => routeOf() ?? fallbackRoute })
+  } else {
+    port.route = fixedRoute
+  }
+  return port
 }
 
 /**
- * Build a ModelPort from Config + ctx.llm, or a fail-loud stub when not
- * configured. An explicit Config route stays fixed; the deployment-default
- * route follows the calling Agent's live selection and the current default.
+ * Build a ModelPort from Config + ctx.llm, resolving the llm service and
+ * deployment-default route after load so activation order does not freeze them.
+ * An explicit Config route stays fixed; the deployment-default route follows
+ * the calling Agent's live selection and the current default.
  */
 function buildModelPort(ctx: Context, config: Config): PatentModelPort {
-  const route = resolveModelRoute(ctx, config)
-  const llm = resolveLlm(ctx)
-  if (route !== undefined && llm !== undefined) {
-    return config.provider === undefined
-      ? createDeploymentDefaultModelPort(() => resolveModelRoute(ctx, config), route, llm, config.maxTokens)
-      : createRouteModelPort(llm, route, config.maxTokens)
-  }
-  const unconfigured: PatentModelPort = {
-    // oxlint-disable-next-line typescript/require-await -- PatentModelPort.stream contract returns AsyncIterable
-    stream: async function* () {
-      throw new PatentToolError('setup_required', '未配置 LLM provider/model（Config.provider/model 或部署默认路由不可用），无法执行 LLM 工具。', {})
-    },
-  }
-  // An Agent's own model runs the tool even when the deployment default was
-  // absent at load; the route then comes from the Agent selection.
-  return llm === undefined
-    ? unconfigured
-    : { ...unconfigured, withRoute(route) { return createRouteModelPort(llm, route, config.maxTokens) } }
+  // Resolve once at load so a half-configured route fails before any tool runs.
+  const initial = resolveModelRoute(ctx, config)
+  const fixed = config.provider !== undefined && initial !== undefined ? initial : undefined
+  return createLateModelPort(ctx, config, fixed, undefined, initial)
 }
 
 /**
@@ -262,11 +248,6 @@ function buildFigureModelPort(ctx: Context, config: Config): PatentModelPort | u
   const llm = resolveLlm(ctx)
   if (route === undefined || llm === undefined) return undefined
   return createRouteModelPort(llm, route, config.maxTokens)
-}
-
-/** The harness attachment store (ctx 'attachments'), when mounted. */
-function resolveAttachments(ctx: Context): { saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> } | undefined {
-  return ctx.get('attachments')
 }
 
 /**
@@ -431,16 +412,11 @@ interface PatentToolWiring {
   ctx: Context
   config: Config
   model: PatentModelPort
-  gateModel: ReturnType<typeof figureRoute>
-  imageModel: PatentModelPort | undefined
-  attachments: ReturnType<typeof resolveAttachments>
-  resolveImageInputModalitiesFor: ReturnType<typeof buildImageGateResolver>
   figureIndexFile: string
   figureNumeralsFile: string
   chemistryIndexFile: string
   figureOutputDir: string | undefined
   noteDir: string
-  knowledge: PatentKnowledge | undefined
   /** 部署工作区根；解析相对体例目录。 */
   workspaceRoot: string | undefined
   /**
@@ -473,62 +449,87 @@ function registerKnowledgeTools(wiring: PatentToolWiring): void {
     cnipr: () => wiring.ctx.get('patentData')?.createCniprChannel(),
   }))
 
-  // Knowledge tools: wire ctx.patentKnowledge when present, else fail loud at execute.
-  const knowledge = wiring.knowledge
-  if (knowledge !== undefined) {
-    wiring.ctx.tools.register(createPatentCaseSearchTool({
-      search: (q, o) => knowledge.caseLawSearch(q, o),
-      dbPath: knowledge.paths.queryDbPath,
-      corpusInfo: () => knowledge.corpusInfo(),
-    }))
-    wiring.ctx.tools.register(createPatentCaseAnchorsTool({
+  // Knowledge tools: resolve ctx.patentKnowledge at call time so a service that
+  // activates after this plugin is still picked up; otherwise fail loud at execute.
+  const knowledgeOf = () => wiring.ctx.get('patentKnowledge')
+  const dbPathOf = () => knowledgeOf()?.paths.queryDbPath
+  wiring.ctx.tools.register(createPatentCaseSearchTool({
+    get search() {
+      const knowledge = knowledgeOf()
+      return knowledge === undefined ? undefined : knowledge.caseLawSearch.bind(knowledge)
+    },
+    get dbPath() { return dbPathOf() },
+    get corpusInfo() {
+      const knowledge = knowledgeOf()
+      return knowledge === undefined ? undefined : knowledge.corpusInfo.bind(knowledge)
+    },
+  }))
+  // patent_case_anchors only exists while patentKnowledge is mounted.
+  wiring.ctx.inject(['patentKnowledge'], (scope) => {
+    const knowledge = scope.get('patentKnowledge') as PatentKnowledge
+    scope.tools.register(createPatentCaseAnchorsTool({
       search: query => knowledge.caseAnchorSearch(query),
     }))
-    // 规范原文检索：法规条文与《专利审查指南》全文同出一库（知识库 documents 的两类文档）。
-    wiring.ctx.tools.register(createLawSearchTool({
-      searchLaw: (q, o) => knowledge.legalSearch(q, o),
-      searchGuideline: (q, o) => knowledge.guidelineSearch(q, o),
-      dbPath: knowledge.paths.queryDbPath,
-      corpusInfo: () => knowledge.corpusInfo(),
-    }))
-    wiring.ctx.tools.register(createPatentCorpusStatusTool({
-      corpusInfo: () => knowledge.corpusInfo(),
-      dbPath: knowledge.paths.queryDbPath,
-    }))
-    // The wiki corpus is a separate directory from knowledge.db: without it the
-    // loader degrades to empty results, so wire the searcher only when the data
-    // exists and let the tool report setup_required otherwise (same split as KG).
-    const wikiDir = knowledge.paths.wikiDir
-    const wikiDeps: PatentWikiSearchDeps = existsSync(wikiDir)
-      ? {
-        searchIn: (prefix, keyword, limit) => knowledge.wikiCardsIn(prefix, keyword, limit),
-        formatAsContext: (id, maxChars) => knowledge.wikiContext(id, maxChars),
-        wikiDir,
-      }
-      : { wikiDir }
-    wiring.ctx.tools.register(createPatentWikiSearchTool(wikiDeps))
-    if (existsSync(knowledge.paths.queryDbPath)) {
+  })
+  // 规范原文检索：法规条文与《专利审查指南》全文同出一库（知识库 documents 的两类文档）。
+  wiring.ctx.tools.register(createLawSearchTool({
+    get searchLaw() {
+      const knowledge = knowledgeOf()
+      return knowledge === undefined ? undefined : knowledge.legalSearch.bind(knowledge)
+    },
+    get searchGuideline() {
+      const knowledge = knowledgeOf()
+      return knowledge === undefined ? undefined : knowledge.guidelineSearch.bind(knowledge)
+    },
+    get dbPath() { return dbPathOf() },
+    get corpusInfo() {
+      const knowledge = knowledgeOf()
+      return knowledge === undefined ? undefined : knowledge.corpusInfo.bind(knowledge)
+    },
+  }))
+  wiring.ctx.tools.register(createPatentCorpusStatusTool({
+    get corpusInfo() {
+      const knowledge = knowledgeOf()
+      return knowledge === undefined ? undefined : knowledge.corpusInfo.bind(knowledge)
+    },
+    get dbPath() { return dbPathOf() },
+  }))
+  // The wiki corpus is a separate directory from knowledge.db: without it the
+  // loader degrades to empty results, so wire the searcher only when the data
+  // exists and let the tool report setup_required otherwise (same split as KG).
+  const wikiDeps: PatentWikiSearchDeps = {
+    get searchIn() {
+      const knowledge = knowledgeOf()
+      return knowledge !== undefined && existsSync(knowledge.paths.wikiDir)
+        ? knowledge.wikiCardsIn.bind(knowledge)
+        : undefined
+    },
+    get formatAsContext() {
+      const knowledge = knowledgeOf()
+      return knowledge !== undefined && existsSync(knowledge.paths.wikiDir)
+        ? knowledge.wikiContext.bind(knowledge)
+        : undefined
+    },
+    get wikiDir() { return knowledgeOf()?.paths.wikiDir },
+  }
+  wiring.ctx.tools.register(createPatentWikiSearchTool(wikiDeps))
+  wiring.ctx.tools.register(createPatentKgQueryTool({
+    get adapter() {
+      const knowledge = knowledgeOf()
+      if (knowledge === undefined || !existsSync(knowledge.paths.queryDbPath)) return undefined
       // The service owns the one read-only knowledge-graph handle and closes it when
       // its fiber unloads; the tool queries that handle, so no second store with
       // its own cache opens over the same database.
-      const adapter: KgAdapter = {
+      return {
         getNode: id => knowledge.kgGetNode(id),
         searchRelevant: (query, options) => knowledge.kgSearch(query, options),
         getSimilarNodes: (id, limit) => knowledge.kgSimilarNodes(id, limit),
         getNeighbors: (id, relation, limit) => knowledge.kgNeighbors(id, relation, limit),
         listByType: (type, limit) => knowledge.kgListByType(type, limit),
-      }
-      wiring.ctx.tools.register(createPatentKgQueryTool({ adapter, dbPath: knowledge.paths.queryDbPath }))
-    } else {
-      wiring.ctx.tools.register(createPatentKgQueryTool({ dbPath: knowledge.paths.queryDbPath }))
-    }
-  } else {
-    wiring.ctx.tools.register(createPatentCaseSearchTool({}))
-    wiring.ctx.tools.register(createLawSearchTool({}))
-    wiring.ctx.tools.register(createPatentCorpusStatusTool({}))
-    wiring.ctx.tools.register(createPatentWikiSearchTool({}))
-    wiring.ctx.tools.register(createPatentKgQueryTool({}))
-  }
+      } satisfies KgAdapter
+    },
+    get dbPath() { return dbPathOf() },
+  }))
 }
 
 /**
@@ -549,7 +550,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
   }))
-  wiring.ctx.tools.register(createReviewPatentApplicationTool())
+  wiring.ctx.tools.register(createReviewPatentApplicationTool({ resolveCwd: toolCwdResolver(wiring.ctx) }))
   wiring.ctx.tools.register(createDomainCheckTool())
   wiring.ctx.tools.register(createParseOfficeActionTool())
   wiring.ctx.tools.register(createPatentWorkerValidateTool())
@@ -620,6 +621,8 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     resolveCwd: toolCwdResolver(wiring.ctx),
     ...defined('workRoot', wiring.config.workbenchCaseRoot),
     allowCasePath: wiring.config.allowCasePath === true,
+    approveStageGates: wiring.config.approveStageGates === true,
+    approval: () => wiring.ctx.get('approval'),
     model: wiring.model,
     searchProvider,
     searchCoverage,
@@ -633,14 +636,23 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
  * @param wiring - services and paths resolved by {@link registerPatentTools}.
  */
 function registerFigureTools(wiring: PatentToolWiring): void {
-  const attachments = wiring.attachments
   wiring.ctx.tools.register(createAnalyzePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
-    ...defined('imageModel', wiring.imageModel),
-    ...defined('gateModel', wiring.gateModel),
-    ...(attachments === undefined ? {} : { saveImage: input => attachments.saveImage(input) }),
+    get imageModel() { return buildFigureModelPort(wiring.ctx, wiring.config) },
+    get gateModel() { return figureRoute(wiring.ctx, wiring.config) },
+    saveImage: async (input) => {
+      const attachments = wiring.ctx.get('attachments')
+      if (attachments === undefined) {
+        throw new PatentToolError(
+          'setup_required',
+          '附件服务不可用（未挂载 dsh-attachment），无法把附图图片送入模型。',
+          { tool: 'analyze_patent_figure' },
+        )
+      }
+      return attachments.saveImage(input)
+    },
     ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
-    ...defined('resolveImageInputModalities', wiring.resolveImageInputModalitiesFor),
+    get resolveImageInputModalities() { return buildImageGateResolver(wiring.ctx) },
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
     // 两步分析引擎在组合点按 Config 选择注入；缺省 single 由工具内部构造默认单步引擎。
     // 引擎按调用接收模型端口，故这里不需要（也不应）在组合点捕获模型。
@@ -674,10 +686,10 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // Figure generation: default renderer is the bundled WASM engine (SVG with no
   // system dependency); PNG/PDF and figureRenderer="cli" go through the dot CLI
   // via ctx.subprocess, failing loud with install guidance when absent.
-  const subprocess = wiring.ctx.get('subprocess')
+  const subprocessOf = () => wiring.ctx.get('subprocess')
   const renderBudgets = resolveRenderBudgets(wiring.config)
   const renderDot = pickRenderer(wiring.config.figureRenderer, {
-    ...(subprocess === undefined ? {} : { subprocess }),
+    get subprocess() { return subprocessOf() },
     ...defined('graphvizExecutable', wiring.config.graphvizExecutable),
     graphvizRenderTimeoutMs: renderBudgets.graphvizRenderTimeoutMs,
   })
@@ -692,42 +704,44 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     code: 'not_installed' as const,
     error: '文字转路径需要 subprocess 服务（宿主未挂载 @deepseek-ai/dsh-subprocess）。',
   })
-  const outlinePort = (): OutlineTextPort => spec => (subprocess === undefined
-    ? missingSubprocess()
-    : outlineSvgText(subprocess, spec, {
-      ...defined('executable', wiring.config.inkscapeExecutable),
-      renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
-    }))
-  // 显式开启：缺 subprocess/Inkscape 时由端口 fail loud。缺省开启：只在本机有 Inkscape
-  // 且宿主挂了 subprocess 时接线，其余部署照常出图、保留带 font-family 的 `<text>`。
-  const outlineEnabled = textToPath === true
-    || (textToPath === undefined && subprocess !== undefined && inkscapeExecutable !== undefined)
-  const outlineText: OutlineTextPort | undefined = outlineEnabled ? outlinePort() : undefined
-  // 格式导出端口：png/pdf 要落版就必须先出 SVG 再导出，故这一段取决于「本机有没有
-  // Inkscape」。可用性在装载时解析一次（与 findFreeCadCmd 同序），工具层据此决定是走
-  // 全链还是渲染器直接出图；没有端口时工具层给出「落版与复核未生效」的警告，不静默。
-  const exportFigure: ExportFigurePort | undefined = subprocess !== undefined
-    && inkscapeExecutable !== undefined
-    ? spec => exportWithInkscape(subprocess, spec, {
-      ...defined('executable', wiring.config.inkscapeExecutable),
-      renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
-    })
-    : undefined
-  // 剖切来源（剖视图的 sections.source）：与结构线稿共用同一段 FreeCAD 通道。宿主未挂载
-  // subprocess 时不注入端口，工具层对 source 报 setup_required —— 需要 CAD 就 fail loud，
-  // 不静默降级成手写轮廓的示意图。
-  const sectionSource: SectionSourcePorts | undefined = subprocess === undefined
-    ? undefined
-    : {
-      sectionGeometry: spec => renderSectionGeometry(subprocess, spec, {
-        ...defined('executable', wiring.config.freecadExecutable),
-        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
-      }),
-      sectionHatch: spec => renderSectionHatch(subprocess, spec, {
-        ...defined('executable', wiring.config.freecadExecutable),
-        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
-      }),
-    }
+  const outlinePort = (): OutlineTextPort => (spec) => {
+    const subprocess = subprocessOf()
+    return subprocess === undefined
+      ? missingSubprocess()
+      : outlineSvgText(subprocess, spec, {
+        ...defined('executable', wiring.config.inkscapeExecutable),
+        renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
+      })
+  }
+  const outlineTextOf = (): OutlineTextPort | undefined => {
+    const enabled = textToPath === true
+      || (textToPath === undefined && inkscapeExecutable !== undefined && subprocessOf() !== undefined)
+    return enabled ? outlinePort() : undefined
+  }
+  const exportFigureOf = (): ExportFigurePort | undefined => {
+    const subprocess = subprocessOf()
+    return subprocess !== undefined && inkscapeExecutable !== undefined
+      ? spec => exportWithInkscape(subprocess, spec, {
+        ...defined('executable', wiring.config.inkscapeExecutable),
+        renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
+      })
+      : undefined
+  }
+  const sectionSourceOf = (): SectionSourcePorts | undefined => {
+    const subprocess = subprocessOf()
+    return subprocess === undefined
+      ? undefined
+      : {
+        sectionGeometry: spec => renderSectionGeometry(subprocess, spec, {
+          ...defined('executable', wiring.config.freecadExecutable),
+          renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
+        }),
+        sectionHatch: spec => renderSectionHatch(subprocess, spec, {
+          ...defined('executable', wiring.config.freecadExecutable),
+          renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
+        }),
+      }
+  }
   wiring.ctx.tools.register(createGeneratePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     render: renderDot,
@@ -737,9 +751,9 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       office: request.office,
       typeId: request.typeId,
     }, 'generate_patent_figure'),
-    ...(outlineText === undefined ? {} : { outlineText }),
-    ...(exportFigure === undefined ? {} : { exportFigure }),
-    ...(sectionSource === undefined ? {} : { sectionSource }),
+    get outlineText() { return outlineTextOf() },
+    get exportFigure() { return exportFigureOf() },
+    get sectionSource() { return sectionSourceOf() },
     ...defined('outputDir', wiring.figureOutputDir),
     ...defined('workRoot', wiring.caseWorkRoot),
     upsertIndex: entry => figureIndexStore.upsert(wiring.figureIndexFile, entry),
@@ -770,6 +784,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }))
   wiring.ctx.tools.register(createAddPatentFigureReferencesTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
+    ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
     loadNumerals: scope => loadNumerals(wiring.figureNumeralsFile, scope),
     upsertNumerals: async (scope, items) =>
       (await mergeNumerals(wiring.figureNumeralsFile, scope, items)).conflicts,
@@ -826,7 +841,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     defaultOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
-    ...(exportFigure === undefined ? {} : { exportFigure }),
+    get exportFigure() { return exportFigureOf() },
     ...defined('defaultOutputDir', wiring.figureOutputDir),
     ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
     ...defined('figureAssembleGate', wiring.config.figureAssembleGate),
@@ -845,19 +860,21 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // ctx.subprocess. CAD-isolated and off by default (Config.structureFigureEnabled);
   // when the gate is closed or freecadcmd is missing it fails loud with setup
   // guidance at execute — it never silently degrades to a schematic.
-  const structureSubprocess = subprocess
   // 注：返回对象字面量的 async 箭头不能直接作三元分支（TS 解析器缺陷），故先提升为具名常量。
   const structureNoSubprocess: GenerateStructureFigureDeps['render'] = () => Promise.resolve({
     ok: false,
     code: 'not_installed',
     error: 'generate_structure_figure 需要 subprocess 服务（宿主未挂载），无法调用 FreeCAD。',
   })
-  const structureRender: GenerateStructureFigureDeps['render'] = structureSubprocess === undefined
-    ? structureNoSubprocess
-    : spec => renderStructureViews(structureSubprocess, spec, {
-      ...defined('executable', wiring.config.freecadExecutable),
-      renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
-    })
+  const structureRender: GenerateStructureFigureDeps['render'] = (spec) => {
+    const subprocess = subprocessOf()
+    return subprocess === undefined
+      ? structureNoSubprocess(spec)
+      : renderStructureViews(subprocess, spec, {
+        ...defined('executable', wiring.config.freecadExecutable),
+        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
+      })
+  }
   const structureViews = wiring.config.structureFigureViews
   wiring.ctx.tools.register(createGenerateStructureFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
@@ -868,7 +885,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       office: request.office,
       typeId: request.typeId,
     }, 'generate_structure_figure'),
-    ...(outlineText === undefined ? {} : { outlineText }),
+    get outlineText() { return outlineTextOf() },
     ...defined('enabled', wiring.config.structureFigureEnabled),
     ...defined('outputDir', wiring.figureOutputDir),
     ...defined('workRoot', wiring.caseWorkRoot),
@@ -916,32 +933,6 @@ function registerFilingTools(wiring: PatentToolWiring): void {
 
   // 案卷留档的唯一写入口：交付前置门禁要求它先成功，交付件才允许落盘。
   wiring.ctx.tools.register(createMatterLogAppendTool({ resolveCwd: toolCwdResolver(wiring.ctx) }))
-
-  // 成文前形式预检：校验文本由 docx 通道同一份 contentFromDraft 映射产出，因此
-  // 这次要成文的草案就是被校验的那一份。交付门禁只能按会话记账，证明不了同源。
-  // 草案本身不合法时不在这里拦——结构错误由成文工具自己逐条报告。
-  wiring.ctx.tools.guard((exec) => {
-    if (exec.name !== 'build_patent_filing') return undefined
-    const draft = readSpecDraftArgument(exec.arguments)
-    if (draft === undefined) return undefined
-    const violations = auditFilingDraft(draft)
-    return violations.length === 0 ? undefined : renderFilingFormDenial(violations)
-  })
-}
-
-/**
- * 从工具入参里取出已校验的草案。
- * @param args - 工具调用入参。
- * @returns 通过 `validateSpecDraft` 的草案；入参缺 draft 或草案本身不合法时为 undefined。
- */
-function readSpecDraftArgument(args: unknown): SpecDraft | undefined {
-  if (typeof args !== 'object' || args === null || !('draft' in args)) return undefined
-  try {
-    return validateSpecDraft(args.draft)
-  } catch {
-    // DraftValidationError：结构违规由 build_patent_filing 自己逐条报告，这里只管形式规则。
-    return undefined
-  }
 }
 
 /**
@@ -952,6 +943,9 @@ function readSpecDraftArgument(args: unknown): SpecDraft | undefined {
 export function registerPatentTools(ctx: Context, config: Config): void {
   // A manifest authored against another guideline revision would silently apply
   // stale law; fail the plugin load instead.
+  // Validate a half-configured imageModel at load while the figure route itself
+  // is resolved per call so a late llm service is still picked up.
+  figureRoute(ctx, config)
   const guidelineRevision = config.guidelineRevision ?? SHIPPED_GUIDELINE_REVISION
   for (const manifest of builtinPatentManifests) {
     validateWorkflowManifest(manifest, { guidelineRevision })
@@ -1010,10 +1004,6 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     ctx,
     config,
     model: buildModelPort(ctx, config),
-    gateModel: figureRoute(ctx, config),
-    imageModel: buildFigureModelPort(ctx, config),
-    attachments: resolveAttachments(ctx),
-    resolveImageInputModalitiesFor: buildImageGateResolver(ctx),
     figureIndexFile,
     figureNumeralsFile,
     chemistryIndexFile: resolveOutputPath(config.chemistryIndexFile, DEFAULT_CHEMISTRY_INDEX_RELATIVE_PATH, workspaceRoot, 'chemistryIndexFile'),
@@ -1021,7 +1011,6 @@ export function registerPatentTools(ctx: Context, config: Config): void {
       ? undefined
       : resolveOutputPath(config.figureOutputDir, config.figureOutputDir, workspaceRoot, 'figureOutputDir'),
     noteDir: resolveOutputPath(config.noteDir, '99-知识库', workspaceRoot, 'noteDir'),
-    knowledge: ctx.get('patentKnowledge'),
     workspaceRoot,
     caseWorkRoot: config.workbenchCaseRoot,
   }

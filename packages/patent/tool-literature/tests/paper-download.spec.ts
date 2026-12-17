@@ -18,23 +18,15 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 const signal = new AbortController().signal
 
 function pdfFetch(body = '%PDF-1.4 ' + 'x'.repeat(600)): typeof fetch {
-  return (async () => ({
-    ok: true,
+  return async () => new Response(new TextEncoder().encode(body), {
     status: 200,
     statusText: 'OK',
-    headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/pdf' : null) },
-    arrayBuffer: async () => new TextEncoder().encode(body).buffer,
-  })) as unknown as typeof fetch
+    headers: { 'content-type': 'application/pdf' },
+  })
 }
 
 function failingFetch(status: number): typeof fetch {
-  return (async () => ({
-    ok: false,
-    status,
-    statusText: 'Forbidden',
-    headers: { get: () => null },
-    arrayBuffer: async () => new ArrayBuffer(0),
-  })) as unknown as typeof fetch
+  return async () => new Response('', { status, statusText: 'Forbidden' })
 }
 
 function registryWith(record: unknown): ConnectorRegistry {
@@ -78,6 +70,8 @@ type ExecuteToolDeps = {
   callSignal?: AbortSignal
   /** Host resolver; defaults to a public address so tests never depend on DNS. */
   resolveHost?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
+  /** Override the PDF body cap for tests. */
+  maxPdfBytes?: number
 }
 
 async function executeTool(args: unknown, deps: ExecuteToolDeps) {
@@ -441,13 +435,11 @@ describe('paper_download', () => {
   it('rejects an HTML shell page from the direct link', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
-      const htmlFetch = (async () => ({
-        ok: true,
+      const htmlFetch: typeof fetch = async () => new Response('<html><body>shell</body></html>', {
         status: 200,
         statusText: 'OK',
-        headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'text/html' : null) },
-        arrayBuffer: async () => new TextEncoder().encode('<html><body>shell</body></html>').buffer,
-      })) as unknown as typeof fetch
+        headers: { 'content-type': 'text/html' },
+      })
       const result = await executeTool(
         { db: 'fake', id: 'W123', outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: htmlFetch },
@@ -465,13 +457,11 @@ describe('paper_download', () => {
   it('rejects a too-small direct response', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
-      const smallFetch = (async () => ({
-        ok: true,
+      const smallFetch: typeof fetch = async () => new Response('tiny', {
         status: 200,
         statusText: 'OK',
-        headers: { get: () => 'application/pdf' },
-        arrayBuffer: async () => new TextEncoder().encode('tiny').buffer,
-      })) as unknown as typeof fetch
+        headers: { 'content-type': 'application/pdf' },
+      })
       const result = await executeTool(
         { db: 'fake', id: 'W123', outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: smallFetch },
@@ -489,13 +479,11 @@ describe('paper_download', () => {
   it('rejects a body without the PDF magic', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
-      const badMagic = (async () => ({
-        ok: true,
+      const badMagic: typeof fetch = async () => new Response('x'.repeat(600), {
         status: 200,
         statusText: 'OK',
-        headers: { get: () => 'application/pdf' },
-        arrayBuffer: async () => new TextEncoder().encode('x'.repeat(600)).buffer,
-      })) as unknown as typeof fetch
+        headers: { 'content-type': 'application/pdf' },
+      })
       const result = await executeTool(
         { db: 'fake', id: 'W123', outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: badMagic },
@@ -513,7 +501,7 @@ describe('paper_download', () => {
   it('reports failed when the fetch throws a non-Error', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
-      const throwingFetch = (async () => { throw 'plain failure' }) as unknown as typeof fetch
+      const throwingFetch: typeof fetch = async () => { throw 'plain failure' }
       const result = await executeTool(
         { db: 'fake', id: 'W123', outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: throwingFetch },
@@ -523,6 +511,115 @@ describe('paper_download', () => {
       const value = result.value as { result: { status: string; error?: string } }
       expect(value.result.status).toBe('failed')
       expect(value.result.error).toContain('plain failure')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a PDF response body above the configured byte cap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        {
+          registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }),
+          fetchImpl: pdfFetch(),
+          maxPdfBytes: 10,
+        },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('PDF response exceeds 10 bytes')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('handles a response without a readable body stream', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const noBody: typeof fetch = async () => new Response(null, {
+        status: 200,
+        headers: { 'content-type': 'application/pdf' },
+      })
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: noBody },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('too small')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a no-body response above a zero byte cap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const noBody: typeof fetch = async () => new Response(null, { status: 200 })
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: noBody, maxPdfBytes: -1 },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('PDF response exceeds -1 bytes')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('ignores a stream cancel failure when the body exceeds the cap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode('%PDF-1.4 ' + 'x'.repeat(600)))
+        },
+        cancel() {
+          throw new Error('cancel failed')
+        },
+      })
+      const failingCancel: typeof fetch = async () => new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'application/pdf' },
+      })
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: failingCancel, maxPdfBytes: 10 },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('PDF response exceeds 10 bytes')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a structured network error code for a TLS failure', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const tlsFailure: typeof fetch = async () => {
+        throw new Error('certificate verify failed')
+      }
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: tlsFailure },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { result: { status: string; error?: string; errorCode?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.errorCode).toBe('network_tls_error')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -645,13 +742,10 @@ describe('paper_download', () => {
   it('treats a null content-type header as not-html', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
-      const nullType = (async () => ({
-        ok: true,
+      const nullType: typeof fetch = async () => new Response(new TextEncoder().encode('%PDF-1.4 ' + 'x'.repeat(600)), {
         status: 200,
         statusText: 'OK',
-        headers: { get: () => null },
-        arrayBuffer: async () => new TextEncoder().encode('%PDF-1.4 ' + 'x'.repeat(600)).buffer,
-      })) as unknown as typeof fetch
+      })
       const result = await executeTool(
         { db: 'fake', id: 'W123', outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: nullType },

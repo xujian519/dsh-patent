@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-methodology",
   "description": "TRIZ reasoning methodology for the DeepSeek Harness: the 40 inventive principles, the 39x39 contradiction matrix, and separation principles as a model-facing tool and data API",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.3",
   "publishConfig": {
     "access": "public"
   },
@@ -47,7 +47,9 @@
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/dsh-error": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*"
   }

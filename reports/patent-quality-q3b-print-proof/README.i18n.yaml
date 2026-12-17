@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write reports/patent-quality-q3b-print-proof/README.md
+/q3b-print-proof-review-package-for-the-abstract-figure-paper-font-size:
+  en: 9362d10442190b7b
+  zh: b2157cb21b162359
+/q3b-print-proof-review-package-for-the-abstract-figure-paper-font-size/files:
+  en: ef50cc7d7e494fb8
+  zh: dd41a4f21feebaf3
+/q3b-print-proof-review-package-for-the-abstract-figure-paper-font-size/print-sample-categories:
+  en: 61ce105b22f2ac2c
+  zh: 4eee9392f648f013
+/q3b-print-proof-review-package-for-the-abstract-figure-paper-font-size/real-case-expansion-results:
+  en: a562e194c7ffa68e
+  zh: e020e6852af6601b
+/q3b-print-proof-review-package-for-the-abstract-figure-paper-font-size/complete-the-review:
+  en: fa4d32eed26d32af
+  zh: 79b67e8d6aae7745

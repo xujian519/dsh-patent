@@ -19,11 +19,14 @@ import { createPatentKgQueryTool } from '../src/tool/patent-kg-query.ts'
 import type { KgAdapter } from '../src/tool/patent-kg-query.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -41,6 +44,11 @@ function text(result: { content: { type: string; text?: string }[] }): string {
   return result.content.filter(b => b.type === 'text').map(b => b.text ?? '').join('')
 }
 
+/** The error code carried by a failed tool result. */
+function codeOf(result: { error?: { info?: { code?: string } } }): string | undefined {
+  return result.error?.info?.code
+}
+
 let temp: string | undefined
 
 afterEach(async () => {
@@ -52,10 +60,10 @@ afterEach(async () => {
 
 describe('patent_search failure and render paths', () => {
   it('maps timeout / empty-query / failure warnings to typed errors', async () => {
-    for (const [warning, label] of [
-      ['检索超时（30s）', 'ps-t'],
-      ['查询条件为空', 'ps-e'],
-      ['检索失败: network unreachable', 'ps-f'],
+    for (const [warning, label, expected] of [
+      ['检索超时（30s）', 'ps-t', 'tool_timeout'],
+      ['查询条件为空', 'ps-e', 'invalid_tool_input'],
+      ['检索失败: network unreachable', 'ps-f', 'tool_execution_failed'],
     ] as const) {
       const tool = createPatentSearchTool({
         searchRetryDelaysMs: [],
@@ -64,6 +72,7 @@ describe('patent_search failure and render paths', () => {
       const ctx = await ctxWith(tool)
       const result = await execute(ctx, 'patent_search', { query: 'q' }, label)
       expect(result.isError).toBe(true)
+      expect(codeOf(result)).toBe(expected)
     }
   })
 
@@ -101,6 +110,7 @@ describe('patent_search failure and render paths', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_search', { query: 'q' }, 'ps-retry-dead')
     expect(result.isError).toBe(true)
+    expect(codeOf(result)).toBe('tool_execution_failed')
     expect(calls).toBe(3)
     expect(text(result)).toContain('已退避重试 2 次仍未成功')
   })
@@ -117,6 +127,7 @@ describe('patent_search failure and render paths', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_search', { query: 'q' }, 'ps-retry-empty')
     expect(result.isError).toBe(true)
+    expect(codeOf(result)).toBe('invalid_tool_input')
     expect(calls).toBe(1)
   })
 
@@ -139,6 +150,7 @@ describe('patent_search failure and render paths', () => {
       arguments: { query: 'q' },
     })
     expect(result.isError).toBe(true)
+    expect(codeOf(result)).toBe('tool_aborted')
     expect(calls).toBe(1)
   })
 
@@ -157,6 +169,7 @@ describe('patent_search failure and render paths', () => {
     const out = text(result)
     expect(out).toContain('**patent**: CN1A')
     expect(out).toContain('**assignee**: N/A')
+    expect((result.value as { total: number }).total).toBe(1)
   })
 
   it('names the channel in a hit render and in an upstream failure', async () => {
@@ -177,6 +190,7 @@ describe('patent_search failure and render paths', () => {
     const failCtx = await ctxWith(failTool)
     const failed = await execute(failCtx, 'patent_search', { query: 'q' }, 'ps-ch-fail')
     expect(failed.isError).toBe(true)
+    expect(codeOf(failed)).toBe('tool_execution_failed')
     const message = text(failed)
     expect(message).toContain('通道 Google Patents（nuo 引擎）：检索失败: fetch failed')
     expect(message).not.toContain('CNIPR')
@@ -226,11 +240,12 @@ describe('patent_metadata failure and render paths', () => {
       [{ errorCode: 'TIMEOUT' }, 'pm-t', 'tool_timeout'],
       [{ errorCode: 'OTHER' }, 'pm-o', 'tool_execution_failed'],
     ]
-    for (const [over, label] of cases) {
+    for (const [over, label, expected] of cases) {
       const tool = createPatentMetadataTool({ scrape: async () => scrapeResult(over) })
       const ctx = await ctxWith(tool)
       const result = await execute(ctx, 'patent_metadata', { patent: 'US1A' }, label)
       expect(result.isError).toBe(true)
+      expect(codeOf(result)).toBe(expected)
     }
   })
 
@@ -246,6 +261,7 @@ describe('patent_metadata failure and render paths', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_metadata', { patent: 'US1A' }, 'pm-ch-fail')
     expect(result.isError).toBe(true)
+    expect(codeOf(result)).toBe('tool_execution_failed')
     expect(attempts).toBe(3)
     const message = text(result)
     expect(message).toContain('通道 Google Patents（nuo 引擎）：HTTP 503；已退避重试 2 次仍未成功')
@@ -260,6 +276,7 @@ describe('patent_metadata failure and render paths', () => {
     })
     const rateLimitedResult = await execute(await ctxWith(rateLimited), 'patent_metadata', { patent: 'US1A' }, 'pm-rate-limit')
     expect(rateLimitedResult.isError).toBe(true)
+    expect(codeOf(rateLimitedResult)).toBe('tool_execution_failed')
     expect(text(rateLimitedResult)).toContain('上游限流或过载（可持续数分钟），请间隔数分钟再试')
 
     const transient = createPatentMetadataTool({
@@ -268,6 +285,7 @@ describe('patent_metadata failure and render paths', () => {
     })
     const transientResult = await execute(await ctxWith(transient), 'patent_metadata', { patent: 'US1A' }, 'pm-transient')
     expect(transientResult.isError).toBe(true)
+    expect(codeOf(transientResult)).toBe('tool_execution_failed')
     expect(text(transientResult)).toContain('上游瞬时失败，可稍后重试')
     expect(text(transientResult)).not.toContain('上游限流')
   })
@@ -286,6 +304,7 @@ describe('patent_metadata failure and render paths', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_metadata', { patent: 'no' }, 'pm-i')
     expect(result.isError).toBe(true)
+    expect(codeOf(result)).toBe('invalid_tool_input')
   })
 
   it('renders pdf url and abstract alongside N/A fallbacks', async () => {
@@ -412,7 +431,7 @@ describe('patent_case_search deeper paths', () => {
     const tool = createPatentCaseSearchTool({ search: () => [hit], dbPath: join(temp, 'knowledge.db') })
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_case_search', {
-      query: '创造性', doc_type: 'case', court: '北京', include_content: true,
+      query: '创造性', doc_type: 'judgment', court: '北京', include_content: true,
     }, 'pcs-1')
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
@@ -421,6 +440,18 @@ describe('patent_case_search deeper paths', () => {
     expect(out).toContain('**case**: CN-1')
     expect(out).toContain('**court**: 北京知产法院')
     expect(out).toContain('（截断')
+    expect((result.value as { total: number }).total).toBe(1)
+  })
+
+  it('rejects court with doc_type=case instead of silently returning zero hits', async () => {
+    const tool = createPatentCaseSearchTool({ search: () => [hit] })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'patent_case_search', {
+      query: '创造性', doc_type: 'case', court: '北京',
+    }, 'pcs-court-case')
+    expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'invalid_tool_input' })
+    expect(text(result)).toContain('court 只适用于判决')
   })
 
   it('skips optional fields and null ftsRank in a sparse hit', async () => {
@@ -434,6 +465,7 @@ describe('patent_case_search deeper paths', () => {
     expect(out).not.toContain('**decision**:')
     expect(out).not.toContain('**case**:')
     expect(out).not.toContain('snippet')
+    expect((result.value as { total: number }).total).toBe(1)
   })
 
   it('renders a zero-hit result and fails loud without search deps', async () => {
@@ -443,25 +475,31 @@ describe('patent_case_search deeper paths', () => {
     expect(zero.isError).toBe(false)
     if (zero.isError) throw new Error('expected success')
     expect(text(zero)).toContain('0 条判例命中')
+    expect((zero.value as { total: number }).total).toBe(0)
 
     const noSearch = createPatentCaseSearchTool({ dbPath: '/nonexistent' })
     const ctxN = await ctxWith(noSearch)
     const missing = await execute(ctxN, 'patent_case_search', { query: 'x' }, 'pcs-5')
     expect(missing.isError).toBe(true)
+    expect(missing.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
   })
 
-  it('maps a throwing search to a setup_required failure with cause', async () => {
+  it('maps a throwing search to a tool_execution_failed with cause', async () => {
     const tool = createPatentCaseSearchTool({ search: () => { throw new Error('db locked') } })
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_case_search', { query: 'x' }, 'pcs-3')
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'tool_execution_failed' })
+    expect(text(result)).toContain('判例检索失败：db locked')
   })
 
-  it('maps a non-Error search failure to a setup_required failure', async () => {
+  it('maps a non-Error search failure to a tool_execution_failed', async () => {
     const tool = createPatentCaseSearchTool({ search: () => { throw 'db-unlocked-string' } })
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_case_search', { query: 'x' }, 'pcs-6')
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'tool_execution_failed' })
+    expect(text(result)).toContain('判例检索失败：db-unlocked-string')
   })
 })
 
@@ -481,6 +519,7 @@ describe('patent_wiki_search deeper paths', () => {
     expect(out).toContain('**领域**: 电学')
     expect(out).not.toContain('**概念**')
     expect(out).not.toContain('**path**: /wiki')
+    expect((result.value as { total: number }).total).toBe(1)
   })
 
   it('renders a zero-hit result', async () => {
@@ -497,6 +536,7 @@ describe('patent_wiki_search deeper paths', () => {
     const ctx = await ctxWith(tool)
     const result = await execute(ctx, 'patent_wiki_search', { query: 'x' }, 'pws-3')
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
   })
 
   it('attaches a body when include_body is set and formatAsContext returns one', async () => {
@@ -640,12 +680,23 @@ describe('patent_kg_query deeper paths', () => {
   })
 
   it('clamps the limit into [1, 10]', async () => {
-    const tool = createPatentKgQueryTool({ adapter })
+    const seen: number[] = []
+    const recording: KgAdapter = {
+      ...adapter,
+      searchRelevant: (_query, options) => {
+        seen.push(options?.keywordLimit ?? 0)
+        return []
+      },
+    }
+    const tool = createPatentKgQueryTool({ adapter: recording })
     const ctx = await ctxWith(tool)
     const high = await execute(ctx, 'patent_kg_query', { query: 'x', limit: 99 }, 'pkg-5')
     expect(high.isError).toBe(false)
+    if (high.isError) throw new Error('expected success')
+    expect((high.value as { total: number }).total).toBe(0)
     const low = await execute(ctx, 'patent_kg_query', { query: 'x', limit: 0 }, 'pkg-6')
     expect(low.isError).toBe(false)
+    expect(seen).toEqual([10, 1])
   })
 
   it('fails loud without an adapter or with a missing db', async () => {
@@ -653,11 +704,13 @@ describe('patent_kg_query deeper paths', () => {
     const ctxA = await ctxWith(noAdapter)
     const resultA = await execute(ctxA, 'patent_kg_query', { query: 'x' }, 'pkg-7')
     expect(resultA.isError).toBe(true)
+    expect(resultA.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
 
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-kg-'))
     const missingDb = createPatentKgQueryTool({ adapter, dbPath: join(temp, 'nope.db') })
     const ctxB = await ctxWith(missingDb)
     const resultB = await execute(ctxB, 'patent_kg_query', { query: 'x' }, 'pkg-8')
     expect(resultB.isError).toBe(true)
+    expect(resultB.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
   })
 })

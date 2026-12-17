@@ -18,6 +18,13 @@ describe('@deepseek-ai/dsh-tool-literature surface', () => {
     expect(Pkg.Config).toBeDefined()
   })
 
+  it('keeps optional structured error details only when provided', () => {
+    const withDetails = new Pkg.LiteratureToolError('invalid_tool_input', 'bad', { tool: 'paper_search' })
+    expect(withDetails.details).toEqual({ tool: 'paper_search' })
+    const withoutDetails = new Pkg.LiteratureToolError('invalid_tool_input', 'bad')
+    expect(withoutDetails.details).toBeUndefined()
+  })
+
   it('defaults the network budgets to the documented timeout, cache TTL, and retry policy', () => {
     const config = Pkg.Config({})
     expect(config.timeoutMs).toBe(30_000)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -13,6 +13,9 @@ import {
 } from '../src/tool/patent-worker-validate.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const exec = { signal: new AbortController().signal } as unknown as Parameters<ToolDefinition['execute']>[1]
 
@@ -91,7 +94,7 @@ describe('patent_worker_validate', () => {
   })
 
   it('renders through the registered tool', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

@@ -21,6 +21,7 @@ import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-
 import type { LeaderGeometry } from '../figure/leader-line.ts'
 import { resolveOfficeLeaderStyle, StyleError } from '../figure/style.ts'
 import { styleErrorToolError } from '../figure/style-io.ts'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import type { DrawingStyle } from '../figure/drawing-style.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { registerFigureNumerals } from './figure-output.ts'
@@ -35,6 +36,8 @@ export type AddPatentFigureReferencesDeps = {
   cwd?: string
   /** 按调用解析会话工作目录；装配层用它替代进程目录。 */
   resolveCwd?: ToolCwdResolver
+  /** 部署工作区根；给出时输入与输出都必须留在其中（缺省以 cwd 为根）。 */
+  workspaceRoot?: string
   /** 可选读取作用域标号表（`figure_family` 即作用域），用于补全调用方未给出的标号。 */
   loadNumerals?: (scope: string) => Promise<FigureNumeralItem[]>
   /** 可选合并写入作用域标号表；登记调用方本次显式给出的标号。 */
@@ -75,7 +78,7 @@ export type AddPatentFigureReferencesInput = {
 export type AddPatentFigureReferencesOutput = {
   /** 标注后的 SVG 路径（工作区相对）。 */
   path: string
-  /** 标注后的 SVG 绝对路径（输出落在输入文件旁，可能不在工作区内）。 */
+  /** 标注后的 SVG 绝对路径（与输入同目录，且留在工作区根内）。 */
   absolutePath: string
   /** 请求的参考数（含未命中项）。 */
   numReferences: number
@@ -155,7 +158,13 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
     },
     async execute(args, exec) {
       const cwd = await callCwd(deps, exec)
-      const { absolutePath: absPath, svg } = await readSvgInput(args.svg_path, cwd, 'add_patent_figure_references')
+      const root = deps.workspaceRoot === undefined ? cwd : resolve(cwd, deps.workspaceRoot)
+      const confinedPath = resolveConfinedPath(args.svg_path, root, 'svg_path', message => new PatentToolError(
+        'invalid_tool_input',
+        message,
+        { tool: 'add_patent_figure_references' },
+      ))
+      const { absolutePath: absPath, svg } = await readSvgInput(confinedPath, cwd, 'add_patent_figure_references')
       const tableWarnings: string[] = []
       const references = await resolveReferences(args, deps, tableWarnings)
       let result: { svg: string; warnings: string[]; matchedReferences: number }
@@ -208,7 +217,7 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
       return {
         path: relative(cwd, outPath),
         absolutePath: outPath,
-        numReferences: references.length,
+        numReferences: args.references.length,
         annotatedReferences: result.matchedReferences,
         warnings,
       }

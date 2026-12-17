@@ -1,0 +1,5 @@
+# Sanitized excerpt from the UM-005 case matter log
+- v4 review remediation: figure marks 113 and 114 were added to fig1; the keyword line was removed from the abstract.
+- The v4 docx was produced by replacing paragraphs in the v3 docx and replacing figure rasters, not by build_patent_filing:
+  build_patent_filing was rejected by the figure evidence gate (PDIR artifact and approval references were missing in that session).
+- verify_patent_filing passed on the internally assembled docx (5 sections, 10 claims, 6 figures, 55 paragraphs).

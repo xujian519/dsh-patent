@@ -4279,6 +4279,22 @@ export interface Config {
    * 试点、排障或有名有期的存量豁免，产物按降级处理。
    */
   figureEvidenceGate: FigureEvidenceGate
+  /**
+   * 成文预检档位：`warning`（缺省）把正式阻断项记入结果提示并继续成文；
+   * `error` 在写出 DOCX 前拒绝正式提交阻断项或缺失的图面标号输入。
+   */
+  filingPreflightGate: FilingPreflightGate
+  /**
+   * 摘要附图纸面字号下限（毫米）：formal 档在写出成品前拒绝低于下限或未量测的
+   * 摘要附图（含位图、无生成元数据的路径图与缺失度量）；review 档只写入提示。
+   * 默认 1.0 毫米，仅作部署内控口径，不是法条结论。
+   */
+  figureAbstractMinFontSizeMm: number
+  /**
+   * 内容卫生策略覆盖：四类词表按类别完整替换随包默认清单（internalTraces / bodyPlaceholders /
+   * bibliographicPlaceholders / effectSourceHints）；未知类别或空词条在插件加载时拒绝。
+   */
+  contentHygienePolicy?: Record<string, string[]>
   /** 单次引擎调用超时（毫秒）。 */
   timeoutMs: number
   /**
@@ -4299,6 +4315,9 @@ export type FigureCaptionGate = 'off' | 'warning' | 'error'
  * `error` 在缺少能力提供方、证据不一致或审批不成立时拒绝成文。
  */
 export type FigureEvidenceGate = 'off' | 'warning' | 'error'
+
+/** 成文预检档位：review 记提示继续成文，strict 拒绝成文。 */
+export type FilingPreflightGate = 'warning' | 'error'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-filing -->
 
@@ -4414,9 +4433,10 @@ export interface Config {
    * Check families the result gate keeps. Defaults to `keyword_blocklist`
    * (incident: a hit is a violation). Widening to
    * `pattern_analysis` / `citation_analysis` / `quote_repetition` is a
-   * deployment choice; the absence-based families (`structural_analysis` /
-   * `synonym_match`) are rejected with a warning, because a tool result's prose
-   * is always "missing" most expected elements — they run through
+   * deployment choice; an unknown family, an absence-based family
+   * (`structural_analysis` / `synonym_match`), an empty selection, or a rule set
+   * that yields no rule for the selected families fails plugin load, because a
+   * zero-rule gate would pass every result: absence-based rules run through
    * {@link Config.structuralGate} instead. Widening adds log lines only while
    * the shipped incident-family rules are `action: warn`.
    */
@@ -4445,18 +4465,22 @@ export interface Config {
    * template's closure cannot stand in for the run this delivery owes. A
    * requirement's `matchesDraftTexts` binds the check to content: the
    * prerequisite's recorded digests must cover the named projections of the
-   * draft being delivered, so a run over an older revision does not count
-   * (see {@link Config.deliveryGateDigestMode} for shadow observation). No
+   * draft being delivered, so a run over an older revision does not count.
+   * Only a claims-spec SpecDraft projects to those texts: `enforce` denies a
+   * template draft as unverifiable and `shadow` observes it, while an absent
+   * or malformed draft stays with the delivery tool's own structural report
+   * (see {@link Config.deliveryGateDigestMode}). No
    * entry ships: the prerequisites a deployment requires are its delivery
    * policy, not this package's.
    */
   deliveryGate: DeliveryGateEntry[]
   /**
    * Digest check mode for `matchesDraftTexts` evidence: `enforce` denies a
-   * delivery whose prerequisite read different text than the submitted draft;
-   * `shadow` only logs the mismatch (and the unverifiable-draft case) so a
-   * deployment can measure false rejections before enforcing. Defaults to
-   * `enforce` so an unset mode never silently downgrades the gate.
+   * delivery whose prerequisite read different text than the submitted draft,
+   * and denies a template draft whose texts cannot be projected; `shadow` only
+   * logs the mismatch (and the unverifiable-draft case) so a deployment can
+   * measure false rejections before enforcing. Defaults to `enforce` so an
+   * unset mode never silently downgrades the gate.
    */
   deliveryGateDigestMode: 'shadow' | 'enforce'
   /**
@@ -4464,9 +4488,11 @@ export interface Config {
    * text arguments must pass the shipped patent index and, for the four civil
    * statutes the legal-law extractor recognizes unconditionally (民法典,
    * 民事诉讼法, 劳动合同法, 公司法), the legal-law index. A civil statute
-   * outside that index is skipped rather than denied. A citation that is out of
-   * range, absent from the index, unverified, or narrowed to a missing
-   * paragraph or item denies the call.
+   * outside that index is skipped rather than denied. Only an out-of-range
+   * citation or a proposition mismatch denies the call; not-indexed, unverified,
+   * and unmatched findings match patent-law's default policy and stay
+   * non-blocking. An unreadable or missing index becomes a denial reason rather
+   * than a pass.
    */
   citationGate: CitationGateEntry[]
   /** When true, review-level violations block without an approval round-trip (unattended fail-closed). */
@@ -4545,9 +4571,11 @@ export type DeliveryEvidenceRequirement = {
    * 要求该字段（`evaluated` 形态的 `{ digest }` 条目数组）里为每个列出的草案投影
    * 找到 digest 相同的条目：前置检查读过的文本与本次交付的 draft 必须一致。
    * 按 digest 值匹配，不看条目的 `field` 名——`rule_check` 的字段名只有 `text`，
-   * 内容可能是权项文本，字段名不可靠。草案缺失或未通过 validateSpecDraft 时无法
-   * 核对，该条件不生效（成文工具自己会报结构错误）。空数组与未声明同义
-   * （Config 解析给未声明的数组补 `[]`）。
+   * 内容可能是权项文本，字段名不可靠。只有 claims-spec 的 SpecDraft 有可投影的
+   * 规范文本：模板草案在 enforce 下按无法核对拒绝（不能静默放行用错模板的交付），
+   * 在 shadow 下按无法核对观测；草案缺失或未通过 validateSpecDraft 与
+   * validateTemplateDraft 时无法核对，该条件不生效（成文工具自己会报结构错误）。
+   * 空数组与未声明同义（Config 解析给未声明的数组补 `[]`）。
    */
   matchesDraftTexts?: string[]
 }
@@ -7457,6 +7485,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-ralph -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-native -->
+<a id="deepseek-aidsh-tool-registry-native"></a>
+
+## `@deepseek-ai/dsh-tool-registry-native`
+
+- `inject`: `tools`
+- `source`: [`packages/core/tool-registry-native/src/index.ts`](../packages/core/tool-registry-native/src/index.ts)
+
+```ts config-catalog
+/** Limits on the tools offered by this root. */
+export interface Config {
+  /** Names this root may declare and execute. Omit to offer all visible tools or pass an empty list to offer none. */
+  allow?: string[] | undefined
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-native -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-ptc -->
 <a id="deepseek-aidsh-tool-registry-ptc"></a>
 
@@ -8253,6 +8298,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-working-directory -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-working-directory-context -->
+<a id="deepseek-aidsh-working-directory-context"></a>
+
+## `@deepseek-ai/dsh-working-directory-context`
+
+- `inject`: `systemPrompt` · `workingDirectory`
+- `source`: [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts)
+
+```ts config-catalog
+/** Visibility of the directory in model requests. */
+export interface Config {
+  /** Keep the directory when optional runtime context is suppressed. Defaults to true. */
+  required?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-working-directory-context -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
 <a id="deepseek-aidsh-workspace"></a>
 
@@ -8487,7 +8549,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-tool-call-timeout-policy` | `tools` | [`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts) |
 | `@deepseek-ai/dsh-tool-cordis` | `tools` · `cordisInspect` | [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-tool-plugin-market` | `tools` · `systemPrompt` · `pluginCatalog` | [`packages/extensions/tool-plugin-market/src/index.ts`](../packages/extensions/tool-plugin-market/src/index.ts) |
-| `@deepseek-ai/dsh-tool-registry-native` | `tools` | [`packages/core/tool-registry-native/src/index.ts`](../packages/core/tool-registry-native/src/index.ts) |
 | `@deepseek-ai/dsh-tool-schedule` | `tools` · `systemPrompt` | [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/tool-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-tool-self-evolve` | `tools` · `systemPrompt` · `selfEvolve` · `agents` | [`packages/self-evolve/tool-self-evolve/src/index.ts`](../packages/self-evolve/tool-self-evolve/src/index.ts) |
 | `@deepseek-ai/dsh-tool-session-control` | `tools` · `sessionController` · `workspaceRegistry` | [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts) |
@@ -8495,7 +8556,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@deepseek-ai/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
-| `@deepseek-ai/dsh-working-directory-context` | `systemPrompt` · `workingDirectory` | [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
 
 ## Seam packages (not directly loadable)

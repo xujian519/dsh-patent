@@ -75,6 +75,8 @@ export type RecordFigureReviewInput = {
   delivered_svg_sha256?: string
   /** scope=evidence-confirmation 时必填：canonical EvidenceRef 的摘要。 */
   evidence_digest?: string
+  /** scope=filing-formal 时必填：当前草案的版本化投影摘要（`sha256:<64 hex>`）。 */
+  draft_digest?: string
   /** 验收文件路径；给出时把 receiptRef 写回该文件的选定图记录。 */
   acceptance_out?: string
   /** 验收文件的内容寻址引用 `figure_acceptance@<64 位摘要>`；与 acceptance_out 二选一。 */
@@ -91,6 +93,8 @@ export type RecordFigureReviewOutput = {
   receipt_ref: string
   /** scope=figure-plan 时返回工具计算的规划摘要，供调用方写入规划。 */
   plan_digest?: string
+  /** scope=filing-formal 时返回签认绑定的草案摘要。 */
+  draft_digest?: string
   issuer: string
   reviewer: string
   reviewed_at: string
@@ -113,6 +117,7 @@ type ReviewDigestField =
   | 'artifact_digest'
   | 'delivered_svg_sha256'
   | 'evidence_digest'
+  | 'draft_digest'
 
 /** 每个 scope 必须且只能提供的摘要字段。 */
 const SCOPE_DIGESTS: Readonly<Record<ApprovalScope, readonly ReviewDigestField[]>> = {
@@ -120,6 +125,7 @@ const SCOPE_DIGESTS: Readonly<Record<ApprovalScope, readonly ReviewDigestField[]
   'figure-semantic': ['semantic_digest'],
   'figure-delivery': ['artifact_digest', 'semantic_digest', 'delivered_svg_sha256'],
   'evidence-confirmation': ['evidence_digest'],
+  'filing-formal': ['draft_digest'],
 }
 
 const ALL_DIGEST_FIELDS = [
@@ -127,6 +133,7 @@ const ALL_DIGEST_FIELDS = [
   'artifact_digest',
   'delivered_svg_sha256',
   'evidence_digest',
+  'draft_digest',
 ] as const satisfies readonly ReviewDigestField[]
 
 /** 规划参数：canonical FigurePlan 内容；摘要由工具计算。 */
@@ -195,16 +202,18 @@ const SCOPE_LABELS: Readonly<Record<ApprovalScope, string>> = {
   'figure-semantic': '附图语义',
   'figure-delivery': '附图交付',
   'evidence-confirmation': '证据确认',
+  'filing-formal': '申请文件正式提交签认',
 }
 
 const DESCRIPTION = [
-  '为一张附图或一份附图规划记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。',
+  '为一张附图、一份附图规划或申请文件正式提交记录人工审批结论。本工具向部署的审批服务提问；只有用户放行后才签发审批凭证（receipt），并写入案件的只读内容寻址存储。',
   '',
   'scope 决定绑定什么：',
   '- figure-plan：直接给出 plan（canonical FigurePlan 内容），工具校验后计算 plan_digest 并绑定审批。规划审批只确认图号、图型与表达目的，不等于语义或交付获批；规划项的空目的、空理由与排除项的空理由都会被拒绝。',
   '- figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。',
   '- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。',
   '- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。',
+  '- filing-formal：draft_digest（`sha256:<64 位摘要>`），申请文件正式提交签认；绑定 caseId、当前草案摘要与 deliveryProfile=formal，只有用户放行后才签发。',
   '',
   '非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。',
   '',
@@ -217,8 +226,8 @@ const PARAMETERS = {
   scope: {
     type: 'string',
     required: true,
-    enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation'] as const,
-    description: '审批范围：规划 / 语义 / 交付 / 单条证据确认',
+    enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal'] as const,
+    description: '审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认',
   },
   reviewer: { type: 'string', description: '审批人展示名，默认 user；只用于展示，不是签发方' },
   note: { type: 'string', description: '复核备注' },
@@ -227,6 +236,7 @@ const PARAMETERS = {
   artifact_digest: { type: 'string', description: 'scope=figure-delivery 时必填：artifactDigest' },
   delivered_svg_sha256: { type: 'string', description: 'scope=figure-delivery 时必填：实际呈现给审批人的 SVG 完整哈希' },
   evidence_digest: { type: 'string', description: 'scope=evidence-confirmation 时必填：canonical EvidenceRef 的完整摘要' },
+  draft_digest: { type: 'string', description: 'scope=filing-formal 时必填：当前草案的版本化投影摘要 `sha256:<64 位摘要>`' },
   acceptance_out: { type: 'string', description: '验收文件路径；给出时把 receiptRef 写回选定图记录' },
   acceptance_ref: { type: 'string', description: '验收文件的内容寻址引用 figure_acceptance@<64 位摘要>；与 acceptance_out 二选一' },
   figure_number: { type: 'integer', description: '验收文件含多图记录时的目标图号' },
@@ -251,10 +261,11 @@ export function createRecordFigureReviewTool(deps: RecordFigureReviewDeps = {}):
           scope: {
             type: 'string',
             required: true,
-            enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation'] as const,
+            enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal'] as const,
           },
           receipt_ref: { type: 'string', required: true },
           plan_digest: { type: 'string' },
+          draft_digest: { type: 'string' },
           issuer: { type: 'string', required: true },
           reviewer: { type: 'string', required: true },
           reviewed_at: { type: 'string', required: true },
@@ -277,6 +288,7 @@ export function createRecordFigureReviewTool(deps: RecordFigureReviewDeps = {}):
           `- 案件：${value.case_id}`,
           `- 签发方：${value.issuer}；审批人：${value.reviewer}；时间：${value.reviewed_at}`,
           ...(value.plan_digest === undefined ? [] : [`- 规划摘要：${value.plan_digest}`]),
+          ...(value.draft_digest === undefined ? [] : [`- 草案摘要：${value.draft_digest}`]),
           ...(value.acceptance === undefined
             ? []
             : [`- 验收文件：${value.acceptance.ref}${value.acceptance.path === undefined ? '' : `（副本 ${value.acceptance.path}）`}（recordDigest ${value.acceptance.recordDigest}）`]),
@@ -294,6 +306,7 @@ type PreparedReview =
   | { readonly scope: 'figure-plan'; readonly plan: FigurePlanDraft; readonly planDigest: string }
   | { readonly scope: 'figure-semantic'; readonly semanticDigest: string }
   | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
+  | { readonly scope: 'filing-formal'; readonly draftDigest: string }
   | {
     readonly scope: 'figure-delivery'
     readonly artifactDigest: string
@@ -320,6 +333,7 @@ async function recordFigureReview(
 ): Promise<RecordFigureReviewOutput> {
   const prepared = prepareReview(args)
   const planDigest = prepared.scope === 'figure-plan' ? prepared.planDigest : undefined
+  const draftDigest = prepared.scope === 'filing-formal' ? prepared.draftDigest : undefined
   const issuer = deps.issuer
   if (issuer === undefined || issuer.length === 0) {
     throw new PatentToolError(
@@ -385,6 +399,7 @@ async function recordFigureReview(
     scope: args.scope,
     receipt_ref: envelope.receiptRef,
     ...(planDigest === undefined ? {} : { plan_digest: planDigest }),
+    ...(draftDigest === undefined ? {} : { draft_digest: draftDigest }),
     issuer,
     reviewer,
     reviewed_at: reviewedAt,
@@ -424,6 +439,8 @@ function prepareReview(args: RecordFigureReviewInput): PreparedReview {
       return { scope: 'figure-semantic', semanticDigest: requiredDigest(args, 'semantic_digest') }
     case 'evidence-confirmation':
       return { scope: 'evidence-confirmation', evidenceDigest: requiredDigest(args, 'evidence_digest') }
+    case 'filing-formal':
+      return { scope: 'filing-formal', draftDigest: requiredDigest(args, 'draft_digest') }
     case 'figure-delivery':
       return {
         scope: 'figure-delivery',
@@ -507,12 +524,19 @@ function validateScopeDigests(args: RecordFigureReviewInput): void {
         { tool: 'record_figure_review' },
       )
     }
-    if (value !== undefined && !SHA256_PATTERN.test(value)) {
-      throw new PatentToolError(
-        'invalid_tool_input',
-        `${field} 必须是完整 64 位小写十六进制摘要：${value}`,
-        { tool: 'record_figure_review' },
-      )
+    if (value !== undefined) {
+      const valid = field === 'draft_digest'
+        ? /^sha256:[0-9a-f]{64}$/u.test(value)
+        : SHA256_PATTERN.test(value)
+      if (!valid) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          field === 'draft_digest'
+            ? `draft_digest 必须是 sha256:<64 位小写十六进制摘要>：${value}`
+            : `${field} 必须是完整 64 位小写十六进制摘要：${value}`,
+          { tool: 'record_figure_review' },
+        )
+      }
     }
   }
 }
@@ -557,6 +581,13 @@ function buildReceipt(
       }
     case 'evidence-confirmation':
       return { ...base, scope: 'evidence-confirmation', evidenceDigest: prepared.evidenceDigest }
+    case 'filing-formal':
+      return {
+        ...base,
+        scope: 'filing-formal',
+        deliveryProfile: 'formal',
+        draftDigest: prepared.draftDigest,
+      }
   }
 }
 
@@ -580,24 +611,18 @@ function requiredDigest(args: RecordFigureReviewInput, field: ReviewDigestField)
 }
 
 /**
- * 摘要的短前缀，用于审批提示。
- * @param value - 已校验的完整摘要。
- * @returns 前 12 位。
- */
-function shortDigest(value: string): string {
-  return value.slice(0, 12)
-}
-
-/**
- * 审阅问题：规划列出图号、图型、目的与排除理由；其他 scope 列出绑定的短摘要。
+ * 审阅问题：规划列出图号、图型、目的与排除理由；其他 scope 列出绑定的完整摘要。
  * @param args - 工具入参。
  * @param prepared - 已通过校验的审批请求。
  * @returns 中文审批问题。
  */
 function reviewQuestion(args: RecordFigureReviewInput, prepared: PreparedReview): string {
   if (prepared.scope === 'figure-plan') return planQuestion(args, prepared.plan, prepared.planDigest)
+  if (prepared.scope === 'filing-formal') {
+    return `为案件 ${args.case_id} 记录申请文件正式提交签认：deliveryProfile=formal、draftDigest=${prepared.draftDigest}。是否确认按正式档提交并签发签认凭证？`
+  }
   const parts = SCOPE_DIGESTS[prepared.scope]
-    .map(field => `${field.replace(/_digest|_sha256/u, '')}=${shortDigest(requiredDigest(args, field))}`)
+    .map(field => `${field.replace(/_digest|_sha256/u, '')}=${requiredDigest(args, field)}`)
   return `为案件 ${args.case_id} 记录${SCOPE_LABELS[prepared.scope]}审批：${parts.join('、')}。是否确认并签发审批凭证？`
 }
 

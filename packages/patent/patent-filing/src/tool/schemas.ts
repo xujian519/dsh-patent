@@ -24,6 +24,7 @@ export const FIGURE_DELIVERY_SCHEMA = {
   properties: {
     status: { type: 'string', required: true, enum: ['verified', 'mismatch', 'not_assessed'] },
     acceptanceRef: { type: 'string', required: true },
+    evidenceGrade: { type: 'string', enum: ['pdir', 'basic'] },
     artifactRef: { type: 'string' },
     docxSha256: { type: 'string' },
     mediaCount: { type: 'number' },
@@ -43,6 +44,20 @@ export const FIGURE_DELIVERY_SCHEMA = {
         },
       },
     },
+  },
+} as const
+
+/** 内容卫生扫描摘要（`ContentHygieneReport`）的 JSON schema。 */
+export const CONTENT_HYGIENE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    deliveryProfile: { type: 'string', required: true, enum: ['review', 'formal'] },
+    policyDigest: { type: 'string', required: true },
+    internalTraces: { type: 'array', required: true, items: { type: 'string' } },
+    bodyPlaceholders: { type: 'array', required: true, items: { type: 'string' } },
+    bibliographicPlaceholders: { type: 'array', required: true, items: { type: 'string' } },
+    effectSourceHints: { type: 'array', required: true, items: { type: 'string' } },
   },
 } as const
 
@@ -79,6 +94,7 @@ export const VERIFY_RESULT_SCHEMA = {
             line_spacings: { type: 'array', required: true, items: { type: 'number' } },
           },
         },
+        contentHygiene: CONTENT_HYGIENE_SCHEMA,
       },
     },
   },

@@ -262,7 +262,8 @@ const DRAWING_MARK_RE = new RegExp(`(?:^|[；;\\n，,：:])\\s*(${NUMERAL_REF_SO
  */
 export function drawingListedMarks(section: string): Set<string> {
   const marks = new Set<string>()
-  for (const match of section.matchAll(DRAWING_MARK_RE)) {
+  // 全角标号先经 NFKC 归一，与识图结果和标号表的半角口径对齐。
+  for (const match of section.normalize('NFKC').matchAll(DRAWING_MARK_RE)) {
     const mark = match[1]
     /* v8 ignore next -- the mark pattern always captures the mark group. */
     if (mark !== undefined) marks.add(mark)

@@ -62,7 +62,7 @@ agent 读取对应模板目录的 `SKILL.md` 与 `references/`，按其中「输
 | `oa-response` | ✅ 已落地 | 审查意见答复 / 意见陈述书（正式出件按 100012/100014 表格，见 `oa-response/references/conventions.md` §8） |
 | `rectification-response` | ✅ 已落地 | 补正书答复 |
 | `re-examination-request` | ✅ 已落地 | 复审请求书 |
-| `claims-spec` | ✅ 已落地 | 权利要求书 / 说明书（含内部审稿版与正式提交版切换说明） |
+| `claims-spec` | ✅ 已落地 | 权利要求书 / 说明书 / 说明书附图 / 说明书摘要（固定审阅稿·非提交件；正式提交走 build_patent_filing formal） |
 | `invalidation-opinion` | ✅ 已落地 | 无效宣告请求书（对外件：请求人提交，不含内部评估与引用核验记录） |
 | `invalidation-analysis` | ✅ 已落地 | 内部无效分析意见（内部件：可含引用核验记录、逐权项成功概率分档与缺口汇总；清单 `internalRecords` 列出，渲染器对其只做章节编号检查） |
 | `invalidation-defense` | ✅ 已落地 | 无效宣告程序意见陈述书（对外件：**被请求人（专利权人）侧**的答辩，含程序性意见、质证意见、权利要求书修改与逐项答辩；正式出件按 100902/100014 表格，见 `invalidation-defense/references/conventions.md` §10） |

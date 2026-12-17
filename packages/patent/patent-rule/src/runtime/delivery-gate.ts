@@ -19,7 +19,15 @@
  * @module @deepseek-ai/dsh-patent-rule/runtime/delivery-gate
  */
 
-import { contentHash, DraftValidationError, validateSpecDraft, validateTemplateDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import {
+  contentHash,
+  draftTextsChars,
+  draftTextsDigest,
+  DraftValidationError,
+  validateSpecDraft,
+  validateTemplateDraft,
+  type SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import { declaredArgsMatch, jsonRecord, type DeclaredArgValue } from './args-match.ts'
 
@@ -50,8 +58,11 @@ export type DeliveryEvidenceRequirement = {
   matchesDraftTexts?: string[]
 }
 
-/** 可参与 digest 核对的草案投影名，与 `filingTextsFromDraft` 的返回字段一一对应。 */
-export const DRAFT_TEXT_PROJECTIONS = ['text', 'claims', 'abstract', 'title'] as const
+/**
+ * 可参与 digest 核对的草案投影名。前四项与 `filingTextsFromDraft` 的返回字段对应；
+ * `draft` 不是单独字段，而是这四个规范文本投影整体的 `draftTextsDigest`。
+ */
+export const DRAFT_TEXT_PROJECTIONS = ['text', 'claims', 'abstract', 'title', 'draft'] as const
 
 /** 草案投影名。 */
 export type DraftTextProjection = (typeof DRAFT_TEXT_PROJECTIONS)[number]
@@ -554,6 +565,7 @@ function projectDraftDigests(args: unknown): DraftDigestProjection {
       ['claims', identity(texts.claims)],
       ['abstract', identity(texts.abstract)],
       ['title', identity(texts.title)],
+      ['draft', { digest: draftTextsDigest(texts), chars: draftTextsChars(texts) }],
     ]),
   }
 }

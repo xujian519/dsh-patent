@@ -404,6 +404,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'appCastOverlays',
+    summary: 'Hosts independent overlay sources in registration order.',
+    description: 'Hosts independent overlay sources in registration order.',
+    methods: [
+      {
+        signature: 'register(source: AppCastOverlaySource): () => void',
+        description: 'Subscribe a source to current and future preview targets. Each key has one owner.',
+        parameters: [{ name: 'source', description: 'Provider of display data for a keyed Client overlay.' }],
+        returns: 'Disposer withdrawing only this source and its subscriptions.',
+      },
+    ],
+  },
+  {
     key: 'approval',
     summary: 'Approval service that applies session policy before answerers and logs every ask/outcome pair to the requesting session.',
     description: 'Approval service that applies session policy before answerers and logs every ask/outcome pair to the requesting session. It exposes deterministic policy changes to the model through the runtime-context snapshot and switch notices.',
@@ -3995,7 +4008,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'patentWorkflow',
     summary: 'PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), which runs workflow manifests, drives the plantask HITL state machine, and holds the case-docket issue schema whose blocking and terminal grades the state machine\'s transition guards enforce.',
-    description: 'PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), which runs workflow manifests, drives the plantask HITL state machine, and holds the case-docket issue schema whose blocking and terminal grades the state machine\'s transition guards enforce. `Config.maxRounds` bounds the replanning rounds one case may spend. Approval is an optional seam read via ctx.get(\'approval\'); storage-backed file products are caller-provided stores (see the package README). The constructor registers patent-core\'s built-in atoms only: the eleven atoms that `@deepseek-ai/dsh-patent-tools` registers (`admissibility`, `draft-specification`, `eligibility`, `figure-analysis`, `figure-consistency`, `legal-gaps`, `response-check`, `response-ledger`, `slop-gate`, `spec-check`, `tighten`) are absent unless that plugin is mounted or the caller injects their contracts and handlers through the run options, and a manifest declaring one of them fails the unknown-atom check before any stage executes.\n\nThe built-in `draft-quality-ledger` folds the five gate verdicts into a matrix with a 0–100 scalar and a four-level readiness (`checks-clear`, `revision-required`, `blocking-follow-up`, `undetermined`); the readiness line is the summary\'s second line and mirrors the `legal-gaps` block/warn severities, not a legal filing conclusion. A revision-ledger entry clears only when the model marks it resolved; dismissed and unclassified entries keep the revision gate open for human review.',
+    description: 'PatentWorkflow service: the patent execution pipeline (ctx.patentWorkflow), which runs workflow manifests, drives the plantask HITL state machine, and holds the case-docket issue schema whose blocking and terminal grades the state machine\'s transition guards enforce. `Config.maxRounds` bounds the replanning rounds one case may spend. Approval is an optional seam read via ctx.get(\'approval\'); storage-backed file products are caller-provided stores (see the package README). The constructor registers patent-core\'s built-in atoms only: the eleven atoms that `@deepseek-ai/dsh-patent-tools` registers (`admissibility`, `draft-specification`, `eligibility`, `figure-analysis`, `figure-consistency`, `legal-gaps`, `response-check`, `response-ledger`, `slop-gate`, `spec-check`, `tighten`) are absent unless that plugin is mounted or the caller injects their contracts and handlers through the run options, and a manifest declaring one of them fails the unknown-atom check before any stage executes.\n\nThe built-in `draft-quality-ledger` folds the five gate verdicts into a matrix with a 0–100 scalar and a four-level readiness (`checks-clear`, `revision-required`, `blocking-follow-up`, `undetermined`); with `profile: filing` it folds the seven filing-review gates into the same summary fields, including figure consistency and draft review. The readiness line is the summary\'s second line and mirrors the `legal-gaps` block/warn severities, not a legal filing conclusion. A revision-ledger entry clears only when the model marks it resolved; dismissed and unclassified entries keep the revision gate open for human review.',
     methods: [
       {
         signature: 'readonly config: ResolvedConfig',
@@ -6608,7 +6621,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'One Host-computed remaining duration, or no frames once the wait ended.',
       },
       {
-        signature: 'async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
+        signature: '@Remote({ mode: \'stream\' }) async *watchTimeout(agent: Agent, id: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>',
+        description: 'Observe a blocking timeout without suspending it.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the request.' }, { name: 'id', description: 'Timeout handle from the forwarded question.' }, { name: 'signal', description: 'Client stream cancellation.' }],
+        returns: 'Remaining duration and any subsequent hold, or no frames for an inactive request.',
+      },
+      {
+        signature: '@Remote holdTimeout(agent: Agent, id: QuestionTimeoutId): boolean',
+        description: 'Permanently disable a blocking timeout while keeping the question answerable.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the request.' }, { name: 'id', description: 'Timeout handle from the forwarded question.' }],
+        returns: 'Whether the deadline belongs to this agent and the question is still open.',
+      },
+      {
+        signature: 'async askTimed( request: Omit<AskUserQuestionRequest, \'wait\' | \'timeoutMs\'> & { agent: Agent; timeoutMs?: never }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
         description: 'Foreground wait whose first settlement the Client decides: the Client rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps that code to the pending result.',
         parameters: [{ name: 'request', description: 'Questions, live owner agent, and abort signal.' }, { name: 'callId', description: 'Tool call identity the Client card is keyed by.' }, { name: 'timeoutMs', description: 'Positive foreground wait in milliseconds.' }],
         returns: 'The answer when it arrives inside the window, otherwise a pending result, also when no connected Client claimed the request by the deadline.',
@@ -6617,9 +6642,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>',
         description: 'Ask the scoped answerer waterfall and wait for the user\'s answer.\n\nWhen a caller supplies an agent, human interaction is valid only for the exact live instance of an ordinary Session. Explicit subagent origin rejects delegated callers; historical ordinary forks may retain parent metadata and still ask normally.',
-        parameters: [{ name: 'request', description: 'Questions, owner agent, and abort signal.' }],
+        parameters: [{ name: 'request', description: 'Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.' }],
         returns: 'The answer chosen or typed by the human.',
-        throws: ['{UserQuestionError} code `ASK_ABORTED` when the supplied signal is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent is not the registry\'s exact live instance, `DELEGATED_CALLER` when that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the original message, when an answerer fails with a value that is not a `HarnessError`; a coded `HarnessError` from an answerer keeps its `name` and `code`.'],
+        throws: ['{UserQuestionError} code `ASK_ABORTED` when the supplied signal is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires, `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent is not the registry\'s exact live instance, `DELEGATED_CALLER` when that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the original message, when an answerer fails with a value that is not a `HarnessError`; a coded `HarnessError` from an answerer keeps its `name` and `code`.'],
       },
     ],
   },
@@ -6818,7 +6843,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>',
         description: 'Move one Session\'s directory to `path`. Existing processes keep their directories. Callers are Host operations that chose the directory; a model-supplied path would move the workspace-write boundary with it.',
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'path', description: 'absolute path or a path relative to its current directory.' }, { name: 'signal', description: 'cancellation before the durable change.' }],
-        returns: 'the canonical absolute directory, committed before fulfillment. A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in the next request.',
+        returns: 'the canonical absolute directory, committed before fulfillment. A notice failure logs a warning and leaves the committed directory available to subsequent requests.',
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a `working-directory/access` listener.'],
       },
     ],
@@ -8347,6 +8372,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
+    name: 'AppCastOverlayData',
+    declaration: 'export interface AppCastOverlayData {\n    readonly data: Readonly<Record<string, string | number | boolean>>;\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
+  },
+  {
+    name: 'AppCastOverlaySource',
+    declaration: 'export interface AppCastOverlaySource {\n    readonly key: string;\n    watch(target: AppCastTarget, changed: (overlay: AppCastOverlayData | undefined) => void): () => void;\n}',
+  },
+  {
+    name: 'AppCastTarget',
+    declaration: 'export interface AppCastTarget {\n    readonly sessionId: SessionId;\n    readonly windowId: string;\n    readonly documentId: string;\n}',
+  },
+  {
     name: 'AppendOptions',
     declaration: 'export interface AppendOptions {\n    readonly ignorable?: true;\n}',
   },
@@ -8404,11 +8441,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionRequest',
-    declaration: 'export interface AskUserQuestionRequest extends AskUserQuestionRequestEvent {\n}',
+    declaration: 'export type AskUserQuestionRequest = Omit<AskUserQuestionRequestEvent, \'wait\' | \'timeout\'> & ({\n    wait?: NonNullable<AskUserQuestionRequestEvent[\'wait\']>;\n    timeoutMs?: never;\n} | {\n    wait?: never;\n    timeoutMs: number;\n});',
   },
   {
     name: 'AskUserQuestionRequestEvent',
-    declaration: 'export interface AskUserQuestionRequestEvent {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n    wait?: {\n        callId: ToolCallId;\n        timed?: boolean;\n    };\n}',
+    declaration: 'export type AskUserQuestionRequestEvent = {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n} & ({\n    wait?: {\n        callId: ToolCallId;\n        timed?: boolean;\n    };\n    timeout?: never;\n} | {\n    wait?: never;\n    timeout: {\n        readonly id: QuestionTimeoutId;\n    };\n});',
   },
   {
     name: 'AssembleContext',
@@ -12607,6 +12644,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export abstract class PtcRuntime extends Service {\n    abstract readonly language: string;\n    abstract readonly isolation: string;\n    get programFormat(): PtcProgramFormat;\n    get retainsState(): boolean;\n    release(owner: object): Promise<void>;\n    registerEnvironmentInitializer(program: string): () => Promise<void>;\n    get executionInstructions(): string;\n    get sandboxMode(): SandboxMode | undefined;\n    get timeout(): {\n        defaultMs: number;\n        maxMs: number;\n    } | undefined;\n    constructor(ctx: Context);\n    abstract resolve(request: PtcRunRequest): PtcRunSpec;\n    abstract run(spec: PtcRunSpec): Promise<PtcRunResult>;\n}',
   },
   {
+    name: 'QuestionTimeoutEvent',
+    declaration: 'export type QuestionTimeoutEvent = {\n    remainingMs: number;\n} | {\n    held: true;\n};',
+  },
+  {
+    name: 'QuestionTimeoutId',
+    declaration: 'export type QuestionTimeoutId = Branded<\'QuestionTimeoutId\'>;',
+  },
+  {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n};',
   },
@@ -15520,7 +15565,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowRunOptions',
-    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
+    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void;\n    onComplete?: (context: {\n        result: WorkflowRunResult;\n        state: Readonly<PipelineState>;\n    }) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
   },
   {
     name: 'WorkflowRunRecovery',

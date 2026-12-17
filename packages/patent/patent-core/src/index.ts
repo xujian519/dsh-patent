@@ -50,6 +50,8 @@ export {
   specPartOfHeading,
   validateSpecDraft,
   validateTemplateDraft,
+  draftTextsChars,
+  draftTextsDigest,
 } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
@@ -461,6 +463,7 @@ export {
   buildWorkflowEvidenceLedger,
   contentHash,
   createSpan,
+  isChineseEvidenceLanguage,
   isMonthOnlyDate,
   isWorkflowEvidenceSource,
   loadEvidenceRulesEngine,
@@ -801,6 +804,7 @@ export {
   assertFigureAcceptanceChain,
   assertFigureAcceptanceFile,
   evidenceDigest,
+  figureAcceptanceEvidenceGrade,
   FigureAcceptanceError,
   FigureAcceptanceRecordError,
   parseFigureAcceptanceJson,
@@ -811,6 +815,8 @@ export type {
   AnnotationCheckEntry,
   AnnotationCheckReport,
   CaseAcceptanceRecord,
+  CaseAcceptanceRecordV1,
+  CaseAcceptanceRecordV2,
   CaseCheckName,
   CaseClaimBinding,
   CaseClaimRelationBinding,
@@ -819,10 +825,16 @@ export type {
   EvidenceObject,
   EvidenceObjectAssessment,
   FigureAcceptanceFile,
+  FigureAcceptanceFileV1,
+  FigureAcceptanceFileV2,
   FigureAcceptanceRecord,
+  FigureAcceptanceRecordV1,
+  FigureAcceptanceRecordV2,
   FigureAcceptanceVersion,
   FigureCheckName,
   FigureChecks,
+  FigureEvidenceGrade,
+  FigureReviewCriteria,
 } from './figure/acceptance.ts'
 
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
@@ -872,6 +884,41 @@ export type {
   FigureVerificationRequest,
   FigureVerificationResult,
 } from './figure/verification.ts'
+export type {
+  FilingPreflightAuditRequest,
+  FilingPreflightFigureAnalysis,
+  FilingPreflightInputs,
+  FilingPreflightMissingInput,
+  FilingPreflightNotAssessed,
+  FilingPreflightNumeral,
+  FilingPreflightProvider,
+  FilingPreflightReport,
+  FilingPreflightResolveRequest,
+  FilingPreflightViolation,
+} from './figure/filing-preflight.ts'
+
+// 申请文件提交前审核：版本化草案投影与 receipt 的跨包消费面。
+export {
+  FILING_DRAFT_PROJECTION_VERSION,
+  FILING_REVIEW_MANIFEST_ID,
+  FILING_REVIEW_REPORT_SCHEMA,
+  FilingReviewReceiptError,
+  assertFilingReviewReceiptExpectation,
+  buildFilingReviewReceipt,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  filingReviewReceiptRef,
+  parseFilingReviewReceiptJson,
+  renderFilingReviewReport,
+  validateFilingReviewReceipt,
+} from './filing-review/index.ts'
+export type {
+  FilingDraftProjection,
+  FilingReviewReceipt,
+  FilingReviewReport,
+  FilingReviewReceiptVerifier,
+  FilingReviewVerificationRequest,
+} from './filing-review/index.ts'
 
 // 期望图面清单：PDIR-S 的检查视图，不维护第二份语义事实源。
 export type {

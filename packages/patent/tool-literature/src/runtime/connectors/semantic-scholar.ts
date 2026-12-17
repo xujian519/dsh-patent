@@ -7,7 +7,7 @@
  */
 import type { Connector, ConnectorHit } from '../../protocol/types.ts'
 import { connectorHttp, type ConnectorHttpOptions } from './connector-http.ts'
-import { clampLimit, formatAuthors, nonEmpty, raw, snippet } from '../shared/text.ts'
+import { clampLimit, formatAuthors, nonEmpty, snippet } from '../shared/text.ts'
 
 const BASE = 'https://api.semanticscholar.org/graph/v1/paper'
 const FIELDS = 'title,abstract,url,year,venue,citationCount,externalIds,authors.name,openAccessPdf'
@@ -16,7 +16,7 @@ const RATE_LIMIT = { minIntervalMs: 1000 }
 /** 创建 Semantic Scholar 连接器的选项（提额 key、限速、预算）。 */
 interface CreateSemanticScholarConnectorOptions extends ConnectorHttpOptions {
   /** 可选提额 key；默认回退 SEMANTIC_SCHOLAR_API_KEY 环境变量。 */
-  apiKey?: string
+  apiKey?: string | undefined
 }
 
 interface Author {
@@ -53,7 +53,7 @@ function toHit(p: Paper): ConnectorHit {
     summary: snippet(p.abstract) ?? nonEmpty(meta),
     url: p.url ?? (p.paperId ? `https://www.semanticscholar.org/paper/${p.paperId}` : undefined),
     score: typeof p.citationCount === 'number' ? p.citationCount : undefined,
-    extra: { ...raw(p), ...(p.openAccessPdf?.url === undefined ? {} : { pdf_url: p.openAccessPdf.url }) },
+    extra: p.openAccessPdf?.url === undefined ? {} : { pdf_url: p.openAccessPdf.url },
   }
 }
 
@@ -83,9 +83,11 @@ export function createSemanticScholarConnector(options: CreateSemanticScholarCon
       return (data.data ?? []).map(toHit)
     },
     async fetch(id, opts) {
-      // 外部 id 的冒号/斜杠必须原样保留在路径段中（"DOI:10.x/y"、"ARXIV:…"）。
+      // Preserve the DOI/ARXIV colon and slash that Semantic Scholar's path
+      // expects while encoding query/fragment/percent characters.
+      const encoded = encodeURIComponent(id.trim()).replace(/%3A/gi, ':').replace(/%2F/gi, '/')
       const data = await client.getJSON<Paper | null>(
-        `${BASE}/${id.trim()}?fields=${FIELDS},references.title,citations.title`,
+        `${BASE}/${encoded}?fields=${FIELDS}`,
         { ...http, signal: opts?.signal, headers: apiHeaders() },
       )
       return data ?? null

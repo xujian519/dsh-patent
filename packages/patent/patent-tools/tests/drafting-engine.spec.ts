@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,11 +26,14 @@ import {
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -343,19 +346,88 @@ describe('draft_specification deeper paths', () => {
     expect(embodiments?.content).toContain('实施例1：结构细节')
   })
 
-  it('composes a ≤300-character abstract with a keyword line and no claim citation', () => {
+  it('composes a five-element ≤300-character abstract without a keyword line or claim citation', () => {
     const abstract = composeAbstract({
       title: '一种智能门锁',
+      technical_field: '智能锁具技术领域',
       technical_problem: '现有门锁无法远程授权',
       technical_solution: '采用蓝牙模块与控制器',
+      main_use: '家庭安防',
       beneficial_effects: '授权响应时间缩短',
     })
+    for (const part of ['一种智能门锁', '智能锁具技术领域', '现有门锁无法远程授权', '采用蓝牙模块与控制器', '家庭安防', '授权响应时间缩短']) {
+      expect(abstract).toContain(part)
+    }
     expect(Array.from(abstract).length).toBeLessThanOrEqual(300)
-    expect(abstract).toContain('关键词：智能门锁')
+    expect(abstract).not.toContain('关键词：')
+    expect(abstract).not.toMatch(/^(?:关键词|关键字)\s*[:：]/m)
     expect(abstract).not.toMatch(/权利要求\s*\d/)
-    const clipped = composeAbstract({ title: '装置', technical_solution: '长'.repeat(400) })
-    expect(Array.from(clipped).length).toBeLessThanOrEqual(300)
-    expect(clipped).toContain('关键词：装置')
+  })
+
+  it('rejects necessary abstract elements over the 300-character budget instead of clipping them', () => {
+    let failure: unknown
+    try {
+      composeAbstract({ title: '装置', technical_solution: '长'.repeat(400) })
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(PatentToolError)
+    expect(failure).toMatchObject({ code: 'invalid_tool_input' })
+    expect((failure as Error).message).toContain('300 字上限')
+    expect((failure as Error).message).toContain('technical_solution 400 字')
+  })
+
+  it('reduces optional effects at sentence boundaries before the budget', () => {
+    const out = draftSpecification({
+      title: '一种检测装置',
+      technical_field: '检测装置技术领域',
+      technical_problem: '现有装置精度不足',
+      technical_solution: '采用双传感器结构',
+      main_use: '工业检测',
+      beneficial_effects: `效果一${'甲'.repeat(120)}。效果二${'乙'.repeat(120)}。效果三${'丙'.repeat(120)}。`,
+    })
+    expect(Array.from(out.abstract).length).toBeLessThanOrEqual(300)
+    expect(out.abstract).toContain('采用双传感器结构')
+    expect(out.abstract).toContain('主要用途：工业检测')
+    expect(out.abstract).toContain('效果一')
+    expect(out.abstract).not.toContain('效果三')
+    expect(out.warnings.some(warning => warning.includes('300 字预算'))).toBe(true)
+  })
+
+  it('omits optional effects when no whole sentence fits, keeping every core element', () => {
+    const out = draftSpecification({
+      title: '一种检测装置',
+      technical_field: '检测装置技术领域',
+      technical_problem: '现有装置精度不足',
+      technical_solution: '采用双传感器结构',
+      main_use: '工业检测',
+      beneficial_effects: `效果${'甲'.repeat(400)}。`,
+    })
+    expect(Array.from(out.abstract).length).toBeLessThanOrEqual(300)
+    expect(out.abstract).not.toContain('有益效果')
+    expect(out.abstract).toContain('主要用途：工业检测')
+    expect(out.warnings.some(warning => warning.includes('300 字预算'))).toBe(true)
+  })
+
+  it('warns without fabricating when technical_field or main_use is missing', () => {
+    const missingField = draftSpecification({
+      title: '一种检测装置',
+      tech_domain: 'mechanical',
+      technical_problem: '现有装置精度不足',
+      technical_solution: '采用双传感器结构',
+      main_use: '工业检测',
+    })
+    expect(missingField.abstract).not.toContain('机械技术领域')
+    expect(missingField.warnings.some(warning => warning.includes('技术领域（technical_field）'))).toBe(true)
+    const missingUse = draftSpecification({
+      title: '一种检测装置',
+      technical_field: '检测装置技术领域',
+      technical_problem: '现有装置精度不足',
+      technical_solution: '采用双传感器结构',
+      beneficial_effects: '检测精度提高',
+    })
+    expect(missingUse.abstract).not.toContain('主要用途')
+    expect(missingUse.warnings.some(warning => warning.includes('主要用途（main_use）'))).toBe(true)
   })
 
   it('placeholder-flagged sections and drawing/embodiment hints', () => {

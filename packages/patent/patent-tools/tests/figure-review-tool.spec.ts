@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,6 +25,9 @@ import { buildLegacyDrawingArtifact } from '../src/figure/artifact.ts'
 import { figurePlanDigest } from '../src/figure/plan.ts'
 import type { FigurePlanDraft } from '../src/figure/plan.ts'
 import { createRecordFigureReviewTool } from '../src/tool/record-figure-review.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 /** 审批签发工具：宿主审批、部署签发方、验收回填与拒绝路径。 */
 
@@ -43,7 +46,7 @@ async function ctxWith(rawOptions: Parameters<typeof createRecordFigureReviewToo
   const options = rawOptions.issuer === undefined || rawOptions.approvalKey !== undefined
     ? base
     : { ...base, approvalKey: TEST_KEY }
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -237,7 +240,7 @@ describe('record_figure_review', () => {
 
   it('refuses to issue an unsigned receipt without a deployment signing key', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -586,6 +589,72 @@ describe('record_figure_review', () => {
     }
   })
 
+  it('signs a filing-formal receipt bound to the draft digest', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+    const reasons: string[] = []
+    const ctx = await ctxWith({
+      cwd: caseDir,
+      issuer: 'dsh-host',
+      approval: () => ({
+        policyOf: () => 'ask' as const,
+        request: async (request) => {
+          reasons.push(request.reason ?? '')
+          return 'allowed-once'
+        },
+      }),
+    })
+    try {
+      const digest = `sha256:${hex('f')}`
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf33'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal', draft_digest: digest },
+      })
+      expect(result.isError).toBe(false)
+      expect(reasons[0]).toContain('deliveryProfile=formal')
+      expect(reasons[0]).toContain(`draftDigest=${digest}`)
+      expect(text(result)).toContain(`草案摘要：${digest}`)
+      expect(text(result)).toContain('申请文件正式提交签认')
+      const envelope = await readApprovalReceipt(caseDir, storedReceiptRef(caseDir), TEST_KEY)
+      expect(envelope.receipt).toMatchObject({
+        scope: 'filing-formal',
+        deliveryProfile: 'formal',
+        draftDigest: digest,
+      })
+
+      const malformed = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf34'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal', draft_digest: hex('f') },
+      })
+      expect(text(malformed)).toContain('sha256:')
+
+      const missing = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf35'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal' },
+      })
+      expect(text(missing)).toContain('必须提供 draft_digest')
+
+      const foreign = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf36'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'filing-formal', draft_digest: digest, semantic_digest: hex('a') },
+      })
+      expect(text(foreign)).toContain('不接受 semantic_digest')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('signs receipts with the deployment key and rejects unsigned envelopes', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = await ctxWith({
@@ -666,9 +735,20 @@ describe('record_figure_review', () => {
     }
   })
 
-  it('signs semantic and evidence receipts with the bound digests', async () => {    const semanticDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+  it('signs semantic and evidence receipts with the bound digests', async () => {
+    const semanticDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const evidenceDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
-    const ctx = await ctxWith({ issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })
+    const reasons: string[] = []
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => ({
+        policyOf: () => 'ask' as const,
+        request: async (request) => {
+          reasons.push(request.reason ?? '')
+          return 'allowed-once'
+        },
+      }),
+    })
     try {
       const semantic = await executeToolFixture(ctx, {
         signal,
@@ -678,6 +758,8 @@ describe('record_figure_review', () => {
         arguments: { case_id: semanticDir, scope: 'figure-semantic', semantic_digest: hex('a') },
       })
       expect(semantic.isError).toBe(false)
+      // 审批问题带完整摘要，用户核对的是被签发的那个值而不是可碰撞的前缀。
+      expect(reasons[0]).toContain(`semantic=${hex('a')}`)
       const semanticReceipt = await readApprovalReceipt(semanticDir, storedReceiptRef(semanticDir), TEST_KEY)
       expect(semanticReceipt.receipt).toMatchObject({ scope: 'figure-semantic', semanticDigest: hex('a') })
 
@@ -689,6 +771,7 @@ describe('record_figure_review', () => {
         arguments: { case_id: evidenceDir, scope: 'evidence-confirmation', evidence_digest: hex('b') },
       })
       expect(evidence.isError).toBe(false)
+      expect(reasons[1]).toContain(`evidence=${hex('b')}`)
       const evidenceReceipt = await readApprovalReceipt(evidenceDir, storedReceiptRef(evidenceDir), TEST_KEY)
       expect(evidenceReceipt.receipt).toMatchObject({ scope: 'evidence-confirmation', evidenceDigest: hex('b') })
     } finally {

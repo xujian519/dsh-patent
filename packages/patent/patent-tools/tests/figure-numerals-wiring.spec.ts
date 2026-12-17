@@ -31,6 +31,9 @@ import { createAddPatentFigureReferencesTool } from '../src/tool/add-patent-figu
 import { validateSpecification } from '../src/tool/validate-specification.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -136,7 +139,7 @@ function resultText(result: { content: { type: string; text?: string }[] }): str
 }
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -659,7 +662,11 @@ describe('add_patent_figure_references 标号表补全', () => {
         figure_family: 'CN2024-0001',
       }, 'annotate-table')
 
-      expect((result as { value: { numReferences: number } }).value.numReferences).toBe(2)
+      // numReferences 只统计调用方请求的参考数；标号表补全的盖板仍落到图面。
+      expect((result as { value: { numReferences: number; annotatedReferences: number } }).value).toMatchObject({
+        numReferences: 1,
+        annotatedReferences: 2,
+      })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -8,6 +8,8 @@
     python3 verify.py --spec spec/申请文件.json --docx 申请文件.docx
     python3 verify.py --spec spec/申请文件.json --docx 申请文件.docx \\
         --template 申请文件模板.docx     # 额外做"模板体例未漂移"核对
+    python3 verify.py --spec spec/申请文件.json --docx 申请文件.docx \\
+        --content-policy content-hygiene.json --delivery-profile formal
 
 断言分三类：
 
@@ -18,7 +20,8 @@
   （**按 spec 的 numbering 政策生效**：没有节声明编号时该断言无主体）/ 附图数量 /
   每一节都承载了内容（空节是静默缺陷：成文时某一节的类型或来源键错了，成品会少一整节，
   而分节数、页眉、编号连续性全都照样通过）。
-* **痕迹**：内部复核标记、待补占位、QA 注记一律不得出现。
+* **内容卫生**：按版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；
+  ``formal`` 拒绝内部痕迹与正文占位，``review`` 只记录发现。
 
 标准输出是一份 JSON（``passed`` / ``errors`` / ``info``）。
 """
@@ -26,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -38,6 +42,53 @@ from docx.text.paragraph import Paragraph
 from style import template_style
 
 WP = qn("w:p")
+DEFAULT_POLICY_PATH = Path(__file__).resolve().parent.parent / "spec" / "content-hygiene.json"
+HYGIENE_CATEGORIES = ("internalTraces", "bodyPlaceholders", "bibliographicPlaceholders", "effectSourceHints")
+
+
+def _load_policy(path: Path | None, expected_digest: str | None) -> tuple[dict, str]:
+    """读取内容卫生策略并核对摘要；摘要覆盖策略原始字节。"""
+    policy_path = path or DEFAULT_POLICY_PATH
+    raw = policy_path.read_bytes()
+    actual = hashlib.sha256(raw).hexdigest()
+    if expected_digest is not None:
+        expected = expected_digest[7:] if expected_digest.startswith("sha256:") else expected_digest
+        if expected != actual:
+            raise SystemExit(f"内容卫生策略摘要不一致：期望 {expected}，实际 {actual}")
+    try:
+        policy = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"内容卫生策略不是合法 JSON：{exc}") from exc
+    if not isinstance(policy, dict):
+        raise SystemExit("内容卫生策略必须是 JSON 对象")
+    unknown = sorted(set(policy) - {"version", *HYGIENE_CATEGORIES})
+    if unknown:
+        raise SystemExit(f"内容卫生策略含未知字段：{', '.join(unknown)}")
+    version = policy.get("version")
+    if type(version) is not int or version != 1:
+        raise SystemExit("内容卫生策略版本不受支持；只接受 version=1")
+    normalized = {"version": 1}
+    for category in HYGIENE_CATEGORIES:
+        terms = policy.get(category)
+        if not isinstance(terms, list):
+            raise SystemExit(f"内容卫生策略的 {category} 必须是非空字符串数组")
+        cleaned = []
+        for term in terms:
+            if not isinstance(term, str) or not term.strip():
+                raise SystemExit(f"内容卫生策略的 {category} 含空词条或非字符串项")
+            trimmed = term.strip()
+            if trimmed not in cleaned:
+                cleaned.append(trimmed)
+        normalized[category] = cleaned
+    return normalized, f"sha256:{actual}"
+
+
+def _scan_hygiene(body_text: str, policy: dict) -> dict:
+    """按策略四类词表扫描成品正文，保留词表顺序。"""
+    return {
+        category: [term for term in dict.fromkeys(policy[category]) if term in body_text]
+        for category in HYGIENE_CATEGORIES
+    }
 
 
 def _iter_body(doc):
@@ -124,13 +175,23 @@ def _footer_has_page(footer):
     )
 
 
-def verify(spec: dict, docx_path: Path, template_path: Path | None = None) -> dict:
+def verify(
+    spec: dict,
+    docx_path: Path,
+    template_path: Path | None = None,
+    content_policy: dict | None = None,
+    content_policy_digest: str = "",
+    delivery_profile: str = "formal",
+) -> dict:
     """对成品 .docx 跑断言。
 
     Args:
         spec: 文书 spec，读取其 ``assertions`` 与 ``style``。
         docx_path: 待验收的 .docx 路径。
         template_path: 提供时额外核对成品体例与模板反解体例是否一致（模板漂移防线）。
+        content_policy: 已解析的内容卫生策略；缺省读随包共享 JSON。
+        content_policy_digest: 策略正文摘要。
+        delivery_profile: ``formal`` 拒绝内部痕迹与正文占位，``review`` 只记录。
 
     Returns:
         ``errors`` 为断言失败列表（空即通过），``info`` 为实测摘要。
@@ -304,10 +365,15 @@ def verify(spec: dict, docx_path: Path, template_path: Path | None = None) -> di
             if following is None or _text(following).strip():
                 errors.append(f"说明书名称与正文之间未空一行：{text[:18]!r}")
 
-    # ---- 痕迹
-    for bad in a["forbid_text"]:
-        if bad in body_text:
-            errors.append(f"内部痕迹未清除：{bad!r}")
+    # ---- 内容卫生（共享版本化策略）
+    if content_policy is None:
+        content_policy, content_policy_digest = _load_policy(None, None)
+    hygiene = _scan_hygiene(body_text, content_policy)
+    if delivery_profile == "formal":
+        for term in hygiene["internalTraces"]:
+            errors.append(f"内部痕迹未清除：{term!r}")
+        for term in hygiene["bodyPlaceholders"]:
+            errors.append(f"正文占位未清除：{term!r}")
 
     # ---- 结构归属
     layout = section_layout(d)
@@ -364,6 +430,11 @@ def verify(spec: dict, docx_path: Path, template_path: Path | None = None) -> di
         "layout": {sec["key"]: {"paragraphs": v[0], "figures": v[1]}
                    for i, (sec, v) in enumerate(zip(effective, layout))},
         "template": None,
+        "content_hygiene": {
+            "delivery_profile": delivery_profile,
+            "policy_digest": content_policy_digest,
+            **hygiene,
+        },
     }
 
     # ---- 模板体例未漂移（可选）
@@ -387,10 +458,14 @@ def main(argv=None):
     ap.add_argument("--spec", required=True, type=Path)
     ap.add_argument("--docx", required=True, type=Path)
     ap.add_argument("--template", type=Path)
+    ap.add_argument("--content-policy", type=Path)
+    ap.add_argument("--content-policy-sha256")
+    ap.add_argument("--delivery-profile", choices=("review", "formal"), default="formal")
     args = ap.parse_args(argv)
 
     spec = json.loads(args.spec.read_text(encoding="utf-8"))
-    result = verify(spec, args.docx, args.template)
+    policy, digest = _load_policy(args.content_policy, args.content_policy_sha256)
+    result = verify(spec, args.docx, args.template, policy, digest, args.delivery_profile)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["passed"] else 1
 

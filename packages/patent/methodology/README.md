@@ -25,7 +25,7 @@ Function plugin shipping the TRIZ 40 inventive principles, the classic 39x39 Alt
 
 ## Data API
 
-The package re-exports a keyless read API over the shipped assets: `loadMatrix`, `lookupMatrixCell`, `loadPrinciples`, `loadSeparations`, `ENGINEERING_PARAMS`, `paramLabel`, `principleById`, `principleNames`, and `createTrizTool`. `lookupMatrixCell(improving, worsening)` deduplicates the one duplicated source cell. Nothing in the package matches methodologies against a task or injects prompts automatically.
+The package re-exports a keyless read API over the shipped assets: `loadMatrix`, `lookupMatrixCell`, `loadPrinciples`, `loadSeparations`, `validateTrizAssets`, `ENGINEERING_PARAMS`, `paramLabel`, `principleById`, `principleNames`, and `createTrizTool`. Loaded asset arrays are deeply frozen. `lookupMatrixCell(improving, worsening)` deduplicates the one duplicated source cell and rejects parameters outside 1-39 with `invalid_parameter`. Nothing in the package matches methodologies against a task or injects prompts automatically.
 
 ## Configuration
 
@@ -46,15 +46,12 @@ One always-on prompt section named `tool:triz` at order 111, registered only whi
 ##### Verbatim section text
 
 ```markdown
-For patent innovation, design-around, and trade-off analysis, use the triz tool when a task names a technical contradiction or conflict between two engineering parameters.
-Call triz with no arguments to list the 39 classic engineering parameters and the 40 inventive principles.
-Call triz with an improving and a worsening parameter number (1-39) to read that contradiction-matrix cell and its recommended inventive principles.
-triz only reads a matrix cell for two explicit parameter numbers; identifying parameters or contradictions from a disclosure is outside its scope.
+For patent innovation, design-around, and trade-off analysis, call triz when a task names a technical contradiction between two engineering parameters: pass an explicit improving/worsening pair (1-39) for one cell, or no arguments for the catalog. Identifying the parameters or contradictions from prose is outside the tool.
 ```
 
 #### Token effect
 
-Fixed four-line cost on every request while the section is enabled; disabling `registerSection` removes all four lines.
+Fixed one-line cost on every request while the section is enabled; disabling `registerSection` removes the line.
 
 #### KV Cache effect
 

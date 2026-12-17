@@ -4,7 +4,7 @@
  *
  * Deterministic rules: five-part structure completeness and order, the heading
  * set, the invention-summary problem/solution/effect elements, invention-title
- * length, abstract length / keywords / drawing / headings,
+ * length, abstract length / keyword line / drawing / headings,
  * specification figure-reference form (parentheses, figure-number spacing,
  * paragraph numbering), vague wording, drawing-description and figure-mark
  * consistency, embodiment presence, numeric-range endpoints and midpoints,
@@ -21,7 +21,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { locateMatch } from '@deepseek-ai/dsh-patent-core'
+import { draftTextsChars, draftTextsDigest, locateMatch } from '@deepseek-ai/dsh-patent-core'
 import { evaluatedTexts, EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'
 import { FIGURE_ANALYSIS_INPUT_SCHEMA } from './internal/figure-schemas.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
@@ -57,6 +57,7 @@ import { checkSpecProhibitions, checkTitle } from './spec-prohibitions.ts'
 import { checkSoftwareClaimSubjectMatter, checkSoftwareDisclosure, looksLikeComputerProgram } from './spec-software.ts'
 import { checkSpecStyle } from './spec-style.ts'
 import { checkStructure, requiredSections } from './spec-structure.ts'
+import { isFormalBlockingViolation } from './spec-blocking.ts'
 import {
   CHEM_CHARACTERIZATION_TERMS,
   checkChemicalCharacterization,
@@ -126,19 +127,37 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
     ...checkClaimViolations(input, text),
   ]
   const scored = computeSpecScore(violations)
+  const marked = violations.map(violation => ({
+    ...violation,
+    blocking: isFormalBlockingViolation(violation),
+  }))
+  const notAssessed = notAssessedItems(input, structure.hasDrawings)
+  const draftTexts = {
+    text: input.text ?? '',
+    claims: input.claims ?? '',
+    abstract: input.abstract ?? '',
+    title: input.title ?? '',
+  }
+  const draftDigest = draftTextsDigest(draftTexts)
   return {
     passed: scored.passed,
     score: scored.score,
-    violations,
-    not_assessed: notAssessedItems(input, structure.hasDrawings),
-    evaluated: evaluatedTexts({
-      text: input.text,
-      title: input.title,
-      abstract: input.abstract,
-      claims: input.claims,
-      enablement_report: input.enablement_report,
-      claim_breadth_report: input.claim_breadth_report,
-    }),
+    violations: marked,
+    formalBlockingPassed: !marked.some(violation => violation.blocking)
+      && !notAssessed.some(item => item.blocking === true),
+    draftDigest,
+    not_assessed: notAssessed,
+    evaluated: [
+      ...evaluatedTexts({
+        text: input.text,
+        title: input.title,
+        abstract: input.abstract,
+        claims: input.claims,
+        enablement_report: input.enablement_report,
+        claim_breadth_report: input.claim_breadth_report,
+      }),
+      { field: 'draft', chars: draftTextsChars(draftTexts), digest: draftDigest },
+    ],
   }
 }
 
@@ -150,9 +169,13 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
  * @returns the not-assessed items.
  */
 function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolean): SpecNotAssessed[] {
-  // A26.3 与 A26.4 概括范围分别由 enablement-report、claim-breadth 原子判定，
-  // 确定性规则不再把它们列为未评估。
   const items: SpecNotAssessed[] = []
+  if (input.enablement_report === undefined || input.enablement_report.trim() === '') {
+    items.push({ id: 'enablement', label: '充分公开（A26.3）', reason: '未提供充分公开的实体判断结论，能否实现需要所属领域技术人员作技术判断' })
+  }
+  if (input.claim_breadth_report === undefined || input.claim_breadth_report.trim() === '') {
+    items.push({ id: 'claim-support-breadth', label: '权利要求概括范围（A26.4）', reason: '未提供权利要求概括范围的实体判断结论，概括是否超出实施例支持需要实体判断' })
+  }
   if (input.title !== undefined && input.title.trim().length > 0) {
     items.push({ id: 'title-name-place', label: '发明名称中的人名、地名', reason: '名称是否属于非技术词语需要语义判断' })
   }
@@ -177,7 +200,20 @@ function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolea
       { id: 'photo-suitability', label: '照片是否属于特殊情况', reason: '照片适用性需要审查判断' },
     )
     if (input.figure_analysis === undefined || input.figure_analysis.length === 0) {
-      items.push({ id: 'figure-analysis', label: '图面标号一致性', reason: '未提供附图分析结果，图面标号未核' })
+      items.push({
+        id: 'figure-analysis',
+        label: '图面标号一致性',
+        reason: '未提供附图分析结果，图面标号未核',
+        blocking: true,
+      })
+    }
+    if (input.numeral_table === undefined) {
+      items.push({
+        id: 'numeral-table',
+        label: '附图标记表',
+        reason: '未提供当前作用域的附图标记表，图面标号登记未核',
+        blocking: true,
+      })
     }
     if (input.abstract_figure_number === undefined) {
       items.push({ id: 'abstract-drawing-designation', label: '摘要附图指定', reason: '未提供请求书中的摘要附图号' })
@@ -246,7 +282,7 @@ function drawingViolations(input: ValidateSpecificationInput, text: string): Spe
  */
 function embodimentViolations(text: string): SpecViolation[] {
   const violations: SpecViolation[] = []
-  const embodimentCount = (text.match(/(?:本|该)?实施例(?:\s*[一二三四五六七八九十\d]+)?/g) ?? []).length
+  const embodimentCount = (text.match(/(?<!具体)(?:本|该)?(?:实施例|实施方式)(?:\s*[一二三四五六七八九十百\d]+)?/g) ?? []).length
   if (text.trim().length > 0 && embodimentCount === 0) {
     violations.push({
       rule: 'embodiments',
@@ -389,17 +425,22 @@ export function renderSpecification(value: ValidateSpecificationOutput, heading 
     : ['未评估项（确定性规则不能判断，需人工或实体审查）：', ...value.not_assessed.map(item => `- ${item.id}：${item.label}——${item.reason}`)].join('\n')
   // `passed` 只表示已运行的确定性规则未发现 error，不表示符合专利法。
   const head = `${heading}：${value.passed ? '通过（确定性规则未发现 error）' : '未通过'}（得分 ${value.score}）`
+  const blockingCount = value.violations.filter(v => v.blocking === true).length
+    + value.not_assessed.filter(item => item.blocking === true).length
+  const blocking = `正式提交阻断：${value.formalBlockingPassed ? '通过' : `未通过（${blockingCount} 项阻断）`}`
   if (value.violations.length === 0) {
-    return `${head}\n共 0 项违规（error 0、warning 0）\n\n${open}${trailer}`
+    return `${head}\n${blocking}\n共 0 项违规（error 0、warning 0）\n\n${open}${trailer}`
   }
   const rows = value.violations.map((v) => {
     const where = v.section === undefined ? '' : `（${v.section}）`
     const at = v.line !== undefined && v.matchedSentence !== undefined ? `（第 ${v.line} 行「${v.matchedSentence}」）` : ''
-    const line = `- [${v.severity}]${where} ${v.message}${at}`
+    const blockingMark = v.blocking === true ? '[阻断]' : ''
+    const line = `- [${v.severity}]${blockingMark}${where} ${v.message}${at}`
     return v.suggestion === undefined ? line : `${line}\n  → ${v.suggestion}`
   })
   return [
     head,
+    blocking,
     '',
     `共 ${value.violations.length} 项违规（error ${errors.length}、warning ${warnings.length}）：`,
     '',
@@ -415,7 +456,7 @@ const DESCRIPTION = [
   '- 标题集合：说明书只允许规定章节标题（正文内的「要解决的技术问题／技术方案／有益效果／实施例一」等一律不是标题）',
   '- 发明内容三要素：必须写明要解决的技术问题、技术方案与有益效果，缺一报 error',
   '- 附图引用形式：说明书记载标记不加括号（指南第二部分第二章 §2.2.6）、图号写作图1、图号连续且不重复、附图说明有图名、正文引用可解析、段落编号提示',
-  '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词、摘要附图号、摘要不得引用权利要求或使用宣传语',
+  '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要五要素（名称、所属技术领域、技术问题、方案要点、主要用途；首期 warning，显式 technical_field/main_use 优先，缺少来源时提示不推断）、摘要附图号、摘要不得引用权利要求或使用宣传语',
   '- 禁止性条款：说明书不得引用权利要求编号，不得使用商业宣传用语或残留内部流程标记（细则第二十条第三款）',
   '- 模糊表述（按上下文匹配「约 10%」「10% 左右」，不误伤「约束」「左右两侧」）、附图说明与图引用一致性、实施例存在性',
   '- 权利要求-说明书特征覆盖（A26.4）、数值范围端点与中间值实施例',
@@ -426,16 +467,69 @@ const DESCRIPTION = [
   '- 化学领域（tech_domain=chemical 时）：产物表征数据缺失、参数缺单位、实施例编号断裂或重复、马库什「任选取代」未限定取代基、组合物百分含量无法配平（下限合计超过 100%，或封闭式组合物上限合计不足 100%）、药物权项缺适应症、中药缺基源、生物材料缺保藏信息、协同效果缺对比例；权利要求主题写成疾病的治疗/诊断方法报 error，第二医药用途未采用制备药物的用途形式报 warning',
   '- 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）、实用新型附图内容（均为 warning，启发式）',
   '',
-  '用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。',
+  '用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。',
   '',
   'patent_type 未传时按发明检查并给出 warning；has_drawings 未传时从图号与附图分析推断。',
   '',
   'passed 只表示已运行的确定性规则未发现 error，不表示符合专利法；not_assessed 列出确定性规则不能判断的事项，需人工或实体审查。',
   '',
+  'formalBlockingPassed 按逐规则 blocking 元数据与阻断的 not_assessed 项判定正式提交预检，不直接等同 passed：部分阻断规则在 warning 级生效，非阻断的实质撰写 error 不影响该摘要。有附图时缺少 figure_analysis 或 numeral_table 会以阻断的 not_assessed 项使 formalBlockingPassed 为 false。violations 与 not_assessed 的每项都带 blocking；draftDigest 是 text / claims / abstract / title 规范投影的整体摘要，并同步写入 evaluated 的 draft 条目。',
+  '',
   '注意：SMILES 合法性抽检依赖 RDKit（本环境未内置），自动跳过并列入 not_assessed，不影响其余规则。',
   '',
   '结果末尾的「评估输入」给出本次实际读到的各文本字段的字数与指纹：转述结果时请一并保留，便于与另一次运行对照是否读的是同一份文本。',
 ].join('\n')
+
+const VALIDATE_SPEC_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    passed: { type: 'boolean', required: true },
+    score: { type: 'number', required: true },
+    formalBlockingPassed: { type: 'boolean', required: true, description: '规则级正式提交阻断预检是否通过' },
+    draftDigest: { type: 'string', required: true, description: '规范草案文本投影的摘要' },
+    violations: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          rule: { type: 'string', required: true },
+          family: {
+            type: 'string',
+            required: true,
+            enum: ['structure', 'title', 'abstract', 'description', 'prohibitions', 'figures', 'claims'],
+          },
+          severity: { type: 'string', required: true, enum: ['error', 'warning'] },
+          blocking: { type: 'boolean', description: '该规则违规是否阻断正式提交' },
+          section: { type: 'string' },
+          message: { type: 'string', required: true },
+          suggestion: { type: 'string' },
+          line: { type: 'number' },
+          matchedSentence: { type: 'string' },
+        },
+      },
+    },
+    not_assessed: {
+      type: 'array',
+      required: true,
+      description: '确定性规则不能判断、需要人工或实体审查的事项',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', required: true, description: '稳定标识，与工作流状态及 legal-gaps 共用' },
+          label: { type: 'string', required: true, description: '未评估项名称' },
+          reason: { type: 'string', required: true, description: '确定性规则不能判断的原因' },
+          blocking: { type: 'boolean', description: '必需数据缺失是否阻断正式提交' },
+        },
+      },
+    },
+    evaluated: { type: 'array', required: true, items: EVALUATED_TEXT_SCHEMA },
+  },
+} as const
+
 /**
  * Build the `validate_specification` tool.
  * @param deps - optional injected `isRdkitAvailable` probe (defaults to false).
@@ -449,7 +543,9 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
     parameters: {
       text: { type: 'string', required: true, description: '说明书全文（markdown，含章节标题）' },
       title: { type: 'string', description: '发明名称（可选，单独校验长度）' },
-      abstract: { type: 'string', description: '摘要（可选，校验长度/关键词/附图标记括号/宣传语）' },
+      abstract: { type: 'string', description: '摘要（可选，校验长度/关键词行/五要素/附图标记括号/宣传语）' },
+      technical_field: { type: 'string', description: '摘要五要素核对用的所属技术领域（可选，显式来源；不从 tech_domain 推断）' },
+      main_use: { type: 'string', description: '摘要五要素核对用的主要用途（可选，显式来源；不从效果句推断）' },
       claims: { type: 'string', description: '权利要求书全文（可选，用于特征覆盖比对）' },
       tech_domain: {
         type: 'string',
@@ -523,51 +619,7 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
       },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          passed: { type: 'boolean', required: true },
-          score: { type: 'number', required: true },
-          violations: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                rule: { type: 'string', required: true },
-                family: {
-                  type: 'string',
-                  required: true,
-                  enum: ['structure', 'title', 'abstract', 'description', 'prohibitions', 'figures', 'claims'],
-                },
-                severity: { type: 'string', required: true, enum: ['error', 'warning'] },
-                section: { type: 'string' },
-                message: { type: 'string', required: true },
-                suggestion: { type: 'string' },
-                line: { type: 'number' },
-                matchedSentence: { type: 'string' },
-              },
-            },
-          },
-          not_assessed: {
-            type: 'array',
-            required: true,
-            description: '确定性规则不能判断、需要人工或实体审查的事项',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                id: { type: 'string', required: true, description: '稳定标识，与工作流状态及 legal-gaps 共用' },
-                label: { type: 'string', required: true, description: '未评估项名称' },
-                reason: { type: 'string', required: true, description: '确定性规则不能判断的原因' },
-              },
-            },
-          },
-          evaluated: { type: 'array', required: true, items: EVALUATED_TEXT_SCHEMA },
-        },
-      },
+      schema: VALIDATE_SPEC_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: renderSpecification(value) }],
     },
     execute: (args) => {
@@ -579,10 +631,15 @@ export function createValidateSpecificationTool(deps?: ValidateSpecificationDeps
       /* v8 ignore start -- checkSmilesValidity always returns [] in dsh (RDKit unbundled). */
       const smileChecks = checkSmilesValidity(input.text, isRdkitAvailable)
       if (smileChecks.length > 0) {
-        output.violations.push(...smileChecks)
+        output.violations.push(...smileChecks.map(violation => ({
+          ...violation,
+          blocking: isFormalBlockingViolation(violation),
+        })))
         const scored = computeSpecScore(output.violations)
         output.passed = scored.passed
         output.score = scored.score
+        output.formalBlockingPassed = !output.violations.some(violation => violation.blocking)
+          && !output.not_assessed.some(item => item.blocking === true)
       }
       /* v8 ignore stop */
       return Promise.resolve(output)

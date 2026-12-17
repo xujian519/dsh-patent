@@ -11,12 +11,17 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import {
   aggregateFigureStatus,
+  figureAcceptanceEvidenceGrade,
   FigureCapabilityError,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalExpectation,
   FigureAcceptanceFile,
   FigureCapabilityProviders,
+  FigureCheckReport,
+  FigureCheckStatus,
+  FigureChecks,
+  FigureEvidenceGrade,
   FigureVerificationIssue,
   FigureVerificationResult,
   VersionedDrawingArtifact,
@@ -44,6 +49,8 @@ export type FigureEvidenceBinding = {
   readonly sourceSha256: string
   /** 源图类别。 */
   readonly sourceKind: 'svg' | 'raster'
+  /** 验收记录给出的图证据等级；无法确定时缺省。 */
+  readonly evidenceGrade?: FigureEvidenceGrade
 }
 
 /** 附图证据解析的返回值；门禁关闭或未给引用时都为空。 */
@@ -83,8 +90,9 @@ export type FigureEvidenceRequest = {
 /**
  * 按验收引用重算单图证据，并按门禁档位拒绝或记提示。
  *
- * `error` 门禁要求正式 PDIR artifact、五项检查重算一致、`consistent=true`、
- * 无阻断或未评估事项、人工复核已批准且审批 receipt 验证成功、源图字节匹配；
+ * `pdir` 等级的 `error` 门禁要求正式 PDIR artifact、五项检查重算一致、`consistent=true`、
+ * 无阻断或未评估事项、人工复核已批准且审批 receipt 验证成功、源图字节匹配；`basic`
+ * 等级要求 `renderCheck`、`deliveryReview` 通过且检查一致，并同样校验审批与源图绑定。
  * `warning` 不拒绝，把全部问题（含未评估项）记入提示。
  * @param request - 案卷目录、验收引用、图号、草案附图、门禁档位、能力提供方与取消信号。
  * @returns 证据摘要、门禁提示与源图绑定。
@@ -103,7 +111,9 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   } catch (error) {
     return evidenceFailure(gate, '验收记录不可读', error)
   }
-  if (gate === 'error') requireFormalPdirArtifact(read.artifact)
+  const declaredGrade = figureAcceptanceEvidenceGrade(read.record)
+  const evidenceRoute = declaredGrade ?? 'pdir'
+  if (gate === 'error' && evidenceRoute === 'pdir') requireFormalPdirArtifact(read.artifact)
   let verified: FigureVerificationResult
   try {
     verified = await providers.verification.verify({
@@ -143,17 +153,21 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   }
   const bound = await bindSourceFigure(request.sourcePaths[read.artifact.figureNumber - 1], read.artifact)
   if (bound.issue !== undefined) issues.push(bound.issue)
-  const aggregate = aggregateFigureStatus(
-    CHECK_NAMES.map(name => ({ check: name, status: verified.checks[name].status })),
-    CHECK_NAMES.flatMap(name => verified.checks[name].findings),
-  )
+  const aggregate = aggregateEvidenceChecks(verified.checks, evidenceRoute)
   if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
     issues.push({ code: 'not-assessed', check: 'aggregate', message: '存在未评估的检查，不能作为正式交付依据' })
   }
+  if (evidenceRoute === 'basic' && aggregate === 'failed'
+    && !issues.some(issue => issue.code === 'check-failed')) {
+    issues.push({ code: 'check-failed', check: 'aggregate', message: '基础图证据检查未通过，不能作为交付依据' })
+  }
+  const evidenceGrade = declaredGrade
+    ?? (aggregate === 'passed' && verified.consistent && verified.issues.length === 0 ? 'pdir' : undefined)
   const summary: FigureEvidenceSummary = {
     acceptanceRef,
     figureNumber: read.artifact.figureNumber,
     artifactRef: read.artifactRef,
+    ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
     consistent: verified.consistent,
     status: aggregate,
     manualReview,
@@ -170,21 +184,20 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       'figure_evidence_rejected',
     )
   }
+  const warnings = issues.map(issue => `附图证据：${issue.check}：${issue.message}`)
+  if (bound.binding === undefined) return { summary, warnings, acceptance: read.acceptance }
   return {
     summary,
-    warnings: issues.map(issue => `附图证据：${issue.check}：${issue.message}`),
+    warnings,
     acceptance: read.acceptance,
-    ...(bound.binding === undefined
-      ? {}
-      : {
-        binding: {
-          acceptanceRef,
-          artifactRef: read.artifactRef,
-          artifact: read.artifact,
-          recordDigest: read.record.recordDigest,
-          ...bound.binding,
-        },
-      }),
+    binding: {
+      acceptanceRef,
+      artifactRef: read.artifactRef,
+      artifact: read.artifact,
+      recordDigest: read.record.recordDigest,
+      ...bound.binding,
+      ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
+    },
   }
 }
 
@@ -247,34 +260,38 @@ export async function resolveFigureEvidence(
     warnings.push(...outcome.warnings)
     if (acceptance === undefined && outcome.acceptance !== undefined) acceptance = outcome.acceptance
   }
-  const caseVerifier = providers.caseChecks
-  if (caseVerifier === undefined) {
-    const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
-    if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
-    warnings.push(message)
-  } else if (acceptance !== undefined) {
-    signal.throwIfAborted()
-    let caseResult
-    try {
-      caseResult = await caseVerifier.verify({
-        caseDir,
-        acceptanceRef,
-        acceptance,
-        claims: input.content.claims,
-      })
-    } catch (error) {
-      return evidenceFailure(gate, '附图案级检查重算失败', error)
-    }
-    for (const issue of caseResult.issues) {
-      warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
-    }
-    if (gate === 'error' && caseResult.issues.length > 0) {
-      throw new PatentFilingError(
-        `附图案级检查未通过复核（${acceptanceRef}）：${caseResult.issues
-          .map(issue => `${issue.check}: ${issue.message}`)
-          .join('；')}`,
-        'figure_evidence_rejected',
-      )
+  // basic 降级门只保证 renderCheck+deliveryReview；legacy v1 无结构化图面标号，无法评估案级检查。
+  const basicEvidence = summaries.some(summary => summary.evidenceGrade === 'basic')
+  if (!basicEvidence) {
+    const caseVerifier = providers.caseChecks
+    if (caseVerifier === undefined) {
+      const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
+      if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
+      warnings.push(message)
+    } else if (acceptance !== undefined) {
+      signal.throwIfAborted()
+      let caseResult
+      try {
+        caseResult = await caseVerifier.verify({
+          caseDir,
+          acceptanceRef,
+          acceptance,
+          claims: input.content.claims,
+        })
+      } catch (error) {
+        return evidenceFailure(gate, '附图案级检查重算失败', error)
+      }
+      for (const issue of caseResult.issues) {
+        warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
+      }
+      if (gate === 'error' && caseResult.issues.length > 0) {
+        throw new PatentFilingError(
+          `附图案级检查未通过复核（${acceptanceRef}）：${caseResult.issues
+            .map(issue => `${issue.check}: ${issue.message}`)
+            .join('；')}`,
+          'figure_evidence_rejected',
+        )
+      }
     }
   }
   return {
@@ -295,6 +312,35 @@ export const CHECK_NAMES = [
   'reproducibilityCheck',
   'evidenceCheck',
 ] as const
+
+/** basic 等级要求通过的检查名。 */
+export const BASIC_CHECK_NAMES = ['renderCheck', 'deliveryReview'] as const
+
+/**
+ * 按图证据等级聚合检查状态。
+ *
+ * pdir 聚合五项检查；basic 只要求 renderCheck 与 deliveryReview 通过，其余三项允许
+ * 未评估。缺 deliveryReview 按未评估处理，不能冒充通过。
+ * @param checks - 重算后的检查集合。
+ * @param grade - 图证据等级。
+ * @returns 聚合后的四态。
+ */
+export function aggregateEvidenceChecks(checks: FigureChecks, grade: FigureEvidenceGrade): FigureCheckStatus {
+  if (grade === 'basic') {
+    const reports: (FigureCheckReport | undefined)[] = BASIC_CHECK_NAMES.map(name => checks[name])
+    return aggregateFigureStatus(
+      BASIC_CHECK_NAMES.map((name, index) => ({
+        check: name,
+        status: reports[index]?.status ?? 'not_assessed',
+      })),
+      reports.flatMap(report => report?.findings ?? []),
+    )
+  }
+  return aggregateFigureStatus(
+    CHECK_NAMES.map(name => ({ check: name, status: checks[name].status })),
+    CHECK_NAMES.flatMap(name => checks[name].findings),
+  )
+}
 
 /**
  * 按 artifact 图号定位源图并核对字节哈希。
@@ -360,23 +406,24 @@ async function bindSourceFigure(
 }
 
 /**
- * 正式成文只接受带可重算输入的 PDIR v2 artifact。
+ * `pdir` 等级只接受带可重算输入的 PDIR v2 artifact。
  *
  * `geometryContent` 或 `supportingEvidence` 至少有一项，重检才有原始证据；两者
- * 都缺的 v2 只能作为影子记录。v1 legacy 制品保留给草稿与迁移通路。
+ * 都缺的 v2 只能作为影子记录。legacy v1 制品只能通过显式 `basic` 等级的受控
+ * 基础证据链成文。
  * @param artifact - 验收记录指向的 artifact。
  * @throws PatentFilingError 制品是 v1，或 v2 没有可重读证据。
  */
 function requireFormalPdirArtifact(artifact: VersionedDrawingArtifact): void {
   if (artifact.version !== 2) {
     throw new PatentFilingError(
-      '正式成文只接受 PDIR v2 artifact；收到 legacy v1。legacy 通路仅限草稿与迁移，不能用于正式交付。',
+      'pdir 等级只接受 PDIR v2 artifact；收到 legacy v1。legacy 制品只能通过 basic 等级验收与成文。',
       'figure_evidence_rejected',
     )
   }
   if (artifact.geometryContent === undefined && artifact.supportingEvidence.length === 0) {
     throw new PatentFilingError(
-      'PDIR v2 artifact 没有 geometryContent 或 supportingEvidence，无法重算正式交付证据。',
+      'pdir 等级要求 PDIR v2 artifact 带有 geometryContent 或 supportingEvidence，无法重算正式交付证据。',
       'figure_evidence_rejected',
     )
   }

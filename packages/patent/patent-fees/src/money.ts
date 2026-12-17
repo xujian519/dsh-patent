@@ -9,6 +9,26 @@
  * @module @deepseek-ai/dsh-patent-fees/money
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
+
+/** Thrown when fee arithmetic would leave the safe-integer range. */
+export class FeeArithmeticError extends HarnessError {
+  /**
+   * @param message - which operation overflowed.
+   */
+  constructor(message: string) {
+    super(message, 'FEE_AMOUNT_OUT_OF_RANGE')
+  }
+}
+
+/** Ensure a computed amount stays an exact safe integer. */
+function assertSafe(value: number, operation: string): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new FeeArithmeticError(`fee amount overflows safe integer range during ${operation}`)
+  }
+  return value
+}
+
 /** Decimal yuan: digits with at most two decimal places, no sign, no exponent. */
 const YUAN = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?$/
 
@@ -30,6 +50,7 @@ export function parseYuan(value: string): number | null {
  * @returns the amount in yuan, e.g. `94.50`.
  */
 export function formatFen(fen: number): string {
+  assertSafe(fen, 'formatFen')
   const sign = fen < 0 ? '-' : ''
   const absolute = Math.abs(fen)
   return `${sign}${String(Math.floor(absolute / 100))}.${String(absolute % 100).padStart(2, '0')}`
@@ -42,7 +63,21 @@ export function formatFen(fen: number): string {
  * @returns the rounded result in 分.
  */
 export function applyPercent(fen: number, percent: number): number {
-  return Math.round((fen * percent) / 100)
+  assertSafe(fen, 'applyPercent base')
+  assertSafe(percent, 'applyPercent percent')
+  return assertSafe(Math.round(assertSafe(fen * percent, 'applyPercent multiply') / 100), 'applyPercent result')
+}
+
+/**
+ * Multiply an integer amount by a unit count with a safe-integer check.
+ * @param fen - the integer amount in 分.
+ * @param quantity - the unit count.
+ * @returns the exact product in 分.
+ */
+export function checkedMultiply(fen: number, quantity: number): number {
+  assertSafe(fen, 'multiply amount')
+  assertSafe(quantity, 'multiply quantity')
+  return assertSafe(fen * quantity, 'multiply')
 }
 
 /**
@@ -51,5 +86,10 @@ export function applyPercent(fen: number, percent: number): number {
  * @returns the sum in 分.
  */
 export function sumFen(values: readonly number[]): number {
-  return values.reduce((total, value) => total + value, 0)
+  let total = 0
+  for (const value of values) {
+    assertSafe(value, 'sum term')
+    total = assertSafe(total + value, 'sum')
+  }
+  return total
 }

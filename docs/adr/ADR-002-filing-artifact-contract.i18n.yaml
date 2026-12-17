@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/adr/ADR-002-filing-artifact-contract.md
 /adr-002-filing-artifact-contract:
-  en: a164e3324fcb6407
-  zh: 9e0456ea1497d44f
+  en: b46c33f37208e2ee
+  zh: 2e7cdef64e8cfd9a
 /adr-002-filing-artifact-contract/summary:
   en: 37c724b5cda9367a
   zh: 029df7e06b913a72
@@ -15,11 +15,11 @@
   en: a27c60cdc52072e4
   zh: 552e1fdedc48ccdf
 /adr-002-filing-artifact-contract/consequences:
-  en: cc791d9a49406955
-  zh: 7342ee627a0c5b5f
+  en: e57ea80ca6456842
+  zh: 3d194115071129ba
 /adr-002-filing-artifact-contract/out-of-scope:
   en: 01d12a86616e7469
   zh: 7c202e728be8f6b2
 /adr-002-filing-artifact-contract/leftover-risks:
-  en: b18e5d1ffe26b68b
-  zh: 37d450f4c5d4b9e5
+  en: 18a9111f2204fc19
+  zh: 5f7562dc111a01cd

@@ -1004,7 +1004,7 @@ export function renderCheckReport(report: RenderCheckReport): FigureCheckReport 
   const findings: FigureFinding[] = []
   const assessmentIssues: FigureAssessmentIssue[] = []
   for (const finding of report.findings) {
-    if (finding.check === 'not-measured') {
+    if (finding.check === 'not-measured' && finding.advisory !== true) {
       assessmentIssues.push({ code: 'not-measured', check: finding.check, message: finding.message })
       continue
     }

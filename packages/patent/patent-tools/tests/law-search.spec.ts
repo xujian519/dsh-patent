@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -14,6 +14,9 @@ import { createLawSearchTool } from '../src/tool/law-search.ts'
 import type { LawSearchDeps } from '../src/tool/law-search.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -43,18 +46,18 @@ function recorder(overrides: {
   throwLaw?: boolean
   corpus?: CorpusInfo | null
 } = {}) {
-  const calls: { scope: string; query: string; limit: number }[] = []
+  const calls: { scope: string; query: string; limit: number; level?: string }[] = []
   const asOfCalls: (string | undefined)[] = []
   const corpus = overrides.corpus === undefined ? CORPUS : overrides.corpus
   const deps: LawSearchDeps = {
     searchLaw: (query, options) => {
-      calls.push({ scope: 'law', query, limit: options?.limit ?? 0 })
+      calls.push({ scope: 'law', query, limit: options?.limit ?? 0, ...(options?.level === undefined ? {} : { level: options.level }) })
       asOfCalls.push(options?.asOf)
       if (overrides.throwLaw === true) throw new Error('database is locked')
       return overrides.law ?? [LAW_HIT]
     },
     searchGuideline: (query, options) => {
-      calls.push({ scope: 'guideline', query, limit: options?.limit ?? 0 })
+      calls.push({ scope: 'guideline', query, limit: options?.limit ?? 0, ...(options?.level === undefined ? {} : { level: options.level }) })
       asOfCalls.push(options?.asOf)
       return overrides.guideline ?? [GUIDELINE_HIT]
     },
@@ -65,7 +68,7 @@ function recorder(overrides: {
 }
 
 async function ctxWith(deps: LawSearchDeps): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -111,6 +114,7 @@ describe('law_search', () => {
     })
     const result = await call(ctx, { query: '说明书' }, 'law-corpus-fail')
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
     expect(text(result)).toContain('database is locked')
   })
 
@@ -157,6 +161,7 @@ describe('law_search', () => {
     await call(ctx, { query: '说明书', limit: 2.9 }, 'law-frac')
     expect(rec.calls[1]?.limit).toBe(2)
     const result = await call(ctx, { query: '说明书', limit: 0, include_content: false }, 'law-min')
+    expect(rec.calls[2]?.limit).toBe(1)
     expect(text(result)).not.toContain('第二十六条')
   })
 
@@ -164,21 +169,23 @@ describe('law_search', () => {
     const bare = await ctxWith({})
     const missing = await call(bare, { query: '说明书' }, 'law-bare')
     expect(missing.isError).toBe(true)
+    expect(missing.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
     expect(text(missing)).toContain('本地规范库不可用')
 
     const absent = await ctxWith(recorder({ dbPath: '/nonexistent/knowledge.db' }).deps)
     const notFound = await call(absent, { query: '说明书', scope: 'guideline' }, 'law-absent')
     expect(notFound.isError).toBe(true)
+    expect(notFound.error?.info).toMatchObject({ name: 'PatentToolError', code: 'setup_required' })
     expect(text(notFound)).toContain('本地规范库不可用')
   })
 
-  it('检索抛错时按 setup_required 报出，原始原因随结构化错误带出', async () => {
+  it('检索抛错时按 tool_execution_failed 报出，原始原因随结构化错误带出', async () => {
     const tool = createLawSearchTool(recorder({ throwLaw: true }).deps)
     const failure = await tool.execute({ query: '说明书' }, { signal } as never).then(
       () => undefined,
       (error: unknown) => error as { code?: string; details?: Record<string, unknown> },
     )
-    expect(failure?.code).toBe('setup_required')
+    expect(failure?.code).toBe('tool_execution_failed')
     expect(failure?.details?.['cause']).toBe('database is locked')
   })
 
@@ -207,14 +214,27 @@ describe('law_search', () => {
     const result = await call(ctx, { query: '说明书', level: '行政法规' }, 'law-level')
     expect(result.isError).toBe(false)
     const value = result.value as {
+      total: number
       searchStrategy: { level?: string; results?: unknown[] }
       results: { sourcePath?: string; charCount: number }[]
     }
     expect(value.searchStrategy.level).toBe('行政法规')
+    expect(value.total).toBe(1)
     expect(value.results[0]).toEqual(expect.objectContaining({ charCount: 0 }))
     expect(value.results[0]?.sourcePath).toBeUndefined()
     const body = text(result)
     expect(body).not.toContain('sourcePath**')
+  })
+
+  it('guideline scope ignores the statute level filter', async () => {
+    const rec = recorder()
+    const ctx = await ctxWith(rec.deps)
+    const result = await call(ctx, { query: '审查意见通知书', scope: 'guideline', level: '法律' }, 'law-guideline-level')
+    expect(result.isError).toBe(false)
+    expect(rec.calls).toEqual([{ scope: 'guideline', query: '审查意见通知书', limit: 5 }])
+    const value = result.value as { total: number; searchStrategy: { level?: string } }
+    expect(value.total).toBe(1)
+    expect(value.searchStrategy.level).toBeUndefined()
   })
 
   it('注入已存在的库路径时在结果与渲染中回显', async () => {
@@ -240,7 +260,7 @@ describe('law_search', () => {
       () => undefined,
       (error: unknown) => error as { code?: string; details?: Record<string, unknown> },
     )
-    expect(failure?.code).toBe('setup_required')
+    expect(failure?.code).toBe('tool_execution_failed')
     expect(failure?.details?.['cause']).toBe('engine offline')
   })
 })

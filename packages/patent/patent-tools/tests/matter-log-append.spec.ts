@@ -9,7 +9,7 @@
  * archival record at all. The delivery gate covers the second; these cases
  * cover the first, plus the fixtures that prove each detector fires.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,6 +32,9 @@ import {
 } from '../src/tool/matter-log-append.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -40,7 +43,7 @@ let calls = 0
 
 /** Run one tool call against a registry holding only this tool. */
 async function run(caseDir: string, args: Record<string, unknown>, resolveCwd?: () => Promise<string>) {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)

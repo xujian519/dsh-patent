@@ -87,6 +87,7 @@ async function readPdfBody(
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
+    /* v8 ignore next -- networkFetch's body wrapper absorbs source cancel errors, so this handler never runs */
     void reader.cancel().catch(() => {
       // 流已结束或已出错时取消会失败，不影响结果。
     })

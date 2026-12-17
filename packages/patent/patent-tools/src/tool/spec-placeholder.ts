@@ -10,7 +10,9 @@ import type { SpecViolation } from './spec-types.ts'
 export { sectionBodies }
 
 /** Markers the drafting templates leave in place of written content. */
-const PLACEHOLDER_MARKERS = ['【撰写指引】', '待补充', 'TODO', 'TBD'] as const
+const PLACEHOLDER_MARKERS = [
+  '【撰写指引】', '待补充', '待完善', '待填写', '待撰写', '此处填写', '此处补充', 'TODO', 'TBD', 'FIXME', 'XXX',
+] as const
 
 /**
  * Report every distinct template guide marker with its location.

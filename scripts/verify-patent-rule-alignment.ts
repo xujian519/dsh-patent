@@ -3,7 +3,7 @@
  *
  * 对照 `assets/authority/rule-procedure-alignment.yaml`：每个规则族的条文能被索引支撑，
  * 规则或源码锚点引用该条，用例文件写了对应测试；每项程序计算的引文是该款或该项正文的子串，
- * 代码锚点与用例都在；十三套模板与八个工作流 manifest 的清单与随包集合一致，格式断言绑在清单上。
+ * 代码锚点与用例都在；十三套模板与内置工作流 manifest 的清单与随包集合一致，格式断言绑在清单上。
  *
  * 用法：`pnpm exec tsx scripts/verify-patent-rule-alignment.ts`
  */

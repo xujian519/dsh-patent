@@ -417,6 +417,7 @@ function buildSummary(
   relationBindingCount: number,
   relationStatus: FigureCheckStatus,
 ): string {
+  if (total === 0) return '未提供任何权利要求技术特征，无法核对图面覆盖。'
   const parts = [`共 ${String(total)} 条权利要求技术特征。`]
   const empty = findings.filter(finding => finding.check === 'feature-empty').length
   const unbound = findings.filter(finding => finding.check === 'feature-unbound').length

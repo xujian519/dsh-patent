@@ -687,6 +687,17 @@ describe('legal-gaps 原子', () => {
     )
   })
 
+  it('披露清单：revisionTarget=false 的未评估项不进反哺清单，默认项仍进入', async () => {
+    const out = await new LegalGapsHandler().execute({ state: { profile: 'disclosure' } })
+    const targets = (out['revision_targets'] as Array<{ checkId: string }>).map(target => target.checkId)
+    const signals = (out['_revision_signals'] as Array<{ gapId: string }>).map(signal => signal.gapId)
+    // 默认项 search-coverage 未评估时进入反哺；标了 revisionTarget:false 的 figure-consistency 不进入。
+    expect(targets).toContain('search-coverage')
+    expect(targets).not.toContain('figure-consistency')
+    expect(signals).toContain('search-coverage')
+    expect(signals).not.toContain('figure-consistency')
+  })
+
   it('披露清单：覆盖度门槛未配置时记不适用，不产生补检信号', async () => {
     const out = await new LegalGapsHandler().execute({
       state: { profile: 'disclosure', search_coverage_assessed: false },
@@ -1020,4 +1031,36 @@ describe('legal-gaps 原子', () => {
     expect(out['revision_targets']).toEqual([])
     expect(out['_revision_signals']).toBeUndefined()
   })
+  it('filing profile 只汇总本次审核实际覆盖的撰写质量义务，缺输入记未评估', async () => {
+    const checks = LEGAL_GAP_CHECKS['filing']
+    expect(checks.map(check => check.id)).toEqual([
+      'spec-form', 'claim-support', 'figure-consistency', 'enablement', 'claim-support-breadth', 'draft-review',
+    ])
+    const empty = await new LegalGapsHandler().execute({ state: { profile: 'filing' } })
+    expect(empty['legal_gaps_passed']).toBe(false)
+    expect(empty['legal_gaps_unassessed']).toEqual(expect.arrayContaining(['spec-form', 'claim-support']))
+    expect(String(empty['legal_gaps_report'])).toContain('申请文件提交前审核')
+    expect(String(empty['legal_gaps_report'])).not.toContain('新颖性')
+    const passed = await new LegalGapsHandler().execute({
+      state: {
+        profile: 'filing',
+        spec_form_check_report: '形式检查通过',
+        spec_form_check_passed: true,
+        spec_claims_check_report: '权项检查通过',
+        spec_claims_check_passed: true,
+        figure_consistency_report: '不适用',
+        figure_consistency_status: 'not_applicable',
+        figure_consistency_scope: 'not_applicable',
+        enablement_report: '充分公开通过',
+        enablement_passed: true,
+        claim_breadth_report: '概括范围通过',
+        claim_breadth_passed: true,
+        draft_review_report: '换位审查通过',
+        draft_review_passed: true,
+      },
+    })
+    expect(passed['legal_gaps_passed']).toBe(true)
+    expect(passed['legal_gaps_unassessed']).toEqual([])
+  })
+
 })

@@ -100,13 +100,13 @@ describe('checkClaimFigureCoverage', () => {
     expect(report.referenceStatus).toBe('passed')
   })
 
-  it('绑定为空时报告覆盖通过且特征数为零', () => {
+  it('绑定为空时不报告覆盖通过', () => {
     const report = checkClaimFigureCoverage([], figures)
 
     expect(report.referenceStatus).toBe('not_assessed')
     expect(report.boundFeatureCount).toBe(0)
     expect(report.unboundFeatureCount).toBe(0)
-    expect(report.summary).toBe('共 0 条权利要求技术特征。权项要素图面覆盖检查通过。')
+    expect(report.summary).toBe('未提供任何权利要求技术特征，无法核对图面覆盖。')
   })
 
   it('多条发现时摘要逐类计数', () => {

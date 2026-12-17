@@ -157,8 +157,10 @@ export function appendWorkflowRunEvents(
  *
  * The built-in `draft-quality-ledger` folds the five gate verdicts into a matrix
  * with a 0–100 scalar and a four-level readiness (`checks-clear`,
- * `revision-required`, `blocking-follow-up`, `undetermined`); the readiness line
- * is the summary's second line and mirrors the `legal-gaps` block/warn
+ * `revision-required`, `blocking-follow-up`, `undetermined`); with
+ * `profile: filing` it folds the seven filing-review gates into the same
+ * summary fields, including figure consistency and draft review. The readiness
+ * line is the summary's second line and mirrors the `legal-gaps` block/warn
  * severities, not a legal filing conclusion. A revision-ledger entry clears only
  * when the model marks it resolved; dismissed and unclassified entries keep the
  * revision gate open for human review.

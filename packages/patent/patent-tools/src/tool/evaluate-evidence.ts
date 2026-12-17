@@ -264,6 +264,7 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
         ...(args.notarized !== undefined ? { notarized: args.notarized } : {}),
         ...(args.legalized !== undefined ? { legalized: args.legalized } : {}),
         ...(args.translated !== undefined ? { translated: args.translated } : {}),
+        ...(args.language !== undefined ? { language: args.language } : {}),
         ...(args.witnessDisclosed !== undefined ? { witnessDisclosed: args.witnessDisclosed } : {}),
         ...(args.isWellKnown !== undefined ? { isWellKnown: args.isWellKnown } : {}),
         ...(args.isUncontested !== undefined ? { isUncontested: args.isUncontested } : {}),

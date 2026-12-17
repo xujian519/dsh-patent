@@ -249,7 +249,7 @@ order: 5
     └── _matter-log.md        # 只追加事件日志
 ```
 
-- 法条基线：读 `~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md`（技能内引用，不必复制）。
+- 法条基线：以随包 `@deepseek-ai/dsh-patent-law` 索引与 `law_verify` 判定为准（现行机制见 §12.3 防线 3）；用户级 `~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 只作参考材料，不再作为唯一基线。
 - 检索记录落盘 = 模式自带的"记忆"：`01-检索/YYYY-MM-DD_<主题>.md` 保存检索式、来源、命中、取舍理由；后续作业先查 `99-知识库/` 与 `01-检索/` 再上网。
 
 ---
@@ -393,7 +393,7 @@ HITL 确认点、风险与备选方案。
 
 ## 9. 知识库策略（无引擎版）
 
-- **法条与审查标准**：以 `~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 为唯一基线；预设 `references/` 精选 wiki 卡片（30–80 张）作补充。核验 = 读文件 + 必要时 web 查原文。
+- **法条与审查标准**：以随包 `@deepseek-ai/dsh-patent-law` 的法规索引为现行基线，引用判定由 `law_verify` 完成；用户级 `~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 保留为参考材料。核验 = `law_verify` + 必要时 web 查原文；预设 `references/` 精选 wiki 卡片（30–80 张）作补充。
 - **判例与决定**：不建库。每次检索/分析命中有价值的判例/决定 → 摘要落盘 `99-知识库/`（案号、要点、来源链接）。随作业自然积累，用 `fs-search` / grep 召回。够用后如需全量，再评估（那时才谈引擎）。
 - **项目记忆**：`01-检索/`、`03-分析/`、`99-知识库/` 是模式自己的 RAG（文件即库）。persona 要求"先查本地再上网"，把召回成本从 token 转移到磁盘。
 - **明确不做**：不引入向量库/图库，不写索引服务，不接 Sati 的 `knowledge.db`（决策 1）。局限性见 §11。
@@ -448,9 +448,9 @@ HITL 确认点、风险与备选方案。
 
 **防线 2 · 检索与验证分离（工具层）**：`web_search` 只负责发现，引用前必须 `web_fetch` 打开原文验证（本模式 `fetch: true`，见 §4）；关键事实（公开日、法律状态、申请人）双源交叉（Google Patents + CNIPA 互证）；只信打开过的页面，不信摘要。
 
-**防线 3 · 法条版本钉死（知识层）**：`~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 为唯一引用源；**引用时核一遍、输出前再核一遍**（quality-gate）；基线文件头须标注版本与复核日期，细则 2023 修订 / 审查指南 2023 的更新先反映到基线再使用——防止"过时基线成为合法幻觉源"。
+**防线 3 · 法条版本钉死（知识层）**：以随包 `@deepseek-ai/dsh-patent-law` 的法规索引与 `law_verify` 判定为现行引用源；**引用时核一遍、输出前再核一遍**（quality-gate）；用户级 `~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 只作参考材料。索引与规则资产的文件头须标注版本与复核日期，细则 2023 修订 / 审查指南 2023 的更新先反映到索引再使用——防止"过时基线成为合法幻觉源"。
 
-> **当前状态（2026-09-26）**：上述用户级基线未随包交付，防线 3 的机制改为随包的 `@deepseek-ai/dsh-patent-law`——`law_verify` 按随包法规索引判定每条引用，条文尚未转录的条目报「未核验」（默认 warn，不阻断渲染；阻断由 `law_verify` 的 block 级策略、人设纪律 3 与 `patent-fact-check` 承担），法条文本仍在使用时经 cnlaw / patent_case_search / `web_fetch` 查证；索引的条文转录与工作流门禁改读索引属后续工作，决策与理由见 [随包的专利法条索引与引用判定](../.agents/notes/implemented/architecture/2026-09-26-shipped-patent-law-index.md)。
+> **当前状态（2026-09-26，2026-12 实现为准）**：`law_verify` 按随包法规索引判定每条引用，条文尚未转录的条目报「未核验」（默认 warn，不阻断渲染；阻断由 `law_verify` 的 block 级策略、人设纪律 3 与 `patent-fact-check` 承担），法条文本仍在使用时经 cnlaw / patent_case_search / `web_fetch` 查证；决策与理由见 [随包的专利法条索引与引用判定](../.agents/notes/implemented/architecture/2026-09-26-shipped-patent-law-index.md)。
 
 **防线 4 · 计算交给工具（数字层）**：期限/日期用 `patent_deadlines`、官费/年费/减缴/滞纳金用 `patent_fees` 计算，禁止心算；命中数、页码以工具返回为准，禁止"约 X 条"。随包费用索引只登记"有哪些费种、按什么基准计数"，金额须人工按官方收费标准公告转录；未转录时工具给出费种清单并拒绝给合计——未转录是未知，不是零。
 
@@ -465,7 +465,7 @@ HITL 确认点、风险与备选方案。
 ### 12.4 每次作业的证据链契约（persona 纪律 5 的落地）
 
 任何交付物（分析报告、权利要求书、答复意见）必须包含"证据附录"：
-- 每条法条 → 基线文件路径 + 条号
+- 每条法条 → `law_verify` 判定结果与随包索引条号（或外部核验渠道）
 - 每个对比文件 → 下载文件路径 或 URL + 打开验证日期 + 引用段落
 - 每个检索结论 → 检索式 + 检索日期 + 数据来源 + 覆盖范围
 - 每个数字 → 计算命令或工具输出

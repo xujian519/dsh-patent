@@ -19,6 +19,7 @@ import {
   APPROVAL_GRANTED_KEY,
   ApprovalGateHandler,
   InterruptStageError,
+  StageHandlerRegistry,
   getStateString,
   type PipelineState,
   type StageExecuteInput,
@@ -112,7 +113,7 @@ export class LiveApprovalGateHandler extends ApprovalGateHandler {
     if (service === undefined) {
       throw new InterruptStageError(
         'approval-gate',
-        `工作流 ${this.options.manifestId} 到达审批门（${reviewContext}）：本部署的审批服务在运行中不可用，按拒绝处理；关闭 approveStageGates 或改用后台运行后重跑`,
+        `工作流 ${this.options.manifestId} 到达审批门（${reviewContext}）：本部署的审批服务在运行中不可用，按拒绝处理；关闭 approveStageGates 后重跑，或在审批服务恢复后重新运行`,
         { outcome: 'unavailable' },
       )
     }
@@ -145,4 +146,21 @@ export class LiveApprovalGateHandler extends ApprovalGateHandler {
       { outcome },
     )
   }
+}
+
+/**
+ * Copy a handler registry and replace its `approval-gate` handler with the live
+ * approval handler, preserving every other registered handler.
+ * @param base - registry whose handlers are copied.
+ * @param options - calling agent, call id, manifest id, service lookup, and signal.
+ * @returns a new registry with the live approval gate registered.
+ */
+export function withLiveApprovalGate(
+  base: StageHandlerRegistry,
+  options: LiveApprovalGateOptions,
+): StageHandlerRegistry {
+  const handlers = new StageHandlerRegistry()
+  for (const handler of base.list()) handlers.register(handler)
+  handlers.register(new LiveApprovalGateHandler(options))
+  return handlers
 }

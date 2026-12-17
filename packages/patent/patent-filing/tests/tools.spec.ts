@@ -107,7 +107,17 @@ function filingSpawner() {
     const script = argv[1] ?? ''
     if (script.endsWith('build.py')) {
       const out = argv[argv.indexOf('--out') + 1]
-      if (out !== undefined) writeFileSync(out, 'docx')
+      const contentPath = argv[argv.indexOf('--content') + 1]
+      if (out !== undefined) {
+        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
+        if (contentPath !== undefined) {
+          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+          content.figures.forEach((figure, index) => {
+            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+          })
+        }
+        writeFileSync(out, zipSync(entries))
+      }
       return stdoutHandle(BUILD_REPORT)
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_OK_REPORT)
@@ -146,13 +156,16 @@ describe('build_patent_filing tool', () => {
     })
     expect(tool.name).toBe('build_patent_filing')
     expect(tool.description).toContain('申请文件')
-    const parameters = tool.parameters as { properties?: Record<string, unknown> }
+    expect(tool.description).toContain('filing_figure_font_rejected')
+    expect(tool.description).toContain('可执行修改建议')
+    const parameters = tool.parameters as { properties?: Record<string, { description?: string }> }
     expect(parameters.properties).toBeDefined()
     expect(parameters.properties).toHaveProperty('draft')
     expect(parameters.properties).toHaveProperty('outputName')
     expect(parameters.properties).toHaveProperty('caseId')
     expect(parameters.properties).toHaveProperty('outputDir')
     expect(parameters.properties).toHaveProperty('captionInImage')
+    expect(parameters.properties?.['deliveryProfile']?.description).toContain('摘要附图纸面字号下限')
     expect(typeof tool.output.render).toBe('function')
     expect(typeof tool.execute).toBe('function')
   })
@@ -181,9 +194,37 @@ describe('build_patent_filing tool', () => {
 
       expect(value.numberingTotal).toBe(100)
       expect(value.upstreamNumberingSeen).toBe(100)
-      expect(value.docxPath).toBe(join(work, '案卷_申请文件.docx'))
+      expect(value.docxPath).toBe(join(work, '案卷_申请文件（待确认稿，非提交件）.docx'))
       expect(value.templateFingerprint).toMatch(/^[0-9a-f]{64}$/)
       expect(argvOf(calls[0]!)).toContain('--out')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('forwards formal delivery profile and signing receipt ref through the tool boundary', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-filing-formal-tool-'))
+    const figure = join(work, 'fig1.png')
+    writeFileSync(figure, 'png')
+    try {
+      const tool = createBuildPatentFilingTool({
+        subprocess: filingSpawner().spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: work,
+        figureScale: 3,
+        figureEvidenceGate: 'off',
+        timeoutMs: 1_000,
+      })
+      await expect(tool.execute({
+        draft: draftFixture(figure),
+        outputName: 'formal',
+        deliveryProfile: 'formal',
+        caseId: 'CN-FORMAL',
+        filing_review_ref: `filing_review@${'a'.repeat(64)}`,
+        signing_receipt_ref: `figure_review@${'b'.repeat(64)}`,
+      }, { signal: new AbortController().signal } as never)).rejects.toMatchObject({ code: 'figure_evidence_rejected' })
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -213,7 +254,7 @@ describe('build_patent_filing tool', () => {
         caseId: '2026-UM-006',
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
 
-      expect(value.docxPath).toBe(join(caseDir, '04-撰写', '案卷_申请文件.docx'))
+      expect(value.docxPath).toBe(join(caseDir, '04-撰写', '案卷_申请文件（待确认稿，非提交件）.docx'))
       expect(existsSync(value.docxPath)).toBe(true)
     } finally {
       rmSync(session, { recursive: true, force: true })
@@ -235,7 +276,7 @@ describe('build_patent_filing tool', () => {
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
       })
-      const pdfPath = join(work, 'with-pdf.pdf')
+      const pdfPath = join(work, 'with-pdf（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, 'pdf')
       const value = await tool.execute({
         draft: draftFixture(figure),
@@ -247,7 +288,7 @@ describe('build_patent_filing tool', () => {
       await expect(tool.execute({
         draft: draftFixture(figure),
         outputName: 'missing-pdf',
-        delivery_pdf: join(work, 'missing-pdf.pdf'),
+        delivery_pdf: join(work, 'missing-pdf（待确认稿，非提交件）.pdf'),
       }, { signal: new AbortController().signal } as never)).rejects.toThrow(/同时交付的 PDF不可读/)
     } finally {
       rmSync(work, { recursive: true, force: true })
@@ -310,7 +351,7 @@ describe('build_patent_filing tool', () => {
         caseId: 'A-1',
         outputDir: explicit,
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
-      expect(value.docxPath).toBe(join(explicit, 'out.docx'))
+      expect(value.docxPath).toBe(join(explicit, 'out（待确认稿，非提交件）.docx'))
     } finally {
       process.chdir(savedCwd)
       rmSync(work, { recursive: true, force: true })
@@ -337,7 +378,7 @@ describe('build_patent_filing tool', () => {
         draft: draftFixture(figure),
         outputName: 'default-dir',
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
-      expect(value.docxPath).toBe(join(work, 'default-dir.docx'))
+      expect(value.docxPath).toBe(join(work, 'default-dir（待确认稿，非提交件）.docx'))
     } finally {
       rmSync(work, { recursive: true, force: true })
     }
@@ -443,6 +484,8 @@ describe('build_patent_filing tool', () => {
   function buildResult(verification: FilingVerifyResult): FilingBuildResult {
     return {
       docxPath: '/out/a.docx',
+      deliveryProfile: 'review',
+      deliveryManifestPath: '/out/a.figure-delivery.json',
       figures: ['/out/f1.png', '/out/f2.png'],
       sections: [{ key: 'abstract', paragraphs: 1, figures: 0 }, { key: 'figures', paragraphs: 0, figures: 2 }],
       numberingTotal: 100,
@@ -497,6 +540,71 @@ describe('build_patent_filing tool', () => {
     expect(text).toContain(`模板指纹：sha256 ${'a'.repeat(16)}…`)
   })
 
+  it('renders figure placement metrics with source and threshold status', () => {
+    const base = buildResult(verifyResult({}))
+    const withMetrics = renderBuildResult({
+      ...base,
+      figureMetrics: [{
+        section: 'abstract_figure',
+        figureIndex: 0,
+        figureNumber: 1,
+        widthBasis: 'section-box',
+        boxMm: [40, 60],
+        placedWidthMm: 40,
+        placedHeightMm: 56.57,
+        placedScale: 0.190476,
+        scaleSource: 'svg-viewport',
+        source: {
+          kind: 'svg',
+          path: '/in/fig1.svg',
+          widthMm: 210,
+          heightMm: 297,
+          textCount: 11,
+          hasGenerationMetadata: false,
+        },
+        paperFontSizeMm: 1.03,
+        fontSizeSource: 'svg-text',
+        charHeightSource: 'not-measured',
+        shadow: { metric: 'paper_font_size_mm', thresholdMm: 1.0, status: 'ok' },
+      }],
+    })
+    expect(withMetrics).toContain(
+      '落版度量：abstract_figure 图1 40×56.57 mm（section-box，缩放 0.190476，svg-viewport，源 SVG 210×297 mm）'
+      + ' · 纸面字号 1.03 mm（svg-text） · 纸面字高未量测（not-measured） · shadow ok（阈值 1 mm）',
+    )
+  })
+
+  it('renders raster and unmeasured figure metric variants', () => {
+    const base = buildResult(verifyResult({}))
+    const text = renderBuildResult({
+      ...base,
+      figureMetrics: [{
+        section: 'figures',
+        figureIndex: 1,
+        figureNumber: 2,
+        widthBasis: 'template-width',
+        placedWidthMm: 145,
+        placedHeightMm: 96.67,
+        placedScale: 0.4,
+        scaleSource: 'raster-dpi',
+        source: {
+          kind: 'raster',
+          path: '/in/fig2.png',
+          widthMm: 100,
+          heightMm: 66.67,
+          hasGenerationMetadata: false,
+        },
+        fontSizeSource: 'not-measured',
+        paperCharHeightMm: 0.5,
+        charHeightSource: 'text-outline',
+      }],
+    })
+    expect(text).toContain('源 位图 100×66.67 mm')
+    expect(text).toContain('纸面字号未量测（not-measured）')
+    expect(text).toContain('纸面字高 0.5 mm（text-outline）')
+    expect(text).not.toContain('shadow')
+  })
+
   it('renders caption gate warnings as hint lines', () => {
     const text = renderBuildResult({
       ...buildResult(verifyResult({})),
@@ -505,9 +613,9 @@ describe('build_patent_filing tool', () => {
     expect(text).toContain('提示：位图无法核验图号：/out/f1.png')
   })
 
-  it('says a failing acceptance run left the filing on disk', () => {
+  it('says a failing acceptance run delivered no filing', () => {
     const text = renderBuildResult(buildResult(verifyResult({ passed: false, errors: ['分节数 4 ≠ 期望 5'] })))
-    expect(text).toContain('验收：❌ 1 项未通过——成品已写出，修正草案后重新成文：')
+    expect(text).toContain('验收：❌ 1 项未通过——成品未交付，修正草案后重新成文：')
     expect(text).toContain('  - 分节数 4 ≠ 期望 5')
   })
 

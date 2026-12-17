@@ -194,6 +194,8 @@ export type EvidenceExternalInputs = {
   legalized?: boolean
   /** 已附中文译本。 */
   translated?: boolean
+  /** 证据原文语言（zh/中文/en/ja 等）；中文原件不要求译本。 */
+  language?: string
   /** 证人与案件利害关系已披露。 */
   witnessDisclosed?: boolean
   /** 待证事实为公知常识。 */

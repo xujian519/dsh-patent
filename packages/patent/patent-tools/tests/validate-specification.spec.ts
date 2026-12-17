@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -8,6 +8,7 @@ import { FIGURE_ANALYSIS_INPUT_SCHEMA } from '../src/tool/internal/figure-schema
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
+import { deriveClaimUnits, deriveCoverageEntries } from '../src/tool/claim-inputs.ts'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
 import {
@@ -28,6 +29,9 @@ import {
   renderSpecification,
   validateSpecification,
 } from '../src/tool/validate-specification.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 /** A specification text that passes every deterministic rule. */
 const VALID_SPEC = [
@@ -51,13 +55,16 @@ describe('validateSpecification', () => {
     expect(out).toMatchObject({ passed: true, score: 1, violations: [] })
     // vitest asymmetric matcher is typed any; the field holds the matcher object
     const anyDigest = expect.any(String) as string
-    expect(out.evaluated).toEqual([{ field: 'text', chars: VALID_SPEC.length, digest: anyDigest }])
+    expect(out.evaluated).toEqual([
+      { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
+      { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
+    ])
   })
 
   it('records the identity of every text field it read, so another run can be compared', () => {
     const first = validateSpecification({ text: VALID_SPEC, abstract: '摘要。' })
     const second = validateSpecification({ text: `${VALID_SPEC}约` , abstract: '摘要。' })
-    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract'])
+    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract', 'draft'])
     expect(second.evaluated[0]?.chars).toBe(first.evaluated[0]!.chars + 1)
     expect(second.evaluated[0]?.digest).not.toBe(first.evaluated[0]!.digest)
     // A field the caller did not supply is not reported at all.
@@ -135,19 +142,32 @@ describe('validateSpecification', () => {
     expect(v?.message).toContain('281')
   })
 
+  it('accepts an abstract at the 300-character limit', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(300) })
+    const v = out.violations.find(x => x.rule === 'abstract_length')
+    expect(v?.severity).toBe('warning')
+    expect(out.violations.some(x => x.rule === 'abstract_length' && x.severity === 'error')).toBe(false)
+  })
+
   it('does not warn at 280 characters', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '字'.repeat(280) })
     expect(out.violations.find(x => x.rule === 'abstract_length')).toBeUndefined()
   })
 
-  it('reports an abstract without keywords', () => {
+  it('does not require a keyword line in an ordinary abstract', () => {
     const out = validateSpecification({ text: VALID_SPEC, abstract: '一种检测装置的摘要。' })
-    const v = out.violations.find(x => x.rule === 'abstract_keywords')
-    expect(v?.severity).toBe('warning')
+    expect(out.violations.some(x => x.rule === 'abstract_keyword_line')).toBe(false)
+    expect(out.violations.some(x => x.rule === 'abstract_keywords')).toBe(false)
+  })
+
+  it('reports an abstract keyword line as an error', () => {
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '一种检测装置的摘要。\n关键词：检测' })
+    const v = out.violations.find(x => x.rule === 'abstract_keyword_line')
+    expect(v?.severity).toBe('error')
   })
 
   it('reports the abstract figure designation as not assessed when the request form omits it', () => {
-    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。关键词：检测。' })
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。' })
     expect(out.violations.find(x => x.rule === 'abstract_drawing')).toBeUndefined()
     expect(out.not_assessed.map(item => item.id)).toContain('abstract-drawing-designation')
   })
@@ -198,6 +218,12 @@ describe('validateSpecification', () => {
     const out = validateSpecification({ text })
     const v = out.violations.find(x => x.rule === 'embodiments')
     expect(v?.severity).toBe('error')
+  })
+
+  it('counts 实施方式 wording as an embodiment while ignoring the 具体实施方式 heading', () => {
+    const text = VALID_SPEC.replace('实施例1：', '实施方式1：').replace('本实施例', '本实施方式')
+    const out = validateSpecification({ text })
+    expect(out.violations.find(x => x.rule === 'embodiments')).toBeUndefined()
   })
 
   it('reports numeric-range endpoint and midpoint gaps', () => {
@@ -549,16 +575,43 @@ describe('computeSpecScore', () => {
 
 describe('renderSpecification', () => {
   it('renders pass and violation prose', () => {
-    expect(renderSpecification({ passed: true, score: 1, violations: [], not_assessed: [], evaluated: [] })).toContain('通过')
-    const fail = { passed: false, score: 0.75, violations: [{ rule: 'sections', family: 'structure' as const, severity: 'error' as const, message: '缺少必要章节', suggestion: '请补充' }], not_assessed: [], evaluated: [] }
+    expect(renderSpecification({
+      passed: true,
+      score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
+      violations: [],
+      not_assessed: [],
+      evaluated: [],
+    })).toContain('通过')
+    const fail = {
+      passed: false,
+      score: 0.75,
+      formalBlockingPassed: false,
+      draftDigest: 'draft-digest',
+      violations: [{
+        rule: 'sections',
+        family: 'structure' as const,
+        severity: 'error' as const,
+        blocking: true,
+        message: '缺少必要章节',
+        suggestion: '请补充',
+      }],
+      not_assessed: [],
+      evaluated: [],
+    }
     expect(renderSpecification(fail)).toContain('未通过')
     expect(renderSpecification(fail)).toContain('请补充')
+    expect(renderSpecification(fail)).toContain('正式提交阻断：未通过（1 项阻断）')
+    expect(renderSpecification(fail)).toContain('[阻断]')
   })
 
   it('renders the evaluated-input identity', () => {
     const out = renderSpecification({
       passed: true,
       score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
       violations: [],
       not_assessed: [],
       evaluated: [{ field: 'text', chars: 12164, digest: '3f9a2c1b' }],
@@ -580,7 +633,10 @@ describe('createValidateSpecificationTool', () => {
       passed: true,
       score: 1,
       violations: [],
-      evaluated: [{ field: 'text', chars: VALID_SPEC.length, digest: anyDigest }],
+      evaluated: [
+        { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
+        { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
+      ],
     })
     const output = value as { not_assessed: unknown[] }
     expect(output.not_assessed.length).toBeGreaterThan(0)
@@ -588,7 +644,15 @@ describe('createValidateSpecificationTool', () => {
 
   it('renders model-facing text', () => {
     const tool = createValidateSpecificationTool()
-    const blocks = tool.output.render({}, { passed: true, score: 1, violations: [], not_assessed: [], evaluated: [] })
+    const blocks = tool.output.render({}, {
+      passed: true,
+      score: 1,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
+      violations: [],
+      not_assessed: [],
+      evaluated: [],
+    })
     // vitest asymmetric matcher is typed any; the literal text field holds the matcher object
     const textMatcher = expect.stringContaining('通过') as string
     expect(blocks).toEqual([{ type: 'text', text: textMatcher }])
@@ -608,7 +672,7 @@ describe('createValidateSpecificationTool', () => {
   })
 
   it('rejects a call with no text and a blank text as argument errors instead of reporting a pass', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -686,13 +750,19 @@ describe('figure mark consistency edge cases', () => {
     const out = checkFigureMarkConsistency('## 附图说明\n图中：1-壳体；', figures)
     expect(out[0]?.severity).toBe('warning')
   })
+
+  it('normalizes full-width marks listed in the drawing description', () => {
+    const text = '## 附图说明\n图1是结构示意图；图中：１０-壳体；\n## 具体实施方式\n实施例1：壳体10。'
+    const out = checkFigureMarkConsistency(text, [{ usable: true, components: [{ refNumber: '10' }] }])
+    expect(out).toEqual([])
+  })
 })
 
 describe('abstract and claim coverage edge cases', () => {
   it('accepts a requested summary figure that exists', () => {
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       abstract_figure_number: 1,
     })
     expect(out.violations.find(x => x.rule === 'abstract_drawing_number')).toBeUndefined()
@@ -701,7 +771,7 @@ describe('abstract and claim coverage edge cases', () => {
   it('reports a requested summary figure that does not exist', () => {
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。关键词：检测。',
+      abstract: '摘要内容。',
       abstract_figure_number: 9,
     })
     const v = out.violations.find(x => x.rule === 'abstract_drawing_number')
@@ -721,21 +791,22 @@ describe('abstract and claim coverage edge cases', () => {
     expect(knownFigureNumbers('## 技术领域\n本发明涉及一种装置。')).toEqual([])
     const out = validateSpecification({
       text: VALID_SPEC,
-      abstract: '摘要内容。摘要附图为图2。关键词：检测。',
+      abstract: '摘要内容。摘要附图为图2。',
       figure_analysis: figures,
     })
     expect(out.violations.filter(x => x.rule === 'abstract_drawing')).toEqual([])
   })
 
   it('keeps summary-figure readability and designation as not assessed', () => {
-    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。关键词：检测。' })
+    const out = validateSpecification({ text: VALID_SPEC, abstract: '摘要内容。' })
     const ids = out.not_assessed.map(item => item.id)
     expect(ids).toContain('abstract-drawing-designation')
     expect(ids).toContain('drawing-legibility')
-    // A26.3 与 A26.4 概括范围分别由 enablement-report、claim-breadth 原子判定，
-    // 确定性规则不再列为未评估。
-    expect(ids).not.toContain('enablement')
-    expect(ids).not.toContain('claim-support-breadth')
+    // 缺少充分公开/概括范围实体报告时，A26.3 与 A26.4 概括范围必须列入未评估。
+    expect(ids).toContain('enablement')
+    expect(ids).toContain('claim-support-breadth')
+    expect(out.not_assessed.find(item => item.id === 'enablement')?.reason).not.toContain('enablement_report')
+    expect(out.not_assessed.find(item => item.id === 'claim-support-breadth')?.reason).not.toContain('claim_breadth_report')
   })
 
   it('lists SMILES validity as not assessed because RDKit is not bundled', () => {
@@ -783,6 +854,8 @@ describe('abstract and claim coverage edge cases', () => {
       field: 'claim_breadth_report',
       chars: breadth.length,
     })
+    expect(out.not_assessed.map(item => item.id)).not.toContain('enablement')
+    expect(out.not_assessed.map(item => item.id)).not.toContain('claim-support-breadth')
   })
 
   it('warns at 50% claim coverage and passes when fully covered', () => {
@@ -863,6 +936,40 @@ describe('validateSpecification: 结构化权利要求（单一性 A31.1）', ()
     const out = validateSpecification({ text: VALID_SPEC, claim_units: [] })
     expect(out.violations.find(v => v.rule === 'claim_unity')).toBeUndefined()
   })
+
+  it('consumes derived claim_units and coverage_entries produced from a drafted claim set', () => {
+    const drafted = draftClaims({
+      invention_name: '检测装置',
+      technical_features: ['壳体', '弹簧'],
+      optional_features: ['所述壳体为矩形'],
+    })
+    const claims = drafted.claims.map(claim => `${String(claim.number)}. ${claim.text}`).join('\n')
+    const spec = [
+      '## 技术领域',
+      '本发明涉及一种检测装置。',
+      '## 背景技术',
+      '现有检测装置存在精度不足的问题。',
+      '## 发明内容',
+      '本发明要解决现有检测装置精度不足的技术问题。',
+      '本发明提供一种高精度检测装置。',
+      '本发明的有益效果是：与现有技术相比，检测精度提高20%。',
+      '## 具体实施方式',
+      '实施例1：本实施例提供一种检测装置，包括壳体和弹簧，所述壳体为矩形。',
+    ].join('\n')
+    const claimUnits = deriveClaimUnits(claims)
+    const coverageEntries = deriveCoverageEntries(claims, spec)
+    expect(claimUnits).toHaveLength(2)
+    expect(coverageEntries).toHaveLength(2)
+    const out = validateSpecification({
+      text: spec,
+      claims,
+      claim_units: claimUnits,
+      coverage_entries: coverageEntries,
+    })
+    expect(out.violations.find(v => v.rule === 'claim_coverage_gap')).toBeUndefined()
+    expect(out.violations.find(v => v.rule === 'claim_unity')).toBeUndefined()
+    expect(out.violations.find(v => v.rule === 'claim_embodiment_coverage')?.severity).not.toBe('error')
+  })
 })
 
 describe('validateSpecification: 权项—实施例覆盖矩阵', () => {
@@ -913,7 +1020,14 @@ describe('validateSpecification: 权项—实施例覆盖矩阵', () => {
     expect(out.violations.find(v => v.rule === 'claim_embodiment_coverage')).toBeUndefined()
   })
 
-  it('claim_units 提供时按权利要求总数约束覆盖条目编号', () => {
+  it('claim_units 提供时按最大权利要求编号约束覆盖条目编号', () => {
+    const emptyUnits = validateSpecification({
+      text: VALID_SPEC,
+      claim_units: [],
+      coverage_entries: [{ claim_id: 'claim_1', features: ['壳体'], embodiment_refs: ['壳体'] }],
+    })
+    expect(emptyUnits.violations.find(v => v.rule === 'claim_coverage_entry')?.message).toContain('claim 编号超出权利要求数量')
+
     const out = validateSpecification({
       text: VALID_SPEC,
       claim_units: [{ number: 1, kind: 'independent', preamble: '一种装置' }],
@@ -921,6 +1035,16 @@ describe('validateSpecification: 权项—实施例覆盖矩阵', () => {
     })
     const entry = out.violations.find(v => v.rule === 'claim_coverage_entry')
     expect(entry?.message).toContain('claim 编号超出权利要求数量')
+
+    const sparse = validateSpecification({
+      text: VALID_SPEC,
+      claim_units: [
+        { number: 1, kind: 'independent', preamble: '一种装置' },
+        { number: 3, kind: 'dependent', preamble: '根据权利要求 1 所述' },
+      ],
+      coverage_entries: [{ claim_id: 'claim_3', features: ['壳体'], embodiment_refs: ['壳体'] }],
+    })
+    expect(sparse.violations.find(v => v.rule === 'claim_coverage_entry')).toBeUndefined()
   })
 
   it('单一性取相似度最低的一对，三份独立权利要求逐个比较', () => {
@@ -970,6 +1094,8 @@ describe('renderSpecification with section and no suggestion', () => {
     const out = renderSpecification({
       passed: false,
       score: 0.9,
+      formalBlockingPassed: false,
+      draftDigest: 'draft-digest',
       violations: [
         { rule: 'sections', family: 'structure' as const, severity: 'error' as const, section: '摘要', message: '摘要过长', suggestion: '压缩' },
         { rule: 'clarity', family: 'description' as const, severity: 'warning' as const, message: '模糊表述' },
@@ -986,6 +1112,8 @@ describe('renderSpecification with section and no suggestion', () => {
     const out = renderSpecification({
       passed: false,
       score: 0.9,
+      formalBlockingPassed: true,
+      draftDigest: 'draft-digest',
       violations: [
         { rule: 'clarity', family: 'description' as const, severity: 'warning' as const, message: '模糊表述：约', line: 12, matchedSentence: '本实施例中温度约为 60℃。' },
       ],

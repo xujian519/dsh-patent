@@ -47,9 +47,10 @@ export type DocumentRenderInput = {
   /** 输出格式：html / pdf / both（默认 both）。 */
   format?: RenderFormat
   /**
-   * claims-spec 受控草案（已通过 validateSpecDraft）：标题、权项编号与表题由
-   * 转换器生成。仅 claims-spec 接受；与 templateDraft 互斥。figureFiles 只用于
-   * 校验附图说明条数与摘要附图号，不嵌入渲染件。
+   * claims-spec 受控草案（已通过 validateSpecDraft）：标题、权项编号、附表与
+   * 说明书附图页由转换器生成。仅 claims-spec 接受；与 templateDraft 互斥。
+   * figureFiles 校验附图说明条数与摘要附图号，并把可读图片以内嵌 data URI 渲染到
+   * 说明书附图节，每图一页；不可读或不支持的格式保留原路径并告警。
    */
   draft?: SpecDraft
   /**

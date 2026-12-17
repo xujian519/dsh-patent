@@ -248,6 +248,12 @@ export type WorkflowRunOptions = {
    * {@link WorkflowRunResult.warnings}，不改变阶段成败或运行结果。
    */
   onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void
+  /**
+   * 运行结束时通知一次：最终结果与执行态。调用方用它读取结构化产出
+   * （例如构建提交前审核 receipt），不修改结果；回调抛出的错误被捕获并写入
+   * {@link WorkflowRunResult.warnings}，不改变阶段成败。
+   */
+  onComplete?: (context: { result: WorkflowRunResult; state: Readonly<PipelineState> }) => void
   /** 调用方取消信号：阶段边界检查；阶段内取消以 StageCancelledError 拒绝整次运行。 */
   signal?: AbortSignal
   /**

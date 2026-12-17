@@ -175,7 +175,7 @@ const GOOGLE_FIELD_SYNTAX = /(?:^|[\s(])(assignee|inventor|after|before|country|
 
 /** 第二通道服务这次检索的结果：命中、零命中、失败，或未被咨询。 */
 type CniprSearchAttempt =
-  | { outcome: 'served'; total: number; hits: PatentSearchHitItem[]; warnings: string[] }
+  | { outcome: 'served'; hits: PatentSearchHitItem[]; warnings: string[] }
   | { outcome: 'empty' | 'failed' | 'skipped'; reason: string; warnings: string[] }
 
 /** CNIPR 命中映射成工具的命中；该通道不发布 URL 与优先权，两者留空而不编造。 */
@@ -238,7 +238,7 @@ async function searchThroughCnipr(
   if (result.hits.length === 0) {
     return { outcome: 'empty', reason: '未命中', warnings: [`${CNIPR_CHANNEL}也未命中`, ...truncation] }
   }
-  return { outcome: 'served', total: result.total, hits: result.hits.map(toCniprItem), warnings: truncation }
+  return { outcome: 'served', hits: result.hits.map(toCniprItem), warnings: truncation }
 }
 
 const DESCRIPTION = [
@@ -255,6 +255,7 @@ const DESCRIPTION = [
   '  - A network failure is reported as an error naming that channel; a genuine zero-result search returns empty hits',
   '  - A transient upstream failure (timeout, dropped connection) is retried twice; a failure that outlives the retries names the channel, the upstream error, and the attempts made',
   '  - Non-fatal warnings (family dedupe, fields the page structure left empty) are listed under 警告 in the rendered result',
+  '  - `total` is the number of hits returned in this call after family dedupe and the requested limit, matching the other search tools',
 ].join('\n')
 
 /**
@@ -390,11 +391,12 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
       const channelsConsulted = [googleConsult, cniprConsult]
 
       if (attempt?.outcome === 'served') {
+        const servedHits = attempt.hits.slice(0, limit)
         return {
           query,
           channel: CNIPR_CHANNEL,
-          total: attempt.total,
-          hits: attempt.hits.slice(0, limit),
+          total: servedHits.length,
+          hits: servedHits,
           retrievedAt: new Date().toISOString(),
           cached: false,
           channelsConsulted,
@@ -419,7 +421,7 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
       return {
         query,
         channel: GOOGLE_PATENTS_CHANNEL,
-        total: settled.result.value.total,
+        total: hits.length,
         hits,
         retrievedAt: settled.result.retrievedAt,
         cached: settled.result.cached,

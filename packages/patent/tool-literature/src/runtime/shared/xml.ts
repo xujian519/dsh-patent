@@ -18,7 +18,7 @@ import { decodeEntities } from './text.ts'
 export function xmlText(xml: string, tag: string): string | undefined {
   const m = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(xml)
   if (!m) return undefined
-  const text = decodeEntities(m[1]).replace(/\s+/g, ' ').trim()
+  const text = decodeEntities(String(m[1])).replace(/\s+/g, ' ').trim()
   return text.length ? text : undefined
 }
 
@@ -31,7 +31,7 @@ export function xmlText(xml: string, tag: string): string | undefined {
 export function xmlBlocks(xml: string, tag: string): string[] {
   const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'g')
   const out: string[] = []
-  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) out.push(m[1])
+  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) out.push(String(m[1]))
   return out
 }
 
@@ -44,7 +44,7 @@ export function xmlBlocks(xml: string, tag: string): string[] {
  */
 export function xmlAttr(xml: string, tag: string, attr: string): string | undefined {
   const m = new RegExp(`<${tag}\\b[^>]*?\\b${attr}="([^"]*)"`).exec(xml)
-  return m ? decodeEntities(m[1]) : undefined
+  return m ? decodeEntities(String(m[1])) : undefined
 }
 
 /** One self-closing element: attribute map + raw text. */
@@ -67,7 +67,7 @@ export function xmlSelfClosing(xml: string, tag: string): SelfClosing[] {
   const re = new RegExp(`<${tag}\\b([^>]*?)/\\s*>`, 'g')
   const out: SelfClosing[] = []
   for (let m = re.exec(xml); m !== null; m = re.exec(xml)) {
-    out.push({ attrs: parseAttrs(m[1]), raw: m[0] })
+    out.push({ attrs: parseAttrs(String(m[1])), raw: m[0] })
   }
   return out
 }
@@ -77,7 +77,7 @@ function parseAttrs(input: string): Record<string, string> {
   const attrs: Record<string, string> = {}
   const re = /([\w:.-]+)\s*=\s*"([^"]*)"/g
   for (let m = re.exec(input); m !== null; m = re.exec(input)) {
-    attrs[m[1]] = decodeEntities(m[2])
+    attrs[String(m[1])] = decodeEntities(String(m[2]))
   }
   return attrs
 }

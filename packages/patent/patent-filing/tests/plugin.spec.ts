@@ -174,6 +174,7 @@ describe('Config', () => {
     expect(config.figureScale).toBe(3)
     expect(config.timeoutMs).toBe(DEFAULT_ENGINE_TIMEOUT_MS)
     expect(config.figureCaptionGate).toBe('warning')
+    expect(config.figureAbstractMinFontSizeMm).toBe(1)
     expect(config.pythonPath).toBeUndefined()
     expect(config.templatePath).toBeUndefined()
   })
@@ -189,6 +190,8 @@ describe('Config', () => {
       figureScale: 4,
       timeoutMs: 300_000,
       figureCaptionGate: 'error',
+      figureAbstractMinFontSizeMm: 1.4,
+      contentHygienePolicy: { internalTraces: ['私有标记'] },
     })
     expect(config.pythonPath).toBe('/usr/bin/python3')
     expect(config.workbenchCaseRoot).toBe('/cases')
@@ -196,12 +199,24 @@ describe('Config', () => {
     expect(config.figureScale).toBe(4)
     expect(config.timeoutMs).toBe(300_000)
     expect(config.figureCaptionGate).toBe('error')
+    expect(config.figureAbstractMinFontSizeMm).toBe(1.4)
+    expect(config.contentHygienePolicy).toEqual({ internalTraces: ['私有标记'] })
+    expect(Pkg.Config({}).contentHygienePolicy).toEqual({})
+  })
+
+  it('rejects invalid content hygiene policy overrides at load', () => {
+    const ctx = { tools: { register: () => {} }, get: () => undefined } as never
+    expect(() => { Pkg.apply(ctx, Pkg.Config({ contentHygienePolicy: { unknownCategory: ['x'] } })) })
+      .toThrow(/未知字段/)
+    expect(() => { Pkg.apply(ctx, Pkg.Config({ contentHygienePolicy: { bodyPlaceholders: [' '] } })) })
+      .toThrow(/空词条/)
   })
 
   it('rejects a non-positive figureScale and timeoutMs', () => {
     expect(() => Pkg.Config({ figureScale: 0 })).toThrow()
     expect(() => Pkg.Config({ timeoutMs: 0 })).toThrow()
     expect(() => Pkg.Config({ figureCaptionGate: 'loud' as never })).toThrow()
+    expect(() => Pkg.Config({ figureAbstractMinFontSizeMm: 0 })).toThrow()
   })
 })
 

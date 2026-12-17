@@ -62,13 +62,23 @@ async function setupPlugin(config: Record<string, unknown> = {}): Promise<Contex
 }
 
 describe('TRIZ data access', () => {
-  it('lookupMatrixCell returns [] for out-of-range or non-integer parameters', () => {
-    expect(lookupMatrixCell(14, 0)).toEqual([])
-    expect(lookupMatrixCell(0, 14)).toEqual([])
-    expect(lookupMatrixCell(40, 1)).toEqual([])
-    expect(lookupMatrixCell(1, 40)).toEqual([])
-    expect(lookupMatrixCell(1.5, 1)).toEqual([])
-    expect(lookupMatrixCell(Number.NaN, 1)).toEqual([])
+  it('lookupMatrixCell rejects out-of-range or non-integer parameters', () => {
+    expect(() => lookupMatrixCell(14, 0)).toThrow(/worsening must be an integer 1-39/)
+    expect(() => lookupMatrixCell(0, 14)).toThrow(/improving must be an integer 1-39/)
+    expect(() => lookupMatrixCell(40, 1)).toThrow(/improving must be an integer 1-39/)
+    expect(() => lookupMatrixCell(1, 40)).toThrow(/worsening must be an integer 1-39/)
+    expect(() => lookupMatrixCell(1.5, 1)).toThrow(/improving must be an integer 1-39/)
+    expect(() => lookupMatrixCell(Number.NaN, 1)).toThrow(/improving must be an integer 1-39/)
+  })
+
+  it('returns frozen assets so callers cannot pollute the process cache', () => {
+    const matrix = loadMatrix()
+    const principles = loadPrinciples()
+    const separations = loadSeparations()
+    expect(Object.isFrozen(matrix)).toBe(true)
+    expect(Object.isFrozen(matrix[0])).toBe(true)
+    expect(Object.isFrozen(principles[0])).toBe(true)
+    expect(Object.isFrozen(separations[0]?.signals)).toBe(true)
   })
 
   it('reads rows as worsening and columns as improving, never the transpose', () => {
@@ -175,10 +185,7 @@ describe('dsh-methodology plugin-registered triz tool', () => {
 
   it('pins the tool:triz system-prompt text', () => {
     expect(TRIZ_PROMPT_TEXT).toMatchInlineSnapshot(`
-      "For patent innovation, design-around, and trade-off analysis, use the triz tool when a task names a technical contradiction or conflict between two engineering parameters.
-      Call triz with no arguments to list the 39 classic engineering parameters and the 40 inventive principles.
-      Call triz with an improving and a worsening parameter number (1-39) to read that contradiction-matrix cell and its recommended inventive principles.
-      triz only reads a matrix cell for two explicit parameter numbers; identifying parameters or contradictions from a disclosure is outside its scope."
+      "For patent innovation, design-around, and trade-off analysis, call triz when a task names a technical contradiction between two engineering parameters: pass an explicit improving/worsening pair (1-39) for one cell, or no arguments for the catalog. Identifying the parameters or contradictions from prose is outside the tool."
     `)
   })
 
@@ -330,6 +337,21 @@ describe('dsh-methodology plugin-registered triz tool', () => {
     expect(result.isError).toBe(true)
     expect(result.error?.info).toMatchObject({ name: 'TrizToolError', code: 'invalid_parameter' })
     expect(text(result)).toContain('worsening must be an integer 1-39')
+  })
+
+  it('keeps both recommended principles and separations for a non-empty diagonal cell', () => {
+    const tool = createTrizTool()
+    const rendered = tool.output.render({}, {
+      mode: 'lookup',
+      improving: { number: 5, label: '运动物体面积' },
+      worsening: { number: 5, label: '运动物体面积' },
+      recommended: [{ number: 1, name: '分割', description: 'd' }],
+      separations: [{ id: 'space', name: 'Separation in space', description: 'd', signals: ['s'] }],
+    })
+    const textValue = JSON.stringify(rendered)
+    expect(textValue).toContain('Recommended principles: 1')
+    expect(textValue).toContain('Separation principles:')
+    expect(textValue).toContain('Separation in space')
   })
 
   it('render throws for an unknown mode (exhaustive default)', () => {

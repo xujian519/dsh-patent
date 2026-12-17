@@ -16,6 +16,10 @@ export const WRITING_PATTERNS_PROMPT_TEXT = [
   'Call query_writing_patterns with the case category, the case features, or search keywords to retrieve the matching patterns with their ordered steps and the rules to follow or avoid. When the case at hand is already covered by one of the indexed patterns, retrieve that pattern before drafting.',
 ].join('\n\n')
 
+/** Instruction prose used when the deployment injects no indexed patterns. */
+export const WRITING_PATTERNS_EMPTY_PROMPT_TEXT =
+  'No writing patterns are indexed in this section; call query_writing_patterns with a category, case features, or search keywords to retrieve matching patterns.'
+
 /**
  * The section text: the instruction prose, then the compiled pattern index when
  * the deployment injects any.
@@ -30,7 +34,7 @@ export const WRITING_PATTERNS_PROMPT_TEXT = [
  * @returns the section text.
  */
 export function renderWritingSkillsSection(skills: string): string {
-  if (skills === '') return WRITING_PATTERNS_PROMPT_TEXT
+  if (skills === '') return WRITING_PATTERNS_EMPTY_PROMPT_TEXT
   const fence = fenceFor(skills)
   return `${WRITING_PATTERNS_PROMPT_TEXT}\n\n${fence}xml\n${skills}\n${fence}`
 }

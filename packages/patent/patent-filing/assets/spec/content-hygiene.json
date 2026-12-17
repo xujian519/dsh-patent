@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "internalTraces": [
+    "内部复核稿",
+    "待签",
+    "AI 辅助生成",
+    "AI辅助生成",
+    "不构成正式法律意见",
+    "（摘要正文实测",
+    "待代理师复核",
+    "HITL",
+    "内部使用"
+  ],
+  "bodyPlaceholders": [
+    "待补录",
+    "待补案卷号",
+    "____",
+    "TODO",
+    "TBD",
+    "待补充",
+    "待完善"
+  ],
+  "bibliographicPlaceholders": [
+    "待补录",
+    "____"
+  ],
+  "effectSourceHints": [
+    "未试制",
+    "未仿真",
+    "估算",
+    "须另行核定"
+  ]
+}

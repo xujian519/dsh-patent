@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -7,22 +7,28 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { globalAtomRegistry, globalStageHandlerRegistry } from '@deepseek-ai/dsh-patent-core'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as tool from '../src/index.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 /** Atoms this package owns; patent-core's built-ins are shared infrastructure. */
 const PACKAGE_ATOMS = [
   'slop-gate',
+  'tighten',
   'draft-specification',
+  'figure-analysis',
   'figure-consistency',
   'spec-check',
   'response-check',
   'response-ledger',
   'eligibility',
   'legal-gaps',
+  'admissibility',
 ]
 
 describe('patent-tools atom effects', () => {
   it('dispose 后撤销本包注册的 atom 与 handler，保留 patent-core 内置', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

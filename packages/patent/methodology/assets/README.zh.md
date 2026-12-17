@@ -70,7 +70,7 @@ pnpm exec vitest run packages/patent/methodology/tests
 临时计数检查：
 
 ```sh
-node -e "const M=require('./packages/patent/methodology/assets/triz-matrix.json');const f=M.flat();console.log(JSON.stringify({rows:M.length,cols:M[0].length,filled:f.filter(c=>c.length).length,empty:f.filter(c=>!c.length).length,diagonalEmpty:M.filter((r,i)=>r[i].length===0).length,offDiagonalEmpty:f.filter(c=>!c.length&&Math.floor(i/39)!==i%39).length,duplicates:f.filter(c=>new Set(c).size!==c.length).length}))"
+node -e "const M=require('./packages/patent/methodology/assets/triz-matrix.json');const f=M.flat();console.log(JSON.stringify({rows:M.length,cols:M[0].length,filled:f.filter(c=>c.length).length,empty:f.filter(c=>!c.length).length,diagonalEmpty:M.filter((r,i)=>r[i].length===0).length,offDiagonalEmpty:f.filter((c,i)=>!c.length&&Math.floor(i/39)!==i%39).length,duplicates:f.filter(c=>new Set(c).size!==c.length).length}))"
 ```
 
 期望值：`{"rows":39,"cols":39,"filled":1248,"empty":273,"diagonalEmpty":39,"offDiagonalEmpty":234,"duplicates":1}`。

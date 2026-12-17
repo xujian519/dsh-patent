@@ -54,16 +54,22 @@ export interface SpecDraftSectionMap {
   'claims-body': string
   /** 说明书正文容器（五部分 h3 + 块；分区标题留在骨架里）。 */
   'specification-body': string
-  /** 摘要内层（abstract-box，含自带 h3）。 */
+  /** 说明书附图节内层：标题与逐图页；无附图时为空串，整节由样式隐藏。 */
+  figures: string
+  /** 说明书摘要内层（abstract-box，含自带 h2）。 */
   abstract: string
 }
 
 /**
  * 将 claims-spec 受控草案转换为槽位注入映射。
  * @param draft - 已通过 validateSpecDraft 的草案。
+ * @param figureSrcs - 逐图传入的 img src（渲染器嵌入为 data URI）；缺省用草案路径。
  * @returns 元素 id → innerHTML 映射（meta 槽位为纯文本，其余为转换器生成的结构）。
  */
-export function renderSpecDraftSections(draft: SpecDraft): SpecDraftSectionMap {
+export function renderSpecDraftSections(
+  draft: SpecDraft,
+  figureSrcs: readonly string[] = draft.figureFiles,
+): SpecDraftSectionMap {
   const captionCounter: TableCaptionCounter = { count: 0 }
   const specification = SPEC_PART_ORDER
     // 无附图发明不写空的「附图说明」标题（指南第二部分第二章 2.3）。
@@ -81,12 +87,19 @@ export function renderSpecDraftSections(draft: SpecDraft): SpecDraftSectionMap {
     .join('')
   // 无附图时没有可指代的摘要附图，整行省略而不是退回「图 1」。
   const abstractFigure = draft.figureFiles.length === 0 ? undefined : escapeHtmlText(draft.abstractFigure ?? '1')
-  const abstract = '<div class="abstract-box"><h3>摘要</h3>'
+  const abstract = '<div class="abstract-box"><h2>说明书摘要</h2>'
     + draft.abstract.map(paragraph => `<p>${escapeHtmlText(paragraph)}</p>`).join('')
     + (abstractFigure === undefined
       ? ''
       : `<p><strong>摘要附图：</strong>图 <span class="mono">${abstractFigure}</span></p>`)
     + '</div>'
+  const figures = draft.figureFiles.length === 0
+    ? ''
+    : '<h2>说明书附图</h2><div class="figure-pages">'
+      + draft.figureFiles.map((file, index) =>
+        `<figure class="patent-figure"><img src="${escapeHtmlText(figureSrcs[index] ?? file)}" alt="图${index + 1}"></figure>`,
+      ).join('')
+      + '</div>'
   return {
     'meta-case': escapeHtmlText(draft.meta.caseNumber),
     'meta-title': escapeHtmlText(draft.meta.title),
@@ -98,6 +111,7 @@ export function renderSpecDraftSections(draft: SpecDraft): SpecDraftSectionMap {
     'footer-case': escapeHtmlText(draft.meta.caseNumber),
     'claims-body': claims,
     'specification-body': specification,
+    figures,
     abstract,
   }
 }

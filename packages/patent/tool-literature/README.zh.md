@@ -29,11 +29,11 @@ kind: "package-reference"
 
 ### paper_search
 
-按 `db` id 与 `query` 查询单个数据源，可选的 `limit`（1–50，默认 10）。结果是一致化的命中，携带 `id`、`title`、`summary`、`url`、可选的 `score` 与不透明的 `extra` 载荷。数据源故障（限流或不可用）会使调用失败并给出可行动的指引，而不是返回一个模型可能误读为「查无此文」的空结果；真正的零命中查询返回空的 `hits` 列表。
+按 `db` id 与 `query` 查询单个数据源，可选的 `limit`（1–50，默认 10）。结果是一致化的命中，携带 `id`、`title`、`summary`、`url`、可选的 `score`，以及携带数据源直链 PDF 地址（`pdf` 或 `pdf_url`）的可选 `extra` 载荷。数据源故障（限流或不可用）会使调用失败并给出可行动的指引，而不是返回一个模型可能误读为「查无此文」的空结果；真正的零命中查询返回空的 `hits` 列表。
 
 ### paper_download
 
-按 `db` + `id`（来自 `paper_search` 命中）下载一篇论文的 PDF，保存为 `<outputDir>/<id>.pdf`（默认 `<cwd>/论文原文/YYYY-MM-DD/<id>.pdf`）。直链优先——依次取 `extra.pdf_url` / `extra.pdf` / `pdf_url` / `pdf`、OpenAlex `best_oa_location.pdf_url` / `open_access.oa_url` / `primary_location.pdf_url` 与 Semantic Scholar `openAccessPdf.url` 中第一个非空值——经 PDF 魔数与最小字节数校验。直链缺失或 fetch 失败（403/404/HTML 壳页）时，ego 提取器打开记录页（`url`、`URL`、`landing_page_url`、嵌套 location 的 landing page，或本身是 HTTP URL 的 `id`）提取 PDF 链接，再由同一 fetch 路径下载。显式 `pdfUrl` 覆盖可跳过连接器解析。`timeoutMs`（默认 60000，最大 300000）约束整通调用：连接器查询、直链 fetch、浏览器提取与兜底 fetch 共用一个截止时间。与 patent_pdf_download 的通道设计一致（直链优先、浏览器兜底）。只请求 `http`/`https` 链接：回环或私网字面地址、解析到私网地址的主机名，以及每一个重定向跳点都在请求前被拒绝，模型给出的链接无法打到本地网络。
+按 `db` + `id`（来自 `paper_search` 命中）下载一篇论文的 PDF，保存为 `<outputDir>/<id>.pdf`（默认 `<cwd>/论文原文/YYYY-MM-DD/<id>.pdf`）。直链优先——依次取 `extra.pdf_url` / `extra.pdf` / `pdf_url` / `pdf`、OpenAlex `best_oa_location.pdf_url` / `open_access.oa_url` / `primary_location.pdf_url` 与 Semantic Scholar `openAccessPdf.url` 中第一个非空值——经 PDF 魔数与最小字节数校验。直链缺失或 fetch 失败（403/404/HTML 壳页）时，ego 提取器打开记录页（`url`、`URL`、`landing_page_url`、嵌套 location 的 landing page，或本身是 HTTP URL 的 `id`）提取 PDF 链接，再由同一 fetch 路径下载。显式 `pdfUrl` 覆盖可跳过连接器解析。`timeoutMs`（默认 60000，最大 300000）约束整通调用：连接器查询、直链 fetch、浏览器提取与兜底 fetch 共用一个截止时间。每次 PDF 取回对瞬时网络错误与可重试 HTTP 状态（408、409、425、429、500、502、503、504）最多重试两次并采用有界退避，超过 100 MiB 的响应体会被拒绝，网络层失败会在结果中携带 `errorCode`。与 patent_pdf_download 的通道设计一致（直链优先、浏览器兜底）。只请求 `http`/`https` 链接：回环或私网字面地址、解析到私网地址的主机名，以及每一个重定向跳点都在请求前被拒绝，模型给出的链接无法打到本地网络。
 
 <a id="configuration"></a>
 ## 配置
@@ -107,7 +107,7 @@ Schemastery 配置，所有字段均可选。
 - **仅限免费的公开数据源** — 四个连接器覆盖免费、无需 API key 的数据源；没有认证或付费档位的建模，也没有连接器要求凭据才能工作（Semantic Scholar key 只是提高限额）。
 - **按主机限速可能带来延迟** — arXiv 每 3 秒 1 次请求、keyless Semantic Scholar 每秒 1 次请求，因此包含大量 arXiv 命中的多源并发展开可能排在礼貌间隔之后；限速按主机隔离，无关的数据源会并行推进。
 - **PDF 可用性取决于数据源的开放获取状态** — `paper_download` 解析数据源报告的链接（arXiv pdf、OpenAlex best-oa / primary location、Semantic Scholar openAccessPdf，Crossref 仅有记录页 URL）；付费墙内的记录没有直链，调用要么给出指引后失败，要么仅在记录页仍暴露 PDF 时成功。
-- **直链 PDF 只尝试一次** — `paper_download` 不对直链或浏览器提取出的链接重试；瞬时 5xx 会以失败结果返回并附带已尝试的 `pdfUrl`，模型可经 `pdfUrl` 重试。
+- **直链 PDF 会对瞬时故障重试** — `paper_download` 对每个链接的瞬时网络错误与可重试 HTTP 状态最多重试两次并采用有界退避；持续失败会以失败结果返回并附带已尝试的 `pdfUrl` 与可选 `errorCode`，模型可经 `pdfUrl` 重试。
 - **浏览器兜底通道为统一 ego 栈** — `paper_download` 的兜底经 `EgoExtractor` 打开记录页；browser-use 提取不再是下载通道兜底。
 
 ### 开发备注

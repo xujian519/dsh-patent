@@ -20,9 +20,9 @@ import { knowledgeInstallGuidance } from './internal/knowledge.ts'
 /** Injected dependencies of the corpus-status tool. */
 export type PatentCorpusStatusDeps = {
   /** Corpus freshness reader (production: ctx.patentKnowledge.corpusInfo). */
-  corpusInfo?: () => CorpusInfo
+  corpusInfo?: (() => CorpusInfo) | undefined
   /** Resolved knowledge.db path, used for the setup-required check. */
-  dbPath?: string
+  dbPath?: string | undefined
 }
 
 const INSTALL_GUIDANCE = knowledgeInstallGuidance('本地专利知识库')

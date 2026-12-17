@@ -5,14 +5,41 @@
 // has none: an early `return` inside the case would report a pass for a run that
 // never happened.
 import { spawnSync } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
-import { DEFAULT_ENGINE_TIMEOUT_MS, buildFiling, defaultSpecPath, defaultTemplatePath, findPython, verifyFiling } from '@deepseek-ai/dsh-patent-filing'
+import { PDFDocument } from 'pdf-lib'
+import {
+  FILING_DRAFT_PROJECTION_VERSION,
+  buildFilingReviewReceipt,
+  contentDigest,
+  draftTextsDigest,
+  filingDraftProjectionDigest,
+  filingDraftProjectionFromDraft,
+  type FilingReviewReceipt,
+  type FigureCapabilityProviders,
+  type SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  DEFAULT_ENGINE_TIMEOUT_MS,
+  buildFiling,
+  contentFromDraft,
+  defaultSpecPath,
+  defaultTemplatePath,
+  filingTextsFromDraft,
+  findPython,
+  verifyFiling,
+} from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
+import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
+import { getEngineDir } from '../src/filing/assets.ts'
+import { resolveContentHygienePolicy } from '../src/filing/content-hygiene.ts'
+import { inspectFinalDocx, inspectFinalPdf } from './final-artifact.ts'
 
 /**
  * The interpreter that can run the engine, or undefined when this host has none.
@@ -38,6 +65,46 @@ const SQUARE_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
 const MARKED_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=='
+
+/** CRC-32（PNG 块校验）。 */
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff
+  for (const byte of data) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1))
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+/** PNG 块：长度 + 类型 + 数据 + CRC。 */
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typeBuffer = Buffer.from(type, 'ascii')
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])))
+  return Buffer.concat([length, typeBuffer, data, checksum])
+}
+
+/** 生成指定像素尺寸的纯白 RGB PNG（用于非方形落版比例断言）。 */
+function solidPng(width: number, height: number): Buffer {
+  const row = Buffer.alloc(1 + width * 3, 255)
+  row[0] = 0
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
 
 /**
  * The raster the engine actually embedded first in the document, read back from the
@@ -250,6 +317,95 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
     }
   }, 120_000)
 
+  it('摘要附图按 40×60 毫米版心等比落版并输出度量', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-metrics-'))
+    try {
+      const tall = join(dir, 'fig1.png')
+      const wide = join(dir, 'fig2.png')
+      await writeFile(tall, solidPng(100, 150))
+      await writeFile(wide, solidPng(150, 100))
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const common = {
+        subprocess,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off' as const,
+      }
+      const built = await buildFiling({
+        content: {
+          abstract: ['本发明公开了一种用于校验摘要附图落版的装置。'],
+          claims: ['1. 一种用于校验摘要附图落版的装置，其特征在于，包括本体。'],
+          specification: [
+            { kind: 'h3', text: '技术领域' },
+            { kind: 'p', text: '本发明属于机械领域。' },
+            { kind: 'h3', text: '背景技术' },
+            { kind: 'p', text: '现有装置缺少摘要附图落版度量。' },
+            { kind: 'h3', text: '发明内容' },
+            { kind: 'p', text: '本发明提供一种装置。' },
+            { kind: 'h3', text: '附图说明' },
+            { kind: 'p', text: '图1为装置的立体图；图2为装置的剖视图。' },
+            { kind: 'h3', text: '具体实施方式' },
+            { kind: 'p', text: '下面结合附图对本发明作进一步说明。' },
+          ] as { kind: 'h3' | 'p'; text: string }[],
+          figures: [tall, wide],
+        },
+        outputName: '摘要附图落版',
+        outputDir: dir,
+      }, { ...common, outputRoot: dir, figureScale: 1 }, dir, new AbortController().signal)
+
+      const metrics = built.figureMetrics ?? []
+      expect(metrics).toHaveLength(3)
+      expect(metrics[0]).toMatchObject({
+        section: 'abstract_figure',
+        figureIndex: 0,
+        figureNumber: 1,
+        widthBasis: 'section-box',
+        boxMm: [40, 60],
+        scaleSource: 'raster-dpi',
+        fontSizeSource: 'not-measured',
+        charHeightSource: 'not-measured',
+        shadow: { metric: 'paper_font_size_mm', thresholdMm: 1, status: 'not-measured' },
+        source: { kind: 'raster', pixelWidth: 100, pixelHeight: 150, hasGenerationMetadata: false },
+      })
+      expect(metrics[0]?.placedWidthMm).toBeCloseTo(40, 2)
+      expect(metrics[0]?.placedHeightMm).toBeCloseTo(60, 2)
+      expect(metrics[0]?.paperFontSizeMm).toBeUndefined()
+      expect(metrics[0]?.paperCharHeightMm).toBeUndefined()
+      expect(built.warnings).toContain(
+        `摘要附图字号（review 待确认稿）：摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 ${tall}），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm`,
+      )
+      expect(metrics[1]).toMatchObject({
+        section: 'figures',
+        figureIndex: 0,
+        widthBasis: 'template-width',
+        source: { kind: 'raster', pixelWidth: 100, pixelHeight: 150 },
+      })
+      expect(metrics[1]?.boxMm).toBeUndefined()
+      expect(metrics[1]?.placedWidthMm).toBeCloseTo(145, 2)
+      expect(metrics[1]?.placedHeightMm).toBeCloseTo(217.5, 2)
+      expect(metrics[2]).toMatchObject({
+        section: 'figures',
+        figureIndex: 1,
+        widthBasis: 'template-width',
+        source: { kind: 'raster', pixelWidth: 150, pixelHeight: 100 },
+      })
+      expect(metrics[2]?.placedWidthMm).toBeCloseTo(145, 2)
+      expect(metrics[2]?.placedHeightMm).toBeCloseTo(96.67, 1)
+
+      const facts = await inspectFinalDocx(built.docxPath)
+      expect(facts.drawingExtents).toHaveLength(3)
+      expect(facts.drawingExtents[0]?.widthMm).toBeCloseTo(40, 1)
+      expect(facts.drawingExtents[0]?.heightMm).toBeCloseTo(60, 1)
+      expect(facts.drawingExtents[1]?.widthMm).toBeCloseTo(145, 1)
+      expect(facts.drawingExtents[1]?.heightMm).toBeCloseTo(217.5, 1)
+      expect(facts.drawingExtents[2]?.widthMm).toBeCloseTo(145, 1)
+      expect(facts.drawingExtents[2]?.heightMm).toBeCloseTo(96.67, 1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
   it('无附图发明省略摘要附图与说明书附图两节，成品仍通过验收', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-nofig-'))
     try {
@@ -293,4 +449,306 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       await rm(dir, { recursive: true, force: true })
     }
   }, 120_000)
+
+  function formalDraft(bodyLine: string): SpecDraft {
+    return {
+      meta: {
+        caseNumber: 'CN-2026-E2E-02',
+        title: '一种检测装置',
+        applicant: '待补录',
+        inventor: '示例发明人',
+        agent: '____',
+        date: '2026-12-16',
+      },
+      claims: ['一种检测装置，其特征在于，包括壳体。'],
+      abstract: [`本发明公开一种检测装置，包括壳体，${bodyLine}。`],
+      figureFiles: [],
+      sections: {
+        technicalField: [{ kind: 'paragraph', text: '本发明涉及检测装置技术领域。' }],
+        background: [{ kind: 'paragraph', text: '现有检测装置精度不足。' }],
+        summary: [{ kind: 'paragraph', text: `本发明提供一种检测装置，${bodyLine}。` }],
+        drawingDescriptions: [],
+        embodiment: [{ kind: 'paragraph', text: '实施例：包括壳体。' }],
+      },
+    }
+  }
+
+  function formalProviders() {
+    const receiptState = {
+      profile: 'filing',
+      spec_check_passed: true,
+      figure_consistency_status: 'not_applicable',
+      figure_consistency_findings: [],
+      enablement_passed: true,
+      claim_breadth_passed: true,
+      draft_review_passed: true,
+      revision_ledger_reconciliation: { roundCount: 1, persisting: 0, dismissed: 0, unclassified: 0 },
+      legal_gaps_passed: true,
+      draft_quality_matrix: {
+        verdicts: [],
+        passed: 7,
+        failed: 0,
+        unassessed: 0,
+        assessed: 7,
+        score: 100,
+        passedAll: true,
+        readiness: 'checks-clear',
+      },
+    }
+    const providers: FigureCapabilityProviders = {
+      verification: { verify: () => Promise.reject(new Error('unused')) },
+      artifacts: { read: () => Promise.reject(new Error('unused')) },
+      approvals: {
+        verify: async request => ({ receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' }),
+      },
+      filingPreflight: {
+        resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
+        auditDraft: (request) => {
+          const texts = filingTextsFromDraft(request.draft)
+          return {
+            violations: [],
+            notAssessed: [],
+            formalBlockingPassed: true,
+            draftDigest: draftTextsDigest({
+              text: texts.text,
+              claims: texts.claims,
+              abstract: texts.abstract,
+              title: request.draft.meta.title,
+            }),
+          }
+        },
+      },
+      filingReview: {
+        verify: async (request) => {
+          const receipt: FilingReviewReceipt = buildFilingReviewReceipt({
+            caseId: request.caseId,
+            draftDigest: request.draftDigest,
+            projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+            completed: true,
+            degradedSteps: [],
+            state: receiptState,
+          })
+          return { receiptRef: request.receiptRef, receipt }
+        },
+      },
+    }
+    return providers
+  }
+
+  it('delivers a formal figureless filing with content-addressed filename and verifiable artifacts', async () => {
+    const python = enginePython()
+    if (python === undefined) throw new Error('本机缺少可运行引擎的解释器')
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-formal-'))
+    try {
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const signal = new AbortController().signal
+      const draft = formalDraft('检测精度按估算值给出，须另行核定')
+      const digest = filingDraftProjectionDigest(
+        filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), { figureEvidenceRefs: [] }),
+      )
+      const stem = `正式件.formal-${digest.slice(7)}`
+      const pdfPath = join(dir, `${stem}.pdf`)
+      const pdf = await PDFDocument.create()
+      pdf.addPage([595, 842])
+      await writeFile(pdfPath, await pdf.save())
+      const policy = resolveContentHygienePolicy()
+      const options: BuildEngineOptions = {
+        subprocess,
+        pythonPath: python,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: dir,
+        workRoot: dir,
+        figureScale: 1,
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off',
+        contentHygienePolicy: policy,
+        figureCapabilities: () => formalProviders(),
+      }
+      const result = await buildFiling({
+        content: contentFromDraft(draft),
+        draft,
+        outputName: '正式件',
+        outputDir: dir,
+        deliveryProfile: 'formal',
+        caseId: 'CN-2026-E2E-02',
+        filingReviewRef: `filing_review@${'a'.repeat(64)}`,
+        signingReceiptRef: `figure_review@${'b'.repeat(64)}`,
+        deliveryPdf: pdfPath,
+      }, options, dir, signal)
+
+      expect(result.deliveryProfile).toBe('formal')
+      expect(result.docxPath).toBe(join(dir, `${stem}.docx`))
+      expect(result.draftDigest).toBe(digest)
+      expect(result.warnings).toEqual(['效果来源提示：估算', '效果来源提示：须另行核定'])
+      expect(result.pendingBibliographic).toEqual([
+        { field: 'applicant', value: '待补录' },
+        { field: 'agent', value: '____' },
+      ])
+      const facts = await inspectFinalDocx(result.docxPath)
+      expect(facts.text).toContain('检测精度按估算值给出')
+      expect(facts.media).toEqual([])
+      const pdfFacts = await inspectFinalPdf(pdfPath)
+      expect(pdfFacts.pageCount).toBe(1)
+      const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
+      expect(manifest).toMatchObject({
+        version: 3,
+        caseId: 'CN-2026-E2E-02',
+        deliveryProfile: 'formal',
+        draftDigest: digest,
+        filingReviewRef: `filing_review@${'a'.repeat(64)}`,
+        signingReceiptRef: `figure_review@${'b'.repeat(64)}`,
+        docxSha256: facts.sha256,
+        pdfSha256: pdfFacts.sha256,
+        media: facts.media.map(entry => ({ name: entry.name, sha256: entry.sha256 })),
+        verification: { passed: true, errors: [] },
+      })
+      expect(result.verification.info.contentHygiene?.policyDigest).toBe(policy.digest)
+      expect(policy.digest).toBe(`sha256:${contentDigest(JSON.parse(policy.text))}`)
+      const props = spawnSync(python, ['-c', [
+        'import json, sys',
+        'from docx import Document',
+        'p = Document(sys.argv[1]).core_properties',
+        'print(json.dumps([p.category, p.subject, p.comments], ensure_ascii=False))',
+      ].join('\n'), result.docxPath], { encoding: 'utf8' })
+      expect(props.status).toBe(0)
+      const [category, subject, comments] = JSON.parse(props.stdout) as string[]
+      expect(category).toBe('formal')
+      expect(subject).toBe(`正式提交件 draftDigest=${digest}`)
+      expect(comments).toBe(`正式提交件 draftDigest=${digest}`)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it('marks review output and rejects internal traces only for formal delivery', async () => {
+    const python = enginePython()
+    if (python === undefined) throw new Error('本机缺少可运行引擎的解释器')
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-hygiene-'))
+    try {
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const signal = new AbortController().signal
+      const draft = formalDraft('内部复核稿待补充')
+      const policy = resolveContentHygienePolicy({ internalTraces: ['内部复核稿'] })
+      const options: BuildEngineOptions = {
+        subprocess,
+        pythonPath: python,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: dir,
+        workRoot: dir,
+        figureScale: 1,
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off',
+        contentHygienePolicy: policy,
+      }
+      const review = await buildFiling({
+        content: contentFromDraft(draft),
+        draft,
+        outputName: '待确认件',
+        outputDir: dir,
+      }, options, dir, signal)
+      expect(review.deliveryProfile).toBe('review')
+      expect(review.docxPath.endsWith('待确认件（待确认稿，非提交件）.docx')).toBe(true)
+      expect(review.warnings.join('\n')).toContain('内部痕迹未清除：内部复核稿')
+      expect(review.warnings.join('\n')).toContain('正文占位未清除：待补充')
+      const props = spawnSync(python, ['-c', [
+        'import json, sys',
+        'from docx import Document',
+        'p = Document(sys.argv[1]).core_properties',
+        'print(json.dumps([p.category, p.subject], ensure_ascii=False))',
+      ].join('\n'), review.docxPath], { encoding: 'utf8' })
+      expect(props.status).toBe(0)
+      expect(JSON.parse(props.stdout)).toEqual(['review', '待确认稿，非提交件'])
+
+      const digest = filingDraftProjectionDigest(
+        filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), { figureEvidenceRefs: [] }),
+      )
+      const oldFormal = join(dir, `正式件.formal-${digest.slice(7)}.docx`)
+      await writeFile(oldFormal, 'old-formal')
+      const formalOptions: BuildEngineOptions = {
+        ...options,
+        figureCapabilities: () => formalProviders(),
+      }
+      await expect(buildFiling({
+        content: contentFromDraft(draft),
+        draft,
+        outputName: '正式件',
+        outputDir: dir,
+        deliveryProfile: 'formal',
+        caseId: 'CN-2026-E2E-02',
+        filingReviewRef: `filing_review@${'a'.repeat(64)}`,
+        signingReceiptRef: `figure_review@${'b'.repeat(64)}`,
+      }, formalOptions, dir, signal)).rejects.toMatchObject({ code: 'filing_verification_failed' })
+      expect(await readFile(oldFormal, 'utf8')).toBe('old-formal')
+      expect(existsSync(join(dir, `正式件.formal-${digest.slice(7)}.figure-delivery.json`))).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it('rejects malformed content hygiene policies and formal digests in the Python engine', async () => {
+    const python = enginePython()
+    if (python === undefined) throw new Error('本机缺少可运行引擎的解释器')
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-python-guard-'))
+    try {
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const signal = new AbortController().signal
+      const draft = formalDraft('检测精度按估算值给出')
+      const options: BuildEngineOptions = {
+        subprocess,
+        pythonPath: python,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: dir,
+        workRoot: dir,
+        figureScale: 1,
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off',
+      }
+      const built = await buildFiling({
+        content: contentFromDraft(draft),
+        draft,
+        outputName: 'guard',
+        outputDir: dir,
+      }, options, dir, signal)
+      const engineDir = getEngineDir()
+      const basePolicy = JSON.parse(resolveContentHygienePolicy().text) as Record<string, unknown>
+      const badPolicies: [Record<string, unknown>, string][] = [
+        [{ ...basePolicy, version: true }, '版本不受支持'],
+        [{ ...basePolicy, unexpected: [] }, '未知字段'],
+        [{ ...basePolicy, internalTraces: ['  '] }, '空词条'],
+      ]
+      for (const [index, [policy, message]] of badPolicies.entries()) {
+        const policyPath = join(dir, `bad-policy-${String(index)}.json`)
+        await writeFile(policyPath, JSON.stringify(policy))
+        const result = spawnSync(python, [
+          join(engineDir, 'verify.py'),
+          '--spec', defaultSpecPath(),
+          '--docx', built.docxPath,
+          '--template', defaultTemplatePath(),
+          '--content-policy', policyPath,
+          '--delivery-profile', 'review',
+        ], { encoding: 'utf8' })
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain(message)
+      }
+      const contentPath = join(dir, 'content.json')
+      await writeFile(contentPath, JSON.stringify(contentFromDraft(draft)))
+      const build = spawnSync(python, [
+        join(engineDir, 'build.py'),
+        '--spec', defaultSpecPath(),
+        '--content', contentPath,
+        '--template', defaultTemplatePath(),
+        '--out', join(dir, 'bad-formal.docx'),
+        '--delivery-profile', 'formal',
+        '--draft-digest', `sha256:${'A'.repeat(64)}`,
+      ], { encoding: 'utf8' })
+      expect(build.status).not.toBe(0)
+      expect(build.stderr).toContain('小写十六进制')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
 })

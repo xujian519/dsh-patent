@@ -8,6 +8,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { resolveDomain as resolveClaimDomain } from '@deepseek-ai/dsh-patent-core'
+import { PatentToolError } from '../error.ts'
 import { createToolInputReader, requireNonBlankText } from './internal/tool-input.ts'
 import type { PatentType, TechDomain } from './draft-claims.ts'
 import { WARNINGS_SCHEMA } from './internal/tool-output.ts'
@@ -42,12 +43,16 @@ export type DraftSpecificationInput = {
   tech_domain?: TechDomain
   /** Patent type: invention or utility model (default invention). */
   patent_type?: PatentType
+  /** Technical field explicitly supplied for the abstract (optional; never inferred from tech_domain). */
+  technical_field?: string
   /** Technical problem to solve (optional). */
   technical_problem?: string
   /** Technical solution description (optional). */
   technical_solution?: string
   /** Beneficial effects (optional). */
   beneficial_effects?: string
+  /** Main use explicitly supplied for the abstract (optional; never inferred from beneficial_effects). */
+  main_use?: string
   /** Background / prior-art description (optional). */
   background?: string
   /** Drawing descriptions (optional, body only, e.g. "整体结构示意图"; no figure number prefix or terminal punctuation). */
@@ -100,7 +105,7 @@ export type DraftSpecificationOutput = {
   amendment_reserve: AmendmentReserveResult
 }
 
-const DESCRIPTION = '根据技术交底书或技术方案撰写符合要求的专利说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式五部分，无附图发明省略附图说明），具体实施方式按实施例标题分块并复核原文锚点，标注命中的 PFIE 特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的实施例块整块丢弃，两项都未命中时记为未命中特征，标题前的总述段不要求这些引用。给出权利要求书时，把交底原文里按「权利要求N」与「结构等同 / 步骤替换 / 数值上下界」写明的替代抄入实施例索引；定位不到的只记缺口，不补写。同时生成不超过 300 字、含关键词行的确定性摘要。当用户要求撰写说明书、写专利申请文件时使用，避免自行手写说明书文本。'
+const DESCRIPTION = '根据技术交底书或技术方案撰写符合要求的专利说明书草案（技术领域/背景技术/发明内容/附图说明/具体实施方式五部分，无附图发明省略附图说明），具体实施方式按实施例标题分块并复核原文锚点，标注命中的 PFIE 特征编号与附图标记；摘录未命中原文、有特征表却未命中特征、或有附图标记表却未命中标记的实施例块整块丢弃，两项都未命中时记为未命中特征，标题前的总述段不要求这些引用。给出权利要求书时，把交底原文里按「权利要求N」与「结构等同 / 步骤替换 / 数值上下界」写明的替代抄入实施例索引；定位不到的只记缺口，不补写。同时生成不超过 300 字、不含关键词行的确定性摘要：按名称、所属技术领域（technical_field）、技术问题、技术方案要点、主要用途（main_use）组织；缺少技术领域或主要用途时只给提示，不从 tech_domain 枚举标签或有益效果猜测；超长时先按完整句压缩或省略有益效果与修饰，必要要素本身超限则返回可操作的校验错误，不在句中截断或删除必要要素。当用户要求撰写说明书、写专利申请文件时使用，避免自行手写说明书文本。'
 
 /**
  * Render the canonical draft into model-facing Markdown.
@@ -199,38 +204,121 @@ function buildEmbodiments(build: EmbodimentBuild, patentType: PatentType | undef
   return { ...base, content: `${base.content}\n\n实施例索引\n${indexText}` }
 }
 
-/** Trim to a codepoint budget, never splitting a surrogate pair. */
-function clip(text: string, limit: number): string {
-  const chars = Array.from(text)
-  return chars.length <= limit ? text : chars.slice(0, limit).join('')
+/** 摘要字符上限（按 Unicode 码点计）。 */
+const ABSTRACT_CHAR_LIMIT = 300
+
+/** 读取并规范化一个摘要来源字段：去首尾空白与句末标点，再统一给裸附图标记补括号。 */
+function abstractField(text: string | undefined): string {
+  return parenthesizeMarks((text ?? '').trim().replace(/[。；;，,！？!?]+$/u, '').trim())
+}
+
+/** 按 Unicode 码点计算文本长度。 */
+function codepointLength(text: string): number {
+  return Array.from(text).length
+}
+
+/**
+ * 把可选效果按完整句截到字符预算内；不从中截断句子。
+ * @param text - 可选效果全文。
+ * @param budget - 可容纳的字符数。
+ * @returns 能完整容纳的效果句；一句都放不下时为空串。
+ */
+function fitEffectSentences(text: string, budget: number): string {
+  const sentences = [...text.matchAll(/[^\s。；;！？!?][^。；;！？!?]*[。；;！？!?]?/gu)].map(match => match[0])
+  let result = ''
+  for (const sentence of sentences) {
+    const candidate = result + sentence
+    if (codepointLength(candidate) > budget) break
+    result = candidate
+  }
+  return result
+}
+
+/** 摘要组合结果：正文、缺失来源要素与效果压缩标记。 */
+type ComposedAbstract = {
+  readonly abstract: string
+  readonly missingElements: readonly string[]
+  readonly effectsOmitted: boolean
+}
+
+/**
+ * 按显式来源组合五要素摘要，并返回缺少来源的要素。
+ *
+ * 必要要素（名称、已提供的技术领域/技术问题/技术方案/主要用途）保持全文，
+ * 不在句中截断；总长超过 300 字时先按完整句压缩或省略可选的有益效果与修饰，
+ * 必要要素本身超限则抛出可操作的校验错误。
+ * @param input - the specification-drafting request.
+ * @returns the abstract text, missing element labels and whether effects were reduced.
+ */
+function composeAbstractParts(input: DraftSpecificationInput): ComposedAbstract {
+  const title = input.title.trim()
+  const subject = title.startsWith('一种') ? title : `一种${title}`
+  const term = input.patent_type === 'utility_model' ? '本实用新型' : '本发明'
+  // 摘要正文与摘要校验共用同一标号判据：来源字段里的裸标号先补括号，避免草稿自己生成的摘要被自己的检查拒绝。
+  const field = abstractField(input.technical_field)
+  const problem = abstractField(input.technical_problem)
+  const solution = abstractField(input.technical_solution)
+  const use = abstractField(input.main_use)
+  const effects = abstractField(input.beneficial_effects)
+  const missingElements: string[] = []
+  if (field.length === 0) missingElements.push('技术领域（technical_field）')
+  if (problem.length === 0) missingElements.push('技术问题（technical_problem）')
+  if (solution.length === 0) missingElements.push('技术方案（technical_solution）')
+  if (use.length === 0) missingElements.push('主要用途（main_use）')
+  const parts = [`${term}公开了${subject}`]
+  if (field.length > 0) parts.push(`，属于${field}`)
+  if (problem.length > 0) parts.push(`，要解决的技术问题是${problem}`)
+  if (solution.length > 0) parts.push(`。技术方案：${solution}`)
+  if (use.length > 0) parts.push(`。主要用途：${use}`)
+  const core = parts.join('')
+  const withEffects = (effectText: string): string => `${core}${effectText.length > 0 ? `。有益效果：${effectText}` : ''}。`
+  const coreOnly = withEffects('')
+  if (codepointLength(coreOnly) > ABSTRACT_CHAR_LIMIT) {
+    const fields = Object.entries({
+      title,
+      technical_field: field,
+      technical_problem: problem,
+      technical_solution: solution,
+      main_use: use,
+    }).filter(([, value]) => value.length > 0)
+      .map(([name, value]) => `${name} ${String(codepointLength(value))} 字`)
+      .join('、')
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `摘要必要要素超过 ${String(ABSTRACT_CHAR_LIMIT)} 字上限（当前 ${String(codepointLength(coreOnly))} 字；${fields}）。请压缩必要输入后重新生成；不会在句中截断或删除必要要素换取长度。`,
+      { tool: 'draft_specification' },
+    )
+  }
+  if (effects.length === 0) {
+    return { abstract: coreOnly, missingElements, effectsOmitted: false }
+  }
+  const full = withEffects(effects)
+  if (codepointLength(full) <= ABSTRACT_CHAR_LIMIT) {
+    return { abstract: full, missingElements, effectsOmitted: false }
+  }
+  const prefix = `${core}。有益效果：`
+  const budget = ABSTRACT_CHAR_LIMIT - codepointLength(prefix) - 1
+  const fitted = fitEffectSentences(effects, budget)
+  return {
+    abstract: fitted.length === 0 ? coreOnly : withEffects(fitted),
+    missingElements,
+    effectsOmitted: true,
+  }
 }
 
 /**
  * Compose a deterministic abstract from the same fields the draft uses.
  *
- * The abstract never cites a claim number and always ends with a keyword line;
- * bare component marks are parenthesized so the result passes `checkAbstract`,
- * and the body is clipped so the whole text stays within the 300-character limit.
+ * The abstract never cites a claim number and carries no keyword line; bare
+ * component marks are parenthesized so the result passes `checkAbstract`.
+ * Optional effects are reduced at sentence boundaries before a core-element
+ * overrun is rejected as an invalid tool input.
  * @param input - the specification-drafting request.
  * @returns the abstract text (1..300 characters).
+ * @throws PatentToolError 必要要素本身超过 300 字上限时。
  */
 export function composeAbstract(input: DraftSpecificationInput): string {
-  const title = input.title.trim()
-  const subject = title.startsWith('一种') ? title : `一种${title}`
-  // 摘要正文与摘要校验共用同一标号判据：来源字段里的裸标号先补括号，避免草稿自己生成的摘要被自己的检查拒绝。
-  const problem = parenthesizeMarks(input.technical_problem?.trim() ?? '')
-  const solution = parenthesizeMarks(input.technical_solution?.trim() ?? '')
-  const effects = parenthesizeMarks(input.beneficial_effects?.trim() ?? '')
-  const keywordSource = subject.replace(/^一种/, '').replace(/[，。；、：:,.;\s]/g, '')
-  const keywords = `关键词：${clip(keywordSource, 20)}`
-  const subjectTerm = input.patent_type === 'utility_model' ? '本实用新型' : '本发明'
-  const parts = [`${subjectTerm}公开了${subject}`]
-  if (problem.length > 0) parts.push(`，要解决的技术问题是${problem}`)
-  if (solution.length > 0) parts.push(`。技术方案：${solution}`)
-  if (effects.length > 0) parts.push(`。有益效果：${effects}`)
-  const body = parts.join('').replace(/[。；]+$/, '')
-  const budget = 300 - Array.from(keywords).length - 1
-  return `${clip(body, budget)}。${keywords}`
+  return composeAbstractParts(input).abstract
 }
 
 function resolveDomain(hint: TechDomain | undefined, title: string, input: DraftSpecificationInput): TechDomain {
@@ -285,6 +373,13 @@ export function draftSpecification(input: DraftSpecificationInput): DraftSpecifi
     claimsText: input.claims ?? '',
   })
   warnings.push(...amendmentReserveWarnings(amendmentReserve))
+  const abstractParts = composeAbstractParts(input)
+  if (abstractParts.missingElements.length > 0) {
+    warnings.push(`摘要缺少必要要素：${abstractParts.missingElements.join('、')}（首期 warning；不从 tech_domain 枚举标签或有益效果句推断，请补充对应显式输入）`)
+  }
+  if (abstractParts.effectsOmitted) {
+    warnings.push('摘要超过 300 字预算：已按完整句压缩或省略有益效果，必要要素全文保留')
+  }
   const sections = [
     buildTechField(title, domain, patentType),
     buildBackground(input.background),
@@ -297,7 +392,7 @@ export function draftSpecification(input: DraftSpecificationInput): DraftSpecifi
     title,
     tech_domain: domain,
     patent_type: patentType,
-    abstract: composeAbstract(input),
+    abstract: abstractParts.abstract,
     sections,
     embodiment_blocks: embodimentBuild.blocks,
     dropped_embodiment_blocks: embodimentBuild.dropped,
@@ -440,9 +535,11 @@ export function createDraftSpecificationTool(): ToolDefinition {
       title: { type: 'string', required: true, description: '发明名称（不超过 25 字）' },
       tech_domain: { type: 'string', enum: ['mechanical', 'electrical', 'chemical', 'software', 'general'], description: '技术领域（为空时自动识别）' },
       patent_type: { type: 'string', enum: ['invention', 'utility_model'], description: '专利类型：发明或实用新型（默认 invention）' },
-      technical_problem: { type: 'string', description: '要解决的技术问题（可选）' },
-      technical_solution: { type: 'string', description: '技术方案描述（可选）' },
-      beneficial_effects: { type: 'string', description: '有益效果（可选）' },
+      technical_field: { type: 'string', description: '所属技术领域（可选，摘要直接引用的显式来源；缺省时摘要不写技术领域并提示，不从 tech_domain 枚举推断）' },
+      technical_problem: { type: 'string', description: '要解决的技术问题（可选，摘要与发明内容使用）' },
+      technical_solution: { type: 'string', description: '技术方案描述（可选，摘要与发明内容使用）' },
+      beneficial_effects: { type: 'string', description: '有益效果（可选，摘要超长时优先按完整句压缩或省略）' },
+      main_use: { type: 'string', description: '主要用途（可选，摘要直接引用的显式来源；缺省时摘要不写主要用途并提示，不从有益效果推断）' },
       background: { type: 'string', description: '背景技术/现有技术描述（可选）' },
       drawing_descriptions: { type: 'array', items: { type: 'string' }, description: '附图说明（可选，每项只写图名与描述文字，不含图号与句末标点，如 "整体结构示意图"）' },
       figure_analysis: { type: 'array', items: { type: 'json' }, description: '附图智能分析结果（可选，未提供 drawing_descriptions 时自动生成附图说明）' },
@@ -461,7 +558,7 @@ export function createDraftSpecificationTool(): ToolDefinition {
           title: { type: 'string', required: true },
           tech_domain: { type: 'string', required: true, enum: ['mechanical', 'electrical', 'chemical', 'software', 'general'] },
           patent_type: { type: 'string', required: true, enum: ['invention', 'utility_model'] },
-          abstract: { type: 'string', required: true, description: '确定性摘要（≤300 字，含关键词行，不引用权利要求编号）' },
+          abstract: { type: 'string', required: true, description: '确定性摘要（≤300 字，不含关键词行，不引用权利要求编号）' },
           sections: { type: 'array', required: true, items: SECTION_SCHEMA },
           embodiment_blocks: { type: 'array', required: true, items: EMBODIMENT_BLOCK_SCHEMA, description: '保留的实施例块及其特征/附图引用' },
           dropped_embodiment_blocks: { type: 'array', required: true, items: DROPPED_EMBODIMENT_BLOCK_SCHEMA, description: '未进入说明书的实施例块：空块、摘录未命中原文、有特征表却未命中特征、有附图标记表却未命中标记' },

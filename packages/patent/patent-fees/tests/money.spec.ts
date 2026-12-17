@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPercent, formatFen, parseYuan, sumFen } from '../src/money.ts'
+import { applyPercent, checkedMultiply, formatFen, parseYuan, sumFen } from '../src/money.ts'
 
 describe('money', () => {
   it('parses decimal yuan into 分', () => {
@@ -38,5 +38,13 @@ describe('money', () => {
   it('sums 分', () => {
     expect(sumFen([])).toBe(0)
     expect(sumFen([1, 2, 300])).toBe(303)
+  })
+
+  it('refuses arithmetic that leaves the safe-integer range', () => {
+    expect(() => checkedMultiply(Number.MAX_SAFE_INTEGER, 2)).toThrow(/overflows safe integer range/)
+    expect(() => applyPercent(Number.MAX_SAFE_INTEGER, 100)).toThrow(/overflows safe integer range/)
+    expect(() => sumFen([Number.MAX_SAFE_INTEGER, 1])).toThrow(/overflows safe integer range/)
+    expect(() => formatFen(Number.MAX_SAFE_INTEGER + 1)).toThrow(/overflows safe integer range/)
+    expect(checkedMultiply(90000, 2)).toBe(180000)
   })
 })

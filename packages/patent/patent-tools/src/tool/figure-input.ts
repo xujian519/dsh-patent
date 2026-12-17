@@ -92,13 +92,13 @@ export type GeneratePatentFigureDeps = {
    * 图面文字换成轮廓路径，导出文件不再依赖阅读器字体。宿主仅在
    * Config.figureTextToPath 开启时注入，缺省视为不转换。
    */
-  outlineText?: OutlineTextPort
+  outlineText?: OutlineTextPort | undefined
   /**
    * 可选格式导出（inkscape-renderer 的 exportWithInkscape 或测试注入）。注入后，
    * 非 SVG 输出在需要落版或图型本身只有 SVG 通路时改走「SVG 全链 + Inkscape 导出」；
    * 未注入时保持渲染器直接出图（落版与渲染复核对非 SVG 不生效）。
    */
-  exportFigure?: ExportFigurePort
+  exportFigure?: ExportFigurePort | undefined
   /**
    * 显式输出目录（绝对路径）。设置后附图写到这里，包括旧的 `patent/figures`。
    * 缺省时写入已解析案卷目录的 `04-撰写/`。
@@ -111,7 +111,7 @@ export type GeneratePatentFigureDeps = {
    * `sections.source`（模型文件 + 剖切平面）展开成轮廓与剖面线段。未注入时给 `source`
    * 报 setup_required —— 需要 FreeCAD，不静默改用示意图。
    */
-  sectionSource?: SectionSourcePorts
+  sectionSource?: SectionSourcePorts | undefined
   /** 可选 upsert 进附图索引（写入失败静默降级）。 */
   upsertIndex?: (entry: GeneratePatentFigureIndexEntry) => Promise<void>
   /** 可选读取附图索引（figure_family 跨图续号用；声明家族而缺省时调用报错）。 */

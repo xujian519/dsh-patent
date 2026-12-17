@@ -13,14 +13,16 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/verify-patent-figure
  */
 
+import { readFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
   FigureAcceptanceFile,
-  FigureCheckReport,
   FigureChecks,
+  FigureReviewCriteria,
   PatentType,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
@@ -35,16 +37,14 @@ import {
   parseDrawingArtifactJson,
   parseFigureAcceptanceJson,
   readDrawingArtifactVersion,
-  resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
-import { resolve } from 'node:path'
 import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
-import { buildFigureAcceptanceFile, notAssessedCheckReport, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
+import { buildFigureAcceptanceFile, buildFigureFormChecks, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
 import type { FigureFormCheckReports } from '../figure/acceptance.ts'
 import { computeCaseChecks, figureMarkEntriesFromArtifacts, splitClaimTexts } from '../figure/case-checks.ts'
 import type { CaseCheckComputation } from '../figure/case-checks.ts'
@@ -363,6 +363,38 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
 }
 
 /**
+ * 判断源图旁是否有可用的生成侧字号元数据（`figure-input.json`）。
+ *
+ * 元数据存在时，`textCount=0`（文字已转路径）可从中得到字号；否则字高与标号净距
+ * 未量测。读取失败或字段非法按无元数据处理，不抛错。
+ * @param svgPath - 被复核 SVG 的绝对路径。
+ * @returns 存在有效字号元数据时 true。
+ */
+async function hasFigureGenerationMetadata(svgPath: string): Promise<boolean> {
+  const stem = basename(svgPath).replace(/\.[^.]*$/, '')
+  const sidecar = join(dirname(svgPath), `${stem}.figure-input.json`)
+  try {
+    const parsed: unknown = JSON.parse(await readFile(sidecar, 'utf8'))
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false
+    const data = parsed as Record<string, unknown>
+    const candidates: unknown[] = []
+    const sections = data['sections']
+    if (typeof sections === 'object' && sections !== null && !Array.isArray(sections)) {
+      candidates.push((sections as Record<string, unknown>)['label_font_size_mm'])
+    }
+    candidates.push(data['label_font_size_mm'], data['font_size_mm'])
+    const generation = data['generation_metrics']
+    if (typeof generation === 'object' && generation !== null && !Array.isArray(generation)) {
+      candidates.push((generation as Record<string, unknown>)['font_size_mm'])
+    }
+    return candidates.some(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
+  } catch {
+    // 元数据缺失或不可读：按未量测处理，不阻断交付。
+    return false
+  }
+}
+
+/**
  * 执行一次图面量测，并在给出验收三项参数时写出验收文件。
  * @param args - 工具入参。
  * @param deps - 路径基准、字高下限与验收文件版本。
@@ -425,12 +457,18 @@ async function verifyFigure(
   const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
     ? checkFigureHierarchy(args.hierarchy, args.claims)
     : []
-  const deliveryFindings = args.delivery_review === true
-    ? checkFigureDelivery(svg, {
+  let deliveryCriteria: FigureReviewCriteria['delivery'] | undefined
+  let deliveryFindings: ReturnType<typeof checkFigureDelivery> = []
+  if (args.delivery_review === true) {
+    deliveryCriteria = {
+      ...(args.target_office === undefined ? {} : { office: args.target_office }),
+      ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
+    }
+    deliveryFindings = checkFigureDelivery(svg, {
       ...(args.target_office === undefined ? {} : { office: args.target_office }),
       ...(args.patent_type === undefined ? {} : { patentType: args.patent_type }),
     })
-    : []
+  }
   let acceptance: FigureAcceptanceReceipt | undefined
   if (artifactRefArg !== undefined && caseId !== undefined) {
     acceptance = await writeAcceptanceRecord({
@@ -444,12 +482,22 @@ async function verifyFigure(
       svg,
       report,
       toolVersion: deps.toolVersion ?? '1',
+      ...(clearanceMm === undefined ? {} : { clearanceMm }),
       ...(minFontMm === undefined ? {} : { minFontMm }),
+      ...(deliveryCriteria === undefined ? {} : { deliveryReview: deliveryCriteria }),
       ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
       ...(args.claims === undefined ? {} : { claims: splitClaimTexts([args.claims]) }),
-      formChecks: figureFormChecks(deliveryFindings, args.delivery_review === true),
+      formChecks: buildFigureFormChecks(deliveryFindings, args.delivery_review === true),
     })
   }
+  const unmeasuredFindings: FigureFinding[] = report.textCount === 0
+    && !(await hasFigureGenerationMetadata(absPath))
+    ? [{
+      check: 'not-measured',
+      advisory: true,
+      message: '图面没有 <text> 元素（可能已转路径），且无生成侧字号元数据或路径轮廓度量：字高与标号净距未量测；本项为 Q3a shadow 提示，不阻断交付',
+    }]
+    : []
   return {
     path,
     absolutePath: absPath,
@@ -462,7 +510,7 @@ async function verifyFigure(
     ...(report.labelGaps.length === 0
       ? {}
       : { labelGaps: report.labelGaps.map(entry => ({ text: entry.text, gapMm: entry.gapMm })) }),
-    findings: [...report.findings, ...hierarchyFindings, ...deliveryFindings]
+    findings: [...report.findings, ...unmeasuredFindings, ...hierarchyFindings, ...deliveryFindings]
       .map(finding => ({
         check: finding.check,
         message: finding.message,
@@ -473,55 +521,6 @@ async function verifyFigure(
 }
 
 /** 验收写盘所需的本次复核结果。 */
-/**
- * 把交付复核发现与形式合规口径写成验收记录里的两份报告。
- *
- * 交付复核未启用时写 `not_assessed`，而不是省略：验收记录必须能区分「没有阻断项」
- * 与「没有复核」。形式合规的输入（色彩策略、图号、摘要附图）不经过本工具，因此
- * 始终记为 `not_assessed`，并写明缺的是哪组证据。
- * @param findings - 本次交付复核发现。
- * @param reviewed - 本次是否启用了交付复核。
- * @returns 交付复核与形式合规报告。
- */
-function figureFormChecks(
-  findings: ReturnType<typeof checkFigureDelivery>,
-  reviewed: boolean,
-): FigureFormCheckReports {
-  const mapped = findings.map(finding => ({
-    check: finding.check,
-    severity: finding.advisory === true ? 'advisory' as const : 'blocking' as const,
-    message: finding.message,
-  }))
-  const blocking = mapped.filter(finding => finding.severity === 'blocking').length
-  const advisory = mapped.length - blocking
-  let summary = '交付复核无阻断项。'
-  if (blocking > 0 && advisory > 0) {
-    summary = `交付复核有 ${String(blocking)} 条阻断项、${String(advisory)} 条提示。`
-  } else if (blocking > 0) {
-    summary = `交付复核有 ${String(blocking)} 条阻断项。`
-  } else if (advisory > 0) {
-    summary = `交付复核无阻断项，${String(advisory)} 条提示。`
-  }
-  let deliveryReview: FigureCheckReport
-  if (reviewed) {
-    deliveryReview = {
-      status: blocking > 0 ? 'failed' : 'passed',
-      findings: mapped,
-      assessmentIssues: [],
-      summary,
-    }
-  } else {
-    deliveryReview = notAssessedCheckReport('delivery-review', '本次复核未启用交付复核。')
-  }
-  return {
-    deliveryReview,
-    compliance: notAssessedCheckReport(
-      'compliance',
-      '本次复核未提供色彩策略、图号与摘要附图证据；形式合规未评估。',
-    ),
-  }
-}
-
 type WriteAcceptanceInput = {
   readonly cwd: string
   /** `workbenchCaseRoot`；给出时案卷目录为 `<workRoot>/<caseId>`。 */
@@ -537,8 +536,12 @@ type WriteAcceptanceInput = {
   readonly svg: string
   readonly report: RenderCheckReport
   readonly toolVersion: string
+  /** 本次渲染复核传入的文字净距；legacy 验收记录保存它以便 basic 重算。 */
+  readonly clearanceMm?: number
   /** 与渲染复核相同的字高下限；v2 重算必须使用同一判据。 */
   readonly minFontMm?: number
+  /** 本次交付复核的法域与申请类型；记录保存以便 basic 重算。 */
+  readonly deliveryReview?: FigureReviewCriteria['delivery']
   /** 审批校验能力；给出时校验 v2 的语义确认。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
   /** 权项正文；给出时按全案图 artifact 计算三项案级检查并持久化权项绑定。 */
@@ -556,16 +559,7 @@ type WriteAcceptanceInput = {
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
   const allowCasePath = input.allowCasePath === true
   const store = artifactStore(input.cwd, input.workRoot, allowCasePath)
-  const caseDir = input.workRoot === undefined || allowCasePath
-    ? resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
-    : ((): string => {
-      const workRoot = resolve(input.cwd, input.workRoot)
-      return resolveConfinedPath(resolve(workRoot, input.caseId), workRoot, '案卷目录', message => new PatentToolError(
-        'invalid_tool_input',
-        message,
-        { tool: 'verify_patent_figure' },
-      ))
-    })()
+  const caseDir = resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
   let text: string
   try {
     text = (await store.getArtifact(caseDir, input.artifactRef)).text
@@ -601,6 +595,15 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       { tool: 'verify_patent_figure', artifact: input.artifactRef },
     )
   }
+  const reviewCriteria: FigureReviewCriteria = {
+    render: {
+      ...(artifact.version === 1 && input.clearanceMm !== undefined
+        ? { textClearanceMm: input.clearanceMm }
+        : {}),
+      ...(input.minFontMm === undefined ? {} : { minFontMm: input.minFontMm }),
+    },
+    ...(input.deliveryReview === undefined ? {} : { delivery: input.deliveryReview }),
+  }
   const parent = input.parentAcceptanceRef === undefined
     ? undefined
     : await readParentAcceptance(store, caseDir, input.parentAcceptanceRef)
@@ -632,6 +635,7 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   const acceptanceBase = {
     generatedBy: { tool: 'verify_patent_figure' as const, version: input.toolVersion },
     formChecks: input.formChecks,
+    reviewCriteria,
     ...caseExtras,
     ...(parent === undefined ? {} : { parent }),
   }

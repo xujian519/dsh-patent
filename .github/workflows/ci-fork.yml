@@ -47,6 +47,12 @@ jobs:
         run: pnpm run typecheck
 
       - name: Lint
+        env:
+          # oxlint's Go type-aware backend peaks around 12-14 GB on the full
+          # repository and can cause the hosted runner to lose communication
+          # or receive a shutdown signal mid-step. Bound its heap so GC keeps
+          # the runner below its memory ceiling.
+          GOMEMLIMIT: 6GiB
         run: pnpm run lint
 
       - name: Duplication

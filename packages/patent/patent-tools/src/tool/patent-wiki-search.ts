@@ -49,10 +49,10 @@ export type PatentWikiSearchOutput = {
 
 /** Injected wiki search (tests override; production wires a WikiCardLoader over ctx.patentKnowledge.paths.wikiDir). */
 export type PatentWikiSearchDeps = {
-  searchIn?: (prefix: string, keyword: string, limit: number) => WikiCardMeta[]
-  formatAsContext?: (id: string, maxChars: number) => string
+  searchIn?: ((prefix: string, keyword: string, limit: number) => WikiCardMeta[]) | undefined
+  formatAsContext?: ((id: string, maxChars: number) => string) | undefined
   /** Resolved wiki directory, surfaced as the output's `wikiDir` field. */
-  wikiDir?: string
+  wikiDir?: string | undefined
 }
 
 function toResult(meta: WikiCardMeta, formatAsContext: (id: string, maxChars: number) => string, includeBody: boolean): PatentWikiSearchOutput['results'][number] {

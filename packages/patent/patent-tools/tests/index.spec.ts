@@ -16,6 +16,9 @@ import { buildImageGateResolver } from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
@@ -38,19 +41,22 @@ function agentAt(cwd: string): ToolExecutionInput['agent'] {
 }
 
 /** The catalog harness publishes a workspace root; production no longer guesses the process directory. */
-function publishWorkspace(ctx: Context): void {
+function publishWorkspace(ctx: Context, workspaceRoot = process.cwd()): void {
   const key: string = 'sandboxPolicy'
-  ctx.provide(key, { workspaceRoot: process.cwd() })
+  ctx.provide(key, { workspaceRoot })
 }
 
-async function mounted(config: Record<string, unknown>): Promise<Context> {
-  const ctx = new Context()
+async function mounted(
+  config: Record<string, unknown>,
+  workspaceRoot: string | false = process.cwd(),
+): Promise<Context> {
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  publishWorkspace(ctx)
+  if (workspaceRoot !== false) publishWorkspace(ctx, workspaceRoot)
   await ctx.plugin(tool, { workflowStageBudget: 32, ...config })
   return ctx
 }
@@ -84,7 +90,7 @@ describe('patent-tools plugin wiring', () => {
   })
 
   it('passes Config maxTokens into the model port', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -102,8 +108,34 @@ describe('patent-tools plugin wiring', () => {
   })
 
   it('uses the Config imageModel override for the figure route', async () => {
-    const ctx = await mounted({ imageModel: { provider: 'img-p', model: 'img-m' } })
-    expect(ctx.tools.getAll().map(s => s.name)).toContain('analyze_patent_figure')
+    temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-route-'))
+    const ctx = await mounted({
+      provider: 'p',
+      model: 'm',
+      imageModel: { provider: 'img-p', model: 'img-m' },
+    }, temp)
+    const routes: { provider: string; model: string }[] = []
+    ctx.provide('llm', {
+      stream: async function* (options: { provider: string; model: string }) {
+        routes.push({ provider: options.provider, model: options.model })
+        yield { type: 'text-delta', text: JSON.stringify({ figure_type: 'structure', overall_description: '结构', components: [{ ref_number: '1', name: '壳体', kind: 'mechanical', description: '外壳' }], connections: [], figure_description: '图1', warnings: [] }) }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+    ctx.provide('attachments', {
+      saveImage: async () => ({
+        attachmentId: AttachmentId('sha256:feed'),
+        mediaType: 'image/png' as const,
+        bytes: 10,
+        width: 1,
+        height: 1,
+      }),
+    })
+    const imagePath = join(temp, 'fig1.png')
+    await writeFile(imagePath, 'fake-image')
+    const result = await exec(ctx, 'analyze_patent_figure', { image_path: imagePath, figure_number: 1 }, 'w-route', agentAt(temp))
+    expect(result.isError).toBe(false)
+    expect(routes).toEqual([{ provider: 'img-p', model: 'img-m' }])
   })
 
   it('rejects a half-configured imageModel at load instead of falling back to the main route', async () => {
@@ -112,7 +144,7 @@ describe('patent-tools plugin wiring', () => {
   })
 
   it('builds the image-capability resolver when the llm declares resolveModelInfo', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -125,7 +157,7 @@ describe('patent-tools plugin wiring', () => {
   })
 
   it('resolves declared modalities through the built image-gate resolver', async () => {
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     ctx.provide('llm', {
       resolveModelInfo: async (provider: string, model: string) => ({
         inputModalities: provider === 'p' && model === 'm' ? (['text', 'image'] as const) : ([] as const),
@@ -138,7 +170,7 @@ describe('patent-tools plugin wiring', () => {
   })
 
   it('returns undefined from the gate resolver without an llm capability source', () => {
-    expect(buildImageGateResolver(new Context())).toBeUndefined()
+    expect(buildImageGateResolver(trackContext(new Context()))).toBeUndefined()
   })
 
   it('wires the knowledge tools from ctx.patentKnowledge with a present db', async () => {
@@ -147,7 +179,7 @@ describe('patent-tools plugin wiring', () => {
     await mkdir(join(temp, 'wiki'))
     await writeFile(join(temp, 'wiki', 'a.md'), '卡片A')
     const queryDbPath = join(temp, 'query.db')
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -222,7 +254,7 @@ describe('patent-tools plugin wiring', () => {
 
   it('keeps the kg tool dbPath-only when the knowledge db is absent', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-kg-'))
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -251,7 +283,7 @@ describe('patent-tools plugin wiring', () => {
   it('persists analyze_patent_figure results into Config.figureIndexFile', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-fig-'))
     const indexFile = join(temp, 'figures-index.json')
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -289,7 +321,7 @@ describe('patent-tools plugin wiring', () => {
     // Config.figureAnalysisMode="two-step" → 组合点注入 TwoStepModelEngine：
     // 第一次调用返回结构抽取 JSON，第二次返回说明文字，最终结果反映第二步。
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-2step-'))
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -341,12 +373,17 @@ describe('patent-tools plugin wiring', () => {
     expect(JSON.stringify(result.content)).toContain('图1是本发明实施例提供的装置的结构示意图')
   })
 
-  it('resolves Config.chemistryIndexFile for the recognize upsert wiring', async () => {
-    // Config.chemistryIndexFile takes the resolve() branch over the cwd default;
-    // the recognize tool stays registered either way.
+  it('resolves Config.chemistryIndexFile against the workspace root and fails loud without one', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-chem-'))
-    const ctx = await mounted({ chemistryIndexFile: join(temp, 'chem-index.json') })
-    expect(ctx.tools.getAll().map(s => s.name)).toContain('recognize_chemical_structure')
+    // 四个路径都是绝对路径，只有 chemistryIndexFile 是相对值：没有工作区根时，
+    // 加载失败必须点名这个配置键；忽略该键会让插件静默加载成功。
+    await expect(mounted({
+      noteDir: join(temp, 'notes'),
+      figureOutputDir: join(temp, 'figs'),
+      figureIndexFile: join(temp, 'figures-index.json'),
+      figureNumeralsFile: join(temp, 'figure-numerals.json'),
+      chemistryIndexFile: 'chem-index.json',
+    }, false)).rejects.toThrow(/chemistryIndexFile/)
   })
 
   it('keeps patent_pdf_download registered without a patent-data service', async () => {
@@ -370,7 +407,7 @@ describe('patent-tools plugin wiring', () => {
 
   it('wires patent_pdf_download to the ego session when patentData is provided', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-'))
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -407,7 +444,7 @@ describe('patent-tools plugin wiring', () => {
   it('resolves the PatSnap fallback through the late-bound patentData lookup', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-fallback-'))
     let lookups = 0
-    const ctx = new Context()
+    const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -500,7 +537,7 @@ describe('patent-tools plugin wiring', () => {
       figureOutputDir: join(temp, 'figs'),
       figureIndexFile: join(temp, 'figures-index.json'),
       figureNumeralsFile: join(temp, 'figure-numerals.json'),
-    })
+    }, temp)
     const svg = join(temp, 'src.svg')
     await writeFile(svg, '<svg xmlns="http://www.w3.org/2000/svg"><text>壳体</text></svg>')
     const result = await exec(ctx, 'add_patent_figure_references', {

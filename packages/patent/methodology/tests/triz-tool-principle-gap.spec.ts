@@ -1,7 +1,7 @@
 // The shipped matrix only contains principle numbers 1-40 and every one of
 // those resolves, so the tool's undefined-principle guard is unreachable
-// through real data. Mock the data seam to prove the guard drops an unknown
-// principle id instead of rendering a broken entry.
+// through real data. Mock the data seam to prove the tool reports an unknown
+// principle id as a data error instead of silently misreporting a matrix gap.
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -45,21 +45,11 @@ async function setupPlugin(config: Record<string, unknown> = {}): Promise<Contex
 }
 
 describe('triz tool with an unresolvable principle id from the data seam', () => {
-  it('drops the unknown id from the recommended list', async () => {
+  it('fails loudly instead of misreporting an empty matrix gap', async () => {
     const host = await setupPlugin()
     const result = await execute(host, 'triz', { improving: 14, worsening: 1 }, 'unknown-principle')
-    expect(result.isError).toBe(false)
-    if (result.isError) throw new Error('expected triz success')
-    const value = result.value as {
-      mode: string
-      improving: { number: number; label: string }
-      worsening: { number: number; label: string }
-      recommended: unknown[]
-    }
-    expect(value.mode).toBe('lookup')
-    expect(value.improving).toEqual({ number: 14, label: '强度' })
-    expect(value.worsening).toEqual({ number: 1, label: '运动物体重量' })
-    expect(value.recommended).toEqual([])
-    expect(text(result)).toContain('Recommended principles: none.')
+    expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'TrizToolError', code: 'triz_data_invalid' })
+    expect(text(result)).toContain('unknown inventive principles: 999')
   })
 })

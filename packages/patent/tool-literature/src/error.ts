@@ -29,6 +29,6 @@ export class LiteratureToolError extends HarnessError {
    */
   constructor(code: LiteratureToolErrorCode, message: string, details?: Record<string, unknown>) {
     super(message, code)
-    this.details = details
+    if (details !== undefined) this.details = details
   }
 }

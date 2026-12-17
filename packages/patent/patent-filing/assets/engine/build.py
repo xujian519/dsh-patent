@@ -41,12 +41,14 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import re
 import sys
 from pathlib import Path
 
 from docx import Document
+from docx.image.image import Image as DocxImage
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm
@@ -55,6 +57,24 @@ from docx.text.paragraph import Paragraph
 from style import resolve_style, template_style
 
 WP = qn("w:p")
+
+# 附图源件尺寸与字号量测（build.py 侧最小实现，口径与 patent-tools/figure/svg-viewport 一致）
+SVG_OPEN = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
+SVG_ATTRIBUTE = re.compile(r"""([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+SVG_TAG = re.compile(r"<!--.*?-->|<\?.*?\?>|<!(?:DOCTYPE|doctype)[^>]*>|<(/?)([A-Za-z][\w:-]*)([^>]*)>", re.DOTALL)
+CSS_LENGTH = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*([a-z%]*)\s*$", re.IGNORECASE)
+CSS_UNIT_MM = {
+    "": 25.4 / 96,
+    "px": 25.4 / 96,
+    "mm": 1.0,
+    "cm": 10.0,
+    "in": 25.4,
+    "pt": 25.4 / 72,
+    "pc": 25.4 / 6,
+}
+NON_BODY_TEXT_ROLES = {"caption", "sheet-number", "view-name"}
+IDENTITY_MATRIX = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+DEFAULT_ABSTRACT_MIN_FONT_SIZE_MM = 1.0
 
 # 表题段形态：由 contentFromDraft 按「表 N · 名称」生成。表题不进入 [NNNN] 段落编号序列
 # （不编号也不占号），与 HTML 通道的 <caption> 一致。
@@ -175,6 +195,378 @@ def table(style: dict, rows: list[list[str]], width_twips: int | None = None):
             tr.append(tc)
         tbl.append(tr)
     return tbl
+
+
+# --------------------------------------------------------------------------- 附图度量
+
+def _svg_attributes(tag: str) -> dict:
+    """SVG 标签属性（小写名 → 原值）；同时接受单/双引号。"""
+    attrs = {}
+    for match in SVG_ATTRIBUTE.finditer(tag):
+        value = match.group(2) if match.group(2) is not None else match.group(3)
+        attrs[match.group(1).lower()] = value
+    return attrs
+
+
+def _parse_length_mm(raw: str | None) -> float | None:
+    """SVG 绝对长度 → 毫米；无单位与 px 按 96 dpi，百分比等相对值返回 None。"""
+    if raw is None:
+        return None
+    match = CSS_LENGTH.match(raw)
+    if match is None:
+        return None
+    unit = match.group(2).lower()
+    factor = CSS_UNIT_MM.get(unit)
+    if factor is None:
+        return None
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value * factor
+
+
+def _parse_view_box(raw: str | None) -> tuple[float, float, float, float] | None:
+    if raw is None:
+        return None
+    parts = [part for part in re.split(r"[\s,]+", raw.strip()) if part]
+    if len(parts) != 4:
+        return None
+    try:
+        values = tuple(float(part) for part in parts)
+    except ValueError:
+        return None
+    if not all(math.isfinite(value) for value in values):
+        return None
+    if values[2] <= 0 or values[3] <= 0:
+        return None
+    return values
+
+
+def _svg_viewport(svg_text: str) -> dict | None:
+    """源 SVG 根元素视口（毫米）与用户单位 → 毫米的纵向换算比。"""
+    open_match = SVG_OPEN.search(svg_text)
+    if open_match is None:
+        return None
+    attrs = _svg_attributes(open_match.group(0))
+    width_mm = _parse_length_mm(attrs.get("width"))
+    height_mm = _parse_length_mm(attrs.get("height"))
+    view_box = _parse_view_box(attrs.get("viewbox"))
+    if view_box is not None:
+        if width_mm is None:
+            width_mm = view_box[2] * CSS_UNIT_MM["px"]
+        if height_mm is None:
+            height_mm = view_box[3] * CSS_UNIT_MM["px"]
+        if width_mm is None or height_mm is None:
+            return None
+        if (attrs.get("preserveaspectratio") or "").strip() == "none":
+            user_unit_to_mm_y = height_mm / view_box[3]
+        else:
+            user_unit_to_mm_y = min(width_mm / view_box[2], height_mm / view_box[3])
+    else:
+        user_unit_to_mm_y = CSS_UNIT_MM["px"]
+    if width_mm is None or height_mm is None:
+        return None
+    return {
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "user_unit_to_mm_y": user_unit_to_mm_y,
+        "has_view_box": view_box is not None,
+    }
+
+
+def _matrix_multiply(left: tuple, right: tuple) -> tuple:
+    """2D 仿射矩阵相乘：left × right，点按列向量右乘。"""
+    a1, b1, c1, d1, e1, f1 = left
+    a2, b2, c2, d2, e2, f2 = right
+    return (
+        a1 * a2 + c1 * b2,
+        b1 * a2 + d1 * b2,
+        a1 * c2 + c1 * d2,
+        b1 * c2 + d1 * d2,
+        a1 * e2 + c1 * f2 + e1,
+        b1 * e2 + d1 * f2 + f1,
+    )
+
+
+def _parse_transform(raw: str | None) -> tuple:
+    matrix = IDENTITY_MATRIX
+    if not raw:
+        return matrix
+    for name, args in re.findall(r"([A-Za-z]+)\s*\(([^)]*)\)", raw):
+        parts = [part for part in re.split(r"[\s,]+", args.strip()) if part]
+        try:
+            values = [float(part) for part in parts]
+        except ValueError:
+            continue
+        kind = name.lower()
+        if kind == "translate" and len(values) in (1, 2):
+            step = (1.0, 0.0, 0.0, 1.0, values[0], values[1] if len(values) == 2 else 0.0)
+        elif kind == "scale" and len(values) in (1, 2):
+            sx = values[0]
+            sy = values[1] if len(values) == 2 else values[0]
+            step = (sx, 0.0, 0.0, sy, 0.0, 0.0)
+        elif kind == "rotate" and len(values) in (1, 3):
+            angle = math.radians(values[0])
+            cos_a, sin_a = math.cos(angle), math.sin(angle)
+            rotation = (cos_a, sin_a, -sin_a, cos_a, 0.0, 0.0)
+            if len(values) == 3:
+                cx, cy = values[1], values[2]
+                step = _matrix_multiply(
+                    _matrix_multiply((1.0, 0.0, 0.0, 1.0, cx, cy), rotation),
+                    (1.0, 0.0, 0.0, 1.0, -cx, -cy),
+                )
+            else:
+                step = rotation
+        elif kind == "matrix" and len(values) == 6:
+            step = tuple(values)
+        else:
+            continue
+        matrix = _matrix_multiply(matrix, step)
+    return matrix
+
+
+def _matrix_y_scale(matrix: tuple) -> float:
+    return math.hypot(matrix[2], matrix[3])
+
+
+def _style_font_size(attrs: dict) -> str | None:
+    raw = attrs.get("font-size")
+    if raw is not None:
+        return raw
+    style = attrs.get("style")
+    if style is None:
+        return None
+    match = re.search(r"(?:^|;)\s*font-size\s*:\s*([^;]+)", style, re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _font_size_mm_in_root(raw: str, user_unit_to_mm_y: float, y_scale: float) -> float | None:
+    match = CSS_LENGTH.match(raw)
+    if match is None:
+        return None
+    unit = match.group(2).lower()
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    if unit in ("", "px"):
+        return value * y_scale * user_unit_to_mm_y
+    factor = CSS_UNIT_MM.get(unit)
+    if factor is None:
+        return None
+    return value * factor * y_scale
+
+
+def _svg_text_metrics(svg_text: str, viewport: dict) -> dict:
+    """SVG 内 ``<text>`` 计数与最小正文字号（根坐标系，毫米）。"""
+    stack: list[tuple[str, tuple]] = []
+    current = IDENTITY_MATRIX
+    text_count = 0
+    min_font_mm: float | None = None
+    for match in SVG_TAG.finditer(svg_text):
+        tag = match.group(2)
+        if tag is None:
+            continue
+        closing = match.group(1) == "/"
+        tag_name = tag.lower()
+        attrs_raw = match.group(3) or ""
+        self_closing = attrs_raw.rstrip().endswith("/")
+        if closing:
+            if stack:
+                _, current = stack.pop()
+            continue
+        attrs = _svg_attributes(attrs_raw)
+        matrix = _matrix_multiply(current, _parse_transform(attrs.get("transform")))
+        if tag_name == "text":
+            text_count += 1
+            role = attrs.get("data-dsh-role")
+            if role is None or role not in NON_BODY_TEXT_ROLES:
+                raw = _style_font_size(attrs) or "16"
+                size_mm = _font_size_mm_in_root(
+                    raw, viewport["user_unit_to_mm_y"], _matrix_y_scale(matrix)
+                )
+                if size_mm is not None:
+                    min_font_mm = size_mm if min_font_mm is None else min(min_font_mm, size_mm)
+        if self_closing:
+            continue
+        stack.append((tag_name, current))
+        current = matrix
+    return {"text_count": text_count, "min_font_mm": min_font_mm}
+
+
+def _first_shape_y_scale(svg_text: str, viewport: dict) -> float | None:
+    """首个绘图元素到根坐标的纵向比例（含视口用户单位换算）。"""
+    stack: list[tuple[str, tuple]] = []
+    current = IDENTITY_MATRIX
+    shape_tags = {
+        "path", "polygon", "polyline", "line", "rect", "circle", "ellipse", "use",
+    }
+    for match in SVG_TAG.finditer(svg_text):
+        tag = match.group(2)
+        if tag is None:
+            continue
+        closing = match.group(1) == "/"
+        tag_name = tag.lower()
+        attrs_raw = match.group(3) or ""
+        self_closing = attrs_raw.rstrip().endswith("/")
+        if closing:
+            if stack:
+                _, current = stack.pop()
+            continue
+        attrs = _svg_attributes(attrs_raw)
+        matrix = _matrix_multiply(current, _parse_transform(attrs.get("transform")))
+        if tag_name in shape_tags:
+            return _matrix_y_scale(matrix) * viewport["user_unit_to_mm_y"]
+        if self_closing:
+            continue
+        stack.append((tag_name, current))
+        current = matrix
+    return None
+
+
+def _sidecar_font_size_mm(source: Path, generation_scale: float) -> float | None:
+    """读取生成侧 ``figure-input.json`` 中声明的字号（毫米，换算到 SVG 根坐标）。"""
+    candidates = [
+        source.with_suffix(".figure-input.json"),
+        source.parent / f"{source.stem}.figure-input.json",
+    ]
+    seen = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            if not candidate.is_file():
+                continue
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        candidates_values = []
+        sections = data.get("sections")
+        if isinstance(sections, dict):
+            candidates_values.append(sections.get("label_font_size_mm"))
+        candidates_values.append(data.get("label_font_size_mm"))
+        candidates_values.append(data.get("font_size_mm"))
+        generation_metrics = data.get("generation_metrics")
+        if isinstance(generation_metrics, dict):
+            candidates_values.append(generation_metrics.get("font_size_mm"))
+        for value in candidates_values:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+                return float(value) * generation_scale
+    return None
+
+
+def inspect_figure_source(source: Path | None, prepared: Path) -> dict:
+    """汇总来源摘要、落版缩放比与纸面字号。"""
+    prepared_image = DocxImage.from_file(str(prepared))
+    pixel_width = int(prepared_image.px_width)
+    pixel_height = int(prepared_image.px_height)
+    dpi_x = float(prepared_image.horz_dpi)
+    dpi_y = float(prepared_image.vert_dpi)
+    native_width_mm = float(prepared_image.width) / 36000.0
+    native_height_mm = float(prepared_image.height) / 36000.0
+
+    summary = {
+        "kind": "raster",
+        "path": str(source) if source is not None else prepared.name,
+        "pixel_width": pixel_width,
+        "pixel_height": pixel_height,
+        "dpi_x": dpi_x,
+        "dpi_y": dpi_y,
+        "width_mm": native_width_mm,
+        "height_mm": native_height_mm,
+        "has_generation_metadata": False,
+    }
+    svg_text = None
+    viewport = None
+    if source is not None and source.suffix.lower() == ".svg" and source.is_file():
+        try:
+            svg_text = source.read_text(encoding="utf-8")
+            viewport = _svg_viewport(svg_text)
+        except OSError:
+            svg_text = None
+    text_metrics = _svg_text_metrics(svg_text, viewport) if svg_text is not None and viewport is not None else None
+    if viewport is not None:
+        summary.update({
+            "kind": "svg",
+            "width_mm": viewport["width_mm"],
+            "height_mm": viewport["height_mm"],
+            "text_count": text_metrics["text_count"] if text_metrics is not None else 0,
+        })
+    font_size_mm = None
+    font_size_source = "not-measured"
+    if source is not None and source.is_file() and svg_text is not None and viewport is not None:
+        generation_scale = _first_shape_y_scale(svg_text, viewport)
+        if generation_scale is None:
+            generation_scale = 1.0
+        metadata_font = _sidecar_font_size_mm(source, generation_scale)
+        if metadata_font is not None:
+            font_size_mm = metadata_font
+            font_size_source = "figure-input-json"
+            summary["has_generation_metadata"] = True
+        elif text_metrics is not None and text_metrics["min_font_mm"] is not None:
+            font_size_mm = text_metrics["min_font_mm"]
+            font_size_source = "svg-text"
+    elif text_metrics is not None and text_metrics["min_font_mm"] is not None:
+        font_size_mm = text_metrics["min_font_mm"]
+        font_size_source = "svg-text"
+    # 准备位图的纵横比决定落版尺寸；源摘要的物理尺寸决定落版缩放比的分母。
+    effective_aspect = native_height_mm / native_width_mm if native_width_mm > 0 else 0.0
+    return {
+        "source": summary,
+        "aspect": effective_aspect,
+        "source_width_mm": summary["width_mm"],
+        "scale_source": "svg-viewport" if summary["kind"] == "svg" else "raster-dpi",
+        "font_size_mm": font_size_mm,
+        "font_size_source": font_size_source,
+    }
+
+
+def place_figure(
+    sec: dict,
+    image: Path,
+    source: Path | None,
+    spec: dict,
+) -> tuple[float, dict]:
+    """按节级 box 或模板宽度计算落版尺寸，返回宽度（厘米）与度量记录。"""
+    info = inspect_figure_source(source, image)
+    aspect = info["aspect"]
+    box = sec.get("figure_box_mm")
+    if box is not None:
+        box_w, box_h = float(box[0]), float(box[1])
+        placed_w = min(box_w, box_h / aspect)
+        placed_h = placed_w * aspect
+        width_basis = "section-box"
+    else:
+        placed_w = float(spec["figure_width_cm"]) * 10.0
+        placed_h = placed_w * aspect
+        width_basis = "template-width"
+    source_width = info["source_width_mm"]
+    placed_scale = placed_w / source_width if source_width > 0 else 0.0
+    source_font = info["font_size_mm"]
+    paper_font = source_font * placed_scale if source_font is not None else None
+    metric = {
+        "width_basis": width_basis,
+        "placed_width_mm": round(placed_w, 4),
+        "placed_height_mm": round(placed_h, 4),
+        "placed_scale": round(placed_scale, 6),
+        "scale_source": info["scale_source"],
+        "source": info["source"],
+        "paper_font_size_mm": round(paper_font, 4) if paper_font is not None else None,
+        "font_size_source": info["font_size_source"],
+        "paper_char_height_mm": None,
+        "char_height_source": "not-measured",
+    }
+    if box is not None:
+        metric["box_mm"] = [float(box[0]), float(box[1])]
+    return placed_w / 10.0, metric
 
 
 def page_break(style: dict):
@@ -332,6 +724,21 @@ def validate_spec(spec: dict, content: dict) -> re.Pattern:
         where = f"第 {i} 节（key={sec['key']}）"
         if sec["kind"] not in SECTION_KINDS:
             raise SystemExit(f"spec {where} 的 kind {sec['kind']!r} 未定义；可用：{'、'.join(SECTION_KINDS)}")
+        if "figure_box_mm" in sec:
+            box = sec["figure_box_mm"]
+            valid_box = (
+                isinstance(box, list)
+                and len(box) == 2
+                and all(
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    and value > 0
+                    for value in box
+                )
+            )
+            if not valid_box:
+                raise SystemExit(f"spec {where} 的 figure_box_mm 必须是两个正数 [宽, 高]（毫米）")
         if sec["from"] not in content:
             raise SystemExit(f"spec {where} 的 from {sec['from']!r} 不在 content 里")
         if sec["kind"] in ("text", "mixed"):
@@ -441,7 +848,15 @@ def table_width_twips(doc) -> int:
     return int(usable // 635) if usable else 0
 
 
-def build(spec: dict, content: dict, template_path: Path, out_path: Path) -> dict:
+def build(
+    spec: dict,
+    content: dict,
+    template_path: Path,
+    out_path: Path,
+    abstract_min_font_size_mm: float = DEFAULT_ABSTRACT_MIN_FONT_SIZE_MM,
+    delivery_profile: str = "review",
+    draft_digest: str | None = None,
+) -> dict:
     """按模板体例成文。
 
     Args:
@@ -449,10 +864,22 @@ def build(spec: dict, content: dict, template_path: Path, out_path: Path) -> dic
         content: 结构化内容模型。
         template_path: 模板 .docx 路径（体例真相源）。
         out_path: 产物 .docx 路径。
+        delivery_profile: ``review`` 或 ``formal``；写入交付档元数据。
+        draft_digest: formal 成文的草案版本化摘要；写入元数据。
 
     Returns:
         报告：各节承载的段落/图片数、段落编号总数、从源件读到的上游编号数、模板体例。
     """
+    if delivery_profile not in ("review", "formal"):
+        raise SystemExit(f"delivery_profile 必须是 review 或 formal：{delivery_profile!r}")
+    if delivery_profile == "formal" and not (
+        isinstance(draft_digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", draft_digest)
+    ):
+        raise SystemExit("formal 成文需要 sha256:<64 位小写十六进制> 的 draft_digest")
+    if not math.isfinite(abstract_min_font_size_mm) or abstract_min_font_size_mm <= 0:
+        raise SystemExit(
+            f"abstract_min_font_size_mm 必须是正的有限数（毫米）：{abstract_min_font_size_mm!r}"
+        )
     style = resolve_style(spec, template_path)
     numbering_pattern = validate_spec(spec, content)
     tpl = Template(template_path)
@@ -461,7 +888,7 @@ def build(spec: dict, content: dict, template_path: Path, out_path: Path) -> dic
             f"模板分节数 {len(tpl.bounds)} 与 spec 声明的节数 {len(spec['sections'])} 不一致"
         )
 
-    report = {"sections": [], "template_style": template_style(template_path)}
+    report = {"sections": [], "figure_metrics": [], "template_style": template_style(template_path)}
     numbering = 0
     upstream_seen = 0
     upstream_mismatch: list[str] = []
@@ -519,14 +946,41 @@ def build(spec: dict, content: dict, template_path: Path, out_path: Path) -> dic
 
         elif kind == "figure":
             figures = content["figures"]
+            source_figures = content.get("source_figures")
+            if not isinstance(source_figures, list) or len(source_figures) != len(figures):
+                source_figures = [None] * len(figures)
             if sec.get("figure_all"):
-                selected = figures
+                selected = list(enumerate(figures))
             else:
-                selected = [figures[single_figure_index(sec, content)[0]]]
-            for n, image in enumerate(selected):
+                index = single_figure_index(sec, content)[0]
+                selected = [(index, figures[index])]
+            for n, (figure_index, image) in enumerate(selected):
                 if n > 0 and sec.get("one_per_page"):
                     tpl.insert(None if anchor is None else anchor, page_break(style))
-                tpl.add_picture(anchor, Path(image), spec["figure_width_cm"], style)
+                source_raw = source_figures[figure_index] if 0 <= figure_index < len(source_figures) else None
+                source_path = Path(source_raw) if isinstance(source_raw, str) and source_raw else None
+                width_cm, metric = place_figure(sec, Path(image), source_path, spec)
+                metric = {
+                    "section": sec["key"],
+                    "figure_index": figure_index,
+                    "figure_number": figure_index + 1,
+                    **metric,
+                }
+                if sec["key"] == "abstract_figure":
+                    paper_font = metric["paper_font_size_mm"]
+                    if paper_font is None:
+                        status = "not-measured"
+                    elif paper_font < abstract_min_font_size_mm:
+                        status = "below-minimum"
+                    else:
+                        status = "ok"
+                    metric["shadow"] = {
+                        "metric": "paper_font_size_mm",
+                        "threshold_mm": abstract_min_font_size_mm,
+                        "status": status,
+                    }
+                report["figure_metrics"].append(metric)
+                tpl.add_picture(anchor, Path(image), width_cm, style)
                 added["figures"] += 1
 
         else:
@@ -537,6 +991,16 @@ def build(spec: dict, content: dict, template_path: Path, out_path: Path) -> dic
     # 降序删除可选节的边界：前面的节索引不受影响。
     for index in sorted(omitted, reverse=True):
         tpl.remove_section(index)
+
+    core = tpl.doc.core_properties
+    if delivery_profile == "review":
+        core.category = "review"
+        core.subject = "待确认稿，非提交件"
+        core.comments = "待确认稿，非提交件"
+    else:
+        core.category = "formal"
+        core.subject = f"正式提交件 draftDigest={draft_digest}"
+        core.comments = f"正式提交件 draftDigest={draft_digest}"
 
     if upstream_mismatch:
         raise SystemExit(
@@ -576,11 +1040,26 @@ def main(argv=None):
     ap.add_argument("--content", required=True, type=Path)
     ap.add_argument("--template", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument(
+        "--abstract-min-font-size-mm",
+        type=float,
+        default=DEFAULT_ABSTRACT_MIN_FONT_SIZE_MM,
+    )
+    ap.add_argument("--delivery-profile", choices=("review", "formal"), default="review")
+    ap.add_argument("--draft-digest")
     args = ap.parse_args(argv)
 
     spec = json.loads(args.spec.read_text(encoding="utf-8"))
     content = json.loads(args.content.read_text(encoding="utf-8"))
-    report = build(spec, content, args.template, args.out)
+    report = build(
+        spec,
+        content,
+        args.template,
+        args.out,
+        args.abstract_min_font_size_mm,
+        args.delivery_profile,
+        args.draft_digest,
+    )
     print(json.dumps({"status": "ok", "out": str(args.out), **report},
                      ensure_ascii=False, indent=2))
     return 0

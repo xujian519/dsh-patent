@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { GeneratePatentFigureDeps, GeneratePatentFigureOutput } from '../src/tool/figure-input.ts'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PatentToolError } from '../src/error.ts'
@@ -9,6 +9,7 @@ import { attachSiblingDxf, deliverDotFigure, finishDirectRender, finishSvgChain,
 
 let dir: string
 beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'dsh-delivery-')) })
+afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
 
 /** 这些收尾测试不渲染 DOT。补上必填的 `render`，调用即失败。 */
 function testDeps(extra: Omit<GeneratePatentFigureDeps, 'render'> = {}): GeneratePatentFigureDeps {

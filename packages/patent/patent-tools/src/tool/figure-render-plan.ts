@@ -5,6 +5,7 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import {
   buildBlockDiagramDOT,
@@ -25,6 +26,7 @@ import type { ResolvedStyle } from '../figure/drawing-style.ts'
 import { resolveDrawingStyle } from '../figure/style.ts'
 import { resolveDrawingType } from '../figure/registry.ts'
 import { SvgAnnotateError } from '../figure/svg-annotate.ts'
+import { PatentToolError } from '../error.ts'
 import { RAW_DOT_MAX_BYTES, STRUCTURAL_MAX_ITEMS } from './figure-input.ts'
 import type { DotFigureType, StructuralFigureInput } from './figure-input.ts'
 
@@ -87,6 +89,7 @@ export function resolveLeaderOptions(
  * @param references - 标号与组件名，供引线选择落点。
  * @param warnings - 收集提示的警告数组。
  * @param options - 引线净距与外推（毫米）；缺省用模块默认。
+ * @throws PatentToolError('tool_execution_failed') 产物无法读回或标注结果写回失败时。
  */
 export async function annotateRenderedSvg(
   outcomePath: string,
@@ -94,18 +97,37 @@ export async function annotateRenderedSvg(
   warnings: string[],
   options: LeaderOptions = {},
 ): Promise<void> {
+  let rendered: string
   try {
-    const rendered = await readFile(outcomePath, 'utf8')
-    const annotated = annotateSvgWithLeaderLines(rendered, references, options)
-    if (annotated.svg !== rendered) await writeFile(outcomePath, annotated.svg, 'utf8')
-    warnings.push(...annotated.warnings.map(w => `引线标注：${w}`))
+    rendered = await readFile(outcomePath, 'utf8')
   } catch (error) {
-    if (error instanceof SvgAnnotateError) {
-      warnings.push(`引线标注被跳过：${error.message}`)
-    } else {
-      throw error
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `渲染已报告成功，但产物 ${outcomePath} 无法读回：${errorMessage(error)}`,
+      { tool: 'generate_patent_figure' },
+    )
+  }
+  let annotated: ReturnType<typeof annotateSvgWithLeaderLines>
+  try {
+    annotated = annotateSvgWithLeaderLines(rendered, references, options)
+  } catch (error) {
+    /* v8 ignore next -- annotateSvgWithLeaderLines only throws SvgAnnotateError; other throws are invariant drift */
+    if (!(error instanceof SvgAnnotateError)) throw error
+    warnings.push(`引线标注被跳过：${error.message}`)
+    return
+  }
+  if (annotated.svg !== rendered) {
+    try {
+      await writeFile(outcomePath, annotated.svg, 'utf8')
+    } catch (error) {
+      throw new PatentToolError(
+        'tool_execution_failed',
+        `渲染已成功，但引线标注写回 ${outcomePath} 失败：${errorMessage(error)}`,
+        { tool: 'generate_patent_figure' },
+      )
     }
   }
+  warnings.push(...annotated.warnings.map(w => `引线标注：${w}`))
 }
 
 /** 单图 DOT 构建参数（主路径与面板路径共用）。 */

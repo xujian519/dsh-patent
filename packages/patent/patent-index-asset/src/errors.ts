@@ -9,7 +9,7 @@
  */
 
 /** Thrown when a shipped index asset is unreadable or malformed. */
-export class IndexAssetError extends Error {
+export class IndexAssetError extends /* plain-error: asset-validation base; subclasses name themselves for catch discrimination */ Error {
   /** Absolute path of the file the error came from, when it came from one. */
   readonly origin: string | null
 
@@ -17,8 +17,8 @@ export class IndexAssetError extends Error {
    * @param message - what is wrong with the asset.
    * @param origin - the file the error came from.
    */
-  constructor(message: string, origin: string | null) {
-    super(message)
+  constructor(message: string, origin: string | null, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'IndexAssetError'
     this.origin = origin
   }

@@ -272,6 +272,10 @@ export type FigureCapabilityProviders = {
   readonly deliveries?: FigureDeliveryRecorder
   /** 案级检查复核；缺省时正式门禁按 `setup_required` 处理。 */
   readonly caseChecks?: CaseCheckVerification
+  /** 成文预检能力；给出时 buildFiling 在操作内部解析附图输入并审计。 */
+  readonly filingPreflight?: import('./filing-preflight.ts').FilingPreflightProvider
+  /** 申请文件提交前审核 receipt 校验能力；给出时 buildFiling 可按引用重读并核对 digest。 */
+  readonly filingReview?: import('../filing-review/verification.ts').FilingReviewReceiptVerifier
 }
 
 declare module '@deepseek-ai/cordis' {

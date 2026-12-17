@@ -178,10 +178,10 @@ cp ~/.dsh/.agent-presets/liangshen/agent.cordis.yml ~/.dsh/.agent-presets/patent
 - [x] 2. `agent.cordis.yml` 中发布服务的行全部位于带 `isolate` 的组内（静态验证：patent 组 isolate 含 patentData/patentKnowledge/patentWorkflow；patent-rule/document/literature/methodology 为函数插件无服务无需 realm），mount 未被拒绝
 - [x] 3. persona 五块完整（身份/纪律 1–7/流程/工具技能/输出纪律+免责声明）
 - [x] 4. plan-mode 段落为 §8.2 全文 + standard 机制段
-- [x] 5. 7 个技能 SKILL.md 全部落盘；GUI 会话实证：技能列表可见全部 7 个且 `patent-workspace-layout` 加载成功（另可见用户级 patent-drafting-general/officecli/browseros 等）
+- [x] 5. 阶段 1 的 7 个技能 SKILL.md 全部落盘；GUI 会话实证：`patent-workspace-layout` 加载成功（现状为 16 个技能，见文末 2026-11-04 补充；另可见用户级 patent-drafting-general/officecli/browseros 等）
 - [x] 6. `patent_search`、`patent_case_search`、`draft_claims`、`render_patent_document` 四工具 GUI 会话实证全部可调用；**备注**：`patent_search` 当前网络环境返回 0 条（nuo-patent 为 Google Patents 在线抓取，`curl patents.google.com` HTTP 000），工具注册与调用链路正常，通道降级待决策（persona 检索优先级调整 or 配代理）
 - [x] 7. persona 纪律 GUI 会话实证：错误断言"创造性应当单独对比"被纠正（正确为三步法、新颖性才单独对比）；检索未覆盖时主动不下新颖性结论（纪律 1/2 生效）
-- [x] 8. `tool-web` fetch 决策已核对：保持 `false`（shipped 注释：无 fetch provider 时 `fetch: true` 注册的 web_fetch 每次必失败）；防线 2 由 patent_case_search + 检索 provider 承担
+- [x] 8. `tool-web` fetch 决策见阶段 1 历史记录；现行 shipped preset 使用 `fetch: true`（2026-10-12 据 `patent.patch.yml` 注释反转），防线 2 由 `web_fetch` + patent_case_search + 检索 provider 承担
 - [x] 9. 阶段 1 验收不通过项已修复并重新验证（patent-data 行补挂后静态验证通过；GUI 实证 4 工具可调用）
 
 ---
@@ -378,7 +378,7 @@ cp ~/.dsh/.agent-presets/liangshen/agent.cordis.yml ~/.dsh/.agent-presets/patent
 
 - [x] 文档专员角色：`document-specialist` 注册于 `patent-workflow/role-contracts.ts`，worker `patent-document-renderer`（交付场景/矫正清单/渲染产物，triggersHITL），`patent_teams_add_member` role 描述同步。
 - [x] 技能 `patent-document-polish`（场景→模板映射、矫正清单、美化清单、交付流程与 HITL 去重）。
-- [x] 模板扩至 9 个：新增 `rectification-response` / `re-examination-request` / `infringement-opinion` / `litigation-pleading`（SKILL.md + template.html + example.html + references）。
+- [x] 模板扩至 9 个：新增 `rectification-response` / `re-examination-request` / `infringement-opinion` / `litigation-pleading`（SKILL.md + template.html + example.html + references）。后续扩至 11 个（见下条与 `packages/patent/patent-document/assets/templates/patent/manifest.json`，当前 13 个）。
 - [x] `patent-team-composition` 七场景包均纳入文档专员，质量门禁后、收口前插入「正式文档输出」任务；质量门禁、目录规范、preset README（双语）同步。
 - [x] 手工验证待办：真实案件跑一次含文档专员的团队流程（示例见 render-patent-document.spec 模板渲染单测已覆盖资产加载）。
 
@@ -416,7 +416,7 @@ cp ~/.dsh/.agent-presets/liangshen/agent.cordis.yml ~/.dsh/.agent-presets/patent
 - 技能名：7 技能与设计文档 §7.2 一致；阶段 2/3 新增 `patent-matter` / `patent-fact-check` / `patent-compliance-review` 与母计划 G2/G5 一致
 - 工具名：验收引用 `patent_search` / `patent_case_search` / `draft_claims` / `render_patent_document` 与 `patent-tools/src/tool/` 实际注册名一致；`rule_check` 与 `patent-rule` 工具一致
 - 状态机：阶段 2 六列展示别名（open/retrieving/analyzing/drafting/review/closed）与 L1–L5 流水线对齐，任务正文只用后者定案
-- 遗留分歧：`tool-web` fetch 取值（design §4 `fetch: true` vs 母计划 `fetch: false`）在 Task 1.2 Step 5 标注为决策点，不静默二选一
+- 遗留分歧已收敛：`tool-web` fetch 取值按 2026-10-12 的 shipped preset 采用 `fetch: true`（design §4 与现行 `patent.patch.yml` 一致）
 
 ---
 

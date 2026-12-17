@@ -14,9 +14,10 @@ import type {
   FigureDeliveryRecordRequest,
   FigureDeliveryRecorder,
 } from '@deepseek-ai/dsh-patent-core'
-import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, createFilingReviewReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendArtifactChain } from './artifact.ts'
 import { verifyCaseChecksForAcceptance } from './case-checks.ts'
+import { createFilingPreflightProvider } from './filing-preflight.ts'
 import { createFigureVerification } from './verification.ts'
 
 /** 组合三项能力的部署配置。 */
@@ -142,5 +143,7 @@ export function createFigureCapabilityProviders(
         return { checks: result.checks, consistent: result.consistent, issues: result.issues }
       },
     },
+    filingPreflight: createFilingPreflightProvider(),
+    filingReview: createFilingReviewReceiptVerifier(),
   }
 }

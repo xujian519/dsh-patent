@@ -82,6 +82,20 @@ describe('fetchFollowingSafeRedirects', () => {
     expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://cdn.example/b.pdf')
   })
 
+  it('cancels a redirect response body before following the next hop and tolerates cancel failures', async () => {
+    let cancelled = false
+    const redirectWithBody = (): Response => new Response(new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array([1])) },
+      cancel() { cancelled = true; throw new Error('cancel failed') },
+    }), { status: 302, headers: { location: 'https://cdn.example/b.pdf' } })
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(redirectWithBody())
+      .mockResolvedValueOnce(response(200))
+    const final = await fetchFollowingSafeRedirects('https://doc.example/a.pdf', {}, resolving('8.8.8.8'), fetchImpl)
+    expect(final.status).toBe(200)
+    expect(cancelled).toBe(true)
+  })
+
   it('refuses a redirect to a private address', async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(response(302, 'http://169.254.169.254/latest'))
     await expect(fetchFollowingSafeRedirects('https://doc.example/a.pdf', {}, resolving('8.8.8.8'), fetchImpl))

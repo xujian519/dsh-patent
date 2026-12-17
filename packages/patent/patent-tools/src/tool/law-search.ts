@@ -80,13 +80,13 @@ type LawSearchPortOptions = {
 /** Injected normative-corpus search (tests override; production wires ctx.patentKnowledge). */
 export type LawSearchDeps = {
   /** Statute-text search (production: ctx.patentKnowledge.legalSearch). */
-  searchLaw?: (query: string, options?: LawSearchPortOptions) => LawSearchResult[]
+  searchLaw?: ((query: string, options?: LawSearchPortOptions) => LawSearchResult[]) | undefined
   /** Guideline-text search (production: ctx.patentKnowledge.guidelineSearch). */
-  searchGuideline?: (query: string, options?: LawSearchPortOptions) => LawSearchResult[]
+  searchGuideline?: ((query: string, options?: LawSearchPortOptions) => LawSearchResult[]) | undefined
   /** Resolved knowledge.db path, used for the setup-required check and surfaced as the output's `dbPath` field. */
-  dbPath?: string
+  dbPath?: string | undefined
   /** Corpus freshness reader (production: ctx.patentKnowledge.corpusInfo). */
-  corpusInfo?: () => CorpusInfo
+  corpusInfo?: (() => CorpusInfo) | undefined
 }
 
 const INSTALL_GUIDANCE = knowledgeInstallGuidance('本地规范库', '（Config.knowledgeDir）')
@@ -97,6 +97,7 @@ const DESCRIPTION = [
   '命中为空不得下任何结论；引用格式：`<名称>` + `<条号/节号>` + `<sourcePath>`。',
   '每条命中带 `时间效力`：已废止与尚未生效的条文不会返回；标为「未核验」表示库里缺少施行/失效时间，引用前须另行核对版本。',
   '输出另带 `corpus`：上游索引构建时间、schema 版本与本机副本时间——报告要写明所引条文出自哪一版语料时用它，不要用调用时间代替。',
+  'level 只对 scope=law 生效，scope=guideline 忽略它；检索端口缺失或库路径不存在报 setup_required，检索执行异常报 tool_execution_failed。',
 ].join(' ')
 
 const VALIDITY_LABELS: Record<LawValidity, string> = {
@@ -208,17 +209,18 @@ export function createLawSearchTool(deps: LawSearchDeps): ToolDefinition {
           scope,
         })
       }
+      const level = scope === 'law' ? args.level : undefined
       let hits: LawSearchResult[]
       try {
         hits = search(args.query, {
           limit,
           asOf,
-          ...(args.level === undefined ? {} : { level: args.level }),
+          ...(level === undefined ? {} : { level }),
         })
       } catch (err) {
         // 版本不符是数据契约问题，不是「没装检索端口」；保留类型让调用方按版本错误处理。
         if (err instanceof KnowledgeDbVersionError) throw err
-        throw new PatentToolError('setup_required', INSTALL_GUIDANCE, {
+        throw new PatentToolError('tool_execution_failed', `规范库检索失败：${errorMessage(err)}`, {
           tool: 'law_search',
           scope,
           cause: errorMessage(err),
@@ -248,7 +250,7 @@ export function createLawSearchTool(deps: LawSearchDeps): ToolDefinition {
       }
       const searchStrategy: SearchStrategy = {
         query: args.query,
-        ...(args.level === undefined ? {} : { level: args.level }),
+        ...(level === undefined ? {} : { level }),
       }
       return {
         scope,

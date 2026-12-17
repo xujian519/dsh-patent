@@ -47,7 +47,7 @@ describe('domain_check: 机械域清单', () => {
   it('列出全部 30 项，并区分已核通过、未自动化与图面未核', async () => {
     const value = await run({ domain: 'mechanical', text: SPEC, claims: PRODUCT_CLAIMS })
     expect(value.items).toHaveLength(30)
-    expect(value.passed).toBe(true)
+    expect(value.passed).toBe(false)
     expect(countBy(value.items, 'hit')).toBe(0)
     // 001/025 需要图面标号数据、021/022/024 需要专利类型，本次未提供 → manual，不得算通过；
     // 002/013/018/030 的规则只覆盖缺陷的一部分，未命中也是 manual。
@@ -169,6 +169,16 @@ describe('domain_check: 模型可见渲染', () => {
     expect(text).toContain('未通过')
   })
 
+  it('渲染通过结论时不依赖人工项', async () => {
+    const value = await run({ domain: 'mechanical', text: SPEC, claims: PRODUCT_CLAIMS })
+    const tool: ToolDefinition = createDomainCheckTool()
+    const blocks = tool.output.render({}, { ...value, passed: true }) as Array<{ type: string; text?: string }>
+    const text = blocks.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+    const header = text.split('\n')[0] ?? ''
+    expect(header.endsWith('，通过。')).toBe(true)
+    expect(header).not.toContain('未通过')
+  })
+
   it('未归入清单项的命中单独成段，而不是只进计数', async () => {
     const claims = '# 权利要求书\n1. 一种检测装置，其特征在于，包括壳体。'
     const value = await run({ domain: 'mechanical', text: SPEC, claims })
@@ -206,7 +216,7 @@ describe('domain_check: 软件域清单', () => {
     const value = await run({ domain: 'software', text: SOFTWARE_SPEC, claims: SOFTWARE_CLAIMS })
     expect(value.items).toHaveLength(28)
     expect(countBy(value.items, 'hit')).toBe(0)
-    expect(value.passed).toBe(true)
+    expect(value.passed).toBe(false)
     // 客体项规则已跑但未命中：状态应为 manual 并说明规则只覆盖一部分
     expect(itemOf(value, 'SOFT-DC-006')?.status).toBe('manual')
     expect(itemOf(value, 'SOFT-DC-006')?.reason).toContain('不能据此判定通过')
@@ -266,7 +276,7 @@ describe('domain_check: 化学域清单', () => {
     expect(value.items).toHaveLength(33)
     expect(value.items.some(item => item.id.startsWith('CHEM-DC-'))).toBe(true)
     expect(value.items.some(item => item.id.startsWith('MECH-DC-') || item.id.startsWith('SOFT-DC-'))).toBe(false)
-    expect(value.passed).toBe(true)
+    expect(value.passed).toBe(false)
     expect(itemOf(value, 'CHEM-DC-004')?.status).toBe('pass')
     expect(itemOf(value, 'CHEM-DC-008')?.status).toBe('pass')
     expect(itemOf(value, 'CHEM-DC-030')?.status).toBe('pass')

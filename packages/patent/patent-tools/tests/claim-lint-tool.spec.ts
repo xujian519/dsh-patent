@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -10,11 +10,14 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { asJsonArray, asJsonRecord, readJsonNumber, readJsonString } from '@deepseek-ai/dsh-patent-core'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createClaimLintTool } from '../src/tool/claim-lint.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
 
 const signal = new AbortController().signal
 
 async function ctxWith(...tools: ToolDefinition[]): Promise<Context> {
-  const ctx = new Context()
+  const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)

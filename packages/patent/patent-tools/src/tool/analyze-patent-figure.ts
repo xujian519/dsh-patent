@@ -187,7 +187,7 @@ export type AnalyzePatentFigureDeps = {
    * Figure-model port built on the gated figure route; the analysis request
    * (prompt + image ref) is sent through it.
    */
-  imageModel?: PatentModelPort
+  imageModel?: PatentModelPort | undefined
   /** Admit one image into the harness attachment store (ctx 'attachments'). */
   saveImage?: (input: SaveImageAttachment) => Promise<ImageAttachmentRef>
   /** Working directory used to resolve a relative image_path. */
@@ -204,12 +204,12 @@ export type AnalyzePatentFigureDeps = {
    * The Config figure-model route the image is gated and sent on
    * (imageModel override, else the main provider/model route).
    */
-  gateModel?: { provider: string; model: string }
+  gateModel?: { provider: string; model: string } | undefined
   /**
    * Resolve one provider/model route's declared input modalities for the image
    * gate. Absent means the gate is not wired and the tool runs un-gated.
    */
-  resolveImageInputModalities?: (provider: string, model: string) => Promise<readonly ModelModality[] | undefined>
+  resolveImageInputModalities?: ((provider: string, model: string) => Promise<readonly ModelModality[] | undefined>) | undefined
   /**
    * Persist the analysis into the figure index (figureIndexStore.upsert).
    * Optional enhancement: a throwing upsert is swallowed so the analysis result

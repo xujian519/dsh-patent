@@ -1,20 +1,15 @@
 /**
- * 申请文件成文前形式预检：校验的文本必须由成文通道同一份映射产出。
+ * 申请文件成文前预检：校验文本必须由成文通道同一份映射产出。
  */
 
 import { describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import * as patentTools from '../src/index.ts'
-import { auditFilingDraft, formTextFromDraft, renderFilingFormDenial } from '../src/tool/internal/filing-form-audit.ts'
+import { draftTextsDigest } from '@deepseek-ai/dsh-patent-core'
+import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
+import {
+  auditFilingDraft,
+  formTextFromDraft,
+} from '../src/tool/internal/filing-form-audit.ts'
 
 /** 一份按交付要求写完的草案：五部分齐全、权项不带项号、附图说明每条一幅图。 */
 function specDraft(overrides: Partial<SpecDraft> = {}): SpecDraft {
@@ -48,6 +43,12 @@ function specDraft(overrides: Partial<SpecDraft> = {}): SpecDraft {
   }
 }
 
+/** 与草案配套的最小可用图面输入：存在可用分析结果与已定义标号表，不制造标号发现。 */
+const FIGURE_INPUTS = {
+  figureAnalysis: [{ figureNumber: 1, usable: true, components: [] }],
+  numeralTable: [],
+} as const
+
 describe('formTextFromDraft', () => {
   it('按 docx 通道的节点顺序摊平，五个部分各成一个标题行', () => {
     const { text, claims, abstract } = formTextFromDraft(specDraft())
@@ -75,8 +76,38 @@ describe('formTextFromDraft', () => {
 })
 
 describe('auditFilingDraft', () => {
-  it('放行一份形式正确的草案', () => {
-    expect(auditFilingDraft(specDraft())).toEqual([])
+  it('放行一份形式正确且图面输入齐全的草案，并给出草案摘要', () => {
+    const draft = specDraft()
+    const report = auditFilingDraft(draft, FIGURE_INPUTS)
+    expect(report.formalBlockingPassed).toBe(true)
+    expect(report.notAssessed.filter(item => item.blocking)).toEqual([])
+    expect(report.draftDigest).toBe(draftTextsDigest(filingTextsFromDraft(draft)))
+  })
+
+  it('未提供图面分析或标号表时以阻断的未评估项拒绝正式提交', () => {
+    const report = auditFilingDraft(specDraft())
+    expect(report.formalBlockingPassed).toBe(false)
+    expect(report.notAssessed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'figure-analysis', blocking: true }),
+      expect.objectContaining({ id: 'numeral-table', blocking: true }),
+    ]))
+  })
+
+  it('接受不带图号与组件列表的可用分析结果', () => {
+    const report = auditFilingDraft(specDraft(), {
+      figureAnalysis: [{ usable: true }],
+      numeralTable: [],
+    })
+    expect(report.formalBlockingPassed).toBe(true)
+  })
+
+  it('缺失项原因覆盖校验器默认原因并保持阻断', () => {
+    const report = auditFilingDraft(specDraft(), {
+      missing: [{ id: 'figure-analysis', label: '图面标号一致性', reason: '同案 artifact 解析失败' }],
+    })
+    const item = report.notAssessed.find(entry => entry.id === 'figure-analysis')
+    expect(item?.reason).toBe('同案 artifact 解析失败')
+    expect(item?.blocking).toBe(true)
   })
 
   it('拒绝说明书记载的附图标记带括号', () => {
@@ -84,149 +115,87 @@ describe('auditFilingDraft', () => {
     draft.sections.embodiment = [
       { kind: 'paragraph', text: '如图1所示，杯体（1）与杯盖（2）连接，温度显示模块（3）固定在杯盖（2）上。' },
     ]
-    const violations = auditFilingDraft(draft)
-    expect(violations.map(violation => violation.rule)).toContain('figure_mark_parentheses')
+    const report = auditFilingDraft(draft, FIGURE_INPUTS)
+    const violation = report.violations.find(entry => entry.rule === 'figure_mark_parentheses')
+    expect(violation?.blocking).toBe(true)
+    expect(report.formalBlockingPassed).toBe(false)
   })
 
   it('拒绝图号写成「图 1」留空格', () => {
     const draft = specDraft()
     draft.sections.embodiment = [{ kind: 'paragraph', text: '如图 1 所示，杯体1与杯盖2连接。' }]
-    const violations = auditFilingDraft(draft)
-    expect(violations.map(violation => violation.rule)).toContain('figure_number_spacing')
+    const report = auditFilingDraft(draft, FIGURE_INPUTS)
+    expect(report.violations.find(entry => entry.rule === 'figure_number_spacing')?.blocking).toBe(true)
   })
 
   it('实用新型草案没有附图时拒绝成文', () => {
-    // 预检不把 draft.patentType 交给形式规则时，「实用新型必须附图」规则永远不可达。
     const draft = specDraft({ patentType: 'utility_model', figureFiles: [] })
-    const rules = auditFilingDraft(draft).map(violation => violation.rule)
-    expect(rules).toContain('utility_model_drawings')
+    const report = auditFilingDraft(draft, { ...FIGURE_INPUTS, numeralTable: [] })
+    const violation = report.violations.find(entry => entry.rule === 'utility_model_drawings')
+    expect(violation?.blocking).toBe(true)
+    expect(report.formalBlockingPassed).toBe(false)
+  })
+
+  it('运行图面标号一致性：悬空标号 error 阻断正式提交', () => {
+    const draft = specDraft()
+    draft.sections.drawingDescriptions = [{
+      kind: 'list',
+      items: ['智能保温杯的整体结构示意图；图中：1-杯体；2-杯盖；', '加热控制逻辑的模块框图；图中：3-温度显示模块；'],
+    }]
+    const report = auditFilingDraft(draft, {
+      figureAnalysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '1' }] }],
+      numeralTable: [{ numeral: '1' }],
+    })
+    const dangling = report.violations.find(entry =>
+      entry.rule === 'figure_mark_consistency' && entry.severity === 'error')
+    expect(dangling?.blocking).toBe(true)
+    expect(report.formalBlockingPassed).toBe(false)
+  })
+
+  it('运行标号表覆盖：未登记标号的 warning 也阻断正式提交', () => {
+    const draft = specDraft()
+    const report = auditFilingDraft(draft, {
+      figureAnalysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '9' }] }],
+      numeralTable: [{ numeral: '1' }],
+    })
+    const unregistered = report.violations.find(entry => entry.rule === 'figure_numeral_table')
+    expect(unregistered?.severity).toBe('warning')
+    expect(unregistered?.blocking).toBe(true)
+    expect(report.formalBlockingPassed).toBe(false)
+  })
+
+  it('正文占位 error 阻断正式提交', () => {
+    const draft = specDraft()
+    draft.sections.summary = [{ kind: 'paragraph', text: '此处填写本发明的技术方案。' }]
+    const report = auditFilingDraft(draft, FIGURE_INPUTS)
+    const violation = report.violations.find(entry => entry.rule === 'placeholder_content')
+    expect(violation?.blocking).toBe(true)
+    expect(report.formalBlockingPassed).toBe(false)
+  })
+
+  it('数值范围端点缺少实施例时阻断正式提交', () => {
+    const draft = specDraft()
+    draft.sections.embodiment = [
+      { kind: 'paragraph', text: '实施例1：温度范围为40℃至80℃时，智能保温杯保持恒温。' },
+    ]
+    const report = auditFilingDraft(draft, FIGURE_INPUTS)
+    const violation = report.violations.find(entry => entry.rule === 'numeric_range_endpoints')
+    expect(violation?.blocking).toBe(true)
+    expect(report.formalBlockingPassed).toBe(false)
+  })
+
+  it('非阻断的 description error 不使 formalBlockingPassed 失败', () => {
+    const report = auditFilingDraft(specDraft(), FIGURE_INPUTS)
+    const embodiments = report.violations.find(entry => entry.rule === 'embodiments')
+    expect(embodiments?.severity).toBe('error')
+    expect(embodiments?.blocking).toBe(false)
+    expect(report.formalBlockingPassed).toBe(true)
   })
 
   it('拒绝正文出现项目符号以外的规定外标题', () => {
     const draft = specDraft()
     draft.sections.summary = [{ kind: 'paragraph', text: '要解决的技术问题' }]
-    // 段落里的纯文本不是 Markdown 标题，因此不报 heading_set；这条用例固定这一点，
-    // 避免把「正文写了小标题文字」误判成标题行。
-    expect(auditFilingDraft(draft).map(violation => violation.rule)).not.toContain('heading_set')
-  })
-})
-
-describe('build_patent_filing 的成文前预检（真实插件注册路径）', () => {
-  /** 成文工具本身由 patent-filing 提供；这里只验证 patent-tools 注册的 guard 拦不拦。 */
-  const filingTool = defineContentToolFixture({
-    name: 'build_patent_filing',
-    description: 'build the filing',
-    parameters: {},
-    async execute(): Promise<ContentBlock[]> { return [{ type: 'text', text: 'docx written' }] },
-  })
-
-  async function mount(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
-    const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const key: string = 'sandboxPolicy'
-    ctx.provide(key, { workspaceRoot: process.cwd() })
-    const fiber = await ctx.plugin(patentTools, { workflowStageBudget: 32 })
-    ctx.tools.register(filingTool)
-    return { ctx, dispose: () => fiber.dispose() }
-  }
-
-  function call(ctx: Context, args: Record<string, unknown>) {
-    return executeToolFixture(ctx, {
-      name: 'build_patent_filing',
-      callId: ToolCallId('filing-form-audit'),
-      arguments: args,
-      signal: new AbortController().signal,
-    })
-  }
-
-  it('形式不合规的草案在写出 docx 前被拒绝', async () => {
-    const { ctx } = await mount()
-    const draft = specDraft()
-    draft.sections.embodiment = [{ kind: 'paragraph', text: '如图 1 所示，杯体1与杯盖2连接。' }]
-    const result = await call(ctx, { draft })
-    expect(result.isError).toBe(true)
-    expect(result.error?.message).toContain('figure_number_spacing')
-    expect(result.error?.message).toContain('不会写出 docx')
-  })
-
-  it('形式合规的草案放行到成文工具', async () => {
-    const { ctx } = await mount()
-    const result = await call(ctx, { draft: specDraft() })
-    expect(result.isError).toBe(false)
-    expect(JSON.stringify(result.content)).toContain('docx written')
-  })
-
-  it('插件 fiber 释放后预检随注册一起移除', async () => {
-    const { ctx, dispose } = await mount()
-    const draft = specDraft()
-    draft.sections.embodiment = [{ kind: 'paragraph', text: '如图 1 所示，杯体1与杯盖2连接。' }]
-    expect((await call(ctx, { draft })).isError).toBe(true)
-    await dispose()
-    expect((await call(ctx, { draft })).isError).toBe(false)
-  })
-
-  // 预检只拦「读得出草案且形式不合规」的调用。参数缺失、不是对象或草案不合法时，
-  // 拒绝由工具自己的参数校验负责，预检不能抢在它前面给出第二种说法。
-  it('参数里没有 draft 时放行到工具的参数校验', async () => {
-    const { ctx } = await mount()
-    const result = await call(ctx, {})
-    expect(result.isError).toBe(false)
-    expect(JSON.stringify(result.content)).toContain('docx written')
-  })
-
-  it('草案不合法时放行到工具的参数校验', async () => {
-    const { ctx } = await mount()
-    const result = await call(ctx, { draft: { meta: {} } })
-    expect(result.error?.message ?? '').not.toContain('形式预检')
-  })
-
-  it('参数不是对象时放行到工具的参数校验', async () => {
-    const { ctx } = await mount()
-    for (const args of [null, 'draft']) {
-      const result = await executeToolFixture(ctx, {
-        name: 'build_patent_filing',
-        callId: ToolCallId('filing-form-audit'),
-        arguments: args,
-        signal: new AbortController().signal,
-      })
-      expect(result.error?.message ?? '').not.toContain('形式预检')
-    }
-  })
-})
-
-describe('renderFilingFormDenial', () => {
-  it('逐条列出规则与修法', () => {
-    const draft = specDraft()
-    draft.sections.embodiment = [{ kind: 'paragraph', text: '如图 1 所示，杯体1与杯盖2连接。' }]
-    const text = renderFilingFormDenial(auditFilingDraft(draft))
-    expect(text).toContain('figure_number_spacing')
-    expect(text).toContain('修法：')
-    expect(text).toContain('不会写出 docx')
-  })
-
-  it('给出规则命中的原句，而不是模型手上没有的行号', () => {
-    const text = renderFilingFormDenial([
-      {
-        rule: 'figure_number_spacing',
-        family: 'figures',
-        severity: 'error',
-        message: '图号与数字之间不得留空格',
-        matchedSentence: '如图 1 所示，杯体1与杯盖2连接。',
-        line: 3,
-      },
-    ])
-    expect(text).toContain('命中句：如图 1 所示，杯体1与杯盖2连接。')
-    expect(text).not.toContain('第 3 行')
-  })
-
-  it('没有命中句与修法时只列规则与说明', () => {
-    const text = renderFilingFormDenial([
-      { rule: 'abstract_length', family: 'abstract', severity: 'error', message: '摘要超过 300 字' },
-    ])
-    expect(text).toContain('- abstract_length：摘要超过 300 字\n修改 draft 后重新调用；被拒绝的调用不会写出 docx。')
+    const report = auditFilingDraft(draft, FIGURE_INPUTS)
+    expect(report.violations.map(entry => entry.rule)).not.toContain('heading_set')
   })
 })

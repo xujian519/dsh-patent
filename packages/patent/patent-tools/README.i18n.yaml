@@ -15,17 +15,17 @@
   en: d5e558a2a1eb4650
   zh: 3cd31d97eb0a44a5
 /deepseek-ai-dsh-patent-tools/tools:
-  en: 371727e3f239122e
-  zh: 547ee42d80ea3ec6
+  en: 6dd24669b88093ec
+  zh: 017fc378584f2edc
 /deepseek-ai-dsh-patent-tools/tools/figure-evidence-chain:
-  en: da299c0aeab13c37
-  zh: 585a06dc622fff56
+  en: fc1ecc6590edde4e
+  zh: adfead4ca2cffab9
 /deepseek-ai-dsh-patent-tools/tools/entry-points:
-  en: 2de63b71e3ac7dc5
-  zh: a6fe05083c94050c
+  en: 14fc4340c23b445e
+  zh: 8b12210541a1034c
 /deepseek-ai-dsh-patent-tools/configuration:
-  en: a29ed2cb5dd5b5ea
-  zh: 2a2c33bc73d20a63
+  en: 64b32d3089e039cc
+  zh: 7bd8381c753d2b76
 /deepseek-ai-dsh-patent-tools/model-experience:
   en: 215e7ba838619b7b
   zh: 215e7ba838619b7b
@@ -33,8 +33,8 @@
   en: 3039bc5e7a796b21
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-patent-tools/model-experience/tool-schemas/what-the-model-sees:
-  en: 233c572f029f5510
-  zh: 88eafda5850e7d0c
+  en: 53d0fd31f05e03f9
+  zh: 4efa84b5d76c58ca
 /deepseek-ai-dsh-patent-tools/model-experience/tool-schemas/token-effect:
   en: 498e4b52fc562c0b
   zh: 96419d05aef9b5a7
@@ -42,8 +42,8 @@
   en: f0199d6e3cacfdeb
   zh: 67712ee4125fa6e5
 /deepseek-ai-dsh-patent-tools/known-limitations-and-deferred-work:
-  en: 4147b5f92ba8f534
-  zh: a48afa73ae8d5b1c
+  en: 33d67c0e53e0b3f7
+  zh: 0c43670c16169254
 /deepseek-ai-dsh-patent-tools/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 5f1e563c667fbdb1

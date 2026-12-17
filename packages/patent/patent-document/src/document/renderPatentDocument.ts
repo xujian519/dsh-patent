@@ -3,10 +3,10 @@
  * @module @deepseek-ai/dsh-patent-document/document/renderPatentDocument
  */
 
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { extname, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir } from '@deepseek-ai/dsh-patent-core'
+import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { buildBrandStyle, loadBrandFromPath, mergeBrand } from './brandInjector.ts'
 import { checkDocumentCompliance } from './documentCompliance.ts'
@@ -149,15 +149,60 @@ function injectSections(
   return { html: result, skippedIds }
 }
 
+/** 说明书附图支持的图片扩展名与 MIME 类型。 */
+const SPEC_FIGURE_MIME: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+}
+
+/**
+ * 读取 claims-spec 草案的附图并转成内嵌 data URI；不可读或格式不支持时保留原路径并告警。
+ * @param draft - 受控草案。
+ * @param cwd - 解析相对附图路径的基准目录。
+ * @param warnings - 告警收集数组。
+ * @returns 与 draft.figureFiles 等长的 img src 列表。
+ */
+async function loadSpecFigureSources(
+  draft: SpecDraft,
+  cwd: string,
+  warnings: string[],
+): Promise<string[]> {
+  const sources: string[] = []
+  for (const file of draft.figureFiles) {
+    try {
+      const path = resolve(cwd, file)
+      const mime = SPEC_FIGURE_MIME[extname(path).toLowerCase()]
+      if (mime === undefined) throw new DocumentRenderError('不支持的附图格式')
+      const bytes = await readFile(path)
+      sources.push(`data:${mime};base64,${bytes.toString('base64')}`)
+    } catch (error) {
+      warnings.push(`附图未嵌入：${file}（${String(error)}）`)
+      sources.push(file)
+    }
+  }
+  return sources
+}
+
 /**
  * 解析本次渲染的受控草案注入：claims-spec 走 SpecDraft（转换器生成结构），
  * 其余十二个模板走 templateDraft（表单按 data-slot 注入，通用文档按元素 id 注入）。
  * 两种草案互斥；都不传时按模板骨架原样渲染。
  * @param html - 模板 HTML（品牌注入后）。
  * @param input - 渲染输入。
+ * @param cwd - 解析附图路径的基准目录。
+ * @param warnings - 告警收集数组。
  * @returns 注入后的 HTML，以及未命中模板的草稿 section id。
  */
-function resolveDraft(html: string, input: DocumentRenderInput): { html: string; skippedIds: string[] } {
+async function resolveDraft(
+  html: string,
+  input: DocumentRenderInput,
+  cwd: string,
+  warnings: string[],
+): Promise<{ html: string; skippedIds: string[] }> {
   if (input.draft !== undefined) {
     if (input.templateDraft !== undefined) {
       throw new DocumentRenderError('draft 与 templateDraft 互斥：一次渲染只传一份草案')
@@ -165,7 +210,8 @@ function resolveDraft(html: string, input: DocumentRenderInput): { html: string;
     if (input.template !== 'claims-spec') {
       throw new DocumentRenderError(`模板 ${input.template} 不接受 SpecDraft 草案：draft 的 claims-spec 结构仅用于 claims-spec；其余模板用表单/通用草案结构（同样走 draft 参数）`)
     }
-    return injectSections(html, { ...renderSpecDraftSections(input.draft) })
+    const figureSrcs = await loadSpecFigureSources(input.draft, cwd, warnings)
+    return injectSections(html, { ...renderSpecDraftSections(input.draft, figureSrcs) })
   }
   if (input.templateDraft !== undefined) {
     if (input.template === 'claims-spec') {
@@ -288,7 +334,7 @@ export async function renderPatentDocument(
 
   let html = readTemplateHtml(input.template)
   html = injectBrandCss(html, buildBrandStyle(brand))
-  const drafted = resolveDraft(html, input)
+  const drafted = await resolveDraft(html, input, cwd, warnings)
   html = drafted.html
   if (drafted.skippedIds.length > 0) {
     warnings.push(`以下 section id 未命中模板，内容已忽略: ${drafted.skippedIds.join(', ')}`)
@@ -307,56 +353,98 @@ export async function renderPatentDocument(
     warnings.push(issue.message)
   }
 
-  await writeFileAtomic(htmlPath, html, { mode: 0o644 })
+  const stageDir = await mkdtemp(join(outputDir, '.dsh-render-stage-'))
+  const stagedHtmlPath = join(stageDir, `${name}.html`)
+  const stagedPdfPath = join(stageDir, `${name}.pdf`)
+  try {
+    await writeFileAtomic(stagedHtmlPath, html, { mode: 0o644 })
+    const stagedHtml = await readFile(stagedHtmlPath, 'utf8')
+    if (stagedHtml !== html) {
+      throw new DocumentRenderError('HTML 暂存文件读回与渲染内容不一致')
+    }
 
-  const format: RenderFormat = input.format ?? 'both'
-  let renderedPdfPath: string | undefined
-  let pdfError: string | undefined
-  let pageCount: number | undefined
-  if (format === 'pdf' || format === 'both') {
-    const pdfResult = await renderPdf(
-      options.subprocess,
-      htmlPath,
-      pdfPath,
-      {
-        ...(options.chromePath !== undefined ? { chromePath: options.chromePath } : {}),
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        pdfTimeoutMs: options.pdfTimeoutMs ?? DEFAULT_PDF_TIMEOUT_MS,
-      },
-    )
-    if (pdfResult.ok) {
-      renderedPdfPath = pdfResult.path
-      if (complianceScope === 'external-filing') {
-        // 表单模板自带「第 N 页 共 M 页」页脚：只读页数回填 HTML，不再叠加 N/M。
-        const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
-        if (stamped.ok) {
-          pageCount = stamped.pageCount
-          if (isFormTemplateId(input.template)) {
-            const templatePages = countTemplatePages(html)
-            if (templatePages !== stamped.pageCount) {
-              warnings.push(`模板页数（${templatePages}）与 PDF 页数（${stamped.pageCount}）不一致：表单模板每页固定 297mm 高，内容超出会被裁切或产生额外页，检查内容长度与模板分页`)
+    const format: RenderFormat = input.format ?? 'both'
+    let renderedPdfPath: string | undefined
+    let pdfBytes: Uint8Array | undefined
+    let pdfError: string | undefined
+    let pageCount: number | undefined
+    if (format === 'pdf' || format === 'both') {
+      const pdfResult = await renderPdf(
+        options.subprocess,
+        stagedHtmlPath,
+        stagedPdfPath,
+        {
+          ...(options.chromePath !== undefined ? { chromePath: options.chromePath } : {}),
+          ...(options.signal !== undefined ? { signal: options.signal } : {}),
+          pdfTimeoutMs: options.pdfTimeoutMs ?? DEFAULT_PDF_TIMEOUT_MS,
+        },
+      )
+      if (pdfResult.ok) {
+        let stampedCount: number | undefined
+        if (complianceScope === 'external-filing') {
+          // 表单模板自带「第 N 页 共 M 页」页脚：只读页数回填 HTML，不再叠加 N/M。
+          const stamped = await stampPdfPageNumbers(pdfResult.path, { stamp: !isFormTemplateId(input.template) })
+          if (stamped.ok) {
+            stampedCount = stamped.pageCount
+            if (isFormTemplateId(input.template)) {
+              const templatePages = countTemplatePages(html)
+              if (templatePages !== stamped.pageCount) {
+                warnings.push(`模板页数（${templatePages}）与 PDF 页数（${stamped.pageCount}）不一致：表单模板每页固定 297mm 高，内容超出会被裁切或产生额外页，检查内容长度与模板分页`)
+              }
+            }
+          } else {
+            warnings.push(`PDF 页码未写入，HTML 总页数未回填：${stamped.error}`)
+          }
+        }
+        // 读取实际暂存 PDF，确认文件非空且带 PDF 头后再回填 HTML 并发布。
+        try {
+          const bytes = await readFile(pdfResult.path)
+          if (bytes.byteLength === 0 || Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-') {
+            throw new DocumentRenderError('PDF 暂存文件缺少 PDF 文件头或为空')
+          }
+          pdfBytes = bytes
+          renderedPdfPath = pdfPath
+          if (stampedCount !== undefined) {
+            pageCount = stampedCount
+            const updated = backfillPageCount(html, stampedCount)
+            if (updated !== html) {
+              html = updated
+              await writeFileAtomic(stagedHtmlPath, html, { mode: 0o644 })
             }
           }
-          const updated = backfillPageCount(html, stamped.pageCount)
-          if (updated !== html) {
-            html = updated
-            await writeFileAtomic(htmlPath, html, { mode: 0o644 })
-          }
-        } else {
-          warnings.push(`PDF 页码未写入，HTML 总页数未回填：${stamped.error}`)
+        } catch (error) {
+          pdfError = `PDF 暂存文件验证失败：${String(error)}`
         }
+      } else {
+        pdfError = pdfResult.error
+        if (hasPageTotalPlaceholder(html)) warnings.push('HTML 总页数未回填：未生成 PDF')
       }
-    } else {
-      pdfError = pdfResult.error
-      if (hasPageTotalPlaceholder(html)) warnings.push('HTML 总页数未回填：未生成 PDF')
+    } else if (hasPageTotalPlaceholder(html)) {
+      warnings.push('HTML 总页数未回填：未生成 PDF')
     }
-  } else if (hasPageTotalPlaceholder(html)) {
-    warnings.push('HTML 总页数未回填：未生成 PDF')
-  }
+    // 读取回填后的实际暂存 HTML；确认与即将提交的正文一致。
+    const finalHtml = await readFile(stagedHtmlPath, 'utf8')
+    if (finalHtml !== html) {
+      throw new DocumentRenderError('HTML 暂存文件读回与回填后内容不一致')
+    }
+    // 发布顺序：先 PDF 后 HTML（HTML 作为主交付最后原子替换）；全部使用同目录临时件原子替换。
+    // PDF 未产出时移除同名旧 PDF，避免新 HTML 与上一轮 PDF 混配。
+    if (pdfBytes !== undefined) {
+      await writeFileAtomic(pdfPath, pdfBytes, { mode: 0o644 })
+    } else if (format === 'pdf' || format === 'both') {
+      await rm(pdfPath, { force: true })
+    }
+    await writeFileAtomic(htmlPath, finalHtml, { mode: 0o644 })
 
-  const result: DocumentRenderResult = { htmlPath, warnings }
-  if (renderedPdfPath !== undefined) result.pdfPath = renderedPdfPath
-  if (pageCount !== undefined) result.pageCount = pageCount
-  if (pdfError !== undefined) result.pdfError = pdfError
-  return result
+    const result: DocumentRenderResult = { htmlPath, warnings }
+    if (renderedPdfPath !== undefined) result.pdfPath = renderedPdfPath
+    if (pageCount !== undefined) result.pageCount = pageCount
+    if (pdfError !== undefined) result.pdfError = pdfError
+    return result
+  } finally {
+    await rm(stageDir, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+      // 渲染结果的错误优先；清理失败不掩盖主结果。
+      void cleanupError
+    })
+  }
 }

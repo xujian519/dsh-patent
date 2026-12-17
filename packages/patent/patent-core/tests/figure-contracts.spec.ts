@@ -14,13 +14,18 @@ import {
   assertFigureAcceptanceChain,
   assertFigureAcceptanceFile,
   FigureAcceptanceError,
+  figureAcceptanceEvidenceGrade,
   evidenceDigest,
   parseFigureAcceptanceJson,
   readFigureAcceptanceVersion,
 } from '../src/figure/acceptance.ts'
 import type {
   FigureAcceptanceFile,
+  FigureAcceptanceFileV1,
+  FigureAcceptanceFileV2,
   FigureAcceptanceRecord,
+  FigureAcceptanceRecordV1,
+  FigureAcceptanceRecordV2,
   FigureChecks,
 } from '../src/figure/acceptance.ts'
 import { recordDigest } from '../src/figure/digest.ts'
@@ -165,9 +170,16 @@ describe('artifact version dispatch', () => {
 })
 
 describe('acceptance version dispatch', () => {
-  it('accepts version 1 and rejects unknown versions', () => {
+  it('accepts version 1 and 2 and rejects unknown versions', () => {
     expect(readFigureAcceptanceVersion(acceptance)).toBe(1)
-    expect(() => readFigureAcceptanceVersion({ version: 2 })).toThrow(FigureAcceptanceError)
+    expect(readFigureAcceptanceVersion({ version: 2 })).toBe(2)
+    expect(() => readFigureAcceptanceVersion({ version: 3 })).toThrow(FigureAcceptanceError)
+  })
+
+  it('routes v2 grades and keeps v1 ungraded without defaulting to basic', () => {
+    expect(figureAcceptanceEvidenceGrade({ ...record, version: 2, evidenceGrade: 'basic' })).toBe('basic')
+    expect(figureAcceptanceEvidenceGrade({ ...record, version: 2, evidenceGrade: 'pdir' })).toBe('pdir')
+    expect(figureAcceptanceEvidenceGrade(record)).toBeUndefined()
   })
 })
 
@@ -226,8 +238,8 @@ describe('figure acceptance validation', () => {
     manualReview: { status: 'pending' as const },
   }
 
-  function acceptanceFixture(): FigureAcceptanceFile {
-    const record: FigureAcceptanceRecord = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  function acceptanceFixture(): FigureAcceptanceFileV1 {
+    const record: FigureAcceptanceRecordV1 = { ...recordBase, recordDigest: recordDigest(recordBase) }
     const caseBase = {
       version: 1 as const,
       scope: 'case' as const,
@@ -270,7 +282,7 @@ describe('figure acceptance validation', () => {
       compliance: valueUnassessed,
     }
     const base = { ...recordBase, checks: withForm }
-    const record: FigureAcceptanceRecord = { ...base, recordDigest: recordDigest(base) }
+    const record: FigureAcceptanceRecordV1 = { ...base, recordDigest: recordDigest(base) }
     const baseFile = acceptanceFixture()
     const nextCase = {
       ...baseFile.case,
@@ -290,10 +302,100 @@ describe('figure acceptance validation', () => {
     expect(() => { assertFigureAcceptanceFile(null as never) }).toThrow(/必须是 JSON 对象/)
     expect(() => parseFigureAcceptanceJson('[]')).toThrow(/必须是 JSON 对象/)
     expect(() => parseFigureAcceptanceJson('{')).toThrow(/不是合法 JSON/)
-    expect(() => parseFigureAcceptanceJson(JSON.stringify({ version: 2, figures: [], case: { figures: [] } })))
-      .toThrow(/只接受 1/)
+    expect(() => parseFigureAcceptanceJson(JSON.stringify({ version: 3, figures: [], case: { figures: [] } })))
+      .toThrow(/只接受 1 或 2/)
     expect(() => parseFigureAcceptanceJson(JSON.stringify({ version: 1, figures: [], case: { figures: [1] } })))
       .toThrow(/case.figures\[0\] 必须是对象/)
+  })
+
+  it('validates v2 versions and evidence grades explicitly', () => {
+    const v2RecordBase = {
+      ...recordBase,
+      version: 2 as const,
+      evidenceGrade: 'basic' as const,
+    }
+    const v2Record: FigureAcceptanceRecordV2 = { ...v2RecordBase, recordDigest: recordDigest(v2RecordBase) }
+    const caseBase = {
+      ...acceptanceFixture().case,
+      version: 2 as const,
+      figures: [{ figureNumber: 1, artifactDigest: v2Record.artifactDigest, recordDigest: v2Record.recordDigest }],
+    }
+    const fileBase = {
+      version: 2 as const,
+      generatedBy: v2Record.generatedBy,
+      figures: [v2Record],
+      case: caseBase,
+    }
+    const file: FigureAcceptanceFileV2 = { ...fileBase, recordDigest: recordDigest(fileBase) }
+    expect(() => { assertFigureAcceptanceFile(file) }).not.toThrow()
+
+    const criteriaRecordBase = {
+      ...v2Record,
+      reviewCriteria: {
+        render: { textClearanceMm: 0, minFontMm: 1 },
+        delivery: { office: 'pct' as const, patentType: 'utility_model' as const },
+      },
+    }
+    const criteriaRecord: FigureAcceptanceRecordV2 = {
+      ...criteriaRecordBase,
+      recordDigest: recordDigest(criteriaRecordBase),
+    }
+    const withCriteriaBase = {
+      ...file,
+      figures: [criteriaRecord],
+      case: {
+        ...file.case,
+        figures: [{ figureNumber: 1, artifactDigest: criteriaRecord.artifactDigest, recordDigest: criteriaRecord.recordDigest }],
+      },
+    }
+    expect(() => {
+      assertFigureAcceptanceFile({ ...withCriteriaBase, recordDigest: recordDigest(withCriteriaBase) })
+    }).not.toThrow()
+
+    for (const [criteria, message] of [
+      ['x', /reviewCriteria 必须是对象/],
+      [{ render: 'x' }, /reviewCriteria\.render 必须是对象/],
+      [{ render: { textClearanceMm: 'x' } }, /textClearanceMm 必须是非负有限数字/],
+      [{ render: { textClearanceMm: Number.NaN } }, /textClearanceMm 必须是非负有限数字/],
+      [{ render: { textClearanceMm: -1 } }, /textClearanceMm 必须是非负有限数字/],
+      [{ render: { minFontMm: 'x' } }, /minFontMm 必须是正有限数字/],
+      [{ render: { minFontMm: Number.NaN } }, /minFontMm 必须是正有限数字/],
+      [{ render: { minFontMm: 0 } }, /minFontMm 必须是正有限数字/],
+      [{ delivery: 'x' }, /reviewCriteria\.delivery 必须是对象/],
+      [{ delivery: { office: 'epo' } }, /delivery\.office 非法/],
+      [{ delivery: { patentType: 'design' } }, /delivery\.patentType 非法/],
+    ] as const) {
+      const invalidBase = {
+        ...file,
+        figures: [{ ...v2Record, reviewCriteria: criteria }],
+      }
+      expect(() => { assertFigureAcceptanceFile(invalidBase as never) }).toThrow(message)
+    }
+    const pdirBase = { ...v2RecordBase, evidenceGrade: 'pdir' as const }
+    expect(recordDigest(pdirBase)).not.toBe(v2Record.recordDigest)
+
+    const badCase = { ...file, case: { ...file.case, version: 1 as const } }
+    const badCaseBase = { ...badCase, recordDigest: recordDigest(badCase) }
+    expect(() => { assertFigureAcceptanceFile(badCaseBase as never) }).toThrow(/case.version 1 不一致/)
+
+    const oldRecord = { ...v2Record, version: 1 as const }
+    const oldRecordBase = { ...file, figures: [oldRecord] }
+    expect(() => { assertFigureAcceptanceFile({ ...oldRecordBase, recordDigest: recordDigest(oldRecordBase) } as never) })
+      .toThrow(/figures\[0\]\.version 必须是 2/)
+
+    const { evidenceGrade: _grade, ...withoutGrade } = v2Record
+    const gradedRecord = { ...withoutGrade }
+    const gradedBase = { ...file, figures: [gradedRecord] }
+    expect(() => { assertFigureAcceptanceFile({ ...gradedBase, recordDigest: recordDigest(gradedBase) } as never) })
+      .toThrow(/evidenceGrade 必须是 pdir 或 basic/)
+
+    const badV1Case = { ...acceptanceFixture(), case: { ...acceptanceFixture().case, version: 2 as const } }
+    expect(() => { assertFigureAcceptanceFile({ ...badV1Case, recordDigest: recordDigest(badV1Case) } as never) })
+      .toThrow(/version 1 与 case.version 2 不一致/)
+
+    const badV1RecordBase = { ...acceptanceFixture(), figures: [{ ...record, version: 2 as const }] }
+    expect(() => { assertFigureAcceptanceFile({ ...badV1RecordBase, recordDigest: recordDigest(badV1RecordBase) } as never) })
+      .toThrow(/figures\[0\]\.version 必须是 1/)
   })
 
   it('evidenceDigest excludes the confirmation receipt and covers the other fields', () => {

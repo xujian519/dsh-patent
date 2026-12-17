@@ -4,7 +4,14 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { FigureCheckStatus, PatentType } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureCheckStatus,
+  FigureEvidenceGrade,
+  FilingPreflightNotAssessed,
+  FilingPreflightViolation,
+  FilingReviewReport,
+  PatentType,
+} from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 /**
@@ -30,6 +37,48 @@ export type FigureCaptionGate = 'off' | 'warning' | 'error'
  */
 export type FigureEvidenceGate = 'off' | 'warning' | 'error'
 
+/** 成文预检档位：review 记提示继续成文，strict 拒绝成文。 */
+export type FilingPreflightGate = 'warning' | 'error'
+
+/** 成文交付档：review 输出待确认稿，formal 只由 build_patent_filing 产生正式提交件。 */
+export type DeliveryProfile = 'review' | 'formal'
+
+/** 成品验收读回的内容卫生扫描结果。 */
+export interface ContentHygieneReport {
+  /** 验收所用的交付档。 */
+  deliveryProfile: DeliveryProfile
+  /** 共享策略正文摘要。 */
+  policyDigest: string
+  /** 命中的内部痕迹。 */
+  internalTraces: string[]
+  /** 命中的正文占位。 */
+  bodyPlaceholders: string[]
+  /** 命中的著录项允许占位。 */
+  bibliographicPlaceholders: string[]
+  /** 命中的效果来源提示（不阻断）。 */
+  effectSourceHints: string[]
+}
+
+/** 著录项中仍为允许占位的字段。 */
+export interface PendingBibliographicField {
+  /** 草案著录项字段名。 */
+  field: string
+  /** 实际占位值。 */
+  value: string
+}
+
+/** 成文预检的结构化摘要：正式阻断结论、草案摘要与阻断项。 */
+export interface FilingPreflightSummary {
+  /** 逐规则正式阻断预检是否通过。 */
+  formalBlockingPassed: boolean
+  /** 规范草案文本投影的摘要。 */
+  draftDigest: string
+  /** 阻断正式提交的规则违规。 */
+  blockingViolations: FilingPreflightViolation[]
+  /** 阻断正式提交的未评估项（如缺失图面分析或标号表）。 */
+  blockingNotAssessed: FilingPreflightNotAssessed[]
+}
+
 /** 成文前按验收引用重算附图证据的摘要。 */
 export interface FigureEvidenceSummary {
   /** 调用方给出的 `figure_acceptance@<64 位摘要>`。 */
@@ -38,6 +87,8 @@ export interface FigureEvidenceSummary {
   figureNumber: number
   /** 记录指向的 `drawing_artifact@<64 位摘要>`。 */
   artifactRef: string
+  /** 验收记录给出的图证据等级；v1 记录只有通过完整 PDIR 校验时才报告为 pdir。 */
+  evidenceGrade?: FigureEvidenceGrade
   /** 重算结果与验收记录逐项一致时为 true。 */
   consistent: boolean
   /** 五项检查聚合后的四态。 */
@@ -101,6 +152,83 @@ export interface SectionTally {
   figures: number
 }
 
+/** 摘要附图纸面字号下限（毫米）：formal 档的部署内控下限，review 档只用于提示。 */
+export const DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM = 1.0
+
+/** 附图源件摘要：源视口/位图尺寸与可量测的文字元数据。 */
+export interface FigureSourceSummary {
+  /** 源件类别。 */
+  kind: 'svg' | 'raster'
+  /** 源件路径。 */
+  path: string
+  /** 源视口宽或位图物理宽（毫米）。 */
+  widthMm: number
+  /** 源视口高或位图物理高（毫米）。 */
+  heightMm: number
+  /** 准备入文位图的像素宽。 */
+  pixelWidth?: number
+  /** 准备入文位图的像素高。 */
+  pixelHeight?: number
+  /** 准备入文位图的水平 DPI。 */
+  dpiX?: number
+  /** 准备入文位图的垂直 DPI。 */
+  dpiY?: number
+  /** 源 SVG 的 `<text>` 元素数。 */
+  textCount?: number
+  /** 源旁存在生成侧 `figure-input.json`。 */
+  hasGenerationMetadata: boolean
+}
+
+/** 纸面字号来源。 */
+export type FigureFontSizeSource = 'figure-input-json' | 'svg-text' | 'not-measured'
+
+/** 纸面字高来源；Q3a 不实现轮廓测量，无法量测时固定为 `not-measured`。 */
+export type FigureCharHeightSource = 'not-measured' | 'text-outline' | 'path-outline'
+
+/** 摘要附图 shadow 判定（引擎报告）；成文门禁按实际字号重新评估，不直接信任该状态。 */
+export interface FigureMetricShadow {
+  /** 被判定指标。 */
+  metric: 'paper_font_size_mm'
+  /** 部署阈值（毫米）。 */
+  thresholdMm: number
+  /** 相对阈值的阴影状态。 */
+  status: 'below-minimum' | 'ok' | 'not-measured'
+}
+
+/** 一幅附图的落版度量与来源。 */
+export interface FigurePlacementMetric {
+  /** 承载该图的节键。 */
+  section: string
+  /** 图在 `content.figures` 中的 0 起下标。 */
+  figureIndex: number
+  /** 图号（下标 + 1）。 */
+  figureNumber: number
+  /** 落版宽依据：节级 box 或模板图宽。 */
+  widthBasis: 'section-box' | 'template-width'
+  /** 节级 box 宽高（毫米）；仅节级 box 模式给出。 */
+  boxMm?: number[]
+  /** 实际入文宽（毫米）。 */
+  placedWidthMm: number
+  /** 实际入文高（毫米）。 */
+  placedHeightMm: number
+  /** 入文宽 ÷ 源宽。 */
+  placedScale: number
+  /** 缩放比的分母来源。 */
+  scaleSource: 'svg-viewport' | 'raster-dpi'
+  /** 源件摘要。 */
+  source: FigureSourceSummary
+  /** 纸面字号（毫米）；未量测时缺省。 */
+  paperFontSizeMm?: number
+  /** 纸面字号来源。 */
+  fontSizeSource: FigureFontSizeSource
+  /** 纸面字高（毫米）；只在实际测量文字/路径轮廓时给出。 */
+  paperCharHeightMm?: number
+  /** 纸面字高来源。 */
+  charHeightSource: FigureCharHeightSource
+  /** 摘要附图 shadow 判定；只对摘要附图节给出。 */
+  shadow?: FigureMetricShadow
+}
+
 /** 模板反解出的体例。 */
 export interface TemplateStyle {
   /** 模板分节数。 */
@@ -149,10 +277,26 @@ export interface FilingBuildResult {
   figureDeliveryRef?: string
   /** 全部图的内容寻址交付引用，按图号顺序；未接线时缺省。 */
   figureDeliveryRefs?: string[]
-  /** 交付记录正文的完整 sha256；与 `figureDeliveryRef` 同时给出。 */
+  /** 交付记录正文的完整 sha256；成文结果始终给出。 */
   figureDeliveryManifestSha256?: string
+  /** 交付记录（v3）路径；所有成文都写出。 */
+  deliveryManifestPath: string
+  /** 本次成文的交付档。 */
+  deliveryProfile: DeliveryProfile
+  /** 当前草案的版本化投影摘要；给出 draft 时存在。 */
+  draftDigest?: string
+  /** formal 签认 receipt 引用；仅 formal 成文给出。 */
+  signingReceiptRef?: string
+  /** 著录项中仍使用允许占位（待补录/____）的字段。 */
+  pendingBibliographic?: PendingBibliographicField[]
+  /** 逐图落版度量（按出现顺序）；旧引擎报告缺该字段时缺省。 */
+  figureMetrics?: FigurePlacementMetric[]
   /** 本次进入交付链的 PDF 摘要；未交付 PDF 时缺省。 */
   pdfSha256?: string
+  /** 成文预检摘要；调用方带 draft 且提供预检能力时给出。 */
+  filingPreflight?: FilingPreflightSummary
+  /** 调用方给出 `filing_review_ref` 并通过内容寻址重读校验的提交前审核 receipt。 */
+  filingReview?: FilingReviewReport
   /**
    * 成品写出后立刻跑的验收结论。
    *
@@ -196,6 +340,8 @@ export interface FigureDeliveryVerification {
   status: 'verified' | 'mismatch' | 'not_assessed'
   /** 本次核验使用的验收引用。 */
   acceptanceRef: string
+  /** 验收记录给出的图证据等级；v2 记录读取成功时给出，v1 记录仅在完整 PDIR 核验通过后按 pdir 报告。 */
+  evidenceGrade?: FigureEvidenceGrade
   /** 验收记录指向的 artifact 引用；读取成功时给出。 */
   artifactRef?: string
   /** 实际 DOCX 的完整 sha256；读回成功时给出。 */
@@ -234,6 +380,8 @@ export interface FilingVerifyInfo {
   layout: SectionTally[]
   /** 模板体例实测：分节数、字号集合与行距集合。 */
   template: { sections: number; sizes_pt: number[]; line_spacings: number[] }
+  /** 按共享内容卫生策略扫描的结果；旧引擎报告缺该字段时缺省。 */
+  contentHygiene?: ContentHygieneReport
 }
 
 /**

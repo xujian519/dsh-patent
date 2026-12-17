@@ -23,7 +23,12 @@ import {
   parseFigureAcceptanceJson,
   writeFigureAcceptanceFile,
 } from '../src/figure/acceptance.ts'
-import type { FigureAcceptanceFile, FigureAcceptanceRecord } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureAcceptanceFileV1,
+  FigureAcceptanceFileV2,
+  FigureAcceptanceRecordV1,
+  FigureAcceptanceRecordV2,
+} from '@deepseek-ai/dsh-patent-core'
 import type { RenderCheckReport } from '../src/figure/render-check.ts'
 import { judgePaperLabelGaps } from '../src/figure/submission-sheet.ts'
 
@@ -57,8 +62,43 @@ function artifact(numerals: readonly { componentId: string; numeral: string }[] 
   return buildLegacyDrawingArtifact(buildInput({ numerals }))
 }
 
+/** 版本 1 验收文件，用于兼容读取、追加与审批回填路径。 */
+function v1Acceptance(): FigureAcceptanceFileV1 {
+  const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+  const current = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
+  const { evidenceGrade: _grade, ...recordFields } = current.figures[0]!
+  const recordBase = { ...recordFields, version: 1 as const }
+  const record: FigureAcceptanceRecordV1 = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const caseBase = {
+    ...current.case,
+    version: 1 as const,
+    figures: [{ figureNumber: 1, artifactDigest: record.artifactDigest, recordDigest: record.recordDigest }],
+  }
+  const fileBase = { version: 1 as const, generatedBy, figures: [record], case: caseBase }
+  return { ...fileBase, recordDigest: recordDigest(fileBase) }
+}
+
+/** 把两图版本 2 验收文件降为版本 1，覆盖多图兼容链路径。 */
+function toV1Acceptance(file: FigureAcceptanceFileV2): FigureAcceptanceFileV1 {
+  const figures: FigureAcceptanceRecordV1[] = file.figures.map((record) => {
+    const { evidenceGrade: _grade, ...fields } = record
+    const recordBase = { ...fields, version: 1 as const }
+    return { ...recordBase, recordDigest: recordDigest(recordBase) }
+  })
+  const caseBase = {
+    ...file.case,
+    version: 1 as const,
+    figures: file.case.figures.map((entry, index) => ({
+      ...entry,
+      recordDigest: figures[index]!.recordDigest,
+    })),
+  }
+  const fileBase = { version: 1 as const, generatedBy: file.generatedBy, figures, case: caseBase }
+  return { ...fileBase, recordDigest: recordDigest(fileBase) }
+}
+
 /** 两图验收文件，用于选择与拒绝路径。 */
-function multiFigureAcceptance(): FigureAcceptanceFile {
+function multiFigureAcceptance(): FigureAcceptanceFileV2 {
   const generatedBy = { tool: 'verify_patent_figure', version: '1' }
   const first = buildFigureAcceptanceFile({ artifact: artifact(), renderReport: cleanReport, generatedBy })
   const secondArtifact = buildLegacyDrawingArtifact(buildInput({
@@ -71,7 +111,7 @@ function multiFigureAcceptance(): FigureAcceptanceFile {
   const firstRecord = first.figures[0]!
   const secondRecord = second.figures[0]!
   const base = {
-    version: 1 as const,
+    version: 2 as const,
     generatedBy,
     figures: [firstRecord, secondRecord],
     case: {
@@ -292,9 +332,9 @@ describe('figure acceptance file', () => {
     const child = buildFigureAcceptanceFile({ artifact: delivered, renderReport: cleanReport, generatedBy, parent })
 
     /** 改写唯一图记录并重算记录、案件图号表与文件摘要。 */
-    const rewrite = (patch: Partial<FigureAcceptanceRecord>): FigureAcceptanceFile => {
+    const rewrite = (patch: Partial<FigureAcceptanceRecordV2>): FigureAcceptanceFileV2 => {
       const recordBase = { ...child.figures[0]!, ...patch }
-      const record = { ...recordBase, recordDigest: recordDigest(recordBase) }
+      const record: FigureAcceptanceRecordV2 = { ...recordBase, recordDigest: recordDigest(recordBase) }
       const caseFigures = [{ ...child.case.figures[0]!, recordDigest: record.recordDigest }]
       const fileBase = { ...child, figures: [record], case: { ...child.case, figures: caseFigures } }
       return { ...fileBase, recordDigest: recordDigest(fileBase) }
@@ -395,6 +435,45 @@ describe('figure acceptance file', () => {
     }
     const forged = { ...forgedBase, recordDigest: recordDigest(forgedBase) }
     expect(() => { assertFigureAcceptanceChain(first, forged) }).toThrow(/缺少 parentRecordDigest/)
+  })
+
+  it('appends and approves a version 1 acceptance without adding a grade', () => {
+    const parent = v1Acceptance()
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const delivered = appendArtifactChain(artifact(), { docxSha256: hex('9') })
+    const child = appendFigureAcceptanceVersion({ parent, artifact: delivered, generatedBy })
+    expect(child.version).toBe(1)
+    expect(child.figures[0]?.version).toBe(1)
+    expect(child.figures[0] !== undefined && 'evidenceGrade' in child.figures[0]).toBe(false)
+    expect(() => { assertFigureAcceptanceChain(parent, child) }).not.toThrow()
+    const approved = applyApprovalReceipt({
+      file: child,
+      approvalReceiptRef: `figure_review@${hex('a')}`,
+      expectedArtifactDigest: delivered.digests.artifactDigest,
+    })
+    expect(approved.version).toBe(1)
+    expect(approved.figures[0]?.version).toBe(1)
+    expect(approved.figures[0]?.manualReview.status).toBe('approved')
+    expect(() => { assertFigureAcceptanceFile(approved) }).not.toThrow()
+    expect(() => { assertFigureAcceptanceChain(child, approved) }).not.toThrow()
+  })
+
+  it('carries unrelated figures forward in multi-figure version 1 chains', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const parent = toV1Acceptance(multiFigureAcceptance())
+    const delivered = appendArtifactChain(artifact(), { docxSha256: hex('8') })
+    const child = appendFigureAcceptanceVersion({ parent, artifact: delivered, generatedBy })
+    expect(child.version).toBe(1)
+    expect(child.figures).toHaveLength(2)
+    expect(child.figures[1]).toBe(parent.figures[1])
+    const approved = applyApprovalReceipt({
+      file: child,
+      figureNumber: 1,
+      approvalReceiptRef: `figure_review@${hex('b')}`,
+    })
+    expect(approved.version).toBe(1)
+    expect(approved.figures[1]).toBe(child.figures[1])
+    expect(() => { assertFigureAcceptanceChain(child, approved) }).not.toThrow()
   })
 
   it('maps blocking findings to failed and keeps advisory findings out of the status', () => {
@@ -541,7 +620,7 @@ describe('figure acceptance file', () => {
     const shortFileBase = { ...file, figures: [shortRecord] }
     const shortFile = { ...shortFileBase, recordDigest: recordDigest(shortFileBase) }
     expect(() => { assertFigureAcceptanceFile(shortFile) }).toThrow(/64 位/)
-    expect(() => { parseFigureAcceptanceJson(JSON.stringify({ version: 2 })) }).toThrow(/只接受 1/)
+    expect(() => { parseFigureAcceptanceJson(JSON.stringify({ version: 3 })) }).toThrow(/只接受 1 或 2/)
   })
 
   it('applies a receipt to the selected figure of a multi-figure file', () => {

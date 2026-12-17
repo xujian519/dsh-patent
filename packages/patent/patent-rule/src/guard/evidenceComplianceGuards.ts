@@ -16,7 +16,7 @@
  */
 
 import type { ToolGuard } from '@deepseek-ai/dsh-tools'
-import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core'
+import { isChineseEvidenceLanguage, loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core'
 
 /** 适用工具名（与 evaluate_evidence 工具注册名一致）。 */
 export const EVIDENCE_COMPLIANCE_TOOL = 'evaluate_evidence'
@@ -70,9 +70,6 @@ const OVERSEAS_FIELD_LABELS: Record<(typeof OVERSEAS_FIELDS)[number], string> = 
  * `language` 字段表达，后者让「域外 + 外文」同时触发公证/认证与译本两道守卫。 */
 const FOREIGN_LANGUAGE_TYPES = new Set(['foreign_language'])
 
-/** 中文语言标识；其余非空标识按外文处理。 */
-const CHINESE_LANGUAGE = /^(?:zh(?:[-_].*)?|cn|中文|汉语|简体中文|中文简体)$/iu
-
 /** evaluate_evidence 输入的结构视图（字段改名时守卫读取仍稳定）。 */
 interface EvaluateEvidenceInput {
   evidenceType?: unknown
@@ -86,8 +83,8 @@ interface EvaluateEvidenceInput {
 function isForeignLanguageEvidence(evidence: EvaluateEvidenceInput | undefined): boolean {
   if (evidence === undefined) return false
   if (typeof evidence.evidenceType === 'string' && FOREIGN_LANGUAGE_TYPES.has(evidence.evidenceType)) return true
-  const language = typeof evidence.language === 'string' ? evidence.language.trim() : ''
-  return language.length > 0 && !CHINESE_LANGUAGE.test(language)
+  const language = typeof evidence.language === 'string' ? evidence.language : undefined
+  return language !== undefined && language.trim().length > 0 && !isChineseEvidenceLanguage(language)
 }
 
 function readEvidenceInput(input: unknown): EvaluateEvidenceInput | undefined {

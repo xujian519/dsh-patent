@@ -15,6 +15,11 @@ import type { Context as CordisContext } from '@deepseek-ai/cordis'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import {
+  FILING_DRAFT_PROJECTION_VERSION,
+  buildFilingReviewReceipt,
+  draftTextsDigest,
+} from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseId,
   FigureAcceptanceFile,
@@ -218,6 +223,56 @@ function capabilityModule(consistent: boolean): { name: string; apply(ctx: Cordi
         })
       },
     },
+    filingPreflight: {
+      resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
+      auditDraft: (request) => {
+        const texts = PatentFiling.filingTextsFromDraft(request.draft)
+        return {
+          violations: [],
+          notAssessed: [],
+          formalBlockingPassed: true,
+          draftDigest: draftTextsDigest({
+            text: texts.text,
+            claims: texts.claims,
+            abstract: texts.abstract,
+            title: request.draft.meta.title,
+          }),
+        }
+      },
+    },
+    filingReview: {
+      verify: async (request) => {
+        const receipt = buildFilingReviewReceipt({
+          caseId: request.caseId,
+          draftDigest: request.draftDigest,
+          projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+          completed: true,
+          degradedSteps: [],
+          state: {
+            profile: 'filing',
+            spec_check_passed: true,
+            figure_consistency_status: 'not_applicable',
+            figure_consistency_findings: [],
+            enablement_passed: true,
+            claim_breadth_passed: true,
+            draft_review_passed: true,
+            revision_ledger_reconciliation: { roundCount: 1, persisting: 0, dismissed: 0, unclassified: 0 },
+            legal_gaps_passed: true,
+            draft_quality_matrix: {
+              verdicts: [],
+              passed: 7,
+              failed: 0,
+              unassessed: 0,
+              assessed: 7,
+              score: 100,
+              passedAll: true,
+              readiness: 'checks-clear',
+            },
+          },
+        })
+        return { receiptRef: request.receiptRef, receipt }
+      },
+    },
   }
   return {
     name: 'figure-capability-fixture',
@@ -283,7 +338,20 @@ async function boot(options: BootOptions = {}): Promise<Context> {
   ctx.provide('subprocess', fakeSubprocess((spec: SubprocessSpawnSpec) => {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
-    if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
+    if (script.endsWith('verify.py')) {
+      const profile = argv[argv.indexOf('--delivery-profile') + 1] ?? 'review'
+      const policyDigest = argv[argv.indexOf('--content-policy-sha256') + 1] ?? `sha256:${'0'.repeat(64)}`
+      const report = JSON.parse(VERIFY_REPORT) as { info: Record<string, unknown> }
+      report.info['content_hygiene'] = {
+        delivery_profile: profile,
+        policy_digest: policyDigest,
+        internalTraces: [],
+        bodyPlaceholders: [],
+        bibliographicPlaceholders: [],
+        effectSourceHints: [],
+      }
+      return stdoutHandle(JSON.stringify(report))
+    }
     // 成文成功后立刻验收：验收读的是 build.py 按 --out 写出的文件。
     const out = argv[argv.indexOf('--out') + 1]
     const contentPath = argv[argv.indexOf('--content') + 1]
@@ -357,13 +425,58 @@ describe('patent-filing real Loader composition through cordis.yml', () => {
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
     const value = result.value as { docxPath: string; numberingTotal: number }
-    expect(value.docxPath).toBe(join(outDir ?? '', '案卷_申请文件.docx'))
+    expect(value.docxPath).toBe(join(outDir ?? '', '案卷_申请文件（待确认稿，非提交件）.docx'))
     expect(value.numberingTotal).toBe(3)
     const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
-    expect(text).toContain(`成品：${join(outDir ?? '', '案卷_申请文件.docx')}`)
+    expect(text).toContain(`成品：${join(outDir ?? '', '案卷_申请文件（待确认稿，非提交件）.docx')}`)
     expect(text).toContain('段落编号：3 条')
     // 成文后自动验收：结论随成品一起回到模型面前，不依赖模型再调一次 verify。
     expect(text).toContain('验收：✅ 断言全部通过（分节 5 · 权项 1 · 附图 2）')
+  }, 30_000)
+
+  it('delivers a formal filing through the real Loader with review and signoff providers', async () => {
+    const ctx = await boot({ capabilities: 'consistent' })
+    const result = await executeToolFixture(ctx, {
+      signal: new AbortController().signal,
+      callId: ToolCallId('patent-filing-formal-build'),
+      name: 'build_patent_filing',
+      arguments: {
+        draft: {
+          meta: {
+            caseNumber: 'CN2026-0003',
+            title: '一种装置',
+            applicant: '待补录',
+            inventor: '示例发明人',
+            agent: '____',
+            date: '2026-12-16',
+          },
+          claims: ['一种装置，其特征在于，包括本体。'],
+          abstract: ['本发明公开一种装置，包括本体。'],
+          figureFiles: [],
+          sections: {
+            technicalField: [{ kind: 'paragraph', text: '本发明属于机械领域。' }],
+            background: [{ kind: 'paragraph', text: '现有技术存在不足。' }],
+            summary: [{ kind: 'paragraph', text: '本发明提供一种装置。' }],
+            drawingDescriptions: [],
+            embodiment: [{ kind: 'paragraph', text: '下面结合实施例说明。' }],
+          },
+        },
+        outputName: '正式申请',
+        deliveryProfile: 'formal',
+        caseId: 'case-1',
+        filing_review_ref: `filing_review@${hex('8')}`,
+        signing_receipt_ref: `figure_review@${hex('5')}`,
+      },
+    })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as { deliveryProfile: string; docxPath: string; signingReceiptRef: string }
+    expect(value.deliveryProfile).toBe('formal')
+    expect(value.docxPath).toMatch(/\.formal-[0-9a-f]{64}\.docx$/u)
+    expect(value.signingReceiptRef).toBe(`figure_review@${hex('5')}`)
+    const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(text).toContain('交付档：formal（正式提交件）')
+    expect(text).toContain('待补录著录项：applicant=待补录、agent=____')
   }, 30_000)
 })
 
@@ -421,7 +534,7 @@ describe('patent-filing figure capability composition', () => {
     expect(value.figureEvidence.artifactRef).toBe(`drawing_artifact@${hex('4')}`)
     const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
     expect(text).toContain(`附图证据：figure_acceptance@${hex('7')} → 图 1`)
-    expect(text).toContain('复核：一致 · 检查状态 passed')
+    expect(text).toContain('复核：一致 · 证据等级 pdir · 检查状态 passed')
   }, 30_000)
 
   it('changes the build result when the verification provider is replaced', async () => {

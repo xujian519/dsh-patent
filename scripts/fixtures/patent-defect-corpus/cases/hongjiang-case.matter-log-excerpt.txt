@@ -1,0 +1,5 @@
+# Sanitized excerpt from the invention-01 case matter log
+- The v1 formal delivery used claims-spec HTML+PDF: abstract was reported as 227 characters with a keyword line; figures were not embedded in the rendered document.
+- build_patent_filing was rejected because the figure acceptance reference (PDIR chain) was missing.
+- Later PDIR preparation reported zero evidence gaps for figures 1-9; record_figure_review could not sign the semantic receipt because the deployment had an approval issuer but no configured signing key.
+- The v2 internal review docx was produced with a local application-document template engine (not build_patent_filing); it was marked as not for formal filing.

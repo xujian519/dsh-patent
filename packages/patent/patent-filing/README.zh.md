@@ -26,9 +26,15 @@ kind: "package-reference"
 <a id="build_patent_filing-tool"></a>
 ## build_patent_filing 工具
 
-build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`，以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按调用会话的工作目录解析（与 `read`/`write` 相同），真实位置落在工作目录之外时在写入之前即被拒绝；相对 `caseId` 也按该目录解析，裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。结果返回成品路径、真正入文的位图、各节承载的段落与图片数、段落编号总数、从源稿读到并核对过的编号数、从模板反解出的体例、模板的 SHA-256，以及成品一落盘就自动跑出的验收结论。这次验收用的是 `verify_patent_filing` 的同一套断言，因此静默缺陷——某节没承载内容、页眉、编号断档、图序错位——在成文这一步就暴露，不必等模型记得再调一次。断言不通过是成功的领域结果：调用正常返回，`verification.passed` 为 false，成品留在盘上供调用方修正。只有验收根本产不出报告时调用才失败，且错误里点名已经写出的路径。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
+build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`、可选 `deliveryProfile`（缺省 `review`，或 `formal`），以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按调用会话的工作目录解析（与 `read`/`write` 相同），真实位置落在工作目录之外时在写入之前即被拒绝；相对 `caseId` 也按该目录解析，裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。成文先写同目录暂存文件，按实际 DOCX、内嵌媒体、PDF 摘要与内容卫生扫描验证通过后再原子替换目标文件；验证失败以 `filing_verification_failed` 拒绝，旧成品与旧交付记录保持不变。review 文件名附「（待确认稿，非提交件）」，metadata（`docProps` 的 category/subject/comments）与结果报告同样标注非提交件；formal 文件名含 `.formal-<draftDigest hex>`，不同草案不会覆盖上一份 formal 成品。成品旁的 v3 交付记录保存 `deliveryProfile`、`draftDigest`、逐图 `evidenceGrade`、DOCX/PDF/媒体摘要、`filingReviewRef`、formal 的 `signingReceiptRef`、著录项待补录与验证摘要；v1/v2 记录仍可读取，绝不自动升级为 formal。结果还返回成品路径、位图、各节承载量、落版度量、段落编号、反解体例、模板 SHA-256、验收结论与二值的 `deliveryProfile`。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
 
-五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节，全部进说明书附图节且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
+调用给出 `draft` 时，成文操作内部还会在启动引擎工作目录前运行正式提交预检：部署的 `patentFigureCapabilities.filingPreflight` 从引用与 `artifactDigest` 均匹配验收绑定的同案制品中异步解析 `figure_analysis` 与 `numeral_table`，再调用纯函数同步预检。`filingPreflightGate: warning`（缺省）下，阻断违规与阻断的未评估项写入 `filingPreflight` 与 `warnings`，同时继续写出非提交审阅件；`error` 下，这些阻断项或缺失的图面输入在写出任何 DOCX 前以 `filing_preflight_rejected` 拒绝成文，缺少提供方报 `setup_required`，缺少 draft 报 `invalid_tool_input`。成文操作不信任门面或预置结论：它按阻断违规与阻断的未评估项重算 `formalBlockingPassed`，并要求 `report.draftDigest` 等于当前草案的文本投影摘要后才采信报告。`filingPreflight.draftDigest` 就是该文本投影摘要，与 formal 审核和签认使用的版本化草案投影 `draftDigest` 相互独立。
+
+调用给出 `filing_review_ref`（来自 `patent_filing_review_v1` 的 `filing_review@<64 位摘要>`）时，成文操作通过 `patentFigureCapabilities.filingReview` 从 `<caseDir>/artifacts/` 重读 receipt，按当前草案文本、预检解析的附图输入与 `acceptance_ref` 重算版本化草案投影，并在写出任何 DOCX 前拒绝案件、投影版本、摘要、结构或内部一致性不符的 receipt。通过校验的 receipt 在 `filingReview` 中报告各门 verdict、计数、降级阶段、修订账本状态与 readiness；review 档展示质量失败或未评估结果且不强制运行该 manifest，formal 档则要求 `completed=true`、`degradedSteps=[]`、`failed=0`、`unassessed=0`、修订账本已清且 `readiness=checks-clear`。formal 还必须提供 `caseId`、`draft`、`filing_review_ref` 与 `signing_receipt_ref`（经 `patentFigureCapabilities.approvals` 按 `scope=filing-formal`、`deliveryProfile=formal` 与当前草案摘要校验），并通过 strict 正式提交预检。带附图的 formal 成文还会在摘要附图纸面字号低于 `Config.figureAbstractMinFontSizeMm` 或无法量测（位图、无生成元数据的路径轮廓 SVG、缺失落版度量）时以 `filing_figure_font_rejected` 拒绝，并在原因中写明实际值、阈值与度量来源；review 成文在给出落版度量时把同一原因写入 `warnings`。review 成文不强制运行该 manifest，但调用方给出引用时必须校验。
+
+内容卫生策略是 TS 与 `verify.py` 共用的一份版本化 JSON（`assets/spec/content-hygiene.json`）；部署经 `Config.contentHygienePolicy` 按类别覆盖并在插件加载时校验，成文把解析后的 canonical 策略与摘要交给 `verify.py`。formal 拒绝实际 DOCX 正文中的 `internalTraces` 与 `bodyPlaceholders`；`draft.meta` 的著录项允许 `待补录`/`____` 并在 `pendingBibliographic` 列出；`未试制`/`估算`/`须另行核定` 等 `effectSourceHints` 只作为提示上报，不做全局子串拒绝。
+
+五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节并在 40×60 毫米版心内等比适配，说明书附图节保持模板图宽（14.5 厘米）且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
 
 节标题、权项项号、附图说明图号与表题全部由草案结构生成、不由模型撰写：`contentFromDraft` 把五部分映射为法定 `h3` 标题、给权项加项号前缀、把附图说明列表项改写为「图N为……；/。」正文段，并在每个表格前生成「表 N · 名称」表题段——与 HTML 通道同一算法，两通道成文不可能分叉。段落编号按 spec 的节声明处理：声明 `paragraph` 时引擎写入 `[0001]` 形态的编号、剥掉正文里残留的源稿编号，编号与段落顺序不一致会报错（表题段既不计数也不占号）；随包 spec 的说明书节声明 `none`——没有法条要求段落编号——引擎既不写也不剥，段落原样入文。
 
@@ -37,14 +43,14 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 
 `contentFromDraft(draft)` 是确定性的 `SpecDraft` → `FilingContent` 桥：内容模型没有列表节点，一个 `list` 块落成逐项正文段；表题全文档连续编号（「表 N · 名称」），表题段在前、`table` 节点（首行表头）在后。`tests/from-draft.spec.ts` 里的一致性测试把同一份草案的权项项号、表题与附图说明图号与 HTML 通道 `renderSpecDraftSections` 的输出逐一对齐钉住。
 
-`filingTextsFromDraft(draft)` 把同一份映射投影为纯文本，供交付时的同一性核对：说明书摊平为 `### ` 标题行与正文段、按空行相连，权项带项号逐行，摘要逐段一行，外加发明名称。预置的交付前置门禁对这些投影取 digest，证明前置检查读过的就是本次交付的文本；`patent-tools` 的成文形式预检扫描的也是这份摊平结果，被校验的文本与被写出的文本因此同源。
+`filingTextsFromDraft(draft)` 把同一份映射投影为纯文本，供交付时的同一性核对：说明书摊平为 `### ` 标题行与正文段、按空行相连，权项带项号逐行，摘要逐段一行，外加发明名称。预置的交付前置门禁对这些投影取 digest，证明前置检查读过的就是本次交付的文本；成文操作内部的正式提交预检扫描的也是这份摊平结果，被校验的文本与被写出的文本因此同源。
 
 无附图发明（《专利审查指南》第二部分第二章 2.3）传 `figureFiles: []` 与空的 `drawingDescriptions` 部分：`contentFromDraft` 省略「附图说明」标题，成文时删掉「摘要附图」「说明书附图」两个可选节，验收按三节成品核对并把「附图说明」视为可选标题。实用新型仍必须有附图；该要求由 `spec-check` 执行，不在本包。
 
 <a id="verify_patent_filing-tool"></a>
 ## verify_patent_filing 工具
 
-verify_patent_filing 接收一个 `docx` 路径，返回 `passed`、未通过的断言明细与实测摘要。它断言的是读者平时看不见、只有复核时才暴露的体例缺陷——分节数、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号（含表格）、以及是否出现任何非黑色文字（标题落进 Word 内置样式就是这样现形的）——加上内容断言：说明书五部分齐备、说明书名称（spec 声明 `specification_title` 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节都承载了内容、至少 1 项权利要求、段落编号从 1 起连续（按 spec 的节声明生效——没有节声明编号时该断言无主体）、`待补案卷号`／`内部复核稿` 一类内部痕迹已清除。每一节的有效默认页脚还必须含 `PAGE` 域；检查沿链接页脚回溯，并且只在文档启用首页不同或奇偶页不同时检查对应的首页/偶数页页脚。逐节断言抓的是「内容没落进那一节」：分节数、页眉与编号连续性在一份少了一节正文的成品上照样通过。它同时反解模板体例，模板漂移会被判为失败。嵌入图片内部的图号不在 DOCX 读取器可测量的范围内；`build_patent_filing` 在栅格化之前对附图源件做这项检查。给出 `acceptance_ref` 与 `case_id`（验收文件含多图记录时再给 `figure_number`）时，它还会重读 artifact、重算检查，并把交付记录、整份 DOCX 摘要与每一项内嵌媒体同盘上文件对照；结论在 `figureDelivery` 里报告，`figureEvidenceGate: error` 下不一致直接拒绝。
+verify_patent_filing 接收一个 `docx` 路径，返回 `passed`、未通过的断言明细与实测摘要。它断言的是读者平时看不见、只有复核时才暴露的体例缺陷——分节数、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号（含表格）、以及是否出现任何非黑色文字（标题落进 Word 内置样式就是这样现形的）——加上内容断言：说明书五部分齐备、说明书名称（spec 声明 `specification_title` 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节都承载了内容、至少 1 项权利要求、段落编号从 1 起连续（按 spec 的节声明生效——没有节声明编号时该断言无主体），以及按解析后的共享策略扫描的内容卫生（`info.contentHygiene`）；独立验收缺省按 formal 档把内部痕迹与正文占位列为错误。每一节的有效默认页脚还必须含 `PAGE` 域；检查沿链接页脚回溯，并且只在文档启用首页不同或奇偶页不同时检查对应的首页/偶数页页脚。逐节断言抓的是「内容没落进那一节」：分节数、页眉与编号连续性在一份少了一节正文的成品上照样通过。它同时反解模板体例，模板漂移会被判为失败。嵌入图片内部的图号不在 DOCX 读取器可测量的范围内；`build_patent_filing` 在栅格化之前对附图源件做这项检查。给出 `acceptance_ref` 与 `case_id`（验收文件含多图记录时再给 `figure_number`）时，它还会重读 artifact、重算检查，并把交付记录、整份 DOCX 摘要与每一项内嵌媒体同盘上文件对照；结论在 `figureDelivery` 里报告，`figureEvidenceGate: error` 下不一致直接拒绝。
 
 <a id="filing-assets"></a>
 ## 随包资产
@@ -55,6 +61,7 @@ verify_patent_filing 接收一个 `docx` 路径，返回 `passed`、未通过的
 |---|---|
 | `assets/template/申请文件模板.docx` | 体例的唯一真相源。`assets/template/TEMPLATE-IDENTITY.md` 记录该文件的指纹与 `docProps` 部件的去标识化动作。 |
 | `assets/spec/申请文件.json` | 文书契约：节序、编号口径，以及验收要跑的断言。它的 `style` 块是模板体例的投影，`numbering_pattern` 是成文写入与验收核对共用的那一份匹配式。 |
+| `assets/spec/content-hygiene.json` | 版本化共享内容卫生策略：内部痕迹、正文占位、著录项允许占位与效果来源提示，TS 与 `verify.py` 共用。 |
 | `assets/engine/` | Python 引擎：`style.py` 反解体例、`build.py` 成文、`verify.py` 验收、`render_figures.py` 栅格化 SVG 源件。 |
 
 改体例就改模板。部署若自带模板，必须连同 `specPath` 一起核对：`style` 块与模板不一致会中断成文——这道检查正是本包存在的理由，用另一份模板悄悄排版出来的成品才是要防的缺陷。节的 `kind`、来源键或附图下标与内容对不上时同样中断成文，理由一样：空掉的那一节照样满足分节数、页眉与编号。
@@ -75,15 +82,18 @@ Schemastery 配置，全部字段可选。
 | figureScale | number | 3 | 栅格化倍率，作用于附图自身的宽高。 |
 | figureCaptionGate | `off` \| `warning` \| `error` | warning | 成文前的附图图号门禁：`warning` 把提示记入结果，`error` 拒绝成文。下一版本缺省改为 `error`。 |
 | figureEvidenceGate | `off` \| `warning` \| `error` | error | 带 `acceptance_ref` 的成文或最终核验的证据门禁：`off` 不重算，`warning` 报告复核结论与缺口，`error` 还会在缺少 `patentFigureCapabilities` 提供方、案级检查失败或未评估、检查未评估、人工复核未完成、源图或 DOCX 哈希不符、或复核不一致时拒绝。 |
+| filingPreflightGate | `warning` \| `error` | warning | 带 `draft` 的成文正式提交预检档位：`warning` 把阻断违规与阻断的未评估项写入 `warnings` 与 `filingPreflight` 并继续写出非提交审阅件；`error` 在写出任何 DOCX 前拒绝这些阻断项、缺失的图面输入或缺少提供方。 |
+| figureAbstractMinFontSizeMm | number | 1 | 摘要附图纸面字号下限（毫米）：formal 成文拒绝低于该阈值或无法量测（位图、无生成元数据的转路径 SVG、缺失落版度量）的摘要附图，原因写明实际值、阈值与度量来源；review 成文只提示。默认 1.0；这是部署内控口径，不是法条结论。 |
+| contentHygienePolicy | object | 随包策略 | 按类别完整替换 `internalTraces`、`bodyPlaceholders`、`bibliographicPlaceholders`、`effectSourceHints` 词表；未知类别或空词条在插件加载时拒绝。 |
 | timeoutMs | number | 120000 | 单次引擎调用超时；SIGTERM→SIGKILL 宽限（3 秒）与单流输出上限固定不变。 |
 
 引擎需要 `python-docx`，随包运行时载荷已带；解释器探测只判存在性、不预跑导入，因此应把它指向自带该库的解释器——第一次调用若撞上缺库的解释器，报错会点名是哪个解释器，而不是给一句看不出所以然的失败。`.svg` 栅格化需要可探测到的 Chrome，且只有 `figures` 里以 `.svg` 结尾的条目会走这条路。
 
 `draft.patentType`（`invention` 或 `utility_model`）决定照片规则：实用新型只要含位图/照片就在栅格化前拒绝（指南第一部分第二章 7.3(1)），发明或未声明类型只给提示。栅格化之前逐图核验图号：图内要有可见的 `<text data-dsh-role="caption">`，或非空的 `data-dsh-caption` metadata。落版页会写这枚 metadata，文字转路径后证据仍在。`captionInImage` 逐图声明该图已有图号，长度必须与 `figureFiles` 一致。位图无法读取图内文字，缺声明时只给提示、不作拒绝。`verify_patent_filing` 只读 DOCX，看不到嵌入图片里的图号；成文时的这道门禁是唯一的图号检查。
 
-带 `acceptance_ref`（`figure_acceptance@<64 位摘要>`；验收文件含多图记录时再给 `figure_number`）的调用会解析部署的 `patentFigureCapabilities` 服务，重新读取验收文件及其 `drawing_artifact@…` 目标、重算检查并校验交付审批回执。结果里的 `figureEvidence` 报告重算后的四态、是否与记录一致、人工复核状态与每一处差异。手写验收文件、换图或改字节都会在这里暴露；部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 记录缺口。正式门禁只接受带 `geometryContent` 或 `supportingEvidence` 的 v2 制品；legacy v1 以 `figure_evidence_rejected` 拒绝。
+带 `acceptance_ref`（`figure_acceptance@<64 位摘要>`；验收文件含多图记录时再给 `figure_number`）的调用会解析部署的 `patentFigureCapabilities` 服务，重新读取验收文件及其 `drawing_artifact@…` 目标、重算检查并校验交付审批回执。结果里的 `figureEvidence` 报告重算后的四态、是否与记录一致、人工复核状态与每一处差异。手写验收文件、换图或改字节都会在这里暴露；部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 记录缺口。验收记录为版本 2，逐图带 `evidenceGrade` 与可选 `reviewCriteria`：`pdir` 保持完整五项检查的 PDIR 路径，要求带 `geometryContent` 或 `supportingEvidence` 的 v2 制品；`basic` 允许 legacy v1 制品或 v2 制品走受控降级门，但须 `renderCheck` 与 `deliveryReview` 通过、交付审批 receipt 校验为 `approved`，且案件、artifact、源图与检查保持一致；记录的判据让核验复现写盘时的渲染与交付复核口径。`figureEvidence`、`figureEvidenceSummaries` 与交付核验都会报告等级；v1 验收记录只有在通过完整 PDIR 校验时才按 pdir 处理，绝不默认降级为 basic。
 
-只有带 `acceptance_ref` 的成文才走这道门禁：同一门禁按验收图号对草案附图取哈希（SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`）。DOCX 写盘后，成文会重新打开它，把每一项 `word/media` 与准备入文的位图比对，并在 DOCX 旁写出 `<输出名>.figure-delivery.json`。未带 `acceptance_ref` 的成文不做源图哈希核对，也不写交付记录。`error` 下，未评估的检查、人工复核未完成、源图哈希不符、媒体不符或 DOCX 不可读都会拒绝成文。
+带 `acceptance_ref` 时，同一门禁按验收图号对草案附图取哈希（SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`）。DOCX 暂存后，成文重新打开实际文件，把每一项 `word/media` 与准备入文的位图比对，并始终在最终 DOCX 旁把 v3 `<输出名>.figure-delivery.json` 作为最后一个原子提交点写出；未带 `acceptance_ref` 的成文记录空的逐图绑定。`error`（以及 formal 档始终）下，未评估的检查、人工复核未完成、源图哈希不符、媒体不符、暂存验收失败或 DOCX 不可读都会拒绝成文，且不替换旧成品。
 
 `figureEvidenceGate: error` 下，成文与最终核验还会按草案 claims 与全部图 artifact 重算案级三项检查；结论为 `failed`、`not_assessed` 或与验收记录不一致时拒绝调用。
 
@@ -95,11 +105,11 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `caseId`、`outputDir`、`captionInImage`（逐图一个布尔值），以及附图证据门禁用的 `acceptance_ref`/`figure_number`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、验收结论、给出验收引用时的附图证据结论、反解出的体例、各节段落与图片数、段落编号总数与其核对过的源稿编号、附图张数、截断的模板指纹，以及每条图号提示一行。验收不通过时，结论行点名成品已在盘上，下面逐条列出未通过的断言。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
+一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `deliveryProfile`（缺省 `review` 或 `formal`）、`caseId`、`outputDir`、`captionInImage`（逐图一个布尔值）、附图证据门禁用的 `acceptance_ref`/`figure_number`、可选的 `filing_review_ref`（已校验的提交前审核 receipt）与 formal 签认用的 `signing_receipt_ref`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、交付档行、草案摘要、签认 receipt、待补录著录项、验收结论、给出验收引用时的附图证据结论、正式提交预检摘要、提交前审核摘要（引用、草案摘要前缀、readiness、计数、修订账本与逐门 verdict）、提示、交付记录路径与摘要、反解体例、各节段落与图片数、逐图度量、段落编号、附图张数与模板指纹。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
 
 #### Token effect
 
-工具启用期间每个请求都有固定的定义成本；每次结果约七行短文本、外加每个未通过断言一行，只在压缩之前重发。
+工具启用期间每个请求都有固定的定义成本；每次结果约八行短文本、外加每幅已落版附图一行、每个未通过断言一行与每个预检阻断项一行，只在压缩之前重发。
 
 #### KV Cache effect
 

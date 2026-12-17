@@ -17,6 +17,7 @@ const DESCRIPTION = [
   '对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。',
   '同时核对成品体例与模板反解体例是否一致——模板漂移会报错。',
   '给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）按验收文件持久化的权项绑定重算，失败、未评估或与记录不一致时同样拒绝。',
+  '内容卫生按部署解析的版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；默认按 formal 档把内部痕迹与正文占位列为错误，内容卫生结果在 info.contentHygiene 中给出。',
   '这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。',
 ].join(' ')
 
@@ -57,6 +58,7 @@ function renderFigureDelivery(delivery: FigureDeliveryVerification): string[] {
       : '附图交付：⚠️ 未评估'
   const details: string[] = []
   if (delivery.figureNumbers !== undefined) details.push(`图号 ${delivery.figureNumbers.join('、')}`)
+  if (delivery.evidenceGrade !== undefined) details.push(`证据等级 ${delivery.evidenceGrade}`)
   if (delivery.artifactRef !== undefined) details.push(delivery.artifactRef)
   if (delivery.deliveryArtifactRef !== undefined) details.push(`交付 ${delivery.deliveryArtifactRef}`)
   if (delivery.pdfSha256 !== undefined) details.push(`PDF sha256 ${delivery.pdfSha256.slice(0, 16)}…`)

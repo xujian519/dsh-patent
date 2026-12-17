@@ -16,11 +16,11 @@ import {
 /** 连接器工厂共有的 HTTP 注入项：共享客户端与部署预算。 */
 export interface ConnectorHttpOptions extends LiteratureBudgetOptions {
   /** 覆盖 fetch（测试注入）。 */
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch | undefined
   /** 覆盖该连接器的默认 per-host 限速（测试注入小值/0）。 */
-  rateLimit?: LiteratureRateLimit
+  rateLimit?: LiteratureRateLimit | undefined
   /** 共享 HTTP 客户端（registry 注入；省略时连接器自建）。 */
-  client?: LiteratureHttpClient
+  client?: LiteratureHttpClient | undefined
 }
 
 /** 连接器工厂需要的客户端与其请求选项。 */

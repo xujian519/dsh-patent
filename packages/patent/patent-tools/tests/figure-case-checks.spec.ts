@@ -43,6 +43,7 @@ function artifactFor(
   figureNumber: number,
   components: readonly { id: string; name: string; numeral: string }[],
   relations: readonly { id: string; source: string; target: string; kind: RelationKind }[],
+  typeId: 'software.flow' | 'dot.raw' = 'software.flow',
 ): DrawingArtifact {
   const figureId = `fig-${String(figureNumber)}` as FigureId
   const pdir: PdirSemantic = {
@@ -70,7 +71,7 @@ function artifactFor(
     figures: [{
       id: figureId,
       number: figureNumber,
-      typeId: 'dot.raw',
+      typeId,
       views: [],
       components: components.map(component => component.id as ComponentId),
       relations: relations.map(relation => relation.id as RelationId),
@@ -128,6 +129,28 @@ describe('case-checks', () => {
     expect(computed.checks.setConsistency.status).toBe('passed')
     expect(computed.checks.claimReferenceCheck.status).toBe('passed')
     expect(computed.checks.claimRelationCheck.status).toBe('passed')
+    expect(computed.checks.claimReferenceCheck.summary).toContain('绑定 1 条')
+    expect(computed.checks.claimReferenceCheck.summary).toContain('共 1 条权利要求技术特征')
+  })
+
+  it('treats escape-hatch figures as relation-unassessed instead of missing', () => {
+    const artifacts = [
+      artifactFor(
+        1,
+        [
+          { id: 'c1', name: '壳体', numeral: '1' },
+          { id: 'c2', name: '盖板', numeral: '2' },
+        ],
+        [{ id: 'r1', source: 'c1', target: 'c2', kind: 'connects' }],
+        'dot.raw',
+      ),
+    ]
+    const computed = computeCaseChecks({
+      claims: ['1. 壳体（1）与盖板（2）连接。'],
+      figures: figureMarkEntriesFromArtifacts(artifacts),
+    })
+    expect(computed.checks.claimRelationCheck.status).toBe('not_assessed')
+    expect(computed.checks.claimRelationCheck.findings).toEqual([])
   })
 
   it('fails relation check when a declared relation is missing from the figures', () => {

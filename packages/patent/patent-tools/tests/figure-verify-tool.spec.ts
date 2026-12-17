@@ -828,7 +828,7 @@ describe('verify_patent_figure acceptance_out', () => {
         figures: [{
           id: 'fig-1' as FigureId,
           number: 1,
-          typeId: 'dot.raw',
+          typeId: 'software.flow',
           views: [],
           components: ['c1' as ComponentId, 'c2' as ComponentId],
           relations: ['r1' as RelationId],

@@ -53,6 +53,8 @@ export type CaseClaimBinding = {
   readonly figureNumber?: number
   /** 该特征声明的图内关系；给出时另行检查关系是否存在。 */
   readonly relation?: CaseClaimRelationBinding
+  /** 该绑定只承载权项关系声明；为 true 时不计入技术特征与标号引用绑定数。 */
+  readonly relationOnly?: true
 }
 
 /** 一条证据的确定性来源检查与人工语义确认结果。 */

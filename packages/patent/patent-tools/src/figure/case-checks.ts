@@ -24,7 +24,8 @@ import type { ClaimFigureCoverageFinding, ClaimFigureCoverageReport, FigureMarkE
 import { checkFigureSetConsistency } from './figure-set-consistency.ts'
 import type { FigureSetReport } from './figure-set-consistency.ts'
 import { extractClaimNumeralRefs } from './figure-text.ts'
-import { defaultRelationDirection } from './relations.ts'
+import { resolveDrawingType } from './registry.ts'
+import { defaultRelationDirection, relationDataStatus } from './relations.ts'
 import type { RelationKind } from '@deepseek-ai/dsh-patent-core'
 
 /** 关系动词到权威关系类型的映射；更具体的词排在前面。 */
@@ -126,6 +127,7 @@ export function deriveClaimBindings(claims: readonly string[]): CaseClaimBinding
         feature: relation.clause,
         refNumbers: [relation.source, relation.target],
         relation: relationBinding,
+        relationOnly: true,
       })
     }
   }
@@ -230,11 +232,13 @@ export function figureMarkEntriesFromArtifacts(
           direction: relation.direction,
         }]
       })
-      const hasRelationData = figure.typeId !== 'mechanical.section' || relations.length > 0
+      const resolution = resolveDrawingType(figure.typeId)
+      const escapeHatch = resolution.ok && resolution.type.escapeHatch === true
+      const relationStatus = relationDataStatus(figure.typeId, relations.length, escapeHatch)
       return {
         figureNumber: artifact.figureNumber,
         components,
-        ...(hasRelationData ? { relations } : {}),
+        ...(relationStatus === 'available' ? { relations } : {}),
       }
     })
     .sort((left, right) => left.figureNumber - right.figureNumber)
@@ -255,10 +259,11 @@ export function computeCaseChecks(input: CaseCheckInput): CaseCheckComputation {
     claimContext === '' ? undefined : claimContext,
   )
   const coverage = checkClaimFigureCoverage(bindings, input.figures)
+  const featureBindingCount = bindings.filter(binding => binding.relationOnly !== true).length
   return {
     checks: {
       setConsistency: setConsistencyReport(setReport),
-      claimReferenceCheck: claimReferenceReport(coverage, bindings.length),
+      claimReferenceCheck: claimReferenceReport(coverage, featureBindingCount),
       claimRelationCheck: claimRelationReport(coverage, bindings.some(binding => binding.relation !== undefined)),
     },
     bindings,

@@ -27,6 +27,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { requirePdirPlugin } from './compile.ts'
 import { DRAWING_TYPE_REGISTRY_VERSION } from '../registry.ts'
+import { relationDataStatus } from '../relations.ts'
 import { addSourceRef, componentIndex, PdirCompileError, relationIndex } from './shared.ts'
 
 /** 期望清单评估事项的稳定检查标识。 */
@@ -66,7 +67,7 @@ export function projectExpectation(pdir: PdirSemantic, figureNumber: number): Fi
       : extractionIncomplete(figure) ? 'partial' : 'complete',
     components,
     relations,
-    relationsStatus: relationsStatusOf(figure, plugin.escapeHatch === true),
+    relationsStatus: relationDataStatus(figure.typeId, relations.length, plugin.escapeHatch === true),
     captions: projectCaptions(figure),
     assessmentIssues: projectAssessmentIssues(figure),
   }
@@ -195,27 +196,6 @@ function projectComponents(
       kind: component.kind,
     }
   })
-}
-
-/**
- * 判断本图关系清单是否有可核对来源。
- *
- * 剖视图只有提供 `sections.relations` 时才可核对；编译后无法区分“未提供”与
- * “显式空数组”，因此空关系按未评估处理，不得当作已知无关系。
- * @param figure - 单图节点。
- * @param escapeHatch - 是否是不携带结构化语义的转义图型。
- * @returns 关系清单的可用性状态。
- */
-function relationsStatusOf(
-  figure: PdirFigure,
-  escapeHatch: boolean,
-): FigureExpectationManifest['relationsStatus'] {
-  if (escapeHatch) return 'not_assessed'
-  if (figure.typeId === 'mechanical.section') {
-    return figure.relations.length === 0 ? 'not_assessed' : 'available'
-  }
-  if (figure.typeId === 'mechanical.plot' || figure.typeId === 'appearance.view') return 'not_applicable'
-  return 'available'
 }
 
 /**

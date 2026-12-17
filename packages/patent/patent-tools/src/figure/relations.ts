@@ -126,3 +126,35 @@ export function normalizeRelationDirection(value: unknown): RelationDirection | 
 export function defaultRelationDirection(kind: RelationKind): RelationDirection {
   return UNDIRECTED_KINDS[kind] ? 'undirected' : 'directed'
 }
+
+/** 图面关系数据可用性：可核对、未评估、本图型不适用。 */
+export type RelationDataStatus = 'available' | 'not_assessed' | 'not_applicable'
+
+/**
+ * 按图型与已有关系条目判断关系数据是否可核对。
+ *
+ * 剖视图、结构线稿、装配图和 escape hatch 没有关系输入；已有关系条目存在的图
+ * 仍按可核对处理，空关系不能当作“确定没有关系”。曲线图与外观图不携带关系，
+ * 记 `not_applicable`。其余关系图型（框图、流程图、电路图等）以空数组表示
+ * 确定没有关系，记 `available`。
+ * @param typeId - 图面图型 id。
+ * @param relationCount - 该图已有的关系条目数。
+ * @param escapeHatch - 是否是不携带结构化语义的转义图型。
+ * @returns 关系数据可用性状态。
+ */
+export function relationDataStatus(
+  typeId: string,
+  relationCount: number,
+  escapeHatch = false,
+): RelationDataStatus {
+  if (escapeHatch) return 'not_assessed'
+  if (
+    typeId === 'mechanical.section'
+    || typeId === 'mechanical.structure'
+    || typeId === 'mechanical.assembly'
+  ) {
+    return relationCount > 0 ? 'available' : 'not_assessed'
+  }
+  if (typeId === 'mechanical.plot' || typeId === 'appearance.view') return 'not_applicable'
+  return 'available'
+}

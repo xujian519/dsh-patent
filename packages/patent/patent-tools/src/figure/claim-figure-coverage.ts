@@ -48,6 +48,8 @@ export type ClaimFeatureBinding = {
   figureNumber?: number | undefined
   /** 该特征声明的图内关系；给出时另行检查关系是否存在。 */
   relation?: ClaimRelationBinding | undefined
+  /** 该绑定只承载关系声明；为 true 时不计入技术特征与标号引用绑定数。 */
+  relationOnly?: true | undefined
 }
 
 /** 图面识别出的一条关系。 */
@@ -188,12 +190,9 @@ function lookupRelation(
   const scoped = bindingFigure === undefined
     ? actuals
     : actuals.filter(actual => actual.figureNumber === bindingFigure)
-  if (bindingFigure !== undefined && !figures.some(figure => figure.figureNumber === bindingFigure && figure.relations !== undefined)) {
-    return { result: 'unassessed' }
-  }
-  if (bindingFigure === undefined && figures.some(figure => figure.relations === undefined)) {
-    return { result: 'unassessed' }
-  }
+  const relationDataUnknown = bindingFigure === undefined
+    ? figures.some(figure => figure.relations === undefined)
+    : !figures.some(figure => figure.figureNumber === bindingFigure && figure.relations !== undefined)
 
   const exact = scoped.some(actual =>
     actual.assessable
@@ -223,7 +222,7 @@ function lookupRelation(
       || (source === actual.target && target === actual.source)))
   if (kindMismatch !== undefined) return { result: 'kind-mismatch', found: kindMismatch }
 
-  const figureMismatch = bindingFigure === undefined
+  const figureMismatch = bindingFigure === undefined || relationDataUnknown
     ? undefined
     : actuals.find(actual =>
       actual.assessable
@@ -236,7 +235,7 @@ function lookupRelation(
   const unassessed = scoped.some(actual =>
     !actual.assessable
     && endpointsMatch(source, target, actual, direction === 'undirected'))
-  if (unassessed) return { result: 'unassessed' }
+  if (unassessed || relationDataUnknown) return { result: 'unassessed' }
   return { result: 'missing' }
 }
 
@@ -270,10 +269,11 @@ export function checkClaimFigureCoverage(
     refsByFigure.set(figure.figureNumber, refs)
   }
 
+  const featureBindings = bindings.filter(binding => binding.relationOnly !== true)
   const findings: ClaimFigureCoverageFinding[] = []
   let boundFeatureCount = 0
 
-  for (const binding of bindings) {
+  for (const binding of featureBindings) {
     const feature = binding.feature.trim()
     if (feature === '') {
       findings.push({
@@ -379,7 +379,7 @@ export function checkClaimFigureCoverage(
     || finding.check === 'relation-kind-mismatch'
     || finding.check === 'relation-figure-mismatch')
 
-  const referenceStatus: FigureCheckStatus = bindings.length === 0
+  const referenceStatus: FigureCheckStatus = featureBindings.length === 0
     ? 'not_assessed'
     : referenceFindings.length > 0 ? 'failed' : 'passed'
   const relationStatus: FigureCheckStatus = relationBindings.length === 0
@@ -389,9 +389,9 @@ export function checkClaimFigureCoverage(
 
   return {
     boundFeatureCount,
-    unboundFeatureCount: bindings.length - boundFeatureCount,
+    unboundFeatureCount: featureBindings.length - boundFeatureCount,
     findings,
-    summary: buildSummary(bindings.length, findings, relationBindings.length, relationStatus),
+    summary: buildSummary(featureBindings.length, findings, relationBindings.length, relationStatus),
     referenceStatus,
     relationStatus,
     semanticReviewStatus,

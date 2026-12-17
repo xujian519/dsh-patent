@@ -99,9 +99,11 @@ function figureNumberOf(input: Record<string, JsonValue>): number {
   return typeof value === 'number' ? value : 1
 }
 
-/** 解析图型；结构工具没有 `figure_type`，直接落到结构线稿插件。 */
+/** 解析图型；结构工具没有 `figure_type`：多零件 model_paths 为装配图，其余为结构线稿。 */
 function drawingTypeOf(testCase: BaselineCase, input: Record<string, JsonValue>): string {
-  if (testCase.tool === 'generate_structure_figure') return 'mechanical.structure'
+  if (testCase.tool === 'generate_structure_figure') {
+    return Array.isArray(input.model_paths) ? 'mechanical.assembly' : 'mechanical.structure'
+  }
   return inferFigureType(input)
 }
 
@@ -293,9 +295,9 @@ describe('PDIR 摘要稳定性', () => {
     // 在 PR 里说明原因；新增图型也要补一条，否则下面的 toEqual 会失败。
     const actual: Record<string, string> = {}
     for (const [typeId, entry] of byType) {
-      // corpus 的结构用例把 model_path 展开成 checkout 的绝对路径，而 payload 保留原始
-      // 字符串，摘要会随检出位置变化；下面用相对路径的等价输入单独冻结该图型。
-      if (typeId === 'mechanical.structure') continue
+      // corpus 的结构与装配用例把模型路径展开成 checkout 的绝对路径，而 payload 保留原始
+      // 字符串，摘要会随检出位置变化；下面用相对路径的等价输入单独冻结这两个图型。
+      if (typeId === 'mechanical.structure' || typeId === 'mechanical.assembly') continue
       const figure = entry.figures.find(candidate => candidate.typeId === typeId)
       if (figure === undefined) continue
       const digest = digestsOf(entry).figures[entry.figures.indexOf(figure)]?.digest
@@ -314,12 +316,35 @@ describe('PDIR 摘要稳定性', () => {
     const stableStructureDigest = digestsOf(stableStructure).figures[0]?.digest
     if (stableStructureDigest === undefined) throw new Error('结构图缺少摘要')
     actual['mechanical.structure'] = stableStructureDigest
+    const stableAssembly = compilePdir({
+      caseId: CASE_ID,
+      applicationType: APPLICATION_TYPE,
+      figures: [{
+        figureId: 'figure:inline:mechanical.assembly' as FigureId,
+        figureNumber: 1,
+        typeId: 'mechanical.assembly',
+        input: {
+          model_paths: ['models/part-a.step', 'models/part-b.step'],
+          views: ['front'],
+          callouts: [
+            { numeral: '1', model: 0 },
+            { numeral: '2', model: 1 },
+          ],
+          persist_index: false,
+          reuse: false,
+        },
+      }],
+    })
+    const stableAssemblyDigest = digestsOf(stableAssembly).figures[0]?.digest
+    if (stableAssemblyDigest === undefined) throw new Error('装配图缺少摘要')
+    actual['mechanical.assembly'] = stableAssemblyDigest
     expect(actual).toEqual({
       'appearance.view': '62edcc9cc5053edead069bd67d4204af651246ebc70b070f8ab0f06ceed9e278',
       'dot.raw': '728b7e13892d39d4c1f39f92cfcb3fccd91ab56ab3d49d666f72ec3f3be18535',
       'electrical.circuit': '073fdaca9fffef2dcc0039dc9c90ff2cd740db20c1a99f16e6d3b95b7696e6f6',
       'mechanical.plot': '50419563544577e962d3cc2d3b5d1506d12b65d6d71120c7234213f2ef9db2a1',
       'mechanical.section': '75ddd6ba51b2ddf4f2b5d3624d70ff6a5ebc3f14393dfd80ae35a5112220befa',
+      'mechanical.assembly': '3e6eb7c5c3e709f4fdae1cdb4e3d541479e88e6e90e201c6a60ea154ea4bfa59',
       'mechanical.structure': '668f4c46bdaf1aa18496b9dba939e939e1d44345b5b8b80197ffcf2d7762051d',
       'software.flow': '77bf1ccdda6f59c89320ffd6c2bba08c1b32fcb83a564fee079e5965744d1e49',
       'software.sequence': '99a78347a66273e349d7e9b5ceaf0d7c812b308908983c030db46ddb2fd3bbdf',

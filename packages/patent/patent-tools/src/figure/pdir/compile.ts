@@ -94,8 +94,8 @@ export function resolveDrawingTypeId(typeId: DrawingTypeId): DrawingTypeId {
 /**
  * 取已登记插件；未登记时 fail loud。
  *
- * 注册表解析规范 id；编译插件另行登记，`mechanical.assembly` 等尚无插件的
- * 图型在这里被拒绝，而不是退化成空图。
+ * 注册表解析规范 id；编译插件逐图型登记，未登记插件的图型在这里被拒绝，
+ * 而不是退化成空图。
  * @param typeId - 规范 id 或旧工具名。
  * @returns 插件对象。
  * @throws PdirCompileError 图型未登记或没有编译插件时。

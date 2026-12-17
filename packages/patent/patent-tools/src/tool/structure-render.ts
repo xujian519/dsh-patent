@@ -146,9 +146,10 @@ export async function resolveStructureRun(
     throw new PatentToolError('invalid_tool_input', 'exploded 与 details 不能同时使用：放大窗口按模型坐标落在某个基视图上，而分解图每个零件各有一个视图，没有统一的基视图', { tool: 'generate_structure_figure' })
   }
   const styleOffice = targetOffice ?? 'cnipa'
+  const styleTypeId = assembly ? 'mechanical.assembly' : 'mechanical.structure'
   const style = deps.resolveStyle === undefined
-    ? resolveDrawingStyle({ office: styleOffice, typeId: 'mechanical.structure' })
-    : await deps.resolveStyle({ office: styleOffice, typeId: 'mechanical.structure' })
+    ? resolveDrawingStyle({ office: styleOffice, typeId: styleTypeId })
+    : await deps.resolveStyle({ office: styleOffice, typeId: styleTypeId })
   return {
     deps,
     input,

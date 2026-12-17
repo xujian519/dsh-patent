@@ -67,7 +67,7 @@ export type PdirSolverReadiness = {
  *
  * 与 {@link buildPdirFigureArtifact} 的求解分支同源：内置 provider 直接可求解；
  * Graphviz 图型还需要宿主注入布局渲染器；两者都没有的图型（如
- * `mechanical.structure`）不能产出正式 artifact。prepare 用它让审批不签给一个
+ * `mechanical.structure` 与 `mechanical.assembly`）不能产出正式 artifact。prepare 用它让审批不签给一个
  * 必被 build 拒绝的输入。
  * @param typeId - 注册表规范图型 id。
  * @param hasRenderLayout - 部署是否注入了 Graphviz json 布局渲染器。

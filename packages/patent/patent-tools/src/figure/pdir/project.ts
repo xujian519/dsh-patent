@@ -160,7 +160,7 @@ function figureFields(figure: PdirFigure, document: PdirDocument): Record<string
     const view = figure.views[0]
     if (view?.name !== undefined) fields.view_name = view.name
   }
-  if (figure.typeId !== 'mechanical.structure') {
+  if (figure.typeId !== 'mechanical.structure' && figure.typeId !== 'mechanical.assembly') {
     const numerals = projectPdirNumerals(figure, document)
     if (Object.keys(numerals).length > 0) fields.numerals = numerals
   }

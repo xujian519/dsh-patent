@@ -207,6 +207,31 @@ describe('generate_structure_figure gate', () => {
     }
   })
 
+  it('装配体（model_paths）按 mechanical.assembly 取体例', async () => {
+    const dir = tempDir()
+    try {
+      const renderer = okRenderer()
+      const requested: string[] = []
+      const tool = createGenerateStructureFigureTool({
+        render: renderer.render,
+        enabled: true,
+        outputDir: dir,
+        cwd: dir,
+        resolveStyle: async (args) => {
+          requested.push(args.typeId)
+          return resolveDrawingStyle({ office: 'cnipa', typeId: args.typeId })
+        },
+      })
+      await tool.execute({
+        model_paths: [writeModel(dir, 'a.step'), writeModel(dir, 'b.step')],
+        persist_index: false,
+      }, exec)
+      expect(requested).toEqual(['mechanical.assembly'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('开启后 jpg 在读盘前拒绝且不投影；关闭时仍先报 setup_required', async () => {
     const dir = tempDir()
     try {
@@ -1700,7 +1725,7 @@ describe('generate_structure_figure 装配体（model_paths）', () => {
       const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: join(dir, 'figs'), cwd: dir })
       const ctx = await ctxWith(tool)
       const result = await execute(ctx, 'generate_structure_figure', {
-        model_paths: [plate],
+        model_path: plate,
         views: ['iso'],
       }, 'a1') as { isError: boolean; value: { assembly?: unknown; paths: string[] } }
       expect(result.isError).toBe(false)
@@ -1824,7 +1849,7 @@ describe('generate_structure_figure 装配体（model_paths）', () => {
     }
   })
 
-  it('model_paths 的空数组、重复路径、目录与非文件各报错并指明下标', async () => {
+  it('model_paths 的少于两个模型、重复路径、目录与非文件各报错并指明下标', async () => {
     const dir = tempDir()
     const plate = writeModel(dir, 'plate.step')
     const sub = join(dir, 'sub')
@@ -1833,6 +1858,8 @@ describe('generate_structure_figure 装配体（model_paths）', () => {
       const { render, calls } = okRenderer()
       const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: join(dir, 'figs'), cwd: dir })
       await expect(tool.execute({ model_paths: [], views: ['iso'] }, exec)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(tool.execute({ model_paths: [plate], views: ['iso'] }, exec))
+        .rejects.toThrow(/至少需要两个模型文件/u)
       const duplicate = await tool.execute({ model_paths: [plate, plate], views: ['iso'] }, exec).catch((error: unknown) => error)
       expect((duplicate as Error).message).toContain('model_paths[1] 与前面的模型重复')
       const directory = await tool.execute({ model_paths: [plate, sub], views: ['iso'] }, exec).catch((error: unknown) => error)

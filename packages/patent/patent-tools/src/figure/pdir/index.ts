@@ -52,6 +52,7 @@ export {
   TEMPLATE_GENERIC_PAYLOAD_SCHEMA,
 } from './payload-escape-hatch.ts'
 export {
+  ASSEMBLY_PAYLOAD_SCHEMA,
   CIRCUIT_PAYLOAD_SCHEMA,
   CUTTING_MARK_ARROWS,
   PLOT_MARKERS,
@@ -64,6 +65,7 @@ export {
   STRUCTURE_PAYLOAD_SCHEMA,
 } from './payload-electrical-mechanical.ts'
 export type {
+  AssemblyPayload,
   CircuitPayload,
   PlotMarker,
   PlotPayload,
@@ -76,6 +78,7 @@ export type {
   SectionSegmentPayload,
   SectionSourceMediaType,
   SectionSourcePayload,
+  ProjectionPayloadSemantics,
   StructureCalloutPayload,
   StructureCenterlinePayload,
   StructureDetailPayload,
@@ -84,6 +87,7 @@ export type {
 export {
   ELECTRICAL_CIRCUIT_PLUGIN,
   ELECTRICAL_MECHANICAL_PLUGINS,
+  MECHANICAL_ASSEMBLY_PLUGIN,
   MECHANICAL_PLOT_PLUGIN,
   MECHANICAL_SECTION_PLUGIN,
   MECHANICAL_STRUCTURE_PLUGIN,

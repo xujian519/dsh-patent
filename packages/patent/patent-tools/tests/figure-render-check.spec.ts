@@ -1589,6 +1589,7 @@ describe('checkFigureRendering 版面利用率', () => {
 describe('规范图型净距', () => {
   it('按规范 id 给出与生成侧相同的净距，未知图型不判', () => {
     expect(clearanceMmForDrawingType('mechanical.section')).toBe(1.5)
+    expect(clearanceMmForDrawingType('mechanical.assembly')).toBe(1.5)
     expect(clearanceMmForDrawingType('electrical.circuit')).toBe(0.7)
     expect(clearanceMmForDrawingType('appearance.view')).toBe(0)
     expect(clearanceMmForDrawingType('unknown.type')).toBe(0)

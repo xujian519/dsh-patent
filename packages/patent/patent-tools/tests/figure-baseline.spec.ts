@@ -92,7 +92,7 @@ describe('baseline corpus 完整性', () => {
     ) as { types: TypeCoverage[] }
     expect(coverage.types.map(entry => entry.drawingType).sort()).toEqual([...DRAWING_TYPE_IDS].sort())
     expect(coverage.types.filter(entry => entry.status === 'gap').map(entry => entry.drawingType))
-      .toEqual(['mechanical.assembly'])
+      .toEqual([])
     const ids = new Set(manifest.cases.map(testCase => testCase.id))
     for (const entry of coverage.types) {
       expect(entry.note.trim(), `${entry.drawingType} 缺少说明`).not.toBe('')

@@ -95,13 +95,6 @@
     },
     {
       "drawingType": "mechanical.assembly",
-      "status": "gap",
-      "cases": [],
-      "styleFields": [],
-      "note": "注册表已登记，尚无生成与渲染插件；不接受体例响应断言。"
-    },
-    {
-      "drawingType": "mechanical.structure",
       "status": "covered",
       "cases": [
         "structure-complete"
@@ -109,7 +102,19 @@
       "styleFields": [
         "lineWidthsMm.outline"
       ],
-      "note": "FreeCAD TechDraw 结构线稿；投影描边取解析体例的 outline，缺省 0.5 与脚本冻结值一致。件号字号仍按 TechDraw 用户单位（6）传递，不随 fonts.numeralMm 变化。"
+      "note": "装配体多零件投影（generate_structure_figure 的 model_paths）与分解图；共享 FreeCAD TechDraw 线稿管线，投影描边取解析体例的 outline，缺省 0.5。"
+    },
+    {
+      "drawingType": "mechanical.structure",
+      "status": "covered",
+      "cases": [
+        "structure-minimal",
+        "structure-boundary"
+      ],
+      "styleFields": [
+        "lineWidthsMm.outline"
+      ],
+      "note": "FreeCAD TechDraw 结构线稿（单模型或目录批量）；投影描边取解析体例的 outline，缺省 0.5 与脚本冻结值一致。件号字号仍按 TechDraw 用户单位（6）传递，不随 fonts.numeralMm 变化。"
     },
     {
       "drawingType": "appearance.view",

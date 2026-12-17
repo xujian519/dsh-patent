@@ -227,6 +227,33 @@
 | `centerlines[].from` | `PDIR-S payload.structure.centerlines[].from` | `input` | `n/a` | 视图毫米坐标 |
 | `centerlines[].to` | `PDIR-S payload.structure.centerlines[].to` | `input` | `n/a` | 视图毫米坐标 |
 
+## assembly
+
+| 字段 | 目标 | 默认值 | 顺序 | 说明 |
+| --- | --- | --- | --- | --- |
+| `model_paths` | `PDIR-S payload.assembly.modelPaths` | `input` | `preserve` | 装配体零件顺序即 `callouts[].model` 下标口径；至少两个零件 |
+| `views` | `PDIR-S payload.assembly.views` | `preserve` | `preserve` | 缺省由部署配置决定 |
+| `scale` | `PDIR-S payload.assembly.scale` | `preserve` | `n/a` | TechDraw 投影比例 |
+| `show_hidden` | `PDIR-S payload.assembly.showHidden` | `preserve` | `n/a` | 隐藏线开关 |
+| `line_width_mm` | `PDIR-S payload.assembly.lineWidthMm` | `preserve` | `n/a` | 可见线线宽档位 |
+| `hidden_line_style` | `PDIR-S payload.assembly.hiddenLineStyle` | `preserve` | `n/a` | solid 或 dashed |
+| `exploded` | `PDIR-S payload.assembly.exploded` | `preserve` | `n/a` | 分解图 |
+| `callouts` | `PDIR-S payload.assembly.callouts` | `preserve` | `preserve` | 件号顺序即组件顺序 |
+| `callouts[].numeral` | `PDIR-S component.numeral` | `input` | `n/a` | 阿拉伯数字 |
+| `callouts[].label` | `PDIR-S component.name` | `preserve` | `n/a` | 只进标号表，不进图面 |
+| `callouts[].point3d` | `PDIR-S payload.assembly.callouts[].point3d` | `preserve` | `n/a` | 模型 3D 锚点 |
+| `callouts[].model` | `PDIR-S payload.assembly.callouts[].model` | `input` | `n/a` | 件号所属零件下标；装配体必填 |
+| `details` | `PDIR-S payload.assembly.details` | `preserve` | `preserve` | 局部放大视图 |
+| `details[].base` | `PDIR-S payload.assembly.details[].base` | `input` | `n/a` | 基视图名 |
+| `details[].center` | `PDIR-S payload.assembly.details[].center` | `input` | `n/a` | 窗口圆心（模型坐标） |
+| `details[].radius_mm` | `PDIR-S payload.assembly.details[].radiusMm` | `input` | `n/a` | 窗口半径 |
+| `details[].scale` | `PDIR-S payload.assembly.details[].scale` | `preserve` | `n/a` | 放大倍数 |
+| `details[].reference` | `PDIR-S payload.assembly.details[].reference` | `preserve` | `n/a` | 窗口标号 |
+| `centerlines` | `PDIR-S payload.assembly.centerlines` | `preserve` | `preserve` | 视图中心线 |
+| `centerlines[].view` | `PDIR-S payload.assembly.centerlines[].view` | `input` | `n/a` | 必须是 views 之一 |
+| `centerlines[].from` | `PDIR-S payload.assembly.centerlines[].from` | `input` | `n/a` | 视图毫米坐标 |
+| `centerlines[].to` | `PDIR-S payload.assembly.centerlines[].to` | `input` | `n/a` | 视图毫米坐标 |
+
 ## sequence_diagram
 
 | 字段 | 目标 | 默认值 | 顺序 | 说明 |

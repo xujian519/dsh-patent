@@ -97,6 +97,7 @@ describe('PDIR-S 编译', () => {
       'appearance.view',
       'dot.raw',
       'electrical.circuit',
+      'mechanical.assembly',
       'mechanical.plot',
       'mechanical.section',
       'mechanical.structure',
@@ -168,7 +169,7 @@ describe('PDIR-S 编译', () => {
 
   it('rejects unknown or mismatched figure types', () => {
     expect(() => resolveDrawingTypeId('unknown')).toThrow(PdirCompileError)
-    expect(() => resolveDrawingTypeId('mechanical.assembly')).toThrow(PdirCompileError)
+    expect(resolveDrawingTypeId('mechanical.assembly')).toBe('mechanical.assembly')
     expect(() => compileOne('flowchart', { ...FLOWCHART, figure_type: 'circuit' }))
       .toThrow(PdirCompileError)
     expect(() => compileOne('flowchart', { ...FLOWCHART, figure_type: 'unknown' }))

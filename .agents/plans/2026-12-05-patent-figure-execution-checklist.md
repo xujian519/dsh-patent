@@ -1,7 +1,7 @@
 # 专利附图总方案 — 实施任务清单与验收检查清单
 
 - 日期：2026-12-05
-- 版本：5.32（2026-12-17 R1-5 与 R1-6 完成：案级三项检查在验收写盘、成文门禁与最终交付核验落地并持久化权项绑定；升级指南、文档、tool-catalog 与快照同步；R-1 关闭）
+- 版本：5.33（2026-12-17 R-2 完成：`mechanical.assembly` 正式通路落地——装配体 `model_paths` 归入该图型并新增 PDIR `assembly` 载荷/编译插件，体例与净距按图型解析，baseline 覆盖标为 covered；升级指南、文档、tool-catalog 与快照同步；R-2 关闭）
 - 上位方案：[2026-12-05-patent-figure-program-plan.md](2026-12-05-patent-figure-program-plan.md)（下称「总方案」）
 - 配套文档：专利附图架构级重新设计（`.design/patent-figure-architecture-redesign.md`，仓外设计稿）、[专利附图标注优化方案](2026-12-05-patent-figure-annotation-optimization.md)
 - 用途：把总方案 §6 的阶段、§7 的专项落点和 §8 的验收矩阵，拆成可派工、可独立验证、可回滚的任务；每项任务给出改动面、依赖和可观测的完成定义，每项验收给出命令或断言。
@@ -229,12 +229,12 @@ git diff --check
 
 对照当前 `master` 代码、git 历史与聚焦测试回写；本节是 2026-12-07 之后的现行状态，与前面任务行的历史记载冲突时以本节为准。
 
-任务计数：88 项中 87 项已完成、1 项部分完成（`M4-8`，其 ①② 仍开放）；`R-1` 已在 §2.12 实施完成，`R-2` 为清单外已登记缺口。
+任务计数：88 项中 87 项已完成、1 项部分完成（`M4-8`，其 ①② 仍开放）；`R-1` 已在 §2.12 实施完成，`R-2` 已完成，仅余 `M4-8` ①② 与 `R-3`/`R-4`。
 
 | ID | 项目 | 现状 | 判定与证据 |
 | --- | --- | --- | --- |
 | R-1 | A3 关系比对与案级检查（总方案 §4.4 `CaseCheckName`、§6.4；标注方案 §6.5） | 已完成（2026-12-17：§2.12 的 R1-0 至 R1-6 全部完成）：关系词汇与输入、A3 比对、权项三状态、多图验收聚合、案级三项检查与门禁、升级指南与文档均已落地；`verify_patent_figure` 写验收时计算并持久化 `case.checks` 与 `case.claimBindings`，`build_patent_filing`／`verify_patent_filing` 重算并在 error 门禁下拒绝 `failed`/`not_assessed`/不一致 | 已关闭；任务与证据见 §2.12 |
-| R-2 | `mechanical.assembly` 正式通路 | 13 个规范图型中唯一无生成/渲染与 PDIR 编译插件；`tests/fixtures/figure-baseline/coverage.json:97` 标 `gap`，`pdir/compile.ts:97` 说明按未登记 fail loud；基线 spec 断言仅此一型为缺口 | 已登记缺口；需裁定补插件或正式降为范围外 |
+| R-2 | `mechanical.assembly` 正式通路 | 已完成（2026-12-17）：新增 `MECHANICAL_ASSEMBLY_PLUGIN` 与 `ASSEMBLY_PAYLOAD_SCHEMA`（`assembly` 载荷，至少两个 `model_paths`、件号必须带 `model`、拒绝 `exploded` 与 `details` 并用）；生产侧 `generate_structure_figure` 拒绝少于两个文件的 `model_paths`，并对 `model_paths` 调用解析 `mechanical.assembly` 体例与净距；PDIR 投影排除结构/装配的 `numerals` 还原键；`coverage.json` 将装配图标为 covered（用例 `structure-complete`）并补覆盖矩阵 `assembly` 段；新增升级指南 `patent-figure-assembly-type`；全量专利包测试 370 文件 7269 项通过（6 跳过） | 已关闭；无求解器与 `mechanical.structure` 一致，`pdirSolverReadiness` 保持拒绝正式构建 |
 | R-3 | `M4-8` ① 旧布尔保留 | `consistent` 仍随工具输出（`figure-comparison.ts:56,61,167`、`figure-set-consistency.ts:53-54,142`），门禁与工作流已改读 `status`；`claim-figure-coverage.ts:60,129` 只有 `covered`，无四态字段（`M4-8` 原文「并存」为措辞不精确） | 仍开放（计划保留一个发布周期） |
 | R-4 | `M4-8` ② 最终复核记录 | `.agents/audits`、`docs/`、`.agents/notes/` 未找到该程序最终复核记录 | 仍开放 |
 | R-5 | 清单/方案文字漂移 | T1b-9 的 `figureEvidenceGate` 自 2026-12-12 起默认 `error`（`patent-filing/src/index.ts:90`，`df0480c380`）；M4-1 的 strict 复核对 `not_assessed` 也抛错（`render-check-gate.ts:141`）；M2-7 的 `evidence/enforce.ts` 与 `figurePlanning` 开关已删除（见 M4-7） | 本节与 §5／§7 已修正；旧任务行保留当时实施记录 |

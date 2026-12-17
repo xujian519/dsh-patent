@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/patent-figure-assembly-type/guide.md
+/:
+  en: a6cf3b4318021fdc
+  zh: c4944ba50736d726
+/assembly-structure-drawings-use-mechanical-assembly:
+  en: 2ea2d089de13d07d
+  zh: ab780ce9e2643701
+/assembly-structure-drawings-use-mechanical-assembly/change:
+  en: 7f1922fa0c63ca77
+  zh: 7e58251551a6815c
+/assembly-structure-drawings-use-mechanical-assembly/migration:
+  en: c8222d74a4ff6d88
+  zh: ce2dd7003afe65df

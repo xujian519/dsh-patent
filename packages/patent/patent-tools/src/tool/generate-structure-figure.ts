@@ -24,7 +24,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
 import { FIGURE_TYPE_NAMES } from './analyze-patent-figure.ts'
 import type { FigureAnalysisResult, FigureComponent } from './analyze-patent-figure.ts'
-import { clearanceMmForFigure } from '../figure/render-check.ts'
+import { clearanceMmForDrawingType } from '../figure/render-check.ts'
 import { gateRenderedSvg, recordCheckedSvg } from '../figure/render-check-gate.ts'
 import { figureWordingWarnings } from '../figure/wording-rules.ts'
 import { STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
@@ -145,7 +145,7 @@ const DESCRIPTION = [
   '',
   '件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。',
   '',
-  '装配体：model_paths 传多个模型文件时，所有零件投影到同一张图（TechDraw 一次投影处理零件之间的遮挡），callouts[].model 指明该件号属于第几个零件（0 起，对应 model_paths 的顺序），脚本按该零件的真实几何核对锚点确实落在它上面，偏离超过 0.5 毫米即报错；装配体下每个件号都必须写明归属，以免标号指错零件。',
+  '装配体：model_paths 传至少两个模型文件时，所有零件投影到同一张图（TechDraw 一次投影处理零件之间的遮挡），callouts[].model 指明该件号属于第几个零件（0 起，对应 model_paths 的顺序），脚本按该零件的真实几何核对锚点确实落在它上面，偏离超过 0.5 毫米即报错；装配体下每个件号都必须写明归属，以免标号指错零件。传入 model_paths 的调用按装配图（mechanical.assembly）取体例，单模型或目录批量按结构线稿（mechanical.structure）取体例。',
   '',
   '几何事实：结果附带 assembly——每零件在 model_paths 中的下标与路径、3D 包围盒 [x,y,z,xLength,yLength,zLength] 与体积，以及各视图下该零件的投影占位 [x,y,width,height]（画布帧，与该视图件号落点同帧；该朝向看不见的零件为 null）。用它判断「哪个零件叫什么、该标几号」，并按占位避开标号压到别的零件。目录批量（一个 model_path 出多图）不给出 assembly：摘要只描述其中一张，会给错印象。',
   '',
@@ -169,7 +169,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
     description: DESCRIPTION,
     parameters: {
       model_path: { type: 'string', description: '模型文件路径（STEP/IGES/BREP），或其目录（批量：目录内每个受支持模型各出一图）；与 model_paths 二选一' },
-      model_paths: { type: 'array', items: { type: 'string' }, description: '装配体：多个模型文件一起投影成一张图（每个文件一个零件）；与 model_path 二选一' },
+      model_paths: { type: 'array', items: { type: 'string' }, description: '装配体：至少两个模型文件一起投影成一张图（每个文件一个零件）；与 model_path 二选一' },
       views: { type: 'array', items: { type: 'string', enum: STRUCTURE_VIEWS }, description: '请求视图，缺省 iso/front/top/right' },
       exploded: { type: 'boolean', description: '分解图：沿装配轴把零件拉开成一维串后逐件投影（零件之间互不遮挡），需要 model_paths 传至少两个零件；视线与装配轴近乎平行时会报错' },
       scale: { type: 'number', description: 'TechDraw 投影比例（正数）；缺省取部署配置或 1' },
@@ -247,7 +247,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
           const gate = await gateRenderedSvg({
             path: checkedPath,
             warnings,
-            clearanceMm: clearanceMmForFigure('structure'),
+            clearanceMm: clearanceMmForDrawingType(run.assembly ? 'mechanical.assembly' : 'mechanical.structure'),
             failOnFindings: deps.failOnRenderFindings === true,
             ...(deps.minSheetFillRatio === undefined ? {} : { minSheetFillRatio: deps.minSheetFillRatio }),
             tool: 'generate_structure_figure',

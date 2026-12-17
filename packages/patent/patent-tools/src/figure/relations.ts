@@ -127,6 +127,59 @@ export function defaultRelationDirection(kind: RelationKind): RelationDirection 
   return UNDIRECTED_KINDS[kind] ? 'undirected' : 'directed'
 }
 
+/** 一条关系的原始输入字段。 */
+export type RelationCoreFields = {
+  /** 源部件标号。 */
+  source: string
+  /** 目标部件标号。 */
+  target: string
+  /** 关系类型（权威词汇或旧别名）。 */
+  kind: string
+  /** 关系方向；缺省表示未声明。 */
+  direction?: string | undefined
+}
+
+/**
+ * 复制关系字段：保留已声明的方向，缺省时不写出 `direction`。
+ * @param relation - 原始关系字段。
+ * @returns 只含关系键的浅拷贝。
+ */
+export function copyRelationFields(relation: RelationCoreFields): {
+  source: string
+  target: string
+  kind: string
+  direction?: string
+} {
+  return {
+    source: relation.source,
+    target: relation.target,
+    kind: relation.kind,
+    ...(relation.direction === undefined ? {} : { direction: relation.direction }),
+  }
+}
+
+/**
+ * 归一关系端点、类型与方向；端点为空时返回 undefined。
+ * @param relation - 原始关系字段。
+ * @returns 归一后的关系字段；端点为空时 undefined。
+ */
+export function normalizeRelationCore(relation: RelationCoreFields): {
+  source: string
+  target: string
+  kind: AnalysisRelationKind
+  direction: RelationDirection | undefined
+} | undefined {
+  const source = relation.source.trim()
+  const target = relation.target.trim()
+  if (source === '' || target === '') return undefined
+  return {
+    source,
+    target,
+    kind: normalizeRelationKind(relation.kind),
+    direction: normalizeRelationDirection(relation.direction),
+  }
+}
+
 /** 图面关系数据可用性：可核对、未评估、本图型不适用。 */
 export type RelationDataStatus = 'available' | 'not_assessed' | 'not_applicable'
 

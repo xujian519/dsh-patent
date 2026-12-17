@@ -1,7 +1,7 @@
 # 专利附图总方案 — 实施任务清单与验收检查清单
 
 - 日期：2026-12-05
-- 版本：5.28（2026-12-07 回写清单状态：M4-7 完成、§3.9 复核、M4-8 遗留明确）
+- 版本：5.29（2026-12-17 复核回写：新增 §2.11 复核记录，确认 M4-8 ①② 仍开放、补记 A3／案级检查缺口；§5 回滚列与 §7 冻结参数改为现状）
 - 上位方案：[2026-12-05-patent-figure-program-plan.md](2026-12-05-patent-figure-program-plan.md)（下称「总方案」）
 - 配套文档：专利附图架构级重新设计（`.design/patent-figure-architecture-redesign.md`，仓外设计稿）、[专利附图标注优化方案](2026-12-05-patent-figure-annotation-optimization.md)
 - 用途：把总方案 §6 的阶段、§7 的专项落点和 §8 的验收矩阵，拆成可派工、可独立验证、可回滚的任务；每项任务给出改动面、依赖和可观测的完成定义，每项验收给出命令或断言。
@@ -225,6 +225,21 @@ git diff --check
 | M5-7 | 窄 patch 演示模式 | 工具参数与文档 | M5-4 | 已完成（2026-12-06）：`renderAnnotatedFigure` 接受 `mode: full | narrow`。窄模式拒绝 `move-annotation` 与 `remove-numeral`，只允许 `relabel` 与 `set-view-name`，返回 `deliveryReceiptEligible: false`，并在 JSDoc、README 与升级指南中明确不承诺几何稳定、不产生正式交付凭证。标注界面仍不在本期。 |
 | M5-8 | 标注桥用例与文档 | 新增 `figure-annotation-bridge.spec.ts` | M5-1 至 M5-7 | 已完成（2026-12-06）：新增 `figure-annotation-bridge.spec.ts` 48 项与 `figure-annotation-coordinates.spec.ts` 7 项，覆盖移动（锚点与位置提示）、改名、删除标号、改视图名、窄模式、未解析提示、跨视图／错部件／遮挡拒绝、旧 artifactRef／digest 与旧 receipt 拒绝、PDIR-G 非标注图元逐字节不变、新 artifact 引用、说明书段落定位与正文不改写。新增源文件定向覆盖率 100%；双语子系统文档、README 与新升级指南同步。 |
 
+### 2.11 复核回写（2026-12-17）
+
+对照当前 `master` 代码、git 历史与聚焦测试回写；本节是 2026-12-07 之后的现行状态，与前面任务行的历史记载冲突时以本节为准。
+
+任务计数：88 项中 87 项已完成、1 项部分完成（`M4-8`，其 ①② 仍开放）；`R-1`、`R-2` 为清单外未实施/已登记缺口。
+
+| ID | 项目 | 现状 | 判定与证据 |
+| --- | --- | --- | --- |
+| R-1 | A3 关系比对与案级检查（总方案 §4.4 `CaseCheckName`、§6.4；标注方案 §6.5） | 未实施、未拆任务：`setConsistency`／`claimReferenceCheck`／`claimRelationCheck` 只有类型定义（`patent-core/src/figure/acceptance.ts:30`），验收写出把三项固定为 `not_assessed`（`patent-tools/src/figure/acceptance.ts:128-130`）；全仓无 `relationStatus`／`semanticReviewStatus`／`referenceStatus` 与五类 relation 发现 | 新增缺口；v5.28 清单未覆盖，需补拆 M4 后续任务并实现 |
+| R-2 | `mechanical.assembly` 正式通路 | 13 个规范图型中唯一无生成/渲染与 PDIR 编译插件；`tests/fixtures/figure-baseline/coverage.json:97` 标 `gap`，`pdir/compile.ts:97` 说明按未登记 fail loud；基线 spec 断言仅此一型为缺口 | 已登记缺口；需裁定补插件或正式降为范围外 |
+| R-3 | `M4-8` ① 旧布尔保留 | `consistent` 仍随工具输出（`figure-comparison.ts:56,61,167`、`figure-set-consistency.ts:53-54,142`），门禁与工作流已改读 `status`；`claim-figure-coverage.ts:60,129` 只有 `covered`，无四态字段（`M4-8` 原文「并存」为措辞不精确） | 仍开放（计划保留一个发布周期） |
+| R-4 | `M4-8` ② 最终复核记录 | `.agents/audits`、`docs/`、`.agents/notes/` 未找到该程序最终复核记录 | 仍开放 |
+| R-5 | 清单/方案文字漂移 | T1b-9 的 `figureEvidenceGate` 自 2026-12-12 起默认 `error`（`patent-filing/src/index.ts:90`，`df0480c380`）；M4-1 的 strict 复核对 `not_assessed` 也抛错（`render-check-gate.ts:141`）；M2-7 的 `evidence/enforce.ts` 与 `figurePlanning` 开关已删除（见 M4-7） | 本节与 §5／§7 已修正；旧任务行保留当时实施记录 |
+| R-6 | 聚焦验证（2026-12-17） | `patent-tools/tests/figure-*.spec.ts` 100 文件 2228 项通过（6 项跳过：2 项非法输入编译拒绝、4 项仅 CI 的 CAD/Graphviz 信号）；三包聚焦 27 文件 636 通过（2 跳过）；`patent-core`/`patent-workflow`/`patent-filing` 18 文件 375 通过；真实渲染 3 文件 44 通过；`test:snapshot -t patent-oa-response` 通过；`verify-patent-figure-renderers` 8 个渲染器通过 | 主体已落地；以 R-1 至 R-4 为未闭环项 |
+
 ## 3. 可验证检查清单
 
 ### 3.1 每个 PR 的通用门禁
@@ -404,14 +419,14 @@ git diff --check
 | PR-10 图型 payload A | M1-1 | 3.8 | 删除对应图型双写 |
 | PR-11 图型 payload B | M1-2 | 3.8 | 同上 |
 | PR-12 图型 payload C | M1-3、M1-8、M1-9 | 3.8 | 同上 |
-| PR-13 语义与证据 | M2-1 至 M2-3、M2-7 | 3.9 | `figurePlanning: legacy` |
-| PR-14 注册表与规划 | M2-4 至 M2-6、M2-8、M2-9 | 3.9 | 开关回退 |
-| PR-15 Solver 基础与直绘 | M3-1、M3-2、M3-9 | 3.10 | `figureLayoutSolver` 回退 |
-| PR-16 LeaderSolver 与锚点 | M3-4、M3-5 | 3.10 | 开关回退 |
-| PR-17 端子与净距 | M3-6、M3-7 | 3.10 | 开关回退 |
-| PR-18 Graphviz 与清理 | M3-3、M3-8、M3-10 | 3.10 | 保留 T 轨道几何代码一个版本 |
+| PR-13 语义与证据 | M2-1 至 M2-3、M2-7 | 3.9 | 无（`figurePlanning` 已删除，见 M4-7） |
+| PR-14 注册表与规划 | M2-4 至 M2-6、M2-8、M2-9 | 3.9 | 无（无运行时开关） |
+| PR-15 Solver 基础与直绘 | M3-1、M3-2、M3-9 | 3.10 | 无（`figureLayoutSolver` 从未加入，见 M4-7） |
+| PR-16 LeaderSolver 与锚点 | M3-4、M3-5 | 3.10 | 无（无开关，见 M4-7） |
+| PR-17 端子与净距 | M3-6、M3-7 | 3.10 | 无（无开关，见 M4-7） |
+| PR-18 Graphviz 与清理 | M3-3、M3-8、M3-10 | 3.10 | 回退到 M3 提交（T2/T3 临时几何已随 M3-8 删除） |
 | PR-19 审计与证据 | M4-1 至 M4-3 | 3.11 | 保留旧验收字段一个版本 |
-| PR-20 成文切换 | M4-4 至 M4-8 | 3.11 | 回退到 M3 构建恢复旧通路 |
+| PR-20 成文切换 | M4-4 至 M4-8 | 3.11 | 回退 M4 提交（旧 JSON 通路已删除，见 M4-4／M4-7） |
 | PR-21 标注桥 | M5-1 至 M5-5 | 3.12 | 删除 bridge 调用 |
 | PR-22 联动与窄模式 | M5-6 至 M5-8 | 3.12 | 删除联动建议 |
 
@@ -432,12 +447,12 @@ git diff --check
 
 | 参数 | 归属 | 冻结时点 | 当前建议 |
 | --- | --- | --- | --- |
-| M3 逐图型等价容差 | 制图负责人与工程负责人 | M3 开工前 | 由 corpus 样图量测后写入清单，失败后不得放宽 |
-| 源图净距 `labelGapMm` | 制图负责人 | T3 开工前 | `1.0 ± 0.2 mm`，先用样图确认 |
-| 端子尺寸 `dotDiameterMm`、`arrowLengthMm`、`arrowWidthMm` | 制图负责人 | M0-4 前 | 按目标法域与图型样图量测后写入内置基线 |
+| M3 逐图型等价容差 | 制图负责人与工程负责人 | M3 开工前 | 已冻结（P0-6，2026-12-06）：vector 1e-9 mm／dot 0.01 pt／structureAnchor 0.5 mm／sectionSource 0 mm，登记于 manifest.json 的 tolerances 段 |
+| 源图净距 `labelGapMm` | 制图负责人 | T3 开工前 | 已冻结：容差 0.2 mm（`render-check-findings.ts:134`）与 12 项按图型净距下限；`labelGapMm` 由 `Config.figureLeaderLabelGapMm` 给出，缺省只量测 |
+| 端子尺寸 `dotDiameterMm`、`arrowLengthMm`、`arrowWidthMm` | 制图负责人 | M0-4 前 | 已冻结：圆点 1.0／箭头长 3.0／宽 1.0 mm（M0-4，`manifest.json` 的 `tolerances.terminal`） |
 | 薄壁阈值 `thinWallMaxMm` | 制图负责人 | M3-6 前 | 已冻结：3.0 毫米（2026-12-06 确认） |
-| 字体文件清单与平台 | 部署负责人 | M0-6 前 | 记录实际字体文件摘要；缺摘要时只承诺重算 |
-| corpus 入口清单 | 工程负责人 | M0 开工前 | 四类入口各最小、完整、边界、非法四项 |
+| 字体文件清单与平台 | 部署负责人 | M0-6 前 | 已落地：`Config.figureFontFiles` 进入 `environmentDigest`；缺摘要时 `reproducibilityCheck` 为 `not_assessed`（M0-6） |
+| corpus 入口清单 | 工程负责人 | M0 开工前 | 已建立：四类入口各最小、完整、边界、非法四项（P0-1；manifest 现 26 例） |
 
 ## 8. 勾选记录模板
 

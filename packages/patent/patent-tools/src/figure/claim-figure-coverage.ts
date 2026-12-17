@@ -379,12 +379,24 @@ export function checkClaimFigureCoverage(
     || finding.check === 'relation-kind-mismatch'
     || finding.check === 'relation-figure-mismatch')
 
-  const referenceStatus: FigureCheckStatus = featureBindings.length === 0
-    ? 'not_assessed'
-    : referenceFindings.length > 0 ? 'failed' : 'passed'
-  const relationStatus: FigureCheckStatus = relationBindings.length === 0
-    ? 'not_applicable'
-    : relationFindings.length > 0 ? 'failed' : relationUnassessed ? 'not_assessed' : 'passed'
+  let referenceStatus: FigureCheckStatus
+  if (featureBindings.length === 0) {
+    referenceStatus = 'not_assessed'
+  } else if (referenceFindings.length > 0) {
+    referenceStatus = 'failed'
+  } else {
+    referenceStatus = 'passed'
+  }
+  let relationStatus: FigureCheckStatus
+  if (relationBindings.length === 0) {
+    relationStatus = 'not_applicable'
+  } else if (relationFindings.length > 0) {
+    relationStatus = 'failed'
+  } else if (relationUnassessed) {
+    relationStatus = 'not_assessed'
+  } else {
+    relationStatus = 'passed'
+  }
   const semanticReviewStatus: FigureCheckStatus = options.semanticReviewStatus ?? 'not_assessed'
 
   return {

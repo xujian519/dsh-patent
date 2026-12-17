@@ -156,9 +156,10 @@ function normalizeRelations(
     if (source === '' || target === '') continue
     const kind = normalizeRelationKind(relation.kind)
     const given = normalizeRelationDirection(relation.direction)
-    const direction = kind === 'unknown'
-      ? given
-      : given ?? (inferDirection ? defaultRelationDirection(kind) : undefined)
+    let direction = given
+    if (kind !== 'unknown' && direction === undefined && inferDirection) {
+      direction = defaultRelationDirection(kind)
+    }
     const figureNumber = relation.figureNumber ?? sideFigureNumber
     const key = relationKey({ source, target, kind, direction, figureNumber, assessable: true })
     if (seen.has(key)) continue
@@ -180,11 +181,12 @@ function relationKey(relation: Omit<NormalizedRelation, 'source' | 'target'> & {
   readonly source: string
   readonly target: string
 }): string {
-  const [source, target] = relation.direction === 'undirected'
-    ? (relation.source.localeCompare(relation.target) <= 0
-      ? [relation.source, relation.target]
-      : [relation.target, relation.source])
-    : [relation.source, relation.target]
+  let source = relation.source
+  let target = relation.target
+  if (relation.direction === 'undirected' && source.localeCompare(target) > 0) {
+    source = relation.target
+    target = relation.source
+  }
   return [
     relation.figureNumber ?? '',
     source,

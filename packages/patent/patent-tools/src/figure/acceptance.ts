@@ -125,6 +125,7 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     artifactDigest: input.artifact.digests.artifactDigest,
     recordDigest: record.recordDigest,
   })
+  const figureCountNote = caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''
   const caseRecord = {
     version: 1 as const,
     scope: 'case' as const,
@@ -139,8 +140,8 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
       ? {}
       : { claimBindings: input.claimBindings }),
     summary: input.artifact.version === 2
-      ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。${caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''}`
-      : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。${caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''}`,
+      ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。${figureCountNote}`
+      : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。${figureCountNote}`,
   }
   const figures = input.parent === undefined
     ? [record]

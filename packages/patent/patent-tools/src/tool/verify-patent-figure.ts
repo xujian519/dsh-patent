@@ -619,32 +619,38 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       artifactRef: input.artifactRef,
       ...(parent === undefined ? {} : { parent }),
     })
-    const computed = computeCaseChecks({
-      ...(claimTextPresent ? { claims } : {}),
-      ...(claimTextPresent ? {} : inheritedBindings === undefined ? {} : { bindings: inheritedBindings }),
-      figures: figureMarkEntriesFromArtifacts(artifacts),
-    })
+    const figures = figureMarkEntriesFromArtifacts(artifacts)
+    let computed: CaseCheckComputation
+    if (claims !== undefined && claimTextPresent) {
+      computed = computeCaseChecks({ claims, figures })
+    } else if (inheritedBindings !== undefined) {
+      computed = computeCaseChecks({ bindings: inheritedBindings, figures })
+    } else {
+      computed = computeCaseChecks({ figures })
+    }
     caseExtras = { caseChecks: computed.checks, claimBindings: computed.bindings }
   }
   let file: FigureAcceptanceFile
+  const acceptanceBase = {
+    generatedBy: { tool: 'verify_patent_figure' as const, version: input.toolVersion },
+    formChecks: input.formChecks,
+    ...caseExtras,
+    ...(parent === undefined ? {} : { parent }),
+  }
   try {
-    file = artifact.version === 1
-      ? buildFigureAcceptanceFile({
+    if (artifact.version === 1) {
+      file = buildFigureAcceptanceFile({
+        ...acceptanceBase,
         artifact,
         renderReport: input.report,
-        generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
-        formChecks: input.formChecks,
-        ...caseExtras,
-        ...(parent === undefined ? {} : { parent }),
       })
-      : buildFigureAcceptanceFile({
+    } else {
+      file = buildFigureAcceptanceFile({
+        ...acceptanceBase,
         artifact,
         checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
-        generatedBy: { tool: 'verify_patent_figure', version: input.toolVersion },
-        formChecks: input.formChecks,
-        ...caseExtras,
-        ...(parent === undefined ? {} : { parent }),
       })
+    }
   } catch (error) {
     /* v8 ignore next 2 -- buildFigureAcceptanceFile 只抛 FigureAcceptanceRecordError；其余异常是运行时缺陷。 */
     if (!(error instanceof FigureAcceptanceRecordError)) throw error

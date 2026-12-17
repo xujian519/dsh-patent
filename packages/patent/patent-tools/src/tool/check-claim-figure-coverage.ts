@@ -141,6 +141,14 @@ export function createCheckClaimFigureCoverageTool(): ToolDefinition {
         ]
         const sectionOf = (check: ClaimFigureCoverageFinding['check']): string[] =>
           value.findings.filter(finding => finding.check === check).map(finding => `- ${finding.message}`)
+        let conclusion: string[] = []
+        if (value.findings.length === 0) {
+          if (value.referenceStatus === 'passed' && (value.relationStatus === 'passed' || value.relationStatus === 'not_applicable')) {
+            conclusion = ['- 权项要素图面覆盖检查通过']
+          } else if (value.referenceStatus === 'not_assessed' || value.relationStatus === 'not_assessed') {
+            conclusion = ['- 未评估：缺少可比对的标号或关系数据，本结论不等于通过']
+          }
+        }
         const sections = [
           ...reportSection('空特征', sectionOf('feature-empty')),
           ...reportSection('未指定标号', sectionOf('feature-unbound')),
@@ -149,16 +157,7 @@ export function createCheckClaimFigureCoverageTool(): ToolDefinition {
           ...reportSection('关系反接或方向不符', sectionOf('reversed-relation')),
           ...reportSection('关系类型不符', sectionOf('relation-kind-mismatch')),
           ...reportSection('关系图号不符', sectionOf('relation-figure-mismatch')),
-          ...reportSection(
-            '结论',
-            value.findings.length > 0
-              ? []
-              : value.referenceStatus === 'passed' && (value.relationStatus === 'passed' || value.relationStatus === 'not_applicable')
-                ? ['- 权项要素图面覆盖检查通过']
-                : value.referenceStatus === 'not_assessed' || value.relationStatus === 'not_assessed'
-                  ? ['- 未评估：缺少可比对的标号或关系数据，本结论不等于通过']
-                  : [],
-          ),
+          ...reportSection('结论', conclusion),
         ]
         return textReport(lines, sections)
       },
@@ -170,22 +169,26 @@ export function createCheckClaimFigureCoverageTool(): ToolDefinition {
       requireFigureList(args.figures, 'check_claim_figure_coverage')
       const entries: FigureMarkEntry[] = toFigureMarkEntries(args.figures)
       const report = checkClaimFigureCoverage(
-        args.bindings.map(binding => ({
-          claimId: binding.claim_id,
-          feature: binding.feature,
-          refNumbers: binding.ref_numbers,
-          ...(binding.figure_number === undefined ? {} : { figureNumber: binding.figure_number }),
-          ...(binding.relation === undefined
-            ? {}
-            : {
-              relation: {
-                source: binding.relation.source,
-                target: binding.relation.target,
-                kind: binding.relation.kind,
-                ...(binding.relation.direction === undefined ? {} : { direction: binding.relation.direction }),
-              },
-            }),
-        })),
+        args.bindings.map((binding) => {
+          const relation = binding.relation
+          let relationValue: {
+            source: string
+            target: string
+            kind: AnalysisRelationKind
+            direction?: RelationDirection | undefined
+          } | undefined
+          if (relation !== undefined) {
+            relationValue = { source: relation.source, target: relation.target, kind: relation.kind }
+            if (relation.direction !== undefined) relationValue.direction = relation.direction
+          }
+          return {
+            claimId: binding.claim_id,
+            feature: binding.feature,
+            refNumbers: binding.ref_numbers,
+            ...(binding.figure_number === undefined ? {} : { figureNumber: binding.figure_number }),
+            ...(relationValue === undefined ? {} : { relation: relationValue }),
+          }
+        }),
         entries,
       )
       return Promise.resolve(toOutput(report))

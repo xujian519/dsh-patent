@@ -338,13 +338,14 @@ function claimReferenceReport(coverage: ClaimFigureCoverageReport, bindingCount:
       || finding.check === 'feature-unbound'
       || finding.check === 'ref-not-on-figure')
     .map(blockingCoverageFinding)
+  const referenceIssueMessage = bindingCount === 0
+    ? '权项正文没有可核对的附图标记绑定'
+    : '图面标号数据不足，权项标号引用未评估'
   const assessmentIssues: FigureAssessmentIssue[] = coverage.referenceStatus === 'not_assessed'
     ? [{
       code: 'not-assessed',
       check: 'claim-reference',
-      message: bindingCount === 0
-        ? '权项正文没有可核对的附图标记绑定'
-        : '图面标号数据不足，权项标号引用未评估',
+      message: referenceIssueMessage,
     }]
     : []
   return {
@@ -377,9 +378,10 @@ function claimRelationReport(coverage: ClaimFigureCoverageReport, hasRelationBin
       message: '权项声明了关系，但图面关系数据不足或无法可靠判断',
     }]
     : []
+  const relationPresence = hasRelationBinding ? '存在' : '不存在'
   const summary = coverage.relationStatus === 'not_applicable'
     ? '权项未声明关系，关系检查不适用。'
-    : `权项关系检查：${coverage.relationStatus}；声明关系 ${hasRelationBinding ? '存在' : '不存在'}。${coverage.summary}`
+    : `权项关系检查：${coverage.relationStatus}；声明关系 ${relationPresence}。${coverage.summary}`
   return {
     status: coverage.relationStatus,
     findings,

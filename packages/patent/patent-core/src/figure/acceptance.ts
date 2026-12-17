@@ -29,6 +29,32 @@ export type FigureCheckName =
 /** 案件级检查名。 */
 export type CaseCheckName = 'setConsistency' | 'claimReferenceCheck' | 'claimRelationCheck'
 
+/** 案级检查使用的权项关系声明。 */
+export type CaseClaimRelationBinding = {
+  /** 源部件标号。 */
+  readonly source: string
+  /** 目标部件标号。 */
+  readonly target: string
+  /** 关系类型（权威词汇或旧别名）。 */
+  readonly kind: string
+  /** 关系方向；缺省按关系类型取默认方向。 */
+  readonly direction?: 'directed' | 'undirected'
+}
+
+/** 案级检查使用的权项特征到图面标号的绑定。 */
+export type CaseClaimBinding = {
+  /** 权利要求标识（如 `claim_1`）。 */
+  readonly claimId: string
+  /** 技术特征原文。 */
+  readonly feature: string
+  /** 该特征对应的附图标记号。 */
+  readonly refNumbers: readonly string[]
+  /** 指定图号时只在该图核对；缺省跨图核对。 */
+  readonly figureNumber?: number
+  /** 该特征声明的图内关系；给出时另行检查关系是否存在。 */
+  readonly relation?: CaseClaimRelationBinding
+}
+
 /** 一条证据的确定性来源检查与人工语义确认结果。 */
 export type EvidenceAssessment = {
   /** 对排除 `confirmationReceiptRef` 的 canonical EvidenceRef 计算的完整 SHA-256。 */
@@ -151,6 +177,8 @@ export type CaseAcceptanceRecord = {
   }[]
   readonly checks: Readonly<Record<CaseCheckName, FigureCheckReport>>
   readonly summary: string
+  /** 案级权项绑定的持久化输入；缺省表示写盘时没有权项正文，案级权项检查按未评估处理。 */
+  readonly claimBindings?: readonly CaseClaimBinding[]
 }
 
 /** `figure-acceptance.json` 的根对象。 */

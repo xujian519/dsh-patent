@@ -22,8 +22,9 @@
  * @module @deepseek-ai/dsh-patent-core/figure/verification
  */
 
+import type { CaseCheckName, FigureAcceptanceFile, FigureAcceptanceRecord, FigureChecks } from './acceptance.ts'
 import type { ApprovalDecision, ApprovalExpectation } from './approval.ts'
-import type { FigureAcceptanceFile, FigureAcceptanceRecord, FigureChecks } from './acceptance.ts'
+import type { FigureCheckReport } from './status.ts'
 import type { CaseId } from './pdir.ts'
 import type { VersionedDrawingArtifact } from './artifact.ts'
 
@@ -142,6 +143,43 @@ export interface FigureVerification {
   verify(request: FigureVerificationRequest): Promise<FigureVerificationResult>
 }
 
+/** 案级检查复核请求。 */
+export type CaseCheckVerificationRequest = {
+  /** 案件根目录；验收文件与全部图 artifact 从这里读取。 */
+  readonly caseDir: string
+  /** `figure_acceptance@<完整 64 位 sha256>`。 */
+  readonly acceptanceRef: string
+  /** 已读取的验收文件。 */
+  readonly acceptance: FigureAcceptanceFile
+  /**
+   * 权项正文；给出时按它重新推导权项绑定，缺省时使用验收文件持久化的 `case.claimBindings`。
+   */
+  readonly claims?: readonly string[]
+}
+
+/** 案级检查复核结果。 */
+export type CaseCheckVerificationResult = {
+  /** 按全部图 artifact 与权项输入重算的三项案级检查。 */
+  readonly checks: Readonly<Record<CaseCheckName, FigureCheckReport>>
+  /** 重算结果与验收记录 `case.checks` 逐项一致时为 true。 */
+  readonly consistent: boolean
+  readonly issues: readonly FigureVerificationIssue[]
+}
+
+/**
+ * 案级检查复核：从验收文件中的全部图 artifact 与权项输入重算三项案级检查。
+ *
+ * 记录不是权威；结果与 `case.checks` 不一致或任一检查非通过（`failed`/`not_assessed`）
+ * 时，消费方在 `error` 门禁下拒绝。
+ */
+export interface CaseCheckVerification {
+  /**
+   * @param request - 案卷目录、验收引用、已读取的验收文件与可选权项正文。
+   * @returns 重算的三项案级检查、一致性结论与差异列表。
+   */
+  verify(request: CaseCheckVerificationRequest): Promise<CaseCheckVerificationResult>
+}
+
 /** 审批校验请求。 */
 export type ApprovalVerificationRequest = {
   /** 案件根目录；提供方从该目录的可信存储读取信封。 */
@@ -232,6 +270,8 @@ export type FigureCapabilityProviders = {
   readonly approvals: ApprovalReceiptVerifier
   /** 成文交付记录器；缺省时正式门禁不能输出内容寻址交付引用。 */
   readonly deliveries?: FigureDeliveryRecorder
+  /** 案级检查复核；缺省时正式门禁按 `setup_required` 处理。 */
+  readonly caseChecks?: CaseCheckVerification
 }
 
 declare module '@deepseek-ai/cordis' {

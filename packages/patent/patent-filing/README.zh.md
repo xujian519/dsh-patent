@@ -74,7 +74,7 @@ Schemastery 配置，全部字段可选。
 | workbenchCaseRoot | string | 未设置 | 工作根目录。一个案卷是 `<根>/<案号>/`。DOCX 写在该目录的 `04-撰写/`。 |
 | figureScale | number | 3 | 栅格化倍率，作用于附图自身的宽高。 |
 | figureCaptionGate | `off` \| `warning` \| `error` | warning | 成文前的附图图号门禁：`warning` 把提示记入结果，`error` 拒绝成文。下一版本缺省改为 `error`。 |
-| figureEvidenceGate | `off` \| `warning` \| `error` | warning | 带 `acceptance_ref` 的成文或最终核验的证据门禁：`off` 不重算，`warning` 报告复核结论与缺口，`error` 还会在缺少 `patentFigureCapabilities` 提供方、检查未评估、人工复核未完成、源图或 DOCX 哈希不符、或复核不一致时拒绝。 |
+| figureEvidenceGate | `off` \| `warning` \| `error` | error | 带 `acceptance_ref` 的成文或最终核验的证据门禁：`off` 不重算，`warning` 报告复核结论与缺口，`error` 还会在缺少 `patentFigureCapabilities` 提供方、案级检查失败或未评估、检查未评估、人工复核未完成、源图或 DOCX 哈希不符、或复核不一致时拒绝。 |
 | timeoutMs | number | 120000 | 单次引擎调用超时；SIGTERM→SIGKILL 宽限（3 秒）与单流输出上限固定不变。 |
 
 引擎需要 `python-docx`，随包运行时载荷已带；解释器探测只判存在性、不预跑导入，因此应把它指向自带该库的解释器——第一次调用若撞上缺库的解释器，报错会点名是哪个解释器，而不是给一句看不出所以然的失败。`.svg` 栅格化需要可探测到的 Chrome，且只有 `figures` 里以 `.svg` 结尾的条目会走这条路。
@@ -84,6 +84,8 @@ Schemastery 配置，全部字段可选。
 带 `acceptance_ref`（`figure_acceptance@<64 位摘要>`；验收文件含多图记录时再给 `figure_number`）的调用会解析部署的 `patentFigureCapabilities` 服务，重新读取验收文件及其 `drawing_artifact@…` 目标、重算检查并校验交付审批回执。结果里的 `figureEvidence` 报告重算后的四态、是否与记录一致、人工复核状态与每一处差异。手写验收文件、换图或改字节都会在这里暴露；部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 记录缺口。正式门禁只接受带 `geometryContent` 或 `supportingEvidence` 的 v2 制品；legacy v1 以 `figure_evidence_rejected` 拒绝。
 
 只有带 `acceptance_ref` 的成文才走这道门禁：同一门禁按验收图号对草案附图取哈希（SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`）。DOCX 写盘后，成文会重新打开它，把每一项 `word/media` 与准备入文的位图比对，并在 DOCX 旁写出 `<输出名>.figure-delivery.json`。未带 `acceptance_ref` 的成文不做源图哈希核对，也不写交付记录。`error` 下，未评估的检查、人工复核未完成、源图哈希不符、媒体不符或 DOCX 不可读都会拒绝成文。
+
+`figureEvidenceGate: error` 下，成文与最终核验还会按草案 claims 与全部图 artifact 重算案级三项检查；结论为 `failed`、`not_assessed` 或与验收记录不一致时拒绝调用。
 
 <a id="model-experience"></a>
 ## 模型体验

@@ -813,6 +813,8 @@ export type {
   AnnotationCheckReport,
   CaseAcceptanceRecord,
   CaseCheckName,
+  CaseClaimBinding,
+  CaseClaimRelationBinding,
   EvidenceAssessment,
   EvidenceCheckReport,
   EvidenceObject,
@@ -860,6 +862,9 @@ export type {
   ApprovalReceiptVerifier,
   ApprovalVerificationRequest,
   ApprovalVerificationResult,
+  CaseCheckVerification,
+  CaseCheckVerificationRequest,
+  CaseCheckVerificationResult,
   /** @public error code type paired with FigureCapabilityError; expires 2027-06-30 */
   FigureCapabilityErrorCode,
   FigureCapabilityProviders,

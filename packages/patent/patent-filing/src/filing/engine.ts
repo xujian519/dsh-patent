@@ -856,28 +856,123 @@ async function verifyFigureDeliveries(
   if (first === undefined) {
     return { status: 'mismatch', acceptanceRef: input.acceptanceRef as string, issues: [{ code: 'reference-missing', message: '交付记录没有可核验的图' }] }
   }
-  if (results.length === 1) return first
-  let status: FigureDeliveryVerification['status'] = 'verified'
-  if (results.some(result => result.status === 'mismatch')) {
-    status = 'mismatch'
-  } else if (results.some(result => result.status === 'not_assessed')) {
-    status = 'not_assessed'
-  }
+  const merged = results.length === 1
+    ? first
+    : (() => {
+      let mergedStatus: FigureDeliveryVerification['status'] = 'verified'
+      if (results.some(result => result.status === 'mismatch')) {
+        mergedStatus = 'mismatch'
+      } else if (results.some(result => result.status === 'not_assessed')) {
+        mergedStatus = 'not_assessed'
+      }
+      return {
+        status: mergedStatus,
+        acceptanceRef: first.acceptanceRef,
+        ...(first.artifactRef === undefined ? {} : { artifactRef: first.artifactRef }),
+        ...(first.docxSha256 === undefined ? {} : { docxSha256: first.docxSha256 }),
+        ...(first.mediaCount === undefined ? {} : { mediaCount: first.mediaCount }),
+        ...(first.deliveryArtifactRef === undefined ? {} : { deliveryArtifactRef: first.deliveryArtifactRef }),
+        ...(first.deliveryManifestSha256 === undefined ? {} : { deliveryManifestSha256: first.deliveryManifestSha256 }),
+        ...(first.pdfSha256 === undefined ? {} : { pdfSha256: first.pdfSha256 }),
+        figureNumbers: numbers.filter((number): number is number => number !== undefined),
+        issues: results.flatMap((result, index) => result.issues.map((issue: FigureDeliveryIssue) => ({
+          ...issue,
+          message: `图 ${String(numbers[index])}：${issue.message}`,
+        }))),
+      } satisfies FigureDeliveryVerification
+    })()
+  const caseIssues = await caseCheckIssuesForVerify({
+    input,
+    options,
+    cwd,
+    signal,
+    figureNumber: numbers.find((number): number is number => number !== undefined),
+  })
+  if (caseIssues.length === 0) return merged
+  const blocking = caseIssues.filter(issue => issue.code !== 'not-assessed')
+  const nextStatus: FigureDeliveryVerification['status'] = merged.status === 'mismatch' || blocking.length > 0
+    ? 'mismatch'
+    : 'not_assessed'
   return {
-    status,
-    acceptanceRef: first.acceptanceRef,
-    ...(first.artifactRef === undefined ? {} : { artifactRef: first.artifactRef }),
-    ...(first.docxSha256 === undefined ? {} : { docxSha256: first.docxSha256 }),
-    ...(first.mediaCount === undefined ? {} : { mediaCount: first.mediaCount }),
-    ...(first.deliveryArtifactRef === undefined ? {} : { deliveryArtifactRef: first.deliveryArtifactRef }),
-    ...(first.deliveryManifestSha256 === undefined ? {} : { deliveryManifestSha256: first.deliveryManifestSha256 }),
-    ...(first.pdfSha256 === undefined ? {} : { pdfSha256: first.pdfSha256 }),
-    figureNumbers: numbers.filter((number): number is number => number !== undefined),
-    issues: results.flatMap((result, index) => result.issues.map((issue: FigureDeliveryIssue) => ({
-      ...issue,
-      message: `图 ${String(numbers[index])}：${issue.message}`,
-    }))),
+    ...merged,
+    status: nextStatus,
+    issues: [...merged.issues, ...caseIssues],
   }
+}
+
+/**
+ * 重算案级三项检查并比对验收记录。
+ *
+ * 交付核验与成文门禁共用同一判据：`error` 门禁下任一不一致、失败或未评估都拒绝；
+ * `warning` 门禁下把问题并入交付核验问题列表。
+ * @param args - 验收请求、引擎设置、基准目录、取消信号与用于读取验收文件的图号。
+ * @returns 案级检查问题；无问题时为空数组。
+ * @throws PatentFilingError 门禁为 `error` 且存在任一问题时。
+ */
+async function caseCheckIssuesForVerify(args: {
+  readonly input: VerifyFilingInput
+  readonly options: VerifyEngineOptions
+  readonly cwd: string
+  readonly signal: AbortSignal
+  readonly figureNumber?: number | undefined
+}): Promise<FigureDeliveryIssue[]> {
+  const gate = args.options.figureEvidenceGate ?? 'error'
+  if (gate === 'off') return []
+  const caseDir = resolveCaseDir(
+    { caseId: args.input.caseId },
+    args.options.workRoot,
+    args.cwd,
+    args.options.allowCasePath === true,
+  )
+  if (caseDir === undefined) return []
+  const providers = args.options.figureCapabilities?.()
+  if (providers === undefined) return []
+  const verifier = providers.caseChecks
+  if (verifier === undefined) {
+    const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${args.input.acceptanceRef ?? ''} 无法重算案级检查`
+    if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
+    return [{ code: 'setup_required', message }]
+  }
+  args.signal.throwIfAborted()
+  let acceptance
+  try {
+    const read = await providers.artifacts.read({
+      caseDir,
+      acceptanceRef: args.input.acceptanceRef as string,
+      ...(args.figureNumber === undefined ? {} : { figureNumber: args.figureNumber }),
+    })
+    acceptance = read.acceptance
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return [{ code: error instanceof FigureCapabilityError ? error.code : 'artifact-unreadable', message }]
+  }
+  let result
+  try {
+    result = await verifier.verify({
+      caseDir,
+      acceptanceRef: args.input.acceptanceRef as string,
+      acceptance,
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const issue: FigureDeliveryIssue = {
+      code: error instanceof FigureCapabilityError ? error.code : 'case-check-failed',
+      message: `案级检查重算失败：${message}`,
+    }
+    if (gate === 'error') throw new PatentFilingError(issue.message, issue.code, { cause: error })
+    return [issue]
+  }
+  const issues: FigureDeliveryIssue[] = result.issues.map(issue => ({
+    code: issue.code,
+    message: `案级检查 ${issue.check}：${issue.message}`,
+  }))
+  if (issues.length > 0 && gate === 'error') {
+    throw new PatentFilingError(
+      `附图案级检查未通过核验：${issues.map(issue => issue.message).join('；')}`,
+      issues[0]?.code ?? 'figure_evidence_rejected',
+    )
+  }
+  return issues
 }
 
 /**

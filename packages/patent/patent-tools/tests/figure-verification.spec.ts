@@ -791,7 +791,7 @@ describe('legacy figure verification', () => {
 })
 
 describe('figure capability providers', () => {
-  it('exposes the four providers', () => {
+  it('exposes the five providers', () => {
     const providers = createFigureCapabilityProviders({ trustedIssuers: ['host'] })
     const withFont = createFigureCapabilityProviders({ trustedIssuers: ['host'], minFontMm: 10 })
     const withSignature = createFigureCapabilityProviders({
@@ -800,7 +800,8 @@ describe('figure capability providers', () => {
     })
     expect(withFont.verification).toBeDefined()
     expect(withSignature.approvals).toBeDefined()
-    expect(Object.keys(providers).sort()).toEqual(['approvals', 'artifacts', 'deliveries', 'verification'])
+    expect(Object.keys(providers).sort()).toEqual(['approvals', 'artifacts', 'caseChecks', 'deliveries', 'verification'])
+    expect(Object.keys(providers.caseChecks ?? {})).toEqual(['verify'])
     expect(Object.keys(providers.approvals)).toEqual(['verify'])
     expect(Object.keys(providers.artifacts)).toEqual(['read'])
     expect(Object.keys(providers.verification)).toEqual(['verify'])

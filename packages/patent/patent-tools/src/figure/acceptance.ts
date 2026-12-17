@@ -17,6 +17,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseCheckName,
+  CaseClaimBinding,
   DrawingArtifact,
   FigureAcceptanceFile,
   FigureAcceptanceRecord,
@@ -52,6 +53,8 @@ type FigureAcceptanceBuildBase = {
   readonly parent?: FigureAcceptanceFile
   /** 案级检查结论；缺省时三项保持 `not_assessed`（写盘阶段没有全案输入）。 */
   readonly caseChecks?: Readonly<Record<CaseCheckName, FigureCheckReport>>
+  /** 案级检查使用的权项绑定；随案级检查一起写入案件汇总，供复核重算。 */
+  readonly claimBindings?: readonly CaseClaimBinding[]
 }
 
 /** 验收记录中不属于五项重算检查的形式结论。 */
@@ -132,6 +135,9 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
       claimReferenceCheck: notAssessedCheckReport('claim-reference-check', '验收写盘阶段不重新核对权项引用。'),
       claimRelationCheck: notAssessedCheckReport('claim-relation-check', '验收写盘阶段不重新核对权项关系。'),
     },
+    ...(input.claimBindings === undefined || input.claimBindings.length === 0
+      ? {}
+      : { claimBindings: input.claimBindings }),
     summary: input.artifact.version === 2
       ? `图 ${String(input.artifact.figureNumber)} 的 PDIR 证据链；检查由 artifact 重算。${caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''}`
       : `图 ${String(input.artifact.figureNumber)} 的草稿证据链；标注与语义检查尚未评估。${caseFigures.length > 1 ? `本案共 ${String(caseFigures.length)} 张图。` : ''}`,

@@ -719,6 +719,17 @@ describe('verify_patent_filing tool', () => {
       approvals: {
         verify: () => Promise.resolve({ receiptRef, issuer: 'host', decision: 'approved' as const }),
       },
+      caseChecks: {
+        verify: () => Promise.resolve({
+          checks: {
+            setConsistency: { status: 'passed' as const, findings: [], assessmentIssues: [], summary: 'passed' },
+            claimReferenceCheck: { status: 'passed' as const, findings: [], assessmentIssues: [], summary: 'passed' },
+            claimRelationCheck: { status: 'passed' as const, findings: [], assessmentIssues: [], summary: 'passed' },
+          },
+          consistent: true,
+          issues: [],
+        }),
+      },
     }
   }
 

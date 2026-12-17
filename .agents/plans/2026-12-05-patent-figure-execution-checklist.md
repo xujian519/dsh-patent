@@ -1,7 +1,7 @@
 # 专利附图总方案 — 实施任务清单与验收检查清单
 
 - 日期：2026-12-05
-- 版本：5.33（2026-12-17 R-2 完成：`mechanical.assembly` 正式通路落地——装配体 `model_paths` 归入该图型并新增 PDIR `assembly` 载荷/编译插件，体例与净距按图型解析，baseline 覆盖标为 covered；升级指南、文档、tool-catalog 与快照同步；R-2 关闭）
+- 版本：5.34（2026-12-17 R-3 与 R-4 完成：删除工具输出与报告类型的旧布尔 `consistent`／`covered` 并新增升级指南；完成全部外部可感知变化的最终复核记录，并核对别名与审批回执由 `v0.2.3-alpha.3` 文档承载；`M4-8` ①② 关闭，清单 88 项全部完成）
 - 上位方案：[2026-12-05-patent-figure-program-plan.md](2026-12-05-patent-figure-program-plan.md)（下称「总方案」）
 - 配套文档：专利附图架构级重新设计（`.design/patent-figure-architecture-redesign.md`，仓外设计稿）、[专利附图标注优化方案](2026-12-05-patent-figure-annotation-optimization.md)
 - 用途：把总方案 §6 的阶段、§7 的专项落点和 §8 的验收矩阵，拆成可派工、可独立验证、可回滚的任务；每项任务给出改动面、依赖和可观测的完成定义，每项验收给出命令或断言。
@@ -210,7 +210,7 @@ git diff --check
 | M4-5 | 最终核验与内容寻址交付引用 | `verify_patent_filing`、交付清单 | M4-4 | 已完成（2026-12-06）：`FigureCapabilityProviders.deliveries` 增加交付记录器，`preview` 重算新 `drawing_artifact` 引用、`record` 写入内容寻址存储；`build_patent_filing` 接受 `delivery_pdf`，把 DOCX、交付记录与可选 PDF 摘要追加到 artifact 链并报告 `figureDeliveryRef`／`figureDeliveryManifestSha256`；`verify_patent_filing` 重算同一引用、核对同目录 PDF 与交付记录，报告 `deliveryArtifactRef`／`deliveryManifestSha256`／`pdfSha256`，`error` 门禁下缺少记录器为 `setup_required`。`figure-delivery-recorder.spec.ts` 覆盖 preview/record、幂等、PDF 与链冲突；`delivery-build.spec.ts` 覆盖 PDF 入链、替换 PDF、记录器缺失与写入失败；`delivery-verification.spec.ts` 覆盖交付引用、PDF 不可读/不符与链冲突。 |
 | M4-6 | 工作流证据供给进入条件 | 制图员路径、证据供给接口 | M2 | 已完成（2026-12-06）：新增 `figure/pdir/evidence-supply.ts`，按标号匹配部件、按端点与关系类别匹配关系，并把证据传播到视图与标注；新增 `preparePdirFigure`／`buildPdirFigureArtifact` 与模型面工具 `build_pdir_figure_artifact`，`prepare` 返回 `semanticDigest` 与缺口，`build` 要求证据完整、`figure-semantic` receipt 通过、经 Solver 出 PDIR-G 并只从 PDIR-G 序列化 SVG。制图员 worker 的工具白名单加入 `build_pdir_figure_artifact`、`verify_patent_figure` 与 `record_figure_review`。`figure-pdir-evidence-supply.spec.ts`、`figure-pdir-artifact-build.spec.ts`、`figure-pdir-artifact-tool.spec.ts` 覆盖匹配、缺口、审批拒绝与两条构建通路；缺证据时拒绝正式构建，旧预览通路保留。 |
 | M4-7 | 删除临时开关 | `figurePlanning`、`figureLayoutSolver` | M4-4 | 已完成（2026-12-07 回写）：`figureLayoutSolver` 从未加入代码；`Config.figurePlanning` 与 `figure/evidence/enforce.ts` 已由修复附图正式交付链路审查问题的提交删除，`patent-figure-formal-delivery`／`patent-figure-shadow-artifact` 升级指南与子系统文档已改为「PDIR 通路是唯一正式通路」。当前 master 对 `figurePlanning`／`enforceFigureEvidence` 的命中只剩文档说明，无代码引用。 |
-| M4-8 | 快照、文档与升级指南 | `snapshots/`、`docs/`、`docs/upgrade-guide/` | M4-1 至 M4-7 | 部分完成（2026-12-07 回写）：工具 schema 快照、配置目录、工具目录、子系统文档与 `patent-figure-formal-delivery`／`patent-figure-shadow-artifact` 升级指南已更新；重复代码门禁 0 克隆并重录基线。仍待：① 旧布尔 `consistent`／`covered` 仍与四态 `status` 并存（`figure-comparison.ts`、`figure-set-consistency.ts` 注释写明保留一个发布周期），仅作展示；② 全部外部可感知变化的最终复核尚未留下记录。 |
+| M4-8 | 快照、文档与升级指南 | `snapshots/`、`docs/`、`docs/upgrade-guide/` | M4-1 至 M4-7 | 已完成（2026-12-17 回写）：工具 schema 快照、配置目录、工具目录、子系统文档与相关升级指南已更新；重复代码门禁 0 克隆；① 旧布尔 `consistent`／`covered` 已从工具输出与报告类型删除（升级指南 `patent-figure-legacy-booleans-removal`）；② 全部外部可感知变化的最终复核记录见 `.agents/audits/2026-12-17-patent-figure-final-review.md`。 |
 
 ### 2.10 M5 标注桥
 
@@ -229,16 +229,16 @@ git diff --check
 
 对照当前 `master` 代码、git 历史与聚焦测试回写；本节是 2026-12-07 之后的现行状态，与前面任务行的历史记载冲突时以本节为准。
 
-任务计数：88 项中 87 项已完成、1 项部分完成（`M4-8`，其 ①② 仍开放）；`R-1` 已在 §2.12 实施完成，`R-2` 已完成，仅余 `M4-8` ①② 与 `R-3`/`R-4`。
+任务计数：88 项全部完成（`M4-8` ①② 已关闭）；`R-1`、`R-2`、`R-3`、`R-4` 全部关闭。
 
 | ID | 项目 | 现状 | 判定与证据 |
 | --- | --- | --- | --- |
 | R-1 | A3 关系比对与案级检查（总方案 §4.4 `CaseCheckName`、§6.4；标注方案 §6.5） | 已完成（2026-12-17：§2.12 的 R1-0 至 R1-6 全部完成）：关系词汇与输入、A3 比对、权项三状态、多图验收聚合、案级三项检查与门禁、升级指南与文档均已落地；`verify_patent_figure` 写验收时计算并持久化 `case.checks` 与 `case.claimBindings`，`build_patent_filing`／`verify_patent_filing` 重算并在 error 门禁下拒绝 `failed`/`not_assessed`/不一致 | 已关闭；任务与证据见 §2.12 |
 | R-2 | `mechanical.assembly` 正式通路 | 已完成（2026-12-17）：新增 `MECHANICAL_ASSEMBLY_PLUGIN` 与 `ASSEMBLY_PAYLOAD_SCHEMA`（`assembly` 载荷，至少两个 `model_paths`、件号必须带 `model`、拒绝 `exploded` 与 `details` 并用）；生产侧 `generate_structure_figure` 拒绝少于两个文件的 `model_paths`，并对 `model_paths` 调用解析 `mechanical.assembly` 体例与净距；PDIR 投影排除结构/装配的 `numerals` 还原键；`coverage.json` 将装配图标为 covered（用例 `structure-complete`）并补覆盖矩阵 `assembly` 段；新增升级指南 `patent-figure-assembly-type`；全量专利包测试 370 文件 7269 项通过（6 跳过） | 已关闭；无求解器与 `mechanical.structure` 一致，`pdirSolverReadiness` 保持拒绝正式构建 |
-| R-3 | `M4-8` ① 旧布尔保留 | `consistent` 仍随工具输出（`figure-comparison.ts:56,61,167`、`figure-set-consistency.ts:53-54,142`），门禁与工作流已改读 `status`；`claim-figure-coverage.ts:60,129` 只有 `covered`，无四态字段（`M4-8` 原文「并存」为措辞不精确） | 仍开放（计划保留一个发布周期） |
-| R-4 | `M4-8` ② 最终复核记录 | `.agents/audits`、`docs/`、`.agents/notes/` 未找到该程序最终复核记录 | 仍开放 |
+| R-3 | `M4-8` ① 旧布尔保留 | 已完成（2026-12-17）：`compare_patent_figure_analysis`、`check_patent_figure_consistency` 删除 `consistent`，`check_claim_figure_coverage` 删除 `covered`，报告类型与输出 schema 同步；新增升级指南 `patent-figure-legacy-booleans-removal`（双语及配对），README、子系统文档、tool-catalog 与快照同步 | 已关闭 |
+| R-4 | `M4-8` ② 最终复核记录 | 已完成（2026-12-17）：`.agents/audits/2026-12-17-patent-figure-final-review.md` 逐项核对总方案 §4.5 升级指南覆盖并记录验证结果；别名策略与审批回执引用核对为由 `v0.2.3-alpha.3` 指南与子系统文档承载，不在 rc.2 重复写指南 | 已关闭 |
 | R-5 | 清单/方案文字漂移 | T1b-9 的 `figureEvidenceGate` 自 2026-12-12 起默认 `error`（`patent-filing/src/index.ts:90`，`df0480c380`）；M4-1 的 strict 复核对 `not_assessed` 也抛错（`render-check-gate.ts:141`）；M2-7 的 `evidence/enforce.ts` 与 `figurePlanning` 开关已删除（见 M4-7） | 本节与 §5／§7 已修正；旧任务行保留当时实施记录 |
-| R-6 | 聚焦验证（2026-12-17） | `patent-tools/tests/figure-*.spec.ts` 100 文件 2228 项通过（6 项跳过：2 项非法输入编译拒绝、4 项仅 CI 的 CAD/Graphviz 信号）；三包聚焦 27 文件 636 通过（2 跳过）；`patent-core`/`patent-workflow`/`patent-filing` 18 文件 375 通过；真实渲染 3 文件 44 通过；`test:snapshot -t patent-oa-response` 通过；`verify-patent-figure-renderers` 8 个渲染器通过 | 主体已落地；以 R-1 至 R-4 为未闭环项 |
+| R-6 | 聚焦验证（2026-12-17） | `patent-tools/tests/figure-*.spec.ts` 100 文件 2228 项通过（6 项跳过：2 项非法输入编译拒绝、4 项仅 CI 的 CAD/Graphviz 信号）；三包聚焦 27 文件 636 通过（2 跳过）；`patent-core`/`patent-workflow`/`patent-filing` 18 文件 375 通过；真实渲染 3 文件 44 通过；`test:snapshot -t patent-oa-response` 通过；`verify-patent-figure-renderers` 8 个渲染器通过 | 主体已落地；R-1 至 R-4 已全部闭环（见各行） |
 
 ### 2.12 R-1 补拆任务（2026-12-17）
 

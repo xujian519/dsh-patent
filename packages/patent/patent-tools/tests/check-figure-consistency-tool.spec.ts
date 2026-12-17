@@ -46,7 +46,6 @@ type ToolValue = {
   warnings: string[]
   status: 'passed' | 'failed' | 'not_assessed' | 'not_applicable'
   summary: string
-  consistent: boolean
 }
 
 describe('check_patent_figure_consistency', () => {
@@ -61,7 +60,6 @@ describe('check_patent_figure_consistency', () => {
     }, 'c1')
     const value = valueOf(result)
     expect(value.status).toBe('passed')
-    expect(value.consistent).toBe(true)
     expect(value.numericComponents).toEqual([
       { refNumber: '10', name: '壳体', figureNumbers: [1, 2] },
       { refNumber: '20', name: '盖板', figureNumbers: [2] },
@@ -96,7 +94,6 @@ describe('check_patent_figure_consistency', () => {
     }, 'c2')
     const value = valueOf(result)
     expect(value.status).toBe('failed')
-    expect(value.consistent).toBe(false)
     expect(value.conflicts).toHaveLength(1)
     expect(value.missingFigureNumbers).toEqual([2])
     expect(value.missingRefs).toEqual(['30'])
@@ -114,7 +111,6 @@ describe('check_patent_figure_consistency', () => {
     }, 'c2b')
     const value = valueOf(result)
     expect(value.status).toBe('not_assessed')
-    expect(value.consistent).toBe(false)
     const rendered = text(result)
     expect(rendered).toContain('未评估')
     expect(rendered).not.toContain('跨图一致性检查通过')
@@ -131,7 +127,6 @@ describe('check_patent_figure_consistency', () => {
       warnings: [],
       status: 'not_applicable',
       summary: '没有可比对的附图。',
-      consistent: false,
     })
     const rendered = blocks?.filter(block => block.type === 'text').map(block => block.text ?? '').join('') ?? ''
     expect(rendered).toContain('不适用：没有可比对的附图')

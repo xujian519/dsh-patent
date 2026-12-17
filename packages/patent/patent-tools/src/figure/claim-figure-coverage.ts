@@ -9,8 +9,7 @@
  * 「权利要求里的某个技术特征能不能在图面指认到元素及关系」。
  *
  * 输出把标号是否存在、关系是否存在与人工语义确认拆成三个独立状态：
- * `referenceStatus`、`relationStatus` 与 `semanticReviewStatus`，不再混为一个
- * `covered`（旧布尔保留一个发布周期仅作展示）。
+ * `referenceStatus`、`relationStatus` 与 `semanticReviewStatus`。
  *
  * 边界：本模块只保证指认的标号真实存在于指定图面、声明的关系真实存在于同一图面，
  * 不判断「该标号或关系是否真的体现了该特征」——那需要人工语义确认。
@@ -113,8 +112,6 @@ export type ClaimFigureCoverageReport = {
   findings: ClaimFigureCoverageFinding[]
   /** 文本摘要。 */
   summary: string
-  /** 旧布尔结论：无任何发现；保留一个发布周期仅作展示，门禁改读三个状态。 */
-  covered: boolean
   /** 标号是否存在于指定图面的结论。 */
   referenceStatus: FigureCheckStatus
   /** 声明关系是否存在于图面的结论；无关系声明时为 `not_applicable`。 */
@@ -395,7 +392,6 @@ export function checkClaimFigureCoverage(
     unboundFeatureCount: bindings.length - boundFeatureCount,
     findings,
     summary: buildSummary(bindings.length, findings, relationBindings.length, relationStatus),
-    covered: findings.length === 0,
     referenceStatus,
     relationStatus,
     semanticReviewStatus,

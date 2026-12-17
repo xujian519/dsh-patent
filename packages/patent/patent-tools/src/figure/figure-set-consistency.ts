@@ -50,8 +50,6 @@ export type FigureSetReport = {
   status: FigureCheckStatus
   /** 文本摘要。 */
   summary: string
-  /** 旧布尔结论：`status === 'passed'`；保留一个发布周期。 */
-  consistent: boolean
 }
 
 /**
@@ -139,7 +137,6 @@ export function checkFigureSetConsistency(
     warnings,
     status,
     summary,
-    consistent: status === 'passed',
   }
 }
 

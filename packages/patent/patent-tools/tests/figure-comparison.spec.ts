@@ -18,7 +18,6 @@ describe('compareFigureAnalysis', () => {
       actual: side('flowchart', [['20', '盖板'], ['10', '壳体']]),
     })
     expect(report.status).toBe('passed')
-    expect(report.consistent).toBe(true)
     expect(report.findings).toEqual([])
     expect(report.expectedCount).toBe(2)
     expect(report.actualCount).toBe(2)
@@ -30,7 +29,7 @@ describe('compareFigureAnalysis', () => {
       expected: side(undefined, [['10', '壳体'], ['2', '底座'], ['', '']]),
       actual: side(undefined, [['2', '底座'], ['30', '转轴']]),
     })
-    expect(report.consistent).toBe(false)
+    expect(report.status).toBe('failed')
     expect(report.findings.map(finding => [finding.check, finding.ref])).toEqual([
       ['missing-mark', '10'],
       ['unexpected-mark', '30'],
@@ -93,7 +92,7 @@ describe('compareFigureAnalysis', () => {
       expected: side(undefined, [['10', ''], ['10', '壳体'], ['10', '另一个壳体']]),
       actual: side(undefined, [['10', '壳体']]),
     })
-    expect(report.consistent).toBe(true)
+    expect(report.status).toBe('passed')
     expect(report.expectedCount).toBe(1)
   })
 
@@ -111,7 +110,6 @@ describe('compareFigureAnalysis', () => {
       actual: side(undefined, []),
     })
     expect(report.status).toBe('not_assessed')
-    expect(report.consistent).toBe(false)
     expect(report.summary).toContain('未评估')
   })
 
@@ -121,7 +119,6 @@ describe('compareFigureAnalysis', () => {
       actual: side(undefined, []),
     })
     expect(report.status).toBe('failed')
-    expect(report.consistent).toBe(false)
     expect(report.findings[0]?.check).toBe('missing-mark')
   })
 

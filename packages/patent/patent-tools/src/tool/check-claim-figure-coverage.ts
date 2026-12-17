@@ -49,7 +49,7 @@ export type CheckClaimFigureCoverageInput = {
   }[]
 }
 
-const DESCRIPTION = '核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）；covered 是旧布尔，保留一个发布周期仅作展示。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。'
+const DESCRIPTION = '核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。'
 
 /**
  * Build the `check_claim_figure_coverage` tool.
@@ -112,7 +112,6 @@ export function createCheckClaimFigureCoverageTool(): ToolDefinition {
             message: { type: 'string', required: true },
           }),
           summary: { type: 'string', required: true },
-          covered: { type: 'boolean', required: true },
           referenceStatus: {
             type: 'string',
             required: true,
@@ -152,7 +151,7 @@ export function createCheckClaimFigureCoverageTool(): ToolDefinition {
           ...reportSection('关系图号不符', sectionOf('relation-figure-mismatch')),
           ...reportSection(
             '结论',
-            !value.covered
+            value.findings.length > 0
               ? []
               : value.referenceStatus === 'passed' && (value.relationStatus === 'passed' || value.relationStatus === 'not_applicable')
                 ? ['- 权项要素图面覆盖检查通过']
@@ -200,7 +199,6 @@ function toOutput(report: ClaimFigureCoverageReport): {
   unboundFeatureCount: number
   findings: ClaimFigureCoverageReport['findings']
   summary: string
-  covered: boolean
   referenceStatus: ClaimFigureCoverageReport['referenceStatus']
   relationStatus: ClaimFigureCoverageReport['relationStatus']
   semanticReviewStatus: ClaimFigureCoverageReport['semanticReviewStatus']
@@ -210,7 +208,6 @@ function toOutput(report: ClaimFigureCoverageReport): {
     unboundFeatureCount: report.unboundFeatureCount,
     findings: report.findings.map(finding => ({ ...finding })),
     summary: report.summary,
-    covered: report.covered,
     referenceStatus: report.referenceStatus,
     relationStatus: report.relationStatus,
     semanticReviewStatus: report.semanticReviewStatus,

@@ -65,7 +65,7 @@ const SIDE_SCHEMA = {
   },
 } as const
 
-const DESCRIPTION = '比对出图期望与识图结果：expected 给出生成附图时声明的图型、标号与关系清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标、多标、名称不符、图型不符与关系差异（missing-relation、unexpected-relation、reversed-relation、relation-kind-mismatch、relation-figure-mismatch）。关系比对按 source+target+kind+direction+figureNumber；识图侧关系类型为 unknown 或缺方向时记未评估，不按无关系处理。纯确定性比对，不调用模型。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有阻断发现为 failed；两侧都没有可比对标号与关系，或关系无法可靠判断时为 not_assessed，不得当作通过；relationStatus 单独给出关系比对结论。consistent 保留一个发布周期，等于 status === "passed"。'
+const DESCRIPTION = '比对出图期望与识图结果：expected 给出生成附图时声明的图型、标号与关系清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标、多标、名称不符、图型不符与关系差异（missing-relation、unexpected-relation、reversed-relation、relation-kind-mismatch、relation-figure-mismatch）。关系比对按 source+target+kind+direction+figureNumber；识图侧关系类型为 unknown 或缺方向时记未评估，不按无关系处理。纯确定性比对，不调用模型。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有阻断发现为 failed；两侧都没有可比对标号与关系，或关系无法可靠判断时为 not_assessed，不得当作通过；relationStatus 单独给出关系比对结论。'
 
 /**
  * Build the `compare_patent_figure_analysis` tool.
@@ -195,7 +195,6 @@ function toOutput(report: FigureComparisonReport): {
   findings: FigureComparisonReport['findings']
   status: FigureComparisonReport['status']
   summary: string
-  consistent: boolean
 } {
   return {
     expectedCount: report.expectedCount,
@@ -206,6 +205,5 @@ function toOutput(report: FigureComparisonReport): {
     findings: report.findings.map(finding => ({ ...finding })),
     status: report.status,
     summary: report.summary,
-    consistent: report.consistent,
   }
 }

@@ -14,7 +14,7 @@ describe('checkClaimFigureCoverage', () => {
       { claimId: 'claim_1', feature: '盖板', refNumbers: ['20'] },
     ], figures)
 
-    expect(report.covered).toBe(true)
+    expect(report.referenceStatus).toBe('passed')
     expect(report.boundFeatureCount).toBe(2)
     expect(report.unboundFeatureCount).toBe(0)
     expect(report.findings).toEqual([])
@@ -26,7 +26,7 @@ describe('checkClaimFigureCoverage', () => {
       { claimId: 'claim_1', feature: '   ', refNumbers: ['10'] },
     ], figures)
 
-    expect(report.covered).toBe(false)
+    expect(report.referenceStatus).toBe('failed')
     expect(report.findings).toEqual([
       expect.objectContaining({ check: 'feature-empty', claimId: 'claim_1', feature: '' }),
     ])
@@ -38,7 +38,7 @@ describe('checkClaimFigureCoverage', () => {
       { claimId: 'claim_2', feature: '弹簧', refNumbers: [] },
     ], figures)
 
-    expect(report.covered).toBe(false)
+    expect(report.referenceStatus).toBe('failed')
     expect(report.findings[0]).toMatchObject({ check: 'feature-unbound', feature: '弹簧' })
     expect(report.summary).toContain('未指定附图标记 1 条')
   })
@@ -56,7 +56,7 @@ describe('checkClaimFigureCoverage', () => {
       { claimId: 'claim_3', feature: '底座', refNumbers: ['99'] },
     ], figures)
 
-    expect(report.covered).toBe(false)
+    expect(report.referenceStatus).toBe('failed')
     expect(report.findings).toEqual([
       expect.objectContaining({ check: 'ref-not-on-figure', ref: '99' }),
     ])
@@ -97,13 +97,13 @@ describe('checkClaimFigureCoverage', () => {
       [{ figureNumber: 1, components: [{ refNumber: 'U1', name: '阀体' }] }],
     )
 
-    expect(report.covered).toBe(true)
+    expect(report.referenceStatus).toBe('passed')
   })
 
   it('绑定为空时报告覆盖通过且特征数为零', () => {
     const report = checkClaimFigureCoverage([], figures)
 
-    expect(report.covered).toBe(true)
+    expect(report.referenceStatus).toBe('not_assessed')
     expect(report.boundFeatureCount).toBe(0)
     expect(report.unboundFeatureCount).toBe(0)
     expect(report.summary).toBe('共 0 条权利要求技术特征。权项要素图面覆盖检查通过。')
@@ -148,7 +148,6 @@ describe('checkClaimFigureCoverage', () => {
     expect(report.referenceStatus).toBe('passed')
     expect(report.relationStatus).toBe('passed')
     expect(report.semanticReviewStatus).toBe('passed')
-    expect(report.covered).toBe(true)
   })
 
   it('fails relation checks when endpoints exist only on different figures', () => {
@@ -185,7 +184,7 @@ describe('checkClaimFigureCoverage', () => {
     )
     expect(report.relationStatus).toBe('not_assessed')
     expect(report.semanticReviewStatus).toBe('not_assessed')
-    expect(report.covered).toBe(true)
+    expect(report.referenceStatus).toBe('passed')
   })
 
   it('limits reference and relation checks to a specified figure', () => {

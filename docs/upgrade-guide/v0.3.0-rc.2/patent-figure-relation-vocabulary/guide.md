@@ -15,17 +15,17 @@ English | [中文](guide.zh.md)
 
 `compare_patent_figure_analysis` accepts optional `relations` and `figureNumber` on each side, returns `expectedRelationCount`, `actualRelationCount` and `relationStatus`, and adds relation findings (`missing-relation`, `unexpected-relation`, `reversed-relation`, `relation-kind-mismatch`, `relation-figure-mismatch`). A relation whose direction is missing or whose kind is `unknown` is `not_assessed`.
 
-`check_claim_figure_coverage` accepts optional `figure_number` and `relation` on a binding and optional `relations` per figure. It adds `referenceStatus`, `relationStatus` and `semanticReviewStatus` to its output and new relation finding codes; `covered` remains for one release and no longer represents the three statuses.
+`check_claim_figure_coverage` accepts optional `figure_number` and `relation` on a binding and optional `relations` per figure. It adds `referenceStatus`, `relationStatus` and `semanticReviewStatus` to its output and new relation finding codes. The legacy `covered` boolean is removed; see [legacy boolean removal](../patent-figure-legacy-booleans-removal/guide.md).
 
 `verify_patent_figure` adds optional `parent_acceptance_ref` to merge a figure record into an existing case-level acceptance file and return a new `figure_acceptance@` reference.
 
-Affected: callers that pin tool schemas or snapshots, read `analyze_patent_figure` connection kinds, or treat `covered: true` as full coverage.
+Affected: callers that pin tool schemas or snapshots, or read `analyze_patent_figure` connection kinds.
 
 ## Migration
 
 1. Replace `mechanical` with `connects` when reading `analyze_patent_figure` connections; treat a missing `direction` as not assessed rather than absent.
 2. Pass `relations` (with `direction` where known) to `compare_patent_figure_analysis` when topology matters, and read `relationStatus` alongside `status`.
-3. For `check_claim_figure_coverage`, read `referenceStatus`, `relationStatus` and `semanticReviewStatus` instead of `covered`; pass per-figure `relations` or the relation status stays `not_assessed`.
+3. For `check_claim_figure_coverage`, read `referenceStatus`, `relationStatus` and `semanticReviewStatus`; pass per-figure `relations` or the relation status stays `not_assessed`.
 4. Pass `parent_acceptance_ref` when aggregating multiple figures into one case acceptance file.
 5. Refresh snapshots that pin the changed tool schemas.
 

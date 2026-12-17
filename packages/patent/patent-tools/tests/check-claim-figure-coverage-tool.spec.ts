@@ -42,7 +42,6 @@ type ToolValue = {
   unboundFeatureCount: number
   findings: { check: string; claimId: string; feature: string; ref?: string; message: string }[]
   summary: string
-  covered: boolean
 }
 
 const figures = [
@@ -53,7 +52,7 @@ const figures = [
 ]
 
 describe('check_claim_figure_coverage tool', () => {
-  it('特征与标号全部对上时返回 covered', async () => {
+  it('特征与标号全部对上时通过并渲染结论', async () => {
     const ctx = await ctxWith(createCheckClaimFigureCoverageTool())
     const result = await execute(ctx, 'check_claim_figure_coverage', {
       bindings: [
@@ -64,7 +63,6 @@ describe('check_claim_figure_coverage tool', () => {
     }, 'coverage-ok')
 
     const value = valueOf(result)
-    expect(value.covered).toBe(true)
     expect(value.boundFeatureCount).toBe(2)
     expect(value.unboundFeatureCount).toBe(0)
     expect(value.findings).toEqual([])
@@ -82,7 +80,6 @@ describe('check_claim_figure_coverage tool', () => {
     }, 'coverage-findings')
 
     const value = valueOf(result)
-    expect(value.covered).toBe(false)
     expect(value.findings.map(finding => finding.check)).toEqual(['feature-unbound', 'ref-not-on-figure'])
     const rendered = text(result)
     expect(rendered).toContain('## 未指定标号')

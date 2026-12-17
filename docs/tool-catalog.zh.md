@@ -3962,7 +3962,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `check_claim_figure_coverage`
 
-核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）；covered 是旧布尔，保留一个发布周期仅作展示。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。
+核对权利要求技术特征在图面的覆盖：bindings 逐条给出「权利要求标识 + 技术特征 + 该特征对应的附图标记」（可选 figure_number 与 relation 声明），figures 给出各图识别到的标号与可选关系。工具分别检查 ① 特征是否有空文本或未指定标号；② 指定标号是否出现在指定图面（未指定图号时检查任一张）；③ 声明关系是否存在于同一图面。输出把三个结论拆分：referenceStatus（标号存在性）、relationStatus（关系存在性）、semanticReviewStatus（人工语义确认，本工具缺省 not_assessed，不从确定性结果推定通过）。它不判断标号或关系是否在语义上体现了该特征——那由人工确认；也不做特征拆分，特征由调用方逐条给出。纯确定性校验，不调用模型。
 
 ```json
 {
@@ -4164,7 +4164,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `check_patent_figure_consistency`
 
-校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。consistent 保留一个发布周期，等于 status === "passed"。
+校验同一案件多张附图的跨图一致性：把 analyze_patent_figure 对每张图的识别结果放进 figures（图号 + 标记号/名称），检查 ① 同一数字标记在不同图中名称是否一致（如 10 在图1 是「壳体」、在图2 变成「底座」即报冲突）；② 图号是否从 1 起连续（缺号逐项列出）；③ 给出 claim_context（权利要求书或说明书正文）时，其中引用的数字标记（括号形「(10)」、直连形「壳体10」）是否都在某张图中识别到。纯确定性校验，不调用模型；电学符号与网表不在范围。输出四态 status：有冲突/缺号/重复图号/正文引用未识别为 failed；未提供 claim_context 或图面无数字标号可比时为 not_assessed，不得当作通过；全部检查完成且无缺陷为 passed。
 
 ```json
 {
@@ -4303,7 +4303,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 ### `compare_patent_figure_analysis`
 
-比对出图期望与识图结果：expected 给出生成附图时声明的图型、标号与关系清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标、多标、名称不符、图型不符与关系差异（missing-relation、unexpected-relation、reversed-relation、relation-kind-mismatch、relation-figure-mismatch）。关系比对按 source+target+kind+direction+figureNumber；识图侧关系类型为 unknown 或缺方向时记未评估，不按无关系处理。纯确定性比对，不调用模型。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有阻断发现为 failed；两侧都没有可比对标号与关系，或关系无法可靠判断时为 not_assessed，不得当作通过；relationStatus 单独给出关系比对结论。consistent 保留一个发布周期，等于 status === "passed"。
+比对出图期望与识图结果：expected 给出生成附图时声明的图型、标号与关系清单，analysis 给出 analyze_patent_figure 的识别结果，本工具逐项报告缺标、多标、名称不符、图型不符与关系差异（missing-relation、unexpected-relation、reversed-relation、relation-kind-mismatch、relation-figure-mismatch）。关系比对按 source+target+kind+direction+figureNumber；识图侧关系类型为 unknown 或缺方向时记未评估，不按无关系处理。纯确定性比对，不调用模型。闭环用法：generate_patent_figure → analyze_patent_figure → 本工具。输出四态 status：无发现为 passed；有阻断发现为 failed；两侧都没有可比对标号与关系，或关系无法可靠判断时为 not_assessed，不得当作通过；relationStatus 单独给出关系比对结论。
 
 ```json
 {

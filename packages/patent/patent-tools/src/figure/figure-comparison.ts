@@ -97,12 +97,10 @@ export type FigureComparisonReport = {
   relationStatus?: FigureCheckStatus | undefined
   /** 逐条发现，按图型、缺标、多标、名称、关系的顺序排列。 */
   findings: FigureComparisonFinding[]
-  /** 四态结论；门禁读本字段，`consistent` 只保留一个发布周期。 */
+  /** 四态结论。 */
   status: FigureCheckStatus
   /** 文本摘要。 */
   summary: string
-  /** 旧布尔结论：`status === 'passed'`；空输入时为 false。 */
-  consistent: boolean
 }
 
 /** 归一后的关系条目。 */
@@ -506,7 +504,6 @@ export function compareFigureAnalysis(input: FigureComparisonInput): FigureCompa
     findings,
     status,
     summary,
-    consistent: status === 'passed',
   }
 }
 

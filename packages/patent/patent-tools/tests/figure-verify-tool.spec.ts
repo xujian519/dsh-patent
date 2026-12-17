@@ -874,6 +874,23 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(file.case.checks.claimReferenceCheck.status).toBe('passed')
       expect(file.case.checks.claimRelationCheck.status).toBe('passed')
       expect(file.case.claimBindings?.some(binding => binding.relation?.kind === 'connects')).toBe(true)
+      const firstRef = (result as { value: { acceptance: { ref: string } } }).value.acceptance.ref
+      const inherited = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-case-checks-inherited'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          acceptance_out: 'figure-acceptance-inherited.json',
+          parent_acceptance_ref: firstRef,
+          artifact_ref: meta.ref,
+          case_id: caseDir,
+        },
+      })
+      expect(inherited.isError).toBe(false)
+      const inheritedFile = parseFigureAcceptanceJson(readFileSync(join(root, 'figure-acceptance-inherited.json'), 'utf8'))
+      expect(inheritedFile.case.checks.claimRelationCheck.status).toBe('passed')
+      expect(inheritedFile.case.claimBindings).toEqual(file.case.claimBindings)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

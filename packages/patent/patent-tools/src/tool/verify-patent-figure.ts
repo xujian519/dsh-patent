@@ -606,12 +606,12 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
     : await readParentAcceptance(store, caseDir, input.parentAcceptanceRef)
   const claims = input.claims
   const claimTextPresent = claims !== undefined && claims.some(text => text.trim() !== '')
-  const inheritedBindings = parent?.case.claimBindings
+  const inheritedBindings = parent?.case.claimBindings ?? []
   let caseExtras: {
     readonly caseChecks?: CaseCheckComputation['checks']
     readonly claimBindings?: CaseCheckComputation['bindings']
   } = {}
-  if (claimTextPresent || (inheritedBindings !== undefined && inheritedBindings.length > 0)) {
+  if (claimTextPresent || inheritedBindings.length > 0) {
     const artifacts = await readCaseArtifactsForChecks({
       store,
       caseDir,
@@ -623,10 +623,8 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
     let computed: CaseCheckComputation
     if (claims !== undefined && claimTextPresent) {
       computed = computeCaseChecks({ claims, figures })
-    } else if (inheritedBindings !== undefined) {
-      computed = computeCaseChecks({ bindings: inheritedBindings, figures })
     } else {
-      computed = computeCaseChecks({ figures })
+      computed = computeCaseChecks({ bindings: inheritedBindings, figures })
     }
     caseExtras = { caseChecks: computed.checks, claimBindings: computed.bindings }
   }

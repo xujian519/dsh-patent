@@ -1,5 +1,5 @@
 ---
-description: "Read-only patent figure workbench Host plugin: confined case reading, immutable version snapshots, SVG media, located issues, and typed Remote methods for the Web workbench."
+description: "Patent figure workbench Host plugin: confined case reading, immutable version snapshots, SVG media, located issues, opt-in restricted annotation revisions, and typed Remote methods for the Web workbench."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Host half of the read-only patent figure workbench. It reads a configured case root, resolves each case inside that root, recomputes four-state figure checks from immutable artifacts without any approval shortcut, and exposes the results through the `patentWorkbench` Typert Remote namespace. It never writes to a case directory, never sends filesystem paths or secrets to the browser, and reports unavailable capabilities with explicit reasons.
+The Host half of the patent figure workbench. It reads a configured case root, resolves each case inside that root, recomputes four-state figure checks from immutable artifacts, and exposes the results through the `patentWorkbench` Typert Remote namespace. When restricted editing is enabled and an approval signer is configured, it also applies bounded annotation patches through the existing bridge and Solver, publishes shadow revisions awaiting approval, and records a new `figure-semantic` receipt. It never sends filesystem paths or secrets to the browser and reports unavailable capabilities with explicit reasons.
 
 ## Table of Contents
 
@@ -29,7 +29,9 @@ Configure `caseRoot` with the directory holding `<caseId>/` case directories. A 
 
 The Remote namespace exposes `listCases`, `readCaseSummary`, `listFigureVersions`, `readFigureSnapshot`, `readFigureVersionSnapshot`, `readFigureMedia`, `readFigureVersionMedia`, and `readSpecificationParagraph`. Each snapshot is bound to one `artifactRef` and `artifactDigest`; the media payload is accepted by the browser only when its artifact ref, artifact digest, and SVG digest match the snapshot. Historical versions are read by their immutable artifact ref after a newer build advances the current pointer.
 
-Security failures use stable `WorkbenchError` codes inside the `workbench/request-failed` Remote failure: path-like case ids return `INVALID_CASE_ID`, path-like figure ids or artifact refs return `PATH_NOT_ALLOWED`, cross-case pointers or artifacts return `CROSS_CASE_REFERENCE`, missing or corrupted artifacts return `ARTIFACT_UNREADABLE`, and SVG digest mismatches return `SVG_HASH_MISMATCH`. Missing artifacts and missing SVG sources are reported explicitly; the reader never substitutes another version or invents a passing check.
+Restricted editing is off by default. Set `restrictedEdit: true` together with `approvalIssuer` and `approvalKey` to expose `applyAnnotationPatch` and `approveRevision`; enabling restricted editing without both signer fields fails at load. A patch request binds the current `artifactRef`, `artifactDigest`, and SVG SHA-256 plus its operations; the Host validates the bindings, applies only move-annotation, relabel, remove-numeral, or set-view-name operations through the shared annotation bridge and Solver, re-renders SVG from PDIR-G, writes new immutable sources and a shadow artifact, and advances the current pointer only after all checks pass. The result reports `awaiting-approval` with the new snapshot while old semantic and delivery approvals stay bound to their old digests. `approveRevision` checks the pending artifact, semantic digest, and delivery eligibility, signs a new `figure-semantic` receipt with the configured deployment key, stores the approved artifact, and publishes it; missing signer configuration returns `APPROVAL_REQUIRED` and narrow-mode revisions are rejected for delivery qualification.
+
+Security failures use stable `WorkbenchError` codes inside the `workbench/request-failed` Remote failure: path-like case ids return `INVALID_CASE_ID`, path-like figure ids or artifact refs return `PATH_NOT_ALLOWED`, cross-case pointers or artifacts return `CROSS_CASE_REFERENCE`, missing or corrupted artifacts return `ARTIFACT_UNREADABLE`, and SVG digest mismatches return `SVG_HASH_MISMATCH`. Command results return `stale`, `conflict`, or `rejected` with the exact code for stale digests, concurrent writers, invalid anchors, invisible anchors, empty names, and disabled editing. Missing artifacts and missing SVG sources are reported explicitly; the reader never substitutes another version or invents a passing check.
 
 -----
 
@@ -41,7 +43,11 @@ Security failures use stable `WorkbenchError` codes inside the `workbench/reques
 
 ### Case reader
 
-`WorkbenchCaseReader` confines every filesystem path inside the configured root, validates pointer filenames against figure identity, reads artifacts through the case artifact store, and verifies artifact, geometry, SVG, and specification digests. It recomputes checks through the shared `buildPdirFigureChecks` implementation. No approval verifier is wired in W1, so semantic evidence support remains `not_assessed` instead of being assumed approved.
+`WorkbenchCaseReader` confines every filesystem path inside the configured root, validates pointer filenames against figure identity, reads artifacts through the case artifact store, and verifies artifact, geometry, SVG, and specification digests. It recomputes checks through the shared `buildPdirFigureChecks` implementation and passes the configured approval verifier so a current semantic confirmation can be checked instead of assumed; without signer configuration, semantic evidence support stays `not_assessed`. `readCurrentRevisionContext` returns the verified current artifact, PDIR-G, and SVG text only to the same-package writer.
+
+### Restricted revisions
+
+`WorkbenchRevisionWriter` serializes patch and approval commands per case figure, rechecks the request bindings against the current pointer, maps bridge and Solver failures onto stable `WorkbenchError` codes, and writes content-addressed geometry and SVG sources before storing the shadow artifact. It runs the render review on the new SVG, rebuilds the artifact without semantic confirmation, and publishes the new pointer with `deliveryEligible: false` for narrow mode. Approval verifies the pending artifact and semantic digest, signs a `figure-semantic` receipt in memory before any write, persists the receipt and approved artifact, and publishes the approved pointer; cancellation before publication leaves the previous version current. Re-submitting the same base gets `stale`, while a retry after a failed write is idempotent because sources and artifacts are content-addressed.
 
 ### Issues and locations
 
@@ -52,6 +58,8 @@ Security failures use stable `WorkbenchError` codes inside the `workbench/reques
 | File | Role |
 |---|---|
 | [`src/case-reader.ts`](src/case-reader.ts) | Confined case, pointer, artifact, media, version, and paragraph reading |
+| [`src/revision-writer.ts`](src/revision-writer.ts) | Restricted patch application, immutable shadow publication, and semantic re-approval |
+| [`src/validation.ts`](src/validation.ts) | Shared case, figure, artifact, digest, and path validation |
 | [`src/figure-issues.ts`](src/figure-issues.ts) | Issue construction, measurement extraction, and issue location |
 | [`src/rpc.ts`](src/rpc.ts) | `PatentWorkbenchService` Remote methods and error mapping |
 | [`src/types.ts`](src/types.ts) | Client-safe payloads and the `workbench/request-failed` failure declaration |
@@ -67,14 +75,14 @@ Typert generates the Host and Client Remote artifacts exposed by `./typert` and 
 
 - [Patent figures subsystem](../../../docs/subsystems/patent-figures.md) — immutable sources, figure checks, and workbench DTO contracts.
 - [Remote assembly](../../api/remotes/README.md) — how the generated `patentWorkbench` contribution reaches clients.
-- [Workbench view](../../client/ui-patent-workbench/README.md) — the browser half that renders these snapshots.
+- [Workbench view](../../client/ui-patent-workbench/README.md) — the browser half that renders these snapshots and edit controls.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as this read-only workbench service reads case artifacts for the browser and registers nothing model-facing.
+None, as this workbench service reads and revises case artifacts for the browser and registers nothing model-facing.
 
 #### KV Cache effect
 
@@ -84,8 +92,9 @@ None; this package neither assembles nor sends a provider request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Read-only scope** — no edit, patch, or approval command is exposed; restricted annotation editing belongs to W2.
-- **No approval verifier** — semantic evidence confirmation stays `not_assessed` because W1 supplies no approval key or issuer.
+- **Edits require opt-in and signer config** — `restrictedEdit`, `approvalIssuer`, and `approvalKey` must be configured explicitly; defaults keep the service read-only.
+- **No delivery approval or CAD editing** — the workbench issues only `figure-semantic` re-approval; it never writes delivery receipts, edits SVG paths directly, or offers CAD geometry editing.
+- **Narrow revisions stay ineligible** — narrow-mode edits create a shadow revision that cannot be approved for delivery qualification.
 - **Required manifest** — directories without `workbench-case.json` are ignored, and the reader does not guess a legacy case layout.
 - **Preview-only capabilities** — B3 reduced-copy review, B4 finished-document review, D4 coverage matrix, electronic delivery, and native XML delivery report unavailable with reasons; the reduced preview is a visual aid.
 

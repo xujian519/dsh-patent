@@ -10,9 +10,21 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { instance } from '@viz-js/viz'
-import { SPEC_PART_HEADINGS, SPEC_PART_ORDER, type ApprovalReceiptVerifier, type ApplicationType, type CaseId } from '@deepseek-ai/dsh-patent-core'
+import {
+  SPEC_PART_HEADINGS,
+  SPEC_PART_ORDER,
+  type ApplicationType,
+  type ApprovalReceipt,
+  type CaseId,
+} from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { buildPdirFigureArtifact, resolveDrawingStyle, specificationSourceRef } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { createApprovalReceiptVerifier, putApprovalReceipt } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import {
+  buildPdirFigureArtifact,
+  preparePdirFigure,
+  resolveDrawingStyle,
+  specificationSourceRef,
+} from '@deepseek-ai/dsh-patent-tools/figure/engine'
 
 /** Fixture file names shipped under patent-tools' workbench-cases directory. */
 export const WORKBENCH_FIXTURE_NAMES = [
@@ -52,17 +64,14 @@ export type WorkbenchCaseFixture = {
 /** Directory holding the three W0 fixtures. */
 export const WORKBENCH_FIXTURE_DIR = fileURLToPath(new URL('./fixtures/workbench-cases', import.meta.url))
 
-/** Stable approval verifier used while building fixture artifacts. */
-export const FIXTURE_APPROVALS: ApprovalReceiptVerifier = {
-  verify: request => Promise.resolve({
-    receiptRef: request.receiptRef,
-    issuer: 'host',
-    decision: 'approved' as const,
-  }),
-}
+/** Fixture deployment issuer shared by artifact builds and workbench approval checks. */
+export const FIXTURE_APPROVAL_ISSUER = 'host'
 
-/** Stable fact approval receipt reference used by fixture builds. */
-export const FIXTURE_RECEIPT_REF = `figure_review@${'b'.repeat(64)}`
+/** Fixture HMAC signing key for stored semantic approval receipts. */
+export const FIXTURE_APPROVAL_KEY = 'fixture-approval-key'
+
+/** Fixture reviewer label recorded in semantic receipts. */
+export const FIXTURE_APPROVAL_REVIEWER = 'fixture'
 
 /** Load one fixture JSON from the shipped W0 fixture directory. */
 export function readWorkbenchFixture(name: WorkbenchFixtureName): WorkbenchCaseFixture {
@@ -101,6 +110,25 @@ export async function buildFixtureFigure(
   const specification = fixtureSpecification(fixture)
   const style = resolveDrawingStyle({ office: 'cnipa', typeId: figure.typeId })
   const viz = figure.typeId === 'software.flow' ? await instance() : undefined
+  const prepared = preparePdirFigure({
+    caseId: fixture.caseId as CaseId,
+    figureNumber: figure.figureNumber,
+    figureInput: inputOverride ?? figure.input,
+    typeId: figure.typeId,
+    ...(fixture.applicationType === 'utility_model' ? { applicationType: fixture.applicationType } : {}),
+    specification: { text: specification, sourceRef: specificationSourceRef(specification) },
+  })
+  const receipt: ApprovalReceipt = {
+    version: 1,
+    caseId: fixture.caseId as CaseId,
+    scope: 'figure-semantic',
+    decision: 'approved',
+    reviewer: FIXTURE_APPROVAL_REVIEWER,
+    reviewedAt: '2026-12-18T00:00:00.000Z',
+    issuer: FIXTURE_APPROVAL_ISSUER,
+    semanticDigest: prepared.semanticDigest,
+  }
+  const envelope = await putApprovalReceipt(caseDir, receipt, FIXTURE_APPROVAL_KEY)
   return buildPdirFigureArtifact({
     caseId: fixture.caseId as CaseId,
     figureNumber: figure.figureNumber,
@@ -115,8 +143,11 @@ export async function buildFixtureFigure(
     fontPt: 5,
     dotEngine: 'dot',
     fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
-    receiptRef: FIXTURE_RECEIPT_REF,
-    approvals: FIXTURE_APPROVALS,
+    receiptRef: envelope.receiptRef,
+    approvals: createApprovalReceiptVerifier({
+      trustedIssuers: [FIXTURE_APPROVAL_ISSUER],
+      signatureKey: FIXTURE_APPROVAL_KEY,
+    }),
     ...(viz === undefined
       ? {}
       : { renderLayout: (dot: string, engine: string) => Promise.resolve(viz.renderString(dot, { format: 'json', engine })) }),

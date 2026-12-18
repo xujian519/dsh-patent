@@ -926,9 +926,7 @@ export type {
   WorkbenchDtoVersion,
 } from './workbench/version.ts'
 export type {
-  /** @public published workbench annotation patch contract; expires 2027-06-30 */
   AnnotationPatchRequest,
-  /** @public published workbench annotation patch result contract; expires 2027-06-30 */
   AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
@@ -938,9 +936,7 @@ export type {
   /** @public published workbench capability vocabulary; expires 2027-06-30 */
   WorkbenchCapabilityName,
   WorkbenchCurrentVersion,
-  /** @public published workbench structured error; expires 2027-06-30 */
   WorkbenchError,
-  /** @public published workbench error code vocabulary; expires 2027-06-30 */
   WorkbenchErrorCode,
   WorkbenchFigureChecks,
   /** @public published workbench media summary; expires 2027-06-30 */

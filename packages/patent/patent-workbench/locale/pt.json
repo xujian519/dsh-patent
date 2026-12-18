@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Bancada de figuras de patentes",
-    "description": "Instantâneos somente leitura de casos de figuras de patentes, mídia de versões imutáveis e localização de problemas por uma API Remote tipada."
+    "description": "Bancada de figuras de patentes: instantâneos de casos, pré-visualizações imutáveis, verificações localizadas e revisão restrita opcional de anotações com reaprovação semântica."
   }
 }

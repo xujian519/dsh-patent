@@ -1,9 +1,9 @@
 /**
- * Client-safe vocabulary of the read-only patent figure workbench Remote API.
+ * Client-safe vocabulary of the patent figure workbench Remote API.
  *
- * The versioned case and figure snapshots come from patent-core's frozen
- * workbench DTO; this module adds the media, version, and specification
- * payloads that the browser renders without receiving filesystem paths.
+ * The versioned case, figure, patch, and approval payloads come from patent-core's
+ * frozen workbench DTO; this module adds media, version, specification, and
+ * revision-approval payloads that the browser renders without filesystem paths.
  * @module @deepseek-ai/dsh-patent-workbench/types
  */
 
@@ -14,10 +14,21 @@ import type {
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
 
 export type {
+  Annotation,
+  AnnotationGroupId,
+  AnnotationId,
+  AnnotationPatch,
+  AnnotationPatchOp,
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
   CaseSummary,
+  ComponentId,
   FigureCaseSnapshot,
   FigureIssue,
   FigureIssueLocation,
+  PdirGeometry,
+  PdirSemantic,
+  ViewId,
   WorkbenchCapability,
   WorkbenchCapabilityName,
   WorkbenchCurrentVersion,
@@ -60,9 +71,22 @@ export type WorkbenchSpecificationParagraph = {
   readonly text?: string
 }
 
+/** Restricted revision approval request bound to one pending immutable artifact. */
+export type RevisionApprovalRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly requestId: string
+  readonly caseId: CaseId
+  readonly figureId: FigureId
+  readonly artifactRef: string
+  readonly artifactDigest: string
+  readonly semanticDigest: string
+  /** Reviewer display name recorded in the issued receipt; defaults to `workbench`. */
+  readonly reviewer?: string
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
-    /** Read-only workbench request failed with a stable {@link WorkbenchError}. */
+    /** Workbench request failed with a stable {@link WorkbenchError}. */
     'workbench/request-failed': { readonly workbenchError: WorkbenchError }
   }
 }

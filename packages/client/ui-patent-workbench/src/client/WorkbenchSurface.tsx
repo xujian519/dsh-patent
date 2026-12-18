@@ -1,10 +1,15 @@
 /** Presentational three-column/narrow-panel surface for the workbench view. */
 import type { ReactNode } from 'react'
-import type { CaseSummary, FigureCaseSnapshot, FigureIssue } from '@deepseek-ai/dsh-patent-workbench/types'
+import type {
+  AnnotationPatchOp,
+  CaseSummary,
+  FigureCaseSnapshot,
+  FigureIssue,
+} from '@deepseek-ai/dsh-patent-workbench/types'
 import { CaseList } from './CaseList.tsx'
 import { FigureViewer, type FigureMode } from './FigureViewer.tsx'
 import { IssuePanel } from './IssuePanel.tsx'
-import type { WorkbenchTranslate } from './workbench-model.ts'
+import type { RevisionFeedback, WorkbenchTranslate } from './workbench-model.ts'
 import css from './WorkbenchView.module.css'
 
 /** Narrow-screen panel selection. */
@@ -37,6 +42,12 @@ export type WorkbenchSurfaceProps = {
   readonly versions: readonly import('@deepseek-ai/dsh-patent-workbench/types').WorkbenchFigureVersion[]
   readonly selectedArtifactRef?: string | undefined
   readonly onSelectVersion: (artifactRef: string | undefined) => void
+  readonly comparedArtifactRef?: string | undefined
+  readonly onSelectCompareVersion: (artifactRef: string | undefined) => void
+  readonly comparedSnapshot?: FigureCaseSnapshot | undefined
+  readonly comparedMedia?: import('@deepseek-ai/dsh-patent-workbench/types').WorkbenchFigureMediaPayload | undefined
+  readonly comparedLoading: boolean
+  readonly comparedError?: import('./workbench-model.ts').WorkbenchClientError | undefined
   readonly mode: FigureMode
   readonly onChangeMode: (mode: FigureMode) => void
   readonly zoom: number
@@ -51,6 +62,12 @@ export type WorkbenchSurfaceProps = {
   readonly onSelectIssue: (index: number) => void
   readonly specParagraph?: import('@deepseek-ai/dsh-patent-workbench/types').WorkbenchSpecificationParagraph | undefined
   readonly specParagraphLoading: boolean
+  readonly editAvailable: boolean
+  readonly editBusy: boolean
+  readonly editError?: import('./workbench-model.ts').WorkbenchClientError | undefined
+  readonly editFeedback?: RevisionFeedback | undefined
+  readonly onApplyEdit: (ops: readonly AnnotationPatchOp[]) => void
+  readonly onApproveRevision: () => void
   readonly t: WorkbenchTranslate
 }
 
@@ -122,6 +139,12 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
             versions={props.versions}
             selectedArtifactRef={props.selectedArtifactRef}
             onSelectVersion={props.onSelectVersion}
+            comparedArtifactRef={props.comparedArtifactRef}
+            onSelectCompareVersion={props.onSelectCompareVersion}
+            comparedSnapshot={props.comparedSnapshot}
+            comparedMedia={props.comparedMedia}
+            comparedLoading={props.comparedLoading}
+            comparedError={props.comparedError}
             mode={props.mode}
             onChangeMode={props.onChangeMode}
             zoom={props.zoom}
@@ -146,6 +169,13 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
             onSelectIssue={props.onSelectIssue}
             specParagraph={props.specParagraph}
             specParagraphLoading={props.specParagraphLoading}
+            selectedComponentId={props.selectedComponentId}
+            editAvailable={props.editAvailable}
+            editBusy={props.editBusy}
+            editError={props.editError}
+            editFeedback={props.editFeedback}
+            onApplyEdit={props.onApplyEdit}
+            onApproveRevision={props.onApproveRevision}
             onRetry={props.onRetryFigure}
             t={t}
           />

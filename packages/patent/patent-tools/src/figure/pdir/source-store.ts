@@ -35,6 +35,8 @@ export type FigureSourceCurrentPointer = {
   readonly panelSuffix?: string
   readonly artifactRef: string
   readonly artifactDigest: string
+  /** Whether this revision may later receive a delivery receipt; narrow-mode edits set false. */
+  readonly deliveryEligible?: boolean
   readonly sources: {
     readonly input: FigureSourcePointerRef
     readonly geometry: FigureSourcePointerRef
@@ -204,6 +206,9 @@ function parseCurrentPointer(value: unknown, path: string): FigureSourceCurrentP
     || Array.isArray(sources)
   ) {
     throw new PatentToolError('tool_execution_failed', `当前版本指针形状不合法：${path}`, { tool: SOURCE_TOOL })
+  }
+  if (record['deliveryEligible'] !== undefined && typeof record['deliveryEligible'] !== 'boolean') {
+    throw new PatentToolError('tool_execution_failed', `当前版本指针 deliveryEligible 必须是布尔值：${path}`, { tool: SOURCE_TOOL })
   }
   const sourceRecord = sources as Record<string, unknown>
   for (const key of ['input', 'geometry', 'svg'] as const) {

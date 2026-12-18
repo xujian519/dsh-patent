@@ -1,5 +1,5 @@
 ---
-description: "Read-only patent figure workbench conversation view: case list, PDIR-S parts and relations tree, immutable original/abstract/reduced previews with shared SVG bytes, four-state checks, located issues with specification text, responsive panels, and localized copy."
+description: "Patent figure workbench conversation view: case list, PDIR-S parts and relations tree, shared immutable original/abstract/reduced previews, four-state checks, located issues with specification text, restricted annotation editing with re-approval, side-by-side old-version readback, responsive panels, and localized copy."
 kind: "package-reference"
 ---
 
@@ -9,12 +9,13 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The browser half of the read-only patent figure workbench. It registers a `patent-workbench` entry on the `conversation.view` slot and renders three columns: case/figure navigation with the PDIR-S component tree, the selected immutable figure version with original, abstract, and reduced previews, and checks with located issues, specification text, and capability limits. Every read goes through the generated `remote.patentWorkbench` namespace; the view calls no write command.
+The browser half of the patent figure workbench. It registers a `patent-workbench` entry on the `conversation.view` slot and renders three columns: case/figure navigation with the PDIR-S component tree, the selected immutable figure version with original, abstract, and reduced previews, and checks with located issues, specification text, capability limits, and opt-in restricted editing. Every read and write goes through the generated `remote.patentWorkbench` namespace; editing appears only when the Host reports the `restricted-edit` capability.
 
 ## Table of Contents
 
 - [Use this package](#use-this-package)
 - [Bidirectional location](#bidirectional-location)
+- [Restricted editing and re-approval](#restricted-editing-and-re-approval)
 - [Responsive layout and localization](#responsive-layout-and-localization)
 - [Composition](#composition)
 - [Model Experience](#model-experience)
@@ -39,10 +40,17 @@ Selecting an issue highlights its millimetre region over the SVG, selects its PD
 
 -----
 
+<a id="restricted-editing-and-re-approval"></a>
+## Restricted editing and re-approval
+
+When the `restricted-edit` capability is available, the right column adds controls to move a numeral or adjust its leader anchor, move by millimetre position, rename a part or view, and remove a numeral group. Each action sends one versioned patch bound to the selected snapshot's artifact ref, artifact digest, and SVG digest. A successful patch refreshes the current version, displays the awaiting-approval badge and digest, and automatically opens the previous version in the side-by-side comparison select. While a revision awaits approval, the panel shows the pending banner and a re-approve action; approval calls `approveRevision` with the pending artifact identity and semantic digest. Stale or conflicting results show localized errors and refresh the current snapshot without masking the failure. Narrow viewports keep the edit panel reachable inside the issues tab.
+
+-----
+
 <a id="responsive-layout-and-localization"></a>
 ## Responsive layout and localization
 
-At 768px and wider the three columns render side by side. Narrower viewports render one panel at a time with a tab strip, keeping the figure preview and issue details reachable without overlap. The view offers 50%–200% zoom inside the figure canvas while keeping the page free of horizontal scroll, wraps long Chinese names, and routes all copy through the `patentWorkbench` namespace in all eight shipped locales. Loading, empty, and error states are localized; network, API, timeout, missing-case, missing-figure, corrupt-artifact, and version-mismatch failures never render as passing checks.
+At 768px and wider the three columns render side by side. Narrower viewports render one panel at a time with a tab strip, keeping the figure preview, issue details, and edit controls reachable without overlap. The view offers 50%–200% zoom inside the figure canvas while keeping the page free of horizontal scroll, wraps long Chinese names, and routes all copy through the `patentWorkbench` namespace in all eight shipped locales. Loading, empty, and error states are localized; network, API, timeout, missing-case, missing-figure, corrupt-artifact, and version-mismatch failures never render as passing checks.
 
 -----
 
@@ -66,10 +74,11 @@ None; the view never assembles or sends a provider request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Read-only** — the tab offers no annotation edit, SVG editing, or write command; restricted editing belongs to W2.
+- **Constrained editing only** — the tab supports restricted annotation patches and semantic re-approval; CAD geometry editing, free SVG editing, delivery approval, and native XML output are out of scope.
+- **Narrow revisions cannot be approved for delivery** — narrow-mode edits remain shadow revisions with localized rejection feedback.
 - **Preview-only reductions** — the reduced preview is a visual aid; B3 reduced-copy review, B4 finished-document review, and D4 coverage matrix remain unavailable and are displayed as such.
-- **Evidence grading** — without Host approval verification, semantic evidence support displays as `not_assessed`.
-- **Historical reads** — historical versions are selectable by immutable artifact ref; there is no side-by-side diff view yet.
+- **Evidence grading** — without Host approval verification configuration, semantic evidence support displays as `not_assessed`.
+- **Comparison scope** — the side-by-side comparison reads historical immutable versions visually; it does not produce a field-level diff.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -126,12 +126,15 @@
     - id: plugin-inventory
       name: '@deepseek-ai/dsh-host-plugin-inventory'
 
-    # Read-only patent figure workbench: immutable case snapshots, version
-    # media, and located checks over Typert Remote. No write commands.
+    # Patent figure workbench: immutable case snapshots, version media, located
+    # checks, and opt-in restricted annotation revisions over Typert Remote.
     - id: patent-workbench
       name: '@deepseek-ai/dsh-patent-workbench'
       config:
         caseRoot: !!js "process.env.DSH_PATENT_WORKBENCH_CASE_ROOT ?? ''"
+        restrictedEdit: !!js "process.env.DSH_PATENT_WORKBENCH_RESTRICTED_EDIT === 'true'"
+        approvalIssuer: !!js "process.env.DSH_PATENT_WORKBENCH_APPROVAL_ISSUER ?? ''"
+        approvalKey: !!js "process.env.DSH_PATENT_WORKBENCH_APPROVAL_KEY ?? ''"
 
     # Session commands, cold reads, and live control over Typert Remote.
     - id: session-controller

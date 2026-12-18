@@ -2,12 +2,14 @@
 import type { ReactNode } from 'react'
 import type { PatentWorkbenchKey } from './locales.ts'
 import type {
+  AnnotationPatchOp,
   CaseSummary,
   FigureCaseSnapshot,
   FigureIssue,
   WorkbenchFigureChecks,
   WorkbenchSpecificationParagraph,
 } from '@deepseek-ai/dsh-patent-workbench/types'
+import { EditPanel } from './EditPanel.tsx'
 import {
   CHECK_ROWS,
   capabilityLabelKey,
@@ -15,6 +17,7 @@ import {
   componentDisplayLabel,
   errorCopyKey,
   statusLabelKey,
+  type RevisionFeedback,
   type WorkbenchClientError,
   type WorkbenchTranslate,
 } from './workbench-model.ts'
@@ -31,6 +34,13 @@ export type IssuePanelProps = {
   readonly onSelectIssue: (index: number) => void
   readonly specParagraph?: WorkbenchSpecificationParagraph | undefined
   readonly specParagraphLoading: boolean
+  readonly selectedComponentId?: string | undefined
+  readonly editAvailable: boolean
+  readonly editBusy: boolean
+  readonly editError?: WorkbenchClientError | undefined
+  readonly editFeedback?: RevisionFeedback | undefined
+  readonly onApplyEdit: (ops: readonly AnnotationPatchOp[]) => void
+  readonly onApproveRevision: () => void
   readonly onRetry: () => void
   readonly t: WorkbenchTranslate
 }
@@ -233,6 +243,13 @@ export function IssuePanel({
   onSelectIssue,
   specParagraph,
   specParagraphLoading,
+  selectedComponentId,
+  editAvailable,
+  editBusy,
+  editError,
+  editFeedback,
+  onApplyEdit,
+  onApproveRevision,
   onRetry,
   t,
 }: IssuePanelProps): ReactNode {
@@ -258,6 +275,19 @@ export function IssuePanel({
           onSelectIssue={onSelectIssue}
           specParagraph={specParagraph}
           specParagraphLoading={specParagraphLoading}
+          t={t}
+        />
+      )}
+      {snapshot !== undefined && snapshotError === undefined && (
+        <EditPanel
+          snapshot={snapshot}
+          available={editAvailable}
+          selectedComponentId={selectedComponentId}
+          busy={editBusy}
+          error={editError}
+          feedback={editFeedback}
+          onApply={onApplyEdit}
+          onApprove={onApproveRevision}
           t={t}
         />
       )}

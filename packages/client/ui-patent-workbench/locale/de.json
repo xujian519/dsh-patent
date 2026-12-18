@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Patent-Zeichnungsarbeitsplatz",
-    "description": "Schreibgeschützte Ansicht von Patentzeichnungen, PDIR-Struktur, unveränderlichen Vorschauen, Prüfungen und Problempositionen."
+    "description": "Patent-Zeichnungsarbeitsplatz: Akten-Snapshots, unveränderliche Vorschauen, lokalisierte Prüfungen und optionale eingeschränkte Anmerkungsüberarbeitung mit semantischer Neu-Freigabe."
   }
 }

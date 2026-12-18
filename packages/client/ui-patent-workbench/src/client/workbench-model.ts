@@ -4,9 +4,17 @@
  */
 
 import type {
+  AnnotationGroupId,
+  AnnotationId,
+  AnnotationPatchOp,
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
   CaseSummary,
+  ComponentId,
   FigureCaseSnapshot,
   FigureIssue,
+  RevisionApprovalRequest,
+  ViewId,
   WorkbenchCapabilityName,
   WorkbenchErrorCode,
   WorkbenchFigureChecks,
@@ -48,6 +56,8 @@ export type WorkbenchApi = {
   readonly readFigureMedia: ArgsCall<[caseId: string, figureId: string], WorkbenchFigureMediaPayload>
   readonly readFigureVersionMedia: ArgsCall<[caseId: string, figureId: string, artifactRef: string], WorkbenchFigureMediaPayload>
   readonly readSpecificationParagraph: ArgsCall<[caseId: string, paragraphRef: string], WorkbenchSpecificationParagraph>
+  readonly applyAnnotationPatch: ArgsCall<[request: AnnotationPatchRequest], AnnotationPatchResult>
+  readonly approveRevision: ArgsCall<[request: RevisionApprovalRequest], AnnotationPatchResult>
 }
 
 /** Component type reachable through the workbench DTO without a Host import. */
@@ -58,6 +68,250 @@ export type WorkbenchRelation = FigureCaseSnapshot['pdir']['semantic']['document
 
 /** Geometry type reachable through the workbench DTO. */
 export type WorkbenchGeometry = NonNullable<FigureCaseSnapshot['pdir']['geometry']>
+
+/** Figure node shape reachable through the workbench DTO. */
+export type WorkbenchFigure = FigureCaseSnapshot['pdir']['semantic']['figures'][number]
+
+/** View shape reachable through the workbench DTO. */
+export type WorkbenchFigureView = WorkbenchFigure['views'][number]
+
+/** One numeral annotation selectable for restricted editing. */
+export type EditableAnnotation = {
+  readonly id: AnnotationId
+  readonly groupId: AnnotationGroupId
+  readonly text: string
+  readonly label: string
+  readonly viewId: ViewId
+  readonly componentId: ComponentId
+}
+
+/** One visible anchor target for a selected annotation. */
+export type EditableAnchor = {
+  readonly id: string
+  readonly label: string
+  readonly xMm: number
+  readonly yMm: number
+}
+
+/** Feedback shown after one revision command returns. */
+export type RevisionFeedback = {
+  readonly status: AnnotationPatchResult['status']
+  readonly artifactDigest?: string
+}
+
+/**
+ * Resolve the localized edit error text key from one client error.
+ * @param error - Client error returned by an apply or approval call.
+ * @returns Locale key for edit feedback.
+ */
+export function revisionErrorKey(error: WorkbenchClientError): PatentWorkbenchKey {
+  switch (error.code) {
+    case 'STALE_VERSION':
+      return 'edit.error.stale'
+    case 'CONFLICT':
+      return 'edit.error.conflict'
+    case 'INVALID_ANCHOR':
+      return 'edit.error.invalidAnchor'
+    case 'ANCHOR_NOT_VISIBLE':
+      return 'edit.error.anchorNotVisible'
+    case 'EMPTY_NAME':
+      return 'edit.error.emptyName'
+    case 'OPERATION_NOT_ALLOWED':
+      return 'edit.error.operationNotAllowed'
+    case 'APPROVAL_REQUIRED':
+      return 'edit.error.approvalRequired'
+    case 'TIMEOUT':
+      return 'error.timeout'
+    case 'NETWORK':
+      return 'error.network'
+    default:
+      return 'error.invalidRequest'
+  }
+}
+
+/**
+ * Normalize a failed patch/approval result into a client error.
+ * @param result - Structured command result with a non-success status.
+ * @returns Client error suitable for localized edit feedback.
+ */
+export function revisionResultError(result: AnnotationPatchResult): WorkbenchClientError {
+  if (result.error !== undefined) return { code: result.error.code, message: result.error.message }
+  if (result.status === 'stale') return { code: 'STALE_VERSION', message: '' }
+  if (result.status === 'conflict') return { code: 'CONFLICT', message: '' }
+  return { code: 'INVALID_INPUT', message: '' }
+}
+
+/** Monotonic request id sequence for patch and approval commands. */
+let revisionRequestSequence = 0
+
+/**
+ * Build one client request id accepted by the Host validation.
+ * @param prefix - Short command prefix.
+ * @returns Unique request id.
+ */
+export function nextRevisionRequestId(prefix: string): string {
+  revisionRequestSequence += 1
+  return `${prefix}-${Date.now().toString(36)}-${String(revisionRequestSequence)}`
+}
+
+/**
+ * Build a patch request bound to the selected snapshot's immutable identity.
+ * @param snapshot - Current snapshot shown in the view.
+ * @param ops - Restricted patch operations to apply.
+ * @param requestId - Unique command request id.
+ * @param mode - Optional patch mode; defaults to full.
+ * @returns Versioned patch request.
+ */
+export function buildAnnotationPatchRequest(
+  snapshot: FigureCaseSnapshot,
+  ops: readonly AnnotationPatchOp[],
+  requestId: string,
+  mode?: 'full' | 'narrow',
+): AnnotationPatchRequest {
+  return {
+    version: 1,
+    requestId,
+    caseId: snapshot.caseId,
+    figureId: snapshot.figureId,
+    artifactRef: snapshot.artifactRef,
+    artifactDigest: snapshot.artifactDigest,
+    svgSha256: snapshot.svgSha256,
+    patch: {
+      version: 1,
+      artifactRef: snapshot.artifactRef,
+      artifactDigest: snapshot.artifactDigest,
+      ops: [...ops],
+      unresolved: [],
+    },
+    ...(mode === undefined ? {} : { mode }),
+  }
+}
+
+/**
+ * Build an approval request bound to the pending snapshot's immutable identity.
+ * @param snapshot - Pending shadow snapshot shown in the view.
+ * @param requestId - Unique command request id.
+ * @returns Versioned approval request.
+ */
+export function buildRevisionApprovalRequest(
+  snapshot: FigureCaseSnapshot,
+  requestId: string,
+): RevisionApprovalRequest {
+  return {
+    version: 1,
+    requestId,
+    caseId: snapshot.caseId,
+    figureId: snapshot.figureId,
+    artifactRef: snapshot.artifactRef,
+    artifactDigest: snapshot.artifactDigest,
+    semanticDigest: snapshot.pdir.semanticDigest,
+  }
+}
+
+/**
+ * Whether the snapshot lacks a current semantic approval confirmation.
+ * @param snapshot - Figure snapshot.
+ * @returns True for a shadow or otherwise pending revision.
+ */
+export function isSnapshotAwaitingApproval(snapshot: FigureCaseSnapshot): boolean {
+  return snapshot.pdir.semantic.document.semanticConfirmation === undefined
+}
+
+/**
+ * List numeral annotations targeting components in the figure.
+ * @param snapshot - Figure snapshot.
+ * @returns Selectable annotations with localized component labels.
+ */
+export function editableAnnotations(snapshot: FigureCaseSnapshot): readonly EditableAnnotation[] {
+  const figure = snapshot.pdir.semantic.figures.find(candidate => candidate.id === snapshot.figureId)
+  if (figure === undefined) return []
+  const result: EditableAnnotation[] = []
+  for (const annotation of figure.annotations) {
+    if (annotation.kind !== 'numeral' || annotation.target.kind !== 'component') continue
+    const target = annotation.target
+    const targetComponent = snapshot.pdir.semantic.document.components.find(candidate => candidate.id === target.componentId)
+    const componentLabel = componentDisplayLabel(targetComponent)
+    const numeral = annotation.text ?? ''
+    const label = componentLabel === '?' ? numeral : componentLabel
+    result.push({
+      id: annotation.id,
+      groupId: annotation.groupId,
+      text: numeral,
+      label,
+      viewId: target.viewId,
+      componentId: target.componentId,
+    })
+  }
+  return result
+}
+
+/**
+ * List visible anchors valid for one selected annotation.
+ * @param snapshot - Figure snapshot with PDIR-G.
+ * @param annotationId - Selected numeral annotation id.
+ * @returns Visible anchors matching the annotation's view and component.
+ */
+export function editableAnchors(snapshot: FigureCaseSnapshot, annotationId: string): readonly EditableAnchor[] {
+  const geometry = snapshot.pdir.geometry
+  if (geometry === undefined) return []
+  const figure = snapshot.pdir.semantic.figures.find(candidate => candidate.id === snapshot.figureId)
+  const annotation = figure?.annotations.find(candidate => String(candidate.id) === annotationId)
+  if (annotation === undefined || annotation.target.kind !== 'component') return []
+  const target = annotation.target
+  return geometry.anchors
+    .filter(anchor => anchor.visibility === 'visible'
+      && String(anchor.viewId) === String(target.viewId)
+      && String(anchor.componentId) === String(target.componentId))
+    .map(anchor => ({
+      id: String(anchor.id),
+      label: `${anchor.point.xMm.toFixed(1)} / ${anchor.point.yMm.toFixed(1)} mm`,
+      xMm: anchor.point.xMm,
+      yMm: anchor.point.yMm,
+    }))
+}
+
+/**
+ * List components included in the selected figure.
+ * @param snapshot - Figure snapshot.
+ * @returns Figure-scoped components in document order.
+ */
+export function editableComponents(snapshot: FigureCaseSnapshot): readonly WorkbenchComponent[] {
+  const figure = snapshot.pdir.semantic.figures.find(candidate => candidate.id === snapshot.figureId)
+  if (figure === undefined) return []
+  const included = new Set(figure.components)
+  return snapshot.pdir.semantic.document.components.filter(component => included.has(component.id))
+}
+
+/**
+ * List views included in the selected figure.
+ * @param snapshot - Figure snapshot.
+ * @returns Figure views in declaration order.
+ */
+export function editableViews(snapshot: FigureCaseSnapshot): readonly WorkbenchFigureView[] {
+  const figure = snapshot.pdir.semantic.figures.find(candidate => candidate.id === snapshot.figureId)
+  return figure?.views ?? []
+}
+
+/**
+ * Find the current numeral text origin for one annotation.
+ * @param snapshot - Figure snapshot with PDIR-G.
+ * @param annotationId - Selected numeral annotation id.
+ * @returns Millimetre origin when a numeral text element exists.
+ */
+export function annotationPosition(
+  snapshot: FigureCaseSnapshot,
+  annotationId: string,
+): { readonly xMm: number; readonly yMm: number } | undefined {
+  const element = snapshot.pdir.geometry?.elements.find(candidate =>
+    candidate.owner.kind === 'annotation'
+    && String(candidate.owner.id) === annotationId
+    && candidate.shape.kind === 'text')
+  if (element?.shape.kind !== 'text') return undefined
+  return {
+    xMm: Math.round(element.shape.origin.xMm * 10) / 10,
+    yMm: Math.round(element.shape.origin.yMm * 10) / 10,
+  }
+}
 
 /** One component tree node in the figure-scoped PDIR-S tree. */
 export type PdirTreeNode = {

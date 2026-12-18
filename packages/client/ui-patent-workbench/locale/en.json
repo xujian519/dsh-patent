@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Patent figure workbench",
-    "description": "Read-only view of patent case figures, PDIR structure, immutable previews, checks, and issue locations."
+    "description": "Patent figure workbench: case snapshots, immutable previews, located checks, and opt-in restricted annotation revisions with semantic re-approval."
   }
 }

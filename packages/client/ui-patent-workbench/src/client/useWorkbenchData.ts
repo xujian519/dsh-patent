@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-client-ui-patent-workbench/client/useWorkbenchData
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   CaseSummary,
   FigureCaseSnapshot,
@@ -75,24 +75,28 @@ export type CaseSummaryState = {
  * Load the selected case summary.
  * @param api - Injected read-only workbench API.
  * @param caseId - Selected case id.
+ * @param refreshKey - Incrementing counter that reloads the current summary while keeping the case selection.
  * @returns Case summary state and retry action.
  */
-export function useCaseSummary(api: WorkbenchApi, caseId: string | undefined): CaseSummaryState {
+export function useCaseSummary(api: WorkbenchApi, caseId: string | undefined, refreshKey = 0): CaseSummaryState {
   const [summary, setSummary] = useState<CaseSummary>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<WorkbenchClientError>()
   const [tick, setTick] = useState(0)
+  const loadedCaseId = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (caseId === undefined) {
+      loadedCaseId.current = undefined
       setSummary(undefined)
       setLoading(false)
       setError(undefined)
       return
     }
     const controller = new AbortController()
+    const sameCase = loadedCaseId.current === caseId
     setLoading(true)
     setError(undefined)
-    setSummary(undefined)
+    if (!sameCase) setSummary(undefined)
     void api.readCaseSummary(caseId, controller.signal).then((result) => {
       if (isAborted(controller.signal)) return
       setLoading(false)
@@ -100,12 +104,13 @@ export function useCaseSummary(api: WorkbenchApi, caseId: string | undefined): C
         setError(result.error)
         return
       }
+      loadedCaseId.current = caseId
       setSummary(result.value)
     })
     return () => {
       controller.abort()
     }
-  }, [api, caseId, tick])
+  }, [api, caseId, tick, refreshKey])
   const retry = useCallback(() => { setTick(value => value + 1) }, [])
   return { summary, loading, error, retry }
 }
@@ -127,9 +132,25 @@ export type FigureSelectionState = {
 export function useFigureSelection(summary: CaseSummary | undefined): FigureSelectionState {
   const [selectedFigureId, setSelectedFigureId] = useState<string>()
   const [selectedArtifactRef, setSelectedArtifactRef] = useState<string>()
+  const lastCaseId = useRef<string | undefined>(undefined)
   useEffect(() => {
-    const first = summary?.currentVersions[0]
-    setSelectedFigureId(first === undefined ? undefined : String(first.figureId))
+    if (summary === undefined) {
+      lastCaseId.current = undefined
+      setSelectedFigureId(undefined)
+      setSelectedArtifactRef(undefined)
+      return
+    }
+    const caseId = String(summary.caseId)
+    const caseChanged = lastCaseId.current !== caseId
+    lastCaseId.current = caseId
+    setSelectedFigureId((previous) => {
+      if (!caseChanged && previous !== undefined
+        && summary.currentVersions.some(version => String(version.figureId) === previous)) {
+        return previous
+      }
+      const first = summary.currentVersions[0]
+      return first === undefined ? undefined : String(first.figureId)
+    })
     setSelectedArtifactRef(undefined)
   }, [summary])
   const selectFigure = useCallback((figureId: string) => {
@@ -151,12 +172,14 @@ export function useFigureSelection(summary: CaseSummary | undefined): FigureSele
  * @param api - Injected read-only workbench API.
  * @param caseId - Selected case id.
  * @param figureId - Selected figure id.
+ * @param refreshKey - Incrementing counter that reloads versions after a revision.
  * @returns Available versions, current first.
  */
 export function useFigureVersions(
   api: WorkbenchApi,
   caseId: string | undefined,
   figureId: string | undefined,
+  refreshKey = 0,
 ): readonly WorkbenchFigureVersion[] {
   const [versions, setVersions] = useState<readonly WorkbenchFigureVersion[]>([])
   useEffect(() => {
@@ -172,7 +195,7 @@ export function useFigureVersions(
     return () => {
       controller.abort()
     }
-  }, [api, caseId, figureId])
+  }, [api, caseId, figureId, refreshKey])
   return versions
 }
 
@@ -193,6 +216,8 @@ export type FigureSnapshotState = {
  * @param caseId - Selected case id.
  * @param figureId - Selected figure id.
  * @param artifactRef - Optional historical artifact ref.
+ * @param refreshKey - Incrementing counter that reloads the current snapshot and media.
+ * @param requireVersionRef - When true, skip loading unless an explicit artifact ref is given.
  * @returns Snapshot/media state and retry action.
  */
 export function useFigureSnapshot(
@@ -200,6 +225,8 @@ export function useFigureSnapshot(
   caseId: string | undefined,
   figureId: string | undefined,
   artifactRef: string | undefined,
+  refreshKey = 0,
+  requireVersionRef = false,
 ): FigureSnapshotState {
   const [snapshot, setSnapshot] = useState<FigureCaseSnapshot>()
   const [snapshotLoading, setSnapshotLoading] = useState(false)
@@ -209,7 +236,7 @@ export function useFigureSnapshot(
   const [mediaError, setMediaError] = useState<WorkbenchClientError>()
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    if (caseId === undefined || figureId === undefined) {
+    if (caseId === undefined || figureId === undefined || (requireVersionRef && artifactRef === undefined)) {
       setSnapshot(undefined)
       setMedia(undefined)
       setSnapshotLoading(false)
@@ -256,7 +283,7 @@ export function useFigureSnapshot(
     return () => {
       controller.abort()
     }
-  }, [api, caseId, figureId, artifactRef, tick])
+  }, [api, caseId, figureId, artifactRef, tick, refreshKey, requireVersionRef])
   const retry = useCallback(() => { setTick(value => value + 1) }, [])
   return { snapshot, snapshotLoading, snapshotError, media, mediaLoading, mediaError, retry }
 }

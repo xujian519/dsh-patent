@@ -14,19 +14,18 @@ import { basename, resolve } from 'node:path'
 import {
   artifactRef,
   parseDrawingArtifactJson,
-  resolveConfinedPath,
   sha256Hex,
   WORKBENCH_DTO_V1,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
+  ApprovalReceiptVerifier,
   CaseId,
   CaseSummary,
   DrawingArtifact,
   FigureCaseSnapshot,
   FigureId,
   PdirGeometry,
-  WorkbenchCapability,
   WorkbenchCurrentVersion,
   WorkbenchFigureChecks,
   WorkbenchSourceDigest,
@@ -39,68 +38,25 @@ import {
 } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import { WorkbenchReadError } from './errors.ts'
 import { buildFigureIssues } from './figure-issues.ts'
+import {
+  assertArtifactRef,
+  assertCaseId,
+  assertFigureId,
+  capabilitiesFor,
+  confinedPath,
+  errorMessage,
+  isMissing,
+  limitationsFor,
+} from './validation.ts'
 import type {
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
 } from './types.ts'
 
-/** Stable read-only capability list; unavailable capabilities always carry a reason. */
-const CAPABILITIES: readonly WorkbenchCapability[] = [
-  { name: 'read-only', available: true },
-  { name: 'restricted-edit', available: false, reason: '受限标注编辑尚未上线' },
-  { name: 'b3-reduced-copy-review', available: false, reason: '缩印预览仅作视觉辅助，正式缩印复核尚未实现' },
-  { name: 'b4-finished-document-review', available: false, reason: '尚未对照成品 DOCX 复核' },
-  { name: 'd4-coverage-matrix', available: false, reason: '技术特征覆盖矩阵尚未实现' },
-  { name: 'mechanical-structure', available: false, reason: '结构线稿正式图尚未接入' },
-  { name: 'mechanical-assembly', available: false, reason: '装配图正式落版尚未接入' },
-  { name: 'electronic-delivery', available: false, reason: '电子交付尚未实现' },
-  { name: 'native-xml-delivery', available: false, reason: '原生 XML 输出尚未实现' },
-]
-
-/** Human-readable limitation lines mirrored from unavailable capabilities. */
-const LIMITATIONS: readonly string[] = CAPABILITIES.flatMap(capability =>
-  capability.available || capability.reason === undefined ? [] : [capability.reason])
-
 /** Current pointer file name for a figure identity. */
 function pointerStem(figureNumber: number, panelSuffix?: string): string {
   return `fig${String(figureNumber)}${panelSuffix ?? ''}`
-}
-
-/** Validate a case id as one safe directory segment with no traversal. */
-function assertCaseId(caseId: string): void {
-  const safe = typeof caseId === 'string'
-    && caseId.length > 0
-    && caseId.length <= 200
-    && caseId.trim() === caseId
-    && /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(caseId)
-    && !caseId.includes('..')
-  if (!safe) {
-    throw new WorkbenchReadError(
-      'INVALID_CASE_ID',
-      `案号不合法：${JSON.stringify(caseId)}；只接受单段案卷目录名`,
-    )
-  }
-}
-
-/** Validate a figure id as one safe identifier and reject path forms. */
-function assertFigureId(figureId: string): void {
-  if (/[\\/]/.test(figureId) || figureId.includes('..') || figureId.includes('\0')) {
-    throw new WorkbenchReadError('PATH_NOT_ALLOWED', `图 id 不允许包含路径片段：${JSON.stringify(figureId)}`)
-  }
-  if (typeof figureId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(figureId)) {
-    throw new WorkbenchReadError('INVALID_FIGURE_ID', `图 id 不合法：${JSON.stringify(figureId)}`)
-  }
-}
-
-/** Validate an immutable drawing artifact reference. */
-function assertArtifactRef(ref: string): void {
-  if (/[\\/]/.test(ref) || ref.includes('..') || ref.includes('\0')) {
-    throw new WorkbenchReadError('PATH_NOT_ALLOWED', `制品引用不允许包含路径片段：${JSON.stringify(ref)}`)
-  }
-  if (!/^drawing_artifact@[0-9a-f]{64}$/.test(ref)) {
-    throw new WorkbenchReadError('INVALID_INPUT', `制品引用不合法：${JSON.stringify(ref)}`)
-  }
 }
 
 /** Minimal validated case manifest persisted beside its immutable figure sources. */
@@ -127,28 +83,43 @@ type SnapshotSources = {
   readonly sourceDigests: readonly WorkbenchSourceDigest[]
 }
 
-/** Convert an unknown caught value to a message. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+/** Reader deployment options exposed through capabilities and check recomputation. */
+export type WorkbenchCaseReaderOptions = {
+  /** Whether restricted annotation editing and revision approval are enabled. */
+  readonly restrictedEdit?: boolean
+  /** Optional approval verifier used when recomputing evidence checks. */
+  readonly approvals?: ApprovalReceiptVerifier
 }
 
-/** Whether a filesystem error means the path is absent. */
-function isMissing(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
+/** Verified mutation context for one current figure, consumed only by the Host writer. */
+export type WorkbenchRevisionContext = {
+  readonly caseDir: string
+  readonly pointer: FigureSourceCurrentPointer
+  readonly artifact: DrawingArtifact
+  readonly geometry: PdirGeometry
+  readonly geometryText: string
+  readonly geometrySha256: string
+  readonly svgText: string
+  readonly svgSha256: string
 }
 
 /**
- * Read-only reader over one configured case root.
+ * Reader over one configured case root.
  */
 export class WorkbenchCaseReader {
   private readonly root: string | undefined
+  private readonly restrictedEdit: boolean
+  private readonly approvals: ApprovalReceiptVerifier | undefined
 
   /**
    * @param caseRoot - Directory containing `<caseId>/` case directories; blank/absent enables an empty workbench.
+   * @param options - Restricted-edit capability and optional approval verifier.
    */
-  constructor(caseRoot?: string) {
+  constructor(caseRoot?: string, options: WorkbenchCaseReaderOptions = {}) {
     const trimmed = caseRoot?.trim()
     this.root = trimmed === undefined || trimmed === '' ? undefined : resolve(trimmed)
+    this.restrictedEdit = options.restrictedEdit === true
+    this.approvals = options.approvals
   }
 
   /**
@@ -198,6 +169,7 @@ export class WorkbenchCaseReader {
       artifactRef: pointer.artifactRef,
       artifactDigest: pointer.artifactDigest,
     }))
+    const capabilities = capabilitiesFor(this.restrictedEdit)
     return {
       version: WORKBENCH_DTO_V1,
       caseId: caseId as CaseId,
@@ -206,8 +178,8 @@ export class WorkbenchCaseReader {
       figureNumbers,
       ...(manifest.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: manifest.abstractFigureNumber }),
       currentVersions,
-      capabilities: CAPABILITIES,
-      limitations: LIMITATIONS,
+      capabilities,
+      limitations: limitationsFor(capabilities),
     }
   }
 
@@ -285,7 +257,7 @@ export class WorkbenchCaseReader {
     if (current === undefined) {
       throw new WorkbenchReadError('FIGURE_NOT_FOUND', `案件 ${caseId} 找不到当前图 ${figureId}`)
     }
-    const dir = this.confine('artifacts', caseDir, '制品目录')
+    const dir = confinedPath('artifacts', caseDir, '制品目录')
     let names: string[]
     try {
       names = await readdir(dir)
@@ -389,6 +361,45 @@ export class WorkbenchCaseReader {
   }
 
   /**
+   * Read the current immutable artifact with its verified PDIR-G and SVG text.
+   * Used only by the Host writer before applying a restricted patch.
+   * @param caseId - Case directory name.
+   * @param figureId - Current figure id.
+   * @param signal - Optional cancellation signal.
+   * @returns Case directory, pointer, artifact, and verified geometry and SVG sources.
+   */
+  async readCurrentRevisionContext(
+    caseId: string,
+    figureId: string,
+    signal?: AbortSignal,
+  ): Promise<WorkbenchRevisionContext> {
+    assertCaseId(caseId)
+    assertFigureId(figureId)
+    const { caseDir, pointer, artifact } = await this.readCurrentFigure(caseId, figureId, signal)
+    const geometry = await this.readGeometry(caseDir, artifact, pointer)
+    if (geometry.geometry === undefined || geometry.source.text === undefined) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${figureId} 缺少可读的 PDIR-G`)
+    }
+    const svg = await this.readSvgText(caseDir, artifact, pointer)
+    if (!svg.present || svg.text === undefined) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${figureId} 缺少可读的交付 SVG`)
+    }
+    if (sha256Hex(svg.text) !== artifact.chain.deliveredSvgSha256) {
+      throw new WorkbenchReadError('SVG_HASH_MISMATCH', `图 ${figureId} 的 SVG 与交付链摘要不符`)
+    }
+    return {
+      caseDir,
+      pointer,
+      artifact,
+      geometry: geometry.geometry,
+      geometryText: geometry.source.text,
+      geometrySha256: geometry.sha256,
+      svgText: svg.text,
+      svgSha256: artifact.chain.deliveredSvgSha256,
+    }
+  }
+
+  /**
    * Resolve one specification paragraph for an issue's citation.
    * @param caseId - Case directory name.
    * @param paragraphRef - `章节#序号` or `[0012]` locator.
@@ -423,7 +434,7 @@ export class WorkbenchCaseReader {
     if (this.root === undefined) {
       throw new WorkbenchReadError('CASE_NOT_FOUND', `未配置案件根目录，找不到案件 ${caseId}`)
     }
-    const candidate = this.confine(caseId, this.root, '案号')
+    const candidate = confinedPath(caseId, this.root, '案号')
     try {
       const info = await stat(candidate)
       if (!info.isDirectory()) throw new WorkbenchReadError('CASE_NOT_FOUND', `案件 ${caseId} 不是目录`)
@@ -435,19 +446,9 @@ export class WorkbenchCaseReader {
     return candidate
   }
 
-  /** Resolve a relative path inside one case directory. */
-  private confine(path: string, caseDir: string, label: string): string {
-    try {
-      return resolveConfinedPath(path, caseDir, label, message => new WorkbenchReadError('PATH_NOT_ALLOWED', message))
-    } catch (error) {
-      if (error instanceof WorkbenchReadError) throw error
-      throw new WorkbenchReadError('PATH_NOT_ALLOWED', `路径越出案卷目录：${errorMessage(error)}`)
-    }
-  }
-
   /** Read and validate the case manifest. */
   private async readManifest(caseDir: string, caseId: string): Promise<CaseManifest> {
-    const path = this.confine('workbench-case.json', caseDir, '案件清单')
+    const path = confinedPath('workbench-case.json', caseDir, '案件清单')
     let text: string
     try {
       text = await readFile(path, 'utf8')
@@ -494,7 +495,7 @@ export class WorkbenchCaseReader {
 
   /** Discover and validate every current figure pointer in the case. */
   private async readPointers(caseDir: string, caseId: string): Promise<readonly FigureSourceCurrentPointer[]> {
-    const dir = this.confine('figure-sources/current', caseDir, '当前版本目录')
+    const dir = confinedPath('figure-sources/current', caseDir, '当前版本目录')
     let names: string[]
     try {
       names = await readdir(dir)
@@ -505,7 +506,7 @@ export class WorkbenchCaseReader {
     const pointers: FigureSourceCurrentPointer[] = []
     const seen = new Set<string>()
     for (const name of names.filter(candidate => candidate.endsWith('.json')).sort()) {
-      const path = this.confine(`figure-sources/current/${name}`, caseDir, '当前版本指针')
+      const path = confinedPath(`figure-sources/current/${name}`, caseDir, '当前版本指针')
       let pointer: FigureSourceCurrentPointer | undefined
       try {
         pointer = await readCurrentFigurePointerFile(path)
@@ -570,7 +571,7 @@ export class WorkbenchCaseReader {
     label: string,
     mismatch: 'missing' | 'svg' | 'error',
   ): Promise<VerifiedSource> {
-    const path = this.confine(ref, caseDir, label)
+    const path = confinedPath(ref, caseDir, label)
     let text: string
     try {
       text = await readFile(path, 'utf8')
@@ -656,6 +657,7 @@ export class WorkbenchCaseReader {
         caseDir,
         artifact,
         ...(svg.text === undefined ? {} : { svgText: svg.text }),
+        ...(this.approvals === undefined ? {} : { approvals: this.approvals }),
       })
       checks = {
         renderCheck: computed.renderCheck,
@@ -742,7 +744,7 @@ export class WorkbenchCaseReader {
       checks,
       issues,
       sourceDigests: sources.sourceDigests,
-      capabilities: CAPABILITIES,
+      capabilities: capabilitiesFor(this.restrictedEdit),
     }
   }
 

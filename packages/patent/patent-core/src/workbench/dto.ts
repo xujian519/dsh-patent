@@ -171,6 +171,11 @@ export type AnnotationPatchRequest = {
   readonly artifactDigest: string
   readonly svgSha256: string
   readonly patch: AnnotationPatch
+  /**
+   * Patch application mode; defaults to `full`. `narrow` allows only relabel and
+   * view-name changes and never qualifies the revision for delivery approval.
+   */
+  readonly mode?: 'full' | 'narrow'
 }
 
 /** 工作台结构化错误码；客户端按此分支。 */

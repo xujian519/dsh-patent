@@ -1,10 +1,10 @@
 /**
- * Read-only patent figure workbench conversation view.
+ * Patent figure workbench conversation view.
  *
- * Selection and load ordering live in the data hooks; this component binds
- * one artifact snapshot to its media digest, highlights issue or component
- * regions, and renders the three-column or narrow single-panel surface. It
- * never calls a write command.
+ * Selection and load ordering live in the data hooks; revision commands live in
+ * the revision hook; this component binds one snapshot to its media digest,
+ * highlights issue or component regions, and renders the three-column or narrow
+ * single-panel surface with capability-gated edit controls.
  * @module @deepseek-ai/dsh-client-ui-patent-workbench/client/WorkbenchView
  */
 
@@ -13,8 +13,10 @@ import type { ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { FigureCaseSnapshot, FigureIssue } from '@deepseek-ai/dsh-patent-workbench/types'
 import type { FigureMode } from './FigureViewer.tsx'
 import { WorkbenchSurface, type NarrowPanel } from './WorkbenchSurface.tsx'
+import { useRevisionCommands } from './useRevisionCommands.ts'
 import {
   useCaseList, useCaseSummary, useFigureSelection, useFigureSnapshot, useFigureVersions, useSpecParagraph,
 } from './useWorkbenchData.ts'
@@ -40,48 +42,82 @@ export type WorkbenchViewProps = PropsLocale<'patentWorkbench'>
   }
 
 
+/** Resolve the highlight rectangle for the selected issue or component. */
+function resolveHighlight(
+  snapshot: FigureCaseSnapshot | undefined,
+  activeIssue: FigureIssue | undefined,
+  selectedComponentId: string | undefined,
+): ReturnType<typeof highlightBox> {
+  if (snapshot === undefined) return undefined
+  const geometry = snapshot.pdir.geometry
+  if (activeIssue?.locatable === true && activeIssue.location.region !== undefined && geometry !== undefined) {
+    return highlightBox(activeIssue.location.region, geometry)
+  }
+  if (activeIssue?.locatable === false) return undefined
+  if (activeIssue?.location.componentId !== undefined) {
+    return componentHighlightBox(snapshot, String(activeIssue.location.componentId))
+  }
+  if (selectedComponentId !== undefined) return componentHighlightBox(snapshot, selectedComponentId)
+  return undefined
+}
+
 /**
- * Render the read-only workbench with cases, PDIR tree, previews, checks, and located issues.
+ * Render the workbench with cases, PDIR tree, previews, checks, located issues, and restricted edits.
  * @param props - Injected API, media-query seat, and locale translate function.
  * @returns The workbench view.
  */
 export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): ReactNode {
   const narrow = useMediaQuery('(max-width: 767px)')
+  const [refreshKey, setRefreshKey] = useState(0)
   const caseList = useCaseList(api)
-  const caseSummary = useCaseSummary(api, caseList.selectedCaseId)
+  const caseSummary = useCaseSummary(api, caseList.selectedCaseId, refreshKey)
   const selection = useFigureSelection(caseSummary.summary)
-  const versions = useFigureVersions(api, caseList.selectedCaseId, selection.selectedFigureId)
-  const figure = useFigureSnapshot(api, caseList.selectedCaseId, selection.selectedFigureId, selection.selectedArtifactRef)
+  const versions = useFigureVersions(api, caseList.selectedCaseId, selection.selectedFigureId, refreshKey)
+  const figure = useFigureSnapshot(api, caseList.selectedCaseId, selection.selectedFigureId, selection.selectedArtifactRef, refreshKey)
   const [selectedIssueIndex, setSelectedIssueIndex] = useState<number>()
   const [selectedComponentId, setSelectedComponentId] = useState<string>()
   const [pdirExpanded, setPdirExpanded] = useState(true)
   const [mode, setMode] = useState<FigureMode>('original')
   const [zoom, setZoom] = useState(100)
   const [narrowPanel, setNarrowPanel] = useState<NarrowPanel>('figure')
+  const refresh = useCallback(() => { setRefreshKey(key => key + 1) }, [])
+  const capabilities = caseSummary.summary?.capabilities ?? figure.snapshot?.capabilities ?? []
+  const restrictedEditAvailable = capabilities.some(capability =>
+    capability.name === 'restricted-edit' && capability.available)
+  const revisions = useRevisionCommands({
+    api,
+    snapshot: figure.snapshot,
+    restrictedEditAvailable,
+    selectVersion: selection.selectVersion,
+    onRefresh: refresh,
+  })
+  const compared = useFigureSnapshot(
+    api,
+    caseList.selectedCaseId,
+    selection.selectedFigureId,
+    revisions.comparedArtifactRef,
+    refreshKey,
+    true,
+  )
 
   useEffect(() => {
     setSelectedIssueIndex(undefined)
     setSelectedComponentId(undefined)
   }, [figure.snapshot])
 
+  useEffect(() => {
+    revisions.selectCompareVersion(undefined)
+  }, [caseList.selectedCaseId, selection.selectedFigureId, revisions.selectCompareVersion])
+
   const activeIssue = figure.snapshot !== undefined && selectedIssueIndex !== undefined
     ? figure.snapshot.issues[selectedIssueIndex]
     : undefined
   const spec = useSpecParagraph(api, caseList.selectedCaseId, activeIssue?.location.specParagraph)
 
-  const highlight = useMemo(() => {
-    if (figure.snapshot === undefined) return undefined
-    const geometry = figure.snapshot.pdir.geometry
-    if (activeIssue?.locatable === true && activeIssue.location.region !== undefined && geometry !== undefined) {
-      return highlightBox(activeIssue.location.region, geometry)
-    }
-    if (activeIssue?.locatable === false) return undefined
-    if (activeIssue?.location.componentId !== undefined) {
-      return componentHighlightBox(figure.snapshot, String(activeIssue.location.componentId))
-    }
-    if (selectedComponentId !== undefined) return componentHighlightBox(figure.snapshot, selectedComponentId)
-    return undefined
-  }, [figure.snapshot, activeIssue, selectedComponentId])
+  const highlight = useMemo(
+    () => resolveHighlight(figure.snapshot, activeIssue, selectedComponentId),
+    [figure.snapshot, activeIssue, selectedComponentId],
+  )
 
   const highlightedComponentId = activeIssue?.location.componentId === undefined
     ? selectedComponentId
@@ -147,6 +183,12 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
       versions={versions}
       selectedArtifactRef={selection.selectedArtifactRef}
       onSelectVersion={selection.selectVersion}
+      comparedArtifactRef={revisions.comparedArtifactRef}
+      onSelectCompareVersion={revisions.selectCompareVersion}
+      comparedSnapshot={compared.snapshot}
+      comparedMedia={compared.media}
+      comparedLoading={compared.snapshotLoading || compared.mediaLoading}
+      comparedError={compared.snapshotError ?? compared.mediaError}
       mode={mode}
       onChangeMode={setMode}
       zoom={zoom}
@@ -161,6 +203,12 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
       onSelectIssue={handleSelectIssue}
       specParagraph={spec.paragraph}
       specParagraphLoading={spec.loading}
+      editAvailable={restrictedEditAvailable}
+      editBusy={revisions.busy}
+      editError={revisions.error}
+      editFeedback={revisions.feedback}
+      onApplyEdit={revisions.apply}
+      onApproveRevision={revisions.approve}
       t={t}
     />
   )

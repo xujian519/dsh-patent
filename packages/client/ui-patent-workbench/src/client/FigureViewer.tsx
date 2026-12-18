@@ -10,6 +10,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-workbench/types'
 import {
   errorCopyKey,
+  isSnapshotAwaitingApproval,
   svgDataUrl,
   type HighlightBox,
   type WorkbenchClientError,
@@ -32,6 +33,12 @@ export type FigureViewerProps = {
   readonly versions: readonly WorkbenchFigureVersion[]
   readonly selectedArtifactRef?: string | undefined
   readonly onSelectVersion: (artifactRef: string | undefined) => void
+  readonly comparedArtifactRef?: string | undefined
+  readonly onSelectCompareVersion: (artifactRef: string | undefined) => void
+  readonly comparedSnapshot?: FigureCaseSnapshot | undefined
+  readonly comparedMedia?: WorkbenchFigureMediaPayload | undefined
+  readonly comparedLoading: boolean
+  readonly comparedError?: WorkbenchClientError | undefined
   readonly mode: FigureMode
   readonly onChangeMode: (mode: FigureMode) => void
   readonly zoom: number
@@ -89,6 +96,8 @@ function FigureToolbar({
   versions,
   selectedArtifactRef,
   onSelectVersion,
+  comparedArtifactRef,
+  onSelectCompareVersion,
   mode,
   onChangeMode,
   zoom,
@@ -96,9 +105,24 @@ function FigureToolbar({
   t,
 }: Pick<FigureViewerProps,
   'snapshot' | 'versions' | 'selectedArtifactRef' | 'onSelectVersion'
+  | 'comparedArtifactRef' | 'onSelectCompareVersion'
   | 'mode' | 'onChangeMode' | 'zoom' | 'onChangeZoom' | 't'>): ReactNode {
   const currentRef = versions.find(version => version.current)?.artifactRef ?? snapshot?.artifactRef
   const selectedRef = selectedArtifactRef ?? currentRef ?? ''
+  const historicalVersions = versions.filter(version => !version.current)
+  let approvalBadge: ReactNode = null
+  if (snapshot !== undefined) {
+    const pending = isSnapshotAwaitingApproval(snapshot)
+    approvalBadge = (
+      <span
+        className={pending ? css.pendingBadge : css.badge}
+        data-testid="approval-badge"
+        data-state={pending ? 'pending' : 'approved'}
+      >
+        {t(pending ? 'figure.approvalPendingBadge' : 'figure.approvalApprovedBadge')}
+      </span>
+    )
+  }
   return (
     <>
       <div className={css.viewerHeader}>
@@ -106,8 +130,13 @@ function FigureToolbar({
           {snapshot === undefined ? t('figure.heading') : t('figure.label', { number: snapshot.figureNumber })}
         </h2>
         {snapshot?.abstractFigure === true ? <span className={css.badge}>{t('figure.abstractBadge')}</span> : null}
+        {approvalBadge}
         {snapshot === undefined ? null : (
-          <span className={css.digest} title={`${t('figure.digestLabel')}: ${snapshot.artifactDigest}`}>
+          <span
+            className={css.digest}
+            data-testid="artifact-digest"
+            title={`${t('figure.digestLabel')}: ${snapshot.artifactDigest}`}
+          >
             {snapshot.artifactDigest.slice(0, 12)}
           </span>
         )}
@@ -127,6 +156,28 @@ function FigureToolbar({
               {versions.map(version => (
                 <option key={version.artifactRef} value={version.artifactRef}>
                   {version.current ? `${t('figure.currentVersion')} · ` : ''}{version.artifactDigest.slice(0, 12)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {historicalVersions.length === 0 ? null : (
+          <label className={css.versionField}>
+            <span>{t('figure.compareLabel')}</span>
+            <select
+              className={css.select}
+              value={comparedArtifactRef ?? ''}
+              aria-label={t('figure.compareLabel')}
+              data-testid="compare-version-select"
+              onChange={(event) => {
+                const next = event.target.value
+                onSelectCompareVersion(next === '' ? undefined : next)
+              }}
+            >
+              <option value="">{t('figure.compareNone')}</option>
+              {historicalVersions.map(version => (
+                <option key={version.artifactRef} value={version.artifactRef}>
+                  {version.artifactDigest.slice(0, 12)}
                 </option>
               ))}
             </select>
@@ -180,6 +231,25 @@ function FigureToolbar({
         </div>
       </div>
     </>
+  )
+}
+
+/** Compare frame for one historical immutable version read alongside the selected version. */
+function CompareFrame({ snapshot, media, t }: {
+  readonly snapshot: FigureCaseSnapshot
+  readonly media: WorkbenchFigureMediaPayload
+  readonly t: WorkbenchTranslate
+}): ReactNode {
+  const label = t('figure.compareFrameLabel', { number: snapshot.figureNumber })
+  return (
+    <figure className={css.compareFrame} aria-label={label} data-testid="compare-frame">
+      <figcaption className={css.frameCaption}>
+        {t('figure.compareDigest', { digest: snapshot.artifactDigest.slice(0, 12) })}
+      </figcaption>
+      <div className={css.canvas} data-testid="compare-preview">
+        <img className={css.figureImage} src={svgDataUrl(media.svgText)} alt={label} draggable={false} />
+      </div>
+    </figure>
   )
 }
 
@@ -258,6 +328,12 @@ export function FigureViewer({
   versions,
   selectedArtifactRef,
   onSelectVersion,
+  comparedArtifactRef,
+  onSelectCompareVersion,
+  comparedSnapshot,
+  comparedMedia,
+  comparedLoading,
+  comparedError,
   mode,
   onChangeMode,
   zoom,
@@ -274,6 +350,13 @@ export function FigureViewer({
     version.figureNumber === summary.abstractFigureNumber)
   const showMedia = snapshot !== undefined && snapshotError === undefined && mediaError === undefined
     && !mediaLoading && media !== undefined && !(mode === 'abstract' && !snapshot.abstractFigure)
+  const showCompare = comparedSnapshot !== undefined && comparedMedia !== undefined
+    && comparedError === undefined && !comparedLoading
+  const compareGridClass = showCompare ? css.compareGrid : undefined
+  let compareFrame: ReactNode = null
+  if (comparedSnapshot !== undefined && comparedMedia !== undefined && showCompare) {
+    compareFrame = <CompareFrame snapshot={comparedSnapshot} media={comparedMedia} t={t} />
+  }
   return (
     <div className={css.panel} data-testid="panel-figure">
       <FigureToolbar
@@ -281,6 +364,8 @@ export function FigureViewer({
         versions={versions}
         selectedArtifactRef={selectedArtifactRef}
         onSelectVersion={onSelectVersion}
+        comparedArtifactRef={comparedArtifactRef}
+        onSelectCompareVersion={onSelectCompareVersion}
         mode={mode}
         onChangeMode={onChangeMode}
         zoom={zoom}
@@ -318,17 +403,26 @@ export function FigureViewer({
             <button type="button" className={css.smallButton} onClick={onRetry}>{t('common.retry')}</button>
           </div>
         ) : null}
+        {comparedError !== undefined ? (
+          <div className={css.errorBox} role="alert" data-testid="compare-error">
+            <p className={css.errorText}>{t(errorCopyKey(comparedError))}</p>
+          </div>
+        ) : null}
+        {comparedLoading ? <p className={css.muted}>{t('common.loading')}</p> : null}
         {showMedia ? (
-          <FigureFrame
-            snapshot={snapshot}
-            media={media}
-            mode={mode}
-            zoom={zoom}
-            highlight={highlight}
-            highlightedComponentId={highlightedComponentId}
-            highlightLabel={highlightLabel}
-            t={t}
-          />
+          <div className={compareGridClass} data-testid="figure-compare-grid">
+            <FigureFrame
+              snapshot={snapshot}
+              media={media}
+              mode={mode}
+              zoom={zoom}
+              highlight={highlight}
+              highlightedComponentId={highlightedComponentId}
+              highlightLabel={highlightLabel}
+              t={t}
+            />
+            {compareFrame}
+          </div>
         ) : null}
         {activeIssue?.locatable === true && highlight === undefined && snapshot !== undefined && mode === 'original'
           ? <p className={css.notice} data-testid="figure-only-location">{t('issues.onlyFigure')}</p>

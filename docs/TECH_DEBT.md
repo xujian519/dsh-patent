@@ -359,7 +359,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | 计数 | 值 |
 | --- | --- |
 | `structure.long-functions` | 248 |
-| `structure.large-files` | 130 |
+| `structure.large-files` | 131 |
 | `structure.patent-large-files` | 21 |
 | `lint.v8-ignore` | 1517 |
 | `lint.patent-v8-ignore` | 481 |
@@ -417,8 +417,10 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-schedule/src/client/TaskDetail.tsx` | 2231 | 接受 | 2231 | 单个保留任务的详情页：时间、cron、频率格式化、时区、历史与菜单已分别在 `task-timing.ts`、`task-cron.ts`、`schedule-format.ts`、`recent-time-zones.ts`、`DeliveryHistory.tsx`、`TaskMenu.tsx`。余下是规则/记录两个标签的页面编排；`RuleCard`（392 行）与 `CronRows`（227 行）共用同一份草稿、权威记录与保存回调，拆出只会把草稿的读取与回写分到两个文件 |
 | `packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx` | 1887 | 接受 | 1887 | 插件管理页的组合根：状态机在 `manager-store.ts`（1527 行），文案投影在 `presentation.ts`，版本区与 bundle 详情已拆成 `versions.tsx`、`BundleDetailSection.tsx`。余下是目录卡片、详情页与安装向导；`InstallDialog`（489 行）只被本页调用，带 12 个回调与共享的 `InstallState`，抽出只改变文件归属，不减少回调或状态 |
 | `packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx` | 1579 | 接受 | 1579 | 工作区/会话浏览区的组合根：行渲染在 `Rows.tsx`（813 行），树投影在 `tree.ts`，持久化在 `stores.ts`，目录流在 `WorkspacePicker.tsx`。`WorkspaceBrowser`（671 行）与 `SessionTree`（375 行）共享同一组 store 选择器、会话状态与搜索请求；拆成兄弟文件要把三十余个选择器与回调逐层传递 |
+| `packages/client/ui-patent-workbench/src/client/locales.ts` | 1063 | 接受 | 1063 | 八种随包语言的 `patentWorkbench` 字典共用同一份 zh 键集真源，全部是文案数据而非逻辑；2026-12-18 W2 增加受限编辑、审批、对比与错误文案后越过 800 行。拆分会把键集真源与各语言字典分离，削弱 `Record<keyof typeof zh, string>` 的编译期完整性检查 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-18 W2 受限编辑工作台计入结构债**:新增 `packages/patent/patent-workbench/src/revision-writer.ts`（受限补丁、影子发布与重新审批）与 `validation.ts`/客户端编辑表单 hooks，均未越过函数与文件阈值；`case-reader.ts` 通过把能力表移到 `validation.ts` 保持在 800 行以下；`packages/client/ui-patent-workbench/src/client/locales.ts` 增至 **1063** 行，`structure.large-files` 130 → **131**，其余结构债与抑制计数不变；`patent-core/src/index.ts` 因包外消费者已直接导入工作台 DTO 而移除 4 个冗余 `@public` 标记，仍由接受行覆盖。
 - **2026-12-17 上游 v0.3.0-rc.3 同步计入结构债**:上游在 `packages/computer-use/cua/src/application-access.ts` 新增首用提示 `confirmFirstUse`，`select` 内部回调增至 151 行后越过阈值；`structure.long-functions` 242 → **243**，其余计数不变。
 - **2026-12-17 附图 R-1–R-4 合并计入结构债**:`patent-tools/src/tool/verify-patent-figure.ts` 增至 **880**（新增 `parent_acceptance_ref` 多图验收合并与权项绑定案级检查），新增接受行；`structure.long-functions` 242 → **244**、`render-check-findings.ts` 1370 → **1371**、`dot-builder.ts` 877 → **881**、`pdir/electrical-mechanical.ts` 1030 → **1219**、`patent-filing/src/filing/engine.ts` 1482 → **1581**（案级检查门禁与交付合并），均按上表接受；`lint.v8-ignore`/`lint.patent-v8-ignore` 1524/472 → **1530/478**（R-1–R-4 新增分支）
 - **2026-12-17 附图 R-1–R-4 覆盖率补齐**:为 R-1–R-4 的 17 个专利源文件补定向测试；`case-checks.ts`、`figure-comparison.ts` 与 `pdir/compile.ts` 新增 6 条带理由的 `v8 ignore`（不可达的防御回退），并把 `verify-patent-figure.ts` 三处相同的制品读取失败映射收进共享辅助函数、删除 3 条重复豁免，净增 3 条：`lint.v8-ignore`/`lint.patent-v8-ignore` 1530/478 → **1533/481**；`engine.ts` 改写后为 1579 行、`verify-patent-figure.ts` 为 875 行，均未越上表上限，其余结构计数不变。

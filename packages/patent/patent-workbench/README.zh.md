@@ -1,5 +1,5 @@
 ---
-description: "只读专利制图工作台 Host 插件：受限案件读取、不可变版本快照、SVG 媒体、可定位问题与面向 Web 工作台的类型化 Remote 方法。"
+description: "专利制图工作台 Host 插件：受限案件读取、不可变版本快照、SVG 媒体、可定位问题、按需启用的受限标注修订与面向 Web 工作台的类型化 Remote 方法。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-只读专利制图工作台的 Host 半侧。它读取配置的案件根目录，在根内解析每个案件，从不可变 artifact 重算四态附图检查且不跳过审批，并通过 `patentWorkbench` Typert Remote 命名空间暴露结果。它不向案件目录写入，不向浏览器发送文件路径或密钥，并对不可用能力给出明确原因。
+专利制图工作台的 Host 半侧。它读取配置的案件根目录，在根内解析每个案件，从不可变 artifact 重算四态附图检查，并通过 `patentWorkbench` Typert Remote 命名空间暴露结果。显式启用受限编辑并配置审批签发方时，它还经现有标注桥与 Solver 应用受限标注补丁、发布待审批的影子版本，并记录新的 `figure-semantic` receipt。它不向浏览器发送文件路径或密钥，并对不可用能力给出明确原因。
 
 ## 目录
 
@@ -29,7 +29,9 @@ kind: "package-reference"
 
 Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`、`readFigureSnapshot`、`readFigureVersionSnapshot`、`readFigureMedia`、`readFigureVersionMedia` 与 `readSpecificationParagraph`。每份快照绑定一个 `artifactRef` 与 `artifactDigest`；只有媒体载荷的 artifact 引用、artifact 摘要与 SVG 摘要都与快照一致时浏览器才接受它。新构建推进当前指针后，旧版本仍按不可变 artifact 引用读取。
 
-安全失败在 `workbench/request-failed` Remote 失败中携带稳定的 `WorkbenchError` 码：路径形式案号返回 `INVALID_CASE_ID`，路径形式图 id 或 artifact 引用返回 `PATH_NOT_ALLOWED`，跨案指针或制品返回 `CROSS_CASE_REFERENCE`，制品缺失或损坏返回 `ARTIFACT_UNREADABLE`，SVG 摘要不符返回 `SVG_HASH_MISMATCH`。缺失制品与缺失 SVG 来源会明确报告；读取器不会替换成其他版本，也不会编造通过的检查。
+受限编辑默认关闭。同时设置 `restrictedEdit: true`、`approvalIssuer` 与 `approvalKey` 才会暴露 `applyAnnotationPatch` 与 `approveRevision`；缺少任一签发配置时启用会在加载期失败。补丁请求绑定当前 `artifactRef`、`artifactDigest`、SVG SHA-256 与操作列表；Host 校验绑定后，只经共享标注桥与 Solver 应用 move-annotation、relabel、remove-numeral 或 set-view-name，按 PDIR-G 重新序列化 SVG、写入新的不可变来源与影子 artifact，并在全部检查通过后才推进当前指针。结果返回 `awaiting-approval` 与新快照，旧语义与交付审批继续绑定旧摘要。`approveRevision` 校验待审批 artifact、语义摘要与交付资格，用部署配置密钥签发新的 `figure-semantic` receipt、保存已审批 artifact 并发布；未配置签发方时返回 `APPROVAL_REQUIRED`，窄模式修订不能取得交付资格。
+
+安全失败在 `workbench/request-failed` Remote 失败中携带稳定的 `WorkbenchError` 码：路径形式案号返回 `INVALID_CASE_ID`，路径形式图 id 或 artifact 引用返回 `PATH_NOT_ALLOWED`，跨案指针或制品返回 `CROSS_CASE_REFERENCE`，制品缺失或损坏返回 `ARTIFACT_UNREADABLE`，SVG 摘要不符返回 `SVG_HASH_MISMATCH`。命令结果按过期摘要、并发写入、非法锚点、不可见锚点、空名称与关闭编辑等情况返回 `stale`、`conflict` 或 `rejected` 及精确错误码。缺失制品与缺失 SVG 来源会明确报告；读取器不会替换成其他版本，也不会编造通过的检查。
 
 -----
 
@@ -41,7 +43,11 @@ Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`
 
 ### 案件读取器
 
-`WorkbenchCaseReader` 把每条文件系统路径限制在配置的根目录内，按图身份校验指针文件名，通过案件制品存储读取 artifact，并核对 artifact、几何、SVG 与说明书摘要。它通过共享的 `buildPdirFigureChecks` 实现重算检查。W1 尚未接线审批校验器，因此语义证据支持保持 `not_assessed`，不会假定为已通过。
+`WorkbenchCaseReader` 把每条文件系统路径限制在配置的根目录内，按图身份校验指针文件名，通过案件制品存储读取 artifact，并核对 artifact、几何、SVG 与说明书摘要。它通过共享的 `buildPdirFigureChecks` 实现重算检查，并传入已配置的审批校验器以实际核对当前语义确认，而不是假定通过；未配置签发方时，语义证据支持保持 `not_assessed`。`readCurrentRevisionContext` 只向同包写入器返回已校验的当前 artifact、PDIR-G 与 SVG 正文。
+
+### 受限修订
+
+`WorkbenchRevisionWriter` 按案件图串行化补丁与审批命令，按当前指针复核请求绑定，将标注桥与 Solver 失败映射成稳定的 `WorkbenchError` 码，并在保存影子 artifact 前先写入内容寻址的几何与 SVG 来源。它对新 SVG 运行渲染复核，构造不含语义确认的制品，并针对窄模式以 `deliveryEligible: false` 发布新指针。审批先校验待审批 artifact 与语义摘要，在任何写入前于内存中签名 `figure-semantic` receipt，随后保存 receipt 与已审批 artifact 并发布已审批指针；发布前取消会保持旧版本为当前版本。基于同一旧版本重复提交得到 `stale`，而写入失败后的重试因来源与制品内容寻址而幂等。
 
 ### 问题与定位
 
@@ -52,6 +58,8 @@ Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`
 | 文件 | 职责 |
 |---|---|
 | [`src/case-reader.ts`](src/case-reader.ts) | 受限案件、指针、artifact、媒体、版本与段落读取 |
+| [`src/revision-writer.ts`](src/revision-writer.ts) | 受限补丁应用、不可变影子发布与语义重新审批 |
+| [`src/validation.ts`](src/validation.ts) | 共享案号、图、制品、摘要与路径校验 |
 | [`src/figure-issues.ts`](src/figure-issues.ts) | 问题构造、实测值提取与问题定位 |
 | [`src/rpc.ts`](src/rpc.ts) | `PatentWorkbenchService` Remote 方法与错误映射 |
 | [`src/types.ts`](src/types.ts) | 客户端安全载荷与 `workbench/request-failed` 失败声明 |
@@ -67,14 +75,14 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 
 - [专利附图子系统](../../../docs/subsystems/patent-figures.zh.md) —— 不可变来源、附图检查与工作台 DTO 契约。
 - [Remote 装配](../../api/remotes/README.zh.md) —— 生成的 `patentWorkbench` 贡献如何到达客户端。
-- [工作台视图](../../client/ui-patent-workbench/README.zh.md) —— 渲染这些快照的浏览器半侧。
+- [工作台视图](../../client/ui-patent-workbench/README.zh.md) —— 渲染这些快照与编辑控件的浏览器半侧。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-无。这个只读工作台服务为浏览器读取案件制品，不注册任何面向模型的内容。
+无。这个工作台服务为浏览器读取与修订案件制品，不注册任何面向模型的内容。
 
 #### KV Cache 影响
 
@@ -84,8 +92,9 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **只读范围** —— 不暴露编辑、补丁或审批命令；受限标注编辑属于 W2。
-- **无审批校验器** —— 由于 W1 不提供审批密钥或签发方，语义证据确认保持 `not_assessed`。
+- **编辑按需启用并需签发配置** —— 必须显式配置 `restrictedEdit`、`approvalIssuer` 与 `approvalKey`；默认保持只读。
+- **不含交付审批或 CAD 编辑** —— 工作台只签发 `figure-semantic` 重新审批；不写交付 receipt、不直接改 SVG 路径，也不提供 CAD 几何编辑。
+- **窄模式修订无交付资格** —— 窄模式编辑生成影子版本，但不能取得交付资格。
 - **必需清单** —— 没有 `workbench-case.json` 的目录会被忽略，读取器不会猜测旧案卷布局。
 - **仅预览能力** —— B3 缩印复核、B4 成品文档复核、D4 覆盖矩阵、电子交付与原生 XML 输出一律报告不可用并说明原因；缩印预览仅作视觉辅助。
 

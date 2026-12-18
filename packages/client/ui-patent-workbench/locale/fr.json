@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Atelier de figures de brevets",
-    "description": "Vue en lecture seule des figures de brevets, de la structure PDIR, des aperçus immuables, des contrôles et de la localisation des problèmes."
+    "description": "Atelier de figures de brevets : instantanés de dossiers, aperçus immuables, contrôles localisés et révision restreinte optionnelle des annotations avec réapprobation sémantique."
   }
 }

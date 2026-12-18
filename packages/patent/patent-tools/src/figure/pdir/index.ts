@@ -142,8 +142,10 @@ export type {
 } from './artifact-build.ts'
 export {
   currentPointerPath,
+  publishCurrentPointer,
   readCurrentFigurePointer,
   readCurrentFigurePointerFile,
+  writeImmutableSource,
 } from './source-store.ts'
 export type {
   FigureSourceCurrentPointer,

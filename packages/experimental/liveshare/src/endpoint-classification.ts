@@ -235,6 +235,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'messageFeedback/list': 'owner-only', // owner message feedback
   'messageFeedback/put': 'owner-only', // owner message feedback
   'pluginInventory/list': 'owner-only', // owner plugin inventory
+  'patentWorkbench/applyAnnotationPatch': 'owner-only', // owner restricted case writing; not offered to share viewers
+  'patentWorkbench/approveRevision': 'owner-only', // owner semantic approval signing; not offered to share viewers
   'patentWorkbench/listCases': 'owner-only', // owner case-root reading; not offered to share viewers
   'patentWorkbench/listFigureVersions': 'owner-only', // owner case-root reading; not offered to share viewers
   'patentWorkbench/readCaseSummary': 'owner-only', // owner case-root reading; not offered to share viewers

@@ -6,8 +6,11 @@
 
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
+  RevisionApprovalRequest,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
@@ -32,6 +35,8 @@ export type PatentWorkbenchRemoteFace = {
   readonly readFigureMedia: RemoteArgsCall<[caseId: string, figureId: string], WorkbenchFigureMediaPayload>
   readonly readFigureVersionMedia: RemoteArgsCall<[caseId: string, figureId: string, artifactRef: string], WorkbenchFigureMediaPayload>
   readonly readSpecificationParagraph: RemoteArgsCall<[caseId: string, paragraphRef: string], WorkbenchSpecificationParagraph>
+  readonly applyAnnotationPatch: RemoteArgsCall<[request: AnnotationPatchRequest], AnnotationPatchResult>
+  readonly approveRevision: RemoteArgsCall<[request: RevisionApprovalRequest], AnnotationPatchResult>
 }
 
 /** Map one Remote failure branch to the client workbench error vocabulary. */
@@ -111,5 +116,9 @@ export function createWorkbenchApi(
       boundedCall(callSignal => remote.readFigureVersionMedia(caseId, figureId, artifactRef, callSignal), signal, timeoutMs),
     readSpecificationParagraph: (caseId, paragraphRef, signal) =>
       boundedCall(callSignal => remote.readSpecificationParagraph(caseId, paragraphRef, callSignal), signal, timeoutMs),
+    applyAnnotationPatch: (request, signal) =>
+      boundedCall(callSignal => remote.applyAnnotationPatch(request, callSignal), signal, timeoutMs),
+    approveRevision: (request, signal) =>
+      boundedCall(callSignal => remote.approveRevision(request, callSignal), signal, timeoutMs),
   }
 }

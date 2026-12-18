@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Patent-Zeichnungsarbeitsplatz",
-    "description": "Schreibgeschützte Patent-Zeichnungsakten-Snapshots, unveränderliche Versionsmedien und Problempositionen über eine typisierte Remote-API."
+    "description": "Patent-Zeichnungsarbeitsplatz: Akten-Snapshots, unveränderliche Vorschauen, lokalisierte Prüfungen und optionale eingeschränkte Anmerkungsüberarbeitung mit semantischer Neu-Freigabe."
   }
 }

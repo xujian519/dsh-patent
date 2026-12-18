@@ -8,46 +8,85 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchCaseReader } from './case-reader.ts'
 import { workbenchErrorOf } from './errors.ts'
+import { WorkbenchRevisionWriter } from './revision-writer.ts'
 import type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
+  RevisionApprovalRequest,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
 } from './types.ts'
 
-/** Deployment configuration for the read-only workbench. */
+/** Deployment configuration for the patent figure workbench. */
 export interface Config {
   /**
    * Directory containing `<caseId>/` case directories; blank or absent exposes
    * an empty workbench. Relative paths resolve against the Host process cwd.
    */
   readonly caseRoot?: string
+  /**
+   * Enables restricted annotation editing and revision approval; defaults to false.
+   * Enabling requires `approvalIssuer` and `approvalKey`.
+   */
+  readonly restrictedEdit?: boolean
+  /** Deployment issuer recorded in signed `figure-semantic` receipts. */
+  readonly approvalIssuer?: string
+  /** Deployment HMAC signing key for semantic receipts; never sent to clients. */
+  readonly approvalKey?: string
 }
 
 /**
- * Read-only Remote service exposing case summaries, figure snapshots,
- * immutable media, version history, and specification paragraphs.
+ * Remote service exposing read-only case snapshots and, when configured,
+ * restricted annotation revisions with explicit semantic re-approval.
  */
 export class PatentWorkbenchService extends TypertRemoteService {
-  /** Loader schema for the configured case root. */
+  /** Loader schema for the workbench configuration. */
   static Config: z<Config> = z.object({
     caseRoot: z.string(),
+    restrictedEdit: z.boolean().default(false),
+    approvalIssuer: z.string().default(''),
+    approvalKey: z.string().default(''),
   })
 
   private readonly reader: WorkbenchCaseReader
+  private readonly writer: WorkbenchRevisionWriter
 
   /**
    * @param ctx - Host context owning the service lifetime.
-   * @param config - Configured case root.
+   * @param config - Configured case root, restricted-edit flag, and approval signer.
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'patentWorkbench')
-    this.reader = new WorkbenchCaseReader(config.caseRoot)
+    const restrictedEdit = config.restrictedEdit === true
+    const approvalIssuer = config.approvalIssuer?.trim() ?? ''
+    const approvalKey = config.approvalKey ?? ''
+    if ((approvalIssuer === '') !== (approvalKey === '')) {
+      throw new HarnessError('patent-workbench 的 approvalIssuer 与 approvalKey 必须同时配置', 'INVALID_CONFIG')
+    }
+    if (restrictedEdit && (approvalIssuer === '' || approvalKey === '')) {
+      throw new HarnessError('patent-workbench 启用 restrictedEdit 时必须配置 approvalIssuer 与 approvalKey', 'INVALID_CONFIG')
+    }
+    const approvals = approvalIssuer === '' || approvalKey === ''
+      ? undefined
+      : createApprovalReceiptVerifier({ trustedIssuers: [approvalIssuer], signatureKey: approvalKey })
+    this.reader = new WorkbenchCaseReader(config.caseRoot, {
+      restrictedEdit,
+      ...(approvals === undefined ? {} : { approvals }),
+    })
+    this.writer = new WorkbenchRevisionWriter(config.caseRoot, this.reader, {
+      restrictedEdit,
+      approvalIssuer,
+      approvalKey,
+    })
   }
 
   /**
@@ -165,7 +204,29 @@ export class PatentWorkbenchService extends TypertRemoteService {
     })
   }
 
-  /** Run one reader operation and map failures onto the typed Remote failure branch. */
+  /**
+   * Apply one restricted annotation patch and publish a shadow revision awaiting approval.
+   * @param request - Patch bound to the current artifact ref, digest, and SVG hash.
+   * @param signal - Carrier cancellation signal.
+   * @returns structured applied/awaiting/rejected/stale/conflict result.
+   */
+  @Remote('applyAnnotationPatch')
+  applyAnnotationPatch(request: AnnotationPatchRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
+    return this.execute(signal, () => this.writer.applyAnnotationPatch(request, signal))
+  }
+
+  /**
+   * Re-approve one current shadow revision with a newly signed semantic receipt.
+   * @param request - Approval request bound to the pending artifact and semantic digest.
+   * @param signal - Carrier cancellation signal.
+   * @returns structured applied/rejected/stale/conflict result.
+   */
+  @Remote('approveRevision')
+  approveRevision(request: RevisionApprovalRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
+    return this.execute(signal, () => this.writer.approveRevision(request, signal))
+  }
+
+  /** Run one reader or writer operation and map failures onto the typed Remote failure branch. */
   private async execute<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
     try {
       signal.throwIfAborted()

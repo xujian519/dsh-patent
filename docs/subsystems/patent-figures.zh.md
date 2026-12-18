@@ -165,7 +165,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 工作台服务
 
-`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露只读的 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 重算四态检查且不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览，以及检查/问题/能力面板；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态，不调用任何写命令。缺证据显示 `not_assessed`；B3 缩印复核、B4 成品文档复核与 D4 覆盖矩阵仍不可用并作为明确限制展示。
+`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 配合已配置的审批校验器重算四态检查而不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`restrictedEdit`、`approvalIssuer` 与 `approvalKey` 默认关闭；三者齐全时，`applyAnnotationPatch` 经标注桥与 Solver 校验绑定的 artifact 引用、摘要、SVG 哈希、视图、部件与可见锚点，写入新的不可变来源与影子 artifact，重算 PDIR-G/SVG/检查，并以 `awaiting-approval` 发布当前指针，旧审批仍绑定旧摘要。`approveRevision` 签发新的 `figure-semantic` receipt 并发布已审批 artifact；窄模式修订不能取得交付资格。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览、检查/问题/能力面板，以及受能力开关控制的受限编辑控件、待审批与 stale 反馈、旧版本并排回读；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态。缺证据显示 `not_assessed`；B3 缩印复核、B4 成品文档复核与 D4 覆盖矩阵仍不可用并作为明确限制展示。
 
 ## 相关页面
 

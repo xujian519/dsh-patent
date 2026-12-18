@@ -72,6 +72,21 @@ describe('keywords：PFIE 输入', () => {
     expect(prompt).toContain('特征：单条特征')
     expect(prompt).not.toContain('纯文本条目')
     expect(prompt).not.toContain('问题：')
+    expect(prompt).not.toContain('发明认知：')
+    expect(prompt).not.toContain('42')
+    expect(prompt).not.toContain('交底书正文')
+
+    await new KeywordsHandler().execute({
+      state: {
+        pfe_triples: ['纯文本条目', { problem: '', insight: 42, features: '', effects: [] }],
+        source_text: '交底书正文',
+      },
+      provider: captureProvider(prompts),
+    })
+    const fallback = prompts[1]!
+    expect(fallback).toContain('【分析结果】')
+    expect(fallback).toContain('交底书正文')
+    expect(fallback).not.toContain('【PFIE 分析结果】')
   })
 
   it('pfe_triples 全为空且无其他文本时降级', async () => {

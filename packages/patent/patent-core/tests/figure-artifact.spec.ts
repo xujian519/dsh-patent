@@ -3,6 +3,7 @@ import {
   FigureArtifactError,
   LegacyArtifactError,
   assertLegacyArtifact,
+  contentDigest,
   environmentDigest,
   fontDigestState,
   isDrawingArtifactV2,
@@ -160,11 +161,15 @@ describe('legacySemanticDigest', () => {
   })
 
   it('相同 componentId 的比较按稳定顺序处理', () => {
-    const digest = legacySemanticDigest('a'.repeat(64), [
+    const inputSha256 = 'a'.repeat(64)
+    const numerals = [
       { componentId: 'a', numeral: '2' },
       { componentId: 'a', numeral: '1' },
-    ])
+    ]
+    const digest = legacySemanticDigest(inputSha256, numerals)
     expect(digest).toMatch(/^[0-9a-f]{64}$/)
+    expect(digest).toBe(contentDigest({ inputSha256, numerals }))
+    expect(legacySemanticDigest(inputSha256, [...numerals].reverse())).not.toBe(digest)
   })
 
   it('标号或输入摘要不同时摘要不同', () => {

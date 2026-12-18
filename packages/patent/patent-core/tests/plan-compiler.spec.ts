@@ -267,10 +267,17 @@ it('执行 citation-check 但引用键被裁剪为空时编译失败', () => {
 })
 
 it('重复理由只保留首条', () => {
-  const plan = compilePlan(base(), signal('novelty', 'novelty'), coverage, options())
+  const duplicate: PlanSignal = {
+    source: 'input',
+    grounds: [
+      { id: 'novelty', label: '首条新颖性', article: '法条-首', negated: false, matched: '首' },
+      { id: 'novelty', label: '次条新颖性', article: '法条-次', negated: false, matched: '次' },
+    ],
+  }
+  const plan = compilePlan(base(), duplicate, coverage, options())
 
   expect(plan.selection.grounds).toEqual([
-    { id: 'novelty', label: 'novelty', disposition: 'analyzed' },
+    { id: 'novelty', label: '首条新颖性', disposition: 'analyzed' },
   ])
 })
 

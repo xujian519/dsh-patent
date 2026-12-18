@@ -61,7 +61,7 @@ it('ClaimBinding：重复绑定幂等 / claimsForSpan / 未知键 / clear', () =
 // ConflictDetector：缺失证据与无来源证据
 // ---------------------------------------------------------------------------
 
-it('ConflictDetector：缺失证据实体/无来源证据不报冲突', () => {
+it('ConflictDetector：缺失证据跳过、无来源证据不报冲突，检出 claim 与 source 冲突', () => {
   const detector = new ConflictDetector()
   const spansById = new Map<string, EvidenceSpan>([
     ['s1', createSpan({ id: 's1', direction: 'supporting', sourceUri: 'file:///a' })],
@@ -69,11 +69,42 @@ it('ConflictDetector：缺失证据实体/无来源证据不报冲突', () => {
   // s2 出现在 spansByClaim 但不在 spansById → continue
   const spansByClaim = new Map([['c1', ['s1', 's2']]])
   expect(detector.detect({ claimIds: ['c1'], spansByClaim, spansById })).toEqual([])
-  // 无 sourceUri 的 span → 跳过同源分组
+
+  // 无 sourceUri 的 span → 跳过同源分组，但仍可检出 claim 冲突
   const noSource = new Map<string, EvidenceSpan>([
     ['s3', createSpan({ id: 's3', direction: 'supporting' })],
+    ['s4', createSpan({ id: 's4', direction: 'contradicting' })],
   ])
-  expect(detector.detect({ claimIds: [], spansByClaim: new Map(), spansById: noSource })).toEqual([])
+  const claimOnly = detector.detect({
+    claimIds: ['c2'],
+    spansByClaim: new Map([['c2', ['s3', 's4']]]),
+    spansById: noSource,
+  })
+  expect(claimOnly.map(conflict => conflict.type)).toEqual(['claim'])
+  expect(claimOnly[0]).toMatchObject({
+    type: 'claim',
+    subject: 'c2',
+    supportingIds: ['s3'],
+    contradictingIds: ['s4'],
+  })
+
+  const sharedSource = 'file:///shared'
+  const both = new Map<string, EvidenceSpan>([
+    ['s5', createSpan({ id: 's5', direction: 'supporting', sourceUri: sharedSource })],
+    ['s6', createSpan({ id: 's6', direction: 'contradicting', sourceUri: sharedSource })],
+  ])
+  const conflicts = detector.detect({
+    claimIds: ['c3'],
+    spansByClaim: new Map([['c3', ['s5', 's6']]]),
+    spansById: both,
+  })
+  expect(conflicts.map(conflict => conflict.type)).toEqual(['claim', 'source'])
+  expect(conflicts[1]).toMatchObject({
+    type: 'source',
+    subject: sharedSource,
+    supportingIds: ['s5'],
+    contradictingIds: ['s6'],
+  })
 })
 
 // ---------------------------------------------------------------------------

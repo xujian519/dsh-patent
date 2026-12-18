@@ -259,11 +259,36 @@ describe('ClaimStrategyHandler', () => {
   })
 
   it('PFIE 四元组与特征数组分别作为模型参考输入', async () => {
-    const withTriples = await run({ pfe_triples: [{ id: 'T1' }] }, modelStrategy())
+    const prompts: string[] = []
+    const capture = async (state: Record<string, unknown>, raw = modelStrategy()): Promise<PipelineState> =>
+      await new ClaimStrategyHandler().execute({
+        state: { source_text: SOURCE, novelty_conclusion: NOVELTY, prior_art: PRIOR_ART, ...state },
+        provider: {
+          callLLM: async (prompt) => {
+            prompts.push(prompt)
+            return raw
+          },
+        },
+      })
+
+    const withTriples = await capture({
+      pfe_triples: [{ id: 'T1', problem: '加热不均', feature: '螺旋通道', effect: '均匀加热' }],
+      features: ['不应进入提示词的特性数组'],
+    })
+    expect(withTriples._error).toBeUndefined()
     expect(String(withTriples.claim_strategy)).toContain('"F1"')
-    const withFeatures = await run({ features: ['控制模块'] }, modelStrategy())
+    expect(prompts[0]).toContain('【PFIE 参考】')
+    expect(prompts[0]).toContain('\\"problem\\": \\"加热不均\\"')
+    expect(prompts[0]).not.toContain('不应进入提示词的特性数组')
+
+    const withFeatures = await capture({ features: ['特有四元组外特征'] })
+    expect(withFeatures._error).toBeUndefined()
     expect(String(withFeatures.claim_strategy)).toContain('"F1"')
-    const optionalSourceId = await run({}, modelStrategy({
+    expect(prompts[1]).toContain('【PFIE 参考】')
+    expect(prompts[1]).toContain('特有四元组外特征')
+    expect(prompts[1]).not.toContain('\\"problem\\"')
+
+    const optionalSourceId = await capture({}, modelStrategy({
       optional_features: [{ id: 'F2', text: '图像采集模块', anchor: '图像采集模块', source_feature_id: 'f2' }],
     }))
     expect(String(optionalSourceId.claim_strategy)).toContain('"source_feature_id":"f2"')

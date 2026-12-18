@@ -62,7 +62,7 @@ it('receiptFromToolExecution：读工具标记 write=false，结果超长截断'
     resultText: 'x'.repeat(5000),
   })
   expect(r.write).toBe(false)
-  expect((r.resultText?.length ?? 0) <= 2000).toBeTruthy()
+  expect(r.resultText).toBe('x'.repeat(2000))
 })
 
 it('Ledger：按 turn 重置，按工具检索', () => {

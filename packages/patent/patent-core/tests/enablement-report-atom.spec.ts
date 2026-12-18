@@ -151,15 +151,28 @@ describe('enablement-report 原子', () => {
   })
 
   it('从属权利要求不进入特征派生；无编号权利要求按第 1 项处理', async () => {
-    const out = await handler.execute({
+    const captured: { prompt?: string } = {}
+    const numbered = await handler.execute({
+      state: { specification: SPEC, claims_draft: CLAIMS },
+      provider: providerFor(CLEAN_RECORDS, captured),
+    })
+    expect(numbered._error).toBeUndefined()
+    expect(numbered.enablement_passed).toBe(true)
+    const records = numbered.enablement_records as Array<{ feature_id: string; feature: string }>
+    expect(records.map(record => record.feature_id)).toEqual(['C1F1', 'C1F2'])
+    expect(records.map(record => record.feature)).toEqual(['包括壳体', '所述壳体内设有弹簧'])
+    expect(captured.prompt).toContain('【独立权利要求特征】')
+    expect(captured.prompt).not.toContain('C2F')
+
+    const unnumbered = await handler.execute({
       state: {
         specification: SPEC,
         claims_draft: '一种检测装置，其特征在于，包括壳体，所述壳体内设有弹簧。',
       },
       provider: providerFor(CLEAN_RECORDS),
     })
-    expect(out.enablement_passed).toBe(true)
-    expect((out.enablement_records as unknown[]).length).toBe(2)
+    expect(unnumbered.enablement_passed).toBe(true)
+    expect((unnumbered.enablement_records as Array<{ feature_id: string }>).map(record => record.feature_id)).toEqual(['C1F1', 'C1F2'])
   })
 
   it('无特征部标记时去掉前序分句，附图标记去重后进入提示词', async () => {

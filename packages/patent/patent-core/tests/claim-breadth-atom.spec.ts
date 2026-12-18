@@ -388,11 +388,19 @@ describe('claim-breadth 原子', () => {
   })
 
   it('阶段参数非法时在调用模型前降级；显式上限生效', async () => {
+    let calls = 0
     const badTemperature = await handler.execute({
       state: { specification: SPEC, claims_draft: CLAIMS, temperature: 3 },
-      provider: providerFor(SUPPORTED_RECORD),
+      provider: {
+        callLLM: async () => {
+          calls += 1
+          return SUPPORTED_RECORD
+        },
+      },
     })
+    expect(calls).toBe(0)
     expect(String(badTemperature._error)).toContain('temperature')
+    expect(badTemperature.claim_breadth_passed).toBeUndefined()
 
     const specTail = 'SPEC_TAIL_SHOULD_BE_TRUNCATED'
     const claimsTail = 'CLAIMS_TAIL_SHOULD_BE_TRUNCATED'

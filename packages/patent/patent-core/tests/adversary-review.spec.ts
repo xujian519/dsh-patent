@@ -336,7 +336,11 @@ describe('handler execute', () => {
   it('兼容旧 final_draft 键', async () => {
     const handler = new AdversaryReviewHandler()
     const result = await handler.execute({ state: { final_draft: '本申请具有创造性' } })
-    expect(result.adversary_review_report).toBeDefined()
+    const report = String(result.adversary_review_report)
+    expect(report).toContain('关键词覆盖率')
+    expect(report).not.toContain('未提供最终草稿')
+    expect(report).not.toContain('未评估')
+    expect(result.adversary_review_passed).toBe(true)
   })
 
   it('无输入时仍生成报告', async () => {

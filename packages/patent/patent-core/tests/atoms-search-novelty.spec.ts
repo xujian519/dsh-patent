@@ -376,13 +376,20 @@ it('keywords：经 provider.llm 端口路由（schema/temperature 透传）', as
 
 it('compare：prior_art 缺 title/snippet 的格式化', async () => {
   const h = new CompareHandler()
+  const captured: { prompt?: string } = {}
   const out = await h.execute({
     state: { claim: '特征 F1', prior_art: [{ url: 'https://example.com/d1' }] },
     provider: {
-      callLLM: async () => JSON.stringify({ claim_chart: [{ feature: 'F1', prior_art_match: '', identical: false }] }),
+      callLLM: async (prompt) => {
+        captured.prompt = prompt
+        return JSON.stringify({ claim_chart: [{ feature: 'F1', prior_art_match: '', identical: false }] })
+      },
     },
   })
-  expect(Array.isArray(out.claim_chart)).toBe(true)
+  expect(captured.prompt).toContain('[1] 未命名 (https://example.com/d1)')
+  expect(captured.prompt).not.toContain('undefined')
+  expect(out.claim_chart).toEqual([{ feature: 'F1', prior_art_match: '', identical: false }])
+  expect(out.diff_features).toEqual([])
 })
 
 it('compare：缺 diff_features / 缺 claim_chart / 失败路径', async () => {

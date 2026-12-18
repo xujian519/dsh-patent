@@ -6,6 +6,7 @@
  * 本模块收敛这段流程，两个 handler 只保留各自的派生、校验与报告构造。
  */
 
+import { validateClaimTextStructure } from '../../../claim-chart/runtime/element-validator.ts'
 import { parseJsonRecordArray, tryParseJson } from '../../../llm-json.ts'
 import { dataBlock } from '../../../prompt-hygiene.ts'
 import type { StageProvider } from '../../../types.ts'
@@ -86,6 +87,20 @@ export function readQuoteStageContext(
       domain: getStateString(state, 'resolved_tech_domain') || getStateString(state, 'tech_domain'),
     },
   }
+}
+
+/**
+ * 校验权利要求编号结构。
+ *
+ * 重复、跳号或首号非 1 属于输入质量问题，模型重试无法修复，必须在调用模型前降级。
+ * @param claims - 权利要求原文。
+ * @param atom - 原子名称，用于降级诊断。
+ * @returns 结构非法时的降级片段；合式时返回 undefined。
+ */
+export function claimStructureFailure(claims: string, atom: string): PipelineState | undefined {
+  const errors = validateClaimTextStructure(claims)
+  if (errors.length === 0) return undefined
+  return degraded(atom, `权利要求编号结构非法: ${errors.join('；')}`)
 }
 
 /** 原文块的内容与截断上限。 */

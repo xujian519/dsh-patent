@@ -24,7 +24,7 @@ import {
 } from '../../handler.ts'
 import { dataBlock, withStageWritingSkills } from '../../../prompt-hygiene.ts'
 import { degraded, requireLlm } from './llm.ts'
-import { readQuoteStageContext, requestRecords, sourceBlocks } from './quote-stage.ts'
+import { claimStructureFailure, readQuoteStageContext, requestRecords, sourceBlocks } from './quote-stage.ts'
 import { isRecord } from './state-keys.ts'
 
 /** 一个独立权利要求技术特征；由程序从权利要求原文派生，模型不得增删。 */
@@ -382,6 +382,9 @@ export class EnablementReportHandler implements StageHandler {
     const read = readQuoteStageContext(input.state, 'enablement-report', { temperature: 0.1, promptLimit: 12000 })
     if (!read.ok) return read.state
     const { temperature, promptLimit, claimsLimit, pfeLimit, specification, claims, pfe, domain } = read.context
+
+    const claimFailure = claimStructureFailure(claims, 'enablement-report')
+    if (claimFailure !== undefined) return claimFailure
 
     const features = deriveFeatures(claims)
     if (features.length === 0) {

@@ -197,10 +197,50 @@ describe('enablement-report 原子', () => {
     expect(captured.prompt).toContain('阀体')
 
     const dependentOnly = await handler.execute({
-      state: { specification: SPEC, claims_draft: '2. 根据权利要求1所述的装置，其特征在于，所述弹簧为螺旋弹簧。' },
+      state: { specification: SPEC, claims_draft: '1. 根据权利要求1所述的装置，其特征在于，所述弹簧为螺旋弹簧。' },
       provider: providerFor(CLEAN_RECORDS),
     })
     expect(String(dependentOnly._error)).toContain('无法从 state.claims_draft 派生')
+  })
+
+  it('权项编号重复或跳号时在调用模型前降级，不派生特征', async () => {
+    const cases = [
+      {
+        claims: [
+          '1. 一种检测装置，其特征在于，包括壳体。',
+          '1. 一种检测装置，其特征在于，包括底座。',
+        ].join('\n'),
+        expected: '重复出现',
+      },
+      {
+        claims: [
+          '1. 一种检测装置，其特征在于，包括壳体。',
+          '3. 根据权利要求1所述的检测装置，其特征在于，所述弹簧为螺旋弹簧。',
+        ].join('\n'),
+        expected: '跳号',
+      },
+      {
+        claims: '2. 一种检测装置，其特征在于，包括壳体。',
+        expected: '必须从 1 开始',
+      },
+    ]
+    for (const item of cases) {
+      let called = false
+      const out = await handler.execute({
+        state: { specification: SPEC, claims_draft: item.claims },
+        provider: {
+          callLLM: async () => {
+            called = true
+            return CLEAN_RECORDS
+          },
+        },
+      })
+      expect(called, item.expected).toBe(false)
+      expect(String(out._error)).toContain('权利要求编号结构非法')
+      expect(String(out._error)).toContain(item.expected)
+      expect(out.enablement_report).toBeUndefined()
+      expect(out.enablement_passed).toBeUndefined()
+    }
   })
 
   it('records 缺 parameter_or_effect 时降级', async () => {

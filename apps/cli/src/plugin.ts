@@ -75,7 +75,12 @@ async function versionCommand(profile: string, args: readonly string[]): Promise
     if (!isElectronProfile(profile)) await mkdir(dir, { recursive: true })
     await withFileLock(join(dir, 'package.json'), async () => {
       if (isElectronProfile(profile)) requireDesktopProfile(profile, dir)
-      else if (!existsSync(join(dir, 'package.json'))) initProfile(dir, PROFILE_TEMPLATES[profile]?.bundles ?? DEFAULT_PROFILE_BUNDLES)
+      else if (!existsSync(join(dir, 'package.json'))) {
+        const bundles = Object.hasOwn(PROFILE_TEMPLATES, profile)
+          ? PROFILE_TEMPLATES[profile as keyof typeof PROFILE_TEMPLATES].bundles
+          : DEFAULT_PROFILE_BUNDLES
+        initProfile(dir, bundles)
+      }
       if (request === undefined) {
         const { exemptions, warnings } = readProfileCompatibility(dir)
         for (const warning of warnings) process.stderr.write(`dsh: warning: ${warning}\n`)

@@ -39,7 +39,7 @@
       "path": "../../packages/host/plugin-market"
     },
     {
-      "path": "../../packages/host/webserver"
+      "path": "../../packages/host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../packages/host/frontend-static"

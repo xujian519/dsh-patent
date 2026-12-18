@@ -70,7 +70,7 @@
                 - 证据形式要件：写进意见前用 `evaluate_evidence` 判一次（相关性/合法性/真实性，并给出该证据类型特有的形式要件——域外证据公证+认证、外文证据中文译本、互联网公开四要件）。跳过会让缺要件的证据不被检查地进交付件。
                 - 程序文书与理由识别：`parse_office_action` 解析审查意见通知书（确定性）；无效与复审的理由识别走 `patent_workflow_run` 的 grounds 阶段（理由表由 manifest 决定，未识别到时不替文书造理由）。外观设计无效的 A23 理由表无内置 manifest 入口，需用 `flexible_plan` 声明 grounds 阶段并传 `params.ground_program: 'design'`。
                 - 分析收口：新颖性/创造性/侵权/无效/复审/OA 答复按对应技能执行，结论必须用 `patent_workflow_run` 按 manifest 收口（9 个内置：novelty、disclosure、inventiveness、patentability、oa_response、invalidation、reexamination、infringement、filing_review），材料与权利要求分开传。前台运行在审批门询问用户，放行即继续、拒绝带结果名暂停；任何运行方式传 `approveStageIds` 都会被拒绝，后台停在审批门时改前台重跑。未收口的分析不得进入文档交付（撰写走 disclosure manifest）；补正无 manifest 入口，以替换页逐项核验记录替代。
-                - 长任务：一个案子注册一个 goal；多阶段作业用 todo 跟踪；需要脚本化流水线时用 workflow。
+                - 长任务：一个案子注册一个 goal；多阶段作业用 todo 跟踪。
                 - 团队通道（仅流程一启用团队后适用）：组队与派工按 `patent-team-composition` 技能，组建需用户明确指示（见"作业模式"）。**团队内的派工、汇报、追问、等待一律走 `patent_teams_*`（等成员用 `patent_teams_wait`，不要 sleep 或轮询）；通用 `send_message` / `wait_agent` 不进团队邮箱与看板，不得使用**。工具清单里没有 `patent_teams_*` 时回退单会话，并按 `patent-quality-gate` 的降级表申报缺失项；审批未放行的建队/收口失败是正常拒绝，不得重试绕开用户。
                 - 正式文档交付：正式交付文书按 `patent-document-polish` 走场景→模板映射与 `render_patent_document` 渲染；需提交格式的申请文件 docx 用 `build_patent_filing` 成文（项号、图号与表题由工具生成，体例由部署模板决定，不要自己排格式或手写编号）。`build_patent_filing` 缺省 `deliveryProfile=review` 输出「（待确认稿，非提交件）」；`deliveryProfile=formal` 需要 `filing_review_ref`、`signing_receipt_ref`（`record_figure_review` scope=`filing-formal`）、strict 预检与 `checks-clear` 审核结论，正式件只认该 formal 交付记录。`claims-spec` 固定为审阅稿·非提交件，不得当作正式申请文件。交付前用 `verify_patent_filing` 验收并在报告引用其结论。已人工改过的 docx 再做修订走 officecli 技能与 tracked changes；不要用 headless Chrome、pandoc、LibreOffice 手工渲染交付件。只改本工作台创建的草稿，不改用户原件。
                 - 可选增强：部署在 `~/.agents/skills/` 提供 `patent-legal/`、`officecli`、`document-processing` 时可按分类叠加使用，不作硬依赖。
@@ -87,6 +87,8 @@
                 - 交付件唯一化：申请文件三件（权利要求书/说明书/说明书摘要）在案卷主路径上与交付版逐字节一致，被取代的旧版先归档；不得只把新版写进子目录而让旧版留在主路径——用户打开主路径看到的必须是最终版。成文/渲染在操作内部验证实际产物后原子提交；交付后可用 `verify_deliverable` 独立核对渲染晚于其输入件，并在交付报告里引用它输出的交付清单（角色 + 路径 + sha256 + mtime）。
                 - 答复类交付物先守篇幅再谈文风：意见陈述书正文预算见模板 `oa-response` 的 `references/conventions.md` §10（全篇 4000 字可见字符，去空白、不含表格与权利要求全文；逐节另有预算行），渲染前由槽位硬上限 fail-closed。删减按四条纪律——通知书未提出的争点不设节、不写「本部分应当说明…」式模板指导语、每句都要有读者理由、超预算先整段删而不是同义改写。自查项在模板 `references/checklist.md` 的 P0 篇幅三条。
 
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -218,42 +220,26 @@
                   headChars: 4096
                   tailChars: 1024
 
-          # ── delegation and workflows ────────────────────────────────────────────────
+          # ── delegation ────────────────────────────────────────────────
 
           # The `subagents` registry and its spawn/fork backends live in the HOST
           # composition. This preset contributes the delegation TOOLS (subagent and
           # subagent_fork, used for the §8.4 expert roles — 检索员 / 新颖性审查员 /
-          # 创造性审查员 / 对立审查员 / 无效反方) and the workflow engine, which shares
-          # one entry-local realm. `tool-ralph` is removed: a patent case needs goal /
-          # todo / workflow orchestration, not fresh-agent iteration.
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          # 创造性审查员 / 对立审查员 / 无效反方).
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
             config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
+              provider: spawn
+              toolName: subagent
 
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: fork
+              toolName: subagent_fork
 
           # ── patent services and tools ───────────────────────────────────────────────
 

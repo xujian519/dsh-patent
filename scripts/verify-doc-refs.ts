@@ -5,9 +5,9 @@
  * declarations and vendored source.
  */
 
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { findReferenceViolations, uniqueRepoFiles, type ReferenceViolation as Violation } from './repo-files.ts'
+import { existsSync, readFileSync } from 'node:fs'
+import { relative, resolve, sep } from 'node:path'
+import { uniqueRepoFiles, type ReferenceViolation as Violation } from './repo-files.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -48,13 +48,20 @@ const DOC_REF = /(?<![\w-])(?<![\w-]\/)(?:\bdocs|\.agents\/notes)\/[A-Za-z0-9._/
  * @returns every rejected reference in source order.
  */
 export function findViolations(absPath: string, scanRoot: string = root): Violation[] {
-  return findReferenceViolations(
-    scanRoot,
-    absPath,
-    DOC_REF,
-    ref => ref,
-    ref => !existsSync(resolve(scanRoot, ref)),
-  )
+  const file = relative(scanRoot, absPath).split(sep).join('/')
+  const out: Violation[] = []
+  const lines = readFileSync(absPath, 'utf8').split('\n')
+  for (const [index, line] of lines.entries()) {
+    for (const match of line.matchAll(DOC_REF)) {
+      const ref = match[0]
+      const before = match.index > 0 ? line[match.index - 1] : undefined
+      // A query value (`document=docs/DETAIL.md`) or quoted property value names
+      // a bundle-relative document, not a repository-relative citation.
+      if (before !== undefined && /[='"`]/u.test(before)) continue
+      if (!existsSync(resolve(scanRoot, ref))) out.push({ file, line: index + 1, ref })
+    }
+  }
+  return out
 }
 
 if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {

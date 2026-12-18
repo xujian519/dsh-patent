@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import type { FsTargetKey, FsVersion, FsEditOutcome, FsTarget, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
+import type { FsTargetKey, FsVersion, FsEditOutcome, FsTarget, FsTextWriteOutcome } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ToolRuntime, { type PreToolDecision, type ToolDefinition, type ToolRegistry } from '@deepseek-ai/dsh-tools'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -125,7 +125,7 @@ const fs: ForkEnforcementFs = {
   contains: (parent: FsTarget, candidate: FsTarget): boolean => pathOf(candidate).startsWith(pathOf(parent)),
   processPath: (target: FsTarget): string => pathOf(target),
   // The write the bounded write tool delegates to once containment holds; the fake writes the candidate itself.
-  writeText: (): Promise<FsWriteOutcome> => Promise.resolve({
+  writeText: (): Promise<FsTextWriteOutcome> => Promise.resolve({
     operation: 'update' as const,
     version: brandString<FsVersion>('fake-next'),
     before: null,

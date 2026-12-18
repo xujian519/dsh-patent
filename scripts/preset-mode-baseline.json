@@ -13,6 +13,7 @@
       "requiredRows": [
         "persona",
         "agent-instructions",
+        "progress-updates",
         "time-context",
         "tool-bash",
         "tool-pwsh",
@@ -30,12 +31,9 @@
         "compaction-basic",
         "command-compact",
         "tool-result-pruner",
-        "delegation",
         "tool-subagent-control",
         "tool-subagent",
         "tool-subagent-fork",
-        "workflow-ptc",
-        "tool-workflow",
         "tool-ask-user",
         "tool-todo",
         "tool-web"
@@ -55,6 +53,7 @@
       "requiredRows": [
         "persona",
         "agent-instructions",
+        "progress-updates",
         "time-context",
         "tool-bash",
         "tool-pwsh",
@@ -72,12 +71,9 @@
         "compaction-basic",
         "command-compact",
         "tool-result-pruner",
-        "delegation",
         "tool-subagent-control",
         "tool-subagent",
         "tool-subagent-fork",
-        "workflow-ptc",
-        "tool-workflow",
         "tool-ask-user",
         "tool-todo",
         "tool-web"
@@ -100,6 +96,7 @@
       "requiredRows": [
         "persona",
         "agent-instructions",
+        "progress-updates",
         "time-context",
         "tool-bash",
         "tool-pwsh",
@@ -117,12 +114,9 @@
         "compaction-basic",
         "command-compact",
         "tool-result-pruner",
-        "delegation",
         "tool-subagent-control",
         "tool-subagent",
         "tool-subagent-fork",
-        "workflow-ptc",
-        "tool-workflow",
         "tool-ask-user",
         "tool-todo",
         "tool-web"
@@ -141,6 +135,7 @@
       "requiredRows": [
         "persona",
         "agent-instructions",
+        "progress-updates",
         "time-context",
         "tool-bash",
         "tool-pwsh",
@@ -158,12 +153,9 @@
         "compaction-basic",
         "command-compact",
         "tool-result-pruner",
-        "delegation",
         "tool-subagent-control",
         "tool-subagent",
         "tool-subagent-fork",
-        "workflow-ptc",
-        "tool-workflow",
         "tool-ask-user",
         "tool-todo",
         "tool-web"

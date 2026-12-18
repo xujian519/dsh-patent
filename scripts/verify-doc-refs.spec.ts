@@ -64,6 +64,13 @@ describe('verify-doc-refs', () => {
     ])
   })
 
+  it('ignores a bundle-relative document in a query value or quoted property', () => {
+    const root = layout({
+      'a.tsx': "export const u = '/x?document=docs/DETAIL.md'\nexport const p = { path: 'docs/DETAIL.md' }\n",
+    })
+    expect(findViolations(join(root, 'a.tsx'), root)).toEqual([])
+  })
+
   it('ignores a docs component inside a longer named path', () => {
     // `'/ws/docs/README.md'` names a fixture's virtual workspace file, so the
     // absent repository target is not an authoring error.

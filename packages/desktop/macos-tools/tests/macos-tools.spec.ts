@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentCancelCause, InboxTarget } from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService, unsupportedInbox, createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, unsupportedInbox, createDetachedSessionSync, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -115,7 +115,7 @@ async function harness(options: HarnessOptions = {}): Promise<Harness> {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   const agent = stubAgent(ctx, `macos-tools-${Math.random()}`)
-  ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
 
   const { run, calls } = options.rejectRuns === true ? rejectingRunner() : fakeRunner(options.runnerOutput)
   const approvals: ApprovalRequest[] = []

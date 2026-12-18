@@ -6,7 +6,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   displayFailure, emptyAssistantBlock, toAssistantBlock, toAssistantBlocks,
-  isTokenDelta,
 } from '../src/client/conversation-nodes/event-projection.ts'
 
 describe('toAssistantBlock', () => {
@@ -60,13 +59,5 @@ describe('toAssistantBlock', () => {
     // The auth projection retains nothing provider-derived, so the cause goes with it.
     expect(displayFailure({ code: 'AUTH', message: 'secret', diagnostic: 'ECONNRESET: read ECONNRESET' }))
       .toEqual({ code: 'AUTH', message: '' })
-  })
-
-  it('recognizes only non-empty token deltas', () => {
-    expect(isTokenDelta({ type: 'text-delta', index: 0, text: 'x' } as never)).toBe(true)
-    expect(isTokenDelta({ type: 'reasoning-delta', index: 0, text: '' } as never)).toBe(false)
-    expect(isTokenDelta({ type: 'tool-call-delta', index: 0, id: 'c', argumentsDelta: '', name: 'tool' } as never)).toBe(true)
-    expect(isTokenDelta({ type: 'tool-call-delta', index: 0, id: 'c', argumentsDelta: '' } as never)).toBe(false)
-    expect(isTokenDelta({ type: 'finish', reason: 'stop' } as never)).toBe(false)
   })
 })

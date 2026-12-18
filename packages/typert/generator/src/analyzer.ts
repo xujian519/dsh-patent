@@ -59,6 +59,7 @@ import {
 
 import {
   clientExportSubpaths,
+  hasSplitFaceConfigs,
   hostExportSubpaths,
   isDualFacePackage,
   packageExportTargets,
@@ -777,6 +778,9 @@ class FaceAnalyzer {
       const sourcePath = sourcePathForExport(registration.root, target)
       const sourceFile = this.sourceFiles.get(realPath(sourcePath))
       if (sourceFile === undefined) {
+        // A shared package with separate Host and Client projects exposes only
+        // the exports whose source belongs to the selected face's project.
+        if (existsSync(sourcePath) && hasSplitFaceConfigs(registration.root)) continue
         throw new TypertAnalysisError(
           `typert(${this.face}): ${registration.name} export ${subpath} resolves to missing source ${sourcePath}`,
         )

@@ -39,13 +39,12 @@
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
 | `@deepseek-ai/dsh-tool-fs` | `apply_patch`、`edit`、`read`、`read_image`、`write` | `ctx.workingDirectory`、`ctx.tools`、`ctx.fs`、`ctx.systemPrompt`、`ctx.attachments (image-tool registration)`、`ctx.llm + an image-capable route (image-tool execution)` | `tool/call`、`fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`、`fs/observed after read presence/absence or successful file operation`、`durable attachment (read_image)`、`tool/result` | - | 先读后写／编辑策略由 `@deepseek-ai/dsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`apply_patch` 仅在 `applyPatch: true` 时注册；目录为了记录其 schema 而开启该开关。`dsh-base` 与 Web 的 `standard` preset 开启它；Web 的 `ptc`、`cordis` preset 以及 PTC overlay 显式写出 `applyPatch: false`。 |
 | `@deepseek-ai/dsh-tool-fs-search` | `glob`、`grep` | `ctx.workingDirectory`、`ctx.tools`、`ctx.subprocess`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。 |
-| `@deepseek-ai/dsh-tool-exec-host` | `change_host`, `list_host` | `ctx.tools`、`ctx.execHosts`、`ctx.sessionProjections`、`ctx.systemPrompt`、`ctx.workingDirectory`、`a calling Agent (change_host)` | `tool/call`、`workspace-root/change`、`tool/result` | - | 在 switch 风格下，`allowHostSwitch: true` 会注册 `list_host` 与 `change_host`；目录启用该开关。关闭时，switch 风格的挂载不注册任何工具，但 Host 插件仍可通过 `ctx.toolExecHosts` 选择主机。`parameter` 与 `prefix` 风格不注册这两个工具，而是为支持执行主机的工具添加主机参数或带前缀的副本。 |
+| `@deepseek-ai/dsh-exec-host-policy` | `change_host`、`list_host` | `ctx.tools`、`ctx.execHosts`、`ctx.sessionProjections`、`ctx.systemPrompt`、`ctx.workingDirectory`、`ctx.fs`、`a calling Agent (change_host)` | `tool/call`、`workspace-root/change`、`tool/result` | - | switch 风格注册 `list_host` 和 `change_host`，并且只向 Session 可以使用多于一台机器的 Agent 提供它们；Host 插件通过 `ctx.execHostPolicy` 记录这些机器。`parameter` 和 `prefix` 风格不注册这两个工具，而是为支持执行主机的工具增加主机参数或带前缀的副本。 |
 | `@deepseek-ai/dsh-tool-terminal` | `terminal_close`、`terminal_list`、`terminal_open`、`terminal_read`、`terminal_send`、`terminal_signal` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`ctx.systemPrompt`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | 这 6 个终端工具需要选择启用，用于补充一次性 bash／文件系统工具。`terminal_send(run_in_background: true)` 会注册到 `ctx.jobs`；schema 不包含 TUI、具名按键序列、BEL、调整尺寸、自动启动和跨 agent 共享。 |
 | `@deepseek-ai/dsh-terminal-panel` | `user_terminal_list`、`user_terminal_read` | `ctx.tools`、`ctx.systemPrompt`、`ctx.terminals`、`ctx.terminalController`、`ctx.sandboxPolicy`、`a calling Agent` | `tool/call`、`tool/result` | - | 本包还用 Web 侧栏终端承载 6 个 `terminal_*` 工具。`user_terminal_list` 和 `user_terminal_read` 只读取用户控制的终端；`readUserTerminals: false` 会移除这两个工具。 |
 | `@deepseek-ai/dsh-tool-goal` | `create_goal`、`get_goal`、`update_goal` | `ctx.tools`、`ctx.agents`、`ctx.goals`、`ctx.systemPrompt`、`a calling Agent in an authorized open turn` | `tool/call`、`goal/change for mutations`、`tool/result` | - | create、edit、pause 和 resume 要求直接来自人类的根权限；complete 和 blocked 也接受确切的当前 Goal Round。blocked 的默认下限是 3 个获准的 Round。 |
 | `@deepseek-ai/dsh-tool-schedule` | `schedule_create`、`schedule_edit`、`schedule_list`、`schedule_view` | `ctx.tools`、`ctx.schedule`、`ctx.systemPrompt` | `tool/call`、Schedule storage domain 创建、更新或删除、`tool/result` | - | preset 或 Agent scope 挂载本包，并决定哪些 Agent 获得工具。管理工具按 id 跨会话读写 Host 的任务。任务保存 RFC 5545 重复规则，执行位置可选已有会话、首次创建后复用的会话或每次运行新建的会话。委派子 Agent 不能调用这些工具。 |
 | `@deepseek-ai/dsh-tool-lsp` | `lsp` | `ctx.workingDirectory`、`ctx.tools`、`ctx.lsp`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，因此其模型可见 schema 在更换提供方时保持稳定。运行时要求已注册提供方，例如 `@deepseek-ai/dsh-lsp-stdio`；如果没有提供方，查询会返回结构化 `LSP_UNAVAILABLE` 错误，而不会改变 schema。 |
-| `@deepseek-ai/dsh-tool-ralph` | `ralph` | `ctx.tools`、`ctx.workflowEngine`、`ctx.subagents`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents every fresh round)` | `tool/call`、`tool/result`、`workflow and child session events during execution` | - | 固定的前台工作流会在每个 Round 启动一个全新的结构化子级；模型只能选择不可变目标和可选的 Round 上限。 |
 | `@deepseek-ai/dsh-tool-skill` | `skill` | `ctx.workingDirectory`、`ctx.tools`、`ctx.agents`、`ctx.skills` | `tool/call`、`tool/result`、`user/message replacement catalogs via agent.inject()` | - | - |
 | `@deepseek-ai/dsh-tool-self-evolve` | `self_evolve_inspect_patterns`、`self_evolve_now` | `ctx.tools`、`ctx.systemPrompt`、`ctx.selfEvolve`、`ctx.agents` | `tool/call`、`tool/result`、`self-evolve/start | end brackets when a loop runs` | - | 两个工具驱动 self-evolve 能力缝：`self_evolve_inspect_patterns` 读取会话投影出的失败模式，`self_evolve_now` 启动一次显式循环。基础提供方仅面向 L1-skill 与 L2-context；L3-workflow 与 L4-harness 请求暂不产生提案。 |
 | `@deepseek-ai/dsh-tool-session-list` | `list_session`, `list_workspace` | `ctx.tools`, `ctx.sessions`, `ctx.sessionQuery`, `ctx.workspaceRegistry`, `ctx.sessionProjections` | `tool/call`, `tool/result` | - | 可选启用的只读访问，覆盖已挂载运行时中全部 Workspace 与 Session 的列表元数据。冷标题与活跃度走可选的投影缓存；缺失值表现为 null 标题与按创建时间计算的排序。不会激活任何 Agent。 |
@@ -72,8 +71,7 @@
 | `@deepseek-ai/dsh-writing-patterns` | `query_writing_patterns` | `ctx.tools`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | query_writing_patterns selects drafting and office-action patterns from the packaged corpus by category, keyword, or case features, and returns the matched patterns with the compiled `&lt;writing_skills>` block; the same block is injected as a system-prompt section so the drafting discipline is present without a call. |
 | `@deepseek-ai/dsh-doc-template` | `list_doc_templates`, `render_doc_template` | `ctx.tools`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | list_doc_templates 列出随包的文档模板及其变量与支持的格式；render_doc_template 用给定变量把其中一个渲染为 Markdown、HTML 或 DOCX，并返回文档、残余占位符与变量警告。部署还可在 `styleGuide` 中指定已加载的书写风格名，把该风格指南作为系统提示段落注入。 |
 | `@deepseek-ai/dsh-patent-teams` | `patent_teams_add_member`, `patent_teams_archive`, `patent_teams_claim_task`, `patent_teams_create`, `patent_teams_create_task`, `patent_teams_delete`, `patent_teams_reassign_task`, `patent_teams_remove_member`, `patent_teams_send_message`, `patent_teams_status`, `patent_teams_update_task`, `patent_teams_wait` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `a calling Agent as captain (member spawn/follow-up)` | `tool/call`, `tool/result`, `patent-teams/* session events` | - | The durable multi-agent team service for the patent domain: create a team (you become captain), add continuable subagent members by role, break the goal into dependency-aware tasks, and let the shared-task scheduler wake idle members. Member spawn and messaging use the captain as the direct parent, so a team survives harness restarts. |
-| `@deepseek-ai/dsh-experimental-tool-worktree` | `create_worktree` | `ctx.tools`, `ctx.worktrees`, `a calling Agent` | `tool/call`, `Git branch and checkout`, `working-directory/change`, `tool/result` | - | 在 Web 和 Desktop 上通过变更请求与工作树组合包启用；其他 profile 可以选择独立组合包。在现有写权限下从固定的本地提交创建新分支与检出目录，再改变 Session 工作目录。离开时保留分支与检出目录。 |
-| `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
+| `@deepseek-ai/dsh-experimental-tool-worktree` | `enter_worktree`, `exit_worktree` | `ctx.tools`, `ctx.worktrees`, `a calling Agent` | `tool/call`, `Git branch and checkout`, `workspace-root/change`, `tool/result` | - | 在 Web 和 Desktop 上通过变更请求与工作树组合包启用；其他 profile 可以选择独立组合包。`enter_worktree` 把 Session 移入名称在它所在检出的池中选中的工作树，没有同名工作树时在现有写权限下从固定的本地提交创建新分支与检出目录。`exit_worktree` 把 Session 送回它来自的检出目录；分支与检出目录保留。 |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
 | `@deepseek-ai/dsh-macos-tools` | `macos_app`、`macos_clipboard_get`、`macos_clipboard_set`、`macos_notify`、`macos_open_path`、`macos_open_url`、`macos_speak` | `ctx.tools`、`ctx.approval（打开/读剪贴板/应用启停的一次性许可；缺失即拒绝）` | `tool/call`、`tool/result`、`受控调用的 approval/asked + approval/decided` | - | 七个基于系统 CLI 的 macOS 原生工具（打开/显示、浏览器网址、剪贴板读写、通知、朗读、应用控制）；每次调用都以参数数组启动绝对路径的可执行文件，绝不使用 shell 字符串。 |
@@ -84,7 +82,7 @@
 
 ### `im_history`
 
-读取一个你有权读取的 IM 聊天的一页消息。用 before 翻旧消息、after 翻新消息，游标都是 seq 编号。
+读取你有权读取的 IM 聊天中有限长度的一页历史消息。用 before 向前翻更早的消息，或用 after 向后翻更新的消息，两个游标均为 seq 序号。
 
 ```json
 {
@@ -92,7 +90,7 @@
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "before": {
       "type": "integer",
@@ -110,11 +108,11 @@
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_members`
 
-列出某个你有权读取的聊天中的成员，以及提及他们所用的 markdown：提及会寻址平台用户 id 并显示名字。用 query 过滤，不要手工翻页。
+列出你有权读取的聊天成员，每项附带用于提及对方的 markdown：提及会指向平台用户 id 并显示名称。请用 query 过滤，而不要手动翻页。
 
 ```json
 {
@@ -122,7 +120,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "query": {
       "type": "string",
@@ -132,11 +130,11 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_read`
 
-读取一个你有权读取的 IM 聊天中的一条消息：发送者、时间、文本、引用与媒体标签。
+读取你有权读取的 IM 聊天中的单条消息：发送者、时间、正文、引用与媒体标签。
 
 ```json
 {
@@ -148,7 +146,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
     },
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     }
   },
   "required": [
@@ -157,11 +155,11 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_read_file`
 
-将某个媒体标签（如 [文件 #12.2 report.pdf]）对应的文件保存到工作区，并返回可用文件工具打开的路径。
+将单个媒体标签（如 [文件 #12.2 report.pdf]）对应的文件保存到工作区，并返回可供文件工具打开的路径。
 
 ```json
 {
@@ -169,7 +167,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "id": {
       "type": "string",
@@ -182,11 +180,11 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_read_image`
 
-读取某个媒体标签（如 [图片 #12.1]）的图片并查看。
+读取单个媒体标签（如 [图片 #12.1]）对应的图片并查看其内容。
 
 ```json
 {
@@ -194,7 +192,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "id": {
       "type": "string",
@@ -207,11 +205,11 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_reply`
 
-向你有权写入的 IM 聊天中的某条消息发布一条 markdown 回复；回复线程或话题内的消息会留在原处。
+向你有权写入的 IM 聊天发布一条引用某消息的 markdown 回复。
 
 ```json
 {
@@ -219,7 +217,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "message": {
       "type": "string",
@@ -228,10 +226,6 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
     "text": {
       "type": "string",
       "description": "Complete markdown reply."
-    },
-    "thread": {
-      "type": "boolean",
-      "description": "Also answer inside that message thread."
     }
   },
   "required": [
@@ -241,7 +235,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_send`
 
@@ -253,15 +247,11 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "text": {
       "type": "string",
       "description": "Complete markdown to publish as one message."
-    },
-    "thread": {
-      "type": "string",
-      "description": "Thread id to publish into; omit to answer in the thread this session answered last, or the chat itself when none."
     }
   },
   "required": [
@@ -270,11 +260,11 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_send_file`
 
-向你有权写入的 IM 聊天发布一个本地文件，可作为图片、视频、音频或文件消息；扩展名决定平台消息类型。
+将本地文件作为图片、视频、音频或文件消息发布到你有权写入的 IM 聊天中；扩展名决定平台消息类型。
 
 ```json
 {
@@ -282,7 +272,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "path": {
       "type": "string",
@@ -290,7 +280,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
     },
     "quote": {
       "type": "string",
-      "description": "Message to answer, by key or seq; omit to publish in the thread this session answered last, or the chat itself when none."
+      "description": "Message to answer, by key or seq; omit to publish without quoting."
     }
   },
   "required": [
@@ -299,9 +289,9 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
-读取调用方有权使用的聊天的消息、历史页与媒体，显式发布 markdown 消息、回复或文件，并读取某条消息的一张图片或一个文件。`tools.readOnly` 只注册读取操作。除非会话流式输出回复，助手输出保持私密；不确定的发送绝不自动重试。
+读取调用方可使用的聊天中的消息、历史页与媒体，显式发布 markdown 消息、回复或文件，并读取消息中的一张图片或一个文件。`tools.readOnly` 只注册读取工具。除非会话以流式方式回复，否则助手输出保持私有；结果不确定的发送绝不会自动重试。
 
 <a id="deepseek-aidsh-tool-session-control"></a>
 
@@ -1672,13 +1662,13 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 
 glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。
 
-<a id="deepseek-aidsh-tool-exec-host"></a>
+<a id="deepseek-aidsh-exec-host-policy"></a>
 
-## `@deepseek-ai/dsh-tool-exec-host`
+## `@deepseek-ai/dsh-exec-host-policy`
 
 ### `change_host`
 
-选择后续工具调用运行所在的主机；工具名称与参数保持不变。不支持所选主机的工具会失败；重新选择本机即可再次使用它们。在 run_code 程序内调用时，该选择从下一次 run_code 调用起生效，当前程序仍在其原主机上继续运行。
+选择后续工具调用所在的主机；工具名称和参数保持不变。不支持所选主机的工具调用失败；请选择支持它们的主机。在 run_code 程序中调用时，选择从下一次 run_code 调用起生效，程序的工具调用仍留在其当前主机上。
 
 ```json
 {
@@ -1690,7 +1680,7 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
     },
     "cwd": {
       "type": "string",
-      "description": "Directory on the host that relative paths resolve against; relative to the host's last directory. Defaults to the last directory used on that host, else the host's default directory. Not accepted for the local host."
+      "description": "Directory on the host that relative paths resolve against; relative to the host's last directory. Defaults to the last directory used on that host, at first the one this session was given there. Not accepted for the local host."
     }
   },
   "required": [
@@ -1699,11 +1689,11 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 }
 ```
 
-Source: [`packages/experimental/tool-exec-host/src/change-host.ts`](../packages/experimental/tool-exec-host/src/change-host.ts)
+来源：[`packages/experimental/exec-host-policy/src/change-host.ts`](../packages/experimental/exec-host-policy/src/change-host.ts)
 
 ### `list_host`
 
-列出已配置的主机及其显示名称。
+列出你的工具调用可以在其上运行的主机及其显示名称。
 
 ```json
 {
@@ -1712,9 +1702,9 @@ Source: [`packages/experimental/tool-exec-host/src/change-host.ts`](../packages/
 }
 ```
 
-Source: [`packages/experimental/tool-exec-host/src/list-host.ts`](../packages/experimental/tool-exec-host/src/list-host.ts)
+来源：[`packages/experimental/exec-host-policy/src/list-host.ts`](../packages/experimental/exec-host-policy/src/list-host.ts)
 
-在 switch 风格下，`allowHostSwitch: true` 会注册 `list_host` 与 `change_host`；目录启用该开关。关闭时，switch 风格的挂载不注册任何工具，但 Host 插件仍可通过 `ctx.toolExecHosts` 选择主机。`parameter` 与 `prefix` 风格不注册这两个工具，而是为支持执行主机的工具添加主机参数或带前缀的副本。
+switch 风格注册 `list_host` 和 `change_host`，并且只向 Session 可以使用多于一台机器的 Agent 提供它们；Host 插件通过 `ctx.execHostPolicy` 记录这些机器。`parameter` 和 `prefix` 风格不注册这两个工具，而是为支持执行主机的工具增加主机参数或带前缀的副本。
 
 <a id="deepseek-aidsh-tool-terminal"></a>
 
@@ -2219,37 +2209,6 @@ preset 或 Agent scope 挂载本包，并决定哪些 Agent 获得工具。管�
 来源：[`packages/lsp/tool-lsp/src/index.ts`](../packages/lsp/tool-lsp/src/index.ts)
 
 lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，因此其模型可见 schema 在更换提供方时保持稳定。运行时要求已注册提供方，例如 `@deepseek-ai/dsh-lsp-stdio`；如果没有提供方，查询会返回结构化 `LSP_UNAVAILABLE` 错误，而不会改变 schema。
-
-<a id="deepseek-aidsh-tool-ralph"></a>
-
-## `@deepseek-ai/dsh-tool-ralph`
-
-### `ralph`
-
-围绕一个不可变目标运行使用全新 agent 的前台 Ralph 循环。仅当直接人类明确要求 Ralph 或使用全新 agent 迭代时使用。每个 Round 都会启动一个全新子级，该子级看不到父级对话或先前子会话；共享工作区充当长期记忆，Round 之间只传递有界的结构化报告。当工作进程报告完成、报告具体阻塞项或达到 Round 上限时，调用返回。普通的长期同会话工作应使用 goal 工具。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "objective": {
-      "type": "string",
-      "description": "The immutable completion objective for every fresh Ralph round."
-    },
-    "maxRounds": {
-      "type": "number",
-      "description": "Optional positive safe-integer round cap, bounded by the deployment ceiling."
-    }
-  },
-  "required": [
-    "objective"
-  ]
-}
-```
-
-来源：[`packages/experimental/tool-ralph/src/index.ts`](../packages/experimental/tool-ralph/src/index.ts)
-
-固定的前台工作流会在每个 Round 启动一个全新的结构化子级；模型只能选择不可变目标和可选的 Round 上限。
 
 <a id="deepseek-aidsh-tool-skill"></a>
 
@@ -12278,102 +12237,6 @@ The durable multi-agent team service for the patent domain: create a team (you b
 来源：[`packages/experimental/tool-worktree/src/index.ts`](../packages/experimental/tool-worktree/src/index.ts)
 
 在 Web 和 Desktop 上通过变更请求与工作树组合包启用；其他 profile 可以选择独立组合包。`enter_worktree` 把 Session 移入它所在检出的工作树池中由 name 选定的工作树；池中没有该名字时，在现有写权限下从固定的本地提交新建分支与检出目录。`exit_worktree` 让 Session 回到它来自的检出目录；分支与检出目录仍然保留。
-
-<a id="deepseek-aidsh-tool-workflow"></a>
-
-## `@deepseek-ai/dsh-tool-workflow`
-
-### `workflow`
-
-运行用于大规模编排 subagent 的 JavaScript 工作流脚本。当工作会分散到许多相互独立的部分时，请使用此工具，例如审查大量文件、执行迁移、开展多角度研究或对发现进行对抗式验证；此时应将编排写成脚本，而不是逐轮委派。
-
-脚本函数体提供以下钩子：
-
-- `agent(prompt, opts?): Promise<any>`：运行一个 subagent 直至完成。不提供 `opts.schema` 时，解析为子级最终文本；提供 `opts.schema` 时，它必须是以对象为根、且**只能**使用 type/properties/required/additionalProperties/items/enum/const/oneOf 的 JSON Schema，此时解析为通过校验的对象。子级失败时解析为 `null`，可使用 `.filter(Boolean)` 过滤。其他选项包括 `label`（显示名称）、`phase`（进度组），以及相互独立的 `provider`／`model` LLM（大语言模型）目标覆盖项。
-- `pipeline(items, ...stages): Promise<any[]>`：让每个条目分别经过各阶段，阶段之间**没有**屏障；多阶段工作优先使用它。每个阶段接收 `(prev, item, index)`。阶段异常会将该**条目**变为 `null`，并跳过它的剩余阶段。
-- `parallel(thunks): Promise<any[]>`：并发运行零参数函数并等待**全部**完成。它会形成屏障，仅当某个阶段确实需要汇总全部先前结果时使用。抛出异常的 thunk 解析为 `null`。
-- `phase(title)`：开始一个进度阶段；`log(message)`：说明进度；`args`：工具调用的 `args` 输入，原样提供。
-
-如果误用钩子（参数错误、未知选项、不受支持的 schema、触发上限），整个脚本会终止，而不会产生 `null`。脚本没有文件系统、网络、定时器或 Node.js API；具体工作由 agent 完成。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "script": {
-      "type": "string",
-      "description": "The plain JavaScript body, not TypeScript and without an `export const meta` statement; top-level await is allowed. End with `return <value>`; the JSON-serializable value is this tool's result."
-    },
-    "meta": {
-      "type": "object",
-      "description": "The workflow identity as plain JSON, not code.",
-      "additionalProperties": true,
-      "properties": {
-        "name": {
-          "type": "string",
-          "description": "Short kebab-case workflow name."
-        },
-        "description": {
-          "type": "string",
-          "description": "One-line description of what the workflow does."
-        },
-        "whenToUse": {
-          "type": "string",
-          "description": "Optional guidance on when this workflow applies."
-        },
-        "phases": {
-          "type": "array",
-          "description": "Optional phase declarations matched by phase() calls.",
-          "items": {
-            "type": "object",
-            "additionalProperties": true,
-            "properties": {
-              "title": {
-                "type": "string",
-                "description": "The phase title phase() calls match by exact string."
-              },
-              "detail": {
-                "type": "string",
-                "description": "Optional one-line description of the phase."
-              },
-              "provider": {
-                "type": "string",
-                "description": "Optional provider override this phase is expected to use."
-              },
-              "model": {
-                "type": "string",
-                "description": "Optional model override this phase is expected to use."
-              }
-            },
-            "required": [
-              "title"
-            ]
-          }
-        }
-      },
-      "required": [
-        "name",
-        "description"
-      ]
-    },
-    "args": {
-      "type": "object",
-      "description": "Optional JSON input exposed to the script as the `args` global (wrap a bare list as a field, e.g. {\"files\": [...]}).",
-      "additionalProperties": true
-    },
-    "run_in_background": {
-      "type": "boolean",
-      "description": "Run as a background job: return a job id immediately instead of waiting; the return value arrives with the completion notice."
-    }
-  },
-  "required": [
-    "script",
-    "meta"
-  ]
-}
-```
-
-来源：[`packages/workflow/tool-workflow/src/index.ts`](../packages/workflow/tool-workflow/src/index.ts)
 
 <a id="deepseek-aidsh-tool-workspace-dependencies"></a>
 

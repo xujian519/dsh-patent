@@ -44,7 +44,7 @@ interface ChecklistItem {
  * an empty `rules` list means the judgement is not mechanical.
  */
 const MECHANICAL_CHECKLIST: readonly ChecklistItem[] = [
-  { id: 'MECH-DC-001', title: '标号不统一（权要/说明书/附图三处）', rules: ['figure_mark_consistency', 'term_mark_consistency'], needs: ['claims', 'figure_analysis'] },
+  { id: 'MECH-DC-001', title: '标号不统一（权要/说明书/附图三处）', rules: ['figure_mark_consistency', 'claim_figure_mark_reference', 'term_mark_consistency'], needs: ['claims', 'figure_analysis'] },
   { id: 'MECH-DC-002', title: '组件命名不一致（一物多名）', rules: ['term_mark_consistency'], partial: '规则只核带标号的名称配对（同号多名、同名多号）；不含标号的部件用不同叫法需人工通读比对' },
   { id: 'MECH-DC-003', title: '附图标号缺失（漏标号）', rules: [] },
   { id: 'MECH-DC-004', title: '含宣传性用语', rules: ['commercial-language', 'commercial_advertising', 'title_prohibited_word', 'abstract_commercial_advertising', 'placeholder_content'] },
@@ -68,7 +68,7 @@ const MECHANICAL_CHECKLIST: readonly ChecklistItem[] = [
   { id: 'MECH-DC-022', title: '实用新型含组合物/无固定形状', rules: ['utility_model_composition'], needs: ['claims', 'patent_type'] },
   { id: 'MECH-DC-023', title: '实用新型改进点在材料/方法', rules: [] },
   { id: 'MECH-DC-024', title: '机械产品缺附图', rules: ['drawings', 'drawing_count', 'declared_no_drawings_with_refs', 'utility_model_drawings'], needs: ['patent_type'], partial: '规则只核附图说明与正文引用的一致性、声明数量，以及实用新型是否缺附图；机械产品本身是否必须有附图需人工判断' },
-  { id: 'MECH-DC-025', title: '附图标号与权要/说明书不一致', rules: ['figure_mark_consistency', 'term_mark_consistency'], needs: ['claims', 'figure_analysis'] },
+  { id: 'MECH-DC-025', title: '附图标号与权要/说明书不一致', rules: ['figure_mark_consistency', 'claim_figure_mark_reference', 'term_mark_consistency'], needs: ['claims', 'figure_analysis'] },
   { id: 'MECH-DC-026', title: '背景技术未引证（自认陷阱）', rules: ['background_citation'], partial: '规则只核背景技术引证是否给出国别、公开号与公开日；是否构成技术问题自认需人工判断' },
   { id: 'MECH-DC-027', title: '背景技术大段抄录对比文件', rules: [] },
   { id: 'MECH-DC-028', title: '修改超范围', rules: [] },

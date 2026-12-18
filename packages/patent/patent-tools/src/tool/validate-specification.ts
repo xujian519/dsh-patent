@@ -25,6 +25,7 @@ import { draftTextsChars, draftTextsDigest, locateMatch } from '@deepseek-ai/dsh
 import { evaluatedTexts, EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'
 import { FIGURE_ANALYSIS_INPUT_SCHEMA } from './internal/figure-schemas.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
+import { checkClaimMarkReferences } from '../figure/claim-figure-coverage.ts'
 import { checkAbstract } from './spec-abstract.ts'
 import { checkChemicalClaimSubjectMatter, checkChemicalDisclosure } from './spec-chemical.ts'
 import { checkClaimCoverage, checkClaimSet } from './spec-claim-coverage.ts'
@@ -206,6 +207,15 @@ function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolea
         reason: '未提供附图分析结果，图面标号未核',
         blocking: true,
       })
+    } else {
+      const claimReferences = checkClaimMarkReferences(input.claims, input.figure_analysis)
+      if (claimReferences.status === 'not_assessed') {
+        items.push({
+          id: 'claim-figure-marks',
+          label: '权项引用附图标记',
+          reason: claimReferences.summary,
+        })
+      }
     }
     if (input.numeral_table === undefined) {
       items.push({

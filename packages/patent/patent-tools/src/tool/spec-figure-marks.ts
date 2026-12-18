@@ -75,14 +75,17 @@ function violation(
 /**
  * Figure-mark consistency: drawing-description marks vs. figure-analysis marks.
  * Unusable figures are skipped per-figure (no all-or-nothing); a mark present in
- * the figure but absent from the drawing description is a warning (漏标), and a
- * mark listed in the description but absent from the figure is an error (悬空).
+ * the figure but absent from the drawing description is a warning (漏标), a mark
+ * listed in the description but absent from the figure is an error (悬空), and a
+ * mark present on the figure but never mentioned in the specification body is a
+ * warning. Claims and the numeral table cannot substitute for description or
+ * figure evidence. Claim mark references are reported under
+ * `claim_figure_mark_reference`, separate from description support and figure presence.
  * @param text - the specification text (drawing-description section).
  * @param figureAnalysis - the figure-analysis results.
  * @param claims - the claims text (optional); bracketed marks there must exist in a figure.
- * @param numeralTable - the scoped numeral table (optional); a registered mark stays
- *   out of the dangling set when the figure analysis misses it, because a missed read
- *   does not establish that the drawing lacks the mark.
+ * @param numeralTable - the scoped numeral table (optional); it is used only by the
+ *   registration check and does not suppress a dangling mark.
  * @returns the consistency violations found.
  */
 export function checkFigureMarkConsistency(
@@ -140,14 +143,14 @@ export function checkFigureMarkConsistency(
         violations.push(violation(
           'figure_mark_consistency',
           'warning',
-          `附图标记 ${finding.refs.join('、')} 未在说明书正文（具体实施方式）或权利要求中提及`,
+          `附图标记 ${finding.refs.join('、')} 未在说明书正文（具体实施方式）提及`,
           '在具体实施方式中对照附图标记说明对应部件，保持图文一致',
           '具体实施方式',
         ))
         break
       case 'claim-mark-not-on-figure':
         violations.push(violation(
-          'figure_mark_consistency',
+          'claim_figure_mark_reference',
           'warning',
           `权利要求引用的附图标记 ${finding.refs.join('、')} 在附图中不存在`,
           '核对权利要求中的括号标号与图面标号，删除或更正不存在的标号',

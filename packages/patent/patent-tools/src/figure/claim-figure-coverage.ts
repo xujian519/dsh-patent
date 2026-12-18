@@ -16,7 +16,9 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/claim-figure-coverage
  */
 
+import { extractNameNumeralPairs } from '@deepseek-ai/dsh-patent-core'
 import type { FigureCheckStatus } from '@deepseek-ai/dsh-patent-core'
+import { extractClaimMarks } from './figure-text.ts'
 import { defaultRelationDirection, normalizeRelationCore } from './relations.ts'
 import type { AnalysisRelationKind, RelationDirection } from './relations.ts'
 
@@ -103,6 +105,118 @@ export type ClaimFigureCoverageOptions = {
    * 「没有标号或关系」而报出确定失败。
    */
   unavailableFigures?: readonly { readonly figureNumber: number; readonly reason: string }[] | undefined
+}
+
+/**
+ * 权项引用附图标记的独立报告：只回答「权项是否引用标号、引用的标号是否在图面
+ * 存在」。技术特征是否在说明书有依据由 `spec-claim-coverage.checkClaimCoverage`
+ * 单独报告，说明书文字与图面的双向对应由 `figure-consistency` 单独报告，三者不互相替代。
+ */
+export type ClaimMarkReferenceReport = {
+  /** 权项标号引用状态；无标号引用为 `not_applicable`，缺权项或写法不可靠为 `not_assessed`。 */
+  status: FigureCheckStatus
+  /** 权项中识别到的括号标号。 */
+  referencedMarks: string[]
+  /** 引用了但图面不存在的标号。 */
+  missingMarks: string[]
+  /** 权项中未加括号、无法可靠判定为附图标记的写法。 */
+  unreliableMarks: string[]
+  /** 人类可读摘要。 */
+  summary: string
+}
+
+/** 权项标号引用核对所需的最小图面事实；`usable=false` 或缺组件表表示图面未完成识别。 */
+export type ClaimMarkReferenceFigure = {
+  /** 识图结果是否可用；缺省按可用处理。 */
+  readonly usable?: boolean | undefined
+  /** 识别出的组件标号；缺省表示没有组件表。 */
+  readonly components?: readonly { readonly refNumber: string }[] | undefined
+}
+
+/**
+ * 核对权利要求是否引用附图标记，以及引用的标记是否出现在图面。
+ *
+ * 权利要求中的标记按细则第二十二条第四款只认括号形式；未加括号的「名称+数字」
+ * 可能是数量、编号或标号，识别不可靠时返回 `not_assessed`，不据此报通过或失败。
+ * @param claims - 权利要求书全文；缺失或空白时返回 `not_assessed`。
+ * @param figures - 图面识别结果；任一张不可用时，缺失标号只记 `not_assessed`。
+ * @returns 独立报告；本结论不替代技术特征的说明书支持或图面语义复核。
+ */
+export function checkClaimMarkReferences(
+  claims: string | undefined,
+  figures: readonly ClaimMarkReferenceFigure[],
+): ClaimMarkReferenceReport {
+  if (claims === undefined || claims.trim() === '') {
+    return {
+      status: 'not_assessed',
+      referencedMarks: [],
+      missingMarks: [],
+      unreliableMarks: [],
+      summary: '未提供权利要求全文，权项是否引用附图标记未评估。',
+    }
+  }
+  const unreliableMarks = [...new Set(
+    extractNameNumeralPairs(claims)
+      .filter(pair => pair.form === 'bare')
+      .map(pair => `${pair.name}${pair.numeral}`),
+  )]
+  const referencedMarks = extractClaimMarks(claims)
+  if (unreliableMarks.length > 0) {
+    return {
+      status: 'not_assessed',
+      referencedMarks,
+      missingMarks: [],
+      unreliableMarks,
+      summary: `权利要求存在未加括号的标号写法（${unreliableMarks.join('、')}），无法可靠识别附图标记引用，未评估。`,
+    }
+  }
+  if (referencedMarks.length === 0) {
+    return {
+      status: 'not_applicable',
+      referencedMarks: [],
+      missingMarks: [],
+      unreliableMarks: [],
+      summary: '权利要求未引用附图标记，权项引用标号检查不适用。',
+    }
+  }
+  const known = new Set<string>()
+  let complete = figures.length > 0
+  for (const figure of figures) {
+    if (figure.usable === false || figure.components === undefined) {
+      complete = false
+      continue
+    }
+    for (const component of figure.components) {
+      const ref = component.refNumber.trim().normalize('NFKC')
+      if (ref !== '') known.add(ref)
+    }
+  }
+  const missingMarks = referencedMarks.filter(mark => !known.has(mark.normalize('NFKC')))
+  if (missingMarks.length === 0) {
+    return {
+      status: 'passed',
+      referencedMarks,
+      missingMarks: [],
+      unreliableMarks: [],
+      summary: `权项引用的附图标记 ${referencedMarks.join('、')} 均在图面存在。`,
+    }
+  }
+  if (!complete) {
+    return {
+      status: 'not_assessed',
+      referencedMarks,
+      missingMarks,
+      unreliableMarks: [],
+      summary: `图面分析不完整，权项引用的附图标记 ${missingMarks.join('、')} 是否在图面存在未评估。`,
+    }
+  }
+  return {
+    status: 'failed',
+    referencedMarks,
+    missingMarks,
+    unreliableMarks: [],
+    summary: `权利要求引用的附图标记 ${missingMarks.join('、')} 在附图中不存在。`,
+  }
 }
 
 /** 覆盖报告。 */

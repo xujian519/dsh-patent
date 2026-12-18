@@ -346,3 +346,10 @@ corrections:
     contains: 涉及国防利益需要保密
     sourceAbsent: { dir: packages/patent/patent-deadline/src, text: 实施细则第7条 }
     test: { file: scripts/verify-patent-rule-alignment.spec.ts, title: 细则第7条是保密专利，期限引擎不把它当作期限 }
+  - id: rule-20-5-utility-model-drawings
+    law: 专利法实施细则
+    article: 20
+    paragraph: 5
+    contains: 实用新型专利申请说明书应当有表示要求保护的产品的形状、构造或者其结合的附图
+    sourceAbsent: { dir: packages/patent/patent-tools/src/tool, text: 《专利法》第二十七条 }
+    test: { file: packages/patent/patent-tools/tests/validate-specification.spec.ts, title: 实用新型缺图引用细则第二十条第五款与指南第一部分第二章7.3 }

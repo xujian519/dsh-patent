@@ -443,14 +443,15 @@ describe('figure mark consistency', () => {
     expect(dangling?.message).toContain('2')
   })
 
-  it('does not treat a mark registered in the numeral table as dangling', () => {
+  it('reports a mark dangling when it is only registered in the numeral table', () => {
     const figures = [{ usable: true, components: [{ refNumber: '1' }, { refNumber: '3' }] }]
     const out = validateSpecification({
       text: FIGURE_SPEC,
       figure_analysis: figures,
       numeral_table: [{ numeral: '2' }],
     })
-    expect(out.violations.find(x => x.rule === 'figure_mark_consistency' && x.severity === 'error')).toBeUndefined()
+    const dangling = out.violations.find(x => x.rule === 'figure_mark_consistency' && x.severity === 'error')
+    expect(dangling?.message).toContain('2')
   })
 
   it('accepts an unmodified analyze_patent_figure result through the parameter schema', () => {
@@ -485,14 +486,16 @@ describe('figure mark consistency', () => {
   })
 
   it('does not read a step ordinal or a measurement as a mark', () => {
-    const text = '## 技术领域\n本发明涉及一种装置。\n## 附图说明\n图1是结构示意图；图中：1-壳体；10-底座；\n## 具体实施方式\n第1步，将材料加热至10℃。'
-    const violations = checkFigureMarkConsistency(text, [
-      { usable: true, components: [{ refNumber: '1' }, { refNumber: '10' }] },
-    ])
-    const unmentioned = violations.find(v =>
-      v.rule === 'figure_mark_consistency' && v.severity === 'warning' && v.message.includes('未在说明书正文'))
-    expect(unmentioned?.message).toContain('1')
-    expect(unmentioned?.message).toContain('10')
+    for (const body of ['第1步，将材料加热至10℃。', '步骤1：将材料加热至10毫米。']) {
+      const text = `## 技术领域\n本发明涉及一种装置。\n## 附图说明\n图1是结构示意图；图中：1-壳体；10-底座；\n## 具体实施方式\n${body}`
+      const violations = checkFigureMarkConsistency(text, [
+        { usable: true, components: [{ refNumber: '1' }, { refNumber: '10' }] },
+      ])
+      const unmentioned = violations.find(v =>
+        v.rule === 'figure_mark_consistency' && v.severity === 'warning' && v.message.includes('未在说明书正文'))
+      expect(unmentioned?.message).toContain('1')
+      expect(unmentioned?.message).toContain('10')
+    }
   })
 
   it('counts a mark at the end of the text as mentioned', () => {
@@ -546,12 +549,24 @@ describe('figure mark consistency', () => {
 
   it('权利要求括号标号必须在图面存在，标号提取去重', () => {
     expect(extractClaimMarks('一种装置，包括壳体（100）和盖体(102)，所述壳体（100）……')).toEqual(['100', '102'])
+    expect(extractClaimMarks('一种方法，包括步骤（1）和壳体（10）。')).toEqual(['10'])
     expect(extractClaimMarks(undefined)).toEqual([])
     expect(extractClaimMarks('')).toEqual([])
     const figures = [{ usable: true, components: [{ refNumber: '100' }] }]
     const text = '## 附图说明\n图1是结构示意图；图中：100-壳体；\n## 具体实施方式\n实施例1：壳体100。'
     const out = checkFigureMarkConsistency(text, figures, '一种装置，包括壳体（100）和盖体（200）')
-    expect(out.map(v => v.message).join('\n')).toContain('200 在附图中不存在')
+    expect(out.find(v => v.rule === 'claim_figure_mark_reference')?.message).toContain('200 在附图中不存在')
+  })
+
+  it('权利要求只在权项提及标号不能证明说明书正文提及', () => {
+    const figures = [{ usable: true, components: [{ refNumber: '100' }, { refNumber: '200' }] }]
+    const text = '## 附图说明\n图1是结构示意图；图中：100-壳体；200-盖体；\n## 具体实施方式\n实施例1：装置包括壳体。'
+    const out = checkFigureMarkConsistency(text, figures, '一种装置，包括壳体（100）和盖体（200）。')
+    const unmentioned = out.find(v =>
+      v.rule === 'figure_mark_consistency' && v.message.includes('未在说明书正文'))
+    expect(unmentioned?.message).toContain('100')
+    expect(unmentioned?.message).toContain('200')
+    expect(out.find(v => v.rule === 'claim_figure_mark_reference')).toBeUndefined()
   })
 })
 
@@ -1156,5 +1171,94 @@ describe('validateSpecification: 实用新型客体（A2.3）', () => {
       patent_type: 'utility_model',
     })
     expect(composition.violations.find(v => v.rule === 'utility_model_composition')?.severity).toBe('error')
+  })
+})
+
+describe('validateSpecification: 法源与图文标记（A3）', () => {
+  const FIGURE_TEXT = [
+    '## 技术领域',
+    '本发明涉及一种装置。',
+    '## 背景技术',
+    '背景。',
+    '## 发明内容',
+    '内容。',
+    '## 附图说明',
+    '图1是结构示意图；图中：1-壳体；2-弹簧；3-盖板；',
+    '## 具体实施方式',
+    '实施例1：如图1所示，壳体1与弹簧2连接，盖板3盖合。',
+  ].join('\n')
+  const FIGURES = [{ figureNumber: 1, usable: true, components: [{ refNumber: '1' }, { refNumber: '2' }, { refNumber: '3' }] }]
+
+  it('实用新型缺图引用细则第二十条第五款与指南第一部分第二章7.3', () => {
+    const out = validateSpecification({ text: VALID_SPEC, patent_type: 'utility_model', has_drawings: false })
+    const violation = out.violations.find(v => v.rule === 'utility_model_drawings')
+    expect(violation?.message).toContain('《专利法实施细则》第二十条第五款')
+    expect(violation?.message).toContain('实用新型专利申请说明书应当有表示要求保护的产品的形状、构造或者其结合的附图')
+    expect(violation?.message).toContain('《专利审查指南》第一部分第二章 7.3')
+    expect(violation?.message).not.toContain('第二十七条')
+  })
+
+  it('权项标号引用与技术特征的说明书支持分别报告', () => {
+    const out = validateSpecification({
+      text: FIGURE_TEXT,
+      claims: '1. 一种装置，其特征在于，包括：铝合金壳体；弹簧；盖板；所述壳体（9）。',
+      figure_analysis: FIGURES,
+    })
+    const reference = out.violations.find(v => v.rule === 'claim_figure_mark_reference')
+    expect(reference?.severity).toBe('warning')
+    expect(reference?.message).toContain('9 在附图中不存在')
+    const support = out.violations.find(v => v.rule === 'claim_coverage')
+    expect(support?.message).toContain('铝合金壳体')
+    expect(reference?.rule).not.toBe(support?.rule)
+  })
+
+  it('权项未引用标号时不适用，技术特征支持仍单独检查', () => {
+    const out = validateSpecification({
+      text: FIGURE_TEXT,
+      claims: '1. 一种装置，其特征在于，包括：铝合金壳体；弹簧；盖板。',
+      figure_analysis: FIGURES,
+    })
+    expect(out.violations.find(v => v.rule === 'claim_figure_mark_reference')).toBeUndefined()
+    expect(out.violations.find(v => v.rule === 'claim_coverage')?.message).toContain('铝合金壳体')
+    expect(out.not_assessed.map(item => item.id)).not.toContain('claim-figure-marks')
+  })
+
+  it('权项全文缺失或标号写法不可靠时列为未评估', () => {
+    const missing = validateSpecification({ text: FIGURE_TEXT, figure_analysis: FIGURES })
+    const missingItem = missing.not_assessed.find(item => item.id === 'claim-figure-marks')
+    expect(missingItem?.reason).toContain('未提供权利要求全文')
+    expect(missingItem?.blocking).toBeUndefined()
+
+    const unreliable = validateSpecification({
+      text: FIGURE_TEXT,
+      claims: '一种装置，包括壳体1。',
+      figure_analysis: FIGURES,
+    })
+    const unreliableItem = unreliable.not_assessed.find(item => item.id === 'claim-figure-marks')
+    expect(unreliableItem?.reason).toContain('未加括号')
+    expect(unreliable.violations.find(v => v.rule === 'claim_figure_mark_reference')).toBeUndefined()
+  })
+
+  it('步骤号和物理量不作为附图标记提及', () => {
+    const text = [
+      '## 技术领域',
+      '本发明涉及一种装置。',
+      '## 背景技术',
+      '背景。',
+      '## 发明内容',
+      '内容。',
+      '## 附图说明',
+      '图1是结构示意图；图中：1-壳体；10-底座；',
+      '## 具体实施方式',
+      '步骤1：将材料加热至10毫米。',
+    ].join('\n')
+    const out = validateSpecification({
+      text,
+      figure_analysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '1' }, { refNumber: '10' }] }],
+    })
+    const unmentioned = out.violations.find(v =>
+      v.rule === 'figure_mark_consistency' && v.message.includes('未在说明书正文'))
+    expect(unmentioned?.message).toContain('1')
+    expect(unmentioned?.message).toContain('10')
   })
 })

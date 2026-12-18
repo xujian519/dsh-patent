@@ -13,8 +13,9 @@
 | 一般用黑色墨水；只有色彩承载技术内容时才用彩色 | `drawingComplianceChecks` 的色彩策略 |
 | 缩小到三分之二仍能分辨 | 字高代理；可选的线宽代理 |
 | 实用新型附图表示形状、构造；照片与位图被拒绝 | `build_patent_filing` 草案的 `patentType` |
+| 实用新型必须有表示产品形状、构造的附图 | `validate_specification` 的 `utility_model_drawings`（细则第二十条第五款；指南第一部分第二章 7.3） |
 | 权项中的附图标记加括号；裸标记给提示 | `claim-lint` 的 `mark-parentheses` |
-| 一个标号对应一个部件，一个部件使用一个标号 | `validate_specification` 的术语/标号一致检查 |
+| 一个标号对应一个部件，一个部件使用一个标号；权项引用、说明书支持和图面存在分别报告 | `validate_specification` 的 `term_mark_consistency`、`claim_coverage`、`claim_figure_mark_reference`、`figure_mark_consistency` |
 
 ## 七层管线
 
@@ -72,7 +73,7 @@
 
 `compare_patent_figure_analysis` 与 `check_patent_figure_consistency` 返回 `status`。`passed` 表示每个检查都执行且没有阻断缺陷；`failed` 表示至少有一项阻断缺陷；`not_assessed` 表示输入不足以支持该检查（两侧都没有标号，或没有提供 `claim_context`）；`not_applicable` 表示该检查不适用。明确缺陷与未量测并存时总为 `failed`；空的发现数组本身不构成通过。`figure-consistency` 原子写出 `figure_consistency_status`，`legal-gaps` 读取它。关系使用 `figure/relations.ts` 的统一 12 种词汇。`compare_patent_figure_analysis` 两侧接受可选 `relations` 与 `figureNumber`，报告 `missing-relation`、`unexpected-relation`、`reversed-relation`、`relation-kind-mismatch`、`relation-figure-mismatch`，并单独返回 `relationStatus`；缺方向或类型为 `unknown` 时记 `not_assessed`。`check_claim_figure_coverage` 的 binding 支持可选 `figure_number` 与 `relation`，各图支持可选 `relations`，返回 `referenceStatus`、`relationStatus` 与 `semanticReviewStatus`。`projectExpectation` 输出 `relationsStatus`（`available`、`not_assessed` 或 `not_applicable`）；未提供 `sections.relations` 的剖视图为 `not_assessed`。工具边界仍以 `invalid_tool_input` 拒绝空 `figures` 或空 `bindings`。
 
-所有一致性判据只有一个实现：`figure/figure-consistency.ts` 把图面、说明书、权利要求、标号表与声明附图数量整理成一份发现列表；`check_patent_figure_consistency`、`validate_specification` 与 `figure-consistency` 原子只做输入整形和发现投影。原差异逐条裁决如下：跨图同号异名只在跨图报告中阻断，因为说明书校验与原子没有逐图名称来源；图号连续性用不同发现码区分（`figure-number-gap` 表示输入图号，`drawing-figure-number-gap` 表示附图说明的图 N 条目）；引用检查保留原来源（`claimContext` 对跨图标记，`claims` 对括号标号，说明书正文对标号表登记）。任何消费者都不再新增第二套判据；规则变化落在共享求值器。
+所有一致性判据只有一个实现：`figure/figure-consistency.ts` 把图面、说明书、权利要求、标号表与声明附图数量整理成一份发现列表；`check_patent_figure_consistency`、`validate_specification` 与 `figure-consistency` 原子只做输入整形和发现投影。原差异逐条裁决如下：跨图同号异名只在跨图报告中阻断，因为说明书校验与原子没有逐图名称来源；图号连续性用不同发现码区分（`figure-number-gap` 表示输入图号，`drawing-figure-number-gap` 表示附图说明的图 N 条目）；引用检查保留原来源（`claimContext` 对跨图标记，`claims` 对括号标号，说明书正文对标号表登记）。权项标号引用（`claimMarkReferences`）、技术特征的说明书支持（`claim_coverage`）与说明书文字和图面的双向对应（`markCorrespondenceStatus`）分别报告，不互相替代：权项提及不能证明说明书正文提及，标号表登记不能证明图面存在，步骤号与物理量不算部件标号。任何消费者都不再新增第二套判据；规则变化落在共享求值器。
 
 渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
 

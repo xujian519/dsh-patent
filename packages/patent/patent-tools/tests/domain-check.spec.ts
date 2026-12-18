@@ -66,7 +66,9 @@ describe('domain_check: 机械域清单', () => {
   it('提供可用的附图分析结果后图面标号项才算核过；全部不可用时保持 manual', async () => {
     const clean = await run({
       domain: 'mechanical',
-      text: SPEC.replace('图1是本发明实施例的结构示意图。', '图1是结构示意图；图中：1-壳体。'),
+      text: SPEC
+        .replace('图1是本发明实施例的结构示意图。', '图1是结构示意图；图中：1-壳体。')
+        .replace('所述检测装置包括壳体，', '所述检测装置包括壳体1，'),
       claims: PRODUCT_CLAIMS,
       figure_analysis: [{ usable: true, components: [{ refNumber: '1' }] }],
     })

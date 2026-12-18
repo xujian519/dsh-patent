@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkClaimFigureCoverage } from '../src/figure/claim-figure-coverage.ts'
+import { checkClaimFigureCoverage, checkClaimMarkReferences } from '../src/figure/claim-figure-coverage.ts'
 import type { ClaimFeatureBinding, FigureMarkEntry } from '../src/figure/claim-figure-coverage.ts'
 
 const figures: FigureMarkEntry[] = [
@@ -420,5 +420,50 @@ describe('checkClaimFigureCoverage', () => {
     )
     expect(report.findings[0]).toMatchObject({ check: 'ref-not-on-figure', figureNumber: 99 })
     expect(report.findings[0]?.message).toContain('不在图 99 中')
+  })
+})
+
+describe('checkClaimMarkReferences', () => {
+  const oneFigure = [{ figureNumber: 1, usable: true, components: [{ refNumber: '1', name: '壳体' }] }]
+
+  it('splits not applicable, passed and failed on claim mark references', () => {
+    expect(checkClaimMarkReferences('一种装置，包括壳体。', oneFigure)).toMatchObject({
+      status: 'not_applicable',
+      referencedMarks: [],
+      missingMarks: [],
+    })
+    expect(checkClaimMarkReferences('一种装置，包括壳体（1）。', oneFigure)).toMatchObject({
+      status: 'passed',
+      referencedMarks: ['1'],
+      missingMarks: [],
+    })
+    expect(checkClaimMarkReferences('一种装置，包括壳体（9）。', oneFigure)).toMatchObject({
+      status: 'failed',
+      referencedMarks: ['9'],
+      missingMarks: ['9'],
+    })
+  })
+
+  it('marks missing or unreliable claims as not assessed', () => {
+    expect(checkClaimMarkReferences(undefined, oneFigure).status).toBe('not_assessed')
+    expect(checkClaimMarkReferences('   ', oneFigure).status).toBe('not_assessed')
+    const bare = checkClaimMarkReferences('一种装置，包括壳体1。', oneFigure)
+    expect(bare.status).toBe('not_assessed')
+    expect(bare.unreliableMarks).toEqual(['壳体1'])
+  })
+
+  it('does not read step ordinals or physical quantities as claim marks', () => {
+    expect(checkClaimMarkReferences('一种方法，包括步骤（1）和步骤1。', oneFigure).status).toBe('not_applicable')
+    expect(checkClaimMarkReferences('一种装置，壁厚10毫米，包括壳体。', oneFigure).status).toBe('not_applicable')
+  })
+
+  it('looks for claim marks across all figures and does not blame an incomplete figure set', () => {
+    const figures = [
+      { figureNumber: 1, usable: true, components: [{ refNumber: '1', name: '壳体' }] },
+      { figureNumber: 2, usable: true, components: [{ refNumber: '2', name: '盖板' }] },
+    ]
+    expect(checkClaimMarkReferences('一种装置，包括壳体（1）和盖板（2）。', figures).status).toBe('passed')
+    const incomplete = [{ figureNumber: 1, usable: false, components: [{ refNumber: '1', name: '壳体' }] }]
+    expect(checkClaimMarkReferences('一种装置，包括壳体（9）。', incomplete).status).toBe('not_assessed')
   })
 })

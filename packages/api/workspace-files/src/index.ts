@@ -1,30 +1,10 @@
 /**
- * Workspace file service: read-only file previews, workspace directory
- * listings, workspace-wide name and path search, bounded version-guarded whole-file
- * byte replacement, and the filesystem-observation change feed, exposed as
- * `workspaceFiles`. The plugin also mounts `desktopFiles`, which hands verified
- * Host paths to native desktop applications.
- *
- * File reads follow the composed filesystem's read access, including paths
- * outside the workspace. The selected Session's workspace root supplies the
- * base for relative paths, with the header directory and then the sandbox
- * policy root as fallbacks, not a read-containment restriction. Directory
- * listings and directory watches are rooted at the workspace: the directory
- * resolves inside the root, or the path the filesystem backend resolved descends
- * from the root by child names, which admits a link in the workspace that
- * resolves outside it. Searches stay
- * inside the root and report workspace-relative paths. File-kind checks and
- * configured read caps apply to every preview.
- *
- * Byte replacement requires a live Session and re-resolves its sandbox policy
- * for each call; stored Sessions cannot write. It replaces existing regular
- * files only, guards freshness with `replaceIfVersion`, and delegates atomic
- * publication, locking, execution-host forwarding, and sandbox enforcement to
- * the composed filesystem.
- *
- * A page is cut from `streamText`, which decodes and rejects non-UTF-8 as it
- * goes, so the file is read only up to the first character past the page and
- * never held whole in memory; the NUL scan runs on the page itself.
+ * Exposes workspace previews, listings, searches, changes, and bounded version-guarded whole-file
+ * byte replacement. The workspace resolves relative file reads without restricting them. Directory
+ * operations use workspace paths, including links to external targets. Searches stay within the
+ * root. Writes require a live Session and delegate atomic publication, locking, execution-host
+ * forwarding, and sandbox enforcement to the composed filesystem.
+ * @see [Addressing and paths](../README.md#addressing-and-paths)
  */
 
 import { posix, win32 } from 'node:path'

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-18-upstream-master-sync.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-18-upstream-master-sync.md
+/agent-note-upstream-master-sync-2026-12-18:
+  en: 44c872867768fd74
+  zh: 7027c1b3ac9db18e
+/agent-note-upstream-master-sync-2026-12-18/problem:
+  en: 3d423120bdec8240
+  zh: e1c63b03fd4103b6
+/agent-note-upstream-master-sync-2026-12-18/decision:
+  en: 575f419c24ebf417
+  zh: 78293d2832049757
+/agent-note-upstream-master-sync-2026-12-18/alternatives-considered:
+  en: ca86538efa5e3bf4
+  zh: 10eee087e556ba81
+/agent-note-upstream-master-sync-2026-12-18/consequences:
+  en: 89d4f1922ab913a4
+  zh: f490ae558b7c3ef7
+/agent-note-upstream-master-sync-2026-12-18/testing:
+  en: d334475a5477ade4
+  zh: 33af68607a565f45

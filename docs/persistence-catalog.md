@@ -1652,13 +1652,17 @@ Source: [`packages/core/session/src/types.ts`](../packages/core/session/src/type
 
 ```ts persistence-catalog
 /**
- * Records one member settlement.
- * @param data - run identity, paired member sequence, and outcome.
+ * Recorded outcome for the child with the matching run id and member sequence number.
+ * @deprecated Retained for logs written before the workflow tool was removed.
  */
-'tool-workflow/agent-end': ToolWorkflowAgentEndData
+'tool-workflow/agent-end': {
+  readonly runId: WorkflowRunId
+  readonly seq: number
+  readonly outcome: 'completed' | 'failed' | 'cancelled'
+}
 ```
 
-Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
+Source: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
 
 <a id="tool-workflowagent-start--log-only"></a>
 
@@ -1666,13 +1670,19 @@ Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/to
 
 ```ts persistence-catalog
 /**
- * Records one published workflow member.
- * @param data - run identity, member sequence, display identity, and child Session.
+ * A published child Session, identified within its workflow run by its sequence number.
+ * @deprecated Retained for logs written before the workflow tool was removed.
  */
-'tool-workflow/agent-start': ToolWorkflowAgentStartData
+'tool-workflow/agent-start': {
+  readonly runId: WorkflowRunId
+  readonly seq: number
+  readonly label: string
+  readonly phase?: string
+  readonly childId: SessionId
+}
 ```
 
-Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
+Source: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
 
 <a id="tool-workflowrun-end--log-only"></a>
 
@@ -1680,13 +1690,13 @@ Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/to
 
 ```ts persistence-catalog
 /**
- * Closes one workflow record after cleanup.
- * @param data - stable run identity and terminal reason.
+ * Recorded stop reason after the workflow run and its children finished cleanup.
+ * @deprecated Retained for logs written before the workflow tool was removed.
  */
-'tool-workflow/run-end': ToolWorkflowRunEndData
+'tool-workflow/run-end': { readonly runId: WorkflowRunId; readonly stopReason: 'completed' | 'cancelled' | 'error' }
 ```
 
-Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
+Source: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
 
 <a id="tool-workflowrun-start--log-only"></a>
 
@@ -1694,13 +1704,13 @@ Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/to
 
 ```ts persistence-catalog
 /**
- * Opens one top-level workflow record.
- * @param data - stable run identity and display name.
+ * Recorded display name of a top-level run of the retired workflow tool.
+ * @deprecated Retained for logs written before the workflow tool was removed.
  */
-'tool-workflow/run-start': ToolWorkflowRunStartData
+'tool-workflow/run-start': { readonly runId: WorkflowRunId; readonly name: string }
 ```
 
-Source: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
+Source: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
 
 ### `turn/*`
 
@@ -1819,9 +1829,9 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts`](../packages/del
 
 ```ts persistence-catalog
 /**
- * Host move of the Session's directory, or a selection of the execution host its Agent's following
- * calls target; the immutable Session header retains the original project. An event without
- * `host` selects the local host, so a Host move returns tool calls to it.
+ * Host move of the Session's directory, a selection of the execution host its Agent's following
+ * calls target, or both; the immutable Session header retains the original project. An event
+ * without `host` selects the local host, so a Host move that names no host returns tool calls to it.
  */
 'workspace-root/change': {
   /** Absolute local directory the Session works in from this event on. */
@@ -4749,13 +4759,13 @@ Sources: [`packages/core/session/src/types.ts`](../packages/core/session/src/typ
 
 <a id="persistence-type-compactioncheckpointsource"></a>
 
-<a id="persistence-type-packagescompactioncompactionsrccheckpointtscompactioncheckpointsource"></a>
+<a id="persistence-type-packagescompactioncompactionsrctypestscompactioncheckpointsource"></a>
 
 ### `CompactionCheckpointSource`
 
 SHA-256: `31907de9563751822af6d9be02bafaf26faa098bbd1cb412524134d577cc1648`
 
-Sources: [`packages/compaction/compaction/src/checkpoint.ts`](../packages/compaction/compaction/src/checkpoint.ts)
+Sources: [`packages/compaction/compaction/src/types.ts`](../packages/compaction/compaction/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7779,78 +7789,6 @@ SHA-256: `a0baff42eb900561f91032b6950a3925cf19c5c8d9ba33948ac69e4ac7dee573`
 
 Array of [`ToolSchema`](#persistence-type-sha256-66ba70f6f068da443f969a0b947a013c3addd776b9b60a0a393759c19825e9a2).
 
-<a id="persistence-type-sha256-c0ea97bc89dfc46fa94eab956f5c3ee6af2f964aa7db6327cb18b451f207bef7"></a>
-
-<a id="persistence-type-packagesworkflowtool-workflowsrctypeststoolworkflowagentenddata"></a>
-
-<a id="persistence-type-toolworkflowagentenddata"></a>
-
-### `ToolWorkflowAgentEndData`
-
-SHA-256: `c0ea97bc89dfc46fa94eab956f5c3ee6af2f964aa7db6327cb18b451f207bef7`
-
-Sources: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
-
-| Property | Presence | Type |
-|---|---|---|
-| `outcome` | required | [`WorkflowAgentOutcome`](#persistence-type-sha256-c2deb7c9183735d4e0fffddf5c623f4e34daa1c8e96b111982e957dfcbbcf896) |
-| `runId` | required | `string` |
-| `seq` | required | `number` |
-
-<a id="persistence-type-sha256-9a410ddf56792b2b7cd4a224a2e54dc4dee30a8e8e6b1c2b9a1d19992b217adc"></a>
-
-<a id="persistence-type-packagesworkflowtool-workflowsrctypeststoolworkflowagentstartdata"></a>
-
-<a id="persistence-type-toolworkflowagentstartdata"></a>
-
-### `ToolWorkflowAgentStartData`
-
-SHA-256: `9a410ddf56792b2b7cd4a224a2e54dc4dee30a8e8e6b1c2b9a1d19992b217adc`
-
-Sources: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
-
-| Property | Presence | Type |
-|---|---|---|
-| `childId` | required | `string` |
-| `label` | required | `string` |
-| `phase` | optional | `string` |
-| `runId` | required | `string` |
-| `seq` | required | `number` |
-
-<a id="persistence-type-sha256-7f9365bae9fcb73e1e34061a1acfe0422c1a5fd351848cace9bebbe806f28462"></a>
-
-<a id="persistence-type-packagesworkflowtool-workflowsrctypeststoolworkflowrunenddata"></a>
-
-<a id="persistence-type-toolworkflowrunenddata"></a>
-
-### `ToolWorkflowRunEndData`
-
-SHA-256: `7f9365bae9fcb73e1e34061a1acfe0422c1a5fd351848cace9bebbe806f28462`
-
-Sources: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
-
-| Property | Presence | Type |
-|---|---|---|
-| `runId` | required | `string` |
-| `stopReason` | required | [`WorkflowStopReason`](#persistence-type-sha256-8465ece5e9d9007c038b357015d849c15262cb0bc25abc59e47692d87ee01a15) |
-
-<a id="persistence-type-sha256-a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c"></a>
-
-<a id="persistence-type-packagesworkflowtool-workflowsrctypeststoolworkflowrunstartdata"></a>
-
-<a id="persistence-type-toolworkflowrunstartdata"></a>
-
-### `ToolWorkflowRunStartData`
-
-SHA-256: `a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c`
-
-Sources: [`packages/workflow/tool-workflow/src/types.ts`](../packages/workflow/tool-workflow/src/types.ts)
-
-| Property | Presence | Type |
-|---|---|---|
-| `name` | required | `string` |
-| `runId` | required | `string` |
-
 <a id="persistence-type-sha256-1f8c126cfab3df812cd115cfc23e3256f0fa2383400f4ce91ecad313577e59b0"></a>
 
 <a id="persistence-type-packagescoresessionsrctypeststurnendcancelcause"></a>
@@ -7942,24 +7880,6 @@ Sources: [`packages/self-evolve/self-evolve/src/types.ts`](../packages/self-evol
 | `clarity` | required | `number` |
 | `noRegressionIntroduced` | required | `number` |
 | `safety` | required | `number` |
-
-<a id="persistence-type-sha256-c2deb7c9183735d4e0fffddf5c623f4e34daa1c8e96b111982e957dfcbbcf896"></a>
-
-<a id="persistence-type-packagesworkflowworkflowsrctypestsworkflowagentoutcome"></a>
-
-<a id="persistence-type-workflowagentoutcome"></a>
-
-### `WorkflowAgentOutcome`
-
-SHA-256: `c2deb7c9183735d4e0fffddf5c623f4e34daa1c8e96b111982e957dfcbbcf896`
-
-Sources: [`packages/workflow/workflow/src/types.ts`](../packages/workflow/workflow/src/types.ts)
-
-One of:
-
-- `"cancelled"`
-- `"completed"`
-- `"failed"`
 
 <a id="persistence-type-sha256-477ba18223a8de055a2dc9e7d6017c84361b7b85f40532ce2d95df205d269445"></a>
 
@@ -8124,24 +8044,6 @@ SHA-256: `b6cf6cfb4621f8a1bf9a1408d0e5976bebfb350d21a24fa0e1975387a146f89f`
 
 Array of [`WorkflowStageResult`](#persistence-type-sha256-76245606df2f48cb94a6f3b745d0c764659e515c0be1535994b1b214f06eda59).
 
-<a id="persistence-type-sha256-8465ece5e9d9007c038b357015d849c15262cb0bc25abc59e47692d87ee01a15"></a>
-
-<a id="persistence-type-packagesworkflowworkflowsrctypestsworkflowstopreason"></a>
-
-<a id="persistence-type-workflowstopreason"></a>
-
-### `WorkflowStopReason`
-
-SHA-256: `8465ece5e9d9007c038b357015d849c15262cb0bc25abc59e47692d87ee01a15`
-
-Sources: [`packages/workflow/workflow/src/types.ts`](../packages/workflow/workflow/src/types.ts)
-
-One of:
-
-- `"cancelled"`
-- `"completed"`
-- `"error"`
-
 <a id="persistence-type-sha256-7b028364118e10175d636cc0931f08f32f4b65089bdae9a32937434bb4883498"></a>
 
 <a id="persistence-type-packagespatentpatent-coresrcworkflowtypestsworkflowstrategy"></a>
@@ -8244,6 +8146,8 @@ Array of `number`.
 
 <a id="persistence-type-packagescompactioncompactionsrcbrandtscompactionid"></a>
 
+<a id="persistence-type-packagescoresessionsrcretired-eventstsworkflowrunid"></a>
+
 <a id="persistence-type-packagescoresessionsrctypestssessionid"></a>
 
 <a id="persistence-type-packagesexperimentalwebhooksrcbrandtswebhookdeliveryid"></a>
@@ -8300,8 +8204,6 @@ Array of `number`.
 
 <a id="persistence-type-packagesteamagent-teamsrctypeststeamtaskid"></a>
 
-<a id="persistence-type-packagesworkflowworkflowsrctypestsworkflowrunid"></a>
-
 <a id="persistence-type-patentplanid"></a>
 
 <a id="persistence-type-patentteamsattemptid"></a>
@@ -8348,7 +8250,7 @@ Array of `number`.
 
 SHA-256: `4cd48f3e5108bd6ebedf7301c3638839b8b2b9db8dbd493974177fbdeb91a01b`
 
-Sources: [`packages/api/session-controller/src/types.ts`](../packages/api/session-controller/src/types.ts) · [`packages/attachment/attachment/src/brand.ts`](../packages/attachment/attachment/src/brand.ts) · [`packages/compaction/compaction/src/brand.ts`](../packages/compaction/compaction/src/brand.ts) · [`packages/core/session/src/types.ts`](../packages/core/session/src/types.ts) · [`packages/experimental/webhook/src/brand.ts`](../packages/experimental/webhook/src/brand.ts) · [`packages/feedback/message-feedback/src/types.ts`](../packages/feedback/message-feedback/src/types.ts) · [`packages/goal/goal/src/types.ts`](../packages/goal/goal/src/types.ts) · [`packages/interaction/action-cards/src/types.ts`](../packages/interaction/action-cards/src/types.ts) · [`packages/interaction/commands/src/brand.ts`](../packages/interaction/commands/src/brand.ts) · [`packages/interaction/user-approval/src/types.ts`](../packages/interaction/user-approval/src/types.ts) · [`packages/jobs/jobs/src/brand.ts`](../packages/jobs/jobs/src/brand.ts) · [`packages/llm/llm-retry/src/brand.ts`](../packages/llm/llm-retry/src/brand.ts) · [`packages/llm/llm/src/brand.ts`](../packages/llm/llm/src/brand.ts) · [`packages/patent/patent-core/src/workflow/plan-types.ts`](../packages/patent/patent-core/src/workflow/plan-types.ts) · [`packages/patent/patent-teams/src/ids.ts`](../packages/patent/patent-teams/src/ids.ts) · [`packages/schedule/schedule/src/types.ts`](../packages/schedule/schedule/src/types.ts) · [`packages/self-evolve/self-evolve/src/brand.ts`](../packages/self-evolve/self-evolve/src/brand.ts) · [`packages/session/session-title/src/types.ts`](../packages/session/session-title/src/types.ts) · [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts) · [`packages/workflow/workflow/src/types.ts`](../packages/workflow/workflow/src/types.ts)
+Sources: [`packages/api/session-controller/src/types.ts`](../packages/api/session-controller/src/types.ts) · [`packages/attachment/attachment/src/brand.ts`](../packages/attachment/attachment/src/brand.ts) · [`packages/compaction/compaction/src/brand.ts`](../packages/compaction/compaction/src/brand.ts) · [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts) · [`packages/core/session/src/types.ts`](../packages/core/session/src/types.ts) · [`packages/experimental/webhook/src/brand.ts`](../packages/experimental/webhook/src/brand.ts) · [`packages/feedback/message-feedback/src/types.ts`](../packages/feedback/message-feedback/src/types.ts) · [`packages/goal/goal/src/types.ts`](../packages/goal/goal/src/types.ts) · [`packages/interaction/action-cards/src/types.ts`](../packages/interaction/action-cards/src/types.ts) · [`packages/interaction/commands/src/brand.ts`](../packages/interaction/commands/src/brand.ts) · [`packages/interaction/user-approval/src/types.ts`](../packages/interaction/user-approval/src/types.ts) · [`packages/jobs/jobs/src/brand.ts`](../packages/jobs/jobs/src/brand.ts) · [`packages/llm/llm-retry/src/brand.ts`](../packages/llm/llm-retry/src/brand.ts) · [`packages/llm/llm/src/brand.ts`](../packages/llm/llm/src/brand.ts) · [`packages/patent/patent-core/src/workflow/plan-types.ts`](../packages/patent/patent-core/src/workflow/plan-types.ts) · [`packages/patent/patent-teams/src/ids.ts`](../packages/patent/patent-teams/src/ids.ts) · [`packages/schedule/schedule/src/types.ts`](../packages/schedule/schedule/src/types.ts) · [`packages/self-evolve/self-evolve/src/brand.ts`](../packages/self-evolve/self-evolve/src/brand.ts) · [`packages/session/session-title/src/types.ts`](../packages/session/session-title/src/types.ts) · [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
 
 `string`
 
@@ -8509,6 +8411,18 @@ One of:
 - [`{ ignorable?, seq, surfaceOp, time, … }`](#persistence-type-sha256-7af85bf70d4eafce63e739adae38ea85501e68df3a0e22f97f3a0be90fd9e4cb)
 - [`{ ignorable?, seq, time, type }`](#persistence-type-sha256-e3e77b26f0148755a505f5b8ea843a3be117827d4703bb5754d9dc8ddbef521f)
 
+<a id="persistence-type-sha256-8465ece5e9d9007c038b357015d849c15262cb0bc25abc59e47692d87ee01a15"></a>
+
+### `union (3 variants)`
+
+SHA-256: `8465ece5e9d9007c038b357015d849c15262cb0bc25abc59e47692d87ee01a15`
+
+One of:
+
+- `"cancelled"`
+- `"completed"`
+- `"error"`
+
 <a id="persistence-type-sha256-904bf499d98be4a3a5f836fcac533b6c4899569b018071e6604e1d32657d00fd"></a>
 
 ### `union (3 variants)`
@@ -8532,6 +8446,18 @@ One of:
 - `"rewind"`
 - `"side"`
 - `"subagent"`
+
+<a id="persistence-type-sha256-c2deb7c9183735d4e0fffddf5c623f4e34daa1c8e96b111982e957dfcbbcf896"></a>
+
+### `union (3 variants)`
+
+SHA-256: `c2deb7c9183735d4e0fffddf5c623f4e34daa1c8e96b111982e957dfcbbcf896`
+
+One of:
+
+- `"cancelled"`
+- `"completed"`
+- `"failed"`
 
 <a id="persistence-type-sha256-c2f49004d9ae38a964e80850c87bc6849d6a872091a1d43e99eedf00c641e2a3"></a>
 
@@ -8912,6 +8838,22 @@ SHA-256: `cbbe8377ee744964537dbafd83607219e58ba79a13f6db0d0645c7ad3d5e8a09`
 | `label` | optional | `string` |
 | `mode` | required | `"external"` |
 | `version` | required | `2` |
+
+<a id="persistence-type-sha256-9a410ddf56792b2b7cd4a224a2e54dc4dee30a8e8e6b1c2b9a1d19992b217adc"></a>
+
+### `{ childId, label, phase?, runId, … }`
+
+SHA-256: `9a410ddf56792b2b7cd4a224a2e54dc4dee30a8e8e6b1c2b9a1d19992b217adc`
+
+Sources: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `childId` | required | `string` |
+| `label` | required | `string` |
+| `phase` | optional | `string` |
+| `runId` | required | `string` |
+| `seq` | required | `number` |
 
 <a id="persistence-type-sha256-b8ed92a5ca59733f046ea3506d64c35c64044b6a084fd51daee4c6c72727d39f"></a>
 
@@ -11502,6 +11444,19 @@ SHA-256: `a408aa610f991ff3c5a60164145c756e551c38ef5c8faf136920738077fea7a7`
 | `noticeIndex` | optional | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
 | `state` | required | `"retired"` |
 
+<a id="persistence-type-sha256-a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c"></a>
+
+### `{ name, runId }`
+
+SHA-256: `a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c`
+
+Sources: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `name` | required | `string` |
+| `runId` | required | `string` |
+
 <a id="persistence-type-sha256-eb370a5df89925a2d4a4a6fb8ac4fd59f0df4d7bfa70175cc2655978ab76abcd"></a>
 
 ### `{ outcome, proposalId, runId }`
@@ -11515,6 +11470,20 @@ Sources: [`packages/self-evolve/self-evolve/src/types.ts`](../packages/self-evol
 | `outcome` | required | [`ProposalValidationOutcome`](#persistence-type-sha256-f3dc4f6436c0da94d88ce69f69add141848c655555c5adc7d216cf7192fb0e53) |
 | `proposalId` | required | `string` |
 | `runId` | required | `string` |
+
+<a id="persistence-type-sha256-c0ea97bc89dfc46fa94eab956f5c3ee6af2f964aa7db6327cb18b451f207bef7"></a>
+
+### `{ outcome, runId, seq }`
+
+SHA-256: `c0ea97bc89dfc46fa94eab956f5c3ee6af2f964aa7db6327cb18b451f207bef7`
+
+Sources: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `outcome` | required | [`union (3 variants)`](#persistence-type-sha256-c2deb7c9183735d4e0fffddf5c623f4e34daa1c8e96b111982e957dfcbbcf896) |
+| `runId` | required | `string` |
+| `seq` | required | `number` |
 
 <a id="persistence-type-sha256-6252a7de453d3c800c46c704149b08c5367108dfa800cf32bc624eca76bb8c62"></a>
 
@@ -11593,6 +11562,19 @@ Sources: [`packages/web/web-search-deepseek/src/provider.ts`](../packages/web/we
 |---|---|---|
 | `content` | required | [`tuple (1 positions)`](#persistence-type-sha256-8f6d609794bf5afc01d7ccf3e03811d32f4b8047f58a2c9a98db0154c2ad7cb9) |
 | `role` | required | `"user"` |
+
+<a id="persistence-type-sha256-7f9365bae9fcb73e1e34061a1acfe0422c1a5fd351848cace9bebbe806f28462"></a>
+
+### `{ runId, stopReason }`
+
+SHA-256: `7f9365bae9fcb73e1e34061a1acfe0422c1a5fd351848cace9bebbe806f28462`
+
+Sources: [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `runId` | required | `string` |
+| `stopReason` | required | [`union (3 variants)`](#persistence-type-sha256-8465ece5e9d9007c038b357015d849c15262cb0bc25abc59e47692d87ee01a15) |
 
 <a id="persistence-type-sha256-8bb8c3751a6ce64b61aba1ec7ae798c00a5803c4d868a0430873216c6569ed52"></a>
 
@@ -13060,7 +13042,7 @@ SHA-256: `babf9ee4d1af62bf6c3a8103737f7a5e4e78ce179be835ce05a38803e15884b7`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`ToolWorkflowAgentEndData`](#persistence-type-sha256-c0ea97bc89dfc46fa94eab956f5c3ee6af2f964aa7db6327cb18b451f207bef7) |
+| `data` | required | [`{ outcome, runId, seq }`](#persistence-type-sha256-c0ea97bc89dfc46fa94eab956f5c3ee6af2f964aa7db6327cb18b451f207bef7) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |
@@ -13076,7 +13058,7 @@ SHA-256: `5f26a6c20b37632f8f57729d171c671def4683d994ac6257a8dffcd855101627`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`ToolWorkflowAgentStartData`](#persistence-type-sha256-9a410ddf56792b2b7cd4a224a2e54dc4dee30a8e8e6b1c2b9a1d19992b217adc) |
+| `data` | required | [`{ childId, label, phase?, runId, … }`](#persistence-type-sha256-9a410ddf56792b2b7cd4a224a2e54dc4dee30a8e8e6b1c2b9a1d19992b217adc) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |
@@ -13092,7 +13074,7 @@ SHA-256: `42e0916e0dda5f6d1e7bb05d8514717147c036a79c9f36085683469516c1fd3f`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`ToolWorkflowRunEndData`](#persistence-type-sha256-7f9365bae9fcb73e1e34061a1acfe0422c1a5fd351848cace9bebbe806f28462) |
+| `data` | required | [`{ runId, stopReason }`](#persistence-type-sha256-7f9365bae9fcb73e1e34061a1acfe0422c1a5fd351848cace9bebbe806f28462) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |
@@ -13108,7 +13090,7 @@ SHA-256: `c1f9e0405de6d18cabb9ee70782a027f9bbdc57e5abec9dcccdd56119e2e9058`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`ToolWorkflowRunStartData`](#persistence-type-sha256-a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c) |
+| `data` | required | [`{ name, runId }`](#persistence-type-sha256-a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |

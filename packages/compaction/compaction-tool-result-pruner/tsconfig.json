@@ -16,6 +16,6 @@
     { "path": "../../llm/token-meter" },
     { "path": "../../core/session" },
     { "path": "../../core/session-store" },
-    { "path": "../compaction" }
+    { "path": "../compaction/tsconfig.host.json" }
   ]
 }

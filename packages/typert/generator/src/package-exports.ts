@@ -4,7 +4,8 @@
  * @module @deepseek-ai/dsh-typert-generator/package-exports
  */
 
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 /**
  * Report whether a manifest declares a client face with client export subpaths.
@@ -108,4 +109,13 @@ export function sourcePathForExport(packageRoot: string, target: string): string
     return resolve(packageRoot, 'src', normalized.slice('lib/'.length).replace(/\.(?:mjs|cjs|js|d\.ts)$/, '.ts'))
   }
   return resolve(packageRoot, normalized)
+}
+
+/**
+ * Report whether a package splits its TypeScript programs into Host and Client projects.
+ * @param root - package root directory.
+ * @returns true when both face configs exist.
+ */
+export function hasSplitFaceConfigs(root: string): boolean {
+  return existsSync(join(root, 'tsconfig.host.json')) && existsSync(join(root, 'tsconfig.client.json'))
 }

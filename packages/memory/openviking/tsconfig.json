@@ -51,7 +51,7 @@
       "path": "../../fs/fs"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     }
   ]
 }

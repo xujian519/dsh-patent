@@ -27,9 +27,6 @@
       "path": "../../session-query/session-query"
     },
     {
-      "path": "../../workflow/workflow"
-    },
-    {
       "path": "../../extensions/cordis-host-runner"
     },
     {

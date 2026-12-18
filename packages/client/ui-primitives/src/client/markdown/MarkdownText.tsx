@@ -1,6 +1,7 @@
 /**
- * Untrusted assistant-Markdown React surface over the `streaming-renderer.ts`
- * pipelines.
+ * Untrusted assistant-Markdown React surface over the streaming renderer pipelines; settled blocks
+ * are cached by source offset and only the tail re-parses per chunk.
+ * @see [Streaming markdown](../../../README.md#streaming-markdown)
  */
 
 import { memo, useEffect, useMemo, useReducer, useRef } from 'react'

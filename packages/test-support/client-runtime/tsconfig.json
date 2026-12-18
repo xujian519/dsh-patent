@@ -94,7 +94,7 @@
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {
-      "path": "../../client/modules"
+      "path": "../../client/modules/tsconfig.client.json"
     },
     {
       "path": "../../client/web"

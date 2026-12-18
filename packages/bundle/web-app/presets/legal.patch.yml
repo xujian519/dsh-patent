@@ -98,6 +98,8 @@
                 - 交付：`render_doc_template` 生成 DOCX/PDF 等格式，`output_path` 必填；`document_deliver` 登记交付件并做确定性检查，法律质量门禁另行执行。DOCX 不保留修订痕迹、批注、脚注与文内图片；需要这些内容时输出干净副本并另附复核备忘录。
                 - 外部集成：合同管理、电子签章、Slack、邮件未挂载；元典仅当工具清单出现时可用。冷启动访谈的集成检查如实报告"未连接"，不要尝试配置。
 
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -247,42 +249,26 @@
                   headChars: 4096
                   tailChars: 1024
 
-          # ── delegation and workflows ────────────────────────────────────────────────
+          # ── delegation ────────────────────────────────────────────────
 
           # The `subagents` registry and its spawn/fork backends live in the HOST
           # composition. This preset contributes the delegation tools (used for
           # independent review, adverse-authority testing, and multi-document
-          # consistency checks) and the workflow engine, which shares one entry-local
-          # realm. `tool-ralph` stays out: a case needs goal / todo / workflow
-          # orchestration, not fresh-agent iteration.
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          # consistency checks).
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
             config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
+              provider: spawn
+              toolName: subagent
 
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: fork
+              toolName: subagent_fork
 
           # ── legal rule engine ──────────────────────────────────────────────────────
 

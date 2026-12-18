@@ -48,7 +48,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'patent_teams_create', 'patent_teams_create_task', 'patent_teams_delete', 'patent_teams_reassign_task', 'patent_teams_remove_member', 'patent_teams_send_message',
       'patent_teams_status', 'patent_teams_update_task', 'patent_teams_wait', 'patent_wiki_search', 'patent_worker_validate',
       'patent_workflow_run', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh',
-      'query_writing_patterns', 'ralph', 'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure', 'record_figure_review',
+      'query_writing_patterns', 'read', 'read_image', 'read_mcp_resource', 'recognize_chemical_structure', 'record_figure_review',
       'render_doc_template', 'render_patent_document', 'response_diff', 'review_patent_application', 'rule_check', 'run_code', 'schedule_create',
       'schedule_edit', 'schedule_list', 'schedule_view', 'search_patent_figure', 'self_evolve_inspect_patterns', 'self_evolve_now',
       'send_message', 'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_send_message',
@@ -58,7 +58,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'terminal_read', 'terminal_send', 'terminal_signal', 'todo_write', 'triz', 'triz_contradiction_analysis',
       'update_goal', 'user_terminal_list', 'user_terminal_read', 'validate_specification', 'verify_deliverable', 'verify_patent_figure',
       'verify_patent_filing', 'video_assemble', 'video_deliver', 'video_project', 'wait_agent', 'web_fetch',
-      'web_search', 'workbench_link_patent_case', 'workflow', 'write',
+      'web_search', 'workbench_link_patent_case', 'write',
     ])
     // Every tool carries a JSON-Schema `parameters` object (what the model sees).
     for (const entry of catalog) {

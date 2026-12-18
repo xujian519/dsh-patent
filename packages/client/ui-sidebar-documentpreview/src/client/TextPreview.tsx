@@ -1,24 +1,11 @@
 /**
- * The text preview's body: a file's content, or the reason it is not showing.
- *
- * Two sources meet here. The standard `useResource` hook gives the file's
- * metadata — its version — and this type's
- * own store holds the content it read through its face. Metadata changes reload
- * the current preview while automatic refresh is enabled. A failed metadata frame — the file gone, its
- * workspace unknown — takes the same bar's place over the pages already loaded,
- * with the same reload. The type's controls, viewer choice, wrap and reload, sit at the end of
- * the path row; the Sidebar's strip carries none of them. Built-in Markdown and Code candidates
- * share a two-Pill mode group over the same `rendererId` choice, with a More menu for extra
- * candidates; other candidate sets keep the viewer dropdown.
- *
- * A file address that names a directory is not a file at all: the tab hands
- * its place to the file browser, which shows that folder's contents.
- *
- * Every state renders inside `PreviewFrame`, which places the workspace
- * navigator and its header toggle from the files Factories, in docked and
- * floating panes. Both render empty when unregistered and stay mounted across
- * loading states. A document layer handling Escape calls `preventDefault()` to
- * keep the navigator from also closing.
+ * The text preview's body: a file's content, or the reason it is not showing. Metadata changes reload
+ * the current preview while automatic refresh is enabled; a failed metadata frame leaves loaded pages
+ * in place with the same reload. Viewer choice, wrap and reload sit at the end of the path row; built-in
+ * Markdown and Code candidates share a two-Pill mode group with a More menu for extra candidates.
+ * A directory address hands the tab to the file browser, and every state renders inside `PreviewFrame`.
+ * A document handling Escape must call `preventDefault()` so the navigator stays open.
+ * @see [How it reads](../../README.md#how-it-reads)
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'

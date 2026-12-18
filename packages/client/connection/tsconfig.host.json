@@ -45,7 +45,7 @@
       "path": "../../credentials/credentials"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../typert/protocol"

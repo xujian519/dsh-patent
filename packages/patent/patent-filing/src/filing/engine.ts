@@ -1789,8 +1789,9 @@ async function verifyFigureDeliveries(
           issues: [...merged.issues, ...documentIssues],
         }
       }
-    } catch {
+    } catch (error) {
       // 交付记录或 DOCX 不可读已由逐图核验记录为问题。
+      void error
     }
   }
   const caseIssues = await caseCheckIssuesForVerify({

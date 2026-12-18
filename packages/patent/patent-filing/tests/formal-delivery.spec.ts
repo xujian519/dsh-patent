@@ -146,6 +146,7 @@ type ProviderOptions = {
   readonly figureEvidence?: {
     readonly caseId: CaseId
     readonly svgSha256: string
+    readonly deliveryStatus?: FigureCheckReport['status']
   }
   readonly figureMetrics?: readonly Record<string, unknown>[]
   readonly figures?: number
@@ -246,15 +247,22 @@ function buildSpawner(options: ProviderOptions) {
 function evidenceFixture(
   caseId: CaseId,
   svgSha256: string,
+  deliveryStatus: FigureCheckReport['status'] = 'passed',
 ): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries'> {
   const report: FigureCheckReport = { status: 'passed', findings: [], assessmentIssues: [], summary: 'passed' }
+  const delivery: FigureCheckReport = {
+    status: deliveryStatus,
+    findings: [],
+    assessmentIssues: [],
+    summary: `delivery ${deliveryStatus}`,
+  }
   const checks: FigureChecks = {
     renderCheck: report,
     annotationCheck: report,
     analysisComparison: report,
     reproducibilityCheck: report,
     evidenceCheck: { ...report, objects: [] },
-    deliveryReview: report,
+    deliveryReview: delivery,
   }
   const artifactDigest = '3'.repeat(64)
   const artifactRef = `drawing_artifact@${'7'.repeat(64)}`
@@ -331,7 +339,11 @@ function providerOptions(options: ProviderOptions = {}) {
   }
   const evidence = options.figureEvidence === undefined
     ? undefined
-    : evidenceFixture(options.figureEvidence.caseId, options.figureEvidence.svgSha256)
+    : evidenceFixture(
+      options.figureEvidence.caseId,
+      options.figureEvidence.svgSha256,
+      options.figureEvidence.deliveryStatus,
+    )
   const providers: FigureCapabilityProviders = {
     verification: evidence?.verification ?? { verify: () => Promise.reject(new Error('unused')) },
     artifacts: evidence?.artifacts ?? { read: () => Promise.reject(new Error('unused')) },
@@ -583,6 +595,40 @@ describe('formal filing delivery', () => {
         verification: { passed: true, errors: [] },
       })
       expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects formal figures when a consistent delivery review failed', async () => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha, deliveryStatus: 'failed' },
+      figureMetrics: [abstractMetric('/in/fig1.svg', {
+        paper_font_size_mm: 1.3333,
+        shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' },
+      })],
+      figures: 1,
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      await expectCode(
+        buildFiling(
+          formalInput({
+            content: contentFromDraft(draft),
+            draft,
+            outputDir: value.work,
+            acceptanceRef: ACCEPTANCE_REF,
+            captionInImage: [true],
+          }),
+          value.engineOptions,
+          value.work,
+          SIGNAL,
+        ),
+        'figure_evidence_rejected',
+      )
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

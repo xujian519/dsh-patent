@@ -127,7 +127,9 @@ describe('build_pdir_figure_artifact tool', () => {
       expect(built.artifactRef).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
       expect(built.svgPath).toBeDefined()
       expect(existsSync(built.svgPath as string)).toBe(true)
-      expect(existsSync(join(caseDir, 'figure-sources', 'fig1.geometry.json'))).toBe(true)
+      expect(built.geometryPath).toMatch(/figure-sources\/[0-9a-f]{64}\.geometry\.json$/u)
+      expect(existsSync(built.geometryPath as string)).toBe(true)
+      expect(existsSync(join(caseDir, 'figure-sources', 'current', 'fig1.json'))).toBe(true)
       expect(existsSync(join(caseDir, 'artifacts'))).toBe(true)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -201,7 +203,8 @@ describe('build_pdir_figure_artifact tool', () => {
       expect(built.figureId).toBe('fig-1A')
       expect(built.panelSuffix).toBe('A')
       expect(built.svgPath).toMatch(/fig1A\.pdir\.svg$/u)
-      expect(built.inputPath).toMatch(/fig1A\.input\.json$/u)
+      expect(built.inputPath).toMatch(/figure-sources\/[0-9a-f]{64}\.input\.json$/u)
+      expect(built.geometryPath).toMatch(/figure-sources\/[0-9a-f]{64}\.geometry\.json$/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -526,6 +526,18 @@ function compareChecks(recorded: FigureChecks, recomputed: FigureChecks): Figure
       })
     }
   }
+  if (recomputed.deliveryReview !== undefined) {
+    const report = recomputed.deliveryReview
+    if (report.status === 'failed') {
+      issues.push({ code: 'check-failed', check: 'deliveryReview', message: report.summary })
+    } else if (report.status !== 'passed') {
+      issues.push({ code: 'not-assessed', check: 'deliveryReview', message: report.summary })
+    }
+  }
+  // 形式合规在补齐色彩、图号、缩放与摘要角色证据前保持可选；明确失败仍须报告。
+  if (recomputed.compliance?.status === 'failed') {
+    issues.push({ code: 'check-failed', check: 'compliance', message: recomputed.compliance.summary })
+  }
   return {
     checks: recomputed,
     consistent: issues.every(issue => issue.code !== 'content-mismatch'),

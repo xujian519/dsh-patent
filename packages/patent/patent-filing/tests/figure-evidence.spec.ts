@@ -614,6 +614,34 @@ describe('resolveFigureEvidence review and approval', () => {
     }
   })
 
+  it.each([
+    { status: 'failed' as const },
+    { status: 'not_assessed' as const },
+  ])('rejects a PDIR artifact whose $status delivery review is otherwise consistent', async ({ status }) => {
+    const { dir, svgPath, v2 } = formalV2()
+    const withDelivery = { ...checks(), deliveryReview: report(status) }
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult({
+              ...record({ status: 'approved', approvalReceiptRef: receiptRef }),
+              checks: withDelivery,
+            }, v2)),
+            verify: () => Promise.resolve({ checks: withDelivery, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('rejects a v2 artifact whose evidence check is not assessed', async () => {
     const { dir, svgPath, v2 } = formalV2()
     try {

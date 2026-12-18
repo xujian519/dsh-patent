@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "caseId": "invention-method-flowchart",
+  "title": "一种带分支的参数处理方法",
+  "applicationType": "invention",
+  "draft": {
+    "meta": {
+      "caseNumber": "CN2026-I-0003",
+      "title": "一种带分支的参数处理方法",
+      "applicant": "示例申请人",
+      "inventor": "示例发明人",
+      "agent": "示例代理",
+      "date": "2026-12-18"
+    },
+    "claims": [
+      "1. 一种带分支的参数处理方法，其特征在于，获取待处理参数；校验所述待处理参数是否有效；当校验有效时执行参数处理并结束；当校验无效时返回校验失败提示并结束。"
+    ],
+    "abstract": [
+      "本发明公开了一种带分支的参数处理方法，在参数校验有效时执行处理，否则返回失败提示。"
+    ],
+    "figureFiles": [
+      "fig1.svg"
+    ],
+    "sections": {
+      "technicalField": [
+        {
+          "kind": "paragraph",
+          "text": "本发明涉及数据处理技术领域。"
+        }
+      ],
+      "background": [
+        {
+          "kind": "paragraph",
+          "text": "现有参数处理流程无法区分有效与无效参数。"
+        }
+      ],
+      "summary": [
+        {
+          "kind": "paragraph",
+          "text": "本发明提供一种根据校验结果分支的参数处理方法。"
+        }
+      ],
+      "drawingDescriptions": [
+        {
+          "kind": "list",
+          "items": [
+            "方法流程图"
+          ]
+        }
+      ],
+      "embodiment": [
+        {
+          "kind": "paragraph",
+          "text": "开始1发送信号至所述获取待处理参数2。所述获取待处理参数2发送数据至所述参数是否有效3。所述参数是否有效3发送数据至所述执行参数处理4。所述参数是否有效3发送数据至所述返回校验失败提示5。所述执行参数处理4发送数据至所述结束6。所述返回校验失败提示5发送数据至所述结束6。"
+        }
+      ]
+    }
+  },
+  "figures": [
+    {
+      "figureNumber": 1,
+      "typeId": "software.flow",
+      "input": {
+        "figure_type": "flowchart",
+        "figure_number": 1,
+        "view_name": "方法流程图",
+        "numerals": {
+          "start": "1",
+          "acquire": "2",
+          "validate": "3",
+          "process": "4",
+          "report": "5",
+          "end": "6"
+        },
+        "steps": [
+          {
+            "id": "start",
+            "label": "开始",
+            "shape": "ellipse",
+            "next": [
+              "acquire"
+            ]
+          },
+          {
+            "id": "acquire",
+            "label": "获取待处理参数",
+            "next": [
+              "validate"
+            ]
+          },
+          {
+            "id": "validate",
+            "label": "参数是否有效",
+            "shape": "diamond",
+            "next": [
+              {
+                "id": "process",
+                "label": "是"
+              },
+              {
+                "id": "report",
+                "label": "否"
+              }
+            ]
+          },
+          {
+            "id": "process",
+            "label": "执行参数处理",
+            "next": [
+              "end"
+            ]
+          },
+          {
+            "id": "report",
+            "label": "返回校验失败提示",
+            "next": [
+              "end"
+            ]
+          },
+          {
+            "id": "end",
+            "label": "结束",
+            "shape": "ellipse",
+            "next": []
+          }
+        ]
+      }
+    }
+  ],
+  "pdir": {
+    "caseSemanticDigest": "72b669f08c93eefd13f814db33a22eb3b5cd8594b444567cd7e2207dc686a2b5",
+    "caseSourceDigest": "4e60a0deda7ee9d829904e581ebb31ee4b4a9ae1797281044a27ed0f698a9420",
+    "figures": [
+      {
+        "id": "fig-1",
+        "digest": "7ab099ad9cede957964488a0ee7e13350ffd65c839546aaf96795781d6f9e57f"
+      }
+    ]
+  },
+  "expectedChecks": {
+    "figureCount": 1,
+    "figures": [
+      {
+        "figureNumber": 1,
+        "typeId": "software.flow",
+        "viewCount": 1,
+        "componentCount": 6,
+        "relationCount": 6,
+        "annotationCount": 1,
+        "expectedStatuses": {
+          "renderCheck": "failed",
+          "annotationCheck": "passed",
+          "analysisComparison": "failed"
+        }
+      }
+    ]
+  }
+}

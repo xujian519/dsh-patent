@@ -84,7 +84,7 @@
 
 附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 把它写入案卷的内容寻址存储并返回 `acceptance.ref`（`figure_acceptance@…`）；`acceptance_out` 只写可选的人工可读副本。传 `parent_acceptance_ref` 会把本次图合并进该案件级文件：已有图号写新记录版本并指向上一版记录，新图号追加，其它图保持不变，工具返回新的 `figure_acceptance@` 引用。`record_figure_review` 再写入宿主审批回执，接受 `acceptance_out` 或 `acceptance_ref`，并返回新的存储引用。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查、校验语义确认回执并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
 
-验收文件与 artifact 都带版本。`drawing_artifact` v1 是 legacy 形态：按案件绑定，带可重读的 `inputContent` 与 `legacySemanticDigest`，不含 PDIR；v2 增加 PDIR-S/G 与案件摘要。`figure-acceptance.json` v1 为每张图保存一条记录、五项四态检查与 `manualReview`；v2 增加逐图 `evidenceGrade`（`pdir` 或 `basic`）与可选 `reviewCriteria`，记录写盘时的渲染与交付复核口径。`recordDigest` 不覆盖自身，文件摘要还覆盖 `parentRecordDigest`；读取方拒绝未知版本、短摘要、摘要不符、文件/案件/记录版本混用以及缺少合法等级的 v2 记录；v1 记录仍可读取，但只路由到完整 PDIR 校验，绝不默认降级为 `basic`。`generatedBy` 与 `approvalSource` 只作展示。
+验收文件与 artifact 都带版本。`drawing_artifact` v1 是 legacy 形态：按案件绑定，带可重读的 `inputContent` 与 `legacySemanticDigest`，不含 PDIR；v2 增加 PDIR-S/G 与案件摘要。`figure-acceptance.json` v1 为每张图保存一条记录、五项四态检查与 `manualReview`；v2 增加逐图 `evidenceGrade`（`pdir` 或 `basic`）与可选 `reviewCriteria`，记录写盘时的渲染与交付复核口径。`recordDigest` 不覆盖自身，文件摘要还覆盖 `parentRecordDigest`；读取方拒绝未知版本、短摘要、摘要不符、文件/案件/记录版本混用以及缺少合法等级的 v2 记录；v1 记录仍可读取，但只路由到完整 PDIR 校验，绝不默认降级为 `basic`。`generatedBy` 与 `approvalSource` 只作展示。PDIR 聚合在记录带 `deliveryReview` 时把它并入总状态：交付复核失败判失败，未评估判未评估，即使五项核心检查全部通过；旧记录缺少该字段时不强制。形式合规在补齐色彩、图号、缩放与摘要角色证据前保持可选，明确记录为失败的合规报告仍作为阻断项报告。
 
 验收链只追加。`appendArtifactChain` 在 artifact 副本上追加交付阶段哈希；`artifactDigest` 不变，新的 `artifactRef` 随内容变化。新的验收版本指向新 artifact，并在文件与改写过的图记录上写入 `parentRecordDigest`。`assertFigureAcceptanceChain` 每次校验相邻两版，多级链由调用方逐对推进；原样带入的记录保留更早的父记录。旧 artifact 与旧验收字节都不会被改写。
 
@@ -126,7 +126,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 正式交付
 
-`generate_patent_figure` 把规范化输入写在预览 SVG 旁并返回 `figureInputPath`。`build_pdir_figure_artifact` 读取该文件，分两阶段执行。`prepare` 编译 PDIR-S，从说明书抽取部件与关系，按标号和关系端点挂回 `EvidenceRef`，再把证据传播到视图与标注，返回 `semanticDigest` 与仍缺证据的对象。`record_figure_review` 用该摘要签发 `figure-semantic` receipt 后，`build` 重新编译同一份 PDIR-S，要求证据完整、校验 receipt、经已登记提供方或注入的 Graphviz JSON 渲染器求 PDIR-G，并只从 PDIR-G 序列化交付 SVG。输入、PDIR-G 与 SVG 落在 `figure-sources/`，新制品写入案卷的 `artifacts/`。
+`generate_patent_figure` 把规范化输入写在预览 SVG 旁并返回 `figureInputPath`。`build_pdir_figure_artifact` 读取该文件，分两阶段执行。`prepare` 编译 PDIR-S，从说明书抽取部件与关系，按标号和关系端点挂回 `EvidenceRef`，再把证据传播到视图与标注，返回 `semanticDigest` 与仍缺证据的对象。`record_figure_review` 用该摘要签发 `figure-semantic` receipt 后，`build` 重新编译同一份 PDIR-S，要求证据完整、校验 receipt、经已登记提供方或注入的 Graphviz JSON 渲染器求 PDIR-G，并只从 PDIR-G 序列化交付 SVG。输入、PDIR-G 与 SVG 按内容寻址写入只读来源 `figure-sources/<sha256>.{input.json,geometry.json,svg}`，说明书来源位于 `figure-sources/specification.<sha256>.md`；每份来源先写入、读回并校验摘要，然后才把制品写入案卷的 `artifacts/`。写入成功后才发布 `figure-sources/current/<figN>.json` 当前版本指针，记录 artifact 与各来源摘要；基于不同旧版本的并发构建以 `file_conflict` 拒绝，相同内容重试返回同一身份。旧来源文件保持只读，摘要不符按缺件报告，不回退到更新版本。
 
 可复现性检查只在制品带 `geometryContent` 且 `Config.figureFontFiles` 记录每个实际字体文件时通过。它不重跑 Graphviz 布局，而是确认几何与环境都已内容寻址、足以重放；缺任一项时保持 `not_assessed`，正式成文门禁拒绝该制品。面板、原始 DOT 与内置模板尚无正式构建器，仍走预览通路。
 
@@ -158,6 +158,10 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 - 未标 `data-annotation-id` 的客户 SVG：复核不猜测引线与标号的配对，这些引线保持未量测。
 - 未标 `data-dsh-role` 的客户 SVG：交叉、净距与角色只在生成产物上可量测。
 - 图纸在技术上是否清楚：规则量测几何与排版，内容由审查员判断。
+
+## 制图工作台 DTO
+
+`@deepseek-ai/dsh-patent-core` 导出版本号 `WORKBENCH_DTO_V1` 与工作台契约：`CaseSummary`、`FigureCaseSnapshot`、`FigureIssue`、`AnnotationPatchRequest` 与 `AnnotationPatchResult`。快照携带案件与图身份、`artifactRef`/`artifactDigest`、PDIR-S 与可选 PDIR-G 及其摘要、交付 SVG 与媒体摘要、四态检查报告、带实测值与规则来源的问题、来源摘要与能力限制；请求绑定旧 artifact、artifact 摘要与 SVG 摘要，结果返回新快照或结构化 `WorkbenchError`。DTO 不含密钥或任意文件路径：Host 在受限根内解析案件，并独占来源、制品与审批写入。
 
 ## 相关页面
 

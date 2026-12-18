@@ -157,9 +157,12 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
     issues.push({ code: 'not-assessed', check: 'aggregate', message: '存在未评估的检查，不能作为正式交付依据' })
   }
-  if (evidenceRoute === 'basic' && aggregate === 'failed'
-    && !issues.some(issue => issue.code === 'check-failed')) {
-    issues.push({ code: 'check-failed', check: 'aggregate', message: '基础图证据检查未通过，不能作为交付依据' })
+  if (aggregate === 'failed' && !issues.some(issue => issue.code === 'check-failed')) {
+    issues.push({
+      code: 'check-failed',
+      check: 'aggregate',
+      message: evidenceRoute === 'basic' ? '基础图证据检查未通过，不能作为交付依据' : '图证据检查未通过，不能作为交付依据',
+    })
   }
   const evidenceGrade = declaredGrade
     ?? (aggregate === 'passed' && verified.consistent && verified.issues.length === 0 ? 'pdir' : undefined)
@@ -319,8 +322,9 @@ export const BASIC_CHECK_NAMES = ['renderCheck', 'deliveryReview'] as const
 /**
  * 按图证据等级聚合检查状态。
  *
- * pdir 聚合五项检查；basic 只要求 renderCheck 与 deliveryReview 通过，其余三项允许
- * 未评估。缺 deliveryReview 按未评估处理，不能冒充通过。
+ * pdir 聚合五项检查，并在记录带 `deliveryReview` 时一并聚合；basic 只要求
+ * renderCheck 与 deliveryReview 通过，其余三项允许未评估。缺 deliveryReview 按
+ * 未评估处理，不能冒充通过；`compliance` 在证据补齐前保持可选。
  * @param checks - 重算后的检查集合。
  * @param grade - 图证据等级。
  * @returns 聚合后的四态。
@@ -336,9 +340,13 @@ export function aggregateEvidenceChecks(checks: FigureChecks, grade: FigureEvide
       reports.flatMap(report => report?.findings ?? []),
     )
   }
+  const reports: readonly (readonly [string, FigureCheckReport])[] = [
+    ...CHECK_NAMES.map(name => [name, checks[name]] as const),
+    ...(checks.deliveryReview === undefined ? [] : [['deliveryReview', checks.deliveryReview] as const]),
+  ]
   return aggregateFigureStatus(
-    CHECK_NAMES.map(name => ({ check: name, status: checks[name].status })),
-    CHECK_NAMES.flatMap(name => checks[name].findings),
+    reports.map(([name, report]) => ({ check: name, status: report.status })),
+    reports.flatMap(([, report]) => report.findings),
   )
 }
 

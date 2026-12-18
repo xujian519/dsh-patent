@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "caseId": "invention-figureless",
+  "title": "一种无附图参数处理方法",
+  "applicationType": "invention",
+  "draft": {
+    "meta": {
+      "caseNumber": "CN2026-I-0002",
+      "title": "一种无附图参数处理方法",
+      "applicant": "示例申请人",
+      "inventor": "示例发明人",
+      "agent": "示例代理",
+      "date": "2026-12-18"
+    },
+    "claims": [
+      "1. 一种无附图参数处理方法，其特征在于，获取待处理参数；根据预设规则校验所述待处理参数；当校验通过时执行参数处理并返回处理结果。"
+    ],
+    "abstract": [
+      "本发明公开了一种无附图参数处理方法，通过预设规则校验待处理参数后执行处理。"
+    ],
+    "figureFiles": [],
+    "sections": {
+      "technicalField": [
+        {
+          "kind": "paragraph",
+          "text": "本发明涉及数据处理技术领域。"
+        }
+      ],
+      "background": [
+        {
+          "kind": "paragraph",
+          "text": "现有参数处理方法缺少前置校验。"
+        }
+      ],
+      "summary": [
+        {
+          "kind": "paragraph",
+          "text": "本发明提供一种带前置校验的参数处理方法。"
+        }
+      ],
+      "drawingDescriptions": [],
+      "embodiment": [
+        {
+          "kind": "paragraph",
+          "text": "本实施例获取待处理参数后，按预设规则校验并在通过后执行处理。"
+        }
+      ]
+    }
+  },
+  "figures": [],
+  "pdir": {
+    "caseSemanticDigest": "888c699f81a726c77704b35efc968947543d68d48151413f5598e21f20825fd7",
+    "caseSourceDigest": "4e60a0deda7ee9d829904e581ebb31ee4b4a9ae1797281044a27ed0f698a9420",
+    "figures": []
+  },
+  "expectedChecks": {
+    "figureCount": 0,
+    "figures": []
+  }
+}

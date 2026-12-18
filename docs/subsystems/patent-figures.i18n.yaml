@@ -39,8 +39,8 @@
   en: 58d2807621778255
   zh: 6eec6eb6adb4d145
 /patent-figures/figure-evidence:
-  en: 0a7207ffc05cf541
-  zh: a713df4bc712065a
+  en: 142fc86eabca02b8
+  zh: 0587e136f2dccea4
 /patent-figures/pdir-shadow-stage:
   en: 65366b90f621a3fe
   zh: 8c88a6e890cadf2d
@@ -51,8 +51,8 @@
   en: b041c03cce96a6d6
   zh: de0157a3ca239b57
 /patent-figures/formal-delivery:
-  en: 288591fa33ad46eb
-  zh: a0bbe4319111cfba
+  en: 11cb71b907e9da18
+  zh: 542728bd494bf7af
 /patent-figures/per-view-anchor-visibility:
   en: aaabc6b4f4a62dbc
   zh: fec7129f0475ba35
@@ -65,6 +65,9 @@
 /patent-figures/not-assessed:
   en: 119d467cb71fc537
   zh: 85b3a0c837b367fb
+/patent-figures/workbench-dto:
+  en: ed18e99359a347b1
+  zh: c4b1822fb4c0e93b
 /patent-figures/related-pages:
   en: bd477d0a23e527a0
   zh: 1c0129c092c556e2

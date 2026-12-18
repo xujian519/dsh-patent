@@ -653,6 +653,51 @@ describe('pdir optional form reports', () => {
       rmSync(caseDir, { recursive: true, force: true })
     }
   })
+
+  it('reports a consistently recorded failed PDIR delivery review as a blocking issue', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-pdir-form-'))
+    try {
+      const svgText = BASIC_SVG.replace(
+        'x="5" y="5" width="20" height="30"',
+        'x="1" y="1" width="28" height="58"',
+      )
+      const seeded = await seedPdir(caseDir, { svgText })
+      const delivery = buildFigureFormChecks(checkFigureDelivery(svgText), true)
+      expect(delivery.deliveryReview.status).toBe('failed')
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        checks: { ...seeded.record.checks, ...delivery },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(true)
+      expect(result.issues).toContainEqual(expect.objectContaining({
+        code: 'check-failed',
+        check: 'deliveryReview',
+      }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports an unperformed PDIR delivery review as not assessed', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-pdir-form-'))
+    try {
+      const seeded = await seedPdir(caseDir, { svgText: BASIC_SVG })
+      const delivery = buildFigureFormChecks([], false)
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        checks: { ...seeded.record.checks, ...delivery },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(true)
+      expect(result.issues).toContainEqual(expect.objectContaining({
+        code: 'not-assessed',
+        check: 'deliveryReview',
+      }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('legacy figure verification', () => {

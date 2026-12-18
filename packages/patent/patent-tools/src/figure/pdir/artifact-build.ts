@@ -8,7 +8,6 @@
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
 import {
   artifactRef,
   canonicalJson,
@@ -52,6 +51,13 @@ import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { PatentToolError } from '../../error.ts'
 import type { PatentToolErrorCode } from '../../error.ts'
+import {
+  currentPointerPath,
+  publishCurrentPointer,
+  readCurrentPointer,
+  writeImmutableSource,
+} from './source-store.ts'
+import type { FigureSourceCurrentPointer, FigureSourcePointerRef } from './source-store.ts'
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
 export const PDIR_ARTIFACT_ENGINE_VERSION = '1'
@@ -300,11 +306,15 @@ export type BuiltPdirFigureArtifact = {
   readonly inputPath: string
   readonly geometryPath: string
   readonly geometrySha256: string
+  readonly currentPointerPath: string
   /** 对交付 SVG 实跑的渲染复核；`chain.checkedSvgSha256` 指向此次复核的字节。 */
   readonly renderCheck: RenderCheckReport
   /** 布局阶段不进入几何的诊断（如端子检查失败项）。 */
   readonly warnings: readonly string[]
 }
+
+/** 构建侧的只读/写入工具标识。 */
+const BUILD_TOOL = 'build_pdir_figure_artifact'
 
 /**
  * 端子检查失败项 → 模型可见的交付警告。
@@ -328,7 +338,10 @@ export function terminalFindingMessages(findings: readonly TerminalFinding[]): s
 export async function buildPdirFigureArtifact(
   input: BuildPdirFigureArtifactInput,
 ): Promise<BuiltPdirFigureArtifact> {
+  const panelSuffix = assertPanelSuffix(input.panelSuffix)
   const prepared = preparePdirFigure(input)
+  const pointerPath = currentPointerPath(input.caseDir, input.figureNumber, panelSuffix)
+  const basePointer = await readCurrentPointer(pointerPath, input.caseId, prepared.figureId)
   // 求解能力先于证据检查：图型没有求解器时，补充证据也不会让它可交付，
   // 错误应直指根因而不是先报一批无法补上的缺口。
   const solver = resolveSolver(prepared.typeId, input.renderLayout)
@@ -378,33 +391,14 @@ export async function buildPdirFigureArtifact(
   const renderCheck = checkFigureRendering(svgText)
   const geometryText = canonicalJson(geometry)
   const geometrySha256 = sha256Hex(geometryText)
-  const sourceDir = join(input.caseDir, 'figure-sources')
-  await mkdir(sourceDir, { recursive: true })
-  const stem = pdirFigureStem(input.figureNumber, assertPanelSuffix(input.panelSuffix))
-  const inputPath = join(sourceDir, `${stem}.input.json`)
-  const inputText = canonicalJson({
-    ...input.figureInput,
-    figure_number: input.figureNumber,
-    ...(input.panelSuffix === undefined ? {} : { panel_suffix: input.panelSuffix }),
+  const sources = await persistFigureSources({
+    input,
+    panelSuffix,
+    geometryText,
+    geometrySha256,
+    svgText,
+    svgSha256,
   })
-  const inputSha256 = sha256Hex(inputText)
-  const geometryPath = join(sourceDir, `${stem}.geometry.json`)
-  const svgSourcePath = join(sourceDir, `${stem}.svg`)
-  await Promise.all([
-    writeFile(inputPath, inputText, 'utf8'),
-    writeFile(geometryPath, geometryText, 'utf8'),
-    writeFile(svgSourcePath, svgText, 'utf8'),
-  ])
-  /* v8 ignore else -- 正式构建要求每个对象都有证据；缺说明书时已在写入前拒绝。 */
-  if (input.specification !== undefined) {
-    const specPath = confinedPath(input.specification.sourceRef, input.caseDir, '说明书来源')
-    await mkdir(dirname(specPath), { recursive: true })
-    await writeFile(specPath, input.specification.text, 'utf8')
-  }
-  await mkdir(input.outputDir, { recursive: true })
-  const svgPath = confinedPath(`${input.filename}.pdir.svg`, input.outputDir, '交付文件名')
-  await writeFile(svgPath, svgText, 'utf8')
-
   const engine: DrawingArtifactEngine = {
     renderer: engineRenderer(prepared.typeId),
     ...(solver.kind === 'graphviz' ? { flavor: 'wasm' as const } : {}),
@@ -422,8 +416,8 @@ export async function buildPdirFigureArtifact(
     overrides: input.style.overrides,
   }
   const supportingEvidence: SourceContentRef[] = [
-    { ref: relative(input.caseDir, inputPath), sha256: inputSha256, mediaType: 'application/json' },
-    { ref: relative(input.caseDir, svgSourcePath), sha256: svgSha256, mediaType: 'image/svg+xml' },
+    { ref: sources.inputRef, sha256: sources.inputSha256, mediaType: 'application/json' },
+    { ref: sources.svgRef, sha256: svgSha256, mediaType: 'image/svg+xml' },
   ]
   const buildInput: DrawingArtifactV2BuildInput = {
     pdir: approvedPdir,
@@ -441,7 +435,7 @@ export async function buildPdirFigureArtifact(
     chain: { checkedSvgSha256: svgSha256, deliveredSvgSha256: svgSha256 },
     supportingEvidence,
     geometryContent: {
-      ref: relative(input.caseDir, geometryPath),
+      ref: sources.geometryRef,
       sha256: geometrySha256,
       mediaType: 'application/json',
     },
@@ -452,8 +446,24 @@ export async function buildPdirFigureArtifact(
   const stored = await store.putContentAddressed(input.caseDir, 'drawing_artifact', canonicalJson(artifact))
   /* v8 ignore next -- 内容寻址存储与 artifactRef 使用同一 canonical JSON 摘要。 */
   if (stored.ref !== ref) {
-    throw new PatentToolError('tool_execution_failed', `artifact 引用不一致：${ref} / ${stored.ref}`, { tool: 'build_pdir_figure_artifact' })
+    throw new PatentToolError('tool_execution_failed', `artifact 引用不一致：${ref} / ${stored.ref}`, { tool: BUILD_TOOL })
   }
+  const pointer: FigureSourceCurrentPointer = {
+    version: 1,
+    caseId: input.caseId,
+    figureId: prepared.figureId,
+    figureNumber: input.figureNumber,
+    ...(panelSuffix === undefined ? {} : { panelSuffix }),
+    artifactRef: ref,
+    artifactDigest: artifact.digests.artifactDigest,
+    sources: {
+      input: { ref: sources.inputRef, sha256: sources.inputSha256 },
+      geometry: { ref: sources.geometryRef, sha256: geometrySha256 },
+      svg: { ref: sources.svgRef, sha256: svgSha256 },
+      ...(sources.specificationPointer === undefined ? {} : { specification: sources.specificationPointer }),
+    },
+  }
+  await publishCurrentPointer(pointerPath, pointer, basePointer?.artifactRef)
   return {
     artifact,
     artifactRef: ref,
@@ -462,12 +472,81 @@ export async function buildPdirFigureArtifact(
     semanticDigest: prepared.semanticDigest,
     svgText,
     svgSha256,
-    svgPath,
-    inputPath,
-    geometryPath,
+    svgPath: sources.svgPath,
+    inputPath: sources.inputPath,
+    geometryPath: sources.geometryPath,
     geometrySha256,
+    currentPointerPath: pointerPath,
     renderCheck,
     warnings: terminalWarnings,
+  }
+}
+
+/** 已写入并校验的构建来源与交付 SVG 路径。 */
+type PersistedFigureSources = {
+  readonly inputRef: string
+  readonly inputSha256: string
+  readonly inputPath: string
+  readonly geometryRef: string
+  readonly geometryPath: string
+  readonly svgRef: string
+  readonly svgPath: string
+  readonly specificationPointer?: FigureSourcePointerRef
+}
+
+/**
+ * 写出一次构建的不可变来源与交付 SVG；来源先写入并校验，随后才由调用方发布 artifact。
+ * @param args - 构建输入、面板后缀与已求解的几何/SVG 文本和摘要。
+ * @returns 来源引用、绝对路径与可选的说明书来源指针。
+ */
+async function persistFigureSources(args: {
+  readonly input: BuildPdirFigureArtifactInput
+  readonly panelSuffix: string | undefined
+  readonly geometryText: string
+  readonly geometrySha256: string
+  readonly svgText: string
+  readonly svgSha256: string
+}): Promise<PersistedFigureSources> {
+  const { input, panelSuffix } = args
+  const inputText = canonicalJson({
+    ...input.figureInput,
+    figure_number: input.figureNumber,
+    ...(panelSuffix === undefined ? {} : { panel_suffix: panelSuffix }),
+  })
+  const inputSha256 = sha256Hex(inputText)
+  const inputRef = `figure-sources/${inputSha256}.input.json`
+  const geometryRef = `figure-sources/${args.geometrySha256}.geometry.json`
+  const svgRef = `figure-sources/${args.svgSha256}.svg`
+  const inputPath = confinedPath(inputRef, input.caseDir, '输入来源')
+  const geometryPath = confinedPath(geometryRef, input.caseDir, '几何来源')
+  const svgSourcePath = confinedPath(svgRef, input.caseDir, 'SVG 来源')
+  const svgPath = confinedPath(`${input.filename}.pdir.svg`, input.outputDir, '交付文件名')
+  const specPath = input.specification === undefined
+    ? undefined
+    : confinedPath(input.specification.sourceRef, input.caseDir, '说明书来源')
+  await Promise.all([
+    writeImmutableSource(inputPath, inputText, inputSha256, '输入来源'),
+    writeImmutableSource(geometryPath, args.geometryText, args.geometrySha256, '几何来源'),
+    writeImmutableSource(svgSourcePath, args.svgText, args.svgSha256, 'SVG 来源'),
+  ])
+  let specificationPointer: FigureSourcePointerRef | undefined
+  /* v8 ignore else -- 正式构建要求每个对象都有证据；缺说明书时已在写入前拒绝。 */
+  if (input.specification !== undefined && specPath !== undefined) {
+    const specSha256 = sha256Hex(input.specification.text)
+    await writeImmutableSource(specPath, input.specification.text, specSha256, '说明书来源')
+    specificationPointer = { ref: input.specification.sourceRef, sha256: specSha256 }
+  }
+  await mkdir(input.outputDir, { recursive: true })
+  await writeFile(svgPath, args.svgText, 'utf8')
+  return {
+    inputRef,
+    inputSha256,
+    inputPath,
+    geometryRef,
+    geometryPath,
+    svgRef,
+    svgPath,
+    ...(specificationPointer === undefined ? {} : { specificationPointer }),
   }
 }
 

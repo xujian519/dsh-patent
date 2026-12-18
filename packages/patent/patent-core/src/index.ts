@@ -919,6 +919,26 @@ export type {
   FigureSeverity,
 } from './figure/status.ts'
 
+// 专利制图工作台的版本化 DTO：只读快照与受限补丁命令。
+export { WORKBENCH_DTO_V1 } from './workbench/version.ts'
+export type { WorkbenchDtoVersion } from './workbench/version.ts'
+export type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
+  CaseSummary,
+  FigureCaseSnapshot,
+  FigureIssue,
+  FigureIssueLocation,
+  WorkbenchCapability,
+  WorkbenchCapabilityName,
+  WorkbenchCurrentVersion,
+  WorkbenchError,
+  WorkbenchErrorCode,
+  WorkbenchFigureChecks,
+  WorkbenchFigureMedia,
+  WorkbenchSourceDigest,
+} from './workbench/dto.ts'
+
 // 审查意见答复的篇幅预算：工作流 draft 指引与成文槽位配额共用同一份定标。
 export { OA_RESPONSE_DRAFT_BUDGET } from './oa-response-budget.ts'
 

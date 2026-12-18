@@ -83,7 +83,7 @@
 | CAL-S2-003 | `methodology/src/data.ts:44-56` | 契约 | 非法参数返回 `[]`，与"矩阵空格"同值且未文档化 | fixed（W4-8a：非法参数抛 TrizDataError，不再与空格同值） |
 | CAL-S2-008 | `methodology/src/tool/triz.ts:175-192` | 正确性(潜在) | 对角格有条目时 separations 被渲染隐藏 | fixed（W4-8a：对角格同时保留推荐原理与分离原理） |
 | CAL-S2-009 | `methodology/src/tool/triz.ts:267-270` | 静默降级 | 解析不到的原理编号被丢弃，误报为矩阵缺口 | fixed（W4-8a：未知原理编号抛 triz_data_invalid） |
-| CAL-S2-010 | `methodology/src/tool/triz.ts:228-237` | 输入契约 | schema 缺 `minimum`/`maximum`，只靠运行时校验 | deferred（W4-8a：工具 schema DSL 尚不支持 minimum/maximum；运行时边界校验保留） |
+| CAL-S2-010 | `methodology/src/tool/triz.ts:228-237` | 输入契约 | schema 缺 `minimum`/`maximum`，只靠运行时校验 | fixed（#1227：工具 schema DSL 支持 number/integer 的 minimum/maximum；triz 参数声明 1-39 边界并由 defineTool 拒绝越界） |
 | CAL-S2-013 | `methodology/src/prompt.ts:7-12` | 重复/成本 | 提示区段与工具描述重复且默认常驻 | fixed（W4-8a：提示压缩为一行，移除与工具描述重复） |
 | CAL-S2-014 | `methodology/tsconfig.json:10-23` | 构建 | 缺 `util/error` 的 project reference | fixed（W4-8a：methodology tsconfig 补 util/error reference） |
 | CAL-S2-015 | `methodology/package.json:43-52` | 依赖 | 测试 import 的 `session-projection`、`tool-registry-native` 未声明 | fixed（W4-8a：补 session-projection、tool-registry-native 测试依赖） |

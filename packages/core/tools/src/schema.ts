@@ -28,18 +28,26 @@ export interface StringValueSchemaSpec extends ValueSchemaAnnotations {
   const?: string
 }
 
-/** Finite JSON-number schema with type-correct literal constraints. */
+/** Finite JSON-number schema with type-correct literal and inclusive range constraints. */
 export interface NumberValueSchemaSpec extends ValueSchemaAnnotations {
   type: 'number'
   enum?: readonly number[]
   const?: number
+  /** Inclusive lower bound enforced during validation. */
+  minimum?: number
+  /** Inclusive upper bound enforced during validation. */
+  maximum?: number
 }
 
-/** Integer schema with type-correct literal constraints. */
+/** Integer schema with type-correct literal and inclusive range constraints. */
 export interface IntegerValueSchemaSpec extends ValueSchemaAnnotations {
   type: 'integer'
   enum?: readonly number[]
   const?: number
+  /** Inclusive lower bound enforced during validation. */
+  minimum?: number
+  /** Inclusive upper bound enforced during validation. */
+  maximum?: number
 }
 
 /** Boolean value schema with type-correct literal constraints. */
@@ -401,8 +409,9 @@ function runSchemaCompiler(initial: CompileTask): void {
       case 'number':
       case 'integer':
       case 'boolean':
-      case 'null':
-        assertAuthorKeys(input, path, [...authorKeys, 'type', 'enum', 'const'])
+      case 'null': {
+        const numeric = inputType === 'number' || inputType === 'integer'
+        assertAuthorKeys(input, path, [...authorKeys, 'type', 'enum', 'const', ...(numeric ? ['minimum', 'maximum'] : [])])
         node.type = inputType
         copyAnnotations(input, node)
         if (Object.hasOwn(input, 'enum')) {
@@ -410,7 +419,12 @@ function runSchemaCompiler(initial: CompileTask): void {
           node.enum = Array.from(input.enum, entry => entry as JsonSchemaScalar)
         }
         if (Object.hasOwn(input, 'const')) node.const = input.const as JsonSchemaScalar
+        if (numeric) {
+          if (Object.hasOwn(input, 'minimum')) node.minimum = input.minimum as number
+          if (Object.hasOwn(input, 'maximum')) node.maximum = input.maximum as number
+        }
         break
+      }
       default:
         authorError(`${path}.type must be string/number/integer/boolean/null/array/object/json, or use oneOf`)
     }

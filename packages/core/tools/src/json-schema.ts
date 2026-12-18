@@ -39,6 +39,10 @@ export interface JsonSchemaNode {
   enum?: JsonSchemaScalar[]
   /** The single allowed value for a scalar node. */
   const?: JsonSchemaScalar
+  /** Inclusive lower bound (`type: 'number'` or `type: 'integer'` only). */
+  minimum?: number
+  /** Inclusive upper bound (`type: 'number'` or `type: 'integer'` only). */
+  maximum?: number
   /** Annotation, ignored for validation. */
   description?: string
   /** Annotation, ignored for validation. */
@@ -76,6 +80,8 @@ const CONSTRAINT_KEYWORDS = new Set([
   'items',
   'enum',
   'const',
+  'minimum',
+  'maximum',
 ])
 const ANNOTATION_KEYWORDS = new Set(['description', 'title', 'default', 'examples'])
 const SCHEMA_TYPES: readonly JsonSchemaType[] = ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']
@@ -191,7 +197,7 @@ type SchemaWalkTask =
   | { kind: 'object-tail'; node: Record<string, unknown>; path: string; properties: unknown }
 
 /** Keywords that are invalid beside `oneOf`. */
-const ONE_OF_SIBLING_KEYWORDS = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const'] as const
+const ONE_OF_SIBLING_KEYWORDS = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'minimum', 'maximum'] as const
 
 /** Validate object-only fields after its property schemas have been visited. */
 function checkObjectSchemaTail(
@@ -214,6 +220,44 @@ function checkObjectSchemaTail(
   }
   if (Object.hasOwn(node, 'additionalProperties') && typeof node.additionalProperties !== 'boolean') {
     violations.push(`${path}.additionalProperties must be a boolean`)
+  }
+}
+
+/** Validate scalar literal and numeric-range keywords against one node's type. */
+function checkScalarSchema(
+  node: Record<string, unknown>,
+  path: string,
+  schemaType: JsonSchemaScalarType,
+  violations: string[],
+): void {
+  const hasEnum = Object.hasOwn(node, 'enum')
+  const allowed = hasEnum ? node.enum : undefined
+  const enumValid = isPlainJsonArray(allowed)
+    && allowed.length > 0
+    && allowed.every(entry => scalarMatches(schemaType, entry))
+  if (hasEnum && !enumValid) {
+    violations.push(`${path}.enum must be a non-empty array of ${schemaType} values`)
+  }
+  const hasConst = Object.hasOwn(node, 'const')
+  const declaredConst = hasConst ? node.const : undefined
+  const constValid = scalarMatches(schemaType, declaredConst)
+  if (hasConst) {
+    if (!constValid) {
+      violations.push(`${path}.const must be a ${schemaType} value`)
+    } else if (enumValid && !allowed.includes(declaredConst)) {
+      violations.push(`${path}.const must be one of ${path}.enum when both are declared`)
+    }
+  }
+  const minimum = Object.hasOwn(node, 'minimum') ? node.minimum : undefined
+  const maximum = Object.hasOwn(node, 'maximum') ? node.maximum : undefined
+  if (Object.hasOwn(node, 'minimum') && !isJsonNumber(minimum)) {
+    violations.push(`${path}.minimum must be a finite JSON number`)
+  }
+  if (Object.hasOwn(node, 'maximum') && !isJsonNumber(maximum)) {
+    violations.push(`${path}.maximum must be a finite JSON number`)
+  }
+  if (isJsonNumber(minimum) && isJsonNumber(maximum) && minimum > maximum) {
+    violations.push(`${path}.minimum must not exceed ${path}.maximum`)
   }
 }
 
@@ -258,7 +302,7 @@ function checkSchemaNode(root: unknown, rootPath: string, violations: string[], 
         }
         continue
       }
-      violations.push(`${path}.${key} is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const + annotations)`)
+      violations.push(`${path}.${key} is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const/minimum/maximum + annotations)`)
     }
     if (Object.hasOwn(node, 'description') && typeof node.description !== 'string') {
       violations.push(`${path}.description must be a string`)
@@ -308,6 +352,8 @@ function checkSchemaNode(root: unknown, rootPath: string, violations: string[], 
       items: ['array'],
       enum: ['string', 'number', 'integer', 'boolean', 'null'],
       const: ['string', 'number', 'integer', 'boolean', 'null'],
+      minimum: ['number', 'integer'],
+      maximum: ['number', 'integer'],
     }
     for (const [key, types] of Object.entries(allowedFor)) {
       if (Object.hasOwn(node, key) && !types.includes(schemaType)) {
@@ -343,24 +389,7 @@ function checkSchemaNode(root: unknown, rootPath: string, violations: string[], 
       case 'integer':
       case 'boolean':
       case 'null': {
-        const hasEnum = Object.hasOwn(node, 'enum')
-        const allowed = hasEnum ? node.enum : undefined
-        const enumValid = isPlainJsonArray(allowed)
-          && allowed.length > 0
-          && allowed.every(entry => scalarMatches(schemaType, entry))
-        if (hasEnum && !enumValid) {
-          violations.push(`${path}.enum must be a non-empty array of ${schemaType} values`)
-        }
-        const hasConst = Object.hasOwn(node, 'const')
-        const declaredConst = hasConst ? node.const : undefined
-        const constValid = scalarMatches(schemaType, declaredConst)
-        if (hasConst) {
-          if (!constValid) {
-            violations.push(`${path}.const must be a ${schemaType} value`)
-          } else if (enumValid && !allowed.includes(declaredConst)) {
-            violations.push(`${path}.const must be one of ${path}.enum when both are declared`)
-          }
-        }
+        checkScalarSchema(node, path, schemaType, violations)
         break
       }
       /* v8 ignore next -- schemaType was narrowed from the closed SCHEMA_TYPES table above. */
@@ -472,6 +501,16 @@ function checkScalarValue(node: JsonSchemaNode, value: unknown, path: string): s
   }
   if (Object.hasOwn(node, 'const') && value !== node.const) {
     return [`"${diagnosticPath(path)}" must be ${JSON.stringify(node.const)}`]
+  }
+  if (typeof value === 'number') {
+    const minimum = Object.hasOwn(node, 'minimum') ? node.minimum : undefined
+    if (minimum !== undefined && value < minimum) {
+      return [`"${diagnosticPath(path)}" must be >= ${minimum}`]
+    }
+    const maximum = Object.hasOwn(node, 'maximum') ? node.maximum : undefined
+    if (maximum !== undefined && value > maximum) {
+      return [`"${diagnosticPath(path)}" must be <= ${maximum}`]
+    }
   }
   return []
 }

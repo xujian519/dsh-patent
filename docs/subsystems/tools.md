@@ -182,7 +182,7 @@ interface ToolGuidance {
 
 ## The unified JSON-value schema DSL
 
-Plugin authors use one vocabulary for typed parameters and typed output values. `ValueSchemaSpec` supports `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`, author-only `json`, and exact-one `oneOf`; scalar `enum` and `const` values must match their node type. An explicit object node always declares `additionalProperties: true | false`. Parameter definitions remain an implicit open object property map, with `required: true` attached to each required property.
+Plugin authors use one vocabulary for typed parameters and typed output values. `ValueSchemaSpec` supports `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`, author-only `json`, and exact-one `oneOf`; scalar `enum` and `const` values must match their node type. `number` and `integer` nodes also accept inclusive `minimum` and `maximum` bounds, which must be finite JSON numbers with `minimum <= maximum`. An explicit object node always declares `additionalProperties: true | false`. Parameter definitions remain an implicit open object property map, with `required: true` attached to each required property.
 
 Source: [`packages/core/tools/src/schema.ts`](../../packages/core/tools/src/schema.ts)
 
@@ -660,7 +660,7 @@ Post-policy may replace either content or value, never both. Content replacement
 
 ## The enforced raw JSON Schema subset
 
-Raw schemas from subagents, MCP, and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that still require an object root call `assertObjectJsonSchema()` and carry `ObjectJsonSchema`; this is how caller-defined subagent output remains object-rooted without restricting the shared vocabulary.
+Raw schemas from subagents, MCP, and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. `minimum` and `maximum` are accepted on `number` and `integer` nodes only and are checked inclusively. Consumers that still require an object root call `assertObjectJsonSchema()` and carry `ObjectJsonSchema`; this is how caller-defined subagent output remains object-rooted without restricting the shared vocabulary.
 
 ```ts type-equiv
 /** Scalar JSON values supported by `enum` and `const`. */
@@ -695,6 +695,10 @@ interface JsonSchemaNode {
   enum?: JsonSchemaScalar[]
   /** The single allowed value for a scalar node. */
   const?: JsonSchemaScalar
+  /** Inclusive lower bound (`type: 'number'` or `type: 'integer'` only). */
+  minimum?: number
+  /** Inclusive upper bound (`type: 'number'` or `type: 'integer'` only). */
+  maximum?: number
   /** Annotation, ignored for validation. */
   description?: string
   /** Annotation, ignored for validation. */

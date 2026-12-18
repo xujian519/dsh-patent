@@ -307,6 +307,24 @@ describe('patent_deadlines tool', () => {
     expect(text).toContain('年费记录：已缴至第 8 年度（含该年度），之前年度不再列出。')
   })
 
+  it('returns an overdue annual fee with its started delay months through output validation', async () => {
+    const ctx = await host()
+    const result = await execute(ctx, {
+      patentType: 'invention',
+      filingDate: '2023-10-01',
+      claimsPriority: false,
+      authorizationPublicationDate: '2024-06-15',
+    })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    const value = result.value as PatentDeadlinesOutput
+    const overdue = value.computed.find(entry => entry.id === 'annual-fee-2')
+    expect(overdue).toMatchObject({ status: 'overdue' })
+    expect(typeof overdue?.lateMonths).toBe('number')
+    const text = result.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+    expect(text).toContain('已超期')
+  })
+
   it('reads today from the default zone when no clock is injected', async () => {
     const ctx = new Context()
     await ctx.plugin(MemorySessionDataService)

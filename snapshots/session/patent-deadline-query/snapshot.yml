@@ -1,0 +1,17 @@
+version: 1
+scenario: patent-deadline-query
+profile: headless
+composition: patent-deadline
+recording: live
+header:
+  class: patent-deadline
+input:
+  task: |
+    这是一件中国发明专利案件的期限计算作业，只做下面这一步，不调用其它工具，不使用 shell，不读写工作区里的其它文件。
+
+    调用 patent_deadlines，参数全部逐字原样传入：patentType 传 "invention"，filingDate 传 "2023-10-01"，claimsPriority 传 false，authorizationPublicationDate 传 "2024-06-15"，notices 传下面这个 JSON 数组（按数组本身传，不要传成字符串），不要传其它参数。
+
+    notices：
+    [{"kind":"office-action-first","mode":"postal","dispatchDate":"2025-05-10","designatedMonths":4},{"kind":"office-action-subsequent","mode":"electronic"}]
+
+    最后用一句话说明：可计算的期限项数、无法计算（pending）项数，以及可计算项中届满日最早且未逾期的一项期限名称与届满日。

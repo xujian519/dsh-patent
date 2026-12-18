@@ -152,6 +152,7 @@ const COMPUTED_SCHEMA = {
         calendarCaveat: { type: 'string' },
       },
     },
+    lateMonths: { type: 'number' },
   },
 } as const
 

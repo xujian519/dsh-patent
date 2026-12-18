@@ -1,0 +1,6 @@
+# Pin the model to the one the shared patent-jobs header pin was recorded with;
+# a fresh recording otherwise starts on the headless profile's default model.
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash

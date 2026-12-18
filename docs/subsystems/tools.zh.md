@@ -182,7 +182,7 @@ interface ToolGuidance {
 
 ## 统一的 JSON 值 schema DSL
 
-插件作者使用同一套词汇描述类型化参数和类型化输出值。`ValueSchemaSpec` 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅作者侧可用的 `json`，以及要求恰好命中一个分支的 `oneOf`；标量 `enum` 和 `const` 值必须与节点类型匹配。显式对象节点始终声明 `additionalProperties: true | false`。参数定义仍是隐式的开放对象属性映射，每个必填属性都附带 `required: true`。
+插件作者使用同一套词汇描述类型化参数和类型化输出值。`ValueSchemaSpec` 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅作者侧可用的 `json`，以及要求恰好命中一个分支的 `oneOf`；标量 `enum` 和 `const` 值必须与节点类型匹配。`number` 与 `integer` 节点还支持包含边界的 `minimum`/`maximum`，两者必须是有限 JSON 数字且 `minimum <= maximum`。显式对象节点始终声明 `additionalProperties: true | false`。参数定义仍是隐式的开放对象属性映射，每个必填属性都附带 `required: true`。
 
 源码：[`packages/core/tools/src/schema.ts`](../../packages/core/tools/src/schema.ts)
 
@@ -662,7 +662,7 @@ type PostToolDecision =
 
 ## 已强制执行的原始 JSON Schema 子集
 
-subagent、MCP 和动态注册提供的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。仍要求对象根的消费方调用 `assertObjectJsonSchema()` 并携带 `ObjectJsonSchema`；这样，subagent 中由调用方定义的结构化输出可以继续以对象为根，而不会限制共享词汇。
+subagent、MCP 和动态注册提供的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。`minimum` 与 `maximum` 仅允许用于 `number` 和 `integer` 节点，并按包含边界执行校验。仍要求对象根的消费方调用 `assertObjectJsonSchema()` 并携带 `ObjectJsonSchema`；这样，subagent 中由调用方定义的结构化输出可以继续以对象为根，而不会限制共享词汇。
 
 ```ts type-equiv
 /** Scalar JSON values supported by `enum` and `const`. */
@@ -697,6 +697,10 @@ interface JsonSchemaNode {
   enum?: JsonSchemaScalar[]
   /** The single allowed value for a scalar node. */
   const?: JsonSchemaScalar
+  /** Inclusive lower bound (`type: 'number'` or `type: 'integer'` only). */
+  minimum?: number
+  /** Inclusive upper bound (`type: 'number'` or `type: 'integer'` only). */
+  maximum?: number
   /** Annotation, ignored for validation. */
   description?: string
   /** Annotation, ignored for validation. */

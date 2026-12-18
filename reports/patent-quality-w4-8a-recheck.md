@@ -8,7 +8,7 @@
 
 31 条中 **28 条本次修复、1 条既有修复（`CAL-S5-008`，由 XP-002 迁入 patent-core）、1 条 deferred、1 条 wontfix**。
 
-- `CAL-S2-010`（deferred）：`triz` 输入 schema 需要 `minimum`/`maximum`，但仓库工具 schema DSL 明确拒绝这两个关键字（`packages/core/tools/src/schema.ts` 的受支持关键字白名单）；运行时校验已拒绝 1-39 之外的值，不扩公共 schema 方言。
+- `CAL-S2-010`（deferred → 已闭合，2026-12-18，#1227）：`triz` 输入 schema 需要 `minimum`/`maximum`，但仓库工具 schema DSL 明确拒绝这两个关键字（`packages/core/tools/src/schema.ts` 的受支持关键字白名单）；运行时校验已拒绝 1-39 之外的值，不扩公共 schema 方言。后续 #1227 扩展工具 schema DSL 与受支持的原始 JSON Schema 子集，支持 number/integer 的包含边界 minimum/maximum；`triz` 参数声明 1-39 边界并由 `defineTool` 在入口拒绝越界（`INVALID_ARGS`）。
 - `CAL-S4-007`（wontfix）：费用索引没有独立的授权登记收费条目；授权当年年费依赖授权年度，README 已声明 `grant-registration` 走 `uncoveredTriggers` 并扣留合计，不编造金额或年度。
 
 ## 主要修复

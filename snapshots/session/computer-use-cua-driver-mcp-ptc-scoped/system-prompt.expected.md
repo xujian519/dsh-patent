@@ -163,7 +163,9 @@ interface ToolArgsMap {
   /** Disconnect the fixture. */
   "mcp__cua-driver-mcp__disconnect": Record<string, JsonValue>;
   /** Capture the selected display. */
-  "mcp__cua-driver-mcp__screenshot": unknown;
+  "mcp__cua-driver-mcp__screenshot": {
+    display: number;
+  };
   /** Read a UTF-8 text file and return line-numbered content. */
   read: {
     /** Path to read, resolved by the filesystem backend. */

@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   JsonSchemaError,
   parameterSchemaSpecToJsonSchema,
+  validateArgs,
   valueSchemaSpecToJsonSchema,
   type InferArgs,
   type InferValue,
@@ -15,7 +16,11 @@ describe('the unified author schema DSL', () => {
     expect(valueSchemaSpecToJsonSchema({ type: 'string', enum: ['a', 'b'], const: 'a' }))
       .toEqual({ type: 'string', enum: ['a', 'b'], const: 'a' })
     expect(valueSchemaSpecToJsonSchema({ type: 'number' })).toEqual({ type: 'number' })
+    expect(valueSchemaSpecToJsonSchema({ type: 'number', minimum: 0.5, maximum: 1.5 }))
+      .toEqual({ type: 'number', minimum: 0.5, maximum: 1.5 })
     expect(valueSchemaSpecToJsonSchema({ type: 'integer' })).toEqual({ type: 'integer' })
+    expect(valueSchemaSpecToJsonSchema({ type: 'integer', minimum: 1, maximum: 39 }))
+      .toEqual({ type: 'integer', minimum: 1, maximum: 39 })
     expect(valueSchemaSpecToJsonSchema({ type: 'boolean' })).toEqual({ type: 'boolean' })
     expect(valueSchemaSpecToJsonSchema({ type: 'null' })).toEqual({ type: 'null' })
     expect(valueSchemaSpecToJsonSchema({ type: 'array', items: { type: 'json' } }))
@@ -68,6 +73,10 @@ describe('the unified author schema DSL', () => {
       { type: 'array', items: { type: 'string', required: true } },
       { type: 'array', items: 42 },
       { type: 'string', extra: true },
+      { type: 'string', minimum: 1 },
+      { type: 'number', minimum: '1' },
+      { type: 'integer', maximum: Number.POSITIVE_INFINITY },
+      { type: 'integer', minimum: 5, maximum: 1 },
       { type: 'string', oneOf: [{ type: 'string' }, { type: 'null' }] },
       { oneOf: 'not-an-array' },
       { type: 'string', enum: 'a' },
@@ -99,6 +108,15 @@ describe('the unified author schema DSL', () => {
       type: 'string',
       enum: decoratedEnum,
     })).toThrow(JsonSchemaError)
+  })
+
+  it('enforces compiled numeric bounds through validateArgs', () => {
+    const spec = { count: { type: 'integer', minimum: 1, maximum: 39 } } as const
+    expect(validateArgs(spec, { count: 1 })).toEqual([])
+    expect(validateArgs(spec, { count: 39 })).toEqual([])
+    expect(validateArgs(spec, { count: 0 })).toEqual(['"count" must be >= 1'])
+    expect(validateArgs(spec, { count: 40 })).toEqual(['"count" must be <= 39'])
+    expect(validateArgs(spec, { count: 1.5 })).toEqual(['"count" must be an integer'])
   })
 
   it('rejects cyclic author schemas', () => {

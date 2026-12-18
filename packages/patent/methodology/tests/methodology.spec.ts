@@ -205,10 +205,14 @@ describe('dsh-methodology plugin-registered triz tool', () => {
           "properties": {
             "improving": {
               "description": "Improving engineering parameter number (1-39). Omit it together with worsening to list the full catalog.",
+              "maximum": 39,
+              "minimum": 1,
               "type": "integer",
             },
             "worsening": {
               "description": "Worsening engineering parameter number (1-39). Provide it only together with improving.",
+              "maximum": 39,
+              "minimum": 1,
               "type": "integer",
             },
           },
@@ -327,16 +331,16 @@ describe('dsh-methodology plugin-registered triz tool', () => {
     const host = await setupPlugin()
     const result = await execute(host, 'triz', { improving: 40, worsening: 1 }, 'bad-improving')
     expect(result.isError).toBe(true)
-    expect(result.error?.info).toMatchObject({ name: 'TrizToolError', code: 'invalid_parameter' })
-    expect(text(result)).toContain('improving must be an integer 1-39')
+    expect(result.error?.info).toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    expect(text(result)).toContain('"improving" must be <= 39')
   })
 
   it('rejects a worsening parameter outside 1-39', async () => {
     const host = await setupPlugin()
     const result = await execute(host, 'triz', { improving: 14, worsening: 0 }, 'bad-worsening')
     expect(result.isError).toBe(true)
-    expect(result.error?.info).toMatchObject({ name: 'TrizToolError', code: 'invalid_parameter' })
-    expect(text(result)).toContain('worsening must be an integer 1-39')
+    expect(result.error?.info).toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    expect(text(result)).toContain('"worsening" must be >= 1')
   })
 
   it('keeps both recommended principles and separations for a non-empty diagonal cell', () => {

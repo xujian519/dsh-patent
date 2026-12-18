@@ -3080,11 +3080,15 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
   "properties": {
     "improving": {
       "type": "integer",
-      "description": "Improving engineering parameter number (1-39). Omit it together with worsening to list the full catalog."
+      "description": "Improving engineering parameter number (1-39). Omit it together with worsening to list the full catalog.",
+      "minimum": 1,
+      "maximum": 39
     },
     "worsening": {
       "type": "integer",
-      "description": "Worsening engineering parameter number (1-39). Provide it only together with improving."
+      "description": "Worsening engineering parameter number (1-39). Provide it only together with improving.",
+      "minimum": 1,
+      "maximum": 39
     }
   }
 }

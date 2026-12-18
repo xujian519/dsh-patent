@@ -50,7 +50,8 @@ describe('the enforced raw JSON Schema subset', () => {
     for (const schema of [
       { type: 'string' },
       { type: 'number' },
-      { type: 'integer' },
+      { type: 'number', minimum: -1.5, maximum: 1.5 },
+      { type: 'integer', minimum: 1, maximum: 39 },
       { type: 'boolean' },
       { type: 'null' },
       { type: 'array', items: { type: 'string' } },
@@ -94,6 +95,8 @@ describe('the enforced raw JSON Schema subset', () => {
       .toEqual(['schema cannot declare both type and oneOf'])
     expect(violationsOf({ oneOf: [{ type: 'string' }, { type: 'number' }], items: {} }))
       .toEqual(['schema.items is not supported beside oneOf'])
+    expect(violationsOf({ oneOf: [{ type: 'string' }, { type: 'number' }], minimum: 1 }))
+      .toEqual(['schema.minimum is not supported beside oneOf'])
     expect(violationsOf({ oneOf: [{ type: 'string' }, { type: 'weird' }] })[0])
       .toContain('schema.oneOf[1].type')
     const sparse = new Array<unknown>(2)
@@ -116,7 +119,7 @@ describe('the enforced raw JSON Schema subset', () => {
   })
 
   it('rejects unknown and misplaced keywords without accepted-then-ignored behavior', () => {
-    for (const keyword of ['anyOf', 'allOf', 'not', 'pattern', 'minimum', 'maxLength', '$ref']) {
+    for (const keyword of ['anyOf', 'allOf', 'not', 'pattern', 'maxLength', '$ref']) {
       expect(violationsOf({ type: 'object', [keyword]: [] })[0]).toContain(`schema.${keyword} is not a supported keyword`)
     }
     expect(violationsOf({ type: 'object', items: {} }))
@@ -127,15 +130,29 @@ describe('the enforced raw JSON Schema subset', () => {
       .toEqual(['schema.enum is not supported on type "object"'])
     expect(violationsOf({ type: 'array', const: null }))
       .toEqual(['schema.const is not supported on type "array"'])
-    expect(violationsOf({ properties: {}, required: [], additionalProperties: true, items: {}, enum: [], const: null }))
-      .toEqual([
-        'schema.properties requires type or oneOf',
-        'schema.required requires type or oneOf',
-        'schema.additionalProperties requires type or oneOf',
-        'schema.items requires type or oneOf',
-        'schema.enum requires type or oneOf',
-        'schema.const requires type or oneOf',
-      ])
+    expect(violationsOf({ type: 'string', minimum: 1 }))
+      .toEqual(['schema.minimum is not supported on type "string"'])
+    expect(violationsOf({ type: 'boolean', maximum: 1 }))
+      .toEqual(['schema.maximum is not supported on type "boolean"'])
+    expect(violationsOf({
+      properties: {},
+      required: [],
+      additionalProperties: true,
+      items: {},
+      enum: [],
+      const: null,
+      minimum: 1,
+      maximum: 2,
+    })).toEqual([
+      'schema.properties requires type or oneOf',
+      'schema.required requires type or oneOf',
+      'schema.additionalProperties requires type or oneOf',
+      'schema.items requires type or oneOf',
+      'schema.enum requires type or oneOf',
+      'schema.const requires type or oneOf',
+      'schema.minimum requires type or oneOf',
+      'schema.maximum requires type or oneOf',
+    ])
   })
 
   it('reports every independent schema violation', () => {
@@ -201,6 +218,29 @@ describe('the enforced raw JSON Schema subset', () => {
     const sparseEnum = new Array<string>(1)
     expect(violationsOf({ type: 'string', enum: sparseEnum }))
       .toEqual(['schema.enum must be a non-empty array of string values'])
+  })
+
+  it('requires finite ordered numeric bounds on number and integer nodes', () => {
+    for (const schema of [
+      { type: 'number', minimum: 0 },
+      { type: 'number', maximum: 0 },
+      { type: 'integer', minimum: 1, maximum: 1 },
+    ]) {
+      expect(() => { assertSupportedJsonSchema(schema) }, JSON.stringify(schema)).not.toThrow()
+    }
+
+    expect(violationsOf({ type: 'integer', minimum: '1' }))
+      .toEqual(['schema.minimum must be a finite JSON number'])
+    expect(violationsOf({ type: 'number', maximum: Number.POSITIVE_INFINITY }))
+      .toEqual(['schema.maximum must be a finite JSON number'])
+    expect(violationsOf({ type: 'number', minimum: Number.NaN }))
+      .toEqual(['schema.minimum must be a finite JSON number'])
+    expect(violationsOf({ type: 'number', minimum: -0 }))
+      .toEqual(['schema.minimum must be a finite JSON number'])
+    expect(violationsOf({ type: 'integer', maximum: undefined }))
+      .toEqual(['schema.maximum must be a finite JSON number'])
+    expect(violationsOf({ type: 'integer', minimum: 5, maximum: 1 }))
+      .toEqual(['schema.minimum must not exceed schema.maximum'])
   })
 
   it('validates annotation types and lossless JSON payloads', () => {
@@ -316,6 +356,22 @@ describe('validateJsonSchemaValue', () => {
     expect(validateJsonSchemaValue(schema, 'a')).toEqual([])
     expect(validateJsonSchemaValue(schema, 'c')).toEqual(['"value" must be one of ["a","b"]'])
     expect(validateJsonSchemaValue(schema, 'b')).toEqual(['"value" must be "a"'])
+  })
+
+  it('enforces inclusive numeric minimum and maximum bounds', () => {
+    const integerRange = asserted({ type: 'integer', minimum: 1, maximum: 39 })
+    expect(validateJsonSchemaValue(integerRange, 1)).toEqual([])
+    expect(validateJsonSchemaValue(integerRange, 39)).toEqual([])
+    expect(validateJsonSchemaValue(integerRange, 0)).toEqual(['"value" must be >= 1'])
+    expect(validateJsonSchemaValue(integerRange, 40)).toEqual(['"value" must be <= 39'])
+    expect(validateJsonSchemaValue(integerRange, 1.5)).toEqual(['"value" must be an integer'])
+    const numberRange = asserted({ type: 'number', minimum: 0.5, maximum: 1.5 })
+    expect(validateJsonSchemaValue(numberRange, 0.5)).toEqual([])
+    expect(validateJsonSchemaValue(numberRange, 1.5)).toEqual([])
+    expect(validateJsonSchemaValue(numberRange, 0.4)).toEqual(['"value" must be >= 0.5'])
+    expect(validateJsonSchemaValue(numberRange, 1.6)).toEqual(['"value" must be <= 1.5'])
+    expect(validateJsonSchemaValue(asserted({ type: 'integer', minimum: 2 }), 1)).toEqual(['"value" must be >= 2'])
+    expect(validateJsonSchemaValue(asserted({ type: 'number', maximum: 2 }), 3)).toEqual(['"value" must be <= 2'])
   })
 
   it('validates object requiredness, nested values, and raw open defaults', () => {

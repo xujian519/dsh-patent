@@ -236,10 +236,14 @@ export function createTrizTool(): ToolDefinition {
     parameters: {
       improving: {
         type: 'integer',
+        minimum: 1,
+        maximum: 39,
         description: 'Improving engineering parameter number (1-39). Omit it together with worsening to list the full catalog.',
       },
       worsening: {
         type: 'integer',
+        minimum: 1,
+        maximum: 39,
         description: 'Worsening engineering parameter number (1-39). Provide it only together with improving.',
       },
     },
@@ -261,12 +265,6 @@ export function createTrizTool(): ToolDefinition {
       }
       const improving = args.improving
       const worsening = args.worsening
-      if (!Number.isInteger(improving) || improving < 1 || improving > 39) {
-        throw new TrizToolError('invalid_parameter', 'triz improving must be an integer 1-39')
-      }
-      if (!Number.isInteger(worsening) || worsening < 1 || worsening > 39) {
-        throw new TrizToolError('invalid_parameter', 'triz worsening must be an integer 1-39')
-      }
       const ids = lookupMatrixCell(improving, worsening)
       const resolved = ids.map(id => principleById(id))
       const missing = ids.filter((_id, index) => resolved[index] === undefined)

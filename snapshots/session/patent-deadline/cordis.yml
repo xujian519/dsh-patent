@@ -8,7 +8,9 @@
 # The recorded session deliberately never calls `patent_deadlines`: its report
 # counts remaining days and urgency against the current date, which corpus
 # normalization does not scrub, so a recorded call would stop replaying the
-# next day. That package's own specs pin the computed dates and the report.
+# next day. `patent-deadline-query` covers that call by freezing the wall clock
+# in its own runtime plugin; that package's own specs also pin the computed
+# dates and the report.
 
 - insert:
     - id: patent-deadline

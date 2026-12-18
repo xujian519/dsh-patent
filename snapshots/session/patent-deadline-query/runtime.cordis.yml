@@ -1,0 +1,12 @@
+# Freeze the tool's "today" so the recorded deadline report replays on every
+# later date; `clock.ts` restores the global Date when the plugin disposes.
+- insert:
+    - id: snapshot-clock
+      name: './clock.ts'
+
+# Pin the model to the one the shared patent-deadline header pin was recorded with;
+# a fresh recording otherwise starts on the headless profile's default model.
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash

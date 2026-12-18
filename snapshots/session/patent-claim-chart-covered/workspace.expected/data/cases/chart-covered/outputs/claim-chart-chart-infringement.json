@@ -1,0 +1,103 @@
+{
+  "chartId": "chart-infringement",
+  "mode": "infringement",
+  "caseId": "chart-covered",
+  "elements": [
+    {
+      "id": "1a",
+      "claimNo": 1,
+      "text": "一种阀体伴热夹套结构",
+      "kind": "preamble"
+    },
+    {
+      "id": "1b",
+      "claimNo": 1,
+      "text": "其特征在于",
+      "kind": "transitional"
+    },
+    {
+      "id": "1c",
+      "claimNo": 1,
+      "text": "包括阀体",
+      "kind": "limitation"
+    },
+    {
+      "id": "1d",
+      "claimNo": 1,
+      "text": "设置在阀体外侧的伴热夹套",
+      "kind": "limitation"
+    },
+    {
+      "id": "1e",
+      "claimNo": 1,
+      "text": "所述伴热夹套内设有螺旋形加热介质通道",
+      "kind": "limitation"
+    }
+  ],
+  "claimNos": [
+    1
+  ],
+  "claims": [
+    {
+      "claimNo": 1,
+      "claimType": "independent",
+      "refersTo": []
+    }
+  ],
+  "targets": [
+    {
+      "id": "P1",
+      "kind": "accused-product",
+      "text": "被控产品为一种阀体伴热夹套结构，其特征在于，包括阀体和设置在阀体外侧的伴热夹套，所述伴热夹套内设有螺旋形加热介质通道。"
+    }
+  ],
+  "rows": [
+    {
+      "elementId": "1a",
+      "targetId": "P1",
+      "quote": "一种阀体伴热夹套结构",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1b",
+      "targetId": "P1",
+      "quote": "其特征在于",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1c",
+      "targetId": "P1",
+      "quote": "包括阀体",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1d",
+      "targetId": "P1",
+      "quote": "设置在阀体外侧的伴热夹套",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    },
+    {
+      "elementId": "1e",
+      "targetId": "P1",
+      "quote": "所述伴热夹套内设有螺旋形加热介质通道",
+      "pinCite": "",
+      "mapping": "literal",
+      "state": "literal",
+      "verified": false
+    }
+  ],
+  "gaps": [],
+  "draftNotice": "本表为分析草稿，供代理人与律师核验使用，不构成正式法律意见或诉讼主张。每一行映射均须对照源文件人工复核。"
+}

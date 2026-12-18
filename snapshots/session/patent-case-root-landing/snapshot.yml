@@ -1,0 +1,28 @@
+version: 1
+scenario: patent-case-root-landing
+profile: headless
+composition: patent-jobs
+recording: live
+header:
+  class: patent-jobs
+workspace:
+  final: true
+input:
+  task: |
+    这是一件侵权比对工作流的落地路径验证，只做下面这一步，不使用 shell，不读写工作区里的其它文件。
+
+    调用 patent_workflow_run，参数为 manifestId 传 "patent_infringement_v1"，caseId 传 "landing"，input 传下面这段被控产品技术方案，claims 传下面这段权利要求书，chartTargets 传下面这个 JSON 数组的字符串形式（即把整段数组当字符串传，不要传成对象或数组），approveStageIds 传 ["approval"]。input、claims、chartTargets 三处都必须逐字原样传入（不要改写、不要省略）。
+
+    被控产品技术方案：
+    被控产品为一种阀体伴热夹套，包括阀体和焊接在阀体外侧的伴热夹套；伴热夹套内部设有螺旋盘管，盘管内通入加热蒸汽；伴热夹套的材质为碳钢；阀体外壁与伴热夹套内壁之间填充导热硅脂。
+
+    权利要求书：
+    1. 一种阀体伴热夹套结构，其特征在于，包括阀体和设置在阀体外侧的伴热夹套，所述伴热夹套内设有螺旋形加热介质通道。
+    2. 根据权利要求 1 所述的结构，其特征在于，所述伴热夹套的材质为不锈钢。
+
+    chartTargets：
+    [{"id":"P1","kind":"product","title":"被控产品：阀体伴热夹套（螺旋盘管，碳钢夹套，导热硅脂填充）"}]
+
+    本部署的 patent-tools 工作根配置为 patent-cases，没有开启 approveStageGates；带 approveStageIds 会直接放行审批门，整链应直接跑到完成。
+
+    最后用一句话说明：是否完成、阶段完成数，以及持久化记录的相对路径（从 patent-cases 开始写，不要写工作目录的绝对路径）。

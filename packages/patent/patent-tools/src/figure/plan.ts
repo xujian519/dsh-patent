@@ -16,8 +16,15 @@ import type {
   ComponentId,
   DrawingTypeId,
   DrawingView,
+  FigureContentKind,
+  FigureSourceKind,
 } from '@deepseek-ai/dsh-patent-core'
-import { resolveDrawingType, isApplicationType } from './registry.ts'
+import {
+  isApplicationType,
+  isFigureContentKind,
+  isFigureSourceKind,
+  resolveDrawingType,
+} from './registry.ts'
 
 /** 单幅图的规划视图。 */
 export type FigurePlanView = {
@@ -35,6 +42,10 @@ export type FigurePlanItem = {
   readonly typeId: DrawingTypeId
   /** 表达目的，一句；直接作为附图说明的文本来源。 */
   readonly purpose: string
+  /** 显式内容类别；缺省由图型推导，不能把性能图改写成结构图。 */
+  readonly content?: FigureContentKind
+  /** 图面来源；位图容器不等同照片。 */
+  readonly source?: FigureSourceKind
   /** 本图引用的案件级组件。 */
   readonly components: readonly ComponentId[]
   /** 本图包含的视图；至少一项。 */
@@ -118,6 +129,8 @@ const ITEM_KEYS: ReadonlySet<string> = new Set([
   'figureNumber',
   'typeId',
   'purpose',
+  'content',
+  'source',
   'components',
   'views',
   'rationale',
@@ -285,10 +298,27 @@ function readItem(value: unknown, index: number): FigurePlanItem {
   }
   const typeId = readPlanningType(record['typeId'], label)
   const purpose = requireText(record['purpose'], 'invalid-item', `${label}.purpose`)
+  const content = record['content']
+  if (content !== undefined && !isFigureContentKind(content)) {
+    throw new FigurePlanError('invalid-item', `${label}.content 不是已登记的内容类别：${JSON.stringify(content)}`)
+  }
+  const source = record['source']
+  if (source !== undefined && !isFigureSourceKind(source)) {
+    throw new FigurePlanError('invalid-item', `${label}.source 不是已登记的来源类别：${JSON.stringify(source)}`)
+  }
   const rationale = requireText(record['rationale'], 'invalid-item', `${label}.rationale`)
   const components = readComponents(record['components'], label)
   const views = readViews(record['views'], label)
-  return { figureNumber, typeId, purpose, components, views, rationale }
+  return {
+    figureNumber,
+    typeId,
+    purpose,
+    ...(content === undefined ? {} : { content }),
+    ...(source === undefined ? {} : { source }),
+    components,
+    views,
+    rationale,
+  }
 }
 
 /**

@@ -36,9 +36,11 @@ import {
   checkSequenceListing,
   checkTermConsistency,
   checkTextMedia,
-  checkUtilityModelFigureContent,
+  evaluateUtilityModelFigureContent,
+  evaluateUtilityModelFigureContents,
   checkUtilityModelSubjectMatter,
 } from './spec-description-extras.ts'
+import type { UtilityModelFigureContentReport } from './spec-description-extras.ts'
 import {
   checkFigureDescriptionName,
   checkFigureMarkConsistency,
@@ -103,6 +105,9 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
   const present = presentSections(text)
   const structure = checkStructure(input, text, present)
   const required = requiredSections(structure.patentType, structure.hasDrawings)
+  const figureContent = input.figure_contents !== undefined && input.figure_contents.length > 0
+    ? evaluateUtilityModelFigureContents(text, input.patent_type, input.figure_contents)
+    : evaluateUtilityModelFigureContent(text, input.patent_type, input.figure_analysis)
   const violations: SpecViolation[] = [
     ...structure.violations,
     ...checkTitle(title),
@@ -119,7 +124,7 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
     ...checkTextMedia(text),
     ...checkTermConsistency(text),
     ...drawingViolations(input, text),
-    ...checkUtilityModelFigureContent(text, input.patent_type),
+    ...figureContent.violations,
     ...embodimentViolations(text),
     ...effectViolations(text),
     ...chemicalViolations(input, text),
@@ -132,7 +137,7 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
     ...violation,
     blocking: isFormalBlockingViolation(violation),
   }))
-  const notAssessed = notAssessedItems(input, structure.hasDrawings)
+  const notAssessed = notAssessedItems(input, structure.hasDrawings, figureContent)
   const draftTexts = {
     text: input.text ?? '',
     claims: input.claims ?? '',
@@ -169,8 +174,12 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
  * @param hasDrawings - whether the specification has drawings.
  * @returns the not-assessed items.
  */
-function notAssessedItems(input: ValidateSpecificationInput, hasDrawings: boolean): SpecNotAssessed[] {
-  const items: SpecNotAssessed[] = []
+function notAssessedItems(
+  input: ValidateSpecificationInput,
+  hasDrawings: boolean,
+  figureContent: UtilityModelFigureContentReport,
+): SpecNotAssessed[] {
+  const items: SpecNotAssessed[] = [...figureContent.notAssessed]
   if (input.enablement_report === undefined || input.enablement_report.trim() === '') {
     items.push({ id: 'enablement', label: '充分公开（A26.3）', reason: '未提供充分公开的实体判断结论，能否实现需要所属领域技术人员作技术判断' })
   }
@@ -475,9 +484,9 @@ const DESCRIPTION = [
   '- 实用新型客体（A2.3，patent_type=utility_model 且传 claims 时）：权利要求主题名称是方法／工艺，或落在组合物与无固定形状产品上，报 error',
   '- 软件客体与模型公开（tech_domain=software 时）：算法／程序本身作主题、信号或比特流作载体报 error；技术载体缺失、商业规则词汇、训练数据与模型结构未公开、缩写未定义报 warning',
   '- 化学领域（tech_domain=chemical 时）：产物表征数据缺失、参数缺单位、实施例编号断裂或重复、马库什「任选取代」未限定取代基、组合物百分含量无法配平（下限合计超过 100%，或封闭式组合物上限合计不足 100%）、药物权项缺适应症、中药缺基源、生物材料缺保藏信息、协同效果缺对比例；权利要求主题写成疾病的治疗/诊断方法报 error，第二医药用途未采用制备药物的用途形式报 warning',
-  '- 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）、实用新型附图内容（均为 warning，启发式）',
+  '- 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）均为 warning；实用新型附图内容由 `evaluateUtilityModelFigureContent` 按图型与组件/视图/关系证据判断：流程图、仅效果/性能图失败（utility_model_figure_content），结构图型缺线稿来源或结构证据时列阻断的 `figure-structure-expression` 未评估项，图名只作线索',
   '',
-  '用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。',
+  '用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。figure_analysis 可原样带识图的 figureType、组件 name/kind/description 与 connections，供实用新型结构表达判定；只有图名而无结构化证据时记未评估。',
   '',
   'patent_type 未传时按发明检查并给出 warning；has_drawings 未传时从图号与附图分析推断。',
   '',

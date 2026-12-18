@@ -104,6 +104,28 @@ export const SPEC_DRAFT_SCHEMA = {
       enum: ['invention', 'utility_model'],
       description: 'Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.',
     },
+    figureContents: {
+      type: 'array',
+      description: 'Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          content: {
+            type: 'string',
+            required: true,
+            enum: ['structure', 'circuit', 'effect', 'process', 'schematic', 'appearance', 'unknown'],
+          },
+          source: {
+            type: 'string',
+            required: true,
+            enum: ['cad-model', 'vector', 'line-art', 'raster-container', 'photo', 'unknown'],
+          },
+          purpose: { type: 'string', required: true },
+          photoExceptionConfirmed: { type: 'boolean' },
+        },
+      },
+    },
     sections: {
       type: 'object',
       additionalProperties: false,

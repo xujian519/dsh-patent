@@ -29,10 +29,12 @@ import type {
   FigureAcceptanceRecordV2,
   FigureCheckReport,
   FigureChecks,
+  FigureContentIdentity,
   FigureEvidenceGrade,
   FigureFinding,
   FigureReviewCriteria,
   LegacyDrawingArtifact,
+  PatentType,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import type { DeliveryFinding } from './delivery-review.ts'
@@ -66,6 +68,10 @@ type FigureAcceptanceBuildBase = {
   readonly claimBindings?: readonly CaseClaimBinding[]
   /** 验收写盘时使用的复核判据；给出时写入记录并参与摘要。 */
   readonly reviewCriteria?: FigureReviewCriteria
+  /** 申请类型；v2 记录取自 artifact 的 PDIR，legacy 记录取调用方声明。 */
+  readonly applicationType?: PatentType
+  /** 单图内容、来源与用途标识。 */
+  readonly content?: FigureContentIdentity
 }
 
 /** 验收记录中不属于五项重算检查的形式结论。 */
@@ -128,6 +134,8 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     ? undefined
     : findParentFigureRecord(parent, input.artifact.figureNumber)
   const evidenceGrade: FigureEvidenceGrade = input.artifact.version === 2 ? 'pdir' : 'basic'
+  const applicationType = input.applicationType
+    ?? (input.artifact.version === 2 ? input.artifact.pdir.document.applicationType : undefined)
   const recordBase = {
     version: 2 as const,
     scope: 'figure' as const,
@@ -136,6 +144,8 @@ export function buildFigureAcceptanceFile(input: FigureAcceptanceBuildInput): Fi
     generatedBy: input.generatedBy,
     artifactRef: nextArtifactRef,
     artifactDigest: input.artifact.digests.artifactDigest,
+    ...(applicationType === undefined ? {} : { applicationType }),
+    ...(input.content === undefined ? {} : { content: input.content }),
     checks,
     manualReview: { status: 'pending' as const },
     ...(input.reviewCriteria === undefined ? {} : { reviewCriteria: input.reviewCriteria }),
@@ -593,25 +603,38 @@ export function buildFigureFormChecks(
 ): { readonly deliveryReview: FigureCheckReport; readonly compliance: FigureCheckReport } {
   const mapped = findings.map(finding => ({
     check: finding.check,
-    severity: finding.advisory === true ? 'advisory' as const : 'blocking' as const,
+    severity: finding.notAssessed === true
+      ? 'manual' as const
+      : finding.advisory === true
+        ? 'advisory' as const
+        : 'blocking' as const,
     message: finding.message,
   }))
   const blocking = mapped.filter(finding => finding.severity === 'blocking').length
-  const advisory = mapped.length - blocking
+  const manual = mapped.filter(finding => finding.severity === 'manual').length
+  const advisory = mapped.length - blocking - manual
   let summary = '交付复核无阻断项。'
   if (blocking > 0 && advisory > 0) {
     summary = `交付复核有 ${String(blocking)} 条阻断项、${String(advisory)} 条提示。`
   } else if (blocking > 0) {
     summary = `交付复核有 ${String(blocking)} 条阻断项。`
+  } else if (manual > 0) {
+    summary = `交付复核有 ${String(manual)} 项未评估（需人工确认）${advisory > 0 ? `，${String(advisory)} 条提示` : ''}。`
   } else if (advisory > 0) {
     summary = `交付复核无阻断项，${String(advisory)} 条提示。`
   }
   let deliveryReview: FigureCheckReport
   if (reviewed) {
     deliveryReview = {
-      status: blocking > 0 ? 'failed' : 'passed',
+      status: blocking > 0 ? 'failed' : manual > 0 ? 'not_assessed' : 'passed',
       findings: mapped,
-      assessmentIssues: [],
+      assessmentIssues: mapped
+        .filter(finding => finding.severity === 'manual')
+        .map(finding => ({
+          code: 'not-assessed' as const,
+          check: finding.check,
+          message: finding.message,
+        })),
       summary,
     }
   } else {

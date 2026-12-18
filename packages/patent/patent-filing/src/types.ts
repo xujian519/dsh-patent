@@ -6,6 +6,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type {
   FigureCheckStatus,
+  FigureContentIdentity,
   FigureEvidenceGrade,
   FilingPreflightNotAssessed,
   FilingPreflightViolation,
@@ -140,6 +141,12 @@ export interface FilingContent {
    * 实用新型的附图必须是线稿；发明与未声明类型遇到位图只给提示。
    */
   patentType?: PatentType
+  /**
+   * 逐图内容、来源与用途标识，与 `figures` 等长；缺省时位图容器按未确认处理。
+   * `source=line-art` 确认线稿，`source=photo` 确认照片，照片例外由
+   * `photoExceptionConfirmed` 标明。
+   */
+  figureContents?: readonly FigureContentIdentity[]
 }
 
 /** 一节实际承载的内容量，用于核对内容落进了正确的节。 */

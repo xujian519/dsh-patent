@@ -28,7 +28,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/delivery-review
  */
 
-import type { PatentType } from '@deepseek-ai/dsh-patent-core'
+import type { FigureContentIdentity, PatentType } from '@deepseek-ai/dsh-patent-core'
 import { isNumeralToken } from './numeral-token.ts'
 import type { TargetOffice } from './office-profile.ts'
 import { RENDER_CURVE_TOLERANCE_MM, polyBounds } from './render-check-findings.ts'
@@ -62,6 +62,11 @@ export type DeliveryReviewOptions = {
   office?: TargetOffice
   /** 申请类型：实用新型的照片发现升为阻断级；缺省按发明口径提示。 */
   patentType?: PatentType
+  /**
+   * 单图内容、来源与用途标识。`source=photo` 表示已确认照片，`source=line-art`
+   * 表示已确认线稿；缺省时 `<image>` 只报位图容器，不等同照片。
+   */
+  figureContent?: FigureContentIdentity
 }
 
 /** A closed shape covering at least this share of both canvas axes is a sheet frame. */
@@ -82,14 +87,35 @@ export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions 
   const scan = scanSvg(svg, { curveToleranceMm: RENDER_CURVE_TOLERANCE_MM })
 
   if (/<image\b/i.test(svg)) {
-    const blocking = figureRuleVerdict(options.patentType ?? 'invention', 'figure-photo') === 'blocking'
-    findings.push({
-      check: 'figure-photo',
-      message: blocking
-        ? '图面含位图或照片（<image>）：实用新型的附图应当表示产品的形状、构造，照片不表示形状构造（《专利审查指南》第一部分第二章 7.3），请改用线条图'
-        : '图面含位图或照片（<image>）：《专利审查指南》第一部分第一章 4.3 只在特殊情况下允许照片，请确认属于允许情形，否则改用线条图',
-      ...(blocking ? {} : { advisory: true }),
-    })
+    const declared = options.figureContent?.source
+    if (declared === 'photo') {
+      const blocking = figureRuleVerdict(options.patentType ?? 'invention', 'figure-photo') === 'blocking'
+      const exception = options.figureContent?.photoExceptionConfirmed === true
+      if (blocking && !exception) {
+        findings.push({
+          check: 'figure-photo',
+          message: '图面含照片：实用新型的附图应当表示产品的形状、构造，照片不表示形状构造（《专利审查指南》第一部分第二章 7.3），请改用线条图',
+        })
+      } else if (blocking) {
+        findings.push({
+          check: 'figure-photo',
+          advisory: true,
+          message: '图面含照片：已确认照片例外，按经确认的例外处理（《专利审查指南》第一部分第二章 7.3）',
+        })
+      } else {
+        findings.push({
+          check: 'figure-photo',
+          advisory: true,
+          message: '图面含照片：《专利审查指南》第一部分第一章 4.3 只在特殊情况下允许照片，请确认属于允许情形，否则改用线条图',
+        })
+      }
+    } else if (declared !== 'line-art') {
+      findings.push({
+        check: 'figure-raster-container',
+        notAssessed: true,
+        message: '图面嵌有位图容器（<image>）：容器不等同照片，需补充线稿或照片内容证据（figure_content）并经人工确认；实用新型的附图应当表示形状、构造（《专利审查指南》第一部分第二章 7.3）',
+      })
+    }
   }
 
   const { widthMm, heightMm } = scan

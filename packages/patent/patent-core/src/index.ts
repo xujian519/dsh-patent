@@ -700,7 +700,10 @@ export type {
   DrawingView,
   EvidenceBase,
   EvidenceRef,
+  FigureContentIdentity,
+  FigureContentKind,
   FigureId,
+  FigureSourceKind,
   FigureTypePayload,
   FigureTypePayloadFor,
   /** @public map behind the imported FigureTypePayload and FigureTypePayloadFor types; expires 2027-06-30 */
@@ -868,6 +871,7 @@ export type {
 export type {
   FilingPreflightAuditRequest,
   FilingPreflightFigureAnalysis,
+  FilingPreflightFigureContent,
   FilingPreflightInputs,
   FilingPreflightMissingInput,
   FilingPreflightNotAssessed,

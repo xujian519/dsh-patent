@@ -5,6 +5,7 @@
  * point in `validate-specification.ts` own them.
  */
 
+import type { FilingPreflightFigureContent } from '@deepseek-ai/dsh-patent-core'
 import type { PatentType, TechDomain } from './draft-claims.ts'
 import type { EvaluatedText } from '../internal/evaluated-input.ts'
 
@@ -56,6 +57,11 @@ export type ValidateSpecificationInput = {
   abstract_figure_number?: number
   /** Figure-analysis results (optional); enables figure-mark consistency. */
   figure_analysis?: FigureAnalysisResult[]
+  /**
+   * 预检阶段由同案 PDIR artifact 汇总的逐图内容、来源、用途与结构表达评估（可选）。
+   * 给出时优先于 `figure_analysis` 的图名/组件线索判定实用新型结构表达。
+   */
+  figure_contents?: readonly FilingPreflightFigureContent[]
   /**
    * 当前作用域的附图标记表（可选）：图面标号须已在表中登记，否则报告未登记标号。
    * 由调用方读取标号表后传入，本工具不做文件访问。
@@ -150,6 +156,12 @@ export type NumericRange = { min: number; max: number; unit: string }
 type FigureComponentRef = {
   /** Reference mark from the figure (Arabic numerals only). */
   refNumber: string
+  /** 组件名称；参与结构表达证据判断。 */
+  name?: string
+  /** 组件类型（mechanical/electrical/...）；参与结构表达证据判断。 */
+  kind?: string
+  /** 组件功能描述。 */
+  description?: string
 }
 
 /** 附图标记表的一项；文本核对只关心标号本身。 */
@@ -169,12 +181,21 @@ export type FigureAnalysisResult = {
   figureNumber?: number
   /** Whether the analysis cleared the usable-confidence threshold. */
   usable: boolean
+  /** 识图给出的图型（规范 id、别名或旧图型名）；用于判断是否表达产品结构。 */
+  figureType?: string
   /**
    * Recognized components with their reference marks. Absent when the analysis
    * produced no component list; the consistency checker treats such a result as
    * unusable instead of reading it as "no marks found".
    */
   components?: FigureComponentRef[]
+  /** 组件间连接关系；给出时作为结构表达的关系证据。 */
+  connections?: readonly {
+    readonly source: string
+    readonly target: string
+    readonly kind: string
+    readonly description?: string
+  }[]
 }
 
 /** Injectable dependencies for the `validate_specification` tool. */

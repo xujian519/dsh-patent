@@ -29,7 +29,9 @@ import {
   FigureCapabilityError,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  FigureAcceptanceRecord,
   FigureCapabilityProviders,
+  FigureContentIdentity,
   FilingPreflightInputs,
   FilingPreflightReport,
   FilingReviewReport,
@@ -68,6 +70,7 @@ import { resolveCaseDir } from './case-dir.ts'
 import { readDocxDelivery } from './docx-media.ts'
 import type { DocxDelivery } from './docx-media.ts'
 import { resolveFigureEvidence } from './figure-evidence.ts'
+import type { FigureEvidenceOutcome } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
 import { svgHasCaptionEvidence } from './svg-caption.ts'
 import { validateContent } from './content.ts'
@@ -819,6 +822,7 @@ export async function buildFiling(
   const figureGate: FigureEvidenceGate = profile === 'formal' ? 'error' : (options.figureEvidenceGate ?? 'error')
   const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : (options.filingPreflightGate ?? 'warning')
   const evidence = await resolveFigureEvidence(input, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
+  const effectivePatentType = resolveFilingApplicationType(input, content, evidence)
   let preflight: FilingPreflightSummary | undefined
   let preflightWarnings: string[] = []
   let preflightInputs: FilingPreflightInputs | undefined
@@ -839,11 +843,18 @@ export async function buildFiling(
           artifactRef: binding.artifactRef,
           artifactDigest: binding.artifact.digests.artifactDigest,
         }))
-        const inputs = await provider.resolveFigureInputs({
+        const resolved = await provider.resolveFigureInputs({
           ...(caseDir === undefined ? {} : { caseDir }),
           figureCount: input.content.figures.length,
           bindings,
         })
+        const figures: readonly FigureAcceptanceRecord[] | undefined = evidence.acceptance?.figures
+        const acceptanceRecord = figures?.[0]
+        const acceptanceApplicationType = acceptanceRecord?.applicationType
+          ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
+        const inputs: FilingPreflightInputs = acceptanceApplicationType === undefined
+          ? resolved
+          : { ...resolved, acceptanceApplicationType }
         preflightInputs = inputs
         const report = provider.auditDraft({ draft: input.draft, inputs })
         const blockingViolations = report.violations.filter(violation => violation.blocking)
@@ -946,7 +957,16 @@ export async function buildFiling(
   const work = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-'))
   let stageDir: string | undefined
   try {
-    const prepared = await prepareFigures(content.figures, work, options, signal, input.captionInImage, content.patentType, cwd)
+    const prepared = await prepareFigures(
+      content.figures,
+      work,
+      options,
+      signal,
+      input.captionInImage,
+      effectivePatentType,
+      cwd,
+      content.figureContents,
+    )
     const contentPath = join(work, 'content.json')
     await writeFile(contentPath, JSON.stringify({
       ...content,
@@ -1224,6 +1244,7 @@ async function prepareFigures(
   captionInImage: readonly boolean[] | undefined,
   patentType: PatentType | undefined,
   cwd: string,
+  figureContents?: readonly FigureContentIdentity[],
 ): Promise<{ figures: string[]; warnings: string[] }> {
   const rasters = figures.map(path => resolve(cwd, path))
   const missing = rasters.filter(path => !existsSync(path))
@@ -1240,8 +1261,8 @@ async function prepareFigures(
       `附图只接受 .svg 源件或 .png/.jpg/.jpeg 位图；无法处理：${unknown.join('、')}`,
     )
   }
-  // 照片门禁早于栅格化：实用新型的附图必须是线稿，位图在入文前就拒绝。
-  const warnings = photoWarnings(rasters, patentType)
+  // 容器/照片门禁早于栅格化：容器不等同照片，实用新型缺线稿证据或照片例外在入文前拒绝。
+  const warnings = await figureContainerWarnings(rasters, patentType, figureContents)
   // 单幅、全位图与多幅一视同仁：缺图号在这里暴露，早于一次栅格化与成文。
   warnings.push(...await checkFigureCaptions(rasters, captionInImage, options.captionGate ?? 'warning'))
   if (svgs.length === 0) return { figures: rasters, warnings }
@@ -1272,29 +1293,130 @@ async function prepareFigures(
 }
 
 /**
- * 实用新型的照片/位图禁令。
+ * 解析并校验成文使用的申请类型。
  *
- * 《专利审查指南》第一部分第二章 7.3(1) 要求实用新型附图表示产品的形状、构造，
- * 照片与位图表达不了结构特征。发明申请允许位图，未声明类型时只提示、不阻断——
- * 存量草案不传 `patentType`，不能因此拒收。
- * @param figures - 已解析的附图路径，按图序。
- * @param patentType - 专利类型；缺省时无法判断照片例外。
- * @returns 提示文案。
- * @throws PatentFilingError 实用新型且存在位图时。
+ * 草案、内容模型、artifact 的 PDIR 与验收记录声明的申请类型必须一致；冲突时
+ * fail loud，不得静默采用较宽松的类型。全部未声明时返回 undefined（存量路径）。
+ * @param input - 成文请求。
+ * @param content - 已校验的内容模型。
+ * @param evidence - 附图证据复核结果。
+ * @returns 统一申请类型；全部来源均未声明时 undefined。
+ * @throws PatentFilingError 任一来源之间申请类型冲突时。
  */
-function photoWarnings(figures: readonly string[], patentType: PatentType | undefined): string[] {
-  const bitmaps = figures.filter(path => RASTER_EXTENSIONS.has(extname(path).toLowerCase()))
-  if (bitmaps.length === 0) return []
-  if (patentType === 'utility_model') {
+function resolveFilingApplicationType(
+  input: BuildFilingInput,
+  content: FilingContent,
+  evidence: FigureEvidenceOutcome,
+): PatentType | undefined {
+  const declared: { readonly origin: string; readonly type: PatentType }[] = []
+  if (input.draft?.patentType !== undefined) declared.push({ origin: '草案 draft.patentType', type: input.draft.patentType })
+  if (content.patentType !== undefined) declared.push({ origin: '内容模型 patentType', type: content.patentType })
+  for (const binding of evidence.bindings ?? []) {
+    if (binding.artifact.version === 2) {
+      declared.push({
+        origin: `图 ${String(binding.artifact.figureNumber)} 的 artifact PDIR applicationType`,
+        type: binding.artifact.pdir.document.applicationType,
+      })
+    }
+  }
+  for (const record of evidence.acceptance?.figures ?? []) {
+    if (record.applicationType !== undefined) {
+      declared.push({ origin: '验收记录 applicationType', type: record.applicationType })
+    }
+    if (record.reviewCriteria?.delivery?.patentType !== undefined) {
+      declared.push({
+        origin: '验收记录 reviewCriteria.delivery.patentType',
+        type: record.reviewCriteria.delivery.patentType,
+      })
+    }
+  }
+  const first = declared[0]
+  if (first === undefined) return undefined
+  const conflict = declared.find(entry => entry.type !== first.type)
+  if (conflict !== undefined) {
     throw new PatentFilingError(
-      `实用新型附图不得使用照片或位图：${bitmaps.join('、')}；请提交表示产品形状、构造的线稿（《专利审查指南》第一部分第二章 7.3(1)）`,
-      'filing_utility_model_photo',
+      `申请类型冲突：${first.origin}=${first.type}，${conflict.origin}=${conflict.type}；不得静默采用较宽松的类型`,
+      'filing_application_type_conflict',
     )
   }
-  if (patentType === 'invention') {
-    return [`附图包含位图/照片：${bitmaps.join('、')}；发明申请允许，改为实用新型时必须替换为线稿`]
+  return first.type
+}
+
+/**
+ * 实用新型与发明的附图容器/照片规则。
+ *
+ * 分开识别容器与照片：`.png/.jpg/.jpeg` 文件或 SVG 内嵌 `<image>` 只证明位图
+ * 容器，不等同照片；必须有 `figureContents` 的来源证据。`source=photo` 按申请类型
+ * 处理（实用新型阻断，经确认的照片例外放行；发明只提示）；`source=line-art` 确认
+ * 线稿；容器未确认时，实用新型因缺少线稿来源证据被拒，不伪称其为照片。
+ * @param figures - 已解析的附图路径，按图序。
+ * @param patentType - 专利类型；缺省时无法判断照片例外。
+ * @param figureContents - 逐图内容、来源与用途标识。
+ * @returns 提示文案。
+ * @throws PatentFilingError 实用新型附图只有未确认容器或未获例外的照片时。
+ */
+async function figureContainerWarnings(
+  figures: readonly string[],
+  patentType: PatentType | undefined,
+  figureContents: readonly FigureContentIdentity[] | undefined,
+): Promise<string[]> {
+  const warnings: string[] = []
+  for (const [index, path] of figures.entries()) {
+    const declaration = figureContents?.[index]
+    const label = `图 ${String(index + 1)}（${path}）`
+    const extension = extname(path).toLowerCase()
+    let container = false
+    if (RASTER_EXTENSIONS.has(extension)) {
+      container = true
+    } else if (SVG_EXTENSIONS.has(extension)) {
+      let text: string
+      try {
+        text = await readFile(path, 'utf8')
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new PatentFilingError(
+          `读取附图失败：${path}：${reason}`,
+          'filing_figure_caption_unreadable',
+          { cause: error },
+        )
+      }
+      container = /<image\b/i.test(text.replace(/<!--[\s\S]*?-->/g, ''))
+    }
+    const source = declaration?.source
+    if (source === 'photo') {
+      if (patentType === 'utility_model') {
+        if (declaration?.photoExceptionConfirmed === true) {
+          warnings.push(
+            `照片例外已确认：${label}；按经确认的例外处理（《专利审查指南》第一部分第二章 7.3）`,
+          )
+          continue
+        }
+        throw new PatentFilingError(
+          `实用新型附图不得使用照片：${label}；请改用表示产品形状、构造的线条图，或经确认照片例外后以 figureContents.photoExceptionConfirmed 标明（《专利审查指南》第一部分第二章 7.3(1)）`,
+          'filing_utility_model_photo',
+        )
+      }
+      if (patentType === 'invention') {
+        warnings.push(`附图包含照片：${label}；发明申请允许仅在特殊情况下使用照片，请确认属于允许情形（《专利审查指南》第一部分第一章 4.3）`)
+      } else {
+        warnings.push(`未声明专利类型（draft.patentType），无法判断照片例外：${label}；实用新型不得使用照片`)
+      }
+      continue
+    }
+    if (!container || source === 'line-art') continue
+    if (patentType === 'utility_model') {
+      throw new PatentFilingError(
+        `实用新型附图含位图容器：${label}；位图容器不等同照片，请补充线稿来源证据（figureContents.source=line-art/vector/cad-model）或经确认的照片例外（《专利审查指南》第一部分第二章 7.3(1)）`,
+        'filing_raster_container_unverified',
+      )
+    }
+    if (patentType === 'invention') {
+      warnings.push(`附图包含位图容器：${label}；容器不等同照片，发明申请允许照片，但请确认线稿或照片适用性（《专利审查指南》第一部分第一章 4.3）`)
+      continue
+    }
+    warnings.push(`未声明专利类型（draft.patentType），无法判断照片例外：${label}；位图容器不等同照片，实用新型不得使用照片`)
   }
-  return [`未声明专利类型（draft.patentType），无法判断照片例外：${bitmaps.join('、')}；实用新型不得使用位图`]
+  return warnings
 }
 
 /** 读取一张 SVG 并判断图号证据；读取失败按成文错误报告。 */

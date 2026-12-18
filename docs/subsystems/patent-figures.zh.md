@@ -12,7 +12,7 @@
 | 两幅以上必须逐幅编号；CNIPA 单幅也编号 | `figureCaption` 与成文图号门禁 |
 | 一般用黑色墨水；只有色彩承载技术内容时才用彩色 | `drawingComplianceChecks` 的色彩策略 |
 | 缩小到三分之二仍能分辨 | 字高代理；可选的线宽代理 |
-| 实用新型附图表示形状、构造；照片与位图被拒绝 | `build_patent_filing` 草案的 `patentType` |
+| 实用新型附图表示形状、构造；位图容器与照片按申请类型处理，须有线稿证据或经确认的照片例外 | `assessFigureContent`、`build_patent_filing` 的 `patentType` 与 `figureContents` |
 | 实用新型必须有表示产品形状、构造的附图 | `validate_specification` 的 `utility_model_drawings`（细则第二十条第五款；指南第一部分第二章 7.3） |
 | 权项中的附图标记加括号；裸标记给提示 | `claim-lint` 的 `mark-parentheses` |
 | 一个标号对应一个部件，一个部件使用一个标号；权项引用、说明书支持和图面存在分别报告 | `validate_specification` 的 `term_mark_consistency`、`claim_coverage`、`claim_figure_mark_reference`、`figure_mark_consistency` |
@@ -105,7 +105,7 @@ PDIR 通路是唯一正式生成通路。原 `Config.figurePlanning` 开关与 `
 
 PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApprovedDrawingArtifactV2` 在写入该字段前按 `caseSemanticDigest` 校验 `figure-semantic` receipt，两个构造器都拒绝过期或格式错误的确认。`assertSemanticApproved` 是渲染前的检查，交付仍需自己的 receipt。在 `figureEvidenceGate: error` 下，`pdir` 记录要求带 `geometryContent` 或 `supportingEvidence` 的 v2 制品；legacy v1 制品只能通过版本 2 且 `evidenceGrade: basic` 的记录成文；v2 制品也可以使用 `basic`，但仍逐项重算并比对可用的 PDIR 检查，只要求 `renderCheck`、`deliveryReview` 通过且交付审批校验通过。验收读取器解析 v1/v2 记录，`createFigureVerification` 按记录的 `reviewCriteria` 重算 `basic` 的渲染与交付复核（旧记录沿用 legacy 输入与默认口径），并重算 v2 的案件摘要、与交付链哈希一致的 SVG 渲染检查、PDIR-G 的标注几何与分析比对，以及逐对象证据来源完整性。标注检查核对标号文字、声明锚点与引线端点归属；分析比对把 PDIR-S 的期望标号与图面文字对照。没有 `geometryContent` 时两项仍记 `not_assessed`。`build_pdir_figure_artifact` 提供正式 v2 路径：`prepare` 编译 PDIR-S 并挂回说明书证据，`build` 校验 `figure-semantic` receipt、求解 PDIR-G、只从 PDIR-G 序列化 SVG，并写出内容寻址制品。新写入的 `figure-acceptance.json` 为版本 2，版本 1 保留可读兼容。见[正式交付升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-formal-delivery/guide.zh.md)。
 
-`drawingRuleSet` 把发明与实用新型的差异收在图型注册表里。照片（`figure-photo`）在发明下为 `advisory`、在实用新型下为 `blocking`；仅曲线图（`figure-plot-only`）在发明下为 `allowed`、在实用新型下为 `blocking`；形状构造附图缺口（`figure-shape-structure`）分别为 `advisory` 与 `blocking`。交付复核经 `figureRuleVerdict` 读取 `figure-photo`。注册表版本为 2，该版本进入 `typeRef`，规则集之前的 v2 制品不再共享同一图型摘要。`PatentType` 仍只有 `invention | utility_model`；外观设计另行立项。
+`drawingRuleSet` 把发明与实用新型的差异收在图型注册表里，`assessFigureContent` 按单图的内容、来源与用途统一应用这些规则。照片（`figure-photo`）在发明下为 `advisory`、在实用新型下为 `blocking`；仅曲线图（`figure-plot-only`）在发明下为 `allowed`、在实用新型下为 `blocking`；形状构造附图缺口（`figure-shape-structure`）分别为 `advisory` 与 `blocking`。实用新型中，效果/性能图型与流程、状态、时序图型即使图名改成「结构图」也确定失败；结构图型（`mechanical.section`、`mechanical.assembly`、`mechanical.structure`、`electrical.circuit` 与原理示意图）只有在具备可定位的组件、视图或关系证据及线稿/CAD 来源证据时通过，缺证记 `not_assessed` 转人工。图名匹配只作线索，不能替代结构化证据。位图容器（`.png/.jpg/.jpeg` 或 SVG `<image>`）不自动等同照片：交付复核报 `figure-raster-container` 未评估，直到 `figure_content` 声明 `source=line-art` 或 `source=photo`；实用新型照片须有经确认的例外。规划项、PDIR 图、验收记录与预检输入都携带 `FigureContentIdentity`（内容、来源、用途）；引擎与预检检测草案、PDIR artifact 与验收记录的申请类型冲突，不静默采用较宽松者。注册表版本为 2，该版本进入 `typeRef`，规则集之前的 v2 制品不再共享同一图型摘要。`PatentType` 仍只有 `invention | utility_model`；外观设计另行立项。
 
 ## 布局求解与 PDIR-G
 
@@ -175,6 +175,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 - [正式交付升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-formal-delivery/guide.zh.md) —— PDIR v2 构建器、语义审批、字体摘要与交付引用。
 - [附图页码升级指南](../upgrade-guide/v0.2.3-alpha.2/figure-page-numbers/guide.zh.md) —— 页码、图号与成文门禁的迁移。
 - [实用新型照片门禁](../upgrade-guide/v0.2.3-alpha.2/utility-model-figure-photos/guide.zh.md) —— 位图拒绝与 `patentType`。
+- [图形内容与申请类型升级指南](../upgrade-guide/v0.3.0-rc.4/patent-figure-content-type/guide.zh.md) —— 内容/来源/用途、位图容器与照片区分，以及申请类型冲突。
 - [附图体例升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-drawing-style/guide.zh.md) —— 所级与案级体例文件、白名单覆盖与回滚。
 - [影子制品升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-shadow-artifact/guide.zh.md) —— PDIR v2 记录只用于复核，不进入交付。
 - [附图证据升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-evidence/guide.zh.md) —— 验收引用、审批回执与正式 v2 门禁。

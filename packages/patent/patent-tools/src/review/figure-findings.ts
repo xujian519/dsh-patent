@@ -25,6 +25,8 @@ export type FigureCheckEvidence = {
   message: string
   /** 提示级：复核工具已判定该项不阻断交付时原样透传。 */
   advisory?: boolean
+  /** 未评估：需人工确认时原样透传。 */
+  notAssessed?: boolean
 }
 
 /** 单幅附图的形式证据。 */
@@ -100,6 +102,11 @@ const RENDER_CHECK_RULES = {
  */
 const DELIVERY_CHECK_RULES: Readonly<Record<string, CheckRule>> = {
   'figure-photo': { severity: 'error', rule: 'figure-delivery-photo' },
+  'figure-raster-container': {
+    severity: 'info',
+    rule: 'figure-delivery-raster-container',
+    notAssessed: true,
+  },
   'figure-orientation': { severity: 'error', rule: 'figure-delivery-orientation' },
   'figure-frame': { severity: 'error', rule: 'figure-delivery-frame' },
   'figure-wording': { severity: 'error', rule: 'figure-delivery-wording' },
@@ -128,11 +135,12 @@ function checkFinding(
       locator: { kind: 'figure', figure: figureNumber },
     }
   }
+  const notAssessed = mapped.notAssessed === true || evidence.notAssessed === true
   return {
     source: 'figure_check',
     rule: mapped.rule,
-    severity: evidence.advisory === true ? 'info' : mapped.severity,
-    ...(mapped.notAssessed === true ? { not_assessed: true } : {}),
+    severity: evidence.advisory === true || notAssessed ? 'info' : mapped.severity,
+    ...(notAssessed ? { not_assessed: true } : {}),
     message: evidence.message,
     locator: { kind: 'figure', figure: figureNumber },
   }

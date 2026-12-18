@@ -24,6 +24,7 @@ import type {
   FigureEvidenceGrade,
   FigureVerificationIssue,
   FigureVerificationResult,
+  PatentType,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { PatentFilingError } from '../types.ts'
@@ -88,6 +89,17 @@ export type FigureEvidenceRequest = {
 }
 
 /**
+ * 安全读取 v2 artifact 的 PDIR 申请类型；缺 pdir 的损坏输入返回 undefined，由后续校验报错。
+ * @param artifact - 版本化 artifact。
+ * @returns 申请类型；legacy 或结构不完整时 undefined。
+ */
+function artifactApplicationType(artifact: VersionedDrawingArtifact): PatentType | undefined {
+  if (artifact.version !== 2) return undefined
+  const structured: { readonly pdir?: { readonly document?: { readonly applicationType?: PatentType } } } = artifact
+  return structured.pdir?.document?.applicationType
+}
+
+/**
  * 按验收引用重算单图证据，并按门禁档位拒绝或记提示。
  *
  * `pdir` 等级的 `error` 门禁要求正式 PDIR artifact、五项检查重算一致、`consistent=true`、
@@ -128,6 +140,30 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
     return evidenceFailure(gate, `图 ${String(read.artifact.figureNumber)} 的附图检查重算失败`, error)
   }
   const issues: FigureVerificationIssue[] = [...verified.issues]
+  const artifactType = artifactApplicationType(read.artifact)
+  const recordedType = read.record.applicationType
+  const criteriaType = read.record.reviewCriteria?.delivery?.patentType
+  if (artifactType !== undefined && recordedType !== undefined && recordedType !== artifactType) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'applicationType',
+      message: `验收记录申请类型 ${recordedType} 与 artifact 的 PDIR 申请类型 ${artifactType} 不一致；不得静默采用较宽松者`,
+    })
+  }
+  if (artifactType === 'utility_model' && recordedType === undefined && criteriaType === undefined) {
+    issues.push({
+      code: 'not-assessed',
+      check: 'applicationType',
+      message: '验收记录未声明申请类型，而 artifact 的 PDIR 为 utility_model；正式交付不得静默按发明推断，请补写 applicationType 或 reviewCriteria.delivery.patentType',
+    })
+  }
+  if (artifactType !== undefined && criteriaType !== undefined && criteriaType !== artifactType) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'applicationType',
+      message: `验收记录交付复核申请类型 ${criteriaType} 与 artifact 的 PDIR 申请类型 ${artifactType} 不一致`,
+    })
+  }
   const manualReview = read.record.manualReview.status
   if (manualReview === 'approved') {
     const receiptRef = read.record.manualReview.approvalReceiptRef

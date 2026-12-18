@@ -20,7 +20,7 @@ const DESCRIPTION = [
   '说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。',
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
   '成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。',
-  'draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。',
+  'draft.patentType 声明 invention 或 utility_model，草案、内容模型、PDIR artifact 与验收记录的申请类型必须一致，冲突直接拒绝，不静默采用较宽松者。draft.figureContents 与 figureFiles 等长，逐图声明 content/source/purpose：位图容器（.png/.jpg/.jpeg 或嵌入 <image> 的 SVG）不等同照片，实用新型缺 source=line-art 线稿证据时在成文前拒绝；source=photo 按申请类型处理（实用新型阻断，photoExceptionConfirmed=true 时按经确认的例外放行；发明只提示）。',
   'deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。',
   '成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。paperCharHeightMm 当前只记录，不参与判定。',
   '成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。',
@@ -69,6 +69,7 @@ const FIGURE_EVIDENCE_SCHEMA = {
         properties: {
           code: { type: 'string', required: true },
           check: { type: 'string', required: true },
+          figureNumber: { type: 'integer' },
           message: { type: 'string', required: true },
         },
       },
@@ -218,7 +219,7 @@ const RESULT_SCHEMA = {
 
 /** 受控草案参数。JSON 类型在 SPEC_DRAFT_SCHEMA；体例由 validateSpecDraft 补足。 */
 const DRAFT_DESCRIPTION = [
-  '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。',
+  '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles、可选的 figureContents 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。figureContents 与 figureFiles 等长，逐图给出 content、source、purpose；source=line-art 确认线稿，source=photo 确认照片，照片例外用 photoExceptionConfirmed 标明。',
   '交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。',
   '若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:"paragraph",text}、{kind:"list",items:[...]} 或 {kind:"table",name,header,rows} 之一。',
 ].join(' ')

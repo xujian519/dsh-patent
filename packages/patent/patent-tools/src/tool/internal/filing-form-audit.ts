@@ -10,10 +10,12 @@
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import type {
   FilingPreflightFigureAnalysis,
+  FilingPreflightFigureContent,
   FilingPreflightMissingInput,
   FilingPreflightNumeral,
   FilingPreflightReport,
   FilingPreflightViolation,
+  PatentType,
   SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import { validateSpecification } from '../validate-specification.ts'
@@ -23,6 +25,10 @@ import type { FigureAnalysisResult, NumeralTableItem, SpecNotAssessed } from '..
 export type FilingDraftAuditOptions = {
   /** 同案、同 artifact digest 解析出的图面分析结果。 */
   readonly figureAnalysis?: readonly FilingPreflightFigureAnalysis[]
+  /** 同案 PDIR artifact 的逐图内容、来源、用途与结构表达评估。 */
+  readonly figureContents?: readonly FilingPreflightFigureContent[]
+  /** 验收记录声明的申请类型；用于与草案、artifact 交叉核对。 */
+  readonly acceptanceApplicationType?: PatentType
   /** 同案解析出的附图标记表。 */
   readonly numeralTable?: readonly FilingPreflightNumeral[]
   /** 未能解析的必需输入；在预检中一律视为正式提交阻断的未评估项。 */
@@ -88,6 +94,7 @@ export function auditFilingDraft(draft: SpecDraft, options: FilingDraftAuditOpti
     ...(draft.patentType === undefined ? {} : { patent_type: draft.patentType }),
     has_drawings: draft.figureFiles.length > 0,
     drawing_count: draft.figureFiles.length,
+    ...(options.figureContents === undefined ? {} : { figure_contents: options.figureContents }),
     ...normalizeFigureInputs(options),
   })
   const violations: FilingPreflightViolation[] = report.violations.map(violation => ({
@@ -97,6 +104,38 @@ export function auditFilingDraft(draft: SpecDraft, options: FilingDraftAuditOpti
   const notAssessed = new Map<string, SpecNotAssessed>(
     report.not_assessed.map(item => [item.id, item]),
   )
+  const applicationTypes = [
+    ...(draft.patentType === undefined ? [] : [{ origin: '草案 draft.patentType', type: draft.patentType }]),
+    ...(options.figureContents ?? []).flatMap(entry => entry.applicationType === undefined
+      ? []
+      : [{ origin: `图 ${String(entry.figureNumber)} 的 artifact applicationType`, type: entry.applicationType }]),
+    ...(options.acceptanceApplicationType === undefined
+      ? []
+      : [{ origin: '验收记录 applicationType', type: options.acceptanceApplicationType }]),
+  ]
+  const firstType = applicationTypes[0]
+  const conflicting = firstType === undefined
+    ? undefined
+    : applicationTypes.find(entry => entry.type !== firstType.type)
+  if (firstType !== undefined && conflicting !== undefined) {
+    violations.push({
+      rule: 'application_type_conflict',
+      family: 'figures',
+      severity: 'error',
+      blocking: true,
+      message: `申请类型冲突：${firstType.origin}=${firstType.type}，${conflicting.origin}=${conflicting.type}；不得静默采用较宽松的类型`,
+      suggestion: '统一草案、附图 artifact 与验收记录的申请类型后重新预检',
+    })
+  }
+  if (draft.patentType === undefined
+    && applicationTypes.some(entry => entry.type === 'utility_model')) {
+    notAssessed.set('application-type', {
+      id: 'application-type',
+      label: '申请类型',
+      reason: '草案未声明 patentType，但附图 artifact 或验收记录为 utility_model；正式稿不得静默按发明推断',
+      blocking: true,
+    })
+  }
   for (const missing of options.missing ?? []) {
     notAssessed.set(missing.id, {
       id: missing.id,

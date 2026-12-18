@@ -7,6 +7,7 @@ import {
   checkTextMedia,
   checkUtilityModelFigureContent,
   checkUtilityModelSubjectMatter,
+  evaluateUtilityModelFigureContent,
 } from '../src/tool/spec-description-extras.ts'
 
 /** 组合一段带指定小节正文的说明书文本。 */
@@ -117,24 +118,73 @@ describe('checkTermConsistency', () => {
 describe('checkUtilityModelFigureContent', () => {
   const text = '## 附图说明\n图1为现有技术结构图。\n图2为性能曲线图。'
 
-  it('实用新型仅有现有技术图或曲线图时 warning', () => {
-    expect(checkUtilityModelFigureContent(text, 'utility_model')[0]?.rule).toBe('utility_model_figure_content')
+  it('无结构化分析时图名只作线索：不直接报违法，返回未评估', () => {
+    expect(checkUtilityModelFigureContent(text, 'utility_model')).toEqual([])
+    const report = evaluateUtilityModelFigureContent(text, 'utility_model')
+    expect(report.status).toBe('not_assessed')
+    expect(report.violations).toEqual([])
+    expect(report.notAssessed[0]?.id).toBe('figure-structure-expression')
+    expect(report.notAssessed[0]?.reason).toContain('图名线索')
   })
 
-  it('有结构图、发明或没有附图说明时不报', () => {
-    expect(checkUtilityModelFigureContent('## 附图说明\n图1为整体结构图。\n图2为性能曲线图。', 'utility_model')).toEqual([])
-    expect(checkUtilityModelFigureContent(text, 'invention')).toEqual([])
-    expect(checkUtilityModelFigureContent('## 技术领域\n检测。', 'utility_model')).toEqual([])
+  it('仅流程图或改名的性能图不能证明实用新型结构', () => {
+    const flow = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构工艺图。',
+      'utility_model',
+      [{ figureNumber: 1, usable: true, figureType: 'flowchart', components: [{ refNumber: '1', name: '开始', kind: 'software' }] }],
+    )
+    expect(flow.status).toBe('failed')
+    expect(flow.violations[0]?.rule).toBe('utility_model_figure_content')
+    expect(flow.violations[0]?.message).toContain('不能证明产品的形状、构造')
+
+    const renamedPlot = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为整体结构图。',
+      'utility_model',
+      [{ figureNumber: 1, usable: true, figureType: 'plot', components: [{ refNumber: '1', name: '温度', kind: 'mechanical' }] }],
+    )
+    expect(renamedPlot.status).toBe('failed')
+    expect(renamedPlot.violations[0]?.message).toContain('效果、性能')
   })
 
-  it('效果图之外只要有一幅结构图就不报，含物理量的结构件名不被当成性能图', () => {
+  it('有组件与关系证据的电路图、结构图通过，不因非机械图误拒', () => {
+    const circuit = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为电路图。',
+      'utility_model',
+      [{
+        figureNumber: 1,
+        usable: true,
+        figureType: 'electrical.circuit',
+        components: [{ refNumber: '1', name: '电源', kind: 'electrical' }],
+        connections: [{ source: '1', target: '2', kind: 'electrical' }],
+      }],
+    )
+    expect(circuit.status).toBe('passed')
+    expect(circuit.violations).toEqual([])
+    expect(circuit.notAssessed).toEqual([])
+
     const mixed = '## 附图说明\n图1为温度变化曲线图。\n图2为压力容器结构图。'
-    expect(checkUtilityModelFigureContent(mixed, 'utility_model')).toEqual([])
+    const withEvidence = evaluateUtilityModelFigureContent(mixed, 'utility_model', [
+      { figureNumber: 1, usable: true, figureType: 'plot', components: [{ refNumber: '1', name: '温度', kind: 'mechanical' }] },
+      { figureNumber: 2, usable: true, figureType: 'cross_section', components: [{ refNumber: '2', name: '壳体', kind: 'mechanical' }] },
+    ])
+    expect(withEvidence.status).toBe('passed')
   })
 
-  it('附图名全是效果、性能或关系类时 warning', () => {
-    const effectOnly = '## 附图说明\n图1为温度变化曲线图。\n图2为摩擦系数与转速关系图。\n图3为密封效果对比图。'
-    expect(checkUtilityModelFigureContent(effectOnly, 'utility_model')[0]?.rule).toBe('utility_model_figure_content')
+  it('结构图型缺证据时未评估，不伪造确定性违法结论', () => {
+    const missing = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为整体结构图。',
+      'utility_model',
+      [{ figureNumber: 1, usable: true, figureType: 'mechanical.section', components: [] }],
+    )
+    expect(missing.status).toBe('not_assessed')
+    expect(missing.violations).toEqual([])
+    expect(missing.notAssessed[0]?.blocking).toBe(true)
+    expect(missing.notAssessed[0]?.reason).toContain('缺少组件、视图或关系证据')
+  })
+
+  it('发明或没有附图说明时不检查', () => {
+    expect(checkUtilityModelFigureContent(text, 'invention')).toEqual([])
+    expect(evaluateUtilityModelFigureContent('## 技术领域\n检测。', 'utility_model').status).toBe('not_applicable')
   })
 })
 

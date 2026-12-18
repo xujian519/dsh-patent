@@ -455,6 +455,79 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
     ])
   })
 
+  it('从 PDIR 汇总逐图内容、来源、用途与结构表达，并贯通申请类型', async () => {
+    const dir = await makeDir()
+    const caseId = 'case-content' as CaseId
+    const evidence = {
+      source: 'specification' as const,
+      quote: '壳体1与电源2电连接',
+      documentDigest: HEX('d'),
+      sourceContent: { ref: 'spec.md', sha256: HEX('a'), mediaType: 'text/plain' as const },
+      paragraph: '[0012]',
+    }
+    const withEvidence = (
+      base: PdirSemantic,
+      typeId: string,
+      content: 'circuit' | 'process',
+    ): PdirSemantic => ({
+      document: {
+        ...base.document,
+        applicationType: 'utility_model',
+        components: base.document.components.map(component => ({ ...component, evidence: [evidence] })),
+        relations: base.document.relations.map(relation => ({ ...relation, evidence: [evidence] })),
+      },
+      figures: base.figures.map(figure => ({
+        ...figure,
+        typeId,
+        content: { content, source: 'vector', purpose: content === 'circuit' ? '电路结构图' : '控制流程图' },
+        views: figure.views.map(view => ({ ...view, evidence: [evidence] })),
+      })),
+    })
+    const circuit = await storeDerivedPdir(
+      dir,
+      caseId,
+      withEvidence(pdirFor(caseId), 'electrical.circuit', 'circuit'),
+    )
+    const provider = createFilingPreflightProvider()
+    const inputs = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 1,
+      bindings: [{
+        figureNumber: 1,
+        artifactRef: circuit.ref,
+        artifactDigest: circuit.artifact.digests.artifactDigest,
+      }],
+    })
+    expect(inputs.figureContents?.[0]).toMatchObject({
+      figureNumber: 1,
+      applicationType: 'utility_model',
+      content: 'circuit',
+      source: 'vector',
+      purpose: '电路结构图',
+      structureStatus: 'passed',
+    })
+    expect(inputs.figureContents?.[0]?.basis.length).toBeGreaterThan(0)
+
+    const flowDir = await makeDir()
+    const flowCase = 'case-flow-content' as CaseId
+    const flow = await storeDerivedPdir(
+      flowDir,
+      flowCase,
+      withEvidence(pdirFor(flowCase), 'software.flow', 'process'),
+    )
+    const flowInputs = await provider.resolveFigureInputs({
+      caseDir: flowDir,
+      figureCount: 1,
+      bindings: [{
+        figureNumber: 1,
+        artifactRef: flow.ref,
+        artifactDigest: flow.artifact.digests.artifactDigest,
+      }],
+    })
+    expect(flowInputs.figureContents?.[0]?.structureStatus).toBe('failed')
+    expect(flowInputs.figureContents?.[0]?.reason).toContain('不能证明产品的形状、构造')
+  })
+
   it('从 legacy v1 artifact 的 inputContent 解析标号', async () => {
     const dir = await makeDir()
     const stored = await storeLegacy(dir, {

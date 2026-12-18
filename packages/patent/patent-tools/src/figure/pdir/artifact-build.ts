@@ -21,6 +21,7 @@ import type {
   DrawingArtifact,
   DrawingArtifactEngine,
   DrawingStyleRef,
+  FigureContentIdentity,
   FigureId,
   PdirGeometry,
   PdirSemantic,
@@ -39,7 +40,7 @@ import { compilePdir, requirePdirPlugin } from './compile.ts'
 import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
-import { resolveDrawingType } from '../registry.ts'
+import { figureContentKindForType, resolveDrawingType } from '../registry.ts'
 import { checkFigureRendering } from '../render-check.ts'
 import type { RenderCheckReport } from '../render-check.ts'
 import { solveFigure } from '../solver/solve.ts'
@@ -140,6 +141,8 @@ export type PreparePdirFigureInput = {
   readonly typeId: string
   /** 申请类型；缺省 `invention`。 */
   readonly applicationType?: 'invention' | 'utility_model'
+  /** 单图内容、来源与用途标识；缺省由规范化输入与图型推导。 */
+  readonly figureContent?: FigureContentIdentity
   /** 说明书全文与稳定来源引用；缺省时所有对象都没有证据。 */
   readonly specification?: {
     readonly text: string
@@ -222,6 +225,11 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
         input: input.figureInput,
       }],
     })
+    const content = input.figureContent ?? deriveFigureContent(typeId, input.figureInput)
+    pdir = {
+      ...pdir,
+      figures: pdir.figures.map(figure => figure.id === figureId ? { ...figure, content } : figure),
+    }
   } catch (error) {
     throw new PatentToolError(
       'invalid_tool_input',
@@ -244,6 +252,37 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     missing: supplied.missing,
     issues: supplied.issues,
   }
+}
+
+/**
+ * 从规范化输入与图型推导单图内容、来源与用途标识。
+ *
+ * `mechanical.structure`/`mechanical.assembly` 的 `model_path*` 与剖视图的
+ * `sections.source` 表示 CAD 来源；其他规范化输入由矢量管线生成。位图容器不在
+ * PDIR 生成通路内，来源缺省为 `vector`。
+ * @param typeId - 规范图型 id。
+ * @param figureInput - 规范化旧输入。
+ * @returns 单图标识；用途优先取 `view_name`，其次 `figure_description`，最后取内容类别。
+ */
+function deriveFigureContent(
+  typeId: string,
+  figureInput: Readonly<Record<string, JsonValue>>,
+): FigureContentIdentity {
+  const content = figureContentKindForType(typeId)
+  const sections = figureInput.sections
+  const hasCadSource = figureInput.model_path !== undefined
+    || figureInput.model_paths !== undefined
+    || (typeof sections === 'object' && sections !== null && !Array.isArray(sections)
+      && (sections as Readonly<Record<string, JsonValue>>).source !== undefined)
+  const source = hasCadSource ? 'cad-model' : 'vector'
+  const viewName = figureInput.view_name
+  const description = figureInput.figure_description
+  const purpose = typeof viewName === 'string' && viewName.trim() !== ''
+    ? viewName.trim()
+    : typeof description === 'string' && description.trim() !== ''
+      ? description.trim()
+      : content
+  return { content, source, purpose }
 }
 
 /** 没有说明书时，把所有待检查对象列入缺口。 */

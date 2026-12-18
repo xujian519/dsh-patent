@@ -10,15 +10,19 @@ import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
 import type {
   AcceptanceArtifactReader,
   DrawingArtifact,
+  EvidenceRef,
   FigureAcceptanceFile,
+  FigureSourceKind,
   FigureVerificationIssue,
   FilingPreflightFigureAnalysis,
+  FilingPreflightFigureContent,
   FilingPreflightMissingInput,
   FilingPreflightNumeral,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import type { FigureMarkEntry } from './claim-figure-coverage.ts'
-import { resolveDrawingType } from './registry.ts'
+import { assessFigureContent, resolveDrawingType } from './registry.ts'
+import type { FigureEvidenceGroup } from './registry.ts'
 import { relationDataStatus } from './relations.ts'
 import { readLegacyFigureInput } from './verification.ts'
 
@@ -39,6 +43,7 @@ export type FigureCaseFacts =
     readonly status: 'available'
     readonly markEntry: FigureMarkEntry
     readonly analysis: FilingPreflightFigureAnalysis
+    readonly figureContent: FilingPreflightFigureContent
     readonly numerals: readonly FilingPreflightNumeral[]
   }
   | {
@@ -67,6 +72,7 @@ export function legacyFigureAnalysisReason(figureNumbers: readonly number[]): st
 function derivePdirFacts(artifact: DrawingArtifact): {
   readonly markEntry: FigureMarkEntry
   readonly analysis: FilingPreflightFigureAnalysis
+  readonly figureContent: FilingPreflightFigureContent
   readonly numerals: readonly FilingPreflightNumeral[]
 } {
   const figure = artifact.pdir.figures.find(entry => entry.id === artifact.figureId)
@@ -103,7 +109,92 @@ function derivePdirFacts(artifact: DrawingArtifact): {
   return {
     markEntry: markEntryFromPdir(artifact, figure),
     analysis: { figureNumber: artifact.figureNumber, usable: true, components: refs },
+    figureContent: figureContentOfPdir(artifact, figure),
     numerals,
+  }
+}
+
+/**
+ * 把 PDIR 证据引用投影为可定位依据。
+ * @param evidence - PDIR 证据列表。
+ * @returns 供结构表达评估使用的证据组条目。
+ */
+function evidenceGroup(id: string, evidence: readonly EvidenceRef[]): FigureEvidenceGroup {
+  return {
+    id,
+    evidence: evidence.map(entry => ({
+      source: entry.source,
+      quote: entry.quote,
+      ...('paragraph' in entry ? { paragraph: entry.paragraph } : {}),
+      ...('locator' in entry ? { locator: entry.locator } : {}),
+    })),
+  }
+}
+
+/**
+ * 推导 PDIR 图的来源类别：优先显式声明，其次 CAD 证据、SVG 来源，缺省未知。
+ * @param artifact - v2 artifact。
+ * @param figure - 本图的 PDIR 节点。
+ * @returns 来源类别；位图容器不等同照片。
+ */
+function pdirFigureSource(artifact: DrawingArtifact, figure: PdirFigureNode): FigureSourceKind {
+  if (figure.content?.source !== undefined) return figure.content.source
+  const hasCadEvidence = [
+    ...artifact.pdir.document.components,
+    ...artifact.pdir.document.relations,
+  ].some(item => item.evidence.some(evidence => evidence.source === 'cad-model'))
+  if (hasCadEvidence) return 'cad-model'
+  const payloadSource = 'sourceContent' in figure.payload ? figure.payload.sourceContent : undefined
+  const mediaTypes = [
+    ...figure.views.flatMap(view => view.sourceContent === undefined ? [] : [view.sourceContent.mediaType]),
+    ...(payloadSource === undefined ? [] : [payloadSource.mediaType]),
+    ...artifact.supportingEvidence.map(source => source.mediaType),
+  ]
+  if (mediaTypes.includes('image/svg+xml')) return 'vector'
+  return 'unknown'
+}
+
+/**
+ * 评估一张 PDIR 图的内容、来源、用途与结构表达。
+ * @param artifact - v2 artifact。
+ * @param figure - 本图的 PDIR 节点。
+ * @returns 预检使用的内容评估结果。
+ */
+function figureContentOfPdir(artifact: DrawingArtifact, figure: PdirFigureNode): FilingPreflightFigureContent {
+  const componentById = new Map(artifact.pdir.document.components.map(component => [component.id, component]))
+  const relationById = new Map(artifact.pdir.document.relations.map(relation => [relation.id, relation]))
+  const components = figure.components
+    .map(id => componentById.get(id))
+    .filter((component): component is NonNullable<typeof component> => component !== undefined)
+    .map(component => evidenceGroup(String(component.id), component.evidence))
+  const relations = figure.relations
+    .map(id => relationById.get(id))
+    .filter((relation): relation is NonNullable<typeof relation> => relation !== undefined)
+    .map(relation => evidenceGroup(String(relation.id), relation.evidence))
+  const views = figure.views.map(view => evidenceGroup(String(view.id), view.evidence))
+  const applicationType = artifact.pdir.document.applicationType
+  const source = pdirFigureSource(artifact, figure)
+  const assessment = assessFigureContent({
+    figureNumber: artifact.figureNumber,
+    applicationType,
+    typeId: figure.typeId,
+    purpose: figure.content?.purpose ?? '',
+    ...(figure.content?.content === undefined ? {} : { content: figure.content.content }),
+    source,
+    components,
+    views,
+    relations,
+    ...(figure.content?.photoExceptionConfirmed === true ? { photoExceptionConfirmed: true } : {}),
+  })
+  return {
+    figureNumber: artifact.figureNumber,
+    applicationType,
+    content: assessment.identity.content,
+    source: assessment.identity.source,
+    purpose: assessment.identity.purpose,
+    structureStatus: assessment.status,
+    basis: assessment.basis,
+    reason: assessment.reason,
   }
 }
 
@@ -176,6 +267,7 @@ export async function readFigureCaseFacts(
       status: 'available',
       markEntry: derived.markEntry,
       analysis: derived.analysis,
+      figureContent: derived.figureContent,
       numerals: derived.numerals,
     }
   }

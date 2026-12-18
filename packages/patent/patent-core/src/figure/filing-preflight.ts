@@ -7,6 +7,9 @@
  */
 
 import type { SpecDraft } from '../draft/types.ts'
+import type { PatentType } from '../claim-draft/index.ts'
+import type { FigureCheckStatus } from './status.ts'
+import type { FigureContentKind, FigureSourceKind } from './pdir.ts'
 
 /** 预检读取的规则族。 */
 export type FilingPreflightFamily =
@@ -24,8 +27,39 @@ export type FilingPreflightFigureAnalysis = {
   readonly figureNumber?: number
   /** 分析结果是否可用。 */
   readonly usable: boolean
-  /** 识别出的组件标号。 */
-  readonly components?: readonly { readonly refNumber: string }[]
+  /** 图型 id 或识图图型名；用于判断是否表达产品结构。 */
+  readonly figureType?: string
+  /** 识别出的组件；名称、类型与描述参与结构表达证据判断。 */
+  readonly components?: readonly {
+    readonly refNumber: string
+    readonly name?: string
+    readonly kind?: string
+    readonly description?: string
+  }[]
+  /** 识别出的连接关系；给出时作为结构表达的关系证据。 */
+  readonly connections?: readonly {
+    readonly source: string
+    readonly target: string
+    readonly kind: string
+    readonly description?: string
+  }[]
+}
+
+/**
+ * 预检使用的一张图的内容、来源与用途评估。
+ *
+ * `structureStatus` 由图型、来源与组件/视图/关系证据计算；缺证为 `not_assessed`，
+ * 不伪造确定性违法结论。`applicationType` 取自 artifact 的 PDIR。
+ */
+export type FilingPreflightFigureContent = {
+  readonly figureNumber: number
+  readonly applicationType?: PatentType
+  readonly content: FigureContentKind
+  readonly source: FigureSourceKind
+  readonly purpose: string
+  readonly structureStatus: FigureCheckStatus
+  readonly basis: readonly string[]
+  readonly reason: string
 }
 
 /** 预检使用的附图标记表项。 */
@@ -48,6 +82,10 @@ export type FilingPreflightMissingInput = {
 export type FilingPreflightInputs = {
   readonly figureAnalysis?: readonly FilingPreflightFigureAnalysis[]
   readonly numeralTable?: readonly FilingPreflightNumeral[]
+  /** 逐图内容、来源、用途与结构表达评估；来自同案 PDIR artifact。 */
+  readonly figureContents?: readonly FilingPreflightFigureContent[]
+  /** 验收记录声明的申请类型；由成文调用方合并后传入，用于检测与草案/制品的冲突。 */
+  readonly acceptanceApplicationType?: PatentType
   readonly missing: readonly FilingPreflightMissingInput[]
 }
 
@@ -102,6 +140,8 @@ export type FilingPreflightResolveRequest = {
 export type FilingPreflightAuditRequest = {
   readonly draft: SpecDraft
   readonly inputs: FilingPreflightInputs
+  /** 验收记录声明的申请类型；输入未携带时用于冲突检测。 */
+  readonly acceptanceApplicationType?: PatentType
 }
 
 /**

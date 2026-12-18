@@ -315,7 +315,9 @@ describe('build_patent_filing tool', () => {
         outputName: 'declared',
         captionInImage: [true],
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
-      expect(value.warnings).toEqual([`附图包含位图/照片：${figure}；发明申请允许，改为实用新型时必须替换为线稿`])
+      expect(value.warnings).toEqual([
+        `附图包含位图容器：图 1（${figure}）；容器不等同照片，发明申请允许照片，但请确认线稿或照片适用性（《专利审查指南》第一部分第一章 4.3）`,
+      ])
 
       await expect(tool.execute({
         draft: draftFixture(figure),

@@ -270,6 +270,23 @@ function contentFor(dir: string): { readonly figure: string; readonly content: F
 }
 
 describe('buildFiling 成文预检', () => {
+  it('草案与内容模型申请类型冲突时直接拒绝，不静默采用较宽松者', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const { spawner } = answering()
+    await expectCode(buildFiling(
+      {
+        content: { ...content, patentType: 'invention' },
+        draft: { ...draftFixture(figure), patentType: 'utility_model' },
+        outputName: 'x',
+        outputDir: dir,
+        caseId: 'CN-1',
+      },
+      buildOptions(spawner, { workRoot: dir }),
+      dir,
+      new AbortController().signal,
+    ), 'filing_application_type_conflict')
+  }))
+
   it('review 档把阻断项写入 warnings 与结构化摘要并继续成文', () => withTemp(async (dir) => {
     const { figure, content } = contentFor(dir)
     const { spawner } = answering()

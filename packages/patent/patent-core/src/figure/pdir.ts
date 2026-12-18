@@ -37,6 +37,42 @@ export type AnchorId = Branded<'AnchorId'>
 /** 申请类型；外观设计不在本期 PDIR 范围内。 */
 export type ApplicationType = 'invention' | 'utility_model'
 
+/** 单图内容类别：结构、效果/性能、流程、示意、外观或未知。 */
+export type FigureContentKind =
+  | 'structure'
+  | 'circuit'
+  | 'effect'
+  | 'process'
+  | 'schematic'
+  | 'appearance'
+  | 'unknown'
+
+/**
+ * 单图来源类别。
+ *
+ * `raster-container` 只表示位图容器（PNG/JPEG 文件或 SVG 内嵌 `<image>`），
+ * 不表示照片内容；照片须由 `photo` 明确标识或经确认的例外给出。
+ */
+export type FigureSourceKind =
+  | 'cad-model'
+  | 'vector'
+  | 'line-art'
+  | 'raster-container'
+  | 'photo'
+  | 'unknown'
+
+/** 单图的内容、来源与用途标识；每幅图一条，供规划、PDIR、验收与预检共用。 */
+export type FigureContentIdentity = {
+  /** 图型与证据支持的内容类别。 */
+  readonly content: FigureContentKind
+  /** 图面来源；位图容器不等同照片。 */
+  readonly source: FigureSourceKind
+  /** 表达目的；与附图说明或规划用途一致。 */
+  readonly purpose: string
+  /** 照片例外经人工确认时为 true；依据写入 `basis` 或审批记录。 */
+  readonly photoExceptionConfirmed?: boolean
+}
+
 /** 注册表图型 id（如 `mechanical.section`）；旧工具名只作为注册表别名接受。 */
 export type DrawingTypeId = string
 
@@ -243,6 +279,8 @@ export type PdirFigure = {
   readonly relations: readonly RelationId[]
   /** 无损保存该图型全部语义输入；坐标提示不是权威几何。 */
   readonly payload: FigureTypePayload
+  /** 内容、来源与用途标识；旧制品缺省时由类型与证据推导。 */
+  readonly content?: FigureContentIdentity
   readonly annotations: readonly Annotation[]
   readonly constraints: readonly Constraint[]
   readonly issues: readonly PdirIssue[]

@@ -18,6 +18,7 @@ import {
 import type {
   CaseId,
   FilingPreflightFigureAnalysis,
+  FilingPreflightFigureContent,
   FilingPreflightInputs,
   FilingPreflightNumeral,
   FilingPreflightProvider,
@@ -91,6 +92,7 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
         }
       }
       const analyses: FilingPreflightFigureAnalysis[] = []
+      const figureContents: FilingPreflightFigureContent[] = []
       const numerals: FilingPreflightNumeral[] = []
       const numeralSeen = new Set<string>()
       const legacyFigures: number[] = []
@@ -117,6 +119,7 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
             legacyFigures.push(binding.figureNumber)
           } else {
             analyses.push(facts.analysis)
+            figureContents.push(facts.figureContent)
           }
           for (const item of facts.numerals) {
             if (numeralSeen.has(item.numeral)) continue
@@ -131,6 +134,7 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
       }
       return {
         ...(analyses.length === 0 ? {} : { figureAnalysis: analyses }),
+        ...(figureContents.length === 0 ? {} : { figureContents }),
         numeralTable: numerals,
         missing: legacyFigures.length === 0
           ? []
@@ -142,9 +146,12 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
       }
     },
     auditDraft(request): FilingPreflightReport {
+      const acceptanceApplicationType = request.acceptanceApplicationType ?? request.inputs.acceptanceApplicationType
       return auditFilingDraft(request.draft, {
         ...(request.inputs.figureAnalysis === undefined ? {} : { figureAnalysis: request.inputs.figureAnalysis }),
+        ...(request.inputs.figureContents === undefined ? {} : { figureContents: request.inputs.figureContents }),
         ...(request.inputs.numeralTable === undefined ? {} : { numeralTable: request.inputs.numeralTable }),
+        ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
         missing: request.inputs.missing,
       })
     },

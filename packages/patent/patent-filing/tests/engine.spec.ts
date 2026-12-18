@@ -1275,7 +1275,7 @@ describe('figure caption gate', () => {
         new AbortController().signal,
       )
       expect(undeclared.warnings).toEqual([
-        `未声明专利类型（draft.patentType），无法判断照片例外：${figure}；实用新型不得使用位图`,
+        `未声明专利类型（draft.patentType），无法判断照片例外：图 1（${figure}）；位图容器不等同照片，实用新型不得使用照片`,
         `位图无法核验图号：${figure}；如该图已有图号，请用 captionInImage 逐图声明`,
       ])
 
@@ -1285,7 +1285,9 @@ describe('figure caption gate', () => {
         dir,
         new AbortController().signal,
       )
-      expect(declared.warnings).toEqual([`附图包含位图/照片：${figure}；发明申请允许，改为实用新型时必须替换为线稿`])
+      expect(declared.warnings).toEqual([
+        `附图包含位图容器：图 1（${figure}）；容器不等同照片，发明申请允许照片，但请确认线稿或照片适用性（《专利审查指南》第一部分第一章 4.3）`,
+      ])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1345,7 +1347,7 @@ describe('utility model photo gate', () => {
     return { dir, figure }
   }
 
-  it('rejects a utility model that has only a bitmap before any engine runs', async () => {
+  it('rejects a utility model bitmap container without line-art evidence before any engine runs', async () => {
     const { dir, figure } = figureFile('png', 'fig.png')
     const { spawner, calls } = answering({ 'build.py': buildReport() })
     try {
@@ -1354,8 +1356,73 @@ describe('utility model photo gate', () => {
         buildOptions(spawner),
         dir,
         new AbortController().signal,
-      )).rejects.toThrow(/实用新型附图不得使用照片或位图：.*fig\.png.*7\.3\(1\)/)
+      )).rejects.toThrow(/实用新型附图含位图容器：图 1（.*fig\.png）；位图容器不等同照片/)
       expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts a utility model bitmap container confirmed as line art', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner } = answering({ 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        {
+          content: {
+            ...CONTENT,
+            figures: [figure],
+            patentType: 'utility_model',
+            figureContents: [{ content: 'structure', source: 'line-art', purpose: '整体结构图' }],
+          },
+          outputName: 'x',
+          outputDir: dir,
+          captionInImage: [true],
+        },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings).toEqual([])
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a utility model photo unless the exception is confirmed', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    try {
+      const base = {
+        ...CONTENT,
+        figures: [figure],
+        patentType: 'utility_model' as const,
+        figureContents: [{ content: 'structure' as const, source: 'photo' as const, purpose: '整体结构图' }],
+      }
+      await expect(buildFiling(
+        { content: base, outputName: 'x', outputDir: dir, captionInImage: [true] },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/实用新型附图不得使用照片：图 1（.*fig\.png）/)
+      expect(calls).toHaveLength(0)
+
+      const confirmed = await buildFiling(
+        {
+          content: {
+            ...base,
+            figureContents: [{ content: 'structure', source: 'photo', purpose: '整体结构图', photoExceptionConfirmed: true }],
+          },
+          outputName: 'x',
+          outputDir: dir,
+          captionInImage: [true],
+        },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(confirmed.warnings.some(warning => warning.includes('照片例外已确认'))).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1373,6 +1440,45 @@ describe('utility model photo gate', () => {
       )
       expect(result.warnings.some(warning => warning.includes('发明申请允许'))).toBe(true)
       expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('treats an svg with embedded <image> as a raster container, not automatically a photo', async () => {
+    const imageSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><image href="a.png" width="10" height="10"/><text data-dsh-role="caption">图1</text></svg>'
+    const { dir, figure } = figureFile(imageSvg, 'fig.svg')
+    const raster = join(dir, 'out.png')
+    writeFileSync(raster, 'raster')
+    const { spawner, calls } = answering({
+      'render_figures.py': JSON.stringify({ status: 'ok', figures: [raster] }),
+      'build.py': buildReport(),
+    })
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [figure], patentType: 'utility_model' }, outputName: 'x', outputDir: dir },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/实用新型附图含位图容器：图 1（.*fig\.svg）；位图容器不等同照片/)
+      expect(calls).toHaveLength(0)
+
+      const confirmed = await buildFiling(
+        {
+          content: {
+            ...CONTENT,
+            figures: [figure],
+            patentType: 'utility_model',
+            figureContents: [{ content: 'structure', source: 'line-art', purpose: '整体结构图' }],
+          },
+          outputName: 'x',
+          outputDir: dir,
+        },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(confirmed.warnings).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

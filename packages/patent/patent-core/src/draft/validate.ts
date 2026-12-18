@@ -8,6 +8,7 @@
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { PatentType } from '../claim-draft/index.ts'
+import type { FigureContentIdentity, FigureContentKind, FigureSourceKind } from '../figure/pdir.ts'
 import { asJsonRecord } from '../llm-json.ts'
 import {
   SPEC_PART_HEADINGS,
@@ -36,7 +37,22 @@ export class DraftValidationError extends HarnessError {
 }
 
 /** claims-spec 草案的顶层可用键。 */
-const SPEC_DRAFT_KEYS = ['meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'sections'] as const
+const SPEC_DRAFT_KEYS = [
+  'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'figureContents', 'sections',
+] as const
+
+/** 单图内容类别词表；与 core 的 `FigureContentKind` 一致。 */
+const FIGURE_CONTENT_KINDS: readonly FigureContentKind[] = [
+  'structure', 'circuit', 'effect', 'process', 'schematic', 'appearance', 'unknown',
+]
+
+/** 单图来源类别词表；位图容器与照片分开。 */
+const FIGURE_SOURCE_KINDS: readonly FigureSourceKind[] = [
+  'cad-model', 'vector', 'line-art', 'raster-container', 'photo', 'unknown',
+]
+
+/** figureContents 条目的可用键。 */
+const FIGURE_CONTENT_KEYS = ['content', 'source', 'purpose', 'photoExceptionConfirmed'] as const
 
 /** 模板草案的顶层可用键。 */
 const TEMPLATE_DRAFT_KEYS = ['fields', 'sections'] as const
@@ -379,6 +395,7 @@ export function validateSpecDraft(input: unknown): SpecDraft {
     ? undefined
     : requireNonEmptyString(root.abstractFigure, 'abstractFigure', violations)
   const patentType = readPatentType(root.patentType, violations)
+  const figureContents = validateFigureContents(root.figureContents, figureFiles, violations)
   if (abstractFigure !== undefined && figureFiles !== undefined && !inFigureNumberRange(abstractFigure, figureFiles.length)) {
     violations.push(
       `abstractFigure ${JSON.stringify(abstractFigure)} 不是有效附图号（须为 1..${figureFiles.length} 的整数，figureFiles 共 ${figureFiles.length} 项）`,
@@ -402,8 +419,73 @@ export function validateSpecDraft(input: unknown): SpecDraft {
     figureFiles: figureFiles as string[],
     ...(abstractFigure !== undefined ? { abstractFigure } : {}),
     ...(patentType !== undefined ? { patentType } : {}),
+    ...(figureContents !== undefined ? { figureContents } : {}),
     sections: sections as Record<SpecPartId, DraftBlock[]>,
   }
+}
+
+/**
+ * 读取可选的逐图内容、来源与用途声明；条数必须与 figureFiles 一致。
+ * @param value - 草案里的 `figureContents` 原值。
+ * @param figureFiles - 已读取的附图路径列表。
+ * @param violations - 违规收集器。
+ * @returns 已校验声明；缺省或存在违规时 undefined。
+ */
+function validateFigureContents(
+  value: unknown,
+  figureFiles: readonly string[] | undefined,
+  violations: string[],
+): readonly FigureContentIdentity[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) {
+    violations.push('figureContents 必须是数组')
+    return undefined
+  }
+  let valid = true
+  if (figureFiles !== undefined && value.length !== figureFiles.length) {
+    violations.push(
+      `figureContents 有 ${String(value.length)} 项，figureFiles 有 ${String(figureFiles.length)} 项：两数组长度必须一致`,
+    )
+    valid = false
+  }
+  const entries: FigureContentIdentity[] = []
+  for (const [index, entry] of value.entries()) {
+    const path = `figureContents[${index}]`
+    const record = asJsonRecord(entry)
+    if (record === undefined) {
+      violations.push(`${path} 必须是对象`)
+      valid = false
+      continue
+    }
+    if (reportUnknownKeys(record, FIGURE_CONTENT_KEYS, path, violations)) valid = false
+    const content = record.content
+    const source = record.source
+    const purpose = requireNonEmptyString(record.purpose, `${path}.purpose`, violations)
+    if (typeof content !== 'string' || !FIGURE_CONTENT_KINDS.includes(content as FigureContentKind)) {
+      violations.push(`${path}.content 必须是已登记内容类别：${JSON.stringify(content)}`)
+      valid = false
+    }
+    if (typeof source !== 'string' || !FIGURE_SOURCE_KINDS.includes(source as FigureSourceKind)) {
+      violations.push(`${path}.source 必须是已登记来源类别：${JSON.stringify(source)}`)
+      valid = false
+    }
+    const confirmed = record.photoExceptionConfirmed
+    if (confirmed !== undefined && typeof confirmed !== 'boolean') {
+      violations.push(`${path}.photoExceptionConfirmed 必须是布尔值`)
+      valid = false
+    }
+    if (purpose !== undefined && typeof content === 'string' && typeof source === 'string') {
+      entries.push({
+        content: content as FigureContentKind,
+        source: source as FigureSourceKind,
+        purpose,
+        ...(confirmed === true ? { photoExceptionConfirmed: true } : {}),
+      })
+    } else {
+      valid = false
+    }
+  }
+  return valid ? entries : undefined
 }
 
 /**

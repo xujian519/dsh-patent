@@ -159,6 +159,16 @@ const PLAN_PARAMETER = {
           figureNumber: { type: 'integer', required: true, description: '案件内唯一的图号，从 1 起' },
           typeId: { type: 'string', required: true, description: '规范图型 id，不接受旧工具名' },
           purpose: { type: 'string', required: true, description: '表达目的，一句；进入附图说明' },
+          content: {
+            type: 'string',
+            enum: ['structure', 'circuit', 'effect', 'process', 'schematic', 'appearance', 'unknown'] as const,
+            description: '显式内容类别；缺省由图型推导',
+          },
+          source: {
+            type: 'string',
+            enum: ['cad-model', 'vector', 'line-art', 'raster-container', 'photo', 'unknown'] as const,
+            description: '图面来源；位图容器不等同照片',
+          },
           components: { type: 'array', required: true, items: { type: 'string' } },
           views: {
             type: 'array',

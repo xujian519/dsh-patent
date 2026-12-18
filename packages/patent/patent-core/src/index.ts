@@ -288,7 +288,8 @@ export {
 export type { ClaimDiffReport } from './claim-diff/index.ts'
 
 // Claim-section extraction shared by the amendment-basis atom and the response
-// benchmark runner; the heading grammar lives in the atom that owns it.
+// benchmark runner; the heading grammar lives in amendment-basis-text.ts and
+// stays re-exported from the atom's module.
 export {
   extractClaimsSection,
 } from './atoms/handlers/builtin/amendment-basis.ts'

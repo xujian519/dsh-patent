@@ -1,0 +1,5 @@
+# Pin the recording model to the one the shared patent-jobs header pin was recorded with.
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash

@@ -1,7 +1,7 @@
 version: 1
 scenario: patent-oa-chain
 profile: headless
-composition: patent-jobs
+composition: patent-oa-approval
 recording: live
 header:
   class: patent-jobs
@@ -18,8 +18,8 @@ input:
     1. 一种阀体伴热夹套结构，其特征在于，包括阀体和设置在阀体外侧的伴热夹套，所述伴热夹套内设有螺旋形加热介质通道。
     2. 根据权利要求 1 所述的结构，其特征在于，所述伴热夹套的材质为不锈钢。
 
-    该链运行到"人工确认答复书"这一步会暂停等待人工确认，这是预期行为。
+    本部署的 patent-tools 打开了 approveStageGates：运行到审批门时如果审批服务不可用，会按拒绝处理并暂停，这是预期行为。
 
-    第 2 步：如果第 1 步返回了审批门暂停，就再调用一次 patent_workflow_run，参数与第 1 步完全相同，另外传 approveStageIds=["approval"]，让整链跑到完成。
+    第 2 步（必须执行，即使第 1 步的审批门已被判为拒绝）：再调用一次 patent_workflow_run，参数与第 1 步完全相同，另外传 approveStageIds=["approval"]。这一步用于验证本部署打开 approveStageGates 时会拒绝该参数；被拒绝是预期结果，照实写出拒绝信息，不要重试。
 
-    最后用一句话说明两次调用的结果（第一次停在哪个阶段、第二次是否完成）。
+    最后用一句话说明两次调用的结果。

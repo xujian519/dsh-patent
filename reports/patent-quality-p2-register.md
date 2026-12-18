@@ -286,7 +286,7 @@
 | S11-02 | 持久化记录 | `docs/persistence-schema.json:831 等 4 文件` | 生成物因 alpha.4 合并后未重生成而 stale（实测仅 1 行源码行号差异，patent 根 digest 零变化） | fixed |
 | S10-006 | docs/快照 | `同文 :10；docs/patent-workbench-plan.md:85；docs/patent-workbench-tasks.md:184` | 传播 `fetch: false`、13 技能、9 模板三项过期事实 | fixed（W4-7：两份工作台文档更新 fetch/技能/模板事实） |
 | S10-003 | docs/快照 | `snapshots/session/patent-{infringement,invalidation,reexamination}/snapshot.yml` | 3 组 recap 快照输入只给 manifest 阶段子集（6/8、9/14、9/14），把 `完成状态: incomplete` 与降级阶段钉成期望；prompt 还要求审批门写「已人工确认」，与「recap 不执行阶段」相反 | fixed（W4-7 回源：v4 已按取消 recap 后重录，不再钉旧提示） |
-| S10-004 | docs/快照 | `snapshots/session/patent-*-chain/snapshot.yml` | 3 组 chain 钉的是 `approveStageGates` 关闭时的审批契约（教模型传 `approveStageIds`），而 shipped preset 直接拒绝该参数；第二次运行实为整链重跑 | 登记 |
+| S10-004 | docs/快照 | `snapshots/session/patent-*-chain/snapshot.yml` | 3 组 chain 钉的是 `approveStageGates` 关闭时的审批契约（教模型传 `approveStageIds`），而 shipped preset 直接拒绝该参数；第二次运行实为整链重跑 | fixed（#1224：四组 chain 快照改用 `patent-oa-approval` 组合（`approveStageGates: true`）重录；首调在审批门按拒绝暂停，二次传 `approveStageIds` 被部署拒绝） |
 | S10-005 | docs/快照 | `snapshots/session/patent-writing-patterns/cordis.yml` | 快照组合未带 `sectionCategories`，pin 下 8 类 24 条，而 preset 只注入 5 类 | fixed（W4-7：snapshot 组合补齐 sectionCategories 并刷新 system prompt） |
 | S10-007 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | fixed（W4-7：设计稿知识基线改为随包 patent-law 索引） |
 | S10-008 | docs/快照 | `docs/patent-mode-design.md:252,396,451,468；ADR-002:19,30` | 知识基线仍写成用户级文件；ADR-002 的装配器决定未接线且 Consequences 自相矛盾 | fixed（W4-7：ADR-002 记录装配器条款已被取代并更新遗留风险） |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 444 |
-| 仍 open（估算） | 36 |
+| 已修/已闭合 | 445 |
+| 仍 open（估算） | 35 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -422,4 +422,4 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 
 > 2026-12-16 W4-8e 回源口径：G-W5R2-U4–U7 共 30 条全部闭合（逐条补齐边界、错误码、行为断言与夹具清理：200/201 边界、ENOENT 错误码、v2 审批确认、isAbsolute、精确错误码、审批 signal、动态 checkpoint、精确 autoConfirm、完成状态断言、搜索轮次/规则门/路由行为、畸形字典、tmpdir 清理、store 读回、治疗方法与并列图号等反例、真实派生的 claim_units/coverage_entries、limit 观测、revisionTarget:false、11 atom dispose、law-search 错误码与 level 作用域、domain-check manual 渲染、court+case 与 total 断言），§8 在 413/67 基础上扣减 30 条，最终 443/37；明细见 `reports/patent-quality-w4-8e-recheck.md`。
 
-> 2026-12-18 S9-10 闭合口径：`node-web-snapshots` 在 `snapshot` 驱动后新增 `patent-teams-panel` 步骤（`DSH_SNAPSHOT=replay`），CI 在 PR 上真实执行 `apps/web/tests/patent-teams-panel.e2e.ts` 3 用例；§8 在 443/37 基础上扣减 1 条，最终 444/36；明细见 `reports/patent-quality-w4-7-recheck.md`。
+> 2026-12-18 闭合口径：S9-10（#1235）`node-web-snapshots` 在 `snapshot` 驱动后新增 `patent-teams-panel` 步骤（`DSH_SNAPSHOT=replay`），CI 在 PR 上真实执行 `apps/web/tests/patent-teams-panel.e2e.ts` 3 用例，明细见 `reports/patent-quality-w4-7-recheck.md`；S10-004（#1224）四组 `patent-*-chain` 快照已按 shipped preset 审批门语义重录（`approveStageGates: true` 下首调在审批门按拒绝暂停、二次传 `approveStageIds` 被拒）；§8 在 443/37 基础上共扣减 2 条，最终 445/35。
